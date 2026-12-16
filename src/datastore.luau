@@ -82,6 +82,11 @@ return function(host, headless, clock, sleep, cancel)
 	end
 
 	local function copy(v, seen)
+		if type(v) == "buffer" then
+			local clone = buffer.create(buffer.len(v))
+			buffer.copy(clone, 0, v)
+			return clone
+		end
 		if type(v) ~= "table" then
 			return v
 		end
@@ -94,6 +99,76 @@ return function(host, headless, clock, sleep, cancel)
 		end
 		seen[v] = nil
 		return result
+	end
+
+	-- Roblox turns a number key into a string and limits the key to 50 bytes.
+	local function key(k)
+		if type(k) == "number" then
+			k = tostring(k)
+		end
+		assert(type(k) == "string", "Key name must be a string")
+		if k == "" then
+			error("101: Key name can't be empty.", 3)
+		end
+		if #k > 50 then
+			error("102: Key name exceeds the 50 character limit.", 3)
+		end
+		return k
+	end
+	-- Return the value as a JSON round trip stores it, or the name Roblox
+	-- reports when it cannot. A table with a length keeps only its sequence;
+	-- one without gets string keys. A failure names the outermost table.
+	local function encode(v, seen)
+		local t = type(v)
+		if t == "boolean" or t == "number" then
+			return v
+		elseif t == "string" then
+			if utf8.len(v) then
+				return v
+			end
+			return nil, "string"
+		elseif t == "buffer" then
+			return copy(v)
+		elseif t ~= "table" then
+			return nil, if t == "function" then "Function" else typeof(v)
+		end
+		assert(not seen[v], "Cyclic DataStore value")
+		seen[v] = true
+		local result = {}
+		if #v > 0 then
+			for i, item in ipairs(v) do
+				local stored, rejected = encode(item, seen)
+				if rejected then
+					return nil, "Array"
+				end
+				result[i] = stored
+			end
+		else
+			for k, item in v do
+				if type(k) == "number" then
+					k = tostring(k)
+				elseif type(k) ~= "string" then
+					error("Invalid table key type used", 0)
+				end
+				local stored, rejected = encode(item, seen)
+				if rejected or not utf8.len(k) then
+					return nil, "Dictionary"
+				end
+				result[k] = stored
+			end
+		end
+		seen[v] = nil
+		return result
+	end
+	local function serialize(value)
+		local stored, rejected = encode(value, {})
+		if rejected then
+			error(
+				"104: Cannot store " .. rejected .. " in data store. Data stores can only accept valid UTF-8 characters.",
+				3
+			)
+		end
+		return stored
 	end
 
 	host.method("DataStoreService", "GetRequestBudgetForRequestType", function(self)
@@ -109,17 +184,23 @@ return function(host, headless, clock, sleep, cancel)
 		end
 		local values, store = {}, {}
 		function store:GetAsync(k)
+			k = key(k)
 			request("GetAsync")
 			stats.succeeded += 1
 			return copy(values[k])
 		end
 		function store:SetAsync(k, v)
-			local snapshot = copy(v)
+			k = key(k)
+			if v == nil then
+				error("Argument 2 missing or nil", 2)
+			end
+			local snapshot = serialize(v)
 			request("SetAsync")
 			values[k] = snapshot
 			stats.succeeded += 1
 		end
 		function store:RemoveAsync(k)
+			k = key(k)
 			request("RemoveAsync")
 			local old = values[k]
 			values[k] = nil
@@ -127,6 +208,7 @@ return function(host, headless, clock, sleep, cancel)
 			return old
 		end
 		function store:UpdateAsync(k, fn)
+			k = key(k)
 			request("UpdateAsync")
 			-- A yielding transform could otherwise overwrite a concurrent update.
 			local co = coroutine.create(fn)
@@ -139,12 +221,13 @@ return function(host, headless, clock, sleep, cancel)
 				error("UpdateAsync transform cannot yield", 2)
 			end
 			if value ~= nil then
-				values[k] = copy(value)
+				values[k] = serialize(value)
 			end
 			stats.succeeded += 1
 			return value
 		end
 		function store:IncrementAsync(k, delta)
+			k = key(k)
 			request("IncrementAsync")
 			values[k] = (values[k] or 0) + (delta or 1)
 			stats.succeeded += 1

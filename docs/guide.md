@@ -68,7 +68,7 @@ Clients interleave cooperatively in one Luau VM per test. Use parallel workers f
 rbx-headless --datastore-error-rate 0.15 --datastore-latency 500 --simulate-outage 30 --datastore-budget 60 --seed 17 tests/headless
 ```
 
-All settings default to zero. Each store is private to its worker. Calls consume one simulated request each, including UpdateAsync. Outage and throttle checks happen at request start. An accepted request consumes a budget slot even if an injected fault follows. The configured delay applies before a call succeeds or throws. Injected failures leave stored values unchanged.
+All settings default to zero. Each store is private to its worker. Calls consume one simulated request each, including UpdateAsync. Outage and throttle checks happen at request start. An accepted request consumes a budget slot even if an injected fault follows. The configured delay applies before a call succeeds or throws. Injected failures leave stored values unchanged. Keys and values follow the checks Roblox makes before a request: a number key becomes a string, an empty key or one over 50 bytes fails with error 101 or 102, and a value a data store cannot hold, such as a Vector3, an Instance, a function or a string that is not UTF-8, fails with error 104. These rejected calls use no request budget. Stored tables come back as JSON returns them: a table with no length gets string keys, and an array keeps only its sequence.
 
 | CLI flag | Luau configuration key | Units |
 | --- | --- | --- |
