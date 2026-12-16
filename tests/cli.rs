@@ -302,6 +302,30 @@ fn configurable_seeded_faults() {
 }
 
 #[test]
+fn datastore_options_accept_experimental_features() {
+    // ProfileStore configures DataStoreOptions before creating its store.
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local options = Instance.new("DataStoreOptions")
+        options:SetExperimentalFeatures({v2 = true})
+        local service = game:GetService("DataStoreService")
+        local store = service:GetDataStore("S", nil, options)
+        assert(store ~= nil)
+        store:SetAsync("k", {coins = 10})
+        assert(store:GetAsync("k").coins == 10)
+        assert(service:GetDataStore("S", nil, options) == store)
+        assert(not pcall(function() options:SetExperimentalFeatures("v2") end))
+        assert(not pcall(function() service:GetDataStore("S", nil, {}) end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn clients_run_concurrently_and_background_errors_fail() {
     run(
         &[

@@ -87,7 +87,7 @@ faults.failNext("UpdateAsync", 2) -- fail the next two eligible updates
 print(faults.stats().injected)
 ```
 
-The simulator uses one simplified budget across all operation types and stores. It does not connect to a live experience or reproduce Roblox's per-operation quotas.
+The simulator uses one simplified budget across all operation types and stores. It does not connect to a live experience or reproduce Roblox's per-operation quotas. `DataStoreOptions:SetExperimentalFeatures` is accepted and `GetDataStore` takes the options argument, so libraries such as ProfileStore can start; experimental (v2) semantics are not simulated.
 
 ## Runtime behavior
 
