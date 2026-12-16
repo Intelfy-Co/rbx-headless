@@ -73,9 +73,18 @@ return function()
 		return sleep(math.max(frame, seconds or 0))
 	end
 
-	local function signal()
+	-- A limit lets post hold that many events until a listener connects.
+	local function signal(limit)
 		local listeners = {}
+		local pending, draining = {}, false
 		local event = {}
+		local function drain()
+			while pending[1] and #listeners > 0 do
+				local args = table.remove(pending, 1)
+				event:fire(table.unpack(args, 1, args.n))
+			end
+			draining = false
+		end
 		function event:Connect(fn)
 			assert(type(fn) == "function", "Connect expects a function")
 			local c = { Connected = true, callback = fn, owner = current }
@@ -87,6 +96,10 @@ return function()
 				end
 			end
 			table.insert(listeners, c)
+			if pending[1] and not draining then
+				draining = true
+				task.defer(drain)
+			end
 			return c
 		end
 		function event:Once(fn)
@@ -110,6 +123,17 @@ return function()
 					within(c.owner, task.spawn, c.callback, ...)
 				end
 			end
+		end
+		-- Returns false when the queue is full and the event is dropped.
+		function event:post(...)
+			if #listeners > 0 and not pending[1] then
+				self:fire(...)
+			elseif #pending < limit then
+				table.insert(pending, table.pack(...))
+			else
+				return false
+			end
+			return true
 		end
 		function event:active()
 			return #listeners > 0
