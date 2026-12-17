@@ -1,10 +1,10 @@
 local host, scheduler, setupStores, setupClients, agent = ...
 local method, property = host.method, host.property
-local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler = scheduler()
+local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke = scheduler()
 local workspace = game:GetService("Workspace")
 local players = game:GetService("Players")
 local headless = { seed = host.seed, messages = {} }
-host.clock, host.setSampler = clock, setSampler
+host.clock, host.setSampler, host.invoke = clock, setSampler, invoke
 host.view = function()
 	return headless.camera, #players:GetPlayers(), #headless.messages, headless.datastore.stats()
 end
@@ -151,6 +151,13 @@ for i = 1, if host.play then 0 else host.players do
 end
 
 -- Allow server modules to register callbacks without connecting to Roblox.
+-- An invocation can wait on callbackAssigned until a callback is set.
+local assigned = {}
+function host.callbackAssigned(instance, name)
+	assigned[instance] = assigned[instance] or {}
+	assigned[instance][name] = assigned[instance][name] or signal()
+	return assigned[instance][name]
+end
 local function callbackProperty(class, name)
 	local callbacks = {}
 	property(class, name, function(self)
@@ -158,6 +165,10 @@ local function callbackProperty(class, name)
 	end)
 	host.setter(class, name, function(self, fn)
 		callbacks[self] = fn
+		local waiting = assigned[self] and assigned[self][name]
+		if fn and waiting then
+			waiting:fire()
+		end
 	end)
 end
 callbackProperty("MarketplaceService", "ProcessReceipt")

@@ -304,10 +304,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		return table.unpack(args, 1, args.n)
 	end
 	local function call(owner, fn, ...)
-		assert(fn, "No remote callback registered")
 		local done, result = signal(), nil
-		within(owner, task.spawn, function(...)
-			result = table.pack(pcall(fn, ...))
+		within(owner, host.invoke, fn, function(...)
+			result = table.pack(...)
 			done:fire()
 		end, ...)
 		if not result then
@@ -601,15 +600,52 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			self:FireClient(player, ...)
 		end
 	end)
+	-- Roblox queues an invocation until a callback is assigned. It does not
+	-- publish the limit; past this bound an invocation is dropped and never returns.
+	local invocationLimit, waiting, exhausted = 256, {}, {}
+	local function callback(remote, name)
+		local fn = remote[name]
+		if fn then
+			return fn
+		end
+		waiting[remote] = waiting[remote] or {}
+		local count = waiting[remote][name] or 0
+		if count >= invocationLimit then
+			exhausted[remote] = exhausted[remote] or {}
+			if not exhausted[remote][name] then
+				exhausted[remote][name] = true
+				shared.warn(
+					"Remote function invocation queue exhausted for "
+						.. remote:GetFullName()
+						.. "; did you forget to implement "
+						.. name
+						.. "?"
+				)
+			end
+			coroutine.yield()
+		end
+		waiting[remote][name] = count + 1
+		local assigned = host.callbackAssigned(remote, name)
+		repeat
+			assigned:Wait()
+			fn = remote[name]
+		until fn
+		waiting[remote][name] -= 1
+		return fn
+	end
 	host.method("RemoteFunction", "InvokeServer", function(self, ...)
 		local c = assert(clientOf(self), "InvokeServer requires a connected client")
 		local remote = assert(c.reverse[self], "Remote is not replicated")
-		return clientArgs(c, call(nil, remote.OnServerInvoke, c.player, sendArgs(c.reverse, ...)))
+		local args = table.pack(sendArgs(c.reverse, ...))
+		local fn = callback(remote, "OnServerInvoke")
+		return clientArgs(c, call(nil, fn, c.player, table.unpack(args, 1, args.n)))
 	end)
 	host.method("RemoteFunction", "InvokeClient", function(self, player, ...)
 		assert(not clientOf(self), "InvokeClient requires a server")
 		local c = ensureClient(player)
 		local remote = assert(c.forward[self], "Remote is not replicated")
-		return sendArgs(c.reverse, call(c, remote.OnClientInvoke, clientArgs(c, ...)))
+		local args = table.pack(clientArgs(c, ...))
+		local fn = callback(remote, "OnClientInvoke")
+		return sendArgs(c.reverse, call(c, fn, table.unpack(args, 1, args.n)))
 	end)
 end

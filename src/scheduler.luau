@@ -25,17 +25,30 @@ return function()
 		return co
 	end
 
+	-- A thread started by invoke reports its end only when the scheduler
+	-- resumes it to completion, as Roblox returns a remote callback's values
+	-- only to the engine. A plain coroutine.resume gets them instead.
+	local finishers = setmetatable({}, { __mode = "k" })
 	local function resume(co, ...)
 		if cancelled[co] or (owners[co] and owners[co].gone) then
 			return
 		end
 		local old = current
 		current = owners[co]
-		local ok, err = coroutine.resume(co, ...)
+		local result = table.pack(coroutine.resume(co, ...))
 		current = old
-		if not ok and not failure then
-			failure = tostring(err) .. "\n" .. debug.traceback(co)
+		local finish = finishers[co]
+		if finish and coroutine.status(co) == "dead" then
+			finishers[co] = nil
+			finish(table.unpack(result, 1, result.n))
+		elseif not result[1] and not failure then
+			failure = tostring(result[2]) .. "\n" .. debug.traceback(co)
 		end
+	end
+	local function invoke(fn, finish, ...)
+		local co = threadOf(fn)
+		finishers[co] = finish
+		resume(co, ...)
 	end
 
 	local function schedule(co, at, args)
@@ -170,5 +183,5 @@ return function()
 		return now
 	end, testTask, sleep, within, function(callback)
 		sample = callback
-	end
+	end, invoke
 end
