@@ -348,6 +348,105 @@ fn datastore_options_accept_experimental_features() {
 }
 
 #[test]
+fn datastore_keys_and_values_follow_roblox_serialization() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local store = game:GetService("DataStoreService"):GetDataStore("S")
+        local function rejects(expected, method, ...)
+            local ok, err = pcall(store[method], store, ...)
+            assert(not ok and string.find(tostring(err), expected, 1, true), tostring(err))
+        end
+        rejects("104: Cannot store Vector3", "SetAsync", "k", Vector3.one)
+        rejects("104: Cannot store Instance", "SetAsync", "k", workspace)
+        rejects("104: Cannot store Function", "SetAsync", "k", print)
+        rejects("104: Cannot store string", "SetAsync", "k", "\255")
+        rejects("104: Cannot store Dictionary", "SetAsync", "k", {coins = 5, pos = Vector3.one})
+        rejects("104: Cannot store Dictionary", "SetAsync", "k", {list = {Vector3.one}})
+        rejects("104: Cannot store Array", "SetAsync", "k", {{pos = Vector3.one}})
+        rejects("Invalid table key type used", "SetAsync", "k", {[true] = 1})
+        rejects("Argument 2 missing or nil", "SetAsync", "k", nil)
+        rejects("101: Key name can't be empty.", "SetAsync", "", 1)
+        rejects("102: Key name exceeds the 50 character limit.", "GetAsync", string.rep("k", 51))
+        rejects("102: Key name exceeds the 50 character limit.", "IncrementAsync", string.rep("k", 51), 1)
+        assert(store:GetAsync("k") == nil, "a rejected write changed the store")
+        assert(headless.datastore.stats().attempts == 1, "a rejected call used the request budget")
+
+        store:SetAsync(4242, "number key")
+        assert(store:GetAsync("4242") == "number key")
+        store:SetAsync("ids", {[5] = "a", [10] = "b"})
+        local ids = store:GetAsync("ids")
+        assert(ids["5"] == "a" and ids["10"] == "b" and ids[5] == nil)
+        store:SetAsync("mixed", {1, 2, x = 3})
+        local mixed = store:GetAsync("mixed")
+        assert(#mixed == 2 and mixed.x == nil)
+        store:SetAsync("sparse", {[1] = "a", [3] = "c"})
+        assert(store:GetAsync("sparse")[3] == nil)
+        store:SetAsync("odd", {score = 0 / 0, best = math.huge})
+        local odd = store:GetAsync("odd")
+        assert(odd.score ~= odd.score and odd.best == math.huge)
+
+        rejects("104: Cannot store Vector3", "UpdateAsync", "u", function() return Vector3.one end)
+        assert(store:GetAsync("u") == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn datastore_update_async_returns_the_stored_value_and_charges_its_read() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local store = game:GetService("DataStoreService"):GetDataStore("S")
+        local given = {[5] = "a", list = {1, 2, x = 3}}
+        local returned = store:UpdateAsync("ids", function() return given end)
+        assert(returned ~= given, "UpdateAsync returned the transform's own table")
+        assert(returned["5"] == "a" and returned[5] == nil, "UpdateAsync kept a number key")
+        assert(#returned.list == 2 and returned.list.x == nil, "UpdateAsync kept a non-sequence key")
+        returned["5"] = "changed"
+        assert(store:GetAsync("ids")["5"] == "a", "changing the returned table changed the store")
+        assert(store:UpdateAsync("ids", function() return nil end) == nil)
+        assert(store:GetAsync("ids")["5"] == "a")
+    "#,
+        ],
+        0,
+    );
+    // UpdateAsync reads before it calls the transform, and Roblox charges that
+    // read even when the transform's value cannot be stored.
+    run(
+        &[
+            "--empty",
+            "--datastore-budget",
+            "1",
+            "-e",
+            r#"
+        local service = game:GetService("DataStoreService")
+        local store = service:GetDataStore("S")
+        local function budget()
+            return service:GetRequestBudgetForRequestType(Enum.DataStoreRequestType.UpdateAsync)
+        end
+        assert(not pcall(store.SetAsync, store, "k", Vector3.one))
+        assert(not pcall(store.UpdateAsync, store, "", function() return 1 end))
+        assert(budget() == 1, "a key or value rejected before the request used the budget")
+        local ok, err = pcall(store.UpdateAsync, store, "k", function() return Vector3.one end)
+        assert(not ok and string.find(tostring(err), "104: Cannot store Vector3", 1, true), tostring(err))
+        assert(budget() == 0, "the read of a rejected UpdateAsync was not charged")
+        -- The simulator has one budget, so the next call waits for that slot.
+        local throttled, why = pcall(store.SetAsync, store, "k", 1)
+        assert(not throttled and string.find(tostring(why), "throttled", 1, true), tostring(why))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn clients_run_concurrently_and_background_errors_fail() {
     run(
         &[
