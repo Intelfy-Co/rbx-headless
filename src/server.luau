@@ -10,6 +10,8 @@ host.view = function()
 end
 game.GameId = 0
 game.PlaceId = 0
+game.PlaceVersion = 0
+game.PrivateServerId = ""
 game.JobId = "headless-" .. host.seed
 math.randomseed(host.seed)
 

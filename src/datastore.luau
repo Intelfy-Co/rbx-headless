@@ -100,8 +100,20 @@ return function(host, headless, clock, sleep, cancel)
 		assert(self.Parent == game, "DataStores are server-only")
 		return remaining()
 	end)
-	host.method("DataStoreService", "GetDataStore", function(self, name, scope)
+	-- Libraries such as ProfileStore configure DataStoreOptions before
+	-- creating a store. Record the requested features; the in-memory store
+	-- does not simulate experimental (v2) semantics.
+	local experimentalFeatures = setmetatable({}, { __mode = "k" })
+	host.method("DataStoreOptions", "SetExperimentalFeatures", function(self, features)
+		assert(type(features) == "table", "SetExperimentalFeatures expects a table")
+		experimentalFeatures[self] = copy(features)
+	end)
+	host.method("DataStoreService", "GetDataStore", function(self, name, scope, options)
 		assert(self.Parent == game, "DataStores are server-only")
+		assert(
+			options == nil or (typeof(options) == "Instance" and options:IsA("DataStoreOptions")),
+			"GetDataStore options must be a DataStoreOptions"
+		)
 		scope = scope or "global"
 		stores[scope] = stores[scope] or {}
 		if stores[scope][name] then
