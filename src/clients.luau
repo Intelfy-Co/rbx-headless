@@ -629,10 +629,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		deliver(remote, "OnServerEvent", player, sendArgs(nil, ...))
 	end
 
-	-- An UnreliableRemoteEvent has the same API. Every message arrives in order;
-	-- drops, reordering and its payload size limit are not modelled.
-	eventProperty("UnreliableRemoteEvent", "OnServerEvent")
-	eventProperty("UnreliableRemoteEvent", "OnClientEvent")
+	-- An UnreliableRemoteEvent has the same API and queue. Every message arrives
+	-- in order; drops, reordering and its payload size limit are not modelled.
+	eventProperty("UnreliableRemoteEvent", "OnServerEvent", queueLimit)
+	eventProperty("UnreliableRemoteEvent", "OnClientEvent", queueLimit)
 	local function remoteMethod(name, fn)
 		host.method("RemoteEvent", name, fn)
 		host.method("UnreliableRemoteEvent", name, fn)

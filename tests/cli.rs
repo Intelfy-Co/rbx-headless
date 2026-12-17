@@ -490,7 +490,7 @@ fn unreliable_remote_events_work_like_remote_events() {
         local remote = Instance.new("UnreliableRemoteEvent")
         remote.Name = "U"
         remote.Parent = game:GetService("ReplicatedStorage")
-        -- Sent before anything listens. It must not raise.
+        -- Sent before anything listens, so it waits for the first listener.
         headless.send(p, remote, 0)
         local got = {}
         remote.OnServerEvent:Connect(function(player, n) table.insert(got, player.Name .. ":" .. n) end)
@@ -498,7 +498,7 @@ fn unreliable_remote_events_work_like_remote_events() {
             game:GetService("ReplicatedStorage"):WaitForChild("U"):FireServer(7)
         ]])
         task.wait()
-        assert(table.find(got, "Player1:7"), "server got " .. table.concat(got, ","))
+        assert(table.concat(got, ",") == "Player1:0,Player1:7", "server got " .. table.concat(got, ","))
         headless.client(p, [[
             _G.seen = {}
             game.ReplicatedStorage.U.OnClientEvent:Connect(function(n, t) table.insert(_G.seen, n .. t.k) end)
