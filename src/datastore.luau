@@ -274,17 +274,20 @@ return function(host, headless, clock, sleep, cancel)
 		end
 		local values, store = {}, {}
 		function store:GetAsync(k)
+			k = key(k)
 			request("GetAsync")
 			stats.succeeded += 1
 			return values[k]
 		end
 		function store:SetAsync(k, v)
+			k = key(k)
 			checkInteger(v, "OrderedDataStore value")
 			request("SetAsync")
 			values[k] = v
 			stats.succeeded += 1
 		end
 		function store:RemoveAsync(k)
+			k = key(k)
 			request("RemoveAsync")
 			local old = values[k]
 			values[k] = nil
@@ -292,6 +295,7 @@ return function(host, headless, clock, sleep, cancel)
 			return old
 		end
 		function store:UpdateAsync(k, fn)
+			k = key(k)
 			request("UpdateAsync")
 			local co = coroutine.create(fn)
 			local ok, value = coroutine.resume(co, values[k])
@@ -310,6 +314,7 @@ return function(host, headless, clock, sleep, cancel)
 			return value
 		end
 		function store:IncrementAsync(k, delta)
+			k = key(k)
 			delta = if delta == nil then 1 else delta
 			checkInteger(delta, "IncrementAsync delta")
 			request("IncrementAsync")
@@ -341,7 +346,7 @@ return function(host, headless, clock, sleep, cancel)
 				if a.value ~= b.value then
 					return if ascending then a.value < b.value else a.value > b.value
 				end
-				return tostring(a.key) < tostring(b.key)
+				return a.key < b.key
 			end)
 			local first = 1
 			local function finished()

@@ -642,6 +642,11 @@ fn ordered_datastore_sorts_pages_and_shares_faults() {
         end)
         assert(wins:GetAsync("a") == 5, "a rejected write changed the value")
 
+        wins:SetAsync(42, 3)
+        assert(wins:GetAsync("42") == 3, "a number key was not stored as a string")
+        rejects("101: Key name can't be empty.", wins.SetAsync, wins, "", 1)
+        rejects("102: Key name exceeds the 50 character limit.", wins.GetAsync, wins, string.rep("k", 51))
+        assert(wins:RemoveAsync(42) == 3)
         assert(wins:IncrementAsync("d") == 2 and wins:IncrementAsync("new", -4) == -4)
         assert(wins:UpdateAsync("d", function(old) return old * 10 end) == 20)
         assert(wins:UpdateAsync("d", function() return nil end) == nil and wins:GetAsync("d") == 20)
