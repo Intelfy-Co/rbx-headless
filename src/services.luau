@@ -257,7 +257,7 @@ return function(host, env, heartbeat, signal)
 	method("BasePart", "GetVelocityAtPosition", function(p, point)
 		return p.AssemblyLinearVelocity + p.AssemblyAngularVelocity:Cross(point - p.AssemblyCenterOfMass)
 	end)
-	local overrides = setmetatable({}, { __mode = "k" })
+	local overrides = {}
 	function host.deviceWrite(o, k, v)
 		if k == "AssemblyAngularVelocity" and o:IsA("BasePart") then
 			assert(typeof(v) == "Vector3", "Expected angular velocity")
