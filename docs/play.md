@@ -53,7 +53,7 @@ Play records unresolved child requests in `waiting`. A WaitForChild without an e
 
 Use `--warmup 1` to advance the virtual clock one second before startup. Its default is zero. This tests scripts that compare os.clock() with an absolute threshold before initializing state. Report both results if changing the starting time affects the test. The returned time includes warmup. For MCP, advance time before calling play_session.
 
-If the project supplies no PlayerModule, a small local adapter supports GetControls, Enable, Disable and GetMoveVector for WASD. Access is recorded under keyboardControls. Context actions are evaluated by priority. Set headless.products by product ID and headless.soundLengths by sound ID to provide offline data. No item is purchased or audio played.
+If the project supplies no PlayerModule, a small local adapter supports GetControls, Enable, Disable and GetMoveVector for WASD. Access is recorded under keyboardControls. Context actions are evaluated by priority. Set headless.products by product ID, headless.soundLengths by sound ID and headless.animations by animation ID to provide offline data. No item is purchased or audio played.
 
 ## Local dependencies
 
