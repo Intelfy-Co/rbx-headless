@@ -311,6 +311,79 @@ return function(host, env, heartbeat, signal)
 			end
 		end)
 	end)
+	-- A tool is equipped while its parent is a character: a model with a Humanoid.
+	-- Moving it in or out fires Equipped or Unequipped on that side, unless it
+	-- requires a handle and has none.
+	local function holder(tool)
+		local m = tool.Parent
+		return if m and m:IsA("Model") then m:FindFirstChildOfClass("Humanoid") else nil
+	end
+	local function usable(tool)
+		return not tool.RequiresHandle or tool:FindFirstChild("Handle") ~= nil
+	end
+	local function playerOf(character)
+		local root = character:FindFirstAncestorOfClass("DataModel")
+		return if root then root:GetService("Players"):GetPlayerFromCharacter(character) else nil
+	end
+	host.afterWrite.Parent = function(tool, parent, old)
+		if not tool:IsA("Tool") or not usable(tool) then
+			return
+		end
+		local was = old and old:IsA("Model") and old:FindFirstChildOfClass("Humanoid")
+		local now = holder(tool)
+		if was and parent ~= old then
+			tool.Unequipped:fire()
+		end
+		if now and parent ~= old then
+			local player = playerOf(parent)
+			local mine = player and host.original(tool) and player == player.Parent.LocalPlayer
+			tool.Equipped:fire(if mine then player:GetMouse() else nil)
+		end
+	end
+	method("Humanoid", "UnequipTools", function(h)
+		local character = h.Parent
+		local player = character and playerOf(character)
+		if not player then
+			return
+		end
+		for _, tool in character:GetChildren() do
+			if tool:IsA("Tool") then
+				local backpack = player:FindFirstChildOfClass("Backpack")
+				if not backpack then
+					backpack = Instance.new("Backpack")
+					backpack.Parent = player
+				end
+				tool.Parent = backpack
+			end
+		end
+	end)
+	-- A character with no player has no backpack, so its other tools are removed.
+	method("Humanoid", "EquipTool", function(h, tool)
+		local character = h.Parent
+		if typeof(tool) ~= "Instance" or not tool:IsA("Tool") or not character or tool.Parent == character then
+			return
+		end
+		h:UnequipTools()
+		for _, other in character:GetChildren() do
+			if other:IsA("Tool") then
+				other.Parent = nil
+			end
+		end
+		tool.Parent = character
+	end)
+	-- Activation fires on the side that calls it. A client's activation also reaches the server.
+	for name, key in { Activate = "Activated", Deactivate = "Deactivated" } do
+		method("Tool", name, function(tool)
+			if not tool.Enabled or not holder(tool) or not usable(tool) then
+				return
+			end
+			tool[key]:fire()
+			local original = host.original(tool)
+			if original and original.Enabled and holder(original) then
+				original[key]:fire()
+			end
+		end)
+	end
 	method("Players", "GetNameFromUserIdAsync", function(ps, id)
 		return assert(ps:GetPlayerByUserId(id), "Offline user unavailable").Name
 	end)
