@@ -1618,6 +1618,76 @@ fn animation_tracks_fire_events_on_the_virtual_clock() {
 }
 
 #[test]
+fn play_tools_equip_unequip_and_activate() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local character = p.Character or p.CharacterAdded:Wait()
+        local humanoid = character.Humanoid
+        local sword, magic, broken = Instance.new("Tool"), Instance.new("Tool"), Instance.new("Tool")
+        sword.Name, magic.Name, broken.Name = "Sword", "Magic", "Broken"
+        local handle = Instance.new("Part")
+        handle.Name, handle.Parent = "Handle", sword
+        magic.RequiresHandle = false
+        local log = {}
+        for _, tool in { sword, magic, broken } do
+            for _, name in { "Equipped", "Unequipped", "Activated", "Deactivated" } do
+                tool[name]:Connect(function() table.insert(log, tool.Name .. "." .. name) end)
+            end
+            tool.Parent = p.Backpack
+        end
+        sword:Activate() -- not equipped
+        humanoid:EquipTool(sword)
+        assert(sword.Parent == character)
+        sword:Activate()
+        sword:Deactivate()
+        sword.Enabled = false
+        sword:Activate()
+        task.wait(0.1)
+        headless.client(p, [[
+            game.Players.LocalPlayer.Backpack.Magic.Equipped:Connect(function(mouse) _G.mouse = mouse.ClassName end)
+        ]])
+        humanoid:EquipTool(magic)
+        assert(sword.Parent == p.Backpack and magic.Parent == character)
+        task.wait(0.1)
+        assert(headless.client(p, "return _G.mouse") == "PlayerMouse")
+        -- The client sees its own equip with the mouse, and its activation reaches the server.
+        assert(headless.client(p, [[
+            local tool = game.Players.LocalPlayer.Character.Magic
+            tool.Activated:Connect(function() _G.activated = true end)
+            tool:Activate()
+            return _G.activated
+        ]]))
+        humanoid:UnequipTools()
+        assert(magic.Parent == p.Backpack)
+        -- A tool that requires a missing handle equips silently and does nothing.
+        broken.Parent = character
+        broken:Activate()
+        broken.Parent = p.Backpack
+        local expected = "Sword.Equipped Sword.Activated Sword.Deactivated Sword.Unequipped Magic.Equipped Magic.Activated Magic.Unequipped"
+        assert(table.concat(log, " ") == expected, table.concat(log, " "))
+        -- An NPC has no backpack, so equipping drops its other tool.
+        local npc = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        npc.Parent = workspace
+        humanoid = npc.Humanoid
+        humanoid:EquipTool(sword)
+        humanoid:EquipTool(magic)
+        humanoid:UnequipTools()
+        assert(sword.Parent == nil and magic.Parent == npc)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_generated_avatars_report_r15() {
     run(
         &[

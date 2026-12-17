@@ -1,7 +1,7 @@
 return function(host, env, world, heartbeat, signal)
 	local mt = host.instanceMeta
 	local get, set = mt.__index, mt.__newindex
-	-- Raw access skips the hooks below. after[key](obj, value) runs once a write lands.
+	-- Raw access skips the hooks below. after[key](obj, value, oldParent) runs once a write lands.
 	local after = {}
 	host.rawGet, host.rawSet, host.afterWrite = get, set, after
 	local function params()
@@ -651,7 +651,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local hook = after[k]
 		if hook then
-			hook(obj, v)
+			hook(obj, v, oldParent)
 		end
 	end
 	method("PathfindingService", "CreatePath", function(_, o)
