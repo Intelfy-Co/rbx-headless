@@ -1917,6 +1917,69 @@ fn play_impulses_mass_and_touching_parts() {
 }
 
 #[test]
+fn block_and_shape_casts_touching_checks_and_world_collision_groups() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function part(position, size, shape)
+            local p = Instance.new("Part")
+            p.Anchored, p.Size, p.Position = true, size or Vector3.new(4, 4, 4), position
+            if shape then p.Shape = shape end
+            p.Parent = workspace
+            return p
+        end
+        local wall = part(Vector3.new(10, 0, 0), Vector3.new(2, 10, 10))
+        wall.Name = "Wall"
+        local hit = workspace:Blockcast(CFrame.new(), Vector3.new(2, 2, 2), Vector3.new(20, 0, 0))
+        assert(hit.Instance == wall and math.abs(hit.Distance - 8) < 1e-3, tostring(hit.Distance))
+        assert(hit.Normal == -Vector3.xAxis and math.abs(hit.Position.X - 9) < 1e-3, tostring(hit.Position))
+        assert(workspace:Blockcast(CFrame.new(), Vector3.new(2, 2, 2), Vector3.new(5, 0, 0)) == nil, "out of reach")
+        -- A shape that starts inside a part does not hit it.
+        assert(workspace:Blockcast(CFrame.new(9, 0, 0), Vector3.one, Vector3.new(5, 0, 0)) == nil)
+        local ball = part(Vector3.new(0, 0, 0), Vector3.new(2, 2, 2), Enum.PartType.Ball)
+        hit = workspace:Shapecast(ball, Vector3.new(20, 0, 0))
+        assert(hit.Instance == wall and math.abs(hit.Distance - 8) < 1e-3)
+        hit = workspace:Shapecast(ball, Vector3.new(20, 0, 0), nil, CFrame.new(0, 20, 0))
+        assert(hit == nil, "the CFrame override moves the cast above the wall")
+        local params = RaycastParams.new()
+        params.FilterDescendantsInstances = { wall }
+        assert(workspace:Blockcast(CFrame.new(), Vector3.new(2, 2, 2), Vector3.new(20, 0, 0), params) == nil)
+        assert(not pcall(workspace.Blockcast, workspace, CFrame.new(), Vector3.new(600, 1, 1), Vector3.xAxis))
+        assert(not pcall(workspace.Blockcast, workspace, CFrame.new(), Vector3.one, Vector3.xAxis * 2000))
+        headless.sync()
+        assert(headless.client(game.Players.Player1, [[
+            local hit = workspace:Blockcast(CFrame.new(), Vector3.new(2, 2, 2), Vector3.new(20, 0, 0))
+            return hit.Instance == workspace.Wall
+        ]]))
+
+        local a, b = part(Vector3.new(0, 30, 0)), part(Vector3.new(3, 30, 0))
+        assert(workspace:ArePartsTouchingOthers({ a }) and workspace:ArePartsTouchingOthers({ a }, 0.5))
+        assert(not workspace:ArePartsTouchingOthers({ a }, 1.5), "a 1 stud overlap is ignored")
+        assert(not workspace:ArePartsTouchingOthers({ a, b }) and not workspace:ArePartsTouchingOthers({}))
+
+        local physics = game:GetService("PhysicsService")
+        workspace:RegisterCollisionGroup("Players")
+        physics:RegisterCollisionGroup("Doors")
+        workspace:CollisionGroupSetCollidable("Players", "Doors", false)
+        assert(not physics:CollisionGroupsAreCollidable("Players", "Doors") and workspace:GetMaxCollisionGroups() == 32)
+        local groups = workspace:GetRegisteredCollisionGroups()
+        assert(#groups == 3 and groups[1].name == "Default" and groups[2].name == "Players" and groups[2].mask == 3)
+        workspace:RenameCollisionGroup("Players", "Heroes")
+        assert(not workspace:IsCollisionGroupRegistered("Players") and not workspace:CollisionGroupsAreCollidable("Heroes", "Doors"))
+        physics:UnregisterCollisionGroup("Heroes")
+        workspace:UnregisterCollisionGroup("Missing")
+        assert(not physics:IsCollisionGroupRegistered("Heroes") and physics:GetMaxCollisionGroups() == 32)
+        assert(not pcall(workspace.UnregisterCollisionGroup, workspace, "Default"))
+        assert(not pcall(headless.client, game.Players.Player1, [[workspace:RenameCollisionGroup("Doors", "Gates")]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_generated_avatars_report_r15() {
     run(
         &[
