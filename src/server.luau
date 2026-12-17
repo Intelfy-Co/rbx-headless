@@ -121,6 +121,9 @@ function headless.join(id, name)
 		end
 	end
 	player.Parent = players
+	if host.assignTeam then
+		host.assignTeam(player)
+	end
 	if headless.sync then
 		headless.sync()
 		headless.playerEvent("PlayerAdded", player)
@@ -145,6 +148,7 @@ function headless.leave(player)
 		player.Character = nil
 	end
 	headless.playerEvent("PlayerRemoving", player)
+	host.leaveTeam(player)
 	headless.disconnect(player)
 	player.Parent = nil
 	headless.sync()

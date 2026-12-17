@@ -69,6 +69,16 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return c.reverse[obj]
 		end
 	end
+	function host.replicas(obj)
+		local list = {}
+		for _, c in clients do
+			local copy = c.forward[obj]
+			if copy then
+				table.insert(list, copy)
+			end
+		end
+		return list
+	end
 	function host.replica(workspace, part)
 		local c = byGame[workspace.Parent]
 		if c then
@@ -205,6 +215,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		for _, player in players:GetPlayers() do
 			local target = c.forward[player]
 			local current = c.forward[player.Character]
+			if target then
+				local team = player.Team and c.forward[player.Team]
+				if target.Team ~= team then
+					target.Team = team
+				end
+				for _, key in { "TeamColor", "Neutral" } do
+					if target[key] ~= player[key] then
+						target[key] = player[key]
+					end
+				end
+			end
 			if target and target.Character ~= current then
 				if target.Character then
 					target.CharacterRemoving:fire(target.Character)
