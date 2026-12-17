@@ -1,0 +1,250 @@
+//! Measures how much of the Roblox API that game scripts can use is available
+//! in the simulator, and keeps the generated part of docs/parity.md current.
+//!
+//! The baseline is tests/parity/roblox-api.json (rebuild it with
+//! tests/parity/refresh.py). Each member is probed on a live object of its
+//! class. When the report changes, run:
+//!     UPDATE_PARITY=1 cargo test --release --test parity
+use serde_json::Value;
+use std::{collections::BTreeMap, fmt::Write, fs, path::Path, process::Command};
+
+const KINDS: [&str; 4] = ["methods", "events", "callbacks", "properties"];
+const BEGIN: &str = "<!-- parity:begin -->";
+const END: &str = "<!-- parity:end -->";
+
+fn read(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+// One Luau test that probes every member and prints one bit string per kind.
+fn probe_source(classes: &[Value], api: &Value) -> String {
+    let mut src = String::from("local http = game:GetService(\"HttpService\")\n");
+    src += "local api = http:JSONDecode([==[";
+    src += &serde_json::to_string(api).unwrap();
+    src += "]==])\nlocal probes = {\n";
+    for entry in classes {
+        let _ = writeln!(
+            src,
+            "\t{{ class = {:?}, make = function() return {} end }},",
+            entry["class"].as_str().unwrap(),
+            entry["probe"].as_str().unwrap()
+        );
+    }
+    src += r#"}
+local function available(obj, kind, name)
+	if kind == "callbacks" then
+		return (pcall(function()
+			local fn = obj[name]
+			obj[name] = fn
+		end))
+	end
+	local ok, value = pcall(function()
+		return obj[name]
+	end)
+	if not ok then
+		return false
+	elseif kind == "methods" then
+		return type(value) == "function"
+	elseif kind == "events" then
+		return value ~= nil
+	end
+	return typeof(obj) == "Instance" or value ~= nil
+end
+local out = {}
+for _, probe in probes do
+	local ok, obj = pcall(probe.make)
+	local row = {}
+	for _, kind in { "methods", "events", "callbacks", "properties" } do
+		local bits = {}
+		for _, name in api[probe.class][kind] do
+			table.insert(bits, if ok and obj ~= nil and available(obj, kind, name) then "1" else "0")
+		end
+		row[kind] = table.concat(bits)
+	end
+	if not ok or obj == nil then
+		row.error = tostring(obj)
+	end
+	out[probe.class] = row
+end
+print("PARITY " .. http:JSONEncode(out))
+"#;
+    src
+}
+
+#[derive(Default, Clone, Copy)]
+struct Count {
+    have: usize,
+    total: usize,
+}
+
+impl Count {
+    fn add(&mut self, other: Count) {
+        self.have += other.have;
+        self.total += other.total;
+    }
+    fn cell(self) -> String {
+        if self.total == 0 {
+            return "–".into();
+        }
+        format!("{}/{} ({}%)", self.have, self.total, percent(self))
+    }
+}
+
+fn percent(c: Count) -> usize {
+    (c.have * 100 + c.total / 2) / c.total.max(1)
+}
+
+fn render(classes: &[Value], baseline: &Value, results: &Value) -> String {
+    let api = &baseline["classes"];
+    let mut by_kind: BTreeMap<&str, Count> = BTreeMap::new();
+    let mut areas: Vec<(&str, [Count; 3])> = Vec::new();
+    let mut rows = String::new();
+    let mut missing = String::new();
+    for entry in classes {
+        let class = entry["class"].as_str().unwrap();
+        let area = entry["area"].as_str().unwrap();
+        let mut counts = [Count::default(); 3];
+        let mut absent = Vec::new();
+        for kind in KINDS {
+            let names = api[class][kind].as_array().unwrap();
+            let bits = results[class][kind].as_str().unwrap();
+            assert_eq!(bits.len(), names.len(), "{class} {kind}");
+            let mut c = Count::default();
+            for (name, bit) in names.iter().zip(bits.chars()) {
+                c.total += 1;
+                if bit == '1' {
+                    c.have += 1;
+                } else if kind != "properties" {
+                    absent.push(name.as_str().unwrap().to_string());
+                }
+            }
+            by_kind.entry(kind).or_default().add(c);
+            let column = match kind {
+                "methods" => 0,
+                "events" | "callbacks" => 1,
+                _ => 2,
+            };
+            counts[column].add(c);
+        }
+        match areas.iter_mut().find(|(name, _)| *name == area) {
+            Some((_, total)) => (0..3).for_each(|i| total[i].add(counts[i])),
+            None => areas.push((area, counts)),
+        }
+        let _ = writeln!(
+            rows,
+            "| {class} | {area} | {} | {} | {} |",
+            counts[0].cell(),
+            counts[1].cell(),
+            counts[2].cell()
+        );
+        if !absent.is_empty() {
+            absent.sort();
+            let _ = writeln!(missing, "- **{class}:** {}", absent.join(", "));
+        }
+    }
+    let mut calls = Count::default();
+    for kind in ["methods", "events", "callbacks"] {
+        calls.add(by_kind[kind]);
+    }
+    let all: usize = by_kind.values().map(|c| c.total).sum();
+    let mut out = format!(
+        "{BEGIN}\n<!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->\n\n"
+    );
+    let _ = writeln!(
+        out,
+        "**{}% of the methods, events and callbacks** that game scripts can use on the {} tracked classes are available ({} of {}). The baseline has {all} members, from the Roblox engine API reference fetched {}.\n",
+        percent(calls),
+        classes.len(),
+        calls.have,
+        calls.total,
+        baseline["fetched"].as_str().unwrap_or("?")
+    );
+    out += "| Member kind | Available |\n| --- | --- |\n";
+    for (label, kind) in [
+        ("Methods", "methods"),
+        ("Events", "events"),
+        ("Callbacks", "callbacks"),
+        ("Properties (readable)", "properties"),
+    ] {
+        let _ = writeln!(out, "| {label} | {} |", by_kind[kind].cell());
+    }
+    out += "\n### By area\n\n| Area | Methods | Events and callbacks | Properties (readable) |\n| --- | --- | --- | --- |\n";
+    for (area, c) in &areas {
+        let _ = writeln!(
+            out,
+            "| {area} | {} | {} | {} |",
+            c[0].cell(),
+            c[1].cell(),
+            c[2].cell()
+        );
+    }
+    out += "\n### By class\n\n<details><summary>Every tracked class</summary>\n\n| Class | Area | Methods | Events and callbacks | Properties (readable) |\n| --- | --- | --- | --- | --- |\n";
+    out += &rows;
+    out += "\n</details>\n\n### Missing methods, events and callbacks\n\n<details><summary>By class</summary>\n\n";
+    out += &missing;
+    out += "\n</details>\n";
+    out += END;
+    out
+}
+
+#[test]
+fn parity_report_is_current() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let classes = read(&root.join("tests/parity/classes.json"))["classes"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let baseline = read(&root.join("tests/parity/roblox-api.json"));
+    let api = &baseline["classes"];
+    for entry in &classes {
+        let class = entry["class"].as_str().unwrap();
+        assert!(
+            api.get(class).is_some(),
+            "{class} is missing from roblox-api.json; run tests/parity/refresh.py"
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let test = dir.path().join("parity.test.luau");
+    fs::write(&test, probe_source(&classes, api)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
+        .current_dir(dir.path())
+        .args(["--json", "--empty", "--players", "1"])
+        .arg(&test)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let log = report["results"][0]["log"].as_str().unwrap_or_default();
+    let line = log
+        .lines()
+        .find_map(|l| l.strip_prefix("PARITY "))
+        .unwrap_or_else(|| panic!("probe printed no report: {out:?}"));
+    let results: Value = serde_json::from_str(line).unwrap();
+    for entry in &classes {
+        let class = entry["class"].as_str().unwrap();
+        assert!(
+            results[class].get("error").is_none(),
+            "probe for {class} failed: {}",
+            results[class]["error"]
+        );
+    }
+    let section = render(&classes, &baseline, &results);
+    let path = root.join("docs/parity.md");
+    // A Windows checkout may convert line endings; compare without them.
+    let doc = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+    let start = doc
+        .find(BEGIN)
+        .expect("docs/parity.md has no parity:begin marker");
+    let end = doc
+        .find(END)
+        .expect("docs/parity.md has no parity:end marker")
+        + END.len();
+    let updated = format!("{}{section}{}", &doc[..start], &doc[end..]);
+    if std::env::var_os("UPDATE_PARITY").is_some() {
+        fs::write(&path, &updated).unwrap();
+    } else {
+        assert!(
+            doc == updated,
+            "docs/parity.md is out of date. Run: UPDATE_PARITY=1 cargo test --release --test parity"
+        );
+    }
+}

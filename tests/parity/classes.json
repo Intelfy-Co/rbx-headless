@@ -1,0 +1,515 @@
+{
+ "_about": "Roblox classes tracked in docs/parity.md. probe is a Luau expression that yields an object of that class in the simulator; members owned by the class are probed on it. Keep the list in tools/parity/dump.luau in sync (the parity test checks).",
+ "classes": [
+  {
+   "class": "Object",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"Folder\")"
+  },
+  {
+   "class": "Instance",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"Folder\")"
+  },
+  {
+   "class": "ServiceProvider",
+   "area": "Scripts and instances",
+   "probe": "game"
+  },
+  {
+   "class": "DataModel",
+   "area": "Scripts and instances",
+   "probe": "game"
+  },
+  {
+   "class": "Folder",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"Folder\")"
+  },
+  {
+   "class": "Model",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"Model\")"
+  },
+  {
+   "class": "PVInstance",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"Part\")"
+  },
+  {
+   "class": "IntValue",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"IntValue\")"
+  },
+  {
+   "class": "StringValue",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"StringValue\")"
+  },
+  {
+   "class": "BoolValue",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"BoolValue\")"
+  },
+  {
+   "class": "NumberValue",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"NumberValue\")"
+  },
+  {
+   "class": "ObjectValue",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"ObjectValue\")"
+  },
+  {
+   "class": "LuaSourceContainer",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"ModuleScript\")"
+  },
+  {
+   "class": "BaseScript",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"Script\")"
+  },
+  {
+   "class": "Script",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"Script\")"
+  },
+  {
+   "class": "LocalScript",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"LocalScript\")"
+  },
+  {
+   "class": "ModuleScript",
+   "area": "Scripts and instances",
+   "probe": "Instance.new(\"ModuleScript\")"
+  },
+  {
+   "class": "CollectionService",
+   "area": "Scripts and instances",
+   "probe": "game:GetService(\"CollectionService\")"
+  },
+  {
+   "class": "Debris",
+   "area": "Scripts and instances",
+   "probe": "game:GetService(\"Debris\")"
+  },
+  {
+   "class": "RunService",
+   "area": "Scripts and instances",
+   "probe": "game:GetService(\"RunService\")"
+  },
+  {
+   "class": "Players",
+   "area": "Players and characters",
+   "probe": "game:GetService(\"Players\")"
+  },
+  {
+   "class": "Player",
+   "area": "Players and characters",
+   "probe": "game:GetService(\"Players\"):GetPlayers()[1]"
+  },
+  {
+   "class": "Teams",
+   "area": "Players and characters",
+   "probe": "game:GetService(\"Teams\")"
+  },
+  {
+   "class": "Team",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"Team\")"
+  },
+  {
+   "class": "StarterPlayer",
+   "area": "Players and characters",
+   "probe": "game:GetService(\"StarterPlayer\")"
+  },
+  {
+   "class": "StarterPack",
+   "area": "Players and characters",
+   "probe": "game:GetService(\"StarterPack\")"
+  },
+  {
+   "class": "Humanoid",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"Humanoid\")"
+  },
+  {
+   "class": "HumanoidDescription",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"HumanoidDescription\")"
+  },
+  {
+   "class": "Animator",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"Animator\")"
+  },
+  {
+   "class": "Animation",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"Animation\")"
+  },
+  {
+   "class": "AnimationTrack",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"Animator\"):LoadAnimation(Instance.new(\"Animation\"))"
+  },
+  {
+   "class": "BackpackItem",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"Tool\")"
+  },
+  {
+   "class": "Tool",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"Tool\")"
+  },
+  {
+   "class": "Workspace",
+   "area": "World and physics",
+   "probe": "workspace"
+  },
+  {
+   "class": "WorldRoot",
+   "area": "World and physics",
+   "probe": "workspace"
+  },
+  {
+   "class": "BasePart",
+   "area": "World and physics",
+   "probe": "Instance.new(\"Part\")"
+  },
+  {
+   "class": "FormFactorPart",
+   "area": "World and physics",
+   "probe": "Instance.new(\"Part\")"
+  },
+  {
+   "class": "Part",
+   "area": "World and physics",
+   "probe": "Instance.new(\"Part\")"
+  },
+  {
+   "class": "MeshPart",
+   "area": "World and physics",
+   "probe": "Instance.new(\"MeshPart\")"
+  },
+  {
+   "class": "Attachment",
+   "area": "World and physics",
+   "probe": "Instance.new(\"Attachment\")"
+  },
+  {
+   "class": "WeldConstraint",
+   "area": "World and physics",
+   "probe": "Instance.new(\"WeldConstraint\")"
+  },
+  {
+   "class": "Terrain",
+   "area": "World and physics",
+   "probe": "workspace:FindFirstChildOfClass(\"Terrain\") or Instance.new(\"Terrain\")"
+  },
+  {
+   "class": "Camera",
+   "area": "World and physics",
+   "probe": "Instance.new(\"Camera\")"
+  },
+  {
+   "class": "Explosion",
+   "area": "World and physics",
+   "probe": "Instance.new(\"Explosion\")"
+  },
+  {
+   "class": "PhysicsService",
+   "area": "World and physics",
+   "probe": "game:GetService(\"PhysicsService\")"
+  },
+  {
+   "class": "Lighting",
+   "area": "World and physics",
+   "probe": "game:GetService(\"Lighting\")"
+  },
+  {
+   "class": "PathfindingService",
+   "area": "Navigation",
+   "probe": "game:GetService(\"PathfindingService\")"
+  },
+  {
+   "class": "Path",
+   "area": "Navigation",
+   "probe": "game:GetService(\"PathfindingService\"):CreatePath()"
+  },
+  {
+   "class": "BaseRemoteEvent",
+   "area": "Networking",
+   "probe": "Instance.new(\"RemoteEvent\")"
+  },
+  {
+   "class": "RemoteEvent",
+   "area": "Networking",
+   "probe": "Instance.new(\"RemoteEvent\")"
+  },
+  {
+   "class": "UnreliableRemoteEvent",
+   "area": "Networking",
+   "probe": "Instance.new(\"UnreliableRemoteEvent\")"
+  },
+  {
+   "class": "RemoteFunction",
+   "area": "Networking",
+   "probe": "Instance.new(\"RemoteFunction\")"
+  },
+  {
+   "class": "BindableEvent",
+   "area": "Networking",
+   "probe": "Instance.new(\"BindableEvent\")"
+  },
+  {
+   "class": "BindableFunction",
+   "area": "Networking",
+   "probe": "Instance.new(\"BindableFunction\")"
+  },
+  {
+   "class": "MessagingService",
+   "area": "Networking",
+   "probe": "game:GetService(\"MessagingService\")"
+  },
+  {
+   "class": "DataStoreService",
+   "area": "Data",
+   "probe": "game:GetService(\"DataStoreService\")"
+  },
+  {
+   "class": "GlobalDataStore",
+   "area": "Data",
+   "probe": "game:GetService(\"DataStoreService\"):GetDataStore(\"parity\")"
+  },
+  {
+   "class": "DataStore",
+   "area": "Data",
+   "probe": "game:GetService(\"DataStoreService\"):GetDataStore(\"parity\")"
+  },
+  {
+   "class": "OrderedDataStore",
+   "area": "Data",
+   "probe": "game:GetService(\"DataStoreService\"):GetOrderedDataStore(\"parity\")"
+  },
+  {
+   "class": "Pages",
+   "area": "Data",
+   "probe": "game:GetService(\"DataStoreService\"):GetOrderedDataStore(\"parity\"):GetSortedAsync(true, 1)"
+  },
+  {
+   "class": "DataStorePages",
+   "area": "Data",
+   "probe": "game:GetService(\"DataStoreService\"):GetOrderedDataStore(\"parity\"):GetSortedAsync(true, 1)"
+  },
+  {
+   "class": "DataStoreOptions",
+   "area": "Data",
+   "probe": "Instance.new(\"DataStoreOptions\")"
+  },
+  {
+   "class": "MemoryStoreService",
+   "area": "Data",
+   "probe": "game:GetService(\"MemoryStoreService\")"
+  },
+  {
+   "class": "HttpService",
+   "area": "Data",
+   "probe": "game:GetService(\"HttpService\")"
+  },
+  {
+   "class": "TweenService",
+   "area": "Tweens and sound",
+   "probe": "game:GetService(\"TweenService\")"
+  },
+  {
+   "class": "TweenBase",
+   "area": "Tweens and sound",
+   "probe": "game:GetService(\"TweenService\"):Create(Instance.new(\"Part\"), TweenInfo.new(1), {})"
+  },
+  {
+   "class": "Tween",
+   "area": "Tweens and sound",
+   "probe": "game:GetService(\"TweenService\"):Create(Instance.new(\"Part\"), TweenInfo.new(1), {})"
+  },
+  {
+   "class": "SoundService",
+   "area": "Tweens and sound",
+   "probe": "game:GetService(\"SoundService\")"
+  },
+  {
+   "class": "Sound",
+   "area": "Tweens and sound",
+   "probe": "Instance.new(\"Sound\")"
+  },
+  {
+   "class": "UserInputService",
+   "area": "Input and UI",
+   "probe": "game:GetService(\"UserInputService\")"
+  },
+  {
+   "class": "ContextActionService",
+   "area": "Input and UI",
+   "probe": "game:GetService(\"ContextActionService\")"
+  },
+  {
+   "class": "GuiService",
+   "area": "Input and UI",
+   "probe": "game:GetService(\"GuiService\")"
+  },
+  {
+   "class": "ProximityPromptService",
+   "area": "Input and UI",
+   "probe": "game:GetService(\"ProximityPromptService\")"
+  },
+  {
+   "class": "ProximityPrompt",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"ProximityPrompt\")"
+  },
+  {
+   "class": "ClickDetector",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"ClickDetector\")"
+  },
+  {
+   "class": "StarterGui",
+   "area": "Input and UI",
+   "probe": "game:GetService(\"StarterGui\")"
+  },
+  {
+   "class": "BasePlayerGui",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"PlayerGui\")"
+  },
+  {
+   "class": "PlayerGui",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"PlayerGui\")"
+  },
+  {
+   "class": "LayerCollector",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"ScreenGui\")"
+  },
+  {
+   "class": "ScreenGui",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"ScreenGui\")"
+  },
+  {
+   "class": "GuiBase2d",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"Frame\")"
+  },
+  {
+   "class": "GuiObject",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"Frame\")"
+  },
+  {
+   "class": "Frame",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"Frame\")"
+  },
+  {
+   "class": "GuiButton",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"TextButton\")"
+  },
+  {
+   "class": "TextButton",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"TextButton\")"
+  },
+  {
+   "class": "TextLabel",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"TextLabel\")"
+  },
+  {
+   "class": "TextBox",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"TextBox\")"
+  },
+  {
+   "class": "ImageLabel",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"ImageLabel\")"
+  },
+  {
+   "class": "ImageButton",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"ImageButton\")"
+  },
+  {
+   "class": "TextService",
+   "area": "Input and UI",
+   "probe": "game:GetService(\"TextService\")"
+  },
+  {
+   "class": "LocalizationService",
+   "area": "Input and UI",
+   "probe": "game:GetService(\"LocalizationService\")"
+  },
+  {
+   "class": "MarketplaceService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"MarketplaceService\")"
+  },
+  {
+   "class": "TeleportService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"TeleportService\")"
+  },
+  {
+   "class": "BadgeService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"BadgeService\")"
+  },
+  {
+   "class": "PolicyService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"PolicyService\")"
+  },
+  {
+   "class": "GroupService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"GroupService\")"
+  },
+  {
+   "class": "SocialService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"SocialService\")"
+  },
+  {
+   "class": "AnalyticsService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"AnalyticsService\")"
+  },
+  {
+   "class": "InsertService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"InsertService\")"
+  },
+  {
+   "class": "AssetService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"AssetService\")"
+  },
+  {
+   "class": "TextChatService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"TextChatService\")"
+  },
+  {
+   "class": "Chat",
+   "area": "Platform services",
+   "probe": "game:GetService(\"Chat\")"
+  }
+ ]
+}

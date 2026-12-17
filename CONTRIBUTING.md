@@ -27,6 +27,6 @@ The Rust tests execute the CLI, compile a temporary place, and exchange JSON-RPC
 
 ## Pull requests
 
-Add a regression test for each behavior change. Cover success and failure when adding a simulated API, including how state crosses client or process boundaries. Keep examples self-contained and update the relevant guide. Keep diagnostic output off MCP stdout. Run the tests above and report any checks you could not run.
+Add a regression test for each behavior change. Cover success and failure when adding a simulated API, including how state crosses client or process boundaries. Keep examples self-contained and update the relevant guide. Keep diagnostic output off MCP stdout. If the change adds or removes a Roblox API, run `UPDATE_PARITY=1 cargo test --release --test parity` to refresh [the parity report](docs/parity.md), and update its system table when a system's behavior changes. Run the tests above and report any checks you could not run.
 
 The project uses the [MIT license](LICENSE). Only contribute code and fixtures you can share under that license.
