@@ -633,6 +633,72 @@ fn play_copies_binary_attribute_strings_to_clients() {
 }
 
 #[test]
+fn play_client_events_humanoid_states_and_playing_tracks() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p=game.Players.Player1
+        assert(headless.client(p,[[
+            local input=game:GetService("UserInputService")
+            local gui=game:GetService("GuiService")
+            local box=Instance.new("TextBox")
+            for _,e in {input.TextBoxFocused,input.TextBoxFocusReleased,input.TouchStarted,input.TouchEnded,input.TouchMoved,
+                input.GamepadConnected,input.GamepadDisconnected,box.Focused,box.FocusLost,box.ReturnPressedFromOnScreenKeyboard,
+                gui.MenuOpened,gui.MenuClosed} do
+                e:Connect(function() end)
+            end
+            local h=game.Players.LocalPlayer.Character.Humanoid
+            h:SetStateEnabled(Enum.HumanoidStateType.Climbing,false)
+            return #h.Animator:GetPlayingAnimationTracks()==0 and not h:GetStateEnabled(Enum.HumanoidStateType.Climbing)
+        ]]))
+        local m=p.Character or p.CharacterAdded:Wait()
+        local h,root=m.Humanoid,m.HumanoidRootPart
+        local jumping=Enum.HumanoidStateType.Jumping
+        local changes={}
+        h.StateEnabledChanged:Connect(function(s,on) table.insert(changes,{s,on}) end)
+        task.wait(0.5)
+        local y=root.Position.Y
+        h:SetStateEnabled(jumping,false)
+        h:SetStateEnabled(jumping,false)
+        assert(not h:GetStateEnabled(jumping) and h:GetStateEnabled(Enum.HumanoidStateType.Climbing))
+        assert(#changes==1 and changes[1][1]==jumping and changes[1][2]==false)
+        assert(headless.client(p,[[return game.Players.LocalPlayer.Character.Humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping)]]))
+        h:ChangeState(jumping)
+        assert(h:GetState()~=jumping)
+        h.Jump=true
+        task.wait(0.15)
+        assert(math.abs(root.Position.Y-y)<0.1,tostring(root.Position))
+        h:SetStateEnabled(jumping,true)
+        h.Jump=true
+        task.wait(0.15)
+        assert(root.Position.Y>y+1,tostring(root.Position))
+        local animator=h.Animator
+        local a,b=animator:LoadAnimation(Instance.new("Animation")),animator:LoadAnimation(Instance.new("Animation"))
+        assert(#animator:GetPlayingAnimationTracks()==0 and a.Speed==1)
+        a:Play()
+        b:Play(0.1,0.5,2)
+        local list=animator:GetPlayingAnimationTracks()
+        assert(#list==2 and list[1]==a and list[2]==b and b.Speed==2 and b.WeightCurrent==0.5)
+        a:AdjustSpeed(0)
+        a:AdjustWeight(0.25)
+        assert(a.Speed==0 and a.WeightCurrent==0.25 and a.WeightTarget==0.25)
+        a:Stop()
+        b:Play()
+        list=animator:GetPlayingAnimationTracks()
+        assert(#list==1 and list[1]==b and b.Speed==1 and not a.IsPlaying and a.WeightCurrent==0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_maps_fresh_remote_references_and_keeps_server_storage_private() {
     run(
         &[
