@@ -62,6 +62,8 @@ RemoteEvents support FireServer, FireClient and FireAllClients. RemoteFunctions 
 
 Clients interleave cooperatively in one Luau VM per test. Use parallel workers for independent simulations. All clients share one virtual clock. Use `task.wait()` before checking a delayed result, or `--duration 600` to run background tasks for another 600 virtual seconds after the main test body returns. See [the multiplayer example](../examples/multiplayer.test.luau) for a complete inventory round trip.
 
+A RemoteFunction invoked before its callback is assigned waits, in order, until one is. Each remote holds 256 waiting invocations, the same arbitrary bound as the RemoteEvent queue. Past it an invocation is dropped with a warning and never returns. A callback's return values reach the caller only when the scheduler resumes the callback's thread to its end, as in Roblox. If a callback yields and is resumed with `coroutine.resume`, its values go to that `coroutine.resume` call and the invocation never returns. Resume it with `task.spawn(thread)` instead.
+
 ## DataStore fault testing
 
 ```sh

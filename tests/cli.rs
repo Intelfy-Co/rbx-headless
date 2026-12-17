@@ -526,6 +526,153 @@ fn public_tree_and_client_lifetime() {
 }
 
 #[test]
+fn remote_function_results_return_only_through_the_scheduler() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local rs = game:GetService("ReplicatedStorage")
+        local p = game.Players.Player1
+        local remote = Instance.new("RemoteFunction")
+        remote.Name = "Resume"
+        remote.Parent = rs
+        remote.OnServerInvoke = function(_, mode)
+            local thread = coroutine.running()
+            task.delay(0.05, function()
+                if mode == "coroutine.resume" then
+                    task.spawn(coroutine.resume, thread)
+                else
+                    task.spawn(thread)
+                end
+            end)
+            coroutine.yield()
+            if mode == "fail" then
+                error("handler failed")
+            end
+            return "done"
+        end
+        headless.sync()
+        local got = headless.client(p, [[
+            local remote, out = game.ReplicatedStorage.Resume, {}
+            for _, mode in {"coroutine.resume", "task.spawn", "fail"} do
+                local result
+                task.spawn(function()
+                    local ok, value = pcall(remote.InvokeServer, remote, mode)
+                    result = if ok then value else "error: " .. tostring(value)
+                end)
+                local deadline = os.clock() + 2
+                while result == nil and os.clock() < deadline do task.wait() end
+                table.insert(out, mode .. "=" .. tostring(result))
+            end
+            return table.concat(out, ",")
+        ]])
+        assert(string.find(got, "coroutine.resume=nil,task.spawn=done,fail=error: ", 1, true), got)
+        assert(string.find(got, "handler failed", 1, true), got)
+
+        -- The same holds for a client callback invoked by the server.
+        local ask = Instance.new("RemoteFunction")
+        ask.Name = "Ask"
+        ask.Parent = rs
+        headless.sync()
+        headless.client(p, [[
+            game.ReplicatedStorage.Ask.OnClientInvoke = function(mode)
+                local thread = coroutine.running()
+                task.defer(if mode == "coroutine.resume" then coroutine.resume else task.spawn, thread)
+                coroutine.yield()
+                return "answered"
+            end
+        ]])
+        assert(ask:InvokeClient(p, "task.spawn") == "answered")
+        local answer
+        local waiting = task.spawn(function() answer = ask:InvokeClient(p, "coroutine.resume") end)
+        task.wait(2)
+        assert(answer == nil, "a callback resumed by coroutine.resume answered")
+        -- That invocation never returns, as in Roblox; stop waiting for it.
+        task.cancel(waiting)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn remote_function_invocations_wait_for_a_callback() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local rs = game:GetService("ReplicatedStorage")
+        local p = game.Players.Player1
+        local late = Instance.new("RemoteFunction")
+        late.Name = "Late"
+        late.Parent = rs
+        local ask = Instance.new("RemoteFunction")
+        ask.Name = "Ask"
+        ask.Parent = rs
+        headless.sync()
+
+        -- The issue's example: the callback arrives one virtual second later.
+        task.delay(1, function()
+            late.OnServerInvoke = function(_, n) return "late" .. n end
+        end)
+        local start = os.clock()
+        local got = headless.client(p, [[
+            local remote, results = game.ReplicatedStorage.Late, {}
+            task.spawn(function() results[1] = remote:InvokeServer(1) end)
+            results[2] = remote:InvokeServer(2)
+            task.wait()
+            return results[1] .. "," .. results[2]
+        ]])
+        assert(got == "late1,late2", got)
+        assert(os.clock() - start >= 1, "the invocation did not wait for the callback")
+
+        -- InvokeClient waits for OnClientInvoke the same way.
+        headless.startClient(p, [[
+            task.wait(1)
+            game.ReplicatedStorage.Ask.OnClientInvoke = function(n) return n * 2 end
+        ]])
+        assert(ask:InvokeClient(p, 21) == 42)
+    "#,
+        ],
+        0,
+    );
+    for (count, code) in [("256", 0), ("257", 1)] {
+        let source = r#"
+            local remote = Instance.new("RemoteFunction")
+            remote.Name = "Busy"
+            remote.Parent = game:GetService("ReplicatedStorage")
+            headless.sync()
+            local p = game.Players.Player1
+            for i = 1, COUNT do
+                headless.startClient(p, [[
+                    local i = ...
+                    _G.got = _G.got or {}
+                    _G.got[i] = game.ReplicatedStorage.Busy:InvokeServer(i)
+                ]], i)
+            end
+            remote.OnServerInvoke = function(_, i) return i end
+            task.wait()
+            assert(headless.client(p, "local n = 0 for i, v in _G.got do assert(i == v) n += 1 end return n") == 256)
+        "#
+        .replace("COUNT", count);
+        let report = run(
+            &["--empty", "--clients", "1", "--fail-on-warn", "-e", &source],
+            code,
+        );
+        if code == 1 {
+            let log = report["results"][0]["log"].as_str().unwrap();
+            assert!(log.contains("invocation queue exhausted"), "{log}");
+        }
+    }
+}
+
+#[test]
 fn configurable_seeded_faults() {
     let options = [
         "--empty",
