@@ -580,6 +580,161 @@ return function(host, env, heartbeat, signal)
 		end
 		return table.clone(value)
 	end
+	-- Purchase prompts never reach Roblox. Each one is appended to headless.purchasePrompts
+	-- and answered on the next resumption point by headless.purchase: true buys, false or
+	-- nil closes the prompt, and a function(player, kind, id) decides per prompt, with kind
+	-- "Product", "GamePass" or "Asset". Passes and assets go to headless.ownedGamePasses
+	-- and headless.ownedAssets. Product receipts go to ProcessReceipt and headless.receipts.
+	headless.purchasePrompts, headless.receipts = {}, {}
+	headless.ownedGamePasses, headless.ownedAssets = {}, {}
+	local pendingReceipts, purchases = {}, 0
+	local function owns(list, userId, id)
+		return (list[userId] or {})[id] == true
+	end
+	local function grant(list, userId, id)
+		list[userId] = list[userId] or {}
+		list[userId][id] = true
+	end
+	local function serverPlayer(p)
+		assert(typeof(p) == "Instance" and p:IsA("Player"), "Expected a Player")
+		return host.original(p) or p
+	end
+	local function answer(player, kind, id)
+		local rule = headless.purchase
+		if type(rule) == "function" then
+			return rule(player, kind, id) == true
+		end
+		return rule == true
+	end
+	-- Finished events fire on the server and on the buyer's client.
+	local function finished(player, key, ...)
+		game:GetService("MarketplaceService")[key]:fire(...)
+		local copy = host.replicas(player)[1]
+		if copy then
+			local args = table.pack(...)
+			if args[1] == player then
+				args[1] = copy
+			end
+			copy.Parent.Parent:GetService("MarketplaceService")[key]:fire(table.unpack(args, 1, args.n))
+		end
+	end
+	-- Unresolved receipts are offered again when the user buys another product or rejoins.
+	local function processReceipts(userId)
+		local market = game:GetService("MarketplaceService")
+		local list = pendingReceipts[userId] or {}
+		pendingReceipts[userId] = nil
+		for _, receipt in list do
+			local fn = market.ProcessReceipt
+			local record = { receipt = receipt }
+			table.insert(headless.receipts, record)
+			if not fn then
+				record.decision = "auto"
+				continue
+			end
+			env.task.spawn(function()
+				local ok, decision = pcall(fn, table.clone(receipt))
+				record.decision = if ok then decision else nil
+				record.error = if ok then nil else decision
+				if decision ~= Enum.ProductPurchaseDecision.PurchaseGranted then
+					pendingReceipts[userId] = pendingReceipts[userId] or {}
+					table.insert(pendingReceipts[userId], receipt)
+				end
+			end)
+		end
+	end
+	function host.retryReceipts(player)
+		processReceipts(player.UserId)
+	end
+	local function prompt(kind, key, buy)
+		return function(_, p, id)
+			local player = serverPlayer(p)
+			table.insert(headless.purchasePrompts, { player = player, userId = player.UserId, kind = kind, id = id })
+			env.task.defer(function()
+				local bought = player.Parent == game:GetService("Players") and buy(player, id)
+				if kind == "Product" then
+					finished(player, key, player.UserId, id, bought)
+				else
+					finished(player, key, player, id, bought)
+				end
+			end)
+		end
+	end
+	method(
+		"MarketplaceService",
+		"PromptProductPurchase",
+		prompt("Product", "PromptProductPurchaseFinished", function(player, id)
+			if not answer(player, "Product", id) then
+				return false
+			end
+			purchases += 1
+			local info = (headless.products or {})[id] or {}
+			pendingReceipts[player.UserId] = pendingReceipts[player.UserId] or {}
+			table.insert(pendingReceipts[player.UserId], {
+				PurchaseId = string.format("headless-%d-%d", host.seed, purchases),
+				PlayerId = player.UserId,
+				ProductId = id,
+				PlaceIdWherePurchased = game.PlaceId,
+				CurrencySpent = info.PriceInRobux or 0,
+				CurrencyType = Enum.CurrencyType.Robux,
+				ProductPurchaseChannel = Enum.ProductPurchaseChannel.InExperience,
+			})
+			processReceipts(player.UserId)
+			return true
+		end)
+	)
+	method(
+		"MarketplaceService",
+		"PromptGamePassPurchase",
+		prompt("GamePass", "PromptGamePassPurchaseFinished", function(player, id)
+			if owns(headless.ownedGamePasses, player.UserId, id) or not answer(player, "GamePass", id) then
+				return false
+			end
+			grant(headless.ownedGamePasses, player.UserId, id)
+			return true
+		end)
+	)
+	method(
+		"MarketplaceService",
+		"PromptPurchase",
+		prompt("Asset", "PromptPurchaseFinished", function(player, id)
+			if owns(headless.ownedAssets, player.UserId, id) or not answer(player, "Asset", id) then
+				return false
+			end
+			grant(headless.ownedAssets, player.UserId, id)
+			return true
+		end)
+	)
+	method("MarketplaceService", "UserOwnsGamePassAsync", function(_, userId, id)
+		env.task.wait()
+		return owns(headless.ownedGamePasses, userId, id)
+	end)
+	method("MarketplaceService", "PlayerOwnsAssetAsync", function(_, p, id)
+		local player = serverPlayer(p)
+		env.task.wait()
+		return owns(headless.ownedAssets, player.UserId, id)
+	end)
+	-- One page listing every headless.products entry, by product ID.
+	method("MarketplaceService", "GetDeveloperProductsAsync", function()
+		env.task.wait()
+		local ids, page = {}, {}
+		for id in headless.products or {} do
+			table.insert(ids, id)
+		end
+		table.sort(ids)
+		for _, id in ids do
+			local info = table.clone(headless.products[id])
+			info.ProductId = info.ProductId or id
+			table.insert(page, info)
+		end
+		local pages = { IsFinished = true }
+		function pages:GetCurrentPage()
+			return table.clone(page)
+		end
+		function pages:AdvanceToNextPageAsync()
+			error("No pages to advance to.", 2)
+		end
+		return pages
+	end)
 	method("MarketplaceService", "GetProductInfo", product)
 	method("MarketplaceService", "GetProductInfoAsync", product)
 	local pressed = {}

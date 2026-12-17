@@ -129,6 +129,9 @@ function headless.join(id, name)
 		headless.playerEvent("PlayerAdded", player)
 	end
 	players.PlayerAdded:fire(player)
+	if host.retryReceipts then
+		host.retryReceipts(player)
+	end
 	if host.playing and player.Parent == players then
 		if players.CharacterAutoLoads and not player.Character then
 			player:LoadCharacter()
