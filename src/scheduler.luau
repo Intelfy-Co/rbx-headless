@@ -73,15 +73,38 @@ return function()
 		return sleep(math.max(frame, seconds or 0))
 	end
 
-	-- A limit lets post hold that many events until a listener connects.
+	-- A limit lets post hold that many events until a listener connects. Held
+	-- events go to the earliest connected listener only, as in Roblox. An
+	-- event posted while held ones still wait reaches every listener, after them.
 	local function signal(limit)
 		local listeners = {}
-		local pending, draining = {}, false
+		local pending, held, draining = {}, 0, false
 		local event = {}
+		local function live(c)
+			return c.Connected and not (c.owner and c.owner.gone)
+		end
 		local function drain()
-			while pending[1] and #listeners > 0 do
-				local args = table.remove(pending, 1)
-				event:fire(table.unpack(args, 1, args.n))
+			while pending[1] do
+				local item = pending[1]
+				local args = item.args
+				if item.held then
+					local first
+					for _, c in listeners do
+						if live(c) then
+							first = c
+							break
+						end
+					end
+					if not first then
+						break
+					end
+					table.remove(pending, 1)
+					held -= 1
+					within(first.owner, task.spawn, first.callback, table.unpack(args, 1, args.n))
+				else
+					table.remove(pending, 1)
+					event:fire(table.unpack(args, 1, args.n))
+				end
 			end
 			draining = false
 		end
@@ -119,17 +142,26 @@ return function()
 		end
 		function event:fire(...)
 			for _, c in table.clone(listeners) do
-				if c.Connected and not (c.owner and c.owner.gone) then
+				if live(c) then
 					within(c.owner, task.spawn, c.callback, ...)
 				end
 			end
 		end
 		-- Returns false when the queue is full and the event is dropped.
 		function event:post(...)
-			if #listeners > 0 and not pending[1] then
-				self:fire(...)
-			elseif #pending < limit then
-				table.insert(pending, table.pack(...))
+			if #listeners > 0 then
+				if not pending[1] then
+					self:fire(...)
+				else
+					table.insert(pending, { held = false, args = table.pack(...) })
+					if not draining then
+						draining = true
+						task.defer(drain)
+					end
+				end
+			elseif held < limit then
+				held += 1
+				table.insert(pending, { held = true, args = table.pack(...) })
 			else
 				return false
 			end

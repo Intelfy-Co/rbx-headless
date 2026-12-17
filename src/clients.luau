@@ -315,6 +315,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 	end
 	-- Serialize tables and translate instance references into the recipient's tree.
+	-- Roblox copies a buffer when it is sent, so neither side sees the other's writes.
 	local function transfer(value, map, seen)
 		if typeof(value) == "Instance" then
 			if map then
@@ -324,6 +325,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local t = type(value)
 		assert(t ~= "function" and t ~= "thread", "Cannot transmit " .. t)
+		if t == "buffer" then
+			local copy = buffer.create(buffer.len(value))
+			buffer.copy(copy, 0, value)
+			return copy
+		end
 		if t ~= "table" then
 			return value
 		end
