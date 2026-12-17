@@ -648,9 +648,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			self:FireClient(player, ...)
 		end
 	end)
-	-- Roblox queues an invocation until a callback is assigned. It does not
-	-- publish the limit; past this bound an invocation is dropped and never returns.
-	local invocationLimit, waiting, exhausted = 256, {}, {}
+	-- Roblox queues an invocation until a callback is assigned, with the same
+	-- kind of limit as the RemoteEvent queue. Past it an invocation is dropped and never returns.
+	local waiting, exhausted = {}, {}
 	local function callback(remote, name)
 		local fn = remote[name]
 		if fn then
@@ -658,7 +658,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		waiting[remote] = waiting[remote] or {}
 		local count = waiting[remote][name] or 0
-		if count >= invocationLimit then
+		if count >= queueLimit then
 			exhausted[remote] = exhausted[remote] or {}
 			if not exhausted[remote][name] then
 				exhausted[remote][name] = true
