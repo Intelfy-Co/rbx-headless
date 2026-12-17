@@ -324,6 +324,137 @@ fn configurable_seeded_faults() {
 }
 
 #[test]
+fn ordered_datastore_sorts_pages_and_shares_faults() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local service = game:GetService("DataStoreService")
+        local wins = service:GetOrderedDataStore("Wins")
+        assert(service:GetOrderedDataStore("Wins") == wins)
+        assert(service:GetOrderedDataStore("Wins", "other") ~= wins)
+        local standard = service:GetDataStore("Wins")
+        standard:SetAsync("a", "text")
+        assert(wins:GetAsync("a") == nil, "ordered and standard stores share values")
+        for key, value in {a = 5, b = 9, c = 5, d = 1, e = 7} do
+            wins:SetAsync(key, value)
+        end
+        assert(standard:GetAsync("a") == "text")
+        local function show(pages)
+            local out = {}
+            for _, entry in pages:GetCurrentPage() do
+                table.insert(out, entry.key .. "=" .. entry.value)
+            end
+            return table.concat(out, " ")
+        end
+        local function rejects(expected, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and string.find(tostring(err), expected, 1, true), tostring(err))
+        end
+
+        -- Descending pages; equal values sort by key.
+        local pages = wins:GetSortedAsync(false, 2)
+        assert(show(pages) == "b=9 e=7" and not pages.IsFinished, show(pages))
+        pages:AdvanceToNextPageAsync()
+        assert(show(pages) == "a=5 c=5" and not pages.IsFinished, show(pages))
+        pages:AdvanceToNextPageAsync()
+        assert(show(pages) == "d=1" and pages.IsFinished, show(pages))
+        rejects("No pages to advance to.", pages.AdvanceToNextPageAsync, pages)
+        assert(show(pages) == "d=1")
+        assert(show(wins:GetSortedAsync(true, 3)) == "d=1 a=5 c=5")
+        local exact = wins:GetSortedAsync(true, 5)
+        assert(show(exact) == "d=1 a=5 c=5 e=7 b=9" and exact.IsFinished)
+        local filtered = wins:GetSortedAsync(true, 100, 5, 7)
+        assert(show(filtered) == "a=5 c=5 e=7" and filtered.IsFinished, show(filtered))
+        assert(show(wins:GetSortedAsync(false, 10, 6)) == "b=9 e=7")
+        assert(show(wins:GetSortedAsync(false, 10, nil, 5)) == "a=5 c=5 d=1")
+        local empty = wins:GetSortedAsync(true, 10, 100)
+        assert(#empty:GetCurrentPage() == 0 and empty.IsFinished)
+
+        -- Pages are a snapshot, and each page is a fresh table.
+        local snapshot = wins:GetSortedAsync(false, 10)
+        wins:SetAsync("top", 100)
+        snapshot:GetCurrentPage()[1].value = 0
+        assert(show(snapshot) == "b=9 e=7 a=5 c=5 d=1", show(snapshot))
+        assert(show(wins:GetSortedAsync(false, 1)) == "top=100")
+
+        rejects("106: PageSize must be within a predefined range.", wins.GetSortedAsync, wins, true, 0)
+        rejects("106: PageSize must be within a predefined range.", wins.GetSortedAsync, wins, true, 101)
+        rejects("106: MinValue must be an integer.", wins.GetSortedAsync, wins, true, 10, 1.5)
+        rejects("106: MaxValue must be an integer.", wins.GetSortedAsync, wins, true, 10, nil, "9")
+        rejects("107: MaxValue must be greater than or equal to MinValue.", wins.GetSortedAsync, wins, true, 10, 9, 1)
+        rejects("OrderedDataStore value must be an integer, got 1.5", wins.SetAsync, wins, "a", 1.5)
+        rejects("OrderedDataStore value must be an integer, got string", wins.SetAsync, wins, "a", "10")
+        rejects("OrderedDataStore value must be an integer, got nil", wins.SetAsync, wins, "a", nil)
+        rejects("OrderedDataStore value must be an integer, got inf", wins.SetAsync, wins, "a", math.huge)
+        rejects("IncrementAsync delta must be an integer, got 0.5", wins.IncrementAsync, wins, "a", 0.5)
+        rejects("OrderedDataStore value must be an integer, got 6.5", wins.UpdateAsync, wins, "a", function(old)
+            return old + 1.5
+        end)
+        rejects("UpdateAsync transform cannot yield", wins.UpdateAsync, wins, "a", function()
+            task.wait()
+            return 1
+        end)
+        assert(wins:GetAsync("a") == 5, "a rejected write changed the value")
+
+        assert(wins:IncrementAsync("d") == 2 and wins:IncrementAsync("new", -4) == -4)
+        assert(wins:UpdateAsync("d", function(old) return old * 10 end) == 20)
+        assert(wins:UpdateAsync("d", function() return nil end) == nil and wins:GetAsync("d") == 20)
+        assert(wins:RemoveAsync("d") == 20 and wins:GetAsync("d") == nil and wins:RemoveAsync("d") == nil)
+        assert(show(wins:GetSortedAsync(true, 2)) == "new=-4 a=5")
+
+        assert(headless.client(game.Players.Player1, [[
+            return pcall(function() game:GetService("DataStoreService"):GetOrderedDataStore("Wins") end)
+        ]]) == false)
+    "#,
+        ],
+        0,
+    );
+    // Ordered calls use the shared budget and injected faults. A further page
+    // is another GetSortedAsync request; a rejected argument uses no budget.
+    run(
+        &[
+            "--empty",
+            "--datastore-budget",
+            "10",
+            "-e",
+            r#"
+        local service = game:GetService("DataStoreService")
+        local store = service:GetOrderedDataStore("Wins")
+        local faults = headless.datastore
+        local function budget()
+            return service:GetRequestBudgetForRequestType(Enum.DataStoreRequestType.GetSortedAsync)
+        end
+        for i = 1, 3 do
+            store:SetAsync("p" .. i, i)
+        end
+        assert(not pcall(store.GetSortedAsync, store, true, 0))
+        assert(not pcall(store.SetAsync, store, "p1", 0.5))
+        assert(budget() == 7, "a rejected argument used the budget")
+        faults.failNext("GetSortedAsync")
+        local ok, err = pcall(store.GetSortedAsync, store, false, 1)
+        assert(not ok and string.find(tostring(err), "DataStore GetSortedAsync failed: injected", 1, true), tostring(err))
+        local pages = store:GetSortedAsync(false, 1)
+        faults.failNext("GetSortedAsync")
+        assert(not pcall(pages.AdvanceToNextPageAsync, pages))
+        assert(pages:GetCurrentPage()[1].key == "p3", "a failed advance moved the page")
+        pages:AdvanceToNextPageAsync()
+        assert(pages:GetCurrentPage()[1].key == "p2" and budget() == 3)
+        pages:AdvanceToNextPageAsync()
+        assert(pages.IsFinished and store:GetAsync("p1") == 1 and budget() == 1)
+        store:GetSortedAsync(true, 1)
+        local throttled, why = pcall(store.GetSortedAsync, store, true, 1)
+        assert(not throttled and string.find(tostring(why), "throttled", 1, true), tostring(why))
+        local s = faults.stats()
+        assert(s.injected == 2 and s.throttled == 1 and s.succeeded == 8, `{s.injected} {s.throttled} {s.succeeded}`)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datastore_options_accept_experimental_features() {
     // ProfileStore configures DataStoreOptions before creating its store.
     run(
