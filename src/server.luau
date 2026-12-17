@@ -68,11 +68,11 @@ method("HttpService", "JSONDecode", function(_, value)
 	return host.decode(value)
 end)
 
-local function eventProperty(class, name)
+local function eventProperty(class, name, limit)
 	local byInstance = {}
 	property(class, name, function(self)
 		if not byInstance[self] then
-			byInstance[self] = signal()
+			byInstance[self] = signal(limit)
 		end
 		return byInstance[self]
 	end)

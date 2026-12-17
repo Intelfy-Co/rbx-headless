@@ -4,6 +4,43 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local players = game:GetService("Players")
 	host.clientScripts = {}
 	local clients, byGame = {}, {}
+	-- Roblox does not publish its queue size. This bound only stops runaway growth.
+	local queueLimit = 256
+	local early, overflowed = {}, {}
+	local clientArgs
+	local function deliver(remote, name, ...)
+		local event = remote[name]
+		if not event:post(...) and not overflowed[event] then
+			overflowed[event] = true
+			shared.warn(
+				"Remote event invocation queue exhausted for "
+					.. remote:GetFullName()
+					.. "; did you forget to implement "
+					.. name
+					.. "?"
+			)
+		end
+	end
+	-- Hold events sent before the player's client environment exists.
+	local function hold(player, remote, args)
+		early[player] = early[player] or { counts = {} }
+		local queue = early[player]
+		local count = queue.counts[remote] or 0
+		if count < queueLimit then
+			queue.counts[remote] = count + 1
+			table.insert(queue, { remote = remote, args = args })
+		end
+	end
+	local function releaseEarly(c)
+		local queue = early[c.player]
+		early[c.player] = nil
+		for _, item in ipairs(queue or {}) do
+			local remote = c.forward[item.remote]
+			if remote then
+				deliver(remote, "OnClientEvent", clientArgs(c, table.unpack(item.args, 1, item.args.n)))
+			end
+		end
+	end
 	local services = {
 		"Players",
 		"ReplicatedStorage",
@@ -252,6 +289,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			warn = shared.warn,
 		}
 		c.globals = setmetatable(env, { __index = getfenv(0) })
+		releaseEarly(c)
 		return c
 	end
 	function host.onClient(player, fn)
@@ -269,6 +307,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 	end
 	function headless.disconnect(player)
+		early[player] = nil
 		local c = clients[player]
 		if c then
 			c.gone = true
@@ -276,6 +315,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 	end
 	-- Serialize tables and translate instance references into the recipient's tree.
+	-- Roblox copies a buffer when it is sent, so neither side sees the other's writes.
 	local function transfer(value, map, seen)
 		if typeof(value) == "Instance" then
 			if map then
@@ -285,6 +325,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local t = type(value)
 		assert(t ~= "function" and t ~= "thread", "Cannot transmit " .. t)
+		if t == "buffer" then
+			local copy = buffer.create(buffer.len(value))
+			buffer.copy(copy, 0, value)
+			return copy
+		end
 		if t ~= "table" then
 			return value
 		end
@@ -538,7 +583,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- A server can send a newly parented instance in the same turn. Map the
 	-- nearest new public subtree before translating the payload. Never copy
 	-- a private service, another player's GUI or a server script.
-	local function clientArgs(c, ...)
+	function clientArgs(c, ...)
 		local function prepare(value)
 			if typeof(value) == "Instance" then
 				if c.forward[value] then
@@ -574,25 +619,28 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return sendArgs(c.forward, ...)
 	end
-	eventProperty("RemoteEvent", "OnServerEvent")
-	eventProperty("RemoteEvent", "OnClientEvent")
+	eventProperty("RemoteEvent", "OnServerEvent", queueLimit)
+	eventProperty("RemoteEvent", "OnClientEvent", queueLimit)
 	callbackProperty("RemoteFunction", "OnServerInvoke")
 	callbackProperty("RemoteFunction", "OnClientInvoke")
 	function headless.send(player, remote, ...)
 		assert(player.Parent == players and not clientOf(remote), "Invalid sender or remote")
-		remote.OnServerEvent:fire(player, sendArgs(nil, ...))
+		deliver(remote, "OnServerEvent", player, sendArgs(nil, ...))
 	end
 	host.method("RemoteEvent", "FireServer", function(self, ...)
 		local c = assert(clientOf(self), "FireServer requires a connected client")
 		local remote = assert(c.reverse[self], "Remote is not replicated")
-		remote.OnServerEvent:fire(c.player, sendArgs(c.reverse, ...))
+		deliver(remote, "OnServerEvent", c.player, sendArgs(c.reverse, ...))
 	end)
 	host.method("RemoteEvent", "FireClient", function(self, player, ...)
 		assert(not clientOf(self) and player.Parent == players, "Invalid server or player")
-		table.insert(headless.messages, { remote = self, player = player, args = transfer(table.pack(...)) })
+		local args = transfer(table.pack(...))
+		table.insert(headless.messages, { remote = self, player = player, args = args })
 		local c = clients[player]
 		if c and c.forward[self] then
-			c.forward[self].OnClientEvent:fire(clientArgs(c, ...))
+			deliver(c.forward[self], "OnClientEvent", clientArgs(c, ...))
+		elseif not c and not host.noClients then
+			hold(player, self, args)
 		end
 	end)
 	host.method("RemoteEvent", "FireAllClients", function(self, ...)
