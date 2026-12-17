@@ -25,7 +25,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 | Navigation | Partial | PathfindingService with bounded A*, stacked floors and jumps. A Path has no Blocked or Unblocked events. |
 | Input and UI | Partial | Synthetic keys (`headless.key`), ContextActionService priorities, ProximityPrompts (`headless.prompt`), and estimated GUI layout and text size. Touch, gamepad and text box events can be connected but never fire. Nothing is rendered. |
 | Tweens and sound | Partial | TweenService with non-repeating Linear, Sine, Quad, Cubic, Quart, Quint, Circular, Exponential and Back easing. A Sound's Play, Pause, Resume and Stop can be called, but no audio is produced. |
-| Platform services | Mostly missing | HttpService and policy fixtures, local InsertService models, MarketplaceService receipts and local product data, and analytics counters. Text filtering through a local word list. Missing: teleports, badges, groups, social features, chat, and real purchases. |
+| Platform services | Mostly missing | HttpService and policy fixtures, local InsertService models, MarketplaceService receipts and local product data, and analytics counters. Text filtering through a local word list, and badges. Missing: teleports, groups, social features, chat, and real purchases. |
 | Rendering and audio | Not simulated | Use [native recording](native.md) to capture a real Studio Play session. |
 
 See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for details of each system.
@@ -39,7 +39,7 @@ Features are added in this order, roughly ten a day. The order puts first what r
 3. [x] **Animation events.** `AnimationTrack.Stopped`, `Ended`, `DidLoop`, `KeyframeReached` and `GetMarkerReachedSignal`, `Animator.AnimationPlayed`, `Humanoid:GetPlayingAnimationTracks` and `Humanoid.AnimationPlayed`, on the virtual clock. Combat code times hits from them.
 4. [x] **Tools.** `Humanoid:EquipTool`, `Humanoid:UnequipTools`, `Tool:Activate` and `Tool:Deactivate`, firing Equipped, Unequipped, Activated and Deactivated.
 5. [x] **Text filtering.** `TextService:FilterStringAsync` and its filter result, `Chat:FilterStringAsync` and `Chat:FilterStringForBroadcast`. Text passes through unless a test supplies filtered words. Pet names and signs must be filtered.
-6. [ ] **Badges.** `BadgeService:AwardBadgeAsync`, `UserHasBadgeAsync`, `GetBadgeInfoAsync` and `GetUserBadgesAsync`, kept per worker with test fixtures.
+6. [x] **Badges.** `BadgeService:AwardBadgeAsync`, `UserHasBadgeAsync`, `GetBadgeInfoAsync` and `GetUserBadgesAsync`, kept per worker with test fixtures.
 7. [ ] **Purchase prompts.** `MarketplaceService:PromptProductPurchase`, `PromptGamePassPurchase` and `PromptPurchase` with outcomes a test controls, firing the Finished events and ProcessReceipt. Also `PlayerOwnsAssetAsync` and `GetDeveloperProductsAsync`.
 8. [ ] **Impulses and mass.** `BasePart:ApplyImpulse`, `ApplyImpulseAtPosition`, `ApplyAngularImpulse`, `GetMass`, `GetRootPart`, `IsGrounded` and `GetTouchingParts`. Knockback and hitboxes use them.
 9. [ ] **Block and shape casts.** `WorldRoot:Blockcast`, `Shapecast` and `ArePartsTouchingOthers`, plus the collision group methods on WorldRoot.
