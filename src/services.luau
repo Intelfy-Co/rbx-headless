@@ -802,6 +802,87 @@ return function(host, env, heartbeat, signal)
 		env.task.wait()
 		return mask(text, from.UserId, nil)
 	end)
+	-- Badges come from headless.badges, badge info keyed by badge ID. Ownership is
+	-- headless.ownedBadges[userId][badgeId], true (owned since the session began)
+	-- or the award time in Unix seconds.
+	-- Awards are server only and are appended to headless.badgeAwards.
+	headless.ownedBadges = {}
+	headless.badgeAwards = {}
+	local awardCounts, started = {}, env.os.time()
+	local function clientRoot(service)
+		return if service.Parent ~= game then service.Parent else nil
+	end
+	local function badge(id)
+		local info = (headless.badges or {})[id]
+		if not info then
+			host.limit("missingBadge")
+			error("Missing badge fixture " .. tostring(id), 3)
+		end
+		return info
+	end
+	local function owned(userId, id)
+		local list = headless.ownedBadges[userId]
+		return list and list[id]
+	end
+	local function localOnly(service, userId)
+		local root = clientRoot(service)
+		if root and root:GetService("Players").LocalPlayer.UserId ~= userId then
+			error("A client can only check badges of its local user", 3)
+		end
+	end
+	method("BadgeService", "GetBadgeInfoAsync", function(_, id)
+		local info = badge(id)
+		env.task.wait()
+		return {
+			Name = info.Name or "",
+			Description = info.Description or "",
+			IconImageId = info.IconImageId or 0,
+			IsEnabled = info.IsEnabled ~= false,
+			AwardCount = (info.AwardCount or 0) + (awardCounts[id] or 0),
+			PastDayAwardCount = (info.PastDayAwardCount or 0) + (awardCounts[id] or 0),
+			Rarity = info.Rarity or 0,
+		}
+	end)
+	method("BadgeService", "AwardBadgeAsync", function(service, userId, id)
+		if clientRoot(service) then
+			error("AwardBadgeAsync can only be called from a server script", 2)
+		end
+		local info = badge(id)
+		env.task.wait()
+		local ok = info.IsEnabled ~= false
+			and game:GetService("Players"):GetPlayerByUserId(userId) ~= nil
+			and not owned(userId, id)
+		if ok then
+			headless.ownedBadges[userId] = headless.ownedBadges[userId] or {}
+			headless.ownedBadges[userId][id] = env.os.time()
+			awardCounts[id] = (awardCounts[id] or 0) + 1
+		end
+		table.insert(headless.badgeAwards, { userId = userId, badgeId = id, awarded = ok })
+		return ok
+	end)
+	method("BadgeService", "UserHasBadgeAsync", function(service, userId, id)
+		localOnly(service, userId)
+		env.task.wait()
+		return owned(userId, id) ~= nil and owned(userId, id) ~= false
+	end)
+	-- AwardedDate is a table with UnixTimestamp and UnixTimestampMillis; the simulator has no DateTime.
+	method("BadgeService", "GetUserBadgesAsync", function(service, userId, ids)
+		localOnly(service, userId)
+		assert(type(ids) == "table" and #ids <= 100, "GetUserBadgesAsync accepts at most 100 badge IDs")
+		env.task.wait()
+		local list = {}
+		for _, id in ids do
+			local when = owned(userId, id)
+			if when then
+				local seconds = if type(when) == "number" then when else started
+				table.insert(list, {
+					BadgeId = id,
+					AwardedDate = { UnixTimestamp = seconds, UnixTimestampMillis = seconds * 1000 },
+				})
+			end
+		end
+		return list
+	end)
 	method("TeleportService", "SetTeleportGui", function(s, gui)
 		ui[s] = gui
 	end)

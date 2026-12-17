@@ -220,6 +220,47 @@ fn text_filtering_masks_fixture_words_and_records_requests() {
 }
 
 #[test]
+fn badges_are_awarded_from_fixtures_on_the_server() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local badges = game:GetService("BadgeService")
+        headless.badges = { [100] = { Name = "Welcome", AwardCount = 7 }, [200] = { Name = "Retired", IsEnabled = false } }
+        headless.ownedBadges[2] = { [100] = true }
+        local info = badges:GetBadgeInfoAsync(100)
+        assert(info.Name == "Welcome" and info.IsEnabled and info.AwardCount == 7 and info.Description == "")
+        assert(not badges:GetBadgeInfoAsync(200).IsEnabled)
+        local ok, err = pcall(badges.GetBadgeInfoAsync, badges, 5)
+        assert(not ok and err:find("Missing badge fixture 5") and headless.status().limits.missingBadge == 1, err)
+        local start = os.clock()
+        assert(badges:AwardBadgeAsync(1, 100) and os.clock() > start, "awards yield")
+        -- Already owned, disabled, or not on this server: nothing is awarded.
+        assert(not badges:AwardBadgeAsync(1, 100) and not badges:AwardBadgeAsync(2, 100))
+        assert(not badges:AwardBadgeAsync(1, 200) and not badges:AwardBadgeAsync(3, 100))
+        assert(badges:GetBadgeInfoAsync(100).AwardCount == 8)
+        assert(badges:UserHasBadgeAsync(1, 100) and badges:UserHasBadgeAsync(2, 100) and not badges:UserHasBadgeAsync(1, 200))
+        local owned = badges:GetUserBadgesAsync(1, { 200, 100 })
+        assert(#owned == 1 and owned[1].BadgeId == 100 and owned[1].AwardedDate.UnixTimestamp <= os.time())
+        assert(not pcall(badges.GetUserBadgesAsync, badges, 1, table.create(101, 100)))
+        local awards = headless.badgeAwards
+        assert(#awards == 5 and awards[1].userId == 1 and awards[1].badgeId == 100 and awards[1].awarded and not awards[2].awarded)
+        -- A client checks only its own badges and cannot award any.
+        local p = game.Players.Player1
+        assert(headless.client(p, "return game:GetService('BadgeService'):UserHasBadgeAsync(1, 100)"))
+        assert(not pcall(headless.client, p, "return game:GetService('BadgeService'):UserHasBadgeAsync(2, 100)"))
+        ok, err = pcall(headless.client, p, "return game:GetService('BadgeService'):AwardBadgeAsync(1, 200)")
+        assert(not ok and err:find("server script") and #headless.badgeAwards == 5, err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datamodel_place_properties_have_defaults() {
     run(
         &[
