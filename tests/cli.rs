@@ -699,6 +699,29 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
 }
 
 #[test]
+fn play_generated_avatars_report_r15() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p=game.Players.Player1
+        local r15=Enum.HumanoidRigType.R15
+        local m=p.Character or p.CharacterAdded:Wait()
+        assert(m.Humanoid.RigType==r15 and m:FindFirstChild("UpperTorso"),tostring(m.Humanoid.RigType))
+        assert(game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),r15).Humanoid.RigType==r15)
+        assert(headless.client(p,[[return game.Players.LocalPlayer.Character.Humanoid.RigType==Enum.HumanoidRigType.R15]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_maps_fresh_remote_references_and_keeps_server_storage_private() {
     run(
         &[

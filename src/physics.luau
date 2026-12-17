@@ -936,6 +936,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local m = Instance.new("Model")
 		local h = Instance.new("Humanoid")
+		h.RigType = kind
 		h.Parent = m
 		h.Jump = false
 		h.WalkSpeed = 16
