@@ -91,6 +91,28 @@ fn events_players_and_virtual_time() {
 }
 
 #[test]
+fn datamodel_place_properties_have_defaults() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        assert(game.PlaceVersion == 0)
+        assert(game.PrivateServerId == "")
+        local p = game:GetService("Players").Player1
+        headless.client(p, [[
+            assert(game.PlaceVersion == 0)
+            assert(game.PrivateServerId == "")
+        ]])
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn rejects_failures_and_stalls() {
     for (source, reason) in [
         (

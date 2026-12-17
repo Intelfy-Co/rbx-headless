@@ -193,6 +193,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local world = Instance.new("DataModel")
 		world.GameId, world.PlaceId, world.JobId = game.GameId, game.PlaceId, game.JobId
+		world.PlaceVersion, world.PrivateServerId = game.PlaceVersion, game.PrivateServerId
 		c = {
 			game = world,
 			RaycastParams = shared.RaycastParams,
