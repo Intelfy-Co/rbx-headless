@@ -1849,6 +1849,74 @@ fn play_tools_equip_unequip_and_activate() {
 }
 
 #[test]
+fn play_impulses_mass_and_touching_parts() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local character = p.Character or p.CharacterAdded:Wait()
+        task.wait(0.5)
+        local root = character.HumanoidRootPart
+        assert(character.Head:GetRootPart() == root and not character.Head:IsGrounded())
+        local mass = 0
+        for _, part in character:GetChildren() do
+            if part:IsA("BasePart") then mass += part:GetMass() end
+        end
+        -- Knockback: the whole character assembly takes the impulse and moves.
+        local start = root.Position
+        character.UpperTorso:ApplyImpulse(Vector3.new(mass * 60, 0, 0))
+        assert(math.abs(root.AssemblyLinearVelocity.X - 60) < 0.01, tostring(root.AssemblyLinearVelocity))
+        task.wait(0.3)
+        assert(root.Position.X - start.X > 3, tostring(root.Position - start))
+
+        local function block(x, anchored)
+            local part = Instance.new("Part")
+            part.Size, part.Position, part.Anchored, part.Parent = Vector3.new(4, 4, 4), Vector3.new(x, 50, 0), anchored, workspace
+            return part
+        end
+        local a, b, c = block(0, true), block(2, true), block(6, true)
+        local touching = a:GetTouchingParts()
+        assert(#touching == 1 and touching[1] == b and #b:GetTouchingParts() == 1)
+        assert(#c:GetTouchingParts() == 0, "parts that only share a face do not touch")
+        b.CanCollide = false
+        assert(#a:GetTouchingParts() == 0 and #b:GetTouchingParts() == 0)
+        a:ApplyImpulse(Vector3.new(100, 0, 0))
+        assert(a:IsGrounded() and a.AssemblyLinearVelocity == Vector3.zero and a:GetRootPart() == a)
+
+        local loose = Instance.new("Part")
+        loose.Size, loose.Name, loose.Parent = Vector3.new(2, 1, 4), "Loose", workspace
+        local m = loose:GetMass()
+        loose:ApplyImpulse(Vector3.new(0, 0, m))
+        assert((loose.AssemblyLinearVelocity - Vector3.zAxis).Magnitude < 1e-4)
+        loose:ApplyAngularImpulse(Vector3.new(0, m * 20 / 12, 0))
+        assert((loose.AssemblyAngularVelocity - Vector3.yAxis).Magnitude < 1e-4, tostring(loose.AssemblyAngularVelocity))
+        loose:ApplyImpulseAtPosition(Vector3.new(0, 0, m), loose.Position + Vector3.new(1, 0, 0))
+        assert((loose.AssemblyLinearVelocity - Vector3.zAxis * 2).Magnitude < 1e-4)
+        assert(loose.AssemblyAngularVelocity.Y < 1, "an off-center push spins the part")
+
+        -- A client moves its own character but not a part the server owns.
+        task.wait(0.1)
+        local y = root.AssemblyLinearVelocity.Y
+        headless.client(p, [[
+            workspace.Loose:ApplyImpulse(Vector3.new(0, 0, 1000))
+            local root = game.Players.LocalPlayer.Character.HumanoidRootPart
+            root:ApplyImpulse(Vector3.new(0, root:GetMass() * 40, 0))
+        ]])
+        assert((loose.AssemblyLinearVelocity - Vector3.zAxis * 2).Magnitude < 1e-4)
+        assert(root.AssemblyLinearVelocity.Y > y + 1, tostring(root.AssemblyLinearVelocity))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_generated_avatars_report_r15() {
     run(
         &[

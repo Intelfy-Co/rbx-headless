@@ -746,6 +746,108 @@ return function(host, env, world, heartbeat, signal)
 	method("BasePart", "GetNetworkOwner", function(o)
 		return owners[o]
 	end)
+	-- Joints are not modelled, so an assembly is one part, except a character: its
+	-- direct parts form one assembly rooted at its HumanoidRootPart.
+	local function assembly(p)
+		local model = p.Parent
+		local root = model and model:FindFirstChildOfClass("Humanoid") and model:FindFirstChild("HumanoidRootPart")
+		if root and isPart(root) and model:IsA("Model") then
+			local list = {}
+			for _, part in model:GetChildren() do
+				if isPart(part) then
+					table.insert(list, part)
+				end
+			end
+			return root, list
+		end
+		return p, { p }
+	end
+	local function grounded(list)
+		for _, part in list do
+			if part.Anchored then
+				return true
+			end
+		end
+		return false
+	end
+	method("BasePart", "GetMass", function(p)
+		return p.Mass
+	end)
+	method("BasePart", "GetRootPart", function(p)
+		return (assembly(p))
+	end)
+	method("BasePart", "IsGrounded", function(p)
+		local _, list = assembly(p)
+		return grounded(list)
+	end)
+	-- A client moves only assemblies it owns: its character, or parts given to its
+	-- player with SetNetworkOwner. Its impulse on any other part does nothing.
+	local function simulated(p)
+		local original = host.original and host.original(p)
+		if not original then
+			return p
+		end
+		local me = host.original(p:FindFirstAncestorOfClass("DataModel"):GetService("Players").LocalPlayer)
+		local root = assembly(original)
+		if me and ((me.Character and original:IsDescendantOf(me.Character)) or owners[root] == me) then
+			return original
+		end
+		return nil
+	end
+	-- Velocity changes by impulse over the estimated assembly mass. Angular impulses use the
+	-- root part's box inertia. Characters move with the change; loose parts only keep it.
+	local function impulse(p, linear, angular)
+		p = simulated(p)
+		if not p then
+			return
+		end
+		local root, list = assembly(p)
+		if grounded(list) then
+			return
+		end
+		local m = 0
+		for _, part in list do
+			m += part.Mass
+		end
+		if m <= 0 then
+			return
+		end
+		if linear then
+			root.AssemblyLinearVelocity += linear / m
+		end
+		if angular then
+			local cf, size = root.CFrame, root.Size
+			local l = cf:VectorToObjectSpace(angular)
+			local x2, y2, z2 = size.X ^ 2, size.Y ^ 2, size.Z ^ 2
+			local w = V(l.X / math.max(y2 + z2, 1e-6), l.Y / math.max(x2 + z2, 1e-6), l.Z / math.max(x2 + y2, 1e-6))
+			root.AssemblyAngularVelocity += cf:VectorToWorldSpace(w * (12 / m))
+		end
+	end
+	method("BasePart", "ApplyImpulse", function(p, j)
+		impulse(p, j, nil)
+	end)
+	method("BasePart", "ApplyAngularImpulse", function(p, j)
+		impulse(p, nil, j)
+	end)
+	method("BasePart", "ApplyImpulseAtPosition", function(p, j, position)
+		local root = assembly(p)
+		impulse(p, j, (position - root.Position):Cross(j))
+	end)
+	-- Parts that overlap this one, can collide and are not in its assembly. Parts that
+	-- only share a face are not touching.
+	method("BasePart", "GetTouchingParts", function(p)
+		local ws = p:FindFirstAncestorOfClass("Workspace")
+		local touchable = p.CanCollide or (signals[p] ~= nil and signals[p].Touched ~= nil)
+		if not ws or not touchable then
+			return {}
+		end
+		local params = params()
+		params.RespectCanCollide, params.CollisionGroup = true, p.CollisionGroup
+		local _, own = assembly(p)
+		params.FilterDescendantsInstances = own
+		local size = p.Size - Vector3.one * 0.002
+		return overlap(ws, p.CFrame, size:Max(Vector3.zero), shape(p), params, p)
+	end)
 	for _, name in
 		{ "Died", "Running", "FreeFalling", "Jumping", "MoveToFinished", "StateChanged", "StateEnabledChanged" }
 	do
