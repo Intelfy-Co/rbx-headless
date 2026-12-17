@@ -24,6 +24,8 @@ Check the process exit code and results for every seed. Exit 0 means the scenari
 | limits, missingAssets | Review approximations and offline calls, including requested asset IDs. |
 | physics | Check that required queries, navigation and movement occurred. |
 
+`RunService:IsStudio()` returns true by default, as in a Studio playtest. Add `--no-studio` to run the game as a live server would see itself, for example when it turns on developer tools in Studio. A test can also set `headless.studio` to change the answer from then on.
+
 Use `--strict` to fail on warnings, recorded compatibility limits or unresolved child waits. Use `--fail-on-warn` for warnings alone. Strict mode only covers detected cases. A script can catch an error or use an unmodeled feature. Write assertions for the game behavior you care about.
 
 ## Reproduce a failure

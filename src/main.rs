@@ -53,6 +53,9 @@ struct Args {
     /// Treat warnings from game or test code as test failures
     #[arg(long)]
     fail_on_warn: bool,
+    /// Make RunService:IsStudio() return false, as on a live server
+    #[arg(long)]
+    no_studio: bool,
     /// Skip automatic default.project.json detection
     #[arg(long, global = true)]
     empty: bool,
@@ -342,6 +345,9 @@ fn run(args: &Args) -> Result<bool> {
             }
             if args.fail_on_warn {
                 command.arg("--fail-on-warn");
+            }
+            if args.no_studio {
+                command.arg("--no-studio");
             }
             if args.plain {
                 command.arg("--plain");

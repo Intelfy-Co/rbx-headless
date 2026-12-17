@@ -250,6 +250,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     }
     host.set("failOnWarn", args.fail_on_warn || args.strict)?;
     host.set("strict", args.strict)?;
+    host.set("studio", !args.no_studio)?;
     host.set("session", args.session_worker)?;
     if args.session_worker {
         let epoch = std::env::var("RBX_SESSION_TIME")

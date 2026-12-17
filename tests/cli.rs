@@ -733,3 +733,64 @@ fn play_clock_warmup_is_explicit_and_reported() {
     assert_eq!(report["results"][0]["simulation"]["warmup"], 3);
     assert_eq!(report["results"][0]["simulation"]["time"], 4);
 }
+
+#[test]
+fn is_studio_defaults_to_true_and_can_report_a_live_server() {
+    let check = r#"
+        local runService = game:GetService("RunService")
+        assert(runService:IsStudio() == EXPECTED, "IsStudio returned " .. tostring(runService:IsStudio()))
+        local client = "return game:GetService('RunService'):IsStudio()"
+        assert(headless.client(game.Players.Player1, client) == EXPECTED)
+        headless.studio = not EXPECTED
+        assert(runService:IsStudio() == not EXPECTED)
+        assert(headless.client(game.Players.Player1, client) == not EXPECTED)
+    "#;
+    run(&["--empty", "-e", &check.replace("EXPECTED", "true")], 0);
+    run(
+        &[
+            "--empty",
+            "--no-studio",
+            "-e",
+            &check.replace("EXPECTED", "false"),
+        ],
+        0,
+    );
+
+    // Game scripts read it at startup, before the test body runs.
+    let root = tempfile::tempdir().unwrap();
+    for (name, source) in [
+        (
+            "Server.server.luau",
+            r#"workspace:SetAttribute("ServerStudio", game:GetService("RunService"):IsStudio())
+            game.ReplicatedStorage.Report.OnServerEvent:Connect(function(_, studio)
+                workspace:SetAttribute("ClientStudio", studio)
+            end)"#,
+        ),
+        (
+            "Client.client.luau",
+            r#"game.ReplicatedStorage.Report:FireServer(game:GetService("RunService"):IsStudio())"#,
+        ),
+        (
+            "default.project.json",
+            r#"{"name":"studio","tree":{"$className":"DataModel",
+                "ReplicatedStorage":{"Report":{"$className":"RemoteEvent"}},
+                "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+                "StarterPlayer":{"StarterPlayerScripts":{"Client":{"$path":"Client.client.luau"}}}}}"#,
+        ),
+    ] {
+        fs::write(root.path().join(name), source).unwrap();
+    }
+    for (flag, expected) in [(None, "true"), (Some("--no-studio"), "false")] {
+        let test = r#"
+            task.wait(1)
+            assert(workspace:GetAttribute("ServerStudio") == EXPECTED)
+            assert(workspace:GetAttribute("ClientStudio") == EXPECTED)
+        "#
+        .replace("EXPECTED", expected);
+        let mut args = vec!["--play", "--players", "1", "-e", &test];
+        if let Some(flag) = flag {
+            args.insert(0, flag);
+        }
+        invoke(root.path(), &args, 0);
+    }
+}

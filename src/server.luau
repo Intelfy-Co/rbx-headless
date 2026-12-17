@@ -25,8 +25,11 @@ end)
 function headless.close()
 	closing:fire()
 end
+-- A Studio playtest by default. --no-studio, or a test setting
+-- headless.studio = false, reports a live server instead.
+headless.studio = host.studio ~= false
 method("RunService", "IsStudio", function()
-	return true
+	return headless.studio == true
 end)
 method("RunService", "IsRunning", function()
 	return true
