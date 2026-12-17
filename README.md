@@ -4,7 +4,7 @@
 
 **Run Roblox Luau tests from your terminal without opening Studio.** Test a purchase from 100 simulated clients, force a save to fail, or let a coding agent inspect a running session. Each test gets a fresh process, Luau VM, and in-memory DataStore.
 
-[Quick start](#quick-start) · [CLI and Luau API](docs/guide.md) · [MCP setup](docs/mcp.md) · [Benchmarks](benchmarks/README.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [CLI and Luau API](docs/guide.md) · [Parity with Roblox](docs/parity.md) · [MCP setup](docs/mcp.md) · [Benchmarks](benchmarks/README.md) · [Contributing](CONTRIBUTING.md)
 
 ## Quick start
 

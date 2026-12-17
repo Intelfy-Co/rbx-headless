@@ -1,0 +1,246 @@
+# Parity with Roblox
+
+rbx-headless simulates the parts of the Roblox engine that logic tests need. This page tracks how close it is to Roblox in two ways:
+
+- **API coverage**, measured on every `cargo test`: which methods, events, callbacks and properties of commonly used classes exist in the simulator.
+- **System behavior**, maintained by hand: how faithfully each engine system behaves, and what it leaves out.
+
+## How to read the coverage numbers
+
+- *Available* means the member exists on a live object of that class in the simulator. A method can be called, an event connected, a callback assigned, or a property read. It does not mean the behavior matches Roblox; the system table below covers that.
+- Most readable properties come from the instance model's reflection data and return a default value the simulator never updates. They are reported separately and left out of the headline figure.
+- The baseline is the members each tracked class defines itself that a game Script can use. It comes from the [Roblox engine API reference](https://create.roblox.com/docs/reference/engine) and leaves out deprecated members, members whose read or call security is not None, and members gated by the PluginOrOpenCloud capability. [`tests/parity/classes.json`](../tests/parity/classes.json) lists the tracked classes.
+
+## Systems
+
+| System | Status | What works, and what is missing |
+| --- | --- | --- |
+| Script runtime | Simulated | Server Scripts, LocalScripts and ModuleScripts start as in Play. `require` takes an instance or a `./`, `../`, `@self/` or `@game/` path. `task`, `wait`, Heartbeat and `os.clock` run on a virtual 60 Hz clock. `IsStudio()` returns true unless you pass `--no-studio`. Missing: Actors, parallel Luau and SharedTable. |
+| Clients and replication | Partial | Each player has its own DataModel, module cache and `_G`. Server changes to names, attributes, tags, simple ValueBase values and selected part and humanoid properties reach clients on the next heartbeat. Missing: general property replication, streaming and network latency. |
+| Remote events and functions | Simulated | RemoteEvent, UnreliableRemoteEvent, RemoteFunction, BindableEvent and BindableFunction. Messages and invocations wait for a listener or callback, up to 256 per remote. Tables and buffers are copied and instances are mapped to each side's copy. Missing: unreliable drops, payload size limits and transport delay. |
+| DataStores | Partial | Standard and ordered stores, Roblox's key and value checks and error codes, UpdateAsync, and budgets, outages, latency and seeded faults. One budget covers every request type. Missing: versions, key listing, `DataStoreKeyInfo`, `BatchGetAsync`, MemoryStoreService and MessagingService. |
+| Players and characters | Partial | Joins, leaves, respawns and a generated R15 rig. Humanoids walk, jump, fall, climb steps and slide, and states can be disabled. Animation tracks keep their playback state but poses are not evaluated. Missing: avatar appearance, accessories and ragdolls. |
+| Physics and spatial queries | Partial | Raycast, Spherecast and GetPartsInPart on a spatial index, plus collision groups, touch events and character movement. Missing: rigid-body dynamics, constraints, Blockcast, Shapecast, CSG and explosions. |
+| Terrain | Partial | Fill operations, and 4-stud ReadVoxels and WriteVoxels on edits made during the session. Missing: voxels saved in the place. |
+| Navigation | Partial | PathfindingService with bounded A*, stacked floors and jumps. A Path has no Blocked or Unblocked events. |
+| Input and UI | Partial | Synthetic keys (`headless.key`), ContextActionService priorities, ProximityPrompts (`headless.prompt`), and estimated GUI layout and text size. Touch, gamepad and text box events can be connected but never fire. Nothing is rendered. |
+| Tweens and sound | Partial | TweenService with non-repeating Linear, Sine, Quad, Cubic, Quart, Quint, Circular, Exponential and Back easing. A Sound's Play, Pause, Resume and Stop can be called, but no audio is produced. |
+| Platform services | Mostly missing | HttpService and policy fixtures, local InsertService models, MarketplaceService receipts and local product data, and analytics counters. Missing: teleports, badges, groups, social features, chat and text filtering, and real purchases. |
+| Rendering and audio | Not simulated | Use [native recording](native.md) to capture a real Studio Play session. |
+
+See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for details of each system.
+
+## Keeping it current
+
+- `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.
+- To track another class, add it to `tests/parity/classes.json` with a Luau expression that creates one, then run `python3 tests/parity/refresh.py` and the command above.
+- To pick up Roblox API changes, run `python3 tests/parity/refresh.py` again. It reads the API reference pages and rewrites `tests/parity/roblox-api.json`. Members that the reference marks as usable but describes as Studio-only go in `tests/parity/excluded.json`.
+- Update the system table by hand when a change alters what a system does.
+
+## API coverage
+
+<!-- parity:begin -->
+<!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
+
+**39% of the methods, events and callbacks** that game scripts can use on the 102 tracked classes are available (281 of 715). The baseline has 1327 members, from the Roblox engine API reference fetched 2026-12-17.
+
+| Member kind | Available |
+| --- | --- |
+| Methods | 168/516 (33%) |
+| Events | 109/191 (57%) |
+| Callbacks | 4/8 (50%) |
+| Properties (readable) | 455/612 (74%) |
+
+### By area
+
+| Area | Methods | Events and callbacks | Properties (readable) |
+| --- | --- | --- | --- |
+| Scripts and instances | 52/75 (69%) | 19/31 (61%) | 24/33 (73%) |
+| Players and characters | 23/90 (26%) | 26/42 (62%) | 102/168 (61%) |
+| World and physics | 31/97 (32%) | 2/6 (33%) | 123/155 (79%) |
+| Navigation | 3/5 (60%) | 0/2 (0%) | 1/1 (100%) |
+| Networking | 10/12 (83%) | 8/8 (100%) | – |
+| Data | 17/32 (53%) | – | 2/3 (67%) |
+| Tweens and sound | 8/14 (57%) | 5/8 (63%) | 28/34 (82%) |
+| Input and UI | 16/79 (20%) | 47/79 (59%) | 170/212 (80%) |
+| Platform services | 8/112 (7%) | 6/23 (26%) | 5/6 (83%) |
+
+### By class
+
+<details><summary>Every tracked class</summary>
+
+| Class | Area | Methods | Events and callbacks | Properties (readable) |
+| --- | --- | --- | --- | --- |
+| Object | Scripts and instances | 2/2 (100%) | 1/1 (100%) | 1/1 (100%) |
+| Instance | Scripts and instances | 24/30 (80%) | 7/8 (88%) | 4/6 (67%) |
+| ServiceProvider | Scripts and instances | 2/2 (100%) | 0/3 (0%) | – |
+| DataModel | Scripts and instances | 2/2 (100%) | 0/4 (0%) | 9/13 (69%) |
+| Folder | Scripts and instances | – | – | – |
+| Model | Scripts and instances | 6/12 (50%) | – | 2/3 (67%) |
+| PVInstance | Scripts and instances | 2/2 (100%) | – | 0/2 (0%) |
+| IntValue | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| StringValue | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| BoolValue | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| NumberValue | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| ObjectValue | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| LuaSourceContainer | Scripts and instances | – | – | – |
+| BaseScript | Scripts and instances | – | – | 3/3 (100%) |
+| Script | Scripts and instances | – | – | – |
+| LocalScript | Scripts and instances | – | – | – |
+| ModuleScript | Scripts and instances | – | – | – |
+| CollectionService | Scripts and instances | 7/10 (70%) | 0/2 (0%) | – |
+| Debris | Scripts and instances | 1/1 (100%) | – | – |
+| RunService | Scripts and instances | 6/14 (43%) | 6/8 (75%) | – |
+| Players | Players and characters | 5/16 (31%) | 2/4 (50%) | 5/7 (71%) |
+| Player | Players and characters | 5/24 (21%) | 6/6 (100%) | 6/35 (17%) |
+| Teams | Players and characters | 0/1 (0%) | – | – |
+| Team | Players and characters | 0/1 (0%) | 0/2 (0%) | 2/2 (100%) |
+| StarterPlayer | Players and characters | – | – | 25/25 (100%) |
+| StarterPack | Players and characters | – | – | – |
+| Humanoid | Players and characters | 7/25 (28%) | 14/19 (74%) | 28/33 (85%) |
+| HumanoidDescription | Players and characters | 0/8 (0%) | 0/2 (0%) | 20/41 (49%) |
+| Animator | Players and characters | 2/4 (50%) | 0/1 (0%) | 1/2 (50%) |
+| Animation | Players and characters | – | – | 2/2 (100%) |
+| AnimationTrack | Players and characters | 4/9 (44%) | 0/4 (0%) | 5/9 (56%) |
+| BackpackItem | Players and characters | – | – | 2/2 (100%) |
+| Tool | Players and characters | 0/2 (0%) | 4/4 (100%) | 6/10 (60%) |
+| Workspace | World and physics | 1/7 (14%) | 0/1 (0%) | 34/35 (97%) |
+| WorldRoot | World and physics | 6/17 (35%) | – | – |
+| BasePart | World and physics | 6/25 (24%) | 2/2 (100%) | 34/44 (77%) |
+| FormFactorPart | World and physics | – | – | – |
+| Part | World and physics | – | – | 1/1 (100%) |
+| MeshPart | World and physics | 0/1 (0%) | – | 7/7 (100%) |
+| Attachment | World and physics | 0/1 (0%) | – | 2/11 (18%) |
+| WeldConstraint | World and physics | – | – | 2/4 (50%) |
+| Terrain | World and physics | 8/24 (33%) | – | 7/9 (78%) |
+| Camera | World and physics | 4/9 (44%) | 0/1 (0%) | 10/17 (59%) |
+| Explosion | World and physics | – | 0/1 (0%) | 7/8 (88%) |
+| PhysicsService | World and physics | 5/8 (63%) | – | – |
+| Lighting | World and physics | 1/5 (20%) | 0/1 (0%) | 19/19 (100%) |
+| PathfindingService | Navigation | 1/2 (50%) | – | – |
+| Path | Navigation | 2/3 (67%) | 0/2 (0%) | 1/1 (100%) |
+| BaseRemoteEvent | Networking | – | – | – |
+| RemoteEvent | Networking | 3/3 (100%) | 2/2 (100%) | – |
+| UnreliableRemoteEvent | Networking | 3/3 (100%) | 2/2 (100%) | – |
+| RemoteFunction | Networking | 2/2 (100%) | 2/2 (100%) | – |
+| BindableEvent | Networking | 1/1 (100%) | 1/1 (100%) | – |
+| BindableFunction | Networking | 1/1 (100%) | 1/1 (100%) | – |
+| MessagingService | Networking | 0/2 (0%) | – | – |
+| DataStoreService | Data | 3/6 (50%) | – | – |
+| GlobalDataStore | Data | 5/6 (83%) | – | – |
+| DataStore | Data | 0/4 (0%) | – | – |
+| OrderedDataStore | Data | 1/1 (100%) | – | – |
+| Pages | Data | 2/2 (100%) | – | 1/1 (100%) |
+| DataStorePages | Data | – | – | – |
+| DataStoreOptions | Data | 1/1 (100%) | – | 0/1 (0%) |
+| MemoryStoreService | Data | 0/3 (0%) | – | – |
+| HttpService | Data | 5/9 (56%) | – | 1/1 (100%) |
+| TweenService | Tweens and sound | 1/3 (33%) | – | – |
+| TweenBase | Tweens and sound | 2/3 (67%) | 1/1 (100%) | 0/1 (0%) |
+| Tween | Tweens and sound | – | – | 0/2 (0%) |
+| SoundService | Tweens and sound | 1/4 (25%) | – | 11/11 (100%) |
+| Sound | Tweens and sound | 4/4 (100%) | 4/7 (57%) | 17/20 (85%) |
+| UserInputService | Input and UI | 5/24 (21%) | 15/26 (58%) | 11/16 (69%) |
+| ContextActionService | Input and UI | 3/14 (21%) | 0/2 (0%) | – |
+| GuiService | Input and UI | 2/18 (11%) | 2/2 (100%) | 2/11 (18%) |
+| ProximityPromptService | Input and UI | – | 5/8 (63%) | 3/3 (100%) |
+| ProximityPrompt | Input and UI | 0/2 (0%) | 6/8 (75%) | 15/15 (100%) |
+| ClickDetector | Input and UI | – | 4/4 (100%) | 3/3 (100%) |
+| StarterGui | Input and UI | 4/4 (100%) | – | 4/4 (100%) |
+| BasePlayerGui | Input and UI | 0/1 (0%) | – | – |
+| PlayerGui | Input and UI | 0/2 (0%) | 0/1 (0%) | 1/3 (33%) |
+| LayerCollector | Input and UI | – | – | 3/3 (100%) |
+| ScreenGui | Input and UI | – | – | 5/5 (100%) |
+| GuiBase2d | Input and UI | – | 0/1 (0%) | 9/10 (90%) |
+| GuiObject | Input and UI | – | 7/16 (44%) | 24/26 (92%) |
+| Frame | Input and UI | – | – | 1/1 (100%) |
+| GuiButton | Input and UI | – | 5/8 (63%) | 6/6 (100%) |
+| TextButton | Input and UI | – | – | 17/23 (74%) |
+| TextLabel | Input and UI | – | – | 17/23 (74%) |
+| TextBox | Input and UI | 1/3 (33%) | 3/3 (100%) | 23/30 (77%) |
+| ImageLabel | Input and UI | – | – | 11/12 (92%) |
+| ImageButton | Input and UI | – | – | 15/16 (94%) |
+| TextService | Input and UI | 1/6 (17%) | – | – |
+| LocalizationService | Input and UI | 0/5 (0%) | – | 0/2 (0%) |
+| MarketplaceService | Platform services | 1/25 (4%) | 4/9 (44%) | – |
+| TeleportService | Platform services | 1/9 (11%) | 2/2 (100%) | – |
+| BadgeService | Platform services | 0/4 (0%) | – | – |
+| PolicyService | Platform services | 1/2 (50%) | – | – |
+| GroupService | Platform services | 0/6 (0%) | – | – |
+| SocialService | Platform services | 0/14 (0%) | 0/5 (0%) | – |
+| AnalyticsService | Platform services | 4/10 (40%) | – | – |
+| InsertService | Platform services | 1/6 (17%) | – | – |
+| AssetService | Platform services | 0/23 (0%) | – | – |
+| TextChatService | Platform services | 0/5 (0%) | 0/6 (0%) | 3/4 (75%) |
+| Chat | Platform services | 0/8 (0%) | 0/1 (0%) | 2/2 (100%) |
+
+</details>
+
+### Missing methods, events and callbacks
+
+<details><summary>By class</summary>
+
+- **Instance:** FindFirstDescendant, GetActor, GetStyled, GetStyledPropertyChangedSignal, IsPropertyModified, ResetPropertyToDefault, StyledPropertiesChanged
+- **ServiceProvider:** Close, ServiceAdded, ServiceRemoving
+- **DataModel:** GraphicsQualityChangeRequest, Loaded, ServerLowMemoryWarning, ServerRestartScheduled
+- **Model:** AddPersistentPlayer, BreakJoints, GetPersistentPlayers, MoveTo, RemovePersistentPlayer, TranslateBy
+- **CollectionService:** CreateCollection, GetAllTags, GetCollections, TagAdded, TagRemoved
+- **RunService:** BindToAnimation, BindToAnimationParallel, BindToSimulation, BindToSimulationParallel, GetPredictionStatus, IsResimulating, IsRunMode, PreAnimation, Rollback, SetPredictionMode
+- **Players:** BanAsync, CreateHumanoidModelFromUserIdAsync, GetBanHistoryAsync, GetCharacterAppearanceInfoAsync, GetFriendsAsync, GetHumanoidDescriptionFromOutfitIdAsync, GetHumanoidDescriptionFromUserIdAsync, GetProfileConfigurationFromUserIdAsync, GetUserIdFromNameAsync, GetUserThumbnailAsync, PlayerMembershipChanged, UnbanAsync, UserSubscriptionStatusChanged
+- **Player:** AddReplicationFocus, ClearCachedAvatarAppearance, ClearCharacterAppearance, GetCameraState, GetFriendsInServerAsync, GetFriendsInUniverseAsync, GetFriendsOnlineAsync, GetFriendsWhoPlayedAsync, HasAppearanceLoaded, IsFriendsWithAsync, IsInGroupAsync, IsVerified, Kick, LoadCharacterWithAvatarRulesAsync, LoadCharacterWithHumanoidDescriptionAsync, Move, PromptAgeCheck, RemoveReplicationFocus, RequestStreamAroundAsync
+- **Teams:** GetTeams
+- **Team:** GetPlayers, PlayerAdded, PlayerRemoved
+- **Humanoid:** AddAccessory, AnimationPlayed, ApplyAvatarRulesAsync, ApplyDescriptionAsync, ApplyDescriptionFinished, ApplyDescriptionResetAsync, BuildRigFromAttachments, EquipTool, GetAccessories, GetAppliedDescription, GetBodyPartR15, GetCanCollideOnDeath, GetLimb, GetMoveVelocity, GetPlayingAnimationTracks, GetRelativeVelocityAtFloor, PlayEmoteAsync, Ragdoll, RemoveAccessories, ReplaceBodyPartR15, Strafing, Touched, UnequipTools
+- **HumanoidDescription:** AddEmote, EmotesChanged, EquippedEmotesChanged, GetAccessories, GetEmotes, GetEquippedEmotes, RemoveEmote, SetAccessories, SetEmotes, SetEquippedEmotes
+- **Animator:** AnimationPlayed, ApplyJointVelocities, GetTrackByAnimationId
+- **AnimationTrack:** DidLoop, Ended, GetMarkerReachedSignal, GetParameter, GetParameterDefaults, GetTimeOfKeyframe, KeyframeReached, SetParameter, Stopped
+- **Tool:** Activate, Deactivate
+- **Workspace:** GetNumAwakeParts, GetPhysicsThrottling, GetRealPhysicsFPS, JoinToOutsiders, PGSIsEnabled, PersistentLoaded, UnjoinFromOutsiders
+- **WorldRoot:** ArePartsTouchingOthers, Blockcast, CollisionGroupSetCollidable, CollisionGroupsAreCollidable, GetMaxCollisionGroups, GetRegisteredCollisionGroups, IsCollisionGroupRegistered, RegisterCollisionGroup, RenameCollisionGroup, Shapecast, UnregisterCollisionGroup
+- **BasePart:** AngularAccelerationToTorque, ApplyAngularImpulse, ApplyImpulse, ApplyImpulseAtPosition, BindToCollisionSummaries, GetClosestPointOnSurface, GetConnectedParts, GetJoints, GetMass, GetNetworkOwnershipAuto, GetNoCollisionConstraints, GetRootPart, GetTouchingParts, IntersectAsync, IsGrounded, Resize, SubtractAsync, TorqueToAngularAcceleration, UnionAsync
+- **MeshPart:** ApplyMesh
+- **Attachment:** GetConstraints
+- **Terrain:** CellCenterToWorld, CellCornerToWorld, CopyRegion, CountCells, FillRegion, FillWedge, GetMaterialSlot, PasteRegion, ReadVoxelChannels, ReplaceMaterial, ResetMaterialSlot, SetMaterialSlot, WorldToCell, WorldToCellPreferEmpty, WorldToCellPreferSolid, WriteVoxelChannels
+- **Camera:** GetPartsObscuringTarget, GetRenderCFrame, GetRoll, InterpolationFinished, SetRoll, ZoomToExtents
+- **Explosion:** Hit
+- **PhysicsService:** GetMaxCollisionGroups, RenameCollisionGroup, UnregisterCollisionGroup
+- **Lighting:** GetMinutesAfterMidnight, GetMoonDirection, GetMoonPhase, LightingChanged, SetMinutesAfterMidnight
+- **PathfindingService:** FindPathAsync
+- **Path:** Blocked, CheckOcclusionAsync, Unblocked
+- **MessagingService:** PublishAsync, SubscribeAsync
+- **DataStoreService:** GetGlobalDataStore, ListDataStoresAsync, SetRateLimitForRequestType
+- **GlobalDataStore:** BatchGetAsync
+- **DataStore:** GetVersionAsync, GetVersionAtTimeAsync, ListKeysAsync, ListVersionsAsync
+- **MemoryStoreService:** GetHashMap, GetQueue, GetSortedMap
+- **HttpService:** CreateWebStreamClient, GetSecret, RequestAsync, UrlEncode
+- **TweenService:** GetValue, SmoothDamp
+- **TweenBase:** Pause
+- **SoundService:** GetListener, GetMixerTime, SetListener
+- **Sound:** DidLoop, Paused, Resumed
+- **UserInputService:** CreateVirtualInput, DeviceAccelerationChanged, DeviceGravityChanged, DeviceRotationChanged, GamepadSupports, GetConnectedGamepads, GetDeviceAcceleration, GetDeviceGravity, GetDeviceRotation, GetGamepadConnected, GetGamepadState, GetImageForKeyCode, GetKeysPressed, GetMouseButtonsPressed, GetNavigationGamepads, GetStringForKeyCode, GetSupportedGamepadKeyCodes, IsGamepadButtonDown, IsMouseButtonPressed, IsNavigationGamepad, PointerAction, RecenterUserHeadCFrame, SetNavigationGamepad, TouchDrag, TouchLongPress, TouchPan, TouchPinch, TouchRotate, TouchSwipe, TouchTapInWorld
+- **ContextActionService:** BindActivate, GetAllBoundActionInfo, GetBoundActionInfo, GetButton, GetCurrentLocalToolIcon, LocalToolEquipped, LocalToolUnequipped, SetDescription, SetImage, SetPosition, SetTitle, UnbindActivate, UnbindAllActions
+- **GuiService:** AddSelectionParent, AddSelectionTuple, CloseInspectMenu, DismissNotification, GetEmotesMenuOpen, GetGameplayPausedNotificationEnabled, GetInsetArea, GetInspectMenuEnabled, InspectPlayerFromHumanoidDescription, InspectPlayerFromUserId, RemoveSelectionGroup, Select, SendNotification, SetEmotesMenuOpen, SetGameplayPausedNotificationEnabled, SetInspectMenuEnabled
+- **ProximityPromptService:** IndicatorHidden, IndicatorShown, PromptTriggerEnded
+- **ProximityPrompt:** IndicatorHidden, IndicatorShown, InputHoldBegin, InputHoldEnd
+- **BasePlayerGui:** GetGuiObjectsAtPosition
+- **PlayerGui:** GetTopbarTransparency, SetTopbarTransparency, TopbarTransparencyChangedSignal
+- **GuiBase2d:** SelectionChanged
+- **GuiObject:** MouseMoved, MouseWheelBackward, MouseWheelForward, TouchLongPress, TouchPan, TouchPinch, TouchRotate, TouchSwipe, TouchTap
+- **GuiButton:** MouseButton2Down, MouseButton2Up, SecondaryActivated
+- **TextBox:** CaptureFocus, ReleaseFocus
+- **TextService:** FilterAndTranslateStringAsync, FilterStringAsync, GetFamilyInfoAsync, GetTextBoundsAsync, GetTextSizeOffsetAsync
+- **LocalizationService:** GetCorescriptLocalizations, GetCountryRegionForPlayerAsync, GetTableEntries, GetTranslatorForLocaleAsync, GetTranslatorForPlayerAsync
+- **MarketplaceService:** BindReceiptHandler, GetDeveloperProductsAsync, GetRobloxSubscriptionDetailsAsync, GetSubscriptionProductInfoAsync, GetUserSubscriptionDetailsAsync, GetUserSubscriptionPaymentHistoryAsync, GetUserSubscriptionStatusAsync, GetUsersPriceLevelsAsync, OpenShop, PlayerOwnsAssetAsync, PlayerOwnsBundleAsync, PromptBulkPurchase, PromptBulkPurchaseFinished, PromptBundlePurchase, PromptBundlePurchaseFinished, PromptCancelSubscription, PromptGamePassPurchase, PromptPremiumPurchaseFinished, PromptProductPurchase, PromptPurchase, PromptRobloxSubscriptionPurchase, PromptRobloxSubscriptionPurchaseFinished, PromptRobuxTransferAsync, PromptSubscriptionPurchase, PromptSubscriptionPurchaseFinished, PromptVIPServerPurchase, RankProductsAsync, RecommendTopProductsAsync, UserOwnsGamePassAsync
+- **TeleportService:** GetArrivingTeleportGui, GetLocalPlayerTeleportData, GetPlayerPlaceInstanceAsync, GetTeleportSetting, PromptExperienceDetailsAsync, SetTeleportSetting, Teleport, TeleportAsync
+- **BadgeService:** AwardBadgeAsync, GetBadgeInfoAsync, GetUserBadgesAsync, UserHasBadgeAsync
+- **PolicyService:** CanViewBrandProjectAsync
+- **GroupService:** GetAlliesAsync, GetEnemiesAsync, GetGroupInfoAsync, GetGroupsAsync, GetRolesInGroupAsync, PromptJoinAsync
+- **SocialService:** CallInviteStateChanged, CanSendCallInviteAsync, CanSendGameInviteAsync, GameInvitePromptClosed, GetEventRsvpStatusAsync, GetExperienceEventAsync, GetPartyAsync, GetPlayersByPartyId, GetUpcomingExperienceEventsAsync, HideSelfView, OnCallInviteInvoked, PhoneBookPromptClosed, PromptFeedbackSubmissionAsync, PromptGameInvite, PromptLinkSharingAsync, PromptPhoneBook, PromptRsvpToEventAsync, ShareSheetClosed, ShowSelfView
+- **AnalyticsService:** GetPlayerSegmentsAsync, LogJourneyEvent, LogProgressionCompleteEvent, LogProgressionEvent, LogProgressionFailEvent, LogProgressionStartEvent
+- **InsertService:** CreateMeshPartAsync, GetFreeDecalsAsync, GetFreeModelsAsync, GetLatestAssetVersionAsync, LoadAssetVersion
+- **AssetService:** ComposeDecalAsync, CreateAssetAsync, CreateAssetVersionAsync, CreateDataModelContentAsync, CreateDecalAsync, CreateEditableImage, CreateEditableImageAsync, CreateEditableMesh, CreateEditableMeshAsync, CreateMeshPartAsync, CreatePlaceAsync, CreatePlaceInPlayerInventoryAsync, CreatePlatformContentAsync, CreateSurfaceAppearanceAsync, GetAssetIdsForPackageAsync, GetAudioMetadataAsync, GetBundleDetailsAsync, GetGamePlacesAsync, LoadAssetAsync, PromptCreatePlatformContentAsync, PromptImportAnimationClipFromVideoAsync, SavePlaceAsync, SearchAudioAsync
+- **TextChatService:** BubbleDisplayed, CanUserChatAsync, CanUsersChatAsync, CanUsersDirectChatAsync, DisplayBubble, GetChatGroupsAsync, MessageReceived, OnBubbleAdded, OnChatWindowAdded, OnIncomingMessage, SendingMessage
+- **Chat:** CanUserChatAsync, CanUsersChatAsync, Chat, Chatted, FilterStringAsync, FilterStringForBroadcast, InvokeChatCallback, RegisterChatCallback, SetBubbleChatSettings
+
+</details>
+<!-- parity:end -->
