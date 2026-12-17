@@ -12,7 +12,9 @@ return function(host, env, world, heartbeat, signal)
 	end
 	env.RaycastParams = { new = params }
 	env.OverlapParams = { new = params }
-	local signals = setmetatable({}, { __mode = "k" })
+	-- Lune keeps one userdata per instance only while Lua references it, so a
+	-- weak key here could drop a live instance's listeners after a collection.
+	local signals = {}
 	local function changed(obj, key)
 		local s = signals[obj]
 		if s and s[key] then
@@ -691,10 +693,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end)
 	end)
-	local function weak()
-		return setmetatable({}, { __mode = "k" })
+	-- State for live instances. Keys stay strong: an instance can be reached
+	-- again through the tree after Lua drops every reference to its userdata.
+	local function perInstance()
+		return {}
 	end
-	local scales, vel, rigs, owners = weak(), weak(), {}, weak()
+	local scales, vel, rigs, owners = perInstance(), perInstance(), {}, perInstance()
 	local V = Vector3.new
 	local zero = Vector3.zero
 	local up = Vector3.yAxis
