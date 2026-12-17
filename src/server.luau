@@ -267,6 +267,37 @@ if host.plain then
 	host.plain.print = shared.print
 end
 local server = { cache = {}, loading = {}, globals = host.plain or shared }
+-- Require by string inside a place, as Roblox resolves it: "./" starts at script.Parent, "../" at
+-- script.Parent.Parent, "@self/" at script and "@game/" at game; then "." stays, ".." goes up, a name is a child.
+local function locate(target, script, root)
+	local function fail(why)
+		local from = if typeof(script) == "Instance" then script:GetFullName() else "code with no script"
+		error('Cannot require "' .. target .. '" from ' .. from .. ": " .. why, 0)
+	end
+	if typeof(script) ~= "Instance" then
+		fail("pass a ModuleScript instead")
+	end
+	local head, rest = target:match("^([^/]*)/?(.*)$")
+	local node = script
+	if target:sub(1, 2) == "./" or target:sub(1, 3) == "../" then
+		node, rest = script.Parent or fail(script:GetFullName() .. " has no parent"), target
+	elseif head:lower() == "@game" then
+		node = root
+	elseif head:lower() ~= "@self" then
+		fail('expected a path starting with "./", "../", "@self/" or "@game/"')
+	end
+	for part in rest:gmatch("[^/]+") do
+		if part == ".." then
+			node = node.Parent or fail(node:GetFullName() .. " has no parent")
+		elseif part ~= "." then
+			node = node:FindFirstChild(part) or fail(node:GetFullName() .. ' has no child "' .. part .. '"')
+		end
+	end
+	if not node:IsA("ModuleScript") then
+		fail(node:GetFullName() .. " is a " .. node.ClassName .. ", not a ModuleScript")
+	end
+	return node
+end
 local function compile(src, name, script, path, isTest, context)
 	context = context or server
 	local cache, loading = context.cache, context.loading
@@ -276,8 +307,10 @@ local function compile(src, name, script, path, isTest, context)
 	end
 	function env.require(target)
 		local key, source, label, module, file
+		if type(target) == "string" and not path then
+			target = locate(target, script, env.game)
+		end
 		if type(target) == "string" then
-			assert(path, "Use an Instance for require inside a place")
 			file, source = host.resolve(path, target)
 			key, label = file, file
 		else
