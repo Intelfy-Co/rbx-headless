@@ -282,6 +282,35 @@ return function(host, env, heartbeat, signal)
 			return host.event(o, key)
 		end)
 	end
+	-- A kicked player leaves on the next resumption point, the way a leave does.
+	-- Each kick records the message the user would see, or nil for the default notice.
+	headless.kicks = {}
+	local kicking = {}
+	method("Player", "Kick", function(p, message)
+		if type(message) == "number" then
+			message = tostring(message)
+		end
+		assert(message == nil or type(message) == "string", "Unable to cast value to std::string")
+		local server = host.original(p)
+		if server then
+			assert(p == p.Parent.LocalPlayer, "Cannot kick a non-local Player from a LocalScript")
+			p = server
+		elseif message and #message > 500 then
+			message = nil
+		end
+		local players = game:GetService("Players")
+		if p.Parent ~= players or kicking[p] then
+			return
+		end
+		kicking[p] = true
+		table.insert(headless.kicks, { player = p, userId = p.UserId, message = message })
+		env.task.defer(function()
+			kicking[p] = nil
+			if p.Parent == players then
+				headless.leave(p)
+			end
+		end)
+	end)
 	method("Players", "GetNameFromUserIdAsync", function(ps, id)
 		return assert(ps:GetPlayerByUserId(id), "Offline user unavailable").Name
 	end)
