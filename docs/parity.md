@@ -35,7 +35,7 @@ See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for d
 Features are added in this order, roughly ten a day. The order puts first what real games call most: APIs that game code uses at startup or in its main loop, where a missing member stops the script; then online services that a test can stand in for with local fixtures; then rarely used or cosmetic APIs. When a feature lands, its box is checked and the pull request is linked. When fewer than ten remain, the next gaps from the coverage lists below are ranked the same way and added.
 
 1. [x] **Teams.** `Teams:GetTeams`, `Team:GetPlayers`, `Team.PlayerAdded` and `Team.PlayerRemoved`, kept in step with `Player.Team`. Team games sort players at startup.
-2. [ ] **Kicking players.** `Player:Kick` removes the player the way a leave does and records the reason. Anti-cheat and shutdown code call it.
+2. [x] **Kicking players.** `Player:Kick` removes the player the way a leave does and records the reason. Anti-cheat and shutdown code call it.
 3. [ ] **Animation events.** `AnimationTrack.Stopped`, `Ended`, `DidLoop`, `KeyframeReached` and `GetMarkerReachedSignal`, `Animator.AnimationPlayed`, `Humanoid:GetPlayingAnimationTracks` and `Humanoid.AnimationPlayed`, on the virtual clock. Combat code times hits from them.
 4. [ ] **Tools.** `Humanoid:EquipTool`, `Humanoid:UnequipTools`, `Tool:Activate` and `Tool:Deactivate`, firing Equipped, Unequipped, Activated and Deactivated.
 5. [ ] **Text filtering.** `TextService:FilterStringAsync` and its filter result, `Chat:FilterStringAsync` and `Chat:FilterStringForBroadcast`. Text passes through unless a test supplies filtered words. Pet names and signs must be filtered.

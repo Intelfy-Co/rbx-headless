@@ -143,6 +143,42 @@ fn teams_follow_player_team_neutral_and_team_color() {
 }
 
 #[test]
+fn kicked_players_leave_and_the_message_is_recorded() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "3",
+            "-e",
+            r#"
+        local players = game:GetService("Players")
+        local a, b, c = players.Player1, players.Player2, players.Player3
+        local left = {}
+        players.PlayerRemoving:Connect(function(p) table.insert(left, p.Name) end)
+        a:Kick("cheating")
+        a:Kick("again")
+        -- The disconnect happens on the next resumption point.
+        assert(a.Parent == players and #left == 0)
+        task.wait()
+        assert(a.Parent == nil and left[1] == "Player1")
+        a:Kick("gone")
+        -- Over 500 bytes from the server, Roblox shows its default notice instead.
+        b:Kick(string.rep("x", 501))
+        local ok, err = pcall(headless.client, c, [[game.Players.Player2:Kick()]])
+        assert(not ok and err:find("Cannot kick a non-local Player from a LocalScript", 1, true), err)
+        headless.client(c, [[game.Players.LocalPlayer:Kick("bye")]])
+        task.wait()
+        assert(#players:GetPlayers() == 0 and table.concat(left, ",") == "Player1,Player2,Player3")
+        local kicks = headless.kicks
+        assert(#kicks == 3 and kicks[1].player == a and kicks[1].message == "cheating")
+        assert(kicks[2].userId == 2 and kicks[2].message == nil and kicks[3].message == "bye")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datamodel_place_properties_have_defaults() {
     run(
         &[
