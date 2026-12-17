@@ -85,9 +85,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return false
 	end
+	-- A fresh clone already carries the attributes, binary strings included.
+	-- Record them so syncNode only sets later changes.
 	local function mirror(c, original, replica)
 		c.forward[original] = replica
 		c.reverse[replica] = original
+		c.attributes[original] = original:GetAttributes()
 		local children = original:GetChildren()
 		local copies = replica:GetChildren()
 		for i, child in children do
@@ -135,7 +138,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		for key, value in attrs do
 			if value ~= last[key] then
-				replica:SetAttribute(key, value)
+				if type(value) == "string" and not utf8.len(value) then
+					-- Lune sets UTF-8 strings only. Reached for a service's own attribute.
+					host.limit("binaryAttribute")
+				else
+					replica:SetAttribute(key, value)
+				end
 			end
 		end
 		c.attributes[original] = attrs

@@ -739,21 +739,52 @@ return function(host, env, world, heartbeat, signal)
 	method("BasePart", "GetNetworkOwner", function(o)
 		return owners[o]
 	end)
-	for _, name in { "Died", "Running", "FreeFalling", "Jumping", "MoveToFinished", "StateChanged" } do
+	for _, name in
+		{ "Died", "Running", "FreeFalling", "Jumping", "MoveToFinished", "StateChanged", "StateEnabledChanged" }
+	do
 		host.property("Humanoid", name, function(o)
 			return event(o, name)
 		end)
 	end
-	method("Animator", "LoadAnimation", function(_, animation)
-		local t = { IsPlaying = false, Animation = animation }
-		function t:Play()
+	-- Tracks keep playback state, speed and weight. Poses are not evaluated and fades are instant.
+	local playing = perInstance()
+	method("Animator", "LoadAnimation", function(animator, animation)
+		local list = playing[animator] or {}
+		playing[animator] = list
+		local t = { IsPlaying = false, Animation = animation, Speed = 1, WeightCurrent = 0, WeightTarget = 1 }
+		function t:Play(_, weight, speed)
 			self.IsPlaying = true
+			self.Speed = speed or 1
+			self:AdjustWeight(weight)
+			if not table.find(list, self) then
+				table.insert(list, self)
+			end
 		end
 		function t:Stop()
 			self.IsPlaying = false
+			self.WeightCurrent, self.WeightTarget = 0, 0
+			local at = table.find(list, self)
+			if at then
+				table.remove(list, at)
+			end
+		end
+		function t:AdjustSpeed(speed)
+			self.Speed = speed or 1
+		end
+		function t:AdjustWeight(weight)
+			self.WeightTarget = weight or 1
+			self.WeightCurrent = if self.IsPlaying then self.WeightTarget else 0
 		end
 		return t
 	end)
+	method("Animator", "GetPlayingAnimationTracks", function(animator)
+		return table.clone(playing[animator] or {})
+	end)
+	-- Disabled states per humanoid. Server and client copies keep their own, as in Roblox.
+	local disabled = perInstance()
+	local function enabled(h, s)
+		return not (disabled[h] and disabled[h][s])
+	end
 	local function state(h, s)
 		local r = rigs[h]
 		if r and r.state ~= s then
@@ -790,7 +821,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local lateral = (v * flat):Lerp(r.dir * h.WalkSpeed, math.min(1, dt * 12))
 		local y = v.Y
-		if h.Jump and r.floor ~= Enum.Material.Air then
+		if h.Jump and r.floor ~= Enum.Material.Air and enabled(h, Enum.HumanoidStateType.Jumping) then
 			y = h.JumpPower
 			h.Jumping:fire(true)
 		end
@@ -880,7 +911,23 @@ return function(host, env, world, heartbeat, signal)
 	method("Humanoid", "GetState", function(h)
 		return rig(h).state
 	end)
-	method("Humanoid", "ChangeState", state)
+	method("Humanoid", "ChangeState", function(h, s)
+		if enabled(h, s) then
+			state(h, s)
+		end
+	end)
+	method("Humanoid", "SetStateEnabled", function(h, s, on)
+		assert(typeof(s) == "EnumItem" and s.EnumType == Enum.HumanoidStateType, "Expected a HumanoidStateType")
+		on = on == true
+		if enabled(h, s) ~= on then
+			disabled[h] = disabled[h] or {}
+			disabled[h][s] = not on or nil
+			h.StateEnabledChanged:fire(s, on)
+		end
+	end)
+	method("Humanoid", "GetStateEnabled", function(h, s)
+		return enabled(h, s)
+	end)
 	method("Humanoid", "TakeDamage", function(h, n)
 		h.Health = math.max(0, h.Health - n)
 	end)
@@ -893,6 +940,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local m = Instance.new("Model")
 		local h = Instance.new("Humanoid")
+		h.RigType = kind
 		h.Parent = m
 		h.Jump = false
 		h.WalkSpeed = 16
