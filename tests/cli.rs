@@ -91,6 +91,28 @@ fn events_players_and_virtual_time() {
 }
 
 #[test]
+fn datamodel_place_properties_have_defaults() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        assert(game.PlaceVersion == 0)
+        assert(game.PrivateServerId == "")
+        local p = game:GetService("Players").Player1
+        headless.client(p, [[
+            assert(game.PlaceVersion == 0)
+            assert(game.PrivateServerId == "")
+        ]])
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn rejects_failures_and_stalls() {
     for (source, reason) in [
         (
@@ -299,6 +321,30 @@ fn configurable_seeded_faults() {
                 .success()
         );
     }
+}
+
+#[test]
+fn datastore_options_accept_experimental_features() {
+    // ProfileStore configures DataStoreOptions before creating its store.
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local options = Instance.new("DataStoreOptions")
+        options:SetExperimentalFeatures({v2 = true})
+        local service = game:GetService("DataStoreService")
+        local store = service:GetDataStore("S", nil, options)
+        assert(store ~= nil)
+        store:SetAsync("k", {coins = 10})
+        assert(store:GetAsync("k").coins == 10)
+        assert(service:GetDataStore("S", nil, options) == store)
+        assert(not pcall(function() options:SetExperimentalFeatures("v2") end))
+        assert(not pcall(function() service:GetDataStore("S", nil, {}) end))
+    "#,
+        ],
+        0,
+    );
 }
 
 #[test]
