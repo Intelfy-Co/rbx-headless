@@ -118,41 +118,95 @@ return function(host, env, heartbeat, signal)
 		binds[service] = binds[service] or {}
 		binds[service][key] = service.RenderStepped:Connect(fn)
 	end)
+	-- One set of collision groups, shared by PhysicsService and the workspace.
+	-- Roblox supports 32 groups, Default included.
 	local groups, blocked = { Default = 0 }, {}
-	method("PhysicsService", "RegisterCollisionGroup", function(_, name)
-		assert(type(name) == "string" and #name > 0 and not groups[name], "Invalid or duplicate collision group")
-		local n = 0
-		for _ in groups do
-			n += 1
+	local function server(service, name)
+		if service.Parent ~= game then
+			error(name .. " cannot be called from a client", 3)
 		end
-		assert(n < 32, "Collision group limit reached")
-		groups[name] = n
-	end)
-	method("PhysicsService", "IsCollisionGroupRegistered", function(_, name)
+	end
+	local function register(_, name)
+		assert(type(name) == "string" and #name > 0 and not groups[name], "Invalid or duplicate collision group")
+		local used = {}
+		for _, i in groups do
+			used[i] = true
+		end
+		local free = 0
+		while used[free] do
+			free += 1
+		end
+		assert(free < 32, "Collision group limit reached")
+		groups[name] = free
+	end
+	local function registered(_, name)
 		return groups[name] ~= nil
-	end)
-	method("PhysicsService", "GetRegisteredCollisionGroups", function()
+	end
+	local function list()
 		local rows = {}
-		for key in groups do
-			table.insert(rows, { name = key })
+		for key, index in groups do
+			local mask = 0
+			for other, bit in groups do
+				if not (blocked[key] and blocked[key][other]) then
+					mask += 2 ^ bit
+				end
+			end
+			table.insert(rows, { name = key, mask = mask, index = index })
 		end
 		table.sort(rows, function(a, b)
-			return a.name < b.name
+			return a.index < b.index
 		end)
+		for _, row in rows do
+			row.index = nil
+		end
 		return rows
-	end)
-	method("PhysicsService", "CollisionGroupSetCollidable", function(_, a, b, value)
+	end
+	local function setCollidable(_, a, b, value)
 		assert(groups[a] and groups[b] and type(value) == "boolean", "Invalid collision groups or flag")
 		blocked[a] = blocked[a] or {}
 		blocked[b] = blocked[b] or {}
 		blocked[a][b], blocked[b][a] = not value, not value
-	end)
+	end
+	local function rename(service, from, to)
+		server(service, "RenameCollisionGroup")
+		assert(type(from) == "string" and #from > 0 and type(to) == "string" and #to > 0, "Invalid collision group name")
+		if not groups[from] or from == to then
+			return
+		end
+		assert(from ~= "Default" and not groups[to], "Invalid or duplicate collision group")
+		groups[to], groups[from] = groups[from], nil
+		blocked[to], blocked[from] = blocked[from], nil
+		for _, row in blocked do
+			row[to], row[from] = row[from], nil
+		end
+	end
+	local function unregister(service, name)
+		server(service, "UnregisterCollisionGroup")
+		assert(name ~= "Default", "Cannot unregister the Default collision group")
+		if groups[name] then
+			groups[name], blocked[name] = nil, nil
+			for _, row in blocked do
+				row[name] = nil
+			end
+		end
+	end
+	for _, class in { "PhysicsService", "Workspace" } do
+		method(class, "RegisterCollisionGroup", register)
+		method(class, "IsCollisionGroupRegistered", registered)
+		method(class, "GetRegisteredCollisionGroups", list)
+		method(class, "CollisionGroupSetCollidable", setCollidable)
+		method(class, "RenameCollisionGroup", rename)
+		method(class, "UnregisterCollisionGroup", unregister)
+		method(class, "GetMaxCollisionGroups", function()
+			return 32
+		end)
+		method(class, "CollisionGroupsAreCollidable", function(_, a, b)
+			return host.collidable(a, b)
+		end)
+	end
 	function host.collidable(a, b)
 		return not (blocked[a] and blocked[a][b])
 	end
-	method("PhysicsService", "CollisionGroupsAreCollidable", function(_, a, b)
-		return host.collidable(a, b)
-	end)
 	method("BasePart", "CanCollideWith", function(a, b)
 		return a.CanCollide and b.CanCollide and host.collidable(a.CollisionGroup, b.CollisionGroup)
 	end)

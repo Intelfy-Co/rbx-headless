@@ -387,6 +387,46 @@ return function(host, env, world, heartbeat, signal)
 		stats.spheres += 1
 		return cast(ws, p, r, d, params)
 	end)
+	-- Block and part-shaped casts skip parts the shape starts inside, as in Roblox.
+	local function finite(v)
+		return v == v and math.abs(v) ~= math.huge
+	end
+	local function sweep(ws, cf, size, kind, d, params)
+		assert(typeof(cf) == "CFrame" and finite(cf.X) and finite(cf.Y) and finite(cf.Z), "Invalid CFrame")
+		assert(typeof(size) == "Vector3", "Invalid size")
+		for _, v in { size.X, size.Y, size.Z } do
+			assert(finite(v) and v >= 0 and v <= 512, "Invalid size")
+		end
+		assert(typeof(d) == "Vector3" and finite(d.Magnitude) and d.Magnitude <= 1024, "Invalid direction")
+		flush()
+		ensureGrid(cf.Position, cf.Position + d, size.Magnitude / 2 + 0.01)
+		local hits = host.shapecast(cf, size, kind, d)
+		for i = 1, #hits, 4 do
+			local part = visible(ws, parts[hits[i]])
+			if
+				match(part, params)
+				and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
+			then
+				stats.hits += 1
+				return {
+					Instance = part,
+					Normal = hits[i + 2],
+					Distance = d.Magnitude * hits[i + 1],
+					Position = hits[i + 3],
+					Material = terrainParts[hits[i]] or part.Material,
+				}
+			end
+		end
+		return nil
+	end
+	method("Workspace", "Blockcast", function(ws, cf, size, d, params)
+		return sweep(ws, cf, size, "Block", d, params)
+	end)
+	method("Workspace", "Shapecast", function(ws, part, d, params, cf, size)
+		assert(typeof(part) == "Instance" and part:IsA("BasePart"), "Shapecast expects a BasePart")
+		assert(part.ClassName ~= "Terrain", "Shapecast cannot cast Terrain")
+		return sweep(ws, cf or part.CFrame, size or part.Size, shape(part), d, params)
+	end)
 	local function overlap(ws, cf, size, kind, params, ignore)
 		flush()
 		ensureGrid(cf.Position, cf.Position, size.Magnitude / 2)
@@ -410,6 +450,23 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("Workspace", "GetPartsInPart", function(ws, p, params)
 		return overlap(ws, p.CFrame, p.Size, shape(p), params, p)
+	end)
+	-- Parts overlap when they penetrate by more than overlapIgnored studs.
+	method("Workspace", "ArePartsTouchingOthers", function(ws, list, ignored)
+		ignored = ignored or 0.0002
+		local own = {}
+		for _, p in list do
+			own[p] = true
+		end
+		for _, p in list do
+			local size = (p.Size - Vector3.one * (2 * ignored)):Max(Vector3.zero)
+			for _, other in overlap(ws, p.CFrame, size, shape(p), nil, p) do
+				if not own[other] then
+					return true
+				end
+			end
+		end
+		return false
 	end)
 	-- A Heartbeat listener can still hold a part after another listener removes it.
 	-- Retain the last transform on that handle, but never reinsert it in the index.

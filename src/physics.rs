@@ -188,6 +188,46 @@ impl World {
         hits.sort_by(|a, b| a.1.total_cmp(&b.1));
         hits
     }
+    // Sweep a part-shaped probe. Parts it starts inside are skipped, as in Roblox.
+    fn shapecast(&self, probe: &Body, d: V) -> Vec<(u32, f32, V, V)> {
+        let mut hits = vec![];
+        if !d.is_finite() || d.length_squared() < 1e-12 {
+            return hits;
+        }
+        let a = &probe.bounds;
+        let swept = Aabb::new(a.mins.min(a.mins + d), a.maxs.max(a.maxs + d));
+        for id in self.nearby(&swept) {
+            let b = &self.parts[&id];
+            let inside = query::intersection_test(
+                &probe.pose,
+                probe.shape.as_ref(),
+                &b.pose,
+                b.shape.as_ref(),
+            )
+            .is_ok_and(|h| h.intersecting);
+            if inside {
+                continue;
+            }
+            let opts = ShapeCastOptions {
+                stop_at_penetration: false,
+                ..ShapeCastOptions::with_max_time_of_impact(1.)
+            };
+            if let Ok(Some(h)) = query::cast_shapes(
+                &b.pose,
+                V::ZERO,
+                b.shape.as_ref(),
+                &probe.pose,
+                d,
+                probe.shape.as_ref(),
+                opts,
+            ) {
+                let normal = b.pose.rotation * h.normal1;
+                hits.push((id, h.time_of_impact, normal, b.pose * h.witness1));
+            }
+        }
+        hits.sort_by(|a, b| a.1.total_cmp(&b.1));
+        hits
+    }
     fn motion(&self, p: V, d: V, r: f32, half: f32) -> Option<(f32, V, u32)> {
         let ext = V::new(r, half, r);
         let capsule = Capsule::new_y((half - r).max(0.), r);
@@ -295,6 +335,24 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             }
             Ok(out)
         })?,
+    )?;
+    let scene = w.clone();
+    host.set(
+        "shapecast",
+        lua.create_function(
+            move |lua, (cf, size, kind, d): (Ref<CFrame>, Ref<Vector3>, String, Ref<Vector3>)| {
+                let probe = Body::new(&cf, &size, &kind, false)?;
+                let hits = scene.borrow().shapecast(&probe, vec(&d));
+                let out = lua.create_table()?;
+                for (i, (id, t, n, at)) in hits.into_iter().enumerate() {
+                    out.raw_set(4 * i + 1, id)?;
+                    out.raw_set(4 * i + 2, t)?;
+                    out.raw_set(4 * i + 3, lua_vec(n))?;
+                    out.raw_set(4 * i + 4, lua_vec(at))?;
+                }
+                Ok(out)
+            },
+        )?,
     )?;
     let scene = w.clone();
     host.set(
