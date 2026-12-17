@@ -179,6 +179,47 @@ fn kicked_players_leave_and_the_message_is_recorded() {
 }
 
 #[test]
+fn text_filtering_masks_fixture_words_and_records_requests() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local text, chat = game:GetService("TextService"), game:GetService("Chat")
+        local a, b = game.Players.Player1, game.Players.Player2
+        local function hidden(n) return string.rep("\35", n) end
+        local result = text:FilterStringAsync("Hello Bad World", 1)
+        assert(os.clock() > 0, "FilterStringAsync yields")
+        -- With no fixture, text passes through.
+        assert(result:GetNonChatStringForBroadcastAsync() == "Hello Bad World")
+        headless.filter = { "bad", "ünï" }
+        assert(result:GetNonChatStringForBroadcastAsync() == "Hello " .. hidden(3) .. " World")
+        assert(result:GetNonChatStringForUserAsync(2) == "Hello " .. hidden(3) .. " World")
+        assert(result:GetChatForUserAsync(2) == "")
+        assert(chat:FilterStringForBroadcast("BADbad ünïcode", a) == hidden(6) .. " " .. hidden(3) .. "code")
+        assert(chat:FilterStringAsync("so bad", a, b) == "so " .. hidden(3))
+        headless.filter = function(s, from, to)
+            return if to then s else string.upper(s)
+        end
+        assert(result:GetNonChatStringForBroadcastAsync() == "HELLO BAD WORLD")
+        assert(result:GetNonChatStringForUserAsync(2) == "Hello Bad World")
+        local ok, err = pcall(text.FilterStringAsync, text, "pet", 99)
+        assert(not ok and err:find("not on this server"), err)
+        assert(headless.client(a, [[
+            return game:GetService("Chat"):FilterStringForBroadcast("hi", game.Players.LocalPlayer)
+        ]]) == "HI")
+        local log = headless.filtered
+        assert(#log == 4 and log[1].text == "Hello Bad World" and log[1].fromUserId == 1)
+        assert(log[1].context == Enum.TextFilterContext.PrivateChat and log[3].toUserId == 2)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datamodel_place_properties_have_defaults() {
     run(
         &[
