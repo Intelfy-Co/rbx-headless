@@ -428,6 +428,71 @@ fn discovers_tests_and_relative_requires() {
 }
 
 #[test]
+fn requires_by_string_inside_a_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    for (file, source) in [
+        (
+            "default.project.json",
+            r#"{"name":"Strings","tree":{"$className":"DataModel","ReplicatedStorage":{"$className":"ReplicatedStorage","Shared":{"$path":"src/Shared"}},"ServerScriptService":{"$className":"ServerScriptService","Server":{"$path":"src/Server.server.luau"}}}}"#,
+        ),
+        ("src/Shared/A.luau", r#"return require("./B")"#),
+        (
+            "src/Shared/B.luau",
+            r#"return { place = script:FindFirstAncestorOfClass("DataModel") }"#,
+        ),
+        ("src/Shared/Sub/C.luau", r#"return require("../B")"#),
+        (
+            "src/Shared/Sub/Deep/D.luau",
+            r#"return { up = require("../../B"), mid = require("./../C"), root = require("@game/ReplicatedStorage/Shared/Sub/C") }"#,
+        ),
+        ("src/Shared/E.luau", r#"return require("./Sub/C")"#),
+        (
+            "src/Shared/Pkg/init.luau",
+            r#"return require("@self/Child")"#,
+        ),
+        ("src/Shared/Pkg/Child.luau", r#"return "child""#),
+        ("src/Shared/Broken.luau", r#"return require("./Nope/C")"#),
+        ("src/Shared/Plain.luau", r#"return require("B")"#),
+        (
+            "src/Server.server.luau",
+            r#"workspace:SetAttribute("Booted", require("../ReplicatedStorage/Shared/A") ~= nil)"#,
+        ),
+        ("tests/helper.luau", "return 7"),
+        (
+            "tests/strings.test.luau",
+            r#"
+        assert(require("./helper") == 7, "file-based relative require")
+        local Shared = game:GetService("ReplicatedStorage").Shared
+        local b = require(Shared.B)
+        assert(b.place == game and require(Shared.A) == b, "./ shares the Instance cache")
+        assert(require(Shared.Sub.C) == b and require(Shared.E) == b, "../ and ./Sub/C")
+        local d = require(Shared.Sub.Deep.D)
+        assert(d.up == b and d.mid == b and d.root == b, "../../, ./../ and @game/")
+        assert(require(Shared.Pkg) == "child", "@self/")
+        local ok, err = pcall(require, Shared.Broken)
+        assert(not ok and err:find('Cannot require "./Nope/C" from ReplicatedStorage.Shared.Broken: ReplicatedStorage.Shared has no child "Nope"', 1, true), err)
+        ok, err = pcall(require, Shared.Plain)
+        assert(not ok and err:find('"B" from ReplicatedStorage.Shared.Plain: expected a path starting with "./"', 1, true), err)
+        headless.start(game:GetService("ServerScriptService").Server)
+        assert(workspace:GetAttribute("Booted"), "a Script requires by string")
+        assert(headless.client(game:GetService("Players"):GetPlayers()[1], [[
+            local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+            local b, d = require(Shared.B), require(Shared.Sub.Deep.D)
+            return b.place == game and require(Shared.A) == b and d.up == b and d.root == b and require(Shared.Pkg) == "child"
+        ]]), "a client resolves in its own tree")
+    "#,
+        ),
+    ] {
+        let file = path.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, source).unwrap();
+    }
+    let r = invoke(path, &["--clients", "1", "tests/strings.test.luau"], 0);
+    assert_eq!(r["passed"], 1, "{r}");
+}
+
+#[test]
 fn loads_place_and_preserves_script_context() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
