@@ -397,6 +397,56 @@ fn datastore_keys_and_values_follow_roblox_serialization() {
 }
 
 #[test]
+fn datastore_update_async_returns_the_stored_value_and_charges_its_read() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local store = game:GetService("DataStoreService"):GetDataStore("S")
+        local given = {[5] = "a", list = {1, 2, x = 3}}
+        local returned = store:UpdateAsync("ids", function() return given end)
+        assert(returned ~= given, "UpdateAsync returned the transform's own table")
+        assert(returned["5"] == "a" and returned[5] == nil, "UpdateAsync kept a number key")
+        assert(#returned.list == 2 and returned.list.x == nil, "UpdateAsync kept a non-sequence key")
+        returned["5"] = "changed"
+        assert(store:GetAsync("ids")["5"] == "a", "changing the returned table changed the store")
+        assert(store:UpdateAsync("ids", function() return nil end) == nil)
+        assert(store:GetAsync("ids")["5"] == "a")
+    "#,
+        ],
+        0,
+    );
+    // UpdateAsync reads before it calls the transform, and Roblox charges that
+    // read even when the transform's value cannot be stored.
+    run(
+        &[
+            "--empty",
+            "--datastore-budget",
+            "1",
+            "-e",
+            r#"
+        local service = game:GetService("DataStoreService")
+        local store = service:GetDataStore("S")
+        local function budget()
+            return service:GetRequestBudgetForRequestType(Enum.DataStoreRequestType.UpdateAsync)
+        end
+        assert(not pcall(store.SetAsync, store, "k", Vector3.one))
+        assert(not pcall(store.UpdateAsync, store, "", function() return 1 end))
+        assert(budget() == 1, "a key or value rejected before the request used the budget")
+        local ok, err = pcall(store.UpdateAsync, store, "k", function() return Vector3.one end)
+        assert(not ok and string.find(tostring(err), "104: Cannot store Vector3", 1, true), tostring(err))
+        assert(budget() == 0, "the read of a rejected UpdateAsync was not charged")
+        -- The simulator has one budget, so the next call waits for that slot.
+        local throttled, why = pcall(store.SetAsync, store, "k", 1)
+        assert(not throttled and string.find(tostring(why), "throttled", 1, true), tostring(why))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn clients_run_concurrently_and_background_errors_fail() {
     run(
         &[

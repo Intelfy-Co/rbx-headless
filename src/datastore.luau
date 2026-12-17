@@ -232,8 +232,10 @@ return function(host, headless, clock, sleep, cancel)
 				cancel(co)
 				error("UpdateAsync transform cannot yield", 2)
 			end
+			-- Return what was stored, as a later GetAsync would, not the transform's table.
 			if value ~= nil then
 				values[k] = serialize(value)
+				value = copy(values[k])
 			end
 			stats.succeeded += 1
 			return value
