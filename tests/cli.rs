@@ -382,6 +382,44 @@ fn clients_run_concurrently_and_background_errors_fail() {
 }
 
 #[test]
+fn instance_state_survives_garbage_collection() {
+    // Lune drops an instance's userdata once Lua holds no reference. State keyed
+    // by that userdata must outlive it while the instance is still in the tree.
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local function churn()
+            local keep
+            for i = 1, 2e6 do keep = {i} end
+            return keep
+        end
+        headless.client(p, [[
+            game:GetService("UserInputService").InputBegan:Connect(function(input) _G.key = input.KeyCode end)
+        ]])
+        do
+            local part = Instance.new("Part")
+            part.Name = "Owned"
+            part.Parent = workspace
+            part:SetNetworkOwner(p)
+        end
+        churn()
+        headless.client(p, "local t for i = 1, 2e6 do t = {i} end")
+        churn()
+        headless.key(p, Enum.KeyCode.E, true)
+        assert(headless.client(p, "return _G.key") == Enum.KeyCode.E, "an input listener was lost")
+        assert(workspace.Owned:GetNetworkOwner() == p, "a network owner was lost")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn bundled_shop_example() {
     let project = "examples/shop/default.project.json";
     run(&["--project", project, "--check"], 0);
