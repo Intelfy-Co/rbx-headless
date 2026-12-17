@@ -1554,6 +1554,70 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
 }
 
 #[test]
+fn animation_tracks_fire_events_on_the_virtual_clock() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        headless.animations = {
+            ["rbxassetid://10"] = {
+                length = 1,
+                keyframes = { { name = "Keyframe", time = 0 }, { name = "Swing", time = 0.2 } },
+                markers = { { name = "Hit", time = 0.5, value = "heavy" } },
+            },
+            [11] = { length = 0.5, looped = true, markers = { { name = "Step", time = 0 } } },
+        }
+        local model, humanoid, animator = Instance.new("Model"), Instance.new("Humanoid"), Instance.new("Animator")
+        humanoid.Parent, animator.Parent, model.Parent = model, humanoid, workspace
+        local function animation(id)
+            local a = Instance.new("Animation")
+            a.AnimationId = id
+            return a
+        end
+        local log = {}
+        local function note(text) table.insert(log, string.format("%s@%.1f", text, os.clock())) end
+        humanoid.AnimationPlayed:Connect(function() note("humanoid") end)
+        animator.AnimationPlayed:Connect(function() note("animator") end)
+        local swing = animator:LoadAnimation(animation("rbxassetid://10"))
+        assert(swing.Length == 1 and not swing.Looped and swing.TimePosition == 0)
+        swing.KeyframeReached:Connect(function(name) note("keyframe:" .. name) end)
+        swing:GetMarkerReachedSignal("Hit"):Connect(function(value) note("hit:" .. value) end)
+        swing.Stopped:Connect(function() note("stopped") end)
+        swing.Ended:Connect(function() note("ended") end)
+        swing:Play()
+        assert(humanoid:GetPlayingAnimationTracks()[1] == swing)
+        task.wait(0.6)
+        assert(swing.IsPlaying and math.abs(swing.TimePosition - 0.6) < 0.02)
+        swing.Stopped:Wait()
+        assert(not swing.IsPlaying and swing.TimePosition == 1 and #humanoid:GetPlayingAnimationTracks() == 0)
+        swing:Stop()
+        assert(table.concat(log, " ") == "animator@0.0 humanoid@0.0 keyframe:Swing@0.2 hit:heavy@0.5 stopped@1.0 ended@1.0", table.concat(log, " "))
+
+        -- A looped track wraps, fires DidLoop and replays its cues until stopped.
+        local walk = animator:LoadAnimation(animation("rbxassetid://11"))
+        local loops, steps, stops = 0, 0, 0
+        walk.DidLoop:Connect(function() loops += 1 end)
+        walk:GetMarkerReachedSignal("Step"):Connect(function() steps += 1 end)
+        walk.Stopped:Connect(function() stops += 1 end)
+        walk:Play(0.1, 1, 2)
+        task.wait(0.9)
+        assert(loops == 3 and steps == 4 and stops == 0 and walk.IsPlaying, loops .. " " .. steps)
+        walk:Stop()
+        assert(stops == 1 and not walk.IsPlaying)
+
+        -- Without a fixture a track keeps playing and the gap is reported.
+        local idle = animator:LoadAnimation(animation("rbxassetid://99"))
+        idle:Play()
+        task.wait(5)
+        assert(idle.IsPlaying and idle.Length == 0 and headless.status().limits.missingAnimation == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_generated_avatars_report_r15() {
     run(
         &[

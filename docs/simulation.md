@@ -48,11 +48,28 @@ Run `rbx-headless --empty examples/navigation.test.luau` to create an obstacle, 
 
 - Raycast, Spherecast and GetPartsInPart use a Rust spatial index and Parry geometry. Include and exclude descendants, CanQuery and RespectCanCollide are supported. Query results and paths are Luau tables. Parts enter the index on the first query or character step. Subsequent changes are applied before queries. The parts counter reports the last synchronized index.
 - Blocks, rotated boxes, balls, cylinders and wedges use primitive shapes. Meshes and unions use boxes. Unequal ball and cylinder diameters use the smaller radius. Queries respect collision group filters. Character movement uses solid geometry. Terrain edits use column proxies and welded assembly physics is outside the model.
-- Generated R15 characters use a block rig and a swept capsule against placed solids. Move, MoveTo, gravity, jumps, velocity changes, step climbing, sliding, scaling and health use the 60 Hz virtual clock. Characters do not push each other. Loose parts do not have general rigid-body dynamics. Animation tracks keep playback state, Speed and weight without evaluating uploaded poses or fades. Animator:GetPlayingAnimationTracks lists the tracks that animator started and has not stopped. Tracks do not replicate between server and clients. SetStateEnabled is kept per Humanoid, so the server and each client copy have their own settings, as in Roblox. ChangeState skips a disabled state. Movement reads only Jumping, on the server copy it simulates. In Roblox the owning client's setting decides. Disabling another state does not stop Running, Freefall or Dead. The tween subset supports non-repeating Linear, Sine, Quad, Cubic, Quart, Quint, Circular, Exponential and Back easing.
+- Generated R15 characters use a block rig and a swept capsule against placed solids. Move, MoveTo, gravity, jumps, velocity changes, step climbing, sliding, scaling and health use the 60 Hz virtual clock. Characters do not push each other. Loose parts do not have general rigid-body dynamics. Animation tracks keep playback state, Speed and weight without evaluating uploaded poses or fades. A track advances on the virtual clock when `headless.animations` describes its animation (see below), and fires KeyframeReached, its marker signals, DidLoop, Stopped and Ended. Play fires `Animator.AnimationPlayed` and, under a Humanoid, `Humanoid.AnimationPlayed`. Animator:GetPlayingAnimationTracks and Humanoid:GetPlayingAnimationTracks list the tracks that animator started and has not stopped. Tracks do not replicate between server and clients. SetStateEnabled is kept per Humanoid, so the server and each client copy have their own settings, as in Roblox. ChangeState skips a disabled state. Movement reads only Jumping, on the server copy it simulates. In Roblox the owning client's setting decides. Disabling another state does not stop Running, Freefall or Dead. The tween subset supports non-repeating Linear, Sine, Quad, Cubic, Quart, Quint, Circular, Exponential and Back easing.
 - PathfindingService uses bounded A* with separate elevations for stacked floors. The grid step is one to four studs. A failed search with a step above two studs retries at half the step. The runner merges straight, level segments up to the requested waypoint spacing and retains turns and jumps.
 - Server updates reach connected client copies on headless.sync(). Spatial queries from a client use the server index and return only mapped replicas. Client-only geometry is excluded. Rendering, device input, network ownership, streaming, live services and timing remain separate validation concerns.
 
 Use these results for iteration, regression tests and screening balance changes. Matching seeds and shape counts do not guarantee the same paths, round winners or card win rates as the Roblox engine. Confirm decisions sensitive to those differences in Roblox.
+
+## Animation fixtures
+
+Uploaded animations are never downloaded. Describe the ones a test relies on in `headless.animations`, keyed by `AnimationId` or by the numeric asset ID:
+
+```luau
+headless.animations = {
+    ["rbxassetid://507766388"] = {
+        length = 0.8, -- seconds at speed 1
+        looped = false,
+        keyframes = { { name = "Windup", time = 0.1 } },
+        markers = { { name = "Hit", time = 0.35, value = "heavy" } },
+    },
+}
+```
+
+A loaded track takes `Length` and `Looped` from its fixture. While it plays, it advances by `Speed` each frame, fires `KeyframeReached` for keyframes not named `Keyframe` and `GetMarkerReachedSignal(name)` with the marker's value, and at the end either loops with DidLoop or stops with Stopped and then Ended. Setting TimePosition jumps the track. A track with no fixture has Length 0 and plays until stopped, as in Roblox before an animation loads; Play records it under `missingAnimation`.
 
 ## Navigation checks
 

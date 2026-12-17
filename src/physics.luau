@@ -753,27 +753,153 @@ return function(host, env, world, heartbeat, signal)
 			return event(o, name)
 		end)
 	end
-	-- Tracks keep playback state, speed and weight. Poses are not evaluated and fades are instant.
+	-- Tracks keep playback state, speed and weight. A track whose animation has a
+	-- headless.animations fixture also advances on the virtual clock and fires its
+	-- keyframe, marker, loop and stop events. Poses are not evaluated and fades are instant.
 	local playing = perInstance()
+	local running, ticker = {}, nil
+	local function clip(animation)
+		local id = if typeof(animation) == "Instance" then animation.AnimationId else ""
+		local all = headless.animations or {}
+		return all[id] or all[tonumber(string.match(id, "%d+$") or "")]
+	end
+	local function halt(t)
+		local was = t.IsPlaying
+		t.IsPlaying = false
+		t.WeightCurrent, t.WeightTarget = 0, 0
+		for _, list in { t._list, running } do
+			local at = table.find(list, t)
+			if at then
+				table.remove(list, at)
+			end
+		end
+		if was then
+			t.Stopped:fire()
+			t.Ended:fire()
+		end
+	end
+	-- Fire the cues passed between two playback times, in playback order. A pass that
+	-- starts at an end of the clip includes a cue at that end.
+	local function sweep(t, a, b, fresh)
+		local cues = t._cues
+		local function hit(c)
+			if c.marker then
+				local s = t._markers[c.marker]
+				if s then
+					s:fire(c.value)
+				end
+			elseif c.keyframe ~= "Keyframe" then
+				t.KeyframeReached:fire(c.keyframe)
+			end
+		end
+		if b >= a then
+			for _, c in cues do
+				if (c.time > a or (fresh and c.time == a)) and c.time <= b then
+					hit(c)
+				end
+			end
+		else
+			for i = #cues, 1, -1 do
+				local c = cues[i]
+				if (c.time < a or (fresh and c.time == a)) and c.time >= b then
+					hit(c)
+				end
+			end
+		end
+	end
+	local function advance(t, dt)
+		local length, speed = t.Length, t.Speed
+		if speed == 0 then
+			return
+		end
+		local from = math.clamp(t.TimePosition, 0, length)
+		local fresh = t._fresh
+		t._fresh = false
+		local to = from + dt * speed
+		if to >= 0 and to < length then
+			sweep(t, from, to, fresh)
+			t.TimePosition = to
+			return
+		end
+		local edge = if speed > 0 then length else 0
+		sweep(t, from, edge, fresh)
+		if t.Looped then
+			local wrapped = to % length
+			t.TimePosition = wrapped
+			t.DidLoop:fire()
+			sweep(t, length - edge, wrapped, true)
+		else
+			t.TimePosition = edge
+			halt(t)
+		end
+	end
 	method("Animator", "LoadAnimation", function(animator, animation)
 		local list = playing[animator] or {}
 		playing[animator] = list
-		local t = { IsPlaying = false, Animation = animation, Speed = 1, WeightCurrent = 0, WeightTarget = 1 }
+		local data = clip(animation)
+		local cues = {}
+		for _, k in if data then data.keyframes or {} else {} do
+			table.insert(cues, { time = k.time, keyframe = k.name })
+		end
+		for _, m in if data then data.markers or {} else {} do
+			table.insert(cues, { time = m.time, marker = m.name, value = m.value })
+		end
+		table.sort(cues, function(a, b)
+			return a.time < b.time
+		end)
+		local t = {
+			IsPlaying = false,
+			Animation = animation,
+			Speed = 1,
+			WeightCurrent = 0,
+			WeightTarget = 1,
+			TimePosition = 0,
+			Length = if data then data.length or 0 else 0,
+			Looped = data ~= nil and data.looped == true,
+			Stopped = signal(),
+			Ended = signal(),
+			DidLoop = signal(),
+			KeyframeReached = signal(),
+			_list = list,
+			_cues = cues,
+			_markers = {},
+		}
 		function t:Play(_, weight, speed)
-			self.IsPlaying = true
 			self.Speed = speed or 1
+			if not self.IsPlaying then
+				self.TimePosition = if self.Speed < 0 then self.Length else 0
+				self._fresh = true
+			end
+			self.IsPlaying = true
 			self:AdjustWeight(weight)
 			if not table.find(list, self) then
 				table.insert(list, self)
 			end
+			if not data then
+				host.limit("missingAnimation")
+			elseif self.Length > 0 and not table.find(running, self) then
+				table.insert(running, self)
+				ticker = ticker
+					or heartbeat:Connect(function(dt)
+						for _, track in table.clone(running) do
+							if track.IsPlaying then
+								advance(track, dt)
+							end
+						end
+						if not running[1] then
+							ticker:Disconnect()
+							ticker = nil
+						end
+					end)
+			end
+			animator.AnimationPlayed:fire(self)
+			local owner = animator.Parent
+			if owner and owner:IsA("Humanoid") then
+				owner.AnimationPlayed:fire(self)
+			end
 		end
 		function t:Stop()
-			self.IsPlaying = false
-			self.WeightCurrent, self.WeightTarget = 0, 0
-			local at = table.find(list, self)
-			if at then
-				table.remove(list, at)
-			end
+			halt(self)
 		end
 		function t:AdjustSpeed(speed)
 			self.Speed = speed or 1
@@ -782,11 +908,24 @@ return function(host, env, world, heartbeat, signal)
 			self.WeightTarget = weight or 1
 			self.WeightCurrent = if self.IsPlaying then self.WeightTarget else 0
 		end
+		function t:GetMarkerReachedSignal(name)
+			self._markers[name] = self._markers[name] or signal()
+			return self._markers[name]
+		end
 		return t
 	end)
 	method("Animator", "GetPlayingAnimationTracks", function(animator)
 		return table.clone(playing[animator] or {})
 	end)
+	method("Humanoid", "GetPlayingAnimationTracks", function(h)
+		local animator = h:FindFirstChildOfClass("Animator")
+		return if animator then animator:GetPlayingAnimationTracks() else {}
+	end)
+	for _, class in { "Animator", "Humanoid" } do
+		host.property(class, "AnimationPlayed", function(o)
+			return event(o, "AnimationPlayed")
+		end)
+	end
 	-- Disabled states per humanoid. Server and client copies keep their own, as in Roblox.
 	local disabled = perInstance()
 	local function enabled(h, s)
