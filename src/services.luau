@@ -724,6 +724,84 @@ return function(host, env, heartbeat, signal)
 		local w = (utf8.len(str) or #str) * height * 0.55
 		return Vector2.new(math.min(limit.X, w), math.max(1, math.ceil(w / math.max(1, limit.X))) * height)
 	end)
+	-- Text filtering never reaches Roblox. Text passes through unless headless.filter
+	-- lists words to mask with one # per character, case-insensitively, or is a
+	-- function(text, fromUserId, toUserId) that returns the filtered text; toUserId is
+	-- nil for broadcast text. Every request is appended to headless.filtered.
+	headless.filtered = {}
+	local function mask(text, fromUserId, toUserId)
+		local rule = headless.filter
+		if type(rule) == "function" then
+			return tostring(rule(text, fromUserId, toUserId))
+		end
+		local lower = string.lower(text)
+		for _, word in rule or {} do
+			word = string.lower(word)
+			local at = 1
+			while #word > 0 do
+				local i, j = string.find(lower, word, at, true)
+				if not i then
+					break
+				end
+				local hidden = string.rep("#", utf8.len(string.sub(text, i, j)) or (j - i + 1))
+				text = string.sub(text, 1, i - 1) .. hidden .. string.sub(text, j + 1)
+				lower = string.sub(lower, 1, i - 1) .. hidden .. string.sub(lower, j + 1)
+				at = i + #hidden
+			end
+		end
+		return text
+	end
+	local function online(id)
+		local player = game:GetService("Players"):GetPlayerByUserId(id)
+		if not player then
+			error("Player " .. tostring(id) .. " is not on this server", 3)
+		end
+		return player
+	end
+	method("TextService", "FilterStringAsync", function(_, text, fromUserId, context)
+		assert(type(text) == "string", "Unable to cast value to std::string")
+		online(fromUserId)
+		context = context or Enum.TextFilterContext.PrivateChat
+		table.insert(
+			headless.filtered,
+			{ method = "FilterStringAsync", text = text, fromUserId = fromUserId, context = context }
+		)
+		env.task.wait()
+		local result = { ClassName = "TextFilterResult" }
+		function result:GetNonChatStringForBroadcastAsync()
+			env.task.wait()
+			return mask(text, fromUserId, nil)
+		end
+		function result:GetNonChatStringForUserAsync(toUserId)
+			env.task.wait()
+			return mask(text, fromUserId, toUserId)
+		end
+		-- Deprecated: Roblox now returns an empty string.
+		function result:GetChatForUserAsync()
+			return ""
+		end
+		return result
+	end)
+	method("Chat", "FilterStringAsync", function(_, text, from, to)
+		assert(type(text) == "string", "Unable to cast value to std::string")
+		from, to = online(from.UserId), online(to.UserId)
+		table.insert(
+			headless.filtered,
+			{ method = "Chat:FilterStringAsync", text = text, fromUserId = from.UserId, toUserId = to.UserId }
+		)
+		env.task.wait()
+		return mask(text, from.UserId, to.UserId)
+	end)
+	method("Chat", "FilterStringForBroadcast", function(_, text, from)
+		assert(type(text) == "string", "Unable to cast value to std::string")
+		from = online(from.UserId)
+		table.insert(
+			headless.filtered,
+			{ method = "FilterStringForBroadcast", text = text, fromUserId = from.UserId }
+		)
+		env.task.wait()
+		return mask(text, from.UserId, nil)
+	end)
 	method("TeleportService", "SetTeleportGui", function(s, gui)
 		ui[s] = gui
 	end)

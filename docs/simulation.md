@@ -40,6 +40,8 @@ task.wait(2)
 assert(headless.status().warnings == 0)
 ```
 
+Text filtering never reaches Roblox. `TextService:FilterStringAsync`, `Chat:FilterStringAsync` and `Chat:FilterStringForBroadcast` yield one frame, fail when the sending user is not on the server, and append `{method, text, fromUserId, toUserId, context}` to `headless.filtered`. Text passes through unless `headless.filter` is a list of words, which are masked with one `#` per character regardless of case, or a function `(text, fromUserId, toUserId)` that returns the filtered text, with toUserId nil for broadcast text. A TextFilterResult's GetNonChatStringForBroadcastAsync and GetNonChatStringForUserAsync apply the fixture when called; the deprecated GetChatForUserAsync returns an empty string, as in Roblox. Roblox expects filtering on the server; the simulator does not stop a client from calling these.
+
 GetAsync and PostAsync only call the local fixture. Missing fixtures throw. No HTTP requests are issued. Analytics calls append to headless.analytics without delivering events. The warning counter counts calls to the shared warn function, including warnings intentionally emitted by tests. Errors that a game catches and discards cannot be detected automatically.
 
 ## Query and move through a world
