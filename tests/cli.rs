@@ -113,6 +113,250 @@ fn datamodel_place_properties_have_defaults() {
 }
 
 #[test]
+fn remote_events_wait_for_a_listener() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local remote = Instance.new("RemoteEvent")
+        remote.Name = "Early"
+        remote.Parent = game:GetService("ReplicatedStorage")
+        local p, other = game.Players.Player1, game.Players.Player2
+        local payload = {coins=1}
+        remote:FireClient(p, payload, nil, p)
+        payload.coins = 99
+        headless.client(p, "return")
+        remote:FireClient(p, {coins=2}, nil, p)
+        local listen = [[
+            local remote, log = game.ReplicatedStorage.Early, {}
+            remote.OnClientEvent:Connect(function(data, empty, who)
+                assert(empty == nil and who == game.Players.LocalPlayer)
+                table.insert(log, data.coins)
+            end)
+            assert(#log == 0, "delivery ran before Connect returned")
+            task.wait()
+            return table.concat(log, ",")
+        ]]
+        assert(headless.client(p, listen) == "1,2")
+        assert(headless.client(p, listen) == "", "queued events were delivered twice")
+        assert(headless.client(other, listen) == "", "another player received the events")
+
+        headless.client(p, "game.ReplicatedStorage.Early:FireServer(1)")
+        headless.send(other, remote, 2)
+        local first, value = remote.OnServerEvent:Wait()
+        assert(first == p and value == 1)
+        local log = {}
+        remote.OnServerEvent:Connect(function(player, n) table.insert(log, player.Name .. n) end)
+        headless.send(p, remote, 3)
+        task.wait()
+        assert(table.concat(log, ",") == "Player22,Player13", table.concat(log, ","))
+    "#,
+        ],
+        0,
+    );
+    for (count, code) in [("256", 0), ("257", 1)] {
+        let source = r#"
+            local remote = Instance.new("RemoteEvent")
+            remote.Parent = game:GetService("ReplicatedStorage")
+            for i = 1, COUNT do headless.send(game.Players.Player1, remote, i) end
+            local total = 0
+            remote.OnServerEvent:Connect(function(_, i) total += 1 assert(i == total) end)
+            task.wait()
+            assert(total == 256)
+        "#
+        .replace("COUNT", count);
+        let report = run(&["--empty", "--fail-on-warn", "-e", &source], code);
+        if code == 1 {
+            let log = report["results"][0]["log"].as_str().unwrap();
+            assert!(log.contains("invocation queue exhausted"), "{log}");
+        }
+    }
+}
+
+#[test]
+fn queued_remote_events_go_to_the_first_listener() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local function remote(name)
+            local r = Instance.new("RemoteEvent")
+            r.Name = name
+            r.Parent = game:GetService("ReplicatedStorage")
+            return r
+        end
+        local function listen(r)
+            local first, second = {}, {}
+            local a = r.OnServerEvent:Connect(function(_, n) table.insert(first, n) end)
+            local b = r.OnServerEvent:Connect(function(_, n) table.insert(second, n) end)
+            return first, second, a, b
+        end
+
+        -- Two listeners connect before the deferred delivery runs.
+        local both = remote("Both")
+        headless.send(p, both, 1)
+        headless.send(p, both, 2)
+        local first, second = listen(both)
+        headless.send(p, both, 3)
+        task.wait()
+        assert(table.concat(first, ",") == "1,2,3", "first: " .. table.concat(first, ","))
+        assert(table.concat(second, ",") == "3", "second: " .. table.concat(second, ","))
+        headless.send(p, both, 4)
+        assert(first[4] == 4 and second[2] == 4)
+
+        -- The first listener leaves before delivery, so the next one gets the queue.
+        local left = remote("Left")
+        headless.send(p, left, 1)
+        local gone, kept, a = listen(left)
+        a:Disconnect()
+        task.wait()
+        assert(#gone == 0 and table.concat(kept, ",") == "1", table.concat(kept, ","))
+
+        -- Once takes one queued message, then the next listener takes the rest.
+        local once = remote("Once")
+        for i = 1, 3 do headless.send(p, once, i) end
+        local took, rest = {}, {}
+        once.OnServerEvent:Once(function(_, n) table.insert(took, n) end)
+        once.OnServerEvent:Connect(function(_, n) table.insert(rest, n) end)
+        task.wait()
+        assert(table.concat(took, ",") == "1" and table.concat(rest, ",") == "2,3", table.concat(rest, ","))
+
+        -- The same holds on a client.
+        local toClient = remote("ToClient")
+        headless.sync()
+        toClient:FireClient(p, 1)
+        toClient:FireClient(p, 2)
+        assert(headless.client(p, [[
+            local r, first, second = game.ReplicatedStorage.ToClient, {}, {}
+            r.OnClientEvent:Connect(function(n) table.insert(first, n) end)
+            r.OnClientEvent:Connect(function(n) table.insert(second, n) end)
+            task.wait()
+            return table.concat(first, ",") .. "|" .. table.concat(second, ",")
+        ]]) == "1,2|")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn remote_buffers_are_copied() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local remote = Instance.new("RemoteEvent")
+        remote.Name = "Buf"
+        remote.Parent = game:GetService("ReplicatedStorage")
+        local function filled(n)
+            local b = buffer.create(1)
+            buffer.writeu8(b, 0, n)
+            return b
+        end
+
+        -- Queued before the client exists, then before it connects.
+        local sent = filled(1)
+        remote:FireClient(p, sent, {nested = sent})
+        buffer.writeu8(sent, 0, 2)
+        local seen = headless.client(p, [[
+            local got, nested
+            game.ReplicatedStorage.Buf.OnClientEvent:Once(function(b, t) got, nested = b, t.nested end)
+            task.wait()
+            local values = buffer.readu8(got, 0) .. "," .. buffer.readu8(nested, 0)
+            buffer.writeu8(got, 0, 9)
+            buffer.writeu8(nested, 0, 9)
+            return values
+        ]])
+        assert(seen == "1,1", "the client saw the sender's later write: " .. seen)
+        assert(buffer.readu8(sent, 0) == 2, "the client changed the sender's buffer")
+
+        -- Delivered at once to a connected client.
+        headless.client(p, [[
+            game.ReplicatedStorage.Buf.OnClientEvent:Connect(function(b) _G.last = b end)
+        ]])
+        local direct = filled(5)
+        remote:FireClient(p, direct)
+        buffer.writeu8(direct, 0, 6)
+        assert(headless.client(p, "return buffer.readu8(_G.last, 0)") == 5)
+
+        -- Queued on the server before anything listens.
+        headless.client(p, [[
+            local b = buffer.create(1)
+            buffer.writeu8(b, 0, 7)
+            game.ReplicatedStorage.Buf:FireServer(b)
+            buffer.writeu8(b, 0, 8)
+            _G.mine = b
+        ]])
+        local _, got = remote.OnServerEvent:Wait()
+        assert(buffer.readu8(got, 0) == 7, "the server saw the client's later write")
+        buffer.writeu8(got, 0, 0)
+        assert(headless.client(p, "return buffer.readu8(_G.mine, 0)") == 8, "the server changed the client's buffer")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn play_delivers_events_sent_from_player_added() {
+    let root = tempfile::tempdir().unwrap();
+    for (name, source) in [
+        (
+            "Server.server.luau",
+            r#"game.Players.PlayerAdded:Connect(function(player)
+                game.ReplicatedStorage.Welcome:FireClient(player, "coins", 10)
+            end)"#,
+        ),
+        (
+            "Client.client.luau",
+            r#"game.ReplicatedStorage.Welcome.OnClientEvent:Connect(function(kind, amount)
+                game.ReplicatedStorage.Ready:FireServer(kind, amount)
+            end)"#,
+        ),
+        (
+            "default.project.json",
+            r#"{"name":"welcome","tree":{"$className":"DataModel",
+                "ReplicatedStorage":{"Welcome":{"$className":"RemoteEvent"},"Ready":{"$className":"RemoteEvent"}},
+                "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+                "StarterPlayer":{"StarterPlayerScripts":{"Client":{"$path":"Client.client.luau"}}}}}"#,
+        ),
+    ] {
+        fs::write(root.path().join(name), source).unwrap();
+    }
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "2",
+            "--strict",
+            "-e",
+            r#"
+            local seen = {}
+            game.ReplicatedStorage.Ready.OnServerEvent:Connect(function(player, kind, amount)
+                assert(kind == "coins" and amount == 10)
+                seen[player.Name] = (seen[player.Name] or 0) + 1
+            end)
+            task.wait(1)
+            assert(seen.Player1 == 1 and seen.Player2 == 1, "client missed its welcome event")
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn rejects_failures_and_stalls() {
     for (source, reason) in [
         (
