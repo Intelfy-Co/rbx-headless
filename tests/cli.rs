@@ -91,6 +91,58 @@ fn events_players_and_virtual_time() {
 }
 
 #[test]
+fn teams_follow_player_team_neutral_and_team_color() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local teams = game:GetService("Teams")
+        local red, blue, spectators = Instance.new("Team"), Instance.new("Team"), Instance.new("Team")
+        red.Name, red.TeamColor = "Red", BrickColor.new("Bright red")
+        blue.Name, blue.TeamColor = "Blue", BrickColor.new("Bright blue")
+        spectators.Name, spectators.TeamColor, spectators.AutoAssignable = "Spectators", BrickColor.new("Black"), false
+        red.Parent, blue.Parent, spectators.Parent = teams, teams, teams
+        local log = {}
+        for _, t in teams:GetTeams() do
+            t.PlayerAdded:Connect(function(p) table.insert(log, "+" .. t.Name .. ":" .. p.Name) end)
+            t.PlayerRemoved:Connect(function(p) table.insert(log, "-" .. t.Name .. ":" .. p.Name) end)
+        end
+        assert(#teams:GetTeams() == 3)
+        -- Joins fill the auto-assignable team with the fewest players.
+        local a, b = headless.join(1, "A"), headless.join(2, "B")
+        assert(a.Team == red and b.Team == blue and not a.Neutral and a.TeamColor == red.TeamColor)
+        assert(#red:GetPlayers() == 1 and red:GetPlayers()[1] == a and #spectators:GetPlayers() == 0)
+        a.TeamColor = BrickColor.new("Bright blue")
+        assert(a.Team == blue and #blue:GetPlayers() == 2 and #red:GetPlayers() == 0)
+        a.Neutral = true
+        assert(a.Team == nil and #blue:GetPlayers() == 1)
+        a.Neutral = false
+        assert(a.Team == blue)
+        b.Team = nil
+        assert(b.Neutral and #blue:GetPlayers() == 1)
+        b.Team = spectators
+        assert(not b.Neutral and b.TeamColor == spectators.TeamColor)
+        headless.sync()
+        assert(headless.client(b, [[
+            local me = game.Players.LocalPlayer
+            local t = game:GetService("Teams").Spectators
+            return me.Team == t and #t:GetPlayers() == 1 and #game:GetService("Teams"):GetTeams() == 3
+        ]]))
+        headless.leave(b)
+        assert(#spectators:GetPlayers() == 0)
+        local expected = "+Red:A +Blue:B -Red:A +Blue:A -Blue:A +Blue:A -Blue:B +Spectators:B -Spectators:B"
+        assert(table.concat(log, " ") == expected, table.concat(log, " "))
+        assert(Instance.new("Team").AutoAssignable and #Instance.new("Team"):GetPlayers() == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datamodel_place_properties_have_defaults() {
     run(
         &[

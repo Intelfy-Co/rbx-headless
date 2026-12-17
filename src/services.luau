@@ -177,6 +177,111 @@ return function(host, env, heartbeat, signal)
 	method("Player", "IsInGroup", function(p, id)
 		return p:GetRankInGroup(id) > 0
 	end)
+	-- Player.Team follows Neutral and TeamColor as in Roblox: setting Team sets both,
+	-- and setting either one looks up the team with that color. A player is on a
+	-- team, for GetPlayers and the team events, when Team is set and Neutral is false.
+	local onTeam, syncing = {}, false
+	local function findTeam(p, color)
+		local teams = (p:FindFirstAncestorOfClass("DataModel") or game):FindService("Teams")
+		for _, t in if teams then teams:GetChildren() else {} do
+			if t:IsA("Team") and t.TeamColor == color then
+				return t
+			end
+		end
+		return nil
+	end
+	local function teamChanged(p, team)
+		local before = onTeam[p]
+		if team ~= before then
+			onTeam[p] = team
+			if before then
+				before.PlayerRemoved:fire(p)
+			end
+			if team then
+				team.PlayerAdded:fire(p)
+			end
+		end
+	end
+	local function syncTeam(key)
+		return function(p)
+			if syncing or p.ClassName ~= "Player" then
+				return
+			end
+			syncing = true
+			local ok, err = pcall(function()
+				if key == "Team" then
+					local team = p.Team
+					if team and p.TeamColor ~= team.TeamColor then
+						p.TeamColor = team.TeamColor
+					end
+					if p.Neutral ~= (team == nil) then
+						p.Neutral = team == nil
+					end
+				else
+					local team = if p.Neutral then nil else findTeam(p, p.TeamColor)
+					if p.Team ~= team then
+						p.Team = team
+					end
+				end
+			end)
+			syncing = false
+			assert(ok, err)
+			teamChanged(p, if p.Neutral then nil else p.Team)
+		end
+	end
+	for _, key in { "Team", "Neutral", "TeamColor" } do
+		host.afterWrite[key] = syncTeam(key)
+	end
+	-- A leaving player drops off its team on the server and on every client copy.
+	function host.leaveTeam(player)
+		for _, p in { player, table.unpack(host.replicas(player)) } do
+			teamChanged(p, nil)
+		end
+	end
+	-- A joining player goes to the auto-assignable team with the fewest players, or stays neutral.
+	function host.assignTeam(player)
+		local teams = game:FindService("Teams")
+		local best, count
+		for _, t in if teams then teams:GetChildren() else {} do
+			if t:IsA("Team") and t.AutoAssignable then
+				local n = #t:GetPlayers()
+				if not best or n < count then
+					best, count = t, n
+				end
+			end
+		end
+		if best then
+			player.Team = best
+		end
+	end
+	-- The starting roster joins before these services exist.
+	for _, p in game:GetService("Players"):GetPlayers() do
+		host.assignTeam(p)
+	end
+	method("Teams", "GetTeams", function(teams)
+		local list = {}
+		for _, t in teams:GetChildren() do
+			if t:IsA("Team") then
+				table.insert(list, t)
+			end
+		end
+		return list
+	end)
+	method("Team", "GetPlayers", function(team)
+		local list = {}
+		local root = team:FindFirstAncestorOfClass("DataModel") or game
+		for _, p in root:GetService("Players"):GetPlayers() do
+			if not p.Neutral and p.Team == team then
+				table.insert(list, p)
+			end
+		end
+		return list
+	end)
+	for _, key in { "PlayerAdded", "PlayerRemoved" } do
+		property("Team", key, function(o)
+			return host.event(o, key)
+		end)
+	end
 	method("Players", "GetNameFromUserIdAsync", function(ps, id)
 		return assert(ps:GetPlayerByUserId(id), "Offline user unavailable").Name
 	end)
@@ -286,6 +391,13 @@ return function(host, env, heartbeat, signal)
 	function host.default(obj, k)
 		if overrides[obj] and overrides[obj][k] ~= nil then
 			return overrides[obj][k]
+		end
+		if (k == "Neutral" or k == "TeamColor") and obj.ClassName == "Player" then
+			local ok, v = pcall(host.rawGet, obj, k)
+			if ok then
+				return v
+			end
+			return if k == "Neutral" then true else BrickColor.White()
 		end
 		if k == "MenuIsOpen" and obj.ClassName == "GuiService" then
 			return false
