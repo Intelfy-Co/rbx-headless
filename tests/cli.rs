@@ -261,6 +261,85 @@ fn badges_are_awarded_from_fixtures_on_the_server() {
 }
 
 #[test]
+fn purchase_prompts_follow_the_test_outcome_and_process_receipts() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local market = game:GetService("MarketplaceService")
+        local a = game.Players.Player1
+        headless.products = { [7] = { Name = "Coins", PriceInRobux = 25 }, [3] = { Name = "Gems" } }
+        local log = {}
+        market.PromptProductPurchaseFinished:Connect(function(userId, id, bought)
+            table.insert(log, "product " .. userId .. " " .. id .. " " .. tostring(bought))
+        end)
+        market.PromptGamePassPurchaseFinished:Connect(function(player, id, bought)
+            table.insert(log, "pass " .. player.Name .. " " .. id .. " " .. tostring(bought))
+        end)
+        market.PromptPurchaseFinished:Connect(function(player, id, bought)
+            table.insert(log, "asset " .. player.Name .. " " .. id .. " " .. tostring(bought))
+        end)
+        -- With no outcome set, the player closes the prompt.
+        market:PromptProductPurchase(a, 7)
+        assert(#log == 0, "prompts answer later")
+        task.wait()
+        assert(log[1] == "product 1 7 false" and #headless.receipts == 0)
+
+        headless.purchase = true
+        local calls = 0
+        market.ProcessReceipt = function(receipt)
+            calls += 1
+            assert(receipt.PlayerId == 1 and receipt.CurrencyType == Enum.CurrencyType.Robux)
+            return if calls == 1 then Enum.ProductPurchaseDecision.NotProcessedYet else Enum.ProductPurchaseDecision.PurchaseGranted
+        end
+        market:PromptProductPurchase(a, 7)
+        task.wait()
+        local first = headless.receipts[1]
+        assert(first.decision == Enum.ProductPurchaseDecision.NotProcessedYet and first.receipt.CurrencySpent == 25)
+        -- An unresolved receipt is offered again with the next purchase.
+        market:PromptProductPurchase(a, 3)
+        task.wait()
+        assert(calls == 3 and headless.receipts[2].receipt.PurchaseId == first.receipt.PurchaseId)
+        assert(headless.receipts[3].receipt.ProductId == 3 and headless.receipts[3].decision == Enum.ProductPurchaseDecision.PurchaseGranted)
+
+        market:PromptGamePassPurchase(a, 55)
+        market:PromptPurchase(a, 99)
+        task.wait()
+        assert(market:UserOwnsGamePassAsync(1, 55) and not market:UserOwnsGamePassAsync(2, 55))
+        assert(market:PlayerOwnsAssetAsync(a, 99) and headless.ownedAssets[1][99])
+        market:PromptGamePassPurchase(a, 55) -- already owned
+        headless.purchase = function(player, kind, id) return kind == "GamePass" and id == 66 end
+        market:PromptPurchase(a, 98)
+        task.wait()
+        local expected = "product 1 7 false|product 1 7 true|product 1 3 true|pass Player1 55 true|asset Player1 99 true|pass Player1 55 false|asset Player1 98 false"
+        assert(table.concat(log, "|") == expected, table.concat(log, "|"))
+        assert(#headless.purchasePrompts == 7 and headless.purchasePrompts[4].kind == "GamePass")
+
+        local pages = market:GetDeveloperProductsAsync()
+        local page = pages:GetCurrentPage()
+        assert(pages.IsFinished and #page == 2 and page[1].ProductId == 3 and page[2].Name == "Coins")
+
+        -- A client prompt reaches the server and finishes on both sides.
+        assert(headless.client(a, [[
+            local market = game:GetService("MarketplaceService")
+            market.PromptGamePassPurchaseFinished:Connect(function(player, id, bought)
+                _G.done = player == game.Players.LocalPlayer and id == 66 and bought
+            end)
+            market:PromptGamePassPurchase(game.Players.LocalPlayer, 66)
+            task.wait()
+            return _G.done and market:UserOwnsGamePassAsync(1, 66)
+        ]]))
+        assert(log[#log] == "pass Player1 66 true")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datamodel_place_properties_have_defaults() {
     run(
         &[
