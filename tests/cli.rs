@@ -585,6 +585,54 @@ fn play_keyboard_and_character_are_local_to_the_recipient() {
 }
 
 #[test]
+fn play_copies_binary_attribute_strings_to_clients() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    // One String attribute "Data" holding the bytes FF 00 10.
+    let blob = "AQAAAAQAAABEYXRhAgMAAAD/ABA=";
+    fs::write(path.join("Blob.rbxmx"), format!(r#"<roblox version="4"><Item class="Folder" referent="RBX1"><Properties><string name="Name">Blob</string><BinaryString name="AttributesSerialize">{blob}</BinaryString></Properties></Item></roblox>"#)).unwrap();
+    fs::write(path.join("Server.server.luau"), "").unwrap();
+    fs::write(path.join("default.project.json"), format!(r#"{{"name":"Attr","tree":{{"$className":"DataModel","Lighting":{{"$className":"Lighting","$properties":{{"AttributesSerialize":{{"BinaryString":"{blob}"}}}}}},"ReplicatedStorage":{{"$className":"ReplicatedStorage","Blob":{{"$path":"Blob.rbxmx"}}}},"ServerScriptService":{{"$className":"ServerScriptService","Server":{{"$path":"Server.server.luau"}}}}}}}}"#)).unwrap();
+    let r = invoke(
+        path,
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p=game.Players.Player1
+        local blob=game.ReplicatedStorage.Blob
+        local read=[[return string.byte(%s:GetAttribute("Data"),1,-1)]]
+        local function bytes(at)
+            return table.concat({headless.client(p,string.format(read,at))},",")
+        end
+        assert(bytes("game.ReplicatedStorage.Blob")=="255,0,16")
+        blob:SetAttribute("Other",1)
+        task.wait()
+        assert(headless.client(p,[[return game.ReplicatedStorage.Blob:GetAttribute("Other")]])==1)
+        assert(bytes("game.ReplicatedStorage.Blob")=="255,0,16")
+        local copy=blob:Clone()
+        copy.Name="Copy"
+        copy.Parent=workspace
+        task.wait()
+        headless.sync()
+        assert(bytes("workspace.Copy")=="255,0,16")
+        assert(headless.client(p,[[return game.Lighting:GetAttribute("Data")]])==nil)
+        blob:SetAttribute("Data",nil)
+        task.wait()
+        assert(headless.client(p,[[return game.ReplicatedStorage.Blob:GetAttribute("Data")]])==nil)
+    "#,
+        ],
+        0,
+    );
+    assert_eq!(
+        r["results"][0]["simulation"]["limits"]["binaryAttribute"],
+        1
+    );
+}
+
+#[test]
 fn play_maps_fresh_remote_references_and_keeps_server_storage_private() {
     run(
         &[
