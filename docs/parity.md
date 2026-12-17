@@ -30,12 +30,48 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 
 See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for details of each system.
 
+## Roadmap
+
+Features are added in this order, roughly ten a day. The order puts first what real games call most: APIs that game code uses at startup or in its main loop, where a missing member stops the script; then online services that a test can stand in for with local fixtures; then rarely used or cosmetic APIs. When a feature lands, its box is checked and the pull request is linked. When fewer than ten remain, the next gaps from the coverage lists below are ranked the same way and added.
+
+1. [ ] **Teams.** `Teams:GetTeams`, `Team:GetPlayers`, `Team.PlayerAdded` and `Team.PlayerRemoved`, kept in step with `Player.Team`. Team games sort players at startup.
+2. [ ] **Kicking players.** `Player:Kick` removes the player the way a leave does and records the reason. Anti-cheat and shutdown code call it.
+3. [ ] **Animation events.** `AnimationTrack.Stopped`, `Ended`, `DidLoop`, `KeyframeReached` and `GetMarkerReachedSignal`, `Animator.AnimationPlayed`, `Humanoid:GetPlayingAnimationTracks` and `Humanoid.AnimationPlayed`, on the virtual clock. Combat code times hits from them.
+4. [ ] **Tools.** `Humanoid:EquipTool`, `Humanoid:UnequipTools`, `Tool:Activate` and `Tool:Deactivate`, firing Equipped, Unequipped, Activated and Deactivated.
+5. [ ] **Text filtering.** `TextService:FilterStringAsync` and its filter result, `Chat:FilterStringAsync` and `Chat:FilterStringForBroadcast`. Text passes through unless a test supplies filtered words. Pet names and signs must be filtered.
+6. [ ] **Badges.** `BadgeService:AwardBadgeAsync`, `UserHasBadgeAsync`, `GetBadgeInfoAsync` and `GetUserBadgesAsync`, kept per worker with test fixtures.
+7. [ ] **Purchase prompts.** `MarketplaceService:PromptProductPurchase`, `PromptGamePassPurchase` and `PromptPurchase` with outcomes a test controls, firing the Finished events and ProcessReceipt. Also `PlayerOwnsAssetAsync` and `GetDeveloperProductsAsync`.
+8. [ ] **Impulses and mass.** `BasePart:ApplyImpulse`, `ApplyImpulseAtPosition`, `ApplyAngularImpulse`, `GetMass`, `GetRootPart`, `IsGrounded` and `GetTouchingParts`. Knockback and hitboxes use them.
+9. [ ] **Block and shape casts.** `WorldRoot:Blockcast`, `Shapecast` and `ArePartsTouchingOthers`, plus the collision group methods on WorldRoot.
+10. [ ] **Groups.** `Player:IsInGroupAsync`, `GroupService:GetGroupsAsync`, `GetGroupInfoAsync` and `GetRolesInGroupAsync`, from fixtures. Admin and rank checks use them.
+11. [ ] **Teleports.** `TeleportService:TeleportAsync`, `Teleport`, `GetLocalPlayerTeleportData`, `SetTeleportSetting` and `GetTeleportSetting`. Teleports are recorded for assertions and the player leaves.
+12. [ ] **HTTP requests.** `HttpService:RequestAsync` and `UrlEncode`, through the existing HTTP fixture.
+13. [ ] **User lookups.** `Players:GetUserIdFromNameAsync`, `GetUserThumbnailAsync` and `GetFriendsAsync`, and `Player:IsFriendsWithAsync`, deterministic or from fixtures.
+14. [ ] **Moving models.** `Model:MoveTo`, `TranslateBy` and `BreakJoints`, and `Instance:FindFirstDescendant`.
+15. [ ] **Time of day.** `Lighting:GetMinutesAfterMidnight`, `SetMinutesAfterMidnight`, `GetMoonPhase`, `GetMoonDirection` and `LightingChanged`.
+16. [ ] **Cross-server messages.** `MessagingService:PublishAsync` and `SubscribeAsync`, delivered within the worker.
+17. [ ] **Memory stores.** `MemoryStoreService:GetSortedMap`, `GetQueue` and `GetHashMap`, with expiry on the virtual clock.
+18. [ ] **Mobile action buttons.** `ContextActionService:SetTitle`, `SetImage`, `SetPosition`, `SetDescription`, `GetButton`, `GetBoundActionInfo`, `GetAllBoundActionInfo`, `UnbindAllActions`, `BindActivate` and `UnbindActivate`.
+19. [ ] **Input queries.** `UserInputService:GetKeysPressed`, `IsMouseButtonPressed`, `GetMouseButtonsPressed`, `GetStringForKeyCode`, `GetConnectedGamepads`, `GetGamepadConnected`, `IsGamepadButtonDown` and `GetGamepadState`.
+20. [ ] **Text box focus.** `TextBox:CaptureFocus` and `ReleaseFocus`, firing Focused and FocusLost.
+21. [ ] **Tween and sound controls.** `TweenBase:Pause`, `TweenService:GetValue`, and `Sound.Paused`, `Resumed` and `DidLoop`.
+22. [ ] **DataStore listing and versions.** `ListKeysAsync`, `ListDataStoresAsync`, `GetVersionAsync`, `ListVersionsAsync`, `BatchGetAsync` and `GetGlobalDataStore`, and `DataStoreKeyInfo` from GetAsync.
+23. [ ] **Tag events.** `CollectionService:GetAllTags`, `TagAdded` and `TagRemoved`.
+24. [ ] **Progression analytics.** `AnalyticsService:LogProgressionEvent` and its Start, Complete and Fail variants, and `LogJourneyEvent`.
+25. [ ] **Avatar descriptions.** `Humanoid:ApplyDescriptionAsync` and `GetAppliedDescription`, HumanoidDescription accessories and emotes, and `Players:GetHumanoidDescriptionFromUserIdAsync`.
+26. [ ] **Text chat.** TextChatService `MessageReceived`, `SendingMessage`, `OnIncomingMessage` and `CanUserChatAsync`, and sending through a TextChannel.
+27. [ ] **Camera and terrain helpers.** `Camera:GetPartsObscuringTarget`, `GetRoll` and `SetRoll`, and `Terrain:WorldToCell`, `CellCenterToWorld`, `FillRegion`, `FillWedge` and `ReplaceMaterial`.
+28. [ ] **Path events.** `Path.Blocked`, `Path.Unblocked` and `Path:CheckOcclusionAsync`.
+29. [ ] **Localization.** `LocalizationService:GetTranslatorForPlayerAsync`, `GetTranslatorForLocaleAsync` and `GetCountryRegionForPlayerAsync`.
+30. [ ] **Bans.** `Players:BanAsync`, `UnbanAsync` and `GetBanHistoryAsync`, with banned players refused when they join.
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.
 - To track another class, add it to `tests/parity/classes.json` with a Luau expression that creates one, then run `python3 tests/parity/refresh.py` and the command above.
 - To pick up Roblox API changes, run `python3 tests/parity/refresh.py` again. It reads the API reference pages and rewrites `tests/parity/roblox-api.json`. Members that the reference marks as usable but describes as Studio-only go in `tests/parity/excluded.json`.
 - Update the system table by hand when a change alters what a system does.
+- Check off a roadmap item, with its pull request, in the change that adds it.
 
 ## API coverage
 
