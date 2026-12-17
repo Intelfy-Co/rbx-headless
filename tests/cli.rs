@@ -340,6 +340,59 @@ fn purchase_prompts_follow_the_test_outcome_and_process_receipts() {
 }
 
 #[test]
+fn group_membership_and_roles_come_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local groups = game:GetService("GroupService")
+        headless.groups = {
+            [7] = {
+                Name = "Builders",
+                Owner = { Name = "Ada", Id = 1 },
+                EmblemId = 55,
+                primary = 1,
+                Roles = {
+                    { Name = "Guest", Rank = 0 },
+                    { Name = "Owner", Rank = 255 },
+                    { Name = "Member", Rank = 1 },
+                    { Name = "Moderator", Rank = 100, Id = 9001 },
+                },
+                members = { [1] = 255, [2] = { 1, 100 } },
+            },
+        }
+        headless.ranks = { ["1:9"] = 3 }
+        local a, b = game.Players.Player1, game.Players.Player2
+        local start = os.clock()
+        assert(a:IsInGroupAsync(7) and os.clock() > start, "lookups yield")
+        assert(a:GetRankInGroupAsync(7) == 255 and a:GetRoleInGroupAsync(7) == "Owner")
+        assert(b:GetRankInGroupAsync(7) == 100 and b:GetRoleInGroupAsync(7) == "Moderator")
+        assert(not a:IsInGroupAsync(8) and a:GetRoleInGroupAsync(8) == "Guest" and a:GetRankInGroupAsync(8) == 0)
+        assert(a:IsInGroupAsync(9) and a:GetRankInGroup(9) == 3 and a:IsInGroup(7))
+        local info = groups:GetGroupInfoAsync(7)
+        assert(info.Name == "Builders" and info.Id == 7 and info.Owner.Id == 1 and info.Description == "")
+        assert(#info.Roles == 4 and info.Roles[1].Rank == 0 and info.Roles[4].Name == "Owner")
+        assert(info.EmblemUrl == "http://www.roblox.com/asset/?id=55")
+        local ok, err = pcall(groups.GetGroupInfoAsync, groups, 99)
+        assert(not ok and err:find("Missing group fixture 99") and headless.status().limits.missingGroup == 1, err)
+        local list = groups:GetGroupsAsync(1)
+        assert(#list == 1 and list[1].Id == 7 and list[1].Role == "Owner" and list[1].IsPrimary and not list[1].IsInClan)
+        assert(not groups:GetGroupsAsync(2)[1].IsPrimary and #groups:GetGroupsAsync(3) == 0)
+        local roles = groups:GetRolesInGroupAsync(2, 7)
+        assert(roles.IsMember and #roles.Roles == 2 and roles.Roles[1].Id == 9001 and roles.Roles[2].Name == "Member")
+        roles = groups:GetRolesInGroupAsync(3, 7)
+        assert(not roles.IsMember and #roles.Roles == 0)
+        assert(headless.client(b, "return game.Players.LocalPlayer:IsInGroupAsync(7)"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datamodel_place_properties_have_defaults() {
     run(
         &[

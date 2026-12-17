@@ -225,11 +225,111 @@ return function(host, env, heartbeat, signal)
 	method("Player", "IsFriendsWith", function(p, id)
 		return (headless.friends or {})[p.UserId .. ":" .. id] == true
 	end)
+	-- Groups come from headless.groups, keyed by group ID: Name, Description, Owner,
+	-- EmblemId, Roles ({Name, Rank, Id?}) and members, a map from user ID to a rank or
+	-- a list of ranks. An older headless.ranks["userId:groupId"] rank still works.
+	-- Lookups yield one frame and are not cached.
+	local function ranksIn(userId, groupId)
+		local group = (headless.groups or {})[groupId]
+		local held = if group then (group.members or {})[userId] else (headless.ranks or {})[userId .. ":" .. groupId]
+		local list = if type(held) == "table" then table.clone(held) elseif held then { held } else {}
+		table.sort(list, function(a, b)
+			return a > b
+		end)
+		return list, group
+	end
+	local function role(group, rank)
+		for _, r in if group then group.Roles or {} else {} do
+			if r.Rank == rank then
+				return { Id = r.Id or rank, Name = r.Name, Rank = rank }
+			end
+		end
+		return { Id = rank, Name = if rank == 255 then "Owner" elseif rank > 0 then "Member" else "Guest", Rank = rank }
+	end
+	local function topRank(userId, groupId)
+		return ranksIn(userId, groupId)[1] or 0
+	end
 	method("Player", "GetRankInGroup", function(p, id)
-		return (headless.ranks or {})[p.UserId .. ":" .. id] or 0
+		return topRank(p.UserId, id)
 	end)
 	method("Player", "IsInGroup", function(p, id)
-		return p:GetRankInGroup(id) > 0
+		return topRank(p.UserId, id) > 0
+	end)
+	method("Player", "GetRankInGroupAsync", function(p, id)
+		env.task.wait()
+		return topRank(p.UserId, id)
+	end)
+	method("Player", "IsInGroupAsync", function(p, id)
+		env.task.wait()
+		return topRank(p.UserId, id) > 0
+	end)
+	method("Player", "GetRoleInGroupAsync", function(p, id)
+		local list, group = ranksIn(p.UserId, id)
+		env.task.wait()
+		return role(group, list[1] or 0).Name
+	end)
+	local function groupInfo(id)
+		local group = (headless.groups or {})[id]
+		if not group then
+			host.limit("missingGroup")
+			error("Missing group fixture " .. tostring(id), 3)
+		end
+		local roles = {}
+		for _, r in group.Roles or {} do
+			table.insert(roles, { Name = r.Name, Rank = r.Rank })
+		end
+		table.sort(roles, function(a, b)
+			return a.Rank < b.Rank
+		end)
+		return {
+			Name = group.Name or "",
+			Id = id,
+			Owner = if group.Owner then table.clone(group.Owner) else nil,
+			EmblemUrl = "http://www.roblox.com/asset/?id=" .. tostring(group.EmblemId or 0),
+			Description = group.Description or "",
+			Roles = roles,
+		}
+	end
+	method("GroupService", "GetGroupInfoAsync", function(_, id)
+		local info = groupInfo(id)
+		env.task.wait()
+		return info
+	end)
+	method("GroupService", "GetGroupsAsync", function(_, userId)
+		env.task.wait()
+		local ids, list = {}, {}
+		for id, group in headless.groups or {} do
+			if (group.members or {})[userId] and topRank(userId, id) > 0 then
+				table.insert(ids, id)
+			end
+		end
+		table.sort(ids)
+		for _, id in ids do
+			local group = headless.groups[id]
+			local rank = topRank(userId, id)
+			table.insert(list, {
+				Name = group.Name or "",
+				Id = id,
+				EmblemUrl = "http://www.roblox.com/asset/?id=" .. tostring(group.EmblemId or 0),
+				EmblemId = group.EmblemId or 0,
+				Rank = rank,
+				Role = role(group, rank).Name,
+				IsPrimary = group.primary == userId,
+				IsInClan = false,
+			})
+		end
+		return list
+	end)
+	method("GroupService", "GetRolesInGroupAsync", function(_, userId, id)
+		local list, group = ranksIn(userId, id)
+		env.task.wait()
+		local roles = {}
+		for _, rank in list do
+			if rank > 0 then
+				table.insert(roles, role(group, rank))
+			end
+		end
+		return { IsMember = #roles > 0, Roles = roles }
 	end)
 	-- Player.Team follows Neutral and TeamColor as in Roblox: setting Team sets both,
 	-- and setting either one looks up the team with that color. A player is on a
