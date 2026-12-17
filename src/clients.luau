@@ -627,12 +627,21 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		assert(player.Parent == players and not clientOf(remote), "Invalid sender or remote")
 		deliver(remote, "OnServerEvent", player, sendArgs(nil, ...))
 	end
-	host.method("RemoteEvent", "FireServer", function(self, ...)
+
+	-- An UnreliableRemoteEvent has the same API and queue. Every message arrives
+	-- in order; drops, reordering and its payload size limit are not modelled.
+	eventProperty("UnreliableRemoteEvent", "OnServerEvent", queueLimit)
+	eventProperty("UnreliableRemoteEvent", "OnClientEvent", queueLimit)
+	local function remoteMethod(name, fn)
+		host.method("RemoteEvent", name, fn)
+		host.method("UnreliableRemoteEvent", name, fn)
+	end
+	remoteMethod("FireServer", function(self, ...)
 		local c = assert(clientOf(self), "FireServer requires a connected client")
 		local remote = assert(c.reverse[self], "Remote is not replicated")
 		deliver(remote, "OnServerEvent", c.player, sendArgs(c.reverse, ...))
 	end)
-	host.method("RemoteEvent", "FireClient", function(self, player, ...)
+	remoteMethod("FireClient", function(self, player, ...)
 		assert(not clientOf(self) and player.Parent == players, "Invalid server or player")
 		local args = transfer(table.pack(...))
 		table.insert(headless.messages, { remote = self, player = player, args = args })
@@ -643,7 +652,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			hold(player, self, args)
 		end
 	end)
-	host.method("RemoteEvent", "FireAllClients", function(self, ...)
+	remoteMethod("FireAllClients", function(self, ...)
 		for _, player in players:GetPlayers() do
 			self:FireClient(player, ...)
 		end

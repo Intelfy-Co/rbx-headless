@@ -478,6 +478,44 @@ fn multiplayer_and_disaster_examples() {
 }
 
 #[test]
+fn unreliable_remote_events_work_like_remote_events() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local remote = Instance.new("UnreliableRemoteEvent")
+        remote.Name = "U"
+        remote.Parent = game:GetService("ReplicatedStorage")
+        -- Sent before anything listens, so it waits for the first listener.
+        headless.send(p, remote, 0)
+        local got = {}
+        remote.OnServerEvent:Connect(function(player, n) table.insert(got, player.Name .. ":" .. n) end)
+        headless.client(p, [[
+            game:GetService("ReplicatedStorage"):WaitForChild("U"):FireServer(7)
+        ]])
+        task.wait()
+        assert(table.concat(got, ",") == "Player1:0,Player1:7", "server got " .. table.concat(got, ","))
+        headless.client(p, [[
+            _G.seen = {}
+            game.ReplicatedStorage.U.OnClientEvent:Connect(function(n, t) table.insert(_G.seen, n .. t.k) end)
+        ]])
+        remote:FireClient(p, 1, {k = "a"})
+        remote:FireAllClients(2, {k = "b"})
+        assert(headless.client(p, "return table.concat(_G.seen, ',')") == "1a,2b")
+        assert(headless.messages[#headless.messages].remote == remote)
+        assert(not pcall(function() remote:FireServer(1) end), "the server fired FireServer")
+        assert(not pcall(headless.client, p, "game.ReplicatedStorage.U:FireAllClients(1)"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn public_tree_and_client_lifetime() {
     run(
         &[
