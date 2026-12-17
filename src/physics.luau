@@ -747,7 +747,7 @@ return function(host, env, world, heartbeat, signal)
 		end)
 	end
 	-- Tracks keep playback state, speed and weight. Poses are not evaluated and fades are instant.
-	local playing = weak()
+	local playing = perInstance()
 	method("Animator", "LoadAnimation", function(animator, animation)
 		local list = playing[animator] or {}
 		playing[animator] = list
@@ -781,7 +781,7 @@ return function(host, env, world, heartbeat, signal)
 		return table.clone(playing[animator] or {})
 	end)
 	-- Disabled states per humanoid. Server and client copies keep their own, as in Roblox.
-	local disabled = weak()
+	local disabled = perInstance()
 	local function enabled(h, s)
 		return not (disabled[h] and disabled[h][s])
 	end
