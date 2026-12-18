@@ -113,7 +113,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 73. [x] **Pointer actions and device motion.** UserInputService `PointerAction` from the mouse wheel and trackpad gestures, and `GetDeviceAcceleration`, `GetDeviceGravity` and `GetDeviceRotation` with their Changed events, from synthetic sensor input. Camera and tilt controls read them every frame.
 74. [x] **Explosions.** `Explosion.Hit` and an explosion's effects: it hits every part in its blast radius, breaks joints within its destroy radius, kills characters without a ForceField, and leaves the tree after a few seconds. Weapons create them in their main loop. This is the explosions entry of the Systems table.
 75. [x] **Torque conversions and ownership mode.** BasePart `AngularAccelerationToTorque`, `TorqueToAngularAcceleration` and `GetNetworkOwnershipAuto`. Vehicle and spinning-part controllers call them every step.
-76. [ ] **Sound listener and mixer clock.** SoundService `SetListener`, `GetListener` and `GetMixerTime`.
+76. [x] **Sound listener and mixer clock.** SoundService `SetListener`, `GetListener` and `GetMixerTime`.
 77. [ ] **Verified players and profiles.** `Player:IsVerified` and `Players:GetProfileConfigurationFromUserIdAsync`, from fixtures. Trading and ranked modes gate on verification when a player joins.
 78. [ ] **GUI insets.** The top bar and device safe areas: `GuiService:GetInsetArea` and `GetGuiInset`, ScreenGui `ScreenInsets` and `IgnoreGuiInset` in the estimated layout, and `TopbarInset`. HUD code places itself below the top bar at startup.
 79. [ ] **Notifications.** GuiService `SendNotification` and `DismissNotification`, with their button, display and dismiss callbacks, and a test helper to press a button.
