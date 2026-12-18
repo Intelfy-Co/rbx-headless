@@ -972,4 +972,136 @@ return function(host, env, now)
 		return settings, userSettings
 	end
 	env.settings, env.UserSettings = host.settingsGlobals(false)
+
+	-- SharedTable. Keys are strings or whole numbers from 0 to 2^32 - 1, and values
+	-- are booleans, numbers, strings, SharedTables or other Roblox datatypes. Every
+	-- actor runs in this one Lua state, so values are shared by reference and each
+	-- operation is atomic by construction.
+	do
+		local makeShared, getShared
+		local stored = {
+			boolean = true,
+			number = true,
+			string = true,
+			vector = true,
+			Instance = false,
+			RBXScriptSignal = false,
+			RBXScriptConnection = false,
+		}
+		local function checkKey(k, level)
+			if type(k) == "string" or (type(k) == "number" and k >= 0 and k < 2 ^ 32 and k % 1 == 0) then
+				return k
+			end
+			error(`invalid SharedTable key: {typeof(k)}`, level + 1)
+		end
+		local function checkValue(v, level)
+			local kind = typeof(v)
+			if stored[kind] or (stored[kind] == nil and type(v) == "userdata") then
+				return v
+			end
+			error(`invalid SharedTable value: {kind}`, level + 1)
+		end
+		local function state(st, n, fname)
+			return getShared(st) or argument(st, n, fname, "SharedTable", 2)
+		end
+		local function writable(s, level)
+			if s.frozen then
+				error("attempt to modify a frozen SharedTable", level + 1)
+			end
+		end
+		local function copy(s, deep, frozen)
+			local data = {}
+			for k, v in s.data do
+				data[k] = if deep and getShared(v) then copy(getShared(v), true, frozen) else v
+			end
+			return makeShared({ data = data, frozen = frozen })
+		end
+		makeShared, getShared = host.datatype("SharedTable", {
+			index = function(s, k)
+				return s.data[checkKey(k, 1)]
+			end,
+			eq = rawequal,
+			tostring = function()
+				return "SharedTable"
+			end,
+		})
+		local sample = makeShared({ data = {}, frozen = false })
+		host.wrapIndex(sample, function()
+			return function(st, k, v)
+				local s = getShared(st)
+				writable(s, 2)
+				s.data[checkKey(k, 2)] = if v == nil then nil else checkValue(v, 2)
+			end
+		end, "__newindex")
+		host.wrapIndex(sample, function()
+			return function(st)
+				return next, getShared(st).data
+			end
+		end, "__iter")
+		local function convert(t, seen)
+			if seen[t] then
+				error("SharedTable.new cannot convert a table that contains itself", 4)
+			end
+			seen[t] = true
+			local data = {}
+			for k, v in t do
+				data[checkKey(k, 3)] = if type(v) == "table" then convert(v, seen) else checkValue(v, 3)
+			end
+			seen[t] = nil
+			return makeShared({ data = data, frozen = false })
+		end
+		env.SharedTable = table.freeze({
+			new = function(t)
+				if t == nil then
+					return makeShared({ data = {}, frozen = false })
+				elseif type(t) ~= "table" then
+					argument(t, 1, "new", "table", 1)
+				end
+				return convert(t, {})
+			end,
+			clear = function(st)
+				local s = state(st, 1, "clear")
+				writable(s, 2)
+				table.clear(s.data)
+			end,
+			clone = function(st, deep)
+				return copy(state(st, 1, "clone"), deep == true, false)
+			end,
+			cloneAndFreeze = function(st, deep)
+				return copy(state(st, 1, "cloneAndFreeze"), deep == true, true)
+			end,
+			increment = function(st, k, delta)
+				local s = state(st, 1, "increment")
+				writable(s, 2)
+				k = checkKey(k, 2)
+				local old = s.data[k]
+				if type(old) ~= "number" then
+					error(`SharedTable element {k} is not a number`, 2)
+				end
+				s.data[k] = old + number(delta, 3, "increment", nil, 1)
+				return old
+			end,
+			isFrozen = function(st)
+				return state(st, 1, "isFrozen").frozen
+			end,
+			size = function(st)
+				local n = 0
+				for _ in state(st, 1, "size").data do
+					n += 1
+				end
+				return n
+			end,
+			update = function(st, k, f)
+				local s = state(st, 1, "update")
+				writable(s, 2)
+				k = checkKey(k, 2)
+				if type(f) ~= "function" then
+					argument(f, 3, "update", "function", 1)
+				end
+				local v = f(s.data[k])
+				s.data[k] = if v == nil then nil else checkValue(v, 2)
+			end,
+		})
+		host.sharedTable = getShared
+	end
 end

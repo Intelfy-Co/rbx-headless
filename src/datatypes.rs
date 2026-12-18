@@ -109,7 +109,8 @@ kinds!(
     ValueCurveKey,
     Path2DControlPoint,
     SecurityCapabilities,
-    CatalogSearchParams
+    CatalogSearchParams,
+    SharedTable
 );
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
