@@ -1212,6 +1212,168 @@ return function(host, env, heartbeat, signal)
 	property("SocialService", "GameInvitePromptClosed", function(o)
 		return host.event(o, "GameInvitePromptClosed")
 	end)
+	-- Parties come from headless.parties[partyId]: its members in the order they
+	-- joined, each the user ID of a player in this server or a table describing a
+	-- member in another server. Player.PartyId follows it.
+	local function partyOf(id)
+		for party, members in headless.parties or {} do
+			for _, m in members do
+				if m == id or (type(m) == "table" and m.UserId == id) then
+					return party
+				end
+			end
+		end
+		return ""
+	end
+	local function partyArg(id, name)
+		if type(id) ~= "string" then
+			error(`invalid argument #1 to '{name}' (string expected, got {typeof(id)})`, 3)
+		end
+	end
+	method("SocialService", "GetPartyAsync", function(_, id)
+		partyArg(id, "GetPartyAsync")
+		env.task.wait()
+		local list = {}
+		for _, m in (headless.parties or {})[id] or {} do
+			if type(m) == "table" then
+				table.insert(list, {
+					UserId = m.UserId,
+					PlaceId = m.PlaceId or game.PlaceId,
+					JobId = m.JobId or "",
+					PrivateServerId = m.PrivateServerId or "",
+					ReservedServerAccessCode = m.ReservedServerAccessCode or "",
+				})
+			elseif players:GetPlayerByUserId(m) then
+				table.insert(list, {
+					UserId = m,
+					PlaceId = game.PlaceId,
+					JobId = game.JobId,
+					PrivateServerId = game.PrivateServerId,
+					ReservedServerAccessCode = "",
+				})
+			end
+		end
+		return list
+	end)
+	method("SocialService", "GetPlayersByPartyId", function(social, id)
+		partyArg(id, "GetPlayersByPartyId")
+		local list = {}
+		for _, p in social.Parent:GetService("Players"):GetPlayers() do
+			if id ~= "" and p.PartyId == id then
+				table.insert(list, p)
+			end
+		end
+		return list
+	end)
+	-- Experience events come from headless.experienceEvents, a list of tables with
+	-- Id, the text fields, ThumbnailIds, StartTime and EndTime as DateTimes and a
+	-- Status (Active by default). RSVPs are kept in headless.rsvps[userId][eventId].
+	headless.rsvps, headless.rsvpPrompts = {}, {}
+	local function findEvent(id)
+		for _, e in headless.experienceEvents or {} do
+			if e.Id == id then
+				return e
+			end
+		end
+		return nil
+	end
+	local function rsvpOf(id, eventId)
+		return (headless.rsvps[id] or {})[eventId] or Enum.RsvpStatus.None
+	end
+	local function millis(value)
+		return if typeof(value) == "DateTime" then value.UnixTimestampMillis else nil
+	end
+	local function eventInfo(e, me)
+		local now = env.DateTime.now().UnixTimestampMillis
+		local start, finish = millis(e.StartTime), millis(e.EndTime)
+		local function time(value)
+			return if typeof(value) == "DateTime" then value:ToUniversalTime() else nil
+		end
+		return {
+			Id = e.Id,
+			Title = e.Title or "",
+			Subtitle = e.Subtitle or "",
+			Description = e.Description or "",
+			DisplayTitle = e.DisplayTitle or e.Title or "",
+			DisplaySubtitle = e.DisplaySubtitle or e.Subtitle or "",
+			DisplayDescription = e.DisplayDescription or e.Description or "",
+			ThumbnailIds = table.clone(e.ThumbnailIds or {}),
+			StartTime = time(e.StartTime),
+			EndTime = time(e.EndTime),
+			HasStarted = start ~= nil and now >= start,
+			HasEnded = finish ~= nil and now >= finish,
+			Status = e.Status or Enum.ExperienceEventStatus.Active,
+			UserRsvpStatus = if me then rsvpOf(me.UserId, e.Id) else nil,
+		}
+	end
+	local function localPlayer(social)
+		return social.Parent:GetService("Players").LocalPlayer
+	end
+	method("SocialService", "GetExperienceEventAsync", function(social, id)
+		if type(id) ~= "string" then
+			error(`invalid argument #1 to 'GetExperienceEventAsync' (string expected, got {typeof(id)})`, 2)
+		end
+		env.task.wait()
+		local e = findEvent(id)
+		return if e then eventInfo(e, localPlayer(social)) else nil
+	end)
+	method("SocialService", "GetUpcomingExperienceEventsAsync", function(social)
+		env.task.wait()
+		local list = {}
+		for _, e in headless.experienceEvents or {} do
+			local info = eventInfo(e, localPlayer(social))
+			if info.Status == Enum.ExperienceEventStatus.Active and not info.HasEnded then
+				table.insert(list, { info = info, start = millis(e.StartTime) or math.huge })
+			end
+		end
+		table.sort(list, function(a, b)
+			return a.start < b.start
+		end)
+		for i, item in list do
+			list[i] = item.info
+		end
+		return list
+	end)
+	-- The local player's RSVP to an event that exists and has not started.
+	local function rsvpEvent(social, id, name)
+		local me = localPlayer(social)
+		if not me then
+			error(`{name} can only be called from a client`, 3)
+		elseif type(id) ~= "string" then
+			error(`invalid argument #1 to '{name}' (string expected, got {typeof(id)})`, 3)
+		end
+		env.task.wait()
+		local e = findEvent(id)
+		if not e then
+			error(`{name} failed: event {id} is not in this experience`, 3)
+		elseif eventInfo(e).HasStarted then
+			error(`{name} failed: event {id} has already started`, 3)
+		end
+		return me
+	end
+	method("SocialService", "GetEventRsvpStatusAsync", function(social, id)
+		return rsvpOf(rsvpEvent(social, id, "GetEventRsvpStatusAsync").UserId, id)
+	end)
+	-- The player answers on the next resumption point: headless.rsvp is an
+	-- RsvpStatus to choose, nil (the default) to close the prompt unchanged, or a
+	-- function(player, eventId, current) returning one of those.
+	method("SocialService", "PromptRsvpToEventAsync", function(social, id)
+		local me = rsvpEvent(social, id, "PromptRsvpToEventAsync")
+		local player = host.original(me) or me
+		local current = rsvpOf(me.UserId, id)
+		table.insert(headless.rsvpPrompts, { player = player, eventId = id })
+		env.task.wait()
+		local answer = headless.rsvp
+		if type(answer) == "function" then
+			answer = answer(player, id, current)
+		end
+		if typeof(answer) == "EnumItem" and answer.EnumType == Enum.RsvpStatus then
+			headless.rsvps[me.UserId] = headless.rsvps[me.UserId] or {}
+			headless.rsvps[me.UserId][id] = answer
+			return answer
+		end
+		return current
+	end)
 	method("Player", "DistanceFromCharacter", function(p, v)
 		return if p.Character then (p.Character:GetPivot().Position - v).Magnitude else 0
 	end)
@@ -1491,6 +1653,9 @@ return function(host, env, heartbeat, signal)
 		if k == "LocaleId" and (obj.ClassName == "Player" or obj.ClassName == "Translator") then
 			local ok, v = pcall(host.rawGet, obj, k)
 			return if ok then v else "en-us"
+		end
+		if k == "PartyId" and obj.ClassName == "Player" then
+			return partyOf(obj.UserId)
 		end
 		if (k == "RobloxLocaleId" or k == "SystemLocaleId") and obj.ClassName == "LocalizationService" then
 			return "en-us"
