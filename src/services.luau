@@ -58,6 +58,7 @@ return function(host, env, heartbeat, signal)
 			},
 			TextBox = { "Focused", "FocusLost", "ReturnPressedFromOnScreenKeyboard" },
 			GuiService = { "MenuOpened", "MenuClosed" },
+			GuiBase2d = { "SelectionChanged" },
 			GuiObject = {
 				"SelectionLost",
 				"SelectionGained",
@@ -2543,6 +2544,55 @@ return function(host, env, heartbeat, signal)
 		local data = pad and pad[enumArg(key, Enum.KeyCode, 2)]
 		return data ~= nil and data.UserInputState == Enum.UserInputState.Begin
 	end)
+	-- Every gamepad may navigate the GUI until SetNavigationGamepad turns it off.
+	local navigation = {}
+	local function gamepadArg(kind, n)
+		kind = enumArg(kind, Enum.UserInputType, n)
+		if not isGamepad(kind) then
+			error(`Argument {n} must be a gamepad UserInputType`, 3)
+		end
+		return kind
+	end
+	method("UserInputService", "SetNavigationGamepad", function(s, kind, enabled)
+		kind = gamepadArg(kind, 1)
+		navigation[s] = navigation[s] or {}
+		navigation[s][kind] = enabled == true
+	end)
+	method("UserInputService", "IsNavigationGamepad", function(s, kind)
+		kind = gamepadArg(kind, 1)
+		return (navigation[s] or {})[kind] ~= false
+	end)
+	method("UserInputService", "GetNavigationGamepads", function(s)
+		local list = {}
+		for _, kind in s:GetConnectedGamepads() do
+			if (navigation[s] or {})[kind] ~= false then
+				table.insert(list, kind)
+			end
+		end
+		return list
+	end)
+	method("UserInputService", "GamepadSupports", function(s, kind, key)
+		kind, key = gamepadArg(kind, 1), enumArg(key, Enum.KeyCode, 2)
+		return inputs(s).pads[kind] ~= nil and table.find(GAMEPAD_KEYS, key) ~= nil
+	end)
+	method("UserInputService", "GetSupportedGamepadKeyCodes", function(s, kind)
+		kind = gamepadArg(kind, 1)
+		return if inputs(s).pads[kind] then table.clone(GAMEPAD_KEYS) else {}
+	end)
+	-- Button images come from headless.keyCodeImages[keyCode] while a gamepad is
+	-- connected; Roblox's own image paths are not documented.
+	method("UserInputService", "GetImageForKeyCode", function(s, key)
+		key = enumArg(key, Enum.KeyCode, 1)
+		if not next(inputs(s).pads) then
+			return ""
+		end
+		local images = headless.keyCodeImages or {}
+		local image = images[key] or images[key.Name]
+		if image == nil then
+			host.limit("missingKeyCodeImage")
+		end
+		return image or ""
+	end)
 	-- Inputs a gamepad has not used report UserInputState.None.
 	method("UserInputService", "GetGamepadState", function(s, kind)
 		kind = enumArg(kind, Enum.UserInputType, 1)
@@ -3591,6 +3641,178 @@ return function(host, env, heartbeat, signal)
 			fire(Enum.UserInputState.End, finish)
 		end)
 	end
+	-- Gamepad selection. Setting GuiService.SelectedObject fires SelectionLost and
+	-- SelectionGained, and SelectionChanged up from the old and new selections. A
+	-- navigation gamepad's D-pad moves the selection to the object named by
+	-- NextSelection in that direction, or else to the nearest selectable object that
+	-- way by the estimated layout, within the newest selection group holding the
+	-- selection; ButtonA activates a selected GuiButton.
+	local afterSelected, lastSelected = host.afterWrite.SelectedObject, {}
+	host.afterWrite.SelectedObject = function(gs, new, ...)
+		if afterSelected then
+			afterSelected(gs, new, ...)
+		end
+		local old = lastSelected[gs]
+		if gs.ClassName ~= "GuiService" or new == old then
+			return
+		end
+		lastSelected[gs] = new
+		if old then
+			old.SelectionLost:fire()
+		end
+		if new then
+			new.SelectionGained:fire()
+		end
+		local seen = {}
+		for _, start in { new, old } do
+			local node = start
+			while node and node:IsA("GuiBase2d") do
+				if not seen[node] then
+					seen[node] = true
+					node.SelectionChanged:fire(node == new, old, new)
+				end
+				node = node.Parent
+			end
+		end
+	end
+	local function shown(obj)
+		local node = obj
+		while node do
+			if node:IsA("PlayerGui") then
+				return true
+			elseif node:IsA("GuiObject") and not node.Visible or node:IsA("ScreenGui") and not node.Enabled then
+				return false
+			end
+			node = node.Parent
+		end
+		return false
+	end
+	local function selectable(obj)
+		return typeof(obj) == "Instance" and obj:IsA("GuiObject") and obj.Selectable and shown(obj)
+	end
+	method("GuiService", "Select", function(gs, parent)
+		if typeof(parent) ~= "Instance" then
+			error(`Unable to cast {typeof(parent)} to Instance`, 2)
+		end
+		if not (parent:IsA("PlayerGui") or parent:FindFirstAncestorOfClass("PlayerGui")) then
+			return
+		end
+		local best
+		for _, obj in parent:GetDescendants() do
+			if selectable(obj) and (best == nil or obj.SelectionOrder < best.SelectionOrder) then
+				best = obj
+			end
+		end
+		if best then
+			gs.SelectedObject = best
+		end
+	end)
+	local groups = {}
+	local function groupName(name)
+		if type(name) ~= "string" then
+			error(`Unable to cast {typeof(name)} to string`, 3)
+		end
+	end
+	local function addGroup(gs, name, group)
+		groups[gs] = groups[gs] or {}
+		for i, g in groups[gs] do
+			if g.name == name then
+				table.remove(groups[gs], i)
+				break
+			end
+		end
+		group.name = name
+		table.insert(groups[gs], group)
+	end
+	method("GuiService", "AddSelectionParent", function(gs, name, parent)
+		groupName(name)
+		if typeof(parent) ~= "Instance" then
+			error(`Unable to cast {typeof(parent)} to Instance`, 2)
+		end
+		addGroup(gs, name, { parent = parent })
+	end)
+	method("GuiService", "AddSelectionTuple", function(gs, name, ...)
+		groupName(name)
+		addGroup(gs, name, { list = { ... } })
+	end)
+	method("GuiService", "RemoveSelectionGroup", function(gs, name)
+		groupName(name)
+		for i, g in groups[gs] or {} do
+			if g.name == name then
+				table.remove(groups[gs], i)
+				return
+			end
+		end
+	end)
+	local function members(group)
+		if group.list then
+			return group.list
+		end
+		return if group.parent.Parent then group.parent:GetDescendants() else {}
+	end
+	local DIRECTIONS = {
+		[Enum.KeyCode.DPadUp] = { "NextSelectionUp", Vector2.new(0, -1) },
+		[Enum.KeyCode.DPadDown] = { "NextSelectionDown", Vector2.new(0, 1) },
+		[Enum.KeyCode.DPadLeft] = { "NextSelectionLeft", Vector2.new(-1, 0) },
+		[Enum.KeyCode.DPadRight] = { "NextSelectionRight", Vector2.new(1, 0) },
+	}
+	local function center(obj)
+		return layout(obj, false) + layout(obj, true) / 2
+	end
+	local function navigate(world, input, data)
+		local gs = world:GetService("GuiService")
+		local current = gs.SelectedObject
+		local ok, enabled = pcall(function()
+			return gs.GuiNavigationEnabled
+		end)
+		if not current or (ok and not enabled) or (navigation[input] or {})[data.UserInputType] == false then
+			return false
+		end
+		if data.KeyCode == Enum.KeyCode.ButtonA then
+			if current:IsA("GuiButton") then
+				current.Activated:fire(data, 0)
+			end
+			return true
+		end
+		local dir = DIRECTIONS[data.KeyCode]
+		if not dir then
+			return false
+		end
+		local target = current[dir[1]]
+		if not selectable(target) then
+			target = nil
+			local pool
+			for i = #(groups[gs] or {}), 1, -1 do
+				local list = members(groups[gs][i])
+				if table.find(list, current) then
+					pool = list
+					break
+				end
+			end
+			if not pool then
+				local gui = current:FindFirstAncestorOfClass("PlayerGui")
+				pool = if gui then gui:GetDescendants() else {}
+			end
+			host.limit("approximateLayout")
+			local from, best = center(current), math.huge
+			for _, obj in pool do
+				if obj ~= current and selectable(obj) then
+					local d = center(obj) - from
+					local along = d:Dot(dir[2])
+					if along > 0 then
+						local score = along + 2 * (d - dir[2] * along).Magnitude
+						if score < best then
+							target, best = obj, score
+						end
+					end
+				end
+			end
+		end
+		if target then
+			gs.SelectedObject = target
+		end
+		return true
+	end
 	-- Sends input to the player's client: a KeyCode from the keyboard, a mouse
 	-- button UserInputType, or a gamepad KeyCode from `gamepad` (Gamepad1 unless
 	-- given), which connects first if needed.
@@ -3671,8 +3893,9 @@ return function(host, env, heartbeat, signal)
 			if not sink then
 				activate(cas, data, down)
 			end
+			local navigated = not sink and down and isGamepad(data.UserInputType) and navigate(world, input, data)
 			local e = if down then input.InputBegan else input.InputEnded
-			e:fire(data, sink or overGui == true)
+			e:fire(data, sink or overGui == true or navigated == true)
 		end)
 	end
 	local ui = {}
