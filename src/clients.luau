@@ -376,10 +376,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 	end
+	-- A leaving player's client fires Close before its scripts stop.
 	function headless.disconnect(player)
 		early[player] = nil
 		local c = clients[player]
 		if c then
+			c.game.Close:fire()
 			c.gone = true
 			clients[player], byGame[c.game] = nil, nil
 		end

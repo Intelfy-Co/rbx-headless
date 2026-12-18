@@ -203,6 +203,16 @@ return function()
 				end
 			end
 		end
+		-- Fires and returns the handlers' threads, for a caller that waits on them.
+		function event:fireThreads(...)
+			local threads = {}
+			for _, c in table.clone(listeners) do
+				if live(c) then
+					table.insert(threads, within(c.owner, task.spawn, c.callback, ...))
+				end
+			end
+			return threads
+		end
 		-- Returns false when the queue is full and the event is dropped.
 		function event:post(...)
 			if #listeners > 0 then
