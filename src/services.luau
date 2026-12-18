@@ -1839,6 +1839,431 @@ return function(host, env, heartbeat, signal)
 		env.task.wait()
 		return mask(text, from.UserId, nil)
 	end)
+	-- Text chat through TextChatService. The worker is the only server: a client's
+	-- TextChannel:SendAsync reaches the server on the next frame and goes on to the
+	-- active clients of the channel's TextSources, filtered for each by headless.filter.
+	-- headless.chatDisabled[userId] = true turns a user's chat off, as parental
+	-- controls would. Accepted messages are appended to headless.chatMessages.
+	do
+		headless.chatDisabled = {}
+		headless.chatMessages = {}
+		local stamps, callbacks, ids = {}, {}, 0
+		-- Defaults for properties the instance model gives none. Reading one that was
+		-- never set finds it here; a client's TextSource reads its server original.
+		local defaults = {
+			TextChatMessage = {
+				Text = "",
+				PrefixText = "",
+				Translation = "",
+				Metadata = "",
+				MessageId = "",
+				Status = Enum.TextChatMessageStatus.Unknown,
+			},
+			TextSource = { UserId = 0, CanSend = true },
+			TextChatMessageProperties = { Text = "", PrefixText = "", Translation = "" },
+		}
+		local keys = {}
+		for _, list in defaults do
+			for k in list do
+				keys[k] = true
+			end
+		end
+		local previous = host.default
+		function host.default(obj, k)
+			local v = previous(obj, k)
+			if v ~= nil or not keys[k] then
+				return v
+			end
+			local list = defaults[obj.ClassName]
+			if not list or list[k] == nil then
+				return nil
+			end
+			if obj.ClassName == "TextSource" then
+				local original = host.original and host.original(obj)
+				if original then
+					return original[k]
+				end
+			end
+			local ok, stored = pcall(host.rawGet, obj, k)
+			return if ok then stored else list[k]
+		end
+		-- The time a message was sent, which the instance model lacks.
+		property("TextChatMessage", "Timestamp", function(m)
+			return stamps[m] or env.DateTime.fromUnixTimestampMillis(0)
+		end)
+		host.setter("TextChatMessage", "Timestamp", function(m, v)
+			if typeof(v) ~= "DateTime" then
+				error(`Unable to assign property Timestamp. DateTime expected, got {typeof(v)}`, 3)
+			end
+			stamps[m] = v
+		end)
+		for class, names in {
+			TextChatService = { "OnIncomingMessage" },
+			TextChannel = { "OnIncomingMessage", "ShouldDeliverCallback" },
+		} do
+			for _, name in names do
+				property(class, name, function(o)
+					return callbacks[o] and callbacks[o][name]
+				end)
+				host.setter(class, name, function(o, fn)
+					if fn ~= nil and type(fn) ~= "function" then
+						error(`Unable to assign property {name}. function expected, got {typeof(fn)}`, 3)
+					end
+					callbacks[o] = callbacks[o] or {}
+					callbacks[o][name] = fn
+				end)
+			end
+		end
+		for class, names in {
+			TextChatService = { "MessageReceived", "SendingMessage", "BubbleDisplayed" },
+			TextChannel = { "MessageReceived" },
+		} do
+			for _, key in names do
+				property(class, key, function(o)
+					return host.event(o, key)
+				end)
+			end
+		end
+		local players = game:GetService("Players")
+		local function disabled(userId)
+			return headless.chatDisabled[userId] == true
+		end
+		-- The server Player whose client holds o, or nil for a server instance.
+		local function clientPlayer(o)
+			local root = o:FindFirstAncestorOfClass("DataModel")
+			if root and root ~= game then
+				return host.original(root:GetService("Players").LocalPlayer)
+			end
+			return nil
+		end
+		local function serverOnly(o, name)
+			if clientPlayer(o) then
+				error(name .. " can only be called from the server", 3)
+			end
+		end
+		local fieldNames = { "Text", "PrefixText", "Translation", "Metadata", "MessageId", "Status" }
+		local function message(data, channel, source)
+			local m = Instance.new("TextChatMessage")
+			for _, k in fieldNames do
+				m[k] = data[k] or defaults.TextChatMessage[k]
+			end
+			stamps[m] = data.Timestamp
+			m.TextChannel, m.TextSource = channel, source
+			return m
+		end
+		local function dataOf(m)
+			local data = { Timestamp = m.Timestamp }
+			for _, k in fieldNames do
+				data[k] = m[k]
+			end
+			return data
+		end
+		local function sourceOf(channel, userId)
+			for _, child in channel:GetChildren() do
+				if child:IsA("TextSource") and child.UserId == userId then
+					return child
+				end
+			end
+			return nil
+		end
+		-- The client's OnIncomingMessage callbacks run in its context, TextChatService's
+		-- first. Properties set on a returned TextChatMessageProperties make a new message.
+		local function incoming(player, service, channel, m)
+			for _, o in { service, channel } do
+				local fn = o and callbacks[o] and callbacks[o].OnIncomingMessage
+				if fn then
+					local result
+					host.onClient(player, function()
+						result = table.pack(fn(m))
+					end)
+					local props = result and result[1]
+					if typeof(props) == "Instance" and props:IsA("TextChatMessageProperties") then
+						local data = dataOf(m)
+						for k in defaults.TextChatMessageProperties do
+							local set, v = pcall(host.rawGet, props, k)
+							if set then
+								data[k] = v
+							end
+						end
+						m = message(data, m.TextChannel, m.TextSource)
+					end
+				end
+			end
+			return m
+		end
+		local function receive(player, service, channel, m)
+			m = incoming(player, service, channel, m)
+			if service then
+				host.event(service, "MessageReceived"):fire(m)
+			end
+			host.event(channel, "MessageReceived"):fire(m)
+			return m
+		end
+		-- Deliver a server channel's message to one player's active client.
+		local function deliver(player, channel, source, data)
+			local copy = host.clientCopy(player, channel)
+			if not copy then
+				return nil
+			end
+			local m = message(data, copy, source and host.clientCopy(player, source))
+			return receive(player, copy:FindFirstAncestorOfClass("TextChatService"), copy, m)
+		end
+		local function nextId()
+			ids += 1
+			return string.format("00000000-0000-4000-8000-%012x", ids)
+		end
+		-- Commands under TextChatService trigger in every channel, those under a
+		-- TextChannel only there. Without MatchMode and DeliverMessage in the instance
+		-- model, aliases match Roblox's defaults: case-insensitively at the start of the
+		-- message, followed by its end or a space, and a match sinks the message.
+		local function commands(channel, text)
+			local service = channel:FindFirstAncestorOfClass("TextChatService")
+			local found = {}
+			local lower = string.lower(text)
+			for _, cmd in if service then service:GetDescendants() else {} do
+				if not cmd:IsA("TextChatCommand") or not cmd.Enabled then
+					continue
+				end
+				local scope = cmd:FindFirstAncestorOfClass("TextChannel")
+				if scope and scope ~= channel then
+					continue
+				end
+				for _, alias in { cmd.PrimaryAlias, cmd.SecondaryAlias } do
+					alias = string.lower(alias)
+					local after = string.sub(lower, #alias + 1, #alias + 1)
+					if #alias > 0 and string.sub(lower, 1, #alias) == alias and (after == "" or after == " ") then
+						table.insert(found, cmd)
+						break
+					end
+				end
+			end
+			return found
+		end
+		local Status = Enum.TextChatMessageStatus
+		method("TextChannel", "SendAsync", function(channel, text, metadata)
+			if type(text) ~= "string" then
+				error(`Unable to cast {typeof(text)} to string`, 2)
+			end
+			metadata = if metadata == nil then "" else tostring(metadata)
+			local player = clientPlayer(channel)
+			if not player then
+				error("SendAsync can only be called from a client", 2)
+			end
+			local service = channel:FindFirstAncestorOfClass("TextChatService")
+			local original = host.original(channel)
+			local source = original and sourceOf(original, player.UserId)
+			local mine = source and host.clientCopy(player, source)
+			local data = {
+				Text = text,
+				Metadata = metadata,
+				MessageId = nextId(),
+				Timestamp = env.DateTime.now(),
+				PrefixText = player.DisplayName,
+				Status = Status.Sending,
+			}
+			local matched = if source and source.CanSend then commands(original, text) else {}
+			if #matched > 0 then
+				for _, cmd in matched do
+					local copy = host.clientCopy(player, cmd)
+					if copy then
+						host.event(copy, "Triggered"):fire(mine, text)
+					end
+				end
+				env.task.wait()
+				for _, cmd in matched do
+					if source.Parent and cmd.Parent then
+						host.event(cmd, "Triggered"):fire(source, text)
+					end
+				end
+				data.Status = Status.Success
+				return message(data, channel, mine)
+			end
+			local sending = message(data, channel, mine)
+			if service then
+				host.event(service, "SendingMessage"):fire(sending)
+			end
+			incoming(player, service, channel, sending)
+			env.task.wait()
+			local function fail(status)
+				data.Status = status
+				return message(data, channel, mine)
+			end
+			if not original or not original:IsDescendantOf(game) or player.Parent ~= players then
+				return fail(Status.Unknown)
+			elseif not source or source.Parent ~= original or not source.CanSend then
+				return fail(Status.InvalidTextChannelPermissions)
+			elseif disabled(player.UserId) then
+				return fail(Status.InvalidPrivacySettings)
+			elseif #metadata > 200 then
+				data.Text, data.Metadata = "", ""
+				return fail(Status.Unknown)
+			end
+			table.insert(headless.chatMessages, { channel = original, userId = player.UserId, text = text, metadata = metadata })
+			host.event(player, "Chatted"):fire(text)
+			data.Status = Status.Success
+			local function as(to)
+				local copy = table.clone(data)
+				copy.Text = mask(text, player.UserId, to)
+				return copy
+			end
+			local result = deliver(player, original, source, as(player.UserId))
+			local requester = original.DirectChatRequester
+			local check = callbacks[original] and callbacks[original].ShouldDeliverCallback
+			local serverMessage = check and message(as(nil), original, source)
+			for _, target in original:GetChildren() do
+				local to = target:IsA("TextSource") and players:GetPlayerByUserId(target.UserId)
+				if not to or to == player or disabled(to.UserId) then
+					continue
+				end
+				if requester and disabled(requester.UserId) then
+					continue
+				end
+				if check then
+					local ok
+					host.onServer(function()
+						ok = check(serverMessage, target)
+					end)
+					if not ok then
+						continue
+					end
+				end
+				deliver(to, original, source, as(to.UserId))
+			end
+			return result or message(data, channel, mine)
+		end)
+		method("TextChannel", "DisplaySystemMessage", function(channel, text, metadata)
+			if type(text) ~= "string" then
+				error(`Unable to cast {typeof(text)} to string`, 2)
+			end
+			local player = clientPlayer(channel)
+			if not player then
+				error("DisplaySystemMessage can only be called from a client", 2)
+			end
+			local m = message({
+				Text = text,
+				Metadata = if metadata == nil then "" else tostring(metadata),
+				MessageId = nextId(),
+				Timestamp = env.DateTime.now(),
+				Status = Status.Success,
+			}, channel, nil)
+			return receive(player, channel:FindFirstAncestorOfClass("TextChatService"), channel, m)
+		end)
+		local function addSource(channel, player)
+			local found = sourceOf(channel, player.UserId)
+			if found then
+				return found, false
+			end
+			local source = Instance.new("TextSource")
+			source.Name = player.DisplayName
+			source.UserId = player.UserId
+			source.Parent = channel
+			return source, true
+		end
+		method("TextChannel", "AddUserAsync", function(channel, userId)
+			serverOnly(channel, "AddUserAsync")
+			env.task.wait()
+			local player = players:GetPlayerByUserId(userId)
+			if not player or disabled(userId) then
+				return nil, false
+			end
+			return addSource(channel, player)
+		end)
+		method("TextChannel", "SetDirectChatRequester", function(channel, requester)
+			serverOnly(channel, "SetDirectChatRequester")
+			if typeof(requester) ~= "Instance" or not requester:IsA("Player") then
+				error("SetDirectChatRequester expects a Player", 2)
+			end
+			channel.DirectChatRequester = requester
+			if not channel:FindFirstChildWhichIsA("TextSource") then
+				addSource(channel, requester)
+			end
+		end)
+		local function present(userId)
+			if not players:GetPlayerByUserId(userId) then
+				error("User " .. tostring(userId) .. " is not in this server", 3)
+			end
+		end
+		method("TextChatService", "CanUserChatAsync", function(service, userId)
+			local player = clientPlayer(service)
+			if player and player.UserId ~= userId then
+				error("CanUserChatAsync can only check the local user on a client", 2)
+			end
+			present(userId)
+			env.task.wait()
+			return not disabled(userId)
+		end)
+		method("TextChatService", "CanUsersChatAsync", function(service, from, to)
+			serverOnly(service, "CanUsersChatAsync")
+			present(from)
+			present(to)
+			env.task.wait()
+			return not disabled(from) and not disabled(to)
+		end)
+		method("TextChatService", "CanUsersDirectChatAsync", function(service, requester, userIds)
+			serverOnly(service, "CanUsersDirectChatAsync")
+			present(requester)
+			env.task.wait()
+			local list = {}
+			if not disabled(requester) then
+				for _, id in userIds do
+					if id ~= requester and players:GetPlayerByUserId(id) and not disabled(id) then
+						table.insert(list, id)
+					end
+				end
+			end
+			return list
+		end)
+		method("TextChatService", "DisplayBubble", function(service, partOrCharacter, text)
+			if not clientPlayer(service) then
+				error("DisplayBubble can only be called from a client", 2)
+			end
+			local m = message({
+				Text = tostring(text),
+				MessageId = nextId(),
+				Timestamp = env.DateTime.now(),
+				Status = Status.Success,
+			}, nil, nil)
+			host.event(service, "BubbleDisplayed"):fire(partOrCharacter, m)
+		end)
+		-- Default channels exist from the start. Every player gets a TextSource in
+		-- RBXGeneral, removed with all of theirs when they leave.
+		local chat = game:GetService("TextChatService")
+		if chat.CreateDefaultTextChannels and not chat:FindFirstChild("TextChannels") then
+			local folder = Instance.new("Folder")
+			folder.Name = "TextChannels"
+			for _, name in { "RBXGeneral", "RBXSystem" } do
+				local channel = Instance.new("TextChannel")
+				channel.Name = name
+				channel.Parent = folder
+			end
+			folder.Parent = chat
+		end
+		local function joined(player)
+			local general = chat:FindFirstChild("TextChannels") and chat.TextChannels:FindFirstChild("RBXGeneral")
+			if general and general:IsA("TextChannel") then
+				addSource(general, player)
+			end
+		end
+		for _, player in players:GetPlayers() do
+			joined(player)
+		end
+		players.PlayerAdded:Connect(joined)
+		players.PlayerRemoving:Connect(function(player)
+			for _, o in chat:GetDescendants() do
+				if o:IsA("TextSource") and o.UserId == player.UserId then
+					o:Destroy()
+				end
+			end
+		end)
+		-- Send text from a player's client as if typed into the chat bar.
+		function headless.chat(player, text, channel)
+			headless.clientGame(player)
+			channel = channel or (chat:FindFirstChild("TextChannels") and chat.TextChannels:FindFirstChild("RBXGeneral"))
+			assert(channel, "No channel given and no RBXGeneral channel")
+			local copy = assert(host.clientCopy(player, channel), "The channel is not replicated to this client")
+			return copy:SendAsync(text)
+		end
+	end
 	-- Badges come from headless.badges, badge info keyed by badge ID. Ownership is
 	-- headless.ownedBadges[userId][badgeId], true (owned since the session began)
 	-- or the award time in Unix seconds.
