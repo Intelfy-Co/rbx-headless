@@ -57,16 +57,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 18. [x] **Cross-server messages.** (#23) `MessagingService:PublishAsync` and `SubscribeAsync`, delivered within the worker.
 19. [x] **Memory stores.** (#23) `MemoryStoreService:GetSortedMap`, `GetQueue` and `GetHashMap`, with expiry on the virtual clock.
 20. [x] **Mobile action buttons.** (#23) `ContextActionService:SetTitle`, `SetImage`, `SetPosition`, `SetDescription`, `GetButton`, `GetBoundActionInfo`, `GetAllBoundActionInfo`, `UnbindAllActions`, `BindActivate` and `UnbindActivate`.
-21. [x] **Datatype methods.** The CFrame, Vector3, Vector2, Color3, UDim2 and BrickColor members the simulator lacks: the lowercase forms such as `CFrame:toWorldSpace`, `inverse` and `lerp`, `Vector3:lerp` and `isClose`, `Vector3.FromAxis`, `FromNormalId`, `max` and `min`, `Vector2.max` and `min`, `Color3:lerp` and `toHSV`, `UDim2:lerp`, `BrickColor.New` and `Random`, and the lowercase int16 components. Older scripts and libraries call them every frame.
-22. [x] **Raycast and overlap parameters.** `RaycastParams:AddToFilter`, `IgnoreWater`, `BruteForceAllSlow`, `Margin` and `SizeGradient`, `OverlapParams:AddToFilter`, `BruteForceAllSlow` and `Tolerance`, and the `IncludeInstances` and `ExcludeInstances` filters. Hit detection builds these every frame.
-23. [x] **Input queries.** `UserInputService:GetKeysPressed`, `IsMouseButtonPressed`, `GetMouseButtonsPressed`, `GetStringForKeyCode`, `GetConnectedGamepads`, `GetGamepadConnected`, `IsGamepadButtonDown` and `GetGamepadState`.
-24. [x] **Text box focus.** `TextBox:CaptureFocus` and `ReleaseFocus`, firing Focused and FocusLost.
-25. [x] **Tween and sound controls.** `TweenBase:Pause`, `TweenService:GetValue`, and `Sound.Paused`, `Resumed` and `DidLoop`.
-26. [x] **Repeating tweens.** `TweenInfo.RepeatCount` and `Reverses`, played by TweenService. Menus and pickups loop tweens.
-27. [x] **DataStore listing and versions.** `ListKeysAsync`, `ListDataStoresAsync`, `GetVersionAsync`, `ListVersionsAsync`, `BatchGetAsync` and `GetGlobalDataStore`, and `DataStoreKeyInfo` from GetAsync.
-28. [x] **Tag events.** `CollectionService:GetAllTags`, `TagAdded` and `TagRemoved`.
-29. [x] **Progression analytics.** `AnalyticsService:LogProgressionEvent` and its Start, Complete and Fail variants, and `LogJourneyEvent`.
-30. [x] **Avatar descriptions.** `Humanoid:ApplyDescriptionAsync` and `GetAppliedDescription`, HumanoidDescription accessories and emotes, and `Players:GetHumanoidDescriptionFromUserIdAsync`.
+21. [x] **Datatype methods.** (#24) The CFrame, Vector3, Vector2, Color3, UDim2 and BrickColor members the simulator lacks: the lowercase forms such as `CFrame:toWorldSpace`, `inverse` and `lerp`, `Vector3:lerp` and `isClose`, `Vector3.FromAxis`, `FromNormalId`, `max` and `min`, `Vector2.max` and `min`, `Color3:lerp` and `toHSV`, `UDim2:lerp`, `BrickColor.New` and `Random`, and the lowercase int16 components. Older scripts and libraries call them every frame.
+22. [x] **Raycast and overlap parameters.** (#24) `RaycastParams:AddToFilter`, `IgnoreWater`, `BruteForceAllSlow`, `Margin` and `SizeGradient`, `OverlapParams:AddToFilter`, `BruteForceAllSlow` and `Tolerance`, and the `IncludeInstances` and `ExcludeInstances` filters. Hit detection builds these every frame.
+23. [x] **Input queries.** (#24) `UserInputService:GetKeysPressed`, `IsMouseButtonPressed`, `GetMouseButtonsPressed`, `GetStringForKeyCode`, `GetConnectedGamepads`, `GetGamepadConnected`, `IsGamepadButtonDown` and `GetGamepadState`.
+24. [x] **Text box focus.** (#24) `TextBox:CaptureFocus` and `ReleaseFocus`, firing Focused and FocusLost.
+25. [x] **Tween and sound controls.** (#24) `TweenBase:Pause`, `TweenService:GetValue`, and `Sound.Paused`, `Resumed` and `DidLoop`.
+26. [x] **Repeating tweens.** (#24) `TweenInfo.RepeatCount` and `Reverses`, played by TweenService. Menus and pickups loop tweens.
+27. [x] **DataStore listing and versions.** (#24) `ListKeysAsync`, `ListDataStoresAsync`, `GetVersionAsync`, `ListVersionsAsync`, `BatchGetAsync` and `GetGlobalDataStore`, and `DataStoreKeyInfo` from GetAsync.
+28. [x] **Tag events.** (#24) `CollectionService:GetAllTags`, `TagAdded` and `TagRemoved`.
+29. [x] **Progression analytics.** (#24) `AnalyticsService:LogProgressionEvent` and its Start, Complete and Fail variants, and `LogJourneyEvent`.
+30. [x] **Avatar descriptions.** (#24) `Humanoid:ApplyDescriptionAsync` and `GetAppliedDescription`, HumanoidDescription accessories and emotes, and `Players:GetHumanoidDescriptionFromUserIdAsync`.
 31. [ ] **Text chat.** TextChatService `MessageReceived`, `SendingMessage`, `OnIncomingMessage` and `CanUserChatAsync`, and sending through a TextChannel.
 32. [ ] **Camera and terrain helpers.** `Camera:GetPartsObscuringTarget`, `GetRoll` and `SetRoll`, and `Terrain:WorldToCell`, `CellCenterToWorld`, `FillRegion`, `FillWedge` and `ReplaceMaterial`.
 33. [ ] **Path events.** `Path.Blocked`, `Path.Unblocked` and `Path:CheckOcclusionAsync`.
