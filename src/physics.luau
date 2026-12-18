@@ -1935,7 +1935,13 @@ return function(host, env, world, heartbeat, signal)
 	end
 	method("Players", "CreateHumanoidModelFromDescription", makeAvatar)
 	method("Players", "CreateHumanoidModelFromDescriptionAsync", makeAvatar)
+	-- Tween state by Tween instance.
+	local tweens = {}
 	readExtra = function(o, k)
+		local tween = tweens[o]
+		if tween and (k == "PlaybackState" or k == "Instance" or k == "TweenInfo") then
+			return if k == "PlaybackState" then tween.state elseif k == "Instance" then tween.obj else tween.info
+		end
 		if k == "AssemblyLinearVelocity" and isPart(o) then
 			return vel[o] or zero
 		end
@@ -2037,56 +2043,120 @@ return function(host, env, world, heartbeat, signal)
 		end
 		error("Unsupported easing style " .. tostring(style))
 	end
+	local function eased(t, style, direction)
+		if direction == Enum.EasingDirection.In then
+			return ease(t, style)
+		elseif direction == Enum.EasingDirection.Out then
+			return 1 - ease(1 - t, style)
+		end
+		return if t < 0.5 then 0.5 * ease(t * 2, style) else 1 - 0.5 * ease(2 - 2 * t, style)
+	end
+	method("TweenService", "GetValue", function(_, alpha, style, direction)
+		if type(alpha) ~= "number" then
+			error(`invalid argument #1 to 'GetValue' (number expected, got {typeof(alpha)})`, 2)
+		end
+		return eased(math.clamp(alpha, 0, 1), style, direction)
+	end)
+	-- A Tween is an instance whose playback lives here. Its PlaybackState goes from
+	-- Begin to Delayed while DelayTime runs, then Playing, and ends Completed or
+	-- Cancelled; Pause holds its progress. Playing a tween cancels the other active
+	-- tweens of the same instance that animate one of its properties, and a tween
+	-- whose instance leaves the tree is cancelled.
+	local P = Enum.PlaybackState
+	local function active(t)
+		return t.state == P.Playing or t.state == P.Delayed or t.state == P.Paused
+	end
+	local function setState(tween, t, state)
+		if t.state ~= state then
+			t.state = state
+			changed(tween, "PlaybackState")
+		end
+	end
+	local function halt(tween, t, state)
+		if t.conn then
+			t.conn:Disconnect()
+			t.conn = nil
+		end
+		setState(tween, t, state)
+		if state ~= P.Paused then
+			send(tween, "Completed", state)
+		end
+	end
+	local function frame(tween, t, dt)
+		local obj, info = t.obj, t.info
+		if not obj.Parent then
+			halt(tween, t, P.Cancelled)
+			return
+		end
+		t.elapsed += dt
+		if t.elapsed < 0 then
+			return
+		end
+		setState(tween, t, P.Playing)
+		local x = if info.Time <= 0 then 1 else math.min(1, t.elapsed / info.Time)
+		local alpha = eased(x, info.EasingStyle, info.EasingDirection)
+		for k, goal in t.goals do
+			local a = t.initial[k]
+			obj[k] = if x >= 1
+				then goal
+				elseif type(a) == "number" then a + (goal - a) * alpha
+				else a:Lerp(goal, alpha)
+		end
+		if x >= 1 then
+			halt(tween, t, P.Completed)
+		end
+	end
+	method("TweenBase", "Play", function(tween)
+		local t = tweens[tween]
+		if not t or t.state == P.Playing or t.state == P.Delayed then
+			return
+		end
+		for other, o in tweens do
+			if other ~= tween and o.obj == t.obj and active(o) then
+				for k in t.goals do
+					if o.goals[k] ~= nil then
+						halt(other, o, P.Cancelled)
+						break
+					end
+				end
+			end
+		end
+		if t.state ~= P.Paused then
+			t.initial = {}
+			for k in t.goals do
+				t.initial[k] = t.obj[k]
+			end
+			t.elapsed = -t.info.DelayTime
+		end
+		setState(tween, t, if t.elapsed < 0 then P.Delayed else P.Playing)
+		t.conn = heartbeat:Connect(function(dt)
+			frame(tween, t, dt)
+		end)
+	end)
+	-- Only a playing tween pauses; a delayed one keeps waiting.
+	method("TweenBase", "Pause", function(tween)
+		local t = tweens[tween]
+		if t and t.state == P.Playing then
+			halt(tween, t, P.Paused)
+		end
+	end)
+	method("TweenBase", "Cancel", function(tween)
+		local t = tweens[tween]
+		if t and active(t) then
+			halt(tween, t, P.Cancelled)
+		end
+	end)
+	host.property("TweenBase", "Completed", function(o)
+		return event(o, "Completed")
+	end)
 	method("TweenService", "Create", function(_, obj, info, goals)
-		local conn
-		local tween = { Completed = signal() }
-		function tween:Cancel()
-			if conn then
-				conn:Disconnect()
-				conn = nil
-				self.Completed:fire(Enum.PlaybackState.Cancelled)
-			end
+		if typeof(obj) ~= "Instance" then
+			error(`invalid argument #1 to 'Create' (Instance expected, got {typeof(obj)})`, 2)
+		elseif type(goals) ~= "table" then
+			error(`invalid argument #3 to 'Create' (table expected, got {typeof(goals)})`, 2)
 		end
-		function tween:Play()
-			self:Cancel()
-			local initial = {}
-			for k in goals do
-				initial[k] = obj[k]
-			end
-			local elapsed = -info.DelayTime
-			conn = heartbeat:Connect(function(dt)
-				if not obj.Parent then
-					self:Cancel()
-					return
-				end
-				elapsed += dt
-				if elapsed < 0 then
-					return
-				end
-				local t = if info.Time <= 0 then 1 else math.min(1, elapsed / info.Time)
-				local style = info.EasingStyle
-				local alpha
-				if info.EasingDirection == Enum.EasingDirection.In then
-					alpha = ease(t, style)
-				elseif info.EasingDirection == Enum.EasingDirection.Out then
-					alpha = 1 - ease(1 - t, style)
-				else
-					alpha = if t < 0.5 then 0.5 * ease(t * 2, style) else 1 - 0.5 * ease(2 - 2 * t, style)
-				end
-				for k, goal in goals do
-					local a = initial[k]
-					obj[k] = if t >= 1
-						then goal
-						elseif type(a) == "number" then a + (goal - a) * alpha
-						else a:Lerp(goal, alpha)
-				end
-				if t >= 1 then
-					conn:Disconnect()
-					conn = nil
-					self.Completed:fire(Enum.PlaybackState.Completed)
-				end
-			end)
-		end
+		local tween = Instance.new("Tween")
+		tweens[tween] = { obj = obj, info = info, goals = table.clone(goals), state = P.Begin }
 		return tween
 	end)
 
