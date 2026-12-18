@@ -34,6 +34,7 @@ return function(host, env, heartbeat, signal)
 			},
 			ClickDetector = { "MouseClick", "RightMouseClick", "MouseHoverEnter", "MouseHoverLeave" },
 			Tool = { "Activated", "Deactivated", "Equipped", "Unequipped" },
+			ContextActionService = { "LocalToolEquipped", "LocalToolUnequipped" },
 			Humanoid = {
 				"HealthChanged",
 				"Seated",
@@ -794,7 +795,24 @@ return function(host, env, heartbeat, signal)
 		return if root then root:GetService("Players"):GetPlayerFromCharacter(character) else nil
 	end
 	host.afterWrite.Parent = function(tool, parent, old)
-		if not tool:IsA("Tool") or not usable(tool) then
+		if not tool:IsA("Tool") then
+			return
+		end
+		-- ContextActionService reports Tool children added to or removed from the
+		-- local player's character.
+		local world = tool:FindFirstAncestorOfClass("DataModel") or (old and old:FindFirstAncestorOfClass("DataModel"))
+		local me = world and world:GetService("Players").LocalPlayer
+		local character = me and me.Character
+		if character and parent ~= old and (parent == character or old == character) then
+			local cas = world:GetService("ContextActionService")
+			if old == character then
+				cas.LocalToolUnequipped:fire(tool)
+			end
+			if parent == character then
+				cas.LocalToolEquipped:fire(tool)
+			end
+		end
+		if not usable(tool) then
 			return
 		end
 		local was = old and old:IsA("Model") and old:FindFirstChildOfClass("Humanoid")
@@ -808,6 +826,12 @@ return function(host, env, heartbeat, signal)
 			tool.Equipped:fire(if mine then player:GetMouse() else nil)
 		end
 	end
+	method("ContextActionService", "GetCurrentLocalToolIcon", function(cas)
+		local me = cas.Parent and cas.Parent:GetService("Players").LocalPlayer
+		local character = me and me.Character
+		local tool = character and character:FindFirstChildOfClass("Tool")
+		return if tool then tool.TextureId else nil
+	end)
 	method("Humanoid", "UnequipTools", function(h)
 		local character = h.Parent
 		local player = character and playerOf(character)

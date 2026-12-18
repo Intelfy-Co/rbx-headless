@@ -3945,6 +3945,61 @@ fn play_tools_equip_unequip_and_activate() {
 }
 
 #[test]
+fn play_local_tool_events_follow_the_local_character() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local character = p.Character or p.CharacterAdded:Wait()
+        local humanoid = character.Humanoid
+        local sword, flag = Instance.new("Tool"), Instance.new("Tool")
+        sword.Name, sword.TextureId, sword.RequiresHandle = "Sword", "rbxassetid://77", false
+        flag.Name = "Flag"
+        sword.Parent, flag.Parent = p.Backpack, p.Backpack
+        task.wait(0.1)
+        headless.client(p, [[
+            local cas = game:GetService("ContextActionService")
+            _G.log = {}
+            cas.LocalToolEquipped:Connect(function(tool) table.insert(_G.log, "+" .. tool.Name) end)
+            cas.LocalToolUnequipped:Connect(function(tool) table.insert(_G.log, "-" .. tool.Name) end)
+            assert(cas:GetCurrentLocalToolIcon() == nil)
+        ]])
+        humanoid:EquipTool(sword)
+        task.wait(0.1)
+        assert(headless.client(p, [[return game:GetService("ContextActionService"):GetCurrentLocalToolIcon()]]) == "rbxassetid://77")
+        -- A tool that requires a missing handle is still a Tool child of the character.
+        humanoid:UnequipTools()
+        task.wait(0.1)
+        humanoid:EquipTool(flag)
+        task.wait(0.1)
+        humanoid:UnequipTools()
+        task.wait(0.1)
+        -- Other children of the character are not tools.
+        Instance.new("Folder").Parent = character
+        task.wait(0.1)
+        local log = headless.client(p, [[
+            assert(game:GetService("ContextActionService"):GetCurrentLocalToolIcon() == nil)
+            return table.concat(_G.log, " ")
+        ]])
+        assert(log == "+Sword -Sword +Flag -Flag", log)
+        -- The server has no local player.
+        local cas = game:GetService("ContextActionService")
+        cas.LocalToolEquipped:Connect(function() error("fired on the server") end)
+        humanoid:EquipTool(sword)
+        assert(cas:GetCurrentLocalToolIcon() == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_impulses_mass_and_touching_parts() {
     run(
         &[
