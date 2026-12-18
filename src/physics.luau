@@ -2263,6 +2263,60 @@ return function(host, env, world, heartbeat, signal)
 			table.insert(headless.analytics, { method = name, userId = player.UserId, args = table.pack(...) })
 		end)
 	end
+	-- Progression and journey names follow Roblox's documented rules: not empty,
+	-- and no comma, quote or newline. The error text is the simulator's own.
+	local function analyticsName(value, what, optional)
+		if optional and (value == nil or value == "") then
+			return
+		elseif type(value) ~= "string" or value == "" or value:find("[,\"'\n]") then
+			error(`{what} cannot be empty or contain a comma, quote or newline`, 3)
+		end
+	end
+	local function analyticsPlayer(player)
+		if typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error(`invalid argument #1 (Player expected, got {typeof(player)})`, 3)
+		end
+	end
+	local function progression(name, player, path, status, level, levelName, fields)
+		analyticsPlayer(player)
+		analyticsName(path, "progressionPathName")
+		if typeof(status) ~= "EnumItem" or status.EnumType ~= Enum.AnalyticsProgressionType then
+			error("status must be an AnalyticsProgressionType", 3)
+		elseif type(level) ~= "number" or level % 1 ~= 0 then
+			error("level must be an integer", 3)
+		end
+		table.insert(headless.analytics, {
+			method = name,
+			userId = player.UserId,
+			args = table.pack(path, status, level, levelName, fields),
+		})
+	end
+	method("AnalyticsService", "LogProgressionEvent", function(_, player, path, status, level, levelName, fields)
+		progression("LogProgressionEvent", player, path, status, level, levelName, fields)
+	end)
+	for kind, name in {
+		Start = "LogProgressionStartEvent",
+		Complete = "LogProgressionCompleteEvent",
+		Fail = "LogProgressionFailEvent",
+	} do
+		method("AnalyticsService", name, function(_, player, path, level, levelName, fields)
+			progression(name, player, path, Enum.AnalyticsProgressionType[kind], level, levelName, fields)
+		end)
+	end
+	method("AnalyticsService", "LogJourneyEvent", function(_, player, journey, node, session, fields)
+		analyticsPlayer(player)
+		analyticsName(journey, "journeyName")
+		analyticsName(node, "nodeName")
+		if node:sub(1, 2) == "__" then
+			error("nodeName cannot start with __", 2)
+		end
+		analyticsName(session, "journeySessionId", true)
+		table.insert(headless.analytics, {
+			method = "LogJourneyEvent",
+			userId = player.UserId,
+			args = table.pack(journey, node, session, fields),
+		})
+	end)
 	for _, key in { "CharacterAdded", "CharacterRemoving", "CharacterAppearanceLoaded" } do
 		host.property("Player", key, function(o)
 			return event(o, key)
