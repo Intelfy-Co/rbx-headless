@@ -179,6 +179,87 @@ fn kicked_players_leave_and_the_message_is_recorded() {
 }
 
 #[test]
+fn user_lookups_come_from_players_and_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local players = game:GetService("Players")
+        local me = players.Player1
+        local function fails(pattern, f, ...)
+            local ok, err = pcall(f, ...)
+            assert(not ok and tostring(err):find(pattern, 1, true), tostring(err))
+        end
+        headless.users = { [42] = { Name = "River", DisplayName = "Riv" }, [43] = { Name = "Sky" } }
+        -- A list of friend IDs, or the older "userId:friendId" form; either side counts.
+        headless.friends = { [1] = { 42, 99 }, ["43:1"] = true }
+        local start = os.clock()
+        assert(players:GetUserIdFromNameAsync("river") == 42 and os.clock() > start)
+        assert(players:GetUserIdFromNameAsync("PLAYER1") == 1)
+        assert(players:GetNameFromUserIdAsync(42) == "River" and players:GetNameFromUserIdAsync(1) == "Player1")
+        fails("Unknown user", players.GetUserIdFromNameAsync, players, "Nobody")
+        fails("Players:GetNameFromUserIdAsync() failed: Unknown user", players.GetNameFromUserIdAsync, players, 7)
+        fails("Unable to cast string to User", players.GetNameFromUserIdAsync, players, "abc")
+
+        local url, ready = players:GetUserThumbnailAsync(42, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)
+        assert(url == "rbxthumb://type=AvatarHeadShot&id=42&w=420&h=420" and ready)
+        url, ready = players:GetUserThumbnailAsync(7, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size48x48)
+        assert(url == "rbxthumb://type=Avatar&id=0&w=48&h=48" and not ready)
+        fails("Unable to cast string to ThumbnailType", players.GetUserThumbnailAsync, players, 1, "x", Enum.ThumbnailSize.Size48x48)
+
+        local pages = players:GetFriendsAsync(1)
+        assert(pages.ClassName == "FriendPages" and pages.IsFinished)
+        local page = pages:GetCurrentPage()
+        -- 99 is not a user, so it is left out like a deleted account.
+        assert(#page == 2 and page[1].Id == 42 and page[1].Username == "River" and page[1].DisplayName == "Riv")
+        assert(page[2].Id == 43 and page[2].DisplayName == "Sky" and page[1].IsOnline == nil)
+        assert(#Instance.new("FriendPages"):GetCurrentPage() == 0)
+        url = players:GetUserThumbnailAsync(42, Enum.ThumbnailType.HeadShot.Value, Enum.ThumbnailSize.Size48x48.Value)
+        assert(url == "rbxthumb://type=AvatarHeadShot&id=42&w=48&h=48", url)
+        assert(players:GetFriendsAsync(43):GetCurrentPage()[1].Id == 1)
+        fails("No pages to advance to", pages.AdvanceToNextPageAsync, pages)
+        fails("Request Failed because HTTP 400", players.GetFriendsAsync, players, 7)
+        local many = {}
+        for id = 100, 159 do
+            headless.users[id] = { Name = "U" .. id }
+            table.insert(many, id)
+        end
+        headless.friends[42] = many
+        local big = players:GetFriendsAsync(42)
+        assert(not big.IsFinished and #big:GetCurrentPage() == 50 and big:GetCurrentPage()[1].Id == 1)
+        big:AdvanceToNextPageAsync()
+        assert(big.IsFinished and #big:GetCurrentPage() == 11 and big:GetCurrentPage()[11].Id == 159)
+
+        -- The friendship fixture alone decides, even for a friend with no user entry.
+        assert(me:IsFriendsWithAsync(42) and me:IsFriendsWithAsync(43) and me:IsFriendsWithAsync(99))
+        assert(not me:IsFriendsWithAsync(7))
+        assert(me:IsFriendsWith(42))
+        -- Answers are cached per player and user, as in Roblox.
+        headless.friends = {}
+        assert(me:IsFriendsWithAsync(42))
+        local count = 0
+        for _, entry in headless.userLookups do
+            if entry.method == "IsFriendsWithAsync" then
+                count += 1
+            end
+        end
+        assert(count == 4 and headless.userLookups[1].method == "GetUserIdFromNameAsync")
+        headless.friends = { [1] = { 43 } }
+        headless.client(me, [[
+            local players = game:GetService("Players")
+            assert(players:GetNameFromUserIdAsync(43) == "Sky")
+            assert(players.LocalPlayer:IsFriendsWithAsync(43) and not players.LocalPlayer:IsFriendsWithAsync(42))
+        ]])
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_filtering_masks_fixture_words_and_records_requests() {
     run(
         &[
