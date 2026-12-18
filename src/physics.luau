@@ -1738,6 +1738,150 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return false
 	end
+	-- Joints and constraints are active when they and both parts they connect are in
+	-- the same WorldRoot, and they are enabled. Rigid joints connect parts into
+	-- GetConnectedParts' assemblies; nothing else follows them yet.
+	local RIGID = { Weld = true, Snap = true, ManualWeld = true, Motor = true, Motor6D = true, WeldConstraint = true }
+	local function rootOf(o)
+		return o:FindFirstAncestorWhichIsA("WorldRoot")
+	end
+	local function ends(j)
+		if j:IsA("Constraint") then
+			local a, b = j.Attachment0, j.Attachment1
+			return a and a.Parent, b and b.Parent
+		end
+		return j.Part0, j.Part1
+	end
+	local function joints(p, accept)
+		local root = rootOf(p)
+		local list = {}
+		if not root then
+			return list
+		end
+		for _, j in root:GetDescendants() do
+			if accept(j) and j.Enabled then
+				local a, b = ends(j)
+				if
+					(a == p or b == p)
+					and a
+					and b
+					and isPart(a)
+					and isPart(b)
+					and rootOf(a) == root
+					and rootOf(b) == root
+				then
+					table.insert(list, j)
+				end
+			end
+		end
+		return list
+	end
+	local function joint(j)
+		return j:IsA("JointInstance") or j:IsA("WeldConstraint") or j:IsA("Constraint")
+	end
+	local function rigid(j)
+		return RIGID[j.ClassName] == true
+	end
+	method("BasePart", "GetJoints", function(p)
+		return joints(p, joint)
+	end)
+	method("BasePart", "GetNoCollisionConstraints", function(p)
+		return joints(p, function(j)
+			return j.ClassName == "NoCollisionConstraint"
+		end)
+	end)
+	local function linked(p)
+		local list = {}
+		for _, j in joints(p, rigid) do
+			local a, b = ends(j)
+			table.insert(list, if a == p then b else a)
+		end
+		return list
+	end
+	-- The part itself comes first. Recursively, the parts of a character count as
+	-- rigidly joined, as they are for GetRootPart; outside a WorldRoot there is no
+	-- assembly, so the list is empty.
+	method("BasePart", "GetConnectedParts", function(p, recursive)
+		local list, seen = { p }, { [p] = true }
+		local function add(other)
+			if not seen[other] then
+				seen[other] = true
+				table.insert(list, other)
+			end
+		end
+		if not recursive then
+			for _, other in linked(p) do
+				add(other)
+			end
+			return list
+		elseif not rootOf(p) then
+			return {}
+		end
+		local _, own = assembly(p)
+		for _, other in own do
+			add(other)
+		end
+		local i = 1
+		while list[i] do
+			for _, other in linked(list[i]) do
+				add(other)
+			end
+			i += 1
+		end
+		return list
+	end)
+	method("Attachment", "GetConstraints", function(a)
+		local root = rootOf(a)
+		local list = {}
+		for _, c in if root then root:GetDescendants() else {} do
+			if c:IsA("Constraint") and (c.Attachment0 == a or c.Attachment1 == a) then
+				table.insert(list, c)
+			end
+		end
+		return list
+	end)
+	method("BasePart", "GetClosestPointOnSurface", function(p, position)
+		if typeof(position) ~= "Vector3" then
+			error(`Unable to cast {typeof(position)} to Vector3`, 2)
+		end
+		return host.closestPoint(p.CFrame, p.Size, shape(p), position)
+	end)
+	local FACES = {
+		Right = Vector3.xAxis,
+		Left = -Vector3.xAxis,
+		Top = Vector3.yAxis,
+		Bottom = -Vector3.yAxis,
+		Back = Vector3.zAxis,
+		Front = -Vector3.zAxis,
+	}
+	-- Resize moves one face by a whole number of studs, rounded half away from zero,
+	-- keeping the opposite face in place; a ball grows on every axis. Sizes stay
+	-- between 0.001 and 2048 studs, as in Roblox, while the part still moves by half the
+	-- change. A change of 0 does nothing and returns false.
+	method("BasePart", "Resize", function(p, normal, delta)
+		if typeof(normal) ~= "EnumItem" or normal.EnumType ~= Enum.NormalId then
+			normal = Enum.NormalId:FromValue(tonumber(normal) or -1)
+				or error(`Unable to cast {typeof(normal)} to NormalId`, 2)
+		end
+		if type(delta) ~= "number" then
+			error(`Unable to cast {typeof(delta)} to int`, 2)
+		end
+		delta = if delta < 0 then -math.floor(-delta + 0.5) else math.floor(delta + 0.5)
+		if delta == 0 then
+			return false
+		end
+		local face = FACES[normal.Name]
+		local axis = face:Abs()
+		local shift = face * delta / 2
+		if p.ClassName == "Part" and p.Shape == Enum.PartType.Ball then
+			local sign = face.X + face.Y + face.Z
+			axis, shift = Vector3.one, Vector3.one * sign * delta / 2
+		end
+		local size = p.Size + axis * delta
+		p.Size = size:Max(Vector3.one * 0.001):Min(Vector3.one * 2048)
+		p.CFrame = p.CFrame * CFrame.new(shift)
+		return true
+	end)
 	method("BasePart", "GetMass", function(p)
 		return p.Mass
 	end)
