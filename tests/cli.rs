@@ -1180,6 +1180,45 @@ fn http_requests_go_through_the_fixture() {
 }
 
 #[test]
+fn secrets_reach_http_fixtures_without_showing_their_value() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local http = game:GetService("HttpService")
+        headless.secrets = { api = "k3y" }
+        local seen = {}
+        headless.http = function(method, url, body, headers)
+            table.insert(seen, { url = url, auth = headers and headers.Authorization })
+            return "ok"
+        end
+        local secret = http:GetSecret("api")
+        assert(typeof(secret) == "Secret" and tostring(secret) == "Secret" and not string.find(tostring(secret:AddSuffix("x")), "k3y"))
+        assert(not pcall(function() return secret .. "x" end) and not pcall(http.JSONEncode, http, { secret }))
+        assert(not pcall(function() return secret.Value end) and not pcall(function() secret.x = 1 end))
+        local ok, err = pcall(http.GetSecret, http, "missing")
+        assert(not ok and string.find(err, "Can't find secret with given key"), err)
+        local header = secret:AddPrefix("Bearer ")
+        assert(http:RequestAsync({ Url = "https://api.example.com/v1", Headers = { Authorization = header } }).Body == "ok")
+        assert(seen[1].url == "https://api.example.com/v1" and seen[1].auth == "Bearer k3y")
+        local url = secret:addPrefix("https://maps.example.com/?key="):addSuffix("&q=1")
+        http:GetAsync(url)
+        http:PostAsync(secret:AddPrefix("https://example.com/"), "{}", Enum.HttpContentType.ApplicationJson, false, { Authorization = secret })
+        assert(seen[2].url == "https://maps.example.com/?key=k3y&q=1" and seen[3].url == "https://example.com/k3y" and seen[3].auth == "k3y")
+        assert(headless.httpRequests[2].url == seen[2].url)
+        assert(not pcall(http.RequestAsync, http, { Url = secret }), "the revealed URL must still be http")
+        assert(headless.client(game.Players.Player1, [[
+            local http = game:GetService("HttpService")
+            return not pcall(http.GetSecret, http, "api")
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn remote_events_wait_for_a_listener() {
     run(
         &[

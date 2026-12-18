@@ -1315,9 +1315,62 @@ return function(host, env, world, heartbeat, signal)
 		[503] = "Service Unavailable",
 		[504] = "Gateway Timeout",
 	}
+	-- A Secret hides its value from scripts. HTTP methods take one as the URL or
+	-- a header value and give the fixture the value itself.
+	local secretMethods = {}
+	local makeSecret, secretOf = host.datatype("Secret", {
+		index = function(_, key)
+			return secretMethods[key] or error(`{tostring(key)} is not a valid member of Secret`, 0)
+		end,
+		eq = function(a, b)
+			return rawequal(a, b)
+		end,
+		tostring = function()
+			return "Secret"
+		end,
+	})
+	local function join(name, before)
+		return function(secret, text)
+			local state = secretOf(secret)
+			if not state then
+				error(`Expected ':' not '.' calling member function {name}`, 2)
+			elseif type(text) ~= "string" and type(text) ~= "number" then
+				error(`Unable to cast {typeof(text)} to string`, 2)
+			end
+			text = tostring(text)
+			return makeSecret({ value = if before then text .. state.value else state.value .. text })
+		end
+	end
+	secretMethods.AddPrefix, secretMethods.addPrefix = join("AddPrefix", true), join("addPrefix", true)
+	secretMethods.AddSuffix, secretMethods.addSuffix = join("AddSuffix", false), join("addSuffix", false)
+	local function reveal(v)
+		local state = secretOf(v)
+		return if state then state.value else v
+	end
+	-- Secrets come from headless.secrets, keyed by name, on the server only.
+	method("HttpService", "GetSecret", function(service, key)
+		if service.Parent ~= game then
+			error("GetSecret can only be called from the server", 2)
+		elseif type(key) ~= "string" then
+			error(`Unable to cast {typeof(key)} to string`, 2)
+		end
+		local value = (headless.secrets or {})[key]
+		if type(value) ~= "string" then
+			error("Can't find secret with given key", 2)
+		end
+		return makeSecret({ value = value })
+	end)
 	local function request(service, verb, url, body, headers)
 		if service.Parent ~= game then
 			error("Http requests can only be executed by game server", 3)
+		end
+		url = reveal(url)
+		if headers then
+			local plain = {}
+			for k, v in headers do
+				plain[k] = reveal(v)
+			end
+			headers = plain
 		end
 		if not headless.http then
 			host.limit("missingHttpFixture")
@@ -1403,9 +1456,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if o.Url == nil then
 			error("Invalid request options", 2)
-		elseif type(o.Url) ~= "string" then
+		elseif type(reveal(o.Url)) ~= "string" then
 			error("Invalid URL type, URL should be a string or secret.", 2)
-		elseif not o.Url:lower():match("^https?://") then
+		elseif not reveal(o.Url):lower():match("^https?://") then
 			error("URL must be http", 2)
 		end
 		local verb = o.Method or "GET"

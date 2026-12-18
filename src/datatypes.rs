@@ -102,7 +102,8 @@ kinds!(
     PathWaypoint,
     RaycastParams,
     OverlapParams,
-    TweenInfo
+    TweenInfo,
+    Secret
 );
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
