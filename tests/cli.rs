@@ -3780,6 +3780,81 @@ fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
 }
 
 #[test]
+fn smooth_damp_and_camera_framing_match_roblox() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local ts = game:GetService("TweenService")
+        local function near(a, b, eps)
+            return math.abs(a - b) < (eps or 1e-4)
+        end
+        -- Values Roblox returns for the same calls.
+        local v, vel = ts:SmoothDamp(0, 10, 0, 1, nil, 0.1)
+        assert(near(v, 0.172634) and near(vel, 3.275789), `{v} {vel}`)
+        local v2, vel2 = ts:SmoothDamp(Vector3.zero, Vector3.new(10, 0, 0), Vector3.zero, 1, 2, 0.1)
+        assert(near(v2.X, 0.034527) and near(vel2.X, 0.655158))
+        local a, b = ts:SmoothDamp(Vector2.zero, Vector2.new(10, 0), Vector2.zero, 1, nil, 0.1)
+        assert(typeof(a) == "Vector2" and near(a.X, 0.172634) and near(b.X, 3.275789))
+        assert(near(ts:SmoothDamp(0, 10, 0, 1, -1, 0.1), 0.017263))
+        assert(select(1, ts:SmoothDamp(9.99, 10, 100, 1, nil, 0.1)) == 10 and select(2, ts:SmoothDamp(9.99, 10, 100, 1, nil, 0.1)) == 0)
+        assert(select(1, ts:SmoothDamp(0, 10, 0, 0, nil, 0.1)) == 10)
+        assert(select(1, ts:SmoothDamp(3, 10, 0, 1, nil, 0)) == 3)
+        assert(near(ts:SmoothDamp(0, 10, 0, 1), 10 - 10.33333 * 0.967216, 1e-3))
+        local zero = CFrame.new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        local c, cv = ts:SmoothDamp(CFrame.identity, CFrame.new(10, 0, 0) * CFrame.Angles(0, math.pi / 2, 0), CFrame.identity, 1, nil, 0.1)
+        local axis, angle = c:ToAxisAngle()
+        assert(near(c.X, 0.172634) and near(angle, 0.078548) and near(axis.X, 0.666166) and near(axis.Y, 0.335328) and near(axis.Z, 0.666166), `{axis} {angle}`)
+        local comps = { cv:GetComponents() }
+        assert(near(comps[1], 3.275789) and near(comps[4], 0.655158) and near(comps[5], 0.514560) and comps[8] == 1 and comps[12] == 1)
+        local _, turn = ts:SmoothDamp(CFrame.Angles(0, math.pi / 2, 0), CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(math.pi / 2, 0, 0), zero, 1, nil, 0.1)
+        assert(near(select(6, turn:GetComponents()), -0.514560))
+        local _, capped = ts:SmoothDamp(CFrame.identity, CFrame.new(10, 0, 0) * CFrame.Angles(0, math.pi / 2, 0), zero, 1, 0.5, 0.1)
+        assert(near(capped.X, 0.163790) and near(select(5, capped:GetComponents()), 0.163790))
+        local done, rest = ts:SmoothDamp(CFrame.new(1, 2, 3), CFrame.new(5, 5, 5), CFrame.identity, 0, nil, 0.1)
+        assert(done == CFrame.new(5, 5, 5) and select(12, rest:GetComponents()) == 0)
+        local cur, speed = CFrame.identity, zero
+        for _ = 1, 100 do
+            cur, speed = ts:SmoothDamp(cur, CFrame.new(1, 2, 3) * CFrame.Angles(0, 1, 0), speed, 0.5, nil, 0.1)
+        end
+        assert((cur.Position - Vector3.new(1, 2, 3)).Magnitude < 1e-3 and near(select(2, cur:ToAxisAngle()), 1, 1e-3))
+        assert(select(2, pcall(ts.SmoothDamp, ts, "a", "b", 0, 1)) == "Unsupported type (string) for argument #1 in TweenService.SmoothDamp. SmoothDamp supports number, Vector2, Vector3, and CFrame.")
+        assert(select(2, pcall(ts.SmoothDamp, ts, 0, Vector3.zero, 0, 1)) == "Unable to cast Vector3 to float")
+        -- ZoomToExtents frames the box's bounding sphere, as Roblox does.
+        local cam = workspace.CurrentCamera
+        cam.CFrame = CFrame.lookAt(Vector3.new(10, 10, 10), Vector3.zero)
+        cam:ZoomToExtents(CFrame.new(5, 0, 0), Vector3.new(10, 2, 2))
+        assert((cam.CFrame.Position - Vector3.new(10.230339, 5.230339, 5.230339)).Magnitude < 1e-3, tostring(cam.CFrame.Position))
+        assert(cam.Focus == CFrame.new(5, 0, 0))
+        cam:ZoomToExtents(CFrame.new(5, 0, 0) * CFrame.Angles(0, 1, 0), Vector3.new(10, 2, 2))
+        assert((cam.CFrame.Position - Vector3.new(11.047269, 6.047269, 6.047269)).Magnitude < 1e-3)
+        cam.FieldOfView = 30
+        cam:ZoomToExtents(CFrame.new(5, 0, 0), Vector3.zero)
+        assert(near((cam.CFrame.Position - Vector3.new(5, 0, 0)).Magnitude, 0.5 / math.sin(math.rad(15)), 1e-3))
+        -- Interpolate needs a Scriptable camera and fires InterpolationFinished at the end.
+        assert(not pcall(cam.Interpolate, cam, CFrame.new(), CFrame.new(), 1))
+        cam.CameraType = Enum.CameraType.Scriptable
+        local finished = 0
+        cam.InterpolationFinished:Connect(function() finished += 1 end)
+        cam:Interpolate(CFrame.new(0, 10, 100), CFrame.new(0, 0, 100), 5)
+        task.wait(1)
+        cam:Interpolate(CFrame.new(0, 10, 50), CFrame.new(0, 0, 50), 2)
+        task.wait(1)
+        assert(finished == 0)
+        local mid = cam.CFrame.Position
+        task.wait(1.1)
+        assert(finished == 1 and (cam.CFrame.Position - Vector3.new(0, 10, 50)).Magnitude < 1e-3 and cam.Focus.Position == Vector3.new(0, 0, 50))
+        assert((cam.CFrame.LookVector - Vector3.new(0, -1, 0)).Magnitude < 1e-3)
+        task.wait(5)
+        assert(finished == 1 and mid.Y < 10)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn tweens_repeat_and_reverse_from_tween_info() {
     run(
         &[

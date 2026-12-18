@@ -2793,6 +2793,81 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return eased(math.clamp(alpha, 0, 1), style, direction)
 	end)
+	-- SmoothDamp is Unity's critically damped spring approximation, which Roblox uses.
+	-- A CFrame damps its position, and its rotation as the world-space rotation vector
+	-- from current to target; the velocity CFrame holds the linear velocity in its
+	-- position and the angular velocity in its first matrix row, keeping the rest.
+	local SMOOTHED = { number = "float", Vector2 = "Vector2", Vector3 = "Vector3", CFrame = "CFrame" }
+	local function spring(current, target, velocity, smoothTime, maxSpeed, dt)
+		local scalar = type(current) == "number"
+		local function size(v)
+			return if scalar then math.abs(v) else v.Magnitude
+		end
+		local omega = 2 / smoothTime
+		local x = omega * dt
+		local exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x)
+		local original = target
+		local change = current - target
+		local maxChange = math.abs(maxSpeed * smoothTime)
+		local length = size(change)
+		if length > maxChange then
+			change = change / length * maxChange
+		end
+		target = current - change
+		local temp = (velocity + change * omega) * dt
+		velocity = (velocity - temp * omega) * exp
+		local out = target + (change + temp) * exp
+		local a, b = original - current, out - original
+		if (if scalar then a * b else a:Dot(b)) > 0 then
+			return original, original - original
+		end
+		return out, velocity
+	end
+	method("TweenService", "SmoothDamp", function(_, current, target, velocity, smoothTime, maxSpeed, dt)
+		local kind = typeof(current)
+		if not SMOOTHED[kind] then
+			error(
+				`Unsupported type ({kind}) for argument #1 in TweenService.SmoothDamp. SmoothDamp supports number, Vector2, Vector3, and CFrame.`,
+				2
+			)
+		elseif typeof(target) ~= kind then
+			error(`Unable to cast {typeof(target)} to {SMOOTHED[kind]}`, 2)
+		elseif type(smoothTime) ~= "number" then
+			error(`Unable to cast {typeof(smoothTime)} to float`, 2)
+		end
+		local cframe = kind == "CFrame"
+		local none = if kind == "number"
+			then 0
+			elseif kind == "Vector2" then Vector2.zero
+			elseif kind == "Vector3" then Vector3.zero
+			else CFrame.new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		if typeof(velocity) ~= kind then
+			velocity = if cframe then CFrame.identity else none
+		end
+		if smoothTime <= 0 then
+			return target, none
+		end
+		maxSpeed = if type(maxSpeed) == "number" then maxSpeed else math.huge
+		dt = if type(dt) == "number" then dt else 1 / 60
+		if not cframe then
+			return spring(current, target, velocity, smoothTime, maxSpeed, dt)
+		end
+		local position, linear = spring(current.Position, target.Position, velocity.Position, smoothTime, maxSpeed, dt)
+		local axis, angle = (target.Rotation * current.Rotation:Inverse()):ToAxisAngle()
+		angle %= 2 * math.pi
+		if angle > math.pi then
+			axis, angle = -axis, 2 * math.pi - angle
+		end
+		local turn = if angle > 1e-7 then axis * angle else Vector3.zero
+		local _, _, _, w1, w2, w3, r10, r11, r12, r20, r21, r22 = velocity:GetComponents()
+		local reached, angular = spring(Vector3.zero, turn, Vector3.new(w1, w2, w3), smoothTime, maxSpeed, dt)
+		local rest = reached - turn
+		local rotation = if rest.Magnitude > 0
+			then CFrame.fromAxisAngle(rest.Unit, rest.Magnitude) * target.Rotation
+			else target.Rotation
+		local l, w = linear, angular
+		return CFrame.new(position) * rotation, CFrame.new(l.X, l.Y, l.Z, w.X, w.Y, w.Z, r10, r11, r12, r20, r21, r22)
+	end)
 	-- A Tween is an instance whose playback lives here. Its PlaybackState goes from
 	-- Begin to Delayed while DelayTime runs, then Playing, and ends Completed or
 	-- Cancelled; Pause holds its progress. Playing a tween cancels the other active
