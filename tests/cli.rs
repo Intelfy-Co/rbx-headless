@@ -5094,6 +5094,105 @@ fn character_accessories_limbs_moves_and_touches() {
 }
 
 #[test]
+fn characters_load_with_avatars_descriptions_and_avatar_rules() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        local p = Players:GetPlayers()[1]
+        local green = Color3.new(0, 1, 0)
+        headless.avatars = { [p.UserId] = { HeadColor = green, HatAccessory = "11,12", Shirt = 7, HeightScale = 1.05 } }
+        headless.outfits = { [99] = { TorsoColor = Color3.new(0, 0, 1) } }
+        -- Characters load with the player's avatar, cached until cleared.
+        p:LoadCharacterAsync()
+        assert(p.Character.Head.Color == green)
+        headless.avatars[p.UserId].HeadColor = Color3.new(1, 0, 0)
+        p:LoadCharacterAsync()
+        assert(p.Character.Head.Color == green)
+        p:ClearCachedAvatarAppearance()
+        p:LoadCharacterAsync()
+        assert(p.Character.Head.Color == Color3.new(1, 0, 0))
+        -- Loading with a description uses that description.
+        local outfit = Players:GetHumanoidDescriptionFromOutfitIdAsync(99)
+        assert(outfit.TorsoColor == Color3.new(0, 0, 1))
+        assert(not pcall(Players.GetHumanoidDescriptionFromOutfitIdAsync, Players, 5))
+        local added = 0
+        p.CharacterAppearanceLoaded:Connect(function() added += 1 end)
+        local before = os.clock()
+        p:LoadCharacterWithHumanoidDescriptionAsync(outfit)
+        assert(os.clock() > before and added == 1)
+        assert(p.Character.UpperTorso.Color == Color3.new(0, 0, 1))
+        assert(p.Character.Humanoid:GetAppliedDescription().TorsoColor == Color3.new(0, 0, 1))
+        assert(not pcall(p.LoadCharacterWithHumanoidDescriptionAsync, p, workspace))
+        -- A description that uses avatar settings must carry valid rules.
+        local rules = Instance.new("AvatarRules")
+        rules.Parent = outfit
+        outfit.UseAvatarSettings = true
+        local ok, err = pcall(p.LoadCharacterWithHumanoidDescriptionAsync, p, outfit)
+        assert(not ok and err:find("no rules category"), err)
+        -- Avatar rules from an instance or a table.
+        Instance.new("AvatarCollisionRules").Parent = rules
+        p:LoadCharacterWithAvatarRulesAsync(rules)
+        assert(added == 2 and p.Character.Head.Color == Color3.new(1, 0, 0))
+        p:LoadCharacterWithAvatarRulesAsync({
+            AvatarRules = {
+                AvatarBodyRules = { ScaleMode = "CustomScale", CustomWorldHeight = NumberRange.new(5, 6) },
+                AvatarCollisionRules = { CollisionMode = 1 },
+            },
+        })
+        Instance.new("AvatarCollisionRules").Parent = rules
+        ok, err = pcall(p.LoadCharacterWithAvatarRulesAsync, p, rules)
+        assert(not ok and err:find("more than one AvatarCollisionRules"), err)
+        ok, err = pcall(p.LoadCharacterWithAvatarRulesAsync, p, {
+            AvatarRules = { AvatarBodyRules = { Nope = 1, ScaleMode = "Huge" }, Lighting = {} },
+        })
+        assert(not ok and err:find("Nope is not a property of AvatarBodyRules") and err:find("Huge is not a valid AvatarBodyRules.ScaleMode")
+            and err:find("Lighting is not an avatar rules category"), err)
+        assert(not pcall(p.LoadCharacterWithAvatarRulesAsync, p))
+        assert(added == 3)
+        local humanoid = p.Character.Humanoid
+        humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = {} } })
+        humanoid:ApplyAvatarRulesAsync()
+        assert(not pcall(humanoid.ApplyAvatarRulesAsync, humanoid, { AvatarRules = {} }))
+        p.Character.HumanoidRootPart:Destroy()
+        assert(not pcall(humanoid.ApplyAvatarRulesAsync, humanoid))
+        -- A client may only apply rules to a Humanoid it created, and only the server loads characters.
+        p:LoadCharacterAsync()
+        task.wait()
+        assert(headless.client(p, [[
+            local me = game.Players.LocalPlayer
+            local own = game.Players:CreateHumanoidModelFromDescriptionAsync(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+            own.Humanoid:ApplyAvatarRulesAsync()
+            return not pcall(me.Character.Humanoid.ApplyAvatarRulesAsync, me.Character.Humanoid)
+                and not pcall(me.LoadCharacterWithAvatarRulesAsync, me, { AvatarRules = { AvatarBodyRules = {} } })
+        ]]))
+        -- Clearing the appearance removes accessories, clothing and body colors only.
+        local character = p.Character
+        for _, class in { "Accessory", "Shirt", "Pants", "ShirtGraphic", "BodyColors", "Folder" } do
+            Instance.new(class).Parent = character
+        end
+        p:ClearCharacterAppearance()
+        assert(#character:GetChildren() == 18 and character:FindFirstChild("Folder") and character:FindFirstChild("Head"), #character:GetChildren())
+        -- Models and appearance info from a user's avatar.
+        local model = Players:CreateHumanoidModelFromUserIdAsync(p.UserId)
+        assert(model.Head.Color == Color3.new(1, 0, 0) and model.Humanoid:GetAppliedDescription().Shirt == 7)
+        local info = Players:GetCharacterAppearanceInfoAsync(p.UserId)
+        assert(info.playerAvatarType == "R15" and math.abs(info.scales.height - 1.05) < 1e-6 and info.bodyColors.headColorId == 1004)
+        assert(#info.assets == 3 and info.assets[1].id == 11 and info.assets[2].assetType.name == "Hat" and info.assets[3].assetType.id == 11)
+        headless.appearanceInfo = { [5] = { playerAvatarType = "R6", assets = {} } }
+        local fixture = Players:GetCharacterAppearanceInfoAsync(5)
+        fixture.assets[1] = 1
+        assert(Players:GetCharacterAppearanceInfoAsync(5).playerAvatarType == "R6" and #headless.appearanceInfo[5].assets == 0)
+        assert(table.find(headless.avatarLookups, p.UserId))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
     run(
         &[
