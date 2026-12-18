@@ -1916,6 +1916,36 @@ return function(host, env, world, heartbeat, signal)
 		local _, list = assembly(p)
 		return grounded(list)
 	end)
+	-- Physics steps once per 60 Hz frame of the virtual clock and is never throttled.
+	-- Awake parts are the unanchored parts of characters, which their Humanoid keeps
+	-- active, and of loose assemblies that are moving; nothing else is under physics.
+	method("Workspace", "GetRealPhysicsFPS", function()
+		return 60
+	end)
+	method("Workspace", "GetPhysicsThrottling", function()
+		return 100
+	end)
+	method("Workspace", "PGSIsEnabled", function()
+		return true
+	end)
+	method("Workspace", "GetNumAwakeParts", function(ws)
+		local count, awake = 0, {}
+		for _, p in ws:GetDescendants() do
+			if not isPart(p) or p.Anchored then
+				continue
+			end
+			local root, list = assembly(p)
+			if awake[root] == nil then
+				local character = #list > 1 or root.Parent:FindFirstChildOfClass("Humanoid") ~= nil
+				local moving = root.AssemblyLinearVelocity.Magnitude > 0 or root.AssemblyAngularVelocity.Magnitude > 0
+				awake[root] = not grounded(list) and (character or moving)
+			end
+			if awake[root] then
+				count += 1
+			end
+		end
+		return count
+	end)
 	-- A client moves only assemblies it owns: its character, or parts given to its
 	-- player with SetNetworkOwner. Its impulse on any other part does nothing.
 	local function simulated(p)

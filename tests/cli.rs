@@ -4394,6 +4394,42 @@ fn play_local_tool_events_follow_the_local_character() {
 }
 
 #[test]
+fn workspace_physics_stats_count_awake_parts() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        assert(workspace:GetRealPhysicsFPS() == 60 and workspace:GetPhysicsThrottling() == 100 and workspace:PGSIsEnabled())
+        assert(workspace:GetNumAwakeParts() == 0)
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Parent = true, Vector3.new(50, 1, 50), workspace
+        -- A loose part at rest sleeps until something moves it.
+        local loose = Instance.new("Part")
+        loose.Position, loose.Parent = Vector3.new(0, 5, 0), workspace
+        assert(workspace:GetNumAwakeParts() == 0)
+        loose:ApplyImpulse(Vector3.new(0, 0, loose:GetMass()))
+        assert(workspace:GetNumAwakeParts() == 1)
+        floor:ApplyImpulse(Vector3.new(0, 0, 100))
+        assert(workspace:GetNumAwakeParts() == 1)
+        -- A character's Humanoid keeps its parts awake.
+        p:LoadCharacter()
+        local n = 0
+        for _, part in p.Character:GetChildren() do
+            if part:IsA("BasePart") and not part.Anchored then n += 1 end
+        end
+        assert(n > 1 and workspace:GetNumAwakeParts() == n + 1, workspace:GetNumAwakeParts())
+        p.Character.HumanoidRootPart.Anchored = true
+        assert(workspace:GetNumAwakeParts() == 1)
+        assert(headless.client(p, [[return workspace:GetRealPhysicsFPS() == 60]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_impulses_mass_and_touching_parts() {
     run(
         &[
