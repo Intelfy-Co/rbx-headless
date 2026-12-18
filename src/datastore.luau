@@ -1,5 +1,5 @@
 -- Every worker owns a private store and an independent fault generator.
-return function(host, headless, clock, sleep, cancel, signal)
+return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	local stores, requests = {}, {}
 	local cfg = { errorRate = 0, latencyMs = 0, outage = 0, budget = 0 }
 	local untilTime = 0
@@ -32,7 +32,20 @@ return function(host, headless, clock, sleep, cancel, signal)
 	function api.failNext(operation, count)
 		assert(
 			table.find(
-				{ "GetAsync", "SetAsync", "UpdateAsync", "RemoveAsync", "IncrementAsync", "GetSortedAsync" },
+				{
+					"GetAsync",
+					"SetAsync",
+					"UpdateAsync",
+					"RemoveAsync",
+					"IncrementAsync",
+					"GetSortedAsync",
+					"GetVersionAsync",
+					"GetVersionAtTimeAsync",
+					"ListVersionsAsync",
+					"ListKeysAsync",
+					"ListDataStoresAsync",
+					"BatchGetAsync",
+				},
 				operation
 			),
 			"Unknown operation"
@@ -56,16 +69,20 @@ return function(host, headless, clock, sleep, cancel, signal)
 		end
 		return math.max(0, cfg.budget - #requests)
 	end
-	local function request(op)
+	-- A request takes `units` budget slots, one unless given.
+	local function request(op, units)
+		units = units or 1
 		stats.attempts += 1
 		local reason
 		if clock() < untilTime then
 			reason = "outage"
-		elseif remaining() == 0 then
+		elseif remaining() < units then
 			reason = "throttled"
 		else
 			if cfg.budget > 0 then
-				table.insert(requests, clock())
+				for _ = 1, units do
+					table.insert(requests, clock())
+				end
 			end
 			state = state * 48271 % 2147483647
 			if (planned[op] or 0) > 0 then
@@ -186,6 +203,293 @@ return function(host, headless, clock, sleep, cancel, signal)
 		assert(type(features) == "table", "SetExperimentalFeatures expects a table")
 		experimentalFeatures[self] = copy(features)
 	end)
+	-- Standard stores keep every version of a key, with the time it was written in
+	-- Unix milliseconds on the virtual clock, its UserIds and its metadata. A removed
+	-- key gets a deleted version. Version identifiers are opaque and sort in the
+	-- order they were written.
+	local function nowMs()
+		return math.floor(serverTime() * 1000)
+	end
+	local versionCount = 0
+	local function versionId(ms)
+		versionCount += 1
+		return string.format("%016X.%010d.%016X.01", ms, versionCount, ms)
+	end
+	local function userIdList(ids)
+		if ids == nil then
+			return {}
+		elseif type(ids) ~= "table" then
+			error("UserIds must be an array of numbers", 3)
+		end
+		local out = {}
+		for i, id in ipairs(ids) do
+			if type(id) ~= "number" then
+				error("UserIds must be an array of numbers", 3)
+			end
+			out[i] = id
+		end
+		return out
+	end
+	local optionMetadata = {}
+	for _, class in { "DataStoreSetOptions", "DataStoreIncrementOptions" } do
+		host.method(class, "SetMetadata", function(self, attributes)
+			if type(attributes) ~= "table" then
+				error("Argument 1 missing or nil", 2)
+			end
+			optionMetadata[self] = serialize(attributes)
+		end)
+		host.method(class, "GetMetadata", function(self)
+			return copy(optionMetadata[self] or {})
+		end)
+	end
+	local function metadataOf(options, class)
+		if options == nil then
+			return {}
+		elseif typeof(options) ~= "Instance" or not options:IsA(class) then
+			error(`Options must be a {class}`, 3)
+		end
+		return copy(optionMetadata[options] or {})
+	end
+	local function keyInfo(entry, v)
+		local info = { Version = v.id, CreatedTime = entry.created, UpdatedTime = v.ms }
+		function info:GetUserIds()
+			return table.clone(v.userIds)
+		end
+		function info:GetMetadata()
+			return copy(v.metadata)
+		end
+		return info
+	end
+	-- Page sizes of 0 or nil take the default; others must be positive integers.
+	local function pageSize(size, default)
+		if size == nil or size == 0 then
+			return default
+		elseif type(size) ~= "number" or size % 1 ~= 0 or size < 0 then
+			error("106: PageSize must be within a predefined range.", 3)
+		end
+		return size
+	end
+	-- Pages over a list taken when the listing ran. Each further page is another
+	-- request of `op`. Cursor names where the next page starts, or is empty.
+	local function listing(op, list, size, cursorOf)
+		local first = 1
+		local pages = {}
+		local function update()
+			pages.IsFinished = first + size > #list
+			if cursorOf then
+				pages.Cursor = if pages.IsFinished then "" else cursorOf(list[first + size])
+			end
+		end
+		update()
+		function pages:GetCurrentPage()
+			local page = {}
+			for i = first, math.min(first + size - 1, #list) do
+				table.insert(page, table.clone(list[i]))
+			end
+			return page
+		end
+		function pages:AdvanceToNextPageAsync()
+			if pages.IsFinished then
+				error("No pages to advance to.", 2)
+			end
+			request(op)
+			first += size
+			update()
+			stats.succeeded += 1
+		end
+		return pages
+	end
+	local named = {}
+	local function standardStore(record)
+		local entries, store = {}, {}
+		local function latest(k)
+			local entry = entries[k]
+			local v = entry and entry.versions[#entry.versions]
+			return entry, if v and not v.deleted then v else nil
+		end
+		local function write(k, value, userIds, metadata)
+			local ms = nowMs()
+			local entry = entries[k]
+			if not entry then
+				entry = { created = ms, versions = {} }
+				entries[k] = entry
+			end
+			local v = {
+				id = versionId(ms),
+				value = value,
+				ms = ms,
+				deleted = value == nil,
+				userIds = userIds or {},
+				metadata = metadata or {},
+			}
+			table.insert(entry.versions, v)
+			if record then
+				record.created = record.created or ms
+				record.updated = ms
+			end
+			return entry, v
+		end
+		function store:GetAsync(k)
+			k = key(k)
+			request("GetAsync")
+			stats.succeeded += 1
+			local entry, v = latest(k)
+			if not v then
+				return nil, nil
+			end
+			return copy(v.value), keyInfo(entry, v)
+		end
+		function store:SetAsync(k, v, userIds, options)
+			k = key(k)
+			if v == nil then
+				error("Argument 2 missing or nil", 2)
+			end
+			local snapshot = serialize(v)
+			local ids = userIdList(userIds)
+			local metadata = metadataOf(options, "DataStoreSetOptions")
+			request("SetAsync")
+			local _, version = write(k, snapshot, ids, metadata)
+			stats.succeeded += 1
+			return version.id
+		end
+		function store:RemoveAsync(k)
+			k = key(k)
+			request("RemoveAsync")
+			stats.succeeded += 1
+			local entry, v = latest(k)
+			if not v then
+				return nil, nil
+			end
+			write(k, nil)
+			return copy(v.value), keyInfo(entry, v)
+		end
+		-- The transform gets the value and its DataStoreKeyInfo, and may return
+		-- UserIds and metadata after the new value.
+		function store:UpdateAsync(k, fn)
+			k = key(k)
+			request("UpdateAsync")
+			local entry, current = latest(k)
+			-- A yielding transform could otherwise overwrite a concurrent update.
+			local co = coroutine.create(fn)
+			local ok, value, ids, metadata = coroutine.resume(
+				co,
+				if current then copy(current.value) else nil,
+				if current then keyInfo(entry, current) else nil
+			)
+			if not ok then
+				error(value, 2)
+			end
+			if coroutine.status(co) ~= "dead" then
+				cancel(co)
+				error("UpdateAsync transform cannot yield", 2)
+			end
+			stats.succeeded += 1
+			if value == nil then
+				return nil, nil
+			end
+			-- Return what was stored, as a later GetAsync would, not the transform's table.
+			local stored = serialize(value)
+			local written, v = write(k, stored, userIdList(ids), if metadata == nil then {} else serialize(metadata))
+			return copy(stored), keyInfo(written, v)
+		end
+		function store:IncrementAsync(k, delta, userIds, options)
+			k = key(k)
+			local ids = userIdList(userIds)
+			local metadata = metadataOf(options, "DataStoreIncrementOptions")
+			request("IncrementAsync")
+			local _, v = latest(k)
+			local value = (if v then v.value else 0) + (delta or 1)
+			write(k, value, ids, metadata)
+			stats.succeeded += 1
+			return value
+		end
+		function store:BatchGetAsync()
+			error("BatchGetAsync is only supported on OrderedDataStore", 2)
+		end
+		function store:GetVersionAsync(k, version)
+			k = key(k)
+			if type(version) ~= "string" then
+				error("Argument 2 missing or nil", 2)
+			end
+			request("GetVersionAsync")
+			stats.succeeded += 1
+			local entry = entries[k]
+			for _, v in if entry then entry.versions else {} do
+				if v.id == version then
+					return copy(v.value), keyInfo(entry, v)
+				end
+			end
+			return nil, nil
+		end
+		function store:GetVersionAtTimeAsync(k, timestamp)
+			k = key(k)
+			if type(timestamp) ~= "number" or timestamp <= 0 then
+				error("Timestamp must be greater than zero", 2)
+			elseif timestamp > nowMs() + 600000 then
+				error("Timestamp must not be more than ten minutes in the future", 2)
+			end
+			request("GetVersionAtTimeAsync")
+			stats.succeeded += 1
+			local entry, found = entries[k], nil
+			for _, v in if entry then entry.versions else {} do
+				if v.ms <= timestamp then
+					found = v
+				end
+			end
+			if not found or found.deleted then
+				return nil, nil
+			end
+			return copy(found.value), keyInfo(entry, found)
+		end
+		function store:ListVersionsAsync(k, direction, minDate, maxDate, size)
+			k = key(k)
+			direction = direction or Enum.SortDirection.Ascending
+			if typeof(direction) ~= "EnumItem" or direction.EnumType ~= Enum.SortDirection then
+				error("Unable to cast value to SortDirection", 2)
+			end
+			minDate, maxDate = minDate or 0, maxDate or 0
+			size = pageSize(size, 1024)
+			request("ListVersionsAsync")
+			local list = {}
+			local entry = entries[k]
+			for _, v in if entry then entry.versions else {} do
+				if (minDate == 0 or v.ms >= minDate) and (maxDate == 0 or v.ms <= maxDate) then
+					table.insert(list, { Version = v.id, CreatedTime = v.ms, IsDeleted = v.deleted })
+				end
+			end
+			if direction == Enum.SortDirection.Descending then
+				for i = 1, #list // 2 do
+					list[i], list[#list + 1 - i] = list[#list + 1 - i], list[i]
+				end
+			end
+			stats.succeeded += 1
+			return listing("ListVersionsAsync", list, size)
+		end
+		-- Keys come in ascending order, from the cursor on when one is given.
+		function store:ListKeysAsync(prefix, size, cursor, excludeDeleted)
+			prefix, cursor = prefix or "", cursor or ""
+			size = pageSize(size, 50)
+			request("ListKeysAsync")
+			local list = {}
+			for k, entry in entries do
+				if
+					k:sub(1, #prefix) == prefix
+					and k >= cursor
+					and not (excludeDeleted and entry.versions[#entry.versions].deleted)
+				then
+					table.insert(list, { KeyName = k })
+				end
+			end
+			table.sort(list, function(a, b)
+				return a.KeyName < b.KeyName
+			end)
+			stats.succeeded += 1
+			return listing("ListKeysAsync", list, size, function(item)
+				return item.KeyName
+			end)
+		end
+		return store
+	end
 	host.method("DataStoreService", "GetDataStore", function(self, name, scope, options)
 		assert(self.Parent == game, "DataStores are server-only")
 		assert(
@@ -194,64 +498,50 @@ return function(host, headless, clock, sleep, cancel, signal)
 		)
 		scope = scope or "global"
 		stores[scope] = stores[scope] or {}
-		if stores[scope][name] then
-			return stores[scope][name]
+		if not stores[scope][name] then
+			local record = { name = tostring(name) }
+			table.insert(named, record)
+			stores[scope][name] = standardStore(record)
 		end
-		local values, store = {}, {}
-		function store:GetAsync(k)
-			k = key(k)
-			request("GetAsync")
-			stats.succeeded += 1
-			return copy(values[k])
-		end
-		function store:SetAsync(k, v)
-			k = key(k)
-			if v == nil then
-				error("Argument 2 missing or nil", 2)
+		return stores[scope][name]
+	end)
+	-- The default store, scope "u", is a store of its own and is not listed.
+	local globalStore
+	host.method("DataStoreService", "GetGlobalDataStore", function(self)
+		assert(self.Parent == game, "DataStores are server-only")
+		globalStore = globalStore or standardStore(nil)
+		return globalStore
+	end)
+	-- Data stores that hold at least one key, by name across scopes.
+	host.method("DataStoreService", "ListDataStoresAsync", function(self, prefix, size, cursor)
+		assert(self.Parent == game, "DataStores are server-only")
+		prefix, cursor = prefix or "", cursor or ""
+		size = pageSize(size, 32)
+		request("ListDataStoresAsync")
+		local byName = {}
+		for _, record in named do
+			local name = record.name
+			if record.created and name:sub(1, #prefix) == prefix and name >= cursor then
+				local info = byName[name]
+				if not info then
+					byName[name] = { DataStoreName = name, CreatedTime = record.created, UpdatedTime = record.updated }
+				else
+					info.CreatedTime = math.min(info.CreatedTime, record.created)
+					info.UpdatedTime = math.max(info.UpdatedTime, record.updated)
+				end
 			end
-			local snapshot = serialize(v)
-			request("SetAsync")
-			values[k] = snapshot
-			stats.succeeded += 1
 		end
-		function store:RemoveAsync(k)
-			k = key(k)
-			request("RemoveAsync")
-			local old = values[k]
-			values[k] = nil
-			stats.succeeded += 1
-			return old
+		local list = {}
+		for _, info in byName do
+			table.insert(list, info)
 		end
-		function store:UpdateAsync(k, fn)
-			k = key(k)
-			request("UpdateAsync")
-			-- A yielding transform could otherwise overwrite a concurrent update.
-			local co = coroutine.create(fn)
-			local ok, value = coroutine.resume(co, copy(values[k]))
-			if not ok then
-				error(value, 2)
-			end
-			if coroutine.status(co) ~= "dead" then
-				cancel(co)
-				error("UpdateAsync transform cannot yield", 2)
-			end
-			-- Return what was stored, as a later GetAsync would, not the transform's table.
-			if value ~= nil then
-				values[k] = serialize(value)
-				value = copy(values[k])
-			end
-			stats.succeeded += 1
-			return value
-		end
-		function store:IncrementAsync(k, delta)
-			k = key(k)
-			request("IncrementAsync")
-			values[k] = (values[k] or 0) + (delta or 1)
-			stats.succeeded += 1
-			return values[k]
-		end
-		stores[scope][name] = store
-		return store
+		table.sort(list, function(a, b)
+			return a.DataStoreName < b.DataStoreName
+		end)
+		stats.succeeded += 1
+		return listing("ListDataStoresAsync", list, size, function(info)
+			return info.DataStoreName
+		end)
 	end)
 
 	-- Ordered stores hold integers only and are separate from standard stores
@@ -321,6 +611,26 @@ return function(host, headless, clock, sleep, cancel, signal)
 			values[k] = (values[k] or 0) + delta
 			stats.succeeded += 1
 			return values[k]
+		end
+		-- Values of up to 100 keys as {[key] = {value = ...}}, leaving out missing
+		-- keys. Each key takes one budget slot.
+		function store:BatchGetAsync(keys)
+			if type(keys) ~= "table" or #keys < 1 or #keys > 100 then
+				error("BatchGetAsync takes an array of 1 to 100 keys", 2)
+			end
+			local names = {}
+			for i, k in ipairs(keys) do
+				names[i] = key(k)
+			end
+			request("BatchGetAsync", #names)
+			local out = {}
+			for _, k in names do
+				if values[k] ~= nil then
+					out[k] = { value = values[k] }
+				end
+			end
+			stats.succeeded += 1
+			return out
 		end
 		-- Pages are a snapshot taken by this call. Equal values sort by key,
 		-- ascending in both directions.
