@@ -15,9 +15,6 @@ game.PrivateServerId = ""
 game.JobId = "headless-" .. host.seed
 math.randomseed(host.seed)
 
-method("DataModel", "IsLoaded", function()
-	return true
-end)
 local closing = signal()
 method("DataModel", "BindToClose", function(_, fn)
 	closing:Connect(fn)

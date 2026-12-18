@@ -75,7 +75,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 36. [x] **Secrets.** `HttpService:GetSecret` from a test fixture, and `Secret:AddPrefix` and `AddSuffix`, accepted by the HTTP methods without revealing the value.
 37. [x] **Curve keys and 2D paths.** `FloatCurveKey`, `RotationCurveKey`, `ValueCurveKey` and `Path2DControlPoint`.
 38. [x] **Catalog search and capabilities.** `CatalogSearchParams`, `SecurityCapabilities` and `Random:Clone`.
-39. [ ] **Game loading and frame steps.** `DataModel.Loaded`, `RunService.PreAnimation`, `RunService:IsRunMode` and `Player:HasAppearanceLoaded`. LocalScripts wait for the game to load at startup and step every frame.
+39. [x] **Game loading and frame steps.** `DataModel.Loaded`, `RunService.PreAnimation`, `RunService:IsRunMode` and `Player:HasAppearanceLoaded`. LocalScripts wait for the game to load at startup and step every frame.
 40. [ ] **Character accessories and limbs.** `Humanoid:GetAccessories`, `AddAccessory`, `RemoveAccessories`, `GetBodyPartR15`, `GetLimb`, `GetMoveVelocity` and `Humanoid.Touched`, `Player:Move` and `Animator:GetTrackByAnimationId`. Character setup and combat code call them.
 41. [ ] **Text bounds.** `TextService:GetTextBoundsAsync`, `GetTextSizeOffsetAsync` and `GetFamilyInfoAsync`, on the simulator's text size estimate. UI code sizes labels at startup.
 42. [ ] **Smoothing and camera framing.** `TweenService:SmoothDamp`, `Camera:ZoomToExtents` and `Camera.InterpolationFinished`. Camera scripts call them every frame.

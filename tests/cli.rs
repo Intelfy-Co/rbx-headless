@@ -1561,6 +1561,90 @@ fn play_delivers_events_sent_from_player_added() {
 }
 
 #[test]
+fn play_clients_load_after_replicated_first_and_frames_step() {
+    let root = tempfile::tempdir().unwrap();
+    for (name, source) in [
+        (
+            "Boot.client.luau",
+            r#"local before = game:IsLoaded()
+            if not before then game.Loaded:Wait() end
+            game.ReplicatedStorage:SetAttribute("boot", tostring(before) .. "/" .. tostring(game:IsLoaded()))"#,
+        ),
+        (
+            "Main.client.luau",
+            r#"game.ReplicatedStorage:SetAttribute("main", game:IsLoaded())
+            local frames = 0
+            game:GetService("RunService").PreAnimation:Connect(function(dt)
+                frames += 1
+                game.ReplicatedStorage:SetAttribute("frames", frames)
+                game.ReplicatedStorage:SetAttribute("dt", dt)
+            end)"#,
+        ),
+        (
+            "default.project.json",
+            r#"{"name":"load","tree":{"$className":"DataModel",
+                "ReplicatedFirst":{"Boot":{"$path":"Boot.client.luau"}},
+                "StarterPlayer":{"StarterPlayerScripts":{"Main":{"$path":"Main.client.luau"}}}}}"#,
+        ),
+    ] {
+        fs::write(root.path().join(name), source).unwrap();
+    }
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "--strict",
+            "-e",
+            r#"
+            local run = game:GetService("RunService")
+            local steps = 0
+            run.PreAnimation:Connect(function(dt) assert(dt > 0) steps += 1 end)
+            task.wait(1)
+            local p = game.Players:GetPlayers()[1]
+            local rs = headless.clientGame(p).ReplicatedStorage
+            assert(rs:GetAttribute("boot") == "false/true", rs:GetAttribute("boot"))
+            assert(rs:GetAttribute("main") == true and rs:GetAttribute("frames") > 30 and rs:GetAttribute("dt") > 0)
+            assert(game:IsLoaded() and steps > 30)
+            -- A player's appearance loads with each character.
+            local seen
+            p.CharacterAppearanceLoaded:Connect(function() seen = p:HasAppearanceLoaded() end)
+            assert(p:HasAppearanceLoaded())
+            p.Character:Destroy()
+            p.Character = nil
+            assert(not p:HasAppearanceLoaded())
+            p:LoadCharacter()
+            assert(seen == true and p:HasAppearanceLoaded())
+            assert(headless.client(p, "return game.Players.LocalPlayer:HasAppearanceLoaded()"))
+            assert(not run:IsRunMode())
+            headless.runMode = true
+            assert(run:IsRunMode())
+            headless.studio = false
+            assert(not run:IsRunMode())
+        "#,
+        ],
+        0,
+    );
+    // Clients started outside Play are loaded from the start.
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+            local loaded = headless.client(game.Players.Player1, "return game:IsLoaded()")
+            assert(loaded and game:IsLoaded())
+            local fired = false
+            game.Loaded:Connect(function() fired = true end)
+            task.wait()
+            assert(not fired, "Loaded fires only on clients")
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn rejects_failures_and_stalls() {
     for (source, reason) in [
         (

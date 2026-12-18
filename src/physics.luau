@@ -2781,7 +2781,14 @@ return function(host, env, world, heartbeat, signal)
 			return event(o, key)
 		end)
 	end
+	-- The character whose appearance has loaded, per player.
+	local appeared = {}
+	method("Player", "HasAppearanceLoaded", function(player)
+		player = host.original(player) or player
+		return appeared[player] ~= nil and appeared[player] == player.Character
+	end)
 	local function load(player, description)
+		appeared[player] = nil
 		local old = player.Character
 		if old then
 			player.CharacterRemoving:fire(old)
@@ -2815,6 +2822,7 @@ return function(host, env, world, heartbeat, signal)
 		model:PivotTo(if spawn then spawn.CFrame * CFrame.new(0, spawn.Size.Y / 2 + 3, 0) else CFrame.new(0, 5, 0))
 		player.Character = model
 		player.CharacterAdded:fire(model)
+		appeared[player] = model
 		player.CharacterAppearanceLoaded:fire(model)
 	end
 	method("Player", "LoadCharacter", function(player)

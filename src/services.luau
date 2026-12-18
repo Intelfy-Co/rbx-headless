@@ -87,7 +87,7 @@ return function(host, env, heartbeat, signal)
 			end)
 		end
 	end
-	for _, name in { "RenderStepped", "PreRender", "PreSimulation", "PostSimulation", "Stepped" } do
+	for _, name in { "RenderStepped", "PreRender", "PreAnimation", "PreSimulation", "PostSimulation", "Stepped" } do
 		local events = {}
 		property("RunService", name, function(service)
 			if not events[service] then
@@ -104,6 +104,10 @@ return function(host, env, heartbeat, signal)
 			return events[service]
 		end)
 	end
+	-- A Studio Play test by default; a test sets headless.runMode for a Run test.
+	method("RunService", "IsRunMode", function()
+		return headless.studio == true and headless.runMode == true
+	end)
 	local binds = {}
 	method("RunService", "UnbindFromRenderStep", function(service, key)
 		local list = binds[service]
