@@ -482,7 +482,15 @@ return function(host, env, now)
 		end
 		return host.copyInstance(existing)
 	end
-	env.Instance = table.freeze(setmetatable({ fromExisting = fromExisting }, { __index = Instance }))
+	-- The parent argument is set after the instance is made, as in Roblox.
+	local function new(className, parent)
+		local o = Instance.new(className)
+		if parent ~= nil then
+			o.Parent = parent
+		end
+		return o
+	end
+	env.Instance = table.freeze(setmetatable({ new = new, fromExisting = fromExisting }, { __index = Instance }))
 
 	-- settings() and UserSettings() return one GlobalSettings and one UserSettings per
 	-- server or client, with the child names Roblox uses. UserGameSettings starts at

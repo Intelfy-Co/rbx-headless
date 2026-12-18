@@ -935,6 +935,32 @@ fn dates_and_missing_globals_follow_roblox() {
 }
 
 #[test]
+fn instance_new_sets_the_parent_argument() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local added
+        workspace.ChildAdded:Connect(function(child) added = child end)
+        local part = Instance.new("Part", workspace)
+        assert(part.Parent == workspace and added == part)
+        local folder = Instance.new("Folder", nil)
+        assert(folder.Parent == nil and Instance.new("Model", folder).Parent == folder)
+        assert(not pcall(Instance.new, "Part", "workspace"))
+        assert(headless.client(game.Players.Player1, [[
+            local gui = Instance.new("ScreenGui", game.Players.LocalPlayer:WaitForChild("PlayerGui", 1) or workspace)
+            return gui.Parent ~= nil
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn older_datatype_spellings_and_functions_match_roblox() {
     run(
         &[
