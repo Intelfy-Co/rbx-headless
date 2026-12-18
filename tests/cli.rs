@@ -5043,6 +5043,56 @@ fn touch_taps_and_gestures_reach_touch_enabled_clients() {
 }
 
 #[test]
+fn core_ui_menus_keep_their_state_per_client() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local a, b = game.Players.Player1, game.Players.Player2
+        local defaults = headless.client(a, [[
+            local gs = game:GetService("GuiService")
+            return gs:GetInspectMenuEnabled() and not gs:GetEmotesMenuOpen() and gs:GetGameplayPausedNotificationEnabled()
+        ]])
+        assert(defaults)
+        -- The inspect menu shows a user or a description until it closes.
+        headless.client(a, [[game:GetService("GuiService"):InspectPlayerFromUserId(772462)]])
+        assert(headless.inspectMenu(a).userId == 772462 and headless.inspectMenu(b) == nil)
+        headless.client(a, [[
+            local d = Instance.new("HumanoidDescription")
+            d.HatAccessory = "3339374070"
+            game:GetService("GuiService"):InspectPlayerFromHumanoidDescription(d, "MyPlayer")
+        ]])
+        local shown = headless.inspectMenu(a)
+        assert(shown.name == "MyPlayer" and shown.description.HatAccessory == "3339374070" and shown.userId == nil)
+        headless.client(a, [[game:GetService("GuiService"):CloseInspectMenu()]])
+        assert(headless.inspectMenu(a) == nil)
+        -- A disabled menu does not open.
+        headless.client(b, [[
+            local gs = game:GetService("GuiService")
+            gs:SetInspectMenuEnabled(false)
+            assert(not gs:GetInspectMenuEnabled())
+            gs:InspectPlayerFromUserId(1)
+            assert(not pcall(gs.InspectPlayerFromUserId, gs, "x"))
+            assert(not pcall(gs.InspectPlayerFromHumanoidDescription, gs, workspace, "x"))
+            gs:SetEmotesMenuOpen(true)
+            gs:SetGameplayPausedNotificationEnabled(false)
+        ]])
+        assert(headless.inspectMenu(b) == nil)
+        assert(headless.client(b, [[
+            local gs = game:GetService("GuiService")
+            return gs:GetEmotesMenuOpen() and not gs:GetGameplayPausedNotificationEnabled()
+        ]]))
+        assert(headless.client(a, [[return not game:GetService("GuiService"):GetEmotesMenuOpen()]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn gamepads_navigate_gui_selection_within_groups() {
     run(
         &[
