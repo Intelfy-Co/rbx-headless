@@ -3035,6 +3035,94 @@ fn text_boxes_capture_and_release_focus_on_clients() {
 }
 
 #[test]
+fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local TweenService = game:GetService("TweenService")
+        local P = Enum.PlaybackState
+        local part = Instance.new("Part")
+        part.Anchored = true
+        part.Parent = workspace
+        local info = TweenInfo.new(1, Enum.EasingStyle.Linear)
+        local tween = TweenService:Create(part, info, { Transparency = 1 })
+        assert(typeof(tween) == "Instance" and tween:IsA("TweenBase") and tween.ClassName == "Tween")
+        assert(tween.Instance == part and tween.TweenInfo == info and tween.PlaybackState == P.Begin)
+        local states, completed = {}, {}
+        tween:GetPropertyChangedSignal("PlaybackState"):Connect(function()
+            table.insert(states, tween.PlaybackState.Name)
+        end)
+        tween.Completed:Connect(function(state) table.insert(completed, state) end)
+        tween:Play()
+        task.wait(0.5)
+        tween:Pause()
+        assert(math.abs(part.Transparency - 0.5) < 1e-3 and tween.PlaybackState == P.Paused and #completed == 0)
+        task.wait(1)
+        assert(math.abs(part.Transparency - 0.5) < 1e-3)
+        tween:Play()
+        tween:Play()
+        assert(tween.Completed:Wait() == P.Completed and part.Transparency == 1 and os.clock() == 2)
+        assert(table.concat(states, " ") == "Playing Paused Playing Completed", table.concat(states, " "))
+
+        -- A delayed tween does not pause, and a newer tween of the same property cancels it.
+        local delayed = TweenService:Create(part, TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 1), { Transparency = 0 })
+        delayed:Play()
+        assert(delayed.PlaybackState == P.Delayed)
+        delayed:Pause()
+        assert(delayed.PlaybackState == P.Delayed)
+        local other = TweenService:Create(part, TweenInfo.new(1), { Transparency = 0.5, Reflectance = 1 })
+        local cancelled
+        delayed.Completed:Connect(function(state) cancelled = state end)
+        other:Play()
+        assert(cancelled == P.Cancelled and delayed.PlaybackState == P.Cancelled)
+        other:Cancel()
+        assert(other.PlaybackState == P.Cancelled)
+
+        assert(TweenService:GetValue(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In) == 0.25)
+        assert(TweenService:GetValue(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out) == 0.75)
+        assert(TweenService:GetValue(2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out) == 1)
+        assert(TweenService:GetValue(-1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut) == 0)
+
+        -- Sounds advance on the virtual clock once their length is known.
+        headless.soundLengths = { ["rbxassetid://1"] = 2 }
+        local sound = Instance.new("Sound")
+        sound.SoundId = "rbxassetid://1"
+        sound.Parent = workspace
+        local log = {}
+        for _, name in { "Played", "Paused", "Resumed", "Stopped", "Ended", "DidLoop" } do
+            sound[name]:Connect(function(...) table.insert(log, name .. ":" .. table.concat({ ... }, ",")) end)
+        end
+        sound:Play()
+        task.wait(1)
+        sound:Pause()
+        sound:Pause()
+        task.wait(1)
+        assert(math.abs(sound.TimePosition - 1) < 1e-6 and not sound.Playing)
+        sound:Resume()
+        task.wait(1.5)
+        assert(not sound.Playing and sound.TimePosition == 2)
+        sound.Looped = true
+        sound.TimePosition = 1.5
+        sound:Play()
+        task.wait(1)
+        assert(math.abs(sound.TimePosition - 0.5) < 1e-6)
+        task.wait(2)
+        sound:Stop()
+        sound:Play()
+        task.wait(2.5)
+        local id = "rbxassetid://1"
+        local expected = `Played:{id} Paused:{id} Resumed:{id} Ended:{id} Played:{id} DidLoop:{id},1 DidLoop:{id},2 `
+            .. `Stopped:{id} Played:{id} DidLoop:{id},1`
+        assert(table.concat(log, " ") == expected, table.concat(log, " "))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mobile_action_buttons_and_bound_action_info() {
     run(
         &[
