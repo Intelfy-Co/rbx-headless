@@ -49,7 +49,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 11. [x] **Dates and missing globals.** `DateTime` (`now`, `fromUnixTimestamp`, `fromIsoDate`, `ToIsoDate`, `FormatLocalTime`, `ToUniversalTime` and the rest), `Instance.fromExisting`, `settings()`, `UserSettings()` and `PathWaypoint.new`. Daily rewards and cooldowns use `DateTime`, and a missing global stops the script.
 12. [ ] **Track datatypes and globals.** Extend the parity tracker to the [datatypes](https://create.roblox.com/docs/reference/engine/datatypes) and [globals](https://create.roblox.com/docs/reference/engine/globals/RobloxGlobals), so their constructors, methods and properties count toward coverage, then add their gaps to this roadmap.
 13. [x] **Teleports.** `TeleportService:TeleportAsync`, `Teleport`, `GetLocalPlayerTeleportData`, `SetTeleportSetting` and `GetTeleportSetting`. Teleports are recorded for assertions and the player leaves.
-14. [ ] **HTTP requests.** `HttpService:RequestAsync` and `UrlEncode`, through the existing HTTP fixture.
+14. [x] **HTTP requests.** `HttpService:RequestAsync` and `UrlEncode`, through the existing HTTP fixture.
 15. [ ] **User lookups.** `Players:GetUserIdFromNameAsync`, `GetUserThumbnailAsync` and `GetFriendsAsync`, and `Player:IsFriendsWithAsync`, deterministic or from fixtures.
 16. [ ] **Moving models.** `Model:MoveTo`, `TranslateBy` and `BreakJoints`, and `Instance:FindFirstDescendant`.
 17. [ ] **Time of day.** `Lighting:GetMinutesAfterMidnight`, `SetMinutesAfterMidnight`, `GetMoonPhase`, `GetMoonDirection` and `LightingChanged`.
