@@ -88,8 +88,13 @@ return function(host, env, heartbeat, signal)
 				"GamepadConnected",
 				"GamepadDisconnected",
 			},
-			MarketplaceService = { "PromptProductPurchaseFinished", "PromptPurchaseFinished" },
-			Players = { "PlayerChatted" },
+			MarketplaceService = {
+				"PromptProductPurchaseFinished",
+				"PromptPurchaseFinished",
+				"PromptSubscriptionPurchaseFinished",
+				"PromptBundlePurchaseFinished",
+			},
+			Players = { "PlayerChatted", "UserSubscriptionStatusChanged" },
 			Sound = { "Ended", "Loaded", "Played", "Stopped", "Paused", "Resumed", "DidLoop" },
 		}
 	do
@@ -1422,6 +1427,157 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("MarketplaceService", "GetProductInfo", product)
 	method("MarketplaceService", "GetProductInfoAsync", product)
+	-- Subscriptions come from headless.subscriptions[subscriptionId], the product info
+	-- table, and headless.userSubscriptions[userId][subscriptionId], a table with
+	-- SubscriptionState and optional NextRenewTime, ExpireTime, ExpirationDetails and
+	-- PaymentHistory. A purchase through PromptSubscriptionPurchase subscribes the user
+	-- for a month from now with one paid cycle. Bundles go to headless.ownedBundles.
+	headless.userSubscriptions, headless.ownedBundles = {}, {}
+	local function fromClient(service)
+		local root = service:FindFirstAncestorOfClass("DataModel")
+		return root ~= nil and root ~= game
+	end
+	local function serverOnly(service, name)
+		if fromClient(service) then
+			error(`{name} can only be called from the server`, 3)
+		end
+	end
+	local function subscriptionId(id)
+		if type(id) ~= "string" then
+			error(`Unable to cast {typeof(id)} to string`, 3)
+		end
+		return id
+	end
+	local function subscription(p, id)
+		local player = serverPlayer(p)
+		return (headless.userSubscriptions[player.UserId] or {})[id], player
+	end
+	local ACTIVE = {
+		[Enum.SubscriptionState.SubscribedWillRenew] = true,
+		[Enum.SubscriptionState.SubscribedWillNotRenew] = true,
+		[Enum.SubscriptionState.SubscribedRenewalPaymentPending] = true,
+	}
+	local function stateOf(record)
+		return if record then record.SubscriptionState or Enum.SubscriptionState.SubscribedWillRenew
+			else Enum.SubscriptionState.NeverSubscribed
+	end
+	-- The same day next month, or that month's last day.
+	local function addMonth(date)
+		local t = date:ToUniversalTime()
+		local year, month = t.Year + (if t.Month == 12 then 1 else 0), t.Month % 12 + 1
+		local leap = year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0)
+		local days = ({ 31, if leap then 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 })[month]
+		return env.DateTime.fromUniversalTime(year, month, math.min(t.Day, days), t.Hour, t.Minute, t.Second, t.Millisecond)
+	end
+	method("MarketplaceService", "GetSubscriptionProductInfoAsync", function(service, id)
+		subscriptionId(id)
+		if not fromClient(service) then
+			error("GetSubscriptionProductInfoAsync can only be called from the client", 2)
+		end
+		env.task.wait()
+		local info = (headless.subscriptions or {})[id]
+		if not info then
+			host.limit("missingSubscription")
+			error("Missing subscription fixture " .. id, 2)
+		end
+		return table.clone(info)
+	end)
+	method("MarketplaceService", "GetUserSubscriptionStatusAsync", function(_, p, id)
+		subscriptionId(id)
+		local record = subscription(p, id)
+		env.task.wait()
+		local state = stateOf(record)
+		return {
+			IsSubscribed = ACTIVE[state] == true,
+			IsRenewing = state == Enum.SubscriptionState.SubscribedWillRenew
+				or state == Enum.SubscriptionState.SubscribedRenewalPaymentPending,
+		}
+	end)
+	method("MarketplaceService", "GetUserSubscriptionDetailsAsync", function(service, p, id)
+		serverOnly(service, "GetUserSubscriptionDetailsAsync")
+		subscriptionId(id)
+		local record = subscription(p, id)
+		env.task.wait()
+		local details = { SubscriptionState = stateOf(record) }
+		for _, key in { "NextRenewTime", "ExpireTime", "ExpirationDetails" } do
+			details[key] = record and record[key]
+		end
+		return details
+	end)
+	-- Payment history covers the last 365 days, most recent cycle first.
+	method("MarketplaceService", "GetUserSubscriptionPaymentHistoryAsync", function(service, p, id)
+		serverOnly(service, "GetUserSubscriptionPaymentHistoryAsync")
+		subscriptionId(id)
+		local record = subscription(p, id)
+		env.task.wait()
+		local since, list = env.DateTime.now().UnixTimestamp - 365 * 86400, {}
+		for _, entry in if record then record.PaymentHistory or {} else {} do
+			if entry.CycleEndTime.UnixTimestamp >= since then
+				table.insert(list, table.clone(entry))
+			end
+		end
+		table.sort(list, function(a, b)
+			return a.CycleStartTime.UnixTimestamp > b.CycleStartTime.UnixTimestamp
+		end)
+		return list
+	end)
+	method(
+		"MarketplaceService",
+		"PromptSubscriptionPurchase",
+		prompt("Subscription", "PromptSubscriptionPurchaseFinished", function(player, id)
+			subscriptionId(id)
+			local list = headless.userSubscriptions[player.UserId] or {}
+			if ACTIVE[stateOf(list[id])] or not answer(player, "Subscription", id) then
+				return false
+			end
+			local now = env.DateTime.now()
+			local renew = addMonth(now)
+			list[id] = {
+				SubscriptionState = Enum.SubscriptionState.SubscribedWillRenew,
+				NextRenewTime = renew,
+				PaymentHistory = {
+					{ CycleStartTime = now, CycleEndTime = renew, PaymentStatus = Enum.SubscriptionPaymentStatus.Paid },
+				},
+			}
+			headless.userSubscriptions[player.UserId] = list
+			env.task.defer(function()
+				players.UserSubscriptionStatusChanged:fire(player, id)
+			end)
+			return true
+		end)
+	)
+	method(
+		"MarketplaceService",
+		"PromptBundlePurchase",
+		prompt("Bundle", "PromptBundlePurchaseFinished", function(player, id)
+			if owns(headless.ownedBundles, player.UserId, id) or not answer(player, "Bundle", id) then
+				return false
+			end
+			grant(headless.ownedBundles, player.UserId, id)
+			return true
+		end)
+	)
+	method("MarketplaceService", "PlayerOwnsBundleAsync", function(_, p, id)
+		local player = serverPlayer(p)
+		if tonumber(id) == nil then
+			error(`Unable to cast {typeof(id)} to int64`, 2)
+		end
+		env.task.wait()
+		return owns(headless.ownedBundles, player.UserId, tonumber(id))
+	end)
+	-- Price levels come from headless.priceLevels[userId], 100 when not given.
+	method("MarketplaceService", "GetUsersPriceLevelsAsync", function(_, ids)
+		if type(ids) ~= "table" then
+			error(`Unable to cast {typeof(ids)} to Array`, 2)
+		end
+		env.task.wait()
+		local list = {}
+		for _, id in ids do
+			id = tonumber(id) or error("Unable to cast value to int64", 2)
+			table.insert(list, { UserId = id, PriceLevel = (headless.priceLevels or {})[id] or 100 })
+		end
+		return list
+	end)
 	-- Each client focuses at most one TextBox. CaptureFocus works on a TextBox in a
 	-- client's DataModel and, as a click does, clears its text when ClearTextOnFocus
 	-- is set. A focused box takes keyboard input: InputBegan reports it as processed
