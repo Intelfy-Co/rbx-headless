@@ -8,13 +8,164 @@ return function(host, env, world, heartbeat, signal)
 		return {
 			FilterDescendantsInstances = {},
 			FilterType = Enum.RaycastFilterType.Exclude,
+			IgnoreWater = false,
 			RespectCanCollide = false,
-			MaxParts = 0,
+			BruteForceAllSlow = false,
 			CollisionGroup = "Default",
+			Margin = 0,
+			SizeGradient = 0,
+			MaxParts = 0,
+			Tolerance = 0,
 		}
 	end
-	env.RaycastParams = { new = params }
-	env.OverlapParams = { new = params }
+	-- RaycastParams and OverlapParams are mutable values of their own types. Filter
+	-- arrays are copied on the way in and out, as in Roblox, so a script extends one
+	-- with AddToFilter. Wrong types raise the message an instance property gives.
+	local function refuse(key, expected, value)
+		error(`Unable to assign property {key}. {expected} expected, got {typeof(value)}`, 0)
+	end
+	local function instances(key, list, optional)
+		if list == nil and optional then
+			return nil
+		elseif type(list) ~= "table" then
+			refuse(key, "Array", list)
+		end
+		local out = {}
+		for _, item in list do
+			if typeof(item) == "Instance" then
+				table.insert(out, item)
+			end
+		end
+		return out
+	end
+	local function boolean(key, value)
+		return if type(value) == "boolean" then value else refuse(key, "bool", value)
+	end
+	local function finite(key, value, least)
+		if type(value) ~= "number" then
+			refuse(key, "number", value)
+		elseif value ~= value or value == math.huge or value < least then
+			error(`{key} must be finite and at least {least}`, 0)
+		end
+		return value
+	end
+	local SETTERS = {
+		FilterDescendantsInstances = instances,
+		ExcludeInstances = function(key, list)
+			return instances(key, list, true)
+		end,
+		IncludeInstances = function(key, list)
+			return instances(key, list, true)
+		end,
+		FilterType = function(key, value)
+			for _, item in Enum.RaycastFilterType:GetEnumItems() do
+				if value == item or value == item.Name or value == item.Value then
+					return item
+				end
+			end
+			return refuse(key, "RaycastFilterType", value)
+		end,
+		IgnoreWater = boolean,
+		RespectCanCollide = boolean,
+		BruteForceAllSlow = boolean,
+		CollisionGroup = function(key, value)
+			return if type(value) == "string" then value else refuse(key, "string", value)
+		end,
+		Margin = function(key, value)
+			return finite(key, value, 0)
+		end,
+		SizeGradient = function(key, value)
+			return finite(key, value, -1)
+		end,
+		MaxParts = function(key, value)
+			return finite(key, value, 0) // 1
+		end,
+		Tolerance = function(key, value)
+			return math.clamp(finite(key, value, -math.huge), 0, 0.05)
+		end,
+	}
+	local MEMBERS = {
+		RaycastParams = {
+			"FilterDescendantsInstances",
+			"FilterType",
+			"IgnoreWater",
+			"CollisionGroup",
+			"RespectCanCollide",
+			"BruteForceAllSlow",
+			"Margin",
+			"SizeGradient",
+			"ExcludeInstances",
+			"IncludeInstances",
+		},
+		OverlapParams = {
+			"FilterDescendantsInstances",
+			"FilterType",
+			"MaxParts",
+			"CollisionGroup",
+			"Tolerance",
+			"RespectCanCollide",
+			"BruteForceAllSlow",
+			"ExcludeInstances",
+			"IncludeInstances",
+		},
+	}
+	local paramState = {}
+	for name, list in MEMBERS do
+		local members = {}
+		for _, key in list do
+			members[key] = true
+		end
+		local make, get = host.datatype(name, {
+			index = function() end,
+			eq = rawequal,
+			tostring = function()
+				return name
+			end,
+		})
+		local function addToFilter(value, items)
+			local state = get(value)
+			if typeof(items) == "Instance" then
+				items = { items }
+			end
+			for _, item in instances("FilterDescendantsInstances", items) do
+				table.insert(state.FilterDescendantsInstances, item)
+			end
+		end
+		local sample = make(params())
+		host.wrapIndex(sample, function()
+			return function(value, key)
+				if key == "AddToFilter" then
+					return addToFilter
+				elseif not members[key] then
+					error(`{key} is not a valid member of {name}`, 0)
+				end
+				local v = get(value)[key]
+				return if type(v) == "table" then table.clone(v) else v
+			end
+		end)
+		host.wrapIndex(sample, function()
+			return function(value, key, v)
+				if not members[key] then
+					error(`{key} is not a valid member of {name}`, 0)
+				end
+				get(value)[key] = SETTERS[key](key, v)
+			end
+		end, "__newindex")
+		-- The settings of a value of this kind, or nil for nil. Anything else raises.
+		paramState[name] = function(value, n, fname)
+			if value == nil then
+				return nil
+			end
+			return get(value)
+				or error(`invalid argument #{n} to '{fname}' ({name} expected, got {typeof(value)})`, 3)
+		end
+		env[name] = table.freeze({
+			new = function()
+				return make(params())
+			end,
+		})
+	end
+	local rayParams, overlapParams = paramState.RaycastParams, paramState.OverlapParams
 	-- Lune keeps one userdata per instance only while Lua references it, so a
 	-- weak key here could drop a live instance's listeners after a collection.
 	local signals = {}
@@ -366,30 +517,42 @@ return function(host, env, world, heartbeat, signal)
 			return e
 		end)
 	end
+	local function within(p, list)
+		for _, filter in list do
+			if p == filter or p:IsDescendantOf(filter) then
+				return true
+			end
+		end
+		return false
+	end
+	-- BruteForceAllSlow ignores collision groups, CanCollide and CanQuery. The
+	-- ExcludeInstances and IncludeInstances filters apply with the older filter,
+	-- and exclusion wins.
 	local function match(p, params)
 		if not p or not p.Parent then
 			return false
 		end
-		if params and not host.collidable(params.CollisionGroup or "Default", p.CollisionGroup) then
+		local brute = params and params.BruteForceAllSlow
+		if not brute and params and not host.collidable(params.CollisionGroup or "Default", p.CollisionGroup) then
 			return false
-		end
-		if params and params.RespectCanCollide then
+		elseif not brute and params and params.RespectCanCollide then
 			if not p.CanCollide then
 				return false
 			end
-		elseif not p.CanQuery then
+		elseif not brute and not p.CanQuery then
 			return false
 		end
 		if not params then
 			return true
 		end
-		local include = params.FilterType == Enum.RaycastFilterType.Include
-		for _, filter in params.FilterDescendantsInstances or {} do
-			if p == filter or p:IsDescendantOf(filter) then
-				return include
-			end
+		if params.ExcludeInstances and within(p, params.ExcludeInstances) then
+			return false
 		end
-		return not include
+		if params.IncludeInstances and not within(p, params.IncludeInstances) then
+			return false
+		end
+		local include = params.FilterType == Enum.RaycastFilterType.Include
+		return within(p, params.FilterDescendantsInstances or {}) == include
 	end
 	local function visible(ws, part)
 		if ws == world then
@@ -419,29 +582,42 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	-- A Margin turns a ray into a sphere cast of that radius. SizeGradient scales a
+	-- sphere's radius and margin together, and has nothing to scale on a ray.
+	local sweep
 	method("Workspace", "Raycast", function(ws, p, d, params)
+		params = rayParams(params, 3, "Raycast")
 		stats.rays += 1
-		return cast(ws, p, 0, d, params)
+		return cast(ws, p, if params then params.Margin else 0, d, params)
 	end)
 	method("Workspace", "Spherecast", function(ws, p, r, d, params)
 		assert(r > 0, "Expected positive radius")
+		params = rayParams(params, 4, "Spherecast")
 		stats.spheres += 1
-		return cast(ws, p, r, d, params)
+		if params and params.SizeGradient ~= 0 then
+			local size = Vector3.one * (2 * (r + params.Margin))
+			return sweep(ws, CFrame.new(p), size, "Ball", d, params, 0)
+		end
+		return cast(ws, p, r + (if params then params.Margin else 0), d, params)
 	end)
 	-- Block and part-shaped casts skip parts the shape starts inside, as in Roblox.
 	local function finite(v)
 		return v == v and math.abs(v) ~= math.huge
 	end
-	local function sweep(ws, cf, size, kind, d, params)
+	-- The size limit applies to the shape grown by the margin.
+	function sweep(ws, cf, size, kind, d, params, margin)
+		margin = margin or (if params then params.Margin else 0)
+		local gradient = if params then params.SizeGradient else 0
 		assert(typeof(cf) == "CFrame" and finite(cf.X) and finite(cf.Y) and finite(cf.Z), "Invalid CFrame")
 		assert(typeof(size) == "Vector3", "Invalid size")
 		for _, v in { size.X, size.Y, size.Z } do
-			assert(finite(v) and v >= 0 and v <= 512, "Invalid size")
+			assert(finite(v) and v >= 0 and v + 2 * margin <= 512, "Invalid size")
 		end
 		assert(typeof(d) == "Vector3" and finite(d.Magnitude) and d.Magnitude <= 1024, "Invalid direction")
 		flush()
-		ensureGrid(cf.Position, cf.Position + d, size.Magnitude / 2 + 0.01)
-		local hits = host.shapecast(cf, size, kind, d)
+		local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
+		ensureGrid(cf.Position, cf.Position + d, reach + 0.01)
+		local hits = host.shapecast(cf, size, kind, d, margin, gradient)
 		for i = 1, #hits, 4 do
 			local part = visible(ws, parts[hits[i]])
 			if
@@ -461,18 +637,21 @@ return function(host, env, world, heartbeat, signal)
 		return nil
 	end
 	method("Workspace", "Blockcast", function(ws, cf, size, d, params)
-		return sweep(ws, cf, size, "Block", d, params)
+		return sweep(ws, cf, size, "Block", d, rayParams(params, 4, "Blockcast"))
 	end)
 	method("Workspace", "Shapecast", function(ws, part, d, params, cf, size)
 		assert(typeof(part) == "Instance" and part:IsA("BasePart"), "Shapecast expects a BasePart")
 		assert(part.ClassName ~= "Terrain", "Shapecast cannot cast Terrain")
+		params = rayParams(params, 3, "Shapecast")
 		return sweep(ws, cf or part.CFrame, size or part.Size, shape(part), d, params)
 	end)
+	-- Tolerance grows the queried shape by up to 0.05 studs.
 	local function overlap(ws, cf, size, kind, params, ignore)
 		flush()
-		ensureGrid(cf.Position, cf.Position, size.Magnitude / 2)
+		local tolerance = if params then params.Tolerance or 0 else 0
+		ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance)
 		local out = {}
-		for _, i in host.overlap(cf, size, kind) do
+		for _, i in host.overlap(cf, size, kind, tolerance) do
 			local p = visible(ws, parts[i])
 			if p ~= ignore and not terrainParts[i] and match(p, params) then
 				table.insert(out, p)
@@ -484,13 +663,14 @@ return function(host, env, world, heartbeat, signal)
 		return out
 	end
 	method("Workspace", "GetPartBoundsInBox", function(ws, cf, size, params)
-		return overlap(ws, cf, size, "Block", params)
+		return overlap(ws, cf, size, "Block", overlapParams(params, 3, "GetPartBoundsInBox"))
 	end)
 	method("Workspace", "GetPartBoundsInRadius", function(ws, pos, r, params)
+		params = overlapParams(params, 3, "GetPartBoundsInRadius")
 		return overlap(ws, CFrame.new(pos), Vector3.one * (2 * r), "Ball", params)
 	end)
 	method("Workspace", "GetPartsInPart", function(ws, p, params)
-		return overlap(ws, p.CFrame, p.Size, shape(p), params, p)
+		return overlap(ws, p.CFrame, p.Size, shape(p), overlapParams(params, 2, "GetPartsInPart"), p)
 	end)
 	-- Parts overlap when they penetrate by more than overlapIgnored studs.
 	method("Workspace", "ArePartsTouchingOthers", function(ws, list, ignored)

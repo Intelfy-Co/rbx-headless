@@ -1,6 +1,7 @@
 // Roblox datatypes that lune-roblox lacks, with their behavior written in Luau.
-// Each kind is its own userdata type, so typeof() reports the Roblox name, values
-// are read-only and == compares by value, as Roblox datatypes do.
+// Each kind is its own userdata type, so typeof() reports the Roblox name and ==
+// uses the kind's own comparison. Values are read-only unless the Luau side
+// replaces __newindex, as it does for the mutable query parameters.
 use lune_roblox::instance::{Instance, instance_to_lua};
 use lune_roblox::reflection::Database;
 use mlua::{
@@ -96,7 +97,7 @@ macro_rules! kinds {
     };
 }
 
-kinds!(DateTime, PathWaypoint);
+kinds!(DateTime, PathWaypoint, RaycastParams, OverlapParams);
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
