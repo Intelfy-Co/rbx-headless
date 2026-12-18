@@ -52,6 +52,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		"SoundService",
 		"Teams",
 		"StarterPack",
+		"TextChatService",
 	}
 	local function clientOf(instance)
 		return byGame[instance:FindFirstAncestorOfClass("DataModel")]
@@ -331,6 +332,18 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	end
 	function host.onClient(player, fn)
 		return within(ensureClient(player), task.spawn, fn)
+	end
+	-- The copy of a server instance on a player's active client, mapped now if
+	-- needed, or nil when the player has no client or the instance is private.
+	function host.clientCopy(player, obj)
+		local c = clients[player]
+		if c then
+			return (clientArgs(c, obj))
+		end
+		return nil
+	end
+	function host.onServer(fn)
+		return within(nil, task.spawn, fn)
 	end
 	function headless.clientGame(player)
 		return ensureClient(player).game

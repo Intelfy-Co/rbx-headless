@@ -301,6 +301,122 @@ fn text_filtering_masks_fixture_words_and_records_requests() {
 }
 
 #[test]
+fn text_chat_sends_filters_and_delivers_through_channels() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "3",
+            "-e",
+            r#"
+        local chat = game:GetService("TextChatService")
+        local Status = Enum.TextChatMessageStatus
+        local general = chat.TextChannels.RBXGeneral
+        local a, b, c = game.Players.Player1, game.Players.Player2, game.Players.Player3
+        assert(chat.TextChannels:FindFirstChild("RBXSystem") and #general:GetChildren() == 3)
+        local source = general:GetChildren()[1]
+        assert(source:IsA("TextSource") and source.Name == "Player1" and source.UserId == 1 and source.CanSend)
+        local chatted = {}
+        a.Chatted:Connect(function(text) table.insert(chatted, text) end)
+        headless.runClients([[
+            local chat = game:GetService("TextChatService")
+            local me = game.Players.LocalPlayer
+            _G.got, _G.sending = {}, {}
+            chat.SendingMessage:Connect(function(m) table.insert(_G.sending, m.Status) end)
+            chat.MessageReceived:Connect(function(m)
+                table.insert(_G.got, { text = m.Text, prefix = m.PrefixText, from = m.TextSource and m.TextSource.UserId, status = m.Status, channel = m.TextChannel })
+            end)
+            chat.OnIncomingMessage = function(m)
+                local props = Instance.new("TextChatMessageProperties")
+                props.PrefixText = "[VIP] " .. m.PrefixText
+                return props
+            end
+            chat.TextChannels.RBXGeneral.OnIncomingMessage = function(m)
+                assert(string.sub(m.PrefixText, 1, 6) == "[VIP] ", "TextChatService's callback runs first")
+            end
+        ]])
+        headless.filter = function(text, from, to) return if to == 2 then string.upper(text) else text end
+        local sent = headless.chat(a, "hello there")
+        assert(sent.Status == Status.Success and sent.Text == "hello there" and sent.PrefixText == "[VIP] Player1")
+        assert(#sent.MessageId > 0 and sent.Timestamp.UnixTimestamp == os.time())
+        local function got(p) return headless.client(p, "return _G.got") end
+        local mine, theirs = got(a), got(b)
+        assert(#mine == 1 and mine[1].from == 1 and mine[1].status == Status.Success and mine[1].prefix == "[VIP] Player1")
+        -- Instances come back from a client as the server's own.
+        assert(theirs[1].text == "HELLO THERE" and theirs[1].channel == general)
+        assert(#got(c) == 1 and headless.client(a, "return _G.sending[1]") == Status.Sending)
+        assert(chatted[1] == "hello there" and #headless.chatMessages == 1 and headless.chatMessages[1].channel == general)
+        -- A server callback decides delivery to everyone but the sender.
+        general.ShouldDeliverCallback = function(m, target) return target.UserId ~= 3 and m.TextSource == source end
+        headless.chat(a, "secret")
+        assert(#got(a) == 2 and #got(b) == 2 and #got(c) == 1)
+        general.ShouldDeliverCallback = nil
+        -- Commands run on the sending client and the server, and sink the message.
+        local cmd = Instance.new("TextChatCommand")
+        cmd.PrimaryAlias, cmd.SecondaryAlias = "/give", "/g"
+        cmd.Parent = chat
+        local triggered = {}
+        cmd.Triggered:Connect(function(from, text) table.insert(triggered, from.UserId .. ":" .. text) end)
+        headless.sync()
+        headless.client(a, [[game:GetService("TextChatService"):WaitForChild("TextChatCommand").Triggered:Connect(function(_, t) _G.cmd = t end)]])
+        assert(headless.chat(a, "/G sword").Status == Status.Success and triggered[1] == "1:/G sword")
+        assert(headless.client(a, "return _G.cmd") == "/G sword" and #got(b) == 2)
+        headless.chat(a, "/gift")
+        assert(#triggered == 1 and #got(b) == 3, "an alias must end the message or be followed by a space")
+        -- Permissions and privacy.
+        source.CanSend = false
+        assert(headless.chat(a, "muted").Status == Status.InvalidTextChannelPermissions and #got(b) == 3)
+        source.CanSend = true
+        headless.chatDisabled[1] = true
+        assert(headless.chat(a, "hi").Status == Status.InvalidPrivacySettings)
+        assert(not chat:CanUserChatAsync(1) and chat:CanUserChatAsync(2) and not chat:CanUsersChatAsync(1, 2))
+        local direct = chat:CanUsersDirectChatAsync(2, { 1, 3, 99 })
+        assert(#direct == 1 and direct[1] == 3)
+        assert(not pcall(chat.CanUserChatAsync, chat, 99))
+        assert(headless.client(b, [[
+            local chat = game:GetService("TextChatService")
+            return chat:CanUserChatAsync(2) and not pcall(chat.CanUserChatAsync, chat, 3) and not pcall(chat.CanUsersChatAsync, chat, 2, 3)
+        ]]))
+        headless.chatDisabled[1] = nil
+        local long = headless.chat(a, "x")
+        assert(long.Status == Status.Success)
+        local status, text, metadata = headless.client(a, [[
+            local m = game:GetService("TextChatService").TextChannels.RBXGeneral:SendAsync("x", string.rep("m", 201))
+            return m.Status, m.Text, m.Metadata
+        ]])
+        assert(status == Status.Unknown and text == "" and metadata == "")
+        -- Channels made by the server.
+        local team = Instance.new("TextChannel")
+        team.Name = "Team"
+        team:SetDirectChatRequester(a)
+        assert(#team:GetChildren() == 1 and team.DirectChatRequester == a)
+        local added, new = team:AddUserAsync(2)
+        assert(added.UserId == 2 and new and select(2, team:AddUserAsync(2)) == false)
+        assert(team:AddUserAsync(99) == nil and not pcall(general.SendAsync, general, "server"))
+        team.Parent = chat
+        headless.sync()
+        assert(headless.client(c, [[return not pcall(function() return game:GetService("TextChatService").Team:AddUserAsync(3) end)]]))
+        assert(headless.chat(c, "nope", team).Status == Status.InvalidTextChannelPermissions)
+        assert(headless.chat(a, "pair", team).Status == Status.Success and got(b)[#got(b)].text == "PAIR" and #got(c) == 3)
+        -- System messages and bubbles stay on the client.
+        assert(headless.client(c, [[
+            local chat = game:GetService("TextChatService")
+            local bubble
+            chat.BubbleDisplayed:Connect(function(part, m) bubble = m.Text end)
+            chat:DisplayBubble(workspace, "npc")
+            local m = chat.TextChannels.RBXSystem:DisplaySystemMessage("Welcome", "Info")
+            return m.Status == Enum.TextChatMessageStatus.Success and m.TextSource == nil and _G.got[#_G.got].text == "Welcome" and bubble == "npc"
+        ]]))
+        assert(not pcall(general.DisplaySystemMessage, general, "x") and #got(a) == 5)
+        headless.leave(b)
+        assert(#general:GetChildren() == 2 and #team:GetChildren() == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn badges_are_awarded_from_fixtures_on_the_server() {
     run(
         &[
