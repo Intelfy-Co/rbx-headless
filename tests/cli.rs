@@ -3888,6 +3888,88 @@ fn progression_and_journey_analytics_are_recorded_and_checked() {
 }
 
 #[test]
+fn character_accessories_limbs_moves_and_touches() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local c = p.Character
+        local h = c.Humanoid
+        assert(h:GetBodyPartR15(c.LeftFoot) == Enum.BodyPartR15.LeftFoot)
+        assert(h:GetBodyPartR15(c.HumanoidRootPart) == Enum.BodyPartR15.RootPart)
+        assert(h:GetBodyPartR15(workspace) == Enum.BodyPartR15.Unknown)
+        assert(h:GetLimb(c.LeftLowerArm) == Enum.Limb.LeftArm)
+        assert(h:GetLimb(c.UpperTorso) == Enum.Limb.Torso)
+        assert(h:GetLimb(c.HumanoidRootPart) == Enum.Limb.Unknown)
+        assert(not pcall(h.GetLimb, h, workspace.Terrain))
+        -- An accessory welds its Handle to the body part with a matching attachment.
+        assert(#h:GetAccessories() == 0)
+        local hat, handle = Instance.new("Accessory"), Instance.new("Part")
+        handle.Name, handle.Parent = "Handle", hat
+        local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+        a.Name, a.CFrame, a.Parent = "HatAttachment", CFrame.new(0, -0.5, 0), handle
+        b.Name, b.CFrame, b.Parent = "HatAttachment", CFrame.new(0, 0.6, 0), c.Head
+        h:AddAccessory(hat)
+        local weld = handle:FindFirstChild("AccessoryWeld")
+        assert(hat.Parent == c and weld and weld.Part0 == handle and weld.Part1 == c.Head)
+        assert(weld.C0 == a.CFrame and weld.C1 == b.CFrame)
+        assert((handle.Position - c.Head.Position - Vector3.new(0, 1.1, 0)).Magnitude < 1e-4)
+        -- Without a matching attachment it stays loose on the character.
+        local loose = Instance.new("Accessory")
+        h:AddAccessory(loose)
+        assert(loose.Parent == c and #h:GetAccessories() == 2)
+        assert(not pcall(h.AddAccessory, h, Instance.new("Part")))
+        h:RemoveAccessories()
+        assert(#h:GetAccessories() == 0 and hat.Parent == nil and loose.Parent == nil)
+        -- Move velocity follows the walk direction, turned by the camera when asked.
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(200, 1, 200), Vector3.new(0, -0.5, 0)
+        floor.Parent = workspace
+        c:PivotTo(CFrame.new(0, 3, 0))
+        assert(h:GetMoveVelocity() == Vector3.zero)
+        workspace.CurrentCamera.CFrame = CFrame.Angles(0, math.rad(90), 0)
+        p:Move(Vector3.new(0, 0, -1), true)
+        assert((h:GetMoveVelocity() - Vector3.new(-16, 0, 0)).Magnitude < 1e-3)
+        p:Move(Vector3.new(0.5, 0, 0))
+        assert((h:GetMoveVelocity() - Vector3.new(8, 0, 0)).Magnitude < 1e-3)
+        -- Touched reports the part and the limb, never the character's own parts.
+        local log = {}
+        h.Touched:Connect(function(other, limb)
+            assert(not other:IsDescendantOf(c) and limb.Parent == c)
+            log[other.Name] = (log[other.Name] or 0) + 1
+        end)
+        local gate = Instance.new("Part")
+        gate.Name, gate.Anchored, gate.CanCollide = "Gate", true, false
+        gate.Size, gate.Position = Vector3.new(1, 10, 10), Vector3.new(5, 5, 0)
+        gate.Parent = workspace
+        task.wait(1.5)
+        assert(log.Gate and log.Gate >= 1 and log.Part and log.Part >= 1)
+        -- Animators find loaded tracks by animation ID.
+        local animator = Instance.new("Animator")
+        animator.Parent = h
+        local anim = Instance.new("Animation")
+        anim.AnimationId = "rbxassetid://123"
+        assert(animator:GetTrackByAnimationId("rbxassetid://123") == nil)
+        local track = animator:LoadAnimation(anim)
+        animator:LoadAnimation(anim)
+        assert(animator:GetTrackByAnimationId("rbxassetid://123") == track)
+        assert(animator:GetTrackByAnimationId("http://www.roblox.com/asset/?id=123") == track)
+        assert(animator:GetTrackByAnimationId("rbxassetid://9") == nil)
+        -- A player without a character only warns.
+        p.Character = nil
+        p:Move(Vector3.xAxis)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
     run(
         &[

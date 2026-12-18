@@ -543,7 +543,58 @@ return function(host, env, world, heartbeat, signal)
 	-- Only pay for contact tracking when a game subscribes. Contacts are
 	-- sampled each frame, so a fast object may cross a thin trigger in one tick.
 	local contacts = {}
+	-- Humanoid.Touched samples each limb, a BasePart child of the humanoid's parent,
+	-- and leaves out parts of the same character: [humanoid] = {[limb] = touching}.
+	local bodyContacts = {}
 	local connection
+	local function touching(obj)
+		local current = {}
+		if obj.Parent and obj:IsDescendantOf(world) and obj.CanTouch then
+			local keys = host.overlap(obj.CFrame, obj.Size + Vector3.one * 0.01, shape(obj))
+			for _, id in keys do
+				local other = parts[id]
+				if
+					other
+					and other ~= obj
+					and not terrainParts[id]
+					and other.CanTouch
+					and not (obj.Anchored and other.Anchored)
+					and host.collidable(obj.CollisionGroup, other.CollisionGroup)
+				then
+					current[other] = true
+				end
+			end
+		end
+		return current
+	end
+	local function sampleBodies()
+		for h, previous in bodyContacts do
+			local events = signals[h]
+			if not (events and events.Touched and events.Touched:active()) then
+				bodyContacts[h] = nil
+				continue
+			end
+			local model, current = h.Parent, {}
+			if model and h:IsDescendantOf(world) then
+				for _, limb in model:GetChildren() do
+					if not isPart(limb) then
+						continue
+					end
+					local now, before = {}, previous[limb] or {}
+					for other in touching(limb) do
+						if not other:IsDescendantOf(model) then
+							now[other] = true
+							if not before[other] then
+								send(h, "Touched", other, limb)
+							end
+						end
+					end
+					current[limb] = now
+				end
+			end
+			bodyContacts[h] = current
+		end
+	end
 	local function sampleContacts()
 		flush()
 		for obj, previous in contacts do
@@ -557,23 +608,7 @@ return function(host, env, world, heartbeat, signal)
 				contacts[obj] = nil
 				continue
 			end
-			local current = {}
-			if obj.Parent and obj:IsDescendantOf(world) and obj.CanTouch then
-				local keys = host.overlap(obj.CFrame, obj.Size + Vector3.one * 0.01, shape(obj))
-				for _, id in keys do
-					local other = parts[id]
-					if
-						other
-						and other ~= obj
-						and not terrainParts[id]
-						and other.CanTouch
-						and not (obj.Anchored and other.Anchored)
-						and host.collidable(obj.CollisionGroup, other.CollisionGroup)
-					then
-						current[other] = true
-					end
-				end
-			end
+			local current = touching(obj)
 			contacts[obj] = current
 			for other in current do
 				if not previous[other] then
@@ -586,7 +621,8 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-		if not next(contacts) then
+		sampleBodies()
+		if not next(contacts) and not next(bodyContacts) then
 			connection:Disconnect()
 			connection = nil
 		end
@@ -603,6 +639,14 @@ return function(host, env, world, heartbeat, signal)
 			return e
 		end)
 	end
+	host.property("Humanoid", "Touched", function(h)
+		local e = event(h, "Touched")
+		bodyContacts[h] = bodyContacts[h] or {}
+		if not connection then
+			connection = heartbeat:Connect(sampleContacts)
+		end
+		return e
+	end)
 	local function within(p, list)
 		for _, filter in list do
 			if p == filter or p:IsDescendantOf(filter) then
@@ -1859,6 +1903,25 @@ return function(host, env, world, heartbeat, signal)
 			halt(t)
 		end
 	end
+	-- Every track an animator has loaded, in load order, for GetTrackByAnimationId.
+	local loaded = perInstance()
+	-- Two content IDs name the same asset when they end in the same number.
+	local function sameAsset(a, b)
+		local x, y = string.match(a, "%d+$"), string.match(b, "%d+$")
+		return a == b or (x ~= nil and x == y)
+	end
+	method("Animator", "GetTrackByAnimationId", function(animator, id)
+		if type(id) ~= "string" then
+			error(`Unable to cast {typeof(id)} to ContentId`, 2)
+		end
+		for _, t in loaded[animator] or {} do
+			local animation = t.Animation
+			if typeof(animation) == "Instance" and sameAsset(animation.AnimationId, id) then
+				return t
+			end
+		end
+		return nil
+	end)
 	method("Animator", "LoadAnimation", function(animator, animation)
 		local list = playing[animator] or {}
 		playing[animator] = list
@@ -1890,6 +1953,8 @@ return function(host, env, world, heartbeat, signal)
 			_cues = cues,
 			_markers = {},
 		}
+		loaded[animator] = loaded[animator] or {}
+		table.insert(loaded[animator], t)
 		function t:Play(_, weight, speed)
 			self.Speed = speed or 1
 			if not self.IsPlaying then
@@ -2075,10 +2140,141 @@ return function(host, env, world, heartbeat, signal)
 		r.goal = target
 		r.sent = env.time()
 	end)
-	method("Humanoid", "Move", function(h, dir)
+	-- Relative to the camera, a direction turns with the camera's heading only.
+	local function move(h, dir, relativeToCamera)
+		if typeof(dir) ~= "Vector3" then
+			error(`Unable to cast {typeof(dir)} to Vector3`, 3)
+		end
 		local r = rig(h)
+		local ws = h:FindFirstAncestorOfClass("Workspace")
+		local camera = ws and ws.CurrentCamera
+		if relativeToCamera == true and camera then
+			local _, yaw = camera.CFrame:ToEulerAnglesYXZ()
+			dir = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(dir)
+		end
+		dir *= flat
 		r.goal = nil
 		r.dir = if dir.Magnitude > 1 then dir.Unit else dir
+	end
+	method("Humanoid", "Move", function(h, dir, relativeToCamera)
+		move(h, dir, relativeToCamera)
+	end)
+	method("Humanoid", "GetMoveVelocity", function(h)
+		local r = rigs[h]
+		return if r then r.dir * h.WalkSpeed else zero
+	end)
+	method("Player", "Move", function(player, dir, relativeToCamera)
+		local character = player.Character
+		local h = character and character:FindFirstChildOfClass("Humanoid")
+		if not h then
+			warn("Player:Move called, but player currently has no humanoid.")
+			return
+		end
+		move(h, dir, relativeToCamera)
+	end)
+	-- Accessories are the Accessory children of the humanoid's parent. AddAccessory
+	-- welds the Handle to the character part whose Attachment shares a name with one
+	-- in the Handle, placing the Handle there; without a match the accessory stays loose.
+	local function character(h)
+		local model = h.Parent
+		if not model then
+			error("Humanoid has no parent", 3)
+		end
+		return model
+	end
+	method("Humanoid", "GetAccessories", function(h)
+		local list = {}
+		for _, child in if h.Parent then h.Parent:GetChildren() else {} do
+			if child:IsA("Accessory") then
+				table.insert(list, child)
+			end
+		end
+		return list
+	end)
+	method("Humanoid", "AddAccessory", function(h, accessory)
+		if typeof(accessory) ~= "Instance" or not accessory:IsA("Accoutrement") then
+			error("AddAccessory expects an Accessory", 2)
+		end
+		local model = character(h)
+		accessory.Parent = model
+		local handle = accessory:FindFirstChild("Handle")
+		if not handle or not handle:IsA("BasePart") then
+			return
+		end
+		for _, a in handle:GetChildren() do
+			if not a:IsA("Attachment") then
+				continue
+			end
+			for _, b in model:GetDescendants() do
+				local part = b.Parent
+				if
+					b:IsA("Attachment")
+					and b.Name == a.Name
+					and part:IsA("BasePart")
+					and not part:IsDescendantOf(accessory)
+				then
+					local old = handle:FindFirstChild("AccessoryWeld")
+					if old then
+						old:Destroy()
+					end
+					local weld = Instance.new("Weld")
+					weld.Name = "AccessoryWeld"
+					weld.Part0, weld.Part1 = handle, part
+					weld.C0, weld.C1 = a.CFrame, b.CFrame
+					handle.CFrame = part.CFrame * b.CFrame * a.CFrame:Inverse()
+					weld.Parent = handle
+					return
+				end
+			end
+		end
+	end)
+	method("Humanoid", "RemoveAccessories", function(h)
+		for _, accessory in h:GetAccessories() do
+			accessory:Destroy()
+		end
+	end)
+	local LIMBS = {
+		Head = "Head",
+		UpperTorso = "Torso",
+		LowerTorso = "Torso",
+		Torso = "Torso",
+		["Left Arm"] = "LeftArm",
+		["Right Arm"] = "RightArm",
+		["Left Leg"] = "LeftLeg",
+		["Right Leg"] = "RightLeg",
+	}
+	for _, side in { "Left", "Right" } do
+		for _, piece in { "UpperArm", "LowerArm", "Hand" } do
+			LIMBS[side .. piece] = side .. "Arm"
+		end
+		for _, piece in { "UpperLeg", "LowerLeg", "Foot" } do
+			LIMBS[side .. piece] = side .. "Leg"
+		end
+	end
+	local function bodyPart(h, part)
+		if typeof(part) ~= "Instance" then
+			error(`Unable to cast {typeof(part)} to Instance`, 3)
+		end
+		return part:IsA("BasePart") and h.Parent ~= nil and part.Parent == h.Parent
+	end
+	method("Humanoid", "GetBodyPartR15", function(h, part)
+		if not bodyPart(h, part) then
+			return Enum.BodyPartR15.Unknown
+		end
+		local name = if part.Name == "HumanoidRootPart" then "RootPart" else part.Name
+		for _, item in Enum.BodyPartR15:GetEnumItems() do
+			if item.Name == name and name ~= "Unknown" then
+				return item
+			end
+		end
+		return Enum.BodyPartR15.Unknown
+	end)
+	method("Humanoid", "GetLimb", function(h, part)
+		if typeof(part) ~= "Instance" or h.Parent == nil or part.Parent ~= h.Parent then
+			error("GetLimb: the part must be a child of the Humanoid's parent", 2)
+		end
+		local limb = part:IsA("BasePart") and LIMBS[part.Name]
+		return if limb then Enum.Limb[limb] else Enum.Limb.Unknown
 	end)
 	method("Humanoid", "GetState", function(h)
 		return rig(h).state
