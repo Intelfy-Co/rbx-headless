@@ -887,6 +887,13 @@ return function(host, env, heartbeat, signal)
 			end
 			return if k == "Neutral" then true else BrickColor.White()
 		end
+		if k == "LocaleId" and (obj.ClassName == "Player" or obj.ClassName == "Translator") then
+			local ok, v = pcall(host.rawGet, obj, k)
+			return if ok then v else "en-us"
+		end
+		if (k == "RobloxLocaleId" or k == "SystemLocaleId") and obj.ClassName == "LocalizationService" then
+			return "en-us"
+		end
 		if k == "MenuIsOpen" and obj.ClassName == "GuiService" then
 			return false
 		end
@@ -2263,6 +2270,351 @@ return function(host, env, heartbeat, signal)
 			local copy = assert(host.clientCopy(player, channel), "The channel is not replicated to this client")
 			return copy:SendAsync(text)
 		end
+	end
+	-- Localization tables keep their entries in Contents, the JSON form Roblox
+	-- saves, so places, clones and the instance model carry them. Translators from
+	-- LocalizationService search the server's LocalizationService tables, which
+	-- replicate in Roblox, then the cloud table that headless.translations stands
+	-- in for: a list of entries in GetEntries form.
+	do
+		headless.countryRegions = {}
+		local function entries(t)
+			local ok, list = pcall(host.decode, t.Contents)
+			return if ok and type(list) == "table" then list else {}
+		end
+		local function store(t, list)
+			t.Contents = if #list == 0 then "[]" else host.encode(list)
+		end
+		local function text(v, name, n)
+			if type(v) ~= "string" then
+				error(`Unable to cast {typeof(v)} to string for {name}`, n or 3)
+			end
+			return v
+		end
+		local function public(e)
+			local values = {}
+			for locale, s in e.values or {} do
+				values[locale] = s
+			end
+			return {
+				Key = e.key or "",
+				Source = e.source or "",
+				Context = e.context or "",
+				Example = e.examples or "",
+				Values = values,
+			}
+		end
+		-- A non-empty key identifies an entry alone; otherwise source and context do.
+		local function find(list, key, source, context)
+			for i, e in list do
+				if key ~= "" then
+					if e.key == key then
+						return e, i
+					end
+				elseif (e.key or "") == "" and e.source == source and (e.context or "") == context then
+					return e, i
+				end
+			end
+			return nil
+		end
+		local function edit(t, key, source, context, create, fn)
+			text(key, "key", 4)
+			text(source, "source", 4)
+			text(context, "context", 4)
+			local list = entries(t)
+			local e = find(list, key, source, context)
+			if not e and create then
+				if key == "" and source == "" then
+					error("An entry needs a key or a source", 3)
+				end
+				e = { key = key, source = source, context = context, examples = "", values = {} }
+				table.insert(list, e)
+			end
+			if e then
+				e.values = e.values or {}
+				fn(e, list)
+				store(t, list)
+			end
+		end
+		method("LocalizationTable", "GetEntries", function(t)
+			local out = {}
+			for i, e in entries(t) do
+				out[i] = public(e)
+			end
+			return out
+		end)
+		method("LocalizationTable", "SetEntries", function(t, list)
+			if type(list) ~= "table" then
+				error("SetEntries expects an array of entries", 2)
+			end
+			local saved, keys = {}, {}
+			for i, e in list do
+				if type(e) ~= "table" then
+					error(`Entry {i} is not a table`, 2)
+				end
+				local values = {}
+				for locale, s in e.Values or {} do
+					values[string.lower(text(locale, "locale", 2))] = text(s, "value", 2)
+				end
+				local key = text(e.Key or "", "Key", 2)
+				if key ~= "" then
+					if keys[key] then
+						error(`Duplicate key {key}`, 2)
+					end
+					keys[key] = true
+				end
+				saved[i] = {
+					key = key,
+					source = text(e.Source or "", "Source", 2),
+					context = text(e.Context or "", "Context", 2),
+					examples = text(e.Example or "", "Example", 2),
+					values = values,
+				}
+			end
+			store(t, saved)
+		end)
+		method("LocalizationTable", "SetEntryValue", function(t, key, source, context, locale, value)
+			locale, value = string.lower(text(locale, "localeId")), text(value, "text")
+			edit(t, key, source, context, true, function(e)
+				e.values[locale] = if value == "" then nil else value
+			end)
+		end)
+		method("LocalizationTable", "RemoveEntryValue", function(t, key, source, context, locale)
+			locale = string.lower(text(locale, "localeId"))
+			edit(t, key, source, context, false, function(e)
+				e.values[locale] = nil
+			end)
+		end)
+		method("LocalizationTable", "RemoveEntry", function(t, key, source, context)
+			edit(t, key, source, context, false, function(e, list)
+				table.remove(list, table.find(list, e))
+			end)
+		end)
+		method("LocalizationTable", "RemoveTargetLocale", function(t, locale)
+			locale = string.lower(text(locale, "localeId"))
+			local list = entries(t)
+			for _, e in list do
+				if e.values then
+					e.values[locale] = nil
+				end
+			end
+			store(t, list)
+		end)
+		method("LocalizationTable", "SetEntryKey", function(t, key, source, context, newKey)
+			text(newKey, "newKey")
+			edit(t, key, source, context, true, function(e, list)
+				if newKey ~= "" and newKey ~= e.key and find(list, newKey, "", "") then
+					error(`Key {newKey} is already in use`, 4)
+				end
+				e.key = newKey
+			end)
+		end)
+		for name, field in { SetEntrySource = "source", SetEntryContext = "context", SetEntryExample = "examples" } do
+			method("LocalizationTable", name, function(t, key, source, context, value)
+				text(value, "value")
+				edit(t, key, source, context, true, function(e)
+					e[field] = value
+				end)
+			end)
+		end
+		-- The tables a translator searches, in order, as lists of raw entries.
+		local searches = {}
+		local function translator(locale, search)
+			local tr = Instance.new("Translator")
+			tr.LocaleId = locale
+			searches[tr] = search
+			return tr
+		end
+		local function serviceTables()
+			local lists = {}
+			for _, o in game:GetService("LocalizationService"):GetDescendants() do
+				if o:IsA("LocalizationTable") then
+					table.insert(lists, entries(o))
+				end
+			end
+			local cloud = {}
+			for i, e in headless.translations or {} do
+				local values = {}
+				for locale, s in e.Values or {} do
+					values[string.lower(locale)] = s
+				end
+				cloud[i] = { key = e.Key or "", source = e.Source or "", context = e.Context or "", values = values }
+			end
+			table.insert(lists, cloud)
+			return lists
+		end
+		method("LocalizationTable", "GetTranslator", function(t, locale)
+			locale = string.lower(text(locale, "localeId"))
+			return translator(locale, function()
+				local lists, at = {}, t
+				while at do
+					if at:IsA("LocalizationTable") then
+						table.insert(lists, entries(at))
+					end
+					at = at.Parent
+				end
+				return lists
+			end)
+		end)
+		-- A translation for "es-es" is looked up under "es-es", then under "es".
+		local function valueFor(e, locale)
+			local values = e.values or {}
+			return values[locale] or values[string.match(locale, "^([^-]+)")] or e.source or ""
+		end
+		local function lower(s)
+			return string.lower(s)
+		end
+		-- Contexts are compared one name at a time from the right, ignoring case;
+		-- the entry sharing the most names wins, and an entry without a context
+		-- wins a tie.
+		local function translate(tr, context, source)
+			local path = if typeof(context) == "Instance" then string.split(lower(context:GetFullName()), ".") else {}
+			local best, score
+			for _, list in searches[tr]() do
+				for _, e in list do
+					if e.source ~= source then
+						continue
+					end
+					local s = 0
+					if (e.context or "") ~= "" then
+						local parts = string.split(lower(e.context), ".")
+						while s < #parts and s < #path and parts[#parts - s] == path[#path - s] do
+							s += 1
+						end
+						s -= 0.5
+					end
+					if not best or s > score then
+						best, score = e, s
+					end
+				end
+			end
+			return if best then valueFor(best, tr.LocaleId) else source
+		end
+		method("Translator", "Translate", function(tr, context, source)
+			return translate(tr, context, text(source, "text"))
+		end)
+		local function grouped(n)
+			local s = string.format("%.2f", math.abs(n))
+			local whole, frac = string.match(s, "^(%d+)(%.%d+)$")
+			whole = string.reverse((string.gsub(string.reverse(whole), "(%d%d%d)", "%1,")))
+			whole = string.gsub(whole, "^,", "")
+			return (if n < 0 then "-" else "") .. whole .. frac
+		end
+		local function hex(n)
+			n = math.floor(n)
+			local lo, hi = n % 2 ^ 32, math.floor(n / 2 ^ 32) % 2 ^ 32
+			return if hi ~= 0 then string.format("%X%08X", hi, lo) else string.format("%X", lo)
+		end
+		local function clock(t)
+			local h = tonumber(os.date("!%H", t))
+			return string.format("%d:%s %s", (h - 1) % 12 + 1, os.date("!%M", t), if h < 12 then "AM" else "PM")
+		end
+		local function day(t)
+			return string.format("%d/%d/%s", tonumber(os.date("!%m", t)), tonumber(os.date("!%d", t)), os.date("!%Y", t))
+		end
+		-- Format specifiers use en-us conventions for every locale.
+		local formats = {
+			int = function(v)
+				return string.format("%d", if v < 0 then -math.floor(-v + 0.5) else math.floor(v + 0.5))
+			end,
+			fixed = function(v)
+				return string.format("%.2f", v)
+			end,
+			num = grouped,
+			HEX = hex,
+			hex = function(v)
+				return string.lower(hex(v))
+			end,
+			datetime = function(v)
+				return os.date("!%Y-%m-%d %H:%M:%S", math.floor(v))
+			end,
+			iso8601 = function(v)
+				return os.date("!%Y-%m-%dT%H:%M:%SZ", math.floor(v))
+			end,
+			shorttime = function(v)
+				return clock(math.floor(v))
+			end,
+			shortdatetime = function(v)
+				return day(math.floor(v)) .. " " .. clock(math.floor(v))
+			end,
+			shortdate = function(v)
+				return day(math.floor(v))
+			end,
+		}
+		method("Translator", "FormatByKey", function(tr, key, args)
+			text(key, "key")
+			local entry
+			for _, list in searches[tr]() do
+				for _, e in list do
+					if e.key == key then
+						entry = e
+						break
+					end
+				end
+				if entry then
+					break
+				end
+			end
+			if not entry then
+				error(`FormatByKey: no entry has the key {key}`, 2)
+			end
+			args = args or {}
+			local result = string.gsub(valueFor(entry, tr.LocaleId), "{([%w_]+):?([%w]*)}", function(name, spec)
+				local value = args[tonumber(name) or name]
+				if value == nil then
+					error(`FormatByKey: no value for parameter {name}`, 4)
+				end
+				if spec == "" then
+					return tostring(value)
+				elseif spec == "translate" then
+					return translate(tr, game, tostring(value))
+				end
+				local format = formats[spec]
+				if not format then
+					error(`FormatByKey: unknown format {spec}`, 4)
+				elseif type(value) ~= "number" then
+					error(`FormatByKey: parameter {name} must be a number for {spec}`, 4)
+				end
+				return format(value)
+			end)
+			return result
+		end)
+		-- A player's translator follows the player's LocaleId.
+		local following = {}
+		local afterLocale = host.afterWrite.LocaleId
+		host.afterWrite.LocaleId = function(o, v, ...)
+			if afterLocale then
+				afterLocale(o, v, ...)
+			end
+			for _, tr in following[o] or {} do
+				tr.LocaleId = string.lower(v)
+			end
+		end
+		method("LocalizationService", "GetTranslatorForPlayerAsync", function(_, player)
+			if typeof(player) ~= "Instance" or not player:IsA("Player") then
+				error("GetTranslatorForPlayerAsync expects a Player", 2)
+			end
+			env.task.wait()
+			local tr = translator(string.lower(player.LocaleId), serviceTables)
+			following[player] = following[player] or {}
+			table.insert(following[player], tr)
+			return tr
+		end)
+		method("LocalizationService", "GetTranslatorForLocaleAsync", function(_, locale)
+			text(locale, "locale")
+			if not string.match(locale, "^%a%a%a?$") and not string.match(locale, "^%a%a%a?%-%w+$") then
+				error(`{locale} is not a valid locale`, 2)
+			end
+			env.task.wait()
+			return translator(string.lower(locale), serviceTables)
+		end)
+		method("LocalizationService", "GetCountryRegionForPlayerAsync", function(_, player)
+			if typeof(player) ~= "Instance" or not player:IsA("Player") then
+				error("GetCountryRegionForPlayerAsync expects a Player", 2)
+			end
+			env.task.wait()
+			return headless.countryRegions[player.UserId] or "US"
+		end)
 	end
 	-- Badges come from headless.badges, badge info keyed by badge ID. Ownership is
 	-- headless.ownedBadges[userId][badgeId], true (owned since the session began)
