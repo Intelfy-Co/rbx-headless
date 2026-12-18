@@ -2969,9 +2969,27 @@ return function(host, env, heartbeat, signal)
 			return string.format("00000000-0000-4000-8000-%012x", ids)
 		end
 		-- Commands under TextChatService trigger in every channel, those under a
-		-- TextChannel only there. Without MatchMode and DeliverMessage in the instance
-		-- model, aliases match Roblox's defaults: case-insensitively at the start of the
-		-- message, followed by its end or a space, and a match sinks the message.
+		-- TextChannel only there. The instance model lacks MatchMode and its enum, so
+		-- aliases match as StartsWith does: case-insensitively at the start of the
+		-- message, followed by its end or a space. The primary alias is tried first.
+		-- A match sinks the message unless DeliverMessage is set.
+		local delivers = {}
+		property("TextChatCommand", "DeliverMessage", function(cmd)
+			local v = delivers[cmd]
+			if v == nil then
+				local original = host.original(cmd)
+				v = original and delivers[original]
+			end
+			return v == true
+		end)
+		host.setter("TextChatCommand", "DeliverMessage", function(cmd, v)
+			if type(v) ~= "boolean" then
+				error(`Unable to assign property DeliverMessage. bool expected, got {typeof(v)}`, 3)
+			end
+			delivers[cmd] = v
+		end)
+		-- The default commands' own behavior, set once the default channels exist.
+		local onClientCommand, onServerCommand, muted = nil, nil, {}
 		local function commands(channel, text)
 			local service = channel:FindFirstAncestorOfClass("TextChatService")
 			local found = {}
@@ -2985,10 +3003,10 @@ return function(host, env, heartbeat, signal)
 					continue
 				end
 				for _, alias in { cmd.PrimaryAlias, cmd.SecondaryAlias } do
-					alias = string.lower(alias)
-					local after = string.sub(lower, #alias + 1, #alias + 1)
-					if #alias > 0 and string.sub(lower, 1, #alias) == alias and (after == "" or after == " ") then
-						table.insert(found, cmd)
+					local low = string.lower(alias)
+					local after = string.sub(lower, #low + 1, #low + 1)
+					if #low > 0 and string.sub(lower, 1, #low) == low and (after == "" or after == " ") then
+						table.insert(found, { cmd = cmd, alias = alias })
 						break
 					end
 				end
@@ -3018,28 +3036,44 @@ return function(host, env, heartbeat, signal)
 				Status = Status.Sending,
 			}
 			local matched = if source and source.CanSend then commands(original, text) else {}
-			if #matched > 0 then
-				for _, cmd in matched do
-					local copy = host.clientCopy(player, cmd)
-					if copy then
-						host.event(copy, "Triggered"):fire(mine, text)
+			-- A command that sinks the message triggers with its full text, and then only
+			-- sinking commands trigger. Delivering commands trigger with their alias.
+			local sinking = {}
+			for _, m in matched do
+				if not delivers[m.cmd] then
+					table.insert(sinking, m)
+				end
+			end
+			local function trigger(list, onServer, full)
+				for _, m in list do
+					local arg = if full then text else m.alias
+					if not onServer then
+						local copy = host.clientCopy(player, m.cmd)
+						if copy then
+							host.event(copy, "Triggered"):fire(mine, arg)
+						end
+						onClientCommand(player, m.cmd, text)
+					elseif source.Parent and m.cmd.Parent then
+						host.event(m.cmd, "Triggered"):fire(source, arg)
+						onServerCommand(player, m.cmd, text)
 					end
 				end
+			end
+			if #sinking > 0 then
+				trigger(sinking, false, true)
 				env.task.wait()
-				for _, cmd in matched do
-					if source.Parent and cmd.Parent then
-						host.event(cmd, "Triggered"):fire(source, text)
-					end
-				end
+				trigger(sinking, true, true)
 				data.Status = Status.Success
 				return message(data, channel, mine)
 			end
+			trigger(matched, false, false)
 			local sending = message(data, channel, mine)
 			if service then
 				host.event(service, "SendingMessage"):fire(sending)
 			end
 			incoming(player, service, channel, sending)
 			env.task.wait()
+			trigger(matched, true, false)
 			local function fail(status)
 				data.Status = status
 				return message(data, channel, mine)
@@ -3068,7 +3102,7 @@ return function(host, env, heartbeat, signal)
 			local serverMessage = check and message(as(nil), original, source)
 			for _, target in original:GetChildren() do
 				local to = target:IsA("TextSource") and players:GetPlayerByUserId(target.UserId)
-				if not to or to == player or disabled(to.UserId) then
+				if not to or to == player or disabled(to.UserId) or (muted[to] and muted[to][player.UserId]) then
 					continue
 				end
 				if requester and disabled(requester.UserId) then
@@ -3200,21 +3234,191 @@ return function(host, env, heartbeat, signal)
 				addSource(general, player)
 			end
 		end
+		-- Team channels follow the team colors in use, with a TextSource for every
+		-- non-neutral player of that color. They update a moment after a change.
+		local function syncTeamChannels()
+			local folder = chat:FindFirstChild("TextChannels")
+			if not chat.CreateDefaultTextChannels or not folder then
+				return
+			end
+			local teams = game:FindService("Teams")
+			local colors = {}
+			for _, t in if teams then teams:GetChildren() else {} do
+				if t:IsA("Team") then
+					colors["RBXTeam" .. t.TeamColor.Name] = t.TeamColor
+				end
+			end
+			for _, channel in folder:GetChildren() do
+				if channel:IsA("TextChannel") and string.sub(channel.Name, 1, 7) == "RBXTeam" and not colors[channel.Name] then
+					channel:Destroy()
+				end
+			end
+			for name, color in colors do
+				local channel = folder:FindFirstChild(name)
+				if not channel then
+					channel = Instance.new("TextChannel")
+					channel.Name = name
+					channel.Parent = folder
+				end
+				for _, p in players:GetPlayers() do
+					local member = not p.Neutral and p.TeamColor == color
+					local found = sourceOf(channel, p.UserId)
+					if member and not found then
+						addSource(channel, p)
+					elseif found and not member then
+						found:Destroy()
+					end
+				end
+			end
+		end
+		local queued = false
+		local function queueTeamChannels()
+			if not queued then
+				queued = true
+				env.task.defer(function()
+					queued = false
+					syncTeamChannels()
+				end)
+			end
+		end
+		for _, key in { "Team", "Neutral", "TeamColor", "Parent" } do
+			local previous = host.afterWrite[key]
+			host.afterWrite[key] = function(o, ...)
+				if previous then
+					previous(o, ...)
+				end
+				local class = o.ClassName
+				if (class == "Team" or (class == "Player" and key ~= "Parent")) and not host.original(o) then
+					queueTeamChannels()
+				end
+			end
+		end
+		syncTeamChannels()
+
+		-- Default commands. /team and /whisper move the chat bar to the team or whisper
+		-- channel, kept here and in the client's ChatInputBarConfiguration when it has
+		-- one. /mute and /unmute stop or restart delivery from a user to this client.
+		-- The others only sink the message: they act on the chat window.
+		local builtin, targets = {}, {}
+		if chat.CreateDefaultCommands and not chat:FindFirstChild("TextChatCommands") then
+			local folder = Instance.new("Folder")
+			folder.Name = "TextChatCommands"
+			for _, spec in {
+				{ "RBXClearCommand", "/clear", "/cls" },
+				{ "RBXConsoleCommand", "/console", "" },
+				{ "RBXEmoteCommand", "/emote", "/e" },
+				{ "RBXHelpCommand", "/help", "/?" },
+				{ "RBXMuteCommand", "/mute", "/m", "mute" },
+				{ "RBXTeamCommand", "/team", "/t", "team" },
+				{ "RBXUnmuteCommand", "/unmute", "/um", "unmute" },
+				{ "RBXVersionCommand", "/version", "/v" },
+				{ "RBXWhisperCommand", "/whisper", "/w", "whisper" },
+			} do
+				local cmd = Instance.new("TextChatCommand")
+				cmd.Name, cmd.PrimaryAlias, cmd.SecondaryAlias = spec[1], spec[2], spec[3]
+				cmd.Parent = folder
+				builtin[cmd] = spec[4]
+			end
+			folder.Parent = chat
+		end
+		local function argument(text)
+			return string.match(text, "^%S+%s+(.-)%s*$") or ""
+		end
+		-- "@Name" names a user by Name; anything else by DisplayName, then Name.
+		local function named(text, except)
+			local lower = string.lower(text)
+			local byName = string.sub(lower, 1, 1) == "@"
+			for _, pass in { "DisplayName", "Name" } do
+				for _, p in players:GetPlayers() do
+					local key = if byName then "Name" else pass
+					local want = if byName then string.sub(lower, 2) else lower
+					if p ~= except and string.lower(p[key]) == want then
+						return p
+					end
+				end
+			end
+			return nil
+		end
+		local function setTarget(player, channel)
+			targets[player] = channel
+			local copy = host.clientCopy(player, channel)
+			local service = copy and copy:FindFirstAncestorOfClass("TextChatService")
+			local bar = service and service:FindFirstChildOfClass("ChatInputBarConfiguration")
+			if bar then
+				bar.TargetTextChannel = copy
+			end
+		end
+		function onClientCommand(player, cmd, text)
+			local kind = builtin[cmd]
+			if kind == "team" then
+				local folder = chat:FindFirstChild("TextChannels")
+				local team = not player.Neutral and folder and folder:FindFirstChild("RBXTeam" .. player.TeamColor.Name)
+				if team and sourceOf(team, player.UserId) then
+					setTarget(player, team)
+				end
+			elseif kind == "mute" or kind == "unmute" then
+				local who = named(argument(text), player)
+				if who then
+					muted[player] = muted[player] or {}
+					muted[player][who.UserId] = if kind == "mute" then true else nil
+				end
+			end
+		end
+		function onServerCommand(player, cmd, text)
+			local folder = chat:FindFirstChild("TextChannels")
+			local who = builtin[cmd] == "whisper" and folder and named(argument(text), player)
+			if not who then
+				return
+			end
+			local name = `RBXWhisper:{math.min(player.UserId, who.UserId)}_{math.max(player.UserId, who.UserId)}`
+			local channel = folder:FindFirstChild(name)
+			if not channel then
+				channel = Instance.new("TextChannel")
+				channel.Name = name
+				channel.Parent = folder
+			end
+			addSource(channel, player)
+			addSource(channel, who)
+			setTarget(player, channel)
+		end
+
 		for _, player in players:GetPlayers() do
 			joined(player)
 		end
-		players.PlayerAdded:Connect(joined)
+		players.PlayerAdded:Connect(function(player)
+			joined(player)
+			queueTeamChannels()
+		end)
 		players.PlayerRemoving:Connect(function(player)
+			local folder = chat:FindFirstChild("TextChannels")
+			for _, o in if folder then folder:GetChildren() else {} do
+				local a, b = string.match(o.Name, "^RBXWhisper:(%d+)_(%d+)$")
+				if o:IsA("TextChannel") and (tonumber(a) == player.UserId or tonumber(b) == player.UserId) then
+					o:Destroy()
+				end
+			end
 			for _, o in chat:GetDescendants() do
 				if o:IsA("TextSource") and o.UserId == player.UserId then
 					o:Destroy()
 				end
 			end
+			muted[player], targets[player] = nil, nil
 		end)
-		-- Send text from a player's client as if typed into the chat bar.
+		-- Send text from a player's client as if typed into the chat bar: to the
+		-- channel given, else the chat bar's target channel, else RBXGeneral.
 		function headless.chat(player, text, channel)
-			headless.clientGame(player)
-			channel = channel or (chat:FindFirstChild("TextChannels") and chat.TextChannels:FindFirstChild("RBXGeneral"))
+			local service = headless.clientGame(player):GetService("TextChatService")
+			local bar = service:FindFirstChildOfClass("ChatInputBarConfiguration")
+			local target = targets[player]
+			if bar then
+				target = bar.TargetTextChannel and host.original(bar.TargetTextChannel)
+			end
+			if target and not target:IsDescendantOf(chat) then
+				target = nil
+			end
+			channel = channel
+				or target
+				or (chat:FindFirstChild("TextChannels") and chat.TextChannels:FindFirstChild("RBXGeneral"))
 			assert(channel, "No channel given and no RBXGeneral channel")
 			local copy = assert(host.clientCopy(player, channel), "The channel is not replicated to this client")
 			return copy:SendAsync(text)

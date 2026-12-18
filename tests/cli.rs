@@ -620,6 +620,96 @@ fn legacy_chat_fires_chatted_and_runs_chat_callbacks() {
 }
 
 #[test]
+fn text_chat_default_commands_team_and_whisper_channels() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "3",
+            "-e",
+            r#"
+        local chat = game:GetService("TextChatService")
+        local Status = Enum.TextChatMessageStatus
+        local channels = chat.TextChannels
+        local a, b, c = game.Players.Player1, game.Players.Player2, game.Players.Player3
+        -- Default commands live in TextChatCommands and sink their messages.
+        local cmds = chat.TextChatCommands
+        assert(#cmds:GetChildren() == 9 and cmds.RBXWhisperCommand.PrimaryAlias == "/whisper" and cmds.RBXWhisperCommand.SecondaryAlias == "/w")
+        assert(cmds.RBXTeamCommand.DeliverMessage == false and cmds.RBXEmoteCommand.SecondaryAlias == "/e")
+        -- Team channels follow the team colors in use.
+        local function team(color)
+            local t = Instance.new("Team")
+            t.TeamColor, t.AutoAssignable = BrickColor.new(color), false
+            t.Parent = game:GetService("Teams")
+            return t
+        end
+        local red, blue = team("Bright red"), team("Bright blue")
+        a.Team, b.Team, c.Team = red, red, blue
+        task.wait()
+        local redChannel = channels:FindFirstChild("RBXTeamBright red")
+        assert(redChannel and #redChannel:GetChildren() == 2 and redChannel:GetChildren()[1].UserId == 1)
+        assert(#channels["RBXTeamBright blue"]:GetChildren() == 1)
+        headless.runClients([[
+            _G.got = {}
+            game:GetService("TextChatService").MessageReceived:Connect(function(m)
+                table.insert(_G.got, m.TextChannel.Name .. ":" .. m.Text)
+            end)
+        ]])
+        local function got(p) return headless.client(p, "return table.concat(_G.got, '|')") end
+        -- /t moves the chat bar to the team channel.
+        local triggered = {}
+        cmds.RBXTeamCommand.Triggered:Connect(function(source, text) table.insert(triggered, text) end)
+        assert(headless.chat(a, "/t").Status == Status.Success and triggered[1] == "/t")
+        headless.chat(a, "attack")
+        assert(got(b) == "RBXTeamBright red:attack" and got(c) == "")
+        -- /w creates a whisper channel for the two players.
+        headless.chat(a, "/w @Player3")
+        local whisper = channels:FindFirstChild("RBXWhisper:1_3")
+        assert(whisper and #whisper:GetChildren() == 2)
+        headless.chat(a, "psst")
+        assert(got(c) == "RBXWhisper:1_3:psst" and got(b) == "RBXTeamBright red:attack")
+        -- /mute stops delivery to the muting client until /unmute.
+        headless.chat(b, "/m Player1")
+        headless.chat(a, "hello", channels.RBXGeneral)
+        assert(not got(b):find("hello") and got(c):find("RBXGeneral:hello"))
+        headless.chat(b, "/unmute player1")
+        headless.chat(a, "again", channels.RBXGeneral)
+        assert(got(b):find("RBXGeneral:again"))
+        -- The chat bar target goes to ChatInputBarConfiguration when it exists.
+        Instance.new("ChatInputBarConfiguration").Parent = chat
+        headless.sync()
+        headless.chat(b, "/team")
+        assert(headless.client(b, [[return game:GetService("TextChatService").ChatInputBarConfiguration.TargetTextChannel.Name]]) == "RBXTeamBright red")
+        headless.chat(b, "go")
+        assert(got(a):find("RBXTeamBright red:go"))
+        -- Team changes move sources, and unused colors lose their channel.
+        c.Team = red
+        task.wait()
+        assert(#redChannel:GetChildren() == 3 and #channels["RBXTeamBright blue"]:GetChildren() == 0)
+        blue:Destroy()
+        c.Neutral = true
+        task.wait()
+        assert(not channels:FindFirstChild("RBXTeamBright blue") and redChannel.Parent and #redChannel:GetChildren() == 2)
+        -- A whisper channel goes when either player leaves.
+        headless.leave(c)
+        assert(not whisper.Parent)
+        -- A delivering command triggers with its alias and the message goes on.
+        local roll = Instance.new("TextChatCommand")
+        roll.PrimaryAlias, roll.DeliverMessage = "/Roll", true
+        roll.Parent = chat
+        local rolled
+        roll.Triggered:Connect(function(_, text) rolled = text end)
+        headless.sync()
+        assert(headless.chat(a, "/roll 20", channels.RBXGeneral).Status == Status.Success)
+        assert(rolled == "/Roll" and got(b):find("RBXGeneral:/roll 20"))
+        assert(not pcall(function() roll.DeliverMessage = "yes" end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn localization_tables_translators_and_country_regions() {
     run(
         &[
