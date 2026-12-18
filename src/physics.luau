@@ -2745,6 +2745,7 @@ return function(host, env, world, heartbeat, signal)
 	-- Users without one get a blank description.
 	headless.avatarLookups = {}
 	method("Players", "GetHumanoidDescriptionFromUserIdAsync", function(_, userId)
+		userId = host.userIdOf(userId)
 		if type(userId) ~= "number" or userId % 1 ~= 0 then
 			error(`invalid argument #1 to 'GetHumanoidDescriptionFromUserIdAsync' (number expected, got {typeof(userId)})`, 2)
 		end

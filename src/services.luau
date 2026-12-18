@@ -314,6 +314,7 @@ return function(host, env, heartbeat, signal)
 		return info
 	end)
 	method("GroupService", "GetGroupsAsync", function(_, userId)
+		userId = host.userIdOf(userId)
 		env.task.wait()
 		local ids, list = {}, {}
 		for id, group in headless.groups or {} do
@@ -339,6 +340,7 @@ return function(host, env, heartbeat, signal)
 		return list
 	end)
 	method("GroupService", "GetRolesInGroupAsync", function(_, userId, id)
+		userId = host.userIdOf(userId)
 		local list, group = ranksIn(userId, id)
 		env.task.wait()
 		local roles = {}
@@ -752,6 +754,7 @@ return function(host, env, heartbeat, signal)
 		-- One page, oldest first; Roblox documents neither the page size nor the order.
 		local histories = {}
 		method("Players", "GetBanHistoryAsync", function(players, userId)
+			userId = host.userIdOf(userId)
 			banningEnabled(players, "GetBanHistoryAsync")
 			if type(userId) ~= "number" then
 				error(`Unable to cast {typeof(userId)} to int64`, 2)
@@ -862,6 +865,7 @@ return function(host, env, heartbeat, signal)
 	headless.userLookups = {}
 	local players = game:GetService("Players")
 	local function userId(value, n)
+		value = host.userIdOf(value)
 		if value == nil then
 			error(`Argument {n} missing or nil`, 3)
 		end
@@ -1119,6 +1123,31 @@ return function(host, env, heartbeat, signal)
 		end
 		return list
 	end)
+	-- Player.User is the player's domain-scoped User in this experience. Friends in
+	-- the experience are those in this server, and those whose headless.presence
+	-- entry has a PlaceId among headless.places (or this place alone).
+	property("Player", "User", function(p)
+		return host.userOf(p.UserId)
+	end)
+	method("Player", "GetFriendsInUniverseAsync", function(p)
+		lookup("GetFriendsInUniverseAsync", p.UserId)
+		local places, here, list = {}, {}, {}
+		for _, place in headless.places or { { PlaceId = game.PlaceId } } do
+			places[place.PlaceId] = true
+		end
+		for _, other in friendPlayers(p) do
+			here[other.UserId] = true
+		end
+		for _, id in friendIds((host.original(p) or p).UserId) do
+			local where = (headless.presence or {})[id]
+			if here[id] then
+				table.insert(list, { User = host.userOf(id), PlaceId = game.PlaceId, GameId = game.JobId })
+			elseif where and places[where.PlaceId] and user(id) then
+				table.insert(list, { User = host.userOf(id), PlaceId = where.PlaceId, GameId = where.GameId })
+			end
+		end
+		return list
+	end)
 	-- Invites never leave the worker. CanSendGameInviteAsync yields one frame and
 	-- follows headless.canInvite: nil allows any invite, or only to a friend when a
 	-- recipient is given; a boolean or function(player, recipientId) decides instead.
@@ -1133,6 +1162,7 @@ return function(host, env, heartbeat, signal)
 		return host.original(p) or p
 	end
 	method("SocialService", "CanSendGameInviteAsync", function(_, p, recipient)
+		recipient = host.userIdOf(recipient)
 		local player = invitingPlayer(p)
 		local id = if recipient == nil then nil else userId(recipient, 2)
 		env.task.wait()
@@ -1652,6 +1682,7 @@ return function(host, env, heartbeat, signal)
 		end)
 	)
 	method("MarketplaceService", "UserOwnsGamePassAsync", function(_, userId, id)
+		userId = host.userIdOf(userId)
 		env.task.wait()
 		return owns(headless.ownedGamePasses, userId, id)
 	end)
@@ -1824,6 +1855,12 @@ return function(host, env, heartbeat, signal)
 	end)
 	-- Price levels come from headless.priceLevels[userId], 100 when not given.
 	method("MarketplaceService", "GetUsersPriceLevelsAsync", function(_, ids)
+		if type(ids) == "table" then
+			ids = table.clone(ids)
+			for i, v in ids do
+				ids[i] = host.userIdOf(v)
+			end
+		end
 		if type(ids) ~= "table" then
 			error(`Unable to cast {typeof(ids)} to Array`, 2)
 		end
@@ -2752,6 +2789,7 @@ return function(host, env, heartbeat, signal)
 		return player
 	end
 	method("TextService", "FilterStringAsync", function(_, text, fromUserId, context)
+		fromUserId = host.userIdOf(fromUserId)
 		assert(type(text) == "string", "Unable to cast value to std::string")
 		online(fromUserId)
 		context = context or Enum.TextFilterContext.PrivateChat
@@ -2766,6 +2804,7 @@ return function(host, env, heartbeat, signal)
 			return mask(text, fromUserId, nil)
 		end
 		function result:GetNonChatStringForUserAsync(toUserId)
+			toUserId = host.userIdOf(toUserId)
 			env.task.wait()
 			return mask(text, fromUserId, toUserId)
 		end
@@ -3153,6 +3192,7 @@ return function(host, env, heartbeat, signal)
 			return source, true
 		end
 		method("TextChannel", "AddUserAsync", function(channel, userId)
+			userId = host.userIdOf(userId)
 			serverOnly(channel, "AddUserAsync")
 			env.task.wait()
 			local player = players:GetPlayerByUserId(userId)
@@ -3177,6 +3217,7 @@ return function(host, env, heartbeat, signal)
 			end
 		end
 		method("TextChatService", "CanUserChatAsync", function(service, userId)
+			userId = host.userIdOf(userId)
 			local player = clientPlayer(service)
 			if player and player.UserId ~= userId then
 				error("CanUserChatAsync can only check the local user on a client", 2)
@@ -3186,6 +3227,8 @@ return function(host, env, heartbeat, signal)
 			return not disabled(userId)
 		end)
 		method("TextChatService", "CanUsersChatAsync", function(service, from, to)
+			from = host.userIdOf(from)
+			to = host.userIdOf(to)
 			serverOnly(service, "CanUsersChatAsync")
 			present(from)
 			present(to)
@@ -3193,6 +3236,13 @@ return function(host, env, heartbeat, signal)
 			return not disabled(from) and not disabled(to)
 		end)
 		method("TextChatService", "CanUsersDirectChatAsync", function(service, requester, userIds)
+			requester = host.userIdOf(requester)
+			if type(userIds) == "table" then
+				userIds = table.clone(userIds)
+				for i, v in userIds do
+					userIds[i] = host.userIdOf(v)
+				end
+			end
 			serverOnly(service, "CanUsersDirectChatAsync")
 			present(requester)
 			env.task.wait()
@@ -3496,6 +3546,7 @@ return function(host, env, heartbeat, signal)
 			return fn(...)
 		end)
 		method("Chat", "CanUserChatAsync", function(service, userId)
+			userId = host.userIdOf(userId)
 			local player = clientPlayer(service)
 			if player and player.UserId ~= userId then
 				error("CanUserChatAsync can only check the local user on a client", 2)
@@ -3505,6 +3556,8 @@ return function(host, env, heartbeat, signal)
 			return not disabled(userId)
 		end)
 		method("Chat", "CanUsersChatAsync", function(service, from, to)
+			from = host.userIdOf(from)
+			to = host.userIdOf(to)
 			serverOnly(service, "CanUsersChatAsync")
 			present(from)
 			present(to)
@@ -3908,6 +3961,7 @@ return function(host, env, heartbeat, signal)
 		}
 	end)
 	method("BadgeService", "AwardBadgeAsync", function(service, userId, id)
+		userId = host.userIdOf(userId)
 		if clientRoot(service) then
 			error("AwardBadgeAsync can only be called from a server script", 2)
 		end
@@ -3925,12 +3979,14 @@ return function(host, env, heartbeat, signal)
 		return ok
 	end)
 	method("BadgeService", "UserHasBadgeAsync", function(service, userId, id)
+		userId = host.userIdOf(userId)
 		localOnly(service, userId)
 		env.task.wait()
 		return owned(userId, id) ~= nil and owned(userId, id) ~= false
 	end)
 	-- AwardedDate is a table with UnixTimestamp and UnixTimestampMillis; the simulator has no DateTime.
 	method("BadgeService", "GetUserBadgesAsync", function(service, userId, ids)
+		userId = host.userIdOf(userId)
 		localOnly(service, userId)
 		assert(type(ids) == "table" and #ids <= 100, "GetUserBadgesAsync accepts at most 100 badge IDs")
 		env.task.wait()
@@ -4047,6 +4103,7 @@ return function(host, env, heartbeat, signal)
 		-- Players on this server are found here; others come from headless.userServers,
 		-- keyed by user ID: {PlaceId = ..., JobId = ...}.
 		method("TeleportService", "GetPlayerPlaceInstanceAsync", function(service, userId)
+			userId = host.userIdOf(userId)
 			if clientRoot(service) then
 				error("GetPlayerPlaceInstanceAsync can only be called from the server", 2)
 			end

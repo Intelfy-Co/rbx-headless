@@ -93,6 +93,9 @@ method("Players", "GetPlayers", function(self)
 	return list
 end)
 method("Players", "GetPlayerByUserId", function(self, id)
+	if host.userIdOf then
+		id = host.userIdOf(id)
+	end
 	for _, p in self:GetPlayers() do
 		if p.UserId == id then
 			return p
