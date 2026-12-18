@@ -3811,6 +3811,57 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
 }
 
 #[test]
+fn animation_tracks_report_keyframe_times_and_graph_parameters() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        headless.animations = {
+            ["rbxassetid://11"] = {
+                length = 2,
+                keyframes = { { name = "Swing", time = 1.2 }, { name = "Swing", time = 0.4 }, { name = "End", time = 2 } },
+            },
+            [12] = { length = 1, parameters = { Blend = 0.5, Mode = "Walk" } },
+        }
+        local animator = Instance.new("Animator")
+        animator.Parent = Instance.new("AnimationController")
+        local function load(id)
+            local a = Instance.new("Animation")
+            a.AnimationId = id
+            return animator:LoadAnimation(a)
+        end
+        local track = load("rbxassetid://11")
+        assert(track:GetTimeOfKeyframe("Swing") == 0.4 and track:GetTimeOfKeyframe("End") == 2)
+        local ok, err = pcall(track.GetTimeOfKeyframe, track, "Missing")
+        assert(not ok and err:find("Could not find a keyframe"), err)
+        local unloaded = load("rbxassetid://99")
+        ok, err = pcall(unloaded.GetTimeOfKeyframe, unloaded, "Swing")
+        assert(not ok and err:find("not loaded"), err)
+        -- Parameters of an animation graph.
+        assert(next(track:GetParameterDefaults()) == nil)
+        local graph = load("rbxassetid://12")
+        local defaults = graph:GetParameterDefaults()
+        assert(defaults.Blend == 0.5 and defaults.Mode == "Walk")
+        defaults.Blend = 1
+        assert(graph:GetParameterDefaults().Blend == 0.5)
+        assert(graph:GetParameter("Blend") == nil)
+        graph:SetParameter("Blend", 0.75)
+        graph:SetParameter("Mode", "Run")
+        assert(graph:GetParameter("Blend") == 0.75 and graph:GetParameter("Mode") == "Run")
+        graph:SetParameter("Blend", 0 / 0)
+        assert(graph:GetParameter("Blend") == 0)
+        graph:SetParameter("Blend", math.huge)
+        assert(graph:GetParameter("Blend") == 0)
+        assert(not pcall(graph.SetParameter, graph, 5, 1) and not pcall(graph.GetParameter, graph))
+        assert(load("rbxassetid://12"):GetParameter("Mode") == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn animation_tracks_fire_events_on_the_virtual_clock() {
     run(
         &[
