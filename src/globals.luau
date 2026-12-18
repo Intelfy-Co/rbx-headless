@@ -1,5 +1,6 @@
 -- Roblox globals and datatypes that lune-roblox does not provide: DateTime,
--- PathWaypoint, the curve keys, Path2DControlPoint, Instance.fromExisting, settings() and UserSettings(), and the
+-- PathWaypoint, the curve keys, Path2DControlPoint, SecurityCapabilities,
+-- CatalogSearchParams, Instance.fromExisting, settings() and UserSettings(), and the
 -- older spellings of datatype members.
 -- Behavior not in the API reference follows Roblox Studio's answers.
 return function(host, env, now)
@@ -519,6 +520,195 @@ return function(host, env, now)
 		end,
 	})
 	luauMembers("Path2DControlPoint", env.Path2DControlPoint.new(), getPoint, pointIndex)
+
+	-- SecurityCapabilities is an immutable set of SecurityCapability items. Scripts
+	-- here run outside any sandbox, so fromCurrent holds every capability.
+	local capabilityItems = Enum.SecurityCapability:GetEnumItems()
+	local capsMethods = {}
+	local capsMembers = { Add = true, Remove = true, Contains = true }
+	local function capsIndex(_, key)
+		if capsMembers[key] then
+			return capsMethods[key]
+		end
+		error(`{key} is not a valid member of SecurityCapabilities`, 0)
+	end
+	local makeCaps, getCaps = host.datatype("SecurityCapabilities", {
+		index = capsIndex,
+		eq = function(a, b)
+			for item in a.set do
+				if not b.set[item] then
+					return false
+				end
+			end
+			for item in b.set do
+				if not a.set[item] then
+					return false
+				end
+			end
+			return true
+		end,
+		tostring = function(s)
+			local names = {}
+			for _, item in capabilityItems do
+				if s.set[item] then
+					table.insert(names, item.Name)
+				end
+			end
+			return table.concat(names, ", ")
+		end,
+	})
+	-- The items given as SecurityCapability values, or as one SecurityCapabilities.
+	local function capabilityArgs(fname, ...)
+		local first = ...
+		local caps = getCaps(first)
+		if caps and select("#", ...) == 1 then
+			return table.clone(caps.set)
+		end
+		local set = {}
+		for i = 1, select("#", ...) do
+			local item = select(i, ...)
+			if typeof(item) ~= "EnumItem" or item.EnumType ~= Enum.SecurityCapability then
+				argument(item, i, fname, "SecurityCapability", 3)
+			end
+			set[item] = true
+		end
+		return set
+	end
+	local function capsOf(value, fname)
+		return getCaps(value) or error(`Expected ':' not '.' calling member function {fname}`, 3)
+	end
+	function capsMethods.Add(value, ...)
+		local set = table.clone(capsOf(value, "Add").set)
+		for item in capabilityArgs("Add", ...) do
+			set[item] = true
+		end
+		return makeCaps({ set = set })
+	end
+	function capsMethods.Remove(value, ...)
+		local set = table.clone(capsOf(value, "Remove").set)
+		for item in capabilityArgs("Remove", ...) do
+			set[item] = nil
+		end
+		return makeCaps({ set = set })
+	end
+	function capsMethods.Contains(value, ...)
+		local set = capsOf(value, "Contains").set
+		for item in capabilityArgs("Contains", ...) do
+			if not set[item] then
+				return false
+			end
+		end
+		return true
+	end
+	env.SecurityCapabilities = table.freeze({
+		new = function(...)
+			return makeCaps({ set = capabilityArgs("new", ...) })
+		end,
+		fromCurrent = function()
+			local set = {}
+			for _, item in capabilityItems do
+				set[item] = true
+			end
+			return makeCaps({ set = set })
+		end,
+	})
+	luauMembers("SecurityCapabilities", env.SecurityCapabilities.new(), getCaps, capsIndex)
+	-- The instance model cannot hold this datatype, so Instance.Capabilities is
+	-- kept here. Nothing is sandboxed: capabilities restrict no script.
+	local capabilities = {}
+	local readCapabilities, writeCapabilities = host.default, host.deviceWrite
+	function host.default(obj, k)
+		if k == "Capabilities" then
+			return capabilities[obj] or env.SecurityCapabilities.new()
+		end
+		return readCapabilities(obj, k)
+	end
+	function host.deviceWrite(obj, k, v)
+		if k == "Capabilities" then
+			if not getCaps(v) then
+				error(`Unable to assign property Capabilities. SecurityCapabilities expected, got {typeof(v)}`, 3)
+			end
+			capabilities[obj] = v
+			return true
+		end
+		return writeCapabilities(obj, k, v)
+	end
+
+	-- CatalogSearchParams is a mutable value. Its type arrays come back as
+	-- read-only copies. AvatarEditorService:SearchCatalogAsync is not simulated.
+	local catalogFields = {
+		SearchKeyword = { "string", "" },
+		MinPrice = { "number", 0 },
+		MaxPrice = { "number", 2147483647 },
+		SortType = { Enum.CatalogSortType, Enum.CatalogSortType.Relevance },
+		SortAggregation = { Enum.CatalogSortAggregation, Enum.CatalogSortAggregation.AllTime },
+		CategoryFilter = { Enum.CatalogCategoryFilter, Enum.CatalogCategoryFilter.None },
+		SalesTypeFilter = { Enum.SalesTypeFilter, Enum.SalesTypeFilter.All },
+		BundleTypes = { Enum.BundleType, {} },
+		AssetTypes = { Enum.AvatarAssetType, {} },
+		IncludeOffSale = { "boolean", false },
+		CreatorName = { "string", "" },
+		CreatorType = { Enum.CreatorTypeFilter, Enum.CreatorTypeFilter.All },
+		CreatorId = { "number", 0 },
+		Limit = { "number", 30 },
+	}
+	local makeSearch, getSearch = host.datatype("CatalogSearchParams", {
+		index = function() end,
+		eq = rawequal,
+		tostring = function()
+			return "CatalogSearchParams"
+		end,
+	})
+	local function search()
+		local state = {}
+		for key, field in catalogFields do
+			state[key] = if type(field[2]) == "table" then {} else field[2]
+		end
+		return makeSearch(state)
+	end
+	env.CatalogSearchParams = table.freeze({ new = search })
+	local searchSample = search()
+	host.wrapIndex(searchSample, function()
+		return function(value, key)
+			if not catalogFields[key] then
+				error(`{key} is not a valid member of CatalogSearchParams`, 0)
+			end
+			local v = getSearch(value)[key]
+			return if type(v) == "table" then table.freeze(table.clone(v)) else v
+		end
+	end)
+	host.wrapIndex(searchSample, function()
+		return function(value, key, v)
+			local field = catalogFields[key]
+			if not field then
+				error(`{key} is not a valid member of CatalogSearchParams`, 0)
+			end
+			local want = field[1]
+			local function fail(expected)
+				error(`Unable to assign property {key}. {expected} expected, got {typeof(v)}`, 0)
+			end
+			if type(field[2]) == "table" then
+				if type(v) ~= "table" then
+					fail("Array")
+				end
+				local list = {}
+				for i, item in v do
+					if typeof(item) ~= "EnumItem" or item.EnumType ~= want then
+						fail(tostring(want))
+					end
+					list[i] = item
+				end
+				v = list
+			elseif type(want) == "string" then
+				if typeof(v) ~= want then
+					fail(want)
+				end
+			elseif typeof(v) ~= "EnumItem" or v.EnumType ~= want then
+				fail(tostring(want))
+			end
+			getSearch(value)[key] = v
+		end
+	end, "__newindex")
 
 	-- The older spellings Roblox keeps for datatype members, such as CFrame:inverse
 	-- and BrickColor.name, are the members of their current names.
