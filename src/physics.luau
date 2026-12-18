@@ -1176,24 +1176,107 @@ return function(host, env, world, heartbeat, signal)
 			hook(obj, v, oldParent)
 		end
 	end
+	-- Computed paths with Blocked or Unblocked listeners are checked again four
+	-- times a second of virtual time while the listeners stay connected.
+	local watched, watcher, since = setmetatable({}, { __mode = "k" }), nil, 0
+	local function watch()
+		if watcher then
+			return
+		end
+		watcher = heartbeat:Connect(function(dt)
+			since += dt
+			if since < 0.25 - 1e-6 then
+				return
+			end
+			since = 0
+			local any = false
+			for path, check in watched do
+				if path.Blocked:active() or path.Unblocked:active() then
+					any = true
+					check()
+				end
+			end
+			if not any then
+				watcher:Disconnect()
+				watcher = nil
+			end
+		end)
+	end
 	method("PathfindingService", "CreatePath", function(_, o)
 		o = o or {}
-		local path = { Status = Enum.PathStatus.NoPath }
-		local waypoints = {}
+		-- Connecting a listener starts the checks.
+		local function event()
+			local s = signal()
+			local connect = s.Connect
+			function s:Connect(fn)
+				local c = connect(self, fn)
+				watch()
+				return c
+			end
+			return s
+		end
+		local path = { Status = Enum.PathStatus.NoPath, Blocked = event(), Unblocked = event() }
+		local waypoints, blocked = {}, {}
+		local radius, height, jump = o.AgentRadius or 2, o.AgentHeight or 5, o.AgentCanJump ~= false
+		local lift = Vector3.yAxis * (math.max(height, 2 * radius) / 2)
+		-- Waypoint j is blocked when the agent can no longer move to it from j - 1.
+		-- Waypoint 2 is the first stance, so the leg from the start position is not checked.
+		local function isBlocked(j)
+			local a, b = waypoints[j - 1].Position - lift, waypoints[j].Position - lift
+			ensureGrid(a, b, 8)
+			return not host.pathClear(a, b, radius, height, jump)
+		end
+		local function check()
+			flush()
+			for j = 3, #waypoints do
+				local now = isBlocked(j)
+				if now ~= (blocked[j] == true) then
+					blocked[j] = now or nil
+					if now then
+						path.Blocked:fire(j)
+					else
+						path.Unblocked:fire(j)
+					end
+				end
+			end
+		end
 		function path:ComputeAsync(a, b)
 			flush()
 			ensureGrid(a, b, 64)
 			stats.paths += 1
-			waypoints =
-				host.path(a, b, o.AgentRadius or 2, o.AgentHeight or 5, o.AgentCanJump ~= false, o.WaypointSpacing or 4)
+			waypoints = host.path(a, b, radius, height, jump, o.WaypointSpacing or 4)
 			self.Status = if #waypoints > 0 then Enum.PathStatus.Success else Enum.PathStatus.NoPath
+			blocked = {}
 			if #waypoints > 0 then
 				stats.routes += 1
+				watched[path] = check
+				if path.Blocked:active() or path.Unblocked:active() then
+					watch()
+				end
+			else
+				watched[path] = nil
 			end
 			for _, pt in waypoints do
 				pt.Action = if pt.jump then Enum.PathWaypointAction.Jump else Enum.PathWaypointAction.Walk
 				pt.Label = if pt.jump then "Jump" else ""
 			end
+		end
+		function path:CheckOcclusionAsync(start)
+			if type(start) ~= "number" then
+				error(`Unable to cast {typeof(start)} to int`, 2)
+			end
+			start = math.floor(start)
+			if start < 0 or start > #waypoints then
+				error("Start index is out of range", 2)
+			end
+			env.task.wait()
+			flush()
+			for j = math.max(start, 3), #waypoints do
+				if isBlocked(j) then
+					return j
+				end
+			end
+			return -1
 		end
 		function path:GetWaypoints()
 			local list = {}

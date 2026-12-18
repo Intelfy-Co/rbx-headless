@@ -463,6 +463,25 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
+    // Whether an agent can still move between two waypoint feet positions,
+    // by the same test the path search used to link them.
+    let scene = w.clone();
+    host.set(
+        "pathClear",
+        lua.create_function(
+            move |_, (a, b, r, h, jump): (Ref<Vector3>, Ref<Vector3>, f32, f32, bool)| {
+                let agent = Agent {
+                    radius: r,
+                    half: h.max(2. * r) * 0.5,
+                    jump,
+                };
+                Ok(scene
+                    .borrow()
+                    .transition(vec(&a), vec(&b), agent, false)
+                    .is_some())
+            },
+        )?,
+    )?;
     host.set(
         "path",
         lua.create_function(
