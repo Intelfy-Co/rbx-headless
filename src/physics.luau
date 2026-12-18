@@ -1344,6 +1344,17 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return path
 	end)
+	-- FindPathAsync computes a path for a regular-sized character: CreatePath's defaults.
+	method("PathfindingService", "FindPathAsync", function(service, start, finish)
+		for _, v in { start, finish } do
+			if typeof(v) ~= "Vector3" then
+				error(`Unable to cast {typeof(v)} to Vector3`, 2)
+			end
+		end
+		local path = service:CreatePath()
+		path:ComputeAsync(start, finish)
+		return path
+	end)
 	local headless = env.headless
 	-- Local test transport only. A missing fixture must never contact the network.
 	-- headless.http(method, url, body, headers) returns a body string for a 200 OK, or a

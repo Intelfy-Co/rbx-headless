@@ -116,6 +116,8 @@ A loaded track takes `Length` and `Looped` from its fixture. While it plays, it 
 
 Run these commands from a source checkout. Each example creates its own map and follows the waypoints with a simulated Humanoid.
 
+`PathfindingService:FindPathAsync(start, finish)` computes a path with CreatePath's default agent, a regular-sized character, and returns it with Status NoPath when no route exists, as `CreatePath()` followed by `ComputeAsync` does.
+
 ```sh
 rbx-headless --empty examples/navigation.test.luau
 rbx-headless --empty examples/jump.test.luau
