@@ -246,6 +246,29 @@ fn narrow_door_between_grid_lines_respects_agent_width() {
 }
 
 #[test]
+fn find_path_async_computes_for_a_default_character() {
+    test(
+        r#"
+        local V=Vector3.new
+        local floor=Instance.new("Part")
+        floor.Anchored=true floor.Size=V(200,2,200) floor.Position=V(0,-1,0) floor.Parent=workspace
+        local wall=Instance.new("Part")
+        wall.Anchored=true wall.Size=V(2,20,200) wall.Position=V(0,10,0) wall.Parent=workspace
+        local svc=game:GetService("PathfindingService")
+        local path=svc:FindPathAsync(V(-20,3,-20),V(-20,3,20))
+        assert(path.Status==Enum.PathStatus.Success and #path:GetWaypoints()>1)
+        local same=svc:CreatePath()
+        same:ComputeAsync(V(-20,3,-20),V(-20,3,20))
+        assert(#same:GetWaypoints()==#path:GetWaypoints())
+        -- No route through the wall still returns a Path, with NoPath.
+        local none=svc:FindPathAsync(V(-20,3,0),V(20,3,0))
+        assert(none.Status==Enum.PathStatus.NoPath and #none:GetWaypoints()==0)
+        assert(not pcall(svc.FindPathAsync,svc,V(0,0,0),"far"))
+        "#,
+    );
+}
+
+#[test]
 fn paths_report_blocking_and_unblocking_obstacles() {
     test(
         r#"
