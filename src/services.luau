@@ -4102,7 +4102,7 @@ return function(host, env, heartbeat, signal)
 			stamps[m] = v
 		end)
 		for class, names in {
-			TextChatService = { "OnIncomingMessage" },
+			TextChatService = { "OnIncomingMessage", "OnChatWindowAdded", "OnBubbleAdded" },
 			TextChannel = { "OnIncomingMessage", "ShouldDeliverCallback" },
 		} do
 			for _, name in names do
@@ -4195,8 +4195,36 @@ return function(host, env, heartbeat, signal)
 			end
 			return m
 		end
+		-- A message about to show in a client's chat window, and as a bubble when its
+		-- speaker has a character there, runs the display callbacks in that client's
+		-- context. A configuration under TextChatService with Enabled off hides either.
+		-- Nothing is drawn, so the properties a callback returns are not applied.
+		-- DisplayBubble's message has an adornee and shows as a bubble only.
+		local function display(player, service, m, adornee)
+			local fns = service and callbacks[service]
+			if not fns then
+				return
+			end
+			local function shows(class)
+				local config = service:FindFirstChildOfClass(class)
+				return config == nil or config.Enabled
+			end
+			if not adornee and fns.OnChatWindowAdded and shows("ChatWindowConfiguration") then
+				host.onClient(player, function()
+					fns.OnChatWindowAdded(m)
+				end)
+			end
+			local source = m.TextSource
+			local speaker = source and service.Parent:GetService("Players"):GetPlayerByUserId(source.UserId)
+			if fns.OnBubbleAdded and (adornee or speaker and speaker.Character) and shows("BubbleChatConfiguration") then
+				host.onClient(player, function()
+					fns.OnBubbleAdded(m, adornee)
+				end)
+			end
+		end
 		local function receive(player, service, channel, m)
 			m = incoming(player, service, channel, m)
+			display(player, service, m)
 			if service then
 				host.event(service, "MessageReceived"):fire(m)
 			end
@@ -4219,8 +4247,8 @@ return function(host, env, heartbeat, signal)
 		-- Commands under TextChatService trigger in every channel, those under a
 		-- TextChannel only there. Aliases match case-insensitively by MatchMode, the
 		-- primary alias first. A match sinks the message unless DeliverMessage is set.
-		local Mode = Enum.TextChatCommandMatchMode
 		local function matches(lower, low, mode)
+			local Mode = Enum.TextChatCommandMatchMode
 			if mode == Mode.Exact then
 				return #low >= 2 and lower == low
 			elseif mode == Mode.WholeWord then
@@ -4322,7 +4350,7 @@ return function(host, env, heartbeat, signal)
 			if service then
 				host.event(service, "SendingMessage"):fire(sending)
 			end
-			incoming(player, service, channel, sending)
+			display(player, service, incoming(player, service, channel, sending))
 			env.task.wait()
 			trigger(matched, true, false)
 			local function fail(status)
@@ -4475,6 +4503,7 @@ return function(host, env, heartbeat, signal)
 				Timestamp = env.DateTime.now(),
 				Status = Status.Success,
 			}, nil, nil)
+			display(clientPlayer(service), service, m, partOrCharacter)
 			host.event(service, "BubbleDisplayed"):fire(partOrCharacter, m)
 		end)
 		-- Default channels exist from the start. Every player gets a TextSource in
