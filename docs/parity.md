@@ -25,7 +25,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 | Navigation | Partial | PathfindingService with bounded A*, stacked floors and jumps. A Path has no Blocked or Unblocked events. |
 | Input and UI | Partial | Synthetic keys (`headless.key`), ContextActionService priorities, ProximityPrompts (`headless.prompt`), and estimated GUI layout and text size. Touch, gamepad and text box events can be connected but never fire. Nothing is rendered. |
 | Tweens and sound | Partial | TweenService with non-repeating Linear, Sine, Quad, Cubic, Quart, Quint, Circular, Exponential and Back easing. A Sound's Play, Pause, Resume and Stop can be called, but no audio is produced. |
-| Platform services | Partial | HttpService and policy fixtures, local InsertService models, MarketplaceService purchase prompts, receipts and local product data, and analytics counters. Text filtering through a local word list, badges and groups. Missing: teleports, social features, chat, and real purchases. |
+| Platform services | Partial | HttpService and policy fixtures, local InsertService models, MarketplaceService purchase prompts, receipts and local product data, and analytics counters. Text filtering through a local word list, badges and groups. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. Missing: social features, chat, real purchases, arriving teleport GUIs and `PromptExperienceDetailsAsync`. |
 | Rendering and audio | Not simulated | Use [native recording](native.md) to capture a real Studio Play session. |
 
 See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for details of each system.
@@ -48,7 +48,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 10. [x] **Groups.** (#21) `Player:IsInGroupAsync`, `GroupService:GetGroupsAsync`, `GetGroupInfoAsync` and `GetRolesInGroupAsync`, from fixtures. Admin and rank checks use them.
 11. [x] **Dates and missing globals.** `DateTime` (`now`, `fromUnixTimestamp`, `fromIsoDate`, `ToIsoDate`, `FormatLocalTime`, `ToUniversalTime` and the rest), `Instance.fromExisting`, `settings()`, `UserSettings()` and `PathWaypoint.new`. Daily rewards and cooldowns use `DateTime`, and a missing global stops the script.
 12. [ ] **Track datatypes and globals.** Extend the parity tracker to the [datatypes](https://create.roblox.com/docs/reference/engine/datatypes) and [globals](https://create.roblox.com/docs/reference/engine/globals/RobloxGlobals), so their constructors, methods and properties count toward coverage, then add their gaps to this roadmap.
-13. [ ] **Teleports.** `TeleportService:TeleportAsync`, `Teleport`, `GetLocalPlayerTeleportData`, `SetTeleportSetting` and `GetTeleportSetting`. Teleports are recorded for assertions and the player leaves.
+13. [x] **Teleports.** `TeleportService:TeleportAsync`, `Teleport`, `GetLocalPlayerTeleportData`, `SetTeleportSetting` and `GetTeleportSetting`. Teleports are recorded for assertions and the player leaves.
 14. [ ] **HTTP requests.** `HttpService:RequestAsync` and `UrlEncode`, through the existing HTTP fixture.
 15. [ ] **User lookups.** `Players:GetUserIdFromNameAsync`, `GetUserThumbnailAsync` and `GetFriendsAsync`, and `Player:IsFriendsWithAsync`, deterministic or from fixtures.
 16. [ ] **Moving models.** `Model:MoveTo`, `TranslateBy` and `BreakJoints`, and `Instance:FindFirstDescendant`.
