@@ -67,15 +67,15 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 28. [x] **Tag events.** (#24) `CollectionService:GetAllTags`, `TagAdded` and `TagRemoved`.
 29. [x] **Progression analytics.** (#24) `AnalyticsService:LogProgressionEvent` and its Start, Complete and Fail variants, and `LogJourneyEvent`.
 30. [x] **Avatar descriptions.** (#24) `Humanoid:ApplyDescriptionAsync` and `GetAppliedDescription`, HumanoidDescription accessories and emotes, and `Players:GetHumanoidDescriptionFromUserIdAsync`.
-31. [x] **Text chat.** TextChatService `MessageReceived`, `SendingMessage`, `OnIncomingMessage` and `CanUserChatAsync`, and sending through a TextChannel.
-32. [x] **Camera and terrain helpers.** `Camera:GetPartsObscuringTarget`, `GetRoll` and `SetRoll`, and `Terrain:WorldToCell`, `CellCenterToWorld`, `FillRegion`, `FillWedge` and `ReplaceMaterial`.
-33. [x] **Path events.** `Path.Blocked`, `Path.Unblocked` and `Path:CheckOcclusionAsync`.
-34. [x] **Localization.** `LocalizationService:GetTranslatorForPlayerAsync`, `GetTranslatorForLocaleAsync` and `GetCountryRegionForPlayerAsync`.
-35. [x] **Bans.** `Players:BanAsync`, `UnbanAsync` and `GetBanHistoryAsync`, with banned players refused when they join.
-36. [x] **Secrets.** `HttpService:GetSecret` from a test fixture, and `Secret:AddPrefix` and `AddSuffix`, accepted by the HTTP methods without revealing the value.
-37. [x] **Curve keys and 2D paths.** `FloatCurveKey`, `RotationCurveKey`, `ValueCurveKey` and `Path2DControlPoint`.
-38. [x] **Catalog search and capabilities.** `CatalogSearchParams`, `SecurityCapabilities` and `Random:Clone`.
-39. [x] **Game loading and frame steps.** `DataModel.Loaded`, `RunService.PreAnimation`, `RunService:IsRunMode` and `Player:HasAppearanceLoaded`. LocalScripts wait for the game to load at startup and step every frame.
+31. [x] **Text chat.** (#25) TextChatService `MessageReceived`, `SendingMessage`, `OnIncomingMessage` and `CanUserChatAsync`, and sending through a TextChannel.
+32. [x] **Camera and terrain helpers.** (#25) `Camera:GetPartsObscuringTarget`, `GetRoll` and `SetRoll`, and `Terrain:WorldToCell`, `CellCenterToWorld`, `FillRegion`, `FillWedge` and `ReplaceMaterial`.
+33. [x] **Path events.** (#25) `Path.Blocked`, `Path.Unblocked` and `Path:CheckOcclusionAsync`.
+34. [x] **Localization.** (#25) `LocalizationService:GetTranslatorForPlayerAsync`, `GetTranslatorForLocaleAsync` and `GetCountryRegionForPlayerAsync`.
+35. [x] **Bans.** (#25) `Players:BanAsync`, `UnbanAsync` and `GetBanHistoryAsync`, with banned players refused when they join.
+36. [x] **Secrets.** (#25) `HttpService:GetSecret` from a test fixture, and `Secret:AddPrefix` and `AddSuffix`, accepted by the HTTP methods without revealing the value.
+37. [x] **Curve keys and 2D paths.** (#25) `FloatCurveKey`, `RotationCurveKey`, `ValueCurveKey` and `Path2DControlPoint`.
+38. [x] **Catalog search and capabilities.** (#25) `CatalogSearchParams`, `SecurityCapabilities` and `Random:Clone`.
+39. [x] **Game loading and frame steps.** (#25) `DataModel.Loaded`, `RunService.PreAnimation`, `RunService:IsRunMode` and `Player:HasAppearanceLoaded`. LocalScripts wait for the game to load at startup and step every frame.
 40. [ ] **Character accessories and limbs.** `Humanoid:GetAccessories`, `AddAccessory`, `RemoveAccessories`, `GetBodyPartR15`, `GetLimb`, `GetMoveVelocity` and `Humanoid.Touched`, `Player:Move` and `Animator:GetTrackByAnimationId`. Character setup and combat code call them.
 41. [ ] **Text bounds.** `TextService:GetTextBoundsAsync`, `GetTextSizeOffsetAsync` and `GetFamilyInfoAsync`, on the simulator's text size estimate. UI code sizes labels at startup.
 42. [ ] **Smoothing and camera framing.** `TweenService:SmoothDamp`, `Camera:ZoomToExtents` and `Camera.InterpolationFinished`. Camera scripts call them every frame.
