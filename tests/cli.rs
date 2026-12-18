@@ -722,6 +722,67 @@ fn dates_and_missing_globals_follow_roblox() {
 }
 
 #[test]
+fn older_datatype_spellings_and_functions_match_roblox() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local cf = CFrame.new(1, 2, 3) * CFrame.Angles(0, math.pi / 2, 0)
+        local other = CFrame.new(1, 0, 0)
+        assert(cf:inverse() == cf:Inverse())
+        assert(cf:toWorldSpace(other) == cf:ToWorldSpace(other))
+        assert(cf:toObjectSpace(other) == cf:ToObjectSpace(other))
+        assert(cf:pointToObjectSpace(Vector3.one) == cf:PointToObjectSpace(Vector3.one))
+        assert(cf:vectorToWorldSpace(Vector3.xAxis) == cf:VectorToWorldSpace(Vector3.xAxis))
+        assert(select("\35", cf:components()) == 12)
+        assert(cf:lerp(CFrame.new(), 0.5) == cf:Lerp(CFrame.new(), 0.5))
+        local _, y = cf:toEulerAnglesYXZ()
+        assert(math.abs(y - math.pi / 2) < 1e-5)
+
+        local a, b = Vector3.new(-1.5, 2.25, 0), Vector3.new(0, 5, -1)
+        assert(Vector3.max(a, b) == Vector3.new(0, 5, 0))
+        assert(Vector3.min(a, b, Vector3.new(-3, 0, 0)) == Vector3.new(-3, 0, -1))
+        assert(Vector3.max(a) == a)
+        assert(Vector3.FromNormalId(Enum.NormalId.Front) == Vector3.new(0, 0, -1))
+        assert(Vector3.FromAxis(Enum.Axis.Y) == Vector3.yAxis)
+        assert(Vector3.new(1.000001, 2, 3):isClose(Vector3.new(1, 2, 3)))
+        assert(not Vector3.new(1.001, 2, 3):isClose(Vector3.new(1, 2, 3)))
+        assert(Vector3.new(1.001, 2, 3):isClose(Vector3.new(1, 2, 3), 0.01))
+        assert(a:lerp(b, 1) == b)
+        assert(Vector2.max(Vector2.new(1, 5), Vector2.new(3, 2)) == Vector2.new(3, 5))
+        assert(Vector2.min(Vector2.new(1, 5), Vector2.new(3, 2)) == Vector2.new(1, 2))
+        assert(Vector2.zero:lerp(Vector2.new(2, 4), 0.5) == Vector2.new(1, 2))
+
+        local h, s, v = Color3.toHSV(Color3.new(0, 0, 1))
+        assert(math.abs(h - 2 / 3) < 1e-6 and s == 1 and v == 1)
+        assert(Color3.new(0, 0, 0):lerp(Color3.new(1, 1, 1), 0.5) == Color3.new(0.5, 0.5, 0.5))
+        assert(UDim2.new():lerp(UDim2.new(1, 10, 1, 20), 0.5) == UDim2.new(0.5, 5, 0.5, 10))
+        assert(BrickColor.New("Bright red") == BrickColor.new("Bright red"))
+        assert(BrickColor.New(21).name == "Bright red" and BrickColor.new("Bright red").number == 21)
+        assert(typeof(BrickColor.Random()) == "BrickColor")
+        assert(Vector2int16.new(3, 4).x == 3 and Vector2int16.new(3, 4).y == 4)
+        assert(Vector3int16.new(1, 2, 5).z == 5)
+
+        local ok, err = pcall(Vector3.max)
+        assert(not ok and err:find("invalid argument #1 to 'max' %(Vector3 expected, got nil%)"), err)
+        ok, err = pcall(Color3.toHSV, 5)
+        assert(not ok and err:find("Color3 expected, got number"), err)
+        assert(headless.client(game.Players:GetPlayers()[1], [[
+            return Vector3.max(Vector3.one, Vector3.zero) == Vector3.one
+                and Vector2.min(Vector2.one, Vector2.zero) == Vector2.zero
+                and BrickColor.New(1).number == 1
+                and select(3, Color3.toHSV(Color3.new(1, 1, 1))) == 1
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn http_requests_go_through_the_fixture() {
     run(
         &[

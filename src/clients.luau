@@ -319,6 +319,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			DateTime = shared.DateTime,
 			PathWaypoint = shared.PathWaypoint,
 			Instance = shared.Instance,
+			Vector3 = shared.Vector3,
+			Vector2 = shared.Vector2,
+			Color3 = shared.Color3,
+			BrickColor = shared.BrickColor,
 		}
 		env.settings, env.UserSettings = host.settingsGlobals(true)
 		c.globals = setmetatable(env, { __index = getfenv(0) })
