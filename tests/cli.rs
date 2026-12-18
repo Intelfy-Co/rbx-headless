@@ -975,6 +975,77 @@ fn legacy_chat_fires_chatted_and_runs_chat_callbacks() {
 }
 
 #[test]
+fn text_chat_display_callbacks_run_for_the_window_and_bubbles() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local a, b = game.Players.Player1, game.Players.Player2
+        a:LoadCharacter()
+        headless.sync()
+        headless.runClients([[
+            local chat = game:GetService("TextChatService")
+            _G.window, _G.bubbles = {}, {}
+            chat.OnChatWindowAdded = function(m)
+                table.insert(_G.window, m.Text .. ":" .. m.Status.Name)
+                local props = Instance.new("ChatWindowMessageProperties")
+                props.PrefixText = "[x]"
+                return props
+            end
+            chat.OnBubbleAdded = function(m, adornee)
+                assert(adornee == nil and m.TextSource)
+                table.insert(_G.bubbles, m.TextSource.UserId .. ":" .. m.Text)
+            end
+        ]])
+        local function list(p, name) return table.concat(headless.client(p, "return _G." .. name), ",") end
+        -- The sender's callbacks run twice, as the message is sent and once it is filtered.
+        headless.chat(a, "hi")
+        assert(list(a, "window") == "hi:Sending,hi:Success", list(a, "window"))
+        assert(list(b, "window") == "hi:Success", list(b, "window"))
+        assert(list(a, "bubbles") == "1:hi,1:hi" and list(b, "bubbles") == "1:hi", list(b, "bubbles"))
+        -- No character, no bubble.
+        headless.chat(b, "yo")
+        assert(list(a, "window") == "hi:Sending,hi:Success,yo:Success" and list(a, "bubbles") == "1:hi,1:hi")
+        -- System messages show in the window only; DisplayBubble passes its adornee.
+        headless.client(a, [[
+            local chat = game:GetService("TextChatService")
+            chat.TextChannels.RBXSystem:DisplaySystemMessage("welcome")
+            chat.OnBubbleAdded = function(m, adornee)
+                local at = if adornee then adornee.Name else "nil"
+                table.insert(_G.bubbles, at .. ":" .. m.Text .. ":" .. tostring(m.TextSource))
+            end
+            local part = Instance.new("Part")
+            part.Name = "Sign"
+            part.Parent = workspace
+            chat:DisplayBubble(part, "hello")
+        ]])
+        assert(string.find(list(a, "window"), "welcome:Success", 1, true))
+        assert(list(a, "bubbles") == "1:hi,1:hi,Sign:hello:nil", list(a, "bubbles"))
+        -- A disabled configuration hides the window or the bubbles.
+        headless.client(b, [[
+            local config = Instance.new("ChatWindowConfiguration")
+            config.Enabled = false
+            config.Parent = game:GetService("TextChatService")
+        ]])
+        headless.chat(a, "again")
+        assert(list(b, "window") == "hi:Success,yo:Sending,yo:Success" and list(b, "bubbles") == "1:hi,1:again", list(b, "window"))
+        headless.client(b, [[
+            local config = Instance.new("BubbleChatConfiguration")
+            config.Enabled = false
+            config.Parent = game:GetService("TextChatService")
+        ]])
+        headless.chat(a, "last")
+        assert(list(b, "bubbles") == "1:hi,1:again", list(b, "bubbles"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_chat_default_commands_team_and_whisper_channels() {
     run(
         &[
