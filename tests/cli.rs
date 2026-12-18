@@ -3615,7 +3615,7 @@ fn text_bounds_size_offsets_and_font_families() {
         local ok, e = pcall(TS.GetFamilyInfoAsync, TS, "rbxasset://fonts/families/Arimo.json")
         assert(not ok and e == "Request asset was not found", e)
         headless.fontFamilies = { ["rbxasset://fonts/families/Arimo.json"] = { Name = "Arimo", Faces = {
-        	{ Name = "Regular" }, { Name = "Bold", Weight = Enum.FontWeight.Bold },
+            { Name = "Regular" }, { Name = "Bold", Weight = Enum.FontWeight.Bold },
         } } }
         local t = os.clock()
         local info = TS:GetFamilyInfoAsync("rbxasset://fonts/families/Arimo.json")
@@ -3624,6 +3624,99 @@ fn text_bounds_size_offsets_and_font_families() {
         t = os.clock()
         TS:GetFamilyInfoAsync("rbxasset://fonts/families/Arimo.json")
         assert(os.clock() == t)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn mouse_input_reaches_gui_buttons_under_the_mouse() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        client([[
+            local gui = Instance.new("ScreenGui")
+            gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            _G.log = {}
+            local function log(text) table.insert(_G.log, text) end
+            local panel = Instance.new("Frame")
+            panel.Name, panel.Size, panel.Position, panel.Parent = "Panel", UDim2.fromOffset(400, 300), UDim2.fromOffset(100, 100), gui
+            local button = Instance.new("TextButton")
+            button.Name, button.Size, button.Position, button.Parent = "Button", UDim2.fromOffset(100, 50), UDim2.fromOffset(20, 20), panel
+            local cover = Instance.new("Frame")
+            cover.Name, cover.Size, cover.Position, cover.Parent = "Cover", UDim2.fromOffset(50, 50), UDim2.fromOffset(200, 100), panel
+            cover.ZIndex = 2
+            local hidden = Instance.new("TextButton")
+            hidden.Name, hidden.Visible, hidden.Size, hidden.Parent = "Hidden", false, UDim2.fromOffset(1000, 1000), gui
+            local overlay = Instance.new("ScreenGui")
+            overlay.DisplayOrder, overlay.Parent = 5, gui.Parent
+            local badge = Instance.new("TextButton")
+            badge.Name, badge.Size, badge.Position, badge.Parent = "Badge", UDim2.fromOffset(10, 10), UDim2.fromOffset(320, 220), overlay
+            for _, name in { "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "MouseButton2Down", "MouseButton2Up", "MouseButton2Click" } do
+                button[name]:Connect(function(...) log(name .. " " .. table.concat({...}, ",")) end)
+            end
+            button.Activated:Connect(function(io, count) log(`Activated {io.UserInputType.Name} {count}`) end)
+            button.SecondaryActivated:Connect(function(io) log(`SecondaryActivated {io.UserInputType.Name}`) end)
+            for _, obj in { panel, button } do
+                for _, name in { "MouseEnter", "MouseLeave", "MouseMoved", "MouseWheelForward", "MouseWheelBackward" } do
+                    obj[name]:Connect(function(x, y) log(`{obj.Name}.{name} {x},{y}`) end)
+                end
+            end
+            local input = game:GetService("UserInputService")
+            input.InputBegan:Connect(function(io, processed) log(`began {io.UserInputType.Name} {processed}`) end)
+            input.InputChanged:Connect(function(io, processed) log(`changed {io.UserInputType.Name} {io.Position.Z} {processed}`) end)
+            _G.names = function(x, y)
+                local out = {}
+                for _, o in game.Players.LocalPlayer.PlayerGui:GetGuiObjectsAtPosition(x, y) do table.insert(out, o.Name) end
+                return table.concat(out, ",")
+            end
+        ]])
+        assert(client("return _G.names(130, 130)") == "Button,Panel")
+        assert(client("return _G.names(325, 225)") == "Badge,Cover,Panel")
+        assert(client("return _G.names(5, 5)") == "")
+        local function drain()
+            return client("local l = table.concat(_G.log, ' | ') table.clear(_G.log) return l")
+        end
+        headless.moveMouse(p, Vector2.new(130, 130))
+        task.wait()
+        local moved = drain()
+        assert(moved == "Button.MouseEnter 130,130 | Button.MouseMoved 130,130 | Panel.MouseEnter 130,130 | Panel.MouseMoved 130,130 | changed MouseMovement 0 true", moved)
+        headless.key(p, Enum.UserInputType.MouseButton2, true)
+        headless.key(p, Enum.UserInputType.MouseButton2, false)
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        task.wait()
+        local clicks = drain()
+        assert(clicks == "MouseButton2Down 130,130 | began MouseButton2 true | MouseButton2Up 130,130 | MouseButton2Click  | SecondaryActivated MouseButton2"
+            .. " | MouseButton1Down 130,130 | began MouseButton1 true | MouseButton1Up 130,130 | MouseButton1Click  | Activated MouseButton1 0"
+            .. " | MouseButton1Down 130,130 | began MouseButton1 true | MouseButton1Up 130,130 | MouseButton1Click  | Activated MouseButton1 1", clicks)
+        headless.wheel(p, 1)
+        headless.wheel(p, -1)
+        task.wait()
+        local wheel = drain()
+        assert(wheel:find("Button.MouseWheelForward 130,130") and wheel:find("Panel.MouseWheelBackward 130,130") and wheel:find("changed MouseWheel %-1 true"), wheel)
+        -- Pressing on the button and releasing elsewhere is not a click.
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.moveMouse(p, Vector2.new(400, 350))
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        task.wait()
+        local away = drain()
+        assert(away == "MouseButton1Down 130,130 | began MouseButton1 true | Button.MouseLeave 400,350 | Panel.MouseMoved 400,350 | changed MouseMovement 0 false", away)
+        -- Outside the GUI, input is not processed.
+        headless.moveMouse(p, Vector2.new(5, 5))
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        task.wait()
+        assert(drain() == "Panel.MouseLeave 5,5 | changed MouseMovement 0 false | began MouseButton1 false")
     "#,
         ],
         0,

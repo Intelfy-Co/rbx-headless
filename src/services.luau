@@ -47,7 +47,16 @@ return function(host, env, heartbeat, signal)
 				"GettingUp",
 				"FallingDown",
 			},
-			GuiButton = { "Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up", "MouseButton2Click" },
+			GuiButton = {
+				"Activated",
+				"MouseButton1Click",
+				"MouseButton1Down",
+				"MouseButton1Up",
+				"MouseButton2Click",
+				"MouseButton2Down",
+				"MouseButton2Up",
+				"SecondaryActivated",
+			},
 			TextBox = { "Focused", "FocusLost", "ReturnPressedFromOnScreenKeyboard" },
 			GuiService = { "MenuOpened", "MenuClosed" },
 			GuiObject = {
@@ -55,6 +64,9 @@ return function(host, env, heartbeat, signal)
 				"SelectionGained",
 				"MouseEnter",
 				"MouseLeave",
+				"MouseMoved",
+				"MouseWheelForward",
+				"MouseWheelBackward",
 				"InputBegan",
 				"InputChanged",
 				"InputEnded",
@@ -1841,6 +1853,192 @@ return function(host, env, heartbeat, signal)
 			e:fire(kind)
 		end)
 	end
+	-- GUI hit tests use the estimated layout. The objects at a point come from a
+	-- container's enabled ScreenGuis, top to bottom: higher DisplayOrder first, then
+	-- by ZIndex as the ScreenGui's ZIndexBehavior orders them, later siblings on top.
+	-- Invisible objects and parts clipped by a ClipsDescendants ancestor are skipped.
+	local function before(a, b)
+		for i = 1, math.min(#a, #b) do
+			if a[i] ~= b[i] then
+				return a[i] < b[i]
+			end
+		end
+		return #a < #b
+	end
+	local function guiObjectsAt(container, x, y)
+		host.limit("approximateLayout")
+		local guis = {}
+		for i, gui in container:GetChildren() do
+			if gui:IsA("ScreenGui") and gui.Enabled then
+				table.insert(guis, { gui = gui, key = { gui.DisplayOrder, i } })
+			end
+		end
+		table.sort(guis, function(a, b)
+			return before(b.key, a.key)
+		end)
+		local found = {}
+		for _, entry in guis do
+			local gui = entry.gui
+			local sibling = gui.ZIndexBehavior == Enum.ZIndexBehavior.Sibling
+			local hits, order = {}, 0
+			local function walk(parent, path, clipped)
+				for i, child in parent:GetChildren() do
+					if not child:IsA("GuiObject") or not child.Visible then
+						continue
+					end
+					order += 1
+					local at, size = layout(child, false), layout(child, true)
+					local inside = x >= at.X and y >= at.Y and x < at.X + size.X and y < at.Y + size.Y
+					local key = table.clone(path)
+					table.insert(key, child.ZIndex)
+					table.insert(key, i)
+					if inside and not clipped then
+						table.insert(hits, { obj = child, key = if sibling then key else { child.ZIndex, order } })
+					end
+					walk(child, key, clipped or (child.ClipsDescendants and not inside))
+				end
+			end
+			walk(gui, {}, false)
+			table.sort(hits, function(a, b)
+				return before(b.key, a.key)
+			end)
+			for _, hit in hits do
+				table.insert(found, hit.obj)
+			end
+		end
+		return found
+	end
+	method("BasePlayerGui", "GetGuiObjectsAtPosition", function(container, x, y)
+		if type(x) ~= "number" or type(y) ~= "number" then
+			error(`Unable to cast {typeof(if type(x) ~= "number" then x else y)} to int`, 2)
+		end
+		return guiObjectsAt(container, x // 1, y // 1)
+	end)
+	-- Mouse input reaches the GUI under the mouse on the player's client. The topmost
+	-- GuiButton receives the buttons, unless an Active object above it sinks them;
+	-- input over an Active object reaches UserInputService as processed. Every object
+	-- under the mouse gets movement and wheel events.
+	local BUTTON_EVENTS = {
+		[Enum.UserInputType.MouseButton1] = { "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated" },
+		[Enum.UserInputType.MouseButton2] = {
+			"MouseButton2Down",
+			"MouseButton2Up",
+			"MouseButton2Click",
+			"SecondaryActivated",
+		},
+	}
+	local pressed, hovered, clicks = {}, {}, {}
+	local function interactable(obj)
+		local ok, on = pcall(function()
+			return obj.Interactable
+		end)
+		return not ok or on ~= false
+	end
+	local function guiUnderMouse(input)
+		local player = input.Parent:GetService("Players").LocalPlayer
+		local gui = player and player:FindFirstChildOfClass("PlayerGui")
+		local at = headless.mouseLocation or Vector2.zero
+		local list = if gui then guiObjectsAt(gui, at.X // 1, at.Y // 1) else {}
+		local target, sunk = nil, false
+		for _, obj in list do
+			if obj:IsA("GuiButton") and interactable(obj) then
+				target, sunk = obj, true
+				break
+			elseif obj.Active then
+				sunk = true
+				break
+			end
+		end
+		return list, target, sunk, at.X // 1, at.Y // 1
+	end
+	local function guiClick(input, data, down)
+		local names = BUTTON_EVENTS[data.UserInputType]
+		local _, target, sunk, x, y = guiUnderMouse(input)
+		if not names then
+			return sunk
+		end
+		pressed[input] = pressed[input] or {}
+		local was = pressed[input][data.UserInputType]
+		if down then
+			pressed[input][data.UserInputType] = target
+			if target then
+				target[names[1]]:fire(x, y)
+			end
+			return sunk
+		end
+		pressed[input][data.UserInputType] = nil
+		if target then
+			target[names[2]]:fire(x, y)
+		end
+		if target and was == target then
+			target[names[3]]:fire()
+			if names[4] == "Activated" then
+				local last = clicks[target]
+				local count = if last and env.time() - last.at <= 0.5 then last.count + 1 else 0
+				clicks[target] = { at = env.time(), count = count }
+				target.Activated:fire(data, count)
+			else
+				target.SecondaryActivated:fire(data)
+			end
+		end
+		return sunk
+	end
+	-- Moves the mouse to a position on the player's client, firing MouseLeave,
+	-- MouseEnter and MouseMoved on GUI objects and InputChanged on UserInputService.
+	function headless.moveMouse(player, position)
+		assert(typeof(position) == "Vector2", "Expected a Vector2 position")
+		local world = headless.clientGame(player)
+		local input = world:GetService("UserInputService")
+		local from = headless.mouseLocation or Vector2.zero
+		headless.mouseLocation = position
+		host.onClient(player, function()
+			local list, _, sunk, x, y = guiUnderMouse(input)
+			local now, old = {}, hovered[input] or {}
+			for _, obj in list do
+				now[obj] = true
+			end
+			for obj in old do
+				if not now[obj] then
+					obj.MouseLeave:fire(x, y)
+				end
+			end
+			for _, obj in list do
+				if not old[obj] then
+					obj.MouseEnter:fire(x, y)
+				end
+				obj.MouseMoved:fire(x, y)
+			end
+			hovered[input] = now
+			input.InputChanged:fire({
+				KeyCode = Enum.KeyCode:FromValue(0),
+				UserInputType = Enum.UserInputType.MouseMovement,
+				UserInputState = Enum.UserInputState.Change,
+				Position = Vector3.new(position.X, position.Y, 0),
+				Delta = Vector3.new(position.X - from.X, position.Y - from.Y, 0),
+			}, sunk)
+		end)
+	end
+	-- Turns the mouse wheel on the player's client: a positive delta scrolls forward.
+	function headless.wheel(player, delta)
+		assert(type(delta) == "number" and delta ~= 0, "Expected a nonzero wheel delta")
+		local world = headless.clientGame(player)
+		local input = world:GetService("UserInputService")
+		host.onClient(player, function()
+			local list, _, sunk, x, y = guiUnderMouse(input)
+			for _, obj in list do
+				local e = if delta > 0 then obj.MouseWheelForward else obj.MouseWheelBackward
+				e:fire(x, y)
+			end
+			local at = headless.mouseLocation or Vector2.zero
+			input.InputChanged:fire({
+				KeyCode = Enum.KeyCode:FromValue(0),
+				UserInputType = Enum.UserInputType.MouseWheel,
+				UserInputState = Enum.UserInputState.Change,
+				Position = Vector3.new(at.X, at.Y, delta),
+				Delta = Vector3.zero,
+			}, sunk)
+		end)
+	end
 	-- Sends input to the player's client: a KeyCode from the keyboard, a mouse
 	-- button UserInputType, or a gamepad KeyCode from `gamepad` (Gamepad1 unless
 	-- given), which connects first if needed.
@@ -1889,6 +2087,9 @@ return function(host, env, heartbeat, signal)
 				e:fire(data, true)
 				return
 			end
+			local overGui = data.UserInputType ~= Enum.UserInputType.Keyboard
+				and MOUSE_BUTTONS[data.UserInputType]
+				and guiClick(input, data, down)
 			local sink = false
 			local bound = {}
 			for _, action in actions[cas] or {} do
@@ -1912,7 +2113,7 @@ return function(host, env, heartbeat, signal)
 				activate(cas, data, down)
 			end
 			local e = if down then input.InputBegan else input.InputEnded
-			e:fire(data, sink)
+			e:fire(data, sink or overGui == true)
 		end)
 	end
 	local ui = {}
