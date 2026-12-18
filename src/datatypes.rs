@@ -103,7 +103,11 @@ kinds!(
     RaycastParams,
     OverlapParams,
     TweenInfo,
-    Secret
+    Secret,
+    FloatCurveKey,
+    RotationCurveKey,
+    ValueCurveKey,
+    Path2DControlPoint
 );
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {

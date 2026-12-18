@@ -1028,6 +1028,51 @@ fn instance_new_sets_the_parent_argument() {
 }
 
 #[test]
+fn curve_keys_and_path_control_points_are_values() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Mode = Enum.KeyInterpolationMode
+        local k = FloatCurveKey.new(1, 10, Mode.Linear)
+        assert(typeof(k) == "FloatCurveKey" and k.Time == 1 and k.Value == 10 and k.Interpolation == Mode.Linear)
+        assert(k.LeftTangent == nil and k.RightTangent == nil and FloatCurveKey.new(1, 10).Interpolation == Mode.Cubic)
+        assert(k == FloatCurveKey.new(1, 10, Mode.Linear) and k ~= FloatCurveKey.new(1, 11, Mode.Linear))
+        k.LeftTangent = 0.5
+        assert(k.LeftTangent == 0.5 and not pcall(function() k.RightTangent = 1 end))
+        k.Interpolation = Mode.Cubic
+        k.RightTangent = 2
+        k.Time, k.Value = 3, 4
+        assert(k.RightTangent == 2 and k.Time == 3 and k.Value == 4)
+        k.Interpolation = Mode.Constant
+        assert(k.RightTangent == nil, "a non-cubic key drops its right tangent")
+        assert(not pcall(function() k.Value = "x" end) and not pcall(function() k.Interpolation = 1 end) and not pcall(function() return k.Foo end))
+        assert(not pcall(FloatCurveKey.new, "a", 1) and not pcall(FloatCurveKey.new, 0, CFrame.new()) and not pcall(FloatCurveKey.new, 0, 1, Enum.Material.Air))
+        local turn = CFrame.Angles(0, math.rad(90), 0)
+        local r = RotationCurveKey.new(1, turn, Mode.Linear)
+        assert(typeof(r) == "RotationCurveKey" and r.Value == turn and RotationCurveKey.new(0, turn).Interpolation == Mode.Cubic)
+        assert(not pcall(RotationCurveKey.new, 0, 1))
+        local v = ValueCurveKey.new(0, "label")
+        assert(typeof(v) == "ValueCurveKey" and v.Value == "label" and v.Interpolation == Mode.Constant)
+        v.Value = Vector3.one
+        assert(v.Value == Vector3.one and ValueCurveKey.new(0, nil).Value == nil)
+        local empty = Path2DControlPoint.new()
+        assert(typeof(empty) == "Path2DControlPoint" and empty.Position == UDim2.new() and empty.RightTangent == UDim2.new())
+        local p = Path2DControlPoint.new(UDim2.fromScale(0.5, 0.5))
+        assert(p.Position == UDim2.fromScale(0.5, 0.5) and p.LeftTangent == UDim2.new())
+        local q = Path2DControlPoint.new(UDim2.new(), UDim2.fromOffset(-10, 0), UDim2.fromOffset(10, 0))
+        assert(q.LeftTangent == UDim2.fromOffset(-10, 0) and q.RightTangent.X.Offset == 10)
+        assert(q == Path2DControlPoint.new(UDim2.new(), UDim2.fromOffset(-10, 0), UDim2.fromOffset(10, 0)) and q ~= p)
+        assert(not pcall(function() p.Position = UDim2.new() end) and not pcall(Path2DControlPoint.new, Vector2.one))
+        assert(headless.client(game.Players.Player1, "return FloatCurveKey.new(0, 1).Value + Path2DControlPoint.new().Position.X.Scale") == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn older_datatype_spellings_and_functions_match_roblox() {
     run(
         &[
