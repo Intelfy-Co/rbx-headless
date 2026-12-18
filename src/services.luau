@@ -1182,6 +1182,106 @@ return function(host, env, heartbeat, signal)
 		end
 		return model:Clone()
 	end)
+	-- Asset versions come from headless.assetVersions[assetId], a list of version IDs,
+	-- oldest first, or of {Id, Model} entries. A version loads its Model, or the
+	-- asset's headless.assets model. Both lookups yield one frame.
+	local function versionEntry(entry)
+		return if type(entry) == "table" then entry.Id else entry, if type(entry) == "table" then entry.Model else nil
+	end
+	method("InsertService", "GetLatestAssetVersionAsync", function(_, id)
+		local list = (headless.assetVersions or {})[tonumber(id) or id]
+		env.task.wait()
+		if not list or not list[1] then
+			host.limit("missingAsset")
+			error("Missing asset version fixture for " .. tostring(id), 2)
+		end
+		return (versionEntry(list[#list]))
+	end)
+	method("InsertService", "LoadAssetVersion", function(_, versionId)
+		env.task.wait()
+		for assetId, list in headless.assetVersions or {} do
+			for _, entry in list do
+				local vid, model = versionEntry(entry)
+				if vid == versionId then
+					model = model or (headless.assets or {})[assetId]
+					if model then
+						return model:Clone()
+					end
+				end
+			end
+		end
+		host.limit("missingAsset")
+		error("Missing local asset version fixture for " .. tostring(versionId), 2)
+	end)
+	-- AssetService lookups yield one frame. Places come from headless.places, a list
+	-- of {Name, PlaceId}, or are this place alone; bundles from headless.bundles,
+	-- audio from headless.audio and packages from headless.packages, keyed by ID.
+	method("AssetService", "GetGamePlacesAsync", function()
+		env.task.wait()
+		local list = {}
+		for _, place in headless.places or { { Name = game.Name, PlaceId = game.PlaceId } } do
+			table.insert(list, { Name = place.Name, PlaceId = place.PlaceId })
+		end
+		return host.standardPages(list, 50)
+	end)
+	local function int64(value)
+		local n = tonumber(value)
+		if n == nil or n % 1 ~= 0 then
+			error(`Unable to cast {typeof(value)} to int64`, 3)
+		end
+		return n
+	end
+	method("AssetService", "GetBundleDetailsAsync", function(_, id)
+		id = int64(id)
+		env.task.wait()
+		local bundle = (headless.bundles or {})[id]
+		if not bundle then
+			host.limit("missingBundle")
+			error("HTTP 400 (Bad Request)", 2)
+		end
+		local items = {}
+		for _, item in bundle.Items or {} do
+			table.insert(items, table.clone(item))
+		end
+		return {
+			Id = id,
+			Name = bundle.Name or "",
+			Description = bundle.Description or "",
+			BundleType = bundle.BundleType or "BodyParts",
+			Items = items,
+		}
+	end)
+	method("AssetService", "GetAudioMetadataAsync", function(_, ids)
+		if type(ids) ~= "table" then
+			error(`Unable to cast {typeof(ids)} to Array`, 2)
+		elseif #ids > 30 then
+			error("GetAudioMetadataAsync accepts at most 30 IDs", 2)
+		end
+		env.task.wait()
+		local list = {}
+		for _, value in ids do
+			local id = tostring(value):match("(%d+)$") or tostring(value)
+			local entry, audio = { AssetId = id }, (headless.audio or {})[tonumber(id)]
+			if audio then
+				entry.Title, entry.Artist, entry.Duration = audio.Title or "", audio.Artist or "", audio.Duration or 0
+				entry.AudioType = audio.AudioType
+			else
+				host.limit("missingAudio")
+			end
+			table.insert(list, entry)
+		end
+		return list
+	end)
+	method("AssetService", "GetAssetIdsForPackageAsync", function(_, id)
+		id = int64(id)
+		env.task.wait()
+		local ids = (headless.packages or {})[id]
+		if not ids then
+			host.limit("missingAsset")
+			error("Missing package fixture for " .. id, 2)
+		end
+		return table.clone(ids)
+	end)
 	-- Sounds play on the virtual clock once headless.soundLengths gives their length:
 	-- TimePosition advances by PlaybackSpeed, a looped sound wraps and fires DidLoop,
 	-- and any other sound stops at its end and fires Ended. Playback regions are
