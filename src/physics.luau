@@ -741,18 +741,164 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	local headless = env.headless
 	-- Local test transport only. A missing fixture must never contact the network.
-	local function request(verb, url, body)
+	-- headless.http(method, url, body, headers) returns a body string for a 200 OK, or a
+	-- response table {StatusCode, StatusMessage, Headers, Body}; raising fails the request.
+	-- Requests are appended to headless.httpRequests. Each call yields one frame.
+	headless.httpRequests = {}
+	local sent = { external = {}, cloud = {} }
+	-- Standard reason phrases for a fixture reply without a StatusMessage.
+	local REASONS = {
+		[200] = "OK",
+		[201] = "Created",
+		[202] = "Accepted",
+		[204] = "No Content",
+		[301] = "Moved Permanently",
+		[302] = "Found",
+		[304] = "Not Modified",
+		[400] = "Bad Request",
+		[401] = "Unauthorized",
+		[403] = "Forbidden",
+		[404] = "Not Found",
+		[405] = "Method Not Allowed",
+		[409] = "Conflict",
+		[429] = "Too Many Requests",
+		[500] = "Internal Server Error",
+		[502] = "Bad Gateway",
+		[503] = "Service Unavailable",
+		[504] = "Gateway Timeout",
+	}
+	local function request(service, verb, url, body, headers)
+		if service.Parent ~= game then
+			error("Http requests can only be executed by game server", 3)
+		end
 		if not headless.http then
 			host.limit("missingHttpFixture")
 		end
 		assert(headless.http, "No headless.http fixture for " .. verb)
-		return headless.http(verb, url, body)
+		-- 500 external and 2500 Open Cloud requests per rolling minute. Open Cloud
+		-- takes HTTPS only, no ".." in the path, and only the x-api-key and
+		-- content-type headers.
+		local lower = if type(url) == "string" then url:lower() else ""
+		local cloud = lower:match("^https?://apis%.roblox%.com$") ~= nil
+			or lower:match("^https?://apis%.roblox%.com[/:?]") ~= nil
+		if cloud then
+			if not lower:match("^https://") then
+				error("Open Cloud requests must use HTTPS", 3)
+			elseif (lower:match("^https://[^/]*(/[^?#]*)") or ""):find("..", 1, true) then
+				error("Open Cloud URLs cannot contain '..'", 3)
+			end
+			for key in headers or {} do
+				local name = tostring(key):lower()
+				if name ~= "x-api-key" and name ~= "content-type" then
+					error(`Header "{key}" is not allowed for Open Cloud requests`, 3)
+				end
+			end
+		end
+		local window, now = if cloud then sent.cloud else sent.external, env.time()
+		while window[1] and window[1] <= now - 60 do
+			table.remove(window, 1)
+		end
+		if #window >= (if cloud then 2500 else 500) then
+			error(if cloud then "Number of Open Cloud requests exceeded limit" else "Number of requests exceeded limit", 3)
+		end
+		table.insert(window, now)
+		local copy = table.clone(headers or {})
+		table.insert(headless.httpRequests, { method = verb, url = url, body = body, headers = copy })
+		env.task.wait()
+		local reply = headless.http(verb, url, body, table.clone(copy))
+		if type(reply) ~= "table" then
+			local text = if reply == nil then "" else tostring(reply)
+			return { Success = true, StatusCode = 200, StatusMessage = "OK", Headers = {}, Body = text }
+		end
+		local code = reply.StatusCode or 200
+		return {
+			Success = code >= 200 and code <= 299,
+			StatusCode = code,
+			StatusMessage = reply.StatusMessage or REASONS[code] or "",
+			Headers = table.clone(reply.Headers or {}),
+			Body = reply.Body or "",
+		}
 	end
-	method("HttpService", "GetAsync", function(_, url)
-		return request("GET", url)
+	-- GetAsync and PostAsync return the body and raise on a status outside 200-299.
+	local function body(response)
+		if not response.Success then
+			error(`HTTP {response.StatusCode} ({response.StatusMessage})`, 3)
+		end
+		return response.Body
+	end
+	local contentTypes = {
+		ApplicationJson = "application/json",
+		ApplicationXml = "application/xml",
+		ApplicationUrlEncoded = "application/x-www-form-urlencoded",
+		TextPlain = "text/plain",
+		TextXml = "text/xml",
+	}
+	method("HttpService", "GetAsync", function(service, url, _, headers)
+		return body(request(service, "GET", url, nil, headers))
 	end)
-	method("HttpService", "PostAsync", function(_, url, body)
-		return request("POST", url, body)
+	method("HttpService", "PostAsync", function(service, url, data, contentType, _, headers)
+		local all = table.clone(headers or {})
+		local kind = contentType or Enum.HttpContentType.ApplicationJson
+		all["Content-Type"] = all["Content-Type"] or contentTypes[kind.Name]
+		return body(request(service, "POST", url, data, all))
+	end)
+	local options = { Url = true, Method = true, Headers = true, Body = true, Compress = true, Timeout = true }
+	local locked = { ["user-agent"] = true, ["roblox-id"] = true, ["content-length"] = true }
+	method("HttpService", "RequestAsync", function(service, o)
+		if type(o) ~= "table" then
+			error(`Unable to cast {typeof(o)} to Dictionary`, 2)
+		end
+		for key in o do
+			if not options[key] then
+				error(`Unrecognized request option {key}`, 2)
+			end
+		end
+		if o.Url == nil then
+			error("Invalid request options", 2)
+		elseif type(o.Url) ~= "string" then
+			error("Invalid URL type, URL should be a string or secret.", 2)
+		elseif not o.Url:lower():match("^https?://") then
+			error("URL must be http", 2)
+		end
+		local verb = o.Method or "GET"
+		if type(verb) ~= "string" then
+			error("Invalid request options, Method should be a string", 2)
+		end
+		if o.Body ~= nil and (verb:upper() == "GET" or verb:upper() == "HEAD") then
+			error(`Invalid request options, Body should be empty for 'GET' or 'HEAD' method`, 2)
+		end
+		if o.Body ~= nil and type(o.Body) ~= "string" then
+			error("Invalid request options, Body should be a string", 2)
+		end
+		if o.Headers ~= nil and type(o.Headers) ~= "table" then
+			error("Invalid request options, Headers should be a table", 2)
+		end
+		for key in o.Headers or {} do
+			if locked[tostring(key):lower()] then
+				error(`Header "{key}" is not allowed!`, 2)
+			end
+		end
+		if o.Timeout ~= nil and (type(o.Timeout) ~= "number" or o.Timeout <= 0 or o.Timeout > 120) then
+			error("Timeout value must be greater than 0 and no greater than 120 seconds.", 2)
+		end
+		if
+			o.Compress ~= nil
+			and (typeof(o.Compress) ~= "EnumItem" or o.Compress.EnumType ~= Enum.HttpCompression)
+		then
+			error("Invalid request options, Compress should be an HttpCompression", 2)
+		end
+		return request(service, verb, o.Url, o.Body, o.Headers)
+	end)
+	-- Every byte that is not an ASCII letter or digit becomes %XX, as Roblox encodes.
+	method("HttpService", "UrlEncode", function(_, input)
+		if input == nil then
+			error("Argument 1 missing or nil", 2)
+		elseif type(input) ~= "string" and type(input) ~= "number" then
+			error(`Unable to cast {typeof(input)} to string`, 2)
+		end
+		return (tostring(input):gsub("[^%w]", function(c)
+			return string.format("%%%02X", string.byte(c))
+		end))
 	end)
 	method("Debris", "AddItem", function(_, o, delay)
 		env.task.delay(delay or 10, function()

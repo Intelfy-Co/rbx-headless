@@ -641,6 +641,97 @@ fn dates_and_missing_globals_follow_roblox() {
 }
 
 #[test]
+fn http_requests_go_through_the_fixture() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local http = game:GetService("HttpService")
+        local function fails(pattern, f)
+            local ok, err = pcall(f)
+            assert(not ok and tostring(err):find(pattern, 1, true), tostring(err))
+        end
+        assert(http:UrlEncode("https://www.roblox.com/discover#/") == "https%3A%2F%2Fwww%2Eroblox%2Ecom%2Fdiscover%23%2F")
+        assert(http:UrlEncode("allé -_.~") == "all%C3%A9%20%2D%5F%2E%7E" and http:UrlEncode(5) == "5")
+        fails("No headless.http fixture", function() http:RequestAsync({ Url = "https://example.invalid" }) end)
+        headless.http = function(method, url, body, headers)
+            if url:find("missing") then
+                return { StatusCode = 404, StatusMessage = "Not Found", Body = "gone" }
+            elseif url:find("forbidden") then
+                return { StatusCode = 403 }
+            elseif url:find("down") then
+                error("HttpError: ConnectFail")
+            end
+            return { StatusCode = 201, Headers = { ["x-echo"] = headers["x-key"] }, Body = method .. ":" .. (body or "") }
+        end
+        local started = time()
+        local reply = http:RequestAsync({
+            Url = "https://example.invalid/items",
+            Method = "PATCH",
+            Headers = { ["x-key"] = "abc", ["Content-Type"] = "application/json" },
+            Body = "{}",
+        })
+        assert(time() > started, "RequestAsync yields")
+        assert(reply.Success and reply.StatusCode == 201 and reply.Headers["x-echo"] == "abc")
+        assert(reply.Body == "PATCH:{}" and reply.StatusMessage == "Created")
+        local missing = http:RequestAsync({ Url = "http://example.invalid/missing" })
+        assert(not missing.Success and missing.StatusCode == 404 and missing.Body == "gone")
+        fails("HTTP 404 (Not Found)", function() http:GetAsync("https://example.invalid/missing") end)
+        fails("ConnectFail", function() http:RequestAsync({ Url = "https://example.invalid/down" }) end)
+        local log = headless.httpRequests
+        assert(#log == 4 and log[1].method == "PATCH" and log[1].headers["x-key"] == "abc")
+        fails("HTTP 403 (Forbidden)", function() http:GetAsync("https://example.invalid/forbidden") end)
+        fails("Body should be empty", function() http:RequestAsync({ Url = "https://e.invalid", Method = "get", Body = "x" }) end)
+        fails("Unable to cast table to string", function() http:UrlEncode({}) end)
+        headless.http = function(method, url, body, headers)
+            return headers["Content-Type"]
+        end
+        assert(http:PostAsync("https://example.invalid", "a=1", Enum.HttpContentType.ApplicationUrlEncoded) == "application/x-www-form-urlencoded")
+        assert(http:PostAsync("https://example.invalid", "{}") == "application/json")
+        fails("Invalid request options", function() http:RequestAsync({}) end)
+        fails("Unable to cast string to Dictionary", function() http:RequestAsync("x") end)
+        fails("URL must be http", function() http:RequestAsync({ Url = "ftp://example.invalid" }) end)
+        fails("Body should be empty", function() http:RequestAsync({ Url = "https://e.invalid", Body = "x" }) end)
+        fails('Header "User-Agent" is not allowed!', function()
+            http:RequestAsync({ Url = "https://e.invalid", Headers = { ["User-Agent"] = "x" } })
+        end)
+        fails("Timeout value must be greater than 0", function() http:RequestAsync({ Url = "https://e.invalid", Timeout = 0 }) end)
+        fails("Unrecognized request option Foo", function() http:RequestAsync({ Url = "https://e.invalid", Foo = 1 }) end)
+        for i = 1, 500 - #log do
+            http:GetAsync("https://example.invalid")
+        end
+        fails("Number of requests exceeded limit", function() http:GetAsync("https://example.invalid") end)
+        fails("Number of requests exceeded limit", function() http:GetAsync("https://apis.roblox.com.evil.test/x") end)
+        assert(http:GetAsync("https://apis.roblox.com/cloud") == "")
+        fails("must use HTTPS", function() http:GetAsync("http://apis.roblox.com/cloud") end)
+        fails("cannot contain '..'", function() http:GetAsync("https://apis.roblox.com/a/../b") end)
+        fails('Header "x-other" is not allowed for Open Cloud requests', function()
+            http:GetAsync("https://apis.roblox.com/cloud", false, { ["x-other"] = "1" })
+        end)
+        assert(http:GetAsync("https://apis.roblox.com/cloud", false, { ["X-Api-Key"] = "k" }) == "")
+        task.wait(60)
+        http:GetAsync("https://example.invalid")
+        for i = 1, 2500 do
+            http:GetAsync("https://apis.roblox.com/cloud")
+        end
+        fails("Number of Open Cloud requests exceeded limit", function() http:GetAsync("https://apis.roblox.com/cloud") end)
+        local p = game:GetService("Players").Player1
+        headless.client(p, [[
+            local http = game:GetService("HttpService")
+            local ok, err = pcall(function() http:RequestAsync({ Url = "https://example.invalid" }) end)
+            assert(not ok and err:find("can only be executed by game server"), err)
+            assert(http:UrlEncode("a b") == "a%20b")
+        ]])
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn remote_events_wait_for_a_listener() {
     run(
         &[
