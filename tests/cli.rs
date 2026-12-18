@@ -327,6 +327,71 @@ fn user_lookups_come_from_players_and_fixtures() {
 }
 
 #[test]
+fn friends_presence_and_game_invites_come_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local a = headless.join(1, "Ann")
+        local b = headless.join(2, "Ben")
+        local c = headless.join(3, "Cat")
+        headless.users = { [4] = { Name = "Dee" }, [5] = { Name = "Eve", DisplayName = "Evie" }, [6] = { Name = "Fay" } }
+        headless.friends = { [1] = { 2, 4, 5, 6 } }
+        headless.presence = { [4] = { LastLocation = "Other Game", PlaceId = 99, GameId = "job-9", LocationType = 4 } }
+        headless.pastPlayers = { 6 }
+        local t = os.clock()
+        local here = a:GetFriendsInServerAsync()
+        assert(os.clock() > t and #here == 1 and here[1] == b)
+        assert(#b:GetFriendsInServerAsync() == 1 and #c:GetFriendsInServerAsync() == 0)
+        local online = a:GetFriendsOnlineAsync()
+        assert(#online == 2, #online)
+        assert(online[1].VisitorId == 2 and online[1].UserName == "Ben" and online[1].IsOnline and online[1].PlaceId == game.PlaceId and online[1].GameId == game.JobId and online[1].LocationType == 4)
+        assert(online[2].VisitorId == 4 and online[2].LastLocation == "Other Game" and online[2].PlaceId == 99 and type(online[2].LastOnline) == "string")
+        assert(#a:GetFriendsOnlineAsync(1) == 1)
+        -- Answers are cached for 30 seconds.
+        headless.presence[5] = { LastLocation = "Lobby" }
+        assert(#a:GetFriendsOnlineAsync() == 2)
+        task.wait(30)
+        assert(#a:GetFriendsOnlineAsync() == 3)
+        local playedIds = a:GetFriendsWhoPlayedAsync()
+        assert(table.concat(playedIds, ",") == "2,6", table.concat(playedIds, ","))
+        -- Clients ask about their own player's friends.
+        assert(headless.client(a, [[
+            local list = game.Players.LocalPlayer:GetFriendsInServerAsync()
+            return #list == 1 and list[1].Name == "Ben" and list[1].Parent == game.Players
+        ]]))
+        -- Invites.
+        local social = game:GetService("SocialService")
+        assert(social:CanSendGameInviteAsync(a) and social:CanSendGameInviteAsync(a, 2) and not social:CanSendGameInviteAsync(a, 3))
+        headless.canInvite = false
+        assert(not social:CanSendGameInviteAsync(a))
+        headless.canInvite = function(player, id) return player == b and id == nil end
+        assert(social:CanSendGameInviteAsync(b) and not social:CanSendGameInviteAsync(a))
+        assert(not pcall(social.CanSendGameInviteAsync, social, workspace))
+        headless.client(a, [[
+            _G.closed = {}
+            game:GetService("SocialService").GameInvitePromptClosed:Connect(function(player, ids)
+                table.insert(_G.closed, player == game.Players.LocalPlayer and #ids == 0)
+            end)
+            local options = Instance.new("ExperienceInviteOptions")
+            options.PromptMessage = "Join me"
+            game:GetService("SocialService"):PromptGameInvite(game.Players.LocalPlayer, options)
+        ]])
+        social:PromptGameInvite(a)
+        task.wait()
+        assert(#headless.invitePrompts == 2 and headless.invitePrompts[1].player == a and headless.invitePrompts[1].options.PromptMessage == "Join me")
+        assert(headless.client(a, "return #_G.closed == 2 and _G.closed[1] and _G.closed[2]"))
+        assert(not pcall(social.PromptGameInvite, social, a, workspace))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_filtering_masks_fixture_words_and_records_requests() {
     run(
         &[
