@@ -329,6 +329,56 @@ fn server_lifecycle_events_restarts_memory_services_and_graphics_requests() {
 }
 
 #[test]
+fn close_fires_after_bind_to_close_and_on_leaving_clients() {
+    let r = run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local players = game:GetService("Players")
+        local a, b = players:GetPlayers()[1], players:GetPlayers()[2]
+        -- A leaving player's client fires Close; the other client's does not.
+        for _, p in { a, b } do
+            headless.client(p, [[
+                game.Close:Connect(function()
+                    print("client closing " .. game.Players.LocalPlayer.Name)
+                end)
+            ]])
+        end
+        headless.leave(a)
+        task.wait()
+        -- On the server, Close fires after the BindToClose callbacks return, and
+        -- teardown waits for its handlers.
+        local order = {}
+        game:BindToClose(function()
+            task.wait(1)
+            table.insert(order, "bind")
+        end)
+        game.Close:Connect(function()
+            task.wait(1)
+            table.insert(order, "close")
+        end)
+        game.ServiceRemoving:Connect(function(service)
+            if service.ClassName == "Workspace" then
+                table.insert(order, "removing")
+            end
+        end)
+        local before = os.clock()
+        headless.close()
+        assert(table.concat(order, ",") == "bind,close,removing", table.concat(order, ","))
+        assert(os.clock() - before >= 2)
+    "#,
+        ],
+        0,
+    );
+    let log = r["results"][0]["log"].as_str().unwrap();
+    assert!(log.contains("client closing Player1"), "{log}");
+    assert!(!log.contains("client closing Player2"), "{log}");
+}
+
+#[test]
 fn kicked_players_leave_and_the_message_is_recorded() {
     run(
         &[

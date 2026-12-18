@@ -34,7 +34,7 @@ return function(host, env, heartbeat, signal)
 			},
 			ClickDetector = { "MouseClick", "RightMouseClick", "MouseHoverEnter", "MouseHoverLeave" },
 			Tool = { "Activated", "Deactivated", "Equipped", "Unequipped" },
-			ServiceProvider = { "ServiceAdded", "ServiceRemoving" },
+			ServiceProvider = { "ServiceAdded", "ServiceRemoving", "Close" },
 			DataModel = { "ServerRestartScheduled", "ServerLowMemoryWarning", "GraphicsQualityChangeRequest" },
 			ContextActionService = { "LocalToolEquipped", "LocalToolUnequipped" },
 			Humanoid = {

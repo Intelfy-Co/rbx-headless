@@ -16,7 +16,8 @@ game.JobId = "headless-" .. host.seed
 math.randomseed(host.seed)
 
 -- Shutting down runs the BindToClose callbacks and waits up to 30 seconds for
--- them to return, as Roblox does. The DataModel then tears down, firing
+-- them to return, as Roblox does. Close then fires, and shutdown waits for its
+-- handlers within the same 30 seconds. The DataModel then tears down, firing
 -- ServiceRemoving for each service.
 local closing, closers = signal(), 0
 method("DataModel", "BindToClose", function(_, fn)
@@ -30,6 +31,18 @@ function headless.close()
 	closing:fire()
 	local waited = 0
 	while closers > 0 and waited < 30 do
+		waited += task.wait()
+	end
+	local function running(threads)
+		for _, co in threads do
+			if coroutine.status(co) ~= "dead" then
+				return true
+			end
+		end
+		return false
+	end
+	local handlers = game.Close:fireThreads()
+	while running(handlers) and waited < 30 do
 		waited += task.wait()
 	end
 	for _, child in game:GetChildren() do
