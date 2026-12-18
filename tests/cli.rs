@@ -844,6 +844,60 @@ fn subscriptions_bundles_and_price_levels_come_from_fixtures() {
 }
 
 #[test]
+fn place_bundle_audio_package_and_asset_version_lookups() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local assets = game:GetService("AssetService")
+        local insert = game:GetService("InsertService")
+        local pages = assets:GetGamePlacesAsync()
+        local only = pages:GetCurrentPage()
+        assert(pages.IsFinished and #only == 1 and only[1].PlaceId == game.PlaceId and only[1].Name == game.Name)
+        headless.places = {}
+        for i = 1, 60 do
+            table.insert(headless.places, { Name = "Place" .. i, PlaceId = 1000 + i })
+        end
+        pages = assets:GetGamePlacesAsync()
+        assert(not pages.IsFinished and #pages:GetCurrentPage() == 50)
+        pages:AdvanceToNextPageAsync()
+        assert(pages.IsFinished and pages:GetCurrentPage()[10].PlaceId == 1060)
+        -- Bundles.
+        headless.bundles = { [7] = { Name = "Robot", BundleType = "BodyParts", Items = { { Id = 1, Name = "Robot Head", Type = "Asset", AssetType = "Head" } } } }
+        local bundle = assets:GetBundleDetailsAsync(7)
+        assert(bundle.Id == 7 and bundle.Name == "Robot" and bundle.Description == "" and bundle.Items[1].Name == "Robot Head")
+        assert(select(2, pcall(assets.GetBundleDetailsAsync, assets, 8)) == "HTTP 400 (Bad Request)")
+        assert(select(2, pcall(assets.GetBundleDetailsAsync, assets, "seven")) == "Unable to cast string to int64")
+        -- Audio.
+        headless.audio = { [55] = { Title = "Theme", Artist = "Band", Duration = 90, AudioType = Enum.AudioSubType.Music } }
+        local meta = assets:GetAudioMetadataAsync({ "rbxassetid://55", 56 })
+        assert(meta[1].AssetId == "55" and meta[1].Title == "Theme" and meta[1].Duration == 90 and meta[1].AudioType == Enum.AudioSubType.Music)
+        assert(meta[2].AssetId == "56" and meta[2].Title == nil)
+        local many = {}
+        for i = 1, 31 do table.insert(many, i) end
+        assert(not pcall(assets.GetAudioMetadataAsync, assets, many))
+        -- Packages.
+        headless.packages = { [9] = { 101, 102 } }
+        assert(table.concat(assets:GetAssetIdsForPackageAsync(9), ",") == "101,102")
+        assert(not pcall(assets.GetAssetIdsForPackageAsync, assets, 10))
+        -- Asset versions.
+        local old, new = Instance.new("Model"), Instance.new("Model")
+        old.Name, new.Name = "Old", "New"
+        headless.assets = { [500] = new }
+        headless.assetVersions = { [500] = { { Id = 1, Model = old }, 2 } }
+        assert(insert:GetLatestAssetVersionAsync(500) == 2)
+        assert(insert:LoadAssetVersion(1).Name == "Old" and insert:LoadAssetVersion(2).Name == "New")
+        assert(insert:LoadAssetVersion(2) ~= new)
+        assert(not pcall(insert.LoadAssetVersion, insert, 3))
+        assert(not pcall(insert.GetLatestAssetVersionAsync, insert, 501))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn group_membership_and_roles_come_from_fixtures() {
     run(
         &[
