@@ -1689,6 +1689,153 @@ fn messaging_delivers_within_the_worker_and_applies_limits() {
 }
 
 #[test]
+fn memory_stores_sort_queue_and_expire_on_the_virtual_clock() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local service = game:GetService("MemoryStoreService")
+        local function fails(pattern, f, ...)
+            local ok, err = pcall(f, ...)
+            assert(not ok and tostring(err):find(pattern, 1, true), tostring(err))
+        end
+        -- Sorted maps order numeric sort keys, then string sort keys, then none, then by key.
+        local map = service:GetSortedMap("Leaderboard")
+        assert(typeof(map) == "Instance" and map:IsA("MemoryStoreSortedMap") and service:GetSortedMap("Leaderboard") == map)
+        local start = os.clock()
+        assert(map:SetAsync("player1", { score = 1 }, 30, -1) == false and os.clock() > start, "SetAsync yields")
+        map:SetAsync("player2", 2, 30, 0)
+        map:SetAsync("player5", 5, 30, 1)
+        map:SetAsync("player4", 4, 30, 1)
+        map:SetAsync("player3", 3, 30, 3.14)
+        map:SetAsync("player6", 6, 30, "someString")
+        map:SetAsync("player0", 0, 30)
+        assert(map:SetAsync(7, 7, 60) == false and map:SetAsync("7", 7, 60) == true, "number keys become strings")
+        local function keys(items)
+            local list = {}
+            for _, item in items do
+                table.insert(list, item.key)
+            end
+            return table.concat(list, ",")
+        end
+        local all = map:GetRangeAsync(Enum.SortDirection.Ascending, 200)
+        assert(keys(all) == "player1,player2,player4,player5,player3,player6,7,player0", keys(all))
+        assert(all[1].value.score == 1 and all[1].sortKey == -1 and all[8].sortKey == nil)
+        assert(keys(map:GetRangeAsync(Enum.SortDirection.Descending, 2)) == "player0,7")
+        -- Bounds are exclusive; a bound with only a sort key excludes that sort key.
+        local page = map:GetRangeAsync(Enum.SortDirection.Ascending, 2, { key = "player2", sortKey = 0 })
+        assert(keys(page) == "player4,player5", keys(page))
+        assert(keys(map:GetRangeAsync(Enum.SortDirection.Ascending, 10, { sortKey = 0 }, { sortKey = 3.14 })) == "player4,player5")
+        assert(keys(map:GetRangeAsync(Enum.SortDirection.Ascending, 10, { key = "7" })) == "player0")
+        local value, sortKey = map:GetAsync("player3")
+        assert(value == 3 and sortKey == 3.14)
+        assert(map:GetSizeAsync() == 8)
+        local newValue, newSort = map:UpdateAsync("player0", function(old, oldSort)
+            assert(old == 0 and oldSort == nil)
+            return { kills = 2 }, 10
+        end, 30)
+        assert(newValue.kills == 2 and newSort == 10 and select(2, map:GetAsync("player0")) == 10)
+        assert(map:UpdateAsync("player0", function() return nil end, 30) == nil and map:GetAsync("player0").kills == 2)
+        fails("TransformCallbackFailed", map.UpdateAsync, map, "player0", function() task.wait() return 1 end, 30)
+        fails("TransformCallbackFailed", map.UpdateAsync, map, "player0", function() error("boom") end, 30)
+        map:RemoveAsync("player0")
+        assert(map:GetAsync("player0") == nil and map:GetSizeAsync() == 7)
+        -- Items expire on the virtual clock.
+        task.wait(31)
+        assert(map:GetSizeAsync() == 1 and map:GetAsync("player1") == nil and map:GetAsync("7") == 7)
+        fails("InvalidExpirationTime", map.SetAsync, map, "k", 1, 3888001)
+        fails("InvalidRequest", map.SetAsync, map, string.rep("k", 129), 1, 30)
+        fails("InvalidRequest", map.SetAsync, map, "k", Vector3.one, 30)
+        fails("Unable to convert sortKey", map.SetAsync, map, "k", 1, 30, true)
+        fails("ItemValueSizeTooLarge", map.SetAsync, map, "k", string.rep("v", 33 * 1024), 30)
+        fails("InvalidRequest", map.GetRangeAsync, map, Enum.SortDirection.Ascending, 201)
+        -- Hash maps.
+        local hash = service:GetHashMap("Inventory")
+        assert(hash:IsA("MemoryStoreHashMap") and hash:SetAsync("wood", 1, 60) == false and hash:SetAsync("wood", 2, 60) == true)
+        assert(hash:GetAsync("wood") == 2 and hash:GetAsync("stone") == nil)
+        assert(hash:UpdateAsync("wood", function(old) return old + 3 end, 60) == 5 and hash:GetAsync("wood") == 5)
+        for i = 1, 5 do
+            hash:SetAsync("item" .. i, i, 60)
+        end
+        hash:RemoveAsync("wood")
+        local pages = hash:ListItemsAsync(2)
+        assert(pages:IsA("MemoryStoreHashMapPages") and not pages.IsFinished)
+        local seen = {}
+        while true do
+            for _, entry in pages:GetCurrentPage() do
+                seen[entry.key] = entry.value
+            end
+            if pages.IsFinished then
+                break
+            end
+            pages:AdvanceToNextPageAsync()
+        end
+        assert(seen.item1 == 1 and seen.item5 == 5 and seen.wood == nil)
+        fails("No pages", pages.AdvanceToNextPageAsync, pages)
+        fails("InvalidRequest", hash.ListItemsAsync, hash, 0)
+        -- Queues return higher priority first, then in order of addition.
+        local queue = service:GetQueue("Matchmaking", 5)
+        assert(queue:IsA("MemoryStoreQueue"))
+        queue:AddAsync("a", 60)
+        queue:AddAsync("b", 60)
+        queue:AddAsync("vip", 60, 10)
+        local items, id = queue:ReadAsync(2)
+        assert(#items == 2 and items[1] == "vip" and items[2] == "a" and type(id) == "string")
+        assert(queue:GetSizeAsync() == 3 and queue:GetSizeAsync(true) == 1)
+        -- Another queue object of the same name shares the items, with its own timeout.
+        local other = service:GetQueue("Matchmaking")
+        local rest = other:ReadAsync(5, false, 0)
+        assert(#rest == 1 and rest[1] == "b")
+        local none, noId = other:ReadAsync(1, false, 0)
+        assert(#none == 0 and noId == nil)
+        queue:RemoveAsync(id)
+        assert(queue:GetSizeAsync() == 1)
+        -- allOrNothing waits for enough items, polling every two seconds.
+        local t = os.clock()
+        local got = queue:ReadAsync(2, true, 3)
+        assert(#got == 0 and os.clock() - t >= 2, os.clock() - t)
+        -- Unremoved items become visible again after the invisibility timeout.
+        task.wait(30)
+        local again = queue:ReadAsync(1, false, 0)
+        assert(#again == 1 and again[1] == "b")
+        -- A waiting read returns once an item arrives.
+        task.delay(3, function()
+            queue:AddAsync("late", 60)
+        end)
+        local late = queue:ReadAsync(1)
+        assert(late[1] == "late")
+        fails("InvalidRequest", queue.ReadAsync, queue, 101)
+        -- Planned faults, the request quota and the memory quota.
+        headless.memoryStore.failNext("GetAsync")
+        fails("Code: InternalError", hash.GetAsync, hash, "item1")
+        assert(hash:GetAsync("item1") == 1)
+        local stats = headless.memoryStore.stats()
+        assert(stats.injected == 1 and stats.units > 0 and stats.memory > 0 and stats.quota > 64 * 1024, stats.units)
+        local big = string.rep("x", 30 * 1024)
+        hash:SetAsync("big1", big, 60)
+        hash:SetAsync("big2", big, 60)
+        fails("TotalMemoryOverLimit", hash.SetAsync, hash, "big3", big, 60)
+        hash:SetAsync("big2", "small", 60)
+        hash:SetAsync("big3", big, 60)
+        task.wait(60)
+        for _ = 1, 1120 - headless.memoryStore.stats().units do
+            hash:GetAsync("x")
+        end
+        fails("RequestThrottled", hash.GetAsync, hash, "x")
+        assert(headless.memoryStore.stats().throttled == 1)
+        task.wait(60)
+        assert(hash:GetAsync("x") == nil)
+        -- Clients cannot use memory stores.
+        local ok, err = pcall(headless.client, game.Players.Player1, "game:GetService('MemoryStoreService'):GetHashMap('Inventory')")
+        assert(not ok and err:find("InvalidClientAccess"), err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn clients_run_concurrently_and_background_errors_fail() {
     run(
         &[

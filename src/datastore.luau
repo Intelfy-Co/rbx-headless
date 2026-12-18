@@ -489,4 +489,497 @@ return function(host, headless, clock, sleep, cancel, signal)
 		table.insert(subscriptions, connection)
 		return connection
 	end)
+	-- Memory stores are shared by name within the worker and expire on the
+	-- virtual clock. Each call yields one frame. Errors carry Roblox's status
+	-- codes. The request unit quota (1000 + 120 per player a minute) and the
+	-- memory quota (64 KB + 1.2 KB per player seen this session) apply.
+	local memoryStore, memoryPlanned = {}, {}
+	local memoryStats = { requests = 0, throttled = 0, injected = 0 }
+	local spent, peakUsers = {}, 0
+	local sortedMaps, hashMaps, queues = {}, {}, {}
+	local objects, structState = {}, {}
+	local pagesState = {}
+	local maxExpiration = 3888000
+	headless.memoryStore = memoryStore
+	local function fail(code, text)
+		error("Code: " .. code .. ", Error: " .. text, 0)
+	end
+	local function unitsUsed()
+		while spent[1] and spent[1].at <= clock() - 60 do
+			table.remove(spent, 1)
+		end
+		local total = 0
+		for _, entry in spent do
+			total += entry.units
+		end
+		return total
+	end
+	local function spend(units)
+		while spent[1] and spent[1].at <= clock() - 60 do
+			table.remove(spent, 1)
+		end
+		if units > 0 then
+			table.insert(spent, { at = clock(), units = units })
+		end
+	end
+	-- Check the quota and planned faults, then yield and charge one unit.
+	local function begin(op)
+		peakUsers = math.max(peakUsers, players())
+		memoryStats.requests += 1
+		if unitsUsed() >= 1000 + 120 * players() then
+			memoryStats.throttled += 1
+			fail("RequestThrottled", "Recent MemoryStores requests hit one or more limits.")
+		end
+		if (memoryPlanned[op] or 0) > 0 then
+			memoryPlanned[op] -= 1
+			memoryStats.injected += 1
+			fail("InternalError", "Internal Error.")
+		end
+		sleep(1 / 60)
+		spend(1)
+	end
+	local function memoryKey(k)
+		if type(k) == "number" then
+			k = tostring(k)
+		end
+		if type(k) ~= "string" or k == "" then
+			fail("InvalidRequest", "The key must be a non-empty string.")
+		elseif (utf8.len(k) or #k) > 128 then
+			fail("InvalidRequest", "The key exceeds the 128 character limit.")
+		end
+		return k
+	end
+	local function memoryValue(v)
+		if v == nil then
+			fail("InvalidRequest", "Unable to convert value to json.")
+		end
+		local ok, stored, rejected = pcall(encode, v, {})
+		if not ok or rejected then
+			fail("InvalidRequest", "Unable to convert value to json.")
+		end
+		if jsonSize(stored) > 32 * 1024 then
+			fail("ItemValueSizeTooLarge", "Value size exceeds limit (32 KB).")
+		end
+		return stored
+	end
+	local function sortKeyOf(v)
+		local t = type(v)
+		if v == nil or (t == "number" and v == v and math.abs(v) ~= math.huge) then
+			return v
+		elseif t ~= "string" then
+			fail("InvalidRequest", "Unable to convert sortKey to a valid number or string.")
+		elseif (utf8.len(v) or #v) > 128 then
+			fail("InvalidRequest", "The sort key exceeds the 128 character limit.")
+		end
+		return v
+	end
+	-- Roblox's default expiration is the 45-day maximum.
+	local function expiration(seconds)
+		if seconds == nil then
+			return maxExpiration
+		end
+		if type(seconds) ~= "number" or seconds < 0 or seconds > maxExpiration then
+			fail("InvalidExpirationTime", "The field 'expiration' time must be between 0 and 3,888,000.")
+		end
+		return math.floor(seconds)
+	end
+	local function sizeOf(key, value, sortKey)
+		return #key + jsonSize(value) + (if sortKey == nil then 0 else #tostring(sortKey))
+	end
+	local function live(items, k)
+		local item = items[k]
+		if item and clock() >= item.expires then
+			items[k] = nil
+			return nil
+		end
+		return item
+	end
+	local function memoryUsed()
+		local total = 0
+		for _, list in { sortedMaps, hashMaps } do
+			for _, items in list do
+				for k in items do
+					local item = live(items, k)
+					total += if item then item.size else 0
+				end
+			end
+		end
+		for _, queue in queues do
+			for i = #queue.items, 1, -1 do
+				local item = queue.items[i]
+				if clock() >= item.expires then
+					table.remove(queue.items, i)
+				else
+					total += item.size
+				end
+			end
+		end
+		return total
+	end
+	-- A write that adds memory fails past the quota; one that frees memory succeeds.
+	local function reserve(size, old)
+		local added = size - (old or 0)
+		if added > 0 and memoryUsed() + added > 64 * 1024 + 1.2 * 1024 * peakUsers then
+			fail("TotalMemoryOverLimit", "Exceeds universe-level memory quota.")
+		end
+	end
+	-- A transform runs once and cannot yield; nil cancels the update.
+	local function transform(fn, ...)
+		local co = coroutine.create(fn)
+		local result = table.pack(coroutine.resume(co, ...))
+		if not result[1] or coroutine.status(co) ~= "dead" then
+			if coroutine.status(co) ~= "dead" then
+				cancel(co)
+			end
+			fail(
+				"TransformCallbackFailed",
+				"Failed to invoke transformation callback function. "
+					.. (if result[1] then "The transform cannot yield." else tostring(result[2]))
+			)
+		end
+		return table.unpack(result, 2, result.n)
+	end
+	local function setItem(items, k, value, seconds, sortKey)
+		local size = sizeOf(k, value, sortKey)
+		local old = live(items, k)
+		reserve(size, old and old.size)
+		items[k] = { value = value, sortKey = sortKey, expires = clock() + seconds, size = size }
+		return old ~= nil
+	end
+	local function structure(service, kind, list, name, class)
+		if service.Parent ~= game then
+			fail("InvalidClientAccess", "MemoryStoreService must be called from server.")
+		end
+		if type(name) ~= "string" or name == "" then
+			fail("InvalidRequest", "The name must be a non-empty string.")
+		end
+		local id = kind .. "\0" .. name
+		if not objects[id] then
+			list[name] = list[name] or {}
+			local object = Instance.new(class)
+			object.Name = name
+			objects[id], structState[object] = object, list[name]
+		end
+		return objects[id]
+	end
+	function memoryStore.failNext(method, count)
+		assert(type(method) == "string", "Expected a method name such as SetAsync")
+		count = count or 1
+		assert(count >= 0 and count % 1 == 0, "Expected a nonnegative integer")
+		memoryPlanned[method] = count
+	end
+	function memoryStore.stats()
+		return {
+			requests = memoryStats.requests,
+			throttled = memoryStats.throttled,
+			injected = memoryStats.injected,
+			units = unitsUsed(),
+			memory = memoryUsed(),
+			quota = 64 * 1024 + 1.2 * 1024 * math.max(peakUsers, players()),
+		}
+	end
+
+	host.method("MemoryStoreService", "GetSortedMap", function(service, name)
+		return structure(service, "sorted", sortedMaps, name, "MemoryStoreSortedMap")
+	end)
+	host.method("MemoryStoreService", "GetHashMap", function(service, name)
+		return structure(service, "hash", hashMaps, name, "MemoryStoreHashMap")
+	end)
+	-- Every queue object of one name shares the items; each has its own invisibility timeout.
+	host.method("MemoryStoreService", "GetQueue", function(service, name, invisibilityTimeout)
+		invisibilityTimeout = if invisibilityTimeout == nil then 30 else invisibilityTimeout
+		if type(invisibilityTimeout) ~= "number" or invisibilityTimeout < 0 then
+			fail("InvalidRequest", "The invisibility timeout must be a nonnegative number.")
+		end
+		local object = structure(service, "queue " .. invisibilityTimeout, {}, name, "MemoryStoreQueue")
+		queues[name] = queues[name] or { items = {}, added = 0, reads = 0 }
+		structState[object] = { queue = queues[name], timeout = invisibilityTimeout, name = name }
+		return object
+	end)
+
+	-- Numeric sort keys come first, then string sort keys, then items with none;
+	-- equal sort keys order by key.
+	local function group(sortKey)
+		return if sortKey == nil then 3 elseif type(sortKey) == "number" then 1 else 2
+	end
+	-- Compare an item with a range bound. A bound without a sort key is in the
+	-- last group; a bound without a key sits past every key of its sort key on
+	-- the side given by edge, so a bound with only a sort key excludes that sort key.
+	local function compare(item, bound, edge)
+		local a, b = group(item.sortKey), group(bound.sortKey)
+		if a ~= b then
+			return a - b
+		elseif item.sortKey ~= bound.sortKey then
+			return if item.sortKey < bound.sortKey then -1 else 1
+		elseif bound.key == nil then
+			return edge
+		elseif item.key == bound.key then
+			return 0
+		end
+		return if item.key < bound.key then -1 else 1
+	end
+	local function bound(v)
+		if v == nil then
+			return nil
+		elseif type(v) == "string" or type(v) == "number" then
+			return { key = memoryKey(v) }
+		elseif type(v) ~= "table" then
+			fail("InvalidRequest", "A range bound must be a table with key or sortKey.")
+		elseif v.key == nil and v.sortKey == nil then
+			return nil
+		end
+		return { key = if v.key == nil then nil else memoryKey(v.key), sortKey = sortKeyOf(v.sortKey) }
+	end
+	host.method("MemoryStoreSortedMap", "GetAsync", function(map, k)
+		k = memoryKey(k)
+		begin("GetAsync")
+		local item = live(structState[map], k)
+		if item then
+			return copy(item.value), item.sortKey
+		end
+		return nil, nil
+	end)
+	host.method("MemoryStoreSortedMap", "SetAsync", function(map, k, v, seconds, sortKey)
+		k, v, seconds, sortKey = memoryKey(k), memoryValue(v), expiration(seconds), sortKeyOf(sortKey)
+		begin("SetAsync")
+		return setItem(structState[map], k, v, seconds, sortKey)
+	end)
+	host.method("MemoryStoreSortedMap", "UpdateAsync", function(map, k, fn, seconds)
+		k, seconds = memoryKey(k), expiration(seconds)
+		if type(fn) ~= "function" then
+			fail("InvalidRequest", "UpdateAsync expects a transform function.")
+		end
+		begin("UpdateAsync")
+		local items = structState[map]
+		local item = live(items, k)
+		local value, sortKey = transform(fn, copy(item and item.value), item and item.sortKey)
+		if value == nil then
+			return nil
+		end
+		value, sortKey = memoryValue(value), sortKeyOf(sortKey)
+		setItem(items, k, value, seconds, sortKey)
+		return copy(value), sortKey
+	end)
+	host.method("MemoryStoreSortedMap", "RemoveAsync", function(map, k)
+		k = memoryKey(k)
+		begin("RemoveAsync")
+		structState[map][k] = nil
+	end)
+	host.method("MemoryStoreSortedMap", "GetSizeAsync", function(map)
+		begin("GetSizeAsync")
+		local count, items = 0, structState[map]
+		for k in items do
+			count += if live(items, k) then 1 else 0
+		end
+		return count
+	end)
+	-- Bounds are exclusive and refer to ascending order in both directions.
+	host.method("MemoryStoreSortedMap", "GetRangeAsync", function(map, direction, count, lower, upper)
+		if typeof(direction) ~= "EnumItem" or direction.EnumType ~= Enum.SortDirection then
+			fail("InvalidRequest", "The direction must be an Enum.SortDirection.")
+		end
+		if type(count) ~= "number" or count % 1 ~= 0 or count < 1 or count > 200 then
+			fail("InvalidRequest", "The count must be an integer from 1 to 200.")
+		end
+		lower, upper = bound(lower), bound(upper)
+		begin("GetRangeAsync")
+		local items, entries = structState[map], {}
+		for k in items do
+			local item = live(items, k)
+			if item then
+				local entry = { key = k, sortKey = item.sortKey, value = item.value }
+				if (not lower or compare(entry, lower, -1) > 0) and (not upper or compare(entry, upper, 1) < 0) then
+					table.insert(entries, entry)
+				end
+			end
+		end
+		local ascending = direction == Enum.SortDirection.Ascending
+		table.sort(entries, function(a, b)
+			local order = compare(a, { key = b.key, sortKey = b.sortKey }, 0) < 0
+			return if ascending then order else not order
+		end)
+		local result = {}
+		for i = 1, math.min(count, #entries) do
+			local entry = entries[i]
+			result[i] = { key = entry.key, value = copy(entry.value), sortKey = entry.sortKey }
+		end
+		spend(#result - 1)
+		return result
+	end)
+
+	host.method("MemoryStoreHashMap", "GetAsync", function(map, k)
+		k = memoryKey(k)
+		begin("GetAsync")
+		local item = live(structState[map], k)
+		return if item then copy(item.value) else nil
+	end)
+	host.method("MemoryStoreHashMap", "SetAsync", function(map, k, v, seconds)
+		k, v, seconds = memoryKey(k), memoryValue(v), expiration(seconds)
+		begin("SetAsync")
+		return setItem(structState[map], k, v, seconds)
+	end)
+	-- A hash map update costs at least two request units.
+	host.method("MemoryStoreHashMap", "UpdateAsync", function(map, k, fn, seconds)
+		k, seconds = memoryKey(k), expiration(seconds)
+		if type(fn) ~= "function" then
+			fail("InvalidRequest", "UpdateAsync expects a transform function.")
+		end
+		begin("UpdateAsync")
+		spend(1)
+		local items = structState[map]
+		local item = live(items, k)
+		local value = transform(fn, copy(item and item.value))
+		if value == nil then
+			return nil
+		end
+		value = memoryValue(value)
+		setItem(items, k, value, seconds)
+		return copy(value)
+	end)
+	host.method("MemoryStoreHashMap", "RemoveAsync", function(map, k)
+		k = memoryKey(k)
+		begin("RemoveAsync")
+		structState[map][k] = nil
+	end)
+	-- Pages are a snapshot in key order. Each page costs one unit plus its items.
+	host.method("MemoryStoreHashMap", "ListItemsAsync", function(map, count)
+		if type(count) ~= "number" or count % 1 ~= 0 or count < 1 or count > 200 then
+			fail("InvalidRequest", "The count must be an integer from 1 to 200.")
+		end
+		begin("ListItemsAsync")
+		local items, entries = structState[map], {}
+		for k in items do
+			local item = live(items, k)
+			if item then
+				table.insert(entries, { key = k, value = copy(item.value) })
+			end
+		end
+		table.sort(entries, function(a, b)
+			return a.key < b.key
+		end)
+		local pages = Instance.new("MemoryStoreHashMapPages")
+		pages.IsFinished = count >= #entries
+		pagesState[pages] = { entries = entries, first = 1, size = count }
+		spend(math.min(count, #entries))
+		return pages
+	end)
+	host.method("MemoryStoreHashMapPages", "GetCurrentPage", function(pages)
+		local p, list = pagesState[pages], {}
+		for i = p.first, math.min(p.first + p.size - 1, #p.entries) do
+			local entry = p.entries[i]
+			table.insert(list, { key = entry.key, value = copy(entry.value) })
+		end
+		return list
+	end)
+	host.method("MemoryStoreHashMapPages", "AdvanceToNextPageAsync", function(pages)
+		local p = pagesState[pages]
+		if p.first + p.size > #p.entries then
+			error("No pages to advance to.", 2)
+		end
+		begin("ListItemsAsync")
+		p.first += p.size
+		pages.IsFinished = p.first + p.size > #p.entries
+		spend(math.min(p.size, #p.entries - p.first + 1))
+	end)
+
+	-- Higher priority first, then the order of addition.
+	local function visible(queue)
+		local list = {}
+		for i = #queue.items, 1, -1 do
+			local item = queue.items[i]
+			if clock() >= item.expires then
+				table.remove(queue.items, i)
+			elseif clock() >= item.hiddenUntil then
+				table.insert(list, item)
+			end
+		end
+		table.sort(list, function(a, b)
+			if a.priority ~= b.priority then
+				return a.priority > b.priority
+			end
+			return a.order < b.order
+		end)
+		return list
+	end
+	host.method("MemoryStoreQueue", "AddAsync", function(object, v, seconds, priority)
+		v, seconds = memoryValue(v), expiration(seconds)
+		priority = if priority == nil then 0 else priority
+		if type(priority) ~= "number" or priority ~= priority then
+			fail("InvalidRequest", "The priority must be a number.")
+		end
+		begin("AddAsync")
+		local queue = structState[object].queue
+		local size = jsonSize(v)
+		reserve(size)
+		queue.added += 1
+		table.insert(queue.items, {
+			value = v,
+			priority = priority,
+			order = queue.added,
+			expires = clock() + seconds,
+			hiddenUntil = 0,
+			size = size,
+		})
+	end)
+	-- Reads poll every two seconds while the next poll fits in waitTimeout, or
+	-- forever when it is -1. Without allOrNothing any visible item ends the wait.
+	-- Read items stay hidden for the queue object's invisibility timeout.
+	host.method("MemoryStoreQueue", "ReadAsync", function(object, count, allOrNothing, waitTimeout)
+		if type(count) ~= "number" or count % 1 ~= 0 or count < 1 or count > 100 then
+			fail("InvalidRequest", "The count must be an integer from 1 to 100.")
+		end
+		waitTimeout = if waitTimeout == nil then -1 else waitTimeout
+		if type(waitTimeout) ~= "number" or (waitTimeout < 0 and waitTimeout ~= -1) then
+			fail("InvalidRequest", "The wait timeout must be -1 or a nonnegative number.")
+		end
+		begin("ReadAsync")
+		local info = structState[object]
+		local queue, waited = info.queue, 0
+		while true do
+			local list = visible(queue)
+			if #list >= count or (#list > 0 and not allOrNothing) then
+				queue.reads += 1
+				local id = info.name .. ":" .. queue.reads
+				local values = {}
+				for i = 1, math.min(count, #list) do
+					local item = list[i]
+					item.hiddenUntil, item.readId = clock() + info.timeout, id
+					values[i] = copy(item.value)
+				end
+				spend(#values - 1)
+				return values, id
+			end
+			if waitTimeout ~= -1 and waited + 2 > waitTimeout then
+				return {}, nil
+			end
+			sleep(2)
+			waited += 2
+			spend(1)
+		end
+	end)
+	-- Removing after the invisibility timeout has no effect.
+	host.method("MemoryStoreQueue", "RemoveAsync", function(object, id)
+		if type(id) ~= "string" then
+			fail("InvalidRequest", "The id must be a string returned by ReadAsync.")
+		end
+		begin("RemoveAsync")
+		local queue = structState[object].queue
+		for i = #queue.items, 1, -1 do
+			local item = queue.items[i]
+			if item.readId == id and clock() < item.hiddenUntil then
+				table.remove(queue.items, i)
+			end
+		end
+	end)
+	host.method("MemoryStoreQueue", "GetSizeAsync", function(object, excludeInvisible)
+		begin("GetSizeAsync")
+		local queue = structState[object].queue
+		local count = #visible(queue)
+		if not excludeInvisible then
+			for _, item in queue.items do
+				count += if clock() < item.hiddenUntil then 1 else 0
+			end
+		end
+		return count
+	end)
 end
