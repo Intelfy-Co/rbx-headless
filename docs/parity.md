@@ -97,7 +97,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 57. [x] **Pathfinding by service.** (#27) `PathfindingService:FindPathAsync`, which older NPC code calls in its main loop.
 58. [x] **Prompt holds and indicators.** ProximityPrompt `InputHoldBegin`, `InputHoldEnd`, `IndicatorShown` and `IndicatorHidden`, and ProximityPromptService `PromptTriggerEnded`, `IndicatorShown` and `IndicatorHidden`, from `headless.prompt` and the player's distance.
 59. [x] **Character loading with descriptions.** `Player:LoadCharacterWithHumanoidDescriptionAsync`, `LoadCharacterWithAvatarRulesAsync`, `ClearCharacterAppearance` and `ClearCachedAvatarAppearance`, `Humanoid:ApplyAvatarRulesAsync`, and `Players:CreateHumanoidModelFromUserIdAsync`, `GetCharacterAppearanceInfoAsync` and `GetHumanoidDescriptionFromOutfitIdAsync`, from fixtures. Spawn code calls them.
-60. [ ] **Local tool events.** ContextActionService `LocalToolEquipped`, `LocalToolUnequipped` and `GetCurrentLocalToolIcon`.
+60. [x] **Local tool events.** ContextActionService `LocalToolEquipped`, `LocalToolUnequipped` and `GetCurrentLocalToolIcon`.
 61. [ ] **Emotes and humanoid helpers.** `Humanoid:PlayEmoteAsync`, `GetRelativeVelocityAtFloor`, `ReplaceBodyPartR15`, `BuildRigFromAttachments`, `GetCanCollideOnDeath` and `Humanoid.Strafing`.
 62. [ ] **Keyframe times and animation parameters.** `AnimationTrack:GetTimeOfKeyframe`, `GetParameter`, `SetParameter` and `GetParameterDefaults`, from the animation fixture.
 63. [ ] **Server lifecycle events.** `DataModel.ServerRestartScheduled`, `ServerLowMemoryWarning` and `GraphicsQualityChangeRequest`, and `ServiceProvider.ServiceAdded` and `ServiceRemoving`, fired by test helpers or when a service is created.
