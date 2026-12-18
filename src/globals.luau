@@ -851,10 +851,26 @@ return function(host, env, now)
 			return nil
 		end,
 	}
+	-- A DataModel's GetService fires ServiceAdded when it creates the service.
+	local nativeGet, nativeFind
+	local function getService(root, class)
+		local ok, before = pcall(nativeFind, root, class)
+		local service = nativeGet(root, class)
+		if ok and before == nil and service ~= nil and host.event then
+			host.event(root, "ServiceAdded"):fire(service)
+		end
+		return service
+	end
 	host.wrapIndex(game, function(index)
 		return function(o, key)
-			if (key == "GetService" or key == "FindService") and providers[o] then
-				return serviceMethods[key]
+			if key == "GetService" or key == "FindService" then
+				if providers[o] then
+					return serviceMethods[key]
+				elseif key == "GetService" and index(o, "ClassName") == "DataModel" then
+					nativeGet = nativeGet or index(o, "GetService")
+					nativeFind = nativeFind or index(o, "FindService")
+					return getService
+				end
 			end
 			return index(o, key)
 		end

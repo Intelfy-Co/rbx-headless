@@ -34,6 +34,8 @@ return function(host, env, heartbeat, signal)
 			},
 			ClickDetector = { "MouseClick", "RightMouseClick", "MouseHoverEnter", "MouseHoverLeave" },
 			Tool = { "Activated", "Deactivated", "Equipped", "Unequipped" },
+			ServiceProvider = { "ServiceAdded", "ServiceRemoving" },
+			DataModel = { "ServerRestartScheduled", "ServerLowMemoryWarning", "GraphicsQualityChangeRequest" },
 			ContextActionService = { "LocalToolEquipped", "LocalToolUnequipped" },
 			Humanoid = {
 				"HealthChanged",
@@ -3069,6 +3071,13 @@ return function(host, env, heartbeat, signal)
 			if down then
 				table.insert(list, data)
 			end
+		end
+		-- F10 asks for better graphics and Shift+F10 for worse.
+		if down and key == Enum.KeyCode.F10 and data.UserInputType == Enum.UserInputType.Keyboard then
+			local shifted = present(own.keys, Enum.KeyCode.LeftShift) or present(own.keys, Enum.KeyCode.RightShift)
+			host.onClient(player, function()
+				world.GraphicsQualityChangeRequest:fire(not shifted)
+			end)
 		end
 		local cas = world:GetService("ContextActionService")
 		local typing = data.UserInputType == Enum.UserInputType.Keyboard and focusedBox(input)
