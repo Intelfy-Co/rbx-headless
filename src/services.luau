@@ -90,10 +90,12 @@ return function(host, env, heartbeat, signal)
 			MarketplaceService = {
 				"PromptProductPurchaseFinished",
 				"PromptPurchaseFinished",
+				"PromptBulkPurchaseFinished",
+				"PromptPremiumPurchaseFinished",
 				"PromptSubscriptionPurchaseFinished",
 				"PromptBundlePurchaseFinished",
 			},
-			Players = { "PlayerChatted", "UserSubscriptionStatusChanged" },
+			Players = { "PlayerChatted", "UserSubscriptionStatusChanged", "PlayerMembershipChanged" },
 			Sound = { "Ended", "Loaded", "Played", "Stopped", "Paused", "Resumed", "DidLoop" },
 		}
 	do
@@ -1654,6 +1656,9 @@ return function(host, env, heartbeat, signal)
 			local ok, v = pcall(host.rawGet, obj, k)
 			return if ok then v else "en-us"
 		end
+		if k == "MembershipType" and obj.ClassName == "Player" then
+			return headless.memberships[obj.UserId] or Enum.MembershipType.None
+		end
 		if k == "PartyId" and obj.ClassName == "Player" then
 			return partyOf(obj.UserId)
 		end
@@ -2023,6 +2028,204 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("MarketplaceService", "GetProductInfo", product)
 	method("MarketplaceService", "GetProductInfoAsync", product)
+	-- Ranking and recommendations, from headless.rankProducts, a function(player,
+	-- identifiers) returning them in order (input order by default), and
+	-- headless.recommendedProducts, a list of identifiers or a function(player,
+	-- infoTypes) returning one (none by default). Each DataModel may call them 10 and
+	-- 5 times a minute, as Roblox throttles.
+	local calls = {}
+	local function throttle(market, name, limit)
+		local now = env.time()
+		calls[market] = calls[market] or {}
+		local list = calls[market][name] or {}
+		calls[market][name] = list
+		while list[1] and now - list[1] >= 60 do
+			table.remove(list, 1)
+		end
+		if #list >= limit then
+			error(`{name} is throttled: at most {limit} requests per minute`, 3)
+		end
+		table.insert(list, now)
+	end
+	local RANKABLE = { [Enum.InfoType.GamePass] = true, [Enum.InfoType.Product] = true }
+	local function identifier(item, i)
+		if type(item) ~= "table" or not RANKABLE[item.InfoType] or type(item.Id) ~= "number" then
+			error(`product identifier {i} needs an InfoType of GamePass or Product and a numeric Id`, 3)
+		end
+		return { InfoType = item.InfoType, Id = item.Id }
+	end
+	local function ranked(list)
+		local out = {}
+		for _, item in list do
+			local info = (headless.products or {})[item.Id]
+			if info then
+				table.insert(out, { ProductIdentifier = item, ProductInfo = table.clone(info) })
+			else
+				host.limit("missingProduct")
+			end
+		end
+		return out
+	end
+	local function marketPlayer(market)
+		local me = market.Parent:GetService("Players").LocalPlayer
+		return if me then host.original(me) or me else nil
+	end
+	method("MarketplaceService", "RankProductsAsync", function(market, items)
+		if type(items) ~= "table" or #items > 50 then
+			error("RankProductsAsync takes an array of up to 50 product identifiers", 2)
+		end
+		local list = {}
+		for i, item in items do
+			list[i] = identifier(item, i)
+		end
+		throttle(market, "RankProductsAsync", 10)
+		env.task.wait()
+		if type(headless.rankProducts) == "function" then
+			list = headless.rankProducts(marketPlayer(market), list)
+		end
+		return ranked(list)
+	end)
+	method("MarketplaceService", "RecommendTopProductsAsync", function(market, infoTypes)
+		local wanted = {}
+		for i, kind in if type(infoTypes) == "table" then infoTypes else error("infoTypes must be an array", 2) do
+			if not RANKABLE[kind] then
+				error(`infoTypes[{i}] must be InfoType.GamePass or InfoType.Product`, 2)
+			end
+			wanted[kind] = true
+		end
+		throttle(market, "RecommendTopProductsAsync", 5)
+		env.task.wait()
+		local source = headless.recommendedProducts or {}
+		if type(source) == "function" then
+			source = source(marketPlayer(market), table.clone(infoTypes))
+		end
+		local list = {}
+		for i, item in source do
+			item = identifier(item, i)
+			if wanted[item.InfoType] and #list < 50 then
+				table.insert(list, item)
+			end
+		end
+		return ranked(list)
+	end)
+	-- Bulk purchases of avatar items, from the server, answered by headless.purchase
+	-- with kind "Bulk" and the line items. A completed purchase lists each item as
+	-- Success, or AlreadyOwned; an aborted one lists none.
+	local BULK_TYPES = { [Enum.MarketplaceProductType.AvatarAsset] = true, [Enum.MarketplaceProductType.AvatarBundle] = true }
+	method("MarketplaceService", "PromptBulkPurchase", function(market, p, lineItems, options)
+		if market ~= game:GetService("MarketplaceService") then
+			error("PromptBulkPurchase can only be called from the server", 2)
+		end
+		local player = serverPlayer(p)
+		if type(lineItems) ~= "table" or #lineItems == 0 or #lineItems > 20 then
+			error("PromptBulkPurchase takes 1 to 20 line items", 2)
+		end
+		local items = {}
+		for i, item in lineItems do
+			if type(item) ~= "table" or not BULK_TYPES[item.Type] or type(item.Id) ~= "string" then
+				error(`line item {i} needs a MarketplaceProductType Type and a string Id`, 2)
+			end
+			local purchaseOptions = item.PurchaseOptions
+			if purchaseOptions ~= nil then
+				if type(purchaseOptions) ~= "table" or #purchaseOptions > 1 then
+					error(`line item {i} can have only one PurchaseOptions entry`, 2)
+				elseif purchaseOptions[1] and purchaseOptions[1].Type ~= Enum.PurchaseOption.Permanent then
+					error(`line item {i}: only PurchaseOption.Permanent is accepted`, 2)
+				end
+			end
+			items[i] = { Type = item.Type, Id = item.Id }
+		end
+		table.insert(headless.purchasePrompts, { player = player, userId = player.UserId, kind = "Bulk", id = items })
+		env.task.defer(function()
+			local bought = player.Parent == players and answer(player, "Bulk", items)
+			local spent, results = 0, {}
+			for _, item in items do
+				local list = if item.Type == Enum.MarketplaceProductType.AvatarAsset
+					then headless.ownedAssets
+					else headless.ownedBundles
+				local id = tonumber(item.Id)
+				local status = Enum.MarketplaceItemPurchaseStatus.Success
+				if owns(list, player.UserId, id) then
+					status = Enum.MarketplaceItemPurchaseStatus.AlreadyOwned
+				elseif bought then
+					grant(list, player.UserId, id)
+					spent += ((headless.products or {})[id] or {}).PriceInRobux or 0
+				end
+				if bought then
+					table.insert(results, { type = item.Type, id = item.Id, status = status })
+				end
+			end
+			local status = if bought
+				then Enum.MarketplaceBulkPurchasePromptStatus.Completed
+				else Enum.MarketplaceBulkPurchasePromptStatus.Aborted
+			finished(player, "PromptBulkPurchaseFinished", player, status, { RobuxSpent = spent, Items = results })
+		end)
+	end)
+	-- Premium: Player.MembershipType comes from headless.memberships[userId] (None by
+	-- default). A bought PromptPremiumPurchase makes the user Premium and fires
+	-- Players.PlayerMembershipChanged on the server; PromptPremiumPurchaseFinished
+	-- fires on the player's client when the prompt closes.
+	headless.memberships = {}
+	method("MarketplaceService", "PromptPremiumPurchase", function(_, p)
+		local player = serverPlayer(p)
+		table.insert(headless.purchasePrompts, { player = player, userId = player.UserId, kind = "Premium" })
+		env.task.defer(function()
+			if player.Parent ~= players then
+				return
+			end
+			if player.MembershipType ~= Enum.MembershipType.Premium and answer(player, "Premium", nil) then
+				headless.memberships[player.UserId] = Enum.MembershipType.Premium
+				players.PlayerMembershipChanged:fire(player)
+			end
+			local copy = host.replicas(player)[1]
+			if copy then
+				host.onClient(player, function()
+					copy.Parent.Parent:GetService("MarketplaceService").PromptPremiumPurchaseFinished:fire()
+				end)
+			end
+		end)
+	end)
+	-- Prompts whose outcome Roblox does not report: they are recorded, and the client
+	-- may only prompt its own player.
+	local function promptedPlayer(market, p, name)
+		local player = serverPlayer(p)
+		local me = market.Parent:GetService("Players").LocalPlayer
+		if me and p ~= me then
+			error(`{name} can only prompt the local player from a client`, 3)
+		end
+		return player
+	end
+	local vipOpen = {}
+	method("MarketplaceService", "PromptVIPServerPurchase", function(market, p)
+		local player = promptedPlayer(market, p, "PromptVIPServerPurchase")
+		if vipOpen[player] then
+			return
+		end
+		vipOpen[player] = true
+		table.insert(headless.purchasePrompts, { player = player, userId = player.UserId, kind = "VIPServer" })
+		env.task.defer(function()
+			vipOpen[player] = nil
+		end)
+	end)
+	headless.openedShops = {}
+	method("MarketplaceService", "OpenShop", function(market, p)
+		local player = promptedPlayer(market, p, "OpenShop")
+		table.insert(headless.openedShops, { player = player, userId = player.UserId })
+	end)
+	-- The platform-wide Roblox subscription, from headless.robloxSubscriptions[userId]:
+	-- IsSubscribed, IsOriginExperience and StartTime, which is left out unless
+	-- IsOriginExperience is true.
+	method("MarketplaceService", "GetRobloxSubscriptionDetailsAsync", function(_, p)
+		local player = serverPlayer(p)
+		env.task.wait()
+		local info = (headless.robloxSubscriptions or {})[player.UserId] or {}
+		local origin = info.IsOriginExperience == true
+		return {
+			IsSubscribed = info.IsSubscribed == true,
+			IsOriginExperience = origin,
+			StartTime = if origin then info.StartTime else nil,
+		}
+	end)
 	-- Subscriptions come from headless.subscriptions[subscriptionId], the product info
 	-- table, and headless.userSubscriptions[userId][subscriptionId], a table with
 	-- SubscriptionState and optional NextRenewTime, ExpireTime, ExpirationDetails and

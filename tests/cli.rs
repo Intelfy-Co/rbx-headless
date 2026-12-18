@@ -1374,6 +1374,102 @@ fn purchase_prompts_follow_the_test_outcome_and_process_receipts() {
 }
 
 #[test]
+fn product_ranking_bulk_premium_and_vip_prompts() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local market, Players = game:GetService("MarketplaceService"), game:GetService("Players")
+        local p = Players:GetPlayers()[1]
+        headless.products = { [1] = { Name = "Sword", PriceInRobux = 10 }, [2] = { Name = "VIP", PriceInRobux = 99 }, [500] = { PriceInRobux = 25 } }
+        local items = { { InfoType = Enum.InfoType.Product, Id = 1 }, { InfoType = Enum.InfoType.GamePass, Id = 2 }, { InfoType = Enum.InfoType.Product, Id = 3 } }
+        local ranked = market:RankProductsAsync(items)
+        assert(#ranked == 2 and ranked[1].ProductIdentifier.Id == 1 and ranked[2].ProductInfo.Name == "VIP")
+        headless.rankProducts = function(player, list)
+            assert(player == nil)
+            return { list[2], list[1] }
+        end
+        assert(market:RankProductsAsync(items)[1].ProductIdentifier.Id == 2)
+        assert(not pcall(market.RankProductsAsync, market, { { InfoType = Enum.InfoType.Asset, Id = 1 } }))
+        for _ = 1, 8 do
+            market:RankProductsAsync({})
+        end
+        local ok, err = pcall(market.RankProductsAsync, market, {})
+        assert(not ok and err:find("throttled"), err)
+        task.wait(60)
+        market:RankProductsAsync({})
+        assert(#market:RecommendTopProductsAsync({ Enum.InfoType.GamePass, Enum.InfoType.Product }) == 0)
+        headless.recommendedProducts = { { InfoType = Enum.InfoType.GamePass, Id = 2 }, { InfoType = Enum.InfoType.Product, Id = 1 } }
+        local top = market:RecommendTopProductsAsync({ Enum.InfoType.Product })
+        assert(#top == 1 and top[1].ProductIdentifier.Id == 1)
+        -- Bulk purchases of avatar items.
+        local finished = {}
+        market.PromptBulkPurchaseFinished:Connect(function(player, status, results)
+            table.insert(finished, { player = player, status = status, results = results })
+        end)
+        headless.ownedAssets[p.UserId] = { [501] = true }
+        local line = {
+            { Type = Enum.MarketplaceProductType.AvatarAsset, Id = "500" },
+            { Type = Enum.MarketplaceProductType.AvatarAsset, Id = "501" },
+            { Type = Enum.MarketplaceProductType.AvatarBundle, Id = "182", PurchaseOptions = { { Type = Enum.PurchaseOption.Permanent } } },
+        }
+        market:PromptBulkPurchase(p, line, {})
+        task.wait()
+        assert(finished[1].status == Enum.MarketplaceBulkPurchasePromptStatus.Aborted and #finished[1].results.Items == 0)
+        headless.purchase = true
+        market:PromptBulkPurchase(p, line, {})
+        task.wait()
+        local result = finished[2].results
+        assert(finished[2].player == p and finished[2].status == Enum.MarketplaceBulkPurchasePromptStatus.Completed and result.RobuxSpent == 25)
+        assert(result.Items[1].status == Enum.MarketplaceItemPurchaseStatus.Success and result.Items[2].status == Enum.MarketplaceItemPurchaseStatus.AlreadyOwned
+            and result.Items[3].type == Enum.MarketplaceProductType.AvatarBundle and result.Items[3].id == "182")
+        assert(market:PlayerOwnsAssetAsync(p, 500) and market:PlayerOwnsBundleAsync(p, 182))
+        assert(not pcall(market.PromptBulkPurchase, market, p, { { Type = Enum.MarketplaceProductType.AvatarAsset, Id = "1", PurchaseOptions = { { Type = Enum.PurchaseOption.TimedOption, Value = 3 } } } }, {}))
+        assert(headless.purchasePrompts[1].kind == "Bulk" and headless.purchasePrompts[1].id[1].Id == "500")
+        -- Premium.
+        assert(p.MembershipType == Enum.MembershipType.None)
+        local changed = 0
+        Players.PlayerMembershipChanged:Connect(function(player) assert(player == p) changed += 1 end)
+        headless.client(p, [[
+            _G.premiumClosed = 0
+            game:GetService("MarketplaceService").PromptPremiumPurchaseFinished:Connect(function() _G.premiumClosed += 1 end)
+        ]])
+        market:PromptPremiumPurchase(p)
+        task.wait()
+        assert(p.MembershipType == Enum.MembershipType.Premium and changed == 1)
+        assert(headless.client(p, "return _G.premiumClosed") == 1)
+        -- VIP server prompts and the shop are recorded; a client prompts only its own player.
+        market:PromptVIPServerPurchase(p)
+        market:PromptVIPServerPurchase(p)
+        local vip = 0
+        for _, item in headless.purchasePrompts do
+            if item.kind == "VIPServer" then vip += 1 end
+        end
+        assert(vip == 1)
+        market:OpenShop(p)
+        assert(headless.client(p, [[
+            local market = game:GetService("MarketplaceService")
+            market:OpenShop(game.Players.LocalPlayer)
+            return not pcall(market.PromptBulkPurchase, market, game.Players.LocalPlayer, {}, {})
+        ]]))
+        assert(#headless.openedShops == 2 and headless.openedShops[2].player == p)
+        -- The Roblox subscription.
+        local details = market:GetRobloxSubscriptionDetailsAsync(p)
+        assert(details.IsSubscribed == false and details.IsOriginExperience == false and details.StartTime == nil)
+        local since = DateTime.fromUnixTimestamp(1700000000)
+        headless.robloxSubscriptions = { [p.UserId] = { IsSubscribed = true, IsOriginExperience = true, StartTime = since } }
+        details = market:GetRobloxSubscriptionDetailsAsync(p)
+        assert(details.IsSubscribed and details.StartTime == since)
+        headless.robloxSubscriptions[p.UserId].IsOriginExperience = false
+        assert(market:GetRobloxSubscriptionDetailsAsync(p).StartTime == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn subscriptions_bundles_and_price_levels_come_from_fixtures() {
     run(
         &[
