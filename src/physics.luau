@@ -47,10 +47,41 @@ return function(host, env, world, heartbeat, signal)
 	method("Instance", "GetAttributeChangedSignal", function(o, k)
 		return event(o, "@" .. k)
 	end)
+	-- The sun turns 15 degrees an hour from the east horizon at 6:00 and is tilted
+	-- toward +Z by GeographicLatitude less the earth's 23.5 degree tilt, so it is
+	-- overhead at noon at latitude 23.5. The moon is opposite in hour and keeps the
+	-- same tilt. This matches Roblox Studio; the moon's phase is always 0.75.
+	local function sky(o, hours)
+		local a = math.rad(15 * (o.ClockTime - 6 + hours))
+		local t = math.rad(o.GeographicLatitude - 23.5)
+		return Vector3.new(math.cos(a) * math.cos(t), math.sin(a) * math.cos(t), math.sin(t))
+	end
 	method("Lighting", "GetSunDirection", function(o)
-		local a = math.rad(15 * (o.ClockTime - 6))
-		local b = math.rad(o.GeographicLatitude)
-		return Vector3.new(math.cos(a), math.sin(a) * math.cos(b), math.sin(a) * math.sin(b))
+		return sky(o, 0)
+	end)
+	method("Lighting", "GetMoonDirection", function(o)
+		return sky(o, 12)
+	end)
+	method("Lighting", "GetMoonPhase", function()
+		return 0.75
+	end)
+	-- Minutes after midnight, kept exactly; ClockTime and TimeOfDay are views of it.
+	local minutesOf = {}
+	local function clockMinutes(o)
+		local exact = minutesOf[o]
+		if exact then
+			return exact
+		end
+		local h, m, sec = string.match(o.TimeOfDay, "^(%d+):(%d+):(%d+)$")
+		return if h then tonumber(h) * 60 + tonumber(m) + tonumber(sec) / 60 else o.ClockTime * 60
+	end
+	method("Lighting", "GetMinutesAfterMidnight", clockMinutes)
+	method("Lighting", "SetMinutesAfterMidnight", function(o, minutes)
+		local n = tonumber(minutes)
+		if n == nil then
+			error(`Unable to cast {if minutes == nil then "nil" else typeof(minutes)} to double`, 2)
+		end
+		o.ClockTime = n / 60
 	end)
 	method("HttpService", "GenerateGUID", function(_, braces)
 		local id = string.gsub("xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx", "[xy]", function(c)
@@ -559,6 +590,160 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	-- Writing ClockTime or TimeOfDay sets both, wrapped into one day. A TimeOfDay
+	-- string that is not H:MM or H:MM:SS leaves the time unchanged.
+	local function setClock(obj, k, v)
+		local minutes
+		if k == "ClockTime" then
+			minutes = tonumber(v)
+			if type(v) ~= "number" and minutes == nil then
+				error(`Unable to assign property ClockTime. number expected, got {typeof(v)}`, 3)
+			end
+			minutes = (minutes or 0) * 60
+		else
+			if type(v) ~= "string" then
+				error(`Unable to assign property TimeOfDay. string expected, got {typeof(v)}`, 3)
+			end
+			local h, m, sec = string.match(v, "^%s*(%d+):(%d+)$")
+			if not h then
+				h, m, sec = string.match(v, "^%s*(%d+):(%d+):(%d+)%s*$")
+			end
+			if not h then
+				return
+			end
+			minutes = tonumber(h) * 60 + tonumber(m) + (tonumber(sec) or 0) / 60
+		end
+		minutes %= 1440
+		minutesOf[obj] = minutes
+		local whole = math.floor(minutes * 60 + 1e-6)
+		set(obj, "ClockTime", minutes / 60)
+		set(obj, "TimeOfDay", string.format("%02d:%02d:%02d", whole // 3600, whole // 60 % 60, whole % 60))
+		for _, key in { "ClockTime", "TimeOfDay" } do
+			if host.replicate then
+				host.replicate(obj, key)
+			end
+			changed(obj, key)
+			if signals[obj] and signals[obj].Changed then
+				send(obj, "Changed", key)
+			end
+		end
+	end
+	-- LightingChanged(false) follows changes to Lighting and Atmosphere properties,
+	-- except GlobalShadows and fog, and to a Sky's SkyboxOrientation;
+	-- LightingChanged(true) follows a Sky being added or removed and changes to its
+	-- other properties. Only a value
+	-- that actually changes counts, and a time change fires once, through ClockTime.
+	-- Listeners start with the first LightingChanged access.
+	local watched = {}
+	local skyProps = {
+		Lighting = {
+			"Ambient",
+			"Brightness",
+			"ClockTime",
+			"ColorShift_Bottom",
+			"ColorShift_Top",
+			"EnvironmentDiffuseScale",
+			"EnvironmentSpecularScale",
+			"ExposureCompensation",
+			"ExtendLightRangeTo120",
+			"GeographicLatitude",
+			"LightingStyle",
+			"OutdoorAmbient",
+			"PrioritizeLightingQuality",
+			"ShadowSoftness",
+			"Outlines",
+			"ShadowColor",
+			"Technology",
+		},
+		Atmosphere = { "Color", "Decay", "Density", "Glare", "Haze", "Offset", "StartDistance" },
+		Sky = {
+			"CelestialBodiesShown",
+			"MoonAngularSize",
+			"MoonTextureContent",
+			"MoonTextureId",
+			"SkyboxBackContent",
+			"SkyboxBk",
+			"SkyboxDn",
+			"SkyboxDownContent",
+			"SkyboxFrontContent",
+			"SkyboxFt",
+			"SkyboxLeftContent",
+			"SkyboxLf",
+			"SkyboxRightContent",
+			"SkyboxRt",
+			"SkyboxUp",
+			"SkyboxUpContent",
+			"StarCount",
+			"SunAngularSize",
+			"SunTextureContent",
+			"SunTextureId",
+			"SkyboxOrientation",
+		},
+	}
+	-- A Sky's SkyboxOrientation counts as a lighting change, not a sky change.
+	local lightingOnly = { SkyboxOrientation = true }
+	local function watchLighting(lighting)
+		local function fire(sky)
+			send(lighting, "LightingChanged", sky)
+		end
+		local links = {}
+		local function follow(obj, sky)
+			local last, counted = {}, {}
+			for _, key in skyProps[obj.ClassName] do
+				counted[key] = true
+				local ok, value = pcall(function()
+					return obj[key]
+				end)
+				if ok then
+					last[key] = value
+				end
+			end
+			links[obj] = obj.Changed:Connect(function(key)
+				if not counted[key] then
+					return
+				end
+				local value = obj[key]
+				if last[key] ~= value then
+					last[key] = value
+					fire(if lightingOnly[key] then false else sky)
+				end
+			end)
+		end
+		local function attach(child)
+			if child:IsA("Sky") then
+				follow(child, true)
+				return true
+			elseif child:IsA("Atmosphere") then
+				follow(child, false)
+			end
+			return false
+		end
+		follow(lighting, false)
+		for _, child in lighting:GetChildren() do
+			attach(child)
+		end
+		lighting.ChildAdded:Connect(function(child)
+			if attach(child) then
+				fire(true)
+			end
+		end)
+		lighting.ChildRemoved:Connect(function(child)
+			if links[child] then
+				links[child]:Disconnect()
+				links[child] = nil
+			end
+			if child:IsA("Sky") then
+				fire(true)
+			end
+		end)
+	end
+	host.property("Lighting", "LightingChanged", function(o)
+		if not watched[o] then
+			watched[o] = true
+			watchLighting(o)
+		end
+		return event(o, "LightingChanged")
+	end)
 	local function readExtra(obj, k) end
 	local function writeExtra(obj, k, v) end
 	local tracked = { CFrame = true, Size = true, Shape = true, CanCollide = true, CanQuery = true }
@@ -655,6 +840,10 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if k == "Enabled" and obj:IsA("BaseScript") then
 			obj.Disabled = not v
+			return
+		end
+		if (k == "ClockTime" or k == "TimeOfDay") and obj.ClassName == "Lighting" then
+			setClock(obj, k, v)
 			return
 		end
 		if host.deviceWrite and host.deviceWrite(obj, k, v) then

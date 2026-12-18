@@ -556,3 +556,38 @@ fn models_move_up_past_obstructions_translate_and_break_joints() {
  "#,
     );
 }
+#[test]
+fn lighting_time_of_day_moon_and_lighting_changed() {
+    test(
+        r#"
+ local L=game:GetService("Lighting")
+ local function near(a,b) return (a-b).Magnitude<1e-4 end
+ assert(L:GetMinutesAfterMidnight()==840 and L:GetMoonPhase()==0.75)
+ L.GeographicLatitude=58
+ L.ClockTime=15.1
+ assert(L.TimeOfDay=="15:06:00" and L:GetMinutesAfterMidnight()==906)
+ assert(near(L:GetSunDirection(),Vector3.new(-0.59779,0.567281,0.566426)), tostring(L:GetSunDirection()))
+ assert(near(L:GetMoonDirection(),Vector3.new(0.59779,-0.567281,0.566426)))
+ L.GeographicLatitude=23.5 L.ClockTime=12
+ assert(near(L:GetSunDirection(),Vector3.yAxis) and near(L:GetMoonDirection(),-Vector3.yAxis))
+ L:SetMinutesAfterMidnight(25*60+30)
+ assert(L.ClockTime==1.5 and L.TimeOfDay=="01:30:00" and L:GetMinutesAfterMidnight()==90)
+ L.TimeOfDay="21:30"
+ assert(L.ClockTime==21.5 and L.TimeOfDay=="21:30:00")
+ L.TimeOfDay="not a time"
+ assert(L.ClockTime==21.5)
+ L.ClockTime=-1
+ assert(L.ClockTime==23 and L.TimeOfDay=="23:00:00")
+ assert(not pcall(function() L:SetMinutesAfterMidnight("soon") end))
+ local got={}
+ L.LightingChanged:Connect(function(sky) table.insert(got,tostring(sky)) end)
+ L.Brightness=5 L.Brightness=5 L.FogEnd=10 L.GlobalShadows=false L.Name="Lit"
+ local sky=Instance.new("Sky") sky.Parent=L
+ sky.StarCount=10 sky.SkyboxOrientation=Vector3.new(1,2,3)
+ local air=Instance.new("Atmosphere") air.Parent=L air.Density=0.5
+ L:SetMinutesAfterMidnight(600)
+ sky:Destroy()
+ assert(table.concat(got,",")=="false,true,true,false,false,false,true", table.concat(got,","))
+ "#,
+    );
+}
