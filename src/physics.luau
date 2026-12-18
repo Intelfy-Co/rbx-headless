@@ -195,14 +195,22 @@ return function(host, env, world, heartbeat, signal)
 			drop(p)
 		end
 	end
-	local terrainParts = {}
+	local terrainParts, terrainTops = {}, {}
+	-- Half the height of the world-aligned box around a box with this CFrame and size.
+	local function halfHeight(cf, size)
+		return (math.abs(cf.RightVector.Y) * size.X + math.abs(cf.UpVector.Y) * size.Y + math.abs(cf.LookVector.Y) * size.Z)
+			/ 2
+	end
+	local function top(cf, size)
+		return cf.Y + halfHeight(cf, size)
+	end
 	local function terrainShape(terrain, cf, size, kind, mat)
 		assert(terrain.Parent == world, "Terrain edits require the server")
 		if mat == Enum.Material.Air then
 			host.limit("terrainEraseWholePrimitive")
 			for _, id in host.overlap(cf, size, kind) do
 				if terrainParts[id] then
-					terrainParts[id] = nil
+					terrainParts[id], terrainTops[id] = nil, nil
 					host.remove(id)
 					parts[id] = nil
 					stats.parts -= 1
@@ -214,6 +222,7 @@ return function(host, env, world, heartbeat, signal)
 		nextId += 1
 		local id = nextId
 		terrainParts[id] = mat
+		terrainTops[id] = top(cf, size)
 		parts[id] = terrain
 		host.upsert(id, cf, size, kind, mat ~= Enum.Material.Water)
 		stats.parts += 1
@@ -222,7 +231,7 @@ return function(host, env, world, heartbeat, signal)
 	local clearGrid, ensureGrid = host.voxels(host, world, terrainShape, function(id)
 		if terrainParts[id] then
 			host.remove(id)
-			terrainParts[id], parts[id] = nil, nil
+			terrainParts[id], terrainTops[id], parts[id] = nil, nil, nil
 			stats.parts -= 1
 		end
 	end)
@@ -243,6 +252,7 @@ return function(host, env, world, heartbeat, signal)
 			stats.parts -= 1
 		end
 		table.clear(terrainParts)
+		table.clear(terrainTops)
 		clearGrid()
 	end)
 	local function flush()
@@ -946,6 +956,122 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		scales[m] = s
+	end)
+	local function vector(v)
+		if v == nil then
+			error("Argument 1 missing or nil", 3)
+		elseif typeof(v) ~= "Vector3" then
+			error(`Unable to cast {if type(v) == "number" then "double" else typeof(v)} to Vector3`, 3)
+		end
+		return v
+	end
+	local function modelParts(model)
+		local list = {}
+		for _, p in model:GetDescendants() do
+			if isPart(p) then
+				table.insert(list, p)
+			end
+		end
+		return list
+	end
+	local function translate(list, delta)
+		for _, p in list do
+			p.CFrame += delta
+		end
+	end
+	method("Model", "TranslateBy", function(model, delta)
+		translate(modelParts(model), vector(delta))
+	end)
+	-- The highest top among other parts and terrain that the model's parts
+	-- would overlap after moving by offset, or nil when nothing is in the way.
+	local function obstruction(list, own, offset)
+		local highest
+		for _, p in list do
+			local cf, size = p.CFrame + offset, (p.Size - Vector3.one * 0.02):Max(Vector3.zero)
+			ensureGrid(cf.Position, cf.Position, size.Magnitude / 2)
+			for _, id in host.overlap(cf, size, shape(p)) do
+				local other, mat = parts[id], terrainParts[id]
+				local y
+				if mat then
+					y = terrainTops[id]
+				elseif other and not own[other] and other.Parent then
+					y = top(other.CFrame, other.Size)
+				end
+				if y and (not highest or y > highest) then
+					highest = y
+				end
+			end
+		end
+		return highest
+	end
+	-- The primary part, or the root part, moves to the position. While anything is in
+	-- the way the model rises onto the highest obstruction. Only models in a Workspace
+	-- move, as in Roblox; orientation is kept.
+	method("Model", "MoveTo", function(model, position)
+		vector(position)
+		local ws = model:FindFirstAncestorOfClass("Workspace")
+		local list = modelParts(model)
+		if not ws or #list == 0 then
+			return
+		end
+		local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+		root = if root and isPart(root) then root else list[1]
+		local own = {}
+		for _, p in list do
+			own[host.original and host.original(p) or p] = true
+		end
+		flush()
+		local offset = position - root.Position
+		for _ = 1, 100 do
+			local highest = obstruction(list, own, offset)
+			if not highest then
+				break
+			end
+			local bottom = math.huge
+			for _, p in list do
+				bottom = math.min(bottom, p.CFrame.Y + offset.Y - halfHeight(p.CFrame, p.Size))
+			end
+			offset += Vector3.new(0, math.max(highest - bottom, 0.01), 0)
+		end
+		translate(list, offset)
+	end)
+	-- Destroys every joint and WeldConstraint attached to the model's parts, wherever it
+	-- is kept. A Humanoid in the model that requires its neck dies. Only models in a
+	-- Workspace have active joints, so elsewhere nothing changes, as in Roblox.
+	method("Model", "BreakJoints", function(model)
+		local ws = model:FindFirstAncestorOfClass("Workspace")
+		if not ws then
+			return
+		end
+		local own = {}
+		for _, p in modelParts(model) do
+			own[p] = true
+		end
+		local joints = {}
+		local function scan(root)
+			for _, o in root:GetDescendants() do
+				if (o:IsA("JointInstance") or o:IsA("WeldConstraint")) and (own[o.Part0] or own[o.Part1]) then
+					joints[o] = true
+				end
+			end
+		end
+		scan(ws)
+		local data = ws.Parent
+		local service = data and data:FindService("JointsService")
+		if service then
+			scan(service)
+		end
+		for joint in joints do
+			joint:Destroy()
+		end
+		for _, h in model:GetChildren() do
+			if h:IsA("Humanoid") and h.RequiresNeck and h.Health > 0 then
+				h.Health = 0
+			end
+		end
+	end)
+	method("Instance", "FindFirstDescendant", function()
+		error("FindFirstDescendant is not enabled", 2)
 	end)
 	method("BasePart", "SetNetworkOwner", function(o, owner)
 		owners[o] = owner
