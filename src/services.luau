@@ -84,6 +84,13 @@ return function(host, env, heartbeat, signal)
 				"TouchStarted",
 				"TouchEnded",
 				"TouchMoved",
+				"TouchTapInWorld",
+				"TouchSwipe",
+				"TouchPan",
+				"TouchPinch",
+				"TouchRotate",
+				"TouchLongPress",
+				"TouchDrag",
 				"GamepadConnected",
 				"GamepadDisconnected",
 			},
@@ -3291,6 +3298,7 @@ return function(host, env, heartbeat, signal)
 			"SecondaryActivated",
 		},
 	}
+	BUTTON_EVENTS[Enum.UserInputType.Touch] = BUTTON_EVENTS[Enum.UserInputType.MouseButton1]
 	local pressed, hovered, clicks = {}, {}, {}
 	local function interactable(obj)
 		local ok, on = pcall(function()
@@ -3298,10 +3306,10 @@ return function(host, env, heartbeat, signal)
 		end)
 		return not ok or on ~= false
 	end
-	local function guiUnderMouse(input)
+	local function guiUnderMouse(input, at)
 		local player = input.Parent:GetService("Players").LocalPlayer
 		local gui = player and player:FindFirstChildOfClass("PlayerGui")
-		local at = headless.mouseLocation or Vector2.zero
+		at = at or headless.mouseLocation or Vector2.zero
 		local list = if gui then guiObjectsAt(gui, at.X // 1, at.Y // 1) else {}
 		local target, sunk = nil, false
 		for _, obj in list do
@@ -3315,9 +3323,9 @@ return function(host, env, heartbeat, signal)
 		end
 		return list, target, sunk, at.X // 1, at.Y // 1
 	end
-	local function guiClick(input, data, down)
+	local function guiClick(input, data, down, at)
 		local names = BUTTON_EVENTS[data.UserInputType]
-		local _, target, sunk, x, y = guiUnderMouse(input)
+		local _, target, sunk, x, y = guiUnderMouse(input, at)
 		if not names then
 			return sunk
 		end
@@ -3401,6 +3409,186 @@ return function(host, env, heartbeat, signal)
 				Position = Vector3.new(at.X, at.Y, delta),
 				Delta = Vector3.zero,
 			}, sunk)
+		end)
+	end
+	-- Touch input on a TouchEnabled client. Each finger is an InputObject firing
+	-- TouchStarted, TouchMoved and TouchEnded with InputBegan, InputChanged and
+	-- InputEnded. Gestures fire on UserInputService and on every GuiObject under
+	-- the first finger. A gesture counts as processed when an Active object is under
+	-- it and some GuiObject in that ScreenGui has read the gesture's event.
+	local listened = {}
+	for _, key in { "TouchTap", "TouchLongPress", "TouchPan", "TouchPinch", "TouchRotate", "TouchSwipe" } do
+		property("GuiObject", key, function(o)
+			listened[o] = listened[o] or {}
+			listened[o][key] = true
+			return host.event(o, key)
+		end)
+	end
+	local function touchClient(player)
+		local world = headless.clientGame(player)
+		local input = world:GetService("UserInputService")
+		assert(input.TouchEnabled, "Touch input needs a client whose UserInputService.TouchEnabled is true")
+		return world, input
+	end
+	local function sinks(list, key)
+		for _, obj in list do
+			if obj.Active or obj:IsA("GuiButton") then
+				local screen = obj:FindFirstAncestorOfClass("ScreenGui")
+				for _, other in if screen then screen:GetDescendants() else {} do
+					if listened[other] and listened[other][key] then
+						return true
+					end
+				end
+				return false
+			end
+		end
+		return false
+	end
+	local function fingers(input, positions, state, key, sunk, moved)
+		local event = if state == Enum.UserInputState.Begin
+			then input.InputBegan
+			elseif state == Enum.UserInputState.End then input.InputEnded
+			else input.InputChanged
+		for i, at in positions do
+			local from = moved and moved[i] or at
+			input[key]:fire({
+				KeyCode = Enum.KeyCode:FromValue(0),
+				UserInputType = Enum.UserInputType.Touch,
+				UserInputState = state,
+				Position = Vector3.new(at.X, at.Y, 0),
+				Delta = Vector3.new(at.X - from.X, at.Y - from.Y, 0),
+			}, sunk)
+			event:fire({
+				KeyCode = Enum.KeyCode:FromValue(0),
+				UserInputType = Enum.UserInputType.Touch,
+				UserInputState = state,
+				Position = Vector3.new(at.X, at.Y, 0),
+				Delta = Vector3.new(at.X - from.X, at.Y - from.Y, 0),
+			}, sunk)
+		end
+	end
+	-- Taps one or more fingers at once: the touches, TouchTap, TouchTapInWorld and
+	-- GuiObject.TouchTap, and a tap on a GuiButton clicks and activates it.
+	function headless.tap(player, ...)
+		local positions = { ... }
+		assert(positions[1] and typeof(positions[1]) == "Vector2", "Expected Vector2 positions")
+		local _, input = touchClient(player)
+		host.onClient(player, function()
+			local list, _, sunk = guiUnderMouse(input, positions[1])
+			local data = { UserInputType = Enum.UserInputType.Touch, KeyCode = Enum.KeyCode:FromValue(0) }
+			fingers(input, positions, Enum.UserInputState.Begin, "TouchStarted", sunk)
+			guiClick(input, data, true, positions[1])
+			fingers(input, positions, Enum.UserInputState.End, "TouchEnded", sunk)
+			guiClick(input, data, false, positions[1])
+			for _, obj in list do
+				obj.TouchTap:fire(table.clone(positions))
+			end
+			input.TouchTap:fire(table.clone(positions), sunk)
+			input.TouchTapInWorld:fire(positions[1], sunk)
+		end)
+	end
+	local GESTURES = { Pan = true, Pinch = true, Rotate = true, LongPress = true, Swipe = true, Drag = true }
+	-- Performs a gesture over options.duration seconds (0.25 by default) from
+	-- options.positions, or options.position for one finger.
+	function headless.gesture(player, kind, options)
+		assert(GESTURES[kind], "Expected a gesture: Pan, Pinch, Rotate, LongPress, Swipe or Drag")
+		options = options or {}
+		local _, input = touchClient(player)
+		local start = options.positions or { options.position or Vector2.zero }
+		local duration = options.duration or 0.25
+		local center = Vector2.zero
+		for _, at in start do
+			center += at / #start
+		end
+		local finish, velocity, amount = {}, nil, nil
+		for i, at in start do
+			local offset = at - center
+			if kind == "Pan" then
+				assert(typeof(options.translation) == "Vector2", "A pan needs a Vector2 translation")
+				finish[i] = at + options.translation
+			elseif kind == "Pinch" then
+				assert(type(options.scale) == "number", "A pinch needs a scale")
+				finish[i] = center + offset * options.scale
+			elseif kind == "Rotate" then
+				assert(type(options.rotation) == "number", "A rotation needs a number of degrees")
+				local r = math.rad(options.rotation)
+				finish[i] = center
+					+ Vector2.new(offset.X * math.cos(r) - offset.Y * math.sin(r), offset.X * math.sin(r) + offset.Y * math.cos(r))
+			elseif kind == "Swipe" or kind == "Drag" then
+				assert(
+					typeof(options.direction) == "EnumItem" and options.direction.EnumType == Enum.SwipeDirection,
+					"A swipe or drag needs a SwipeDirection"
+				)
+				local step = ({ Up = Vector2.new(0, -1), Down = Vector2.new(0, 1), Left = Vector2.new(-1, 0), Right = Vector2.new(1, 0) })[options.direction.Name]
+					or Vector2.zero
+				finish[i] = at + step * 100
+			else
+				finish[i] = at
+			end
+		end
+		if kind == "Pan" then
+			amount, velocity = options.translation, options.translation / duration
+		elseif kind == "Pinch" then
+			amount, velocity = options.scale, (options.scale - 1) / duration
+		elseif kind == "Rotate" then
+			amount, velocity = options.rotation, options.rotation / duration
+		end
+		local key = if kind == "Drag" then nil else "Touch" .. kind
+		local function fire(state, positions)
+			local list, _, sunk = guiUnderMouse(input, start[1])
+			local processed = key ~= nil and sinks(list, key)
+			local args
+			if kind == "Pan" then
+				local moved = if state == Enum.UserInputState.Begin then Vector2.zero else amount
+				args = { table.clone(positions), moved, if state == Enum.UserInputState.Begin then Vector2.zero else velocity, state }
+			elseif kind == "Pinch" or kind == "Rotate" then
+				local begin = state == Enum.UserInputState.Begin
+				args = { table.clone(positions), if begin then (if kind == "Pinch" then 1 else 0) else amount, if begin then 0 else velocity, state }
+			elseif kind == "LongPress" then
+				args = { table.clone(positions), state }
+			else
+				args = { options.direction, #start }
+			end
+			local service = if kind == "Drag" then "TouchDrag" else key
+			local values = table.clone(args)
+			table.insert(values, processed)
+			input[service]:fire(table.unpack(values))
+			if key then
+				for _, obj in list do
+					obj[key]:fire(table.unpack(args))
+				end
+			end
+			return sunk
+		end
+		host.onClient(player, function()
+			local sunk = select(3, guiUnderMouse(input, start[1]))
+			fingers(input, start, Enum.UserInputState.Begin, "TouchStarted", sunk)
+			if kind ~= "Swipe" and kind ~= "Drag" then
+				fire(Enum.UserInputState.Begin, start)
+			end
+		end)
+		env.task.wait(duration)
+		host.onClient(player, function()
+			local sunk = select(3, guiUnderMouse(input, start[1]))
+			if kind == "LongPress" then
+				fingers(input, finish, Enum.UserInputState.End, "TouchEnded", sunk)
+				fire(Enum.UserInputState.End, finish)
+				return
+			end
+			fingers(input, finish, Enum.UserInputState.Change, "TouchMoved", sunk, start)
+			if kind == "Drag" then
+				fire(nil, finish)
+			end
+			if kind == "Swipe" or kind == "Drag" then
+				fingers(input, finish, Enum.UserInputState.End, "TouchEnded", sunk)
+				if kind == "Swipe" then
+					fire(nil, finish)
+				end
+				return
+			end
+			fire(Enum.UserInputState.Change, finish)
+			fingers(input, finish, Enum.UserInputState.End, "TouchEnded", sunk)
+			fire(Enum.UserInputState.End, finish)
 		end)
 	end
 	-- Sends input to the player's client: a KeyCode from the keyboard, a mouse

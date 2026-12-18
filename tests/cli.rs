@@ -4851,6 +4851,77 @@ fn mouse_input_reaches_gui_buttons_under_the_mouse() {
 }
 
 #[test]
+fn touch_taps_and_gestures_reach_touch_enabled_clients() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        assert(not pcall(headless.tap, p, Vector2.new(10, 10)))
+        headless.clientGame(p):GetService("UserInputService").TouchEnabled = true
+        headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            _G.log = {}
+            local function log(text) table.insert(_G.log, text) end
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local button = Instance.new("TextButton")
+            button.Size, button.Parent = UDim2.fromOffset(100, 100), gui
+            button.Activated:Connect(function() log("activated") end)
+            button.TouchTap:Connect(function(positions) log("button tap " .. #positions) end)
+            button.TouchPan:Connect(function(_, moved, _, state) log(`button pan {state.Name} {moved.X}`) end)
+            input.TouchStarted:Connect(function(io, processed) log(`start {io.UserInputType.Name} {io.Position.X} {processed}`) end)
+            input.TouchMoved:Connect(function(io) log(`move {io.Position.X} {io.Delta.X}`) end)
+            input.TouchEnded:Connect(function(io) log("end " .. io.Position.X) end)
+            input.TouchTap:Connect(function(positions, processed) log(`tap {#positions} {processed}`) end)
+            input.TouchTapInWorld:Connect(function(at, ui) log(`world {at.X} {ui}`) end)
+            input.TouchPan:Connect(function(_, moved, velocity, state, processed) log(`pan {state.Name} {moved.X} {velocity.X} {processed}`) end)
+            input.TouchPinch:Connect(function(positions, scale, _, state) log(`pinch {state.Name} {scale} {positions[2].X}`) end)
+            input.TouchRotate:Connect(function(_, rotation, _, state) log(`rotate {state.Name} {rotation}`) end)
+            input.TouchLongPress:Connect(function(_, state) log("long " .. state.Name) end)
+            input.TouchSwipe:Connect(function(direction, count, processed) log(`swipe {direction.Name} {count} {processed}`) end)
+            input.TouchDrag:Connect(function(direction, count) log(`drag {direction.Name} {count}`) end)
+        ]])
+        local function take()
+            return headless.client(p, [[local s = table.concat(_G.log, ", ") table.clear(_G.log) return s]])
+        end
+        -- A tap in the world, then on the button.
+        headless.tap(p, Vector2.new(300, 300))
+        local l = take()
+        assert(l == "start Touch 300 false, end 300, tap 1 false, world 300 false", l)
+        headless.tap(p, Vector2.new(50, 50))
+        l = take()
+        assert(l == "start Touch 50 true, end 50, activated, button tap 1, tap 1 true, world 50 true", l)
+        -- A pan over the button is processed, as the button listens for pans.
+        headless.gesture(p, "Pan", { position = Vector2.new(50, 50), translation = Vector2.new(40, 0), duration = 0.5 })
+        l = take()
+        assert(l == "start Touch 50 true, pan Begin 0 0 true, button pan Begin 0, move 90 40, pan Change 40 80 true, button pan Change 40, "
+            .. "end 90, pan End 40 80 true, button pan End 40", l)
+        headless.gesture(p, "Pinch", { positions = { Vector2.new(200, 300), Vector2.new(300, 300) }, scale = 2 })
+        l = take()
+        assert(l:find("pinch Begin 1 300") and l:find("pinch Change 2 350") and l:find("pinch End 2 350"), l)
+        headless.gesture(p, "Rotate", { positions = { Vector2.new(200, 300), Vector2.new(300, 300) }, rotation = 90 })
+        assert(take():find("rotate Begin 0.*rotate Change 90.*rotate End 90"))
+        headless.gesture(p, "LongPress", { position = Vector2.new(400, 300), duration = 1 })
+        assert(take() == "start Touch 400 false, long Begin, end 400, long End")
+        -- A swipe fires once the finger lifts; a drag while it moves. The button does not listen for swipes.
+        headless.gesture(p, "Swipe", { position = Vector2.new(50, 50), direction = Enum.SwipeDirection.Right })
+        l = take()
+        assert(l == "start Touch 50 true, move 150 100, end 150, swipe Right 1 false", l)
+        headless.gesture(p, "Drag", { position = Vector2.new(300, 300), direction = Enum.SwipeDirection.Left })
+        assert(take() == "start Touch 300 false, move 200 -100, drag Left 1, end 200")
+        assert(not pcall(headless.gesture, p, "Pan", {}))
+        assert(not pcall(headless.gesture, p, "Wave", {}))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_boxes_capture_and_release_focus_on_clients() {
     run(
         &[
