@@ -284,6 +284,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			loading = {},
 		}
 		clients[p], byGame[world] = c, c
+		if host.clientStarted then
+			host.clientStarted(p)
+		end
 		sync(c)
 		world:GetService("Players").LocalPlayer = c.forward[p]
 		local rng = shared.Random.new(host.seed + p.UserId)

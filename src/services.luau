@@ -12,8 +12,6 @@ return function(host, env, heartbeat, signal)
 		{
 			ProximityPromptService = {
 				"PromptTriggered",
-				"PromptShown",
-				"PromptHidden",
 				"PromptButtonHoldBegan",
 				"PromptButtonHoldEnded",
 			},
@@ -31,8 +29,6 @@ return function(host, env, heartbeat, signal)
 			ProximityPrompt = {
 				"Triggered",
 				"TriggerEnded",
-				"PromptShown",
-				"PromptHidden",
 				"PromptButtonHoldBegan",
 				"PromptButtonHoldEnded",
 			},
@@ -2238,19 +2234,299 @@ return function(host, env, heartbeat, signal)
 		mouse.Parent = p
 		return mouse
 	end)
-	function headless.prompt(player, prompt)
+	-- ProximityPrompts. A player holds a prompt from headless.prompt or, on their
+	-- client, InputHoldBegin: holding for HoldDuration triggers it, and releasing a
+	-- triggered prompt ends the trigger. Hold and trigger events fire on the server
+	-- and on the player's client. Every frame each client shows the closest prompts
+	-- within MaxActivationDistance of its character, by Exclusivity, and indicators
+	-- for prompts farther away but within MaxIndicatorDistance. Line of sight is not
+	-- checked.
+	local promptService = game:GetService("ProximityPromptService")
+	local function promptPosition(prompt)
+		local source = prompt.Parent
+		if source == nil then
+			return nil
+		elseif source:IsA("Attachment") then
+			return source.WorldPosition
+		elseif source:IsA("BasePart") then
+			return source.Position
+		elseif source:IsA("Model") and source.PrimaryPart then
+			return source:GetPivot().Position
+		end
+		return nil
+	end
+	local function promptDistance(prompt, player)
+		local world = prompt:FindFirstAncestorOfClass("DataModel")
+		local pos = world and promptPosition(prompt)
+		if
+			not pos
+			or not prompt.Enabled
+			or not world:GetService("ProximityPromptService").Enabled
+			or not prompt:IsDescendantOf(world:GetService("Workspace"))
+			or not player.Character
+		then
+			return nil
+		end
+		return player:DistanceFromCharacter(pos)
+	end
+	local function reachable(prompt, player)
+		local d = player.Parent ~= nil and promptDistance(prompt, player)
+		return d and d <= prompt.MaxActivationDistance
+	end
+	local function promptEvent(prompt, player, key, serviceKey)
+		prompt[key]:fire(player)
+		promptService[serviceKey]:fire(prompt, player)
+		local copy, me = host.clientCopy(player, prompt), host.clientCopy(player, player)
+		if copy and me then
+			host.onClient(player, function()
+				copy[key]:fire(me)
+				copy:FindFirstAncestorOfClass("DataModel"):GetService("ProximityPromptService")[serviceKey]:fire(copy, me)
+			end)
+		end
+	end
+	local holds = {}
+	local function endHold(prompt, player)
+		local hold = holds[prompt] and holds[prompt][player]
+		if not hold then
+			return
+		end
+		holds[prompt][player] = nil
+		if hold.timed then
+			promptEvent(prompt, player, "PromptButtonHoldEnded", "PromptButtonHoldEnded")
+		end
+		if hold.triggered then
+			promptEvent(prompt, player, "TriggerEnded", "PromptTriggerEnded")
+		end
+	end
+	local function beginHold(prompt, player)
+		holds[prompt] = holds[prompt] or {}
+		if holds[prompt][player] or not reachable(prompt, player) then
+			return nil
+		end
+		local hold = { timed = prompt.HoldDuration > 0, triggered = false }
+		holds[prompt][player] = hold
+		if not hold.timed then
+			hold.triggered = true
+			promptEvent(prompt, player, "Triggered", "PromptTriggered")
+			return hold
+		end
+		promptEvent(prompt, player, "PromptButtonHoldBegan", "PromptButtonHoldBegan")
+		env.task.delay(prompt.HoldDuration, function()
+			if holds[prompt][player] ~= hold then
+				return
+			elseif reachable(prompt, player) then
+				hold.triggered = true
+				promptEvent(prompt, player, "Triggered", "PromptTriggered")
+			else
+				endHold(prompt, player)
+			end
+		end)
+		return hold
+	end
+	-- Presses a prompt for a player and releases it once triggered, or with
+	-- `down`, only presses (true) or releases (false) it.
+	function headless.prompt(player, prompt, down)
+		assert(player.Parent == game.Players and prompt:IsA("ProximityPrompt"), "Invalid interaction")
+		if down == false then
+			endHold(prompt, player)
+			return
+		end
 		assert(
-			player.Parent == game.Players
-				and prompt:IsA("ProximityPrompt")
-				and prompt.Enabled
-				and prompt:IsDescendantOf(env.workspace),
+			prompt.Enabled
+				and promptService.Enabled
+				and prompt:IsDescendantOf(env.workspace)
+				and promptPosition(prompt),
 			"Invalid interaction"
 		)
-		local source = prompt.Parent
-		local pos = if source:IsA("Attachment") then source.WorldPosition else source:GetPivot().Position
-		assert(player.Character and player:DistanceFromCharacter(pos) <= prompt.MaxActivationDistance, "Out of range")
-		prompt.Triggered:fire(player)
-		game:GetService("ProximityPromptService").PromptTriggered:fire(prompt, player)
+		assert(reachable(prompt, player), "Out of range")
+		local hold = beginHold(prompt, player)
+		if down == nil and hold then
+			while holds[prompt][player] == hold and not hold.triggered do
+				env.task.wait()
+			end
+			endHold(prompt, player)
+		end
+	end
+	for key, down in { InputHoldBegin = true, InputHoldEnd = false } do
+		method("ProximityPrompt", key, function(copy)
+			local world = copy:FindFirstAncestorOfClass("DataModel")
+			local me = world and world:GetService("Players").LocalPlayer
+			local prompt, player = host.original(copy), me and host.original(me)
+			if prompt and player then
+				host.onServer(function()
+					if down then
+						beginHold(prompt, player)
+					else
+						endHold(prompt, player)
+					end
+				end)
+			end
+		end)
+	end
+	local function promptKind(input)
+		local last = input:GetLastInputType()
+		if last.Name:match("^Gamepad") or (input.GamepadEnabled and not input.KeyboardEnabled) then
+			return Enum.ProximityPromptInputType.Gamepad
+		elseif input.TouchEnabled and not input.KeyboardEnabled then
+			return Enum.ProximityPromptInputType.Touch
+		end
+		return Enum.ProximityPromptInputType.Keyboard
+	end
+	local function showPrompts(player, view)
+		local world = view.workspace.Parent
+		local me = host.clientCopy(player, player)
+		local service = world:GetService("ProximityPromptService")
+		local kind = promptKind(world:GetService("UserInputService"))
+		local near = {}
+		for prompt in view.prompts do
+			if not prompt:IsDescendantOf(view.workspace) then
+				view.prompts[prompt] = nil
+				continue
+			end
+			local d = me and promptDistance(prompt, me)
+			if d then
+				table.insert(near, { prompt = prompt, distance = d })
+			end
+		end
+		table.sort(near, function(a, b)
+			return a.distance < b.distance
+		end)
+		local states, keys, global, shown, indicators = {}, {}, false, 0, 0
+		for _, entry in near do
+			local prompt, d = entry.prompt, entry.distance
+			if d <= prompt.MaxActivationDistance then
+				local key = if kind == Enum.ProximityPromptInputType.Gamepad
+					then prompt.GamepadKeyCode
+					else prompt.KeyboardKeyCode
+				local mode = prompt.Exclusivity
+				local show = shown < service.MaxPromptsVisible
+					and (
+						mode == Enum.ProximityPromptExclusivity.AlwaysShow
+						or not global
+							and (if mode == Enum.ProximityPromptExclusivity.OneGlobally
+								then next(keys) == nil
+								else not keys[key])
+					)
+				if show then
+					shown += 1
+					states[prompt] = kind
+					if mode == Enum.ProximityPromptExclusivity.OneGlobally then
+						global = true
+					elseif mode == Enum.ProximityPromptExclusivity.OnePerButton then
+						keys[key] = true
+					end
+				end
+			elseif
+				prompt.MaxIndicatorDistance > 0
+				and d <= prompt.MaxIndicatorDistance
+				and indicators < math.clamp(service.MaxIndicatorsVisible, 0, 64)
+			then
+				indicators += 1
+				states[prompt] = "indicator"
+			end
+		end
+		local old, order = view.states, {}
+		for _, entry in near do
+			if states[entry.prompt] then
+				table.insert(order, entry.prompt)
+			end
+		end
+		local hide, show = {}, {}
+		for _, prompt in view.order do
+			if states[prompt] ~= old[prompt] then
+				table.insert(hide, { prompt, old[prompt] })
+			end
+		end
+		for _, prompt in order do
+			if old[prompt] ~= states[prompt] then
+				table.insert(show, { prompt, states[prompt] })
+			end
+		end
+		view.states, view.order = states, order
+		if not hide[1] and not show[1] then
+			return
+		end
+		host.onClient(player, function()
+			for _, item in hide do
+				local prompt, state = item[1], item[2]
+				if state == "indicator" then
+					prompt.IndicatorHidden:fire()
+					service.IndicatorHidden:fire(prompt)
+				else
+					prompt.PromptHidden:fire()
+					service.PromptHidden:fire(prompt)
+					local original = host.original(prompt)
+					if original then
+						host.onServer(function()
+							endHold(original, player)
+						end)
+					end
+				end
+			end
+			for _, item in show do
+				local prompt, state = item[1], item[2]
+				if state == "indicator" then
+					prompt.IndicatorShown:fire()
+					service.IndicatorShown:fire(prompt)
+				else
+					prompt.PromptShown:fire(state)
+					service.PromptShown:fire(prompt, state)
+				end
+			end
+		end)
+	end
+	-- The prompts are checked once a client exists, so that a test without clients
+	-- keeps jumping the virtual clock between waits.
+	local views, watching = {}, false
+	function host.clientStarted()
+		if watching then
+			return
+		end
+		watching = true
+		heartbeat:Connect(function()
+			for player, view in views do
+				if player.Parent == nil or host.clientCopy(player, env.workspace) ~= view.workspace then
+					views[player] = nil
+				end
+			end
+			for _, player in game:GetService("Players"):GetPlayers() do
+				local ws = host.clientCopy(player, env.workspace)
+				local view = views[player]
+				if ws and not view then
+					view = { workspace = ws, prompts = {}, states = {}, order = {} }
+					views[player] = view
+					for _, obj in ws:GetDescendants() do
+						if obj:IsA("ProximityPrompt") then
+							view.prompts[obj] = true
+						end
+					end
+					ws.DescendantAdded:Connect(function(obj)
+						if obj:IsA("ProximityPrompt") then
+							view.prompts[obj] = true
+						end
+					end)
+				end
+				if view then
+					showPrompts(player, view)
+				end
+			end
+		end)
+	end
+	for class, names in {
+		ProximityPrompt = { "PromptShown", "PromptHidden", "IndicatorShown", "IndicatorHidden" },
+		ProximityPromptService = {
+			"PromptShown",
+			"PromptHidden",
+			"IndicatorShown",
+			"IndicatorHidden",
+			"PromptTriggerEnded",
+		},
+	} do
+		for _, key in names do
+			property(class, key, function(o)
+				return host.event(o, key)
+			end)
+		end
 	end
 	method("ContentProvider", "PreloadAsync", function(_, objects, callback)
 		for _, item in objects do
