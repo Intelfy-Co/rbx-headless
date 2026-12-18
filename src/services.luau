@@ -2969,25 +2969,30 @@ return function(host, env, heartbeat, signal)
 			return string.format("00000000-0000-4000-8000-%012x", ids)
 		end
 		-- Commands under TextChatService trigger in every channel, those under a
-		-- TextChannel only there. The instance model lacks MatchMode and its enum, so
-		-- aliases match as StartsWith does: case-insensitively at the start of the
-		-- message, followed by its end or a space. The primary alias is tried first.
-		-- A match sinks the message unless DeliverMessage is set.
-		local delivers = {}
-		property("TextChatCommand", "DeliverMessage", function(cmd)
-			local v = delivers[cmd]
-			if v == nil then
-				local original = host.original(cmd)
-				v = original and delivers[original]
+		-- TextChannel only there. Aliases match case-insensitively by MatchMode, the
+		-- primary alias first. A match sinks the message unless DeliverMessage is set.
+		local Mode = Enum.TextChatCommandMatchMode
+		local function matches(lower, low, mode)
+			if mode == Mode.Exact then
+				return #low >= 2 and lower == low
+			elseif mode == Mode.WholeWord then
+				local at = 1
+				while #low >= 2 do
+					local i, j = string.find(lower, low, at, true)
+					if not i then
+						break
+					end
+					local before, after = string.sub(lower, i - 1, i - 1), string.sub(lower, j + 1, j + 1)
+					if (i == 1 or string.match(before, "%s")) and (after == "" or string.match(after, "[%s%p]")) then
+						return true
+					end
+					at = i + 1
+				end
+				return false
 			end
-			return v == true
-		end)
-		host.setter("TextChatCommand", "DeliverMessage", function(cmd, v)
-			if type(v) ~= "boolean" then
-				error(`Unable to assign property DeliverMessage. bool expected, got {typeof(v)}`, 3)
-			end
-			delivers[cmd] = v
-		end)
+			local after = string.sub(lower, #low + 1, #low + 1)
+			return #low > 0 and string.sub(lower, 1, #low) == low and (after == "" or after == " ")
+		end
 		-- The default commands' own behavior, set once the default channels exist.
 		local onClientCommand, onServerCommand, muted = nil, nil, {}
 		local function commands(channel, text)
@@ -3003,9 +3008,7 @@ return function(host, env, heartbeat, signal)
 					continue
 				end
 				for _, alias in { cmd.PrimaryAlias, cmd.SecondaryAlias } do
-					local low = string.lower(alias)
-					local after = string.sub(lower, #low + 1, #low + 1)
-					if #low > 0 and string.sub(lower, 1, #low) == low and (after == "" or after == " ") then
+					if matches(lower, string.lower(alias), cmd.MatchMode) then
 						table.insert(found, { cmd = cmd, alias = alias })
 						break
 					end
@@ -3040,7 +3043,7 @@ return function(host, env, heartbeat, signal)
 			-- sinking commands trigger. Delivering commands trigger with their alias.
 			local sinking = {}
 			for _, m in matched do
-				if not delivers[m.cmd] then
+				if not m.cmd.DeliverMessage then
 					table.insert(sinking, m)
 				end
 			end
@@ -3955,7 +3958,7 @@ return function(host, env, heartbeat, signal)
 	headless.teleports, headless.teleportSettings = {}, {}
 	do
 		local players = game:GetService("Players")
-		local teleporting, data, forced, codes = {}, {}, {}, {}
+		local teleporting, data, codes = {}, {}, {}
 		local serverSettings, ids = {}, 0
 		local routes = { "ReservedServerId", "VipServerId", "ReservedServerAccessCode", "ServerInstanceId" }
 		local function newId()
@@ -3993,13 +3996,6 @@ return function(host, env, heartbeat, signal)
 		method("TeleportOptions", "GetTeleportData", function(options)
 			return portable(data[options])
 		end)
-		property("TeleportOptions", "ForcePublicServer", function(options)
-			return forced[options] == true
-		end)
-		host.setter("TeleportOptions", "ForcePublicServer", function(options, value)
-			assert(type(value) == "boolean", "Unable to assign property ForcePublicServer. bool expected")
-			forced[options] = value
-		end)
 		-- The server routing field set, and how many are set (Roblox allows one).
 		local function route(options)
 			local found, count = nil, 0
@@ -4012,7 +4008,7 @@ return function(host, env, heartbeat, signal)
 				if options.ShouldReserveServer then
 					found, count = "ShouldReserveServer", count + 1
 				end
-				if forced[options] then
+				if options.ForcePublicServer then
 					count += 1
 				end
 			end
@@ -4086,7 +4082,7 @@ return function(host, env, heartbeat, signal)
 			local copy = own(player)
 			if copy then
 				local clone = retry:Clone()
-				data[clone], forced[clone] = data[retry], forced[retry]
+				data[clone] = data[retry]
 				local service = copy.Parent.Parent:GetService("TeleportService")
 				service.TeleportInitFailed:fire(copy, result, message, placeId, clone)
 			end
@@ -4129,8 +4125,8 @@ return function(host, env, heartbeat, signal)
 				retry[key] = options[key]
 			elseif group then
 				retry.ServerInstanceId = group
-			elseif options and forced[options] then
-				forced[retry] = true
+			elseif options and options.ForcePublicServer then
+				retry.ForcePublicServer = true
 			end
 			return retry
 		end

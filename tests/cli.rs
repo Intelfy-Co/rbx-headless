@@ -839,6 +839,53 @@ fn text_chat_default_commands_team_and_whisper_channels() {
 }
 
 #[test]
+fn text_chat_commands_match_by_match_mode() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local chat = game:GetService("TextChatService")
+        local Mode = Enum.TextChatCommandMatchMode
+        local general = chat.TextChannels.RBXGeneral
+        -- The instance model knows Roblox's current members and enum items.
+        assert(Enum.DomainType.Experience.Value == 1 and Enum.DomainType.OAuth.Value == 3)
+        assert(Instance.new("TeleportOptions").ForcePublicServer == false)
+        local function command(alias, mode)
+            local cmd = Instance.new("TextChatCommand")
+            cmd.PrimaryAlias = alias
+            if mode then
+                cmd.MatchMode = mode
+            end
+            cmd.Parent = chat
+            local seen = {}
+            cmd.Triggered:Connect(function(_, text) table.insert(seen, text) end)
+            return cmd, seen
+        end
+        local starts, startsSeen = command("/wave")
+        local exact, exactSeen = command("hi", Mode.Exact)
+        local word, wordSeen = command("gg", Mode.WholeWord)
+        local short, shortSeen = command("x", Mode.Exact)
+        assert(starts.MatchMode == Mode.StartsWith and starts.DeliverMessage == false)
+        headless.sync()
+        local a = game.Players.Player1
+        for _, text in { "/wave", "/WAVE hi", "/waves", "say /wave", "hi", "HI", "hi there", "good gg!", "ggs", "gg wp", "egg", "x" } do
+            headless.chat(a, text, general)
+        end
+        assert(table.concat(startsSeen, ",") == "/wave,/WAVE hi")
+        assert(table.concat(exactSeen, ",") == "hi,HI")
+        assert(table.concat(wordSeen, ",") == "good gg!,gg wp")
+        assert(#shortSeen == 0, "Exact skips one-byte aliases")
+        assert(not pcall(function() word.MatchMode = "Nope" end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn localization_tables_translators_and_country_regions() {
     run(
         &[
