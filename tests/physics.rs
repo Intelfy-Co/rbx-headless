@@ -500,3 +500,59 @@ fn jumping_over_a_gap_requires_clearance_above_the_route() {
 fn humanoid_follows_jump_waypoint_to_platform() {
     test(include_str!("../examples/jump.test.luau"));
 }
+#[test]
+fn models_move_up_past_obstructions_translate_and_break_joints() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(size, cf, parent)
+  local p=Instance.new("Part") p.Size=size p.CFrame=cf p.Anchored=true p.Parent=parent return p
+ end
+ local model=Instance.new("Model")
+ local turn=CFrame.Angles(0,math.rad(45),0)
+ local a=part(V(4,4,4),CFrame.new(-20,10,0)*turn,model)
+ local b=part(V(2,2,2),a.CFrame*CFrame.new(0,3,0),model)
+ model.PrimaryPart=a model.Parent=workspace
+ part(V(10,10,10),CFrame.new(0,10,0),workspace)
+ model:MoveTo(V(0,10,0))
+ assert((a.Position-V(0,17,0)).Magnitude<1e-3 and (b.Position-V(0,20,0)).Magnitude<1e-3, tostring(a.Position))
+ assert(a.CFrame.LookVector:Dot(turn.LookVector)>0.999)
+ model:MoveTo(V(30,10,0))
+ assert((a.Position-V(30,10,0)).Magnitude<1e-3 and (b.Position-V(30,13,0)).Magnitude<1e-3)
+ -- Every BasePart is an obstruction, including one that cannot collide.
+ local ghost=part(V(10,10,10),CFrame.new(45,10,0),workspace) ghost.CanCollide=false
+ model:MoveTo(V(45,10,0))
+ assert((a.Position-V(45,17,0)).Magnitude<1e-3, tostring(a.Position))
+ workspace.Terrain:FillBlock(CFrame.new(60,0,0),V(20,8,20),Enum.Material.Grass)
+ model:MoveTo(V(60,0,0))
+ assert((a.Position-V(60,6,0)).Magnitude<1e-3, tostring(a.Position))
+ model:TranslateBy(V(0,-10,1))
+ assert((a.Position-V(60,-4,1)).Magnitude<1e-3 and (b.Position-V(60,-1,1)).Magnitude<1e-3)
+ assert(a.CFrame.LookVector:Dot(turn.LookVector)>0.999)
+ local loose=Instance.new("Model") local p=part(V(1,1,1),CFrame.new(),loose)
+ loose:MoveTo(V(5,5,5)) assert(p.Position==Vector3.zero)
+ loose:TranslateBy(V(1,0,0)) assert(p.Position==V(1,0,0))
+ local ok,err=pcall(function() model:MoveTo(5) end) assert(not ok and err:find("Unable to cast double to Vector3"))
+ ok,err=pcall(function() model:TranslateBy() end) assert(not ok and err:find("Argument 1 missing or nil"))
+ ok,err=pcall(function() return model:FindFirstDescendant("x") end)
+ assert(not ok and err:find("FindFirstDescendant is not enabled"))
+
+ local weld=Instance.new("Weld") weld.Part0=a weld.Part1=b weld.Parent=a
+ local motor=Instance.new("Motor6D") motor.Part0=a motor.Part1=b motor.Parent=b
+ local constraint=Instance.new("WeldConstraint") constraint.Part0=a constraint.Part1=b constraint.Parent=model
+ local outside=part(V(1,1,1),CFrame.new(100,0,0),workspace)
+ local external=Instance.new("Weld") external.Part0=outside external.Part1=a external.Parent=outside
+ local unrelated=Instance.new("Weld") unrelated.Part0=outside unrelated.Parent=outside
+ local nocollide=Instance.new("NoCollisionConstraint") nocollide.Part0=a nocollide.Part1=b nocollide.Parent=model
+ local h=Instance.new("Humanoid") h.Parent=model
+ local died=false h.Died:Connect(function() died=true end)
+ model:BreakJoints()
+ assert(not weld.Parent and not motor.Parent and not constraint.Parent and not external.Parent)
+ assert(unrelated.Parent==outside and nocollide.Parent==model)
+ assert(h.Health==0 and died)
+ local kept=Instance.new("Model") local k0=part(V(1,1,1),CFrame.new(),kept) local k1=part(V(1,1,1),CFrame.new(),kept)
+ local keep=Instance.new("Weld") keep.Part0=k0 keep.Part1=k1 keep.Parent=k0
+ kept:BreakJoints() assert(keep.Parent==k0)
+ "#,
+    );
+}
