@@ -2755,23 +2755,12 @@ return function(host, env, world, heartbeat, signal)
 	-- its properties with optional Accessories, Emotes and EquippedEmotes lists.
 	-- Users without one get a blank description.
 	headless.avatarLookups = {}
-	method("Players", "GetHumanoidDescriptionFromUserIdAsync", function(_, userId)
-		userId = host.userIdOf(userId)
-		if type(userId) ~= "number" or userId % 1 ~= 0 then
-			error(`invalid argument #1 to 'GetHumanoidDescriptionFromUserIdAsync' (number expected, got {typeof(userId)})`, 2)
-		end
-		table.insert(headless.avatarLookups, userId)
-		env.task.wait()
-		local fixture = (headless.avatars or {})[userId]
+	local function describe(fixture)
 		if typeof(fixture) == "Instance" and fixture:IsA("HumanoidDescription") then
 			return fixture:Clone()
 		end
 		local desc = Instance.new("HumanoidDescription")
-		if fixture == nil then
-			host.limit("missingAvatar")
-			return desc
-		end
-		for key, value in fixture do
+		for key, value in fixture or {} do
 			if key == "Accessories" then
 				desc:SetAccessories(value, true)
 			elseif key == "Emotes" then
@@ -2783,6 +2772,228 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		return desc
+	end
+	local function lookupAvatar(userId, name)
+		userId = host.userIdOf(userId)
+		if type(userId) ~= "number" or userId % 1 ~= 0 then
+			error(`invalid argument #1 to '{name}' (number expected, got {typeof(userId)})`, 3)
+		end
+		table.insert(headless.avatarLookups, userId)
+		env.task.wait()
+		local fixture = (headless.avatars or {})[userId]
+		if fixture == nil then
+			host.limit("missingAvatar")
+		end
+		return describe(fixture), userId
+	end
+	method("Players", "GetHumanoidDescriptionFromUserIdAsync", function(_, userId)
+		return (lookupAvatar(userId, "GetHumanoidDescriptionFromUserIdAsync"))
+	end)
+	-- Outfits come from headless.outfits[outfitId], in the same form as avatars.
+	method("Players", "GetHumanoidDescriptionFromOutfitIdAsync", function(_, outfitId)
+		if type(outfitId) ~= "number" or outfitId % 1 ~= 0 then
+			error(`invalid argument #1 to 'GetHumanoidDescriptionFromOutfitIdAsync' (number expected, got {typeof(outfitId)})`, 2)
+		end
+		env.task.wait()
+		local fixture = (headless.outfits or {})[outfitId]
+		if fixture == nil then
+			host.limit("missingOutfit")
+			error(`GetHumanoidDescriptionFromOutfitIdAsync failed: no outfit {outfitId} in headless.outfits`, 2)
+		end
+		return describe(fixture)
+	end)
+	method("Players", "CreateHumanoidModelFromUserIdAsync", function(players, userId)
+		local desc = lookupAvatar(userId, "CreateHumanoidModelFromUserIdAsync")
+		local model = makeAvatar(players, desc, Enum.HumanoidRigType.R15)
+		cacheDescription(model.Humanoid, desc)
+		return model
+	end)
+	-- Appearance info is a copy of headless.appearanceInfo[userId], or is built from
+	-- the user's avatar: its scales, body colors and the IDs of its rigid
+	-- accessories, body parts and clothing, without asset names.
+	local ASSET_TYPES = {
+		{ "HatAccessory", "Hat", 8 },
+		{ "HairAccessory", "Hair Accessory", 41 },
+		{ "FaceAccessory", "Face Accessory", 42 },
+		{ "NeckAccessory", "Neck Accessory", 43 },
+		{ "ShouldersAccessory", "Shoulder Accessory", 44 },
+		{ "FrontAccessory", "Front Accessory", 45 },
+		{ "BackAccessory", "Back Accessory", 46 },
+		{ "WaistAccessory", "Waist Accessory", 47 },
+		{ "Face", "Face", 18 },
+		{ "Head", "Head", 17 },
+		{ "Torso", "Torso", 27 },
+		{ "RightArm", "Right Arm", 28 },
+		{ "LeftArm", "Left Arm", 29 },
+		{ "LeftLeg", "Left Leg", 30 },
+		{ "RightLeg", "Right Leg", 31 },
+		{ "GraphicTShirt", "T-Shirt", 2 },
+		{ "Shirt", "Shirt", 11 },
+		{ "Pants", "Pants", 12 },
+	}
+	local function deepCopy(value)
+		if type(value) ~= "table" then
+			return value
+		end
+		local copy = {}
+		for k, v in value do
+			copy[k] = deepCopy(v)
+		end
+		return copy
+	end
+	method("Players", "GetCharacterAppearanceInfoAsync", function(_, userId)
+		local id = host.userIdOf(userId)
+		local fixture = type(id) == "number" and (headless.appearanceInfo or {})[id]
+		if fixture then
+			if type(id) ~= "number" or id % 1 ~= 0 then
+				error(`invalid argument #1 to 'GetCharacterAppearanceInfoAsync' (number expected, got {typeof(userId)})`, 2)
+			end
+			env.task.wait()
+			return deepCopy(fixture)
+		end
+		local desc = lookupAvatar(userId, "GetCharacterAppearanceInfoAsync")
+		local assets = {}
+		for _, entry in ASSET_TYPES do
+			local ok, ids = pcall(function()
+				return desc[entry[1]]
+			end)
+			for assetId in tostring(if ok then ids else ""):gmatch("%d+") do
+				if tonumber(assetId) ~= 0 then
+					table.insert(assets, { id = tonumber(assetId), assetType = { name = entry[2], id = entry[3] } })
+				end
+			end
+		end
+		local function colorId(key)
+			local ok, color = pcall(get, desc, key)
+			return BrickColor.new(if ok then color else Color3.fromRGB(163, 162, 165)).Number
+		end
+		return {
+			playerAvatarType = "R15",
+			defaultPantsApplied = false,
+			defaultShirtApplied = false,
+			scales = {
+				bodyType = desc.BodyTypeScale,
+				head = desc.HeadScale,
+				height = desc.HeightScale,
+				proportion = desc.ProportionScale,
+				depth = desc.DepthScale,
+				width = desc.WidthScale,
+			},
+			bodyColors = {
+				headColorId = colorId("HeadColor"),
+				torsoColorId = colorId("TorsoColor"),
+				leftArmColorId = colorId("LeftArmColor"),
+				rightArmColorId = colorId("RightArmColor"),
+				leftLegColorId = colorId("LeftLegColor"),
+				rightLegColorId = colorId("RightLegColor"),
+			},
+			assets = assets,
+		}
+	end)
+	-- Avatar rules are checked as Roblox describes, but what they control (body
+	-- scales, animation packs, collision, accessory and clothing limits) is not
+	-- simulated, as avatar assets never load.
+	local RULE_CATEGORIES = {
+		AvatarBodyRules = true,
+		AvatarAnimationRules = true,
+		AvatarCollisionRules = true,
+		AvatarAccessoryRules = true,
+		AvatarClothingRules = true,
+	}
+	local function checkRules(rules, level)
+		local problems = {}
+		local function problem(text)
+			table.insert(problems, text)
+		end
+		if typeof(rules) == "Instance" and rules:IsA("AvatarRules") then
+			local seen = {}
+			for _, child in rules:GetChildren() do
+				if not RULE_CATEGORIES[child.ClassName] then
+					problem(`{child.ClassName} {child.Name} is not an avatar rules category`)
+				elseif seen[child.ClassName] then
+					problem(`AvatarRules has more than one {child.ClassName}`)
+				elseif child:GetChildren()[1] then
+					problem(`{child.ClassName} cannot have children`)
+				end
+				seen[child.ClassName] = true
+			end
+			if not rules:GetChildren()[1] then
+				problem("AvatarRules has no rules category")
+			end
+		elseif type(rules) == "table" then
+			local plain = Instance.new("Folder")
+			for key, root in rules do
+				if key ~= "AvatarRules" then
+					problem(`{tostring(key)} is not AvatarRules`)
+				elseif type(root) ~= "table" then
+					problem("AvatarRules must be a table")
+				else
+					if next(root) == nil then
+						problem("AvatarRules has no rules category")
+					end
+					for class, props in root do
+						if not RULE_CATEGORIES[class] then
+							problem(`{tostring(class)} is not an avatar rules category`)
+							continue
+						elseif type(props) ~= "table" then
+							problem(`{class} must be a table of properties`)
+							continue
+						end
+						local obj = Instance.new(class)
+						for key, value in props do
+							local ok, current = pcall(function()
+								return obj[key]
+							end)
+							if
+								type(key) ~= "string"
+								or not ok
+								or type(current) == "function"
+								or pcall(function()
+									return plain[key]
+								end)
+							then
+								problem(`{tostring(key)} is not a property of {class}`)
+								continue
+							end
+							if typeof(current) == "EnumItem" and typeof(value) ~= "EnumItem" then
+								local found, item = pcall(function()
+									return if type(value) == "number"
+										then current.EnumType:FromValue(value)
+										else current.EnumType[value]
+								end)
+								value = if found and item then item else value
+							end
+							if not pcall(function()
+								obj[key] = value
+							end) then
+								problem(`{tostring(value)} is not a valid {class}.{key}`)
+							end
+						end
+					end
+				end
+			end
+			if next(rules) == nil then
+				problem("AvatarRules is missing")
+			end
+		else
+			problem(`expected an AvatarRules instance or table, got {typeof(rules)}`)
+		end
+		if problems[1] then
+			error("Invalid avatar rules: " .. table.concat(problems, "; "), level + 1)
+		end
+	end
+	method("Humanoid", "ApplyAvatarRulesAsync", function(h, rules)
+		if rules ~= nil then
+			checkRules(rules, 2)
+		end
+		if host.original(h) then
+			error("ApplyAvatarRulesAsync can only be called from a client on a Humanoid that client created", 2)
+		end
+		local model = h.Parent
+		if h.RigType == Enum.HumanoidRigType.R15 and not (model and model:FindFirstChild("HumanoidRootPart")) then
+			error("ApplyAvatarRulesAsync requires an R15 character with a HumanoidRootPart", 2)
+		end
+		env.task.wait()
 	end)
 	-- Tween state by Tween instance.
 	local tweens = {}
@@ -3222,7 +3433,7 @@ return function(host, env, world, heartbeat, signal)
 		end)
 	end
 	-- The character whose appearance has loaded, per player.
-	local appeared = {}
+	local appeared, avatars = {}, {}
 	method("Player", "HasAppearanceLoaded", function(player)
 		player = host.original(player) or player
 		return appeared[player] ~= nil and appeared[player] == player.Character
@@ -3234,7 +3445,17 @@ return function(host, env, world, heartbeat, signal)
 			player.CharacterRemoving:fire(old)
 			old:Destroy()
 		end
-		description = description or Instance.new("HumanoidDescription")
+		if description == nil then
+			local ok, can = pcall(function()
+				return player.CanLoadCharacterAppearance
+			end)
+			if game:GetService("StarterPlayer").LoadCharacterAppearance and (not ok or can) then
+				avatars[player] = avatars[player] or describe((headless.avatars or {})[player.UserId])
+				description = avatars[player]
+			else
+				description = Instance.new("HumanoidDescription")
+			end
+		end
 		local model = makeAvatar(nil, description, Enum.HumanoidRigType.R15)
 		cacheDescription(model.Humanoid, description)
 		model.Name = player.Name
@@ -3272,6 +3493,53 @@ return function(host, env, world, heartbeat, signal)
 		load(player)
 	end)
 	method("Player", "LoadCharacterWithHumanoidDescription", load)
+	local function serverOnly(player, name)
+		if host.original(player) then
+			error(`{name} can only be called from the server`, 3)
+		end
+	end
+	method("Player", "LoadCharacterWithHumanoidDescriptionAsync", function(player, description)
+		serverOnly(player, "LoadCharacterWithHumanoidDescriptionAsync")
+		if typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
+			error(`invalid argument #1 (HumanoidDescription expected, got {typeof(description)})`, 2)
+		end
+		local rules = description:FindFirstChildOfClass("AvatarRules")
+		if description.UseAvatarSettings and rules then
+			checkRules(rules, 2)
+		end
+		env.task.wait()
+		load(player, description)
+	end)
+	method("Player", "LoadCharacterWithAvatarRulesAsync", function(player, rules)
+		serverOnly(player, "LoadCharacterWithAvatarRulesAsync")
+		if rules == nil then
+			error("LoadCharacterWithAvatarRulesAsync requires avatarRules", 2)
+		end
+		checkRules(rules, 2)
+		env.task.wait()
+		load(player)
+	end)
+	-- The avatar a player last loaded with, reused until cleared.
+	method("Player", "ClearCachedAvatarAppearance", function(player)
+		avatars[host.original(player) or player] = nil
+	end)
+	method("Player", "ClearCharacterAppearance", function(player)
+		local character = player.Character
+		if not character then
+			return
+		end
+		for _, child in character:GetChildren() do
+			if
+				child:IsA("Accoutrement")
+				or child:IsA("Clothing")
+				or child:IsA("ShirtGraphic")
+				or child:IsA("CharacterMesh")
+				or child:IsA("BodyColors")
+			then
+				child:Destroy()
+			end
+		end
+	end)
 	method("Player", "GetNetworkPing", function(player)
 		return (headless.ping or {})[player.UserId] or 0
 	end)
