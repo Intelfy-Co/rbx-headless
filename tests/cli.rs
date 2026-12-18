@@ -272,6 +272,63 @@ fn teams_follow_player_team_neutral_and_team_color() {
 }
 
 #[test]
+fn server_lifecycle_events_restarts_memory_services_and_graphics_requests() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local log = {}
+        game.ServerRestartScheduled:Connect(function(at, source, attributes)
+            table.insert(log, `restart {at.UnixTimestamp - DateTime.now().UnixTimestamp} {source.Name} {attributes.message}`)
+        end)
+        game.ServerLowMemoryWarning:Connect(function() table.insert(log, "low memory") end)
+        headless.scheduleRestart(300, Enum.CloseReason.RobloxMaintenance, { message = "patch" })
+        headless.scheduleRestart()
+        headless.lowMemory()
+        assert(table.concat(log, ", ") == "restart 300 RobloxMaintenance patch, restart 0 DeveloperUpdate nil, low memory", table.concat(log, ", "))
+        assert(not pcall(headless.scheduleRestart, -1))
+        -- Services created on first use fire ServiceAdded once.
+        local added = {}
+        game.ServiceAdded:Connect(function(service) table.insert(added, service.ClassName) end)
+        assert(game:FindService("VRService") == nil)
+        local vr = game:GetService("VRService")
+        assert(game:GetService("VRService") == vr and game:GetService("Workspace") == workspace)
+        assert(table.concat(added, ",") == "VRService", table.concat(added, ","))
+        assert(not pcall(game.GetService, game, "NotAService"))
+        -- F10 asks a client for better graphics, Shift+F10 for worse.
+        headless.client(p, [[
+            _G.quality = {}
+            game.GraphicsQualityChangeRequest:Connect(function(better) table.insert(_G.quality, tostring(better)) end)
+        ]])
+        headless.key(p, Enum.KeyCode.F10, true)
+        headless.key(p, Enum.KeyCode.F10, false)
+        headless.key(p, Enum.KeyCode.LeftShift, true)
+        headless.key(p, Enum.KeyCode.F10, true)
+        local quality = headless.client(p, [[return table.concat(_G.quality, " ")]])
+        assert(quality == "true false", quality)
+        -- Closing waits for BindToClose callbacks, then the services go.
+        local saved, removing = false, {}
+        game:BindToClose(function()
+            task.wait(2)
+            saved = true
+        end)
+        game.ServiceRemoving:Connect(function(service)
+            assert(saved)
+            removing[service.ClassName] = true
+        end)
+        local before = os.clock()
+        headless.close()
+        assert(saved and os.clock() - before >= 2)
+        assert(removing.Workspace and removing.Players and removing.VRService and not removing.Terrain)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn kicked_players_leave_and_the_message_is_recorded() {
     run(
         &[

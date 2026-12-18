@@ -78,7 +78,7 @@ Expect the first remote call to return 24. The attempted save returns false and 
 | `start_server` | Optional `players` and `seed`, both default to 1. With `play:true`, also accepts `seconds` and `serverOnly`. Pins a fresh place build. |
 | `play_session` | Fresh zero-player session. Accepts `players`, `seconds` and `serverOnly`. |
 | `list_servers` | Returns the active session IDs. |
-| `stop_server` | Discards the worker and snapshots. To test shutdown handlers first run `headless.close()` and advance time. |
+| `stop_server` | Discards the worker and snapshots. To test shutdown handlers first run `headless.close()`, which waits for them to return. |
 | `spawn_player` | Positive integer `userId` and optional `name`. |
 | `disconnect_player` | `userId` to disconnect. |
 | `execute_luau` | `code` and optional `userId` to run as a client. Use `_G` or a ModuleScript to persist values between calls. Return a JSON-compatible value. |

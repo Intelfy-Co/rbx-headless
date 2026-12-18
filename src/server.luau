@@ -15,12 +15,29 @@ game.PrivateServerId = ""
 game.JobId = "headless-" .. host.seed
 math.randomseed(host.seed)
 
-local closing = signal()
+-- Shutting down runs the BindToClose callbacks and waits up to 30 seconds for
+-- them to return, as Roblox does. The DataModel then tears down, firing
+-- ServiceRemoving for each service.
+local closing, closers = signal(), 0
 method("DataModel", "BindToClose", function(_, fn)
-	closing:Connect(fn)
+	closing:Connect(function()
+		closers += 1
+		fn()
+		closers -= 1
+	end)
 end)
 function headless.close()
 	closing:fire()
+	local waited = 0
+	while closers > 0 and waited < 30 do
+		waited += task.wait()
+	end
+	for _, child in game:GetChildren() do
+		local _, service = host.classInfo(child.ClassName)
+		if service then
+			game.ServiceRemoving:fire(child)
+		end
+	end
 end
 -- A Studio playtest by default. --no-studio, or a test setting
 -- headless.studio = false, reports a live server instead.
@@ -251,6 +268,19 @@ local shared = {
 	shared = {},
 	_G = {},
 }
+-- Test helpers for server events Roblox raises.
+function headless.scheduleRestart(seconds, source, attributes)
+	seconds = seconds or 0
+	assert(type(seconds) == "number" and seconds >= 0, "Expected a number of seconds")
+	source = source or Enum.CloseReason.DeveloperUpdate
+	assert(typeof(source) == "EnumItem" and source.EnumType == Enum.CloseReason, "Expected a CloseReason")
+	local DateTime = shared.DateTime
+	local at = DateTime.fromUnixTimestampMillis(DateTime.now().UnixTimestampMillis + math.floor(seconds * 1000))
+	game.ServerRestartScheduled:fire(at, source, table.clone(attributes or {}))
+end
+function headless.lowMemory()
+	game.ServerLowMemoryWarning:fire()
+end
 -- A legacy AutoTest driver can report a failure without raising an error.
 local sawCheck, sawSummary, failed = false, false, false
 function shared.print(...)
