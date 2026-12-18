@@ -9,8 +9,15 @@ the members the class defines itself that a game Script can use:
 - not gated by the PluginOrOpenCloud capability;
 - not listed in tests/parity/excluded.json (documented as Studio-only in prose).
 
+For every datatype in tests/parity/datatypes.json it reads datatypes/<Name>.md
+and keeps the members that are not deprecated: constants, constructors and
+functions on the datatype's global table, and properties and methods of its
+values. From globals/RobloxGlobals.md it keeps the globals that are not
+deprecated or excluded.
+
 Usage: python3 tests/parity/refresh.py [--docs DIR]
-With --docs, pages are read from DIR/<Class>.md instead of being downloaded.
+With --docs, pages are read from DIR/<Class>.md, DIR/datatypes/<Name>.md and
+DIR/RobloxGlobals.md instead of being downloaded.
 Then run tests/parity/check_studio.luau in Studio to confirm every member exists
 there, and UPDATE_PARITY=1 cargo test --release --test parity to refresh docs/parity.md.
 """
@@ -24,15 +31,62 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 URL = "https://create.roblox.com/docs/reference/engine/classes/{}.md"
+DATATYPE_URL = "https://create.roblox.com/docs/reference/engine/datatypes/{}.md"
+GLOBALS_URL = "https://create.roblox.com/docs/reference/engine/globals/RobloxGlobals.md"
 HEADING = re.compile(r"^### (Method|Event|Property|Callback): (\w+)[.:](\w+)(.*)$")
 KINDS = {"Method": "methods", "Event": "events", "Property": "properties", "Callback": "callbacks"}
+SECTIONS = {
+    "Constants": "constructors",
+    "Constructors": "constructors",
+    "Functions": "constructors",
+    "Properties": "properties",
+    "Methods": "methods",
+}
+MEMBER = re.compile(r"^### (\w+)[.:](\w+)( \*\(deprecated\)\*)?\s*$")
+GLOBAL = re.compile(r"^### (\w+)( \*\(deprecated\)\*)?\s*$")
 
 
-def page(name, docs):
+def page(name, docs, url=URL, folder=""):
     if docs:
-        return (docs / f"{name}.md").read_text(encoding="utf-8")
-    with urllib.request.urlopen(URL.format(name), timeout=30) as response:
+        return (docs / folder / f"{name}.md").read_text(encoding="utf-8")
+    with urllib.request.urlopen(url.format(name), timeout=30) as response:
         return response.read().decode("utf-8")
+
+
+# Yields (section, heading, body) for each ### heading under a ## section.
+def sections(text):
+    section = None
+    for part in re.split(r"\n(?=##+ )", text):
+        lines = part.split("\n")
+        if lines[0].startswith("## "):
+            section = lines[0][3:].strip()
+        elif lines[0].startswith("### "):
+            yield section, lines[0], "\n".join(lines[1:])
+
+
+def datatype_members(name, text):
+    found = set()
+    for section, heading, body in sections(text):
+        match = MEMBER.match(heading)
+        kind = SECTIONS.get(section)
+        if not kind or not match or match.group(1) != name:
+            continue
+        if match.group(3) or "> **Deprecated:**" in body:
+            continue
+        found.add((kind, match.group(2)))
+    return found
+
+
+def global_members(text, excluded):
+    found = {"functions": set(), "properties": set()}
+    for section, heading, body in sections(text):
+        match = GLOBAL.match(heading)
+        kind = {"Functions": "functions", "Properties": "properties"}.get(section)
+        if not kind or not match or match.group(2) or "> **Deprecated:**" in body:
+            continue
+        if match.group(1) not in excluded:
+            found[kind].add(match.group(1))
+    return {kind: sorted(names) for kind, names in found.items()}
 
 
 def members(name, text):
@@ -69,7 +123,8 @@ def main():
     parser.add_argument("--docs", type=pathlib.Path)
     args = parser.parse_args()
     classes = json.loads((HERE / "classes.json").read_text())["classes"]
-    excluded = json.loads((HERE / "excluded.json").read_text())["members"]
+    exclusions = json.loads((HERE / "excluded.json").read_text())
+    excluded = exclusions["members"]
     api = {}
     for entry in classes:
         name = entry["class"]
@@ -78,16 +133,33 @@ def main():
             if member not in excluded.get(name, []):
                 groups[group].add(member)
         api[name] = {group: sorted(items) for group, items in groups.items()}
+    datatypes = {}
+    for entry in json.loads((HERE / "datatypes.json").read_text())["datatypes"]:
+        name = entry["datatype"]
+        groups = {group: set() for group in ("constructors", "methods", "properties")}
+        for group, member in datatype_members(name, page(name, args.docs, DATATYPE_URL, "datatypes")):
+            if member not in exclusions["datatypes"].get(name, []):
+                groups[group].add(member)
+        datatypes[name] = {group: sorted(items) for group, items in groups.items()}
+    globals_page = page("RobloxGlobals", args.docs, GLOBALS_URL)
+    roblox_globals = global_members(globals_page, exclusions["globals"])
     out = {
         "_about": "Members of each tracked class that a game Script can use, from the Roblox engine API reference. Rebuild with tests/parity/refresh.py.",
         "source": "https://create.roblox.com/docs/reference/engine",
         "fetched": datetime.date.today().isoformat(),
         "classes": api,
+        "datatypes": datatypes,
+        "globals": roblox_globals,
     }
     path = HERE / "roblox-api.json"
     path.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
     total = sum(len(v) for c in api.values() for v in c.values())
-    print(f"wrote {path} with {total} members across {len(api)} classes")
+    typed = sum(len(v) for c in datatypes.values() for v in c.values())
+    print(
+        f"wrote {path} with {total} members across {len(api)} classes, "
+        f"{typed} across {len(datatypes)} datatypes and "
+        f"{sum(len(v) for v in roblox_globals.values())} globals"
+    )
 
 
 if __name__ == "__main__":

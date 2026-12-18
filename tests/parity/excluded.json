@@ -1,5 +1,5 @@
 {
- "_about": "Members the engine API reference marks with security None but whose descriptions say game scripts cannot use them. tests/parity/refresh.py leaves these out of the baseline along with deprecated, non-None security and PluginOrOpenCloud members.",
+ "_about": "Members the engine API reference marks with security None but whose descriptions say game scripts cannot use them. tests/parity/refresh.py leaves these out of the baseline along with deprecated, non-None security and PluginOrOpenCloud members. members lists class members, datatypes lists datatype members, and globals lists Roblox globals that exist only for plugins or Studio's command bar.",
  "members": {
   "Instance": [
    "IsInSandbox"
@@ -7,5 +7,10 @@
   "Model": [
    "Scale"
   ]
- }
+ },
+ "datatypes": {},
+ "globals": [
+  "PluginManager",
+  "plugin"
+ ]
 }
