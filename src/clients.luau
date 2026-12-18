@@ -539,6 +539,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		camera.Parent = world
 		world.CurrentCamera = camera
 		startCopies(c)
+		-- Every instance is streamed in, so persistent models arrive with the rest:
+		-- PersistentLoaded follows loading, on the server and on the player's client.
+		task.defer(function()
+			if player.Parent == players and clients[player] == c then
+				host.event(game:GetService("Workspace"), "PersistentLoaded"):fire(player)
+				local copy = c.forward[player]
+				if copy then
+					host.event(c.game:GetService("Workspace"), "PersistentLoaded"):fire(copy)
+				end
+			end
+		end)
 	end
 	-- Keep property writes incremental. A respawn needs the full character
 	-- remapping pass. Ordinary world edits only touch their changed subtrees.

@@ -3395,6 +3395,67 @@ fn play_maps_fresh_remote_references_and_keeps_server_storage_private() {
 }
 
 #[test]
+fn play_streaming_requests_and_persistent_models() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local players = game:GetService("Players")
+        local loaded = {}
+        workspace.PersistentLoaded:Connect(function(player) table.insert(loaded, player) end)
+        local p = headless.join(7, "Seven")
+        local model = Instance.new("Model")
+        model.Name, model.Parent = "Vault", workspace
+        local part = Instance.new("Part")
+        part.Parent = model
+        task.wait(0.2)
+        assert(#loaded == 1 and loaded[1] == p)
+        -- Persistence is kept on the server and visible to the player's own client.
+        assert(#model:GetPersistentPlayers() == 0)
+        model:AddPersistentPlayer(p)
+        model:AddPersistentPlayer(p)
+        assert(#model:GetPersistentPlayers() == 1 and model:GetPersistentPlayers()[1] == p)
+        assert(select(2, pcall(model.AddPersistentPlayer, model)) == "PersistentPerPlayer player not specified.")
+        assert(not pcall(model.RemovePersistentPlayer, model, part))
+        task.wait(0.1)
+        assert(headless.client(p, [[
+            local m = workspace.Vault
+            local list = m:GetPersistentPlayers()
+            m:RemovePersistentPlayer(game.Players.LocalPlayer)
+            return #list == 1 and list[1] == game.Players.LocalPlayer
+        ]]))
+        assert(#model:GetPersistentPlayers() == 1)
+        model:RemovePersistentPlayer(p)
+        assert(#model:GetPersistentPlayers() == 0)
+        -- Streaming requests yield one frame and are recorded.
+        local t = os.clock()
+        p:RequestStreamAroundAsync(Vector3.new(1, 2, 3), 5)
+        assert(os.clock() > t)
+        local r = headless.streamRequests[1]
+        assert(r.player == p and r.position == Vector3.new(1, 2, 3) and r.timeOut == 5)
+        assert(not pcall(p.RequestStreamAroundAsync, p, "here"))
+        headless.client(p, [[game.Players.LocalPlayer:RequestStreamAroundAsync(Vector3.zero)]])
+        assert(headless.streamRequests[2].player == p and headless.streamRequests[2].timeOut == 0)
+        p:AddReplicationFocus(part)
+        p:AddReplicationFocus(part)
+        assert(#headless.replicationFoci[p] == 1 and headless.replicationFoci[p][1] == part)
+        headless.client(p, [[game.Players.LocalPlayer:RemoveReplicationFocus(workspace.Vault.Part)]])
+        assert(#headless.replicationFoci[p] == 1)
+        p:RemoveReplicationFocus(part)
+        assert(#headless.replicationFoci[p] == 0)
+        assert(not pcall(p.AddReplicationFocus, p, model))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_handles_late_replication_and_distinguishes_unresolved_startup() {
     run(
         &[
