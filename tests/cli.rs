@@ -1074,6 +1074,101 @@ fn badges_are_awarded_from_fixtures_on_the_server() {
 }
 
 #[test]
+fn receipt_handlers_route_product_and_transfer_receipts() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local market = game:GetService("MarketplaceService")
+        local Players = game:GetService("Players")
+        local RT, RD = Enum.ReceiptType, Enum.ReceiptDecision
+        local a, b = Players.Player1, Players.Player2
+        headless.products = { [10] = { PriceInRobux = 25 }, [11] = { PriceInRobux = 5 }, [12] = { PriceInRobux = 1 } }
+        headless.purchase = true
+        local coins, gems, legacy = {}, {}, {}
+        market.ProcessReceipt = function(info)
+        	table.insert(legacy, info.ProductId)
+        	assert(info.ReceiptType == nil, "ProcessReceipt gets the legacy dictionary")
+        	return Enum.ProductPurchaseDecision.PurchaseGranted
+        end
+        -- A filtered handler takes its products, the catch-all the rest, ProcessReceipt what is left.
+        local filtered = market:BindReceiptHandler(RT.DeveloperProduct, function(info)
+        	assert(info.ReceiptType == RT.DeveloperProduct and info.CurrencySpent == 25 and info.PlayerId == 1)
+        	table.insert(coins, info.PurchaseId)
+        	return RD.Processed
+        end, { 10 })
+        assert(typeof(filtered.Disconnect) == "function" and filtered.Connected)
+        local ok, err = pcall(market.BindReceiptHandler, market, RT.DeveloperProduct, print, { 10 })
+        assert(not ok and err:find("already bound"), err)
+        assert(not pcall(market.BindReceiptHandler, market, RT.RobuxTransferSender, print, { 1 }))
+        assert(not pcall(market.BindReceiptHandler, market, "DeveloperProduct", print))
+        market:PromptProductPurchase(a, 10)
+        task.wait()
+        assert(#coins == 1 and #legacy == 0)
+        market:PromptProductPurchase(a, 11)
+        task.wait()
+        assert(legacy[1] == 11, "no catch-all yet, so ProcessReceipt")
+        local tries = 0
+        local catchAll = market:BindReceiptHandler(RT.DeveloperProduct, function(info)
+        	tries += 1
+        	table.insert(gems, info.ProductId)
+        	return if tries == 1 then RD.NotProcessedYet else RD.Processed
+        end)
+        assert(not pcall(market.BindReceiptHandler, market, RT.DeveloperProduct, print))
+        market:PromptProductPurchase(a, 12)
+        task.wait()
+        assert(#gems == 1 and #legacy == 1)
+        -- NotProcessedYet leaves the receipt unresolved; it comes back on the next purchase.
+        market:PromptProductPurchase(a, 10)
+        task.wait()
+        assert(#gems == 2 and gems[2] == 12 and #coins == 2)
+        filtered:Disconnect()
+        assert(not filtered.Connected)
+        market:PromptProductPurchase(a, 10)
+        task.wait()
+        assert(gems[3] == 10, "a disconnected handler gives way to the catch-all")
+        catchAll:Disconnect()
+        -- Robux transfers settle by fixture and send receipts to both sides.
+        local sent, received = {}, {}
+        market:BindReceiptHandler(RT.RobuxTransferSender, function(info)
+        	table.insert(sent, info)
+        	return RD.Processed
+        end)
+        local id = market:PromptRobuxTransferAsync(a, 2, 50)
+        assert(type(id) == "string" and #sent == 0, "declined without a fixture")
+        assert(headless.robuxTransfers[1].settled == false and headless.robuxTransfers[1].receiverUserId == 2)
+        headless.robuxTransfer = true
+        id = market:PromptRobuxTransferAsync(a, b.User, 30)
+        task.wait()
+        assert(#sent == 1 and sent[1].TransferRequestId == id and sent[1].CurrencySpent == 30 and sent[1].PlayerId == 1)
+        -- The receiver's receipt waits until a receiver handler is bound and the user returns.
+        market:BindReceiptHandler(RT.RobuxTransferReceiver, function(info)
+        	table.insert(received, info)
+        	return RD.Processed
+        end)
+        headless.leave(b)
+        headless.join(2)
+        task.wait()
+        assert(#received == 1 and received[1].TransferRequestId == id and received[1].ReceiptType == RT.RobuxTransferReceiver)
+        headless.robuxTransfer = function(sender, receiver, amount) return amount < 100 end
+        market:PromptRobuxTransferAsync(a, 99, 500)
+        assert(headless.robuxTransfers[3].settled == false)
+        assert(not pcall(market.PromptRobuxTransferAsync, market, a, 2, 0))
+        assert(not pcall(market.PromptRobuxTransferAsync, market, a, -2, 5))
+        assert(not pcall(market.PromptRobuxTransferAsync, market, workspace, 2, 5))
+        assert(not headless.client(a, [[return pcall(function()
+        	game:GetService("MarketplaceService"):PromptRobuxTransferAsync(game.Players.LocalPlayer, 2, 5)
+        end)]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn purchase_prompts_follow_the_test_outcome_and_process_receipts() {
     run(
         &[

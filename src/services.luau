@@ -1595,30 +1595,99 @@ return function(host, env, heartbeat, signal)
 			copy.Parent.Parent:GetService("MarketplaceService")[key]:fire(table.unpack(args, 1, args.n))
 		end
 	end
+	-- Receipt handlers bound with BindReceiptHandler, by ReceiptType: a catch-all
+	-- and one per developer product ID. A product receipt goes to its filtered
+	-- handler, then the catch-all, then ProcessReceipt; a transfer receipt only to
+	-- a bound handler, and it waits while there is none.
+	local bound = {}
+	local function handlerFor(receipt)
+		local list = bound[receipt.ReceiptType]
+		return list and ((receipt.ProductId and list.products[receipt.ProductId]) or list.all)
+	end
 	-- Unresolved receipts are offered again when the user buys another product or rejoins.
 	local function processReceipts(userId)
 		local market = game:GetService("MarketplaceService")
 		local list = pendingReceipts[userId] or {}
 		pendingReceipts[userId] = nil
 		for _, receipt in list do
-			local fn = market.ProcessReceipt
+			local handler = handlerFor(receipt)
+			local product = receipt.ReceiptType == Enum.ReceiptType.DeveloperProduct
+			local fn = if handler then handler.fn elseif product then market.ProcessReceipt else nil
 			local record = { receipt = receipt }
 			table.insert(headless.receipts, record)
 			if not fn then
-				record.decision = "auto"
+				if product then
+					record.decision = "auto"
+				else
+					pendingReceipts[userId] = pendingReceipts[userId] or {}
+					table.insert(pendingReceipts[userId], receipt)
+				end
 				continue
 			end
+			local info = table.clone(receipt)
+			if not handler then
+				info.ReceiptType = nil
+			end
+			local done = if handler then Enum.ReceiptDecision.Processed else Enum.ProductPurchaseDecision.PurchaseGranted
 			env.task.spawn(function()
-				local ok, decision = pcall(fn, table.clone(receipt))
+				local ok, decision = pcall(fn, info)
 				record.decision = if ok then decision else nil
 				record.error = if ok then nil else decision
-				if decision ~= Enum.ProductPurchaseDecision.PurchaseGranted then
+				if decision ~= done then
 					pendingReceipts[userId] = pendingReceipts[userId] or {}
 					table.insert(pendingReceipts[userId], receipt)
 				end
 			end)
 		end
 	end
+	method("MarketplaceService", "BindReceiptHandler", function(market, kind, fn, filter)
+		if market ~= game:GetService("MarketplaceService") then
+			error("BindReceiptHandler can only be called from the server", 2)
+		elseif typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.ReceiptType then
+			error(`Unable to cast {typeof(kind)} to ReceiptType`, 2)
+		elseif type(fn) ~= "function" then
+			error(`Unable to cast {typeof(fn)} to function`, 2)
+		elseif filter ~= nil and type(filter) ~= "table" then
+			error(`Unable to cast {typeof(filter)} to Array`, 2)
+		elseif filter ~= nil and kind ~= Enum.ReceiptType.DeveloperProduct then
+			error(`A filter is not supported for {kind.Name} receipts`, 2)
+		end
+		bound[kind] = bound[kind] or { products = {} }
+		local list = bound[kind]
+		local ids = {}
+		for _, id in filter or {} do
+			id = tonumber(id)
+			if not id then
+				error("The filter must be an array of product IDs", 2)
+			elseif list.products[id] then
+				error(`A receipt handler is already bound for {kind.Name} product {id}`, 2)
+			end
+			table.insert(ids, id)
+		end
+		if filter == nil and list.all then
+			error(`A catch-all receipt handler is already bound for {kind.Name}`, 2)
+		end
+		local handler = { fn = fn }
+		if filter == nil then
+			list.all = handler
+		end
+		for _, id in ids do
+			list.products[id] = handler
+		end
+		local connection = { Connected = true }
+		function connection:Disconnect()
+			self.Connected = false
+			if list.all == handler then
+				list.all = nil
+			end
+			for _, id in ids do
+				if list.products[id] == handler then
+					list.products[id] = nil
+				end
+			end
+		end
+		return connection
+	end)
 	function host.retryReceipts(player)
 		processReceipts(player.UserId)
 	end
@@ -1649,6 +1718,7 @@ return function(host, env, heartbeat, signal)
 			table.insert(pendingReceipts[player.UserId], {
 				PurchaseId = string.format("headless-%d-%d", host.seed, purchases),
 				PlayerId = player.UserId,
+				ReceiptType = Enum.ReceiptType.DeveloperProduct,
 				ProductId = id,
 				PlaceIdWherePurchased = game.PlaceId,
 				CurrencySpent = info.PriceInRobux or 0,
@@ -1681,6 +1751,57 @@ return function(host, env, heartbeat, signal)
 			return true
 		end)
 	)
+	-- Robux transfers never move Robux. Each one is appended to headless.robuxTransfers
+	-- and settles when headless.robuxTransfer is true, or a function(sender,
+	-- receiverUserId, amount) returns true; then both users get receipts, the
+	-- receiver's waiting until they join this server. The receiver gets the full amount.
+	headless.robuxTransfers = {}
+	local transfers = 0
+	local function positive(v, name)
+		local n = tonumber(v)
+		if not n or n <= 0 or n % 1 ~= 0 then
+			error(name .. " must be a positive integer", 3)
+		end
+		return n
+	end
+	method("MarketplaceService", "PromptRobuxTransferAsync", function(market, sender, receiverUserId, amount)
+		if market ~= game:GetService("MarketplaceService") then
+			error("PromptRobuxTransferAsync can only be called from the server", 2)
+		elseif typeof(sender) ~= "Instance" or not sender:IsA("Player") or sender.Parent ~= players then
+			error("sender must be a Player in this server", 2)
+		end
+		receiverUserId = positive(host.userIdOf(receiverUserId), "receiverUserId")
+		amount = positive(amount, "amount")
+		transfers += 1
+		local id = string.format("headless-transfer-%d-%d", host.seed, transfers)
+		local record = { sender = sender, senderUserId = sender.UserId, receiverUserId = receiverUserId, amount = amount, transferRequestId = id }
+		table.insert(headless.robuxTransfers, record)
+		env.task.wait()
+		local rule = headless.robuxTransfer
+		if type(rule) == "function" then
+			record.settled = rule(sender, receiverUserId, amount) == true
+		else
+			record.settled = rule == true
+		end
+		if record.settled then
+			for _, side in { { sender.UserId, Enum.ReceiptType.RobuxTransferSender }, { receiverUserId, Enum.ReceiptType.RobuxTransferReceiver } } do
+				purchases += 1
+				pendingReceipts[side[1]] = pendingReceipts[side[1]] or {}
+				table.insert(pendingReceipts[side[1]], {
+					PurchaseId = string.format("headless-%d-%d", host.seed, purchases),
+					PlayerId = side[1],
+					PlaceIdWherePurchased = game.PlaceId,
+					ReceiptType = side[2],
+					CurrencySpent = amount,
+					TransferRequestId = id,
+				})
+				if players:GetPlayerByUserId(side[1]) then
+					processReceipts(side[1])
+				end
+			end
+		end
+		return id
+	end)
 	method("MarketplaceService", "UserOwnsGamePassAsync", function(_, userId, id)
 		userId = host.userIdOf(userId)
 		env.task.wait()
