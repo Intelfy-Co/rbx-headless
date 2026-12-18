@@ -393,6 +393,111 @@ fn group_membership_and_roles_come_from_fixtures() {
 }
 
 #[test]
+fn teleports_are_recorded_and_teleported_players_leave() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "4",
+            "-e",
+            r#"
+        local tp = game:GetService("TeleportService")
+        local Players = game:GetService("Players")
+        local a, b, c, d = Players.Player1, Players.Player2, Players.Player3, Players.Player4
+        local states, fails, left = {}, {}, {}
+        a.OnTeleport:Connect(function(state, id) table.insert(states, state.Name .. id) end)
+        tp.TeleportInitFailed:Connect(function(...) table.insert(fails, table.pack(...)) end)
+        Players.PlayerRemoving:Connect(function(p) table.insert(left, p.Name) end)
+        -- Arguments are checked before anything is recorded.
+        local both = Instance.new("TeleportOptions")
+        both.ReservedServerId, both.ForcePublicServer = "r", true
+        for _, case in {
+            { "Invalid placeId", -1, { a } },
+            { "Players empty", 5, {} },
+            { "List of players instances is incorrect", 5, { workspace } },
+            { "TeleportOptions not of correct type", 5, { a }, workspace },
+            { "Incompatible Parameters", 5, { a }, both },
+        } do
+            local ok, err = pcall(tp.TeleportAsync, tp, case[2], case[3], case[4])
+            assert(not ok and err:find(case[1], 1, true), err)
+        end
+        local ok, err = pcall(headless.client, c, "return game:GetService('TeleportService'):TeleportAsync(5, {game.Players.LocalPlayer})")
+        assert(not ok and err:find("TeleportAsync called from Client"), err)
+        assert(#headless.teleports == 0)
+        -- Client-only data: arrival teleport data and settings.
+        ok, err = pcall(tp.GetLocalPlayerTeleportData, tp)
+        assert(not ok and err:find("client"), err)
+        headless.joinData = { [3] = { TeleportData = { level = 4 } } }
+        assert(headless.client(c, "return game:GetService('TeleportService'):GetLocalPlayerTeleportData().level") == 4)
+        assert(headless.client(d, "return game:GetService('TeleportService'):GetLocalPlayerTeleportData()") == nil)
+        headless.client(c, "game:GetService('TeleportService'):SetTeleportSetting('crouch', true)")
+        assert(headless.client(c, "return game:GetService('TeleportService'):GetTeleportSetting('crouch')") == true)
+        assert(headless.teleportSettings[3].crouch == true and tp:GetTeleportSetting("crouch") == nil)
+        -- A reserved-server group: one player goes, one fails and stays.
+        local options = Instance.new("TeleportOptions")
+        options.ReservedServerId = "match-1"
+        options:SetTeleportData({ map = "Arena", owner = a })
+        assert(options:GetTeleportData().map == "Arena" and options:GetTeleportData().owner == nil)
+        headless.teleport = function(p)
+            return if p == b then Enum.TeleportResult.GameFull else true
+        end
+        headless.client(b, [[
+            game:GetService("TeleportService").TeleportInitFailed:Connect(function(p, r)
+                _G.failed = p == game.Players.LocalPlayer and r
+            end)
+        ]])
+        local start = os.clock()
+        local result = tp:TeleportAsync(77, { a, b, a }, options)
+        assert(os.clock() > start, "TeleportAsync yields")
+        assert(result.ClassName == "TeleportAsyncResult" and result.PrivateServerId == "match-1" and result.ReservedServerAccessCode == "")
+        assert(#headless.teleports == 2 and headless.teleports[1].teleportData.map == "Arena" and headless.teleports[2].result == Enum.TeleportResult.GameFull)
+        task.wait()
+        assert(a.Parent == nil and b.Parent == Players and left[1] == "Player1" and #left == 1)
+        assert(states[1] == "Started77" and states[2] == "InProgress77", table.concat(states, ","))
+        local f = fails[1]
+        assert(#fails == 1 and f[1] == b and f[2] == Enum.TeleportResult.GameFull and f[3] == "Teleport failed: GameFull" and f[4] == 77)
+        assert(f[5].ReservedServerId == "match-1" and f[5]:GetTeleportData().map == "Arena")
+        assert(headless.client(b, "return _G.failed") == Enum.TeleportResult.GameFull)
+        -- A player already teleporting fails again; a plain group retries to one shared server.
+        headless.teleport = function(p) return p ~= d, "full" end
+        task.spawn(tp.TeleportAsync, tp, 8, { b })
+        assert(tp:TeleportAsync(8, { b, d }) == nil)
+        task.wait()
+        assert(fails[2][1] == b and fails[2][2] == Enum.TeleportResult.IsTeleporting and b.Parent == nil)
+        assert(fails[3][1] == d and fails[3][3] == "full" and fails[3][5].ServerInstanceId ~= "")
+        -- Legacy reserved access codes map to one private server.
+        headless.teleport = nil
+        local reserve = Instance.new("TeleportOptions")
+        reserve.ShouldReserveServer = true
+        local first = tp:TeleportAsync(9, { d }, reserve)
+        assert(first.ReservedServerAccessCode ~= "" and first.PrivateServerId ~= "")
+        headless.teleport = function(p, placeId, o)
+            error("HTTP 500")
+        end
+        ok, err = pcall(tp.TeleportAsync, tp, 9, { c })
+        assert(not ok and err:find("HTTP 500") and c.Parent == Players, err)
+        -- The legacy Teleport: a client moves only its own player.
+        headless.join(5)
+        ok, err = pcall(headless.client, c, "game:GetService('TeleportService'):Teleport(9, game.Players.Player5)")
+        assert(not ok and err:find("local player"), err)
+        assert(not pcall(tp.Teleport, tp, 9))
+        headless.teleport = nil
+        headless.client(c, "game:GetService('TeleportService'):Teleport(9, nil, {x = 1})")
+        task.wait()
+        local last = headless.teleports[#headless.teleports]
+        assert(c.Parent == nil and last.method == "Teleport" and last.teleportData.x == 1 and last.userId == 3)
+        -- Server lookups: this server, a fixture, or an error.
+        local here, message, place, job = tp:GetPlayerPlaceInstanceAsync(5)
+        assert(here and message == "" and place == game.PlaceId and job == game.JobId)
+        headless.userServers = { [10] = { PlaceId = 5, JobId = "j" } }
+        assert(select(4, tp:GetPlayerPlaceInstanceAsync(10)) == "j" and not pcall(tp.GetPlayerPlaceInstanceAsync, tp, 11))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datamodel_place_properties_have_defaults() {
     run(
         &[

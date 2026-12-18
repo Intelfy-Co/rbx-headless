@@ -1195,6 +1195,301 @@ return function(host, env, heartbeat, signal)
 	method("TeleportService", "SetTeleportGui", function(s, gui)
 		ui[s] = gui
 	end)
+	-- Teleports never leave the worker. Each player's teleport is appended to
+	-- headless.teleports and decided by headless.teleport: nil or true succeeds, false
+	-- or an Enum.TeleportResult fails, and a function(player, placeId, options) returns
+	-- one of those and an optional message. A teleported player leaves on the next
+	-- resumption point; a failed one stays and TeleportInitFailed fires.
+	headless.teleports, headless.teleportSettings = {}, {}
+	do
+		local players = game:GetService("Players")
+		local teleporting, data, forced, codes = {}, {}, {}, {}
+		local serverSettings, ids = {}, 0
+		local routes = { "ReservedServerId", "VipServerId", "ReservedServerAccessCode", "ServerInstanceId" }
+		local function newId()
+			ids += 1
+			return string.format("00000000-0000-4000-8000-%012x", ids)
+		end
+		-- Teleport data and settings cross servers as values. Instances, functions,
+		-- signals and threads are removed with a warning, as Roblox logs an error.
+		local function portable(value)
+			local kind = typeof(value)
+			if kind == "table" then
+				local out = {}
+				for k, v in value do
+					k, v = portable(k), portable(v)
+					if k ~= nil and v ~= nil then
+						out[k] = v
+					end
+				end
+				return out
+			elseif
+				kind == "Instance"
+				or kind == "function"
+				or kind == "thread"
+				or kind == "RBXScriptSignal"
+				or kind == "RBXScriptConnection"
+			then
+				env.warn("Removed " .. kind .. " value from teleport data")
+				return nil
+			end
+			return value
+		end
+		method("TeleportOptions", "SetTeleportData", function(options, value)
+			data[options] = portable(value)
+		end)
+		method("TeleportOptions", "GetTeleportData", function(options)
+			return portable(data[options])
+		end)
+		property("TeleportOptions", "ForcePublicServer", function(options)
+			return forced[options] == true
+		end)
+		host.setter("TeleportOptions", "ForcePublicServer", function(options, value)
+			assert(type(value) == "boolean", "Unable to assign property ForcePublicServer. bool expected")
+			forced[options] = value
+		end)
+		-- The server routing field set, and how many are set (Roblox allows one).
+		local function route(options)
+			local found, count = nil, 0
+			if options then
+				for _, key in routes do
+					if options[key] ~= "" then
+						found, count = key, count + 1
+					end
+				end
+				if options.ShouldReserveServer then
+					found, count = "ShouldReserveServer", count + 1
+				end
+				if forced[options] then
+					count += 1
+				end
+			end
+			return found, count
+		end
+		local function settingsOf(service)
+			local root = clientRoot(service)
+			if not root then
+				return serverSettings
+			end
+			local id = root:GetService("Players").LocalPlayer.UserId
+			headless.teleportSettings[id] = headless.teleportSettings[id] or {}
+			return headless.teleportSettings[id]
+		end
+		local function settingKey(key)
+			if type(key) == "number" then
+				key = tostring(key)
+			end
+			assert(type(key) == "string", "Unable to cast value to std::string")
+			return key
+		end
+		method("TeleportService", "SetTeleportSetting", function(service, key, value)
+			settingsOf(service)[settingKey(key)] = portable(value)
+		end)
+		method("TeleportService", "GetTeleportSetting", function(service, key)
+			return portable(settingsOf(service)[settingKey(key)])
+		end)
+		method("TeleportService", "GetLocalPlayerTeleportData", function(service)
+			local root = clientRoot(service)
+			if not root then
+				error("GetLocalPlayerTeleportData can only be called from the client", 2)
+			end
+			local join = (headless.joinData or {})[root:GetService("Players").LocalPlayer.UserId]
+			return if join then portable(join.TeleportData) else nil
+		end)
+		-- Players on this server are found here; others come from headless.userServers,
+		-- keyed by user ID: {PlaceId = ..., JobId = ...}.
+		method("TeleportService", "GetPlayerPlaceInstanceAsync", function(service, userId)
+			if clientRoot(service) then
+				error("GetPlayerPlaceInstanceAsync can only be called from the server", 2)
+			end
+			assert(type(userId) == "number", "Unable to cast value to int64")
+			env.task.wait()
+			if players:GetPlayerByUserId(userId) then
+				return true, "", game.PlaceId, game.JobId
+			end
+			local where = (headless.userServers or {})[userId]
+			if not where then
+				error("User " .. userId .. " is not in a server of this experience", 2)
+			end
+			return false, "", where.PlaceId or 0, where.JobId or ""
+		end)
+		-- OnTeleport and TeleportInitFailed fire on the server and on the player's own client.
+		local function own(player)
+			for _, copy in host.replicas(player) do
+				if copy.Parent and copy.Parent.LocalPlayer == copy then
+					return copy
+				end
+			end
+			return nil
+		end
+		local function changed(player, state, placeId)
+			player.OnTeleport:fire(state, placeId, "")
+			local copy = own(player)
+			if copy then
+				copy.OnTeleport:fire(state, placeId, "")
+			end
+		end
+		local function failed(player, result, message, placeId, retry)
+			game:GetService("TeleportService").TeleportInitFailed:fire(player, result, message, placeId, retry)
+			local copy = own(player)
+			if copy then
+				local clone = retry:Clone()
+				data[clone], forced[clone] = data[retry], forced[retry]
+				local service = copy.Parent.Parent:GetService("TeleportService")
+				service.TeleportInitFailed:fire(copy, result, message, placeId, clone)
+			end
+		end
+		local function outcome(player, placeId, options, catch)
+			if teleporting[player] then
+				return Enum.TeleportResult.IsTeleporting, "The player is already teleporting"
+			end
+			local result, message = headless.teleport, nil
+			if type(result) == "function" then
+				local ok
+				ok, result, message = pcall(result, player, placeId, options)
+				if not ok and not catch then
+					error(result, 0)
+				elseif not ok then
+					result, message = Enum.TeleportResult.Failure, tostring(result)
+				end
+			end
+			if result == nil or result == true then
+				result = Enum.TeleportResult.Success
+			elseif result == false then
+				result = Enum.TeleportResult.Failure
+			end
+			assert(
+				typeof(result) == "EnumItem" and result.EnumType == Enum.TeleportResult,
+				"headless.teleport must give a boolean or an Enum.TeleportResult"
+			)
+			if result ~= Enum.TeleportResult.Success and type(message) ~= "string" then
+				message = "Teleport failed: " .. result.Name
+			end
+			return result, message
+		end
+		-- Retry options name the same destination, as TeleportInitFailed's do in Roblox.
+		local function retryOptions(options, key, code, group, value)
+			local retry = Instance.new("TeleportOptions")
+			data[retry] = value
+			if key == "ShouldReserveServer" then
+				retry.ReservedServerAccessCode = code
+			elseif key then
+				retry[key] = options[key]
+			elseif group then
+				retry.ServerInstanceId = group
+			elseif options and forced[options] then
+				forced[retry] = true
+			end
+			return retry
+		end
+		local function teleport(name, list, placeId, options, value, catch)
+			local key = route(options)
+			local private, code
+			if key == "ReservedServerId" or key == "VipServerId" then
+				private = options[key]
+			elseif key == "ReservedServerAccessCode" then
+				code = options[key]
+				codes[code] = codes[code] or newId()
+				private = codes[code]
+			elseif key == "ShouldReserveServer" then
+				code, private = newId(), newId()
+				codes[code] = private
+			end
+			local group = if #list > 1 and not key then newId() else nil
+			local decided = {}
+			for _, player in list do
+				if player.Parent == players then
+					table.insert(decided, { player, outcome(player, placeId, options, catch) })
+				end
+			end
+			for _, row in decided do
+				local player, result, message = row[1], row[2], row[3]
+				table.insert(headless.teleports, {
+					method = name,
+					player = player,
+					userId = player.UserId,
+					placeId = placeId,
+					teleportData = value,
+					options = options,
+					privateServerId = private,
+					result = result,
+					message = message,
+				})
+				changed(player, Enum.TeleportState.Started, placeId)
+				if result == Enum.TeleportResult.Success then
+					teleporting[player] = true
+					env.task.defer(function()
+						if player.Parent == players then
+							changed(player, Enum.TeleportState.InProgress, placeId)
+							headless.leave(player)
+						end
+						teleporting[player] = nil
+					end)
+				else
+					env.task.defer(function()
+						changed(player, Enum.TeleportState.Failed, placeId)
+						failed(player, result, message, placeId, retryOptions(options, key, code, group, value))
+					end)
+				end
+			end
+			if not private then
+				return nil
+			end
+			local out = Instance.new("TeleportAsyncResult")
+			out.PrivateServerId, out.ReservedServerAccessCode = private, code or ""
+			return out
+		end
+		method("TeleportService", "TeleportAsync", function(service, placeId, list, options)
+			if clientRoot(service) then
+				error("TeleportAsync called from Client", 2)
+			end
+			if type(placeId) ~= "number" or placeId < 0 then
+				error("Invalid placeId", 2)
+			end
+			if type(list) ~= "table" or #list == 0 then
+				error("Players empty", 2)
+			end
+			local unique, seen = {}, {}
+			for _, p in list do
+				if typeof(p) ~= "Instance" or not p:IsA("Player") then
+					error("List of players instances is incorrect", 2)
+				end
+				if not seen[p] then
+					seen[p] = true
+					table.insert(unique, p)
+				end
+			end
+			if #unique > 50 then
+				error("TeleportAsync cannot teleport more than 50 players at once", 2)
+			end
+			if options ~= nil and (typeof(options) ~= "Instance" or not options:IsA("TeleportOptions")) then
+				error("TeleportOptions not of correct type", 2)
+			end
+			if select(2, route(options)) > 1 then
+				error("Incompatible Parameters", 2)
+			end
+			env.task.wait()
+			return teleport("TeleportAsync", unique, placeId, options, if options then data[options] else nil)
+		end)
+		-- The legacy Teleport does not yield. A client teleports its own player.
+		method("TeleportService", "Teleport", function(service, placeId, player, value)
+			if type(placeId) ~= "number" or placeId < 0 then
+				error("Invalid placeId", 2)
+			end
+			local root = clientRoot(service)
+			if root then
+				local me = root:GetService("Players").LocalPlayer
+				if player ~= nil and player ~= me then
+					error("Teleport can only teleport the local player from a client", 2)
+				end
+				player = host.original(me)
+			elseif typeof(player) ~= "Instance" or not player:IsA("Player") then
+				error("Teleport needs a Player when called from the server", 2)
+			end
+			value = portable(value)
+			env.task.defer(teleport, "Teleport", { player }, placeId, nil, value, true)
+		end)
+	end
 	method("Workspace", "BulkMoveTo", function(_, parts, frames)
 		assert(#parts == #frames, "Different part and transform counts")
 		for i, part in parts do
