@@ -3589,6 +3589,48 @@ fn input_queries_report_held_keys_buttons_and_gamepads() {
 }
 
 #[test]
+fn text_bounds_size_offsets_and_font_families() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local TS = game:GetService("TextService")
+        local p = Instance.new("GetTextBoundsParams")
+        assert(p.Text == "" and p.Size == 20 and p.Width == 0 and p.RichText == false)
+        assert(p.Font.Family == "rbxasset://fonts/families/SourceSansPro.json" and p.Font.Weight == Enum.FontWeight.Regular)
+        p.Text = "Hello world!"
+        assert(p.Text == "Hello world!")
+        local b = TS:GetTextBoundsAsync(p)
+        assert(b == TS:GetTextSize("Hello world!", 20, Enum.Font.SourceSans, Vector2.new(1e6, 1e6)), tostring(b))
+        p.Width = 50
+        local wrapped = TS:GetTextBoundsAsync(p)
+        assert(wrapped.X == 50 and wrapped.Y > 20, tostring(wrapped))
+        p.Width, p.RichText, p.Text = 0, true, "<b>Hi</b> &amp;"
+        assert(TS:GetTextBoundsAsync(p) == TS:GetTextSize("Hi &", 20, Enum.Font.SourceSans, Vector2.new(1e6, 1e6)))
+        assert(select(2, pcall(TS.GetTextBoundsAsync, TS)) == "Argument 1 missing or nil")
+        assert(TS:GetTextSizeOffsetAsync(20, p.Font) == 0)
+        headless.textSizeOffset = 4
+        assert(TS:GetTextSizeOffsetAsync(20, p.Font) == 4)
+        local ok, e = pcall(TS.GetFamilyInfoAsync, TS, "rbxasset://fonts/families/Arimo.json")
+        assert(not ok and e == "Request asset was not found", e)
+        headless.fontFamilies = { ["rbxasset://fonts/families/Arimo.json"] = { Name = "Arimo", Faces = {
+        	{ Name = "Regular" }, { Name = "Bold", Weight = Enum.FontWeight.Bold },
+        } } }
+        local t = os.clock()
+        local info = TS:GetFamilyInfoAsync("rbxasset://fonts/families/Arimo.json")
+        assert(os.clock() > t)
+        assert(info.Name == "Arimo" and #info.Faces == 2 and info.Faces[2].Weight == Enum.FontWeight.Bold and info.Faces[1].Style == Enum.FontStyle.Normal)
+        t = os.clock()
+        TS:GetFamilyInfoAsync("rbxasset://fonts/families/Arimo.json")
+        assert(os.clock() == t)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_boxes_capture_and_release_focus_on_clients() {
     run(
         &[

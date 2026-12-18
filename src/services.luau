@@ -1020,6 +1020,14 @@ return function(host, env, heartbeat, signal)
 			return true
 		end
 	end
+	-- GetTextBoundsParams starts with Roblox's defaults.
+	local TEXT_PARAMS = {
+		Text = "",
+		Size = 20,
+		Width = 0,
+		Font = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+		RichText = false,
+	}
 	function host.default(obj, k)
 		if overrides[obj] and overrides[obj][k] ~= nil then
 			return overrides[obj][k]
@@ -1089,6 +1097,10 @@ return function(host, env, heartbeat, signal)
 		end
 		if device[k] ~= nil and obj.ClassName == "UserInputService" then
 			return device[k]
+		end
+		if TEXT_PARAMS[k] ~= nil and host.rawGet(obj, "ClassName") == "GetTextBoundsParams" then
+			local ok, v = pcall(host.rawGet, obj, k)
+			return if ok then v else TEXT_PARAMS[k]
 		end
 	end
 	method("PolicyService", "GetPolicyInfoForPlayerAsync", function(_, p)
@@ -1907,10 +1919,62 @@ return function(host, env, heartbeat, signal)
 	method("StarterGui", "GetCore", function(s, key)
 		return (ui[s] or {})[key]
 	end)
-	method("TextService", "GetTextSize", function(_, str, height, font, limit)
+	-- Text size is estimated: each character is 0.55 of the text size wide, and text
+	-- wraps at the width limit.
+	local function measure(str, height, width)
 		host.limit("estimatedText")
 		local w = (utf8.len(str) or #str) * height * 0.55
-		return Vector2.new(math.min(limit.X, w), math.max(1, math.ceil(w / math.max(1, limit.X))) * height)
+		return Vector2.new(math.min(width, w), math.max(1, math.ceil(w / math.max(1, width))) * height)
+	end
+	method("TextService", "GetTextSize", function(_, str, height, font, limit)
+		return measure(str, height, limit.X)
+	end)
+	-- A Width of 0 does not wrap, and rich text is measured without its tags.
+	local ENTITIES = { lt = "<", gt = ">", quot = '"', apos = "'", amp = "&" }
+	method("TextService", "GetTextBoundsAsync", function(_, params)
+		if params == nil then
+			error("Argument 1 missing or nil", 2)
+		elseif typeof(params) ~= "Instance" or params.ClassName ~= "GetTextBoundsParams" then
+			error(`Unable to cast {typeof(params)} to GetTextBoundsParams`, 2)
+		end
+		local text = params.Text
+		if params.RichText then
+			text = string.gsub(string.gsub(text, "<[^>]*>", ""), "&(%a+);", ENTITIES)
+		end
+		local width = if params.Width > 0 then params.Width else math.huge
+		return measure(text, params.Size, width)
+	end)
+	-- The offset for the player's PreferredTextSize, which is Medium (no offset) unless
+	-- a test sets headless.textSizeOffset.
+	method("TextService", "GetTextSizeOffsetAsync", function()
+		return headless.textSizeOffset or 0
+	end)
+	-- Font families come from headless.fontFamilies[assetId], a {Name, Faces} table
+	-- whose faces are {Name, Weight, Style}. The first lookup of a family yields one
+	-- frame; later ones return at once. A family without a fixture is not found.
+	local families = {}
+	method("TextService", "GetFamilyInfoAsync", function(_, id)
+		if type(id) ~= "string" then
+			error(`Unable to cast {typeof(id)} to ContentId`, 2)
+		end
+		local fixture = (headless.fontFamilies or {})[id]
+		if not families[id] then
+			env.task.wait()
+			if not fixture then
+				host.limit("missingFontFamily")
+				error("Request asset was not found", 2)
+			end
+			families[id] = true
+		end
+		local faces = {}
+		for _, face in fixture.Faces or {} do
+			table.insert(faces, {
+				Name = face.Name or "Regular",
+				Weight = face.Weight or Enum.FontWeight.Regular,
+				Style = face.Style or Enum.FontStyle.Normal,
+			})
+		end
+		return { Name = assert(fixture.Name, "headless.fontFamilies entries need a Name"), Faces = faces }
 	end)
 	-- Text filtering never reaches Roblox. Text passes through unless headless.filter
 	-- lists words to mask with one # per character, case-insensitively, or is a
