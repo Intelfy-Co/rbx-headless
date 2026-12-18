@@ -2974,6 +2974,67 @@ fn input_queries_report_held_keys_buttons_and_gamepads() {
 }
 
 #[test]
+fn text_boxes_capture_and_release_focus_on_clients() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        client([[
+            local input = game:GetService("UserInputService")
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            _G.log = {}
+            local function log(text) table.insert(_G.log, text) end
+            for _, name in { "a", "b" } do
+                local box = Instance.new("TextBox")
+                box.Name, box.Text, box.Parent = name, "typed " .. name, gui
+                box.Focused:Connect(function() log("focus " .. name) end)
+                box.FocusLost:Connect(function(enter, io) log(`lost {name} {enter} {io.UserInputType.Name}`) end)
+            end
+            gui.b.ClearTextOnFocus = false
+            input.TextBoxFocused:Connect(function(box) log("uis+" .. box.Name) end)
+            input.TextBoxFocusReleased:Connect(function(box) log("uis-" .. box.Name) end)
+            input.InputBegan:Connect(function(io, processed) log(`key {io.KeyCode.Name} {processed}`) end)
+            game:GetService("ContextActionService"):BindAction("jump", function() log("action") end, false, Enum.KeyCode.Space)
+            _G.gui = gui
+        ]])
+        assert(client([[
+            local input, gui = game:GetService("UserInputService"), _G.gui
+            assert(input:GetFocusedTextBox() == nil and not gui.a:IsFocused())
+            gui.a:CaptureFocus()
+            assert(gui.a:IsFocused() and input:GetFocusedTextBox() == gui.a and gui.a.Text == "")
+            gui.a:CaptureFocus()
+            gui.b:CaptureFocus()
+            assert(not gui.a:IsFocused() and gui.b:IsFocused() and gui.b.Text == "typed b")
+            gui.a:ReleaseFocus()
+            gui.b:ReleaseFocus(true)
+            assert(input:GetFocusedTextBox() == nil)
+            gui.a:CaptureFocus()
+            return true
+        ]]))
+        headless.key(p, Enum.KeyCode.Space, true)
+        headless.key(p, Enum.KeyCode.Return, true)
+        headless.key(p, Enum.KeyCode.Space, true)
+        local log = client([[return table.concat(_G.log, ", ")]])
+        assert(log == "focus a, uis+a, lost a false None, uis-a, focus b, uis+b, lost b true None, uis-b, "
+            .. "focus a, uis+a, key Space true, lost a true Keyboard, uis-a, key Return true, action, key Space true", log)
+        -- The server has no focus to give.
+        local box = Instance.new("TextBox")
+        box.Parent = workspace
+        box:CaptureFocus()
+        assert(not box:IsFocused())
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mobile_action_buttons_and_bound_action_info() {
     run(
         &[
