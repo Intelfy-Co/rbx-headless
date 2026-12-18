@@ -1964,9 +1964,275 @@ return function(host, env, world, heartbeat, signal)
 	end
 	method("Players", "CreateHumanoidModelFromDescription", makeAvatar)
 	method("Players", "CreateHumanoidModelFromDescriptionAsync", makeAvatar)
+
+	-- A HumanoidDescription keeps its emotes in EmotesDataInternal and
+	-- EquippedEmotesDataInternal and its layered accessories in AccessoryBlob, all
+	-- as JSON, so Clone copies them. Rigid accessories are the comma-separated
+	-- asset IDs of the accessory properties.
+	local RIGID = {
+		HatAccessory = Enum.AccessoryType.Hat,
+		HairAccessory = Enum.AccessoryType.Hair,
+		FaceAccessory = Enum.AccessoryType.Face,
+		NeckAccessory = Enum.AccessoryType.Neck,
+		ShouldersAccessory = Enum.AccessoryType.Shoulder,
+		FrontAccessory = Enum.AccessoryType.Front,
+		BackAccessory = Enum.AccessoryType.Back,
+		WaistAccessory = Enum.AccessoryType.Waist,
+	}
+	local function json(desc, key, default)
+		local ok, text = pcall(get, desc, key)
+		if not ok or text == "" then
+			return default
+		end
+		local decoded = host.decode(text)
+		return if type(decoded) == "table" then decoded else default
+	end
+	local function list(items)
+		local out = {}
+		for i, item in items do
+			out[i] = item
+		end
+		return out
+	end
+	local function emotesOf(desc)
+		local out = {}
+		for name, ids in json(desc, "EmotesDataInternal", {}) do
+			out[name] = list(ids)
+		end
+		return out
+	end
+	local function setEmotes(desc, emotes)
+		set(desc, "EmotesDataInternal", if next(emotes) then host.encode(emotes) else "")
+		send(desc, "EmotesChanged", emotesOf(desc))
+	end
+	method("HumanoidDescription", "GetEmotes", emotesOf)
+	method("HumanoidDescription", "SetEmotes", function(desc, emotes)
+		if type(emotes) ~= "table" then
+			error("Argument 1 missing or nil", 2)
+		end
+		local out = {}
+		for name, ids in emotes do
+			if type(name) ~= "string" or type(ids) ~= "table" then
+				error("Emotes must map names to arrays of asset IDs", 2)
+			end
+			out[name] = list(ids)
+		end
+		setEmotes(desc, out)
+	end)
+	method("HumanoidDescription", "AddEmote", function(desc, name, id)
+		if type(name) ~= "string" or type(id) ~= "number" then
+			error("AddEmote expects a name and an asset ID", 2)
+		end
+		local emotes = emotesOf(desc)
+		emotes[name] = emotes[name] or {}
+		if not table.find(emotes[name], id) then
+			table.insert(emotes[name], id)
+		end
+		setEmotes(desc, emotes)
+	end)
+	method("HumanoidDescription", "RemoveEmote", function(desc, name)
+		local emotes = emotesOf(desc)
+		if emotes[name] then
+			emotes[name] = nil
+			setEmotes(desc, emotes)
+		end
+	end)
+	method("HumanoidDescription", "GetEquippedEmotes", function(desc)
+		local out = {}
+		for _, item in json(desc, "EquippedEmotesDataInternal", {}) do
+			table.insert(out, { Slot = item.Slot, Name = item.Name })
+		end
+		return out
+	end)
+	-- Names alone take slots 1, 2, 3 and on in order.
+	method("HumanoidDescription", "SetEquippedEmotes", function(desc, list)
+		if type(list) ~= "table" then
+			error("Argument 1 missing or nil", 2)
+		end
+		local out = {}
+		for i, item in ipairs(list) do
+			if type(item) == "string" then
+				table.insert(out, { Slot = i, Name = item })
+			elseif type(item) == "table" and type(item.Name) == "string" and type(item.Slot) == "number" then
+				table.insert(out, { Slot = item.Slot, Name = item.Name })
+			else
+				error("Equipped emotes must be names or {Slot, Name} tables", 2)
+			end
+		end
+		set(desc, "EquippedEmotesDataInternal", if #out > 0 then host.encode(out) else "")
+		send(desc, "EquippedEmotesChanged", desc:GetEquippedEmotes())
+	end)
+	for _, key in { "EmotesChanged", "EquippedEmotesChanged" } do
+		host.property("HumanoidDescription", key, function(o)
+			return event(o, key)
+		end)
+	end
+	method("HumanoidDescription", "GetAccessories", function(desc, includeRigid)
+		local out = {}
+		for _, item in json(desc, "AccessoryBlob", {}) do
+			local ok, kind = pcall(function()
+				return Enum.AccessoryType[item.AccessoryType]
+			end)
+			table.insert(out, {
+				AccessoryType = if ok then kind else Enum.AccessoryType.Unknown,
+				AssetId = item.AssetId,
+				IsLayered = true,
+				Order = item.Order,
+				Puffiness = item.Puffiness,
+			})
+		end
+		if includeRigid then
+			local props = {}
+			for prop in RIGID do
+				table.insert(props, prop)
+			end
+			table.sort(props)
+			for _, prop in props do
+				local ok, ids = pcall(get, desc, prop)
+				for id in (if ok then ids else ""):gmatch("%d+") do
+					table.insert(out, { AccessoryType = RIGID[prop], AssetId = tonumber(id), IsLayered = false })
+				end
+			end
+		end
+		return out
+	end)
+	-- With includeRigidAccessories, entries without an Order replace the rigid
+	-- accessory properties; the rest become the layered accessories.
+	method("HumanoidDescription", "SetAccessories", function(desc, list, includeRigid)
+		if type(list) ~= "table" then
+			error("Argument 1 missing or nil", 2)
+		end
+		local layered, rigid = {}, {}
+		for _, item in ipairs(list) do
+			local kind = item.AccessoryType
+			if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.AccessoryType or type(item.AssetId) ~= "number" then
+				error("Each accessory needs an AccessoryType and an AssetId", 2)
+			end
+			if includeRigid and item.Order == nil then
+				local prop
+				for name, k in RIGID do
+					if k == kind then
+						prop = name
+					end
+				end
+				if not prop then
+					error(`{kind.Name} is not a rigid accessory type`, 2)
+				end
+				rigid[prop] = rigid[prop] or {}
+				table.insert(rigid[prop], tostring(item.AssetId))
+			else
+				table.insert(layered, {
+					AccessoryType = kind.Name,
+					AssetId = item.AssetId,
+					Order = item.Order,
+					Puffiness = item.Puffiness,
+					IsLayered = true,
+				})
+			end
+		end
+		if includeRigid then
+			for prop in RIGID do
+				set(desc, prop, table.concat(rigid[prop] or {}, ","))
+			end
+		end
+		set(desc, "AccessoryBlob", host.encode(layered))
+	end)
+
+	-- Applying a description colors the rig's body parts and caches a copy as the
+	-- Humanoid's HumanoidDescription child. Assets are never loaded, so
+	-- accessories, clothing, faces, animations and scales stay in the description.
+	local LIMBS = {
+		HeadColor = { "Head" },
+		TorsoColor = { "UpperTorso", "LowerTorso", "Torso" },
+		LeftArmColor = { "LeftUpperArm", "LeftLowerArm", "LeftHand", "Left Arm" },
+		RightArmColor = { "RightUpperArm", "RightLowerArm", "RightHand", "Right Arm" },
+		LeftLegColor = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "Left Leg" },
+		RightLegColor = { "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" },
+	}
+	local function cacheDescription(h, desc)
+		for _, child in h:GetChildren() do
+			if child:IsA("HumanoidDescription") then
+				child:Destroy()
+			end
+		end
+		local copy = desc:Clone()
+		copy.Name = "HumanoidDescription"
+		copy.Parent = h
+		return copy
+	end
+	host.cacheDescription = cacheDescription
+	local function applyDescription(h, desc)
+		if typeof(desc) ~= "Instance" or not desc:IsA("HumanoidDescription") then
+			error(`invalid argument #1 (HumanoidDescription expected, got {typeof(desc)})`, 3)
+		end
+		local model = h.Parent
+		env.task.wait()
+		for key, names in LIMBS do
+			local ok, color = pcall(get, desc, key)
+			if ok and model then
+				for _, name in names do
+					local part = model:FindFirstChild(name)
+					if part and part:IsA("BasePart") then
+						part.Color = color
+					end
+				end
+			end
+		end
+		cacheDescription(h, desc)
+		send(h, "ApplyDescriptionFinished", desc)
+	end
+	method("Humanoid", "ApplyDescriptionAsync", function(h, desc)
+		applyDescription(h, desc)
+	end)
+	method("Humanoid", "ApplyDescriptionResetAsync", function(h, desc)
+		applyDescription(h, desc)
+	end)
+	host.property("Humanoid", "ApplyDescriptionFinished", function(o)
+		return event(o, "ApplyDescriptionFinished")
+	end)
+	method("Humanoid", "GetAppliedDescription", function(h)
+		local cached = h:FindFirstChildOfClass("HumanoidDescription")
+		return if cached then cached:Clone() else Instance.new("HumanoidDescription")
+	end)
+	-- Avatars come from headless.avatars[userId]: a HumanoidDescription, or a table of
+	-- its properties with optional Accessories, Emotes and EquippedEmotes lists.
+	-- Users without one get a blank description.
+	headless.avatarLookups = {}
+	method("Players", "GetHumanoidDescriptionFromUserIdAsync", function(_, userId)
+		if type(userId) ~= "number" or userId % 1 ~= 0 then
+			error(`invalid argument #1 to 'GetHumanoidDescriptionFromUserIdAsync' (number expected, got {typeof(userId)})`, 2)
+		end
+		table.insert(headless.avatarLookups, userId)
+		env.task.wait()
+		local fixture = (headless.avatars or {})[userId]
+		if typeof(fixture) == "Instance" and fixture:IsA("HumanoidDescription") then
+			return fixture:Clone()
+		end
+		local desc = Instance.new("HumanoidDescription")
+		if fixture == nil then
+			host.limit("missingAvatar")
+			return desc
+		end
+		for key, value in fixture do
+			if key == "Accessories" then
+				desc:SetAccessories(value, true)
+			elseif key == "Emotes" then
+				desc:SetEmotes(value)
+			elseif key == "EquippedEmotes" then
+				desc:SetEquippedEmotes(value)
+			else
+				desc[key] = value
+			end
+		end
+		return desc
+	end)
 	-- Tween state by Tween instance.
 	local tweens = {}
 	readExtra = function(o, k)
+		if (RIGID[k] or k == "AccessoryBlob") and o.ClassName == "HumanoidDescription" then
+			local ok, v = pcall(get, o, k)
+			return if ok then v elseif k == "AccessoryBlob" then "[]" else ""
+		end
 		local tween = tweens[o]
 		if tween and (k == "PlaybackState" or k == "Instance" or k == "TweenInfo") then
 			return if k == "PlaybackState" then tween.state elseif k == "Instance" then tween.obj else tween.info
@@ -2328,7 +2594,9 @@ return function(host, env, world, heartbeat, signal)
 			player.CharacterRemoving:fire(old)
 			old:Destroy()
 		end
-		local model = makeAvatar(nil, description or Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+		description = description or Instance.new("HumanoidDescription")
+		local model = makeAvatar(nil, description, Enum.HumanoidRigType.R15)
+		cacheDescription(model.Humanoid, description)
 		model.Name = player.Name
 		if host.playing then
 			local folder = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
