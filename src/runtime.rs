@@ -387,11 +387,18 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         .set_name("@agent")
         .eval()?;
     crate::random::install(lua, &host)?;
+    crate::datatypes::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
     host.set(
         "services",
         lua.load(include_str!("services.luau"))
             .set_name("@services")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "globals",
+        lua.load(include_str!("globals.luau"))
+            .set_name("@globals")
             .eval::<Function>()?,
     )?;
     host.set(

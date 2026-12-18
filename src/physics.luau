@@ -727,11 +727,15 @@ return function(host, env, world, heartbeat, signal)
 			end
 			for _, pt in waypoints do
 				pt.Action = if pt.jump then Enum.PathWaypointAction.Jump else Enum.PathWaypointAction.Walk
-				pt.Label = ""
+				pt.Label = if pt.jump then "Jump" else ""
 			end
 		end
 		function path:GetWaypoints()
-			return table.clone(waypoints)
+			local list = {}
+			for i, pt in waypoints do
+				list[i] = env.PathWaypoint.new(pt.Position, pt.Action, pt.Label)
+			end
+			return list
 		end
 		return path
 	end)

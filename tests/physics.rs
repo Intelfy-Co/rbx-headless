@@ -421,7 +421,7 @@ fn bridge_requires_revisiting_a_cell_on_another_floor() {
  plan(a,b,false,false)
  local steps=plan(a,b,true,true)
  local jumped=false
- for _,p in steps do if p.Action==Enum.PathWaypointAction.Jump then jumped=true end end
+ for _,p in steps do if p.Action==Enum.PathWaypointAction.Jump then assert(p.Label=="Jump") jumped=true elseif p.Label~="" then error(p.Label) end end
  assert(jumped)
  "#,
     );

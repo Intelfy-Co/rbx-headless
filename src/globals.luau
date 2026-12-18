@@ -1,0 +1,580 @@
+-- Roblox globals and datatypes that lune-roblox does not provide: DateTime,
+-- PathWaypoint, Instance.fromExisting, settings() and UserSettings().
+-- Behavior not in the API reference follows Roblox Studio's answers.
+return function(host, env, now)
+	local method = host.method
+	local headless = env.headless
+
+	-- level counts from the function that checks its argument, as in error().
+	local function argument(value, n, fname, expected, level)
+		error(`invalid argument #{n} to '{fname}' ({expected} expected, got {typeof(value)})`, level + 1)
+	end
+	local function number(value, n, fname, default, level)
+		if value == nil then
+			return default
+		end
+		return tonumber(value) or argument(value, n, fname, "number", level + 1)
+	end
+	local function truncate(x)
+		return (if x < 0 then math.ceil(x) else math.floor(x)) + 0
+	end
+
+	-- DateTime keeps whole milliseconds since the Unix epoch. Local time is UTC,
+	-- as on Roblox servers; a real client would use the player's time zone.
+	local MIN, MAX = -17987443200000, 253402300799999
+	local DAY = 86400000
+	local function civil(days)
+		local z = days + 719468
+		local era = z // 146097
+		local doe = z - era * 146097
+		local yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+		local doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+		local mp = (5 * doy + 2) // 153
+		local d = doy - (153 * mp + 2) // 5 + 1
+		local m = if mp < 10 then mp + 3 else mp - 9
+		return yoe + era * 400 + (if m <= 2 then 1 else 0), m, d
+	end
+	local function daysFrom(y, m, d)
+		y -= if m <= 2 then 1 else 0
+		local era = y // 400
+		local yoe = y - era * 400
+		local doy = (153 * ((m + 9) % 12) + 2) // 5 + d - 1
+		return era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468
+	end
+	local function monthDays(y, m)
+		if m == 2 then
+			return if (y % 4 == 0 and y % 100 ~= 0) or y % 400 == 0 then 29 else 28
+		end
+		return if m == 4 or m == 6 or m == 9 or m == 11 then 30 else 31
+	end
+	local function validDate(y, m, d)
+		return y >= 1400 and y <= 9999 and m >= 1 and m <= 12 and d >= 1 and d <= monthDays(y, m)
+	end
+	local function parts(ms)
+		local days = ms // DAY
+		local rest = ms - days * DAY
+		local y, m, d = civil(days)
+		return {
+			Year = y,
+			Month = m,
+			Day = d,
+			Hour = rest // 3600000,
+			Minute = rest // 60000 % 60,
+			Second = rest // 1000 % 60,
+			Millisecond = rest % 1000,
+		}, days
+	end
+
+	local MONTHS = {
+		"January",
+		"February",
+		"March",
+		"April",
+		"May",
+		"June",
+		"July",
+		"August",
+		"September",
+		"October",
+		"November",
+		"December",
+	}
+	local WEEKDAYS = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+	-- en-us forms of the composite tokens. Every locale formats as en-us.
+	local COMPOSITE = {
+		LT = "h:mm A",
+		LTS = "h:mm:ss A",
+		L = "MM/DD/YYYY",
+		l = "M/D/YYYY",
+		LL = "MMMM D, YYYY",
+		ll = "MMM D, YYYY",
+		LLL = "MMMM D, YYYY h:mm A",
+		lll = "MMM D, YYYY h:mm A",
+		LLLL = "dddd, MMMM D, YYYY h:mm A",
+		llll = "ddd, MMM D, YYYY h:mm A",
+	}
+	local TOKENS = {
+		"LLLL",
+		"llll",
+		"YYYY",
+		"MMMM",
+		"DDDD",
+		"dddd",
+		"LTS",
+		"LLL",
+		"lll",
+		"MMM",
+		"DDD",
+		"ddd",
+		"SSS",
+		"LL",
+		"ll",
+		"LT",
+		"YY",
+		"MM",
+		"DD",
+		"dd",
+		"HH",
+		"hh",
+		"mm",
+		"ss",
+		"SS",
+		"L",
+		"l",
+		"M",
+		"D",
+		"d",
+		"H",
+		"h",
+		"m",
+		"s",
+		"S",
+		"A",
+		"a",
+	}
+	local function pad(n, width)
+		return string.format("%0" .. width .. "d", n)
+	end
+	local function format(ms, pattern)
+		local t, days = parts(ms)
+		local hour12 = if t.Hour % 12 == 0 then 12 else t.Hour % 12
+		local weekday = (days + 4) % 7
+		local yearDay = days - daysFrom(t.Year, 1, 1) + 1
+		local values = {
+			YYYY = tostring(t.Year),
+			YY = pad(t.Year % 100, 2),
+			MMMM = MONTHS[t.Month],
+			MMM = MONTHS[t.Month]:sub(1, 3),
+			MM = pad(t.Month, 2),
+			M = tostring(t.Month),
+			DDDD = pad(yearDay, 3),
+			DDD = tostring(yearDay),
+			DD = pad(t.Day, 2),
+			D = tostring(t.Day),
+			dddd = WEEKDAYS[weekday + 1],
+			ddd = WEEKDAYS[weekday + 1]:sub(1, 3),
+			dd = WEEKDAYS[weekday + 1]:sub(1, 2),
+			d = tostring(weekday),
+			HH = pad(t.Hour, 2),
+			H = tostring(t.Hour),
+			hh = pad(hour12, 2),
+			h = tostring(hour12),
+			mm = pad(t.Minute, 2),
+			m = tostring(t.Minute),
+			ss = pad(t.Second, 2),
+			s = tostring(t.Second),
+			SSS = pad(t.Millisecond, 3),
+			SS = pad(t.Millisecond // 10, 2),
+			S = tostring(t.Millisecond // 100),
+			A = if t.Hour < 12 then "AM" else "PM",
+			a = if t.Hour < 12 then "am" else "pm",
+		}
+		local function expand(text)
+			local out, i = {}, 1
+			while i <= #text do
+				local c = text:sub(i, i)
+				local close = c == "[" and text:find("]", i + 1, true)
+				if close then
+					table.insert(out, text:sub(i + 1, close - 1))
+					i = close + 1
+				else
+					local token
+					for _, candidate in TOKENS do
+						if text:sub(i, i + #candidate - 1) == candidate then
+							token = candidate
+							break
+						end
+					end
+					if token then
+						table.insert(out, if COMPOSITE[token] then expand(COMPOSITE[token]) else values[token])
+						i += #token
+					else
+						table.insert(out, c)
+						i += 1
+					end
+				end
+			end
+			return table.concat(out)
+		end
+		return expand(pattern)
+	end
+
+	local makeDate, getDate
+	local function fromMillis(ms, kind)
+		if not (ms >= MIN and ms <= MAX) then
+			if kind == "timestamp" then
+				error(
+					"Error interpreting timestamp as a precise point in time. Fields out of range. UnixTimestamp should be between -17987443200 and 253402300799.",
+					3
+				)
+			end
+			error(
+				"Error interpreting timestampMillis as a precise point in time. Fields out of range. UnixTimestampMillis should be between -17987443200000 and 253402300799999.",
+				3
+			)
+		end
+		return makeDate({ ms = ms })
+	end
+	local function fromFields(fname, ...)
+		local args = table.pack(...)
+		local defaults = { 1970, 1, 1, 0, 0, 0, 0 }
+		local f = {}
+		for i = 1, 7 do
+			f[i] = number(args[i], i, fname, defaults[i], 3) // 1
+		end
+		local ms = (daysFrom(f[1], f[2], f[3]) * DAY) + f[4] * 3600000 + f[5] * 60000 + f[6] * 1000 + f[7]
+		if not validDate(f[1], f[2], f[3]) or not (ms >= MIN and ms <= MAX) then
+			error(
+				"Error interpreting year, month, day, hour, minute, second as a precise point in time. Fields out of range.",
+				3
+			)
+		end
+		return makeDate({ ms = ms })
+	end
+	-- ISO 8601 in UTC, with optional seconds, fraction and offset. A date alone is midnight.
+	local function parseIso(text)
+		if type(text) ~= "string" then
+			return nil
+		end
+		local y, m, d, rest = text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)(.*)$")
+		if not y then
+			return nil
+		end
+		y, m, d = tonumber(y), tonumber(m), tonumber(d)
+		if not validDate(y, m, d) then
+			return nil
+		end
+		local ms = daysFrom(y, m, d) * DAY
+		if rest == "" then
+			return ms
+		end
+		local h, mi, tail = rest:match("^[Tt ](%d%d):(%d%d)(.*)$")
+		if not h then
+			return nil
+		end
+		local s, fraction = 0, 0
+		local sec, after = tail:match("^:(%d%d)(.*)$")
+		if sec then
+			s, tail = tonumber(sec), after
+			local digits, after2 = tail:match("^[.,](%d+)(.*)$")
+			if digits then
+				fraction, tail = tonumber((digits .. "00"):sub(1, 3)), after2
+			end
+		end
+		h, mi = tonumber(h), tonumber(mi)
+		if h > 23 or mi > 59 or s > 59 then
+			return nil
+		end
+		ms += h * 3600000 + mi * 60000 + s * 1000 + fraction
+		if tail == "" or tail == "Z" or tail == "z" then
+			return ms
+		end
+		local sign, oh, om = tail:match("^([+-])(%d%d):?(%d%d)$")
+		if not sign then
+			return nil
+		end
+		local offset = (tonumber(oh) * 60 + tonumber(om)) * 60000
+		return if sign == "+" then ms - offset else ms + offset
+	end
+
+	local dateMethods = {}
+	local function own(value)
+		local s = getDate(value)
+		if not s then
+			error("Argument 1 missing or nil", 3)
+		end
+		return s
+	end
+	function dateMethods.ToUniversalTime(value)
+		return (parts(own(value).ms))
+	end
+	dateMethods.ToLocalTime = dateMethods.ToUniversalTime
+	function dateMethods.ToIsoDate(value)
+		local t = parts(own(value).ms)
+		return string.format("%04d-%02d-%02dT%02d:%02d:%02dZ", t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second)
+	end
+	function dateMethods.FormatUniversalTime(value, pattern, locale)
+		local s = own(value)
+		if type(pattern) ~= "string" then
+			argument(pattern, 2, "FormatUniversalTime", "string", 2)
+		end
+		if type(locale) ~= "string" then
+			argument(locale, 3, "FormatUniversalTime", "string", 2)
+		end
+		return format(s.ms, pattern)
+	end
+	dateMethods.FormatLocalTime = dateMethods.FormatUniversalTime
+	local function dateIndex(s, key)
+		if key == "UnixTimestampMillis" then
+			return s.ms
+		elseif key == "UnixTimestamp" then
+			return truncate(s.ms / 1000)
+		end
+		return dateMethods[key] or error(`{key} is not a valid member of DateTime`, 0)
+	end
+	makeDate, getDate = host.datatype("DateTime", {
+		index = dateIndex,
+		eq = function(a, b)
+			return a.ms == b.ms
+		end,
+		tostring = function(s)
+			return string.format("%d", s.ms)
+		end,
+	})
+	env.DateTime = table.freeze({
+		now = function()
+			return fromMillis(now() * 1000 // 1)
+		end,
+		fromUnixTimestamp = function(seconds)
+			local x = truncate(number(seconds, 1, "fromUnixTimestamp", 0, 2))
+			return fromMillis(x * 1000, "timestamp")
+		end,
+		fromUnixTimestampMillis = function(ms)
+			return fromMillis(truncate(number(ms, 1, "fromUnixTimestampMillis", 0, 2)))
+		end,
+		fromUniversalTime = function(...)
+			return fromFields("fromUniversalTime", ...)
+		end,
+		fromLocalTime = function(...)
+			return fromFields("fromLocalTime", ...)
+		end,
+		fromIsoDate = function(text)
+			local ms = parseIso(text)
+			return if ms and ms >= MIN and ms <= MAX then makeDate({ ms = ms }) else nil
+		end,
+	})
+
+	local function waypointIndex(s, key)
+		if key == "Position" or key == "Action" or key == "Label" then
+			return s[key]
+		end
+		error(`{key} is not a valid member of PathWaypoint`, 0)
+	end
+	local makeWaypoint, getWaypoint = host.datatype("PathWaypoint", {
+		index = waypointIndex,
+		eq = function(a, b)
+			return a.Position == b.Position and a.Action == b.Action and a.Label == b.Label
+		end,
+		tostring = function(s)
+			local p = s.Position
+			return `\{{p.X}, {p.Y}, {p.Z}}, {s.Action.Name}, {s.Label}`
+		end,
+	})
+	env.PathWaypoint = table.freeze({
+		new = function(position, action, label)
+			if position ~= nil and typeof(position) ~= "Vector3" then
+				argument(position, 1, "new", "Vector3", 2)
+			end
+			if action ~= nil and (typeof(action) ~= "EnumItem" or action.EnumType ~= Enum.PathWaypointAction) then
+				error("PathWaypoint.new second argument must be PathWaypointAction", 2)
+			end
+			if label ~= nil and type(label) ~= "string" and type(label) ~= "number" then
+				argument(label, 3, "new", "string", 2)
+			end
+			return makeWaypoint({
+				Position = position or Vector3.zero,
+				Action = action or Enum.PathWaypointAction.Walk,
+				Label = if label == nil then "" else tostring(label),
+			})
+		end,
+	})
+
+	-- Member lookups and writes run in Luau, so their errors reach pcall as plain
+	-- text, as Roblox's do.
+	local function luauMembers(name, sample, get, index)
+		host.wrapIndex(sample, function()
+			return function(value, key)
+				return index(get(value), key)
+			end
+		end)
+		host.wrapIndex(sample, function()
+			return function(_, key)
+				error(`{key} member of {name} is read-only and cannot be assigned to`, 0)
+			end
+		end, "__newindex")
+	end
+	luauMembers("DateTime", makeDate({ ms = 0 }), getDate, dateIndex)
+	luauMembers("PathWaypoint", env.PathWaypoint.new(), getWaypoint, waypointIndex)
+
+	-- A copy of the instance's class, name and properties, attributes and tags
+	-- included, without its children and even when it is not Archivable. The source
+	-- is not touched, and references keep pointing where the source's do.
+	local function fromExisting(existing)
+		if typeof(existing) ~= "Instance" then
+			argument(existing, 1, "fromExisting", "Instance", 2)
+		end
+		if existing == game or existing.Parent == game then
+			error(`Unable to create an Instance of type "{existing.ClassName}"`, 2)
+		end
+		return host.copyInstance(existing)
+	end
+	env.Instance = table.freeze(setmetatable({ fromExisting = fromExisting }, { __index = Instance }))
+
+	-- settings() and UserSettings() return one GlobalSettings and one UserSettings per
+	-- server or client, with the child names Roblox uses. UserGameSettings starts at
+	-- Roblox's defaults. No fast flags or user features exist unless a test lists them
+	-- in headless.fastFlags or headless.userFeatures.
+	local providers = {}
+	local function provide(root, services)
+		providers[root] = services
+		for class, name in services do
+			local child = Instance.new(class)
+			child.Name = name
+			child.Parent = root
+		end
+		return root
+	end
+	local function lookup(root, class)
+		local name = providers[root] and providers[root][class]
+		return name and root:FindFirstChild(name)
+	end
+	-- As ServiceProvider documents: GetService returns nil for a class that exists
+	-- but is not a service, and both methods raise for a name that is no service.
+	-- A service these providers do not hold raises from GetService and is nil from
+	-- FindService.
+	local serviceMethods = {
+		GetService = function(root, class)
+			local found = lookup(root, class)
+			if found then
+				return found
+			end
+			local exists, service = host.classInfo(tostring(class))
+			if exists and not service then
+				return nil
+			end
+			error(`'{class}' is not a valid Service name`, 2)
+		end,
+		FindService = function(root, class)
+			local found = lookup(root, class)
+			if found then
+				return found
+			end
+			local _, service = host.classInfo(tostring(class))
+			if not service then
+				error(`'{class}' is not a valid Service name`, 2)
+			end
+			return nil
+		end,
+	}
+	host.wrapIndex(game, function(index)
+		return function(o, key)
+			if (key == "GetService" or key == "FindService") and providers[o] then
+				return serviceMethods[key]
+			end
+			return index(o, key)
+		end
+	end)
+	method("GlobalSettings", "GetFFlag", function(_, name)
+		local value = headless.fastFlags and headless.fastFlags[name]
+		if value == nil then
+			error(`Flag {name} referenced from Lua isn't defined in C++ code`, 2)
+		end
+		return value == true or value == "true" or value == "True"
+	end)
+	method("GlobalSettings", "GetFVariable", function(_, name)
+		local value = headless.fastFlags and headless.fastFlags[name]
+		if value == nil then
+			error(`Flag {name} referenced from Lua isn't defined in C++ code`, 2)
+		end
+		return tostring(value)
+	end)
+	method("UserSettings", "IsUserFeatureEnabled", function(_, name)
+		local value = headless.userFeatures and headless.userFeatures[name]
+		if type(name) ~= "string" or name:sub(1, 4) ~= "User" or value == nil then
+			error(`Flag {name} does not exist`, 2)
+		end
+		return value == true
+	end)
+
+	local DEFAULTS = {
+		ComputerCameraMovementMode = Enum.ComputerCameraMovementMode.Default,
+		ComputerMovementMode = Enum.ComputerMovementMode.Default,
+		ControlMode = Enum.ControlMode.Classic,
+		GamepadCameraSensitivity = 1,
+		MouseSensitivity = 1,
+		RCCProfilerRecordFrameRate = 1,
+		RCCProfilerRecordTimeFrame = 1,
+		RotationType = Enum.RotationType.MovementRelative,
+		SavedQualityLevel = Enum.SavedQualitySetting.Automatic,
+		TouchCameraMovementMode = Enum.TouchCameraMovementMode.Default,
+		TouchMovementMode = Enum.TouchMovementMode.Default,
+		VignetteEnabled = true,
+		VRSmoothRotationEnabled = false,
+	}
+	local onboarded, clientSide = {}, {}
+	local function reset(gameSettings)
+		for key, value in DEFAULTS do
+			gameSettings[key] = value
+		end
+	end
+	method("UserSettings", "Reset", function(root)
+		if clientSide[root] then
+			error("Reset cannot restore UserGameSettings from a LocalScript", 2)
+		end
+		reset(root:FindFirstChild("GameSettings"))
+	end)
+	local function onboarding(id)
+		if id ~= "DynamicThumbstick" then
+			error(`{tostring(id)} is not a valid onboarding ID`, 3)
+		end
+	end
+	method("UserGameSettings", "GetOnboardingCompleted", function(s, id)
+		onboarding(id)
+		return onboarded[s] ~= nil and onboarded[s][id] == true
+	end)
+	method("UserGameSettings", "SetOnboardingCompleted", function(s, id)
+		onboarding(id)
+		onboarded[s] = onboarded[s] or {}
+		onboarded[s][id] = true
+	end)
+	method("UserGameSettings", "GetCameraYInvertValue", function()
+		return 1
+	end)
+	method("UserGameSettings", "InFullScreen", function()
+		return false
+	end)
+	method("UserGameSettings", "InStudioMode", function()
+		return headless.studio == true
+	end)
+	-- These toggle options in the Roblox menu, which a headless player never opens.
+	method("UserGameSettings", "SetCameraYInvertVisible", function() end)
+	method("UserGameSettings", "SetGamepadCameraSensitivityVisible", function() end)
+	for _, name in { "FullscreenChanged", "StudioModeChanged" } do
+		host.property("UserGameSettings", name, function(o)
+			return host.event(o, name)
+		end)
+	end
+
+	-- Returns settings and UserSettings for one server or client.
+	function host.settingsGlobals(client)
+		local global, user
+		local function settings()
+			if not global then
+				global = Instance.new("GlobalSettings")
+				global.Name = "Global Settings"
+				provide(global, {
+					GameSettings = "Game Options",
+					LuaSettings = "Lua",
+					DebugSettings = "Diagnostics",
+					PhysicsSettings = "Physics",
+					NetworkSettings = "Network",
+					RenderSettings = "Rendering",
+					TaskScheduler = "Task Scheduler",
+				})
+			end
+			return global
+		end
+		local function userSettings()
+			if not user then
+				user = Instance.new("UserSettings")
+				user.Name = "GlobalBasicSettings"
+				clientSide[user] = client or nil
+				provide(user, { UserGameSettings = "GameSettings" })
+				reset(user.GameSettings)
+			end
+			return user
+		end
+		return settings, userSettings
+	end
+	env.settings, env.UserSettings = host.settingsGlobals(false)
+end
