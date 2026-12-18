@@ -1635,6 +1635,35 @@ return function(host, env, heartbeat, signal)
 			return s and s.showing
 		end
 	end
+	-- The top bar's transparency, kept per client PlayerGui. Roblox raises an error
+	-- for GetTopbarTransparency on the server; SetTopbarTransparency does the same here.
+	do
+		local topbar = {}
+		local function clientOnly(gui, name)
+			local root = gui:FindFirstAncestorOfClass("DataModel")
+			if not root or root == game then
+				error(name .. " can only be called from a LocalScript", 3)
+			end
+		end
+		property("PlayerGui", "TopbarTransparencyChangedSignal", function(gui)
+			return host.event(gui, "TopbarTransparencyChangedSignal")
+		end)
+		method("PlayerGui", "GetTopbarTransparency", function(gui)
+			clientOnly(gui, "GetTopbarTransparency")
+			return topbar[gui] or 0.5
+		end)
+		method("PlayerGui", "SetTopbarTransparency", function(gui, transparency)
+			clientOnly(gui, "SetTopbarTransparency")
+			if type(transparency) ~= "number" then
+				error(`Unable to cast {typeof(transparency)} to float`, 2)
+			end
+			local value = math.clamp(transparency, 0, 1)
+			if value ~= (topbar[gui] or 0.5) then
+				topbar[gui] = value
+				host.event(gui, "TopbarTransparencyChangedSignal"):fire(value)
+			end
+		end)
+	end
 	local core = {}
 	method("StarterGui", "SetCoreGuiEnabled", function(s, key, value)
 		core[s] = core[s] or {}
