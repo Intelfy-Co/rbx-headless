@@ -763,6 +763,86 @@ fn models_move_up_past_obstructions_translate_and_break_joints() {
     );
 }
 #[test]
+fn explosions_hit_parts_break_joints_and_kill_unprotected_characters() {
+    test(
+        r#"
+ local p = game.Players:GetPlayers()[1]
+ p:LoadCharacter()
+ local character = p.Character
+ character:PivotTo(CFrame.new(0, 3, 0))
+ local function block(name, pos)
+     local part = Instance.new("Part")
+     part.Name, part.Size, part.Position, part.Anchored, part.Parent = name, Vector3.new(2, 2, 2), pos, true, workspace
+     return part
+ end
+ local near, far, out = block("Near", Vector3.new(0, 3, 6)), block("Far", Vector3.new(0, 3, 12)), block("Out", Vector3.new(0, 3, 40))
+ local function weld(a, b)
+     local w = Instance.new("WeldConstraint")
+     w.Part0, w.Part1, w.Parent = a, b, a
+     return w
+ end
+ local w1, w2, w3 = weld(near, far), weld(far, out), weld(out, block("Other", Vector3.new(0, 3, 50)))
+ local rope = Instance.new("RopeConstraint")
+ rope.Parent = near
+ -- It goes off at the next resumption point, so Hit can be connected after parenting.
+ local e = Instance.new("Explosion")
+ e.BlastRadius, e.DestroyJointRadiusPercent = 10, 0.5
+ local hits = {}
+ e.Parent = workspace
+ e.Position = Vector3.new(0, 3, 8)
+ e.Hit:Connect(function(part, distance) table.insert(hits, part.Name .. " " .. math.round(distance)) end)
+ assert(#hits == 0)
+ task.wait()
+ assert(hits[1] == "Near 2" and hits[2] == "Far 4" and #hits == 18, table.concat(hits, ","))
+ assert(w1.Parent == nil and w2.Parent == nil and w3.Parent == out and rope.Parent == near)
+ assert(character.Humanoid.Health == 100 and e.Parent == workspace)
+ task.wait(2.1)
+ assert(e.Parent == nil, "it leaves the tree without being destroyed")
+ -- Within the destroy radius the neck breaks, unless a ForceField protects the model.
+ local function blast(at, pressure)
+     character:PivotTo(CFrame.new(0, 3, 0))
+     local b = Instance.new("Explosion")
+     b.Position, b.BlastRadius = at, 6
+     b.BlastPressure = pressure or b.BlastPressure
+     local n = 0
+     b.Hit:Connect(function() n += 1 end)
+     b.Parent = workspace
+     task.wait()
+     return n
+ end
+ local shield = Instance.new("ForceField")
+ shield.Parent = character
+ assert(blast(Vector3.new(0, 3, 0)) > 0 and character.Humanoid.Health == 100)
+ shield:Destroy()
+ assert(blast(Vector3.new(0, 3, 0), 0) > 0 and character.Humanoid.Health == 100, "no pressure, no damage")
+ blast(Vector3.new(0, 3, 0))
+ assert(character.Humanoid.Health == 0)
+ -- Outside a Workspace nothing is hit; a client's own explosion hits its copies only.
+ local stored = Instance.new("Explosion")
+ local storedHits = 0
+ stored.Hit:Connect(function() storedHits += 1 end)
+ stored.Position, stored.Parent = Vector3.new(0, 3, 40), game:GetService("ReplicatedStorage")
+ task.wait()
+ assert(storedHits == 0)
+ headless.sync()
+ local got = headless.client(p, [[
+     local e = Instance.new("Explosion")
+     e.Position, e.BlastRadius = Vector3.new(0, 3, 45), 6
+     local names = {}
+     e.Hit:Connect(function(part) table.insert(names, part.Name) end)
+     e.Parent = workspace
+     task.wait()
+     return table.concat(names, ",")
+ ]])
+ assert(got == "Out,Other", got)
+ assert(w3.Parent == out, "a client explosion breaks nothing on the server")
+ task.wait(2)
+ assert(stored.Parent == nil)
+ "#,
+    );
+}
+
+#[test]
 fn joints_connected_parts_surfaces_and_resize() {
     test(
         r#"

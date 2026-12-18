@@ -876,6 +876,9 @@ return function(host, env, world, heartbeat, signal)
 		if v and signals[v] and signals[v].ChildAdded then
 			signals[v].ChildAdded:fire(o)
 		end
+		if host.setOff and get(o, "ClassName") == "Explosion" then
+			host.setOff(o)
+		end
 		if active then
 			if isPart(o) then
 				mark(o)
@@ -1732,6 +1735,100 @@ return function(host, env, world, heartbeat, signal)
 	method("Instance", "FindFirstDescendant", function()
 		error("FindFirstDescendant is not enabled", 2)
 	end)
+	-- An Explosion goes off at the next resumption point after it enters a DataModel,
+	-- and leaves the tree 2 seconds later without being destroyed. In a Workspace it
+	-- fires Hit for every part its BlastRadius reaches, even partly, nearest first,
+	-- with the distance to the part's center. A server explosion with BlastPressure
+	-- above 0 breaks the joints and WeldConstraints of parts within its
+	-- DestroyJointRadiusPercent of the radius, but not constraints. That breaks the
+	-- neck, so a Humanoid that requires it dies when its Head or torso is in range.
+	-- A ForceField in an ancestor model protects its parts. Parts are not pushed and
+	-- terrain keeps its cells.
+	local armed = {}
+	host.property("Explosion", "Hit", function(o)
+		return event(o, "Hit")
+	end)
+	local function reach(p, at)
+		local cf, half = p.CFrame, p.Size / 2
+		local l = cf:PointToObjectSpace(at)
+		local nearest = Vector3.new(math.clamp(l.X, -half.X, half.X), math.clamp(l.Y, -half.Y, half.Y), math.clamp(l.Z, -half.Z, half.Z))
+		return (l - nearest).Magnitude
+	end
+	local function shielded(p)
+		local node = p.Parent
+		while node do
+			if node:IsA("Model") and node:FindFirstChildOfClass("ForceField") then
+				return true
+			end
+			node = node.Parent
+		end
+		return false
+	end
+	local function explode(e, ws, server)
+		local at = e.Position
+		local radius = math.clamp(e.BlastRadius, 0, 100)
+		local breaking = radius * math.clamp(e.DestroyJointRadiusPercent, 0, 1)
+		local hits, broken = {}, {}
+		for _, p in ws:GetDescendants() do
+			if isPart(p) and not p:IsA("Terrain") then
+				local gap = reach(p, at)
+				if gap <= radius then
+					table.insert(hits, { part = p, distance = (p.Position - at).Magnitude })
+					if server and e.BlastPressure > 0 and breaking > 0 and gap <= breaking and not shielded(p) then
+						broken[p] = true
+					end
+				end
+			end
+		end
+		table.sort(hits, function(a, b)
+			return a.distance < b.distance
+		end)
+		local hit = event(e, "Hit")
+		for _, h in hits do
+			hit:fire(h.part, h.distance)
+		end
+		if not next(broken) then
+			return
+		end
+		for _, o in ws:GetDescendants() do
+			if (o:IsA("JointInstance") or o:IsA("WeldConstraint")) and (broken[o.Part0] or broken[o.Part1]) then
+				o:Destroy()
+			end
+		end
+		for p in broken do
+			local model = p.Parent
+			local h = model and model:FindFirstChildOfClass("Humanoid")
+			local neck = p.Name == "Head" or p.Name == "UpperTorso" or p.Name == "Torso"
+			if neck and h and h.RequiresNeck and h.Health > 0 then
+				h.Health = 0
+			end
+		end
+	end
+	function host.setOff(e)
+		local root = e:FindFirstAncestorOfClass("DataModel")
+		local current = armed[e]
+		if not root or (current and current.root == root) then
+			armed[e] = if root then current else nil
+			return
+		end
+		local token = { root = root }
+		armed[e] = token
+		env.task.defer(function()
+			if armed[e] ~= token then
+				return
+			end
+			local ws = e:FindFirstAncestorOfClass("Workspace")
+			if ws then
+				explode(e, ws, root == game)
+			end
+			env.task.delay(2, function()
+				if armed[e] == token then
+					armed[e] = nil
+					e.Parent = nil
+				end
+			end)
+		end)
+	end
 	method("BasePart", "SetNetworkOwner", function(o, owner)
 		owners[o] = owner
 	end)
