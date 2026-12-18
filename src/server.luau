@@ -1,6 +1,6 @@
 local host, scheduler, setupStores, setupClients, agent = ...
 local method, property = host.method, host.property
-local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke = scheduler()
+local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke, phases = scheduler()
 local workspace = game:GetService("Workspace")
 local players = game:GetService("Players")
 local headless = { seed = host.seed, messages = {} }
@@ -371,12 +371,133 @@ local function compile(src, name, script, path, isTest, context)
 	return host.compile(src, name, env)
 end
 setmetatable(shared, { __index = base })
+
+-- Parallel Luau. The scripts of one Actor share a script context of their own, as
+-- they share a Luau VM in Roblox: their own module cache, _G and shared, and a task
+-- library whose desynchronize and synchronize switch the running thread's phase.
+-- The context is that of the closest Actor, on the server or one client.
+local actorKey, actorContexts = {}, {}
+function host.actorContext(actor, base)
+	local ctx = actorContexts[actor]
+	if not ctx then
+		local actorTask = table.clone(task)
+		actorTask.desynchronize, actorTask.synchronize = phases.desynchronize, phases.synchronize
+		local globals = setmetatable(
+			{ task = actorTask, _G = {}, shared = {}, [actorKey] = actor },
+			{ __index = base.globals }
+		)
+		ctx = { cache = {}, loading = {}, globals = globals, controls = base.controls }
+		actorContexts[actor] = ctx
+	end
+	return ctx
+end
+-- The Actor whose context a function was compiled in, or nil.
+local function actorOf(fn)
+	local ok, env = pcall(getfenv, fn)
+	return if ok and type(env) == "table" then env[actorKey] else nil
+end
+function phases.inActor(fn)
+	return actorOf(fn) ~= nil
+end
+host.inParallel = phases.inParallel
+method("Instance", "GetActor", function(o)
+	local node = o
+	while node do
+		if node:IsA("Actor") then
+			return node
+		end
+		node = node.Parent
+	end
+	return nil
+end)
+-- Messages go to the callbacks bound when they arrive, a moment after SendMessage.
+-- Tables are copied, as between VMs; instances, SharedTables and other values are not.
+local topics = {}
+local function topic(actor, name)
+	topics[actor] = topics[actor] or {}
+	topics[actor][name] = topics[actor][name] or signal()
+	return topics[actor][name]
+end
+local function bind(parallel)
+	return function(actor, name, fn)
+		if type(name) ~= "string" then
+			error(`Unable to cast {typeof(name)} to string`, 2)
+		elseif type(fn) ~= "function" then
+			error(`Unable to cast {typeof(fn)} to function`, 2)
+		end
+		local mine = actorOf(fn)
+		if not mine or not (mine == actor or mine:IsDescendantOf(actor)) then
+			error("Only scripts that are descendants of an Actor can bind to its messages", 2)
+		end
+		return topic(actor, name):Connect(if parallel
+			then function(...)
+				phases.desynchronize()
+				fn(...)
+			end
+			else fn)
+	end
+end
+method("Actor", "BindToMessage", bind(false))
+method("Actor", "BindToMessageParallel", bind(true))
+local function copyMessage(v, seen)
+	if type(v) == "function" or type(v) == "thread" then
+		error(`{type(v)} values cannot be sent to an Actor`, 0)
+	elseif type(v) ~= "table" then
+		return v
+	elseif seen[v] then
+		return seen[v]
+	end
+	local t = {}
+	seen[v] = t
+	for k, x in v do
+		t[copyMessage(k, seen)] = copyMessage(x, seen)
+	end
+	return t
+end
+method("Actor", "SendMessage", function(actor, name, ...)
+	if type(name) ~= "string" then
+		error(`Unable to cast {typeof(name)} to string`, 2)
+	end
+	local args = table.pack(...)
+	local ok, err = pcall(function()
+		for i = 1, args.n do
+			args[i] = copyMessage(args[i], {})
+		end
+	end)
+	if not ok then
+		error(err, 2)
+	end
+	task.defer(function()
+		topic(actor, name):fire(table.unpack(args, 1, args.n))
+	end)
+end)
+-- One registry of named SharedTables for each DataModel.
+local registries = {}
+method("SharedTableRegistry", "GetSharedTable", function(registry, name)
+	if type(name) ~= "string" then
+		error(`Unable to cast {typeof(name)} to string`, 2)
+	end
+	registries[registry] = registries[registry] or {}
+	registries[registry][name] = registries[registry][name] or shared.SharedTable.new()
+	return registries[registry][name]
+end)
+method("SharedTableRegistry", "SetSharedTable", function(registry, name, st)
+	if type(name) ~= "string" then
+		error(`Unable to cast {typeof(name)} to string`, 2)
+	elseif st ~= nil and not host.sharedTable(st) then
+		error(`Unable to cast {typeof(st)} to SharedTable`, 2)
+	end
+	registries[registry] = registries[registry] or {}
+	registries[registry][name] = st
+end)
 setupClients(host, headless, compile, shared, task, testTask, within, signal, eventProperty, callbackProperty)
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")
 	started[script] = true
-	return task.spawn(compile(script.Source, script:GetFullName(), script))
+	local actor = script:GetActor()
+	local context = if actor then host.actorContext(actor, server) else nil
+	return task.spawn(compile(script.Source, script:GetFullName(), script, nil, false, context))
 end
 
 function headless.boot()

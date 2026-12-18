@@ -53,6 +53,135 @@ fn parallel_workers_have_private_state_and_stable_reports() {
 }
 
 #[test]
+fn parallel_luau_runs_actors_phases_messages_and_shared_tables() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local sss = game:GetService("ServerScriptService")
+        local registry = game:GetService("SharedTableRegistry")
+        local out = registry:GetSharedTable("out")
+        assert(registry:GetSharedTable("out") == out)
+        local module = Instance.new("ModuleScript")
+        module.Source = "local n = 0 return { bump = function() n += 1 return n end }"
+        module.Parent = game:GetService("ReplicatedStorage")
+        assert(require(module).bump() == 1)
+        _G.flag = true
+        local actor = Instance.new("Actor")
+        local folder = Instance.new("Folder")
+        folder.Parent = actor
+        actor.Parent = sss
+        assert(folder:GetActor() == actor and actor:GetActor() == actor and workspace:GetActor() == nil)
+        local ok, err = pcall(task.desynchronize)
+        assert(not ok and err:find("descendant of an Actor"), err)
+        assert(not pcall(function() actor:BindToMessage("hit", print) end))
+        assert(not pcall(function() workspace.ChildAdded:ConnectParallel(function() end) end))
+        local script = Instance.new("Script")
+        script.Source = [=[
+        	local out = game:GetService("SharedTableRegistry"):GetSharedTable("out")
+        	-- Modules, _G and shared belong to the Actor.
+        	out.bumped = require(game.ReplicatedStorage.ModuleScript).bump()
+        	out.sawFlag = _G.flag == true
+        	local actor = script:GetActor()
+        	actor:BindToMessage("hit", function(data, part)
+        		data.n += 1
+        		out.hits = data.n
+        		out.isPart = part == workspace.Target
+        		out.hitParallel = not pcall(function() workspace.Name = "Workspace" end)
+        	end)
+        	actor:BindToMessageParallel("compute", function(n)
+        		out.writeBlocked = not pcall(function() workspace.Name = "x" end)
+        		out.destroyBlocked = not pcall(function() workspace.Target:Destroy() end)
+        		local sum = 0
+        		for i = 1, n do
+        			sum += i
+        		end
+        		out.sum = sum
+        		task.synchronize()
+        		workspace:SetAttribute("sum", sum)
+        	end)
+        	workspace.ChildAdded:ConnectParallel(function(child)
+        		out.child = child.Name
+        		out.childWriteBlocked = not pcall(function() child.Name = "y" end)
+        	end)
+        	task.desynchronize()
+        	out.desyncWriteBlocked = not pcall(function() workspace:SetAttribute("x", 1) end)
+        	task.desynchronize()
+        	task.synchronize()
+        	workspace:SetAttribute("back", true)
+        ]=]
+        script.Parent = actor
+        local target = Instance.new("Part")
+        target.Name = "Target"
+        target.Parent = workspace
+        headless.start(script)
+        assert(out.bumped == 1 and out.sawFlag == false and _G.flag == true)
+        task.wait()
+        assert(out.desyncWriteBlocked and workspace:GetAttribute("back") == true)
+        local data = { n = 2 }
+        actor:SendMessage("hit", data, target)
+        assert(out.hits == nil, "messages arrive later")
+        task.wait()
+        assert(out.hits == 3 and data.n == 2 and out.isPart and not out.hitParallel)
+        ok, err = pcall(function() actor:SendMessage("hit", { f = print }) end)
+        assert(not ok and err:find("cannot be sent"), err)
+        actor:SendMessage("compute", 10)
+        task.wait()
+        assert(out.writeBlocked and out.destroyBlocked and out.sum == 55 and workspace:GetAttribute("sum") == 55 and target.Parent)
+        Instance.new("Folder").Parent = workspace
+        task.wait()
+        assert(out.child == "Folder" and out.childWriteBlocked)
+        registry:SetSharedTable("out", nil)
+        assert(registry:GetSharedTable("out") ~= out)
+        assert(not pcall(function() registry:SetSharedTable("x", {}) end))
+        -- A client's Actor scripts get a context of their own too.
+        local localActor = Instance.new("Actor")
+        local ls = Instance.new("LocalScript")
+        ls.Source = [=[
+        	local st = game:GetService("SharedTableRegistry"):GetSharedTable("c")
+        	st.n = require(game.ReplicatedStorage.ModuleScript).bump()
+        	st.actor = script:GetActor() ~= nil
+        ]=]
+        ls.Parent = localActor
+        localActor.Parent = game:GetService("ReplicatedStorage")
+        headless.sync()
+        local p = game.Players.Player1
+        headless.client(p, [=[require(game.ReplicatedStorage.ModuleScript).bump()]=])
+        headless.startClient(p, ls)
+        task.wait()
+        assert(headless.client(p, [=[local st = game:GetService("SharedTableRegistry"):GetSharedTable("c") return st.n == 1 and st.actor]=]))
+        -- SharedTable values follow Roblox's key, value and freezing rules.
+        local st = SharedTable.new({ "a", "b", "c", x = { y = 1 } })
+        assert(typeof(st) == "SharedTable" and st[1] == "a" and typeof(st.x) == "SharedTable" and st.x.y == 1)
+        local keys = {}
+        for k in st do
+        	table.insert(keys, tostring(k))
+        end
+        assert(table.concat(keys, ",") == "1,2,3,x" and SharedTable.size(st) == 4)
+        assert(not pcall(function() st[true] = 1 end) and not pcall(function() st.f = print end))
+        assert(not pcall(function() st[-1] = 1 end) and not pcall(SharedTable.new, { [true] = 1 }))
+        local frozen = SharedTable.cloneAndFreeze(st, true)
+        assert(SharedTable.isFrozen(frozen) and SharedTable.isFrozen(frozen.x) and not SharedTable.isFrozen(st))
+        assert(not pcall(function() frozen.z = 1 end) and not pcall(SharedTable.clear, frozen))
+        st.n = 1
+        assert(SharedTable.increment(st, "n", 2) == 1 and st.n == 3 and not pcall(SharedTable.increment, st, 1, 1))
+        SharedTable.update(st, "n", function(v) return v * 2 end)
+        assert(st.n == 6)
+        assert(st ~= SharedTable.clone(st) and SharedTable.clone(st).x == st.x and SharedTable.clone(st, true).x ~= st.x)
+        st[2] = nil
+        assert(SharedTable.size(st) == 4)
+        SharedTable.clear(st)
+        assert(SharedTable.size(st) == 0 and not pcall(SharedTable.size, {}))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn events_players_and_virtual_time() {
     run(
         &[

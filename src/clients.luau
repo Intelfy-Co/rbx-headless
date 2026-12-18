@@ -334,6 +334,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			Path2DControlPoint = shared.Path2DControlPoint,
 			SecurityCapabilities = shared.SecurityCapabilities,
 			CatalogSearchParams = shared.CatalogSearchParams,
+			SharedTable = shared.SharedTable,
 			Instance = shared.Instance,
 			Vector3 = shared.Vector3,
 			Vector2 = shared.Vector2,
@@ -437,7 +438,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				) and script:IsDescendantOf(c.game),
 				"Expected a replicated LocalScript"
 			)
-			return compile(script.Source, script:GetFullName(), script, nil, false, c)
+			local actor = script:GetActor()
+			return compile(script.Source, script:GetFullName(), script, nil, false, if actor then host.actorContext(actor, c) else c)
 		end
 		return compile(source, "client-" .. c.player.UserId, nil, nil, false, c)
 	end

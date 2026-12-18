@@ -75,6 +75,38 @@ return function()
 		cancelled[co] = true
 		coroutine.close(co)
 	end
+	-- Parallel Luau phases. A thread marked parallel runs desynchronized until it
+	-- synchronizes. Switching phase resumes the thread at the next resumption point
+	-- of the same frame. Only an Actor's task library may switch; see server.luau.
+	local parallel = setmetatable({}, { __mode = "k" })
+	local function switch(toParallel)
+		local co = coroutine.running()
+		if (parallel[co] == true) == toParallel then
+			return
+		end
+		parallel[co] = toParallel or nil
+		schedule(co, now, table.pack())
+		coroutine.yield()
+	end
+	local phases = {
+		desynchronize = function()
+			switch(true)
+		end,
+		synchronize = function()
+			switch(false)
+		end,
+		inParallel = function()
+			return parallel[coroutine.running()] == true
+		end,
+		inActor = function()
+			return false
+		end,
+	}
+	for _, name in { "desynchronize", "synchronize" } do
+		task[name] = function()
+			error(`task.{name} can only be called from a script that is a descendant of an Actor`, 2)
+		end
+	end
 	local function sleep(seconds)
 		local start = now
 		schedule(coroutine.running(), now + seconds, table.pack())
@@ -137,6 +169,17 @@ return function()
 				task.defer(drain)
 			end
 			return c
+		end
+		-- The callback runs desynchronized, as after task.desynchronize.
+		function event:ConnectParallel(fn)
+			assert(type(fn) == "function", "ConnectParallel expects a function")
+			if not phases.inActor(fn) then
+				error("Scripts that connect in parallel must be rooted under an Actor", 2)
+			end
+			return self:Connect(function(...)
+				switch(true)
+				fn(...)
+			end)
 		end
 		function event:Once(fn)
 			local c
@@ -239,5 +282,5 @@ return function()
 		return now
 	end, testTask, sleep, within, function(callback)
 		sample = callback
-	end, invoke
+	end, invoke, phases
 end

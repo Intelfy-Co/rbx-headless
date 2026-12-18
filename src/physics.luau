@@ -1057,7 +1057,17 @@ return function(host, env, world, heartbeat, signal)
 	local function readExtra(obj, k) end
 	local function writeExtra(obj, k, v) end
 	local tracked = { CFrame = true, Size = true, Shape = true, CanCollide = true, CanQuery = true }
+	-- Instance methods that change the tree cannot run in a parallel phase.
+	local unsafeInParallel = { Destroy = true, ClearAllChildren = true, SetAttribute = true, AddTag = true, RemoveTag = true, Clone = true }
+	local function inParallel()
+		return host.inParallel ~= nil and host.inParallel()
+	end
 	mt.__index = function(obj, k)
+		if unsafeInParallel[k] and inParallel() then
+			return function()
+				error(`Function Instance.{k} is not safe to call in parallel`, 2)
+			end
+		end
 		if k == "ClockTime" and obj.ClassName == "Lighting" then
 			local ok, value = pcall(get, obj, k)
 			if ok then
@@ -1134,6 +1144,9 @@ return function(host, env, world, heartbeat, signal)
 		return get(obj, k)
 	end
 	mt.__newindex = function(obj, k, v)
+		if inParallel() then
+			error(`Property {obj.ClassName}.{k} is not safe to write in parallel`, 2)
+		end
 		local old = removed[obj]
 		if old then
 			if k == "Parent" then
