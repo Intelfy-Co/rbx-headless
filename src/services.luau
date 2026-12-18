@@ -222,9 +222,6 @@ return function(host, env, heartbeat, signal)
 	method("BasePart", "PivotTo", function(p, cf)
 		p.CFrame = cf * p.PivotOffset:Inverse()
 	end)
-	method("Player", "IsFriendsWith", function(p, id)
-		return (headless.friends or {})[p.UserId .. ":" .. id] == true
-	end)
 	-- Groups come from headless.groups, keyed by group ID: Name, Description, Owner,
 	-- EmblemId, Roles ({Name, Rank, Id?}) and members, a map from user ID to a rank or
 	-- a list of ranks. An older headless.ranks["userId:groupId"] rank still works.
@@ -538,9 +535,190 @@ return function(host, env, heartbeat, signal)
 			end
 		end)
 	end
-	method("Players", "GetNameFromUserIdAsync", function(ps, id)
-		return assert(ps:GetPlayerByUserId(id), "Offline user unavailable").Name
+	-- Users are the players in the session and headless.users, keyed by user ID:
+	-- {Name, DisplayName}. Friendships come from headless.friends, a list
+	-- of friend IDs per user ID or an older ["userId:friendId"] = true entry, and
+	-- go both ways. Friends who are not users are left out, as Roblox leaves out
+	-- deleted accounts. Lookups yield one frame and append {method, value} to
+	-- headless.userLookups.
+	headless.userLookups = {}
+	local players = game:GetService("Players")
+	local function userId(value, n)
+		if value == nil then
+			error(`Argument {n} missing or nil`, 3)
+		end
+		local id = tonumber(value)
+		if id == nil then
+			error(`Unable to cast {typeof(value)} to User`, 3)
+		end
+		return id
+	end
+	local function lookup(name, value)
+		table.insert(headless.userLookups, { method = name, value = value })
+		env.task.wait()
+	end
+	local function user(id)
+		local p = players:GetPlayerByUserId(id)
+		if p then
+			return { Name = p.Name, DisplayName = p.DisplayName }
+		end
+		local fixture = (headless.users or {})[id]
+		if fixture then
+			local name = assert(fixture.Name, "headless.users entries need a Name")
+			return { Name = name, DisplayName = fixture.DisplayName or name }
+		end
+		return nil
+	end
+	local function friendIds(id)
+		local ids, seen = {}, {}
+		local function add(other)
+			other = tonumber(other)
+			if other and other ~= id and not seen[other] then
+				seen[other] = true
+				table.insert(ids, other)
+			end
+		end
+		for key, value in headless.friends or {} do
+			if type(key) == "string" and value == true then
+				local a, b = key:match("^(%d+):(%d+)$")
+				if tonumber(a) == id then
+					add(b)
+				elseif tonumber(b) == id then
+					add(a)
+				end
+			elseif type(value) == "table" then
+				if tonumber(key) == id then
+					for _, other in value do
+						add(other)
+					end
+				elseif table.find(value, id) or table.find(value, tostring(id)) then
+					add(key)
+				end
+			end
+		end
+		table.sort(ids)
+		return ids
+	end
+	method("Players", "GetNameFromUserIdAsync", function(_, value)
+		local id = userId(value, 1)
+		lookup("GetNameFromUserIdAsync", id)
+		local info = user(id)
+		if not info then
+			error("Players:GetNameFromUserIdAsync() failed: Unknown user", 2)
+		end
+		return info.Name
 	end)
+	method("Players", "GetUserIdFromNameAsync", function(_, name)
+		if name == nil then
+			error("Argument 1 missing or nil", 2)
+		end
+		name = tostring(name)
+		lookup("GetUserIdFromNameAsync", name)
+		local wanted = name:lower()
+		for _, p in players:GetPlayers() do
+			if p.Name:lower() == wanted then
+				return p.UserId
+			end
+		end
+		local ids = {}
+		for id in headless.users or {} do
+			table.insert(ids, id)
+		end
+		table.sort(ids)
+		for _, id in ids do
+			local info = user(id)
+			if info and info.Name:lower() == wanted then
+				return id
+			end
+		end
+		error("Players:GetUserIdFromNameAsync() failed: Unknown user", 2)
+	end)
+	local THUMBNAILS = { HeadShot = "AvatarHeadShot", AvatarBust = "AvatarBust", AvatarThumbnail = "Avatar" }
+	local function enumArg(value, enum, n, enumName)
+		if value == nil then
+			error(`Argument {n} missing or nil`, 3)
+		end
+		if typeof(value) == "EnumItem" and value.EnumType == enum then
+			return value
+		end
+		local ok, item = pcall(function()
+			return enum[value]
+		end)
+		if type(value) == "string" and ok and item then
+			return item
+		elseif type(value) == "number" then
+			for _, candidate in enum:GetEnumItems() do
+				if candidate.Value == value then
+					return candidate
+				end
+			end
+		end
+		error(`Unable to cast {typeof(value)} to {enumName}`, 3)
+	end
+	-- A user who does not exist gets Roblox's placeholder: user ID 0, not ready.
+	method("Players", "GetUserThumbnailAsync", function(_, value, kind, size)
+		local id = userId(value, 1)
+		kind = enumArg(kind, Enum.ThumbnailType, 2, "ThumbnailType")
+		size = enumArg(size, Enum.ThumbnailSize, 3, "ThumbnailSize")
+		lookup("GetUserThumbnailAsync", id)
+		local w, h = size.Name:match("^Size(%d+)x(%d+)$")
+		local known = user(id) ~= nil
+		local url = `rbxthumb://type={THUMBNAILS[kind.Name]}&id={if known then id else 0}&w={w}&h={h}`
+		return url, known
+	end)
+	-- FriendPages hold 50 friends a page, by user ID, as a snapshot of the call.
+	local friendPages = {}
+	method("Players", "GetFriendsAsync", function(_, value)
+		local id = userId(value, 1)
+		lookup("GetFriendsAsync", id)
+		if not user(id) then
+			error("FriendPages: Request Failed because HTTP 400", 2)
+		end
+		local entries = {}
+		for _, other in friendIds(id) do
+			local info = user(other)
+			if info then
+				table.insert(entries, {
+					Id = other,
+					Username = info.Name,
+					DisplayName = info.DisplayName,
+				})
+			end
+		end
+		local pages = Instance.new("FriendPages")
+		pages.IsFinished = #entries <= 50
+		friendPages[pages] = { entries = entries, first = 1 }
+		return pages
+	end)
+	method("FriendPages", "GetCurrentPage", function(pages)
+		local p, list = friendPages[pages] or { entries = {}, first = 1 }, {}
+		for i = p.first, math.min(p.first + 49, #p.entries) do
+			table.insert(list, table.clone(p.entries[i]))
+		end
+		return list
+	end)
+	method("FriendPages", "AdvanceToNextPageAsync", function(pages)
+		local p = friendPages[pages]
+		if not p or p.first + 50 > #p.entries then
+			error("No pages to advance to", 2)
+		end
+		env.task.wait()
+		p.first += 50
+		pages.IsFinished = p.first + 50 > #p.entries
+	end)
+	-- Roblox caches each answer per player and user ID, on each side.
+	local friendships = {}
+	local function isFriendsWith(p, value)
+		local id = userId(value, 1)
+		friendships[p] = friendships[p] or {}
+		if friendships[p][id] == nil then
+			lookup("IsFriendsWithAsync", id)
+			friendships[p][id] = table.find(friendIds(p.UserId), id) ~= nil
+		end
+		return friendships[p][id]
+	end
+	method("Player", "IsFriendsWithAsync", isFriendsWith)
+	method("Player", "IsFriendsWith", isFriendsWith)
 	method("Player", "DistanceFromCharacter", function(p, v)
 		return if p.Character then (p.Character:GetPivot().Position - v).Magnitude else 0
 	end)
