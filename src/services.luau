@@ -3287,6 +3287,65 @@ return function(host, env, heartbeat, signal)
 		end
 		return found
 	end)
+	-- ZoomToExtents keeps the camera's rotation and backs it away from the box's center
+	-- until a sphere around the box's world-aligned bounds fits the narrower field of
+	-- view, as Roblox does; the sphere's radius is at least half a stud. Focus moves to
+	-- the center.
+	method("Camera", "ZoomToExtents", function(cam, cf, size)
+		if typeof(cf) ~= "CFrame" then
+			error(`Unable to cast {typeof(cf)} to CoordinateFrame`, 2)
+		elseif typeof(size) ~= "Vector3" then
+			error(`Unable to cast {typeof(size)} to Vector3`, 2)
+		end
+		local h, r, u, l = size:Abs() / 2, cf.RightVector, cf.UpVector, cf.LookVector
+		local bounds = r:Abs() * h.X + u:Abs() * h.Y + l:Abs() * h.Z
+		local radius = math.max(bounds.Magnitude, 0.5)
+		local view = cam.ViewportSize
+		local vertical = math.rad(cam.FieldOfView) / 2
+		local horizontal = math.atan(math.tan(vertical) * view.X / math.max(view.Y, 1))
+		local distance = radius / math.sin(math.min(vertical, horizontal))
+		local rotation = cam.CFrame.Rotation
+		cam.CFrame = CFrame.new(cf.Position - rotation.LookVector * distance) * rotation
+		cam.Focus = CFrame.new(cf.Position)
+	end)
+	-- The deprecated Interpolate moves a Scriptable camera's position and Focus linearly
+	-- on the virtual clock, facing the Focus, then fires InterpolationFinished. A newer
+	-- call replaces the running one, which then never finishes.
+	local interpolations = {}
+	method("Camera", "Interpolate", function(cam, endPos, endFocus, duration)
+		if typeof(endPos) ~= "CFrame" or typeof(endFocus) ~= "CFrame" then
+			error("Unable to cast value to CoordinateFrame", 2)
+		elseif type(duration) ~= "number" then
+			error(`Unable to cast {typeof(duration)} to float`, 2)
+		elseif cam.CameraType ~= Enum.CameraType.Scriptable then
+			error("Interpolate can only be used if CameraType is Scriptable", 2)
+		end
+		local from, focus, start = cam.CFrame, cam.Focus, env.time()
+		local token = {}
+		interpolations[cam] = token
+		local connection
+		connection = heartbeat:Connect(function()
+			if interpolations[cam] ~= token then
+				connection:Disconnect()
+				return
+			end
+			local alpha = if duration > 0 then math.min(1, (env.time() - start) / duration) else 1
+			local position = from.Position:Lerp(endPos.Position, alpha)
+			local look = focus:Lerp(endFocus, alpha)
+			cam.Focus = look
+			cam.CFrame = if (look.Position - position).Magnitude > 1e-6
+				then CFrame.lookAt(position, look.Position)
+				else CFrame.new(position) * endPos.Rotation
+			if alpha >= 1 then
+				interpolations[cam] = nil
+				connection:Disconnect()
+				host.event(cam, "InterpolationFinished"):fire()
+			end
+		end)
+	end)
+	property("Camera", "InterpolationFinished", function(o)
+		return host.event(o, "InterpolationFinished")
+	end)
 	local seated = {}
 	for _, class in { "Seat", "VehicleSeat" } do
 		method(class, "Sit", function(seat, h)
