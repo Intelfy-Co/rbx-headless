@@ -1,5 +1,6 @@
 -- Roblox globals and datatypes that lune-roblox does not provide: DateTime,
--- PathWaypoint, Instance.fromExisting, settings() and UserSettings().
+-- PathWaypoint, Instance.fromExisting, settings() and UserSettings(), and the
+-- older spellings of datatype members.
 -- Behavior not in the API reference follows Roblox Studio's answers.
 return function(host, env, now)
 	local method = host.method
@@ -395,6 +396,79 @@ return function(host, env, now)
 	end
 	luauMembers("DateTime", makeDate({ ms = 0 }), getDate, dateIndex)
 	luauMembers("PathWaypoint", env.PathWaypoint.new(), getWaypoint, waypointIndex)
+
+	-- The older spellings Roblox keeps for datatype members, such as CFrame:inverse
+	-- and BrickColor.name, are the members of their current names.
+	local function aliases(sample, names)
+		host.wrapIndex(sample, function(index)
+			local get = if type(index) == "table" then function(_, key)
+				return index[key]
+			end else index
+			return function(value, key)
+				return get(value, names[key] or key)
+			end
+		end)
+	end
+	local lerp = { lerp = "Lerp" }
+	aliases(CFrame.new(), {
+		components = "GetComponents",
+		inverse = "Inverse",
+		lerp = "Lerp",
+		pointToObjectSpace = "PointToObjectSpace",
+		pointToWorldSpace = "PointToWorldSpace",
+		toAxisAngle = "ToAxisAngle",
+		toEulerAngles = "ToEulerAngles",
+		toEulerAnglesXYZ = "ToEulerAnglesXYZ",
+		toEulerAnglesYXZ = "ToEulerAnglesYXZ",
+		toObjectSpace = "ToObjectSpace",
+		toOrientation = "ToOrientation",
+		toWorldSpace = "ToWorldSpace",
+		vectorToObjectSpace = "VectorToObjectSpace",
+		vectorToWorldSpace = "VectorToWorldSpace",
+	})
+	aliases(Vector3.zero, { lerp = "Lerp", isClose = "FuzzyEq" })
+	aliases(Vector2.zero, lerp)
+	aliases(Color3.new(), lerp)
+	aliases(UDim2.new(), lerp)
+	aliases(BrickColor.new(1), { name = "Name", number = "Number" })
+	aliases(Vector2int16.new(), { x = "X", y = "Y" })
+	aliases(Vector3int16.new(), { x = "X", y = "Y", z = "Z" })
+
+	-- Vector3.max and min take one or more vectors, like the Max and Min methods.
+	local function extreme(kind, fname, methodName)
+		return function(first, ...)
+			if typeof(first) ~= kind then
+				argument(first, 1, fname, kind, 2)
+			end
+			return first[methodName](first, ...)
+		end
+	end
+	local function extend(global, members)
+		local copy = table.clone(global)
+		for key, value in members do
+			copy[key] = value
+		end
+		return table.freeze(copy)
+	end
+	env.Vector3 = extend(Vector3, {
+		FromAxis = Vector3.fromAxis,
+		FromNormalId = Vector3.fromNormalId,
+		max = extreme("Vector3", "max", "Max"),
+		min = extreme("Vector3", "min", "Min"),
+	})
+	env.Vector2 = extend(Vector2, {
+		max = extreme("Vector2", "max", "Max"),
+		min = extreme("Vector2", "min", "Min"),
+	})
+	env.Color3 = extend(Color3, {
+		toHSV = function(color)
+			if typeof(color) ~= "Color3" then
+				argument(color, 1, "toHSV", "Color3", 2)
+			end
+			return color:ToHSV()
+		end,
+	})
+	env.BrickColor = extend(BrickColor, { New = BrickColor.new, Random = BrickColor.random })
 
 	-- A copy of the instance's class, name and properties, attributes and tags
 	-- included, without its children and even when it is not Archivable. The source
