@@ -4584,6 +4584,121 @@ fn text_boxes_capture_and_release_focus_on_clients() {
 }
 
 #[test]
+fn proximity_prompts_hold_trigger_and_show_indicators_by_distance() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        client([[
+            _G.log = {}
+            local service = game:GetService("ProximityPromptService")
+            local function log(text) table.insert(_G.log, text) end
+            for _, key in { "PromptShown", "PromptHidden", "IndicatorShown", "IndicatorHidden", "PromptTriggered", "PromptTriggerEnded" } do
+                service[key]:Connect(function(prompt, arg)
+                    log(`{key} {prompt.Parent.Name}{if typeof(arg) == "EnumItem" then " " .. arg.Name else ""}`)
+                end)
+            end
+            workspace.ChildAdded:Connect(function(part)
+                local prompt = part:WaitForChild("ProximityPrompt")
+                prompt.IndicatorShown:Connect(function() log(part.Name .. " indicator") end)
+                prompt.Triggered:Connect(function(who) log(`{part.Name} triggered {who == game.Players.LocalPlayer}`) end)
+            end)
+        ]])
+        local function clientLog()
+            return client([[local s = table.concat(_G.log, ", ") table.clear(_G.log) return s]])
+        end
+        local log = {}
+        local function serverLog()
+            local s = table.concat(log, ", ")
+            table.clear(log)
+            return s
+        end
+        local root = p.Character:WaitForChild("HumanoidRootPart")
+        local base = p.Character:GetPivot().Position
+        local function at(offset, name, hold)
+            local part = Instance.new("Part")
+            part.Name, part.Anchored, part.CanCollide = name, true, false
+            part.Position = base + offset
+            local prompt = Instance.new("ProximityPrompt")
+            prompt.MaxActivationDistance, prompt.HoldDuration = 10, hold
+            prompt.Parent = part
+            for _, key in { "Triggered", "TriggerEnded", "PromptButtonHoldBegan", "PromptButtonHoldEnded" } do
+                prompt[key]:Connect(function(who)
+                    assert(who == p)
+                    table.insert(log, name .. " " .. key)
+                end)
+            end
+            part.Parent = workspace
+            return prompt
+        end
+        local service = game:GetService("ProximityPromptService")
+        service.PromptTriggerEnded:Connect(function(prompt, who)
+            assert(who == p)
+            table.insert(log, "ended " .. prompt.Parent.Name)
+        end)
+        service.PromptShown:Connect(function() table.insert(log, "server shown") end)
+        local near, far = at(Vector3.new(0, 0, 5), "Near", 0), at(Vector3.new(0, 0, 30), "Far", 1)
+        far.MaxIndicatorDistance = 40
+        task.wait(0.1)
+        local l = clientLog()
+        assert(l == "PromptShown Near Keyboard, Far indicator, IndicatorShown Far", l)
+        -- A press without a hold triggers at once and ends on release, on both sides.
+        headless.prompt(p, near)
+        l = serverLog()
+        assert(l == "Near Triggered, Near TriggerEnded, ended Near", l)
+        l = clientLog()
+        assert(l == "Near triggered true, PromptTriggered Near, PromptTriggerEnded Near", l)
+        local ok, err = pcall(headless.prompt, p, far)
+        assert(not ok and err:find("Out of range"), err)
+        -- Walking up to Far activates it; Near shares the E key and is farther, so it hides.
+        p.Character:PivotTo(p.Character:GetPivot() + Vector3.new(0, 0, 27))
+        task.wait(0.1)
+        l = clientLog()
+        assert(l == "PromptHidden Near, IndicatorHidden Far, PromptShown Far Keyboard", l)
+        -- A held prompt triggers after HoldDuration and ends when released.
+        headless.prompt(p, far, true)
+        task.wait(0.5)
+        assert(serverLog() == "Far PromptButtonHoldBegan")
+        task.wait(0.6)
+        assert(serverLog() == "Far Triggered")
+        headless.prompt(p, far, false)
+        l = serverLog()
+        assert(l == "Far PromptButtonHoldEnded, Far TriggerEnded, ended Far", l)
+        -- A custom prompt UI on the client holds through InputHoldBegin; releasing early triggers nothing.
+        client([[workspace.Far.ProximityPrompt:InputHoldBegin()]])
+        task.wait(0.5)
+        client([[workspace.Far.ProximityPrompt:InputHoldEnd()]])
+        assert(serverLog() == "Far PromptButtonHoldBegan, Far PromptButtonHoldEnded")
+        -- No player presses a prompt on the server.
+        far:InputHoldBegin()
+        task.wait(1.5)
+        assert(serverLog() == "")
+        -- AlwaysShow prompts show alongside the closest one.
+        near.Exclusivity = Enum.ProximityPromptExclusivity.AlwaysShow
+        near.MaxActivationDistance = 40
+        task.wait(0.1)
+        l = clientLog()
+        assert(l == "Far triggered true, PromptTriggered Far, PromptTriggerEnded Far, PromptShown Near Keyboard", l)
+        -- Hiding a held prompt releases it.
+        client([[workspace.Far.ProximityPrompt:InputHoldBegin()]])
+        client([[game:GetService("ProximityPromptService").Enabled = false]])
+        task.wait(0.1)
+        l = clientLog()
+        assert(l == "PromptHidden Far, PromptHidden Near", l)
+        l = serverLog()
+        assert(l == "Far PromptButtonHoldBegan, Far PromptButtonHoldEnded", l)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
     run(
         &[

@@ -61,7 +61,7 @@ If the project supplies no PlayerModule, a small local adapter supports GetContr
 - For custom fixtures, run a test with `--players 0` and a project, without `--play`. Set headless.http, headless.joinData, headless.assets or headless.policies in the test before calling `headless.play(2, false)`. Policies are keyed by user ID. Asset fixtures are cloneable containers keyed by asset ID. See [simulation](simulation.md).
 - To isolate a client failure, add `--server-only` to Play. The server still receives new players and characters. Use zero players for bot-only scripts. Report the narrower test scope.
 - For large maps lower the job count before raising `--heap-mib`. The default is 256 MiB of Luau heap per worker. Engine data and spatial indexes use separate native memory.
-- In an interactive session use [the MCP guide](mcp.md). `headless.key(player, Enum.KeyCode.E, true)` sends a synthetic key down and false releases it; mouse buttons and gamepads work the same way (see the [guide](guide.md)). `headless.prompt(player, prompt)` checks distance and fires a local interaction. These helpers do not drive the desktop.
+- In an interactive session use [the MCP guide](mcp.md). `headless.key(player, Enum.KeyCode.E, true)` sends a synthetic key down and false releases it; mouse buttons and gamepads work the same way (see the [guide](guide.md)). `headless.prompt(player, prompt)` checks distance, then presses and releases the prompt, holding it for its HoldDuration. These helpers do not drive the desktop.
 
 ## Compatibility boundary
 
