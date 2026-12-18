@@ -5067,6 +5067,95 @@ fn progression_and_journey_analytics_are_recorded_and_checked() {
 }
 
 #[test]
+fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        local desc = Instance.new("HumanoidDescription")
+        desc:SetEmotes({ Wave = { 507770239 }, Salute = { 3360689775 } })
+        local model = Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
+        model.Parent = workspace
+        local humanoid = model.Humanoid
+        humanoid:ApplyDescriptionAsync(desc)
+        -- Emotes play through the Animate script's PlayEmote hook.
+        assert(humanoid:PlayEmoteAsync("Wave") == false)
+        local animate = Instance.new("LocalScript")
+        animate.Name = "Animate"
+        animate.Parent = model
+        local hook = Instance.new("BindableFunction")
+        hook.Name = "PlayEmote"
+        hook.Parent = animate
+        local played
+        hook.OnInvoke = function(animation)
+            played = animation.AnimationId
+            return animation.Name == "Wave"
+        end
+        assert(humanoid:PlayEmoteAsync("Wave") == true and played == "rbxassetid://507770239")
+        assert(humanoid:PlayEmoteAsync("Salute") == false and played == "rbxassetid://3360689775")
+        local ok, err = pcall(humanoid.PlayEmoteAsync, humanoid, "Dance")
+        assert(not ok and err:find("Dance"), err)
+        -- Velocity relative to the floor it last stood on.
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size = true, Vector3.new(200, 1, 200)
+        floor.CFrame = model:GetPivot() * CFrame.new(0, -3.5, 0)
+        floor.AssemblyLinearVelocity = Vector3.new(0, 0, 4)
+        floor.Parent = workspace
+        task.wait(0.5)
+        local rel = humanoid:GetRelativeVelocityAtFloor()
+        assert((rel - (model.HumanoidRootPart.AssemblyLinearVelocity - Vector3.new(0, 0, 4))).Magnitude < 1e-4, tostring(rel))
+        -- Replacing a body part keeps its name, place and joints.
+        local hand = model.LeftHand
+        local weld = Instance.new("Weld")
+        weld.Part0, weld.Part1, weld.Parent = model.LeftLowerArm, hand, model.LeftLowerArm
+        local newHand = Instance.new("Part")
+        assert(humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.LeftHand, newHand))
+        assert(newHand.Name == "LeftHand" and newHand.Parent == model and hand.Parent == nil and weld.Part1 == newHand)
+        assert(newHand.CFrame == hand.CFrame)
+        assert(humanoid:GetBodyPartR15(newHand) == Enum.BodyPartR15.LeftHand)
+        assert(not humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.Unknown, Instance.new("Part")))
+        model.RightFoot:Destroy()
+        assert(not humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.RightFoot, Instance.new("Part")))
+        -- Rigs are built from matching RigAttachments, outward from the root.
+        local function attach(part, name)
+            local a = Instance.new("Attachment")
+            a.Name, a.Parent = name, part
+            return a
+        end
+        local rootAtt = attach(model.HumanoidRootPart, "RootRigAttachment")
+        local lowerRoot = attach(model.LowerTorso, "RootRigAttachment")
+        local waist0 = attach(model.LowerTorso, "WaistRigAttachment")
+        local waist1 = attach(model.UpperTorso, "WaistRigAttachment")
+        attach(model.UpperTorso, "NeckRigAttachment")
+        humanoid:BuildRigFromAttachments()
+        local root = model.LowerTorso:FindFirstChild("Root")
+        assert(root and root:IsA("AnimationConstraint") and root.Attachment0 == rootAtt and root.Attachment1 == lowerRoot and root.IsKinematic)
+        local waist = model.UpperTorso:FindFirstChild("Waist")
+        assert(waist and waist.Attachment0 == waist0 and waist.Attachment1 == waist1)
+        assert(not model.UpperTorso:FindFirstChild("Neck"))
+        humanoid:BuildRigFromAttachments()
+        assert(#model.LowerTorso:GetChildren() == 3, #model.LowerTorso:GetChildren())
+        -- Without an avatar collider, the normal Dead state decides collision.
+        assert(humanoid:GetCanCollideOnDeath(model.Head, true) == true)
+        assert(humanoid:GetCanCollideOnDeath(model.HumanoidRootPart, false) == false)
+        assert(not pcall(humanoid.GetCanCollideOnDeath, humanoid, nil, true))
+        -- StrafingNoPhysics is unused and reverts to RunningNoPhysics.
+        local strafed = false
+        humanoid.Strafing:Connect(function() strafed = true end)
+        humanoid:ChangeState(Enum.HumanoidStateType.StrafingNoPhysics)
+        assert(humanoid:GetState() == Enum.HumanoidStateType.RunningNoPhysics and not strafed)
+        model.HumanoidRootPart:Destroy()
+        assert(humanoid:GetRelativeVelocityAtFloor() == Vector3.zero)
+        assert(not pcall(humanoid.BuildRigFromAttachments, humanoid))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn character_accessories_limbs_moves_and_touches() {
     run(
         &[
