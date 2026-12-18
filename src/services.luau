@@ -875,6 +875,129 @@ return function(host, env, heartbeat, signal)
 	end
 	method("Player", "IsFriendsWithAsync", isFriendsWith)
 	method("Player", "IsFriendsWith", isFriendsWith)
+	-- Presence: friends in this server are online here; other friends are online
+	-- when headless.presence[userId] describes where, with any of LastLocation,
+	-- PlaceId, GameId, LocationType and LastOnline. Every player who joined this
+	-- session, and each user ID in headless.pastPlayers, has played the experience.
+	local played = {}
+	players.PlayerAdded:Connect(function(p)
+		played[p.UserId] = true
+	end)
+	local function friendPlayers(p)
+		local list, home = {}, p:FindFirstAncestorOfClass("DataModel") or game
+		local ids = friendIds((host.original(p) or p).UserId)
+		for _, other in home:GetService("Players"):GetPlayers() do
+			if other ~= p and table.find(ids, other.UserId) then
+				table.insert(list, other)
+			end
+		end
+		return list
+	end
+	local onlineCache = {}
+	method("Player", "GetFriendsOnlineAsync", function(p, maxFriends)
+		maxFriends = if maxFriends == nil then 200 else tonumber(maxFriends)
+		if maxFriends == nil then
+			error("Unable to cast value to int", 2)
+		end
+		local cached = onlineCache[p]
+		if not cached or env.time() - cached.at >= 30 then
+			lookup("GetFriendsOnlineAsync", p.UserId)
+			local here, list = {}, {}
+			for _, other in friendPlayers(p) do
+				here[other.UserId] = true
+			end
+			for _, id in friendIds((host.original(p) or p).UserId) do
+				local info, where = user(id), (headless.presence or {})[id]
+				if not info or not (here[id] or where) then
+					continue
+				end
+				local entry = {
+					VisitorId = id,
+					UserName = info.Name,
+					DisplayName = info.DisplayName,
+					IsOnline = true,
+					LastOnline = env.DateTime.now():ToIsoDate(),
+				}
+				if here[id] then
+					entry.LastLocation, entry.LocationType = game.Name, 4
+					entry.PlaceId, entry.GameId = game.PlaceId, game.JobId
+				else
+					for _, key in { "LastLocation", "PlaceId", "GameId", "LocationType", "LastOnline" } do
+						if where[key] ~= nil then
+							entry[key] = where[key]
+						end
+					end
+				end
+				table.insert(list, entry)
+			end
+			cached = { at = env.time(), list = list }
+			onlineCache[p] = cached
+		end
+		local out = {}
+		for i = 1, math.min(maxFriends, #cached.list) do
+			table.insert(out, table.clone(cached.list[i]))
+		end
+		return out
+	end)
+	method("Player", "GetFriendsInServerAsync", function(p)
+		lookup("GetFriendsInServerAsync", p.UserId)
+		return friendPlayers(p)
+	end)
+	method("Player", "GetFriendsWhoPlayedAsync", function(p)
+		lookup("GetFriendsWhoPlayedAsync", p.UserId)
+		local past = {}
+		for _, id in headless.pastPlayers or {} do
+			past[tonumber(id) or id] = true
+		end
+		local list = {}
+		for _, id in friendIds((host.original(p) or p).UserId) do
+			if played[id] or past[id] then
+				table.insert(list, id)
+			end
+		end
+		return list
+	end)
+	-- Invites never leave the worker. CanSendGameInviteAsync yields one frame and
+	-- follows headless.canInvite: nil allows any invite, or only to a friend when a
+	-- recipient is given; a boolean or function(player, recipientId) decides instead.
+	-- PromptGameInvite appends {player, options} to headless.invitePrompts, and the
+	-- prompt closes on the next resumption point, firing GameInvitePromptClosed on the
+	-- player's client with an empty recipient list.
+	headless.invitePrompts = {}
+	local function invitingPlayer(p)
+		if typeof(p) ~= "Instance" or not p:IsA("Player") then
+			error("Player argument must be a Player", 3)
+		end
+		return host.original(p) or p
+	end
+	method("SocialService", "CanSendGameInviteAsync", function(_, p, recipient)
+		local player = invitingPlayer(p)
+		local id = if recipient == nil then nil else userId(recipient, 2)
+		env.task.wait()
+		local rule = headless.canInvite
+		if type(rule) == "function" then
+			return rule(player, id) == true
+		elseif rule ~= nil then
+			return rule == true
+		end
+		return id == nil or table.find(friendIds(player.UserId), id) ~= nil
+	end)
+	method("SocialService", "PromptGameInvite", function(_, p, options)
+		local player = invitingPlayer(p)
+		if options ~= nil and (typeof(options) ~= "Instance" or options.ClassName ~= "ExperienceInviteOptions") then
+			error("Unable to cast value to ExperienceInviteOptions", 2)
+		end
+		table.insert(headless.invitePrompts, { player = player, options = options })
+		env.task.defer(function()
+			local copy = host.replicas(player)[1]
+			if copy and player.Parent == players then
+				host.event(copy.Parent.Parent:GetService("SocialService"), "GameInvitePromptClosed"):fire(copy, {})
+			end
+		end)
+	end)
+	property("SocialService", "GameInvitePromptClosed", function(o)
+		return host.event(o, "GameInvitePromptClosed")
+	end)
 	method("Player", "DistanceFromCharacter", function(p, v)
 		return if p.Character then (p.Character:GetPivot().Position - v).Magnitude else 0
 	end)
