@@ -276,6 +276,9 @@ function shared.warn(...)
 end
 host.physics(host, shared, workspace, heartbeat, signal)
 host.services(host, shared, heartbeat, signal)
+host.globals(host, shared, function()
+	return epoch + clock()
+end)
 shared.tick = function()
 	return epoch + clock()
 end

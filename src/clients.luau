@@ -316,7 +316,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			spawn = task.defer,
 			print = shared.print,
 			warn = shared.warn,
+			DateTime = shared.DateTime,
+			PathWaypoint = shared.PathWaypoint,
+			Instance = shared.Instance,
 		}
+		env.settings, env.UserSettings = host.settingsGlobals(true)
 		c.globals = setmetatable(env, { __index = getfenv(0) })
 		releaseEarly(c)
 		return c

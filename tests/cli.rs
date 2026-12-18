@@ -415,6 +415,127 @@ fn datamodel_place_properties_have_defaults() {
 }
 
 #[test]
+fn dates_and_missing_globals_follow_roblox() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local function fails(pattern, f, ...)
+            local ok, err = pcall(f, ...)
+            assert(not ok and tostring(err):find(pattern, 1, true), tostring(err))
+        end
+        local moment = DateTime.fromUnixTimestamp(1000000000)
+        assert(typeof(moment) == "DateTime" and tostring(moment) == "1000000000000")
+        assert(moment:ToIsoDate() == "2001-09-09T01:46:40Z")
+        assert(moment:FormatUniversalTime("LL", "en-us") == "September 9, 2001")
+        assert(moment:FormatUniversalTime("dddd [at] h:mm A", "en-us") == "Sunday at 1:46 AM")
+        local parts = moment:ToUniversalTime()
+        assert(parts.Year == 2001 and parts.Month == 9 and parts.Day == 9 and parts.Hour == 1)
+        assert(parts.Minute == 46 and parts.Second == 40 and parts.Millisecond == 0)
+        local exact = DateTime.fromUniversalTime(2020, 1, 2, 10, 30, 45, 500)
+        assert(exact.UnixTimestampMillis == 1577961045500 and exact.UnixTimestamp == 1577961045)
+        assert(exact == DateTime.fromUnixTimestampMillis(1577961045500) and exact ~= moment)
+        assert(DateTime.fromUniversalTime(2020, 1, 1, 0, 90).UnixTimestampMillis == 1577842200000)
+        assert(DateTime.fromLocalTime(2020, 1, 2, 10, 30):ToLocalTime().Hour == 10)
+        assert(DateTime.fromUnixTimestampMillis(-1).UnixTimestamp == 0)
+        assert(DateTime.fromUnixTimestampMillis(-1):ToIsoDate() == "1969-12-31T23:59:59Z")
+        assert(DateTime.fromUnixTimestamp(1.7).UnixTimestampMillis == 1000)
+        assert(DateTime.fromIsoDate("2020-01-02T10:30:45.123Z").UnixTimestampMillis == 1577961045123)
+        assert(DateTime.fromIsoDate("2020-01-02T10:30:45+01:00").UnixTimestampMillis == 1577957445000)
+        assert(DateTime.fromIsoDate("2020-01-02").UnixTimestampMillis == 1577923200000)
+        assert(DateTime.fromIsoDate("2020-02-30T10:30:45Z") == nil and DateTime.fromIsoDate() == nil)
+        assert(DateTime.now().UnixTimestamp == os.time())
+        local before = DateTime.now().UnixTimestampMillis
+        task.wait(2)
+        assert(DateTime.now().UnixTimestampMillis - before >= 2000)
+        fails("Fields out of range", DateTime.fromUniversalTime, 2021, 2, 29)
+        fails("UnixTimestamp should be between", DateTime.fromUnixTimestamp, 1e15)
+        fails("is read-only", function() moment.UnixTimestamp = 1 end)
+        fails("Foo is not a valid member of DateTime", function() return moment.Foo end)
+        local ok, err = pcall(function() return moment.Foo end)
+        assert(err == "Foo is not a valid member of DateTime", tostring(err))
+        ok, err = pcall(function() moment.UnixTimestamp = 1 end)
+        assert(err == "UnixTimestamp member of DateTime is read-only and cannot be assigned to", tostring(err))
+        fails("Fields out of range", DateTime.fromUnixTimestampMillis, 0 / 0)
+        fails("Fields out of range", DateTime.fromUniversalTime, 2020, 1, 1, 0 / 0)
+        fails("attempt to compare", function() return moment < exact end)
+        fails("invalid argument #3", function() return moment:FormatUniversalTime("LL") end)
+
+        local jump = PathWaypoint.new(Vector3.new(0, 5, 0), Enum.PathWaypointAction.Jump, "Ledge")
+        assert(typeof(jump) == "PathWaypoint" and jump.Position == Vector3.new(0, 5, 0))
+        assert(jump.Action == Enum.PathWaypointAction.Jump and jump.Label == "Ledge")
+        local walk = PathWaypoint.new()
+        assert(walk.Action == Enum.PathWaypointAction.Walk and walk.Label == "" and walk == PathWaypoint.new())
+        fails("must be PathWaypointAction", PathWaypoint.new, Vector3.zero, Enum.KeyCode.A)
+        ok, err = pcall(function() return walk.Foo end)
+        assert(err == "Foo is not a valid member of PathWaypoint", tostring(err))
+
+        local source = Instance.new("Part")
+        source.Name, source.Archivable = "Source", false
+        source:SetAttribute("Hp", 5)
+        Instance.new("Folder").Parent = source
+        local copy = Instance.fromExisting(source)
+        assert(copy.ClassName == "Part" and copy.Name == "Source" and not copy.Archivable)
+        assert(copy:GetAttribute("Hp") == 5 and #copy:GetChildren() == 0 and #source:GetChildren() == 1)
+        fails("Unable to create an Instance", Instance.fromExisting, workspace)
+        local holder = Instance.new("ObjectValue")
+        local inner = Instance.new("Folder")
+        inner.Parent = holder
+        holder.Value = inner
+        local changes = 0
+        holder.Changed:Connect(function() changes += 1 end)
+        local twin = Instance.fromExisting(holder)
+        task.wait()
+        assert(twin.Value == inner and #twin:GetChildren() == 0 and changes == 0 and holder.Archivable)
+
+        local gameSettings = UserSettings():GetService("UserGameSettings")
+        assert(gameSettings == UserSettings().GameSettings and UserSettings().Name == "GlobalBasicSettings")
+        assert(gameSettings.RotationType == Enum.RotationType.MovementRelative and gameSettings.MouseSensitivity == 1)
+        gameSettings.RotationType = Enum.RotationType.CameraRelative
+        UserSettings():Reset()
+        assert(gameSettings.RotationType == Enum.RotationType.MovementRelative)
+        assert(gameSettings:InStudioMode() and gameSettings:GetCameraYInvertValue() == 1)
+        assert(not gameSettings:GetOnboardingCompleted("DynamicThumbstick"))
+        gameSettings:SetOnboardingCompleted("DynamicThumbstick")
+        assert(gameSettings:GetOnboardingCompleted("DynamicThumbstick"))
+        fails("not a valid onboarding ID", gameSettings.SetOnboardingCompleted, gameSettings, "Other")
+        fails("not a valid onboarding ID", gameSettings.GetOnboardingCompleted, gameSettings, "Other")
+        fails("Flag UserFoo does not exist", function() return UserSettings():IsUserFeatureEnabled("UserFoo") end)
+        headless.userFeatures = { UserFoo = true }
+        assert(UserSettings():IsUserFeatureEnabled("UserFoo"))
+        assert(settings().Rendering.ClassName == "RenderSettings")
+        assert(settings():GetService("NetworkSettings") == settings().Network)
+        assert(UserSettings():FindService("Workspace") == nil)
+        fails("'Workspace' is not a valid Service name", function() return settings():GetService("Workspace") end)
+        assert(settings():GetService("Part") == nil)
+        fails("'Bogus' is not a valid Service name", function() return settings():FindService("Bogus") end)
+        fails("'Bogus' is not a valid Service name", function() return UserSettings():GetService("Bogus") end)
+        fails("isn't defined in C++ code", function() return settings():GetFFlag("Missing") end)
+        headless.fastFlags = { Enabled = true, Count = 3 }
+        assert(settings():GetFFlag("Enabled") and settings():GetFVariable("Count") == "3")
+        assert(game:GetService("Workspace") == workspace)
+
+        local p = game:GetService("Players").Player1
+        headless.client(p, [[
+            local mine = UserSettings():GetService("UserGameSettings")
+            assert(mine.RotationType == Enum.RotationType.MovementRelative)
+            mine.RotationType = Enum.RotationType.CameraRelative
+            assert(not pcall(function() UserSettings():Reset() end))
+            assert(DateTime.fromIsoDate("2001-09-09T01:46:40Z").UnixTimestamp == 1000000000)
+            assert(PathWaypoint.new().Label == "" and Instance.fromExisting(Instance.new("Folder")))
+            assert(settings().Physics.ClassName == "PhysicsSettings")
+        ]])
+        assert(gameSettings.RotationType == Enum.RotationType.MovementRelative)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn remote_events_wait_for_a_listener() {
     run(
         &[
