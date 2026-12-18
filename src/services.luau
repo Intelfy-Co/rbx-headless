@@ -462,6 +462,146 @@ return function(host, env, heartbeat, signal)
 			end
 		end)
 	end)
+	-- Bans live in headless.banHistory[userId], a list of history items in
+	-- BanHistoryPages form that a test can seed. A user is banned while the
+	-- latest item for the universe (PlaceId -1) or this place is a ban that has
+	-- not run out. Banned players leave on the next resumption point and
+	-- headless.join refuses them.
+	headless.banHistory = {}
+	do
+		local function banningEnabled(players, name)
+			if players.Parent ~= game then
+				error(name .. " can only be called from the server", 3)
+			end
+			if not players.BanningEnabled then
+				error(name .. " requires Players.BanningEnabled", 3)
+			end
+		end
+		local function ids(config, name)
+			if type(config) ~= "table" then
+				error(`{name} expects a config table`, 3)
+			end
+			local list = config.UserIds
+			if type(list) ~= "table" or #list == 0 or #list > 50 then
+				error(`{name}: UserIds must be an array of 1 to 50 user IDs`, 3)
+			end
+			for _, id in list do
+				if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 then
+					error(`{name}: {tostring(id)} is not a valid user ID`, 3)
+				end
+			end
+			if config.ApplyToUniverse ~= nil and type(config.ApplyToUniverse) ~= "boolean" then
+				error(`{name}: ApplyToUniverse must be a boolean`, 3)
+			end
+			return list
+		end
+		local function startOf(item)
+			local ok, date = pcall(env.DateTime.fromIsoDate, item.StartTime or "")
+			return if ok and date then date.UnixTimestampMillis / 1000 else 0
+		end
+		local function banned(userId)
+			local now = env.DateTime.now().UnixTimestampMillis / 1000
+			local latest = {}
+			for _, item in headless.banHistory[userId] or {} do
+				if item.PlaceId == -1 or item.PlaceId == game.PlaceId then
+					latest[item.PlaceId] = item
+				end
+			end
+			for _, item in latest do
+				if item.Ban and (item.Duration == -1 or startOf(item) + item.Duration > now) then
+					return item
+				end
+			end
+			return nil
+		end
+		host.refused = banned
+		local function record(userId, item)
+			headless.banHistory[userId] = headless.banHistory[userId] or {}
+			item.StartTime = env.DateTime.now():ToIsoDate()
+			table.insert(headless.banHistory[userId], item)
+		end
+		method("Players", "BanAsync", function(players, config)
+			banningEnabled(players, "BanAsync")
+			local list = ids(config, "BanAsync")
+			local duration = config.Duration
+			if type(duration) ~= "number" or duration % 1 ~= 0 or (duration <= 0 and duration ~= -1) then
+				error("BanAsync: Duration must be -1 or a positive number of seconds", 2)
+			end
+			for name, limit in { DisplayReason = 400, PrivateReason = 1000 } do
+				local s = config[name]
+				if type(s) ~= "string" or utf8.len(s) == nil or utf8.len(s) > limit then
+					error(`BanAsync: {name} must be a string of at most {limit} characters`, 2)
+				end
+			end
+			for _, name in { "ExcludeAltAccounts", "ApplyDeviceBlock" } do
+				if config[name] ~= nil and type(config[name]) ~= "boolean" then
+					error(`BanAsync: {name} must be a boolean`, 2)
+				end
+			end
+			env.task.wait()
+			for _, id in list do
+				record(id, {
+					Ban = true,
+					Duration = duration,
+					DisplayReason = config.DisplayReason,
+					PrivateReason = config.PrivateReason,
+					PlaceId = if config.ApplyToUniverse == false then game.PlaceId else -1,
+				})
+				local p = players:GetPlayerByUserId(id)
+				if p then
+					env.task.defer(function()
+						if p.Parent == players then
+							headless.leave(p)
+						end
+					end)
+				end
+			end
+		end)
+		method("Players", "UnbanAsync", function(players, config)
+			banningEnabled(players, "UnbanAsync")
+			local list = ids(config, "UnbanAsync")
+			env.task.wait()
+			for _, id in list do
+				record(id, {
+					Ban = false,
+					Duration = 0,
+					DisplayReason = "",
+					PrivateReason = "",
+					PlaceId = if config.ApplyToUniverse == false then game.PlaceId else -1,
+				})
+			end
+		end)
+		-- One page, oldest first; Roblox documents neither the page size nor the order.
+		local histories = {}
+		method("Players", "GetBanHistoryAsync", function(players, userId)
+			banningEnabled(players, "GetBanHistoryAsync")
+			if type(userId) ~= "number" then
+				error(`Unable to cast {typeof(userId)} to int64`, 2)
+			end
+			if headless.studio then
+				error("GetBanHistoryAsync is not available in Studio", 2)
+			end
+			env.task.wait()
+			local items = {}
+			for i, item in headless.banHistory[userId] or {} do
+				items[i] = table.clone(item)
+			end
+			local pages = Instance.new("BanHistoryPages")
+			pages.IsFinished = true
+			histories[pages] = items
+			return pages
+		end)
+		method("BanHistoryPages", "GetCurrentPage", function(pages)
+			local list = {}
+			for i, item in histories[pages] or {} do
+				list[i] = table.clone(item)
+			end
+			return list
+		end)
+		method("BanHistoryPages", "AdvanceToNextPageAsync", function()
+			error("No pages to advance to", 2)
+		end)
+	end
 	-- A tool is equipped while its parent is a character: a model with a Humanoid.
 	-- Moving it in or out fires Equipped or Unequipped on that side, unless it
 	-- requires a handle and has none.

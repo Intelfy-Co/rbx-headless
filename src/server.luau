@@ -105,6 +105,9 @@ method("Players", "GetPlayerByUserId", function(self, id)
 end)
 function headless.join(id, name)
 	assert(not players:GetPlayerByUserId(id), "Duplicate user id")
+	if host.refused and host.refused(id) then
+		return nil
+	end
 	local player = Instance.new("Player")
 	player.UserId = id
 	player.Name = name or ("Player" .. id)
