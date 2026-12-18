@@ -2002,17 +2002,69 @@ return function(host, env, world, heartbeat, signal)
 			return true
 		end
 	end
-	env.TweenInfo = {
-		new = function(t, style, direction, rep, reverse, delay)
-			assert((not rep or rep == 0) and not reverse, "Repeating tweens are unsupported")
-			return {
-				Time = t or 1,
-				EasingStyle = style or Enum.EasingStyle.Quad,
-				EasingDirection = direction or Enum.EasingDirection.Out,
-				DelayTime = delay or 0,
-			}
+	-- TweenInfo is a read-only value compared by its fields. Enum arguments may be
+	-- items, names or values; Bounce and Elastic are refused when a tween plays.
+	local INFO = { "Time", "EasingStyle", "EasingDirection", "RepeatCount", "Reverses", "DelayTime" }
+	local isInfo = {}
+	for _, key in INFO do
+		isInfo[key] = true
+	end
+	local makeInfo, getInfo = host.datatype("TweenInfo", {
+		index = function() end,
+		eq = function(a, b)
+			for _, key in INFO do
+				if a[key] ~= b[key] then
+					return false
+				end
+			end
+			return true
 		end,
-	}
+		tostring = function(i)
+			return `Time:{i.Time} DelayTime:{i.DelayTime} RepeatCount:{i.RepeatCount} Reverses:{i.Reverses} EasingDirection:{i.EasingDirection.Name} EasingStyle:{i.EasingStyle.Name}`
+		end,
+	})
+	local function infoArg(value, n, kind, default)
+		if value == nil then
+			return default
+		elseif kind == "number" or kind == "boolean" then
+			if type(value) == kind then
+				return value
+			end
+			error(`invalid argument #{n} to 'new' ({kind} expected, got {typeof(value)})`, 3)
+		end
+		for _, item in kind:GetEnumItems() do
+			if value == item or value == item.Name or value == item.Value then
+				return item
+			end
+		end
+		error(`invalid argument #{n} to 'new' ({tostring(kind):gsub("^Enum%.", "")} expected, got {typeof(value)})`, 3)
+	end
+	local sampleInfo = makeInfo({})
+	host.wrapIndex(sampleInfo, function()
+		return function(value, key)
+			if not isInfo[key] then
+				error(`{key} is not a valid member of TweenInfo`, 0)
+			end
+			return getInfo(value)[key]
+		end
+	end)
+	host.wrapIndex(sampleInfo, function()
+		return function(_, key)
+			error(`{key} member of TweenInfo is read-only and cannot be assigned to`, 0)
+		end
+	end, "__newindex")
+	env.TweenInfo = table.freeze({
+		new = function(t, style, direction, repeatCount, reverses, delay)
+			return makeInfo({
+				Time = infoArg(t, 1, "number", 1),
+				EasingStyle = infoArg(style, 2, Enum.EasingStyle, Enum.EasingStyle.Quad),
+				EasingDirection = infoArg(direction, 3, Enum.EasingDirection, Enum.EasingDirection.Out),
+				RepeatCount = infoArg(repeatCount, 4, "number", 0) // 1,
+				Reverses = infoArg(reverses, 5, "boolean", false),
+				DelayTime = infoArg(delay, 6, "number", 0),
+			})
+		end,
+	})
 	local function ease(t, style)
 		if style == Enum.EasingStyle.Sine then
 			return 1 - math.cos(t * math.pi / 2)
@@ -2061,7 +2113,9 @@ return function(host, env, world, heartbeat, signal)
 	-- Begin to Delayed while DelayTime runs, then Playing, and ends Completed or
 	-- Cancelled; Pause holds its progress. Playing a tween cancels the other active
 	-- tweens of the same instance that animate one of its properties, and a tween
-	-- whose instance leaves the tree is cancelled.
+	-- whose instance leaves the tree is cancelled. One playback runs to the goals
+	-- and, when Reverses is set, back again; RepeatCount more follow, forever when
+	-- negative, each after DelayTime.
 	local P = Enum.PlaybackState
 	local function active(t)
 		return t.state == P.Playing or t.state == P.Delayed or t.state == P.Paused
@@ -2090,21 +2144,33 @@ return function(host, env, world, heartbeat, signal)
 		end
 		t.elapsed += dt
 		if t.elapsed < 0 then
+			setState(tween, t, P.Delayed)
 			return
 		end
 		setState(tween, t, P.Playing)
-		local x = if info.Time <= 0 then 1 else math.min(1, t.elapsed / info.Time)
-		local alpha = eased(x, info.EasingStyle, info.EasingDirection)
+		local legs = if info.Reverses then 2 else 1
+		local x = if info.Time <= 0 then legs else math.min(legs, t.elapsed / info.Time)
+		local p = if x <= 1 then x else 2 - x
+		local alpha = eased(p, info.EasingStyle, info.EasingDirection)
 		for k, goal in t.goals do
 			local a = t.initial[k]
-			obj[k] = if x >= 1
+			obj[k] = if p >= 1
 				then goal
+				elseif p <= 0 then a
 				elseif type(a) == "number" then a + (goal - a) * alpha
 				else a:Lerp(goal, alpha)
 		end
-		if x >= 1 then
-			halt(tween, t, P.Completed)
+		if x < legs then
+			return
 		end
+		t.played += 1
+		if info.RepeatCount >= 0 and t.played > info.RepeatCount then
+			halt(tween, t, P.Completed)
+			return
+		end
+		local span = info.Time * legs
+		local carry = math.max(0, t.elapsed - span)
+		t.elapsed = (if carry < span then carry else 0) - info.DelayTime
 	end
 	method("TweenBase", "Play", function(tween)
 		local t = tweens[tween]
@@ -2126,7 +2192,7 @@ return function(host, env, world, heartbeat, signal)
 			for k in t.goals do
 				t.initial[k] = t.obj[k]
 			end
-			t.elapsed = -t.info.DelayTime
+			t.elapsed, t.played = -t.info.DelayTime, 0
 		end
 		setState(tween, t, if t.elapsed < 0 then P.Delayed else P.Playing)
 		t.conn = heartbeat:Connect(function(dt)
@@ -2152,6 +2218,8 @@ return function(host, env, world, heartbeat, signal)
 	method("TweenService", "Create", function(_, obj, info, goals)
 		if typeof(obj) ~= "Instance" then
 			error(`invalid argument #1 to 'Create' (Instance expected, got {typeof(obj)})`, 2)
+		elseif typeof(info) ~= "TweenInfo" then
+			error(`invalid argument #2 to 'Create' (TweenInfo expected, got {typeof(info)})`, 2)
 		elseif type(goals) ~= "table" then
 			error(`invalid argument #3 to 'Create' (table expected, got {typeof(goals)})`, 2)
 		end
