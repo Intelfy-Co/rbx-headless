@@ -549,6 +549,77 @@ fn text_chat_sends_filters_and_delivers_through_channels() {
 }
 
 #[test]
+fn legacy_chat_fires_chatted_and_runs_chat_callbacks() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local chat = game:GetService("Chat")
+        local a, b = game.Players.Player1, game.Players.Player2
+        local part = Instance.new("Part")
+        part.Parent = workspace
+        headless.sync()
+        headless.runClients([[
+            _G.chatted = {}
+            game:GetService("Chat").Chatted:Connect(function(p, text, color)
+                table.insert(_G.chatted, { part = p, text = text, color = color })
+            end)
+        ]])
+        local seen = {}
+        chat.Chatted:Connect(function(p, text, color) table.insert(seen, { p, text, color }) end)
+        chat:Chat(part, "Blame John!", Enum.ChatColor.Red)
+        assert(#seen == 1 and seen[1][1] == part and seen[1][2] == "Blame John!" and seen[1][3] == Enum.ChatColor.Red)
+        chat:Chat(part, "hi")
+        assert(seen[2][3] == Enum.ChatColor.Blue, "Blue is the default color")
+        task.wait()
+        -- The server's call reaches every client with its own copy of the part.
+        local got = headless.client(a, "return _G.chatted")
+        assert(#got == 2 and got[1].part == part and got[1].text == "Blame John!" and got[1].color == Enum.ChatColor.Red)
+        assert(#headless.client(b, "return _G.chatted") == 2)
+        -- A client's call stays on that client.
+        headless.client(a, [[game:GetService("Chat"):Chat(workspace.Part, "local", "Green")]])
+        task.wait()
+        assert(#seen == 2 and #headless.client(a, "return _G.chatted") == 3 and #headless.client(b, "return _G.chatted") == 2)
+        assert(not pcall(chat.Chat, chat, part, "x", Enum.KeyCode.A))
+        -- Callbacks belong to the side that registered them.
+        chat:RegisterChatCallback(Enum.ChatCallbackType.OnServerReceivingMessage, function(m)
+            m.ShouldDeliver = m.Message ~= "spam"
+            return m
+        end)
+        local m = chat:InvokeChatCallback(Enum.ChatCallbackType.OnServerReceivingMessage, { Message = "spam" })
+        assert(m.ShouldDeliver == false)
+        local ok, err = pcall(chat.RegisterChatCallback, chat, Enum.ChatCallbackType.OnCreatingChatWindow, function() end)
+        assert(not ok and err:find("client"), err)
+        ok, err = pcall(chat.InvokeChatCallback, chat, Enum.ChatCallbackType.OnClientFormattingMessage)
+        assert(not ok and err:find("No callback"), err)
+        assert(headless.client(a, [[
+            local chat = game:GetService("Chat")
+            assert(not pcall(chat.RegisterChatCallback, chat, Enum.ChatCallbackType.OnServerReceivingMessage, print))
+            assert(not pcall(chat.InvokeChatCallback, chat, Enum.ChatCallbackType.OnServerReceivingMessage, {}))
+            chat:RegisterChatCallback(Enum.ChatCallbackType.OnCreatingChatWindow, function() return { WindowDraggable = true } end)
+            chat:SetBubbleChatSettings({ TextSize = 20 })
+            return chat:InvokeChatCallback(Enum.ChatCallbackType.OnCreatingChatWindow).WindowDraggable
+                and chat:CanUserChatAsync(1) and not pcall(chat.CanUserChatAsync, chat, 2)
+                and not pcall(chat.CanUsersChatAsync, chat, 1, 2)
+        ]]))
+        assert(headless.bubbleChatSettings[1].TextSize == 20 and not pcall(chat.SetBubbleChatSettings, chat, {}))
+        -- Chat permissions follow headless.chatDisabled and yield.
+        local start = os.clock()
+        assert(chat:CanUserChatAsync(1) and chat:CanUsersChatAsync(1, 2) and os.clock() > start)
+        headless.chatDisabled[2] = true
+        assert(not chat:CanUserChatAsync(2) and not chat:CanUsersChatAsync(1, 2))
+        ok, err = pcall(chat.CanUsersChatAsync, chat, 1, 99)
+        assert(not ok and err:find("not in this server"), err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn localization_tables_translators_and_country_regions() {
     run(
         &[
