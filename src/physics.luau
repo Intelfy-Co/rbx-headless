@@ -261,12 +261,14 @@ return function(host, env, world, heartbeat, signal)
 		return tagEvent(cs, name, "-")
 	end)
 	-- Build one tag index per DataModel on first use. Games query it on every
-	-- render step, so keep it current at ancestry and tag changes.
+	-- render step, so keep it current at ancestry and tag changes. A tag is in use
+	-- while the index lists an instance for it.
 	local indexes = {}
+	-- Returns true when the tag comes into use or goes out of use.
 	local function indexTag(cs, name, obj, adding)
 		local index = indexes[cs]
 		if not index then
-			return
+			return false
 		end
 		local list = index[name]
 		if adding then
@@ -276,19 +278,29 @@ return function(host, env, world, heartbeat, signal)
 			end
 			if not table.find(list, obj) then
 				table.insert(list, obj)
+				return #list == 1
 			end
 		elseif list then
 			local at = table.find(list, obj)
 			if at then
 				table.remove(list, at)
+				if #list == 0 then
+					index[name] = nil
+					return true
+				end
 			end
 		end
+		return false
 	end
+	-- TagAdded and TagRemoved fire at the next resumption point, as in Roblox.
 	local function notifyTag(cs, obj, name, adding)
-		indexTag(cs, name, obj, adding)
+		local changed = indexTag(cs, name, obj, adding)
 		send(cs, (if adding then "+" else "-") .. name, obj)
+		if changed then
+			env.task.defer(send, cs, if adding then "TagAdded" else "TagRemoved", name)
+		end
 	end
-	method("CollectionService", "GetTagged", function(cs, name)
+	local function tagIndex(cs)
 		if not indexes[cs] then
 			watching = true
 			indexes[cs] = {}
@@ -298,8 +310,25 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-		return table.clone(indexes[cs][name] or {})
+		return indexes[cs]
+	end
+	method("CollectionService", "GetTagged", function(cs, name)
+		return table.clone(tagIndex(cs)[name] or {})
 	end)
+	method("CollectionService", "GetAllTags", function(cs)
+		local names = {}
+		for name in tagIndex(cs) do
+			table.insert(names, name)
+		end
+		table.sort(names)
+		return names
+	end)
+	for _, key in { "TagAdded", "TagRemoved" } do
+		host.property("CollectionService", key, function(cs)
+			tagIndex(cs)
+			return event(cs, key)
+		end)
+	end
 	method("CollectionService", "GetTags", function(_, obj)
 		return obj:GetTags()
 	end)

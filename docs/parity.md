@@ -64,7 +64,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 25. [x] **Tween and sound controls.** `TweenBase:Pause`, `TweenService:GetValue`, and `Sound.Paused`, `Resumed` and `DidLoop`.
 26. [x] **Repeating tweens.** `TweenInfo.RepeatCount` and `Reverses`, played by TweenService. Menus and pickups loop tweens.
 27. [x] **DataStore listing and versions.** `ListKeysAsync`, `ListDataStoresAsync`, `GetVersionAsync`, `ListVersionsAsync`, `BatchGetAsync` and `GetGlobalDataStore`, and `DataStoreKeyInfo` from GetAsync.
-28. [ ] **Tag events.** `CollectionService:GetAllTags`, `TagAdded` and `TagRemoved`.
+28. [x] **Tag events.** `CollectionService:GetAllTags`, `TagAdded` and `TagRemoved`.
 29. [ ] **Progression analytics.** `AnalyticsService:LogProgressionEvent` and its Start, Complete and Fail variants, and `LogJourneyEvent`.
 30. [ ] **Avatar descriptions.** `Humanoid:ApplyDescriptionAsync` and `GetAppliedDescription`, HumanoidDescription accessories and emotes, and `Players:GetHumanoidDescriptionFromUserIdAsync`.
 31. [ ] **Text chat.** TextChatService `MessageReceived`, `SendingMessage`, `OnIncomingMessage` and `CanUserChatAsync`, and sending through a TextChannel.

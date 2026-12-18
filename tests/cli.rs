@@ -3267,6 +3267,58 @@ fn tweens_repeat_and_reverse_from_tween_info() {
 }
 
 #[test]
+fn tags_coming_into_and_out_of_use_fire_tag_events() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local CollectionService = game:GetService("CollectionService")
+        local p = game.Players:GetPlayers()[1]
+        headless.client(p, [[
+            local cs = game:GetService("CollectionService")
+            _G.seen = {}
+            cs.TagAdded:Connect(function(tag) table.insert(_G.seen, "+" .. tag) end)
+            cs.TagRemoved:Connect(function(tag) table.insert(_G.seen, "-" .. tag) end)
+        ]])
+        local log = {}
+        CollectionService.TagAdded:Connect(function(tag) table.insert(log, "+" .. tag) end)
+        CollectionService.TagRemoved:Connect(function(tag) table.insert(log, "-" .. tag) end)
+        local a, b = Instance.new("Part"), Instance.new("Part")
+        a.Parent, b.Parent = workspace, workspace
+        a:AddTag("Gem")
+        b:AddTag("Gem")
+        Instance.new("Folder"):AddTag("Loose")
+        assert(#log == 0)
+        task.wait()
+        assert(table.concat(log, " ") == "+Gem" and table.concat(CollectionService:GetAllTags(), ",") == "Gem")
+        a:RemoveTag("Gem")
+        task.wait()
+        assert(table.concat(log, " ") == "+Gem")
+        b.Parent = nil
+        task.wait()
+        assert(table.concat(log, " ") == "+Gem -Gem" and #CollectionService:GetAllTags() == 0)
+        b.Parent = workspace
+        CollectionService:AddTag(workspace, "World")
+        task.wait()
+        assert(table.concat(log, " ") == "+Gem -Gem +Gem +World", table.concat(log, " "))
+        assert(table.concat(CollectionService:GetAllTags(), ",") == "Gem,World")
+        headless.sync(p)
+        task.wait()
+        local seen = headless.client(p, [[
+            local tags = game:GetService("CollectionService"):GetAllTags()
+            return table.concat(_G.seen, " ") .. "|" .. table.concat(tags, ",")
+        ]])
+        assert(seen:find("^%+Gem") and seen:find("|Gem"), seen)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mobile_action_buttons_and_bound_action_info() {
     run(
         &[
