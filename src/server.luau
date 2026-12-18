@@ -196,9 +196,12 @@ end)
 
 -- Independent, repeatable streams. This does not reproduce Roblox's RNG sequence.
 local Random = {}
-function Random.new(seed)
-	local draw = host.stream(seed or math.random(1, 2147483646))
+local function fromStream(draw)
 	local rng = {}
+	-- The copy continues the same sequence and advances on its own.
+	function rng:Clone()
+		return fromStream(draw:copy())
+	end
 	function rng:NextNumber(low, high)
 		low, high = low or 0, high or 1
 		return low + (high - low) * draw()
@@ -221,6 +224,9 @@ function Random.new(seed)
 		return Vector3.new(r * math.cos(theta), r * math.sin(theta), z)
 	end
 	return rng
+end
+function Random.new(seed)
+	return fromStream(host.stream(seed or math.random(1, 2147483646)))
 end
 
 local base = getfenv()

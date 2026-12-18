@@ -1073,6 +1073,59 @@ fn curve_keys_and_path_control_points_are_values() {
 }
 
 #[test]
+fn security_capabilities_catalog_search_params_and_random_clone() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local S = Enum.SecurityCapability
+        local caps = SecurityCapabilities.new(S.Players, S.Animation)
+        assert(typeof(caps) == "SecurityCapabilities" and caps:Contains(S.Players) and caps:Contains(S.Players, S.Animation))
+        assert(not caps:Contains(S.Players, S.Basic) and caps:Contains() and SecurityCapabilities.new():Contains())
+        local more = caps:Add(S.Basic, S.Players)
+        assert(more:Contains(caps) and more:Contains(S.Basic) and not caps:Contains(S.Basic), "sets are immutable")
+        assert(more:Remove(caps) == SecurityCapabilities.new(S.Basic) and caps:Remove(S.Basic) == caps)
+        assert(caps:Add(SecurityCapabilities.new(S.Basic)) == more and caps == SecurityCapabilities.new(S.Animation, S.Players))
+        assert(SecurityCapabilities.fromCurrent():Contains(more) and #Enum.SecurityCapability:GetEnumItems() > 3)
+        assert(not pcall(SecurityCapabilities.new, "Players") and not pcall(caps.Add, caps, 1) and not pcall(function() caps.x = 1 end))
+        local script = Instance.new("Script")
+        assert(script.Capabilities == SecurityCapabilities.new())
+        script.Capabilities = caps
+        assert(script.Capabilities == caps and not pcall(function() script.Capabilities = 1 end))
+        local params = CatalogSearchParams.new()
+        assert(typeof(params) == "CatalogSearchParams" and params.SearchKeyword == "" and params.MinPrice == 0 and params.MaxPrice == 2147483647)
+        assert(params.SortType == Enum.CatalogSortType.Relevance and params.SortAggregation == Enum.CatalogSortAggregation.AllTime)
+        assert(params.CategoryFilter == Enum.CatalogCategoryFilter.None and params.SalesTypeFilter == Enum.SalesTypeFilter.All)
+        assert(params.CreatorType == Enum.CreatorTypeFilter.All and params.CreatorId == 0 and params.CreatorName == "")
+        assert(#params.BundleTypes == 0 and #params.AssetTypes == 0 and params.IncludeOffSale == false and params.Limit == 30)
+        params.SearchKeyword, params.MinPrice, params.Limit = "Test", 5000, 60
+        params.BundleTypes = { Enum.BundleType.Animations, Enum.BundleType.BodyParts }
+        local types = params.BundleTypes
+        assert(params.SearchKeyword == "Test" and params.MinPrice == 5000 and params.Limit == 60 and #types == 2)
+        assert(not pcall(table.insert, types, Enum.BundleType.Animations), "the returned array is read-only")
+        assert(not pcall(function() params.BundleTypes = { Enum.AvatarAssetType.Hat } end) and not pcall(function() params.MinPrice = "1" end))
+        assert(not pcall(function() params.SortType = Enum.CatalogSortAggregation.AllTime end) and not pcall(function() return params.Nope end))
+        assert(CatalogSearchParams.new() ~= CatalogSearchParams.new())
+        local r = Random.new(7)
+        r:NextNumber()
+        local copy = r:Clone()
+        for _ = 1, 5 do
+            assert(r:NextInteger(1, 1000000) == copy:NextInteger(1, 1000000) and r:NextNumber() == copy:NextNumber())
+        end
+        copy:NextNumber()
+        assert(r:NextNumber() ~= copy:NextNumber(), "a clone advances on its own")
+        assert(headless.client(game.Players.Player1, [[
+            local r = Random.new(3)
+            return r:Clone():NextNumber() == r:NextNumber() and SecurityCapabilities.new():Contains() and CatalogSearchParams.new().Limit == 30
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn older_datatype_spellings_and_functions_match_roblox() {
     run(
         &[

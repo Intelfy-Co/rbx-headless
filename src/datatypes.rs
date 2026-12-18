@@ -107,7 +107,9 @@ kinds!(
     FloatCurveKey,
     RotationCurveKey,
     ValueCurveKey,
-    Path2DControlPoint
+    Path2DControlPoint,
+    SecurityCapabilities,
+    CatalogSearchParams
 );
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
