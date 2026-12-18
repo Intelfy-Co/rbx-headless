@@ -417,6 +417,103 @@ fn text_chat_sends_filters_and_delivers_through_channels() {
 }
 
 #[test]
+fn localization_tables_translators_and_country_regions() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local ls = game:GetService("LocalizationService")
+        assert(ls.RobloxLocaleId == "en-us" and game.Players.Player1.LocaleId == "en-us")
+        local t = Instance.new("LocalizationTable")
+        t:SetEntries({
+            { Key = "Prize", Source = "${Cash:fixed} cash and {Gems:int} jewels", Values = { es = "${Cash:num} dinero y {Gems:int} joyas" } },
+            { Source = "Screen", Values = { es = "Pantalla" } },
+            { Source = "Screen", Context = "workspace.WindowScreen.SurfaceGui.TextLabel", Values = { es = "Mosquitero" } },
+            { Key = "Place", Source = "I am from {1:translate}.", Values = { es = "Soy de {1:translate}." } },
+            { Source = "Brazil", Values = { es = "Brasil", ["es-mx"] = "Brasil!" } },
+            { Key = "Stamp", Source = "{1:datetime}|{1:iso8601}|{1:shorttime}|{1:shortdatetime}|{1:shortdate}|{2:HEX}|{2:hex}|{3:hex}" },
+        })
+        assert(#t:GetEntries() == 6 and t:GetEntries()[2].Context == "" and t:GetEntries()[5].Values["es-mx"] == "Brasil!")
+        assert(not pcall(t.SetEntries, t, { { Key = "a" }, { Key = "a" } }), "keys are unique")
+        t.Parent = ls
+        local es = ls:GetTranslatorForLocaleAsync("es")
+        assert(es.LocaleId == "es" and es:Translate(game, "Screen") == "Pantalla" and es:Translate(game, "Unknown") == "Unknown")
+        local screen = Instance.new("Model")
+        screen.Name = "WindowScreen"
+        local gui = Instance.new("SurfaceGui")
+        gui.Parent = screen
+        local label = Instance.new("TextLabel")
+        label.Parent = gui
+        screen.Parent = workspace
+        assert(es:Translate(label, "Screen") == "Mosquitero")
+        -- The closest context from the right wins over one sharing fewer names.
+        t:SetEntryValue("", "Screen", "PlayerGui.ScreenGui.TextButton", "es", "Pantalla2")
+        local otherLabel = Instance.new("TextLabel")
+        otherLabel.Parent = Instance.new("ScreenGui")
+        assert(es:Translate(otherLabel, "Screen") == "Mosquitero")
+        assert(es:FormatByKey("Prize", { Cash = 2500.5, Gems = 99.8 }) == "$2,500.50 dinero y 100 joyas")
+        assert(ls:GetTranslatorForLocaleAsync("fr"):FormatByKey("Prize", { Cash = -75.202844, Gems = 3 }) == "$-75.20 cash and 3 jewels")
+        assert(es:FormatByKey("Place", { "Brazil" }) == "Soy de Brasil.")
+        assert(ls:GetTranslatorForLocaleAsync("es-MX"):Translate(game, "Brazil") == "Brasil!")
+        assert(ls:GetTranslatorForLocaleAsync("es-es"):Translate(game, "Brazil") == "Brasil", "falls back to the language")
+        local stamp = es:FormatByKey("Stamp", { 1507642690, 1023, -1 })
+        assert(stamp == "2017-10-10 13:38:10|2017-10-10T13:38:10Z|1:38 PM|10/10/2017 1:38 PM|10/10/2017|3FF|3ff|ffffffffffffffff", stamp)
+        assert(not pcall(es.FormatByKey, es, "Missing") and not pcall(es.FormatByKey, es, "Prize", { Cash = 1 }))
+        assert(not pcall(ls.GetTranslatorForLocaleAsync, ls, "not a locale"))
+        -- Editing entries by key, or by source and context.
+        t:SetEntryValue("Prize", "", "", "ES", "")
+        assert(es:FormatByKey("Prize", { Cash = 1, Gems = 2 }) == "$1.00 cash and 2 jewels")
+        t:SetEntryKey("", "Brazil", "", "Country")
+        assert(not pcall(t.SetEntryKey, t, "Country", "", "", "Prize"))
+        t:SetEntrySource("Country", "", "", "Brasil")
+        t:SetEntryExample("Country", "", "", "a place")
+        t:SetEntryContext("Country", "", "", "Workspace")
+        local e = t:GetEntries()[5]
+        assert(e.Key == "Country" and e.Source == "Brasil" and e.Example == "a place" and e.Context == "Workspace")
+        t:RemoveTargetLocale("es")
+        assert(es:Translate(game, "Screen") == "Screen")
+        t:RemoveEntry("", "Screen", "")
+        t:RemoveEntryValue("Country", "", "", "es-mx")
+        assert(#t:GetEntries() == 6 and next(t:GetEntries()[4].Values) == nil)
+        assert(#t:Clone():GetEntries() == 6, "entries are kept in Contents")
+        -- A table's translator searches it, then its ancestor tables.
+        local inner = Instance.new("LocalizationTable")
+        inner.Parent = t
+        inner:SetEntries({ { Source = "Hi", Values = { de = "Hallo" } } })
+        t:SetEntryValue("", "Bye", "", "de", "Tschüss")
+        local de = inner:GetTranslator("de")
+        assert(de:Translate(game, "Hi") == "Hallo" and de:Translate(game, "Bye") == "Tschüss")
+        assert(t:GetTranslator("de"):Translate(game, "Hi") == "Hi")
+        -- The cloud table fixture, and a player's translator following the locale.
+        headless.translations = { { Source = "Play", Values = { pt = "Jogar" } } }
+        local p = game.Players.Player1
+        local mine = ls:GetTranslatorForPlayerAsync(p)
+        assert(mine.LocaleId == "en-us" and mine:Translate(game, "Play") == "Play")
+        local changed = 0
+        mine:GetPropertyChangedSignal("LocaleId"):Connect(function() changed += 1 end)
+        p.LocaleId = "pt-br"
+        task.wait()
+        assert(mine.LocaleId == "pt-br" and mine:Translate(game, "Play") == "Jogar" and changed == 1)
+        assert(headless.client(p, [[
+            local p = game.Players.LocalPlayer
+            p.LocaleId = "pt-br"
+            return game:GetService("LocalizationService"):GetTranslatorForPlayerAsync(p):Translate(game, "Play")
+        ]]) == "Jogar")
+        headless.countryRegions[2] = "CA"
+        local start = os.clock()
+        assert(ls:GetCountryRegionForPlayerAsync(p) == "US" and os.clock() > start)
+        assert(ls:GetCountryRegionForPlayerAsync(game.Players.Player2) == "CA")
+        assert(not pcall(ls.GetCountryRegionForPlayerAsync, ls, workspace))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn badges_are_awarded_from_fixtures_on_the_server() {
     run(
         &[
