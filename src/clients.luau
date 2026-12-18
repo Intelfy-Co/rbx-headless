@@ -57,6 +57,15 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local function clientOf(instance)
 		return byGame[instance:FindFirstAncestorOfClass("DataModel")]
 	end
+	-- The server is always loaded. A client launched for Play loads once its
+	-- ReplicatedFirst scripts have started; other clients load as they start.
+	host.method("DataModel", "IsLoaded", function(dm)
+		local c = byGame[dm]
+		return not c or c.loaded ~= false
+	end)
+	host.property("DataModel", "Loaded", function(dm)
+		return host.event(dm, "Loaded")
+	end)
 	host.method("RunService", "IsClient", function(self)
 		return self.Parent ~= game
 	end)
@@ -478,6 +487,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		startUnder(c.game:GetService("ReplicatedFirst"), true)
+		if c.loaded == false then
+			c.loaded = true
+			host.event(c.game, "Loaded"):fire()
+		end
 		startUnder(c.game:GetService("ReplicatedStorage"), false)
 		startUnder(c.game:GetService("Workspace"), false)
 		startUnder(p:FindFirstChild("PlayerScripts"), true)
@@ -486,7 +499,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		startUnder(p.Character, true)
 	end
 	function host.launchClient(player)
+		local fresh = clients[player] == nil
 		local c = ensureClient(player)
+		if fresh then
+			c.loaded = false
+		end
 		c.started = {}
 		local p = c.forward[player]
 		local scripts = Instance.new("PlayerScripts")
