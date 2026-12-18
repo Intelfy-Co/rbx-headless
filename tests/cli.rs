@@ -179,6 +179,73 @@ fn kicked_players_leave_and_the_message_is_recorded() {
 }
 
 #[test]
+fn bans_evict_players_refuse_joins_and_keep_history() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "3",
+            "-e",
+            r#"
+        local P = game:GetService("Players")
+        local left = {}
+        P.PlayerRemoving:Connect(function(p) table.insert(left, p.UserId) end)
+        local function ban(config)
+            local base = { UserIds = { 2 }, Duration = 60, DisplayReason = "Cheating", PrivateReason = "speed" }
+            for k, v in config or {} do base[k] = v end
+            return pcall(P.BanAsync, P, base)
+        end
+        -- Arguments are checked before anything happens.
+        for _, bad in { { UserIds = {} }, { UserIds = { 0 } }, { Duration = 0 }, { Duration = -2 }, { Duration = 1.5 },
+            { DisplayReason = string.rep("x", 401) }, { PrivateReason = 5 }, { ApplyToUniverse = "yes" } } do
+            assert(not ban(bad))
+        end
+        local many = {}
+        for i = 1, 51 do many[i] = i end
+        assert(not ban({ UserIds = many }) and #left == 0 and next(headless.banHistory) == nil)
+        local start = os.clock()
+        assert(ban() and os.clock() > start, "BanAsync yields")
+        task.wait()
+        assert(left[1] == 2 and #P:GetPlayers() == 2 and P:GetPlayerByUserId(2) == nil)
+        assert(headless.join(2) == nil and #P:GetPlayers() == 2, "a banned user cannot join")
+        local item = headless.banHistory[2][1]
+        assert(item.Ban and item.Duration == 60 and item.PlaceId == -1 and item.DisplayReason == "Cheating")
+        assert(math.abs(DateTime.fromIsoDate(item.StartTime).UnixTimestamp - os.time()) <= 1)
+        task.wait(61)
+        assert(headless.join(2) ~= nil, "the ban ran out")
+        -- A permanent place ban, lifted only by a place unban.
+        assert(ban({ Duration = -1, ApplyToUniverse = false }))
+        task.wait()
+        assert(not P:GetPlayerByUserId(2))
+        P:UnbanAsync({ UserIds = { 2 } })
+        assert(headless.join(2) == nil, "a universe unban leaves a place ban")
+        P:UnbanAsync({ UserIds = { 2 }, ApplyToUniverse = false })
+        assert(headless.join(2) ~= nil)
+        -- Bans from other servers can be seeded.
+        headless.banHistory[7] = { { Ban = true, Duration = -1, PlaceId = -1, StartTime = "2020-01-01T00:00:00Z", DisplayReason = "", PrivateReason = "" } }
+        assert(headless.join(7) == nil)
+        -- History needs a live server, and the API is server only.
+        assert(not pcall(P.GetBanHistoryAsync, P, 2))
+        headless.studio = false
+        local pages = P:GetBanHistoryAsync(2)
+        local list = pages:GetCurrentPage()
+        assert(pages.IsFinished and #list == 4 and list[2].Duration == -1 and list[2].PlaceId == game.PlaceId)
+        assert(list[3].Ban == false and list[3].PlaceId == -1 and list[4].PlaceId == game.PlaceId)
+        assert(not pcall(pages.AdvanceToNextPageAsync, pages) and #P:GetBanHistoryAsync(99):GetCurrentPage() == 0)
+        assert(headless.client(P.Player1, [[
+            local P = game:GetService("Players")
+            return not pcall(P.BanAsync, P, { UserIds = { 3 }, Duration = 5, DisplayReason = "", PrivateReason = "" })
+                and not pcall(P.GetBanHistoryAsync, P, 3)
+        ]]))
+        P.BanningEnabled = false
+        assert(not ban() and not pcall(P.UnbanAsync, P, { UserIds = { 2 } }))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn user_lookups_come_from_players_and_fixtures() {
     run(
         &[
