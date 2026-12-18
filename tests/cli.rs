@@ -5093,6 +5093,36 @@ fn core_ui_menus_keep_their_state_per_client() {
 }
 
 #[test]
+fn topbar_transparency_is_clamped_and_signals_changes_on_clients() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local gui = p:FindFirstChildOfClass("PlayerGui") or Instance.new("PlayerGui", p)
+        assert(not pcall(gui.GetTopbarTransparency, gui) and not pcall(gui.SetTopbarTransparency, gui, 0))
+        local got = headless.client(p, [[
+            local gui = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local changes = {}
+            gui.TopbarTransparencyChangedSignal:Connect(function(t) table.insert(changes, t) end)
+            local before = gui:GetTopbarTransparency()
+            gui:SetTopbarTransparency(0)
+            gui:SetTopbarTransparency(-1)
+            gui:SetTopbarTransparency(2)
+            gui:SetTopbarTransparency(1)
+            assert(not pcall(gui.SetTopbarTransparency, gui, "x"))
+            task.wait()
+            return before .. ":" .. table.concat(changes, ",") .. ":" .. gui:GetTopbarTransparency()
+        ]])
+        assert(got == "0.5:0,1:1", got)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn gamepads_navigate_gui_selection_within_groups() {
     run(
         &[
