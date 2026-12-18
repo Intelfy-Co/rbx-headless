@@ -3408,6 +3408,97 @@ return function(host, env, heartbeat, signal)
 			env.task.defer(teleport, "Teleport", { player }, placeId, nil, value, true)
 		end)
 	end
+	-- Every instance is streamed in, as with streaming off, so streaming requests and
+	-- persistence change nothing a script sees. RequestStreamAroundAsync yields one
+	-- frame and appends {player, position, timeOut} to headless.streamRequests.
+	-- headless.replicationFoci[player] lists the parts added with AddReplicationFocus.
+	headless.streamRequests, headless.replicationFoci = {}, {}
+	local function clientSide(obj)
+		local root = obj:FindFirstAncestorOfClass("DataModel")
+		return root ~= nil and root ~= game
+	end
+	method("Player", "RequestStreamAroundAsync", function(player, position, timeOut)
+		if typeof(position) ~= "Vector3" then
+			error(`Unable to cast {typeof(position)} to Vector3`, 2)
+		end
+		table.insert(headless.streamRequests, {
+			player = host.original(player) or player,
+			position = position,
+			timeOut = if type(timeOut) == "number" then timeOut else 0,
+		})
+		env.task.wait()
+	end)
+	local function focusPart(part)
+		if typeof(part) ~= "Instance" or not part:IsA("BasePart") then
+			error(`Unable to cast {typeof(part)} to BasePart`, 3)
+		end
+	end
+	method("Player", "AddReplicationFocus", function(player, part)
+		focusPart(part)
+		if clientSide(player) then
+			return
+		end
+		local list = headless.replicationFoci[player] or {}
+		headless.replicationFoci[player] = list
+		if not table.find(list, part) then
+			table.insert(list, part)
+		end
+	end)
+	method("Player", "RemoveReplicationFocus", function(player, part)
+		focusPart(part)
+		local list = headless.replicationFoci[player]
+		local at = list and table.find(list, part)
+		if at and not clientSide(player) then
+			table.remove(list, at)
+		end
+	end)
+	-- Models keep the players they persist for on the server; a client asks about its
+	-- own player. A client's Add and Remove change nothing.
+	local persistent = {}
+	local function persistentFor(player)
+		if typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error("PersistentPerPlayer player not specified.", 3)
+		end
+	end
+	method("Model", "AddPersistentPlayer", function(model, player)
+		persistentFor(player)
+		if clientSide(model) then
+			return
+		end
+		local list = persistent[model] or {}
+		persistent[model] = list
+		if not table.find(list, player) then
+			table.insert(list, player)
+		end
+	end)
+	method("Model", "RemovePersistentPlayer", function(model, player)
+		persistentFor(player)
+		local list = persistent[model]
+		local at = list and table.find(list, player)
+		if at and not clientSide(model) then
+			table.remove(list, at)
+		end
+	end)
+	method("Model", "GetPersistentPlayers", function(model)
+		local list = {}
+		if clientSide(model) then
+			local me = model:FindFirstAncestorOfClass("DataModel"):GetService("Players").LocalPlayer
+			local original = host.original(model)
+			if me and original and table.find(persistent[original] or {}, host.original(me)) then
+				table.insert(list, me)
+			end
+			return list
+		end
+		for _, player in persistent[model] or {} do
+			if player.Parent == game:GetService("Players") then
+				table.insert(list, player)
+			end
+		end
+		return list
+	end)
+	property("Workspace", "PersistentLoaded", function(o)
+		return host.event(o, "PersistentLoaded")
+	end)
 	method("Workspace", "BulkMoveTo", function(_, parts, frames)
 		assert(#parts == #frames, "Different part and transform counts")
 		for i, part in parts do
