@@ -97,7 +97,13 @@ macro_rules! kinds {
     };
 }
 
-kinds!(DateTime, PathWaypoint, RaycastParams, OverlapParams);
+kinds!(
+    DateTime,
+    PathWaypoint,
+    RaycastParams,
+    OverlapParams,
+    TweenInfo
+);
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     host.set(

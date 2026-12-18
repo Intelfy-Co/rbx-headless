@@ -3123,6 +3123,62 @@ fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
 }
 
 #[test]
+fn tweens_repeat_and_reverse_from_tween_info() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local info = TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 2, true, 0.5)
+        assert(typeof(info) == "TweenInfo" and info.RepeatCount == 2 and info.Reverses == true and info.DelayTime == 0.5)
+        assert(info == TweenInfo.new(1, "Linear", "Out", 2, true, 0.5) and info ~= TweenInfo.new())
+        local plain = TweenInfo.new()
+        assert(plain.Time == 1 and plain.EasingStyle == Enum.EasingStyle.Quad and plain.RepeatCount == 0 and plain.Reverses == false)
+        local ok, err = pcall(function() info.Time = 2 end)
+        assert(not ok and err:find("read%-only"), err)
+        ok, err = pcall(TweenInfo.new, 1, Enum.EasingStyle.Linear, nil, "twice")
+        assert(not ok and err:find("invalid argument #4 to 'new' %(number expected, got string%)"), err)
+        ok, err = pcall(function() return game:GetService("TweenService"):Create(Instance.new("Part"), {}, {}) end)
+        assert(not ok and err:find("TweenInfo expected"), err)
+
+        local TweenService = game:GetService("TweenService")
+        local part = Instance.new("Part")
+        part.Anchored = true
+        part.Parent = workspace
+        local tween = TweenService:Create(part, info, { Transparency = 1 })
+        local states = {}
+        tween:GetPropertyChangedSignal("PlaybackState"):Connect(function()
+            table.insert(states, string.format("%s@%.2f", tween.PlaybackState.Name, os.clock()))
+        end)
+        tween:Play()
+        task.wait(1.5)
+        assert(part.Transparency == 1)
+        task.wait(0.5)
+        assert(math.abs(part.Transparency - 0.5) < 1e-6)
+        assert(tween.Completed:Wait() == Enum.PlaybackState.Completed and part.Transparency == 0)
+        local log = table.concat(states, " ")
+        assert(log == "Delayed@0.00 Playing@0.52 Delayed@2.53 Playing@3.02 Delayed@5.03 Playing@5.52 Completed@7.52", log)
+
+        -- Without Reverses a repeat starts again from the initial value; -1 repeats forever.
+        part.Transparency = 0
+        local loop = TweenService:Create(part, TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Transparency = 1 })
+        loop:Play()
+        task.wait(10.25)
+        assert(loop.PlaybackState == Enum.PlaybackState.Playing and math.abs(part.Transparency - 0.25) < 0.02, part.Transparency)
+        loop:Pause()
+        task.wait(1)
+        loop:Play()
+        task.wait(0.5)
+        assert(math.abs(part.Transparency - 0.75) < 0.02, part.Transparency)
+        loop:Cancel()
+        assert(loop.PlaybackState == Enum.PlaybackState.Cancelled)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mobile_action_buttons_and_bound_action_info() {
     run(
         &[
