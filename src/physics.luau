@@ -1985,7 +1985,7 @@ return function(host, env, world, heartbeat, signal)
 		return overlap(ws, p.CFrame, size:Max(Vector3.zero), shape(p), params, p)
 	end)
 	for _, name in
-		{ "Died", "Running", "FreeFalling", "Jumping", "MoveToFinished", "StateChanged", "StateEnabledChanged" }
+		{ "Died", "Running", "FreeFalling", "Jumping", "MoveToFinished", "StateChanged", "StateEnabledChanged", "Strafing" }
 	do
 		host.property("Humanoid", name, function(o)
 			return event(o, name)
@@ -2236,6 +2236,9 @@ return function(host, env, world, heartbeat, signal)
 		stats.steps += 1
 		vel[root] = speed
 		r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
+		if floor ~= 0 and parts[floor] then
+			r.floorVelocity = parts[floor].AssemblyLinearVelocity
+		end
 		state(h, if floor == 0 then Enum.HumanoidStateType.Freefall else Enum.HumanoidStateType.Running)
 		local speedXZ = (speed * flat).Magnitude
 		if math.abs(speedXZ - r.speed) > 0.1 then
@@ -2330,6 +2333,15 @@ return function(host, env, world, heartbeat, signal)
 	method("Humanoid", "GetMoveVelocity", function(h)
 		local r = rigs[h]
 		return if r then r.dir * h.WalkSpeed else zero
+	end)
+	-- The floor's velocity is the last one seen while grounded.
+	method("Humanoid", "GetRelativeVelocityAtFloor", function(h)
+		local root = h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
+		if not root or not root:IsA("BasePart") then
+			return zero
+		end
+		local r = rigs[h]
+		return root.AssemblyLinearVelocity - (r and r.floorVelocity or zero)
 	end)
 	method("Player", "Move", function(player, dir, relativeToCamera)
 		local character = player.Character
@@ -2437,6 +2449,167 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return Enum.BodyPartR15.Unknown
 	end)
+	-- The new part takes the old one's name, place and joints, and the old part is
+	-- destroyed. Parts are not rescaled, as scales are not simulated.
+	method("Humanoid", "ReplaceBodyPartR15", function(h, which, part)
+		if typeof(which) ~= "EnumItem" or which.EnumType ~= Enum.BodyPartR15 then
+			error(`Unable to cast {typeof(which)} to BodyPartR15`, 2)
+		elseif typeof(part) ~= "Instance" or not part:IsA("BasePart") then
+			error(`Unable to cast {typeof(part)} to BasePart`, 2)
+		end
+		local character = h.Parent
+		local name = if which == Enum.BodyPartR15.RootPart then "HumanoidRootPart" else which.Name
+		local old = which ~= Enum.BodyPartR15.Unknown and character and character:FindFirstChild(name)
+		if not old or not old:IsA("BasePart") or old == part then
+			return false
+		end
+		part.Name = name
+		part.CFrame = old.CFrame
+		for _, joint in character:GetDescendants() do
+			if joint:IsA("JointInstance") then
+				if joint.Part0 == old then
+					joint.Part0 = part
+				end
+				if joint.Part1 == old then
+					joint.Part1 = part
+				end
+			end
+		end
+		for _, child in old:GetChildren() do
+			if child:IsA("JointInstance") or child:IsA("Constraint") then
+				child.Parent = part
+			end
+		end
+		part.Parent = character
+		local r = rigs[h]
+		if r then
+			local i = table.find(r.body, old)
+			if i then
+				r.body[i] = part
+			end
+			if r.root == old then
+				r.root = part
+			end
+		end
+		old:Destroy()
+		return true
+	end)
+	-- Roblox's documented port of BuildRigFromAttachments: each RigAttachment
+	-- joins its part to the part with the matching attachment through an
+	-- AnimationConstraint, walking out from the root part. Scales and body
+	-- colors are left alone.
+	method("Humanoid", "BuildRigFromAttachments", function(h)
+		local character = h.Parent
+		local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+		if not rootPart then
+			error("Humanoid has no HumanoidRootPart.", 2)
+		end
+		local characterParts = {}
+		for _, descendant in character:GetDescendants() do
+			if descendant:IsA("BasePart") then
+				table.insert(characterParts, descendant)
+			end
+		end
+		local function createJoint(jointName, att0, att1)
+			local partForJoint = att1.Parent
+			while partForJoint and not partForJoint:IsA("BasePart") do
+				partForJoint = partForJoint.Parent
+			end
+			local oldJoint = partForJoint:FindFirstChild(jointName)
+			if oldJoint and oldJoint:IsA("AnimationConstraint") then
+				oldJoint.Attachment0 = att0
+				oldJoint.Attachment1 = att1
+				oldJoint.Parent = partForJoint
+			else
+				local ac = Instance.new("AnimationConstraint")
+				ac.Name = jointName
+				ac.IsKinematic = true
+				ac.Attachment0 = att0
+				ac.Attachment1 = att1
+				ac.Parent = partForJoint
+			end
+		end
+		local function collectRigAttachments(part)
+			local rigAttachments = {}
+			for _, child in part:GetChildren() do
+				if child:IsA("Attachment") and child.Name:find("RigAttachment$") then
+					rigAttachments[child.Name] = child
+				end
+			end
+			for _, child in part:GetChildren() do
+				if child:IsA("Bone") then
+					for _, descendant in child:GetDescendants() do
+						if descendant:IsA("Attachment") and descendant.Name:find("RigAttachment$") then
+							rigAttachments[descendant.Name] = descendant
+						end
+					end
+				end
+			end
+			return rigAttachments
+		end
+		local visitedParts = {}
+		local function buildJoints(part)
+			if not part or visitedParts[part] then
+				return
+			end
+			visitedParts[part] = true
+			local rigAttachments = collectRigAttachments(part)
+			local names = {}
+			for attachmentName in rigAttachments do
+				table.insert(names, attachmentName)
+			end
+			table.sort(names)
+			for _, attachmentName in names do
+				local attachment = rigAttachments[attachmentName]
+				local jointName = attachmentName:sub(1, #attachmentName - #"RigAttachment")
+				if not part:FindFirstChild(jointName) then
+					for _, characterPart in characterParts do
+						if not visitedParts[characterPart] then
+							local matchingAttachment = characterPart:FindFirstChild(attachmentName)
+							if matchingAttachment and matchingAttachment:IsA("Attachment") then
+								createJoint(jointName, attachment, matchingAttachment)
+								buildJoints(characterPart)
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+		buildJoints(rootPart)
+	end)
+	-- No avatar collider or Avatar Settings collision rules are simulated, so the
+	-- normal Dead state decides every part, which is the fallback.
+	method("Humanoid", "GetCanCollideOnDeath", function(_, part, fallback)
+		if part == nil then
+			error("Argument 1 missing or nil", 2)
+		elseif typeof(part) ~= "Instance" or not part:IsA("BasePart") then
+			error(`Unable to cast {typeof(part)} to BasePart`, 2)
+		end
+		return fallback == true
+	end)
+	-- An emote plays through the character's Animate script, which Roblox calls
+	-- through its PlayEmote BindableFunction with an Animation.
+	method("Humanoid", "PlayEmoteAsync", function(h, name)
+		if type(name) ~= "string" then
+			error(`Unable to cast {typeof(name)} to string`, 2)
+		end
+		local desc = h:FindFirstChildOfClass("HumanoidDescription")
+		local ids = desc and desc:GetEmotes()[name]
+		if not ids or not ids[1] then
+			error(`PlayEmoteAsync failed because the emote {name} is not in the HumanoidDescription`, 2)
+		end
+		env.task.wait()
+		local animation = Instance.new("Animation")
+		animation.Name = name
+		animation.AnimationId = "rbxassetid://" .. tostring(ids[1])
+		local animate = h.Parent and h.Parent:FindFirstChild("Animate")
+		local hook = animate and animate:FindFirstChild("PlayEmote")
+		if not hook or not hook:IsA("BindableFunction") then
+			return false
+		end
+		return hook:Invoke(animation) == true
+	end)
 	method("Humanoid", "GetLimb", function(h, part)
 		if typeof(part) ~= "Instance" or h.Parent == nil or part.Parent ~= h.Parent then
 			error("GetLimb: the part must be a child of the Humanoid's parent", 2)
@@ -2447,7 +2620,12 @@ return function(host, env, world, heartbeat, signal)
 	method("Humanoid", "GetState", function(h)
 		return rig(h).state
 	end)
+	-- StrafingNoPhysics is unused: Roblox reverts it to RunningNoPhysics, so
+	-- Humanoid.Strafing never fires.
 	method("Humanoid", "ChangeState", function(h, s)
+		if s == Enum.HumanoidStateType.StrafingNoPhysics then
+			s = Enum.HumanoidStateType.RunningNoPhysics
+		end
 		if enabled(h, s) then
 			state(h, s)
 		end
