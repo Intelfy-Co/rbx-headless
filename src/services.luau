@@ -1581,6 +1581,60 @@ return function(host, env, heartbeat, signal)
 	method("GuiService", "GetGuiInset", function()
 		return Vector2.zero, Vector2.zero
 	end)
+	-- Core UI menus, kept per GuiService, so each client has its own. The inspect
+	-- menu opens only while enabled, and headless.inspectMenu(player) returns what
+	-- it shows on that player's client: {userId} or {description, name}, or nil.
+	do
+		local menus = {}
+		local function state(gs)
+			menus[gs] = menus[gs] or { inspect = true, paused = true, emotes = false }
+			return menus[gs]
+		end
+		method("GuiService", "SetInspectMenuEnabled", function(gs, enabled)
+			state(gs).inspect = not not enabled
+		end)
+		method("GuiService", "GetInspectMenuEnabled", function(gs)
+			return state(gs).inspect
+		end)
+		method("GuiService", "InspectPlayerFromUserId", function(gs, userId)
+			userId = host.userIdOf(userId)
+			if type(userId) ~= "number" then
+				error(`Unable to cast {typeof(userId)} to int64`, 2)
+			end
+			local s = state(gs)
+			if s.inspect then
+				s.showing = { userId = userId }
+			end
+		end)
+		method("GuiService", "InspectPlayerFromHumanoidDescription", function(gs, description, name)
+			if typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
+				error("InspectPlayerFromHumanoidDescription expects a HumanoidDescription", 2)
+			end
+			local s = state(gs)
+			if s.inspect then
+				s.showing = { description = description, name = tostring(name or "") }
+			end
+		end)
+		method("GuiService", "CloseInspectMenu", function(gs)
+			state(gs).showing = nil
+		end)
+		method("GuiService", "SetEmotesMenuOpen", function(gs, open)
+			state(gs).emotes = not not open
+		end)
+		method("GuiService", "GetEmotesMenuOpen", function(gs)
+			return state(gs).emotes
+		end)
+		method("GuiService", "SetGameplayPausedNotificationEnabled", function(gs, enabled)
+			state(gs).paused = not not enabled
+		end)
+		method("GuiService", "GetGameplayPausedNotificationEnabled", function(gs)
+			return state(gs).paused
+		end)
+		function headless.inspectMenu(player)
+			local s = menus[headless.clientGame(player):GetService("GuiService")]
+			return s and s.showing
+		end
+	end
 	local core = {}
 	method("StarterGui", "SetCoreGuiEnabled", function(s, key, value)
 		core[s] = core[s] or {}
