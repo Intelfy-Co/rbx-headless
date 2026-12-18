@@ -247,9 +247,6 @@ return function(host, env, heartbeat, signal)
 	method("BasePart", "CanSetNetworkOwnership", function(p)
 		return not p.Anchored
 	end)
-	method("BasePart", "SetNetworkOwnershipAuto", function(p)
-		p:SetNetworkOwner(nil)
-	end)
 	method("BasePart", "GetPivot", function(p)
 		return p.CFrame * p.PivotOffset
 	end)

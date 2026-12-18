@@ -1829,11 +1829,20 @@ return function(host, env, world, heartbeat, signal)
 			end)
 		end)
 	end
+	-- The engine picks a part's owner until SetNetworkOwner picks one, and again after
+	-- SetNetworkOwnershipAuto. The server stands for the engine's choice.
+	local manual = {}
 	method("BasePart", "SetNetworkOwner", function(o, owner)
-		owners[o] = owner
+		owners[o], manual[o] = owner, true
 	end)
 	method("BasePart", "GetNetworkOwner", function(o)
 		return owners[o]
+	end)
+	method("BasePart", "SetNetworkOwnershipAuto", function(o)
+		owners[o], manual[o] = nil, nil
+	end)
+	method("BasePart", "GetNetworkOwnershipAuto", function(o)
+		return not manual[o]
 	end)
 	-- Joints are not modelled, so an assembly is one part, except a character: its
 	-- direct parts form one assembly rooted at its HumanoidRootPart.
@@ -2086,6 +2095,47 @@ return function(host, env, world, heartbeat, signal)
 			root.AssemblyAngularVelocity += cf:VectorToWorldSpace(w * (12 / m))
 		end
 	end
+	-- Euler's rotation equation on the assembly's inertia, which, as for impulses, is
+	-- the root part's box carrying the assembly's whole mass.
+	local function inertia(p, inverse)
+		local root, list = assembly(p)
+		local m = 0
+		for _, part in list do
+			m += part.Mass
+		end
+		local x2, y2, z2 = root.Size.X ^ 2, root.Size.Y ^ 2, root.Size.Z ^ 2
+		local d = V(y2 + z2, x2 + z2, x2 + y2) * (m / 12)
+		local cf = root.CFrame
+		return function(v)
+			local l = cf:VectorToObjectSpace(v)
+			l = if inverse then V(l.X / math.max(d.X, 1e-9), l.Y / math.max(d.Y, 1e-9), l.Z / math.max(d.Z, 1e-9)) else l * d
+			return cf:VectorToWorldSpace(l)
+		end
+	end
+	local function spinArgs(p, v, w)
+		if typeof(v) ~= "Vector3" then
+			error(`Unable to cast {typeof(v)} to Vector3`, 3)
+		elseif w ~= nil and typeof(w) ~= "Vector3" then
+			error(`Unable to cast {typeof(w)} to Vector3`, 3)
+		end
+		local _, list = assembly(p)
+		return p:FindFirstAncestorOfClass("Workspace") ~= nil and not grounded(list)
+	end
+	method("BasePart", "AngularAccelerationToTorque", function(p, alpha, w)
+		if not spinArgs(p, alpha, w) then
+			return Vector3.one * math.huge
+		end
+		w = w or Vector3.zero
+		local I = inertia(p, false)
+		return I(alpha) + w:Cross(I(w))
+	end)
+	method("BasePart", "TorqueToAngularAcceleration", function(p, torque, w)
+		if not spinArgs(p, torque, w) then
+			return Vector3.zero
+		end
+		w = w or Vector3.zero
+		return inertia(p, true)(torque - w:Cross(inertia(p, false)(w)))
+	end)
 	method("BasePart", "ApplyImpulse", function(p, j)
 		impulse(p, j, nil)
 	end)
