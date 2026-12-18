@@ -740,6 +740,75 @@ fn models_move_up_past_obstructions_translate_and_break_joints() {
     );
 }
 #[test]
+fn joints_connected_parts_surfaces_and_resize() {
+    test(
+        r#"
+ local function part(name, pos, parent)
+  local p = Instance.new("Part")
+  p.Name, p.Anchored, p.Size, p.Position = name, true, Vector3.new(4, 1, 2), pos
+  p.Parent = parent
+  return p
+ end
+ local function names(list)
+  local out = {}
+  for _, p in list do
+   table.insert(out, p.Name)
+  end
+  table.sort(out)
+  return table.concat(out, ",")
+ end
+ local a, b, c, d = part("A", Vector3.zero, workspace), part("B", Vector3.new(4, 0, 0), workspace), part("C", Vector3.new(8, 0, 0), workspace), part("D", Vector3.new(12, 0, 0), workspace)
+ local w1 = Instance.new("WeldConstraint")
+ w1.Part0, w1.Part1, w1.Parent = a, b, workspace
+ local w2 = Instance.new("Motor6D")
+ w2.Part0, w2.Part1, w2.Parent = b, c, b
+ local att0, att1 = Instance.new("Attachment"), Instance.new("Attachment")
+ att0.Parent, att1.Parent = c, d
+ local rope = Instance.new("RopeConstraint")
+ rope.Attachment0, rope.Attachment1, rope.Parent = att0, att1, c
+ local nc = Instance.new("NoCollisionConstraint")
+ nc.Part0, nc.Part1, nc.Parent = a, d, workspace
+ assert(names(a:GetConnectedParts()) == "A,B")
+ assert(a:GetConnectedParts()[1] == a)
+ assert(names(a:GetConnectedParts(true)) == "A,B,C")
+ assert(names(d:GetConnectedParts(true)) == "D")
+ assert(#c:GetJoints() == 2 and #d:GetJoints() == 1 and d:GetJoints()[1] == rope)
+ assert(#a:GetJoints() == 1 and a:GetNoCollisionConstraints()[1] == nc and #b:GetNoCollisionConstraints() == 0)
+ assert(att0:GetConstraints()[1] == rope and #att1:GetConstraints() == 1)
+ -- A disabled joint, or one whose part leaves the workspace, is inactive.
+ w2.Enabled = false
+ assert(names(a:GetConnectedParts(true)) == "A,B")
+ w2.Enabled = true
+ c.Parent = game:GetService("ReplicatedStorage")
+ assert(names(a:GetConnectedParts(true)) == "A,B" and #d:GetJoints() == 0)
+ assert(#c:GetConnectedParts(true) == 0 and names(c:GetConnectedParts()) == "C")
+ -- Surfaces.
+ local box = part("Box", Vector3.new(0, 10, 0), workspace)
+ assert(box:GetClosestPointOnSurface(Vector3.new(10, 10, 0)) == Vector3.new(2, 10, 0))
+ assert(box:GetClosestPointOnSurface(Vector3.new(1, 10, 0)) == Vector3.new(1, 10, 0))
+ local ball = part("Ball", Vector3.new(0, 20, 0), workspace)
+ ball.Shape, ball.Size = Enum.PartType.Ball, Vector3.new(4, 4, 4)
+ assert((ball:GetClosestPointOnSurface(Vector3.new(10, 20, 0)) - Vector3.new(2, 20, 0)).Magnitude < 1e-4)
+ -- Resize, with the results Roblox gives.
+ local r = Instance.new("Part")
+ r.Size = Vector3.new(4, 4, 4)
+ assert(r:Resize(Enum.NormalId.Top, 1.5) and r.Size == Vector3.new(4, 6, 4) and r.Position == Vector3.new(0, 1, 0))
+ assert(r:Resize(Enum.NormalId.Top, -0.5) and r.Size == Vector3.new(4, 5, 4))
+ assert(not r:Resize(Enum.NormalId.Top, 0.4) and r.Size == Vector3.new(4, 5, 4))
+ assert(r:Resize(Enum.NormalId.Right, -10) and math.abs(r.Size.X - 0.001) < 1e-4 and r.Position.X == -5)
+ local s = Instance.new("Part")
+ s.Shape, s.Size = Enum.PartType.Ball, Vector3.new(4, 4, 4)
+ assert(s:Resize(Enum.NormalId.Bottom, 2) and s.Size == Vector3.new(6, 6, 6) and s.Position == Vector3.new(-1, -1, -1))
+ local t = Instance.new("Part")
+ t.Size, t.CFrame = Vector3.new(4, 4, 4), CFrame.Angles(0, math.rad(90), 0)
+ assert(t:Resize(Enum.NormalId.Front, 2) and t.Size == Vector3.new(4, 4, 6) and (t.Position - Vector3.new(-1, 0, 0)).Magnitude < 1e-5)
+ local big = Instance.new("Part")
+ big.Size = Vector3.new(2000, 4, 4)
+ assert(big:Resize(Enum.NormalId.Right, 100) and big.Size.X == 2048)
+"#,
+    );
+}
+#[test]
 fn lighting_time_of_day_moon_and_lighting_changed() {
     test(
         r#"

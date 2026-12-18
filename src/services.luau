@@ -1098,6 +1098,10 @@ return function(host, env, heartbeat, signal)
 		if device[k] ~= nil and obj.ClassName == "UserInputService" then
 			return device[k]
 		end
+		if k == "Enabled" and host.rawGet(obj, "ClassName") == "WeldConstraint" then
+			local ok, v = pcall(host.rawGet, obj, k)
+			return if ok then v else true
+		end
 		if TEXT_PARAMS[k] ~= nil and host.rawGet(obj, "ClassName") == "GetTextBoundsParams" then
 			local ok, v = pcall(host.rawGet, obj, k)
 			return if ok then v else TEXT_PARAMS[k]

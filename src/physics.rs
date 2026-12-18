@@ -377,6 +377,16 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let b=Body::new(&cf,&size,&kind,solid)?;
     scene.borrow_mut().change(id,Some(b)); Ok(())
  })?)?;
+    // The point on a part's shape nearest to a position; a position inside is kept.
+    host.set(
+        "closestPoint",
+        lua.create_function(
+            |_, (cf, size, kind, p): (Ref<CFrame>, Ref<Vector3>, String, Ref<Vector3>)| {
+                let b = Body::new(&cf, &size, &kind, true)?;
+                Ok(lua_vec(b.shape.project_point(&b.pose, vec(&p), true).point))
+            },
+        )?,
+    )?;
     let scene = w.clone();
     host.set(
         "remove",
