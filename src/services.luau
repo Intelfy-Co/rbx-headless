@@ -3219,6 +3219,100 @@ return function(host, env, heartbeat, signal)
 			local copy = assert(host.clientCopy(player, channel), "The channel is not replicated to this client")
 			return copy:SendAsync(text)
 		end
+
+		-- Legacy chat. Chat:Chat fires Chatted where it is called; from the server the
+		-- event also reaches each active client a moment later, with that client's copy
+		-- of the part. Each side keeps its own chat callbacks. SetBubbleChatSettings
+		-- stores the settings it was given in headless.bubbleChatSettings[userId].
+		headless.bubbleChatSettings = {}
+		local chatCallbacks = {}
+		property("Chat", "Chatted", function(o)
+			return host.event(o, "Chatted")
+		end)
+		local function enumArg(enum, v, n, name)
+			if typeof(v) == "EnumItem" and v.EnumType == enum then
+				return v
+			end
+			for _, item in enum:GetEnumItems() do
+				if v == item.Name or v == item.Value then
+					return item
+				end
+			end
+			error(`Unable to cast {typeof(v)} to {tostring(enum)} for argument {n} of {name}`, 3)
+		end
+		method("Chat", "Chat", function(service, part, text, color)
+			if part ~= nil and typeof(part) ~= "Instance" then
+				error(`Unable to cast {typeof(part)} to Instance`, 2)
+			end
+			if type(text) == "number" then
+				text = tostring(text)
+			elseif type(text) ~= "string" then
+				error(`Unable to cast {typeof(text)} to string`, 2)
+			end
+			color = if color == nil then Enum.ChatColor.Blue else enumArg(Enum.ChatColor, color, 3, "Chat")
+			host.event(service, "Chatted"):fire(part, text, color)
+			if clientPlayer(service) then
+				return
+			end
+			env.task.defer(function()
+				for _, ws in host.replicas(game:GetService("Workspace")) do
+					local copy = ws.Parent
+					local player = host.original(copy:GetService("Players").LocalPlayer)
+					if player and player.Parent == players then
+						local target = part and host.clientCopy(player, part)
+						host.event(copy:GetService("Chat"), "Chatted"):fire(target, text, color)
+					end
+				end
+			end)
+		end)
+		local serverCallback = { OnServerReceivingMessage = true }
+		method("Chat", "RegisterChatCallback", function(service, kind, fn)
+			kind = enumArg(Enum.ChatCallbackType, kind, 1, "RegisterChatCallback")
+			if type(fn) ~= "function" then
+				error(`Unable to cast {typeof(fn)} to function`, 2)
+			end
+			local onClient = clientPlayer(service) ~= nil
+			if serverCallback[kind.Name] and onClient then
+				error(kind.Name .. " can only be registered on the server", 2)
+			elseif not serverCallback[kind.Name] and not onClient then
+				error(kind.Name .. " can only be registered on a client", 2)
+			end
+			chatCallbacks[service] = chatCallbacks[service] or {}
+			chatCallbacks[service][kind] = fn
+		end)
+		method("Chat", "InvokeChatCallback", function(service, kind, ...)
+			kind = enumArg(Enum.ChatCallbackType, kind, 1, "InvokeChatCallback")
+			local fn = chatCallbacks[service] and chatCallbacks[service][kind]
+			if not fn then
+				error("No callback registered for " .. kind.Name, 2)
+			end
+			return fn(...)
+		end)
+		method("Chat", "CanUserChatAsync", function(service, userId)
+			local player = clientPlayer(service)
+			if player and player.UserId ~= userId then
+				error("CanUserChatAsync can only check the local user on a client", 2)
+			end
+			present(userId)
+			env.task.wait()
+			return not disabled(userId)
+		end)
+		method("Chat", "CanUsersChatAsync", function(service, from, to)
+			serverOnly(service, "CanUsersChatAsync")
+			present(from)
+			present(to)
+			env.task.wait()
+			return not disabled(from) and not disabled(to)
+		end)
+		method("Chat", "SetBubbleChatSettings", function(service, settings)
+			local player = clientPlayer(service)
+			if not player then
+				error("SetBubbleChatSettings can only be called from a client", 2)
+			elseif type(settings) ~= "table" then
+				error(`Unable to cast {typeof(settings)} to table`, 2)
+			end
+			headless.bubbleChatSettings[player.UserId] = table.clone(settings)
+		end)
 	end
 	-- Localization tables keep their entries in Contents, the JSON form Roblox
 	-- saves, so places, clones and the instance model carry them. Translators from
