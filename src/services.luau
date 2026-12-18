@@ -1069,9 +1069,185 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("MarketplaceService", "GetProductInfo", product)
 	method("MarketplaceService", "GetProductInfoAsync", product)
-	local pressed = {}
+	-- Input held down on each client's UserInputService: keyboard keys and mouse
+	-- buttons as the InputObjects their InputBegan carried, in the order pressed, and
+	-- gamepads as the last InputObject of each input. Gamepads are Xbox-style and
+	-- connect when a test presses one of their buttons or calls headless.gamepad.
+	local held = {}
+	local function inputs(s)
+		local state = held[s]
+		if not state then
+			state = { keys = {}, mouse = {}, pads = {} }
+			held[s] = state
+		end
+		return state
+	end
+	local GAMEPAD_KEYS = {
+		Enum.KeyCode.ButtonX,
+		Enum.KeyCode.ButtonY,
+		Enum.KeyCode.ButtonA,
+		Enum.KeyCode.ButtonB,
+		Enum.KeyCode.ButtonR1,
+		Enum.KeyCode.ButtonL1,
+		Enum.KeyCode.ButtonR2,
+		Enum.KeyCode.ButtonL2,
+		Enum.KeyCode.ButtonR3,
+		Enum.KeyCode.ButtonL3,
+		Enum.KeyCode.ButtonStart,
+		Enum.KeyCode.ButtonSelect,
+		Enum.KeyCode.DPadLeft,
+		Enum.KeyCode.DPadRight,
+		Enum.KeyCode.DPadUp,
+		Enum.KeyCode.DPadDown,
+		Enum.KeyCode.Thumbstick1,
+		Enum.KeyCode.Thumbstick2,
+	}
+	local MOUSE_BUTTONS = {
+		[Enum.UserInputType.MouseButton1] = true,
+		[Enum.UserInputType.MouseButton2] = true,
+		[Enum.UserInputType.MouseButton3] = true,
+	}
+	local function isGamepad(kind)
+		return typeof(kind) == "EnumItem" and kind.EnumType == Enum.UserInputType and kind.Name:match("^Gamepad%d+$")
+	end
+	local function enumArg(value, enum, n)
+		if value == nil then
+			error(`Argument {n} missing or nil`, 3)
+		elseif typeof(value) == "EnumItem" and value.EnumType == enum then
+			return value
+		end
+		local ok, item = pcall(function()
+			return enum[value]
+		end)
+		if type(value) == "string" and ok and item then
+			return item
+		end
+		error(`Unable to cast {typeof(value)} to {(tostring(enum):gsub("^Enum%.", ""))}`, 3)
+	end
+	local function present(list, key)
+		for i, data in list do
+			if data.KeyCode == key or data.UserInputType == key then
+				return i
+			end
+		end
+		return nil
+	end
 	method("UserInputService", "IsKeyDown", function(s, key)
-		return (pressed[s] or {})[key] == true
+		return present(inputs(s).keys, enumArg(key, Enum.KeyCode, 1)) ~= nil
+	end)
+	method("UserInputService", "GetKeysPressed", function(s)
+		return table.clone(inputs(s).keys)
+	end)
+	method("UserInputService", "IsMouseButtonPressed", function(s, button)
+		return present(inputs(s).mouse, enumArg(button, Enum.UserInputType, 1)) ~= nil
+	end)
+	method("UserInputService", "GetMouseButtonsPressed", function(s)
+		return table.clone(inputs(s).mouse)
+	end)
+	method("UserInputService", "GetConnectedGamepads", function(s)
+		local list = {}
+		for kind in inputs(s).pads do
+			table.insert(list, kind)
+		end
+		table.sort(list, function(a, b)
+			return a.Value < b.Value
+		end)
+		return list
+	end)
+	method("UserInputService", "GetGamepadConnected", function(s, kind)
+		return inputs(s).pads[enumArg(kind, Enum.UserInputType, 1)] ~= nil
+	end)
+	method("UserInputService", "IsGamepadButtonDown", function(s, kind, key)
+		local pad = inputs(s).pads[enumArg(kind, Enum.UserInputType, 1)]
+		local data = pad and pad[enumArg(key, Enum.KeyCode, 2)]
+		return data ~= nil and data.UserInputState == Enum.UserInputState.Begin
+	end)
+	-- Inputs a gamepad has not used report UserInputState.None.
+	method("UserInputService", "GetGamepadState", function(s, kind)
+		kind = enumArg(kind, Enum.UserInputType, 1)
+		local pad = inputs(s).pads[kind]
+		local list = {}
+		for _, key in if pad then GAMEPAD_KEYS else {} do
+			table.insert(list, pad[key] or {
+				KeyCode = key,
+				UserInputType = kind,
+				UserInputState = Enum.UserInputState.None,
+				Position = Vector3.zero,
+				Delta = Vector3.zero,
+			})
+		end
+		return list
+	end)
+	-- A US QWERTY keyboard: a key that types a character gives that character, as
+	-- typed without Shift, and other keys their KeyCode name. Gamepad buttons use
+	-- Xbox names once a gamepad is connected. Abbreviated covers the three
+	-- abbreviations Roblox documents.
+	local CHARACTERS = {
+		Zero = "0",
+		One = "1",
+		Two = "2",
+		Three = "3",
+		Four = "4",
+		Five = "5",
+		Six = "6",
+		Seven = "7",
+		Eight = "8",
+		Nine = "9",
+		Minus = "-",
+		Equals = "=",
+		LeftBracket = "[",
+		RightBracket = "]",
+		BackSlash = "\\",
+		Semicolon = ";",
+		Quote = "'",
+		Comma = ",",
+		Period = ".",
+		Slash = "/",
+		Backquote = "`",
+		Exclaim = "1",
+		At = "2",
+		Hash = "3",
+		Dollar = "4",
+		Percent = "5",
+		Caret = "6",
+		Ampersand = "7",
+		Asterisk = "8",
+		LeftParenthesis = "9",
+		RightParenthesis = "0",
+		Underscore = "-",
+		Plus = "=",
+		LeftCurly = "[",
+		RightCurly = "]",
+		Pipe = "\\",
+		Colon = ";",
+		QuotedDouble = "'",
+		LessThan = ",",
+		GreaterThan = ".",
+		Question = "/",
+		Tilde = "`",
+	}
+	local XBOX = {
+		ButtonL1 = "ButtonLB",
+		ButtonL2 = "ButtonLT",
+		ButtonL3 = "ButtonLS",
+		ButtonR1 = "ButtonRB",
+		ButtonR2 = "ButtonRT",
+		ButtonR3 = "ButtonRS",
+	}
+	local ABBREVIATED = { LeftControl = "LCtrl", Backspace = "Bksp", Escape = "Esc" }
+	method("UserInputService", "GetStringForKeyCode", function(s, key, format)
+		local name = enumArg(key, Enum.KeyCode, 1).Name
+		format = if format == nil then Enum.KeyCodeStringFormat.Default else enumArg(format, Enum.KeyCodeStringFormat, 2)
+		if #name == 1 and name:match("%u") then
+			return name
+		elseif CHARACTERS[name] then
+			return CHARACTERS[name]
+		elseif XBOX[name] and next(inputs(s).pads) then
+			return XBOX[name]
+		elseif format == Enum.KeyCodeStringFormat.Abbreviated and ABBREVIATED[name] then
+			return ABBREVIATED[name]
+		end
+		return name
 	end)
 	method("Player", "GetMouse", function(p)
 		local mouse = p:FindFirstChildOfClass("PlayerMouse") or Instance.new("PlayerMouse")
@@ -1357,12 +1533,12 @@ return function(host, env, heartbeat, signal)
 			keys[key] = nil
 		end
 	end)
-	local function activate(cas, key, down)
-		local keys = activators[cas] and activators[cas][Enum.UserInputType.Keyboard]
+	local function activate(cas, data, down)
+		local keys = activators[cas] and activators[cas][data.UserInputType]
 		local player = cas.Parent:GetService("Players").LocalPlayer
 		local character = player and player.Character
 		local tool = character and character:FindFirstChildOfClass("Tool")
-		if keys and keys[key] and tool and not tool.ManualActivationOnly then
+		if keys and keys[data.KeyCode] and tool and not tool.ManualActivationOnly then
 			if down then
 				tool:Activate()
 			else
@@ -1370,11 +1546,29 @@ return function(host, env, heartbeat, signal)
 			end
 		end
 	end
-	function headless.key(player, key, down)
+	-- Connects or disconnects a gamepad on the player's client.
+	function headless.gamepad(player, kind, connected)
+		assert(isGamepad(kind), "Expected a gamepad UserInputType such as Enum.UserInputType.Gamepad1")
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
-		pressed[input] = pressed[input] or {}
-		pressed[input][key] = down
+		local pads = inputs(input).pads
+		if (pads[kind] ~= nil) == (connected ~= false) then
+			return
+		end
+		pads[kind] = if connected ~= false then {} else nil
+		overrides[input] = overrides[input] or {}
+		overrides[input].GamepadEnabled = next(pads) ~= nil
+		host.onClient(player, function()
+			local e = if connected ~= false then input.GamepadConnected else input.GamepadDisconnected
+			e:fire(kind)
+		end)
+	end
+	-- Sends input to the player's client: a KeyCode from the keyboard, a mouse
+	-- button UserInputType, or a gamepad KeyCode from `gamepad` (Gamepad1 unless
+	-- given), which connects first if needed.
+	function headless.key(player, key, down, gamepad)
+		local world = headless.clientGame(player)
+		local input = world:GetService("UserInputService")
 		local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
 		local data = {
 			KeyCode = key,
@@ -1383,29 +1577,52 @@ return function(host, env, heartbeat, signal)
 			Position = Vector3.zero,
 			Delta = Vector3.zero,
 		}
+		local own = inputs(input)
+		local list = own.keys
+		if typeof(key) == "EnumItem" and key.EnumType == Enum.UserInputType then
+			assert(MOUSE_BUTTONS[key], "Expected a KeyCode or a mouse button UserInputType")
+			local at = headless.mouseLocation or Vector2.zero
+			data.KeyCode, data.UserInputType, data.Position = Enum.KeyCode:FromValue(0), key, Vector3.new(at.X, at.Y, 0)
+			list = own.mouse
+		elseif gamepad ~= nil or table.find(GAMEPAD_KEYS, key) then
+			gamepad = gamepad or Enum.UserInputType.Gamepad1
+			headless.gamepad(player, gamepad, true)
+			data.UserInputType = gamepad
+			own.pads[gamepad][key] = data
+			list = nil
+		end
+		if list then
+			local i = present(list, if list == own.mouse then data.UserInputType else key)
+			if i then
+				table.remove(list, i)
+			end
+			if down then
+				table.insert(list, data)
+			end
+		end
 		local cas = world:GetService("ContextActionService")
 		host.onClient(player, function()
 			local sink = false
-			local list = {}
+			local bound = {}
 			for _, action in actions[cas] or {} do
-				if table.find(action.keys, key) or table.find(action.keys, data.UserInputType) then
-					table.insert(list, action)
+				if table.find(action.keys, data.KeyCode) or table.find(action.keys, data.UserInputType) then
+					table.insert(bound, action)
 				end
 			end
-			table.sort(list, function(a, b)
+			table.sort(bound, function(a, b)
 				if a.priority ~= b.priority then
 					return a.priority > b.priority
 				end
 				return a.order > b.order
 			end)
-			for _, action in list do
+			for _, action in bound do
 				if action.fn(action.name, state, data) ~= Enum.ContextActionResult.Pass then
 					sink = true
 					break
 				end
 			end
 			if not sink then
-				activate(cas, key, down)
+				activate(cas, data, down)
 			end
 			local e = if down then input.InputBegan else input.InputEnded
 			e:fire(data, sink)

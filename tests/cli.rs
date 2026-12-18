@@ -2876,6 +2876,104 @@ fn input_priority_and_local_product_data() {
 }
 
 #[test]
+fn input_queries_report_held_keys_buttons_and_gamepads() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            _G.events = {}
+            input.GamepadConnected:Connect(function(pad) table.insert(_G.events, "+" .. pad.Name) end)
+            input.GamepadDisconnected:Connect(function(pad) table.insert(_G.events, "-" .. pad.Name) end)
+            input.InputBegan:Connect(function(io) table.insert(_G.events, io.UserInputType.Name .. ":" .. io.KeyCode.Value) end)
+            game:GetService("ContextActionService"):BindAction("aim", function(_, state)
+                _G.aim = state.Name
+            end, false, Enum.UserInputType.MouseButton2)
+        ]])
+        local function client(code) return headless.client(p, code) end
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            return #input:GetKeysPressed() == 0 and #input:GetMouseButtonsPressed() == 0
+                and #input:GetConnectedGamepads() == 0 and not input.GamepadEnabled
+                and #input:GetGamepadState(Enum.UserInputType.Gamepad1) == 0
+        ]]))
+        headless.key(p, Enum.KeyCode.W, true)
+        headless.key(p, Enum.KeyCode.LeftShift, true)
+        headless.mouseLocation = Vector2.new(40, 50)
+        headless.key(p, Enum.UserInputType.MouseButton2, true)
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            local keys = input:GetKeysPressed()
+            local buttons = input:GetMouseButtonsPressed()
+            return #keys == 2 and keys[1].KeyCode == Enum.KeyCode.W and keys[2].KeyCode == Enum.KeyCode.LeftShift
+                and input:IsKeyDown(Enum.KeyCode.LeftShift) and input:IsKeyDown("W")
+                and #buttons == 1 and buttons[1].UserInputType == Enum.UserInputType.MouseButton2
+                and buttons[1].KeyCode.Value == 0 and buttons[1].Position == Vector3.new(40, 50, 0)
+                and input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+                and not input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+                and _G.aim == "Begin"
+        ]]))
+        headless.key(p, Enum.KeyCode.W, false)
+        headless.key(p, Enum.UserInputType.MouseButton2, false)
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            local keys = input:GetKeysPressed()
+            return #keys == 1 and keys[1].KeyCode == Enum.KeyCode.LeftShift and not input:IsKeyDown(Enum.KeyCode.W)
+                and #input:GetMouseButtonsPressed() == 0 and _G.aim == "End"
+        ]]))
+        -- Gamepads connect on first use; their buttons are not keyboard keys.
+        assert(client([[return game:GetService("UserInputService"):GetStringForKeyCode(Enum.KeyCode.ButtonR1)]]) == "ButtonR1")
+        headless.key(p, Enum.KeyCode.ButtonA, true)
+        headless.key(p, Enum.KeyCode.ButtonX, true, Enum.UserInputType.Gamepad2)
+        headless.key(p, Enum.KeyCode.ButtonX, false, Enum.UserInputType.Gamepad2)
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            local pads = input:GetConnectedGamepads()
+            local state = {}
+            for _, io in input:GetGamepadState(Enum.UserInputType.Gamepad2) do
+                state[io.KeyCode] = io.UserInputState
+            end
+            return #pads == 2 and pads[1] == Enum.UserInputType.Gamepad1 and pads[2] == Enum.UserInputType.Gamepad2
+                and input.GamepadEnabled and input:GetGamepadConnected(Enum.UserInputType.Gamepad2)
+                and not input:GetGamepadConnected(Enum.UserInputType.Gamepad3)
+                and input:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA)
+                and not input:IsGamepadButtonDown(Enum.UserInputType.Gamepad2, Enum.KeyCode.ButtonX)
+                and not input:IsKeyDown(Enum.KeyCode.ButtonA) and #input:GetKeysPressed() == 1
+                and #input:GetGamepadState(Enum.UserInputType.Gamepad2) == 18
+                and state[Enum.KeyCode.ButtonX] == Enum.UserInputState.End
+                and state[Enum.KeyCode.ButtonA] == Enum.UserInputState.None
+                and input:GetStringForKeyCode(Enum.KeyCode.ButtonR1) == "ButtonRB"
+                and input:GetStringForKeyCode(Enum.KeyCode.ButtonA) == "ButtonA"
+        ]]))
+        headless.gamepad(p, Enum.UserInputType.Gamepad2, false)
+        assert(client([[
+            local events = table.concat(_G.events, " ")
+            return events == `Keyboard:{Enum.KeyCode.W.Value} Keyboard:{Enum.KeyCode.LeftShift.Value} MouseButton2:0 +Gamepad1 Gamepad1:{Enum.KeyCode.ButtonA.Value} +Gamepad2 Gamepad2:{Enum.KeyCode.ButtonX.Value} -Gamepad2`, events
+        ]]))
+        -- Key strings follow a US QWERTY layout.
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            local function str(key, format) return input:GetStringForKeyCode(key, format) end
+            local ok, err = pcall(input.IsMouseButtonPressed, input, nil)
+            return str(Enum.KeyCode.Q) == "Q" and str(Enum.KeyCode.Equals) == "=" and str(Enum.KeyCode.At) == "2"
+                and str(Enum.KeyCode.Seven) == "7" and str(Enum.KeyCode.LeftControl) == "LeftControl"
+                and str(Enum.KeyCode.LeftControl, Enum.KeyCodeStringFormat.Abbreviated) == "LCtrl"
+                and str(Enum.KeyCode.Escape, Enum.KeyCodeStringFormat.Abbreviated) == "Esc"
+                and str(Enum.KeyCode.Tab, Enum.KeyCodeStringFormat.Abbreviated) == "Tab"
+                and not ok and err:find("Argument 1 missing or nil")
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mobile_action_buttons_and_bound_action_info() {
     run(
         &[
