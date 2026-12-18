@@ -3319,6 +3319,48 @@ fn tags_coming_into_and_out_of_use_fire_tag_events() {
 }
 
 #[test]
+fn progression_and_journey_analytics_are_recorded_and_checked() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local analytics = game:GetService("AnalyticsService")
+        local p = game.Players:GetPlayers()[1]
+        local fields = { [Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = "Easy" }
+        analytics:LogProgressionStartEvent(p, "World1", 1, "Meadow", fields)
+        analytics:LogProgressionCompleteEvent(p, "World1", 1, "Meadow")
+        analytics:LogProgressionFailEvent(p, "World1", 2)
+        analytics:LogProgressionEvent(p, "World1", Enum.AnalyticsProgressionType.Custom, 3, "Cave")
+        analytics:LogJourneyEvent(p, "Tutorial", "Shop", "session-1", fields)
+        analytics:LogJourneyEvent(p, "Tutorial", "Arena")
+        local log = headless.analytics
+        assert(#log == 6 and log[1].method == "LogProgressionStartEvent" and log[1].userId == p.UserId)
+        assert(log[1].args[1] == "World1" and log[1].args[2] == Enum.AnalyticsProgressionType.Start)
+        assert(log[1].args[3] == 1 and log[1].args[4] == "Meadow" and log[1].args[5] == fields)
+        assert(log[2].args[2] == Enum.AnalyticsProgressionType.Complete and log[3].args[2] == Enum.AnalyticsProgressionType.Fail)
+        assert(log[4].method == "LogProgressionEvent" and log[4].args[2] == Enum.AnalyticsProgressionType.Custom)
+        assert(log[5].method == "LogJourneyEvent" and log[5].args[2] == "Shop" and log[5].args[3] == "session-1")
+        assert(log[6].args[3] == nil)
+        for _, call in {
+            function() analytics:LogProgressionStartEvent(p, "", 1, "x") end,
+            function() analytics:LogProgressionStartEvent(p, "a,b", 1, "x") end,
+            function() analytics:LogProgressionStartEvent(p, "World1", 1.5, "x") end,
+            function() analytics:LogProgressionEvent(p, "World1", "Start", 1, "x") end,
+            function() analytics:LogJourneyEvent(p, "Tutorial", "__start") end,
+            function() analytics:LogJourneyEvent(p, "Tutorial", "Shop", "bad\nid") end,
+            function() analytics:LogJourneyEvent(nil, "Tutorial", "Shop") end,
+        } do
+            assert(not pcall(call))
+        end
+        assert(#headless.analytics == 6)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mobile_action_buttons_and_bound_action_info() {
     run(
         &[
