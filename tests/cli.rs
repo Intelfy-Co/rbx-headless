@@ -4922,6 +4922,123 @@ fn touch_taps_and_gestures_reach_touch_enabled_clients() {
 }
 
 #[test]
+fn gamepads_navigate_gui_selection_within_groups() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            assert(#input:GetNavigationGamepads() == 0 and input:IsNavigationGamepad(Enum.UserInputType.Gamepad1))
+            assert(not input:GamepadSupports(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA))
+            assert(#input:GetSupportedGamepadKeyCodes(Enum.UserInputType.Gamepad1) == 0 and input:GetImageForKeyCode(Enum.KeyCode.ButtonA) == "")
+            assert(not pcall(input.SetNavigationGamepad, input, Enum.UserInputType.Keyboard, true))
+            return true
+        ]]))
+        headless.gamepad(p, Enum.UserInputType.Gamepad1, true)
+        headless.gamepad(p, Enum.UserInputType.Gamepad2, true)
+        headless.keyCodeImages = { ButtonA = "rbxassetid://123" }
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            local pads = input:GetNavigationGamepads()
+            assert(#pads == 2 and pads[1] == Enum.UserInputType.Gamepad1)
+            input:SetNavigationGamepad(Enum.UserInputType.Gamepad2, false)
+            assert(not input:IsNavigationGamepad(Enum.UserInputType.Gamepad2) and #input:GetNavigationGamepads() == 1)
+            assert(input:GamepadSupports(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA) and not input:GamepadSupports(Enum.UserInputType.Gamepad1, Enum.KeyCode.E))
+            assert(#input:GetSupportedGamepadKeyCodes(Enum.UserInputType.Gamepad1) == 18)
+            assert(input:GetImageForKeyCode(Enum.KeyCode.ButtonA) == "rbxassetid://123")
+            return true
+        ]]))
+        -- Selection: a 2x2 grid of buttons and a menu outside it.
+        client([[
+            local gs = game:GetService("GuiService")
+            _G.log = {}
+            local function log(text) table.insert(_G.log, text) end
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local grid = Instance.new("Frame")
+            grid.Name, grid.Size, grid.Parent = "Grid", UDim2.fromOffset(400, 400), gui
+            for i, at in { Vector2.new(0, 0), Vector2.new(200, 0), Vector2.new(0, 200), Vector2.new(200, 200) } do
+                local b = Instance.new("TextButton")
+                b.Name, b.Size, b.Position, b.SelectionOrder = "B" .. i, UDim2.fromOffset(100, 100), UDim2.fromOffset(at.X, at.Y), 5 - i
+                b.Parent = grid
+                b.SelectionGained:Connect(function() log("+" .. b.Name) end)
+                b.SelectionLost:Connect(function() log("-" .. b.Name) end)
+                b.Activated:Connect(function() log("activated " .. b.Name) end)
+            end
+            local side = Instance.new("TextButton")
+            side.Name, side.Size, side.Position, side.Parent = "Side", UDim2.fromOffset(100, 100), UDim2.fromOffset(600, 0), gui
+            grid.SelectionChanged:Connect(function(me, old, new) log(`grid {me} {old and old.Name} {new and new.Name}`) end)
+            game:GetService("UserInputService").InputBegan:Connect(function(io, processed) log(`input {io.KeyCode.Name} {processed}`) end)
+            _G.gui = gui
+        ]])
+        local function take()
+            return client([[local s = table.concat(_G.log, ", ") table.clear(_G.log) return s]])
+        end
+        local function selected()
+            return client([[local obj = game:GetService("GuiService").SelectedObject return obj and obj.Name]])
+        end
+        -- Select picks the smallest SelectionOrder.
+        client([[game:GetService("GuiService"):Select(_G.gui.Grid)]])
+        assert(selected() == "B4")
+        local l = take()
+        assert(l == "+B4, grid false nil B4", l)
+        headless.key(p, Enum.KeyCode.DPadUp, true)
+        assert(selected() == "B2")
+        l = take()
+        assert(l == "-B4, +B2, grid false B4 B2, input DPadUp true", l)
+        headless.key(p, Enum.KeyCode.DPadLeft, true)
+        assert(selected() == "B1")
+        -- Outside a group, navigation reaches every selectable object.
+        headless.key(p, Enum.KeyCode.DPadRight, true)
+        headless.key(p, Enum.KeyCode.DPadRight, true)
+        assert(selected() == "Side")
+        -- A selection group keeps navigation inside it.
+        client([[
+            local gs = game:GetService("GuiService")
+            gs:AddSelectionParent("grid", _G.gui.Grid)
+            gs.SelectedObject = _G.gui.Grid.B2
+        ]])
+        headless.key(p, Enum.KeyCode.DPadRight, true)
+        assert(selected() == "B2")
+        -- NextSelection overrides the direction, and ButtonA activates the selection.
+        client([[_G.gui.Grid.B2.NextSelectionRight = _G.gui.Side]])
+        headless.key(p, Enum.KeyCode.DPadRight, true)
+        assert(selected() == "Side")
+        client([[
+            local gs = game:GetService("GuiService")
+            gs:RemoveSelectionGroup("grid")
+            gs:AddSelectionTuple("pair", _G.gui.Grid.B3, _G.gui.Grid.B4)
+            gs.SelectedObject = _G.gui.Grid.B3
+        ]])
+        headless.key(p, Enum.KeyCode.DPadUp, true)
+        assert(selected() == "B3")
+        headless.key(p, Enum.KeyCode.DPadRight, true)
+        assert(selected() == "B4")
+        take()
+        headless.key(p, Enum.KeyCode.ButtonA, true)
+        l = take()
+        assert(l == "activated B4, input ButtonA true", l)
+        -- A gamepad that may not navigate leaves the selection alone.
+        headless.key(p, Enum.KeyCode.DPadLeft, true, Enum.UserInputType.Gamepad2)
+        assert(selected() == "B4")
+        client([[game:GetService("GuiService").SelectedObject = nil]])
+        l = take()
+        assert(l == "input DPadLeft false, -B4, grid false B4 nil", l)
+        headless.key(p, Enum.KeyCode.DPadLeft, true)
+        assert(take() == "input DPadLeft false")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_boxes_capture_and_release_focus_on_clients() {
     run(
         &[
