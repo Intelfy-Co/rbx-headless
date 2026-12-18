@@ -4430,6 +4430,54 @@ fn workspace_physics_stats_count_awake_parts() {
 }
 
 #[test]
+fn torque_conversions_follow_the_assembly_inertia_and_ownership_mode() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local part = Instance.new("Part")
+        part.Size = Vector3.new(2, 4, 6)
+        local alpha = Vector3.new(1, 2, 3)
+        -- Outside a Workspace there is no assembly to turn.
+        assert(part:AngularAccelerationToTorque(alpha) == Vector3.one * math.huge)
+        assert(part:TorqueToAngularAcceleration(alpha) == Vector3.zero)
+        part.Parent = workspace
+        local m = part:GetMass()
+        local torque = part:AngularAccelerationToTorque(alpha)
+        assert((torque - Vector3.new(52, 80, 60) * m / 12).Magnitude < 1e-3, tostring(torque))
+        assert((part:TorqueToAngularAcceleration(torque) - alpha).Magnitude < 1e-4)
+        -- A torque applied for a second as an impulse gives that angular velocity.
+        part:ApplyAngularImpulse(torque)
+        assert((part.AssemblyAngularVelocity - alpha).Magnitude < 1e-3, tostring(part.AssemblyAngularVelocity))
+        -- Rotated, with gyroscopic effects, the two stay inverses.
+        part.CFrame = CFrame.Angles(0.3, 1.1, -0.4)
+        local w = Vector3.new(0.5, -1, 2)
+        local spun = part:AngularAccelerationToTorque(alpha, w)
+        assert((spun - part:AngularAccelerationToTorque(alpha)).Magnitude > 1)
+        assert((part:TorqueToAngularAcceleration(spun, w) - alpha).Magnitude < 1e-3)
+        assert(not pcall(part.AngularAccelerationToTorque, part, 1))
+        assert(not pcall(part.TorqueToAngularAcceleration, part, alpha, "x"))
+        part.Anchored = true
+        assert(part:AngularAccelerationToTorque(alpha) == Vector3.one * math.huge)
+        assert(part:TorqueToAngularAcceleration(alpha) == Vector3.zero)
+        -- The engine owns a part until a script picks an owner.
+        part.Anchored = false
+        local p = game.Players:GetPlayers()[1]
+        assert(part:GetNetworkOwnershipAuto())
+        part:SetNetworkOwner(p)
+        assert(not part:GetNetworkOwnershipAuto() and part:GetNetworkOwner() == p)
+        part:SetNetworkOwner(nil)
+        assert(not part:GetNetworkOwnershipAuto())
+        part:SetNetworkOwnershipAuto()
+        assert(part:GetNetworkOwnershipAuto() and part:GetNetworkOwner() == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_impulses_mass_and_touching_parts() {
     run(
         &[
