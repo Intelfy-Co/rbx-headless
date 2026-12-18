@@ -246,6 +246,52 @@ fn narrow_door_between_grid_lines_respects_agent_width() {
 }
 
 #[test]
+fn paths_report_blocking_and_unblocking_obstacles() {
+    test(
+        r#"
+        local V=Vector3.new
+        local function solid(at,size)
+            local p=Instance.new("Part")
+            p.Anchored=true p.Size=size p.Position=at p.Parent=workspace
+            return p
+        end
+        solid(V(0,-1,0),V(200,2,200))
+        for i=1,6 do solid(V(40+i*4,i/2,40),V(4,i,10)) end
+        local svc=game:GetService("PathfindingService")
+        -- An unchanged world never reads as blocked, on flat ground, stairs or a jump.
+        for _,ends in {{V(-20,3,0),V(20,3,0)},{V(30,3,40),V(68,8,40)}} do
+            local path=svc:CreatePath({AgentHeight=6,AgentRadius=2})
+            path:ComputeAsync(ends[1],ends[2])
+            assert(path.Status==Enum.PathStatus.Success and path:CheckOcclusionAsync(1)==-1)
+        end
+        local path=svc:CreatePath({AgentHeight=6,AgentRadius=2,WaypointSpacing=4})
+        path:ComputeAsync(V(-20,3,0),V(20,3,0))
+        local points=path:GetWaypoints()
+        local events={}
+        path.Blocked:Connect(function(i) table.insert(events,"B"..i) end)
+        path.Unblocked:Connect(function(i) table.insert(events,"U"..i) end)
+        task.wait(.5)
+        assert(#events==0)
+        local rock=solid(points[6].Position,V(2,6,2))
+        local start=os.clock()
+        assert(path:CheckOcclusionAsync(1)==6 and os.clock()>start, "CheckOcclusionAsync yields")
+        assert(path:CheckOcclusionAsync(6)==6 and path:CheckOcclusionAsync(7)==-1)
+        task.wait(.3)
+        assert(events[1]=="B6" and #events==1, table.concat(events,","))
+        rock:Destroy()
+        task.wait(.3)
+        assert(events[2]=="U6" and #events==2 and path:CheckOcclusionAsync(0)==-1, table.concat(events,","))
+        assert(not pcall(path.CheckOcclusionAsync,path,-1) and not pcall(path.CheckOcclusionAsync,path,#points+1))
+        -- A new computation starts from a clear path.
+        rock=solid(points[6].Position,V(2,6,2))
+        path:ComputeAsync(V(-20,3,0),V(20,3,0))
+        task.wait(.5)
+        assert(#events==2 and path:CheckOcclusionAsync(1)==-1)
+        "#,
+    );
+}
+
+#[test]
 fn groups_tags_events_and_terrain() {
     test(
         r#"
