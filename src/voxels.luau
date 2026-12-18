@@ -83,7 +83,9 @@ return function(host, world, insert, remove)
 			end
 		end
 	end
-	host.method("Terrain", "WriteVoxels", function(t, region, res, mats, fills)
+	-- Write each cell of a region with cell(i, j, k, material, occupancy), which
+	-- gets the cell's current voxel and returns its new material and occupancy.
+	local function write(t, region, res, cell)
 		assert(t.Parent == world, "Terrain edits require the server")
 		local x0, y0, z0, nx, ny, nz = regionGrid(region, res)
 		host.limit("voxelColumnCollision")
@@ -91,7 +93,6 @@ return function(host, world, insert, remove)
 			local x = x0 + i - 1
 			for j = 1, ny do
 				local y = y0 + j - 1
-				local mm, ff = mats[i][j], fills[i][j]
 				local page, layer
 				for k = 1, nz do
 					local z = z0 + k - 1
@@ -107,9 +108,15 @@ return function(host, world, insert, remove)
 						end
 						layer = page.layers[y]
 					end
-					local mat, fill = mm[k], ff[k]
+					local offset = ((x % 16) * 16 + z % 16) * 5
+					local mat, fill
+					if layer then
+						mat, fill = cell(i, j, k, materials[buffer.readu8(layer, offset)] or air, buffer.readf32(layer, offset + 1))
+					else
+						mat, fill = cell(i, j, k, air, 0)
+					end
 					local id = ids[mat]
-					assert(id and fill >= 0 and fill <= 1, "Invalid voxel material or occupancy")
+					assert(id and type(fill) == "number" and fill >= 0 and fill <= 1, "Invalid voxel material or occupancy")
 					if not layer and mat == air and fill == 0 then
 						continue
 					end
@@ -117,12 +124,34 @@ return function(host, world, insert, remove)
 						layer = buffer.create(1280)
 						page.layers[y] = layer
 					end
-					local offset = ((x % 16) * 16 + z % 16) * 5
 					buffer.writeu8(layer, offset, id)
 					buffer.writef32(layer, offset + 1, fill)
 				end
 			end
 		end
+	end
+	host.method("Terrain", "WriteVoxels", function(t, region, res, mats, fills)
+		write(t, region, res, function(i, j, k)
+			return mats[i][j][k], fills[i][j][k]
+		end)
+	end)
+	host.method("Terrain", "FillRegion", function(t, region, res, mat)
+		assert(ids[mat], "Invalid terrain material")
+		local fill = if mat == air then 0 else 1
+		write(t, region, res, function()
+			return mat, fill
+		end)
+	end)
+	host.method("Terrain", "ReplaceMaterial", function(t, region, res, from, to)
+		assert(ids[from] and ids[to], "Invalid terrain material")
+		local half = region.Size / 2
+		host.replaceTerrainPrimitives(region.CFrame.Position - half, region.CFrame.Position + half, from, to)
+		write(t, region, res, function(_, _, _, mat, fill)
+			if mat == from and fill > 0 then
+				return to, if to == air then 0 else fill
+			end
+			return mat, fill
+		end)
 	end)
 	host.method("Terrain", "ReadVoxels", function(_, region, res)
 		local x0, y0, z0, nx, ny, nz = regionGrid(region, res)

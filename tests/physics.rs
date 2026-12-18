@@ -385,6 +385,62 @@ fn terrain_edits_survive_partial_updates_and_clear() {
 }
 
 #[test]
+fn camera_roll_occlusion_and_terrain_cell_helpers() {
+    test(
+        r#"
+        local V=Vector3.new
+        local cam=workspace.CurrentCamera
+        cam.CFrame=CFrame.new(0,0,20)
+        cam.CameraType=Enum.CameraType.Custom
+        cam:SetRoll(1)
+        assert(cam:GetRoll()==0 and headless.status().warnings==1, "roll needs a Scriptable camera")
+        cam.CameraType=Enum.CameraType.Scriptable
+        cam:SetRoll(math.pi/2)
+        assert(cam:GetRoll()==math.pi/2 and cam.CFrame==CFrame.new(0,0,20))
+        assert(cam:GetRenderCFrame().UpVector:FuzzyEq(V(-1,0,0)) and cam:GetRenderCFrame().Position==V(0,0,20))
+        cam.CameraType=Enum.CameraType.Custom
+        assert(cam:GetRoll()==0 and cam:GetRenderCFrame()==cam.CFrame, "changing CameraType drops the roll")
+        local function part(z)
+            local p=Instance.new("Part") p.Anchored=true p.Position=V(0,0,z) p.Parent=workspace
+            return p
+        end
+        local near,mid,behind=part(10),part(5),part(-5)
+        local model=Instance.new("Model") mid.Parent=model model.Parent=workspace
+        local hidden=cam:GetPartsObscuringTarget({V(0,0,0),V(0,0,1)},{})
+        assert(#hidden==2 and table.find(hidden,near) and table.find(hidden,mid) and not table.find(hidden,behind))
+        local some=cam:GetPartsObscuringTarget({Vector3.zero},{model})
+        assert(#some==1 and some[1]==near)
+        local t=workspace.Terrain
+        assert(t:WorldToCell(V(-1,5,8))==V(-1,1,2) and t:WorldToCell(V(3.99,-0.01,0))==V(0,-1,0))
+        assert(t:CellCenterToWorld(1,2,3)==V(6,10,14) and t:CellCornerToWorld(-1,0,2)==V(-4,0,8))
+        -- Terrain between the camera and the parts hides them.
+        t:FillBlock(CFrame.new(0,0,15),V(4,4,4),Enum.Material.Rock)
+        assert(#cam:GetPartsObscuringTarget({V(0,0,0)},{})==0)
+        t:Clear()
+        t:FillWedge(CFrame.new(0,40,0),V(8,8,8),Enum.Material.Grass)
+        local down=V(0,-20,0)
+        assert(workspace:Raycast(V(0,50,3),down).Position.Y==43 and workspace:Raycast(V(0,50,-3),down).Position.Y==37)
+        local region=Region3.new(V(0,-8,0),V(8,0,8))
+        t:FillRegion(region,4,Enum.Material.Rock)
+        local m,o=t:ReadVoxels(region,4)
+        assert(m.Size==V(2,2,2) and m[2][2][2]==Enum.Material.Rock and o[1][1][1]==1)
+        assert(workspace:Raycast(V(2,10,2),down).Instance==t)
+        t:ReplaceMaterial(Region3.new(V(0,-4,0),V(8,0,8)),4,Enum.Material.Rock,Enum.Material.Snow)
+        m,o=t:ReadVoxels(region,4)
+        assert(m[1][1][1]==Enum.Material.Rock and m[1][2][1]==Enum.Material.Snow and o[1][2][1]==1)
+        assert(workspace:Raycast(V(2,10,2),down).Material==Enum.Material.Snow)
+        t:ReplaceMaterial(Region3.new(V(-8,32,-8),V(8,48,8)),4,Enum.Material.Grass,Enum.Material.Sand)
+        assert(workspace:Raycast(V(0,50,3),down).Material==Enum.Material.Sand)
+        t:ReplaceMaterial(Region3.new(V(-8,32,-8),V(0,48,8)),4,Enum.Material.Sand,Enum.Material.Mud)
+        assert(workspace:Raycast(V(0,50,3),down).Material==Enum.Material.Sand, "a primitive crossing the edge keeps its material")
+        t:FillRegion(region,4,Enum.Material.Air)
+        assert(t:ReadVoxels(region,4)[1][1][1]==Enum.Material.Air and not workspace:Raycast(V(2,10,2),down))
+        assert(not pcall(t.FillRegion,t,Region3.new(V(0,0,0),V(3,4,4)),4,Enum.Material.Rock))
+    "#,
+    )
+}
+
+#[test]
 fn touch_transitions_fire_once_and_ignore_anchored_pairs() {
     test(
         r#"

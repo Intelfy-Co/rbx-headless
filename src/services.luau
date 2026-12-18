@@ -2670,6 +2670,63 @@ return function(host, env, heartbeat, signal)
 	method("Camera", "WorldToScreenPoint", project)
 	method("Camera", "ScreenPointToRay", unproject)
 	method("Camera", "ViewportPointToRay", unproject)
+	-- SetRoll works on a Scriptable camera and is lost when CameraType changes.
+	local rolls = {}
+	method("Camera", "SetRoll", function(cam, angle)
+		if type(angle) ~= "number" then
+			error(`Unable to cast {typeof(angle)} to float`, 2)
+		end
+		if cam.CameraType ~= Enum.CameraType.Scriptable then
+			env.warn("SetRoll requires CameraType Scriptable")
+			return
+		end
+		rolls[cam] = angle
+	end)
+	method("Camera", "GetRoll", function(cam)
+		return rolls[cam] or 0
+	end)
+	local afterCameraType = host.afterWrite.CameraType
+	host.afterWrite.CameraType = function(o, v, ...)
+		if afterCameraType then
+			afterCameraType(o, v, ...)
+		end
+		if o.ClassName == "Camera" and v ~= Enum.CameraType.Scriptable then
+			rolls[o] = nil
+		end
+	end
+	-- No VR head is simulated, so only the roll changes what is rendered.
+	method("Camera", "GetRenderCFrame", function(cam)
+		return cam.CFrame * CFrame.Angles(0, 0, rolls[cam] or 0)
+	end)
+	-- Every part a ray from the camera to each point passes through, up to any
+	-- terrain that hides the point; ignored instances and their descendants are skipped.
+	method("Camera", "GetPartsObscuringTarget", function(cam, points, ignore)
+		local world = cam:FindFirstAncestorOfClass("Workspace") or env.workspace
+		local params = env.RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local skip = table.clone(ignore or {})
+		local found, seen = {}, {}
+		local origin = cam.CFrame.Position
+		for _, point in points do
+			params.FilterDescendantsInstances = skip
+			local passed = {}
+			while true do
+				local hit = world:Raycast(origin, point - origin, params)
+				if not hit or hit.Instance:IsA("Terrain") then
+					break
+				end
+				table.insert(passed, hit.Instance)
+				params:AddToFilter(hit.Instance)
+			end
+			for _, part in passed do
+				if not seen[part] then
+					seen[part] = true
+					table.insert(found, part)
+				end
+			end
+		end
+		return found
+	end)
 	local seated = {}
 	for _, class in { "Seat", "VehicleSeat" } do
 		method(class, "Sit", function(seat, h)
