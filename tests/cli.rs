@@ -2815,6 +2815,108 @@ fn input_priority_and_local_product_data() {
 }
 
 #[test]
+fn mobile_action_buttons_and_bound_action_info() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local p, other = game.Players.Player1, game.Players.Player2
+        local character = p.Character or p.CharacterAdded:Wait()
+        local tool = Instance.new("Tool")
+        tool.Name, tool.RequiresHandle = "Wand", false
+        local activations = 0
+        tool.Activated:Connect(function() activations += 1 end)
+        tool.Parent = character
+        task.wait(0.1)
+        -- A desktop client gets no touch button, but titles still reach the action info.
+        headless.client(other, [[
+            local cas = game:GetService("ContextActionService")
+            cas:BindAction("Honk", function() end, true, Enum.KeyCode.H)
+            cas:SetTitle("Honk", "Beep")
+            assert(cas:GetButton("Honk") == nil)
+            assert(cas:GetBoundActionInfo("Honk").title == "Beep")
+            assert(game.Players.LocalPlayer.PlayerGui:FindFirstChild("ContextActionGui") == nil)
+        ]])
+        headless.client(p, [[
+            local cas = game:GetService("ContextActionService")
+            local gui = game.Players.LocalPlayer.PlayerGui
+            game:GetService("UserInputService").TouchEnabled = true
+            cas:BindAction("Honk", function() end, true, Enum.KeyCode.H, Enum.UserInputType.MouseButton1)
+            cas:BindActionAtPriority("Low", function() end, false, 5, Enum.KeyCode.J)
+            cas:BindAction("Late", function() end, false, Enum.KeyCode.K)
+            local start = os.clock()
+            local button = cas:GetButton("Honk")
+            assert(os.clock() > start, "GetButton yields")
+            assert(button and button:IsA("ImageButton") and button.Parent.Name == "ContextButtonFrame")
+            assert(button.Parent.Parent == gui.ContextActionGui)
+            cas:SetTitle("Honk", "Beep")
+            cas:SetImage("Honk", "rbxassetid://7")
+            cas:SetDescription("Honk", "Sound the horn")
+            cas:SetPosition("Honk", UDim2.fromScale(0.5, 0.25))
+            cas:SetTitle("Missing", "ignored")
+            assert(button.ActionTitle.Text == "Beep" and button.ActionIcon.Image == "rbxassetid://7")
+            assert(button.Position == UDim2.fromScale(0.5, 0.25))
+            local info = cas:GetBoundActionInfo("Honk")
+            assert(info.title == "Beep" and info.image == "rbxassetid://7" and info.description == "Sound the horn")
+            assert(info.createTouchButton == true and info.priorityLevel == 2000 and info.stackOrder == 2)
+            assert(#info.inputTypes == 2 and info.inputTypes[2] == Enum.UserInputType.MouseButton1)
+            local low = cas:GetBoundActionInfo("Low")
+            assert(low.stackOrder == 1 and low.priorityLevel == 5 and low.createTouchButton == nil and low.title == nil)
+            assert(next(cas:GetBoundActionInfo("Missing")) == nil)
+            local all = cas:GetAllBoundActionInfo()
+            assert(all.Late.stackOrder == 3 and all.Honk.stackOrder == 2)
+            assert(not pcall(cas.GetBoundActionInfo, cas))
+            -- Rebinding clears the customization and moves the action up the stack.
+            cas:BindAction("Honk", function() end, false, Enum.KeyCode.H)
+            info = cas:GetBoundActionInfo("Honk")
+            assert(info.title == nil and info.stackOrder == 3 and button.Parent == nil and cas:GetButton("Honk") == nil)
+            for i = 1, 8 do
+                cas:BindAction("Touch" .. i, function() end, true, Enum.KeyCode.F)
+            end
+            assert(#gui.ContextActionGui.ContextButtonFrame:GetChildren() == 7 and cas:GetButton("Touch8") == nil)
+            cas:UnbindAllActions()
+            assert(next(cas:GetAllBoundActionInfo()) == nil and #gui.ContextActionGui.ContextButtonFrame:GetChildren() == 0)
+            local ok, err = pcall(cas.BindActivate, cas, "x")
+            assert(not ok and err:find("Unable to cast string to UserInputType", 1, true), err)
+            ok, err = pcall(cas.BindActionAtPriority, cas, "NoPriority", function() end, false, nil, Enum.KeyCode.Z)
+            assert(not ok and err:find("Argument 4 missing or nil", 1, true), err)
+            cas:BindAction(5, function() end, false, Enum.KeyCode.Z)
+            cas:UnbindAction(5)
+            assert(cas:GetBoundActionInfo("5").priority == nil and not pcall(cas.UnbindAction, cas, nil))
+            cas:BindActivate(Enum.UserInputType.Keyboard, Enum.KeyCode.Q)
+        ]])
+        -- A key bound with BindActivate activates the equipped tool, on the client and the server.
+        headless.key(p, Enum.KeyCode.Q, true)
+        headless.key(p, Enum.KeyCode.Q, false)
+        task.wait(0.1)
+        assert(activations == 1, activations)
+        headless.client(p, [[
+            local cas = game:GetService("ContextActionService")
+            cas:BindAction("Block", function() return Enum.ContextActionResult.Sink end, false, Enum.KeyCode.Q)
+        ]])
+        headless.key(p, Enum.KeyCode.Q, true)
+        task.wait(0.1)
+        assert(activations == 1, "a sunk key does not activate")
+        headless.client(p, [[
+            local cas = game:GetService("ContextActionService")
+            cas:UnbindAction("Block")
+            cas:UnbindActivate(Enum.UserInputType.Keyboard, Enum.KeyCode.Q)
+        ]])
+        headless.key(p, Enum.KeyCode.Q, true)
+        task.wait(0.1)
+        assert(activations == 1, "unbound activation")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_clock_warmup_is_explicit_and_reported() {
     let report = run(
         &[

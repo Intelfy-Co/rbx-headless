@@ -1143,20 +1143,233 @@ return function(host, env, heartbeat, signal)
 	end)
 	local actions = {}
 	local order = 0
-	local function bind(s, name, fn, touch, priority, ...)
-		actions[s] = actions[s] or {}
-		order += 1
-		actions[s][name] = { name = name, fn = fn, keys = { ... }, priority = priority, order = order }
+	-- A touch button needs a TouchEnabled client with a PlayerGui. As in Roblox, the
+	-- first one adds ContextActionGui with a ContextButtonFrame, and at most 7 exist.
+	-- Each button is an ImageButton named after its action, with an ActionIcon
+	-- ImageLabel and an ActionTitle TextLabel. Nothing taps it.
+	local function touchButton(s, name)
+		local world = s.Parent
+		local player = world and world:IsA("DataModel") and world:GetService("Players").LocalPlayer
+		local gui = player and player:FindFirstChildOfClass("PlayerGui")
+		if not gui or not world:GetService("UserInputService").TouchEnabled then
+			return nil
+		end
+		local count = 0
+		for _, action in actions[s] do
+			if action.button and action.button.Parent then
+				count += 1
+			end
+		end
+		if count >= 7 then
+			return nil
+		end
+		local screen = gui:FindFirstChild("ContextActionGui")
+		if not screen then
+			screen = Instance.new("ScreenGui")
+			screen.Name = "ContextActionGui"
+			screen.ResetOnSpawn = false
+			screen.Parent = gui
+		end
+		local frame = screen:FindFirstChild("ContextButtonFrame")
+		if not frame then
+			frame = Instance.new("Frame")
+			frame.Name = "ContextButtonFrame"
+			frame.BackgroundTransparency = 1
+			frame.Size = UDim2.fromScale(1, 1)
+			frame.Parent = screen
+		end
+		local button = Instance.new("ImageButton")
+		button.Name = name
+		button.BackgroundTransparency = 1
+		button.Size = UDim2.fromOffset(70, 70)
+		local icon = Instance.new("ImageLabel")
+		icon.Name = "ActionIcon"
+		icon.BackgroundTransparency = 1
+		icon.Size = UDim2.fromScale(1, 1)
+		icon.Parent = button
+		local title = Instance.new("TextLabel")
+		title.Name = "ActionTitle"
+		title.BackgroundTransparency = 1
+		title.Size = UDim2.fromScale(1, 1)
+		title.Text = ""
+		title.Parent = button
+		button.Parent = frame
+		return button
 	end
-	method("ContextActionService", "BindActionAtPriority", bind)
+	local function drop(action)
+		if action and action.button then
+			action.button:Destroy()
+		end
+	end
+	local function bind(s, name, fn, touch, priority, ...)
+		if name == nil then
+			error("Argument 1 missing or nil", 3)
+		elseif fn == nil then
+			error("Argument 2 missing or nil", 3)
+		end
+		name = tostring(name)
+		actions[s] = actions[s] or {}
+		drop(actions[s][name])
+		order += 1
+		local action = { name = name, fn = fn, keys = { ... }, priority = priority, order = order, touch = touch == true }
+		actions[s][name] = action
+		if action.touch then
+			action.button = touchButton(s, name)
+		end
+	end
+	method("ContextActionService", "BindActionAtPriority", function(s, name, fn, touch, priority, ...)
+		if priority == nil then
+			error("Argument 4 missing or nil", 2)
+		elseif tonumber(priority) == nil then
+			error(`Unable to cast {typeof(priority)} to int`, 2)
+		end
+		bind(s, name, fn, touch, tonumber(priority) // 1, ...)
+	end)
 	method("ContextActionService", "BindAction", function(s, name, fn, touch, ...)
 		bind(s, name, fn, touch, 2000, ...)
 	end)
 	method("ContextActionService", "UnbindAction", function(s, name)
+		if name == nil then
+			error("Argument 1 missing or nil", 2)
+		end
+		name = tostring(name)
 		if actions[s] then
+			drop(actions[s][name])
 			actions[s][name] = nil
 		end
 	end)
+	method("ContextActionService", "UnbindAllActions", function(s)
+		for _, action in actions[s] or {} do
+			drop(action)
+		end
+		actions[s] = nil
+	end)
+	-- stackOrder is the action's place in the stack, lowest priority and oldest first.
+	local function info(s, action)
+		local below = 1
+		for _, other in actions[s] do
+			if
+				other.priority < action.priority
+				or (other.priority == action.priority and other.order < action.order)
+			then
+				below += 1
+			end
+		end
+		return {
+			stackOrder = below,
+			priorityLevel = action.priority,
+			createTouchButton = action.touch or nil,
+			inputTypes = table.clone(action.keys),
+			title = action.title,
+			description = action.description,
+			image = action.image,
+		}
+	end
+	method("ContextActionService", "GetBoundActionInfo", function(s, name)
+		if name == nil then
+			error("Argument 1 missing or nil", 2)
+		end
+		local action = actions[s] and actions[s][tostring(name)]
+		return if action then info(s, action) else {}
+	end)
+	method("ContextActionService", "GetAllBoundActionInfo", function(s)
+		local all = {}
+		for name, action in actions[s] or {} do
+			all[name] = info(s, action)
+		end
+		return all
+	end)
+	method("ContextActionService", "GetButton", function(s, name)
+		env.task.wait()
+		local action = actions[s] and actions[s][tostring(name)]
+		local button = action and action.button
+		return if button and button.Parent then button else nil
+	end)
+	-- Title, description and image are kept for GetBoundActionInfo even without a button.
+	for key, set in {
+		SetTitle = function(action, value)
+			action.title = tostring(value)
+			if action.button then
+				action.button.ActionTitle.Text = action.title
+			end
+		end,
+		SetDescription = function(action, value)
+			action.description = tostring(value)
+		end,
+		SetImage = function(action, value)
+			action.image = tostring(value)
+			if action.button then
+				action.button.ActionIcon.Image = action.image
+			end
+		end,
+		SetPosition = function(action, value)
+			if action.button then
+				action.button.Position = value
+			end
+		end,
+	} do
+		method("ContextActionService", key, function(s, name, value)
+			if name == nil or value == nil then
+				error(`Argument {if name == nil then 1 else 2} missing or nil`, 2)
+			end
+			local action = actions[s] and actions[s][tostring(name)]
+			if action then
+				set(action, value)
+			end
+		end)
+	end
+	-- Keys bound with BindActivate activate the equipped tool, when no action sinks
+	-- them. Only Keyboard bindings can fire, through headless.key.
+	local activators = {}
+	local function inputType(value)
+		if value == nil then
+			error("Argument 1 missing or nil", 3)
+		end
+		if typeof(value) == "EnumItem" and value.EnumType == Enum.UserInputType then
+			return value
+		end
+		local ok, item = pcall(function()
+			return Enum.UserInputType[value]
+		end)
+		if type(value) == "string" and ok and item then
+			return item
+		end
+		error(`Unable to cast {typeof(value)} to UserInputType`, 3)
+	end
+	method("ContextActionService", "BindActivate", function(s, kind, ...)
+		kind = inputType(kind)
+		activators[s] = activators[s] or {}
+		activators[s][kind] = activators[s][kind] or {}
+		for _, key in { ... } do
+			if typeof(key) == "EnumItem" and key.EnumType == Enum.KeyCode then
+				activators[s][kind][key] = true
+			end
+		end
+	end)
+	method("ContextActionService", "UnbindActivate", function(s, kind, key)
+		kind = inputType(kind)
+		local keys = activators[s] and activators[s][kind]
+		if not keys then
+			return
+		elseif key == nil then
+			activators[s][kind] = nil
+		else
+			keys[key] = nil
+		end
+	end)
+	local function activate(cas, key, down)
+		local keys = activators[cas] and activators[cas][Enum.UserInputType.Keyboard]
+		local player = cas.Parent:GetService("Players").LocalPlayer
+		local character = player and player.Character
+		local tool = character and character:FindFirstChildOfClass("Tool")
+		if keys and keys[key] and tool and not tool.ManualActivationOnly then
+			if down then
+				tool:Activate()
+			else
+				tool:Deactivate()
+			end
+		end
+	end
 	function headless.key(player, key, down)
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
@@ -1190,6 +1403,9 @@ return function(host, env, heartbeat, signal)
 					sink = true
 					break
 				end
+			end
+			if not sink then
+				activate(cas, key, down)
 			end
 			local e = if down then input.InputBegan else input.InputEnded
 			e:fire(data, sink)
