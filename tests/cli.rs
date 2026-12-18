@@ -1776,6 +1776,42 @@ fn group_membership_and_roles_come_from_fixtures() {
 }
 
 #[test]
+fn verified_players_and_profile_configurations_come_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local players = game:GetService("Players")
+        local a, b = players:GetPlayers()[1], players:GetPlayers()[2]
+        headless.verified = { [a.UserId] = Enum.VerifiedLevel.High, [b.UserId] = Enum.VerifiedLevel.Low }
+        assert(not a:IsVerified(), "always false in Studio")
+        headless.studio = false
+        assert(a:IsVerified() and a:IsVerified(Enum.VerifiedLevel.High) and a:IsVerified("Low"))
+        assert(b:IsVerified() and not b:IsVerified(Enum.VerifiedLevel.High) and not b:IsVerified(1))
+        headless.verified[b.UserId] = nil
+        assert(not b:IsVerified())
+        assert(not pcall(a.IsVerified, a, Enum.KeyCode.A) and not pcall(a.IsVerified, a, "Medium"))
+        assert(not headless.client(a, [[local me = game.Players.LocalPlayer return pcall(me.IsVerified, me)]]))
+        headless.profiles = { [7] = { BackgroundAssetId = 123, FrameAssetId = 456, Other = 1 } }
+        local before = os.clock()
+        local profile = players:GetProfileConfigurationFromUserIdAsync(7)
+        assert(os.clock() > before and profile.BackgroundAssetId == 123 and profile.FrameAssetId == 456 and profile.Other == nil)
+        profile.BackgroundAssetId = 0
+        assert(players:GetProfileConfigurationFromUserIdAsync(7).BackgroundAssetId == 123)
+        assert(next(players:GetProfileConfigurationFromUserIdAsync(a.UserId)) == nil)
+        assert(players:GetProfileConfigurationFromUserIdAsync(a.User) ~= nil)
+        assert(not pcall(players.GetProfileConfigurationFromUserIdAsync, players, "x"))
+        assert(not headless.client(a, [[local p = game.Players return pcall(p.GetProfileConfigurationFromUserIdAsync, p, 7)]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn group_relations_join_prompts_segments_and_brand_projects() {
     run(
         &[

@@ -497,6 +497,48 @@ return function(host, env, heartbeat, signal)
 		end
 		return table.clone(result)
 	end)
+	-- Verification comes from headless.verified[userId], the highest VerifiedLevel the
+	-- user meets. Server only, and always false in Studio, as in Roblox.
+	method("Player", "IsVerified", function(player, level)
+		if clientRoot(player) then
+			error("IsVerified can only be called from the server", 2)
+		end
+		local Level = Enum.VerifiedLevel
+		local asked = if level == nil
+			then Level.Low
+			elseif type(level) == "string" then Level:FromName(level)
+			elseif type(level) == "number" then Level:FromValue(level)
+			elseif typeof(level) == "EnumItem" and level.EnumType == Level then level
+			else nil
+		if not asked then
+			error(`Unable to cast {typeof(level)} to VerifiedLevel`, 2)
+		end
+		if headless.studio then
+			return false
+		end
+		local met = (headless.verified or {})[player.UserId]
+		return typeof(met) == "EnumItem" and met.EnumType == Level and met.Value >= asked.Value
+	end)
+	-- Profile configurations come from headless.profiles[userId], with
+	-- BackgroundAssetId and FrameAssetId when the user set them. Server only.
+	method("Players", "GetProfileConfigurationFromUserIdAsync", function(service, userId)
+		if clientRoot(service) then
+			error("GetProfileConfigurationFromUserIdAsync can only be called from the server", 2)
+		end
+		local id = host.userIdOf(userId)
+		if type(id) ~= "number" or id % 1 ~= 0 then
+			error(`Unable to cast {typeof(userId)} to int64`, 2)
+		end
+		env.task.wait()
+		local profile = (headless.profiles or {})[id]
+		local result = {}
+		for _, key in { "BackgroundAssetId", "FrameAssetId" } do
+			if type(profile) == "table" and profile[key] ~= nil then
+				result[key] = profile[key]
+			end
+		end
+		return result
+	end)
 	-- Brand projects come from headless.brandProjects[brandProjectId]: a boolean, or
 	-- a function(player) returning one. Server only.
 	method("PolicyService", "CanViewBrandProjectAsync", function(service, player, id)
