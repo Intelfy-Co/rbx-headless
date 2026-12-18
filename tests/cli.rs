@@ -766,6 +766,84 @@ fn purchase_prompts_follow_the_test_outcome_and_process_receipts() {
 }
 
 #[test]
+fn subscriptions_bundles_and_price_levels_come_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local market = game:GetService("MarketplaceService")
+        local players = game:GetService("Players")
+        local p = headless.join(1, "Ann")
+        headless.subscriptions = { ["EXP-1"] = { Name = "VIP", PriceTier = 499, IsForSale = true, SubscriptionPeriod = Enum.SubscriptionPeriod.Month } }
+        -- Product info is client-only.
+        assert(not pcall(market.GetSubscriptionProductInfoAsync, market, "EXP-1"))
+        assert(headless.client(p, [[
+            local info = game:GetService("MarketplaceService"):GetSubscriptionProductInfoAsync("EXP-1")
+            return info.Name == "VIP" and info.PriceTier == 499
+                and not pcall(game:GetService("MarketplaceService").GetSubscriptionProductInfoAsync, game:GetService("MarketplaceService"), "EXP-9")
+        ]]))
+        local status = market:GetUserSubscriptionStatusAsync(p, "EXP-1")
+        assert(status.IsSubscribed == false and status.IsRenewing == false)
+        assert(market:GetUserSubscriptionDetailsAsync(p, "EXP-1").SubscriptionState == Enum.SubscriptionState.NeverSubscribed)
+        assert(#market:GetUserSubscriptionPaymentHistoryAsync(p, "EXP-1") == 0)
+        assert(headless.client(p, [[
+            local m = game:GetService("MarketplaceService")
+            return not pcall(m.GetUserSubscriptionDetailsAsync, m, game.Players.LocalPlayer, "EXP-1")
+                and not pcall(m.GetUserSubscriptionPaymentHistoryAsync, m, game.Players.LocalPlayer, "EXP-1")
+        ]]))
+        -- A declined prompt changes nothing; a purchase subscribes for a month.
+        local log = {}
+        market.PromptSubscriptionPurchaseFinished:Connect(function(user, id, tried) table.insert(log, `finished {user.Name} {id} {tried}`) end)
+        players.UserSubscriptionStatusChanged:Connect(function(user, id) table.insert(log, `changed {user.Name} {id}`) end)
+        market:PromptSubscriptionPurchase(p, "EXP-1")
+        task.wait()
+        headless.purchase = true
+        headless.client(p, [[game:GetService("MarketplaceService"):PromptSubscriptionPurchase(game.Players.LocalPlayer, "EXP-1")]])
+        task.wait()
+        task.wait()
+        assert(table.concat(log, ", ") == "finished Ann EXP-1 false, finished Ann EXP-1 true, changed Ann EXP-1", table.concat(log, ", "))
+        assert(headless.purchasePrompts[2].kind == "Subscription" and headless.purchasePrompts[2].id == "EXP-1")
+        status = market:GetUserSubscriptionStatusAsync(p, "EXP-1")
+        assert(status.IsSubscribed and status.IsRenewing)
+        local details = market:GetUserSubscriptionDetailsAsync(p, "EXP-1")
+        local now = DateTime.now():ToUniversalTime()
+        local renew = details.NextRenewTime:ToUniversalTime()
+        assert(details.SubscriptionState == Enum.SubscriptionState.SubscribedWillRenew and renew.Month == now.Month % 12 + 1 and details.ExpireTime == nil)
+        local history = market:GetUserSubscriptionPaymentHistoryAsync(p, "EXP-1")
+        assert(#history == 1 and history[1].PaymentStatus == Enum.SubscriptionPaymentStatus.Paid and history[1].CycleEndTime == details.NextRenewTime)
+        -- Prompting again while subscribed buys nothing.
+        market:PromptSubscriptionPurchase(p, "EXP-1")
+        task.wait()
+        assert(log[4] == "finished Ann EXP-1 false" and #log == 4)
+        -- Fixture states.
+        headless.userSubscriptions[1]["EXP-2"] = { SubscriptionState = Enum.SubscriptionState.SubscribedWillNotRenew }
+        status = market:GetUserSubscriptionStatusAsync(p, "EXP-2")
+        assert(status.IsSubscribed and not status.IsRenewing)
+        -- Bundles.
+        assert(not market:PlayerOwnsBundleAsync(p, 42))
+        local bought
+        market.PromptBundlePurchaseFinished:Connect(function(user, id, ok) bought = { user, id, ok } end)
+        market:PromptBundlePurchase(p, 42)
+        task.wait()
+        assert(bought[1] == p and bought[2] == 42 and bought[3] == true and market:PlayerOwnsBundleAsync(p, 42))
+        market:PromptBundlePurchase(p, 42)
+        task.wait()
+        assert(bought[3] == false)
+        -- Price levels.
+        headless.priceLevels = { [2] = 250 }
+        local levels = market:GetUsersPriceLevelsAsync({ 1, 2 })
+        assert(levels[1].UserId == 1 and levels[1].PriceLevel == 100 and levels[2].UserId == 2 and levels[2].PriceLevel == 250)
+        assert(not pcall(market.GetUsersPriceLevelsAsync, market, 1))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn group_membership_and_roles_come_from_fixtures() {
     run(
         &[
