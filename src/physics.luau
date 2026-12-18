@@ -406,7 +406,7 @@ return function(host, env, world, heartbeat, signal)
 			drop(p)
 		end
 	end
-	local terrainParts, terrainTops = {}, {}
+	local terrainParts, terrainTops, terrainShapes = {}, {}, {}
 	-- Half the height of the world-aligned box around a box with this CFrame and size.
 	local function halfHeight(cf, size)
 		return (math.abs(cf.RightVector.Y) * size.X + math.abs(cf.UpVector.Y) * size.Y + math.abs(cf.LookVector.Y) * size.Z)
@@ -421,7 +421,7 @@ return function(host, env, world, heartbeat, signal)
 			host.limit("terrainEraseWholePrimitive")
 			for _, id in host.overlap(cf, size, kind) do
 				if terrainParts[id] then
-					terrainParts[id], terrainTops[id] = nil, nil
+					terrainParts[id], terrainTops[id], terrainShapes[id] = nil, nil, nil
 					host.remove(id)
 					parts[id] = nil
 					stats.parts -= 1
@@ -434,6 +434,7 @@ return function(host, env, world, heartbeat, signal)
 		local id = nextId
 		terrainParts[id] = mat
 		terrainTops[id] = top(cf, size)
+		terrainShapes[id] = { cf = cf, size = size, kind = kind }
 		parts[id] = terrain
 		host.upsert(id, cf, size, kind, mat ~= Enum.Material.Water)
 		stats.parts += 1
@@ -442,10 +443,51 @@ return function(host, env, world, heartbeat, signal)
 	local clearGrid, ensureGrid = host.voxels(host, world, terrainShape, function(id)
 		if terrainParts[id] then
 			host.remove(id)
-			terrainParts[id], terrainTops[id], parts[id] = nil, nil, nil
+			terrainParts[id], terrainTops[id], terrainShapes[id], parts[id] = nil, nil, nil, nil
 			stats.parts -= 1
 		end
 	end)
+	-- ReplaceMaterial reaches a Fill primitive only when the primitive lies wholly
+	-- inside the region; one that crosses its edge keeps its material.
+	function host.replaceTerrainPrimitives(lo, hi, from, to)
+		for id, mat in terrainParts do
+			local shape = terrainShapes[id]
+			if mat ~= from or not shape then
+				continue
+			end
+			local half = shape.size / 2
+			local inside = true
+			for _, corner in
+				{
+					Vector3.new(-1, -1, -1),
+					Vector3.new(-1, -1, 1),
+					Vector3.new(-1, 1, -1),
+					Vector3.new(-1, 1, 1),
+					Vector3.new(1, -1, -1),
+					Vector3.new(1, -1, 1),
+					Vector3.new(1, 1, -1),
+					Vector3.new(1, 1, 1),
+				}
+			do
+				local p = shape.cf:PointToWorldSpace(half * corner)
+				if p.X < lo.X or p.Y < lo.Y or p.Z < lo.Z or p.X > hi.X or p.Y > hi.Y or p.Z > hi.Z then
+					inside = false
+					break
+				end
+			end
+			if not inside then
+				continue
+			end
+			if to == Enum.Material.Air then
+				host.remove(id)
+				terrainParts[id], terrainTops[id], terrainShapes[id], parts[id] = nil, nil, nil, nil
+				stats.parts -= 1
+			else
+				terrainParts[id] = to
+				host.upsert(id, shape.cf, shape.size, shape.kind, to ~= Enum.Material.Water)
+			end
+		end
+	end
 	method("Terrain", "FillBall", function(t, pos, r, mat)
 		terrainShape(t, CFrame.new(pos), Vector3.one * (2 * r), "Ball", mat)
 	end)
@@ -454,6 +496,20 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("Terrain", "FillCylinder", function(t, cf, h, r, mat)
 		terrainShape(t, cf * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(h, 2 * r, 2 * r), "Cylinder", mat)
+	end)
+	-- Shaped like a WedgePart with the same CFrame and size.
+	method("Terrain", "FillWedge", function(t, cf, size, mat)
+		terrainShape(t, cf, size, "Wedge", mat)
+	end)
+	-- Terrain cells are 4 studs; cell (0, 0, 0) spans the origin to (4, 4, 4).
+	method("Terrain", "WorldToCell", function(_, position)
+		return (position / 4):Floor()
+	end)
+	method("Terrain", "CellCornerToWorld", function(_, x, y, z)
+		return Vector3.new(x, y, z) * 4
+	end)
+	method("Terrain", "CellCenterToWorld", function(_, x, y, z)
+		return Vector3.new(x, y, z) * 4 + Vector3.one * 2
 	end)
 	method("Terrain", "Clear", function(t)
 		assert(t.Parent == world, "Terrain edits require the server")
@@ -464,6 +520,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		table.clear(terrainParts)
 		table.clear(terrainTops)
+		table.clear(terrainShapes)
 		clearGrid()
 	end)
 	local function flush()
