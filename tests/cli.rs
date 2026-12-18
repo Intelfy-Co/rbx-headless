@@ -1605,6 +1605,90 @@ fn datastore_update_async_returns_the_stored_value_and_charges_its_read() {
 }
 
 #[test]
+fn messaging_delivers_within_the_worker_and_applies_limits() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local messaging = game:GetService("MessagingService")
+        local got = {}
+        local connection = messaging:SubscribeAsync("news", function(message)
+            table.insert(got, message)
+        end)
+        assert(connection.Connected)
+        local start = os.clock()
+        messaging:PublishAsync("news", { n = 1, [5] = "x", list = { 1, 2 } })
+        assert(os.clock() > start, "PublishAsync yields")
+        task.wait()
+        assert(#got == 1, #got)
+        local m = got[1]
+        assert(m.Data.n == 1 and m.Data["5"] == "x" and m.Data[5] == nil and #m.Data.list == 2)
+        assert(type(m.Sent) == "number" and math.abs(m.Sent - workspace:GetServerTimeNow()) < 1, m.Sent)
+        messaging:PublishAsync("other", 1)
+        headless.messaging.publish("news", "from another server")
+        task.wait()
+        assert(#got == 2 and got[2].Data == "from another server")
+        local published = headless.messaging.published
+        assert(#published == 2 and published[1].topic == "news" and published[1].data.n == 1 and published[2].topic == "other")
+        connection:Disconnect()
+        messaging:PublishAsync("news", 2)
+        task.wait()
+        assert(#got == 2, "a disconnected subscription still received messages")
+        local function fails(pattern, f, ...)
+            local ok, err = pcall(f, ...)
+            assert(not ok and tostring(err):find(pattern, 1, true), tostring(err))
+        end
+        fails("1 to 80 characters", messaging.PublishAsync, messaging, "", 1)
+        fails("1 to 80 characters", messaging.SubscribeAsync, messaging, string.rep("t", 81), print)
+        fails("1 kB", messaging.PublishAsync, messaging, "news", string.rep("a", 1100))
+        fails("cannot send", messaging.PublishAsync, messaging, "news", Vector3.one)
+        fails("callback", messaging.SubscribeAsync, messaging, "news", nil)
+        -- One player allows 20 + 8 subscriptions.
+        local held = {}
+        for i = 1, 28 do
+            table.insert(held, messaging:SubscribeAsync("t" .. i, print))
+        end
+        fails("subscriptions per server", messaging.SubscribeAsync, messaging, "t29", print)
+        held[1]:Disconnect()
+        held[2]:Disconnect()
+        messaging:SubscribeAsync("t29", print)
+        -- One server receives 40 + 80 messages a minute on a topic; the rest are dropped.
+        local count = 0
+        messaging:SubscribeAsync("busy", function()
+            count += 1
+        end)
+        for _ = 1, 121 do
+            headless.messaging.publish("busy", true)
+        end
+        task.wait()
+        assert(count == 120 and headless.messaging.dropped == 1, count)
+        task.wait(60)
+        headless.messaging.publish("busy", true)
+        task.wait()
+        assert(count == 121)
+        -- A topic named "all" has its own limit, apart from the game-wide one.
+        held[3]:Disconnect()
+        local everyone = 0
+        messaging:SubscribeAsync("all", function()
+            everyone += 1
+        end)
+        for _ = 1, 120 do
+            headless.messaging.publish("all", true)
+        end
+        task.wait()
+        assert(everyone == 120, everyone)
+        -- Clients cannot use MessagingService.
+        local p = game.Players.Player1
+        local ok, err = pcall(headless.client, p, "game:GetService('MessagingService'):PublishAsync('news', 1)")
+        assert(not ok and err:find("from the server"), err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn clients_run_concurrently_and_background_errors_fail() {
     run(
         &[

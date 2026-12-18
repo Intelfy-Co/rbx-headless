@@ -187,7 +187,7 @@ callbackProperty("BindableFunction", "OnInvoke")
 method("BindableFunction", "Invoke", function(self, ...)
 	return self.OnInvoke(...)
 end)
-setupStores(host, headless, clock, sleep, task.cancel)
+setupStores(host, headless, clock, sleep, task.cancel, signal)
 
 -- Independent, repeatable streams. This does not reproduce Roblox's RNG sequence.
 local Random = {}

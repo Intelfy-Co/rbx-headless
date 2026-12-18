@@ -1,5 +1,5 @@
 -- Every worker owns a private store and an independent fault generator.
-return function(host, headless, clock, sleep, cancel)
+return function(host, headless, clock, sleep, cancel, signal)
 	local stores, requests = {}, {}
 	local cfg = { errorRate = 0, latencyMs = 0, outage = 0, budget = 0 }
 	local untilTime = 0
@@ -375,5 +375,118 @@ return function(host, headless, clock, sleep, cancel)
 		end
 		orderedStores[scope][name] = store
 		return store
+	end)
+	-- An approximate JSON size in bytes, counting a buffer as base64.
+	local function jsonSize(v)
+		local t = type(v)
+		if t == "string" then
+			return #v + 2
+		elseif t == "buffer" then
+			return 4 * math.ceil(buffer.len(v) / 3) + 30
+		elseif t ~= "table" then
+			return #tostring(v)
+		end
+		local size = 2
+		for k, item in v do
+			size += jsonSize(item) + 1 + (if type(k) == "string" then #k + 3 else 0)
+		end
+		return size
+	end
+	local function players()
+		return #game:GetService("Players"):GetPlayers()
+	end
+	-- Drop times older than a minute; return how many are left.
+	local function lastMinute(times)
+		while times[1] and times[1] <= clock() - 60 do
+			table.remove(times, 1)
+		end
+		return #times
+	end
+
+	-- Cross-server messages stay in the worker, which counts as the only server.
+	-- PublishAsync yields one frame and then delivers the message to this
+	-- server's subscribers. headless.messaging.publish(topic, data) delivers one
+	-- from another server. Roblox's per-minute limits apply; a message over a
+	-- receive limit is dropped and counted.
+	local messaging = { published = {}, dropped = 0 }
+	headless.messaging = messaging
+	local topics, subscriptions, publishes, subscribes, received, receivedAll = {}, {}, {}, {}, {}, {}
+	local function serverOnly(service, name)
+		if service.Parent ~= game then
+			error("MessagingService:" .. name .. " can only be called from the server", 3)
+		end
+	end
+	local function message(topic, data)
+		if type(topic) ~= "string" or #topic == 0 or (utf8.len(topic) or #topic) > 80 then
+			error("MessagingService topic must be a string of 1 to 80 characters", 3)
+		end
+		if data == nil then
+			return nil
+		end
+		local ok, stored, rejected = pcall(encode, data, {})
+		if not ok or rejected then
+			error("MessagingService cannot send " .. (rejected or typeof(data)) .. " in a message", 3)
+		end
+		if jsonSize(stored) > 1024 then
+			error("MessagingService message exceeds the 1 kB limit", 3)
+		end
+		return stored
+	end
+	local function deliver(topic, data, sent)
+		local event = topics[topic]
+		if not (event and event:active()) then
+			return
+		end
+		received[topic] = received[topic] or {}
+		if lastMinute(received[topic]) >= 40 + 80 or lastMinute(receivedAll) >= 400 + 200 then
+			messaging.dropped += 1
+			return
+		end
+		table.insert(received[topic], clock())
+		table.insert(receivedAll, clock())
+		event:fire(data, sent)
+	end
+	function messaging.publish(topic, data)
+		deliver(topic, message(topic, data), game:GetService("Workspace"):GetServerTimeNow())
+	end
+	host.method("MessagingService", "PublishAsync", function(service, topic, data)
+		serverOnly(service, "PublishAsync")
+		data = message(topic, data)
+		if lastMinute(publishes) >= 600 + 240 * players() then
+			error("MessagingService:PublishAsync exceeded the limit of messages sent per minute", 2)
+		end
+		table.insert(publishes, clock())
+		local sent = game:GetService("Workspace"):GetServerTimeNow()
+		sleep(1 / 60)
+		table.insert(messaging.published, { topic = topic, data = copy(data), sent = sent })
+		deliver(topic, data, sent)
+	end)
+	-- A subscription ends when it is disconnected or its script stops.
+	host.method("MessagingService", "SubscribeAsync", function(service, topic, callback)
+		serverOnly(service, "SubscribeAsync")
+		message(topic)
+		if type(callback) ~= "function" then
+			error("MessagingService:SubscribeAsync expects a callback function", 2)
+		end
+		if lastMinute(subscribes) >= 240 then
+			error("MessagingService:SubscribeAsync exceeded the limit of subscribe requests per minute", 2)
+		end
+		table.insert(subscribes, clock())
+		for i = #subscriptions, 1, -1 do
+			local c = subscriptions[i]
+			if not c.Connected or (c.owner and c.owner.gone) then
+				table.remove(subscriptions, i)
+			end
+		end
+		if #subscriptions >= 20 + 8 * players() then
+			error("MessagingService:SubscribeAsync exceeded the limit of subscriptions per server", 2)
+		end
+		sleep(1 / 60)
+		topics[topic] = topics[topic] or signal()
+		local connection = topics[topic]:Connect(function(data, sent)
+			callback({ Data = copy(data), Sent = sent })
+		end)
+		table.insert(subscriptions, connection)
+		return connection
 	end)
 end
