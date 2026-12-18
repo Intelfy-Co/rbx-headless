@@ -1788,6 +1788,94 @@ fn datastore_keys_and_values_follow_roblox_serialization() {
 }
 
 #[test]
+fn datastore_versions_key_info_and_listings() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local DataStoreService = game:GetService("DataStoreService")
+        local store = DataStoreService:GetDataStore("Profiles")
+        local options = Instance.new("DataStoreSetOptions")
+        options:SetMetadata({ tier = "gold" })
+        assert(options:GetMetadata().tier == "gold")
+        local start = DateTime.now().UnixTimestampMillis
+        local v1 = store:SetAsync("user_1", { coins = 1 }, { 1 }, options)
+        task.wait(1)
+        local v2 = store:SetAsync("user_1", { coins = 2 })
+        assert(type(v1) == "string" and v1 < v2)
+        local value, info = store:GetAsync("user_1")
+        assert(value.coins == 2 and info.Version == v2 and info.CreatedTime == start and info.UpdatedTime == start + 1000)
+        assert(#info:GetUserIds() == 0 and next(info:GetMetadata()) == nil)
+        local old, oldInfo = store:GetVersionAsync("user_1", v1)
+        assert(old.coins == 1 and oldInfo:GetUserIds()[1] == 1 and oldInfo:GetMetadata().tier == "gold")
+        assert(select("\35", store:GetVersionAsync("user_1", "missing")) == 2 and store:GetVersionAsync("user_1", "missing") == nil)
+        assert(store:GetVersionAtTimeAsync("user_1", start + 500).coins == 1)
+        assert(store:GetVersionAtTimeAsync("user_1", start - 1) == nil)
+        local ok, err = pcall(store.GetVersionAtTimeAsync, store, "user_1", start + 3600000)
+        assert(not ok and err:find("ten minutes"), err)
+
+        -- RemoveAsync returns the last value and leaves a deleted version.
+        local removed, removedInfo = store:RemoveAsync("user_1")
+        assert(removed.coins == 2 and removedInfo.Version == v2)
+        assert(store:GetAsync("user_1") == nil and store:RemoveAsync("user_1") == nil)
+        local versions = store:ListVersionsAsync("user_1", Enum.SortDirection.Descending):GetCurrentPage()
+        assert(#versions == 3 and versions[1].IsDeleted and versions[3].Version == v1 and not versions[3].IsDeleted)
+        assert(#store:ListVersionsAsync("user_1", nil, start + 1, start + 1000):GetCurrentPage() == 2)
+
+        -- UpdateAsync passes key info and stores the UserIds and metadata it returns.
+        store:SetAsync("user_2", 5)
+        local seen
+        local result, resultInfo = store:UpdateAsync("user_2", function(current, keyInfo)
+            seen = keyInfo.Version
+            return current + 1, { 2 }, { note = "bonus" }
+        end)
+        assert(result == 6 and seen ~= resultInfo.Version and resultInfo:GetUserIds()[1] == 2)
+        assert(resultInfo:GetMetadata().note == "bonus")
+        store:SetAsync("other", true)
+
+        -- Keys list in order, page by page, with a cursor to resume from.
+        local keys = store:ListKeysAsync("user", 1)
+        assert(keys:GetCurrentPage()[1].KeyName == "user_1" and not keys.IsFinished and keys.Cursor == "user_2")
+        keys:AdvanceToNextPageAsync()
+        assert(keys:GetCurrentPage()[1].KeyName == "user_2" and keys.IsFinished and keys.Cursor == "")
+        local live = store:ListKeysAsync("", 0, "", true):GetCurrentPage()
+        assert(#live == 2 and live[1].KeyName == "other" and live[2].KeyName == "user_2")
+        assert(store:ListKeysAsync(nil, nil, "user_2"):GetCurrentPage()[1].KeyName == "user_2")
+
+        -- Data stores with keys are listed by name, across scopes.
+        DataStoreService:GetDataStore("Empty")
+        DataStoreService:GetDataStore("Profiles", "beta"):SetAsync("k", 1)
+        local stores = DataStoreService:ListDataStoresAsync():GetCurrentPage()
+        assert(#stores == 1 and stores[1].DataStoreName == "Profiles" and stores[1].CreatedTime == start)
+        assert(#DataStoreService:ListDataStoresAsync("Nope"):GetCurrentPage() == 0)
+
+        -- The global store is its own store.
+        local global = DataStoreService:GetGlobalDataStore()
+        assert(global == DataStoreService:GetGlobalDataStore() and global:GetAsync("other") == nil)
+        global:SetAsync("other", 3)
+        assert(global:GetAsync("other") == 3 and store:GetAsync("other") == true)
+
+        -- BatchGetAsync is for ordered stores only, and takes a budget slot per key.
+        local board = DataStoreService:GetOrderedDataStore("Board")
+        board:SetAsync("a", 3)
+        local batch = board:BatchGetAsync({ "a", "b" })
+        assert(batch.a.value == 3 and batch.b == nil)
+        ok, err = pcall(store.BatchGetAsync, store, { "a" })
+        assert(not ok and err:find("only supported on OrderedDataStore"), err)
+        headless.datastore.configure({ budget = 2 })
+        ok, err = pcall(board.BatchGetAsync, board, { "a", "b", "c" })
+        assert(not ok and err:find("throttled"), err)
+        headless.datastore.configure({ budget = 0 })
+        headless.datastore.failNext("ListKeysAsync")
+        assert(not pcall(store.ListKeysAsync, store))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datastore_update_async_returns_the_stored_value_and_charges_its_read() {
     run(
         &[
