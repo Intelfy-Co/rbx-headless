@@ -94,6 +94,10 @@ return function(host, env, heartbeat, signal)
 				"TouchDrag",
 				"GamepadConnected",
 				"GamepadDisconnected",
+				"PointerAction",
+				"DeviceAccelerationChanged",
+				"DeviceGravityChanged",
+				"DeviceRotationChanged",
 			},
 			MarketplaceService = {
 				"PromptProductPurchaseFinished",
@@ -3542,7 +3546,82 @@ return function(host, env, heartbeat, signal)
 				Position = Vector3.new(at.X, at.Y, delta),
 				Delta = Vector3.zero,
 			}, sunk)
+			input.PointerAction:fire(delta, Vector2.zero, 0, sunk)
 		end)
+	end
+	-- A trackpad gesture on the player's client: a pan in pixels and a pinch delta,
+	-- reported by PointerAction. Touch gestures go through headless.gesture instead.
+	function headless.trackpad(player, pan, pinch)
+		pan, pinch = pan or Vector2.zero, pinch or 0
+		assert(typeof(pan) == "Vector2" and type(pinch) == "number", "Expected a Vector2 pan and a number pinch")
+		local input = headless.clientGame(player):GetService("UserInputService")
+		host.onClient(player, function()
+			local _, _, sunk = guiUnderMouse(input)
+			input.PointerAction:fire(0, pan, pinch, sunk)
+		end)
+	end
+	-- Device sensors on a client. headless.motion(player, {acceleration, gravity,
+	-- rotation}) sets the readings it names and fires their Changed events.
+	-- Acceleration needs AccelerometerEnabled and rotation GyroscopeEnabled; Roblox
+	-- names both sensors for gravity, so either will do. A rotation reading's
+	-- Position is the CFrame's XYZ Euler angles, and its Delta the change in them.
+	do
+		local motion = {}
+		local function state(input)
+			motion[input] = motion[input]
+				or { acceleration = Vector3.zero, gravity = Vector3.zero, rotation = CFrame.identity, turn = Vector3.zero }
+			return motion[input]
+		end
+		local function reading(kind, position, delta)
+			return {
+				KeyCode = Enum.KeyCode:FromValue(0),
+				UserInputType = kind,
+				UserInputState = Enum.UserInputState.Change,
+				Position = position,
+				Delta = delta or Vector3.zero,
+			}
+		end
+		local function angles(cf)
+			return Vector3.new(cf:ToEulerAnglesXYZ())
+		end
+		local Accelerometer, Gyro = Enum.UserInputType.Accelerometer, Enum.UserInputType.Gyro
+		method("UserInputService", "GetDeviceAcceleration", function(input)
+			return reading(Accelerometer, state(input).acceleration)
+		end)
+		method("UserInputService", "GetDeviceGravity", function(input)
+			return reading(Accelerometer, state(input).gravity)
+		end)
+		method("UserInputService", "GetDeviceRotation", function(input)
+			local s = state(input)
+			return reading(Gyro, angles(s.rotation), s.turn), s.rotation
+		end)
+		function headless.motion(player, readings)
+			assert(type(readings) == "table", "Expected a table of sensor readings")
+			local a, g, r = readings.acceleration, readings.gravity, readings.rotation
+			assert(a == nil or typeof(a) == "Vector3", "acceleration must be a Vector3")
+			assert(g == nil or typeof(g) == "Vector3", "gravity must be a Vector3")
+			assert(r == nil or typeof(r) == "CFrame", "rotation must be a CFrame")
+			local input = headless.clientGame(player):GetService("UserInputService")
+			assert(a == nil or input.AccelerometerEnabled, "Acceleration needs AccelerometerEnabled on the client")
+			assert(g == nil or input.AccelerometerEnabled or input.GyroscopeEnabled, "Gravity needs a device sensor")
+			assert(r == nil or input.GyroscopeEnabled, "Rotation needs GyroscopeEnabled on the client")
+			local s = state(input)
+			host.onClient(player, function()
+				if a then
+					s.acceleration = a
+					input.DeviceAccelerationChanged:fire(reading(Accelerometer, a))
+				end
+				if g then
+					s.gravity = g
+					input.DeviceGravityChanged:fire(reading(Accelerometer, g))
+				end
+				if r then
+					s.turn = angles(r) - angles(s.rotation)
+					s.rotation = r
+					input.DeviceRotationChanged:fire(reading(Gyro, angles(r), s.turn), r)
+				end
+			end)
+		end
 	end
 	-- Touch input on a TouchEnabled client. Each finger is an InputObject firing
 	-- TouchStarted, TouchMoved and TouchEnded with InputBegan, InputChanged and

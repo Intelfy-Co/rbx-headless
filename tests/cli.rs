@@ -4915,6 +4915,52 @@ fn text_bounds_size_offsets_and_font_families() {
 }
 
 #[test]
+fn pointer_actions_and_device_sensors_reach_the_client() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            _G.log = {}
+            input.PointerAction:Connect(function(wheel, pan, pinch, processed)
+                table.insert(_G.log, `pointer {wheel} {pan.X},{pan.Y} {pinch} {processed}`)
+            end)
+            input.DeviceAccelerationChanged:Connect(function(io) table.insert(_G.log, `accel {io.UserInputType.Name} {io.Position}`) end)
+            input.DeviceGravityChanged:Connect(function(io) table.insert(_G.log, `gravity {io.Position}`) end)
+            input.DeviceRotationChanged:Connect(function(io, cf)
+                table.insert(_G.log, `rotation {io.UserInputType.Name} {math.round(math.deg(io.Delta.Y))} {math.round(math.deg(select(2, cf:ToEulerAnglesXYZ())))}`)
+            end)
+        ]])
+        headless.wheel(p, 1)
+        headless.trackpad(p, Vector2.new(3, -4), 0.5)
+        assert(not pcall(headless.motion, p, { acceleration = Vector3.new(0, 1, 0) }))
+        assert(not pcall(headless.motion, p, { rotation = Vector3.zero }))
+        headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            input.AccelerometerEnabled = true
+            input.GyroscopeEnabled = true
+            assert(input:GetDeviceAcceleration().Position == Vector3.zero)
+            local io, cf = input:GetDeviceRotation()
+            assert(cf == CFrame.identity and io.UserInputType == Enum.UserInputType.Gyro)
+        ]])
+        headless.motion(p, { acceleration = Vector3.new(0, 1, 0), gravity = Vector3.new(0, 0, -1), rotation = CFrame.Angles(0, math.rad(30), 0) })
+        headless.motion(p, { rotation = CFrame.Angles(0, math.rad(45), 0) })
+        local got = headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            local io, cf = input:GetDeviceRotation()
+            return table.concat(_G.log, "|") .. "|" .. tostring(input:GetDeviceAcceleration().Position) .. "|" .. tostring(input:GetDeviceGravity().Position) .. "|" .. math.round(math.deg(io.Position.Y))
+        ]])
+        assert(got == "pointer 1 0,0 0 false|pointer 0 3,-4 0.5 false|accel Accelerometer 0, 1, 0|gravity 0, 0, -1|rotation Gyro 30 30|rotation Gyro 15 45|0, 1, 0|0, 0, -1|45", got)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mouse_input_reaches_gui_buttons_under_the_mouse() {
     run(
         &[
