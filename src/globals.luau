@@ -1104,4 +1104,92 @@ return function(host, env, now)
 		})
 		host.sharedTable = getShared
 	end
+
+	-- User: a domain-scoped user ID. Roblox documents neither its string form nor how
+	-- a player's domain user ID relates to their UserId. Here a player's domain user
+	-- ID is headless.domainUserIds[userId] or userId + 2^52, outside the range of
+	-- global user IDs, and ToString gives "<DomainType value>.<DomainId>.<Id>".
+	do
+		local DomainType = Enum.DomainType
+		local offset = 2 ^ 52
+		local makeUser, getUser
+		local function integer(v, n, fname)
+			local x = tonumber(v)
+			if x == nil or x % 1 ~= 0 or x <= 0 then
+				argument(v, n, fname, "positive int64", 2)
+			end
+			return x
+		end
+		local methods = {
+			ToString = function(u)
+				local s = getUser(u) or argument(u, 1, "ToString", "User", 1)
+				return `{s.domainType.Value}.{string.format("%d", s.domainId)}.{string.format("%d", s.id)}`
+			end,
+		}
+		makeUser, getUser = host.datatype("User", {
+			index = function(s, key)
+				if key == "Id" then
+					return s.id
+				elseif key == "DomainType" then
+					return s.domainType
+				elseif key == "DomainId" then
+					return s.domainId
+				end
+				return methods[key] or error(`{key} is not a valid member of User`, 0)
+			end,
+			eq = function(a, b)
+				return a.id == b.id and a.domainType == b.domainType and a.domainId == b.domainId
+			end,
+			tostring = function(s)
+				return `{s.domainType.Value}.{string.format("%d", s.domainId)}.{string.format("%d", s.id)}`
+			end,
+		})
+		local function experience(id)
+			return makeUser({ id = id, domainType = DomainType.Experience, domainId = game.GameId })
+		end
+		env.User = table.freeze({
+			fromId = function(id)
+				return experience(integer(id, 1, "fromId"))
+			end,
+			fromString = function(text)
+				if type(text) ~= "string" then
+					argument(text, 1, "fromString", "string", 1)
+				end
+				local kind, domain, id = string.match(text, "^(%d+)%.(%d+)%.(%d+)$")
+				local item
+				for _, candidate in DomainType:GetEnumItems() do
+					if candidate.Value == tonumber(kind) then
+						item = candidate
+					end
+				end
+				if not item or tonumber(id) == 0 then
+					error(`Unable to parse User from "{text}"`, 2)
+				end
+				return makeUser({ id = tonumber(id), domainType = item, domainId = tonumber(domain) })
+			end,
+		})
+		-- The User of a player's UserId in this experience.
+		function host.userOf(userId)
+			return experience((headless.domainUserIds or {})[userId] or userId + offset)
+		end
+		-- The global user ID that a User of this experience stands for, so methods
+		-- that take a user ID can take a User. Other values pass through.
+		function host.userIdOf(value)
+			local s = getUser(value)
+			if not s then
+				return value
+			end
+			if s.domainType == DomainType.Experience and s.domainId == game.GameId then
+				for userId, id in headless.domainUserIds or {} do
+					if id == s.id then
+						return userId
+					end
+				end
+				if s.id > offset then
+					return s.id - offset
+				end
+			end
+			return s.id
+		end
+	end
 end

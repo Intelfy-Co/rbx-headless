@@ -521,6 +521,56 @@ fn friends_presence_and_game_invites_come_from_fixtures() {
 }
 
 #[test]
+fn user_values_identify_players_and_stand_in_for_user_ids() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        local a, b = Players.Player1, Players.Player2
+        game.GameId = 777
+        local user = a.User
+        assert(typeof(user) == "User" and user.DomainType == Enum.DomainType.Experience and user.DomainId == 777)
+        assert(user.Id ~= a.UserId and user.Id > 2 ^ 32, "domain user IDs do not collide with global ones")
+        local text = user:ToString()
+        assert(type(text) == "string" and not text:find("[^%w%.%-_~]"), "URL-safe")
+        assert(User.fromString(text) == user and User.fromString(text).Id == user.Id and a.User == user)
+        assert(b.User ~= user and tostring(user) == text)
+        assert(not pcall(User.fromString, "nope") and not pcall(User.fromString, 5))
+        local made = User.fromId(42)
+        assert(made.Id == 42 and made.DomainType == Enum.DomainType.Experience and made.DomainId == 777)
+        assert(not pcall(User.fromId, -1) and not pcall(User.fromId, 1.5))
+        assert(not pcall(function() return user.Name end) and not pcall(function() user.Id = 1 end))
+        -- A fixture can give the domain user ID.
+        headless.domainUserIds = { [2] = 9007199254 }
+        assert(b.User.Id == 9007199254 and b.User == User.fromId(9007199254))
+        -- Methods that take a user ID take a User.
+        assert(Players:GetPlayerByUserId(a.User) == a and Players:GetPlayerByUserId(b.User) == b)
+        assert(Players:GetNameFromUserIdAsync(b.User) == "Player2")
+        headless.badges = { [5] = { IsEnabled = true } }
+        game:GetService("BadgeService"):AwardBadgeAsync(a.User, 5)
+        assert(game:GetService("BadgeService"):UserHasBadgeAsync(a.UserId, 5))
+        assert(game:GetService("TextChatService"):CanUsersChatAsync(a.User, b.User))
+        assert(headless.client(a, [[return game.Players.LocalPlayer.User == User.fromString(...)]], text))
+        -- Friends in this experience come back as User values.
+        headless.friends = { [1] = { 2, 3, 4 } }
+        headless.users = { [3] = { Name = "Three" }, [4] = { Name = "Four" } }
+        headless.places = { { Name = "Lobby", PlaceId = 0 }, { Name = "Arena", PlaceId = 55 } }
+        headless.presence = { [3] = { PlaceId = 55, GameId = "arena-job" }, [4] = { PlaceId = 999, GameId = "elsewhere" } }
+        local friends = a:GetFriendsInUniverseAsync()
+        assert(#friends == 2 and friends[1].User == b.User and friends[1].GameId == game.JobId)
+        assert(friends[2].User.Id == 3 + 2 ^ 52 and friends[2].PlaceId == 55 and friends[2].GameId == "arena-job")
+        assert(Players:GetNameFromUserIdAsync(friends[2].User) == "Three")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_filtering_masks_fixture_words_and_records_requests() {
     run(
         &[

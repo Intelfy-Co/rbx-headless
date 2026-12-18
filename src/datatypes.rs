@@ -110,7 +110,8 @@ kinds!(
     Path2DControlPoint,
     SecurityCapabilities,
     CatalogSearchParams,
-    SharedTable
+    SharedTable,
+    User
 );
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
