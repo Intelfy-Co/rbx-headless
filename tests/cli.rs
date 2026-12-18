@@ -897,6 +897,65 @@ fn group_membership_and_roles_come_from_fixtures() {
 }
 
 #[test]
+fn group_relations_join_prompts_segments_and_brand_projects() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local groups = game:GetService("GroupService")
+        local p = headless.join(1, "Ann")
+        headless.groups = {
+            [10] = { Name = "Knights", Allies = { 20, 99 }, Enemies = { 30 }, Roles = { { Name = "Guest", Rank = 0 }, { Name = "Squire", Rank = 5 }, { Name = "Lord", Rank = 255 } } },
+            [20] = { Name = "Archers" },
+            [30] = { Name = "Raiders" },
+            [40] = { Name = "Mages", Allies = { 10 } },
+        }
+        local allies = groups:GetAlliesAsync(10)
+        local page = allies:GetCurrentPage()
+        assert(allies.IsFinished and #page == 2 and page[1].Name == "Archers" and page[1].Id == 20 and page[2].Name == "Mages")
+        assert(not pcall(allies.AdvanceToNextPageAsync, allies))
+        assert(groups:GetEnemiesAsync(30):GetCurrentPage()[1].Id == 10)
+        assert(#groups:GetEnemiesAsync(20):GetCurrentPage() == 0)
+        assert(not pcall(groups.GetAlliesAsync, groups, 77))
+        -- Join prompts run on clients and follow headless.groupJoin.
+        assert(not pcall(groups.PromptJoinAsync, groups, 10))
+        local function prompt(id)
+            return headless.client(p, `return game:GetService("GroupService"):PromptJoinAsync({id}).Name`)
+        end
+        assert(prompt(10) == "None" and not p:IsInGroupAsync(10))
+        headless.groupJoin = function(player, id) return if id == 20 then Enum.GroupMembershipStatus.JoinRequestPending else true end
+        assert(prompt(20) == "JoinRequestPending" and not p:IsInGroupAsync(20))
+        assert(prompt(10) == "Joined" and p:GetRankInGroupAsync(10) == 5)
+        assert(prompt(10) == "AlreadyMember")
+        assert(#headless.groupPrompts == 4 and headless.groupPrompts[1].player == p and headless.groupPrompts[1].groupId == 10)
+        -- Segments.
+        local analytics = game:GetService("AnalyticsService")
+        local blank = analytics:GetPlayerSegmentsAsync(p)
+        assert(blank.HasData == false and blank.ActivePayerStatus == Enum.ActivePayerStatus.Unknown and blank.UserAcquisitionSource == Enum.UserAcquisitionSource.Unknown)
+        headless.playerSegments = { [1] = { ActivePayerStatus = Enum.ActivePayerStatus.Top15Percent, EngagementLevel = Enum.EngagementLevel.High } }
+        local seg = analytics:GetPlayerSegmentsAsync(p)
+        assert(seg.HasData and seg.ActivePayerStatus == Enum.ActivePayerStatus.Top15Percent and seg.EngagementLevel == Enum.EngagementLevel.High and seg.WhenUserFirstPlayed == Enum.WhenUserFirstPlayed.Unknown)
+        headless.playerSegments[1].EngagementLevel = Enum.EngagementLevel.Low
+        local t = os.clock()
+        assert(analytics:GetPlayerSegmentsAsync(p).EngagementLevel == Enum.EngagementLevel.High and os.clock() == t)
+        assert(not pcall(analytics.GetPlayerSegmentsAsync, analytics, workspace))
+        assert(headless.client(p, [[return not pcall(game:GetService("AnalyticsService").GetPlayerSegmentsAsync, game:GetService("AnalyticsService"), game.Players.LocalPlayer)]]))
+        -- Brand projects.
+        local policy = game:GetService("PolicyService")
+        assert(not pcall(policy.CanViewBrandProjectAsync, policy, p, "brand-1"))
+        headless.brandProjects = { ["brand-1"] = true, ["brand-2"] = function(player) return player.UserId == 2 end }
+        assert(policy:CanViewBrandProjectAsync(p, "brand-1") and not policy:CanViewBrandProjectAsync(p, "brand-2"))
+        assert(headless.client(p, [[return not pcall(game:GetService("PolicyService").CanViewBrandProjectAsync, game:GetService("PolicyService"), game.Players.LocalPlayer, "brand-1")]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn teleports_are_recorded_and_teleported_players_leave() {
     run(
         &[

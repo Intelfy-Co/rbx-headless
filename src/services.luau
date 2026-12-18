@@ -349,6 +349,163 @@ return function(host, env, heartbeat, signal)
 		end
 		return { IsMember = #roles > 0, Roles = roles }
 	end)
+	-- StandardPages hold a snapshot of their entries, a fixed number a page.
+	local standard = {}
+	local function standardPages(entries, size)
+		local pages = Instance.new("StandardPages")
+		pages.IsFinished = #entries <= size
+		standard[pages] = { entries = entries, first = 1, size = size }
+		return pages
+	end
+	method("StandardPages", "GetCurrentPage", function(pages)
+		local p, list = standard[pages], {}
+		for i = if p then p.first else 1, if p then math.min(p.first + p.size - 1, #p.entries) else 0 do
+			table.insert(list, table.clone(p.entries[i]))
+		end
+		return list
+	end)
+	method("StandardPages", "AdvanceToNextPageAsync", function(pages)
+		local p = standard[pages]
+		if not p or p.first + p.size > #p.entries then
+			error("No pages to advance to", 2)
+		end
+		env.task.wait()
+		p.first += p.size
+		pages.IsFinished = p.first + p.size > #p.entries
+	end)
+	host.standardPages = standardPages
+	-- Allies and enemies are the group IDs a group fixture lists under Allies and
+	-- Enemies, both ways, as group info tables in group ID order, 50 a page. Related
+	-- groups without a fixture are left out.
+	local function related(id, key)
+		groupInfo(id)
+		env.task.wait()
+		local ids, seen = {}, {}
+		local function add(other)
+			other = tonumber(other)
+			if other and other ~= id and not seen[other] and (headless.groups or {})[other] then
+				seen[other] = true
+				table.insert(ids, other)
+			end
+		end
+		for _, other in headless.groups[id][key] or {} do
+			add(other)
+		end
+		for other, group in headless.groups do
+			if table.find(group[key] or {}, id) then
+				add(other)
+			end
+		end
+		table.sort(ids)
+		local list = {}
+		for _, other in ids do
+			table.insert(list, groupInfo(other))
+		end
+		return standardPages(list, 50)
+	end
+	method("GroupService", "GetAlliesAsync", function(_, id)
+		return related(id, "Allies")
+	end)
+	method("GroupService", "GetEnemiesAsync", function(_, id)
+		return related(id, "Enemies")
+	end)
+	local function clientRoot(service)
+		local root = service:FindFirstAncestorOfClass("DataModel")
+		return if root ~= nil and root ~= game then root else nil
+	end
+	-- Join prompts run on a client, yield one frame and are appended to
+	-- headless.groupPrompts. headless.groupJoin answers: true joins at the group's
+	-- lowest role above guest, false or nil closes the prompt, and a function(player,
+	-- groupId) returns either or a GroupMembershipStatus. Members get AlreadyMember.
+	headless.groupPrompts = {}
+	method("GroupService", "PromptJoinAsync", function(service, id)
+		local root = clientRoot(service)
+		if not root then
+			error("PromptJoinAsync can only be called from the client", 2)
+		end
+		local group = (headless.groups or {})[id]
+		if not group then
+			host.limit("missingGroup")
+			error("Missing group fixture " .. tostring(id), 2)
+		end
+		local me = root:GetService("Players").LocalPlayer
+		local player = host.original(me) or me
+		table.insert(headless.groupPrompts, { player = player, groupId = id })
+		env.task.wait()
+		if topRank(player.UserId, id) > 0 then
+			return Enum.GroupMembershipStatus.AlreadyMember
+		end
+		local rule = headless.groupJoin
+		local answer = if type(rule) == "function" then rule(player, id) else rule
+		if answer == true then
+			answer = Enum.GroupMembershipStatus.Joined
+		end
+		if answer ~= Enum.GroupMembershipStatus.Joined then
+			return if typeof(answer) == "EnumItem" then answer else Enum.GroupMembershipStatus.None
+		end
+		local lowest
+		for _, r in group.Roles or {} do
+			if r.Rank > 0 and (not lowest or r.Rank < lowest) then
+				lowest = r.Rank
+			end
+		end
+		group.members = group.members or {}
+		group.members[player.UserId] = lowest or 1
+		return answer
+	end)
+	-- Player segments come from headless.playerSegments[userId]: the buckets a test
+	-- sets, Unknown for the rest. A player without one has HasData false and is asked
+	-- again next time; a fetched answer is cached for the session. Server only.
+	local SEGMENTS = {
+		ActivePayerStatus = Enum.ActivePayerStatus,
+		WhenUserFirstPlayed = Enum.WhenUserFirstPlayed,
+		PlatformSpenderStatus = Enum.PlayerPlatformSpenderStatus,
+		ExperienceActivationStatus = Enum.ExperienceActivationStatus,
+		EngagementLevel = Enum.EngagementLevel,
+		PlatformActivationStatus = Enum.PlayerPlatformActivationStatus,
+		UserNewReturningStatus = Enum.UserNewReturningStatus,
+		UserAcquisitionSource = Enum.UserAcquisitionSource,
+	}
+	local segments = {}
+	method("AnalyticsService", "GetPlayerSegmentsAsync", function(service, player)
+		if clientRoot(service) then
+			error("GetPlayerSegmentsAsync can only be called from the server", 2)
+		elseif typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error("GetPlayerSegmentsAsync expects a Player", 2)
+		end
+		local result = segments[player]
+		if not result then
+			env.task.wait()
+			local fixture = (headless.playerSegments or {})[player.UserId]
+			result = { HasData = fixture ~= nil }
+			for key, enum in SEGMENTS do
+				result[key] = if fixture and fixture[key] ~= nil then fixture[key] else enum.Unknown
+			end
+			segments[player] = if fixture then result else nil
+		end
+		return table.clone(result)
+	end)
+	-- Brand projects come from headless.brandProjects[brandProjectId]: a boolean, or
+	-- a function(player) returning one. Server only.
+	method("PolicyService", "CanViewBrandProjectAsync", function(service, player, id)
+		if clientRoot(service) then
+			error("CanViewBrandProjectAsync can only be called from the server", 2)
+		elseif typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error("CanViewBrandProjectAsync expects a Player", 2)
+		elseif type(id) ~= "string" then
+			error(`Unable to cast {typeof(id)} to string`, 2)
+		end
+		env.task.wait()
+		local rule = (headless.brandProjects or {})[id]
+		if rule == nil then
+			host.limit("missingBrandProject")
+			error("Missing brand project fixture " .. id, 2)
+		end
+		if type(rule) == "function" then
+			return rule(player) == true
+		end
+		return rule == true
+	end)
 	-- Player.Team follows Neutral and TeamColor as in Roblox: setting Team sets both,
 	-- and setting either one looks up the team with that color. A player is on a
 	-- team, for GetPlayers and the team events, when Team is set and Neutral is false.
