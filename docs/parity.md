@@ -75,6 +75,20 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 36. [x] **Secrets.** `HttpService:GetSecret` from a test fixture, and `Secret:AddPrefix` and `AddSuffix`, accepted by the HTTP methods without revealing the value.
 37. [x] **Curve keys and 2D paths.** `FloatCurveKey`, `RotationCurveKey`, `ValueCurveKey` and `Path2DControlPoint`.
 38. [x] **Catalog search and capabilities.** `CatalogSearchParams`, `SecurityCapabilities` and `Random:Clone`.
+39. [ ] **Game loading and frame steps.** `DataModel.Loaded`, `RunService.PreAnimation`, `RunService:IsRunMode` and `Player:HasAppearanceLoaded`. LocalScripts wait for the game to load at startup and step every frame.
+40. [ ] **Character accessories and limbs.** `Humanoid:GetAccessories`, `AddAccessory`, `RemoveAccessories`, `GetBodyPartR15`, `GetLimb`, `GetMoveVelocity` and `Humanoid.Touched`, `Player:Move` and `Animator:GetTrackByAnimationId`. Character setup and combat code call them.
+41. [ ] **Text bounds.** `TextService:GetTextBoundsAsync`, `GetTextSizeOffsetAsync` and `GetFamilyInfoAsync`, on the simulator's text size estimate. UI code sizes labels at startup.
+42. [ ] **Smoothing and camera framing.** `TweenService:SmoothDamp`, `Camera:ZoomToExtents` and `Camera.InterpolationFinished`. Camera scripts call them every frame.
+43. [ ] **Part joints and surfaces.** `BasePart:GetJoints`, `GetConnectedParts`, `GetNoCollisionConstraints`, `GetClosestPointOnSurface` and `Resize`, and `Attachment:GetConstraints`, from the joint and constraint instances in the tree. Building and vehicle games walk their welds.
+44. [ ] **Secondary mouse input on GUI.** `GuiButton.MouseButton2Down`, `MouseButton2Up` and `SecondaryActivated`, `GuiObject.MouseMoved`, `MouseWheelForward` and `MouseWheelBackward`, and `BasePlayerGui:GetGuiObjectsAtPosition`, driven by synthetic input and the estimated layout.
+45. [ ] **Streaming requests and persistent models.** `Player:RequestStreamAroundAsync`, `AddReplicationFocus` and `RemoveReplicationFocus`, `Model:AddPersistentPlayer`, `RemovePersistentPlayer` and `GetPersistentPlayers`, and `Workspace.PersistentLoaded`, with every instance streamed in, as now.
+46. [ ] **Friends and invites.** `Player:GetFriendsOnlineAsync`, `GetFriendsInServerAsync`, `GetFriendsInUniverseAsync` and `GetFriendsWhoPlayedAsync`, and `SocialService:PromptGameInvite`, `CanSendGameInviteAsync` and `GameInvitePromptClosed`, from fixtures.
+47. [ ] **Subscriptions and bundles.** MarketplaceService's subscription methods (`GetSubscriptionProductInfoAsync`, `GetUserSubscriptionStatusAsync`, `GetUserSubscriptionDetailsAsync`, `GetUserSubscriptionPaymentHistoryAsync`, `PromptSubscriptionPurchase` and its Finished event) and `Players.UserSubscriptionStatusChanged`, `PlayerOwnsBundleAsync`, `PromptBundlePurchase` and `GetUsersPriceLevelsAsync`, from fixtures.
+48. [ ] **Group relations, segments and brand policy.** `GroupService:GetAlliesAsync`, `GetEnemiesAsync` and `PromptJoinAsync`, `AnalyticsService:GetPlayerSegmentsAsync` and `PolicyService:CanViewBrandProjectAsync`, from fixtures.
+49. [ ] **Place and asset lookups.** `AssetService:GetGamePlacesAsync`, `GetBundleDetailsAsync`, `GetAudioMetadataAsync` and `GetAssetIdsForPackageAsync`, and `InsertService:GetLatestAssetVersionAsync` and `LoadAssetVersion`, from fixtures.
+50. [ ] **Legacy chat.** `Chat:Chat`, `Chat.Chatted`, `RegisterChatCallback`, `InvokeChatCallback`, `CanUserChatAsync`, `CanUsersChatAsync` and `SetBubbleChatSettings`. NPC dialogue still calls `Chat:Chat`.
+51. [ ] **Text chat channels.** Team and whisper channels and the default chat commands that TextChatService creates, and TextChatCommand's `MatchMode` and `DeliverMessage` once the instance model has them.
+52. [ ] **Parallel Luau.** Actors, `Instance:GetActor`, `task.desynchronize` and `task.synchronize`, `RBXScriptSignal:ConnectParallel`, the parallel RunService bindings and SharedTable, run in order on the virtual clock. This is the first item from the Systems table.
 
 ## Keeping it current
 
