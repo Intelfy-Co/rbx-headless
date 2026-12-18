@@ -513,6 +513,75 @@ fn user_lookups_come_from_players_and_fixtures() {
 }
 
 #[test]
+fn parties_and_experience_events_come_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local Players, social = game:GetService("Players"), game:GetService("SocialService")
+        local a, b, c = headless.join(1, "Ann"), headless.join(2, "Bo"), headless.join(3, "Cy")
+        headless.parties = {
+            p1 = { 2, { UserId = 9, PlaceId = 77, JobId = "elsewhere" }, 1 },
+            p2 = { 3, 42 },
+        }
+        assert(a.PartyId == "p1" and c.PartyId == "p2" and headless.join(4, "Di").PartyId == "")
+        local party = social:GetPartyAsync("p1")
+        assert(#party == 3 and party[1].UserId == 2 and party[1].JobId == game.JobId and party[2].PlaceId == 77
+            and party[2].JobId == "elsewhere" and party[2].PrivateServerId == "" and party[3].UserId == 1)
+        -- A member who is not in the experience is left out.
+        assert(#social:GetPartyAsync("p2") == 1 and #social:GetPartyAsync("none") == 0)
+        local members = social:GetPlayersByPartyId("p1")
+        assert(#members == 2 and table.find(members, a) and table.find(members, b))
+        assert(#social:GetPlayersByPartyId("") == 0)
+        assert(not pcall(social.GetPartyAsync, social, 5))
+        -- Experience events, with RSVPs from the client.
+        local now = DateTime.now().UnixTimestamp
+        headless.experienceEvents = {
+            { Id = "late", Title = "Finale", StartTime = DateTime.fromUnixTimestamp(now + 7200), EndTime = DateTime.fromUnixTimestamp(now + 9000) },
+            { Id = "soon", Title = "Launch", ThumbnailIds = { 5 }, StartTime = DateTime.fromUnixTimestamp(now + 60), EndTime = DateTime.fromUnixTimestamp(now + 3600) },
+            { Id = "live", Title = "Now", StartTime = DateTime.fromUnixTimestamp(now - 60), EndTime = DateTime.fromUnixTimestamp(now + 60) },
+            { Id = "past", StartTime = DateTime.fromUnixTimestamp(now - 7200), EndTime = DateTime.fromUnixTimestamp(now - 3600) },
+            { Id = "gone", StartTime = DateTime.fromUnixTimestamp(now + 60), Status = Enum.ExperienceEventStatus.Cancelled },
+        }
+        local soon = social:GetExperienceEventAsync("soon")
+        assert(soon.Title == "Launch" and soon.DisplayTitle == "Launch" and soon.ThumbnailIds[1] == 5 and not soon.HasStarted
+            and soon.Status == Enum.ExperienceEventStatus.Active and soon.UserRsvpStatus == nil)
+        assert(soon.StartTime.Year == DateTime.fromUnixTimestamp(now + 60):ToUniversalTime().Year)
+        assert(social:GetExperienceEventAsync("missing") == nil)
+        local upcoming = social:GetUpcomingExperienceEventsAsync()
+        assert(#upcoming == 3 and upcoming[1].Id == "live" and upcoming[1].HasStarted and upcoming[2].Id == "soon" and upcoming[3].Id == "late")
+        assert(not pcall(social.GetEventRsvpStatusAsync, social, "soon"))
+        headless.rsvps[1] = { late = Enum.RsvpStatus.NotGoing }
+        headless.rsvp = Enum.RsvpStatus.Going
+        assert(headless.client(a, [[
+            local social = game:GetService("SocialService")
+            assert(social:GetEventRsvpStatusAsync("soon") == Enum.RsvpStatus.None)
+            assert(social:GetEventRsvpStatusAsync("late") == Enum.RsvpStatus.NotGoing)
+            assert(not pcall(social.GetEventRsvpStatusAsync, social, "live"))
+            assert(not pcall(social.PromptRsvpToEventAsync, social, "missing"))
+            assert(social:PromptRsvpToEventAsync("soon") == Enum.RsvpStatus.Going)
+            assert(social:GetExperienceEventAsync("soon").UserRsvpStatus == Enum.RsvpStatus.Going)
+            return true
+        ]]))
+        assert(#headless.rsvpPrompts == 1 and headless.rsvpPrompts[1].player == a and headless.rsvpPrompts[1].eventId == "soon")
+        headless.rsvp = nil
+        assert(headless.client(a, [[return game:GetService("SocialService"):PromptRsvpToEventAsync("late")]]) == Enum.RsvpStatus.NotGoing)
+        headless.rsvp = function(player, id, current)
+            assert(player == a and id == "late" and current == Enum.RsvpStatus.NotGoing)
+            return Enum.RsvpStatus.Going
+        end
+        assert(headless.client(a, [[return game:GetService("SocialService"):PromptRsvpToEventAsync("late")]]) == Enum.RsvpStatus.Going)
+        assert(headless.rsvps[1].late == Enum.RsvpStatus.Going)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn friends_presence_and_game_invites_come_from_fixtures() {
     run(
         &[
