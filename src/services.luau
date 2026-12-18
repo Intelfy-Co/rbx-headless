@@ -900,9 +900,6 @@ return function(host, env, heartbeat, signal)
 	method("UserInputService", "GetMouseLocation", function()
 		return headless.mouseLocation or Vector2.zero
 	end)
-	method("UserInputService", "GetFocusedTextBox", function(s)
-		return s:FindFirstChild("FocusedTextBox")
-	end)
 	local function product(_, id, kind)
 		local products = headless.products or {}
 		local value = products[id]
@@ -1069,6 +1066,66 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("MarketplaceService", "GetProductInfo", product)
 	method("MarketplaceService", "GetProductInfoAsync", product)
+	-- Each client focuses at most one TextBox. CaptureFocus works on a TextBox in a
+	-- client's DataModel and, as a click does, clears its text when ClearTextOnFocus
+	-- is set. A focused box takes keyboard input: InputBegan reports it as processed
+	-- and bound actions do not run, and Return releases it as submitted. FocusLost
+	-- from ReleaseFocus, or from another box taking focus, carries an InputObject of
+	-- UserInputType None, since no input caused it.
+	local focus = {}
+	local function focusedBox(input)
+		local box = focus[input]
+		if box and not box:IsDescendantOf(input.Parent) then
+			focus[input], box = nil, nil
+		end
+		return box
+	end
+	local function noInput()
+		return {
+			KeyCode = Enum.KeyCode:FromValue(0),
+			UserInputType = Enum.UserInputType.None,
+			UserInputState = Enum.UserInputState.None,
+			Position = Vector3.zero,
+			Delta = Vector3.zero,
+		}
+	end
+	local function release(input, box, submitted, cause)
+		focus[input] = nil
+		box.FocusLost:fire(submitted, cause or noInput())
+		input.TextBoxFocusReleased:fire(box)
+	end
+	local function clientInput(box)
+		local world = box:FindFirstAncestorOfClass("DataModel")
+		return if world and world ~= game then world:GetService("UserInputService") else nil
+	end
+	method("TextBox", "CaptureFocus", function(box)
+		local input = clientInput(box)
+		local current = input and focusedBox(input)
+		if not input or current == box then
+			return
+		elseif current then
+			release(input, current, false)
+		end
+		focus[input] = box
+		if box.ClearTextOnFocus then
+			box.Text = ""
+		end
+		box.Focused:fire()
+		input.TextBoxFocused:fire(box)
+	end)
+	method("TextBox", "ReleaseFocus", function(box, submitted)
+		local input = clientInput(box)
+		if input and focusedBox(input) == box then
+			release(input, box, submitted == true)
+		end
+	end)
+	method("TextBox", "IsFocused", function(box)
+		local input = clientInput(box)
+		return input ~= nil and focusedBox(input) == box
+	end)
+	method("UserInputService", "GetFocusedTextBox", function(s)
+		return focusedBox(s)
+	end)
 	-- Input held down on each client's UserInputService: keyboard keys and mouse
 	-- buttons as the InputObjects their InputBegan carried, in the order pressed, and
 	-- gamepads as the last InputObject of each input. Gamepads are Xbox-style and
@@ -1601,7 +1658,16 @@ return function(host, env, heartbeat, signal)
 			end
 		end
 		local cas = world:GetService("ContextActionService")
+		local typing = data.UserInputType == Enum.UserInputType.Keyboard and focusedBox(input)
 		host.onClient(player, function()
+			if typing then
+				if down and key == Enum.KeyCode.Return then
+					release(input, typing, true, data)
+				end
+				local e = if down then input.InputBegan else input.InputEnded
+				e:fire(data, true)
+				return
+			end
 			local sink = false
 			local bound = {}
 			for _, action in actions[cas] or {} do
@@ -1635,9 +1701,6 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("StarterGui", "GetCore", function(s, key)
 		return (ui[s] or {})[key]
-	end)
-	method("TextBox", "IsFocused", function(s)
-		return s:GetAttribute("Focused") == true
 	end)
 	method("TextService", "GetTextSize", function(_, str, height, font, limit)
 		host.limit("estimatedText")
