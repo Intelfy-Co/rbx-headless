@@ -36,7 +36,8 @@ fn casts_and_lifecycle() {
  assert(workspace:Raycast(Vector3.zero,dir,q).Instance==p)
  local probe=Instance.new("Part")
  probe.Position=p.Position probe.Size=Vector3.one probe.CanQuery=false probe.CanCollide=false probe.Parent=workspace
- assert(workspace:GetPartsInPart(probe,q)[1]==p)
+ local o=OverlapParams.new() o.FilterDescendantsInstances={folder} o.FilterType=Enum.RaycastFilterType.Include
+ assert(workspace:GetPartsInPart(probe,o)[1]==p)
  p.Position=V(10,0,10)
  assert(not workspace:Raycast(Vector3.zero,dir) and #workspace:GetPartsInPart(probe)==0)
  p.CFrame=CFrame.new(0,0,10)*CFrame.Angles(0,math.pi/2,0)
@@ -276,6 +277,86 @@ fn groups_tags_events_and_terrain() {
         assert(hit.Instance==t and hit.Material==Enum.Material.Rock)
         t:Clear()
         assert(not workspace:Raycast(Vector3.yAxis*8,-Vector3.yAxis*12))
+    "#,
+    );
+}
+
+#[test]
+fn query_params_are_typed_values_with_margins_gradients_and_filters() {
+    test(
+        r#"
+        local V=Vector3.new
+        local p=Instance.new("Part")
+        p.Anchored=true p.Size=V(4,4,4) p.Position=V(0,0,-10)
+        local folder=Instance.new("Folder") folder.Parent=workspace p.Parent=folder
+        local q=RaycastParams.new()
+        assert(typeof(q)=="RaycastParams" and typeof(OverlapParams.new())=="OverlapParams")
+        assert(q.Margin==0 and q.SizeGradient==0 and q.IgnoreWater==false and q.BruteForceAllSlow==false)
+        assert(q.ExcludeInstances==nil and q.IncludeInstances==nil)
+        -- A ray that passes over the part hits it once a margin makes it a sphere.
+        assert(not workspace:Raycast(V(0,3,0),V(0,0,-20),q))
+        q.Margin=1.5
+        local hit=workspace:Raycast(V(0,3,0),V(0,0,-20),q)
+        assert(hit.Instance==p and math.abs(hit.Distance-(8-math.sqrt(1.25)))<0.01, hit and hit.Distance)
+        q.Margin=0
+        -- Filter arrays are copies; AddToFilter extends the filter.
+        table.insert(q.FilterDescendantsInstances,p)
+        assert(#q.FilterDescendantsInstances==0)
+        q:AddToFilter(folder)
+        q:AddToFilter({p})
+        assert(#q.FilterDescendantsInstances==2)
+        assert(not workspace:Raycast(Vector3.zero,V(0,0,-20),q))
+        q.FilterDescendantsInstances={}
+        q.ExcludeInstances={p}
+        assert(not workspace:Raycast(Vector3.zero,V(0,0,-20),q))
+        q.ExcludeInstances=nil
+        q.IncludeInstances={}
+        assert(not workspace:Raycast(Vector3.zero,V(0,0,-20),q))
+        q.IncludeInstances={folder}
+        assert(workspace:Raycast(Vector3.zero,V(0,0,-20),q).Instance==p)
+        q.ExcludeInstances={p}
+        assert(not workspace:Raycast(Vector3.zero,V(0,0,-20),q))
+        q.ExcludeInstances=nil q.IncludeInstances=nil
+        -- Margin grows a block and SizeGradient scales it along the cast.
+        assert(math.abs(workspace:Blockcast(CFrame.new(),Vector3.one,V(0,0,-20),q).Distance-7.5)<0.001)
+        q.Margin=1
+        assert(math.abs(workspace:Blockcast(CFrame.new(),Vector3.one,V(0,0,-20),q).Distance-6.5)<0.01)
+        q.Margin=0 q.SizeGradient=1
+        hit=workspace:Blockcast(CFrame.new(),Vector3.one,V(0,0,-20),q)
+        assert(math.abs(hit.Distance-20*7.5/20.5)<0.01 and hit.Normal.Z>0.99, hit.Distance)
+        hit=workspace:Spherecast(Vector3.zero,0.5,V(0,0,-20),q)
+        assert(math.abs(hit.Distance-20*7.5/20.5)<0.01, hit.Distance)
+        q.SizeGradient=-1
+        assert(math.abs(workspace:Blockcast(CFrame.new(),Vector3.one,V(0,0,-20),q).Distance-20*7.5/19.5)<0.01)
+        -- Values are checked, and other types are refused.
+        local ok,err=pcall(function() q.Margin=-1 end)
+        assert(not ok and err:find("Margin must be finite"),err)
+        ok,err=pcall(function() q.SizeGradient=-2 end)
+        assert(not ok and err:find("SizeGradient"),err)
+        ok,err=pcall(function() q.IgnoreWater=1 end)
+        assert(not ok and err:find("bool expected, got number"),err)
+        ok,err=pcall(function() return q.MaxParts end)
+        assert(not ok and err:find("MaxParts is not a valid member of RaycastParams"),err)
+        ok,err=pcall(function() return workspace:Raycast(Vector3.zero,Vector3.one,{}) end)
+        assert(not ok and err:find("RaycastParams expected, got table"),err)
+        q.FilterType="Include"
+        assert(q.FilterType==Enum.RaycastFilterType.Include)
+        -- Overlap queries: tolerance is clamped and brute force ignores CanQuery.
+        local o=OverlapParams.new()
+        o.Tolerance=1
+        assert(o.Tolerance==0.05 and o.MaxParts==0)
+        o.Tolerance=0
+        assert(#workspace:GetPartBoundsInBox(CFrame.new(0,0,-7.47),V(1,1,1),o)==0)
+        o.Tolerance=0.05
+        assert(#workspace:GetPartBoundsInBox(CFrame.new(0,0,-7.47),V(1,1,1),o)==1)
+        p.CanQuery=false
+        assert(#workspace:GetPartBoundsInBox(p.CFrame,p.Size,o)==0)
+        o.BruteForceAllSlow=true
+        assert(workspace:GetPartBoundsInBox(p.CFrame,p.Size,o)[1]==p)
+        o:AddToFilter(p)
+        assert(#workspace:GetPartBoundsInBox(p.CFrame,p.Size,o)==0)
+        ok,err=pcall(function() return workspace:GetPartBoundsInBox(p.CFrame,p.Size,q) end)
+        assert(not ok and err:find("OverlapParams expected, got RaycastParams"),err)
     "#,
     );
 }

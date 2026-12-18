@@ -51,22 +51,40 @@ struct Body {
 }
 impl Body {
     fn new(cf: &CFrame, size: &Vector3, kind: &str, solid: bool) -> Result<Self> {
+        Self::probe(cf, size, kind, solid, 0., 1.)
+    }
+    // A part shape scaled by `scale` and grown by `border` in every direction.
+    fn probe(
+        cf: &CFrame,
+        size: &Vector3,
+        kind: &str,
+        solid: bool,
+        border: f32,
+        scale: f32,
+    ) -> Result<Self> {
         let rot = glam::Quat::from_mat4(&cf.0).normalize();
         let mut pose = Pose::from_parts(
             V::from_array(cf.0.w_axis.truncate().to_array()),
             Rot3::from_array(rot.to_array()),
         );
-        let half = vec(size).abs() * 0.5;
-        if !pose.is_finite() || !half.is_finite() {
+        let half = vec(size).abs() * 0.5 * scale;
+        if !pose.is_finite() || !half.is_finite() || !border.is_finite() {
             return Err(Error::runtime("nonfinite collision geometry"));
         }
         let h = half.max(V::splat(0.0001));
-        let box_shape = || SharedShape::cuboid(h.x, h.y, h.z);
+        let round = border > 0.;
+        let box_shape = || match round {
+            true => SharedShape::round_cuboid(h.x, h.y, h.z, border),
+            false => SharedShape::cuboid(h.x, h.y, h.z),
+        };
         let shape = match kind {
-            "Ball" => SharedShape::ball(h.min_element()),
+            "Ball" => SharedShape::ball(h.min_element() + border.max(0.)),
             "Cylinder" => {
                 pose.rotation *= Rot3::from_rotation_z(std::f32::consts::FRAC_PI_2);
-                SharedShape::cylinder(h.x, h.y.min(h.z))
+                match round {
+                    true => SharedShape::round_cylinder(h.x, h.y.min(h.z), border),
+                    false => SharedShape::cylinder(h.x, h.y.min(h.z)),
+                }
             }
             "Wedge" | "WedgePart" | "CornerWedgePart" | "CornerWedge" => {
                 let mut pts = vec![];
@@ -81,7 +99,11 @@ impl Body {
                 if kind.starts_with("Corner") {
                     pts.push(V::new(h.x, h.y, -h.z));
                 }
-                SharedShape::convex_hull(&pts).unwrap_or_else(box_shape)
+                match round {
+                    true => SharedShape::round_convex_hull(&pts, border),
+                    false => SharedShape::convex_hull(&pts),
+                }
+                .unwrap_or_else(box_shape)
             }
             _ => box_shape(),
         };
@@ -188,15 +210,31 @@ impl World {
         hits.sort_by(|a, b| a.1.total_cmp(&b.1));
         hits
     }
-    // Sweep a part-shaped probe. Parts it starts inside are skipped, as in Roblox.
-    fn shapecast(&self, probe: &Body, d: V) -> Vec<(u32, f32, V, V)> {
+    // Sweep a part-shaped probe grown by `border`, whose size scales by 1 + gradient
+    // over the cast. Parts it starts inside are skipped, as in Roblox.
+    fn shapecast(
+        &self,
+        cf: &CFrame,
+        size: &Vector3,
+        kind: &str,
+        border: f32,
+        gradient: f32,
+        d: V,
+    ) -> Result<Vec<(u32, f32, V, V)>> {
         let mut hits = vec![];
         if !d.is_finite() || d.length_squared() < 1e-12 {
-            return hits;
+            return Ok(hits);
         }
-        let a = &probe.bounds;
-        let swept = Aabb::new(a.mins.min(a.mins + d), a.maxs.max(a.maxs + d));
-        for id in self.nearby(&swept) {
+        let at = |t: f32| -> Result<Body> {
+            let mut b = Body::probe(cf, size, kind, false, border, 1. + gradient * t)?;
+            b.pose.translation += d * t;
+            b.bounds = b.shape.compute_aabb(&b.pose);
+            Ok(b)
+        };
+        let probe = at(0.)?;
+        // Every point of the unscaled shape moves at most this fast.
+        let speed = d.length() + gradient.abs() * (vec(size).abs() * 0.5).length();
+        for id in self.nearby(&probe.bounds.merged(&at(1.)?.bounds)) {
             let b = &self.parts[&id];
             let inside = query::intersection_test(
                 &probe.pose,
@@ -208,25 +246,50 @@ impl World {
             if inside {
                 continue;
             }
-            let opts = ShapeCastOptions {
-                stop_at_penetration: false,
-                ..ShapeCastOptions::with_max_time_of_impact(1.)
-            };
-            if let Ok(Some(h)) = query::cast_shapes(
-                &b.pose,
-                V::ZERO,
-                b.shape.as_ref(),
-                &probe.pose,
-                d,
-                probe.shape.as_ref(),
-                opts,
-            ) {
-                let normal = b.pose.rotation * h.normal1;
-                hits.push((id, h.time_of_impact, normal, b.pose * h.witness1));
+            if gradient == 0. {
+                let opts = ShapeCastOptions {
+                    stop_at_penetration: false,
+                    ..ShapeCastOptions::with_max_time_of_impact(1.)
+                };
+                if let Ok(Some(h)) = query::cast_shapes(
+                    &b.pose,
+                    V::ZERO,
+                    b.shape.as_ref(),
+                    &probe.pose,
+                    d,
+                    probe.shape.as_ref(),
+                    opts,
+                ) {
+                    let normal = b.pose.rotation * h.normal1;
+                    hits.push((id, h.time_of_impact, normal, b.pose * h.witness1));
+                }
+                continue;
+            }
+            // Conservative advancement: the shape cannot reach the part sooner than
+            // its distance over the fastest speed of any point on it.
+            let mut t = 0.;
+            for _ in 0..256 {
+                let s = at(t)?;
+                let Ok(gap) = query::distance(&b.pose, b.shape.as_ref(), &s.pose, s.shape.as_ref())
+                else {
+                    break;
+                };
+                if gap.distance <= 0.001 {
+                    if let Ok(Some(c)) =
+                        query::contact(&b.pose, b.shape.as_ref(), &s.pose, s.shape.as_ref(), 0.01)
+                    {
+                        hits.push((id, t, c.normal1, c.point1));
+                    }
+                    break;
+                }
+                t += gap.distance / speed;
+                if t > 1. {
+                    break;
+                }
             }
         }
         hits.sort_by(|a, b| a.1.total_cmp(&b.1));
-        hits
+        Ok(hits)
     }
     fn motion(&self, p: V, d: V, r: f32, half: f32) -> Option<(f32, V, u32)> {
         let ext = V::new(r, half, r);
@@ -340,9 +403,23 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "shapecast",
         lua.create_function(
-            move |lua, (cf, size, kind, d): (Ref<CFrame>, Ref<Vector3>, String, Ref<Vector3>)| {
-                let probe = Body::new(&cf, &size, &kind, false)?;
-                let hits = scene.borrow().shapecast(&probe, vec(&d));
+            move |lua,
+                  (cf, size, kind, d, border, gradient): (
+                Ref<CFrame>,
+                Ref<Vector3>,
+                String,
+                Ref<Vector3>,
+                Option<f32>,
+                Option<f32>,
+            )| {
+                let hits = scene.borrow().shapecast(
+                    &cf,
+                    &size,
+                    &kind,
+                    border.unwrap_or(0.),
+                    gradient.unwrap_or(0.),
+                    vec(&d),
+                )?;
                 let out = lua.create_table()?;
                 for (i, (id, t, n, at)) in hits.into_iter().enumerate() {
                     out.raw_set(4 * i + 1, id)?;
@@ -358,8 +435,8 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "overlap",
         lua.create_function(
-            move |_, (cf, size, kind): (Ref<CFrame>, Ref<Vector3>, String)| {
-                let probe = Body::new(&cf, &size, &kind, false)?;
+            move |_, (cf, size, kind, border): (Ref<CFrame>, Ref<Vector3>, String, Option<f32>)| {
+                let probe = Body::probe(&cf, &size, &kind, false, border.unwrap_or(0.), 1.)?;
                 let world = scene.borrow();
                 let mut list = world.nearby(&probe.bounds);
                 list.retain(|id| {
