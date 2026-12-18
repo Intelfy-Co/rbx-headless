@@ -3361,6 +3361,91 @@ fn progression_and_journey_analytics_are_recorded_and_checked() {
 }
 
 #[test]
+fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local desc = Instance.new("HumanoidDescription")
+        local changes, equipped = 0, nil
+        desc.EmotesChanged:Connect(function() changes += 1 end)
+        desc.EquippedEmotesChanged:Connect(function(list) equipped = list end)
+        desc:AddEmote("Salute", 3360689775)
+        desc:AddEmote("Salute", 3360689775)
+        desc:SetEmotes({ Salute = { 3360689775 }, Agree = { 4849487550 } })
+        desc:RemoveEmote("Missing")
+        desc:RemoveEmote("Agree")
+        assert(changes == 4 and desc:GetEmotes().Salute[1] == 3360689775 and desc:GetEmotes().Agree == nil)
+        desc:AddEmote("Wave", 1)
+        desc:SetEquippedEmotes({ "Salute", "Wave" })
+        local slots = desc:GetEquippedEmotes()
+        assert(#slots == 2 and slots[2].Slot == 2 and slots[2].Name == "Wave" and equipped[1].Name == "Salute")
+        desc:SetEquippedEmotes({ { Slot = 5, Name = "Wave" } })
+        assert(desc:GetEquippedEmotes()[1].Slot == 5)
+
+        assert(desc.HatAccessory == "" and desc.AccessoryBlob == "[]" and #desc:GetAccessories(true) == 0)
+        desc:SetAccessories({
+            { AccessoryType = Enum.AccessoryType.Hat, AssetId = 10 },
+            { AccessoryType = Enum.AccessoryType.Hat, AssetId = 11 },
+            { AccessoryType = Enum.AccessoryType.Jacket, AssetId = 20, Order = 1, Puffiness = 0.5 },
+        }, true)
+        assert(desc.HatAccessory == "10,11")
+        local layered = desc:GetAccessories(false)
+        assert(#layered == 1 and layered[1].AccessoryType == Enum.AccessoryType.Jacket and layered[1].IsLayered)
+        assert(layered[1].Order == 1 and layered[1].Puffiness == 0.5)
+        local all = desc:GetAccessories(true)
+        assert(#all == 3 and all[2].AccessoryType == Enum.AccessoryType.Hat and all[3].AssetId == 11 and not all[3].IsLayered)
+        local ok, err = pcall(desc.SetAccessories, desc, { { AccessoryType = Enum.AccessoryType.Jacket, AssetId = 1 } }, true)
+        assert(not ok and err:find("not a rigid accessory type"), err)
+
+        -- Copies keep emotes and accessories.
+        local copy = desc:Clone()
+        assert(copy:GetEmotes().Salute[1] == 3360689775 and #copy:GetAccessories(true) == 3)
+
+        -- Applying a description colors the rig and caches a copy.
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local humanoid = p.Character.Humanoid
+        assert(humanoid:GetAppliedDescription():IsA("HumanoidDescription"))
+        desc.HeadColor = Color3.new(1, 0, 0)
+        desc.LeftArmColor = Color3.new(0, 0, 1)
+        local finished
+        humanoid.ApplyDescriptionFinished:Connect(function(applied) finished = applied end)
+        local before = os.clock()
+        humanoid:ApplyDescriptionAsync(desc)
+        assert(os.clock() > before and finished == desc)
+        assert(p.Character.Head.Color == Color3.new(1, 0, 0) and p.Character.LeftHand.Color == Color3.new(0, 0, 1))
+        local applied = humanoid:GetAppliedDescription()
+        assert(applied ~= desc and applied.HeadColor == desc.HeadColor and applied:GetEmotes().Wave[1] == 1)
+        assert(#humanoid:GetChildren() > 0 and humanoid:FindFirstChildOfClass("HumanoidDescription").HatAccessory == "10,11")
+        desc.HeadColor = Color3.new(0, 1, 0)
+        humanoid:ApplyDescriptionResetAsync(desc)
+        assert(p.Character.Head.Color == Color3.new(0, 1, 0))
+        ok, err = pcall(humanoid.ApplyDescriptionAsync, humanoid, Instance.new("Part"))
+        assert(not ok and err:find("HumanoidDescription expected"), err)
+
+        -- User avatars come from fixtures.
+        headless.avatars = {
+            [5] = {
+                HeadColor = Color3.new(0, 1, 0),
+                Emotes = { Wave = { 1 } },
+                Accessories = { { AccessoryType = Enum.AccessoryType.Hair, AssetId = 7 } },
+            },
+        }
+        local avatar = game.Players:GetHumanoidDescriptionFromUserIdAsync(5)
+        assert(avatar.HeadColor == Color3.new(0, 1, 0) and avatar.HairAccessory == "7" and avatar:GetEmotes().Wave[1] == 1)
+        local blank = game.Players:GetHumanoidDescriptionFromUserIdAsync(9)
+        assert(blank.HairAccessory == "" and headless.avatarLookups[2] == 9)
+        ok, err = pcall(game.Players.GetHumanoidDescriptionFromUserIdAsync, game.Players, "x")
+        assert(not ok and err:find("number expected"), err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mobile_action_buttons_and_bound_action_info() {
     run(
         &[
