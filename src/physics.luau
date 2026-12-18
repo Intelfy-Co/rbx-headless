@@ -2171,6 +2171,46 @@ return function(host, env, world, heartbeat, signal)
 			self._markers[name] = self._markers[name] or signal()
 			return self._markers[name]
 		end
+		function t:GetTimeOfKeyframe(name)
+			if type(name) ~= "string" then
+				error(`Unable to cast {typeof(name)} to string`, 2)
+			elseif self.Length <= 0 then
+				error("GetTimeOfKeyframe: the animation has not loaded", 2)
+			end
+			local first
+			for _, k in data.keyframes or {} do
+				if k.name == name and (first == nil or k.time < first) then
+					first = k.time
+				end
+			end
+			if first == nil then
+				error("Could not find a keyframe by that name!", 2)
+			end
+			return first
+		end
+		-- An animation graph's parameters and their defaults come from the fixture's
+		-- parameters table; values set on the track are kept but drive no pose.
+		local parameters = {}
+		local function key(k)
+			if type(k) ~= "string" then
+				error(`Unable to cast {typeof(k)} to string`, 3)
+			end
+		end
+		function t:GetParameterDefaults()
+			return table.clone(data and data.parameters or {})
+		end
+		function t:GetParameter(k)
+			key(k)
+			return parameters[k]
+		end
+		function t:SetParameter(k, value)
+			key(k)
+			if type(value) == "number" and (value ~= value or math.abs(value) == math.huge) then
+				warn(`AnimationTrack:SetParameter: {k} must be finite; it was set to 0`)
+				value = 0
+			end
+			parameters[k] = value
+		end
 		return t
 	end)
 	method("Animator", "GetPlayingAnimationTracks", function(animator)
