@@ -1,5 +1,5 @@
 {
- "_about": "Roblox datatypes tracked in docs/parity.md. probe is a Luau expression that yields a value of that datatype in the simulator, or null when a game script cannot make one itself (Secret comes only from HttpService:GetSecret; Instance has no values of its own). Constants, constructors and functions are probed on the datatype's global table, properties and methods on the probe's value. DockWidgetPluginGuiInfo is left out because only plugins use it, and AdReward because it has no members.",
+ "_about": "Roblox datatypes tracked in docs/parity.md. probe is a Luau expression that yields a value of that datatype in the simulator, or null when a game script cannot make one itself (Instance has no values of its own). Secret is probed through the headless.secrets fixture, since only HttpService:GetSecret makes one. Constants, constructors and functions are probed on the datatype's global table, properties and methods on the probe's value. DockWidgetPluginGuiInfo is left out because only plugins use it, and AdReward because it has no members.",
  "datatypes": [
   {
    "datatype": "Axes",
@@ -169,7 +169,7 @@
   {
    "datatype": "Secret",
    "area": "Platform services",
-   "probe": null
+   "probe": "(function() headless.secrets = { probe = \"\" } return game:GetService(\"HttpService\"):GetSecret(\"probe\") end)()"
   },
   {
    "datatype": "SecurityCapabilities",
