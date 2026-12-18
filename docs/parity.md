@@ -105,6 +105,24 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 65. [x] **Product ranking and other purchase prompts.** (#28) MarketplaceService `RankProductsAsync`, `RecommendTopProductsAsync`, `PromptBulkPurchase` and its Finished event, `PromptPremiumPurchaseFinished`, `PromptVIPServerPurchase`, `OpenShop` and `GetRobloxSubscriptionDetailsAsync`, from fixtures.
 66. [x] **Touch gestures.** (#28) Synthetic touches that fire UserInputService's `TouchTapInWorld`, `TouchSwipe`, `TouchPan`, `TouchPinch`, `TouchRotate`, `TouchLongPress` and `TouchDrag`, and GuiObject's touch events, on TouchEnabled clients.
 67. [x] **Gamepad navigation and selection.** (#28) UserInputService's navigation gamepad methods, `GamepadSupports`, `GetSupportedGamepadKeyCodes` and `GetImageForKeyCode`, GuiService's selection groups and `Select`, and `GuiBase2d.SelectionChanged`.
+68. [ ] **Shutdown event.** `ServiceProvider.Close` (`game.Close`), fired on the server as it shuts down, after the BindToClose callbacks, and on a client when its player leaves. Games connect it at startup to save data.
+69. [ ] **Chat display callbacks.** `TextChatService.OnChatWindowAdded` and `OnBubbleAdded`, run on a client when a message is about to show in its chat window or as a bubble. Chat customization assigns them at startup.
+70. [ ] **Core UI menus.** GuiService `SetInspectMenuEnabled`, `GetInspectMenuEnabled`, `InspectPlayerFromUserId`, `InspectPlayerFromHumanoidDescription`, `CloseInspectMenu`, `SetEmotesMenuOpen`, `GetEmotesMenuOpen`, `SetGameplayPausedNotificationEnabled` and `GetGameplayPausedNotificationEnabled`. Client startup code turns these menus off.
+71. [ ] **Top bar and safe areas.** `GuiService:GetInsetArea`, and PlayerGui `GetTopbarTransparency`, `SetTopbarTransparency` and `TopbarTransparencyChangedSignal`. HUD code reads them at startup.
+72. [ ] **Physics stats.** Workspace `GetRealPhysicsFPS`, `GetPhysicsThrottling`, `GetNumAwakeParts` and `PGSIsEnabled`. Anti-cheat loops check the physics frame rate every second.
+73. [ ] **Pointer actions and device motion.** UserInputService `PointerAction` from the mouse wheel and trackpad gestures, and `GetDeviceAcceleration`, `GetDeviceGravity` and `GetDeviceRotation` with their Changed events, from synthetic sensor input. Camera and tilt controls read them every frame.
+74. [ ] **Explosions.** `Explosion.Hit` and an explosion's effects: it hits every part in its blast radius, breaks joints within its destroy radius, kills characters without a ForceField, and leaves the tree after a few seconds. Weapons create them in their main loop. This is the explosions entry of the Systems table.
+75. [ ] **Torque conversions and ownership mode.** BasePart `AngularAccelerationToTorque`, `TorqueToAngularAcceleration` and `GetNetworkOwnershipAuto`. Vehicle and spinning-part controllers call them every step.
+76. [ ] **Sound listener and mixer clock.** SoundService `SetListener`, `GetListener` and `GetMixerTime`.
+77. [ ] **Verified players and profiles.** `Player:IsVerified` and `Players:GetProfileConfigurationFromUserIdAsync`, from fixtures. Trading and ranked modes gate on verification when a player joins.
+78. [ ] **Notifications.** GuiService `SendNotification` and `DismissNotification`, with their button, display and dismiss callbacks, and a test helper to press a button.
+79. [ ] **Surface joints.** Workspace `JoinToOutsiders` and `UnjoinFromOutsiders`, welding parts to touching outsiders. Building games call them when a player places a part.
+80. [ ] **Terrain cell helpers.** Terrain `WorldToCellPreferEmpty`, `WorldToCellPreferSolid`, `CountCells`, `CopyRegion` and `PasteRegion`.
+81. [ ] **Voxel channels and material slots.** Terrain `ReadVoxelChannels`, `WriteVoxelChannels`, `GetMaterialSlot`, `SetMaterialSlot` and `ResetMaterialSlot`.
+82. [ ] **Translated filtering and table entries.** `TextService:FilterAndTranslateStringAsync`, and LocalizationService `GetTableEntries` and `GetCorescriptLocalizations`, from fixtures.
+83. [ ] **Roblox subscription prompts.** MarketplaceService `PromptRobloxSubscriptionPurchase`, `PromptRobloxSubscriptionPurchaseFinished` and `PromptCancelSubscription`, with outcomes a test controls.
+84. [ ] **Arriving teleport GUIs and experience details.** TeleportService `GetArrivingTeleportGui` and `PromptExperienceDetailsAsync`, from the teleport fixture.
+85. [ ] **Property defaults.** `Instance:IsPropertyModified` and `ResetPropertyToDefault`, from the instance model's defaults.
 
 ## Keeping it current
 
