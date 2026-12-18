@@ -1676,6 +1676,36 @@ return function(host, env, heartbeat, signal)
 	method("SoundService", "PlayLocalSound", function(_, s)
 		s:Play()
 	end)
+	-- The listener, kept per SoundService so each client has its own: the current
+	-- camera by default, a CFrame, or a BasePart. No audio is mixed, so it changes
+	-- nothing else. The mixer clock is the game's virtual time.
+	do
+		local listeners = {}
+		local Listener = Enum.ListenerType
+		method("SoundService", "SetListener", function(service, kind, value)
+			if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Listener then
+				error(`Unable to cast {typeof(kind)} to ListenerType`, 2)
+			elseif kind == Listener.CFrame and typeof(value) ~= "CFrame" then
+				error("SetListener expects a CFrame for ListenerType.CFrame", 2)
+			elseif
+				(kind == Listener.ObjectPosition or kind == Listener.ObjectCFrame)
+				and not (typeof(value) == "Instance" and value:IsA("BasePart"))
+			then
+				error(`SetListener expects a BasePart for ListenerType.{kind.Name}`, 2)
+			end
+			listeners[service] = { kind = kind, value = if kind == Listener.Camera then nil else value }
+		end)
+		method("SoundService", "GetListener", function(service)
+			local l = listeners[service]
+			if not l then
+				return Listener.Camera, nil
+			end
+			return l.kind, l.value
+		end)
+		method("SoundService", "GetMixerTime", function()
+			return env.time()
+		end)
+	end
 	local device = {
 		MouseBehavior = Enum.MouseBehavior.Default,
 		MouseDeltaSensitivity = 1,

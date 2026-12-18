@@ -5546,6 +5546,45 @@ fn proximity_prompts_hold_trigger_and_show_indicators_by_distance() {
 }
 
 #[test]
+fn sound_listener_and_mixer_clock() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local sounds = game:GetService("SoundService")
+        local Listener = Enum.ListenerType
+        local kind, value = sounds:GetListener()
+        assert(kind == Listener.Camera and value == nil)
+        local part = Instance.new("Part")
+        part.Parent = workspace
+        sounds:SetListener(Listener.ObjectPosition, part)
+        kind, value = sounds:GetListener()
+        assert(kind == Listener.ObjectPosition and value == part)
+        sounds:SetListener(Listener.CFrame, CFrame.new(1, 2, 3))
+        kind, value = sounds:GetListener()
+        assert(kind == Listener.CFrame and value == CFrame.new(1, 2, 3))
+        assert(not pcall(sounds.SetListener, sounds, Listener.CFrame, part))
+        assert(not pcall(sounds.SetListener, sounds, Listener.ObjectCFrame, CFrame.new()))
+        assert(not pcall(sounds.SetListener, sounds, "Camera"))
+        sounds:SetListener(Listener.Camera)
+        assert(sounds:GetListener() == Listener.Camera and select(2, sounds:GetListener()) == nil)
+        -- Each client keeps its own listener.
+        sounds:SetListener(Listener.ObjectCFrame, part)
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, [[return game:GetService("SoundService"):GetListener() == Enum.ListenerType.Camera]]))
+        -- The mixer clock advances with the virtual clock.
+        local before = sounds:GetMixerTime()
+        task.wait(1)
+        local elapsed = sounds:GetMixerTime() - before
+        assert(math.abs(elapsed - 1) < 0.05, elapsed)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
     run(
         &[
