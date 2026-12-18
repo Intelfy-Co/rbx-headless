@@ -1,5 +1,5 @@
 -- Roblox globals and datatypes that lune-roblox does not provide: DateTime,
--- PathWaypoint, Instance.fromExisting, settings() and UserSettings(), and the
+-- PathWaypoint, the curve keys, Path2DControlPoint, Instance.fromExisting, settings() and UserSettings(), and the
 -- older spellings of datatype members.
 -- Behavior not in the API reference follows Roblox Studio's answers.
 return function(host, env, now)
@@ -396,6 +396,129 @@ return function(host, env, now)
 	end
 	luauMembers("DateTime", makeDate({ ms = 0 }), getDate, dateIndex)
 	luauMembers("PathWaypoint", env.PathWaypoint.new(), getWaypoint, waypointIndex)
+
+	-- Curve keys are mutable values. Setting Interpolation to anything but Cubic
+	-- clears RightTangent, which only a Cubic key may set. Unset tangents read nil.
+	local Cubic = Enum.KeyInterpolationMode.Cubic
+	local function mode(value, n, fname, level)
+		if value ~= nil and (typeof(value) ~= "EnumItem" or value.EnumType ~= Enum.KeyInterpolationMode) then
+			argument(value, n, fname, "KeyInterpolationMode", level + 1)
+		end
+		return value
+	end
+	local function curveKey(name, valueType, defaultMode)
+		local function checkValue(v, n, fname, level)
+			if valueType and typeof(v) ~= valueType then
+				argument(v, n, fname, valueType, level + 1)
+			end
+			return v
+		end
+		local members = { Time = true, Value = true, Interpolation = true, LeftTangent = true, RightTangent = true }
+		local make, get = host.datatype(name, {
+			index = function() end,
+			eq = function(a, b)
+				for key in members do
+					if a[key] ~= b[key] then
+						return false
+					end
+				end
+				return true
+			end,
+			tostring = function(s)
+				return `{s.Time}, {tostring(s.Value)}, {s.Interpolation.Name}`
+			end,
+		})
+		local function new(time, value, interpolation)
+			if type(time) ~= "number" then
+				argument(time, 1, "new", "number", 2)
+			end
+			return make({
+				Time = time,
+				Value = checkValue(value, 2, "new", 2),
+				Interpolation = mode(interpolation, 3, "new", 2) or defaultMode,
+			})
+		end
+		local sample = new(0, if valueType == "number" then 0 elseif valueType == "CFrame" then CFrame.identity else nil)
+		host.wrapIndex(sample, function()
+			return function(value, key)
+				if members[key] then
+					return get(value)[key]
+				end
+				error(`{key} is not a valid member of {name}`, 0)
+			end
+		end)
+		local function assign(key, v, want)
+			if typeof(v) ~= want then
+				error(`Unable to assign property {key}. {want} expected, got {typeof(v)}`, 0)
+			end
+			return v
+		end
+		host.wrapIndex(sample, function()
+			return function(value, key, v)
+				local s = get(value)
+				if key == "Time" then
+					s.Time = assign(key, v, "number")
+				elseif key == "Value" then
+					s.Value = if valueType then assign(key, v, valueType) else v
+				elseif key == "Interpolation" then
+					if typeof(v) ~= "EnumItem" or v.EnumType ~= Enum.KeyInterpolationMode then
+						assign(key, v, "KeyInterpolationMode")
+					end
+					s.Interpolation = v
+					if v ~= Cubic then
+						s.RightTangent = nil
+					end
+				elseif key == "LeftTangent" or key == "RightTangent" then
+					if v ~= nil then
+						assign(key, v, "number")
+					end
+					if key == "RightTangent" and s.Interpolation ~= Cubic then
+						error(`RightTangent can only be set on a key with Cubic interpolation`, 0)
+					end
+					s[key] = v
+				else
+					error(`{key} is not a valid member of {name}`, 0)
+				end
+			end
+		end, "__newindex")
+		env[name] = table.freeze({ new = new })
+	end
+	curveKey("FloatCurveKey", "number", Cubic)
+	curveKey("RotationCurveKey", "CFrame", Cubic)
+	curveKey("ValueCurveKey", nil, Enum.KeyInterpolationMode.Constant)
+
+	-- A Path2D control point is a read-only value with a position and two tangents.
+	local pointMembers = { Position = true, LeftTangent = true, RightTangent = true }
+	local function pointIndex(s, key)
+		if pointMembers[key] then
+			return s[key]
+		end
+		error(`{key} is not a valid member of Path2DControlPoint`, 0)
+	end
+	local makePoint, getPoint = host.datatype("Path2DControlPoint", {
+		index = pointIndex,
+		eq = function(a, b)
+			return a.Position == b.Position and a.LeftTangent == b.LeftTangent and a.RightTangent == b.RightTangent
+		end,
+		tostring = function(s)
+			return `{s.Position}, {s.LeftTangent}, {s.RightTangent}`
+		end,
+	})
+	env.Path2DControlPoint = table.freeze({
+		new = function(position, left, right)
+			for n, v in { position, left, right } do
+				if v ~= nil and typeof(v) ~= "UDim2" then
+					argument(v, n, "new", "UDim2", 2)
+				end
+			end
+			return makePoint({
+				Position = position or UDim2.new(),
+				LeftTangent = left or UDim2.new(),
+				RightTangent = right or UDim2.new(),
+			})
+		end,
+	})
+	luauMembers("Path2DControlPoint", env.Path2DControlPoint.new(), getPoint, pointIndex)
 
 	-- The older spellings Roblox keeps for datatype members, such as CFrame:inverse
 	-- and BrickColor.name, are the members of their current names.
