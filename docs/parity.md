@@ -9,6 +9,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 
 - *Available* means the member exists on a live object of that class in the simulator. A method can be called, an event connected, a callback assigned, or a property read. It does not mean the behavior matches Roblox; the system table below covers that.
 - Most readable properties come from the instance model's reflection data and return a default value the simulator never updates. They are reported separately and left out of the headline figure.
+- Datatypes and the Roblox globals are counted the same way, in a second headline figure. A datatype's constants, constructors and functions are looked up on its global table, such as `Vector3.new`, and its properties and methods on a value. [`tests/parity/datatypes.json`](../tests/parity/datatypes.json) lists the tracked datatypes.
 - The baseline is the members each tracked class defines itself that a game Script can use. It comes from the [Roblox engine API reference](https://create.roblox.com/docs/reference/engine) and leaves out deprecated members, members whose read or call security is not None, and members gated by the PluginOrOpenCloud capability. [`tests/parity/classes.json`](../tests/parity/classes.json) lists the tracked classes.
 
 ## Systems
@@ -47,7 +48,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 9. [x] **Block and shape casts.** (#21) `WorldRoot:Blockcast`, `Shapecast` and `ArePartsTouchingOthers`, plus the collision group methods on WorldRoot.
 10. [x] **Groups.** (#21) `Player:IsInGroupAsync`, `GroupService:GetGroupsAsync`, `GetGroupInfoAsync` and `GetRolesInGroupAsync`, from fixtures. Admin and rank checks use them.
 11. [x] **Dates and missing globals.** `DateTime` (`now`, `fromUnixTimestamp`, `fromIsoDate`, `ToIsoDate`, `FormatLocalTime`, `ToUniversalTime` and the rest), `Instance.fromExisting`, `settings()`, `UserSettings()` and `PathWaypoint.new`. Daily rewards and cooldowns use `DateTime`, and a missing global stops the script.
-12. [ ] **Track datatypes and globals.** Extend the parity tracker to the [datatypes](https://create.roblox.com/docs/reference/engine/datatypes) and [globals](https://create.roblox.com/docs/reference/engine/globals/RobloxGlobals), so their constructors, methods and properties count toward coverage, then add their gaps to this roadmap.
+12. [x] **Track datatypes and globals.** Extend the parity tracker to the [datatypes](https://create.roblox.com/docs/reference/engine/datatypes) and [globals](https://create.roblox.com/docs/reference/engine/globals/RobloxGlobals), so their constructors, methods and properties count toward coverage, then add their gaps to this roadmap.
 13. [x] **Teleports.** `TeleportService:TeleportAsync`, `Teleport`, `GetLocalPlayerTeleportData`, `SetTeleportSetting` and `GetTeleportSetting`. Teleports are recorded for assertions and the player leaves.
 14. [x] **HTTP requests.** `HttpService:RequestAsync` and `UrlEncode`, through the existing HTTP fixture.
 15. [ ] **User lookups.** `Players:GetUserIdFromNameAsync`, `GetUserThumbnailAsync` and `GetFriendsAsync`, and `Player:IsFriendsWithAsync`, deterministic or from fixtures.
@@ -56,23 +57,29 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 18. [x] **Cross-server messages.** `MessagingService:PublishAsync` and `SubscribeAsync`, delivered within the worker.
 19. [x] **Memory stores.** `MemoryStoreService:GetSortedMap`, `GetQueue` and `GetHashMap`, with expiry on the virtual clock.
 20. [ ] **Mobile action buttons.** `ContextActionService:SetTitle`, `SetImage`, `SetPosition`, `SetDescription`, `GetButton`, `GetBoundActionInfo`, `GetAllBoundActionInfo`, `UnbindAllActions`, `BindActivate` and `UnbindActivate`.
-21. [ ] **Input queries.** `UserInputService:GetKeysPressed`, `IsMouseButtonPressed`, `GetMouseButtonsPressed`, `GetStringForKeyCode`, `GetConnectedGamepads`, `GetGamepadConnected`, `IsGamepadButtonDown` and `GetGamepadState`.
-22. [ ] **Text box focus.** `TextBox:CaptureFocus` and `ReleaseFocus`, firing Focused and FocusLost.
-23. [ ] **Tween and sound controls.** `TweenBase:Pause`, `TweenService:GetValue`, and `Sound.Paused`, `Resumed` and `DidLoop`.
-24. [ ] **DataStore listing and versions.** `ListKeysAsync`, `ListDataStoresAsync`, `GetVersionAsync`, `ListVersionsAsync`, `BatchGetAsync` and `GetGlobalDataStore`, and `DataStoreKeyInfo` from GetAsync.
-25. [ ] **Tag events.** `CollectionService:GetAllTags`, `TagAdded` and `TagRemoved`.
-26. [ ] **Progression analytics.** `AnalyticsService:LogProgressionEvent` and its Start, Complete and Fail variants, and `LogJourneyEvent`.
-27. [ ] **Avatar descriptions.** `Humanoid:ApplyDescriptionAsync` and `GetAppliedDescription`, HumanoidDescription accessories and emotes, and `Players:GetHumanoidDescriptionFromUserIdAsync`.
-28. [ ] **Text chat.** TextChatService `MessageReceived`, `SendingMessage`, `OnIncomingMessage` and `CanUserChatAsync`, and sending through a TextChannel.
-29. [ ] **Camera and terrain helpers.** `Camera:GetPartsObscuringTarget`, `GetRoll` and `SetRoll`, and `Terrain:WorldToCell`, `CellCenterToWorld`, `FillRegion`, `FillWedge` and `ReplaceMaterial`.
-30. [ ] **Path events.** `Path.Blocked`, `Path.Unblocked` and `Path:CheckOcclusionAsync`.
-31. [ ] **Localization.** `LocalizationService:GetTranslatorForPlayerAsync`, `GetTranslatorForLocaleAsync` and `GetCountryRegionForPlayerAsync`.
-32. [ ] **Bans.** `Players:BanAsync`, `UnbanAsync` and `GetBanHistoryAsync`, with banned players refused when they join.
+21. [ ] **Datatype methods.** The CFrame, Vector3, Vector2, Color3, UDim2 and BrickColor members the simulator lacks: the lowercase forms such as `CFrame:toWorldSpace`, `inverse` and `lerp`, `Vector3:lerp` and `isClose`, `Vector3.FromAxis`, `FromNormalId`, `max` and `min`, `Vector2.max` and `min`, `Color3:lerp` and `toHSV`, `UDim2:lerp`, `BrickColor.New` and `Random`, and the lowercase int16 components. Older scripts and libraries call them every frame.
+22. [ ] **Raycast and overlap parameters.** `RaycastParams:AddToFilter`, `IgnoreWater`, `BruteForceAllSlow`, `Margin` and `SizeGradient`, `OverlapParams:AddToFilter`, `BruteForceAllSlow` and `Tolerance`, and the `IncludeInstances` and `ExcludeInstances` filters. Hit detection builds these every frame.
+23. [ ] **Input queries.** `UserInputService:GetKeysPressed`, `IsMouseButtonPressed`, `GetMouseButtonsPressed`, `GetStringForKeyCode`, `GetConnectedGamepads`, `GetGamepadConnected`, `IsGamepadButtonDown` and `GetGamepadState`.
+24. [ ] **Text box focus.** `TextBox:CaptureFocus` and `ReleaseFocus`, firing Focused and FocusLost.
+25. [ ] **Tween and sound controls.** `TweenBase:Pause`, `TweenService:GetValue`, and `Sound.Paused`, `Resumed` and `DidLoop`.
+26. [ ] **Repeating tweens.** `TweenInfo.RepeatCount` and `Reverses`, played by TweenService. Menus and pickups loop tweens.
+27. [ ] **DataStore listing and versions.** `ListKeysAsync`, `ListDataStoresAsync`, `GetVersionAsync`, `ListVersionsAsync`, `BatchGetAsync` and `GetGlobalDataStore`, and `DataStoreKeyInfo` from GetAsync.
+28. [ ] **Tag events.** `CollectionService:GetAllTags`, `TagAdded` and `TagRemoved`.
+29. [ ] **Progression analytics.** `AnalyticsService:LogProgressionEvent` and its Start, Complete and Fail variants, and `LogJourneyEvent`.
+30. [ ] **Avatar descriptions.** `Humanoid:ApplyDescriptionAsync` and `GetAppliedDescription`, HumanoidDescription accessories and emotes, and `Players:GetHumanoidDescriptionFromUserIdAsync`.
+31. [ ] **Text chat.** TextChatService `MessageReceived`, `SendingMessage`, `OnIncomingMessage` and `CanUserChatAsync`, and sending through a TextChannel.
+32. [ ] **Camera and terrain helpers.** `Camera:GetPartsObscuringTarget`, `GetRoll` and `SetRoll`, and `Terrain:WorldToCell`, `CellCenterToWorld`, `FillRegion`, `FillWedge` and `ReplaceMaterial`.
+33. [ ] **Path events.** `Path.Blocked`, `Path.Unblocked` and `Path:CheckOcclusionAsync`.
+34. [ ] **Localization.** `LocalizationService:GetTranslatorForPlayerAsync`, `GetTranslatorForLocaleAsync` and `GetCountryRegionForPlayerAsync`.
+35. [ ] **Bans.** `Players:BanAsync`, `UnbanAsync` and `GetBanHistoryAsync`, with banned players refused when they join.
+36. [ ] **Secrets.** `HttpService:GetSecret` from a test fixture, and `Secret:AddPrefix` and `AddSuffix`, accepted by the HTTP methods without revealing the value.
+37. [ ] **Curve keys and 2D paths.** `FloatCurveKey`, `RotationCurveKey`, `ValueCurveKey` and `Path2DControlPoint`.
+38. [ ] **Catalog search and capabilities.** `CatalogSearchParams`, `SecurityCapabilities` and `Random:Clone`.
 
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.
-- To track another class, add it to `tests/parity/classes.json` with a Luau expression that creates one, then run `python3 tests/parity/refresh.py` and the command above.
+- To track another class or datatype, add it to `tests/parity/classes.json` or `tests/parity/datatypes.json` with a Luau expression that creates one, then run `python3 tests/parity/refresh.py` and the command above.
 - To pick up Roblox API changes, run `python3 tests/parity/refresh.py` again. It reads the API reference pages and rewrites `tests/parity/roblox-api.json`. Members that the reference marks as usable but describes as Studio-only go in `tests/parity/excluded.json`.
 - Update the system table by hand when a change alters what a system does.
 - Check off a roadmap item, with its pull request, in the change that adds it.
@@ -82,14 +89,20 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**47% of the methods, events and callbacks** that game scripts can use on the 102 tracked classes are available (336 of 715). The baseline has 1327 members, from the Roblox engine API reference fetched 2026-12-17.
+**49% of the methods, events and callbacks** that game scripts can use on the 102 tracked classes are available (349 of 715). The baseline has 1327 members, from the Roblox engine API reference fetched 2026-12-17.
+
+**73% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (145 of 199), across 44 tracked datatypes. Datatype properties are counted separately.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 215/516 (42%) |
+| Methods | 228/516 (44%) |
 | Events | 117/191 (61%) |
 | Callbacks | 4/8 (50%) |
 | Properties (readable) | 460/612 (75%) |
+| Datatype constructors and functions | 68/92 (74%) |
+| Datatype methods | 66/96 (69%) |
+| Datatype properties | 135/186 (73%) |
+| Roblox globals | 11/11 (100%) |
 
 ### By area
 
@@ -99,11 +112,11 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Players and characters | 33/90 (37%) | 34/42 (81%) | 107/168 (64%) |
 | World and physics | 52/97 (54%) | 2/6 (33%) | 123/155 (79%) |
 | Navigation | 3/5 (60%) | 0/2 (0%) | 1/1 (100%) |
-| Networking | 10/12 (83%) | 8/8 (100%) | – |
-| Data | 17/32 (53%) | – | 2/3 (67%) |
+| Networking | 12/12 (100%) | 8/8 (100%) | – |
+| Data | 22/32 (69%) | – | 2/3 (67%) |
 | Tweens and sound | 8/14 (57%) | 5/8 (63%) | 28/34 (82%) |
 | Input and UI | 17/79 (22%) | 47/79 (59%) | 170/212 (80%) |
-| Platform services | 23/112 (21%) | 6/23 (26%) | 5/6 (83%) |
+| Platform services | 29/112 (26%) | 6/23 (26%) | 5/6 (83%) |
 
 ### By class
 
@@ -165,7 +178,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | RemoteFunction | Networking | 2/2 (100%) | 2/2 (100%) | – |
 | BindableEvent | Networking | 1/1 (100%) | 1/1 (100%) | – |
 | BindableFunction | Networking | 1/1 (100%) | 1/1 (100%) | – |
-| MessagingService | Networking | 0/2 (0%) | – | – |
+| MessagingService | Networking | 2/2 (100%) | – | – |
 | DataStoreService | Data | 3/6 (50%) | – | – |
 | GlobalDataStore | Data | 5/6 (83%) | – | – |
 | DataStore | Data | 0/4 (0%) | – | – |
@@ -173,8 +186,8 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Pages | Data | 2/2 (100%) | – | 1/1 (100%) |
 | DataStorePages | Data | – | – | – |
 | DataStoreOptions | Data | 1/1 (100%) | – | 0/1 (0%) |
-| MemoryStoreService | Data | 0/3 (0%) | – | – |
-| HttpService | Data | 5/9 (56%) | – | 1/1 (100%) |
+| MemoryStoreService | Data | 3/3 (100%) | – | – |
+| HttpService | Data | 7/9 (78%) | – | 1/1 (100%) |
 | TweenService | Tweens and sound | 1/3 (33%) | – | – |
 | TweenBase | Tweens and sound | 2/3 (67%) | 1/1 (100%) | 0/1 (0%) |
 | Tween | Tweens and sound | – | – | 0/2 (0%) |
@@ -203,7 +216,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | TextService | Input and UI | 2/6 (33%) | – | – |
 | LocalizationService | Input and UI | 0/5 (0%) | – | 0/2 (0%) |
 | MarketplaceService | Platform services | 7/25 (28%) | 4/9 (44%) | – |
-| TeleportService | Platform services | 1/9 (11%) | 2/2 (100%) | – |
+| TeleportService | Platform services | 7/9 (78%) | 2/2 (100%) | – |
 | BadgeService | Platform services | 4/4 (100%) | – | – |
 | PolicyService | Platform services | 1/2 (50%) | – | – |
 | GroupService | Platform services | 3/6 (50%) | – | – |
@@ -213,6 +226,59 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | AssetService | Platform services | 0/23 (0%) | – | – |
 | TextChatService | Platform services | 0/5 (0%) | 0/6 (0%) | 3/4 (75%) |
 | Chat | Platform services | 2/8 (25%) | 0/1 (0%) | 2/2 (100%) |
+
+</details>
+
+### By datatype
+
+<details><summary>Every tracked datatype</summary>
+
+| Datatype | Area | Constructors and functions | Methods | Properties |
+| --- | --- | --- | --- | --- |
+| Axes | World and physics | 1/1 (100%) | – | 9/9 (100%) |
+| BrickColor | World and physics | 11/13 (85%) | – | 6/8 (75%) |
+| CFrame | World and physics | 11/11 (100%) | 17/31 (55%) | 18/18 (100%) |
+| CatalogSearchParams | Platform services | 0/1 (0%) | – | 0/14 (0%) |
+| Color3 | Input and UI | 4/5 (80%) | 6/7 (86%) | 6/6 (100%) |
+| ColorSequence | Input and UI | 1/1 (100%) | – | 1/1 (100%) |
+| ColorSequenceKeypoint | Input and UI | 1/1 (100%) | – | 2/2 (100%) |
+| Content | Scripts and instances | 3/3 (100%) | – | 3/3 (100%) |
+| DateTime | Scripts and instances | 6/6 (100%) | 5/5 (100%) | 2/2 (100%) |
+| Enum | Scripts and instances | – | 3/3 (100%) | – |
+| EnumItem | Scripts and instances | – | – | 3/3 (100%) |
+| Enums | Scripts and instances | – | 1/1 (100%) | – |
+| Faces | World and physics | 1/1 (100%) | – | 6/6 (100%) |
+| FloatCurveKey | Tweens and sound | 0/1 (0%) | – | 0/5 (0%) |
+| Font | Input and UI | 4/4 (100%) | – | 4/4 (100%) |
+| Instance | Scripts and instances | 2/2 (100%) | – | – |
+| NumberRange | Tweens and sound | 1/1 (100%) | – | 2/2 (100%) |
+| NumberSequence | Tweens and sound | 1/1 (100%) | – | 1/1 (100%) |
+| NumberSequenceKeypoint | Tweens and sound | 1/1 (100%) | – | 3/3 (100%) |
+| OverlapParams | World and physics | 1/1 (100%) | 0/1 (0%) | 5/9 (56%) |
+| Path2DControlPoint | Input and UI | 0/1 (0%) | – | 0/3 (0%) |
+| PathWaypoint | Navigation | 1/1 (100%) | – | 3/3 (100%) |
+| PhysicalProperties | World and physics | 1/1 (100%) | – | 6/6 (100%) |
+| RBXScriptConnection | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| RBXScriptSignal | Scripts and instances | – | 3/4 (75%) | – |
+| Random | Scripts and instances | 1/1 (100%) | 4/5 (80%) | – |
+| Ray | World and physics | 1/1 (100%) | 2/2 (100%) | 4/4 (100%) |
+| RaycastParams | World and physics | 1/1 (100%) | 0/1 (0%) | 4/10 (40%) |
+| RaycastResult | World and physics | – | – | 5/5 (100%) |
+| Rect | Input and UI | 1/1 (100%) | – | 4/4 (100%) |
+| Region3 | World and physics | 1/1 (100%) | 1/1 (100%) | 2/2 (100%) |
+| Region3int16 | World and physics | 1/1 (100%) | – | 2/2 (100%) |
+| RotationCurveKey | Tweens and sound | 0/1 (0%) | – | 0/5 (0%) |
+| Secret | Platform services | – | 0/4 (0%) | – |
+| SecurityCapabilities | Scripts and instances | 0/2 (0%) | 0/3 (0%) | – |
+| SharedTable | Scripts and instances | 0/8 (0%) | – | – |
+| TweenInfo | Tweens and sound | 1/1 (100%) | – | 4/6 (67%) |
+| UDim | Input and UI | 1/1 (100%) | – | 2/2 (100%) |
+| UDim2 | Input and UI | 3/3 (100%) | 1/2 (50%) | 4/4 (100%) |
+| ValueCurveKey | Tweens and sound | 0/1 (0%) | – | 0/5 (0%) |
+| Vector2 | World and physics | 1/3 (33%) | 11/12 (92%) | 8/8 (100%) |
+| Vector2int16 | World and physics | 1/1 (100%) | – | 2/4 (50%) |
+| Vector3 | World and physics | 3/7 (43%) | 11/13 (85%) | 10/10 (100%) |
+| Vector3int16 | World and physics | 1/1 (100%) | – | 3/6 (50%) |
 
 </details>
 
@@ -242,12 +308,10 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 - **Lighting:** GetMinutesAfterMidnight, GetMoonDirection, GetMoonPhase, LightingChanged, SetMinutesAfterMidnight
 - **PathfindingService:** FindPathAsync
 - **Path:** Blocked, CheckOcclusionAsync, Unblocked
-- **MessagingService:** PublishAsync, SubscribeAsync
 - **DataStoreService:** GetGlobalDataStore, ListDataStoresAsync, SetRateLimitForRequestType
 - **GlobalDataStore:** BatchGetAsync
 - **DataStore:** GetVersionAsync, GetVersionAtTimeAsync, ListKeysAsync, ListVersionsAsync
-- **MemoryStoreService:** GetHashMap, GetQueue, GetSortedMap
-- **HttpService:** CreateWebStreamClient, GetSecret, RequestAsync, UrlEncode
+- **HttpService:** CreateWebStreamClient, GetSecret
 - **TweenService:** GetValue, SmoothDamp
 - **TweenBase:** Pause
 - **SoundService:** GetListener, GetMixerTime, SetListener
@@ -266,7 +330,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 - **TextService:** FilterAndTranslateStringAsync, GetFamilyInfoAsync, GetTextBoundsAsync, GetTextSizeOffsetAsync
 - **LocalizationService:** GetCorescriptLocalizations, GetCountryRegionForPlayerAsync, GetTableEntries, GetTranslatorForLocaleAsync, GetTranslatorForPlayerAsync
 - **MarketplaceService:** BindReceiptHandler, GetRobloxSubscriptionDetailsAsync, GetSubscriptionProductInfoAsync, GetUserSubscriptionDetailsAsync, GetUserSubscriptionPaymentHistoryAsync, GetUserSubscriptionStatusAsync, GetUsersPriceLevelsAsync, OpenShop, PlayerOwnsBundleAsync, PromptBulkPurchase, PromptBulkPurchaseFinished, PromptBundlePurchase, PromptBundlePurchaseFinished, PromptCancelSubscription, PromptPremiumPurchaseFinished, PromptRobloxSubscriptionPurchase, PromptRobloxSubscriptionPurchaseFinished, PromptRobuxTransferAsync, PromptSubscriptionPurchase, PromptSubscriptionPurchaseFinished, PromptVIPServerPurchase, RankProductsAsync, RecommendTopProductsAsync
-- **TeleportService:** GetArrivingTeleportGui, GetLocalPlayerTeleportData, GetPlayerPlaceInstanceAsync, GetTeleportSetting, PromptExperienceDetailsAsync, SetTeleportSetting, Teleport, TeleportAsync
+- **TeleportService:** GetArrivingTeleportGui, PromptExperienceDetailsAsync
 - **PolicyService:** CanViewBrandProjectAsync
 - **GroupService:** GetAlliesAsync, GetEnemiesAsync, PromptJoinAsync
 - **SocialService:** CallInviteStateChanged, CanSendCallInviteAsync, CanSendGameInviteAsync, GameInvitePromptClosed, GetEventRsvpStatusAsync, GetExperienceEventAsync, GetPartyAsync, GetPlayersByPartyId, GetUpcomingExperienceEventsAsync, HideSelfView, OnCallInviteInvoked, PhoneBookPromptClosed, PromptFeedbackSubmissionAsync, PromptGameInvite, PromptLinkSharingAsync, PromptPhoneBook, PromptRsvpToEventAsync, ShareSheetClosed, ShowSelfView
@@ -275,6 +339,34 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 - **AssetService:** ComposeDecalAsync, CreateAssetAsync, CreateAssetVersionAsync, CreateDataModelContentAsync, CreateDecalAsync, CreateEditableImage, CreateEditableImageAsync, CreateEditableMesh, CreateEditableMeshAsync, CreateMeshPartAsync, CreatePlaceAsync, CreatePlaceInPlayerInventoryAsync, CreatePlatformContentAsync, CreateSurfaceAppearanceAsync, GetAssetIdsForPackageAsync, GetAudioMetadataAsync, GetBundleDetailsAsync, GetGamePlacesAsync, LoadAssetAsync, PromptCreatePlatformContentAsync, PromptImportAnimationClipFromVideoAsync, SavePlaceAsync, SearchAudioAsync
 - **TextChatService:** BubbleDisplayed, CanUserChatAsync, CanUsersChatAsync, CanUsersDirectChatAsync, DisplayBubble, GetChatGroupsAsync, MessageReceived, OnBubbleAdded, OnChatWindowAdded, OnIncomingMessage, SendingMessage
 - **Chat:** CanUserChatAsync, CanUsersChatAsync, Chat, Chatted, InvokeChatCallback, RegisterChatCallback, SetBubbleChatSettings
+
+</details>
+
+### Missing datatype members and globals
+
+<details><summary>By datatype</summary>
+
+- **BrickColor:** New, Random, name, number
+- **CFrame:** components, inverse, lerp, pointToObjectSpace, pointToWorldSpace, toAxisAngle, toEulerAngles, toEulerAnglesXYZ, toEulerAnglesYXZ, toObjectSpace, toOrientation, toWorldSpace, vectorToObjectSpace, vectorToWorldSpace
+- **CatalogSearchParams:** AssetTypes, BundleTypes, CategoryFilter, CreatorId, CreatorName, CreatorType, IncludeOffSale, Limit, MaxPrice, MinPrice, SalesTypeFilter, SearchKeyword, SortAggregation, SortType, new
+- **Color3:** lerp, toHSV
+- **FloatCurveKey:** Interpolation, LeftTangent, RightTangent, Time, Value, new
+- **OverlapParams:** AddToFilter, BruteForceAllSlow, ExcludeInstances, IncludeInstances, Tolerance
+- **Path2DControlPoint:** LeftTangent, Position, RightTangent, new
+- **RBXScriptSignal:** ConnectParallel
+- **Random:** Clone
+- **RaycastParams:** AddToFilter, BruteForceAllSlow, ExcludeInstances, IgnoreWater, IncludeInstances, Margin, SizeGradient
+- **RotationCurveKey:** Interpolation, LeftTangent, RightTangent, Time, Value, new
+- **Secret:** AddPrefix, AddSuffix, addPrefix, addSuffix
+- **SecurityCapabilities:** Add, Contains, Remove, fromCurrent, new
+- **SharedTable:** clear, clone, cloneAndFreeze, increment, isFrozen, new, size, update
+- **TweenInfo:** RepeatCount, Reverses
+- **UDim2:** lerp
+- **ValueCurveKey:** Interpolation, LeftTangent, RightTangent, Time, Value, new
+- **Vector2:** lerp, max, min
+- **Vector2int16:** x, y
+- **Vector3:** FromAxis, FromNormalId, isClose, lerp, max, min
+- **Vector3int16:** x, y, z
 
 </details>
 <!-- parity:end -->

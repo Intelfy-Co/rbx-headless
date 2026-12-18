@@ -2121,6 +2121,709 @@
    "properties": []
   }
  },
+ "datatypes": {
+  "Axes": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Back",
+    "Bottom",
+    "Front",
+    "Left",
+    "Right",
+    "Top",
+    "X",
+    "Y",
+    "Z"
+   ]
+  },
+  "BrickColor": {
+   "constructors": [
+    "Black",
+    "Blue",
+    "DarkGray",
+    "Gray",
+    "Green",
+    "New",
+    "Random",
+    "Red",
+    "White",
+    "Yellow",
+    "new",
+    "palette",
+    "random"
+   ],
+   "methods": [],
+   "properties": [
+    "Color",
+    "Name",
+    "Number",
+    "b",
+    "g",
+    "name",
+    "number",
+    "r"
+   ]
+  },
+  "CFrame": {
+   "constructors": [
+    "Angles",
+    "fromAxisAngle",
+    "fromEulerAngles",
+    "fromEulerAnglesXYZ",
+    "fromEulerAnglesYXZ",
+    "fromMatrix",
+    "fromOrientation",
+    "fromRotationBetweenVectors",
+    "lookAlong",
+    "lookAt",
+    "new"
+   ],
+   "methods": [
+    "AngleBetween",
+    "FuzzyEq",
+    "GetComponents",
+    "Inverse",
+    "Lerp",
+    "Orthonormalize",
+    "PointToObjectSpace",
+    "PointToWorldSpace",
+    "ToAxisAngle",
+    "ToEulerAngles",
+    "ToEulerAnglesXYZ",
+    "ToEulerAnglesYXZ",
+    "ToObjectSpace",
+    "ToOrientation",
+    "ToWorldSpace",
+    "VectorToObjectSpace",
+    "VectorToWorldSpace",
+    "components",
+    "inverse",
+    "lerp",
+    "pointToObjectSpace",
+    "pointToWorldSpace",
+    "toAxisAngle",
+    "toEulerAngles",
+    "toEulerAnglesXYZ",
+    "toEulerAnglesYXZ",
+    "toObjectSpace",
+    "toOrientation",
+    "toWorldSpace",
+    "vectorToObjectSpace",
+    "vectorToWorldSpace"
+   ],
+   "properties": [
+    "LookVector",
+    "Position",
+    "RightVector",
+    "Rotation",
+    "UpVector",
+    "X",
+    "XVector",
+    "Y",
+    "YVector",
+    "Z",
+    "ZVector",
+    "lookVector",
+    "p",
+    "rightVector",
+    "upVector",
+    "x",
+    "y",
+    "z"
+   ]
+  },
+  "CatalogSearchParams": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "AssetTypes",
+    "BundleTypes",
+    "CategoryFilter",
+    "CreatorId",
+    "CreatorName",
+    "CreatorType",
+    "IncludeOffSale",
+    "Limit",
+    "MaxPrice",
+    "MinPrice",
+    "SalesTypeFilter",
+    "SearchKeyword",
+    "SortAggregation",
+    "SortType"
+   ]
+  },
+  "Color3": {
+   "constructors": [
+    "fromHSV",
+    "fromHex",
+    "fromRGB",
+    "new",
+    "toHSV"
+   ],
+   "methods": [
+    "GetContrastRatio",
+    "GetContrastingColor",
+    "GetLuminance",
+    "Lerp",
+    "ToHSV",
+    "ToHex",
+    "lerp"
+   ],
+   "properties": [
+    "B",
+    "G",
+    "R",
+    "b",
+    "g",
+    "r"
+   ]
+  },
+  "ColorSequence": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Keypoints"
+   ]
+  },
+  "ColorSequenceKeypoint": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Time",
+    "Value"
+   ]
+  },
+  "Content": {
+   "constructors": [
+    "fromAssetId",
+    "fromObject",
+    "fromUri"
+   ],
+   "methods": [],
+   "properties": [
+    "Object",
+    "SourceType",
+    "Uri"
+   ]
+  },
+  "DateTime": {
+   "constructors": [
+    "fromIsoDate",
+    "fromLocalTime",
+    "fromUniversalTime",
+    "fromUnixTimestamp",
+    "fromUnixTimestampMillis",
+    "now"
+   ],
+   "methods": [
+    "FormatLocalTime",
+    "FormatUniversalTime",
+    "ToIsoDate",
+    "ToLocalTime",
+    "ToUniversalTime"
+   ],
+   "properties": [
+    "UnixTimestamp",
+    "UnixTimestampMillis"
+   ]
+  },
+  "Enum": {
+   "constructors": [],
+   "methods": [
+    "FromName",
+    "FromValue",
+    "GetEnumItems"
+   ],
+   "properties": []
+  },
+  "EnumItem": {
+   "constructors": [],
+   "methods": [],
+   "properties": [
+    "EnumType",
+    "Name",
+    "Value"
+   ]
+  },
+  "Enums": {
+   "constructors": [],
+   "methods": [
+    "GetEnums"
+   ],
+   "properties": []
+  },
+  "Faces": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Back",
+    "Bottom",
+    "Front",
+    "Left",
+    "Right",
+    "Top"
+   ]
+  },
+  "FloatCurveKey": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Interpolation",
+    "LeftTangent",
+    "RightTangent",
+    "Time",
+    "Value"
+   ]
+  },
+  "Font": {
+   "constructors": [
+    "fromEnum",
+    "fromId",
+    "fromName",
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Bold",
+    "Family",
+    "Style",
+    "Weight"
+   ]
+  },
+  "Instance": {
+   "constructors": [
+    "fromExisting",
+    "new"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "NumberRange": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Max",
+    "Min"
+   ]
+  },
+  "NumberSequence": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Keypoints"
+   ]
+  },
+  "NumberSequenceKeypoint": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Envelope",
+    "Time",
+    "Value"
+   ]
+  },
+  "OverlapParams": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [
+    "AddToFilter"
+   ],
+   "properties": [
+    "BruteForceAllSlow",
+    "CollisionGroup",
+    "ExcludeInstances",
+    "FilterDescendantsInstances",
+    "FilterType",
+    "IncludeInstances",
+    "MaxParts",
+    "RespectCanCollide",
+    "Tolerance"
+   ]
+  },
+  "Path2DControlPoint": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "LeftTangent",
+    "Position",
+    "RightTangent"
+   ]
+  },
+  "PathWaypoint": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Action",
+    "Label",
+    "Position"
+   ]
+  },
+  "PhysicalProperties": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "AcousticAbsorption",
+    "Density",
+    "Elasticity",
+    "ElasticityWeight",
+    "Friction",
+    "FrictionWeight"
+   ]
+  },
+  "RBXScriptConnection": {
+   "constructors": [],
+   "methods": [
+    "Disconnect"
+   ],
+   "properties": [
+    "Connected"
+   ]
+  },
+  "RBXScriptSignal": {
+   "constructors": [],
+   "methods": [
+    "Connect",
+    "ConnectParallel",
+    "Once",
+    "Wait"
+   ],
+   "properties": []
+  },
+  "Random": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [
+    "Clone",
+    "NextInteger",
+    "NextNumber",
+    "NextUnitVector",
+    "Shuffle"
+   ],
+   "properties": []
+  },
+  "Ray": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [
+    "ClosestPoint",
+    "Distance"
+   ],
+   "properties": [
+    "Direction",
+    "Origin",
+    "Unit",
+    "unit"
+   ]
+  },
+  "RaycastParams": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [
+    "AddToFilter"
+   ],
+   "properties": [
+    "BruteForceAllSlow",
+    "CollisionGroup",
+    "ExcludeInstances",
+    "FilterDescendantsInstances",
+    "FilterType",
+    "IgnoreWater",
+    "IncludeInstances",
+    "Margin",
+    "RespectCanCollide",
+    "SizeGradient"
+   ]
+  },
+  "RaycastResult": {
+   "constructors": [],
+   "methods": [],
+   "properties": [
+    "Distance",
+    "Instance",
+    "Material",
+    "Normal",
+    "Position"
+   ]
+  },
+  "Rect": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Height",
+    "Max",
+    "Min",
+    "Width"
+   ]
+  },
+  "Region3": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [
+    "ExpandToGrid"
+   ],
+   "properties": [
+    "CFrame",
+    "Size"
+   ]
+  },
+  "Region3int16": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Max",
+    "Min"
+   ]
+  },
+  "RotationCurveKey": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Interpolation",
+    "LeftTangent",
+    "RightTangent",
+    "Time",
+    "Value"
+   ]
+  },
+  "Secret": {
+   "constructors": [],
+   "methods": [
+    "AddPrefix",
+    "AddSuffix",
+    "addPrefix",
+    "addSuffix"
+   ],
+   "properties": []
+  },
+  "SecurityCapabilities": {
+   "constructors": [
+    "fromCurrent",
+    "new"
+   ],
+   "methods": [
+    "Add",
+    "Contains",
+    "Remove"
+   ],
+   "properties": []
+  },
+  "SharedTable": {
+   "constructors": [
+    "clear",
+    "clone",
+    "cloneAndFreeze",
+    "increment",
+    "isFrozen",
+    "new",
+    "size",
+    "update"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "TweenInfo": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "DelayTime",
+    "EasingDirection",
+    "EasingStyle",
+    "RepeatCount",
+    "Reverses",
+    "Time"
+   ]
+  },
+  "UDim": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Offset",
+    "Scale"
+   ]
+  },
+  "UDim2": {
+   "constructors": [
+    "fromOffset",
+    "fromScale",
+    "new"
+   ],
+   "methods": [
+    "Lerp",
+    "lerp"
+   ],
+   "properties": [
+    "Height",
+    "Width",
+    "X",
+    "Y"
+   ]
+  },
+  "ValueCurveKey": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "Interpolation",
+    "LeftTangent",
+    "RightTangent",
+    "Time",
+    "Value"
+   ]
+  },
+  "Vector2": {
+   "constructors": [
+    "max",
+    "min",
+    "new"
+   ],
+   "methods": [
+    "Abs",
+    "Angle",
+    "Ceil",
+    "Cross",
+    "Dot",
+    "Floor",
+    "FuzzyEq",
+    "Lerp",
+    "Max",
+    "Min",
+    "Sign",
+    "lerp"
+   ],
+   "properties": [
+    "Magnitude",
+    "Unit",
+    "X",
+    "Y",
+    "magnitude",
+    "unit",
+    "x",
+    "y"
+   ]
+  },
+  "Vector2int16": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "X",
+    "Y",
+    "x",
+    "y"
+   ]
+  },
+  "Vector3": {
+   "constructors": [
+    "FromAxis",
+    "FromNormalId",
+    "fromAxis",
+    "fromNormalId",
+    "max",
+    "min",
+    "new"
+   ],
+   "methods": [
+    "Abs",
+    "Angle",
+    "Ceil",
+    "Cross",
+    "Dot",
+    "Floor",
+    "FuzzyEq",
+    "Lerp",
+    "Max",
+    "Min",
+    "Sign",
+    "isClose",
+    "lerp"
+   ],
+   "properties": [
+    "Magnitude",
+    "Unit",
+    "X",
+    "Y",
+    "Z",
+    "magnitude",
+    "unit",
+    "x",
+    "y",
+    "z"
+   ]
+  },
+  "Vector3int16": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [],
+   "properties": [
+    "X",
+    "Y",
+    "Z",
+    "x",
+    "y",
+    "z"
+   ]
+  }
+ },
  "fetched": "2026-12-17",
+ "globals": {
+  "functions": [
+   "UserSettings",
+   "settings",
+   "tick",
+   "time",
+   "typeof",
+   "warn"
+  ],
+  "properties": [
+   "Enum",
+   "game",
+   "script",
+   "shared",
+   "workspace"
+  ]
+ },
  "source": "https://create.roblox.com/docs/reference/engine"
 }
