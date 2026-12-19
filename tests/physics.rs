@@ -2810,6 +2810,62 @@ fn surface_joints_join_touching_outsiders() {
 }
 
 #[test]
+fn motors_turn_toward_their_desired_angle_and_joint_properties_derive() {
+    test(
+        r#"
+ local V=Vector3.new
+ local model=Instance.new("Model")
+ local root=Instance.new("Part") root.Name="Root" root.Anchored=true root.Size=Vector3.one root.CFrame=CFrame.new(0,5,0) root.Parent=model
+ local arm=Instance.new("Part") arm.Name="Arm" arm.Size=V(4,1,1) arm.Parent=model
+ model.PrimaryPart=root
+ local m=Instance.new("Motor6D") m.Part0=root m.Part1=arm m.C1=CFrame.new(-2,0,0) m.Parent=root
+ assert(m.ParentName=="Root" and m.ChildName=="Arm" and not m.Active and m.CurrentAngle==0)
+ model.Parent=workspace
+ assert(m.Active)
+ -- MaxVelocity is radians per 1/60 s; the angle turns Part1 about C0's Z axis.
+ m.MaxVelocity=0.1
+ m:SetDesiredAngle(math.pi/2)
+ assert(math.abs(m.DesiredAngle-math.pi/2)<1e-6 and m.CurrentAngle==0)
+ task.wait(1/60)
+ assert(math.abs(m.CurrentAngle-0.1)<1e-6, m.CurrentAngle)
+ task.wait(1)
+ assert(math.abs(m.CurrentAngle-math.pi/2)<1e-6 and (arm.Position-V(0,7,0)).Magnitude<1e-3, tostring(arm.Position))
+ m.MaxVelocity=0
+ m.CurrentAngle=0
+ assert((arm.Position-V(2,5,0)).Magnitude<1e-3, tostring(arm.Position))
+ task.wait(0.1)
+ assert(m.CurrentAngle==0)
+ assert(not pcall(m.SetDesiredAngle,m,"up") and not pcall(function() m.ChildName="x" end))
+ m.Enabled=false
+ assert(not m.Active)
+ -- Accoutrement's hidden properties are AttachmentPoint's position and axes.
+ local acc=Instance.new("Accessory")
+ assert(acc.AttachmentPos==Vector3.zero and acc.AttachmentForward==V(0,0,-1) and acc.AttachmentRight==V(1,0,0) and acc.AttachmentUp==V(0,1,0))
+ acc.AttachmentPos=V(1,2,3)
+ assert(acc.AttachmentPoint.Position==V(1,2,3))
+ acc.AttachmentForward=V(1,0,0)
+ assert((acc.AttachmentPoint.LookVector-V(1,0,0)).Magnitude<1e-6 and acc.AttachmentPos==V(1,2,3))
+ -- AlignOrientation's axes are its goal CFrame's X and Y.
+ local align=Instance.new("AlignOrientation")
+ assert(align.PrimaryAxis==V(1,0,0) and align.SecondaryAxis==V(0,1,0) and align.LookAtPosition==Vector3.zero)
+ align.PrimaryAxis=V(0,0,1)
+ assert((align.CFrame.RightVector-V(0,0,1)).Magnitude<1e-6 and align.SecondaryAxis==V(0,1,0))
+ align.LookAtPosition=V(5,0,0)
+ assert(align.LookAtPosition==V(5,0,0))
+ -- A VehicleSeat counts the legacy hinges on its parts; a controller is Active while its manager's.
+ local seat=Instance.new("VehicleSeat") seat.Parent=workspace
+ local wheel=Instance.new("Part") wheel.Parent=workspace
+ local hinge=Instance.new("RotateV") hinge.Part0=seat hinge.Part1=wheel hinge.Parent=seat
+ assert(seat.AreHingesDetected==1)
+ local manager=Instance.new("ControllerManager")
+ local ground=Instance.new("GroundController") ground.Parent=manager
+ assert(not ground.Active)
+ manager.ActiveController=ground
+ assert(ground.Active and not pcall(function() ground.Active=false end))
+ "#,
+    );
+}
+#[test]
 fn joints_connected_parts_surfaces_and_resize() {
     test(
         r#"

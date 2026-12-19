@@ -506,6 +506,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "joints",
+        lua.load(include_str!("joints.luau"))
+            .set_name("@joints")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "audio",
         lua.load(include_str!("audio.luau"))
             .set_name("@audio")
