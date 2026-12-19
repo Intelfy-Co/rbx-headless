@@ -2961,6 +2961,10 @@ return function(host, env, world, heartbeat, signal)
 			for _, o in own do
 				mine[o] = true
 			end
+			-- Parts joined by a NoCollisionConstraint never collide.
+			for _, c in p:GetNoCollisionConstraints() do
+				mine[if c.Part0 == p then c.Part1 else c.Part0] = true
+			end
 			for _, id in host.overlap(p.CFrame, p.Size + Vector3.one * 0.01, shape(p)) do
 				local terrain = terrainParts[id] ~= nil
 				local other = if terrain then world:FindFirstChildOfClass("Terrain") else parts[id]
@@ -3615,6 +3619,7 @@ return function(host, env, world, heartbeat, signal)
 			local props = p.CurrentPhysicalProperties
 			local bit, mask = host.groupBits(p.CollisionGroup)
 			return {
+				id = ids[p],
 				cf = p.CFrame,
 				size = p.Size,
 				kind = shape(p),
@@ -3922,6 +3927,18 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			joints = {}
+			-- Enabled NoCollisionConstraints in the Workspace keep their two parts in it
+			-- from colliding; a character's capsule stands for its HumanoidRootPart.
+			local apart = {}
+			for _, c in world:GetDescendants() do
+				if c.ClassName == "NoCollisionConstraint" and c.Enabled then
+					local a, b = c.Part0, c.Part1
+					if a and b and a ~= b and ids[a] and ids[b] and a:IsDescendantOf(world) and b:IsDescendantOf(world) then
+						table.insert(apart, { ids[a], ids[b] })
+					end
+				end
+			end
+			D.apart(apart)
 			for _, c in world:GetDescendants() do
 				local role = MOVERS[c.ClassName]
 				local body = role and host.constraintActive(c) and bodyOf[c.Attachment0.Parent]
@@ -4168,7 +4185,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		host.watchChanges(function(o, key)
-			if KINDS[o.ClassName] or MOVERS[o.ClassName] or o.ClassName == "Attachment" then
+			if
+				KINDS[o.ClassName]
+				or MOVERS[o.ClassName]
+				or o.ClassName == "Attachment"
+				or o.ClassName == "NoCollisionConstraint"
+			then
 				rejoining = true
 				if engaged then
 					wake()
@@ -4277,6 +4299,7 @@ return function(host, env, world, heartbeat, signal)
 						local bit, mask = host.groupBits(root.CollisionGroup)
 						D.body(k, cf, "kinematic", {
 							{
+								id = ids[root],
 								cf = cf,
 								size = V(2.1, 5.3, 2.1) * scale,
 								kind = "Capsule",
