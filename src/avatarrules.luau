@@ -1,7 +1,8 @@
 -- What avatar rules do to a character when they are applied: each category an
 -- AvatarRules tree or table holds, and every omitted category at its defaults.
 -- Rules are read once, when applied, and a new application undoes the last one's
--- collision changes. On an R6 rig only the classic clothing overrides apply.
+-- collision changes. On an R6 rig only the classic clothing and body part
+-- overrides apply.
 -- Layered clothing is not fitted to the body, so ClothingMode's limit changes
 -- nothing.
 return function(host)
@@ -301,10 +302,27 @@ return function(host)
 		end
 	end
 
+	-- Body part overrides, on either rig: -1 keeps the slot, 0 puts the standard part
+	-- back and a positive ID loads that body part asset, as a description's would.
+	local PARTS = {
+		{ "TorsoOverride", "Torso" },
+		{ "HeadOverride", "Head" },
+		{ "LeftArmOverride", "LeftArm" },
+		{ "RightArmOverride", "RightArm" },
+		{ "LeftLegOverride", "LeftLeg" },
+		{ "RightLegOverride", "RightLeg" },
+	}
+	local function bodyParts(h, rules)
+		for _, entry in PARTS do
+			local id = rules[entry[1]]
+			if id ~= -1 then
+				host.loadBodySlot(h, entry[2], id)
+			end
+		end
+	end
 	-- Body rules on an R15 rig: CustomBuild clamps each body scale into its range, then
 	-- CustomScale scales the character to fit CustomWorldHeight, its body box's height
-	-- in studs. Depth has no range. Body part overrides need body part assets, which
-	-- are not loaded, so they change nothing.
+	-- in studs. Depth has no range.
 	local BUILD = {
 		HeightScale = { "BodyHeightScale", "CustomBuildHeight" },
 		WidthScale = { "BodyWidthScale", "CustomBuildWidth" },
@@ -356,6 +374,7 @@ return function(host)
 		local cats = categories(rules)
 		local clothing = cats.AvatarClothingRules
 		classic(character, clothing)
+		bodyParts(h, cats.AvatarBodyRules)
 		if h.RigType ~= Enum.HumanoidRigType.R15 then
 			return
 		end

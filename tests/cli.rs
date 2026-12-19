@@ -9511,6 +9511,59 @@ fn avatar_accessory_and_clothing_rules_override_strip_and_limit() {
 }
 
 #[test]
+fn avatar_body_part_overrides_load_or_restore_parts() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local function head(size)
+            local m = Instance.new("Model")
+            local folder = Instance.new("Folder")
+            folder.Name, folder.Parent = "R15ArtistIntent", m
+            local p = Instance.new("MeshPart")
+            p.Name, p.Size, p.Parent = "Head", size, folder
+            local a = Instance.new("Attachment")
+            a.Name, a.Position, a.Parent = "NeckRigAttachment", V(0, -size.Y / 2, 0), p
+            return m
+        end
+        local mesh = Instance.new("CharacterMesh")
+        mesh.BodyPart = Enum.BodyPart.Head
+        headless.assets = { [11] = head(V(2, 2, 2)), [12] = head(V(1, 3, 1)), [13] = mesh }
+        local p = game:GetService("Players"):GetPlayers()[1]
+        headless.avatars = { [p.UserId] = { Head = 11 } }
+        p:LoadCharacterAsync()
+        local c = p.Character
+        local h = c.Humanoid
+        assert(c.Head:IsA("MeshPart") and c.Head.Size == V(2, 2, 2))
+        -- -1 keeps the avatar's head, a positive ID loads another and 0 the standard one.
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = {} } })
+        assert(c.Head.Size == V(2, 2, 2))
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 12 } } })
+        assert(c.Head.Size == V(1, 3, 1))
+        local neck = c.Head.Neck
+        assert((neck.Attachment0.WorldPosition - neck.Attachment1.WorldPosition).Magnitude < 1e-3)
+        assert(math.abs(c.Head.Position.Y - (c.UpperTorso.Position.Y + 0.6 + 1.5)) < 1e-3, tostring(c.Head.Position))
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 0 } } })
+        assert(c.Head.ClassName == "Part" and (c.Head.Size - V(1.4, 1.3, 1.3)).Magnitude < 1e-4)
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 99 } } })
+        assert(c.Head.ClassName == "Part" and headless.missingAssets["99"])
+        -- On an R6 rig the override swaps the CharacterMesh.
+        headless.avatarType = Enum.GameAvatarType.R6
+        p:LoadCharacterAsync()
+        c, h = p.Character, p.Character.Humanoid
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 13 } } })
+        assert(c:FindFirstChildOfClass("CharacterMesh").BodyPart == Enum.BodyPart.Head)
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 0 } } })
+        assert(not c:FindFirstChildOfClass("CharacterMesh"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn avatar_body_rules_clamp_scales_fit_heights_and_pick_rigs() {
     run(
         &[
