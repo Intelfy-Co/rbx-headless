@@ -3955,6 +3955,10 @@ return function(host, env, world, heartbeat, signal)
 			end
 		else
 			local lateral = (v * flat):Lerp(if standing then zero else r.dir * h.WalkSpeed, math.min(1, dt * 12))
+			-- A push walked off below a hundredth of a stud a second is gone.
+			if lateral.Magnitude < 0.01 and (standing or r.dir == zero) then
+				lateral = zero
+			end
 			local y = v.Y
 			if
 				h.Jump
@@ -4029,6 +4033,7 @@ return function(host, env, world, heartbeat, signal)
 						step(human, rig, dt)
 					end
 				end
+				host.crowd(humans, dt)
 				for i = #humans, 1, -1 do
 					if not rigs[humans[i]] then
 						table.remove(humans, i)
@@ -4049,6 +4054,138 @@ return function(host, env, world, heartbeat, signal)
 		local root = assert(h.Parent:FindFirstChild("HumanoidRootPart"), "Missing HumanoidRootPart")
 		return register(h, root, { root })
 	end
+	-- Living characters collide side by side when their roots' collision groups
+	-- collide, by the footprint of their root and torso, 2 studs wide and 1 deep
+	-- at scale 1, over the height from the bottom of the root to the top of the
+	-- head, as Roblox's rigs collide by those parts. A character that walks into
+	-- another stops at it, and the two share their approach by their masses, as a
+	-- contact without bounce, which each controller then walks off. The overlap is
+	-- split by mass, along the footprints' shallowest axis, without passing through
+	-- walls. An anchored character does not move.
+	;(function()
+		local function moveBy(h, root, delta)
+			local move = CFrame.new(delta)
+			local simulated = host.dyn.simulated
+			for _, part in h.Parent:GetDescendants() do
+				if part ~= root and isPart(part) and not (simulated and simulated(part)) then
+					part.CFrame = move * part.CFrame
+				end
+			end
+			root.CFrame = move * root.CFrame
+		end
+		-- A character's inverse mass, by its parts' boxes and densities; an anchored
+		-- one has none.
+		local function weight(c)
+			if c.w == nil then
+				local mass = 0
+				for _, part in c.h.Parent:GetDescendants() do
+					if isPart(part) and not part.Massless then
+						local size = part.Size
+						mass += size.X * size.Y * size.Z * part.CurrentPhysicalProperties.Density
+					end
+				end
+				c.w = if c.root.Anchored then 0 else 1 / math.max(mass, 1e-3)
+			end
+			return c.w
+		end
+		-- The shallowest overlap of two footprints and its direction from a to b.
+		local function overlap(a, b, gap)
+			local best, normal = math.huge, nil
+			for _, axis in { a.right, a.back, b.right, b.back } do
+				local dist = gap:Dot(axis)
+				local ra = a.scale * (math.abs(a.right:Dot(axis)) + 0.5 * math.abs(a.back:Dot(axis)))
+				local rb = b.scale * (math.abs(b.right:Dot(axis)) + 0.5 * math.abs(b.back:Dot(axis)))
+				local over = ra + rb - math.abs(dist)
+				if over <= 0 then
+					return nil
+				elseif over < best then
+					best, normal = over, if dist < 0 then -axis else axis
+				end
+			end
+			return best, normal
+		end
+		function host.crowd(list, dt)
+			if #list < 2 then
+				return
+			end
+			local active, grid, cell = {}, {}, 4
+			for _, h in list do
+				local r = rigs[h]
+				local root = r and r.root
+				if
+					root
+					and h.Parent
+					and root.Parent
+					and h.Health > 0
+					and r.state ~= S.Physics
+					and root:IsDescendantOf(world)
+					and not host.loose(h)
+				then
+					local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
+					local right = root.CFrame.RightVector * flat
+					right = if right.Magnitude > 1e-4 then right.Unit else Vector3.xAxis
+					table.insert(active, { h = h, root = root, scale = scale, right = right, back = up:Cross(right) })
+					cell = math.max(cell, 4.5 * scale)
+				end
+			end
+			if #active < 2 then
+				return
+			end
+			for i, a in active do
+				local p = a.root.Position
+				a.x, a.z = math.floor(p.X / cell), math.floor(p.Z / cell)
+				local key = a.x .. ":" .. a.z
+				grid[key] = grid[key] or {}
+				table.insert(grid[key], i)
+			end
+			for i, a in active do
+				for dx = -1, 1 do
+					for dz = -1, 1 do
+						for _, j in grid[(a.x + dx) .. ":" .. (a.z + dz)] or {} do
+							local b = active[j]
+							if j <= i or not host.collidable(a.root.CollisionGroup, b.root.CollisionGroup) then
+								continue
+							end
+							local pa, pb = a.root.Position, b.root.Position
+							if pa.Y - a.scale >= pb.Y + 2.5 * b.scale or pb.Y - b.scale >= pa.Y + 2.5 * a.scale then
+								continue
+							end
+							local depth, n = overlap(a, b, (pb - pa) * flat)
+							if not depth then
+								continue
+							end
+							local va, vb = vel[a.root] or zero, vel[b.root] or zero
+							local approach = (va - vb):Dot(n)
+							-- Within a hundredth of a stud, closing at under a hundredth of a
+							-- stud a second, they rest in contact.
+							if approach <= 0.01 and depth <= 0.01 then
+								continue
+							end
+							local wa, wb = weight(a), weight(b)
+							if wa + wb == 0 then
+								continue
+							end
+							if approach > 0.01 then
+								local j = approach / (wa + wb)
+								vel[a.root] = va - n * (j * wa)
+								vel[b.root] = vb + n * (j * wb)
+							end
+							local push = math.max(depth - 0.01, 0) / (wa + wb)
+							for _, side in { { a, -n * (push * wa) }, { b, n * (push * wb) } } do
+								local c, shift = side[1], side[2]
+								if shift.Magnitude > 1e-4 then
+									local p = c.root.Position
+									ensureGrid(p, p + shift, 4 * c.scale)
+									local q = host.step(p, shift / dt, dt, c.scale)
+									moveBy(c.h, c.root, (q - p) * flat)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end)()
 	-- A CylindricalConstraint is two Rapier joints between the same bodies: one keeps
 	-- Attachment1 on Attachment0's X axis, sliding, and one keeps both attachments'
 	-- frames, tilted by InclinationAngle about their Z axes, turning only about the
@@ -4174,7 +4311,8 @@ return function(host, env, world, heartbeat, signal)
 	-- other by their masses, and the character's velocity becomes that velocity
 	-- with the contacts' change, which the controller then walks off. The capsule
 	-- neither falls nor turns and has no friction; a character standing on a body
-	-- weighs on it instead, and characters do not push each other. A dead
+	-- weighs on it instead, and characters push each other in the character
+	-- controller (host.crowd). A dead
 	-- humanoid's parts, and those of one in the Physics state, are loose assemblies
 	-- instead, by their joints and their own CanCollide. Nothing runs until a loose
 	-- assembly appears.

@@ -455,6 +455,69 @@ fn characters_and_loose_bodies_push_each_other() {
     );
 }
 #[test]
+fn characters_push_each_other_by_their_masses() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ local a,b=game.Players:GetPlayers()[1],headless.join(12)
+ a:LoadCharacter() b:LoadCharacter()
+ local ha,ra,rb=a.Character.Humanoid,a.Character.HumanoidRootPart,b.Character.HumanoidRootPart
+ task.wait(0.5)
+ -- Characters that overlap move apart.
+ assert((ra.Position-rb.Position).Magnitude>0.95, tostring(ra.Position).." "..tostring(rb.Position))
+ local function place(x,z) a.Character:PivotTo(CFrame.new(0,ra.Position.Y,0)) b.Character:PivotTo(CFrame.new(x,rb.Position.Y,z or 0)) end
+ place(10)
+ task.wait()
+ -- Walking into a character of the same mass pushes it along at half speed.
+ ha:Move(V(1,0,0))
+ task.wait(2)
+ local gap=rb.Position.X-ra.Position.X
+ assert(math.abs(gap-1.5)<0.05 and rb.Position.X>16 and math.abs(rb.Position.Z)<0.1, tostring(ra.Position).." "..tostring(rb.Position))
+ assert(math.abs(rb.AssemblyLinearVelocity.X-8)<0.5, tostring(rb.AssemblyLinearVelocity))
+ -- An anchored character stops it.
+ rb.Anchored=true
+ local held=rb.Position
+ task.wait(1)
+ assert(rb.Position==held and math.abs(rb.Position.X-ra.Position.X-1.5)<0.05, tostring(ra.Position))
+ rb.Anchored=false
+ -- A heavier one moves more slowly.
+ ha:Move(V(0,0,0))
+ for _,q in b.Character:GetDescendants() do
+  if q:IsA("BasePart") then q.CustomPhysicalProperties=PhysicalProperties.new(7,0.3,0.5) end
+ end
+ task.wait(1)
+ place(10)
+ task.wait()
+ ha:Move(V(1,0,0))
+ task.wait(2)
+ assert(rb.Position.X>11 and rb.Position.X<15, tostring(rb.Position))
+ -- A wall stops both.
+ ha:Move(V(0,0,0))
+ task.wait(1)
+ place(10)
+ local wall=Instance.new("Part") wall.Anchored=true wall.Size=V(1,10,20) wall.Position=V(14,5,0) wall.Parent=workspace
+ task.wait()
+ ha:Move(V(1,0,0))
+ task.wait(3)
+ assert(rb.Position.X<14 and rb.Position.X>12 and math.abs(rb.Position.X-ra.Position.X-1.5)<0.05, tostring(ra.Position).." "..tostring(rb.Position))
+ wall:Destroy()
+ -- Characters whose collision groups do not collide pass through each other.
+ ha:Move(V(0,0,0))
+ task.wait(1)
+ local physics=game:GetService("PhysicsService")
+ physics:RegisterCollisionGroup("Ghosts")
+ physics:CollisionGroupSetCollidable("Ghosts","Ghosts",false)
+ ra.CollisionGroup="Ghosts" rb.CollisionGroup="Ghosts"
+ place(5)
+ task.wait()
+ ha:Move(V(1,0,0))
+ task.wait(1)
+ assert(ra.Position.X>10 and math.abs(rb.Position.X-5)<0.05, tostring(ra.Position).." "..tostring(rb.Position))
+ "#,
+    );
+}
+#[test]
 fn hinges_sliders_ropes_rods_and_springs_join_bodies() {
     test(
         r#"
