@@ -8109,6 +8109,73 @@ return function(host, env, world, heartbeat, signal)
 		player = host.original(player) or player
 		return appeared[player] ~= nil and appeared[player] == player.Character
 	end)
+	-- A character spawns on the player's RespawnLocation, or else on a random enabled
+	-- SpawnLocation in the Workspace that is Neutral or has the player's TeamColor,
+	-- as Roblox documents. Roblox spreads players over a spawn's top; here they
+	-- spawn at its center.
+	function host.pickSpawn(player)
+		local function open(spawn)
+			return spawn:IsA("SpawnLocation")
+				and spawn.Enabled
+				and spawn:IsDescendantOf(world)
+				and (spawn.Neutral or (not player.Neutral and spawn.TeamColor == player.TeamColor))
+		end
+		local chosen = player.RespawnLocation
+		if chosen and open(chosen) then
+			return chosen
+		end
+		local list = {}
+		for _, d in world:GetDescendants() do
+			if d:IsA("SpawnLocation") and open(d) then
+				table.insert(list, d)
+			end
+		end
+		if #list < 2 then
+			return list[1]
+		end
+		host.spawnRandom = host.spawnRandom or env.Random.new(host.seed + 4099)
+		return list[host.spawnRandom:NextInteger(1, #list)]
+	end
+	-- A living character touching an enabled spawn with AllowTeamChangeOnTouch moves
+	-- its player to the spawn's team. Only such spawns track touches.
+	;(function()
+		local watched = {}
+		local function team(spawn, part)
+			local model = part.Parent
+			local h = model and model:FindFirstChildOfClass("Humanoid")
+			local player = h and game:GetService("Players"):GetPlayerFromCharacter(model)
+			if player and spawn.Enabled and spawn.AllowTeamChangeOnTouch and h.Health > 0 then
+				if player.Neutral ~= spawn.Neutral then
+					player.Neutral = spawn.Neutral
+				end
+				if not spawn.Neutral and player.TeamColor ~= spawn.TeamColor then
+					player.TeamColor = spawn.TeamColor
+				end
+			end
+		end
+		local function check(spawn)
+			if spawn.AllowTeamChangeOnTouch and not watched[spawn] then
+				watched[spawn] = spawn.Touched:Connect(function(part)
+					team(spawn, part)
+				end)
+			elseif not spawn.AllowTeamChangeOnTouch and watched[spawn] then
+				watched[spawn]:Disconnect()
+				watched[spawn] = nil
+			end
+		end
+		local function added(d)
+			if d:IsA("SpawnLocation") then
+				d:GetPropertyChangedSignal("AllowTeamChangeOnTouch"):Connect(function()
+					check(d)
+				end)
+				check(d)
+			end
+		end
+		for _, d in world:GetDescendants() do
+			added(d)
+		end
+		world.DescendantAdded:Connect(added)
+	end)()
 	local function load(player, description, rig)
 		appeared[player] = nil
 		local old = player.Character
@@ -8181,7 +8248,7 @@ return function(host, env, world, heartbeat, signal)
 			end)
 		end
 		model.Parent = world
-		local spawn = player.RespawnLocation or world:FindFirstChildWhichIsA("SpawnLocation", true)
+		local spawn = host.pickSpawn(player)
 		model:PivotTo(if spawn then spawn.CFrame * CFrame.new(0, spawn.Size.Y / 2 + 3, 0) else CFrame.new(0, 5, 0))
 		player.Character = model
 		player.CharacterAdded:fire(model)

@@ -595,6 +595,82 @@ fn close_fires_after_bind_to_close_and_on_leaving_clients() {
 }
 
 #[test]
+fn characters_spawn_on_their_teams_spawn_locations() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local Teams = game:GetService("Teams")
+        local function team(color)
+            local t = Instance.new("Team")
+            t.TeamColor, t.AutoAssignable, t.Parent = BrickColor.new(color), false, Teams
+            return t
+        end
+        local red, blue = team("Bright red"), team("Bright blue")
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(400, 2, 400), Vector3.new(0, -1, 0), workspace
+        local function spawnAt(x, color, neutral)
+            local s = Instance.new("SpawnLocation")
+            s.Anchored, s.Size, s.Position = true, Vector3.new(6, 1, 6), Vector3.new(x, 0.5, 0)
+            s.Neutral, s.TeamColor, s.Parent = neutral, BrickColor.new(color), workspace
+            return s
+        end
+        local redSpawn, blueSpawn = spawnAt(-100, "Bright red", false), spawnAt(100, "Bright blue", false)
+        local p = game.Players:GetPlayers()[1]
+        local function spawnX()
+            p:LoadCharacter()
+            return p.Character.HumanoidRootPart.Position.X
+        end
+        -- Team spawns take only their team; a neutral player has none here.
+        p.Team = red
+        assert(spawnX() == -100)
+        p.Team = blue
+        assert(spawnX() == 100)
+        p.Neutral = true
+        assert(spawnX() == 0)
+        -- A neutral spawn takes everyone, and players pick among open spawns at random.
+        local neutral = spawnAt(0, "Medium stone grey", true)
+        local seen = {}
+        p.Team = blue
+        for _ = 1, 20 do
+            seen[spawnX()] = true
+        end
+        assert(seen[100] and seen[0] and not seen[-100])
+        -- Disabled spawns take no one.
+        neutral.Enabled, blueSpawn.Enabled = false, false
+        assert(spawnX() == 0 and p.Character.HumanoidRootPart.Position.Y == 5)
+        neutral.Enabled, blueSpawn.Enabled = true, true
+        -- RespawnLocation wins when it is open to the player, and is ignored otherwise.
+        p.RespawnLocation = neutral
+        for _ = 1, 5 do
+            assert(spawnX() == 0)
+        end
+        p.RespawnLocation = redSpawn
+        assert(spawnX() ~= -100)
+        p.RespawnLocation = nil
+        -- Touching a spawn that allows it changes the player's team, unless it is disabled.
+        redSpawn.AllowTeamChangeOnTouch = true
+        p.Character:PivotTo(CFrame.new(-100, 4, 0))
+        task.wait(0.2)
+        assert(p.Team == red and p.TeamColor == red.TeamColor and not p.Neutral)
+        blueSpawn.AllowTeamChangeOnTouch, blueSpawn.Enabled = true, false
+        p.Character:PivotTo(CFrame.new(100, 4, 0))
+        task.wait(0.2)
+        assert(p.Team == red)
+        neutral.AllowTeamChangeOnTouch = true
+        p.Character:PivotTo(CFrame.new(0, 4, 0))
+        task.wait(0.2)
+        assert(p.Neutral and p.Team == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn kicked_players_leave_and_the_message_is_recorded() {
     run(
         &[
