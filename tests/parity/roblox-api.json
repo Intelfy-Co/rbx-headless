@@ -1732,7 +1732,6 @@
    "properties": [
     "Decoration",
     "GrassLength",
-    "MaterialColors",
     "MaxExtents",
     "WaterColor",
     "WaterReflectance",
@@ -2072,7 +2071,6 @@
     "Gravity",
     "IKControlConstraintSupport",
     "ImprovedPhysicsReplication",
-    "InsertPoint",
     "LayeredClothingCacheOptimizations",
     "MeshPartHeadsAndAccessories",
     "MeshStreamingAndImprovedLods",

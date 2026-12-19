@@ -10,6 +10,12 @@
   ],
   "Model": [
    "Scale"
+  ],
+  "Workspace": [
+   "InsertPoint"
+  ],
+  "Terrain": [
+   "MaterialColors"
   ]
  },
  "datatypes": {},
