@@ -3154,6 +3154,60 @@ fn datamodel_place_properties_have_defaults() {
 }
 
 #[test]
+fn places_start_with_the_services_studio_creates() {
+    // A new place has Studio's services, Teams included, and clients hold the
+    // replicated ones.
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local names = { "Workspace", "Players", "Lighting", "MaterialService", "ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack", "StarterPlayer", "SoundService", "Chat", "TextChatService", "LocalizationService", "TestService", "Teams" }
+        for _, name in names do
+            local service = game:FindFirstChild(name)
+            assert(service and service.ClassName == name and game:FindService(name) == service, name)
+        end
+        assert(game.Lighting == game:GetService("Lighting") and game.ServerStorage.Parent == game)
+        assert(workspace:FindFirstChildOfClass("Terrain") == workspace.Terrain)
+        assert(workspace:FindFirstChildOfClass("Camera") == workspace.CurrentCamera)
+        assert(game.StarterPlayer.StarterPlayerScripts.ClassName == "StarterPlayerScripts")
+        assert(game.StarterPlayer.StarterCharacterScripts.ClassName == "StarterCharacterScripts")
+        local p = game:GetService("Players").Player1
+        local seen = headless.client(p, [[
+            local seen = {}
+            for _, name in { "Lighting", "ReplicatedStorage", "Chat", "MaterialService", "LocalizationService", "Teams", "ServerStorage", "ServerScriptService" } do
+                table.insert(seen, tostring(game:FindFirstChild(name) ~= nil))
+            end
+            return table.concat(seen, " ")
+        ]])
+        assert(seen == "true true true true true true false false", seen)
+    "#,
+        ],
+        0,
+    );
+    // A saved place gets the services it lacks, but not Teams.
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"bare","tree":{"$className":"DataModel","ServerScriptService":{"$className":"ServerScriptService"}}}"#,
+    )
+    .unwrap();
+    invoke(
+        root.path(),
+        &[
+            "-e",
+            r#"
+        assert(game.Lighting.ClassName == "Lighting" and game.ReplicatedStorage and game.StarterPlayer.StarterPlayerScripts)
+        assert(workspace:FindFirstChildOfClass("Terrain") and game:FindFirstChild("Teams") == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn distributed_game_time_counts_from_start_and_connection() {
     run(
         &[
