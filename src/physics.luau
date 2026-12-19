@@ -558,8 +558,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local lo, hi = box(region)
 			local copied = { size = (hi - lo + Vector3.one):Max(Vector3.zero), cells = {} }
-			cells.each(lo, hi, function(x, y, z, mat, fill)
-				table.insert(copied.cells, { Vector3.new(x, y, z) - lo, mat, fill })
+			cells.each(lo, hi, function(x, y, z, mat, fill, slot)
+				table.insert(copied.cells, { Vector3.new(x, y, z) - lo, mat, fill, slot })
 			end)
 			local tr = Instance.new("TerrainRegion")
 			regions[tr] = copied
@@ -589,7 +589,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			for _, c in copied.cells do
 				local cell = at + c[1]
-				cells.set(t, cell.X, cell.Y, cell.Z, c[2], c[3])
+				cells.set(t, cell.X, cell.Y, cell.Z, c[2], c[3], c[4])
 			end
 		end)
 	end
