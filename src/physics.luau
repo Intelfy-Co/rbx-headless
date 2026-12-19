@@ -3574,6 +3574,79 @@ return function(host, env, world, heartbeat, signal)
 		local root = assert(h.Parent:FindFirstChild("HumanoidRootPart"), "Missing HumanoidRootPart")
 		return register(h, root, { root })
 	end
+	-- A CylindricalConstraint is two Rapier joints between the same bodies: one keeps
+	-- Attachment1 on Attachment0's X axis, sliding, and one keeps both attachments'
+	-- frames, tilted by InclinationAngle about their Z axes, turning only about the
+	-- tilted X axis. A UniversalConstraint joins the attachments and stops Attachment1
+	-- twisting about Attachment0's X axis, after turning its frame a quarter turn about
+	-- X so that perpendicular secondary axes line up; Rapier keeps the secondary axes
+	-- perpendicular to first order, as a constant-velocity joint. Limits are hard
+	-- stops: the universal's MaxAngle bounds each axis across X, a square cone.
+	function host.cylinderTilt(c)
+		return CFrame.Angles(0, 0, math.rad(c.InclinationAngle))
+	end
+	function host.compoundJoint(c, kind, ka, fa, kb, fb, newKey)
+		local D = host.dynamics
+		local a, b = c.Attachment0.WorldCFrame, c.Attachment1.WorldCFrame
+		local la, lb = fa:ToObjectSpace(a), fb:ToObjectSpace(b)
+		local key = newKey()
+		if kind == "universal" then
+			local quarter = if b.UpVector:Dot(a.LookVector) <= 0 then -math.pi / 2 else math.pi / 2
+			local bounds = {}
+			if c.LimitsEnabled then
+				local m = math.rad(c.MaxAngle)
+				bounds = { { 4, -m, m }, { 5, -m, m } }
+			end
+			D.joint(key, ka, la, kb, lb * CFrame.Angles(quarter, 0, 0), "generic", { locked = 15, bounds = bounds })
+			return { key = key, c = c, kind = kind }
+		end
+		local slide = {}
+		if c.LimitsEnabled then
+			slide = { { 0, c.LowerLimit, c.UpperLimit } }
+		end
+		D.joint(key, ka, la, kb, lb, "generic", { locked = 6, bounds = slide })
+		local turn = {}
+		if c.AngularLimitsEnabled then
+			turn = { { 3, math.rad(c.LowerAngle), math.rad(c.UpperAngle) } }
+		end
+		local tilt = host.cylinderTilt(c)
+		local key2 = newKey()
+		D.joint(key2, ka, la * tilt, kb, lb * tilt, "generic", { locked = 48, bounds = turn })
+		return { key = key, key2 = key2, c = c, kind = kind }
+	end
+	-- The turn of Attachment1's tilted Y axis from Attachment0's about the rotation axis.
+	function host.cylinderAngle(c)
+		local a, b = c.Attachment0, c.Attachment1
+		if not (a and b and a.Parent and b.Parent) then
+			return 0
+		end
+		local tilt = host.cylinderTilt(c)
+		local f0, f1 = a.WorldCFrame * tilt, b.WorldCFrame * tilt
+		local y0, y1 = f0.UpVector, f1.UpVector
+		return math.atan2(f0.RightVector:Dot(y0:Cross(y1)), y0:Dot(y1))
+	end
+	-- Each axis runs its actuator as a hinge's or a prismatic's does.
+	function host.driveCylinder(j)
+		local D, c = host.dynamics, j.c
+		local act = c.ActuatorType
+		if act == Enum.ActuatorType.Motor then
+			D.motor(j.key, 0, c.Velocity, math.min(c.MotorMaxForce, 3e38))
+		elseif act == Enum.ActuatorType.Servo then
+			local err = c.TargetPosition - host.sliderPosition(c)
+			D.motor(j.key, 0, math.clamp(err * c.LinearResponsiveness, -c.Speed, c.Speed), math.min(c.ServoMaxForce, 3e38))
+		end
+		act = c.AngularActuatorType
+		if act == Enum.ActuatorType.Motor then
+			D.motor(j.key2, 3, c.AngularVelocity, math.min(c.MotorMaxTorque, 3e38))
+		elseif act == Enum.ActuatorType.Servo then
+			local err = math.rad(c.TargetAngle) - host.cylinderAngle(c)
+			if not c.AngularLimitsEnabled then
+				err = (err + math.pi) % (2 * math.pi) - math.pi
+			end
+			local speed = c.AngularSpeed
+			D.motor(j.key2, 3, math.clamp(err * c.AngularResponsiveness, -speed, speed), math.min(c.ServoMaxTorque, 3e38))
+		end
+	end
 	-- Rigid-body dynamics in the server's Workspace. Enabled rigid joints join parts
 	-- into assemblies, and an assembly with an anchored part is grounded. Each loose
 	-- assembly is a body with a collider per part, simulated at 240 Hz, four steps a
@@ -3723,6 +3796,8 @@ return function(host, env, world, heartbeat, signal)
 			RopeConstraint = "rope",
 			RodConstraint = "rod",
 			SpringConstraint = "spring",
+			CylindricalConstraint = "cylindrical",
+			UniversalConstraint = "universal",
 		}
 		local joints, rejoining = {}, true
 		local reels = {}
@@ -3925,6 +4000,9 @@ return function(host, env, world, heartbeat, signal)
 				if j.key then
 					D.joint(j.key)
 				end
+				if j.key2 then
+					D.joint(j.key2)
+				end
 			end
 			joints = {}
 			-- Enabled NoCollisionConstraints in the Workspace keep their two parts in it
@@ -3965,7 +4043,9 @@ return function(host, env, world, heartbeat, signal)
 					local a, b = c.Attachment0, c.Attachment1
 					local ka, fa = anchorOf(a.Parent)
 					local kb, fb = anchorOf(b.Parent)
-					if ka and kb and ka ~= kb then
+					if ka and kb and ka ~= kb and (kind == "cylindrical" or kind == "universal") then
+						table.insert(joints, host.compoundJoint(c, kind, ka, fa, kb, fb, newKey))
+					elseif ka and kb and ka ~= kb then
 						local key = newKey()
 						D.joint(key, ka, fa:ToObjectSpace(a.WorldCFrame), kb, fb:ToObjectSpace(b.WorldCFrame), kind, specOf(c, kind))
 						-- A winch starts at the rope's length, kept across rebuilds.
@@ -4005,6 +4085,9 @@ return function(host, env, world, heartbeat, signal)
 					j.reel = math.max(0, j.reel + math.clamp(gap * c.WinchResponsiveness, -c.WinchSpeed, c.WinchSpeed) * FRAME)
 					reels[c] = j.reel
 					D.limits(j.key, 0, 0, j.reel)
+					continue
+				elseif j.kind == "cylindrical" then
+					host.driveCylinder(j)
 					continue
 				elseif j.kind ~= "hinge" and j.kind ~= "prismatic" then
 					continue
@@ -5870,6 +5953,20 @@ return function(host, env, world, heartbeat, signal)
 			},
 		})
 		derive("SlidingBallConstraint", { CurrentPosition = { host.sliderPosition } })
+		derive("CylindricalConstraint", {
+			CurrentAngle = {
+				function(c)
+					return math.deg(host.cylinderAngle(c))
+				end,
+			},
+			WorldRotationAxis = {
+				function(c)
+					local a = c.Attachment0
+					local axis = host.cylinderTilt(c).RightVector
+					return if a and a.Parent then a.WorldCFrame:VectorToWorldSpace(axis) else axis
+				end,
+			},
+		})
 		derive("RopeConstraint", { CurrentDistance = { apart } })
 		derive("RodConstraint", { CurrentDistance = { apart } })
 		derive("SpringConstraint", { CurrentLength = { apart } })
