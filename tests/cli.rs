@@ -3239,6 +3239,108 @@ fn the_default_camera_keeps_parts_from_hiding_the_character() {
 }
 
 #[test]
+fn mouse_lock_puts_the_camera_over_the_shoulder() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"camera","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local root = p.Character.HumanoidRootPart
+        local function view()
+            return headless.client(p, [[
+                local cam = workspace.CurrentCamera
+                local settings = UserSettings():GetService("UserGameSettings")
+                return cam.Focus.Position, cam.CFrame, game:GetService("UserInputService").MouseBehavior,
+                    settings.RotationType, game.Players.LocalPlayer:GetMouse().Icon
+            ]])
+        end
+        local function shift()
+            headless.key(p, Enum.KeyCode.LeftShift, true)
+            headless.key(p, Enum.KeyCode.LeftShift, false)
+            task.wait(0.1)
+        end
+        local focus, _, behavior = view()
+        local centre = focus
+        -- The user's ControlMode starts Classic, so Shift does nothing.
+        shift()
+        focus, _, behavior = view()
+        assert((focus - centre).Magnitude < 1e-3 and behavior == Enum.MouseBehavior.Default)
+        assert(headless.client(p, [[
+            _G.processed = {}
+            game:GetService("UserInputService").InputBegan:Connect(function(io, processed)
+                if io.KeyCode == Enum.KeyCode.LeftShift then table.insert(_G.processed, processed) end
+            end)
+            UserSettings():GetService("UserGameSettings").ControlMode = Enum.ControlMode.MouseLockSwitch
+            return next(game:GetService("ContextActionService"):GetBoundActionInfo("MouseLockSwitchAction")) == nil
+        ]]))
+        task.wait(0.05)
+        -- With MouseLockSwitch, Shift locks the mouse at the center and moves the camera
+        -- 1.75 studs to the right, and the character turns with the camera.
+        shift()
+        local cf, icon
+        focus, cf, behavior, _, icon = view()
+        assert(((focus - centre) - cf.RightVector * 1.75).Magnitude < 1e-3, tostring(focus - centre))
+        assert(behavior == Enum.MouseBehavior.LockCenter and icon == "rbxasset://textures/MouseLockedCursor.png")
+        assert(headless.client(p, [[
+            local info = game:GetService("ContextActionService"):GetBoundActionInfo("MouseLockSwitchAction")
+            return info.priorityLevel == 2000 and _G.processed[1] == true
+        ]]))
+        headless.moveMouse(p, Vector2.new(90, 0))
+        task.wait(0.2)
+        _, cf = view()
+        local heading = cf.LookVector * Vector3.new(1, 0, 1)
+        assert((heading.Unit - Vector3.new(1, 0, -1).Unit).Magnitude < 0.01, tostring(cf.LookVector))
+        assert((root.CFrame.LookVector - heading.Unit).Magnitude < 0.01, tostring(root.CFrame.LookVector))
+        -- The Humanoid's CameraOffset turns with the camera too.
+        p.Character.Humanoid.CameraOffset = Vector3.new(0, 1, 0)
+        task.wait(0.1)
+        focus, cf = view()
+        local base = root.Position + Vector3.new(0, 1.5, 0)
+        assert(((focus - base) - cf.RightVector * 1.75 - cf.UpVector).Magnitude < 0.01, tostring(focus - base))
+        p.Character.Humanoid.CameraOffset = Vector3.zero
+        -- Shift again unlocks it.
+        shift()
+        local _, _, unlocked, rotation, plain = view()
+        assert(unlocked == Enum.MouseBehavior.Default and rotation == Enum.RotationType.MovementRelative and plain == "")
+        -- DevEnableMouseLock false unbinds the switch and releases a lock.
+        shift()
+        p.DevEnableMouseLock = false
+        task.wait(0.1)
+        _, _, behavior, rotation, icon = view()
+        assert(behavior == Enum.MouseBehavior.Default and rotation == Enum.RotationType.MovementRelative and icon == "")
+        assert(headless.client(p, [[
+            return next(game:GetService("ContextActionService"):GetBoundActionInfo("MouseLockSwitchAction")) == nil
+        ]]))
+        -- A script's own CameraRelative also turns the character to the camera.
+        headless.client(p, [[UserSettings():GetService("UserGameSettings").RotationType = Enum.RotationType.CameraRelative]])
+        headless.key(p, Enum.KeyCode.Left, true)
+        task.wait(0.375)
+        headless.key(p, Enum.KeyCode.Left, false)
+        task.wait(0.1)
+        _, cf = view()
+        heading = (cf.LookVector * Vector3.new(1, 0, 1)).Unit
+        assert((root.CFrame.LookVector - heading).Magnitude < 0.01, tostring(root.CFrame.LookVector))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn default_controls_walk_and_jump_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(

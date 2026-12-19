@@ -499,6 +499,21 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		releaseEarly(c)
 		return c
 	end
+	-- The flat heading a player's character faces while its client's UserGameSettings
+	-- RotationType is CameraRelative: the camera's look direction. Nil otherwise.
+	function host.cameraFacing(player)
+		local c = clients[player]
+		if not c or not c.globals then
+			return nil
+		end
+		local gameSettings = c.globals.UserSettings():GetService("UserGameSettings")
+		local cam = c.game:GetService("Workspace").CurrentCamera
+		if gameSettings.RotationType ~= Enum.RotationType.CameraRelative or not cam then
+			return nil
+		end
+		local look = cam.CFrame.LookVector * Vector3.new(1, 0, 1)
+		return if look.Magnitude > 1e-6 then look.Unit else nil
+	end
 	function host.onClient(player, fn)
 		return within(ensureClient(player), task.spawn, fn)
 	end
@@ -679,8 +694,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- button held, which locks the cursor in place, turns it half a degree per pixel
 	-- across and 0.385 down. The wheel zooms 1 stud a notch and I and O 0.1 a frame,
 	-- scaled up with the distance, and ButtonR3 steps through 20, 10 and 0 studs.
-	-- First person locks the cursor at the center and sets RotationType to
-	-- CameraRelative.
+	-- First person and mouse lock lock the cursor at the center and set RotationType
+	-- to CameraRelative, which turns the local character to face the camera.
 	function host.followCamera(c)
 		local INITIAL, LIMIT = CFrame.fromOrientation(math.rad(-15), 0, 0), math.rad(80)
 		local KEY_SPEED, STICK_SPEED = math.rad(120), Vector2.new(1, 0.77) * math.rad(4) * 60
@@ -718,7 +733,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						height += Vector3.new(0, (part.Size.Y - 2) / 2, 0)
 					end
 				end
-				return part.Position + part.CFrame:VectorToWorldSpace(height + subject.CameraOffset)
+				local offset = if state.mouseLocked then Vector3.zero else subject.CameraOffset
+				return part.Position + part.CFrame:VectorToWorldSpace(height + offset)
 			elseif subject:IsA("VehicleSeat") then
 				return subject.Position + subject.CFrame:VectorToWorldSpace(Vector3.new(0, 5, 0))
 			elseif subject:IsA("BasePart") then
@@ -863,7 +879,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		local function updateMouse()
-			if state.firstPerson then
+			if state.firstPerson or state.mouseLocked then
 				override(gameSettings, "RotationType", Enum.RotationType.CameraRelative)
 				override(input, "MouseBehavior", Enum.MouseBehavior.LockCenter)
 			else
@@ -873,6 +889,46 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				else
 					restore(input, "MouseBehavior")
 				end
+			end
+		end
+		-- Mouse lock, as Roblox's MouseLockController offers it: while the player's
+		-- DevEnableMouseLock allows it, the user's ControlMode is MouseLockSwitch and
+		-- neither DevComputerMovementMode Scriptable nor ClickToMove is in use, on a
+		-- keyboard and mouse, MouseLockSwitchAction at Medium priority toggles it with
+		-- Left or Right Shift, sinking the press, and the mouse shows Roblox's locked
+		-- cursor icon.
+		local LOCK_ICON, lockAvailable = "rbxasset://textures/MouseLockedCursor.png", false
+		state.mouseLocked = false
+		local function lockIcon(p, on)
+			if on then
+				override(p:GetMouse(), "Icon", LOCK_ICON)
+			elseif overrides.Icon then
+				restore(p:GetMouse(), "Icon")
+			end
+		end
+		local function updateLock(p)
+			local available = input.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
+				and p.DevEnableMouseLock
+				and gameSettings.ControlMode == Enum.ControlMode.MouseLockSwitch
+				and gameSettings.ComputerMovementMode ~= Enum.ComputerMovementMode.ClickToMove
+				and p.DevComputerMovementMode ~= Enum.DevComputerMovementMode.Scriptable
+			if available == lockAvailable then
+				return
+			end
+			lockAvailable = available
+			if available then
+				actions:BindActionAtPriority("MouseLockSwitchAction", function(_, s)
+					if s ~= Enum.UserInputState.Begin then
+						return Enum.ContextActionResult.Pass
+					end
+					state.mouseLocked = not state.mouseLocked
+					lockIcon(p, state.mouseLocked)
+					return Enum.ContextActionResult.Sink
+				end, false, Enum.ContextActionPriority.Medium.Value, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift)
+			else
+				lockIcon(p, false)
+				actions:UnbindAction("MouseLockSwitchAction")
+				state.mouseLocked = false
 			end
 		end
 		local function rotation(dt)
@@ -1204,6 +1260,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if not cam or not p then
 				return
 			end
+			updateLock(p)
 			if cam.CameraType == Enum.CameraType.Scriptable then
 				setInput(false)
 				restore(input, "MouseBehavior")
@@ -1240,6 +1297,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			state.last = at
 			look = turned(look, turn)
+			-- A locked mouse puts the camera over the shoulder, 1.75 studs to the right
+			-- plus the Humanoid's CameraOffset, turned with the camera.
+			if state.mouseLocked and not state.firstPerson then
+				local frame = CFrame.lookAlong(Vector3.zero, look)
+				local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+				local offset = Vector3.new(1.75, 0, 0) + (if humanoid then humanoid.CameraOffset else Vector3.zero)
+				local shift = offset.X * frame.RightVector + offset.Y * frame.UpVector + offset.Z * frame.LookVector
+				if shift == shift then
+					at += shift
+				end
+			end
 			spring.goal = state.zoom
 			local mode = p.DevCameraOcclusionMode
 			if mode ~= state.occlusion then
