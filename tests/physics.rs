@@ -452,13 +452,33 @@ fn hinges_sliders_ropes_rods_and_springs_join_bodies() {
  assert(math.abs(rope.CurrentDistance-5)<0.05 and bob.Position.X<20 and bob.Position.Y>14.9, tostring(bob.Position))
  assert(math.abs(rod.CurrentDistance-6)<0.05 and a.Position.Y<18, rod.CurrentDistance)
 
- -- A ball socket keeps its attachments together while the body swings.
- local pin=part(V(50,20,0),V(1,1,1),true)
- local arm=part(V(53,20,0),V(4,1,1),false)
- local s0,s1=attach(pin,V(1,0,0)),attach(arm,V(-2,0,0))
- join("BallSocketConstraint",s0,s1)
+ -- A ball socket keeps its attachments together while the body swings, within its
+ -- limit; friction slows the swing.
+ local function socket(x,props)
+  local pin=part(V(x,20,0),V(1,1,1),true)
+  local arm=part(V(x+3,20,0),V(4,1,1),false)
+  local s0,s1=attach(pin,V(1,0,0)),attach(arm,V(-2,0,0))
+  join("BallSocketConstraint",s0,s1,props)
+  return arm,s0,s1
+ end
+ local arm,s0,s1=socket(50)
+ local limited,l0,l1=socket(60,{LimitsEnabled=true,UpperAngle=30})
+ local stiff=socket(70,{MaxFrictionTorque=1e6})
+ assert(Instance.new("BallSocketConstraint").MaxFrictionTorque==0)
  task.wait(0.5)
- assert((s0.WorldPosition-s1.WorldPosition).Magnitude<0.05 and arm.Position.Y<19.5, tostring(arm.Position))
+ assert((s0.WorldPosition-s1.WorldPosition).Magnitude<0.05 and arm.Position.Y<19, tostring(arm.Position))
+ local swing=math.deg(math.acos(l0.WorldCFrame.RightVector:Dot(l1.WorldCFrame.RightVector)))
+ assert(math.abs(swing-30)<0.5, swing)
+ assert(stiff.Position.Y>19.5, tostring(stiff.Position))
+
+ -- A winch reels a rope toward its target at its speed.
+ local reel=part(V(80,20,0),V(1,1,1),true)
+ local load=part(V(80,10,0),V(1,1,1),false)
+ local winch=join("RopeConstraint",attach(reel),attach(load),{Length=10,WinchEnabled=true,WinchTarget=4,WinchSpeed=2,WinchResponsiveness=45,WinchForce=math.huge})
+ task.wait(1)
+ assert(math.abs(winch.CurrentDistance-8)<0.1, winch.CurrentDistance)
+ task.wait(2.5)
+ assert(math.abs(winch.CurrentDistance-4)<0.05, winch.CurrentDistance)
 
  -- A spring settles where its stiffness carries the weight.
  local top=part(V(40,20,0),V(1,1,1),true)
