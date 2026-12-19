@@ -3992,7 +3992,12 @@ return function(host, env, world, heartbeat, signal)
 				and (climbing or r.floor ~= Enum.Material.Air)
 				and enabled(h, Enum.HumanoidStateType.Jumping)
 			then
-				y = h.JumpPower
+				-- With UseJumpPower false it jumps to JumpHeight, as Roblox documents: at
+				-- the speed whose peak, in this controller's steps of dt, is that high.
+				local g = world.Gravity * dt
+				y = if h.UseJumpPower
+					then h.JumpPower
+					else (g + math.sqrt(g * g + 8 * world.Gravity * math.max(h.JumpHeight, 0))) / 2
 				h.Jumping:fire(true)
 			end
 			h.Jump = false
