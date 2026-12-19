@@ -1149,6 +1149,21 @@ return function(host, env, heartbeat, signal)
 				cas.LocalToolEquipped:fire(tool)
 			end
 		end
+		-- A client moves its own tools between its Backpack and character, and drops
+		-- an equipped tool whose CanBeDropped is true into the Workspace, and the
+		-- server takes each move, as Roblox's default backpack relies on. Other
+		-- client writes to a tool's Parent stay on that client.
+		local original = me and parent ~= old and host.original(tool)
+		if original then
+			local function own(o)
+				return o ~= nil and (o == character or (o:IsA("Backpack") and o.Parent == me))
+			end
+			local drop = old == character and parent == world:GetService("Workspace") and tool.CanBeDropped
+			local target = (own(old) and (own(parent) or drop)) and host.original(parent)
+			if target and original.Parent ~= target then
+				original.Parent = target
+			end
+		end
 		if not usable(tool) then
 			return
 		end
@@ -2508,8 +2523,14 @@ return function(host, env, heartbeat, signal)
 		end
 	end
 	local core = {}
+	-- CoreGuiType.All sets every type.
 	method("StarterGui", "SetCoreGuiEnabled", function(s, key, value)
 		core[s] = core[s] or {}
+		if key == Enum.CoreGuiType.All then
+			for _, item in Enum.CoreGuiType:GetEnumItems() do
+				core[s][item] = value
+			end
+		end
 		core[s][key] = value
 	end)
 	method("StarterGui", "GetCoreGuiEnabled", function(s, key)

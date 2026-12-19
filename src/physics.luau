@@ -8197,9 +8197,11 @@ return function(host, env, world, heartbeat, signal)
 	-- it, or, when it already holds a tool, the new one goes to its Backpack. Roblox
 	-- does not document the second case. A limb's touch counts, and so does the
 	-- capsule the character collides by, which pushes loose handles away before a
-	-- limb reaches them. Only loose tools track touches.
+	-- limb reaches them. A character that held a tool, such as one that dropped it,
+	-- picks it up again only after the two have stopped touching. Only loose tools
+	-- track touches.
 	;(function()
-		local seen, watched, handles = {}, {}, {}
+		local seen, watched, handles, holders, parting = {}, {}, {}, {}, {}
 		local function loose(tool)
 			local parent = tool.Parent
 			return tool:IsDescendantOf(world) and not (parent:IsA("Model") and parent:FindFirstChildOfClass("Humanoid"))
@@ -8208,7 +8210,7 @@ return function(host, env, world, heartbeat, signal)
 			local model = part.Parent
 			local h = model and model:FindFirstChildOfClass("Humanoid")
 			local player = h and game:GetService("Players"):GetPlayerFromCharacter(model)
-			if not player or h.Health <= 0 or not loose(tool) then
+			if not player or h.Health <= 0 or not loose(tool) or parting[tool] == model then
 				return
 			end
 			if not model:FindFirstChildOfClass("Tool") then
@@ -8224,16 +8226,21 @@ return function(host, env, world, heartbeat, signal)
 			tool.Parent = backpack
 		end
 		local function check(tool)
+			local parent = tool.Parent
+			if parent and parent:IsA("Model") and parent:FindFirstChildOfClass("Humanoid") then
+				holders[tool] = parent
+			end
 			local handle = tool:FindFirstChild("Handle")
 			local want = handle and handle:IsA("BasePart") and loose(tool) and handle or nil
 			local current = watched[tool]
 			if current and current.handle ~= want then
 				current.connection:Disconnect()
 				handles[current.handle] = nil
-				watched[tool], current = nil, nil
+				watched[tool], current, parting[tool] = nil, nil, nil
 			end
 			if want and not current then
 				handles[want] = tool
+				parting[tool], holders[tool] = holders[tool], nil
 				watched[tool] = {
 					handle = want,
 					connection = want.Touched:Connect(function(part)
@@ -8248,10 +8255,17 @@ return function(host, env, world, heartbeat, signal)
 				return
 			end
 			local at = CFrame.new(root.Position - Vector3.yAxis * 0.35 * scale)
+			local touched = {}
 			for _, id in host.overlap(at, Vector3.new(2.1, 5.3, 2.1) * scale + Vector3.one * 0.02, "Capsule") do
 				local tool = handles[parts[id]]
 				if tool then
+					touched[tool] = true
 					pickUp(tool, root)
+				end
+			end
+			for tool, model in parting do
+				if model == h.Parent and not touched[tool] then
+					parting[tool] = nil
 				end
 			end
 		end

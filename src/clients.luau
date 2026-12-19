@@ -2606,6 +2606,100 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return self
 	end
+	-- Roblox's default backpack, a CoreScript on each Play client. Tools take hotbar
+	-- slots in the order they reach the local player's Backpack or character, and a
+	-- tool that leaves both gives up its slot, the later ones moving down, as the
+	-- CoreScript does. While the Backpack CoreGui is enabled, the number keys 1 to 9
+	-- and 0 equip the tool in slots 1 to 10, or unequip it when it is equipped.
+	-- Backspace drops an equipped tool whose CanBeDropped is true, as Roblox
+	-- documents. Keys a TextBox or an action took, and a dead character, do nothing.
+	function host.defaultBackpack(c)
+		local world = c.game
+		local input = world:GetService("UserInputService")
+		local slots, watching = {}, {}
+		local function me()
+			return c.forward[c.player]
+		end
+		local function owns(p, parent)
+			return parent ~= nil and (parent == p.Character or (parent:IsA("Backpack") and parent.Parent == p))
+		end
+		local function arrive(tool)
+			if tool:IsA("Tool") and not table.find(slots, tool) then
+				table.insert(slots, tool)
+			end
+		end
+		local function watch(container)
+			if container and not watching[container] then
+				watching[container] = true
+				container.ChildAdded:Connect(arrive)
+			end
+		end
+		-- Slots drop tools that left; any that arrived unseen join at the end.
+		local function sync()
+			local p = me()
+			if not p then
+				table.clear(slots)
+				return nil
+			end
+			for i = #slots, 1, -1 do
+				if not owns(p, slots[i].Parent) then
+					table.remove(slots, i)
+				end
+			end
+			for _, container in { p:FindFirstChildOfClass("Backpack"), p.Character } do
+				watch(container)
+				for _, tool in container:GetChildren() do
+					arrive(tool)
+				end
+			end
+			return p
+		end
+		local p = me()
+		if p then
+			p.ChildAdded:Connect(function(child)
+				if child:IsA("Backpack") then
+					watch(child)
+				end
+			end)
+			p:GetPropertyChangedSignal("Character"):Connect(function()
+				watch(p.Character)
+			end)
+			sync()
+		end
+		local K = Enum.KeyCode
+		local HOTKEYS = { K.One, K.Two, K.Three, K.Four, K.Five, K.Six, K.Seven, K.Eight, K.Nine, K.Zero }
+		input.InputBegan:Connect(function(io, processed)
+			if processed or io.UserInputType ~= Enum.UserInputType.Keyboard then
+				return
+			end
+			local index = table.find(HOTKEYS, io.KeyCode)
+			if not index and io.KeyCode ~= K.Backspace then
+				return
+			end
+			local player = sync()
+			local character = player and player.Character
+			local h = character and character:FindFirstChildOfClass("Humanoid")
+			if not h or h.Health <= 0 then
+				return
+			end
+			if not index then
+				local tool = character:FindFirstChildOfClass("Tool")
+				if tool and tool.CanBeDropped then
+					tool.Parent = world:GetService("Workspace")
+				end
+				return
+			end
+			local tool = slots[index]
+			if not tool or not world:GetService("StarterGui"):GetCoreGuiEnabled(Enum.CoreGuiType.Backpack) then
+				return
+			end
+			if tool.Parent == character then
+				h:UnequipTools()
+			else
+				h:EquipTool(tool)
+			end
+		end)
+	end
 	function host.launchClient(player)
 		local fresh = clients[player] == nil
 		local c = ensureClient(player)
@@ -2651,6 +2745,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			]]
 			module.Parent = scripts
 			c.controls = module
+		end
+		if not c.hotbar then
+			c.hotbar = true
+			host.defaultBackpack(c)
 		end
 		local world = c.game:GetService("Workspace")
 		local camera = world:FindFirstChildOfClass("Camera") or Instance.new("Camera")
