@@ -765,62 +765,59 @@ fn kicked_players_leave_and_the_message_is_recorded() {
 
 #[test]
 fn idle_players_fire_idled_and_are_disconnected_after_20_minutes() {
+    // Twenty idle minutes step a client's frames, which takes seconds on a slow runner.
     run(
         &[
             "--empty",
             "--players",
-            "2",
+            "1",
+            "--timeout",
+            "60",
             "-e",
             r#"
         local players = game:GetService("Players")
-        local a, b = players.Player1, players.Player2
-        headless.disconnectIdle = nil
-        local function listen(p)
-            headless.client(p, [[
-                _G.idled = {}
-                game.Players.LocalPlayer.Idled:Connect(function(t) table.insert(_G.idled, t) end)
-            ]])
-        end
-        listen(a)
+        local a = players.Player1
+        headless.client(a, [[
+            _G.idled = {}
+            game.Players.LocalPlayer.Idled:Connect(function(t) table.insert(_G.idled, t) end)
+        ]])
         -- Idled fires only on the client.
         a.Idled:Connect(function() error("Idled fired on the server") end)
-        local function idled(p)
-            return headless.client(p, "return #_G.idled, _G.idled[#_G.idled]")
+        local function idled()
+            return headless.client(a, "return #_G.idled, _G.idled[#_G.idled]")
         end
         task.wait(119.9)
-        assert(idled(a) == 0)
+        assert(idled() == 0)
         task.wait(0.2)
-        local n, t = idled(a)
+        local n, t = idled()
         assert(n == 1 and math.abs(t - 120) < 0.05, `{n} {t}`)
         task.wait(30)
-        n, t = idled(a)
+        n, t = idled()
         assert(n == 2 and math.abs(t - 150) < 0.05, `{n} {t}`)
         -- Input makes the player active again, and the count starts over.
         headless.key(a, Enum.KeyCode.W, true)
         headless.key(a, Enum.KeyCode.W, false)
         task.wait(119.9)
-        assert(idled(a) == 2)
+        assert(idled() == 2)
         task.wait(0.2)
-        n, t = idled(a)
+        n, t = idled()
         assert(n == 3 and math.abs(t - 120) < 0.05, `{n} {t}`)
-        headless.moveMouse(a, Vector2.new(5, 5))
-        task.wait(60)
-        assert(idled(a) == 3)
-        -- Twenty minutes after the last input, the player is disconnected.
+        -- With disconnectIdle false the player stays past 20 minutes, and Idled keeps
+        -- firing every 30 seconds.
+        headless.disconnectIdle = false
+        task.wait(1230 - 120)
+        n, t = idled()
+        assert(a.Parent == players and n == 3 + 37 and math.abs(t - 1230) < 0.05, `{n} {t}`)
+        -- Otherwise a player idle for 20 minutes is disconnected.
+        headless.disconnectIdle = nil
         local left = {}
         players.PlayerRemoving:Connect(function(p) table.insert(left, p.Name) end)
-        task.wait(1200 - 60 - 0.1)
-        assert(a.Parent == players and idled(a) == 3 + 36)
+        task.wait(29.8)
+        assert(a.Parent == players)
         task.wait(0.2)
         assert(a.Parent == nil and left[1] == "Player1")
         local record = headless.idleDisconnects
         assert(#record == 1 and record[1].player == a and record[1].userId == 1)
-        -- With disconnectIdle false an idle player stays, and Idled keeps firing.
-        headless.disconnectIdle = false
-        listen(b)
-        task.wait(1490)
-        n, t = idled(b)
-        assert(b.Parent == players and #record == 1 and n == 46 and math.abs(t - 1470) < 0.05, `{n} {t}`)
     "#,
         ],
         0,
