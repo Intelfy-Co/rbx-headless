@@ -9282,6 +9282,90 @@ fn avatar_collision_rules_add_a_single_collider_and_hitbox() {
 }
 
 #[test]
+fn avatar_accessory_and_clothing_rules_override_strip_and_limit() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        local p = Players:GetPlayers()[1]
+        local function hat(name, size, kind)
+            local a = Instance.new("Accessory")
+            a.Name, a.AccessoryType = name, kind or Enum.AccessoryType.Hat
+            local handle = Instance.new("Part")
+            handle.Name, handle.Size, handle.Parent = "Handle", size, a
+            Instance.new("Attachment", handle).Name = "HatAttachment"
+            for _, class in { "Sound", "Script", "LocalScript", "ModuleScript", "ParticleEmitter", "PointLight", "Beam", "Fire" } do
+                Instance.new(class).Parent = handle
+            end
+            local look = Instance.new("SurfaceAppearance")
+            look.EmissiveStrength, look.Parent = 2, handle
+            return a
+        end
+        local shirt = Instance.new("Shirt")
+        shirt.ShirtTemplate = "rbxassetid://5"
+        local jacket = hat("Jacket", Vector3.one, Enum.AccessoryType.Jacket)
+        Instance.new("WrapLayer").Parent = jacket.Handle
+        headless.assets = { [101] = hat("Crown", Vector3.one), [201] = shirt, [301] = jacket }
+        p:LoadCharacterAsync()
+        local c = p.Character
+        local h = c.Humanoid
+        h:AddAccessory(hat("Big", Vector3.new(6, 6, 6)))
+        h:AddAccessory(hat("Hair", Vector3.one, Enum.AccessoryType.Hair))
+        -- Overrides replace a slot from the asset fixtures; -1 keeps it, 0 empties it.
+        h:ApplyAvatarRulesAsync({ AvatarRules = {
+            AvatarAccessoryRules = { HeadAccessoryOverride = 101, EnableSound = false, EnableVFX = false, EnableEmissives = false },
+            AvatarClothingRules = { ClassicShirtOverride = 201, JacketAccessoryOverride = 301 },
+        } })
+        local names = {}
+        for _, a in h:GetAccessories() do
+            names[a.Name] = a
+        end
+        assert(names.Crown and names.Hair and names.Jacket and not names.Big)
+        assert(c.Shirt.ShirtTemplate == "rbxassetid://5" and shirt.Parent == nil)
+        -- Sounds, scripts and VFX leave accessories; module scripts and beams stay, and
+        -- nothing glows.
+        local kinds = {}
+        for _, d in names.Crown.Handle:GetChildren() do
+            kinds[d.ClassName] = true
+        end
+        assert(kinds.ModuleScript and kinds.Beam and kinds.Weld and not kinds.Sound and not kinds.Script and not kinds.LocalScript)
+        assert(not kinds.ParticleEmitter and not kinds.PointLight and not kinds.Fire)
+        assert(names.Crown.Handle.SurfaceAppearance.EmissiveStrength == 0 and names.Hair.Handle.SurfaceAppearance.EmissiveStrength == 0)
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAccessoryRules = { HairAccessoryOverride = 0 } } })
+        assert(not names.Hair.Parent and names.Crown.Parent == c)
+        -- CustomLimit shrinks a rigid accessory that leaves the widened body box toward its
+        -- attachment, or removes it; layered clothing is not checked.
+        local big = hat("Big", Vector3.new(6, 6, 6))
+        h:AddAccessory(big)
+        local at = c.Head.CFrame:PointToObjectSpace(big.Handle.HatAttachment.WorldPosition)
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAccessoryRules = {
+            AccessoryMode = "CustomLimit", LimitMethod = "Scale", LimitBounds = Vector3.new(0, 50, 0),
+        } } })
+        assert(big.Parent == c and big.Handle.Size.X < 2 and big.Handle.Size.X > 1, tostring(big.Handle.Size))
+        assert((c.Head.CFrame:PointToObjectSpace(big.Handle.HatAttachment.WorldPosition) - at).Magnitude < 1e-3)
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAccessoryRules = { AccessoryMode = "CustomLimit" } } })
+        assert(not big.Parent and not names.Crown.Parent and names.Jacket.Parent == c)
+        -- On an R6 rig only the classic clothing overrides apply.
+        local r6 = Players:CreateHumanoidModelFromDescriptionAsync(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R6)
+        r6.Parent = workspace
+        r6.Humanoid:AddAccessory(hat("Old", Vector3.one))
+        r6.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = {
+            AvatarAccessoryRules = { HeadAccessoryOverride = 0 },
+            AvatarClothingRules = { ClassicShirtOverride = 201 },
+        } })
+        assert(r6:FindFirstChild("Old") and r6:FindFirstChildOfClass("Shirt"))
+        -- A missing asset is recorded and its slot left empty.
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAccessoryRules = { HeadAccessoryOverride = 999 } } })
+        assert(headless.missingAssets["999"])
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
     run(
         &[
