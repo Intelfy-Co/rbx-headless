@@ -3616,8 +3616,9 @@ return function(host, env, world, heartbeat, signal)
 		local function partOf(a)
 			return host.attachmentPart(a)
 		end
-		function host.placeJoints(model)
-			if not model:IsDescendantOf(world) and not model:FindFirstAncestorWhichIsA("WorldRoot") then
+		-- With force, a model outside the world is placed too, as a new rig is.
+		function host.placeJoints(model, force)
+			if not force and not model:IsDescendantOf(world) and not model:FindFirstAncestorWhichIsA("WorldRoot") then
 				return
 			end
 			local h = model:FindFirstChildOfClass("Humanoid")
@@ -3626,7 +3627,7 @@ return function(host, env, world, heartbeat, signal)
 				return
 			elseif not (root and isPart(root)) then
 				return
-			elseif not h and not root.Anchored then
+			elseif not h and not root.Anchored and not force then
 				return
 			end
 			local edges = {}
@@ -5344,10 +5345,12 @@ return function(host, env, world, heartbeat, signal)
 	do
 		local DEFAULT_FACE = "rbxasset://textures/face.png"
 		local dressed = perInstance()
-		-- A character's height from its description's HeightScale, on top of ScaleTo.
+		-- A character's height from its description's HeightScale, on top of ScaleTo,
+		-- and from the length of legs that body part assets load.
 		local heights = perInstance()
+		host.legs = {}
 		function host.heightOf(model)
-			return heights[model] or 1
+			return (heights[model] or 1) * (host.legs[model] or 1)
 		end
 		local function assetOf(id, class)
 			local all = headless.assets or {}
@@ -5423,6 +5426,7 @@ return function(host, env, world, heartbeat, signal)
 			if not model then
 				return
 			end
+			host.loadBody(h, desc)
 			if h.RigType == Enum.HumanoidRigType.R15 then
 				scaleBody(h, desc)
 			end
@@ -5647,6 +5651,221 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end)()
+	-- Body part and animation assets, from headless.assets by ID. A body part asset
+	-- holds its R15 parts, directly or in an R15ArtistIntent or else R15Fixed folder,
+	-- and for R6 a CharacterMesh, as Roblox's packages do. Each part replaces the
+	-- rig's as ReplaceBodyPartR15 does, scaled by the body's current scales; the rig's
+	-- joints move to its rig attachments and the body is placed again from its root,
+	-- and the character stands on its lowest foot. An animation asset holds the Animate
+	-- script's StringValue for its kind (idle, walk, run, jump, fall, climb, swim or
+	-- mood) with its Animations, which replace that value's children in the
+	-- character's Animate script. A body part ID of 0 puts back the standard part,
+	-- and an animation ID of 0, or an ID already loaded, changes nothing.
+	function host.setupBody()
+		local SLOTS = {
+			Head = { "Head" },
+			Torso = { "UpperTorso", "LowerTorso" },
+			LeftArm = { "LeftUpperArm", "LeftLowerArm", "LeftHand" },
+			RightArm = { "RightUpperArm", "RightLowerArm", "RightHand" },
+			LeftLeg = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" },
+			RightLeg = { "RightUpperLeg", "RightLowerLeg", "RightFoot" },
+		}
+		local ORDER = { "Torso", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
+		local ANIMATIONS = {
+			IdleAnimation = "idle",
+			WalkAnimation = "walk",
+			RunAnimation = "run",
+			JumpAnimation = "jump",
+			FallAnimation = "fall",
+			ClimbAnimation = "climb",
+			SwimAnimation = "swim",
+			MoodAnimation = "mood",
+		}
+		local loaded = {}
+		local function fixture(id)
+			local all = headless.assets or {}
+			local found = all[id] or all[tostring(id)]
+			if typeof(found) ~= "Instance" then
+				headless.missingAssets[tostring(id)] = true
+				host.limit("missingAsset")
+				return nil
+			end
+			return found
+		end
+		local function scaleOf(h, name)
+			local function value(key)
+				local v = h:FindFirstChild(key)
+				return if v and v:IsA("NumberValue") then v.Value else 1
+			end
+			if name == "Head" then
+				return Vector3.one * value("HeadScale")
+			end
+			return V(value("BodyWidthScale"), value("BodyHeightScale"), value("BodyDepthScale"))
+		end
+		-- Constraints on the old part's attachments move to the new part's namesakes.
+		local function relink(model, old, new)
+			for _, c in model:GetDescendants() do
+				if c:IsA("Constraint") then
+					for _, key in { "Attachment0", "Attachment1" } do
+						local a = c[key]
+						if a and a.Parent == old then
+							local twin = new:FindFirstChild(a.Name)
+							if twin and twin:IsA("Attachment") and twin ~= a then
+								for _, inner in a:GetChildren() do
+									if inner:IsA("Attachment") and not twin:FindFirstChild(inner.Name) then
+										inner.Parent = twin
+									end
+								end
+								c[key] = twin
+							end
+						elseif a and a.Parent and a.Parent.Parent == old and a.Parent:IsA("Attachment") then
+							local twin = new:FindFirstChild(a.Parent.Name)
+							if twin and twin ~= a.Parent then
+								a.Parent = twin
+							end
+						end
+					end
+				end
+			end
+		end
+		-- The standard parts for a slot come from a new rig with a blank description.
+		local function standard(kind)
+			local players = world.Parent:GetService("Players")
+			return players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), kind)
+		end
+		local function loadParts(h, slot, id)
+			local model = h.Parent
+			local r6 = h.RigType == Enum.HumanoidRigType.R6
+			if id == 0 and r6 then
+				for _, old in model:GetChildren() do
+					if old:IsA("CharacterMesh") and old.BodyPart == Enum.BodyPart[slot] then
+						old:Destroy()
+					end
+				end
+				return true
+			end
+			local asset = if id == 0 then standard(h.RigType) else fixture(id)
+			if not asset then
+				return false
+			end
+			if r6 then
+				local mesh = asset:IsA("CharacterMesh") and asset or asset:FindFirstChildWhichIsA("CharacterMesh", true)
+				if not mesh then
+					return false
+				end
+				for _, old in model:GetChildren() do
+					if old:IsA("CharacterMesh") and old.BodyPart == mesh.BodyPart then
+						old:Destroy()
+					end
+				end
+				mesh:Clone().Parent = model
+				return true
+			end
+			local folder = asset:FindFirstChild("R15ArtistIntent") or asset:FindFirstChild("R15Fixed") or asset
+			local any = false
+			for _, name in SLOTS[slot] do
+				local source = if folder.Name == name and folder:IsA("BasePart") then folder else folder:FindFirstChild(name)
+				local old = model:FindFirstChild(name)
+				if not (source and source:IsA("BasePart") and old and old:IsA("BasePart")) then
+					continue
+				end
+				-- The rig's joints hold the part, not ones that came with it.
+				local new = source:Clone()
+				for _, child in new:GetChildren() do
+					if child:IsA("JointInstance") or child:IsA("Constraint") or child:IsA("NoCollisionConstraint") or child:IsA("WeldConstraint") then
+						child:Destroy()
+					end
+				end
+				local scale = scaleOf(h, name)
+				new.Size *= scale
+				for _, a in new:GetChildren() do
+					if a:IsA("Attachment") then
+						a.Position *= scale
+					end
+				end
+				new.Anchored, new.CanCollide, new.Color = false, old.CanCollide, old.Color
+				relink(model, old, new)
+				h:ReplaceBodyPartR15(Enum.BodyPartR15[name], new)
+				any = true
+			end
+			if id == 0 then
+				asset:Destroy()
+			end
+			return any
+		end
+		local function loadAnimation(model, kind, id)
+			local animate = model:FindFirstChild("Animate")
+			local asset = fixture(id)
+			if not asset then
+				return
+			end
+			local value = if asset:IsA("StringValue") and asset.Name == kind then asset else asset:FindFirstChild(kind, true)
+			if not (animate and value and value:IsA("StringValue")) then
+				return
+			end
+			local target = animate:FindFirstChild(kind)
+			if not target then
+				value:Clone().Parent = animate
+				return
+			end
+			target:ClearAllChildren()
+			for _, child in value:GetChildren() do
+				child:Clone().Parent = target
+			end
+		end
+		-- The rig's joints move to the new parts and the body is placed again on them.
+		-- The generated rig's feet are 3 studs below its root, times its scale, and
+		-- the character stands on its lowest foot.
+		local function settle(h)
+			local model = h.Parent
+			host.syncRigJoints(model)
+			host.placeJoints(model, true)
+			local root, low = model:FindFirstChild("HumanoidRootPart"), math.huge
+			for _, name in { "LeftFoot", "RightFoot" } do
+				local foot = model:FindFirstChild(name)
+				if root and foot then
+					local at = root.CFrame:PointToObjectSpace(foot.Position)
+					low = math.min(low, at.Y - foot.Size.Y / 2)
+				end
+			end
+			if root and low < 0 then
+				local others = host.heightOf(model) / (host.legs[model] or 1) * (scales[model] or 1)
+				local stood = 3 * others * (host.legs[model] or 1)
+				host.legs[model] = -low / (3 * others)
+				model:PivotTo(model:GetPivot() + up * (-low - stood))
+			end
+		end
+		-- Puts an asset's parts, or with 0 the standard ones, in a slot, and returns
+		-- whether the body changed.
+		function host.loadBodySlot(h, slot, id)
+			local model = h.Parent
+			local mine = loaded[model] or {}
+			loaded[model] = mine
+			if (mine[slot] or 0) == id or not loadParts(h, slot, id) then
+				return false
+			end
+			mine[slot] = if id == 0 then nil else id
+			if h.RigType == Enum.HumanoidRigType.R15 then
+				settle(h)
+			end
+			return true
+		end
+		function host.loadBody(h, desc)
+			local model = h.Parent
+			for _, slot in ORDER do
+				host.loadBodySlot(h, slot, desc[slot])
+			end
+			local mine = loaded[model]
+			for key, kind in ANIMATIONS do
+				local id = desc[key]
+				if id ~= 0 and mine[key] ~= id then
+					mine[key] = id
+					loadAnimation(model, kind, id)
+				end
+			end
+		end
+	end
+	host.setupBody()
 	-- Both rigs are blocks the humanoid carries. An R6 rig has Roblox's six parts and
 	-- a HipHeight of 0, its legs giving its height.
 	local function makeAvatar(_, desc, kind)
@@ -6497,8 +6716,8 @@ return function(host, env, world, heartbeat, signal)
 		host.derivedProps = derivedProps
 	end
 	-- A HumanoidDescription's body part asset IDs start at 0 and its body colors black,
-	-- as in Roblox. Applying it colors the limbs; body part assets are never loaded, so
-	-- the rig keeps its parts and the IDs stay in the applied description.
+	-- as in Roblox. Applying it colors the limbs, loads body part assets (see
+	-- host.setupBody) and keeps the IDs in the applied description.
 	do
 		local derive, expect, stored = derivedProps.derive, derivedProps.expect, derivedProps.stored
 		local entries = {}
