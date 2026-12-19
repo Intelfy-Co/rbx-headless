@@ -8287,6 +8287,61 @@ fn images_load_on_the_next_frame_unless_missing() {
 }
 
 #[test]
+fn sound_playback_regions_bound_playback_and_loops() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        headless.soundLengths = { ["rbxassetid://1"] = 10 }
+        local s = Instance.new("Sound")
+        s.SoundId, s.Parent = "rbxassetid://1", workspace
+        local function near(a, b) return math.abs(a - b) < 1e-6 end
+        -- Regions do nothing until PlaybackRegionsEnabled.
+        s.PlaybackRegion = NumberRange.new(2, 5)
+        s:Play()
+        assert(s.TimePosition == 0)
+        s:Stop()
+        -- Playback starts at the region's start and stops exactly at its end.
+        s.PlaybackRegionsEnabled = true
+        local ended = 0
+        s.Ended:Connect(function() ended += 1 end)
+        s:Play()
+        assert(s.TimePosition == 2)
+        task.wait(1)
+        assert(near(s.TimePosition, 3), s.TimePosition)
+        task.wait(2.5)
+        assert(s.TimePosition == 5 and ended == 1 and not s.Playing)
+        -- A region past the sound's end stops at TimeLength; equal ends turn it off.
+        s.PlaybackRegion = NumberRange.new(9, 20)
+        s:Play()
+        assert(s.TimePosition == 9)
+        task.wait(1.5)
+        assert(s.TimePosition == 10 and ended == 2)
+        s.PlaybackRegion = NumberRange.new(4, 4)
+        s:Play()
+        assert(s.TimePosition == 0)
+        s:Stop()
+        -- A looped sound wraps within LoopRegion, or the playback region without one.
+        s.PlaybackRegion = NumberRange.new(2, 5)
+        s.Looped = true
+        s.LoopRegion = NumberRange.new(3, 4)
+        local loops = 0
+        s.DidLoop:Connect(function(_, n) loops = n end)
+        s:Play()
+        task.wait(2.6)
+        assert(near(s.TimePosition, 3.6) and loops == 1, s.TimePosition)
+        s:Stop()
+        s.LoopRegion = NumberRange.new(1, 1)
+        s:Play()
+        task.wait(3.5)
+        assert(near(s.TimePosition, 2.5) and loops == 1, s.TimePosition)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn sounds_load_when_their_length_is_known() {
     run(
         &[

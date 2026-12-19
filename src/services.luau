@@ -1969,73 +1969,101 @@ return function(host, env, heartbeat, signal)
 	end)
 	-- Sounds play on the virtual clock once headless.soundLengths gives their length:
 	-- TimePosition advances by PlaybackSpeed, a looped sound wraps and fires DidLoop,
-	-- and any other sound stops at its end and fires Ended. Playback regions are
-	-- ignored and no audio is produced. Play starts from the TimePosition a script
-	-- last set, or 0.
-	local sounds = {}
-	local soundClock
-	local function soundFrame(dt)
-		for sound, state in sounds do
-			local length = (headless.soundLengths or {})[sound.SoundId]
-			if not sound.Parent then
-				sounds[sound] = nil
-				continue
-			elseif not sound.Playing or not length or length <= 0 then
-				continue
+	-- and any other sound stops at its end and fires Ended. No audio is produced. Play
+	-- starts from the TimePosition a script last set, or 0. With
+	-- PlaybackRegionsEnabled, PlaybackRegion (unless its ends are equal) bounds where
+	-- playback starts and stops, within 0 and TimeLength, and LoopRegion (unless its
+	-- ends are equal) where a looped sound wraps, within the playback region.
+	do
+		local sounds = {}
+		local soundClock
+		local function regions(sound, length)
+			local start, stop = 0, length
+			if sound.PlaybackRegionsEnabled then
+				local play = sound.PlaybackRegion
+				if play.Min ~= play.Max then
+					start, stop = math.clamp(play.Min, 0, length), math.clamp(play.Max, 0, length)
+				end
+				local loop = sound.LoopRegion
+				if loop.Min ~= loop.Max then
+					return start, stop, math.clamp(loop.Min, start, stop), math.clamp(loop.Max, start, stop)
+				end
 			end
-			local at = sound.TimePosition + dt * sound.PlaybackSpeed
-			if at >= length and sound.Looped then
-				at %= length
-				state.loops += 1
-				sound.TimePosition, state.at = at, at
-				sound.DidLoop:fire(sound.SoundId, state.loops)
-			elseif at >= length then
-				sound.Playing = false
-				sound.TimePosition, state.at = length, length
-				sound.Ended:fire(sound.SoundId)
-			else
-				sound.TimePosition, state.at = at, at
+			return start, stop, start, stop
+		end
+		local function soundFrame(dt)
+			for sound, state in sounds do
+				local length = (headless.soundLengths or {})[sound.SoundId]
+				if not sound.Parent then
+					sounds[sound] = nil
+					continue
+				elseif not sound.Playing or not length or length <= 0 then
+					continue
+				end
+				local _, stop, from, to = regions(sound, length)
+				local at = sound.TimePosition + dt * sound.PlaybackSpeed
+				if at >= to and sound.Looped and to > from then
+					at = from + (at - to) % (to - from)
+					state.loops += 1
+					sound.TimePosition, state.at = at, at
+					sound.DidLoop:fire(sound.SoundId, state.loops)
+				elseif at >= stop then
+					sound.Playing = false
+					sound.TimePosition, state.at = stop, stop
+					sound.Ended:fire(sound.SoundId)
+				else
+					sound.TimePosition, state.at = at, at
+				end
 			end
 		end
-	end
-	local function soundState(sound)
-		local state = sounds[sound]
-		if not state then
-			state = { loops = 0, start = sound.TimePosition }
-			sounds[sound] = state
-			soundClock = soundClock or heartbeat:Connect(soundFrame)
+		local function soundState(sound)
+			local state = sounds[sound]
+			if not state then
+				state = { loops = 0, start = sound.TimePosition }
+				sounds[sound] = state
+				soundClock = soundClock or heartbeat:Connect(soundFrame)
+			end
+			return state
 		end
-		return state
-	end
-	method("Sound", "Play", function(s)
-		local state = soundState(s)
-		-- A TimePosition playback did not write is one a script set.
-		if state.at == nil or s.TimePosition ~= state.at then
-			state.start = s.TimePosition
-		end
-		s.TimePosition, state.at = state.start, state.start
-		s.Playing = true
-		s.Played:fire(s.SoundId)
-	end)
-	method("Sound", "Stop", function(s)
-		local state = soundState(s)
-		s.Playing = false
-		s.TimePosition, state.at, state.start, state.loops = 0, 0, 0, 0
-		s.Stopped:fire(s.SoundId)
-	end)
-	method("Sound", "Pause", function(s)
-		if s.Playing then
-			s.Playing = false
-			s.Paused:fire(s.SoundId)
-		end
-	end)
-	method("Sound", "Resume", function(s)
-		soundState(s)
-		if not s.Playing then
+		method("Sound", "Play", function(s)
+			local state = soundState(s)
+			-- A TimePosition playback did not write is one a script set.
+			if state.at == nil or s.TimePosition ~= state.at then
+				state.start = s.TimePosition
+			end
+			-- A start outside the playback region starts at the region's start.
+			local length = (headless.soundLengths or {})[s.SoundId]
+			local begin = state.start
+			if length and length > 0 then
+				local from, stop = regions(s, length)
+				if begin < from or begin >= stop then
+					begin = from
+				end
+			end
+			s.TimePosition, state.at = begin, begin
 			s.Playing = true
-			s.Resumed:fire(s.SoundId)
-		end
-	end)
+			s.Played:fire(s.SoundId)
+		end)
+		method("Sound", "Stop", function(s)
+			local state = soundState(s)
+			s.Playing = false
+			s.TimePosition, state.at, state.start, state.loops = 0, 0, 0, 0
+			s.Stopped:fire(s.SoundId)
+		end)
+		method("Sound", "Pause", function(s)
+			if s.Playing then
+				s.Playing = false
+				s.Paused:fire(s.SoundId)
+			end
+		end)
+		method("Sound", "Resume", function(s)
+			soundState(s)
+			if not s.Playing then
+				s.Playing = true
+				s.Resumed:fire(s.SoundId)
+			end
+		end)
+	end
 	-- Server details come from headless.server: PrivateServerOwnerId (0 by default),
 	-- and, on the server only, ServerRegion ("", as in Studio) and MatchmakingType
 	-- (Default). Clients see an empty region and the Default matchmaking type, as in
