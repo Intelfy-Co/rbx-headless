@@ -1778,9 +1778,6 @@ return function(host, env, heartbeat, signal)
 	method("ReplicatedFirst", "RemoveDefaultLoadingScreen", function(self)
 		self:SetAttribute("LoadingScreenRemoved", true)
 	end)
-	method("GuiService", "GetGuiInset", function()
-		return Vector2.zero, Vector2.zero
-	end)
 	-- Core UI menus, kept per GuiService, so each client has its own. The inspect
 	-- menu opens only while enabled, and headless.inspectMenu(player) returns what
 	-- it shows on that player's client: {userId} or {description, name}, or nil.
@@ -1918,7 +1915,51 @@ return function(host, env, heartbeat, signal)
 		MouseIconEnabled = true,
 		PreferredInput = Enum.PreferredInput.KeyboardAndMouse,
 	}
+	-- Screen areas, in pixels from the screen's top-left corner, from headless.guiInsets:
+	-- Topbar, the top bar's height (58), Controls, the width the Roblox buttons take at
+	-- its left (164, from Roblox's GetInsetArea example), and Device, a Rect of the
+	-- device's cutout insets (none). GUI positions count from the CoreUISafeInsets
+	-- corner, below the top bar, as AbsolutePosition and InputObject.Position do.
+	do
+		local function areas()
+			local view = headless.viewport or Vector2.new(1280, 720)
+			local insets = headless.guiInsets or {}
+			local topbar, controls = insets.Topbar or 58, insets.Controls or 164
+			local device = insets.Device or Rect.new(0, 0, 0, 0)
+			local left, top = device.Min.X, device.Min.Y
+			local right, bottom = view.X - device.Max.X, view.Y - device.Max.Y
+			local A = Enum.ScreenInsets
+			return {
+				[A.None] = Rect.new(0, 0, view.X, view.Y),
+				[A.DeviceSafeInsets] = Rect.new(left, top, right, bottom),
+				[A.CoreUISafeInsets] = Rect.new(left, top + topbar, right, bottom),
+				[A.TopbarSafeInsets] = Rect.new(left + controls, top, right, top + topbar),
+			}
+		end
+		function host.insetArea(which)
+			local all = areas()
+			local origin = all[Enum.ScreenInsets.CoreUISafeInsets].Min
+			local area = all[which]
+			return Rect.new(area.Min - origin, area.Max - origin)
+		end
+		function host.guiInset()
+			local all = areas()
+			local core, full = all[Enum.ScreenInsets.CoreUISafeInsets], all[Enum.ScreenInsets.None]
+			return core.Min - full.Min, full.Max - core.Max
+		end
+		method("GuiService", "GetInsetArea", function(_, which)
+			return host.insetArea(enumArg(which, Enum.ScreenInsets, 1, "ScreenInsets"))
+		end)
+		method("GuiService", "GetGuiInset", function()
+			return host.guiInset()
+		end)
+		host.screenAreas = areas
+	end
 	local function layout(obj, size)
+		if obj:IsA("ScreenGui") then
+			local area = host.insetArea(obj.ScreenInsets)
+			return if size then area.Max - area.Min else area.Min
+		end
 		if obj:IsA("LayerCollector") then
 			return if size then headless.viewport or Vector2.new(1280, 720) else Vector2.zero
 		end
@@ -1941,6 +1982,20 @@ return function(host, env, heartbeat, signal)
 	function host.deviceWrite(o, k, v)
 		if k == "PredictionMode" then
 			error("Unable to assign property PredictionMode. Use RunService:SetPredictionMode", 0)
+		end
+		-- IgnoreGuiInset is whether ScreenInsets leaves the core UI safe area. Setting it
+		-- false restores that area; true leaves it for the device safe area.
+		if k == "IgnoreGuiInset" and o.ClassName == "ScreenGui" then
+			if type(v) ~= "boolean" then
+				error(`Unable to assign property IgnoreGuiInset. bool expected, got {typeof(v)}`, 0)
+			end
+			local A = Enum.ScreenInsets
+			if not v then
+				o.ScreenInsets = A.CoreUISafeInsets
+			elseif o.ScreenInsets == A.CoreUISafeInsets then
+				o.ScreenInsets = A.DeviceSafeInsets
+			end
+			return true
 		end
 		if k == "AssemblyAngularVelocity" and o:IsA("BasePart") then
 			assert(typeof(v) == "Vector3", "Expected angular velocity")
@@ -1971,6 +2026,12 @@ return function(host, env, heartbeat, signal)
 		end
 		if k == "PredictionMode" then
 			return host.predictionMode(obj)
+		end
+		if k == "IgnoreGuiInset" and obj.ClassName == "ScreenGui" then
+			return obj.ScreenInsets ~= Enum.ScreenInsets.CoreUISafeInsets
+		end
+		if k == "TopbarInset" and obj.ClassName == "GuiService" then
+			return host.screenAreas()[Enum.ScreenInsets.TopbarSafeInsets]
 		end
 		if (k == "Neutral" or k == "TeamColor") and obj.ClassName == "Player" then
 			local ok, v = pcall(host.rawGet, obj, k)
@@ -2064,8 +2125,9 @@ return function(host, env, heartbeat, signal)
 	method("UserInputService", "GetLastInputType", function()
 		return Enum.UserInputType.Keyboard
 	end)
+	-- Screen coordinates, above the inset that mouse input positions are below.
 	method("UserInputService", "GetMouseLocation", function()
-		return headless.mouseLocation or Vector2.zero
+		return (headless.mouseLocation or Vector2.zero) + host.guiInset()
 	end)
 	local function product(_, id, kind)
 		local products = headless.products or {}
@@ -6041,9 +6103,17 @@ return function(host, env, heartbeat, signal)
 		local d = cam.CFrame:VectorToWorldSpace(Vector3.new(x - v.X / 2, v.Y / 2 - y, -f)).Unit
 		return Ray.new(cam.CFrame.Position + d * (depth or 0), d)
 	end
+	-- Screen points count from below the top bar; viewport points from the screen's corner.
 	method("Camera", "WorldToViewportPoint", project)
-	method("Camera", "WorldToScreenPoint", project)
-	method("Camera", "ScreenPointToRay", unproject)
+	method("Camera", "WorldToScreenPoint", function(cam, point)
+		local at, visible = project(cam, point)
+		local inset = host.guiInset()
+		return at - Vector3.new(inset.X, inset.Y, 0), visible
+	end)
+	method("Camera", "ScreenPointToRay", function(cam, x, y, depth)
+		local inset = host.guiInset()
+		return unproject(cam, x + inset.X, y + inset.Y, depth)
+	end)
 	method("Camera", "ViewportPointToRay", unproject)
 	-- SetRoll works on a Scriptable camera and is lost when CameraType changes.
 	local rolls = {}

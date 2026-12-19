@@ -5279,6 +5279,86 @@ fn mouse_input_reaches_gui_buttons_under_the_mouse() {
 }
 
 #[test]
+fn gui_insets_place_screen_guis_below_the_top_bar() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local gs = game:GetService("GuiService")
+        local A = Enum.ScreenInsets
+        local top, bottom = gs:GetGuiInset()
+        assert(top == Vector2.new(0, 58) and bottom == Vector2.zero, tostring(top))
+        assert(gs:GetInsetArea(A.CoreUISafeInsets) == Rect.new(0, 0, 1280, 662))
+        assert(gs:GetInsetArea(A.None) == Rect.new(0, -58, 1280, 662))
+        assert(gs:GetInsetArea(A.DeviceSafeInsets) == Rect.new(0, -58, 1280, 662))
+        assert(gs:GetInsetArea("TopbarSafeInsets") == Rect.new(164, -58, 1280, 0))
+        assert(gs.TopbarInset == Rect.new(164, 0, 1280, 58))
+        assert(not pcall(gs.GetInsetArea, gs) and not pcall(gs.GetInsetArea, gs, Enum.KeyCode.A))
+        -- Roblox's example phone: cutouts at the sides and bottom.
+        headless.viewport = Vector2.new(851, 392)
+        headless.guiInsets = { Device = Rect.new(59, 0, 59, 21) }
+        assert(gs:GetInsetArea(A.None) == Rect.new(-59, -58, 792, 334))
+        assert(gs:GetInsetArea(A.DeviceSafeInsets) == Rect.new(0, -58, 733, 313))
+        assert(gs:GetInsetArea(A.CoreUISafeInsets) == Rect.new(0, 0, 733, 313))
+        assert(gs:GetInsetArea(A.TopbarSafeInsets) == Rect.new(164, -58, 733, 0))
+        top, bottom = gs:GetGuiInset()
+        assert(top == Vector2.new(59, 58) and bottom == Vector2.new(59, 21))
+        headless.viewport, headless.guiInsets = nil, { Topbar = 36, Controls = 100 }
+        assert(gs.TopbarInset == Rect.new(100, 0, 1280, 36))
+        headless.guiInsets = nil
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, [=[
+        	local gui = Instance.new("ScreenGui")
+        	assert(gui.ScreenInsets == Enum.ScreenInsets.CoreUISafeInsets and not gui.IgnoreGuiInset)
+        	local hud = Instance.new("Frame")
+        	hud.Name, hud.Size, hud.Parent = "Hud", UDim2.fromScale(1, 0.5), gui
+        	gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+        	assert(gui.AbsolutePosition == Vector2.zero and gui.AbsoluteSize == Vector2.new(1280, 662))
+        	assert(hud.AbsolutePosition == Vector2.zero and hud.AbsoluteSize == Vector2.new(1280, 331))
+        	gui.IgnoreGuiInset = true
+        	assert(gui.ScreenInsets == Enum.ScreenInsets.DeviceSafeInsets)
+        	assert(hud.AbsolutePosition == Vector2.new(0, -58) and hud.AbsoluteSize == Vector2.new(1280, 360))
+        	gui.ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets
+        	assert(hud.AbsolutePosition == Vector2.new(164, -58) and hud.AbsoluteSize == Vector2.new(1116, 29))
+        	assert(gui.IgnoreGuiInset)
+        	gui.IgnoreGuiInset = true
+        	assert(gui.ScreenInsets == Enum.ScreenInsets.TopbarSafeInsets)
+        	local changed = 0
+        	gui:GetPropertyChangedSignal("IgnoreGuiInset"):Connect(function() changed += 1 end)
+        	gui.IgnoreGuiInset = false
+        	assert(gui.ScreenInsets == Enum.ScreenInsets.CoreUISafeInsets and not gui.IgnoreGuiInset)
+        	assert(not pcall(function() gui.IgnoreGuiInset = 1 end))
+        	task.wait()
+        	assert(changed == 1)
+        	gui.ScreenInsets = Enum.ScreenInsets.None
+        	local names = {}
+        	for _, o in game.Players.LocalPlayer.PlayerGui:GetGuiObjectsAtPosition(5, -50) do
+        		table.insert(names, o.Name)
+        	end
+        	return names[1] == "Hud"
+        ]=]))
+        -- Input positions count from below the top bar; GetMouseLocation from the screen's corner.
+        headless.moveMouse(p, Vector2.new(100, 20))
+        assert(headless.client(p, [=[
+        	local input = game:GetService("UserInputService")
+        	assert(input:GetMouseLocation() == Vector2.new(100, 78))
+        	local cam = workspace.CurrentCamera
+        	local point = cam.CFrame * Vector3.new(0, 0, -10)
+        	local screen, viewport = cam:WorldToScreenPoint(point), cam:WorldToViewportPoint(point)
+        	assert(viewport.X == 640 and viewport.Y == 360 and screen.X == 640 and screen.Y == 302)
+        	local a, b = cam:ScreenPointToRay(640, 302), cam:ViewportPointToRay(640, 360)
+        	return (a.Direction - b.Direction).Magnitude < 1e-6
+        ]=]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn touch_taps_and_gestures_reach_touch_enabled_clients() {
     run(
         &[
