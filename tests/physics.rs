@@ -471,6 +471,79 @@ fn hinges_sliders_ropes_rods_and_springs_join_bodies() {
     );
 }
 #[test]
+fn movers_push_drive_and_align_bodies() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(at,size,anchored)
+  local q=Instance.new("Part") q.Anchored=anchored==true q.Size=size or V(2,2,2) q.Position=at q.Parent=workspace
+  return q
+ end
+ local function mover(class,p,props)
+  local a=p:FindFirstChildOfClass("Attachment") or Instance.new("Attachment",p)
+  local c=Instance.new(class) c.Attachment0=a
+  for k,v in props do c[k]=v end
+  c.Parent=p
+  return c
+ end
+ local function near(a,b,d) return math.abs(a-b)<(d or 0.01) end
+ local OneP,OneO=Enum.PositionAlignmentMode.OneAttachment,Enum.OrientationAlignmentMode.OneAttachment
+ local World=Enum.ActuatorRelativeTo.World
+ -- Held in place by a rigid AlignPosition, for the spinning movers.
+ local function held(at)
+  local p=part(at)
+  mover("AlignPosition",p,{Mode=OneP,Position=at,RigidityEnabled=true})
+  return p
+ end
+
+ -- A VectorForce at the center of mass carries the weight; one too weak does not.
+ local float=part(V(0,10,0))
+ local lift=mover("VectorForce",float,{RelativeTo=World,ApplyAtCenterOfMass=true,Force=V(0,float.AssemblyMass*workspace.Gravity,0)})
+ assert(lift.Active)
+ -- A Torque spins a held cube by its inertia, m(a^2+b^2)/12.
+ local spun=held(V(10,10,0))
+ mover("Torque",spun,{RelativeTo=World,Torque=V(0,50,0)})
+ -- LinearVelocity holds its velocity against gravity, unless its force is too small.
+ local runner=part(V(20,10,0))
+ mover("LinearVelocity",runner,{VectorVelocity=V(5,0,0),ForceLimitsEnabled=false})
+ local weak=part(V(30,10,0))
+ mover("LinearVelocity",weak,{VectorVelocity=V(0,0,0),MaxForce=1})
+ -- In Line mode only the line's axis is driven.
+ local rail=part(V(40,10,0))
+ mover("LinearVelocity",rail,{VelocityConstraintMode=Enum.VelocityConstraintMode.Line,LineDirection=V(0,0,1),LineVelocity=3,ForceLimitsEnabled=false})
+ -- AngularVelocity turns a held part at its rate.
+ local wheel=held(V(50,10,0))
+ mover("AngularVelocity",wheel,{AngularVelocity=V(0,2,0),MaxTorque=math.huge})
+ -- AlignPosition reaches its target, no faster than MaxVelocity.
+ local seek=part(V(60,10,0))
+ mover("AlignPosition",seek,{Mode=OneP,Position=V(60,20,5),MaxForce=math.huge,Responsiveness=20})
+ local slow=part(V(70,10,0))
+ mover("AlignPosition",slow,{Mode=OneP,Position=V(70,30,0),MaxForce=math.huge,MaxVelocity=2,Responsiveness=20})
+ -- AlignOrientation turns a held part to its CFrame, or to Attachment1's.
+ local turn=held(V(80,10,0))
+ mover("AlignOrientation",turn,{Mode=OneO,CFrame=CFrame.Angles(0,math.rad(90),0),MaxTorque=math.huge,Responsiveness=20})
+ local follow=held(V(90,10,0))
+ local guide=part(V(90,20,0),nil,true) guide.CFrame=CFrame.new(90,20,0)*CFrame.Angles(math.rad(30),0,0)
+ local both=mover("AlignOrientation",follow,{MaxTorque=math.huge,Responsiveness=20})
+ assert(not both.Active)
+ both.Attachment1=Instance.new("Attachment",guide)
+ assert(both.Active)
+
+ task.wait(1)
+ assert(near(float.Position.Y,10) and float.AssemblyLinearVelocity.Magnitude<0.01, tostring(float.Position))
+ assert(near(spun.AssemblyAngularVelocity.Y,50/(spun.AssemblyMass*8/12),0.05), tostring(spun.AssemblyAngularVelocity))
+ assert(near(runner.AssemblyLinearVelocity.X,5) and near(runner.Position.Y,10) and near(runner.Position.X,25,0.1), tostring(runner.Position))
+ assert(weak.Position.Y<5)
+ assert(near(rail.AssemblyLinearVelocity.Z,3) and rail.Position.Y<5 and near(rail.Position.Z,3,0.1), tostring(rail.Position))
+ assert(near(wheel.AssemblyAngularVelocity.Y,2) and near(wheel.Orientation.Y,math.deg(2),1), tostring(wheel.Orientation))
+ assert((seek.Position-V(60,20,5)).Magnitude<0.01, tostring(seek.Position))
+ assert(slow.Position.Y>11.5 and slow.Position.Y<12.5, tostring(slow.Position))
+ assert(near(turn.Orientation.Y,90,0.1) and near(turn.Position.Y,10), tostring(turn.Orientation))
+ assert(follow.CFrame.Rotation:FuzzyEq(guide.CFrame.Rotation,1e-3), tostring(follow.Orientation))
+ "#,
+    );
+}
+#[test]
 fn weld_constraints_are_active_in_the_world() {
     test(
         r#"

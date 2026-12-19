@@ -3508,12 +3508,180 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return spec
 		end
+		-- Movers act on Attachment0's body. VectorForce and Torque push it each frame;
+		-- the others are joints to the ground whose target frame follows each frame,
+		-- with velocity motors: at the set velocity for LinearVelocity and
+		-- AngularVelocity, and toward the target for AlignPosition and AlignOrientation,
+		-- which lock their axes instead with RigidityEnabled. Force limits apply on each
+		-- axis of the mover's frame; AlignType and reaction forces are not simulated.
+		local MOVERS = {
+			VectorForce = "force",
+			Torque = "force",
+			LinearVelocity = "mover",
+			AngularVelocity = "mover",
+			AlignPosition = "mover",
+			AlignOrientation = "mover",
+		}
+		local HUGE = 3e38
+		local function relative(c)
+			local to = c.RelativeTo
+			if to == Enum.ActuatorRelativeTo.Attachment0 then
+				return c.Attachment0.WorldCFrame.Rotation
+			elseif to == Enum.ActuatorRelativeTo.Attachment1 then
+				return c.Attachment1.WorldCFrame.Rotation
+			end
+			return CFrame.identity
+		end
+		local function basis(x, y)
+			x = x.Unit
+			y = (y - x * y:Dot(x))
+			y = if y.Magnitude > 1e-6 then y.Unit else (if math.abs(x.Y) < 0.9 then up else Vector3.xAxis):Cross(x).Unit
+			return CFrame.fromMatrix(zero, x, y)
+		end
+		-- The mover's target frame in the world.
+		local function target(c)
+			local a0 = c.Attachment0
+			local class = c.ClassName
+			if class == "AlignPosition" then
+				return CFrame.new(if c.Mode == Enum.PositionAlignmentMode.OneAttachment then c.Position else c.Attachment1.WorldPosition)
+			elseif class == "AlignOrientation" then
+				local goal = if c.Mode == Enum.OrientationAlignmentMode.OneAttachment then c.CFrame else c.Attachment1.WorldCFrame
+				return CFrame.new(a0.WorldPosition) * goal.Rotation
+			end
+			local frame = relative(c)
+			if class == "LinearVelocity" then
+				local mode = c.VelocityConstraintMode
+				if mode == Enum.VelocityConstraintMode.Line then
+					frame *= basis(c.LineDirection, up)
+				elseif mode == Enum.VelocityConstraintMode.Plane then
+					frame *= basis(c.PrimaryTangentAxis, c.SecondaryTangentAxis)
+				end
+			end
+			return CFrame.new(a0.WorldPosition) * frame
+		end
+		local function moverSpec(c)
+			local class = c.ClassName
+			local motors = {}
+			local function motor(axis, t)
+				t.axis = axis
+				table.insert(motors, t)
+			end
+			if class == "LinearVelocity" then
+				local mode, limit = c.VelocityConstraintMode, c.ForceLimitsEnabled
+				local perAxis = limit and c.ForceLimitMode == Enum.ForceLimitMode.PerAxis
+				local function max(i)
+					if not limit then
+						return HUGE
+					elseif perAxis and mode == Enum.VelocityConstraintMode.Vector then
+						return ({ c.MaxAxesForce.X, c.MaxAxesForce.Y, c.MaxAxesForce.Z })[i + 1]
+					elseif perAxis and mode == Enum.VelocityConstraintMode.Plane then
+						return ({ c.MaxPlanarAxesForce.X, c.MaxPlanarAxesForce.Y })[i + 1]
+					end
+					return c.MaxForce
+				end
+				local v = if mode == Enum.VelocityConstraintMode.Vector
+					then { c.VectorVelocity.X, c.VectorVelocity.Y, c.VectorVelocity.Z }
+					elseif mode == Enum.VelocityConstraintMode.Line then { c.LineVelocity }
+					else { c.PlaneVelocity.X, c.PlaneVelocity.Y }
+				for i, speed in v do
+					motor(i - 1, { vel = speed, damping = 1e6, max = math.min(max(i - 1), HUGE) })
+				end
+				return { motors = motors }
+			elseif class == "AngularVelocity" then
+				local w = c.AngularVelocity
+				for i, speed in { w.X, w.Y, w.Z } do
+					motor(i + 2, { vel = speed, damping = 1e6, max = math.min(c.MaxTorque, HUGE) })
+				end
+				return { motors = motors }
+			end
+			local linear = class == "AlignPosition"
+			local first = if linear then 0 elseif c.PrimaryAxisOnly then 4 else 3
+			if c.RigidityEnabled then
+				local locked = 0
+				for axis = first, if linear then 2 else 5 do
+					locked += 2 ^ axis
+				end
+				return { locked = locked }
+			end
+			-- Velocity motors, steered each frame toward the target.
+			for axis = first, if linear then 2 else 5 do
+				motor(axis, { damping = 1e6, max = 0 })
+			end
+			return { motors = motors }
+		end
+		-- An align mover's motors chase the target at the error times Responsiveness,
+		-- at most MaxVelocity or MaxAngularVelocity.
+		local function steer(j, goal)
+			local c = j.c
+			if c.RigidityEnabled then
+				return
+			end
+			local r = c.Responsiveness
+			if c.ClassName == "AlignPosition" then
+				local at = if c.ApplyAtCenterOfMass then c.Attachment0.Parent.AssemblyCenterOfMass else c.Attachment0.WorldPosition
+				local v = (goal.Position - at) * r
+				if v.Magnitude > c.MaxVelocity then
+					v = v.Unit * c.MaxVelocity
+				end
+				local max = { c.MaxForce, c.MaxForce, c.MaxForce }
+				if c.ForceLimitMode == Enum.ForceLimitMode.PerAxis then
+					max = { c.MaxAxesForce.X, c.MaxAxesForce.Y, c.MaxAxesForce.Z }
+				end
+				for i, speed in { v.X, v.Y, v.Z } do
+					D.motor(j.key, i - 1, speed, math.min(max[i], HUGE))
+				end
+				return
+			end
+			local now = c.Attachment0.WorldCFrame.Rotation
+			local w
+			if c.PrimaryAxisOnly then
+				local x, want = now.RightVector, goal.RightVector
+				local turn = x:Cross(want)
+				local angle = math.atan2(turn.Magnitude, x:Dot(want))
+				w = if turn.Magnitude > 1e-9 then turn.Unit * angle else zero
+			else
+				local axis, angle = (goal.Rotation * now:Inverse()):ToAxisAngle()
+				w = axis * angle
+			end
+			w *= r
+			if w.Magnitude > c.MaxAngularVelocity then
+				w = w.Unit * c.MaxAngularVelocity
+			end
+			local l = goal.Rotation:VectorToObjectSpace(w)
+			for i, speed in { l.X, l.Y, l.Z } do
+				if i > 1 or not c.PrimaryAxisOnly then
+					D.motor(j.key, i + 2, speed, math.min(c.MaxTorque, HUGE))
+				end
+			end
+		end
 		local function rejoin()
 			rejoining = false
 			for _, j in joints do
-				D.joint(j.key)
+				if j.key then
+					D.joint(j.key)
+				end
 			end
 			joints = {}
+			for _, c in world:GetDescendants() do
+				local role = MOVERS[c.ClassName]
+				local body = role and host.constraintActive(c) and bodyOf[c.Attachment0.Parent]
+				if body and role == "force" then
+					table.insert(joints, { c = c, body = body, kind = "force" })
+				elseif body then
+					local key = newKey()
+					local goal = target(c)
+					local at = c.Attachment0.WorldCFrame
+					if c.ClassName == "AlignPosition" and c.ApplyAtCenterOfMass then
+						at = CFrame.new(body.parts[1].CFrame * body.com)
+					end
+					local own = body.parts[1].CFrame:ToObjectSpace(at)
+					if c.ClassName ~= "AlignOrientation" then
+						own = CFrame.new(own.Position) * body.parts[1].CFrame.Rotation:ToObjectSpace(goal.Rotation)
+					end
+					D.joint(key, 0, goal, body.key, own, "generic", moverSpec(c))
+					table.insert(joints, { c = c, body = body, kind = "mover", key = key })
+				end
+			end
 			for _, c in world:GetDescendants() do
 				local kind = KINDS[c.ClassName]
 				if kind and host.constraintActive(c) then
@@ -3535,11 +3703,27 @@ return function(host, env, world, heartbeat, signal)
 		local function actuate()
 			for _, j in joints do
 				local c = j.c
-				if j.kind ~= "hinge" and j.kind ~= "prismatic" then
+				if j.kind == "force" then
+					local frame = relative(c)
+					if c.ClassName == "VectorForce" then
+						local at = if c.ApplyAtCenterOfMass then nil else c.Attachment0.WorldPosition
+						D.force(j.body.key, frame:VectorToWorldSpace(c.Force), zero, at)
+					else
+						D.force(j.body.key, zero, frame:VectorToWorldSpace(c.Torque))
+					end
+					continue
+				elseif j.kind == "mover" then
+					local goal = target(c)
+					D.frame(j.key, goal)
+					if c.ClassName == "AlignPosition" or c.ClassName == "AlignOrientation" then
+						steer(j, goal)
+					end
+					continue
+				elseif j.kind ~= "hinge" and j.kind ~= "prismatic" then
 					continue
 				end
 				local hinge = j.kind == "hinge"
-				local axis = if hinge then "angular" else "linear"
+				local axis = if hinge then 3 else 0
 				local act = c.ActuatorType
 				if act == Enum.ActuatorType.Motor then
 					if hinge then
@@ -3694,7 +3878,7 @@ return function(host, env, world, heartbeat, signal)
 			Massless = true,
 		}
 		host.watchChanges(function(o, key)
-			if KINDS[o.ClassName] or o.ClassName == "Attachment" then
+			if KINDS[o.ClassName] or MOVERS[o.ClassName] or o.ClassName == "Attachment" then
 				rejoining = true
 				wake()
 			end
@@ -5113,14 +5297,29 @@ return function(host, env, world, heartbeat, signal)
 		-- parts are in the same WorldRoot. The current readings measure the attachments'
 		-- world frames: a hinge's angle turns Attachment1's Y axis from Attachment0's about
 		-- Attachment0's X axis, in degrees, and a slider's position runs along that X axis.
+		-- Movers that act on one part need Attachment1 only to express their values in it,
+		-- or to follow it in a TwoAttachment mode.
+		local SINGLE = { VectorForce = true, Torque = true, LinearVelocity = true, AngularVelocity = true }
+		local function needsSecond(c)
+			if SINGLE[c.ClassName] then
+				return c.RelativeTo == Enum.ActuatorRelativeTo.Attachment1
+			elseif c.ClassName == "AlignPosition" then
+				return c.Mode == Enum.PositionAlignmentMode.TwoAttachment
+			elseif c.ClassName == "AlignOrientation" then
+				return c.Mode == Enum.OrientationAlignmentMode.TwoAttachment
+			end
+			return true
+		end
 		local function attached(c)
-			local a, b = c.Attachment0, c.Attachment1
 			local root = rootOf(c)
-			if not (c.Enabled and root and a and b) then
+			if not (c.Enabled and root) then
 				return false
 			end
-			local pa, pb = a.Parent, b.Parent
-			return pa ~= nil and pb ~= nil and isPart(pa) and isPart(pb) and rootOf(pa) == root and rootOf(pb) == root
+			local function on(a)
+				local p = a and a.Parent
+				return p ~= nil and isPart(p) and rootOf(p) == root
+			end
+			return on(c.Attachment0) and (not needsSecond(c) or on(c.Attachment1))
 		end
 		host.constraintActive = attached
 		local function frames(c)

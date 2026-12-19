@@ -75,6 +75,14 @@ struct Dynamics {
     // A fixed body at the origin that holds the grounded end of a constraint.
     ground: Option<RigidBodyHandle>,
 }
+const AXES: [JointAxis; 6] = [
+    JointAxis::LinX,
+    JointAxis::LinY,
+    JointAxis::LinZ,
+    JointAxis::AngX,
+    JointAxis::AngY,
+    JointAxis::AngZ,
+];
 // The degree of freedom a constraint's actuator drives.
 fn axis_of(name: &str) -> JointAxis {
     match name {
@@ -89,6 +97,10 @@ fn joint_of(kind: &str, a: Pose, b: Pose, spec: &Table) -> Result<GenericJoint> 
         "hinge" => GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES),
         "prismatic" => GenericJointBuilder::new(JointAxesMask::LOCKED_PRISMATIC_AXES),
         "ball" => GenericJointBuilder::new(JointAxesMask::LIN_AXES),
+        // A mover: the axes it locks by mask, and motors on the axes it drives.
+        "generic" => GenericJointBuilder::new(JointAxesMask::from_bits_truncate(
+            spec.get::<Option<u8>>("locked")?.unwrap_or(0),
+        )),
         "rope" | "rod" | "spring" => GenericJointBuilder::new(JointAxesMask::empty())
             .coupled_axes(JointAxesMask::LIN_AXES)
             .limits(
@@ -108,6 +120,24 @@ fn joint_of(kind: &str, a: Pose, b: Pose, spec: &Table) -> Result<GenericJoint> 
     if let Some([lo, hi]) = spec.get::<Option<[f32; 2]>>("limits")? {
         let axis = axis_of(&spec.get::<String>("axis")?);
         joint.set_limits(axis, [lo.min(hi), hi.max(lo)]);
+    }
+    if let Some(motors) = spec.get::<Option<Table>>("motors")? {
+        for m in motors.sequence_values::<Table>() {
+            let m = m?;
+            let axis = AXES[m.get::<usize>("axis")?.min(5)];
+            joint.set_motor_model(axis, MotorModel::AccelerationBased);
+            joint.set_motor(
+                axis,
+                m.get::<Option<f32>>("pos")?.unwrap_or(0.),
+                m.get::<Option<f32>>("vel")?.unwrap_or(0.),
+                m.get::<Option<f32>>("stiffness")?.unwrap_or(0.).max(0.),
+                m.get::<Option<f32>>("damping")?.unwrap_or(0.).max(0.),
+            );
+            joint.set_motor_max_force(
+                axis,
+                m.get::<Option<f32>>("max")?.unwrap_or(f32::MAX).max(0.),
+            );
+        }
     }
     if kind == "spring" {
         let stiffness = spec.get::<Option<f32>>("stiffness")?.unwrap_or(0.).max(0.);
@@ -257,19 +287,60 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
-    // motor(key, axis, velocity, maxForce) drives a joint's free axis toward a velocity
-    // with at most maxForce (a torque for "angular").
+    // frame(key, cf) moves the first frame of a joint, for a mover's moving target.
+    let s = d.clone();
+    api.set(
+        "frame",
+        lua.create_function(move |_, (key, cf): (u32, Ref<CFrame>)| {
+            let mut d = s.borrow_mut();
+            let pose = pose_of(&cf);
+            if let Some(h) = d.joints.get(&key).copied()
+                && pose.is_finite()
+                && let Some(j) = d.world.impulse_joints.get_mut(h, true)
+            {
+                j.data.set_local_frame1(pose);
+            }
+            Ok(())
+        })?,
+    )?;
+    // force(key, force, torque, at) pushes a body through the next step, at a world
+    // point or its center of mass.
+    let s = d.clone();
+    api.set(
+        "force",
+        lua.create_function(
+            move |_,
+                  (key, force, torque, at): (
+                u32,
+                Ref<Vector3>,
+                Ref<Vector3>,
+                Option<Ref<Vector3>>,
+            )| {
+                let mut d = s.borrow_mut();
+                let b = d.body(key)?;
+                match at {
+                    Some(at) => b.add_force_at_point(vec(&force), vec(&at), true),
+                    None => b.add_force(vec(&force), true),
+                }
+                b.add_torque(vec(&torque), true);
+                Ok(())
+            },
+        )?,
+    )?;
+    // motor(key, axis, velocity, maxForce) drives a joint's axis, 0 to 2 linear and 3
+    // to 5 angular in its first frame, toward a velocity with at most maxForce (a
+    // torque for an angular axis).
     let s = d.clone();
     api.set(
         "motor",
         lua.create_function(
-            move |_, (key, axis, velocity, max): (u32, String, f32, f32)| {
+            move |_, (key, axis, velocity, max): (u32, usize, f32, f32)| {
                 let mut d = s.borrow_mut();
                 let Some(h) = d.joints.get(&key).copied() else {
                     return Ok(());
                 };
                 if let Some(j) = d.world.impulse_joints.get_mut(h, true) {
-                    let axis = axis_of(&axis);
+                    let axis = AXES[axis.min(5)];
                     j.data.set_motor_model(axis, MotorModel::ForceBased);
                     j.data.set_motor(axis, 0., velocity, 0., 1e9);
                     j.data.set_motor_max_force(axis, max.max(0.));
@@ -354,6 +425,14 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             d.world.integration_parameters.dt = dt / n as f32;
             for _ in 0..n {
                 d.world.step();
+            }
+            // Forces last one frame.
+            let handles: Vec<_> = d.bodies.values().copied().collect();
+            for h in handles {
+                if let Some(b) = d.world.bodies.get_mut(h) {
+                    b.reset_forces(false);
+                    b.reset_torques(false);
+                }
             }
             let out = lua.create_table()?;
             let mut i = 0;
