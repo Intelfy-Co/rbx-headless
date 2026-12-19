@@ -6192,6 +6192,94 @@ fn gamepads_navigate_gui_selection_within_groups() {
 }
 
 #[test]
+fn text_objects_report_rendered_text_bounds_and_fonts() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local V2 = Vector2.new
+        -- Values from Roblox Studio for labels that are not rendered.
+        local label = Instance.new("TextLabel")
+        label.Text = "Hello <b>there</b>"
+        assert(label.ContentText == "Hello <b>there</b>" and label.LocalizedText == label.Text)
+        assert(label.Font == Enum.Font.Legacy and label.OpenTypeFeaturesError == "")
+        assert(label.TextBounds == V2(0, 0) and label.TextFits == false)
+        label.RichText = true
+        assert(label.ContentText == "Hello there" and label.LocalizedText == "Hello <b>there</b>")
+        label.Text = 'a &lt; b &amp; c<br/>d<!-- note --><font color="\35FF0000">e</font>'
+        assert(label.ContentText == "a < b & c\nde", label.ContentText)
+        label.Font = Enum.Font.GothamBold
+        assert(label.FontFace == Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold) and label.Font == Enum.Font.GothamBold)
+        label.FontFace = Font.new("rbxasset://fonts/families/Arimo.json")
+        assert(label.Font == Enum.Font.Arimo)
+        label.FontFace = Font.new("rbxassetid://12187365364")
+        assert(label.Font == Enum.Font.Unknown)
+        label.Font = "Code"
+        assert(label.Font == Enum.Font.Code)
+        local box = Instance.new("TextBox")
+        assert(box.CursorPosition == 1 and box.SelectionStart == -1 and box.ContentText == "TextBox")
+        box.CursorPosition, box.SelectionStart = 3, 1
+        assert(box.CursorPosition == 3 and box.SelectionStart == 1)
+        local button = Instance.new("TextButton")
+        assert(button.ContentText == "Button" and button.TextBounds == V2(0, 0))
+        for _, key in { "TextBounds", "TextFits", "ContentText", "LocalizedText", "OpenTypeFeaturesError" } do
+            local ok, err = pcall(function() label[key] = label[key] end)
+            assert(not ok and err:find(`Unable to assign property {key}. Property is read only`), err)
+        end
+
+        -- Under a PlayerGui, bounds come from the text size estimate.
+        local p = game.Players:GetPlayers()[1]
+        local gui = Instance.new("ScreenGui")
+        gui.Parent = Instance.new("PlayerGui", p)
+        local shown = Instance.new("TextLabel")
+        shown.Size = UDim2.fromOffset(200, 50)
+        shown.TextSize = 20
+        shown.Text = "Hello"
+        shown.Parent = gui
+        local small = shown.TextBounds
+        assert(small.Y == 20 and small.X > 0 and small.X < 200 and shown.TextFits)
+        shown.Text = string.rep("x", 40)
+        assert(shown.TextBounds.X > 200 and not shown.TextFits)
+        shown.TextWrapped = true
+        assert(shown.TextBounds.X <= 200 and shown.TextBounds.Y > 20)
+        shown.TextScaled = true
+        assert(shown.TextFits and shown.TextBounds.X <= 200 and shown.TextBounds.Y <= 50)
+        shown.TextScaled, shown.TextWrapped = false, false
+        shown.Text = "a\nbb"
+        assert(shown.TextBounds.Y == 40)
+
+        -- On a client, AutoLocalize translates the text for the player's locale.
+        local t = Instance.new("LocalizationTable")
+        t:SetEntries({ { Key = "play", Source = "Play", Context = "", Values = { es = "Jugar" } } })
+        t.Parent = game:GetService("LocalizationService")
+        headless.sync()
+        assert(headless.client(p, [[
+            local me = game.Players.LocalPlayer
+            me.LocaleId = "es-es"
+            local screen = Instance.new("ScreenGui")
+            screen.Parent = me:WaitForChild("PlayerGui")
+            local l = Instance.new("TextLabel")
+            l.Text = "Play"
+            l.Parent = screen
+            local translated = l.LocalizedText == "Jugar" and l.ContentText == "Jugar"
+            screen.AutoLocalize = false
+            return translated and l.LocalizedText == "Play"
+        ]]))
+        -- The server does not translate.
+        local copy = Instance.new("TextLabel")
+        copy.Text = "Play"
+        copy.Parent = gui
+        assert(copy.LocalizedText == "Play")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_boxes_capture_and_release_focus_on_clients() {
     run(
         &[

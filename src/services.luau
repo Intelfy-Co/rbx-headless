@@ -4806,6 +4806,143 @@ return function(host, env, heartbeat, signal)
 		local width = if params.Width > 0 then params.Width else math.huge
 		return measure(text, params.Size, width)
 	end)
+	-- Text objects report what they would render. LocalizedText is the Text,
+	-- translated on a client when AutoLocalize is on for the object and its GUI
+	-- ancestors; ContentText is that text without rich text markup. TextBounds and
+	-- TextFits use the text size estimate for objects under a PlayerGui, where Roblox
+	-- renders them, and are zero and false elsewhere. Font follows FontFace. No text is
+	-- shaped, so OpenTypeFeaturesError stays empty, as on a label Roblox has not drawn.
+	do
+		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
+		local TAGS = {
+			b = true, i = true, u = true, s = true, font = true, stroke = true, mark = true,
+			uc = true, uppercase = true, sc = true, smallcaps = true,
+		}
+		local function stripped(text)
+			text = string.gsub(text, "<!%-%-.-%-%->", "")
+			text = string.gsub(text, "<br%s*/?>", "\n")
+			text = string.gsub(text, "<(/?)(%a+)([^>]*)>", function(_, name)
+				return if TAGS[string.lower(name)] then "" else nil
+			end)
+			return (string.gsub(text, "&(%a+);", ENTITIES))
+		end
+		local function localized(o)
+			local root = o:FindFirstAncestorOfClass("DataModel")
+			local gui = o:FindFirstAncestorOfClass("PlayerGui")
+			local player = gui and gui.Parent
+			if root == nil or root == game or not (player and player:IsA("Player")) then
+				return o.Text
+			end
+			local at = o
+			while at and at:IsA("GuiBase2d") do
+				if not at.AutoLocalize then
+					return o.Text
+				end
+				at = at.Parent
+			end
+			return host.autoLocalize(o, player, o.Text)
+		end
+		local function content(o)
+			local text = localized(o)
+			return if o.RichText then stripped(text) else text
+		end
+		local function measured(text, size, width, lineHeight)
+			local w, h = 0, 0
+			for _, line in string.split(text, "\n") do
+				local b = measure(line, size, width)
+				w, h = math.max(w, b.X), h + b.Y * lineHeight
+			end
+			return Vector2.new(w, h)
+		end
+		-- TextScaled picks the largest whole size up to 100 that fits.
+		local function bounds(o)
+			if not o:FindFirstAncestorOfClass("PlayerGui") then
+				return nil
+			end
+			local text, area = content(o), o.AbsoluteSize
+			local width = if o.TextWrapped or o.TextScaled then area.X else math.huge
+			if o.TextScaled then
+				for size = 100, 1, -1 do
+					local b = measured(text, size, width, o.LineHeight)
+					if b.X <= area.X and b.Y <= area.Y then
+						return b
+					end
+				end
+			end
+			return measured(text, o.TextSize, width, o.LineHeight)
+		end
+		local fonts
+		local function faceKey(face)
+			return `{string.lower(face.Family)}|{face.Weight.Name}|{face.Style.Name}`
+		end
+		local function fontOf(face)
+			if not fonts then
+				fonts = {}
+				for _, item in Enum.Font:GetEnumItems() do
+					local ok, f = pcall(Font.fromEnum, item)
+					if ok and not fonts[faceKey(f)] then
+						fonts[faceKey(f)] = item
+					end
+				end
+			end
+			return fonts[faceKey(face)] or Enum.Font.Unknown
+		end
+		local entries = {
+			LocalizedText = { localized },
+			ContentText = { content },
+			TextBounds = {
+				function(o)
+					return bounds(o) or Vector2.zero
+				end,
+			},
+			TextFits = {
+				function(o)
+					local b = bounds(o)
+					local area = o.AbsoluteSize
+					return b ~= nil and b.X <= area.X + 1e-3 and b.Y <= area.Y + 1e-3
+				end,
+			},
+			Font = {
+				function(o)
+					return fontOf(o.FontFace)
+				end,
+				function(o, v)
+					local item = if typeof(v) == "EnumItem" and v.EnumType == Enum.Font then v
+						elseif type(v) == "string" then Enum.Font:FromName(v)
+						elseif type(v) == "number" then Enum.Font:FromValue(v)
+						else nil
+					if not item or item == Enum.Font.Unknown then
+						error(`Unable to assign property Font. Invalid value {tostring(v)} for enum Font`, 0)
+					end
+					o.FontFace = Font.fromEnum(item)
+					return true
+				end,
+			},
+			OpenTypeFeaturesError = {
+				function()
+					return ""
+				end,
+			},
+		}
+		for _, class in { "TextLabel", "TextButton", "TextBox" } do
+			derive(class, entries)
+		end
+		local function stored(key, default)
+			return {
+				function(o)
+					local ok, v = pcall(host.rawGet, o, key)
+					return if ok then v else default
+				end,
+				function(_, v)
+					expect(key, "number", v)
+				end,
+			}
+		end
+		derive("TextBox", {
+			CursorPosition = stored("CursorPosition", 1),
+			SelectionStart = stored("SelectionStart", -1),
+		})
+	end
 	-- The offset for the player's PreferredTextSize, which is Medium (no offset) unless
 	-- a test sets headless.textSizeOffset.
 	method("TextService", "GetTextSizeOffsetAsync", function()
@@ -6160,6 +6297,31 @@ return function(host, env, heartbeat, signal)
 			table.insert(following[player], tr)
 			return tr
 		end)
+		-- Automatic localization of GUI text, in the player's locale, searching the
+		-- nearest RootLocalizationTable and its LocalizationTable ancestors first.
+		function host.autoLocalize(obj, player, source)
+			local tr = translator(string.lower(player.LocaleId), function()
+				local lists, at = {}, obj
+				while at do
+					local root = at:IsA("GuiBase2d") and at.RootLocalizationTable
+					if root then
+						while root and root:IsA("LocalizationTable") do
+							table.insert(lists, entries(root))
+							root = root.Parent
+						end
+						break
+					end
+					at = at.Parent
+				end
+				for _, list in serviceTables() do
+					table.insert(lists, list)
+				end
+				return lists
+			end)
+			local out = translate(tr, obj, source)
+			tr:Destroy()
+			return out
+		end
 		method("LocalizationService", "GetTranslatorForLocaleAsync", function(_, locale)
 			text(locale, "locale")
 			if not string.match(locale, "^%a%a%a?$") and not string.match(locale, "^%a%a%a?%-%w+$") then
