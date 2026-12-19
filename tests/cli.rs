@@ -2100,6 +2100,75 @@ fn verified_players_and_profile_configurations_come_from_fixtures() {
 }
 
 #[test]
+fn player_camera_and_movement_settings_come_from_starter_player() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local players = game:GetService("Players")
+        local starter = game:GetService("StarterPlayer")
+        local p = players:GetPlayers()[1]
+        assert(p.CameraMode == starter.CameraMode and p.CameraMaxZoomDistance == starter.CameraMaxZoomDistance)
+        assert(p.CameraMinZoomDistance == starter.CameraMinZoomDistance)
+        assert(p.DevComputerCameraMode == starter.DevComputerCameraMovementMode)
+        assert(p.DevTouchCameraMode == starter.DevTouchCameraMovementMode)
+        assert(p.DevComputerMovementMode == starter.DevComputerMovementMode and p.DevTouchMovementMode == starter.DevTouchMovementMode)
+        assert(p.DevCameraOcclusionMode == starter.DevCameraOcclusionMode and p.DevEnableMouseLock == starter.EnableMouseLockOption)
+        assert(p.AutoJumpEnabled == starter.AutoJumpEnabled and p.HealthDisplayDistance == starter.HealthDisplayDistance)
+        assert(p.NameDisplayDistance == starter.NameDisplayDistance and p.CanLoadCharacterAppearance == starter.LoadCharacterAppearance)
+        assert(p.CharacterAppearanceId == p.UserId)
+
+        -- StarterPlayer gives the values a player starts with when joining.
+        starter.CameraMaxZoomDistance = 50
+        starter.CameraMode = Enum.CameraMode.LockFirstPerson
+        local late = headless.join(9)
+        assert(late.CameraMaxZoomDistance == 50 and late.CameraMode == Enum.CameraMode.LockFirstPerson)
+        assert(p.CameraMaxZoomDistance == 400 and p.CameraMode == Enum.CameraMode.Classic)
+
+        -- A zoom limit set past the other takes the other's value.
+        p.CameraMaxZoomDistance = 0.1
+        assert(p.CameraMaxZoomDistance == p.CameraMinZoomDistance)
+        p.CameraMaxZoomDistance = 30
+        p.CameraMinZoomDistance = 40
+        assert(p.CameraMinZoomDistance == 30)
+        p.CameraMode = "LockFirstPerson"
+        assert(p.CameraMode == Enum.CameraMode.LockFirstPerson)
+        p.DevComputerMovementMode = 1
+        assert(p.DevComputerMovementMode == Enum.DevComputerMovementMode.KeyboardMouse)
+        local ok, err = pcall(function() p.CameraMode = "Sideways" end)
+        assert(not ok and err:find("Invalid value Sideways for enum CameraMode"), err)
+        ok, err = pcall(function() p.DevEnableMouseLock = 1 end)
+        assert(not ok and err:find("bool expected, got number"), err)
+        local changes = 0
+        p:GetPropertyChangedSignal("HealthDisplayDistance"):Connect(function() changes += 1 end)
+        p.HealthDisplayDistance = 0
+        assert(changes == 1)
+
+        -- Server values reach the player's client.
+        headless.sync()
+        assert(headless.client(p, [[
+            local me = game.Players.LocalPlayer
+            return me.CameraMode == Enum.CameraMode.LockFirstPerson and me.CameraMaxZoomDistance == 30 and me.HealthDisplayDistance == 0
+        ]]))
+
+        -- Characters take CharacterAppearanceId's avatar unless appearance loading is off.
+        headless.avatars = { [42] = { Shirt = 7 } }
+        p.CharacterAppearanceId = 42
+        p:LoadCharacter()
+        assert(p.Character.Humanoid:GetAppliedDescription().Shirt == 7)
+        p.CanLoadCharacterAppearance = false
+        p:LoadCharacter()
+        assert(p.Character.Humanoid:GetAppliedDescription().Shirt == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn group_relations_join_prompts_segments_and_brand_projects() {
     run(
         &[

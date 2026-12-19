@@ -498,6 +498,106 @@ return function(host, env, heartbeat, signal)
 		end
 		return table.clone(result)
 	end)
+	-- Player camera and movement settings start from StarterPlayer's when the player
+	-- joins, and CharacterAppearanceId from the UserId. A zoom limit set past the other
+	-- limit takes the other limit's value.
+	do
+		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
+		local starter = game:GetService("StarterPlayer")
+		local FROM_STARTER = {
+			CameraMode = "CameraMode",
+			CameraMinZoomDistance = "CameraMinZoomDistance",
+			CameraMaxZoomDistance = "CameraMaxZoomDistance",
+			DevCameraOcclusionMode = "DevCameraOcclusionMode",
+			DevComputerCameraMode = "DevComputerCameraMovementMode",
+			DevComputerMovementMode = "DevComputerMovementMode",
+			DevTouchCameraMode = "DevTouchCameraMovementMode",
+			DevTouchMovementMode = "DevTouchMovementMode",
+			DevEnableMouseLock = "EnableMouseLockOption",
+			AutoJumpEnabled = "AutoJumpEnabled",
+			HealthDisplayDistance = "HealthDisplayDistance",
+			NameDisplayDistance = "NameDisplayDistance",
+			CanLoadCharacterAppearance = "LoadCharacterAppearance",
+		}
+		local function settle(player)
+			for key, source in FROM_STARTER do
+				host.rawSet(player, key, starter[source])
+			end
+			host.rawSet(player, "CharacterAppearanceId", player.UserId)
+		end
+		local function reader(key, fallback)
+			return function(player)
+				local ok, v = pcall(host.rawGet, player, key)
+				return if ok then v else fallback(player)
+			end
+		end
+		local function typed(kind)
+			return function(key)
+				return function(_, v)
+					expect(key, kind, v)
+				end
+			end
+		end
+		local number, boolean = typed("number"), typed("boolean")
+		-- Enum settings take an item, or its name or value, as in Roblox.
+		local function enum(key, enumType)
+			return function(player, v)
+				if typeof(v) == "EnumItem" and v.EnumType == enumType then
+					return nil
+				end
+				local item = if type(v) == "string" then enumType:FromName(v)
+					elseif type(v) == "number" then enumType:FromValue(v)
+					else nil
+				if not item then
+					error(`Unable to assign property {key}. Invalid value {tostring(v)} for enum {(tostring(enumType):gsub("^Enum%.", ""))}`, 0)
+				end
+				player[key] = item
+				return true
+			end
+		end
+		local entries = {}
+		for key, source in FROM_STARTER do
+			local value = starter[source]
+			local check = if type(value) == "boolean" then boolean(key)
+				elseif type(value) == "number" then number(key)
+				else enum(key, value.EnumType)
+			entries[key] = {
+				reader(key, function()
+					return starter[source]
+				end),
+				check,
+			}
+		end
+		entries.CameraMaxZoomDistance[2] = function(player, v)
+			expect("CameraMaxZoomDistance", "number", v)
+			local least = player.CameraMinZoomDistance
+			if v < least then
+				player.CameraMaxZoomDistance = least
+				return true
+			end
+			return nil
+		end
+		entries.CameraMinZoomDistance[2] = function(player, v)
+			expect("CameraMinZoomDistance", "number", v)
+			local most = player.CameraMaxZoomDistance
+			if v > most then
+				player.CameraMinZoomDistance = most
+				return true
+			end
+			return nil
+		end
+		entries.CharacterAppearanceId = {
+			reader("CharacterAppearanceId", function(player)
+				return player.UserId
+			end),
+			number("CharacterAppearanceId"),
+		}
+		derive("Player", entries)
+		for _, player in game:GetService("Players"):GetPlayers() do
+			settle(player)
+		end
+		host.playerJoining = settle
+	end
 	-- Verification comes from headless.verified[userId], the highest VerifiedLevel the
 	-- user meets. Server only, and always false in Studio, as in Roblox.
 	method("Player", "IsVerified", function(player, level)

@@ -4044,6 +4044,7 @@ return function(host, env, world, heartbeat, signal)
 		})
 		derivedProps.derive, derivedProps.expect, derivedProps.stored = derive, expect, stored
 		derivedProps.degrees = degrees
+		host.derivedProps = derivedProps
 	end
 	-- An attachment's world frame is its CFrame in the frame of its parent part, or of
 	-- a parent attachment or bone, and is the CFrame itself with no such parent.
@@ -4605,13 +4606,17 @@ return function(host, env, world, heartbeat, signal)
 			player.CharacterRemoving:fire(old)
 			old:Destroy()
 		end
+		-- The appearance is CharacterAppearanceId's avatar, unless the player may
+		-- not load one.
 		if description == nil then
-			local ok, can = pcall(function()
-				return player.CanLoadCharacterAppearance
-			end)
-			if game:GetService("StarterPlayer").LoadCharacterAppearance and (not ok or can) then
-				avatars[player] = avatars[player] or describe((headless.avatars or {})[player.UserId])
-				description = avatars[player]
+			local id = player.CharacterAppearanceId
+			if player.CanLoadCharacterAppearance then
+				local cached = avatars[player]
+				if not cached or cached.id ~= id then
+					cached = { id = id, description = describe((headless.avatars or {})[id]) }
+					avatars[player] = cached
+				end
+				description = cached.description
 			else
 				description = Instance.new("HumanoidDescription")
 			end

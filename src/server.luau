@@ -142,6 +142,9 @@ function headless.join(id, name)
 	player.UserId = id
 	player.Name = name or ("Player" .. id)
 	player.DisplayName = player.Name
+	if host.playerJoining then
+		host.playerJoining(player)
+	end
 	if host.playing then
 		for _, class in { "PlayerGui", "Backpack", "StarterGear" } do
 			Instance.new(class).Parent = player
