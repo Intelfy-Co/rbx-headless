@@ -5688,6 +5688,77 @@ fn pointer_actions_and_device_sensors_reach_the_client() {
 }
 
 #[test]
+fn gui_state_input_sink_and_rotation_follow_input() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        client([[
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local frame = Instance.new("Frame")
+            frame.Size, frame.Rotation, frame.Parent = UDim2.fromOffset(300, 300), 30, gui
+            local button = Instance.new("TextButton")
+            button.Size, button.Rotation, button.Parent = UDim2.fromOffset(100, 100), -45, frame
+            local cover = Instance.new("Frame")
+            cover.Size, cover.Position, cover.ZIndex, cover.Parent = UDim2.fromOffset(50, 50), UDim2.fromOffset(150, 150), 5, gui
+            _G.button, _G.frame, _G.cover, _G.states, _G.clicks, _G.processed = button, frame, cover, {}, 0, {}
+            button:GetPropertyChangedSignal("GuiState"):Connect(function() table.insert(_G.states, button.GuiState.Name) end)
+            button.Activated:Connect(function() _G.clicks += 1 end)
+            game:GetService("UserInputService").InputBegan:Connect(function(io, processed) table.insert(_G.processed, processed) end)
+        ]])
+        -- AbsoluteRotation adds up Rotation through the GuiObject ancestors.
+        assert(client([[return _G.frame.AbsoluteRotation == 30 and _G.button.AbsoluteRotation == -15 and _G.frame.Parent.AbsoluteRotation == 0]]))
+        assert(client([[return not pcall(function() _G.button.AbsoluteRotation = 1 end) and not pcall(function() _G.button.GuiState = Enum.GuiState.Press end)]]))
+        -- GuiState follows the mouse: Hover over the button, Press while held, Idle away.
+        headless.moveMouse(p, Vector2.new(50, 50))
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        assert(client([[return _G.button.GuiState == Enum.GuiState.Press]]))
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        headless.moveMouse(p, Vector2.new(250, 250))
+        client([[_G.button.Interactable = false]])
+        client([[_G.button.Interactable = true]])
+        local states = client([[return table.concat(_G.states, ",")]])
+        assert(states == "Hover,Press,Hover,Idle,NonInteractable,Idle", states)
+        -- InputSink starts as Activate on buttons and None elsewhere.
+        assert(client([[return _G.button.InputSink == Enum.InputSink.Activate and _G.frame.InputSink == Enum.InputSink.None]]))
+        assert(client([[return not pcall(function() _G.frame.InputSink = "Some" end)]]))
+        -- A frame that sinks activation keeps a press from the button below it.
+        client([[
+            _G.cover.Position = UDim2.fromOffset(0, 0)
+            _G.cover.InputSink = "Activate"
+            table.clear(_G.processed)
+        ]])
+        headless.moveMouse(p, Vector2.new(20, 20))
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        assert(client([[return _G.clicks == 1 and _G.processed[1] == true]]))
+        -- Without Active or InputSink, the cover passes the press through.
+        client([[_G.cover.InputSink = Enum.InputSink.None]])
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        assert(client([[return _G.clicks == 2]]))
+        -- A button that neither is Active nor sinks takes the press without processing it.
+        client([[
+            _G.cover.Visible = false
+            _G.button.Active, _G.button.InputSink = false, Enum.InputSink.None
+            table.clear(_G.processed)
+        ]])
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        assert(client([[return _G.clicks == 3 and _G.processed[1] == false]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mouse_input_reaches_gui_buttons_under_the_mouse() {
     run(
         &[

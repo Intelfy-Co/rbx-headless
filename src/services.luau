@@ -4296,8 +4296,10 @@ return function(host, env, heartbeat, signal)
 		return guiObjectsAt(container, x // 1, y // 1)
 	end)
 	-- Mouse input reaches the GUI under the mouse on the player's client. The topmost
-	-- GuiButton receives the buttons, unless an Active object above it sinks them;
-	-- input over an Active object reaches UserInputService as processed. Every object
+	-- interactable GuiButton receives the buttons, unless an object above it sinks them:
+	-- an Active object sinks all input, and one whose InputSink is Activate (a button's
+	-- default) or All sinks presses, which then reach UserInputService as processed.
+	-- Movement, the wheel and trackpad gestures pass Activate objects. Every object
 	-- under the mouse gets movement and wheel events.
 	local BUTTON_EVENTS = {
 		[Enum.UserInputType.MouseButton1] = { "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated" },
@@ -4316,17 +4318,18 @@ return function(host, env, heartbeat, signal)
 		end)
 		return not ok or on ~= false
 	end
-	local function guiUnderMouse(input, at)
+	local function guiUnderMouse(input, at, moving)
 		local player = input.Parent:GetService("Players").LocalPlayer
 		local gui = player and player:FindFirstChildOfClass("PlayerGui")
 		at = at or headless.mouseLocation or Vector2.zero
 		local list = if gui then guiObjectsAt(gui, at.X // 1, at.Y // 1) else {}
 		local target, sunk = nil, false
 		for _, obj in list do
-			if obj:IsA("GuiButton") and interactable(obj) then
-				target, sunk = obj, true
-				break
-			elseif obj.Active then
+			if target == nil and obj:IsA("GuiButton") and interactable(obj) then
+				target = obj
+			end
+			local sink = obj.InputSink
+			if obj.Active or sink == Enum.InputSink.All or (sink == Enum.InputSink.Activate and not moving) then
 				sunk = true
 				break
 			end
@@ -4365,6 +4368,114 @@ return function(host, env, heartbeat, signal)
 		end
 		return sunk
 	end
+	-- GuiState is NonInteractable while Interactable is false, Press while a mouse
+	-- button or finger that went down on the object is held (the GuiButton that takes
+	-- it), Hover while the mouse is over it, and Idle otherwise, with change signals.
+	-- InputSink starts as Activate on GuiButtons and None elsewhere. AbsoluteRotation
+	-- adds up Rotation through the object's GuiObject ancestors.
+	do
+		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
+		local S = Enum.GuiState
+		local function stateOf(obj)
+			if not interactable(obj) then
+				return S.NonInteractable
+			end
+			local world = obj:FindFirstAncestorOfClass("DataModel")
+			local input = world and world ~= game and world:GetService("UserInputService")
+			if input then
+				for _, held in pressed[input] or {} do
+					if held == obj then
+						return S.Press
+					end
+				end
+				if (hovered[input] or {})[obj] then
+					return S.Hover
+				end
+			end
+			return S.Idle
+		end
+		local function announce(before)
+			for obj, was in before do
+				if stateOf(obj) ~= was then
+					host.event(obj, "GuiState"):fire()
+					host.event(obj, "Changed"):fire("GuiState")
+				end
+			end
+		end
+		local function snapshot(list)
+			local before = {}
+			for _, obj in list do
+				before[obj] = before[obj] or stateOf(obj)
+			end
+			return before
+		end
+		host.guiStates, host.announceGuiStates = snapshot, announce
+		local inner = guiClick
+		guiClick = function(input, data, down, at)
+			local _, target = guiUnderMouse(input, at)
+			local list = { target }
+			for _, obj in pressed[input] or {} do
+				table.insert(list, obj)
+			end
+			local before = snapshot(list)
+			local sunk = inner(input, data, down, at)
+			announce(before)
+			return sunk
+		end
+		local changing = {}
+		derive("GuiObject", {
+			GuiState = { stateOf },
+			InputSink = {
+				function(obj)
+					local ok, v = pcall(host.rawGet, obj, "InputSink")
+					return if ok then v elseif obj:IsA("GuiButton") then Enum.InputSink.Activate else Enum.InputSink.None
+				end,
+				function(obj, v)
+					if typeof(v) ~= "EnumItem" or v.EnumType ~= Enum.InputSink then
+						local item = if type(v) == "string" then Enum.InputSink:FromName(v)
+							elseif type(v) == "number" then Enum.InputSink:FromValue(v)
+							else nil
+						if not item then
+							error(`Unable to assign property InputSink. Invalid value {tostring(v)} for enum InputSink`, 0)
+						end
+						obj.InputSink = item
+						return true
+					end
+					return nil
+				end,
+			},
+			Interactable = {
+				host.derivedProps.stored("Interactable", true),
+				function(obj, v)
+					expect("Interactable", "boolean", v)
+					changing[obj] = stateOf(obj)
+				end,
+			},
+		})
+		local afterInteractable = host.afterWrite.Interactable
+		host.afterWrite.Interactable = function(o, v, ...)
+			if afterInteractable then
+				afterInteractable(o, v, ...)
+			end
+			local was = changing[o]
+			changing[o] = nil
+			if was ~= nil then
+				announce({ [o] = was })
+			end
+		end
+		derive("GuiBase2d", {
+			AbsoluteRotation = {
+				function(obj)
+					local total, at = 0, obj
+					while at and at:IsA("GuiObject") do
+						total += at.Rotation
+						at = at.Parent
+					end
+					return total
+				end,
+			},
+		})
+	end
 	-- Moves the mouse to a position on the player's client, firing MouseLeave,
 	-- MouseEnter and MouseMoved on GUI objects and InputChanged on UserInputService.
 	function headless.moveMouse(player, position)
@@ -4374,8 +4485,13 @@ return function(host, env, heartbeat, signal)
 		local from = headless.mouseLocation or Vector2.zero
 		headless.mouseLocation = position
 		host.onClient(player, function()
-			local list, _, sunk, x, y = guiUnderMouse(input)
+			local list, _, sunk, x, y = guiUnderMouse(input, nil, true)
 			local now, old = {}, hovered[input] or {}
+			local touched = table.clone(list)
+			for obj in old do
+				table.insert(touched, obj)
+			end
+			local before = host.guiStates(touched)
 			for _, obj in list do
 				now[obj] = true
 			end
@@ -4391,6 +4507,7 @@ return function(host, env, heartbeat, signal)
 				obj.MouseMoved:fire(x, y)
 			end
 			hovered[input] = now
+			host.announceGuiStates(before)
 			input.InputChanged:fire({
 				KeyCode = Enum.KeyCode:FromValue(0),
 				UserInputType = Enum.UserInputType.MouseMovement,
@@ -4406,7 +4523,7 @@ return function(host, env, heartbeat, signal)
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
 		host.onClient(player, function()
-			local list, _, sunk, x, y = guiUnderMouse(input)
+			local list, _, sunk, x, y = guiUnderMouse(input, nil, true)
 			for _, obj in list do
 				local e = if delta > 0 then obj.MouseWheelForward else obj.MouseWheelBackward
 				e:fire(x, y)
@@ -4429,7 +4546,7 @@ return function(host, env, heartbeat, signal)
 		assert(typeof(pan) == "Vector2" and type(pinch) == "number", "Expected a Vector2 pan and a number pinch")
 		local input = headless.clientGame(player):GetService("UserInputService")
 		host.onClient(player, function()
-			local _, _, sunk = guiUnderMouse(input)
+			local _, _, sunk = guiUnderMouse(input, nil, true)
 			input.PointerAction:fire(0, pan, pinch, sunk)
 		end)
 	end

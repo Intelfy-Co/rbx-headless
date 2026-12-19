@@ -136,7 +136,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 97. [x] **Camera fields of view.** Camera `DiagonalFieldOfView`, `MaxAxisFieldOfView` and `NearPlaneZ`, from `FieldOfView` and the viewport.
 98. [x] **Accessibility and navigation settings.** GuiService `PreferredTextSize`, `PreferredTransparency`, `ReducedMotionEnabled`, `TouchControlsEnabled`, `GuiNavigationEnabled`, `AutoSelectGuiEnabled`, `CoreGuiNavigationEnabled` and `ViewportDisplaySize`, from device fixtures.
 99. [x] **Screen orientation, mouse icon and on-screen keyboard.** PlayerGui `ScreenOrientation` and `CurrentScreenOrientation`, and UserInputService `MouseIcon`, `MouseIconContent`, `OnScreenKeyboardPosition`, `OnScreenKeyboardSize` and `OnScreenKeyboardVisible`.
-100. [ ] **GUI rotation and state.** GuiBase2d `AbsoluteRotation` and GuiObject `GuiState` and `InputSink`, from the estimated layout and synthetic input.
+100. [x] **GUI rotation and state.** GuiBase2d `AbsoluteRotation` and GuiObject `GuiState` and `InputSink`, from the estimated layout and synthetic input.
 101. [ ] **Avatar body parts.** HumanoidDescription `Head`, `Torso`, `LeftArm`, `RightArm`, `LeftLeg` and `RightLeg` and their colors, applied to the rig by `ApplyDescriptionAsync`.
 102. [ ] **Ragdolls.** The `Humanoid.Ragdoll` event and `Animator:ApplyJointVelocities`. This is the ragdolls entry of the Systems table.
 103. [ ] **Animation priority.** AnimationTrack `Priority`, from the animation fixture or Core, and Animator `EvaluationThrottled`. Combat code sets a track's priority right after loading it, and reading or setting it stops the script today.
