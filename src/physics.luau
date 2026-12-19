@@ -7096,14 +7096,16 @@ return function(host, env, world, heartbeat, signal)
 				end,
 			},
 		})
-		derive("Explosion", {
-			LocalTransparencyModifier = {
-				stored("LocalTransparencyModifier", 0),
-				function(_, v)
-					expect("LocalTransparencyModifier", "number", v)
-				end,
-			},
-		})
+		for _, class in { "Explosion", "Decal" } do
+			derive(class, {
+				LocalTransparencyModifier = {
+					stored("LocalTransparencyModifier", 0),
+					function(_, v)
+						expect("LocalTransparencyModifier", "number", v)
+					end,
+				},
+			})
+		end
 		-- A Motor6D's Transform starts as the identity, as in Roblox.
 		derive("Motor6D", {
 			Transform = {

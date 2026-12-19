@@ -3131,6 +3131,114 @@ fn the_default_camera_turns_and_zooms_with_input() {
 }
 
 #[test]
+fn the_default_camera_keeps_parts_from_hiding_the_character() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"camera","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local root = p.Character.HumanoidRootPart
+        local function distance()
+            return headless.client(p, [[
+                local cam = workspace.CurrentCamera
+                return (cam.CFrame.Position - cam.Focus.Position).Magnitude, cam.CFrame.Position
+            ]])
+        end
+        local function part(size, offset)
+            local new = Instance.new("Part")
+            new.Anchored, new.Size, new.Position = true, size, root.Position + offset
+            new.Parent = workspace
+            return new
+        end
+        assert(math.abs(distance() - 12.5) < 1e-3)
+        -- With Zoom, a wall between the camera and the character brings the camera in
+        -- front of it at once, its near plane at the wall.
+        local wall = part(Vector3.new(40, 40, 1), Vector3.new(0, 0, 6))
+        task.wait(0.1)
+        local close, at = distance()
+        assert(close > 5.5 and close < 6.5 and at.Z < root.Position.Z + 6.5, close)
+        -- See-through and non-colliding walls do not.
+        wall.Transparency = 0.5
+        task.wait(1)
+        assert(math.abs(distance() - 12.5) < 1e-3)
+        wall.Transparency, wall.CanCollide = 0, false
+        task.wait(1)
+        assert(math.abs(distance() - 12.5) < 1e-3)
+        -- Once the wall goes the camera eases back out.
+        wall.CanCollide = true
+        task.wait(0.1)
+        assert(distance() < 6.5)
+        wall.Parent = nil
+        task.wait(0.05)
+        local easing = distance()
+        assert(easing > 7 and easing < 12, easing)
+        task.wait(1)
+        local _, behind = distance()
+        assert(math.abs(distance() - 12.5) < 1e-3)
+        -- The camera never sits inside a part, even one that hides nothing.
+        local box = part(Vector3.new(4, 4, 4), behind - root.Position)
+        task.wait(0.1)
+        local inBox = distance()
+        assert(inBox > 9 and inBox < 11.5, inBox)
+        box:Destroy()
+        task.wait(1)
+        -- A pole too thin to hide the view leaves the camera where it is.
+        local pole = part(Vector3.new(0.3, 40, 0.3), Vector3.new(0, 0, 6))
+        task.wait(0.2)
+        assert(math.abs(distance() - 12.5) < 1e-3)
+        pole:Destroy()
+        -- With Invisicam the camera stays put and the wall and its decal fade, each to
+        -- 0.794 as one of three layers (glass included) in front of the character;
+        -- glass already that clear is left alone.
+        p.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Invisicam
+        wall.Name, wall.Parent = "Wall", workspace
+        Instance.new("Decal").Parent = wall
+        local glass = part(Vector3.new(40, 40, 1), Vector3.new(0, 0, 8))
+        glass.Name, glass.Transparency = "Glass", 0.9
+        task.wait(0.2)
+        assert(math.abs(distance() - 12.5) < 1e-3)
+        assert(headless.client(p, [[
+            local wall, glass = workspace.Wall, workspace.Glass
+            local layer = (0.375 + 0.375 / 3) ^ (1 / 3)
+            assert(math.abs(wall.LocalTransparencyModifier - layer) < 1e-3, wall.LocalTransparencyModifier)
+            assert(math.abs(wall.Decal.LocalTransparencyModifier - layer) < 1e-3)
+            return glass.LocalTransparencyModifier == 0
+        ]]))
+        -- Out of the way, each gets its own modifier back.
+        wall.Position += Vector3.new(0, 0, 40)
+        task.wait(0.2)
+        assert(headless.client(p, [[
+            return workspace.Wall.LocalTransparencyModifier == 0 and workspace.Wall.Decal.LocalTransparencyModifier == 0
+        ]]))
+        -- Leaving Invisicam restores what it faded.
+        wall.Position -= Vector3.new(0, 0, 40)
+        task.wait(0.2)
+        assert(headless.client(p, [[return workspace.Wall.LocalTransparencyModifier > 0.7]]))
+        p.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Zoom
+        task.wait(0.1)
+        assert(headless.client(p, [[return workspace.Wall.LocalTransparencyModifier == 0]]))
+        assert(distance() < 6.5)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn default_controls_walk_and_jump_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
