@@ -5896,6 +5896,136 @@ fn animation_tracks_report_keyframe_times_and_graph_parameters() {
 }
 
 #[test]
+fn animation_poses_move_limbs_through_joints() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local up = CFrame.Angles(0, 0, math.rad(90))
+        headless.animations = {
+            [1] = {
+                length = 1,
+                priority = Enum.AnimationPriority.Action,
+                keyframes = {
+                    { name = "Start", time = 0, poses = { RightUpperArm = CFrame.identity } },
+                    { name = "Up", time = 0.5, poses = { RightUpperArm = up } },
+                },
+            },
+            [2] = { length = 2, looped = true, keyframes = { { name = "Rest", time = 0, poses = { RightUpperArm = CFrame.Angles(0, 0, math.rad(-30)) } } } },
+            [3] = { length = 2, looped = true, priority = Enum.AnimationPriority.Idle, keyframes = { { name = "A", time = 0, poses = { Head = CFrame.identity } } } },
+            [4] = { length = 2, looped = true, priority = Enum.AnimationPriority.Idle, keyframes = { { name = "B", time = 0, poses = { Head = CFrame.Angles(0, math.rad(80), 0) } } } },
+            [5] = {
+                length = 1,
+                keyframes = {
+                    { name = "Hold", time = 0, poses = { LeftUpperArm = { CFrame = up, EasingStyle = Enum.PoseEasingStyle.Constant } } },
+                    { name = "Drop", time = 0.5, poses = { LeftUpperArm = CFrame.identity } },
+                },
+            },
+            [6] = { length = 1, keyframes = { { name = "Bad", time = 0, poses = { Head = 5 } } } },
+        }
+        local function animation(id)
+            local a = Instance.new("Animation")
+            a.AnimationId = "rbxassetid://" .. id
+            return a
+        end
+        local function angle(cf)
+            local _, a = cf:ToAxisAngle()
+            return math.deg(a)
+        end
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(100, 1, 100), V(0, -0.5, 0), workspace
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local c = p.Character
+        local animator = Instance.new("Animator")
+        animator.Parent = c.Humanoid
+        task.wait(0.5)
+        local shoulder, hand = c.RightUpperArm.RightShoulder, c.RightHand
+        local rest = c.HumanoidRootPart.CFrame:ToObjectSpace(hand.CFrame)
+        -- A pose eases between keyframes and moves the limbs below its joint.
+        local raise = animator:LoadAnimation(animation(1))
+        raise:Play()
+        task.wait(0.25)
+        assert(math.abs(angle(shoulder.Transform) - 45) < 5, angle(shoulder.Transform))
+        task.wait(0.3)
+        assert(math.abs(angle(shoulder.Transform) - 90) < 0.1)
+        local root = c.HumanoidRootPart.CFrame
+        local link = shoulder.Attachment0.WorldCFrame * shoulder.Transform
+        assert((link.Position - shoulder.Attachment1.WorldPosition).Magnitude < 1e-3)
+        assert(hand.Position.Y > c.HumanoidRootPart.Position.Y + 0.5, tostring(hand.Position))
+        -- Queries see the posed limbs.
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Include
+        params.FilterDescendantsInstances = { hand }
+        assert(workspace:Raycast(hand.Position + V(0, 5, 0), V(0, -10, 0), params).Instance == hand)
+        -- A lower priority track does not show; stopping returns the joint to rest.
+        local low = animator:LoadAnimation(animation(2))
+        low:Play()
+        task.wait(0.1)
+        assert(math.abs(angle(shoulder.Transform) - 90) < 0.1)
+        raise:Stop()
+        task.wait(0.1)
+        assert(math.abs(angle(shoulder.Transform) - 30) < 0.1)
+        low:Stop()
+        task.wait()
+        assert(shoulder.Transform == CFrame.identity)
+        local back = c.HumanoidRootPart.CFrame:ToObjectSpace(hand.CFrame)
+        assert((back.Position - rest.Position).Magnitude < 1e-3)
+        -- Tracks at one priority blend by weight.
+        local a, b = animator:LoadAnimation(animation(3)), animator:LoadAnimation(animation(4))
+        a:Play(0, 1)
+        b:Play(0, 3)
+        task.wait(0.1)
+        local neck = c.Head.Neck
+        assert(math.abs(angle(neck.Transform) - 60) < 0.1, angle(neck.Transform))
+        b:AdjustWeight(0)
+        task.wait(0.1)
+        assert(angle(neck.Transform) < 0.1)
+        a:Stop() b:Stop()
+        -- Constant holds a pose until the next keyframe.
+        local hold = animator:LoadAnimation(animation(5))
+        hold:Play()
+        task.wait(0.4)
+        assert(math.abs(angle(c.LeftUpperArm.LeftShoulder.Transform) - 90) < 0.1)
+        hold:Stop()
+        local ok, err = pcall(animator.LoadAnimation, animator, animation(6))
+        assert(not ok and err:find("needs a CFrame"), err)
+        -- A client's tracks on its own character pose the server's copy.
+        assert(headless.client(p, [=[
+            local c = game.Players.LocalPlayer.Character
+            local a = Instance.new("Animation")
+            a.AnimationId = "rbxassetid://1"
+            c.Humanoid.Animator:LoadAnimation(a):Play()
+            return true
+        ]=]))
+        task.wait(0.6)
+        assert(math.abs(angle(shoulder.Transform) - 90) < 0.1)
+        -- A script's Transform moves an anchored rig's parts, and parts welded on.
+        local rig = Instance.new("Model")
+        local base, arm, blade = Instance.new("Part"), Instance.new("Part"), Instance.new("Part")
+        base.Anchored, base.CFrame, base.Parent = true, CFrame.new(50, 5, 0), rig
+        arm.CFrame, arm.Parent = CFrame.new(50, 7, 0), rig
+        blade.CFrame, blade.Parent = CFrame.new(50, 9, 0), rig
+        rig.PrimaryPart = base
+        Instance.new("AnimationController").Parent = rig
+        local motor = Instance.new("Motor6D")
+        motor.Part0, motor.Part1, motor.C0, motor.Parent = base, arm, CFrame.new(0, 2, 0), base
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = arm, blade, arm
+        rig.Parent = workspace
+        motor.Transform = CFrame.Angles(0, 0, math.rad(90))
+        task.wait()
+        assert((arm.Position - V(50, 7, 0)).Magnitude < 1e-3 and math.abs(arm.CFrame.UpVector.X + 1) < 1e-3, tostring(arm.CFrame.UpVector))
+        assert((blade.Position - V(48, 7, 0)).Magnitude < 1e-3, tostring(blade.Position))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn animation_tracks_fire_events_on_the_virtual_clock() {
     run(
         &[
