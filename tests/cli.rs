@@ -4009,6 +4009,108 @@ fn click_to_move_walks_the_local_character_to_a_clicked_point() {
 }
 
 #[test]
+fn touch_controls_walk_and_jump_the_local_character() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"controls","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[300,1,300]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local root = p.Character.HumanoidRootPart
+        local function flat(v)
+            return Vector3.new(v.X, 0, v.Z)
+        end
+        local function touch(id, state, at)
+            headless.client(p, `_G.touch:SendTouch({id}, Enum.UserInputState.{state}, Vector2.new({at.X}, {at.Y}))`)
+            task.wait(0.05)
+        end
+        -- Without touch there is no TouchGui.
+        assert(headless.client(p, [[return game.Players.LocalPlayer.PlayerGui:FindFirstChild("TouchGui") == nil]]))
+        headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            input.TouchEnabled, input.KeyboardEnabled, input.MouseEnabled = true, false, false
+            input.PreferredInput = Enum.PreferredInput.Touch
+            _G.touch = input:CreateVirtualInput()
+        ]])
+        task.wait(0.1)
+        local size, stick, stickSize, jump, jumpSize, facing = headless.client(p, [[
+            local gui = game.Players.LocalPlayer.PlayerGui.TouchGui
+            local frame = gui.TouchControlFrame
+            local stick, jump = frame.DynamicThumbstickFrame, frame.JumpButton
+            assert(gui.Enabled and not gui.ResetOnSpawn and stick.Visible and jump.Visible and jump:IsA("ImageButton"))
+            return frame.AbsoluteSize, stick.AbsolutePosition, stick.AbsoluteSize, jump.AbsolutePosition,
+                jump.AbsoluteSize, workspace.CurrentCamera.CFrame.LookVector
+        ]])
+        -- The thumbstick covers the lower left, and the jump button is 120 pixels square.
+        assert(math.abs(stick.Y - size.Y / 3) < 1 and math.abs(stickSize.X - (size.X * 0.4 + 100)) < 1, tostring(stickSize))
+        assert(jumpSize == Vector2.new(120, 120) and math.abs(jump.X - (size.X - 170)) < 1, tostring(jump))
+        -- A finger dragged 40 pixels up from where it lands walks forward at full speed,
+        -- and the camera does not turn.
+        local start = Vector2.new(150, size.Y * 0.75)
+        local from = root.Position
+        touch(1, "Begin", start)
+        touch(1, "Change", start - Vector2.new(0, 40))
+        task.wait(0.5)
+        local speed = flat(root.AssemblyLinearVelocity)
+        assert(math.abs(speed.Magnitude - 16) < 0.5, speed.Magnitude)
+        local ahead = flat(facing).Unit
+        assert(speed.Unit:Dot(ahead) > 0.99, tostring(speed))
+        local look = headless.client(p, [[return workspace.CurrentCamera.CFrame.LookVector]])
+        assert((flat(look).Unit - ahead).Magnitude < 1e-3, "the camera ignores the thumbstick finger")
+        -- Half as far out walks at half speed, and inside the dead zone not at all.
+        touch(1, "Change", start - Vector2.new(0, 20))
+        task.wait(0.5)
+        assert(math.abs(flat(root.AssemblyLinearVelocity).Magnitude - 8) < 0.5, flat(root.AssemblyLinearVelocity).Magnitude)
+        touch(1, "Change", start - Vector2.new(0, 3))
+        task.wait(0.5)
+        assert(flat(root.AssemblyLinearVelocity).Magnitude < 0.1)
+        touch(1, "End", start - Vector2.new(0, 3))
+        assert((flat(root.Position - from)).Magnitude > 5)
+        -- Holding the jump button jumps.
+        local centre = jump + jumpSize / 2
+        local base = root.Position.Y
+        touch(2, "Begin", centre)
+        task.wait(0.2)
+        assert(root.Position.Y > base + 1, root.Position.Y - base)
+        touch(2, "End", centre)
+        task.wait(1)
+        -- The button hides when the character cannot jump.
+        p.Character.Humanoid.JumpPower, p.Character.Humanoid.JumpHeight = 0, 0
+        task.wait(0.1)
+        assert(headless.client(p, [[return not game.Players.LocalPlayer.PlayerGui.TouchGui.TouchControlFrame.JumpButton.Visible]]))
+        -- A Scriptable touch mode hides the thumbstick, and TouchControlsEnabled false the whole gui.
+        p.DevTouchMovementMode = Enum.DevTouchMovementMode.Scriptable
+        task.wait(0.1)
+        assert(headless.client(p, [[return not game.Players.LocalPlayer.PlayerGui.TouchGui.TouchControlFrame.DynamicThumbstickFrame.Visible]]))
+        from = root.Position
+        touch(1, "Begin", start)
+        touch(1, "Change", start - Vector2.new(0, 40))
+        task.wait(0.3)
+        touch(1, "End", start - Vector2.new(0, 40))
+        assert((flat(root.Position - from)).Magnitude < 0.1)
+        headless.client(p, [[game:GetService("GuiService").TouchControlsEnabled = false]])
+        task.wait(0.1)
+        assert(headless.client(p, [[return not game.Players.LocalPlayer.PlayerGui.TouchGui.Enabled]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn default_controls_walk_and_jump_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(

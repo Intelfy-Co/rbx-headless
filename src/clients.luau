@@ -865,6 +865,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				connections,
 				input.InputBegan:Connect(function(io, sunk)
 					if io.UserInputType == Enum.UserInputType.Touch then
+						-- A finger that starts in the dynamic thumbstick is left to it.
+						if not state.thumbFinger and not sunk and host.inThumbstick(c, io.Position) then
+							state.thumbFinger = io
+							return
+						end
 						if not sunk then
 							state.pans += 1
 						end
@@ -881,6 +886,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				connections,
 				input.InputEnded:Connect(function(io)
 					if io.UserInputType == Enum.UserInputType.Touch then
+						if io == state.thumbFinger then
+							state.thumbFinger = nil
+							return
+						end
 						if state.touches[io] == false then
 							state.lastSpread = nil
 							state.pans = math.max(0, state.pans - 1)
@@ -906,6 +915,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					if io.UserInputType == Enum.UserInputType.MouseMovement then
 						state.movement = Vector2.new(io.Delta.X, io.Delta.Y)
 					elseif io.UserInputType == Enum.UserInputType.Touch then
+						if io == state.thumbFinger then
+							return
+						end
 						-- One unsunk finger drags, two pinch; a finger that began before
 						-- the camera took input counts as sunk.
 						if state.touches[io] == nil then
@@ -1880,6 +1892,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		input:GetPropertyChangedSignal("PreferredInput"):Connect(usePad)
 		local click = host.clickToMove(c)
+		local touch = host.touchControls(c)
 		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, function(dt)
 			local player = c.forward[c.player]
 			local humanoid = player and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -1914,6 +1927,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 			click.keyboard = dir.Magnitude
+			local stick, touchJump = touch.step(player, humanoid, c.controlState.enabled)
+			if stick and stick.Magnitude > 0 then
+				dir = stick
+			end
+			if touchJump and humanoid then
+				humanoid.Jump = true
+			end
 			-- A click-to-move path walks the character in world space while no key does.
 			if click.step(player, humanoid, clicking and active, dt) and dir.Magnitude == 0 then
 				moving = true
@@ -2338,6 +2358,178 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 			return moved
+		end
+		return self
+	end
+	-- Roblox's touch controls, while PreferredInput is Touch. With a character and
+	-- GuiService.TouchControlsEnabled, the ControlModule shows a TouchGui ScreenGui
+	-- in PlayerGui holding a full-screen TouchControlFrame. The touch module follows
+	-- DevTouchMovementMode, or the user's TouchMovementMode under UserChoice:
+	-- Default, DynamicThumbstick, DPad and Thumbpad pick the dynamic thumbstick,
+	-- ClickToMove the click-to-move controller and Thumbstick Roblox's classic
+	-- thumbstick, which is not simulated. The dynamic thumbstick's
+	-- DynamicThumbstickFrame covers the lower left of the screen, 40% across and two
+	-- thirds down in landscape or the bottom 40% in portrait, reaching 100 pixels
+	-- past the left and bottom edges. A finger that starts there, off other GUI,
+	-- walks the character, relative to the camera, toward where it has been dragged
+	-- from its start, at a speed that grows to WalkSpeed 40 pixels out (20 when the
+	-- control frame's shorter side is 500 pixels or less) past a dead zone of 4 (2).
+	-- With the dynamic thumbstick, the classic one or click-to-move, a JumpButton
+	-- ImageButton at the lower right, 120 pixels square (70 on small screens),
+	-- shows while the Humanoid can jump, and holding a finger on it jumps. The
+	-- thumbstick's images and fades are not drawn.
+	local TOUCH_SHEET = "rbxasset://textures/ui/Input/TouchControlsSheetV2.png"
+	local touchGuis = setmetatable({}, { __mode = "k" })
+	local function within(obj, at)
+		local lo = obj.AbsolutePosition
+		local hi = lo + obj.AbsoluteSize
+		return at.X >= lo.X and at.Y >= lo.Y and at.X <= hi.X and at.Y <= hi.Y
+	end
+	function host.inThumbstick(c, at)
+		local t = touchGuis[c]
+		return t ~= nil and t.dynamic and t.gui.Enabled and within(t.thumbstick, at)
+	end
+	function host.touchControls(c)
+		local world = c.game
+		local input = world:GetService("UserInputService")
+		local guiService = world:GetService("GuiService")
+		local settings = c.globals.UserSettings():GetService("UserGameSettings")
+		local self = { stick = Vector3.zero, jumping = false, dynamic = false, jump = false, deadZone = 4, maxSpeed = 40 }
+		local function module(p)
+			local dev = p.DevTouchMovementMode
+			local name = if dev == Enum.DevTouchMovementMode.UserChoice then settings.TouchMovementMode.Name else dev.Name
+			if name == "Scriptable" then
+				return nil
+			elseif name == "ClickToMove" then
+				return "click"
+			elseif name == "Thumbstick" then
+				return "classic"
+			end
+			return "dynamic"
+		end
+		local function layout()
+			local cam = world:GetService("Workspace").CurrentCamera
+			local portrait = cam ~= nil and cam.ViewportSize.X < cam.ViewportSize.Y
+			if portrait ~= self.portrait then
+				self.portrait = portrait
+				local frame = self.thumbstick
+				if portrait then
+					frame.Size, frame.Position = UDim2.new(1, 100, 0.4, 100), UDim2.new(0, -100, 0.6, 0)
+				else
+					frame.Size, frame.Position = UDim2.new(0.4, 100, 2 / 3, 100), UDim2.new(0, -100, 1 / 3, 0)
+				end
+			end
+			local size = self.frame.AbsoluteSize
+			if size ~= self.size then
+				self.size = size
+				local small = math.min(size.X, size.Y) <= 500
+				self.deadZone, self.maxSpeed = if small then 2 else 4, if small then 20 else 40
+				local edge = if small then 70 else 120
+				self.button.Size = UDim2.fromOffset(edge, edge)
+				self.button.Position = if small
+					then UDim2.new(1, -(edge * 1.5 - 10), 1, -edge - 20)
+					else UDim2.new(1, -(edge * 1.5 - 10), 1, -edge * 1.75)
+			end
+		end
+		local function create(p)
+			local playerGui = p:FindFirstChildOfClass("PlayerGui")
+			if not playerGui then
+				return
+			end
+			local gui = Instance.new("ScreenGui")
+			gui.Name, gui.ResetOnSpawn = "TouchGui", false
+			gui.ZIndexBehavior, gui.ClipToDeviceSafeArea = Enum.ZIndexBehavior.Sibling, false
+			local frame = Instance.new("Frame")
+			frame.Name, frame.Size, frame.BackgroundTransparency = "TouchControlFrame", UDim2.fromScale(1, 1), 1
+			frame.Parent = gui
+			local thumbstick = Instance.new("Frame")
+			thumbstick.Name, thumbstick.BorderSizePixel, thumbstick.Visible = "DynamicThumbstickFrame", 0, false
+			thumbstick.BackgroundTransparency, thumbstick.BackgroundColor3 = 1, Color3.fromRGB(0, 0, 0)
+			thumbstick.Active, thumbstick.Parent = false, frame
+			local button = Instance.new("ImageButton")
+			button.Name, button.Visible, button.BackgroundTransparency = "JumpButton", false, 1
+			button.Image, button.ImageRectOffset, button.ImageRectSize = TOUCH_SHEET, Vector2.new(1, 146), Vector2.new(144, 144)
+			button.Parent = frame
+			gui.Parent = playerGui
+			self.gui, self.frame, self.thumbstick, self.button = gui, frame, thumbstick, button
+			touchGuis[c] = self
+		end
+		local function release()
+			self.moveFinger, self.stick = nil, Vector3.zero
+		end
+		local function unpress()
+			self.jumpFinger, self.jumping = nil, false
+			if self.button then
+				self.button.ImageRectOffset = Vector2.new(1, 146)
+			end
+		end
+		input.InputBegan:Connect(function(io, sunk)
+			if io.UserInputType ~= Enum.UserInputType.Touch or not self.gui or not self.gui.Enabled then
+				return
+			end
+			local at = Vector2.new(io.Position.X, io.Position.Y)
+			if self.jump and not self.jumpFinger and within(self.button, at) then
+				self.jumpFinger, self.jumping = io, true
+				self.button.ImageRectOffset = Vector2.new(146, 146)
+			elseif self.dynamic and not self.moveFinger and not sunk and within(self.thumbstick, at) then
+				self.moveFinger, self.start = io, at
+			end
+		end)
+		input.InputChanged:Connect(function(io)
+			if io ~= self.moveFinger or not self.dynamic then
+				return
+			end
+			local direction = Vector2.new(io.Position.X, io.Position.Y) - self.start
+			if direction.Magnitude > 0 then
+				if direction.Magnitude < self.deadZone then
+					self.stick = Vector3.zero
+				else
+					local v = direction.Unit * (1 - math.max(0, (self.maxSpeed - direction.Magnitude) / self.maxSpeed))
+					self.stick = Vector3.new(v.X, 0, v.Y)
+				end
+			end
+		end)
+		input.InputEnded:Connect(function(io)
+			if io == self.moveFinger then
+				release()
+			elseif io == self.jumpFinger then
+				unpress()
+			end
+		end)
+		guiService.MenuOpened:Connect(release)
+		-- Each frame: the thumbstick's move vector while it is in use, or nil, and
+		-- whether the jump button is held.
+		function self.step(p, humanoid, enabled)
+			if not p then
+				return nil, false
+			end
+			local touchInput = input.PreferredInput == Enum.PreferredInput.Touch
+			local show = humanoid ~= nil and guiService.TouchControlsEnabled and touchInput
+			if show and not self.gui then
+				create(p)
+			end
+			if not self.gui then
+				return nil, false
+			end
+			if self.gui.Enabled ~= show then
+				self.gui.Enabled = show
+			end
+			local kind = touchInput and enabled and module(p)
+			local dynamic = kind == "dynamic"
+			if dynamic ~= self.dynamic then
+				self.dynamic, self.thumbstick.Visible = dynamic, dynamic
+				release()
+			end
+			layout()
+			local jump = humanoid ~= nil
+				and (kind == "dynamic" or kind == "classic" or kind == "click")
+				and (if humanoid.UseJumpPower then humanoid.JumpPower > 0 else humanoid.JumpHeight > 0)
+				and humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping)
+			if jump ~= self.jump then
+				self.jump, self.button.Visible = jump, jump
+				unpress()
+			end
+			return if dynamic and self.moveFinger then self.stick else nil, jump and self.jumping
 		end
 		return self
 	end
