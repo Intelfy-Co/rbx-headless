@@ -204,6 +204,15 @@ end
 play("idle", 0.1)
 local last = Humanoid:GetState()
 local jumpTime = 0
+-- A jump is brief, so the Jumping event starts the jump animation, as Roblox's
+-- script does.
+Humanoid.Jumping:Connect(function(active)
+	if active and pose ~= "Dead" then
+		play("jump", 0.1)
+		jumpTime = 0.31
+		pose = "Jumping"
+	end
+end)
 while true do
 	local dt = task.wait(0.1)
 	if not (Character.Parent and Humanoid.Parent) then
