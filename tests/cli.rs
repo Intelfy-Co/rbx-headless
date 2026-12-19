@@ -9313,6 +9313,59 @@ fn server_property_writes_replicate_to_running_clients() {
 }
 
 #[test]
+fn humanoid_events_and_velocity_reach_clients() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(200, 2, 200), Vector3.new(0, -1, 0), workspace
+        local a, b = game.Players.Player1, game.Players.Player2
+        a:LoadCharacter()
+        task.wait(0.5)
+        local listen = [[
+            local h = workspace:WaitForChild("Player1"):WaitForChild("Humanoid")
+            _G.log, _G.speed = {}, nil
+            h.StateChanged:Connect(function(_, new) table.insert(_G.log, new.Name) end)
+            h.Running:Connect(function(speed) _G.speed = speed end)
+            h.Jumping:Connect(function() table.insert(_G.log, "jump") end)
+            h.FreeFalling:Connect(function(on) table.insert(_G.log, "falling:" .. tostring(on)) end)
+        ]]
+        headless.client(a, listen)
+        headless.client(b, listen)
+        local h = a.Character.Humanoid
+        h:Move(Vector3.new(1, 0, 0))
+        task.wait(0.5)
+        -- The owning client and the other client hear Running and read the root's velocity.
+        for _, p in { a, b } do
+            local speed, vx = headless.client(p, [[
+                return _G.speed, workspace.Player1.HumanoidRootPart.AssemblyLinearVelocity.X
+            ]])
+            assert(math.abs(speed - 16) < 0.1 and math.abs(vx - 16) < 0.1, `{speed} {vx}`)
+        end
+        h:Move(Vector3.zero)
+        task.wait(0.5)
+        h.Jump = true
+        task.wait(1.5)
+        for _, p in { a, b } do
+            local log = headless.client(p, "return table.concat(_G.log, ' ')")
+            assert(log == "jump Freefall falling:true Running falling:false", log)
+            assert(headless.client(p, "return _G.speed") < 0.1)
+        end
+        -- A state a script sets reaches the clients too.
+        h:ChangeState(Enum.HumanoidStateType.Physics)
+        task.wait()
+        assert(headless.client(a, "return _G.log[#_G.log]") == "Physics")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn new_instances_reach_clients_in_the_order_the_server_added_them() {
     run(
         &[

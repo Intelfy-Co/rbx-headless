@@ -97,6 +97,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return c.reverse[obj]
 		end
 	end
+	-- Runs fn in the context of the client that holds a copy.
+	function host.onCopy(copy, fn)
+		local c = clientOf(copy)
+		if c and not c.gone then
+			within(c, task.spawn, fn)
+		end
+	end
 	function host.replicas(obj)
 		local list = {}
 		for _, c in clients do
@@ -262,7 +269,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if original.CanQuery ~= replica.CanQuery then
 				replica.CanQuery = original.CanQuery
 			end
-			replica.AssemblyLinearVelocity = original.AssemblyLinearVelocity
 			if original.AssemblyAngularVelocity ~= Vector3.zero then
 				replica.AssemblyAngularVelocity = original.AssemblyAngularVelocity
 			end
@@ -319,7 +325,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	end
 	-- Each side counts its own DistributedGameTime and has its own CurrentCamera, so
 	-- they do not replicate.
-	local OWN = { DistributedGameTime = true, CurrentCamera = true }
+	-- Keys each side keeps for itself. A client's copy of a part reads the server's
+	-- AssemblyLinearVelocity unless the client sets its own.
+	local OWN = { DistributedGameTime = true, CurrentCamera = true, AssemblyLinearVelocity = true }
 	local function sync(c)
 		local visited = {}
 		for _, name in services do

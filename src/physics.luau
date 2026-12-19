@@ -208,6 +208,21 @@ return function(host, env, world, heartbeat, signal)
 			s[key]:fire(...)
 		end
 	end
+	-- A Humanoid's state and movement events fire on the server's Humanoid and, in
+	-- each client's context, on that client's copy, as Roblox replicates humanoid
+	-- state to every client. The owning client simulates its character in Roblox;
+	-- here the server does, and its client hears the events in the same frame.
+	function host.humanoidEvent(h, key, ...)
+		send(h, key, ...)
+		if host.replicas and host.onCopy then
+			local args = table.pack(...)
+			for _, copy in host.replicas(h) do
+				host.onCopy(copy, function()
+					send(copy, key, table.unpack(args, 1, args.n))
+				end)
+			end
+		end
+	end
 	local function isPart(obj)
 		return obj:IsA("BasePart")
 	end
@@ -3869,12 +3884,12 @@ return function(host, env, world, heartbeat, signal)
 			local prev = r.state
 			r.state = s
 			r.entered = (r.entered or 0) + 1
-			h.StateChanged:fire(prev, s)
+			host.humanoidEvent(h, "StateChanged", prev, s)
 			if ACTIVE[prev] then
-				h[ACTIVE[prev]]:fire(false)
+				host.humanoidEvent(h, ACTIVE[prev], false)
 			end
 			if ACTIVE[s] then
-				h[ACTIVE[s]]:fire(true)
+				host.humanoidEvent(h, ACTIVE[s], true)
 			end
 			local standing = s == S.PlatformStanding
 			if standing or prev == S.PlatformStanding then
@@ -4215,7 +4230,7 @@ return function(host, env, world, heartbeat, signal)
 			if y > 0 and not host.inWater(p + up * (y * dt)) then
 				if h.Jump and enabled(h, S.Jumping) then
 					y = takeoff()
-					h.Jumping:fire(true)
+					host.humanoidEvent(h, "Jumping", true)
 				else
 					y = 0
 				end
@@ -4229,7 +4244,7 @@ return function(host, env, world, heartbeat, signal)
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
 			local moved = speed.Magnitude
 			if not swimming or math.abs(moved - (r.swim or 0)) > 0.1 then
-				send(h, "Swimming", moved)
+				host.humanoidEvent(h, "Swimming", moved)
 				r.swim = moved
 			end
 		elseif hold then
@@ -4250,7 +4265,7 @@ return function(host, env, world, heartbeat, signal)
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
 			if not climbing or math.abs(climb - (r.climb or 0)) > 0.1 then
-				send(h, "Climbing", climb)
+				host.humanoidEvent(h, "Climbing", climb)
 				r.climb = climb
 			end
 			if floor ~= 0 and climb <= 0 then
@@ -4270,7 +4285,7 @@ return function(host, env, world, heartbeat, signal)
 				and enabled(h, Enum.HumanoidStateType.Jumping)
 			then
 				y = takeoff()
-				h.Jumping:fire(true)
+				host.humanoidEvent(h, "Jumping", true)
 			end
 			h.Jump = false
 			ensureGrid(p, p + lateral * dt, 4 * scale)
@@ -4288,7 +4303,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local speedXZ = (speed * flat).Magnitude
 		if r.state ~= S.Climbing and r.state ~= S.Swimming and math.abs(speedXZ - r.speed) > 0.1 then
-			h.Running:fire(speedXZ)
+			host.humanoidEvent(h, "Running", speedXZ)
 			r.speed = speedXZ
 		end
 		-- A player whose client turns the character with the camera (RotationType
@@ -7167,8 +7182,15 @@ return function(host, env, world, heartbeat, signal)
 		if tween and (k == "PlaybackState" or k == "Instance" or k == "TweenInfo") then
 			return if k == "PlaybackState" then tween.state elseif k == "Instance" then tween.obj else tween.info
 		end
+		-- A client's copy of a part reads the server's velocity, unless the client set
+		-- its own, as a client that simulates an assembly does.
 		if k == "AssemblyLinearVelocity" and isPart(o) then
-			return vel[o] or zero
+			local v = vel[o]
+			if v then
+				return v
+			end
+			local original = host.original and host.original(o)
+			return original and vel[original] or zero
 		end
 		if (k == "Health" or k == "Jump" or k == "WalkSpeed" or k == "JumpPower") and o.ClassName == "Humanoid" then
 			local ok, v = pcall(get, o, k)
