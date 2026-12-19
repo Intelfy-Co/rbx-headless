@@ -2202,7 +2202,7 @@ return function(host, env, heartbeat, signal)
 		end
 		if k == "AssemblyCenterOfMass" and obj:IsA("BasePart") then
 			host.limit("estimatedMass")
-			return obj.Position
+			return obj.CFrame * host.centerOfMass(obj)
 		end
 		if k == "AssemblyAngularVelocity" and obj:IsA("BasePart") then
 			return Vector3.zero

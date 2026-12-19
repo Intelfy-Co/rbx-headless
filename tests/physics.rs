@@ -888,6 +888,68 @@ fn models_move_up_past_obstructions_translate_and_break_joints() {
     );
 }
 #[test]
+fn part_orientation_extents_and_model_pivots() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function near(a,b,e) return (a-b).Magnitude<(e or 2e-3) end
+ -- Values from Roblox Studio.
+ local p=Instance.new("Part")
+ p.CFrame=CFrame.new(1,2,3)*CFrame.fromOrientation(math.rad(10),math.rad(20),math.rad(30))
+ assert(p.Orientation==V(10,20,30), tostring(p.Orientation))
+ assert(near(p.Rotation,V(10.628,19.683,26.384)), tostring(p.Rotation))
+ p.Rotation=V(10,20,30)
+ assert(near(p.Orientation,V(9.391,20.284,33.451)) and p.Position==V(1,2,3))
+ p.Orientation=V(400,-200,30)
+ assert(near(p.Orientation,V(40,160,30)) and near(p.Rotation,V(138.237,15.189,-136.832)))
+ local moved=0 p:GetPropertyChangedSignal("CFrame"):Connect(function() moved+=1 end)
+ p.Orientation=V(0,90,0) assert(moved==1 and near(p.CFrame.LookVector,V(-1,0,0),1e-4))
+ assert(p.ExtentsCFrame==p.CFrame and p.ExtentsSize==p.Size and p.CenterOfMass==V(0,0,0))
+ assert(p.CurrentPhysicalProperties==PhysicalProperties.new(Enum.Material.Plastic))
+ p.CustomPhysicalProperties=PhysicalProperties.new(2,0.5,0.2)
+ assert(p.CurrentPhysicalProperties==PhysicalProperties.new(2,0.5,0.2))
+ assert(p.LocalTransparencyModifier==0 and p.ReceiveAge==0 and p.ResizeIncrement==1)
+ local hidden=0 p:GetPropertyChangedSignal("LocalTransparencyModifier"):Connect(function() hidden+=1 end)
+ p.LocalTransparencyModifier=0.5 assert(p.LocalTransparencyModifier==0.5 and hidden==1)
+ assert(p.ResizeableFaces==Faces.new(Enum.NormalId.Right,Enum.NormalId.Top,Enum.NormalId.Back,Enum.NormalId.Left,Enum.NormalId.Bottom,Enum.NormalId.Front))
+ for _,key in {"ExtentsCFrame","ExtentsSize","CenterOfMass","CurrentPhysicalProperties","ReceiveAge","ResizeIncrement","ResizeableFaces"} do
+  local ok,err=pcall(function() p[key]=p[key] end)
+  assert(not ok and err:find(`Unable to assign property {key}. Property is read only`), err)
+ end
+ local ok,err=pcall(function() p.Orientation=5 end)
+ assert(not ok and err:find("Unable to assign property Orientation. Vector3 expected, got number"), err)
+ local w=Instance.new("WedgePart") w.Size=V(4,6,8)
+ assert(near(w.CenterOfMass,V(0,-1,4/3),1e-5) and w.ExtentsSize==V(4,6,8))
+ local c=Instance.new("CornerWedgePart") assert(near(c.CenterOfMass,V(0.25,-0.5,-0.25),1e-5))
+ local cyl=Instance.new("Part") cyl.Shape=Enum.PartType.Cylinder cyl.Size=V(6,3,4) assert(cyl.ExtentsSize==V(6,3,3))
+ local t=Instance.new("TrussPart") assert(t.ResizeIncrement==2)
+ t.Size=V(2,10,2) assert(t.ResizeableFaces==Faces.new(Enum.NormalId.Top,Enum.NormalId.Bottom))
+ local e=Instance.new("Explosion") assert(e.LocalTransparencyModifier==0)
+
+ -- A new model pivots on its bounding box until its pivot is set.
+ local m=Instance.new("Model")
+ assert(m.WorldPivot==CFrame.identity and m:GetPivot()==CFrame.identity)
+ local a=Instance.new("Part") a.CFrame=CFrame.new(7,0,0) a.Parent=m
+ local b=Instance.new("Part") b.CFrame=CFrame.new(-7,0,0) b.Parent=m
+ assert(m.WorldPivot==CFrame.identity and m:GetPivot()==CFrame.identity)
+ b.CFrame=CFrame.new(-3,0,0) assert(m:GetPivot().Position==V(2,0,0))
+ m:PivotTo(CFrame.new(0,10,0))
+ assert(a.Position==V(5,10,0) and b.Position==V(-5,10,0) and m.WorldPivot==CFrame.new(0,10,0))
+ b.CFrame=CFrame.new(-50,0,0) assert(m:GetPivot()==CFrame.new(0,10,0))
+ m:TranslateBy(V(1,0,0)) assert(m.WorldPivot==CFrame.new(1,10,0))
+ assert(m:Clone().WorldPivot==CFrame.new(1,10,0))
+ m.PrimaryPart=a a.PivotOffset=CFrame.new(0,1,0)
+ m.WorldPivot=CFrame.new(3,3,3)
+ assert(m.WorldPivot==CFrame.new(3,3,3) and m:GetPivot()==a.CFrame*CFrame.new(0,1,0))
+ ok,err=pcall(function() m.WorldPivot=5 end)
+ assert(not ok and err:find("CFrame expected, got number"), err)
+ local placed=Instance.new("Model") local q=Instance.new("Part") q.Anchored=true q.CFrame=CFrame.new(4,0,0) q.Parent=placed
+ placed.Parent=workspace placed:MoveTo(V(20,0,0))
+ assert(q.Position==V(20,0,0) and placed.WorldPivot==CFrame.new(20,0,0))
+ "#,
+    );
+}
+#[test]
 fn explosions_hit_parts_break_joints_and_kill_unprotected_characters() {
     test(
         r#"
