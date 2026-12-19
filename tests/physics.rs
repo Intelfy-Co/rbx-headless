@@ -741,6 +741,59 @@ fn cylindrical_and_universal_constraints_join_bodies() {
     );
 }
 #[test]
+fn physical_animation_constraints_drive_bodies_toward_their_transform() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(at,size,anchored)
+  local q=Instance.new("Part") q.Anchored=anchored q.Size=size q.Position=at q.Parent=workspace
+  return q
+ end
+ local function near(a,b,d) return (a-b).Magnitude<(d or 0.05) end
+ part(V(0,-0.5,0),V(200,1,200),true)
+ local post=part(V(0,20,0),V(1,1,1),true)
+ local arm=part(V(0,17,0),V(1,4,1),false)
+ local a0=Instance.new("Attachment") a0.Parent=post
+ local a1=Instance.new("Attachment") a1.Position=V(0,2,0) a1.Parent=arm
+ local c=Instance.new("AnimationConstraint") c.Attachment0=a0 c.Attachment1=a1
+ c.Transform=CFrame.new(0,-1,0)
+ c.Parent=post
+ assert(not c.IsKinematic)
+
+ -- Attachment1 holds Attachment0's frame times Transform against gravity, and follows it.
+ task.wait(0.5)
+ assert(not arm:IsGrounded() and near(a1.WorldPosition,V(0,19,0),0.01), tostring(a1.WorldPosition))
+ c.Transform=CFrame.new(2,-1,0)*CFrame.Angles(0,0,math.rad(45))
+ task.wait(0.5)
+ assert(near(a1.WorldPosition,V(2,19,0),0.01) and math.abs(arm.Orientation.Z-45)<0.5, tostring(a1.WorldPosition).." "..tostring(arm.Orientation))
+ -- A softer Strength, its natural frequency over 60 Hz, lags behind and sags.
+ c.LinearStrength=0.05
+ task.wait(0.5)
+ c.Transform=CFrame.new(-2,-1,0)
+ task.wait(1/30)
+ assert((a1.WorldPosition-V(-2,19,0)).Magnitude>2, tostring(a1.WorldPosition))
+ task.wait(1)
+ assert(near(a1.WorldPosition*V(1,0,1),V(-2,0,0),0.1) and math.abs(a1.WorldPosition.Y-(19-196.2/(2*math.pi*3)^2))<0.1, tostring(a1.WorldPosition))
+ -- A Strength of 0 applies nothing, and a MaxForce below the part's weight cannot hold it.
+ c.LinearStrength=0
+ task.wait(1)
+ assert(a1.WorldPosition.Y<8, tostring(a1.WorldPosition))
+ c.LinearStrength=1
+ task.wait(1)
+ assert(near(a1.WorldPosition,V(-2,19,0),0.05), tostring(a1.WorldPosition))
+ c.MaxForce=arm.AssemblyMass*workspace.Gravity*0.5
+ task.wait(0.5)
+ assert(a1.WorldPosition.Y<15, tostring(a1.WorldPosition))
+ -- A kinematic one holds the part rigidly instead, grounding it.
+ c.MaxForce=10000
+ task.wait(1)
+ c.IsKinematic=true
+ task.wait(0.5)
+ assert(arm:IsGrounded() and near(a1.WorldPosition,V(-2,19,0),0.01), tostring(a1.WorldPosition))
+ "#,
+    );
+}
+#[test]
 fn plane_and_torsion_spring_constraints_and_line_forces() {
     test(
         r#"
