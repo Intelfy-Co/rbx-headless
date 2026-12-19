@@ -4005,6 +4005,10 @@ return function(host, env, world, heartbeat, signal)
 			if weld and weld.Parent then
 				weld:Destroy()
 			end
+			-- A character destroyed while seated, as by a respawn, only leaves the seat.
+			if host.isDestroyed(h) then
+				return
+			end
 			h.SeatPart = nil
 			announce(h, "SeatPart")
 			if h.Sit then
