@@ -1,4 +1,14 @@
 local host, scheduler, setupStores, setupClients, agent = ...
+-- The names of every member the simulator adds, events included, so a Collection
+-- can refuse a callback for an event no class has.
+host.memberNames = {}
+do
+	local addProperty = host.property
+	function host.property(class, key, fn)
+		host.memberNames[key] = true
+		return addProperty(class, key, fn)
+	end
+end
 local method, property = host.method, host.property
 local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke, phases = scheduler()
 local workspace = game:GetService("Workspace")

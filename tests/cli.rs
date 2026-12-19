@@ -7275,6 +7275,138 @@ fn tags_coming_into_and_out_of_use_fire_tag_events() {
 }
 
 #[test]
+fn collections_track_query_matches_and_run_callbacks_on_members() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local CollectionService = game:GetService("CollectionService")
+        local log = {}
+        local wall = Instance.new("Model")
+        wall.Name = "Wall"
+        wall.Parent = workspace
+        local brick = Instance.new("Part")
+        brick.Name, brick.Anchored, brick.CanCollide = "Brick", true, false
+        brick.Parent = wall
+        local bricks = CollectionService:CreateCollection("Model#Wall > Part#Brick, Part.Gem")
+        assert(typeof(bricks) == "Collection" and bricks.Root == workspace and bricks.Enabled)
+        assert(bricks.Query == "Model#Wall > Part#Brick, Part.Gem" and bricks:GetCount() == 1)
+        function bricks.OnAdded(p) table.insert(log, "+" .. p.Name) end
+        function bricks.OnRemoved(p) table.insert(log, "-" .. p.Name) end
+        assert(table.concat(log, " ") == "+Brick")
+        assert(not pcall(function() bricks.OnAdded = print end))
+        local ok, err = pcall(function() function bricks.OnTuched() end end)
+        assert(not ok and err:find("Tuched"), err)
+        assert(not pcall(function() bricks.OnPropertyChanged.Colour = print end))
+        assert(not pcall(function() bricks.Enabled = 1 end) and not pcall(function() bricks.Query = "Part" end))
+
+        local touched, colors, flags, beats = {}, 0, 0, 0
+        function bricks.OnTouched(p, other) table.insert(touched, p.Name .. ">" .. other.Name) end
+        function bricks.OnPropertyChanged.Color(p) colors += 1 end
+        function bricks.OnAttributeChanged.Lit(p) flags += 1 end
+        local gem = Instance.new("Part")
+        gem.Name = "Gem"
+        gem.Parent = workspace
+        gem:AddTag("Gem")
+        assert(bricks:GetCount() == 1)
+        task.wait()
+        assert(bricks:GetCount() == 2 and table.concat(log, " ") == "+Brick +Gem")
+        assert(CollectionService:GetCollections(gem)[1] == bricks and #CollectionService:GetCollections(wall) == 0)
+        gem.Color = Color3.new(1, 0, 0)
+        gem:SetAttribute("Lit", true)
+        Instance.new("Part").Color = Color3.new(0, 1, 0)
+        task.wait()
+        assert(colors == 1 and flags == 1, colors .. " " .. flags)
+        function bricks.OnHeartbeat(p, dt) assert(dt > 0) beats += 1 end
+        task.wait()
+        assert(beats == 2, beats)
+        local ball = Instance.new("Part")
+        ball.Name, ball.Anchored = "Ball", true
+        ball.Parent = workspace
+        ball.Anchored = false
+        task.wait(.1)
+        assert(table.find(touched, "Brick>Ball"), table.concat(touched, " "))
+
+        gem:RemoveTag("Gem")
+        task.wait()
+        assert(table.concat(log, " ") == "+Brick +Gem -Gem" and bricks:GetCount() == 1)
+        gem.Color = Color3.new(0, 0, 1)
+        task.wait()
+        assert(colors == 1)
+        bricks.Enabled = false
+        assert(bricks:GetCount() == 0)
+        task.wait()
+        assert(table.concat(log, " ") == "+Brick +Gem -Gem -Brick")
+        bricks.Enabled = true
+        task.wait()
+        assert(bricks:GetCount() == 1 and table.concat(log, " ") == "+Brick +Gem -Gem -Brick +Brick")
+        local seen = 0
+        bricks:ForEach(function(p) seen += 1 p.Parent = nil end)
+        assert(seen == 1)
+        ok, err = pcall(function() bricks:ForEach(function() task.wait() end) end)
+        assert(not ok and err:find("yield"), err)
+        task.wait()
+        assert(bricks:GetCount() == 0)
+        bricks:Destroy()
+        assert(not pcall(function() bricks:ForEach(print) end))
+
+        -- Comparisons, :has, :not and :in-radius
+        local clear = CollectionService:CreateCollection("BasePart[Transparency >= 0.5]:not(.Solid)")
+        local handles = CollectionService:CreateCollection("Model:has(> Part#Handle)")
+        local near = CollectionService:CreateCollection("Part.Ball:in-radius(10, #Target)")
+        local target = Instance.new("Part")
+        target.Name, target.Anchored, target.Position = "Target", true, Vector3.new(0, 50, 0)
+        target.Parent = workspace
+        ball:AddTag("Ball")
+        ball.Anchored = true
+        ball.Position = Vector3.new(4, 50, 0)
+        ball.Transparency = 0.5
+        local sword = Instance.new("Model")
+        local handle = Instance.new("Part")
+        handle.Name = "Handle"
+        handle.Parent = sword
+        sword.Parent = workspace
+        task.wait()
+        assert(clear:GetCount() == 1 and handles:GetCount() == 1 and near:GetCount() == 1)
+        ball:AddTag("Solid")
+        ball.Position = Vector3.new(40, 50, 0)
+        handle.Parent = nil
+        task.wait()
+        assert(clear:GetCount() == 0 and handles:GetCount() == 0 and near:GetCount() == 0)
+        assert(not pcall(CollectionService.CreateCollection, CollectionService, "Part[Size = 1]"))
+        assert(not pcall(CollectionService.CreateCollection, CollectionService, "Part:hover"))
+        assert(not pcall(CollectionService.CreateCollection, CollectionService, "[Anchored true]"))
+
+        -- A collection under a folder ends when the folder is destroyed.
+        local folder = Instance.new("Folder")
+        Instance.new("Part", folder)
+        local inside = CollectionService:CreateCollection("Part", folder)
+        local gone = 0
+        function inside.OnRemoved() gone += 1 end
+        assert(inside:GetCount() == 1)
+        folder:Destroy()
+        task.wait()
+        assert(gone == 1 and inside:GetCount() == 0)
+
+        local p = game.Players:GetPlayers()[1]
+        local count = headless.client(p, [[
+            local folder = Instance.new("Folder")
+            local list = game:GetService("CollectionService"):CreateCollection("Part", folder)
+            Instance.new("Part", folder)
+            task.wait()
+            return list:GetCount()
+        ]])
+        assert(count == 1, count)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn progression_and_journey_analytics_are_recorded_and_checked() {
     run(
         &[
