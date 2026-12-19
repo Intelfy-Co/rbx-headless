@@ -4014,8 +4014,17 @@ return function(host, env, world, heartbeat, signal)
 			h.Running:fire(speedXZ)
 			r.speed = speedXZ
 		end
+		-- A player whose client turns the character with the camera (RotationType
+		-- CameraRelative) faces the camera's heading.
+		local owner = not hold
+			and not standing
+			and h.AutoRotate
+			and host.cameraFacing
+			and game:GetService("Players"):GetPlayerFromCharacter(h.Parent)
+		local facing = owner and host.cameraFacing(owner)
 		local cf = if hold and h.AutoRotate
 			then CFrame.lookAt(q, q - hold)
+			elseif facing then CFrame.lookAt(q, q + facing)
 			elseif r.dir.Magnitude > 0.01 and h.AutoRotate and not standing then CFrame.lookAt(q, q + r.dir)
 			else CFrame.new(q) * root.CFrame.Rotation
 		-- Every part in the character, its accessories and tools included, moves with
