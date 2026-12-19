@@ -3902,6 +3902,113 @@ fn camera_toggle_mode_locks_rotation_with_a_right_click() {
 }
 
 #[test]
+fn click_to_move_walks_the_local_character_to_a_clicked_point() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"controls","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[300,1,300]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local root = p.Character.HumanoidRootPart
+        local function flat(v)
+            return Vector3.new(v.X, 0, v.Z)
+        end
+        -- Right-clicks the point on the screen over a spot in the world.
+        local function click(spot, hold)
+            local at = headless.client(p, `local s = workspace.CurrentCamera:WorldToScreenPoint(Vector3.new({spot.X}, {spot.Y}, {spot.Z})) return Vector2.new(s.X, s.Y)`)
+            headless.moveMouse(p, at)
+            headless.key(p, Enum.UserInputType.MouseButton2, true)
+            task.wait(hold or 0)
+            headless.key(p, Enum.UserInputType.MouseButton2, false)
+        end
+        local function hold(key, seconds)
+            headless.key(p, key, true)
+            task.wait(seconds)
+            headless.key(p, key, false)
+        end
+        local wall = Instance.new("Part")
+        wall.Anchored, wall.Size, wall.Position, wall.Parent = true, Vector3.new(30, 12, 2), Vector3.new(10, 6, -12), workspace
+        p.DevComputerMovementMode = Enum.DevComputerMovementMode.ClickToMove
+        headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            cam.CameraType = Enum.CameraType.Scriptable
+            cam.CFrame = CFrame.lookAt(Vector3.new(0, 80, 40), Vector3.new(0, 0, -10))
+        ]])
+        task.wait(0.2)
+        -- The developer's ClickToMove leaves the keyboard only Space.
+        local start = root.Position
+        hold(Enum.KeyCode.W, 0.5)
+        assert((flat(root.Position - start)).Magnitude < 0.1)
+        -- A right-click walks the character to the point, around the wall in the way.
+        local goal = Vector3.new(10, 0.5, -30)
+        click(goal)
+        task.wait(1)
+        assert((flat(root.Position - start)).Magnitude > 3, "the character walks")
+        task.wait(6)
+        assert((flat(root.Position - goal)).Magnitude < 2, tostring(root.Position))
+        assert(root.AssemblyLinearVelocity.Magnitude < 0.5, "the character stops at the end")
+        -- A right-click held longer than a quarter second only turns the camera.
+        start = root.Position
+        click(Vector3.new(-20, 0.5, 0), 0.4)
+        task.wait(1)
+        assert((flat(root.Position - start)).Magnitude < 0.1)
+        -- With the user's own ClickToMove, keys still walk the character and cancel a path.
+        p.DevComputerMovementMode = Enum.DevComputerMovementMode.UserChoice
+        headless.client(p, [[
+            UserSettings():GetService("UserGameSettings").ComputerMovementMode = Enum.ComputerMovementMode.ClickToMove
+        ]])
+        task.wait(0.1)
+        click(Vector3.new(-20, 0.5, -30))
+        task.wait(0.5)
+        local moving = root.Position
+        assert((flat(moving - start)).Magnitude > 2)
+        hold(Enum.KeyCode.S, 0.3)
+        task.wait(1)
+        local stopped = root.Position
+        task.wait(0.5)
+        assert((flat(root.Position - stopped)).Magnitude < 0.1, "a movement key cancels the path")
+        -- With KeyboardMouse a right-click does nothing.
+        headless.client(p, [[
+            UserSettings():GetService("UserGameSettings").ComputerMovementMode = Enum.ComputerMovementMode.KeyboardMouse
+        ]])
+        task.wait(0.1)
+        click(Vector3.new(0, 0.5, 0))
+        task.wait(1)
+        assert((flat(root.Position - stopped)).Magnitude < 0.1)
+        -- On a phone, TouchMovementMode ClickToMove walks to a tapped point.
+        headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            input.TouchEnabled, input.KeyboardEnabled, input.MouseEnabled = true, false, false
+            input.PreferredInput = Enum.PreferredInput.Touch
+            UserSettings():GetService("UserGameSettings").TouchMovementMode = Enum.TouchMovementMode.ClickToMove
+        ]])
+        goal = Vector3.new(-10, 0.5, -20)
+        local at = headless.client(p, `local s = workspace.CurrentCamera:WorldToScreenPoint(Vector3.new({goal.X}, {goal.Y}, {goal.Z})) return Vector2.new(s.X, s.Y)`)
+        headless.tap(p, at)
+        task.wait(0.1)
+        assert(headless.client(p, [[return game:GetService("UserInputService").PreferredInput]]) == Enum.PreferredInput.Touch)
+        task.wait(4)
+        assert((flat(root.Position - goal)).Magnitude < 2, tostring(root.Position))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn default_controls_walk_and_jump_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(

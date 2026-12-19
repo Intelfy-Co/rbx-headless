@@ -1879,16 +1879,18 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return active
 		end
 		input:GetPropertyChangedSignal("PreferredInput"):Connect(usePad)
-		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, function()
+		local click = host.clickToMove(c)
+		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, function(dt)
 			local player = c.forward[c.player]
 			local humanoid = player and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 			local mode = player and player.DevComputerMovementMode
 			local gamepad = usePad()
+			local clicking, wasd = click.mode(player)
 			local active = humanoid
 				and c.controlState.enabled
 				and not gamepad
 				and mode ~= Enum.DevComputerMovementMode.Scriptable
-				and mode ~= Enum.DevComputerMovementMode.ClickToMove
+				and (mode ~= Enum.DevComputerMovementMode.ClickToMove or clicking)
 				and not input:GetFocusedTextBox()
 			local dir = Vector3.zero
 			if gamepad and humanoid then
@@ -1900,14 +1902,22 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				local function axis(on)
 					return if on then 1 else 0
 				end
-				dir = Vector3.new(
-					axis(held(K.D)) - axis(held(K.A)),
-					0,
-					axis(held(K.S, K.Down)) - axis(held(K.W, K.Up))
-				)
+				if not clicking or wasd then
+					dir = Vector3.new(
+						axis(held(K.D)) - axis(held(K.A)),
+						0,
+						axis(held(K.S, K.Down)) - axis(held(K.W, K.Up))
+					)
+				end
 				if held(K.Space) or input:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, K.ButtonA) then
 					humanoid.Jump = true
 				end
+			end
+			click.keyboard = dir.Magnitude
+			-- A click-to-move path walks the character in world space while no key does.
+			if click.step(player, humanoid, clicking and active, dt) and dir.Magnitude == 0 then
+				moving = true
+				return
 			end
 			if dir.Magnitude > 0 then
 				moving = true
@@ -1934,6 +1944,402 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 		end)
+	end
+	-- Roblox's ClickToMoveController, while the movement mode is ClickToMove: the
+	-- DevComputerMovementMode, or the user's ComputerMovementMode under UserChoice,
+	-- on a keyboard, mouse or gamepad, and the DevTouchMovementMode or the user's
+	-- TouchMovementMode on touch. A right-click shorter than 0.25 seconds that moves
+	-- under 5 pixels, or an unprocessed touch tap, casts a ray through the camera
+	-- from that point, up to 1000 studs past the local character, then down from
+	-- 1.5 studs off the surface it hit to the ground below. PathfindingService plans
+	-- a path there for an agent the size of the character's collidable parts, which
+	-- can jump while JumpPower is above 0 and climb, and the character walks it a
+	-- waypoint at a time, jumping at Jump waypoints. A waypoint counts as reached
+	-- within 1 stud of the plane through it facing the previous one (more at speed);
+	-- in the air, the next one waits for a FreeFalling change and 0.1 seconds when it
+	-- is a jump or turns more than 5 degrees. A waypoint not reached in 8 seconds, a
+	-- blocked path that cannot be planned again, death, sitting or a move of more
+	-- than WalkSpeed studs at once ends the walk. With the user's own ClickToMove,
+	-- the keyboard still walks the character and a movement key cancels the path;
+	-- the developer's leaves it only Space to jump. Two fingers tapped at once
+	-- activate the equipped tool, as does reaching a character that was tapped.
+	-- Roblox's path display and failure animation are not drawn.
+	function host.clickToMove(c)
+		local world, input = c.game, c.game:GetService("UserInputService")
+		local workspace = world:GetService("Workspace")
+		local settings = c.globals.UserSettings():GetService("UserGameSettings")
+		local params = shared.RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local self = { down = -math.huge, at = Vector2.zero, pather = nil, cleanup = false, jumped = false }
+		local function player()
+			return c.forward[c.player]
+		end
+		function self.mode(p)
+			if not p then
+				return false, false
+			end
+			local preferred = input.PreferredInput
+			if preferred == Enum.PreferredInput.Touch then
+				local dev = p.DevTouchMovementMode
+				return dev == Enum.DevTouchMovementMode.ClickToMove
+					or (
+						dev == Enum.DevTouchMovementMode.UserChoice
+						and settings.TouchMovementMode == Enum.TouchMovementMode.ClickToMove
+					),
+					false
+			elseif preferred == Enum.PreferredInput.KeyboardAndMouse or preferred == Enum.PreferredInput.Gamepad then
+				local dev = p.DevComputerMovementMode
+				local user = dev == Enum.DevComputerMovementMode.UserChoice
+					and settings.ComputerMovementMode == Enum.ComputerMovementMode.ClickToMove
+				return dev == Enum.DevComputerMovementMode.ClickToMove or user, user
+			end
+			return false, false
+		end
+		local function humanoidOf(p)
+			local character = p and p.Character
+			return character and character:FindFirstChildOfClass("Humanoid"), character
+		end
+		local function equipped(character)
+			return character and character:FindFirstChildOfClass("Tool")
+		end
+		local function cleanupPath()
+			local pather = self.pather
+			if pather then
+				pather.cancelled = true
+				pather.cleanup()
+				self.pather = nil
+			end
+			self.cleanup = true
+		end
+		self.cancel = cleanupPath
+		local function newPather(target, normal, humanoid, character)
+			local this = {
+				target = target,
+				point = 0,
+				offset = Vector3.zero,
+				normal = Vector3.zero,
+				distance = 0,
+				waypoint = nil,
+				jump = false,
+				direction = Vector3.zero,
+				nextJump = false,
+				timeout = 0,
+				connections = {},
+				started = false,
+				cancelled = false,
+			}
+			local root = humanoid.RootPart
+			if not root then
+				return nil
+			end
+			this.origin = root.CFrame.Position
+			-- The agent is the size of the character's collidable parts, in its
+			-- PrimaryPart's space.
+			local extents
+			local primary = character.PrimaryPart
+			if primary then
+				local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
+				for _, part in character:GetDescendants() do
+					if part:IsA("BasePart") and part.CanCollide then
+						local frame, half = primary.CFrame:Inverse() * part.CFrame, part.Size / 2
+						for _, corner in
+							{ Vector3.new(1, 1, 1), Vector3.new(1, 1, -1), Vector3.new(1, -1, 1), Vector3.new(1, -1, -1),
+							Vector3.new(-1, 1, 1), Vector3.new(-1, 1, -1), Vector3.new(-1, -1, 1), Vector3.new(-1, -1, -1) }
+						do
+							local v = frame * (half * corner)
+							lo, hi = lo:Min(v), hi:Max(v)
+						end
+					end
+				end
+				local r = hi - lo
+				extents = if r.X >= 0 and r.Y >= 0 and r.Z >= 0 then r else nil
+			end
+			extents = extents or character:GetExtentsSize()
+			this.rise = humanoid.Sit
+			this.path = world:GetService("PathfindingService"):CreatePath({
+				AgentRadius = 0.5 * math.sqrt(extents.X * extents.X + extents.Z * extents.Z),
+				AgentHeight = extents.Y,
+				AgentCanJump = humanoid.JumpPower > 0,
+				AgentCanClimb = true,
+			})
+			-- The ground below the point, in case it is on a wall.
+			params.FilterDescendantsInstances = { character }
+			local ground = workspace:Raycast(target + normal * 1.5, -Vector3.yAxis * 50, params)
+			if ground then
+				this.target = ground.Position
+			end
+			function this.cleanup()
+				for _, connection in this.connections do
+					connection:Disconnect()
+				end
+				table.clear(this.connections)
+				this.started = false
+			end
+			local function finish(ok)
+				if self.pather == this then
+					cleanupPath()
+				end
+				if ok and this.hit then
+					local tool = equipped(character)
+					if tool then
+						tool:Activate()
+					end
+				end
+			end
+			local function moveTo(current, nextPoint, index)
+				local normal = current.Position - nextPoint.Position
+				if nextPoint.Label ~= "Climb" then
+					normal = Vector3.new(normal.X, 0, normal.Z)
+				end
+				if normal.Magnitude > 1e-6 then
+					this.normal = normal.Unit
+					this.distance = this.normal:Dot(nextPoint.Position)
+				else
+					this.normal, this.distance = Vector3.zero, 0
+				end
+				this.jump = nextPoint.Action == Enum.PathWaypointAction.Jump
+				this.waypoint, this.point, this.timeout = nextPoint.Position, index, 0
+			end
+			local reachedPoint
+			function reachedPoint(reached)
+				if not reached or this.cancelled then
+					finish(false)
+					this.cleanup()
+					return
+				end
+				local index = this.point + 1
+				if index > #this.points then
+					finish(true)
+					this.cleanup()
+					return
+				end
+				local current, nextPoint = this.points[this.point], this.points[index]
+				local state = humanoid:GetState()
+				local S = Enum.HumanoidStateType
+				if state == S.FallingDown or state == S.Freefall or state == S.Jumping then
+					local hold = nextPoint.Action == Enum.PathWaypointAction.Jump
+					if not hold and this.point > 1 then
+						local before = current.Position - this.points[this.point - 1].Position
+						local after = nextPoint.Position - current.Position
+						hold = Vector2.new(before.X, before.Z).Unit:Dot(Vector2.new(after.X, after.Z).Unit) < 0.996
+					end
+					if hold then
+						this.waiting = true
+						local connection
+						connection = humanoid.FreeFalling:Connect(function()
+							connection:Disconnect()
+							task.delay(0.1, function()
+								this.waiting = false
+								if this.started and not this.cancelled then
+									moveTo(current, nextPoint, index)
+								end
+							end)
+						end)
+						table.insert(this.connections, connection)
+						return
+					end
+				end
+				moveTo(current, nextPoint, index)
+			end
+			local function interrupted()
+				this.cancelled = true
+				reachedPoint(false)
+			end
+			function this.start()
+				this.started = true
+				if #this.points == 0 then
+					finish(false)
+					return
+				end
+				this.offset = Vector3.new(0, this.points[1].Position.Y - this.origin.Y, 0)
+				table.insert(this.connections, humanoid.Seated:Connect(interrupted))
+				table.insert(this.connections, humanoid.Died:Connect(interrupted))
+				local last = root.CFrame.Position
+				table.insert(
+					this.connections,
+					root:GetPropertyChangedSignal("CFrame"):Connect(function()
+						local now = root.CFrame.Position
+						local jump = (now - last).Magnitude
+						last = now
+						if jump > humanoid.WalkSpeed then
+							interrupted()
+						end
+					end)
+				)
+				this.point = 1
+				reachedPoint(true)
+			end
+			local function reached(at, velocity)
+				local hit = true
+				if this.normal ~= Vector3.zero then
+					local dist = this.normal:Dot(at) - this.distance
+					hit = dist < math.max(1, 0.0625 * -this.normal:Dot(velocity))
+				end
+				if hit then
+					this.waypoint, this.normal, this.distance = nil, Vector3.zero, 0
+				end
+				return hit
+			end
+			function this.step(dt)
+				if not this.started or this.cancelled then
+					return
+				end
+				this.timeout += dt
+				if this.timeout > 8 then
+					reachedPoint(false)
+					return
+				elseif this.waiting then
+					return
+				end
+				local at = root.Position + this.offset
+				local velocity = root.AssemblyLinearVelocity
+				while this.started and not this.waiting and reached(at, velocity) do
+					reachedPoint(true)
+				end
+				if this.started and not this.waiting and this.waypoint then
+					local toward = this.waypoint - at
+					this.direction = if toward.Magnitude > 1e-6 then toward.Unit else Vector3.zero
+					this.nextJump, this.jump = this.jump, false
+				end
+			end
+			this.path:ComputeAsync(this.origin, this.target)
+			this.points = this.path:GetWaypoints()
+			this.valid = this.path.Status == Enum.PathStatus.Success
+			-- A blocked waypoint ahead plans the path again from where the character is.
+			table.insert(
+				this.connections,
+				this.path.Blocked:Connect(function(index)
+					if index < this.point or this.recomputing then
+						return
+					end
+					this.recomputing = true
+					this.origin = root.CFrame.Position
+					this.path:ComputeAsync(this.origin, this.target)
+					this.points = this.path:GetWaypoints()
+					if #this.points > 0 then
+						this.offset = this.points[1].Position - this.origin
+					end
+					if this.path.Status == Enum.PathStatus.Success then
+						this.point = 1
+						reachedPoint(true)
+					else
+						finish(false)
+						this.cleanup()
+					end
+					this.recomputing = false
+				end)
+			)
+			return this
+		end
+		-- Walks to the point under a tap or click, or with two fingers activates the tool.
+		local function tap(positions)
+			local p = player()
+			local humanoid, character = humanoidOf(p)
+			if not humanoid or humanoid.Health <= 0 then
+				return
+			end
+			if #positions >= 2 then
+				local tool = equipped(character)
+				if tool then
+					tool:Activate()
+				end
+				return
+			end
+			local cam = workspace.CurrentCamera
+			if not cam or not character then
+				return
+			end
+			local ray = cam:ScreenPointToRay(positions[1].X, positions[1].Y)
+			params.FilterDescendantsInstances = { character }
+			local result = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+			if not result then
+				return
+			end
+			-- A part that cannot collide in another character's model marks that
+			-- character as the target.
+			local hit
+			if not result.Instance.CanCollide then
+				local at = result.Instance
+				while at and not at:FindFirstChildOfClass("Humanoid") do
+					at = at.Parent
+				end
+				hit = at
+			end
+			cleanupPath()
+			local pather = newPather(result.Position, result.Normal, humanoid, character)
+			if pather and pather.valid then
+				self.cleanup = false
+				self.pather = pather
+				pather.hit = hit
+				pather.start()
+			elseif pather then
+				pather.cleanup()
+			end
+		end
+		local K = Enum.KeyCode
+		local MOVEMENT = { [K.W] = true, [K.A] = true, [K.S] = true, [K.D] = true, [K.Up] = true, [K.Down] = true }
+		input.InputBegan:Connect(function(io, processed)
+			local clicking, wasd = self.mode(player())
+			if not clicking then
+				return
+			end
+			if io.UserInputType == Enum.UserInputType.MouseButton2 then
+				self.down, self.at = host.clock(), Vector2.new(io.Position.X, io.Position.Y)
+			elseif wasd and not processed and io.UserInputType == Enum.UserInputType.Keyboard and MOVEMENT[io.KeyCode] then
+				cleanupPath()
+			end
+		end)
+		input.InputEnded:Connect(function(io)
+			local clicking = self.mode(player())
+			if not clicking or io.UserInputType ~= Enum.UserInputType.MouseButton2 then
+				return
+			end
+			local at = Vector2.new(io.Position.X, io.Position.Y)
+			local still = self.pather ~= nil or self.keyboard == 0
+			if host.clock() - self.down < 0.25 and (at - self.at).Magnitude < 5 and still then
+				task.spawn(tap, { at })
+			end
+		end)
+		input.TouchTap:Connect(function(positions, processed)
+			if not processed and self.mode(player()) then
+				task.spawn(tap, positions)
+			end
+		end)
+		world:GetService("GuiService").MenuOpened:Connect(cleanupPath)
+		-- Each frame: walks the path and reports whether it moved the character.
+		local was = false
+		function self.step(p, humanoid, on, dt)
+			if on ~= was then
+				was = on
+				if not on then
+					cleanupPath()
+				end
+			end
+			local pather = self.pather
+			local moved = false
+			if on and pather and humanoid then
+				pather.step(dt)
+				if self.pather == pather then
+					local dir = pather.direction * Vector3.new(1, 0, 1)
+					p:Move(if dir.Magnitude > 1e-6 then dir.Unit else Vector3.zero, false)
+					moved = true
+					if pather.nextJump then
+						humanoid.Jump = true
+						self.jumped = true
+					else
+						self.jumped = false
+					end
+				end
+			end
+			if self.cleanup then
+				self.cleanup, self.jumped = false, false
+				if humanoid then
+					p:Move(Vector3.zero, false)
+				end
+			end
+			return moved
+		end
+		return self
 	end
 	function host.launchClient(player)
 		local fresh = clients[player] == nil
