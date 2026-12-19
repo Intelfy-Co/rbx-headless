@@ -194,6 +194,9 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 150. [x] **Player mouse.** Mouse `Hit`, `Target`, `TargetFilter`, `TargetSurface`, `Origin`, `UnitRay`, `X`, `Y`, `ViewSizeX`, `ViewSizeY` and `Icon`, from the synthetic mouse and the camera, and its `Button1Down`, `Button1Up`, `Button2Down`, `Button2Up`, `Move`, `WheelForward`, `WheelBackward` and `Idle` events. Tools aim with `mouse.Hit` every frame, and reading it raised an error.
 151. [x] **Humanoid root part on clients.** `Humanoid.RootPart` on a client's copy of a character, and on a humanoid the character controller has not moved yet. Client camera and movement code reads it each frame, and it was nil.
 152. [x] **Game time.** `Workspace.DistributedGameTime`, counting the server's time since it started and a client's since it connected. Round timers and anti-cheat checks read it, and it stayed 0.
+153. [ ] **Default client camera.** On a client, CurrentCamera is Custom and its CameraSubject the local character's Humanoid once it spawns, as the engine sets them, and the default camera follows the subject at the default zoom between StarterPlayer's zoom limits, so camera-relative movement and Mouse rays start behind the character. Client code reads the camera every frame; today it stays Fixed at its starting CFrame.
+154. [ ] **Characters pushing each other.** Characters collide by their torso, head and root, as Roblox's rigs do, so the character controller stops at another character and pushes it by their masses instead of passing through it. This is the last "characters pushing each other" entry of the Systems table.
+155. [ ] **A new place's services.** With `--empty`, the DataModel starts with the services a new Studio place has, such as Lighting, ReplicatedStorage and StarterPlayer, so `game.Lighting` and similar lookups resolve at startup as they do in Roblox.
 
 ## Keeping it current
 
