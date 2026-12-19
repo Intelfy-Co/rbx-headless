@@ -540,8 +540,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			wait = task.wait,
 			delay = task.delay,
 			spawn = task.defer,
-			print = shared.print,
-			warn = shared.warn,
 			DateTime = shared.DateTime,
 			PathWaypoint = shared.PathWaypoint,
 			FloatCurveKey = shared.FloatCurveKey,
@@ -559,6 +557,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			BrickColor = shared.BrickColor,
 		}
 		env.settings, env.UserSettings = host.settingsGlobals(true)
+		env.print, env.warn = host.printers(world, host.writePrint, host.writeWarn)
 		c.globals = setmetatable(env, { __index = getfenv(0) })
 		releaseEarly(c)
 		return c

@@ -7581,6 +7581,118 @@ fn clients_run_concurrently_and_background_errors_fail() {
 }
 
 #[test]
+fn script_errors_and_logs_reach_script_context_and_log_service() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local LogService = game:GetService("LogService")
+        local seen = {}
+        LogService.MessageOut:Connect(function(m, kind, context) table.insert(seen, { m, kind, context }) end)
+        print("hello", 1, true)
+        warn("careful")
+        LogService:Info("User {name} has {count} items {{x}} {missing}", { name = "Alice", count = 42 })
+        LogService:Output("Touched {part}", { part = workspace, 7 })
+        assert(seen[1][1] == "hello 1 true" and seen[1][2] == Enum.MessageType.MessageOutput and seen[1][3] == nil)
+        assert(seen[2][1] == "careful" and seen[2][2] == Enum.MessageType.MessageWarning)
+        assert(seen[3][1] == "User Alice has 42 items {x} {missing}" and seen[3][2] == Enum.MessageType.MessageInfo, seen[3][1])
+        assert(seen[4][1] == "Touched Workspace" and seen[4][3].part == "Workspace" and seen[4][3]["1"] == 7)
+        local ok, err = pcall(function() LogService:Error("Failed: {reason}", { reason = "timeout" }) end)
+        assert(not ok and err.message == "Failed: timeout" and err.template == "Failed: {reason}")
+        assert(err.context.reason == "timeout" and tostring(err) == "Failed: timeout" and type(err.stack) == "string")
+        assert(not pcall(function() LogService:Log(Enum.MessageType.MessageError, "x") end))
+        LogService:Log(Enum.MessageType.MessageWarning, "low {hp}", { hp = 5 })
+        assert(seen[5][1] == "Failed: timeout" and seen[5][2] == Enum.MessageType.MessageError and seen[7][1] == "low 5")
+        local history = LogService:GetLogHistory()
+        assert(#history == 7 and history[1].message == "hello 1 true" and history[3].context.count == 42)
+        assert(history[2].messageType == Enum.MessageType.MessageWarning and type(history[1].timestamp) == "number")
+        LogService:ClearOutput()
+        assert(#LogService:GetLogHistory() == 0)
+        for i = 1, 600 do LogService:Output(tostring(i)) end
+        history = LogService:GetLogHistory()
+        assert(#history == 512 and history[1].message == "89")
+        assert(not pcall(function() return LogService:GetLogHistoryAsync(User.fromId(0)) end))
+        -- Loggers fire MessageOut on themselves and each ancestor, and never throw.
+        local combat = LogService:GetLogger("Combat")
+        local damage = combat:GetLogger("Damage")
+        assert(damage.Name == "Damage" and damage.FullPath == "Combat.Damage" and combat.FullPath == "Combat")
+        assert(LogService:GetLogger("Combat") == combat and combat:GetLogger("Damage") == damage)
+        local heard = {}
+        combat.MessageOut:Connect(function(m, kind) table.insert(heard, m) end)
+        damage:Error("Hit for {amount}", { amount = 10 })
+        damage:Log(Enum.MessageType.MessageError, "again")
+        assert(table.concat(heard, ",") == "Hit for 10,again" and seen[#seen][1] == "again")
+        for _, bad in { "", "a.b", "a\nb" } do
+            assert(not pcall(function() LogService:GetLogger(bad) end))
+        end
+        -- Each client has its own log.
+        local p = game.Players.Player1
+        local before = #seen
+        headless.client(p, [[
+            _G.out = {}
+            game:GetService("LogService").MessageOut:Connect(function(m) table.insert(_G.out, m) end)
+            print("from client")
+        ]])
+        assert(#seen == before and headless.client(p, "return _G.out[1]") == "from client")
+        -- Errors that end a script's thread fire ScriptContext.Error where they ran.
+        local errors = {}
+        game:GetService("ScriptContext").Error:Connect(function(m, trace, s) table.insert(errors, { m, trace, s }) end)
+        headless.allowScriptErrors = true
+        local s = Instance.new("Script")
+        s.Name = "Broken"
+        s.Source = "local function boom() error('kaboom') end\nboom()"
+        s.Parent = game:GetService("ServerScriptService")
+        headless.start(s)
+        assert(#errors == 1 and errors[1][1] == "ServerScriptService.Broken:1: kaboom" and errors[1][3] == s, errors[1] and errors[1][1])
+        assert(errors[1][2]:find("ServerScriptService.Broken:1 function boom", 1, true), errors[1][2])
+        assert(headless.scriptErrors[1].script == s and LogService:GetLogHistory()[#LogService:GetLogHistory()].messageType == Enum.MessageType.MessageError)
+        headless.client(p, [[
+            game:GetService("ScriptContext").Error:Connect(function(m) _G.clientError = m end)
+        ]])
+        headless.startClient(p, "task.wait(1) error('client broke', 0)")
+        task.wait(2)
+        assert(#errors == 1 and headless.client(p, "return _G.clientError") == "client broke")
+    "#,
+        ],
+        0,
+    );
+    // By default an uncaught error fails the run, after ScriptContext.Error fires.
+    let report = run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        game:GetService("ScriptContext").Error:Connect(function(m) print("reported", m) end)
+        local s = Instance.new("Script")
+        s.Source = "task.wait(1) error('late', 0)"
+        s.Parent = game:GetService("ServerScriptService")
+        headless.start(s)
+        task.wait(2)
+    "#,
+        ],
+        1,
+    );
+    let log = report["results"][0]["log"].as_str().unwrap();
+    assert!(log.contains("reported\tlate"), "{log}");
+    // The test's own tasks fail it even when script errors are allowed.
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        headless.allowScriptErrors = true
+        task.spawn(function() error("own task") end)
+        task.wait(1)
+    "#,
+        ],
+        1,
+    );
+}
+
+#[test]
 fn instance_state_survives_garbage_collection() {
     // Lune drops an instance's userdata once Lua holds no reference. State keyed
     // by that userdata must outlive it while the instance is still in the tree.

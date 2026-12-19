@@ -347,7 +347,7 @@ function headless.lowMemory()
 end
 -- A legacy AutoTest driver can report a failure without raising an error.
 local sawCheck, sawSummary, failed = false, false, false
-function shared.print(...)
+local function writePrint(...)
 	local text = ...
 	if type(text) == "string" and text:match("^%[AUTOTEST%] ") then
 		if text:match("^%[AUTOTEST%] FAIL") or text:match("^%[AUTOTEST%] .-module failed") then
@@ -367,7 +367,7 @@ function shared.print(...)
 	print(...)
 end
 local warnings = 0
-function shared.warn(...)
+local function writeWarn(...)
 	warnings += 1
 	local text = ...
 	if type(text) == "string" and (text:match("^%[AUTOTEST%] .-failed:") or text:match("^%[AUTOTEST%] FAIL")) then
@@ -379,6 +379,15 @@ function shared.warn(...)
 	end
 	warn(table.concat(args, " ", 1, args.n))
 end
+-- print and warn also append to the DataModel's log; see logs.luau.
+local logPrint, logWarn = writePrint, writeWarn
+function shared.print(...)
+	logPrint(...)
+end
+function shared.warn(...)
+	logWarn(...)
+end
+host.writePrint, host.writeWarn = writePrint, writeWarn
 host.physics(host, shared, workspace, heartbeat, signal)
 host.avatarRules(host)
 host.characterScripts(host)
@@ -395,6 +404,15 @@ host.assets(host, shared)
 host.images(host, shared)
 host.meshes(host, shared)
 host.calls(host, shared)
+host.logs(host, shared)
+logPrint, logWarn = host.printers(game, writePrint, writeWarn)
+-- An error that ends a thread is reported on the DataModel that ran it.
+function phases.onError(err, trace, co, owner)
+	local dm = if owner and owner.game then owner.game else game
+	return host.scriptError(dm, err, trace, co, function(env)
+		return rawget(env, "task") == testTask
+	end)
+end
 shared.tick = function()
 	return epoch + clock()
 end
