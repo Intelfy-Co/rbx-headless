@@ -3188,7 +3188,8 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Tracks keep playback state, speed and weight. A track whose animation has a
 	-- headless.animations fixture also advances on the virtual clock and fires its
-	-- keyframe, marker, loop and stop events. Poses are not evaluated and fades are instant.
+	-- keyframe, marker, loop and stop events, and its keyframes' poses set joints'
+	-- Transform. Fades are instant.
 	local playing = perInstance()
 	local running, ticker = {}, nil
 	local function clip(animation)
@@ -3205,6 +3206,9 @@ return function(host, env, world, heartbeat, signal)
 			if at then
 				table.remove(list, at)
 			end
+		end
+		if was and t._poses then
+			host.repose(t._animator)
 		end
 		if was then
 			t.Stopped:fire()
@@ -3317,6 +3321,8 @@ return function(host, env, world, heartbeat, signal)
 			_list = list,
 			_cues = cues,
 			_markers = {},
+			_poses = if data then host.posesOf(data) else nil,
+			_animator = animator,
 		}
 		loaded[animator] = loaded[animator] or {}
 		table.insert(loaded[animator], t)
@@ -3331,6 +3337,9 @@ return function(host, env, world, heartbeat, signal)
 			if not table.find(list, self) then
 				table.insert(list, self)
 			end
+			if self._poses then
+				host.repose(animator)
+			end
 			if not data then
 				host.limit("missingAnimation")
 			elseif self.Length > 0 and not table.find(running, self) then
@@ -3340,6 +3349,9 @@ return function(host, env, world, heartbeat, signal)
 						for _, track in table.clone(running) do
 							if track.IsPlaying then
 								advance(track, dt)
+								if track._poses then
+									host.repose(track._animator)
+								end
 							end
 						end
 						if not running[1] then
@@ -3363,6 +3375,9 @@ return function(host, env, world, heartbeat, signal)
 		function t:AdjustWeight(weight)
 			self.WeightTarget = weight or 1
 			self.WeightCurrent = if self.IsPlaying then self.WeightTarget else 0
+			if self._poses and self.IsPlaying then
+				host.repose(animator)
+			end
 		end
 		function t:GetMarkerReachedSignal(name)
 			self._markers[name] = self._markers[name] or signal()
@@ -3417,7 +3432,265 @@ return function(host, env, world, heartbeat, signal)
 		local animator = h:FindFirstChildOfClass("Animator")
 		return if animator then animator:GetPlayingAnimationTracks() else {}
 	end)
-	-- Poses are not evaluated, so tracks add no relative velocity: each motor's Part1,
+	-- Poses. A fixture keyframe's poses map part names to the Transform of the joint
+	-- whose Part1 has that name, a CFrame or { CFrame =, EasingStyle =,
+	-- EasingDirection = } with Enum.PoseEasingStyle and Enum.PoseEasingDirection
+	-- items; a pose eases into the next keyframe that has one for the same part, by
+	-- its own style. Linear interpolates and Constant holds; Roblox does not document
+	-- its other curves, which follow TweenService's for the direction of the same
+	-- name. Each frame an animator sets each joint in its model to the weighted
+	-- average of its highest-priority playing tracks that pose it, by WeightCurrent,
+	-- and back to identity once none does. A client's tracks on its own character
+	-- pose the server's copy, as Roblox replicates them. Set up through a host field,
+	-- so that the compiler keeps its locals out of this function's.
+	function host.setupPoses()
+		local STYLE = {
+			[Enum.PoseEasingStyle.Cubic] = Enum.EasingStyle.Cubic,
+			[Enum.PoseEasingStyle.CubicV2] = Enum.EasingStyle.Cubic,
+			[Enum.PoseEasingStyle.Elastic] = Enum.EasingStyle.Elastic,
+			[Enum.PoseEasingStyle.Bounce] = Enum.EasingStyle.Bounce,
+		}
+		local DIRECTION = {
+			[Enum.PoseEasingDirection.In] = Enum.EasingDirection.In,
+			[Enum.PoseEasingDirection.Out] = Enum.EasingDirection.Out,
+			[Enum.PoseEasingDirection.InOut] = Enum.EasingDirection.InOut,
+		}
+		function host.posesOf(data)
+			local byPart, any = {}, false
+			for _, k in data.keyframes or {} do
+				for name, pose in k.poses or {} do
+					local entry = if typeof(pose) == "CFrame" then { CFrame = pose } else pose
+					if type(entry) ~= "table" or typeof(entry.CFrame) ~= "CFrame" then
+						error(`headless.animations: the {name} pose at {k.time} needs a CFrame`, 0)
+					end
+					byPart[name] = byPart[name] or {}
+					table.insert(byPart[name], {
+						time = k.time,
+						cf = entry.CFrame,
+						style = entry.EasingStyle or Enum.PoseEasingStyle.Linear,
+						direction = entry.EasingDirection or Enum.PoseEasingDirection.In,
+					})
+					any = true
+				end
+			end
+			for _, list in byPart do
+				table.sort(list, function(a, b)
+					return a.time < b.time
+				end)
+			end
+			return if any then byPart else nil
+		end
+		local function sample(list, time)
+			if time <= list[1].time then
+				return list[1].cf
+			end
+			for i = 1, #list - 1 do
+				local a, b = list[i], list[i + 1]
+				if time < b.time then
+					if a.style == Enum.PoseEasingStyle.Constant then
+						return a.cf
+					end
+					local alpha = (time - a.time) / (b.time - a.time)
+					local style = STYLE[a.style]
+					if style then
+						alpha = host.eased(alpha, style, DIRECTION[a.direction] or Enum.EasingDirection.In)
+					end
+					return a.cf:Lerp(b.cf, alpha)
+				end
+			end
+			return list[#list].cf
+		end
+		local function partOf(a)
+			return host.attachmentPart(a)
+		end
+		-- The posed joints of a model: Motor6Ds and AnimationConstraints by Part1 name.
+		local function jointsOf(model)
+			local out = {}
+			for _, j in model:GetDescendants() do
+				local class = j.ClassName
+				local p1 = if class == "Motor6D" then j.Part1 elseif class == "AnimationConstraint" then partOf(j.Attachment1) else nil
+				if p1 and not out[p1.Name] then
+					out[p1.Name] = j
+				end
+			end
+			return out
+		end
+		local function modelOf(animator)
+			local owner = animator.Parent
+			local model = owner and owner.Parent
+			if not (model and model:IsA("Model")) then
+				return nil
+			end
+			-- A client's own character is posed on the server's copy.
+			local original = host.original and host.original(model)
+			if original then
+				local data = animator:FindFirstAncestorOfClass("DataModel")
+				local me = data and host.original(data:GetService("Players").LocalPlayer)
+				if me and me.Character == original then
+					return original
+				end
+			end
+			return model
+		end
+		local evaluate, placing, pending = {}, nil, {}
+		local posed = {}
+		local function flushPoses()
+			placing = nil
+			local list, models = evaluate, pending
+			evaluate, pending = {}, {}
+			for animator in list do
+				local model = modelOf(animator)
+				if not model then
+					continue
+				end
+				local joints = jointsOf(model)
+				local best = {}
+				for _, t in playing[animator] or {} do
+					local w = t.WeightCurrent
+					if not (t.IsPlaying and t._poses and w > 0) then
+						continue
+					end
+					-- Core is the lowest priority, though its value is the highest.
+					local rank = if t.Priority == Enum.AnimationPriority.Core then -1 else t.Priority.Value
+					for name, list in t._poses do
+						local joint = joints[name]
+						if joint then
+							local cf = sample(list, t.TimePosition)
+							local b = best[joint]
+							if not b or rank > b.rank then
+								best[joint] = { rank = rank, cf = cf, total = w }
+							elseif rank == b.rank then
+								b.total += w
+								b.cf = b.cf:Lerp(cf, w / b.total)
+							end
+						end
+					end
+				end
+				local before = posed[animator] or {}
+				local now = {}
+				for joint, b in best do
+					set(joint, "Transform", b.cf)
+					now[joint] = true
+				end
+				for joint in before do
+					if not now[joint] and joint.Parent then
+						set(joint, "Transform", CFrame.identity)
+					end
+				end
+				posed[animator] = if next(now) then now else nil
+				models[model] = true
+			end
+			for model in models do
+				host.placeJoints(model)
+			end
+		end
+		local function soon()
+			if not placing then
+				placing = true
+				env.task.defer(flushPoses)
+			end
+		end
+		function host.repose(animator)
+			evaluate[animator] = true
+			soon()
+		end
+		-- A script that writes a joint's Transform moves its Part1 too.
+		host.watchChanges(function(o, key)
+			if key == "Transform" and (o.ClassName == "Motor6D" or o.ClassName == "AnimationConstraint") then
+				local model = o:FindFirstAncestorWhichIsA("Model")
+				if model then
+					pending[model] = true
+					soon()
+				end
+			end
+		end)
+	end
+	host.setupPoses()
+	-- Joints place a living character's parts, or a rig's whose root is anchored,
+	-- outward from the root along rigid joints: Part1 sits at Part0 * C0 * Transform *
+	-- C1:Inverse(), an AnimationConstraint's at its attachments' frames with its
+	-- Transform between them, and a WeldConstraint keeps its offset. Parts move
+	-- without change signals, as in Roblox. A rig that rigid-body dynamics moves keeps
+	-- the pose its body was built with.
+	;(function()
+		local function partOf(a)
+			return host.attachmentPart(a)
+		end
+		function host.placeJoints(model)
+			if not model:IsDescendantOf(world) and not model:FindFirstAncestorWhichIsA("WorldRoot") then
+				return
+			end
+			local h = model:FindFirstChildOfClass("Humanoid")
+			local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+			if h and host.loose(h) then
+				return
+			elseif not (root and isPart(root)) then
+				return
+			elseif not h and not root.Anchored then
+				return
+			end
+			local edges = {}
+			local function edge(a, b, j)
+				if a and b then
+					edges[a] = edges[a] or {}
+					table.insert(edges[a], { j, b })
+					edges[b] = edges[b] or {}
+					table.insert(edges[b], { j, a })
+				end
+			end
+			local frames = {}
+			for _, j in model:GetDescendants() do
+				if j:IsA("JointInstance") and j.Enabled then
+					edge(j.Part0, j.Part1, j)
+				elseif j.ClassName == "WeldConstraint" and j.Enabled then
+					edge(j.Part0, j.Part1, j)
+				elseif j.ClassName == "AnimationConstraint" and host.rigidJoint(j) then
+					local p0, p1 = partOf(j.Attachment0), partOf(j.Attachment1)
+					if p0 and p1 then
+						frames[j] = { p0.CFrame:ToObjectSpace(j.Attachment0.WorldCFrame), p1.CFrame:ToObjectSpace(j.Attachment1.WorldCFrame) }
+						edge(p0, p1, j)
+					end
+				end
+			end
+			local old, done, queue = {}, { [root] = true }, { root }
+			local i = 1
+			while queue[i] do
+				local a = queue[i]
+				i += 1
+				for _, e in edges[a] or {} do
+					local j, b = e[1], e[2]
+					if done[b] or not isPart(b) or not b:IsDescendantOf(model) then
+						continue
+					end
+					done[b] = true
+					table.insert(queue, b)
+					local cf
+					local acf = a.CFrame
+					if j.ClassName == "WeldConstraint" then
+						cf = acf * (old[a] or acf):ToObjectSpace(b.CFrame)
+					elseif j.ClassName == "AnimationConstraint" then
+						local f = frames[j]
+						local forward = j.Attachment1 and partOf(j.Attachment1) == b
+						local link = f[1] * j.Transform * f[2]:Inverse()
+						cf = if forward then acf * link else acf * link:Inverse()
+					else
+						local t = if j.ClassName == "Motor6D" then j.Transform else CFrame.identity
+						local link = j.C0 * t * j.C1:Inverse()
+						cf = if j.Part0 == a then acf * link else acf * link:Inverse()
+					end
+					old[b] = b.CFrame
+					if old[b] ~= cf then
+						set(b, "CFrame", cf)
+						mark(b)
+						if host.replicate then
+							host.replicate(b, "CFrame")
+						end
+					end
+				end
+			end
+		end
+	end)()
+	-- Poses add no relative velocity: each motor's Part1,
 	-- in the order given, takes Part0's velocity unless rigid joints still hold the two
 	-- in one assembly. Angular velocity is not simulated.
 	method("Animator", "ApplyJointVelocities", function(_, motors)
@@ -6710,6 +6983,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return if t < 0.5 then 0.5 * ease(t * 2, style) else 1 - 0.5 * ease(2 - 2 * t, style)
 	end
+	host.eased = eased
 	method("TweenService", "GetValue", function(_, alpha, style, direction)
 		if type(alpha) ~= "number" then
 			error(`invalid argument #1 to 'GetValue' (number expected, got {typeof(alpha)})`, 2)
