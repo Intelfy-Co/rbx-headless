@@ -2,11 +2,14 @@
 -- parent. A sheet's StyleRules, nested rules and derived sheets give each matching
 -- instance styled property values, and tokens ("$Name") resolve through the sheet's
 -- attributes and its derived sheets. Styled values never change a property itself:
--- GetStyled reads them, and the change signals report them at the next resumption
--- point after a change. Returns the hook physics.luau calls on changes.
+-- GetStyled and the estimated GUI layout read them, the change signals report them
+-- at the next resumption point after a change, and transitions move them on the
+-- virtual clock. StyleQuery conditions turn @ selectors on and off. Returns the hook
+-- physics.luau calls on changes.
 return function(host, env, isDestroyed)
 	local task = env.task
 	local method, property, event = host.method, host.property, host.event
+	local touch
 
 	-- Selectors: classes, .tags, #names, :states, @queries, the > and >>
 	-- combinators, comma lists and a trailing ::Component phantom.
@@ -148,7 +151,83 @@ return function(host, env, isDestroyed)
 		ViewportDisplaySizeMedium = { "GuiService", "ViewportDisplaySize", "Medium" },
 		ViewportDisplaySizeLarge = { "GuiService", "ViewportDisplaySize", "Large" },
 	}
+	-- A StyleQuery's conditions, as set; it is active while every one holds.
+	local conditions = {}
+	local CONDITIONS = {
+		AspectRatioRange = "NumberRange",
+		MaxSize = "Vector2",
+		MinSize = "Vector2",
+		PreferredInput = Enum.PreferredInput,
+		PreferredTextSize = Enum.PreferredTextSize,
+		ReducedMotionEnabled = "boolean",
+		ViewportDisplaySize = Enum.DisplaySize,
+	}
+	local function holds(q, name, want)
+		local parent = q.Parent
+		local root = q:FindFirstAncestorOfClass("DataModel") or game
+		if name == "AspectRatioRange" or name == "MaxSize" or name == "MinSize" then
+			if not (parent and parent:IsA("GuiBase2d")) then
+				return false
+			end
+			local size = parent.AbsoluteSize
+			if name == "AspectRatioRange" then
+				local ratio = if size.Y > 0 then size.X / size.Y else math.huge
+				return ratio >= want.Min and ratio < want.Max
+			elseif name == "MaxSize" then
+				return size.X < want.X and size.Y < want.Y
+			end
+			return size.X >= want.X and size.Y >= want.Y
+		elseif name == "PreferredInput" then
+			return root:GetService("UserInputService").PreferredInput == want
+		end
+		return root:GetService("GuiService")[name] == want
+	end
+	local function active(q)
+		for name, want in conditions[q] or {} do
+			if not holds(q, name, want) then
+				return false
+			end
+		end
+		return true
+	end
+	local function setCondition(q, name, value)
+		local kind = CONDITIONS[name]
+		local ok = if type(kind) == "string"
+			then typeof(value) == kind
+			else kind ~= nil and typeof(value) == "EnumItem" and value.EnumType == kind
+		-- Unknown names and mismatched types fail silently, as Roblox documents.
+		if ok then
+			conditions[q] = conditions[q] or {}
+			conditions[q][name] = value
+		end
+	end
+	method("StyleQuery", "SetCondition", function(q, name, value)
+		setCondition(q, name, value)
+		touch()
+	end)
+	method("StyleQuery", "SetConditions", function(q, list)
+		if type(list) ~= "table" then
+			error(`Unable to cast {typeof(list)} to Dictionary`, 2)
+		end
+		for name, value in list do
+			setCondition(q, name, value)
+		end
+		touch()
+	end)
+	method("StyleQuery", "GetCondition", function(q, name)
+		return (conditions[q] or {})[name]
+	end)
+	method("StyleQuery", "GetConditions", function(q)
+		return table.clone(conditions[q] or {})
+	end)
+	host.derivedProps.derive("StyleQuery", { IsActive = { active } })
+	-- @Name matches an instance with an active StyleQuery child of that name, or else
+	-- a built-in query that holds.
 	local function query(node, name)
+		local own = node:FindFirstChild(name)
+		if own and own:IsA("StyleQuery") then
+			return active(own)
+		end
 		local q = QUERIES[name]
 		if not q then
 			return false
@@ -337,9 +416,9 @@ return function(host, env, isDestroyed)
 	-- The styled values of an instance, or of one of its phantom components.
 	local function styled(obj, phantom)
 		local sheet, root = linkOf(obj)
-		local values = {}
+		local values, sources = {}, {}
 		if not sheet then
-			return values
+			return values, sources, nil
 		end
 		local class = if phantom then string.match(phantom, "^[^#]+") else obj.ClassName
 		for _, layer in layers(sheet, {}, {}) do
@@ -350,6 +429,7 @@ return function(host, env, isDestroyed)
 							local resolved = token(sheet, v, 0)
 							if resolved ~= nil and host.isProperty(class, name) then
 								values[name] = resolved
+								sources[name] = rule
 							end
 						end
 						break
@@ -357,11 +437,10 @@ return function(host, env, isDestroyed)
 				end
 			end
 		end
-		return values
+		return values, sources, sheet
 	end
 
 	-- StyleRule properties and transitions.
-	local touch
 	local function knownProperty(name)
 		return host.isProperty(nil, name) or host.memberNames[name] == true
 	end
@@ -533,17 +612,77 @@ return function(host, env, isDestroyed)
 		if ok and modified then
 			return current
 		end
+		host.watchStyled(obj)
 		local v = styled(obj, nil)[name]
-		if v ~= nil then
-			return v
-		end
-		return current
+		return host.easeStyled(obj, name, if v ~= nil then v else current)
 	end)
-	local watched = {}
+	-- Objects whose styled values are watched, with the values and the rules that
+	-- set them, so a change can start the new rule's transition.
+	local watched, sources, linked = {}, {}, {}
 	local function watch(obj)
 		if not watched[obj] then
-			watched[obj] = styled(obj, nil)
+			watched[obj], sources[obj], linked[obj] = styled(obj, nil)
 		end
+	end
+	host.watchStyled = watch
+	-- A property's transition comes from the rule that now sets it, or else from the
+	-- rule that set it before: its TweenInfo for the property, or its default. A
+	-- styled value then moves from where it was to its new value on the virtual clock,
+	-- after the TweenInfo's DelayTime, eased by its style and direction.
+	local moving = {}
+	local function lerp(a, b, t)
+		if type(a) == "number" and type(b) == "number" then
+			return a + (b - a) * t
+		end
+		local kind = typeof(a)
+		if kind ~= typeof(b) then
+			return if t >= 1 then b else a
+		elseif kind == "UDim" then
+			return UDim.new(a.Scale + (b.Scale - a.Scale) * t, a.Offset + (b.Offset - a.Offset) * t)
+		elseif kind == "UDim2" or kind == "Vector2" or kind == "Vector3" or kind == "Color3" or kind == "CFrame" then
+			return a:Lerp(b, t)
+		end
+		return if t >= 1 then b else a
+	end
+	function host.easeStyled(obj, name, v)
+		local m = moving[obj] and moving[obj][name]
+		if not m then
+			return v
+		end
+		local info = m.info
+		local elapsed = env.time() - m.start - info.DelayTime
+		if elapsed >= info.Time then
+			moving[obj][name] = nil
+			return v
+		elseif elapsed <= 0 then
+			return m.from
+		end
+		local tweens = game:GetService("TweenService")
+		return lerp(m.from, m.to, tweens:GetValue(elapsed / info.Time, info.EasingStyle, info.EasingDirection))
+	end
+	local function transitionFor(rule, name, sheet)
+		local list = rule and transitions[rule]
+		local params = list and (list[name] or list["*"])
+		if type(params) == "string" and sheet then
+			params = token(sheet, params, 0)
+		end
+		return if typeof(params) == "TweenInfo" and params.Time > 0 then params else nil
+	end
+	local function startTransition(obj, name, before, after, oldRule, newRule, sheet)
+		local info = transitionFor(newRule, name, sheet) or transitionFor(oldRule, name, sheet)
+		if not info then
+			return
+		end
+		local ok, base = pcall(function()
+			return obj[name]
+		end)
+		local from = host.easeStyled(obj, name, if before ~= nil then before elseif ok then base else nil)
+		local to = if after ~= nil then after elseif ok then base else nil
+		if from == nil or to == nil then
+			return
+		end
+		moving[obj] = moving[obj] or {}
+		moving[obj][name] = { from = from, to = to, start = env.time(), info = info }
 	end
 	property("Instance", "StyledPropertiesChanged", function(obj)
 		watch(obj)
@@ -561,21 +700,30 @@ return function(host, env, isDestroyed)
 		pending = false
 		for obj, before in watched do
 			if isDestroyed(obj) then
-				watched[obj] = nil
+				watched[obj], sources[obj], moving[obj], linked[obj] = nil, nil, nil, nil
 				continue
 			end
-			local after = styled(obj, nil)
-			watched[obj] = after
+			local after, from, sheet = styled(obj, nil)
+			local was = sources[obj] or {}
+			-- A style's first application, or a new sheet's, does not animate.
+			local animate = sheet ~= nil and linked[obj] == sheet
+			watched[obj], sources[obj], linked[obj] = after, from, sheet
 			local any = false
 			for name, v in after do
 				if before[name] ~= v then
 					any = true
+					if animate then
+						startTransition(obj, name, before[name], v, was[name], from[name], sheet)
+					end
 					event(obj, "Styled " .. name):fire()
 				end
 			end
 			for name in before do
 				if after[name] == nil then
 					any = true
+					if animate then
+						startTransition(obj, name, before[name], nil, was[name], nil, sheet)
+					end
 					event(obj, "Styled " .. name):fire()
 				end
 			end
