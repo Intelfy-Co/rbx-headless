@@ -3026,6 +3026,23 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end)()
+	-- A client simulates the characters it owns, so a LocalScript's writes to its copy
+	-- of their Humanoid's WalkSpeed, JumpPower, JumpHeight, UseJumpPower and AutoRotate
+	-- move them, while the server's values reach that copy by replication. Under
+	-- Server Authority the server's own values move every character.
+	function host.mover(h)
+		local model = h.Parent
+		if not host.clientCopy or not model or game:GetService("Workspace").AuthorityMode == Enum.AuthorityMode.Server then
+			return h
+		end
+		local player = game:GetService("Players"):GetPlayerFromCharacter(model)
+		local root = model:FindFirstChild("HumanoidRootPart")
+		if not player and root and isPart(root) then
+			local owner = owners[assembly(root)]
+			player = if typeof(owner) == "Instance" and owner:IsA("Player") then owner else nil
+		end
+		return player and host.clientCopy(player, h) or h
+	end
 	-- Velocity changes by impulse over the estimated assembly mass. Angular impulses use the
 	-- root part's box inertia. Characters move with the change; loose parts only keep it.
 	local function impulse(p, linear, angular, at)
@@ -3907,6 +3924,8 @@ return function(host, env, world, heartbeat, signal)
 		return nil
 	end
 	local function step(h, r, dt)
+		-- Movement properties come from the owning client's copy of the Humanoid.
+		local m = host.mover(h)
 		local root = r.root
 		if not h.Parent or not root.Parent then
 			rigs[h] = nil
@@ -3962,8 +3981,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local into = -hold
 			local along = r.dir:Dot(into)
-			local climb = 0.7 * h.WalkSpeed * along
-			local side = (r.dir - into * along) * 0.7 * h.WalkSpeed
+			local climb = 0.7 * m.WalkSpeed * along
+			local side = (r.dir - into * along) * 0.7 * m.WalkSpeed
 			h.Jump = false
 			ensureGrid(p, p + (side + up * climb) * dt, 4 * scale)
 			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale)
@@ -3980,7 +3999,7 @@ return function(host, env, world, heartbeat, signal)
 				state(h, S.Running)
 			end
 		else
-			local lateral = (v * flat):Lerp(if standing then zero else r.dir * h.WalkSpeed, math.min(1, dt * 12))
+			local lateral = (v * flat):Lerp(if standing then zero else r.dir * m.WalkSpeed, math.min(1, dt * 12))
 			-- A push walked off below a hundredth of a stud a second is gone.
 			if lateral.Magnitude < 0.01 and (standing or r.dir == zero) then
 				lateral = zero
@@ -3995,9 +4014,9 @@ return function(host, env, world, heartbeat, signal)
 				-- With UseJumpPower false it jumps to JumpHeight, as Roblox documents: at
 				-- the speed whose peak, in this controller's steps of dt, is that high.
 				local g = world.Gravity * dt
-				y = if h.UseJumpPower
-					then h.JumpPower
-					else (g + math.sqrt(g * g + 8 * world.Gravity * math.max(h.JumpHeight, 0))) / 2
+				y = if m.UseJumpPower
+					then m.JumpPower
+					else (g + math.sqrt(g * g + 8 * world.Gravity * math.max(m.JumpHeight, 0))) / 2
 				h.Jumping:fire(true)
 			end
 			h.Jump = false
@@ -4023,14 +4042,14 @@ return function(host, env, world, heartbeat, signal)
 		-- CameraRelative) faces the camera's heading.
 		local owner = not hold
 			and not standing
-			and h.AutoRotate
+			and m.AutoRotate
 			and host.cameraFacing
 			and game:GetService("Players"):GetPlayerFromCharacter(h.Parent)
 		local facing = owner and host.cameraFacing(owner)
-		local cf = if hold and h.AutoRotate
+		local cf = if hold and m.AutoRotate
 			then CFrame.lookAt(q, q - hold)
 			elseif facing then CFrame.lookAt(q, q + facing)
-			elseif r.dir.Magnitude > 0.01 and h.AutoRotate and not standing then CFrame.lookAt(q, q + r.dir)
+			elseif r.dir.Magnitude > 0.01 and m.AutoRotate and not standing then CFrame.lookAt(q, q + r.dir)
 			else CFrame.new(q) * root.CFrame.Rotation
 		-- Every part in the character, its accessories and tools included, moves with
 		-- the root, except loose limbs, which rigid-body dynamics moves.
