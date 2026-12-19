@@ -1864,6 +1864,52 @@ fn explosions_hit_parts_break_joints_and_kill_unprotected_characters() {
 }
 
 #[test]
+fn explosions_carve_craters_in_terrain_but_not_water() {
+    test(
+        r#"
+ local V=Vector3.new
+ local t=workspace.Terrain
+ t:FillRegion(Region3.new(V(-40,0,-40), V(40,8,40)), 4, Enum.Material.Sand)
+ t:FillRegion(Region3.new(V(-8,8,-8), V(8,12,8)), 4, Enum.Material.Water)
+ t:FillBlock(CFrame.new(0,-10,0), V(200,20,200), Enum.Material.Grass)
+ t:FillBlock(CFrame.new(60,2,0), V(4,4,4), Enum.Material.Rock)
+ local box=Region3.new(V(-40,0,-40), V(40,12,40))
+ local function count(m)
+  local n, mats = 0, t:ReadVoxels(box, 4)
+  for i=1,#mats do for j=1,#mats[i] do for k=1,#mats[i][j] do
+   if mats[i][j][k]==m then n+=1 end
+  end end end
+  return n
+ end
+ assert(count(Enum.Material.Sand)==800 and count(Enum.Material.Water)==16)
+ local function blast(at, radius, kind, pressure)
+  local e=Instance.new("Explosion") e.Position=at e.BlastRadius=radius e.DestroyJointRadiusPercent=0
+  if kind then e.ExplosionType=kind end
+  if pressure then e.BlastPressure=pressure end
+  e.Parent=workspace
+  task.wait()
+ end
+ -- NoCraters, or no pressure, leaves the terrain alone.
+ blast(V(0,6,0), 12, Enum.ExplosionType.NoCraters)
+ blast(V(0,6,0), 12, nil, 0)
+ assert(count(Enum.Material.Sand)==800)
+ -- A crater empties the cells whose centers lie within BlastRadius, but not water.
+ blast(V(0,6,0), 12)
+ local left=count(Enum.Material.Sand)
+ assert(left<800 and left>700 and count(Enum.Material.Water)==16, left)
+ local hit=workspace:Raycast(V(20,30,20), V(0,-60,0))
+ assert(hit and hit.Material==Enum.Material.Sand, "cells outside the radius stay")
+ hit=workspace:Raycast(V(0,7,0), V(0,-60,0))
+ -- The Fill block below crosses the crater's edge, so it stays whole.
+ assert(hit and hit.Material==Enum.Material.Grass and math.abs(hit.Position.Y)<0.01, tostring(hit and hit.Position))
+ -- A Fill primitive wholly inside the blast goes.
+ assert(workspace:Raycast(V(60,20,0), V(0,-30,0)).Position.Y==4)
+ blast(V(60,2,0), 6, Enum.ExplosionType.Craters)
+ assert(workspace:Raycast(V(60,20,0), V(0,-30,0)).Position.Y==0)
+ "#,
+    );
+}
+#[test]
 fn surface_joints_join_touching_outsiders() {
     test(
         r#"
