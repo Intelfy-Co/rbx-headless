@@ -138,7 +138,23 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 99. [ ] **Screen orientation, mouse icon and on-screen keyboard.** PlayerGui `ScreenOrientation` and `CurrentScreenOrientation`, and UserInputService `MouseIcon`, `MouseIconContent`, `OnScreenKeyboardPosition`, `OnScreenKeyboardSize` and `OnScreenKeyboardVisible`.
 100. [ ] **GUI rotation and state.** GuiBase2d `AbsoluteRotation` and GuiObject `GuiState` and `InputSink`, from the estimated layout and synthetic input.
 101. [ ] **Avatar body parts.** HumanoidDescription `Head`, `Torso`, `LeftArm`, `RightArm`, `LeftLeg` and `RightLeg` and their colors, applied to the rig by `ApplyDescriptionAsync`.
-102. [ ] **Ragdolls.** `Humanoid:Ragdoll` and `Animator:ApplyJointVelocities`. This is the ragdolls entry of the Systems table.
+102. [ ] **Ragdolls.** The `Humanoid.Ragdoll` event and `Animator:ApplyJointVelocities`. This is the ragdolls entry of the Systems table.
+103. [ ] **Animation priority.** AnimationTrack `Priority`, from the animation fixture or Core, and Animator `EvaluationThrottled`. Combat code sets a track's priority right after loading it, and reading or setting it stops the script today.
+104. [ ] **Image load state.** ImageLabel and ImageButton `IsLoaded`, the way Sound's works: images in the place have loaded, and one set during the session loads on the next frame unless a fixture marks it missing. UI code waits on it before showing a frame.
+105. [ ] **Weld activity.** WeldConstraint `Active`, true while the weld is enabled and it and both its parts are in Workspace. Workspace `InsertPoint` and Terrain `MaterialColors` leave the baseline: Roblox documents them as Studio editor fields.
+106. [ ] **Camera state and age checks.** Player `GetCameraState`, from the player's client camera, and `PromptAgeCheck`, with outcomes a test controls that set `AgeChecked`.
+107. [ ] **Collections.** CollectionService `CreateCollection` and `GetCollections` and the Collection datatype, with its query syntax and callbacks, kept live as instances join and leave. New games build kill bricks and pickups on them.
+108. [ ] **Chat styles and groups.** Players `BubbleChat` and `ClassicChat` from the place's chat style, and TextChatService `ChatTranslationEnabled` and `GetChatGroupsAsync`, from fixtures.
+109. [ ] **Data store scopes and rate limits.** DataStoreOptions `AllScopes`, with keys prefixed by their scope, and DataStoreService `SetRateLimitForRequestType` setting the request budgets.
+110. [ ] **UI styles.** StyleSheet, StyleRule and StyleLink applied to GUI objects, and Instance `GetStyled`, `GetStyledPropertyChangedSignal` and `StyledPropertiesChanged`.
+111. [ ] **Solid modeling.** BasePart `UnionAsync`, `SubtractAsync` and `IntersectAsync`, returning a UnionOperation with the combined bounds. This is the CSG entry of the Systems table.
+112. [ ] **Collision summaries.** BasePart `BindToCollisionSummaries`, reporting the touches the spatial index finds each step.
+113. [ ] **Web streams.** HttpService `CreateWebStreamClient`, from the HTTP fixture.
+114. [ ] **Virtual input and VR recentering.** UserInputService `CreateVirtualInput` and `RecenterUserHeadCFrame`.
+115. [ ] **Free assets and mesh parts.** InsertService `GetFreeModelsAsync`, `GetFreeDecalsAsync` and `CreateMeshPartAsync`, AssetService `CreateMeshPartAsync`, `LoadAssetAsync` and `SearchAudioAsync`, and MeshPart `ApplyMesh`, from fixtures.
+116. [ ] **Editable images and meshes.** AssetService `CreateEditableImage`, `CreateEditableImageAsync`, `CreateEditableMesh`, `CreateEditableMeshAsync` and `ComposeDecalAsync`.
+117. [ ] **Asset and place creation.** AssetService `CreateAssetAsync`, `CreateAssetVersionAsync`, `CreatePlaceAsync`, `CreatePlaceInPlayerInventoryAsync`, `SavePlaceAsync`, `CreateDataModelContentAsync`, `CreateDecalAsync`, `CreateSurfaceAppearanceAsync`, `CreatePlatformContentAsync`, `PromptCreatePlatformContentAsync` and `PromptImportAnimationClipFromVideoAsync`, recorded for assertions.
+118. [ ] **Calls and sharing.** SocialService call invites (`CanSendCallInviteAsync`, `CallInviteStateChanged` and `OnCallInviteInvoked`), the phone book, link sharing, feedback prompts and self view, from fixtures.
 
 ## Keeping it current
 
