@@ -6,7 +6,7 @@ the members the class defines itself that a game Script can use:
 
 - not deprecated;
 - read or call security None;
-- not gated by the PluginOrOpenCloud capability;
+- not gated by the PluginOrOpenCloud or InternalTest capability;
 - not listed in tests/parity/excluded.json (documented as Studio-only in prose).
 
 For every datatype in tests/parity/datatypes.json it reads datatypes/<Name>.md
@@ -114,7 +114,7 @@ def members(name, text):
             line = re.search(r"^\*(?:Yields · )?Security: (\w+)(.*)\*$", body, re.M)
             if line:
                 security, capabilities = line.group(1), line.group(2)
-        if deprecated or security != "None" or "PluginOrOpenCloud" in capabilities:
+        if deprecated or security != "None" or "PluginOrOpenCloud" in capabilities or "InternalTest" in capabilities:
             continue
         found.append((KINDS[kind], member))
     return found

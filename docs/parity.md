@@ -10,7 +10,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 - *Available* means the member exists on a live object of that class in the simulator. A method can be called, an event connected, a callback assigned, or a property read. It does not mean the behavior matches Roblox; the system table below covers that.
 - Most readable properties come from the instance model's reflection data and return a default value the simulator never updates. They are reported separately and left out of the headline figure.
 - Datatypes and the Roblox globals are counted the same way, in a second headline figure. A datatype's constants, constructors and functions are looked up on its global table, such as `Vector3.new`, and its properties and methods on a value. [`tests/parity/datatypes.json`](../tests/parity/datatypes.json) lists the tracked datatypes.
-- The baseline is the members each tracked class defines itself that a game Script can use. It comes from the [Roblox engine API reference](https://create.roblox.com/docs/reference/engine) and leaves out deprecated members, members whose read or call security is not None, and members gated by the PluginOrOpenCloud capability. [`tests/parity/classes.json`](../tests/parity/classes.json) lists the tracked classes.
+- The baseline is the members each tracked class defines itself that a game Script can use. It comes from the [Roblox engine API reference](https://create.roblox.com/docs/reference/engine) and leaves out deprecated members, members whose read or call security is not None, and members gated by the PluginOrOpenCloud or InternalTest capability. [`tests/parity/classes.json`](../tests/parity/classes.json) lists the tracked classes.
 
 ## Systems
 
@@ -234,6 +234,25 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 185. [x] **Humanoid events on the owning client.** (#43) StateChanged, Running, Jumping, FreeFalling and the other state events fire on a client's copy of its own character's Humanoid, and `AssemblyLinearVelocity` reads the character's velocity there. Client animation and movement scripts listen for them, and today they never fire (found in #42).
 186. [x] **Jumping and Landed states.** (#43) A jump enters the Jumping state before Freefall, and reaching the ground after Freefall passes through Landed, as the HumanoidStateType reference documents. Double-jump and landing scripts wait for them on StateChanged; today a jump goes straight to Freefall and a landing to Running.
 187. [x] **References to respawned characters.** (#43) In `--empty` runs, a reference the server writes to a respawned character's parts, such as `Seat.Occupant`, reaches the client as its copy of the new character rather than an orphaned copy (found in #41).
+188. [x] **Track more classes.** Extend the parity tracker to 82 more classes that game scripts use, such as ScriptContext, LogService, the UI layouts, the Input Action System, the audio API, joints and constraints, character controllers and more platform services, then add their gaps to this roadmap. A missing member on an untracked class stopped scripts without showing in the coverage.
+189. [ ] **Script errors and logs.** `ScriptContext.Error` for errors that end a script's thread, and LogService's `MessageOut`, `GetLogHistory`, `ClearOutput`, structured `Output`, `Info`, `Warn`, `Error` and `Log`, and `GetLogger` with its Logger objects. Error reporters and analytics connect them at startup.
+190. [ ] **Layout content sizes.** UIGridStyleLayout `AbsoluteContentSize` and `ApplyLayout`, UIGridLayout `AbsoluteCellSize` and `AbsoluteCellCount`, and ScrollingFrame `AbsoluteCanvasSize` and `AbsoluteWindowSize`, from the estimated layout. Shop and inventory UIs size their canvases from AbsoluteContentSize at startup, and reading it raised an error.
+191. [ ] **Input actions.** InputContext, InputAction and InputBinding: bound keys, mouse buttons, gamepad input and touch buttons drive each action's state, `Pressed`, `Released` and `StateChanged` by context priority and sinking, with `GetState` and `InputBinding:Fire`. This is Roblox's recommended input API.
+192. [ ] **Audio players.** AudioPlayer `Play`, `Stop`, `IsPlaying`, `IsReady`, `TimeLength`, `TimePosition`, looping and the `Ended` and `Looped` events on the virtual clock, from the sound length fixture. Games on the new audio API start music and effects this way.
+193. [ ] **Audio wiring.** Wire `Connected`, and `GetConnectedWires`, `GetInputPins`, `GetOutputPins` and `WiringChanged` on the audio classes, AudioEmitter and AudioListener attenuation curves, audibility and interacting emitters and listeners by distance, and AudioDeviceInput access lists.
+194. [ ] **Motors and joint properties.** `Motor:SetDesiredAngle` with `CurrentAngle` turning toward DesiredAngle at MaxVelocity, `JointInstance.Active`, Motor6D `ChildName` and `ParentName`, Accoutrement `AttachmentPos`, `AttachmentForward`, `AttachmentRight` and `AttachmentUp`, AlignOrientation `LookAtPosition`, `PrimaryAxis` and `SecondaryAxis`, `VehicleSeat.AreHingesDetected` and `ControllerBase.Active`. Reading any of them raised an error.
+195. [ ] **Live configs.** ConfigService `GetConfigAsync`, `GetConfigForPlayerAsync`, `SetTestingValue` and `ClearTestingValue`, and ConfigSnapshot, from a fixture of config values, so feature flags and experiments can be tested.
+196. [ ] **User info lookups.** UserService `GetUserInfosByUserIdsAsync` and `GetUserFromGlobalUserIdAsync`, from the users fixture. Leaderboards fetch display names this way.
+197. [ ] **Asset fetch status.** ContentProvider `GetAssetFetchStatus`, `GetAssetFetchStatusChangedSignal`, `AssetFetchFailed` and `BaseUrl`, following PreloadAsync and the asset fixtures, and the encrypted asset key registry.
+198. [ ] **Memory and performance stats.** Stats `GetTotalMemoryUsageMb`, `GetMemoryUsageMbForTag` and its properties, such as `HeartbeatTime`, `InstanceCount` and `PrimitivesCount`, from the simulation. Debug overlays read them every second, and each raised an error.
+199. [ ] **Haptics.** HapticService `IsVibrationSupported`, `IsMotorSupported`, `SetMotor` and `GetMotor` for gamepads, with the motor values recorded for tests.
+200. [ ] **Page layouts.** UIPageLayout `JumpTo`, `JumpToIndex`, `Next` and `Previous`, `CurrentPage`, and the `PageEnter`, `PageLeave` and `Stopped` events, with its tween on the virtual clock.
+201. [ ] **Notification opt-in.** ExperienceNotificationService `CanPromptOptInAsync`, `PromptOptIn` and `OptInPromptClosed`, with outcomes from a fixture.
+202. [ ] **Voice chat lookups.** VoiceChatService `IsVoiceEnabledForUserIdAsync` and `GetChatGroupsAsync`, from a fixture.
+203. [ ] **Rewarded ads.** AdService `GetAdAvailabilityNowAsync`, `ShowRewardedVideoAdAsync`, `CreateAdRewardFromDevProductId` and the ad opportunity and disclosure methods, with outcomes from a fixture.
+204. [ ] **Avatar editor.** AvatarEditorService prompts (save avatar, outfits, favorites, inventory access) with outcomes from a fixture, and its catalog, inventory, outfit and avatar rules queries from fixtures.
+205. [ ] **Scroll velocity and effect details.** ScrollingFrame `GetScrollVelocity` and `ResetScrollVelocity`, ParticleEmitter `Clear` and `LocalTransparencyModifier`, and BillboardGui `CurrentDistance` and `DistanceStep`.
+206. [ ] **Character controllers.** A ControllerManager moves its RootPart with its active GroundController, AirController, ClimbController or SwimController, and ControllerPartSensors report what they sense, as Roblox's character controller library does. Today these instances do nothing.
 
 ## Keeping it current
 
@@ -249,16 +268,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**100% of the methods, events and callbacks** that game scripts can use on the 111 tracked classes are available (846 of 846). The baseline has 1463 members, from the Roblox engine API reference fetched 2026-12-18.
+**86% of the methods, events and callbacks** that game scripts can use on the 193 tracked classes are available (912 of 1056). The baseline has 2114 members, from the Roblox engine API reference fetched 2026-12-19.
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (202 of 202), across 45 tracked datatypes. Datatype properties are counted separately.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 642/642 (100%) |
-| Events | 196/196 (100%) |
-| Callbacks | 8/8 (100%) |
-| Properties (readable) | 616/617 (100%) |
+| Methods | 699/819 (85%) |
+| Events | 203/227 (89%) |
+| Callbacks | 10/10 (100%) |
+| Properties (readable) | 1009/1058 (95%) |
 | Datatype constructors and functions | 92/92 (100%) |
 | Datatype methods | 99/99 (100%) |
 | Datatype properties | 189/189 (100%) |
@@ -268,15 +287,15 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 | Area | Methods | Events and callbacks | Properties (readable) |
 | --- | --- | --- | --- |
-| Scripts and instances | 75/75 (100%) | 31/31 (100%) | 30/31 (97%) |
-| Players and characters | 90/90 (100%) | 42/42 (100%) | 168/168 (100%) |
-| World and physics | 97/97 (100%) | 6/6 (100%) | 152/152 (100%) |
+| Scripts and instances | 82/106 (77%) | 35/38 (92%) | 35/59 (59%) |
+| Players and characters | 92/127 (72%) | 42/49 (86%) | 237/247 (96%) |
+| World and physics | 98/99 (99%) | 6/6 (100%) | 319/323 (99%) |
 | Navigation | 5/5 (100%) | 2/2 (100%) | 1/1 (100%) |
 | Networking | 12/12 (100%) | 8/8 (100%) | – |
-| Data | 34/34 (100%) | 4/4 (100%) | 4/4 (100%) |
-| Tweens and sound | 14/14 (100%) | 8/8 (100%) | 34/34 (100%) |
-| Input and UI | 100/100 (100%) | 80/80 (100%) | 219/219 (100%) |
-| Platform services | 215/215 (100%) | 23/23 (100%) | 8/8 (100%) |
+| Data | 55/55 (100%) | 4/4 (100%) | 8/8 (100%) |
+| Tweens and sound | 14/47 (30%) | 8/15 (53%) | 64/68 (94%) |
+| Input and UI | 120/133 (90%) | 82/88 (93%) | 330/337 (98%) |
+| Platform services | 221/235 (94%) | 26/27 (96%) | 15/15 (100%) |
 
 ### By class
 
@@ -304,6 +323,18 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | CollectionService | Scripts and instances | 10/10 (100%) | 2/2 (100%) | – |
 | Debris | Scripts and instances | 1/1 (100%) | – | – |
 | RunService | Scripts and instances | 14/14 (100%) | 8/8 (100%) | – |
+| Actor | Scripts and instances | 3/3 (100%) | – | – |
+| ScriptContext | Scripts and instances | – | 0/1 (0%) | – |
+| LogService | Scripts and instances | 0/9 (0%) | 0/1 (0%) | – |
+| Stats | Scripts and instances | 0/2 (0%) | – | 0/22 (0%) |
+| ReplicatedFirst | Scripts and instances | 1/1 (100%) | – | – |
+| ContentProvider | Scripts and instances | 1/10 (10%) | 0/1 (0%) | 1/2 (50%) |
+| SharedTableRegistry | Scripts and instances | 2/2 (100%) | – | – |
+| ConfigService | Scripts and instances | 0/4 (0%) | – | – |
+| Vector3Value | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| CFrameValue | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| Color3Value | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
+| BrickColorValue | Scripts and instances | – | 1/1 (100%) | 1/1 (100%) |
 | Players | Players and characters | 16/16 (100%) | 4/4 (100%) | 7/7 (100%) |
 | Player | Players and characters | 24/24 (100%) | 6/6 (100%) | 35/35 (100%) |
 | Teams | Players and characters | 1/1 (100%) | – | – |
@@ -317,6 +348,23 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | AnimationTrack | Players and characters | 9/9 (100%) | 4/4 (100%) | 9/9 (100%) |
 | BackpackItem | Players and characters | – | – | 2/2 (100%) |
 | Tool | Players and characters | 2/2 (100%) | 4/4 (100%) | 10/10 (100%) |
+| Accoutrement | Players and characters | – | – | 1/5 (20%) |
+| Accessory | Players and characters | – | – | 1/1 (100%) |
+| JointInstance | Players and characters | – | – | 5/6 (83%) |
+| Motor | Players and characters | 0/1 (0%) | – | 2/3 (67%) |
+| Motor6D | Players and characters | – | – | 1/3 (33%) |
+| Seat | Players and characters | 1/1 (100%) | – | 2/2 (100%) |
+| VehicleSeat | Players and characters | 1/1 (100%) | – | 10/11 (91%) |
+| SpawnLocation | Players and characters | – | – | 5/5 (100%) |
+| AvatarEditorService | Players and characters | 0/34 (0%) | 0/7 (0%) | – |
+| ControllerManager | Players and characters | – | – | 9/9 (100%) |
+| ControllerBase | Players and characters | – | – | 2/3 (67%) |
+| GroundController | Players and characters | – | – | 8/8 (100%) |
+| AirController | Players and characters | – | – | 7/7 (100%) |
+| ClimbController | Players and characters | – | – | 4/4 (100%) |
+| SwimController | Players and characters | – | – | 4/4 (100%) |
+| ControllerSensor | Players and characters | – | – | – |
+| ControllerPartSensor | Players and characters | – | – | 8/8 (100%) |
 | Workspace | World and physics | 7/7 (100%) | 1/1 (100%) | 33/33 (100%) |
 | WorldRoot | World and physics | 17/17 (100%) | – | – |
 | BasePart | World and physics | 25/25 (100%) | 2/2 (100%) | 44/44 (100%) |
@@ -330,6 +378,24 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Explosion | World and physics | – | 1/1 (100%) | 8/8 (100%) |
 | PhysicsService | World and physics | 8/8 (100%) | – | – |
 | Lighting | World and physics | 5/5 (100%) | 1/1 (100%) | 19/19 (100%) |
+| Constraint | World and physics | – | – | 6/6 (100%) |
+| HingeConstraint | World and physics | – | – | 14/14 (100%) |
+| SpringConstraint | World and physics | – | – | 11/11 (100%) |
+| RopeConstraint | World and physics | – | – | 9/9 (100%) |
+| RodConstraint | World and physics | – | – | 6/6 (100%) |
+| SlidingBallConstraint | World and physics | – | – | 14/14 (100%) |
+| PrismaticConstraint | World and physics | – | – | – |
+| CylindricalConstraint | World and physics | – | – | 16/16 (100%) |
+| BallSocketConstraint | World and physics | – | – | 8/8 (100%) |
+| AlignPosition | World and physics | – | – | 11/11 (100%) |
+| AlignOrientation | World and physics | – | – | 9/12 (75%) |
+| LinearVelocity | World and physics | – | – | 14/14 (100%) |
+| AngularVelocity | World and physics | – | – | 4/4 (100%) |
+| VectorForce | World and physics | – | – | 3/3 (100%) |
+| Torque | World and physics | – | – | 2/2 (100%) |
+| NoCollisionConstraint | World and physics | – | – | 3/3 (100%) |
+| Weld | World and physics | – | – | – |
+| ParticleEmitter | World and physics | 1/2 (50%) | – | 37/38 (97%) |
 | PathfindingService | Navigation | 2/2 (100%) | – | – |
 | Path | Navigation | 3/3 (100%) | 2/2 (100%) | 1/1 (100%) |
 | BaseRemoteEvent | Networking | – | – | – |
@@ -349,11 +415,24 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | MemoryStoreService | Data | 3/3 (100%) | – | – |
 | HttpService | Data | 9/9 (100%) | – | 1/1 (100%) |
 | WebStreamClient | Data | 2/2 (100%) | 4/4 (100%) | 1/1 (100%) |
+| MemoryStoreSortedMap | Data | 6/6 (100%) | – | – |
+| MemoryStoreQueue | Data | 4/4 (100%) | – | – |
+| MemoryStoreHashMap | Data | 5/5 (100%) | – | – |
+| DataStoreSetOptions | Data | 2/2 (100%) | – | – |
+| DataStoreGetOptions | Data | – | – | 1/1 (100%) |
+| DataStoreIncrementOptions | Data | 2/2 (100%) | – | – |
+| DataStoreKeyInfo | Data | 2/2 (100%) | – | 3/3 (100%) |
 | TweenService | Tweens and sound | 3/3 (100%) | – | – |
 | TweenBase | Tweens and sound | 3/3 (100%) | 1/1 (100%) | 1/1 (100%) |
 | Tween | Tweens and sound | – | – | 2/2 (100%) |
 | SoundService | Tweens and sound | 4/4 (100%) | – | 11/11 (100%) |
 | Sound | Tweens and sound | 4/4 (100%) | 7/7 (100%) | 20/20 (100%) |
+| AudioPlayer | Tweens and sound | 0/7 (0%) | 0/3 (0%) | 10/13 (77%) |
+| AudioEmitter | Tweens and sound | 0/9 (0%) | 0/1 (0%) | 6/6 (100%) |
+| AudioListener | Tweens and sound | 0/9 (0%) | 0/1 (0%) | 4/4 (100%) |
+| AudioDeviceInput | Tweens and sound | 0/5 (0%) | 0/1 (0%) | 5/5 (100%) |
+| AudioDeviceOutput | Tweens and sound | 0/3 (0%) | 0/1 (0%) | 1/1 (100%) |
+| Wire | Tweens and sound | – | – | 4/5 (80%) |
 | UserInputService | Input and UI | 24/24 (100%) | 26/26 (100%) | 16/16 (100%) |
 | VirtualInput | Input and UI | 7/7 (100%) | – | 1/1 (100%) |
 | ContextActionService | Input and UI | 14/14 (100%) | 2/2 (100%) | – |
@@ -382,6 +461,21 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | StyleSheet | Input and UI | 2/2 (100%) | – | – |
 | StyleLink | Input and UI | – | – | 1/1 (100%) |
 | StyleDerive | Input and UI | – | – | 2/2 (100%) |
+| ScrollingFrame | Input and UI | 0/2 (0%) | – | 18/20 (90%) |
+| UIGridStyleLayout | Input and UI | 0/1 (0%) | – | 4/5 (80%) |
+| UIListLayout | Input and UI | – | – | 5/5 (100%) |
+| UIGridLayout | Input and UI | – | – | 4/6 (67%) |
+| UIPageLayout | Input and UI | 0/4 (0%) | 0/3 (0%) | 10/10 (100%) |
+| BillboardGui | Input and UI | – | – | 14/16 (88%) |
+| SurfaceGuiBase | Input and UI | – | – | 3/3 (100%) |
+| SurfaceGui | Input and UI | – | – | 10/10 (100%) |
+| InputContext | Input and UI | – | – | 3/3 (100%) |
+| InputAction | Input and UI | 0/1 (0%) | 0/3 (0%) | 4/4 (100%) |
+| InputBinding | Input and UI | 0/1 (0%) | – | 22/22 (100%) |
+| HapticService | Input and UI | 0/4 (0%) | – | – |
+| UserGameSettings | Input and UI | 7/7 (100%) | 2/2 (100%) | 13/13 (100%) |
+| LocalizationTable | Input and UI | 11/11 (100%) | – | 1/1 (100%) |
+| TextFilterResult | Input and UI | 2/2 (100%) | – | – |
 | MarketplaceService | Platform services | 25/25 (100%) | 9/9 (100%) | – |
 | TeleportService | Platform services | 9/9 (100%) | 2/2 (100%) | – |
 | BadgeService | Platform services | 4/4 (100%) | – | – |
@@ -395,6 +489,13 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | EditableMesh | Platform services | 93/93 (100%) | – | 1/1 (100%) |
 | TextChatService | Platform services | 5/5 (100%) | 6/6 (100%) | 4/4 (100%) |
 | Chat | Platform services | 8/8 (100%) | 1/1 (100%) | 2/2 (100%) |
+| TextChannel | Platform services | 4/4 (100%) | 3/3 (100%) | 1/1 (100%) |
+| TextSource | Platform services | – | – | 2/2 (100%) |
+| ExperienceNotificationService | Platform services | 0/2 (0%) | 0/1 (0%) | – |
+| VoiceChatService | Platform services | 0/2 (0%) | – | – |
+| AdService | Platform services | 0/8 (0%) | – | – |
+| UserService | Platform services | 0/2 (0%) | – | – |
+| TeleportOptions | Platform services | 2/2 (100%) | – | 4/4 (100%) |
 
 </details>
 
@@ -456,6 +557,29 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 <details><summary>By class</summary>
 
+- **ScriptContext:** Error
+- **LogService:** ClearOutput, Error, GetLogHistory, GetLogHistoryAsync, GetLogger, Info, Log, MessageOut, Output, Warn
+- **Stats:** GetMemoryUsageMbForTag, GetTotalMemoryUsageMb
+- **ContentProvider:** AssetFetchFailed, GetAssetFetchStatus, GetAssetFetchStatusChangedSignal, ListEncryptedAssets, RegisterDefaultEncryptionKey, RegisterDefaultSessionKey, RegisterEncryptedAsset, RegisterSessionEncryptedAsset, UnregisterDefaultEncryptionKey, UnregisterEncryptedAsset
+- **ConfigService:** ClearTestingValue, GetConfigAsync, GetConfigForPlayerAsync, SetTestingValue
+- **Motor:** SetDesiredAngle
+- **AvatarEditorService:** CheckApplyDefaultClothing, CheckApplyDefaultClothingAsync, ConformToAvatarRules, ConformToAvatarRulesAsync, GetAccessoryType, GetAvatarRules, GetAvatarRulesAsync, GetBatchItemDetails, GetBatchItemDetailsAsync, GetBundlesByAssetIdAsync, GetFavorite, GetFavoriteAsync, GetHeadShapesAsync, GetInventory, GetInventoryAsync, GetItemDetails, GetItemDetailsAsync, GetOutfitDetails, GetOutfitDetailsAsync, GetOutfits, GetOutfitsAsync, GetRecommendedAssets, GetRecommendedAssetsAsync, GetRecommendedBundles, GetRecommendedBundlesAsync, PromptAllowInventoryReadAccess, PromptAllowInventoryReadAccessCompleted, PromptCreateOutfit, PromptCreateOutfitCompleted, PromptDeleteOutfit, PromptDeleteOutfitCompleted, PromptRenameOutfit, PromptRenameOutfitCompleted, PromptSaveAvatar, PromptSaveAvatarCompleted, PromptSetFavorite, PromptSetFavoriteCompleted, PromptUpdateOutfit, PromptUpdateOutfitCompleted, SearchCatalog, SearchCatalogAsync
+- **ParticleEmitter:** Clear
+- **AudioPlayer:** Cancel, Ended, GetConnectedWires, GetInputPins, GetOutputPins, GetWaveformAsync, Looped, Play, Stop, WiringChanged
+- **AudioEmitter:** GetAngleAttenuation, GetAudibilityFor, GetConnectedWires, GetDistanceAttenuation, GetInputPins, GetInteractingListeners, GetOutputPins, SetAngleAttenuation, SetDistanceAttenuation, WiringChanged
+- **AudioListener:** GetAngleAttenuation, GetAudibilityFor, GetConnectedWires, GetDistanceAttenuation, GetInputPins, GetInteractingEmitters, GetOutputPins, SetAngleAttenuation, SetDistanceAttenuation, WiringChanged
+- **AudioDeviceInput:** GetConnectedWires, GetInputPins, GetOutputPins, GetUserIdAccessList, SetUserIdAccessList, WiringChanged
+- **AudioDeviceOutput:** GetConnectedWires, GetInputPins, GetOutputPins, WiringChanged
+- **ScrollingFrame:** GetScrollVelocity, ResetScrollVelocity
+- **UIGridStyleLayout:** ApplyLayout
+- **UIPageLayout:** JumpTo, JumpToIndex, Next, PageEnter, PageLeave, Previous, Stopped
+- **InputAction:** GetState, Pressed, Released, StateChanged
+- **InputBinding:** Fire
+- **HapticService:** GetMotor, IsMotorSupported, IsVibrationSupported, SetMotor
+- **ExperienceNotificationService:** CanPromptOptInAsync, OptInPromptClosed, PromptOptIn
+- **VoiceChatService:** GetChatGroupsAsync, IsVoiceEnabledForUserIdAsync
+- **AdService:** CreateAdRewardFromDevProductId, GetAdAvailabilityNowAsync, GetCampaignEligibilityAsync, RegisterAdOpportunityAsync, RegisterDisclosureButton, RegisterImpressionSource, ShowRewardedVideoAdAsync, UnregisterAdOpportunity
+- **UserService:** GetUserFromGlobalUserIdAsync, GetUserInfosByUserIdsAsync
 
 </details>
 
