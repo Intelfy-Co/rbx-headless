@@ -2252,6 +2252,19 @@
     "SortType"
    ]
   },
+  "Collection": {
+   "constructors": [],
+   "methods": [
+    "Destroy",
+    "ForEach",
+    "GetCount"
+   ],
+   "properties": [
+    "Enabled",
+    "Query",
+    "Root"
+   ]
+  },
   "Color3": {
    "constructors": [
     "fromHSV",

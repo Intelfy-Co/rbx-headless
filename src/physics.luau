@@ -169,7 +169,12 @@ return function(host, env, world, heartbeat, signal)
 	-- Lune keeps one userdata per instance only while Lua references it, so a
 	-- weak key here could drop a live instance's listeners after a collection.
 	local signals = {}
+	-- Set once collections.luau loads; told of every change a query can see.
+	local onQuery
 	local function changed(obj, key)
+		if onQuery then
+			onQuery(obj, key)
+		end
 		local s = signals[obj]
 		if s and s[key] then
 			s[key]:fire()
@@ -337,6 +342,9 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		get(obj, if add then "AddTag" else "RemoveTag")(obj, name)
+		if onQuery then
+			onQuery(obj, "#" .. name)
+		end
 		local root = obj:FindFirstAncestorOfClass("DataModel")
 		if root then
 			notifyTag(root:GetService("CollectionService"), obj, name, add)
@@ -936,6 +944,9 @@ return function(host, env, world, heartbeat, signal)
 		retire(o)
 		get(o, "Destroy")(o)
 	end
+	onQuery = host.collections(host, env, heartbeat, function(o)
+		return removed[o] ~= nil
+	end)
 	local function clear(o)
 		for _, child in o:GetChildren() do
 			destroy(child)

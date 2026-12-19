@@ -22,6 +22,11 @@
    "probe": "CatalogSearchParams.new()"
   },
   {
+   "datatype": "Collection",
+   "area": "Scripts and instances",
+   "probe": "game:GetService(\"CollectionService\"):CreateCollection(\"Part\")"
+  },
+  {
    "datatype": "Color3",
    "area": "Input and UI",
    "probe": "Color3.new(1, 0, 0)"

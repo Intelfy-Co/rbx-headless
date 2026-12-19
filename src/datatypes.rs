@@ -111,7 +111,8 @@ kinds!(
     SecurityCapabilities,
     CatalogSearchParams,
     SharedTable,
-    User
+    User,
+    Collection
 );
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
