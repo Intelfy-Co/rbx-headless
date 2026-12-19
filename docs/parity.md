@@ -208,19 +208,19 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 161. [x] **Other camera types.** (#40) The default camera's Follow, Track, Orbital, Attach and Watch types and the Follow and Orbital movement modes.
 162. [x] **Starter character settings.** (#40) A spawned character's Humanoid takes StarterPlayer's CharacterWalkSpeed, CharacterJumpPower, CharacterJumpHeight, CharacterUseJumpPower and CharacterMaxSlopeAngle, and the player's AutoJumpEnabled, as Roblox documents. Places set these in Studio, and today every character walks at 16 whatever the place says.
 163. [x] **Jump height.** (#40) With UseJumpPower false, a Humanoid jumps to JumpHeight under the Workspace's Gravity; today it always jumps with JumpPower.
-164. [x] **Slope limits.** A Humanoid on a slope steeper than its MaxSlopeAngle slides down it instead of walking up, as Roblox documents. Obbies and maps limit climbing this way.
+164. [x] **Slope limits.** (#41) A Humanoid on a slope steeper than its MaxSlopeAngle slides down it instead of walking up, as Roblox documents. Obbies and maps limit climbing this way.
    Characters now stand still on walkable slopes, where they slid down before, and walk up slopes to about 78 degrees at the default 89.
 165. [x] **A client's own movement properties.** (#40) A LocalScript's writes to its own character's WalkSpeed, JumpPower, JumpHeight, UseJumpPower and AutoRotate drive its movement, as Roblox's clients simulate their own characters; today the controller reads the server's values. Sprint scripts set WalkSpeed this way.
 166. [x] **Thumbstick movement.** (#40) The default controls walk the local character from the gamepad's left thumbstick (`headless.thumbstick`), relative to the camera, as Roblox's gamepad controls do.
-167. [x] **Touch controls.** On touch clients, the default controls' dynamic thumbstick and jump button walk and jump the local character from touches.
+167. [x] **Touch controls.** (#41) On touch clients, the default controls' dynamic thumbstick and jump button walk and jump the local character from touches.
 168. [x] **Camera touch input.** (#40) On touch clients, a one-finger drag turns the default camera and a pinch zooms it, as Roblox's camera input does.
-169. [x] **Click-to-move.** With the ClickToMove movement mode, clicking the ground walks the local character there along a path. Roblox's controller takes a right-click or a touch tap.
-170. [x] **Vehicle camera.** A VehicleSeat subject gets Roblox's vehicle camera, which follows the vehicle's heading and speed.
-171. [x] **Camera toggle mode.** The CameraToggle movement mode toggles between locked and free rotation with the right mouse button, as Roblox documents, raising the camera while locked.
-172. [x] **Seats.** A character that touches an enabled Seat or VehicleSeat sits on it, welded 2 studs above it by a SeatWeld, with Occupant, SeatPart, Sit and the Seated state and event, as Roblox documents, and rides along as the seat moves. A jump or destroying the SeatWeld gets it up, with Roblox's 3-second cooldown before it sits on that seat again. `Seat:Sit` seats it the same way. Games with chairs and vehicles rely on this at startup.
-173. [x] **Vehicle seat controls.** The occupant's default controls set a VehicleSeat's ThrottleFloat and SteerFloat every frame, and Throttle and Steer with them, as Roblox's VehicleController does, and server scripts read them. Car scripts read them in their main loop.
-174. [x] **Touch devices' preferred input.** PreferredInput is Touch on a client with TouchEnabled and no keyboard, mouse or gamepad, as Roblox documents, so the touch controls and touch camera modes start without a test setting it.
-175. [x] **Classic thumbstick.** The Thumbstick touch movement mode's fixed thumbstick walks the local character, as Roblox's ClassicThumbstick does.
+169. [x] **Click-to-move.** (#41) With the ClickToMove movement mode, clicking the ground walks the local character there along a path. Roblox's controller takes a right-click or a touch tap.
+170. [x] **Vehicle camera.** (#41) A VehicleSeat subject gets Roblox's vehicle camera, which follows the vehicle's heading and speed.
+171. [x] **Camera toggle mode.** (#41) The CameraToggle movement mode toggles between locked and free rotation with the right mouse button, as Roblox documents, raising the camera while locked.
+172. [x] **Seats.** (#41) A character that touches an enabled Seat or VehicleSeat sits on it, welded 2 studs above it by a SeatWeld, with Occupant, SeatPart, Sit and the Seated state and event, as Roblox documents, and rides along as the seat moves. A jump or destroying the SeatWeld gets it up, with Roblox's 3-second cooldown before it sits on that seat again. `Seat:Sit` seats it the same way. Games with chairs and vehicles rely on this at startup.
+173. [x] **Vehicle seat controls.** (#41) The occupant's default controls set a VehicleSeat's ThrottleFloat and SteerFloat every frame, and Throttle and Steer with them, as Roblox's VehicleController does, and server scripts read them. Car scripts read them in their main loop.
+174. [x] **Touch devices' preferred input.** (#41) PreferredInput is Touch on a client with TouchEnabled and no keyboard, mouse or gamepad, as Roblox documents, so the touch controls and touch camera modes start without a test setting it.
+175. [x] **Classic thumbstick.** (#41) The Thumbstick touch movement mode's fixed thumbstick walks the local character, as Roblox's ClassicThumbstick does.
 
 ## Keeping it current
 
