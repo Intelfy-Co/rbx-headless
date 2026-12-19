@@ -360,6 +360,80 @@ fn waypoint_spacing_keeps_corners_and_skips_redundant_points() {
     );
 }
 #[test]
+fn path_costs_modifiers_and_links_shape_routes() {
+    test(
+        r#"
+ local V=Vector3.new
+ local svc=game:GetService("PathfindingService")
+ local function floor(at,size,mat)
+  local p=Instance.new("Part")
+  p.Anchored=true p.Size=size p.Position=at p.Material=mat or Enum.Material.Plastic p.Parent=workspace
+  return p
+ end
+ -- Two lanes join pads at x=0 and x=40: a short Mud lane at z=0 and a detour at z=20.
+ floor(V(0,-.5,10),V(8,1,28)) floor(V(40,-.5,10),V(8,1,28))
+ local mud=floor(V(20,-.5,0),V(34,1,6),Enum.Material.Mud)
+ floor(V(20,-.5,20),V(34,1,6))
+ local function route(params)
+  local path=svc:CreatePath(params)
+  path:ComputeAsync(V(0,3,0),V(40,3,0))
+  local far,labels=0,{}
+  for _,w in path:GetWaypoints() do
+   far=math.max(far,w.Position.Z)
+   if w.Label~="" then labels[w.Label]=w end
+  end
+  return path.Status,far,labels
+ end
+ local ok,far=route({})
+ assert(ok==Enum.PathStatus.Success and far<1)
+ ok,far=route({Costs={Mud=10}})
+ assert(ok==Enum.PathStatus.Success and far>19)
+ ok,far=route({Costs={Mud=math.huge}})
+ assert(ok==Enum.PathStatus.Success and far>19)
+ assert(not pcall(svc.CreatePath,svc,{Costs=5}))
+
+ -- A labeled region on the detour names its waypoints and takes its cost.
+ local zone=Instance.new("Part")
+ zone.Anchored=true zone.CanCollide=false zone.Size=V(6,6,8) zone.Position=V(20,2,20) zone.Parent=workspace
+ local modifier=Instance.new("PathfindingModifier") modifier.Label="Danger" modifier.Parent=zone
+ local _,_,labels=route({Costs={Mud=math.huge}})
+ assert(labels.Danger and labels.Danger.Action==Enum.PathWaypointAction.Walk)
+ ok=route({Costs={Mud=math.huge,Danger=math.huge}})
+ assert(ok==Enum.PathStatus.NoPath)
+
+ -- A link crosses the forbidden mud, ending in a Custom waypoint with its label.
+ local a0=Instance.new("Attachment",mud) a0.WorldPosition=V(6,.5,0)
+ local a1=Instance.new("Attachment",mud) a1.WorldPosition=V(34,.5,0)
+ local link=Instance.new("PathfindingLink")
+ link.Attachment0=a0 link.Attachment1=a1 link.Label="Boat" link.Parent=workspace
+ ok,far,labels=route({Costs={Mud=math.huge,Danger=math.huge}})
+ assert(ok==Enum.PathStatus.Success and far<1)
+ assert(labels.Boat.Action==Enum.PathWaypointAction.Custom and math.abs(labels.Boat.Position.X-34)<.5)
+ link.IsBidirectional=false
+ local back=svc:CreatePath({Costs={Mud=math.huge,Danger=math.huge}})
+ back:ComputeAsync(V(40,3,0),V(0,3,0))
+ assert(back.Status==Enum.PathStatus.NoPath)
+ link:Destroy()
+
+ -- A PassThrough modifier opens the wall whose center lies inside it.
+ floor(V(100,-.5,0),V(8,1,20))
+ local wall=floor(V(100,6,0),V(8,12,2))
+ local blocked=svc:CreatePath({AgentCanJump=false})
+ blocked:ComputeAsync(V(100,3,-6),V(100,3,6))
+ assert(blocked.Status==Enum.PathStatus.NoPath)
+ local door=Instance.new("Part")
+ door.Anchored=true door.CanCollide=false door.Size=V(8,12,3) door.Position=wall.Position door.Parent=workspace
+ local pass=Instance.new("PathfindingModifier") pass.PassThrough=true pass.Parent=door
+ blocked:ComputeAsync(V(100,3,-6),V(100,3,6))
+ assert(blocked.Status==Enum.PathStatus.Success)
+ local events=0
+ blocked.Blocked:Connect(function() events+=1 end)
+ task.wait(.5)
+ assert(events==0)
+ "#,
+    );
+}
+#[test]
 fn edge_approach_requires_clear_line_and_room_to_stand() {
     test(
         r#"
