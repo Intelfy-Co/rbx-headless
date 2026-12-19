@@ -3545,8 +3545,12 @@ return function(host, env, world, heartbeat, signal)
 	method("Humanoid", "TakeDamage", function(h, n)
 		h.Health = math.max(0, h.Health - n)
 	end)
+	-- Both rigs are blocks the humanoid carries, without joints. An R6 rig has
+	-- Roblox's six parts and a HipHeight of 0, its legs giving its height.
 	local function makeAvatar(_, desc, kind)
-		assert(kind == Enum.HumanoidRigType.R15, "Headless avatar creation currently supports R15")
+		if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.HumanoidRigType then
+			error(`Unable to cast {typeof(kind)} to HumanoidRigType`, 2)
+		end
 		for _, key in { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" } do
 			if not pcall(get, desc, key) then
 				desc[key] = Color3.fromRGB(163, 162, 165)
@@ -3580,6 +3584,18 @@ return function(host, env, world, heartbeat, signal)
 		local root = limb("HumanoidRootPart", V(2, 2, 1), zero)
 		root.Transparency = 1
 		m.PrimaryPart = root
+		if kind == Enum.HumanoidRigType.R6 then
+			h.HipHeight = 0
+			limb("Head", V(2, 1, 1), V(0, 1.5, 0), desc.HeadColor)
+			limb("Torso", V(2, 2, 1), zero, desc.TorsoColor)
+			for _, side in { "Left", "Right" } do
+				local x = if side == "Left" then -1 else 1
+				limb(side .. " Arm", V(1, 2, 1), V(x * 1.5, 0, 0), desc[side .. "ArmColor"])
+				limb(side .. " Leg", V(1, 2, 1), V(x * 0.5, -2, 0), desc[side .. "LegColor"])
+			end
+			register(h, root, body)
+			return m
+		end
 		limb("Head", V(1.4, 1.3, 1.3), V(0, 1.65, 0), desc.HeadColor)
 		limb("UpperTorso", V(2, 1.25, 1), V(0, 0.4, 0), desc.TorsoColor)
 		limb("LowerTorso", V(2, 0.8, 1), V(0, -0.625, 0), desc.TorsoColor)
@@ -3849,7 +3865,7 @@ return function(host, env, world, heartbeat, signal)
 				desc:SetEmotes(value)
 			elseif key == "EquippedEmotes" then
 				desc:SetEquippedEmotes(value)
-			else
+			elseif key ~= "RigType" then
 				desc[key] = value
 			end
 		end
@@ -3884,9 +3900,18 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return describe(fixture)
 	end)
+	-- A user's avatar is R15 unless its fixture's RigType is R6.
+	local function avatarRig(fixture)
+		local kind = type(fixture) == "table" and fixture.RigType
+		if kind == Enum.HumanoidRigType.R6 or kind == "R6" then
+			return Enum.HumanoidRigType.R6
+		end
+		return Enum.HumanoidRigType.R15
+	end
+	host.avatarRig = avatarRig
 	method("Players", "CreateHumanoidModelFromUserIdAsync", function(players, userId)
-		local desc = lookupAvatar(userId, "CreateHumanoidModelFromUserIdAsync")
-		local model = makeAvatar(players, desc, Enum.HumanoidRigType.R15)
+		local desc, id = lookupAvatar(userId, "CreateHumanoidModelFromUserIdAsync")
+		local model = makeAvatar(players, desc, avatarRig((headless.avatars or {})[id]))
 		cacheDescription(model.Humanoid, desc)
 		return model
 	end)
@@ -5029,7 +5054,21 @@ return function(host, env, world, heartbeat, signal)
 				description = Instance.new("HumanoidDescription")
 			end
 		end
-		local model = makeAvatar(nil, description, Enum.HumanoidRigType.R15)
+		-- The game's avatar type picks the rig: headless.avatarType, or else
+		-- StarterPlayer's GameSettingsAvatar, with PlayerChoice taking the
+		-- appearance's avatar.
+		local choice = headless.avatarType
+		if typeof(choice) ~= "EnumItem" or choice.EnumType ~= Enum.GameAvatarType then
+			local ok, setting = pcall(function()
+				return game:GetService("StarterPlayer").GameSettingsAvatar
+			end)
+			choice = if ok then setting else Enum.GameAvatarType.R15
+		end
+		local kind = if choice == Enum.GameAvatarType.R6
+			then Enum.HumanoidRigType.R6
+			elseif choice == Enum.GameAvatarType.PlayerChoice then host.avatarRig((headless.avatars or {})[player.CharacterAppearanceId])
+			else Enum.HumanoidRigType.R15
+		local model = makeAvatar(nil, description, kind)
 		cacheDescription(model.Humanoid, description)
 		model.Name = player.Name
 		if host.playing then

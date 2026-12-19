@@ -6208,6 +6208,54 @@ fn block_and_shape_casts_touching_checks_and_world_collision_groups() {
 }
 
 #[test]
+fn r6_rigs_follow_the_game_avatar_type() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(80, 1, 80), Vector3.new(0, -0.5, 0)
+        floor.Parent = workspace
+        local r6 = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R6)
+        assert(r6.Humanoid.RigType == Enum.HumanoidRigType.R6 and r6.Humanoid.HipHeight == 0)
+        for _, name in { "HumanoidRootPart", "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" } do
+            assert(r6:FindFirstChild(name), name)
+        end
+        assert(r6["Left Leg"].Size == Vector3.new(1, 2, 1) and r6.Humanoid:GetLimb(r6["Right Arm"]) == Enum.Limb.RightArm)
+        assert(not pcall(Players.CreateHumanoidModelFromDescription, Players, Instance.new("HumanoidDescription"), "R6"))
+
+        -- The place's avatar type decides spawned characters; the fixture overrides it.
+        game:GetService("StarterPlayer").GameSettingsAvatar = Enum.GameAvatarType.R6
+        local a = headless.join(5)
+        a:LoadCharacter()
+        assert(a.Character.Humanoid.RigType == Enum.HumanoidRigType.R6 and a.Character:FindFirstChild("UpperTorso") == nil)
+        a.Character:PivotTo(CFrame.new(0, 6, 0))
+        task.wait(1)
+        assert(math.abs(a.Character.HumanoidRootPart.Position.Y - 3) < 0.05)
+        a.Character.Humanoid:MoveTo(Vector3.new(12, 0, 0))
+        a.Character.Humanoid.MoveToFinished:Wait()
+        assert((a.Character.Torso.Position - Vector3.new(12, 3, 0)).Magnitude < 1)
+        headless.avatarType = Enum.GameAvatarType.R15
+        a:LoadCharacter()
+        assert(a.Character.Humanoid.RigType == Enum.HumanoidRigType.R15)
+
+        -- With PlayerChoice each user's avatar decides.
+        headless.avatarType = Enum.GameAvatarType.PlayerChoice
+        headless.avatars = { [6] = { RigType = "R6" } }
+        local b = headless.join(6)
+        b:LoadCharacter()
+        a:LoadCharacter()
+        assert(b.Character.Humanoid.RigType == Enum.HumanoidRigType.R6 and a.Character.Humanoid.RigType == Enum.HumanoidRigType.R15)
+        assert(Players:CreateHumanoidModelFromUserIdAsync(6).Humanoid.RigType == Enum.HumanoidRigType.R6)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_generated_avatars_report_r15() {
     run(
         &[
