@@ -105,11 +105,55 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return false
 	end
+	-- A clone keeps its references to instances outside the cloned tree. On a
+	-- client they must point at its own copies, or stay nil until those arrive.
+	local refCache = {}
+	local function pointAt(c, copy, key, target)
+		local mapped = target and c.forward[target]
+		pcall(function()
+			if copy[key] ~= mapped then
+				copy[key] = mapped
+			end
+		end)
+		if target and not mapped then
+			c.unresolved[target] = c.unresolved[target] or {}
+			table.insert(c.unresolved[target], { copy, key })
+		end
+	end
+	local function remapRefs(c, original, replica)
+		local keys = refCache[original.ClassName]
+		if not keys then
+			keys = host.refProperties(original.ClassName)
+			refCache[original.ClassName] = keys
+		end
+		for _, key in keys do
+			local ok, target = pcall(function()
+				return original[key]
+			end)
+			if ok and (target ~= nil or replica[key] ~= nil) then
+				pointAt(c, replica, key, target)
+			end
+		end
+		local waiting = c.unresolved[original]
+		if waiting then
+			c.unresolved[original] = nil
+			for _, entry in waiting do
+				local copy, key = entry[1], entry[2]
+				local source = c.reverse[copy]
+				if source and source[key] == original then
+					pcall(function()
+						copy[key] = replica
+					end)
+				end
+			end
+		end
+	end
 	-- A fresh clone already carries the attributes, binary strings included.
 	-- Record them so syncNode only sets later changes.
 	local function mirror(c, original, replica)
 		c.forward[original] = replica
 		c.reverse[replica] = original
+		remapRefs(c, original, replica)
 		c.attributes[original] = original:GetAttributes()
 		local children = original:GetChildren()
 		local copies = replica:GetChildren()
@@ -197,26 +241,22 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		for _, name in services do
 			local source = game:GetService(name)
 			local dest = c.game:GetService(name)
-			if not c.forward[source] and name == "Lighting" then
-				for _, field in
-					{
-						"ClockTime",
-						"Ambient",
-						"OutdoorAmbient",
-						"FogColor",
-						"FogStart",
-						"FogEnd",
-						"Brightness",
-						"GeographicLatitude",
-						"ExposureCompensation",
-						"EnvironmentDiffuseScale",
-						"EnvironmentSpecularScale",
-						"ColorShift_Top",
-						"ColorShift_Bottom",
-						"GlobalShadows",
-					}
-				do
-					dest[field] = source[field]
+			-- A new client starts with each service's own properties as the server
+			-- has them; later writes replicate one by one.
+			if not c.forward[source] then
+				for _, field in host.writableProperties(source.ClassName) do
+					if field ~= "Name" and field ~= "Parent" then
+						local ok, value = pcall(function()
+							return source[field]
+						end)
+						if ok and typeof(value) ~= "Instance" then
+							pcall(function()
+								if dest[field] ~= value then
+									dest[field] = value
+								end
+							end)
+						end
+					end
 				end
 			end
 			c.forward[source], c.reverse[dest] = dest, source
@@ -278,6 +318,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			player = p,
 			forward = {},
 			reverse = {},
+			unresolved = {},
 			attributes = {},
 			values = {},
 			cache = {},
@@ -597,13 +638,29 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		syncNode(c, obj, copy, {})
 		return obj:IsA("BaseScript") or obj:FindFirstChildWhichIsA("BaseScript", true) ~= nil
 	end
+	-- Changes queue until the next heartbeat. The flush connects only while
+	-- something is queued, so an idle test can still stall.
 	function host.autoSync(heartbeat)
+		if host.replicate then
+			return
+		end
 		local changed, moved, structure = {}, {}, false
+		local connection, flush
+		local function arm()
+			if not connection then
+				connection = heartbeat:Connect(function()
+					connection:Disconnect()
+					connection = nil
+					flush()
+				end)
+			end
+		end
 		host.replicate = function(obj, k)
 			if k == "Parent" then
 				for _, c in clients do
 					if c.forward[obj] or c.forward[obj.Parent] or moved[obj.Parent] then
 						moved[obj] = true
+						arm()
 						break
 					end
 				end
@@ -616,11 +673,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					end
 					changed[obj] = changed[obj] or {}
 					changed[obj][k] = true
+					arm()
 					break
 				end
 			end
 		end
-		heartbeat:Connect(function()
+		flush = function()
 			if not structure and not next(changed) and not next(moved) then
 				return
 			end
@@ -660,9 +718,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						else
 							local v = obj[k]
 							if typeof(v) == "Instance" then
-								v = c.forward[v]
-							end
-							if copy[k] ~= v then
+								pointAt(c, copy, k, v)
+							elseif copy[k] ~= v then
 								copy[k] = v
 							end
 						end
@@ -672,7 +729,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					startCopies(c)
 				end
 			end
-		end)
+		end
 	end
 
 	-- A server can send a newly parented instance in the same turn. Map the

@@ -689,6 +689,9 @@ return function(src, name)
 			assert(#names > 0, "No enabled server scripts found")
 			print("Started", table.concat(names, ", "))
 		end
+		if not host.play then
+			host.autoSync(heartbeat)
+		end
 		local result = test()
 		if type(result) == "function" then
 			result = result()

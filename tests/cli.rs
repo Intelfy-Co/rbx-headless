@@ -6155,6 +6155,61 @@ fn play_streaming_requests_and_persistent_models() {
 }
 
 #[test]
+fn server_property_writes_replicate_to_running_clients() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        local player = Players.Player1
+        workspace.Gravity = 80
+        Players.RespawnTime = 9
+        local part = Instance.new("Part")
+        part.Name = "Crate"
+        part.Parent = workspace
+        local gui = Instance.new("ScreenGui")
+        local label = Instance.new("TextLabel", gui)
+        gui.Parent = game:GetService("ReplicatedStorage")
+        headless.client(player, [[
+            assert(workspace.Gravity == 80 and game:GetService("Players").RespawnTime == 9)
+            assert(workspace.Crate.Transparency == 0)
+        ]])
+        part.Transparency = 0.5
+        part.Color = Color3.new(1, 0, 0)
+        part.Material = Enum.Material.Neon
+        label.Text = "Round 2"
+        workspace.Gravity = 50
+        game:GetService("StarterPlayer").CharacterWalkSpeed = 24
+        local folder = Instance.new("Folder")
+        folder.Name = "Later"
+        folder.Parent = workspace
+        local pointer = Instance.new("ObjectValue", game:GetService("ReplicatedStorage"))
+        pointer.Value = part
+        headless.client(player, [[
+            -- Nothing arrives before the next heartbeat.
+            assert(workspace.Crate.Transparency == 0 and workspace:FindFirstChild("Later") == nil)
+        ]])
+        task.wait()
+        headless.client(player, [[
+            local crate = workspace.Crate
+            assert(crate.Transparency == 0.5 and crate.Color == Color3.new(1, 0, 0) and crate.Material == Enum.Material.Neon)
+            assert(game:GetService("ReplicatedStorage").ScreenGui.TextLabel.Text == "Round 2")
+            assert(workspace.Gravity == 50 and game:GetService("StarterPlayer").CharacterWalkSpeed == 24)
+            assert(workspace:FindFirstChild("Later") and game:GetService("ReplicatedStorage").ObjectValue.Value == crate)
+            crate.Transparency = 1
+        ]])
+        task.wait()
+        assert(part.Transparency == 0.5)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_handles_late_replication_and_distinguishes_unresolved_startup() {
     run(
         &[
