@@ -9208,6 +9208,80 @@ fn characters_load_with_avatars_descriptions_and_avatar_rules() {
 }
 
 #[test]
+fn avatar_collision_rules_add_a_single_collider_and_hitbox() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game:GetService("Players"):GetPlayers()[1]
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(50, 1, 50), Vector3.new(0, -0.5, 0), workspace
+        -- SingleCollider adds a CollisionPart, top level with the body's, and stops
+        -- every other part colliding; the parts still detect touches and queries.
+        p:LoadCharacterWithAvatarRulesAsync({ AvatarRules = { AvatarCollisionRules = { CollisionMode = "SingleCollider" } } })
+        local c = p.Character
+        local root = c.HumanoidRootPart
+        local collider = c:FindFirstChild("CollisionPart")
+        assert(collider and collider.Size == Vector3.new(2, 3, 1) and collider.Transparency == 1 and collider.CanCollide)
+        assert(not collider.CanTouch and not collider.CanQuery)
+        local top = c.Head.CFrame.Y + c.Head.Size.Y / 2
+        assert(math.abs(collider.Position.Y + 1.5 - top) < 0.01, collider.Position.Y)
+        assert(c.Head.CanTouch and c.Head.CanQuery)
+        local weld = collider:FindFirstChildOfClass("WeldConstraint")
+        assert(weld and weld.Part0 == root and weld.Part1 == collider and collider.AssemblyRootPart == root)
+        -- It moves with the character.
+        local offset = root.CFrame:ToObjectSpace(collider.CFrame)
+        c.Humanoid:MoveTo(Vector3.new(10, 0, 0))
+        task.wait(0.5)
+        assert((root.CFrame:ToObjectSpace(collider.CFrame).Position - offset.Position).Magnitude < 0.01)
+        -- UseHitbox adds a noncolliding, massless HitboxPart, the only part that detects
+        -- touches and queries, removed when the character dies. A collider taller than
+        -- the body reaches down to the floor. Accessories stop colliding too.
+        local hat = Instance.new("Accessory")
+        local handle = Instance.new("Part")
+        handle.Name, handle.Size, handle.CanCollide, handle.Parent = "Handle", Vector3.one, true, hat
+        hat.Parent = c
+        c.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarCollisionRules = {
+            CollisionMode = Enum.AvatarSettingsCollisionMode.SingleCollider,
+            TouchAndQueryDetectionMode = "UseHitbox",
+            SingleColliderSize = Vector3.new(2, 20, 2),
+            HitboxSize = Vector3.new(4, 6, 4),
+        } } })
+        collider = c.CollisionPart
+        local hitbox = c:FindFirstChild("HitboxPart")
+        assert(collider.Size.Y == 20 and not handle.CanCollide and not handle.CanTouch)
+        local bottom = math.huge
+        for _, part in c:GetChildren() do
+            if part:IsA("BasePart") and part ~= collider and part ~= hitbox then
+                bottom = math.min(bottom, part.Position.Y - part.Size.Y / 2)
+            end
+        end
+        assert(math.abs(collider.Position.Y - 10 - bottom) < 0.01, collider.Position.Y)
+        assert(hitbox and hitbox.Size == Vector3.new(4, 6, 4) and hitbox.Massless and not hitbox.CanCollide)
+        assert(hitbox.CanTouch and hitbox.CanQuery and not collider.CanTouch and not c.Head.CanTouch and not c.Head.CanQuery)
+        -- The default rules undo the last application.
+        c.Humanoid:ApplyAvatarRulesAsync()
+        assert(not c:FindFirstChild("CollisionPart") and not c:FindFirstChild("HitboxPart"))
+        assert(handle.CanCollide and handle.CanTouch and c.Head.CanTouch and c.Head.CanQuery)
+        c.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarCollisionRules = { CollisionMode = 1, TouchAndQueryDetectionMode = 1 } } })
+        assert(c.CollisionPart.CanTouch and not c.Head.CanTouch)
+        c.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarCollisionRules = { CollisionMode = 1, TouchAndQueryDetectionMode = 2 } } })
+        hitbox = c.HitboxPart
+        c.Humanoid.Health = 0
+        task.wait()
+        assert(not hitbox.Parent)
+        -- Rules don't reach a character that loads no appearance.
+        p.CanLoadCharacterAppearance = false
+        p:LoadCharacterWithAvatarRulesAsync({ AvatarRules = { AvatarCollisionRules = { CollisionMode = "SingleCollider" } } })
+        assert(not p.Character:FindFirstChild("CollisionPart"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
     run(
         &[

@@ -5669,6 +5669,7 @@ return function(host, env, world, heartbeat, signal)
 			error("ApplyAvatarRulesAsync requires an R15 character with a HumanoidRootPart", 2)
 		end
 		env.task.wait()
+		host.applyAvatarRules(h, rules)
 	end)
 	-- Tween state by Tween instance.
 	local tweens = {}
@@ -6794,6 +6795,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		env.task.wait()
 		load(player, description)
+		host.loadedWithRules(player, if description.UseAvatarSettings then rules else nil)
 	end)
 	method("Player", "LoadCharacterWithAvatarRulesAsync", function(player, rules)
 		serverOnly(player, "LoadCharacterWithAvatarRulesAsync")
@@ -6803,7 +6805,23 @@ return function(host, env, world, heartbeat, signal)
 		checkRules(rules, 2)
 		env.task.wait()
 		load(player)
+		host.loadedWithRules(player, rules)
 	end)
+	-- Rules reach a spawned character unless it loads no appearance or the game has
+	-- a StarterCharacter.
+	function host.loadedWithRules(player, rules)
+		local character = player.Character
+		local h = character and character:FindFirstChildOfClass("Humanoid")
+		local sp = game:GetService("StarterPlayer")
+		if
+			h
+			and sp.LoadCharacterAppearance
+			and player.CanLoadCharacterAppearance
+			and not sp:FindFirstChild("StarterCharacter")
+		then
+			host.applyAvatarRules(h, rules)
+		end
+	end
 	-- The avatar a player last loaded with, reused until cleared.
 	method("Player", "ClearCachedAvatarAppearance", function(player)
 		avatars[host.original(player) or player] = nil
