@@ -405,9 +405,37 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end
 	-- A store of one scope, of every scope when scope is nil, or with no name the
 	-- default store. Keys of an all-scopes store are "scope/key".
+	-- DataStoreGetOptions.UseCache, which the instance model lists without a
+	-- value, defaults to true. Registered once derived properties exist.
+	local useCache = {}
+	function host.dataStoreOptions()
+		host.derive("DataStoreGetOptions", {
+			UseCache = {
+				function(o)
+					return useCache[o] ~= false
+				end,
+				function(o, v)
+					if type(v) ~= "boolean" then
+						error(`Unable to assign property UseCache. bool expected, got {typeof(v)}`, 0)
+					end
+					useCache[o] = v
+					return true
+				end,
+			},
+		})
+	end
+	-- Each store object caches a key for 4 seconds after GetAsync reads it or a
+	-- write changes it. A cached read makes no request, so it counts against no
+	-- budget and meets no fault; UseCache false always reads the store.
+	local CACHE_SECONDS = 4
 	local function standardStore(name, scope)
 		local store = {}
 		local own = if name == nil then {} else nil
+		local cache = {}
+		local function remember(entries, k, value, info)
+			cache[entries] = cache[entries] or {}
+			cache[entries][k] = { value = value, info = info, expires = clock() + CACHE_SECONDS }
+		end
 		local function locate(k)
 			if own then
 				return own, key(k, 4), nil
@@ -449,15 +477,25 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			end
 			return entry, v
 		end
-		function store:GetAsync(k)
+		function store:GetAsync(k, options)
 			local entries, k = locate(k)
+			if options ~= nil and (typeof(options) ~= "Instance" or not options:IsA("DataStoreGetOptions")) then
+				error("Unable to cast value to DataStoreGetOptions", 2)
+			end
+			local cached = cache[entries] and cache[entries][k]
+			if cached and clock() < cached.expires and (options == nil or options.UseCache) then
+				return copy(cached.value), cached.info
+			end
 			request("GetAsync")
 			stats.succeeded += 1
 			local entry, v = latest(entries, k)
 			if not v then
+				remember(entries, k, nil, nil)
 				return nil, nil
 			end
-			return copy(v.value), keyInfo(entry, v)
+			local info = keyInfo(entry, v)
+			remember(entries, k, v.value, info)
+			return copy(v.value), info
 		end
 		function store:SetAsync(k, v, userIds, options)
 			local entries, k, record = locate(k)
@@ -468,8 +506,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			local ids = userIdList(userIds)
 			local metadata = metadataOf(options, "DataStoreSetOptions")
 			request("SetAsync")
-			local _, version = write(entries, record, k, snapshot, ids, metadata)
+			local written, version = write(entries, record, k, snapshot, ids, metadata)
 			stats.succeeded += 1
+			remember(entries, k, snapshot, keyInfo(written, version))
 			return version.id
 		end
 		function store:RemoveAsync(k)
@@ -481,6 +520,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				return nil, nil
 			end
 			write(entries, record, k, nil)
+			remember(entries, k, nil, nil)
 			return copy(v.value), keyInfo(entry, v)
 		end
 		-- The transform gets the value and its DataStoreKeyInfo, and may return
@@ -511,7 +551,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			local stored = serialize(value)
 			local written, v =
 				write(entries, record, k, stored, userIdList(ids), if metadata == nil then {} else serialize(metadata))
-			return copy(stored), keyInfo(written, v)
+			local info = keyInfo(written, v)
+			remember(entries, k, stored, info)
+			return copy(stored), info
 		end
 		function store:IncrementAsync(k, delta, userIds, options)
 			local entries, k, record = locate(k)
@@ -520,8 +562,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			request("IncrementAsync")
 			local _, v = latest(entries, k)
 			local value = (if v then v.value else 0) + (delta or 1)
-			write(entries, record, k, value, ids, metadata)
+			local written, version = write(entries, record, k, value, ids, metadata)
 			stats.succeeded += 1
+			remember(entries, k, value, keyInfo(written, version))
 			return value
 		end
 		function store:BatchGetAsync()

@@ -342,6 +342,7 @@ function shared.warn(...)
 	warn(table.concat(args, " ", 1, args.n))
 end
 host.physics(host, shared, workspace, heartbeat, signal)
+host.dataStoreOptions()
 host.services(host, shared, heartbeat, signal)
 host.globals(host, shared, function()
 	return epoch + clock()
