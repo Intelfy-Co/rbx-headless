@@ -1,14 +1,14 @@
 -- Every worker owns a private store and an independent fault generator.
 return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	local stores, allScopes, requests = {}, {}, {}
-	local cfg = { errorRate = 0, latencyMs = 0, outage = 0, budget = 0 }
+	local cfg = { errorRate = 0, latencyMs = 0, outage = 0, budget = 0, defaultLimits = 1 }
 	local untilTime = 0
 	local state = host.seed % 2147483646 + 1
 	-- Mix consecutive seeds before making the first fault decision.
 	for _ = 1, 4 do
 		state = state * 48271 % 2147483647
 	end
-	local stats = { attempts = 0, succeeded = 0, outage = 0, throttled = 0, injected = 0 }
+	local stats = { attempts = 0, succeeded = 0, outage = 0, throttled = 0, injected = 0, queued = 0 }
 	local planned = {}
 	local api = {}
 	headless.datastore = api
@@ -22,6 +22,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		assert(nextConfig.errorRate <= 1, "errorRate must be between 0 and 1")
 		assert(nextConfig.budget % 1 == 0, "budget must be an integer")
+		assert(nextConfig.defaultLimits == 0 or nextConfig.defaultLimits == 1, "defaultLimits must be 0 or 1")
 		if options.outage ~= nil then
 			untilTime = clock() + options.outage
 		end
@@ -92,35 +93,123 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		RemoveAsync = { "SetIncrementSortedAsync", "OrderedRemove" },
 		GetSortedAsync = { "GetSortedAsync", "OrderedList" },
 	}
-	-- Limits from SetRateLimitForRequestType, and each type's requests in the last
-	-- minute. A type without a limit has only the shared budget.
+	-- Limits from SetRateLimitForRequestType, or else Roblox's default limits per
+	-- minute for the current request types, unless defaultLimits is 0, and each
+	-- type's requests in the last minute. A type without a limit has only the
+	-- shared budget. Roblox's one-time startup burst is undocumented and left out.
+	local DEFAULTS = {
+		StandardRead = { 60, 40 },
+		StandardWrite = { 60, 40 },
+		StandardList = { 5, 2 },
+		StandardRemove = { 60, 40 },
+		RemoveVersionAsync = { 5, 2 },
+		OrderedRead = { 60, 40 },
+		OrderedWrite = { 30, 5 },
+		OrderedList = { 5, 2 },
+		OrderedRemove = { 30, 5 },
+	}
 	local limits, byType = {}, {}
-	local function typeRemaining(name)
+	local function limitOf(name)
 		local limit = limits[name]
-		if not limit then
-			return math.huge
+		if limit then
+			return limit
 		end
+		local default = cfg.defaultLimits ~= 0 and DEFAULTS[name]
+		return if default then { base = default[1], perPlayer = default[2] } else nil
+	end
+	local function window(name)
 		local list = byType[name] or {}
+		byType[name] = list
 		while list[1] and list[1] <= clock() - 60 do
 			table.remove(list, 1)
 		end
+		return list
+	end
+	local function typeRemaining(name)
+		local limit = limitOf(name)
+		if not limit then
+			return math.huge
+		end
+		local list = window(name)
 		return math.max(0, limit.base + limit.perPlayer * #game:GetService("Players"):GetPlayers() - #list)
+	end
+	-- A request over a type's limit waits in its queue, as Roblox queues it, in the
+	-- order requests arrive. Each queue holds 30; past that a request is dropped
+	-- with Roblox's error: the GameServerThrottled message for a current type, or
+	-- the 301-306 one for a legacy type.
+	local QUEUES = {
+		StandardRead = "Get",
+		StandardList = "Get",
+		StandardWrite = "Set",
+		StandardRemove = "Set",
+		RemoveVersionAsync = "Set",
+		OrderedRead = "OrderedGet",
+		OrderedList = "OrderedGet",
+		OrderedWrite = "OrderedSet",
+		OrderedRemove = "OrderedSet",
+	}
+	local DROPPED = {
+		GetAsync = 301,
+		SetAsync = 302,
+		IncrementAsync = 303,
+		UpdateAsync = 304,
+		GetSortedAsync = 305,
+		RemoveAsync = 306,
+	}
+	local queues = {}
+	local function short(types, units)
+		local wait, first = nil, nil
+		for _, name in types do
+			if typeRemaining(name) < units then
+				local list = window(name)
+				local free = (list[units] or list[#list] or clock()) + 60 - clock()
+				wait, first = math.max(wait or 0, free), first or name
+			end
+		end
+		return wait, first
+	end
+	local function queue(op, types, units)
+		local _, blocked = short(types, units)
+		if not blocked then
+			return
+		end
+		local name = QUEUES[types[#types]] or "Get"
+		local list = queues[name] or {}
+		queues[name] = list
+		if #list >= 30 then
+			stats.throttled += 1
+			if DEFAULTS[blocked] then
+				error(`{blocked} request was throttled by game server limits or the request queue was full.`, 4)
+			end
+			local code = DROPPED[op]
+			if code then
+				error(`{code}: {op} request dropped. Request was throttled but queue was full.`, 4)
+			end
+			error(`{op} request dropped. Request was throttled.`, 4)
+		end
+		warn("DataStore request was added to queue. If request queue fills, further requests will be dropped. Try sending fewer requests.")
+		stats.queued += 1
+		local me = {}
+		table.insert(list, me)
+		while true do
+			local wait = short(types, units)
+			if list[1] == me and not wait then
+				break
+			end
+			sleep(math.max(1 / 60, if list[1] == me then wait else 0))
+		end
+		table.remove(list, 1)
 	end
 	-- A request takes `units` budget slots, one unless given.
 	local function request(op, units, ordered)
 		units = units or 1
 		stats.attempts += 1
 		local types = (if ordered then ORDERED else STANDARD)[op] or {}
-		local limited = false
-		for _, name in types do
-			if typeRemaining(name) < units then
-				limited = true
-			end
-		end
+		queue(op, types, units)
 		local reason
 		if clock() < untilTime then
 			reason = "outage"
-		elseif remaining() < units or limited then
+		elseif remaining() < units then
 			reason = "throttled"
 		else
 			if cfg.budget > 0 then
@@ -129,10 +218,10 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				end
 			end
 			for _, name in types do
-				if limits[name] then
-					byType[name] = byType[name] or {}
+				if limitOf(name) then
+					local list = window(name)
 					for _ = 1, units do
-						table.insert(byType[name], clock())
+						table.insert(list, clock())
 					end
 				end
 			end
