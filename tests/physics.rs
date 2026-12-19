@@ -843,6 +843,82 @@ fn explosions_hit_parts_break_joints_and_kill_unprotected_characters() {
 }
 
 #[test]
+fn surface_joints_join_touching_outsiders() {
+    test(
+        r#"
+ local S = Enum.SurfaceType
+ local function part(name, cf, size, surface)
+  local p = Instance.new("Part")
+  p.Name, p.Anchored, p.Size, p.CFrame = name, true, size, cf
+  for _, face in { "Top", "Bottom", "Front", "Back", "Left", "Right" } do
+   p[face .. "Surface"] = surface or S.Smooth
+  end
+  p.Parent = workspace
+  return p
+ end
+ local function joints(p)
+  local out = {}
+  for _, j in p:GetChildren() do
+   if j:IsA("JointInstance") then
+    table.insert(out, `{j.ClassName}:{j.Part1.Name}`)
+   end
+  end
+  table.sort(out)
+  return table.concat(out, ",")
+ end
+ local base = part("Base", CFrame.new(0, 0, 0), Vector3.new(20, 1, 20))
+ -- Turned on the base, resting on it: a weld that keeps the parts where they are.
+ local block = part("Block", CFrame.new(1, 1, 0) * CFrame.Angles(0, 0.3, 0), Vector3.new(2, 1, 2))
+ local stacked = part("Stacked", CFrame.new(1, 2, 0) * CFrame.Angles(0, 0.3, 0), Vector3.new(2, 1, 2))
+ local floating = part("Floating", CFrame.new(-6, 1.6, 0), Vector3.new(2, 1, 2))
+ local edge = part("Edge", CFrame.new(11, 1, 0), Vector3.new(2, 1, 2))
+ local ball = part("Ball", CFrame.new(5, 1, 5), Vector3.new(1, 1, 1))
+ ball.Shape = Enum.PartType.Ball
+ local hinge = part("Hinge", CFrame.new(-5, 1, -5), Vector3.new(2, 1, 2))
+ hinge.BottomSurface = S.Hinge
+ local motor = part("Motor", CFrame.new(5, 1, -5), Vector3.new(2, 1, 2), S.Motor)
+ local plain = part("Plain", CFrame.new(-5, 1, 5), Vector3.new(2, 1, 2), S.SmoothNoOutlines)
+ local roller = part("Roller", CFrame.new(8, 1.5, -8), Vector3.new(2, 2, 2))
+ roller.Shape = Enum.PartType.Cylinder
+ local standing = part("Standing", CFrame.new(-8, 1.5, -8) * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(2, 2, 2))
+ standing.Shape = Enum.PartType.Cylinder
+ local all = { block, stacked, floating, edge, ball, hinge, motor, plain, roller, standing }
+ workspace:JoinToOutsiders(all, Enum.JointCreationMode.None)
+ assert(joints(block) == "")
+ workspace:JoinToOutsiders(all, Enum.JointCreationMode.Surface)
+ assert(joints(block) == "Weld:Base", joints(block))
+ assert(joints(stacked) == "", "parts in the list are not joined to each other")
+ assert(joints(floating) == "" and joints(edge) == "" and joints(ball) == "" and joints(plain) == "")
+ assert(joints(hinge) == "Rotate:Base" and joints(motor) == "RotateP:Base", joints(motor))
+ assert(joints(roller) == "", "a cylinder's side does not weld")
+ assert(joints(standing) == "Weld:Base", "its end does")
+ local weld = block:FindFirstChildOfClass("Weld")
+ assert(weld.Part0 == block and weld.Part1 == base)
+ local rebuilt = block.CFrame * weld.C0 * weld.C1:Inverse()
+ assert((rebuilt.Position - base.Position).Magnitude < 1e-4 and rebuilt.LookVector:Dot(base.CFrame.LookVector) > 0.9999)
+ assert(math.abs(weld.C0.ZVector:Dot(Vector3.new(0, -1, 0))) > 0.9999, "Z follows the face normal")
+ assert(table.find(block:GetConnectedParts(), base))
+ workspace:JoinToOutsiders({ block }, "All")
+ assert(joints(block) == "Weld:Base,Weld:Stacked", "the base's joint is kept, not doubled")
+ -- Unjoining keeps joints inside the list.
+ local constraint = Instance.new("WeldConstraint")
+ constraint.Part0, constraint.Part1, constraint.Parent = base, hinge, base
+ workspace:UnjoinFromOutsiders({ block, stacked, hinge })
+ assert(joints(block) == "Weld:Stacked" and joints(hinge) == "" and constraint.Parent == nil)
+ assert(joints(motor) == "RotateP:Base", "other parts keep their joints")
+ assert(not pcall(workspace.JoinToOutsiders, workspace, { block }, Enum.KeyCode.A))
+ assert(not pcall(workspace.JoinToOutsiders, workspace, "x", Enum.JointCreationMode.All))
+ assert(not pcall(workspace.UnjoinFromOutsiders, workspace, { 1 }))
+ -- Outside a WorldRoot nothing joins.
+ local loose = part("Loose", CFrame.new(1, 1, 0), Vector3.new(2, 1, 2))
+ loose.Parent = game:GetService("ReplicatedStorage")
+ workspace:JoinToOutsiders({ loose }, Enum.JointCreationMode.All)
+ assert(joints(loose) == "")
+ "#,
+    );
+}
+
+#[test]
 fn joints_connected_parts_surfaces_and_resize() {
     test(
         r#"

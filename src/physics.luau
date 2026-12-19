@@ -1732,6 +1732,169 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end)
+	-- Surface joints. A face of one of the given parts that lies flat on a face of a part
+	-- outside them, in the same WorldRoot and with an overlapping area, joins the two:
+	-- Hinge makes a Rotate and Motor a RotateP, and when both faces are Glue, Studs, Inlet,
+	-- Universal, Weld or Smooth, a Weld. Balls never weld, cylinders weld by their ends,
+	-- and wedges by their bottom and back. The joint goes in the given part, its C0 and
+	-- C1 at the face's center with Z along the face's normal.
+	do
+		local FACES = {
+			{ Vector3.yAxis, "TopSurface" },
+			{ -Vector3.yAxis, "BottomSurface" },
+			{ -Vector3.zAxis, "FrontSurface" },
+			{ Vector3.zAxis, "BackSurface" },
+			{ Vector3.xAxis, "RightSurface" },
+			{ -Vector3.xAxis, "LeftSurface" },
+		}
+		local WELDS = { Glue = true, Studs = true, Inlet = true, Universal = true, Weld = true, Smooth = true }
+		local function along(axis, half)
+			return math.abs(axis.X) * half.X + math.abs(axis.Y) * half.Y + math.abs(axis.Z) * half.Z
+		end
+		local function faces(p)
+			local list, cf, half = {}, p.CFrame, p.Size / 2
+			local shape = if p:IsA("Part") then p.Shape else nil
+			for _, f in FACES do
+				local n = f[1]
+				local weldable = not (
+					shape == Enum.PartType.Ball
+					or (shape == Enum.PartType.Cylinder and n.X == 0)
+					or (p:IsA("WedgePart") and n ~= -Vector3.yAxis and n ~= Vector3.zAxis)
+					or (p:IsA("CornerWedgePart") and n ~= -Vector3.yAxis)
+				)
+				local u = if n.X ~= 0 then Vector3.yAxis else Vector3.xAxis
+				local v = n:Cross(u)
+				table.insert(list, {
+					part = p,
+					surface = p[f[2]],
+					weldable = weldable,
+					normal = cf:VectorToWorldSpace(n),
+					center = cf:PointToWorldSpace(n * half),
+					u = cf:VectorToWorldSpace(u),
+					v = cf:VectorToWorldSpace(v),
+					hu = along(u, half),
+					hv = along(v, half),
+				})
+			end
+			return list
+		end
+		local function touching(a, b)
+			if a.normal:Dot(b.normal) > -0.999 or math.abs((b.center - a.center):Dot(a.normal)) > 0.01 then
+				return false
+			end
+			local offset = b.center - a.center
+			for _, axis in { a.u, a.v, b.u, b.v } do
+				local reach = math.abs(a.u:Dot(axis)) * a.hu
+					+ math.abs(a.v:Dot(axis)) * a.hv
+					+ math.abs(b.u:Dot(axis)) * b.hu
+					+ math.abs(b.v:Dot(axis)) * b.hv
+				if math.abs(offset:Dot(axis)) >= reach - 1e-3 then
+					return false
+				end
+			end
+			return true
+		end
+		local function jointClass(a, b)
+			local T = Enum.SurfaceType
+			if a.surface == T.Hinge or b.surface == T.Hinge then
+				return "Rotate"
+			elseif a.surface == T.Motor or b.surface == T.Motor then
+				return "RotateP"
+			elseif a.weldable and b.weldable and WELDS[a.surface.Name] and WELDS[b.surface.Name] then
+				return "Weld"
+			end
+			return nil
+		end
+		local function partSet(objects, name)
+			if type(objects) ~= "table" then
+				error(`Unable to cast {typeof(objects)} to Objects`, 3)
+			end
+			local set = {}
+			for _, o in objects do
+				if typeof(o) ~= "Instance" then
+					error(`{name} expects an array of Instances`, 3)
+				elseif o:IsA("BasePart") and not o:IsA("Terrain") then
+					set[o] = true
+				end
+			end
+			return set
+		end
+		local function isJoint(o)
+			return o:IsA("JointInstance") or o:IsA("WeldConstraint")
+		end
+		method("Workspace", "JoinToOutsiders", function(_, objects, mode)
+			local set = partSet(objects, "JoinToOutsiders")
+			if typeof(mode) ~= "EnumItem" or mode.EnumType ~= Enum.JointCreationMode then
+				local ok, item = pcall(function()
+					return Enum.JointCreationMode[mode]
+				end)
+				if not (type(mode) == "string" and ok and item) then
+					error(`Unable to cast {typeof(mode)} to JointCreationMode`, 2)
+				end
+				mode = item
+			end
+			if mode == Enum.JointCreationMode.None then
+				return
+			end
+			for part in set do
+				local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+				if not root then
+					continue
+				end
+				local joined = {}
+				for _, o in root:GetDescendants() do
+					if isJoint(o) and (o.Part0 == part or o.Part1 == part) then
+						joined[if o.Part0 == part then o.Part1 else o.Part0] = true
+					end
+				end
+				local mine = faces(part)
+				for _, other in root:GetDescendants() do
+					if not other:IsA("BasePart") or other:IsA("Terrain") or set[other] or joined[other] then
+						continue
+					end
+					local reach = (part.Size.Magnitude + other.Size.Magnitude) / 2 + 0.1
+					if (other.Position - part.Position).Magnitude > reach then
+						continue
+					end
+					local theirs = faces(other)
+					for _, a in mine do
+						for _, b in theirs do
+							local class = touching(a, b) and jointClass(a, b)
+							if class then
+								local at = CFrame.fromMatrix(a.center, a.u, a.v, a.normal)
+								local j = Instance.new(class)
+								j.Part0, j.Part1 = part, other
+								j.C0, j.C1 = part.CFrame:ToObjectSpace(at), other.CFrame:ToObjectSpace(at)
+								j.Parent = part
+								joined[other] = true
+								break
+							end
+						end
+						if joined[other] then
+							break
+						end
+					end
+				end
+			end
+		end)
+		method("Workspace", "UnjoinFromOutsiders", function(_, objects)
+			local set = partSet(objects, "UnjoinFromOutsiders")
+			local roots = {}
+			for part in set do
+				local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+				if root then
+					roots[root] = true
+				end
+			end
+			for root in roots do
+				for _, o in root:GetDescendants() do
+					if isJoint(o) and o.Part0 and o.Part1 and (set[o.Part0] == true) ~= (set[o.Part1] == true) then
+						o:Destroy()
+					end
+				end
+			end
+		end)
+	end
 	method("Instance", "FindFirstDescendant", function()
 		error("FindFirstDescendant is not enabled", 2)
 	end)
