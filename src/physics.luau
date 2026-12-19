@@ -3768,7 +3768,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end
 	-- TweenInfo is a read-only value compared by its fields. Enum arguments may be
-	-- items, names or values; Bounce and Elastic are refused when a tween plays.
+	-- items, names or values.
 	local INFO = { "Time", "EasingStyle", "EasingDirection", "RepeatCount", "Reverses", "DelayTime" }
 	local isInfo = {}
 	for _, key in INFO do
@@ -3830,6 +3830,28 @@ return function(host, env, world, heartbeat, signal)
 			})
 		end,
 	})
+	-- Bounce and Elastic are defined by their Out forms, which match Roblox's
+	-- TweenService:GetValue: Penner's bounce, and a spring that decays by 2^(-10t)
+	-- over three and a quarter swings.
+	local function bounceOut(t)
+		if t < 1 / 2.75 then
+			return 7.5625 * t * t
+		elseif t < 2 / 2.75 then
+			t -= 1.5 / 2.75
+			return 7.5625 * t * t + 0.75
+		elseif t < 2.5 / 2.75 then
+			t -= 2.25 / 2.75
+			return 7.5625 * t * t + 0.9375
+		end
+		t -= 2.625 / 2.75
+		return 7.5625 * t * t + 0.984375
+	end
+	local function elasticOut(t)
+		if t == 0 or t == 1 then
+			return t
+		end
+		return 1 + 2 ^ (-10 * t) * math.sin((6.5 * t - 0.5) * math.pi)
+	end
 	local function ease(t, style)
 		if style == Enum.EasingStyle.Sine then
 			return 1 - math.cos(t * math.pi / 2)
@@ -3857,6 +3879,12 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if style == Enum.EasingStyle.Linear then
 			return t
+		end
+		if style == Enum.EasingStyle.Bounce then
+			return 1 - bounceOut(1 - t)
+		end
+		if style == Enum.EasingStyle.Elastic then
+			return 1 - elasticOut(1 - t)
 		end
 		error("Unsupported easing style " .. tostring(style))
 	end

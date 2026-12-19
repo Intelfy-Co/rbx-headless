@@ -6265,6 +6265,50 @@ fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
 }
 
 #[test]
+fn bounce_and_elastic_easing_match_roblox() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local TweenService = game:GetService("TweenService")
+        local S, D = Enum.EasingStyle, Enum.EasingDirection
+        -- Values from TweenService:GetValue in Roblox Studio, at 0.05 steps.
+        local expected = {
+            { S.Bounce, D.In, { [1] = 0.015469, [5] = 0.027344, [12] = 0.090000, [19] = 0.981094 } },
+            { S.Bounce, D.Out, { [1] = 0.018906, [7] = 0.926406, [8] = 0.910000, [15] = 0.972656 } },
+            { S.Bounce, D.InOut, { [3] = 0.034688, [10] = 0.500000, [14] = 0.955000, [19] = 0.994062 } },
+            { S.Elastic, D.In, { [1] = 0.001178, [10] = -0.022097, [17] = -0.352464, [19] = 0.369462 } },
+            { S.Elastic, D.Out, { [1] = 0.630538, [3] = 1.352463, [6] = 0.876539, [19] = 0.998822 } },
+            { S.Elastic, D.InOut, { [1] = 0.000870, [9] = -0.113498, [11] = 1.113498, [13] = 0.938269 } },
+        }
+        for _, case in expected do
+            local style, direction, values = case[1], case[2], case[3]
+            assert(TweenService:GetValue(0, style, direction) == 0 and TweenService:GetValue(1, style, direction) == 1)
+            for i, want in values do
+                local got = TweenService:GetValue(i / 20, style, direction)
+                assert(math.abs(got - want) < 1e-5, `{style.Name} {direction.Name} at {i / 20}: {got}`)
+            end
+        end
+
+        -- Tweens play with both styles, overshooting with Elastic.
+        local part = Instance.new("Part")
+        part.Parent = workspace
+        local tween = TweenService:Create(part, TweenInfo.new(1, S.Elastic, D.Out), { Transparency = 1 })
+        tween:Play()
+        task.wait(0.15)
+        assert(part.Transparency > 1, part.Transparency)
+        assert(tween.Completed:Wait() == Enum.PlaybackState.Completed and part.Transparency == 1)
+        local bounce = TweenService:Create(part, TweenInfo.new(1, S.Bounce, D.In), { Transparency = 0 })
+        bounce:Play()
+        assert(bounce.Completed:Wait() == Enum.PlaybackState.Completed and part.Transparency == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn smooth_damp_and_camera_framing_match_roblox() {
     run(
         &[
