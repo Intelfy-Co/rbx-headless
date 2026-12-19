@@ -9080,6 +9080,47 @@ fn server_property_writes_replicate_to_running_clients() {
 }
 
 #[test]
+fn new_instances_reach_clients_in_the_order_the_server_added_them() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local player = game:GetService("Players").Player1
+        local folder = Instance.new("Folder")
+        folder.Name = "Items"
+        folder.Parent = workspace
+        task.wait()
+        headless.client(player, [[
+            _G.added = {}
+            workspace.Items.ChildAdded:Connect(function(child) table.insert(_G.added, child.Name) end)
+        ]])
+        local names = {}
+        for i = 1, 12 do
+            local item = Instance.new("Folder")
+            item.Name = "Item" .. i
+            item.Parent = folder
+            table.insert(names, item.Name)
+        end
+        task.wait()
+        local got = headless.client(player, [[
+            local list = {}
+            for _, child in workspace.Items:GetChildren() do
+                table.insert(list, child.Name)
+            end
+            return table.concat(list, " ") .. "|" .. table.concat(_G.added, " ")
+        ]])
+        local expected = table.concat(names, " ")
+        assert(got == expected .. "|" .. expected, got)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_handles_late_replication_and_distinguishes_unresolved_startup() {
     run(
         &[
