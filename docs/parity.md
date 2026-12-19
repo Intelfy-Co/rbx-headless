@@ -139,7 +139,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 100. [x] **GUI rotation and state.** GuiBase2d `AbsoluteRotation` and GuiObject `GuiState` and `InputSink`, from the estimated layout and synthetic input.
 101. [x] **Avatar body parts.** HumanoidDescription `Head`, `Torso`, `LeftArm`, `RightArm`, `LeftLeg` and `RightLeg` and their colors, applied to the rig by `ApplyDescriptionAsync`.
 102. [x] **Ragdolls.** The `Humanoid.Ragdoll` event and `Animator:ApplyJointVelocities`. This is the ragdolls entry of the Systems table.
-103. [ ] **Animation priority.** AnimationTrack `Priority`, from the animation fixture or Core, and Animator `EvaluationThrottled`. Combat code sets a track's priority right after loading it, and reading or setting it stops the script today.
+103. [x] **Animation priority.** AnimationTrack `Priority`, from the animation fixture or Core, and Animator `EvaluationThrottled`. Combat code sets a track's priority right after loading it, and reads it as nil today.
 104. [ ] **Image load state.** ImageLabel and ImageButton `IsLoaded`, the way Sound's works: images in the place have loaded, and one set during the session loads on the next frame unless a fixture marks it missing. UI code waits on it before showing a frame.
 105. [ ] **Weld activity.** WeldConstraint `Active`, true while the weld is enabled and it and both its parts are in Workspace. Workspace `InsertPoint` and Terrain `MaterialColors` leave the baseline: Roblox documents them as Studio editor fields.
 106. [ ] **Camera state and age checks.** Player `GetCameraState`, from the player's client camera, and `PromptAgeCheck`, with outcomes a test controls that set `AgeChecked`.

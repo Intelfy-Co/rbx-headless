@@ -4783,6 +4783,36 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
 }
 
 #[test]
+fn animation_tracks_take_their_priority_from_the_fixture() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        headless.animations = { [21] = { length = 1, priority = Enum.AnimationPriority.Action2 } }
+        local animator = Instance.new("Animator")
+        animator.Parent = Instance.new("AnimationController")
+        local function load(id)
+            local a = Instance.new("Animation")
+            a.AnimationId = id
+            return animator:LoadAnimation(a)
+        end
+        -- A track starts at its animation's saved priority, or Core.
+        local saved, plain = load("rbxassetid://21"), load("rbxassetid://22")
+        assert(saved.Priority == Enum.AnimationPriority.Action2 and plain.Priority == Enum.AnimationPriority.Core)
+        plain.Priority = Enum.AnimationPriority.Action
+        assert(plain.Priority == Enum.AnimationPriority.Action and load("rbxassetid://22").Priority == Enum.AnimationPriority.Core)
+        -- No animator is throttled, and scripts cannot say otherwise.
+        assert(animator.EvaluationThrottled == false)
+        local ok, err = pcall(function() animator.EvaluationThrottled = true end)
+        assert(not ok and err:find("read only"), err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn animation_tracks_report_keyframe_times_and_graph_parameters() {
     run(
         &[
