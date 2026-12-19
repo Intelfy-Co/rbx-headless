@@ -9747,6 +9747,62 @@ fn avatar_body_part_overrides_load_or_restore_parts() {
 }
 
 #[test]
+fn avatar_animation_rules_pick_packs_and_override_clips() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Packs = Enum.AvatarSettingsAnimationPacksMode
+        local sp = game:GetService("StarterPlayer")
+        local p = game:GetService("Players"):GetPlayers()[1]
+        p:LoadCharacterAsync()
+        local c, h = p.Character, p.Character.Humanoid
+        -- A game's own Animate script, as StarterCharacterScripts gives it.
+        local animate = Instance.new("LocalScript")
+        animate.Name = "Animate"
+        local function clip(value, name, id)
+            local v = animate:FindFirstChild(value) or Instance.new("StringValue")
+            v.Name, v.Parent = value, animate
+            local a = Instance.new("Animation")
+            a.Name, a.AnimationId, a.Parent = name, "rbxassetid://" .. id, v
+            return a
+        end
+        local walk, run, idle, alt = clip("walk", "WalkAnim", 1), clip("run", "RunAnim", 2), clip("idle", "Animation1", 3), clip("idle", "Animation2", 4)
+        local jump, mood = clip("jump", "JumpAnim", 5), clip("mood", "Animation1", 6)
+        animate.Parent = c
+        -- -1 leaves a clip, 0 restores the standard R15 clip and a positive ID sets one.
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = {
+            WalkAnimationOverride = 0, RunAnimationOverride = 77, IdleAltAnimationOverride = 0,
+            MoodAnimationOverride = 0, JumpAnimationOverride = 88,
+        } } })
+        assert(walk.AnimationId == "http://www.roblox.com/asset/?id=913402848", walk.AnimationId)
+        assert(run.AnimationId == "rbxassetid://77" and jump.AnimationId == "rbxassetid://88")
+        assert(idle.AnimationId == "rbxassetid://3" and alt.AnimationId == "http://www.roblox.com/asset/?id=507766666")
+        assert(mood.AnimationId == "http://www.roblox.com/asset/?id=14366558676")
+        -- Standard R15 turns custom animations off for the whole experience, and other modes back on.
+        assert(sp.AllowCustomAnimations)
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = { AnimationPacksMode = Packs.StandardR15 } } })
+        assert(not sp.AllowCustomAnimations and run.AnimationId == "rbxassetid://77")
+        p:LoadCharacterWithAvatarRulesAsync({ AvatarRules = { AvatarCollisionRules = {} } })
+        assert(sp.AllowCustomAnimations, "omitted animation rules apply their defaults")
+        h = p.Character.Humanoid
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = { AnimationPacksMode = "StandardR15" } } })
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = { AnimationPacksMode = Packs.StandardR6 } } })
+        assert(sp.AllowCustomAnimations)
+        -- Rules on an R6 rig leave animations alone.
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = { AnimationPacksMode = "StandardR15" } } })
+        headless.avatarType = Enum.GameAvatarType.R6
+        p:LoadCharacterAsync()
+        p.Character.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = {} } })
+        assert(not sp.AllowCustomAnimations)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn avatar_body_rules_clamp_scales_fit_heights_and_pick_rigs() {
     run(
         &[

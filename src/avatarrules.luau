@@ -355,6 +355,42 @@ return function(host)
 			end
 		end
 	end
+	-- Animation rules on an R15 rig. AnimationPacksMode sets the experience-wide
+	-- StarterPlayer.AllowCustomAnimations, which Animate scripts read: false for
+	-- StandardR15, true otherwise. Each override writes into the character's
+	-- Animate script, 0 restoring the standard R15 clip and a positive ID setting
+	-- that clip. The standard IDs are those of Roblox's default Animate script.
+	-- StandardR6's R6-style IDs are undocumented, so it writes none.
+	local STANDARD = "http://www.roblox.com/asset/?id="
+	local ANIMATIONS = {
+		{ "ClimbAnimationOverride", "climb", "ClimbAnim", 507765644 },
+		{ "FallAnimationOverride", "fall", "FallAnim", 507767968 },
+		{ "IdleAnimationOverride", "idle", "Animation1", 507766388 },
+		{ "IdleAltAnimationOverride", "idle", "Animation2", 507766666 },
+		{ "JumpAnimationOverride", "jump", "JumpAnim", 507765000 },
+		{ "MoodAnimationOverride", "mood", "Animation1", 14366558676 },
+		{ "RunAnimationOverride", "run", "RunAnim", 913376220 },
+		{ "SwimAnimationOverride", "swim", "Swim", 913384386 },
+		{ "SwimIdleAnimationOverride", "swimidle", "SwimIdle", 913389285 },
+		{ "WalkAnimationOverride", "walk", "WalkAnim", 913402848 },
+	}
+	local function animations(character, rules)
+		game:GetService("StarterPlayer").AllowCustomAnimations = rules.AnimationPacksMode
+			~= Enum.AvatarSettingsAnimationPacksMode.StandardR15
+		local animate = character:FindFirstChild("Animate")
+		if not animate then
+			return
+		end
+		for _, entry in ANIMATIONS do
+			local id = rules[entry[1]]
+			local value = id >= 0 and animate:FindFirstChild(entry[2])
+			local animation = value and value:FindFirstChild(entry[3])
+			if animation and animation:IsA("Animation") then
+				animation.AnimationId = if id == 0 then STANDARD .. entry[4] else "rbxassetid://" .. id
+			end
+		end
+	end
+
 	-- The rig a character loads with under rules: their AvatarBodyRules' AvatarType,
 	-- or nil for the game's avatar type when they have none.
 	function host.avatarRulesRig(rules)
@@ -379,6 +415,7 @@ return function(host)
 			return
 		end
 		body(character, h, root, cats.AvatarBodyRules)
+		animations(character, cats.AvatarAnimationRules)
 		local accessories = cats.AvatarAccessoryRules
 		override(character, h, RIGID, accessories)
 		override(character, h, LAYERED, clothing)
