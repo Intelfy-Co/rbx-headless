@@ -1404,3 +1404,44 @@ fn lighting_time_of_day_moon_and_lighting_changed() {
  "#,
     );
 }
+
+#[test]
+fn solid_modeling_returns_operations_with_the_combined_bounds() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(size,pos)
+  local p=Instance.new("Part") p.Anchored=true p.Size=size p.Position=pos p.Parent=workspace
+  return p
+ end
+ local a=part(V(4,4,4),V(0,10,0)) a.Color=Color3.new(1,0,0) a.Transparency=0.5
+ local b=part(V(4,4,4),V(3,10,0))
+ local u=a:UnionAsync({b},Enum.CollisionFidelity.Box)
+ assert(u.ClassName=="UnionOperation" and u.Name=="Union" and u.Parent==nil)
+ assert(u.Size==V(7,4,4) and u.Position==V(1.5,10,0) and u.Color==a.Color and u.Transparency==0.5 and u.Anchored)
+ assert(u.CollisionFidelity==Enum.CollisionFidelity.Box and a.Parent==workspace and b.Parent==workspace)
+ local i=a:IntersectAsync({b})
+ assert(i.ClassName=="IntersectOperation" and i.Name=="Intersect" and i.Size==V(1,4,4) and i.Position==V(1.5,10,0))
+ -- A cut through the whole part trims its bounds; a hole inside keeps them.
+ local s=a:SubtractAsync({b})
+ assert(s.Size==V(3,4,4) and s.Position==V(-0.5,10,0))
+ local hole=part(V(1,1,1),V(0,10,0))
+ assert(a:SubtractAsync({hole}).Size==V(4,4,4))
+ local cube=Instance.new("Part") cube.Anchored=true cube.Size=V(2,2,2) cube.Parent=workspace
+ cube.CFrame=CFrame.new(0,14,0)*CFrame.Angles(0,math.rad(45),0)
+ assert(a:UnionAsync({cube}).Size==V(4,7,4))
+ local big,far=part(V(10,10,10),V(0,10,0)),part(V(1,1,1),V(50,10,0))
+ assert(not pcall(a.SubtractAsync,a,{big}) and not pcall(a.IntersectAsync,a,{far}))
+ big:Destroy()
+ local mesh=Instance.new("MeshPart") mesh.Parent=workspace
+ assert(not pcall(a.UnionAsync,a,{mesh}) and not pcall(a.UnionAsync,a,{Instance.new("Part")}))
+ assert(not pcall(a.UnionAsync,a,{b},"Box"))
+ -- The result collides and is queried as its box.
+ b:Destroy()
+ u.Parent=workspace
+ assert(workspace:Raycast(V(4.5,20,0),V(0,-20,0)).Instance==u)
+ local nested=u:UnionAsync({part(V(1,1,1),V(0,20,0))})
+ assert(nested.Size.Y==12.5)
+"#,
+    )
+}

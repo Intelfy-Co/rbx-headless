@@ -347,6 +347,7 @@ host.globals(host, shared, function()
 	return epoch + clock()
 end)
 host.watchChanges(host.styles(host, shared, host.isDestroyed))
+host.csg(host, shared)
 shared.tick = function()
 	return epoch + clock()
 end
