@@ -1307,6 +1307,7 @@ return function(host, env, world, heartbeat, signal)
 				"globals",
 				"images",
 				"inputactions",
+				"joints",
 				"logs",
 				"meshes",
 				"physics",
@@ -3816,6 +3817,11 @@ return function(host, env, world, heartbeat, signal)
 						cf = if forward then acf * link else acf * link:Inverse()
 					else
 						local t = if j.ClassName == "Motor6D" then j.Transform else CFrame.identity
+						-- A Motor's angle turns Part1 about C0's Z axis, before the Transform.
+						local turn = if j:IsA("Motor") and host.motorAngle then host.motorAngle(j) else 0
+						if turn ~= 0 then
+							t = CFrame.Angles(0, 0, turn) * t
+						end
 						local link = j.C0 * t * j.C1:Inverse()
 						cf = if j.Part0 == a then acf * link else acf * link:Inverse()
 					end
