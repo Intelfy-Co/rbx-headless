@@ -2631,6 +2631,26 @@ return function(host, env, heartbeat, signal)
 		overrides[o] = overrides[o] or {}
 		overrides[o].AssemblyAngularVelocity = v
 	end
+	-- PreferredInput follows the devices a client has, as Roblox documents: Touch
+	-- with touch and no keyboard, mouse or gamepad, Gamepad with a gamepad and no
+	-- keyboard or mouse, and KeyboardAndMouse when a keyboard or mouse appears on a
+	-- client that preferred Touch.
+	host.inputMethods = { TouchEnabled = true, KeyboardEnabled = true, MouseEnabled = true, GamepadEnabled = true }
+	function host.preferTouch(o)
+		local P = Enum.PreferredInput
+		local keys = o.KeyboardEnabled or o.MouseEnabled
+		local want
+		if o.TouchEnabled and not keys and not o.GamepadEnabled then
+			want = P.Touch
+		elseif not keys and o.GamepadEnabled and o.PreferredInput ~= P.Gamepad then
+			want = P.Gamepad
+		elseif o.PreferredInput == P.Touch then
+			want = if keys then P.KeyboardAndMouse else P.Gamepad
+		end
+		if want and o.PreferredInput ~= want then
+			o.PreferredInput = want
+		end
+	end
 	function host.deviceWrite(o, k, v)
 		if k == "PredictionMode" then
 			error("Unable to assign property PredictionMode. Use RunService:SetPredictionMode", 0)
@@ -2664,6 +2684,9 @@ return function(host, env, heartbeat, signal)
 		if device[k] ~= nil and o.ClassName == "UserInputService" then
 			overrides[o] = overrides[o] or {}
 			overrides[o][k] = v
+			if host.inputMethods[k] then
+				host.preferTouch(o)
+			end
 			return true
 		end
 	end

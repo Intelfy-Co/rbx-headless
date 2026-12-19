@@ -3992,7 +3992,6 @@ fn click_to_move_walks_the_local_character_to_a_clicked_point() {
         headless.client(p, [[
             local input = game:GetService("UserInputService")
             input.TouchEnabled, input.KeyboardEnabled, input.MouseEnabled = true, false, false
-            input.PreferredInput = Enum.PreferredInput.Touch
             UserSettings():GetService("UserGameSettings").TouchMovementMode = Enum.TouchMovementMode.ClickToMove
         ]])
         goal = Vector3.new(-10, 0.5, -20)
@@ -4002,6 +4001,45 @@ fn click_to_move_walks_the_local_character_to_a_clicked_point() {
         assert(headless.client(p, [[return game:GetService("UserInputService").PreferredInput]]) == Enum.PreferredInput.Touch)
         task.wait(4)
         assert((flat(root.Position - goal)).Magnitude < 2, tostring(root.Position))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn preferred_input_follows_the_devices_a_client_has() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            local P = Enum.PreferredInput
+            local seen = {}
+            input:GetPropertyChangedSignal("PreferredInput"):Connect(function() table.insert(seen, input.PreferredInput.Name) end)
+            -- A phone: touch and nothing else.
+            input.TouchEnabled = true
+            assert(input.PreferredInput == P.KeyboardAndMouse)
+            input.KeyboardEnabled, input.MouseEnabled = false, false
+            assert(input.PreferredInput == P.Touch)
+            -- Pairing a keyboard prefers it again.
+            input.KeyboardEnabled = true
+            assert(input.PreferredInput == P.KeyboardAndMouse)
+            input.KeyboardEnabled = false
+            assert(input.PreferredInput == P.Touch)
+            -- A tablet with a gamepad and no keyboard or mouse prefers the gamepad.
+            input.GamepadEnabled = true
+            assert(input.PreferredInput == P.Gamepad)
+            input.GamepadEnabled = false
+            assert(input.PreferredInput == P.Touch)
+            task.wait()
+            return table.concat(seen, ",") == "Touch,KeyboardAndMouse,Touch,Gamepad,Touch"
+        ]]))
     "#,
         ],
         0,
@@ -4042,7 +4080,6 @@ fn touch_controls_walk_and_jump_the_local_character() {
         headless.client(p, [[
             local input = game:GetService("UserInputService")
             input.TouchEnabled, input.KeyboardEnabled, input.MouseEnabled = true, false, false
-            input.PreferredInput = Enum.PreferredInput.Touch
             _G.touch = input:CreateVirtualInput()
         ]])
         task.wait(0.1)
