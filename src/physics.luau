@@ -8349,8 +8349,17 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end)
+	-- The round trip of the simulated latency, or headless.ping's value for the user.
+	-- A client may ask only about its own player.
 	method("Player", "GetNetworkPing", function(player)
-		return (headless.ping or {})[player.UserId] or 0
+		if host.original and host.original(player) and player.Parent and player.Parent.LocalPlayer ~= player then
+			error("GetNetworkPing can only be called on the LocalPlayer", 2)
+		end
+		local fixed = (headless.ping or {})[player.UserId]
+		if fixed then
+			return fixed
+		end
+		return 2 * math.max(0, tonumber(headless.latency) or host.networkLatency or 0)
 	end)
 	method("Player", "GetJoinData", function(player)
 		return table.clone((headless.joinData or {})[player.UserId] or {})
