@@ -536,6 +536,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "characterScripts",
+        lua.load(include_str!("characterscripts.luau"))
+            .set_name("@characterscripts")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "collections",
         lua.load(include_str!("collections.luau"))
             .set_name("@collections")

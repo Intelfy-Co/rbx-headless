@@ -7442,9 +7442,11 @@ fn play_saved_places_and_rojo_with_isolated_clients() {
         );
         for r in result["results"].as_array().unwrap() {
             assert_eq!(r["simulation"]["messages"], 3);
+            // Five scripts a client, two in its character with Roblox's default Animate,
+            // and two more for a respawn.
             assert_eq!(
                 r["simulation"]["clientScripts"].as_array().unwrap().len(),
-                13
+                17
             );
             assert_eq!(r["simulation"]["players"], 3);
         }
@@ -7665,7 +7667,11 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
             end
             local h=game.Players.LocalPlayer.Character.Humanoid
             h:SetStateEnabled(Enum.HumanoidStateType.Climbing,false)
-            return #h.Animator:GetPlayingAnimationTracks()==0 and not h:GetStateEnabled(Enum.HumanoidStateType.Climbing)
+            -- Only the default Animate script's animations play.
+            for _,t in h.Animator:GetPlayingAnimationTracks() do
+                assert(t.Animation:IsDescendantOf(h.Parent.Animate))
+            end
+            return not h:GetStateEnabled(Enum.HumanoidStateType.Climbing)
         ]]))
         local m=p.Character or p.CharacterAdded:Wait()
         local h,root=m.Humanoid,m.HumanoidRootPart
@@ -8152,6 +8158,104 @@ fn play_local_tool_events_follow_the_local_character() {
         cas.LocalToolEquipped:Connect(function() error("fired on the server") end)
         humanoid:EquipTool(sword)
         assert(cas:GetCurrentLocalToolIcon() == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn play_characters_get_default_animate_and_health_scripts() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "--seed",
+            "3",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local character = p.Character or p.CharacterAdded:Wait()
+        local h = character.Humanoid
+        -- Roblox's default Animate values, as the animation guide lists them.
+        local animate = character:WaitForChild("Animate")
+        assert(animate:IsA("LocalScript"))
+        assert(animate.run.RunAnim.AnimationId == "http://www.roblox.com/asset/?id=913376220")
+        assert(animate.walk.WalkAnim.AnimationId == "http://www.roblox.com/asset/?id=913402848")
+        assert(animate.idle.Animation1.Weight.Value == 9 and animate.idle.Animation2.Weight.Value == 1)
+        assert(animate.PlayEmote:IsA("BindableFunction") and animate.ScaleDampeningPercent.Value == 1)
+        assert(character:FindFirstChild("Health"):IsA("Script"))
+        -- A game swaps the run animation at spawn, as the guide shows.
+        animate.run.RunAnim.AnimationId = "rbxassetid://656118852"
+        task.wait(0.5)
+        local function tracks()
+            return headless.client(p, [[
+                local list = {}
+                for _, t in game.Players.LocalPlayer.Character.Humanoid.Animator:GetPlayingAnimationTracks() do
+                    list[t.Animation.Parent.Name .. "." .. t.Animation.Name] = string.format("%.2f %.2f", t.WeightTarget, t.Speed)
+                end
+                return list
+            ]])
+        end
+        local now = tracks()
+        assert(now["idle.Animation1"] or now["idle.Animation2"], "idle")
+        -- Walking at 16 studs a second plays walk and run, run at full weight.
+        headless.key(p, Enum.KeyCode.W, true)
+        task.wait(0.3)
+        now = tracks()
+        -- The tracks run 1.25 times faster at a height scale of 1.
+        assert(now["run.RunAnim"] == "1.00 1.25", now["run.RunAnim"])
+        assert(now["walk.WalkAnim"] == "0.00 1.25", now["walk.WalkAnim"])
+        assert(not now["idle.Animation1"] and not now["idle.Animation2"])
+        assert(headless.client(p, [[
+            for _, t in game.Players.LocalPlayer.Character.Humanoid.Animator:GetPlayingAnimationTracks() do
+                if t.Animation.Name == "RunAnim" then return t.Animation.AnimationId end
+            end
+        ]]) == "rbxassetid://656118852")
+        headless.key(p, Enum.KeyCode.W, false)
+        -- A jump falls (the simulator's jumps go straight to Freefall), then idles on landing.
+        task.wait(0.5)
+        headless.key(p, Enum.KeyCode.Space, true)
+        task.wait(0.1)
+        headless.key(p, Enum.KeyCode.Space, false)
+        task.wait(0.15)
+        now = tracks()
+        assert(now["fall.FallAnim"], "fall")
+        task.wait(2)
+        now = tracks()
+        assert(now["idle.Animation1"] or now["idle.Animation2"], "idle after landing")
+        -- Emotes play while standing.
+        assert(headless.client(p, [[return (game.Players.LocalPlayer.Character.Animate.PlayEmote:Invoke("wave"))]]) == true)
+        assert(tracks()["wave.WaveAnim"])
+        assert(headless.client(p, [[return (game.Players.LocalPlayer.Character.Animate.PlayEmote:Invoke("nope"))]]) == false)
+        -- Health regenerates 1% of MaxHealth a second, in one-second steps, up to MaxHealth.
+        h.Health = 50
+        task.wait(0.5)
+        assert(h.Health == 50, h.Health)
+        task.wait(4.6)
+        assert(math.abs(h.Health - 55) < 0.1, h.Health)
+        h.Health = 99.5
+        task.wait(1.1)
+        assert(h.Health == 100)
+        -- StarterCharacterScripts replaces the defaults by name.
+        local starter = game.StarterPlayer.StarterCharacterScripts
+        local own = Instance.new("LocalScript")
+        own.Name, own.Parent = "Animate", starter
+        local health = Instance.new("Script")
+        health.Name, health.Disabled, health.Parent = "Health", true, starter
+        p:LoadCharacter()
+        character = p.Character
+        assert(#character.Animate:GetChildren() == 0 and character.Health.Disabled)
+        local count = 0
+        for _, child in character:GetChildren() do
+            if child.Name == "Animate" or child.Name == "Health" then
+                count += 1
+            end
+        end
+        assert(count == 2)
     "#,
         ],
         0,

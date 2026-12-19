@@ -3442,7 +3442,7 @@ return function(host, env, world, heartbeat, signal)
 			if self._poses then
 				host.repose(animator)
 			end
-			if not data then
+			if not data and not host.defaultAnimation(self.Animation) then
 				host.limit("missingAnimation")
 			elseif self.Length > 0 and not table.find(running, self) then
 				table.insert(running, self)
@@ -8167,6 +8167,7 @@ return function(host, env, world, heartbeat, signal)
 					obj:Clone().Parent = model
 				end
 			end
+			host.defaultCharacterScripts(model, folder)
 			Instance.new("Animator").Parent = model.Humanoid
 			model.Humanoid.Died:Once(function()
 				local ps = game:GetService("Players")
