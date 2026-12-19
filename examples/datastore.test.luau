@@ -22,7 +22,10 @@ assert(not pcall(award))
 assert(not pcall(award))
 assert(award().coins == 55 and calls == 1)
 faults.configure({ budget = 1 })
-assert(store:GetAsync("p1").coins == 55)
+-- The write cached p1 for 4 seconds; skip the cache so this read uses the budget.
+local fresh = Instance.new("DataStoreGetOptions")
+fresh.UseCache = false
+assert(store:GetAsync("p1", fresh).coins == 55)
 assert(not pcall(function()
 	store:RemoveAsync("p1")
 end))

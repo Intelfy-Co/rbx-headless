@@ -4927,15 +4927,18 @@ fn datastore_all_scopes_and_per_type_rate_limits() {
         assert(table.concat(keys, ",") == "houses/house3,houses/house4")
 
         local T = Enum.DataStoreRequestType
+        -- Reads skip the 4-second cache so that each one makes a request.
+        local fresh = Instance.new("DataStoreGetOptions")
+        fresh.UseCache = false
         assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == math.huge)
         DataStoreService:SetRateLimitForRequestType(T.StandardRead, 1, 1)
         assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 3)
-        houses:GetAsync("house3")
+        houses:GetAsync("house3", fresh)
         houses:UpdateAsync("house3", function(v) return v + 1 end)
         assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 1)
         assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardWrite) == math.huge)
-        houses:GetAsync("house3")
-        local ok, err = pcall(houses.GetAsync, houses, "house3")
+        houses:GetAsync("house3", fresh)
+        local ok, err = pcall(houses.GetAsync, houses, "house3", fresh)
         assert(not ok and err:find("throttled"), err)
         houses:SetAsync("house3", 5)
         local ordered = DataStoreService:GetOrderedDataStore("Scores")
@@ -4950,6 +4953,49 @@ fn datastore_all_scopes_and_per_type_rate_limits() {
         ordered:GetAsync("a")
         assert(not pcall(ordered.GetAsync, ordered, "a"))
         assert(houses:GetAsync("house3") == 5)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn get_async_caches_keys_for_four_seconds() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local DataStoreService = game:GetService("DataStoreService")
+        local scoped = DataStoreService:GetDataStore("Cache")
+        local options = Instance.new("DataStoreOptions")
+        options.AllScopes = true
+        local all = DataStoreService:GetDataStore("Cache", "", options)
+        local fresh = Instance.new("DataStoreGetOptions")
+        assert(fresh.UseCache == true)
+        fresh.UseCache = false
+        assert(not pcall(function() fresh.UseCache = 1 end))
+        all:SetAsync("global/coins", 1)
+        assert(scoped:GetAsync("coins") == 1)
+        local attempts = headless.datastore.stats().attempts
+        -- Another store object writes the key: this one keeps its cached copy.
+        all:SetAsync("global/coins", 2)
+        assert(scoped:GetAsync("coins") == 1)
+        assert(headless.datastore.stats().attempts == attempts + 1)
+        assert(scoped:GetAsync("coins", fresh) == 2)
+        all:SetAsync("global/coins", 3)
+        assert(scoped:GetAsync("coins") == 2)
+        task.wait(4)
+        assert(scoped:GetAsync("coins") == 3)
+        -- Its own writes reach its cache at once.
+        scoped:SetAsync("coins", 4)
+        all:SetAsync("global/coins", 5)
+        assert(scoped:GetAsync("coins") == 4)
+        scoped:IncrementAsync("coins", 1)
+        assert(scoped:GetAsync("coins") == 6)
+        scoped:RemoveAsync("coins")
+        assert(scoped:GetAsync("coins") == nil)
+        assert(not pcall(scoped.GetAsync, scoped, "coins", Instance.new("Part")))
     "#,
         ],
         0,
