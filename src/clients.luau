@@ -310,6 +310,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			syncNode(c, child, clone, visited)
 		end
 	end
+	-- Each side counts its own DistributedGameTime, so it does not replicate.
+	local OWN = { DistributedGameTime = true }
 	local function sync(c)
 		local visited = {}
 		for _, name in services do
@@ -319,7 +321,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			-- has them; later writes replicate one by one.
 			if not c.forward[source] then
 				for _, field in host.writableProperties(source.ClassName) do
-					if field ~= "Name" and field ~= "Parent" then
+					if field ~= "Name" and field ~= "Parent" and not OWN[field] then
 						local ok, value = pcall(function()
 							return source[field]
 						end)
@@ -392,6 +394,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return c
 		end
 		local world = Instance.new("DataModel")
+		host.connectedAt[world] = host.clock()
 		world.GameId, world.PlaceId, world.JobId = game.GameId, game.PlaceId, game.JobId
 		world.PlaceVersion, world.PrivateServerId = game.PlaceVersion, game.PrivateServerId
 		c = {
@@ -837,7 +840,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		host.replicate = function(obj, k)
-			if k == "Parent" then
+			if OWN[k] then
+				return
+			elseif k == "Parent" then
 				for _, c in clients do
 					if c.forward[obj] or c.forward[obj.Parent] or moved[obj.Parent] then
 						moved[obj] = true

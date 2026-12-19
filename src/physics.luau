@@ -6942,6 +6942,27 @@ return function(host, env, world, heartbeat, signal)
 				end,
 			},
 		})
+		-- DistributedGameTime counts, on the virtual clock, the server's time since it
+		-- started and a client's since it connected. A script that writes it counts on
+		-- from the value written, which Roblox does not document.
+		host.connectedAt = {}
+		local gameTimes = {}
+		local function gameTime(ws)
+			local start = host.connectedAt[ws.Parent] or 0
+			return host.clock() - start
+		end
+		derive("Workspace", {
+			DistributedGameTime = {
+				function(ws)
+					return gameTime(ws) + (gameTimes[ws] or 0)
+				end,
+				function(ws, v)
+					expect("DistributedGameTime", "number", v)
+					gameTimes[ws] = v - gameTime(ws)
+					return true
+				end,
+			},
+		})
 		-- A Path's Status, read-only, from its state.
 		derive("Path", {
 			Status = {
