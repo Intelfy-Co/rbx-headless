@@ -381,6 +381,7 @@ function shared.warn(...)
 end
 host.physics(host, shared, workspace, heartbeat, signal)
 host.avatarRules(host)
+host.characterScripts(host)
 host.dataStoreOptions()
 host.services(host, shared, heartbeat, signal)
 host.globals(host, shared, function()

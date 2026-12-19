@@ -274,7 +274,8 @@ fn agent_plays_fresh_session_and_replays_join() {
         json!({"session":s,"players":2,"seconds":0.1}),
     );
     assert_eq!(play["value"]["players"], 2);
-    assert_eq!(play["value"]["clientScripts"].as_array().unwrap().len(), 2);
+    // Each client's ReplicatedFirst script and its character's default Animate.
+    assert_eq!(play["value"]["clientScripts"].as_array().unwrap().len(), 4);
     a.call("snapshot_state", json!({"session":s,"name":"live"}));
     a.call("spawn_player", json!({"session":s,"userId":9}));
     assert_eq!(
