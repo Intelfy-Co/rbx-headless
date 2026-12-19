@@ -601,6 +601,7 @@ return function(host, env, heartbeat, signal)
 		-- headless.users[userId]. DeviceTrustLevel stays Pending in Studio, as in
 		-- Roblox, and on other players' clients.
 		local Presence = Enum.PlayerPresence
+		local passed = {}
 		local function account(player)
 			return (headless.users or {})[(host.original(player) or player).UserId] or {}
 		end
@@ -644,7 +645,8 @@ return function(host, env, heartbeat, signal)
 			},
 			AgeChecked = {
 				function(player)
-					return if account(player).AgeChecked then Enum.AgeCheckStatus.Checked else Enum.AgeCheckStatus.Unchecked
+					local id = (host.original(player) or player).UserId
+					return if account(player).AgeChecked or passed[id] then Enum.AgeCheckStatus.Checked else Enum.AgeCheckStatus.Unchecked
 				end,
 			},
 			DeviceTrustLevel = {
@@ -670,6 +672,65 @@ return function(host, env, heartbeat, signal)
 				enum("FrustumStreaming", Enum.FrustumStreamingMode),
 			},
 		})
+		-- PromptAgeCheck shows the prompt on the player's client and appends the UserId
+		-- to headless.ageCheckPrompts. On the next frame the player passes when
+		-- headless.ageChecks[userId] is true, and AgeChecked becomes Checked on the
+		-- server and every client. Calls while a prompt is open are ignored, standing in
+		-- for Roblox's undocumented cooldown.
+		headless.ageCheckPrompts = {}
+		local prompting = {}
+		local function localOnly(player, name)
+			local world = player:FindFirstAncestorOfClass("DataModel")
+			if world and world ~= game and world:GetService("Players").LocalPlayer ~= player then
+				error(`{name} can only target the LocalPlayer from a LocalScript`, 3)
+			end
+		end
+		method("Player", "PromptAgeCheck", function(player)
+			localOnly(player, "PromptAgeCheck")
+			local original = host.original(player) or player
+			local id = original.UserId
+			if prompting[id] or account(original).AgeChecked or passed[id] then
+				return
+			end
+			prompting[id] = true
+			table.insert(headless.ageCheckPrompts, id)
+			env.task.defer(function()
+				prompting[id] = nil
+				if (headless.ageChecks or {})[id] == true and original.Parent then
+					passed[id] = true
+					local list = { original }
+					for _, copy in host.replicas(original) do
+						table.insert(list, copy)
+					end
+					for _, p in list do
+						host.event(p, "AgeChecked"):fire()
+						host.event(p, "Changed"):fire("AgeChecked")
+					end
+				end
+			end)
+		end)
+		-- GetCameraState needs Workspace.AuthorityMode Server. The server reads the
+		-- player's client camera, replicated without delay; a player without a client
+		-- reports a default camera at the origin.
+		method("Player", "GetCameraState", function(player)
+			if game:GetService("Workspace").AuthorityMode ~= Enum.AuthorityMode.Server then
+				error("GetCameraState requires Server Authority", 2)
+			end
+			localOnly(player, "GetCameraState")
+			local world = player:FindFirstAncestorOfClass("DataModel")
+			local cam
+			if world and world ~= game then
+				cam = world:GetService("Workspace").CurrentCamera
+			else
+				local copy = host.clientCopy(player, player)
+				local client = copy and copy:FindFirstAncestorOfClass("DataModel")
+				cam = client and client:GetService("Workspace").CurrentCamera
+			end
+			if not cam then
+				return { CFrame = CFrame.identity, FieldOfView = 70, ViewportSize = headless.viewport or Vector2.new(1280, 720) }
+			end
+			return { CFrame = cam.CFrame, FieldOfView = cam.FieldOfView, ViewportSize = cam.ViewportSize }
+		end)
 		for _, player in game:GetService("Players"):GetPlayers() do
 			settle(player)
 			host.rawSet(player, "Presence", Presence.Connected)

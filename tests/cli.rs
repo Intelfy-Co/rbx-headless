@@ -2169,6 +2169,59 @@ fn player_camera_and_movement_settings_come_from_starter_player() {
 }
 
 #[test]
+fn camera_state_and_age_check_prompts() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local a, b = game.Players.Player1, game.Players.Player2
+        -- GetCameraState needs Server Authority.
+        local ok, err = pcall(a.GetCameraState, a)
+        assert(not ok and err:find("Server Authority"), err)
+        workspace.AuthorityMode = Enum.AuthorityMode.Server
+        headless.client(a, [[
+            local cam = workspace.CurrentCamera
+            cam.CFrame, cam.FieldOfView = CFrame.new(1, 2, 3), 50
+        ]])
+        -- The server reads the player's client camera.
+        local state = a:GetCameraState()
+        assert(state.CFrame == CFrame.new(1, 2, 3) and state.FieldOfView == 50 and state.ViewportSize == Vector2.new(1280, 720))
+        assert(headless.client(a, [[
+            local s = game.Players.LocalPlayer:GetCameraState()
+            local ok, err = pcall(function() return game.Players.Player2:GetCameraState() end)
+            return s.CFrame == CFrame.new(1, 2, 3) and s.FieldOfView == 50 and not ok and err:find("LocalPlayer") ~= nil
+        ]]))
+        -- An age check prompt passes when the fixture says the player passes.
+        headless.ageChecks = { [a.UserId] = true }
+        local changes = 0
+        a:GetPropertyChangedSignal("AgeChecked"):Connect(function() changes += 1 end)
+        a:PromptAgeCheck()
+        a:PromptAgeCheck()
+        assert(a.AgeChecked == Enum.AgeCheckStatus.Unchecked and #headless.ageCheckPrompts == 1)
+        task.wait()
+        assert(a.AgeChecked == Enum.AgeCheckStatus.Checked and changes == 1)
+        assert(headless.client(a, [[return game.Players.LocalPlayer.AgeChecked == Enum.AgeCheckStatus.Checked]]))
+        a:PromptAgeCheck()
+        assert(#headless.ageCheckPrompts == 1)
+        -- Otherwise the player stays unchecked. A client may only prompt its own player.
+        assert(headless.client(b, [[
+            local ok, err = pcall(function() game.Players.Player1:PromptAgeCheck() end)
+            assert(not ok and err:find("LocalPlayer"), err)
+            game.Players.LocalPlayer:PromptAgeCheck()
+            task.wait()
+            return game.Players.LocalPlayer.AgeChecked == Enum.AgeCheckStatus.Unchecked
+        ]]))
+        assert(b.AgeChecked == Enum.AgeCheckStatus.Unchecked and headless.ageCheckPrompts[2] == b.UserId)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn player_presence_and_account_details() {
     let root = tempfile::tempdir().unwrap();
     for (name, source) in [
