@@ -236,6 +236,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     host.set("boot", args.boot)?;
     host.set("play", args.play)?;
     host.set("warmup", args.warmup)?;
+    host.set("networkLatency", f64::from(args.network_latency) / 1000.)?;
     host.set("serverOnly", args.server_only)?;
     if args.play
         && let Some(path) = std::env::var_os("RBX_PLAY_REPORT")
