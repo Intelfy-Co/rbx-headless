@@ -3188,7 +3188,7 @@ return function(host, env, heartbeat, signal)
 			return layout(obj, k == "AbsoluteSize")
 		end
 		if k == "RequestQueueSize" and obj.ClassName == "ContentProvider" then
-			return 0
+			return if host.contentQueue then host.contentQueue(obj) else 0
 		end
 		if k == "CreatorType" and obj.ClassName == "DataModel" then
 			return headless.creatorType or Enum.CreatorType.User
@@ -4730,18 +4730,6 @@ return function(host, env, heartbeat, signal)
 			end)
 		end
 	end
-	method("ContentProvider", "PreloadAsync", function(_, objects, callback)
-		for _, item in objects do
-			local id = tostring(item)
-			local ready = (headless.preloaded or {})[id]
-			if not ready then
-				host.limit("unavailableContent")
-			end
-			if callback then
-				callback(id, if ready then Enum.AssetFetchStatus.Success else Enum.AssetFetchStatus.Failure)
-			end
-		end
-	end)
 	local function bounds(model)
 		local rotation = if model.PrimaryPart then model.PrimaryPart.CFrame.Rotation else CFrame.identity
 		local lo, hi
