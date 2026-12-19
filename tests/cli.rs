@@ -2071,6 +2071,72 @@ fn free_assets_mesh_parts_asset_loads_and_audio_search_use_fixtures() {
 }
 
 #[test]
+fn editable_images_draw_blend_and_round_trip_pixels() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local AssetService = game:GetService("AssetService")
+        local function px(img, x, y)
+            local b = img:ReadPixelsBuffer(Vector2.new(x, y), Vector2.one)
+            return table.concat({ buffer.readu8(b, 0), buffer.readu8(b, 1), buffer.readu8(b, 2), buffer.readu8(b, 3) }, ",")
+        end
+        assert(AssetService:CreateEditableImage().Size == Vector2.new(512, 512))
+        local img = AssetService:CreateEditableImage({ Size = Vector2.new(8, 4) })
+        assert(img.ClassName == "EditableImage" and img.Size == Vector2.new(8, 4) and px(img, 0, 0) == "0,0,0,0")
+        assert(not pcall(function() img.Size = Vector2.one end))
+        img:DrawRectangle(Vector2.new(1, 1), Vector2.new(3, 2), Color3.new(1, 0, 0))
+        assert(px(img, 1, 1) == "255,0,0,255" and px(img, 3, 2) == "255,0,0,255" and px(img, 4, 1) == "0,0,0,0")
+        img:DrawRectangle(Vector2.zero, Vector2.new(8, 4), Color3.new(0, 0, 1), 0.5, Enum.ImageCombineType.AlphaBlend)
+        assert(px(img, 1, 1) == "128,0,128,255" and px(img, 6, 3) == "0,0,128,128", px(img, 1, 1) .. " " .. px(img, 6, 3))
+        img:DrawRectangle(Vector2.zero, Vector2.one, Color3.new(1, 1, 1), 0, Enum.ImageCombineType.Overwrite, Enum.ImageAlphaType.LockCanvasAlpha)
+        assert(px(img, 0, 0) == "255,255,255,128")
+        assert(not pcall(img.DrawRectangle, img, Vector2.new(-1, 0), Vector2.one, Color3.new()))
+
+        local canvas = AssetService:CreateEditableImage({ Size = Vector2.new(16, 16) })
+        canvas:DrawCircle(Vector2.new(8, 8), 4, Color3.new(0, 1, 0), 0, nil, Enum.AntiAliasing.Disabled)
+        assert(px(canvas, 8, 12) == "0,255,0,255" and px(canvas, 8, 13) == "0,0,0,0" and px(canvas, 11, 11) == "0,0,0,0")
+        canvas:DrawCircle(Vector2.new(2, 2), 1, Color3.new(1, 1, 1))
+        local edge = canvas:ReadPixelsBuffer(Vector2.new(3, 3), Vector2.one)
+        assert(buffer.readu8(edge, 3) > 0 and buffer.readu8(edge, 3) < 255)
+        canvas:DrawLine(Vector2.new(0, 15), Vector2.new(15, 15), Color3.new(1, 1, 1), 0, nil, Enum.AntiAliasing.Disabled)
+        assert(px(canvas, 7, 15) == "255,255,255,255" and px(canvas, 7, 14) == "0,0,0,0")
+
+        local small = AssetService:CreateEditableImage({ Size = Vector2.new(4, 4) })
+        small:DrawImage(Vector2.new(-6, -6), canvas)
+        assert(px(small, 2, 2) == "0,255,0,255")
+        local big = AssetService:CreateEditableImage({ Size = Vector2.new(32, 32) })
+        big:DrawImageTransformed(Vector2.new(16, 16), Vector2.new(2, 2), 0, canvas, { SamplingMode = Enum.ResamplerMode.Pixelated })
+        assert(px(big, 16, 16) == "0,255,0,255" and px(big, 16, 31) == "255,255,255,255")
+        local turned = AssetService:CreateEditableImage({ Size = Vector2.new(16, 16) })
+        turned:DrawImageTransformed(Vector2.new(8, 8), Vector2.one, 90, canvas, { SamplingMode = Enum.ResamplerMode.Pixelated })
+        assert(px(turned, 0, 7) == "255,255,255,255", px(turned, 0, 7))
+
+        local pixels = img:ReadPixelsBuffer(Vector2.zero, img.Size)
+        assert(buffer.len(pixels) == 8 * 4 * 4)
+        buffer.writeu8(pixels, 0, 7)
+        img:WritePixelsBuffer(Vector2.zero, img.Size, pixels)
+        assert(px(img, 0, 0) == "7,255,255,128")
+        assert(not pcall(img.ReadPixelsBuffer, img, Vector2.new(7, 0), Vector2.new(2, 1)))
+        assert(not pcall(img.WritePixelsBuffer, img, Vector2.zero, Vector2.new(2, 2), buffer.create(3)))
+        assert(not pcall(AssetService.CreateEditableImage, AssetService, { Size = Vector2.new(2000, 2) }))
+
+        headless.images = { [9] = { Size = Vector2.new(2, 2), Color = Color3.new(1, 1, 0) } }
+        local loaded = AssetService:CreateEditableImageAsync(Content.fromAssetId(9))
+        assert(loaded.Size == Vector2.new(2, 2) and px(loaded, 1, 1) == "255,255,0,255")
+        local copy = AssetService:CreateEditableImageAsync(Content.fromObject(img))
+        assert(copy.Size == img.Size and px(copy, 1, 1) == px(img, 1, 1))
+        assert(not pcall(AssetService.CreateEditableImageAsync, AssetService, Content.fromAssetId(10)))
+        img:Destroy()
+        assert(not pcall(function() img:DrawRectangle(Vector2.zero, Vector2.one, Color3.new()) end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn place_bundle_audio_package_and_asset_version_lookups() {
     run(
         &[
