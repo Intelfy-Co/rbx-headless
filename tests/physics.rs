@@ -1790,6 +1790,74 @@ fn terrain_voxel_channels_and_material_slots() {
 }
 
 #[test]
+fn terrain_cells_hold_water_beside_a_solid() {
+    test(
+        r#"
+ local t = workspace.Terrain
+ local M = Enum.Material
+ local region = Region3.new(Vector3.zero, Vector3.new(12, 4, 4))
+ local all = { "SolidMaterial", "SolidMaterialIndex", "SolidOccupancy", "LiquidOccupancy" }
+ local function shore()
+  t:WriteVoxelChannels(region, 4, {
+   SolidMaterial = { { { M.Sand } }, { { M.Rock } }, { { M.Air } } },
+   SolidOccupancy = { { { 0.5 } }, { { 1 } }, { { 0 } } },
+   LiquidOccupancy = { { { 0.75 } }, { { 0.5 } }, { { 1 } } },
+  })
+ end
+ -- A partial solid keeps the water written with it; a full one holds none.
+ shore()
+ local c = t:ReadVoxelChannels(region, 4, all)
+ assert(c.SolidMaterial[1][1][1] == M.Sand and c.SolidOccupancy[1][1][1] == 0.5 and c.LiquidOccupancy[1][1][1] == 0.75)
+ assert(c.SolidMaterialIndex[1][1][1] == 0 and c.SolidMaterialIndex[3][1][1] == 1)
+ assert(c.SolidMaterial[2][1][1] == M.Rock and c.SolidOccupancy[2][1][1] == 1 and c.LiquidOccupancy[2][1][1] == 0)
+ assert(c.SolidMaterial[3][1][1] == M.Air and c.LiquidOccupancy[3][1][1] == 1)
+ assert(t:CountCells() == 3)
+ -- ReadVoxels shows the solid, which collides.
+ local mats, occs = t:ReadVoxels(region, 4)
+ assert(mats[1][1][1] == M.Sand and occs[1][1][1] == 0.5 and mats[3][1][1] == M.Water and occs[3][1][1] == 1)
+ assert(workspace:Raycast(Vector3.new(2, 10, 2), Vector3.new(0, -20, 0)).Material == M.Sand)
+ -- Removing the solid leaves its water.
+ t:WriteVoxelChannels(region, 4, { SolidOccupancy = { { { 0 } }, { { 1 } }, { { 0 } } } })
+ c = t:ReadVoxelChannels(region, 4, all)
+ assert(c.SolidMaterial[1][1][1] == M.Air and c.LiquidOccupancy[1][1][1] == 0.75 and t:ReadVoxels(region, 4)[1][1][1] == M.Water)
+ -- Copies keep both.
+ shore()
+ local copy = t:CopyRegion(Region3int16.new(Vector3int16.new(0, 0, 0), Vector3int16.new(0, 0, 0)))
+ t:PasteRegion(copy, Vector3int16.new(10, 0, 0), true)
+ local pasted = t:ReadVoxelChannels(Region3.new(Vector3.new(40, 0, 0), Vector3.new(44, 4, 4)), 4, all)
+ assert(pasted.SolidMaterial[1][1][1] == M.Sand and pasted.SolidOccupancy[1][1][1] == 0.5 and pasted.LiquidOccupancy[1][1][1] == 0.75)
+ -- ReplaceMaterial: a solid turned to Water joins the cell's water; Water turns
+ -- to a solid only where no other solid shares the cell.
+ t:ReplaceMaterial(region, 4, M.Sand, M.Water)
+ c = t:ReadVoxelChannels(region, 4, all)
+ assert(c.SolidMaterial[1][1][1] == M.Air and c.LiquidOccupancy[1][1][1] == 1)
+ shore()
+ t:ReplaceMaterial(region, 4, M.Water, M.Grass)
+ c = t:ReadVoxelChannels(region, 4, all)
+ assert(c.SolidMaterial[1][1][1] == M.Sand and c.LiquidOccupancy[1][1][1] == 0.75)
+ assert(c.SolidMaterial[3][1][1] == M.Grass and c.SolidOccupancy[3][1][1] == 1 and c.LiquidOccupancy[3][1][1] == 0)
+ shore()
+ t:ReplaceMaterial(region, 4, M.Water, M.Air)
+ c = t:ReadVoxelChannels(region, 4, all)
+ assert(c.SolidMaterial[1][1][1] == M.Sand and c.LiquidOccupancy[1][1][1] == 0 and t:CountCells() == 3)
+ -- WriteVoxels and FillRegion set a whole cell to one material.
+ shore()
+ t:WriteVoxels(region, 4, { { { M.Grass } }, { { M.Water } }, { { M.Air } } }, { { { 0.5 } }, { { 0.25 } }, { { 0 } } })
+ c = t:ReadVoxelChannels(region, 4, all)
+ assert(c.SolidMaterial[1][1][1] == M.Grass and c.LiquidOccupancy[1][1][1] == 0)
+ assert(c.SolidMaterial[2][1][1] == M.Air and c.LiquidOccupancy[2][1][1] == 0.25 and c.LiquidOccupancy[3][1][1] == 0)
+ -- A crater takes the solid and leaves the water.
+ shore()
+ local e = Instance.new("Explosion") e.Position = Vector3.new(2, 2, 2) e.BlastRadius = 3 e.DestroyJointRadiusPercent = 0 e.Parent = workspace
+ task.wait()
+ c = t:ReadVoxelChannels(region, 4, all)
+ assert(c.SolidMaterial[1][1][1] == M.Air and c.LiquidOccupancy[1][1][1] == 0.75, tostring(c.SolidMaterial[1][1][1]))
+ -- Occupancies stay between 0 and 1.
+ assert(not pcall(t.WriteVoxelChannels, t, region, 4, { LiquidOccupancy = { { { 2 } }, { { 0 } }, { { 0 } } } }))
+ "#,
+    );
+}
+#[test]
 fn camera_roll_occlusion_and_terrain_cell_helpers() {
     test(
         r#"

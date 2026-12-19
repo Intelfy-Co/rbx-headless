@@ -543,13 +543,14 @@ return function(host, env, world, heartbeat, signal)
 		local cells = host.terrainCells
 		local lo, hi = ((at - Vector3.one * radius) / 4):Floor(), ((at + Vector3.one * radius) / 4):Floor()
 		local carve = {}
-		cells.each(lo, hi, function(x, y, z, mat)
+		cells.each(lo, hi, function(x, y, z, mat, _, _, water)
 			if mat ~= Enum.Material.Water and (Vector3.new(x, y, z) * 4 + Vector3.one * 2 - at).Magnitude <= radius then
-				table.insert(carve, Vector3.new(x, y, z))
+				table.insert(carve, { Vector3.new(x, y, z), water })
 			end
 		end)
+		-- The water that shares a cell with a solid stays.
 		for _, c in carve do
-			cells.set(t, c.X, c.Y, c.Z, Enum.Material.Air, 0)
+			cells.set(t, c[1].X, c[1].Y, c[1].Z, Enum.Material.Air, 0, nil, c[2])
 		end
 	end
 	method("Terrain", "FillBall", function(t, pos, r, mat)
@@ -622,8 +623,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local lo, hi = box(region)
 			local copied = { size = (hi - lo + Vector3.one):Max(Vector3.zero), cells = {} }
-			cells.each(lo, hi, function(x, y, z, mat, fill, slot)
-				table.insert(copied.cells, { Vector3.new(x, y, z) - lo, mat, fill, slot })
+			cells.each(lo, hi, function(x, y, z, mat, fill, slot, water)
+				table.insert(copied.cells, { Vector3.new(x, y, z) - lo, mat, fill, slot, water })
 			end)
 			local tr = Instance.new("TerrainRegion")
 			regions[tr] = copied
@@ -653,7 +654,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			for _, c in copied.cells do
 				local cell = at + c[1]
-				cells.set(t, cell.X, cell.Y, cell.Z, c[2], c[3], c[4])
+				cells.set(t, cell.X, cell.Y, cell.Z, c[2], c[3], c[4], c[5])
 			end
 		end)
 	end
