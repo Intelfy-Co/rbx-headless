@@ -122,7 +122,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 83. [x] **Translated filtering and table entries.** `TextService:FilterAndTranslateStringAsync`, and LocalizationService `GetTableEntries` and `GetCorescriptLocalizations`, from fixtures.
 84. [x] **Roblox subscription prompts.** MarketplaceService `PromptRobloxSubscriptionPurchase`, `PromptRobloxSubscriptionPurchaseFinished` and `PromptCancelSubscription`, with outcomes a test controls.
 85. [x] **Arriving teleport GUIs and experience details.** TeleportService `GetArrivingTeleportGui` and `PromptExperienceDetailsAsync`, from the teleport fixture.
-86. [ ] **Property defaults.** `Instance:IsPropertyModified` and `ResetPropertyToDefault`, from the instance model's defaults.
+86. [x] **Property defaults.** `Instance:IsPropertyModified` and `ResetPropertyToDefault`, from the instance model's defaults.
 
 ## Keeping it current
 

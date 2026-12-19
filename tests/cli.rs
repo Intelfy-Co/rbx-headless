@@ -2497,6 +2497,67 @@ fn instance_new_sets_the_parent_argument() {
 }
 
 #[test]
+fn properties_report_and_reset_their_defaults() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local label = Instance.new("TextLabel")
+        for _, name in { "Rotation", "BackgroundColor3", "Text", "Size", "Name" } do
+        	assert(not label:IsPropertyModified(name), name)
+        end
+        local changed = 0
+        label:GetPropertyChangedSignal("Rotation"):Connect(function() changed += 1 end)
+        label.Rotation, label.Text, label.Name = 15, "Score", "Title"
+        assert(label:IsPropertyModified("Rotation") and label:IsPropertyModified("Text") and label:IsPropertyModified("Name"))
+        label:ResetPropertyToDefault("Rotation")
+        label:ResetPropertyToDefault("Text")
+        assert(label.Rotation == 0 and label.Text == "Label" and not label:IsPropertyModified("Rotation"))
+        label:ResetPropertyToDefault("Rotation")
+        task.wait()
+        assert(changed == 2, "a reset is a change; resetting a default is not")
+        -- Setting a property back to its default leaves it unmodified.
+        label.Rotation = 0
+        assert(not label:IsPropertyModified("Rotation"))
+        -- Defaults are the simulator's own for a fresh instance, services included.
+        local h = Instance.new("Humanoid")
+        h.WalkSpeed = 30
+        assert(h:IsPropertyModified("WalkSpeed") and not h:IsPropertyModified("Health"))
+        h:ResetPropertyToDefault("WalkSpeed")
+        assert(h.WalkSpeed == 16)
+        local lighting = game:GetService("Lighting")
+        lighting.ClockTime = 6
+        assert(lighting:IsPropertyModified("ClockTime"))
+        lighting:ResetPropertyToDefault("ClockTime")
+        assert(lighting.ClockTime == 14 and not lighting:IsPropertyModified("Brightness"))
+        local part = Instance.new("Part")
+        part.Size = Vector3.new(1, 2, 3)
+        part:ResetPropertyToDefault("Size")
+        assert((part.Size - Vector3.new(4, 1.2, 2)).Magnitude < 1e-4 and not part:IsPropertyModified("Size"))
+        part.CFrame = CFrame.new(1, 2, 3) * CFrame.Angles(0, 1, 0)
+        assert(part:IsPropertyModified("CFrame"))
+        part.CFrame = CFrame.identity
+        assert(not part:IsPropertyModified("CFrame"))
+        -- Only properties can be asked about.
+        local ok, err = pcall(label.IsPropertyModified, label, "Destroy")
+        assert(not ok and err:find("not a valid property"), err)
+        assert(not pcall(label.IsPropertyModified, label, "Nope"))
+        assert(not pcall(label.ResetPropertyToDefault, label, 1))
+        assert(headless.client(game.Players.Player1, [[
+            local f = Instance.new("Frame")
+            f.Visible = false
+            return f:IsPropertyModified("Visible")
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn curve_keys_and_path_control_points_are_values() {
     run(
         &[

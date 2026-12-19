@@ -1983,6 +1983,54 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end)
 	end
+	-- A property's default is its value on a fresh instance of the same class, never
+	-- parented: the code-instantiated default Roblox compares against. A property is
+	-- modified while its value differs from that default. The instance model keeps
+	-- vectors to about 1e-5, so numbers, vectors and CFrames compare within 1e-4.
+	do
+		local templates = {}
+		local function same(a, b)
+			if a == b then
+				return true
+			end
+			local kind = typeof(a)
+			if kind ~= typeof(b) then
+				return false
+			elseif kind == "number" then
+				return math.abs(a - b) <= 1e-4
+			elseif kind == "Vector3" or kind == "Vector2" then
+				return (a - b).Magnitude <= 1e-4
+			elseif kind == "CFrame" then
+				local x, y = { a:GetComponents() }, { b:GetComponents() }
+				for i, v in x do
+					if math.abs(v - y[i]) > 1e-4 then
+						return false
+					end
+				end
+				return true
+			end
+			return false
+		end
+		local function default(o, name)
+			if type(name) ~= "string" then
+				error(`Unable to cast {typeof(name)} to string`, 3)
+			elseif not host.isProperty(o.ClassName, name) then
+				error(`{name} is not a valid property of {o.ClassName}`, 3)
+			end
+			templates[o.ClassName] = templates[o.ClassName] or Instance.new(o.ClassName)
+			return templates[o.ClassName][name]
+		end
+		method("Instance", "IsPropertyModified", function(o, name)
+			local value = default(o, name)
+			return not same(o[name], value)
+		end)
+		method("Instance", "ResetPropertyToDefault", function(o, name)
+			local value = default(o, name)
+			if not same(o[name], value) then
+				o[name] = value
+			end
+		end)
+	end
 	method("Instance", "FindFirstDescendant", function()
 		error("FindFirstDescendant is not enabled", 2)
 	end)
