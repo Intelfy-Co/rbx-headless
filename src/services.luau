@@ -4839,11 +4839,34 @@ return function(host, env, heartbeat, signal)
 	end
 	-- Moves the mouse to a position on the player's client, firing MouseLeave,
 	-- MouseEnter and MouseMoved on GUI objects and InputChanged on UserInputService.
+	-- A locked cursor stays where it is and reports the movement as its delta, which
+	-- GetMouseDelta returns for that frame; a free cursor's delta is zero, as
+	-- GetMouseDelta documents.
 	function headless.moveMouse(player, position)
 		assert(typeof(position) == "Vector2", "Expected a Vector2 position")
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
 		local from = headless.mouseLocation or Vector2.zero
+		if input.MouseBehavior ~= Enum.MouseBehavior.Default then
+			local delta = position - from
+			headless.mouseDelta = delta
+			env.task.delay(0, function()
+				if headless.mouseDelta == delta then
+					headless.mouseDelta = Vector2.zero
+				end
+			end)
+			host.onClient(player, function()
+				input.InputChanged:fire({
+					KeyCode = Enum.KeyCode:FromValue(0),
+					UserInputType = Enum.UserInputType.MouseMovement,
+					UserInputState = Enum.UserInputState.Change,
+					Position = Vector3.new(from.X, from.Y, 0),
+					Delta = Vector3.new(delta.X, delta.Y, 0),
+				}, false)
+				mouseEvent(player, "Move")
+			end)
+			return
+		end
 		headless.mouseLocation = position
 		host.onClient(player, function()
 			local list, _, sunk, x, y = guiUnderMouse(input, nil, true)
@@ -4874,7 +4897,7 @@ return function(host, env, heartbeat, signal)
 				UserInputType = Enum.UserInputType.MouseMovement,
 				UserInputState = Enum.UserInputState.Change,
 				Position = Vector3.new(position.X, position.Y, 0),
-				Delta = Vector3.new(position.X - from.X, position.Y - from.Y, 0),
+				Delta = Vector3.zero,
 			}, sunk)
 			mouseEvent(player, "Move")
 		end)
@@ -5402,6 +5425,61 @@ return function(host, env, heartbeat, signal)
 			return true
 		end
 	end
+	-- Runs the actions bound to an input, highest priority and newest first, until
+	-- one does not pass. Returns whether one sank it.
+	local function dispatch(cas, data, state)
+		local bound = {}
+		for _, action in actions[cas] or {} do
+			if table.find(action.keys, data.KeyCode) or table.find(action.keys, data.UserInputType) then
+				table.insert(bound, action)
+			end
+		end
+		table.sort(bound, function(a, b)
+			if a.priority ~= b.priority then
+				return a.priority > b.priority
+			end
+			return a.order > b.order
+		end)
+		for _, action in bound do
+			if action.fn(action.name, state, data) ~= Enum.ContextActionResult.Pass then
+				return true
+			end
+		end
+		return false
+	end
+	-- Moves a gamepad thumbstick on the player's client to a position in the unit
+	-- square, up and right positive, from `gamepad` (Gamepad1 unless given), which
+	-- connects first if needed. Bound actions get it with UserInputState.Change, and
+	-- then InputChanged fires; Vector2.zero returns the stick to rest.
+	function headless.thumbstick(player, stick, position, gamepad)
+		assert(
+			stick == Enum.KeyCode.Thumbstick1 or stick == Enum.KeyCode.Thumbstick2,
+			"Expected Enum.KeyCode.Thumbstick1 or Thumbstick2"
+		)
+		assert(
+			typeof(position) == "Vector2" and math.abs(position.X) <= 1 and math.abs(position.Y) <= 1,
+			"Expected a Vector2 position with components from -1 to 1"
+		)
+		gamepad = gamepad or Enum.UserInputType.Gamepad1
+		headless.gamepad(player, gamepad, true)
+		local world = headless.clientGame(player)
+		local input = world:GetService("UserInputService")
+		local pad = inputs(input).pads[gamepad]
+		local last = pad[stick] and pad[stick].Position or Vector3.zero
+		local at = Vector3.new(position.X, position.Y, 0)
+		local data = {
+			KeyCode = stick,
+			UserInputType = gamepad,
+			UserInputState = Enum.UserInputState.Change,
+			Position = at,
+			Delta = at - last,
+		}
+		pad[stick] = data
+		host.onClient(player, function()
+			local sink = dispatch(world:GetService("ContextActionService"), data, Enum.UserInputState.Change)
+			input.InputChanged:fire(data, sink)
+		end)
+	end
 	-- Sends input to the player's client: a KeyCode from the keyboard, a mouse
 	-- button UserInputType, or a gamepad KeyCode from `gamepad` (Gamepad1 unless
 	-- given), which connects first if needed.
@@ -5463,25 +5541,7 @@ return function(host, env, heartbeat, signal)
 			local overGui = data.UserInputType ~= Enum.UserInputType.Keyboard
 				and MOUSE_BUTTONS[data.UserInputType]
 				and guiClick(input, data, down)
-			local sink = false
-			local bound = {}
-			for _, action in actions[cas] or {} do
-				if table.find(action.keys, data.KeyCode) or table.find(action.keys, data.UserInputType) then
-					table.insert(bound, action)
-				end
-			end
-			table.sort(bound, function(a, b)
-				if a.priority ~= b.priority then
-					return a.priority > b.priority
-				end
-				return a.order > b.order
-			end)
-			for _, action in bound do
-				if action.fn(action.name, state, data) ~= Enum.ContextActionResult.Pass then
-					sink = true
-					break
-				end
-			end
+			local sink = dispatch(cas, data, state)
 			if not sink then
 				activate(cas, data, down)
 			end

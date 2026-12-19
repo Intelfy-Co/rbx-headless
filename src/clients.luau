@@ -664,15 +664,37 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		startUnder(p:FindFirstChild("Backpack"), true)
 		startUnder(p.Character, true)
 	end
-	-- Roblox's default camera scripts, in the Classic camera's Custom mode without
-	-- input: bound at the Camera render priority, the camera follows CameraSubject
-	-- at the zoom distance, 12.5 studs clamped to the player's zoom limits (0.5 in
-	-- first person), keeping its heading and pitch within 80 degrees. After a spawn
-	-- it starts behind the character, 15 degrees down. There is no occlusion.
+	-- Roblox's default camera scripts, in the Classic camera's Custom mode, bound at
+	-- the Camera render priority. The camera follows CameraSubject at the zoom
+	-- distance, 12.5 studs clamped to the player's zoom limits (0.5, first person,
+	-- below 1 stud or with CameraMode LockFirstPerson), keeping its heading and its
+	-- pitch within 80 degrees. With the Zoom occlusion mode the distance eases toward
+	-- the zoom distance on a critically damped 4.5 Hz spring, as Roblox's
+	-- ZoomController does. After a spawn it starts behind the character, 15 degrees
+	-- down. While the camera is not Scriptable it takes input as Roblox's CameraInput
+	-- does, through ContextActionService at Medium priority (RbxCameraKeypress for
+	-- Left, Right, I and O, RbxCameraThumbstick for Thumbstick2 and
+	-- RbxCameraGamepadZoom for ButtonR3) and UserInputService: Left and Right turn it
+	-- at 120 degrees a second, the right thumbstick at up to 240, and the right mouse
+	-- button held, which locks the cursor in place, turns it half a degree per pixel
+	-- across and 0.385 down. The wheel zooms 1 stud a notch and I and O 0.1 a frame,
+	-- scaled up with the distance, and ButtonR3 steps through 20, 10 and 0 studs.
+	-- First person locks the cursor at the center and sets RotationType to
+	-- CameraRelative. There is no occlusion.
 	function host.followCamera(c)
 		local INITIAL, LIMIT = CFrame.fromOrientation(math.rad(-15), 0, 0), math.rad(80)
+		local KEY_SPEED, STICK_SPEED = math.rad(120), Vector2.new(1, 0.77) * math.rad(4) * 60
+		local MOUSE_SPEED, PAN_SPEED = Vector2.new(1, 0.77) * math.rad(0.5), Vector2.new(1, 0.77) * math.rad(7)
+		local PAD_LEVELS = { 0, 10, 20 }
+		local world = c.game
+		local input = world:GetService("UserInputService")
+		local actions = world:GetService("ContextActionService")
+		local gameSettings = c.globals.UserSettings():GetService("UserGameSettings")
 		local state = {}
 		c.resetCamera = true
+		local function player()
+			return c.forward[c.player]
+		end
 		local function subjectPosition(subject)
 			if typeof(subject) ~= "Instance" then
 				return nil
@@ -706,36 +728,235 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			return state.last
 		end
-		c.game:GetService("RunService"):BindToRenderStep("cameraRenderUpdate", Enum.RenderPriority.Camera.Value, function()
-			local cam = c.game:GetService("Workspace").CurrentCamera
-			local player = c.forward[c.player]
-			if not cam or not player or cam.CameraType ~= Enum.CameraType.Custom then
+		-- Input, held until the frame's camera update has read it, except the keys and
+		-- the thumbstick, which hold their last state.
+		local function clearInput()
+			state.keys = { Left = 0, Right = 0, I = 0, O = 0 }
+			state.stick, state.pans = Vector2.zero, 0
+			state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
+		end
+		clearInput()
+		-- The zoom distance, clamped as SetCameraToSubjectDistance clamps it.
+		local function setDistance(distance)
+			local p = player()
+			if p.CameraMode == Enum.CameraMode.LockFirstPerson then
+				state.zoom = 0.5
+			else
+				local zoom = math.clamp(distance, p.CameraMinZoomDistance, p.CameraMaxZoomDistance)
+				state.zoom = if zoom < 1 then 0.5 else zoom
+			end
+			state.firstPerson = state.zoom < 1
+		end
+		local function padZoom()
+			local p = player()
+			local most = p.CameraMaxZoomDistance
+			for i = #PAD_LEVELS, 1, -1 do
+				local zoom = PAD_LEVELS[i]
+				if most >= zoom then
+					if zoom < p.CameraMinZoomDistance then
+						zoom = p.CameraMinZoomDistance
+						if most == zoom then
+							break
+						end
+					end
+					if state.zoom > zoom + (most - zoom) / 2 then
+						setDistance(zoom)
+						return
+					end
+					most = zoom
+				end
+			end
+			setDistance(PAD_LEVELS[#PAD_LEVELS])
+		end
+		local function curve(x)
+			local f = (math.abs(x) - 0.1) / 0.9
+			return math.sign(x) * math.clamp((math.exp(2 * f) - 1) / (math.exp(2) - 1), 0, 1)
+		end
+		local enabled, connections = false, {}
+		local function setInput(on)
+			if enabled == on then
+				return
+			end
+			enabled = on
+			clearInput()
+			if not on then
+				for _, name in { "RbxCameraThumbstick", "RbxCameraKeypress", "RbxCameraGamepadZoom" } do
+					actions:UnbindAction(name)
+				end
+				for _, connection in connections do
+					connection:Disconnect()
+				end
+				table.clear(connections)
+				return
+			end
+			local medium = Enum.ContextActionPriority.Medium.Value
+			actions:BindActionAtPriority("RbxCameraThumbstick", function(_, _, io)
+				state.stick = Vector2.new(curve(io.Position.X), -curve(io.Position.Y))
+				return Enum.ContextActionResult.Pass
+			end, false, medium, Enum.KeyCode.Thumbstick2)
+			-- Returning nothing sinks the key, as Roblox's handler does.
+			actions:BindActionAtPriority("RbxCameraKeypress", function(_, s, io)
+				state.keys[io.KeyCode.Name] = if s == Enum.UserInputState.Begin then 1 else 0
+				return nil
+			end, false, medium, Enum.KeyCode.Left, Enum.KeyCode.Right, Enum.KeyCode.I, Enum.KeyCode.O)
+			actions:BindAction("RbxCameraGamepadZoom", function(_, s)
+				if s == Enum.UserInputState.Begin then
+					padZoom()
+				end
+				return nil
+			end, false, Enum.KeyCode.ButtonR3)
+			table.insert(
+				connections,
+				input.InputBegan:Connect(function(io, sunk)
+					if io.UserInputType == Enum.UserInputType.MouseButton2 and not sunk then
+						state.pans += 1
+					end
+				end)
+			)
+			table.insert(
+				connections,
+				input.InputEnded:Connect(function(io)
+					if io.UserInputType == Enum.UserInputType.MouseButton2 then
+						state.pans = math.max(0, state.pans - 1)
+					end
+				end)
+			)
+			table.insert(
+				connections,
+				input.InputChanged:Connect(function(io)
+					if io.UserInputType == Enum.UserInputType.MouseMovement then
+						state.movement = Vector2.new(io.Delta.X, io.Delta.Y)
+					end
+				end)
+			)
+			table.insert(
+				connections,
+				input.PointerAction:Connect(function(wheel, pan, pinch, sunk)
+					if not sunk then
+						state.wheel, state.pan, state.pinch = wheel, pan, -pinch
+					end
+				end)
+			)
+		end
+		-- The cursor and rotation overrides of Roblox's CameraUtils: each keeps the value
+		-- a script set and restores it unless a script has changed it since.
+		local overrides = {}
+		local function override(target, key, value)
+			local entry = overrides[key] or {}
+			overrides[key] = entry
+			if target[key] ~= entry.value then
+				entry.saved = target[key]
+			end
+			if target[key] ~= value then
+				target[key] = value
+			end
+			entry.value = value
+		end
+		local function restore(target, key)
+			local entry = overrides[key]
+			if entry and entry.value ~= nil and target[key] == entry.value and entry.saved ~= nil then
+				target[key] = entry.saved
+			end
+			if entry then
+				entry.value = nil
+			end
+		end
+		local function updateMouse()
+			if state.firstPerson then
+				override(gameSettings, "RotationType", Enum.RotationType.CameraRelative)
+				override(input, "MouseBehavior", Enum.MouseBehavior.LockCenter)
+			else
+				restore(gameSettings, "RotationType")
+				if state.pans > 0 or state.stick.Magnitude > 0 then
+					override(input, "MouseBehavior", Enum.MouseBehavior.LockCurrentPosition)
+				else
+					restore(input, "MouseBehavior")
+				end
+			end
+		end
+		local function rotation(dt)
+			local keys = Vector2.new(state.keys.Right - state.keys.Left, 0) * dt
+			local stick = state.stick * gameSettings.GamepadCameraSensitivity * dt
+			local turn = keys * KEY_SPEED + stick * STICK_SPEED + state.movement * MOUSE_SPEED + state.pan * PAN_SPEED
+			return turn * Vector2.new(1, gameSettings:GetCameraYInvertValue())
+		end
+		local function stepZoom()
+			local zoom = state.zoom
+			local delta = (state.keys.O - state.keys.I) * 0.1 - state.wheel + state.pinch
+			if math.abs(delta) > 0 then
+				local new
+				if delta > 0 then
+					new = math.max(zoom + delta * (1 + zoom * 0.5), 1)
+				else
+					new = math.max((zoom + delta) / (1 - delta * 0.5), 0.5)
+				end
+				setDistance(if new < 1 then 0.5 else new)
+			end
+		end
+		-- The look direction after turning, as BaseCamera's CalculateNewLookCFrameFromArg
+		-- gives it: pitch stays within 80 degrees of level.
+		local function turned(look, turn)
+			local pitch = math.asin(math.clamp(look.Y, -1, 1))
+			local y = math.clamp(turn.Y, pitch - LIMIT, pitch + LIMIT)
+			return (CFrame.Angles(0, -turn.X, 0) * CFrame.lookAt(Vector3.zero, look) * CFrame.Angles(-y, 0, 0)).LookVector
+		end
+		local spring = { v = 0 }
+		local function ease(dt, most)
+			local freq = 4.5 * 2 * math.pi
+			local offset = spring.goal - spring.x
+			local step = freq * dt
+			local decay = math.exp(-step)
+			local x = spring.goal + (spring.v * dt - offset * (step + 1)) * decay
+			local v = ((offset * freq - spring.v) * step + spring.v) * decay
+			if x < 0.5 then
+				x, v = 0.5, 0
+			elseif x > most then
+				x, v = most, 0
+			end
+			spring.x, spring.v = x, v
+			return x
+		end
+		world:GetService("RunService"):BindToRenderStep("cameraRenderUpdate", Enum.RenderPriority.Camera.Value, function(dt)
+			local cam = world:GetService("Workspace").CurrentCamera
+			local p = player()
+			if not cam or not p then
+				return
+			end
+			if cam.CameraType == Enum.CameraType.Scriptable then
+				setInput(false)
+				restore(input, "MouseBehavior")
+				return
+			end
+			setInput(true)
+			if not spring.x then
+				spring.x = math.clamp(12.5, 0.5, math.max(0.5, p.CameraMaxZoomDistance))
+			end
+			setDistance(state.zoom or 12.5)
+			updateMouse()
+			if cam.CameraType ~= Enum.CameraType.Custom then
+				state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
 				return
 			end
 			local look = cam.CFrame.LookVector
 			if c.resetCamera then
 				c.resetCamera = false
-				local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+				local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 				local root = humanoid and humanoid.RootPart
 				look = if root then (root.CFrame * INITIAL).LookVector else INITIAL.LookVector
 			end
+			local turn = rotation(dt)
+			stepZoom()
+			state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
 			local at = subjectPosition(cam.CameraSubject)
 			if not at then
 				return
 			end
 			state.last = at
-			local zoom = 0.5
-			if player.CameraMode ~= Enum.CameraMode.LockFirstPerson then
-				zoom = math.clamp(state.zoom or 12.5, player.CameraMinZoomDistance, player.CameraMaxZoomDistance)
-				state.zoom = if zoom < 1 then 0.5 else zoom
-				zoom = math.max(state.zoom, 0.5)
-			end
-			local pitch = math.asin(math.clamp(look.Y, -1, 1))
-			if math.abs(pitch) > LIMIT then
-				local flat = Vector3.new(look.X, 0, look.Z)
-				flat = if flat.Magnitude > 1e-6 then flat.Unit else Vector3.new(0, 0, -1)
-				pitch = math.clamp(pitch, -LIMIT, LIMIT)
-				look = flat * math.cos(pitch) + Vector3.new(0, math.sin(pitch), 0)
+			look = turned(look, turn)
+			local zoom = state.zoom
+			spring.goal = zoom
+			if p.DevCameraOcclusionMode == Enum.DevCameraOcclusionMode.Zoom then
+				zoom = ease(dt, p.CameraMaxZoomDistance)
 			end
 			cam.Focus = CFrame.new(at)
 			cam.CFrame = CFrame.lookAlong(at - look * zoom, look)
