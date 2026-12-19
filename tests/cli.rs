@@ -2963,6 +2963,88 @@ fn owning_clients_move_their_characters() {
 }
 
 #[test]
+fn default_controls_walk_and_jump_the_local_character() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"controls","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,1,400],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local root = p.Character.HumanoidRootPart
+        local K = Enum.KeyCode
+        local function hold(key, seconds)
+            local start = root.Position
+            headless.key(p, key, true)
+            task.wait(seconds or 0.5)
+            headless.key(p, key, false)
+            task.wait(0.5)
+            return root.Position - start
+        end
+        -- The camera starts behind the character, so W walks along its facing, -Z.
+        local moved = hold(K.W)
+        assert(moved.Z < -6 and math.abs(moved.X) < 0.1, tostring(moved))
+        local still = root.Position
+        task.wait(0.3)
+        assert((root.Position - still).Magnitude < 0.05)
+        moved = hold(K.Up)
+        assert(moved.Z < -6, tostring(moved))
+        moved = hold(K.S)
+        assert(moved.Z > 6, tostring(moved))
+        moved = hold(K.A)
+        assert(moved.X < -6 and math.abs(moved.Z) < 0.1, tostring(moved))
+        moved = hold(K.D)
+        assert(moved.X > 6, tostring(moved))
+        -- Space jumps.
+        local ground = root.Position.Y
+        headless.key(p, K.Space, true)
+        task.wait(0.15)
+        headless.key(p, K.Space, false)
+        assert(root.Position.Y > ground + 2, tostring(root.Position))
+        task.wait(1)
+        -- Server MoveTo calls still walk the character while no key is held.
+        local target = root.Position + Vector3.new(10, 0, 0)
+        p.Character.Humanoid:MoveTo(target)
+        p.Character.Humanoid.MoveToFinished:Wait()
+        assert(((root.Position - target) * Vector3.new(1, 0, 1)).Magnitude < 1, tostring(root.Position))
+        task.wait(1)
+        -- Disabled controls, a Scriptable movement mode and a focused TextBox ignore keys.
+        headless.client(p, [[require(game.Players.LocalPlayer.PlayerScripts.PlayerModule):GetControls():Disable()]])
+        assert(hold(K.W).Magnitude < 0.05)
+        headless.client(p, [[require(game.Players.LocalPlayer.PlayerScripts.PlayerModule):GetControls():Enable()]])
+        assert(hold(K.W).Magnitude > 6)
+        p.DevComputerMovementMode = Enum.DevComputerMovementMode.Scriptable
+        task.wait()
+        assert(hold(K.W).Magnitude < 0.05)
+        p.DevComputerMovementMode = Enum.DevComputerMovementMode.UserChoice
+        task.wait()
+        headless.client(p, [[
+            local gui = Instance.new("ScreenGui")
+            local box = Instance.new("TextBox")
+            box.Parent = gui
+            gui.Parent = game.Players.LocalPlayer.PlayerGui
+            box:CaptureFocus()
+        ]])
+        assert(hold(K.W).Magnitude < 0.05)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn camera_state_and_age_check_prompts() {
     run(
         &[

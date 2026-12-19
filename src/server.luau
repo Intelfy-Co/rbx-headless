@@ -441,6 +441,11 @@ local function compile(src, name, script, path, isTest, context)
 	context = context or server
 	local cache, loading = context.cache, context.loading
 	local env = setmetatable({ script = script }, { __index = context.globals })
+	-- The local input adapter shares its Enable and Disable state with the default
+	-- controls.
+	if context.controls and script == context.controls then
+		env.__controls = context.controlState
+	end
 	if isTest then
 		env.task, env.spawn, env.delay = testTask, testTask.defer, testTask.delay
 	end
@@ -493,7 +498,7 @@ function host.actorContext(actor, base)
 			{ task = actorTask, _G = {}, shared = {}, [actorKey] = actor },
 			{ __index = base.globals }
 		)
-		ctx = { cache = {}, loading = {}, globals = globals, controls = base.controls }
+		ctx = { cache = {}, loading = {}, globals = globals, controls = base.controls, controlState = base.controlState }
 		actorContexts[actor] = ctx
 	end
 	return ctx
