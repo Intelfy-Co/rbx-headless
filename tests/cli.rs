@@ -8408,6 +8408,93 @@ fn play_local_tool_events_follow_the_local_character() {
 }
 
 #[test]
+fn play_backpack_hotkeys_equip_and_drop_tools() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local character = p.Character or p.CharacterAdded:Wait()
+        local log = {}
+        local function tool(name, droppable)
+            local t = Instance.new("Tool")
+            t.Name, t.CanBeDropped = name, droppable
+            local handle = Instance.new("Part")
+            handle.Name, handle.Anchored, handle.Parent = "Handle", true, t
+            t.Equipped:Connect(function() table.insert(log, "+" .. name) end)
+            t.Unequipped:Connect(function() table.insert(log, "-" .. name) end)
+            t.Parent = p.Backpack
+            return t
+        end
+        local a, b, c = tool("A", true), tool("B", false), tool("C", true)
+        task.wait(0.1)
+        local function press(key)
+            headless.key(p, key, true)
+            headless.key(p, key, false)
+            task.wait(0.1)
+        end
+        local K = Enum.KeyCode
+        -- Slots follow the order tools reached the backpack; the server sees each equip.
+        press(K.Two)
+        assert(b.Parent == character)
+        press(K.One)
+        assert(a.Parent == character and b.Parent == p.Backpack)
+        press(K.One)
+        assert(a.Parent == p.Backpack and not character:FindFirstChildOfClass("Tool"))
+        press(K.Four)
+        assert(not character:FindFirstChildOfClass("Tool"))
+        assert(table.concat(log, " ") == "+B -B +A -A", table.concat(log, " "))
+        -- Backspace drops an equipped tool only when CanBeDropped is true. The dropped
+        -- tool stays down while the character still touches it.
+        press(K.Two)
+        press(K.Backspace)
+        assert(b.Parent == character)
+        press(K.One)
+        press(K.Backspace)
+        assert(a.Parent == workspace and log[#log] == "-A")
+        task.wait(0.5)
+        assert(a.Parent == workspace)
+        -- The dropped tool gave up its slot, so C moved to the second.
+        press(K.Two)
+        assert(c.Parent == character)
+        -- Keys typed into a TextBox do nothing.
+        headless.client(p, [[
+            local box = Instance.new("TextBox")
+            box.Parent = Instance.new("ScreenGui", game.Players.LocalPlayer.PlayerGui)
+            box:CaptureFocus()
+            _G.box = box
+        ]])
+        press(K.One)
+        assert(c.Parent == character)
+        headless.client(p, "_G.box:ReleaseFocus()")
+        -- With the Backpack CoreGui off, the number keys do nothing but Backspace drops.
+        headless.client(p, [[
+            local sg = game:GetService("StarterGui")
+            sg:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
+            assert(not sg:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack))
+        ]])
+        press(K.One)
+        assert(c.Parent == character)
+        press(K.Backspace)
+        assert(c.Parent == workspace)
+        -- A client cannot move a tool anywhere else on the server.
+        headless.client(p, [[
+            game.Players.LocalPlayer.Backpack.B.Parent = game:GetService("ReplicatedStorage")
+        ]])
+        task.wait(0.1)
+        assert(b.Parent == p.Backpack)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_characters_get_default_animate_and_health_scripts() {
     run(
         &[
