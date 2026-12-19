@@ -3586,11 +3586,31 @@ return function(host, env, world, heartbeat, signal)
 		return CFrame.Angles(0, 0, math.rad(c.InclinationAngle))
 	end
 	function host.compoundJoint(c, kind, ka, fa, kb, fb, newKey)
+		if not c then
+			return kind == "cylindrical" or kind == "universal" or kind == "plane" or kind == "torsion"
+		end
 		local D = host.dynamics
 		local a, b = c.Attachment0.WorldCFrame, c.Attachment1.WorldCFrame
 		local la, lb = fa:ToObjectSpace(a), fb:ToObjectSpace(b)
 		local key = newKey()
-		if kind == "universal" then
+		if kind == "plane" then
+			D.joint(key, ka, la, kb, lb, "generic", { locked = 1 })
+			return { key = key, c = c, kind = kind }
+		elseif kind == "torsion" then
+			-- Springs on the swing of each frame's Y axis, turned onto X, toward
+			-- alignment, with Stiffness and Damping as forces and at most MaxTorque.
+			local onX = CFrame.Angles(0, 0, math.pi / 2)
+			local spring = { axis = 0, stiffness = c.Stiffness, damping = c.Damping, max = math.min(c.MaxTorque, 3e38) }
+			local motors = { table.clone(spring), table.clone(spring) }
+			motors[1].axis, motors[2].axis = 4, 5
+			local bounds = {}
+			if c.LimitsEnabled then
+				local m = math.rad(c.MaxAngle)
+				bounds = { { 4, -m, m }, { 5, -m, m } }
+			end
+			D.joint(key, ka, la * onX, kb, lb * onX, "generic", { locked = 0, bounds = bounds, motors = motors, forces = true })
+			return { key = key, c = c, kind = kind }
+		elseif kind == "universal" then
 			local quarter = if b.UpVector:Dot(a.LookVector) <= 0 then -math.pi / 2 else math.pi / 2
 			local bounds = {}
 			if c.LimitsEnabled then
@@ -3613,6 +3633,24 @@ return function(host, env, world, heartbeat, signal)
 		local key2 = newKey()
 		D.joint(key2, ka, la * tilt, kb, lb * tilt, "generic", { locked = 48, bounds = turn })
 		return { key = key, key2 = key2, c = c, kind = kind }
+	end
+	-- A LineForce's force on Attachment0's body, toward Attachment1 for a positive
+	-- Magnitude, and where it and the reaction apply (nil for the center of mass).
+	function host.lineForce(c)
+		local a0, a1 = c.Attachment0, c.Attachment1
+		local from = if c.ApplyAtCenterOfMass then a0.Parent.AssemblyCenterOfMass else a0.WorldPosition
+		local line = a1.WorldPosition - from
+		local d = line.Magnitude
+		if d < 1e-6 then
+			return Vector3.zero, nil, nil
+		end
+		local m = c.Magnitude
+		if c.InverseSquareLaw then
+			m = math.clamp(m / (d * d), -c.MaxForce, c.MaxForce)
+		end
+		local at0 = if c.ApplyAtCenterOfMass then nil else a0.WorldPosition
+		local at1 = if c.ApplyAtCenterOfMass then nil else a1.WorldPosition
+		return line / d * m, at0, at1
 	end
 	-- The turn of Attachment1's tilted Y axis from Attachment0's about the rotation axis.
 	function host.cylinderAngle(c)
@@ -3798,6 +3836,8 @@ return function(host, env, world, heartbeat, signal)
 			SpringConstraint = "spring",
 			CylindricalConstraint = "cylindrical",
 			UniversalConstraint = "universal",
+			PlaneConstraint = "plane",
+			TorsionSpringConstraint = "torsion",
 		}
 		local joints, rejoining = {}, true
 		local reels = {}
@@ -4043,7 +4083,7 @@ return function(host, env, world, heartbeat, signal)
 					local a, b = c.Attachment0, c.Attachment1
 					local ka, fa = anchorOf(a.Parent)
 					local kb, fb = anchorOf(b.Parent)
-					if ka and kb and ka ~= kb and (kind == "cylindrical" or kind == "universal") then
+					if ka and kb and ka ~= kb and host.compoundJoint(nil, kind) then
 						table.insert(joints, host.compoundJoint(c, kind, ka, fa, kb, fb, newKey))
 					elseif ka and kb and ka ~= kb then
 						local key = newKey()
@@ -4051,6 +4091,14 @@ return function(host, env, world, heartbeat, signal)
 						-- A winch starts at the rope's length, kept across rebuilds.
 						local reel = if kind == "rope" and c.WinchEnabled then (reels[c] or c.Length) else nil
 						table.insert(joints, { key = key, c = c, kind = kind, reel = reel })
+					end
+				end
+				-- A LineForce pushes Attachment0's body, and with ReactionForceEnabled
+				-- Attachment1's, each frame.
+				if c.ClassName == "LineForce" and host.constraintActive(c) then
+					local b0, b1 = bodyOf[c.Attachment0.Parent], bodyOf[c.Attachment1.Parent]
+					if b0 or (b1 and c.ReactionForceEnabled) then
+						table.insert(joints, { c = c, kind = "line", b0 = b0, b1 = b1 })
 					end
 				end
 			end
@@ -4088,6 +4136,15 @@ return function(host, env, world, heartbeat, signal)
 					continue
 				elseif j.kind == "cylindrical" then
 					host.driveCylinder(j)
+					continue
+				elseif j.kind == "line" then
+					local f, at0, at1 = host.lineForce(c)
+					if j.b0 then
+						D.force(j.b0.key, f, zero, at0)
+					end
+					if j.b1 and c.ReactionForceEnabled then
+						D.force(j.b1.key, -f, zero, at1)
+					end
 					continue
 				elseif j.kind ~= "hinge" and j.kind ~= "prismatic" then
 					continue
@@ -4273,6 +4330,7 @@ return function(host, env, world, heartbeat, signal)
 				or MOVERS[o.ClassName]
 				or o.ClassName == "Attachment"
 				or o.ClassName == "NoCollisionConstraint"
+				or o.ClassName == "LineForce"
 			then
 				rejoining = true
 				if engaged then
@@ -5953,6 +6011,18 @@ return function(host, env, world, heartbeat, signal)
 			},
 		})
 		derive("SlidingBallConstraint", { CurrentPosition = { host.sliderPosition } })
+		-- The angle between the two attachments' secondary axes.
+		derive("TorsionSpringConstraint", {
+			CurrentAngle = {
+				function(c)
+					local f0, f1 = frames(c)
+					if not f0 then
+						return 0
+					end
+					return math.deg(math.acos(math.clamp(f0.UpVector:Dot(f1.UpVector), -1, 1)))
+				end,
+			},
+		})
 		derive("CylindricalConstraint", {
 			CurrentAngle = {
 				function(c)

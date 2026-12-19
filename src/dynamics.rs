@@ -152,10 +152,16 @@ fn joint_of(kind: &str, a: Pose, b: Pose, spec: &Table) -> Result<GenericJoint> 
         }
     }
     if let Some(motors) = spec.get::<Option<Table>>("motors")? {
+        // Motors drive accelerations unless the spec asks for forces, as springs do.
+        let model = if spec.get::<Option<bool>>("forces")?.unwrap_or(false) {
+            MotorModel::ForceBased
+        } else {
+            MotorModel::AccelerationBased
+        };
         for m in motors.sequence_values::<Table>() {
             let m = m?;
             let axis = AXES[m.get::<usize>("axis")?.min(5)];
-            joint.set_motor_model(axis, MotorModel::AccelerationBased);
+            joint.set_motor_model(axis, model);
             joint.set_motor(
                 axis,
                 m.get::<Option<f32>>("pos")?.unwrap_or(0.),

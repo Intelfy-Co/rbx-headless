@@ -666,6 +666,79 @@ fn cylindrical_and_universal_constraints_join_bodies() {
     );
 }
 #[test]
+fn plane_and_torsion_spring_constraints_and_line_forces() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(pos, size, anchored)
+  local p=Instance.new("Part") p.Size=size p.Position=pos p.Anchored=anchored p.Parent=workspace
+  return p
+ end
+ local function att(p, cf) local a=Instance.new("Attachment") a.CFrame=cf a.Parent=p return a end
+ -- A plane through Attachment0 normal to its X axis, here level, holds a puck up
+ -- against gravity while it slides freely in the plane.
+ local base=part(V(0,30,0), V(0.2,0.2,0.2), true)
+ local puck=part(V(0,20,0), V(2,2,2), false)
+ local pc=Instance.new("PlaneConstraint")
+ pc.Attachment0=att(base, CFrame.new(0,-10,0)*CFrame.Angles(0,0,math.pi/2))
+ pc.Attachment1=att(puck, CFrame.identity) pc.Parent=base
+ task.wait(0.05)
+ puck:ApplyImpulse(V(puck.AssemblyMass*5, 0, puck.AssemblyMass*3))
+ task.wait(1)
+ assert((puck.Position-V(5,20,3)).Magnitude<0.1, tostring(puck.Position))
+ -- A torsion spring swings a hinged door back until the secondary axes line up.
+ local post=part(V(20,20,0), V(0.2,4,0.2), true)
+ local door=part(V(22.2,20,0), V(4,4,0.2), false)
+ local h=Instance.new("HingeConstraint")
+ h.Attachment0=att(post, CFrame.Angles(0,0,math.pi/2))
+ h.Attachment1=att(door, CFrame.new(-2.2,0,0)*CFrame.Angles(0,0,math.pi/2)) h.Parent=post
+ local ts=Instance.new("TorsionSpringConstraint")
+ ts.Attachment0=att(post, CFrame.Angles(0,0,-math.pi/2))
+ ts.Attachment1=att(door, CFrame.new(-2.2,0,0)*CFrame.Angles(0,0,-math.pi/2))
+ ts.Stiffness=2000 ts.Damping=200 ts.Parent=post
+ assert(ts.CurrentAngle==0)
+ task.wait(0.05)
+ door:ApplyAngularImpulse(V(0,300,0))
+ task.wait(0.1)
+ assert(ts.CurrentAngle>30, ts.CurrentAngle)
+ task.wait(3)
+ assert(ts.CurrentAngle<1 and (door.Position-V(22.2,20,0)).Magnitude<0.05, ts.CurrentAngle)
+ -- Its limit cone stops the door at MaxAngle.
+ ts.LimitsEnabled=true ts.MaxAngle=20
+ task.wait(0.05)
+ local most=0
+ local watch=game:GetService("RunService").Heartbeat:Connect(function() most=math.max(most, ts.CurrentAngle) end)
+ door:ApplyAngularImpulse(V(0,300,0))
+ task.wait(0.3)
+ watch:Disconnect()
+ assert(most<21 and most>15, most)
+ -- A LineForce pulls Attachment0's body toward Attachment1, here up against gravity.
+ local target=part(V(40,40,0), V(1,1,1), true)
+ local ball=part(V(40,20,0), V(2,2,2), false)
+ local lf=Instance.new("LineForce")
+ lf.Attachment0=att(ball, CFrame.identity) lf.Attachment1=att(target, CFrame.identity)
+ lf.Magnitude=ball.AssemblyMass*workspace.Gravity*2 lf.Parent=ball
+ task.wait(0.25)
+ assert(ball.Position.Y>22 and ball.AssemblyLinearVelocity.Y>0, tostring(ball.Position))
+ -- With the inverse square law and a reaction force, two loose balls pull together.
+ lf:Destroy()
+ local a, b = part(V(60,100,0), V(1,1,1), false), part(V(70,100,0), V(1,1,1), false)
+ local pull=Instance.new("LineForce")
+ pull.Attachment0=att(a, CFrame.identity) pull.Attachment1=att(b, CFrame.identity)
+ pull.InverseSquareLaw=true pull.Magnitude=a.AssemblyMass*1e4 pull.MaxForce=a.AssemblyMass*400
+ pull.ReactionForceEnabled=true pull.Parent=a
+ task.wait(0.1)
+ assert(a.AssemblyLinearVelocity.X>5 and b.AssemblyLinearVelocity.X<-5, tostring(a.AssemblyLinearVelocity))
+ assert(math.abs(a.AssemblyLinearVelocity.X+b.AssemblyLinearVelocity.X)<0.01)
+ -- Without the reaction, Attachment1's body feels nothing.
+ pull.ReactionForceEnabled=false
+ local before=b.AssemblyLinearVelocity.X
+ task.wait(0.05)
+ assert(math.abs(b.AssemblyLinearVelocity.X-before)<1e-3)
+ "#,
+    );
+}
+#[test]
 fn no_collision_constraints_keep_two_parts_apart() {
     test(
         r#"
