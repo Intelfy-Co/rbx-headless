@@ -32,7 +32,7 @@ use parry3d::{
 use std::{
     cell::RefCell,
     cmp::Reverse,
-    collections::{BinaryHeap, HashMap},
+    collections::{BinaryHeap, HashMap, HashSet},
     rc::Rc,
 };
 
@@ -121,6 +121,18 @@ struct World {
     parts: HashMap<u32, Body>,
     grid: HashMap<Cell, Vec<u32>>,
     large: Vec<u32>,
+    // Parts a path search treats as open, from PassThrough modifiers. Empty
+    // outside a search, so character movement still collides with them.
+    ignore: RefCell<HashSet<u32>>,
+}
+// What one path search weighs: material costs by part, labeled modifier
+// regions, and PathfindingLinks as (from, to, cost, link number).
+#[derive(Default)]
+struct Costs {
+    parts: HashMap<u32, f32>,
+    regions: Vec<(Body, f32)>,
+    links: Vec<(V, V, f32, u32)>,
+    least: f32,
 }
 fn span(a: &Aabb) -> Option<(Cell, Cell)> {
     let cell = |v: f32| (v / 16.).floor() as i32;
@@ -297,7 +309,7 @@ impl World {
         let mut best = None;
         for id in self.nearby(&Aabb::new(p.min(p + d) - ext, p.max(p + d) + ext)) {
             let b = &self.parts[&id];
-            if b.solid
+            if self.blocks(id)
                 && let Some((t, n)) = sweep(b, &capsule, p, d)
                 && n.dot(d) < -0.000001
                 && best.is_none_or(|(prev, _, _)| t < prev)
@@ -479,42 +491,108 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "pathClear",
         lua.create_function(
-            move |_, (a, b, r, h, jump): (Ref<Vector3>, Ref<Vector3>, f32, f32, bool)| {
+            move |_,
+                  (a, b, r, h, jump, ignore): (
+                Ref<Vector3>,
+                Ref<Vector3>,
+                f32,
+                f32,
+                bool,
+                Option<Vec<u32>>,
+            )| {
                 let agent = Agent {
                     radius: r,
                     half: h.max(2. * r) * 0.5,
                     jump,
                 };
-                Ok(scene
-                    .borrow()
-                    .transition(vec(&a), vec(&b), agent, false)
-                    .is_some())
+                let world = scene.borrow();
+                world
+                    .ignore
+                    .replace(ignore.unwrap_or_default().into_iter().collect());
+                let clear = world.transition(vec(&a), vec(&b), agent, false).is_some();
+                world.ignore.borrow_mut().clear();
+                Ok(clear)
             },
         )?,
     )?;
+    // opts holds the search's weights: parts = {[id] = cost} by material,
+    // regions = {{cf, size, cost}}, ignore = {id} for PassThrough modifiers and
+    // links = {{a, b, cost}}, one per direction.
     host.set(
         "path",
         lua.create_function(
             move |lua,
-                  (p, q, r, h, jump, spacing): (
+                  (p, q, r, h, jump, spacing, opts): (
                 Ref<Vector3>,
                 Ref<Vector3>,
                 f32,
                 f32,
                 bool,
                 f32,
+                Option<Table>,
             )| {
                 if !(r > 0. && h > 0. && h <= 100. && r <= 100. && spacing > 0.) {
                     return Err(Error::runtime("Invalid agent parameters"));
                 }
-                let route = w
-                    .borrow()
-                    .path(vec(&p), vec(&q), r, h.max(2. * r), jump, spacing);
+                let mut costs = Costs {
+                    least: 1.,
+                    ..Costs::default()
+                };
+                let mut ignore = HashSet::new();
+                let world = w.borrow();
+                if let Some(opts) = opts {
+                    if let Some(parts) = opts.get::<Option<Table>>("parts")? {
+                        for pair in parts.pairs::<u32, f32>() {
+                            let (id, c) = pair?;
+                            costs.parts.insert(id, c.max(0.));
+                        }
+                    }
+                    if let Some(regions) = opts.get::<Option<Table>>("regions")? {
+                        for region in regions.sequence_values::<Table>() {
+                            let region = region?;
+                            let cf: Ref<CFrame> = region.get("cf")?;
+                            let size: Ref<Vector3> = region.get("size")?;
+                            let body = Body::probe(&cf, &size, "Block", false, 0.2, 1.)?;
+                            costs
+                                .regions
+                                .push((body, region.get::<f32>("cost")?.max(0.)));
+                        }
+                    }
+                    if let Some(ids) = opts.get::<Option<Vec<u32>>>("ignore")? {
+                        ignore.extend(ids);
+                    }
+                    world.ignore.replace(ignore);
+                    if let Some(links) = opts.get::<Option<Table>>("links")? {
+                        for (n, link) in links.sequence_values::<Table>().enumerate() {
+                            let link = link?;
+                            let a: Ref<Vector3> = link.get("a")?;
+                            let b: Ref<Vector3> = link.get("b")?;
+                            if let (Some(a), Some(b)) =
+                                (world.endpoint(vec(&a)), world.endpoint(vec(&b)))
+                            {
+                                let c = link.get::<f32>("cost")?.max(0.);
+                                costs.links.push((a, b, c, n as u32));
+                            }
+                        }
+                    }
+                }
+                let all = costs
+                    .parts
+                    .values()
+                    .chain(costs.regions.iter().map(|r| &r.1));
+                for c in all.chain(costs.links.iter().map(|l| &l.2)) {
+                    costs.least = costs.least.min(*c);
+                }
+                let route = world.path(vec(&p), vec(&q), r, h.max(2. * r), jump, spacing, &costs);
+                world.ignore.borrow_mut().clear();
                 let out = lua.create_table()?;
-                for (i, (at, hop)) in route.into_iter().enumerate() {
+                for (i, (at, kind)) in route.into_iter().enumerate() {
                     let wp = lua.create_table()?;
                     wp.set("Position", lua_vec(at))?;
-                    wp.set("jump", hop)?;
+                    wp.set("jump", kind == 1)?;
+                    if kind >= 2 {
+                        wp.set("link", kind - 1)?;
+                    }
                     out.raw_set(i + 1, wp)?;
                 }
                 Ok(out)
@@ -538,13 +616,52 @@ impl Agent {
 // A bounded, lazy height graph. Probe only cells reached by this search.
 // Check swept clearance between nodes as well as the landing surface.
 impl World {
+    fn blocks(&self, id: u32) -> bool {
+        self.parts[&id].solid && !self.ignore.borrow().contains(&id)
+    }
+    // The solid part a floor point stands on.
+    fn floor_under(&self, at: V) -> Option<u32> {
+        let start = at + V::Y * 0.25;
+        let down = -V::Y * 0.6;
+        let mut best: Option<(f32, u32)> = None;
+        for id in self.nearby(&Aabb::new(start + down, start)) {
+            let b = &self.parts[&id];
+            if self.blocks(id)
+                && let Some(t) = b.shape.cast_ray(&b.pose, &Ray::new(start, down), 1., true)
+                && best.is_none_or(|(prev, _)| t < prev)
+            {
+                best = Some((t, id))
+            }
+        }
+        best.map(|(_, id)| id)
+    }
+    // A modifier region's cost, the highest where regions overlap, or else the
+    // cost of the floor's material. Infinite cost means impassable.
+    fn cost_at(&self, at: V, costs: &Costs) -> f32 {
+        let probe = at + V::Y * 0.1;
+        let mut region: Option<f32> = None;
+        for (b, c) in &costs.regions {
+            if b.shape.contains_point(&b.pose, probe) {
+                region = Some(region.map_or(*c, |r: f32| r.max(*c)));
+            }
+        }
+        if let Some(c) = region {
+            return c;
+        }
+        if costs.parts.is_empty() {
+            return 1.;
+        }
+        self.floor_under(at)
+            .and_then(|id| costs.parts.get(&id).copied())
+            .unwrap_or(1.)
+    }
     fn ground(&self, at: V, rise: f32, depth: f32) -> Option<V> {
         let start = at + V::Y * (rise + 0.1);
         let down = -V::Y * (rise + depth);
         let mut best = None;
         for id in self.nearby(&Aabb::new(start + down, start)) {
             let b = &self.parts[&id];
-            if b.solid
+            if self.blocks(id)
                 && let Some(hit) =
                     b.shape
                         .cast_ray_and_get_normal(&b.pose, &Ray::new(start, down), 1., true)
@@ -564,7 +681,7 @@ impl World {
         let mut support = None;
         for id in self.nearby(&Aabb::new(at, at)) {
             let b = &self.parts[&id];
-            if !b.solid || !b.shape.contains_point(&b.pose, at) {
+            if !self.blocks(id) || !b.shape.contains_point(&b.pose, at) {
                 continue;
             }
             let ray = Ray::new(at + V::Y * 1.6, -V::Y);
@@ -598,7 +715,7 @@ impl World {
                 .into_iter()
                 .all(|id| {
                     let b = &self.parts[&id];
-                    !b.solid
+                    !self.blocks(id)
                         || query::intersection_test(&pose, &capsule, &b.pose, b.shape.as_ref())
                             .is_ok_and(|hit| !hit.intersecting)
                 })
@@ -642,7 +759,7 @@ impl World {
                     && !self
                         .ray(foot + chest, center - (foot + chest), 0.)
                         .iter()
-                        .any(|(id, _, _)| self.parts[id].solid)
+                        .any(|(id, _, _)| self.blocks(*id))
                 {
                     out.push(foot);
                     break;
@@ -651,7 +768,19 @@ impl World {
         }
         out
     }
-    fn path(&self, from: V, to: V, r: f32, h: f32, jump: bool, spacing: f32) -> Vec<(V, bool)> {
+    // Each waypoint's kind is 0 for a walk, 1 for a jump and 2 + n for the end of
+    // link n.
+    #[allow(clippy::too_many_arguments)]
+    fn path(
+        &self,
+        from: V,
+        to: V,
+        r: f32,
+        h: f32,
+        jump: bool,
+        spacing: f32,
+        costs: &Costs,
+    ) -> Vec<(V, u32)> {
         if !from.is_finite() || !to.is_finite() || from.distance(to) > 3000.0 {
             return vec![];
         }
@@ -678,7 +807,15 @@ impl World {
             return vec![];
         }
         let step = spacing.clamp(1., 4.);
-        let route = self.grid_path((from, start), (goal, &goals), r, h, jump, (step, spacing));
+        let route = self.grid_path(
+            (from, start),
+            (goal, &goals),
+            r,
+            h,
+            jump,
+            (step, spacing),
+            costs,
+        );
         if route.is_empty() && step > 2. {
             // The coarse lattice may straddle a narrow doorway. Retry at
             // half the grid spacing with the same capsule and search budget.
@@ -689,6 +826,7 @@ impl World {
                 h,
                 jump,
                 (step * 0.5, spacing),
+                costs,
             )
         } else {
             route
@@ -739,6 +877,7 @@ impl World {
         }
         Some(hop)
     }
+    #[allow(clippy::too_many_arguments)]
     fn grid_path(
         &self,
         (from, start): (V, V),
@@ -747,7 +886,8 @@ impl World {
         h: f32,
         jump: bool,
         (step, spacing): (f32, f32),
-    ) -> Vec<(V, bool)> {
+        costs: &Costs,
+    ) -> Vec<(V, u32)> {
         let agent = Agent {
             radius: r,
             half: h * 0.5,
@@ -762,8 +902,13 @@ impl World {
         // support height to absorb small differences in ray intersections.
         let layer = |y: f32| (y * 4.).round() as i32;
         let root = (0, 0, layer(start.y));
-        let mut nodes = HashMap::from([(root, (start, root, 0i32, false))]);
-        let mut open = BinaryHeap::from([Reverse((0, 0, root))]);
+        let mut nodes = HashMap::from([(root, (start, root, 0i64, 0u32))]);
+        let mut open = BinaryHeap::from([Reverse((0i64, 0i64, root))]);
+        let guess = |a: V| (dist(a) * 100. / step * costs.least) as i64;
+        let cell_of = |a: V| {
+            let d = (a - origin) / step;
+            (d.x.round() as i32, d.z.round() as i32, layer(a.y))
+        };
         let mut samples = HashMap::new();
         let half = h * 0.5;
         while let Some(Reverse((_, cost, cell))) = open.pop() {
@@ -776,7 +921,10 @@ impl World {
                     .iter()
                     .copied()
                     .filter(|pt| ((*pt - here) * horiz).length() <= step * 1.45)
-                    .filter_map(|pt| self.transition(here, pt, agent, false).map(|hop| (pt, hop)))
+                    .filter_map(|pt| {
+                        self.transition(here, pt, agent, false)
+                            .map(|hop| (pt, u32::from(hop)))
+                    })
                     .min_by(|a, b| {
                         let score = |pt: V| (pt - here).length() + dist(pt);
                         score(a.0).total_cmp(&score(b.0))
@@ -794,12 +942,18 @@ impl World {
                 while c != root {
                     let (pt, prev, _, hop) = nodes[&c];
                     rev.push((pt + V::Y * half, hop));
+                    // A link ends here: walk to its start first.
+                    if hop >= 2
+                        && let Some(link) = costs.links.iter().find(|l| l.3 + 2 == hop && l.1 == pt)
+                    {
+                        rev.push((link.0 + V::Y * half, 0));
+                    }
                     c = prev;
                 }
                 if (origin - from * horiz).length_squared() > 0.001 {
-                    rev.push((start + V::Y * half, false));
+                    rev.push((start + V::Y * half, 0));
                 }
-                rev.push((from, false));
+                rev.push((from, 0));
                 rev.reverse();
                 // The search resolution is independent of waypoint spacing.
                 // Collapse straight level runs only. Keep every turn, ledge
@@ -815,8 +969,8 @@ impl World {
                     let anchor = path.last().unwrap().0;
                     let ab = *b - *a;
                     let bc = *c - *b;
-                    if *hop
-                        || *next_hop
+                    if *hop != 0
+                        || *next_hop != 0
                         || ab.y.abs() > 0.01
                         || bc.y.abs() > 0.01
                         || ab.dot(bc) <= 0.
@@ -831,6 +985,23 @@ impl World {
             }
             if samples.len() > 4500 {
                 break;
+            }
+            // A link starting within one grid step leads straight to its end.
+            for &(a, b, weight, n) in &costs.links {
+                if weight.is_finite()
+                    && ((a - here) * horiz).length() <= step * 1.45
+                    && (a.y - here.y).abs() <= rise
+                    && self.transition(here, a, agent, false) == Some(false)
+                {
+                    let key = cell_of(b);
+                    let travel = (a - here).length() * 100. / step;
+                    let ride = (b - a).length() * 100. / step * weight;
+                    let new_cost = cost + (travel + ride).round() as i64;
+                    if key != cell && nodes.get(&key).is_none_or(|v| v.2 > new_cost) {
+                        nodes.insert(key, (b, cell, new_cost, n + 2));
+                        open.push(Reverse((new_cost + guess(b), new_cost, key)));
+                    }
+                }
             }
             for dx in -1i32..=1 {
                 for dz in -1i32..=1 {
@@ -859,18 +1030,16 @@ impl World {
                             continue;
                         }
                         let key = (x, z, layer(next.y));
-                        let score = cost + stride * edge;
-                        if nodes.get(&key).is_none_or(|v| v.2 > score)
+                        let weight = self.cost_at(next, costs);
+                        let score = cost + ((stride * edge) as f32 * weight).round() as i64;
+                        if weight.is_finite()
+                            && nodes.get(&key).is_none_or(|v| v.2 > score)
                             && let Some(hop) = self.transition(here, next, agent, stride > 1)
                         {
                             let new_cost = score + if hop { 40 } else { 0 };
                             if nodes.get(&key).is_none_or(|v| v.2 > new_cost) {
-                                nodes.insert(key, (next, cell, new_cost, hop));
-                                open.push(Reverse((
-                                    new_cost + (dist(next) * 100. / step) as i32,
-                                    new_cost,
-                                    key,
-                                )));
+                                nodes.insert(key, (next, cell, new_cost, u32::from(hop)));
+                                open.push(Reverse((new_cost + guess(next), new_cost, key)));
                             }
                         }
                         if !drop {

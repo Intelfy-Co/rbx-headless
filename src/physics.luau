@@ -1377,102 +1377,189 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end)
 	end
-	method("PathfindingService", "CreatePath", function(_, o)
-		o = o or {}
-		-- Connecting a listener starts the checks.
-		local function event()
-			local s = signal()
-			local connect = s.Connect
-			function s:Connect(fn)
-				local c = connect(self, fn)
-				watch()
-				return c
+	do
+		-- A search weighs the floor's material by Costs, and PathfindingModifiers on a
+		-- part (or the parts of a model) by their Label: the region inside the part or
+		-- on top of it. A PassThrough modifier opens the parts whose centers lie in its
+		-- volume. PathfindingLinks join their attachments, both ways when
+		-- IsBidirectional, at the cost of their Label (1 by default).
+		local function inBox(cf, size, p)
+			local l = cf:PointToObjectSpace(p)
+			return math.abs(l.X) <= size.X / 2 and math.abs(l.Y) <= size.Y / 2 and math.abs(l.Z) <= size.Z / 2
+		end
+		local function costOf(costs, key)
+			local c = costs and costs[key]
+			return if type(c) == "number" then c else nil
+		end
+		local function pathOptions(costs)
+			local opts, labels = { parts = {}, regions = {}, ignore = {}, links = {} }, {}
+			if costs then
+				for id, p in parts do
+					opts.parts[id] = costOf(costs, p.Material.Name)
+				end
+				for id, mat in terrainParts do
+					opts.parts[id] = costOf(costs, mat.Name)
+				end
 			end
-			return s
-		end
-		local path = { Status = Enum.PathStatus.NoPath, Blocked = event(), Unblocked = event() }
-		local waypoints, blocked = {}, {}
-		local radius, height, jump = o.AgentRadius or 2, o.AgentHeight or 5, o.AgentCanJump ~= false
-		local lift = Vector3.yAxis * (math.max(height, 2 * radius) / 2)
-		-- Waypoint j is blocked when the agent can no longer move to it from j - 1.
-		-- Waypoint 2 is the first stance, so the leg from the start position is not checked.
-		local function isBlocked(j)
-			local a, b = waypoints[j - 1].Position - lift, waypoints[j].Position - lift
-			ensureGrid(a, b, 8)
-			return not host.pathClear(a, b, radius, height, jump)
-		end
-		local function check()
-			flush()
-			for j = 3, #waypoints do
-				local now = isBlocked(j)
-				if now ~= (blocked[j] == true) then
-					blocked[j] = now or nil
-					if now then
-						path.Blocked:fire(j)
-					else
-						path.Unblocked:fire(j)
+			for _, d in world:GetDescendants() do
+				if d.ClassName == "PathfindingModifier" then
+					local holder, volumes = d.Parent, {}
+					if holder and holder:IsA("BasePart") then
+						volumes = { holder }
+					elseif holder and holder:IsA("Model") then
+						for _, v in holder:GetDescendants() do
+							if v:IsA("BasePart") then
+								table.insert(volumes, v)
+							end
+						end
+					end
+					for _, v in volumes do
+						local c = costOf(costs, d.Label)
+						if c then
+							table.insert(opts.regions, { cf = v.CFrame, size = v.Size, cost = c })
+						end
+						if d.Label ~= "" then
+							table.insert(labels, { v.CFrame, v.Size, d.Label })
+						end
+						if d.PassThrough then
+							for id, p in parts do
+								if p ~= v and inBox(v.CFrame, v.Size, p.Position) then
+									table.insert(opts.ignore, id)
+								end
+							end
+						end
+					end
+				elseif d.ClassName == "PathfindingLink" and d.Attachment0 and d.Attachment1 then
+					local c = costOf(costs, d.Label) or 1
+					if c < math.huge then
+						local a, b = d.Attachment0.WorldPosition, d.Attachment1.WorldPosition
+						table.insert(opts.links, { a = a, b = b, cost = c, label = d.Label })
+						if d.IsBidirectional then
+							table.insert(opts.links, { a = b, b = a, cost = c, label = d.Label })
+						end
 					end
 				end
 			end
+			return opts, labels
 		end
-		function path:ComputeAsync(a, b)
-			flush()
-			ensureGrid(a, b, 64)
-			stats.paths += 1
-			waypoints = host.path(a, b, radius, height, jump, o.WaypointSpacing or 4)
-			self.Status = if #waypoints > 0 then Enum.PathStatus.Success else Enum.PathStatus.NoPath
-			blocked = {}
-			if #waypoints > 0 then
-				stats.routes += 1
-				watched[path] = check
-				if path.Blocked:active() or path.Unblocked:active() then
+		method("PathfindingService", "CreatePath", function(_, o)
+			o = o or {}
+			-- Connecting a listener starts the checks.
+			local function event()
+				local s = signal()
+				local connect = s.Connect
+				function s:Connect(fn)
+					local c = connect(self, fn)
 					watch()
+					return c
 				end
-			else
-				watched[path] = nil
+				return s
 			end
-			for _, pt in waypoints do
-				pt.Action = if pt.jump then Enum.PathWaypointAction.Jump else Enum.PathWaypointAction.Walk
-				pt.Label = if pt.jump then "Jump" else ""
+			local costs = o.Costs
+			if costs ~= nil and type(costs) ~= "table" then
+				error(`Costs must be a table, got {typeof(costs)}`, 2)
 			end
-		end
-		function path:CheckOcclusionAsync(start)
-			if type(start) ~= "number" then
-				error(`Unable to cast {typeof(start)} to int`, 2)
+			local path = { Status = Enum.PathStatus.NoPath, Blocked = event(), Unblocked = event() }
+			local waypoints, blocked, open = {}, {}, {}
+			local radius, height, jump = o.AgentRadius or 2, o.AgentHeight or 5, o.AgentCanJump ~= false
+			local lift = Vector3.yAxis * (math.max(height, 2 * radius) / 2)
+			-- Waypoint j is blocked when the agent can no longer move to it from j - 1.
+			-- Waypoint 2 is the first stance, so the leg from the start position is not
+			-- checked, and neither is a link, which the game traverses itself.
+			local function isBlocked(j)
+				if waypoints[j].link then
+					return false
+				end
+				local a, b = waypoints[j - 1].Position - lift, waypoints[j].Position - lift
+				ensureGrid(a, b, 8)
+				return not host.pathClear(a, b, radius, height, jump, open)
 			end
-			start = math.floor(start)
-			if start < 0 or start > #waypoints then
-				error("Start index is out of range", 2)
-			end
-			env.task.wait()
-			flush()
-			for j = math.max(start, 3), #waypoints do
-				if isBlocked(j) then
-					return j
+			local function check()
+				flush()
+				for j = 3, #waypoints do
+					local now = isBlocked(j)
+					if now ~= (blocked[j] == true) then
+						blocked[j] = now or nil
+						if now then
+							path.Blocked:fire(j)
+						else
+							path.Unblocked:fire(j)
+						end
+					end
 				end
 			end
-			return -1
-		end
-		function path:GetWaypoints()
-			local list = {}
-			for i, pt in waypoints do
-				list[i] = env.PathWaypoint.new(pt.Position, pt.Action, pt.Label)
+			function path:ComputeAsync(a, b)
+				flush()
+				ensureGrid(a, b, 64)
+				stats.paths += 1
+				local opts, labels = pathOptions(costs)
+				open = opts.ignore
+				waypoints = host.path(a, b, radius, height, jump, o.WaypointSpacing or 4, opts)
+				self.Status = if #waypoints > 0 then Enum.PathStatus.Success else Enum.PathStatus.NoPath
+				blocked = {}
+				if #waypoints > 0 then
+					stats.routes += 1
+					watched[path] = check
+					if path.Blocked:active() or path.Unblocked:active() then
+						watch()
+					end
+				else
+					watched[path] = nil
+				end
+				for _, pt in waypoints do
+					if pt.link then
+						pt.Action, pt.Label = Enum.PathWaypointAction.Custom, opts.links[pt.link].label
+					elseif pt.jump then
+						pt.Action, pt.Label = Enum.PathWaypointAction.Jump, "Jump"
+					else
+						pt.Action, pt.Label = Enum.PathWaypointAction.Walk, ""
+						local feet = pt.Position - lift + Vector3.yAxis * 0.1
+						for _, region in labels do
+							if inBox(region[1], region[2] + Vector3.one * 0.4, feet) then
+								pt.Label = region[3]
+							end
+						end
+					end
+				end
 			end
-			return list
-		end
-		return path
-	end)
-	-- FindPathAsync computes a path for a regular-sized character: CreatePath's defaults.
-	method("PathfindingService", "FindPathAsync", function(service, start, finish)
-		for _, v in { start, finish } do
-			if typeof(v) ~= "Vector3" then
-				error(`Unable to cast {typeof(v)} to Vector3`, 2)
+			function path:CheckOcclusionAsync(start)
+				if type(start) ~= "number" then
+					error(`Unable to cast {typeof(start)} to int`, 2)
+				end
+				start = math.floor(start)
+				if start < 0 or start > #waypoints then
+					error("Start index is out of range", 2)
+				end
+				env.task.wait()
+				flush()
+				for j = math.max(start, 3), #waypoints do
+					if isBlocked(j) then
+						return j
+					end
+				end
+				return -1
 			end
-		end
-		local path = service:CreatePath()
-		path:ComputeAsync(start, finish)
-		return path
-	end)
+			function path:GetWaypoints()
+				local list = {}
+				for i, pt in waypoints do
+					list[i] = env.PathWaypoint.new(pt.Position, pt.Action, pt.Label)
+				end
+				return list
+			end
+			return path
+		end)
+		-- FindPathAsync computes a path for a regular-sized character: CreatePath's defaults.
+		method("PathfindingService", "FindPathAsync", function(service, start, finish)
+			for _, v in { start, finish } do
+				if typeof(v) ~= "Vector3" then
+					error(`Unable to cast {typeof(v)} to Vector3`, 2)
+				end
+			end
+			local path = service:CreatePath()
+			path:ComputeAsync(start, finish)
+			return path
+		end)
+	end
 	local headless = env.headless
 	-- Local test transport only. A missing fixture must never contact the network.
 	-- headless.http(method, url, body, headers) returns a body string for a 200 OK, or a
