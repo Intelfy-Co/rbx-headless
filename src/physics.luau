@@ -5916,7 +5916,20 @@ return function(host, env, world, heartbeat, signal)
 	method("Humanoid", "GetStateEnabled", function(h, s)
 		return enabled(h, s)
 	end)
+	-- A ForceField protects a Humanoid from TakeDamage when it shares the Humanoid's
+	-- parent, is in its RootPart, or is in an ancestor other than the Workspace.
 	method("Humanoid", "TakeDamage", function(h, n)
+		local root = h.RootPart
+		if root and root:FindFirstChildOfClass("ForceField") then
+			return
+		end
+		local node = h.Parent
+		while node and node ~= world and node ~= game do
+			if node:FindFirstChildOfClass("ForceField") then
+				return
+			end
+			node = node.Parent
+		end
 		h.Health = math.max(0, h.Health - n)
 	end)
 	-- Applying a description loads its assets from headless.assets, keyed by asset ID:
@@ -8250,6 +8263,16 @@ return function(host, env, world, heartbeat, signal)
 		model.Parent = world
 		local spawn = host.pickSpawn(player)
 		model:PivotTo(if spawn then spawn.CFrame * CFrame.new(0, spawn.Size.Y / 2 + 3, 0) else CFrame.new(0, 5, 0))
+		-- A spawn gives the character a ForceField for its Duration.
+		if spawn and spawn.Duration > 0 then
+			local field = Instance.new("ForceField")
+			field.Parent = model
+			env.task.delay(spawn.Duration, function()
+				if field.Parent == model then
+					field:Destroy()
+				end
+			end)
+		end
 		player.Character = model
 		player.CharacterAdded:fire(model)
 		appeared[player] = model

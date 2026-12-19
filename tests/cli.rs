@@ -671,6 +671,63 @@ fn characters_spawn_on_their_teams_spawn_locations() {
 }
 
 #[test]
+fn spawns_give_force_fields_that_stop_take_damage() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(100, 2, 100), Vector3.new(0, -1, 0), workspace
+        local spawn = Instance.new("SpawnLocation")
+        spawn.Anchored, spawn.Size, spawn.Position, spawn.Parent = true, Vector3.new(6, 1, 6), Vector3.new(0, 0.5, 0), workspace
+        assert(spawn.Duration == 10)
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local c, h = p.Character, p.Character.Humanoid
+        local field = c:FindFirstChildOfClass("ForceField")
+        assert(field)
+        -- TakeDamage leaves a protected humanoid alone, healing included; Health writes still apply.
+        h:TakeDamage(30)
+        h:TakeDamage(-5)
+        assert(h.Health == 100)
+        h.Health = 90
+        assert(h.Health == 90)
+        task.wait(9.9)
+        assert(field.Parent == c)
+        task.wait(0.2)
+        assert(field.Parent == nil and not c:FindFirstChildOfClass("ForceField"))
+        h:TakeDamage(30)
+        assert(h.Health == 60)
+        -- A ForceField in the RootPart or a containing model protects; one in the Workspace does not.
+        local other = Instance.new("ForceField")
+        other.Parent = h.RootPart
+        h:TakeDamage(10)
+        assert(h.Health == 60)
+        other.Parent = workspace
+        h:TakeDamage(10)
+        assert(h.Health == 50)
+        local outer = Instance.new("Model")
+        outer.Parent = workspace
+        c.Parent = outer
+        other.Parent = outer
+        h:TakeDamage(10)
+        assert(h.Health == 50)
+        -- A Duration of 0 gives no ForceField.
+        spawn.Duration = 0
+        p:LoadCharacter()
+        assert(not p.Character:FindFirstChildOfClass("ForceField"))
+        p.Character.Humanoid:TakeDamage(25)
+        assert(p.Character.Humanoid.Health == 75)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn kicked_players_leave_and_the_message_is_recorded() {
     run(
         &[
