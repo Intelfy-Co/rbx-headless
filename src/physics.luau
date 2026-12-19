@@ -2635,7 +2635,7 @@ return function(host, env, world, heartbeat, signal)
 	local RIGID = { Weld = true, Snap = true, ManualWeld = true, Motor = true, Motor6D = true, WeldConstraint = true }
 	-- Enabled kinematic AnimationConstraints join parts as Motor6Ds do, except in a
 	-- dead humanoid's model, where they stop holding and leave the ball sockets to it.
-	-- Non-kinematic ones apply no force.
+	-- Non-kinematic ones drive bodies with forces instead (see the dynamics below).
 	function host.rigidJoint(o)
 		if o.ClassName == "AnimationConstraint" then
 			if not (o.Enabled and o.IsKinematic) then
@@ -4345,6 +4345,39 @@ return function(host, env, world, heartbeat, signal)
 		}
 		local joints, rejoining = {}, true
 		local reels = {}
+		-- A non-kinematic AnimationConstraint drives Attachment1 toward Attachment0's
+		-- frame times Transform with a spring on each axis: Strength is the natural
+		-- frequency over 60 Hz and Damping the damping ratio, so each axis accelerates
+		-- by w^2 times its error and 2 * Damping * w times its speed, w being 2 pi times
+		-- 60 Hz times Strength, on the effective mass of the parts it joins. A Strength
+		-- of 0 applies nothing. MaxForce and MaxTorque cap each axis of
+		-- Attachment0's frame. In a dead humanoid's model it stops, as kinematic ones do.
+		local function animationSpec(c)
+			local motors = {}
+			for axis = 0, 5 do
+				local linear = axis < 3
+				local strength = if linear then c.LinearStrength else c.AngularStrength
+				if strength > 0 then
+					local w = 2 * math.pi * 60 * strength
+					local zeta = math.max(if linear then c.LinearDamping else c.AngularDamping, 0)
+					table.insert(motors, {
+						axis = axis,
+						stiffness = w * w,
+						damping = 2 * zeta * w,
+						max = math.min(math.max(if linear then c.MaxForce else c.MaxTorque, 0), 3e38),
+					})
+				end
+			end
+			return { locked = 0, motors = motors }
+		end
+		local function driving(c)
+			if c.ClassName ~= "AnimationConstraint" or c.IsKinematic or not host.constraintActive(c) then
+				return false
+			end
+			local model = c:FindFirstAncestorWhichIsA("Model")
+			local h = model and model:FindFirstChildOfClass("Humanoid")
+			return not (h and h.Health <= 0)
+		end
 		local function anchorOf(part)
 			local body = bodyOf[part]
 			if body then
@@ -4583,6 +4616,16 @@ return function(host, env, world, heartbeat, signal)
 			end
 			for _, c in world:GetDescendants() do
 				local kind = KINDS[c.ClassName]
+				if driving(c) then
+					local a, b = c.Attachment0, c.Attachment1
+					local ka, fa = anchorOf(host.attachmentPart(a))
+					local kb, fb = anchorOf(host.attachmentPart(b))
+					if ka and kb and ka ~= kb then
+						local key, frame = newKey(), fa:ToObjectSpace(a.WorldCFrame)
+						D.joint(key, ka, frame * c.Transform, kb, fb:ToObjectSpace(b.WorldCFrame), "generic", animationSpec(c))
+						table.insert(joints, { key = key, c = c, kind = "animation", frame = frame })
+					end
+				end
 				if kind and host.constraintActive(c) then
 					local a, b = c.Attachment0, c.Attachment1
 					local ka, fa = anchorOf(host.attachmentPart(a))
@@ -4640,6 +4683,10 @@ return function(host, env, world, heartbeat, signal)
 					continue
 				elseif j.kind == "cylindrical" then
 					host.driveCylinder(j)
+					continue
+				elseif j.kind == "animation" then
+					-- The target follows Transform, which animators write each frame.
+					D.frame(j.key, j.frame * c.Transform)
 					continue
 				elseif j.kind == "line" then
 					local f, at0, at1 = host.lineForce(c)
@@ -4845,6 +4892,7 @@ return function(host, env, world, heartbeat, signal)
 				or o.ClassName == "Attachment"
 				or o.ClassName == "NoCollisionConstraint"
 				or o.ClassName == "LineForce"
+				or (o.ClassName == "AnimationConstraint" and key ~= "Transform")
 			then
 				rejoining = true
 				if engaged then
