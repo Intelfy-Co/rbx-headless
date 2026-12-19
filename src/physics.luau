@@ -6696,8 +6696,14 @@ return function(host, env, world, heartbeat, signal)
 		if k == "FloorMaterial" and rigs[o] then
 			return rigs[o].floor
 		end
-		if k == "RootPart" and rigs[o] then
-			return rigs[o].root
+		-- RootPart is the character's HumanoidRootPart, on every copy of it.
+		if k == "RootPart" and o.ClassName == "Humanoid" then
+			if rigs[o] then
+				return rigs[o].root
+			end
+			local model = o.Parent
+			local root = model and model:FindFirstChild("HumanoidRootPart")
+			return if root and root:IsA("BasePart") then root else nil
 		end
 	end
 	writeExtra = function(o, k, v)

@@ -192,6 +192,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 148. [x] **Per-key data store throughput.** Each key's reads and writes count against Roblox's 25 MB and 4 MB a minute, rounded up to the kilobyte per request, failing with KeyThrottled past them.
 149. [ ] **Shorelines.** Terrain cells hold water alongside a solid, as Roblox's shorelines do, so FillBlock and WriteVoxels water does not replace the solid it shares a cell with.
 150. [x] **Player mouse.** Mouse `Hit`, `Target`, `TargetFilter`, `TargetSurface`, `Origin`, `UnitRay`, `X`, `Y`, `ViewSizeX`, `ViewSizeY` and `Icon`, from the synthetic mouse and the camera, and its `Button1Down`, `Button1Up`, `Button2Down`, `Button2Up`, `Move`, `WheelForward`, `WheelBackward` and `Idle` events. Tools aim with `mouse.Hit` every frame, and reading it raised an error.
+151. [x] **Humanoid root part on clients.** `Humanoid.RootPart` on a client's copy of a character, and on a humanoid the character controller has not moved yet. Client camera and movement code reads it each frame, and it was nil.
 
 ## Keeping it current
 

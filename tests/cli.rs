@@ -9509,6 +9509,39 @@ fn character_accessories_limbs_moves_and_touches() {
 }
 
 #[test]
+fn humanoid_root_part_is_the_humanoid_root_part_on_every_copy() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local c = p.Character
+        assert(c.Humanoid.RootPart == c.HumanoidRootPart)
+        task.wait()
+        -- A client's copy points at its own HumanoidRootPart.
+        assert(headless.client(p, [[
+            local c = game.Players.LocalPlayer.Character
+            return c.Humanoid.RootPart == c.HumanoidRootPart
+        ]]))
+        -- So does a humanoid in a model nothing has moved yet, and one without the part has none.
+        local npc = Instance.new("Model")
+        local h = Instance.new("Humanoid")
+        h.Parent = npc
+        assert(h.RootPart == nil)
+        local root = Instance.new("Part")
+        root.Name, root.Parent = "HumanoidRootPart", npc
+        assert(h.RootPart == root)
+        root:Destroy()
+        assert(h.RootPart == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn characters_load_with_avatars_descriptions_and_avatar_rules() {
     run(
         &[
