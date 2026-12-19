@@ -379,6 +379,76 @@ fn humanoid_control_properties() {
     );
 }
 #[test]
+fn humanoids_swim_in_terrain_water() {
+    test(
+        r#"
+ local V=Vector3.new
+ local S=Enum.HumanoidStateType
+ local function part(at,size)
+  local q=Instance.new("Part") q.Anchored=true q.Size=size q.Position=at q.Parent=workspace
+  return q
+ end
+ -- Land to x=20, then a pool 20 studs deep with a floor under it.
+ part(V(-40,-10,0),V(120,20,400))
+ part(V(60,-20.5,0),V(80,1,400))
+ workspace.Terrain:FillBlock(CFrame.new(60,-10,0),V(80,20,400),Enum.Material.Water)
+ local p=game.Players:GetPlayers()[1]
+ p:LoadCharacter()
+ local h=p.Character.Humanoid
+ local root=p.Character.HumanoidRootPart
+ root.CFrame=CFrame.new(10,3,0)
+ task.wait(0.3)
+ assert(h:GetState()==S.Running)
+ local speeds,states={},{}
+ h.Swimming:Connect(function(s) table.insert(speeds,s) end)
+ h.StateChanged:Connect(function(_,s) table.insert(states,s) end)
+ local ran=0
+ h.Running:Connect(function() ran+=1 end)
+
+ -- Walking off the edge falls into the water and swims at 87.5% of WalkSpeed.
+ h:Move(V(1,0,0))
+ task.wait(2)
+ assert(h:GetState()==S.Swimming and table.find(states,S.Swimming), tostring(h:GetState()))
+ assert(math.abs(root.AssemblyLinearVelocity.X-14)<0.01 and root.Position.X>25, tostring(root.AssemblyLinearVelocity))
+ assert(math.abs(speeds[#speeds]-14)<0.2, tostring(speeds[#speeds]))
+ ran=0
+ -- With no input it floats up to the surface and stays there.
+ h:Move(V(0,0,0))
+ task.wait(15)
+ assert(h:GetState()==S.Swimming and math.abs(root.Position.Y)<0.2 and root.AssemblyLinearVelocity.Magnitude<0.01, tostring(root.Position))
+ assert(speeds[#speeds]<0.1 and ran==0)
+ -- A held jump swims up toward the swim speed, faster than floating.
+ root.CFrame=CFrame.new(50,-15,0)
+ task.wait(0.5)
+ local y=root.Position.Y
+ for _=1,15 do h.Jump=true task.wait() end
+ assert(root.Position.Y-y>2 and root.Position.Y-y<3.5 and h:GetState()==S.Swimming, tostring(root.Position.Y-y))
+ -- At the surface a jump leaps out, here onto the shore.
+ root.CFrame=CFrame.new(22,0,0)
+ task.wait(0.2)
+ local jumped=false
+ h.Jumping:Connect(function() jumped=true end)
+ h:Move(V(-1,0,0))
+ h.Jump=true
+ task.wait(1.5)
+ h:Move(V(0,0,0))
+ task.wait(0.3)
+ assert(jumped and h:GetState()==S.Running and math.abs(root.Position.Y-3)<0.1 and root.Position.X<20, tostring(root.Position))
+
+ -- ChangeState(Swimming) out of the water gets up instead, as Roblox documents.
+ h:ChangeState(S.Swimming)
+ assert(h:GetState()==S.GettingUp)
+ task.wait(1)
+ -- Disabled, Swimming never starts and the humanoid sinks to the bottom.
+ h:SetStateEnabled(S.Swimming,false)
+ root.CFrame=CFrame.new(50,-5,0)
+ task.wait(3)
+ assert(h:GetState()==S.Running and math.abs(root.Position.Y+17)<0.1, tostring(root.Position))
+"#,
+    );
+}
+
+#[test]
 fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
     test(
         r#"

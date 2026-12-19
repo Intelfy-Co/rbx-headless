@@ -451,6 +451,9 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		host.limit("terrainPrimitive")
+		if mat == Enum.Material.Water then
+			host.hasWater = true
+		end
 		nextId += 1
 		local id = nextId
 		terrainParts[id] = mat
@@ -460,6 +463,19 @@ return function(host, env, world, heartbeat, signal)
 		host.upsert(id, cf, size, kind, mat ~= Enum.Material.Water)
 		stats.parts += 1
 		return id
+	end
+	-- Whether a point lies in terrain water: a Water Fill primitive or water cells
+	-- whose shapes the grid has built around it.
+	function host.inWater(at)
+		if not host.hasWater then
+			return false
+		end
+		for _, id in host.overlap(CFrame.new(at), Vector3.one * 0.02, "Block") do
+			if terrainParts[id] == Enum.Material.Water then
+				return true
+			end
+		end
+		return false
 	end
 	local clearGrid, ensureGrid = host.voxels(host, world, terrainShape, function(id)
 		if terrainParts[id] then
@@ -4114,8 +4130,11 @@ return function(host, env, world, heartbeat, signal)
 		-- sideways at the same speed; with no input the humanoid hangs still. A jump
 		-- leaves the surface, and so does reaching the ground while not climbing up.
 		local climbing = r.state == S.Climbing
+		-- A humanoid whose root is in terrain water swims, as Roblox documents.
+		ensureGrid(p, p, 4 * scale)
+		local swim = not standing and enabled(h, S.Swimming) and host.inWater(p)
 		local hold
-		if not standing and enabled(h, S.Climbing) then
+		if not swim and not standing and enabled(h, S.Climbing) then
 			local toward = if climbing and r.ladder
 				then -r.ladder
 				elseif (r.dir * flat).Magnitude > 0.01 then (r.dir * flat).Unit
@@ -4129,7 +4148,51 @@ return function(host, env, world, heartbeat, signal)
 			hold = nil
 		end
 		local q, speed, floor
-		if hold then
+		-- With UseJumpPower false a humanoid jumps to JumpHeight, as Roblox documents:
+		-- at the speed whose peak, in this controller's steps of dt, is that high.
+		local function takeoff()
+			local g = world.Gravity * dt
+			return if m.UseJumpPower
+				then m.JumpPower
+				else (g + math.sqrt(g * g + 8 * world.Gravity * math.max(m.JumpHeight, 0))) / 2
+		end
+		if swim then
+			-- Swimming moves at 87.5% of WalkSpeed, as Roblox documents. A held jump
+			-- swims up at that speed, and otherwise the humanoid floats up at 2 studs a
+			-- second; neither lifts its root out of the water, but a jump at the surface
+			-- leaps out. Roblox does not document how swimmers rise or float.
+			local swimming = r.state == S.Swimming
+			if not swimming then
+				state(h, S.Swimming)
+			end
+			local pace = 0.875 * m.WalkSpeed
+			local lateral = (v * flat):Lerp(r.dir * pace, math.min(1, dt * 12))
+			if lateral.Magnitude < 0.01 and r.dir == zero then
+				lateral = zero
+			end
+			local rise = if h.Jump then pace else 2
+			local y = v.Y + (rise - v.Y) * math.min(1, dt * 12)
+			if y > 0 and not host.inWater(p + up * (y * dt)) then
+				if h.Jump and enabled(h, S.Jumping) then
+					y = takeoff()
+					h.Jumping:fire(true)
+				else
+					y = 0
+				end
+			end
+			h.Jump = false
+			ensureGrid(p, p + (lateral + up * y) * dt, 4 * scale)
+			q, speed, floor = host.step(p, lateral + up * y, dt, scale, walkable)
+			r.push, r.floorPart = lateral, nil
+			stats.steps += 1
+			vel[root] = speed
+			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
+			local moved = speed.Magnitude
+			if not swimming or math.abs(moved - (r.swim or 0)) > 0.1 then
+				send(h, "Swimming", moved)
+				r.swim = moved
+			end
+		elseif hold then
 			r.ladder = hold
 			if not climbing then
 				state(h, S.Climbing)
@@ -4166,12 +4229,7 @@ return function(host, env, world, heartbeat, signal)
 				and (climbing or r.floor ~= Enum.Material.Air)
 				and enabled(h, Enum.HumanoidStateType.Jumping)
 			then
-				-- With UseJumpPower false it jumps to JumpHeight, as Roblox documents: at
-				-- the speed whose peak, in this controller's steps of dt, is that high.
-				local g = world.Gravity * dt
-				y = if m.UseJumpPower
-					then m.JumpPower
-					else (g + math.sqrt(g * g + 8 * world.Gravity * math.max(m.JumpHeight, 0))) / 2
+				y = takeoff()
 				h.Jumping:fire(true)
 			end
 			h.Jump = false
@@ -4189,7 +4247,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		local speedXZ = (speed * flat).Magnitude
-		if r.state ~= S.Climbing and math.abs(speedXZ - r.speed) > 0.1 then
+		if r.state ~= S.Climbing and r.state ~= S.Swimming and math.abs(speedXZ - r.speed) > 0.1 then
 			h.Running:fire(speedXZ)
 			r.speed = speedXZ
 		end
@@ -5904,6 +5962,12 @@ return function(host, env, world, heartbeat, signal)
 		elseif s == Enum.HumanoidStateType.Dead and rigs[target] then
 			-- Changing to Dead kills the humanoid.
 			target.Health = 0
+		elseif s == Enum.HumanoidStateType.Swimming then
+			-- Out of the water, Swimming becomes GettingUp, as Roblox documents.
+			local root = target.Parent and target.Parent:FindFirstChild("HumanoidRootPart")
+			if not (root and isPart(root) and host.inWater(root.Position)) then
+				s = Enum.HumanoidStateType.GettingUp
+			end
 		end
 		state(target, s)
 	end)
