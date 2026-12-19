@@ -680,7 +680,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- across and 0.385 down. The wheel zooms 1 stud a notch and I and O 0.1 a frame,
 	-- scaled up with the distance, and ButtonR3 steps through 20, 10 and 0 studs.
 	-- First person locks the cursor at the center and sets RotationType to
-	-- CameraRelative. There is no occlusion.
+	-- CameraRelative.
 	function host.followCamera(c)
 		local INITIAL, LIMIT = CFrame.fromOrientation(math.rad(-15), 0, 0), math.rad(80)
 		local KEY_SPEED, STICK_SPEED = math.rad(120), Vector2.new(1, 0.77) * math.rad(4) * 60
@@ -739,6 +739,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		-- The zoom distance, clamped as SetCameraToSubjectDistance clamps it.
 		local function setDistance(distance)
 			local p = player()
+			state.zoomDelta = math.sign(distance - (state.zoom or distance))
 			if p.CameraMode == Enum.CameraMode.LockFirstPerson then
 				state.zoom = 0.5
 			else
@@ -916,6 +917,287 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			spring.x, spring.v = x, v
 			return x
 		end
+		-- Poppercam, Roblox's Zoom occlusion. Rays from the four corners of a near plane
+		-- at the subject, cast back toward the camera, find how far away it can be. A
+		-- part the camera would sit inside limits the distance at once. One that only
+		-- hides the subject limits it when the camera has just passed through it, or
+		-- when it also hides points 0.2 to 0.4 studs around the subject and stays in the
+		-- way along the subject's motion over the next 1.25 seconds. Characters, parts
+		-- that cannot collide, TrussParts, the subject's own assembly and parts with a
+		-- total transparency of 0.25 or more never limit it.
+		local workspace = world:GetService("Workspace")
+		local excludeParams, includeParams = shared.RaycastParams.new(), shared.RaycastParams.new()
+		excludeParams.FilterType, excludeParams.IgnoreWater = Enum.RaycastFilterType.Exclude, true
+		excludeParams.RespectCanCollide = true
+		includeParams.FilterType, includeParams.IgnoreWater = Enum.RaycastFilterType.Include, true
+		local OFFSETS = {
+			Vector2.new(0.4, 0),
+			Vector2.new(-0.4, 0),
+			Vector2.new(0, -0.4),
+			Vector2.new(0, 0.4),
+			Vector2.new(0, 0.2),
+		}
+		local excluded, subjectRoot = {}, nil
+		local function transparency(part)
+			return 1 - (1 - part.Transparency) * (1 - part.LocalTransparencyModifier)
+		end
+		local function occludes(part)
+			return transparency(part) < 0.25
+				and part.CanCollide
+				and subjectRoot ~= (part:GetRootPart() or part)
+				and not part:IsA("TrussPart")
+		end
+		local function collide(origin, dir)
+			excludeParams.FilterDescendantsInstances = excluded
+			local hit = workspace:Raycast(origin, dir, excludeParams)
+			return if hit then hit.Position else origin + dir
+		end
+		-- The nearest limits along one ray: soft where a part hides the subject, hard
+		-- where the camera would be inside one. 64 parts at most are pierced.
+		local function queryPoint(cam, origin, dir, dist, lastPos)
+			local near = cam.NearPlaneZ
+			dist += near
+			local target = origin + dir * dist
+			local soft, hard = math.huge, math.huge
+			local from, pierced = origin, 0
+			excludeParams.FilterDescendantsInstances = excluded
+			repeat
+				local entry = workspace:Raycast(from, target - from, excludeParams)
+				if not entry then
+					break
+				end
+				pierced += 1
+				local limit = (entry.Position - origin).Magnitude
+				if pierced >= 64 then
+					hard = limit
+				elseif occludes(entry.Instance) then
+					includeParams.FilterDescendantsInstances = { entry.Instance }
+					if workspace:Raycast(target, entry.Position - target, includeParams) then
+						local passed = lastPos
+							and (
+								workspace:Raycast(lastPos, target - lastPos, includeParams)
+								or workspace:Raycast(target, lastPos - target, includeParams)
+							)
+						if passed then
+							hard = limit
+						elseif dist < soft then
+							soft = limit
+						end
+					else
+						hard = limit
+					end
+				end
+				excludeParams:AddToFilter(entry.Instance)
+				from = entry.Position - dir * 1e-3
+			until hard < math.huge
+			return soft - near, hard - near
+		end
+		local function queryViewport(cam, focus, dist)
+			local view = cam.ViewportSize
+			local projY = 2 * math.tan(math.rad(cam.FieldOfView) / 2)
+			local projX = view.X / view.Y * projY
+			local soft, hard = math.huge, math.huge
+			for x = 0, 1 do
+				for y = 0, 1 do
+					local corner = focus.RightVector * ((x - 0.5) * projX) + focus.UpVector * ((y - 0.5) * projY)
+					local origin = focus.Position + cam.NearPlaneZ * corner
+					local last = cam:ViewportPointToRay(view.X * x, view.Y * y).Origin
+					local s, h = queryPoint(cam, origin, -focus.LookVector, dist, last)
+					soft, hard = math.min(soft, s), math.min(hard, h)
+				end
+			end
+			return soft, hard
+		end
+		local function promoted(cam, focus, dist, motion)
+			local p, back = focus.Position, -focus.LookVector
+			local reach = (collide(p, motion.velocity * 1.25) - p).Magnitude
+			for t = 0, math.min(1.25, motion.spin.Magnitude + reach / motion.velocity.Magnitude), 0.0625 do
+				local ahead = motion.at(t)
+				if queryPoint(cam, ahead.Position, -ahead.LookVector, dist) >= dist then
+					return false
+				end
+			end
+			for _, offset in OFFSETS do
+				local from = collide(p, focus.RightVector * offset.X + focus.UpVector * offset.Y)
+				if queryPoint(cam, from, (p + back * dist - from).Unit, dist) == math.huge then
+					return false
+				end
+			end
+			return true
+		end
+		local function popper(cam, focus, dist, motion)
+			local subject = cam.CameraSubject
+			local part = if typeof(subject) ~= "Instance"
+				then nil
+				elseif subject:IsA("Humanoid") then subject.RootPart
+				elseif subject:IsA("BasePart") then subject
+				else nil
+			subjectRoot = part and (part:GetRootPart() or part)
+			table.clear(excluded)
+			for _, other in world:GetService("Players"):GetPlayers() do
+				if other.Character then
+					table.insert(excluded, other.Character)
+				end
+			end
+			local soft, hard = queryViewport(cam, focus, dist)
+			local limit = math.min(dist, hard)
+			if soft < limit and promoted(cam, focus, dist, motion) then
+				limit = soft
+			end
+			subjectRoot = nil
+			return limit
+		end
+		-- The focus's velocity and spin since the last frame, to extrapolate it.
+		local function motionOf(dt, focus)
+			local last = state.lastFocus or focus
+			state.lastFocus = focus
+			local rotation = focus.Rotation
+			local velocity = (focus.Position - last.Position) / dt
+			local axis, angle = (rotation * last.Rotation:Inverse()):ToAxisAngle()
+			local spin = axis * angle / dt
+			return {
+				velocity = velocity,
+				spin = spin,
+				at = function(t)
+					local turn = spin * t
+					local turned = if turn.Magnitude > 1e-5 then CFrame.fromAxisAngle(turn, turn.Magnitude) else CFrame.identity
+					return turned * rotation + (velocity * t + focus.Position)
+				end,
+			}
+		end
+		local function stepTarget(z, dz, least, most)
+			z = math.clamp(z + dz * (1 + z * 0.0375), least, most)
+			if z < 1 then
+				z = if dz <= 0 then least else 1
+			end
+			return z
+		end
+		-- Invisicam, Roblox's other occlusion mode, in its default SMART_CIRCLE behavior:
+		-- parts between the camera and the local character's torso, head and a 2.5-stud
+		-- circle around the torso fade through LocalTransparencyModifier, with their
+		-- Decals and Textures, so that a stack of them in front of the head and torso
+		-- adds up to a transparency of 0.75, and to 0.5 elsewhere. Parts already that
+		-- transparent are left alone, and each gets back its own modifier once it is
+		-- out of the way. The camera does not move.
+		local faded = {}
+		local function unfade()
+			for obj, original in faded do
+				obj.LocalTransparencyModifier = original
+			end
+			table.clear(faded)
+		end
+		local function crossing(p0, v0, p1, v1)
+			local v2 = v0:Cross(v1)
+			local function det(a, b, c, d, e, f, g, h, i)
+				return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+			end
+			local denom = det(v0.X, -v1.X, v2.X, v0.Y, -v1.Y, v2.Y, v0.Z, -v1.Z, v2.Z)
+			if denom == 0 then
+				return Vector3.zero
+			end
+			local d = p1 - p0
+			local t0 = det(d.X, -v1.X, v2.X, d.Y, -v1.Y, v2.Y, d.Z, -v1.Z, v2.Z) / denom
+			local t1 = det(v0.X, d.X, v2.X, v0.Y, d.Y, v2.Y, v0.Z, d.Z, v2.Z) / denom
+			local s0, s1 = p0 + t0 * v0, p1 + t1 * v1
+			return if (s1 - s0).Magnitude < 0.25 then s0 + 0.5 * (s1 - s0) else Vector3.zero
+		end
+		local function fade(cam, char)
+			local humanoid = char:FindFirstChildOfClass("Humanoid")
+			local root = humanoid and humanoid.RootPart or char:FindFirstChild("HumanoidRootPart")
+			local torso = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso") or root
+			if not root or not torso then
+				return
+			end
+			local head = char:FindFirstChild("Head")
+			local up, right, center = torso.CFrame.UpVector.Unit, torso.CFrame.RightVector.Unit, torso.CFrame.Position
+			local points = { center, center + up, center - up, center + right, center - right }
+			if head then
+				table.insert(points, head.CFrame.Position)
+			end
+			local eye, orientation = cam.CFrame.Position, cam.CFrame.Rotation
+			local middle = Vector3.new(0, 0.5, 0) + torso.Position
+			excludeParams.FilterDescendantsInstances = { char }
+			local function cast(from, to)
+				return workspace:Raycast(from, to - from, excludeParams)
+			end
+			for i = 1, 24 do
+				local angle = 2 * math.pi / 24 * i - 0.5 * math.pi
+				local circle = middle + orientation * (2.5 * Vector3.new(math.cos(angle), math.sin(angle), 0))
+				local toCircle = circle - eye
+				local point = circle
+				local hit = cast(middle, circle)
+				if hit then
+					local off = hit.Position + 0.1 * hit.Normal.Unit
+					local out = off - middle
+					local along = out:Cross(toCircle).Unit:Cross(hit.Normal).Unit
+					if out.Unit:Dot(-along) < out.Unit:Dot((off - eye).Unit) then
+						point = crossing(off, along, circle, toCircle)
+						if point.Magnitude > 0 then
+							local again = cast(off, point)
+							if again then
+								point = again.Position + 0.1 * again.Normal.Unit
+							end
+						else
+							point = off
+						end
+					else
+						point = off
+					end
+					local back = cast(middle, point)
+					if back then
+						point = back.Position - 0.1 * (point - middle).Unit
+					end
+				end
+				table.insert(points, point)
+			end
+			local ignore = { char }
+			local core, count = {}, 0
+			for _, part in cam:GetPartsObscuringTarget({ if head then head.CFrame.Position else points[1], center }, ignore) do
+				count += 1
+				core[part] = true
+				for _, child in part:GetChildren() do
+					if child:IsA("Decal") or child:IsA("Texture") then
+						count += 1
+						break
+					end
+				end
+			end
+			local coreTarget, otherTarget = 0.75, 0.75
+			if count > 0 then
+				coreTarget = (0.5 * 0.75 + 0.5 * 0.75 / count) ^ (1 / count)
+				otherTarget = (0.5 * 0.5 + 0.5 * 0.5 / count) ^ (1 / count)
+			end
+			local now, targets = {}, {}
+			local function add(obj)
+				now[obj] = true
+				if faded[obj] == nil then
+					faded[obj] = obj.LocalTransparencyModifier
+				end
+			end
+			for _, part in cam:GetPartsObscuringTarget(points, ignore) do
+				local target = if core[part] then coreTarget else otherTarget
+				targets[part] = target
+				if part.Transparency < target then
+					add(part)
+				end
+				for _, child in part:GetChildren() do
+					if (child:IsA("Decal") or child:IsA("Texture")) and child.Transparency < target then
+						targets[child] = target
+						add(child)
+					end
+				end
+			end
+			for obj, original in faded do
+				if now[obj] then
+					obj.LocalTransparencyModifier = if obj.Transparency < 1
+						then (targets[obj] - obj.Transparency) / (1 - obj.Transparency)
+						else 0
+				else
+					obj.LocalTransparencyModifier = original
+					faded[obj] = nil
+				end
+			end
+		end
 		world:GetService("RunService"):BindToRenderStep("cameraRenderUpdate", Enum.RenderPriority.Camera.Value, function(dt)
 			local cam = world:GetService("Workspace").CurrentCamera
 			local p = player()
@@ -931,7 +1213,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if not spring.x then
 				spring.x = math.clamp(12.5, 0.5, math.max(0.5, p.CameraMaxZoomDistance))
 			end
-			setDistance(state.zoom or 12.5)
+			-- The zoom limits and CameraMode clamp the distance again when they change.
+			local limits = `{p.CameraMinZoomDistance} {p.CameraMaxZoomDistance} {p.CameraMode}`
+			if limits ~= state.limits then
+				state.limits = limits
+				setDistance(state.zoom or 12.5)
+			end
 			updateMouse()
 			if cam.CameraType ~= Enum.CameraType.Custom then
 				state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
@@ -953,13 +1240,32 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			state.last = at
 			look = turned(look, turn)
-			local zoom = state.zoom
-			spring.goal = zoom
-			if p.DevCameraOcclusionMode == Enum.DevCameraOcclusionMode.Zoom then
-				zoom = ease(dt, p.CameraMaxZoomDistance)
+			spring.goal = state.zoom
+			local mode = p.DevCameraOcclusionMode
+			if mode ~= state.occlusion then
+				if state.occlusion == Enum.DevCameraOcclusionMode.Invisicam then
+					unfade()
+				end
+				state.occlusion, state.lastFocus = mode, nil
+			end
+			local cf = CFrame.lookAlong(at - look * state.zoom, look)
+			if mode == Enum.DevCameraOcclusionMode.Zoom then
+				local rotated = CFrame.lookAlong(at, look)
+				local motion = motionOf(dt, rotated)
+				local popped = math.huge
+				if spring.goal > 1 then
+					local most = math.max(
+						spring.x,
+						stepTarget(spring.goal, state.zoomDelta or 0, p.CameraMinZoomDistance, p.CameraMaxZoomDistance)
+					)
+					popped = popper(cam, rotated * CFrame.new(0, 0, 0.5), most - 0.5, motion) + 0.5
+				end
+				cf = rotated * CFrame.new(0, 0, ease(dt, math.min(p.CameraMaxZoomDistance, popped)))
+			elseif mode == Enum.DevCameraOcclusionMode.Invisicam and p.Character then
+				fade(cam, p.Character)
 			end
 			cam.Focus = CFrame.new(at)
-			cam.CFrame = CFrame.lookAlong(at - look * zoom, look)
+			cam.CFrame = cf
 		end)
 	end
 	-- Roblox's default keyboard controls, bound at the Input render priority while
