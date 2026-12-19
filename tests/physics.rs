@@ -380,6 +380,81 @@ fn loose_assemblies_fall_collide_and_come_to_rest() {
     );
 }
 #[test]
+fn characters_and_loose_bodies_push_each_other() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(at,size,density)
+  local q=Instance.new("Part") q.Size=size q.Position=at
+  if density then q.CustomPhysicalProperties=PhysicalProperties.new(density,0.3,0.5) end
+  q.Parent=workspace
+  return q
+ end
+ local floor=part(V(0,-0.5,0),V(400,1,400)) floor.Anchored=true
+ local p=game.Players:GetPlayers()[1]
+ p:LoadCharacter()
+ local h=p.Character.Humanoid
+ local root=p.Character.HumanoidRootPart
+ root.CFrame=CFrame.new(0,3,0)
+ task.wait(0.5)
+
+ -- Walking into a light crate pushes it along.
+ local crate=part(V(6,1,0),V(2,2,2))
+ task.wait(0.5)
+ h:Move(V(1,0,0))
+ task.wait(2)
+ assert(crate.Position.X>20 and root.Position.X>18 and root.Position.X<crate.Position.X, tostring(crate.Position).." "..tostring(root.Position))
+ -- A crate far heavier than the character stops it.
+ h:Move(V(0,0,0))
+ task.wait(1)
+ local heavy=part(root.Position+V(0,1,-8),V(6,6,6),100)
+ task.wait(0.5)
+ local start=heavy.Position
+ h:Move(V(0,0,-1))
+ task.wait(2)
+ assert((heavy.Position-start).Magnitude<0.5 and root.Position.Z>heavy.Position.Z+3.5, tostring(heavy.Position).." "..tostring(root.Position))
+
+ -- A heavy ball thrown at a standing character knocks it back and slows down.
+ h:Move(V(0,0,0))
+ root.CFrame=CFrame.new(0,3,60)
+ task.wait(1)
+ local ball=part(V(0,2,50),V(3,3,3),10) ball.Shape=Enum.PartType.Ball
+ task.wait()
+ ball.AssemblyLinearVelocity=V(0,0,60)
+ task.wait(0.15)
+ assert(root.AssemblyLinearVelocity.Z>20 and ball.AssemblyLinearVelocity.Z<55, tostring(root.AssemblyLinearVelocity).." "..tostring(ball.AssemblyLinearVelocity))
+ task.wait(1)
+ assert(root.Position.Z>65, tostring(root.Position))
+ -- A small, light part barely moves it, and bounces off.
+ ball:Destroy()
+ root.CFrame=CFrame.new(40,3,0)
+ task.wait(1)
+ local pebble=part(V(40,3,-3),V(1,1,1),0.1)
+ task.wait()
+ pebble.AssemblyLinearVelocity=V(0,0,30)
+ task.wait(0.1)
+ assert(pebble.AssemblyLinearVelocity.Z<0, tostring(pebble.AssemblyLinearVelocity))
+ task.wait(0.5)
+ assert(math.abs(root.Position.Z)<0.2, tostring(root.Position))
+
+ -- A character standing on one end of a seesaw weighs it down.
+ pebble:Destroy()
+ local pivot=part(V(80,3,0),V(1,1,1)) pivot.Anchored=true pivot.CanCollide=false
+ local plank=part(V(80,3,0),V(16,1,4))
+ local function axle(p)
+  local a=Instance.new("Attachment") a.Axis=V(0,0,1) a.SecondaryAxis=V(1,0,0) a.Parent=p
+  return a
+ end
+ local hinge=Instance.new("HingeConstraint") hinge.Attachment0=axle(pivot) hinge.Attachment1=axle(plank) hinge.Parent=plank
+ task.wait(1)
+ assert(math.abs(plank.Orientation.Z)<0.5, tostring(plank.Orientation))
+ root.CFrame=CFrame.new(86,6.5,0)
+ task.wait(1)
+ assert(plank.Orientation.Z<-10, tostring(plank.Orientation))
+ "#,
+    );
+}
+#[test]
 fn hinges_sliders_ropes_rods_and_springs_join_bodies() {
     test(
         r#"

@@ -3946,6 +3946,7 @@ return function(host, env, world, heartbeat, signal)
 			ensureGrid(p, p + (side + up * climb) * dt, 4 * scale)
 			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale)
 			speed = side + up * climb
+			r.push, r.floorPart = side, nil
 			stats.steps += 1
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
@@ -3971,6 +3972,7 @@ return function(host, env, world, heartbeat, signal)
 			h.Jump = false
 			ensureGrid(p, p + lateral * dt, 4 * scale)
 			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale)
+			r.push, r.floorPart = lateral, if floor ~= 0 then parts[floor] else nil
 			stats.steps += 1
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
@@ -4169,16 +4171,23 @@ return function(host, env, world, heartbeat, signal)
 	-- rest. Mass, friction and elasticity come from CurrentPhysicalProperties, friction
 	-- and elasticity averaging over a contact without their weights. Massless parts
 	-- add no mass unless every part is massless. Parts inside a model with a Humanoid
-	-- move with the character, which is a kinematic capsule: it pushes bodies, and
-	-- bodies block it but never push it. A dead humanoid's parts, and those of one in
-	-- the Physics state, are loose assemblies instead, by their joints and their own
-	-- CanCollide. Nothing runs until a loose assembly appears.
+	-- move with the character, which is a capsule of the character's mass. Each
+	-- frame the capsule starts at the character, moving at the velocity the
+	-- controller meant it to walk at, and touches only loose bodies: they push each
+	-- other by their masses, and the character's velocity becomes that velocity
+	-- with the contacts' change, which the controller then walks off. The capsule
+	-- neither falls nor turns and has no friction; a character standing on a body
+	-- weighs on it instead, and characters do not push each other. A dead
+	-- humanoid's parts, and those of one in the Physics state, are loose assemblies
+	-- instead, by their joints and their own CanCollide. Nothing runs until a loose
+	-- assembly appears.
 	-- Run as a function of its own, for the registers its locals need.
 	(function()
 		local D = host.dynamics
 		local engaged, topology = false, true
 		local bodies, bodyOf, byKey = {}, {}, {}
 		local statics, capsules, dirty = {}, {}, {}
+		local capsuleOf, sentOf, massOf = {}, {}, {}
 		local nextKey = 0
 		local FRAME = 1 / 60
 		-- Stepping runs while there is work: a regroup, an awake body, or bodies with
@@ -4937,25 +4946,42 @@ return function(host, env, world, heartbeat, signal)
 				if root and root.Parent and root:IsDescendantOf(world) and not host.loose(h) then
 					local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
 					local cf = CFrame.new(root.Position + up * (-0.35 * scale))
+					local sent = (r.push or vel[root] or zero) * flat
 					local k = capsules[h]
 					if not k then
 						k = newKey()
 						capsules[h] = k
+						capsuleOf[k] = h
 						table.insert(capsules, h)
 						local bit, mask = host.groupBits(root.CollisionGroup)
-						D.body(k, cf, "kinematic", {
+						local mass = 0
+						for _, part in h.Parent:GetDescendants() do
+							if isPart(part) and not part.Massless then
+								mass += part.Mass
+							end
+						end
+						D.body(k, cf, "character", {
 							{
 								id = ids[root],
 								cf = cf,
 								size = V(2.1, 5.3, 2.1) * scale,
 								kind = "Capsule",
+								friction = 0,
+								elasticity = root.CurrentPhysicalProperties.Elasticity,
 								collide = true,
 								group = bit,
 								mask = mask,
 							},
-						})
+						}, sent, nil, math.max(mass, root.Mass))
+						massOf[h] = math.max(mass, root.Mass)
 					else
-						D.kinematic(k, cf)
+						D.place(k, cf, sent)
+					end
+					sentOf[h] = sent
+					-- A character standing on a loose body weighs on it.
+					local under = r.floorPart and bodyOf[r.floorPart]
+					if under then
+						D.force(under.key, up * (-massOf[h] * world.Gravity), zero, root.Position)
 					end
 					seen[h] = true
 				end
@@ -4964,7 +4990,8 @@ return function(host, env, world, heartbeat, signal)
 				local h = capsules[i]
 				if not seen[h] then
 					D.remove(capsules[h])
-					capsules[h] = nil
+					capsuleOf[capsules[h]] = nil
+					capsules[h], sentOf[h], massOf[h] = nil, nil, nil
 					table.remove(capsules, i)
 				end
 			end
@@ -4975,6 +5002,16 @@ return function(host, env, world, heartbeat, signal)
 			local out = D.step(FRAME, world.Gravity, 4)
 			local fallen, awake = {}, #capsules > 0
 			for i = 1, #out, 5 do
+				-- A capsule that touched a body hands its velocity change to the character.
+				local h = capsuleOf[out[i]]
+				local r = h and rigs[h]
+				if r and sentOf[h] then
+					local change = out[i + 2] - sentOf[h]
+					if change.Magnitude > 1e-3 then
+						local v = vel[r.root] or zero
+						vel[r.root] = sentOf[h] + change + up * v.Y
+					end
+				end
 				local body = byKey[out[i]]
 				local asleep = out[i + 4]
 				awake = awake or not asleep
