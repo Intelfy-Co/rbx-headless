@@ -2742,6 +2742,7 @@ return function(host, env, world, heartbeat, signal)
 	local function enabled(h, s)
 		return not (disabled[h] and disabled[h][s])
 	end
+	-- PlatformStand is true exactly while the humanoid is in the PlatformStanding state.
 	local function state(h, s)
 		local r = rigs[h]
 		if r and r.state ~= s then
@@ -2752,6 +2753,10 @@ return function(host, env, world, heartbeat, signal)
 				h.FreeFalling:fire(true)
 			elseif prev == Enum.HumanoidStateType.Freefall then
 				h.FreeFalling:fire(false)
+			end
+			local standing = s == Enum.HumanoidStateType.PlatformStanding
+			if standing or prev == Enum.HumanoidStateType.PlatformStanding then
+				h.PlatformStand = standing
 			end
 		end
 	end
@@ -2766,19 +2771,24 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local p = root.Position
 		local v = vel[root] or zero
+		-- A platform-standing humanoid falls but neither walks, jumps nor turns.
+		local standing = r.state == Enum.HumanoidStateType.PlatformStanding
 		if r.goal then
+			if r.part and r.part.Parent then
+				r.goal = r.part.CFrame:PointToWorldSpace(r.offset)
+			end
 			local delta = (r.goal - p) * flat
 			if delta.Magnitude < 0.75 or env.time() - r.sent > 8 then
-				r.goal = nil
+				r.goal, r.part = nil, nil
 				r.dir = zero
 				h.MoveToFinished:fire(delta.Magnitude < 0.75)
 			else
 				r.dir = delta.Unit
 			end
 		end
-		local lateral = (v * flat):Lerp(r.dir * h.WalkSpeed, math.min(1, dt * 12))
+		local lateral = (v * flat):Lerp(if standing then zero else r.dir * h.WalkSpeed, math.min(1, dt * 12))
 		local y = v.Y
-		if h.Jump and r.floor ~= Enum.Material.Air and enabled(h, Enum.HumanoidStateType.Jumping) then
+		if h.Jump and not standing and r.floor ~= Enum.Material.Air and enabled(h, Enum.HumanoidStateType.Jumping) then
 			y = h.JumpPower
 			h.Jumping:fire(true)
 		end
@@ -2791,13 +2801,15 @@ return function(host, env, world, heartbeat, signal)
 		if floor ~= 0 and parts[floor] then
 			r.floorVelocity = parts[floor].AssemblyLinearVelocity
 		end
-		state(h, if floor == 0 then Enum.HumanoidStateType.Freefall else Enum.HumanoidStateType.Running)
+		if not standing then
+			state(h, if floor == 0 then Enum.HumanoidStateType.Freefall else Enum.HumanoidStateType.Running)
+		end
 		local speedXZ = (speed * flat).Magnitude
 		if math.abs(speedXZ - r.speed) > 0.1 then
 			h.Running:fire(speedXZ)
 			r.speed = speedXZ
 		end
-		local cf = if r.dir.Magnitude > 0.01 and h.AutoRotate
+		local cf = if r.dir.Magnitude > 0.01 and h.AutoRotate and not standing
 			then CFrame.lookAt(q, q + r.dir)
 			else CFrame.new(q) * root.CFrame.Rotation
 		local move = cf * root.CFrame:Inverse()
@@ -2819,7 +2831,7 @@ return function(host, env, world, heartbeat, signal)
 			body = body,
 			dir = zero,
 			floor = Enum.Material.Air,
-			state = Enum.HumanoidStateType.Running,
+			state = if h.PlatformStand then Enum.HumanoidStateType.PlatformStanding else Enum.HumanoidStateType.Running,
 			speed = 0,
 		}
 		if not rigs[h] then
@@ -2858,11 +2870,42 @@ return function(host, env, world, heartbeat, signal)
 		local root = assert(h.Parent:FindFirstChild("HumanoidRootPart"), "Missing HumanoidRootPart")
 		return register(h, root, { root })
 	end
-	method("Humanoid", "MoveTo", function(h, target)
+	-- MoveTo sets WalkToPoint and WalkToPart; with a part, WalkToPoint is in the
+	-- part's space and the goal moves with the part. A script that sets either ends
+	-- the walk, without firing MoveToFinished, which Roblox does not document.
+	method("Humanoid", "MoveTo", function(h, target, part)
+		if typeof(target) ~= "Vector3" then
+			error(`Unable to cast {typeof(target)} to Vector3`, 2)
+		end
+		if part ~= nil and not (typeof(part) == "Instance" and part:IsA("BasePart")) then
+			part = nil
+		end
 		local r = rig(h)
-		r.goal = target
+		r.assigning = true
+		h.WalkToPart = part
+		h.WalkToPoint = if part then part.CFrame:PointToObjectSpace(target) else target
+		r.assigning = nil
+		r.goal, r.part, r.offset = target, part, h.WalkToPoint
 		r.sent = env.time()
 	end)
+	for _, key in { "WalkToPoint", "WalkToPart" } do
+		after[key] = function(h)
+			local r = rigs[h]
+			if r and not r.assigning and r.goal then
+				r.goal, r.part = nil, nil
+				r.dir = zero
+			end
+		end
+	end
+	after.PlatformStand = function(h, standing)
+		local r = rigs[h]
+		local S = Enum.HumanoidStateType
+		if r and standing then
+			state(h, S.PlatformStanding)
+		elseif r and r.state == S.PlatformStanding then
+			state(h, if r.floor == Enum.Material.Air then S.Freefall else S.Running)
+		end
+	end
 	-- Relative to the camera, a direction turns with the camera's heading only.
 	local function move(h, dir, relativeToCamera)
 		if typeof(dir) ~= "Vector3" then
@@ -3830,7 +3873,8 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local function expect(k, kind, v)
 			if typeof(v) ~= kind then
-				error(`Unable to assign property {k}. {kind} expected, got {typeof(v)}`, 0)
+				local shown = if kind == "boolean" then "bool" else kind
+				error(`Unable to assign property {k}. {shown} expected, got {typeof(v)}`, 0)
 			end
 			return v
 		end
@@ -4126,6 +4170,30 @@ return function(host, env, world, heartbeat, signal)
 				end,
 				function(a, v)
 					return setSecondary(a, parentFrame(a):VectorToObjectSpace(expect("WorldSecondaryAxis", "Vector3", v)))
+				end,
+			},
+		})
+	end
+	-- Humanoid properties stored as written. UsesAvatarCollider stays false: no avatar
+	-- collider is ever created.
+	do
+		local derive, expect, stored = derivedProps.derive, derivedProps.expect, derivedProps.stored
+		local function kind(key, typeName, default)
+			return {
+				stored(key, default),
+				function(_, v)
+					expect(key, typeName, v)
+				end,
+			}
+		end
+		derive("Humanoid", {
+			PlatformStand = kind("PlatformStand", "boolean", false),
+			WalkToPoint = kind("WalkToPoint", "Vector3", zero),
+			TargetPoint = kind("TargetPoint", "Vector3", zero),
+			CameraOffset = kind("CameraOffset", "Vector3", zero),
+			UsesAvatarCollider = {
+				function()
+					return false
 				end,
 			},
 		})

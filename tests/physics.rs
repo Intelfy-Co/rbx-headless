@@ -120,6 +120,66 @@ fn character_replication_and_events() {
     );
 }
 #[test]
+fn humanoid_control_properties() {
+    test(
+        r#"
+ local V=Vector3.new
+ local S=Enum.HumanoidStateType
+ local p=game.Players:GetPlayers()[1]
+ local floor=Instance.new("Part")
+ floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ p:LoadCharacter()
+ local h=p.Character.Humanoid
+ local root=p.Character.HumanoidRootPart
+ assert(h.PlatformStand==false and h.WalkToPoint==V(0,0,0) and h.WalkToPart==nil)
+ assert(h.TargetPoint==V(0,0,0) and h.CameraOffset==V(0,0,0) and h.UsesAvatarCollider==false)
+ h.CameraOffset=V(0,2,0) h.TargetPoint=V(1,2,3)
+ assert(h.CameraOffset==V(0,2,0) and h.TargetPoint==V(1,2,3))
+ local ok,err=pcall(function() h.UsesAvatarCollider=true end)
+ assert(not ok and err:find("Unable to assign property UsesAvatarCollider. Property is read only"), err)
+ ok,err=pcall(function() h.PlatformStand=1 end)
+ assert(not ok and err:find("bool expected, got number"), err)
+ task.wait(0.5)
+
+ -- PlatformStand holds the PlatformStanding state: no walking, jumping or turning.
+ local states={}
+ h.StateChanged:Connect(function(_,new) table.insert(states,new) end)
+ h.PlatformStand=true
+ assert(h:GetState()==S.PlatformStanding and states[1]==S.PlatformStanding)
+ local start=root.Position
+ h:Move(V(1,0,0)) h.Jump=true
+ task.wait(0.5)
+ assert(h:GetState()==S.PlatformStanding and (root.Position-start).Magnitude<0.1, tostring(root.Position))
+ h.PlatformStand=false
+ assert(h:GetState()==S.Running)
+ task.wait(0.3)
+ assert(root.Position.X>start.X+1)
+ h:Move(V(0,0,0))
+ h:ChangeState(S.PlatformStanding) assert(h.PlatformStand==true)
+ h:ChangeState(S.Running) assert(h.PlatformStand==false)
+
+ -- MoveTo sets WalkToPoint and WalkToPart, in the part's space with a part.
+ task.wait(0.5)
+ h:MoveTo(V(20,3,0))
+ assert(h.WalkToPoint==V(20,3,0) and h.WalkToPart==nil)
+ assert(h.MoveToFinished:Wait() and math.abs(root.Position.X-20)<1)
+ local target=Instance.new("Part") target.Anchored=true target.CFrame=CFrame.new(30,0.5,0)*CFrame.Angles(0,math.rad(90),0) target.Parent=workspace
+ h:MoveTo(V(32,3,0),target)
+ assert(h.WalkToPart==target and (h.WalkToPoint-V(0,2.5,2)).Magnitude<1e-3, tostring(h.WalkToPoint))
+ target.CFrame=CFrame.new(30,0.5,10)*CFrame.Angles(0,math.rad(90),0)
+ assert(h.MoveToFinished:Wait())
+ assert((root.Position*V(1,0,1)-V(32,0,10)).Magnitude<1, tostring(root.Position))
+ -- Setting WalkToPoint ends a walk.
+ h:MoveTo(V(-30,3,0))
+ task.wait(0.2)
+ h.WalkToPoint=V(-30,3,0)
+ local stopped=root.Position
+ task.wait(0.5)
+ assert((root.Position-stopped).Magnitude<1.5 and h:GetMoveVelocity()==V(0,0,0))
+ "#,
+    );
+}
+#[test]
 fn http_fixture_is_mandatory_and_warnings_can_fail_ci() {
     test(
         r#"
