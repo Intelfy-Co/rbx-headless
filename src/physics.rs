@@ -538,20 +538,27 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
+    // `ignore` lists parts the character passes through: its own.
     let scene = w.clone();
     host.set(
         "step",
         lua.create_function(
             move |_,
-                  (p, v, dt, scale, walkable): (
+                  (p, v, dt, scale, walkable, ignore): (
                 Ref<Vector3>,
                 Ref<Vector3>,
                 f32,
                 f32,
                 Option<f32>,
+                Option<Vec<u32>>,
             )| {
                 let walkable = walkable.unwrap_or(0.65);
-                let (p, v, id) = scene.borrow().step(vec(&p), vec(&v), dt, scale, walkable);
+                let world = scene.borrow();
+                if let Some(ids) = ignore {
+                    world.ignore.replace(ids.into_iter().collect());
+                }
+                let (p, v, id) = world.step(vec(&p), vec(&v), dt, scale, walkable);
+                world.ignore.borrow_mut().clear();
                 Ok((lua_vec(p), lua_vec(v), id))
             },
         )?,

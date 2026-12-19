@@ -449,6 +449,47 @@ fn humanoids_swim_in_terrain_water() {
 }
 
 #[test]
+fn characters_pass_through_their_own_parts() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ local p=game.Players:GetPlayers()[1]
+ p:LoadCharacter()
+ local c=p.Character
+ local h,root=c.Humanoid,c.HumanoidRootPart
+ task.wait(0.3)
+ local function attach(name,size,offset)
+  local q=Instance.new("Part") q.Name=name q.Size=size q.CFrame=root.CFrame*offset
+  local weld=Instance.new("WeldConstraint") weld.Part0=root weld.Part1=q weld.Parent=q
+  q.Parent=c
+  return q
+ end
+ -- A collidable part of the character's own under its feet does not hold it up,
+ -- and one beside its root does not push it.
+ attach("Board",V(4,1,4),CFrame.new(0,-2.5,0))
+ attach("Shield",V(1,4,1),CFrame.new(1.2,0,0))
+ task.wait(0.5)
+ assert(math.abs(root.Position.Y-3)<0.01 and math.abs(root.Position.X)<0.01 and math.abs(root.Position.Z)<0.01, tostring(root.Position))
+ h:MoveTo(V(10,0,0))
+ assert(h.MoveToFinished:Wait())
+ assert(math.abs(root.Position.Z)<0.01 and math.abs(root.Position.Y-3)<0.01, tostring(root.Position))
+ -- Another character's collidable part still blocks it.
+ local other=game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R15)
+ other:PivotTo(CFrame.new(20,3,0))
+ other.Parent=workspace
+ local wall=Instance.new("Part") wall.Size=V(1,6,10) wall.CFrame=other.HumanoidRootPart.CFrame*CFrame.new(-2,0,0)
+ local weld=Instance.new("WeldConstraint") weld.Part0=other.HumanoidRootPart weld.Part1=wall weld.Parent=wall
+ wall.Parent=other
+ task.wait(0.3)
+ h:MoveTo(V(30,0,0))
+ task.wait(2)
+ assert(root.Position.X<18, tostring(root.Position))
+"#,
+    );
+}
+
+#[test]
 fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
     test(
         r#"
