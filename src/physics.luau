@@ -3940,6 +3940,9 @@ return function(host, env, world, heartbeat, signal)
 		-- jumps nor turns.
 		local standing = HELD[r.state] == true
 		local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
+		-- Surfaces up to MaxSlopeAngle (0 to 89 degrees) are ground the humanoid walks
+		-- up and stands on; steeper ones slide it down, as Roblox documents.
+		local walkable = math.cos(math.rad(math.clamp(m.MaxSlopeAngle, 0, 89))) - 1e-4
 		if r.goal then
 			if r.part and r.part.Parent then
 				r.goal = r.part.CFrame:PointToWorldSpace(r.offset)
@@ -3985,7 +3988,7 @@ return function(host, env, world, heartbeat, signal)
 			local side = (r.dir - into * along) * 0.7 * m.WalkSpeed
 			h.Jump = false
 			ensureGrid(p, p + (side + up * climb) * dt, 4 * scale)
-			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale)
+			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale, walkable)
 			speed = side + up * climb
 			r.push, r.floorPart = side, nil
 			stats.steps += 1
@@ -4021,7 +4024,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			h.Jump = false
 			ensureGrid(p, p + lateral * dt, 4 * scale)
-			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale)
+			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale, walkable)
 			r.push, r.floorPart = lateral, if floor ~= 0 then parts[floor] else nil
 			stats.steps += 1
 			vel[root] = speed

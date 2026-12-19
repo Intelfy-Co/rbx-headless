@@ -174,6 +174,58 @@ fn humanoids_jump_to_their_jump_height() {
     );
 }
 #[test]
+fn humanoids_climb_slopes_up_to_their_max_slope_angle() {
+    test(
+        r#"
+ local V=Vector3.new
+ local p=game.Players:GetPlayers()[1]
+ local floor=Instance.new("Part")
+ floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ -- Planks 40 studs long rising toward +X from x=10.
+ local function ramp(angle,z)
+  local a=math.rad(angle)
+  local r=Instance.new("Part")
+  r.Anchored=true r.Size=V(40,1,10)
+  r.CFrame=CFrame.new(10+20*math.cos(a),20*math.sin(a)-0.5*math.cos(a),z)*CFrame.Angles(0,0,a)
+  r.Parent=workspace
+ end
+ ramp(50,0) ramp(20,30)
+ p:LoadCharacter()
+ task.wait(1)
+ local h,root=p.Character.Humanoid,p.Character.HumanoidRootPart
+ local function walk(z,seconds)
+  p.Character:PivotTo(CFrame.new(5,3.2,z))
+  task.wait(0.3)
+  h:MoveTo(V(60,0,z))
+  task.wait(seconds)
+  h.WalkToPoint=root.Position
+  task.wait(0.5)
+ end
+ -- The default MaxSlopeAngle of 89 degrees climbs a 50-degree slope at the walk speed
+ -- across, and the humanoid stands still on it.
+ assert(h.MaxSlopeAngle==89)
+ walk(0,0.75)
+ local at=root.Position
+ assert(at.Y>10 and at.X>14,tostring(at))
+ task.wait(1.5)
+ assert((root.Position-at).Magnitude<0.05,tostring(root.Position-at))
+ assert(h:GetState()==Enum.HumanoidStateType.Running)
+ -- Below the slope's angle it slides down, and cannot walk up again.
+ h.MaxSlopeAngle=30
+ task.wait(1.5)
+ assert(root.Position.Y<at.Y-4,root.Position.Y)
+ walk(0,1)
+ assert(root.Position.Y<4 and root.Position.X<11,tostring(root.Position))
+ -- A gentler slope is still ground.
+ walk(30,1)
+ assert(root.Position.Y>6,tostring(root.Position))
+ local still=root.Position
+ task.wait(1)
+ assert((root.Position-still).Magnitude<0.05)
+ "#,
+    );
+}
+#[test]
 fn humanoid_control_properties() {
     test(
         r#"
