@@ -2586,13 +2586,14 @@ return function(host, env, heartbeat, signal)
 			return Vector2.zero
 		end
 		local parentSize = layout(obj.Parent, true)
-		local value = if size then obj.Size else obj.Position
+		-- Styled values, and explicitly set ones, place the object.
+		local value = obj:GetStyled(if size then "Size" else "Position")
 		local delta =
 			Vector2.new(parentSize.X * value.X.Scale + value.X.Offset, parentSize.Y * value.Y.Scale + value.Y.Offset)
 		if size then
 			return delta
 		end
-		return layout(obj.Parent, false) + delta - obj.AnchorPoint * layout(obj, true)
+		return layout(obj.Parent, false) + delta - obj:GetStyled("AnchorPoint") * layout(obj, true)
 	end
 	method("BasePart", "GetVelocityAtPosition", function(p, point)
 		return p.AssemblyLinearVelocity + p.AssemblyAngularVelocity:Cross(point - p.AssemblyCenterOfMass)

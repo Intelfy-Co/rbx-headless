@@ -6949,6 +6949,66 @@ fn pointer_actions_and_device_sensors_reach_the_client() {
 }
 
 #[test]
+fn styles_reach_the_layout_animate_and_follow_style_queries() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local sheet = Instance.new("StyleSheet")
+        sheet.Parent = game:GetService("ReplicatedStorage")
+        local sized = Instance.new("StyleRule")
+        sized.Selector = "Frame"
+        sized:SetProperties({ Size = UDim2.fromOffset(300, 100), BackgroundTransparency = 0 })
+        sized:SetPropertyTransition("BackgroundTransparency", TweenInfo.new(1, Enum.EasingStyle.Linear))
+        local narrow = Instance.new("StyleRule")
+        narrow.Selector = "@Narrow"
+        narrow:SetProperty("BackgroundColor3", Color3.new(1, 0, 0))
+        sheet:SetStyleRules({ sized, narrow })
+        local gui = Instance.new("ScreenGui")
+        local link = Instance.new("StyleLink")
+        link.StyleSheet, link.Parent = sheet, gui
+        local frame = Instance.new("Frame")
+        frame.Parent = gui
+        gui.Parent = game:GetService("StarterGui")
+        task.wait()
+
+        -- Styled values place GUI objects in the estimated layout; set ones win.
+        assert(frame.AbsoluteSize == Vector2.new(300, 100), tostring(frame.AbsoluteSize))
+        frame.Size = UDim2.fromOffset(50, 40)
+        assert(frame.AbsoluteSize == Vector2.new(50, 40))
+
+        -- A styled value moves to a new one by its rule's transition.
+        assert(frame:GetStyled("BackgroundTransparency") == 0)
+        sized:SetProperty("BackgroundTransparency", 1)
+        task.wait(0.5)
+        local mid = frame:GetStyled("BackgroundTransparency")
+        assert(mid > 0.4 and mid < 0.6, mid)
+        task.wait(0.6)
+        assert(frame:GetStyled("BackgroundTransparency") == 1)
+
+        -- A StyleQuery holds while its conditions do, and its parent then matches @Name.
+        local query = Instance.new("StyleQuery")
+        query.Name = "Narrow"
+        query:SetConditions({ MaxSize = Vector2.new(400, math.huge), Size = 3, PreferredInput = "Touch" })
+        assert(query:GetCondition("MaxSize") == Vector2.new(400, math.huge))
+        assert(query:GetCondition("Size") == nil and query:GetCondition("PreferredInput") == nil)
+        -- The ScreenGui fills the 1280 by 720 viewport, too wide for this query.
+        query.Parent = gui
+        assert(not query.IsActive)
+        local inner = query:Clone()
+        inner.Parent = frame
+        assert(inner.IsActive and frame:GetStyled("BackgroundColor3") == Color3.new(1, 0, 0))
+        inner:SetCondition("MinSize", Vector2.new(100, 0))
+        assert(not inner.IsActive and frame:GetStyled("BackgroundColor3") ~= Color3.new(1, 0, 0))
+        inner:SetConditions({ MinSize = Vector2.zero, AspectRatioRange = NumberRange.new(1, 2) })
+        assert(inner.IsActive and inner:GetConditions().AspectRatioRange.Max == 2)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
     run(
         &[
