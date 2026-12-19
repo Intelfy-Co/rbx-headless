@@ -2797,7 +2797,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if host.replicate then
 			return
 		end
-		local changed, moved, structure = {}, {}, false
+		-- Moves are sent in the order the server made them, as Roblox sends them.
+		local changed, moved, order, structure = {}, {}, {}, false
 		local connection, flush
 		local function arm()
 			if not connection then
@@ -2814,7 +2815,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			elseif k == "Parent" then
 				for _, c in clients do
 					if c.forward[obj] or c.forward[obj.Parent] or moved[obj.Parent] then
-						moved[obj] = true
+						if not moved[obj] then
+							moved[obj] = true
+							table.insert(order, obj)
+						end
 						arm()
 						break
 					end
@@ -2834,14 +2838,14 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		-- Values are read when the heartbeat sends them and applied a latency later.
-		local function apply(full, batch, parents, values)
+		local function apply(full, batch, parents, sequence, values)
 			for _, c in clients do
 				local rescan = full
 				stream(c)
 				if full then
 					sync(c)
 				else
-					for obj in parents do
+					for _, obj in sequence do
 						if not parents[obj.Parent] and move(c, obj) then
 							rescan = true
 						end
@@ -2885,8 +2889,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if not structure and not next(changed) and not next(moved) then
 				return
 			end
-			local full, batch, parents = structure, changed, moved
-			structure, changed, moved = false, {}, {}
+			local full, batch, parents, sequence = structure, changed, moved, order
+			structure, changed, moved, order = false, {}, {}, {}
 			local values = {}
 			for obj, keys in batch do
 				values[obj] = {}
@@ -2902,7 +2906,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					values[obj][k] = if ok then v else nil
 				end
 			end
-			later(apply, full, batch, parents, values)
+			later(apply, full, batch, parents, sequence, values)
 		end
 	end
 
