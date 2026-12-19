@@ -310,6 +310,21 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             InstanceRegistry::insert_property_setter(lua, &class, &key, f).map_err(Error::external)
         })?,
     )?;
+    // Whether the instance model lists a property for a class or its superclasses.
+    host.set(
+        "isProperty",
+        lua.create_function(|_, (class, key): (String, String)| {
+            let db = lune_roblox::reflection::Database::new();
+            let mut found = db.get_class(&class);
+            while let Some(c) = found {
+                if c.get_properties().contains_key(&key) {
+                    return Ok(true);
+                }
+                found = c.get_superclass().and_then(|s| db.get_class(s));
+            }
+            Ok(false)
+        })?,
+    )?;
     host.set(
         "compile",
         lua.create_function(|lua, (src, name, env): (String, String, Table)| {
