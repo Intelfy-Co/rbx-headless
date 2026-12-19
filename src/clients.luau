@@ -68,6 +68,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		"Teams",
 		"StarterPack",
 		"TextChatService",
+		"Chat",
+		"MaterialService",
+		"LocalizationService",
 	}
 	local function clientOf(instance)
 		return byGame[instance:FindFirstAncestorOfClass("DataModel")]

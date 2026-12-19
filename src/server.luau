@@ -11,6 +11,44 @@ do
 end
 local method, property = host.method, host.property
 local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke, phases = scheduler()
+-- Every DataModel starts with the services Studio creates for a place, with the
+-- Workspace's Camera and Terrain and StarterPlayer's script containers, so
+-- `game.Lighting` and the like resolve at startup. A new place (no project) also
+-- has the Teams service, as Studio's templates do.
+do
+	local core = {
+		"Workspace",
+		"Players",
+		"Lighting",
+		"MaterialService",
+		"ReplicatedFirst",
+		"ReplicatedStorage",
+		"ServerScriptService",
+		"ServerStorage",
+		"StarterGui",
+		"StarterPack",
+		"StarterPlayer",
+		"SoundService",
+		"Chat",
+		"TextChatService",
+		"LocalizationService",
+		"TestService",
+	}
+	if host.newPlace then
+		table.insert(core, "Teams")
+	end
+	for _, name in core do
+		game:GetService(name)
+	end
+	local ws = game:GetService("Workspace")
+	local _ = ws.CurrentCamera, ws.Terrain
+	local starter = game:GetService("StarterPlayer")
+	for _, class in { "StarterPlayerScripts", "StarterCharacterScripts" } do
+		if not starter:FindFirstChildOfClass(class) then
+			Instance.new(class).Parent = starter
+		end
+	end
+end
 local workspace = game:GetService("Workspace")
 local players = game:GetService("Players")
 local headless = { seed = host.seed, messages = {} }

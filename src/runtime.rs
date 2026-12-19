@@ -233,6 +233,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         )?;
     }
     host.set("plain", plain)?;
+    host.set("newPlace", args.project.is_none())?;
     host.set("boot", args.boot)?;
     host.set("play", args.play)?;
     host.set("warmup", args.warmup)?;
