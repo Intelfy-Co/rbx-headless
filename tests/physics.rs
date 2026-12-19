@@ -941,6 +941,8 @@ fn character_joints_break_on_death_and_ragdoll() {
  local shoulder=r15.LeftUpperArm.LeftShoulderBallSocket
  assert(shoulder.Attachment0.Name=="JointRotation" and shoulder.Attachment0.Parent.Parent==r15.UpperTorso)
  assert(r15.Head.HumanoidRootPartNoCollision.Part1==r15.HumanoidRootPart)
+ -- A new Motor6D's Transform is the identity.
+ assert(Instance.new("Motor6D").Transform==CFrame.identity and not pcall(function() Instance.new("Motor6D").Transform=1 end))
  r15.Parent=workspace
  -- A humanoid carries every part, until it is dead or in the Physics state.
  wrist.Enabled=false

@@ -6852,6 +6852,15 @@ return function(host, env, world, heartbeat, signal)
 				end,
 			},
 		})
+		-- A Motor6D's Transform starts as the identity, as in Roblox.
+		derive("Motor6D", {
+			Transform = {
+				stored("Transform", CFrame.identity),
+				function(_, v)
+					expect("Transform", "CFrame", v)
+				end,
+			},
+		})
 		derive("Model", {
 			WorldPivot = {
 				function(m)
