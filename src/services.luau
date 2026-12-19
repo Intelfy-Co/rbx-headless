@@ -34,6 +34,7 @@ return function(host, env, heartbeat, signal)
 			},
 			ClickDetector = { "MouseClick", "RightMouseClick", "MouseHoverEnter", "MouseHoverLeave" },
 			Tool = { "Activated", "Deactivated", "Equipped", "Unequipped" },
+			Mouse = { "Button1Down", "Button1Up", "Button2Down", "Button2Up", "Move", "Idle", "WheelForward", "WheelBackward" },
 			ServiceProvider = { "ServiceAdded", "ServiceRemoving", "Close" },
 			DataModel = { "ServerRestartScheduled", "ServerLowMemoryWarning", "GraphicsQualityChangeRequest" },
 			ContextActionService = { "LocalToolEquipped", "LocalToolUnequipped" },
@@ -3821,11 +3822,167 @@ return function(host, env, heartbeat, signal)
 		end
 		return name
 	end)
+	-- A player's Mouse follows the synthetic mouse (headless.moveMouse) and its
+	-- DataModel's CurrentCamera. X and Y are the mouse's position under the top bar,
+	-- and ViewSizeX and ViewSizeY the viewport below it. UnitRay is the camera's ray
+	-- through the mouse, as ScreenPointToRay gives it, and Origin a CFrame at its
+	-- start facing along it. Hit and Target are where that ray meets a part within
+	-- 1000 studs, as Workspace:Raycast finds it, ignoring TargetFilter and its
+	-- descendants; with nothing there Hit is 1000 studs along the ray and Target nil.
+	-- Hit faces along the ray without the camera's roll, and TargetSurface is the
+	-- face the ray meets, Right with no target, as Roblox documents.
+	local mouseEvent
+	do
+	local mouseBusy = {}
+	local function mouseRay(mouse)
+		local world = mouse:FindFirstAncestorOfClass("DataModel")
+		local camera = world and world:GetService("Workspace").CurrentCamera
+		if not camera then
+			return Ray.new(Vector3.zero, -Vector3.zAxis), nil
+		end
+		local at = headless.mouseLocation or Vector2.zero
+		return camera:ScreenPointToRay(at.X, at.Y), world
+	end
+	local function mouseHit(mouse)
+		local ray, world = mouseRay(mouse)
+		if not world then
+			return ray, nil
+		end
+		local params = env.RaycastParams.new()
+		local filter = mouse.TargetFilter
+		if filter then
+			params.FilterDescendantsInstances = { filter }
+		end
+		return ray, world:GetService("Workspace"):Raycast(ray.Origin, ray.Direction * 1000, params)
+	end
+	local function facing(at, direction)
+		local upward = if math.abs(direction.Unit.Y) > 0.999 then Vector3.zAxis else Vector3.yAxis
+		return CFrame.lookAt(at, at + direction, upward)
+	end
+	local SURFACES = {
+		{ Vector3.xAxis, Enum.NormalId.Right },
+		{ -Vector3.xAxis, Enum.NormalId.Left },
+		{ Vector3.yAxis, Enum.NormalId.Top },
+		{ -Vector3.yAxis, Enum.NormalId.Bottom },
+		{ Vector3.zAxis, Enum.NormalId.Back },
+		{ -Vector3.zAxis, Enum.NormalId.Front },
+	}
+	local function viewport(mouse)
+		local world = mouse:FindFirstAncestorOfClass("DataModel")
+		local camera = world and world:GetService("Workspace").CurrentCamera
+		local size = if camera then camera.ViewportSize else Vector2.zero
+		return size - Vector2.new(0, host.guiInset().Y)
+	end
+	host.derivedProps.derive("PlayerMouse", {
+		X = {
+			function()
+				return (headless.mouseLocation or Vector2.zero).X // 1
+			end,
+		},
+		Y = {
+			function()
+				return (headless.mouseLocation or Vector2.zero).Y // 1
+			end,
+		},
+		ViewSizeX = {
+			function(mouse)
+				return viewport(mouse).X // 1
+			end,
+		},
+		ViewSizeY = {
+			function(mouse)
+				return viewport(mouse).Y // 1
+			end,
+		},
+		UnitRay = {
+			function(mouse)
+				return (mouseRay(mouse))
+			end,
+		},
+		Origin = {
+			function(mouse)
+				local ray = mouseRay(mouse)
+				return facing(ray.Origin, ray.Direction)
+			end,
+		},
+		Hit = {
+			function(mouse)
+				local ray, result = mouseHit(mouse)
+				return facing(if result then result.Position else ray.Origin + ray.Direction * 1000, ray.Direction)
+			end,
+		},
+		Target = {
+			function(mouse)
+				local _, result = mouseHit(mouse)
+				return result and result.Instance
+			end,
+		},
+		TargetSurface = {
+			function(mouse)
+				local _, result = mouseHit(mouse)
+				if not result then
+					return Enum.NormalId.Right
+				end
+				local n = result.Instance.CFrame:VectorToObjectSpace(result.Normal)
+				local best, surface = -math.huge, Enum.NormalId.Right
+				for _, entry in SURFACES do
+					local d = n:Dot(entry[1])
+					if d > best then
+						best, surface = d, entry[2]
+					end
+				end
+				return surface
+			end,
+		},
+		Icon = {
+			host.derivedProps.stored("Icon", ""),
+			function(_, v)
+				host.derivedProps.expect("Icon", "string", v)
+			end,
+		},
+	})
+	-- A client's mouse fires Button1Down and the rest as its buttons, wheel and
+	-- position change, after UserInputService, and Idle each frame that no other
+	-- mouse event fired. The middle button has no Mouse events.
+	local BUTTONS = {
+		[Enum.UserInputType.MouseButton1] = "Button1",
+		[Enum.UserInputType.MouseButton2] = "Button2",
+	}
+	function mouseEvent(player, name, down)
+		if typeof(name) == "EnumItem" then
+			name = BUTTONS[name] and BUTTONS[name] .. (if down then "Down" else "Up")
+		end
+		local world = headless.clientGame(player)
+		local me = world and world:GetService("Players").LocalPlayer
+		local mouse = me and me:FindFirstChildOfClass("PlayerMouse")
+		if mouse and name then
+			mouseBusy[mouse] = true
+			mouse[name]:fire()
+		end
+	end
 	method("Player", "GetMouse", function(p)
-		local mouse = p:FindFirstChildOfClass("PlayerMouse") or Instance.new("PlayerMouse")
+		local mouse = p:FindFirstChildOfClass("PlayerMouse")
+		if mouse then
+			return mouse
+		end
+		mouse = Instance.new("PlayerMouse")
 		mouse.Parent = p
+		local world = p:FindFirstAncestorOfClass("DataModel")
+		if world and world ~= game then
+			local idle
+			idle = world:GetService("RunService").Heartbeat:Connect(function()
+				if mouse.Parent ~= p then
+					idle:Disconnect()
+				elseif mouseBusy[mouse] then
+					mouseBusy[mouse] = nil
+				else
+					mouse.Idle:fire()
+				end
+			end)
+		end
 		return mouse
 	end)
+	end
 	-- ProximityPrompts. A player holds a prompt from headless.prompt or, on their
 	-- client, InputHoldBegin: holding for HoldDuration triggers it, and releasing a
 	-- triggered prompt ends the trigger. Hold and trigger events fire on the server
@@ -4699,6 +4856,7 @@ return function(host, env, heartbeat, signal)
 				Position = Vector3.new(position.X, position.Y, 0),
 				Delta = Vector3.new(position.X - from.X, position.Y - from.Y, 0),
 			}, sunk)
+			mouseEvent(player, "Move")
 		end)
 	end
 	-- Turns the mouse wheel on the player's client: a positive delta scrolls forward.
@@ -4721,6 +4879,7 @@ return function(host, env, heartbeat, signal)
 				Delta = Vector3.zero,
 			}, sunk)
 			input.PointerAction:fire(delta, Vector2.zero, 0, sunk)
+			mouseEvent(player, if delta > 0 then "WheelForward" else "WheelBackward")
 		end)
 	end
 	-- A trackpad gesture on the player's client: a pan in pixels and a pinch delta,
@@ -5312,6 +5471,9 @@ return function(host, env, heartbeat, signal)
 			end
 			local e = if down then input.InputBegan else input.InputEnded
 			e:fire(data, sink or overGui == true or navigated == true)
+			if data.UserInputType ~= Enum.UserInputType.Keyboard then
+				mouseEvent(player, data.UserInputType, down)
+			end
 		end)
 	end
 	local ui = {}
