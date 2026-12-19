@@ -1303,6 +1303,7 @@ return function(host, env, world, heartbeat, signal)
 				"clients",
 				"collections",
 				"configs",
+				"content",
 				"csg",
 				"datastore",
 				"globals",

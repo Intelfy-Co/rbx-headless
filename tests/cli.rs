@@ -4826,6 +4826,67 @@ fn live_configs_snapshot_refresh_and_test_values() {
 }
 
 #[test]
+fn content_provider_preloads_assets_and_reports_fetch_status() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local ContentProvider = game:GetService("ContentProvider")
+        local S = Enum.AssetFetchStatus
+        headless.preloaded = { ["rbxassetid://1"] = true, ["rbxassetid://3"] = S.TimedOut }
+        headless.soundLengths = { ["rbxassetid://2"] = 1 }
+        local gui = Instance.new("ScreenGui")
+        local image = Instance.new("ImageLabel")
+        image.Image, image.Parent = "rbxassetid://1", gui
+        local sound = Instance.new("Sound")
+        sound.SoundId = "rbxassetid://2"
+        assert(ContentProvider:GetAssetFetchStatus("rbxassetid://1") == S.None and ContentProvider.BaseUrl == "https://www.roblox.com/")
+        local changes, failed, results = {}, {}, {}
+        ContentProvider:GetAssetFetchStatusChangedSignal("rbxassetid://1"):Connect(function(s) table.insert(changes, s.Name) end)
+        ContentProvider.AssetFetchFailed:Connect(function(id) table.insert(failed, id) end)
+        local queued
+        task.spawn(function()
+        	queued = ContentProvider.RequestQueueSize
+        end)
+        task.defer(function()
+        	queued = ContentProvider.RequestQueueSize
+        end)
+        -- Instances give their asset properties' IDs; each ID loads once per call.
+        ContentProvider:PreloadAsync({ gui, sound, "rbxassetid://1", "rbxassetid://3", "rbxassetid://4" }, function(id, status)
+        	table.insert(results, `{id}={status.Name}`)
+        end)
+        assert(queued == 4 and ContentProvider.RequestQueueSize == 0, queued)
+        assert(table.concat(results, " ") == "rbxassetid://1=Success rbxassetid://2=Success rbxassetid://3=TimedOut rbxassetid://4=Failure", table.concat(results, " "))
+        assert(table.concat(changes, ",") == "Loading,Success" and table.concat(failed, ",") == "rbxassetid://3,rbxassetid://4")
+        assert(ContentProvider:GetAssetFetchStatus("rbxassetid://4") == S.Failure)
+        local errors = 0
+        for _, entry in game:GetService("LogService"):GetLogHistory() do
+        	if entry.messageType == Enum.MessageType.MessageError and entry.message:find("rbxassetid://4") then errors += 1 end
+        end
+        assert(errors == 1)
+        -- Encrypted asset keys are kept per ContentProvider.
+        ContentProvider:RegisterEncryptedAsset("rbxassetid://9", "key")
+        ContentProvider:RegisterSessionEncryptedAsset("rbxassetid://8", "session")
+        ContentProvider:RegisterDefaultEncryptionKey("fallback")
+        assert(table.concat(ContentProvider:ListEncryptedAssets(), ",") == "rbxassetid://9,rbxassetid://8")
+        ContentProvider:UnregisterEncryptedAsset("rbxassetid://9")
+        ContentProvider:UnregisterDefaultEncryptionKey()
+        assert(table.concat(ContentProvider:ListEncryptedAssets(), ",") == "rbxassetid://8")
+        assert(not pcall(ContentProvider.RegisterEncryptedAsset, ContentProvider, "not an asset", "key"))
+        -- A client keeps its own statuses.
+        assert(headless.client(game.Players:GetPlayers()[1], [[
+        	return game:GetService("ContentProvider"):GetAssetFetchStatus("rbxassetid://1") == Enum.AssetFetchStatus.None
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn group_relations_join_prompts_segments_and_brand_projects() {
     run(
         &[

@@ -26,7 +26,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 | Navigation | Partial | PathfindingService with bounded A*, `FindPathAsync`, stacked floors and jumps. Paths report blocking and unblocking obstacles, checked four times a second. Costs by material and modifier label, PassThrough modifiers and PathfindingLinks with Custom waypoints. `AgentCanClimb` climbs TrussParts, upward only, with Climb waypoints. Paths are Path instances, with a read-only Status. |
 | Input and UI | Partial | Synthetic keys, mouse buttons and gamepads (`headless.key`, `headless.gamepad`) and the UserInputService queries over them, ContextActionService priorities, action info, InputActions with their bindings, contexts, priorities and sinking, touch buttons on TouchEnabled clients and BindActivate tool activation, ProximityPrompt holds, triggers, and prompts and indicators shown by distance (`headless.prompt`, `InputHoldBegin`), and estimated GUI layout and text size, including list and grid layouts, scrolling canvases and `GetTextBoundsAsync`, below a top bar and within device safe areas from a fixture. Font family details come from a fixture. TextBox focus from `CaptureFocus` and `ReleaseFocus`. Mouse buttons, movement and the wheel reach GUI buttons and objects under the mouse (`headless.moveMouse`, `headless.wheel`), and `GetGuiObjectsAtPosition` hit-tests the layout. `Player:GetMouse()` reads the camera's ray through the mouse for Hit, Target, Origin, UnitRay and TargetSurface, and fires its button, wheel, Move and Idle events. Touch taps and gestures on TouchEnabled clients (`headless.tap`, `headless.gesture`), trackpad pointer actions (`headless.trackpad`) and device sensors (`headless.motion`). Gamepad GUI navigation and selection groups. VirtualInput on a client, and VR head and hand readings from a fixture with recentering. StyleSheets, StyleRules, tokens and derived sheets style linked GUI for `GetStyled`, its change signals and the estimated layout, transitions animate styled values on the virtual clock, and StyleQuery conditions turn `@` selectors on and off. In Play the default keyboard and gamepad controls walk and jump the local character, click-to-move walks it to a right-clicked or tapped point along a path, the touch controls' dynamic and classic thumbsticks and jump button walk and jump it on touch clients, and PreferredInput follows the last device used and the devices a client has, Touch on a touch-only client. The on-screen keyboard shows while a TextBox is focused on a touch-only client, and screen orientation follows the viewport. Each client's camera starts Custom, follows the local character's Humanoid, and in Play the default camera keeps it behind the subject at the zoom distance, with render step bindings in priority order. The default camera turns and zooms with the mouse, the arrow and I and O keys, the right thumbstick (`headless.thumbstick`) and touches, zooms in front of parts or fades them by DevCameraOcclusionMode, locks the mouse over the shoulder with Shift, and follows each CameraType and camera movement mode as Roblox's camera scripts do. In the CameraToggle mode a right-click toggles between free rotation and rotation locked to the mouse, and VehicleSeat subjects get Roblox's vehicle camera. Nothing is rendered. Missing: AutomaticSize, UIPadding, the UI constraints, UIScale and flex sizing in the estimated layout. |
 | Tweens and sound | Partial | Tween instances with Roblox's PlaybackState lifecycle, Pause, repeats, reverses, conflict cancellation, `TweenService:GetValue` and `SmoothDamp`, for every easing style. DelayTime runs before each playback; Roblox does not document whether it also runs before the reverse. Sounds whose length `headless.soundLengths` gives play on the virtual clock, firing Played, Paused, Resumed, Stopped, Ended and DidLoop, within PlaybackRegion and LoopRegion when PlaybackRegionsEnabled is on. AudioPlayers load, play, loop and schedule Play and Stop on the mixer clock the same way. Wires connect audio pins, and emitters' audibility to listeners follows their attenuation curves and modes. No audio is produced. |
-| Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, and analytics counters. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects, bans and experience configs. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. Missing: social features beyond user, friend, presence, invite, call, link sharing, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
+| Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, analytics counters, and ContentProvider preloads and fetch statuses from fixtures. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects, bans and experience configs. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. Missing: social features beyond user, friend, presence, invite, call, link sharing, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
 | Rendering and audio | Not simulated | Use [native recording](native.md) to capture a real Studio Play session. |
 
 See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for details of each system.
@@ -245,7 +245,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 194. [x] **Motors and joint properties.** `Motor:SetDesiredAngle` with `CurrentAngle` turning toward DesiredAngle at MaxVelocity, `JointInstance.Active`, Motor6D `ChildName` and `ParentName`, Accoutrement `AttachmentPos`, `AttachmentForward`, `AttachmentRight` and `AttachmentUp`, AlignOrientation `LookAtPosition`, `PrimaryAxis` and `SecondaryAxis`, `VehicleSeat.AreHingesDetected` and `ControllerBase.Active`. Reading any of them raised an error.
 195. [x] **Live configs.** ConfigService `GetConfigAsync`, `GetConfigForPlayerAsync`, `SetTestingValue` and `ClearTestingValue`, and ConfigSnapshot, from a fixture of config values, so feature flags and experiments can be tested.
 196. [x] **User info lookups.** UserService `GetUserInfosByUserIdsAsync` and `GetUserFromGlobalUserIdAsync`, from the users fixture. Leaderboards fetch display names this way.
-197. [ ] **Asset fetch status.** ContentProvider `GetAssetFetchStatus`, `GetAssetFetchStatusChangedSignal`, `AssetFetchFailed` and `BaseUrl`, following PreloadAsync and the asset fixtures, and the encrypted asset key registry.
+197. [x] **Asset fetch status.** ContentProvider `GetAssetFetchStatus`, `GetAssetFetchStatusChangedSignal`, `AssetFetchFailed` and `BaseUrl`, following PreloadAsync and the asset fixtures, and the encrypted asset key registry.
 198. [ ] **Memory and performance stats.** Stats `GetTotalMemoryUsageMb`, `GetMemoryUsageMbForTag` and its properties, such as `HeartbeatTime`, `InstanceCount` and `PrimitivesCount`, from the simulation. Debug overlays read them every second, and each raised an error.
 199. [ ] **Haptics.** HapticService `IsVibrationSupported`, `IsMotorSupported`, `SetMotor` and `GetMotor` for gamepads, with the motor values recorded for tests.
 200. [ ] **Page layouts.** UIPageLayout `JumpTo`, `JumpToIndex`, `Next` and `Previous`, `CurrentPage`, and the `PageEnter`, `PageLeave` and `Stopped` events, with its tween on the virtual clock.
@@ -271,16 +271,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**93% of the methods, events and callbacks** that game scripts can use on the 195 tracked classes are available (987 of 1067). The baseline has 2129 members, from the Roblox engine API reference fetched 2026-12-19.
+**93% of the methods, events and callbacks** that game scripts can use on the 195 tracked classes are available (997 of 1067). The baseline has 2129 members, from the Roblox engine API reference fetched 2026-12-19.
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (202 of 202), across 45 tracked datatypes. Datatype properties are counted separately.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 760/828 (92%) |
-| Events | 217/229 (95%) |
+| Methods | 769/828 (93%) |
+| Events | 218/229 (95%) |
 | Callbacks | 10/10 (100%) |
-| Properties (readable) | 1035/1062 (97%) |
+| Properties (readable) | 1036/1062 (98%) |
 | Datatype constructors and functions | 92/92 (100%) |
 | Datatype methods | 99/99 (100%) |
 | Datatype properties | 189/189 (100%) |
@@ -290,7 +290,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 | Area | Methods | Events and callbacks | Properties (readable) |
 | --- | --- | --- | --- |
-| Scripts and instances | 104/115 (90%) | 39/40 (98%) | 39/63 (62%) |
+| Scripts and instances | 113/115 (98%) | 40/40 (100%) | 40/63 (63%) |
 | Players and characters | 93/127 (73%) | 42/49 (86%) | 247/247 (100%) |
 | World and physics | 98/99 (99%) | 6/6 (100%) | 322/323 (100%) |
 | Navigation | 5/5 (100%) | 2/2 (100%) | 1/1 (100%) |
@@ -332,7 +332,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Logger | Scripts and instances | 6/6 (100%) | 1/1 (100%) | 2/2 (100%) |
 | Stats | Scripts and instances | 0/2 (0%) | – | 0/22 (0%) |
 | ReplicatedFirst | Scripts and instances | 1/1 (100%) | – | – |
-| ContentProvider | Scripts and instances | 1/10 (10%) | 0/1 (0%) | 1/2 (50%) |
+| ContentProvider | Scripts and instances | 10/10 (100%) | 1/1 (100%) | 2/2 (100%) |
 | SharedTableRegistry | Scripts and instances | 2/2 (100%) | – | – |
 | ConfigService | Scripts and instances | 4/4 (100%) | – | – |
 | ConfigSnapshot | Scripts and instances | 3/3 (100%) | 1/1 (100%) | 2/2 (100%) |
@@ -563,7 +563,6 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <details><summary>By class</summary>
 
 - **Stats:** GetMemoryUsageMbForTag, GetTotalMemoryUsageMb
-- **ContentProvider:** AssetFetchFailed, GetAssetFetchStatus, GetAssetFetchStatusChangedSignal, ListEncryptedAssets, RegisterDefaultEncryptionKey, RegisterDefaultSessionKey, RegisterEncryptedAsset, RegisterSessionEncryptedAsset, UnregisterDefaultEncryptionKey, UnregisterEncryptedAsset
 - **AvatarEditorService:** CheckApplyDefaultClothing, CheckApplyDefaultClothingAsync, ConformToAvatarRules, ConformToAvatarRulesAsync, GetAccessoryType, GetAvatarRules, GetAvatarRulesAsync, GetBatchItemDetails, GetBatchItemDetailsAsync, GetBundlesByAssetIdAsync, GetFavorite, GetFavoriteAsync, GetHeadShapesAsync, GetInventory, GetInventoryAsync, GetItemDetails, GetItemDetailsAsync, GetOutfitDetails, GetOutfitDetailsAsync, GetOutfits, GetOutfitsAsync, GetRecommendedAssets, GetRecommendedAssetsAsync, GetRecommendedBundles, GetRecommendedBundlesAsync, PromptAllowInventoryReadAccess, PromptAllowInventoryReadAccessCompleted, PromptCreateOutfit, PromptCreateOutfitCompleted, PromptDeleteOutfit, PromptDeleteOutfitCompleted, PromptRenameOutfit, PromptRenameOutfitCompleted, PromptSaveAvatar, PromptSaveAvatarCompleted, PromptSetFavorite, PromptSetFavoriteCompleted, PromptUpdateOutfit, PromptUpdateOutfitCompleted, SearchCatalog, SearchCatalogAsync
 - **ParticleEmitter:** Clear
 - **ScrollingFrame:** GetScrollVelocity, ResetScrollVelocity

@@ -64,6 +64,11 @@ return function(host, env)
 	local function writerOf(dm)
 		return writers[dm] or writers[game]
 	end
+	-- An engine error message, such as a failed asset load: logged, not raised.
+	function host.logError(dm, text)
+		writerOf(dm)[1](text)
+		record(dm, MessageType.MessageError, text)
+	end
 
 	-- Context values are stored as Roblox documents: Instances as their full path,
 	-- functions as "<function>", other non-primitive values through tostring, and
