@@ -1282,6 +1282,33 @@ return function(host, env)
 		end
 		return out
 	end
+	-- A mesh fixture with a mesh's vertices, faces and each vertex's first UV,
+	-- and a copy of the mesh, for uploads and DataModel content.
+	function host.meshFixture(mesh)
+		local s = meshes[mesh]
+		if not s or host.isDestroyed(mesh) then
+			return nil
+		end
+		local index, points, uvs, faces = {}, {}, {}, {}
+		for _, id in sorted(s[VERTEX]) do
+			table.insert(points, s[VERTEX][id].p)
+			index[id] = #points
+		end
+		for _, fid in sorted(s[FACE]) do
+			local f, corners = s[FACE][fid], {}
+			for k, v in f.v do
+				corners[k] = index[v]
+				uvs[index[v]] = uvs[index[v]] or s[UV][f.u[k]].value
+			end
+			table.insert(faces, corners)
+		end
+		local lo, hi = bounds(s)
+		return { MeshSize = hi - lo, Vertices = points, Faces = faces, UVs = uvs }
+	end
+	function host.copyMesh(mesh)
+		local s = meshes[mesh]
+		return s and not host.isDestroyed(mesh) and new(copy(s, s.fixed)) or nil
+	end
 	-- Content read back from a MeshPart has lost its Object, so parts linked to a
 	-- mesh are remembered and matched by their content.
 	local linked = {}

@@ -247,4 +247,305 @@ return function(host, env)
 		size = if size <= 0 then 30 else math.min(size, 100)
 		return host.standardPages(list, size)
 	end)
+	-- Uploads never reach Roblox. Each new asset is appended to
+	-- headless.createdAssets as {AssetId, AssetType, Name, Description,
+	-- CreatorId, CreatorType, IsPackage, Version}, and a model, mesh or image
+	-- becomes the fixture that loads it back. headless.uploadResult, a
+	-- CreateAssetResult, makes uploads fail.
+	headless.createdAssets, headless.createdPlaces, headless.savedPlaces = {}, {}, {}
+	local nextAsset, nextPlace = 100000000000, 90000000000
+	local versions, kinds = {}, {}
+	local T = Enum.AssetType
+	local function assetType(v, n, name)
+		if typeof(v) ~= "EnumItem" or v.EnumType ~= T then
+			error(`invalid argument #{n} to '{name}' (AssetType expected, got {typeof(v)})`, 3)
+		end
+		return v
+	end
+	local function editable(o)
+		return typeof(o) == "Instance" and (o.ClassName == "EditableImage" or o.ClassName == "EditableMesh")
+	end
+	-- Returns the fixture the uploaded object becomes, or errors for a pair of
+	-- object and type that Roblox does not take.
+	local function snapshot(object, kind, name, audio)
+		if (kind == T.Model or kind == T.Plugin) and typeof(object) == "Instance" and not editable(object) then
+			return "assets", object:Clone()
+		elseif kind == T.Mesh and host.meshFixture(object) then
+			local fixture = host.meshFixture(object)
+			if #fixture.Faces == 0 then
+				error(`{name} needs an EditableMesh with faces`, 3)
+			end
+			return "meshes", fixture
+		elseif kind == T.Image and host.imageFixture(object) then
+			return "images", host.imageFixture(object)
+		elseif audio and kind == T.Audio and typeof(object) == "Instance" and object.ClassName == "AudioTextToSpeech" then
+			return nil, nil
+		end
+		error(`{name} cannot upload {typeof(object)} as {kind.Name}`, 3)
+	end
+	local function store(folder, id, fixture)
+		if folder then
+			headless[folder] = headless[folder] or {}
+			headless[folder][id] = fixture
+		end
+	end
+	local function params(v, n, name)
+		if v ~= nil and type(v) ~= "table" then
+			error(`invalid argument #{n} to '{name}' (Dictionary expected, got {typeof(v)})`, 3)
+		end
+		return v or {}
+	end
+	local function failed()
+		local result = headless.uploadResult
+		if typeof(result) == "EnumItem" and result.EnumType == Enum.CreateAssetResult and result ~= Enum.CreateAssetResult.Success then
+			return result
+		end
+		return nil
+	end
+	method("AssetService", "CreateAssetAsync", function(_, object, kind, request)
+		assetType(kind, 2, "CreateAssetAsync")
+		request = params(request, 3, "CreateAssetAsync")
+		local folder, fixture = snapshot(object, kind, "CreateAssetAsync", true)
+		env.task.wait()
+		local bad = failed()
+		if bad then
+			return bad, `CreateAssetAsync failed: {bad.Name}`
+		end
+		nextAsset += 1
+		local id = nextAsset
+		store(folder, id, fixture)
+		versions[id], kinds[id] = 1, kind
+		table.insert(headless.createdAssets, {
+			AssetId = id,
+			AssetType = kind,
+			Name = request.Name or object.Name,
+			Description = request.Description or "Created with AssetService:CreateAssetAsync",
+			CreatorId = request.CreatorId or game.CreatorId,
+			CreatorType = request.CreatorType or Enum.AssetCreatorType.User,
+			IsPackage = if kind == T.Model then request.IsPackage ~= false else nil,
+			Version = 1,
+		})
+		return Enum.CreateAssetResult.Success, id
+	end)
+	-- A new version of an asset made in the session must keep its type. Other
+	-- assets count as having one version already.
+	method("AssetService", "CreateAssetVersionAsync", function(_, object, kind, id, request)
+		assetType(kind, 2, "CreateAssetVersionAsync")
+		if type(id) ~= "number" or id % 1 ~= 0 or id <= 0 then
+			error(`invalid argument #3 to 'CreateAssetVersionAsync' (int64 expected, got {typeof(id)})`, 2)
+		end
+		request = params(request, 4, "CreateAssetVersionAsync")
+		local folder, fixture = snapshot(object, kind, "CreateAssetVersionAsync", false)
+		env.task.wait()
+		local bad = failed()
+		if bad then
+			return bad, `CreateAssetVersionAsync failed: {bad.Name}`
+		elseif kinds[id] and kinds[id] ~= kind then
+			return Enum.CreateAssetResult.PermissionDenied, `Asset {id} is not a {kind.Name}`
+		end
+		versions[id] = (versions[id] or 1) + 1
+		store(folder, id, fixture)
+		table.insert(headless.createdAssets, {
+			AssetId = id,
+			AssetType = kind,
+			Name = request.Name or object.Name,
+			Description = request.Description or "Created with AssetService:CreateAssetAsync",
+			CreatorId = request.CreatorId or game.CreatorId,
+			CreatorType = request.CreatorType or Enum.AssetCreatorType.User,
+			IsPackage = if kind == T.Model then request.IsPackage ~= false else nil,
+			Version = versions[id],
+		})
+		return Enum.CreateAssetResult.Success, versions[id]
+	end)
+	-- Experiences cannot publish platform content: after its argument checks the
+	-- call raises the UnsupportedContext structured error.
+	method("AssetService", "CreatePlatformContentAsync", function(_, object, kind, options)
+		if object == nil then
+			error("invalid argument #1 to 'CreatePlatformContentAsync' (Object expected, got nil)", 2)
+		end
+		assetType(kind, 2, "CreatePlatformContentAsync")
+		params(options, 3, "CreatePlatformContentAsync")
+		error({
+			Code = "UnsupportedContext",
+			Message = "CreatePlatformContentAsync only runs in Studio's Edit or Standalone mode or in Open Cloud Luau tasks",
+		}, 0)
+	end)
+
+	local function onServer(service, name)
+		local root = service:FindFirstAncestorOfClass("DataModel")
+		if root and root ~= game then
+			error(`{name} can only be called from the server`, 3)
+		end
+	end
+	local function str(v, n, name)
+		if type(v) ~= "string" then
+			error(`invalid argument #{n} to '{name}' (string expected, got {typeof(v)})`, 3)
+		end
+		return v
+	end
+	local function int(v, n, name)
+		if type(v) ~= "number" or v % 1 ~= 0 then
+			error(`invalid argument #{n} to '{name}' (int64 expected, got {typeof(v)})`, 3)
+		end
+		return v
+	end
+	-- Places copy any template and are appended to headless.createdPlaces as
+	-- {PlaceId, Name, Description, TemplatePlaceId}.
+	local created = {}
+	method("AssetService", "CreatePlaceAsync", function(service, name, template, description)
+		onServer(service, "CreatePlaceAsync")
+		str(name, 1, "CreatePlaceAsync")
+		int(template, 2, "CreatePlaceAsync")
+		str(description, 3, "CreatePlaceAsync")
+		env.task.wait()
+		nextPlace += 1
+		created[nextPlace] = true
+		table.insert(headless.createdPlaces, { PlaceId = nextPlace, Name = name, Description = description, TemplatePlaceId = template })
+		return nextPlace
+	end)
+	method("AssetService", "CreatePlaceInPlayerInventoryAsync", function()
+		error("CreatePlaceInPlayerInventoryAsync was removed and no longer works", 2)
+	end)
+	-- Saving works over a place made by CreatePlaceAsync, or this place when
+	-- headless.savePlaceEnabled is true, and appends {PlaceId,
+	-- SaveWithoutPublish} to headless.savedPlaces.
+	method("AssetService", "SavePlaceAsync", function(service, request)
+		onServer(service, "SavePlaceAsync")
+		request = params(request, 1, "SavePlaceAsync")
+		local id = request.PlaceId or game.PlaceId
+		int(id, 1, "SavePlaceAsync")
+		env.task.wait()
+		if not created[id] and not (id == game.PlaceId and headless.savePlaceEnabled == true) then
+			error(`SavePlaceAsync is not enabled for place {id}`, 2)
+		end
+		table.insert(headless.savedPlaces, { PlaceId = id, SaveWithoutPublish = request.SaveWithoutPublish == true })
+	end)
+
+	-- DataModel content is an opaque copy in Roblox. Here it is Content from a
+	-- copy of the mesh or image, so it loads and displays the same way.
+	method("AssetService", "CreateDataModelContentAsync", function(_, content, options)
+		if typeof(content) ~= "Content" then
+			error(`Unable to cast {typeof(content)} to Content`, 2)
+		end
+		params(options, 2, "CreateDataModelContentAsync")
+		local object = content.Object or host.meshFromContent(content)
+		local copy = object and (host.copyMesh(object) or host.copyImage(object))
+		if not copy then
+			error("CreateDataModelContentAsync needs Content wrapping an EditableMesh or EditableImage", 2)
+		end
+		env.task.wait()
+		return Enum.CreateContentResult.Success, Content.fromObject(copy)
+	end)
+	local function images(content, keys, name, editableOnly)
+		if type(content) ~= "table" then
+			error(`Unable to cast {typeof(content)} to Dictionary`, 3)
+		end
+		local maps = {}
+		for key, value in content do
+			if not table.find(keys, key) then
+				warn(`{name} ignores unknown key {tostring(key)}`)
+			elseif typeof(value) ~= "Content" then
+				error(`{name}'s {key} must be Content, got {typeof(value)}`, 3)
+			elseif editableOnly and not (value.Object and host.imageFixture(value.Object)) then
+				error(`{name}'s {key} must be Content containing an EditableImage`, 3)
+			else
+				maps[key] = value
+			end
+		end
+		return maps
+	end
+	method("AssetService", "CreateDecalAsync", function(_, content)
+		local maps = images(content, { "TextureContent", "NormalMapContent", "MetalnessMapContent", "RoughnessMapContent" }, "CreateDecalAsync", true)
+		if next(maps) == nil then
+			error("CreateDecalAsync needs at least one map", 2)
+		end
+		env.task.wait()
+		local decal = Instance.new("Decal")
+		for key, value in maps do
+			decal[key] = value
+		end
+		return decal
+	end)
+	method("AssetService", "CreateSurfaceAppearanceAsync", function(_, content)
+		local maps = images(content, { "ColorMap", "MetalnessMap", "NormalMap", "RoughnessMap", "EmissiveMask" }, "CreateSurfaceAppearanceAsync", false)
+		env.task.wait()
+		local appearance = Instance.new("SurfaceAppearance")
+		for key, value in maps do
+			appearance[key .. "Content"] = value
+		end
+		return appearance
+	end)
+
+	-- Prompts shown to a player are appended to headless.createPrompts as
+	-- {Player, Object, AssetType}. headless.createContent decides the answer:
+	-- true publishes, a PromptCreatePlatformContentResult fails with it, a
+	-- function (player, object) returns either, and nil means the player gave no
+	-- input.
+	headless.createPrompts = {}
+	method("AssetService", "PromptCreatePlatformContentAsync", function(service, player, object, kind)
+		onServer(service, "PromptCreatePlatformContentAsync")
+		if typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error(`invalid argument #1 to 'PromptCreatePlatformContentAsync' (Player expected, got {typeof(player)})`, 2)
+		end
+		assetType(kind, 3, "PromptCreatePlatformContentAsync")
+		if kind ~= T.Image or not host.imageFixture(object) then
+			error("PromptCreatePlatformContentAsync takes only an EditableImage as AssetType.Image", 2)
+		end
+		table.insert(headless.createPrompts, { Player = player, Object = object, AssetType = kind })
+		local fixture = host.imageFixture(object)
+		env.task.wait()
+		local answer = headless.createContent
+		if type(answer) == "function" then
+			answer = answer(player, object)
+		end
+		local R = Enum.PromptCreatePlatformContentResult
+		if answer == true or answer == R.Success then
+			nextAsset += 1
+			store("images", nextAsset, fixture)
+			versions[nextAsset], kinds[nextAsset] = 1, T.Image
+			table.insert(headless.createdAssets, {
+				AssetId = nextAsset,
+				AssetType = T.Image,
+				Name = object.Name,
+				Description = "",
+				CreatorId = player.UserId,
+				CreatorType = Enum.AssetCreatorType.User,
+				Version = 1,
+			})
+			return R.Success, nextAsset
+		elseif typeof(answer) == "EnumItem" and answer.EnumType == R then
+			return answer, nil
+		end
+		return R.NoUserInput, nil
+	end)
+	-- headless.videoAnimations[userId] decides a video import: an AnimationClip
+	-- imports a copy of it, an AnimationClipFromVideoStatus fails with it, and
+	-- nil means the player cancelled. An import reports Initializing, Pending and
+	-- Processing to the callback, a frame apart.
+	headless.videoImportPrompts = {}
+	method("AssetService", "PromptImportAnimationClipFromVideoAsync", function(service, player, progress)
+		onServer(service, "PromptImportAnimationClipFromVideoAsync")
+		if typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error(`invalid argument #1 to 'PromptImportAnimationClipFromVideoAsync' (Player expected, got {typeof(player)})`, 2)
+		elseif type(progress) ~= "function" then
+			error(`invalid argument #2 to 'PromptImportAnimationClipFromVideoAsync' (function expected, got {typeof(progress)})`, 2)
+		end
+		table.insert(headless.videoImportPrompts, player)
+		env.task.wait()
+		local S = Enum.AnimationClipFromVideoStatus
+		local answer = (headless.videoAnimations or {})[player.UserId]
+		if answer == nil or answer == S.Cancelled then
+			return S.Cancelled, nil
+		end
+		for _, status in { S.Initializing, S.Pending, S.Processing } do
+			progress(status)
+			env.task.wait()
+		end
+		if typeof(answer) == "Instance" and answer:IsA("AnimationClip") then
+			return S.Success, answer:Clone()
+		elseif typeof(answer) == "EnumItem" and answer.EnumType == S and answer ~= S.Success then
+			return answer, nil
+		end
+		return S.ErrorGeneric, nil
+	end)
 end

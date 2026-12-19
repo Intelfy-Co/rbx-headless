@@ -599,6 +599,21 @@ return function(host, env)
 		headless.composedDecals[decal] = copied
 	end)
 
+	-- An image fixture holding a copy of an image's pixels, for uploads.
+	function host.imageFixture(img)
+		local s = typeof(img) == "Instance" and not host.isDestroyed(img) and images[img]
+		if not s then
+			return nil
+		end
+		local copy = buffer.create(buffer.len(s.data))
+		buffer.copy(copy, 0, s.data)
+		return { Size = Vector2.new(s.w, s.h), Pixels = copy }
+	end
+	function host.copyImage(img)
+		local fixture = host.imageFixture(img)
+		return fixture and new(fixture.Size.X, fixture.Size.Y, fixture.Pixels)
+	end
+
 	-- A new image is 512 × 512 unless options.Size says otherwise, and starts
 	-- transparent black. No memory budget applies.
 	method("AssetService", "CreateEditableImage", function(_, options)
