@@ -5005,16 +5005,24 @@ fn datastore_all_scopes_and_per_type_rate_limits() {
         -- Reads skip the 4-second cache so that each one makes a request.
         local fresh = Instance.new("DataStoreGetOptions")
         fresh.UseCache = false
-        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == math.huge)
+        -- Requests count against the default limits from the start; a minute frees them.
+        local n = #game:GetService("Players"):GetPlayers()
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) < 60 + 40 * n)
+        task.wait(61)
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 60 + 40 * n)
         DataStoreService:SetRateLimitForRequestType(T.StandardRead, 1, 1)
-        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 3)
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 1 + n)
         houses:GetAsync("house3", fresh)
         houses:UpdateAsync("house3", function(v) return v + 1 end)
-        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 1)
-        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardWrite) == math.huge)
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == n - 1)
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardWrite) == 60 + 40 * n - 1)
+        for _ = 1, n - 1 do
+            houses:GetAsync("house3", fresh)
+        end
+        -- Past the limit a request waits in the queue for the window to free.
+        local queuedAt = os.clock()
         houses:GetAsync("house3", fresh)
-        local ok, err = pcall(houses.GetAsync, houses, "house3", fresh)
-        assert(not ok and err:find("throttled"), err)
+        assert(os.clock() - queuedAt > 50, os.clock() - queuedAt)
         houses:SetAsync("house3", 5)
         local ordered = DataStoreService:GetOrderedDataStore("Scores")
         ordered:SetAsync("a", 1)
@@ -5026,8 +5034,65 @@ fn datastore_all_scopes_and_per_type_rate_limits() {
         assert(not pcall(DataStoreService.SetRateLimitForRequestType, DataStoreService, T.StandardList, 1.5, 0))
         DataStoreService:SetRateLimitForRequestType(T.OrderedRead, 1, 0)
         ordered:GetAsync("a")
-        assert(not pcall(ordered.GetAsync, ordered, "a"))
+        queuedAt = os.clock()
+        ordered:GetAsync("a")
+        assert(os.clock() - queuedAt > 50)
         assert(houses:GetAsync("house3") == 5)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn datastore_default_limits_queue_and_drop_requests() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local DataStoreService = game:GetService("DataStoreService")
+        local T = Enum.DataStoreRequestType
+        local n = #game:GetService("Players"):GetPlayers()
+        -- Roblox's default limits per minute apply to each request type.
+        local expected = {
+            StandardRead = 60 + 40 * n, StandardWrite = 60 + 40 * n, StandardList = 5 + 2 * n,
+            StandardRemove = 60 + 40 * n, OrderedRead = 60 + 40 * n, OrderedWrite = 30 + 5 * n,
+            OrderedList = 5 + 2 * n, OrderedRemove = 30 + 5 * n,
+        }
+        for name, budget in expected do
+            assert(DataStoreService:GetRequestBudgetForRequestType(T[name]) == budget, name)
+        end
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.GetAsync) == math.huge)
+        -- Ordered writes run out first; the next ones queue, up to 30, and the rest drop.
+        local scores = DataStoreService:GetOrderedDataStore("Scores")
+        local limit = expected.OrderedWrite
+        local done, dropped, errors = 0, 0, {}
+        for i = 1, limit + 35 do
+            task.spawn(function()
+                local ok, err = pcall(scores.SetAsync, scores, "k" .. i, i)
+                if ok then
+                    done += 1
+                else
+                    dropped += 1
+                    table.insert(errors, err)
+                end
+            end)
+        end
+        task.wait(1)
+        assert(done == limit and dropped == 5, done .. " " .. dropped)
+        assert(errors[1]:find("OrderedWrite request was throttled by game server limits or the request queue was full.", 1, true), errors[1])
+        assert(headless.datastore.stats().queued == 30)
+        task.wait(65)
+        assert(done == limit + 30, done)
+        -- Reads keep their own budget meanwhile, and the limits can be turned off.
+        assert(scores:GetAsync("k1") == 1)
+        headless.datastore.configure({ defaultLimits = 0 })
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.OrderedWrite) == math.huge)
+        for i = 1, limit + 5 do
+            scores:SetAsync("again" .. i, i)
+        end
+        assert(not pcall(headless.datastore.configure, { defaultLimits = 2 }))
     "#,
         ],
         0,
