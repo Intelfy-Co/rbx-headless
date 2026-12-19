@@ -322,6 +322,11 @@
    "probe": "game:GetService(\"HttpService\")"
   },
   {
+   "class": "WebStreamClient",
+   "area": "Data",
+   "probe": "Instance.new(\"WebStreamClient\")"
+  },
+  {
    "class": "TweenService",
    "area": "Tweens and sound",
    "probe": "game:GetService(\"TweenService\")"

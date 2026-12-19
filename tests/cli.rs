@@ -3088,6 +3088,82 @@ fn http_requests_go_through_the_fixture() {
 }
 
 #[test]
+fn web_stream_clients_open_receive_and_close_through_the_fixture() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local Http = game:GetService("HttpService")
+        local Type = Enum.WebStreamClientType
+        local State = Enum.WebStreamClientState
+        assert(not pcall(Http.CreateWebStreamClient, Http, Type.SSE, { Url = "https://a.test/" }))
+        local requests = {}
+        headless.webStream = function(kind, request)
+            table.insert(requests, kind .. " " .. request.Method .. " " .. request.Url)
+            if request.Url:find("missing") then
+                return { StatusCode = 404 }
+            elseif request.Url:find("broken") then
+                error("refused")
+            end
+            return { Headers = "content-type: text/event-stream", Messages = { "data: one", "data: two" }, Close = request.Url:find("short") ~= nil }
+        end
+        local log = {}
+        local sse = Http:CreateWebStreamClient(Type.SSE, { Url = "https://a.test/short", Method = "POST", Body = "{}" })
+        assert(sse.ClassName == "WebStreamClient" and sse.ConnectionState == State.Connecting)
+        assert(not pcall(function() sse.ConnectionState = State.Open end))
+        sse.Opened:Connect(function(code, headers) table.insert(log, code .. " " .. headers) end)
+        sse.MessageReceived:Connect(function(m) table.insert(log, m) end)
+        sse.Closed:Connect(function() table.insert(log, "closed") end)
+        task.wait(0.2)
+        assert(table.concat(log, "|") == "200 content-type: text/event-stream|data: one|data: two|closed", table.concat(log, "|"))
+        assert(sse.ConnectionState == State.Closed and requests[1] == "SSE POST https://a.test/short")
+        assert(headless.webStreams[1].body == "{}" and headless.webStreams[1].state == "Closed")
+
+        local errors = {}
+        for _, url in { "https://a.test/missing", "https://a.test/broken" } do
+            local c = Http:CreateWebStreamClient(Type.RawStream, { Url = url })
+            c.Error:Connect(function(code, message) table.insert(errors, code .. " " .. message) end)
+        end
+        task.wait(0.1)
+        assert(errors[1] == "404 Not Found" and errors[2]:find("^0 .*refused"), table.concat(errors, "|"))
+
+        -- A WebSocket sends; the test plays the server.
+        local ws = Http:CreateWebStreamClient(Type.WebSocket, { Url = "https://a.test/ws" })
+        local got = {}
+        ws.MessageReceived:Connect(function(m) table.insert(got, m) end)
+        ws:Send("hello")
+        task.wait(0.1)
+        headless.streamMessage(ws, "pushed")
+        task.wait()
+        assert(table.concat(got, ",") == "data: one,data: two,pushed" and headless.webStreams[4].sent[1] == "hello")
+        local open = {}
+        for i = 1, 3 do
+            table.insert(open, Http:CreateWebStreamClient(Type.SSE, { Url = "https://a.test/" .. i }))
+        end
+        assert(not pcall(Http.CreateWebStreamClient, Http, Type.SSE, { Url = "https://a.test/5" }))
+        open[1]:Close()
+        assert(open[1].ConnectionState == State.Closed)
+        Http:CreateWebStreamClient(Type.SSE, { Url = "https://a.test/5" })
+        headless.failStream(ws, 500, "gone")
+        assert(ws.ConnectionState == State.Error)
+        assert(not pcall(Http.CreateWebStreamClient, Http, Type.SSE, { Url = "ftp://a.test/" }))
+        assert(not pcall(Http.CreateWebStreamClient, Http, "SSE", { Url = "https://a.test/" }))
+        local ok, err = pcall(headless.client, game.Players:GetPlayers()[1], [[
+            game:GetService("HttpService"):CreateWebStreamClient(Enum.WebStreamClientType.SSE, { Url = "https://a.test/" })
+        ]])
+        assert(not ok and err:find("server"), err)
+        headless.studio = false
+        assert(not pcall(Http.CreateWebStreamClient, Http, Type.SSE, { Url = "https://a.test/6" }))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn secrets_reach_http_fixtures_without_showing_their_value() {
     run(
         &[
