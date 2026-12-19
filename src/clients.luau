@@ -1891,6 +1891,47 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return active
 		end
 		input:GetPropertyChangedSignal("PreferredInput"):Connect(usePad)
+		-- Roblox's VehicleController: while the local Humanoid sits in a VehicleSeat,
+		-- the move input, before it turns with the camera, sets the seat's
+		-- ThrottleFloat (forward positive) and SteerFloat (right positive) every frame,
+		-- and Throttle and Steer to the nearest whole value, on the client and, as
+		-- the engine sends an occupant's input, on the server. They return to 0 when
+		-- the character leaves the seat.
+		local driven
+		local function setSeat(seat, throttle, steer)
+			local server = host.original(seat)
+			for _, target in { seat, server } do
+				if target and target.Parent then
+					local whole = math.clamp(math.round(throttle), -1, 1)
+					local turn = math.clamp(math.round(steer), -1, 1)
+					if target.ThrottleFloat ~= throttle then
+						target.ThrottleFloat = throttle
+					end
+					if target.SteerFloat ~= steer then
+						target.SteerFloat = steer
+					end
+					if target.Throttle ~= whole then
+						target.Throttle = whole
+					end
+					if target.Steer ~= turn then
+						target.Steer = turn
+					end
+				end
+			end
+		end
+		local function drive(humanoid, dir)
+			local seat = humanoid and humanoid.SeatPart
+			if not (seat and seat:IsA("VehicleSeat")) then
+				seat = nil
+			end
+			if driven and driven ~= seat then
+				setSeat(driven, 0, 0)
+			end
+			driven = seat
+			if seat then
+				setSeat(seat, math.clamp(0 - dir.Z, -1, 1), math.clamp(dir.X, -1, 1))
+			end
+		end
 		local click = host.clickToMove(c)
 		local touch = host.touchControls(c)
 		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, function(dt)
@@ -1934,6 +1975,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if touchJump and humanoid then
 				humanoid.Jump = true
 			end
+			drive(humanoid, dir)
 			-- A click-to-move path walks the character in world space while no key does.
 			if click.step(player, humanoid, clicking and active, dt) and dir.Magnitude == 0 then
 				moving = true
