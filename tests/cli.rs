@@ -4111,6 +4111,90 @@ fn touch_controls_walk_and_jump_the_local_character() {
 }
 
 #[test]
+fn vehicle_seat_occupants_drive_throttle_and_steer() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"controls","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[300,1,300]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local h = p.Character.Humanoid
+        local seat = Instance.new("VehicleSeat")
+        seat.Anchored, seat.Position, seat.Parent = true, Vector3.new(30, 0.5, -10), workspace
+        local changes = 0
+        seat:GetPropertyChangedSignal("Throttle"):Connect(function() changes += 1 end)
+        task.wait(0.1)
+        seat:Sit(h)
+        task.wait(0.2)
+        -- The client sees the seat's occupant.
+        assert(headless.client(p, [[
+            local s, me = workspace.VehicleSeat, game.Players.LocalPlayer.Character.Humanoid
+            return s.Occupant == me and me.SeatPart == s and me.Sit
+        ]]))
+        local function hold(...)
+            for _, key in { ... } do headless.key(p, key, true) end
+            task.wait(0.1)
+        end
+        local function release(...)
+            for _, key in { ... } do headless.key(p, key, false) end
+            task.wait(0.1)
+        end
+        local function state()
+            return seat.ThrottleFloat, seat.Throttle, seat.SteerFloat, seat.Steer
+        end
+        -- W drives forward and D steers right, on the server and the client.
+        hold(Enum.KeyCode.W, Enum.KeyCode.D)
+        local tf, t, sf, st = state()
+        assert(tf == 1 and t == 1 and sf == 1 and st == 1, `{tf} {t} {sf} {st}`)
+        assert(headless.client(p, [[local s = workspace.VehicleSeat return s.ThrottleFloat == 1 and s.SteerFloat == 1]]))
+        assert(changes == 1)
+        release(Enum.KeyCode.W, Enum.KeyCode.D)
+        hold(Enum.KeyCode.S, Enum.KeyCode.A)
+        tf, t, sf, st = state()
+        assert(tf == -1 and t == -1 and sf == -1 and st == -1, `{tf} {t} {sf} {st}`)
+        release(Enum.KeyCode.S, Enum.KeyCode.A)
+        tf, t, sf, st = state()
+        assert(tf == 0 and t == 0 and sf == 0 and st == 0)
+        -- The character stays seated while driving, and Space gets it up, leaving the
+        -- seat at rest.
+        hold(Enum.KeyCode.W)
+        assert(seat.Occupant == h)
+        headless.key(p, Enum.KeyCode.Space, true)
+        task.wait(0.1)
+        headless.key(p, Enum.KeyCode.Space, false)
+        task.wait(0.1)
+        assert(seat.Occupant == nil)
+        tf, t = state()
+        assert(tf == 0 and t == 0, `{tf} {t}`)
+        release(Enum.KeyCode.W)
+        -- A plain Seat takes no driving input.
+        local chair = Instance.new("Seat")
+        chair.Anchored, chair.Position, chair.Parent = true, Vector3.new(-30, 0.5, -10), workspace
+        task.wait(0.1)
+        chair:Sit(h)
+        hold(Enum.KeyCode.W)
+        release(Enum.KeyCode.W)
+        assert(chair.Occupant == h)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn default_controls_walk_and_jump_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
