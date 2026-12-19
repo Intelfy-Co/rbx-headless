@@ -5128,6 +5128,66 @@ fn datastore_update_async_returns_the_stored_value_and_charges_its_read() {
 }
 
 #[test]
+fn other_servers_delay_messages_and_conflict_with_updates() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local messaging = game:GetService("MessagingService")
+        -- Other servers receive this server's messages, and both wait out the delay.
+        local log = {}
+        local start = os.clock()
+        local function note(who)
+            return function(m)
+                table.insert(log, string.format("%s:%s@%.1f", who, tostring(m.Data), os.clock() - start))
+            end
+        end
+        local other = headless.messaging.subscribe("chat", note("other"))
+        messaging:SubscribeAsync("chat", note("here"))
+        headless.messaging.delay = 1.5
+        start = os.clock()
+        messaging:PublishAsync("chat", "hi")
+        assert(#log == 0 and os.clock() - start < 0.1)
+        headless.messaging.publish("chat", "yo")
+        task.wait(1)
+        assert(#log == 0)
+        task.wait(1)
+        assert(table.concat(log, " ") == "here:hi@1.5 other:hi@1.5 here:yo@1.5", table.concat(log, " "))
+        other:Disconnect()
+        headless.messaging.delay = 0
+        messaging:PublishAsync("chat", "again")
+        assert(#log == 4 and log[4]:find("here:again"))
+        local ok, err = pcall(headless.messaging.subscribe, "chat", 5)
+        assert(not ok and err:find("callback"), err)
+        -- An update whose key changes between its read and its write runs again.
+        local stores = game:GetService("MemoryStoreService")
+        for _, kind in { "sorted", "hash" } do
+            local map = if kind == "sorted" then stores:GetSortedMap("Board") else stores:GetHashMap("Board")
+            map:SetAsync("score", 1, 60)
+            local seen, result = {}, nil
+            task.spawn(function()
+                result = map:UpdateAsync("score", function(old)
+                    table.insert(seen, old)
+                    return old + 10
+                end, 60)
+            end)
+            map:SetAsync("score", 100, 60)
+            task.wait(0.1)
+            assert(table.concat(seen, ",") == "1,100" and result == 110 and map:GetAsync("score") == 110, kind .. " " .. table.concat(seen, ","))
+            -- Without a competing write it runs once, and returning nil cancels.
+            table.clear(seen)
+            assert(map:UpdateAsync("score", function(old) table.insert(seen, old) return nil end, 60) == nil)
+            assert(#seen == 1 and map:GetAsync("score") == 110)
+        end
+        assert(headless.memoryStore.stats().conflicts == 2)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn messaging_delivers_within_the_worker_and_applies_limits() {
     run(
         &[

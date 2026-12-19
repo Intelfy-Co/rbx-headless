@@ -913,12 +913,14 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		return #times
 	end
 
-	-- Cross-server messages stay in the worker, which counts as the only server.
-	-- PublishAsync yields one frame and then delivers the message to this
-	-- server's subscribers. headless.messaging.publish(topic, data) delivers one
-	-- from another server. Roblox's per-minute limits apply; a message over a
-	-- receive limit is dropped and counted.
-	local messaging = { published = {}, dropped = 0 }
+	-- Cross-server messages stay in the worker. PublishAsync yields one frame and
+	-- then delivers the message to this server's subscribers, and to the other
+	-- servers a test stands in for with headless.messaging.subscribe(topic, fn).
+	-- headless.messaging.publish(topic, data) delivers one from another server.
+	-- Deliveries take headless.messaging.delay more seconds, 0 by default; Roblox
+	-- typically delivers within 1-2 seconds. Roblox's per-minute limits apply; a
+	-- message over a receive limit is dropped and counted.
+	local messaging = { published = {}, dropped = 0, delay = 0 }
 	headless.messaging = messaging
 	local topics, subscriptions, publishes, subscribes, received, receivedAll = {}, {}, {}, {}, {}, {}
 	local function serverOnly(service, name)
@@ -956,8 +958,33 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		table.insert(receivedAll, clock())
 		event:fire(data, sent)
 	end
+	-- After the delay, in a thread of its own.
+	local function later(fn)
+		local wait = messaging.delay
+		if type(wait) ~= "number" or wait <= 0 then
+			return fn()
+		end
+		local co = coroutine.create(function()
+			sleep(wait)
+			fn()
+		end)
+		coroutine.resume(co)
+	end
+	local elsewhere = {}
+	function messaging.subscribe(topic, fn)
+		message(topic)
+		if type(fn) ~= "function" then
+			error("headless.messaging.subscribe expects a callback function", 2)
+		end
+		elsewhere[topic] = elsewhere[topic] or signal()
+		return elsewhere[topic]:Connect(fn)
+	end
 	function messaging.publish(topic, data)
-		deliver(topic, message(topic, data), game:GetService("Workspace"):GetServerTimeNow())
+		data = message(topic, data)
+		local sent = game:GetService("Workspace"):GetServerTimeNow()
+		later(function()
+			deliver(topic, data, sent)
+		end)
 	end
 	host.method("MessagingService", "PublishAsync", function(service, topic, data)
 		serverOnly(service, "PublishAsync")
@@ -969,7 +996,12 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		local sent = game:GetService("Workspace"):GetServerTimeNow()
 		sleep(1 / 60)
 		table.insert(messaging.published, { topic = topic, data = copy(data), sent = sent })
-		deliver(topic, data, sent)
+		later(function()
+			deliver(topic, data, sent)
+			if elsewhere[topic] then
+				elsewhere[topic]:fire({ Data = copy(data), Sent = sent })
+			end
+		end)
 	end)
 	-- A subscription ends when it is disconnected or its script stops.
 	host.method("MessagingService", "SubscribeAsync", function(service, topic, callback)
@@ -1005,7 +1037,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	-- memory quota (64 KB + 1.2 KB per user seen this session) and the structure,
 	-- partition and key limits apply.
 	local memoryStore, memoryPlanned = {}, {}
-	local memoryStats = { requests = 0, throttled = 0, injected = 0 }
+	local memoryStats = { requests = 0, throttled = 0, injected = 0, conflicts = 0 }
 	local spent, peakUsers = {}, 0
 	local sortedMaps, hashMaps, queues = {}, {}, {}
 	local objects, structState = {}, {}
@@ -1231,6 +1263,18 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		return table.unpack(result, 2, result.n)
 	end
+	-- An update's write reaches the store a frame after its read, and is saved only
+	-- if no other request, from this server or a test standing in for another,
+	-- changed the key in between; otherwise the transform runs again on the newest
+	-- value, as Roblox documents.
+	local function committed(items, k, read)
+		sleep(1 / 60)
+		if items[k] == read then
+			return true
+		end
+		memoryStats.conflicts += 1
+		return false
+	end
 	local function setItem(items, k, value, seconds, sortKey, limited)
 		local size = sizeOf(k, value, sortKey)
 		local old = live(items, k)
@@ -1275,6 +1319,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			requests = memoryStats.requests,
 			throttled = memoryStats.throttled,
 			injected = memoryStats.injected,
+			conflicts = memoryStats.conflicts,
 			units = unitsUsed(),
 			memory = memoryUsed(),
 			quota = 64 * 1024 + 1.2 * 1024 * math.max(peakUsers, users()),
@@ -1353,14 +1398,19 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		begin("UpdateAsync", "sorted", structState[map])
 		local items = structState[map]
-		local item = live(items, k)
-		local value, sortKey = transform(fn, copy(item and item.value), item and item.sortKey)
-		if value == nil then
-			return nil
+		while true do
+			local read = items[k]
+			local item = live(items, k)
+			local value, sortKey = transform(fn, copy(item and item.value), item and item.sortKey)
+			if value == nil then
+				return nil
+			end
+			value, sortKey = memoryValue(value), sortKeyOf(sortKey)
+			if committed(items, k, read) then
+				setItem(items, k, value, seconds, sortKey, true)
+				return copy(value), sortKey
+			end
 		end
-		value, sortKey = memoryValue(value), sortKeyOf(sortKey)
-		setItem(items, k, value, seconds, sortKey, true)
-		return copy(value), sortKey
 	end)
 	host.method("MemoryStoreSortedMap", "RemoveAsync", function(map, k)
 		k = memoryKey(k)
@@ -1429,14 +1479,19 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		begin("UpdateAsync", "hash", structState[map], k, "both")
 		spend(1, "hash", structState[map], k, "both")
 		local items = structState[map]
-		local item = live(items, k)
-		local value = transform(fn, copy(item and item.value))
-		if value == nil then
-			return nil
+		while true do
+			local read = items[k]
+			local item = live(items, k)
+			local value = transform(fn, copy(item and item.value))
+			if value == nil then
+				return nil
+			end
+			value = memoryValue(value)
+			if committed(items, k, read) then
+				setItem(items, k, value, seconds)
+				return copy(value)
+			end
 		end
-		value = memoryValue(value)
-		setItem(items, k, value, seconds)
-		return copy(value)
 	end)
 	host.method("MemoryStoreHashMap", "RemoveAsync", function(map, k)
 		k = memoryKey(k)
