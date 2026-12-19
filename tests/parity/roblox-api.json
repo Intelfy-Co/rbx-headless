@@ -2087,6 +2087,22 @@
     "VREnabled"
    ]
   },
+  "WebStreamClient": {
+   "callbacks": [],
+   "events": [
+    "Closed",
+    "Error",
+    "MessageReceived",
+    "Opened"
+   ],
+   "methods": [
+    "Close",
+    "Send"
+   ],
+   "properties": [
+    "ConnectionState"
+   ]
+  },
   "WeldConstraint": {
    "callbacks": [],
    "events": [],

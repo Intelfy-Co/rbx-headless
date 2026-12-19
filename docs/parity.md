@@ -149,7 +149,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 110. [x] **UI styles.** StyleSheet, StyleRule and StyleLink applied to GUI objects, and Instance `GetStyled`, `GetStyledPropertyChangedSignal` and `StyledPropertiesChanged`.
 111. [x] **Solid modeling.** BasePart `UnionAsync`, `SubtractAsync` and `IntersectAsync`, returning a UnionOperation with the combined bounds. This is the CSG entry of the Systems table.
 112. [x] **Collision summaries.** BasePart `BindToCollisionSummaries`, reporting the touches the spatial index finds each step.
-113. [ ] **Web streams.** HttpService `CreateWebStreamClient`, from the HTTP fixture.
+113. [x] **Web streams.** HttpService `CreateWebStreamClient`, from the HTTP fixture.
 114. [ ] **Virtual input and VR recentering.** UserInputService `CreateVirtualInput` and `RecenterUserHeadCFrame`.
 115. [ ] **Free assets and mesh parts.** InsertService `GetFreeModelsAsync`, `GetFreeDecalsAsync` and `CreateMeshPartAsync`, AssetService `CreateMeshPartAsync`, `LoadAssetAsync` and `SearchAudioAsync`, and MeshPart `ApplyMesh`, from fixtures.
 116. [ ] **Editable images and meshes.** AssetService `CreateEditableImage`, `CreateEditableImageAsync`, `CreateEditableMesh`, `CreateEditableMeshAsync` and `ComposeDecalAsync`.

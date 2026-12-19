@@ -1629,51 +1629,59 @@ return function(host, env, world, heartbeat, signal)
 		all["Content-Type"] = all["Content-Type"] or contentTypes[kind.Name]
 		return body(request(service, "POST", url, data, all))
 	end)
-	local options = { Url = true, Method = true, Headers = true, Body = true, Compress = true, Timeout = true }
-	local locked = { ["user-agent"] = true, ["roblox-id"] = true, ["content-length"] = true }
+	-- Checks RequestAsync options, as CreateWebStreamClient does too, and returns the method.
+	do
+		local options = { Url = true, Method = true, Headers = true, Body = true, Compress = true, Timeout = true }
+		local locked = { ["user-agent"] = true, ["roblox-id"] = true, ["content-length"] = true }
+		function host.checkRequest(o)
+			if type(o) ~= "table" then
+				error(`Unable to cast {typeof(o)} to Dictionary`, 3)
+			end
+			for key in o do
+				if not options[key] then
+					error(`Unrecognized request option {key}`, 3)
+				end
+			end
+			if o.Url == nil then
+				error("Invalid request options", 3)
+			elseif type(reveal(o.Url)) ~= "string" then
+				error("Invalid URL type, URL should be a string or secret.", 3)
+			elseif not reveal(o.Url):lower():match("^https?://") then
+				error("URL must be http", 3)
+			end
+			local verb = o.Method or "GET"
+			if type(verb) ~= "string" then
+				error("Invalid request options, Method should be a string", 3)
+			end
+			if o.Body ~= nil and (verb:upper() == "GET" or verb:upper() == "HEAD") then
+				error(`Invalid request options, Body should be empty for 'GET' or 'HEAD' method`, 3)
+			end
+			if o.Body ~= nil and type(o.Body) ~= "string" then
+				error("Invalid request options, Body should be a string", 3)
+			end
+			if o.Headers ~= nil and type(o.Headers) ~= "table" then
+				error("Invalid request options, Headers should be a table", 3)
+			end
+			for key in o.Headers or {} do
+				if locked[tostring(key):lower()] then
+					error(`Header "{key}" is not allowed!`, 3)
+				end
+			end
+			if o.Timeout ~= nil and (type(o.Timeout) ~= "number" or o.Timeout <= 0 or o.Timeout > 120) then
+				error("Timeout value must be greater than 0 and no greater than 120 seconds.", 3)
+			end
+			if
+				o.Compress ~= nil
+				and (typeof(o.Compress) ~= "EnumItem" or o.Compress.EnumType ~= Enum.HttpCompression)
+			then
+				error("Invalid request options, Compress should be an HttpCompression", 3)
+			end
+			return verb
+		end
+	end
+	host.reveal, host.httpReasons = reveal, REASONS
 	method("HttpService", "RequestAsync", function(service, o)
-		if type(o) ~= "table" then
-			error(`Unable to cast {typeof(o)} to Dictionary`, 2)
-		end
-		for key in o do
-			if not options[key] then
-				error(`Unrecognized request option {key}`, 2)
-			end
-		end
-		if o.Url == nil then
-			error("Invalid request options", 2)
-		elseif type(reveal(o.Url)) ~= "string" then
-			error("Invalid URL type, URL should be a string or secret.", 2)
-		elseif not reveal(o.Url):lower():match("^https?://") then
-			error("URL must be http", 2)
-		end
-		local verb = o.Method or "GET"
-		if type(verb) ~= "string" then
-			error("Invalid request options, Method should be a string", 2)
-		end
-		if o.Body ~= nil and (verb:upper() == "GET" or verb:upper() == "HEAD") then
-			error(`Invalid request options, Body should be empty for 'GET' or 'HEAD' method`, 2)
-		end
-		if o.Body ~= nil and type(o.Body) ~= "string" then
-			error("Invalid request options, Body should be a string", 2)
-		end
-		if o.Headers ~= nil and type(o.Headers) ~= "table" then
-			error("Invalid request options, Headers should be a table", 2)
-		end
-		for key in o.Headers or {} do
-			if locked[tostring(key):lower()] then
-				error(`Header "{key}" is not allowed!`, 2)
-			end
-		end
-		if o.Timeout ~= nil and (type(o.Timeout) ~= "number" or o.Timeout <= 0 or o.Timeout > 120) then
-			error("Timeout value must be greater than 0 and no greater than 120 seconds.", 2)
-		end
-		if
-			o.Compress ~= nil
-			and (typeof(o.Compress) ~= "EnumItem" or o.Compress.EnumType ~= Enum.HttpCompression)
-		then
-			error("Invalid request options, Compress should be an HttpCompression", 2)
-		end
+		local verb = host.checkRequest(o)
 		return request(service, verb, o.Url, o.Body, o.Headers)
 	end)
 	-- Every byte that is not an ASCII letter or digit becomes %XX, as Roblox encodes.
@@ -4257,6 +4265,7 @@ return function(host, env, world, heartbeat, signal)
 			},
 		})
 		derivedProps.derive, derivedProps.expect, derivedProps.stored = derive, expect, stored
+		host.derive = derive
 		derivedProps.degrees = degrees
 		host.derivedProps = derivedProps
 	end
