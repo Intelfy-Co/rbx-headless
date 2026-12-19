@@ -13015,6 +13015,141 @@ fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
 }
 
 #[test]
+fn input_actions_follow_bindings_contexts_and_fire() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local function make(class, props, parent)
+        	local o = Instance.new(class)
+        	for k, v in props do o[k] = v end
+        	o.Parent = parent
+        	return o
+        end
+        local T, K = Enum.InputActionType, Enum.KeyCode
+        local play = make("InputContext", { Name = "Play" })
+        local sprint = make("InputAction", { Name = "Sprint" }, play)
+        make("InputBinding", { KeyCode = K.LeftShift }, sprint)
+        make("InputBinding", { KeyCode = K.ButtonY }, sprint)
+        local move = make("InputAction", { Name = "Move", Type = T.Direction2D }, play)
+        make("InputBinding", { Name = "Keys", Up = K.W, Down = K.S, Left = K.A, Right = K.D }, move)
+        make("InputBinding", { Name = "Stick", KeyCode = K.Thumbstick1 }, move)
+        local save = make("InputAction", { Name = "Save" }, play)
+        make("InputBinding", { KeyCode = K.S, PrimaryModifier = K.LeftControl }, save)
+        local throttle = make("InputAction", { Name = "Throttle", Type = T.Direction1D }, play)
+        make("InputBinding", { Up = K.Up, Down = K.Down, Scale = 0.5 }, throttle)
+        local fly = make("InputAction", { Name = "Fly", Type = T.Direction3D }, play)
+        make("InputBinding", { Forward = K.I, Backward = K.K, Up = K.E }, fly)
+        local aim = make("InputAction", { Name = "Aim", Type = T.ViewportPosition }, play)
+        make("InputBinding", { KeyCode = K.MousePosition }, aim)
+        local menu = make("InputContext", { Name = "Menu", Priority = 2000, Sink = true, Enabled = false })
+        local close = make("InputAction", { Name = "Close" }, menu)
+        make("InputBinding", { KeyCode = K.LeftShift }, close)
+        local scripted = make("InputAction", { Name = "Scripted", Type = T.Direction1D }, play)
+        local fire = make("InputBinding", { Type = Enum.InputBindingType.Scriptable }, scripted)
+        play.Parent, menu.Parent = game.ReplicatedStorage, game.ReplicatedStorage
+        -- Scriptable bindings fire on the server too, deduplicated and type-checked.
+        local changes = 0
+        scripted.StateChanged:Connect(function() changes += 1 end)
+        fire:Fire(0.5)
+        fire:Fire(0.5)
+        assert(scripted:GetState() == 0.5 and changes == 1)
+        assert(not pcall(fire.Fire, fire, true) and not pcall(function() play.Sprint.InputBinding:Fire(true) end))
+        scripted.Enabled = false
+        assert(scripted:GetState() == 0 and changes == 2)
+        fire:Fire(1)
+        assert(scripted:GetState() == 0 and sprint:GetState() == false and move:GetState() == Vector2.zero)
+        local p = game.Players.Player1
+        Instance.new("PlayerGui").Parent = p
+        headless.sync()
+        headless.client(p, [[
+        	_G.log = {}
+        	local rs = game.ReplicatedStorage
+        	for _, a in { rs.Play.Sprint, rs.Menu.Close } do
+        		a.Pressed:Connect(function() table.insert(_G.log, a.Name .. "+") end)
+        		a.Released:Connect(function() table.insert(_G.log, a.Name .. "-") end)
+        	end
+        	rs.Play.Move.StateChanged:Connect(function(v) table.insert(_G.log, tostring(v)) end)
+        ]])
+        local function log()
+        	return headless.client(p, "local s = table.concat(_G.log, ' ') table.clear(_G.log) return s")
+        end
+        local function state(name)
+        	return headless.client(p, `return game.ReplicatedStorage.Play.{name}:GetState()`)
+        end
+        -- A Bool action is pressed while any of its bindings is.
+        headless.key(p, K.LeftShift, true)
+        headless.key(p, K.ButtonY, true)
+        headless.key(p, K.LeftShift, false)
+        assert(state("Sprint") == true and log() == "Sprint+")
+        headless.key(p, K.ButtonY, false)
+        assert(state("Sprint") == false and log() == "Sprint-")
+        -- Composite directions are clamped to length 1; the latest nonzero binding wins.
+        headless.key(p, K.W, true)
+        headless.key(p, K.D, true)
+        headless.thumbstick(p, K.Thumbstick1, Vector2.new(0.5, 0))
+        headless.thumbstick(p, K.Thumbstick1, Vector2.zero)
+        assert(log() == "0, 1 0.70710677, 0.70710677 0.5, 0 0.70710677, 0.70710677", "moves")
+        assert(headless.client(p, "return game.ReplicatedStorage.Play.Move.PreferredBinding.Name") == "Stick")
+        headless.key(p, K.W, false)
+        headless.key(p, K.D, false)
+        assert(state("Move") == Vector2.zero and headless.client(p, "return game.ReplicatedStorage.Play.Move.PreferredBinding.Name") == "Keys")
+        -- Modifiers must be held; Scale scales directions; Forward is negative Z.
+        headless.key(p, K.S, true)
+        assert(state("Save") == false and state("Move") == Vector2.new(0, -1))
+        headless.key(p, K.LeftControl, true)
+        assert(state("Save") == true)
+        headless.key(p, K.S, false)
+        headless.key(p, K.LeftControl, false)
+        headless.key(p, K.Down, true)
+        assert(state("Throttle") == -0.5)
+        headless.key(p, K.Down, false)
+        headless.key(p, K.I, true)
+        headless.key(p, K.E, true)
+        assert(state("Fly") == Vector3.new(0, 1, -1).Unit)
+        headless.key(p, K.I, false)
+        headless.key(p, K.E, false)
+        headless.moveMouse(p, Vector2.new(100, 20))
+        assert(state("Aim") == Vector2.new(100, 78))
+        -- A higher Sink context keeps its keys from lower ones; disabling it releases.
+        log()
+        headless.client(p, "game.ReplicatedStorage.Menu.Enabled = true")
+        headless.key(p, K.LeftShift, true)
+        assert(log() == "Close+" and state("Sprint") == false)
+        headless.client(p, "game.ReplicatedStorage.Menu.Enabled = false")
+        assert(log() == "Close-")
+        headless.key(p, K.LeftShift, false)
+        headless.key(p, K.LeftShift, true)
+        assert(log() == "Sprint+")
+        headless.client(p, "game.ReplicatedStorage.Play.Sprint.Enabled = false")
+        assert(log() == "Sprint-")
+        headless.key(p, K.LeftShift, false)
+        -- A GuiButton bound through UIButton presses the action while held.
+        headless.client(p, [[
+        	local gui = Instance.new("ScreenGui")
+        	local button = Instance.new("TextButton")
+        	button.Size, button.Parent = UDim2.fromOffset(100, 100), gui
+        	gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+        	local a = game.ReplicatedStorage.Play.Sprint
+        	a.Enabled = true
+        	local b = Instance.new("InputBinding")
+        	b.UIButton, b.Parent = button, a
+        ]])
+        headless.moveMouse(p, Vector2.new(50, 50))
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        assert(state("Sprint") == true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        assert(state("Sprint") == false and log() == "Sprint+ Sprint-")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mobile_action_buttons_and_bound_action_info() {
     run(
         &[

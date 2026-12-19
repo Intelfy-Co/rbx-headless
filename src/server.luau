@@ -405,6 +405,7 @@ host.images(host, shared)
 host.meshes(host, shared)
 host.calls(host, shared)
 host.logs(host, shared)
+host.inputActions(host, shared)
 logPrint, logWarn = host.printers(game, writePrint, writeWarn)
 -- An error that ends a thread is reported on the DataModel that ran it.
 function phases.onError(err, trace, co, owner)
