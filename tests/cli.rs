@@ -1120,6 +1120,53 @@ fn text_chat_sends_filters_and_delivers_through_channels() {
 }
 
 #[test]
+fn chat_style_translation_setting_and_chat_groups_come_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        local chat = game:GetService("TextChatService")
+        local a, b = Players:GetPlayers()[1], Players:GetPlayers()[2]
+        assert(Players.ClassicChat and not Players.BubbleChat)
+        headless.chatStyle = Enum.ChatStyle.ClassicAndBubble
+        assert(Players.ClassicChat and Players.BubbleChat)
+        headless.chatStyle = "Bubble"
+        assert(Players.BubbleChat and not Players.ClassicChat)
+        assert(headless.client(a, [[return game:GetService("Players").BubbleChat]]) == true)
+        Players.BubbleChat = false
+        assert(not Players.BubbleChat and not pcall(function() Players.ClassicChat = "yes" end))
+
+        assert(chat.ChatTranslationEnabled == false)
+        headless.chatTranslation[b.UserId] = false
+        local read = [[return game:GetService("TextChatService").ChatTranslationEnabled]]
+        assert(headless.client(a, read) == true and headless.client(b, read) == false)
+        chat.ChatTranslationEnabled = true
+        assert(chat.ChatTranslationEnabled)
+
+        local groups = chat:GetChatGroupsAsync({ a, b })
+        assert(#groups == 2 and groups[1][1] == "default" and groups[2][1] == "default")
+        headless.chatDisabled[b.UserId] = true
+        headless.chatGroups[a.UserId] = { "us-13", "all" }
+        groups = chat:GetChatGroupsAsync({ a, b })
+        assert(table.concat(groups[1], ",") == "all,us-13" and #groups[2] == 0)
+        local left = Instance.new("Player")
+        assert(not pcall(chat.GetChatGroupsAsync, chat, { left }))
+        assert(not pcall(chat.GetChatGroupsAsync, chat, { workspace }))
+        local ok, err = pcall(headless.client, a, [[
+            return game:GetService("TextChatService"):GetChatGroupsAsync({})
+        ]])
+        assert(not ok and err:find("server"), err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn legacy_chat_fires_chatted_and_runs_chat_callbacks() {
     run(
         &[
