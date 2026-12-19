@@ -3034,6 +3034,84 @@ fn owning_clients_move_their_characters() {
 }
 
 #[test]
+fn the_left_thumbstick_walks_the_local_character() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"controls","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,1,400],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local root = p.Character.HumanoidRootPart
+        local K = Enum.KeyCode
+        local function preferred()
+            return headless.client(p, [[return game:GetService("UserInputService").PreferredInput]])
+        end
+        local function tilt(at, seconds, pad)
+            local start = root.Position
+            headless.thumbstick(p, K.Thumbstick1, at, pad)
+            task.wait(seconds or 0.5)
+            headless.thumbstick(p, K.Thumbstick1, Vector2.zero, pad)
+            task.wait(0.4)
+            return (root.Position - start) * Vector3.new(1, 0, 1)
+        end
+        assert(preferred() == Enum.PreferredInput.KeyboardAndMouse)
+        -- Using a gamepad makes it the preferred input, and the gamepad controls
+        -- walk the character relative to the camera, at the stick's tilt.
+        local moved = tilt(Vector2.new(0, 1))
+        assert(preferred() == Enum.PreferredInput.Gamepad)
+        assert(moved.Z < -6 and math.abs(moved.X) < 0.1, tostring(moved))
+        local full = moved.Magnitude
+        moved = tilt(Vector2.new(0.5, 0))
+        assert(moved.X > 0 and math.abs(moved.Magnitude - full / 2) < 1, tostring(moved))
+        assert(tilt(Vector2.new(0.15, 0)).Magnitude < 0.05)
+        assert(headless.client(p, [[
+            local cas = game:GetService("ContextActionService")
+            return cas:GetBoundActionInfo("moveThumbstick").priorityLevel == 2000
+                and cas:GetBoundActionInfo("jumpAction").priorityLevel == 2000
+        ]]))
+        -- ButtonA jumps while held.
+        local ground = root.Position.Y
+        headless.key(p, K.ButtonA, true)
+        task.wait(0.15)
+        headless.key(p, K.ButtonA, false)
+        assert(root.Position.Y > ground + 2, tostring(root.Position))
+        task.wait(1)
+        -- Only the lowest-numbered connected gamepad walks it.
+        assert(tilt(Vector2.new(0, 1), 0.5, Enum.UserInputType.Gamepad2).Magnitude < 0.05)
+        -- The keyboard takes over once it is used, and the gamepad actions go.
+        headless.key(p, K.W, true)
+        task.wait(0.3)
+        headless.key(p, K.W, false)
+        task.wait(0.5)
+        assert(preferred() == Enum.PreferredInput.KeyboardAndMouse)
+        assert(headless.client(p, [[
+            return next(game:GetService("ContextActionService"):GetBoundActionInfo("moveThumbstick")) == nil
+        ]]))
+        -- A developer movement mode other than UserChoice keeps the keyboard controls.
+        p.DevComputerMovementMode = Enum.DevComputerMovementMode.KeyboardMouse
+        task.wait(0.1)
+        assert(tilt(Vector2.new(0, 1)).Magnitude < 0.05)
+        assert(preferred() == Enum.PreferredInput.Gamepad)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn the_default_camera_turns_and_zooms_with_input() {
     let root = tempfile::tempdir().unwrap();
     fs::write(

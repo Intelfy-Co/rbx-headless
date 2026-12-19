@@ -1540,17 +1540,75 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			return false
 		end
+		-- Roblox's gamepad controls take over while DevComputerMovementMode is
+		-- UserChoice and PreferredInput is Gamepad: moveThumbstick and jumpAction, at
+		-- Medium priority, walk the character from the lowest-numbered connected
+		-- gamepad's left thumbstick past a 0.2 dead zone, at its tilt, and jump it
+		-- while ButtonA is held, sinking both.
+		local actions = c.game:GetService("ContextActionService")
+		local pad = { stick = Vector3.zero, jumping = false }
+		local function lowestPad()
+			local best
+			for _, kind in input:GetConnectedGamepads() do
+				if not best or kind.Value < best.Value then
+					best = kind
+				end
+			end
+			return best
+		end
+		local function usePad()
+			local player = c.forward[c.player]
+			local active = player
+				and c.controlState.enabled
+				and player.DevComputerMovementMode == Enum.DevComputerMovementMode.UserChoice
+				and input.PreferredInput == Enum.PreferredInput.Gamepad
+				and lowestPad()
+			if (active or nil) == pad.active then
+				return active
+			end
+			pad.active, pad.stick, pad.jumping = active or nil, Vector3.zero, false
+			if not active then
+				actions:UnbindAction("moveThumbstick")
+				actions:UnbindAction("jumpAction")
+				return nil
+			end
+			local medium = Enum.ContextActionPriority.Medium.Value
+			actions:BindActionAtPriority("jumpAction", function(_, s)
+				pad.jumping = s == Enum.UserInputState.Begin
+				return Enum.ContextActionResult.Sink
+			end, false, medium, K.ButtonA)
+			actions:BindActionAtPriority("moveThumbstick", function(_, s, io)
+				if s == Enum.UserInputState.Cancel then
+					pad.stick = Vector3.zero
+					return Enum.ContextActionResult.Sink
+				elseif io.UserInputType ~= pad.active then
+					return Enum.ContextActionResult.Pass
+				end
+				local at = io.Position
+				pad.stick = if at.Magnitude > 0.2 then Vector3.new(at.X, 0, -at.Y) else Vector3.zero
+				return Enum.ContextActionResult.Sink
+			end, false, medium, K.Thumbstick1)
+			return active
+		end
+		input:GetPropertyChangedSignal("PreferredInput"):Connect(usePad)
 		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, function()
 			local player = c.forward[c.player]
 			local humanoid = player and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 			local mode = player and player.DevComputerMovementMode
+			local gamepad = usePad()
 			local active = humanoid
 				and c.controlState.enabled
+				and not gamepad
 				and mode ~= Enum.DevComputerMovementMode.Scriptable
 				and mode ~= Enum.DevComputerMovementMode.ClickToMove
 				and not input:GetFocusedTextBox()
 			local dir = Vector3.zero
-			if active then
+			if gamepad and humanoid then
+				dir = pad.stick
+				if pad.jumping then
+					humanoid.Jump = true
+				end
+			elseif active then
 				local function axis(on)
 					return if on then 1 else 0
 				end

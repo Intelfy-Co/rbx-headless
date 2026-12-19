@@ -4847,6 +4847,9 @@ return function(host, env, heartbeat, signal)
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
 		local from = headless.mouseLocation or Vector2.zero
+		host.onClient(player, function()
+			host.interacted(input, false)
+		end)
 		if input.MouseBehavior ~= Enum.MouseBehavior.Default then
 			local delta = position - from
 			headless.mouseDelta = delta
@@ -4908,6 +4911,7 @@ return function(host, env, heartbeat, signal)
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
 		host.onClient(player, function()
+			host.interacted(input, false)
 			local list, _, sunk, x, y = guiUnderMouse(input, nil, true)
 			for _, obj in list do
 				local e = if delta > 0 then obj.MouseWheelForward else obj.MouseWheelBackward
@@ -5425,6 +5429,16 @@ return function(host, env, heartbeat, signal)
 			return true
 		end
 	end
+	-- PreferredInput follows the player's most recent interaction with a gamepad or
+	-- with the keyboard and mouse, as Roblox documents; on a client without a
+	-- keyboard and mouse, their input changes nothing.
+	local function interacted(input, gamepad)
+		local want = if gamepad then Enum.PreferredInput.Gamepad else Enum.PreferredInput.KeyboardAndMouse
+		if (gamepad or input.KeyboardEnabled or input.MouseEnabled) and input.PreferredInput ~= want then
+			input.PreferredInput = want
+		end
+	end
+	host.interacted = interacted
 	-- Runs the actions bound to an input, highest priority and newest first, until
 	-- one does not pass. Returns whether one sank it.
 	local function dispatch(cas, data, state)
@@ -5476,6 +5490,7 @@ return function(host, env, heartbeat, signal)
 		}
 		pad[stick] = data
 		host.onClient(player, function()
+			interacted(input, true)
 			local sink = dispatch(world:GetService("ContextActionService"), data, Enum.UserInputState.Change)
 			input.InputChanged:fire(data, sink)
 		end)
@@ -5527,6 +5542,7 @@ return function(host, env, heartbeat, signal)
 		local cas = world:GetService("ContextActionService")
 		local typing = data.UserInputType == Enum.UserInputType.Keyboard and focusedBox(input)
 		host.onClient(player, function()
+			interacted(input, isGamepad(data.UserInputType))
 			if typing then
 				if down and key == Enum.KeyCode.Return then
 					if host.keyboardShown(input) then
@@ -5541,11 +5557,13 @@ return function(host, env, heartbeat, signal)
 			local overGui = data.UserInputType ~= Enum.UserInputType.Keyboard
 				and MOUSE_BUTTONS[data.UserInputType]
 				and guiClick(input, data, down)
-			local sink = dispatch(cas, data, state)
-			if not sink then
+			-- Gamepad selection takes a press before context actions do, so a selected
+			-- button's ButtonA does not also jump.
+			local navigated = down and isGamepad(data.UserInputType) and navigate(world, input, data)
+			local sink = not navigated and dispatch(cas, data, state)
+			if not sink and not navigated then
 				activate(cas, data, down)
 			end
-			local navigated = not sink and down and isGamepad(data.UserInputType) and navigate(world, input, data)
 			if not sink and down and not navigated and (data.KeyCode == Enum.KeyCode.ButtonSelect or data.KeyCode == Enum.KeyCode.BackSlash) then
 				navigated = host.autoSelect(world, input, data)
 			end
