@@ -6315,6 +6315,100 @@ fn play_maps_fresh_remote_references_and_keeps_server_storage_private() {
 }
 
 #[test]
+fn streaming_sends_parts_and_models_around_each_focus() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        workspace.StreamingEnabled = true
+        workspace.StreamingTargetRadius = 100
+        local function part(name, at, parent)
+            local q = Instance.new("Part")
+            q.Name, q.Anchored, q.Position, q.Parent = name, true, at, parent or workspace
+            return q
+        end
+        local function model(name, mode, at)
+            local m = Instance.new("Model")
+            m.Name, m.ModelStreamingMode = name, mode
+            part("A", at, m)
+            part("B", at + V(300, 0, 0), m)
+            Instance.new("StringValue", m).Name = "Tag"
+            m.Parent = workspace
+            return m
+        end
+        part("Floor", V(0, -0.5, 0)).Size = V(50, 1, 50)
+        part("Near", V(20, 1, 0))
+        local far = part("Far", V(500, 1, 0))
+        Instance.new("Folder", workspace).Name = "Stuff"
+        local M = Enum.ModelStreamingMode
+        model("Atomic", M.Atomic, V(30, 1, 0))
+        model("Distant", M.Atomic, V(600, 1, 0))
+        model("Kept", M.Persistent, V(900, 1, 0))
+        local mine = model("Mine", M.PersistentPerPlayer, V(900, 1, 50))
+        model("Theirs", M.PersistentPerPlayer, V(900, 1, 90))
+        model("Loose", M.Nonatomic, V(30, 1, 30))
+        local p = game.Players:GetPlayers()[1]
+        mine:AddPersistentPlayer(p)
+        p:LoadCharacter()
+        task.wait(0.5)
+
+        -- Parts and atomic models near the character stream in; far ones do not. Other
+        -- instances, persistent models and a nonatomic model's container are always held.
+        local held = headless.client(p, [[
+            local w = workspace
+            local loose = w:FindFirstChild("Loose")
+            return {
+                near = w:FindFirstChild("Near") ~= nil, far = w:FindFirstChild("Far") ~= nil,
+                folder = w:FindFirstChild("Stuff") ~= nil,
+                atomic = w:FindFirstChild("Atomic") ~= nil and w.Atomic:FindFirstChild("B") ~= nil,
+                distant = w:FindFirstChild("Distant") ~= nil,
+                kept = w:FindFirstChild("Kept") ~= nil and w.Kept:FindFirstChild("B") ~= nil,
+                mine = w:FindFirstChild("Mine") ~= nil, theirs = w:FindFirstChild("Theirs") ~= nil,
+                loose = loose ~= nil and loose:FindFirstChild("A") ~= nil and loose:FindFirstChild("B") == nil and loose:FindFirstChild("Tag") ~= nil,
+            }
+        ]])
+        assert(held.near and not held.far and held.folder and held.atomic and not held.distant, "streamed")
+        assert(held.kept and held.mine and not held.theirs and held.loose, "persistent")
+
+        -- A part moved into range streams in, and so does an area asked for.
+        far.Position = V(50, 1, 0)
+        task.wait(0.2)
+        part("Away", V(0, 1, 800))
+        p:RequestStreamAroundAsync(V(0, 1, 800))
+        assert(headless.client(p, [[return workspace:FindFirstChild("Far") ~= nil and workspace:FindFirstChild("Away") ~= nil]]))
+
+        -- Units stay with the default StreamOutBehavior; Opportunistic streams out what
+        -- lies beyond the target radius, keeping the copy for when it streams back in.
+        headless.client(p, [[
+            _G.atomic, _G.removed = workspace.Atomic, 0
+            workspace.ChildRemoved:Connect(function(c) if c == _G.atomic then _G.removed += 1 end end)
+        ]])
+        p.Character:PivotTo(CFrame.new(2000, 5, 0))
+        task.wait(0.3)
+        assert(headless.client(p, [[return workspace:FindFirstChild("Atomic") == _G.atomic]]))
+        workspace.StreamOutBehavior = Enum.StreamOutBehavior.Opportunistic
+        p.Character:PivotTo(CFrame.new(2000, 5, 1))
+        task.wait(0.3)
+        assert(headless.client(p, [[return workspace:FindFirstChild("Atomic") == nil and _G.removed == 1 and _G.atomic.Parent == nil]]))
+        p.Character:PivotTo(CFrame.new(0, 5, 0))
+        task.wait(0.3)
+        assert(headless.client(p, [[return workspace:FindFirstChild("Atomic") == _G.atomic]]))
+
+        -- A ReplicationFocus streams around itself instead of the character.
+        local focus = part("Focus", V(0, 1, -3000))
+        part("Outpost", V(30, 1, -3000))
+        p.ReplicationFocus = focus
+        focus.Position = V(0, 2, -3000)
+        task.wait(0.3)
+        assert(headless.client(p, [[return workspace:FindFirstChild("Outpost") ~= nil]]))
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn play_streaming_requests_and_persistent_models() {
     run(
         &[

@@ -111,6 +111,65 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return nil
 	end
+	-- Instance streaming, while the server's Workspace has StreamingEnabled. A client
+	-- holds the Workspace's other instances from the start, and each streaming unit
+	-- once it streams in: a part with its descendants (an unanchored assembly as a
+	-- whole), an Atomic or PersistentPerPlayer model as a whole, and with the Improved
+	-- ModelStreamingBehavior a model with parts, which arrives with its first part
+	-- and leaves with its last. Persistent models, and PersistentPerPlayer models for
+	-- their players, are always held, and so are characters. A unit streams in when a
+	-- part of it lies within StreamingTargetRadius of one of the player's foci: the
+	-- ReplicationFocus or else the character's PrimaryPart, the parts added with
+	-- AddReplicationFocus, and the places asked for with RequestStreamAroundAsync. It
+	-- streams out only with the Opportunistic StreamOutBehavior, once every part lies
+	-- beyond StreamingTargetRadius of every focus: there is no memory pressure. Units
+	-- stream in and out when replication runs, with no bandwidth limit, and a unit that
+	-- streams out keeps its copy, parented to nil, for when it streams back in.
+	local serverWorkspace = game:GetService("Workspace")
+	local ATOMIC = { Atomic = true, PersistentPerPlayer = true, Persistent = true }
+	local function streaming()
+		return serverWorkspace.StreamingEnabled == true
+	end
+	local function persistsFor(c, model)
+		local mode = model.ModelStreamingMode.Name
+		return mode == "Persistent"
+			or (mode == "PersistentPerPlayer" and table.find(model:GetPersistentPlayers(), c.player) ~= nil)
+			or (model:FindFirstChildOfClass("Humanoid") ~= nil and players:GetPlayerFromCharacter(model) ~= nil)
+	end
+	-- Whether a Workspace descendant is a streaming unit of its own: nil when it always
+	-- replicates or streams with an ancestor.
+	local function unitOf(obj)
+		local node = obj.Parent
+		while node and node ~= serverWorkspace do
+			if node:IsA("BasePart") or (node:IsA("Model") and ATOMIC[node.ModelStreamingMode.Name]) then
+				return nil
+			end
+			node = node.Parent
+		end
+		if node ~= serverWorkspace then
+			return nil
+		end
+		if obj:IsA("BasePart") then
+			return obj.ClassName ~= "Terrain"
+		elseif obj:IsA("Model") then
+			local mode = obj.ModelStreamingMode.Name
+			if ATOMIC[mode] then
+				return true
+			end
+			return serverWorkspace.ModelStreamingBehavior == Enum.ModelStreamingBehavior.Improved
+				and obj:FindFirstChildWhichIsA("BasePart", true) ~= nil
+		end
+		return nil
+	end
+	local function streamedOut(c, child)
+		if not streaming() or not child:IsDescendantOf(serverWorkspace) or c.streamed[child] then
+			return false
+		end
+		if child:IsA("Model") and persistsFor(c, child) then
+			return false
+		end
+		return unitOf(child) == true
+	end
 	local function hidden(c, child)
 		if child.ClassName == "Script" then
 			return child.RunContext ~= Enum.RunContext.Client
@@ -118,7 +177,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if child.ClassName == "PlayerGui" or child.ClassName == "Backpack" or child.ClassName == "StarterGear" then
 			return child.Parent ~= c.player
 		end
-		return false
+		return streamedOut(c, child)
 	end
 	-- A clone keeps its references to instances outside the cloned tree. On a
 	-- client they must point at its own copies, or stay nil until those arrive.
@@ -301,8 +360,15 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 		end
+		local kept = {}
+		for _, copy in c.parked do
+			kept[copy] = true
+			for _, item in copy:GetDescendants() do
+				kept[item] = true
+			end
+		end
 		for original, replica in c.forward do
-			if not visited[original] then
+			if not visited[original] and not kept[replica] then
 				replica.Parent = nil
 				c.forward[original], c.reverse[replica] = nil, nil
 				c.attributes[original], c.values[original] = nil, nil
@@ -312,6 +378,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	function headless.sync(player)
 		for p, c in clients do
 			if not player or p == player then
+				if host.streamClient then
+					host.streamClient(c)
+				end
 				sync(c)
 			end
 		end
@@ -331,6 +400,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			OverlapParams = shared.OverlapParams,
 			TweenInfo = shared.TweenInfo,
 			player = p,
+			streamed = {},
+			parked = {},
+			requests = {},
 			forward = {},
 			reverse = {},
 			unresolved = {},
@@ -344,6 +416,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			host.clientStarted(p)
 		end
 		sync(c)
+		host.streamClient(c)
 		world:GetService("Players").LocalPlayer = c.forward[p]
 		local rng = shared.Random.new(host.seed + p.UserId)
 		local clientMath = table.clone(math)
@@ -643,6 +716,14 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local function move(c, obj)
 		local dest = c.forward[obj.Parent]
 		local copy = c.forward[obj]
+		if c.parked[obj] and dest and not hidden(c, obj) then
+			c.parked[obj] = nil
+			copy.Parent = dest
+			syncNode(c, obj, copy, {})
+			return false
+		elseif c.parked[obj] then
+			return false
+		end
 		if not dest or hidden(c, obj) then
 			if copy then
 				forget(c, copy)
@@ -658,6 +739,85 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		copy.Parent = dest
 		syncNode(c, obj, copy, {})
 		return obj:IsA("BaseScript") or obj:FindFirstChildWhichIsA("BaseScript", true) ~= nil
+	end
+	-- Decide what each client holds and stream units in and out.
+	local function foci(c)
+		local list = {}
+		local p = c.player
+		local focus = p.ReplicationFocus
+		local character = p.Character
+		local primary = character and (character.PrimaryPart or character:FindFirstChild("HumanoidRootPart"))
+		if focus and focus:IsA("BasePart") then
+			table.insert(list, focus.Position)
+		elseif primary then
+			table.insert(list, primary.Position)
+		end
+		for _, part in (headless.replicationFoci or {})[p] or {} do
+			if part.Parent then
+				table.insert(list, part.Position)
+			end
+		end
+		for _, at in c.requests do
+			table.insert(list, at)
+		end
+		return list
+	end
+	local function inReach(parts, list, radius)
+		for _, part in parts do
+			local at = part.Position
+			for _, focus in list do
+				if (at - focus).Magnitude <= radius then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local function partsOf(unit)
+		if unit:IsA("BasePart") then
+			return if unit.Anchored then { unit } else unit:GetConnectedParts(true)
+		end
+		local list = {}
+		for _, d in unit:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(list, d)
+			end
+		end
+		return list
+	end
+	local function stream(c)
+		if not streaming() then
+			return
+		end
+		local list = foci(c)
+		local radius = serverWorkspace.StreamingTargetRadius
+		local opportunistic = serverWorkspace.StreamOutBehavior == Enum.StreamOutBehavior.Opportunistic
+		for _, unit in serverWorkspace:GetDescendants() do
+			if not unitOf(unit) or (unit:IsA("Model") and persistsFor(c, unit)) then
+				continue
+			end
+			local near = inReach(partsOf(unit), list, radius)
+			if near and not c.streamed[unit] then
+				c.streamed[unit] = true
+				move(c, unit)
+			elseif not near and c.streamed[unit] and opportunistic then
+				c.streamed[unit] = nil
+				local copy = c.forward[unit]
+				if copy then
+					c.parked[unit] = copy
+					copy.Parent = nil
+				end
+			end
+		end
+		table.clear(c.requests)
+	end
+	host.streamClient = stream
+	function host.streamAround(player, at)
+		local c = clients[player]
+		if c and streaming() then
+			table.insert(c.requests, at)
+			stream(c)
+		end
 	end
 	-- Changes queue until the next heartbeat. The flush connects only while
 	-- something is queued, so an idle test can still stall.
@@ -703,6 +863,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local function apply(full, batch, parents, values)
 			for _, c in clients do
 				local rescan = full
+				stream(c)
 				if full then
 					sync(c)
 				else

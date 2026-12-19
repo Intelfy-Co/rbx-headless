@@ -7306,10 +7306,10 @@ return function(host, env, heartbeat, signal)
 			env.task.defer(teleport, "Teleport", { player }, placeId, nil, value, true)
 		end)
 	end
-	-- Every instance is streamed in, as with streaming off, so streaming requests and
-	-- persistence change nothing a script sees. RequestStreamAroundAsync yields one
-	-- frame and appends {player, position, timeOut} to headless.streamRequests.
-	-- headless.replicationFoci[player] lists the parts added with AddReplicationFocus.
+	-- RequestStreamAroundAsync streams in what lies around the position, when
+	-- streaming is on, yields one frame and appends {player, position, timeOut} to
+	-- headless.streamRequests. headless.replicationFoci[player] lists the parts
+	-- added with AddReplicationFocus, which clients.luau streams around.
 	headless.streamRequests, headless.replicationFoci = {}, {}
 	local function clientSide(obj)
 		local root = obj:FindFirstAncestorOfClass("DataModel")
@@ -7319,11 +7319,15 @@ return function(host, env, heartbeat, signal)
 		if typeof(position) ~= "Vector3" then
 			error(`Unable to cast {typeof(position)} to Vector3`, 2)
 		end
+		local who = host.original(player) or player
 		table.insert(headless.streamRequests, {
-			player = host.original(player) or player,
+			player = who,
 			position = position,
 			timeOut = if type(timeOut) == "number" then timeOut else 0,
 		})
+		if host.streamAround then
+			host.streamAround(who, position)
+		end
 		env.task.wait()
 	end)
 	local function focusPart(part)
