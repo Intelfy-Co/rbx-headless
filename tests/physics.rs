@@ -1237,6 +1237,40 @@ fn paths_report_blocking_and_unblocking_obstacles() {
 }
 
 #[test]
+fn paths_are_instances() {
+    test(
+        r#"
+        local V=Vector3.new
+        local floor=Instance.new("Part")
+        floor.Anchored=true floor.Size=V(200,2,200) floor.Position=V(0,-1,0) floor.Parent=workspace
+        local svc=game:GetService("PathfindingService")
+        local path=svc:CreatePath()
+        assert(typeof(path)=="Instance" and path.ClassName=="Path" and path.Name=="Path" and path.Parent==nil)
+        assert(path:IsA("Path") and path:IsA("Instance") and path.Status==Enum.PathStatus.NoPath)
+        assert(not pcall(function() path.Status=Enum.PathStatus.Success end))
+        path:ComputeAsync(V(-20,3,0),V(20,3,0))
+        assert(path.Status==Enum.PathStatus.Success and #path:GetWaypoints()>2)
+        path.Name="Route"
+        assert(path.Name=="Route" and path:GetFullName()=="Route")
+        local found=svc:FindPathAsync(V(-20,3,0),V(20,3,0))
+        assert(found:IsA("Path") and found.Status==Enum.PathStatus.Success)
+        -- Roblox creates Paths only through CreatePath.
+        local ok,err=pcall(Instance.new,"Path")
+        assert(not ok and err:find('Unable to create an Instance of type "Path"'),err)
+        -- A destroyed path stops reporting obstacles.
+        local points=path:GetWaypoints()
+        local events=0
+        path.Blocked:Connect(function() events+=1 end)
+        path:Destroy()
+        local rock=Instance.new("Part")
+        rock.Anchored=true rock.Size=V(2,6,2) rock.Position=points[4].Position rock.Parent=workspace
+        task.wait(.5)
+        assert(events==0)
+        "#,
+    );
+}
+
+#[test]
 fn groups_tags_events_and_terrain() {
     test(
         r#"
