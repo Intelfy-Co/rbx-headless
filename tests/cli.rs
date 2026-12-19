@@ -7684,6 +7684,75 @@ fn mouse_input_reaches_gui_buttons_under_the_mouse() {
 }
 
 #[test]
+fn player_mouse_reads_the_camera_ray_and_fires_its_events() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Name = true, Vector3.new(400, 1, 400), Vector3.new(0, -0.5, 0), "Floor"
+        floor.Parent = workspace
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        client([[
+            local m = game.Players.LocalPlayer:GetMouse()
+            assert(game.Players.LocalPlayer:GetMouse() == m)
+            _G.counts = {}
+            for _, e in { "Button1Down", "Button1Up", "Button2Down", "Button2Up", "Move", "WheelForward", "WheelBackward", "Idle" } do
+                _G.counts[e] = 0
+                m[e]:Connect(function() _G.counts[e] += 1 end)
+            end
+        ]])
+        headless.moveMouse(p, Vector2.new(640, 300))
+        task.wait(0.1)
+        assert(client([[
+            local m = game.Players.LocalPlayer:GetMouse()
+            local camera = workspace.CurrentCamera
+            local inset = game:GetService("GuiService"):GetGuiInset()
+            -- X and Y sit under the top bar, as do ViewSizeX and ViewSizeY.
+            assert(m.X == 640 and m.Y == 300, m.X .. " " .. m.Y)
+            assert(m.ViewSizeX == camera.ViewportSize.X and m.ViewSizeY == camera.ViewportSize.Y - inset.Y)
+            -- The camera's ray through the mouse meets the floor.
+            local ray = camera:ScreenPointToRay(640, 300)
+            assert(m.UnitRay.Origin == ray.Origin and (m.UnitRay.Direction - ray.Direction).Magnitude < 1e-6)
+            assert(m.Origin.Position == ray.Origin and (m.Origin.LookVector - ray.Direction).Magnitude < 1e-5)
+            local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000)
+            assert(m.Target == workspace.Floor and m.TargetSurface == Enum.NormalId.Top)
+            assert((m.Hit.Position - hit.Position).Magnitude < 1e-4 and (m.Hit.LookVector - ray.Direction).Magnitude < 1e-5)
+            -- TargetFilter and its descendants are ignored; past 1000 studs is the sky.
+            m.TargetFilter = workspace
+            assert(m.Target == nil and m.TargetSurface == Enum.NormalId.Right)
+            assert((m.Hit.Position - (ray.Origin + ray.Direction * 1000)).Magnitude < 1e-3)
+            m.TargetFilter = nil
+            m.Icon = "rbxassetid://5"
+            assert(m.Icon == "rbxassetid://5" and not pcall(function() m.X = 1 end))
+            return true
+        ]]))
+        -- Buttons, the wheel and movement fire their events; Idle fires on other frames.
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        headless.key(p, Enum.UserInputType.MouseButton2, true)
+        headless.key(p, Enum.UserInputType.MouseButton2, false)
+        headless.key(p, Enum.UserInputType.MouseButton3, true)
+        headless.wheel(p, 1)
+        headless.wheel(p, -2)
+        headless.moveMouse(p, Vector2.new(10, 10))
+        task.wait(0.5)
+        assert(client([[
+            local c = _G.counts
+            assert(c.Button1Down == 1 and c.Button1Up == 1 and c.Button2Down == 1 and c.Button2Up == 1)
+            assert(c.WheelForward == 1 and c.WheelBackward == 1 and c.Move == 2, c.Move)
+            assert(c.Idle > 30 and c.Idle <= 36, c.Idle)
+            return game.Players.LocalPlayer:GetMouse().X == 10
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn gui_insets_place_screen_guis_below_the_top_bar() {
     run(
         &[
