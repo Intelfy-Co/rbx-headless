@@ -1297,6 +1297,7 @@ return function(host, env, world, heartbeat, signal)
 			{
 				"agent",
 				"assets",
+				"audio",
 				"calls",
 				"capture",
 				"clients",

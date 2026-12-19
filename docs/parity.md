@@ -25,7 +25,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 | Terrain | Partial | Fill operations, FillRegion, ReplaceMaterial, cell conversions, 4-stud ReadVoxels, WriteVoxels and their channel forms, material slots, cell counts and region copies on edits made during the session. Cells hold water alongside a partial solid, as shorelines do. ReplaceMaterial reaches Fill primitives only when they lie wholly inside the region. Missing: voxels saved in the place. |
 | Navigation | Partial | PathfindingService with bounded A*, `FindPathAsync`, stacked floors and jumps. Paths report blocking and unblocking obstacles, checked four times a second. Costs by material and modifier label, PassThrough modifiers and PathfindingLinks with Custom waypoints. `AgentCanClimb` climbs TrussParts, upward only, with Climb waypoints. Paths are Path instances, with a read-only Status. |
 | Input and UI | Partial | Synthetic keys, mouse buttons and gamepads (`headless.key`, `headless.gamepad`) and the UserInputService queries over them, ContextActionService priorities, action info, InputActions with their bindings, contexts, priorities and sinking, touch buttons on TouchEnabled clients and BindActivate tool activation, ProximityPrompt holds, triggers, and prompts and indicators shown by distance (`headless.prompt`, `InputHoldBegin`), and estimated GUI layout and text size, including list and grid layouts, scrolling canvases and `GetTextBoundsAsync`, below a top bar and within device safe areas from a fixture. Font family details come from a fixture. TextBox focus from `CaptureFocus` and `ReleaseFocus`. Mouse buttons, movement and the wheel reach GUI buttons and objects under the mouse (`headless.moveMouse`, `headless.wheel`), and `GetGuiObjectsAtPosition` hit-tests the layout. `Player:GetMouse()` reads the camera's ray through the mouse for Hit, Target, Origin, UnitRay and TargetSurface, and fires its button, wheel, Move and Idle events. Touch taps and gestures on TouchEnabled clients (`headless.tap`, `headless.gesture`), trackpad pointer actions (`headless.trackpad`) and device sensors (`headless.motion`). Gamepad GUI navigation and selection groups. VirtualInput on a client, and VR head and hand readings from a fixture with recentering. StyleSheets, StyleRules, tokens and derived sheets style linked GUI for `GetStyled`, its change signals and the estimated layout, transitions animate styled values on the virtual clock, and StyleQuery conditions turn `@` selectors on and off. In Play the default keyboard and gamepad controls walk and jump the local character, click-to-move walks it to a right-clicked or tapped point along a path, the touch controls' dynamic and classic thumbsticks and jump button walk and jump it on touch clients, and PreferredInput follows the last device used and the devices a client has, Touch on a touch-only client. The on-screen keyboard shows while a TextBox is focused on a touch-only client, and screen orientation follows the viewport. Each client's camera starts Custom, follows the local character's Humanoid, and in Play the default camera keeps it behind the subject at the zoom distance, with render step bindings in priority order. The default camera turns and zooms with the mouse, the arrow and I and O keys, the right thumbstick (`headless.thumbstick`) and touches, zooms in front of parts or fades them by DevCameraOcclusionMode, locks the mouse over the shoulder with Shift, and follows each CameraType and camera movement mode as Roblox's camera scripts do. In the CameraToggle mode a right-click toggles between free rotation and rotation locked to the mouse, and VehicleSeat subjects get Roblox's vehicle camera. Nothing is rendered. Missing: AutomaticSize, UIPadding, the UI constraints, UIScale and flex sizing in the estimated layout. |
-| Tweens and sound | Partial | Tween instances with Roblox's PlaybackState lifecycle, Pause, repeats, reverses, conflict cancellation, `TweenService:GetValue` and `SmoothDamp`, for every easing style. DelayTime runs before each playback; Roblox does not document whether it also runs before the reverse. Sounds whose length `headless.soundLengths` gives play on the virtual clock, firing Played, Paused, Resumed, Stopped, Ended and DidLoop, within PlaybackRegion and LoopRegion when PlaybackRegionsEnabled is on; no audio is produced. |
+| Tweens and sound | Partial | Tween instances with Roblox's PlaybackState lifecycle, Pause, repeats, reverses, conflict cancellation, `TweenService:GetValue` and `SmoothDamp`, for every easing style. DelayTime runs before each playback; Roblox does not document whether it also runs before the reverse. Sounds whose length `headless.soundLengths` gives play on the virtual clock, firing Played, Paused, Resumed, Stopped, Ended and DidLoop, within PlaybackRegion and LoopRegion when PlaybackRegionsEnabled is on. AudioPlayers load, play, loop and schedule Play and Stop on the mixer clock the same way. No audio is produced. |
 | Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, and analytics counters. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects and bans. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. Missing: social features beyond user, friend, presence, invite, call, link sharing, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
 | Rendering and audio | Not simulated | Use [native recording](native.md) to capture a real Studio Play session. |
 
@@ -240,7 +240,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
    Flex sizing, AutomaticSize and UI constraints are not applied yet, and UIPageLayout and UITableLayout place nothing.
 191. [x] **Input actions.** InputContext, InputAction and InputBinding: bound keys, mouse buttons, gamepad input and touch buttons drive each action's state, `Pressed`, `Released` and `StateChanged` by context priority and sinking, with `GetState` and `InputBinding:Fire`. This is Roblox's recommended input API.
    Analog thresholds, ResponseCurve, touch positions and the default controls' use of actions are not modelled.
-192. [ ] **Audio players.** AudioPlayer `Play`, `Stop`, `IsPlaying`, `IsReady`, `TimeLength`, `TimePosition`, looping and the `Ended` and `Looped` events on the virtual clock, from the sound length fixture. Games on the new audio API start music and effects this way.
+192. [x] **Audio players.** AudioPlayer `Play`, `Stop`, `IsPlaying`, `IsReady`, `TimeLength`, `TimePosition`, looping and the `Ended` and `Looped` events on the virtual clock, from the sound length fixture. Games on the new audio API start music and effects this way.
 193. [ ] **Audio wiring.** Wire `Connected`, and `GetConnectedWires`, `GetInputPins`, `GetOutputPins` and `WiringChanged` on the audio classes, AudioEmitter and AudioListener attenuation curves, audibility and interacting emitters and listeners by distance, and AudioDeviceInput access lists.
 194. [ ] **Motors and joint properties.** `Motor:SetDesiredAngle` with `CurrentAngle` turning toward DesiredAngle at MaxVelocity, `JointInstance.Active`, Motor6D `ChildName` and `ParentName`, Accoutrement `AttachmentPos`, `AttachmentForward`, `AttachmentRight` and `AttachmentUp`, AlignOrientation `LookAtPosition`, `PrimaryAxis` and `SecondaryAxis`, `VehicleSeat.AreHingesDetected` and `ControllerBase.Active`. Reading any of them raised an error.
 195. [ ] **Live configs.** ConfigService `GetConfigAsync`, `GetConfigForPlayerAsync`, `SetTestingValue` and `ClearTestingValue`, and ConfigSnapshot, from a fixture of config values, so feature flags and experiments can be tested.
@@ -271,16 +271,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**88% of the methods, events and callbacks** that game scripts can use on the 194 tracked classes are available (936 of 1063). The baseline has 2123 members, from the Roblox engine API reference fetched 2026-12-19.
+**89% of the methods, events and callbacks** that game scripts can use on the 194 tracked classes are available (942 of 1063). The baseline has 2123 members, from the Roblox engine API reference fetched 2026-12-19.
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (202 of 202), across 45 tracked datatypes. Datatype properties are counted separately.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 717/825 (87%) |
-| Events | 209/228 (92%) |
+| Methods | 721/825 (87%) |
+| Events | 211/228 (93%) |
 | Callbacks | 10/10 (100%) |
-| Properties (readable) | 1016/1060 (96%) |
+| Properties (readable) | 1019/1060 (96%) |
 | Datatype constructors and functions | 92/92 (100%) |
 | Datatype methods | 99/99 (100%) |
 | Datatype properties | 189/189 (100%) |
@@ -296,7 +296,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Navigation | 5/5 (100%) | 2/2 (100%) | 1/1 (100%) |
 | Networking | 12/12 (100%) | 8/8 (100%) | – |
 | Data | 55/55 (100%) | 4/4 (100%) | 8/8 (100%) |
-| Tweens and sound | 14/47 (30%) | 8/15 (53%) | 64/68 (94%) |
+| Tweens and sound | 18/47 (38%) | 10/15 (67%) | 67/68 (99%) |
 | Input and UI | 123/133 (92%) | 85/88 (97%) | 335/337 (99%) |
 | Platform services | 221/235 (94%) | 26/27 (96%) | 15/15 (100%) |
 
@@ -431,7 +431,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Tween | Tweens and sound | – | – | 2/2 (100%) |
 | SoundService | Tweens and sound | 4/4 (100%) | – | 11/11 (100%) |
 | Sound | Tweens and sound | 4/4 (100%) | 7/7 (100%) | 20/20 (100%) |
-| AudioPlayer | Tweens and sound | 0/7 (0%) | 0/3 (0%) | 10/13 (77%) |
+| AudioPlayer | Tweens and sound | 4/7 (57%) | 2/3 (67%) | 13/13 (100%) |
 | AudioEmitter | Tweens and sound | 0/9 (0%) | 0/1 (0%) | 6/6 (100%) |
 | AudioListener | Tweens and sound | 0/9 (0%) | 0/1 (0%) | 4/4 (100%) |
 | AudioDeviceInput | Tweens and sound | 0/5 (0%) | 0/1 (0%) | 5/5 (100%) |
@@ -567,7 +567,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 - **Motor:** SetDesiredAngle
 - **AvatarEditorService:** CheckApplyDefaultClothing, CheckApplyDefaultClothingAsync, ConformToAvatarRules, ConformToAvatarRulesAsync, GetAccessoryType, GetAvatarRules, GetAvatarRulesAsync, GetBatchItemDetails, GetBatchItemDetailsAsync, GetBundlesByAssetIdAsync, GetFavorite, GetFavoriteAsync, GetHeadShapesAsync, GetInventory, GetInventoryAsync, GetItemDetails, GetItemDetailsAsync, GetOutfitDetails, GetOutfitDetailsAsync, GetOutfits, GetOutfitsAsync, GetRecommendedAssets, GetRecommendedAssetsAsync, GetRecommendedBundles, GetRecommendedBundlesAsync, PromptAllowInventoryReadAccess, PromptAllowInventoryReadAccessCompleted, PromptCreateOutfit, PromptCreateOutfitCompleted, PromptDeleteOutfit, PromptDeleteOutfitCompleted, PromptRenameOutfit, PromptRenameOutfitCompleted, PromptSaveAvatar, PromptSaveAvatarCompleted, PromptSetFavorite, PromptSetFavoriteCompleted, PromptUpdateOutfit, PromptUpdateOutfitCompleted, SearchCatalog, SearchCatalogAsync
 - **ParticleEmitter:** Clear
-- **AudioPlayer:** Cancel, Ended, GetConnectedWires, GetInputPins, GetOutputPins, GetWaveformAsync, Looped, Play, Stop, WiringChanged
+- **AudioPlayer:** GetConnectedWires, GetInputPins, GetOutputPins, WiringChanged
 - **AudioEmitter:** GetAngleAttenuation, GetAudibilityFor, GetConnectedWires, GetDistanceAttenuation, GetInputPins, GetInteractingListeners, GetOutputPins, SetAngleAttenuation, SetDistanceAttenuation, WiringChanged
 - **AudioListener:** GetAngleAttenuation, GetAudibilityFor, GetConnectedWires, GetDistanceAttenuation, GetInputPins, GetInteractingEmitters, GetOutputPins, SetAngleAttenuation, SetDistanceAttenuation, WiringChanged
 - **AudioDeviceInput:** GetConnectedWires, GetInputPins, GetOutputPins, GetUserIdAccessList, SetUserIdAccessList, WiringChanged

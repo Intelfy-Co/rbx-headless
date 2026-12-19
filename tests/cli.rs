@@ -11620,6 +11620,94 @@ fn sound_playback_regions_bound_playback_and_loops() {
     );
 }
 #[test]
+fn audio_players_load_and_play_on_the_mixer_clock() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        headless.soundLengths = { ["rbxassetid://1"] = 2 }
+        local mixer = game:GetService("SoundService")
+        local a = Instance.new("AudioPlayer")
+        a.Asset = "rbxassetid://1"
+        a.Parent = workspace
+        -- An asset loads on the next frame, with its length.
+        assert(not a.IsReady and a.TimeLength == 0 and not a.IsPlaying)
+        task.wait()
+        assert(a.IsReady and a.TimeLength == 2 and a:Clone().IsReady)
+        local events, playing = {}, {}
+        a.Ended:Connect(function() table.insert(events, "ended") end)
+        a.Looped:Connect(function() table.insert(events, "looped") end)
+        a:GetPropertyChangedSignal("IsPlaying"):Connect(function() table.insert(playing, a.IsPlaying) end)
+        assert(a:Play() == nil and a.IsPlaying)
+        task.wait(1)
+        assert(math.abs(a.TimePosition - 1) < 1e-6)
+        -- The client's copy reads the server's playback.
+        headless.sync()
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, "return workspace.AudioPlayer.IsPlaying and workspace.AudioPlayer.IsReady"))
+        task.wait(1.1)
+        assert(a.TimePosition == 2 and not a.IsPlaying and table.concat(events) == "ended" and #playing == 2)
+        assert(not headless.client(p, "return workspace.AudioPlayer.IsPlaying"))
+        -- Play from the end starts again; Stop keeps the position.
+        a:Play()
+        task.wait(0.5)
+        a:Stop()
+        local at = a.TimePosition
+        assert(math.abs(at - 0.5) < 1e-6 and not a.IsPlaying)
+        a.PlaybackSpeed = 2
+        a:Play()
+        task.wait(0.25)
+        assert(math.abs(a.TimePosition - 1) < 1e-6)
+        a:Stop()
+        -- Looping wraps within LoopRegion inside PlaybackRegion and fires Looped.
+        table.clear(events)
+        a.PlaybackSpeed, a.Looping, a.TimePosition = 1, true, 0
+        a.PlaybackRegion, a.LoopRegion = NumberRange.new(0.5, 1.5), NumberRange.new(1, 3)
+        a:Play()
+        assert(a.TimePosition == 0.5)
+        task.wait(1.75)
+        assert(table.concat(events, ",") == "looped,looped" and math.abs(a.TimePosition - 1.25) < 1e-6, a.TimePosition)
+        a:Stop()
+        a.Looping, a.PlaybackRegion, a.LoopRegion = false, NumberRange.new(0), NumberRange.new(0)
+        -- Scheduled actions follow the mixer clock and can be cancelled once.
+        local id = a:Play(mixer:GetMixerTime() + 1)
+        assert(type(id) == "number" and not a.IsPlaying and a:Cancel(id) and not a:Cancel(id))
+        a.TimePosition = 0
+        a:Play(mixer:GetMixerTime() + 0.5)
+        a:Stop(mixer:GetMixerTime() + 1)
+        task.wait(0.6)
+        assert(a.IsPlaying)
+        task.wait(0.5)
+        assert(not a.IsPlaying and math.abs(a.TimePosition - 0.5) < 0.05, a.TimePosition)
+        assert(not pcall(a.Play, a, "soon"))
+        -- AutoPlay starts a player the first time it enters a DataModel.
+        local auto = Instance.new("AudioPlayer")
+        auto.Asset, auto.AutoPlay = "rbxassetid://1", true
+        auto.Parent = workspace
+        assert(auto.IsPlaying)
+        -- An asset with no length never becomes ready; waveforms come from a fixture.
+        local silent = Instance.new("AudioPlayer")
+        silent.Asset = "rbxassetid://2"
+        task.wait()
+        assert(not silent.IsReady and silent.TimeLength == 0)
+        assert(#silent:GetWaveformAsync(NumberRange.new(0, 1), 4) == 0)
+        headless.waveforms = { ["rbxassetid://1"] = function(t) return t - 1 end }
+        local wave = a:GetWaveformAsync(NumberRange.new(0, 2), 4)
+        assert(table.concat(wave, ",") == "-1,-0.5,0,0.5", table.concat(wave, ","))
+        for _, key in { "IsPlaying", "IsReady", "TimeLength" } do
+            local ok, err = pcall(function() a[key] = a[key] end)
+            assert(not ok and err:find(`Unable to assign property {key}. Property is read only`), err)
+        end
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn sounds_load_when_their_length_is_known() {
     run(
         &[
