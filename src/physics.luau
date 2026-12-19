@@ -4117,6 +4117,17 @@ return function(host, env, world, heartbeat, signal)
 			}
 		end
 		derive("HumanoidDescription", entries)
+		-- A WeldConstraint is active while it is enabled and it and both its distinct
+		-- parts are in the same WorldRoot, as GetJoints counts it. Roblox may also turn
+		-- off a weld that is redundant or closes a cycle; the simulator does not.
+		derive("WeldConstraint", {
+			Active = {
+				function(w)
+					local a, b, root = w.Part0, w.Part1, rootOf(w)
+					return w.Enabled and root ~= nil and a ~= nil and b ~= nil and a ~= b and rootOf(a) == root and rootOf(b) == root
+				end,
+			},
+		})
 		-- Every animator counts as evaluated each frame, so none is throttled.
 		derive("Animator", {
 			EvaluationThrottled = {

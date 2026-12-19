@@ -180,6 +180,37 @@ fn humanoid_control_properties() {
     );
 }
 #[test]
+fn weld_constraints_are_active_in_the_world() {
+    test(
+        r#"
+ local a, b = Instance.new("Part"), Instance.new("Part")
+ local w = Instance.new("WeldConstraint")
+ assert(w.Active == false)
+ w.Part0, w.Part1, w.Parent = a, b, a
+ assert(w.Active == false)
+ -- Active once the weld and both its parts are in Workspace and it is enabled.
+ a.Parent = workspace
+ assert(w.Active == false)
+ b.Parent = workspace
+ assert(w.Active == true)
+ w.Enabled = false
+ assert(w.Active == false)
+ w.Enabled = true
+ w.Part1 = a
+ assert(w.Active == false)
+ w.Part1 = b
+ local model = Instance.new("WorldModel")
+ model.Parent = workspace
+ b.Parent = model
+ assert(w.Active == false)
+ b.Parent = workspace
+ assert(w.Active == true)
+ local ok, err = pcall(function() w.Active = false end)
+ assert(not ok and err:find("read only"), err)
+ "#,
+    );
+}
+#[test]
 fn ragdolls_get_up_and_joints_pass_on_velocity() {
     test(
         r#"
