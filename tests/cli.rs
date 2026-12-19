@@ -6511,6 +6511,52 @@ fn bounce_and_elastic_easing_match_roblox() {
 }
 
 #[test]
+fn sounds_load_when_their_length_is_known() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        headless.soundLengths = { ["rbxassetid://1"] = 2 }
+        local sound = Instance.new("Sound")
+        assert(not sound.IsLoaded and sound.IsPaused and sound.PlaybackLoudness == 0)
+        local loaded = {}
+        sound.Loaded:Connect(function(id) table.insert(loaded, id) end)
+        sound.SoundId = "rbxassetid://1"
+        sound.Parent = workspace
+        assert(not sound.IsLoaded)
+        task.wait()
+        assert(sound.IsLoaded and #loaded == 1 and loaded[1] == "rbxassetid://1")
+        -- A copy of a loaded sound has loaded, as sounds in the place have.
+        assert(sound:Clone().IsLoaded)
+        sound:Play()
+        assert(not sound.IsPaused and sound.PlaybackLoudness == 0)
+        sound:Pause()
+        assert(sound.IsPaused)
+        for _, key in { "IsLoaded", "IsPaused", "PlaybackLoudness" } do
+            local ok, err = pcall(function() sound[key] = sound[key] end)
+            assert(not ok and err:find(`Unable to assign property {key}. Property is read only`), err)
+        end
+        -- The client's copy loads the SoundId the server set.
+        headless.sync()
+        assert(headless.client(game.Players:GetPlayers()[1], [[
+            local copy = workspace:FindFirstChildOfClass("Sound")
+            if not copy.IsLoaded then copy.Loaded:Wait() end
+            return copy.IsLoaded
+        ]]))
+        -- A sound without a known length never loads.
+        sound.SoundId = "rbxassetid://2"
+        task.wait()
+        assert(not sound.IsLoaded and #loaded == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn smooth_damp_and_camera_framing_match_roblox() {
     run(
         &[

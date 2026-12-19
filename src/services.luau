@@ -1959,6 +1959,49 @@ return function(host, env, heartbeat, signal)
 			s.Resumed:fire(s.SoundId)
 		end
 	end)
+	-- A sound loads when headless.soundLengths gives its SoundId's length. A SoundId set
+	-- during the session loads on the next frame and fires Loaded; sounds already in
+	-- the place have loaded. IsPaused is whether the sound is not playing, and
+	-- PlaybackLoudness is 0, since no audio is produced.
+	do
+		local pending = {}
+		local function known(id)
+			return id ~= "" and (headless.soundLengths or {})[id] ~= nil
+		end
+		host.afterWrite.SoundId = function(sound, id)
+			if not sound:IsA("Sound") then
+				return
+			end
+			pending[sound] = id
+			env.task.defer(function()
+				if pending[sound] == id and sound.SoundId == id and known(id) then
+					pending[sound] = nil
+					sound.Loaded:fire(id)
+				end
+			end)
+		end
+		host.derivedProps.derive("Sound", {
+			IsLoaded = {
+				function(sound)
+					local id = sound.SoundId
+					if id ~= "" and not known(id) then
+						host.limit("missingSoundLength")
+					end
+					return known(id) and pending[sound] == nil
+				end,
+			},
+			IsPaused = {
+				function(sound)
+					return not sound.Playing
+				end,
+			},
+			PlaybackLoudness = {
+				function()
+					return 0
+				end,
+			},
+		})
+	end
 	method("ReplicatedFirst", "RemoveDefaultLoadingScreen", function(self)
 		self:SetAttribute("LoadingScreenRemoved", true)
 	end)
