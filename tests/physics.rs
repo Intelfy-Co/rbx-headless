@@ -319,6 +319,35 @@ fn characters_sit_on_seats_they_touch() {
     );
 }
 #[test]
+fn respawning_a_seated_character_frees_the_seat() {
+    test(
+        r#"
+ local V=Vector3.new
+ local p=game.Players:GetPlayers()[1]
+ local floor=Instance.new("Part")
+ floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ p:LoadCharacter()
+ task.wait(0.3)
+ local seat=Instance.new("Seat")
+ seat.Anchored=true seat.Size=V(2,1,2) seat.Position=V(0,0.5,-10) seat.Parent=workspace
+ seat:Sit(p.Character.Humanoid)
+ task.wait(0.1)
+ assert(seat.Occupant==p.Character.Humanoid)
+ -- A respawn destroys the seated character, which leaves the seat free.
+ p:LoadCharacter()
+ task.wait(0.2)
+ assert(seat.Occupant==nil and not seat:FindFirstChild("SeatWeld"))
+ local h=p.Character.Humanoid
+ seat:Sit(h)
+ task.wait(0.1)
+ assert(seat.Occupant==h and h.SeatPart==seat)
+ p.Character:Destroy()
+ task.wait(0.2)
+ assert(seat.Occupant==nil)
+ "#,
+    );
+}
+#[test]
 fn humanoid_control_properties() {
     test(
         r#"
