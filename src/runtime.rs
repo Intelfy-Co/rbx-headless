@@ -335,7 +335,8 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         })?,
     )?;
     // The properties of a class and its superclasses that hold an instance, other
-    // than Parent, so a client's copies can point at its own instances.
+    // than Parent and read-only ones such as AssemblyRootPart, so a client's copies
+    // can point at its own instances.
     host.set(
         "refProperties",
         lua.create_function(|_, class: String| {
@@ -345,6 +346,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             while let Some(c) = found {
                 for (name, property) in &c.properties {
                     if *name != "Parent"
+                        && !matches!(property.scriptability, rbx_reflection::Scriptability::Read)
                         && matches!(
                             property.data_type,
                             rbx_reflection::DataType::Value(rbx_types::VariantType::Ref)
