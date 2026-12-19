@@ -45,6 +45,7 @@ return function(host, env, heartbeat, signal)
 				"PlatformStanding",
 				"GettingUp",
 				"FallingDown",
+				"Ragdoll",
 			},
 			GuiButton = {
 				"Activated",
