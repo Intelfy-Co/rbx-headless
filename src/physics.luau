@@ -4199,6 +4199,63 @@ return function(host, env, world, heartbeat, signal)
 			},
 		})
 	end
+	-- Tool grip vectors are Grip's position and axes: GripRight its X axis, GripUp its
+	-- Y axis and GripForward its look vector. Setting an axis normalizes it and turns
+	-- the grip about it, keeping the old up axis (the old right axis for GripUp)
+	-- perpendicular, as Roblox does. A zero vector is ignored.
+	do
+		local derive, expect = derivedProps.derive, derivedProps.expect
+		local function off(other, axis, spare)
+			local projected = other - other:Dot(axis) * axis
+			if projected.Magnitude < 1e-6 then
+				projected = spare - spare:Dot(axis) * axis
+			end
+			return projected.Unit
+		end
+		local function axis(key, read, turn)
+			return {
+				function(tool)
+					return read(tool.Grip)
+				end,
+				function(tool, v)
+					v = expect(key, "Vector3", v)
+					if v.Magnitude > 0 then
+						local grip = tool.Grip
+						tool.Grip = turn(grip, v.Unit)
+					end
+					return true
+				end,
+			}
+		end
+		derive("Tool", {
+			GripPos = {
+				function(tool)
+					return tool.Grip.Position
+				end,
+				function(tool, v)
+					tool.Grip = CFrame.new(expect("GripPos", "Vector3", v)) * tool.Grip.Rotation
+					return true
+				end,
+			},
+			GripRight = axis("GripRight", function(grip)
+				return grip.RightVector
+			end, function(grip, right)
+				return CFrame.fromMatrix(grip.Position, right, off(grip.UpVector, right, grip.LookVector))
+			end),
+			GripUp = axis("GripUp", function(grip)
+				return grip.UpVector
+			end, function(grip, up)
+				return CFrame.fromMatrix(grip.Position, off(grip.RightVector, up, grip.LookVector), up)
+			end),
+			GripForward = axis("GripForward", function(grip)
+				return grip.LookVector
+			end, function(grip, forward)
+				local back = -forward
+				local up = off(grip.UpVector, back, grip.RightVector)
+				return CFrame.fromMatrix(grip.Position, up:Cross(back), up, back)
+			end),
+		})
+	end
 	-- TweenInfo is a read-only value compared by its fields. Enum arguments may be
 	-- items, names or values.
 	local INFO = { "Time", "EasingStyle", "EasingDirection", "RepeatCount", "Reverses", "DelayTime" }
