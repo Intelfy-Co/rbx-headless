@@ -4962,6 +4962,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return found:Clone()
 		end
+		host.avatarAsset = assetOf
 		local SCALES = {
 			WidthScale = "BodyWidthScale",
 			HeightScale = "BodyHeightScale",
