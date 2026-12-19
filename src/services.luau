@@ -1052,6 +1052,163 @@ return function(host, env, heartbeat, signal)
 		end
 		error(`Unable to cast {typeof(value)} to {enumName}`, 3)
 	end
+	-- Server authority. Fixed-step bindings run on the virtual clock's 60 Hz steps at
+	-- their StepFrequency: BindToAnimation ones before BindToSimulation ones, serial
+	-- before parallel, each in priority order. Roblox does not publish which rollout
+	-- phase UseFixedSimulation's Default is in, so only Disabled refuses
+	-- BindToSimulation. Clients never mispredict: nothing resimulates and Rollback
+	-- never fires. Simulation access checks are not enforced.
+	do
+		local STEPS = { [0] = 1, 2, 4, 6, 12, 60 }
+		local fixed = {}
+		local function steps(service)
+			local state = fixed[service]
+			if not state then
+				state = { animation = {}, simulation = {} }
+				fixed[service] = state
+				heartbeat:Connect(function()
+					local step = math.round(env.time() * 60)
+					for _, kind in { "animation", "simulation" } do
+						for _, parallel in { false, true } do
+							for _, b in table.clone(state[kind]) do
+								if b.parallel == parallel and step % b.every == 0 and b.connection.Connected then
+									b.event:fire(b.every / 60)
+								end
+							end
+						end
+					end
+				end)
+			end
+			return state
+		end
+		local function bind(kind, parallel)
+			local name = (if kind == "animation" then "BindToAnimation" else "BindToSimulation")
+				.. (if parallel then "Parallel" else "")
+			return function(service, fn, frequency, priority)
+				if type(fn) ~= "function" then
+					error(`Unable to cast {typeof(fn)} to function`, 2)
+				end
+				local every = 1
+				if frequency ~= nil then
+					local item = enumArg(frequency, Enum.StepFrequency, 2, "StepFrequency")
+					every = STEPS[item.Value]
+				end
+				priority = if priority == nil then 2000 else priority
+				if type(priority) ~= "number" or priority % 1 ~= 0 then
+					error(`Unable to cast {typeof(priority)} to int`, 2)
+				end
+				if
+					kind == "simulation"
+					and game:GetService("Workspace").UseFixedSimulation == Enum.RolloutState.Disabled
+				then
+					error(`{name} requires Workspace.UseFixedSimulation`, 2)
+				end
+				if parallel and not host.phases.inActor(fn) then
+					error(`Scripts that call {name} must be descendants of an Actor`, 2)
+				end
+				local event = signal()
+				local connection = event:Connect(if parallel
+					then function(dt)
+						host.phases.desynchronize()
+						fn(dt)
+					end
+					else fn)
+				local list = steps(service)[kind]
+				local b = { event = event, connection = connection, every = every, priority = priority, parallel = parallel }
+				local at = #list + 1
+				while at > 1 and list[at - 1].priority > priority do
+					at -= 1
+				end
+				table.insert(list, at, b)
+				local disconnect = connection.Disconnect
+				function connection:Disconnect()
+					disconnect(self)
+					local i = table.find(list, b)
+					if i then
+						table.remove(list, i)
+					end
+				end
+				return connection
+			end
+		end
+		method("RunService", "BindToAnimation", bind("animation", false))
+		method("RunService", "BindToAnimationParallel", bind("animation", true))
+		method("RunService", "BindToSimulation", bind("simulation", false))
+		method("RunService", "BindToSimulationParallel", bind("simulation", true))
+		method("RunService", "IsResimulating", function()
+			return false
+		end)
+		property("RunService", "Rollback", function(service)
+			return host.event(service, "Rollback")
+		end)
+		-- Prediction modes are set on a client's own copy of an instance. Automatic
+		-- predicts the local character and parts within headless.predictionRadius
+		-- studs of its root (64 by default; Roblox's radius changes with the device),
+		-- with the parts welded to them, their models and those models' humanoids.
+		local modes = {}
+		function host.predictionMode(o)
+			return modes[o] or Enum.PredictionMode.Automatic
+		end
+		method("RunService", "SetPredictionMode", function(service, context, mode)
+			if not clientRoot(service) then
+				error("SetPredictionMode can only be called from the client", 2)
+			elseif typeof(context) ~= "Instance" then
+				error(`Unable to cast {typeof(context)} to Instance`, 2)
+			end
+			local item = enumArg(mode, Enum.PredictionMode, 2, "PredictionMode")
+			if (modes[context] or Enum.PredictionMode.Automatic) ~= item then
+				modes[context] = item
+				host.event(context, "PredictionMode"):fire()
+			end
+		end)
+		local function near(part, root, radius)
+			for _, p in { part, table.unpack(part:GetConnectedParts(true)) } do
+				if (p.Position - root.Position).Magnitude <= radius then
+					return true
+				end
+			end
+			return false
+		end
+		local function automatic(o, character)
+			if o:IsA("BasePart") then
+				if o:IsDescendantOf(character) then
+					return true
+				end
+				local root = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
+				return root ~= nil and near(o, root, headless.predictionRadius or 64)
+			elseif o:IsA("Model") and not o:IsA("WorldRoot") then
+				for _, child in o:GetChildren() do
+					if child:IsA("BasePart") and automatic(child, character) then
+						return true
+					end
+				end
+			elseif o:IsA("Humanoid") then
+				return o.Parent ~= nil and o.Parent:IsA("Model") and automatic(o.Parent, character)
+			end
+			return false
+		end
+		method("RunService", "GetPredictionStatus", function(service, context)
+			if typeof(context) ~= "Instance" then
+				error(`Unable to cast {typeof(context)} to Instance`, 2)
+			end
+			local Status = Enum.PredictionStatus
+			if game:GetService("Workspace").AuthorityMode ~= Enum.AuthorityMode.Server then
+				return Status.None
+			end
+			local root = clientRoot(service)
+			if not root then
+				return Status.Authoritative
+			end
+			local mode = modes[context] or Enum.PredictionMode.Automatic
+			if mode == Enum.PredictionMode.On then
+				return Status.Predicted
+			elseif mode == Enum.PredictionMode.Off then
+				return Status.None
+			end
+			local character = root:GetService("Players").LocalPlayer.Character
+			return if character and automatic(context, character) then Status.Predicted else Status.None
+		end)
+	end
 	-- A user who does not exist gets Roblox's placeholder: user ID 0, not ready.
 	method("Players", "GetUserThumbnailAsync", function(_, value, kind, size)
 		local id = userId(value, 1)
@@ -1782,6 +1939,9 @@ return function(host, env, heartbeat, signal)
 	end)
 	local overrides = {}
 	function host.deviceWrite(o, k, v)
+		if k == "PredictionMode" then
+			error("Unable to assign property PredictionMode. Use RunService:SetPredictionMode", 0)
+		end
 		if k == "AssemblyAngularVelocity" and o:IsA("BasePart") then
 			assert(typeof(v) == "Vector3", "Expected angular velocity")
 			overrides[o] = overrides[o] or {}
@@ -1808,6 +1968,9 @@ return function(host, env, heartbeat, signal)
 	function host.default(obj, k)
 		if overrides[obj] and overrides[obj][k] ~= nil then
 			return overrides[obj][k]
+		end
+		if k == "PredictionMode" then
+			return host.predictionMode(obj)
 		end
 		if (k == "Neutral" or k == "TeamColor") and obj.ClassName == "Player" then
 			local ok, v = pcall(host.rawGet, obj, k)

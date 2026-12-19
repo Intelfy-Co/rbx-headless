@@ -182,6 +182,147 @@ fn parallel_luau_runs_actors_phases_messages_and_shared_tables() {
 }
 
 #[test]
+fn server_authority_bindings_step_at_their_frequency_and_report_prediction() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local rs = game:GetService("RunService")
+        local log = {}
+        local sim = rs:BindToSimulation(function(dt) table.insert(log, "sim:" .. dt) end)
+        local first = rs:BindToSimulation(function() table.insert(log, "first") end, Enum.StepFrequency.Hz60, 1)
+        local anim = rs:BindToAnimation(function() table.insert(log, "anim") end, nil, 3000)
+        local slow = rs:BindToSimulation(function(dt) table.insert(log, "slow:" .. dt) end, "Hz30")
+        assert(typeof(sim) == "table" and sim.Connected)
+        task.wait(2 / 60)
+        local sixtieth, thirtieth = tostring(1 / 60), tostring(2 / 60)
+        local want = { "anim", "first", "sim:" .. sixtieth, "anim", "first", "sim:" .. sixtieth, "slow:" .. thirtieth }
+        assert(table.concat(log, ",") == table.concat(want, ","), table.concat(log, ","))
+        local hz1 = 0
+        local once = rs:BindToAnimation(function(dt) hz1 += 1 assert(dt == 1) end, Enum.StepFrequency.Hz1)
+        for _, c in { sim, first, anim, slow } do
+        	c:Disconnect()
+        end
+        assert(not sim.Connected)
+        table.clear(log)
+        task.wait(1)
+        assert(#log == 0 and hz1 == 1, hz1)
+        once:Disconnect()
+        assert(not pcall(rs.BindToSimulation, rs, "x"))
+        assert(not pcall(rs.BindToSimulation, rs, print, Enum.KeyCode.A))
+        assert(not pcall(rs.BindToSimulation, rs, print, nil, 1.5))
+        local ok, err = pcall(rs.BindToSimulationParallel, rs, print)
+        assert(not ok and err:find("Actor"), err)
+        assert(not pcall(rs.BindToAnimationParallel, rs, print))
+        -- Parallel bindings run desynchronized, after the serial ones.
+        local out = game:GetService("SharedTableRegistry"):GetSharedTable("out")
+        local actor = Instance.new("Actor")
+        local script = Instance.new("Script")
+        script.Source = [=[
+        	local out = game:GetService("SharedTableRegistry"):GetSharedTable("out")
+        	local rs = game:GetService("RunService")
+        	local c
+        	c = rs:BindToSimulationParallel(function(dt)
+        		out.blocked = not pcall(function() workspace:SetAttribute("x", 1) end)
+        		out.dt = dt
+        		task.synchronize()
+        		workspace:SetAttribute("steps", (workspace:GetAttribute("steps") or 0) + 1)
+        		c:Disconnect()
+        	end, Enum.StepFrequency.Hz15)
+        	rs:BindToAnimationParallel(function() out.anim = true end)
+        ]=]
+        script.Parent = actor
+        actor.Parent = game:GetService("ServerScriptService")
+        headless.start(script)
+        task.wait(8 / 60)
+        assert(out.blocked and out.dt == 4 / 60 and out.anim and workspace:GetAttribute("steps") == 1)
+        -- Nothing is ever resimulated, and the place's settings decide the rest.
+        assert(rs:IsResimulating() == false)
+        assert(typeof(rs.Rollback) == "table" and rs.Rollback.Connect)
+        assert(rs:GetPredictionStatus(workspace) == Enum.PredictionStatus.None)
+        workspace.UseFixedSimulation = Enum.RolloutState.Disabled
+        local idle = rs:BindToAnimation(function() end)
+        assert(not pcall(rs.BindToSimulation, rs, print) and idle.Connected)
+        idle:Disconnect()
+        workspace.UseFixedSimulation = Enum.RolloutState.Default
+        workspace.AuthorityMode = Enum.AuthorityMode.Server
+        assert(rs:GetPredictionStatus(workspace) == Enum.PredictionStatus.Authoritative)
+        assert(not pcall(rs.SetPredictionMode, rs, workspace, Enum.PredictionMode.On))
+        assert(not pcall(rs.GetPredictionStatus, rs, "x"))
+        assert(workspace.PredictionMode == Enum.PredictionMode.Automatic)
+        assert(not pcall(function() workspace.PredictionMode = Enum.PredictionMode.On end))
+        local p = game.Players.Player1
+        p:LoadCharacter()
+        local root = p.Character.HumanoidRootPart
+        local function part(name, offset)
+        	local x = Instance.new("Part")
+        	x.Name = name
+        	x.Anchored = true
+        	x.Position = root.Position + offset
+        	x.Parent = workspace
+        	return x
+        end
+        part("Near", Vector3.new(10, 0, 0))
+        local far = part("Far", Vector3.new(200, 0, 0))
+        local cart = Instance.new("Model")
+        cart.Name = "Cart"
+        local body = part("Body", Vector3.new(0, 0, 100))
+        body.Parent = cart
+        local wheel = part("Wheel", Vector3.new(0, 0, 60))
+        wheel.Parent = cart
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = body, wheel, body
+        Instance.new("Humanoid").Parent = cart
+        cart.Parent = workspace
+        headless.sync()
+        assert(headless.client(p, [=[
+        	local rs = game:GetService("RunService")
+        	local S = Enum.PredictionStatus
+        	local me = game.Players.LocalPlayer
+        	local near, far = workspace.Near, workspace.Far
+        	assert(rs:GetPredictionStatus(me.Character) == S.Predicted)
+        	assert(rs:GetPredictionStatus(me.Character.Head) == S.Predicted)
+        	assert(rs:GetPredictionStatus(me.Character.Humanoid) == S.Predicted)
+        	assert(rs:GetPredictionStatus(near) == S.Predicted)
+        	assert(rs:GetPredictionStatus(far) == S.None)
+        	assert(rs:GetPredictionStatus(workspace.Cart.Body) == S.Predicted, "welded to a near part")
+        	assert(rs:GetPredictionStatus(workspace.Cart) == S.Predicted)
+        	assert(rs:GetPredictionStatus(workspace.Cart.Humanoid) == S.Predicted)
+        	assert(rs:GetPredictionStatus(workspace) == S.None)
+        	local changed = 0
+        	far:GetPropertyChangedSignal("PredictionMode"):Connect(function() changed += 1 end)
+        	rs:SetPredictionMode(far, Enum.PredictionMode.On)
+        	rs:SetPredictionMode(far, "On")
+        	assert(far.PredictionMode == Enum.PredictionMode.On and changed == 1)
+        	assert(rs:GetPredictionStatus(far) == S.Predicted)
+        	rs:SetPredictionMode(near, 2)
+        	assert(rs:GetPredictionStatus(near) == S.None)
+        	assert(not pcall(rs.SetPredictionMode, rs, near, Enum.PredictionStatus.None))
+        	assert(not pcall(rs.SetPredictionMode, rs, near))
+        	return rs:IsResimulating() == false
+        ]=]))
+        headless.predictionRadius = 500
+        assert(headless.client(p, [=[return game:GetService("RunService"):GetPredictionStatus(workspace.Far) == Enum.PredictionStatus.Predicted]=]))
+        assert(far.PredictionMode == Enum.PredictionMode.Automatic, "modes are per client")
+        workspace.AuthorityMode = Enum.AuthorityMode.Automatic
+        assert(headless.client(p, [=[return game:GetService("RunService"):GetPredictionStatus(workspace.Far) == Enum.PredictionStatus.None]=]))
+        -- Clients bind too.
+        assert(headless.client(p, [=[
+        	local n = 0
+        	game:GetService("RunService"):BindToSimulation(function() n += 1 end, Enum.StepFrequency.Hz10)
+        	task.wait(12 / 60)
+        	return n == 2
+        ]=]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn events_players_and_virtual_time() {
     run(
         &[
