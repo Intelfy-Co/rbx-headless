@@ -193,6 +193,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 149. [ ] **Shorelines.** Terrain cells hold water alongside a solid, as Roblox's shorelines do, so FillBlock and WriteVoxels water does not replace the solid it shares a cell with.
 150. [x] **Player mouse.** Mouse `Hit`, `Target`, `TargetFilter`, `TargetSurface`, `Origin`, `UnitRay`, `X`, `Y`, `ViewSizeX`, `ViewSizeY` and `Icon`, from the synthetic mouse and the camera, and its `Button1Down`, `Button1Up`, `Button2Down`, `Button2Up`, `Move`, `WheelForward`, `WheelBackward` and `Idle` events. Tools aim with `mouse.Hit` every frame, and reading it raised an error.
 151. [x] **Humanoid root part on clients.** `Humanoid.RootPart` on a client's copy of a character, and on a humanoid the character controller has not moved yet. Client camera and movement code reads it each frame, and it was nil.
+152. [x] **Game time.** `Workspace.DistributedGameTime`, counting the server's time since it started and a client's since it connected. Round timers and anti-cheat checks read it, and it stayed 0.
 
 ## Keeping it current
 

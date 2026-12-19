@@ -3154,6 +3154,35 @@ fn datamodel_place_properties_have_defaults() {
 }
 
 #[test]
+fn distributed_game_time_counts_from_start_and_connection() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        assert(workspace.DistributedGameTime == 0)
+        task.wait(2)
+        assert(workspace.DistributedGameTime == 2, workspace.DistributedGameTime)
+        -- A client counts from when it connected.
+        local p = headless.join(7, "Late")
+        assert(headless.client(p, "return workspace.DistributedGameTime") == 0)
+        task.wait(1)
+        assert(headless.client(p, "return workspace.DistributedGameTime") == 1)
+        assert(workspace.DistributedGameTime == 3)
+        -- A written value counts on from there.
+        workspace.DistributedGameTime = 100
+        task.wait(0.5)
+        assert(workspace.DistributedGameTime == 100.5 and headless.client(p, "return workspace.DistributedGameTime") == 1.5)
+        assert(not pcall(function() workspace.DistributedGameTime = "soon" end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn server_details_come_from_the_fixture() {
     run(
         &[
