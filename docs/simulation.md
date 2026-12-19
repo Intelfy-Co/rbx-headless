@@ -169,7 +169,7 @@ A keyframe's `poses` map part names to the `Transform` of the joint whose Part1 
 
 Run these commands from a source checkout. Each example creates its own map and follows the waypoints with a simulated Humanoid.
 
-`PathfindingService:FindPathAsync(start, finish)` computes a path with CreatePath's default agent, a regular-sized character, and returns it with Status NoPath when no route exists, as `CreatePath()` followed by `ComputeAsync` does.
+`CreatePath` returns a Path instance, with no parent and every Instance member, whose `Status` is read-only; as in Roblox, `Instance.new("Path")` raises, and a destroyed path stops reporting Blocked and Unblocked. `PathfindingService:FindPathAsync(start, finish)` computes a path with CreatePath's default agent, a regular-sized character, and returns it with Status NoPath when no route exists, as `CreatePath()` followed by `ComputeAsync` does.
 
 ```sh
 rbx-headless --empty examples/navigation.test.luau

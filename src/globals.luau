@@ -795,8 +795,12 @@ return function(host, env, now)
 		end
 		return host.copyInstance(existing)
 	end
-	-- The parent argument is set after the instance is made, as in Roblox.
+	-- The parent argument is set after the instance is made, as in Roblox. A Path
+	-- comes only from PathfindingService:CreatePath, as Roblox does not create one.
 	local function new(className, parent)
+		if className == "Path" then
+			error(`Unable to create an Instance of type "Path"`, 2)
+		end
 		local o = Instance.new(className)
 		if parent ~= nil then
 			o.Parent = parent
