@@ -2834,8 +2834,9 @@ fn the_default_camera_follows_the_local_character() {
             local cam = workspace.CurrentCamera
             return math.abs((cam.CFrame.Position - cam.Focus.Position).Magnitude - 8) < 1e-3
         ]]))
+        -- First person eases in on the zoom spring.
         p.CameraMode = Enum.CameraMode.LockFirstPerson
-        task.wait(0.2)
+        task.wait(0.5)
         assert(headless.client(p, [[
             local cam = workspace.CurrentCamera
             return math.abs((cam.CFrame.Position - cam.Focus.Position).Magnitude - 0.5) < 1e-3
@@ -2956,6 +2957,173 @@ fn owning_clients_move_their_characters() {
         ]])
         task.wait(0.5)
         assert((r2.Position - at).Magnitude < 0.05, tostring(r2.Position))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn the_default_camera_turns_and_zooms_with_input() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"camera","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local K, M = Enum.KeyCode, Enum.UserInputType.MouseButton2
+        local function view()
+            return headless.client(p, [[
+                local cam = workspace.CurrentCamera
+                local look = cam.CFrame.LookVector
+                local input = game:GetService("UserInputService")
+                return math.deg(math.atan2(-look.X, -look.Z)), math.deg(math.asin(look.Y)),
+                    (cam.CFrame.Position - cam.Focus.Position).Magnitude, input.MouseBehavior,
+                    UserSettings():GetService("UserGameSettings").RotationType
+            ]])
+        end
+        local function near(a, b, eps)
+            return math.abs(a - b) < (eps or 0.5)
+        end
+        local yaw, pitch, zoom = view()
+        assert(near(yaw, 0) and near(pitch, -15) and near(zoom, 12.5, 1e-3))
+        -- Left and Right turn the camera at 120 degrees a second.
+        headless.key(p, K.Left, true)
+        task.wait(0.5)
+        headless.key(p, K.Left, false)
+        task.wait(0.1)
+        yaw = view()
+        assert(near(yaw, 60, 3), yaw)
+        headless.key(p, K.Right, true)
+        task.wait(0.5)
+        headless.key(p, K.Right, false)
+        task.wait(0.1)
+        yaw = view()
+        assert(near(yaw, 0, 3), yaw)
+        -- A free cursor's movement turns nothing and reports no delta.
+        headless.moveMouse(p, Vector2.new(400, 300))
+        task.wait(0.1)
+        yaw, pitch = view()
+        assert(near(yaw, 0, 3) and near(pitch, -15))
+        -- Holding the right button locks the cursor in place; its movement turns the
+        -- camera half a degree a pixel across and 0.385 down.
+        headless.key(p, M, true)
+        task.wait(0.05)
+        local _, _, _, behavior = view()
+        assert(behavior == Enum.MouseBehavior.LockCurrentPosition, tostring(behavior))
+        local before = yaw
+        headless.moveMouse(p, Vector2.new(440, 320))
+        assert(headless.mouseLocation == Vector2.new(400, 300))
+        assert(headless.client(p, [[return game:GetService("UserInputService"):GetMouseDelta()]]) == Vector2.new(40, 20))
+        task.wait(0.05)
+        yaw, pitch = view()
+        assert(near(yaw, before - 20) and near(pitch, -15 - 7.7), `{yaw} {pitch}`)
+        -- Pitch stays within 80 degrees.
+        headless.moveMouse(p, Vector2.new(400, 600))
+        task.wait(0.05)
+        yaw, pitch = view()
+        assert(near(pitch, -80, 0.01), pitch)
+        headless.key(p, M, false)
+        task.wait(0.05)
+        _, _, _, behavior = view()
+        assert(behavior == Enum.MouseBehavior.Default)
+        -- The wheel zooms a stud a notch, scaled with the distance, easing on a spring.
+        headless.wheel(p, 1)
+        task.wait(0.05)
+        _, _, zoom = view()
+        assert(zoom > 7.8 and zoom < 12.4, zoom)
+        task.wait(1)
+        _, _, zoom = view()
+        assert(near(zoom, 11.5 / 1.5, 1e-3), zoom)
+        headless.wheel(p, -1)
+        task.wait(1)
+        _, _, zoom = view()
+        assert(near(zoom, 12.5, 1e-3), zoom)
+        -- O zooms out and I in, every frame they are held, within the zoom limits.
+        p.CameraMaxZoomDistance = 30
+        headless.key(p, K.O, true)
+        task.wait(1)
+        headless.key(p, K.O, false)
+        task.wait(1)
+        _, _, zoom = view()
+        assert(near(zoom, 30, 1e-3), zoom)
+        headless.key(p, K.I, true)
+        task.wait(2)
+        headless.key(p, K.I, false)
+        task.wait(1)
+        -- Below a stud is first person: the cursor locks at the center and the
+        -- character turns with the camera.
+        local _, _, closest, centered, rotation = view()
+        assert(near(closest, 0.5, 1e-3), closest)
+        assert(centered == Enum.MouseBehavior.LockCenter and rotation == Enum.RotationType.CameraRelative)
+        headless.wheel(p, -3)
+        task.wait(1)
+        _, _, zoom, behavior, rotation = view()
+        assert(zoom > 1 and behavior == Enum.MouseBehavior.Default and rotation == Enum.RotationType.MovementRelative, zoom)
+        -- The right thumbstick turns the camera past its dead zone, at up to 240 degrees
+        -- a second, and ButtonR3 steps the zoom through 20, 10 and 0 studs.
+        before = view()
+        headless.thumbstick(p, K.Thumbstick2, Vector2.new(0.05, 0))
+        task.wait(0.5)
+        yaw = view()
+        assert(near(yaw, before, 0.01), yaw)
+        headless.thumbstick(p, K.Thumbstick2, Vector2.new(1, 0))
+        task.wait(0.5)
+        headless.thumbstick(p, K.Thumbstick2, Vector2.zero)
+        task.wait(0.05)
+        yaw = view()
+        assert(near((before - yaw) % 360, 120, 5), `{before} {yaw}`)
+        p.CameraMaxZoomDistance = 400
+        headless.key(p, K.ButtonR3, true)
+        headless.key(p, K.ButtonR3, false)
+        task.wait(1)
+        _, _, zoom = view()
+        assert(near(zoom, 20, 1e-3), zoom)
+        headless.key(p, K.ButtonR3, true)
+        headless.key(p, K.ButtonR3, false)
+        task.wait(1)
+        _, _, zoom = view()
+        assert(near(zoom, 10, 1e-3), zoom)
+        -- A trackpad pan turns the camera 7 degrees a pixel.
+        before = view()
+        headless.trackpad(p, Vector2.new(2, 0), 0)
+        task.wait(0.05)
+        yaw = view()
+        assert(near((before - yaw) % 360, 14), `{before} {yaw}`)
+        -- A game action above Medium priority that sinks Left keeps it from the camera,
+        -- and a Scriptable camera unbinds the camera's actions.
+        assert(headless.client(p, [[
+            local cas = game:GetService("ContextActionService")
+            cas:BindActionAtPriority("Block", function() return Enum.ContextActionResult.Sink end, false, 3000, Enum.KeyCode.Left)
+            return cas:GetBoundActionInfo("RbxCameraKeypress").priorityLevel == 2000
+        ]]))
+        before = view()
+        headless.key(p, K.Left, true)
+        task.wait(0.3)
+        headless.key(p, K.Left, false)
+        yaw = view()
+        assert(near(yaw, before, 0.01), yaw)
+        assert(headless.client(p, [[
+            local cas = game:GetService("ContextActionService")
+            workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+            task.wait(0.05)
+            return next(cas:GetBoundActionInfo("RbxCameraKeypress")) == nil
+        ]]))
+        assert(not pcall(headless.thumbstick, p, K.ButtonA, Vector2.zero))
+        assert(not pcall(headless.thumbstick, p, K.Thumbstick1, Vector2.new(2, 0)))
     "#,
         ],
         0,
@@ -10666,18 +10834,19 @@ fn mobile_action_buttons_and_bound_action_info() {
             assert(button.Position == UDim2.fromScale(0.5, 0.25))
             local info = cas:GetBoundActionInfo("Honk")
             assert(info.title == "Beep" and info.image == "rbxassetid://7" and info.description == "Sound the horn")
-            assert(info.createTouchButton == true and info.priorityLevel == 2000 and info.stackOrder == 2)
+            -- The default camera's three actions sit below them at Medium priority.
+            assert(info.createTouchButton == true and info.priorityLevel == 2000 and info.stackOrder == 5)
             assert(#info.inputTypes == 2 and info.inputTypes[2] == Enum.UserInputType.MouseButton1)
             local low = cas:GetBoundActionInfo("Low")
             assert(low.stackOrder == 1 and low.priorityLevel == 5 and low.createTouchButton == nil and low.title == nil)
             assert(next(cas:GetBoundActionInfo("Missing")) == nil)
             local all = cas:GetAllBoundActionInfo()
-            assert(all.Late.stackOrder == 3 and all.Honk.stackOrder == 2)
+            assert(all.Late.stackOrder == 6 and all.Honk.stackOrder == 5 and all.RbxCameraKeypress.priorityLevel == 2000)
             assert(not pcall(cas.GetBoundActionInfo, cas))
             -- Rebinding clears the customization and moves the action up the stack.
             cas:BindAction("Honk", function() end, false, Enum.KeyCode.H)
             info = cas:GetBoundActionInfo("Honk")
-            assert(info.title == nil and info.stackOrder == 3 and button.Parent == nil and cas:GetButton("Honk") == nil)
+            assert(info.title == nil and info.stackOrder == 6 and button.Parent == nil and cas:GetButton("Honk") == nil)
             for i = 1, 8 do
                 cas:BindAction("Touch" .. i, function() end, true, Enum.KeyCode.F)
             end
