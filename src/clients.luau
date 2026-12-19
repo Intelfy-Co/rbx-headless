@@ -677,7 +677,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if typeof(subject) ~= "Instance" then
 				return nil
 			elseif subject:IsA("Humanoid") then
-				local dead = subject:GetState() == Enum.HumanoidStateType.Dead
+				local ok, current = pcall(subject.GetState, subject)
+				local dead = ok and current == Enum.HumanoidStateType.Dead
 				local part = subject.RootPart
 				if dead and subject.Parent and subject.Parent:IsA("Model") then
 					part = subject.Parent:FindFirstChild("Head") or part
