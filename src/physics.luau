@@ -7966,6 +7966,14 @@ return function(host, env, world, heartbeat, signal)
 			else Enum.HumanoidRigType.R15
 		local model = makeAvatar(nil, description, kind)
 		cacheDescription(model.Humanoid, description)
+		-- StarterPlayer's character settings and the player's AutoJumpEnabled start
+		-- the Humanoid, as Roblox documents.
+		do
+			local starter, h = game:GetService("StarterPlayer"), model.Humanoid
+			h.WalkSpeed, h.JumpPower = starter.CharacterWalkSpeed, starter.CharacterJumpPower
+			h.JumpHeight, h.UseJumpPower = starter.CharacterJumpHeight, starter.CharacterUseJumpPower
+			h.MaxSlopeAngle, h.AutoJumpEnabled = starter.CharacterMaxSlopeAngle, player.AutoJumpEnabled
+		end
 		-- StarterPlayer gives a character's BreakJointsOnDeath under the joint upgrade.
 		if host.avatarJointUpgrade() then
 			model.Humanoid.BreakJointsOnDeath = game:GetService("StarterPlayer").CharacterBreakJointsOnDeath
