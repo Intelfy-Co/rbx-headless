@@ -1,6 +1,102 @@
 {
  "_about": "Members of each tracked class that a game Script can use, from the Roblox engine API reference. Rebuild with tests/parity/refresh.py.",
  "classes": {
+  "Accessory": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AccessoryType"
+   ]
+  },
+  "Accoutrement": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AttachmentForward",
+    "AttachmentPoint",
+    "AttachmentPos",
+    "AttachmentRight",
+    "AttachmentUp"
+   ]
+  },
+  "Actor": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "BindToMessage",
+    "BindToMessageParallel",
+    "SendMessage"
+   ],
+   "properties": []
+  },
+  "AdService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CreateAdRewardFromDevProductId",
+    "GetAdAvailabilityNowAsync",
+    "GetCampaignEligibilityAsync",
+    "RegisterAdOpportunityAsync",
+    "RegisterDisclosureButton",
+    "RegisterImpressionSource",
+    "ShowRewardedVideoAdAsync",
+    "UnregisterAdOpportunity"
+   ],
+   "properties": []
+  },
+  "AirController": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "BalanceMaxTorque",
+    "BalanceSpeed",
+    "MaintainAngularMomentum",
+    "MaintainLinearMomentum",
+    "MoveMaxForce",
+    "TurnMaxTorque",
+    "TurnSpeedFactor"
+   ]
+  },
+  "AlignOrientation": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AlignType",
+    "CFrame",
+    "LookAtPosition",
+    "MaxAngularVelocity",
+    "MaxTorque",
+    "Mode",
+    "PrimaryAxis",
+    "PrimaryAxisOnly",
+    "ReactionTorqueEnabled",
+    "Responsiveness",
+    "RigidityEnabled",
+    "SecondaryAxis"
+   ]
+  },
+  "AlignPosition": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ApplyAtCenterOfMass",
+    "ForceLimitMode",
+    "ForceRelativeTo",
+    "MaxAxesForce",
+    "MaxForce",
+    "MaxVelocity",
+    "Mode",
+    "Position",
+    "ReactionForceEnabled",
+    "Responsiveness",
+    "RigidityEnabled"
+   ]
+  },
   "AnalyticsService": {
    "callbacks": [],
    "events": [],
@@ -17,6 +113,17 @@
     "LogProgressionStartEvent"
    ],
    "properties": []
+  },
+  "AngularVelocity": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AngularVelocity",
+    "MaxTorque",
+    "ReactionTorqueEnabled",
+    "RelativeTo"
+   ]
   },
   "Animation": {
    "callbacks": [],
@@ -124,6 +231,169 @@
     "WorldSecondaryAxis"
    ]
   },
+  "AudioDeviceInput": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins",
+    "GetUserIdAccessList",
+    "SetUserIdAccessList"
+   ],
+   "properties": [
+    "AccessType",
+    "Active",
+    "Muted",
+    "Player",
+    "Volume"
+   ]
+  },
+  "AudioDeviceOutput": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Player"
+   ]
+  },
+  "AudioEmitter": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetAngleAttenuation",
+    "GetAudibilityFor",
+    "GetConnectedWires",
+    "GetDistanceAttenuation",
+    "GetInputPins",
+    "GetInteractingListeners",
+    "GetOutputPins",
+    "SetAngleAttenuation",
+    "SetDistanceAttenuation"
+   ],
+   "properties": [
+    "AcousticSimulationEnabled",
+    "AudioInteractionGroup",
+    "DistanceAttenuationBounds",
+    "DistanceAttenuationMode",
+    "PositionInstance",
+    "PositionType"
+   ]
+  },
+  "AudioListener": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetAngleAttenuation",
+    "GetAudibilityFor",
+    "GetConnectedWires",
+    "GetDistanceAttenuation",
+    "GetInputPins",
+    "GetInteractingEmitters",
+    "GetOutputPins",
+    "SetAngleAttenuation",
+    "SetDistanceAttenuation"
+   ],
+   "properties": [
+    "AcousticSimulationEnabled",
+    "AudioInteractionGroup",
+    "PositionInstance",
+    "PositionType"
+   ]
+  },
+  "AudioPlayer": {
+   "callbacks": [],
+   "events": [
+    "Ended",
+    "Looped",
+    "WiringChanged"
+   ],
+   "methods": [
+    "Cancel",
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins",
+    "GetWaveformAsync",
+    "Play",
+    "Stop"
+   ],
+   "properties": [
+    "Asset",
+    "AudioContent",
+    "AutoLoad",
+    "AutoPlay",
+    "IsPlaying",
+    "IsReady",
+    "LoopRegion",
+    "Looping",
+    "PlaybackRegion",
+    "PlaybackSpeed",
+    "TimeLength",
+    "TimePosition",
+    "Volume"
+   ]
+  },
+  "AvatarEditorService": {
+   "callbacks": [],
+   "events": [
+    "PromptAllowInventoryReadAccessCompleted",
+    "PromptCreateOutfitCompleted",
+    "PromptDeleteOutfitCompleted",
+    "PromptRenameOutfitCompleted",
+    "PromptSaveAvatarCompleted",
+    "PromptSetFavoriteCompleted",
+    "PromptUpdateOutfitCompleted"
+   ],
+   "methods": [
+    "CheckApplyDefaultClothing",
+    "CheckApplyDefaultClothingAsync",
+    "ConformToAvatarRules",
+    "ConformToAvatarRulesAsync",
+    "GetAccessoryType",
+    "GetAvatarRules",
+    "GetAvatarRulesAsync",
+    "GetBatchItemDetails",
+    "GetBatchItemDetailsAsync",
+    "GetBundlesByAssetIdAsync",
+    "GetFavorite",
+    "GetFavoriteAsync",
+    "GetHeadShapesAsync",
+    "GetInventory",
+    "GetInventoryAsync",
+    "GetItemDetails",
+    "GetItemDetailsAsync",
+    "GetOutfitDetails",
+    "GetOutfitDetailsAsync",
+    "GetOutfits",
+    "GetOutfitsAsync",
+    "GetRecommendedAssets",
+    "GetRecommendedAssetsAsync",
+    "GetRecommendedBundles",
+    "GetRecommendedBundlesAsync",
+    "PromptAllowInventoryReadAccess",
+    "PromptCreateOutfit",
+    "PromptDeleteOutfit",
+    "PromptRenameOutfit",
+    "PromptSaveAvatar",
+    "PromptSetFavorite",
+    "PromptUpdateOutfit",
+    "SearchCatalog",
+    "SearchCatalogAsync"
+   ],
+   "properties": []
+  },
   "BackpackItem": {
    "callbacks": [],
    "events": [],
@@ -143,6 +413,21 @@
     "UserHasBadgeAsync"
    ],
    "properties": []
+  },
+  "BallSocketConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "LimitsEnabled",
+    "MaxFrictionTorque",
+    "Radius",
+    "Restitution",
+    "TwistLimitsEnabled",
+    "TwistLowerAngle",
+    "TwistUpperAngle",
+    "UpperAngle"
+   ]
   },
   "BasePart": {
    "callbacks": [],
@@ -248,6 +533,29 @@
     "RunContext"
    ]
   },
+  "BillboardGui": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Active",
+    "Adornee",
+    "AlwaysOnTop",
+    "Brightness",
+    "ClipsDescendants",
+    "CurrentDistance",
+    "DistanceStep",
+    "ExtentsOffset",
+    "ExtentsOffsetWorldSpace",
+    "LightInfluence",
+    "MaxDistance",
+    "PlayerToHideFrom",
+    "Size",
+    "SizeOffset",
+    "StudsOffset",
+    "StudsOffsetWorldSpace"
+   ]
+  },
   "BindableEvent": {
    "callbacks": [],
    "events": [
@@ -269,6 +577,26 @@
    "properties": []
   },
   "BoolValue": {
+   "callbacks": [],
+   "events": [
+    "Changed"
+   ],
+   "methods": [],
+   "properties": [
+    "Value"
+   ]
+  },
+  "BrickColorValue": {
+   "callbacks": [],
+   "events": [
+    "Changed"
+   ],
+   "methods": [],
+   "properties": [
+    "Value"
+   ]
+  },
+  "CFrameValue": {
    "callbacks": [],
    "events": [
     "Changed"
@@ -349,6 +677,17 @@
     "MaxActivationDistance"
    ]
   },
+  "ClimbController": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AccelerationTime",
+    "BalanceMaxTorque",
+    "BalanceSpeed",
+    "MoveMaxForce"
+   ]
+  },
   "CollectionService": {
    "callbacks": [],
    "events": [
@@ -368,6 +707,62 @@
     "RemoveTag"
    ],
    "properties": []
+  },
+  "Color3Value": {
+   "callbacks": [],
+   "events": [
+    "Changed"
+   ],
+   "methods": [],
+   "properties": [
+    "Value"
+   ]
+  },
+  "ConfigService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ClearTestingValue",
+    "GetConfigAsync",
+    "GetConfigForPlayerAsync",
+    "SetTestingValue"
+   ],
+   "properties": []
+  },
+  "Constraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Active",
+    "Attachment0",
+    "Attachment1",
+    "Color",
+    "Enabled",
+    "Visible"
+   ]
+  },
+  "ContentProvider": {
+   "callbacks": [],
+   "events": [
+    "AssetFetchFailed"
+   ],
+   "methods": [
+    "GetAssetFetchStatus",
+    "GetAssetFetchStatusChangedSignal",
+    "ListEncryptedAssets",
+    "PreloadAsync",
+    "RegisterDefaultEncryptionKey",
+    "RegisterDefaultSessionKey",
+    "RegisterEncryptedAsset",
+    "RegisterSessionEncryptedAsset",
+    "UnregisterDefaultEncryptionKey",
+    "UnregisterEncryptedAsset"
+   ],
+   "properties": [
+    "BaseUrl",
+    "RequestQueueSize"
+   ]
   },
   "ContextActionService": {
    "callbacks": [],
@@ -392,6 +787,76 @@
     "UnbindAllActions"
    ],
    "properties": []
+  },
+  "ControllerBase": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Active",
+    "BalanceRigidityEnabled",
+    "MoveSpeedFactor"
+   ]
+  },
+  "ControllerManager": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ActiveController",
+    "BaseMoveSpeed",
+    "BaseTurnSpeed",
+    "ClimbSensor",
+    "FacingDirection",
+    "GroundSensor",
+    "MovingDirection",
+    "RootPart",
+    "UpDirection"
+   ]
+  },
+  "ControllerPartSensor": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "HitFrame",
+    "HitNormal",
+    "LadderSearchHeight",
+    "LadderSearchOffset",
+    "SearchDistance",
+    "SensedMaterial",
+    "SensedPart",
+    "SensorMode"
+   ]
+  },
+  "ControllerSensor": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": []
+  },
+  "CylindricalConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AngularActuatorType",
+    "AngularLimitsEnabled",
+    "AngularResponsiveness",
+    "AngularRestitution",
+    "AngularSpeed",
+    "AngularVelocity",
+    "CurrentAngle",
+    "InclinationAngle",
+    "LowerAngle",
+    "MotorMaxAngularAcceleration",
+    "MotorMaxTorque",
+    "RotationAxisVisible",
+    "ServoMaxTorque",
+    "TargetAngle",
+    "UpperAngle",
+    "WorldRotationAxis"
+   ]
   },
   "DataModel": {
    "callbacks": [],
@@ -432,6 +897,36 @@
    ],
    "properties": []
   },
+  "DataStoreGetOptions": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "UseCache"
+   ]
+  },
+  "DataStoreIncrementOptions": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetMetadata",
+    "SetMetadata"
+   ],
+   "properties": []
+  },
+  "DataStoreKeyInfo": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetMetadata",
+    "GetUserIds"
+   ],
+   "properties": [
+    "CreatedTime",
+    "UpdatedTime",
+    "Version"
+   ]
+  },
   "DataStoreOptions": {
    "callbacks": [],
    "events": [],
@@ -458,6 +953,15 @@
     "GetRequestBudgetForRequestType",
     "ListDataStoresAsync",
     "SetRateLimitForRequestType"
+   ],
+   "properties": []
+  },
+  "DataStoreSetOptions": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetMetadata",
+    "SetMetadata"
    ],
    "properties": []
   },
@@ -590,6 +1094,17 @@
     "FixedSize"
    ]
   },
+  "ExperienceNotificationService": {
+   "callbacks": [],
+   "events": [
+    "OptInPromptClosed"
+   ],
+   "methods": [
+    "CanPromptOptInAsync",
+    "PromptOptIn"
+   ],
+   "properties": []
+  },
   "Explosion": {
    "callbacks": [],
    "events": [
@@ -639,6 +1154,21 @@
     "UpdateAsync"
    ],
    "properties": []
+  },
+  "GroundController": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AccelerationTime",
+    "BalanceMaxTorque",
+    "BalanceSpeed",
+    "DecelerationTime",
+    "Friction",
+    "FrictionWeight",
+    "GroundOffset",
+    "TurnSpeedFactor"
+   ]
   },
   "GroupService": {
    "callbacks": [],
@@ -782,6 +1312,38 @@
     "TopbarInset",
     "TouchControlsEnabled",
     "ViewportDisplaySize"
+   ]
+  },
+  "HapticService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetMotor",
+    "IsMotorSupported",
+    "IsVibrationSupported",
+    "SetMotor"
+   ],
+   "properties": []
+  },
+  "HingeConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ActuatorType",
+    "AngularResponsiveness",
+    "AngularSpeed",
+    "AngularVelocity",
+    "CurrentAngle",
+    "LimitsEnabled",
+    "LowerAngle",
+    "MotorMaxAcceleration",
+    "MotorMaxTorque",
+    "Radius",
+    "Restitution",
+    "ServoMaxTorque",
+    "TargetAngle",
+    "UpperAngle"
    ]
   },
   "HttpService": {
@@ -990,6 +1552,64 @@
     "TileSize"
    ]
   },
+  "InputAction": {
+   "callbacks": [],
+   "events": [
+    "Pressed",
+    "Released",
+    "StateChanged"
+   ],
+   "methods": [
+    "GetState"
+   ],
+   "properties": [
+    "DisplayName",
+    "Enabled",
+    "PreferredBinding",
+    "Type"
+   ]
+  },
+  "InputBinding": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Fire"
+   ],
+   "properties": [
+    "Backward",
+    "ClampMagnitudeToOne",
+    "DisplayImage",
+    "DisplayName",
+    "Down",
+    "Forward",
+    "KeyCode",
+    "Left",
+    "PointerIndex",
+    "PressedThreshold",
+    "PrimaryModifier",
+    "ReleasedThreshold",
+    "ResponseCurve",
+    "Right",
+    "Scale",
+    "SecondaryModifier",
+    "Type",
+    "UIButton",
+    "UIModifier",
+    "Up",
+    "Vector2Scale",
+    "Vector3Scale"
+   ]
+  },
+  "InputContext": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Enabled",
+    "Priority",
+    "Sink"
+   ]
+  },
   "InsertService": {
    "callbacks": [],
    "events": [],
@@ -1066,6 +1686,19 @@
     "Value"
    ]
   },
+  "JointInstance": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Active",
+    "C0",
+    "C1",
+    "Enabled",
+    "Part0",
+    "Part1"
+   ]
+  },
   "LayerCollector": {
    "callbacks": [],
    "events": [],
@@ -1110,6 +1743,27 @@
     "TimeOfDay"
    ]
   },
+  "LinearVelocity": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ForceLimitMode",
+    "ForceLimitsEnabled",
+    "LineDirection",
+    "LineVelocity",
+    "MaxAxesForce",
+    "MaxForce",
+    "MaxPlanarAxesForce",
+    "PlaneVelocity",
+    "PrimaryTangentAxis",
+    "ReactionForceEnabled",
+    "RelativeTo",
+    "SecondaryTangentAxis",
+    "VectorVelocity",
+    "VelocityConstraintMode"
+   ]
+  },
   "LocalScript": {
    "callbacks": [],
    "events": [],
@@ -1130,6 +1784,44 @@
     "RobloxLocaleId",
     "SystemLocaleId"
    ]
+  },
+  "LocalizationTable": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetEntries",
+    "GetTranslator",
+    "RemoveEntry",
+    "RemoveEntryValue",
+    "RemoveTargetLocale",
+    "SetEntries",
+    "SetEntryContext",
+    "SetEntryExample",
+    "SetEntryKey",
+    "SetEntrySource",
+    "SetEntryValue"
+   ],
+   "properties": [
+    "SourceLocaleId"
+   ]
+  },
+  "LogService": {
+   "callbacks": [],
+   "events": [
+    "MessageOut"
+   ],
+   "methods": [
+    "ClearOutput",
+    "Error",
+    "GetLogHistory",
+    "GetLogHistoryAsync",
+    "GetLogger",
+    "Info",
+    "Log",
+    "Output",
+    "Warn"
+   ],
+   "properties": []
   },
   "LuaSourceContainer": {
    "callbacks": [],
@@ -1180,6 +1872,29 @@
    ],
    "properties": []
   },
+  "MemoryStoreHashMap": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAsync",
+    "ListItemsAsync",
+    "RemoveAsync",
+    "SetAsync",
+    "UpdateAsync"
+   ],
+   "properties": []
+  },
+  "MemoryStoreQueue": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AddAsync",
+    "GetSizeAsync",
+    "ReadAsync",
+    "RemoveAsync"
+   ],
+   "properties": []
+  },
   "MemoryStoreService": {
    "callbacks": [],
    "events": [],
@@ -1187,6 +1902,19 @@
     "GetHashMap",
     "GetQueue",
     "GetSortedMap"
+   ],
+   "properties": []
+  },
+  "MemoryStoreSortedMap": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAsync",
+    "GetRangeAsync",
+    "GetSizeAsync",
+    "RemoveAsync",
+    "SetAsync",
+    "UpdateAsync"
    ],
    "properties": []
   },
@@ -1243,6 +1971,38 @@
    "events": [],
    "methods": [],
    "properties": []
+  },
+  "Motor": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "SetDesiredAngle"
+   ],
+   "properties": [
+    "CurrentAngle",
+    "DesiredAngle",
+    "MaxVelocity"
+   ]
+  },
+  "Motor6D": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ChildName",
+    "ParentName",
+    "Transform"
+   ]
+  },
+  "NoCollisionConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Enabled",
+    "Part0",
+    "Part1"
+   ]
   },
   "NumberValue": {
    "callbacks": [],
@@ -1311,6 +2071,54 @@
    "methods": [],
    "properties": [
     "Shape"
+   ]
+  },
+  "ParticleEmitter": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Clear",
+    "Emit"
+   ],
+   "properties": [
+    "Acceleration",
+    "Brightness",
+    "Color",
+    "Drag",
+    "EmissionDirection",
+    "Enabled",
+    "FlipbookBlendFrames",
+    "FlipbookFramerate",
+    "FlipbookIncompatible",
+    "FlipbookLayout",
+    "FlipbookMode",
+    "FlipbookSizeX",
+    "FlipbookSizeY",
+    "FlipbookStartRandom",
+    "Lifetime",
+    "LightEmission",
+    "LightInfluence",
+    "LocalTransparencyModifier",
+    "LockedToPart",
+    "Orientation",
+    "Rate",
+    "RotSpeed",
+    "Rotation",
+    "Shape",
+    "ShapeInOut",
+    "ShapePartial",
+    "ShapeStyle",
+    "Size",
+    "Speed",
+    "SpreadAngle",
+    "Squash",
+    "Texture",
+    "TextureContent",
+    "TimeScale",
+    "Transparency",
+    "VelocityInheritance",
+    "WindAffectsDrag",
+    "ZOffset"
    ]
   },
   "Path": {
@@ -1486,6 +2294,12 @@
    ],
    "properties": []
   },
+  "PrismaticConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": []
+  },
   "ProximityPrompt": {
    "callbacks": [],
    "events": [
@@ -1564,6 +2378,43 @@
    ],
    "properties": []
   },
+  "ReplicatedFirst": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "RemoveDefaultLoadingScreen"
+   ],
+   "properties": []
+  },
+  "RodConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "CurrentDistance",
+    "Length",
+    "LimitAngle0",
+    "LimitAngle1",
+    "LimitsEnabled",
+    "Thickness"
+   ]
+  },
+  "RopeConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "CurrentDistance",
+    "Length",
+    "Restitution",
+    "Thickness",
+    "WinchEnabled",
+    "WinchForce",
+    "WinchResponsiveness",
+    "WinchSpeed",
+    "WinchTarget"
+   ]
+  },
   "RunService": {
    "callbacks": [],
    "events": [
@@ -1612,6 +2463,55 @@
    "methods": [],
    "properties": []
   },
+  "ScriptContext": {
+   "callbacks": [],
+   "events": [
+    "Error"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "ScrollingFrame": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetScrollVelocity",
+    "ResetScrollVelocity"
+   ],
+   "properties": [
+    "AbsoluteCanvasSize",
+    "AbsoluteWindowSize",
+    "AutomaticCanvasSize",
+    "BottomImage",
+    "BottomImageContent",
+    "CanvasPosition",
+    "CanvasSize",
+    "ElasticBehavior",
+    "HorizontalScrollBarInset",
+    "MidImage",
+    "MidImageContent",
+    "ScrollBarImageColor3",
+    "ScrollBarImageTransparency",
+    "ScrollBarThickness",
+    "ScrollingDirection",
+    "ScrollingEnabled",
+    "TopImage",
+    "TopImageContent",
+    "VerticalScrollBarInset",
+    "VerticalScrollBarPosition"
+   ]
+  },
+  "Seat": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Sit"
+   ],
+   "properties": [
+    "Disabled",
+    "Occupant"
+   ]
+  },
   "ServiceProvider": {
    "callbacks": [],
    "events": [
@@ -1624,6 +2524,36 @@
     "GetService"
    ],
    "properties": []
+  },
+  "SharedTableRegistry": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetSharedTable",
+    "SetSharedTable"
+   ],
+   "properties": []
+  },
+  "SlidingBallConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ActuatorType",
+    "CurrentPosition",
+    "LimitsEnabled",
+    "LinearResponsiveness",
+    "LowerLimit",
+    "MotorMaxAcceleration",
+    "MotorMaxForce",
+    "Restitution",
+    "ServoMaxForce",
+    "Size",
+    "Speed",
+    "TargetPosition",
+    "UpperLimit",
+    "Velocity"
+   ]
   },
   "SocialService": {
    "callbacks": [
@@ -1716,6 +2646,36 @@
     "VolumetricAudio"
    ]
   },
+  "SpawnLocation": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AllowTeamChangeOnTouch",
+    "Duration",
+    "Enabled",
+    "Neutral",
+    "TeamColor"
+   ]
+  },
+  "SpringConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Coils",
+    "CurrentLength",
+    "Damping",
+    "FreeLength",
+    "LimitsEnabled",
+    "MaxForce",
+    "MaxLength",
+    "MinLength",
+    "Radius",
+    "Stiffness",
+    "Thickness"
+   ]
+  },
   "StarterGui": {
    "callbacks": [],
    "events": [],
@@ -1768,6 +2728,38 @@
     "LuaCharacterController",
     "NameDisplayDistance",
     "UserEmotesEnabled"
+   ]
+  },
+  "Stats": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetMemoryUsageMbForTag",
+    "GetTotalMemoryUsageMb"
+   ],
+   "properties": [
+    "ContactsCount",
+    "DataReceiveKbps",
+    "DataSendKbps",
+    "FrameTime",
+    "HeartbeatTime",
+    "InstanceCount",
+    "MemoryTrackingEnabled",
+    "MovingPrimitivesCount",
+    "PhysicsReceiveKbps",
+    "PhysicsSendKbps",
+    "PhysicsStepTime",
+    "PrimitivesCount",
+    "RenderCPUFrameTime",
+    "RenderGPUFrameTime",
+    "SceneDrawcallCount",
+    "SceneTriangleCount",
+    "ShadowsDrawcallCount",
+    "ShadowsTriangleCount",
+    "UI2DDrawcallCount",
+    "UI2DTriangleCount",
+    "UI3DDrawcallCount",
+    "UI3DTriangleCount"
    ]
   },
   "StringValue": {
@@ -1838,6 +2830,44 @@
    ],
    "properties": []
   },
+  "SurfaceGui": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AlwaysOnTop",
+    "Brightness",
+    "CanvasSize",
+    "ClipsDescendants",
+    "LightInfluence",
+    "MaxDistance",
+    "PixelsPerStud",
+    "SizingMode",
+    "ToolPunchThroughDistance",
+    "ZOffset"
+   ]
+  },
+  "SurfaceGuiBase": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Active",
+    "Adornee",
+    "Face"
+   ]
+  },
+  "SwimController": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "PitchMaxTorque",
+    "PitchSpeedFactor",
+    "RollMaxTorque",
+    "RollSpeedFactor"
+   ]
+  },
   "Team": {
    "callbacks": [],
    "events": [
@@ -1859,6 +2889,20 @@
     "GetTeams"
    ],
    "properties": []
+  },
+  "TeleportOptions": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetTeleportData",
+    "SetTeleportData"
+   ],
+   "properties": [
+    "ForcePublicServer",
+    "ReservedServerId",
+    "ServerInstanceId",
+    "VipServerId"
+   ]
   },
   "TeleportService": {
    "callbacks": [],
@@ -1994,6 +3038,24 @@
     "TextYAlignment"
    ]
   },
+  "TextChannel": {
+   "callbacks": [
+    "OnIncomingMessage",
+    "ShouldDeliverCallback"
+   ],
+   "events": [
+    "MessageReceived"
+   ],
+   "methods": [
+    "AddUserAsync",
+    "DisplaySystemMessage",
+    "SendAsync",
+    "SetDirectChatRequester"
+   ],
+   "properties": [
+    "DirectChatRequester"
+   ]
+  },
   "TextChatService": {
    "callbacks": [
     "OnBubbleAdded",
@@ -2018,6 +3080,15 @@
     "CreateDefaultCommands",
     "CreateDefaultTextChannels"
    ]
+  },
+  "TextFilterResult": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetNonChatStringForBroadcastAsync",
+    "GetNonChatStringForUserAsync"
+   ],
+   "properties": []
   },
   "TextLabel": {
    "callbacks": [],
@@ -2062,6 +3133,15 @@
    ],
    "properties": []
   },
+  "TextSource": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "CanSend",
+    "UserId"
+   ]
+  },
   "Tool": {
    "callbacks": [],
    "events": [
@@ -2085,6 +3165,15 @@
     "ManualActivationOnly",
     "RequiresHandle",
     "ToolTip"
+   ]
+  },
+  "Torque": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "RelativeTo",
+    "Torque"
    ]
   },
   "Tween": {
@@ -2120,6 +3209,71 @@
    ],
    "properties": []
   },
+  "UIGridLayout": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AbsoluteCellCount",
+    "AbsoluteCellSize",
+    "CellPadding",
+    "CellSize",
+    "FillDirectionMaxCells",
+    "StartCorner"
+   ]
+  },
+  "UIGridStyleLayout": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ApplyLayout"
+   ],
+   "properties": [
+    "AbsoluteContentSize",
+    "FillDirection",
+    "HorizontalAlignment",
+    "SortOrder",
+    "VerticalAlignment"
+   ]
+  },
+  "UIListLayout": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "HorizontalFlex",
+    "ItemLineAlignment",
+    "Padding",
+    "VerticalFlex",
+    "Wraps"
+   ]
+  },
+  "UIPageLayout": {
+   "callbacks": [],
+   "events": [
+    "PageEnter",
+    "PageLeave",
+    "Stopped"
+   ],
+   "methods": [
+    "JumpTo",
+    "JumpToIndex",
+    "Next",
+    "Previous"
+   ],
+   "properties": [
+    "Animated",
+    "Circular",
+    "CurrentPage",
+    "EasingDirection",
+    "EasingStyle",
+    "GamepadInputEnabled",
+    "Padding",
+    "ScrollWheelInputEnabled",
+    "TouchInputEnabled",
+    "TweenTime"
+   ]
+  },
   "UnreliableRemoteEvent": {
    "callbacks": [],
    "events": [
@@ -2132,6 +3286,37 @@
     "FireServer"
    ],
    "properties": []
+  },
+  "UserGameSettings": {
+   "callbacks": [],
+   "events": [
+    "FullscreenChanged",
+    "StudioModeChanged"
+   ],
+   "methods": [
+    "GetCameraYInvertValue",
+    "GetOnboardingCompleted",
+    "InFullScreen",
+    "InStudioMode",
+    "SetCameraYInvertVisible",
+    "SetGamepadCameraSensitivityVisible",
+    "SetOnboardingCompleted"
+   ],
+   "properties": [
+    "ComputerCameraMovementMode",
+    "ComputerMovementMode",
+    "ControlMode",
+    "GamepadCameraSensitivity",
+    "MouseSensitivity",
+    "RCCProfilerRecordFrameRate",
+    "RCCProfilerRecordTimeFrame",
+    "RotationType",
+    "SavedQualityLevel",
+    "TouchCameraMovementMode",
+    "TouchMovementMode",
+    "VRSmoothRotationEnabled",
+    "VignetteEnabled"
+   ]
   },
   "UserInputService": {
    "callbacks": [],
@@ -2208,6 +3393,55 @@
     "VREnabled"
    ]
   },
+  "UserService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetUserFromGlobalUserIdAsync",
+    "GetUserInfosByUserIdsAsync"
+   ],
+   "properties": []
+  },
+  "Vector3Value": {
+   "callbacks": [],
+   "events": [
+    "Changed"
+   ],
+   "methods": [],
+   "properties": [
+    "Value"
+   ]
+  },
+  "VectorForce": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ApplyAtCenterOfMass",
+    "Force",
+    "RelativeTo"
+   ]
+  },
+  "VehicleSeat": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Sit"
+   ],
+   "properties": [
+    "AreHingesDetected",
+    "Disabled",
+    "HeadsUpDisplay",
+    "MaxSpeed",
+    "Occupant",
+    "Steer",
+    "SteerFloat",
+    "Throttle",
+    "ThrottleFloat",
+    "Torque",
+    "TurnSpeed"
+   ]
+  },
   "VirtualInput": {
    "callbacks": [],
    "events": [],
@@ -2223,6 +3457,15 @@
    "properties": [
     "ScreenInsets"
    ]
+  },
+  "VoiceChatService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetChatGroupsAsync",
+    "IsVoiceEnabledForUserIdAsync"
+   ],
+   "properties": []
   },
   "WebStreamClient": {
    "callbacks": [],
@@ -2240,6 +3483,12 @@
     "ConnectionState"
    ]
   },
+  "Weld": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": []
+  },
   "WeldConstraint": {
    "callbacks": [],
    "events": [],
@@ -2249,6 +3498,18 @@
     "Enabled",
     "Part0",
     "Part1"
+   ]
+  },
+  "Wire": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Connected",
+    "SourceInstance",
+    "SourceName",
+    "TargetInstance",
+    "TargetName"
    ]
   },
   "Workspace": {
@@ -3025,7 +4286,7 @@
    ]
   }
  },
- "fetched": "2026-12-18",
+ "fetched": "2026-12-19",
  "globals": {
   "functions": [
    "UserSettings",
