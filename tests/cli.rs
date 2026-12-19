@@ -10497,6 +10497,100 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
 }
 
 #[test]
+fn ui_layouts_place_siblings_and_report_content_sizes() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local gui = Instance.new("ScreenGui")
+        gui.Parent = game:GetService("StarterGui")
+        local frame = Instance.new("Frame")
+        frame.Size, frame.Position, frame.Parent = UDim2.fromOffset(300, 200), UDim2.fromOffset(10, 20), gui
+        local list = Instance.new("UIListLayout")
+        list.Padding, list.SortOrder, list.Parent = UDim.new(0, 5), Enum.SortOrder.LayoutOrder, frame
+        for i = 1, 3 do
+        	local b = Instance.new("TextButton")
+        	b.Name, b.LayoutOrder, b.Size, b.Parent = "B" .. i, -i, UDim2.fromOffset(100 + i * 10, 40), frame
+        end
+        local hidden = Instance.new("Frame")
+        hidden.Visible, hidden.Size, hidden.Parent = false, UDim2.fromOffset(500, 500), frame
+        -- Vertical, in LayoutOrder, with Padding; hidden siblings take no space.
+        assert(list.AbsoluteContentSize == Vector2.new(130, 130), tostring(list.AbsoluteContentSize))
+        assert(frame.B3.AbsolutePosition == Vector2.new(10, 20) and frame.B2.AbsolutePosition == Vector2.new(10, 65))
+        assert(frame.B1.AbsolutePosition == Vector2.new(10, 110) and frame.B1.AbsoluteSize == Vector2.new(110, 40))
+        list.SortOrder = Enum.SortOrder.Name
+        assert(frame.B1.AbsolutePosition == Vector2.new(10, 20))
+        list.HorizontalAlignment, list.VerticalAlignment = Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Bottom
+        assert(frame.B1.AbsolutePosition == Vector2.new(105, 90) and frame.B3.AbsolutePosition == Vector2.new(95, 180))
+        list.FillDirection, list.HorizontalAlignment = Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Left
+        assert(list.AbsoluteContentSize == Vector2.new(370, 40) and frame.B2.AbsolutePosition == Vector2.new(125, 180))
+        -- Wraps starts a line where a member would pass the parent's edge.
+        list.Wraps, list.VerticalAlignment = true, Enum.VerticalAlignment.Top
+        assert(list.AbsoluteContentSize == Vector2.new(235, 85) and frame.B3.AbsolutePosition == Vector2.new(10, 65))
+        list:ApplyLayout()
+        -- A grid fills rows of CellSize up to the parent's width or FillDirectionMaxCells.
+        local grid = Instance.new("UIGridLayout")
+        local cells = Instance.new("Frame")
+        cells.Size, cells.Parent = UDim2.fromOffset(330, 400), gui
+        grid.Parent = cells
+        for i = 1, 7 do
+        	local item = Instance.new("ImageLabel")
+        	item.Name, item.Parent = string.format("I%d", i), cells
+        end
+        assert(grid.AbsoluteCellSize == Vector2.new(100, 100) and grid.AbsoluteCellCount == Vector2.new(3, 3))
+        assert(grid.AbsoluteContentSize == Vector2.new(310, 310) and cells.I5.AbsolutePosition == Vector2.new(105, 105))
+        assert(cells.I5.AbsoluteSize == Vector2.new(100, 100))
+        grid.FillDirectionMaxCells, grid.CellSize, grid.StartCorner = 2, UDim2.new(0.5, -5, 0, 50), Enum.StartCorner.TopRight
+        assert(grid.AbsoluteCellSize == Vector2.new(160, 50) and grid.AbsoluteCellCount == Vector2.new(2, 4))
+        assert(cells.I1.AbsolutePosition == Vector2.new(165, 0) and cells.I2.AbsolutePosition == Vector2.new(0, 0))
+        -- A ScrollingFrame's canvas follows CanvasSize, AutomaticCanvasSize and its insets.
+        local scroll = Instance.new("ScrollingFrame")
+        scroll.Size, scroll.CanvasSize, scroll.Parent = UDim2.fromOffset(200, 100), UDim2.fromScale(0, 2), gui
+        assert(scroll.AbsoluteCanvasSize == Vector2.new(0, 200) and scroll.AbsoluteWindowSize == Vector2.new(200, 100))
+        scroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
+        assert(scroll.AbsoluteWindowSize == Vector2.new(188, 100) and scroll.AbsoluteCanvasSize == Vector2.new(0, 200))
+        scroll.CanvasSize, scroll.AutomaticCanvasSize = UDim2.new(), Enum.AutomaticSize.Y
+        local rows = Instance.new("UIListLayout")
+        rows.SortOrder, rows.Parent = Enum.SortOrder.LayoutOrder, scroll
+        for i = 1, 5 do
+        	local row = Instance.new("Frame")
+        	row.Name, row.LayoutOrder, row.Size, row.Parent = "R" .. i, i, UDim2.new(1, 0, 0, 50), scroll
+        end
+        assert(scroll.AbsoluteCanvasSize == Vector2.new(0, 250) and rows.AbsoluteContentSize == Vector2.new(188, 250))
+        scroll.CanvasPosition = Vector2.new(0, 60)
+        assert(scroll.R2.AbsolutePosition == Vector2.new(0, -10) and scroll.R2.AbsoluteSize == Vector2.new(188, 50))
+        assert(not pcall(function() list.AbsoluteContentSize = Vector2.zero end))
+        -- On a client, the content size fires its changed signal on the next frame.
+        local p = game.Players.Player1
+        Instance.new("PlayerGui").Parent = p
+        headless.sync()
+        assert(headless.client(p, [=[
+        	local gui = Instance.new("ScreenGui")
+        	local f = Instance.new("Frame")
+        	f.Size, f.Parent = UDim2.fromOffset(100, 100), gui
+        	local l = Instance.new("UIListLayout")
+        	l.Parent = f
+        	gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+        	local sizes = {}
+        	l:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function() table.insert(sizes, l.AbsoluteContentSize.Y) end)
+        	local item = Instance.new("Frame")
+        	item.Size, item.Parent = UDim2.fromOffset(50, 30), f
+        	task.wait()
+        	item:Clone().Parent = f
+        	task.wait()
+        	task.wait()
+        	return table.concat(sizes, ",") == "30,60"
+        ]=]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn touch_taps_and_gestures_reach_touch_enabled_clients() {
     run(
         &[
