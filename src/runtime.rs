@@ -430,6 +430,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "virtualinput",
+        lua.load(include_str!("virtualinput.luau"))
+            .set_name("@virtualinput")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "webstreams",
         lua.load(include_str!("webstreams.luau"))
             .set_name("@webstreams")

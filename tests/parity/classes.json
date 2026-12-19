@@ -357,6 +357,11 @@
    "probe": "game:GetService(\"UserInputService\")"
   },
   {
+   "class": "VirtualInput",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"VirtualInput\")"
+  },
+  {
    "class": "ContextActionService",
    "area": "Input and UI",
    "probe": "game:GetService(\"ContextActionService\")"

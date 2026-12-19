@@ -4449,6 +4449,7 @@ return function(host, env, heartbeat, signal)
 		end
 		return list, target, sunk, at.X // 1, at.Y // 1
 	end
+	host.guiUnderMouse = guiUnderMouse
 	local function guiClick(input, data, down, at)
 		local names = BUTTON_EVENTS[data.UserInputType]
 		local _, target, sunk, x, y = guiUnderMouse(input, at)
@@ -4740,6 +4741,7 @@ return function(host, env, heartbeat, signal)
 			return host.event(o, key)
 		end)
 	end
+	host.guiClick = guiClick
 	local function touchClient(player)
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
