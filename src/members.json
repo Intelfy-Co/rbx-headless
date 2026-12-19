@@ -586,6 +586,14 @@
   "GetConfigForPlayerAsync": "mU",
   "SetTestingValue": "mU"
  },
+ "ConfigSnapshot": {
+  "Error": "pR",
+  "GetValue": "mU",
+  "GetValueChangedSignal": "mU",
+  "Outdated": "pR",
+  "Refresh": "mU",
+  "UpdateAvailable": "eU"
+ },
  "Constraint": {
   "Active": "pR+",
   "Attachment0": "pR+",

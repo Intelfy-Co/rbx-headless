@@ -729,6 +729,21 @@
    ],
    "properties": []
   },
+  "ConfigSnapshot": {
+   "callbacks": [],
+   "events": [
+    "UpdateAvailable"
+   ],
+   "methods": [
+    "GetValue",
+    "GetValueChangedSignal",
+    "Refresh"
+   ],
+   "properties": [
+    "Error",
+    "Outdated"
+   ]
+  },
   "Constraint": {
    "callbacks": [],
    "events": [],
