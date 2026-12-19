@@ -9676,6 +9676,105 @@ fn humanoid_description_body_parts_and_colors_apply_to_the_rig() {
 }
 
 #[test]
+fn body_part_and_animation_assets_load_onto_characters() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        -- Body part packages hold their R15 parts in R15ArtistIntent, with rig attachments.
+        local function legs(side)
+            local m = Instance.new("Model")
+            local folder = Instance.new("Folder")
+            folder.Name, folder.Parent = "R15ArtistIntent", m
+            local fixed = Instance.new("Folder")
+            fixed.Name, fixed.Parent = "R15Fixed", m
+            local function part(name, size, attachments)
+                local p = Instance.new("MeshPart")
+                p.Name, p.Size, p.Parent = name, size, folder
+                for n, at in attachments do
+                    local a = Instance.new("Attachment")
+                    a.Name, a.Position, a.Parent = n, at, p
+                end
+            end
+            part(side .. "UpperLeg", V(1, 2, 1), { [side .. "HipRigAttachment"] = V(0, 0.9, 0), [side .. "KneeRigAttachment"] = V(0, -0.9, 0) })
+            part(side .. "LowerLeg", V(1, 2, 1), { [side .. "KneeRigAttachment"] = V(0, 0.9, 0), [side .. "AnkleRigAttachment"] = V(0, -0.9, 0) })
+            part(side .. "Foot", V(1, 0.4, 1.2), { [side .. "AnkleRigAttachment"] = V(0, 0.1, 0) })
+            return m
+        end
+        local walk = Instance.new("Model")
+        local value = Instance.new("StringValue")
+        value.Name, value.Parent = "walk", walk
+        local anim = Instance.new("Animation")
+        anim.Name, anim.AnimationId, anim.Parent = "WalkAnim", "rbxassetid://9001", value
+        local mesh = Instance.new("CharacterMesh")
+        mesh.BodyPart, mesh.MeshId = Enum.BodyPart.Torso, 42
+        local r6torso = Instance.new("Model")
+        local r6 = Instance.new("Folder")
+        r6.Name, r6.Parent = "R6", r6torso
+        mesh.Parent = r6
+        headless.assets = { [101] = legs("Left"), [102] = legs("Right"), [201] = walk, [301] = r6torso }
+        local desc = Instance.new("HumanoidDescription")
+        desc.LeftLeg, desc.RightLeg = 101, 102
+        -- A new rig takes the parts and places them on its joints.
+        local model = game.Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+        local knee = model.LeftLowerLeg.LeftKnee
+        assert(model.LeftUpperLeg:IsA("MeshPart") and model.LeftUpperLeg.Size == V(1, 2, 1))
+        assert(knee.Attachment0.Parent == model.LeftUpperLeg and knee.Attachment1.Parent == model.LeftLowerLeg)
+        assert((knee.Attachment0.WorldPosition - knee.Attachment1.WorldPosition).Magnitude < 1e-3)
+        assert(model.LeftLowerLeg.LeftKneeBallSocket.Attachment0 == knee.Attachment0)
+        assert(math.abs(model.LeftFoot.Position.Y - (model.HumanoidRootPart.Position.Y - 4.7)) < 1e-3, tostring(model.LeftFoot.Position))
+        -- A character stands on its new legs, and an Animate script takes the animations.
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(100, 1, 100), V(0, -0.5, 0), workspace
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local c = p.Character
+        local animate = Instance.new("LocalScript")
+        animate.Name, animate.Parent = "Animate", c
+        local slot = Instance.new("StringValue")
+        slot.Name, slot.Parent = "walk", animate
+        local old = Instance.new("Animation")
+        old.Name, old.AnimationId, old.Parent = "WalkAnim", "rbxassetid://1", slot
+        task.wait(0.5)
+        local scaled = desc:Clone()
+        scaled.WalkAnimation = 201
+        c.Humanoid:ApplyDescriptionAsync(scaled)
+        task.wait(0.5)
+        local feet = c.LeftFoot.Position.Y - c.LeftFoot.Size.Y / 2
+        assert(math.abs(feet) < 0.05 and c.HumanoidRootPart.Position.Y > 4.5, feet .. " " .. tostring(c.HumanoidRootPart.Position))
+        assert(not old.Parent and #slot:GetChildren() == 1 and slot.WalkAnim.AnimationId == "rbxassetid://9001")
+        -- Loading the same IDs again changes nothing; missing assets are recorded.
+        local part = c.LeftUpperLeg
+        c.Humanoid:ApplyDescriptionAsync(scaled)
+        assert(c.LeftUpperLeg == part)
+        local gone = desc:Clone()
+        gone.Head = 555
+        c.Humanoid:ApplyDescriptionAsync(gone)
+        assert(headless.missingAssets["555"] and c.Head:IsA("Part"))
+        -- An ID of 0 puts the standard parts back.
+        local plain = scaled:Clone()
+        plain.LeftLeg, plain.RightLeg = 0, 0
+        c.Humanoid:ApplyDescriptionAsync(plain)
+        task.wait(0.5)
+        feet = c.LeftFoot.Position.Y - c.LeftFoot.Size.Y / 2
+        assert(c.LeftUpperLeg.ClassName == "Part" and (c.LeftUpperLeg.Size - V(0.95, 0.9, 1)).Magnitude < 1e-4, tostring(c.LeftUpperLeg.Size))
+        assert(math.abs(feet) < 0.05 and math.abs(c.HumanoidRootPart.Position.Y - 3) < 0.05, tostring(c.HumanoidRootPart.Position))
+        assert(c.LeftLowerLeg.LeftKnee.Attachment0.Parent == c.LeftUpperLeg)
+        -- An R6 rig takes the package's CharacterMesh.
+        local r6desc = Instance.new("HumanoidDescription")
+        r6desc.Torso = 301
+        local blocky = game.Players:CreateHumanoidModelFromDescription(r6desc, Enum.HumanoidRigType.R6)
+        local found = blocky:FindFirstChildOfClass("CharacterMesh")
+        assert(found and found.BodyPart == Enum.BodyPart.Torso and found.MeshId == 42)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
     run(
         &[
