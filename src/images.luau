@@ -354,6 +354,61 @@ return function(host, env)
 		end
 	end)
 
+	-- Composing yields a frame, clears the decal's four maps and records the
+	-- layers in headless.composedDecals[decal]. A map in headless.missingImages
+	-- fails to load.
+	local MAPS = { "ColorMap", "RoughnessMap", "MetalnessMap", "NormalMap" }
+	local composing = {}
+	headless.composedDecals = {}
+	method("AssetService", "ComposeDecalAsync", function(_, decal, layers)
+		if typeof(decal) ~= "Instance" or not decal:IsA("Decal") then
+			error(`Unable to cast {typeof(decal)} to Decal`, 2)
+		elseif type(layers) ~= "table" then
+			error(`Unable to cast {typeof(layers)} to Array`, 2)
+		elseif #layers < 1 or #layers > 8 then
+			error("ComposeDecalAsync takes 1 to 8 layers", 2)
+		elseif composing[decal] then
+			error("ComposeDecalAsync is already composing this Decal", 2)
+		end
+		local copied = {}
+		for i, layer in layers do
+			if type(layer) ~= "table" then
+				error(`ComposeDecalAsync's layer {i} must be a dictionary`, 2)
+			end
+			local entry = {}
+			for _, key in MAPS do
+				local map = layer[key]
+				if map ~= nil and typeof(map) ~= "Content" then
+					error(`ComposeDecalAsync's layer {i} {key} must be Content, got {typeof(map)}`, 2)
+				end
+				if map and map.SourceType ~= Enum.ContentSourceType.None then
+					entry[key] = map
+				end
+			end
+			if not entry.ColorMap then
+				error(`ComposeDecalAsync's layer {i} needs a ColorMap`, 2)
+			end
+			copied[i] = entry
+		end
+		composing[decal] = true
+		env.task.wait()
+		composing[decal] = nil
+		for i, entry in copied do
+			for key, map in entry do
+				local uri = map.Uri
+				if uri and (headless.missingImages or {})[uri] then
+					host.limit("missingAsset")
+					headless.missingAssets[uri] = true
+					error(`ComposeDecalAsync could not load layer {i} {key} {uri}`, 2)
+				end
+			end
+		end
+		for _, key in MAPS do
+			decal[key .. "Content"] = Content.none
+		end
+		headless.composedDecals[decal] = copied
+	end)
+
 	-- A new image is 512 × 512 unless options.Size says otherwise, and starts
 	-- transparent black. No memory budget applies.
 	method("AssetService", "CreateEditableImage", function(_, options)
