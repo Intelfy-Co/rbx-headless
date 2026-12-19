@@ -3923,10 +3923,162 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return nil
 	end
+	-- Seats, as Roblox documents them: a character that touches an enabled Seat or
+	-- VehicleSeat, or that Seat:Sit seats, is welded to it by a SeatWeld, C0 half a
+	-- stud up and C1 a stud and a half down, so its root sits 2 studs above the seat.
+	-- Occupant, SeatPart and Sit are set, the humanoid enters the Seated state and
+	-- Seated fires. While seated the character rides the seat and does not walk. A
+	-- jump, or the SeatWeld leaving the seat, gets it up, and it cannot sit on that
+	-- seat again for 3 seconds. The rider does not add its mass to a vehicle.
+	host.seats = (function()
+		local seated = host.seated or {}
+		host.seated = seated
+		local seatWelds = setmetatable({}, { __mode = "k" })
+		function host.seatWeld(j)
+			return seatWelds[j] == true
+		end
+		local function ride(h, r)
+			local root, weld = r.root, r.seatWeld
+			local cf = r.seat.CFrame * weld.C0 * weld.C1:Inverse()
+			local move = cf * root.CFrame:Inverse()
+			local simulated = host.dyn.simulated
+			for _, part in h.Parent:GetDescendants() do
+				if part ~= root and isPart(part) and not (simulated and simulated(part)) then
+					part.CFrame = move * part.CFrame
+				end
+			end
+			root.CFrame = cf
+			vel[root] = r.seat.AssemblyLinearVelocity
+		end
+		-- Host writes replicate only when announced.
+		local function announce(obj, key)
+			if host.replicate then
+				host.replicate(obj, key)
+			end
+		end
+		local function unseat(h, r)
+			local seat, weld = r.seat, r.seatWeld
+			if not seat then
+				return
+			end
+			r.seat, r.seatWeld = nil, nil
+			r.cooldown = r.cooldown or setmetatable({}, { __mode = "k" })
+			r.cooldown[seat] = env.time()
+			r.floor = seat.Material
+			if seated[seat] == h then
+				seated[seat] = nil
+				seat.Occupant = nil
+				announce(seat, "Occupant")
+			end
+			if weld and weld.Parent then
+				weld:Destroy()
+			end
+			h.SeatPart = nil
+			announce(h, "SeatPart")
+			if h.Sit then
+				h.Sit = false
+			end
+			if h.Health > 0 and rigs[h] == r then
+				state(h, S.Running)
+			end
+			h.Seated:fire(false, nil)
+		end
+		function host.sit(seat, h)
+			local model = h.Parent
+			local root = model and model:FindFirstChild("HumanoidRootPart")
+			if not (root and isPart(root)) or h.Health <= 0 or seat:IsDescendantOf(model) then
+				return
+			end
+			local r = rigs[h] or host.rigOf(h)
+			if r.seat == seat then
+				return
+			end
+			unseat(h, r)
+			local other = seated[seat]
+			if other and rigs[other] then
+				unseat(other, rigs[other])
+			end
+			local weld = Instance.new("Weld")
+			weld.Name, weld.C0, weld.C1 = "SeatWeld", CFrame.new(0, 0.5, 0), CFrame.new(0, -1.5, 0)
+			seatWelds[weld] = true
+			weld.Part0, weld.Part1, weld.Parent = seat, root, seat
+			r.seat, r.seatWeld = seat, weld
+			seated[seat] = h
+			seat.Occupant = h
+			h.SeatPart = seat
+			announce(seat, "Occupant")
+			announce(h, "SeatPart")
+			if not h.Sit then
+				h.Sit = true
+			end
+			state(h, S.Seated)
+			ride(h, r)
+			h.Seated:fire(true, seat)
+		end
+		after.Sit = function(h, on)
+			local r = rigs[h]
+			if not on and r and r.seat then
+				unseat(h, r)
+			end
+		end
+		-- Seats in the Workspace, so a frame without any skips the touch test.
+		local seats = {}
+		local function trackSeat(o)
+			if o:IsA("Seat") or o:IsA("VehicleSeat") then
+				seats[o] = true
+			end
+		end
+		for _, o in world:GetDescendants() do
+			trackSeat(o)
+		end
+		world.DescendantAdded:Connect(trackSeat)
+		local function anySeat()
+			for seat in seats do
+				if seat:IsDescendantOf(world) then
+					return true
+				end
+				seats[seat] = nil
+			end
+			return false
+		end
+		-- A living character's body, from its feet to the top of its head, touching an
+		-- enabled, empty seat that it has not left in the last 3 seconds sits on it.
+		local function touchSeats(h, r, scale)
+			if r.seat or HELD[r.state] or not anySeat() then
+				return
+			end
+			local root = r.root
+			local box = Vector3.new(2.2, 5.2, 1.2) * scale
+			for _, id in host.overlap(root.CFrame * CFrame.new(0, -0.45 * scale, 0), box, "Block") do
+				local seat = parts[id]
+				if seat and seats[seat] and not seat.Disabled and not seated[seat] and not seat:IsDescendantOf(h.Parent) then
+					local left = r.cooldown and r.cooldown[seat]
+					if not left or env.time() - left >= 3 then
+						host.sit(seat, h)
+						return
+					end
+				end
+			end
+		end
+		return { ride = ride, unseat = unseat, touch = touchSeats }
+	end)()
 	local function step(h, r, dt)
 		-- Movement properties come from the owning client's copy of the Humanoid.
 		local m = host.mover(h)
 		local root = r.root
+		if r.seat then
+			local seat, weld = r.seat, r.seatWeld
+			local held = weld.Parent == seat and weld.Part0 == seat and weld.Part1 == root and weld.Enabled
+			if not (held and h.Parent and root.Parent and h.Health > 0 and seat:IsDescendantOf(world)) then
+				host.seats.unseat(h, r)
+			elseif h.Jump and enabled(h, S.Jumping) then
+				host.seats.unseat(h, r)
+			else
+				h.Jump = false
+				host.seats.ride(h, r)
+				return
+			end
+		end
 		if not h.Parent or not root.Parent then
 			rigs[h] = nil
 			return
@@ -4067,6 +4219,7 @@ return function(host, env, world, heartbeat, signal)
 		if q.Y < world.FallenPartsDestroyHeight then
 			h.Health = 0
 		end
+		host.seats.touch(h, r, scale)
 	end
 	local driver
 	local humans = {}
@@ -4116,6 +4269,7 @@ return function(host, env, world, heartbeat, signal)
 		local root = assert(h.Parent:FindFirstChild("HumanoidRootPart"), "Missing HumanoidRootPart")
 		return register(h, root, { root })
 	end
+	host.rigOf = rig
 	-- Living characters collide side by side when their roots' collision groups
 	-- collide, by the footprint of their root and torso, 2 studs wide and 1 deep
 	-- at scale 1, over the height from the bottom of the root to the top of the
@@ -4972,7 +5126,7 @@ return function(host, env, world, heartbeat, signal)
 				if isPart(o) and o.ClassName ~= "Terrain" then
 					table.insert(list, o)
 					index[o] = #list
-				elseif host.rigidJoint(o) then
+				elseif host.rigidJoint(o) and not host.seatWeld(o) then
 					table.insert(joined, o)
 				end
 			end

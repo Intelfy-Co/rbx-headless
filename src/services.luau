@@ -2719,9 +2719,6 @@ return function(host, env, heartbeat, signal)
 			local ok, v = pcall(host.rawGet, obj, k)
 			return ok and v
 		end
-		if k == "Occupant" and (obj.ClassName == "Seat" or obj.ClassName == "VehicleSeat") then
-			return host.seated[obj]
-		end
 		if k == "MoveDirection" and obj.ClassName == "Humanoid" then
 			return Vector3.zero
 		end
@@ -7956,18 +7953,12 @@ return function(host, env, heartbeat, signal)
 	property("Camera", "InterpolationFinished", function(o)
 		return host.event(o, "InterpolationFinished")
 	end)
-	local seated = {}
 	for _, class in { "Seat", "VehicleSeat" } do
 		method(class, "Sit", function(seat, h)
-			local old = seated[seat]
-			if old then
-				old.Sit = false
-				old.Seated:fire(false, nil)
+			if typeof(h) ~= "Instance" or not h:IsA("Humanoid") then
+				error(`Unable to cast {typeof(h)} to Humanoid`, 2)
 			end
-			seated[seat] = h
-			h.Sit = true
-			h.Seated:fire(true, seat)
+			host.sit(seat, h)
 		end)
 	end
-	host.seated = seated
 end
