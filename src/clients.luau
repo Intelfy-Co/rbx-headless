@@ -700,6 +700,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local INITIAL, LIMIT = CFrame.fromOrientation(math.rad(-15), 0, 0), math.rad(80)
 		local KEY_SPEED, STICK_SPEED = math.rad(120), Vector2.new(1, 0.77) * math.rad(4) * 60
 		local MOUSE_SPEED, PAN_SPEED = Vector2.new(1, 0.77) * math.rad(0.5), Vector2.new(1, 0.77) * math.rad(7)
+		local TOUCH_SPEED = Vector2.new(1, 0.66) * math.rad(1)
 		local PAD_LEVELS = { 0, 10, 20 }
 		local world = c.game
 		local input = world:GetService("UserInputService")
@@ -777,6 +778,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			state.keys = { Left = 0, Right = 0, I = 0, O = 0 }
 			state.stick, state.pans = Vector2.zero, 0
 			state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
+			state.touches, state.lastSpread, state.drag, state.spread = {}, nil, Vector2.zero, 0
 		end
 		clearInput()
 		-- The active controller's zoom distance, clamped as SetCameraToSubjectDistance
@@ -860,7 +862,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			table.insert(
 				connections,
 				input.InputBegan:Connect(function(io, sunk)
-					if io.UserInputType == Enum.UserInputType.MouseButton2 and not sunk then
+					if io.UserInputType == Enum.UserInputType.Touch then
+						if not sunk then
+							state.pans += 1
+						end
+						state.touches[io] = sunk
+					elseif io.UserInputType == Enum.UserInputType.MouseButton2 and not sunk then
 						state.pans += 1
 					end
 				end)
@@ -868,7 +875,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			table.insert(
 				connections,
 				input.InputEnded:Connect(function(io)
-					if io.UserInputType == Enum.UserInputType.MouseButton2 then
+					if io.UserInputType == Enum.UserInputType.Touch then
+						if state.touches[io] == false then
+							state.lastSpread = nil
+							state.pans = math.max(0, state.pans - 1)
+						end
+						state.touches[io] = nil
+					elseif io.UserInputType == Enum.UserInputType.MouseButton2 then
 						state.pans = math.max(0, state.pans - 1)
 					end
 				end)
@@ -878,6 +891,30 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				input.InputChanged:Connect(function(io)
 					if io.UserInputType == Enum.UserInputType.MouseMovement then
 						state.movement = Vector2.new(io.Delta.X, io.Delta.Y)
+					elseif io.UserInputType == Enum.UserInputType.Touch then
+						-- One unsunk finger drags, two pinch; a finger that began before
+						-- the camera took input counts as sunk.
+						if state.touches[io] == nil then
+							state.touches[io] = true
+						end
+						local free = {}
+						for finger, sunk in state.touches do
+							if not sunk then
+								table.insert(free, finger)
+							end
+						end
+						if #free == 1 and state.touches[io] == false then
+							state.drag += Vector2.new(io.Delta.X, io.Delta.Y)
+						end
+						if #free == 2 then
+							local spread = (free[1].Position - free[2].Position).Magnitude
+							if state.lastSpread then
+								state.spread += spread - state.lastSpread
+							end
+							state.lastSpread = spread
+						else
+							state.lastSpread = nil
+						end
 					end
 				end)
 			)
@@ -966,15 +1003,34 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				state.mouseLocked = false
 			end
 		end
+		-- A touch drag turns less up and down as the camera nears straight up or down,
+		-- down to a quarter at 90 degrees, unless it turns back toward the horizon.
+		local function touchDrag()
+			local cam = world:GetService("Workspace").CurrentCamera
+			local drag = state.drag
+			if not cam then
+				return drag
+			end
+			local pitch = cam.CFrame:ToEulerAnglesYXZ()
+			if drag.Y * pitch >= 0 then
+				return drag
+			end
+			local curve = 1 - (2 * math.abs(pitch) / math.pi) ^ 0.75
+			return Vector2.new(1, curve * 0.75 + 0.25) * drag
+		end
 		local function rotation(dt)
 			local keys = Vector2.new(state.keys.Right - state.keys.Left, 0) * dt
 			local stick = state.stick * gameSettings.GamepadCameraSensitivity * dt
-			local turn = keys * KEY_SPEED + stick * STICK_SPEED + state.movement * MOUSE_SPEED + state.pan * PAN_SPEED
+			local turn = keys * KEY_SPEED
+				+ stick * STICK_SPEED
+				+ state.movement * MOUSE_SPEED
+				+ state.pan * PAN_SPEED
+				+ touchDrag() * TOUCH_SPEED
 			return turn * Vector2.new(1, gameSettings:GetCameraYInvertValue())
 		end
 		local function stepZoom()
 			local zoom = state.ctl.zoom
-			local delta = (state.keys.O - state.keys.I) * 0.1 - state.wheel + state.pinch
+			local delta = (state.keys.O - state.keys.I) * 0.1 - state.wheel + state.pinch - state.spread * 0.04
 			if math.abs(delta) > 0 then
 				local new
 				if delta > 0 then
@@ -1496,6 +1552,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			updateMouse()
 			local cf, focus = update[ctl.kind](dt, cam, p, ctl, rotation(dt))
 			state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
+			state.drag, state.spread = Vector2.zero, 0
 			local occlusion = p.DevCameraOcclusionMode
 			if occlusion ~= state.occlusion then
 				if state.occlusion == Enum.DevCameraOcclusionMode.Invisicam then

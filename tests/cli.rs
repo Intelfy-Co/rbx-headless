@@ -3279,6 +3279,84 @@ fn the_default_camera_turns_and_zooms_with_input() {
 }
 
 #[test]
+fn touch_drags_and_pinches_turn_and_zoom_the_default_camera() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"camera","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local function view()
+            return headless.client(p, [[
+                local cam = workspace.CurrentCamera
+                local look = cam.CFrame.LookVector
+                return math.deg(math.atan2(-look.X, -look.Z)), math.deg(math.asin(look.Y)),
+                    (cam.CFrame.Position - cam.Focus.Position).Magnitude
+            ]])
+        end
+        local function touch(id, state, x, y)
+            headless.client(p, `_G.touch:SendTouch({id}, Enum.UserInputState.{state}, Vector2.new({x}, {y}))`)
+            task.wait(0.05)
+        end
+        headless.client(p, [[_G.touch = game:GetService("UserInputService"):CreateVirtualInput()]])
+        -- One finger dragged 60 pixels across turns the camera 60 degrees.
+        touch(1, "Begin", 600, 300)
+        touch(1, "Change", 660, 300)
+        touch(1, "End", 660, 300)
+        local yaw, pitch = view()
+        assert(math.abs(yaw + 60) < 0.5 and math.abs(pitch + 15) < 0.01, `{yaw} {pitch}`)
+        -- Dragging down turns it less as it looks further down: 40 pixels give 21
+        -- degrees here, rather than 26.
+        touch(1, "Begin", 600, 300)
+        touch(1, "Change", 600, 340)
+        touch(1, "End", 600, 340)
+        local _, lower = view()
+        assert(math.abs(lower - pitch + 21.2) < 0.3, lower)
+        -- Two fingers spreading apart zoom it in, 0.04 a pixel scaled with the distance,
+        -- and do not turn it.
+        yaw = view()
+        touch(1, "Begin", 500, 300)
+        touch(2, "Begin", 700, 300)
+        touch(2, "Change", 800, 300)
+        touch(2, "Change", 900, 300)
+        touch(1, "End", 500, 300)
+        touch(2, "End", 900, 300)
+        task.wait(1)
+        local after, _, zoom = view()
+        assert(math.abs(zoom - 8.5 / 3) < 0.01 and math.abs(after - yaw) < 0.01, `{zoom} {after}`)
+        -- A finger that lands on a GUI button does not turn the camera.
+        headless.client(p, [[
+            local gui = Instance.new("ScreenGui")
+            local button = Instance.new("TextButton")
+            button.Size, button.Position = UDim2.fromOffset(200, 200), UDim2.fromOffset(0, 0)
+            button.Parent = gui
+            gui.Parent = game.Players.LocalPlayer.PlayerGui
+        ]])
+        yaw = view()
+        touch(3, "Begin", 100, 120)
+        touch(3, "Change", 160, 120)
+        touch(3, "End", 160, 120)
+        assert(math.abs(view() - yaw) < 0.01)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn the_default_camera_keeps_parts_from_hiding_the_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
