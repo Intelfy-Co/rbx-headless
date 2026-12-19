@@ -3698,6 +3698,119 @@ fn other_camera_types_follow_roblox_camera_scripts() {
 }
 
 #[test]
+fn camera_toggle_mode_locks_rotation_with_a_right_click() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"camera","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local root = p.Character.HumanoidRootPart
+        local function view()
+            return headless.client(p, [[
+                local cam = workspace.CurrentCamera
+                local settings = UserSettings():GetService("UserGameSettings")
+                return cam.Focus.Position, cam.CFrame, game:GetService("UserInputService").MouseBehavior,
+                    settings.RotationType, game.Players.LocalPlayer:GetMouse().Icon
+            ]])
+        end
+        local function click(hold)
+            headless.key(p, Enum.UserInputType.MouseButton2, true)
+            task.wait(hold or 0)
+            headless.key(p, Enum.UserInputType.MouseButton2, false)
+            task.wait(0.1)
+        end
+        local CROSS = "rbxasset://textures/Cursors/CrossMouseIcon.png"
+        local base = root.Position + Vector3.new(0, 1.5, 0)
+        -- In the Classic mode a right-click does nothing.
+        click()
+        local focus, cf, behavior = view()
+        assert(behavior == Enum.MouseBehavior.Default and (focus - base).Magnitude < 1e-3)
+        p.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.CameraToggle
+        task.wait(0.1)
+        -- A tap locks the rotation: the cursor centers with the cross icon, the camera
+        -- rises 1 to 2 studs by its zoom, and the character keeps facing its way.
+        click()
+        task.wait(1)
+        local rotation, icon
+        focus, cf, behavior, rotation, icon = view()
+        assert(behavior == Enum.MouseBehavior.LockCenter and icon == CROSS, tostring(behavior))
+        assert(rotation == Enum.RotationType.MovementRelative)
+        local lift = 1 + 12 / 63.5
+        assert(math.abs(focus.Y - base.Y - lift) < 0.01, focus.Y - base.Y)
+        assert(math.abs((cf.Position - focus).Magnitude - 12.5) < 0.01)
+        -- The mouse turns the camera without a button held.
+        local facing = root.CFrame.LookVector
+        headless.moveMouse(p, Vector2.new(90, 0))
+        task.wait(0.2)
+        _, cf = view()
+        local heading = (cf.LookVector * Vector3.new(1, 0, 1)).Unit
+        assert((heading - Vector3.new(1, 0, -1).Unit).Magnitude < 0.01, tostring(cf.LookVector))
+        assert((root.CFrame.LookVector - facing).Magnitude < 1e-3)
+        -- Another tap frees it and the camera settles back.
+        click()
+        task.wait(1)
+        focus, _, behavior, rotation, icon = view()
+        assert(behavior == Enum.MouseBehavior.Default and icon == "" and rotation == Enum.RotationType.MovementRelative)
+        assert(math.abs(focus.Y - base.Y) < 0.01, focus.Y - base.Y)
+        -- Holding the button turns the camera while held but toggles nothing.
+        headless.key(p, Enum.UserInputType.MouseButton2, true)
+        task.wait(0.5)
+        _, _, behavior = view()
+        assert(behavior == Enum.MouseBehavior.LockCurrentPosition, tostring(behavior))
+        headless.key(p, Enum.UserInputType.MouseButton2, false)
+        task.wait(0.1)
+        _, _, behavior = view()
+        assert(behavior == Enum.MouseBehavior.Default, tostring(behavior))
+        -- Zooming into first person locks it and turns the character with the camera;
+        -- zooming out frees it again.
+        p.CameraMaxZoomDistance = 0.5
+        task.wait(0.2)
+        _, _, behavior, rotation, icon = view()
+        assert(behavior == Enum.MouseBehavior.LockCenter and rotation == Enum.RotationType.CameraRelative and icon == CROSS)
+        p.CameraMaxZoomDistance = 128
+        p.CameraMinZoomDistance = 8
+        task.wait(0.2)
+        _, _, behavior, rotation = view()
+        assert(behavior == Enum.MouseBehavior.Default and rotation == Enum.RotationType.MovementRelative, tostring(behavior))
+        -- The user's own CameraToggle mode works under UserChoice, unless the user moves
+        -- by clicking.
+        p.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.UserChoice
+        headless.client(p, [[
+            UserSettings():GetService("UserGameSettings").ComputerCameraMovementMode = Enum.ComputerCameraMovementMode.CameraToggle
+        ]])
+        task.wait(0.1)
+        click()
+        _, _, behavior = view()
+        assert(behavior == Enum.MouseBehavior.LockCenter, tostring(behavior))
+        click()
+        headless.client(p, [[
+            UserSettings():GetService("UserGameSettings").ComputerMovementMode = Enum.ComputerMovementMode.ClickToMove
+        ]])
+        task.wait(0.1)
+        click()
+        _, _, behavior = view()
+        assert(behavior == Enum.MouseBehavior.Default, tostring(behavior))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn default_controls_walk_and_jump_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(

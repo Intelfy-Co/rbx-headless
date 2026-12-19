@@ -707,6 +707,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local actions = world:GetService("ContextActionService")
 		local gameSettings = c.globals.UserSettings():GetService("UserGameSettings")
 		local state = {}
+		local toggle = { enabled = false, hold = false, pan = false, down = 0, last = false, changed = 0 }
 		c.resetCamera = true
 		local function player()
 			return c.forward[c.player]
@@ -869,6 +870,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						state.touches[io] = sunk
 					elseif io.UserInputType == Enum.UserInputType.MouseButton2 and not sunk then
 						state.pans += 1
+						if toggle.enabled then
+							toggle.hold, toggle.down = true, host.clock()
+						end
 					end
 				end)
 			)
@@ -883,6 +887,15 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						state.touches[io] = nil
 					elseif io.UserInputType == Enum.UserInputType.MouseButton2 then
 						state.pans = math.max(0, state.pans - 1)
+						-- A tap shorter than 0.3 seconds that barely moves the mouse flips
+						-- the toggle.
+						if toggle.enabled then
+							toggle.hold = false
+							local tap = host.clock() - toggle.down < 0.3
+							if tap and (toggle.pan or input:GetMouseDelta().Magnitude < 2) then
+								toggle.pan = not toggle.pan
+							end
+						end
 					end
 				end)
 			)
@@ -950,7 +963,64 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				entry.value = nil
 			end
 		end
+		-- The CameraToggle movement mode, as Roblox's CameraToggleStateController runs
+		-- it while the user's ComputerMovementMode is not ClickToMove: a right-click
+		-- tap toggles between free rotation and rotation locked to the mouse, which
+		-- centers the cursor with Roblox's cross icon and turns the camera with the
+		-- mouse without holding the button, as holding it does. First person turns
+		-- the lock on, and leaving it restores the lock from before unless the user
+		-- toggled it there.
+		local CROSS_ICON = "rbxasset://textures/Cursors/CrossMouseIcon.png"
+		local function toggleState(first)
+			local now = host.clock()
+			if first and toggle.pan ~= toggle.last then
+				toggle.dirty = true
+			end
+			if toggle.last ~= toggle.pan or now - toggle.changed > 3 then
+				if toggle.pan then
+					toggle.dirty = false
+				end
+				toggle.changed, toggle.last = now, toggle.pan
+			end
+			if first ~= toggle.wasFirst then
+				if first then
+					toggle.saved, toggle.pan = toggle.pan, true
+				elseif not toggle.dirty then
+					toggle.pan = toggle.saved
+				end
+			end
+			toggle.wasFirst = first
+			local mouse = player():GetMouse()
+			if toggle.pan then
+				override(mouse, "Icon", CROSS_ICON)
+				override(input, "MouseBehavior", Enum.MouseBehavior.LockCenter)
+			else
+				if overrides.Icon then
+					restore(mouse, "Icon")
+				end
+				if not first and toggle.hold then
+					override(input, "MouseBehavior", Enum.MouseBehavior.LockCurrentPosition)
+				else
+					restore(input, "MouseBehavior")
+				end
+			end
+			if first then
+				override(gameSettings, "RotationType", Enum.RotationType.CameraRelative)
+			elseif toggle.pan or toggle.hold then
+				override(gameSettings, "RotationType", Enum.RotationType.MovementRelative)
+			else
+				restore(gameSettings, "RotationType")
+			end
+		end
 		local function updateMouse()
+			if state.ctl.toggle and gameSettings.ComputerMovementMode ~= Enum.ComputerMovementMode.ClickToMove then
+				if not toggle.enabled then
+					toggle.enabled, toggle.hold, toggle.pan = true, false, false
+				end
+				toggleState(state.ctl.firstPerson)
+				return
+			end
+			toggle.enabled = false
 			if state.ctl.firstPerson or state.mouseLocked then
 				override(gameSettings, "RotationType", Enum.RotationType.CameraRelative)
 				override(input, "MouseBehavior", Enum.MouseBehavior.LockCenter)
@@ -1460,9 +1530,23 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			local newLook = turned(override or look, turn)
 			local cf = CFrame.lookAlong(at - math.max(ctl.zoom, 0.5) * newLook, newLook)
+			local focus = CFrame.new(at)
+			-- CameraToggle raises the camera and its focus while the rotation is locked,
+			-- by 1 to 2 studs as the zoom grows to 64, on a 5 Hz spring.
+			if ctl.toggle then
+				local lift = ctl.lift or { x = 0, v = 0 }
+				ctl.lift = lift
+				local goal = if toggle.pan then math.clamp((ctl.zoom - 0.5) / 0.5, 0, 1) else 0
+				local f = 5 * 2 * math.pi
+				local offset, decay = lift.x - goal, math.exp(-f * dt)
+				lift.x = (offset * (1 + f * dt) + lift.v * dt) * decay + goal
+				lift.v = (lift.v * (1 - f * dt) - offset * (f * f * dt)) * decay
+				local up = Vector3.new(0, lift.x * (math.clamp((ctl.zoom - 0.5) / 63.5, 0, 1) + 1), 0)
+				cf, focus = cf + up, focus + up
+			end
 			ctl.lastTransform, ctl.lastUpdate = cf, state.now
 			ctl.lastSubjectCFrame = if inVehicle then subject.CFrame else nil
-			return cf, CFrame.new(at)
+			return cf, focus
 		end
 		-- Roblox's LegacyCamera. Fixed turns the camera where it stands, Attach keeps it
 		-- behind the subject's heading at the zoom distance, turning only up and down,
@@ -1541,6 +1625,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			local ctl, mode = controllerFor(cam, p)
 			ctl.follow = mode == Enum.ComputerCameraMovementMode.Follow
+			ctl.toggle = ctl.kind == "classic" and mode == Enum.ComputerCameraMovementMode.CameraToggle
 			-- A controller clamps its distance again when it starts and when the zoom
 			-- limits or CameraMode change.
 			local limits = `{p.CameraMinZoomDistance} {p.CameraMaxZoomDistance} {p.CameraMode}`
