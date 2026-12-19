@@ -4940,6 +4940,56 @@ fn play_tools_equip_unequip_and_activate() {
 }
 
 #[test]
+fn tool_grip_vectors_match_roblox() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local function near(a, b) return (a - b).Magnitude < 2e-3 end
+        local tool = Instance.new("Tool")
+        assert(tool.GripPos == V(0, 0, 0) and near(tool.GripForward, V(0, 0, -1)))
+        assert(tool.GripRight == V(1, 0, 0) and tool.GripUp == V(0, 1, 0))
+        tool.Grip = CFrame.new(1, 2, 3) * CFrame.Angles(0, math.rad(90), 0)
+        assert(tool.GripPos == V(1, 2, 3) and near(tool.GripForward, V(-1, 0, 0)) and near(tool.GripRight, V(0, 0, -1)))
+        -- Grips from Roblox Studio, after setting each vector on the same grip.
+        local base = CFrame.new(1, 2, 3) * CFrame.fromOrientation(math.rad(10), math.rad(20), math.rad(30))
+        local cases = {
+            { "GripRight", V(1, 2, 0), { 0.4472, -0.8266, 0.3416, 0.8944, 0.4133, -0.1708, 0, 0.3820, 0.9242 } },
+            { "GripRight", V(0, 0, 1), { 0, -0.4404, -0.8978, 0, 0.8978, -0.4404, 1, 0, 0 } },
+            { "GripUp", V(1, 2, 0), { 0.8300, 0.4472, 0.3334, -0.4150, 0.8944, -0.1667, -0.3728, 0, 0.9279 } },
+            { "GripUp", V(0, 0, 1), { 0.8636, 0, 0.5042, 0.5042, 0, -0.8636, 0, 1, 0 } },
+            { "GripForward", V(1, 2, 0), { 0.3416, -0.8266, -0.4472, -0.1708, 0.4133, -0.8944, 0.9242, 0.3820, 0 } },
+            { "GripForward", V(0, 3, 0), { 0.5982, -0.8014, 0, 0, 0, -1, 0.8014, 0.5982, 0 } },
+        }
+        for _, case in cases do
+            local key, value, want = case[1], case[2], case[3]
+            tool.Grip = base
+            local changed = 0
+            local connection = tool:GetPropertyChangedSignal("Grip"):Connect(function() changed += 1 end)
+            tool[key] = value
+            connection:Disconnect()
+            local got = { select(4, tool.Grip:GetComponents()) }
+            for i = 1, 9 do
+                assert(math.abs(got[i] - want[i]) < 2e-3, `{key} {value}: {tool.Grip}`)
+            end
+            assert(tool.Grip.Position == V(1, 2, 3) and changed == 1)
+            assert(near(tool[key], value.Unit))
+        end
+        tool.GripPos = V(5, 5, 5)
+        assert(tool.Grip.Position == V(5, 5, 5) and near(tool.GripForward, V(0, 1, 0)))
+        tool.GripUp = V(0, 0, 0)
+        assert(tool.Grip.Position == V(5, 5, 5) and near(tool.GripForward, V(0, 1, 0)))
+        local ok, err = pcall(function() tool.GripPos = 1 end)
+        assert(not ok and err:find("Unable to assign property GripPos. Vector3 expected, got number"), err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_local_tool_events_follow_the_local_character() {
     run(
         &[
