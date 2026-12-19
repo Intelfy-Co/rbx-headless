@@ -595,6 +595,43 @@ fn weld_constraints_are_active_in_the_world() {
     );
 }
 #[test]
+fn no_collision_constraints_keep_two_parts_apart() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(40,1,40) floor.Parent=workspace
+ local function box(x, y)
+  local b=Instance.new("Part") b.Size=V(2,2,2) b.Position=V(x,y,0) b.Parent=workspace
+  return b
+ end
+ local through, lands = box(0,6), box(6,6)
+ local nc=Instance.new("NoCollisionConstraint") nc.Part0=through nc.Part1=floor nc.Parent=workspace
+ local calls=0
+ through:BindToCollisionSummaries(function() calls+=1 end)
+ task.wait(1.5)
+ -- The joined pair passes through; the other box lands and collides with the floor.
+ assert(through.Position.Y < -5 and calls == 0, through.Position.Y)
+ assert(math.abs(lands.Position.Y - 1.5) < 0.05, lands.Position.Y)
+ -- A disabled constraint, or one outside the Workspace, filters nothing.
+ nc.Enabled=false
+ local again=box(-6,6)
+ nc.Part0=again nc.Parent=game:GetService("ReplicatedStorage") nc.Enabled=true
+ task.wait(1.5)
+ assert(math.abs(again.Position.Y - 1.5) < 0.05, again.Position.Y)
+ -- Two loose bodies joined by one pass through each other but not the floor.
+ local top, bottom = box(12,9), box(12,1.5)
+ task.wait(0.5)
+ assert(top.Position.Y > 3 and top.Position.Y < 3.6, top.Position.Y)
+ local link=Instance.new("NoCollisionConstraint") link.Part0=top link.Part1=bottom link.Parent=top
+ top.Position=V(12,6,0)
+ task.wait(1.5)
+ assert(math.abs(top.Position.Y - 1.5) < 0.1 and math.abs(bottom.Position.Y - 1.5) < 0.1, top.Position.Y)
+ -- Only physical contacts change: queries and GetNoCollisionConstraints still see the pair.
+ assert(bottom:GetNoCollisionConstraints()[1]==link and #workspace:GetPartsInPart(top)>0)
+ "#,
+    );
+}
+#[test]
 fn ragdolls_get_up_and_joints_pass_on_velocity() {
     test(
         r#"

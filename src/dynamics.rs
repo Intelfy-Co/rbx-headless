@@ -5,7 +5,11 @@ use crate::physics::Body;
 use lune_roblox::datatypes::types::{CFrame, Vector3};
 use mlua::{Lua, Result, Table, UserDataRef as Ref};
 use rapier3d::prelude::*;
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 fn vec(v: &Vector3) -> Vector {
     Vector::from_array(v.0.to_array())
@@ -47,8 +51,12 @@ fn collider(part: &Table, body: Option<&Pose>) -> Result<Collider> {
     let collide: bool = part.get("collide")?;
     let member: u32 = part.get("group")?;
     let filter: u32 = part.get("mask")?;
+    // The part's id, which no-collision pairs name.
+    let id = part.get::<Option<u32>>("id")?.unwrap_or(0);
     Ok(ColliderBuilder::new(shape.shape)
         .position(at)
+        .user_data(id as u128)
+        .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS)
         .density(part.get::<Option<f32>>("density")?.unwrap_or(0.).max(0.))
         .friction(part.get::<Option<f32>>("friction")?.unwrap_or(0.3).max(0.))
         .restitution(
@@ -74,6 +82,21 @@ struct Dynamics {
     joints: BTreeMap<u32, ImpulseJointHandle>,
     // A fixed body at the origin that holds the grounded end of a constraint.
     ground: Option<RigidBodyHandle>,
+    // Pairs of part ids that never collide, lower id first.
+    apart: BTreeSet<(u32, u32)>,
+}
+// Contacts between the parts of a no-collision pair are dropped.
+struct Apart<'a>(&'a BTreeSet<(u32, u32)>);
+impl PhysicsHooks for Apart<'_> {
+    fn filter_contact_pair(&self, c: &PairFilterContext) -> Option<SolverFlags> {
+        let a = c.colliders[c.collider1].user_data as u32;
+        let b = c.colliders[c.collider2].user_data as u32;
+        if self.0.contains(&(a.min(b), a.max(b))) {
+            None
+        } else {
+            Some(SolverFlags::COMPUTE_RIGID_IMPULSES)
+        }
+    }
 }
 const AXES: [JointAxis; 6] = [
     JointAxis::LinX,
@@ -294,6 +317,20 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
+    // apart(pairs) replaces the no-collision pairs, a list of {idA, idB}.
+    let s = d.clone();
+    api.set(
+        "apart",
+        lua.create_function(move |_, pairs: Table| {
+            let mut d = s.borrow_mut();
+            d.apart.clear();
+            for pair in pairs.sequence_values::<[u32; 2]>() {
+                let [a, b] = pair?;
+                d.apart.insert((a.min(b), a.max(b)));
+            }
+            Ok(())
+        })?,
+    )?;
     // limits(key, axis, lo, hi) changes a joint's limits on an axis, by index.
     let s = d.clone();
     api.set(
@@ -445,8 +482,9 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             let n = substeps.clamp(1, 16);
             d.world.gravity = Vector::new(0., -gravity, 0.);
             d.world.integration_parameters.dt = dt / n as f32;
+            let Dynamics { world, apart, .. } = &mut *d;
             for _ in 0..n {
-                d.world.step();
+                world.step_with_events(&Apart(apart), &());
             }
             // Forces last one frame.
             let handles: Vec<_> = d.bodies.values().copied().collect();
