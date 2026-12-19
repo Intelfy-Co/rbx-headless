@@ -226,6 +226,33 @@ fn humanoids_climb_slopes_up_to_their_max_slope_angle() {
     );
 }
 #[test]
+fn characters_placed_inside_parts_are_pushed_out() {
+    test(
+        r#"
+ local V=Vector3.new
+ local p=game.Players:GetPlayers()[1]
+ local floor=Instance.new("Part")
+ floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,0,0) floor.Parent=workspace
+ local wall=Instance.new("Part")
+ wall.Anchored=true wall.Size=V(2,10,20) wall.Position=V(-40,5,0) wall.Parent=workspace
+ p:LoadCharacter()
+ task.wait(0.5)
+ local root=p.Character.HumanoidRootPart
+ -- Teleported 3 studs above a 1-stud floor's center, the feet start half a stud
+ -- inside it; the character rises onto it wherever it lands, rather than sinking.
+ for _,at in {V(40,0,40),V(60,0,60),V(60,0,0),V(-25,0,70)} do
+  p.Character:PivotTo(CFrame.new(at+V(0,3,0)))
+  task.wait(1)
+  assert(math.abs(root.Position.Y-3.5)<0.05,tostring(at).." "..tostring(root.Position))
+ end
+ -- One placed overlapping a wall moves out of it sideways.
+ p.Character:PivotTo(CFrame.new(-39.5,3.5,0))
+ task.wait(0.5)
+ assert(root.Position.X>-38.1 and math.abs(root.Position.Y-3.5)<0.05,tostring(root.Position))
+ "#,
+    );
+}
+#[test]
 fn humanoid_control_properties() {
     test(
         r#"
