@@ -1391,8 +1391,42 @@ return function(host, env, world, heartbeat, signal)
 			local c = costs and costs[key]
 			return if type(c) == "number" then c else nil
 		end
-		local function pathOptions(costs)
+		-- With AgentCanClimb, each upright TrussPart taller than a step joins the ground
+		-- before each side face to its top, at the cost of the Climb label (1 by default).
+		-- Climbs go up only. Roblox does not document the waypoints a climb produces:
+		-- here they rise up the face, WaypointSpacing apart, to the top, all labeled Climb.
+		local SIDES = { Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis, Vector3.yAxis, -Vector3.yAxis }
+		local function climbLinks(opts, costs, radius)
+			local c = costOf(costs, "Climb") or 1
+			if c >= math.huge then
+				return
+			end
+			for _, truss in parts do
+				if truss.ClassName ~= "TrussPart" or not truss.CanCollide then
+					continue
+				end
+				local cf, size = truss.CFrame, truss.Size
+				local bottom, high = cf.Y - halfHeight(cf, size), top(cf, size)
+				if high - bottom < 4 then
+					continue
+				end
+				for _, axis in SIDES do
+					local n = cf:VectorToWorldSpace(axis)
+					if math.abs(n.Y) > 0.01 then
+						continue
+					end
+					local face = cf:PointToWorldSpace(axis * size / 2)
+					local a = Vector3.new(face.X, bottom + 0.1, face.Z) + n * (radius + 0.5)
+					local b = Vector3.new(cf.X, high + 0.1, cf.Z)
+					table.insert(opts.links, { a = a, b = b, cost = c, label = "Climb", face = face })
+				end
+			end
+		end
+		local function pathOptions(costs, climb, radius)
 			local opts, labels = { parts = {}, regions = {}, ignore = {}, links = {} }, {}
+			if climb then
+				climbLinks(opts, costs, radius)
+			end
 			if costs then
 				for id, p in parts do
 					opts.parts[id] = costOf(costs, p.Material.Name)
@@ -1462,12 +1496,13 @@ return function(host, env, world, heartbeat, signal)
 			local path = { Status = Enum.PathStatus.NoPath, Blocked = event(), Unblocked = event() }
 			local waypoints, blocked, open = {}, {}, {}
 			local radius, height, jump = o.AgentRadius or 2, o.AgentHeight or 5, o.AgentCanJump ~= false
+			local climb = o.AgentCanClimb == true
 			local lift = Vector3.yAxis * (math.max(height, 2 * radius) / 2)
 			-- Waypoint j is blocked when the agent can no longer move to it from j - 1.
 			-- Waypoint 2 is the first stance, so the leg from the start position is not
 			-- checked, and neither is a link, which the game traverses itself.
 			local function isBlocked(j)
-				if waypoints[j].link then
+				if waypoints[j].link or waypoints[j].climb then
 					return false
 				end
 				local a, b = waypoints[j - 1].Position - lift, waypoints[j].Position - lift
@@ -1492,9 +1527,28 @@ return function(host, env, world, heartbeat, signal)
 				flush()
 				ensureGrid(a, b, 64)
 				stats.paths += 1
-				local opts, labels = pathOptions(costs)
+				local opts, labels = pathOptions(costs, climb, radius)
 				open = opts.ignore
-				waypoints = host.path(a, b, radius, height, jump, o.WaypointSpacing or 4, opts)
+				local spacing = o.WaypointSpacing or 4
+				waypoints = host.path(a, b, radius, height, jump, spacing, opts)
+				-- A climb rises up the truss face from the link's start to its end.
+				local climbed = {}
+				for _, pt in waypoints do
+					local link = pt.link and opts.links[pt.link]
+					if link and link.face then
+						local last = climbed[#climbed]
+						local from, to = last.Position.Y, pt.Position.Y
+						local gap = math.clamp(spacing, 1, to - from)
+						local y = from + gap
+						while y < to - 0.5 do
+							table.insert(climbed, { Position = Vector3.new(link.face.X, y, link.face.Z), climb = true })
+							y += gap
+						end
+						pt.climb = true
+					end
+					table.insert(climbed, pt)
+				end
+				waypoints = climbed
 				self.Status = if #waypoints > 0 then Enum.PathStatus.Success else Enum.PathStatus.NoPath
 				blocked = {}
 				if #waypoints > 0 then
@@ -1507,7 +1561,9 @@ return function(host, env, world, heartbeat, signal)
 					watched[path] = nil
 				end
 				for _, pt in waypoints do
-					if pt.link then
+					if pt.climb then
+						pt.Action, pt.Label = Enum.PathWaypointAction.Walk, "Climb"
+					elseif pt.link then
 						pt.Action, pt.Label = Enum.PathWaypointAction.Custom, opts.links[pt.link].label
 					elseif pt.jump then
 						pt.Action, pt.Label = Enum.PathWaypointAction.Jump, "Jump"
@@ -3064,6 +3120,47 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	-- A humanoid holds a climbable surface in front of it: a TrussPart, or a ladder of
+	-- parts. Eleven probes from its feet to the top of its head look ahead; a ladder
+	-- needs two rungs with a gap between them to catch, and some rung with a gap above
+	-- or below it to keep holding. Roblox does not document its ladder test. Returns
+	-- the surface's normal, flattened.
+	local function ladder(h, p, toward, scale, holding)
+		local reach = 1.65 * scale
+		local feet = p.Y - 3 * scale
+		local model = h.Parent
+		local runs, hits, misses, normal, last = 0, 0, 0, nil, false
+		for i = 0, 10 do
+			local at = V(p.X, feet + (0.05 + i * 0.5) * scale, p.Z)
+			local list = host.cast(at, toward * reach, 0)
+			local found, n
+			for k = 1, #list, 3 do
+				local part = parts[list[k]]
+				if part and not terrainParts[list[k]] and part.CanCollide and not part:IsDescendantOf(model) then
+					found, n = part, list[k + 2]
+					break
+				end
+			end
+			if found and math.abs(n.Y) < 0.3 then
+				if found.ClassName == "TrussPart" then
+					return (n * flat).Unit
+				end
+				hits += 1
+				normal = normal or (n * flat).Unit
+				if not last then
+					runs += 1
+				end
+				last = true
+			else
+				misses += 1
+				last = false
+			end
+		end
+		if normal and (runs >= 2 or (holding and misses > 0)) then
+			return normal
+		end
+		return nil
+	end
 	local function step(h, r, dt)
 		local root = r.root
 		if not h.Parent or not root.Parent then
@@ -3078,6 +3175,7 @@ return function(host, env, world, heartbeat, signal)
 		-- A platform-standing, fallen or ragdolled humanoid falls but neither walks,
 		-- jumps nor turns.
 		local standing = HELD[r.state] == true
+		local scale = scales[h.Parent] or 1
 		if r.goal then
 			if r.part and r.part.Parent then
 				r.goal = r.part.CFrame:PointToWorldSpace(r.offset)
@@ -3091,31 +3189,83 @@ return function(host, env, world, heartbeat, signal)
 				r.dir = delta.Unit
 			end
 		end
-		local lateral = (v * flat):Lerp(if standing then zero else r.dir * h.WalkSpeed, math.min(1, dt * 12))
-		local y = v.Y
-		if h.Jump and not standing and r.floor ~= Enum.Material.Air and enabled(h, Enum.HumanoidStateType.Jumping) then
-			y = h.JumpPower
-			h.Jumping:fire(true)
+		-- Moving into a climbable surface catches it, from the ground or the air. While
+		-- climbing, the move direction's part into the surface climbs up and its part
+		-- away climbs down, at 70% of WalkSpeed, and its part along the surface moves
+		-- sideways at the same speed; with no input the humanoid hangs still. A jump
+		-- leaves the surface, and so does reaching the ground while not climbing up.
+		local climbing = r.state == S.Climbing
+		local hold
+		if not standing and enabled(h, S.Climbing) then
+			local toward = if climbing and r.ladder
+				then -r.ladder
+				elseif (r.dir * flat).Magnitude > 0.01 then (r.dir * flat).Unit
+				else nil
+			hold = toward and ladder(h, p, toward, scale, climbing)
+			if hold and not climbing and r.dir:Dot(-hold) < 0.3 then
+				hold = nil
+			end
 		end
-		h.Jump = false
-		ensureGrid(p, p + lateral * dt, 4 * (scales[h.Parent] or 1))
-		local q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scales[h.Parent] or 1)
-		stats.steps += 1
-		vel[root] = speed
-		r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
-		if floor ~= 0 and parts[floor] then
-			r.floorVelocity = parts[floor].AssemblyLinearVelocity
+		if hold and h.Jump and enabled(h, S.Jumping) then
+			hold = nil
 		end
-		if not standing then
-			state(h, if floor == 0 then Enum.HumanoidStateType.Freefall else Enum.HumanoidStateType.Running)
+		local q, speed, floor
+		if hold then
+			r.ladder = hold
+			if not climbing then
+				state(h, S.Climbing)
+			end
+			local into = -hold
+			local along = r.dir:Dot(into)
+			local climb = 0.7 * h.WalkSpeed * along
+			local side = (r.dir - into * along) * 0.7 * h.WalkSpeed
+			h.Jump = false
+			ensureGrid(p, p + (side + up * climb) * dt, 4 * scale)
+			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale)
+			speed = side + up * climb
+			stats.steps += 1
+			vel[root] = speed
+			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
+			if not climbing or math.abs(climb - (r.climb or 0)) > 0.1 then
+				send(h, "Climbing", climb)
+				r.climb = climb
+			end
+			if floor ~= 0 and climb <= 0 then
+				state(h, S.Running)
+			end
+		else
+			local lateral = (v * flat):Lerp(if standing then zero else r.dir * h.WalkSpeed, math.min(1, dt * 12))
+			local y = v.Y
+			if
+				h.Jump
+				and not standing
+				and (climbing or r.floor ~= Enum.Material.Air)
+				and enabled(h, Enum.HumanoidStateType.Jumping)
+			then
+				y = h.JumpPower
+				h.Jumping:fire(true)
+			end
+			h.Jump = false
+			ensureGrid(p, p + lateral * dt, 4 * scale)
+			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale)
+			stats.steps += 1
+			vel[root] = speed
+			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
+			if floor ~= 0 and parts[floor] then
+				r.floorVelocity = parts[floor].AssemblyLinearVelocity
+			end
+			if not standing then
+				state(h, if floor == 0 then Enum.HumanoidStateType.Freefall else Enum.HumanoidStateType.Running)
+			end
 		end
 		local speedXZ = (speed * flat).Magnitude
-		if math.abs(speedXZ - r.speed) > 0.1 then
+		if r.state ~= S.Climbing and math.abs(speedXZ - r.speed) > 0.1 then
 			h.Running:fire(speedXZ)
 			r.speed = speedXZ
 		end
-		local cf = if r.dir.Magnitude > 0.01 and h.AutoRotate and not standing
-			then CFrame.lookAt(q, q + r.dir)
+		local cf = if hold and h.AutoRotate
+			then CFrame.lookAt(q, q - hold)
+			elseif r.dir.Magnitude > 0.01 and h.AutoRotate and not standing then CFrame.lookAt(q, q + r.dir)
 			else CFrame.new(q) * root.CFrame.Rotation
 		local move = cf * root.CFrame:Inverse()
 		for _, part in r.body do

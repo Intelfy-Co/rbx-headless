@@ -180,6 +180,123 @@ fn humanoid_control_properties() {
     );
 }
 #[test]
+fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
+    test(
+        r#"
+ local V=Vector3.new
+ local S=Enum.HumanoidStateType
+ local function part(class,at,size)
+  local q=Instance.new(class) q.Anchored=true q.Size=size q.Position=at q.Parent=workspace
+  return q
+ end
+ part("Part",V(0,-0.5,0),V(400,1,400))
+ part("TrussPart",V(10,10,0),V(2,20,2))
+ local p=game.Players:GetPlayers()[1]
+ p:LoadCharacter()
+ local h=p.Character.Humanoid
+ local root=p.Character.HumanoidRootPart
+ task.wait(0.3)
+ local speeds,states={},{}
+ h.Climbing:Connect(function(s) table.insert(speeds,s) end)
+ h.StateChanged:Connect(function(_,s) table.insert(states,s) end)
+
+ -- Walking into a truss catches it and climbs at 70% of WalkSpeed, facing it.
+ h:Move(V(1,0,0))
+ task.wait(1)
+ assert(h:GetState()==S.Climbing and states[1]==S.Climbing and speeds[1]==0.7*16, tostring(h:GetState()))
+ assert(math.abs(root.AssemblyLinearVelocity.Y-11.2)<1e-3 and root.Position.Y>6, tostring(root.Position))
+ assert(math.abs(root.Position.X-7.95)<0.1 and root.CFrame.LookVector:Dot(V(1,0,0))>0.99)
+ -- With no input it hangs still.
+ h:Move(V(0,0,0))
+ task.wait(0.1)
+ local y=root.Position.Y
+ task.wait(0.5)
+ assert(h:GetState()==S.Climbing and math.abs(root.Position.Y-y)<1e-3 and speeds[#speeds]==0, tostring(root.Position))
+ -- Moving away climbs down, back to the ground.
+ h:Move(V(-1,0,0))
+ task.wait(0.2)
+ assert(root.Position.Y<y and speeds[#speeds]==-11.2, tostring(speeds[#speeds]))
+ task.wait(1)
+ assert(h:GetState()==S.Running and math.abs(root.Position.Y-3)<0.1, tostring(root.Position))
+ h:Move(V(0,0,0))
+ task.wait(0.3)
+
+ -- Climbing to the top steps onto it.
+ h:Move(V(1,0,0))
+ local frames=0
+ repeat task.wait() frames+=1 until (h:GetState()==S.Running and root.Position.Y>22) or frames>300
+ h:Move(V(0,0,0))
+ task.wait(0.3)
+ assert(h:GetState()==S.Running and math.abs(root.Position.Y-23)<0.1 and math.abs(root.Position.X-10)<1, tostring(root.Position))
+
+ -- A jump leaves the truss.
+ root.CFrame=CFrame.new(7.9,8,0)
+ h:Move(V(1,0,0))
+ task.wait(0.2)
+ assert(h:GetState()==S.Climbing)
+ h:Move(V(0,0,0))
+ local jumped=false
+ h.Jumping:Connect(function() jumped=true end)
+ h.Jump=true
+ task.wait(0.1)
+ assert(jumped and h:GetState()==S.Freefall and root.AssemblyLinearVelocity.Y>0)
+ task.wait(1.5)
+ assert(h:GetState()==S.Running and root.Position.Y<3.1)
+
+ -- Disabled, the Climbing state never starts.
+ h:SetStateEnabled(S.Climbing,false)
+ h:Move(V(1,0,0))
+ task.wait(1)
+ assert(h:GetState()==S.Running and root.Position.Y<3.1, tostring(h:GetState()))
+ h:SetStateEnabled(S.Climbing,true)
+ h:Move(V(0,0,0))
+
+ -- A ladder of parts with gaps between its rungs climbs; a solid wall does not.
+ for i=0,9 do
+  part("Part",V(0.5,0.5+i*2,30),V(1,1,4))
+ end
+ part("Part",V(0.5,10,-30),V(1,20,4))
+ root.CFrame=CFrame.new(-3,3,30)
+ h:Move(V(1,0,0))
+ task.wait(1)
+ assert(h:GetState()==S.Climbing and root.Position.Y>6, tostring(root.Position))
+ root.CFrame=CFrame.new(-3,3,-30)
+ task.wait(1)
+ assert(h:GetState()==S.Running and root.Position.Y<3.1 and root.Position.X<-0.9, tostring(root.Position))
+ h:Move(V(0,0,0))
+
+ -- AgentCanClimb lets a path climb a truss up a tower's side, at the Climb cost.
+ part("Part",V(80,10,0),V(10,20,10))
+ part("TrussPart",V(74,10,0),V(2,20,2))
+ local PFS=game:GetService("PathfindingService")
+ local path=PFS:CreatePath({AgentCanClimb=true})
+ path:ComputeAsync(V(60,3,0),V(80,23,0))
+ assert(path.Status==Enum.PathStatus.Success)
+ local labels={}
+ for _,w in path:GetWaypoints() do
+  table.insert(labels,w.Label)
+  assert(w.Action==Enum.PathWaypointAction.Walk)
+  if w.Label=="Climb" then assert(w.Position.X>=72.9 and w.Position.X<=74.1, tostring(w.Position)) end
+ end
+ local text=table.concat(labels,",")
+ assert(text:find(",Climb,Climb,Climb,") and labels[#labels]=="", text)
+ for _,o in {{},{AgentCanClimb=true,Costs={Climb=math.huge}}} do
+  local blocked=PFS:CreatePath(o)
+  blocked:ComputeAsync(V(60,3,0),V(80,23,0))
+  assert(blocked.Status==Enum.PathStatus.NoPath)
+ end
+ -- A character following the waypoints climbs to the top.
+ root.CFrame=CFrame.new(60,3,0)
+ task.wait(0.2)
+ for _,w in path:GetWaypoints() do
+  h:MoveTo(w.Position)
+  h.MoveToFinished:Wait()
+ end
+ assert(math.abs(root.Position.Y-23)<0.1 and math.abs(root.Position.X-80)<1, tostring(root.Position))
+ "#,
+    );
+}
+#[test]
 fn weld_constraints_are_active_in_the_world() {
     test(
         r#"
