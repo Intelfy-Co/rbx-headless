@@ -139,6 +139,41 @@ fn character_replication_and_events() {
     );
 }
 #[test]
+fn humanoids_jump_to_their_jump_height() {
+    test(
+        r#"
+ local V=Vector3.new
+ local p=game.Players:GetPlayers()[1]
+ local floor=Instance.new("Part")
+ floor.Anchored=true floor.Size=V(100,1,100) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ p:LoadCharacter()
+ task.wait(1)
+ local h,root=p.Character.Humanoid,p.Character.HumanoidRootPart
+ local function jump()
+  local ground=root.Position.Y
+  local peak=ground
+  local c=game:GetService("RunService").Heartbeat:Connect(function() peak=math.max(peak,root.Position.Y) end)
+  h.Jump=true
+  task.wait(1.5)
+  c:Disconnect()
+  return peak-ground
+ end
+ -- With UseJumpPower, JumpPower sets the launch speed.
+ local low=jump()
+ assert(low>5 and low<7,low)
+ -- Without it, the humanoid rises to JumpHeight, under any gravity.
+ h.UseJumpPower=false
+ assert(math.abs(jump()-7.2)<0.1)
+ h.JumpHeight=12
+ assert(math.abs(jump()-12)<0.1)
+ workspace.Gravity=100
+ assert(math.abs(jump()-12)<0.1)
+ h.JumpHeight=0
+ assert(jump()<0.01)
+ "#,
+    );
+}
+#[test]
 fn humanoid_control_properties() {
     test(
         r#"
