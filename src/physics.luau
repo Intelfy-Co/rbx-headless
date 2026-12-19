@@ -4078,6 +4078,46 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return { ride = ride, unseat = unseat, touch = touchSeats }
 	end)()
+	-- The ids of the collidable parts in a character's own model, such as a held
+	-- tool's, which its capsule passes through: in Roblox a character's own parts
+	-- never block it. The model's parts are listed again when its descendants
+	-- change; nil when none collides.
+	function host.ownSolids(h, r)
+		local model = h.Parent
+		if not model then
+			return nil
+		end
+		if r.ownModel ~= model then
+			if r.ownWatch then
+				for _, connection in r.ownWatch do
+					connection:Disconnect()
+				end
+			end
+			r.ownModel, r.ownParts = model, nil
+			local function changed()
+				r.ownParts = nil
+			end
+			r.ownWatch = { model.DescendantAdded:Connect(changed), model.DescendantRemoving:Connect(changed) }
+		end
+		if not r.ownParts then
+			local list = {}
+			for _, d in model:GetDescendants() do
+				if isPart(d) then
+					table.insert(list, d)
+				end
+			end
+			r.ownParts = list
+		end
+		local out
+		for _, part in r.ownParts do
+			local id = ids[part]
+			if id and part.CanCollide then
+				out = out or {}
+				table.insert(out, id)
+			end
+		end
+		return out
+	end
 	local function step(h, r, dt)
 		-- Movement properties come from the owning client's copy of the Humanoid.
 		local m = host.mover(h)
@@ -4182,7 +4222,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			h.Jump = false
 			ensureGrid(p, p + (lateral + up * y) * dt, 4 * scale)
-			q, speed, floor = host.step(p, lateral + up * y, dt, scale, walkable)
+			q, speed, floor = host.step(p, lateral + up * y, dt, scale, walkable, host.ownSolids(h, r))
 			r.push, r.floorPart = lateral, nil
 			stats.steps += 1
 			vel[root] = speed
@@ -4203,7 +4243,7 @@ return function(host, env, world, heartbeat, signal)
 			local side = (r.dir - into * along) * 0.7 * m.WalkSpeed
 			h.Jump = false
 			ensureGrid(p, p + (side + up * climb) * dt, 4 * scale)
-			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale, walkable)
+			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale, walkable, host.ownSolids(h, r))
 			speed = side + up * climb
 			r.push, r.floorPart = side, nil
 			stats.steps += 1
@@ -4234,7 +4274,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			h.Jump = false
 			ensureGrid(p, p + lateral * dt, 4 * scale)
-			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale, walkable)
+			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale, walkable, host.ownSolids(h, r))
 			r.push, r.floorPart = lateral, if floor ~= 0 then parts[floor] else nil
 			stats.steps += 1
 			vel[root] = speed
@@ -4453,7 +4493,8 @@ return function(host, env, world, heartbeat, signal)
 								if shift.Magnitude > 1e-4 then
 									local p = c.root.Position
 									ensureGrid(p, p + shift, 4 * c.scale)
-									local q = host.step(p, shift / dt, dt, c.scale)
+									local own = rigs[c.h] and host.ownSolids(c.h, rigs[c.h])
+									local q = host.step(p, shift / dt, dt, c.scale, nil, own)
 									moveBy(c.h, c.root, (q - p) * flat)
 								end
 							end
