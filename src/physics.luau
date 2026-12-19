@@ -2851,9 +2851,23 @@ return function(host, env, world, heartbeat, signal)
 		for _, other in own do
 			add(other)
 		end
+		-- One pass over the WorldRoot's rigid joints, then a walk along them.
+		local root = rootOf(p)
+		local edges = {}
+		for _, j in root:GetDescendants() do
+			if RIGID[j.ClassName] or j.ClassName == "AnimationConstraint" then
+				local a, b = ends(j)
+				if a and b and isPart(a) and isPart(b) and host.rigidJoint(j) and rootOf(a) == root and rootOf(b) == root then
+					edges[a] = edges[a] or {}
+					table.insert(edges[a], b)
+					edges[b] = edges[b] or {}
+					table.insert(edges[b], a)
+				end
+			end
+		end
 		local i = 1
 		while list[i] do
-			for _, other in linked(list[i]) do
+			for _, other in edges[list[i]] or {} do
 				add(other)
 			end
 			i += 1
