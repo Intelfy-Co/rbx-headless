@@ -138,15 +138,33 @@ return function(host, env)
 			enum(render, Enum.RenderFidelity, "renderFidelity")
 		)
 	end)
+	-- Content from an EditableMesh makes a part as big as the mesh's bounds.
 	method("AssetService", "CreateMeshPartAsync", function(_, content, options)
 		if typeof(content) ~= "Content" then
 			error(`Unable to cast {typeof(content)} to Content`, 2)
-		elseif content.SourceType ~= Enum.ContentSourceType.Uri then
-			error("CreateMeshPartAsync needs Content from a URI in the simulator", 2)
 		elseif options ~= nil and type(options) ~= "table" then
 			error(`Unable to cast {typeof(options)} to Dictionary`, 2)
 		end
 		options = options or {}
+		if content.SourceType == Enum.ContentSourceType.Object then
+			local mesh = host.meshFromContent(content)
+			if not mesh then
+				error("CreateMeshPartAsync needs an EditableMesh", 2)
+			end
+			env.task.wait()
+			local part = Instance.new("MeshPart")
+			part.MeshContent = content
+			host.linkMesh(part, mesh)
+			local size = mesh:GetSize():Max(Vector3.one * 0.001)
+			part.MeshSize = size
+			part.Size = size
+			part.CollisionFidelity = enum(options.CollisionFidelity, Enum.CollisionFidelity, "CollisionFidelity") or Enum.CollisionFidelity.Default
+			part.RenderFidelity = enum(options.RenderFidelity, Enum.RenderFidelity, "RenderFidelity") or Enum.RenderFidelity.Automatic
+			part.FluidFidelity = enum(options.FluidFidelity, Enum.FluidFidelity, "FluidFidelity") or Enum.FluidFidelity.Automatic
+			return part
+		elseif content.SourceType ~= Enum.ContentSourceType.Uri then
+			error("CreateMeshPartAsync needs Content", 2)
+		end
 		return meshPart(
 			content.Uri,
 			enum(options.CollisionFidelity, Enum.CollisionFidelity, "CollisionFidelity"),
@@ -159,6 +177,7 @@ return function(host, env)
 			error("ApplyMesh expects a MeshPart", 2)
 		end
 		part.MeshContent = source.MeshContent
+		host.linkMesh(part, host.meshFromContent(source.MeshContent))
 		part.TextureContent = source.TextureContent
 		part.RenderFidelity = source.RenderFidelity
 		part.CollisionFidelity = source.CollisionFidelity

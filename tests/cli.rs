@@ -2137,6 +2137,107 @@ fn editable_images_draw_blend_and_round_trip_pixels() {
 }
 
 #[test]
+fn editable_meshes_keep_stable_ids_attributes_and_bones() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local AssetService = game:GetService("AssetService")
+        local m = AssetService:CreateEditableMesh()
+        assert(m.ClassName == "EditableMesh" and m.FixedSize == false)
+        local v1 = m:AddVertex(Vector3.new(0, 0, 0))
+        local v2 = m:AddVertex(Vector3.new(1, 0, 0))
+        local v3 = m:AddVertex(Vector3.new(0, 1, 0))
+        local v4 = m:AddVertex(Vector3.new(1, 1, 0))
+        local f1 = m:AddTriangle(v1, v2, v3)
+        local f2 = m:AddFace(v2, v4, v3)
+        assert(m:IdDebugString(v1) == "v1" and m:IdDebugString(f2) == "f2")
+        assert(#m:GetVertices() == 4 and #m:GetFaces() == 2 and #m:GetNormals() == 4)
+        -- A shared vertex reuses its corner's attributes, with defaults for new ones.
+        assert(m:GetVertexFaceNormal(v2, f1) == m:GetVertexFaceNormal(v2, f2))
+        assert(m:GetNormal(m:GetVertexFaceNormal(v1, f1)):FuzzyEq(Vector3.new(0, 0, 1)))
+        local c = m:GetVertexFaceColor(v1, f1)
+        assert(m:GetColor(c) == Color3.new(1, 1, 1) and m:GetColorAlpha(c) == 1)
+        assert(m:GetUV(m:GetVertexFaceUV(v1, f1)) == Vector2.zero and m:GetUV(v1) == nil)
+        local adj = m:GetAdjacentFaces(f1)
+        assert(#adj == 1 and adj[1] == f2 and #m:GetAdjacentVertices(v2) == 3)
+        assert(m:GetSize() == Vector3.new(1, 1, 0) and m:GetCenter() == Vector3.new(0.5, 0.5, 0))
+
+        local fid, p, bary, a, b, c3 = m:RaycastLocal(Vector3.new(0.25, 0.25, 5), Vector3.new(0, 0, -10))
+        assert(fid == f1 and p:FuzzyEq(Vector3.new(0.25, 0.25, 0)) and bary:FuzzyEq(Vector3.new(0.5, 0.25, 0.25)))
+        assert(a == v1 and b == v2 and c3 == v3)
+        assert(m:RaycastLocal(Vector3.new(0.25, 0.25, 5), Vector3.new(0, 0, -1)) == nil)
+        local _, closest = m:FindClosestPointOnSurface(Vector3.new(2, 0.5, 1))
+        assert(closest:FuzzyEq(Vector3.new(1, 0.5, 0)))
+        assert(m:FindClosestVertex(Vector3.new(0.9, 0.9, 0)) == v4 and #m:FindVerticesWithinSphere(Vector3.zero, 1.01) == 3)
+
+        -- A seam: a new normal on one face splits the shared vertex.
+        local n = m:AddNormal()
+        m:SetFaceNormals(f2, { n, n, n })
+        assert(m:GetVertexFaceNormal(v2, f1) ~= m:GetVertexFaceNormal(v2, f2) and #m:GetVertexNormals(v2) == 2)
+        m:SetNormal(n, Vector3.new(1, 0, 0))
+        assert(m:GetNormal(n) == Vector3.new(1, 0, 0))
+        m:ResetNormal(n)
+        assert(m:GetNormal(n):FuzzyEq(Vector3.new(0, 0, 1)))
+        assert(#m:RemoveUnused() == 1)
+        m:RemoveFace(f2)
+        assert(#m:GetFaces() == 1 and #m:RemoveUnused() == 4)
+        assert(not pcall(m.GetPosition, m, v4) and not pcall(m.SetFaceNormals, m, f1, { n }))
+
+        local q = AssetService:CreateEditableMesh()
+        local ids = q:BatchAdd(Enum.MeshAttribute.Vertex, { Vector3.zero, Vector3.xAxis, Vector3.new(1, 1, 0), Vector3.yAxis })
+        local quad = q:AddFace(ids[1], ids[2], ids[3], ids[4])
+        assert(#q:GetFaceVertices(quad) == 4 and not pcall(q.AddFace, q, ids[1], ids[2]))
+        q:Triangulate()
+        assert(#q:GetFaces() == 2 and #q:GetFaceVertices(quad) == 3)
+        assert(q:BatchGetValues(ids)[3] == Vector3.new(1, 1, 0))
+        local colors = q:BatchAdd(Enum.MeshAttribute.Color, { Color3.new(1, 0, 0) }, { 0.5 })
+        local cs, alphas = q:BatchGetValues(colors)
+        assert(cs[1] == Color3.new(1, 0, 0) and alphas[1] == 0.5)
+        assert(not pcall(q.BatchGetValues, q, { ids[1], colors[1] }))
+        q:BatchSetValues(ids, { Vector3.one, Vector3.one, Vector3.one, Vector3.one })
+        assert(#q:MergeVertices(0.01) == 0 and #q:GetVertices() == 1)
+
+        local root = q:AddBone({ Name = "Root" })
+        local jaw = q:AddBone({ Name = "Jaw", ParentId = root, Virtual = true, CFrame = CFrame.new(0, 1, 0) })
+        assert(q:GetBoneParent(jaw) == root and q:GetBoneParent(root) == 0 and q:GetBoneByName("Jaw") == jaw)
+        assert(not pcall(q.AddBone, q, { Name = "Root" }) and not pcall(q.SetBoneParent, q, root, jaw))
+        q:SetVertexBones(ids[1], { root, jaw })
+        q:SetVertexBoneWeights(ids[1], { 0.25, 0.75 })
+        assert(q:GetVertexBoneWeights(ids[1])[2] == 0.75)
+        q:SetFacsPose(Enum.FacsActionUnit.JawDrop, { jaw }, { CFrame.new(0, -1, 0) })
+        local bones, frames = q:GetFacsPose(Enum.FacsActionUnit.JawDrop)
+        assert(bones[1] == jaw and frames[1] == CFrame.new(0, -1, 0) and q:GetFacsPoses()[1] == Enum.FacsActionUnit.JawDrop)
+        assert(not pcall(q.SetFacsPose, q, Enum.FacsActionUnit.JawDrop, { root }, { CFrame.new() }))
+        q:SetFacsCorrectivePose({ Enum.FacsActionUnit.JawDrop, Enum.FacsActionUnit.Funneler }, { jaw }, { CFrame.new() })
+        assert(#q:GetFacsCorrectivePoses() == 1)
+        q:RemoveBone(root)
+        assert(q:GetBoneParent(jaw) == 0 and #q:GetVertexBones(ids[1]) == 1)
+
+        headless.meshes = { [77] = { MeshSize = Vector3.new(2, 4, 2) } }
+        local box = AssetService:CreateEditableMeshAsync(Content.fromAssetId(77))
+        assert(box.FixedSize and box:GetSize() == Vector3.new(2, 4, 2) and #box:GetFaces() == 6)
+        assert(not pcall(box.AddVertex, box, Vector3.zero) and not pcall(box.Triangulate, box))
+        local first = box:GetVertices()[1]
+        box:SetPosition(first, Vector3.new(-3, -2, -1))
+        local open = AssetService:CreateEditableMeshAsync(Content.fromObject(box), { FixedSize = false })
+        assert(not open.FixedSize and open:GetPosition(first) == Vector3.new(-3, -2, -1))
+        local part = AssetService:CreateMeshPartAsync(Content.fromObject(open))
+        assert(part.Size == Vector3.new(4, 4, 2) and part.MeshContent.SourceType == Enum.ContentSourceType.Object)
+        local shown = Instance.new("MeshPart")
+        shown:ApplyMesh(part)
+        assert(AssetService:CreateEditableMeshAsync(shown.MeshContent):GetPosition(first) == Vector3.new(-3, -2, -1))
+        assert(not pcall(AssetService.CreateEditableMeshAsync, AssetService, Content.fromAssetId(78)))
+        open:Destroy()
+        assert(not pcall(function() return open:GetVertices() end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn place_bundle_audio_package_and_asset_version_lookups() {
     run(
         &[
