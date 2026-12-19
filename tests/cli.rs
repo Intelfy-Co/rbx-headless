@@ -2900,6 +2900,76 @@ fn the_default_camera_follows_the_local_character() {
 }
 
 #[test]
+fn clients_set_their_own_characters_movement_properties() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(400, 1, 400), Vector3.new(0, -0.5, 0)
+        floor.Parent = workspace
+        local p1, p2 = game.Players.Player1, game.Players.Player2
+        p1:LoadCharacter() p2:LoadCharacter()
+        p1.Character:PivotTo(CFrame.new(0, 3, 0)) p2.Character:PivotTo(CFrame.new(40, 3, 0))
+        task.wait(0.5)
+        local h1, r1 = p1.Character.Humanoid, p1.Character.HumanoidRootPart
+        local function walked(h, root)
+            local start = root.Position
+            h:Move(Vector3.new(0, 0, -1))
+            task.wait(1)
+            h:Move(Vector3.zero)
+            task.wait(0.3)
+            return ((root.Position - start) * Vector3.new(1, 0, 1)).Magnitude
+        end
+        -- A LocalScript's sprint changes how fast its own character walks; the server
+        -- still reads its own value.
+        headless.client(p1, [[game.Players.LocalPlayer.Character.Humanoid.WalkSpeed = 32]])
+        task.wait(0.1)
+        local fast = walked(h1, r1)
+        assert(fast > 29 and fast < 34, fast)
+        assert(h1.WalkSpeed == 16)
+        -- Another client's write to that character changes nothing.
+        headless.client(p2, [[game.Players.Player1.Character.Humanoid.WalkSpeed = 2]])
+        task.wait(0.1)
+        fast = walked(h1, r1)
+        assert(fast > 29, fast)
+        -- A server write replicates to the owner, which then moves by it.
+        h1.WalkSpeed = 8
+        task.wait(0.1)
+        local slow = walked(h1, r1)
+        assert(slow > 6 and slow < 9, slow)
+        -- The owner's jump settings and AutoRotate apply too.
+        headless.client(p1, [[
+            local h = game.Players.LocalPlayer.Character.Humanoid
+            h.UseJumpPower, h.JumpHeight, h.AutoRotate = false, 15, false
+        ]])
+        task.wait(0.1)
+        local ground, peak = r1.Position.Y, r1.Position.Y
+        local watch = game:GetService("RunService").Heartbeat:Connect(function() peak = math.max(peak, r1.Position.Y) end)
+        h1.Jump = true
+        task.wait(1.5)
+        watch:Disconnect()
+        assert(math.abs(peak - ground - 15) < 0.2, peak - ground)
+        local facing = r1.CFrame.LookVector
+        h1:Move(Vector3.new(1, 0, 0))
+        task.wait(0.5)
+        h1:Move(Vector3.zero)
+        assert((r1.CFrame.LookVector - facing).Magnitude < 1e-3)
+        -- Under Server Authority the server's values move it.
+        workspace.AuthorityMode = Enum.AuthorityMode.Server
+        task.wait(0.1)
+        slow = walked(h1, r1)
+        assert(slow > 6 and slow < 9, slow)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn owning_clients_move_their_characters() {
     run(
         &[
