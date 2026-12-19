@@ -805,8 +805,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local function padZoom()
 			local p = player()
 			local most = p.CameraMaxZoomDistance
-			for i = #PAD_LEVELS, 1, -1 do
-				local zoom = PAD_LEVELS[i]
+			local levels = state.ctl.padLevels or PAD_LEVELS
+			for i = #levels, 1, -1 do
+				local zoom = levels[i]
 				if most >= zoom then
 					if zoom < p.CameraMinZoomDistance then
 						zoom = p.CameraMinZoomDistance
@@ -821,7 +822,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					most = zoom
 				end
 			end
-			setDistance(PAD_LEVELS[#PAD_LEVELS])
+			setDistance(levels[#levels])
 		end
 		local function curve(x)
 			local f = (math.abs(x) - 0.1) / 0.9
@@ -1454,6 +1455,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				mode = M.Orbital
 			end
 			local name = if mode == nil then "legacy" elseif mode == M.Orbital then "orbital" else "classic"
+			-- A VehicleSeat subject of a Custom or Follow camera gets the vehicle camera,
+			-- unless Invisicam is the occlusion mode.
+			local subject = cam.CameraSubject
+			if
+				(kind == T.Custom or kind == T.Follow)
+				and typeof(subject) == "Instance"
+				and subject:IsA("VehicleSeat")
+				and p.DevCameraOcclusionMode ~= Enum.DevCameraOcclusionMode.Invisicam
+			then
+				name = "vehicle"
+			end
 			controllers[name] = controllers[name] or { kind = name, lastPan = state.now }
 			return controllers[name], mode
 		end
@@ -1604,7 +1616,134 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			local offset = ctl.zoom * (CFrame.fromEulerAnglesYXZ(-ctl.elevation, ctl.azimuth, 0) * Vector3.new(0, 0, 1))
 			return CFrame.lookAt(at + offset, at), CFrame.new(at)
 		end
-		local update = { classic = classic, legacy = legacy, orbital = orbital }
+		-- Roblox's VehicleCamera, with its default configuration. It starts at three
+		-- tenths of the vehicle's radius per stud from a loose bounding sphere around the
+		-- seat's connected parts (at least 5 studs), which ButtonR3 steps through with 0
+		-- and 0.15, focused 0.33 radii above the sphere's center, or at the local
+		-- character's head as it nears first person. The camera keeps an orbit 18
+		-- degrees down that input turns. A damped yaw and pitch spring follows the
+		-- seat's heading at 2.5 Hz across and 0.5 up and down, ten times faster in
+		-- first person, loosening while the seat turns fast; and once the user has not
+		-- turned the camera for a second, the orbit eases back behind the seat as the
+		-- seat's forward speed rises from 16 to 32 studs a second, leaving the pitch
+		-- alone within 12 degrees of its rest.
+		local function sanitize(a)
+			return (a + math.pi) % (2 * math.pi) - math.pi
+		end
+		local function mapClamp(x, a, b, c, d)
+			return math.clamp((x - a) * (d - c) / (b - a) + c, math.min(c, d), math.max(c, d))
+		end
+		local function stepSpring(sp, dt)
+			local f = sp.freq * 2 * math.pi
+			local offset, decay = sp.pos - sp.goal, math.exp(-f * dt)
+			sp.pos = (offset * (1 + f * dt) + sp.vel * dt) * decay + sp.goal
+			sp.vel = (sp.vel * (1 - f * dt) - offset * (f * f * dt)) * decay
+			return sp.pos
+		end
+		local function stepEdge(sp, dt)
+			local f = 2 * math.pi * (if sp.v > 0 then sp.rising else sp.falling)
+			local offset, decay = sp.p - sp.g, math.exp(-f * dt)
+			sp.p = (offset * (1 + f * dt) + sp.v * dt) * decay + sp.g
+			sp.v = (sp.v * (1 - f * dt) - offset * (f * f * dt)) * decay
+			return sp.p
+		end
+		local function stepAxis(dt, f, g, p, v)
+			local offset, decay = sanitize(p - g), math.exp(-f * dt)
+			return sanitize((offset * (1 + f * dt) + v * dt) * decay + g), (v * (1 - f * dt) - offset * (f * f * dt)) * decay
+		end
+		local PITCH_BASE, PITCH_DEADZONE = -math.rad(18), math.rad(12)
+		local function resetVehicle(ctl, seat)
+			local pitch, yaw = seat.CFrame:ToEulerAnglesYXZ()
+			ctl.seat = seat
+			ctl.core = {
+				yawG = sanitize(yaw),
+				yawP = sanitize(yaw),
+				yawV = 0,
+				pitchG = sanitize(pitch),
+				pitchP = sanitize(pitch),
+				pitchV = 0,
+				yawCut = { rising = 1, falling = 3, g = 0, p = 0, v = 0 },
+				pitchCut = { rising = 1, falling = 3, g = 0, p = 0, v = 0 },
+			}
+			ctl.pitch = { freq = 0, goal = PITCH_BASE, pos = PITCH_BASE, vel = 0 }
+			ctl.yaw = { freq = 0, goal = 0, pos = 0, vel = 0 }
+			ctl.lastPan = -math.huge
+			local points = {}
+			for _, part in seat:GetConnectedParts(true) do
+				table.insert(points, part.Position)
+			end
+			local function farthest(from)
+				local best, most = from, 0
+				for _, point in points do
+					local d = (point - from).Magnitude
+					if d > most then
+						best, most = point, d
+					end
+				end
+				return best
+			end
+			local y = farthest(points[1] or seat.Position)
+			local z = farthest(y)
+			local center, radius = (y + z) * 0.5, (y - z).Magnitude * 0.5
+			for _, point in points do
+				local d = (point - center).Magnitude
+				if d > radius then
+					center += (d - radius) * 0.5 * (point - center).Unit
+					radius = (d + radius) * 0.5
+				end
+			end
+			ctl.radius = math.max(radius, 5)
+			ctl.offset = seat.CFrame:Inverse() * center
+			ctl.padLevels = { 0, 1.5 * ctl.radius, 3 * ctl.radius }
+			setDistance(ctl.padLevels[3])
+		end
+		local function vehicle(dt, cam, p, ctl, turn)
+			local seat = cam.CameraSubject
+			local frame = seat.CFrame
+			local speed = math.abs(seat:GetVelocityAtPosition(seat.Position):Dot(frame.ZVector))
+			local spin = seat.AssemblyAngularVelocity
+			local yawVel, pitchVel = math.abs(frame.YVector:Dot(spin)), math.abs(frame.XVector:Dot(spin))
+			stepZoom()
+			local zoom = spring.x
+			-- The user's orbit, and its autocorrection.
+			local yawS, pitchS = ctl.yaw, ctl.pitch
+			yawS.pos = sanitize(yawS.pos - turn.X)
+			pitchS.pos = sanitize(math.clamp(pitchS.pos - turn.Y, -LIMIT, LIMIT))
+			if state.pans > 0 or state.stick.Magnitude > 0 then
+				ctl.lastPan = state.now
+			end
+			if state.now - ctl.lastPan > 1 then
+				local response = mapClamp(speed, 16, 32, 0, 0.5)
+				yawS.freq, pitchS.freq = response, response
+				if response < 1e-3 then
+					yawS.vel, pitchS.vel = 0, 0
+				end
+				pitchS.goal = if math.abs(sanitize(PITCH_BASE - pitchS.pos)) <= PITCH_DEADZONE then pitchS.pos else PITCH_BASE
+			else
+				yawS.freq, yawS.vel, pitchS.freq, pitchS.vel, pitchS.goal = 0, 0, 0, 0, PITCH_BASE
+			end
+			local orbit = CFrame.fromEulerAnglesYXZ(stepSpring(pitchS, dt), stepSpring(yawS, dt), 0)
+			-- Third and first person offsets, mixed in the seat's space.
+			local first = mapClamp(zoom, 0.5, ctl.radius, 1, 0)
+			local third = ctl.offset + Vector3.new(0, ctl.radius * 0.33, 0)
+			local head = p.Character and p.Character.Parent and p.Character:FindFirstChild("Head")
+			local near = if head and head:IsA("BasePart") then frame:Inverse() * head.Position else third
+			local localOffset = third:Lerp(near, first)
+			-- The core spring that follows the seat's heading.
+			local core = ctl.core
+			local pitch, yaw = frame:ToEulerAnglesYXZ()
+			core.yawG, core.pitchG = sanitize(yaw), sanitize(pitch)
+			core.yawCut.g = mapClamp(yawVel + (0 - yawVel) * first, math.rad(60), math.rad(180), 1, 0)
+			core.pitchCut.g = mapClamp(pitchVel + (0 - pitchVel) * first, math.rad(15), math.rad(60), 1, 0)
+			local response = 1 + 9 * first
+			local fYaw = 2 * math.pi * 2.5 * stepEdge(core.yawCut, dt) * response
+			local fPitch = 2 * math.pi * 0.5 * stepEdge(core.pitchCut, dt) * response
+			core.yawP, core.yawV = stepAxis(dt, fYaw, core.yawG, core.yawP, core.yawV)
+			core.pitchP, core.pitchV = stepAxis(dt, fPitch, core.pitchG, core.pitchP, core.pitchV)
+			local focus = CFrame.new(frame * localOffset) * CFrame.fromEulerAnglesYXZ(core.pitchP, core.yawP, 0) * orbit
+			return focus * CFrame.new(0, 0, zoom), focus
+		end
+		local update = { classic = classic, legacy = legacy, orbital = orbital, vehicle = vehicle }
 		world:GetService("RunService"):BindToRenderStep("cameraRenderUpdate", Enum.RenderPriority.Camera.Value, function(dt)
 			local cam = world:GetService("Workspace").CurrentCamera
 			local p = player()
@@ -1629,10 +1768,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			-- A controller clamps its distance again when it starts and when the zoom
 			-- limits or CameraMode change.
 			local limits = `{p.CameraMinZoomDistance} {p.CameraMaxZoomDistance} {p.CameraMode}`
-			if state.ctl ~= ctl or limits ~= ctl.limits then
+			local started = state.ctl ~= ctl
+			if started or limits ~= ctl.limits then
 				state.ctl, ctl.limits = ctl, limits
+				if ctl.kind == "vehicle" and started then
+					resetVehicle(ctl, cam.CameraSubject)
+				end
 				ctl.zoom = ctl.zoom or math.clamp(12.5, p.CameraMinZoomDistance, p.CameraMaxZoomDistance)
 				setDistance(ctl.zoom)
+			end
+			if ctl.kind == "vehicle" and ctl.seat ~= cam.CameraSubject then
+				resetVehicle(ctl, cam.CameraSubject)
 			end
 			updateMouse()
 			local cf, focus = update[ctl.kind](dt, cam, p, ctl, rotation(dt))

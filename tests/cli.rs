@@ -3698,6 +3698,97 @@ fn other_camera_types_follow_roblox_camera_scripts() {
 }
 
 #[test]
+fn vehicle_seats_get_the_vehicle_camera() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"camera","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,1,400],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        p.Character:PivotTo(CFrame.new(60, 4, 60))
+        -- A car 20 studs long: its bounding sphere has a radius of 10 around (0, 2, 0).
+        local car = Instance.new("Model")
+        car.Name = "Car"
+        local seat = Instance.new("VehicleSeat")
+        seat.Anchored, seat.Position, seat.Parent = true, Vector3.new(0, 3, 0), car
+        for _, z in { 10, -10 } do
+            local body = Instance.new("Part")
+            body.Anchored, body.Size, body.Position, body.Parent = true, Vector3.new(2, 1, 2), Vector3.new(0, 2, z), car
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0, weld.Part1, weld.Parent = seat, body, seat
+        end
+        car.Parent = workspace
+        task.wait(0.1)
+        local function view()
+            return headless.client(p, [[
+                local cam = workspace.CurrentCamera
+                return cam.CFrame, cam.Focus.Position
+            ]])
+        end
+        local function yaw(cf)
+            local look = cf.LookVector
+            return math.deg(math.atan2(-look.X, -look.Z))
+        end
+        headless.client(p, [[workspace.CurrentCamera.CameraSubject = workspace.Car.VehicleSeat]])
+        task.wait(1.5)
+        -- The camera sits 3 radii behind, 18 degrees down, focused 0.33 radii above
+        -- the sphere's center.
+        local cf, focus = view()
+        assert((focus - Vector3.new(0, 5.3, 0)).Magnitude < 1e-3, tostring(focus))
+        assert(math.abs((cf.Position - focus).Magnitude - 30) < 0.05, (cf.Position - focus).Magnitude)
+        assert(math.abs(math.deg(math.asin(-cf.LookVector.Y)) - 18) < 0.1 and math.abs(yaw(cf)) < 0.1, tostring(cf.LookVector))
+        -- The camera swings round behind the seat as it turns.
+        seat.CFrame = CFrame.new(0, 3, 0) * CFrame.Angles(0, math.rad(90), 0)
+        task.wait(0.2)
+        local partway = yaw(view())
+        assert(partway > 1 and partway < 80, partway)
+        task.wait(4)
+        assert(math.abs(yaw(view()) - 90) < 0.5, yaw(view()))
+        -- Turning the camera keeps it turned while the car stands still.
+        headless.key(p, Enum.KeyCode.Left, true)
+        task.wait(0.25)
+        headless.key(p, Enum.KeyCode.Left, false)
+        task.wait(2)
+        assert(math.abs(yaw(view()) - 120) < 1, yaw(view()))
+        -- Driving forward faster than 32 studs a second brings it back behind the seat.
+        -- The driver's client simulates its vehicle, so the speed is set there.
+        headless.client(p, [[
+            local seat = workspace.Car.VehicleSeat
+            seat.AssemblyLinearVelocity = seat.CFrame.LookVector * 40
+        ]])
+        task.wait(4)
+        assert(math.abs(yaw(view()) - 90) < 1, yaw(view()))
+        -- ButtonR3 steps through 30, 15 and 0 studs.
+        headless.key(p, Enum.KeyCode.ButtonR3, true)
+        headless.key(p, Enum.KeyCode.ButtonR3, false)
+        task.wait(1.5)
+        cf, focus = view()
+        assert(math.abs((cf.Position - focus).Magnitude - 15) < 0.05, (cf.Position - focus).Magnitude)
+        -- With Invisicam the Classic camera follows the seat 5 studs up instead.
+        p.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Invisicam
+        task.wait(0.2)
+        cf, focus = view()
+        assert((focus - Vector3.new(0, 8, 0)).Magnitude < 1e-3, tostring(focus))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn camera_toggle_mode_locks_rotation_with_a_right_click() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
