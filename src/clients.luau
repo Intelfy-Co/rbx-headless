@@ -710,31 +710,41 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local function player()
 			return c.forward[c.player]
 		end
+		-- The part a Humanoid subject is followed at, and the offset from it: its root
+		-- 1.5 studs up (2 without AutomaticScalingEnabled on R15, plus the root's height
+		-- over 2 studs) plus CameraOffset, which mouse lock leaves out, or its head once
+		-- it is dead.
+		local function humanoidPoint(subject)
+			local ok, current = pcall(subject.GetState, subject)
+			local dead = ok and current == Enum.HumanoidStateType.Dead
+			local part = subject.RootPart
+			if dead and subject.Parent and subject.Parent:IsA("Model") then
+				part = subject.Parent:FindFirstChild("Head") or part
+			end
+			if not part or not part:IsA("BasePart") then
+				return nil
+			end
+			local height = Vector3.new(0, 1.5, 0)
+			if dead then
+				return part, Vector3.zero
+			elseif subject.RigType == Enum.HumanoidRigType.R15 then
+				if not subject.AutomaticScalingEnabled then
+					height = Vector3.new(0, 2, 0)
+				elseif part == subject.RootPart then
+					height += Vector3.new(0, (part.Size.Y - 2) / 2, 0)
+				end
+			end
+			return part, height + (if state.mouseLocked then Vector3.zero else subject.CameraOffset)
+		end
 		local function subjectPosition(subject)
 			if typeof(subject) ~= "Instance" then
 				return nil
 			elseif subject:IsA("Humanoid") then
-				local ok, current = pcall(subject.GetState, subject)
-				local dead = ok and current == Enum.HumanoidStateType.Dead
-				local part = subject.RootPart
-				if dead and subject.Parent and subject.Parent:IsA("Model") then
-					part = subject.Parent:FindFirstChild("Head") or part
-				end
-				if not part or not part:IsA("BasePart") then
+				local part, offset = humanoidPoint(subject)
+				if not part then
 					return state.last
 				end
-				local height = Vector3.new(0, 1.5, 0)
-				if dead then
-					height = Vector3.zero
-				elseif subject.RigType == Enum.HumanoidRigType.R15 then
-					if not subject.AutomaticScalingEnabled then
-						height = Vector3.new(0, 2, 0)
-					elseif part == subject.RootPart then
-						height += Vector3.new(0, (part.Size.Y - 2) / 2, 0)
-					end
-				end
-				local offset = if state.mouseLocked then Vector3.zero else subject.CameraOffset
-				return part.Position + part.CFrame:VectorToWorldSpace(height + offset)
+				return part.Position + part.CFrame:VectorToWorldSpace(offset)
 			elseif subject:IsA("VehicleSeat") then
 				return subject.Position + subject.CFrame:VectorToWorldSpace(Vector3.new(0, 5, 0))
 			elseif subject:IsA("BasePart") then
@@ -744,6 +754,23 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			return state.last
 		end
+		local function subjectFrame(subject, ctl)
+			local result = ctl.lastSubjectCFrame or CFrame.new(0, 5, 0)
+			if typeof(subject) ~= "Instance" then
+				return result
+			elseif subject:IsA("Humanoid") then
+				local part, offset = humanoidPoint(subject)
+				if part then
+					result = part.CFrame * CFrame.new(offset)
+				end
+			elseif subject:IsA("BasePart") then
+				result = subject.CFrame
+			elseif subject:IsA("Model") then
+				result = if subject.PrimaryPart then subject.PrimaryPart.CFrame else CFrame.identity
+			end
+			ctl.lastSubjectCFrame = result
+			return result
+		end
 		-- Input, held until the frame's camera update has read it, except the keys and
 		-- the thumbstick, which hold their last state.
 		local function clearInput()
@@ -752,17 +779,25 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
 		end
 		clearInput()
-		-- The zoom distance, clamped as SetCameraToSubjectDistance clamps it.
+		-- The active controller's zoom distance, clamped as SetCameraToSubjectDistance
+		-- clamps it, which sets the zoom spring's goal. The Orbital camera keeps between
+		-- 10 and 100 studs, never in first person, and leaves the spring alone.
+		local spring = { v = 0 }
 		local function setDistance(distance)
-			local p = player()
-			state.zoomDelta = math.sign(distance - (state.zoom or distance))
+			local p, ctl = player(), state.ctl
+			if ctl.kind == "orbital" then
+				ctl.zoom, ctl.firstPerson = math.max(math.clamp(distance, 10, 100), 1), false
+				return
+			end
+			local last = ctl.zoom or distance
 			if p.CameraMode == Enum.CameraMode.LockFirstPerson then
-				state.zoom = 0.5
+				ctl.zoom = 0.5
 			else
 				local zoom = math.clamp(distance, p.CameraMinZoomDistance, p.CameraMaxZoomDistance)
-				state.zoom = if zoom < 1 then 0.5 else zoom
+				ctl.zoom = if zoom < 1 then 0.5 else zoom
 			end
-			state.firstPerson = state.zoom < 1
+			ctl.firstPerson = ctl.zoom < 1
+			spring.goal, state.zoomDelta = ctl.zoom, math.sign(distance - last)
 		end
 		local function padZoom()
 			local p = player()
@@ -776,7 +811,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 							break
 						end
 					end
-					if state.zoom > zoom + (most - zoom) / 2 then
+					if state.ctl.zoom > zoom + (most - zoom) / 2 then
 						setDistance(zoom)
 						return
 					end
@@ -879,7 +914,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		local function updateMouse()
-			if state.firstPerson or state.mouseLocked then
+			if state.ctl.firstPerson or state.mouseLocked then
 				override(gameSettings, "RotationType", Enum.RotationType.CameraRelative)
 				override(input, "MouseBehavior", Enum.MouseBehavior.LockCenter)
 			else
@@ -938,7 +973,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return turn * Vector2.new(1, gameSettings:GetCameraYInvertValue())
 		end
 		local function stepZoom()
-			local zoom = state.zoom
+			local zoom = state.ctl.zoom
 			local delta = (state.keys.O - state.keys.I) * 0.1 - state.wheel + state.pinch
 			if math.abs(delta) > 0 then
 				local new
@@ -957,7 +992,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			local y = math.clamp(turn.Y, pitch - LIMIT, pitch + LIMIT)
 			return (CFrame.Angles(0, -turn.X, 0) * CFrame.lookAt(Vector3.zero, look) * CFrame.Angles(-y, 0, 0)).LookVector
 		end
-		local spring = { v = 0 }
 		local function ease(dt, most)
 			local freq = 4.5 * 2 * math.pi
 			local offset = spring.goal - spring.x
@@ -1254,12 +1288,190 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 		end
+		-- The camera controller for the camera's type, as Roblox's CameraModule picks
+		-- it: Classic for Custom (Follow or Orbital by the movement mode), Track and
+		-- Follow, Legacy for Fixed, Attach and Watch, Orbital for Orbital. Each keeps its
+		-- own zoom distance.
+		local function standard(item)
+			if item == Enum.TouchCameraMovementMode.Default then
+				return Enum.ComputerCameraMovementMode.Follow
+			elseif item == Enum.ComputerCameraMovementMode.Default then
+				return Enum.ComputerCameraMovementMode.Classic
+			elseif item.Name == "UserChoice" then
+				return "UserChoice"
+			end
+			return Enum.ComputerCameraMovementMode[item.Name]
+		end
+		local function movementMode(p)
+			if p.CameraMode == Enum.CameraMode.LockFirstPerson then
+				return Enum.ComputerCameraMovementMode.Classic
+			end
+			local dev, user
+			if input.PreferredInput == Enum.PreferredInput.Touch then
+				dev, user = standard(p.DevTouchCameraMode), standard(gameSettings.TouchCameraMovementMode)
+			else
+				dev, user = standard(p.DevComputerCameraMode), standard(gameSettings.ComputerCameraMovementMode)
+			end
+			return if dev == "UserChoice" then user else dev
+		end
+		local controllers = {}
+		local function controllerFor(cam, p)
+			local T, M = Enum.CameraType, Enum.ComputerCameraMovementMode
+			local kind, mode = cam.CameraType, nil
+			if kind == T.Custom then
+				mode = movementMode(p)
+			elseif kind == T.Track then
+				mode = M.Classic
+			elseif kind == T.Follow then
+				mode = M.Follow
+			elseif kind == T.Orbital then
+				mode = M.Orbital
+			end
+			local name = if mode == nil then "legacy" elseif mode == M.Orbital then "orbital" else "classic"
+			controllers[name] = controllers[name] or { kind = name, lastPan = state.now }
+			return controllers[name], mode
+		end
+		local function angleBetween(a, b)
+			return math.atan2(b.X * a.Z - b.Z * a.X, b.X * a.X + b.Z * a.Z)
+		end
+		local function finite(x)
+			return x == x and x ~= math.huge and x ~= -math.huge
+		end
+		local TWEEN_ACCELERATION, TWEEN_MAX = math.rad(220), math.rad(250)
+		state.tween = 0
+		-- Roblox's ClassicCamera. Follow mode turns the camera toward the subject from
+		-- where the camera last was, past a dead zone of 0.4 radians a second, unless
+		-- the user turned it in the last 2 seconds; in a vehicle seat, or climbing in
+		-- Follow mode, it swings round behind the character.
+		local function classic(dt, cam, p, ctl, turn)
+			local look, override = cam.CFrame.LookVector, nil
+			if c.resetCamera then
+				c.resetCamera = false
+				local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+				local root = humanoid and humanoid.RootPart
+				override = if root then (root.CFrame * INITIAL).LookVector else INITIAL.LookVector
+			end
+			local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+			local subject = cam.CameraSubject
+			local inVehicle = typeof(subject) == "Instance" and subject:IsA("VehicleSeat")
+			local climbing = humanoid and humanoid:GetState() == Enum.HumanoidStateType.Climbing
+			if ctl.lastUpdate == nil or dt > 1 then
+				ctl.lastTransform = nil
+			end
+			stepZoom()
+			if turn ~= Vector2.zero then
+				state.tween, ctl.lastPan = 0, state.now
+			end
+			local recentlyPanned = state.now - ctl.lastPan < 2
+			local at = subjectPosition(subject)
+			if not at then
+				return cam.CFrame, cam.Focus
+			end
+			state.last = at
+			if state.mouseLocked and not ctl.firstPerson then
+				-- A locked mouse puts the camera over the shoulder, 1.75 studs to the
+				-- right plus the Humanoid's CameraOffset, turned with the camera.
+				local frame = CFrame.lookAlong(Vector3.zero, turned(override or look, turn))
+				local offset = Vector3.new(1.75, 0, 0) + (if humanoid then humanoid.CameraOffset else Vector3.zero)
+				local shift = offset.X * frame.RightVector + offset.Y * frame.UpVector + offset.Z * frame.LookVector
+				if shift == shift then
+					at += shift
+				end
+			elseif turn == Vector2.zero and ctl.lastTransform then
+				local root = humanoid and humanoid.RootPart
+				if (inVehicle or (ctl.follow and climbing)) and root then
+					if ctl.firstPerson then
+						if ctl.lastSubjectCFrame and inVehicle then
+							local y = -angleBetween(ctl.lastSubjectCFrame.LookVector, subject.CFrame.LookVector)
+							if finite(y) then
+								turn += Vector2.new(y, 0)
+							end
+							state.tween = 0
+						end
+					elseif not recentlyPanned then
+						state.tween = math.clamp(state.tween + TWEEN_ACCELERATION * dt, 0, TWEEN_MAX)
+						local y = angleBetween(root.CFrame.LookVector, look)
+						if finite(y) and math.abs(y) > 0.0001 then
+							turn += Vector2.new(y * math.clamp(state.tween * dt, 0, 1), 0)
+						end
+					end
+				elseif ctl.follow and not (ctl.firstPerson or recentlyPanned) then
+					local y = angleBetween(at - ctl.lastTransform.Position, look)
+					if finite(y) and math.abs(y) > 0.0001 and math.abs(y) > 0.4 * dt then
+						turn += Vector2.new(y, 0)
+					end
+				end
+			end
+			local newLook = turned(override or look, turn)
+			local cf = CFrame.lookAlong(at - math.max(ctl.zoom, 0.5) * newLook, newLook)
+			ctl.lastTransform, ctl.lastUpdate = cf, state.now
+			ctl.lastSubjectCFrame = if inVehicle then subject.CFrame else nil
+			return cf, CFrame.new(at)
+		end
+		-- Roblox's LegacyCamera. Fixed turns the camera where it stands, Attach keeps it
+		-- behind the subject's heading at the zoom distance, turning only up and down,
+		-- and Watch keeps it where it is, looking at the subject.
+		local function legacy(dt, cam, p, ctl, turn)
+			if ctl.lastUpdate == nil or state.now - ctl.lastUpdate > 1 then
+				ctl.lastDistance = nil
+			end
+			local subject, kind = cam.CameraSubject, cam.CameraType
+			local at = subjectPosition(subject)
+			local cf, focus = cam.CFrame, cam.Focus
+			if kind == Enum.CameraType.Fixed then
+				if at then
+					cf = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + ctl.zoom * turned(cam.CFrame.LookVector, turn))
+				end
+			elseif kind == Enum.CameraType.Attach then
+				local frame = subjectFrame(subject, ctl)
+				local pitch = cam.CFrame:ToEulerAnglesYXZ()
+				local _, yaw = frame:ToEulerAnglesYXZ()
+				pitch = math.clamp(pitch - turn.Y, -LIMIT, LIMIT)
+				focus = CFrame.new(frame.Position) * CFrame.fromEulerAnglesYXZ(pitch, yaw, 0)
+				stepZoom()
+				cf = focus * CFrame.new(0, 0, spring.x)
+			elseif kind == Enum.CameraType.Watch and at then
+				if at == cam.CFrame.Position then
+					shared.warn("Camera cannot watch subject in same position as itself")
+					return cam.CFrame, cam.Focus
+				end
+				local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+				local look = cam.CFrame.LookVector
+				if humanoid and humanoid.RootPart then
+					local toward = at - cam.CFrame.Position
+					look = toward.Unit
+					if ctl.lastDistance and ctl.lastDistance == ctl.zoom then
+						setDistance(toward.Magnitude)
+					end
+				end
+				focus = CFrame.new(at)
+				cf = CFrame.lookAt(at - ctl.zoom * turned(look, turn), at)
+				ctl.lastDistance = ctl.zoom
+			end
+			ctl.lastUpdate = state.now
+			return cf, focus
+		end
+		-- Roblox's OrbitalCamera with its default settings: 35 degrees up, starting at
+		-- an azimuth of -45 degrees and turning freely around the subject.
+		local function orbital(_, cam, _, ctl, turn)
+			local at = subjectPosition(cam.CameraSubject)
+			if not at then
+				return cam.CFrame, cam.Focus
+			end
+			ctl.azimuth = (ctl.azimuth or math.rad(-45)) - turn.X
+			ctl.azimuth = if ctl.azimuth ~= 0 then math.sign(ctl.azimuth) * (math.abs(ctl.azimuth) % (2 * math.pi)) else 0
+			ctl.elevation = math.clamp((ctl.elevation or math.rad(35)) + turn.Y, math.rad(35), math.rad(35))
+			local offset = ctl.zoom * (CFrame.fromEulerAnglesYXZ(-ctl.elevation, ctl.azimuth, 0) * Vector3.new(0, 0, 1))
+			return CFrame.lookAt(at + offset, at), CFrame.new(at)
+		end
+		local update = { classic = classic, legacy = legacy, orbital = orbital }
 		world:GetService("RunService"):BindToRenderStep("cameraRenderUpdate", Enum.RenderPriority.Camera.Value, function(dt)
 			local cam = world:GetService("Workspace").CurrentCamera
 			local p = player()
 			if not cam or not p then
 				return
 			end
+			state.now = (state.now or 0) + dt
 			updateLock(p)
 			if cam.CameraType == Enum.CameraType.Scriptable then
 				setInput(false)
@@ -1269,56 +1481,30 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			setInput(true)
 			if not spring.x then
 				spring.x = math.clamp(12.5, 0.5, math.max(0.5, p.CameraMaxZoomDistance))
+				spring.goal = spring.x
 			end
-			-- The zoom limits and CameraMode clamp the distance again when they change.
+			local ctl, mode = controllerFor(cam, p)
+			ctl.follow = mode == Enum.ComputerCameraMovementMode.Follow
+			-- A controller clamps its distance again when it starts and when the zoom
+			-- limits or CameraMode change.
 			local limits = `{p.CameraMinZoomDistance} {p.CameraMaxZoomDistance} {p.CameraMode}`
-			if limits ~= state.limits then
-				state.limits = limits
-				setDistance(state.zoom or 12.5)
+			if state.ctl ~= ctl or limits ~= ctl.limits then
+				state.ctl, ctl.limits = ctl, limits
+				ctl.zoom = ctl.zoom or math.clamp(12.5, p.CameraMinZoomDistance, p.CameraMaxZoomDistance)
+				setDistance(ctl.zoom)
 			end
 			updateMouse()
-			if cam.CameraType ~= Enum.CameraType.Custom then
-				state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
-				return
-			end
-			local look = cam.CFrame.LookVector
-			if c.resetCamera then
-				c.resetCamera = false
-				local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-				local root = humanoid and humanoid.RootPart
-				look = if root then (root.CFrame * INITIAL).LookVector else INITIAL.LookVector
-			end
-			local turn = rotation(dt)
-			stepZoom()
+			local cf, focus = update[ctl.kind](dt, cam, p, ctl, rotation(dt))
 			state.movement, state.wheel, state.pan, state.pinch = Vector2.zero, 0, Vector2.zero, 0
-			local at = subjectPosition(cam.CameraSubject)
-			if not at then
-				return
-			end
-			state.last = at
-			look = turned(look, turn)
-			-- A locked mouse puts the camera over the shoulder, 1.75 studs to the right
-			-- plus the Humanoid's CameraOffset, turned with the camera.
-			if state.mouseLocked and not state.firstPerson then
-				local frame = CFrame.lookAlong(Vector3.zero, look)
-				local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-				local offset = Vector3.new(1.75, 0, 0) + (if humanoid then humanoid.CameraOffset else Vector3.zero)
-				local shift = offset.X * frame.RightVector + offset.Y * frame.UpVector + offset.Z * frame.LookVector
-				if shift == shift then
-					at += shift
-				end
-			end
-			spring.goal = state.zoom
-			local mode = p.DevCameraOcclusionMode
-			if mode ~= state.occlusion then
+			local occlusion = p.DevCameraOcclusionMode
+			if occlusion ~= state.occlusion then
 				if state.occlusion == Enum.DevCameraOcclusionMode.Invisicam then
 					unfade()
 				end
-				state.occlusion, state.lastFocus = mode, nil
+				state.occlusion, state.lastFocus = occlusion, nil
 			end
-			local cf = CFrame.lookAlong(at - look * state.zoom, look)
-			if mode == Enum.DevCameraOcclusionMode.Zoom then
-				local rotated = CFrame.lookAlong(at, look)
+			if occlusion == Enum.DevCameraOcclusionMode.Zoom then
+				local rotated = CFrame.lookAlong(focus.Position, cf.LookVector)
 				local motion = motionOf(dt, rotated)
 				local popped = math.huge
 				if spring.goal > 1 then
@@ -1329,10 +1515,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					popped = popper(cam, rotated * CFrame.new(0, 0, 0.5), most - 0.5, motion) + 0.5
 				end
 				cf = rotated * CFrame.new(0, 0, ease(dt, math.min(p.CameraMaxZoomDistance, popped)))
-			elseif mode == Enum.DevCameraOcclusionMode.Invisicam and p.Character then
+			elseif occlusion == Enum.DevCameraOcclusionMode.Invisicam and p.Character then
 				fade(cam, p.Character)
 			end
-			cam.Focus = CFrame.new(at)
+			cam.Focus = focus
 			cam.CFrame = cf
 		end)
 	end
