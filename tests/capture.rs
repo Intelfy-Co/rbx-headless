@@ -5,6 +5,8 @@ const MOVE: &str = r#"
 local p=Instance.new("Part")
 p.Name="Parcel"
 p.Color=Color3.fromRGB(240,60,20)
+-- Anchored, so only the script moves it.
+p.Anchored=true
 p.Parent=workspace
 task.wait(0.2)
 p.CFrame=CFrame.new(2,0,0)

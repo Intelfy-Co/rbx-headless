@@ -3472,7 +3472,8 @@ return function(host, env, world, heartbeat, signal)
 	-- add no mass unless every part is massless. Parts inside a model with a Humanoid
 	-- move with the character, which is a kinematic capsule: it pushes bodies, and
 	-- bodies block it but never push it. Nothing runs until a loose assembly appears.
-	do
+	-- Run as a function of its own, for the registers its locals need.
+	(function()
 		local D = host.dynamics
 		local engaged, topology = false, true
 		local bodies, bodyOf, byKey = {}, {}, {}
@@ -4038,15 +4039,36 @@ return function(host, env, world, heartbeat, signal)
 			CustomPhysicalProperties = true,
 			Massless = true,
 		}
+		-- Until a loose assembly appears, regrouping waits for the end of the current
+		-- moment instead of a frame, so a world without one never holds the clock.
+		local checking = false
+		local function regroup()
+			topology = true
+			if engaged then
+				wake()
+			elseif not checking then
+				checking = true
+				env.task.defer(function()
+					checking = false
+					if topology and not engaged then
+						rebuild()
+					end
+					if engaged then
+						wake()
+					end
+				end)
+			end
+		end
 		host.watchChanges(function(o, key)
 			if KINDS[o.ClassName] or MOVERS[o.ClassName] or o.ClassName == "Attachment" then
 				rejoining = true
-				wake()
+				if engaged then
+					wake()
+				end
 			end
 			if REGROUP[key] then
 				if regroups(o, key) then
-					topology = true
-					wake()
+					regroup()
 				end
 			elseif RESHAPE[key] and bodyOf[o] then
 				dirty[bodyOf[o]] = true
@@ -4213,8 +4235,14 @@ return function(host, env, world, heartbeat, signal)
 				idle()
 			end
 		end
-		wake()
-	end
+		-- A place that starts with a loose part steps from the first frame.
+		for _, p in world:GetDescendants() do
+			if isPart(p) and p.ClassName ~= "Terrain" and not p.Anchored then
+				wake()
+				break
+			end
+		end
+	end)()
 	-- MoveTo sets WalkToPoint and WalkToPart; with a part, WalkToPoint is in the
 	-- part's space and the goal moves with the part. A script that sets either ends
 	-- the walk, without firing MoveToFinished, which Roblox does not document.
