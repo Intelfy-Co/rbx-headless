@@ -2004,6 +2004,73 @@ fn subscriptions_bundles_and_price_levels_come_from_fixtures() {
 }
 
 #[test]
+fn free_assets_mesh_parts_asset_loads_and_audio_search_use_fixtures() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local InsertService, AssetService = game:GetService("InsertService"), game:GetService("AssetService")
+        headless.freeModels = {}
+        for i = 1, 30 do
+            table.insert(headless.freeModels, { Name = "Tree " .. i, AssetId = i, AssetVersionId = 100 + i, CreatorName = "Roblox" })
+        end
+        table.insert(headless.freeModels, { Name = "Rock", AssetId = 99 })
+        local first = InsertService:GetFreeModelsAsync("TREE", 0)
+        assert(#first == 1 and first[1].CurrentStartIndex == 1 and first[1].TotalCount == 21 and #first[1].Results == 21)
+        local second = InsertService:GetFreeModelsAsync("tree", 1)[1]
+        assert(second.CurrentStartIndex == 22 and #second.Results == 9 and second.Results[1].AssetVersionId == 122)
+        assert(#InsertService:GetFreeModelsAsync("", 0)[1].Results == 21 and #InsertService:GetFreeDecalsAsync("", 0)[1].Results == 0)
+        assert(not pcall(InsertService.GetFreeModelsAsync, InsertService, 5, 0))
+
+        headless.meshes = { [42] = { MeshSize = Vector3.new(2, 3, 4) } }
+        local mesh = InsertService:CreateMeshPartAsync("rbxassetid://42", Enum.CollisionFidelity.Box, Enum.RenderFidelity.Precise)
+        assert(mesh.MeshId == "rbxassetid://42" and mesh.MeshSize == Vector3.new(2, 3, 4) and mesh.Size == mesh.MeshSize)
+        assert(mesh.CollisionFidelity == Enum.CollisionFidelity.Box and mesh.RenderFidelity == Enum.RenderFidelity.Precise)
+        local other = AssetService:CreateMeshPartAsync(Content.fromAssetId(42), { FluidFidelity = Enum.FluidFidelity.UseCollisionGeometry })
+        assert(other.FluidFidelity == Enum.FluidFidelity.UseCollisionGeometry and other.CollisionFidelity == Enum.CollisionFidelity.Default)
+        assert(not pcall(InsertService.CreateMeshPartAsync, InsertService, "rbxassetid://7"))
+        assert(headless.missingAssets["rbxassetid://7"])
+        local blank = Instance.new("MeshPart")
+        assert(blank.MeshSize == Vector3.zero and blank.FluidFidelity == Enum.FluidFidelity.Automatic)
+        blank:ApplyMesh(mesh)
+        assert(blank.MeshId == mesh.MeshId and blank.MeshSize == mesh.MeshSize and blank.CollisionFidelity == Enum.CollisionFidelity.Box)
+        assert(not pcall(blank.ApplyMesh, blank, Instance.new("Part")))
+
+        local crate = Instance.new("Model")
+        Instance.new("Part", crate).Name = "Crate"
+        headless.assets = { [5] = crate }
+        local loaded = AssetService:LoadAssetAsync(5)
+        assert(loaded ~= crate and loaded.Sandboxed and loaded:FindFirstChild("Crate"))
+        assert(not loaded.Capabilities:Contains(Enum.SecurityCapability.RunServerScript))
+        assert(not pcall(AssetService.LoadAssetAsync, AssetService, 6))
+
+        headless.audio = {
+            [10] = { Title = "Happy Day", Artist = "A", Album = "Sun", Duration = 120, Tags = { "upbeat" } },
+            [11] = { Title = "Door", Artist = "B", Duration = 2, AudioType = "SoundEffect" },
+            [12] = { Title = "Calm", Artist = "A", Duration = 300 },
+        }
+        local params = Instance.new("AudioSearchParams")
+        assert(params.SearchKeyword == "" and params.AudioSubType == Enum.AudioSubType.Music and params.MaxPageSize == 0)
+        params.SearchKeyword = "UPBEAT"
+        local found = AssetService:SearchAudioAsync(params):GetCurrentPage()
+        assert(#found == 1 and found[1].Id == 10 and found[1].Album == "Sun" and found[1].Description == nil)
+        params.SearchKeyword, params.Artist, params.MaxDuration = "", "A", 200
+        found = AssetService:SearchAudioAsync(params):GetCurrentPage()
+        assert(#found == 1 and found[1].Title == "Happy Day")
+        params.Artist, params.MaxDuration, params.AudioSubType = "", 0, Enum.AudioSubType.SoundEffect
+        assert(AssetService:SearchAudioAsync(params):GetCurrentPage()[1].Title == "Door")
+        params.AudioSubType, params.MaxPageSize = Enum.AudioSubType.Music, 1
+        local pages = AssetService:SearchAudioAsync(params)
+        assert(#pages:GetCurrentPage() == 1 and not pages.IsFinished)
+        assert(not pcall(function() params.MaxDuration = "long" end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn place_bundle_audio_package_and_asset_version_lookups() {
     run(
         &[

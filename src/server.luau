@@ -350,6 +350,7 @@ host.watchChanges(host.styles(host, shared, host.isDestroyed))
 host.csg(host, shared)
 host.webstreams(host, shared)
 host.virtualinput(host, shared)
+host.assets(host, shared)
 shared.tick = function()
 	return epoch + clock()
 end
