@@ -5017,6 +5017,7 @@ return function(host, env, world, heartbeat, signal)
 				v.Value = scale(key)
 			end
 		end
+		host.scaleBody = scaleBody
 		local function dress(h, desc, reset)
 			local model = h.Parent
 			if not model then
@@ -6707,7 +6708,7 @@ return function(host, env, world, heartbeat, signal)
 		player = host.original(player) or player
 		return appeared[player] ~= nil and appeared[player] == player.Character
 	end)
-	local function load(player, description)
+	local function load(player, description, rig)
 		appeared[player] = nil
 		local old = player.Character
 		if old then
@@ -6732,7 +6733,7 @@ return function(host, env, world, heartbeat, signal)
 		-- The game's avatar type picks the rig: headless.avatarType, or else
 		-- StarterPlayer's GameSettingsAvatar, with PlayerChoice taking the
 		-- appearance's avatar.
-		local choice = headless.avatarType
+		local choice = rig or headless.avatarType
 		if typeof(choice) ~= "EnumItem" or choice.EnumType ~= Enum.GameAvatarType then
 			local ok, setting = pcall(function()
 				return game:GetService("StarterPlayer").GameSettingsAvatar
@@ -6805,7 +6806,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		checkRules(rules, 2)
 		env.task.wait()
-		load(player)
+		load(player, nil, host.avatarRulesRig(rules))
 		host.loadedWithRules(player, rules)
 	end)
 	-- Rules reach a spawned character unless it loads no appearance or the game has

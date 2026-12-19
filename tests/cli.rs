@@ -9366,6 +9366,66 @@ fn avatar_accessory_and_clothing_rules_override_strip_and_limit() {
 }
 
 #[test]
+fn avatar_body_rules_clamp_scales_fit_heights_and_pick_rigs() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game:GetService("Players"):GetPlayers()[1]
+        headless.avatars = { [p.UserId] = { HeightScale = 1.3, WidthScale = 0.5, HeadScale = 1.2, DepthScale = 1.1 } }
+        p:LoadCharacterAsync()
+        local c = p.Character
+        local h = c.Humanoid
+        local function height()
+            local lo, hi = math.huge, -math.huge
+            for _, part in c:GetChildren() do
+                if part:IsA("BasePart") then
+                    lo = math.min(lo, part.Position.Y - part.Size.Y / 2)
+                    hi = math.max(hi, part.Position.Y + part.Size.Y / 2)
+                end
+            end
+            return hi - lo
+        end
+        local tall = height()
+        -- PlayerChoice leaves the scales; CustomBuild clamps each into its range.
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = {} } })
+        assert(math.abs(height() - tall) < 1e-4 and math.abs(h.BodyHeightScale.Value - 1.3) < 1e-6)
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { BuildMode = "CustomBuild" } } })
+        assert(math.abs(h.BodyHeightScale.Value - 1.05) < 1e-6 and math.abs(h.BodyWidthScale.Value - 0.7) < 1e-6)
+        assert(math.abs(h.HeadScale.Value - 1) < 1e-6 and math.abs(h.BodyDepthScale.Value - 1.1) < 1e-6)
+        assert(height() < tall - 0.5, height())
+        -- CustomScale fits the body to CustomWorldHeight, 5.5 studs by default.
+        h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { ScaleMode = "CustomScale" } } })
+        assert(math.abs(height() - 5.5) < 1e-3, height())
+        local rules = Instance.new("AvatarRules")
+        local bodyRules = Instance.new("AvatarBodyRules")
+        bodyRules.ScaleMode, bodyRules.CustomWorldHeight, bodyRules.Parent = Enum.AvatarSettingsScaleMode.CustomScale, NumberRange.new(6, 8), rules
+        rules.Parent = workspace
+        h:ApplyAvatarRulesAsync(rules)
+        assert(math.abs(height() - 6) < 1e-3, height())
+        bodyRules.CustomWorldHeight = NumberRange.new(4, 7)
+        h:ApplyAvatarRulesAsync(rules)
+        assert(math.abs(height() - 6) < 1e-3, "a height within the range stays")
+        -- Loading with rules picks the rig from AvatarType, or the game's without body rules.
+        p:LoadCharacterWithAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { AvatarType = "R6" } } })
+        assert(p.Character.Humanoid.RigType == Enum.HumanoidRigType.R6)
+        p:LoadCharacterWithAvatarRulesAsync({ AvatarRules = { AvatarCollisionRules = {} } })
+        assert(p.Character.Humanoid.RigType == Enum.HumanoidRigType.R15)
+        -- Applying rules never changes the rig, and an R6 rig ignores the scale rules.
+        local r6 = p.Character
+        p:LoadCharacterWithAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { AvatarType = Enum.GameAvatarType.R6 } } })
+        r6 = p.Character
+        local before = r6.Head.Size
+        r6.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { AvatarType = "R15", ScaleMode = "CustomScale", CustomWorldHeight = NumberRange.new(9, 9) } } })
+        assert(r6.Humanoid.RigType == Enum.HumanoidRigType.R6 and r6.Head.Size == before)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
     run(
         &[

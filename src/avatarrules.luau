@@ -301,6 +301,51 @@ return function(host)
 		end
 	end
 
+	-- Body rules on an R15 rig: CustomBuild clamps each body scale into its range, then
+	-- CustomScale scales the character to fit CustomWorldHeight, its body box's height
+	-- in studs. Depth has no range. Body part overrides need body part assets, which
+	-- are not loaded, so they change nothing.
+	local BUILD = {
+		HeightScale = { "BodyHeightScale", "CustomBuildHeight" },
+		WidthScale = { "BodyWidthScale", "CustomBuildWidth" },
+		DepthScale = { "BodyDepthScale" },
+		HeadScale = { "HeadScale", "CustomBuildHead" },
+		BodyTypeScale = { "BodyTypeScale", "CustomBuildBodyType" },
+		ProportionScale = { "BodyProportionScale", "CustomBuildProportions" },
+	}
+	local function body(character, h, root, rules)
+		if rules.BuildMode == Enum.AvatarSettingsBuildMode.CustomBuild then
+			local want, change = {}, false
+			for key, names in BUILD do
+				local v = h:FindFirstChild(names[1])
+				local now = if v and v:IsA("NumberValue") then v.Value else 1
+				local range = names[2] and rules[names[2]]
+				want[key] = if range then math.clamp(now, range.Min, range.Max) else now
+				change = change or want[key] ~= now
+			end
+			if change then
+				host.scaleBody(h, want)
+			end
+		end
+		if rules.ScaleMode == Enum.AvatarSettingsScaleMode.CustomScale then
+			local lo, hi = bodyBox(character, root)
+			local height = hi.Y - lo.Y
+			local range = rules.CustomWorldHeight
+			local fit = math.clamp(height, range.Min, range.Max)
+			if height > 0 and math.abs(fit - height) > 1e-6 then
+				character:ScaleTo(character:GetScale() * fit / height)
+			end
+		end
+	end
+	-- The rig a character loads with under rules: their AvatarBodyRules' AvatarType,
+	-- or nil for the game's avatar type when they have none.
+	function host.avatarRulesRig(rules)
+		local has = if typeof(rules) == "Instance"
+			then rules:FindFirstChildOfClass("AvatarBodyRules") ~= nil
+			else type(rules.AvatarRules.AvatarBodyRules) == "table"
+		return if has then categories(rules).AvatarBodyRules.AvatarType else nil
+	end
+
 	-- Applies rules, or the defaults for nil, to a Humanoid's character.
 	function host.applyAvatarRules(h, rules)
 		local character = h.Parent
@@ -314,6 +359,7 @@ return function(host)
 		if h.RigType ~= Enum.HumanoidRigType.R15 then
 			return
 		end
+		body(character, h, root, cats.AvatarBodyRules)
 		local accessories = cats.AvatarAccessoryRules
 		override(character, h, RIGID, accessories)
 		override(character, h, LAYERED, clothing)
