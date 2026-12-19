@@ -2668,7 +2668,10 @@ return function(host, env, world, heartbeat, signal)
 	-- document; here a kind always outranks a larger part. A part outside a WorldRoot
 	-- is an assembly of its own.
 	local assembly = (function()
-		local stamp, cache = 0, {}
+		-- Cached per WorldRoot. A change bumps the stamp of the WorldRoot it is in, so
+		-- clients' copies do not invalidate the server's, and a move of parts or joints
+		-- bumps every one.
+		local stamp, stamps, cache = 0, {}, {}
 		local KEYS = {
 			Parent = true,
 			Anchored = true,
@@ -2684,9 +2687,26 @@ return function(host, env, world, heartbeat, signal)
 			Attachment1 = true,
 			Health = true,
 		}
-		host.watchChanges(function(_, key)
-			if KEYS[key] then
-				stamp += 1
+		host.watchChanges(function(o, key)
+			if not KEYS[key] then
+				return
+			elseif key == "Parent" then
+				if
+					isPart(o)
+					or o:IsA("JointInstance")
+					or o:IsA("Constraint")
+					or o.ClassName == "WeldConstraint"
+					or o.ClassName == "Humanoid"
+					or o:IsA("Attachment")
+					or o:FindFirstChildWhichIsA("BasePart", true)
+				then
+					stamp += 1
+				end
+				return
+			end
+			local r = o:FindFirstAncestorWhichIsA("WorldRoot")
+			if r then
+				stamps[r] = (stamps[r] or 0) + 1
 			end
 		end)
 		local function kind(p)
@@ -2771,8 +2791,9 @@ return function(host, env, world, heartbeat, signal)
 		return function(p)
 			local root = rootOf(p)
 			local entry = root and cache[root]
-			if root and not (entry and entry.stamp == stamp) then
-				entry = { stamp = stamp, of = group(root) }
+			local mine = root and stamps[root] or 0
+			if root and not (entry and entry.stamp == stamp and entry.own == mine) then
+				entry = { stamp = stamp, own = mine, of = group(root) }
 				cache[root] = entry
 			end
 			local g = entry and entry.of[p]
