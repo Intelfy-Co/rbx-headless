@@ -175,6 +175,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 133. [x] **Sound playback regions.** (#35) `PlaybackRegion`, `LoopRegion` and their enabled flags change a sound's time, length and loops.
 134. [x] **Thread-safety checks.** (#35) Methods marked unsafe refuse calls in a desynchronized phase, and simulation access checks apply to code bound to simulation steps.
 135. [ ] **CSG geometry and explosion craters.** Unions and negations keep their geometry for queries and collisions, and explosions carve terrain.
+136. [ ] **No-collision constraints.** NoCollisionConstraint keeps its two parts from colliding in the dynamics world and in collision summaries. Vehicles and ragdolls create them at startup.
+137. [ ] **Cylindrical and universal constraints.** CylindricalConstraint slides and turns with its limits, motors and servos, and UniversalConstraint keeps two axes perpendicular within its cone. Vehicle suspensions and drive shafts use them.
+138. [ ] **Plane and torsion spring constraints, and line forces.** PlaneConstraint, TorsionSpringConstraint with its limit cone, and LineForce with its inverse square law and reaction force.
+139. [ ] **Streaming integrity and bandwidth.** StreamingIntegrityMode pauses a client's gameplay while the area around its character has not streamed in, with a bandwidth limit that makes streaming take time.
+140. [ ] **Animation poses.** Animation fixtures' keyframes set Motor6D `Transform` and move the limbs, so hitboxes and raycasts follow animations.
+141. [ ] **Body part and animation assets.** HumanoidDescription body parts and animation IDs load meshes and animations from asset fixtures onto characters.
+142. [ ] **Path instances.** `PathfindingService:CreatePath` returns a Path instance, with `Destroy`, `IsA` and the Instance members, instead of a table.
+143. [ ] **Other servers.** A fixture of other servers for MessagingService and memory stores, with delivery delays and update conflicts.
+144. [ ] **Default data store limits.** Roblox's per-request-type budgets apply by default, as in a live server, with a setting to turn them off for tests that do not need them.
+145. [ ] **Concurrent parallel phases.** Actors' desynchronized code runs on worker threads, as Roblox runs it, while results stay deterministic.
 
 ## Keeping it current
 
