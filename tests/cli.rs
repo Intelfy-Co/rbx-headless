@@ -2899,6 +2899,70 @@ fn the_default_camera_follows_the_local_character() {
 }
 
 #[test]
+fn owning_clients_move_their_characters() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(400, 1, 400), Vector3.new(0, -0.5, 0)
+        floor.Parent = workspace
+        local p1, p2 = game.Players.Player1, game.Players.Player2
+        p1:LoadCharacter() p2:LoadCharacter()
+        p1.Character:PivotTo(CFrame.new(0, 3, 0)) p2.Character:PivotTo(CFrame.new(40, 3, 0))
+        task.wait(0.5)
+        local r1, r2 = p1.Character.HumanoidRootPart, p2.Character.HumanoidRootPart
+        local start = r1.Position
+        -- The owning client walks its character, relative to its own camera.
+        headless.client(p1, [[
+            local cam = workspace.CurrentCamera
+            cam.CameraType = Enum.CameraType.Scriptable
+            cam.CFrame = CFrame.lookAt(Vector3.new(0, 5, 0), Vector3.new(10, 5, 0))
+            game.Players.LocalPlayer.Character.Humanoid:Move(Vector3.new(0, 0, -1), true)
+        ]])
+        task.wait(1)
+        assert(r1.Position.X - start.X > 10 and math.abs(r1.Position.Z - start.Z) < 0.5, tostring(r1.Position))
+        assert(headless.client(p1, [[
+            local h = game.Players.LocalPlayer.Character.Humanoid
+            return h.MoveDirection.X > 0.99 and h:GetState() == Enum.HumanoidStateType.Running
+        ]]))
+        headless.client(p1, [[game.Players.LocalPlayer:Move(Vector3.zero)]])
+        task.wait(0.5)
+        local stopped = r1.Position
+        task.wait(0.2)
+        assert((r1.Position - stopped).Magnitude < 0.05, tostring(r1.Position))
+        -- MoveTo walks it to a point, and Jump jumps.
+        local finished
+        p1.Character.Humanoid.MoveToFinished:Connect(function(reached) finished = reached end)
+        headless.client(p1, [[game.Players.LocalPlayer.Character.Humanoid:MoveTo(Vector3.new(0, 3, 10))]])
+        task.wait(2)
+        assert(finished == true and math.abs(r1.Position.Z - 10) < 1 and math.abs(r1.Position.X) < 1, tostring(r1.Position))
+        local ground = r1.Position.Y
+        headless.client(p1, [[game.Players.LocalPlayer.Character.Humanoid.Jump = true]])
+        task.wait(0.2)
+        assert(r1.Position.Y > ground + 2, tostring(r1.Position))
+        assert(headless.client(p1, [[return game.Players.LocalPlayer.Character.Humanoid:GetState() ~= Enum.HumanoidStateType.Running]]))
+        task.wait(1)
+        -- A client cannot move another player's character.
+        local at = r2.Position
+        headless.client(p1, [[
+            local h = game.Players.Player2.Character.Humanoid
+            h:Move(Vector3.new(1, 0, 0))
+            h:MoveTo(Vector3.new(60, 3, 0))
+            h.Jump = true
+        ]])
+        task.wait(0.5)
+        assert((r2.Position - at).Magnitude < 0.05, tostring(r2.Position))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn camera_state_and_age_check_prompts() {
     run(
         &[

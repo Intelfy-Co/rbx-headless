@@ -3001,6 +3001,31 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return nil
 	end
+	-- Clients simulate their own characters: on a client, Move, MoveTo, Jump and
+	-- ChangeState move the server's copy of a character the client owns, which the
+	-- character controller steps, and do nothing to other characters.
+	;(function()
+		function host.drives(h)
+			local original = host.original and host.original(h)
+			if not original then
+				return h
+			end
+			local root = h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
+			return if root and isPart(root) and simulated(root) then original else nil
+		end
+		local afterJump = after.Jump
+		after.Jump = function(h, v, ...)
+			if afterJump then
+				afterJump(h, v, ...)
+			end
+			if v == true and h.ClassName == "Humanoid" and host.original and host.original(h) then
+				local target = host.drives(h)
+				if target and target ~= h then
+					target.Jump = true
+				end
+			end
+		end
+	end)()
 	-- Velocity changes by impulse over the estimated assembly mass. Angular impulses use the
 	-- root part's box inertia. Characters move with the change; loose parts only keep it.
 	local function impulse(p, linear, angular, at)
@@ -5319,6 +5344,13 @@ return function(host, env, world, heartbeat, signal)
 		if part ~= nil and not (typeof(part) == "Instance" and part:IsA("BasePart")) then
 			part = nil
 		end
+		local driven = host.drives(h)
+		if driven ~= h then
+			if driven then
+				driven:MoveTo(target, part and host.original(part))
+			end
+			return
+		end
 		local r = rig(h)
 		r.assigning = true
 		h.WalkToPart = part
@@ -5350,13 +5382,17 @@ return function(host, env, world, heartbeat, signal)
 		if typeof(dir) ~= "Vector3" then
 			error(`Unable to cast {typeof(dir)} to Vector3`, 3)
 		end
-		local r = rig(h)
 		local ws = h:FindFirstAncestorOfClass("Workspace")
 		local camera = ws and ws.CurrentCamera
 		if relativeToCamera == true and camera then
 			local _, yaw = camera.CFrame:ToEulerAnglesYXZ()
 			dir = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(dir)
 		end
+		h = host.drives(h)
+		if not h then
+			return
+		end
+		local r = rig(h)
 		dir *= flat
 		r.goal = nil
 		r.dir = if dir.Magnitude > 1 then dir.Unit else dir
@@ -5655,7 +5691,12 @@ return function(host, env, world, heartbeat, signal)
 		local limb = part:IsA("BasePart") and LIMBS[part.Name]
 		return if limb then Enum.Limb[limb] else Enum.Limb.Unknown
 	end)
+	-- A client's copy of a humanoid is in the state of the server's.
 	method("Humanoid", "GetState", function(h)
+		local original = not rigs[h] and host.original and host.original(h)
+		if original and not removed[original] then
+			return original:GetState()
+		end
 		return rig(h).state
 	end)
 	-- StrafingNoPhysics is unused: Roblox reverts it to RunningNoPhysics, so
@@ -5664,13 +5705,14 @@ return function(host, env, world, heartbeat, signal)
 		if s == Enum.HumanoidStateType.StrafingNoPhysics then
 			s = Enum.HumanoidStateType.RunningNoPhysics
 		end
-		if not enabled(h, s) then
+		local target = enabled(h, s) and host.drives(h)
+		if not target then
 			return
-		elseif s == Enum.HumanoidStateType.Dead and rigs[h] then
+		elseif s == Enum.HumanoidStateType.Dead and rigs[target] then
 			-- Changing to Dead kills the humanoid.
-			h.Health = 0
+			target.Health = 0
 		end
-		state(h, s)
+		state(target, s)
 	end)
 	method("Humanoid", "SetStateEnabled", function(h, s, on)
 		assert(typeof(s) == "EnumItem" and s.EnumType == Enum.HumanoidStateType, "Expected a HumanoidStateType")
