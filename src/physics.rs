@@ -328,7 +328,22 @@ impl World {
         }
         best
     }
-    fn step(&self, mut p: V, mut v: V, dt: f32, scale: f32) -> (V, V, u32) {
+    // `walkable` is the cosine of the steepest slope the character stands on and
+    // walks up. On such a surface it keeps its horizontal velocity, rising or
+    // falling with the slope, and gravity does not slide it; a steeper one
+    // deflects it, so it slides off.
+    // The cosine of the steepest face that can be ground, about 78 degrees, so a
+    // wall tilted a few degrees off vertical stays a wall.
+    const STEEPEST: f32 = 0.2;
+    // Whether a contact at `at` with normal `n` lies on one of the part's faces,
+    // where a ray back along the normal meets the surface square on.
+    fn on_face(&self, id: u32, at: V, n: V) -> bool {
+        let b = &self.parts[&id];
+        b.shape
+            .cast_ray_and_get_normal(&b.pose, &Ray::new(at + n * 0.05, -n), 0.1, true)
+            .is_some_and(|hit| hit.normal.dot(n) > 0.995)
+    }
+    fn step(&self, mut p: V, mut v: V, dt: f32, scale: f32, walkable: f32) -> (V, V, u32) {
         let r = 1.05 * scale;
         let half = 2.65 * scale;
         // The root is approximately three studs above the character's feet.
@@ -346,16 +361,26 @@ impl World {
                 break;
             };
             // Try stepping onto a low ledge only from a supported stance.
-            if n.y < 0.5 && v.y <= 0. && v.y > -12. && (d.x * d.x + d.z * d.z) > 0.00001 {
+            // A slope counts only where the capsule rests on a part's face; at an
+            // edge or corner the contact normal tilts between faces, so it keeps
+            // the old ground test and slides over the edge.
+            let face = n.y > 0. && self.on_face(id, p + d * t - V::Y * (half - r) - n * r, n);
+            let floor_like = face && n.y >= walkable.max(Self::STEEPEST);
+            if n.y < 0.5
+                && !floor_like
+                && v.y <= 0.
+                && v.y > -12.
+                && (d.x * d.x + d.z * d.z) > 0.00001
+            {
                 let up = V::Y * 1.45 * scale;
                 let flat = d.with_y(0.);
                 if self
                     .motion(p, -V::Y * 0.12, r, half)
-                    .is_some_and(|(_, n, _)| n.y > 0.65)
+                    .is_some_and(|(_, n, _)| n.y >= walkable)
                     && self.motion(p, up, r, half).is_none()
                     && self.motion(p + up, flat, r, half).is_none()
                     && let Some((f, support, part)) = self.motion(p + up + flat, -up, r, half)
-                    && support.y > 0.65
+                    && support.y >= walkable
                 {
                     p += flat + up * (1. - f) + V::Y * 0.003;
                     floor = part;
@@ -363,12 +388,20 @@ impl World {
                     break;
                 }
             }
-            p += d * t + n * 0.003;
             left *= 1. - t;
-            if n.y > 0.65 {
+            if floor_like {
+                // Rise off the surface rather than step back along its normal, and
+                // keep the horizontal velocity, rising or falling with the slope.
+                p += d * t + V::Y * (0.003 / n.y);
                 floor = id;
+                v.y = -(n.x * v.x + n.z * v.z) / n.y;
+            } else {
+                p += d * t + n * 0.003;
+                if !face && n.y > 0.65 {
+                    floor = id;
+                }
+                v -= n * v.dot(n).min(0.);
             }
-            v -= n * v.dot(n).min(0.);
         }
         (p - offset, v, floor)
     }
@@ -488,8 +521,16 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "step",
         lua.create_function(
-            move |_, (p, v, dt, scale): (Ref<Vector3>, Ref<Vector3>, f32, f32)| {
-                let (p, v, id) = scene.borrow().step(vec(&p), vec(&v), dt, scale);
+            move |_,
+                  (p, v, dt, scale, walkable): (
+                Ref<Vector3>,
+                Ref<Vector3>,
+                f32,
+                f32,
+                Option<f32>,
+            )| {
+                let walkable = walkable.unwrap_or(0.65);
+                let (p, v, id) = scene.borrow().step(vec(&p), vec(&v), dt, scale, walkable);
                 Ok((lua_vec(p), lua_vec(v), id))
             },
         )?,
