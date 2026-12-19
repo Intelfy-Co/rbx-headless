@@ -8692,12 +8692,14 @@ fn play_characters_get_default_animate_and_health_scripts() {
             end
         ]]) == "rbxassetid://656118852")
         headless.key(p, Enum.KeyCode.W, false)
-        -- A jump falls (the simulator's jumps go straight to Freefall), then idles on landing.
+        -- A jump plays jump, as the Jumping event fires, then fall, then idles on landing.
         task.wait(0.5)
         headless.key(p, Enum.KeyCode.Space, true)
         task.wait(0.1)
         headless.key(p, Enum.KeyCode.Space, false)
-        task.wait(0.15)
+        now = tracks()
+        assert(now["jump.JumpAnim"], "jump")
+        task.wait(0.35)
         now = tracks()
         assert(now["fall.FallAnim"], "fall")
         task.wait(2)
@@ -9331,7 +9333,7 @@ fn humanoid_events_and_velocity_reach_clients() {
             _G.log, _G.speed = {}, nil
             h.StateChanged:Connect(function(_, new) table.insert(_G.log, new.Name) end)
             h.Running:Connect(function(speed) _G.speed = speed end)
-            h.Jumping:Connect(function() table.insert(_G.log, "jump") end)
+            h.Jumping:Connect(function(on) table.insert(_G.log, "jumping:" .. tostring(on)) end)
             h.FreeFalling:Connect(function(on) table.insert(_G.log, "falling:" .. tostring(on)) end)
         ]]
         headless.client(a, listen)
@@ -9352,13 +9354,106 @@ fn humanoid_events_and_velocity_reach_clients() {
         task.wait(1.5)
         for _, p in { a, b } do
             local log = headless.client(p, "return table.concat(_G.log, ' ')")
-            assert(log == "jump Freefall falling:true Running falling:false", log)
+            assert(log == "Jumping jumping:true Freefall jumping:false falling:true Landed falling:false Running", log)
             assert(headless.client(p, "return _G.speed") < 0.1)
         end
         -- A state a script sets reaches the clients too.
         h:ChangeState(Enum.HumanoidStateType.Physics)
         task.wait()
         assert(headless.client(a, "return _G.log[#_G.log]") == "Physics")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn jumps_pass_through_jumping_and_landed_and_double_jumps_work() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(200, 2, 200), Vector3.new(0, -1, 0), workspace
+        local ledge = Instance.new("Part")
+        ledge.Anchored, ledge.Size, ledge.Position, ledge.Parent = true, Vector3.new(10, 4, 10), Vector3.new(40, 2, 0), workspace
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        task.wait(0.5)
+        local h, root = p.Character.Humanoid, p.Character.HumanoidRootPart
+        local states, jumping = {}, {}
+        h.StateChanged:Connect(function(_, s) table.insert(states, s.Name) end)
+        h.Jumping:Connect(function(on) table.insert(jumping, on) end)
+        -- A jump enters Jumping, then Freefall, and lands through Landed.
+        h.Jump = true
+        task.wait(1.5)
+        assert(table.concat(states, " ") == "Jumping Freefall Landed Running", table.concat(states, " "))
+        assert(#jumping == 2 and jumping[1] == true and jumping[2] == false)
+        -- Walking off a ledge falls and lands the same way.
+        root.CFrame = CFrame.new(40, 7, 0)
+        task.wait(0.5)
+        table.clear(states)
+        h:MoveTo(Vector3.new(55, 0, 0))
+        h.MoveToFinished:Wait()
+        assert(table.concat(states, " ") == "Freefall Landed Running", table.concat(states, " "))
+        -- Landed disabled, a landing goes straight to Running.
+        h:SetStateEnabled(Enum.HumanoidStateType.Landed, false)
+        table.clear(states)
+        h.Jump = true
+        task.wait(1.5)
+        assert(table.concat(states, " ") == "Jumping Freefall Running", table.concat(states, " "))
+        h:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
+        local function peak()
+            local start, best = root.Position.Y, root.Position.Y
+            for _ = 1, 90 do
+                task.wait()
+                best = math.max(best, root.Position.Y)
+            end
+            return best - start
+        end
+        h.Jump = true
+        local single = peak()
+        -- Roblox's Double Jump example for ChangeState, run on the client as written.
+        headless.client(p, [[
+            local UserInputService = game:GetService("UserInputService")
+            local character = workspace.Player1
+            local humanoid = character:WaitForChild("Humanoid")
+            local doubleJumpEnabled = false
+            humanoid.StateChanged:Connect(function(_oldState, newState)
+                if newState == Enum.HumanoidStateType.Jumping then
+                    if not doubleJumpEnabled then
+                        task.wait(0.2)
+                        if humanoid:GetState() == Enum.HumanoidStateType.Freefall then
+                            doubleJumpEnabled = true
+                        end
+                    end
+                elseif newState == Enum.HumanoidStateType.Landed then
+                    doubleJumpEnabled = false
+                end
+            end)
+            UserInputService.InputBegan:Connect(function(inputObject)
+                if inputObject.KeyCode == Enum.KeyCode.Space then
+                    if doubleJumpEnabled then
+                        if humanoid:GetState() ~= Enum.HumanoidStateType.Jumping then
+                            humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+                            task.spawn(function()
+                                doubleJumpEnabled = false
+                            end)
+                        end
+                    end
+                end
+            end)
+        ]])
+        h.Jump = true
+        task.delay(0.3, function()
+            headless.key(p, Enum.KeyCode.Space, true)
+            headless.key(p, Enum.KeyCode.Space, false)
+        end)
+        local double = peak()
+        assert(single > 5.5 and single < 6.5 and double > 1.8 * single, `{single} {double}`)
     "#,
         ],
         0,

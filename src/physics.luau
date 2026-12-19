@@ -3864,6 +3864,7 @@ return function(host, env, world, heartbeat, signal)
 	-- its parts move as loose assemblies, as a dead humanoid's do.
 	local S = Enum.HumanoidStateType
 	local ACTIVE = {
+		[S.Jumping] = "Jumping",
 		[S.Freefall] = "FreeFalling",
 		[S.FallingDown] = "FallingDown",
 		[S.GettingUp] = "GettingUp",
@@ -4199,7 +4200,7 @@ return function(host, env, world, heartbeat, signal)
 				hold = nil
 			end
 		end
-		if hold and h.Jump and enabled(h, S.Jumping) then
+		if hold and (h.Jump or r.leap) and enabled(h, S.Jumping) then
 			hold = nil
 		end
 		local q, speed, floor
@@ -4227,10 +4228,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local rise = if h.Jump then pace else 2
 			local y = v.Y + (rise - v.Y) * math.min(1, dt * 12)
+			local leapt = false
 			if y > 0 and not host.inWater(p + up * (y * dt)) then
 				if h.Jump and enabled(h, S.Jumping) then
 					y = takeoff()
-					host.humanoidEvent(h, "Jumping", true)
+					leapt = true
 				else
 					y = 0
 				end
@@ -4246,6 +4248,9 @@ return function(host, env, world, heartbeat, signal)
 			if not swimming or math.abs(moved - (r.swim or 0)) > 0.1 then
 				host.humanoidEvent(h, "Swimming", moved)
 				r.swim = moved
+			end
+			if leapt then
+				state(h, S.Jumping)
 			end
 		elseif hold then
 			r.ladder = hold
@@ -4278,15 +4283,15 @@ return function(host, env, world, heartbeat, signal)
 				lateral = zero
 			end
 			local y = v.Y
-			if
-				h.Jump
-				and not standing
-				and (climbing or r.floor ~= Enum.Material.Air)
-				and enabled(h, Enum.HumanoidStateType.Jumping)
-			then
+			-- ChangeState(Jumping) jumps even in the air, as Roblox's double jump
+			-- example relies on.
+			local jumped = not standing
+				and enabled(h, S.Jumping)
+				and (r.leap or (h.Jump and (climbing or r.floor ~= Enum.Material.Air)))
+			if jumped then
 				y = takeoff()
-				host.humanoidEvent(h, "Jumping", true)
 			end
+			r.leap = nil
 			h.Jump = false
 			ensureGrid(p, p + lateral * dt, 4 * scale)
 			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale, walkable, host.ownSolids(h, r))
@@ -4297,8 +4302,16 @@ return function(host, env, world, heartbeat, signal)
 			if floor ~= 0 and parts[floor] then
 				r.floorVelocity = parts[floor].AssemblyLinearVelocity
 			end
+			-- A jump enters Jumping for a frame, and reaching the ground from Freefall or
+			-- Jumping enters Landed for a frame, as the HumanoidStateType reference
+			-- documents both as brief. Roblox does not document how long they last.
 			if not standing then
-				state(h, if floor == 0 then Enum.HumanoidStateType.Freefall else Enum.HumanoidStateType.Running)
+				local now = if jumped
+					then S.Jumping
+					elseif floor == 0 then S.Freefall
+					elseif (r.state == S.Freefall or r.state == S.Jumping) and enabled(h, S.Landed) then S.Landed
+					else S.Running
+				state(h, now)
 			end
 		end
 		local speedXZ = (speed * flat).Magnitude
@@ -6018,6 +6031,8 @@ return function(host, env, world, heartbeat, signal)
 		elseif s == Enum.HumanoidStateType.Dead and rigs[target] then
 			-- Changing to Dead kills the humanoid.
 			target.Health = 0
+		elseif s == Enum.HumanoidStateType.Jumping and rigs[target] then
+			rigs[target].leap = true
 		elseif s == Enum.HumanoidStateType.Swimming then
 			-- Out of the water, Swimming becomes GettingUp, as Roblox documents.
 			local root = target.Parent and target.Parent:FindFirstChild("HumanoidRootPart")
