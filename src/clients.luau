@@ -174,6 +174,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		return unitOf(child) == true
 	end
 	local function hidden(c, child)
+		-- Cameras do not replicate: each client has its own.
+		if child.ClassName == "Camera" then
+			return true
+		end
 		if child.ClassName == "Script" then
 			return child.RunContext ~= Enum.RunContext.Client
 		end
@@ -313,8 +317,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			syncNode(c, child, clone, visited)
 		end
 	end
-	-- Each side counts its own DistributedGameTime, so it does not replicate.
-	local OWN = { DistributedGameTime = true }
+	-- Each side counts its own DistributedGameTime and has its own CurrentCamera, so
+	-- they do not replicate.
+	local OWN = { DistributedGameTime = true, CurrentCamera = true }
 	local function sync(c)
 		local visited = {}
 		for _, name in services do
@@ -354,6 +359,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						target[key] = player[key]
 					end
 				end
+			end
+			-- The engine points the camera at each new local character's Humanoid.
+			local humanoid = current and player == c.player and current:FindFirstChildOfClass("Humanoid")
+			if humanoid and c.watched ~= current then
+				c.watched = current
+				c.game:GetService("Workspace").CurrentCamera.CameraSubject = humanoid
+				c.resetCamera = true
 			end
 			if target and target.Character ~= current then
 				if target.Character then
@@ -421,6 +433,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if host.clientStarted then
 			host.clientStarted(p)
 		end
+		-- A client's camera starts Custom, for the camera scripts to move.
+		world:GetService("Workspace").CurrentCamera.CameraType = Enum.CameraType.Custom
 		sync(c)
 		host.streamClient(c)
 		world:GetService("Players").LocalPlayer = c.forward[p]
@@ -650,6 +664,82 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		startUnder(p:FindFirstChild("Backpack"), true)
 		startUnder(p.Character, true)
 	end
+	-- Roblox's default camera scripts, in the Classic camera's Custom mode without
+	-- input: bound at the Camera render priority, the camera follows CameraSubject
+	-- at the zoom distance, 12.5 studs clamped to the player's zoom limits (0.5 in
+	-- first person), keeping its heading and pitch within 80 degrees. After a spawn
+	-- it starts behind the character, 15 degrees down. There is no occlusion.
+	function host.followCamera(c)
+		local INITIAL, LIMIT = CFrame.fromOrientation(math.rad(-15), 0, 0), math.rad(80)
+		local state = {}
+		c.resetCamera = true
+		local function subjectPosition(subject)
+			if typeof(subject) ~= "Instance" then
+				return nil
+			elseif subject:IsA("Humanoid") then
+				local dead = subject:GetState() == Enum.HumanoidStateType.Dead
+				local part = subject.RootPart
+				if dead and subject.Parent and subject.Parent:IsA("Model") then
+					part = subject.Parent:FindFirstChild("Head") or part
+				end
+				if not part or not part:IsA("BasePart") then
+					return state.last
+				end
+				local height = Vector3.new(0, 1.5, 0)
+				if dead then
+					height = Vector3.zero
+				elseif subject.RigType == Enum.HumanoidRigType.R15 then
+					if not subject.AutomaticScalingEnabled then
+						height = Vector3.new(0, 2, 0)
+					elseif part == subject.RootPart then
+						height += Vector3.new(0, (part.Size.Y - 2) / 2, 0)
+					end
+				end
+				return part.Position + part.CFrame:VectorToWorldSpace(height + subject.CameraOffset)
+			elseif subject:IsA("VehicleSeat") then
+				return subject.Position + subject.CFrame:VectorToWorldSpace(Vector3.new(0, 5, 0))
+			elseif subject:IsA("BasePart") then
+				return subject.Position
+			elseif subject:IsA("Model") then
+				return if subject.PrimaryPart then subject.PrimaryPart.Position else subject:GetBoundingBox().Position
+			end
+			return state.last
+		end
+		c.game:GetService("RunService"):BindToRenderStep("cameraRenderUpdate", Enum.RenderPriority.Camera.Value, function()
+			local cam = c.game:GetService("Workspace").CurrentCamera
+			local player = c.forward[c.player]
+			if not cam or not player or cam.CameraType ~= Enum.CameraType.Custom then
+				return
+			end
+			local look = cam.CFrame.LookVector
+			if c.resetCamera then
+				c.resetCamera = false
+				local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+				local root = humanoid and humanoid.RootPart
+				look = if root then (root.CFrame * INITIAL).LookVector else INITIAL.LookVector
+			end
+			local at = subjectPosition(cam.CameraSubject)
+			if not at then
+				return
+			end
+			state.last = at
+			local zoom = 0.5
+			if player.CameraMode ~= Enum.CameraMode.LockFirstPerson then
+				zoom = math.clamp(state.zoom or 12.5, player.CameraMinZoomDistance, player.CameraMaxZoomDistance)
+				state.zoom = if zoom < 1 then 0.5 else zoom
+				zoom = math.max(state.zoom, 0.5)
+			end
+			local pitch = math.asin(math.clamp(look.Y, -1, 1))
+			if math.abs(pitch) > LIMIT then
+				local flat = Vector3.new(look.X, 0, look.Z)
+				flat = if flat.Magnitude > 1e-6 then flat.Unit else Vector3.new(0, 0, -1)
+				pitch = math.clamp(pitch, -LIMIT, LIMIT)
+				look = flat * math.cos(pitch) + Vector3.new(0, math.sin(pitch), 0)
+			end
+			cam.Focus = CFrame.new(at)
+			cam.CFrame = CFrame.lookAlong(at - look * zoom, look)
+		end)
+	end
 	function host.launchClient(player)
 		local fresh = clients[player] == nil
 		local c = ensureClient(player)
@@ -666,7 +756,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				obj:Clone().Parent = scripts
 			end
 		end
-		-- A local input adapter, only when the game supplies no PlayerModule.
+		-- A local input adapter and the default camera, only when the game supplies
+		-- no PlayerModule (or, for the camera, CameraScript) of its own.
+		if not c.followsCamera and not scripts:FindFirstChild("PlayerModule") and not scripts:FindFirstChild("CameraScript") then
+			c.followsCamera = true
+			host.followCamera(c)
+		end
 		if not scripts:FindFirstChild("PlayerModule") then
 			local module = Instance.new("ModuleScript")
 			module.Name = "PlayerModule"
