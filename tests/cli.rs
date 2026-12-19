@@ -5137,6 +5137,73 @@ fn messaging_delivers_within_the_worker_and_applies_limits() {
 }
 
 #[test]
+fn data_limits_expire_versions_and_throttle_partitions_and_keys() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        -- A version expires 30 days after a later write replaces it; the latest stays.
+        local ds = game:GetService("DataStoreService"):GetDataStore("Saves")
+        ds:SetAsync("k", 1)
+        task.wait(1)
+        ds:SetAsync("k", 2)
+        local first = ds:ListVersionsAsync("k"):GetCurrentPage()
+        assert(#first == 2)
+        task.wait(29 * 86400)
+        assert(#ds:ListVersionsAsync("k"):GetCurrentPage() == 2 and ds:GetVersionAsync("k", first[1].Version) == 1)
+        task.wait(2 * 86400)
+        local left = ds:ListVersionsAsync("k"):GetCurrentPage()
+        assert(#left == 1 and left[1].Version == first[2].Version and ds:GetAsync("k") == 2)
+        assert(ds:GetVersionAsync("k", first[1].Version) == nil)
+
+        -- Concurrent users on other servers raise the experience's quotas, so a sorted
+        -- map's partition limit of about 30,000 units a minute is what throttles it.
+        local MS = game:GetService("MemoryStoreService")
+        headless.memoryStore.users = 1000
+        local map = MS:GetSortedMap("Board")
+        for i = 1, 200 do
+            task.spawn(map.SetAsync, map, "k" .. i, i, 600, i)
+        end
+        task.wait(0.1)
+        local reads, err = 0, nil
+        while reads < 200 do
+            local ok, e = pcall(map.GetRangeAsync, map, Enum.SortDirection.Ascending, 200)
+            if not ok then
+                err = e
+                break
+            end
+            reads += 1
+        end
+        assert(reads == 149 and err:find("Code: PartitionRequestsOverLimit"), err)
+        local other = MS:GetSortedMap("Other")
+        assert(pcall(other.SetAsync, other, "a", 1, 60))
+        task.wait(61)
+        assert(pcall(map.GetAsync, map, "k1"))
+
+        -- A hash map key takes about 5,000 write units a minute; other keys and reads
+        -- of the key go on.
+        local hash = MS:GetHashMap("Hot")
+        local failed, message = 0, nil
+        for i = 1, 5100 do
+            task.spawn(function()
+                local ok, e = pcall(hash.SetAsync, hash, "hot", i, 60)
+                if not ok then
+                    failed += 1
+                    message = e
+                end
+            end)
+        end
+        task.wait(0.2)
+        assert(failed == 100 and message:find("PartitionRequestsOverLimit"), failed)
+        assert(pcall(hash.SetAsync, hash, "cold", 1, 60) and hash:GetAsync("hot") == 5000)
+        assert(not pcall(hash.UpdateAsync, hash, "hot", function(v) return v end, 60))
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn memory_stores_sort_queue_and_expire_on_the_virtual_clock() {
     run(
         &[
