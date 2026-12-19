@@ -380,6 +380,97 @@ fn loose_assemblies_fall_collide_and_come_to_rest() {
     );
 }
 #[test]
+fn hinges_sliders_ropes_rods_and_springs_join_bodies() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(at,size,anchored)
+  local q=Instance.new("Part") q.Anchored=anchored q.Size=size q.Position=at q.Parent=workspace
+  return q
+ end
+ local function attach(p,pos,axis,secondary)
+  local a=Instance.new("Attachment") a.Position=pos or V(0,0,0)
+  if axis then a.Axis=axis a.SecondaryAxis=secondary end
+  a.Parent=p
+  return a
+ end
+ local function join(class,a,b,props)
+  local c=Instance.new(class) c.Attachment0=a c.Attachment1=b
+  for k,v in props or {} do c[k]=v end
+  c.Parent=a.Parent
+  return c
+ end
+ local up,out=V(0,1,0),V(1,0,0)
+
+ -- A door hangs on a hinge from an anchored post; a motor turns it at its velocity.
+ local post=part(V(0,5,0),V(1,10,1),true)
+ local door=part(V(3.5,5,0),V(4,8,0.5),false)
+ local hinge=join("HingeConstraint",attach(post,V(1,0,0),up,out),attach(door,V(-2.5,0,0),up,out))
+ local free=Instance.new("HingeConstraint")
+ assert(hinge.Active and not free.Active and free.CurrentAngle==0 and hinge.CurrentAngle==0)
+ task.wait(0.5)
+ assert(math.abs(door.Position.Y-5)<0.01 and math.abs(hinge.CurrentAngle)<0.5, tostring(door.Position))
+ hinge.ActuatorType=Enum.ActuatorType.Motor hinge.AngularVelocity=1 hinge.MotorMaxTorque=math.huge
+ task.wait(0.1)
+ local before=hinge.CurrentAngle
+ task.wait(0.5)
+ assert(math.abs(hinge.CurrentAngle-before-math.deg(0.5))<1, hinge.CurrentAngle-before)
+ assert(math.abs(door.AssemblyAngularVelocity.Y-1)<0.01 and door.Position.Z<0)
+ -- A servo turns to its target angle at its speed, and limits stop a free swing.
+ hinge.ActuatorType=Enum.ActuatorType.Servo hinge.TargetAngle=-45 hinge.AngularSpeed=2 hinge.ServoMaxTorque=math.huge
+ task.wait(2)
+ assert(math.abs(hinge.CurrentAngle+45)<0.5, hinge.CurrentAngle)
+ hinge.ActuatorType=Enum.ActuatorType.None hinge.LimitsEnabled=true hinge.LowerAngle=-10 hinge.UpperAngle=10
+ door:ApplyAngularImpulse(V(0,1000,0))
+ task.wait(1)
+ assert(math.abs(hinge.CurrentAngle-10)<0.5, hinge.CurrentAngle)
+ -- Disabled, the constraint lets go.
+ hinge.Enabled=false
+ task.wait(0.3)
+ assert(not hinge.Active and door.Position.Y<4)
+
+ -- A prismatic servo slides to its target position at its speed.
+ local base=part(V(0,30,40),V(2,1,2),true)
+ local slider=part(V(0,30,44),V(1,1,1),false)
+ local axis,side=V(0,0,1),V(0,1,0)
+ local prism=join("PrismaticConstraint",attach(base,nil,axis,side),attach(slider,nil,axis,side),{
+  ActuatorType=Enum.ActuatorType.Servo,TargetPosition=8,Speed=4,ServoMaxForce=math.huge,LimitsEnabled=false})
+ assert(prism.CurrentPosition==4)
+ task.wait(0.6)
+ assert(prism.CurrentPosition>5 and prism.CurrentPosition<7.5, prism.CurrentPosition)
+ task.wait(1.5)
+ assert(math.abs(prism.CurrentPosition-8)<0.05 and math.abs(slider.Position.Y-30)<0.01, prism.CurrentPosition)
+
+ -- A rope swings a bob at its length; a rod keeps two falling bodies at its length.
+ local hook=part(V(20,20,0),V(1,1,1),true)
+ local bob=part(V(25,20,0),V(1,1,1),false)
+ local rope=join("RopeConstraint",attach(hook),attach(bob),{Length=5})
+ local a=part(V(30,20,0),V(1,1,1),false)
+ local b=part(V(30,20,6),V(1,1,1),false)
+ local rod=join("RodConstraint",attach(a),attach(b),{Length=6})
+ task.wait(0.6)
+ assert(math.abs(rope.CurrentDistance-5)<0.05 and bob.Position.X<20 and bob.Position.Y>14.9, tostring(bob.Position))
+ assert(math.abs(rod.CurrentDistance-6)<0.05 and a.Position.Y<18, rod.CurrentDistance)
+
+ -- A ball socket keeps its attachments together while the body swings.
+ local pin=part(V(50,20,0),V(1,1,1),true)
+ local arm=part(V(53,20,0),V(4,1,1),false)
+ local s0,s1=attach(pin,V(1,0,0)),attach(arm,V(-2,0,0))
+ join("BallSocketConstraint",s0,s1)
+ task.wait(0.5)
+ assert((s0.WorldPosition-s1.WorldPosition).Magnitude<0.05 and arm.Position.Y<19.5, tostring(arm.Position))
+
+ -- A spring settles where its stiffness carries the weight.
+ local top=part(V(40,20,0),V(1,1,1),true)
+ local weight=part(V(40,15,0),V(1,1,1),false)
+ local spring=join("SpringConstraint",attach(top),attach(weight),{FreeLength=5,Stiffness=200,Damping=20})
+ task.wait(3)
+ local stretch=weight.AssemblyMass*workspace.Gravity/200
+ assert(math.abs(spring.CurrentLength-5-stretch)<0.02, spring.CurrentLength)
+ "#,
+    );
+}
+#[test]
 fn weld_constraints_are_active_in_the_world() {
     test(
         r#"
