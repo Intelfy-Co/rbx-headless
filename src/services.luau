@@ -2625,6 +2625,10 @@ return function(host, env, heartbeat, signal)
 		if k == "MenuIsOpen" and obj.ClassName == "GuiService" then
 			return false
 		end
+		if k == "AllScopes" and obj.ClassName == "DataStoreOptions" then
+			local ok, v = pcall(host.rawGet, obj, k)
+			return ok and v
+		end
 		if k == "Occupant" and (obj.ClassName == "Seat" or obj.ClassName == "VehicleSeat") then
 			return host.seated[obj]
 		end

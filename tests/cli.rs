@@ -4213,6 +4213,72 @@ fn datastore_versions_key_info_and_listings() {
 }
 
 #[test]
+fn datastore_all_scopes_and_per_type_rate_limits() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local DataStoreService = game:GetService("DataStoreService")
+        local options = Instance.new("DataStoreOptions")
+        assert(options.AllScopes == false)
+        options.AllScopes = true
+        local houses = DataStoreService:GetDataStore("Data", "houses")
+        houses:SetAsync("house3", 1)
+        DataStoreService:GetDataStore("Data"):SetAsync("player_1", 2)
+        local all = DataStoreService:GetDataStore("Data", "", options)
+        assert(all == DataStoreService:GetDataStore("Data", nil, options))
+        assert(not pcall(DataStoreService.GetDataStore, DataStoreService, "Data", "houses", options))
+        assert(all:GetAsync("houses/house3") == 1 and all:GetAsync("global/player_1") == 2)
+        assert(not pcall(all.GetAsync, all, "house3"))
+        all:SetAsync("houses/house4", 9)
+        all:IncrementAsync("pets/cat", 3)
+        assert(houses:GetAsync("house4") == 9)
+        assert(DataStoreService:GetDataStore("Data", "pets"):GetAsync("cat") == 3)
+        local keys = {}
+        for _, item in all:ListKeysAsync():GetCurrentPage() do
+            table.insert(keys, item.KeyName)
+        end
+        assert(table.concat(keys, ",") == "global/player_1,houses/house3,houses/house4,pets/cat", table.concat(keys, ","))
+        keys = {}
+        for _, item in all:ListKeysAsync("houses/"):GetCurrentPage() do
+            table.insert(keys, item.KeyName)
+        end
+        assert(table.concat(keys, ",") == "houses/house3,houses/house4")
+
+        local T = Enum.DataStoreRequestType
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == math.huge)
+        DataStoreService:SetRateLimitForRequestType(T.StandardRead, 1, 1)
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 3)
+        houses:GetAsync("house3")
+        houses:UpdateAsync("house3", function(v) return v + 1 end)
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 1)
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardWrite) == math.huge)
+        houses:GetAsync("house3")
+        local ok, err = pcall(houses.GetAsync, houses, "house3")
+        assert(not ok and err:find("throttled"), err)
+        houses:SetAsync("house3", 5)
+        local ordered = DataStoreService:GetOrderedDataStore("Scores")
+        ordered:SetAsync("a", 1)
+        assert(ordered:GetAsync("a") == 1)
+        task.wait(61)
+        assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 3)
+        assert(not pcall(DataStoreService.SetRateLimitForRequestType, DataStoreService, T.UpdateAsync, 1, 1))
+        assert(not pcall(DataStoreService.SetRateLimitForRequestType, DataStoreService, T.ListAsync, 6, 0))
+        assert(not pcall(DataStoreService.SetRateLimitForRequestType, DataStoreService, T.StandardList, 1.5, 0))
+        DataStoreService:SetRateLimitForRequestType(T.OrderedRead, 1, 0)
+        ordered:GetAsync("a")
+        assert(not pcall(ordered.GetAsync, ordered, "a"))
+        assert(houses:GetAsync("house3") == 5)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn datastore_update_async_returns_the_stored_value_and_charges_its_read() {
     run(
         &[

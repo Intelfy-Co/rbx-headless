@@ -1,6 +1,6 @@
 -- Every worker owns a private store and an independent fault generator.
 return function(host, headless, clock, sleep, cancel, signal, serverTime)
-	local stores, requests = {}, {}
+	local stores, allScopes, requests = {}, {}, {}
 	local cfg = { errorRate = 0, latencyMs = 0, outage = 0, budget = 0 }
 	local untilTime = 0
 	local state = host.seed % 2147483646 + 1
@@ -69,19 +69,71 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		return math.max(0, cfg.budget - #requests)
 	end
+	-- The request types each operation counts against, by store kind: Roblox's
+	-- current types and the legacy ones. UpdateAsync counts as a read and a write.
+	local STANDARD = {
+		GetAsync = { "GetAsync", "StandardRead" },
+		GetVersionAsync = { "GetVersionAsync", "StandardRead" },
+		GetVersionAtTimeAsync = { "GetVersionAsync", "StandardRead" },
+		UpdateAsync = { "UpdateAsync", "StandardRead", "StandardWrite" },
+		SetAsync = { "SetIncrementAsync", "StandardWrite" },
+		IncrementAsync = { "SetIncrementAsync", "StandardWrite" },
+		RemoveAsync = { "SetIncrementAsync", "StandardRemove" },
+		ListKeysAsync = { "ListAsync", "StandardList" },
+		ListVersionsAsync = { "ListAsync", "StandardList" },
+		ListDataStoresAsync = { "ListAsync", "StandardList" },
+	}
+	local ORDERED = {
+		GetAsync = { "GetAsync", "OrderedRead" },
+		BatchGetAsync = { "GetAsync", "OrderedRead" },
+		UpdateAsync = { "UpdateAsync", "OrderedRead", "OrderedWrite" },
+		SetAsync = { "SetIncrementSortedAsync", "OrderedWrite" },
+		IncrementAsync = { "SetIncrementSortedAsync", "OrderedWrite" },
+		RemoveAsync = { "SetIncrementSortedAsync", "OrderedRemove" },
+		GetSortedAsync = { "GetSortedAsync", "OrderedList" },
+	}
+	-- Limits from SetRateLimitForRequestType, and each type's requests in the last
+	-- minute. A type without a limit has only the shared budget.
+	local limits, byType = {}, {}
+	local function typeRemaining(name)
+		local limit = limits[name]
+		if not limit then
+			return math.huge
+		end
+		local list = byType[name] or {}
+		while list[1] and list[1] <= clock() - 60 do
+			table.remove(list, 1)
+		end
+		return math.max(0, limit.base + limit.perPlayer * #game:GetService("Players"):GetPlayers() - #list)
+	end
 	-- A request takes `units` budget slots, one unless given.
-	local function request(op, units)
+	local function request(op, units, ordered)
 		units = units or 1
 		stats.attempts += 1
+		local types = (if ordered then ORDERED else STANDARD)[op] or {}
+		local limited = false
+		for _, name in types do
+			if typeRemaining(name) < units then
+				limited = true
+			end
+		end
 		local reason
 		if clock() < untilTime then
 			reason = "outage"
-		elseif remaining() < units then
+		elseif remaining() < units or limited then
 			reason = "throttled"
 		else
 			if cfg.budget > 0 then
 				for _ = 1, units do
 					table.insert(requests, clock())
+				end
+			end
+			for _, name in types do
+				if limits[name] then
+					byType[name] = byType[name] or {}
+					for _ = 1, units do
+						table.insert(byType[name], clock())
+					end
 				end
 			end
 			state = state * 48271 % 2147483647
@@ -122,16 +174,16 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end
 
 	-- Roblox turns a number key into a string and limits the key to 50 bytes.
-	local function key(k)
+	local function key(k, level)
 		if type(k) == "number" then
 			k = tostring(k)
 		end
 		assert(type(k) == "string", "Key name must be a string")
 		if k == "" then
-			error("101: Key name can't be empty.", 3)
+			error("101: Key name can't be empty.", level or 3)
 		end
 		if #k > 50 then
-			error("102: Key name exceeds the 50 character limit.", 3)
+			error("102: Key name exceeds the 50 character limit.", level or 3)
 		end
 		return k
 	end
@@ -191,9 +243,43 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		return stored
 	end
 
-	host.method("DataStoreService", "GetRequestBudgetForRequestType", function(self)
+	host.method("DataStoreService", "GetRequestBudgetForRequestType", function(self, requestType)
 		assert(self.Parent == game, "DataStores are server-only")
-		return remaining()
+		local own = if typeof(requestType) == "EnumItem" then typeRemaining(requestType.Name) else math.huge
+		return math.min(remaining(), own)
+	end)
+	-- Per-minute limits a server sets for itself: baseLimit plus perPlayerLimit for
+	-- each player in the server, within Roblox's range for the type.
+	local RANGES = {
+		GetAsync = { 60, 40 },
+		SetIncrementAsync = { 60, 40 },
+		GetSortedAsync = { 5, 2 },
+		SetIncrementSortedAsync = { 30, 5 },
+		ListAsync = { 5, 2 },
+		GetVersionAsync = { 5, 2 },
+		RemoveVersionAsync = { 5, 2 },
+	}
+	for _, name in { "Standard", "Ordered" } do
+		for _, kind in { "Read", "Write", "List", "Remove" } do
+			RANGES[name .. kind] = { 10000, 200 }
+		end
+	end
+	host.method("DataStoreService", "SetRateLimitForRequestType", function(self, requestType, base, perPlayer)
+		assert(self.Parent == game, "DataStores are server-only")
+		if typeof(requestType) ~= "EnumItem" or requestType.EnumType ~= Enum.DataStoreRequestType then
+			error("Unable to cast value to DataStoreRequestType", 2)
+		end
+		local range = RANGES[requestType.Name]
+		if not range then
+			error(`The rate limit for {requestType.Name} cannot be configured`, 2)
+		end
+		for i, v in { base, perPlayer } do
+			local what = if i == 1 then "baseLimit" else "perPlayerLimit"
+			if type(v) ~= "number" or v % 1 ~= 0 or v < 0 or v > range[i] then
+				error(`{what} for {requestType.Name} must be an integer from 0 to {range[i]}`, 2)
+			end
+		end
+		limits[requestType.Name] = { base = base, perPlayer = perPlayer }
 	end)
 	-- Libraries such as ProfileStore configure DataStoreOptions before
 	-- creating a store. Record the requested features; the in-memory store
@@ -299,15 +385,49 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		return pages
 	end
-	local named = {}
-	local function standardStore(record)
-		local entries, store = {}, {}
-		local function latest(k)
+	-- Keys of each named store by scope, and a record per scope that holds a key,
+	-- for ListDataStoresAsync.
+	local named, spaces, records = {}, {}, {}
+	local function space(name, scope)
+		spaces[name] = spaces[name] or {}
+		spaces[name][scope] = spaces[name][scope] or {}
+		return spaces[name][scope]
+	end
+	local function recordOf(name, scope)
+		records[name] = records[name] or {}
+		local record = records[name][scope]
+		if not record then
+			record = { name = name }
+			records[name][scope] = record
+			table.insert(named, record)
+		end
+		return record
+	end
+	-- A store of one scope, of every scope when scope is nil, or with no name the
+	-- default store. Keys of an all-scopes store are "scope/key".
+	local function standardStore(name, scope)
+		local store = {}
+		local own = if name == nil then {} else nil
+		local function locate(k)
+			if own then
+				return own, key(k, 4), nil
+			elseif scope then
+				return space(name, scope), key(k, 4), recordOf(name, scope)
+			end
+			k = if type(k) == "number" then tostring(k) else k
+			assert(type(k) == "string", "Key name must be a string")
+			local prefix, rest = string.match(k, "^([^/]*)/(.*)$")
+			if not prefix then
+				error("Key name must start with a scope and a slash when AllScopes is set", 3)
+			end
+			return space(name, prefix), key(rest, 4), recordOf(name, prefix)
+		end
+		local function latest(entries, k)
 			local entry = entries[k]
 			local v = entry and entry.versions[#entry.versions]
 			return entry, if v and not v.deleted then v else nil
 		end
-		local function write(k, value, userIds, metadata)
+		local function write(entries, record, k, value, userIds, metadata)
 			local ms = nowMs()
 			local entry = entries[k]
 			if not entry then
@@ -330,17 +450,17 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			return entry, v
 		end
 		function store:GetAsync(k)
-			k = key(k)
+			local entries, k = locate(k)
 			request("GetAsync")
 			stats.succeeded += 1
-			local entry, v = latest(k)
+			local entry, v = latest(entries, k)
 			if not v then
 				return nil, nil
 			end
 			return copy(v.value), keyInfo(entry, v)
 		end
 		function store:SetAsync(k, v, userIds, options)
-			k = key(k)
+			local entries, k, record = locate(k)
 			if v == nil then
 				error("Argument 2 missing or nil", 2)
 			end
@@ -348,27 +468,27 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			local ids = userIdList(userIds)
 			local metadata = metadataOf(options, "DataStoreSetOptions")
 			request("SetAsync")
-			local _, version = write(k, snapshot, ids, metadata)
+			local _, version = write(entries, record, k, snapshot, ids, metadata)
 			stats.succeeded += 1
 			return version.id
 		end
 		function store:RemoveAsync(k)
-			k = key(k)
+			local entries, k, record = locate(k)
 			request("RemoveAsync")
 			stats.succeeded += 1
-			local entry, v = latest(k)
+			local entry, v = latest(entries, k)
 			if not v then
 				return nil, nil
 			end
-			write(k, nil)
+			write(entries, record, k, nil)
 			return copy(v.value), keyInfo(entry, v)
 		end
 		-- The transform gets the value and its DataStoreKeyInfo, and may return
 		-- UserIds and metadata after the new value.
 		function store:UpdateAsync(k, fn)
-			k = key(k)
+			local entries, k, record = locate(k)
 			request("UpdateAsync")
-			local entry, current = latest(k)
+			local entry, current = latest(entries, k)
 			-- A yielding transform could otherwise overwrite a concurrent update.
 			local co = coroutine.create(fn)
 			local ok, value, ids, metadata = coroutine.resume(
@@ -389,17 +509,18 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			end
 			-- Return what was stored, as a later GetAsync would, not the transform's table.
 			local stored = serialize(value)
-			local written, v = write(k, stored, userIdList(ids), if metadata == nil then {} else serialize(metadata))
+			local written, v =
+				write(entries, record, k, stored, userIdList(ids), if metadata == nil then {} else serialize(metadata))
 			return copy(stored), keyInfo(written, v)
 		end
 		function store:IncrementAsync(k, delta, userIds, options)
-			k = key(k)
+			local entries, k, record = locate(k)
 			local ids = userIdList(userIds)
 			local metadata = metadataOf(options, "DataStoreIncrementOptions")
 			request("IncrementAsync")
-			local _, v = latest(k)
+			local _, v = latest(entries, k)
 			local value = (if v then v.value else 0) + (delta or 1)
-			write(k, value, ids, metadata)
+			write(entries, record, k, value, ids, metadata)
 			stats.succeeded += 1
 			return value
 		end
@@ -407,7 +528,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			error("BatchGetAsync is only supported on OrderedDataStore", 2)
 		end
 		function store:GetVersionAsync(k, version)
-			k = key(k)
+			local entries, k = locate(k)
 			if type(version) ~= "string" then
 				error("Argument 2 missing or nil", 2)
 			end
@@ -422,7 +543,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			return nil, nil
 		end
 		function store:GetVersionAtTimeAsync(k, timestamp)
-			k = key(k)
+			local entries, k = locate(k)
 			if type(timestamp) ~= "number" or timestamp <= 0 then
 				error("Timestamp must be greater than zero", 2)
 			elseif timestamp > nowMs() + 600000 then
@@ -442,7 +563,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			return copy(found.value), keyInfo(entry, found)
 		end
 		function store:ListVersionsAsync(k, direction, minDate, maxDate, size)
-			k = key(k)
+			local entries, k = locate(k)
 			direction = direction or Enum.SortDirection.Ascending
 			if typeof(direction) ~= "EnumItem" or direction.EnumType ~= Enum.SortDirection then
 				error("Unable to cast value to SortDirection", 2)
@@ -471,13 +592,23 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			size = pageSize(size, 50)
 			request("ListKeysAsync")
 			local list = {}
-			for k, entry in entries do
-				if
-					k:sub(1, #prefix) == prefix
-					and k >= cursor
-					and not (excludeDeleted and entry.versions[#entry.versions].deleted)
-				then
-					table.insert(list, { KeyName = k })
+			local function add(entries, label)
+				for k, entry in entries do
+					k = label .. k
+					if
+						k:sub(1, #prefix) == prefix
+						and k >= cursor
+						and not (excludeDeleted and entry.versions[#entry.versions].deleted)
+					then
+						table.insert(list, { KeyName = k })
+					end
+				end
+			end
+			if own or scope then
+				add(own or space(name, scope), "")
+			else
+				for each, entries in spaces[name] or {} do
+					add(entries, each .. "/")
 				end
 			end
 			table.sort(list, function(a, b)
@@ -496,12 +627,17 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			options == nil or (typeof(options) == "Instance" and options:IsA("DataStoreOptions")),
 			"GetDataStore options must be a DataStoreOptions"
 		)
+		if options and options.AllScopes then
+			if scope ~= nil and scope ~= "" then
+				error("GetDataStore scope must be empty when AllScopes is set", 2)
+			end
+			allScopes[name] = allScopes[name] or standardStore(tostring(name), nil)
+			return allScopes[name]
+		end
 		scope = scope or "global"
 		stores[scope] = stores[scope] or {}
 		if not stores[scope][name] then
-			local record = { name = tostring(name) }
-			table.insert(named, record)
-			stores[scope][name] = standardStore(record)
+			stores[scope][name] = standardStore(tostring(name), scope)
 		end
 		return stores[scope][name]
 	end)
@@ -509,7 +645,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	local globalStore
 	host.method("DataStoreService", "GetGlobalDataStore", function(self)
 		assert(self.Parent == game, "DataStores are server-only")
-		globalStore = globalStore or standardStore(nil)
+		globalStore = globalStore or standardStore(nil, nil)
 		return globalStore
 	end)
 	-- Data stores that hold at least one key, by name across scopes.
@@ -565,20 +701,20 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		local values, store = {}, {}
 		function store:GetAsync(k)
 			k = key(k)
-			request("GetAsync")
+			request("GetAsync", nil, true)
 			stats.succeeded += 1
 			return values[k]
 		end
 		function store:SetAsync(k, v)
 			k = key(k)
 			checkInteger(v, "OrderedDataStore value")
-			request("SetAsync")
+			request("SetAsync", nil, true)
 			values[k] = v
 			stats.succeeded += 1
 		end
 		function store:RemoveAsync(k)
 			k = key(k)
-			request("RemoveAsync")
+			request("RemoveAsync", nil, true)
 			local old = values[k]
 			values[k] = nil
 			stats.succeeded += 1
@@ -586,7 +722,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		function store:UpdateAsync(k, fn)
 			k = key(k)
-			request("UpdateAsync")
+			request("UpdateAsync", nil, true)
 			local co = coroutine.create(fn)
 			local ok, value = coroutine.resume(co, values[k])
 			if not ok then
@@ -607,7 +743,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			k = key(k)
 			delta = if delta == nil then 1 else delta
 			checkInteger(delta, "IncrementAsync delta")
-			request("IncrementAsync")
+			request("IncrementAsync", nil, true)
 			values[k] = (values[k] or 0) + delta
 			stats.succeeded += 1
 			return values[k]
@@ -622,7 +758,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			for i, k in ipairs(keys) do
 				names[i] = key(k)
 			end
-			request("BatchGetAsync", #names)
+			request("BatchGetAsync", #names, true)
 			local out = {}
 			for _, k in names do
 				if values[k] ~= nil then
@@ -645,7 +781,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			elseif minValue ~= nil and maxValue ~= nil and maxValue < minValue then
 				error("107: MaxValue must be greater than or equal to MinValue.", 2)
 			end
-			request("GetSortedAsync")
+			request("GetSortedAsync", nil, true)
 			local entries = {}
 			for k, v in values do
 				if (minValue == nil or v >= minValue) and (maxValue == nil or v <= maxValue) then
@@ -675,7 +811,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				if finished() then
 					error("No pages to advance to.", 2)
 				end
-				request("GetSortedAsync")
+				request("GetSortedAsync", nil, true)
 				first += pageSize
 				pages.IsFinished = finished()
 				stats.succeeded += 1
