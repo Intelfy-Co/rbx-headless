@@ -437,7 +437,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return value
 		end
 		local t = type(value)
-		assert(t ~= "function" and t ~= "thread", "Cannot transmit " .. t)
+		-- Functions and threads arrive as nil.
+		if t == "function" or t == "thread" then
+			return nil
+		end
 		if t == "buffer" then
 			local copy = buffer.create(buffer.len(value))
 			buffer.copy(copy, 0, value)
@@ -450,8 +453,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		assert(not seen[value], "Cyclic remote payload")
 		seen[value] = true
 		local result = {}
+		-- Keys other than strings and numbers arrive as strings.
 		for key, item in value do
-			assert(type(key) == "string" or type(key) == "number", "Invalid remote table key")
+			if type(key) ~= "string" and type(key) ~= "number" then
+				key = tostring(key)
+			end
 			result[key] = transfer(item, map, seen)
 		end
 		seen[value] = nil
@@ -775,15 +781,120 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	eventProperty("RemoteEvent", "OnClientEvent", queueLimit)
 	callbackProperty("RemoteFunction", "OnServerInvoke")
 	callbackProperty("RemoteFunction", "OnClientInvoke")
+
+	-- An UnreliableRemoteEvent has the same API, but Roblox drops a message whose
+	-- payload is over 1000 bytes, one lost in transit (headless.unreliableLoss,
+	-- from 0 to 1, on a seeded stream), one past the client's rate limit, and
+	-- one that finds nothing connected, which it never queues. Each drop is
+	-- appended to headless.droppedMessages as {remote, player, reason}.
+	eventProperty("UnreliableRemoteEvent", "OnServerEvent", 0)
+	eventProperty("UnreliableRemoteEvent", "OnClientEvent", 0)
+	headless.droppedMessages = {}
+	local LIMIT = 1000
+	-- An estimate of Roblox's encoding: a type byte per value, 8 bytes a number,
+	-- a string's bytes and length, a buffer's bytes, the components of a datatype
+	-- and every key of a table. Roblox does not document its encoding.
+	local SIZES = {
+		boolean = 1,
+		number = 8,
+		Instance = 4,
+		EnumItem = 4,
+		Vector2 = 8,
+		Vector3 = 12,
+		Vector2int16 = 4,
+		Vector3int16 = 6,
+		Color3 = 12,
+		UDim = 8,
+		UDim2 = 16,
+		CFrame = 48,
+		BrickColor = 4,
+		NumberRange = 8,
+		Rect = 16,
+		Ray = 24,
+		DateTime = 8,
+	}
+	local function size(value)
+		local kind = typeof(value)
+		if kind == "nil" then
+			return 1
+		elseif kind == "string" then
+			return 1 + #value + (if #value < 128 then 1 else 2)
+		elseif kind == "buffer" then
+			return 3 + buffer.len(value)
+		elseif kind == "table" then
+			local total = 2
+			for k, v in value do
+				total += size(k) + size(v)
+			end
+			return total
+		end
+		return 1 + (SIZES[kind] or 16)
+	end
+	local function payload(...)
+		local total = 0
+		for i = 1, select("#", ...) do
+			total += size((select(i, ...)))
+		end
+		return total
+	end
+	local loss = shared.Random.new(host.seed + 7919)
+	local function drop(remote, player, reason)
+		table.insert(headless.droppedMessages, { remote = remote, player = player, reason = reason })
+	end
+	-- Each client may send about 500 messages a second per remote type. A reliable
+	-- message past the limit waits, in order, for the next free slot.
+	local RATE = 500
+	local budgets = {}
+	local function budget(player, kind)
+		budgets[player] = budgets[player] or {}
+		local b = budgets[player][kind]
+		if not b then
+			b = { tokens = RATE, at = host.clock(), waiting = {} }
+			budgets[player][kind] = b
+		end
+		local now = host.clock()
+		b.tokens = math.min(RATE, b.tokens + (now - b.at) * RATE)
+		b.at = now
+		return b
+	end
+	local function unreliable(remote)
+		return remote.ClassName == "UnreliableRemoteEvent"
+	end
+	local function receive(remote, name, player, ...)
+		if unreliable(remote) then
+			local event = remote[name]
+			if event:active() then
+				event:fire(...)
+			else
+				drop(remote, player, "NoListener")
+			end
+		else
+			deliver(remote, name, ...)
+		end
+	end
+	local function lost(remote, player, ...)
+		if not unreliable(remote) then
+			return false
+		end
+		local bytes = payload(...)
+		if bytes > LIMIT then
+			shared.warn(`UnreliableRemoteEvent {remote.Name} dropped a payload {bytes - LIMIT} bytes over the limit`)
+			drop(remote, player, "Size")
+			return true
+		end
+		local rate = tonumber(headless.unreliableLoss) or 0
+		if rate > 0 and loss:NextNumber() < rate then
+			drop(remote, player, "Lost")
+			return true
+		end
+		return false
+	end
 	function headless.send(player, remote, ...)
 		assert(player.Parent == players and not clientOf(remote), "Invalid sender or remote")
-		deliver(remote, "OnServerEvent", player, sendArgs(nil, ...))
+		if not lost(remote, player, ...) then
+			receive(remote, "OnServerEvent", player, player, sendArgs(nil, ...))
+		end
 	end
-
-	-- An UnreliableRemoteEvent has the same API and queue. Every message arrives
-	-- in order; drops, reordering and its payload size limit are not modelled.
-	eventProperty("UnreliableRemoteEvent", "OnServerEvent", queueLimit)
-	eventProperty("UnreliableRemoteEvent", "OnClientEvent", queueLimit)
 	local function remoteMethod(name, fn)
 		host.method("RemoteEvent", name, fn)
 		host.method("UnreliableRemoteEvent", name, fn)
@@ -791,15 +902,45 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	remoteMethod("FireServer", function(self, ...)
 		local c = assert(clientOf(self), "FireServer requires a connected client")
 		local remote = assert(c.reverse[self], "Remote is not replicated")
-		deliver(remote, "OnServerEvent", c.player, sendArgs(c.reverse, ...))
+		if lost(remote, c.player, ...) then
+			return
+		end
+		local b = budget(c.player, self.ClassName)
+		local args = table.pack(c.player, sendArgs(c.reverse, ...))
+		if b.tokens >= 1 and #b.waiting == 0 then
+			b.tokens -= 1
+			receive(remote, "OnServerEvent", c.player, table.unpack(args, 1, args.n))
+		elseif unreliable(remote) then
+			drop(remote, c.player, "Throttled")
+		else
+			table.insert(b.waiting, { remote, args })
+			if #b.waiting == 1 then
+				task.spawn(function()
+					while #b.waiting > 0 do
+						task.wait(1 / RATE)
+						b = budget(c.player, "RemoteEvent")
+						while b.tokens >= 1 and #b.waiting > 0 do
+							b.tokens -= 1
+							local item = table.remove(b.waiting, 1)
+							deliver(item[1], "OnServerEvent", table.unpack(item[2], 1, item[2].n))
+						end
+					end
+				end)
+			end
+		end
 	end)
 	remoteMethod("FireClient", function(self, player, ...)
 		assert(not clientOf(self) and player.Parent == players, "Invalid server or player")
 		local args = transfer(table.pack(...))
 		table.insert(headless.messages, { remote = self, player = player, args = args })
+		if lost(self, player, ...) then
+			return
+		end
 		local c = clients[player]
 		if c and c.forward[self] then
-			deliver(c.forward[self], "OnClientEvent", clientArgs(c, ...))
+			receive(c.forward[self], "OnClientEvent", player, clientArgs(c, ...))
+		elseif unreliable(self) then
+			drop(self, player, "NoListener")
 		elseif not c and not host.noClients then
 			hold(player, self, args)
 		end
