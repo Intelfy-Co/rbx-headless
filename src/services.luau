@@ -2227,6 +2227,93 @@ return function(host, env, heartbeat, signal)
 			end
 		end)
 	end
+	-- A PlayerGui's ScreenOrientation starts as StarterGui's. CurrentScreenOrientation is
+	-- what the screen shows: Portrait while headless.viewport is taller than wide, else
+	-- LandscapeRight when a TouchEnabled client asks for it and LandscapeLeft otherwise.
+	-- The viewport does not turn by itself when a phone's preference changes; a test sets
+	-- it, and the change signal fires on the next frame.
+	do
+		local derive = host.derivedProps.derive
+		local O = Enum.ScreenOrientation
+		local function preferred(gui)
+			local ok, v = pcall(host.rawGet, gui, "ScreenOrientation")
+			return if ok then v else game:GetService("StarterGui").ScreenOrientation
+		end
+		local function current(gui, view)
+			view = view or headless.viewport or Vector2.new(1280, 720)
+			if view.Y > view.X then
+				return O.Portrait
+			end
+			local world = gui:FindFirstAncestorOfClass("DataModel")
+			local input = world and world ~= game and world:GetService("UserInputService")
+			if input and input.TouchEnabled and preferred(gui) == O.LandscapeRight then
+				return O.LandscapeRight
+			end
+			return O.LandscapeLeft
+		end
+		local function announce(gui)
+			host.event(gui, "CurrentScreenOrientation"):fire()
+			host.event(gui, "Changed"):fire("CurrentScreenOrientation")
+		end
+		local before = {}
+		derive("PlayerGui", {
+			ScreenOrientation = {
+				preferred,
+				function(gui, v)
+					local item = if typeof(v) == "EnumItem" and v.EnumType == O then v
+						elseif type(v) == "string" then O:FromName(v)
+						elseif type(v) == "number" then O:FromValue(v)
+						else nil
+					if not item then
+						error(`Unable to assign property ScreenOrientation. Invalid value {tostring(v)} for enum ScreenOrientation`, 0)
+					elseif item ~= v then
+						gui.ScreenOrientation = item
+						return true
+					end
+					before[gui] = current(gui)
+					return nil
+				end,
+			},
+			CurrentScreenOrientation = {
+				function(gui)
+					return current(gui)
+				end,
+			},
+		})
+		local afterOrientation = host.afterWrite.ScreenOrientation
+		host.afterWrite.ScreenOrientation = function(o, v, ...)
+			if afterOrientation then
+				afterOrientation(o, v, ...)
+			end
+			local was = before[o]
+			before[o] = nil
+			if was ~= nil and was ~= current(o) then
+				announce(o)
+			end
+		end
+		-- Only clients have a screen, so the viewport is watched once one starts.
+		local seen = headless.viewport or Vector2.new(1280, 720)
+		host.watchOrientation = function()
+			seen = headless.viewport or Vector2.new(1280, 720)
+			heartbeat:Connect(function()
+				local view = headless.viewport or Vector2.new(1280, 720)
+				if view == seen then
+					return
+				end
+				local old = seen
+				seen = view
+				for _, player in game:GetService("Players"):GetPlayers() do
+					local copy = host.clientCopy(player, player)
+					local gui = copy and copy:FindFirstChildOfClass("PlayerGui")
+					if gui and current(gui, old) ~= current(gui, view) then
+						host.onClient(player, function()
+							announce(gui)
+						end)
+					end
+				end
+			end)
+		end
+	end
 	local core = {}
 	method("StarterGui", "SetCoreGuiEnabled", function(s, key, value)
 		core[s] = core[s] or {}
@@ -3215,9 +3302,11 @@ return function(host, env, heartbeat, signal)
 		}
 	end
 	local function release(input, box, submitted, cause)
+		local was = host.keyboardShown(input)
 		focus[input] = nil
 		box.FocusLost:fire(submitted, cause or noInput())
 		input.TextBoxFocusReleased:fire(box)
+		host.keyboardMoved(input, was)
 	end
 	local function clientInput(box)
 		local world = box:FindFirstAncestorOfClass("DataModel")
@@ -3231,12 +3320,14 @@ return function(host, env, heartbeat, signal)
 		elseif current then
 			release(input, current, false)
 		end
+		local was = host.keyboardShown(input)
 		focus[input] = box
 		if box.ClearTextOnFocus then
 			box.Text = ""
 		end
 		box.Focused:fire()
 		input.TextBoxFocused:fire(box)
+		host.keyboardMoved(input, was)
 	end)
 	method("TextBox", "ReleaseFocus", function(box, submitted)
 		local input = clientInput(box)
@@ -3251,6 +3342,74 @@ return function(host, env, heartbeat, signal)
 	method("UserInputService", "GetFocusedTextBox", function(s)
 		return focusedBox(s)
 	end)
+	-- The on-screen keyboard shows while a TextBox is focused on a client that is
+	-- TouchEnabled without KeyboardEnabled. Roblox does not document its size; here it
+	-- spans the bottom 40% of headless.viewport. Its Return key fires the box's
+	-- ReturnPressedFromOnScreenKeyboard. MouseIcon and MouseIconContent are one asset
+	-- URI, kept per client.
+	do
+		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
+		local function shown(input)
+			return focusedBox(input) ~= nil and input.TouchEnabled and not input.KeyboardEnabled
+		end
+		local function keyboard(input)
+			if not shown(input) then
+				return Vector2.zero, Vector2.zero
+			end
+			local view = headless.viewport or Vector2.new(1280, 720)
+			local height = math.floor(view.Y * 0.4)
+			return Vector2.new(0, view.Y - height), Vector2.new(view.X, height)
+		end
+		local icons = {}
+		derive("UserInputService", {
+			OnScreenKeyboardVisible = { shown },
+			OnScreenKeyboardPosition = {
+				function(input)
+					return (keyboard(input))
+				end,
+			},
+			OnScreenKeyboardSize = {
+				function(input)
+					return select(2, keyboard(input))
+				end,
+			},
+			MouseIcon = {
+				function(input)
+					return icons[input] or ""
+				end,
+				function(input, v)
+					icons[input] = expect("MouseIcon", "string", v)
+					host.event(input, "MouseIconContent"):fire()
+					host.event(input, "Changed"):fire("MouseIconContent")
+				end,
+			},
+			MouseIconContent = {
+				function(input)
+					local uri = icons[input] or ""
+					return if uri == "" then Content.none else Content.fromUri(uri)
+				end,
+				function(input, v)
+					expect("MouseIconContent", "Content", v)
+					if v.SourceType ~= Enum.ContentSourceType.Uri and v.SourceType ~= Enum.ContentSourceType.None then
+						error("Unable to assign property MouseIconContent. Only asset URIs are supported", 0)
+					end
+					icons[input] = v.Uri or ""
+					host.event(input, "MouseIcon"):fire()
+					host.event(input, "Changed"):fire("MouseIcon")
+				end,
+			},
+		})
+		host.keyboardShown = shown
+		-- Fires the keyboard's change signals when focus showed or hid it.
+		function host.keyboardMoved(input, was)
+			if shown(input) ~= was then
+				for _, key in { "OnScreenKeyboardVisible", "OnScreenKeyboardPosition", "OnScreenKeyboardSize" } do
+					host.event(input, key):fire()
+					host.event(input, "Changed"):fire(key)
+				end
+			end
+		end
+	end
 	-- Input held down on each client's UserInputService: keyboard keys and mouse
 	-- buttons as the InputObjects their InputBegan carried, in the order pressed, and
 	-- gamepads as the last InputObject of each input. Gamepads are Xbox-style and
@@ -3734,6 +3893,7 @@ return function(host, env, heartbeat, signal)
 			return
 		end
 		watching = true
+		host.watchOrientation()
 		heartbeat:Connect(function()
 			for player, view in views do
 				if player.Parent == nil or host.clientCopy(player, env.workspace) ~= view.workspace then
@@ -4810,6 +4970,9 @@ return function(host, env, heartbeat, signal)
 		host.onClient(player, function()
 			if typing then
 				if down and key == Enum.KeyCode.Return then
+					if host.keyboardShown(input) then
+						typing.ReturnPressedFromOnScreenKeyboard:fire()
+					end
 					release(input, typing, true, data)
 				end
 				local e = if down then input.InputBegan else input.InputEnded
