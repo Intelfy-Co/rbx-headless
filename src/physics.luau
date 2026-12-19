@@ -505,6 +505,94 @@ return function(host, env, world, heartbeat, signal)
 	method("Terrain", "WorldToCell", function(_, position)
 		return (position / 4):Floor()
 	end)
+	-- A point on a cell boundary lies in two to eight cells. These prefer an empty or a
+	-- solid one, trying the cell WorldToCell returns first, then the lower neighbours.
+	-- Cells are the voxels WriteVoxels and the region methods edit, as for ReadVoxels.
+	do
+		local cells = host.terrainCells
+		local function prefer(solid)
+			return function(_, position)
+				if typeof(position) ~= "Vector3" then
+					error(`Unable to cast {typeof(position)} to Vector3`, 2)
+				end
+				local base = (position / 4):Floor()
+				local steps = {}
+				for _, axis in { "X", "Y", "Z" } do
+					steps[axis] = if position[axis] / 4 == base[axis] then { 0, -1 } else { 0 }
+				end
+				for _, dx in steps.X do
+					for _, dy in steps.Y do
+						for _, dz in steps.Z do
+							local cell = base + Vector3.new(dx, dy, dz)
+							local mat, fill = cells.at(cell.X, cell.Y, cell.Z)
+							if (mat ~= Enum.Material.Air and fill > 0) == solid then
+								return cell
+							end
+						end
+					end
+				end
+				return base
+			end
+		end
+		method("Terrain", "WorldToCellPreferEmpty", prefer(false))
+		method("Terrain", "WorldToCellPreferSolid", prefer(true))
+		local HUGE = Vector3.one * math.huge
+		method("Terrain", "CountCells", function()
+			local n = 0
+			cells.each(-HUGE, HUGE, function()
+				n += 1
+			end)
+			return n
+		end)
+		-- A TerrainRegion keeps the non-empty cells of the inclusive cell box it copied,
+		-- relative to its lower corner. It belongs to the side that made it.
+		local regions = {}
+		host.terrainRegions = regions
+		local function box(region)
+			local lo, hi = region.Min, region.Max
+			return Vector3.new(lo.X, lo.Y, lo.Z), Vector3.new(hi.X, hi.Y, hi.Z)
+		end
+		method("Terrain", "CopyRegion", function(_, region)
+			if typeof(region) ~= "Region3int16" then
+				error(`Unable to cast {typeof(region)} to Region3int16`, 2)
+			end
+			local lo, hi = box(region)
+			local copied = { size = (hi - lo + Vector3.one):Max(Vector3.zero), cells = {} }
+			cells.each(lo, hi, function(x, y, z, mat, fill)
+				table.insert(copied.cells, { Vector3.new(x, y, z) - lo, mat, fill })
+			end)
+			local tr = Instance.new("TerrainRegion")
+			regions[tr] = copied
+			return tr
+		end)
+		method("Terrain", "PasteRegion", function(t, tr, corner, pasteEmpty)
+			if typeof(tr) ~= "Instance" or tr.ClassName ~= "TerrainRegion" then
+				error(`Unable to cast {typeof(tr)} to TerrainRegion`, 2)
+			elseif typeof(corner) ~= "Vector3int16" then
+				error(`Unable to cast {typeof(corner)} to Vector3int16`, 2)
+			elseif type(pasteEmpty) ~= "boolean" then
+				error(`Unable to cast {typeof(pasteEmpty)} to bool`, 2)
+			end
+			if t.Parent ~= world then
+				error("Terrain edits require the server", 2)
+			end
+			local copied = regions[tr] or { size = Vector3.zero, cells = {} }
+			local at = Vector3.new(corner.X, corner.Y, corner.Z)
+			if pasteEmpty and copied.size.Magnitude > 0 then
+				local clear = {}
+				cells.each(at, at + copied.size - Vector3.one, function(x, y, z)
+					table.insert(clear, Vector3.new(x, y, z))
+				end)
+				for _, cell in clear do
+					cells.set(t, cell.X, cell.Y, cell.Z, Enum.Material.Air, 0)
+				end
+			end
+			for _, c in copied.cells do
+				local cell = at + c[1]
+				cells.set(t, cell.X, cell.Y, cell.Z, c[2], c[3])
+			end
+		end)
+	end
 	method("Terrain", "CellCornerToWorld", function(_, x, y, z)
 		return Vector3.new(x, y, z) * 4
 	end)
@@ -3556,6 +3644,13 @@ return function(host, env, world, heartbeat, signal)
 	-- Tween state by Tween instance.
 	local tweens = {}
 	readExtra = function(o, k)
+		if k == "MaxExtents" and o.ClassName == "Terrain" then
+			return Region3int16.new(Vector3int16.new(-32000, -32000, -32000), Vector3int16.new(32000, 32000, 32000))
+		end
+		if k == "SizeInCells" and o.ClassName == "TerrainRegion" then
+			local copied = host.terrainRegions[o]
+			return if copied then copied.size else Vector3.zero
+		end
 		if (RIGID[k] or k == "AccessoryBlob") and o.ClassName == "HumanoidDescription" then
 			local ok, v = pcall(get, o, k)
 			return if ok then v elseif k == "AccessoryBlob" then "[]" else ""

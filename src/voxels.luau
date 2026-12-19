@@ -178,6 +178,76 @@ return function(host, world, insert, remove)
 		end
 		return mats, occs
 	end)
+	-- Single cells, by cell coordinates, for the cell helpers in physics.luau.
+	local cells = {}
+	function cells.at(x, y, z)
+		local page = pageFor(math.floor(x / 16), math.floor(z / 16), false)
+		local layer = page and page.layers[y]
+		if layer then
+			local offset = ((x % 16) * 16 + z % 16) * 5
+			return materials[buffer.readu8(layer, offset)] or air, buffer.readf32(layer, offset + 1)
+		end
+		return air, 0
+	end
+	-- Calls fn(x, y, z, material, occupancy) for each non-empty cell between the
+	-- inclusive cell corners lo and hi, visiting only pages that hold edits.
+	function cells.each(lo, hi, fn)
+		for px, row in pages do
+			if px * 16 + 15 < lo.X or px * 16 > hi.X then
+				continue
+			end
+			for pz, page in row do
+				if pz * 16 + 15 < lo.Z or pz * 16 > hi.Z then
+					continue
+				end
+				for y, layer in page.layers do
+					if y < lo.Y or y > hi.Y then
+						continue
+					end
+					for i = 0, 15 do
+						local x = px * 16 + i
+						if x < lo.X or x > hi.X then
+							continue
+						end
+						for k = 0, 15 do
+							local z = pz * 16 + k
+							local offset = (i * 16 + k) * 5
+							local m = materials[buffer.readu8(layer, offset)]
+							local o = buffer.readf32(layer, offset + 1)
+							if z >= lo.Z and z <= hi.Z and m and m ~= air and o > 0 then
+								fn(x, y, z, m, o)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	function cells.set(t, x, y, z, mat, fill)
+		assert(t.Parent == world, "Terrain edits require the server")
+		assert(ids[mat] and type(fill) == "number" and fill >= 0 and fill <= 1, "Invalid voxel material or occupancy")
+		local page = pageFor(math.floor(x / 16), math.floor(z / 16), true)
+		page.terrain = t
+		if page.active then
+			for _, id in page.parts do
+				remove(id)
+			end
+			table.clear(page.parts)
+			page.active = false
+		end
+		local layer = page.layers[y]
+		if not layer then
+			if mat == air or fill == 0 then
+				return
+			end
+			layer = buffer.create(1280)
+			page.layers[y] = layer
+		end
+		local offset = ((x % 16) * 16 + z % 16) * 5
+		buffer.writeu8(layer, offset, ids[mat])
+		buffer.writef32(layer, offset + 1, fill)
+	end
+	host.terrainCells = cells
 	return function()
 		table.clear(pages)
 	end, ensure

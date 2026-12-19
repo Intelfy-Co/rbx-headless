@@ -454,6 +454,56 @@ fn terrain_edits_survive_partial_updates_and_clear() {
 }
 
 #[test]
+fn terrain_counts_copies_and_pastes_cells_and_prefers_cells_on_edges() {
+    test(
+        r#"
+ local t = workspace.Terrain
+ local Grass, Air = Enum.Material.Grass, Enum.Material.Air
+ assert(t.MaxExtents.Min == Vector3int16.new(-32000, -32000, -32000) and t.MaxExtents.Max == Vector3int16.new(32000, 32000, 32000))
+ assert(t:CountCells() == 0)
+ t:FillRegion(Region3.new(Vector3.zero, Vector3.new(8, 4, 8)), 4, Grass)
+ local mats, occs = { { { Grass } } }, { { { 0.5 } } }
+ t:WriteVoxels(Region3.new(Vector3.new(0, 4, 0), Vector3.new(4, 8, 4)), 4, mats, occs)
+ assert(t:CountCells() == 5)
+ -- On an edge, the cell above the grass is empty and the one below is solid.
+ local edge = Vector3.new(2, 4, 2)
+ assert(t:WorldToCell(edge) == Vector3.new(0, 1, 0))
+ assert(t:WorldToCellPreferSolid(edge) == Vector3.new(0, 1, 0), "half full counts as solid")
+ assert(t:WorldToCellPreferEmpty(Vector3.new(6, 4, 6)) == Vector3.new(1, 1, 1))
+ assert(t:WorldToCellPreferSolid(Vector3.new(6, 4, 6)) == Vector3.new(1, 0, 1))
+ assert(t:WorldToCellPreferEmpty(Vector3.new(8, 2, 2)) == Vector3.new(2, 0, 0))
+ assert(t:WorldToCellPreferSolid(Vector3.new(8, 2, 2)) == Vector3.new(1, 0, 0))
+ assert(t:WorldToCellPreferSolid(Vector3.new(30, 30, 30)) == Vector3.new(7, 7, 7), "no solid neighbour")
+ assert(t:WorldToCellPreferEmpty(Vector3.new(5, 1, 5)) == Vector3.new(1, 0, 1), "inside a cell")
+ assert(not pcall(t.WorldToCellPreferEmpty, t, 1))
+ -- A copy keeps the cells; pasting can keep or overwrite what is there.
+ local region = t:CopyRegion(Region3int16.new(Vector3int16.new(0, 0, 0), Vector3int16.new(1, 1, 1)))
+ assert(region.ClassName == "TerrainRegion" and region.SizeInCells == Vector3.new(2, 2, 2))
+ t:WriteVoxels(Region3.new(Vector3.new(44, 4, 4), Vector3.new(48, 8, 8)), 4, { { { Enum.Material.Rock } } }, { { { 1 } } })
+ t:PasteRegion(region, Vector3int16.new(10, 0, 0), false)
+ assert(t:CountCells() == 11)
+ local m, o = t:ReadVoxels(Region3.new(Vector3.new(40, 0, 0), Vector3.new(48, 8, 8)), 4)
+ assert(m[1][1][1] == Grass and m[1][2][1] == Grass and o[1][2][1] == 0.5 and m[2][2][2] == Enum.Material.Rock, "kept the rock")
+ t:PasteRegion(region, Vector3int16.new(10, 0, 0), true)
+ m, o = t:ReadVoxels(Region3.new(Vector3.new(40, 0, 0), Vector3.new(48, 8, 8)), 4)
+ assert(m[2][2][2] == Air and t:CountCells() == 10, "overwrote it")
+ assert(workspace:Raycast(Vector3.new(42, 20, 2), Vector3.new(0, -30, 0)).Instance == t, "pasted cells collide")
+ -- The whole map can be copied, cleared and restored.
+ local all = t:CopyRegion(t.MaxExtents)
+ assert(all.SizeInCells == Vector3.new(64001, 64001, 64001))
+ t:Clear()
+ assert(t:CountCells() == 0)
+ t:PasteRegion(all, t.MaxExtents.Min, true)
+ assert(t:CountCells() == 10)
+ assert(Instance.new("TerrainRegion").SizeInCells == Vector3.zero)
+ assert(not pcall(t.CopyRegion, t, Region3.new(Vector3.zero, Vector3.one)))
+ assert(not pcall(t.PasteRegion, t, region, Vector3.zero, true))
+ assert(not pcall(t.PasteRegion, t, workspace, Vector3int16.new(0, 0, 0), true))
+ "#,
+    );
+}
+
+#[test]
 fn camera_roll_occlusion_and_terrain_cell_helpers() {
     test(
         r#"
