@@ -143,16 +143,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 104. [x] **Image load state.** (#32) ImageLabel and ImageButton `IsLoaded`, the way Sound's works: images in the place have loaded, and one set during the session loads on the next frame unless a fixture marks it missing. UI code waits on it before showing a frame.
 105. [x] **Weld activity.** (#32) WeldConstraint `Active`, true while the weld is enabled and it and both its parts are in Workspace. Workspace `InsertPoint` and Terrain `MaterialColors` leave the baseline: Roblox documents them as Studio editor fields.
 106. [x] **Camera state and age checks.** (#32) Player `GetCameraState`, from the player's client camera, and `PromptAgeCheck`, with outcomes a test controls that set `AgeChecked`.
-107. [x] **Collections.** CollectionService `CreateCollection` and `GetCollections` and the Collection datatype, with its query syntax and callbacks, kept live as instances join and leave. New games build kill bricks and pickups on them.
-108. [x] **Chat styles and groups.** Players `BubbleChat` and `ClassicChat` from the place's chat style, and TextChatService `ChatTranslationEnabled` and `GetChatGroupsAsync`, from fixtures.
-109. [x] **Data store scopes and rate limits.** DataStoreOptions `AllScopes`, with keys prefixed by their scope, and DataStoreService `SetRateLimitForRequestType` setting the request budgets.
-110. [x] **UI styles.** StyleSheet, StyleRule and StyleLink applied to GUI objects, and Instance `GetStyled`, `GetStyledPropertyChangedSignal` and `StyledPropertiesChanged`.
-111. [x] **Solid modeling.** BasePart `UnionAsync`, `SubtractAsync` and `IntersectAsync`, returning a UnionOperation with the combined bounds. This is the CSG entry of the Systems table.
-112. [x] **Collision summaries.** BasePart `BindToCollisionSummaries`, reporting the touches the spatial index finds each step.
-113. [x] **Web streams.** HttpService `CreateWebStreamClient`, from the HTTP fixture.
-114. [x] **Virtual input and VR recentering.** UserInputService `CreateVirtualInput` and `RecenterUserHeadCFrame`.
-115. [x] **Free assets and mesh parts.** InsertService `GetFreeModelsAsync`, `GetFreeDecalsAsync` and `CreateMeshPartAsync`, AssetService `CreateMeshPartAsync`, `LoadAssetAsync` and `SearchAudioAsync`, and MeshPart `ApplyMesh`, from fixtures.
-116. [ ] **Editable images and meshes.** AssetService `CreateEditableImage`, `CreateEditableImageAsync`, `CreateEditableMesh`, `CreateEditableMeshAsync` and `ComposeDecalAsync`. EditableImage and its creation methods are done; remaining: `CreateEditableMesh`, `CreateEditableMeshAsync`, the EditableMesh class, `ComposeDecalAsync` and EditableImage's projected draws, which need EditableMesh.
+107. [x] **Collections.** (#33) CollectionService `CreateCollection` and `GetCollections` and the Collection datatype, with its query syntax and callbacks, kept live as instances join and leave. New games build kill bricks and pickups on them.
+108. [x] **Chat styles and groups.** (#33) Players `BubbleChat` and `ClassicChat` from the place's chat style, and TextChatService `ChatTranslationEnabled` and `GetChatGroupsAsync`, from fixtures.
+109. [x] **Data store scopes and rate limits.** (#33) DataStoreOptions `AllScopes`, with keys prefixed by their scope, and DataStoreService `SetRateLimitForRequestType` setting the request budgets.
+110. [x] **UI styles.** (#33) StyleSheet, StyleRule and StyleLink applied to GUI objects, and Instance `GetStyled`, `GetStyledPropertyChangedSignal` and `StyledPropertiesChanged`.
+111. [x] **Solid modeling.** (#33) BasePart `UnionAsync`, `SubtractAsync` and `IntersectAsync`, returning a UnionOperation with the combined bounds. This is the CSG entry of the Systems table.
+112. [x] **Collision summaries.** (#33) BasePart `BindToCollisionSummaries`, reporting the touches the spatial index finds each step.
+113. [x] **Web streams.** (#33) HttpService `CreateWebStreamClient`, from the HTTP fixture.
+114. [x] **Virtual input and VR recentering.** (#33) UserInputService `CreateVirtualInput` and `RecenterUserHeadCFrame`.
+115. [x] **Free assets and mesh parts.** (#33) InsertService `GetFreeModelsAsync`, `GetFreeDecalsAsync` and `CreateMeshPartAsync`, AssetService `CreateMeshPartAsync`, `LoadAssetAsync` and `SearchAudioAsync`, and MeshPart `ApplyMesh`, from fixtures.
+116. [ ] **Editable images and meshes.** AssetService `CreateEditableImage`, `CreateEditableImageAsync`, `CreateEditableMesh`, `CreateEditableMeshAsync` and `ComposeDecalAsync`. EditableImage and its creation methods are done (#33); remaining: `CreateEditableMesh`, `CreateEditableMeshAsync`, the EditableMesh class, `ComposeDecalAsync` and EditableImage's projected draws, which need EditableMesh.
 117. [ ] **Asset and place creation.** AssetService `CreateAssetAsync`, `CreateAssetVersionAsync`, `CreatePlaceAsync`, `CreatePlaceInPlayerInventoryAsync`, `SavePlaceAsync`, `CreateDataModelContentAsync`, `CreateDecalAsync`, `CreateSurfaceAppearanceAsync`, `CreatePlatformContentAsync`, `PromptCreatePlatformContentAsync` and `PromptImportAnimationClipFromVideoAsync`, recorded for assertions.
 118. [ ] **Calls and sharing.** SocialService call invites (`CanSendCallInviteAsync`, `CallInviteStateChanged` and `OnCallInviteInvoked`), the phone book, link sharing, feedback prompts and self view, from fixtures.
 
