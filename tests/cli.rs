@@ -5430,6 +5430,69 @@ fn touch_taps_and_gestures_reach_touch_enabled_clients() {
 }
 
 #[test]
+fn notifications_show_dismiss_and_press_buttons() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local a, b = game.Players.Player1, game.Players.Player2
+        local id = headless.client(a, [[
+            _G.log = {}
+            local function log(text) return function() table.insert(_G.log, text) end end
+            local gs = game:GetService("GuiService")
+            local id = gs:SendNotification({
+                Title = "Trade", Text = "Accept the trade?", Icon = "rbxassetid://1",
+                Buttons = {
+                    { Text = "Yes", ButtonType = Enum.NotificationButtonType.Primary, OnActivated = log("yes") },
+                    { Text = "No", ButtonType = Enum.NotificationButtonType.Secondary, OnActivated = log("no") },
+                },
+                OnDisplay = log("display"), OnDismiss = log("dismiss"),
+            })
+            assert(type(id) == "string" and #id > 0 and #_G.log == 0, "shows later")
+            local other = gs:SendNotification({ Text = "Saved" })
+            assert(other ~= id)
+            task.wait()
+            assert(table.concat(_G.log, ",") == "display")
+            assert(gs:DismissNotification(other) and not gs:DismissNotification(other) and not gs:DismissNotification("x"))
+            assert(not pcall(gs.SendNotification, gs, "x"))
+            assert(not pcall(gs.SendNotification, gs, { Title = 1 }))
+            assert(not pcall(gs.SendNotification, gs, { Buttons = { { Text = "x", ButtonType = Enum.KeyCode.A } } }))
+            assert(not pcall(gs.SendNotification, gs, { OnDisplay = 1 }))
+            assert(not pcall(gs.DismissNotification, gs, 1))
+            return id
+        ]])
+        local shown = headless.notifications(a)
+        assert(#shown == 1 and shown[1].id == id and shown[1].Title == "Trade" and shown[1].Text == "Accept the trade?")
+        assert(shown[1].Icon == "rbxassetid://1" and table.concat(shown[1].Buttons, ",") == "Yes,No")
+        assert(#headless.notifications(b) == 0, "each client has its own")
+        assert(not pcall(headless.pressNotification, a, id, "Maybe"))
+        assert(not pcall(headless.pressNotification, b, id, 1))
+        headless.pressNotification(a, id, "No")
+        assert(#headless.notifications(a) == 0)
+        assert(headless.client(a, "return table.concat(_G.log, ',')") == "display,no,dismiss")
+        -- Dismissing runs OnDismiss without a button; a dismissed notification never shows.
+        assert(headless.client(b, [[
+            local gs = game:GetService("GuiService")
+            local log = {}
+            local id = gs:SendNotification({ OnDisplay = function() table.insert(log, "display") end, OnDismiss = function() table.insert(log, "dismiss") end })
+            assert(gs:DismissNotification(id))
+            task.wait()
+            local kept = gs:SendNotification({ Buttons = { { Text = "Ok", OnActivated = function() table.insert(log, "ok") end } } })
+            _G.kept = kept
+            return table.concat(log, ",") == "dismiss"
+        ]]))
+        headless.pressNotification(b, headless.notifications(b)[1].id, 1)
+        assert(#headless.notifications(b) == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn core_ui_menus_keep_their_state_per_client() {
     run(
         &[

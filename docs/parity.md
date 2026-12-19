@@ -115,7 +115,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 76. [x] **Sound listener and mixer clock.** (#29) SoundService `SetListener`, `GetListener` and `GetMixerTime`.
 77. [x] **Verified players and profiles.** (#29) `Player:IsVerified` and `Players:GetProfileConfigurationFromUserIdAsync`, from fixtures. Trading and ranked modes gate on verification when a player joins.
 78. [x] **GUI insets.** The top bar and device safe areas: `GuiService:GetInsetArea` and `GetGuiInset`, ScreenGui `ScreenInsets` and `IgnoreGuiInset` in the estimated layout, and `TopbarInset`. HUD code places itself below the top bar at startup.
-79. [ ] **Notifications.** GuiService `SendNotification` and `DismissNotification`, with their button, display and dismiss callbacks, and a test helper to press a button.
+79. [x] **Notifications.** GuiService `SendNotification` and `DismissNotification`, with their button, display and dismiss callbacks, and a test helper to press a button.
 80. [ ] **Surface joints.** Workspace `JoinToOutsiders` and `UnjoinFromOutsiders`, welding parts to touching outsiders. Building games call them when a player places a part.
 81. [ ] **Terrain cell helpers.** Terrain `WorldToCellPreferEmpty`, `WorldToCellPreferSolid`, `CountCells`, `CopyRegion` and `PasteRegion`.
 82. [ ] **Voxel channels and material slots.** Terrain `ReadVoxelChannels`, `WriteVoxelChannels`, `GetMaterialSlot`, `SetMaterialSlot` and `ResetMaterialSlot`.
