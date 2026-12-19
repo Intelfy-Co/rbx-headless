@@ -6,6 +6,17 @@ return function(host, world, insert, remove)
 	for i, mat in Enum.Material:GetEnumItems() do
 		materials[i], ids[mat] = mat, i
 	end
+	-- Material slots 2 to 63, set with SetMaterialSlot. A cell painted by slot stores
+	-- 192 + its index and has the slot's base material. Roblox draws the cells of a
+	-- reset slot with an invalid material; here they keep the base they last had.
+	local slots, former, SLOT = {}, {}, 192
+	local function decode(byte)
+		if byte >= SLOT then
+			local slot = slots[byte - SLOT] or former[byte - SLOT]
+			return if slot then slot.base else air, byte - SLOT
+		end
+		return materials[byte], nil
+	end
 	local function regionGrid(region, resolution)
 		assert(resolution == 4, "Expected four-stud voxels")
 		local corner = (region.CFrame.Position - region.Size / 2) / 4
@@ -52,7 +63,7 @@ return function(host, world, insert, remove)
 				end
 				for _, y in keys do
 					local layer = page.layers[y]
-					local m = materials[buffer.readu8(layer, offset)]
+					local m = decode(buffer.readu8(layer, offset))
 					local f = buffer.readf32(layer, offset + 1)
 					if m and m ~= air and f > 0 then
 						if start and (top < y or (mat == water) ~= (m == water)) then
@@ -83,8 +94,9 @@ return function(host, world, insert, remove)
 			end
 		end
 	end
-	-- Write each cell of a region with cell(i, j, k, material, occupancy), which
-	-- gets the cell's current voxel and returns its new material and occupancy.
+	-- Write each cell of a region with cell(i, j, k, material, occupancy, slot), which
+	-- gets the cell's current voxel and returns its new material and occupancy, and
+	-- the slot that paints it, if any.
 	local function write(t, region, res, cell)
 		assert(t.Parent == world, "Terrain edits require the server")
 		local x0, y0, z0, nx, ny, nz = regionGrid(region, res)
@@ -109,13 +121,14 @@ return function(host, world, insert, remove)
 						layer = page.layers[y]
 					end
 					local offset = ((x % 16) * 16 + z % 16) * 5
-					local mat, fill
+					local mat, fill, slot
 					if layer then
-						mat, fill = cell(i, j, k, materials[buffer.readu8(layer, offset)] or air, buffer.readf32(layer, offset + 1))
+						local m, current = decode(buffer.readu8(layer, offset))
+						mat, fill, slot = cell(i, j, k, m or air, buffer.readf32(layer, offset + 1), current)
 					else
-						mat, fill = cell(i, j, k, air, 0)
+						mat, fill, slot = cell(i, j, k, air, 0, nil)
 					end
-					local id = ids[mat]
+					local id = if slot then SLOT + slot else ids[mat]
 					assert(id and type(fill) == "number" and fill >= 0 and fill <= 1, "Invalid voxel material or occupancy")
 					if not layer and mat == air and fill == 0 then
 						continue
@@ -146,11 +159,11 @@ return function(host, world, insert, remove)
 		assert(ids[from] and ids[to], "Invalid terrain material")
 		local half = region.Size / 2
 		host.replaceTerrainPrimitives(region.CFrame.Position - half, region.CFrame.Position + half, from, to)
-		write(t, region, res, function(_, _, _, mat, fill)
+		write(t, region, res, function(_, _, _, mat, fill, slot)
 			if mat == from and fill > 0 then
 				return to, if to == air then 0 else fill
 			end
-			return mat, fill
+			return mat, fill, slot
 		end)
 	end)
 	host.method("Terrain", "ReadVoxels", function(_, region, res)
@@ -170,7 +183,7 @@ return function(host, world, insert, remove)
 					local layer = page and page.layers[y]
 					if layer then
 						local offset = ((x % 16) * 16 + z % 16) * 5
-						m[k] = materials[buffer.readu8(layer, offset)] or air
+						m[k] = decode(buffer.readu8(layer, offset)) or air
 						o[k] = buffer.readf32(layer, offset + 1)
 					end
 				end
@@ -185,11 +198,12 @@ return function(host, world, insert, remove)
 		local layer = page and page.layers[y]
 		if layer then
 			local offset = ((x % 16) * 16 + z % 16) * 5
-			return materials[buffer.readu8(layer, offset)] or air, buffer.readf32(layer, offset + 1)
+			local m, slot = decode(buffer.readu8(layer, offset))
+			return m or air, buffer.readf32(layer, offset + 1), slot
 		end
-		return air, 0
+		return air, 0, nil
 	end
-	-- Calls fn(x, y, z, material, occupancy) for each non-empty cell between the
+	-- Calls fn(x, y, z, material, occupancy, slot) for each non-empty cell between the
 	-- inclusive cell corners lo and hi, visiting only pages that hold edits.
 	function cells.each(lo, hi, fn)
 		for px, row in pages do
@@ -212,10 +226,10 @@ return function(host, world, insert, remove)
 						for k = 0, 15 do
 							local z = pz * 16 + k
 							local offset = (i * 16 + k) * 5
-							local m = materials[buffer.readu8(layer, offset)]
+							local m, slot = decode(buffer.readu8(layer, offset))
 							local o = buffer.readf32(layer, offset + 1)
 							if z >= lo.Z and z <= hi.Z and m and m ~= air and o > 0 then
-								fn(x, y, z, m, o)
+								fn(x, y, z, m, o, slot)
 							end
 						end
 					end
@@ -223,9 +237,10 @@ return function(host, world, insert, remove)
 			end
 		end
 	end
-	function cells.set(t, x, y, z, mat, fill)
+	function cells.set(t, x, y, z, mat, fill, slot)
 		assert(t.Parent == world, "Terrain edits require the server")
-		assert(ids[mat] and type(fill) == "number" and fill >= 0 and fill <= 1, "Invalid voxel material or occupancy")
+		local id = if slot then SLOT + slot else ids[mat]
+		assert(id and type(fill) == "number" and fill >= 0 and fill <= 1, "Invalid voxel material or occupancy")
 		local page = pageFor(math.floor(x / 16), math.floor(z / 16), true)
 		page.terrain = t
 		if page.active then
@@ -244,10 +259,197 @@ return function(host, world, insert, remove)
 			page.layers[y] = layer
 		end
 		local offset = ((x % 16) * 16 + z % 16) * 5
-		buffer.writeu8(layer, offset, ids[mat])
+		buffer.writeu8(layer, offset, id)
 		buffer.writef32(layer, offset + 1, fill)
 	end
 	host.terrainCells = cells
+	local TERRAIN = {}
+	for _, name in
+		{
+			"WoodPlanks", "Basalt", "Slate", "CrackedLava", "Concrete", "Limestone", "Pavement", "Brick",
+			"Cobblestone", "Rock", "Sandstone", "Grass", "LeafyGrass", "Sand", "Snow", "Mud", "Ground",
+			"Asphalt", "Salt", "Ice", "Glacier",
+		}
+	do
+		TERRAIN[Enum.Material[name]] = true
+	end
+	-- Slot changes alter the base material of cells that use them; rebuild colliders.
+	local function rebuild()
+		for _, row in pages do
+			for _, page in row do
+				if page.active then
+					for _, id in page.parts do
+						remove(id)
+					end
+					table.clear(page.parts)
+					page.active = false
+				end
+			end
+		end
+	end
+	local function slotIndex(i, lowest)
+		if type(i) ~= "number" or i % 1 ~= 0 then
+			error(`Unable to cast {typeof(i)} to int`, 3)
+		elseif i < lowest or i > 63 then
+			error(`Material slot {i} is out of range; slots run from {lowest} to 63`, 3)
+		end
+		return i
+	end
+	host.method("Terrain", "GetMaterialSlot", function(_, i)
+		local slot = slots[slotIndex(i, 0)]
+		if slot then
+			return slot.base, slot.variant, slot.color
+		end
+		return nil
+	end)
+	host.method("Terrain", "SetMaterialSlot", function(t, i, base, variant, color)
+		slotIndex(i, 2)
+		if typeof(base) ~= "EnumItem" or base.EnumType ~= Enum.Material or not TERRAIN[base] then
+			error("SetMaterialSlot needs a terrain material other than Air and Water", 2)
+		elseif type(variant) ~= "string" then
+			error(`Unable to cast {typeof(variant)} to string`, 2)
+		elseif typeof(color) ~= "Color3" then
+			error(`Unable to cast {typeof(color)} to Color3`, 2)
+		end
+		if variant ~= "" then
+			local found = false
+			for _, o in t:FindFirstAncestorOfClass("DataModel"):GetService("MaterialService"):GetDescendants() do
+				if o:IsA("MaterialVariant") and o.Name == variant and o.BaseMaterial == base then
+					found = true
+					break
+				end
+			end
+			if not found then
+				error(`No MaterialVariant named {variant} for {base.Name} in MaterialService`, 2)
+			end
+		end
+		slots[i], former[i] = { base = base, variant = variant, color = color }, nil
+		rebuild()
+	end)
+	host.method("Terrain", "ResetMaterialSlot", function(_, i)
+		slotIndex(i, 2)
+		former[i] = slots[i] or former[i]
+		slots[i] = nil
+		rebuild()
+	end)
+	-- Channels. A cell holds one material, so water and a solid cannot share it: a
+	-- write that gives both keeps the solid when its occupancy is above 0.
+	local CHANNELS = { SolidMaterial = true, SolidMaterialIndex = true, SolidOccupancy = true, LiquidOccupancy = true }
+	host.method("Terrain", "ReadVoxelChannels", function(_, region, res, wanted)
+		local x0, y0, z0, nx, ny, nz = regionGrid(region, res)
+		if type(wanted) ~= "table" then
+			error(`Unable to cast {typeof(wanted)} to Array`, 2)
+		end
+		local size = Vector3.new(nx, ny, nz)
+		local out = { Size = size }
+		for _, id in wanted do
+			if not CHANNELS[id] then
+				error(`Unknown voxel channel {tostring(id)}`, 2)
+			end
+			out[id] = { Size = size }
+		end
+		for i = 1, nx do
+			for _, grid in out do
+				if type(grid) == "table" then
+					grid[i] = {}
+				end
+			end
+			for j = 1, ny do
+				for _, grid in out do
+					if type(grid) == "table" then
+						grid[i][j] = {}
+					end
+				end
+				for k = 1, nz do
+					local m, fill, slot = cells.at(x0 + i - 1, y0 + j - 1, z0 + k - 1)
+					local wet = m == water
+					local solid = not wet and m ~= air and fill > 0
+					local values = {
+						SolidMaterial = if solid then m else air,
+						SolidMaterialIndex = if slot then slot elseif wet then 1 else 0,
+						SolidOccupancy = if solid then fill else 0,
+						LiquidOccupancy = if wet then fill else 0,
+					}
+					for id, grid in out do
+						if type(grid) == "table" then
+							grid[i][j][k] = values[id]
+						end
+					end
+				end
+			end
+		end
+		return out
+	end)
+	host.method("Terrain", "WriteVoxelChannels", function(t, region, res, channels)
+		if type(channels) ~= "table" then
+			error(`Unable to cast {typeof(channels)} to Dictionary`, 2)
+		end
+		for id in channels do
+			if id ~= "Size" and not CHANNELS[id] then
+				error(`Unknown voxel channel {tostring(id)}`, 2)
+			end
+		end
+		local mats, indices = channels.SolidMaterial, channels.SolidMaterialIndex
+		local solids, liquids = channels.SolidOccupancy, channels.LiquidOccupancy
+		if mats and indices then
+			error("SolidMaterial and SolidMaterialIndex cannot be written together", 2)
+		end
+		local function at(grid, i, j, k)
+			local v = grid[i] and grid[i][j] and grid[i][j][k]
+			if v == nil then
+				error(`Voxel channel data is missing cell {i}, {j}, {k}`, 0)
+			end
+			return v
+		end
+		local function cell(i, j, k, mat, fill, slot)
+			local wet = mat == water
+			local solidMat = if wet then air else mat
+			local solidFill = if wet then 0 else fill
+			local liquid = if wet then fill else 0
+			local newSlot = if wet then nil else slot
+			if mats then
+				solidMat, newSlot = at(mats, i, j, k), nil
+				if typeof(solidMat) ~= "EnumItem" or solidMat.EnumType ~= Enum.Material or solidMat == water then
+					error("SolidMaterial values must be terrain materials other than Water", 0)
+				end
+			elseif indices then
+				local index = at(indices, i, j, k)
+				if type(index) ~= "number" or index % 1 ~= 0 or index < 0 or index > 63 then
+					error(`Material slot {tostring(index)} is out of range`, 0)
+				elseif index == 0 or index == 1 then
+					solidMat, newSlot = air, nil
+				elseif not slots[index] then
+					error(`Material slot {index} is not set`, 0)
+				else
+					solidMat, newSlot = slots[index].base, index
+				end
+			end
+			if solids then
+				solidFill = at(solids, i, j, k)
+			end
+			if liquids then
+				liquid = at(liquids, i, j, k)
+			end
+			if type(solidFill) ~= "number" or type(liquid) ~= "number" then
+				error("Voxel occupancies must be numbers", 0)
+			elseif solidMat ~= air and solidFill > 0 then
+				return solidMat, solidFill, newSlot
+			elseif liquid > 0 then
+				return water, liquid, nil
+			end
+			return air, 0, nil
+		end
+		-- Check every cell before writing any.
+		local _, _, _, nx, ny, nz = regionGrid(region, res)
+		for i = 1, nx do
+			for j = 1, ny do
+				for k = 1, nz do
+					cell(i, j, k, air, 0, nil)
+				end
+			end
+		end
+		write(t, region, res, cell)
+	end)
 	return function()
 		table.clear(pages)
 	end, ensure
