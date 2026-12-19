@@ -212,6 +212,10 @@ impl World {
         for id in self.nearby(&Aabb::new(p.min(p + d) - ext, p.max(p + d) + ext)) {
             let b = &self.parts[&id];
             if r == 0. {
+                // A ray that starts inside a part does not hit it, as in Roblox.
+                if b.shape.contains_point(&b.pose, p) {
+                    continue;
+                }
                 if let Some(h) =
                     b.shape
                         .cast_ray_and_get_normal(&b.pose, &Ray::new(p, d), 1., false)
