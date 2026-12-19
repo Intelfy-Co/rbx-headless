@@ -147,6 +147,11 @@
    "probe": "game:GetService(\"ConfigService\")"
   },
   {
+   "class": "ConfigSnapshot",
+   "area": "Scripts and instances",
+   "probe": "game:GetService(\"ConfigService\"):GetConfigAsync()"
+  },
+  {
    "class": "Vector3Value",
    "area": "Scripts and instances",
    "probe": "Instance.new(\"Vector3Value\")"

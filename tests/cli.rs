@@ -4723,6 +4723,71 @@ fn player_presence_and_account_details() {
 }
 
 #[test]
+fn live_configs_snapshot_refresh_and_test_values() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local ConfigService = game:GetService("ConfigService")
+        local p = game.Players:GetPlayers()[1]
+        headless.configs = { bossHealth = 100, title = "Hi", shop = { price = 5 } }
+        headless.playerConfigs = { [p.UserId] = { bossHealth = 150 } }
+        local snap = ConfigService:GetConfigAsync()
+        assert(snap.ClassName == "ConfigSnapshot" and snap:GetValue("bossHealth") == 100 and snap:GetValue("missing") == nil)
+        assert(snap:GetValue("shop").price == 5 and snap.Error == Enum.ConfigSnapshotErrorState.None and not snap.Outdated)
+        snap:GetValue("shop").price = 9
+        assert(snap:GetValue("shop").price == 5)
+        local mine = ConfigService:GetConfigForPlayerAsync(p)
+        assert(mine:GetValue("bossHealth") == 150 and mine:GetValue("title") == "Hi")
+        -- A new version is announced, and a snapshot changes only when refreshed.
+        local updates, seen = 0, {}
+        snap.UpdateAvailable:Connect(function() updates += 1 end)
+        snap:GetValueChangedSignal("bossHealth"):Connect(function(v) table.insert(seen, v) end)
+        headless.configs.bossHealth = 120
+        headless.publishConfigs()
+        assert(updates == 1 and snap.Outdated and snap:GetValue("bossHealth") == 100)
+        snap:Refresh()
+        assert(not snap.Outdated and snap:GetValue("bossHealth") == 120 and seen[1] == 120)
+        -- Testing values make a version of their own until cleared.
+        ConfigService:SetTestingValue("bossHealth", 200)
+        assert(updates == 2 and ConfigService:GetConfigAsync():GetValue("bossHealth") == 200)
+        snap:Refresh()
+        assert(snap:GetValue("bossHealth") == 200 and seen[2] == 200)
+        ConfigService:ClearTestingValue("bossHealth")
+        snap:Refresh()
+        assert(snap:GetValue("bossHealth") == 120 and #seen == 3)
+        -- An unavailable service fails until a version has loaded, then serves LoadFailed snapshots.
+        headless.configsUnavailable = true
+        local failed = ConfigService:GetConfigAsync()
+        assert(failed.Error == Enum.ConfigSnapshotErrorState.LoadFailed and failed:GetValue("title") == "Hi")
+        headless.configsUnavailable = false
+        failed:Refresh()
+        assert(failed.Error == Enum.ConfigSnapshotErrorState.None)
+        -- Configs are server-only.
+        assert(not pcall(ConfigService.GetConfigForPlayerAsync, ConfigService, "Player1"))
+        assert(not headless.client(p, "return (pcall(function() return game:GetService('ConfigService'):GetConfigAsync() end))"))
+    "#,
+        ],
+        0,
+    );
+    // Before any version has loaded, an unavailable service raises an error.
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        headless.configsUnavailable = true
+        assert(not pcall(function() return game:GetService("ConfigService"):GetConfigAsync() end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn group_relations_join_prompts_segments_and_brand_projects() {
     run(
         &[
