@@ -7537,6 +7537,48 @@ fn block_and_shape_casts_touching_checks_and_world_collision_groups() {
 }
 
 #[test]
+fn starter_player_settings_start_each_character() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(200, 1, 200), Vector3.new(0, -0.5, 0)
+        floor.Parent = workspace
+        local starter = game:GetService("StarterPlayer")
+        starter.CharacterWalkSpeed, starter.CharacterJumpPower, starter.CharacterJumpHeight = 24, 60, 10
+        starter.CharacterUseJumpPower, starter.CharacterMaxSlopeAngle = false, 45
+        starter.AutoJumpEnabled = false
+        -- A character spawns with StarterPlayer's settings, and its player's
+        -- AutoJumpEnabled, copied from StarterPlayer when the player joined.
+        local p = headless.join(7)
+        p:LoadCharacter()
+        local h = p.Character.Humanoid
+        assert(h.WalkSpeed == 24 and h.JumpPower == 60 and math.abs(h.JumpHeight - 10) < 1e-4)
+        assert(h.UseJumpPower == false and h.MaxSlopeAngle == 45 and h.AutoJumpEnabled == false)
+        -- It walks at that speed.
+        task.wait(0.5)
+        local root = p.Character.HumanoidRootPart
+        local start = root.Position
+        h:Move(Vector3.new(0, 0, -1))
+        task.wait(1)
+        h:Move(Vector3.zero)
+        local walked = ((root.Position - start) * Vector3.new(1, 0, 1)).Magnitude
+        assert(walked > 21 and walked < 25, walked)
+        -- Changing the settings changes only characters that spawn later.
+        starter.CharacterWalkSpeed = 10
+        assert(h.WalkSpeed == 24)
+        p.AutoJumpEnabled = true
+        p:LoadCharacter()
+        assert(p.Character.Humanoid.WalkSpeed == 10 and p.Character.Humanoid.AutoJumpEnabled == true)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn r6_rigs_follow_the_game_avatar_type() {
     run(
         &[
