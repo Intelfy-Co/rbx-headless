@@ -1042,6 +1042,44 @@ fn parties_and_experience_events_come_from_fixtures() {
 }
 
 #[test]
+fn user_service_lookups_come_from_players_and_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local UserService = game:GetService("UserService")
+        local p = game.Players:GetPlayers()[1]
+        headless.users = { [156] = { Name = "builderman", HasVerifiedBadge = true }, [7] = { Name = "seven", DisplayName = "Seven" } }
+        local start = time()
+        local infos = UserService:GetUserInfosByUserIdsAsync({ 156, -1, 999, 7, p.UserId, p.User })
+        assert(time() > start and #infos == 4, #infos)
+        local byId = {}
+        for _, info in infos do byId[info.Id] = info end
+        assert(byId[156].Username == "builderman" and byId[156].DisplayName == "builderman" and byId[156].HasVerifiedBadge)
+        assert(byId[7].DisplayName == "Seven" and not byId[7].HasVerifiedBadge and byId[p.UserId].Username == p.Name)
+        assert(headless.userLookups[#headless.userLookups].method == "GetUserInfosByUserIdsAsync")
+        assert(not pcall(UserService.GetUserInfosByUserIdsAsync, UserService, 156))
+        -- Results are limited to 250 a minute.
+        local many = {}
+        for i = 1, 250 do many[i] = 156 end
+        assert(not pcall(UserService.GetUserInfosByUserIdsAsync, UserService, many))
+        task.wait(60)
+        assert(#UserService:GetUserInfosByUserIdsAsync(many) == 250)
+        -- A global user ID resolves to the experience's User, as Player.User does.
+        assert(UserService:GetUserFromGlobalUserIdAsync(p.UserId) == p.User)
+        assert(UserService:GetUserFromGlobalUserIdAsync(156).DomainType == p.User.DomainType)
+        assert(not pcall(UserService.GetUserFromGlobalUserIdAsync, UserService, -5))
+        assert(not headless.client(p, "return (pcall(function() return game:GetService('UserService'):GetUserFromGlobalUserIdAsync(1) end))"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn friends_presence_and_game_invites_come_from_fixtures() {
     run(
         &[
