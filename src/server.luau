@@ -4,7 +4,7 @@ local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, 
 local workspace = game:GetService("Workspace")
 local players = game:GetService("Players")
 local headless = { seed = host.seed, messages = {} }
-host.clock, host.setSampler, host.invoke = clock, setSampler, invoke
+host.clock, host.setSampler, host.invoke, host.phases = clock, setSampler, invoke, phases
 host.view = function()
 	return headless.camera, #players:GetPlayers(), #headless.messages, headless.datastore.stats()
 end
