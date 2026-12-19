@@ -5586,6 +5586,8 @@ return function(host, env, heartbeat, signal)
 	do
 		headless.chatDisabled = {}
 		headless.chatMessages = {}
+		headless.chatGroups = {}
+		headless.chatTranslation = {}
 		local stamps, callbacks, ids = {}, {}, 0
 		-- Defaults for properties the instance model gives none. Reading one that was
 		-- never set finds it here; a client's TextSource reads its server original.
@@ -6007,6 +6009,60 @@ return function(host, env, heartbeat, signal)
 			env.task.wait()
 			return not disabled(from) and not disabled(to)
 		end)
+		do
+			-- The place's chat style is headless.chatStyle, Classic by default as in a new
+			-- place. BubbleChat and ClassicChat follow it until a script sets them. Each
+			-- user's own translation setting is headless.chatTranslation[userId], on by
+			-- default; the server has no user of its own and reads false.
+			local previous = host.default
+			function host.default(obj, k)
+				local players = (k == "BubbleChat" or k == "ClassicChat") and obj.ClassName == "Players"
+				if players or (k == "ChatTranslationEnabled" and obj.ClassName == "TextChatService") then
+					local ok, v = pcall(host.rawGet, obj, k)
+					if ok then
+						return v
+					elseif not players then
+						local player = clientPlayer(obj)
+						return player ~= nil and headless.chatTranslation[player.UserId] ~= false
+					end
+					local style = headless.chatStyle or Enum.ChatStyle.Classic
+					if type(style) == "string" then
+						style = Enum.ChatStyle[style]
+					end
+					return style == Enum.ChatStyle.ClassicAndBubble
+						or style == (if k == "BubbleChat" then Enum.ChatStyle.Bubble else Enum.ChatStyle.Classic)
+				end
+				return previous(obj, k)
+			end
+			-- Each player's chat group IDs, from headless.chatGroups[userId]. Without a
+			-- fixture every user whose chat is on shares the group "default".
+			method("TextChatService", "GetChatGroupsAsync", function(service, list)
+				serverOnly(service, "GetChatGroupsAsync")
+				if type(list) ~= "table" then
+					error(`Unable to cast {typeof(list)} to Instances`, 2)
+				end
+				local ids = {}
+				for i, p in list do
+					if typeof(p) ~= "Instance" or not p:IsA("Player") then
+						error("GetChatGroupsAsync expects an array of Players", 2)
+					end
+					present(p.UserId)
+					ids[i] = p.UserId
+				end
+				env.task.wait()
+				local out = {}
+				for i, id in ids do
+					local groups = headless.chatGroups[id]
+					if groups == nil then
+						groups = if disabled(id) then {} else { "default" }
+					end
+					groups = table.clone(groups)
+					table.sort(groups)
+					out[i] = groups
+				end
+				return out
+			end)
+		end
 		method("TextChatService", "CanUsersDirectChatAsync", function(service, requester, userIds)
 			requester = host.userIdOf(requester)
 			if type(userIds) == "table" then
