@@ -1496,6 +1496,17 @@
   "Output": "mU",
   "Warn": "mU"
  },
+ "Logger": {
+  "Error": "mU",
+  "FullPath": "pR",
+  "GetLogger": "mU",
+  "Info": "mU",
+  "Log": "mU",
+  "MessageOut": "eU",
+  "Name": "pR",
+  "Output": "mU",
+  "Warn": "mU"
+ },
  "LuaSourceContainer": {},
  "MarketplaceService": {
   "BindReceiptHandler": "mU",

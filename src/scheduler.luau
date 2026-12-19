@@ -29,6 +29,7 @@ return function()
 	-- resumes it to completion, as Roblox returns a remote callback's values
 	-- only to the engine. A plain coroutine.resume gets them instead.
 	local finishers = setmetatable({}, { __mode = "k" })
+	local phases
 	local function resume(co, ...)
 		if cancelled[co] or (owners[co] and owners[co].gone) then
 			return
@@ -41,8 +42,13 @@ return function()
 		if finish and coroutine.status(co) == "dead" then
 			finishers[co] = nil
 			finish(table.unpack(result, 1, result.n))
-		elseif not result[1] and not failure then
-			failure = tostring(result[2]) .. "\n" .. debug.traceback(co)
+		elseif not result[1] then
+			-- onError reports the error and returns true when the run goes on.
+			local trace = debug.traceback(co)
+			local goesOn = phases.onError and phases.onError(result[2], trace, co, owners[co])
+			if not goesOn and not failure then
+				failure = tostring(result[2]) .. "\n" .. trace
+			end
 		end
 	end
 	local function invoke(fn, finish, ...)
@@ -88,7 +94,7 @@ return function()
 		schedule(co, now, table.pack())
 		coroutine.yield()
 	end
-	local phases = {
+	phases = {
 		-- The coroutines in a parallel phase.
 		desynced = parallel,
 		desynchronize = function()

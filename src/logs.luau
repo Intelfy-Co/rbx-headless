@@ -1,0 +1,305 @@
+-- The output log and script errors. Each DataModel, the server's and each client's,
+-- keeps its own log: print, warn, LogService's structured methods, Loggers and errors
+-- that end a script's thread append to it, up to 512 entries, and fire
+-- LogService.MessageOut there. Uncaught errors also fire ScriptContext.Error with the
+-- message, the stack trace and the script.
+return function(host, env)
+	local headless, method, property, event = env.headless, host.method, host.property, host.event
+	local MessageType = Enum.MessageType
+	local LIMIT = 512
+	local logs = {}
+	local function logOf(dm)
+		local log = logs[dm]
+		if not log then
+			log = { history = {}, service = dm:GetService("LogService"), firing = false }
+			logs[dm] = log
+		end
+		return log
+	end
+	-- Appends an entry and fires MessageOut on the DataModel's LogService and on the
+	-- logger and its ancestors. A message logged while MessageOut handlers run, such
+	-- as a print inside one, is kept without firing MessageOut again.
+	local function record(dm, kind, text, context, logger)
+		local log = logOf(dm)
+		table.insert(log.history, { message = text, messageType = kind, timestamp = env.tick(), context = context })
+		if #log.history > LIMIT then
+			table.remove(log.history, 1)
+		end
+		if log.firing then
+			return
+		end
+		log.firing = true
+		local ok, err = pcall(function()
+			while logger do
+				event(logger.instance, "MessageOut"):fire(text, kind, context)
+				logger = logger.parent
+			end
+			event(log.service, "MessageOut"):fire(text, kind, context)
+		end)
+		log.firing = false
+		if not ok then
+			error(err, 0)
+		end
+	end
+	local function joined(...)
+		local args = table.pack(...)
+		for i = 1, args.n do
+			args[i] = tostring(args[i])
+		end
+		return table.concat(args, " ", 1, args.n)
+	end
+	-- print and warn for scripts in a DataModel, writing to the test log through
+	-- write and writeWarn, which the DataModel's structured logs use too.
+	local writers = {}
+	function host.printers(dm, write, writeWarn)
+		writers[dm] = { write, writeWarn }
+		return function(...)
+			write(...)
+			record(dm, MessageType.MessageOutput, joined(...))
+		end, function(...)
+			writeWarn(...)
+			record(dm, MessageType.MessageWarning, joined(...))
+		end
+	end
+	local function writerOf(dm)
+		return writers[dm] or writers[game]
+	end
+
+	-- Context values are stored as Roblox documents: Instances as their full path,
+	-- functions as "<function>", other non-primitive values through tostring, and
+	-- numeric keys as strings unless the same string key is set.
+	local function stored(v, seen)
+		local kind = typeof(v)
+		if kind == "Instance" then
+			return v:GetFullName()
+		elseif kind == "function" then
+			return "<function>"
+		elseif kind == "table" then
+			if seen[v] then
+				return tostring(v)
+			end
+			seen[v] = true
+			local out = {}
+			for k, x in v do
+				if type(k) == "number" then
+					out[tostring(k)] = stored(x, seen)
+				end
+			end
+			for k, x in v do
+				if type(k) == "string" then
+					out[k] = stored(x, seen)
+				end
+			end
+			seen[v] = nil
+			return out
+		elseif kind == "string" or kind == "number" or kind == "boolean" then
+			return v
+		end
+		return tostring(v)
+	end
+	local function contextOf(context, n, name)
+		if context == nil then
+			return nil
+		elseif type(context) ~= "table" then
+			error(`invalid argument #{n} to '{name}' (table expected, got {typeof(context)})`, 4)
+		end
+		return stored(context, {})
+	end
+	local function shown(v)
+		if type(v) == "table" then
+			local ok, text = pcall(host.encode, v)
+			return if ok then text else tostring(v)
+		end
+		return tostring(v)
+	end
+	-- {key} takes the context's value; {{ and }} are literal braces. Without a context
+	-- the message is used as it is. A key the context lacks stays as written.
+	local function render(message, context)
+		if context == nil then
+			return message
+		end
+		local text = message:gsub("{{", "\1"):gsub("}}", "\2"):gsub("{([^{}]*)}", function(key)
+			local v = context[key]
+			return if v == nil then nil else shown(v)
+		end)
+		return (text:gsub("\1", "{"):gsub("\2", "}"))
+	end
+	local function check(message, n, name)
+		if type(message) ~= "string" then
+			error(`invalid argument #{n} to '{name}' (string expected, got {typeof(message)})`, 4)
+		end
+	end
+	-- Logs one structured message and writes it to the test log. Error level with
+	-- throws set raises the structured error LogService:Error documents.
+	local function log(dm, kind, message, context, logger, throws)
+		local text = render(message, context)
+		local write = writerOf(dm)
+		if kind == MessageType.MessageWarning then
+			write[2](text)
+		else
+			write[1](text)
+		end
+		record(dm, kind, text, context, logger)
+		if throws and kind == MessageType.MessageError then
+			error(
+				setmetatable({ message = text, template = message, context = context, stack = debug.traceback() }, {
+					__tostring = function(e)
+						return e.message
+					end,
+				}),
+				0
+			)
+		end
+	end
+	local levels = {
+		Output = MessageType.MessageOutput,
+		Info = MessageType.MessageInfo,
+		Warn = MessageType.MessageWarning,
+		Error = MessageType.MessageError,
+	}
+	local function kindOf(kind, name)
+		if typeof(kind) == "EnumItem" and kind.EnumType == MessageType then
+			return kind
+		end
+		local ok, item = pcall(function()
+			return MessageType[kind]
+		end)
+		if type(kind) == "string" and ok and item then
+			return item
+		end
+		error(`invalid argument #1 to '{name}' (MessageType expected, got {typeof(kind)})`, 3)
+	end
+
+	property("ScriptContext", "Error", function(o)
+		return event(o, "Error")
+	end)
+	property("LogService", "MessageOut", function(o)
+		return event(o, "MessageOut")
+	end)
+	property("Logger", "MessageOut", function(o)
+		return event(o, "MessageOut")
+	end)
+	method("LogService", "GetLogHistory", function(o)
+		local out = {}
+		for _, entry in logOf(o.Parent).history do
+			table.insert(out, table.clone(entry))
+		end
+		return out
+	end)
+	method("LogService", "ClearOutput", function(o)
+		table.clear(logOf(o.Parent).history)
+	end)
+	-- Only a Team Test participant's client can read the log of another, and the
+	-- simulator never runs a Team Test.
+	method("LogService", "GetLogHistoryAsync", function()
+		error("GetLogHistoryAsync is only available from a client during a Team Test", 2)
+	end)
+	for name, kind in levels do
+		method("LogService", name, function(o, message, context)
+			check(message, 1, name)
+			log(o.Parent, kind, message, contextOf(context, 2, name), nil, true)
+		end)
+	end
+	method("LogService", "Log", function(o, kind, message, context)
+		kind = kindOf(kind, "Log")
+		check(message, 2, "Log")
+		log(o.Parent, kind, message, contextOf(context, 3, "Log"), nil, true)
+	end)
+
+	-- Loggers: one per name under a parent, kept for the session.
+	local loggers, children = {}, {}
+	local function named(owner, name, path)
+		if type(name) ~= "string" then
+			error(`invalid argument #1 to 'GetLogger' (string expected, got {typeof(name)})`, 3)
+		elseif name == "" or name:find(".", 1, true) or name:find("%c") then
+			error("Logger names must not be empty or contain '.' or control characters", 3)
+		end
+		children[owner] = children[owner] or {}
+		local found = children[owner][name]
+		if not found then
+			found = Instance.new("Logger")
+			found.Name = name
+			local parent = loggers[owner]
+			loggers[found] = {
+				instance = found,
+				parent = parent,
+				path = if path then path .. "." .. name else name,
+				dm = if parent then parent.dm else owner.Parent,
+			}
+			children[owner][name] = found
+		end
+		return found
+	end
+	local function loggerOf(o)
+		return loggers[o] or error("This Logger is no longer valid", 3)
+	end
+	method("LogService", "GetLogger", function(o, name)
+		return named(o, name)
+	end)
+	method("Logger", "GetLogger", function(o, name)
+		return named(o, name, loggerOf(o).path)
+	end)
+	host.derive("Logger", {
+		FullPath = {
+			function(o)
+				local l = loggers[o]
+				return if l then l.path else o.Name
+			end,
+		},
+	})
+	-- A Logger's Error and Log at error level log without throwing.
+	for name, kind in levels do
+		method("Logger", name, function(o, message, context)
+			local l = loggerOf(o)
+			check(message, 1, name)
+			log(l.dm, kind, message, contextOf(context, 2, name), l, false)
+		end)
+	end
+	method("Logger", "Log", function(o, kind, message, context)
+		local l = loggerOf(o)
+		kind = kindOf(kind, "Log")
+		check(message, 2, "Log")
+		log(l.dm, kind, message, contextOf(context, 3, "Log"), l, false)
+	end)
+
+	-- An error that ended a thread: logged, recorded in headless.scriptErrors as
+	-- {message, stackTrace, script} and fired on ScriptContext.Error. The script is the
+	-- one whose code raised it. Returns true when the run goes on, as it does in Roblox,
+	-- which headless.allowScriptErrors allows for game threads; a thread the test file
+	-- started, isTest(env) of its first function, always fails the test.
+	headless.scriptErrors = {}
+	headless.allowScriptErrors = false
+	local reporting = false
+	function host.scriptError(dm, err, trace, co, isTest)
+		if reporting then
+			return false
+		end
+		reporting = true
+		local message = tostring(err)
+		local script, testThread
+		for level = 0, 200 do
+			local f = debug.info(co, level, "f")
+			if f == nil then
+				break
+			end
+			local ok, fenv = pcall(getfenv, f)
+			if ok and type(fenv) == "table" then
+				if not script and typeof(rawget(fenv, "script")) == "Instance" then
+					script = rawget(fenv, "script")
+				end
+				testThread = isTest(fenv)
+			end
+		end
+		table.insert(headless.scriptErrors, { message = message, stackTrace = trace, script = script })
+		local ok = pcall(function()
+			record(dm, MessageType.MessageError, message)
+			event(dm:GetService("ScriptContext"), "Error"):fire(message, trace, script)
+		end)
+		reporting = false
+		local goesOn = ok and not testThread and headless.allowScriptErrors == true
+		if goesOn then
+			writerOf(dm)[1](message .. "\n" .. trace)
+		end
+		return goesOn
+	end
+end

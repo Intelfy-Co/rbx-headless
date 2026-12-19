@@ -117,6 +117,11 @@
    "probe": "game:GetService(\"LogService\")"
   },
   {
+   "class": "Logger",
+   "area": "Scripts and instances",
+   "probe": "game:GetService(\"LogService\"):GetLogger(\"parity\")"
+  },
+  {
    "class": "Stats",
    "area": "Scripts and instances",
    "probe": "game:GetService(\"Stats\")"

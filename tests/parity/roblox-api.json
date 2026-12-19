@@ -1823,6 +1823,24 @@
    ],
    "properties": []
   },
+  "Logger": {
+   "callbacks": [],
+   "events": [
+    "MessageOut"
+   ],
+   "methods": [
+    "Error",
+    "GetLogger",
+    "Info",
+    "Log",
+    "Output",
+    "Warn"
+   ],
+   "properties": [
+    "FullPath",
+    "Name"
+   ]
+  },
   "LuaSourceContainer": {
    "callbacks": [],
    "events": [],

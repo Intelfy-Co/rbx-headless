@@ -16,7 +16,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 
 | System | Status | What works, and what is missing |
 | --- | --- | --- |
-| Script runtime | Simulated | Server Scripts, LocalScripts and ModuleScripts start as in Play, in a DataModel that has the services Studio creates for a place. `require` takes an instance or a `./`, `../`, `@self/` or `@game/` path. `task`, `wait`, Heartbeat, `os.clock` and `DateTime` run on a virtual 60 Hz clock. Local time is UTC and dates format in en-us for every locale. `IsStudio()` returns true unless you pass `--no-studio`. Actors get their own module cache, `_G` and `shared`, and parallel phases run in order on the virtual clock, with property writes and tree changes refused while desynchronized. SharedTable and SharedTableRegistry. RunService's fixed-step bindings run at their StepFrequency; prediction status follows `PredictionMode` and the local character's distance, and clients never mispredict, so nothing is rolled back or resimulated. Game code follows each tracked member's thread safety in a parallel phase and its simulation access in functions bound with BindToSimulation, from the API reference. Missing: true concurrency. |
+| Script runtime | Simulated | Server Scripts, LocalScripts and ModuleScripts start as in Play, in a DataModel that has the services Studio creates for a place. `require` takes an instance or a `./`, `../`, `@self/` or `@game/` path. `task`, `wait`, Heartbeat, `os.clock` and `DateTime` run on a virtual 60 Hz clock. Local time is UTC and dates format in en-us for every locale. `IsStudio()` returns true unless you pass `--no-studio`. Each DataModel keeps an output log of prints, warnings, LogService's structured messages and Loggers, and an error that ends a thread fires ScriptContext.Error and, by default, fails the test. Actors get their own module cache, `_G` and `shared`, and parallel phases run in order on the virtual clock, with property writes and tree changes refused while desynchronized. SharedTable and SharedTableRegistry. RunService's fixed-step bindings run at their StepFrequency; prediction status follows `PredictionMode` and the local character's distance, and clients never mispredict, so nothing is rolled back or resimulated. Game code follows each tracked member's thread safety in a parallel phase and its simulation access in functions bound with BindToSimulation, from the API reference. Missing: true concurrency. |
 | Clients and replication | Simulated | Each player has its own DataModel, module cache and `_G`. Server changes to the tree, names, attributes, tags and every property a script writes, services' included, reach clients on the next heartbeat in tests as in Play, new instances in the order the server added them, and a client that starts later copies each service's saved properties. References point at each client's own copies. A one-way network latency from `--network-latency` or `headless.latency` delays replication. `GetNetworkPing` returns its round trip. With StreamingEnabled, clients hold parts and models streamed in around each player's foci, by ModelStreamingMode, and Opportunistic stream-out; there is no bandwidth limit or memory pressure, and integrity pauses are not simulated. |
 | Remote events and functions | Simulated | RemoteEvent, UnreliableRemoteEvent, RemoteFunction, BindableEvent and BindableFunction. Messages and invocations wait for a listener or callback, up to 256 per remote. Tables and buffers are copied, functions arrive as nil, other keys as strings and instances are mapped to each side's copy. Unreliable messages are dropped past 1000 bytes (an estimate of Roblox's encoding), with nothing connected, past the client rate limit and at a seeded loss rate; reliable client messages past about 500 a second wait their turn. Network latency delays messages one way and invocations both ways. |
 | DataStores | Partial | Standard and ordered stores, Roblox's key and value checks and error codes, UpdateAsync, and budgets, outages, latency and seeded faults. Each request type has Roblox's default limit per server, or the one `SetRateLimitForRequestType` sets, and requests past it queue and drop as Roblox's do, with a setting to turn the defaults off. MessagingService and MemoryStoreService work within the worker; fixtures stand in for other servers' messages and subscribers, a delivery delay can be set, and memory store updates retry when another request changes their key. Versions, key info, UserIds and metadata, key and data store listing, all-scopes stores, and ordered `BatchGetAsync`. Standard GetAsync caches keys for 4 seconds per store object, and `UseCache` false skips the cache; ordered stores do not cache. Versions expire 30 days after they are replaced, and memory stores take Roblox's structure, partition and key limits, with a fixture for other servers' users. Each key has Roblox's 25 MB a minute of reads and 4 MB of writes, counted on this server, and values have the 4 MB limit. |
@@ -235,7 +235,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 186. [x] **Jumping and Landed states.** (#43) A jump enters the Jumping state before Freefall, and reaching the ground after Freefall passes through Landed, as the HumanoidStateType reference documents. Double-jump and landing scripts wait for them on StateChanged; today a jump goes straight to Freefall and a landing to Running.
 187. [x] **References to respawned characters.** (#43) In `--empty` runs, a reference the server writes to a respawned character's parts, such as `Seat.Occupant`, reaches the client as its copy of the new character rather than an orphaned copy (found in #41).
 188. [x] **Track more classes.** Extend the parity tracker to 82 more classes that game scripts use, such as ScriptContext, LogService, the UI layouts, the Input Action System, the audio API, joints and constraints, character controllers and more platform services, then add their gaps to this roadmap. A missing member on an untracked class stopped scripts without showing in the coverage.
-189. [ ] **Script errors and logs.** `ScriptContext.Error` for errors that end a script's thread, and LogService's `MessageOut`, `GetLogHistory`, `ClearOutput`, structured `Output`, `Info`, `Warn`, `Error` and `Log`, and `GetLogger` with its Logger objects. Error reporters and analytics connect them at startup.
+189. [x] **Script errors and logs.** `ScriptContext.Error` for errors that end a script's thread, and LogService's `MessageOut`, `GetLogHistory`, `ClearOutput`, structured `Output`, `Info`, `Warn`, `Error` and `Log`, and `GetLogger` with its Logger objects. Error reporters and analytics connect them at startup.
 190. [ ] **Layout content sizes.** UIGridStyleLayout `AbsoluteContentSize` and `ApplyLayout`, UIGridLayout `AbsoluteCellSize` and `AbsoluteCellCount`, and ScrollingFrame `AbsoluteCanvasSize` and `AbsoluteWindowSize`, from the estimated layout. Shop and inventory UIs size their canvases from AbsoluteContentSize at startup, and reading it raised an error.
 191. [ ] **Input actions.** InputContext, InputAction and InputBinding: bound keys, mouse buttons, gamepad input and touch buttons drive each action's state, `Pressed`, `Released` and `StateChanged` by context priority and sinking, with `GetState` and `InputBinding:Fire`. This is Roblox's recommended input API.
 192. [ ] **Audio players.** AudioPlayer `Play`, `Stop`, `IsPlaying`, `IsReady`, `TimeLength`, `TimePosition`, looping and the `Ended` and `Looped` events on the virtual clock, from the sound length fixture. Games on the new audio API start music and effects this way.
@@ -268,16 +268,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**86% of the methods, events and callbacks** that game scripts can use on the 193 tracked classes are available (912 of 1056). The baseline has 2114 members, from the Roblox engine API reference fetched 2026-12-19.
+**87% of the methods, events and callbacks** that game scripts can use on the 194 tracked classes are available (930 of 1063). The baseline has 2123 members, from the Roblox engine API reference fetched 2026-12-19.
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (202 of 202), across 45 tracked datatypes. Datatype properties are counted separately.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 699/819 (85%) |
-| Events | 203/227 (89%) |
+| Methods | 714/825 (87%) |
+| Events | 206/228 (90%) |
 | Callbacks | 10/10 (100%) |
-| Properties (readable) | 1009/1058 (95%) |
+| Properties (readable) | 1011/1060 (95%) |
 | Datatype constructors and functions | 92/92 (100%) |
 | Datatype methods | 99/99 (100%) |
 | Datatype properties | 189/189 (100%) |
@@ -287,7 +287,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 | Area | Methods | Events and callbacks | Properties (readable) |
 | --- | --- | --- | --- |
-| Scripts and instances | 82/106 (77%) | 35/38 (92%) | 35/59 (59%) |
+| Scripts and instances | 97/112 (87%) | 38/39 (97%) | 37/61 (61%) |
 | Players and characters | 92/127 (72%) | 42/49 (86%) | 237/247 (96%) |
 | World and physics | 98/99 (99%) | 6/6 (100%) | 319/323 (99%) |
 | Navigation | 5/5 (100%) | 2/2 (100%) | 1/1 (100%) |
@@ -324,8 +324,9 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Debris | Scripts and instances | 1/1 (100%) | – | – |
 | RunService | Scripts and instances | 14/14 (100%) | 8/8 (100%) | – |
 | Actor | Scripts and instances | 3/3 (100%) | – | – |
-| ScriptContext | Scripts and instances | – | 0/1 (0%) | – |
-| LogService | Scripts and instances | 0/9 (0%) | 0/1 (0%) | – |
+| ScriptContext | Scripts and instances | – | 1/1 (100%) | – |
+| LogService | Scripts and instances | 9/9 (100%) | 1/1 (100%) | – |
+| Logger | Scripts and instances | 6/6 (100%) | 1/1 (100%) | 2/2 (100%) |
 | Stats | Scripts and instances | 0/2 (0%) | – | 0/22 (0%) |
 | ReplicatedFirst | Scripts and instances | 1/1 (100%) | – | – |
 | ContentProvider | Scripts and instances | 1/10 (10%) | 0/1 (0%) | 1/2 (50%) |
@@ -557,8 +558,6 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 <details><summary>By class</summary>
 
-- **ScriptContext:** Error
-- **LogService:** ClearOutput, Error, GetLogHistory, GetLogHistoryAsync, GetLogger, Info, Log, MessageOut, Output, Warn
 - **Stats:** GetMemoryUsageMbForTag, GetTotalMemoryUsageMb
 - **ContentProvider:** AssetFetchFailed, GetAssetFetchStatus, GetAssetFetchStatusChangedSignal, ListEncryptedAssets, RegisterDefaultEncryptionKey, RegisterDefaultSessionKey, RegisterEncryptedAsset, RegisterSessionEncryptedAsset, UnregisterDefaultEncryptionKey, UnregisterEncryptedAsset
 - **ConfigService:** ClearTestingValue, GetConfigAsync, GetConfigForPlayerAsync, SetTestingValue
