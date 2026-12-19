@@ -1677,19 +1677,46 @@ return function(host, env, world, heartbeat, signal)
 	local zero = Vector3.zero
 	local up = Vector3.yAxis
 	local flat = V(1, 0, 1)
-	local function pivot(model)
-		local root = model.PrimaryPart
-			or model:FindFirstChild("HumanoidRootPart")
-			or model:FindFirstChildWhichIsA("BasePart", true)
-		return if root then root.CFrame else CFrame.identity
+	-- A model pivots on its primary part's pivot, else on WorldPivot. A new model has
+	-- none and pivots on the center of its parts' world-aligned bounds until the pivot
+	-- is first set, by a script, PivotTo or MoveTo. WorldPivot is kept as the model's
+	-- own property, so clones keep it.
+	local function worldPivot(model)
+		local ok, cf = pcall(get, model, "WorldPivot")
+		return if ok then cf else nil
 	end
-	method("Model", "GetPivot", pivot)
+	local function pivot(model, ignorePrimary)
+		local primary = not ignorePrimary and model.PrimaryPart
+		if primary then
+			return primary.CFrame * primary.PivotOffset
+		end
+		local fixed = worldPivot(model)
+		if fixed then
+			return fixed
+		end
+		local lo, hi
+		for _, p in model:GetDescendants() do
+			if isPart(p) then
+				local cf, size = p.CFrame, p.Size
+				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z) / 2
+				lo = if lo then lo:Min(cf.Position - r) else cf.Position - r
+				hi = if hi then hi:Max(cf.Position + r) else cf.Position + r
+			end
+		end
+		return if lo then CFrame.new((lo + hi) / 2) else CFrame.identity
+	end
+	method("Model", "GetPivot", function(model)
+		return pivot(model)
+	end)
 	method("Model", "PivotTo", function(model, cf)
 		local transform = cf * pivot(model):Inverse()
 		for _, part in model:GetDescendants() do
 			if isPart(part) then
 				part.CFrame = transform * part.CFrame
 			end
+		end
+		if not model.PrimaryPart then
+			model.WorldPivot = cf
 		end
 	end)
 	method("Model", "GetScale", function(m)
@@ -1729,8 +1756,13 @@ return function(host, env, world, heartbeat, signal)
 			p.CFrame += delta
 		end
 	end
+	-- A set WorldPivot moves with the model.
 	method("Model", "TranslateBy", function(model, delta)
 		translate(modelParts(model), vector(delta))
+		local fixed = not model.PrimaryPart and worldPivot(model)
+		if fixed then
+			model.WorldPivot = fixed + delta
+		end
 	end)
 	-- The highest top among other parts and terrain that the model's parts
 	-- would overlap after moving by offset, or nil when nothing is in the way.
@@ -1783,7 +1815,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 			offset += Vector3.new(0, math.max(highest - bottom, 0.01), 0)
 		end
+		local before = pivot(model)
 		translate(list, offset)
+		if not model.PrimaryPart then
+			model.WorldPivot = before + offset
+		end
 	end)
 	-- Destroys every joint and WeldConstraint attached to the model's parts, wherever it
 	-- is kept. A Humanoid in the model that requires its neck dies. Only models in a
@@ -3766,6 +3802,204 @@ return function(host, env, world, heartbeat, signal)
 			changed(o, k)
 			return true
 		end
+	end
+	-- Helpers for derived properties, shared by the property items below.
+	local derivedProps = {}
+	do
+		-- Properties the instance model lists without a value: derived[key] is a list of
+		-- {class, read, write}. read(o) returns the value. write(o, v) checks a write and
+		-- returns true once it has applied it; otherwise the value is stored as usual.
+		-- A key with no write for the class is read-only.
+		local derived = {}
+		local function derive(class, keys)
+			for key, entry in keys do
+				derived[key] = derived[key] or {}
+				table.insert(derived[key], { class = class, read = entry[1], write = entry[2] })
+			end
+		end
+		local function entryFor(o, k)
+			local list = derived[k]
+			if list then
+				for _, entry in list do
+					if o:IsA(entry.class) then
+						return entry
+					end
+				end
+			end
+			return nil
+		end
+		local function expect(k, kind, v)
+			if typeof(v) ~= kind then
+				error(`Unable to assign property {k}. {kind} expected, got {typeof(v)}`, 0)
+			end
+			return v
+		end
+		local baseRead, baseWrite = readExtra, writeExtra
+		readExtra = function(o, k)
+			local entry = entryFor(o, k)
+			if entry then
+				return entry.read(o)
+			end
+			return baseRead(o, k)
+		end
+		writeExtra = function(o, k, v)
+			local entry = entryFor(o, k)
+			if not entry then
+				return baseWrite(o, k, v)
+			end
+			if not entry.write then
+				error(`Unable to assign property {k}. Property is read only`, 3)
+			end
+			local ok, result = pcall(entry.write, o, v)
+			if not ok then
+				error(result, 3)
+			end
+			return result == true
+		end
+		-- Orientation and Rotation are the CFrame's angles in degrees, rounded to a
+		-- thousandth as Roblox rounds them, in Y, X, Z order for Orientation and X, Y, Z
+		-- for Rotation.
+		local function degrees(x, y, z)
+			local function round(a)
+				return math.round(math.deg(a) * 1000) / 1000
+			end
+			return Vector3.new(round(x), round(y), round(z))
+		end
+		local function stored(key, default)
+			return function(o)
+				local ok, v = pcall(get, o, key)
+				return if ok then v else default
+			end
+		end
+		local function rotated(key, make)
+			return function(p, v)
+				v = expect(key, "Vector3", v)
+				p.CFrame = CFrame.new(p.CFrame.Position) * make(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+				return true
+			end
+		end
+		local function shapeOf(p)
+			if p.ClassName == "WedgePart" then
+				return Enum.PartType.Wedge
+			elseif p.ClassName == "CornerWedgePart" then
+				return Enum.PartType.CornerWedge
+			elseif p:IsA("Part") then
+				return p.Shape
+			end
+			return nil
+		end
+		-- A wedge is a triangular prism and a corner wedge a pyramid with its apex at the
+		-- top right back corner. Other shapes balance at their center; MeshParts and
+		-- unions are treated as boxes.
+		local function centerOfMass(p)
+			local s, shapeType = p.Size, shapeOf(p)
+			if shapeType == Enum.PartType.Wedge then
+				return Vector3.new(0, -s.Y / 6, s.Z / 6)
+			elseif shapeType == Enum.PartType.CornerWedge then
+				return Vector3.new(s.X / 8, -s.Y / 4, -s.Z / 8)
+			elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
+				host.limit("estimatedMass")
+			end
+			return zero
+		end
+		host.centerOfMass = centerOfMass
+		local FACES = {
+			{ "X", Enum.NormalId.Right, Enum.NormalId.Left },
+			{ "Y", Enum.NormalId.Top, Enum.NormalId.Bottom },
+			{ "Z", Enum.NormalId.Back, Enum.NormalId.Front },
+		}
+		derive("BasePart", {
+			Orientation = {
+				function(p)
+					return degrees(p.CFrame:ToOrientation())
+				end,
+				rotated("Orientation", CFrame.fromOrientation),
+			},
+			Rotation = {
+				function(p)
+					return degrees(p.CFrame:ToEulerAnglesXYZ())
+				end,
+				rotated("Rotation", CFrame.fromEulerAnglesXYZ),
+			},
+			ExtentsCFrame = {
+				function(p)
+					return p.CFrame
+				end,
+			},
+			-- A cylinder's round faces span its smaller cross dimension and a ball its
+			-- smallest dimension.
+			ExtentsSize = {
+				function(p)
+					local s, shapeType = p.Size, shapeOf(p)
+					if shapeType == Enum.PartType.Cylinder then
+						local r = math.min(s.Y, s.Z)
+						return Vector3.new(s.X, r, r)
+					elseif shapeType == Enum.PartType.Ball then
+						return Vector3.one * math.min(s.X, s.Y, s.Z)
+					end
+					return s
+				end,
+			},
+			CenterOfMass = { centerOfMass },
+			CurrentPhysicalProperties = {
+				function(p)
+					return p.CustomPhysicalProperties or PhysicalProperties.new(p.Material)
+				end,
+			},
+			LocalTransparencyModifier = {
+				stored("LocalTransparencyModifier", 0),
+				function(_, v)
+					expect("LocalTransparencyModifier", "number", v)
+				end,
+			},
+			-- Physics runs every frame and nothing arrives late, so no part waits on an update.
+			ReceiveAge = {
+				function()
+					return 0
+				end,
+			},
+			ResizeIncrement = {
+				function(p)
+					return if p.ClassName == "TrussPart" then 2 else 1
+				end,
+			},
+			-- A truss resizes only along its axes that are not 2 studs long.
+			ResizeableFaces = {
+				function(p)
+					local list = {}
+					for _, axis in FACES do
+						if p.ClassName ~= "TrussPart" or p.Size[axis[1]] ~= 2 then
+							table.insert(list, axis[2])
+							table.insert(list, axis[3])
+						end
+					end
+					if #list == 0 then
+						return Faces.new(Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Bottom, Enum.NormalId.Front)
+					end
+					return Faces.new(table.unpack(list))
+				end,
+			},
+		})
+		derive("Explosion", {
+			LocalTransparencyModifier = {
+				stored("LocalTransparencyModifier", 0),
+				function(_, v)
+					expect("LocalTransparencyModifier", "number", v)
+				end,
+			},
+		})
+		derive("Model", {
+			WorldPivot = {
+				function(m)
+					return pivot(m, true)
+				end,
+				function(_, v)
+					expect("WorldPivot", "CFrame", v)
+				end,
+			},
+		})
+		derivedProps.derive, derivedProps.expect, derivedProps.stored = derive, expect, stored
+		derivedProps.degrees = degrees
 	end
 	-- TweenInfo is a read-only value compared by its fields. Enum arguments may be
 	-- items, names or values.

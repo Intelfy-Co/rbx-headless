@@ -4,6 +4,10 @@
   "Instance": [
    "IsInSandbox"
   ],
+  "PVInstance": [
+   "Origin",
+   "Pivot"
+  ],
   "Model": [
    "Scale"
   ]
