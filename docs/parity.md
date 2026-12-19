@@ -26,7 +26,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 | Navigation | Partial | PathfindingService with bounded A*, `FindPathAsync`, stacked floors and jumps. Paths report blocking and unblocking obstacles, checked four times a second. A Path is a table, not an Instance. Missing: Costs, PathfindingModifiers and PathfindingLinks. |
 | Input and UI | Partial | Synthetic keys, mouse buttons and gamepads (`headless.key`, `headless.gamepad`) and the UserInputService queries over them, ContextActionService priorities, action info, touch buttons on TouchEnabled clients and BindActivate tool activation, ProximityPrompt holds, triggers, and prompts and indicators shown by distance (`headless.prompt`, `InputHoldBegin`), and estimated GUI layout and text size, including `GetTextBoundsAsync`, below a top bar and within device safe areas from a fixture. Font family details come from a fixture. TextBox focus from `CaptureFocus` and `ReleaseFocus`. Mouse buttons, movement and the wheel reach GUI buttons and objects under the mouse (`headless.moveMouse`, `headless.wheel`), and `GetGuiObjectsAtPosition` hit-tests the layout. Touch taps and gestures on TouchEnabled clients (`headless.tap`, `headless.gesture`), trackpad pointer actions (`headless.trackpad`) and device sensors (`headless.motion`). Gamepad GUI navigation and selection groups. VirtualInput on a client, and VR head and hand readings from a fixture with recentering. StyleSheets, StyleRules, tokens and derived sheets style linked GUI for `GetStyled` and its change signals; styled values do not reach the layout, transitions do not animate and StyleQuery instances are not evaluated. The on-screen keyboard shows while a TextBox is focused on a touch-only client, and screen orientation follows the viewport. Nothing is rendered. |
 | Tweens and sound | Partial | Tween instances with Roblox's PlaybackState lifecycle, Pause, repeats, reverses, conflict cancellation, `TweenService:GetValue` and `SmoothDamp`, for every easing style. DelayTime runs before each playback; Roblox does not document whether it also runs before the reverse. Sounds whose length `headless.soundLengths` gives play on the virtual clock, firing Played, Paused, Resumed, Stopped, Ended and DidLoop; playback regions are ignored and no audio is produced. |
-| Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, and analytics counters. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects and bans. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. Missing: social features beyond user, friend, presence, invite, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
+| Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, and analytics counters. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects and bans. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. Missing: social features beyond user, friend, presence, invite, call, link sharing, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
 | Rendering and audio | Not simulated | Use [native recording](native.md) to capture a real Studio Play session. |
 
 See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for details of each system.
@@ -154,7 +154,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 115. [x] **Free assets and mesh parts.** (#33) InsertService `GetFreeModelsAsync`, `GetFreeDecalsAsync` and `CreateMeshPartAsync`, AssetService `CreateMeshPartAsync`, `LoadAssetAsync` and `SearchAudioAsync`, and MeshPart `ApplyMesh`, from fixtures.
 116. [x] **Editable images and meshes.** AssetService `CreateEditableImage`, `CreateEditableImageAsync`, `CreateEditableMesh`, `CreateEditableMeshAsync` and `ComposeDecalAsync`, the EditableMesh class and EditableImage's projected draws. EditableImage and its creation methods came in #33.
 117. [x] **Asset and place creation.** AssetService `CreateAssetAsync`, `CreateAssetVersionAsync`, `CreatePlaceAsync`, `CreatePlaceInPlayerInventoryAsync`, `SavePlaceAsync`, `CreateDataModelContentAsync`, `CreateDecalAsync`, `CreateSurfaceAppearanceAsync`, `CreatePlatformContentAsync`, `PromptCreatePlatformContentAsync` and `PromptImportAnimationClipFromVideoAsync`, recorded for assertions.
-118. [ ] **Calls and sharing.** SocialService call invites (`CanSendCallInviteAsync`, `CallInviteStateChanged` and `OnCallInviteInvoked`), the phone book, link sharing, feedback prompts and self view, from fixtures.
+118. [x] **Calls and sharing.** SocialService call invites (`CanSendCallInviteAsync`, `CallInviteStateChanged` and `OnCallInviteInvoked`), the phone book, link sharing, feedback prompts and self view, from fixtures.
 
 ## Keeping it current
 
@@ -170,15 +170,15 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**99% of the methods, events and callbacks** that game scripts can use on the 111 tracked classes are available (836 of 846). The baseline has 1463 members, from the Roblox engine API reference fetched 2026-12-18.
+**100% of the methods, events and callbacks** that game scripts can use on the 111 tracked classes are available (846 of 846). The baseline has 1463 members, from the Roblox engine API reference fetched 2026-12-18.
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (202 of 202), across 45 tracked datatypes. Datatype properties are counted separately.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 636/642 (99%) |
-| Events | 193/196 (98%) |
-| Callbacks | 7/8 (88%) |
+| Methods | 642/642 (100%) |
+| Events | 196/196 (100%) |
+| Callbacks | 8/8 (100%) |
 | Properties (readable) | 616/617 (100%) |
 | Datatype constructors and functions | 92/92 (100%) |
 | Datatype methods | 99/99 (100%) |
@@ -197,7 +197,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Data | 34/34 (100%) | 4/4 (100%) | 4/4 (100%) |
 | Tweens and sound | 14/14 (100%) | 8/8 (100%) | 34/34 (100%) |
 | Input and UI | 100/100 (100%) | 80/80 (100%) | 219/219 (100%) |
-| Platform services | 209/215 (97%) | 19/23 (83%) | 8/8 (100%) |
+| Platform services | 215/215 (100%) | 23/23 (100%) | 8/8 (100%) |
 
 ### By class
 
@@ -308,7 +308,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | BadgeService | Platform services | 4/4 (100%) | – | – |
 | PolicyService | Platform services | 2/2 (100%) | – | – |
 | GroupService | Platform services | 6/6 (100%) | – | – |
-| SocialService | Platform services | 8/14 (57%) | 1/5 (20%) | – |
+| SocialService | Platform services | 14/14 (100%) | 5/5 (100%) | – |
 | AnalyticsService | Platform services | 10/10 (100%) | – | – |
 | InsertService | Platform services | 6/6 (100%) | – | – |
 | AssetService | Platform services | 23/23 (100%) | – | – |
@@ -377,7 +377,6 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 <details><summary>By class</summary>
 
-- **SocialService:** CallInviteStateChanged, CanSendCallInviteAsync, HideSelfView, OnCallInviteInvoked, PhoneBookPromptClosed, PromptFeedbackSubmissionAsync, PromptLinkSharingAsync, PromptPhoneBook, ShareSheetClosed, ShowSelfView
 
 </details>
 
