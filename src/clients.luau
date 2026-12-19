@@ -741,6 +741,73 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			cam.CFrame = CFrame.lookAlong(at - look * zoom, look)
 		end)
 	end
+	-- Roblox's default keyboard controls, bound at the Input render priority while
+	-- the adapter is enabled and DevComputerMovementMode is not Scriptable or
+	-- ClickToMove: W or Up walks forward, S or Down back, A left and D right,
+	-- relative to the camera's heading, and Space or a gamepad's ButtonA jumps. Keys
+	-- typed into a focused TextBox do nothing. The character is moved only while a
+	-- key is held and stopped when the last one is released, so server Move and
+	-- MoveTo calls on it still work; Roblox's control script moves it every frame.
+	function host.defaultControls(c)
+		local K, moving = Enum.KeyCode, false
+		local input = c.game:GetService("UserInputService")
+		local function held(...)
+			for _, key in { ... } do
+				if input:IsKeyDown(key) then
+					return true
+				end
+			end
+			return false
+		end
+		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, function()
+			local player = c.forward[c.player]
+			local humanoid = player and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			local mode = player and player.DevComputerMovementMode
+			local active = humanoid
+				and c.controlState.enabled
+				and mode ~= Enum.DevComputerMovementMode.Scriptable
+				and mode ~= Enum.DevComputerMovementMode.ClickToMove
+				and not input:GetFocusedTextBox()
+			local dir = Vector3.zero
+			if active then
+				local function axis(on)
+					return if on then 1 else 0
+				end
+				dir = Vector3.new(
+					axis(held(K.D)) - axis(held(K.A)),
+					0,
+					axis(held(K.S, K.Down)) - axis(held(K.W, K.Up))
+				)
+				if held(K.Space) or input:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, K.ButtonA) then
+					humanoid.Jump = true
+				end
+			end
+			if dir.Magnitude > 0 then
+				moving = true
+				-- The camera's heading, from its back vector, as Roblox's controls take it.
+				local cam = c.game:GetService("Workspace").CurrentCamera
+				if cam then
+					local _, _, _, r00, r01, r02, _, _, r12, _, _, r22 = cam.CFrame:GetComponents()
+					local cosine, sine = r22, r02
+					if r12 >= 1 or r12 <= -1 then
+						cosine, sine = r00, -r01 * math.sign(r12)
+					end
+					local norm = math.sqrt(cosine * cosine + sine * sine)
+					dir = Vector3.new(
+						(cosine * dir.X + sine * dir.Z) / norm,
+						0,
+						(cosine * dir.Z - sine * dir.X) / norm
+					)
+				end
+				player:Move(dir, false)
+			elseif moving then
+				moving = false
+				if humanoid then
+					player:Move(Vector3.zero, false)
+				end
+			end
+		end)
+	end
 	function host.launchClient(player)
 		local fresh = clients[player] == nil
 		local c = ensureClient(player)
@@ -764,11 +831,16 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			host.followCamera(c)
 		end
 		if not scripts:FindFirstChild("PlayerModule") then
+			c.controlState = c.controlState or { enabled = true }
+			if not c.controlling then
+				c.controlling = true
+				host.defaultControls(c)
+			end
 			local module = Instance.new("ModuleScript")
 			module.Name = "PlayerModule"
 			module.Source = [[
 				local service=game:GetService("UserInputService")
-				local controls={enabled=true}
+				local controls=__controls
 				function controls:Enable(value) self.enabled=value~=false end
 				function controls:Disable() self.enabled=false end
 				function controls:GetMoveVector()
