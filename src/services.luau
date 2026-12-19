@@ -105,6 +105,7 @@ return function(host, env, heartbeat, signal)
 				"PromptBulkPurchaseFinished",
 				"PromptPremiumPurchaseFinished",
 				"PromptSubscriptionPurchaseFinished",
+				"PromptRobloxSubscriptionPurchaseFinished",
 				"PromptBundlePurchaseFinished",
 			},
 			Players = { "PlayerChatted", "UserSubscriptionStatusChanged", "PlayerMembershipChanged" },
@@ -2096,6 +2097,9 @@ return function(host, env, heartbeat, signal)
 		if k == "PredictionMode" then
 			error("Unable to assign property PredictionMode. Use RunService:SetPredictionMode", 0)
 		end
+		if k == "HasRobloxSubscription" and o.ClassName == "Player" then
+			error("Unable to assign property HasRobloxSubscription. Property is read only", 0)
+		end
 		-- IgnoreGuiInset is whether ScreenInsets leaves the core UI safe area. Setting it
 		-- false restores that area; true leaves it for the device safe area.
 		if k == "IgnoreGuiInset" and o.ClassName == "ScreenGui" then
@@ -2159,6 +2163,10 @@ return function(host, env, heartbeat, signal)
 		end
 		if k == "MembershipType" and obj.ClassName == "Player" then
 			return headless.memberships[obj.UserId] or Enum.MembershipType.None
+		end
+		if k == "HasRobloxSubscription" and obj.ClassName == "Player" then
+			local info = (headless.robloxSubscriptions or {})[(host.original(obj) or obj).UserId]
+			return info ~= nil and info.IsSubscribed == true
 		end
 		if k == "PartyId" and obj.ClassName == "Player" then
 			return partyOf(obj.UserId)
@@ -2847,6 +2855,52 @@ return function(host, env, heartbeat, signal)
 			return true
 		end)
 	)
+	-- A cancel prompt is answered by headless.purchase with kind "CancelSubscription":
+	-- true cancels a renewing subscription, which runs until its renewal time and then
+	-- ends, firing Players.UserSubscriptionStatusChanged.
+	method("MarketplaceService", "PromptCancelSubscription", function(_, p, id)
+		subscriptionId(id)
+		local player = serverPlayer(p)
+		table.insert(
+			headless.purchasePrompts,
+			{ player = player, userId = player.UserId, kind = "CancelSubscription", id = id }
+		)
+		env.task.defer(function()
+			local record = (headless.userSubscriptions[player.UserId] or {})[id]
+			local state = stateOf(record)
+			local renewing = state == Enum.SubscriptionState.SubscribedWillRenew
+				or state == Enum.SubscriptionState.SubscribedRenewalPaymentPending
+			if player.Parent == players and renewing and answer(player, "CancelSubscription", id) then
+				record.SubscriptionState = Enum.SubscriptionState.SubscribedWillNotRenew
+				record.ExpireTime, record.NextRenewTime = record.NextRenewTime or record.ExpireTime, nil
+				players.UserSubscriptionStatusChanged:fire(player, id)
+			end
+		end)
+	end)
+	-- The Roblox subscription prompt is answered by headless.purchase with kind
+	-- "RobloxSubscription". Subscribing sets headless.robloxSubscriptions[userId], with
+	-- this experience as the origin, and so Player.HasRobloxSubscription.
+	method("MarketplaceService", "PromptRobloxSubscriptionPurchase", function(_, p)
+		local player = serverPlayer(p)
+		table.insert(headless.purchasePrompts, { player = player, userId = player.UserId, kind = "RobloxSubscription" })
+		env.task.defer(function()
+			if player.Parent ~= players then
+				return
+			end
+			local subs = headless.robloxSubscriptions or {}
+			headless.robloxSubscriptions = subs
+			local current = subs[player.UserId]
+			local tried = not (current and current.IsSubscribed) and answer(player, "RobloxSubscription", nil)
+			if tried then
+				subs[player.UserId] = { IsSubscribed = true, IsOriginExperience = true, StartTime = env.DateTime.now() }
+				host.event(player, "HasRobloxSubscription"):fire()
+				for _, copy in host.replicas(player) do
+					host.event(copy, "HasRobloxSubscription"):fire()
+				end
+			end
+			finished(player, "PromptRobloxSubscriptionPurchaseFinished", player, tried)
+		end)
+	end)
 	method(
 		"MarketplaceService",
 		"PromptBundlePurchase",

@@ -1807,6 +1807,78 @@ fn product_ranking_bulk_premium_and_vip_prompts() {
 }
 
 #[test]
+fn roblox_subscription_and_cancel_prompts_follow_the_test_outcome() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local market = game:GetService("MarketplaceService")
+        local players = game:GetService("Players")
+        local a, b = players.Player1, players.Player2
+        assert(a.HasRobloxSubscription == false)
+        assert(not pcall(function() a.HasRobloxSubscription = true end))
+        local finished, changed = {}, 0
+        market.PromptRobloxSubscriptionPurchaseFinished:Connect(function(p, tried) table.insert(finished, `{p.Name}:{tried}`) end)
+        a:GetPropertyChangedSignal("HasRobloxSubscription"):Connect(function() changed += 1 end)
+        headless.client(a, [[
+            local market = game:GetService("MarketplaceService")
+            market.PromptRobloxSubscriptionPurchaseFinished:Connect(function(p, tried)
+                _G.seen = p == game.Players.LocalPlayer and tried
+            end)
+            game.Players.LocalPlayer:GetPropertyChangedSignal("HasRobloxSubscription"):Connect(function() _G.changed = true end)
+        ]])
+        market:PromptRobloxSubscriptionPurchase(b)
+        task.wait()
+        assert(finished[1] == "Player2:false" and not b.HasRobloxSubscription, "declined by default")
+        headless.purchase = function(player, kind) return kind == "RobloxSubscription" and player == a end
+        market:PromptRobloxSubscriptionPurchase(a)
+        task.wait()
+        assert(finished[2] == "Player1:true" and a.HasRobloxSubscription and changed == 1)
+        local prompt = headless.purchasePrompts[#headless.purchasePrompts]
+        assert(prompt.kind == "RobloxSubscription" and prompt.player == a)
+        local details = market:GetRobloxSubscriptionDetailsAsync(a)
+        assert(details.IsSubscribed and details.IsOriginExperience and details.StartTime)
+        assert(headless.client(a, "return _G.seen == true and _G.changed == true and game.Players.LocalPlayer.HasRobloxSubscription"))
+        market:PromptRobloxSubscriptionPurchase(a)
+        task.wait()
+        assert(finished[3] == "Player1:false" and changed == 1, "already subscribed")
+        headless.robloxSubscriptions[b.UserId] = { IsSubscribed = true }
+        assert(b.HasRobloxSubscription)
+        -- Cancelling a renewing subscription lets it run out.
+        headless.subscriptions = { ["EXP-1"] = { Name = "VIP" } }
+        headless.purchase = true
+        market:PromptSubscriptionPurchase(a, "EXP-1")
+        task.wait()
+        local status = {}
+        players.UserSubscriptionStatusChanged:Connect(function(p, id) table.insert(status, `{p.Name}:{id}`) end)
+        local renew = headless.userSubscriptions[a.UserId]["EXP-1"].NextRenewTime
+        headless.purchase = false
+        market:PromptCancelSubscription(a, "EXP-1")
+        task.wait()
+        assert(#status == 0 and market:GetUserSubscriptionStatusAsync(a, "EXP-1").IsRenewing, "kept")
+        headless.purchase = true
+        market:PromptCancelSubscription(a, "EXP-1")
+        task.wait()
+        assert(status[1] == "Player1:EXP-1" and headless.purchasePrompts[#headless.purchasePrompts].kind == "CancelSubscription")
+        local after = market:GetUserSubscriptionStatusAsync(a, "EXP-1")
+        assert(after.IsSubscribed and not after.IsRenewing)
+        local d = market:GetUserSubscriptionDetailsAsync(a, "EXP-1")
+        assert(d.SubscriptionState == Enum.SubscriptionState.SubscribedWillNotRenew and d.ExpireTime == renew and d.NextRenewTime == nil)
+        market:PromptCancelSubscription(b, "EXP-1")
+        task.wait()
+        assert(#status == 1, "nothing to cancel")
+        assert(not pcall(market.PromptCancelSubscription, market, a, 5))
+        assert(not pcall(market.PromptRobloxSubscriptionPurchase, market, workspace))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn subscriptions_bundles_and_price_levels_come_from_fixtures() {
     run(
         &[
