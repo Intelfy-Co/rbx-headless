@@ -2666,26 +2666,322 @@ return function(host, env, heartbeat, signal)
 		end)
 		host.screenAreas = areas
 	end
-	local function layout(obj, size)
-		if obj:IsA("ScreenGui") then
-			local area = host.insetArea(obj.ScreenInsets)
-			return if size then area.Max - area.Min else area.Min
+	local layout
+	do
+		local function resolve(value, size)
+			return Vector2.new(size.X * value.X.Scale + value.X.Offset, size.Y * value.Y.Scale + value.Y.Offset)
 		end
-		if obj:IsA("LayerCollector") then
-			return if size then headless.viewport or Vector2.new(1280, 720) else Vector2.zero
+		local area, arrange, canvasOf, bars
+		local measuring = {}
+		-- A visible GuiObject beside a UIListLayout or UIGridLayout is placed by it.
+		local function placer(obj)
+			if not obj.Visible then
+				return nil
+			end
+			local l = obj.Parent:FindFirstChildWhichIsA("UIGridStyleLayout")
+			return if l and (l:IsA("UIListLayout") or l:IsA("UIGridLayout")) then l else nil
 		end
-		if not obj:IsA("GuiObject") or not obj.Parent then
-			return Vector2.zero
+		function layout(obj, size)
+			if obj:IsA("ScreenGui") then
+				local a = host.insetArea(obj.ScreenInsets)
+				return if size then a.Max - a.Min else a.Min
+			end
+			if obj:IsA("LayerCollector") then
+				return if size then headless.viewport or Vector2.new(1280, 720) else Vector2.zero
+			end
+			if not obj:IsA("GuiObject") or not obj.Parent then
+				return Vector2.zero
+			end
+			local l = placer(obj)
+			local placed = l and arrange(l).items[obj]
+			if placed then
+				return if size then placed.size else placed.pos
+			end
+			local origin, box = area(obj.Parent)
+			-- Styled values, and explicitly set ones, place the object.
+			local s = resolve(obj:GetStyled("Size"), box)
+			if size then
+				return s
+			end
+			return origin + resolve(obj:GetStyled("Position"), box) - obj:GetStyled("AnchorPoint") * s
 		end
-		local parentSize = layout(obj.Parent, true)
-		-- Styled values, and explicitly set ones, place the object.
-		local value = obj:GetStyled(if size then "Size" else "Position")
-		local delta =
-			Vector2.new(parentSize.X * value.X.Scale + value.X.Offset, parentSize.Y * value.Y.Scale + value.Y.Offset)
-		if size then
-			return delta
+		-- Where an object's children go: a ScrollingFrame's canvas starts CanvasPosition
+		-- above and left of the frame and has its CanvasSize.
+		function area(obj)
+			if obj:IsA("ScrollingFrame") and obj.Parent then
+				-- The window follows the scroll bar the automatic canvas shows, measured
+				-- with the children placed as if it did not.
+				local canvas, full = canvasOf(obj, false), nil
+				if obj.AutomaticCanvasSize ~= Enum.AutomaticSize.None and not measuring[obj] then
+					measuring[obj] = true
+					local ok, result = pcall(canvasOf, obj, true)
+					measuring[obj] = nil
+					full = if ok then result else error(result, 0)
+				end
+				return layout(obj, false) - obj.CanvasPosition, canvas:Max(bars(obj, full or canvas))
+			elseif obj:IsA("GuiBase2d") then
+				return layout(obj, false), layout(obj, true)
+			end
+			return Vector2.zero, Vector2.zero
 		end
-		return layout(obj.Parent, false) + delta - obj:GetStyled("AnchorPoint") * layout(obj, true)
+		local function align(item, free)
+			local name = item.Name
+			if name == "Center" then
+				return free / 2
+			end
+			return if name == "Right" or name == "Bottom" then free else 0
+		end
+		-- The visible GuiObject siblings of a layout in its SortOrder: LayoutOrder, then
+		-- the order they were added, or Name.
+		local function members(l)
+			local list = {}
+			for i, child in l.Parent:GetChildren() do
+				if child:IsA("GuiObject") and child.Visible then
+					table.insert(list, { obj = child, i = i })
+				end
+			end
+			local byName = l.SortOrder == Enum.SortOrder.Name
+			table.sort(list, function(a, b)
+				if byName then
+					if a.obj.Name ~= b.obj.Name then
+						return a.obj.Name < b.obj.Name
+					end
+				elseif a.obj.LayoutOrder ~= b.obj.LayoutOrder then
+					return a.obj.LayoutOrder < b.obj.LayoutOrder
+				end
+				return a.i < b.i
+			end)
+			return list
+		end
+		local function vector(main, a, b)
+			return if main == "X" then Vector2.new(a, b) else Vector2.new(b, a)
+		end
+		-- A list lays its members along FillDirection with Padding between them, aligned
+		-- in the parent; with Wraps, a member that would pass the parent's edge starts a
+		-- new line. Flex sizing and UI constraints are not applied.
+		local function arrangeList(l, origin, box, list)
+			local vertical = l.FillDirection == Enum.FillDirection.Vertical
+			local main, cross = if vertical then "Y" else "X", if vertical then "X" else "Y"
+			local mainAlign = if vertical then l.VerticalAlignment else l.HorizontalAlignment
+			local crossAlign = if vertical then l.HorizontalAlignment else l.VerticalAlignment
+			local pad = box[main] * l.Padding.Scale + l.Padding.Offset
+			local lines, line = {}, nil
+			for _, e in list do
+				e.size = resolve(e.obj:GetStyled("Size"), box)
+				if not line or (l.Wraps and line.main + pad + e.size[main] > box[main] + 1e-6) then
+					line = { members = {}, main = -pad, cross = 0 }
+					table.insert(lines, line)
+				end
+				line.main += pad
+				e.at = line.main
+				line.main += e.size[main]
+				line.cross = math.max(line.cross, e.size[cross])
+				table.insert(line.members, e)
+			end
+			local longest, total = 0, 0
+			for i, ln in lines do
+				longest = math.max(longest, ln.main)
+				total += ln.cross + (if i > 1 then pad else 0)
+			end
+			local items = {}
+			local offset = if l.Wraps then align(crossAlign, box[cross] - total) else 0
+			for _, ln in lines do
+				local start = align(mainAlign, box[main] - ln.main)
+				for _, e in ln.members do
+					local c
+					if l.Wraps then
+						local within = l.ItemLineAlignment.Name
+						local free = ln.cross - e.size[cross]
+						c = offset
+							+ (
+								if within == "Start" or within == "Stretch" then 0
+								elseif within == "Center" then free / 2
+								elseif within == "End" then free
+								else align(crossAlign, free)
+							)
+					else
+						c = align(crossAlign, box[cross] - e.size[cross])
+					end
+					items[e.obj] = { pos = origin + vector(main, start + e.at, c), size = e.size }
+				end
+				offset += ln.cross + pad
+			end
+			return { items = items, content = vector(main, longest, total) }
+		end
+		-- A grid gives each member CellSize, filling FillDirection up to the parent's edge
+		-- or FillDirectionMaxCells, from StartCorner, and aligns the block in the parent.
+		local function arrangeGrid(l, origin, box, list)
+			local cell, gap = resolve(l.CellSize, box), resolve(l.CellPadding, box)
+			local horizontal = l.FillDirection == Enum.FillDirection.Horizontal
+			local main = if horizontal then "X" else "Y"
+			local step = cell[main] + gap[main]
+			local per = if step > 0 then math.max(1, math.floor((box[main] + gap[main]) / step + 1e-6)) else math.huge
+			if l.FillDirectionMaxCells > 0 then
+				per = math.min(per, l.FillDirectionMaxCells)
+			end
+			local n = #list
+			local along, lines = math.min(n, per), if n > 0 then math.ceil(n / per) else 0
+			local count = if horizontal then Vector2.new(along, lines) else Vector2.new(lines, along)
+			local content = Vector2.new(
+				count.X * cell.X + math.max(count.X - 1, 0) * gap.X,
+				count.Y * cell.Y + math.max(count.Y - 1, 0) * gap.Y
+			)
+			local start = origin
+				+ Vector2.new(align(l.HorizontalAlignment, box.X - content.X), align(l.VerticalAlignment, box.Y - content.Y))
+			local corner = l.StartCorner.Name
+			local items = {}
+			for k, e in list do
+				local m, c = (k - 1) % per, (k - 1) // per
+				local col, row = if horizontal then m else c, if horizontal then c else m
+				if corner == "TopRight" or corner == "BottomRight" then
+					col = count.X - 1 - col
+				end
+				if corner == "BottomLeft" or corner == "BottomRight" then
+					row = count.Y - 1 - row
+				end
+				items[e.obj] = { pos = start + Vector2.new(col * (cell.X + gap.X), row * (cell.Y + gap.Y)), size = cell }
+			end
+			return { items = items, content = content, cellSize = cell, cellCount = count }
+		end
+		-- Other UIGridStyleLayouts place nothing here; their content is measured as a list's.
+		function arrange(l)
+			local parent = l.Parent
+			if not parent or not parent:IsA("GuiBase2d") then
+				return { items = {}, content = Vector2.zero, cellSize = Vector2.zero, cellCount = Vector2.zero }
+			end
+			local origin, box = area(parent)
+			local list = members(l)
+			if l:IsA("UIGridLayout") then
+				return arrangeGrid(l, origin, box, list)
+			end
+			return arrangeList(l, origin, box, list)
+		end
+		-- A ScrollingFrame's canvas is its CanvasSize against the window. With full set,
+		-- AutomaticCanvasSize grows it on those axes to hold the children: a layout's
+		-- content, or the children's extent on the canvas. Children are placed on the
+		-- CanvasSize canvas, at least as large as the window, so automatic growth does
+		-- not resize them. The window leaves out the gutter of a visible scroll bar
+		-- whose inset is ScrollBar, or of any bar whose inset is Always.
+		function bars(sf, canvas)
+			local frame = layout(sf, true)
+			local thick = if sf.ScrollingEnabled then sf.ScrollBarThickness else 0
+			local dir = sf.ScrollingDirection.Name
+			local Inset = Enum.ScrollBarInset
+			local function gutter(inset, shown)
+				return thick > 0 and (inset == Inset.Always or (inset == Inset.ScrollBar and shown))
+			end
+			local v = gutter(sf.VerticalScrollBarInset, dir ~= "X" and canvas.Y > frame.Y)
+			local h = gutter(sf.HorizontalScrollBarInset, dir ~= "Y" and canvas.X > frame.X)
+			return frame - Vector2.new(if v then thick else 0, if h then thick else 0)
+		end
+		function canvasOf(sf, full)
+			local frame = layout(sf, true)
+			local canvas = resolve(sf.CanvasSize, bars(sf, resolve(sf.CanvasSize, frame)))
+			local auto = sf.AutomaticCanvasSize.Name
+			if not full or auto == "None" then
+				return canvas
+			end
+			local l = sf:FindFirstChildWhichIsA("UIGridStyleLayout")
+			local extent = Vector2.zero
+			if l then
+				extent = arrange(l).content
+			else
+				local origin = layout(sf, false) - sf.CanvasPosition
+				for _, child in sf:GetChildren() do
+					if child:IsA("GuiObject") and child.Visible then
+						extent = extent:Max(layout(child, false) - origin + layout(child, true))
+					end
+				end
+			end
+			return Vector2.new(
+				if auto ~= "Y" then math.max(canvas.X, extent.X) else canvas.X,
+				if auto ~= "X" then math.max(canvas.Y, extent.Y) else canvas.Y
+			)
+		end
+		host.derive("UIGridStyleLayout", {
+			AbsoluteContentSize = {
+				function(l)
+					host.limit("approximateLayout")
+					return arrange(l).content
+				end,
+			},
+		})
+		host.derive("UIGridLayout", {
+			AbsoluteCellSize = {
+				function(l)
+					host.limit("approximateLayout")
+					return arrange(l).cellSize
+				end,
+			},
+			AbsoluteCellCount = {
+				function(l)
+					host.limit("approximateLayout")
+					return arrange(l).cellCount
+				end,
+			},
+		})
+		host.derive("ScrollingFrame", {
+			AbsoluteCanvasSize = {
+				function(sf)
+					host.limit("approximateLayout")
+					return canvasOf(sf, true)
+				end,
+			},
+			AbsoluteWindowSize = {
+				function(sf)
+					host.limit("approximateLayout")
+					return bars(sf, canvasOf(sf, true))
+				end,
+			},
+		})
+		-- Layouts are laid out every frame, as on each render step, so they apply at once.
+		method("UIGridStyleLayout", "ApplyLayout", function() end)
+		-- On clients, which render, AbsoluteContentSize fires its changed signals on the
+		-- frame after the layout's content changes. Heartbeat is connected only while a
+		-- client holds a layout, so other runs keep skipping idle frames.
+		do
+			local watched, conn = {}, nil
+			local function step()
+				for l, last in watched do
+					if host.isDestroyed(l) or not l:FindFirstAncestorOfClass("DataModel") then
+						watched[l] = nil
+					elseif l.Parent and l.Parent:IsA("GuiBase2d") then
+						local now = arrange(l).content
+						if now ~= last then
+							host.event(l, "AbsoluteContentSize"):fire()
+							host.event(l, "Changed"):fire("AbsoluteContentSize")
+						end
+						watched[l] = now
+					end
+				end
+				if not next(watched) and conn then
+					conn:Disconnect()
+					conn = nil
+				end
+			end
+			-- Before its first layout a layout's content is empty.
+			local function watch(l)
+				local root = l:FindFirstAncestorOfClass("DataModel")
+				if root and root ~= game and watched[l] == nil then
+					watched[l] = Vector2.zero
+					conn = conn or heartbeat:Connect(step)
+				end
+			end
+			host.watchChanges(function(o, key)
+				if key ~= "Parent" then
+					return
+				end
+				if o:IsA("UIGridStyleLayout") then
+					watch(o)
+				elseif o:IsA("GuiBase2d") or o:IsA("BasePlayerGui") then
+					for _, d in o:GetDescendants() do
+						if d:IsA("UIGridStyleLayout") then
+							watch(d)
+						end
+					end
+				end
+			end)
+		end
 	end
 	method("BasePart", "GetVelocityAtPosition", function(p, point)
 		return p.AssemblyLinearVelocity + p.AssemblyAngularVelocity:Cross(point - p.AssemblyCenterOfMass)
