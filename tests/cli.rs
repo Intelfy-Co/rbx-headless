@@ -6902,6 +6902,40 @@ fn bounce_and_elastic_easing_match_roblox() {
 }
 
 #[test]
+fn images_load_on_the_next_frame_unless_missing() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local label, button = Instance.new("ImageLabel"), Instance.new("ImageButton")
+        -- A blank image has nothing to load.
+        assert(label.IsLoaded == false and button.IsLoaded == false)
+        local changes = 0
+        label:GetPropertyChangedSignal("IsLoaded"):Connect(function() changes += 1 end)
+        label.Image, button.Image = "rbxassetid://5", "rbxassetid://5"
+        assert(not label.IsLoaded and changes == 0)
+        task.wait()
+        assert(label.IsLoaded and button.IsLoaded and changes == 1)
+        -- A new image unloads the old one until the next frame.
+        label.Image = "rbxassetid://6"
+        assert(not label.IsLoaded and changes == 2)
+        task.wait()
+        assert(label.IsLoaded and changes == 3)
+        -- Images a fixture marks missing, such as moderated ones, never load.
+        headless.missingImages = { ["rbxassetid://7"] = true }
+        label.Image = "rbxassetid://7"
+        task.wait(1)
+        assert(not label.IsLoaded and changes == 4)
+        local ok, err = pcall(function() label.IsLoaded = true end)
+        assert(not ok and err:find("read only"), err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn sounds_load_when_their_length_is_known() {
     run(
         &[

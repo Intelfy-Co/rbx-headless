@@ -2029,6 +2029,53 @@ return function(host, env, heartbeat, signal)
 			},
 		})
 	end
+	-- An ImageLabel's or ImageButton's image has loaded once it is set, from the next
+	-- frame for an Image set during the session, unless headless.missingImages[image]
+	-- marks it as one that never loads, as a moderated image does. A blank Image has
+	-- nothing to load and reads false.
+	do
+		local pending, before = {}, {}
+		local function loaded(obj)
+			local image = obj.Image
+			return image ~= "" and not (headless.missingImages or {})[image] and pending[obj] == nil
+		end
+		local afterImage = host.afterWrite.Image
+		host.afterWrite.Image = function(obj, image, ...)
+			if afterImage then
+				afterImage(obj, image, ...)
+			end
+			if not (obj:IsA("ImageLabel") or obj:IsA("ImageButton")) then
+				return
+			end
+			local was = before[obj]
+			before[obj] = nil
+			pending[obj] = image
+			if was then
+				host.event(obj, "IsLoaded"):fire()
+				host.event(obj, "Changed"):fire("IsLoaded")
+			end
+			env.task.defer(function()
+				if pending[obj] == image then
+					pending[obj] = nil
+					if loaded(obj) then
+						host.event(obj, "IsLoaded"):fire()
+						host.event(obj, "Changed"):fire("IsLoaded")
+					end
+				end
+			end)
+		end
+		for _, class in { "ImageLabel", "ImageButton" } do
+			host.derivedProps.derive(class, {
+				IsLoaded = { loaded },
+				Image = {
+					host.derivedProps.stored("Image", ""),
+					function(obj)
+						before[obj] = loaded(obj)
+					end,
+				},
+			})
+		end
+	end
 	method("ReplicatedFirst", "RemoveDefaultLoadingScreen", function(self)
 		self:SetAttribute("LoadingScreenRemoved", true)
 	end)
