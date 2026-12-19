@@ -2137,6 +2137,89 @@ fn editable_images_draw_blend_and_round_trip_pixels() {
 }
 
 #[test]
+fn asset_and_place_creation_is_recorded_offline() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local AssetService = game:GetService("AssetService")
+        local model = Instance.new("Model")
+        model.Name = "Crate"
+        Instance.new("Part", model)
+        local result, id = AssetService:CreateAssetAsync(model, Enum.AssetType.Model, { Description = "A crate" })
+        assert(result == Enum.CreateAssetResult.Success and type(id) == "number")
+        local record = headless.createdAssets[1]
+        assert(record.AssetId == id and record.Name == "Crate" and record.Description == "A crate" and record.IsPackage == true)
+        local loaded = game:GetService("InsertService"):LoadAsset(id)
+        assert(loaded:FindFirstChildWhichIsA("Part"))
+        local result2, version = AssetService:CreateAssetVersionAsync(model, Enum.AssetType.Model, id)
+        assert(result2 == Enum.CreateAssetResult.Success and version == 2)
+
+        local mesh = AssetService:CreateEditableMesh()
+        assert(not pcall(AssetService.CreateAssetAsync, AssetService, mesh, Enum.AssetType.Mesh))
+        mesh:AddTriangle(mesh:AddVertex(Vector3.zero), mesh:AddVertex(Vector3.xAxis), mesh:AddVertex(Vector3.yAxis))
+        local _, meshId = AssetService:CreateAssetAsync(mesh, Enum.AssetType.Mesh)
+        local back = AssetService:CreateEditableMeshAsync(Content.fromAssetId(meshId))
+        assert(#back:GetFaces() == 1 and back:GetSize() == Vector3.new(1, 1, 0))
+        local img = AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
+        img:DrawRectangle(Vector2.zero, Vector2.new(2, 2), Color3.new(1, 0, 0))
+        local _, imageId = AssetService:CreateAssetAsync(img, Enum.AssetType.Image)
+        assert(AssetService:CreateEditableImageAsync(Content.fromAssetId(imageId)).Size == Vector2.new(2, 2))
+        assert(not pcall(AssetService.CreateAssetAsync, AssetService, img, Enum.AssetType.Model))
+        assert(AssetService:CreateAssetVersionAsync(img, Enum.AssetType.Image, id) == Enum.CreateAssetResult.PermissionDenied)
+        headless.uploadResult = Enum.CreateAssetResult.UploadFailed
+        local failed, message = AssetService:CreateAssetAsync(model, Enum.AssetType.Model)
+        assert(failed == Enum.CreateAssetResult.UploadFailed and type(message) == "string")
+        headless.uploadResult = nil
+
+        local ok, err = pcall(AssetService.CreatePlatformContentAsync, AssetService, model, Enum.AssetType.Model)
+        assert(not ok and type(err) == "table" and err.Code == "UnsupportedContext", tostring(err))
+
+        local placeId = AssetService:CreatePlaceAsync("Arena", 123, "A copy")
+        assert(headless.createdPlaces[1].PlaceId == placeId and headless.createdPlaces[1].TemplatePlaceId == 123)
+        AssetService:SavePlaceAsync({ PlaceId = placeId, SaveWithoutPublish = true })
+        assert(headless.savedPlaces[1].PlaceId == placeId and headless.savedPlaces[1].SaveWithoutPublish)
+        assert(not pcall(AssetService.SavePlaceAsync, AssetService))
+        headless.savePlaceEnabled = true
+        AssetService:SavePlaceAsync()
+        assert(headless.savedPlaces[2].PlaceId == game.PlaceId)
+        assert(not pcall(AssetService.CreatePlaceInPlayerInventoryAsync, AssetService, nil, "x", 1, "y"))
+
+        local status, content = AssetService:CreateDataModelContentAsync(Content.fromObject(mesh))
+        assert(status == Enum.CreateContentResult.Success and AssetService:CreateEditableMeshAsync(content):GetSize() == Vector3.new(1, 1, 0))
+        local decal = AssetService:CreateDecalAsync({ TextureContent = Content.fromObject(img) })
+        assert(decal:IsA("Decal") and decal.Parent == nil and decal.TextureContent.SourceType == Enum.ContentSourceType.Object)
+        assert(not pcall(AssetService.CreateDecalAsync, AssetService, {}))
+        assert(not pcall(AssetService.CreateDecalAsync, AssetService, { TextureContent = Content.fromAssetId(1) }))
+        local appearance = AssetService:CreateSurfaceAppearanceAsync({ ColorMap = Content.fromAssetId(5) })
+        assert(appearance:IsA("SurfaceAppearance") and appearance.ColorMapContent.Uri == "rbxassetid://5")
+
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local r, none = AssetService:PromptCreatePlatformContentAsync(player, img, Enum.AssetType.Image)
+        assert(r == Enum.PromptCreatePlatformContentResult.NoUserInput and none == nil and headless.createPrompts[1].Player == player)
+        headless.createContent = true
+        local r2, published = AssetService:PromptCreatePlatformContentAsync(player, img, Enum.AssetType.Image)
+        assert(r2 == Enum.PromptCreatePlatformContentResult.Success and headless.images[published])
+        assert(AssetService:PromptImportAnimationClipFromVideoAsync(player, function() end) == Enum.AnimationClipFromVideoStatus.Cancelled)
+        local clip = Instance.new("CurveAnimation")
+        headless.videoAnimations = { [player.UserId] = clip }
+        local seen = {}
+        local s, got = AssetService:PromptImportAnimationClipFromVideoAsync(player, function(st) table.insert(seen, st) end)
+        assert(s == Enum.AnimationClipFromVideoStatus.Success and got.ClassName == "CurveAnimation" and #seen == 3)
+        headless.client(player, [[
+            local service = game:GetService("AssetService")
+            assert(not pcall(service.CreatePlaceAsync, service, "x", 1, "y"))
+        ]])
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn projected_images_paint_and_sample_the_visible_surface() {
     run(
         &[
