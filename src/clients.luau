@@ -498,6 +498,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if c.loaded == false then
 			c.loaded = true
 			host.event(c.game, "Loaded"):fire()
+			if host.playerLoaded then
+				host.playerLoaded(c.player)
+			end
 		end
 		startUnder(c.game:GetService("ReplicatedStorage"), false)
 		startUnder(c.game:GetService("Workspace"), false)
