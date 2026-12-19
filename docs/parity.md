@@ -198,6 +198,12 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 153. [x] **Default client camera.** On a client, CurrentCamera is Custom and its CameraSubject the local character's Humanoid once it spawns, as the engine sets them, and the default camera follows the subject at the default zoom between StarterPlayer's zoom limits, so camera-relative movement and Mouse rays start behind the character. Client code reads the camera every frame; today it stays Fixed at its starting CFrame.
 154. [x] **Characters pushing each other.** Characters collide by their torso, head and root, as Roblox's rigs do, so the character controller stops at another character and pushes it by their masses instead of passing through it. This is the last "characters pushing each other" entry of the Systems table.
 155. [x] **A new place's services.** With `--empty`, the DataModel starts with the services a new Studio place has, such as Lighting, ReplicatedStorage and StarterPlayer, so `game.Lighting` and similar lookups resolve at startup as they do in Roblox.
+156. [ ] **Client-driven characters.** On the owning client, `Humanoid:Move`, `MoveTo`, `Jump` and `Player:Move` drive the player's character, as Roblox's clients simulate their own characters; today a LocalScript's movement calls do nothing. Custom control scripts move characters this way every frame.
+157. [ ] **Default character controls.** In Play, without a game PlayerModule, the default ControlModule walks the local character from W, A, S, D and the arrow keys and the gamepad's left thumbstick, relative to the camera, and jumps with Space and ButtonA, following DevComputerMovementMode and `GetControls():Enable()` and `Disable()`, so key input moves characters as it does in Roblox.
+158. [ ] **Camera input.** The default camera turns with the right mouse button held, the Left and Right arrow keys and the gamepad's right thumbstick, and zooms with the mouse wheel and the I and O keys, between the zoom limits.
+159. [ ] **Camera occlusion.** DevCameraOcclusionMode Zoom moves the default camera in front of parts between it and the subject, as Roblox's Poppercam does, and Invisicam fades them.
+160. [ ] **Mouse lock.** With DevEnableMouseLock, Shift toggles mouse lock: the mouse centers, the camera shifts over the shoulder and the character faces the camera's heading.
+161. [ ] **Other camera types.** The default camera's Follow, Track, Orbital, Attach and Watch types and the Follow and Orbital movement modes.
 
 ## Keeping it current
 
