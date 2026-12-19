@@ -71,6 +71,54 @@ struct Dynamics {
     world: PhysicsWorld,
     statics: BTreeMap<u32, ColliderHandle>,
     bodies: BTreeMap<u32, RigidBodyHandle>,
+    joints: BTreeMap<u32, ImpulseJointHandle>,
+    // A fixed body at the origin that holds the grounded end of a constraint.
+    ground: Option<RigidBodyHandle>,
+}
+// The degree of freedom a constraint's actuator drives.
+fn axis_of(name: &str) -> JointAxis {
+    match name {
+        "linear" => JointAxis::LinX,
+        _ => JointAxis::AngX,
+    }
+}
+// A constraint between two attachment frames, each in its body's frame.
+fn joint_of(kind: &str, a: Pose, b: Pose, spec: &Table) -> Result<GenericJoint> {
+    let length = spec.get::<Option<f32>>("length")?.unwrap_or(0.).max(0.);
+    let mut joint = match kind {
+        "hinge" => GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES),
+        "prismatic" => GenericJointBuilder::new(JointAxesMask::LOCKED_PRISMATIC_AXES),
+        "ball" => GenericJointBuilder::new(JointAxesMask::LIN_AXES),
+        "rope" | "rod" | "spring" => GenericJointBuilder::new(JointAxesMask::empty())
+            .coupled_axes(JointAxesMask::LIN_AXES)
+            .limits(
+                JointAxis::LinX,
+                match kind {
+                    "rope" => [0., length],
+                    "rod" => [length, length],
+                    _ => [0., f32::MAX],
+                },
+            ),
+        _ => return Err(mlua::Error::runtime("unknown constraint")),
+    }
+    .local_frame1(a)
+    .local_frame2(b)
+    .contacts_enabled(true)
+    .build();
+    if let Some([lo, hi]) = spec.get::<Option<[f32; 2]>>("limits")? {
+        let axis = axis_of(&spec.get::<String>("axis")?);
+        joint.set_limits(axis, [lo.min(hi), hi.max(lo)]);
+    }
+    if kind == "spring" {
+        let stiffness = spec.get::<Option<f32>>("stiffness")?.unwrap_or(0.).max(0.);
+        let damping = spec.get::<Option<f32>>("damping")?.unwrap_or(0.).max(0.);
+        joint.set_motor_model(JointAxis::LinX, MotorModel::ForceBased);
+        joint.set_motor_position(JointAxis::LinX, length, stiffness, damping);
+        if let Some(f) = spec.get::<Option<f32>>("maxForce")? {
+            joint.set_motor_max_force(JointAxis::LinX, f.max(0.));
+        }
+    }
+    Ok(joint)
 }
 impl Dynamics {
     fn drop_static(&mut self, key: u32) {
@@ -151,6 +199,82 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 d.bodies.insert(key, h);
                 let b = &d.world.bodies[h];
                 Ok((b.mass(), lua_vec(b.center_of_mass())))
+            },
+        )?,
+    )?;
+    // joint(key, a, frameA, b, frameB, kind, spec) joins two bodies by keys, 0 for
+    // the ground, at attachment frames in each body's frame; joint(key) removes it.
+    let s = d.clone();
+    api.set(
+        "joint",
+        lua.create_function(
+            move |_,
+                  (key, a, fa, b, fb, kind, spec): (
+                u32,
+                Option<u32>,
+                Option<Ref<CFrame>>,
+                Option<u32>,
+                Option<Ref<CFrame>>,
+                Option<String>,
+                Option<Table>,
+            )| {
+                let mut d = s.borrow_mut();
+                if let Some(h) = d.joints.remove(&key) {
+                    d.world.impulse_joints.remove(h, true);
+                }
+                let (Some(a), Some(fa), Some(b), Some(fb), Some(kind), Some(spec)) =
+                    (a, fa, b, fb, kind, spec)
+                else {
+                    return Ok(());
+                };
+                let ground = match d.ground {
+                    Some(g) => g,
+                    None => {
+                        let g = d.world.insert_body(RigidBodyBuilder::fixed().build());
+                        d.ground = Some(g);
+                        g
+                    }
+                };
+                let handle = |k: u32| -> Result<RigidBodyHandle> {
+                    if k == 0 {
+                        Ok(ground)
+                    } else {
+                        d.bodies
+                            .get(&k)
+                            .copied()
+                            .ok_or_else(|| mlua::Error::runtime("no such body"))
+                    }
+                };
+                let (ha, hb) = (handle(a)?, handle(b)?);
+                let (pa, pb) = (pose_of(&fa), pose_of(&fb));
+                if !pa.is_finite() || !pb.is_finite() {
+                    return Err(mlua::Error::runtime("nonfinite constraint frame"));
+                }
+                let joint = joint_of(&kind, pa, pb, &spec)?;
+                let h = d.world.impulse_joints.insert(ha, hb, joint, true);
+                d.joints.insert(key, h);
+                Ok(())
+            },
+        )?,
+    )?;
+    // motor(key, axis, velocity, maxForce) drives a joint's free axis toward a velocity
+    // with at most maxForce (a torque for "angular").
+    let s = d.clone();
+    api.set(
+        "motor",
+        lua.create_function(
+            move |_, (key, axis, velocity, max): (u32, String, f32, f32)| {
+                let mut d = s.borrow_mut();
+                let Some(h) = d.joints.get(&key).copied() else {
+                    return Ok(());
+                };
+                if let Some(j) = d.world.impulse_joints.get_mut(h, true) {
+                    let axis = axis_of(&axis);
+                    j.data.set_motor_model(axis, MotorModel::ForceBased);
+                    j.data.set_motor(axis, 0., velocity, 0., 1e9);
+                    j.data.set_motor_max_force(axis, max.max(0.));
+                }
+                Ok(())
             },
         )?,
     )?;

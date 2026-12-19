@@ -3468,6 +3468,101 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
+		-- Constraints join two bodies, or a body and the ground: the fixed side of one
+		-- whose other part is anchored or grounded. Constraints on characters and between
+		-- parts of one body do nothing. Every joint is rebuilt when bodies, constraints
+		-- or attachments change.
+		local KINDS = {
+			HingeConstraint = "hinge",
+			PrismaticConstraint = "prismatic",
+			BallSocketConstraint = "ball",
+			RopeConstraint = "rope",
+			RodConstraint = "rod",
+			SpringConstraint = "spring",
+		}
+		local joints, rejoining = {}, true
+		local function anchorOf(part)
+			local body = bodyOf[part]
+			if body then
+				return body.key, body.parts[1].CFrame
+			elseif inCharacter(part) then
+				return nil
+			end
+			return 0, CFrame.identity
+		end
+		local function specOf(c, kind)
+			local spec = { axis = if kind == "prismatic" then "linear" else "angular" }
+			if kind == "hinge" and c.LimitsEnabled then
+				spec.limits = { math.rad(c.LowerAngle), math.rad(c.UpperAngle) }
+			elseif kind == "prismatic" and c.LimitsEnabled then
+				spec.limits = { c.LowerLimit, c.UpperLimit }
+			elseif kind == "rope" or kind == "rod" then
+				spec.length = c.Length
+			elseif kind == "spring" then
+				spec.length, spec.stiffness, spec.damping = c.FreeLength, c.Stiffness, c.Damping
+				spec.maxForce = math.min(c.MaxForce, 3e38)
+				spec.axis = "linear"
+				if c.LimitsEnabled then
+					spec.limits = { c.MinLength, c.MaxLength }
+				end
+			end
+			return spec
+		end
+		local function rejoin()
+			rejoining = false
+			for _, j in joints do
+				D.joint(j.key)
+			end
+			joints = {}
+			for _, c in world:GetDescendants() do
+				local kind = KINDS[c.ClassName]
+				if kind and host.constraintActive(c) then
+					local a, b = c.Attachment0, c.Attachment1
+					local ka, fa = anchorOf(a.Parent)
+					local kb, fb = anchorOf(b.Parent)
+					if ka and kb and ka ~= kb then
+						local key = newKey()
+						D.joint(key, ka, fa:ToObjectSpace(a.WorldCFrame), kb, fb:ToObjectSpace(b.WorldCFrame), kind, specOf(c, kind))
+						table.insert(joints, { key = key, c = c, kind = kind })
+					end
+				end
+			end
+		end
+		-- Motors drive toward their velocity with at most their torque or force. A servo
+		-- drives toward its target at a speed of the error times its responsiveness, at
+		-- most its speed, with at most its servo torque or force. MotorMaxAcceleration and
+		-- the softlock option are ignored.
+		local function actuate()
+			for _, j in joints do
+				local c = j.c
+				if j.kind ~= "hinge" and j.kind ~= "prismatic" then
+					continue
+				end
+				local hinge = j.kind == "hinge"
+				local axis = if hinge then "angular" else "linear"
+				local act = c.ActuatorType
+				if act == Enum.ActuatorType.Motor then
+					if hinge then
+						D.motor(j.key, axis, c.AngularVelocity, math.min(c.MotorMaxTorque, 3e38))
+					else
+						D.motor(j.key, axis, c.Velocity, math.min(c.MotorMaxForce, 3e38))
+					end
+				elseif act == Enum.ActuatorType.Servo then
+					local err, speed, sharp, max
+					if hinge then
+						err = math.rad(c.TargetAngle) - host.hingeAngle(c)
+						if not c.LimitsEnabled then
+							err = (err + math.pi) % (2 * math.pi) - math.pi
+						end
+						speed, sharp, max = c.AngularSpeed, c.AngularResponsiveness, c.ServoMaxTorque
+					else
+						err = c.TargetPosition - host.sliderPosition(c)
+						speed, sharp, max = c.Speed, c.LinearResponsiveness, c.ServoMaxForce
+					end
+					D.motor(j.key, axis, math.clamp(err * sharp, -speed, speed), math.min(max, 3e38))
+				end
+			end
+		end
 		-- Group the Workspace's parts by enabled rigid joints, in tree order.
 		local function rebuild()
 			topology = false
@@ -3563,6 +3658,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			bodies = now
 			table.clear(dirty)
+			rejoining = true
 			-- Parts that joined or left a body change their fixed colliders.
 			for id, p in parts do
 				local want
@@ -3598,6 +3694,10 @@ return function(host, env, world, heartbeat, signal)
 			Massless = true,
 		}
 		host.watchChanges(function(o, key)
+			if KINDS[o.ClassName] or o.ClassName == "Attachment" then
+				rejoining = true
+				wake()
+			end
 			if REGROUP[key] then
 				if regroups(o, key) then
 					topology = true
@@ -3607,6 +3707,7 @@ return function(host, env, world, heartbeat, signal)
 				dirty[bodyOf[o]] = true
 				wake()
 			elseif key == "CFrame" and engaged and ids[o] then
+				rejoining = rejoining or #joints > 0
 				wake()
 			elseif key == "AssemblyAngularVelocity" and bodyOf[o] then
 				wake()
@@ -3680,7 +3781,11 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 				table.clear(dirty)
+				rejoining = true
 				flush()
+			end
+			if rejoining then
+				rejoin()
 			end
 			-- Each character's capsule follows its root, and goes with it.
 			local seen = {}
@@ -3723,6 +3828,7 @@ return function(host, env, world, heartbeat, signal)
 			if #bodies == 0 then
 				return idle()
 			end
+			actuate()
 			local out = D.step(FRAME, world.Gravity, 4)
 			local fallen, awake = {}, #capsules > 0
 			for i = 1, #out, 5 do
@@ -3759,7 +3865,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
-			if not awake and not topology and not next(dirty) then
+			if not awake and not topology and not rejoining and not next(dirty) then
 				idle()
 			end
 		end
@@ -5003,6 +5109,55 @@ return function(host, env, world, heartbeat, signal)
 				end,
 			},
 		})
+		-- A constraint is active while it is enabled and it and both its attachments'
+		-- parts are in the same WorldRoot. The current readings measure the attachments'
+		-- world frames: a hinge's angle turns Attachment1's Y axis from Attachment0's about
+		-- Attachment0's X axis, in degrees, and a slider's position runs along that X axis.
+		local function attached(c)
+			local a, b = c.Attachment0, c.Attachment1
+			local root = rootOf(c)
+			if not (c.Enabled and root and a and b) then
+				return false
+			end
+			local pa, pb = a.Parent, b.Parent
+			return pa ~= nil and pb ~= nil and isPart(pa) and isPart(pb) and rootOf(pa) == root and rootOf(pb) == root
+		end
+		host.constraintActive = attached
+		local function frames(c)
+			local a, b = c.Attachment0, c.Attachment1
+			if not (a and b and a.Parent and b.Parent) then
+				return nil
+			end
+			return a.WorldCFrame, b.WorldCFrame
+		end
+		local function apart(c)
+			local f0, f1 = frames(c)
+			return if f0 then (f1.Position - f0.Position).Magnitude else 0
+		end
+		function host.hingeAngle(c)
+			local f0, f1 = frames(c)
+			if not f0 then
+				return 0
+			end
+			local y0, y1 = f0.UpVector, f1.UpVector
+			return math.atan2(f0.RightVector:Dot(y0:Cross(y1)), y0:Dot(y1))
+		end
+		function host.sliderPosition(c)
+			local f0, f1 = frames(c)
+			return if f0 then f0.RightVector:Dot(f1.Position - f0.Position) else 0
+		end
+		derive("Constraint", { Active = { attached } })
+		derive("HingeConstraint", {
+			CurrentAngle = {
+				function(c)
+					return math.deg(host.hingeAngle(c))
+				end,
+			},
+		})
+		derive("SlidingBallConstraint", { CurrentPosition = { host.sliderPosition } })
+		derive("RopeConstraint", { CurrentDistance = { apart } })
+		derive("RodConstraint", { CurrentDistance = { apart } })
+		derive("SpringConstraint", { CurrentLength = { apart } })
 		-- Every animator counts as evaluated each frame, so none is throttled.
 		derive("Animator", {
 			EvaluationThrottled = {
