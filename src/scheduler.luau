@@ -89,6 +89,8 @@ return function()
 		coroutine.yield()
 	end
 	local phases = {
+		-- The coroutines in a parallel phase.
+		desynced = parallel,
 		desynchronize = function()
 			switch(true)
 		end,

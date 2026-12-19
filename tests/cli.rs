@@ -182,6 +182,81 @@ fn parallel_luau_runs_actors_phases_messages_and_shared_tables() {
 }
 
 #[test]
+fn thread_safety_and_simulation_access_follow_the_api_reference() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local registry = game:GetService("SharedTableRegistry")
+        local out = registry:GetSharedTable("checks")
+        local part = Instance.new("Part")
+        part.Name, part.Anchored, part.Parent = "Target", true, workspace
+        local gui = Instance.new("ScreenGui")
+        Instance.new("Frame", gui).Name = "Box"
+        gui.Parent = game:GetService("StarterGui")
+        local actor = Instance.new("Actor")
+        actor.Parent = game:GetService("ServerScriptService")
+        local script = Instance.new("Script")
+        script.Source = [=[
+        	local out = game:GetService("SharedTableRegistry"):GetSharedTable("checks")
+        	script:GetActor():BindToMessageParallel("check", function()
+        		local part = workspace.Target
+        		local function refused(fn)
+        			local ok, err = pcall(fn)
+        			return if ok then "" else err
+        		end
+        		-- Safe methods and ReadSafe properties work in parallel.
+        		out.safe = refused(function()
+        			return workspace:Raycast(Vector3.zero, Vector3.one), part:GetMass(), part.CFrame, part:FindFirstChild("x")
+        		end) == ""
+        		out.unsafeCall = refused(function() part:ApplyImpulse(Vector3.one) end)
+        		out.unsafeRead = refused(function() return game.StarterGui.ScreenGui.Box.AbsoluteSize end)
+        		out.write = refused(function() part.Name = "x" end)
+        	end)
+        ]=]
+        script.Parent = actor
+        headless.start(script)
+        task.wait()
+        actor:SendMessage("check")
+        task.wait()
+        assert(out.safe, "safe members")
+        assert(out.unsafeCall:find("Function BasePart.ApplyImpulse is not safe to call in parallel"), out.unsafeCall)
+        assert(out.unsafeRead:find("Property GuiBase2d.AbsoluteSize is not safe to read in parallel"), out.unsafeRead)
+        assert(out.write:find("not safe to write in parallel"), out.write)
+
+        -- A function bound with BindToSimulation uses only members with simulation
+        -- access, though it may parent a new instance.
+        local rs = game:GetService("RunService")
+        local seen = {}
+        local binding = rs:BindToSimulation(function()
+        	local function try(name, fn)
+        		local ok, err = pcall(fn)
+        		seen[name] = if ok then true else err
+        	end
+        	try("cframe", function() part.CFrame = part.CFrame * CFrame.new(0, 1, 0) end)
+        	try("name", function() return part.Name end)
+        	try("destroy", function() part:Destroy() end)
+        	local new = Instance.new("Part")
+        	try("parentNew", function() new.Parent = workspace end)
+        	try("reparent", function() new.Parent = nil end)
+        end)
+        task.wait(1 / 60)
+        binding:Disconnect()
+        assert(seen.cframe == true and part.Position.Y >= 1, tostring(seen.cframe))
+        assert(seen.name:find("Instance.Name has no simulation access"), seen.name)
+        assert(seen.destroy:find("Instance.Destroy has no simulation access") and part.Parent == workspace, seen.destroy)
+        assert(seen.parentNew == true and seen.reparent:find("Instance.Parent has no simulation access"), tostring(seen.reparent))
+        -- Outside the binding, everything works again.
+        assert(part.Name == "Target")
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn server_authority_bindings_step_at_their_frequency_and_report_prediction() {
     run(
         &[

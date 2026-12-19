@@ -1,4 +1,17 @@
 return function(host, env, world, heartbeat, signal)
+	-- Index wrappers only forward, so the thread and simulation checks look past
+	-- them for the code that made the access.
+	host.forwarders = {}
+	do
+		local wrap = host.wrapIndex
+		host.wrapIndex = function(sample, make, field)
+			return wrap(sample, function(old)
+				local new = make(old)
+				host.forwarders[new] = true
+				return new
+			end, field)
+		end
+	end
 	local mt = host.instanceMeta
 	local get, set = mt.__index, mt.__newindex
 	-- Raw access skips the hooks below. after[key](obj, value, oldParent) runs once a write lands.
@@ -1180,11 +1193,122 @@ return function(host, env, world, heartbeat, signal)
 	local function inParallel()
 		return host.inParallel ~= nil and host.inParallel()
 	end
+	-- Thread safety and simulation access, from the API reference by way of
+	-- src/members.json, for the members the tracked classes define. In a parallel
+	-- phase, game code cannot call an Unsafe method, read an Unsafe property or write
+	-- a property that is not Safe. In a function bound with BindToSimulation, it can
+	-- use only members with simulation access, though it can parent an instance that
+	-- is not yet in a DataModel, as Roblox documents. The simulator's own code is not
+	-- checked, and neither are members of untracked classes or events. Roblox does not
+	-- document the simulation access error; this one names the member.
+	do
+		local RULES = {}
+		for class, list in host.decode(host.memberRules) do
+			for name, code in list do
+				local kind = string.sub(code, 1, 1)
+				if kind == "m" or kind == "p" then
+					RULES[name] = RULES[name] or {}
+					table.insert(RULES[name], {
+						class = class,
+						method = kind == "m",
+						thread = string.sub(code, 2, 2),
+						sim = string.sub(code, 3, 3) == "+",
+					})
+				end
+			end
+		end
+		local INTERNAL = {}
+		for _, name in
+			{
+				"agent",
+				"assets",
+				"calls",
+				"capture",
+				"clients",
+				"collections",
+				"csg",
+				"datastore",
+				"globals",
+				"images",
+				"meshes",
+				"physics",
+				"scheduler",
+				"server",
+				"services",
+				"styles",
+				"virtualinput",
+				"voxels",
+				"webstreams",
+			}
+		do
+			INTERNAL[name] = true
+		end
+		local simulating = {}
+		host.simulating = simulating
+		local isA = get(game, "IsA")
+		-- A refusal message for game code using member k of obj, or nil, and whether
+		-- the rules decided: the simulator's own code always may.
+		function host.guardCheck(obj, k, writing)
+			local phases = host.phases
+			local co = coroutine.running()
+			local parallel = phases ~= nil and phases.desynced ~= nil and phases.desynced[co] == true
+			local simulation = simulating[co] == true
+			if not (parallel or simulation) then
+				return nil, false
+			end
+			local level = 3
+			while host.forwarders[debug.info(level, "f")] do
+				level += 1
+			end
+			if INTERNAL[debug.info(level, "s")] then
+				return nil, true
+			end
+			local list = RULES[k]
+			if not list then
+				return nil, false
+			end
+			local found, unsafe, safe, sim, method = nil, false, false, false, false
+			for _, rule in list do
+				if isA(obj, rule.class) then
+					found = found or rule.class
+					unsafe = unsafe or rule.thread == "U"
+					safe = safe or rule.thread == "S"
+					sim = sim or rule.sim
+					method = method or rule.method
+				end
+			end
+			if not found then
+				return nil, false
+			elseif parallel and method and unsafe and not writing then
+				return `Function {found}.{k} is not safe to call in parallel`, true, true
+			elseif parallel and not method and writing and not safe then
+				return `Property {found}.{k} is not safe to write in parallel`
+			elseif parallel and not method and unsafe then
+				return `Property {found}.{k} is not safe to read in parallel`
+			elseif simulation and not sim then
+				if k == "Parent" and writing and not get(obj, "FindFirstAncestorWhichIsA")(obj, "DataModel") then
+					return nil, true
+				end
+				return `{found}.{k} has no simulation access, so a function bound with BindToSimulation cannot use it`,
+					true,
+					method
+			end
+			return nil, true
+		end
+	end
 	mt.__index = function(obj, k)
 		if unsafeInParallel[k] and inParallel() then
 			return function()
 				error(`Function Instance.{k} is not safe to call in parallel`, 2)
 			end
+		end
+		local refusal, _, method = host.guardCheck(obj, k, false)
+		if refusal and method then
+			return function()
+				error(refusal, 2)
+			end
+		elseif refusal then
+			error(refusal, 2)
 		end
 		if k == "ClockTime" and obj.ClassName == "Lighting" then
 			local ok, value = pcall(get, obj, k)
@@ -1262,7 +1386,10 @@ return function(host, env, world, heartbeat, signal)
 		return get(obj, k)
 	end
 	mt.__newindex = function(obj, k, v)
-		if inParallel() then
+		local refusal, decided = host.guardCheck(obj, k, true)
+		if refusal then
+			error(refusal, 2)
+		elseif not decided and inParallel() then
 			error(`Property {obj.ClassName}.{k} is not safe to write in parallel`, 2)
 		end
 		local old = removed[obj]

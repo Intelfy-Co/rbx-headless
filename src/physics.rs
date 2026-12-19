@@ -12,6 +12,9 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
         })?
     };
     host.set("instanceMeta", mt)?;
+    // Each tracked member's thread safety and simulation access, from
+    // tests/parity/refresh.py.
+    host.set("memberRules", include_str!("members.json"))?;
     host.set(
         "physics",
         lua.load(include_str!("physics.luau"))

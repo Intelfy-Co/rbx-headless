@@ -1318,7 +1318,8 @@ return function(host, env, heartbeat, signal)
 	-- before parallel, each in priority order. Roblox does not publish which rollout
 	-- phase UseFixedSimulation's Default is in, so only Disabled refuses
 	-- BindToSimulation. Clients never mispredict: nothing resimulates and Rollback
-	-- never fires. Simulation access checks are not enforced.
+	-- never fires. Functions bound with BindToSimulation get simulation access
+	-- checks (see host.guardCheck in physics.luau).
 	do
 		local STEPS = { [0] = 1, 2, 4, 6, 12, 60 }
 		local fixed = {}
@@ -1367,13 +1368,26 @@ return function(host, env, heartbeat, signal)
 				if parallel and not host.phases.inActor(fn) then
 					error(`Scripts that call {name} must be descendants of an Actor`, 2)
 				end
+				-- A simulation binding runs its function with simulation access checks.
+				local run = fn
+				if kind == "simulation" then
+					run = function(dt)
+						local co = coroutine.running()
+						host.simulating[co] = true
+						local ok, err = pcall(fn, dt)
+						host.simulating[co] = nil
+						if not ok then
+							error(err, 0)
+						end
+					end
+				end
 				local event = signal()
 				local connection = event:Connect(if parallel
 					then function(dt)
 						host.phases.desynchronize()
-						fn(dt)
+						run(dt)
 					end
-					else fn)
+					else run)
 				local list = steps(service)[kind]
 				local b = { event = event, connection = connection, every = every, priority = priority, parallel = parallel }
 				local at = #list + 1

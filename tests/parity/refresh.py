@@ -15,7 +15,9 @@ functions on the datatype's global table, and properties and methods of its
 values. From globals/RobloxGlobals.md it keeps the globals that are not
 deprecated or excluded.
 
-Usage: python3 tests/parity/refresh.py [--docs DIR]
+Usage: python3 tests/parity/refresh.py [--docs DIR] [--rules-only]
+It also writes src/members.json, the thread safety and simulation access of each
+member, which the simulator embeds; --rules-only writes only that file.
 With --docs, pages are read from DIR/<Class>.md, DIR/datatypes/<Name>.md and
 DIR/RobloxGlobals.md instead of being downloaded.
 Then run tests/parity/check_studio.luau in Studio to confirm every member exists
@@ -118,18 +120,63 @@ def members(name, text):
     return found
 
 
+# Each member the class defines itself, with its thread safety and simulation access,
+# as a code: its kind (m, p, e or c), its thread safety (S Safe, R ReadSafe, U Unsafe)
+# and "+" with simulation access. The simulator reads these from src/members.json.
+def rules(name, text):
+    text = text.split("\n## Inherited Members", 1)[0]
+    found = {}
+    for section in re.split(r"\n(?=### )", text):
+        lines = section.split("\n")
+        match = HEADING.match(lines[0])
+        if not match or match.group(2) != name:
+            continue
+        kind, member = match.group(1), match.group(3)
+        body = "\n".join(lines[1:])
+        if kind == "Property":
+            block = re.search(r"```json\n(.*?)\n```", body, re.S)
+            info = json.loads(block.group(1)) if block else {}
+            thread = info.get("thread_safety", "ReadSafe")
+            simulation = info.get("simulationAccess", False) is True
+        else:
+            line = re.search(r"^\*(?:Yields · )?Security: .*\*$", body, re.M)
+            line = line.group(0) if line else ""
+            thread = re.search(r"Thread Safety: (\w+)", line)
+            thread = thread.group(1) if thread else "Unsafe"
+            simulation = "Simulation Access: true" in line
+        code = kind[0].lower() + {"Safe": "S", "ReadSafe": "R"}.get(thread, "U")
+        found[member] = code + ("+" if simulation else "")
+    return found
+
+
+def write_rules(classes, docs, pages):
+    out = {}
+    for entry in classes:
+        name = entry["class"]
+        out[name] = rules(name, pages.get(name) or page(name, docs))
+    path = HERE.parent.parent / "src" / "members.json"
+    path.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
+    print(f"wrote {path} with {sum(len(v) for v in out.values())} member rules")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--docs", type=pathlib.Path)
+    parser.add_argument("--rules-only", action="store_true", help="only rewrite src/members.json")
     args = parser.parse_args()
     classes = json.loads((HERE / "classes.json").read_text())["classes"]
+    if args.rules_only:
+        write_rules(classes, args.docs, {})
+        return
+    pages = {}
     exclusions = json.loads((HERE / "excluded.json").read_text())
     excluded = exclusions["members"]
     api = {}
     for entry in classes:
         name = entry["class"]
         groups = {group: set() for group in KINDS.values()}
-        for group, member in members(name, page(name, args.docs)):
+        pages[name] = page(name, args.docs)
+        for group, member in members(name, pages[name]):
             if member not in excluded.get(name, []):
                 groups[group].add(member)
         api[name] = {group: sorted(items) for group, items in groups.items()}
@@ -153,6 +200,7 @@ def main():
     }
     path = HERE / "roblox-api.json"
     path.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
+    write_rules(classes, args.docs, pages)
     total = sum(len(v) for c in api.values() for v in c.values())
     typed = sum(len(v) for c in datatypes.values() for v in c.values())
     print(
