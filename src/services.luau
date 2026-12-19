@@ -4576,6 +4576,9 @@ return function(host, env, heartbeat, signal)
 			{ method = "FilterStringAsync", text = text, fromUserId = fromUserId, context = context }
 		)
 		env.task.wait()
+		return host.filterResult(text, fromUserId)
+	end)
+	function host.filterResult(text, fromUserId)
 		local result = { ClassName = "TextFilterResult" }
 		function result:GetNonChatStringForBroadcastAsync()
 			env.task.wait()
@@ -4589,6 +4592,61 @@ return function(host, env, heartbeat, signal)
 		-- Deprecated: Roblox now returns an empty string.
 		function result:GetChatForUserAsync()
 			return ""
+		end
+		return result
+	end
+	-- Roblox no longer supports this method. Translations come from
+	-- headless.textTranslations: [language][text] = translation, or a
+	-- function(text, language) returning one or nil. Locales count by their language,
+	-- the part before any "-", and the source language is the sender's.
+	method("TextService", "FilterAndTranslateStringAsync", function(_, text, fromUserId, locales, context)
+		fromUserId = host.userIdOf(fromUserId)
+		if type(text) ~= "string" then
+			error(`Unable to cast {typeof(text)} to string`, 2)
+		elseif type(locales) ~= "table" then
+			error(`Unable to cast {typeof(locales)} to Array`, 2)
+		end
+		local sender = online(fromUserId)
+		context = context or Enum.TextFilterContext.PrivateChat
+		local function language(locale)
+			if type(locale) ~= "string" then
+				error(`Unable to cast {typeof(locale)} to string`, 3)
+			end
+			return (string.lower(locale):match("^[^-_]+")) or ""
+		end
+		local source = language(sender.LocaleId)
+		local translations = {}
+		for _, locale in locales do
+			local lang = language(locale)
+			if lang ~= source and not translations[lang] then
+				local fixture = headless.textTranslations
+				local translated = if type(fixture) == "function"
+					then fixture(text, lang)
+					elseif type(fixture) == "table" and type(fixture[lang]) == "table" then fixture[lang][text]
+					else nil
+				if translated ~= nil then
+					translations[lang] = host.filterResult(tostring(translated), fromUserId)
+				end
+			end
+		end
+		table.insert(headless.filtered, {
+			method = "FilterAndTranslateStringAsync",
+			text = text,
+			fromUserId = fromUserId,
+			context = context,
+			targetLocales = table.clone(locales),
+		})
+		env.task.wait()
+		local result = {
+			ClassName = "TextFilterTranslatedResult",
+			SourceLanguage = source,
+			SourceText = host.filterResult(text, fromUserId),
+		}
+		function result:GetTranslationForLocale(locale)
+			return translations[language(locale)]
+		end
+		function result:GetTranslations()
+			return table.clone(translations)
 		end
 		return result
 	end)
@@ -5535,6 +5593,92 @@ return function(host, env, heartbeat, signal)
 			searches[tr] = search
 			return tr
 		end
+		-- Entries in the order automatic localization searches tables: the nearest
+		-- GuiBase2d's RootLocalizationTable with its LocalizationTable ancestors, then
+		-- each table under LocalizationService from its deepest descendants up, then
+		-- the cloud table. Entries within a table keep their stored order.
+		method("LocalizationService", "GetTableEntries", function(service, instance)
+			if instance ~= nil and typeof(instance) ~= "Instance" then
+				error(`Unable to cast {typeof(instance)} to Instance`, 2)
+			end
+			local order = {}
+			local at = instance
+			while at do
+				local root = at:IsA("GuiBase2d") and at.RootLocalizationTable
+				if root then
+					while root and root:IsA("LocalizationTable") do
+						table.insert(order, root)
+						root = root.Parent
+					end
+					break
+				end
+				at = at.Parent
+			end
+			for _, child in service:GetChildren() do
+				if child:IsA("LocalizationTable") then
+					local nested, depth = {}, {}
+					for i, d in child:GetDescendants() do
+						if d:IsA("LocalizationTable") then
+							local n, p = 0, d
+							while p ~= child do
+								n, p = n + 1, p.Parent
+							end
+							depth[d] = n * 1e6 - i
+							table.insert(nested, d)
+						end
+					end
+					table.sort(nested, function(a, b)
+						return depth[a] > depth[b]
+					end)
+					table.move(nested, 1, #nested, #order + 1, order)
+					table.insert(order, child)
+				end
+			end
+			local out = {}
+			for _, t in order do
+				local list = {}
+				for _, e in entries(t) do
+					table.insert(list, public(e))
+				end
+				table.insert(out, list)
+			end
+			if headless.translations then
+				local cloud = {}
+				for _, e in headless.translations do
+					local values = {}
+					for locale, s in e.Values or {} do
+						values[locale] = s
+					end
+					table.insert(cloud, {
+						Key = e.Key or "",
+						Source = e.Source or "",
+						Context = e.Context or "",
+						Example = e.Example or "",
+						Values = values,
+					})
+				end
+				table.insert(out, cloud)
+			end
+			return out
+		end)
+		-- Core scripts do not run offline. headless.corescriptTables lists entry lists in
+		-- GetEntries form, returned as LocalizationTables that each call shares.
+		local core = setmetatable({}, { __mode = "k" })
+		method("LocalizationService", "GetCorescriptLocalizations", function()
+			local fixture = headless.corescriptTables or {}
+			local made = core[fixture]
+			if not made then
+				made = {}
+				for i, list in fixture do
+					local t = Instance.new("LocalizationTable")
+					t.Name = "CoreScriptLocalization" .. i
+					t:SetEntries(list)
+					table.insert(made, t)
+				end
+				core[fixture] = made
+			end
+			return table.clone(made)
+		end)
 		local function serviceTables()
 			local lists = {}
 			for _, o in game:GetService("LocalizationService"):GetDescendants() do

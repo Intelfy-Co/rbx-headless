@@ -119,7 +119,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 80. [x] **Surface joints.** Workspace `JoinToOutsiders` and `UnjoinFromOutsiders`, welding parts to touching outsiders. Building games call them when a player places a part.
 81. [x] **Terrain cell helpers.** Terrain `WorldToCellPreferEmpty`, `WorldToCellPreferSolid`, `CountCells`, `CopyRegion` and `PasteRegion`.
 82. [x] **Voxel channels and material slots.** Terrain `ReadVoxelChannels`, `WriteVoxelChannels`, `GetMaterialSlot`, `SetMaterialSlot` and `ResetMaterialSlot`.
-83. [ ] **Translated filtering and table entries.** `TextService:FilterAndTranslateStringAsync`, and LocalizationService `GetTableEntries` and `GetCorescriptLocalizations`, from fixtures.
+83. [x] **Translated filtering and table entries.** `TextService:FilterAndTranslateStringAsync`, and LocalizationService `GetTableEntries` and `GetCorescriptLocalizations`, from fixtures.
 84. [ ] **Roblox subscription prompts.** MarketplaceService `PromptRobloxSubscriptionPurchase`, `PromptRobloxSubscriptionPurchaseFinished` and `PromptCancelSubscription`, with outcomes a test controls.
 85. [ ] **Arriving teleport GUIs and experience details.** TeleportService `GetArrivingTeleportGui` and `PromptExperienceDetailsAsync`, from the teleport fixture.
 86. [ ] **Property defaults.** `Instance:IsPropertyModified` and `ResetPropertyToDefault`, from the instance model's defaults.
