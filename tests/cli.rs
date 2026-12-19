@@ -8367,6 +8367,88 @@ fn characters_pick_up_tools_they_touch() {
 }
 
 #[test]
+fn equipped_tools_are_welded_to_the_right_hand() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local function near(a, b) return (a.Position - b.Position).Magnitude < 1e-3 and a.LookVector:Dot(b.LookVector) > 0.9999 end
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 2, 200), V(0, -1, 0), workspace
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local c, h = p.Character, p.Character.Humanoid
+        local hand = c.RightHand
+        -- The rig has Roblox's grip attachments at the bottom of each hand.
+        local att = hand.RightGripAttachment
+        assert((att.Position - V(0, -0.2, 0)).Magnitude < 1e-4 and (att.Orientation - V(-90, 0, 0)).Magnitude < 1e-3)
+        assert((c.LeftHand.LeftGripAttachment.Position - V(0, -0.2, 0)).Magnitude < 1e-4)
+        local sword = Instance.new("Tool")
+        sword.Grip = CFrame.new(0, -1, 0)
+        local handle = Instance.new("Part")
+        handle.Name, handle.Size, handle.Position, handle.Parent = "Handle", V(1, 4, 1), V(30, 2, 30), sword
+        local guard = Instance.new("Part")
+        guard.Size, guard.Position, guard.Parent = V(2, 0.2, 0.2), V(30, 3, 30), sword
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = handle, guard, guard
+        sword.Parent = workspace
+        local seen
+        sword.Equipped:Connect(function() seen = hand:FindFirstChild("RightGrip") end)
+        h:EquipTool(sword)
+        -- Equipping welds the Handle to the hand, in place before Equipped fires.
+        local grip = hand:FindFirstChild("RightGrip")
+        assert(grip and grip.ClassName == "Weld" and seen == grip)
+        assert(grip.Part0 == hand and grip.Part1 == handle and grip.C0 == att.CFrame and grip.C1 == sword.Grip)
+        assert(near(handle.CFrame, hand.CFrame * grip.C0 * grip.C1:Inverse()))
+        assert((guard.Position - handle.Position).Magnitude < 1.5)
+        -- The tool follows the hand as the character walks.
+        h:MoveTo(V(10, 0, 0))
+        assert(h.MoveToFinished:Wait())
+        assert(near(handle.CFrame, hand.CFrame * grip.C0 * grip.C1:Inverse()))
+        assert(math.abs(c.HumanoidRootPart.Position.Y - 3) < 0.01)
+        -- Writing Grip, or a grip vector, moves the tool in the hand.
+        sword.Grip = CFrame.new(0, -1.5, 0) * CFrame.Angles(0, 0, math.rad(30))
+        assert(grip.C1 == sword.Grip and near(handle.CFrame, hand.CFrame * grip.C0 * grip.C1:Inverse()))
+        sword.GripPos = V(0, -2, 0)
+        assert(grip.C1 == sword.Grip and near(handle.CFrame, hand.CFrame * grip.C0 * grip.C1:Inverse()))
+        task.wait(0.1)
+        -- The client gets the server's weld, and only that one.
+        assert(headless.client(p, [[
+            local hand = game.Players.LocalPlayer.Character.RightHand
+            local count = 0
+            for _, child in hand:GetChildren() do
+                if child.Name == "RightGrip" then count += 1 end
+            end
+            return count == 1 and hand.RightGrip.Part1 == hand.Parent.Tool.Handle
+        ]]))
+        -- Unequipping removes the weld and leaves the tool where it was.
+        local at = handle.Position
+        h:UnequipTools()
+        assert(grip.Parent == nil and not hand:FindFirstChild("RightGrip") and handle.Position == at)
+        -- An R6 rig holds it in its Right Arm; a tool without a Handle gets no weld.
+        local npc = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R6)
+        npc:PivotTo(CFrame.new(-20, 3, 0))
+        npc.Parent = workspace
+        npc.Humanoid:EquipTool(sword)
+        local arm = npc["Right Arm"]
+        grip = arm:FindFirstChild("RightGrip")
+        assert(grip and grip.C0 == arm.RightGripAttachment.CFrame and (arm.RightGripAttachment.Position - V(0, -1, 0)).Magnitude < 1e-4)
+        assert(near(handle.CFrame, arm.CFrame * grip.C0 * grip.C1:Inverse()))
+        local wand = Instance.new("Tool")
+        wand.RequiresHandle, wand.Parent = false, workspace
+        h:EquipTool(wand)
+        assert(not hand:FindFirstChild("RightGrip"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn tool_grip_vectors_match_roblox() {
     run(
         &[

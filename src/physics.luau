@@ -6175,7 +6175,9 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		host.dress = dress
-		-- Roblox's attachment names and places on each rig, for accessories.
+		-- Roblox's attachment names and places on each rig, for accessories, and the
+		-- grip attachments at the bottom of each hand, turned as Roblox's are.
+		local GRIP = CFrame.Angles(-math.pi / 2, 0, 0)
 		local RIG_ATTACHMENTS = {
 			R15 = {
 				Head = { HatAttachment = V(0, 0.65, 0), HairAttachment = V(0, 0.65, 0), FaceFrontAttachment = V(0, 0, -0.65), FaceCenterAttachment = zero },
@@ -6189,6 +6191,8 @@ return function(host, env, world, heartbeat, signal)
 				LowerTorso = { WaistCenterAttachment = zero, WaistFrontAttachment = V(0, 0, -0.5), WaistBackAttachment = V(0, 0, 0.5) },
 				LeftUpperArm = { LeftShoulderAttachment = V(0, 0.5, 0) },
 				RightUpperArm = { RightShoulderAttachment = V(0, 0.5, 0) },
+				LeftHand = { LeftGripAttachment = CFrame.new(0, -0.2, 0) * GRIP },
+				RightHand = { RightGripAttachment = CFrame.new(0, -0.2, 0) * GRIP },
 			},
 			R6 = {
 				Head = { HatAttachment = V(0, 0.5, 0), HairAttachment = V(0, 0.5, 0), FaceFrontAttachment = V(0, 0, -0.5), FaceCenterAttachment = zero },
@@ -6202,8 +6206,8 @@ return function(host, env, world, heartbeat, signal)
 					WaistFrontAttachment = V(0, -1, -0.5),
 					WaistBackAttachment = V(0, -1, 0.5),
 				},
-				["Left Arm"] = { LeftShoulderAttachment = V(0, 1, 0) },
-				["Right Arm"] = { RightShoulderAttachment = V(0, 1, 0) },
+				["Left Arm"] = { LeftShoulderAttachment = V(0, 1, 0), LeftGripAttachment = CFrame.new(0, -1, 0) * GRIP },
+				["Right Arm"] = { RightShoulderAttachment = V(0, 1, 0), RightGripAttachment = CFrame.new(0, -1, 0) * GRIP },
 			},
 		}
 		local function rigAttachments(m, kind)
@@ -6216,7 +6220,13 @@ return function(host, env, world, heartbeat, signal)
 				table.sort(names)
 				for _, name in names do
 					local a = Instance.new("Attachment")
-					a.Name, a.Position, a.Parent = name, list[name], part
+					a.Name = name
+					if typeof(list[name]) == "CFrame" then
+						a.CFrame = list[name]
+					else
+						a.Position = list[name]
+					end
+					a.Parent = part
 				end
 			end
 			local face = Instance.new("Decal")

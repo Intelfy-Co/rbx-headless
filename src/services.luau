@@ -1131,6 +1131,48 @@ return function(host, env, heartbeat, signal)
 		local root = character:FindFirstAncestorOfClass("DataModel")
 		return if root then root:GetService("Players"):GetPlayerFromCharacter(character) else nil
 	end
+	-- Equipping a tool with a Handle welds it to the character's right hand, as
+	-- Roblox does: a Weld named RightGrip in the RightHand, or an R6 rig's Right
+	-- Arm, with Part0 the hand, Part1 the Handle, C0 the hand's RightGripAttachment
+	-- and C1 the tool's Grip, which it follows. Unequipping removes it. The side
+	-- that owns the tool makes the weld, so a client's copy of a server tool gets
+	-- the server's weld by replication.
+	do
+		local grips = {}
+		function host.toolGrip(tool, character)
+			local weld = grips[tool]
+			if weld then
+				grips[tool] = nil
+				weld:Destroy()
+			end
+			if not character or host.original(tool) then
+				return
+			end
+			local hand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
+			local handle = tool:FindFirstChild("Handle")
+			if not (hand and hand:IsA("BasePart") and handle and handle:IsA("BasePart")) then
+				return
+			end
+			local attachment = hand:FindFirstChild("RightGripAttachment")
+			weld = Instance.new("Weld")
+			weld.Name = "RightGrip"
+			weld.C0 = if attachment and attachment:IsA("Attachment")
+				then attachment.CFrame
+				else CFrame.new(0, -hand.Size.Y / 2, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
+			weld.C1 = tool.Grip
+			weld.Part0, weld.Part1 = hand, handle
+			weld.Parent = hand
+			grips[tool] = weld
+			host.placeJoints(character)
+		end
+		host.afterWrite.Grip = function(tool)
+			local weld = grips[tool]
+			if weld and weld.Parent and weld.C1 ~= tool.Grip then
+				weld.C1 = tool.Grip
+				host.placeJoints(weld.Parent.Parent)
+			end
+		end
+	end
 	host.afterWrite.Parent = function(tool, parent, old)
 		if not tool:IsA("Tool") then
 			return
@@ -1170,9 +1212,11 @@ return function(host, env, heartbeat, signal)
 		local was = old and old:IsA("Model") and old:FindFirstChildOfClass("Humanoid")
 		local now = holder(tool)
 		if was and parent ~= old then
+			host.toolGrip(tool, nil)
 			tool.Unequipped:fire()
 		end
 		if now and parent ~= old then
+			host.toolGrip(tool, parent)
 			local player = playerOf(parent)
 			local mine = player and host.original(tool) and player == player.Parent.LocalPlayer
 			tool.Equipped:fire(if mine then player:GetMouse() else nil)
