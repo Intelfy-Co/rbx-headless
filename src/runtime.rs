@@ -430,6 +430,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "csg",
+        lua.load(include_str!("csg.luau"))
+            .set_name("@csg")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "styles",
         lua.load(include_str!("styles.luau"))
             .set_name("@styles")
