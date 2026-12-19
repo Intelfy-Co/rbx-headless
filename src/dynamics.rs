@@ -121,6 +121,13 @@ fn joint_of(kind: &str, a: Pose, b: Pose, spec: &Table) -> Result<GenericJoint> 
         let axis = axis_of(&spec.get::<String>("axis")?);
         joint.set_limits(axis, [lo.min(hi), hi.max(lo)]);
     }
+    // bounds = {{axis, lo, hi}} limits axes by index, as motors do.
+    if let Some(bounds) = spec.get::<Option<Table>>("bounds")? {
+        for b in bounds.sequence_values::<[f32; 3]>() {
+            let [axis, lo, hi] = b?;
+            joint.set_limits(AXES[(axis as usize).min(5)], [lo.min(hi), hi.max(lo)]);
+        }
+    }
     if let Some(motors) = spec.get::<Option<Table>>("motors")? {
         for m in motors.sequence_values::<Table>() {
             let m = m?;
@@ -286,6 +293,21 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 Ok(())
             },
         )?,
+    )?;
+    // limits(key, axis, lo, hi) changes a joint's limits on an axis, by index.
+    let s = d.clone();
+    api.set(
+        "limits",
+        lua.create_function(move |_, (key, axis, lo, hi): (u32, usize, f32, f32)| {
+            let mut d = s.borrow_mut();
+            if let Some(h) = d.joints.get(&key).copied()
+                && let Some(j) = d.world.impulse_joints.get_mut(h, true)
+            {
+                j.data
+                    .set_limits(AXES[axis.min(5)], [lo.min(hi), hi.max(lo)]);
+            }
+            Ok(())
+        })?,
     )?;
     // frame(key, cf) moves the first frame of a joint, for a mover's moving target.
     let s = d.clone();

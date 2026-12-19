@@ -3349,6 +3349,7 @@ return function(host, env, world, heartbeat, signal)
 		local bodies, bodyOf, byKey = {}, {}, {}
 		local statics, capsules, dirty = {}, {}, {}
 		local nextKey = 0
+		local FRAME = 1 / 60
 		-- Stepping runs while there is work: a regroup, an awake body, or bodies with
 		-- characters about. Edits wake it, so a test whose bodies sleep can stall.
 		local ticking, tick
@@ -3481,6 +3482,7 @@ return function(host, env, world, heartbeat, signal)
 			SpringConstraint = "spring",
 		}
 		local joints, rejoining = {}, true
+		local reels = {}
 		local function anchorOf(part)
 			local body = bodyOf[part]
 			if body then
@@ -3496,6 +3498,26 @@ return function(host, env, world, heartbeat, signal)
 				spec.limits = { math.rad(c.LowerAngle), math.rad(c.UpperAngle) }
 			elseif kind == "prismatic" and c.LimitsEnabled then
 				spec.limits = { c.LowerLimit, c.UpperLimit }
+			elseif kind == "ball" then
+				-- The swing limit bounds each axis across Attachment0's X axis, a square
+				-- cone; friction is a motor holding still with at most MaxFrictionTorque.
+				spec.bounds = {}
+				if c.LimitsEnabled then
+					local a = math.rad(c.UpperAngle)
+					table.insert(spec.bounds, { 4, -a, a })
+					table.insert(spec.bounds, { 5, -a, a })
+				end
+				if c.TwistLimitsEnabled then
+					table.insert(spec.bounds, { 3, math.rad(c.TwistLowerAngle), math.rad(c.TwistUpperAngle) })
+				end
+				if c.MaxFrictionTorque > 0 then
+					spec.motors = {}
+					for axis = 3, 5 do
+						table.insert(spec.motors, { axis = axis, damping = 1e6, max = math.min(c.MaxFrictionTorque, 3e38) })
+					end
+				end
+			elseif kind == "rope" and c.WinchEnabled then
+				spec.length = c.Length
 			elseif kind == "rope" or kind == "rod" then
 				spec.length = c.Length
 			elseif kind == "spring" then
@@ -3691,7 +3713,9 @@ return function(host, env, world, heartbeat, signal)
 					if ka and kb and ka ~= kb then
 						local key = newKey()
 						D.joint(key, ka, fa:ToObjectSpace(a.WorldCFrame), kb, fb:ToObjectSpace(b.WorldCFrame), kind, specOf(c, kind))
-						table.insert(joints, { key = key, c = c, kind = kind })
+						-- A winch starts at the rope's length, kept across rebuilds.
+						local reel = if kind == "rope" and c.WinchEnabled then (reels[c] or c.Length) else nil
+						table.insert(joints, { key = key, c = c, kind = kind, reel = reel })
 					end
 				end
 			end
@@ -3718,6 +3742,14 @@ return function(host, env, world, heartbeat, signal)
 					if c.ClassName == "AlignPosition" or c.ClassName == "AlignOrientation" then
 						steer(j, goal)
 					end
+					continue
+				elseif j.reel then
+					-- A winch reels the rope's length toward WinchTarget at the gap times
+					-- WinchResponsiveness, at most WinchSpeed. WinchForce is not simulated.
+					local gap = math.max(c.WinchTarget, 0) - j.reel
+					j.reel = math.max(0, j.reel + math.clamp(gap * c.WinchResponsiveness, -c.WinchSpeed, c.WinchSpeed) * FRAME)
+					reels[c] = j.reel
+					D.limits(j.key, 0, 0, j.reel)
 					continue
 				elseif j.kind ~= "hinge" and j.kind ~= "prismatic" then
 					continue
@@ -3945,7 +3977,6 @@ return function(host, env, world, heartbeat, signal)
 			wake()
 			return true
 		end
-		local FRAME = 1 / 60
 		local function idle()
 			ticking:Disconnect()
 			ticking = nil
@@ -5346,6 +5377,15 @@ return function(host, env, world, heartbeat, signal)
 			return if f0 then f0.RightVector:Dot(f1.Position - f0.Position) else 0
 		end
 		derive("Constraint", { Active = { attached } })
+		-- The instance model lists MaxFrictionTorque without Roblox's default of 0.
+		derive("BallSocketConstraint", {
+			MaxFrictionTorque = {
+				stored("MaxFrictionTorque", 0),
+				function(_, v)
+					expect("MaxFrictionTorque", "number", v)
+				end,
+			},
+		})
 		derive("HingeConstraint", {
 			CurrentAngle = {
 				function(c)
