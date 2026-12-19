@@ -3183,7 +3183,7 @@ return function(host, env, world, heartbeat, signal)
 		-- A platform-standing, fallen or ragdolled humanoid falls but neither walks,
 		-- jumps nor turns.
 		local standing = HELD[r.state] == true
-		local scale = scales[h.Parent] or 1
+		local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
 		if r.goal then
 			if r.part and r.part.Parent then
 				r.goal = r.part.CFrame:PointToWorldSpace(r.offset)
@@ -3275,9 +3275,11 @@ return function(host, env, world, heartbeat, signal)
 			then CFrame.lookAt(q, q - hold)
 			elseif r.dir.Magnitude > 0.01 and h.AutoRotate and not standing then CFrame.lookAt(q, q + r.dir)
 			else CFrame.new(q) * root.CFrame.Rotation
+		-- Every part in the character, its accessories and tools included, moves with
+		-- the root.
 		local move = cf * root.CFrame:Inverse()
-		for _, part in r.body do
-			if part ~= root and part.Parent then
+		for _, part in h.Parent:GetDescendants() do
+			if part ~= root and isPart(part) then
 				part.CFrame = move * part.CFrame
 			end
 		end
@@ -4008,7 +4010,7 @@ return function(host, env, world, heartbeat, signal)
 				local r = rigs[h]
 				local root = r and r.root
 				if root and root.Parent and root:IsDescendantOf(world) then
-					local scale = scales[h.Parent] or 1
+					local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
 					local cf = CFrame.new(root.Position + up * (-0.35 * scale))
 					local k = capsules[h]
 					if not k then
@@ -4456,6 +4458,184 @@ return function(host, env, world, heartbeat, signal)
 	method("Humanoid", "TakeDamage", function(h, n)
 		h.Health = math.max(0, h.Health - n)
 	end)
+	-- Applying a description loads its assets from headless.assets, keyed by asset ID:
+	-- the instance itself or a model holding one. Accessories, listed in the rigid
+	-- accessory properties and the layered list, are added with AddAccessory, a Shirt,
+	-- Pants and ShirtGraphic replace the character's own, and the face asset's Decal
+	-- gives the Head's face its Texture. An ID of 0 removes the item, or restores the
+	-- default face. ApplyDescriptionAsync replaces only the accessories descriptions
+	-- added; ApplyDescriptionResetAsync replaces all of them. A missing asset is
+	-- recorded in headless.missingAssets and under missingAsset, and skipped. On an R15
+	-- rig, WidthScale, HeightScale and DepthScale scale the body parts and HeadScale
+	-- the head, keeping the feet on the ground, and every scale is kept in the
+	-- Humanoid's NumberValues; BodyTypeScale and ProportionScale change no part.
+	do
+	local DEFAULT_FACE = "rbxasset://textures/face.png"
+	local dressed = perInstance()
+	-- A character's height from its description's HeightScale, on top of ScaleTo.
+	local heights = perInstance()
+	function host.heightOf(model)
+		return heights[model] or 1
+	end
+	local function assetOf(id, class)
+		local all = headless.assets or {}
+		local fixture = all[id] or all[tonumber(id) or id] or all[tostring(id)]
+		local found = typeof(fixture) == "Instance"
+			and (if fixture:IsA(class) then fixture else fixture:FindFirstChildWhichIsA(class, true))
+		if not found then
+			headless.missingAssets[tostring(id)] = true
+			host.limit("missingAsset")
+			return nil
+		end
+		return found:Clone()
+	end
+	local SCALES = {
+		WidthScale = "BodyWidthScale",
+		HeightScale = "BodyHeightScale",
+		DepthScale = "BodyDepthScale",
+		HeadScale = "HeadScale",
+		BodyTypeScale = "BodyTypeScale",
+		ProportionScale = "BodyProportionScale",
+	}
+	local function scaleBody(h, desc)
+		local model = h.Parent
+		local root = model:FindFirstChild("HumanoidRootPart")
+		local values = {}
+		for key, name in SCALES do
+			local v = h:FindFirstChild(name)
+			if not (v and v:IsA("NumberValue")) then
+				v = Instance.new("NumberValue")
+				v.Name, v.Value, v.Parent = name, 1, h
+			end
+			values[key] = v
+		end
+		local function scale(key)
+			local n = desc[key]
+			return if type(n) == "number" and n > 0 then n else 1
+		end
+		local body = V(scale("WidthScale"), scale("HeightScale"), scale("DepthScale"))
+			/ V(values.WidthScale.Value, values.HeightScale.Value, values.DepthScale.Value)
+		local head = scale("HeadScale") / values.HeadScale.Value
+		if root and (body ~= Vector3.one or head ~= 1) then
+			local base = root.CFrame
+			for _, part in model:GetChildren() do
+				if not isPart(part) then
+					continue
+				end
+				local r = if part.Name == "Head" then Vector3.one * head else body
+				local offset = base:ToObjectSpace(part.CFrame)
+				part.Size *= r
+				if part ~= root then
+					part.CFrame = base * CFrame.new(offset.Position * body) * offset.Rotation
+				end
+				for _, a in part:GetChildren() do
+					if a:IsA("Attachment") then
+						a.Position *= r
+					end
+				end
+			end
+			h.HipHeight *= body.Y
+			local before = heights[model] or 1
+			heights[model] = scale("HeightScale")
+			model:PivotTo(model:GetPivot() + up * (3 * (heights[model] - before) * (scales[model] or 1)))
+		end
+		for key, v in values do
+			v.Value = scale(key)
+		end
+	end
+	local function dress(h, desc, reset)
+		local model = h.Parent
+		if not model then
+			return
+		end
+		if h.RigType == Enum.HumanoidRigType.R15 then
+			scaleBody(h, desc)
+		end
+		for _, acc in if reset then h:GetAccessories() else dressed[model] or {} do
+			if acc.Parent == model then
+				acc:Destroy()
+			end
+		end
+		local added = {}
+		for _, item in desc:GetAccessories(true) do
+			local acc = assetOf(item.AssetId, "Accessory")
+			if acc then
+				h:AddAccessory(acc)
+				table.insert(added, acc)
+			end
+		end
+		dressed[model] = added
+		for key, class in { Shirt = "Shirt", Pants = "Pants", GraphicTShirt = "ShirtGraphic" } do
+			local id = desc[key]
+			local item = id ~= 0 and assetOf(id, class)
+			if id == 0 or item then
+				local old = model:FindFirstChildOfClass(class)
+				if old then
+					old:Destroy()
+				end
+			end
+			if item then
+				item.Parent = model
+			end
+		end
+		local face = model:FindFirstChild("Head") and model.Head:FindFirstChild("face")
+		if face and face:IsA("Decal") then
+			local decal = desc.Face ~= 0 and assetOf(desc.Face, "Decal")
+			if desc.Face == 0 or decal then
+				face.Texture = if decal then decal.Texture else DEFAULT_FACE
+			end
+		end
+	end
+	host.dress = dress
+	-- Roblox's attachment names and places on each rig, for accessories.
+	local RIG_ATTACHMENTS = {
+		R15 = {
+			Head = { HatAttachment = V(0, 0.65, 0), HairAttachment = V(0, 0.65, 0), FaceFrontAttachment = V(0, 0, -0.65), FaceCenterAttachment = zero },
+			UpperTorso = {
+				NeckAttachment = V(0, 0.625, 0),
+				BodyFrontAttachment = V(0, 0, -0.5),
+				BodyBackAttachment = V(0, 0, 0.5),
+				LeftCollarAttachment = V(-1, 0.625, 0),
+				RightCollarAttachment = V(1, 0.625, 0),
+			},
+			LowerTorso = { WaistCenterAttachment = zero, WaistFrontAttachment = V(0, 0, -0.5), WaistBackAttachment = V(0, 0, 0.5) },
+			LeftUpperArm = { LeftShoulderAttachment = V(0, 0.5, 0) },
+			RightUpperArm = { RightShoulderAttachment = V(0, 0.5, 0) },
+		},
+		R6 = {
+			Head = { HatAttachment = V(0, 0.5, 0), HairAttachment = V(0, 0.5, 0), FaceFrontAttachment = V(0, 0, -0.5), FaceCenterAttachment = zero },
+			Torso = {
+				NeckAttachment = V(0, 1, 0),
+				BodyFrontAttachment = V(0, 0, -0.5),
+				BodyBackAttachment = V(0, 0, 0.5),
+				LeftCollarAttachment = V(-1, 1, 0),
+				RightCollarAttachment = V(1, 1, 0),
+				WaistCenterAttachment = V(0, -1, 0),
+				WaistFrontAttachment = V(0, -1, -0.5),
+				WaistBackAttachment = V(0, -1, 0.5),
+			},
+			["Left Arm"] = { LeftShoulderAttachment = V(0, 1, 0) },
+			["Right Arm"] = { RightShoulderAttachment = V(0, 1, 0) },
+		},
+	}
+	local function rigAttachments(m, kind)
+		for partName, list in RIG_ATTACHMENTS[kind.Name] do
+			local part = m:FindFirstChild(partName)
+			local names = {}
+			for name in list do
+				table.insert(names, name)
+			end
+			table.sort(names)
+			for _, name in names do
+				local a = Instance.new("Attachment")
+				a.Name, a.Position, a.Parent = name, list[name], part
+			end
+		end
+		local face = Instance.new("Decal")
+		face.Name, face.Texture, face.Face, face.Parent = "face", DEFAULT_FACE, Enum.NormalId.Front, m.Head
+	end
+	host.rigAttachments = rigAttachments
+	end
 	-- Both rigs are blocks the humanoid carries, without joints. An R6 rig has
 	-- Roblox's six parts and a HipHeight of 0, its legs giving its height.
 	local function makeAvatar(_, desc, kind)
@@ -4504,7 +4684,9 @@ return function(host, env, world, heartbeat, signal)
 				limb(side .. " Arm", V(1, 2, 1), V(x * 1.5, 0, 0), desc[side .. "ArmColor"])
 				limb(side .. " Leg", V(1, 2, 1), V(x * 0.5, -2, 0), desc[side .. "LegColor"])
 			end
+			host.rigAttachments(m, kind)
 			register(h, root, body)
+			host.dress(h, desc, true)
 			return m
 		end
 		limb("Head", V(1.4, 1.3, 1.3), V(0, 1.65, 0), desc.HeadColor)
@@ -4521,7 +4703,9 @@ return function(host, env, world, heartbeat, signal)
 			limb(side .. "LowerLeg", V(0.95, 0.8, 1), V(x * 0.5, -2.3, 0), leg)
 			limb(side .. "Foot", V(0.95, 0.3, 1.25), V(x * 0.5, -2.85, -0.12), leg)
 		end
+		host.rigAttachments(m, kind)
 		register(h, root, body)
+		host.dress(h, desc, true)
 		return m
 	end
 	method("Players", "CreateHumanoidModelFromDescription", makeAvatar)
@@ -4700,9 +4884,8 @@ return function(host, env, world, heartbeat, signal)
 		set(desc, "AccessoryBlob", host.encode(layered))
 	end)
 
-	-- Applying a description colors the rig's body parts and caches a copy as the
-	-- Humanoid's HumanoidDescription child. Assets are never loaded, so
-	-- accessories, clothing, faces, animations and scales stay in the description.
+	-- Applying a description dresses the character (see dress), colors the rig's body
+	-- parts and caches a copy as the Humanoid's HumanoidDescription child.
 	local LIMBS = {
 		HeadColor = { "Head" },
 		TorsoColor = { "UpperTorso", "LowerTorso", "Torso" },
@@ -4723,12 +4906,13 @@ return function(host, env, world, heartbeat, signal)
 		return copy
 	end
 	host.cacheDescription = cacheDescription
-	local function applyDescription(h, desc)
+	local function applyDescription(h, desc, reset)
 		if typeof(desc) ~= "Instance" or not desc:IsA("HumanoidDescription") then
 			error(`invalid argument #1 (HumanoidDescription expected, got {typeof(desc)})`, 3)
 		end
 		local model = h.Parent
 		env.task.wait()
+		host.dress(h, desc, reset)
 		for key, names in LIMBS do
 			local color = desc[key]
 			if model then
@@ -4747,7 +4931,7 @@ return function(host, env, world, heartbeat, signal)
 		applyDescription(h, desc)
 	end)
 	method("Humanoid", "ApplyDescriptionResetAsync", function(h, desc)
-		applyDescription(h, desc)
+		applyDescription(h, desc, true)
 	end)
 	host.property("Humanoid", "ApplyDescriptionFinished", function(o)
 		return event(o, "ApplyDescriptionFinished")
