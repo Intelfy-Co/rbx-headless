@@ -132,6 +132,7 @@ headless.animations = {
     ["rbxassetid://507766388"] = {
         length = 0.8, -- seconds at speed 1
         looped = false,
+        priority = Enum.AnimationPriority.Action, -- Core when left out
         keyframes = { { name = "Windup", time = 0.1 } },
         markers = { { name = "Hit", time = 0.35, value = "heavy" } },
         parameters = { Blend = 0 }, -- only for an animation graph
@@ -139,7 +140,7 @@ headless.animations = {
 }
 ```
 
-A loaded track takes `Length` and `Looped` from its fixture. While it plays, it advances by `Speed` each frame, fires `KeyframeReached` for keyframes not named `Keyframe` and `GetMarkerReachedSignal(name)` with the marker's value, and at the end either loops with DidLoop or stops with Stopped and then Ended. Setting TimePosition jumps the track. A track with no fixture has Length 0 and plays until stopped, as in Roblox before an animation loads; Play records it under `missingAnimation`. `GetTimeOfKeyframe(name)` returns the earliest time of a keyframe with that name, and errors when there is none or the track has no fixture. A fixture with `parameters` is an animation graph: `GetParameterDefaults` returns a copy of them, and `SetParameter` and `GetParameter` keep values on the track, which reads nil until set; a NaN or infinite number becomes 0 with a warning. Parameters drive no pose.
+A loaded track takes `Length`, `Looped` and `Priority` from its fixture; Priority is Core without one, and scripts can change it, though no pose is blended. `Animator.EvaluationThrottled` is always false, since every animator counts as evaluated each frame. While it plays, it advances by `Speed` each frame, fires `KeyframeReached` for keyframes not named `Keyframe` and `GetMarkerReachedSignal(name)` with the marker's value, and at the end either loops with DidLoop or stops with Stopped and then Ended. Setting TimePosition jumps the track. A track with no fixture has Length 0 and plays until stopped, as in Roblox before an animation loads; Play records it under `missingAnimation`. `GetTimeOfKeyframe(name)` returns the earliest time of a keyframe with that name, and errors when there is none or the track has no fixture. A fixture with `parameters` is an animation graph: `GetParameterDefaults` returns a copy of them, and `SetParameter` and `GetParameter` keep values on the track, which reads nil until set; a NaN or infinite number becomes 0 with a warning. Parameters drive no pose.
 
 ## Navigation checks
 

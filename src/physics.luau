@@ -2625,6 +2625,8 @@ return function(host, env, world, heartbeat, signal)
 			TimePosition = 0,
 			Length = if data then data.length or 0 else 0,
 			Looped = data ~= nil and data.looped == true,
+			-- The priority saved with the animation, or Core, Roblox's default.
+			Priority = if data and typeof(data.priority) == "EnumItem" then data.priority else Enum.AnimationPriority.Core,
 			Stopped = signal(),
 			Ended = signal(),
 			DidLoop = signal(),
@@ -4115,6 +4117,14 @@ return function(host, env, world, heartbeat, signal)
 			}
 		end
 		derive("HumanoidDescription", entries)
+		-- Every animator counts as evaluated each frame, so none is throttled.
+		derive("Animator", {
+			EvaluationThrottled = {
+				function()
+					return false
+				end,
+			},
+		})
 	end
 	-- An attachment's world frame is its CFrame in the frame of its parent part, or of
 	-- a parent attachment or bone, and is the CFrame itself with no such parent.
