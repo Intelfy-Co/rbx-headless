@@ -1659,6 +1659,64 @@
     "Value"
    ]
   },
+  "StyleBase": {
+   "callbacks": [],
+   "events": [
+    "StyleRulesChanged"
+   ],
+   "methods": [
+    "GetStyleRules",
+    "InsertStyleRule",
+    "SetStyleRules"
+   ],
+   "properties": []
+  },
+  "StyleDerive": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Priority",
+    "StyleSheet"
+   ]
+  },
+  "StyleLink": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "StyleSheet"
+   ]
+  },
+  "StyleRule": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetDefaultPropertyTransition",
+    "GetProperties",
+    "GetProperty",
+    "GetPropertyTransitions",
+    "SetDefaultPropertyTransition",
+    "SetProperties",
+    "SetProperty",
+    "SetPropertyTransition",
+    "SetPropertyTransitions"
+   ],
+   "properties": [
+    "Priority",
+    "Selector",
+    "SelectorError"
+   ]
+  },
+  "StyleSheet": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetDerives",
+    "SetDerives"
+   ],
+   "properties": []
+  },
   "Team": {
    "callbacks": [],
    "events": [

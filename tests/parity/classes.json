@@ -457,6 +457,31 @@
    "probe": "game:GetService(\"LocalizationService\")"
   },
   {
+   "class": "StyleBase",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"StyleSheet\")"
+  },
+  {
+   "class": "StyleRule",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"StyleRule\")"
+  },
+  {
+   "class": "StyleSheet",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"StyleSheet\")"
+  },
+  {
+   "class": "StyleLink",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"StyleLink\")"
+  },
+  {
+   "class": "StyleDerive",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"StyleDerive\")"
+  },
+  {
    "class": "MarketplaceService",
    "area": "Platform services",
    "probe": "game:GetService(\"MarketplaceService\")"

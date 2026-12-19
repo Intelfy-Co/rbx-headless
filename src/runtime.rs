@@ -430,6 +430,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "styles",
+        lua.load(include_str!("styles.luau"))
+            .set_name("@styles")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "collections",
         lua.load(include_str!("collections.luau"))
             .set_name("@collections")

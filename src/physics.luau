@@ -944,9 +944,25 @@ return function(host, env, world, heartbeat, signal)
 		retire(o)
 		get(o, "Destroy")(o)
 	end
-	onQuery = host.collections(host, env, heartbeat, function(o)
-		return removed[o] ~= nil
-	end)
+	-- Change listeners: collections here, styles once services have loaded.
+	do
+		local listeners = {}
+		function host.isDestroyed(o)
+			return removed[o] ~= nil
+		end
+		function host.watchChanges(fn)
+			table.insert(listeners, fn)
+		end
+		function host.noteChange(o, key)
+			onQuery(o, key)
+		end
+		onQuery = function(o, key)
+			for _, fn in listeners do
+				fn(o, key)
+			end
+		end
+		host.watchChanges(host.collections(host, env, heartbeat, host.isDestroyed))
+	end
 	local function clear(o)
 		for _, child in o:GetChildren() do
 			destroy(child)
