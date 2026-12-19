@@ -202,18 +202,18 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
    A client's own WalkSpeed, JumpPower and other movement property writes came in item 165.
 157. [x] **Default character controls.** (#39) In Play, without a game PlayerModule, the default ControlModule walks the local character from W, A, S, D and the arrow keys and the gamepad's left thumbstick, relative to the camera, and jumps with Space and ButtonA, following DevComputerMovementMode and `GetControls():Enable()` and `Disable()`, so key input moves characters as it does in Roblox.
    Keyboard movement, Space and ButtonA jumps. The left thumbstick came in item 166, and touch controls and click-to-move are items 167 and 169.
-158. [x] **Camera input.** The default camera turns with the right mouse button held, the Left and Right arrow keys and the gamepad's right thumbstick, and zooms with the mouse wheel and the I and O keys, between the zoom limits.
-159. [x] **Camera occlusion.** DevCameraOcclusionMode Zoom moves the default camera in front of parts between it and the subject, as Roblox's Poppercam does, and Invisicam fades them.
-160. [x] **Mouse lock.** With DevEnableMouseLock, Shift toggles mouse lock: the mouse centers, the camera shifts over the shoulder and the character faces the camera's heading.
-161. [x] **Other camera types.** The default camera's Follow, Track, Orbital, Attach and Watch types and the Follow and Orbital movement modes.
-162. [x] **Starter character settings.** A spawned character's Humanoid takes StarterPlayer's CharacterWalkSpeed, CharacterJumpPower, CharacterJumpHeight, CharacterUseJumpPower and CharacterMaxSlopeAngle, and the player's AutoJumpEnabled, as Roblox documents. Places set these in Studio, and today every character walks at 16 whatever the place says.
-163. [x] **Jump height.** With UseJumpPower false, a Humanoid jumps to JumpHeight under the Workspace's Gravity; today it always jumps with JumpPower.
+158. [x] **Camera input.** (#40) The default camera turns with the right mouse button held, the Left and Right arrow keys and the gamepad's right thumbstick, and zooms with the mouse wheel and the I and O keys, between the zoom limits.
+159. [x] **Camera occlusion.** (#40) DevCameraOcclusionMode Zoom moves the default camera in front of parts between it and the subject, as Roblox's Poppercam does, and Invisicam fades them.
+160. [x] **Mouse lock.** (#40) With DevEnableMouseLock, Shift toggles mouse lock: the mouse centers, the camera shifts over the shoulder and the character faces the camera's heading.
+161. [x] **Other camera types.** (#40) The default camera's Follow, Track, Orbital, Attach and Watch types and the Follow and Orbital movement modes.
+162. [x] **Starter character settings.** (#40) A spawned character's Humanoid takes StarterPlayer's CharacterWalkSpeed, CharacterJumpPower, CharacterJumpHeight, CharacterUseJumpPower and CharacterMaxSlopeAngle, and the player's AutoJumpEnabled, as Roblox documents. Places set these in Studio, and today every character walks at 16 whatever the place says.
+163. [x] **Jump height.** (#40) With UseJumpPower false, a Humanoid jumps to JumpHeight under the Workspace's Gravity; today it always jumps with JumpPower.
 164. [ ] **Slope limits.** A Humanoid on a slope steeper than its MaxSlopeAngle slides down it instead of walking up, as Roblox documents. Obbies and maps limit climbing this way.
    Not started: the character controller takes any surface less than about 49 degrees from level as floor and lets gravity slide it off steeper ones, so honoring MaxSlopeAngle, 89 degrees by default, needs the controller to hold characters on walkable slopes first.
-165. [x] **A client's own movement properties.** A LocalScript's writes to its own character's WalkSpeed, JumpPower, JumpHeight, UseJumpPower and AutoRotate drive its movement, as Roblox's clients simulate their own characters; today the controller reads the server's values. Sprint scripts set WalkSpeed this way.
-166. [x] **Thumbstick movement.** The default controls walk the local character from the gamepad's left thumbstick (`headless.thumbstick`), relative to the camera, as Roblox's gamepad controls do.
+165. [x] **A client's own movement properties.** (#40) A LocalScript's writes to its own character's WalkSpeed, JumpPower, JumpHeight, UseJumpPower and AutoRotate drive its movement, as Roblox's clients simulate their own characters; today the controller reads the server's values. Sprint scripts set WalkSpeed this way.
+166. [x] **Thumbstick movement.** (#40) The default controls walk the local character from the gamepad's left thumbstick (`headless.thumbstick`), relative to the camera, as Roblox's gamepad controls do.
 167. [ ] **Touch controls.** On touch clients, the default controls' dynamic thumbstick and jump button walk and jump the local character from touches.
-168. [x] **Camera touch input.** On touch clients, a one-finger drag turns the default camera and a pinch zooms it, as Roblox's camera input does.
+168. [x] **Camera touch input.** (#40) On touch clients, a one-finger drag turns the default camera and a pinch zooms it, as Roblox's camera input does.
 169. [ ] **Click-to-move.** With the ClickToMove movement mode, clicking the ground walks the local character there along a path.
 170. [ ] **Vehicle camera.** A VehicleSeat subject gets Roblox's vehicle camera, which follows the vehicle's heading and speed.
 171. [ ] **Camera toggle mode.** The CameraToggle movement mode toggles between first and third person with a right-click.
