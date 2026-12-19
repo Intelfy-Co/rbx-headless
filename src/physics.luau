@@ -1305,6 +1305,7 @@ return function(host, env, world, heartbeat, signal)
 				"datastore",
 				"globals",
 				"images",
+				"inputactions",
 				"logs",
 				"meshes",
 				"physics",
