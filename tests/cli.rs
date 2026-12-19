@@ -11708,6 +11708,94 @@ fn audio_players_load_and_play_on_the_mixer_clock() {
 }
 
 #[test]
+fn audio_wires_connect_pins_and_emitters_reach_listeners() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local player = Instance.new("AudioPlayer")
+        player.Parent = workspace
+        local out = Instance.new("AudioDeviceOutput")
+        out.Parent = workspace
+        assert(table.concat(player:GetOutputPins()) == "Output" and #player:GetInputPins() == 0)
+        assert(table.concat(out:GetInputPins()) == "Input" and #out:GetOutputPins() == 0)
+        local events = {}
+        player.WiringChanged:Connect(function(connected, pin, wire, other)
+        	table.insert(events, `{connected} {pin} {other.ClassName}`)
+        end)
+        out.WiringChanged:Connect(function(connected, pin) table.insert(events, `{connected} {pin}`) end)
+        -- A wire connects once both ends and pins are set, Output to Input by default.
+        local wire = Instance.new("Wire")
+        wire.Parent = workspace
+        local flips = 0
+        wire:GetPropertyChangedSignal("Connected"):Connect(function() flips += 1 end)
+        wire.SourceInstance = player
+        assert(not wire.Connected and wire.SourceName == "Output" and wire.TargetName == "Input")
+        wire.TargetInstance = out
+        assert(wire.Connected and flips == 1 and player:GetConnectedWires("Output")[1] == wire)
+        assert(out:GetConnectedWires("Input")[1] == wire and #out:GetConnectedWires("Output") == 0)
+        assert(table.concat(events, ",") == "true Output AudioDeviceOutput,true Input", table.concat(events, ","))
+        wire.TargetName = "Sidechain"
+        assert(not wire.Connected and #player:GetConnectedWires("Output") == 0)
+        wire.TargetName = "Input"
+        -- A wire that would close a cycle stays disconnected.
+        local fader, echo = Instance.new("AudioFader"), Instance.new("AudioEcho")
+        local a, b = Instance.new("Wire"), Instance.new("Wire")
+        a.SourceInstance, a.TargetInstance = fader, echo
+        b.SourceInstance, b.TargetInstance = echo, fader
+        assert(a.Connected and not b.Connected)
+        table.clear(events)
+        wire:Destroy()
+        task.wait()
+        assert(table.concat(events, ",") == "false Output AudioDeviceOutput,false Input", table.concat(events, ","))
+        -- Audibility multiplies the emitter's and listener's distance and angle curves.
+        local function part(z)
+        	local p = Instance.new("Part")
+        	p.Anchored, p.CFrame, p.Parent = true, CFrame.new(0, 0, z), workspace
+        	return p
+        end
+        local emitter = Instance.new("AudioEmitter")
+        emitter.Parent = part(0)
+        local listener = Instance.new("AudioListener")
+        listener.Parent = part(10)
+        assert(emitter:GetAudibilityFor(listener) == 0.01 and listener:GetAudibilityFor(emitter) == 0.01)
+        emitter.DistanceAttenuationMode, emitter.DistanceAttenuationBounds = Enum.DistanceAttenuationMode.Linear, NumberRange.new(4, 20)
+        assert(emitter:GetAudibilityFor(listener) == 0.625)
+        emitter.DistanceAttenuationMode = Enum.DistanceAttenuationMode.LinearSquared
+        assert(emitter:GetAudibilityFor(listener) == 0.390625)
+        emitter.DistanceAttenuationMode = Enum.DistanceAttenuationMode.Inverse
+        assert(emitter:GetAudibilityFor(listener) == 0.4)
+        emitter.DistanceAttenuationMode = Enum.DistanceAttenuationMode.InverseTapered
+        assert(emitter:GetAudibilityFor(listener) == 0.390625)
+        emitter.DistanceAttenuationMode = Enum.DistanceAttenuationMode.Custom
+        emitter:SetDistanceAttenuation({ [0] = 1, [20] = 0 })
+        assert(emitter:GetAudibilityFor(listener) == 0.5 and emitter:GetDistanceAttenuation()[20] == 0)
+        -- Both face -Z: the listener faces the emitter (0 degrees), the emitter faces away (180).
+        listener:SetAngleAttenuation({ [0] = 0.5, [90] = 1 })
+        assert(listener:GetAudibilityFor(emitter) == 0.25)
+        emitter:SetAngleAttenuation({ [0] = 0.5 })
+        assert(listener:GetAudibilityFor(emitter) == 0.125)
+        emitter:SetAngleAttenuation({ [0] = 1, [180] = 0 })
+        assert(listener:GetAudibilityFor(emitter) == 0)
+        emitter:SetAngleAttenuation(nil)
+        assert(next(emitter:GetAngleAttenuation()) == nil)
+        assert(not pcall(emitter.SetAngleAttenuation, emitter, { [200] = 1 }))
+        assert(not pcall(emitter.SetDistanceAttenuation, emitter, { [1] = 2 }))
+        assert(emitter:GetInteractingListeners()[1] == listener and listener:GetInteractingEmitters()[1] == emitter)
+        listener.AudioInteractionGroup = "Radio"
+        assert(emitter:GetAudibilityFor(listener) == 0 and #emitter:GetInteractingListeners() == 0)
+        -- AudioDeviceInput keeps its user ID access list.
+        local mic = Instance.new("AudioDeviceInput")
+        mic:SetUserIdAccessList({ 1, 2 })
+        assert(table.concat(mic:GetUserIdAccessList(), ",") == "1,2" and not pcall(mic.SetUserIdAccessList, mic, { "x" }))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn sounds_load_when_their_length_is_known() {
     run(
         &[

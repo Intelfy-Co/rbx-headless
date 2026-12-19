@@ -251,4 +251,325 @@ return function(host, env, heartbeat)
 			end
 		end
 	end)
+
+	-- Wires connect a source pin to a target pin. A wire is Connected when both
+	-- instances are set, both pins exist on them and it closes no cycle; WiringChanged
+	-- fires on both ends when that changes. Each wirable class has Roblox's pins.
+	local PINS = {
+		AudioPlayer = { {}, { "Output" } },
+		AudioEmitter = { { "Input" }, {} },
+		AudioListener = { {}, { "Output" } },
+		AudioDeviceInput = { {}, { "Output" } },
+		AudioDeviceOutput = { { "Input" }, {} },
+		AudioAnalyzer = { { "Input" }, {} },
+		AudioRecorder = { { "Input" }, {} },
+		AudioSpeechToText = { { "Input" }, {} },
+		AudioTextToSpeech = { {}, { "Output" } },
+		AudioCompressor = { { "Input", "Sidechain" }, { "Output" } },
+	}
+	for _, name in {
+		"AudioChorus",
+		"AudioDistortion",
+		"AudioEcho",
+		"AudioEqualizer",
+		"AudioFader",
+		"AudioFilter",
+		"AudioFlanger",
+		"AudioGate",
+		"AudioLimiter",
+		"AudioPitchShifter",
+		"AudioReverb",
+		"AudioTremolo",
+	} do
+		PINS[name] = { { "Input" }, { "Output" } }
+	end
+	local function pins(o, side)
+		local entry = typeof(o) == "Instance" and PINS[o.ClassName]
+		return if entry then entry[side] else {}
+	end
+	local wires, links = {}, {}
+	local function linked(w)
+		local link = links[w]
+		return link ~= nil and link.connected
+	end
+	-- Whether following connected wires from `from` reaches `to`.
+	local function reaches(from, to, skip)
+		local seen, queue = { [from] = true }, { from }
+		while #queue > 0 do
+			local node = table.remove(queue)
+			if node == to then
+				return true
+			end
+			for w in wires do
+				local link = links[w]
+				if w ~= skip and link and link.connected and link.source == node and not seen[link.target] then
+					seen[link.target] = true
+					table.insert(queue, link.target)
+				end
+			end
+		end
+		return false
+	end
+	local function wiring(o, connected, pin, w, other)
+		event(o, "WiringChanged"):fire(connected, pin, w, other)
+	end
+	local function evaluate(w)
+		local old = links[w] or { connected = false }
+		local gone = host.isDestroyed(w)
+		local src, dst = if gone then nil else w.SourceInstance, if gone then nil else w.TargetInstance
+		local srcPin, dstPin = if gone then nil else w.SourceName, if gone then nil else w.TargetName
+		local ok = src ~= nil
+			and dst ~= nil
+			and not host.isDestroyed(src)
+			and not host.isDestroyed(dst)
+			and table.find(pins(src, 2), srcPin) ~= nil
+			and table.find(pins(dst, 1), dstPin) ~= nil
+			and not reaches(dst, src, w)
+		local new = { connected = ok, source = src, target = dst, sourcePin = srcPin, targetPin = dstPin }
+		if old.connected and (not ok or old.source ~= src or old.target ~= dst or old.sourcePin ~= new.sourcePin or old.targetPin ~= new.targetPin) then
+			links[w] = { connected = false }
+			wiring(old.source, false, old.sourcePin, w, old.target)
+			wiring(old.target, false, old.targetPin, w, old.source)
+			old = links[w]
+		end
+		links[w] = new
+		if ok and not old.connected then
+			wiring(src, true, new.sourcePin, w, dst)
+			wiring(dst, true, new.targetPin, w, src)
+		end
+		if old.connected ~= ok then
+			event(w, "Connected"):fire()
+			event(w, "Changed"):fire("Connected")
+		end
+	end
+	local WIRE_KEYS = { SourceInstance = true, TargetInstance = true, SourceName = true, TargetName = true, Parent = true }
+	local function evaluateAll()
+		for w in wires do
+			evaluate(w)
+			if host.isDestroyed(w) then
+				wires[w], links[w] = nil, nil
+			end
+		end
+	end
+	host.watchChanges(function(o, key)
+		if WIRE_KEYS[key] and o:IsA("Wire") then
+			wires[o] = true
+			evaluateAll()
+			-- A destroyed wire is marked so only after its Parent changes.
+			if key == "Parent" and o.Parent == nil then
+				env.task.defer(evaluateAll)
+			end
+		end
+	end)
+	host.derive("Wire", {
+		Connected = {
+			function(w)
+				if links[w] == nil and not host.isDestroyed(w) and (w.SourceInstance or w.TargetInstance) then
+					wires[w] = true
+					evaluate(w)
+				end
+				return linked(w)
+			end,
+		},
+	})
+	for class in PINS do
+		method(class, "GetInputPins", function()
+			return table.clone(PINS[class][1])
+		end)
+		method(class, "GetOutputPins", function()
+			return table.clone(PINS[class][2])
+		end)
+		method(class, "GetConnectedWires", function(o, pin)
+			if type(pin) ~= "string" then
+				error(`invalid argument #1 to 'GetConnectedWires' (string expected, got {typeof(pin)})`, 2)
+			end
+			local out = {}
+			for w in wires do
+				local link = links[w]
+				if link and link.connected and ((link.source == o and link.sourcePin == pin) or (link.target == o and link.targetPin == pin)) then
+					table.insert(out, w)
+				end
+			end
+			return out
+		end)
+		host.property(class, "WiringChanged", function(o)
+			return event(o, "WiringChanged")
+		end)
+	end
+
+	-- Attenuation curves map an angle (0 to 180) or a distance (0 or more) to a volume
+	-- from 0 to 1, at most 400 points, read by straight lines between points and flat
+	-- beyond the ends. An empty curve is the default: a constant 1, except an emitter's
+	-- distance curve, the inverse-square law, which here is min(1, 1 / d^2) with d in
+	-- studs, as Roblox does not document its reference distance.
+	local curves = {}
+	local function curveOf(o, kind)
+		curves[o] = curves[o] or {}
+		return curves[o][kind]
+	end
+	local function setCurve(o, kind, curve, name, top)
+		if curve ~= nil and type(curve) ~= "table" then
+			error(`invalid argument #1 to '{name}' (table expected, got {typeof(curve)})`, 3)
+		end
+		local points, n = {}, 0
+		for k, v in curve or {} do
+			n += 1
+			if type(k) ~= "number" or type(v) ~= "number" or k < 0 or (top and k > top) or v < 0 or v > 1 then
+				error(`{name} expects {if top then "angles from 0 to " .. top else "distances of 0 or more"} mapped to volumes from 0 to 1`, 3)
+			end
+			points[k] = v
+		end
+		if n > 400 then
+			error(`{name} supports at most 400 points`, 3)
+		end
+		curves[o] = curves[o] or {}
+		curves[o][kind] = if n > 0 then points else nil
+	end
+	local function sample(points, x, fallback)
+		if not points then
+			return fallback(x)
+		end
+		local below, above
+		for k in points do
+			if k <= x and (below == nil or k > below) then
+				below = k
+			end
+			if k >= x and (above == nil or k < above) then
+				above = k
+			end
+		end
+		if below == nil then
+			return points[above]
+		elseif above == nil or above == below then
+			return points[below]
+		end
+		local t = (x - below) / (above - below)
+		return points[below] + (points[above] - points[below]) * t
+	end
+	local function one()
+		return 1
+	end
+	local function inverseSquare(d)
+		return if d <= 1 then 1 else 1 / (d * d)
+	end
+	for _, class in { "AudioEmitter", "AudioListener" } do
+		method(class, "SetAngleAttenuation", function(o, curve)
+			setCurve(o, "angle", curve, "SetAngleAttenuation", 180)
+		end)
+		method(class, "SetDistanceAttenuation", function(o, curve)
+			setCurve(o, "distance", curve, "SetDistanceAttenuation")
+		end)
+		method(class, "GetAngleAttenuation", function(o)
+			return table.clone(curveOf(o, "angle") or {})
+		end)
+		method(class, "GetDistanceAttenuation", function(o)
+			return table.clone(curveOf(o, "distance") or {})
+		end)
+	end
+	-- Where an emitter or listener is: its parent's, or with PositionType Instance its
+	-- PositionInstance's, Attachment, Camera or PVInstance frame.
+	local function frameOf(o)
+		local at = if o.PositionType.Name == "Instance" then o.PositionInstance else o.Parent
+		if typeof(at) ~= "Instance" then
+			return nil
+		elseif at:IsA("Attachment") then
+			return at.WorldCFrame
+		elseif at:IsA("Camera") then
+			return at.CFrame
+		elseif at:IsA("PVInstance") then
+			return at:GetPivot()
+		end
+		return nil
+	end
+	local function angle(cf, toward)
+		local dir = toward - cf.Position
+		if dir.Magnitude < 1e-9 then
+			return 0
+		end
+		return math.deg(math.acos(math.clamp(cf.LookVector:Dot(dir.Unit), -1, 1)))
+	end
+	local function emitterVolume(e, d)
+		local mode = e.DistanceAttenuationMode.Name
+		if mode == "Custom" then
+			return sample(curveOf(e, "distance"), d, inverseSquare)
+		end
+		local bounds = e.DistanceAttenuationBounds
+		local lo, hi = bounds.Min, bounds.Max
+		local linear = if d <= lo then 1 elseif d >= hi then 0 else (hi - d) / (hi - lo)
+		local inverse = if d <= lo then 1 else lo / d
+		if mode == "Linear" then
+			return linear
+		elseif mode == "LinearSquared" then
+			return linear * linear
+		elseif mode == "Inverse" then
+			return inverse
+		end
+		return math.min(inverse, linear * linear)
+	end
+	local function audibility(e, l)
+		if e.AudioInteractionGroup ~= l.AudioInteractionGroup then
+			return 0
+		end
+		local ecf, lcf = frameOf(e), frameOf(l)
+		if not ecf or not lcf then
+			return 0
+		end
+		local d = (ecf.Position - lcf.Position).Magnitude
+		local v = emitterVolume(e, d)
+			* sample(curveOf(e, "angle"), angle(ecf, lcf.Position), one)
+			* sample(curveOf(l, "distance"), d, one)
+			* sample(curveOf(l, "angle"), angle(lcf, ecf.Position), one)
+		return math.clamp(v, 0, 1)
+	end
+	local function checkClass(o, class, name)
+		if typeof(o) ~= "Instance" or not o:IsA(class) then
+			error(`invalid argument #1 to '{name}' ({class} expected, got {typeof(o)})`, 3)
+		end
+	end
+	method("AudioEmitter", "GetAudibilityFor", function(e, l)
+		checkClass(l, "AudioListener", "GetAudibilityFor")
+		return audibility(e, l)
+	end)
+	method("AudioListener", "GetAudibilityFor", function(l, e)
+		checkClass(e, "AudioEmitter", "GetAudibilityFor")
+		return audibility(e, l)
+	end)
+	-- Emitters and listeners in the same DataModel that share an AudioInteractionGroup.
+	local function sharing(o, class)
+		local root = o:FindFirstAncestorOfClass("DataModel")
+		local out = {}
+		if not root then
+			return out
+		end
+		for _, d in root:GetDescendants() do
+			if d:IsA(class) and d.AudioInteractionGroup == o.AudioInteractionGroup then
+				table.insert(out, d)
+			end
+		end
+		return out
+	end
+	method("AudioEmitter", "GetInteractingListeners", function(e)
+		return sharing(e, "AudioListener")
+	end)
+	method("AudioListener", "GetInteractingEmitters", function(l)
+		return sharing(l, "AudioEmitter")
+	end)
+	-- An AudioDeviceInput keeps the user IDs its AccessType allows or denies.
+	local access = {}
+	method("AudioDeviceInput", "SetUserIdAccessList", function(o, ids)
+		if type(ids) ~= "table" then
+			error(`invalid argument #1 to 'SetUserIdAccessList' (table expected, got {typeof(ids)})`, 2)
+		end
+		local list = {}
+		for _, id in ids do
+			if type(id) ~= "number" then
+				error("SetUserIdAccessList expects a list of user IDs", 2)
+			end
+			table.insert(list, id)
+		end
+		access[o] = list
+	end)
+	method("AudioDeviceInput", "GetUserIdAccessList", function(o)
+		return table.clone(access[o] or {})
+	end)
 end
