@@ -929,6 +929,81 @@ fn text_filtering_masks_fixture_words_and_records_requests() {
 }
 
 #[test]
+fn translated_filtering_and_table_entries_come_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local text = game:GetService("TextService")
+        headless.filter = { "darn" }
+        headless.textTranslations = { es = { ["darn it"] = "darn eso" }, fr = { ["darn it"] = "zut" } }
+        local before = os.clock()
+        local result = text:FilterAndTranslateStringAsync("darn it", p.UserId, { "es-mx", "fr", "de-de", "en-gb" })
+        assert(os.clock() > before, "yields")
+        assert(result.SourceLanguage == "en" and result.SourceText:GetNonChatStringForBroadcastAsync() == "\35\35\35\35 it")
+        assert(result:GetTranslationForLocale("es-es"):GetNonChatStringForUserAsync(p.UserId) == "\35\35\35\35 eso")
+        assert(result:GetTranslationForLocale("FR"):GetNonChatStringForBroadcastAsync() == "zut")
+        assert(result:GetTranslationForLocale("de") == nil and result:GetTranslationForLocale("en") == nil)
+        local all = result:GetTranslations()
+        assert(all.es and all.fr and all.de == nil and all.en == nil)
+        local last = headless.filtered[#headless.filtered]
+        assert(last.method == "FilterAndTranslateStringAsync" and last.targetLocales[1] == "es-mx" and last.context == Enum.TextFilterContext.PrivateChat)
+        headless.textTranslations = function(source, language) return if language == "ja" then "やった" else nil end
+        assert(text:FilterAndTranslateStringAsync("yay", p.UserId, { "ja-jp" }, Enum.TextFilterContext.PublicChat):GetTranslations().ja)
+        assert(not pcall(text.FilterAndTranslateStringAsync, text, "x", 999, { "es" }), "the sender must be here")
+        assert(not pcall(text.FilterAndTranslateStringAsync, text, "x", p.UserId, "es"))
+        assert(not pcall(text.FilterAndTranslateStringAsync, text, 1, p.UserId, { "es" }))
+        -- Table entries in search order: the GUI's root table and its table ancestors,
+        -- then the service's tables from the deepest up, then the cloud table.
+        local service = game:GetService("LocalizationService")
+        local function tbl(name, parent, key)
+        	local t = Instance.new("LocalizationTable")
+        	t.Name = name
+        	t:SetEntryValue(key, "", "", "es", key .. "-es")
+        	t.Parent = parent
+        	return t
+        end
+        local outer = tbl("Outer", service, "outer")
+        local inner = tbl("Inner", outer, "inner")
+        tbl("Innermost", inner, "innermost")
+        tbl("Second", service, "second")
+        local guiTables = tbl("GuiParent", nil, "guiparent")
+        local root = tbl("Root", guiTables, "root")
+        local gui = Instance.new("ScreenGui")
+        gui.RootLocalizationTable = root
+        local label = Instance.new("TextLabel")
+        label.Parent = gui
+        headless.translations = { { Key = "cloud", Source = "", Context = "", Example = "", Values = { es = "nube" } } }
+        local function keys(list)
+        	local out = {}
+        	for _, entries in list do
+        		table.insert(out, entries[1].Key)
+        	end
+        	return table.concat(out, ",")
+        end
+        assert(keys(service:GetTableEntries(label)) == "root,guiparent,innermost,inner,outer,second,cloud", keys(service:GetTableEntries(label)))
+        assert(keys(service:GetTableEntries()) == "innermost,inner,outer,second,cloud")
+        assert(service:GetTableEntries(label)[1][1].Values.es == "root-es")
+        headless.translations = nil
+        assert(keys(service:GetTableEntries(workspace)) == "innermost,inner,outer,second")
+        assert(not pcall(service.GetTableEntries, service, "x"))
+        -- Core script tables come from a fixture.
+        assert(#service:GetCorescriptLocalizations() == 0)
+        headless.corescriptTables = { { { Key = "Menu", Source = "Menu", Context = "", Example = "", Values = { es = "Menú" } } } }
+        local core = service:GetCorescriptLocalizations()
+        assert(#core == 1 and core[1]:IsA("LocalizationTable") and core[1]:GetEntries()[1].Values.es == "Menú")
+        assert(service:GetCorescriptLocalizations()[1] == core[1])
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_chat_sends_filters_and_delivers_through_channels() {
     run(
         &[
