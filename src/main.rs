@@ -89,6 +89,9 @@ struct Args {
     /// Virtual milliseconds per DataStore operation
     #[arg(long, default_value_t = 0)]
     datastore_latency: u32,
+    /// Virtual milliseconds of one-way delay between the server and each client
+    #[arg(long, default_value_t = 0, value_parser=clap::value_parser!(u32).range(0..=10000))]
+    network_latency: u32,
     /// Virtual seconds of initial DataStore downtime
     #[arg(long, default_value_t = 0)]
     simulate_outage: u32,
@@ -319,6 +322,8 @@ fn run(args: &Args) -> Result<bool> {
                 .arg(args.datastore_error_rate.to_string())
                 .arg("--datastore-latency")
                 .arg(args.datastore_latency.to_string())
+                .arg("--network-latency")
+                .arg(args.network_latency.to_string())
                 .arg("--simulate-outage")
                 .arg(args.simulate_outage.to_string())
                 .arg("--datastore-budget")

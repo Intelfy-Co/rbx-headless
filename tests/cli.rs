@@ -4194,6 +4194,59 @@ fn multiplayer_and_disaster_examples() {
 }
 
 #[test]
+fn network_latency_delays_remotes_invocations_and_replication() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "--network-latency",
+            "100",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local RS = game:GetService("ReplicatedStorage")
+        local remote = Instance.new("RemoteEvent", RS)
+        local fn = Instance.new("RemoteFunction", RS)
+        fn.OnServerInvoke = function(_, x) return x * 2 end
+        local arrived
+        remote.OnServerEvent:Connect(function() arrived = os.clock() end)
+        headless.client(p, [[ _G.seen = nil
+            game.ReplicatedStorage.RemoteEvent.OnClientEvent:Connect(function() _G.seen = os.clock() end) ]])
+        local sent = os.clock()
+        headless.client(p, [[ game.ReplicatedStorage.RemoteEvent:FireServer() ]])
+        assert(arrived == nil)
+        task.wait(0.15)
+        assert(arrived and math.abs(arrived - sent - 0.1) < 0.02, tostring(arrived and arrived - sent))
+        sent = os.clock()
+        remote:FireClient(p)
+        task.wait(0.15)
+        local seen = headless.client(p, "return _G.seen")
+        assert(seen and math.abs(seen - sent - 0.1) < 0.02)
+        local result, took = headless.client(p, [[
+            local t = os.clock()
+            local r = game.ReplicatedStorage.RemoteFunction:InvokeServer(21)
+            return r, os.clock() - t
+        ]])
+        assert(result == 42 and math.abs(took - 0.2) < 0.02, tostring(took))
+        local part = Instance.new("Part", workspace)
+        task.wait(0.2)
+        part.Transparency = 0.5
+        task.wait()
+        assert(headless.client(p, "return workspace.Part.Transparency") == 0)
+        task.wait(0.15)
+        assert(headless.client(p, "return workspace.Part.Transparency") == 0.5)
+        headless.latency = 0
+        part.Transparency = 0.25
+        task.wait()
+        assert(headless.client(p, "return workspace.Part.Transparency") == 0.25)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn remote_payload_limits_drops_and_throttling() {
     run(
         &[

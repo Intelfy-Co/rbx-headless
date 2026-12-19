@@ -8,6 +8,21 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local queueLimit = 256
 	local early, overflowed = {}, {}
 	local clientArgs
+	-- The one-way delay between the server and a client: headless.latency in
+	-- seconds, or --network-latency.
+	local function latency()
+		local v = tonumber(headless.latency) or host.networkLatency or 0
+		return math.max(0, v)
+	end
+	local function later(fn, ...)
+		local d = latency()
+		if d > 0 then
+			task.delay(d, fn, ...)
+		else
+			fn(...)
+		end
+	end
+	host.later = later
 	local function deliver(remote, name, ...)
 		local event = remote[name]
 		if not event:post(...) and not overflowed[event] then
@@ -684,12 +699,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 		end
-		flush = function()
-			if not structure and not next(changed) and not next(moved) then
-				return
-			end
-			local full, batch, parents = structure, changed, moved
-			structure, changed, moved = false, {}, {}
+		-- Values are read when the heartbeat sends them and applied a latency later.
+		local function apply(full, batch, parents, values)
 			for _, c in clients do
 				local rescan = full
 				if full then
@@ -707,22 +718,21 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						continue
 					end
 					for k in keys do
+						local v = values[obj][k]
 						if k:sub(1, 1) == "#" then
 							local tag = k:sub(2)
-							if obj:HasTag(tag) then
+							if v then
 								copy:AddTag(tag)
 							else
 								copy:RemoveTag(tag)
 							end
 						elseif k:sub(1, 1) == "@" then
 							local attr = k:sub(2)
-							local v = obj:GetAttribute(attr)
 							copy:SetAttribute(attr, v)
 							if c.attributes[obj] then
 								c.attributes[obj][attr] = v
 							end
 						else
-							local v = obj[k]
 							if typeof(v) == "Instance" then
 								pointAt(c, copy, k, v)
 							elseif copy[k] ~= v then
@@ -735,6 +745,29 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					startCopies(c)
 				end
 			end
+		end
+		flush = function()
+			if not structure and not next(changed) and not next(moved) then
+				return
+			end
+			local full, batch, parents = structure, changed, moved
+			structure, changed, moved = false, {}, {}
+			local values = {}
+			for obj, keys in batch do
+				values[obj] = {}
+				for k in keys do
+					local ok, v = pcall(function()
+						if k:sub(1, 1) == "#" then
+							return obj:HasTag(k:sub(2))
+						elseif k:sub(1, 1) == "@" then
+							return obj:GetAttribute(k:sub(2))
+						end
+						return obj[k]
+					end)
+					values[obj][k] = if ok then v else nil
+				end
+			end
+			later(apply, full, batch, parents, values)
 		end
 	end
 
@@ -892,7 +925,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	function headless.send(player, remote, ...)
 		assert(player.Parent == players and not clientOf(remote), "Invalid sender or remote")
 		if not lost(remote, player, ...) then
-			receive(remote, "OnServerEvent", player, player, sendArgs(nil, ...))
+			later(receive, remote, "OnServerEvent", player, player, sendArgs(nil, ...))
 		end
 	end
 	local function remoteMethod(name, fn)
@@ -909,7 +942,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local args = table.pack(c.player, sendArgs(c.reverse, ...))
 		if b.tokens >= 1 and #b.waiting == 0 then
 			b.tokens -= 1
-			receive(remote, "OnServerEvent", c.player, table.unpack(args, 1, args.n))
+			later(receive, remote, "OnServerEvent", c.player, table.unpack(args, 1, args.n))
 		elseif unreliable(remote) then
 			drop(remote, c.player, "Throttled")
 		else
@@ -922,7 +955,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						while b.tokens >= 1 and #b.waiting > 0 do
 							b.tokens -= 1
 							local item = table.remove(b.waiting, 1)
-							deliver(item[1], "OnServerEvent", table.unpack(item[2], 1, item[2].n))
+							later(deliver, item[1], "OnServerEvent", table.unpack(item[2], 1, item[2].n))
 						end
 					end
 				end)
@@ -938,7 +971,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local c = clients[player]
 		if c and c.forward[self] then
-			receive(c.forward[self], "OnClientEvent", player, clientArgs(c, ...))
+			later(receive, c.forward[self], "OnClientEvent", player, clientArgs(c, ...))
 		elseif unreliable(self) then
 			drop(self, player, "NoListener")
 		elseif not c and not host.noClients then
@@ -987,15 +1020,37 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local c = assert(clientOf(self), "InvokeServer requires a connected client")
 		local remote = assert(c.reverse[self], "Remote is not replicated")
 		local args = table.pack(sendArgs(c.reverse, ...))
+		local d = latency()
+		if d > 0 then
+			task.wait(d)
+		end
 		local fn = callback(remote, "OnServerInvoke")
-		return clientArgs(c, call(nil, fn, c.player, table.unpack(args, 1, args.n)))
+		local result = table.pack(pcall(call, nil, fn, c.player, table.unpack(args, 1, args.n)))
+		if d > 0 then
+			task.wait(d)
+		end
+		if not result[1] then
+			error(result[2], 0)
+		end
+		return clientArgs(c, table.unpack(result, 2, result.n))
 	end)
 	host.method("RemoteFunction", "InvokeClient", function(self, player, ...)
 		assert(not clientOf(self), "InvokeClient requires a server")
 		local c = ensureClient(player)
 		local remote = assert(c.forward[self], "Remote is not replicated")
 		local args = table.pack(clientArgs(c, ...))
+		local d = latency()
+		if d > 0 then
+			task.wait(d)
+		end
 		local fn = callback(remote, "OnClientInvoke")
-		return sendArgs(c.reverse, call(c, fn, table.unpack(args, 1, args.n)))
+		local result = table.pack(pcall(call, c, fn, table.unpack(args, 1, args.n)))
+		if d > 0 then
+			task.wait(d)
+		end
+		if not result[1] then
+			error(result[2], 0)
+		end
+		return sendArgs(c.reverse, table.unpack(result, 2, result.n))
 	end)
 end
