@@ -4232,6 +4232,85 @@ fn vehicle_seat_occupants_drive_throttle_and_steer() {
 }
 
 #[test]
+fn classic_thumbstick_walks_the_local_character() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"controls","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[300,1,300]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local root = p.Character.HumanoidRootPart
+        local function flat(v)
+            return Vector3.new(v.X, 0, v.Z)
+        end
+        local function touch(id, state, at)
+            headless.client(p, `_G.touch:SendTouch({id}, Enum.UserInputState.{state}, Vector2.new({at.X}, {at.Y}))`)
+            task.wait(0.05)
+        end
+        p.DevTouchMovementMode = Enum.DevTouchMovementMode.Thumbstick
+        headless.client(p, [[
+            local input = game:GetService("UserInputService")
+            input.TouchEnabled, input.KeyboardEnabled, input.MouseEnabled = true, false, false
+            _G.touch = input:CreateVirtualInput()
+        ]])
+        task.wait(0.1)
+        local size, at, edge, home = headless.client(p, [[
+            local frame = game.Players.LocalPlayer.PlayerGui.TouchGui.TouchControlFrame
+            local stick = frame.ThumbstickFrame
+            assert(stick.Visible and stick.Active and not frame.DynamicThumbstickFrame.Visible and frame.JumpButton.Visible)
+            return frame.AbsoluteSize, stick.AbsolutePosition, stick.AbsoluteSize, stick.Position
+        ]])
+        -- A 120-pixel frame 60 pixels in from the left and 210 up from the bottom.
+        assert(edge == Vector2.new(120, 120) and at.X == 60 and math.abs(at.Y - (size.Y - 210)) < 1e-3, tostring(at))
+        -- A finger on it recenters the frame; dragged half the frame's width up it walks
+        -- forward at full speed, and a quarter of the way at about half. VirtualInput
+        -- takes screen positions, which count the top bar above GUI positions.
+        local inset = headless.client(p, [[return select(1, game:GetService("GuiService"):GetGuiInset())]])
+        local start = at + inset + Vector2.new(30, 80)
+        local facing = flat(headless.client(p, [[return workspace.CurrentCamera.CFrame.LookVector]])).Unit
+        touch(1, "Begin", start)
+        local moved = headless.client(p, [[return game.Players.LocalPlayer.PlayerGui.TouchGui.TouchControlFrame.ThumbstickFrame.AbsolutePosition]])
+        assert((moved - (start - inset - Vector2.new(60, 60))).Magnitude < 1e-3, tostring(moved))
+        touch(1, "Change", start - Vector2.new(0, 60))
+        task.wait(0.5)
+        local speed = flat(root.AssemblyLinearVelocity)
+        assert(math.abs(speed.Magnitude - 16) < 0.5 and speed.Unit:Dot(facing) > 0.99, tostring(speed))
+        touch(1, "Change", start - Vector2.new(0, 30))
+        task.wait(0.5)
+        local half = 16 * (0.5 - 0.05) / 0.95
+        assert(math.abs(flat(root.AssemblyLinearVelocity).Magnitude - half) < 0.5, flat(root.AssemblyLinearVelocity).Magnitude)
+        -- Lifting the finger stops it and sends the frame home.
+        touch(1, "End", start - Vector2.new(0, 30))
+        task.wait(0.5)
+        assert(flat(root.AssemblyLinearVelocity).Magnitude < 0.1)
+        assert(headless.client(p, [[return game.Players.LocalPlayer.PlayerGui.TouchGui.TouchControlFrame.ThumbstickFrame.Position]]) == home)
+        -- A finger elsewhere does not walk it.
+        local from = root.Position
+        touch(1, "Begin", Vector2.new(size.X / 2, size.Y / 2))
+        touch(1, "Change", Vector2.new(size.X / 2, size.Y / 2 - 60))
+        task.wait(0.3)
+        touch(1, "End", Vector2.new(size.X / 2, size.Y / 2 - 60))
+        assert((flat(root.Position - from)).Magnitude < 0.1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn default_controls_walk_and_jump_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(

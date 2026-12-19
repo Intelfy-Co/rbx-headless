@@ -2416,10 +2416,14 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- walks the character, relative to the camera, toward where it has been dragged
 	-- from its start, at a speed that grows to WalkSpeed 40 pixels out (20 when the
 	-- control frame's shorter side is 500 pixels or less) past a dead zone of 4 (2).
-	-- With the dynamic thumbstick, the classic one or click-to-move, a JumpButton
-	-- ImageButton at the lower right, 120 pixels square (70 on small screens),
-	-- shows while the Humanoid can jump, and holding a finger on it jumps. The
-	-- thumbstick's images and fades are not drawn.
+	-- The classic thumbstick's ThumbstickFrame, an Active frame 120 pixels square
+	-- (70 on small screens) at the lower left, centers itself on a finger that
+	-- starts on it, which then walks the character toward where it is dragged,
+	-- reaching WalkSpeed half the frame's width out, past a dead zone of 5% of that;
+	-- the frame returns when the finger lifts. With the dynamic thumbstick, the
+	-- classic one or click-to-move, a JumpButton ImageButton at the lower right,
+	-- 120 pixels square (70 on small screens), shows while the Humanoid can jump, and
+	-- holding a finger on it jumps. The thumbsticks' images and fades are not drawn.
 	local TOUCH_SHEET = "rbxasset://textures/ui/Input/TouchControlsSheetV2.png"
 	local touchGuis = setmetatable({}, { __mode = "k" })
 	local function within(obj, at)
@@ -2467,6 +2471,14 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				local small = math.min(size.X, size.Y) <= 500
 				self.deadZone, self.maxSpeed = if small then 2 else 4, if small then 20 else 40
 				local edge = if small then 70 else 120
+				self.stickSize = edge
+				self.home = if small
+					then UDim2.new(0, edge / 2 - 10, 1, -edge - 20)
+					else UDim2.new(0, edge / 2, 1, -edge * 1.75)
+				self.classicFrame.Size = UDim2.fromOffset(edge, edge)
+				if not (self.classic and self.moveFinger) then
+					self.classicFrame.Position = self.home
+				end
 				self.button.Size = UDim2.fromOffset(edge, edge)
 				self.button.Position = if small
 					then UDim2.new(1, -(edge * 1.5 - 10), 1, -edge - 20)
@@ -2488,6 +2500,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			thumbstick.Name, thumbstick.BorderSizePixel, thumbstick.Visible = "DynamicThumbstickFrame", 0, false
 			thumbstick.BackgroundTransparency, thumbstick.BackgroundColor3 = 1, Color3.fromRGB(0, 0, 0)
 			thumbstick.Active, thumbstick.Parent = false, frame
+			local classic = Instance.new("Frame")
+			classic.Name, classic.Active, classic.Visible = "ThumbstickFrame", true, false
+			classic.BackgroundTransparency, classic.Parent = 1, frame
+			self.classicFrame = classic
 			local button = Instance.new("ImageButton")
 			button.Name, button.Visible, button.BackgroundTransparency = "JumpButton", false, 1
 			button.Image, button.ImageRectOffset, button.ImageRectSize = TOUCH_SHEET, Vector2.new(1, 146), Vector2.new(144, 144)
@@ -2498,6 +2514,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local function release()
 			self.moveFinger, self.stick = nil, Vector3.zero
+			if self.classicFrame and self.home then
+				self.classicFrame.Position = self.home
+			end
 		end
 		local function unpress()
 			self.jumpFinger, self.jumping = nil, false
@@ -2515,14 +2534,25 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				self.button.ImageRectOffset = Vector2.new(146, 146)
 			elseif self.dynamic and not self.moveFinger and not sunk and within(self.thumbstick, at) then
 				self.moveFinger, self.start = io, at
+			elseif self.classic and not self.moveFinger and within(self.classicFrame, at) then
+				-- The classic frame centers on the finger.
+				local half = self.stickSize / 2
+				local origin = self.frame.AbsolutePosition
+				self.classicFrame.Position = UDim2.fromOffset(at.X - origin.X - half, at.Y - origin.Y - half)
+				self.moveFinger, self.start = io, at
 			end
 		end)
 		input.InputChanged:Connect(function(io)
-			if io ~= self.moveFinger or not self.dynamic then
+			if io ~= self.moveFinger or not (self.dynamic or self.classic) then
 				return
 			end
 			local direction = Vector2.new(io.Position.X, io.Position.Y) - self.start
-			if direction.Magnitude > 0 then
+			if self.classic then
+				local v = direction / (self.stickSize / 2)
+				local m = v.Magnitude
+				v = if m < 0.05 then Vector2.zero else v.Unit * math.min(1, (m - 0.05) / 0.95)
+				self.stick = Vector3.new(v.X, 0, v.Y)
+			elseif direction.Magnitude > 0 then
 				if direction.Magnitude < self.deadZone then
 					self.stick = Vector3.zero
 				else
@@ -2557,9 +2587,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				self.gui.Enabled = show
 			end
 			local kind = touchInput and enabled and module(p)
-			local dynamic = kind == "dynamic"
-			if dynamic ~= self.dynamic then
+			local dynamic, classic = kind == "dynamic", kind == "classic"
+			if dynamic ~= self.dynamic or classic ~= self.classic then
 				self.dynamic, self.thumbstick.Visible = dynamic, dynamic
+				self.classic, self.classicFrame.Visible = classic, classic
 				release()
 			end
 			layout()
@@ -2571,7 +2602,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				self.jump, self.button.Visible = jump, jump
 				unpress()
 			end
-			return if dynamic and self.moveFinger then self.stick else nil, jump and self.jumping
+			return if (dynamic or classic) and self.moveFinger then self.stick else nil, jump and self.jumping
 		end
 		return self
 	end
