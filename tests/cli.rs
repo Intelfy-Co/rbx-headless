@@ -2768,6 +2768,137 @@ fn player_camera_and_movement_settings_come_from_starter_player() {
 }
 
 #[test]
+fn the_default_camera_follows_the_local_character() {
+    let root = tempfile::tempdir().unwrap();
+    let project = r#"{"name":"camera","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#;
+    fs::write(root.path().join("default.project.json"), project).unwrap();
+    fs::write(
+        root.path().join("Server.server.luau"),
+        "workspace.CurrentCamera.Name = 'ServerCamera'",
+    )
+    .unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        -- The engine makes the client's own camera Custom and points it at the
+        -- character's Humanoid; the camera starts 12.5 studs behind, 15 degrees down.
+        assert(headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            local humanoid = game.Players.LocalPlayer.Character.Humanoid
+            local root = humanoid.RootPart
+            assert(cam.CameraType == Enum.CameraType.Custom and cam.CameraSubject == humanoid)
+            assert(cam.Name == "Camera" and workspace:FindFirstChild("ServerCamera") == nil)
+            local focus = root.Position + Vector3.new(0, 1.5, 0)
+            assert((cam.Focus.Position - focus).Magnitude < 1e-3)
+            local look = (root.CFrame * CFrame.fromOrientation(math.rad(-15), 0, 0)).LookVector
+            assert((cam.CFrame.LookVector - look).Magnitude < 1e-3)
+            assert(math.abs((cam.CFrame.Position - focus).Magnitude - 12.5) < 1e-3)
+            local mouse = game.Players.LocalPlayer:GetMouse()
+            assert((mouse.Origin.Position - cam.CFrame.Position).Magnitude < 1e-3)
+            cam.CameraSubject = nil
+            assert(cam.CameraSubject == humanoid)
+            -- Render step bindings run by priority, around the camera's.
+            _G.seen, _G.look = {}, cam.CFrame.LookVector
+            local run = game:GetService("RunService")
+            run:BindToRenderStep("late", Enum.RenderPriority.Camera.Value + 1, function()
+                table.insert(_G.seen, (cam.Focus.Position - root.Position).Magnitude)
+            end)
+            run:BindToRenderStep("early", Enum.RenderPriority.First.Value, function()
+                table.insert(_G.seen, "early")
+            end)
+            return true
+        ]]))
+        -- It follows the subject, keeping its heading, and takes the zoom limits.
+        p.Character:PivotTo(p.Character:GetPivot() + Vector3.new(30, 0, 0))
+        task.wait(0.2)
+        assert(headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            local root = game.Players.LocalPlayer.Character.HumanoidRootPart
+            assert(_G.seen[1] == "early" and math.abs(_G.seen[2] - 1.5) < 1e-3, tostring(_G.seen[2]))
+            assert(math.abs((cam.Focus.Position - root.Position).Magnitude - 1.5) < 1e-3)
+            assert((cam.CFrame.LookVector - _G.look).Magnitude < 1e-3)
+            return true
+        ]]))
+        p.CameraMaxZoomDistance = 8
+        task.wait(0.2)
+        assert(headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            return math.abs((cam.CFrame.Position - cam.Focus.Position).Magnitude - 8) < 1e-3
+        ]]))
+        p.CameraMode = Enum.CameraMode.LockFirstPerson
+        task.wait(0.2)
+        assert(headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            return math.abs((cam.CFrame.Position - cam.Focus.Position).Magnitude - 0.5) < 1e-3
+        ]]))
+        p.CameraMode = Enum.CameraMode.Classic
+        p.CameraMaxZoomDistance = 400
+        -- A respawn points the camera at the new Humanoid and resets the angle.
+        p:LoadCharacter()
+        p.Character:PivotTo(CFrame.new(0, 3, 50) * CFrame.Angles(0, math.rad(90), 0))
+        task.wait(0.2)
+        assert(headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            local humanoid = game.Players.LocalPlayer.Character.Humanoid
+            assert(cam.CameraSubject == humanoid)
+            local look = (humanoid.RootPart.CFrame * CFrame.fromOrientation(math.rad(-15), 0, 0)).LookVector
+            assert((cam.CFrame.LookVector - look).Magnitude < 0.05, tostring(cam.CFrame.LookVector))
+            -- A Scriptable camera stays where scripts put it.
+            cam.CameraType = Enum.CameraType.Scriptable
+            cam.CFrame = CFrame.new(1, 2, 3)
+            task.wait(0.1)
+            return cam.CFrame == CFrame.new(1, 2, 3)
+        ]]))
+    "#,
+        ],
+        0,
+    );
+    // A game's own CameraScript replaces the default camera; the engine still sets
+    // the camera's type and subject.
+    let scripts = root.path().join("StarterPlayerScripts");
+    fs::create_dir(&scripts).unwrap();
+    fs::write(scripts.join("CameraScript.client.luau"), "").unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        project.replace(
+            r#""ServerScriptService""#,
+            r#""StarterPlayer":{"StarterPlayerScripts":{"$path":"StarterPlayerScripts"}},"ServerScriptService""#,
+        ),
+    )
+    .unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            assert(cam.CameraType == Enum.CameraType.Custom and cam.CameraSubject == game.Players.LocalPlayer.Character.Humanoid)
+            local start = cam.CFrame
+            task.wait(0.1)
+            return cam.CFrame == start and start.Position == Vector3.new(0, 20, 20)
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn camera_state_and_age_check_prompts() {
     run(
         &[
@@ -7905,7 +8036,8 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
         	local cam = workspace.CurrentCamera
         	local point = cam.CFrame * Vector3.new(0, 0, -10)
         	local screen, viewport = cam:WorldToScreenPoint(point), cam:WorldToViewportPoint(point)
-        	assert(viewport.X == 640 and viewport.Y == 360 and screen.X == 640 and screen.Y == 302)
+        	local function near(v, x, y) return math.abs(v.X - x) < 1e-3 and math.abs(v.Y - y) < 1e-3 end
+        	assert(near(viewport, 640, 360) and near(screen, 640, 302))
         	local a, b = cam:ScreenPointToRay(640, 302), cam:ViewportPointToRay(640, 360)
         	return (a.Direction - b.Direction).Magnitude < 1e-6
         ]=]))

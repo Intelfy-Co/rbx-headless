@@ -120,6 +120,9 @@ return function(host, env, heartbeat, signal)
 			end)
 		end
 	end
+	-- Functions bound with BindToRenderStep run each frame in priority order, lowest
+	-- first and ties in the order they were bound, before RenderStepped fires.
+	local binds = {}
 	for _, name in { "RenderStepped", "PreRender", "PreAnimation", "PreSimulation", "PostSimulation", "Stepped" } do
 		local events = {}
 		property("RunService", name, function(service)
@@ -127,6 +130,14 @@ return function(host, env, heartbeat, signal)
 				local s = signal()
 				events[service] = s
 				heartbeat:Connect(function(dt)
+					local list = name == "RenderStepped" and binds[service]
+					if list then
+						for _, bound in table.clone(list) do
+							if bound.live then
+								bound.event:fire(dt)
+							end
+						end
+					end
 					if name == "Stepped" then
 						s:fire(env.time(), dt)
 					else
@@ -141,19 +152,28 @@ return function(host, env, heartbeat, signal)
 	method("RunService", "IsRunMode", function()
 		return headless.studio == true and headless.runMode == true
 	end)
-	local binds = {}
 	method("RunService", "UnbindFromRenderStep", function(service, key)
-		local list = binds[service]
-		if list and list[key] then
-			list[key]:Disconnect()
-			list[key] = nil
+		for i, bound in binds[service] or {} do
+			if bound.key == key then
+				bound.live = false
+				table.remove(binds[service], i)
+				return
+			end
 		end
 	end)
 	method("RunService", "BindToRenderStep", function(service, key, priority, fn)
 		assert(service:IsClient(), "BindToRenderStep requires a client")
 		service:UnbindFromRenderStep(key)
-		binds[service] = binds[service] or {}
-		binds[service][key] = service.RenderStepped:Connect(fn)
+		local _ = service.RenderStepped
+		local list = binds[service] or {}
+		binds[service] = list
+		local bound = { key = key, priority = tonumber(priority) or 0, live = true, event = signal() }
+		bound.event:Connect(fn)
+		local at = #list + 1
+		while at > 1 and list[at - 1].priority > bound.priority do
+			at -= 1
+		end
+		table.insert(list, at, bound)
 	end)
 	-- One set of collision groups, shared by PhysicsService and the workspace.
 	-- Roblox supports 32 groups, Default included.
@@ -7713,6 +7733,13 @@ return function(host, env, heartbeat, signal)
 			}
 		end
 		derive("Camera", {
+			-- Setting CameraSubject to nil keeps the previous subject.
+			CameraSubject = {
+				host.derivedProps.stored("CameraSubject", nil),
+				function(_, v)
+					return v == nil or nil
+				end,
+			},
 			DiagonalFieldOfView = angle(Enum.FieldOfViewMode.Diagonal),
 			MaxAxisFieldOfView = angle(Enum.FieldOfViewMode.MaxAxis),
 			NearPlaneZ = {
