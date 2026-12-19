@@ -152,7 +152,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 113. [x] **Web streams.** HttpService `CreateWebStreamClient`, from the HTTP fixture.
 114. [x] **Virtual input and VR recentering.** UserInputService `CreateVirtualInput` and `RecenterUserHeadCFrame`.
 115. [x] **Free assets and mesh parts.** InsertService `GetFreeModelsAsync`, `GetFreeDecalsAsync` and `CreateMeshPartAsync`, AssetService `CreateMeshPartAsync`, `LoadAssetAsync` and `SearchAudioAsync`, and MeshPart `ApplyMesh`, from fixtures.
-116. [ ] **Editable images and meshes.** AssetService `CreateEditableImage`, `CreateEditableImageAsync`, `CreateEditableMesh`, `CreateEditableMeshAsync` and `ComposeDecalAsync`.
+116. [ ] **Editable images and meshes.** AssetService `CreateEditableImage`, `CreateEditableImageAsync`, `CreateEditableMesh`, `CreateEditableMeshAsync` and `ComposeDecalAsync`. EditableImage and its creation methods are done; remaining: `CreateEditableMesh`, `CreateEditableMeshAsync`, the EditableMesh class, `ComposeDecalAsync` and EditableImage's projected draws, which need EditableMesh.
 117. [ ] **Asset and place creation.** AssetService `CreateAssetAsync`, `CreateAssetVersionAsync`, `CreatePlaceAsync`, `CreatePlaceInPlayerInventoryAsync`, `SavePlaceAsync`, `CreateDataModelContentAsync`, `CreateDecalAsync`, `CreateSurfaceAppearanceAsync`, `CreatePlatformContentAsync`, `PromptCreatePlatformContentAsync` and `PromptImportAnimationClipFromVideoAsync`, recorded for assertions.
 118. [ ] **Calls and sharing.** SocialService call invites (`CanSendCallInviteAsync`, `CallInviteStateChanged` and `OnCallInviteInvoked`), the phone book, link sharing, feedback prompts and self view, from fixtures.
 

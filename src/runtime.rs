@@ -430,6 +430,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "images",
+        lua.load(include_str!("images.luau"))
+            .set_name("@images")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "assets",
         lua.load(include_str!("assets.luau"))
             .set_name("@assets")

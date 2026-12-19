@@ -469,6 +469,25 @@
    ],
    "properties": []
   },
+  "EditableImage": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Destroy",
+    "DrawCircle",
+    "DrawImage",
+    "DrawImageProjected",
+    "DrawImageTransformed",
+    "DrawLine",
+    "DrawRectangle",
+    "ReadPixelsBuffer",
+    "SampleImageProjected",
+    "WritePixelsBuffer"
+   ],
+   "properties": [
+    "Size"
+   ]
+  },
   "Explosion": {
    "callbacks": [],
    "events": [
