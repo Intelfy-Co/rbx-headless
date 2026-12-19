@@ -8749,7 +8749,8 @@ fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
         assert(waist and waist.Attachment0 == waist0 and waist.Attachment1 == waist1)
         assert(not model.UpperTorso:FindFirstChild("Neck"))
         humanoid:BuildRigFromAttachments()
-        assert(#model.LowerTorso:GetChildren() == 3, #model.LowerTorso:GetChildren())
+        -- The rig's three waist attachments, the two above and Root.
+        assert(#model.LowerTorso:GetChildren() == 6, #model.LowerTorso:GetChildren())
         -- Without an avatar collider, the normal Dead state decides collision.
         assert(humanoid:GetCanCollideOnDeath(model.Head, true) == true)
         assert(humanoid:GetCanCollideOnDeath(model.HumanoidRootPart, false) == false)
@@ -8949,6 +8950,73 @@ fn characters_load_with_avatars_descriptions_and_avatar_rules() {
     );
 }
 
+#[test]
+fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(100, 1, 100), V(0, -0.5, 0), workspace
+        local function accessory(name, attachment)
+            local acc = Instance.new("Accessory")
+            acc.Name = name
+            local handle = Instance.new("Part")
+            handle.Name, handle.Size, handle.Parent = "Handle", V(1, 1, 1), acc
+            Instance.new("Attachment", handle).Name = attachment
+            return acc
+        end
+        local shirt = Instance.new("Shirt")
+        shirt.ShirtTemplate = "rbxassetid://555"
+        local face = Instance.new("Decal")
+        face.Texture = "rbxassetid://777"
+        -- An asset is the instance itself or a model holding it, keyed by asset ID.
+        local cap = Instance.new("Model")
+        accessory("Cap", "HatAttachment").Parent = cap
+        headless.assets = { [101] = cap, [102] = accessory("Wings", "BodyBackAttachment"), [201] = shirt, [301] = face }
+        headless.avatars = { [1] = { HatAccessory = "101", BackAccessory = "102", Shirt = 201, Face = 301, HeightScale = 1.2 } }
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local c = p.Character
+        local h = c.Humanoid
+        task.wait(0.3)
+
+        -- The avatar's accessories attach to the rig's attachments and move with it.
+        assert(#h:GetAccessories() == 2 and c.Cap.Handle.AccessoryWeld.Part1 == c.Head)
+        assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.65, 0)).Magnitude < 1e-3)
+        assert((c.Wings.Handle.Position - c.UpperTorso.Position - V(0, 0, 0.5)).Magnitude < 1e-3)
+        assert(c:FindFirstChildOfClass("Shirt").ShirtTemplate == "rbxassetid://555" and c.Head.face.Texture == "rbxassetid://777")
+        -- HeightScale makes the rig taller, feet on the ground.
+        assert(math.abs(h.BodyHeightScale.Value - 1.2) < 1e-6 and h.HeadScale.Value == 1 and math.abs(c.HumanoidRootPart.Position.Y - 3.6) < 0.1, tostring(c.HumanoidRootPart.Position))
+        assert(math.abs(c.UpperTorso.Size.Y - 1.5) < 1e-3 and math.abs(c.Head.Size.Y - 1.3) < 1e-3)
+        h:MoveTo(V(10, 0, 0))
+        h.MoveToFinished:Wait()
+        assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.65, 0)).Magnitude < 1e-3)
+
+        -- ApplyDescriptionAsync replaces what descriptions added; an ID of 0 removes an
+        -- item or restores the default face, and a missing asset is recorded.
+        local extra = accessory("Scarf", "NeckAttachment")
+        h:AddAccessory(extra)
+        local d = h:GetAppliedDescription()
+        d.HatAccessory, d.FaceAccessory, d.Shirt, d.Face, d.HeightScale, d.HeadScale = "", "999", 0, 0, 1, 2
+        h:ApplyDescriptionAsync(d)
+        assert(not c:FindFirstChild("Cap") and c:FindFirstChild("Wings") and extra.Parent == c)
+        assert(not c:FindFirstChildOfClass("Shirt") and c.Head.face.Texture == "rbxasset://textures/face.png")
+        assert(headless.missingAssets["999"] and headless.limits.missingAsset >= 1)
+        assert(math.abs(c.Head.Size.Y - 2.6) < 1e-3 and math.abs(c.UpperTorso.Size.Y - 1.25) < 1e-3 and h.HeadScale.Value == 2)
+        -- ApplyDescriptionResetAsync replaces every accessory.
+        h:ApplyDescriptionResetAsync(d)
+        assert(extra.Parent == nil and #h:GetAccessories() == 1)
+        -- Characters built from a description wear it too.
+        local built = game.Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R6)
+        assert(built:FindFirstChild("Wings") and built.Wings.Handle.AccessoryWeld.Part1 == built.Torso)
+        "#,
+        ],
+        0,
+    );
+}
 #[test]
 fn humanoid_description_body_parts_and_colors_apply_to_the_rig() {
     run(
