@@ -6249,6 +6249,50 @@ return function(host, env, heartbeat, signal)
 			out.PrivateServerId, out.ReservedServerAccessCode = private, code or ""
 			return out
 		end
+		-- The loading screen a player arrived with is headless.teleportGuis[userId], a
+		-- ScreenGui; a client gets its own unparented copy, as the loaded place leaves
+		-- it, unless headless.joinData says the player came from another experience.
+		local arrived = {}
+		method("TeleportService", "GetArrivingTeleportGui", function(service)
+			local root = clientRoot(service)
+			if not root then
+				error("GetArrivingTeleportGui can only be called from the client", 2)
+			end
+			local me = root:GetService("Players").LocalPlayer
+			if arrived[root] == nil then
+				local gui = (headless.teleportGuis or {})[me.UserId]
+				local join = (headless.joinData or {})[me.UserId] or {}
+				local foreign = join.SourceGameId ~= nil and join.SourceGameId ~= game.GameId
+				arrived[root] = if gui and not foreign then gui:Clone() else false
+			end
+			return arrived[root] or nil
+		end)
+		-- Experience details prompts run on a client for its own player, yield one frame
+		-- and are appended to headless.experiencePrompts. headless.experienceJoin decides
+		-- whether the player presses Join: true, false or nil, or a function(player,
+		-- universeId). Join is disabled in Studio, as in Roblox. A join teleports the
+		-- player through headless.teleport with place ID 0 and the universe ID recorded.
+		headless.experiencePrompts = {}
+		method("TeleportService", "PromptExperienceDetailsAsync", function(service, p, universeId)
+			local root = clientRoot(service)
+			local me = root and root:GetService("Players").LocalPlayer
+			if not me or p ~= me then
+				error("PromptExperienceDetailsAsync can only be called from the client with the LocalPlayer", 2)
+			elseif type(universeId) ~= "number" or universeId % 1 ~= 0 then
+				error(`Unable to cast {typeof(universeId)} to int64`, 2)
+			end
+			local player = host.original(me) or me
+			table.insert(headless.experiencePrompts, { player = player, userId = player.UserId, universeId = universeId })
+			env.task.wait()
+			local rule = headless.experienceJoin
+			local join = if type(rule) == "function" then rule(player, universeId) == true else rule == true
+			if headless.studio or not join or player.Parent ~= players then
+				return Enum.PromptExperienceDetailsResult.PromptClosed
+			end
+			teleport("PromptExperienceDetailsAsync", { player }, 0, nil, nil, true)
+			headless.teleports[#headless.teleports].universeId = universeId
+			return Enum.PromptExperienceDetailsResult.TeleportAttempted
+		end)
 		method("TeleportService", "TeleportAsync", function(service, placeId, list, options)
 			if clientRoot(service) then
 				error("TeleportAsync called from Client", 2)

@@ -2159,6 +2159,70 @@ fn group_relations_join_prompts_segments_and_brand_projects() {
 }
 
 #[test]
+fn arriving_teleport_guis_and_experience_details_prompts() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "3",
+            "-e",
+            r#"
+        local a, b, c = game.Players.Player1, game.Players.Player2, game.Players.Player3
+        local service = game:GetService("TeleportService")
+        assert(not pcall(service.GetArrivingTeleportGui, service), "client only")
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "Loading"
+        Instance.new("Frame").Parent = gui
+        headless.teleportGuis = { [a.UserId] = gui, [b.UserId] = gui }
+        headless.joinData = { [b.UserId] = { SourceGameId = 999, TeleportData = {} } }
+        assert(headless.client(a, [[
+            local service = game:GetService("TeleportService")
+            local arrived = service:GetArrivingTeleportGui()
+            return arrived and arrived.Name == "Loading" and arrived.Parent == nil and arrived:FindFirstChildOfClass("Frame") ~= nil
+                and service:GetArrivingTeleportGui() == arrived
+        ]]))
+        assert(headless.client(b, "return game:GetService('TeleportService'):GetArrivingTeleportGui() == nil"), "from another experience")
+        assert(headless.client(c, "return game:GetService('TeleportService'):GetArrivingTeleportGui() == nil"))
+        -- Experience details: closed in Studio, where Join is disabled.
+        headless.experienceJoin = true
+        assert(headless.client(a, [[
+            local service = game:GetService("TeleportService")
+            local before = os.clock()
+            local result = service:PromptExperienceDetailsAsync(game.Players.LocalPlayer, 8357232245)
+            assert(not pcall(service.PromptExperienceDetailsAsync, service, game.Players.Player2, 1))
+            assert(not pcall(service.PromptExperienceDetailsAsync, service, game.Players.LocalPlayer, "x"))
+            return os.clock() > before and result == Enum.PromptExperienceDetailsResult.PromptClosed
+        ]]))
+        assert(headless.experiencePrompts[1].player == a and headless.experiencePrompts[1].universeId == 8357232245)
+        assert(not pcall(service.PromptExperienceDetailsAsync, service, a, 1), "client only")
+        headless.studio = false
+        headless.experienceJoin = function(player, universeId) return player == a end
+        assert(headless.client(b, [[
+            return game:GetService("TeleportService"):PromptExperienceDetailsAsync(game.Players.LocalPlayer, 5) == Enum.PromptExperienceDetailsResult.PromptClosed
+        ]]))
+        assert(b.Parent ~= nil and #headless.teleports == 0)
+        assert(headless.client(a, [[
+            return game:GetService("TeleportService"):PromptExperienceDetailsAsync(game.Players.LocalPlayer, 5) == Enum.PromptExperienceDetailsResult.TeleportAttempted
+        ]]))
+        local t = headless.teleports[1]
+        assert(t.method == "PromptExperienceDetailsAsync" and t.player == a and t.universeId == 5 and t.result == Enum.TeleportResult.Success)
+        task.wait()
+        assert(a.Parent == nil, "the player teleported")
+        -- A failed join fires TeleportInitFailed.
+        headless.teleport = false
+        headless.experienceJoin = true
+        local failed
+        service.TeleportInitFailed:Connect(function(player, result) failed = result end)
+        headless.client(c, [[game:GetService("TeleportService"):PromptExperienceDetailsAsync(game.Players.LocalPlayer, 6)]])
+        task.wait()
+        assert(failed == Enum.TeleportResult.Failure and c.Parent ~= nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn teleports_are_recorded_and_teleported_players_leave() {
     run(
         &[
