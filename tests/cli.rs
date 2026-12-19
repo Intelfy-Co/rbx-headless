@@ -2137,6 +2137,43 @@ fn editable_images_draw_blend_and_round_trip_pixels() {
 }
 
 #[test]
+fn compose_decal_records_layers_and_clears_maps() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local AssetService = game:GetService("AssetService")
+        local decal = Instance.new("Decal")
+        decal.ColorMapContent = Content.fromAssetId(5)
+        AssetService:ComposeDecalAsync(decal, {
+            { ColorMap = Content.fromAssetId(1), NormalMap = Content.fromAssetId(2) },
+            { ColorMap = Content.fromAssetId(3), RoughnessMap = Content.none },
+        })
+        assert(decal.ColorMapContent == Content.none)
+        local layers = headless.composedDecals[decal]
+        assert(#layers == 2 and layers[1].NormalMap.Uri == "rbxassetid://2" and layers[2].RoughnessMap == nil)
+        assert(not pcall(AssetService.ComposeDecalAsync, AssetService, decal, { { NormalMap = Content.fromAssetId(2) } }))
+        assert(not pcall(AssetService.ComposeDecalAsync, AssetService, decal, {}))
+        assert(not pcall(AssetService.ComposeDecalAsync, AssetService, Instance.new("Part"), { { ColorMap = Content.fromAssetId(1) } }))
+        local nine = {}
+        for i = 1, 9 do
+            nine[i] = { ColorMap = Content.fromAssetId(i) }
+        end
+        assert(not pcall(AssetService.ComposeDecalAsync, AssetService, decal, nine))
+        task.spawn(AssetService.ComposeDecalAsync, AssetService, decal, { { ColorMap = Content.fromAssetId(1) } })
+        local ok, err = pcall(AssetService.ComposeDecalAsync, AssetService, decal, { { ColorMap = Content.fromAssetId(1) } })
+        assert(not ok and string.find(err, "already"), err)
+        task.wait()
+        headless.missingImages = { ["rbxassetid://4"] = true }
+        assert(not pcall(AssetService.ComposeDecalAsync, AssetService, decal, { { ColorMap = Content.fromAssetId(4) } }))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn editable_meshes_keep_stable_ids_attributes_and_bones() {
     run(
         &[
