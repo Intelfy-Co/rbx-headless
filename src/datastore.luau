@@ -450,6 +450,22 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			end
 			return space(name, prefix), key(rest, 4), recordOf(name, prefix)
 		end
+		-- A version expires 30 days after a later write replaced it; the latest
+		-- version never expires.
+		local EXPIRY = 30 * 86400 * 1000
+		local function prune(entry)
+			if not entry then
+				return nil
+			end
+			local now, list = nowMs(), entry.versions
+			for i = #list - 1, 1, -1 do
+				local v = list[i]
+				if v.replaced and now >= v.replaced + EXPIRY then
+					table.remove(list, i)
+				end
+			end
+			return entry
+		end
 		local function latest(entries, k)
 			local entry = entries[k]
 			local v = entry and entry.versions[#entry.versions]
@@ -461,6 +477,11 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			if not entry then
 				entry = { created = ms, versions = {} }
 				entries[k] = entry
+			end
+			-- The version this write replaces starts its 30 days to expiry.
+			local last = entry.versions[#entry.versions]
+			if last then
+				last.replaced = last.replaced or ms
 			end
 			local v = {
 				id = versionId(ms),
@@ -577,7 +598,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			end
 			request("GetVersionAsync")
 			stats.succeeded += 1
-			local entry = entries[k]
+			local entry = prune(entries[k])
 			for _, v in if entry then entry.versions else {} do
 				if v.id == version then
 					return copy(v.value), keyInfo(entry, v)
@@ -594,7 +615,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			end
 			request("GetVersionAtTimeAsync")
 			stats.succeeded += 1
-			local entry, found = entries[k], nil
+			local entry, found = prune(entries[k]), nil
 			for _, v in if entry then entry.versions else {} do
 				if v.ms <= timestamp then
 					found = v
@@ -615,7 +636,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			size = pageSize(size, 1024)
 			request("ListVersionsAsync")
 			local list = {}
-			local entry = entries[k]
+			local entry = prune(entries[k])
 			for _, v in if entry then entry.versions else {} do
 				if (minDate == 0 or v.ms >= minDate) and (maxDate == 0 or v.ms <= maxDate) then
 					table.insert(list, { Version = v.id, CreatedTime = v.ms, IsDeleted = v.deleted })
@@ -980,8 +1001,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end)
 	-- Memory stores are shared by name within the worker and expire on the
 	-- virtual clock. Each call yields one frame. Errors carry Roblox's status
-	-- codes. The request unit quota (1000 + 120 per player a minute) and the
-	-- memory quota (64 KB + 1.2 KB per player seen this session) apply.
+	-- codes. The request unit quota (1000 + 120 per concurrent user a minute), the
+	-- memory quota (64 KB + 1.2 KB per user seen this session) and the structure,
+	-- partition and key limits apply.
 	local memoryStore, memoryPlanned = {}, {}
 	local memoryStats = { requests = 0, throttled = 0, injected = 0 }
 	local spent, peakUsers = {}, 0
@@ -993,6 +1015,77 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	local function fail(code, text)
 		error("Code: " .. code .. ", Error: " .. text, 0)
 	end
+	-- The experience's concurrent users: headless.memoryStore.users, standing in for
+	-- players on other servers, or else this server's players.
+	local function users()
+		local n = memoryStore.users
+		return if type(n) == "number" then math.max(n, players()) else players()
+	end
+	-- Request units in the last minute for each structure, and for each hash map key
+	-- its read and write units. A sorted map or queue lives on one partition.
+	local windows = {}
+	local function recent(list)
+		while list[1] and list[1].at <= clock() - 60 do
+			table.remove(list, 1)
+		end
+		local total = 0
+		for _, entry in list do
+			total += entry.units
+		end
+		return total
+	end
+	local function windowOf(state)
+		local w = windows[state]
+		if not w then
+			w = { units = {}, reads = {}, writes = {} }
+			windows[state] = w
+		end
+		return w
+	end
+	local function charge(kind, state, k, mode, units)
+		if not state or units <= 0 then
+			return
+		end
+		local w = windowOf(state)
+		local entry = { at = clock(), units = units }
+		table.insert(w.units, entry)
+		if kind == "hash" and k then
+			if mode ~= "write" then
+				w.reads[k] = w.reads[k] or {}
+				table.insert(w.reads[k], entry)
+			end
+			if mode == "write" or mode == "both" then
+				w.writes[k] = w.writes[k] or {}
+				table.insert(w.writes[k], entry)
+			end
+		end
+	end
+	-- Roblox documents the partition and key limits as estimates that can change.
+	local function overLimit(kind, state, k, mode)
+		local w = state and windows[state]
+		if not w then
+			return
+		end
+		local units = recent(w.units)
+		if kind ~= "hash" and units >= 30000 then
+			fail("PartitionRequestsOverLimit", "Exceeds a per-partition or per-key request unit limit.")
+		elseif units >= 100000 then
+			fail("DataStructureRequestsOverLimit", "Exceeds data structure level request unit limit (100,000 request units per minute).")
+		elseif kind == "hash" and k then
+			local reads, writes = recent(w.reads[k] or {}), recent(w.writes[k] or {})
+			if (mode ~= "write" and reads >= 15000) or ((mode == "write" or mode == "both") and writes >= 5000) then
+				fail("PartitionRequestsOverLimit", "Exceeds a per-partition or per-key request unit limit.")
+			end
+		end
+	end
+	-- A sorted map or queue holds at most a million items and 100 MB.
+	local function structureRoom(count, total, added, fresh)
+		if fresh and count >= 1000000 then
+			fail("DataStructureItemsOverLimit", "Exceeds data structure level item count limit (1M).")
+		elseif added > 0 and total + added > 100 * 1024 * 1024 then
+			fail("DataStructureMemoryOverLimit", "Exceeds data structure level memory size limit (100 MB).")
+		end
+	end
 	local function unitsUsed()
 		while spent[1] and spent[1].at <= clock() - 60 do
 			table.remove(spent, 1)
@@ -1003,29 +1096,39 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		return total
 	end
-	local function spend(units)
+	-- Units count toward the experience's quota and, given a structure, toward its
+	-- structure, partition and key limits.
+	local function spend(units, kind, state, k, mode)
 		while spent[1] and spent[1].at <= clock() - 60 do
 			table.remove(spent, 1)
 		end
 		if units > 0 then
 			table.insert(spent, { at = clock(), units = units })
 		end
+		charge(kind, state, k, mode, units)
 	end
-	-- Check the quota and planned faults, then yield and charge one unit.
-	local function begin(op)
-		peakUsers = math.max(peakUsers, players())
+	-- Check the quota, the structure's limits and planned faults, charge one unit
+	-- and yield. mode says whether a hash map key is read, written or both.
+	local function begin(op, kind, state, k, mode)
+		peakUsers = math.max(peakUsers, users())
 		memoryStats.requests += 1
-		if unitsUsed() >= 1000 + 120 * players() then
+		if unitsUsed() >= 1000 + 120 * users() then
 			memoryStats.throttled += 1
 			fail("RequestThrottled", "Recent MemoryStores requests hit one or more limits.")
+		end
+		local ok, err = pcall(overLimit, kind, state, k, mode)
+		if not ok then
+			memoryStats.throttled += 1
+			error(err, 0)
 		end
 		if (memoryPlanned[op] or 0) > 0 then
 			memoryPlanned[op] -= 1
 			memoryStats.injected += 1
 			fail("InternalError", "Internal Error.")
 		end
+		-- The unit counts when the request is made, so a burst counts in full.
+		spend(1, kind, state, k, mode)
 		sleep(1 / 60)
-		spend(1)
 	end
 	local function memoryKey(k)
 		if type(k) == "number" then
@@ -1128,9 +1231,19 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		return table.unpack(result, 2, result.n)
 	end
-	local function setItem(items, k, value, seconds, sortKey)
+	local function setItem(items, k, value, seconds, sortKey, limited)
 		local size = sizeOf(k, value, sortKey)
 		local old = live(items, k)
+		if limited then
+			local count, total = 0, 0
+			for key in items do
+				local item = live(items, key)
+				if item then
+					count, total = count + 1, total + item.size
+				end
+			end
+			structureRoom(count, total, size - (if old then old.size else 0), old == nil)
+		end
 		reserve(size, old and old.size)
 		items[k] = { value = value, sortKey = sortKey, expires = clock() + seconds, size = size }
 		return old ~= nil
@@ -1164,7 +1277,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			injected = memoryStats.injected,
 			units = unitsUsed(),
 			memory = memoryUsed(),
-			quota = 64 * 1024 + 1.2 * 1024 * math.max(peakUsers, players()),
+			quota = 64 * 1024 + 1.2 * 1024 * math.max(peakUsers, users()),
 		}
 	end
 
@@ -1221,7 +1334,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end
 	host.method("MemoryStoreSortedMap", "GetAsync", function(map, k)
 		k = memoryKey(k)
-		begin("GetAsync")
+		begin("GetAsync", "sorted", structState[map])
 		local item = live(structState[map], k)
 		if item then
 			return copy(item.value), item.sortKey
@@ -1230,15 +1343,15 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end)
 	host.method("MemoryStoreSortedMap", "SetAsync", function(map, k, v, seconds, sortKey)
 		k, v, seconds, sortKey = memoryKey(k), memoryValue(v), expiration(seconds), sortKeyOf(sortKey)
-		begin("SetAsync")
-		return setItem(structState[map], k, v, seconds, sortKey)
+		begin("SetAsync", "sorted", structState[map])
+		return setItem(structState[map], k, v, seconds, sortKey, true)
 	end)
 	host.method("MemoryStoreSortedMap", "UpdateAsync", function(map, k, fn, seconds)
 		k, seconds = memoryKey(k), expiration(seconds)
 		if type(fn) ~= "function" then
 			fail("InvalidRequest", "UpdateAsync expects a transform function.")
 		end
-		begin("UpdateAsync")
+		begin("UpdateAsync", "sorted", structState[map])
 		local items = structState[map]
 		local item = live(items, k)
 		local value, sortKey = transform(fn, copy(item and item.value), item and item.sortKey)
@@ -1246,16 +1359,16 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			return nil
 		end
 		value, sortKey = memoryValue(value), sortKeyOf(sortKey)
-		setItem(items, k, value, seconds, sortKey)
+		setItem(items, k, value, seconds, sortKey, true)
 		return copy(value), sortKey
 	end)
 	host.method("MemoryStoreSortedMap", "RemoveAsync", function(map, k)
 		k = memoryKey(k)
-		begin("RemoveAsync")
+		begin("RemoveAsync", "sorted", structState[map])
 		structState[map][k] = nil
 	end)
 	host.method("MemoryStoreSortedMap", "GetSizeAsync", function(map)
-		begin("GetSizeAsync")
+		begin("GetSizeAsync", "sorted", structState[map])
 		local count, items = 0, structState[map]
 		for k in items do
 			count += if live(items, k) then 1 else 0
@@ -1271,7 +1384,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			fail("InvalidRequest", "The count must be an integer from 1 to 200.")
 		end
 		lower, upper = bound(lower), bound(upper)
-		begin("GetRangeAsync")
+		begin("GetRangeAsync", "sorted", structState[map])
 		local items, entries = structState[map], {}
 		for k in items do
 			local item = live(items, k)
@@ -1292,19 +1405,19 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			local entry = entries[i]
 			result[i] = { key = entry.key, value = copy(entry.value), sortKey = entry.sortKey }
 		end
-		spend(#result - 1)
+		spend(#result - 1, "sorted", items)
 		return result
 	end)
 
 	host.method("MemoryStoreHashMap", "GetAsync", function(map, k)
 		k = memoryKey(k)
-		begin("GetAsync")
+		begin("GetAsync", "hash", structState[map], k, "read")
 		local item = live(structState[map], k)
 		return if item then copy(item.value) else nil
 	end)
 	host.method("MemoryStoreHashMap", "SetAsync", function(map, k, v, seconds)
 		k, v, seconds = memoryKey(k), memoryValue(v), expiration(seconds)
-		begin("SetAsync")
+		begin("SetAsync", "hash", structState[map], k, "write")
 		return setItem(structState[map], k, v, seconds)
 	end)
 	-- A hash map update costs at least two request units.
@@ -1313,8 +1426,8 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		if type(fn) ~= "function" then
 			fail("InvalidRequest", "UpdateAsync expects a transform function.")
 		end
-		begin("UpdateAsync")
-		spend(1)
+		begin("UpdateAsync", "hash", structState[map], k, "both")
+		spend(1, "hash", structState[map], k, "both")
 		local items = structState[map]
 		local item = live(items, k)
 		local value = transform(fn, copy(item and item.value))
@@ -1327,7 +1440,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end)
 	host.method("MemoryStoreHashMap", "RemoveAsync", function(map, k)
 		k = memoryKey(k)
-		begin("RemoveAsync")
+		begin("RemoveAsync", "hash", structState[map], k, "write")
 		structState[map][k] = nil
 	end)
 	-- Pages are a snapshot in key order. Each page costs one unit plus its items.
@@ -1335,7 +1448,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		if type(count) ~= "number" or count % 1 ~= 0 or count < 1 or count > 200 then
 			fail("InvalidRequest", "The count must be an integer from 1 to 200.")
 		end
-		begin("ListItemsAsync")
+		begin("ListItemsAsync", "hash", structState[map])
 		local items, entries = structState[map], {}
 		for k in items do
 			local item = live(items, k)
@@ -1348,8 +1461,8 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end)
 		local pages = Instance.new("MemoryStoreHashMapPages")
 		pages.IsFinished = count >= #entries
-		pagesState[pages] = { entries = entries, first = 1, size = count }
-		spend(math.min(count, #entries))
+		pagesState[pages] = { entries = entries, first = 1, size = count, state = items }
+		spend(math.min(count, #entries), "hash", items)
 		return pages
 	end)
 	host.method("MemoryStoreHashMapPages", "GetCurrentPage", function(pages)
@@ -1365,10 +1478,10 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		if p.first + p.size > #p.entries then
 			error("No pages to advance to.", 2)
 		end
-		begin("ListItemsAsync")
+		begin("ListItemsAsync", "hash", p.state)
 		p.first += p.size
 		pages.IsFinished = p.first + p.size > #p.entries
-		spend(math.min(p.size, #p.entries - p.first + 1))
+		spend(math.min(p.size, #p.entries - p.first + 1), "hash", p.state)
 	end)
 
 	-- Higher priority first, then the order of addition.
@@ -1396,9 +1509,16 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		if type(priority) ~= "number" or priority ~= priority then
 			fail("InvalidRequest", "The priority must be a number.")
 		end
-		begin("AddAsync")
 		local queue = structState[object].queue
+		begin("AddAsync", "queue", queue)
 		local size = jsonSize(v)
+		local count, total = 0, 0
+		for _, item in queue.items do
+			if clock() < item.expires then
+				count, total = count + 1, total + item.size
+			end
+		end
+		structureRoom(count, total, size, true)
 		reserve(size)
 		queue.added += 1
 		table.insert(queue.items, {
@@ -1421,9 +1541,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		if type(waitTimeout) ~= "number" or (waitTimeout < 0 and waitTimeout ~= -1) then
 			fail("InvalidRequest", "The wait timeout must be -1 or a nonnegative number.")
 		end
-		begin("ReadAsync")
 		local info = structState[object]
 		local queue, waited = info.queue, 0
+		begin("ReadAsync", "queue", queue)
 		while true do
 			local list = visible(queue)
 			if #list >= count or (#list > 0 and not allOrNothing) then
@@ -1435,7 +1555,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 					item.hiddenUntil, item.readId = clock() + info.timeout, id
 					values[i] = copy(item.value)
 				end
-				spend(#values - 1)
+				spend(#values - 1, "queue", queue)
 				return values, id
 			end
 			if waitTimeout ~= -1 and waited + 2 > waitTimeout then
@@ -1443,7 +1563,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			end
 			sleep(2)
 			waited += 2
-			spend(1)
+			spend(1, "queue", queue)
 		end
 	end)
 	-- Removing after the invisibility timeout has no effect.
@@ -1451,8 +1571,8 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		if type(id) ~= "string" then
 			fail("InvalidRequest", "The id must be a string returned by ReadAsync.")
 		end
-		begin("RemoveAsync")
 		local queue = structState[object].queue
+		begin("RemoveAsync", "queue", queue)
 		for i = #queue.items, 1, -1 do
 			local item = queue.items[i]
 			if item.readId == id and clock() < item.hiddenUntil then
@@ -1461,8 +1581,8 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 	end)
 	host.method("MemoryStoreQueue", "GetSizeAsync", function(object, excludeInvisible)
-		begin("GetSizeAsync")
 		local queue = structState[object].queue
+		begin("GetSizeAsync", "queue", queue)
 		local count = #visible(queue)
 		if not excludeInvisible then
 			for _, item in queue.items do
