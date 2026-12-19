@@ -243,6 +243,21 @@ return function(host, env, heartbeat, signal)
 	function host.collidable(a, b)
 		return not (blocked[a] and blocked[a][b])
 	end
+	-- A group's bit and the bits of the groups it collides with, for the dynamics
+	-- world. An unregistered name counts as Default.
+	function host.groupBits(name)
+		local index = groups[name]
+		if index == nil then
+			name, index = "Default", groups.Default or 0
+		end
+		local mask = 0
+		for other, bit in groups do
+			if not (blocked[name] and blocked[name][other]) then
+				mask += 2 ^ bit
+			end
+		end
+		return 2 ^ index, mask
+	end
 	method("BasePart", "CanCollideWith", function(a, b)
 		return a.CanCollide and b.CanCollide and host.collidable(a.CollisionGroup, b.CollisionGroup)
 	end)
@@ -2541,6 +2556,11 @@ return function(host, env, heartbeat, signal)
 		return p.AssemblyLinearVelocity + p.AssemblyAngularVelocity:Cross(point - p.AssemblyCenterOfMass)
 	end)
 	local overrides = {}
+	-- The dynamics world sets an assembly's angular velocity without replicating it.
+	function host.setSpin(o, v)
+		overrides[o] = overrides[o] or {}
+		overrides[o].AssemblyAngularVelocity = v
+	end
 	function host.deviceWrite(o, k, v)
 		if k == "PredictionMode" then
 			error("Unable to assign property PredictionMode. Use RunService:SetPredictionMode", 0)

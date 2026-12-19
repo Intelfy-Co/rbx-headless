@@ -18,7 +18,8 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
             .set_name("@physics")
             .eval::<Function>()?,
     )?;
-    bind(lua, host)
+    bind(lua, host)?;
+    crate::dynamics::bind(lua, host)
 }
 
 use lune_roblox::datatypes::types::{CFrame, Vector3};
@@ -43,14 +44,14 @@ fn lua_vec(v: V) -> Vector3 {
     Vector3(glam::Vec3::from_array(v.to_array()))
 }
 type Cell = (i32, i32);
-struct Body {
-    pose: Pose,
-    shape: SharedShape,
+pub(crate) struct Body {
+    pub(crate) pose: Pose,
+    pub(crate) shape: SharedShape,
     bounds: Aabb,
     solid: bool,
 }
 impl Body {
-    fn new(cf: &CFrame, size: &Vector3, kind: &str, solid: bool) -> Result<Self> {
+    pub(crate) fn new(cf: &CFrame, size: &Vector3, kind: &str, solid: bool) -> Result<Self> {
         Self::probe(cf, size, kind, solid, 0., 1.)
     }
     // A part shape scaled by `scale` and grown by `border` in every direction.
@@ -79,6 +80,7 @@ impl Body {
         };
         let shape = match kind {
             "Ball" => SharedShape::ball(h.min_element() + border.max(0.)),
+            "Capsule" => SharedShape::capsule_y((h.y - h.x).max(0.), h.x),
             "Cylinder" => {
                 pose.rotation *= Rot3::from_rotation_z(std::f32::consts::FRAC_PI_2);
                 match round {

@@ -22,6 +22,7 @@ parry3d = "0.31.1"
 rbx_reflection = "7"
 rbx_reflection_database = "3"
 rbx_types = "3"
+rapier3d = { version = "0.36.1", features = ["enhanced-determinism"] }
 
 [profile.release]
 strip = false

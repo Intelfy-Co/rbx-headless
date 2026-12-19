@@ -297,6 +297,89 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
     );
 }
 #[test]
+fn loose_assemblies_fall_collide_and_come_to_rest() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(at,size,anchored,parent)
+  local q=Instance.new("Part") q.Anchored=anchored q.Size=size q.Position=at q.Parent=parent or workspace
+  return q
+ end
+ local function near(a,b,d) return (a-b).Magnitude<(d or 0.05) end
+ part(V(0,-0.5,0),V(200,1,200),true)
+
+ -- A loose part falls under gravity and comes to rest on the floor.
+ local box=part(V(0,20,0),V(2,2,2),false)
+ task.wait(0.2)
+ assert(box.Position.Y<19 and box.AssemblyLinearVelocity.Y<-30, tostring(box.AssemblyLinearVelocity))
+ assert(workspace:GetNumAwakeParts()==1)
+ task.wait(5)
+ assert(math.abs(box.Position.Y-1)<0.05 and box.AssemblyLinearVelocity==V(0,0,0), tostring(box.Position))
+ assert(workspace:GetNumAwakeParts()==0 and math.abs(box.AssemblyMass-5.6)<1e-4, box.AssemblyMass)
+
+ -- A second box lands on the first, and a welded pair falls as one body.
+ local top=part(box.Position+V(0,6,0),V(2,2,2),false)
+ local a=part(V(20,10,0),V(2,2,2),false)
+ local b=part(V(23,10,0),V(4,1,1),false)
+ local weld=Instance.new("WeldConstraint") weld.Part0=a weld.Part1=b weld.Parent=a
+ task.wait(0.1)
+ assert(math.abs(a.AssemblyMass-(5.6+2.8))<1e-3, a.AssemblyMass)
+ assert(near(a.AssemblyCenterOfMass,(a.Position*5.6+b.Position*2.8)/8.4,1e-3))
+ task.wait(4)
+ assert(math.abs(top.Position.Y-3)<0.1 and near(top.Position*V(1,0,1),box.Position*V(1,0,1),0.5), tostring(top.Position))
+ local offset=a.CFrame:ToObjectSpace(b.CFrame)
+ assert(near(offset.Position,V(3,0,0),1e-3) and a.Position.Y<5, tostring(a.Position))
+
+ -- A part welded to an anchored part is grounded and stays; unanchoring lets both fall.
+ local anchor=part(V(-20,30,0),V(2,2,2),true)
+ local hung=part(V(-20,27,0),V(2,4,2),false)
+ local w2=Instance.new("WeldConstraint") w2.Part0=anchor w2.Part1=hung w2.Parent=anchor
+ task.wait(0.5)
+ assert(hung.Position==V(-20,27,0) and hung:IsGrounded())
+ anchor.Anchored=false
+ task.wait(0.3)
+ assert(hung.Position.Y<26 and near(anchor.CFrame:ToObjectSpace(hung.CFrame).Position,V(0,-3,0),1e-3))
+
+ -- Velocities and impulses move bodies, by their true mass.
+ workspace.Gravity=0
+ local puck=part(V(0,50,40),V(2,1,2),false)
+ task.wait()
+ puck.AssemblyLinearVelocity=V(10,0,0)
+ task.wait(0.5)
+ assert(math.abs(puck.Position.X-5)<0.3 and puck.Position.Y==50, tostring(puck.Position))
+ puck:ApplyImpulse(V(0,0,puck.AssemblyMass*4))
+ assert(near(puck.AssemblyLinearVelocity,V(10,0,4),1e-3), tostring(puck.AssemblyLinearVelocity))
+ task.wait(0.5)
+ assert(puck.Position.Z>41.5)
+ puck.AssemblyAngularVelocity=V(0,2,0)
+ task.wait(0.5)
+ assert(math.abs(puck.Orientation.Y)>40, tostring(puck.Orientation))
+ workspace.Gravity=196.2
+
+ -- CanCollide off or a group that does not collide falls through the floor.
+ local PS=game:GetService("PhysicsService")
+ PS:RegisterCollisionGroup("Ghosts")
+ PS:CollisionGroupSetCollidable("Ghosts","Default",false)
+ local ghost=part(V(40,5,0),V(2,2,2),false) ghost.CollisionGroup="Ghosts"
+ local mist=part(V(44,5,0),V(2,2,2),false) mist.CanCollide=false
+ -- Far enough down, parts leave the Workspace with the models they empty.
+ local model=Instance.new("Model") model.Parent=workspace
+ local lost=part(V(48,5,0),V(2,2,2),false,model) lost.CanCollide=false
+ task.wait(1)
+ assert(ghost.Position.Y<-10 and mist.Position.Y<-10)
+ task.wait(2)
+ assert(lost.Parent==nil and model.Parent==nil and ghost.Parent==nil)
+
+ -- A client sees where a body lands.
+ local seen=headless.client(game.Players:GetPlayers()[1],"task.wait() return workspace:FindFirstChild('Crate') and workspace.Crate.Position")
+ local crate=part(V(60,8,0),V(2,2,2),false) crate.Name="Crate"
+ task.wait(4)
+ seen=headless.client(game.Players:GetPlayers()[1],"task.wait() return workspace.Crate.Position")
+ assert(near(seen,crate.Position,1e-3) and math.abs(crate.Position.Y-1)<0.05, tostring(seen))
+ "#,
+    );
+}
+#[test]
 fn weld_constraints_are_active_in_the_world() {
     test(
         r#"
@@ -1649,14 +1732,15 @@ fn collision_summaries_report_each_frames_contacts() {
  local c=box:BindToCollisionSummaries(function(list) calls+=1 last=list end)
  task.wait(0.1)
  assert(calls==6 and #last==1,calls)
+ -- The loose box rests on the floor, settling by a hair.
  local s=last[1]
- assert(s.Part0==box and s.Part1==floor and s.Point==V(0,0.5,0) and s.Normal==V(0,-1,0))
- assert(s.Area==4 and s.RelativeVelocity==Vector3.zero and s.Time>0)
+ assert(s.Part0==box and s.Part1==floor and (s.Point-V(0,0.5,0)).Magnitude<0.01 and (s.Normal-V(0,-1,0)).Magnitude<1e-3)
+ assert(math.abs(s.Area-4)<0.05 and s.RelativeVelocity.Magnitude<0.5 and s.Time>0, s.Area)
  -- The other part's subscription sees itself as Part0, with the normal flipped.
  local seen
  local d=floor:BindToCollisionSummaries(function(list) seen=list[1] end)
  task.wait()
- assert(seen.Part0==floor and seen.Part1==box and seen.Normal==V(0,1,0))
+ assert(seen.Part0==floor and seen.Part1==box and (seen.Normal-V(0,1,0)).Magnitude<1e-3)
  d:Disconnect()
  c:Disconnect()
  assert(not c.Connected)

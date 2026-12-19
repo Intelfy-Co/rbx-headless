@@ -2357,6 +2357,8 @@ return function(host, env, world, heartbeat, signal)
 	method("BasePart", "GetNetworkOwnershipAuto", function(o)
 		return not manual[o]
 	end)
+	-- The dynamics world, filled in once characters are defined.
+	host.dyn = {}
 	-- Joints are not modelled, so an assembly is one part, except a character: its
 	-- direct parts form one assembly rooted at its HumanoidRootPart.
 	local function assembly(p)
@@ -2531,9 +2533,13 @@ return function(host, env, world, heartbeat, signal)
 	method("BasePart", "GetRootPart", function(p)
 		return (assembly(p))
 	end)
+	-- Grounded means rigidly joined to an anchored part, the part itself included.
 	method("BasePart", "IsGrounded", function(p)
-		local _, list = assembly(p)
-		return grounded(list)
+		if p.Anchored then
+			return true
+		end
+		local list = p:GetConnectedParts(true)
+		return grounded(if #list > 0 then list else { p })
 	end)
 	-- Physics steps once per 60 Hz frame of the virtual clock and is never throttled.
 	-- Awake parts are the unanchored parts of characters, which their Humanoid keeps
@@ -2581,9 +2587,11 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Velocity changes by impulse over the estimated assembly mass. Angular impulses use the
 	-- root part's box inertia. Characters move with the change; loose parts only keep it.
-	local function impulse(p, linear, angular)
+	local function impulse(p, linear, angular, at)
 		p = simulated(p)
 		if not p then
+			return
+		elseif host.dyn.impulse and host.dyn.impulse(p, linear, angular, at) then
 			return
 		end
 		local root, list = assembly(p)
@@ -2657,7 +2665,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("BasePart", "ApplyImpulseAtPosition", function(p, j, position)
 		local root = assembly(p)
-		impulse(p, j, (position - root.Position):Cross(j))
+		impulse(p, j, (position - root.Position):Cross(j), position)
 	end)
 	-- Parts that overlap this one, can collide and are not in its assembly. Parts that
 	-- only share a face are not touching.
@@ -3324,6 +3332,438 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local root = assert(h.Parent:FindFirstChild("HumanoidRootPart"), "Missing HumanoidRootPart")
 		return register(h, root, { root })
+	end
+	-- Rigid-body dynamics in the server's Workspace. Enabled rigid joints join parts
+	-- into assemblies, and an assembly with an anchored part is grounded. Each loose
+	-- assembly is a body with a collider per part, simulated at 240 Hz, four steps a
+	-- frame: it falls under Workspace.Gravity, collides with other bodies, grounded
+	-- parts, terrain and characters by CanCollide and collision group, and comes to
+	-- rest. Mass, friction and elasticity come from CurrentPhysicalProperties, friction
+	-- and elasticity averaging over a contact without their weights. Massless parts
+	-- add no mass unless every part is massless. Parts inside a model with a Humanoid
+	-- move with the character, which is a kinematic capsule: it pushes bodies, and
+	-- bodies block it but never push it. Nothing runs until a loose assembly appears.
+	do
+		local D = host.dynamics
+		local engaged, topology = false, true
+		local bodies, bodyOf, byKey = {}, {}, {}
+		local statics, capsules, dirty = {}, {}, {}
+		local nextKey = 0
+		-- Stepping runs while there is work: a regroup, an awake body, or bodies with
+		-- characters about. Edits wake it, so a test whose bodies sleep can stall.
+		local ticking, tick
+		local function wake()
+			if not ticking then
+				ticking = heartbeat:Connect(tick)
+			end
+		end
+		local function newKey()
+			nextKey += 1
+			return nextKey
+		end
+		-- Characters, accessories and held tools move with their character.
+		local function inCharacter(p)
+			local node = p.Parent
+			while node and node ~= world do
+				if node:IsA("Model") and node:FindFirstChildOfClass("Humanoid") then
+					return true
+				end
+				node = node.Parent
+			end
+			return false
+		end
+		local function collider(p, massless)
+			local props = p.CurrentPhysicalProperties
+			local bit, mask = host.groupBits(p.CollisionGroup)
+			return {
+				cf = p.CFrame,
+				size = p.Size,
+				kind = shape(p),
+				density = if massless then 0 else props.Density,
+				friction = props.Friction,
+				elasticity = props.Elasticity,
+				collide = p.CanCollide,
+				group = bit,
+				mask = mask,
+			}
+		end
+		-- A fixed collider for a solid part or terrain shape outside every body.
+		local function syncStatic(id, solid)
+			local p = parts[id]
+			local keep = engaged and solid and p ~= nil
+			if keep and not terrainParts[id] then
+				keep = not bodyOf[p] and not inCharacter(p)
+			end
+			local k = statics[id]
+			if not keep then
+				if k then
+					D.static(k)
+					statics[id] = nil
+					wake()
+				end
+				return
+			end
+			k = k or newKey()
+			statics[id] = k
+			wake()
+			if terrainParts[id] then
+				local s = terrainShapes[id]
+				local props = PhysicalProperties.new(terrainParts[id])
+				local bit, mask = host.groupBits("Default")
+				D.static(k, {
+					cf = s.cf,
+					size = s.size,
+					kind = s.kind,
+					friction = props.Friction,
+					elasticity = props.Elasticity,
+					collide = true,
+					group = bit,
+					mask = mask,
+				})
+			else
+				D.static(k, collider(p, false))
+			end
+		end
+		local upsert, remove = host.upsert, host.remove
+		host.upsert = function(id, cf, size, kind, solid)
+			upsert(id, cf, size, kind, solid)
+			if engaged then
+				syncStatic(id, solid)
+			end
+		end
+		host.remove = function(id)
+			remove(id)
+			if statics[id] then
+				D.static(statics[id])
+				statics[id] = nil
+				wake()
+			end
+		end
+		-- (Re)create a body from its parts' current state, keeping its velocity.
+		local function build(body)
+			local all = true
+			for _, p in body.parts do
+				all = all and p.Massless
+			end
+			local list = {}
+			for _, p in body.parts do
+				table.insert(list, collider(p, p.Massless and not all))
+			end
+			local ref = body.parts[1]
+			local cf = ref.CFrame
+			body.offsets = {}
+			for _, p in body.parts do
+				body.offsets[p] = cf:ToObjectSpace(p.CFrame)
+			end
+			local mass, com = D.body(body.key, cf, "dynamic", list, vel[ref] or zero, ref.AssemblyAngularVelocity)
+			body.mass, body.com = mass, cf:PointToObjectSpace(com)
+			body.asleep = false
+		end
+		local function release(body)
+			D.remove(body.key)
+			byKey[body.key] = nil
+			for _, p in body.parts do
+				if bodyOf[p] == body then
+					bodyOf[p] = nil
+				end
+			end
+		end
+		-- Group the Workspace's parts by enabled rigid joints, in tree order.
+		local function rebuild()
+			topology = false
+			local list, index, joined = {}, {}, {}
+			for _, o in world:GetDescendants() do
+				if isPart(o) and o.ClassName ~= "Terrain" then
+					table.insert(list, o)
+					index[o] = #list
+				elseif RIGID[o.ClassName] and o.Enabled then
+					table.insert(joined, o)
+				end
+			end
+			local up = {}
+			local function find(i)
+				while up[i] and up[i] ~= i do
+					i = up[i]
+				end
+				return i
+			end
+			for _, j in joined do
+				local a, b = ends(j)
+				local x, y = a and index[a], b and index[b]
+				if x and y then
+					x, y = find(x), find(y)
+					if x ~= y then
+						up[math.max(x, y)] = math.min(x, y)
+					end
+				end
+			end
+			local groups, order = {}, {}
+			for i, p in list do
+				local r = find(i)
+				if not groups[r] then
+					groups[r] = {}
+					table.insert(order, r)
+				end
+				table.insert(groups[r], p)
+			end
+			local loose = {}
+			for _, r in order do
+				local members, ok = groups[r], true
+				for _, p in members do
+					if p.Anchored or inCharacter(p) then
+						ok = false
+						break
+					end
+				end
+				if ok then
+					table.insert(loose, members)
+				end
+			end
+			if not engaged and #loose == 0 then
+				return
+			end
+			if not engaged then
+				engaged = true
+				flush()
+			end
+			-- Keep a body whose parts are unchanged; rebuild the rest.
+			local kept, moved = {}, {}
+			for _, members in loose do
+				local old = bodyOf[members[1]]
+				local same = old and #old.parts == #members
+				for i, p in members do
+					same = same and old.parts[i] == p
+				end
+				if same and not dirty[old] then
+					kept[old] = true
+				else
+					local body = { key = newKey(), parts = members }
+					kept[body] = true
+					table.insert(moved, body)
+				end
+			end
+			for _, body in bodies do
+				if not kept[body] then
+					release(body)
+				end
+			end
+			local now = {}
+			for _, body in bodies do
+				if kept[body] then
+					table.insert(now, body)
+				end
+			end
+			for _, body in moved do
+				for _, p in body.parts do
+					bodyOf[p] = body
+				end
+				byKey[body.key] = body
+				build(body)
+				table.insert(now, body)
+			end
+			bodies = now
+			table.clear(dirty)
+			-- Parts that joined or left a body change their fixed colliders.
+			for id, p in parts do
+				local want
+				if terrainParts[id] then
+					want = terrainParts[id] ~= Enum.Material.Water
+				else
+					want = p.CanCollide and not bodyOf[p] and not inCharacter(p)
+				end
+				if want ~= (statics[id] ~= nil) then
+					syncStatic(id, want)
+				end
+			end
+		end
+		-- Script edits: a moved or reshaped part rebuilds its body from where its parts
+		-- are now, and joints, anchoring and the tree regroup the assemblies.
+		local REGROUP = { Parent = true, Anchored = true, Part0 = true, Part1 = true, Enabled = true }
+		local function regroups(o, key)
+			if bodyOf[o] or RIGID[o.ClassName] then
+				return true
+			elseif key == "Parent" then
+				return isPart(o) or o:FindFirstChildWhichIsA("BasePart", true) ~= nil
+			end
+			return key == "Anchored" and isPart(o)
+		end
+		local RESHAPE = {
+			CFrame = true,
+			Size = true,
+			Shape = true,
+			CanCollide = true,
+			CollisionGroup = true,
+			Material = true,
+			CustomPhysicalProperties = true,
+			Massless = true,
+		}
+		host.watchChanges(function(o, key)
+			if REGROUP[key] then
+				if regroups(o, key) then
+					topology = true
+					wake()
+				end
+			elseif RESHAPE[key] and bodyOf[o] then
+				dirty[bodyOf[o]] = true
+				wake()
+			elseif key == "CFrame" and engaged and ids[o] then
+				wake()
+			elseif key == "AssemblyAngularVelocity" and bodyOf[o] then
+				wake()
+				local body = bodyOf[o]
+				for _, p in body.parts do
+					host.setSpin(p, o.AssemblyAngularVelocity)
+				end
+				D.velocity(body.key, vel[o] or zero, o.AssemblyAngularVelocity)
+			elseif engaged and (key == "CollisionGroup" or key == "Material" or key == "CustomPhysicalProperties") then
+				if ids[o] then
+					mark(o)
+				end
+			end
+		end)
+		-- Chained onto readExtra and writeExtra at the end of this file: a body reports
+		-- its own mass and center, and a velocity written to a part moves its body.
+		function host.dyn.chain(baseRead, baseWrite)
+			return function(o, k)
+				local body = bodyOf[o]
+				if body and k == "AssemblyMass" then
+					return body.mass
+				elseif body and k == "AssemblyCenterOfMass" then
+					return body.parts[1].CFrame * body.com
+				end
+				return baseRead(o, k)
+			end, function(o, k, v)
+				local done = baseWrite(o, k, v)
+				local body = done and k == "AssemblyLinearVelocity" and bodyOf[o]
+				if body then
+					for _, p in body.parts do
+						vel[p] = v
+					end
+					D.velocity(body.key, v, o.AssemblyAngularVelocity)
+					wake()
+				end
+				return done
+			end
+		end
+		-- Impulses act on a body's true mass and inertia; `at` is a world position.
+		function host.dyn.impulse(p, linear, angular, at)
+			local body = bodyOf[p]
+			if not body then
+				return false
+			end
+			local lin, ang = D.impulse(body.key, linear or zero, if at then zero else angular or zero, at)
+			for _, q in body.parts do
+				vel[q] = lin
+				host.setSpin(q, ang)
+			end
+			body.asleep = false
+			wake()
+			return true
+		end
+		local FRAME = 1 / 60
+		local function idle()
+			ticking:Disconnect()
+			ticking = nil
+		end
+		tick = function()
+			if topology then
+				rebuild()
+			end
+			if not engaged then
+				return idle()
+			end
+			flush()
+			if next(dirty) then
+				for _, body in bodies do
+					if dirty[body] then
+						build(body)
+					end
+				end
+				table.clear(dirty)
+				flush()
+			end
+			-- Each character's capsule follows its root, and goes with it.
+			local seen = {}
+			for _, h in humans do
+				local r = rigs[h]
+				local root = r and r.root
+				if root and root.Parent and root:IsDescendantOf(world) then
+					local scale = scales[h.Parent] or 1
+					local cf = CFrame.new(root.Position + up * (-0.35 * scale))
+					local k = capsules[h]
+					if not k then
+						k = newKey()
+						capsules[h] = k
+						table.insert(capsules, h)
+						local bit, mask = host.groupBits(root.CollisionGroup)
+						D.body(k, cf, "kinematic", {
+							{
+								cf = cf,
+								size = V(2.1, 5.3, 2.1) * scale,
+								kind = "Capsule",
+								collide = true,
+								group = bit,
+								mask = mask,
+							},
+						})
+					else
+						D.kinematic(k, cf)
+					end
+					seen[h] = true
+				end
+			end
+			for i = #capsules, 1, -1 do
+				local h = capsules[i]
+				if not seen[h] then
+					D.remove(capsules[h])
+					capsules[h] = nil
+					table.remove(capsules, i)
+				end
+			end
+			if #bodies == 0 then
+				return idle()
+			end
+			local out = D.step(FRAME, world.Gravity, 4)
+			local fallen, awake = {}, #capsules > 0
+			for i = 1, #out, 5 do
+				local body = byKey[out[i]]
+				local asleep = out[i + 4]
+				awake = awake or not asleep
+				if body and not (asleep and body.asleep) then
+					body.asleep = asleep
+					local cf = out[i + 1]
+					local lin, ang = if asleep then zero else out[i + 2], if asleep then zero else out[i + 3]
+					for _, p in body.parts do
+						set(p, "CFrame", cf * body.offsets[p])
+						vel[p] = lin
+						host.setSpin(p, ang)
+						mark(p)
+						if host.replicate then
+							host.replicate(p, "CFrame")
+						end
+					end
+					if cf.Y < world.FallenPartsDestroyHeight then
+						table.insert(fallen, body)
+					end
+				end
+			end
+			-- Parts that fall too far leave the Workspace, with models they empty.
+			for _, body in fallen do
+				for _, p in body.parts do
+					local model = p.Parent
+					p.Parent = nil
+					while model and model ~= world and model:IsA("Model") and not model:FindFirstChildWhichIsA("BasePart", true) do
+						local above = model.Parent
+						model.Parent = nil
+						model = above
+					end
+				end
+			end
+			if not awake and not topology and not next(dirty) then
+				idle()
+			end
+		end
+		wake()
 	end
 	-- MoveTo sets WalkToPoint and WalkToPart; with a part, WalkToPoint is in the
 	-- part's space and the goal moves with the part. A script that sets either ends
@@ -5316,4 +5756,5 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return nil
 	end)
+	readExtra, writeExtra = host.dyn.chain(readExtra, writeExtra)
 end
