@@ -242,8 +242,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         })?,
     )?;
     // body(key, cf, kind, parts, linvel, angvel, mass) adds or replaces a body at cf,
-    // with a collider per part, and returns its mass. kind is "dynamic" or
-    // "character": a capsule of the given mass that neither turns nor falls.
+    // with a collider per part, and returns its mass. kind is "dynamic", "kinematic",
+    // or "character": a capsule of the given mass that neither turns nor falls.
     let s = d.clone();
     api.set(
         "body",
@@ -270,6 +270,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                         .lock_rotations()
                         .gravity_scale(0.)
                         .additional_mass(mass.unwrap_or(1.).max(1e-3))
+                } else if kind == "kinematic" {
+                    RigidBodyBuilder::kinematic_position_based()
                 } else {
                     RigidBodyBuilder::dynamic().ccd_enabled(true)
                 };
@@ -376,21 +378,28 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             Ok(())
         })?,
     )?;
-    // frame(key, cf) moves the first frame of a joint, for a mover's moving target.
+    // frame(key, cf, second) moves the first frame of a joint, for a mover's moving
+    // target, or with second the other one.
     let s = d.clone();
     api.set(
         "frame",
-        lua.create_function(move |_, (key, cf): (u32, Ref<CFrame>)| {
-            let mut d = s.borrow_mut();
-            let pose = pose_of(&cf);
-            if let Some(h) = d.joints.get(&key).copied()
-                && pose.is_finite()
-                && let Some(j) = d.world.impulse_joints.get_mut(h, true)
-            {
-                j.data.set_local_frame1(pose);
-            }
-            Ok(())
-        })?,
+        lua.create_function(
+            move |_, (key, cf, second): (u32, Ref<CFrame>, Option<bool>)| {
+                let mut d = s.borrow_mut();
+                let pose = pose_of(&cf);
+                if let Some(h) = d.joints.get(&key).copied()
+                    && pose.is_finite()
+                    && let Some(j) = d.world.impulse_joints.get_mut(h, true)
+                {
+                    if second.unwrap_or(false) {
+                        j.data.set_local_frame2(pose);
+                    } else {
+                        j.data.set_local_frame1(pose);
+                    }
+                }
+                Ok(())
+            },
+        )?,
     )?;
     // force(key, force, torque, at) pushes a body through the next step, at a world
     // point or its center of mass.
@@ -481,6 +490,19 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 Ok((lua_vec(b.linvel()), lua_vec(b.angvel())))
             },
         )?,
+    )?;
+    // kinematic(key, cf) moves a kinematic body there by the next step.
+    let s = d.clone();
+    api.set(
+        "kinematic",
+        lua.create_function(move |_, (key, cf): (u32, Ref<CFrame>)| {
+            let mut d = s.borrow_mut();
+            let pose = pose_of(&cf);
+            if pose.is_finite() {
+                d.body(key)?.set_next_kinematic_position(pose);
+            }
+            Ok(())
+        })?,
     )?;
     // place(key, cf, linvel) moves a capsule to its character, at its velocity.
     let s = d.clone();

@@ -2764,14 +2764,6 @@ return function(host, env, world, heartbeat, signal)
 					anchored[lo] = anchored[lo] or anchored[hi]
 				end
 			end
-			for _, p in list do
-				local model = p.Parent
-				local h = model:IsA("Model") and model:FindFirstChildOfClass("Humanoid")
-				local hrp = h and not host.loose(h) and model:FindFirstChild("HumanoidRootPart")
-				if hrp and isPart(hrp) then
-					join(hrp, p)
-				end
-			end
 			for _, j in joined do
 				join(ends(j))
 			end
@@ -3648,7 +3640,9 @@ return function(host, env, world, heartbeat, signal)
 				models[model] = true
 			end
 			for model in models do
-				host.placeJoints(model)
+				if not host.isDestroyed(model) then
+					host.placeJoints(model)
+				end
 			end
 		end
 		local function soon()
@@ -3661,9 +3655,11 @@ return function(host, env, world, heartbeat, signal)
 			evaluate[animator] = true
 			soon()
 		end
-		-- A script that writes a joint's Transform moves its Part1 too.
+		-- A script that writes a joint's Transform moves its Part1 too, and so does
+		-- one that enables a joint, which puts a loose limb back in place.
+		local REPOSE = { Transform = true, Enabled = true, IsKinematic = true }
 		host.watchChanges(function(o, key)
-			if key == "Transform" and (o.ClassName == "Motor6D" or o.ClassName == "AnimationConstraint") then
+			if REPOSE[key] and (o.ClassName == "Motor6D" or o.ClassName == "AnimationConstraint") then
 				local model = o:FindFirstAncestorWhichIsA("Model")
 				if model then
 					pending[model] = true
@@ -3993,10 +3989,11 @@ return function(host, env, world, heartbeat, signal)
 			elseif r.dir.Magnitude > 0.01 and h.AutoRotate and not standing then CFrame.lookAt(q, q + r.dir)
 			else CFrame.new(q) * root.CFrame.Rotation
 		-- Every part in the character, its accessories and tools included, moves with
-		-- the root.
+		-- the root, except loose limbs, which rigid-body dynamics moves.
 		local move = cf * root.CFrame:Inverse()
+		local simulated = host.dyn.simulated
 		for _, part in h.Parent:GetDescendants() do
-			if part ~= root and isPart(part) then
+			if part ~= root and isPart(part) and not (simulated and simulated(part)) then
 				part.CFrame = move * part.CFrame
 			end
 		end
@@ -4202,18 +4199,29 @@ return function(host, env, world, heartbeat, signal)
 			nextKey += 1
 			return nextKey
 		end
-		-- Characters, accessories and held tools move with their character, unless
-		-- the humanoid is dead or in the Physics state.
-		local function inCharacter(p)
+		-- The living humanoid whose model, with a HumanoidRootPart, holds a part.
+		local function livingOwner(p)
 			local node = p.Parent
 			while node and node ~= world do
 				local h = node:IsA("Model") and node:FindFirstChildOfClass("Humanoid")
 				if h then
-					return not host.loose(h)
+					local root = node:FindFirstChild("HumanoidRootPart")
+					return if host.loose(h) or not (root and isPart(root)) then nil else h
 				end
 				node = node.Parent
 			end
-			return false
+			return nil
+		end
+		-- Characters, accessories and held tools move with their character, unless
+		-- the humanoid is dead or in the Physics state. Parts that no rigid joint holds
+		-- to the HumanoidRootPart, such as a limb whose joint a script disabled, are
+		-- loose bodies instead, found when the assemblies regroup.
+		local limbs = {}
+		local function inCharacter(p)
+			return not limbs[p] and livingOwner(p) ~= nil
+		end
+		function host.dyn.simulated(p)
+			return bodyOf[p] ~= nil
 		end
 		-- The generated rigs never collide, while Studio's collide by their root,
 		-- torso and head, an R6 root aside; in the Physics state those parts collide
@@ -4378,12 +4386,26 @@ return function(host, env, world, heartbeat, signal)
 			local h = model and model:FindFirstChildOfClass("Humanoid")
 			return not (h and h.Health <= 0)
 		end
+		-- A constraint from a body to a part a living character holds joins a
+		-- kinematic body that follows the character's HumanoidRootPart.
+		local anchors = {}
 		local function anchorOf(part)
 			local body = bodyOf[part]
 			if body then
 				return body.key, body.parts[1].CFrame
 			elseif inCharacter(part) then
-				return nil
+				local h = livingOwner(part)
+				local root = h.Parent.HumanoidRootPart
+				local a = anchors[h]
+				if not a or a.root ~= root then
+					if a then
+						D.remove(a.key)
+					end
+					a = { key = newKey(), root = root }
+					anchors[h] = a
+					D.body(a.key, root.CFrame, "kinematic", {})
+				end
+				return a.key, root.CFrame, root
 			end
 			return 0, CFrame.identity
 		end
@@ -4593,6 +4615,13 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
+			-- A character's capsule never touches its own loose limbs.
+			for p, h in limbs do
+				local root = h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
+				if root and ids[root] and ids[p] then
+					table.insert(apart, { ids[root], ids[p] })
+				end
+			end
 			D.apart(apart)
 			for _, c in world:GetDescendants() do
 				local role = MOVERS[c.ClassName]
@@ -4618,18 +4647,18 @@ return function(host, env, world, heartbeat, signal)
 				local kind = KINDS[c.ClassName]
 				if driving(c) then
 					local a, b = c.Attachment0, c.Attachment1
-					local ka, fa = anchorOf(host.attachmentPart(a))
-					local kb, fb = anchorOf(host.attachmentPart(b))
+					local ka, fa, ra = anchorOf(host.attachmentPart(a))
+					local kb, fb, rb = anchorOf(host.attachmentPart(b))
 					if ka and kb and ka ~= kb then
 						local key, frame = newKey(), fa:ToObjectSpace(a.WorldCFrame)
 						D.joint(key, ka, frame * c.Transform, kb, fb:ToObjectSpace(b.WorldCFrame), "generic", animationSpec(c))
-						table.insert(joints, { key = key, c = c, kind = "animation", frame = frame })
+						table.insert(joints, { key = key, c = c, kind = "animation", frame = frame, heldA = ra, heldB = rb })
 					end
 				end
 				if kind and host.constraintActive(c) then
 					local a, b = c.Attachment0, c.Attachment1
-					local ka, fa = anchorOf(host.attachmentPart(a))
-					local kb, fb = anchorOf(host.attachmentPart(b))
+					local ka, fa, ra = anchorOf(host.attachmentPart(a))
+					local kb, fb, rb = anchorOf(host.attachmentPart(b))
 					if ka and kb and ka ~= kb and host.compoundJoint(nil, kind) then
 						table.insert(joints, host.compoundJoint(c, kind, ka, fa, kb, fb, newKey))
 					elseif ka and kb and ka ~= kb then
@@ -4637,7 +4666,7 @@ return function(host, env, world, heartbeat, signal)
 						D.joint(key, ka, fa:ToObjectSpace(a.WorldCFrame), kb, fb:ToObjectSpace(b.WorldCFrame), kind, specOf(c, kind))
 						-- A winch starts at the rope's length, kept across rebuilds.
 						local reel = if kind == "rope" and c.WinchEnabled then (reels[c] or c.Length) else nil
-						table.insert(joints, { key = key, c = c, kind = kind, reel = reel })
+						table.insert(joints, { key = key, c = c, kind = kind, reel = reel, heldA = ra, heldB = rb })
 					end
 				end
 				-- A LineForce pushes Attachment0's body, and with ReactionForceEnabled
@@ -4657,6 +4686,16 @@ return function(host, env, world, heartbeat, signal)
 		local function actuate()
 			for _, j in joints do
 				local c = j.c
+				-- An end on a living character keeps its attachment's place on the
+				-- character as it animates.
+				if j.heldA and j.kind ~= "animation" then
+					D.frame(j.key, j.heldA.CFrame:ToObjectSpace(c.Attachment0.WorldCFrame))
+				elseif j.heldA then
+					j.frame = j.heldA.CFrame:ToObjectSpace(c.Attachment0.WorldCFrame)
+				end
+				if j.heldB then
+					D.frame(j.key, j.heldB.CFrame:ToObjectSpace(c.Attachment1.WorldCFrame), true)
+				end
 				if j.kind == "force" then
 					local frame = relative(c)
 					if c.ClassName == "VectorForce" then
@@ -4762,6 +4801,22 @@ return function(host, env, world, heartbeat, signal)
 					table.insert(order, r)
 				end
 				table.insert(groups[r], p)
+			end
+			table.clear(limbs)
+			for _, r in order do
+				local members, holds = groups[r], false
+				for _, p in members do
+					local h = p.Name == "HumanoidRootPart" and livingOwner(p)
+					if h and h.Parent:FindFirstChild("HumanoidRootPart") == p then
+						holds = true
+						break
+					end
+				end
+				if not holds then
+					for _, p in members do
+						limbs[p] = livingOwner(p)
+					end
+				end
 			end
 			local loose = {}
 			for _, r in order do
@@ -5004,7 +5059,7 @@ return function(host, env, world, heartbeat, signal)
 						local bit, mask = host.groupBits(root.CollisionGroup)
 						local mass = 0
 						for _, part in h.Parent:GetDescendants() do
-							if isPart(part) and not part.Massless then
+							if isPart(part) and not part.Massless and not bodyOf[part] then
 								mass += part.Mass
 							end
 						end
@@ -5032,6 +5087,16 @@ return function(host, env, world, heartbeat, signal)
 						D.force(under.key, up * (-massOf[h] * world.Gravity), zero, root.Position)
 					end
 					seen[h] = true
+				end
+			end
+			-- Anchors follow their characters' roots, and go with them.
+			for h, a in anchors do
+				if seen[h] and a.root.Parent then
+					D.kinematic(a.key, a.root.CFrame)
+				else
+					D.remove(a.key)
+					anchors[h] = nil
+					rejoining = true
 				end
 			end
 			for i = #capsules, 1, -1 do
