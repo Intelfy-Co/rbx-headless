@@ -5884,6 +5884,113 @@ fn pointer_actions_and_device_sensors_reach_the_client() {
 }
 
 #[test]
+fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+        local tokens = Instance.new("StyleSheet")
+        tokens:SetAttribute("Magenta", Color3.new(1, 0, 0.6))
+        tokens:SetAttribute("Radius", UDim.new(0, 20))
+        tokens.Parent = ReplicatedStorage
+        local theme = Instance.new("StyleSheet")
+        theme:SetAttribute("FrameColor", "$Magenta")
+        theme.Parent = ReplicatedStorage
+        theme:SetDerives({ tokens })
+        local sheet = Instance.new("StyleSheet")
+        sheet.Parent = ReplicatedStorage
+        sheet:SetDerives({ theme })
+        assert(sheet:GetDerives()[1] == theme and #sheet:GetChildren() == 1)
+
+        local frameRule = Instance.new("StyleRule")
+        frameRule.Selector = "Frame"
+        frameRule:SetProperties({ BackgroundColor3 = "$FrameColor", Size = UDim2.fromOffset(300, 160), AnchorPt = 1 })
+        assert(frameRule:GetProperty("AnchorPt") == nil and frameRule:GetProperty("BackgroundColor3") == "$FrameColor")
+        local cornerRule = Instance.new("StyleRule")
+        cornerRule.Selector = "::UICorner"
+        cornerRule:SetProperty("CornerRadius", "$Radius")
+        cornerRule.Parent = frameRule
+        local hotRule = Instance.new("StyleRule")
+        hotRule.Selector = "Frame.Hot > TextLabel"
+        hotRule:SetProperty("TextSize", 30)
+        local rulesChanged = 0
+        sheet.StyleRulesChanged:Connect(function() rulesChanged += 1 end)
+        sheet:SetStyleRules({ frameRule, hotRule })
+        assert(sheet:GetStyleRules()[1] == frameRule and hotRule.Priority == 1)
+        task.wait()
+        assert(rulesChanged == 2, rulesChanged)
+        frameRule:SetPropertyTransition("BackgroundColor3", TweenInfo.new(1))
+        frameRule:SetDefaultPropertyTransition("$Fast")
+        assert(frameRule:GetPropertyTransitions().BackgroundColor3.Time == 1 and frameRule:GetDefaultPropertyTransition() == "$Fast")
+        assert(not pcall(frameRule.SetPropertyTransition, frameRule, "Size", 5))
+
+        local gui = Instance.new("ScreenGui")
+        local frame = Instance.new("Frame")
+        frame.Parent = gui
+        local label = Instance.new("TextLabel")
+        label.Parent = frame
+        gui.Parent = workspace
+        -- Nothing is styled until a StyleLink links the sheet.
+        assert(frame:GetStyled("Size") == UDim2.new())
+        local link = Instance.new("StyleLink")
+        link.StyleSheet = sheet
+        link.Parent = gui
+        assert(frame:GetStyled("BackgroundColor3") == Color3.new(1, 0, 0.6))
+        assert(frame.BackgroundColor3 ~= Color3.new(1, 0, 0.6))
+        assert(frame:GetStyled("CornerRadius", "::UICorner") == UDim.new(0, 20))
+        assert(label:GetStyled("CornerRadius", "::UICorner") == Instance.new("UICorner").CornerRadius)
+        assert(label:GetStyled("TextSize") == label.TextSize)
+        frame.Size = UDim2.fromOffset(10, 10)
+        assert(frame:GetStyled("Size") == UDim2.fromOffset(10, 10))
+
+        local changes, sizes = 0, 0
+        label.StyledPropertiesChanged:Connect(function() changes += 1 end)
+        label:GetStyledPropertyChangedSignal("TextSize"):Connect(function() sizes += 1 end)
+        frame:AddTag("Hot")
+        task.wait()
+        assert(label:GetStyled("TextSize") == 30 and changes == 1 and sizes == 1)
+        hotRule.Priority = -1
+        hotRule:SetProperty("TextSize", nil)
+        task.wait()
+        assert(label:GetStyled("TextSize") == label.TextSize and changes == 2 and sizes == 2)
+        tokens:SetAttribute("Magenta", Color3.new(0, 0, 1))
+        assert(frame:GetStyled("BackgroundColor3") == Color3.new(0, 0, 1))
+
+        local bad = Instance.new("StyleRule")
+        bad.Selector = "Frame:Hovr"
+        assert(bad.SelectorError ~= "" and frameRule.SelectorError == "")
+
+        -- State selectors follow GuiState on a client.
+        local p = game.Players:GetPlayers()[1]
+        headless.client(p, [[
+            local sheet = Instance.new("StyleSheet")
+            local rule = Instance.new("StyleRule")
+            rule.Selector = "TextButton:Hover"
+            rule:SetProperty("BackgroundTransparency", 0.5)
+            rule.Parent = sheet
+            sheet.Parent = game:GetService("ReplicatedStorage")
+            local gui = Instance.new("ScreenGui")
+            local link = Instance.new("StyleLink")
+            link.StyleSheet, link.Parent = sheet, gui
+            local button = Instance.new("TextButton")
+            button.Size, button.Parent = UDim2.fromOffset(100, 100), gui
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            _G.button = button
+        ]])
+        assert(headless.client(p, [[return _G.button:GetStyled("BackgroundTransparency")]]) == 0)
+        headless.moveMouse(p, Vector2.new(50, 50))
+        assert(headless.client(p, [[return _G.button:GetStyled("BackgroundTransparency")]]) == 0.5)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn gui_state_input_sink_and_rotation_follow_input() {
     run(
         &[

@@ -4512,6 +4512,7 @@ return function(host, env, heartbeat, signal)
 				if stateOf(obj) ~= was then
 					host.event(obj, "GuiState"):fire()
 					host.event(obj, "Changed"):fire("GuiState")
+					host.noteChange(obj, "GuiState")
 				end
 			end
 		end
