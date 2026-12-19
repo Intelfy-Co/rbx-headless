@@ -196,6 +196,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- A clone keeps its references to instances outside the cloned tree. On a
 	-- client they must point at its own copies, or stay nil until those arrive.
 	local refCache = {}
+	-- Read-only references the simulator sets and replicates itself, which a clone
+	-- would otherwise carry over pointing at the server's instances.
+	local HOST_REFS = { Seat = { "Occupant" }, VehicleSeat = { "Occupant" }, Humanoid = { "SeatPart" } }
 	local function pointAt(c, copy, key, target)
 		local mapped = target and c.forward[target]
 		pcall(function()
@@ -212,6 +215,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local keys = refCache[original.ClassName]
 		if not keys then
 			keys = host.refProperties(original.ClassName)
+			for _, key in HOST_REFS[original.ClassName] or {} do
+				table.insert(keys, key)
+			end
 			refCache[original.ClassName] = keys
 		end
 		for _, key in keys do

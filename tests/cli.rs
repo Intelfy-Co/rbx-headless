@@ -9461,6 +9461,41 @@ fn jumps_pass_through_jumping_and_landed_and_double_jumps_work() {
 }
 
 #[test]
+fn seat_references_to_a_respawned_character_reach_its_client() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        headless.client(p, "return 1")
+        local seat = Instance.new("Seat")
+        seat.Anchored, seat.Size, seat.Position, seat.Parent = true, Vector3.new(2, 1, 2), Vector3.new(0, 0.5, -10), workspace
+        -- The seat reaches the client in the same frame as the new character and its rider.
+        p:LoadCharacter()
+        seat:Sit(p.Character.Humanoid)
+        task.wait(0.2)
+        assert(headless.client(p, [[
+            local h = workspace.Player1:FindFirstChildOfClass("Humanoid")
+            local seat = workspace.Seat
+            return seat.Occupant == h and h.SeatPart == seat and seat.Occupant:IsDescendantOf(game)
+        ]]))
+        p:LoadCharacter()
+        seat:Sit(p.Character.Humanoid)
+        task.wait(0.2)
+        assert(headless.client(p, [[
+            local h = workspace.Player1:FindFirstChildOfClass("Humanoid")
+            return workspace.Seat.Occupant == h and h.SeatPart == workspace.Seat
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn new_instances_reach_clients_in_the_order_the_server_added_them() {
     run(
         &[
