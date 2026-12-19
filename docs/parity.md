@@ -206,6 +206,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 159. [x] **Camera occlusion.** DevCameraOcclusionMode Zoom moves the default camera in front of parts between it and the subject, as Roblox's Poppercam does, and Invisicam fades them.
 160. [x] **Mouse lock.** With DevEnableMouseLock, Shift toggles mouse lock: the mouse centers, the camera shifts over the shoulder and the character faces the camera's heading.
 161. [x] **Other camera types.** The default camera's Follow, Track, Orbital, Attach and Watch types and the Follow and Orbital movement modes.
+162. [ ] **Starter character settings.** A spawned character's Humanoid takes StarterPlayer's CharacterWalkSpeed, CharacterJumpPower, CharacterJumpHeight, CharacterUseJumpPower and CharacterMaxSlopeAngle, and the player's AutoJumpEnabled, as Roblox documents. Places set these in Studio, and today every character walks at 16 whatever the place says.
+163. [ ] **Jump height.** With UseJumpPower false, a Humanoid jumps to JumpHeight under the Workspace's Gravity; today it always jumps with JumpPower.
+164. [ ] **Slope limits.** A Humanoid on a slope steeper than its MaxSlopeAngle slides down it instead of walking up, as Roblox documents. Obbies and maps limit climbing this way.
+165. [ ] **A client's own movement properties.** A LocalScript's writes to its own character's WalkSpeed, JumpPower, JumpHeight, UseJumpPower and AutoRotate drive its movement, as Roblox's clients simulate their own characters; today the controller reads the server's values. Sprint scripts set WalkSpeed this way.
+166. [ ] **Thumbstick movement.** The default controls walk the local character from the gamepad's left thumbstick (`headless.thumbstick`), relative to the camera, as Roblox's gamepad controls do.
+167. [ ] **Touch controls.** On touch clients, the default controls' dynamic thumbstick and jump button walk and jump the local character from touches.
+168. [ ] **Camera touch input.** On touch clients, a one-finger drag turns the default camera and a pinch zooms it, as Roblox's camera input does.
+169. [ ] **Click-to-move.** With the ClickToMove movement mode, clicking the ground walks the local character there along a path.
+170. [ ] **Vehicle camera.** A VehicleSeat subject gets Roblox's vehicle camera, which follows the vehicle's heading and speed.
+171. [ ] **Camera toggle mode.** The CameraToggle movement mode toggles between first and third person with a right-click.
 
 ## Keeping it current
 
