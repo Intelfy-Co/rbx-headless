@@ -8984,11 +8984,26 @@ fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
         assert(humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.LeftHand, newHand))
         assert(newHand.Name == "LeftHand" and newHand.Parent == model and hand.Parent == nil and weld.Part1 == newHand)
         assert(newHand.CFrame == hand.CFrame)
+        local wrist = newHand:FindFirstChild("LeftWrist")
+        assert(wrist and wrist.Attachment1.Parent == newHand and wrist.Attachment1.Name == "LeftWristRigAttachment")
         assert(humanoid:GetBodyPartR15(newHand) == Enum.BodyPartR15.LeftHand)
         assert(not humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.Unknown, Instance.new("Part")))
         model.RightFoot:Destroy()
         assert(not humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.RightFoot, Instance.new("Part")))
-        -- Rigs are built from matching RigAttachments, outward from the root.
+        -- Rigs are built from matching RigAttachments, outward from the root. The
+        -- generated rig's own joints go first.
+        for _, o in model:GetDescendants() do
+            if o:IsA("Constraint") or o:IsA("NoCollisionConstraint") then
+                o:Destroy()
+            end
+        end
+        for _, part in model:GetChildren() do
+            for _, o in part:GetChildren() do
+                if o:IsA("Attachment") and o.Name:find("RigAttachment$") then
+                    o:Destroy()
+                end
+            end
+        end
         local function attach(part, name)
             local a = Instance.new("Attachment")
             a.Name, a.Parent = name, part

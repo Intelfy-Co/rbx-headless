@@ -776,6 +776,134 @@ fn no_collision_constraints_keep_two_parts_apart() {
     );
 }
 #[test]
+fn character_joints_break_on_death_and_ragdoll() {
+    test(
+        r#"
+ local V=Vector3.new
+ local S=Enum.HumanoidStateType
+ local Players=game:GetService("Players")
+ local sp=game:GetService("StarterPlayer")
+ local floor=Instance.new("Part")
+ floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ local function near(a,b,e) return (a-b).Magnitude<(e or 1e-3) end
+ local function count(m,class) local n=0 for _,o in m:GetDescendants() do if o.ClassName==class then n+=1 end end return n end
+ local function same(a,b,e)
+  return near(a.Position,b.Position,e) and near(a.LookVector,b.LookVector,e) and near(a.UpVector,b.UpVector,e)
+ end
+ local function placed(j)
+  return same(j.Part0.CFrame*j.C0*j.C1:Inverse(),j.Part1.CFrame)
+ end
+ -- R6: Studio's six Motor6Ds.
+ local r6=Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R6)
+ assert(count(r6,"Motor6D")==6 and count(r6,"AnimationConstraint")==0)
+ local neck=r6.Torso.Neck
+ assert(neck.Part0==r6.Torso and neck.Part1==r6.Head and neck.C0==CFrame.new(0,1,0,-1,0,0,0,0,1,0,1,0))
+ assert(r6.HumanoidRootPart.RootJoint.Part1==r6.Torso and r6.Torso["Left Hip"].C1==CFrame.new(-0.5,1,0,0,0,-1,0,1,0,1,0,0))
+ for _,j in r6:GetDescendants() do if j:IsA("Motor6D") then assert(placed(j),j.Name) end end
+ -- R15 under the joint upgrade: kinematic AnimationConstraints, ball sockets and
+ -- no-collision pairs, joining the whole body into one assembly.
+ local r15=Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R15)
+ assert(count(r15,"AnimationConstraint")==15 and count(r15,"BallSocketConstraint")==14 and count(r15,"NoCollisionConstraint")==19)
+ assert(count(r15,"Motor6D")==0)
+ local wrist=r15.LeftHand.LeftWrist
+ assert(wrist.IsKinematic and wrist.Attachment0.Parent==r15.LeftLowerArm and wrist.Attachment1.Parent==r15.LeftHand)
+ assert(near(wrist.Attachment0.WorldPosition,wrist.Attachment1.WorldPosition))
+ local knee=r15.LeftLowerLeg.LeftKneeBallSocket
+ assert(knee.LimitsEnabled and knee.UpperAngle==5 and knee.TwistLowerAngle==-120 and knee.TwistUpperAngle==-5)
+ local shoulder=r15.LeftUpperArm.LeftShoulderBallSocket
+ assert(shoulder.Attachment0.Name=="JointRotation" and shoulder.Attachment0.Parent.Parent==r15.UpperTorso)
+ assert(r15.Head.HumanoidRootPartNoCollision.Part1==r15.HumanoidRootPart)
+ r15.Parent=workspace
+ -- A humanoid carries every part, until it is dead or in the Physics state.
+ wrist.Enabled=false
+ assert(#r15.HumanoidRootPart:GetConnectedParts(true)==16)
+ wrist.Enabled=true
+ r15.Humanoid:ChangeState(S.Physics)
+ assert(#r15.HumanoidRootPart:GetConnectedParts(true)==16)
+ wrist.Enabled=false
+ assert(#r15.HumanoidRootPart:GetConnectedParts(true)==15)
+ wrist.Enabled=true wrist.IsKinematic=false
+ assert(#r15.HumanoidRootPart:GetConnectedParts(true)==15)
+ r15:Destroy()
+ -- With the upgrade disabled, R15 joints are Motor6Ds on the rig attachments.
+ sp.AvatarJointUpgrade=Enum.RolloutState.Disabled
+ local legacy=Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R15)
+ assert(count(legacy,"Motor6D")==15 and count(legacy,"AnimationConstraint")==0 and count(legacy,"BallSocketConstraint")==0)
+ local legacyNeck=legacy.Head.Neck
+ assert(legacyNeck.C0==legacy.UpperTorso.NeckRigAttachment.CFrame and legacyNeck.C1==legacy.Head.NeckRigAttachment.CFrame)
+ for _,j in legacy:GetDescendants() do if j:IsA("Motor6D") then assert(placed(j),j.Name) end end
+ sp.AvatarJointUpgrade=Enum.RolloutState.Default
+ -- Dying breaks the joints: body parts collide and fall apart onto the floor.
+ local p=Players:GetPlayers()[1]
+ p:LoadCharacter()
+ local c=p.Character
+ local h=c.Humanoid
+ assert(h.BreakJointsOnDeath)
+ task.wait(0.5)
+ local died=0
+ h.Died:Connect(function() died+=1 end)
+ h:ChangeState(S.Dead)
+ assert(h.Health==0 and died==1 and h:GetState()==S.Dead)
+ assert(not c.Head:FindFirstChild("Neck") and not c.Head:FindFirstChild("NeckBallSocket") and count(c,"AnimationConstraint")==0)
+ assert(c.LeftHand.CanCollide and c.Head.CanCollide and not c.HumanoidRootPart.CanCollide)
+ task.wait(3)
+ assert(c.Head.Position.Y<1.5 and c.Head.Position.Y>0, tostring(c.Head.Position))
+ assert(c.LeftFoot.Position.Y<1 and c.LeftFoot.Position.Y>0, tostring(c.LeftFoot.Position))
+ assert(c.Head.AssemblyRootPart==c.Head and c.UpperTorso.AssemblyRootPart==c.UpperTorso)
+ -- The client sees where the parts fell.
+ assert(headless.client(p,[=[return game.Players.LocalPlayer.Character.Head.Position.Y<1.5]=]))
+ -- Without it, a character ragdolls on its ball sockets.
+ sp.CharacterBreakJointsOnDeath=false
+ p:LoadCharacter()
+ c=p.Character h=c.Humanoid
+ assert(not h.BreakJointsOnDeath)
+ task.wait(0.5)
+ h.Health=0
+ assert(c.Head:FindFirstChild("Neck") and c.Head:FindFirstChild("NeckBallSocket"))
+ task.wait(3)
+ for _,ball in c:GetDescendants() do
+  if ball:IsA("BallSocketConstraint") then
+   assert(near(ball.Attachment0.WorldPosition,ball.Attachment1.WorldPosition,0.05),ball.Name)
+  end
+ end
+ assert(c.Head.AssemblyRootPart==c.Head and c.Head.Position.Y<2, tostring(c.Head.Position))
+ -- A legacy rig that keeps its joints falls as one body.
+ sp.AvatarJointUpgrade=Enum.RolloutState.Disabled
+ p:LoadCharacter()
+ c=p.Character h=c.Humanoid
+ h.BreakJointsOnDeath=false
+ task.wait(0.5)
+ local offset=c.UpperTorso.CFrame:ToObjectSpace(c.Head.CFrame)
+ local standing=c.UpperTorso.Position.Y
+ c:PivotTo(c:GetPivot()+V(0,10,0))
+ h.Health=0
+ task.wait(3)
+ assert(same(c.UpperTorso.CFrame:ToObjectSpace(c.Head.CFrame),offset,0.01) and c.Head.AssemblyRootPart==c.HumanoidRootPart)
+ assert(c.UpperTorso.Position.Y<standing+0.5 and c.UpperTorso.Position.Y>0, tostring(c.UpperTorso.Position))
+ sp.AvatarJointUpgrade=Enum.RolloutState.Default
+ -- In the Physics state the humanoid applies no force; its parts fall as a body.
+ p:LoadCharacter()
+ c=p.Character h=c.Humanoid
+ local root=c.HumanoidRootPart
+ task.wait(0.5)
+ c:PivotTo(c:GetPivot()+V(0,20,0))
+ h:ChangeState(S.Physics)
+ h:Move(V(1,0,0))
+ task.wait(1)
+ assert(h:GetState()==S.Physics and h.Health>0 and root.Position.Y<20, tostring(root.Position))
+ assert(c.Head:FindFirstChild("Neck") and c.Head.AssemblyRootPart==root)
+ task.wait(2)
+ h:ChangeState(S.GettingUp)
+ h:Move(V(0,0,0))
+ c:PivotTo(CFrame.new(0,3,0))
+ local at=root.Position
+ h:MoveTo(at+V(8,0,0))
+ assert(h.MoveToFinished:Wait())
+ assert(root.Position.X>at.X+7, tostring(root.Position))
+ "#,
+    );
+}
+#[test]
 fn ragdolls_get_up_and_joints_pass_on_velocity() {
     test(
         r#"
