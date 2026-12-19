@@ -253,6 +253,72 @@ fn characters_placed_inside_parts_are_pushed_out() {
     );
 }
 #[test]
+fn characters_sit_on_seats_they_touch() {
+    test(
+        r#"
+ local V=Vector3.new
+ local p=game.Players:GetPlayers()[1]
+ local floor=Instance.new("Part")
+ floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ p:LoadCharacter()
+ task.wait(0.5)
+ local h,root=p.Character.Humanoid,p.Character.HumanoidRootPart
+ local seat=Instance.new("Seat")
+ seat.Anchored=true seat.Size=V(2,1,2) seat.Position=V(0,0.5,-10) seat.Parent=workspace
+ local events,occupants={},0
+ h.Seated:Connect(function(active,part) table.insert(events,{active,part}) end)
+ seat:GetPropertyChangedSignal("Occupant"):Connect(function() occupants+=1 end)
+ -- Walking into the seat sits the character 2 studs above it.
+ h:MoveTo(V(0,0,-14))
+ task.wait(1.5)
+ local weld=seat:FindFirstChild("SeatWeld")
+ assert(weld and weld:IsA("Weld") and weld.Part0==seat and weld.Part1==root)
+ assert(weld.C0==CFrame.new(0,0.5,0) and weld.C1==CFrame.new(0,-1.5,0))
+ assert(seat.Occupant==h and h.SeatPart==seat and h.Sit and h:GetState()==Enum.HumanoidStateType.Seated)
+ assert(events[1][1]==true and events[1][2]==seat and occupants==1)
+ assert((root.Position-V(0,2.5,-10)).Magnitude<1e-3,tostring(root.Position))
+ -- The character rides the seat and does not walk.
+ seat.CFrame=CFrame.new(10,0.5,-10)
+ task.wait(0.1)
+ assert((root.Position-V(10,2.5,-10)).Magnitude<1e-3,tostring(root.Position))
+ -- A jump gets it up, and it cannot sit on that seat again for 3 seconds.
+ h.Jump=true
+ task.wait(0.2)
+ assert(seat.Occupant==nil and h.SeatPart==nil and not h.Sit and weld.Parent==nil)
+ assert(events[2][1]==false and events[2][2]==nil and occupants==2)
+ task.wait(0.8)
+ p.Character:PivotTo(CFrame.new(10,3,-6))
+ h:MoveTo(V(10,0,-14))
+ task.wait(1.2)
+ assert(seat.Occupant==nil)
+ task.wait(1.5)
+ p.Character:PivotTo(CFrame.new(10,3,-6))
+ h:MoveTo(V(10,0,-14))
+ task.wait(1.2)
+ assert(seat.Occupant==h)
+ -- Destroying the SeatWeld gets it up too.
+ seat.SeatWeld:Destroy()
+ task.wait(0.1)
+ assert(seat.Occupant==nil and not h.Sit and h:GetState()~=Enum.HumanoidStateType.Seated)
+ -- A disabled seat is a normal part.
+ local bench=Instance.new("Seat")
+ bench.Anchored=true bench.Disabled=true bench.Size=V(2,1,2) bench.Position=V(-20,0.5,0) bench.Parent=workspace
+ p.Character:PivotTo(CFrame.new(-20,3,4))
+ h:MoveTo(V(-20,0,-4))
+ task.wait(1.5)
+ assert(bench.Occupant==nil)
+ -- Sit seats it at once, and a loose seat carries its rider as it falls.
+ local stool=Instance.new("VehicleSeat")
+ stool.Size=V(2,1,2) stool.Position=V(30,20,0) stool.Parent=workspace
+ stool:Sit(h)
+ task.wait(1.5)
+ assert(stool.Occupant==h and stool.Position.Y<2,tostring(stool.Position))
+ assert((root.Position-(stool.CFrame*CFrame.new(0,2,0)).Position).Magnitude<1e-2)
+ assert(not pcall(stool.Sit,stool,workspace))
+ "#,
+    );
+}
+#[test]
 fn humanoid_control_properties() {
     test(
         r#"
