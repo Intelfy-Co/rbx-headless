@@ -180,6 +180,70 @@ fn humanoid_control_properties() {
     );
 }
 #[test]
+fn ragdolls_get_up_and_joints_pass_on_velocity() {
+    test(
+        r#"
+ local V=Vector3.new
+ local S=Enum.HumanoidStateType
+ local p=game.Players:GetPlayers()[1]
+ local floor=Instance.new("Part")
+ floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ p:LoadCharacter()
+ local h=p.Character.Humanoid
+ local root=p.Character.HumanoidRootPart
+ task.wait(0.5)
+ local log={}
+ for _,name in {"Ragdoll","GettingUp","FallingDown","PlatformStanding"} do
+  h[name]:Connect(function(active) table.insert(log,name.." "..tostring(active)) end)
+ end
+ -- Ragdoll holds the humanoid still, then it gets up after a second.
+ h:ChangeState(S.Ragdoll)
+ local start=root.Position
+ h:Move(V(1,0,0)) h.Jump=true
+ task.wait(0.9)
+ assert(h:GetState()==S.Ragdoll and (root.Position-start).Magnitude<0.1, tostring(root.Position))
+ task.wait(0.2)
+ assert(h:GetState()==S.GettingUp)
+ task.wait(0.5)
+ assert(h:GetState()==S.Running)
+ h:Move(V(0,0,0))
+ assert(table.concat(log,", ")=="Ragdoll true, Ragdoll false, GettingUp true, GettingUp false", table.concat(log,", "))
+ -- With GettingUp disabled, Ragdoll and FallingDown stay until changed.
+ table.clear(log)
+ h:SetStateEnabled(S.GettingUp,false)
+ h:ChangeState(S.FallingDown)
+ task.wait(3.2)
+ assert(h:GetState()==S.FallingDown)
+ h:ChangeState(S.Ragdoll)
+ task.wait(1.2)
+ assert(h:GetState()==S.Ragdoll)
+ h:ChangeState(S.PlatformStanding)
+ assert(table.concat(log,", ")=="FallingDown true, FallingDown false, Ragdoll true, Ragdoll false, PlatformStanding true", table.concat(log,", "))
+ h:SetStateEnabled(S.GettingUp,true)
+ h:ChangeState(S.FallingDown)
+ task.wait(3.1)
+ assert(h:GetState()==S.GettingUp)
+ -- ApplyJointVelocities gives a loose part its motor's Part0 velocity.
+ local a,b=Instance.new("Part"),Instance.new("Part")
+ a.Parent,b.Parent=workspace,workspace
+ a.AssemblyLinearVelocity=V(1,2,3)
+ local m=Instance.new("Motor6D") m.Part0,m.Part1,m.Parent=a,b,a
+ local animator=Instance.new("Animator")
+ animator:ApplyJointVelocities({m})
+ assert(b.AssemblyLinearVelocity==V(0,0,0))
+ m.Enabled=false
+ animator:ApplyJointVelocities({m})
+ assert(b.AssemblyLinearVelocity==V(1,2,3))
+ m.Parent=nil
+ a.AssemblyLinearVelocity=V(0,5,0)
+ animator:ApplyJointVelocities({m})
+ assert(b.AssemblyLinearVelocity==V(0,5,0))
+ assert(not pcall(animator.ApplyJointVelocities,animator,{a}))
+ assert(not pcall(animator.ApplyJointVelocities,animator,m))
+ "#,
+    );
+}
+#[test]
 fn http_fixture_is_mandatory_and_warnings_can_fail_ci() {
     test(
         r#"

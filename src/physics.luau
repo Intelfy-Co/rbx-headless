@@ -2732,6 +2732,23 @@ return function(host, env, world, heartbeat, signal)
 		local animator = h:FindFirstChildOfClass("Animator")
 		return if animator then animator:GetPlayingAnimationTracks() else {}
 	end)
+	-- Poses are not evaluated, so tracks add no relative velocity: each motor's Part1,
+	-- in the order given, takes Part0's velocity unless rigid joints still hold the two
+	-- in one assembly. Angular velocity is not simulated.
+	method("Animator", "ApplyJointVelocities", function(_, motors)
+		if type(motors) ~= "table" then
+			error(`Unable to cast {typeof(motors)} to Array`, 2)
+		end
+		for _, motor in motors do
+			if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then
+				error("ApplyJointVelocities expects an array of Motor6D", 2)
+			end
+			local p0, p1 = motor.Part0, motor.Part1
+			if p0 and p1 and not table.find(p0:GetConnectedParts(true), p1) then
+				p1.AssemblyLinearVelocity = p0.AssemblyLinearVelocity
+			end
+		end
+	end)
 	for _, class in { "Animator", "Humanoid" } do
 		host.property(class, "AnimationPlayed", function(o)
 			return event(o, "AnimationPlayed")
@@ -2743,20 +2760,46 @@ return function(host, env, world, heartbeat, signal)
 		return not (disabled[h] and disabled[h][s])
 	end
 	-- PlatformStand is true exactly while the humanoid is in the PlatformStanding state.
+	-- Entering and leaving Freefall, FallingDown, GettingUp, PlatformStanding and
+	-- Ragdoll fire their events. FallingDown (after 3 seconds) and Ragdoll (after 1)
+	-- move to GettingUp unless it is disabled, and GettingUp to Running after half a
+	-- second, a length Roblox does not document. In these states and Physics the
+	-- humanoid falls but neither walks, jumps nor turns.
+	local S = Enum.HumanoidStateType
+	local ACTIVE = {
+		[S.Freefall] = "FreeFalling",
+		[S.FallingDown] = "FallingDown",
+		[S.GettingUp] = "GettingUp",
+		[S.PlatformStanding] = "PlatformStanding",
+		[S.Ragdoll] = "Ragdoll",
+	}
+	local HELD = { [S.PlatformStanding] = true, [S.FallingDown] = true, [S.GettingUp] = true, [S.Ragdoll] = true, [S.Physics] = true }
+	local NEXT = { [S.FallingDown] = { 3, S.GettingUp }, [S.Ragdoll] = { 1, S.GettingUp }, [S.GettingUp] = { 0.5, S.Running } }
 	local function state(h, s)
 		local r = rigs[h]
 		if r and r.state ~= s then
 			local prev = r.state
 			r.state = s
+			r.entered = (r.entered or 0) + 1
 			h.StateChanged:fire(prev, s)
-			if s == Enum.HumanoidStateType.Freefall then
-				h.FreeFalling:fire(true)
-			elseif prev == Enum.HumanoidStateType.Freefall then
-				h.FreeFalling:fire(false)
+			if ACTIVE[prev] then
+				h[ACTIVE[prev]]:fire(false)
 			end
-			local standing = s == Enum.HumanoidStateType.PlatformStanding
-			if standing or prev == Enum.HumanoidStateType.PlatformStanding then
+			if ACTIVE[s] then
+				h[ACTIVE[s]]:fire(true)
+			end
+			local standing = s == S.PlatformStanding
+			if standing or prev == S.PlatformStanding then
 				h.PlatformStand = standing
+			end
+			local after = NEXT[s]
+			if after then
+				local entered = r.entered
+				env.task.delay(after[1], function()
+					if rigs[h] == r and r.entered == entered and h.Health > 0 and not (disabled[h] and disabled[h][after[2]]) then
+						state(h, after[2])
+					end
+				end)
 			end
 		end
 	end
@@ -2771,8 +2814,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local p = root.Position
 		local v = vel[root] or zero
-		-- A platform-standing humanoid falls but neither walks, jumps nor turns.
-		local standing = r.state == Enum.HumanoidStateType.PlatformStanding
+		-- A platform-standing, fallen or ragdolled humanoid falls but neither walks,
+		-- jumps nor turns.
+		local standing = HELD[r.state] == true
 		if r.goal then
 			if r.part and r.part.Parent then
 				r.goal = r.part.CFrame:PointToWorldSpace(r.offset)
