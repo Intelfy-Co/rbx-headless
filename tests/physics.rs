@@ -944,9 +944,9 @@ fn character_joints_break_on_death_and_ragdoll() {
  -- A new Motor6D's Transform is the identity.
  assert(Instance.new("Motor6D").Transform==CFrame.identity and not pcall(function() Instance.new("Motor6D").Transform=1 end))
  r15.Parent=workspace
- -- A humanoid carries every part, until it is dead or in the Physics state.
+ -- A humanoid's joints hold its parts to its root; a disabled joint lets a limb go.
  wrist.Enabled=false
- assert(#r15.HumanoidRootPart:GetConnectedParts(true)==16)
+ assert(#r15.HumanoidRootPart:GetConnectedParts(true)==15)
  wrist.Enabled=true
  r15.Humanoid:ChangeState(S.Physics)
  assert(#r15.HumanoidRootPart:GetConnectedParts(true)==16)
@@ -1030,6 +1030,68 @@ fn character_joints_break_on_death_and_ragdoll() {
  h:MoveTo(at+V(8,0,0))
  assert(h.MoveToFinished:Wait())
  assert(root.Position.X>at.X+7, tostring(root.Position))
+ "#,
+    );
+}
+#[test]
+fn living_characters_hang_loose_limbs_and_drag_bodies() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ local p=game.Players:GetPlayers()[1]
+ p:LoadCharacter()
+ local c=p.Character local h=c.Humanoid local root=c.HumanoidRootPart
+ root.CFrame=CFrame.new(0,3,0)
+ task.wait(0.5)
+ -- A disabled shoulder lets the arm go: it hangs from its ball socket, an assembly
+ -- of its own, while the character walks on.
+ local shoulder=c.LeftUpperArm.LeftShoulder
+ shoulder.Enabled=false
+ task.wait(0.2)
+ assert(c.LeftHand.AssemblyRootPart==c.LeftUpperArm and #root:GetConnectedParts(true)==13)
+ h:Move(V(1,0,0))
+ task.wait(1)
+ local socket=c.LeftUpperArm.LeftShoulderBallSocket
+ local gap=(socket.Attachment0.WorldPosition-socket.Attachment1.WorldPosition).Magnitude
+ assert(root.Position.X>10 and h.Health==100 and gap<0.2, tostring(root.Position).." "..gap)
+ h:Move(V(0,0,0))
+ task.wait(1)
+ shoulder.Enabled=true
+ task.wait(0.2)
+ assert(c.LeftHand.AssemblyRootPart==root and #root:GetConnectedParts(true)==16)
+ -- A non-kinematic shoulder drives the loose arm to its Transform with forces.
+ local rest=root.CFrame:PointToObjectSpace(c.LeftHand.Position)
+ shoulder.IsKinematic=false
+ task.wait(0.5)
+ assert(c.LeftHand.AssemblyRootPart==c.LeftUpperArm and (root.CFrame:PointToObjectSpace(c.LeftHand.Position)-rest).Magnitude<0.05)
+ shoulder.Transform=CFrame.Angles(math.rad(90),0,0)
+ task.wait(0.5)
+ assert((root.CFrame:PointToObjectSpace(c.LeftHand.Position)-rest).Magnitude>1.5)
+ shoulder.Transform=CFrame.identity
+ shoulder.IsKinematic=true
+
+ -- A rope from the character's hand drags a crate after it.
+ local crate=Instance.new("Part") crate.Size=V(2,2,2) crate.Position=root.Position+V(-8,-2,0) crate.Parent=workspace
+ local a0=Instance.new("Attachment") a0.Parent=c.RightHand
+ local a1=Instance.new("Attachment") a1.Parent=crate
+ local rope=Instance.new("RopeConstraint") rope.Attachment0=a0 rope.Attachment1=a1 rope.Length=10 rope.Parent=crate
+ task.wait(0.5)
+ local start=crate.Position
+ h:Move(V(1,0,0))
+ task.wait(2)
+ h:Move(V(0,0,0))
+ assert(crate.Position.X-start.X>20 and (a0.WorldPosition-a1.WorldPosition).Magnitude<10.5, tostring(crate.Position))
+
+ -- An R6 arm has no ball socket, so it falls away, through the floor it cannot touch.
+ headless.avatarType=Enum.GameAvatarType.R6
+ p:LoadCharacter()
+ c=p.Character h=c.Humanoid root=c.HumanoidRootPart
+ root.CFrame=CFrame.new(0,3,40)
+ task.wait(0.5)
+ c.Torso["Left Shoulder"].Enabled=false
+ task.wait(1)
+ assert(c["Left Arm"].Position.Y<-20 and math.abs(root.Position.Y-3)<0.1 and h.Health==100, tostring(c["Left Arm"].Position))
  "#,
     );
 }
@@ -2389,11 +2451,11 @@ fn assembly_root_parts_follow_roblox_precedence() {
  local hrp=part("HumanoidRootPart", V(1,1,1)) hrp.Parent=rig
  local j=Instance.new("Motor6D") j.Part0=hrp j.Part1=torso j.Parent=hrp
  assert(head.AssemblyRootPart==hrp and torso:GetRootPart()==hrp)
- -- A character's parts belong to its root part's assembly without joints.
+ -- A character's parts join its root part's assembly only through joints.
  j:Destroy() m:Destroy()
  assert(head.AssemblyRootPart==head)
  Instance.new("Humanoid").Parent=rig
- assert(head.AssemblyRootPart==hrp and torso.AssemblyRootPart==hrp)
+ assert(head.AssemblyRootPart==head and torso.AssemblyRootPart==torso)
  -- A joint between two anchored assemblies is inactive.
  local a, b, c = part("A", V(1,1,1)), part("B", V(3,3,3)), part("C", V(1,1,1))
  a.Anchored, c.Anchored = true, true
