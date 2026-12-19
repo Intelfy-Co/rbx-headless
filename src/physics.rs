@@ -349,6 +349,27 @@ impl World {
         // The root is approximately three studs above the character's feet.
         let offset = V::Y * (half - 3. * scale);
         p += offset;
+        // A capsule that starts inside solids, as after a teleport into a floor, is
+        // pushed out the shortest way, deepest overlap first, as Roblox separates
+        // overlapping parts; sweeps from inside a part would pass through it.
+        let capsule = Capsule::new_y((half - r).max(0.), r);
+        for _ in 0..3 {
+            let pose = Pose::from_translation(p);
+            let mut deepest: Option<(f32, V)> = None;
+            for id in self.nearby(&capsule.compute_aabb(&pose)) {
+                let b = &self.parts[&id];
+                if self.blocks(id)
+                    && let Ok(Some(c)) =
+                        query::contact(&b.pose, b.shape.as_ref(), &pose, &capsule, 0.)
+                    && c.dist < -0.02
+                    && deepest.is_none_or(|(d, _)| c.dist < d)
+                {
+                    deepest = Some((c.dist, c.normal1))
+                }
+            }
+            let Some((depth, n)) = deepest else { break };
+            p += n * (0.003 - depth);
+        }
         let mut left = dt;
         let mut floor = 0;
         for _ in 0..4 {
