@@ -2486,22 +2486,6 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	-- The dynamics world, filled in once characters are defined.
 	host.dyn = {}
-	-- Joints are not modelled, so an assembly is one part, except a character: its
-	-- direct parts form one assembly rooted at its HumanoidRootPart.
-	local function assembly(p)
-		local model = p.Parent
-		local root = model and model:FindFirstChildOfClass("Humanoid") and model:FindFirstChild("HumanoidRootPart")
-		if root and isPart(root) and model:IsA("Model") then
-			local list = {}
-			for _, part in model:GetChildren() do
-				if isPart(part) then
-					table.insert(list, part)
-				end
-			end
-			return root, list
-		end
-		return p, { p }
-	end
 	local function grounded(list)
 		for _, part in list do
 			if part.Anchored then
@@ -2524,6 +2508,127 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return j.Part0, j.Part1
 	end
+	-- Assemblies: parts joined by enabled rigid joints in the same WorldRoot, and a
+	-- character's direct parts joined to its HumanoidRootPart, since the character
+	-- moves them together. Joints join in tree order, and one that would put two
+	-- anchored parts in one assembly stays inactive. The root is the anchored part,
+	-- then a part with Massless false, the higher RootPriority, a Seat or VehicleSeat,
+	-- a HumanoidRootPart, a Torso, the largest face, and the first in tree order.
+	-- Roblox weighs those part kinds against size by multipliers it does not
+	-- document; here a kind always outranks a larger part. A part outside a WorldRoot
+	-- is an assembly of its own.
+	local assembly = (function()
+		local stamp, cache = 0, {}
+		local KEYS = {
+			Parent = true,
+			Anchored = true,
+			Massless = true,
+			RootPriority = true,
+			Name = true,
+			Size = true,
+			Enabled = true,
+			Part0 = true,
+			Part1 = true,
+		}
+		host.watchChanges(function(_, key)
+			if KEYS[key] then
+				stamp += 1
+			end
+		end)
+		local function kind(p)
+			if p:IsA("Seat") or p:IsA("VehicleSeat") then
+				return 3
+			elseif p.Name == "HumanoidRootPart" then
+				return 2
+			end
+			return if p.Name == "Torso" then 1 else 0
+		end
+		local function face(p)
+			local s = p.Size
+			return math.max(s.X * s.Y, s.Y * s.Z, s.X * s.Z)
+		end
+		local function beats(a, b)
+			if a.Anchored ~= b.Anchored then
+				return a.Anchored
+			elseif a.Massless ~= b.Massless then
+				return not a.Massless
+			elseif a.RootPriority ~= b.RootPriority then
+				return a.RootPriority > b.RootPriority
+			end
+			local ka, kb = kind(a), kind(b)
+			if ka ~= kb then
+				return ka > kb
+			end
+			return face(a) > face(b)
+		end
+		local function group(root)
+			local list, index, up, anchored, joined = {}, {}, {}, {}, {}
+			for _, o in root:GetDescendants() do
+				if isPart(o) and o.ClassName ~= "Terrain" then
+					table.insert(list, o)
+					index[o], up[#list], anchored[#list] = #list, #list, o.Anchored
+				elseif RIGID[o.ClassName] and o.Enabled then
+					table.insert(joined, o)
+				end
+			end
+			local function find(i)
+				while up[i] ~= i do
+					up[i] = up[up[i]]
+					i = up[i]
+				end
+				return i
+			end
+			local function join(a, b)
+				local x, y = a and index[a], b and index[b]
+				if not (x and y) then
+					return
+				end
+				x, y = find(x), find(y)
+				if x ~= y and not (anchored[x] and anchored[y]) then
+					local lo, hi = math.min(x, y), math.max(x, y)
+					up[hi] = lo
+					anchored[lo] = anchored[lo] or anchored[hi]
+				end
+			end
+			for _, p in list do
+				local model = p.Parent
+				local hrp = model:IsA("Model")
+					and model:FindFirstChildOfClass("Humanoid")
+					and model:FindFirstChild("HumanoidRootPart")
+				if hrp and isPart(hrp) then
+					join(hrp, p)
+				end
+			end
+			for _, j in joined do
+				join(ends(j))
+			end
+			local groups, of = {}, {}
+			for i, p in list do
+				local r = find(i)
+				local g = groups[r] or { parts = {} }
+				groups[r] = g
+				table.insert(g.parts, p)
+				if not g.root or beats(p, g.root) then
+					g.root = p
+				end
+				of[p] = g
+			end
+			return of
+		end
+		return function(p)
+			local root = rootOf(p)
+			local entry = root and cache[root]
+			if root and not (entry and entry.stamp == stamp) then
+				entry = { stamp = stamp, of = group(root) }
+				cache[root] = entry
+			end
+			local g = entry and entry.of[p]
+			if g then
+				return g.root, g.parts
+			end
+			return p, { p }
+		end
+	end)()
 	local function joints(p, accept)
 		local root = rootOf(p)
 		local list = {}
@@ -2571,7 +2676,7 @@ return function(host, env, world, heartbeat, signal)
 		return list
 	end
 	-- The part itself comes first. Recursively, the parts of a character count as
-	-- rigidly joined, as they are for GetRootPart; outside a WorldRoot there is no
+	-- rigidly joined, as they do in assemblies; outside a WorldRoot there is no
 	-- assembly, so the list is empty.
 	method("BasePart", "GetConnectedParts", function(p, recursive)
 		local list, seen = { p }, { [p] = true }
@@ -2688,7 +2793,10 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local root, list = assembly(p)
 			if awake[root] == nil then
-				local character = #list > 1 or root.Parent:FindFirstChildOfClass("Humanoid") ~= nil
+				local character = false
+				for _, part in list do
+					character = character or part.Parent:FindFirstChildOfClass("Humanoid") ~= nil
+				end
 				local moving = root.AssemblyLinearVelocity.Magnitude > 0 or root.AssemblyAngularVelocity.Magnitude > 0
 				awake[root] = not grounded(list) and (character or moving)
 			end
@@ -5537,6 +5645,12 @@ return function(host, env, world, heartbeat, signal)
 			{ "Z", Enum.NormalId.Back, Enum.NormalId.Front },
 		}
 		derive("BasePart", {
+			-- The root of the part's assembly, or nil outside the Workspace.
+			AssemblyRootPart = {
+				function(p)
+					return if p:FindFirstAncestorOfClass("Workspace") then (assembly(p)) else nil
+				end,
+			},
 			Orientation = {
 				function(p)
 					return degrees(p.CFrame:ToOrientation())
