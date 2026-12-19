@@ -2172,7 +2172,9 @@ return function(host, env, world, heartbeat, signal)
 	-- Destroys every joint and WeldConstraint attached to the model's parts, wherever it
 	-- is kept. A Humanoid in the model that requires its neck dies. Only models in a
 	-- Workspace have active joints, so elsewhere nothing changes, as in Roblox.
-	method("Model", "BreakJoints", function(model)
+	-- With rig, the character's own AnimationConstraints and BallSocketConstraints
+	-- between its parts break too.
+	function host.breakJoints(model, rig)
 		local ws = model:FindFirstAncestorOfClass("Workspace")
 		if not ws then
 			return
@@ -2189,6 +2191,18 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
+		if rig then
+			for _, o in model:GetDescendants() do
+				local class = o.ClassName
+				if class == "AnimationConstraint" or class == "BallSocketConstraint" then
+					local a, b = o.Attachment0, o.Attachment1
+					a, b = a and a:FindFirstAncestorWhichIsA("BasePart"), b and b:FindFirstAncestorWhichIsA("BasePart")
+					if own[a] and own[b] then
+						joints[o] = true
+					end
+				end
+			end
+		end
 		scan(ws)
 		local data = ws.Parent
 		local service = data and data:FindService("JointsService")
@@ -2198,6 +2212,49 @@ return function(host, env, world, heartbeat, signal)
 		for joint in joints do
 			joint:Destroy()
 		end
+	end
+	-- Dying gives the head, torso and limbs collisions, as GetCanCollideOnDeath
+	-- decides from a fallback of true; Roblox does not document which parts the Dead
+	-- state makes collide. With BreakJointsOnDeath, every joint on the character's
+	-- parts breaks, its rig's constraints included, and the parts fall apart.
+	do
+		local BODY = {}
+		for _, name in
+			{
+				"Head",
+				"UpperTorso",
+				"LowerTorso",
+				"Torso",
+				"Left Arm",
+				"Right Arm",
+				"Left Leg",
+				"Right Leg",
+			}
+		do
+			BODY[name] = true
+		end
+		for _, side in { "Left", "Right" } do
+			for _, limb in { "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot" } do
+				BODY[side .. limb] = true
+			end
+		end
+		function host.die(h)
+			local model = h.Parent
+			for _, part in model:GetChildren() do
+				if isPart(part) and BODY[part.Name] then
+					part.CanCollide = h:GetCanCollideOnDeath(part, true)
+				end
+			end
+			if h.BreakJointsOnDeath then
+				host.breakJoints(model, true)
+			end
+		end
+	end
+	method("Model", "BreakJoints", function(model)
+		if not model:FindFirstAncestorOfClass("Workspace") then
+			return
+		end
+		host.breakJoints(model)
 		for _, h in model:GetChildren() do
 			if h:IsA("Humanoid") and h.RequiresNeck and h.Health > 0 then
 				h.Health = 0
@@ -2544,6 +2601,20 @@ return function(host, env, world, heartbeat, signal)
 	-- the same WorldRoot, and they are enabled. Rigid joints connect parts into
 	-- GetConnectedParts' assemblies; nothing else follows them yet.
 	local RIGID = { Weld = true, Snap = true, ManualWeld = true, Motor = true, Motor6D = true, WeldConstraint = true }
+	-- Enabled kinematic AnimationConstraints join parts as Motor6Ds do, except in a
+	-- dead humanoid's model, where they stop holding and leave the ball sockets to it.
+	-- Non-kinematic ones apply no force.
+	function host.rigidJoint(o)
+		if o.ClassName == "AnimationConstraint" then
+			if not (o.Enabled and o.IsKinematic) then
+				return false
+			end
+			local model = o:FindFirstAncestorWhichIsA("Model")
+			local h = model and model:FindFirstChildOfClass("Humanoid")
+			return not (h and h.Health <= 0)
+		end
+		return RIGID[o.ClassName] == true and o.Enabled
+	end
 	local function rootOf(o)
 		return o:FindFirstAncestorWhichIsA("WorldRoot")
 	end
@@ -2556,10 +2627,11 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Assemblies: parts joined by enabled rigid joints in the same WorldRoot, and a
 	-- character's direct parts joined to its HumanoidRootPart, since the character
-	-- moves them together. Joints join in tree order, and one that would put two
-	-- anchored parts in one assembly stays inactive. The root is the anchored part,
-	-- then a part with Massless false, the higher RootPriority, a Seat or VehicleSeat,
-	-- a HumanoidRootPart, a Torso, the largest face, and the first in tree order.
+	-- moves them together, unless it is dead or in the Physics state. Joints join in
+	-- tree order, and one that would put two anchored parts in one assembly stays
+	-- inactive. The root is the anchored part, then a part with Massless false, the
+	-- higher RootPriority, a Seat or VehicleSeat, a HumanoidRootPart, a Torso, the
+	-- largest face, and the first in tree order.
 	-- Roblox weighs those part kinds against size by multipliers it does not
 	-- document; here a kind always outranks a larger part. A part outside a WorldRoot
 	-- is an assembly of its own.
@@ -2575,6 +2647,10 @@ return function(host, env, world, heartbeat, signal)
 			Enabled = true,
 			Part0 = true,
 			Part1 = true,
+			IsKinematic = true,
+			Attachment0 = true,
+			Attachment1 = true,
+			Health = true,
 		}
 		host.watchChanges(function(_, key)
 			if KEYS[key] then
@@ -2613,7 +2689,7 @@ return function(host, env, world, heartbeat, signal)
 				if isPart(o) and o.ClassName ~= "Terrain" then
 					table.insert(list, o)
 					index[o], up[#list], anchored[#list] = #list, #list, o.Anchored
-				elseif RIGID[o.ClassName] and o.Enabled then
+				elseif host.rigidJoint(o) then
 					table.insert(joined, o)
 				end
 			end
@@ -2638,9 +2714,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 			for _, p in list do
 				local model = p.Parent
-				local hrp = model:IsA("Model")
-					and model:FindFirstChildOfClass("Humanoid")
-					and model:FindFirstChild("HumanoidRootPart")
+				local h = model:IsA("Model") and model:FindFirstChildOfClass("Humanoid")
+				local hrp = h and not host.loose(h) and model:FindFirstChild("HumanoidRootPart")
 				if hrp and isPart(hrp) then
 					join(hrp, p)
 				end
@@ -2703,7 +2778,7 @@ return function(host, env, world, heartbeat, signal)
 		return j:IsA("JointInstance") or j:IsA("WeldConstraint") or j:IsA("Constraint")
 	end
 	local function rigid(j)
-		return RIGID[j.ClassName] == true
+		return host.rigidJoint(j)
 	end
 	method("BasePart", "GetJoints", function(p)
 		return joints(p, joint)
@@ -3373,8 +3448,9 @@ return function(host, env, world, heartbeat, signal)
 	-- Entering and leaving Freefall, FallingDown, GettingUp, PlatformStanding and
 	-- Ragdoll fire their events. FallingDown (after 3 seconds) and Ragdoll (after 1)
 	-- move to GettingUp unless it is disabled, and GettingUp to Running after half a
-	-- second, a length Roblox does not document. In these states and Physics the
-	-- humanoid falls but neither walks, jumps nor turns.
+	-- second, a length Roblox does not document. In these states the humanoid falls
+	-- but neither walks, jumps nor turns. In Physics it applies no force at all, and
+	-- its parts move as loose assemblies, as a dead humanoid's do.
 	local S = Enum.HumanoidStateType
 	local ACTIVE = {
 		[S.Freefall] = "FreeFalling",
@@ -3385,6 +3461,12 @@ return function(host, env, world, heartbeat, signal)
 	}
 	local HELD = { [S.PlatformStanding] = true, [S.FallingDown] = true, [S.GettingUp] = true, [S.Ragdoll] = true, [S.Physics] = true }
 	local NEXT = { [S.FallingDown] = { 3, S.GettingUp }, [S.Ragdoll] = { 1, S.GettingUp }, [S.GettingUp] = { 0.5, S.Running } }
+	-- Dead and Physics humanoids leave their parts to rigid-body dynamics.
+	host.looseStates = { [S.Dead] = true, [S.Physics] = true }
+	function host.loose(h)
+		local r = rigs[h]
+		return h.Health <= 0 or (r ~= nil and host.looseStates[r.state] == true)
+	end
 	local function state(h, s)
 		local r = rigs[h]
 		if r and r.state ~= s then
@@ -3401,6 +3483,13 @@ return function(host, env, world, heartbeat, signal)
 			local standing = s == S.PlatformStanding
 			if standing or prev == S.PlatformStanding then
 				h.PlatformStand = standing
+			end
+			if s == S.Dead and h.Parent then
+				host.die(h)
+			end
+			local loose = host.looseStates
+			if (loose[prev] or loose[s]) and host.loosen then
+				host.loosen(h, s)
 			end
 			local after = NEXT[s]
 			if after then
@@ -3460,7 +3549,7 @@ return function(host, env, world, heartbeat, signal)
 			rigs[h] = nil
 			return
 		end
-		if root.Anchored or h.Health <= 0 or not root:IsDescendantOf(world) then
+		if root.Anchored or h.Health <= 0 or r.state == S.Physics or not root:IsDescendantOf(world) then
 			return
 		end
 		local p = root.Position
@@ -3740,7 +3829,9 @@ return function(host, env, world, heartbeat, signal)
 	-- and elasticity averaging over a contact without their weights. Massless parts
 	-- add no mass unless every part is massless. Parts inside a model with a Humanoid
 	-- move with the character, which is a kinematic capsule: it pushes bodies, and
-	-- bodies block it but never push it. Nothing runs until a loose assembly appears.
+	-- bodies block it but never push it. A dead humanoid's parts, and those of one in
+	-- the Physics state, are loose assemblies instead, by their joints and their own
+	-- CanCollide. Nothing runs until a loose assembly appears.
 	-- Run as a function of its own, for the registers its locals need.
 	(function()
 		local D = host.dynamics
@@ -3761,16 +3852,33 @@ return function(host, env, world, heartbeat, signal)
 			nextKey += 1
 			return nextKey
 		end
-		-- Characters, accessories and held tools move with their character.
+		-- Characters, accessories and held tools move with their character, unless
+		-- the humanoid is dead or in the Physics state.
 		local function inCharacter(p)
 			local node = p.Parent
 			while node and node ~= world do
-				if node:IsA("Model") and node:FindFirstChildOfClass("Humanoid") then
-					return true
+				local h = node:IsA("Model") and node:FindFirstChildOfClass("Humanoid")
+				if h then
+					return not host.loose(h)
 				end
 				node = node.Parent
 			end
 			return false
+		end
+		-- The generated rigs never collide, while Studio's collide by their root,
+		-- torso and head, an R6 root aside; in the Physics state those parts collide
+		-- here as they would in Roblox.
+		local STUDIO = { Head = true, Torso = true, UpperTorso = true, LowerTorso = true }
+		local function collides(p)
+			if p.CanCollide then
+				return true
+			end
+			local h = p.Parent and p.Parent:FindFirstChildOfClass("Humanoid")
+			local r = h and h.Health > 0 and rigs[h]
+			if not (r and r.state == Enum.HumanoidStateType.Physics) then
+				return false
+			end
+			return STUDIO[p.Name] or (p.Name == "HumanoidRootPart" and h.RigType == Enum.HumanoidRigType.R15)
 		end
 		local function collider(p, massless)
 			local props = p.CurrentPhysicalProperties
@@ -3783,7 +3891,7 @@ return function(host, env, world, heartbeat, signal)
 				density = if massless then 0 else props.Density,
 				friction = props.Friction,
 				elasticity = props.Elasticity,
-				collide = p.CanCollide,
+				collide = collides(p),
 				group = bit,
 				mask = mask,
 			}
@@ -4127,8 +4235,8 @@ return function(host, env, world, heartbeat, signal)
 				local kind = KINDS[c.ClassName]
 				if kind and host.constraintActive(c) then
 					local a, b = c.Attachment0, c.Attachment1
-					local ka, fa = anchorOf(a.Parent)
-					local kb, fb = anchorOf(b.Parent)
+					local ka, fa = anchorOf(host.attachmentPart(a))
+					local kb, fb = anchorOf(host.attachmentPart(b))
 					if ka and kb and ka ~= kb and host.compoundJoint(nil, kind) then
 						table.insert(joints, host.compoundJoint(c, kind, ka, fa, kb, fb, newKey))
 					elseif ka and kb and ka ~= kb then
@@ -4228,7 +4336,7 @@ return function(host, env, world, heartbeat, signal)
 				if isPart(o) and o.ClassName ~= "Terrain" then
 					table.insert(list, o)
 					index[o] = #list
-				elseif RIGID[o.ClassName] and o.Enabled then
+				elseif host.rigidJoint(o) then
 					table.insert(joined, o)
 				end
 			end
@@ -4331,9 +4439,18 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- Script edits: a moved or reshaped part rebuilds its body from where its parts
 		-- are now, and joints, anchoring and the tree regroup the assemblies.
-		local REGROUP = { Parent = true, Anchored = true, Part0 = true, Part1 = true, Enabled = true }
+		local REGROUP = {
+			Parent = true,
+			Anchored = true,
+			Part0 = true,
+			Part1 = true,
+			Enabled = true,
+			IsKinematic = true,
+			Attachment0 = true,
+			Attachment1 = true,
+		}
 		local function regroups(o, key)
-			if bodyOf[o] or RIGID[o.ClassName] then
+			if bodyOf[o] or RIGID[o.ClassName] or o.ClassName == "AnimationConstraint" then
 				return true
 			elseif key == "Parent" then
 				return isPart(o) or o:FindFirstChildWhichIsA("BasePart", true) ~= nil
@@ -4370,6 +4487,7 @@ return function(host, env, world, heartbeat, signal)
 				end)
 			end
 		end
+		host.loosen = regroup
 		host.watchChanges(function(o, key)
 			if
 				KINDS[o.ClassName]
@@ -4475,7 +4593,7 @@ return function(host, env, world, heartbeat, signal)
 			for _, h in humans do
 				local r = rigs[h]
 				local root = r and r.root
-				if root and root.Parent and root:IsDescendantOf(world) then
+				if root and root.Parent and root:IsDescendantOf(world) and not host.loose(h) then
 					local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
 					local cf = CFrame.new(root.Position + up * (-0.35 * scale))
 					local k = capsules[h]
@@ -4761,8 +4879,12 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
+		-- Attachments the new part lacks move over, so the rig's constraints still
+		-- hold it; Roblox does not document this.
 		for _, child in old:GetChildren() do
 			if child:IsA("JointInstance") or child:IsA("Constraint") then
+				child.Parent = part
+			elseif child:IsA("Attachment") and not part:FindFirstChild(child.Name) then
 				child.Parent = part
 			end
 		end
@@ -4912,9 +5034,13 @@ return function(host, env, world, heartbeat, signal)
 		if s == Enum.HumanoidStateType.StrafingNoPhysics then
 			s = Enum.HumanoidStateType.RunningNoPhysics
 		end
-		if enabled(h, s) then
-			state(h, s)
+		if not enabled(h, s) then
+			return
+		elseif s == Enum.HumanoidStateType.Dead and rigs[h] then
+			-- Changing to Dead kills the humanoid.
+			h.Health = 0
 		end
+		state(h, s)
 	end)
 	method("Humanoid", "SetStateEnabled", function(h, s, on)
 		assert(typeof(s) == "EnumItem" and s.EnumType == Enum.HumanoidStateType, "Expected a HumanoidStateType")
@@ -5009,6 +5135,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 				h.HipHeight *= body.Y
+				host.syncRigJoints(model)
 				local before = heights[model] or 1
 				heights[model] = scale("HeightScale")
 				model:PivotTo(model:GetPivot() + up * (3 * (heights[model] - before) * (scales[model] or 1)))
@@ -5111,8 +5238,144 @@ return function(host, env, world, heartbeat, signal)
 		end
 		host.rigAttachments = rigAttachments
 	end
-	-- Both rigs are blocks the humanoid carries, without joints. An R6 rig has
-	-- Roblox's six parts and a HipHeight of 0, its legs giving its height.
+	-- Roblox's joints for the generated rigs, named and placed as Studio builds them.
+	-- An R6 rig has six Motor6Ds. An R15 rig has a joint at each pair of rig
+	-- attachments: with StarterPlayer.AvatarJointUpgrade enabled, which its Default
+	-- now means, a kinematic AnimationConstraint, a BallSocketConstraint with Roblox's
+	-- limits and friction for the default body, and NoCollisionConstraints between
+	-- nearby body parts; with it disabled, a Motor6D whose C0 and C1 are the
+	-- attachments' frames.
+	;(function()
+		local function cf(x, y, z, ...)
+			return CFrame.new(x, y, z, ...)
+		end
+		local SIDE, FRONT = { 0, 0, 1, 0, 1, 0, -1, 0, 0 }, { -1, 0, 0, 0, 0, 1, 0, 1, 0 }
+		local LEFT = { 0, 0, -1, 0, 1, 0, 1, 0, 0 }
+		local R6 = {
+			{ "RootJoint", "HumanoidRootPart", "Torso", cf(0, 0, 0, table.unpack(FRONT)), cf(0, 0, 0, table.unpack(FRONT)) },
+			{ "Right Shoulder", "Torso", "Right Arm", cf(1, 0.5, 0, table.unpack(SIDE)), cf(-0.5, 0.5, 0, table.unpack(SIDE)) },
+			{ "Left Shoulder", "Torso", "Left Arm", cf(-1, 0.5, 0, table.unpack(LEFT)), cf(0.5, 0.5, 0, table.unpack(LEFT)) },
+			{ "Right Hip", "Torso", "Right Leg", cf(1, -1, 0, table.unpack(SIDE)), cf(0.5, 1, 0, table.unpack(SIDE)) },
+			{ "Left Hip", "Torso", "Left Leg", cf(-1, -1, 0, table.unpack(LEFT)), cf(-0.5, 1, 0, table.unpack(LEFT)) },
+			{ "Neck", "Torso", "Head", cf(0, 1, 0, table.unpack(FRONT)), cf(0, -0.5, 0, table.unpack(FRONT)) },
+		}
+		-- Joint, Part0, Part1, the joint's place in the rig as built, and its ball
+		-- socket's UpperAngle, twist limits and MaxFrictionTorque.
+		local R15 = {
+			{ "Root", "HumanoidRootPart", "LowerTorso", V(0, -0.625, 0) },
+			{ "Waist", "LowerTorso", "UpperTorso", V(0, -0.225, 0), 20, -40, 20, 40.5195 },
+			{ "Neck", "UpperTorso", "Head", V(0, 1, 0), 45, -40, 40, 37.7048 },
+		}
+		for _, side in { "Left", "Right" } do
+			local x = if side == "Left" then -1 else 1
+			for _, j in {
+				{ "Shoulder", "UpperTorso", "UpperArm", V(x * 1.45, 0.8, 0), 110, -85, 85, 47.937 },
+				{ "Elbow", "UpperArm", "LowerArm", V(x * 1.45, 0.05, 0), 20, 5, 120, 55.8828 },
+				{ "Wrist", "LowerArm", "Hand", V(x * 1.45, -0.8, 0), 30, -10, 10, 16.1796 },
+				{ "Hip", "LowerTorso", "UpperLeg", V(x * 0.5, -1, 0), 40, -5, 80, 24.0252 },
+				{ "Knee", "UpperLeg", "LowerLeg", V(x * 0.5, -1.9, 0), 5, -120, -5, 67.2404 },
+				{ "Ankle", "LowerLeg", "Foot", V(x * 0.5, -2.7, 0), 10, -10, 10, 25.2531 },
+			} do
+				local p0 = if j[2] == "UpperTorso" or j[2] == "LowerTorso" then j[2] else side .. j[2]
+				table.insert(R15, { side .. j[1], p0, side .. j[3], j[4], j[5], j[6], j[7], j[8] })
+			end
+		end
+		-- The shoulder sockets turn on JointRotation attachments inside the rig ones.
+		local TURNS = {
+			LeftShoulder = { cf(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1), cf(0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, -1) },
+			RightShoulder = { CFrame.identity, cf(0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 1) },
+		}
+		-- Part1 and the parts kept from colliding with it, by the part holding each.
+		local APART = {
+			LeftUpperArm = { "LeftHand" },
+			RightUpperArm = { "RightHand" },
+			UpperTorso = {
+				"HumanoidRootPart",
+				"RightUpperLeg",
+				"LeftUpperLeg",
+				"LeftLowerLeg",
+				"RightLowerLeg",
+				"LeftLowerArm",
+				"RightLowerArm",
+			},
+			LeftUpperLeg = { "RightUpperLeg", "LeftFoot" },
+			LowerTorso = { "LeftUpperArm", "RightUpperArm", "LeftLowerLeg", "RightLowerLeg" },
+			RightUpperLeg = { "RightFoot" },
+			Head = { "HumanoidRootPart", "LeftUpperArm", "RightUpperArm" },
+		}
+		local function upgraded()
+			local data = world.Parent
+			local sp = data and data:FindService("StarterPlayer")
+			local ok, v = pcall(get, sp, "AvatarJointUpgrade")
+			return not (ok and v == Enum.RolloutState.Disabled)
+		end
+		host.avatarJointUpgrade = upgraded
+		local function attach(part, name, at)
+			local a = Instance.new("Attachment")
+			a.Name, a.Position, a.Parent = name, at, part
+			return a
+		end
+		function host.rigJoints(m, kind)
+			if kind == Enum.HumanoidRigType.R6 then
+				for _, j in R6 do
+					local motor = Instance.new("Motor6D")
+					motor.Name, motor.Part0, motor.Part1, motor.C0, motor.C1 = j[1], m[j[2]], m[j[3]], j[4], j[5]
+					motor.Parent = m[j[2]]
+				end
+				return
+			end
+			local modern = upgraded()
+			for _, j in R15 do
+				local p0, p1 = m[j[2]], m[j[3]]
+				local name = j[1] .. "RigAttachment"
+				local a0 = attach(p0, name, j[4] - p0.Position)
+				local a1 = attach(p1, name, j[4] - p1.Position)
+				if not modern then
+					local motor = Instance.new("Motor6D")
+					motor.Name, motor.Part0, motor.Part1, motor.C0, motor.C1 = j[1], p0, p1, a0.CFrame, a1.CFrame
+					motor.Parent = p1
+					continue
+				end
+				local ac = Instance.new("AnimationConstraint")
+				ac.Name, ac.IsKinematic, ac.MaxForce, ac.MaxTorque = j[1], true, 0, 3000
+				ac.Attachment0, ac.Attachment1, ac.Parent = a0, a1, p1
+				if j[5] then
+					local turns = TURNS[j[1]]
+					local b0, b1 = a0, a1
+					if turns then
+						b0, b1 = attach(a0, "JointRotation", zero), attach(a1, "JointRotation", zero)
+						b0.CFrame, b1.CFrame = turns[1], turns[2]
+					end
+					local ball = Instance.new("BallSocketConstraint")
+					ball.Name, ball.LimitsEnabled, ball.UpperAngle = j[1] .. "BallSocket", true, j[5]
+					ball.TwistLimitsEnabled, ball.TwistLowerAngle, ball.TwistUpperAngle = true, j[6], j[7]
+					ball.MaxFrictionTorque, ball.Radius = j[8], 0.15
+					ball.Attachment0, ball.Attachment1, ball.Parent = b0, b1, p1
+				end
+			end
+			if modern then
+				for holder, list in APART do
+					for _, other in list do
+						local c = Instance.new("NoCollisionConstraint")
+						c.Name, c.Part0, c.Part1, c.Parent = other .. "NoCollision", m[holder], m[other], m[holder]
+					end
+				end
+			end
+		end
+		-- Scaling a body moves its rig attachments, and Motor6Ds follow them.
+		function host.syncRigJoints(m)
+			for _, j in R15 do
+				local motor = m:FindFirstChild(j[3]) and m[j[3]]:FindFirstChild(j[1])
+				local a0 = motor and motor:IsA("Motor6D") and motor.Part0 and motor.Part0:FindFirstChild(j[1] .. "RigAttachment")
+				local a1 = a0 and motor.Part1 and motor.Part1:FindFirstChild(j[1] .. "RigAttachment")
+				if a1 then
+					motor.C0, motor.C1 = a0.CFrame, a1.CFrame
+				end
+			end
+		end
+	end)()
+	-- Both rigs are blocks the humanoid carries. An R6 rig has Roblox's six parts and
+	-- a HipHeight of 0, its legs giving its height.
 	local function makeAvatar(_, desc, kind)
 		if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.HumanoidRigType then
 			error(`Unable to cast {typeof(kind)} to HumanoidRigType`, 2)
@@ -5160,6 +5423,7 @@ return function(host, env, world, heartbeat, signal)
 				limb(side .. " Leg", V(1, 2, 1), V(x * 0.5, -2, 0), desc[side .. "LegColor"])
 			end
 			host.rigAttachments(m, kind)
+			host.rigJoints(m, kind)
 			register(h, root, body)
 			host.dress(h, desc, true)
 			return m
@@ -5179,6 +5443,7 @@ return function(host, env, world, heartbeat, signal)
 			limb(side .. "Foot", V(0.95, 0.3, 1.25), V(x * 0.5, -2.85, -0.12), leg)
 		end
 		host.rigAttachments(m, kind)
+		host.rigJoints(m, kind)
 		register(h, root, body)
 		host.dress(h, desc, true)
 		return m
@@ -6007,14 +6272,22 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return true
 		end
+		-- An attachment inside attachments or bones belongs to the part holding them.
+		function host.attachmentPart(a)
+			local p = a and a.Parent
+			while p and p:IsA("Attachment") do
+				p = p.Parent
+			end
+			return if p and isPart(p) then p else nil
+		end
 		local function attached(c)
 			local root = rootOf(c)
 			if not (c.Enabled and root) then
 				return false
 			end
 			local function on(a)
-				local p = a and a.Parent
-				return p ~= nil and isPart(p) and rootOf(p) == root
+				local p = host.attachmentPart(a)
+				return p ~= nil and rootOf(p) == root
 			end
 			return on(c.Attachment0) and (not needsSecond(c) or on(c.Attachment1))
 		end
@@ -6746,6 +7019,10 @@ return function(host, env, world, heartbeat, signal)
 			else Enum.HumanoidRigType.R15
 		local model = makeAvatar(nil, description, kind)
 		cacheDescription(model.Humanoid, description)
+		-- StarterPlayer gives a character's BreakJointsOnDeath under the joint upgrade.
+		if host.avatarJointUpgrade() then
+			model.Humanoid.BreakJointsOnDeath = game:GetService("StarterPlayer").CharacterBreakJointsOnDeath
+		end
 		model.Name = player.Name
 		if host.playing then
 			local folder = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
