@@ -2523,6 +2523,143 @@ return function(host, env, world, heartbeat, signal)
 		local size = p.Size - Vector3.one * 0.002
 		return overlap(ws, p.CFrame, size:Max(Vector3.zero), shape(p), params, p)
 	end)
+	-- Collision summaries: once a frame, after the step, each subscribed part gets
+	-- one summary per colliding part in the server's Workspace. There are no
+	-- substeps or contact patches: Point is between the closest points of the
+	-- pair, Normal leaves the subscribed part's surface there, and Area is the
+	-- face of the pair's bounding box overlap across Normal.
+	do
+		local subscribed, stepping = {}, nil
+		local function outward(p, point)
+			local q = p.CFrame:PointToObjectSpace(point)
+			if shape(p) == "Ball" then
+				return if q.Magnitude > 1e-6 then p.CFrame:VectorToWorldSpace(q.Unit) else p.CFrame.UpVector
+			end
+			local half, best, axis = p.Size / 2, -math.huge, Vector3.xAxis
+			for _, a in { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis } do
+				local extent = a:Dot(half)
+				local ratio = if extent > 0 then math.abs(a:Dot(q)) / extent else 0
+				if ratio > best then
+					best, axis = ratio, a * (if a:Dot(q) < 0 then -1 else 1)
+				end
+			end
+			return p.CFrame:VectorToWorldSpace(axis)
+		end
+		local function box(cf, size)
+			local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
+			for _, x in { -1, 1 } do
+				for _, y in { -1, 1 } do
+					for _, z in { -1, 1 } do
+						local c = cf * (size / 2 * Vector3.new(x, y, z))
+						lo, hi = lo:Min(c), hi:Max(c)
+					end
+				end
+			end
+			return lo, hi
+		end
+		local function summaries(p)
+			local out = {}
+			if not (p.Parent and p:IsDescendantOf(world) and p.CanCollide) then
+				return out
+			end
+			local _, own = assembly(p)
+			local mine = {}
+			for _, o in own do
+				mine[o] = true
+			end
+			for _, id in host.overlap(p.CFrame, p.Size + Vector3.one * 0.01, shape(p)) do
+				local terrain = terrainParts[id] ~= nil
+				local other = if terrain then world:FindFirstChildOfClass("Terrain") else parts[id]
+				if
+					other
+					and other ~= p
+					and not mine[other]
+					and (terrain or other.CanCollide)
+					and not (p.Anchored and (terrain or other.Anchored))
+					and host.collidable(p.CollisionGroup, if terrain then "Default" else other.CollisionGroup)
+				then
+					local cf, size, kind = other.CFrame, other.Size, shape(other)
+					if terrain then
+						local t = terrainShapes[id]
+						cf, size, kind = t.cf, t.size, t.kind
+					end
+					local a = host.closestPoint(cf, size, kind, p.Position)
+					local b = host.closestPoint(p.CFrame, p.Size, shape(p), a)
+					local point = (a + b) / 2
+					local normal = outward(p, point)
+					local lo0, hi0 = box(p.CFrame, p.Size)
+					local lo1, hi1 = box(cf, size)
+					local extent = (hi0:Min(hi1) - lo0:Max(lo1)):Max(Vector3.zero)
+					local n = Vector3.new(math.abs(normal.X), math.abs(normal.Y), math.abs(normal.Z))
+					local area = if n.X >= n.Y and n.X >= n.Z
+						then extent.Y * extent.Z
+						elseif n.Y >= n.Z then extent.X * extent.Z
+						else extent.X * extent.Y
+					local velocity = if terrain then Vector3.zero else other.AssemblyLinearVelocity
+					table.insert(out, {
+						Time = env.time(),
+						Part0 = p,
+						Part1 = other,
+						Point = point,
+						Normal = normal,
+						RelativeVelocity = velocity - p.AssemblyLinearVelocity,
+						Area = if area < 1e-6 then 0 else area,
+					})
+				end
+			end
+			return out
+		end
+		local function step()
+			flush()
+			for p, list in subscribed do
+				if removed[p] then
+					for _, c in list do
+						c.Connected = false
+					end
+					subscribed[p] = nil
+					continue
+				end
+				local found
+				for _, c in table.clone(list) do
+					if c.Connected then
+						found = found or summaries(p)
+						if #found > 0 then
+							env.task.spawn(c.callback, found)
+						end
+					end
+				end
+			end
+			if not next(subscribed) then
+				stepping:Disconnect()
+				stepping = nil
+			end
+		end
+		method("BasePart", "BindToCollisionSummaries", function(p, callback)
+			if type(callback) ~= "function" then
+				error("BindToCollisionSummaries expects a callback", 2)
+			elseif not p:FindFirstAncestorOfClass("Workspace") then
+				error("BindToCollisionSummaries requires a part in the Workspace", 2)
+			end
+			local list = subscribed[p] or {}
+			subscribed[p] = list
+			local c = { Connected = true, callback = callback }
+			function c:Disconnect()
+				self.Connected = false
+				local at = table.find(list, self)
+				if at then
+					table.remove(list, at)
+				end
+				if #list == 0 and subscribed[p] == list then
+					subscribed[p] = nil
+				end
+			end
+			table.insert(list, c)
+			if not stepping then
+				stepping = heartbeat:Connect(step)
+			end
+			return c
+		end)
+	end
 	for _, name in
 		{ "Died", "Running", "FreeFalling", "Jumping", "MoveToFinished", "StateChanged", "StateEnabledChanged", "Strafing" }
 	do

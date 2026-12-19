@@ -1445,3 +1445,43 @@ fn solid_modeling_returns_operations_with_the_combined_bounds() {
 "#,
     )
 }
+
+#[test]
+fn collision_summaries_report_each_frames_contacts() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(20,1,20) floor.Parent=workspace
+ local box=Instance.new("Part") box.Size=V(2,2,2) box.Position=V(0,1.5,0) box.Parent=workspace
+ local ghost=Instance.new("Part") ghost.CanCollide=false ghost.Size=V(2,2,2) ghost.Position=V(0,1.5,1) ghost.Parent=workspace
+ local calls,last=0,nil
+ local c=box:BindToCollisionSummaries(function(list) calls+=1 last=list end)
+ task.wait(0.1)
+ assert(calls==6 and #last==1,calls)
+ local s=last[1]
+ assert(s.Part0==box and s.Part1==floor and s.Point==V(0,0.5,0) and s.Normal==V(0,-1,0))
+ assert(s.Area==4 and s.RelativeVelocity==Vector3.zero and s.Time>0)
+ -- The other part's subscription sees itself as Part0, with the normal flipped.
+ local seen
+ local d=floor:BindToCollisionSummaries(function(list) seen=list[1] end)
+ task.wait()
+ assert(seen.Part0==floor and seen.Part1==box and seen.Normal==V(0,1,0))
+ d:Disconnect()
+ c:Disconnect()
+ assert(not c.Connected)
+ local before=calls
+ task.wait(0.1)
+ assert(calls==before)
+ -- A part touching nothing gets no calls; a destroyed part ends its subscriptions.
+ box.Position=V(0,10,0)
+ local e=box:BindToCollisionSummaries(function() calls+=1 end)
+ task.wait(0.1)
+ assert(calls==before)
+ box:Destroy()
+ task.wait()
+ assert(not e.Connected)
+ assert(not pcall(floor.BindToCollisionSummaries,floor))
+ assert(not pcall(Instance.new("Part").BindToCollisionSummaries,Instance.new("Part"),print))
+"#,
+    )
+}
