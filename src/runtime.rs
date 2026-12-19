@@ -310,6 +310,54 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             InstanceRegistry::insert_property_setter(lua, &class, &key, f).map_err(Error::external)
         })?,
     )?;
+    // The properties a class saves with a default and scripts may write, its
+    // superclasses' included, so a client can start with a service's state.
+    host.set(
+        "writableProperties",
+        lua.create_function(|_, class: String| {
+            let db = lune_roblox::reflection::Database::new();
+            let mut names = Vec::new();
+            let mut found = db.get_class(&class);
+            while let Some(c) = found {
+                let defaults = c.get_defaults();
+                for (name, property) in c.get_properties() {
+                    if defaults.contains_key(&name)
+                        && property.get_scriptability_str() == "ReadWrite"
+                    {
+                        names.push(name);
+                    }
+                }
+                found = c.get_superclass().and_then(|s| db.get_class(s));
+            }
+            names.sort();
+            Ok(names)
+        })?,
+    )?;
+    // The properties of a class and its superclasses that hold an instance, other
+    // than Parent, so a client's copies can point at its own instances.
+    host.set(
+        "refProperties",
+        lua.create_function(|_, class: String| {
+            let db = rbx_reflection_database::get().map_err(Error::external)?;
+            let mut names = Vec::new();
+            let mut found = db.classes.get(class.as_str());
+            while let Some(c) = found {
+                for (name, property) in &c.properties {
+                    if *name != "Parent"
+                        && matches!(
+                            property.data_type,
+                            rbx_reflection::DataType::Value(rbx_types::VariantType::Ref)
+                        )
+                    {
+                        names.push(name.to_string());
+                    }
+                }
+                found = c.superclass.and_then(|s| db.classes.get(s));
+            }
+            names.sort();
+            Ok(names)
+        })?,
+    )?;
     // Whether the instance model lists a property for a class or its superclasses,
     // or for any class when no class is given.
     host.set(
