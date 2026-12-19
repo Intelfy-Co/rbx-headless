@@ -1627,6 +1627,56 @@ return function(host, env, heartbeat, signal)
 		return friendships[p][id]
 	end
 	method("Player", "IsFriendsWithAsync", isFriendsWith)
+	-- UserService: info for the known users among the IDs, as {Id, Username,
+	-- DisplayName, HasVerifiedBadge}, leaving out unknown and invalid IDs. Roblox
+	-- limits results to 250 a minute; past that the request fails with HTTP 429.
+	do
+		local served = {}
+		method("UserService", "GetUserInfosByUserIdsAsync", function(_, ids)
+			if type(ids) ~= "table" then
+				error(`Unable to cast {typeof(ids)} to Array`, 2)
+			end
+			lookup("GetUserInfosByUserIdsAsync", table.clone(ids))
+			local now = env.time()
+			while served[1] and served[1] <= now - 60 do
+				table.remove(served, 1)
+			end
+			local out = {}
+			for _, value in ids do
+				local id = tonumber(host.userIdOf(value))
+				local info = id and id > 0 and user(id)
+				if info then
+					local p = players:GetPlayerByUserId(id)
+					local fixture = (headless.users or {})[id] or {}
+					table.insert(out, {
+						Id = id,
+						Username = info.Name,
+						DisplayName = info.DisplayName,
+						HasVerifiedBadge = if p then p.HasVerifiedBadge else fixture.HasVerifiedBadge == true,
+					})
+				end
+			end
+			if #served + #out > 250 then
+				error("HTTP 429 (Too Many Requests)", 2)
+			end
+			for _ in out do
+				table.insert(served, now)
+			end
+			return out
+		end)
+		-- A global user ID's User in this experience, as Player.User gives it.
+		method("UserService", "GetUserFromGlobalUserIdAsync", function(service, value)
+			if service:FindFirstAncestorOfClass("DataModel") ~= game then
+				error("GetUserFromGlobalUserIdAsync can only be called from the server", 2)
+			end
+			local id = userId(value, 1)
+			lookup("GetUserFromGlobalUserIdAsync", id)
+			if id <= 0 or id ~= math.floor(id) then
+				error(`GetUserFromGlobalUserIdAsync: {id} is not a valid user ID`, 2)
+			end
+			return host.userOf(id)
+		end)
+	end
 	method("Player", "IsFriendsWith", isFriendsWith)
 	-- Presence: friends in this server are online here; other friends are online
 	-- when headless.presence[userId] describes where, with any of LastLocation,
