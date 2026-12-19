@@ -7470,6 +7470,44 @@ fn characters_load_with_avatars_descriptions_and_avatar_rules() {
 }
 
 #[test]
+fn humanoid_description_body_parts_and_colors_apply_to_the_rig() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        -- Body part IDs start at 0 and body colors black, as in Roblox.
+        local desc = Instance.new("HumanoidDescription")
+        for _, part in { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg" } do
+            assert(desc[part] == 0 and desc[part .. "Color"] == Color3.new(0, 0, 0), part)
+        end
+        desc.Head, desc.Torso, desc.RightLegColor = 86498048, 27112025, Color3.fromRGB(10, 20, 30)
+        assert(desc.Head == 86498048 and desc.RightLegColor == Color3.fromRGB(10, 20, 30))
+        assert(not pcall(function() desc.LeftArm = "arm" end) and not pcall(function() desc.TorsoColor = 1 end))
+        local copy = desc:Clone()
+        assert(copy.Torso == 27112025 and copy.RightLegColor == Color3.fromRGB(10, 20, 30))
+        -- Applying sets every limb's color; the body part IDs stay in the applied copy.
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local character = p.Character
+        character.Humanoid:ApplyDescriptionAsync(desc)
+        assert(character.RightFoot.Color == Color3.fromRGB(10, 20, 30) and character.Head.Color == Color3.new(0, 0, 0))
+        local applied = character.Humanoid:GetAppliedDescription()
+        assert(applied.Head == 86498048 and applied.Torso == 27112025 and applied.LeftLeg == 0)
+        -- Avatars from fixtures keep their body parts and default to medium stone grey.
+        headless.avatars = { [9] = { LeftArm = 123, TorsoColor = Color3.new(1, 0, 0) } }
+        local avatar = game.Players:GetHumanoidDescriptionFromUserIdAsync(9)
+        assert(avatar.LeftArm == 123 and avatar.TorsoColor == Color3.new(1, 0, 0) and avatar.HeadColor == Color3.fromRGB(163, 162, 165))
+        assert(game.Players:GetHumanoidDescriptionFromUserIdAsync(10).LeftLegColor == Color3.fromRGB(163, 162, 165))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
     run(
         &[
