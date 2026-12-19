@@ -1832,6 +1832,119 @@ return function(host, env, heartbeat, signal)
 			return s and s.showing
 		end
 	end
+	-- Notifications, kept per GuiService. A notification shows at the next resumption
+	-- point, running OnDisplay, and stays until DismissNotification or a button press,
+	-- which run OnActivated and then OnDismiss. headless.notifications(player) lists
+	-- the ones showing on a client and headless.pressNotification(player, id, button)
+	-- presses a button by its index or text.
+	do
+		local showing = {}
+		local function list(gs)
+			showing[gs] = showing[gs] or {}
+			return showing[gs]
+		end
+		local function callback(info, key)
+			local fn = info[key]
+			if fn ~= nil and type(fn) ~= "function" then
+				error(`{key} must be a function`, 4)
+			end
+			local event = signal()
+			if fn then
+				event:Connect(fn)
+			end
+			return event
+		end
+		local function dismiss(gs, id)
+			local active = list(gs)
+			for i, n in active do
+				if n.id == id then
+					table.remove(active, i)
+					n.dismiss:fire()
+					return true
+				end
+			end
+			return false
+		end
+		method("GuiService", "SendNotification", function(gs, info)
+			if type(info) ~= "table" then
+				error(`Unable to cast {typeof(info)} to Dictionary`, 2)
+			end
+			for _, key in { "Title", "Text", "Icon" } do
+				if info[key] ~= nil and type(info[key]) ~= "string" then
+					error(`{key} must be a string`, 2)
+				end
+			end
+			local buttons = {}
+			if info.Buttons ~= nil and type(info.Buttons) ~= "table" then
+				error("Buttons must be an array of button tables", 2)
+			end
+			for i, b in info.Buttons or {} do
+				if type(b) ~= "table" or type(b.Text) ~= "string" then
+					error(`Button {i} needs a Text string`, 2)
+				end
+				local kind = b.ButtonType
+				if kind ~= nil and not (typeof(kind) == "EnumItem" and kind.EnumType == Enum.NotificationButtonType) then
+					error(`Button {i} ButtonType must be a NotificationButtonType`, 2)
+				end
+				table.insert(buttons, {
+					Text = b.Text,
+					ButtonType = kind or Enum.NotificationButtonType.Primary,
+					activated = callback(b, "OnActivated"),
+				})
+			end
+			local n = {
+				id = game:GetService("HttpService"):GenerateGUID(false),
+				Title = info.Title or "",
+				Text = info.Text or "",
+				Icon = info.Icon or "",
+				buttons = buttons,
+				display = callback(info, "OnDisplay"),
+				dismiss = callback(info, "OnDismiss"),
+			}
+			table.insert(list(gs), n)
+			env.task.defer(function()
+				if table.find(list(gs), n) then
+					n.display:fire()
+				end
+			end)
+			return n.id
+		end)
+		method("GuiService", "DismissNotification", function(gs, id)
+			if type(id) ~= "string" then
+				error(`Unable to cast {typeof(id)} to string`, 2)
+			end
+			return dismiss(gs, id)
+		end)
+		function headless.notifications(player)
+			local out = {}
+			for _, n in list(headless.clientGame(player):GetService("GuiService")) do
+				local texts = {}
+				for _, b in n.buttons do
+					table.insert(texts, b.Text)
+				end
+				table.insert(out, { id = n.id, Title = n.Title, Text = n.Text, Icon = n.Icon, Buttons = texts })
+			end
+			return out
+		end
+		function headless.pressNotification(player, id, button)
+			local gs = headless.clientGame(player):GetService("GuiService")
+			for _, n in list(gs) do
+				if n.id == id then
+					for i, b in n.buttons do
+						if i == button or b.Text == button then
+							host.onClient(player, function()
+								b.activated:fire()
+								dismiss(gs, id)
+							end)
+							return
+						end
+					end
+					error(`Notification has no button {button}`, 2)
+				end
+			end
+			error(`No notification {id} is showing`, 2)
+		end
+	end
 	-- The top bar's transparency, kept per client PlayerGui. Roblox raises an error
 	-- for GetTopbarTransparency on the server; SetTopbarTransparency does the same here.
 	do
