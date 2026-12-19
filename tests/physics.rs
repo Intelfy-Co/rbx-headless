@@ -58,6 +58,25 @@ fn casts_and_lifecycle() {
     );
 }
 #[test]
+fn rays_that_start_inside_a_part_miss_it() {
+    test(
+        r#"
+ local V=Vector3.new
+ local box=Instance.new("Part") box.Anchored=true box.Size=V(10,10,10) box.Parent=workspace
+ local wall=Instance.new("Part") wall.Anchored=true wall.Size=V(10,10,1) wall.Position=V(0,0,20) wall.Parent=workspace
+ -- From inside the box the ray passes out of it and hits the wall beyond.
+ local hit=workspace:Raycast(Vector3.zero,V(0,0,30))
+ assert(hit.Instance==wall and math.abs(hit.Distance-19.5)<.001, hit.Distance)
+ local only=RaycastParams.new() only.FilterType=Enum.RaycastFilterType.Include only.FilterDescendantsInstances={box}
+ assert(not workspace:Raycast(Vector3.zero,V(0,0,30),only))
+ assert(not workspace:Raycast(V(0,0,5),V(0,0,-30),only))
+ -- From outside it hits the near face.
+ hit=workspace:Raycast(V(0,0,-20),V(0,0,30),only)
+ assert(hit.Instance==box and math.abs(hit.Position.Z+5)<.001 and hit.Normal.Z<-.99)
+ "#,
+    );
+}
+#[test]
 fn navigation_and_blocked_routes() {
     test(include_str!("../examples/navigation.test.luau"));
     test(
