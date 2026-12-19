@@ -6912,6 +6912,94 @@ return function(host, env, heartbeat, signal)
 	method("Camera", "GetRenderCFrame", function(cam)
 		return cam.CFrame * CFrame.Angles(0, 0, rolls[cam] or 0)
 	end)
+	-- The diagonal and longest-axis fields of view follow from the vertical FieldOfView
+	-- and the fullscreen area, headless.viewport. Setting either sets FieldOfView, which
+	-- stays within 1 to 120 degrees. NearPlaneZ is -0.5, Roblox's desktop value. When the
+	-- viewport changes, a current camera whose FieldOfViewMode a script set to Diagonal or
+	-- MaxAxis keeps that angle on the next frame and its FieldOfView changes instead.
+	do
+		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
+		local function screen()
+			return headless.viewport or Vector2.new(1280, 720)
+		end
+		-- The ratio of an axis's half-extent to the vertical one, for each mode.
+		local function ratio(mode, view)
+			if mode == Enum.FieldOfViewMode.Diagonal then
+				return view.Magnitude / view.Y
+			elseif mode == Enum.FieldOfViewMode.MaxAxis then
+				return math.max(view.X, view.Y) / view.Y
+			end
+			return 1
+		end
+		local function widen(fov, r)
+			return math.deg(2 * math.atan(math.tan(math.rad(fov) / 2) * r))
+		end
+		local function vertical(angle, r)
+			return math.clamp(widen(angle, 1 / r), 1, 120)
+		end
+		local function angle(mode)
+			return {
+				function(cam)
+					return widen(cam.FieldOfView, ratio(mode, screen()))
+				end,
+				function(cam, v)
+					expect(if mode == Enum.FieldOfViewMode.Diagonal then "DiagonalFieldOfView" else "MaxAxisFieldOfView", "number", v)
+					cam.FieldOfView = vertical(v, ratio(mode, screen()))
+					return true
+				end,
+			}
+		end
+		derive("Camera", {
+			DiagonalFieldOfView = angle(Enum.FieldOfViewMode.Diagonal),
+			MaxAxisFieldOfView = angle(Enum.FieldOfViewMode.MaxAxis),
+			NearPlaneZ = {
+				function()
+					return -0.5
+				end,
+			},
+			FieldOfView = {
+				host.derivedProps.stored("FieldOfView", 70),
+				function(cam, v)
+					expect("FieldOfView", "number", v)
+					if v < 1 or v > 120 then
+						cam.FieldOfView = math.clamp(v, 1, 120)
+						return true
+					end
+					return nil
+				end,
+			},
+		})
+		local kept, watcher = {}, nil
+		local function watch()
+			for cam, view in kept do
+				local mode = cam.FieldOfViewMode
+				if mode == Enum.FieldOfViewMode.Vertical then
+					kept[cam] = nil
+				else
+					local now, ws = screen(), cam.Parent
+					if now ~= view and ws and ws:IsA("Workspace") and ws.CurrentCamera == cam then
+						cam.FieldOfView = vertical(widen(cam.FieldOfView, ratio(mode, view)), ratio(mode, now))
+						kept[cam] = now
+					end
+				end
+			end
+			-- An idle clock keeps jumping between waits.
+			if next(kept) == nil and watcher then
+				watcher:Disconnect()
+				watcher = nil
+			end
+		end
+		local afterMode = host.afterWrite.FieldOfViewMode
+		host.afterWrite.FieldOfViewMode = function(o, v, ...)
+			if afterMode then
+				afterMode(o, v, ...)
+			end
+			if o.ClassName == "Camera" and v ~= Enum.FieldOfViewMode.Vertical then
+				kept[o] = kept[o] or screen()
+				watcher = watcher or heartbeat:Connect(watch)
+			end
+		end
+	end
 	-- Every part a ray from the camera to each point passes through, up to any
 	-- terrain that hides the point; ignored instances and their descendants are skipped.
 	method("Camera", "GetPartsObscuringTarget", function(cam, points, ignore)

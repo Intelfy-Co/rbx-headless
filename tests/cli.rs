@@ -6673,6 +6673,63 @@ fn sounds_load_when_their_length_is_known() {
 }
 
 #[test]
+fn camera_fields_of_view_follow_the_viewport() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local function near(a, b)
+            return math.abs(a - b) < 1e-3
+        end
+        local cam = workspace.CurrentCamera
+        -- At 1280 x 720 a 70 degree vertical view spans 110 degrees diagonally.
+        assert(cam.FieldOfView == 70 and near(cam.DiagonalFieldOfView, 110.0032) and near(cam.MaxAxisFieldOfView, 102.4479))
+        assert(cam.NearPlaneZ == -0.5)
+        local ok, err = pcall(function() cam.NearPlaneZ = -1 end)
+        assert(not ok and err:find("Property is read only"), err)
+        -- Setting either angle sets FieldOfView, which stays within 1 to 120 degrees.
+        cam.DiagonalFieldOfView = 90
+        assert(near(cam.FieldOfView, 52.2338) and near(cam.DiagonalFieldOfView, 90))
+        cam.MaxAxisFieldOfView = 90
+        assert(near(cam.FieldOfView, 58.7155))
+        local changes = 0
+        cam:GetPropertyChangedSignal("FieldOfView"):Connect(function() changes += 1 end)
+        cam.FieldOfView = 200
+        assert(cam.FieldOfView == 120 and changes == 1)
+        cam.DiagonalFieldOfView = 1
+        assert(cam.FieldOfView == 1)
+        assert(not pcall(function() cam.DiagonalFieldOfView = "wide" end))
+        -- In portrait the longest axis is the vertical one.
+        headless.viewport = Vector2.new(720, 1280)
+        cam.FieldOfView = 70
+        assert(near(cam.MaxAxisFieldOfView, 70))
+        -- A Diagonal camera keeps its diagonal view when the viewport turns.
+        headless.viewport = Vector2.new(1280, 720)
+        cam.FieldOfViewMode = Enum.FieldOfViewMode.Diagonal
+        local diagonal = cam.DiagonalFieldOfView
+        headless.viewport = Vector2.new(720, 1280)
+        task.wait()
+        assert(near(cam.DiagonalFieldOfView, diagonal) and near(cam.FieldOfView, 102.4479), cam.FieldOfView)
+        -- A Vertical camera keeps its vertical view.
+        cam.FieldOfViewMode = Enum.FieldOfViewMode.Vertical
+        headless.viewport = Vector2.new(1280, 720)
+        task.wait()
+        assert(near(cam.FieldOfView, 102.4479))
+        assert(headless.client(game.Players.Player1, [[
+            local c = workspace.CurrentCamera
+            c.MaxAxisFieldOfView = 100
+            return math.abs(c.FieldOfView - 67.6727) < 1e-3 and c.NearPlaneZ == -0.5
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn smooth_damp_and_camera_framing_match_roblox() {
     run(
         &[
