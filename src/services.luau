@@ -2081,12 +2081,18 @@ return function(host, env, heartbeat, signal)
 	-- Server details come from headless.server: PrivateServerOwnerId (0 by default),
 	-- and, on the server only, ServerRegion ("", as in Studio) and MatchmakingType
 	-- (Default). Clients see an empty region and the Default matchmaking type, as in
-	-- Roblox. Genre is left unreadable: Roblox documents it as broken.
+	-- Roblox. Genre is left unreadable: Roblox documents it as broken. RunService
+	-- always points at the DataModel's RunService.
 	do
 		local function server(dm)
 			return if dm == game then headless.server or {} else {}
 		end
 		host.derivedProps.derive("DataModel", {
+			RunService = {
+				function(dm)
+					return dm:GetService("RunService")
+				end,
+			},
 			PrivateServerOwnerId = {
 				function()
 					return (headless.server or {}).PrivateServerOwnerId or 0
