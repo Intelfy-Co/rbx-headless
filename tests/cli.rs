@@ -6117,8 +6117,9 @@ fn play_impulses_mass_and_touching_parts() {
         a:ApplyImpulse(Vector3.new(100, 0, 0))
         assert(a:IsGrounded() and a.AssemblyLinearVelocity == Vector3.zero and a:GetRootPart() == a)
 
+        -- A loose part high up falls freely; gravity changes only its vertical velocity.
         local loose = Instance.new("Part")
-        loose.Size, loose.Name, loose.Parent = Vector3.new(2, 1, 4), "Loose", workspace
+        loose.Size, loose.Name, loose.Position, loose.Parent = Vector3.new(2, 1, 4), "Loose", Vector3.new(0, 300, 0), workspace
         local m = loose:GetMass()
         loose:ApplyImpulse(Vector3.new(0, 0, m))
         assert((loose.AssemblyLinearVelocity - Vector3.zAxis).Magnitude < 1e-4)
@@ -6136,7 +6137,8 @@ fn play_impulses_mass_and_touching_parts() {
             local root = game.Players.LocalPlayer.Character.HumanoidRootPart
             root:ApplyImpulse(Vector3.new(0, root:GetMass() * 40, 0))
         ]])
-        assert((loose.AssemblyLinearVelocity - Vector3.zAxis * 2).Magnitude < 1e-4)
+        assert((loose.AssemblyLinearVelocity * Vector3.new(1, 0, 1) - Vector3.zAxis * 2).Magnitude < 1e-3, tostring(loose.AssemblyLinearVelocity))
+        assert(loose.AssemblyLinearVelocity.Y < -10, "the loose part falls")
         assert(root.AssemblyLinearVelocity.Y > y + 1, tostring(root.AssemblyLinearVelocity))
     "#,
         ],

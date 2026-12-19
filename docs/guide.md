@@ -175,3 +175,4 @@ See [optional scene capture](capture.md) for replay recording and offscreen vide
 | A script never runs | Start it with `headless.start` or `headless.startClient`. Loading a place alone runs no game scripts. |
 | A client cannot see a remote | Create it before connecting clients, or call `headless.sync()` after parenting it. |
 | A test stalls | Check for an event with no sender or an unbounded foreground task. Repeat the failed file with its reported `--seed`. |
+| A part a test created moved or vanished | Unanchored parts fall, as in Roblox, and leave the Workspace below `FallenPartsDestroyHeight`. Anchor parts that should stay put, or weld them to an anchored part. |
