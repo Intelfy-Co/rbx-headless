@@ -92,7 +92,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 53. [x] **Reflection data.** (#27) Update the instance model's reflection database from Roblox version 741 to 751, which adds members such as `TextChatCommand.MatchMode` and `DeliverMessage` and `TeleportOptions.ForcePublicServer`, and renames the `DomainType` items. Commands then match by MatchMode, and the simulator's own stand-ins for those properties go.
 54. [x] **User values.** (#27) The User datatype from `Player.User`, with `ToString` and `fromString`, accepted wherever a user ID is, and then `Player:GetFriendsInUniverseAsync`, which returns them. New code identifies users this way.
 55. [x] **Receipt handlers.** (#27) `MarketplaceService:BindReceiptHandler` for developer product and Robux transfer receipts, with its filter, alongside ProcessReceipt, and `PromptRobuxTransferAsync`. Monetized games register them at startup.
-56. [x] **Server authority bindings.** `RunService:BindToSimulation` and `BindToAnimation` at their StepFrequency on the virtual clock, their Parallel forms for Actors, and `IsResimulating`, `GetPredictionStatus`, `SetPredictionMode` and `Rollback` for clients that never mispredict. New games step their controllers from them.
+56. [x] **Server authority bindings.** (#30) `RunService:BindToSimulation` and `BindToAnimation` at their StepFrequency on the virtual clock, their Parallel forms for Actors, and `IsResimulating`, `GetPredictionStatus`, `SetPredictionMode` and `Rollback` for clients that never mispredict. New games step their controllers from them.
 57. [x] **Pathfinding by service.** (#27) `PathfindingService:FindPathAsync`, which older NPC code calls in its main loop.
 58. [x] **Prompt holds and indicators.** (#28) ProximityPrompt `InputHoldBegin`, `InputHoldEnd`, `IndicatorShown` and `IndicatorHidden`, and ProximityPromptService `PromptTriggerEnded`, `IndicatorShown` and `IndicatorHidden`, from `headless.prompt` and the player's distance.
 59. [x] **Character loading with descriptions.** (#28) `Player:LoadCharacterWithHumanoidDescriptionAsync`, `LoadCharacterWithAvatarRulesAsync`, `ClearCharacterAppearance` and `ClearCachedAvatarAppearance`, `Humanoid:ApplyAvatarRulesAsync`, and `Players:CreateHumanoidModelFromUserIdAsync`, `GetCharacterAppearanceInfoAsync` and `GetHumanoidDescriptionFromOutfitIdAsync`, from fixtures. Spawn code calls them.
@@ -114,15 +114,15 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 75. [x] **Torque conversions and ownership mode.** (#29) BasePart `AngularAccelerationToTorque`, `TorqueToAngularAcceleration` and `GetNetworkOwnershipAuto`. Vehicle and spinning-part controllers call them every step.
 76. [x] **Sound listener and mixer clock.** (#29) SoundService `SetListener`, `GetListener` and `GetMixerTime`.
 77. [x] **Verified players and profiles.** (#29) `Player:IsVerified` and `Players:GetProfileConfigurationFromUserIdAsync`, from fixtures. Trading and ranked modes gate on verification when a player joins.
-78. [x] **GUI insets.** The top bar and device safe areas: `GuiService:GetInsetArea` and `GetGuiInset`, ScreenGui `ScreenInsets` and `IgnoreGuiInset` in the estimated layout, and `TopbarInset`. HUD code places itself below the top bar at startup.
-79. [x] **Notifications.** GuiService `SendNotification` and `DismissNotification`, with their button, display and dismiss callbacks, and a test helper to press a button.
-80. [x] **Surface joints.** Workspace `JoinToOutsiders` and `UnjoinFromOutsiders`, welding parts to touching outsiders. Building games call them when a player places a part.
-81. [x] **Terrain cell helpers.** Terrain `WorldToCellPreferEmpty`, `WorldToCellPreferSolid`, `CountCells`, `CopyRegion` and `PasteRegion`.
-82. [x] **Voxel channels and material slots.** Terrain `ReadVoxelChannels`, `WriteVoxelChannels`, `GetMaterialSlot`, `SetMaterialSlot` and `ResetMaterialSlot`.
-83. [x] **Translated filtering and table entries.** `TextService:FilterAndTranslateStringAsync`, and LocalizationService `GetTableEntries` and `GetCorescriptLocalizations`, from fixtures.
-84. [x] **Roblox subscription prompts.** MarketplaceService `PromptRobloxSubscriptionPurchase`, `PromptRobloxSubscriptionPurchaseFinished` and `PromptCancelSubscription`, with outcomes a test controls.
-85. [x] **Arriving teleport GUIs and experience details.** TeleportService `GetArrivingTeleportGui` and `PromptExperienceDetailsAsync`, from the teleport fixture.
-86. [x] **Property defaults.** `Instance:IsPropertyModified` and `ResetPropertyToDefault`, from the instance model's defaults.
+78. [x] **GUI insets.** (#30) The top bar and device safe areas: `GuiService:GetInsetArea` and `GetGuiInset`, ScreenGui `ScreenInsets` and `IgnoreGuiInset` in the estimated layout, and `TopbarInset`. HUD code places itself below the top bar at startup.
+79. [x] **Notifications.** (#30) GuiService `SendNotification` and `DismissNotification`, with their button, display and dismiss callbacks, and a test helper to press a button.
+80. [x] **Surface joints.** (#30) Workspace `JoinToOutsiders` and `UnjoinFromOutsiders`, welding parts to touching outsiders. Building games call them when a player places a part.
+81. [x] **Terrain cell helpers.** (#30) Terrain `WorldToCellPreferEmpty`, `WorldToCellPreferSolid`, `CountCells`, `CopyRegion` and `PasteRegion`.
+82. [x] **Voxel channels and material slots.** (#30) Terrain `ReadVoxelChannels`, `WriteVoxelChannels`, `GetMaterialSlot`, `SetMaterialSlot` and `ResetMaterialSlot`.
+83. [x] **Translated filtering and table entries.** (#30) `TextService:FilterAndTranslateStringAsync`, and LocalizationService `GetTableEntries` and `GetCorescriptLocalizations`, from fixtures.
+84. [x] **Roblox subscription prompts.** (#30) MarketplaceService `PromptRobloxSubscriptionPurchase`, `PromptRobloxSubscriptionPurchaseFinished` and `PromptCancelSubscription`, with outcomes a test controls.
+85. [x] **Arriving teleport GUIs and experience details.** (#30) TeleportService `GetArrivingTeleportGui` and `PromptExperienceDetailsAsync`, from the teleport fixture.
+86. [x] **Property defaults.** (#30) `Instance:IsPropertyModified` and `ResetPropertyToDefault`, from the instance model's defaults.
 
 ## Keeping it current
 
