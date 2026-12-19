@@ -4220,6 +4220,9 @@ return function(host, env, world, heartbeat, signal)
 			h.Health = 0
 		end
 		host.seats.touch(h, r, scale)
+		if host.touchTools then
+			host.touchTools(h, root, scale)
+		end
 	end
 	local driver
 	local humans = {}
@@ -8183,6 +8186,93 @@ return function(host, env, world, heartbeat, signal)
 				end)
 				check(d)
 			end
+		end
+		for _, d in world:GetDescendants() do
+			added(d)
+		end
+		world.DescendantAdded:Connect(added)
+	end)()
+	-- A Tool lying in the Workspace is picked up when a living player character
+	-- touches its Handle, as Roblox's tools guide documents: the character equips
+	-- it, or, when it already holds a tool, the new one goes to its Backpack. Roblox
+	-- does not document the second case. A limb's touch counts, and so does the
+	-- capsule the character collides by, which pushes loose handles away before a
+	-- limb reaches them. Only loose tools track touches.
+	;(function()
+		local seen, watched, handles = {}, {}, {}
+		local function loose(tool)
+			local parent = tool.Parent
+			return tool:IsDescendantOf(world) and not (parent:IsA("Model") and parent:FindFirstChildOfClass("Humanoid"))
+		end
+		local function pickUp(tool, part)
+			local model = part.Parent
+			local h = model and model:FindFirstChildOfClass("Humanoid")
+			local player = h and game:GetService("Players"):GetPlayerFromCharacter(model)
+			if not player or h.Health <= 0 or not loose(tool) then
+				return
+			end
+			if not model:FindFirstChildOfClass("Tool") then
+				tool.Parent = model
+				return
+			end
+			-- Outside Play a player may have no Backpack yet, as for UnequipTools.
+			local backpack = player:FindFirstChildOfClass("Backpack")
+			if not backpack then
+				backpack = Instance.new("Backpack")
+				backpack.Parent = player
+			end
+			tool.Parent = backpack
+		end
+		local function check(tool)
+			local handle = tool:FindFirstChild("Handle")
+			local want = handle and handle:IsA("BasePart") and loose(tool) and handle or nil
+			local current = watched[tool]
+			if current and current.handle ~= want then
+				current.connection:Disconnect()
+				handles[current.handle] = nil
+				watched[tool], current = nil, nil
+			end
+			if want and not current then
+				handles[want] = tool
+				watched[tool] = {
+					handle = want,
+					connection = want.Touched:Connect(function(part)
+						pickUp(tool, part)
+					end),
+				}
+			end
+		end
+		-- The character controller's capsule, a hundredth of a stud wider.
+		function host.touchTools(h, root, scale)
+			if not next(handles) then
+				return
+			end
+			local at = CFrame.new(root.Position - Vector3.yAxis * 0.35 * scale)
+			for _, id in host.overlap(at, Vector3.new(2.1, 5.3, 2.1) * scale + Vector3.one * 0.02, "Capsule") do
+				local tool = handles[parts[id]]
+				if tool then
+					pickUp(tool, root)
+				end
+			end
+		end
+		local function added(d)
+			local tool = if d:IsA("Tool") then d elseif d.Name == "Handle" and d.Parent and d.Parent:IsA("Tool") then d.Parent else nil
+			if not tool then
+				return
+			end
+			if not seen[tool] then
+				seen[tool] = true
+				tool.AncestryChanged:Connect(function()
+					check(tool)
+				end)
+				tool.ChildAdded:Connect(function()
+					check(tool)
+				end)
+				tool.ChildRemoved:Connect(function()
+					check(tool)
+				end)
+			end
+			check(tool)
 		end
 		for _, d in world:GetDescendants() do
 			added(d)

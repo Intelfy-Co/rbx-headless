@@ -8226,6 +8226,83 @@ fn play_tools_equip_unequip_and_activate() {
 }
 
 #[test]
+fn characters_pick_up_tools_they_touch() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(200, 2, 200), Vector3.new(0, -1, 0), workspace
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local c, h = p.Character, p.Character.Humanoid
+        local log = {}
+        local function tool(name, x, parent, anchored)
+            local t = Instance.new("Tool")
+            t.Name = name
+            local handle = Instance.new("Part")
+            handle.Name, handle.Size, handle.Anchored = "Handle", Vector3.new(1, 1, 1), anchored
+            handle.Position = Vector3.new(x, 1, 0)
+            handle.Parent = t
+            t.Equipped:Connect(function() table.insert(log, name) end)
+            t.Parent = parent or workspace
+            return t
+        end
+        local function visit(x)
+            c:PivotTo(CFrame.new(x, 3, 0))
+            task.wait(0.2)
+        end
+        -- Walking into a loose handle equips its tool, even inside a folder: the
+        -- character picks it up before it pushes the handle away.
+        local folder = Instance.new("Folder")
+        folder.Parent = workspace
+        local bow = tool("Bow", 10, folder, false)
+        task.wait(0.5)
+        assert(bow.Parent == folder)
+        h:MoveTo(Vector3.new(15, 0, 0))
+        h.MoveToFinished:Wait()
+        assert(bow.Parent == c and table.concat(log, " ") == "Bow", table.concat(log, " "))
+        -- With a tool in hand, the next one goes to the backpack. A collectible tool
+        -- may be anchored, as the tools guide allows.
+        local sword = tool("Sword", 20, nil, true)
+        visit(20)
+        assert(sword.Parent == p.Backpack and bow.Parent == c and #log == 1)
+        task.wait(0.1)
+        assert(headless.client(p, "return game.Players.LocalPlayer.Backpack:FindFirstChild('Sword') ~= nil"))
+        -- A tool without a handle has nothing to touch.
+        local staff = Instance.new("Tool")
+        staff.RequiresHandle, staff.Parent = false, workspace
+        -- An NPC picks up nothing, and neither does a dead character.
+        local npc = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        npc.Parent = workspace
+        local axe = tool("Axe", 30, nil, true)
+        npc:PivotTo(CFrame.new(30, 3, 0))
+        task.wait(0.2)
+        assert(axe.Parent == workspace)
+        h:UnequipTools()
+        h.Health = 0
+        visit(30)
+        assert(axe.Parent == workspace and staff.Parent == workspace)
+        -- A handle added later makes a tool collectible.
+        p:LoadCharacter()
+        c, h = p.Character, p.Character.Humanoid
+        local late = Instance.new("Tool")
+        late.Parent = workspace
+        local handle = Instance.new("Part")
+        handle.Anchored, handle.Position, handle.Name = true, Vector3.new(40, 1, 0), "Handle"
+        handle.Parent = late
+        visit(40)
+        assert(late.Parent == c)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn tool_grip_vectors_match_roblox() {
     run(
         &[
