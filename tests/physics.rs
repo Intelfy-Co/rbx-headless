@@ -1828,6 +1828,66 @@ fn joints_connected_parts_surfaces_and_resize() {
     );
 }
 #[test]
+fn assembly_root_parts_follow_roblox_precedence() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(name, size, class)
+  local p=Instance.new(class or "Part") p.Name=name p.Size=size p.Parent=workspace
+  return p
+ end
+ local function weld(a, b)
+  local w=Instance.new("WeldConstraint") w.Part0=a w.Part1=b w.Parent=a
+  return w
+ end
+ local small, big = part("Small", V(2,2,2)), part("Big", V(8,1,8))
+ big.Position=V(0,5,0)
+ assert(small.AssemblyRootPart==small and big.AssemblyRootPart==big)
+ local w=weld(small, big)
+ -- The largest face wins, then RootPriority, Massless false and anchoring outrank it.
+ assert(small.AssemblyRootPart==big and big.AssemblyRootPart==big and small:GetRootPart()==big)
+ small.RootPriority=1
+ assert(big.AssemblyRootPart==small)
+ small.RootPriority=0 big.Massless=true
+ assert(big.AssemblyRootPart==small)
+ big.Massless=false small.Anchored=true
+ assert(big.AssemblyRootPart==small and big:GetRootPart()==small)
+ small.Anchored=false
+ -- A seat outranks larger parts; a disabled joint splits the assembly.
+ local seat=part("Seat", V(1,1,1), "Seat")
+ local w2=weld(seat, small)
+ assert(big.AssemblyRootPart==seat and seat.AssemblyRootPart==seat)
+ w2.Enabled=false
+ assert(seat.AssemblyRootPart==seat and small.AssemblyRootPart==big)
+ w2:Destroy()
+ -- A HumanoidRootPart outranks a larger Torso, which outranks other parts.
+ local rig=Instance.new("Model")
+ local torso=part("Torso", V(2,2,1)) torso.Parent=rig
+ local head=part("Head", V(4,4,4)) head.Parent=rig
+ local m=Instance.new("Motor6D") m.Part0=torso m.Part1=head m.Parent=torso
+ rig.Parent=workspace
+ assert(head.AssemblyRootPart==torso)
+ local hrp=part("HumanoidRootPart", V(1,1,1)) hrp.Parent=rig
+ local j=Instance.new("Motor6D") j.Part0=hrp j.Part1=torso j.Parent=hrp
+ assert(head.AssemblyRootPart==hrp and torso:GetRootPart()==hrp)
+ -- A character's parts belong to its root part's assembly without joints.
+ j:Destroy() m:Destroy()
+ assert(head.AssemblyRootPart==head)
+ Instance.new("Humanoid").Parent=rig
+ assert(head.AssemblyRootPart==hrp and torso.AssemblyRootPart==hrp)
+ -- A joint between two anchored assemblies is inactive.
+ local a, b, c = part("A", V(1,1,1)), part("B", V(3,3,3)), part("C", V(1,1,1))
+ a.Anchored, c.Anchored = true, true
+ weld(a, b) weld(b, c)
+ assert(b.AssemblyRootPart==a and c.AssemblyRootPart==c)
+ -- Outside the Workspace there is no assembly.
+ small.Parent=nil
+ assert(small.AssemblyRootPart==nil and small:GetRootPart()==small and big.AssemblyRootPart==big)
+ assert(not pcall(function() big.AssemblyRootPart=big end))
+ "#,
+    );
+}
+#[test]
 fn lighting_time_of_day_moon_and_lighting_changed() {
     test(
         r#"
