@@ -3170,8 +3170,11 @@ fn server_details_come_from_the_fixture() {
         assert(headless.client(p, [[
             return game.PrivateServerOwnerId == game.Players.LocalPlayer.UserId and game.ServerRegion == ""
                 and game.MatchmakingType == Enum.MatchmakingType.Default
+                and game.RunService == game:GetService("RunService") and game.RunService:IsClient()
         ]]))
-        for _, key in { "PrivateServerOwnerId", "ServerRegion", "MatchmakingType" } do
+        -- RunService always points at the RunService.
+        assert(game.RunService == game:GetService("RunService") and game.RunService:IsServer())
+        for _, key in { "PrivateServerOwnerId", "ServerRegion", "MatchmakingType", "RunService" } do
             local ok, err = pcall(function() game[key] = game[key] end)
             assert(not ok and err:find(`Unable to assign property {key}. Property is read only`), err)
         end
