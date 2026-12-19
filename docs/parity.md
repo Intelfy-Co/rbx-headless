@@ -217,6 +217,10 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 169. [x] **Click-to-move.** With the ClickToMove movement mode, clicking the ground walks the local character there along a path. Roblox's controller takes a right-click or a touch tap.
 170. [x] **Vehicle camera.** A VehicleSeat subject gets Roblox's vehicle camera, which follows the vehicle's heading and speed.
 171. [x] **Camera toggle mode.** The CameraToggle movement mode toggles between locked and free rotation with the right mouse button, as Roblox documents, raising the camera while locked.
+172. [ ] **Seats.** A character that touches an enabled Seat or VehicleSeat sits on it, welded 2 studs above it by a SeatWeld, with Occupant, SeatPart, Sit and the Seated state and event, as Roblox documents, and rides along as the seat moves. A jump or destroying the SeatWeld gets it up, with Roblox's 3-second cooldown before it sits on that seat again. `Seat:Sit` seats it the same way. Games with chairs and vehicles rely on this at startup.
+173. [ ] **Vehicle seat controls.** The occupant's default controls set a VehicleSeat's ThrottleFloat and SteerFloat every frame, and Throttle and Steer with them, as Roblox's VehicleController does, and server scripts read them. Car scripts read them in their main loop.
+174. [ ] **Touch devices' preferred input.** PreferredInput is Touch on a client with TouchEnabled and no keyboard, mouse or gamepad, as Roblox documents, so the touch controls and touch camera modes start without a test setting it.
+175. [ ] **Classic thumbstick.** The Thumbstick touch movement mode's fixed thumbstick walks the local character, as Roblox's ClassicThumbstick does.
 
 ## Keeping it current
 
