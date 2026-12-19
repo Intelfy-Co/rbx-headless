@@ -2137,6 +2137,59 @@ fn editable_images_draw_blend_and_round_trip_pixels() {
 }
 
 #[test]
+fn projected_images_paint_and_sample_the_visible_surface() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local AssetService = game:GetService("AssetService")
+        local function px(img, x, y)
+            local b = img:ReadPixelsBuffer(Vector2.new(x, y), Vector2.one)
+            return table.concat({ buffer.readu8(b, 0), buffer.readu8(b, 1), buffer.readu8(b, 2), buffer.readu8(b, 3) }, ",")
+        end
+        -- Two unit quads facing +Z, the front one on the top half of the texture
+        -- and the hidden one behind it on the bottom half.
+        local m = AssetService:CreateEditableMesh()
+        local function quad(z, top, bottom)
+            local a = m:AddVertex(Vector3.new(0, 0, z))
+            local b = m:AddVertex(Vector3.new(1, 0, z))
+            local c = m:AddVertex(Vector3.new(1, 1, z))
+            local d = m:AddVertex(Vector3.new(0, 1, z))
+            local f = m:AddFace(a, b, c, d)
+            m:SetUV(m:GetVertexFaceUV(a, f), Vector2.new(0, bottom))
+            m:SetUV(m:GetVertexFaceUV(b, f), Vector2.new(1, bottom))
+            m:SetUV(m:GetVertexFaceUV(c, f), Vector2.new(1, top))
+            m:SetUV(m:GetVertexFaceUV(d, f), Vector2.new(0, top))
+        end
+        quad(0, 0, 0.5)
+        quad(-1, 0.5, 1)
+        local decal = AssetService:CreateEditableImage({ Size = Vector2.new(16, 16) })
+        decal:DrawRectangle(Vector2.zero, Vector2.new(8, 16), Color3.new(1, 0, 0))
+        decal:DrawRectangle(Vector2.new(8, 0), Vector2.new(8, 16), Color3.new(0, 1, 0))
+        local proj = { Position = Vector3.new(0.5, 0.5, 5), Direction = -Vector3.zAxis, Up = Vector3.yAxis, Size = Vector3.new(1, 1, 10) }
+        local tex = AssetService:CreateEditableImage({ Size = Vector2.new(8, 8) })
+        tex:DrawImageProjected(m, proj, { Decal = decal })
+        assert(px(tex, 0, 0) == "255,0,0,255" and px(tex, 7, 3) == "0,255,0,255" and px(tex, 2, 6) == "0,0,0,0")
+        local behind = AssetService:CreateEditableImage({ Size = Vector2.new(8, 8) })
+        behind:DrawImageProjected(m, { Position = Vector3.new(0.5, 0.5, -5), Direction = Vector3.zAxis, Up = Vector3.yAxis, Size = Vector3.new(1, 1, 10) }, { Decal = decal })
+        assert(px(behind, 0, 0) == "0,0,0,0" and px(behind, 0, 6) == "0,0,0,0")
+        local faint = AssetService:CreateEditableImage({ Size = Vector2.new(8, 8) })
+        faint:DrawImageProjected(m, proj, { Decal = decal, BlendIntensity = 0.5 })
+        assert(px(faint, 0, 0) == "128,0,0,128")
+
+        local brush = AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
+        brush:SampleImageProjected(m, tex, proj, {})
+        assert(px(brush, 0, 0) == "255,0,0,255" and px(brush, 1, 1) == "0,255,0,255")
+        assert(not pcall(tex.DrawImageProjected, tex, Instance.new("Part"), proj, { Decal = decal }))
+        assert(not pcall(tex.DrawImageProjected, tex, m, { Position = Vector3.zero }, { Decal = decal }))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn compose_decal_records_layers_and_clears_maps() {
     run(
         &[

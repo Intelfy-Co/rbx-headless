@@ -354,6 +354,196 @@ return function(host, env)
 		end
 	end)
 
+	-- Projection. The projector sits at Position looking along Direction with Up
+	-- as its up; Size.X and Size.Y span its rectangle and Size.Z its depth. Texture
+	-- pixels map to UVs from the top left, (0, 0) to (1, 1). A surface takes the
+	-- projection only where it is the closest to the projector and faces it; past
+	-- FadeAngle the projection fades out until 90 degrees.
+	local function projector(projection, name)
+		if type(projection) ~= "table" then
+			error(`Unable to cast {typeof(projection)} to ProjectionParams`, 3)
+		end
+		for _, key in { "Direction", "Position", "Size", "Up" } do
+			if typeof(projection[key]) ~= "Vector3" then
+				error(`{name}'s projection needs {key} as a Vector3`, 3)
+			end
+		end
+		local look = projection.Direction
+		if look.Magnitude < 1e-9 or look:Cross(projection.Up).Magnitude < 1e-9 then
+			error(`{name}'s projection needs a Direction and an Up that are not parallel`, 3)
+		end
+		local cf = CFrame.lookAt(projection.Position, projection.Position + look, projection.Up)
+		return cf, projection.Size
+	end
+	local function surface(mesh, name)
+		local tris = host.meshSurface and typeof(mesh) == "Instance" and host.meshSurface(mesh)
+		if not tris then
+			error(`{name} needs an EditableMesh; WrapTextureTransfer is not simulated`, 3)
+		end
+		return tris
+	end
+	-- How much of the projection a surface keeps for its normal.
+	local function fade(normal, cf, angle)
+		local n = if normal.Magnitude > 1e-9 then normal.Unit else normal
+		local facing = n:Dot(-cf.LookVector)
+		if facing <= 0 then
+			return 0
+		end
+		local theta = math.deg(math.acos(math.min(1, facing)))
+		if angle >= 90 or theta <= angle then
+			return 1
+		end
+		return math.clamp((90 - theta) / (90 - angle), 0, 1)
+	end
+	local function triNormal(t)
+		return (t.p[2] - t.p[1]):Cross(t.p[3] - t.p[1])
+	end
+	-- Projector space: x right, y up, depth forward.
+	local function toProjector(cf, p)
+		local l = cf:PointToObjectSpace(p)
+		return l.X, l.Y, -l.Z
+	end
+	local function inside(size, x, y, depth)
+		return math.abs(x) <= size.X / 2 and math.abs(y) <= size.Y / 2 and depth >= 0 and depth <= size.Z
+	end
+	local function bary2(px, py, a, b, c)
+		local d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y)
+		if math.abs(d) < 1e-12 then
+			return nil
+		end
+		local w1 = ((b.Y - c.Y) * (px - c.X) + (c.X - b.X) * (py - c.Y)) / d
+		local w2 = ((c.Y - a.Y) * (px - c.X) + (a.X - c.X) * (py - c.Y)) / d
+		local w3 = 1 - w1 - w2
+		if w1 < -1e-9 or w2 < -1e-9 or w3 < -1e-9 then
+			return nil
+		end
+		return w1, w2, w3
+	end
+	-- The nearest surface depth at each cell of a grid over the projector's
+	-- rectangle, so hidden surfaces take nothing.
+	local function depthGrid(tris, cf, size, gw, gh)
+		local grid = {}
+		local function cell(x, y)
+			return math.floor((x / size.X + 0.5) * gw), math.floor((0.5 - y / size.Y) * gh)
+		end
+		for _, t in tris do
+			local q = {}
+			for k = 1, 3 do
+				local x, y, d = toProjector(cf, t.p[k])
+				q[k] = Vector3.new(x, y, d)
+			end
+			local lo, hi = q[1]:Min(q[2]):Min(q[3]), q[1]:Max(q[2]):Max(q[3])
+			local x0, y1 = cell(lo.X, lo.Y)
+			local x1, y0 = cell(hi.X, hi.Y)
+			for gy = math.max(0, y0), math.min(gh - 1, y1) do
+				for gx = math.max(0, x0), math.min(gw - 1, x1) do
+					local x = ((gx + 0.5) / gw - 0.5) * size.X
+					local y = (0.5 - (gy + 0.5) / gh) * size.Y
+					local w1, w2, w3 = bary2(x, y, q[1], q[2], q[3])
+					if w1 then
+						local d = q[1].Z * w1 + q[2].Z * w2 + q[3].Z * w3
+						local i = gy * gw + gx
+						if d >= 0 and d <= size.Z and d < (grid[i] or math.huge) then
+							grid[i] = d
+						end
+					end
+				end
+			end
+		end
+		return grid
+	end
+	method("EditableImage", "DrawImageProjected", function(img, mesh, projection, brush)
+		local s = state(img)
+		local tris = surface(mesh, "DrawImageProjected")
+		local cf, size = projector(projection, "DrawImageProjected")
+		if type(brush) ~= "table" then
+			error(`Unable to cast {typeof(brush)} to BrushConfig`, 2)
+		end
+		local decal = images[brush.Decal] or error("DrawImageProjected's brush needs a Decal EditableImage", 2)
+		state(brush.Decal)
+		local combine = enumArg(brush.ColorBlendType, C, C.AlphaBlend, 3, "DrawImageProjected")
+		local alpha = enumArg(brush.AlphaBlendType, ALPHA, ALPHA.Default, 3, "DrawImageProjected")
+		local angle = brush.FadeAngle or 90
+		local intensity = clamp(brush.BlendIntensity or 1)
+		local grid = depthGrid(tris, cf, size, decal.w, decal.h)
+		for _, t in tris do
+			local uv = { t.uv[1] * Vector2.new(s.w, s.h), t.uv[2] * Vector2.new(s.w, s.h), t.uv[3] * Vector2.new(s.w, s.h) }
+			local lo, hi = uv[1]:Min(uv[2]):Min(uv[3]), uv[1]:Max(uv[2]):Max(uv[3])
+			local flat = triNormal(t)
+			for y = math.max(0, math.floor(lo.Y)), math.min(s.h - 1, math.ceil(hi.Y)) do
+				for x = math.max(0, math.floor(lo.X)), math.min(s.w - 1, math.ceil(hi.X)) do
+					local w1, w2, w3 = bary2(x + 0.5, y + 0.5, uv[1], uv[2], uv[3])
+					if w1 then
+						local p = t.p[1] * w1 + t.p[2] * w2 + t.p[3] * w3
+						local px, py, depth = toProjector(cf, p)
+						if inside(size, px, py, depth) then
+							local du, dv = px / size.X + 0.5, 0.5 - py / size.Y
+							local gx, gy = math.min(decal.w - 1, math.floor(du * decal.w)), math.min(decal.h - 1, math.floor(dv * decal.h))
+							local nearest = grid[gy * decal.w + gx]
+							local n = t.n[1] * w1 + t.n[2] * w2 + t.n[3] * w3
+							local keep = fade(if n.Magnitude > 1e-9 then n else flat, cf, angle)
+							if keep > 0 and flat:Dot(-cf.LookVector) > 0 and (not nearest or depth <= nearest + 1e-4) then
+								local r, g, b, a = sample(decal, du * decal.w, dv * decal.h, false)
+								plot(s, x, y, r, g, b, a * keep * intensity, combine, alpha)
+							end
+						end
+					end
+				end
+			end
+		end
+	end)
+	-- Each pixel looks along the projector into the mesh, takes the closest
+	-- surface facing it and samples the texture at that surface's UV.
+	method("EditableImage", "SampleImageProjected", function(img, mesh, source, projection, brush)
+		local s = state(img)
+		local tris = surface(mesh, "SampleImageProjected")
+		local src = images[source] or error("invalid argument #2 to 'SampleImageProjected' (EditableImage expected)", 2)
+		state(source)
+		local cf, size = projector(projection, "SampleImageProjected")
+		brush = brush or {}
+		if type(brush) ~= "table" then
+			error(`Unable to cast {typeof(brush)} to SampleImageProjectedBrushConfig`, 2)
+		end
+		local combine = enumArg(brush.ColorBlendType, C, C.Overwrite, 4, "SampleImageProjected")
+		local alpha = enumArg(brush.AlphaBlendType, ALPHA, ALPHA.Default, 4, "SampleImageProjected")
+		local angle = brush.FadeAngle or 180
+		local proj = {}
+		for i, t in tris do
+			local q = {}
+			for k = 1, 3 do
+				local x, y, d = toProjector(cf, t.p[k])
+				q[k] = Vector3.new(x, y, d)
+			end
+			proj[i] = q
+		end
+		local snapshot = { w = src.w, h = src.h, data = buffer.create(buffer.len(src.data)) }
+		buffer.copy(snapshot.data, 0, src.data)
+		for y = 0, s.h - 1 do
+			for x = 0, s.w - 1 do
+				local px, py = ((x + 0.5) / s.w - 0.5) * size.X, (0.5 - (y + 0.5) / s.h) * size.Y
+				local best, bw1, bw2, bw3, bt
+				for i, q in proj do
+					local w1, w2, w3 = bary2(px, py, q[1], q[2], q[3])
+					if w1 then
+						local d = q[1].Z * w1 + q[2].Z * w2 + q[3].Z * w3
+						if d >= 0 and d <= size.Z and (not best or d < best) then
+							best, bw1, bw2, bw3, bt = d, w1, w2, w3, tris[i]
+						end
+					end
+				end
+				if bt and triNormal(bt):Dot(-cf.LookVector) > 0 then
+					local n = bt.n[1] * bw1 + bt.n[2] * bw2 + bt.n[3] * bw3
+					local keep = fade(if n.Magnitude > 1e-9 then n else triNormal(bt), cf, angle)
+					if keep > 0 then
+						local uv = bt.uv[1] * bw1 + bt.uv[2] * bw2 + bt.uv[3] * bw3
+						local r, g, b, a = sample(snapshot, uv.X * src.w, uv.Y * src.h, false)
+						plot(s, x, y, r, g, b, a * keep, combine, alpha)
+					end
+				end
+			end
+		end
+	end)
+
 	-- Composing yields a frame, clears the decal's four maps and records the
 	-- layers in headless.composedDecals[decal]. A map in headless.missingImages
 	-- fails to load.

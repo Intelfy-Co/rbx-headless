@@ -1260,6 +1260,28 @@ return function(host, env)
 		end
 		return new(load(fixture, fixed))
 	end)
+	-- The triangles of a mesh, with each corner's position, UV and normal, for
+	-- projecting images onto it.
+	function host.meshSurface(mesh)
+		local s = meshes[mesh]
+		if not s or host.isDestroyed(mesh) then
+			return nil
+		end
+		local out = {}
+		for _, fid in sorted(s[FACE]) do
+			local f = s[FACE][fid]
+			for _, tri in triangles(f) do
+				local t = { p = {}, uv = {}, n = {} }
+				for k, i in tri do
+					t.p[k] = s[VERTEX][f.v[i]].p
+					t.uv[k] = s[UV][f.u[i]].value
+					t.n[k] = normalValue(s, f.n[i])
+				end
+				table.insert(out, t)
+			end
+		end
+		return out
+	end
 	-- Content read back from a MeshPart has lost its Object, so parts linked to a
 	-- mesh are remembered and matched by their content.
 	local linked = {}
