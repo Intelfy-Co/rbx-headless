@@ -1,5 +1,8 @@
--- Four-stud edits are stored in sparse 16 × 16 pages. Each cell uses a local material
--- index and a float occupancy. The collision proxy joins consecutive solid cells.
+-- Four-stud edits are stored in sparse 16 × 16 pages. Each cell holds a solid, as a
+-- local material index and a float occupancy, and a float water occupancy, as
+-- Roblox's shorelines let water share a cell with a solid; a full solid holds no
+-- water. The collision proxy joins consecutive solid cells, and consecutive cells
+-- that hold only water.
 return function(host, world, insert, remove)
 	local pages, materials, ids = {}, {}, {}
 	local air, water = Enum.Material.Air, Enum.Material.Water
@@ -16,6 +19,29 @@ return function(host, world, insert, remove)
 			return if slot then slot.base else air, byte - SLOT
 		end
 		return materials[byte], nil
+	end
+	-- Bytes per cell: the material, the solid's occupancy and the water's.
+	local STRIDE, LAYER = 9, 16 * 16 * 9
+	local function raw(layer, offset)
+		local m, slot = decode(buffer.readu8(layer, offset))
+		return m or air, buffer.readf32(layer, offset + 1), slot, buffer.readf32(layer, offset + 5)
+	end
+	-- The material and occupancy a cell shows, as ReadVoxels gives them: its solid,
+	-- or else its water.
+	local function shown(m, fill, liquid)
+		if m ~= air and fill > 0 then
+			return m, fill
+		elseif liquid > 0 then
+			return water, liquid
+		end
+		return air, 0
+	end
+	-- A legacy material and occupancy as a cell's solid and water.
+	local function split(mat, fill, slot)
+		if mat == water then
+			return air, 0, nil, fill
+		end
+		return mat, fill, slot, 0
 	end
 	local function regionGrid(region, resolution)
 		assert(resolution == 4, "Expected four-stud voxels")
@@ -54,7 +80,7 @@ return function(host, world, insert, remove)
 		for i = 0, 15 do
 			for k = 0, 15 do
 				local start, top, mat
-				local offset = (i * 16 + k) * 5
+				local offset = (i * 16 + k) * STRIDE
 				local function finish()
 					local cf = CFrame.new(x * 64 + i * 4 + 2, (start + top) * 2, z * 64 + k * 4 + 2)
 					local id = insert(page.terrain, cf, Vector3.new(4, (top - start) * 4, 4), "Block", mat)
@@ -62,10 +88,9 @@ return function(host, world, insert, remove)
 					start = nil
 				end
 				for _, y in keys do
-					local layer = page.layers[y]
-					local m = decode(buffer.readu8(layer, offset))
-					local f = buffer.readf32(layer, offset + 1)
-					if m and m ~= air and f > 0 then
+					local solid, solidFill, _, liquid = raw(page.layers[y], offset)
+					local m, f = shown(solid, solidFill, liquid)
+					if m ~= air and f > 0 then
 						if start and (top < y or (mat == water) ~= (m == water)) then
 							finish()
 						end
@@ -94,9 +119,9 @@ return function(host, world, insert, remove)
 			end
 		end
 	end
-	-- Write each cell of a region with cell(i, j, k, material, occupancy, slot), which
-	-- gets the cell's current voxel and returns its new material and occupancy, and
-	-- the slot that paints it, if any.
+	-- Write each cell of a region with cell(i, j, k, solid, occupancy, slot, water),
+	-- which gets the cell's current solid (Air for none), its occupancy and slot, and
+	-- its water occupancy, and returns the new ones.
 	local function write(t, region, res, cell)
 		assert(t.Parent == world, "Terrain edits require the server")
 		local x0, y0, z0, nx, ny, nz = regionGrid(region, res)
@@ -120,50 +145,79 @@ return function(host, world, insert, remove)
 						end
 						layer = page.layers[y]
 					end
-					local offset = ((x % 16) * 16 + z % 16) * 5
-					local mat, fill, slot
+					local offset = ((x % 16) * 16 + z % 16) * STRIDE
+					local mat, fill, slot, liquid
 					if layer then
-						local m, current = decode(buffer.readu8(layer, offset))
-						mat, fill, slot = cell(i, j, k, m or air, buffer.readf32(layer, offset + 1), current)
+						mat, fill, slot, liquid = cell(i, j, k, raw(layer, offset))
 					else
-						mat, fill, slot = cell(i, j, k, air, 0, nil)
+						mat, fill, slot, liquid = cell(i, j, k, air, 0, nil, 0)
 					end
+					liquid = liquid or 0
 					local id = if slot then SLOT + slot else ids[mat]
-					assert(id and type(fill) == "number" and fill >= 0 and fill <= 1, "Invalid voxel material or occupancy")
-					if not layer and mat == air and fill == 0 then
+					assert(
+						id
+							and mat ~= water
+							and type(fill) == "number"
+							and fill >= 0
+							and fill <= 1
+							and type(liquid) == "number"
+							and liquid >= 0
+							and liquid <= 1,
+						"Invalid voxel material or occupancy"
+					)
+					if mat == air or fill == 0 then
+						id, fill = ids[air], 0
+					elseif fill >= 1 then
+						liquid = 0
+					end
+					if not layer and fill == 0 and liquid == 0 then
 						continue
 					end
 					if not layer then
-						layer = buffer.create(1280)
+						layer = buffer.create(LAYER)
 						page.layers[y] = layer
 					end
 					buffer.writeu8(layer, offset, id)
 					buffer.writef32(layer, offset + 1, fill)
+					buffer.writef32(layer, offset + 5, liquid)
 				end
 			end
 		end
 	end
+	-- WriteVoxels and FillRegion set a whole cell to one material, water included.
 	host.method("Terrain", "WriteVoxels", function(t, region, res, mats, fills)
 		write(t, region, res, function(i, j, k)
-			return mats[i][j][k], fills[i][j][k]
+			return split(mats[i][j][k], fills[i][j][k])
 		end)
 	end)
 	host.method("Terrain", "FillRegion", function(t, region, res, mat)
 		assert(ids[mat], "Invalid terrain material")
 		local fill = if mat == air then 0 else 1
 		write(t, region, res, function()
-			return mat, fill
+			return split(mat, fill)
 		end)
 	end)
+	-- Replacing Water changes a cell's water, which becomes the new material only
+	-- where no other solid shares the cell; replacing a solid with Water adds its
+	-- occupancy to the cell's water.
 	host.method("Terrain", "ReplaceMaterial", function(t, region, res, from, to)
 		assert(ids[from] and ids[to], "Invalid terrain material")
 		local half = region.Size / 2
 		host.replaceTerrainPrimitives(region.CFrame.Position - half, region.CFrame.Position + half, from, to)
-		write(t, region, res, function(_, _, _, mat, fill, slot)
-			if mat == from and fill > 0 then
-				return to, if to == air then 0 else fill
+		write(t, region, res, function(_, _, _, mat, fill, slot, liquid)
+			if from == water and liquid > 0 and from ~= to then
+				if to == air then
+					return mat, fill, slot, 0
+				elseif mat == air then
+					return to, liquid, nil, 0
+				end
+			elseif from ~= water and mat == from and fill > 0 then
+				if to == water then
+					return air, 0, nil, math.min(1, liquid + fill)
+				end
+				return to, if to == air then 0 else fill, nil, liquid
 			end
-			return mat, fill, slot
+			return mat, fill, slot, liquid
 		end)
 	end)
 	host.method("Terrain", "ReadVoxels", function(_, region, res)
@@ -182,29 +236,30 @@ return function(host, world, insert, remove)
 					local page = pageFor(math.floor(x / 16), math.floor(z / 16), false)
 					local layer = page and page.layers[y]
 					if layer then
-						local offset = ((x % 16) * 16 + z % 16) * 5
-						m[k] = decode(buffer.readu8(layer, offset)) or air
-						o[k] = buffer.readf32(layer, offset + 1)
+						local solid, fill, _, liquid = raw(layer, ((x % 16) * 16 + z % 16) * STRIDE)
+						m[k], o[k] = shown(solid, fill, liquid)
 					end
 				end
 			end
 		end
 		return mats, occs
 	end)
-	-- Single cells, by cell coordinates, for the cell helpers in physics.luau.
+	-- Single cells, by cell coordinates, for the cell helpers in physics.luau: the
+	-- material and occupancy the cell shows, its slot and its water occupancy.
 	local cells = {}
 	function cells.at(x, y, z)
 		local page = pageFor(math.floor(x / 16), math.floor(z / 16), false)
 		local layer = page and page.layers[y]
 		if layer then
-			local offset = ((x % 16) * 16 + z % 16) * 5
-			local m, slot = decode(buffer.readu8(layer, offset))
-			return m or air, buffer.readf32(layer, offset + 1), slot
+			local solid, fill, slot, liquid = raw(layer, ((x % 16) * 16 + z % 16) * STRIDE)
+			local m, o = shown(solid, fill, liquid)
+			return m, o, slot, liquid
 		end
-		return air, 0, nil
+		return air, 0, nil, 0
 	end
-	-- Calls fn(x, y, z, material, occupancy, slot) for each non-empty cell between the
-	-- inclusive cell corners lo and hi, visiting only pages that hold edits.
+	-- Calls fn(x, y, z, material, occupancy, slot, water) for each non-empty cell
+	-- between the inclusive cell corners lo and hi, visiting only pages that hold
+	-- edits, with the material and occupancy the cell shows.
 	function cells.each(lo, hi, fn)
 		for px, row in pages do
 			if px * 16 + 15 < lo.X or px * 16 > hi.X then
@@ -225,11 +280,10 @@ return function(host, world, insert, remove)
 						end
 						for k = 0, 15 do
 							local z = pz * 16 + k
-							local offset = (i * 16 + k) * 5
-							local m, slot = decode(buffer.readu8(layer, offset))
-							local o = buffer.readf32(layer, offset + 1)
-							if z >= lo.Z and z <= hi.Z and m and m ~= air and o > 0 then
-								fn(x, y, z, m, o, slot)
+							local solid, fill, slot, liquid = raw(layer, (i * 16 + k) * STRIDE)
+							local m, o = shown(solid, fill, liquid)
+							if z >= lo.Z and z <= hi.Z and o > 0 then
+								fn(x, y, z, m, o, slot, liquid)
 							end
 						end
 					end
@@ -237,10 +291,20 @@ return function(host, world, insert, remove)
 			end
 		end
 	end
-	function cells.set(t, x, y, z, mat, fill, slot)
+	-- Sets a cell to a material and occupancy, as one material, or with water given
+	-- to a solid (Air for none) and its occupancy and the water's.
+	function cells.set(t, x, y, z, mat, fill, slot, liquid)
 		assert(t.Parent == world, "Terrain edits require the server")
+		if liquid == nil or mat == water then
+			mat, fill, slot, liquid = split(mat, fill, slot)
+		end
 		local id = if slot then SLOT + slot else ids[mat]
 		assert(id and type(fill) == "number" and fill >= 0 and fill <= 1, "Invalid voxel material or occupancy")
+		if mat == air or fill == 0 then
+			id, fill = ids[air], 0
+		elseif fill >= 1 then
+			liquid = 0
+		end
 		local page = pageFor(math.floor(x / 16), math.floor(z / 16), true)
 		page.terrain = t
 		if page.active then
@@ -252,15 +316,16 @@ return function(host, world, insert, remove)
 		end
 		local layer = page.layers[y]
 		if not layer then
-			if mat == air or fill == 0 then
+			if fill == 0 and liquid == 0 then
 				return
 			end
-			layer = buffer.create(1280)
+			layer = buffer.create(LAYER)
 			page.layers[y] = layer
 		end
-		local offset = ((x % 16) * 16 + z % 16) * 5
+		local offset = ((x % 16) * 16 + z % 16) * STRIDE
 		buffer.writeu8(layer, offset, id)
 		buffer.writef32(layer, offset + 1, fill)
+		buffer.writef32(layer, offset + 5, liquid)
 	end
 	host.terrainCells = cells
 	local TERRAIN = {}
@@ -332,8 +397,8 @@ return function(host, world, insert, remove)
 		slots[i] = nil
 		rebuild()
 	end)
-	-- Channels. A cell holds one material, so water and a solid cannot share it: a
-	-- write that gives both keeps the solid when its occupancy is above 0.
+	-- Channels: a cell's solid, by material or slot, its occupancy, and its water. A
+	-- full solid holds no water, so writing water with one keeps only the solid.
 	local CHANNELS = { SolidMaterial = true, SolidMaterialIndex = true, SolidOccupancy = true, LiquidOccupancy = true }
 	host.method("Terrain", "ReadVoxelChannels", function(_, region, res, wanted)
 		local x0, y0, z0, nx, ny, nz = regionGrid(region, res)
@@ -361,14 +426,19 @@ return function(host, world, insert, remove)
 					end
 				end
 				for k = 1, nz do
-					local m, fill, slot = cells.at(x0 + i - 1, y0 + j - 1, z0 + k - 1)
-					local wet = m == water
-					local solid = not wet and m ~= air and fill > 0
+					local x, y, z = x0 + i - 1, y0 + j - 1, z0 + k - 1
+					local page = pageFor(math.floor(x / 16), math.floor(z / 16), false)
+					local layer = page and page.layers[y]
+					local m, fill, slot, liquid = air, 0, nil, 0
+					if layer then
+						m, fill, slot, liquid = raw(layer, ((x % 16) * 16 + z % 16) * STRIDE)
+					end
+					local solid = m ~= air and fill > 0
 					local values = {
 						SolidMaterial = if solid then m else air,
-						SolidMaterialIndex = if slot then slot elseif wet then 1 else 0,
+						SolidMaterialIndex = if slot then slot elseif not solid and liquid > 0 then 1 else 0,
 						SolidOccupancy = if solid then fill else 0,
-						LiquidOccupancy = if wet then fill else 0,
+						LiquidOccupancy = liquid,
 					}
 					for id, grid in out do
 						if type(grid) == "table" then
@@ -401,12 +471,8 @@ return function(host, world, insert, remove)
 			end
 			return v
 		end
-		local function cell(i, j, k, mat, fill, slot)
-			local wet = mat == water
-			local solidMat = if wet then air else mat
-			local solidFill = if wet then 0 else fill
-			local liquid = if wet then fill else 0
-			local newSlot = if wet then nil else slot
+		local function cell(i, j, k, mat, fill, slot, wet)
+			local solidMat, solidFill, liquid, newSlot = mat, fill, wet, slot
 			if mats then
 				solidMat, newSlot = at(mats, i, j, k), nil
 				if typeof(solidMat) ~= "EnumItem" or solidMat.EnumType ~= Enum.Material or solidMat == water then
@@ -432,19 +498,19 @@ return function(host, world, insert, remove)
 			end
 			if type(solidFill) ~= "number" or type(liquid) ~= "number" then
 				error("Voxel occupancies must be numbers", 0)
-			elseif solidMat ~= air and solidFill > 0 then
-				return solidMat, solidFill, newSlot
-			elseif liquid > 0 then
-				return water, liquid, nil
+			elseif solidFill < 0 or solidFill > 1 or liquid < 0 or liquid > 1 then
+				error("Voxel occupancies must be between 0 and 1", 0)
+			elseif solidMat == air or solidFill == 0 then
+				return air, 0, nil, liquid
 			end
-			return air, 0, nil
+			return solidMat, solidFill, newSlot, if solidFill >= 1 then 0 else liquid
 		end
 		-- Check every cell before writing any.
 		local _, _, _, nx, ny, nz = regionGrid(region, res)
 		for i = 1, nx do
 			for j = 1, ny do
 				for k = 1, nz do
-					cell(i, j, k, air, 0, nil)
+					cell(i, j, k, air, 0, nil, 0)
 				end
 			end
 		end
