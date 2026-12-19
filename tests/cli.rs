@@ -2137,6 +2137,76 @@ fn editable_images_draw_blend_and_round_trip_pixels() {
 }
 
 #[test]
+fn calls_link_sharing_feedback_and_self_view() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local SocialService = game:GetService("SocialService")
+        local player = game:GetService("Players").Player1
+        assert(SocialService:CanSendCallInviteAsync(player))
+        headless.canCall = false
+        assert(not SocialService:CanSendCallInviteAsync(player))
+        headless.canCall = nil
+        local states, invoked = {}, nil
+        SocialService.CallInviteStateChanged:Connect(function(p, state)
+            assert(p == player)
+            table.insert(states, state)
+        end)
+        SocialService.OnCallInviteInvoked = function(tag, ids)
+            invoked = { tag, ids }
+            return { PlaceId = 42, ReservedServerAccessCode = "code" }
+        end
+        headless.phoneBook = { UserIds = { 7 }, Answer = Enum.InviteState.Accepted }
+        headless.client(player, [[
+            local SocialService = game:GetService("SocialService")
+            local closed, placed = false, false
+            SocialService.PhoneBookPromptClosed:Connect(function() closed = true end)
+            SocialService.CallInviteStateChanged:Connect(function(_, s) placed = placed or s == Enum.InviteState.Placed end)
+            SocialService:PromptPhoneBook(game:GetService("Players").LocalPlayer, "lobby")
+            task.wait(0.1)
+            assert(closed and placed)
+            assert(not pcall(SocialService.PromptLinkSharingAsync, SocialService, game:GetService("Players").LocalPlayer))
+            SocialService:PromptFeedbackSubmissionAsync()
+            SocialService:PromptFeedbackSubmissionAsync({ FeedbackType = Enum.FeedbackType.PlayerSupport })
+            SocialService:PromptFeedbackSubmissionAsync()
+            SocialService:ShowSelfView(Enum.SelfViewPosition.TopRight)
+            SocialService:HideSelfView()
+            SocialService:ShowSelfView()
+        ]])
+        task.wait(0.2)
+        assert(invoked[1] == "lobby" and invoked[2][1] == player.UserId and invoked[2][2] == 7)
+        local call = headless.calls[1]
+        assert(call.PlaceId == 42 and call.ReservedServerAccessCode == "code" and call.State == Enum.InviteState.Accepted)
+        assert(states[1] == Enum.InviteState.Placed and states[2] == Enum.InviteState.Accepted)
+        assert(headless.phoneBookPrompts[1].Tag == "lobby")
+
+        local closed = nil
+        SocialService.ShareSheetClosed:Connect(function(p) closed = p end)
+        local R = Enum.PromptLinkSharingResult
+        assert(SocialService:PromptLinkSharingAsync(player, { PreviewTitle = "Join", LaunchData = "room=4", ExpirationSeconds = 60.7 }) == R.Success)
+        local link = headless.sharedLinks[1]
+        assert(link.Player == player and link.PreviewTitle == "Join" and link.ExpirationSeconds == 60)
+        task.wait()
+        assert(closed == player)
+        assert(SocialService:PromptLinkSharingAsync(player, { LaunchData = string.rep("x", 201) }) == R.InvalidLaunchData)
+        assert(not pcall(SocialService.PromptLinkSharingAsync, SocialService, player, { Unknown = 1 }))
+
+        local f = headless.feedbackPrompts
+        assert(#f == 3 and f[1].Eligible and f[2].FeedbackType == Enum.FeedbackType.PlayerSupport and not f[3].Eligible)
+        local view = headless.selfViews[player.UserId]
+        assert(view.Visible and view.Position == Enum.SelfViewPosition.TopRight)
+        assert(not pcall(SocialService.ShowSelfView, SocialService))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn asset_and_place_creation_is_recorded_offline() {
     run(
         &[

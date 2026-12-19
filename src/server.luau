@@ -353,6 +353,7 @@ host.virtualinput(host, shared)
 host.assets(host, shared)
 host.images(host, shared)
 host.meshes(host, shared)
+host.calls(host, shared)
 shared.tick = function()
 	return epoch + clock()
 end
