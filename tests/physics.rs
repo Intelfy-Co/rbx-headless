@@ -950,6 +950,46 @@ fn part_orientation_extents_and_model_pivots() {
     );
 }
 #[test]
+fn attachment_frames_follow_the_parent() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function near(a,b) return (a-b).Magnitude<2e-3 end
+ -- Values from Roblox Studio.
+ local part=Instance.new("Part") part.CFrame=CFrame.new(10,0,0)*CFrame.Angles(0,math.rad(90),0)
+ local a=Instance.new("Attachment")
+ assert(a.WorldPosition==V(0,0,0) and a.Axis==V(1,0,0) and a.SecondaryAxis==V(0,1,0) and a.WorldAxis==V(1,0,0))
+ a.CFrame=CFrame.new(1,2,3)*CFrame.fromOrientation(math.rad(10),math.rad(20),math.rad(30))
+ assert(a.Position==V(1,2,3) and near(a.Orientation,V(10,20,30)) and a.WorldPosition==V(1,2,3))
+ a.Parent=part
+ assert(near(a.WorldPosition,V(13,2,-1)) and near(a.WorldOrientation,V(10,110,30)))
+ assert(near(a.WorldAxis,V(-0.2146,0.4924,-0.8435)) and near(a.WorldSecondaryAxis,V(0.3123,0.8529,0.4184)))
+ assert(near(a.Axis,V(0.8435,0.4924,-0.2146)) and near(a.SecondaryAxis,V(-0.4184,0.8529,0.3123)))
+ assert(a.WorldCFrame==part.CFrame*a.CFrame)
+ a.Axis=V(1,1,0)
+ assert(near(a.Axis,V(0.7071,0.7071,0)) and near(a.SecondaryAxis,V(-0.6679,0.6679,0.3282)) and a.Position==V(1,2,3))
+ a.SecondaryAxis=V(0,0,2) assert(near(a.Axis,V(0.7071,0.7071,0)) and near(a.SecondaryAxis,V(0,0,1)))
+ a.WorldPosition=V(10,5,0) assert(near(a.Position,V(0,5,0)) and near(a.WorldPosition,V(10,5,0)))
+ a.WorldOrientation=V(0,0,0) assert(near(a.Orientation,V(0,-90,0)) and near(a.WorldCFrame.LookVector,V(0,0,-1)))
+ a.Orientation=V(370,0,0) assert(near(a.Orientation,V(10,0,0)))
+ a.Axis=V(0,0,0) assert(near(a.Axis,V(1,0,0)))
+ a.Axis=V(0,1,0) assert(near(a.Axis,V(0,1,0)) and near(a.SecondaryAxis,V(0,0,1)))
+ a.WorldAxis=V(0,0,-1) assert(near(a.Axis,V(1,0,0)))
+ a.WorldCFrame=CFrame.new(0,0,0) assert(near(a.Position,V(0,0,-10)) and near(a.WorldPosition,V(0,0,0)))
+ local moves=0 a:GetPropertyChangedSignal("CFrame"):Connect(function() moves+=1 end)
+ a.Position=V(0,5,0) assert(moves==1)
+ -- Attachments and bones under an attachment or bone take its world frame.
+ local inner=Instance.new("Attachment") inner.Parent=a inner.Position=V(0,1,0)
+ assert(near(inner.WorldPosition,a.WorldCFrame*V(0,1,0)))
+ local bone=Instance.new("Bone") bone.Parent=part bone.Position=V(0,1,0)
+ local child=Instance.new("Attachment") child.Parent=bone child.Position=V(0,0,1)
+ assert(near(bone.WorldPosition,V(10,1,0)) and near(child.WorldPosition,V(11,1,0)))
+ local ok,err=pcall(function() a.WorldPosition=CFrame.new() end)
+ assert(not ok and err:find("Unable to assign property WorldPosition. Vector3 expected, got CFrame"), err)
+ "#,
+    );
+}
+#[test]
 fn explosions_hit_parts_break_joints_and_kill_unprotected_characters() {
     test(
         r#"

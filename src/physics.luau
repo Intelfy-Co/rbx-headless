@@ -4001,6 +4001,135 @@ return function(host, env, world, heartbeat, signal)
 		derivedProps.derive, derivedProps.expect, derivedProps.stored = derive, expect, stored
 		derivedProps.degrees = degrees
 	end
+	-- An attachment's world frame is its CFrame in the frame of its parent part, or of
+	-- a parent attachment or bone, and is the CFrame itself with no such parent.
+	-- Orientations are in degrees, unrounded. Axis is the X axis and SecondaryAxis the
+	-- Y axis; setting one keeps the other perpendicular, and a zero axis is ignored.
+	do
+		local derive, expect, degrees = derivedProps.derive, derivedProps.expect, derivedProps.degrees
+		local function parentFrame(a)
+			local parent = a.Parent
+			if parent and parent:IsA("Attachment") then
+				return parent.WorldCFrame
+			elseif parent and parent:IsA("BasePart") then
+				return parent.CFrame
+			end
+			return CFrame.identity
+		end
+		local function angles(x, y, z)
+			return Vector3.new(math.deg(x), math.deg(y), math.deg(z))
+		end
+		local function place(a, cf)
+			a.CFrame = cf
+			return true
+		end
+		-- The other axis, projected off the new one; when they are parallel, the third
+		-- axis stands in.
+		local function frame(position, axis, other, spare)
+			local projected = other - other:Dot(axis) * axis
+			if projected.Magnitude < 1e-6 then
+				projected = spare - spare:Dot(axis) * axis
+			end
+			return projected.Unit
+		end
+		local function setAxis(a, v)
+			if v.Magnitude == 0 then
+				return true
+			end
+			local cf, x = a.CFrame, v.Unit
+			local y = frame(cf.Position, x, cf.UpVector, -cf.LookVector)
+			return place(a, CFrame.fromMatrix(cf.Position, x, y))
+		end
+		local function setSecondary(a, v)
+			if v.Magnitude == 0 then
+				return true
+			end
+			local cf = a.CFrame
+			local x = cf.RightVector
+			local y = frame(cf.Position, x, v.Unit, cf.UpVector)
+			return place(a, CFrame.fromMatrix(cf.Position, x, y))
+		end
+		local function world(a)
+			return parentFrame(a) * a.CFrame
+		end
+		derive("Attachment", {
+			Position = {
+				function(a)
+					return a.CFrame.Position
+				end,
+				function(a, v)
+					return place(a, CFrame.new(expect("Position", "Vector3", v)) * a.CFrame.Rotation)
+				end,
+			},
+			Orientation = {
+				function(a)
+					return angles(a.CFrame:ToOrientation())
+				end,
+				function(a, v)
+					v = expect("Orientation", "Vector3", v)
+					local r = CFrame.fromOrientation(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+					return place(a, CFrame.new(a.CFrame.Position) * r)
+				end,
+			},
+			Axis = {
+				function(a)
+					return a.CFrame.RightVector
+				end,
+				function(a, v)
+					return setAxis(a, expect("Axis", "Vector3", v))
+				end,
+			},
+			SecondaryAxis = {
+				function(a)
+					return a.CFrame.UpVector
+				end,
+				function(a, v)
+					return setSecondary(a, expect("SecondaryAxis", "Vector3", v))
+				end,
+			},
+			WorldCFrame = {
+				world,
+				function(a, v)
+					return place(a, parentFrame(a):ToObjectSpace(expect("WorldCFrame", "CFrame", v)))
+				end,
+			},
+			WorldPosition = {
+				function(a)
+					return world(a).Position
+				end,
+				function(a, v)
+					v = parentFrame(a):PointToObjectSpace(expect("WorldPosition", "Vector3", v))
+					return place(a, CFrame.new(v) * a.CFrame.Rotation)
+				end,
+			},
+			WorldOrientation = {
+				function(a)
+					return angles(world(a):ToOrientation())
+				end,
+				function(a, v)
+					v = expect("WorldOrientation", "Vector3", v)
+					local r = CFrame.fromOrientation(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+					return place(a, CFrame.new(a.CFrame.Position) * parentFrame(a).Rotation:ToObjectSpace(r))
+				end,
+			},
+			WorldAxis = {
+				function(a)
+					return world(a).RightVector
+				end,
+				function(a, v)
+					return setAxis(a, parentFrame(a):VectorToObjectSpace(expect("WorldAxis", "Vector3", v)))
+				end,
+			},
+			WorldSecondaryAxis = {
+				function(a)
+					return world(a).UpVector
+				end,
+				function(a, v)
+					return setSecondary(a, parentFrame(a):VectorToObjectSpace(expect("WorldSecondaryAxis", "Vector3", v)))
+				end,
+			},
+		})
+	end
 	-- TweenInfo is a read-only value compared by its fields. Enum arguments may be
 	-- items, names or values.
 	local INFO = { "Time", "EasingStyle", "EasingDirection", "RepeatCount", "Reverses", "DelayTime" }
