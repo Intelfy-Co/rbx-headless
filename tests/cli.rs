@@ -2502,6 +2502,34 @@ fn datamodel_place_properties_have_defaults() {
 }
 
 #[test]
+fn server_details_come_from_the_fixture() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game:GetService("Players").Player1
+        -- Server details come from headless.server.
+        assert(game.PrivateServerOwnerId == 0 and game.ServerRegion == "" and game.MatchmakingType == Enum.MatchmakingType.Default)
+        headless.server = { PrivateServerOwnerId = p.UserId, ServerRegion = "LHR", MatchmakingType = Enum.MatchmakingType.XboxOnly }
+        assert(game.PrivateServerOwnerId == p.UserId and game.ServerRegion == "LHR" and game.MatchmakingType == Enum.MatchmakingType.XboxOnly)
+        assert(headless.client(p, [[
+            return game.PrivateServerOwnerId == game.Players.LocalPlayer.UserId and game.ServerRegion == ""
+                and game.MatchmakingType == Enum.MatchmakingType.Default
+        ]]))
+        for _, key in { "PrivateServerOwnerId", "ServerRegion", "MatchmakingType" } do
+            local ok, err = pcall(function() game[key] = game[key] end)
+            assert(not ok and err:find(`Unable to assign property {key}. Property is read only`), err)
+        end
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn dates_and_missing_globals_follow_roblox() {
     run(
         &[

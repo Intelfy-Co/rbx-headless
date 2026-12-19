@@ -1959,6 +1959,32 @@ return function(host, env, heartbeat, signal)
 			s.Resumed:fire(s.SoundId)
 		end
 	end)
+	-- Server details come from headless.server: PrivateServerOwnerId (0 by default),
+	-- and, on the server only, ServerRegion ("", as in Studio) and MatchmakingType
+	-- (Default). Clients see an empty region and the Default matchmaking type, as in
+	-- Roblox. Genre is left unreadable: Roblox documents it as broken.
+	do
+		local function server(dm)
+			return if dm == game then headless.server or {} else {}
+		end
+		host.derivedProps.derive("DataModel", {
+			PrivateServerOwnerId = {
+				function()
+					return (headless.server or {}).PrivateServerOwnerId or 0
+				end,
+			},
+			ServerRegion = {
+				function(dm)
+					return server(dm).ServerRegion or ""
+				end,
+			},
+			MatchmakingType = {
+				function(dm)
+					return server(dm).MatchmakingType or Enum.MatchmakingType.Default
+				end,
+			},
+		})
+	end
 	-- A sound loads when headless.soundLengths gives its SoundId's length. A SoundId set
 	-- during the session loads on the next frame and fires Loaded; sounds already in
 	-- the place have loaded. IsPaused is whether the sound is not playing, and
