@@ -1,13 +1,15 @@
 // Rigid-body dynamics on Rapier. Luau keeps the assemblies: anchored and grounded
 // parts become fixed colliders, loose assemblies dynamic bodies with one collider
-// per part, and characters kinematic capsules that the character controller moves.
+// per part, and characters capsules that the character controller places each frame.
+// A capsule is a dynamic body that only loose bodies touch, so the two exchange
+// momentum by their masses.
 use crate::physics::Body;
 use lune_roblox::datatypes::types::{CFrame, Vector3};
 use mlua::{Lua, Result, Table, UserDataRef as Ref};
 use rapier3d::prelude::*;
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     rc::Rc,
 };
 
@@ -84,14 +86,25 @@ struct Dynamics {
     ground: Option<RigidBodyHandle>,
     // Pairs of part ids that never collide, lower id first.
     apart: BTreeSet<(u32, u32)>,
+    // Character capsules' bodies.
+    capsules: HashSet<RigidBodyHandle>,
 }
-// Contacts between the parts of a no-collision pair are dropped.
-struct Apart<'a>(&'a BTreeSet<(u32, u32)>);
+// Contacts between the parts of a no-collision pair are dropped, and a capsule
+// touches only loose bodies: the character controller handles the rest.
+struct Apart<'a>(&'a BTreeSet<(u32, u32)>, &'a HashSet<RigidBodyHandle>);
 impl PhysicsHooks for Apart<'_> {
     fn filter_contact_pair(&self, c: &PairFilterContext) -> Option<SolverFlags> {
         let a = c.colliders[c.collider1].user_data as u32;
         let b = c.colliders[c.collider2].user_data as u32;
-        if self.0.contains(&(a.min(b), a.max(b))) {
+        let capsule = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.1.contains(&h));
+        let loose = |h: Option<RigidBodyHandle>| {
+            h.is_some_and(|h| !self.1.contains(&h) && c.bodies[h].is_dynamic())
+        };
+        let (ca, cb) = (capsule(c.rigid_body1), capsule(c.rigid_body2));
+        if self.0.contains(&(a.min(b), a.max(b)))
+            || (ca && !loose(c.rigid_body2))
+            || (cb && !loose(c.rigid_body1))
+        {
             None
         } else {
             Some(SolverFlags::COMPUTE_RIGID_IMPULSES)
@@ -194,6 +207,7 @@ impl Dynamics {
     }
     fn drop_body(&mut self, key: u32) {
         if let Some(h) = self.bodies.remove(&key) {
+            self.capsules.remove(&h);
             self.world.remove_body(h);
         }
     }
@@ -227,20 +241,22 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             Ok(())
         })?,
     )?;
-    // body(key, cf, kind, parts, linvel, angvel) adds or replaces a body at cf, with a
-    // collider per part, and returns its mass. kind is "dynamic" or "kinematic".
+    // body(key, cf, kind, parts, linvel, angvel, mass) adds or replaces a body at cf,
+    // with a collider per part, and returns its mass. kind is "dynamic" or
+    // "character": a capsule of the given mass that neither turns nor falls.
     let s = d.clone();
     api.set(
         "body",
         lua.create_function(
             move |_,
-                  (key, cf, kind, parts, linvel, angvel): (
+                  (key, cf, kind, parts, linvel, angvel, mass): (
                 u32,
                 Ref<CFrame>,
                 String,
                 Table,
                 Option<Ref<Vector3>>,
                 Option<Ref<Vector3>>,
+                Option<f32>,
             )| {
                 let mut d = s.borrow_mut();
                 d.drop_body(key);
@@ -248,9 +264,14 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 if !pose.is_finite() {
                     return Err(mlua::Error::runtime("nonfinite body pose"));
                 }
-                let builder = match kind.as_str() {
-                    "kinematic" => RigidBodyBuilder::kinematic_position_based(),
-                    _ => RigidBodyBuilder::dynamic().ccd_enabled(true),
+                let character = kind == "character";
+                let builder = if character {
+                    RigidBodyBuilder::dynamic()
+                        .lock_rotations()
+                        .gravity_scale(0.)
+                        .additional_mass(mass.unwrap_or(1.).max(1e-3))
+                } else {
+                    RigidBodyBuilder::dynamic().ccd_enabled(true)
                 };
                 let body = builder
                     .pose(pose)
@@ -263,6 +284,9 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     d.world.insert_collider(c, Some(h));
                 }
                 d.bodies.insert(key, h);
+                if character {
+                    d.capsules.insert(h);
+                }
                 let b = &d.world.bodies[h];
                 Ok((b.mass(), lua_vec(b.center_of_mass())))
             },
@@ -458,17 +482,22 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
+    // place(key, cf, linvel) moves a capsule to its character, at its velocity.
     let s = d.clone();
     api.set(
-        "kinematic",
-        lua.create_function(move |_, (key, cf): (u32, Ref<CFrame>)| {
-            let mut d = s.borrow_mut();
-            let pose = pose_of(&cf);
-            if pose.is_finite() {
-                d.body(key)?.set_next_kinematic_position(pose);
-            }
-            Ok(())
-        })?,
+        "place",
+        lua.create_function(
+            move |_, (key, cf, linvel): (u32, Ref<CFrame>, Ref<Vector3>)| {
+                let mut d = s.borrow_mut();
+                let pose = pose_of(&cf);
+                if pose.is_finite() {
+                    let b = d.body(key)?;
+                    b.set_position(pose, true);
+                    b.set_linvel(vec(&linvel), true);
+                }
+                Ok(())
+            },
+        )?,
     )?;
     let s = d.clone();
     api.set(
@@ -488,9 +517,14 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             let n = substeps.clamp(1, 16);
             d.world.gravity = Vector::new(0., -gravity, 0.);
             d.world.integration_parameters.dt = dt / n as f32;
-            let Dynamics { world, apart, .. } = &mut *d;
+            let Dynamics {
+                world,
+                apart,
+                capsules,
+                ..
+            } = &mut *d;
             for _ in 0..n {
-                world.step_with_events(&Apart(apart), &());
+                world.step_with_events(&Apart(apart, capsules), &());
             }
             // Forces last one frame.
             let handles: Vec<_> = d.bodies.values().copied().collect();
