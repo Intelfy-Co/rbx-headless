@@ -6192,6 +6192,93 @@ fn gamepads_navigate_gui_selection_within_groups() {
 }
 
 #[test]
+fn gui_service_settings_and_auto_select_follow_roblox() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        local gs = game:GetService("GuiService")
+        -- Roblox's defaults, on the server and on a client.
+        assert(gs.PreferredTextSize == Enum.PreferredTextSize.Medium and gs.PreferredTransparency == 1)
+        assert(gs.ReducedMotionEnabled == false and gs.ViewportDisplaySize == Enum.DisplaySize.Medium)
+        assert(gs.GuiNavigationEnabled and gs.AutoSelectGuiEnabled and gs.CoreGuiNavigationEnabled and gs.TouchControlsEnabled)
+        for _, key in { "PreferredTextSize", "PreferredTransparency", "ReducedMotionEnabled", "ViewportDisplaySize" } do
+            local ok, err = pcall(function() gs[key] = gs[key] end)
+            assert(not ok and err:find("read only"), err)
+        end
+        gs.TouchControlsEnabled = false
+        assert(gs.TouchControlsEnabled == false)
+        assert(not pcall(function() gs.GuiNavigationEnabled = 1 end))
+        -- headless.guiSettings changes a player's settings and fires their change signals.
+        client([[
+            local gs = game:GetService("GuiService")
+            _G.changes = {}
+            gs:GetPropertyChangedSignal("PreferredTextSize"):Connect(function() table.insert(_G.changes, gs.PreferredTextSize.Name) end)
+            gs.Changed:Connect(function(key) table.insert(_G.changes, key) end)
+        ]])
+        headless.guiSettings(p, { PreferredTextSize = Enum.PreferredTextSize.Largest, ReducedMotionEnabled = true, PreferredTransparency = 0.25 })
+        headless.guiSettings(p, { ReducedMotionEnabled = true })
+        assert(client([[
+            local gs = game:GetService("GuiService")
+            table.sort(_G.changes)
+            return gs.PreferredTextSize == Enum.PreferredTextSize.Largest and gs.ReducedMotionEnabled and gs.PreferredTransparency == 0.25
+                and table.concat(_G.changes, ",") == "Largest,PreferredTextSize,PreferredTransparency,ReducedMotionEnabled"
+        ]]))
+        assert(gs.PreferredTextSize == Enum.PreferredTextSize.Medium)
+        assert(not pcall(headless.guiSettings, p, { PreferredTransparency = 2 }))
+        assert(not pcall(headless.guiSettings, p, { ViewportDisplaySize = Enum.PreferredTextSize.Large }))
+        assert(not pcall(headless.guiSettings, p, { SelectedObject = 1 }))
+        -- Select or Backslash enters navigation at the lowest SelectionOrder and leaves it.
+        client([[
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            for i = 1, 2 do
+                local b = Instance.new("TextButton")
+                b.Name, b.SelectionOrder, b.Parent = "B" .. i, 3 - i, gui
+            end
+            _G.processed = {}
+            game:GetService("UserInputService").InputBegan:Connect(function(io, processed) table.insert(_G.processed, processed) end)
+        ]])
+        local function selected()
+            return client([[local obj = game:GetService("GuiService").SelectedObject return obj and obj.Name]])
+        end
+        headless.key(p, Enum.KeyCode.ButtonSelect, true)
+        assert(selected() == "B2")
+        headless.key(p, Enum.KeyCode.BackSlash, true)
+        assert(selected() == nil)
+        headless.key(p, Enum.KeyCode.BackSlash, true)
+        assert(selected() == "B2")
+        -- The key presses that change the selection are processed.
+        assert(client([[return #_G.processed == 3 and _G.processed[1] and _G.processed[2] and _G.processed[3] ]]))
+        -- Without AutoSelectGuiEnabled, or with navigation off, nothing is selected.
+        client([[
+            local gs = game:GetService("GuiService")
+            gs.SelectedObject = nil
+            gs.AutoSelectGuiEnabled = false
+        ]])
+        headless.key(p, Enum.KeyCode.ButtonSelect, true)
+        assert(selected() == nil)
+        client([[
+            local gs = game:GetService("GuiService")
+            gs.AutoSelectGuiEnabled = true
+            gs.GuiNavigationEnabled = false
+            gs.SelectedObject = gs.Parent.Players.LocalPlayer.PlayerGui.ScreenGui.B1
+        ]])
+        headless.key(p, Enum.KeyCode.BackSlash, true)
+        headless.key(p, Enum.KeyCode.DPadDown, true)
+        assert(selected() == "B1")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_objects_report_rendered_text_bounds_and_fonts() {
     run(
         &[

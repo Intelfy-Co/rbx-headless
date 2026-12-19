@@ -4637,10 +4637,7 @@ return function(host, env, heartbeat, signal)
 	local function navigate(world, input, data)
 		local gs = world:GetService("GuiService")
 		local current = gs.SelectedObject
-		local ok, enabled = pcall(function()
-			return gs.GuiNavigationEnabled
-		end)
-		if not current or (ok and not enabled) or (navigation[input] or {})[data.UserInputType] == false then
+		if not current or not gs.GuiNavigationEnabled or (navigation[input] or {})[data.UserInputType] == false then
 			return false
 		end
 		if data.KeyCode == Enum.KeyCode.ButtonA then
@@ -4687,6 +4684,82 @@ return function(host, env, heartbeat, signal)
 			gs.SelectedObject = target
 		end
 		return true
+	end
+	-- GuiService's player settings come from headless.guiSettings(player, values) on that
+	-- player's client and keep Roblox's defaults elsewhere. The navigation switches are
+	-- writable and on by default. Text is not scaled by PreferredTextSize, and no touch
+	-- thumbstick or jump button is simulated for TouchControlsEnabled to hide.
+	do
+		local derive, expect, stored = host.derivedProps.derive, host.derivedProps.expect, host.derivedProps.stored
+		local SETTINGS = {
+			PreferredTextSize = { Enum.PreferredTextSize.Medium, Enum.PreferredTextSize },
+			PreferredTransparency = { 1, "number" },
+			ReducedMotionEnabled = { false, "boolean" },
+			ViewportDisplaySize = { Enum.DisplaySize.Medium, Enum.DisplaySize },
+		}
+		local chosen = {}
+		local entries = {}
+		for key, spec in SETTINGS do
+			entries[key] = {
+				function(gs)
+					local v = (chosen[gs] or {})[key]
+					if v == nil then
+						return spec[1]
+					end
+					return v
+				end,
+			}
+		end
+		for _, key in { "GuiNavigationEnabled", "AutoSelectGuiEnabled", "CoreGuiNavigationEnabled", "TouchControlsEnabled" } do
+			entries[key] = {
+				stored(key, true),
+				function(_, v)
+					expect(key, "boolean", v)
+				end,
+			}
+		end
+		derive("GuiService", entries)
+		function headless.guiSettings(player, values)
+			assert(type(values) == "table", "Expected a table of GuiService settings")
+			for key, v in values do
+				local spec = SETTINGS[key]
+				assert(spec, `{key} is not a GuiService setting`)
+				local ok = if type(spec[2]) == "string" then typeof(v) == spec[2] else typeof(v) == "EnumItem" and v.EnumType == spec[2]
+				assert(ok, `{key} expects {tostring(spec[2])}`)
+				assert(key ~= "PreferredTransparency" or (v >= 0 and v <= 1), "PreferredTransparency must be between 0 and 1")
+			end
+			local gs = headless.clientGame(player):GetService("GuiService")
+			host.onClient(player, function()
+				for key, v in values do
+					chosen[gs] = chosen[gs] or {}
+					if chosen[gs][key] ~= v and gs[key] ~= v then
+						chosen[gs][key] = v
+						host.event(gs, key):fire()
+						host.event(gs, "Changed"):fire(key)
+					end
+				end
+			end)
+		end
+		-- With AutoSelectGuiEnabled, the gamepad Select button or the Backslash key
+		-- selects the selectable object in the PlayerGui with the lowest SelectionOrder,
+		-- and clears the selection when there is one, as entering and leaving GUI
+		-- navigation does.
+		function host.autoSelect(world, input, data)
+			local gs = world:GetService("GuiService")
+			local player = world:GetService("Players").LocalPlayer
+			local gui = player and player:FindFirstChildOfClass("PlayerGui")
+			if not gui or not gs.GuiNavigationEnabled or not gs.AutoSelectGuiEnabled then
+				return false
+			elseif isGamepad(data.UserInputType) and (navigation[input] or {})[data.UserInputType] == false then
+				return false
+			end
+			if gs.SelectedObject then
+				gs.SelectedObject = nil
+			else
+				gs:Select(gui)
+			end
+			return true
+		end
 	end
 	-- Sends input to the player's client: a KeyCode from the keyboard, a mouse
 	-- button UserInputType, or a gamepad KeyCode from `gamepad` (Gamepad1 unless
@@ -4769,6 +4842,9 @@ return function(host, env, heartbeat, signal)
 				activate(cas, data, down)
 			end
 			local navigated = not sink and down and isGamepad(data.UserInputType) and navigate(world, input, data)
+			if not sink and down and not navigated and (data.KeyCode == Enum.KeyCode.ButtonSelect or data.KeyCode == Enum.KeyCode.BackSlash) then
+				navigated = host.autoSelect(world, input, data)
+			end
 			local e = if down then input.InputBegan else input.InputEnded
 			e:fire(data, sink or overGui == true or navigated == true)
 		end)
