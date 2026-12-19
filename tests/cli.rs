@@ -2169,6 +2169,89 @@ fn player_camera_and_movement_settings_come_from_starter_player() {
 }
 
 #[test]
+fn player_presence_and_account_details() {
+    let root = tempfile::tempdir().unwrap();
+    for (name, source) in [
+        (
+            "Presence.server.luau",
+            r#"game.Players.PlayerAdded:Connect(function(p)
+                local log = { p.Presence.Name }
+                p:GetPropertyChangedSignal("Presence"):Connect(function()
+                    table.insert(log, p.Presence.Name)
+                    p:SetAttribute("presence", table.concat(log, ","))
+                end)
+            end)"#,
+        ),
+        (
+            "default.project.json",
+            r#"{"name":"presence","tree":{"$className":"DataModel",
+                "ServerScriptService":{"Presence":{"$path":"Presence.server.luau"}}}}"#,
+        ),
+    ] {
+        fs::write(root.path().join(name), source).unwrap();
+    }
+    // A player is Loading until the client has loaded, then Connected.
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+            task.wait(0.5)
+            local p = game.Players:GetPlayers()[1]
+            assert(p:GetAttribute("presence") == "Loading,Connected", p:GetAttribute("presence"))
+            assert(p.Presence == Enum.PlayerPresence.Connected)
+            assert(headless.client(p, "return game.Players.LocalPlayer.Presence == Enum.PlayerPresence.Connected"))
+        "#,
+        ],
+        0,
+    );
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local players = game:GetService("Players")
+        local a = players:GetPlayers()[1]
+        assert(a.Presence == Enum.PlayerPresence.Connected and a.AccountAge == 0 and a.FollowUserId == 0)
+        assert(a.HasVerifiedBadge == false and a.AgeChecked == Enum.AgeCheckStatus.Unchecked)
+        assert(a.DeviceTrustLevel == Enum.PlayerDeviceTrustLevel.Pending and a.GameplayPaused == false)
+        assert(a.FrustumStreaming == Enum.FrustumStreamingMode.Default)
+        headless.users = { [9] = { AccountAge = 30, FollowUserId = a.UserId, HasVerifiedBadge = true, AgeChecked = true, DeviceTrustLevel = Enum.PlayerDeviceTrustLevel.Full } }
+        -- Without a client, a player is Connected on the next frame.
+        local seen
+        players.PlayerAdded:Connect(function(p) seen = p.Presence end)
+        local b = headless.join(9)
+        assert(seen == Enum.PlayerPresence.Loading and b.Presence == Enum.PlayerPresence.Loading)
+        local changed = 0
+        b:GetPropertyChangedSignal("Presence"):Connect(function() changed += 1 end)
+        task.wait()
+        assert(b.Presence == Enum.PlayerPresence.Connected and changed == 1)
+        assert(b.AccountAge == 30 and b.FollowUserId == a.UserId and b.HasVerifiedBadge and b.AgeChecked == Enum.AgeCheckStatus.Checked)
+        -- Device trust stays Pending in Studio and for other players' clients.
+        assert(b.DeviceTrustLevel == Enum.PlayerDeviceTrustLevel.Pending)
+        headless.studio = false
+        assert(b.DeviceTrustLevel == Enum.PlayerDeviceTrustLevel.Full)
+        headless.sync()
+        assert(headless.client(b, "return game.Players.LocalPlayer.DeviceTrustLevel == Enum.PlayerDeviceTrustLevel.Full"))
+        assert(headless.client(a, "return game.Players:GetPlayerByUserId(9).DeviceTrustLevel == Enum.PlayerDeviceTrustLevel.Pending"))
+        for _, key in { "Presence", "AccountAge", "FollowUserId", "AgeChecked", "DeviceTrustLevel", "GameplayPaused" } do
+            local ok, err = pcall(function() b[key] = b[key] end)
+            assert(not ok and err:find(`Unable to assign property {key}. Property is read only`), err)
+        end
+        b.FrustumStreaming = "Enabled"
+        assert(b.FrustumStreaming == Enum.FrustumStreamingMode.Enabled)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn group_relations_join_prompts_segments_and_brand_projects() {
     run(
         &[

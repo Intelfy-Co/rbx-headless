@@ -593,10 +593,93 @@ return function(host, env, heartbeat, signal)
 			number("CharacterAppearanceId"),
 		}
 		derive("Player", entries)
+
+		-- Presence is Loading from the join until the player's client has loaded, then
+		-- Connected. A player without a client is Connected on the next frame, as a
+		-- device that does not report loading is. Account details come from
+		-- headless.users[userId]. DeviceTrustLevel stays Pending in Studio, as in
+		-- Roblox, and on other players' clients.
+		local Presence = Enum.PlayerPresence
+		local function account(player)
+			return (headless.users or {})[(host.original(player) or player).UserId] or {}
+		end
+		local function connect(player)
+			local ok, now = pcall(host.rawGet, player, "Presence")
+			if not ok or now == Presence.Connected or player.Parent == nil then
+				return
+			end
+			local list = { player }
+			for _, copy in host.replicas(player) do
+				table.insert(list, copy)
+			end
+			for _, p in list do
+				host.rawSet(p, "Presence", Presence.Connected)
+				host.event(p, "Presence"):fire()
+				host.event(p, "Changed"):fire("Presence")
+			end
+		end
+		host.playerLoaded = connect
+		derive("Player", {
+			Presence = {
+				reader("Presence", function()
+					return Presence.Connected
+				end),
+			},
+			AccountAge = {
+				function(player)
+					return account(player).AccountAge or 0
+				end,
+			},
+			FollowUserId = {
+				function(player)
+					return account(player).FollowUserId or 0
+				end,
+			},
+			HasVerifiedBadge = {
+				reader("HasVerifiedBadge", function(player)
+					return account(player).HasVerifiedBadge == true
+				end),
+				boolean("HasVerifiedBadge"),
+			},
+			AgeChecked = {
+				function(player)
+					return if account(player).AgeChecked then Enum.AgeCheckStatus.Checked else Enum.AgeCheckStatus.Unchecked
+				end,
+			},
+			DeviceTrustLevel = {
+				function(player)
+					local local_ = player.Parent and player.Parent:IsA("Players") and player.Parent.LocalPlayer
+					local level = account(player).DeviceTrustLevel
+					if headless.studio or (local_ ~= nil and local_ ~= player) or typeof(level) ~= "EnumItem" then
+						return Enum.PlayerDeviceTrustLevel.Pending
+					end
+					return level
+				end,
+			},
+			-- Nothing streams, so gameplay never pauses for it.
+			GameplayPaused = {
+				function()
+					return false
+				end,
+			},
+			FrustumStreaming = {
+				reader("FrustumStreaming", function()
+					return Enum.FrustumStreamingMode.Default
+				end),
+				enum("FrustumStreaming", Enum.FrustumStreamingMode),
+			},
+		})
 		for _, player in game:GetService("Players"):GetPlayers() do
 			settle(player)
+			host.rawSet(player, "Presence", Presence.Connected)
 		end
-		host.playerJoining = settle
+		host.playerJoining = function(player)
+			settle(player)
+			host.rawSet(player, "Presence", Presence.Loading)
+			if not host.playing or host.noClients then
+				env.task.defer(connect, player)
+			end
+		end
 	end
 	-- Verification comes from headless.verified[userId], the highest VerifiedLevel the
 	-- user meets. Server only, and always false in Studio, as in Roblox.
