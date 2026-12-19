@@ -6113,6 +6113,39 @@ fn multiplayer_and_disaster_examples() {
 }
 
 #[test]
+fn network_ping_is_the_round_trip_of_the_latency() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "--network-latency",
+            "100",
+            "-e",
+            r#"
+        local a, b = unpack(game.Players:GetPlayers())
+        assert(a:GetNetworkPing() == 0.2 and b:GetNetworkPing() == 0.2)
+        assert(headless.client(a, "return game.Players.LocalPlayer:GetNetworkPing()") == 0.2)
+        -- A client may ask only about its own player.
+        local ok, err = headless.client(a, [[
+            local other = game.Players:GetPlayers()[2]
+            return pcall(other.GetNetworkPing, other)
+        ]])
+        assert(not ok and err:find("LocalPlayer"), err)
+        headless.latency = 0.03
+        assert(a:GetNetworkPing() == 0.06)
+        -- A fixture value for a user wins.
+        headless.ping = { [b.UserId] = 0.5 }
+        assert(b:GetNetworkPing() == 0.5 and a:GetNetworkPing() == 0.06)
+        headless.latency, headless.ping = 0, nil
+        assert(a:GetNetworkPing() == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn network_latency_delays_remotes_invocations_and_replication() {
     run(
         &[
