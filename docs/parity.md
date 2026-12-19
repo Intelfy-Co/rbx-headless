@@ -226,7 +226,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 177. [x] **Spawn locations.** (#42) Characters spawn on a random enabled SpawnLocation open to their team (Neutral, or a matching TeamColor), or at `Player.RespawnLocation`, and AllowTeamChangeOnTouch moves a player who touches a spawn to its team. Team games and obbies place players this way at startup; today every character spawns on the first SpawnLocation found.
 178. [x] **Spawn force fields.** (#42) A character spawning at a SpawnLocation gets a ForceField for the spawn's Duration, and `Humanoid:TakeDamage` leaves humanoids a ForceField protects unharmed, as Roblox documents.
 179. [x] **Network ping.** (#42) `Player:GetNetworkPing` returns the round trip of the simulated network latency; today it is always 0. Lag compensation reads it every shot.
-180. [ ] **Tool pickups.** A character that touches the Handle of a Tool in the Workspace picks it up and equips it, as Roblox's tools guide documents.
+180. [x] **Tool pickups.** A character that touches the Handle of a Tool in the Workspace picks it up and equips it, as Roblox's tools guide documents.
 181. [ ] **Backpack hotbar.** With the Backpack CoreGui enabled, the number keys equip and unequip a player's tools in hotbar order, and Backspace drops an equipped tool whose CanBeDropped is true, as Roblox's default backpack does.
 182. [ ] **Swimming.** A Humanoid in terrain water enters the Swimming state, swims at 87.5% of its WalkSpeed and fires `Humanoid.Swimming`, as Roblox documents.
 183. [ ] **Idle players.** `Player.Idled` fires on a client about two minutes after its last input and every 30 seconds after, and players idle for 20 minutes are disconnected, as Roblox documents. AFK systems listen for it.
