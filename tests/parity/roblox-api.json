@@ -2087,6 +2087,22 @@
     "VREnabled"
    ]
   },
+  "VirtualInput": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "SendKey",
+    "SendMouseButton",
+    "SendMouseDelta",
+    "SendMousePosition",
+    "SendPointerAction",
+    "SendTextInput",
+    "SendTouch"
+   ],
+   "properties": [
+    "ScreenInsets"
+   ]
+  },
   "WebStreamClient": {
    "callbacks": [],
    "events": [

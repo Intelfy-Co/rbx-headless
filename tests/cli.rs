@@ -6067,6 +6067,94 @@ fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
 }
 
 #[test]
+fn virtual_input_drives_client_input_and_vr_recenters_the_head() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        assert(not pcall(function() return game:GetService("UserInputService"):CreateVirtualInput() end))
+        client([[
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local button = Instance.new("TextButton")
+            button.Size, button.Position, button.Parent = UDim2.fromOffset(100, 100), UDim2.fromOffset(200, 200), gui
+            local box = Instance.new("TextBox")
+            box.Size, box.Position, box.Parent = UDim2.fromOffset(100, 30), UDim2.fromOffset(400, 200), gui
+            _G.button, _G.box, _G.log, _G.wheel = button, box, {}, 0
+            button.Activated:Connect(function() table.insert(_G.log, "activated") end)
+            local UIS = game:GetService("UserInputService")
+            UIS.InputBegan:Connect(function(io) table.insert(_G.log, io.UserInputType.Name .. " " .. io.KeyCode.Name) end)
+            UIS.TouchStarted:Connect(function(io) table.insert(_G.log, "touch " .. io.Position.X .. "," .. io.Position.Y) end)
+            UIS.PointerAction:Connect(function(wheel) _G.wheel += wheel end)
+            _G.vi = UIS:CreateVirtualInput()
+            assert(_G.vi.ScreenInsets == Enum.ScreenInsets.None)
+        ]])
+        local log = client([[
+            local vi = _G.vi
+            vi:SendKey(true, Enum.KeyCode.W)
+            vi:SendKey(false, Enum.KeyCode.W)
+            assert(not pcall(vi.SendKey, vi, true, Enum.KeyCode.Escape))
+            assert(not pcall(vi.SendKey, vi, true, Enum.KeyCode.W, true))
+            vi:SendKey(true, Enum.KeyCode.Backspace, true)
+            vi.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+            vi:SendMouseButton(Vector2.new(250, 250), Enum.UserInputType.MouseButton1, true)
+            assert(not pcall(vi.SendMouseButton, vi, Vector2.new(250, 250), Enum.UserInputType.MouseButton1, true))
+            vi:SendMouseButton(Vector2.new(250, 250), Enum.UserInputType.MouseButton1, false)
+            assert(not pcall(vi.SendMouseButton, vi, Vector2.new(250, 250), Enum.UserInputType.Touch, true))
+            vi:SendPointerAction(Vector2.new(250, 250), { Wheel = 2 })
+            vi:SendPointerAction(Vector2.new(250, 250), {})
+            assert(not pcall(vi.SendMouseDelta, vi, Vector2.new(5, 0)))
+            _G.box:CaptureFocus()
+            vi:SendTextInput("hi")
+            vi:SendTextInput(" there")
+            vi:SendTouch(1, Enum.UserInputState.Begin, Vector2.new(250, 250))
+            assert(not pcall(vi.SendTouch, vi, 1, Enum.UserInputState.Begin, Vector2.new(250, 250)))
+            assert(not pcall(vi.SendTouch, vi, 2, Enum.UserInputState.End, Vector2.new(250, 250)))
+            vi:SendTouch(1, Enum.UserInputState.End, Vector2.new(250, 250))
+            task.wait()
+            task.wait()
+            vi.ScreenInsets = Enum.ScreenInsets.None
+            assert(not pcall(vi.SendMousePosition, vi, Vector2.new(20, 20)))
+            assert(not pcall(vi.SendMousePosition, vi, Vector2.new(0 / 0, 20)))
+            assert(_G.box.Text == "hi there" and _G.wheel == 2)
+            return table.concat(_G.log, ",")
+        ]])
+        assert(log == "Keyboard W,Keyboard Backspace,MouseButton1 None,activated,touch 250,250,Touch None,activated", log)
+        assert(headless.mouseLocation == Vector2.new(250, 250))
+
+        -- VR readings come from headless.vr on a client with VREnabled.
+        local head = client([[
+            local UIS = game:GetService("UserInputService")
+            UIS.VREnabled = true
+            _G.changes = 0
+            game:GetService("VRService").UserCFrameChanged:Connect(function() _G.changes += 1 end)
+            return UIS:GetUserCFrame(Enum.UserCFrame.Head) == CFrame.identity
+        ]])
+        assert(head)
+        headless.vr(p, { Head = CFrame.new(1, 5, 0) * CFrame.Angles(0, 1, 0), LeftHand = CFrame.new(1, 4, -1) })
+        assert(client([[
+            local VR = game:GetService("VRService")
+            local before = VR:GetUserCFrame(Enum.UserCFrame.Head)
+            game:GetService("UserInputService"):RecenterUserHeadCFrame()
+            local after = VR:GetUserCFrame(Enum.UserCFrame.Head)
+            local hand = VR:GetUserCFrame(Enum.UserCFrame.LeftHand)
+            return before.Position == Vector3.new(1, 5, 0) and after.Position.Magnitude < 1e-5
+                and after.LookVector:FuzzyEq(Vector3.new(0, 0, -1), 1e-5) and math.abs(hand.Position.Y + 1) < 1e-5
+                and VR:GetUserCFrameEnabled(Enum.UserCFrame.LeftHand) and not VR:GetUserCFrameEnabled(Enum.UserCFrame.RightHand)
+                and _G.changes == 4
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn gui_state_input_sink_and_rotation_follow_input() {
     run(
         &[
