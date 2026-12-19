@@ -402,6 +402,55 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 	end
+	-- Player.Idled fires on a client about two minutes after the player's last
+	-- input and every 30 seconds after while none comes, with the seconds since
+	-- that input, as Roblox documents. A player idle for 20 minutes is
+	-- disconnected, as Roblox does, and appended to headless.idleDisconnects,
+	-- unless headless.disconnectIdle is false. Roblox does not document when it
+	-- classifies a player as idle; here it is at the last input, or when the
+	-- client started.
+	headless.idleDisconnects = {}
+	local function watchIdle(c)
+		local from, mark = nil, 120
+		local function tick()
+			if c.gone or clients[c.player] ~= c then
+				return
+			end
+			if from ~= c.lastInput then
+				from, mark = c.lastInput, 120
+			end
+			local idle = host.clock() - from
+			if idle >= mark - 1e-6 then
+				local p = c.player
+				if mark >= 1200 and headless.disconnectIdle ~= false then
+					table.insert(headless.idleDisconnects, { player = p, userId = p.UserId })
+					host.onServer(function()
+						if p.Parent == players then
+							headless.leave(p)
+						end
+					end)
+					return
+				end
+				local me = c.forward[p]
+				if me then
+					within(c, task.spawn, function()
+						me.Idled:fire(idle)
+					end)
+				end
+				mark += 30
+			end
+			task.delay(math.max(0, from + mark - host.clock()), tick)
+		end
+		c.lastInput = host.clock()
+		task.delay(120, tick)
+	end
+	-- Synthetic input to a player's client keeps the player active.
+	function host.active(player)
+		local c = clients[player]
+		if c then
+			c.lastInput = host.clock()
+		end
+	end
 	local function ensureClient(p)
 		assert(p and p.Parent == players, "Player must be connected")
 		local c = clients[p]
@@ -430,6 +479,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			loading = {},
 		}
 		clients[p], byGame[world] = c, c
+		watchIdle(c)
 		if host.clientStarted then
 			host.clientStarted(p)
 		end

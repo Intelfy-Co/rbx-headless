@@ -4137,6 +4137,7 @@ return function(host, env, heartbeat, signal)
 	-- `down`, only presses (true) or releases (false) it.
 	function headless.prompt(player, prompt, down)
 		assert(player.Parent == game.Players and prompt:IsA("ProximityPrompt"), "Invalid interaction")
+		host.active(player)
 		if down == false then
 			endHold(prompt, player)
 			return
@@ -4888,6 +4889,7 @@ return function(host, env, heartbeat, signal)
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
 		local from = headless.mouseLocation or Vector2.zero
+		host.active(player)
 		host.onClient(player, function()
 			host.interacted(input, false)
 		end)
@@ -4950,6 +4952,7 @@ return function(host, env, heartbeat, signal)
 	function headless.wheel(player, delta)
 		assert(type(delta) == "number" and delta ~= 0, "Expected a nonzero wheel delta")
 		local world = headless.clientGame(player)
+		host.active(player)
 		local input = world:GetService("UserInputService")
 		host.onClient(player, function()
 			host.interacted(input, false)
@@ -4976,6 +4979,7 @@ return function(host, env, heartbeat, signal)
 		pan, pinch = pan or Vector2.zero, pinch or 0
 		assert(typeof(pan) == "Vector2" and type(pinch) == "number", "Expected a Vector2 pan and a number pinch")
 		local input = headless.clientGame(player):GetService("UserInputService")
+		host.active(player)
 		host.onClient(player, function()
 			local _, _, sunk = guiUnderMouse(input, nil, true)
 			input.PointerAction:fire(0, pan, pinch, sunk)
@@ -5107,6 +5111,7 @@ return function(host, env, heartbeat, signal)
 		local positions = { ... }
 		assert(positions[1] and typeof(positions[1]) == "Vector2", "Expected Vector2 positions")
 		local _, input = touchClient(player)
+		host.active(player)
 		host.onClient(player, function()
 			local list, _, sunk = guiUnderMouse(input, positions[1])
 			local data = { UserInputType = Enum.UserInputType.Touch, KeyCode = Enum.KeyCode:FromValue(0) }
@@ -5128,6 +5133,7 @@ return function(host, env, heartbeat, signal)
 		assert(GESTURES[kind], "Expected a gesture: Pan, Pinch, Rotate, LongPress, Swipe or Drag")
 		options = options or {}
 		local _, input = touchClient(player)
+		host.active(player)
 		local start = options.positions or { options.position or Vector2.zero }
 		local duration = options.duration or 0.25
 		local center = Vector2.zero
@@ -5519,6 +5525,7 @@ return function(host, env, heartbeat, signal)
 		headless.gamepad(player, gamepad, true)
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
+		host.active(player)
 		local pad = inputs(input).pads[gamepad]
 		local last = pad[stick] and pad[stick].Position or Vector3.zero
 		local at = Vector3.new(position.X, position.Y, 0)
@@ -5542,6 +5549,7 @@ return function(host, env, heartbeat, signal)
 	function headless.key(player, key, down, gamepad)
 		local world = headless.clientGame(player)
 		local input = world:GetService("UserInputService")
+		host.active(player)
 		local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
 		local data = {
 			KeyCode = key,
