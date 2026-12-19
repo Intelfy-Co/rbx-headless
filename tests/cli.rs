@@ -4194,7 +4194,78 @@ fn multiplayer_and_disaster_examples() {
 }
 
 #[test]
-fn unreliable_remote_events_work_like_remote_events() {
+fn remote_payload_limits_drops_and_throttling() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players.Player1
+        local RS = game:GetService("ReplicatedStorage")
+        local fast = Instance.new("UnreliableRemoteEvent")
+        fast.Name = "Fast"
+        fast.Parent = RS
+        local sure = Instance.new("RemoteEvent")
+        sure.Name = "Sure"
+        sure.Parent = RS
+        local unreliableGot, reliableGot = 0, {}
+        fast.OnServerEvent:Connect(function(_, n) unreliableGot += 1 end)
+        sure.OnServerEvent:Connect(function(_, n) table.insert(reliableGot, n) end)
+        task.wait()
+        -- Past 1000 bytes an unreliable message is dropped with a warning.
+        headless.client(p, [[
+            game.ReplicatedStorage.Fast:FireServer(string.rep("x", 1000))
+            game.ReplicatedStorage.Fast:FireServer(string.rep("x", 900))
+        ]])
+        assert(unreliableGot == 1 and headless.droppedMessages[1].reason == "Size")
+        -- A client sends about 500 messages a second per remote type.
+        headless.client(p, [[
+            for i = 1, 600 do
+                game.ReplicatedStorage.Fast:FireServer(i)
+                game.ReplicatedStorage.Sure:FireServer(i)
+            end
+        ]])
+        local throttled = 0
+        for _, d in headless.droppedMessages do
+            if d.reason == "Throttled" then
+                throttled += 1
+            end
+        end
+        assert(unreliableGot < 501 and throttled == 601 - unreliableGot, unreliableGot .. " " .. throttled)
+        assert(#reliableGot < 600)
+        task.wait(1)
+        assert(#reliableGot == 600 and reliableGot[1] == 1 and reliableGot[600] == 600)
+        for i = 2, 600 do
+            assert(reliableGot[i] == reliableGot[i - 1] + 1)
+        end
+        -- A seeded loss rate drops unreliable messages only.
+        headless.unreliableLoss = 1
+        local before = unreliableGot
+        headless.client(p, [[
+            game.ReplicatedStorage.Fast:FireServer(1)
+            game.ReplicatedStorage.Sure:FireServer(601)
+        ]])
+        assert(unreliableGot == before and reliableGot[601] == 601)
+        assert(headless.droppedMessages[#headless.droppedMessages].reason == "Lost")
+        headless.unreliableLoss = 0
+        -- Functions arrive as nil and instance keys as strings.
+        local got
+        sure.OnServerEvent:Connect(function(_, value) got = value end)
+        headless.client(p, [[
+            game.ReplicatedStorage.Sure:FireServer({ fn = print, [workspace] = true, n = 1 })
+        ]])
+        task.wait()
+        assert(got.fn == nil and got.n == 1 and got.Workspace == true)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn unreliable_remote_events_share_the_remote_event_api() {
     run(
         &[
             "--empty",
@@ -4206,15 +4277,16 @@ fn unreliable_remote_events_work_like_remote_events() {
         local remote = Instance.new("UnreliableRemoteEvent")
         remote.Name = "U"
         remote.Parent = game:GetService("ReplicatedStorage")
-        -- Sent before anything listens, so it waits for the first listener.
+        -- Sent before anything listens, so it is discarded rather than queued.
         headless.send(p, remote, 0)
+        assert(headless.droppedMessages[1].reason == "NoListener")
         local got = {}
         remote.OnServerEvent:Connect(function(player, n) table.insert(got, player.Name .. ":" .. n) end)
         headless.client(p, [[
             game:GetService("ReplicatedStorage"):WaitForChild("U"):FireServer(7)
         ]])
         task.wait()
-        assert(table.concat(got, ",") == "Player1:0,Player1:7", "server got " .. table.concat(got, ","))
+        assert(table.concat(got, ",") == "Player1:7", "server got " .. table.concat(got, ","))
         headless.client(p, [[
             _G.seen = {}
             game.ReplicatedStorage.U.OnClientEvent:Connect(function(n, t) table.insert(_G.seen, n .. t.k) end)
