@@ -6367,6 +6367,93 @@ fn text_objects_report_rendered_text_bounds_and_fonts() {
 }
 
 #[test]
+fn screen_orientation_mouse_icon_and_on_screen_keyboard() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function client(code) return headless.client(p, code) end
+        -- The mouse icon is one asset URI, read as a string or as Content.
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            assert(input.MouseIcon == "" and input.MouseIconContent == Content.none)
+            local seen = 0
+            input:GetPropertyChangedSignal("MouseIconContent"):Connect(function() seen += 1 end)
+            input.MouseIcon = "rbxassetid://163023520"
+            assert(input.MouseIconContent.Uri == "rbxassetid://163023520" and seen == 1)
+            input.MouseIconContent = Content.fromUri("rbxassetid://7")
+            assert(input.MouseIcon == "rbxassetid://7")
+            input.MouseIconContent = Content.none
+            assert(input.MouseIcon == "")
+            assert(not pcall(function() input.MouseIcon = 7 end))
+            return true
+        ]]))
+        -- A focused TextBox shows no on-screen keyboard where there is a keyboard.
+        client([[
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local box = Instance.new("TextBox")
+            box.Parent = gui
+            _G.box, _G.log = box, {}
+            box.ReturnPressedFromOnScreenKeyboard:Connect(function() table.insert(_G.log, "return") end)
+            box.FocusLost:Connect(function(enter) table.insert(_G.log, "lost " .. tostring(enter)) end)
+            local input = game:GetService("UserInputService")
+            input:GetPropertyChangedSignal("OnScreenKeyboardVisible"):Connect(function() table.insert(_G.log, "visible " .. tostring(input.OnScreenKeyboardVisible)) end)
+            box:CaptureFocus()
+            assert(not input.OnScreenKeyboardVisible and input.OnScreenKeyboardSize == Vector2.zero)
+            box:ReleaseFocus()
+            for _, key in { "OnScreenKeyboardVisible", "OnScreenKeyboardSize", "OnScreenKeyboardPosition" } do
+                assert(not pcall(function() input[key] = input[key] end))
+            end
+        ]])
+        -- On a touch screen without a keyboard it covers the bottom of the screen.
+        assert(client([[
+            local input = game:GetService("UserInputService")
+            input.TouchEnabled, input.KeyboardEnabled = true, false
+            _G.box:CaptureFocus()
+            return input.OnScreenKeyboardVisible and input.OnScreenKeyboardSize == Vector2.new(1280, 288)
+                and input.OnScreenKeyboardPosition == Vector2.new(0, 432)
+        ]]))
+        headless.key(p, Enum.KeyCode.Return, true)
+        local log = client([[
+            local input = game:GetService("UserInputService")
+            assert(not input.OnScreenKeyboardVisible and input.OnScreenKeyboardPosition == Vector2.zero)
+            return table.concat(_G.log, ", ")
+        ]])
+        assert(log == "lost false, visible true, return, lost true, visible false", log)
+        -- ScreenOrientation starts as StarterGui's; CurrentScreenOrientation is what shows.
+        game:GetService("StarterGui").ScreenOrientation = Enum.ScreenOrientation.Sensor
+        assert(client([[
+            local gui = game.Players.LocalPlayer.PlayerGui
+            _G.turns = 0
+            gui:GetPropertyChangedSignal("CurrentScreenOrientation"):Connect(function() _G.turns += 1 end)
+            assert(gui.CurrentScreenOrientation == Enum.ScreenOrientation.LandscapeLeft)
+            gui.ScreenOrientation = "LandscapeRight"
+            assert(gui.ScreenOrientation == Enum.ScreenOrientation.LandscapeRight)
+            assert(gui.CurrentScreenOrientation == Enum.ScreenOrientation.LandscapeRight and _G.turns == 1)
+            assert(not pcall(function() gui.ScreenOrientation = "Upside" end))
+            assert(not pcall(function() gui.CurrentScreenOrientation = Enum.ScreenOrientation.Portrait end))
+            return true
+        ]]))
+        headless.viewport = Vector2.new(720, 1280)
+        task.wait()
+        assert(client([[
+            local gui = game.Players.LocalPlayer.PlayerGui
+            return gui.CurrentScreenOrientation == Enum.ScreenOrientation.Portrait and _G.turns == 2
+        ]]))
+        local server = Instance.new("PlayerGui")
+        assert(server.ScreenOrientation == Enum.ScreenOrientation.Sensor and server.CurrentScreenOrientation == Enum.ScreenOrientation.Portrait)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_boxes_capture_and_release_focus_on_clients() {
     run(
         &[
