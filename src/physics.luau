@@ -509,6 +509,49 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	-- A crater empties the terrain within the blast radius, water aside: the 4-stud
+	-- cells whose centers it reaches, and Fill primitives that lie wholly inside it.
+	-- A primitive crossing its edge is kept, as for ReplaceMaterial.
+	function host.crater(ws, at, radius)
+		local t = ws:FindFirstChildOfClass("Terrain")
+		if not t or radius <= 0 then
+			return
+		end
+		for id, mat in terrainParts do
+			local shape = terrainShapes[id]
+			if mat == Enum.Material.Water or not shape then
+				continue
+			end
+			local inside = true
+			if shape.kind == "Ball" then
+				inside = (shape.cf.Position - at).Magnitude + shape.size.X / 2 <= radius
+			else
+				for _, x in { -1, 1 } do
+					for _, y in { -1, 1 } do
+						for _, z in { -1, 1 } do
+							inside = inside and (shape.cf:PointToWorldSpace(shape.size / 2 * Vector3.new(x, y, z)) - at).Magnitude <= radius
+						end
+					end
+				end
+			end
+			if inside then
+				host.remove(id)
+				terrainParts[id], terrainTops[id], terrainShapes[id], parts[id] = nil, nil, nil, nil
+				stats.parts -= 1
+			end
+		end
+		local cells = host.terrainCells
+		local lo, hi = ((at - Vector3.one * radius) / 4):Floor(), ((at + Vector3.one * radius) / 4):Floor()
+		local carve = {}
+		cells.each(lo, hi, function(x, y, z, mat)
+			if mat ~= Enum.Material.Water and (Vector3.new(x, y, z) * 4 + Vector3.one * 2 - at).Magnitude <= radius then
+				table.insert(carve, Vector3.new(x, y, z))
+			end
+		end)
+		for _, c in carve do
+			cells.set(t, c.X, c.Y, c.Z, Enum.Material.Air, 0)
+		end
+	end
 	method("Terrain", "FillBall", function(t, pos, r, mat)
 		terrainShape(t, CFrame.new(pos), Vector3.one * (2 * r), "Ball", mat)
 	end)
@@ -2426,6 +2469,9 @@ return function(host, env, world, heartbeat, signal)
 		local hit = event(e, "Hit")
 		for _, h in hits do
 			hit:fire(h.part, h.distance)
+		end
+		if server and e.BlastPressure > 0 and e.ExplosionType ~= Enum.ExplosionType.NoCraters then
+			host.crater(ws, at, radius)
 		end
 		if not next(broken) then
 			return
