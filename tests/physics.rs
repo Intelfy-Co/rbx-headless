@@ -595,6 +595,77 @@ fn weld_constraints_are_active_in_the_world() {
     );
 }
 #[test]
+fn cylindrical_and_universal_constraints_join_bodies() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(pos, size, anchored)
+  local p=Instance.new("Part") p.Size=size p.Position=pos p.Anchored=anchored p.Parent=workspace
+  return p
+ end
+ local function att(p, cf)
+  local a=Instance.new("Attachment") a.CFrame=cf a.Parent=p
+  return a
+ end
+ -- A cylinder slides along Attachment0's X axis and turns about its Y axis, at an
+ -- InclinationAngle of 90, each axis with its own actuator.
+ local base=part(V(-3,20,0), V(0.2,0.2,0.2), true)
+ local wheel=part(V(0,20,0), V(2,2,2), false)
+ local c=Instance.new("CylindricalConstraint")
+ c.Attachment0=att(base, CFrame.new(3,0,0)) c.Attachment1=att(wheel, CFrame.identity)
+ c.InclinationAngle=90
+ c.ActuatorType=Enum.ActuatorType.Servo c.TargetPosition=3 c.Speed=10 c.ServoMaxForce=1e6
+ c.AngularActuatorType=Enum.ActuatorType.Motor c.AngularVelocity=2 c.MotorMaxTorque=1e6
+ c.Parent=base
+ assert((c.WorldRotationAxis-V(0,1,0)).Magnitude<1e-6, tostring(c.WorldRotationAxis))
+ task.wait(2)
+ -- It hangs on the axis against gravity, at the servo's target, spinning about Y.
+ assert((wheel.Position-V(3,20,0)).Magnitude<0.05, tostring(wheel.Position))
+ assert(math.abs(c.CurrentPosition-3)<0.05 and math.abs(wheel.AssemblyAngularVelocity.Y-2)<0.05, tostring(wheel.AssemblyAngularVelocity))
+ -- Limits stop the slide; an angular servo turns to its target.
+ c.LimitsEnabled=true c.LowerLimit=-1 c.UpperLimit=1
+ c.AngularActuatorType=Enum.ActuatorType.Servo c.TargetAngle=45 c.AngularSpeed=5 c.ServoMaxTorque=1e6
+ task.wait(3)
+ assert(c.CurrentPosition<1.1 and c.CurrentPosition>0.9, c.CurrentPosition)
+ assert(math.abs(c.CurrentAngle-45)<1, c.CurrentAngle)
+ local look=wheel.CFrame.RightVector
+ assert(math.abs(math.deg(math.atan2(-look.Z, look.X))-45)<1, tostring(look))
+ -- Unpowered with no inclination, the wheel slides freely along X and turns about it.
+ local base2=part(V(7,20,0), V(0.2,0.2,0.2), true)
+ local free=part(V(10,20,0), V(2,2,2), false)
+ local c2=Instance.new("CylindricalConstraint")
+ c2.Attachment0=att(base2, CFrame.new(3,0,0)) c2.Attachment1=att(free, CFrame.identity) c2.Parent=base2
+ task.wait(0.05)
+ free:ApplyImpulse(V(free.AssemblyMass*4, 0, free.AssemblyMass*4))
+ free:ApplyAngularImpulse(V(1,0,0))
+ task.wait(0.5)
+ assert(free.Position.X>11 and math.abs(free.Position.Z)<0.05 and math.abs(free.Position.Y-20)<0.05, tostring(free.Position))
+ assert(math.abs(free.AssemblyAngularVelocity.X)>0.1 and math.abs(c2.CurrentAngle)>1, c2.CurrentAngle)
+ -- A universal joint lets a shaft swing down but not twist, keeping the secondary
+ -- axes perpendicular.
+ local hub=part(V(40,20,0), V(0.2,0.2,0.2), true)
+ local shaft=part(V(43.2,20,0), V(6,1,1), false)
+ local u=Instance.new("UniversalConstraint")
+ u.Attachment0=att(hub, CFrame.identity)
+ u.Attachment1=att(shaft, CFrame.new(-3.2,0,0)*CFrame.Angles(math.pi/2,0,0))
+ u.Parent=hub
+ task.wait(0.05)
+ shaft:ApplyAngularImpulse(V(2,0,0))
+ task.wait(0.25)
+ local y0, y1 = u.Attachment0.WorldCFrame.UpVector, u.Attachment1.WorldCFrame.UpVector
+ assert(math.abs(y0:Dot(y1))<0.02 and shaft.Position.Y<19.5, tostring(shaft.Position))
+ assert((u.Attachment0.WorldPosition-u.Attachment1.WorldPosition).Magnitude<0.01)
+ assert(math.abs(shaft.AssemblyAngularVelocity.X)<0.2, tostring(shaft.AssemblyAngularVelocity))
+ -- With limits on, the shaft stops within MaxAngle of the hub's X axis.
+ u.LimitsEnabled=true u.MaxAngle=20
+ shaft.CFrame=CFrame.new(43.2,20,0) shaft.AssemblyLinearVelocity=Vector3.zero shaft.AssemblyAngularVelocity=Vector3.zero
+ task.wait(2)
+ local tilt=math.deg(math.acos(math.clamp(u.Attachment1.WorldCFrame.RightVector:Dot(V(1,0,0)),-1,1)))
+ assert(tilt<22 and tilt>15, tilt)
+ "#,
+    );
+}
+#[test]
 fn no_collision_constraints_keep_two_parts_apart() {
     test(
         r#"
