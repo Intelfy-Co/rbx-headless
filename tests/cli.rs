@@ -5193,6 +5193,64 @@ fn datastore_update_async_returns_the_stored_value_and_charges_its_read() {
 }
 
 #[test]
+fn datastore_keys_have_throughput_limits() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local store = game:GetService("DataStoreService"):GetDataStore("Big")
+        local fresh = Instance.new("DataStoreGetOptions")
+        fresh.UseCache = false
+        local function throttled(ok, err)
+            return not ok and string.find(tostring(err), "KeyThrottled", 1, true) ~= nil
+        end
+        -- A value of 1048574 characters serializes to exactly 1024 KB, so four
+        -- writes reach the 4 MB a minute and the next write of any size fails.
+        local mb = string.rep("x", 1048574)
+        for _ = 1, 4 do
+            store:SetAsync("save", mb)
+        end
+        local ok, err = pcall(store.SetAsync, store, "save", 1)
+        assert(throttled(ok, err), tostring(err))
+        assert(throttled(pcall(store.RemoveAsync, store, "save")))
+        assert(store:GetAsync("save", fresh) == mb, "a throttled write changed the key")
+        -- Other keys keep their own limit.
+        store:SetAsync("other", mb)
+        -- One byte more rounds each request up to 1025 KB, so the fourth write fails.
+        task.wait(60)
+        local over = mb .. "x"
+        for _ = 1, 3 do
+            store:SetAsync("save", over)
+        end
+        assert(throttled(pcall(store.SetAsync, store, "save", over)))
+        assert(throttled(pcall(store.UpdateAsync, store, "save", function() return over end)))
+        -- Reads have 25 MB a minute, UpdateAsync's included; cached reads are free.
+        task.wait(60)
+        for _ = 1, 24 do
+            assert(store:GetAsync("save", fresh) == over)
+        end
+        assert(throttled(pcall(store.GetAsync, store, "save", fresh)))
+        assert(throttled(pcall(store.UpdateAsync, store, "save", function() return 1 end)))
+        assert(store:GetAsync("other") == mb)
+        task.wait(60)
+        assert(store:UpdateAsync("save", function(old) return #old end) == #over)
+        assert(headless.datastore.stats().throttled == 6, headless.datastore.stats().throttled)
+        -- Values longer than 4,194,304 characters fail before the request.
+        local attempts = headless.datastore.stats().attempts
+        local most = string.rep("y", 4194302)
+        local tooBig, why = pcall(store.SetAsync, store, "max", most .. "y")
+        assert(not tooBig and string.find(tostring(why), "105: Serialized value exceeds 4MB limit.", 1, true), tostring(why))
+        assert(headless.datastore.stats().attempts == attempts)
+        store:SetAsync("max", most)
+        assert(not pcall(store.UpdateAsync, store, "max2", function() return most .. "y" end))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn other_servers_delay_messages_and_conflict_with_updates() {
     run(
         &[

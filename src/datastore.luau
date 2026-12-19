@@ -331,6 +331,54 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		return stored
 	end
+	-- An approximate JSON size in bytes, counting a buffer as base64.
+	local function jsonSize(v)
+		local t = type(v)
+		if t == "string" then
+			return #v + 2
+		elseif t == "buffer" then
+			return 4 * math.ceil(buffer.len(v) / 3) + 30
+		elseif t ~= "table" then
+			return #tostring(v)
+		end
+		local size = 2
+		for k, item in v do
+			size += jsonSize(item) + 1 + (if type(k) == "string" then #k + 3 else 0)
+		end
+		return size
+	end
+	-- A key holds at most 4,194,304 characters of serialized value.
+	local function checkSize(stored)
+		if jsonSize(stored) > 4194304 then
+			error("105: Serialized value exceeds 4MB limit.", 3)
+		end
+	end
+	-- Each key may read 25 MB and write 4 MB a minute. A request counts its data
+	-- rounded up to the kilobyte, at least one, and is approved while the last
+	-- minute's usage with it stays within the limit; past it, the request fails
+	-- with KeyThrottled and uses none of the key's throughput. A key is its
+	-- entries table and name.
+	local THROUGHPUT = { read = 25 * 1024, write = 4 * 1024 }
+	local throughput = {}
+	local function keyThroughput(op, entries, k, kind, bytes)
+		local byKey = throughput[entries] or {}
+		throughput[entries] = byKey
+		local usage = byKey[k] or { read = {}, write = {} }
+		byKey[k] = usage
+		local list, used = usage[kind], 0
+		while list[1] and list[1].time <= clock() - 60 do
+			table.remove(list, 1)
+		end
+		for _, item in list do
+			used += item.kb
+		end
+		local kb = math.max(1, math.ceil(bytes / 1024))
+		if used + kb > THROUGHPUT[kind] then
+			stats.throttled += 1
+			error(`KeyThrottled: {op} request exceeded the key's throughput limit.`, 3)
+		end
+		table.insert(list, { time = clock(), kb = kb })
+	end
 
 	host.method("DataStoreService", "GetRequestBudgetForRequestType", function(self, requestType)
 		assert(self.Parent == game, "DataStores are server-only")
@@ -597,8 +645,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				return copy(cached.value), cached.info
 			end
 			request("GetAsync")
-			stats.succeeded += 1
 			local entry, v = latest(entries, k)
+			keyThroughput("GetAsync", entries, k, "read", if v then jsonSize(v.value) else 0)
+			stats.succeeded += 1
 			if not v then
 				remember(entries, k, nil, nil)
 				return nil, nil
@@ -613,9 +662,11 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				error("Argument 2 missing or nil", 2)
 			end
 			local snapshot = serialize(v)
+			checkSize(snapshot)
 			local ids = userIdList(userIds)
 			local metadata = metadataOf(options, "DataStoreSetOptions")
 			request("SetAsync")
+			keyThroughput("SetAsync", entries, k, "write", jsonSize(snapshot))
 			local written, version = write(entries, record, k, snapshot, ids, metadata)
 			stats.succeeded += 1
 			remember(entries, k, snapshot, keyInfo(written, version))
@@ -624,6 +675,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		function store:RemoveAsync(k)
 			local entries, k, record = locate(k)
 			request("RemoveAsync")
+			keyThroughput("RemoveAsync", entries, k, "write", 0)
 			stats.succeeded += 1
 			local entry, v = latest(entries, k)
 			if not v then
@@ -639,6 +691,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			local entries, k, record = locate(k)
 			request("UpdateAsync")
 			local entry, current = latest(entries, k)
+			keyThroughput("UpdateAsync", entries, k, "read", if current then jsonSize(current.value) else 0)
 			-- A yielding transform could otherwise overwrite a concurrent update.
 			local co = coroutine.create(fn)
 			local ok, value, ids, metadata = coroutine.resume(
@@ -659,6 +712,8 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			end
 			-- Return what was stored, as a later GetAsync would, not the transform's table.
 			local stored = serialize(value)
+			checkSize(stored)
+			keyThroughput("UpdateAsync", entries, k, "write", jsonSize(stored))
 			local written, v =
 				write(entries, record, k, stored, userIdList(ids), if metadata == nil then {} else serialize(metadata))
 			local info = keyInfo(written, v)
@@ -672,6 +727,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			request("IncrementAsync")
 			local _, v = latest(entries, k)
 			local value = (if v then v.value else 0) + (delta or 1)
+			keyThroughput("IncrementAsync", entries, k, "write", jsonSize(value))
 			local written, version = write(entries, record, k, value, ids, metadata)
 			stats.succeeded += 1
 			remember(entries, k, value, keyInfo(written, version))
@@ -686,12 +742,16 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				error("Argument 2 missing or nil", 2)
 			end
 			request("GetVersionAsync")
-			stats.succeeded += 1
-			local entry = prune(entries[k])
+			local entry, found = prune(entries[k]), nil
 			for _, v in if entry then entry.versions else {} do
 				if v.id == version then
-					return copy(v.value), keyInfo(entry, v)
+					found = v
 				end
+			end
+			keyThroughput("GetVersionAsync", entries, k, "read", if found then jsonSize(found.value) else 0)
+			stats.succeeded += 1
+			if found then
+				return copy(found.value), keyInfo(entry, found)
 			end
 			return nil, nil
 		end
@@ -703,13 +763,20 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				error("Timestamp must not be more than ten minutes in the future", 2)
 			end
 			request("GetVersionAtTimeAsync")
-			stats.succeeded += 1
 			local entry, found = prune(entries[k]), nil
 			for _, v in if entry then entry.versions else {} do
 				if v.ms <= timestamp then
 					found = v
 				end
 			end
+			keyThroughput(
+				"GetVersionAtTimeAsync",
+				entries,
+				k,
+				"read",
+				if found and not found.deleted then jsonSize(found.value) else 0
+			)
+			stats.succeeded += 1
 			if not found or found.deleted then
 				return nil, nil
 			end
@@ -736,6 +803,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 					list[i], list[#list + 1 - i] = list[#list + 1 - i], list[i]
 				end
 			end
+			keyThroughput("ListVersionsAsync", entries, k, "read", jsonSize(list))
 			stats.succeeded += 1
 			return listing("ListVersionsAsync", list, size)
 		end
@@ -975,22 +1043,6 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		orderedStores[scope][name] = store
 		return store
 	end)
-	-- An approximate JSON size in bytes, counting a buffer as base64.
-	local function jsonSize(v)
-		local t = type(v)
-		if t == "string" then
-			return #v + 2
-		elseif t == "buffer" then
-			return 4 * math.ceil(buffer.len(v) / 3) + 30
-		elseif t ~= "table" then
-			return #tostring(v)
-		end
-		local size = 2
-		for k, item in v do
-			size += jsonSize(item) + 1 + (if type(k) == "string" then #k + 3 else 0)
-		end
-		return size
-	end
 	local function players()
 		return #game:GetService("Players"):GetPlayers()
 	end
