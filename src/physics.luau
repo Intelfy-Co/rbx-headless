@@ -3498,8 +3498,8 @@ return function(host, env, world, heartbeat, signal)
 		local model = h.Parent
 		env.task.wait()
 		for key, names in LIMBS do
-			local ok, color = pcall(get, desc, key)
-			if ok and model then
+			local color = desc[key]
+			if model then
 				for _, name in names do
 					local part = model:FindFirstChild(name)
 					if part and part:IsA("BasePart") then
@@ -3533,6 +3533,10 @@ return function(host, env, world, heartbeat, signal)
 			return fixture:Clone()
 		end
 		local desc = Instance.new("HumanoidDescription")
+		-- Every Roblox avatar has body colors; a fixture without them gets medium stone grey.
+		for key in LIMBS do
+			desc[key] = Color3.fromRGB(163, 162, 165)
+		end
 		for key, value in fixture or {} do
 			if key == "Accessories" then
 				desc:SetAccessories(value, true)
@@ -4045,6 +4049,28 @@ return function(host, env, world, heartbeat, signal)
 		derivedProps.derive, derivedProps.expect, derivedProps.stored = derive, expect, stored
 		derivedProps.degrees = degrees
 		host.derivedProps = derivedProps
+	end
+	-- A HumanoidDescription's body part asset IDs start at 0 and its body colors black,
+	-- as in Roblox. Applying it colors the limbs; body part assets are never loaded, so
+	-- the rig keeps its parts and the IDs stay in the applied description.
+	do
+		local derive, expect, stored = derivedProps.derive, derivedProps.expect, derivedProps.stored
+		local entries = {}
+		for _, part in { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg" } do
+			entries[part] = {
+				stored(part, 0),
+				function(_, v)
+					expect(part, "number", v)
+				end,
+			}
+			entries[part .. "Color"] = {
+				stored(part .. "Color", Color3.new(0, 0, 0)),
+				function(_, v)
+					expect(part .. "Color", "Color3", v)
+				end,
+			}
+		end
+		derive("HumanoidDescription", entries)
 	end
 	-- An attachment's world frame is its CFrame in the frame of its parent part, or of
 	-- a parent attachment or bone, and is the CFrame itself with no such parent.
