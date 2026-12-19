@@ -157,23 +157,23 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 118. [x] **Calls and sharing.** (#34) SocialService call invites (`CanSendCallInviteAsync`, `CallInviteStateChanged` and `OnCallInviteInvoked`), the phone book, link sharing, feedback prompts and self view, from fixtures.
 119. [x] **General property replication.** (#34) Server writes to any property, and new, moved and removed instances, reach running clients on the next heartbeat in tests as well as in Play. A client that starts later copies each service's saved properties, and references to instances outside a copied tree point at the client's own copies, or stay nil until those arrive. Tests could only see names, attributes and a few part properties before. This is the general property replication entry of the Systems table.
 120. [x] **Pathfinding costs, modifiers and links.** (#34) AgentParameters `Costs` by material and PathfindingModifier label, PassThrough modifiers, and PathfindingLinks with their labels on waypoints. NPC code sets costs when it creates a path.
-121. [x] **Climbing.** Humanoids climb TrussParts and ladders in the Climbing state, firing `Humanoid.Climbing`, and `AgentCanClimb` lets a path climb TrussParts. NPCs in obbies and towers need it.
+121. [x] **Climbing.** (#35) Humanoids climb TrussParts and ladders in the Climbing state, firing `Humanoid.Climbing`, and `AgentCanClimb` lets a path climb TrussParts. NPCs in obbies and towers need it.
 122. [x] **Remote payload limits and unreliable drops.** (#34) Roblox's size limits on remote payloads, UnreliableRemoteEvent drops under a seeded loss rate, and their errors and warnings. Games fire remotes in their main loop.
 123. [x] **Network latency.** (#34) A one-way delay for remote messages, invocations and replication on the virtual clock, set from the command line or a fixture, so client prediction and lag compensation can be tested.
 124. [x] **The GetAsync cache.** (#34) DataStore `GetAsync` caches each key for 4 seconds on a server, and `DataStoreGetOptions.UseCache` skips it. Data loads at startup read through it.
 125. [x] **R6 rigs.** (#34) Characters spawn as R6 when the game asks for it, with R6 limbs, joints and `Humanoid.RigType`, and `CreateHumanoidModelFromDescription` builds either rig.
 126. [ ] **Rigid-body dynamics.** Unanchored assemblies fall, collide and come to rest, and impulses, velocities and explosions push them. Ragdolled limbs fall apart. This is the largest Systems entry and may take several runs.
    Loose assemblies fall, collide, rest and take velocities and impulses on Rapier. Remaining: explosions pushing bodies (Roblox does not document BlastPressure's force), bodies and characters pushing each other, character joints so ragdolled limbs fall apart, and the root part choice for welded assemblies.
-127. [x] **Constraints.** Hinges, springs, ropes, rods, prismatic and ball-socket constraints, and the movers (AlignPosition, AlignOrientation, LinearVelocity, AngularVelocity, VectorForce and Torque), on rigid bodies.
-128. [x] **Streaming.** With StreamingEnabled, instances stream in and out around each player's focus by StreamingTargetRadius and StreamingMinRadius, models follow their ModelStreamingMode, and `RequestStreamAroundAsync` and persistent models change what a client holds.
+127. [x] **Constraints.** (#35) Hinges, springs, ropes, rods, prismatic and ball-socket constraints, and the movers (AlignPosition, AlignOrientation, LinearVelocity, AngularVelocity, VectorForce and Torque), on rigid bodies.
+128. [x] **Streaming.** (#35) With StreamingEnabled, instances stream in and out around each player's focus by StreamingTargetRadius and StreamingMinRadius, models follow their ModelStreamingMode, and `RequestStreamAroundAsync` and persistent models change what a client holds.
 129. [ ] **Avatar assets.** Accessories, clothing, faces and body scales from asset fixtures, loaded onto characters by HumanoidDescription and avatar rules.
    HumanoidDescriptions load accessories, clothing, faces and body scales from `headless.assets`. Remaining: what avatar rules control (body, accessory, clothing, animation and collision rules).
-130. [x] **Data limits.** DataStore version expiry and memory store per-structure and per-partition limits.
+130. [x] **Data limits.** (#35) DataStore version expiry and memory store per-structure and per-partition limits.
 131. [ ] **Terrain saved in the place.** Voxels read from the place file, so ReadVoxels, raycasts and characters see saved terrain.
    Not started: Roblox does not document the SmoothGrid format a place stores its voxels in, and the rbx-dom crates do not decode it.
-132. [x] **Styled layout and transitions.** Styled values reach the estimated layout, style transitions animate on the virtual clock and StyleQuery instances are evaluated.
-133. [x] **Sound playback regions.** `PlaybackRegion`, `LoopRegion` and their enabled flags change a sound's time, length and loops.
-134. [x] **Thread-safety checks.** Methods marked unsafe refuse calls in a desynchronized phase, and simulation access checks apply to code bound to simulation steps.
+132. [x] **Styled layout and transitions.** (#35) Styled values reach the estimated layout, style transitions animate on the virtual clock and StyleQuery instances are evaluated.
+133. [x] **Sound playback regions.** (#35) `PlaybackRegion`, `LoopRegion` and their enabled flags change a sound's time, length and loops.
+134. [x] **Thread-safety checks.** (#35) Methods marked unsafe refuse calls in a desynchronized phase, and simulation access checks apply to code bound to simulation steps.
 135. [ ] **CSG geometry and explosion craters.** Unions and negations keep their geometry for queries and collisions, and explosions carve terrain.
 
 ## Keeping it current
