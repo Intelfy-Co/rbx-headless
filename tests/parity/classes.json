@@ -542,6 +542,11 @@
    "probe": "game:GetService(\"AssetService\"):CreateEditableImage({ Size = Vector2.new(4, 4) })"
   },
   {
+   "class": "EditableMesh",
+   "area": "Platform services",
+   "probe": "game:GetService(\"AssetService\"):CreateEditableMesh()"
+  },
+  {
    "class": "TextChatService",
    "area": "Platform services",
    "probe": "game:GetService(\"TextChatService\")"
