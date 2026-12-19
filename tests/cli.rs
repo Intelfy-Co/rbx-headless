@@ -3341,6 +3341,137 @@ fn mouse_lock_puts_the_camera_over_the_shoulder() {
 }
 
 #[test]
+fn other_camera_types_follow_roblox_camera_scripts() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"camera","tree":{"$className":"DataModel",
+        "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,1,400],"Position":[0,-0.5,0]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local character = p.Character
+        local root = character.HumanoidRootPart
+        local function view()
+            return headless.client(p, [[
+                local cam = workspace.CurrentCamera
+                return cam.CFrame, cam.Focus.Position
+            ]])
+        end
+        local function setType(kind)
+            headless.client(p, `workspace.CurrentCamera.CameraType = Enum.CameraType.{kind}`)
+            task.wait(0.1)
+        end
+        local function yaw(cf)
+            local look = cf.LookVector
+            return math.deg(math.atan2(-look.X, -look.Z))
+        end
+        local function move(offset, turn)
+            character:PivotTo(CFrame.new(root.Position + offset) * CFrame.Angles(0, math.rad(turn or 0), 0))
+        end
+        local function head()
+            return root.Position + Vector3.new(0, 1.5, 0)
+        end
+        -- Track follows the subject like Custom, keeping the camera's heading.
+        setType("Track")
+        move(Vector3.new(10, 0, 0))
+        task.wait(0.2)
+        local cf, focus = view()
+        assert((focus - head()).Magnitude < 1e-3 and math.abs(yaw(cf)) < 0.5, yaw(cf))
+        -- Follow turns the camera toward the subject from where the camera was, once
+        -- the user has not turned it for 2 seconds.
+        setType("Follow")
+        task.wait(2)
+        move(Vector3.new(10, 0, 0))
+        task.wait(0.5)
+        cf = view()
+        assert(yaw(cf) < -20, yaw(cf))
+        -- So does Custom with the Follow movement mode; Classic keeps its heading.
+        setType("Custom")
+        p.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.Classic
+        task.wait(0.1)
+        local before = yaw(view())
+        move(Vector3.new(10, 0, 0))
+        task.wait(0.5)
+        assert(math.abs(yaw(view()) - before) < 0.5)
+        p.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.Follow
+        task.wait(2.1)
+        move(Vector3.new(10, 0, 0))
+        task.wait(0.5)
+        assert(yaw(view()) < before - 10, yaw(view()))
+        -- Orbital keeps the camera 35 degrees up, starting with the camera to the -X
+        -- and +Z of the subject; the keys turn it around, but never up or down.
+        p.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.UserChoice
+        setType("Orbital")
+        task.wait(0.5)
+        cf, focus = view()
+        local offset = cf.Position - focus
+        assert(math.abs(offset.Magnitude - 12.5) < 0.01, offset.Magnitude)
+        assert(math.abs(math.deg(math.asin(offset.Unit.Y)) - 35) < 0.1 and math.abs(offset.X + offset.Z) < 0.01, tostring(offset))
+        assert(offset.X < 0)
+        headless.key(p, Enum.KeyCode.Left, true)
+        task.wait(0.25)
+        headless.key(p, Enum.KeyCode.Left, false)
+        task.wait(0.5)
+        cf, focus = view()
+        offset = cf.Position - focus
+        assert(math.abs(math.deg(math.asin(offset.Unit.Y)) - 35) < 0.1 and math.abs(offset.X + offset.Z) > 3, tostring(offset))
+        -- Custom with the Orbital movement mode uses the same camera.
+        setType("Custom")
+        p.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.Orbital
+        task.wait(0.5)
+        cf, focus = view()
+        assert(math.abs(math.deg(math.asin((cf.Position - focus).Unit.Y)) - 35) < 0.1)
+        p.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.UserChoice
+        -- Attach keeps the camera behind the subject's heading.
+        setType("Attach")
+        move(Vector3.zero, 90)
+        task.wait(0.5)
+        cf, focus = view()
+        assert(math.abs(yaw(cf) - 90) < 0.5 and math.abs((cf.Position - focus).Magnitude - 12.5) < 0.01, yaw(cf))
+        assert((focus - head()).Magnitude < 1e-3)
+        -- Watch keeps the camera where it is, looking at the subject. With Zoom the
+        -- zoom spring then eases the distance, so check it with Invisicam, which leaves
+        -- the camera where the camera type puts it.
+        p.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Invisicam
+        setType("Watch")
+        local still = view().Position
+        move(Vector3.new(0, 0, -20))
+        task.wait(0.5)
+        cf, focus = view()
+        assert((cf.Position - still).Magnitude < 0.05, tostring(cf.Position - still))
+        assert((cf.LookVector - (head() - cf.Position).Unit).Magnitude < 1e-3)
+        -- Fixed keeps the camera where it is and its focus, and the keys turn it.
+        setType("Fixed")
+        still = view().Position
+        move(Vector3.new(30, 0, 0))
+        task.wait(0.3)
+        cf = view()
+        assert((cf.Position - still).Magnitude < 0.05)
+        before = yaw(cf)
+        headless.key(p, Enum.KeyCode.Left, true)
+        task.wait(0.25)
+        headless.key(p, Enum.KeyCode.Left, false)
+        task.wait(0.1)
+        assert(math.abs(yaw(view()) - before - 30) < 2, yaw(view()))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn default_controls_walk_and_jump_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
