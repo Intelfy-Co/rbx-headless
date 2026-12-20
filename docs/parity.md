@@ -257,6 +257,10 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 206. [ ] **Character controllers.** A ControllerManager moves its RootPart with its active GroundController, AirController, ClimbController or SwimController, and ControllerPartSensors report what they sense, as Roblox's character controller library does.
    ControllerPartSensors sense floors and ladders and BuoyancySensors sense water, on read or by hand, with OnSensorOutputChanged. Remaining: the ControllerManager moving its RootPart by its active controller, which needs forces on the dynamics world's bodies.
 207. [x] **UI sizing rules.** GuiObject `AutomaticSize`, UIPadding, UISizeConstraint, UIAspectRatioConstraint, UITextSizeConstraint, UIScale and UIFlexItem with the list layout's flex modes apply in the estimated layout, so AbsoluteSize, AbsolutePosition and the layouts' content sizes follow them (found in item 190).
+208. [ ] **Streaming under memory pressure.** A fixture marks a client low on memory, and with StreamOutBehavior LowMemory, the default, the client streams out regions beyond StreamingMinRadius, furthest from its foci first, as Roblox documents. Today nothing streams out without Opportunistic, so tests cannot check that a game copes with parts leaving.
+209. [ ] **Table layouts.** UITableLayout places its sibling rows, or columns by MajorAxis, and their cells in the estimated layout, with Padding, FillEmptySpaceColumns, FillEmptySpaceRows and the cells' size constraints. Roblox's reference and its layout guide describe the base cell size differently, so the model needs care.
+210. [ ] **Expanded Terrain.** Places saved with Expanded Terrain load their voxels, from the `VoxelGridAssetContentMap` chunk entries, as Studio reads them. Roblox does not document the format; the Studio-saved fixtures in `tests/fixtures/terrain` hold samples.
+211. [ ] **Fill primitives in terrain edits.** ReplaceMaterial changes the part of a Fill primitive inside its region, and explosion craters cut into primitives that cross the blast's edge, as they do cells. The crater half is also in item 135.
 
 ## Keeping it current
 
