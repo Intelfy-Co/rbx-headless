@@ -4173,6 +4173,11 @@ return function(host, env, world, heartbeat, signal)
 		if root.Anchored or h.Health <= 0 or r.state == S.Physics or not root:IsDescendantOf(world) then
 			return
 		end
+		-- A streaming pause holds the character still.
+		if host.heldByPause and host.heldByPause(h.Parent) then
+			vel[root] = zero
+			return
+		end
 		local p = root.Position
 		local v = vel[root] or zero
 		-- A platform-standing, fallen or ragdolled humanoid falls but neither walks,
