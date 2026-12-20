@@ -15,7 +15,13 @@ impl Agent {
     }
     fn with_options(extra: &[&str]) -> Self {
         let mut proc = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
-            .args(["mcp", "--timeout", "2"])
+            .arg("mcp")
+            // A short wall budget per call, unless the test sets its own.
+            .args(if extra.contains(&"--timeout") {
+                Vec::new()
+            } else {
+                vec!["--timeout", "2"]
+            })
             .args(if extra.contains(&"-p") {
                 Vec::new()
             } else {
@@ -294,7 +300,8 @@ fn agent_plays_fresh_session_and_replays_join() {
 
 #[test]
 fn project_can_be_played_in_one_agent_call() {
-    let mut a = Agent::with_options(&["-p", "examples/play"]);
+    // Building and playing the project is slow on CI runners.
+    let mut a = Agent::with_options(&["--timeout", "30", "-p", "examples/play"]);
     let result = a.call("start_server", json!({"play":true,"players":2,"seconds":1}));
     assert_eq!(result["value"]["messages"], 2);
     assert_eq!(result["value"]["players"], 2);
