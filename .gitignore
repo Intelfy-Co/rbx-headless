@@ -6,6 +6,9 @@
 *.rbxlx
 *.rbxm
 *.rbxmx
+# Places Studio saved for tests are kept.
+!tests/fixtures/**/*.rbxl
+!tests/fixtures/**/*.rbxlx
 *.rbxl.lock
 *.rbxlx.lock
 .rbx-headless/
