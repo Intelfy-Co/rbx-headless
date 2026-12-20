@@ -11227,6 +11227,52 @@ fn haptics_drive_gamepad_motors_on_clients() {
     );
 }
 #[test]
+fn notification_opt_in_prompts_follow_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local a, b = table.unpack(game.Players:GetPlayers())
+        local service = game:GetService("ExperienceNotificationService")
+        assert(not pcall(service.CanPromptOptInAsync, service))
+        assert(not pcall(service.PromptOptIn, service))
+        headless.notificationOptIns = { [a.UserId] = true }
+        headless.notificationPrompts = { [b.UserId] = false }
+        local flow = [[
+            local s = game:GetService("ExperienceNotificationService")
+            local closed = 0
+            s.OptInPromptClosed:Connect(function() closed += 1 end)
+            local can = s:CanPromptOptInAsync()
+            s:PromptOptIn()
+            s:PromptOptIn()
+            task.wait()
+            task.wait()
+            return { can, closed, s:CanPromptOptInAsync() }
+        ]]
+        -- A player who opts in can no longer be prompted.
+        local r = headless.client(a, flow)
+        assert(r[1] == true and r[2] == 1 and r[3] == false)
+        assert(headless.notificationsEnabled[a.UserId] and #headless.notificationOptInPrompts == 1)
+        -- A player who cannot be prompted sees no prompt.
+        r = headless.client(b, flow)
+        assert(r[1] == false and r[2] == 0 and #headless.notificationOptInPrompts == 1)
+        -- One who closes the prompt can be prompted again.
+        headless.notificationPrompts = {}
+        r = headless.client(b, flow)
+        assert(r[1] == true and r[2] == 1 and r[3] == true and not headless.notificationsEnabled[b.UserId])
+        headless.notificationsUnavailable = true
+        assert(headless.client(b, [[
+            return not pcall(game:GetService("ExperienceNotificationService").CanPromptOptInAsync, game:GetService("ExperienceNotificationService"))
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn gamepads_navigate_gui_selection_within_groups() {
     run(
         &[
