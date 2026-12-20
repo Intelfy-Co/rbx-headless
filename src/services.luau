@@ -2729,7 +2729,7 @@ return function(host, env, heartbeat, signal)
 				return nil
 			end
 			local l = obj.Parent:FindFirstChildWhichIsA("UIGridStyleLayout")
-			return if l and (l:IsA("UIListLayout") or l:IsA("UIGridLayout")) then l else nil
+			return if l and (l:IsA("UIListLayout") or l:IsA("UIGridLayout") or l:IsA("UIPageLayout")) then l else nil
 		end
 		function layout(obj, size)
 			if obj:IsA("ScreenGui") then
@@ -2893,7 +2893,78 @@ return function(host, env, heartbeat, signal)
 			end
 			return { items = items, content = content, cellSize = cell, cellCount = count }
 		end
-		-- Other UIGridStyleLayouts place nothing here; their content is measured as a list's.
+		-- A page layout lays its members along FillDirection with Padding between them and
+		-- scrolls so the current page sits where the alignment puts it in the parent.
+		-- Navigation moves the scroll over TweenTime with the easing style while Animated,
+		-- or at once. With Circular the pages repeat around a ring and a transition takes
+		-- the shorter way. PageEnter and PageLeave fire as pages start and stop crossing
+		-- the parent's box, and Stopped when an animated transition comes to rest.
+		-- User input does not turn pages here.
+		local pageStates = {}
+		local function pageState(l)
+			local st = pageStates[l]
+			if not st then
+				st = {}
+				pageStates[l] = st
+			end
+			return st
+		end
+		local function pageRun(l, box, list)
+			local main = if l.FillDirection == Enum.FillDirection.Vertical then "Y" else "X"
+			local pad = box[main] * l.Padding.Scale + l.Padding.Offset
+			local at = 0
+			for _, e in list do
+				e.size = resolve(e.obj:GetStyled("Size"), box)
+				e.at = at
+				at += e.size[main] + pad
+			end
+			return main, at, pad
+		end
+		local function currentOf(l, list)
+			local st = pageState(l)
+			for _, e in list do
+				if e.obj == st.page then
+					return e
+				end
+			end
+			return list[1]
+		end
+		local function pageScroll(l, list)
+			local st = pageState(l)
+			local a = st.anim
+			if a then
+				local alpha = math.clamp((env.time() - a.t0) / a.time, 0, 1)
+				local eased = game:GetService("TweenService"):GetValue(alpha, a.style, a.direction)
+				return a.from + (a.to - a.from) * eased
+			end
+			local e = currentOf(l, list)
+			return if e then e.at else 0
+		end
+		local function arrangePages(l, origin, box, list)
+			local main, ring, pad = pageRun(l, box, list)
+			local cross = if main == "X" then "Y" else "X"
+			local mainAlign = if main == "Y" then l.VerticalAlignment else l.HorizontalAlignment
+			local crossAlign = if main == "Y" then l.HorizontalAlignment else l.VerticalAlignment
+			local current = currentOf(l, list)
+			local scroll = pageScroll(l, list)
+			local base = if current then align(mainAlign, box[main] - current.size[main]) else 0
+			local items, longest = {}, 0
+			for _, e in list do
+				local rel = e.at - scroll
+				if l.Circular and ring > 0 then
+					rel = (rel + ring / 2) % ring - ring / 2
+				end
+				local c = align(crossAlign, box[cross] - e.size[cross])
+				items[e.obj] = { pos = origin + vector(main, base + rel, c), size = e.size, rel = base + rel }
+				longest = math.max(longest, e.size[cross])
+			end
+			return {
+				items = items,
+				content = vector(main, if #list > 0 then ring - pad else 0, longest),
+				main = main,
+				box = box,
+			}
+		end
 		function arrange(l)
 			local parent = l.Parent
 			if not parent or not parent:IsA("GuiBase2d") then
@@ -2903,8 +2974,157 @@ return function(host, env, heartbeat, signal)
 			local list = members(l)
 			if l:IsA("UIGridLayout") then
 				return arrangeGrid(l, origin, box, list)
+			elseif l:IsA("UIPageLayout") then
+				return arrangePages(l, origin, box, list)
 			end
+			-- Other UIGridStyleLayouts place nothing here; their content is measured as a list's.
 			return arrangeList(l, origin, box, list)
+		end
+		-- The pages crossing the parent's box.
+		local function shownPages(l)
+			local r = arrange(l)
+			local shown = {}
+			for obj, item in r.items do
+				if r.main and item.rel + item.size[r.main] > 1e-6 and item.rel < r.box[r.main] - 1e-6 then
+					shown[obj] = true
+				end
+			end
+			return shown
+		end
+		local function announce(l)
+			local st = pageState(l)
+			local now = shownPages(l)
+			local was = st.shown or {}
+			for _, e in members(l) do
+				if was[e.obj] and not now[e.obj] then
+					host.event(l, "PageLeave"):fire(e.obj)
+				end
+			end
+			for _, e in members(l) do
+				if now[e.obj] and not was[e.obj] then
+					host.event(l, "PageEnter"):fire(e.obj)
+				end
+			end
+			st.shown = now
+		end
+		local animating, ticking = {}, nil
+		local function tick()
+			for l in animating do
+				local st = pageState(l)
+				local a = st.anim
+				if not a or not l.Parent then
+					animating[l] = nil
+					continue
+				end
+				local done = env.time() - a.t0 >= a.time
+				if done then
+					st.anim = nil
+					animating[l] = nil
+				end
+				announce(l)
+				if done then
+					host.event(l, "Stopped"):fire(st.page)
+				end
+			end
+			if not next(animating) and ticking then
+				ticking:Disconnect()
+				ticking = nil
+			end
+		end
+		local function turnTo(l, target)
+			local list = members(l)
+			local st = pageState(l)
+			if st.shown == nil then
+				st.shown = shownPages(l)
+			end
+			local parent = l.Parent
+			local box = if parent and parent:IsA("GuiBase2d") then select(2, area(parent)) else Vector2.zero
+			local _, ring = pageRun(l, box, list)
+			for _, e in list do
+				if e.obj == target.obj then
+					target = e
+				end
+			end
+			local from = pageScroll(l, list)
+			local before = currentOf(l, list)
+			st.page = target.obj
+			if not before or before.obj ~= target.obj then
+				host.event(l, "CurrentPage"):fire()
+				host.event(l, "Changed"):fire("CurrentPage")
+			end
+			if l.Animated then
+				local to = target.at
+				if l.Circular and ring > 0 then
+					to += math.round((from - to) / ring) * ring
+				end
+				st.anim = {
+					from = from,
+					to = to,
+					t0 = env.time(),
+					time = math.max(0.01, l.TweenTime),
+					style = l.EasingStyle,
+					direction = l.EasingDirection,
+				}
+				animating[l] = true
+				if not ticking then
+					ticking = heartbeat:Connect(tick)
+				end
+			else
+				st.anim = nil
+				animating[l] = nil
+				announce(l)
+			end
+		end
+		host.derive("UIPageLayout", {
+			CurrentPage = {
+				function(l)
+					local e = currentOf(l, members(l))
+					return if e then e.obj else nil
+				end,
+			},
+		})
+		method("UIPageLayout", "JumpTo", function(l, page)
+			for _, e in members(l) do
+				if e.obj == page then
+					return turnTo(l, e)
+				end
+			end
+			error("JumpTo expects a visible page of this layout", 2)
+		end)
+		method("UIPageLayout", "JumpToIndex", function(l, index)
+			if type(index) ~= "number" then
+				error(`Unable to cast {typeof(index)} to int`, 2)
+			end
+			local list = members(l)
+			if #list > 0 then
+				turnTo(l, list[math.floor(index) % #list + 1])
+			end
+		end)
+		local function step(l, by)
+			local list = members(l)
+			local current = currentOf(l, list)
+			if not current then
+				return
+			end
+			local at = table.find(list, current) + by
+			if at < 1 or at > #list then
+				if not l.Circular then
+					return
+				end
+				at = (at - 1) % #list + 1
+			end
+			turnTo(l, list[at])
+		end
+		method("UIPageLayout", "Next", function(l)
+			step(l, 1)
+		end)
+		method("UIPageLayout", "Previous", function(l)
+			step(l, -1)
+		end)
+		for _, name in { "PageEnter", "PageLeave", "Stopped" } do
+			property("UIPageLayout", name, function(o)
+				return host.event(o, name)
+			end)
 		end
 		-- A ScrollingFrame's canvas is its CanvasSize against the window. With full set,
 		-- AutomaticCanvasSize grows it on those axes to hold the children: a layout's
