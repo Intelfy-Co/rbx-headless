@@ -134,4 +134,59 @@ return function(host, env)
 			end
 		end)
 	end)
+
+	-- VoiceChatService. IsVoiceEnabledForUserIdAsync yields a frame and returns
+	-- whether headless.voice[userId] is true, on a client for the LocalPlayer only and
+	-- on the server for its players; while headless.voiceUnavailable is true it raises
+	-- an error, as a failed HTTP call does. GetChatGroupsAsync runs on the server and,
+	-- as in Studio, only in a Team Test, so it raises an error while headless.studio
+	-- is true. Otherwise it yields a frame and returns each player's sorted chat group
+	-- IDs from headless.chatGroups[userId]. Calls are appended to headless.voiceLookups.
+	headless.voiceLookups = {}
+	method("VoiceChatService", "IsVoiceEnabledForUserIdAsync", function(service, user)
+		local id = tonumber(host.userIdOf(user))
+		if not id then
+			error(`Unable to cast {typeof(user)} to int64`, 2)
+		end
+		local me = sideOf(service)
+		local dm = service:FindFirstAncestorOfClass("DataModel") or game
+		if dm ~= game and (not me or me.UserId ~= id) then
+			error("IsVoiceEnabledForUserIdAsync can only check the local player on the client", 2)
+		elseif dm == game and not players:GetPlayerByUserId(id) then
+			error("IsVoiceEnabledForUserIdAsync can only check players in this server", 2)
+		end
+		table.insert(headless.voiceLookups, { method = "IsVoiceEnabledForUserIdAsync", userId = id })
+		env.task.wait()
+		if headless.voiceUnavailable then
+			error("IsVoiceEnabledForUserIdAsync: HTTP 503 (Service Unavailable)", 2)
+		end
+		return (headless.voice or {})[id] == true
+	end)
+	method("VoiceChatService", "GetChatGroupsAsync", function(service, list)
+		if (service:FindFirstAncestorOfClass("DataModel") or game) ~= game then
+			error("GetChatGroupsAsync can only be called from the server", 2)
+		elseif type(list) ~= "table" then
+			error(`Unable to cast {typeof(list)} to Instances`, 2)
+		end
+		for _, p in list do
+			if typeof(p) ~= "Instance" or not p:IsA("Player") or p.Parent ~= players then
+				error("GetChatGroupsAsync expects players in this server", 2)
+			end
+		end
+		if headless.studio then
+			error("GetChatGroupsAsync is only available in Team Test", 2)
+		end
+		table.insert(headless.voiceLookups, { method = "GetChatGroupsAsync", players = table.clone(list) })
+		env.task.wait()
+		local out = {}
+		for i, p in list do
+			local groups = {}
+			for _, g in (headless.chatGroups or {})[p.UserId] or {} do
+				table.insert(groups, tostring(g))
+			end
+			table.sort(groups)
+			out[i] = groups
+		end
+		return out
+	end)
 end
