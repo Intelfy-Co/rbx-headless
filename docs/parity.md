@@ -280,7 +280,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Methods | 791/828 (96%) |
 | Events | 222/229 (97%) |
 | Callbacks | 10/10 (100%) |
-| Properties (readable) | 1057/1062 (100%) |
+| Properties (readable) | 1058/1062 (100%) |
 | Datatype constructors and functions | 92/92 (100%) |
 | Datatype methods | 99/99 (100%) |
 | Datatype properties | 189/189 (100%) |
@@ -297,7 +297,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Networking | 12/12 (100%) | 8/8 (100%) | – |
 | Data | 55/55 (100%) | 4/4 (100%) | 8/8 (100%) |
 | Tweens and sound | 47/47 (100%) | 15/15 (100%) | 68/68 (100%) |
-| Input and UI | 131/133 (98%) | 88/88 (100%) | 334/337 (99%) |
+| Input and UI | 131/133 (98%) | 88/88 (100%) | 335/337 (99%) |
 | Platform services | 235/235 (100%) | 27/27 (100%) | 15/15 (100%) |
 
 ### By class
@@ -470,7 +470,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | UIGridStyleLayout | Input and UI | 1/1 (100%) | – | 5/5 (100%) |
 | UIListLayout | Input and UI | – | – | 5/5 (100%) |
 | UIGridLayout | Input and UI | – | – | 6/6 (100%) |
-| UIPageLayout | Input and UI | 4/4 (100%) | 3/3 (100%) | 9/10 (90%) |
+| UIPageLayout | Input and UI | 4/4 (100%) | 3/3 (100%) | 10/10 (100%) |
 | BillboardGui | Input and UI | – | – | 14/16 (88%) |
 | SurfaceGuiBase | Input and UI | – | – | 3/3 (100%) |
 | SurfaceGui | Input and UI | – | – | 10/10 (100%) |
