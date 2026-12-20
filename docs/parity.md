@@ -169,7 +169,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 129. [ ] **Avatar assets.** Accessories, clothing, faces and body scales from asset fixtures, loaded onto characters by HumanoidDescription and avatar rules.
    HumanoidDescriptions load accessories, clothing, faces and body scales from `headless.assets`, avatar collision rules add the single collider and hitbox, and accessory and clothing rules override slots, strip sounds, scripts, VFX and emissives, and limit accessory size. Body rules clamp scales, fit the height and pick the rig (#36), and body part overrides load or restore parts (#37). Animation rules set AllowCustomAnimations by AnimationPacksMode and override the Animate script's clips, 0 restoring the standard R15 IDs of Roblox's default Animate script (#38). Remaining: StandardR6's R6-style IDs, which Roblox does not document, and the layered clothing limit, which needs clothing fitted to the body.
 130. [x] **Data limits.** (#35) DataStore version expiry and memory store per-structure and per-partition limits.
-131. [x] **Terrain saved in the place.** Voxels read from the place file, so ReadVoxels, raycasts and characters see saved terrain.
+131. [x] **Terrain saved in the place.** (#47) Voxels read from the place file, so ReadVoxels, raycasts and characters see saved terrain.
    The SmoothGrid decoder follows rbx-dom PR #444. Places with Expanded Terrain, whose `VoxelGridAssetContentMap` entries are not decoded yet, load without terrain, with a warning.
 132. [x] **Styled layout and transitions.** (#35) Styled values reach the estimated layout, style transitions animate on the virtual clock and StyleQuery instances are evaluated.
 133. [x] **Sound playback regions.** (#35) `PlaybackRegion`, `LoopRegion` and their enabled flags change a sound's time, length and loops.
@@ -179,7 +179,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 136. [x] **No-collision constraints.** (#36) NoCollisionConstraint keeps its two parts from colliding in the dynamics world and in collision summaries. Vehicles and ragdolls create them at startup.
 137. [x] **Cylindrical and universal constraints.** (#36) CylindricalConstraint slides and turns with its limits, motors and servos, and UniversalConstraint keeps two axes perpendicular within its cone. Vehicle suspensions and drive shafts use them.
 138. [x] **Plane and torsion spring constraints, and line forces.** (#36) PlaneConstraint, TorsionSpringConstraint with its limit cone, and LineForce with its inverse square law and reaction force.
-139. [x] **Streaming integrity and bandwidth.** StreamingIntegrityMode pauses a client's gameplay while the area around its character has not streamed in, with a bandwidth limit that makes streaming take time.
+139. [x] **Streaming integrity and bandwidth.** (#47) StreamingIntegrityMode pauses a client's gameplay while the area around its character has not streamed in, with a bandwidth limit that makes streaming take time.
 140. [x] **Animation poses.** (#37) Animation fixtures' keyframes set Motor6D `Transform` and move the limbs, so hitboxes and raycasts follow animations.
 141. [x] **Body part and animation assets.** (#37) HumanoidDescription body parts and animation IDs load meshes and animations from asset fixtures onto characters.
 142. [x] **Path instances.** (#37) `PathfindingService:CreatePath` returns a Path instance, with `Destroy`, `IsA` and the Instance members, instead of a table.
@@ -245,12 +245,12 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 195. [x] **Live configs.** (#45) ConfigService `GetConfigAsync`, `GetConfigForPlayerAsync`, `SetTestingValue` and `ClearTestingValue`, and ConfigSnapshot, from a fixture of config values, so feature flags and experiments can be tested.
 196. [x] **User info lookups.** (#45) UserService `GetUserInfosByUserIdsAsync` and `GetUserFromGlobalUserIdAsync`, from the users fixture. Leaderboards fetch display names this way.
 197. [x] **Asset fetch status.** (#45) ContentProvider `GetAssetFetchStatus`, `GetAssetFetchStatusChangedSignal`, `AssetFetchFailed` and `BaseUrl`, following PreloadAsync and the asset fixtures, and the encrypted asset key registry.
-198. [x] **Memory and performance stats.** Stats `GetTotalMemoryUsageMb`, `GetMemoryUsageMbForTag` and its properties, such as `HeartbeatTime`, `InstanceCount` and `PrimitivesCount`, from the simulation. Debug overlays read them every second, and each raised an error.
-199. [x] **Haptics.** HapticService `IsVibrationSupported`, `IsMotorSupported`, `SetMotor` and `GetMotor` for gamepads, with the motor values recorded for tests.
-200. [x] **Page layouts.** UIPageLayout `JumpTo`, `JumpToIndex`, `Next` and `Previous`, `CurrentPage`, and the `PageEnter`, `PageLeave` and `Stopped` events, with its tween on the virtual clock.
-201. [x] **Notification opt-in.** ExperienceNotificationService `CanPromptOptInAsync`, `PromptOptIn` and `OptInPromptClosed`, with outcomes from a fixture.
-202. [x] **Voice chat lookups.** VoiceChatService `IsVoiceEnabledForUserIdAsync` and `GetChatGroupsAsync`, from a fixture.
-203. [x] **Rewarded ads.** AdService `GetAdAvailabilityNowAsync`, `ShowRewardedVideoAdAsync`, `CreateAdRewardFromDevProductId` and the ad opportunity and disclosure methods, with outcomes from a fixture.
+198. [x] **Memory and performance stats.** (#47) Stats `GetTotalMemoryUsageMb`, `GetMemoryUsageMbForTag` and its properties, such as `HeartbeatTime`, `InstanceCount` and `PrimitivesCount`, from the simulation. Debug overlays read them every second, and each raised an error.
+199. [x] **Haptics.** (#47) HapticService `IsVibrationSupported`, `IsMotorSupported`, `SetMotor` and `GetMotor` for gamepads, with the motor values recorded for tests.
+200. [x] **Page layouts.** (#47) UIPageLayout `JumpTo`, `JumpToIndex`, `Next` and `Previous`, `CurrentPage`, and the `PageEnter`, `PageLeave` and `Stopped` events, with its tween on the virtual clock.
+201. [x] **Notification opt-in.** (#47) ExperienceNotificationService `CanPromptOptInAsync`, `PromptOptIn` and `OptInPromptClosed`, with outcomes from a fixture.
+202. [x] **Voice chat lookups.** (#47) VoiceChatService `IsVoiceEnabledForUserIdAsync` and `GetChatGroupsAsync`, from a fixture.
+203. [x] **Rewarded ads.** (#47) AdService `GetAdAvailabilityNowAsync`, `ShowRewardedVideoAdAsync`, `CreateAdRewardFromDevProductId` and the ad opportunity and disclosure methods, with outcomes from a fixture.
 204. [ ] **Avatar editor.** AvatarEditorService prompts (save avatar, outfits, favorites, inventory access) with outcomes from a fixture, and its catalog, inventory, outfit and avatar rules queries from fixtures.
 205. [ ] **Scroll velocity and effect details.** ScrollingFrame `GetScrollVelocity` and `ResetScrollVelocity`, ParticleEmitter `Clear` and `LocalTransparencyModifier`, and BillboardGui `CurrentDistance` and `DistanceStep`.
    Not started. ScrollingFrame scroll velocity needs wheel and touch-drag scrolling with inertia, which the simulator does not model yet, and BillboardGui's CurrentDistance changed signal needs a per-frame watch of billboards.
