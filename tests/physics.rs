@@ -519,6 +519,81 @@ fn characters_pass_through_their_own_parts() {
 }
 
 #[test]
+fn controller_sensors_sense_floors_ladders_and_water() {
+    test(
+        r#"
+        local V = Vector3.new
+        local function part(props)
+            local p = Instance.new(props.class or "Part")
+            p.Anchored = true
+            for k, v in props do
+                if k ~= "class" then p[k] = v end
+            end
+            p.Parent = props.Parent or workspace
+            return p
+        end
+        local floor = part({ Size = V(50, 1, 50), Position = V(0, -0.5, 0), Material = Enum.Material.Grass })
+        local model = Instance.new("Model")
+        model.Parent = workspace
+        local root = part({ Size = V(2, 2, 1), Position = V(0, 3, 0), Parent = model })
+        part({ Size = V(1, 1, 1), Position = V(0, 1, 0), Parent = model })
+        -- Floor mode casts down SearchDistance studs past its part's model, on read.
+        local s = Instance.new("ControllerPartSensor")
+        assert(s.UpdateType == Enum.SensorUpdateType.OnRead and s.SensorMode == Enum.SensorMode.Floor)
+        s.SearchDistance = 5
+        s.Parent = root
+        local fired = 0
+        s.OnSensorOutputChanged:Connect(function() fired += 1 end)
+        assert(s.SensedPart == floor and s.HitFrame.Position == V(0, 0, 0) and s.HitNormal == V(0, 1, 0))
+        assert(s.SensedMaterial == Enum.Material.Grass and fired == 1)
+        assert(s.SensedPart == floor and fired == 1, "unchanged outputs fire nothing")
+        root.Position = V(0, 10, 0)
+        assert(s.SensedPart == nil and s.SensedMaterial == Enum.Material.Air and fired == 2)
+        s.SearchDistance = 12
+        assert(s.SensedPart == floor and s.HitFrame.Position == V(0, 0, 0))
+        -- Manual outputs change only when a script sets them.
+        s.UpdateType = Enum.SensorUpdateType.Manual
+        root.Position = V(0, 30, 0)
+        assert(s.SensedPart == floor)
+        local before = fired
+        s.SensedPart = nil
+        assert(s.SensedPart == nil and fired == before + 1)
+        s:Sense()
+        assert(s.SensedPart == nil, "30 studs up is out of reach")
+        root.Position = V(0, 3, 0)
+        s:Sense()
+        assert(s.SensedPart == floor, "Sense senses at once")
+        -- Ladder mode looks along the part's LookVector for a truss or rungs.
+        local l = Instance.new("ControllerPartSensor")
+        l.SensorMode, l.SearchDistance = Enum.SensorMode.Ladder, 3
+        l.Parent = root
+        assert(l.SensedPart == nil)
+        local truss = part({ class = "TrussPart", Size = V(2, 20, 2), Position = V(0, 10, -3) })
+        assert(l.SensedPart == truss and l.HitNormal == V(0, 0, 1))
+        truss.Parent = nil
+        local rungs = {}
+        for i = 0, 4 do
+            rungs[i] = part({ Size = V(2, 0.4, 0.4), Position = V(0, 0.5 + i * 1.2, -2.5) })
+        end
+        assert(l.SensedPart == rungs[0] and math.abs(l.HitNormal.Z - 1) < 1e-6, tostring(l.SensedPart))
+        for i = 1, 4 do rungs[i].Parent = nil end
+        assert(l.SensedPart == nil, "one rung is no ladder")
+        -- A BuoyancySensor checks its part's box against terrain water.
+        workspace.Terrain:FillBlock(CFrame.new(0, -20, 0), V(40, 20, 40), Enum.Material.Water)
+        local buoy = part({ Size = V(2, 2, 2), Position = V(0, -25, 0) })
+        local b = Instance.new("BuoyancySensor")
+        b.Parent = buoy
+        assert(b.TouchingSurface and b.FullySubmerged)
+        buoy.Position = V(0, -10, 0)
+        assert(b.TouchingSurface and not b.FullySubmerged)
+        buoy.Position = V(0, 20, 0)
+        assert(not b.TouchingSurface and not b.FullySubmerged)
+        local loose = Instance.new("BuoyancySensor")
+        assert(not loose.TouchingSurface, "no part, no water")
+    "#,
+    );
+}
+#[test]
 fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
     test(
         r#"
