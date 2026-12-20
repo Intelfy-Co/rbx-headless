@@ -11695,6 +11695,110 @@ fn avatar_editor_follows_catalog_inventory_and_prompt_fixtures() {
     );
 }
 #[test]
+fn particles_clear_and_billboards_measure_camera_distance() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local part = Instance.new("Part")
+        part.Anchored, part.Position = true, Vector3.new(0, 0, -40)
+        part.Parent = workspace
+        -- Emitted particles live their Lifetime, and Clear removes them at once.
+        local e = Instance.new("ParticleEmitter")
+        e.Rate, e.Lifetime = 0, NumberRange.new(1)
+        e.Parent = part
+        e:Emit(10)
+        assert(headless.particles(e) == 10)
+        task.wait(0.5)
+        assert(headless.particles(e) == 10)
+        task.wait(0.6)
+        assert(headless.particles(e) == 0, "expired")
+        e:Emit()
+        assert(headless.particles(e) == 16, "16 by default")
+        e:Clear()
+        assert(headless.particles(e) == 0)
+        assert(not pcall(e.Emit, e, "x"))
+        -- An enabled emitter emits Rate a second, aging at its TimeScale.
+        e.Rate, e.Lifetime = 20, NumberRange.new(2)
+        task.wait(3)
+        local n = headless.particles(e)
+        assert(n >= 38 and n <= 40, n)
+        e:Clear()
+        assert(headless.particles(e) == 0)
+        task.wait(0.5)
+        assert(headless.particles(e) >= 9, "keeps emitting")
+        e.TimeScale = 0
+        local frozen = headless.particles(e)
+        task.wait(1)
+        assert(headless.particles(e) == frozen, "frozen")
+        e.TimeScale, e.Enabled = 1, false
+        task.wait(2.1)
+        assert(headless.particles(e) == 0)
+        -- Emitters outside the Workspace hold no particles.
+        local loose = Instance.new("ParticleEmitter")
+        loose:Emit(3)
+        assert(headless.particles(loose) == 0)
+        e:Emit(4)
+        part.Parent = nil
+        task.wait()
+        assert(headless.particles(e) == 0)
+        part.Parent = workspace
+        -- LocalTransparencyModifier is a local number.
+        assert(e.LocalTransparencyModifier == 0)
+        e.LocalTransparencyModifier = 0.5
+        assert(e.LocalTransparencyModifier == 0.5)
+        assert(not pcall(function() e.LocalTransparencyModifier = "x" end))
+        local placed = Instance.new("ParticleEmitter")
+        placed.Rate, placed.Lifetime = 10, NumberRange.new(5)
+        local model = Instance.new("Model")
+        local holder = Instance.new("Part")
+        holder.Anchored = true
+        holder.Parent = model
+        placed.Parent = holder
+        model.Parent = workspace
+        task.wait(1)
+        n = headless.particles(placed)
+        assert(n >= 9 and n <= 10, "seen when its model joins the Workspace " .. n)
+        -- A billboard measures its distance from the camera to its adornee.
+        local bb = Instance.new("BillboardGui")
+        assert(bb.DistanceStep == 0 and bb.CurrentDistance == 0)
+        bb.Name = "Tag"
+        bb.Adornee = part
+        bb.Parent = part
+        local r = headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            cam.CameraType = Enum.CameraType.Scriptable
+            cam.CFrame = CFrame.new(0, 0, 0)
+            local bb = workspace:FindFirstChildOfClass("Part"):WaitForChild("Tag")
+            local out = { exact = bb.CurrentDistance }
+            local hits = 0
+            bb:GetPropertyChangedSignal("CurrentDistance"):Connect(function() hits += 1 end)
+            cam.CFrame = CFrame.new(0, 0, -3)
+            task.wait(0.1)
+            out.unstepped = hits
+            bb.DistanceStep = 10
+            out.stepped = bb.CurrentDistance
+            cam.CFrame = CFrame.new(0, 0, -12)
+            task.wait(0.1)
+            out.moved = { hits, bb.CurrentDistance }
+            cam.CFrame = CFrame.new(0, 0, -14)
+            task.wait(0.1)
+            out.within = hits
+            return out
+        ]])
+        assert(math.abs(r.exact - 40) < 1e-3 and r.unstepped == 0, r.exact)
+        assert(r.stepped == 30 and r.moved[1] == 1 and r.moved[2] == 20 and r.within == 1)
+        assert(not pcall(function() bb.DistanceStep = "x" end))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn voice_lookups_come_from_fixtures() {
     run(
         &[
