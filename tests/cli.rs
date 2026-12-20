@@ -11435,6 +11435,266 @@ fn notification_opt_in_prompts_follow_fixtures() {
     );
 }
 #[test]
+fn avatar_editor_follows_catalog_inventory_and_prompt_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local a, b = table.unpack(game.Players:GetPlayers())
+        local aes = game:GetService("AvatarEditorService")
+        headless.catalog = {
+            { Id = 10, AssetType = "Hat", Name = "Red Cap", Description = "A cap", Price = 50,
+                CreatorName = "Roblox", CreatorTargetId = 1, FavoriteCount = 5, Recommended = { 12 } },
+            { Id = 11, AssetType = Enum.AvatarAssetType.Hat, Name = "Blue Cap", Price = 20, FavoriteCount = 9,
+                PriceStatus = "Off Sale" },
+            { Id = 12, AssetType = "HairAccessory", Name = "Spiky Hair", Price = 0, ItemRestrictions = { "Collectible" },
+                Categories = { "Featured" } },
+            { Id = 10, ItemType = "Bundle", BundleType = "BodyParts", Name = "Knight", Price = 100,
+                BundledItems = { { Id = 12, Name = "Spiky Hair", AssetType = "HairAccessory" } } },
+            { Id = 20, ItemType = "Bundle", BundleType = "BodyParts", Name = "Rogue", Price = 80 },
+        }
+        -- GetAccessoryType returns at once, anywhere.
+        assert(aes:GetAccessoryType(Enum.AvatarAssetType.HairAccessory) == Enum.AccessoryType.Hair)
+        assert(aes:GetAccessoryType(Enum.AvatarAssetType.ShirtAccessory) == Enum.AccessoryType.Shirt)
+        assert(aes:GetAccessoryType(Enum.AvatarAssetType.Shirt) == Enum.AccessoryType.Unknown)
+        assert(aes:GetAccessoryType(Enum.AvatarAssetType.WalkAnimation) == Enum.AccessoryType.Unknown)
+        -- Catalog lookups yield, keep assets and bundles apart and fill Roblox's fields.
+        local t = os.clock()
+        local cap = aes:GetItemDetailsAsync(10, Enum.AvatarItemType.Asset)
+        assert(os.clock() > t, "yields")
+        assert(cap.Name == "Red Cap" and cap.ItemType == "Asset" and cap.AssetType == "Hat" and cap.Price == 50)
+        assert(cap.Owned == false and cap.IsPurchasable == true and cap.ExpectedSellerId == 1 and cap.Recommended == nil)
+        assert(#cap.ItemStatus == 0 and cap.CreatorType == "User" and cap.BundledItems == nil)
+        local knight = aes:GetItemDetails(10, Enum.AvatarItemType.Bundle)
+        assert(knight.Name == "Knight" and knight.BundleType == "BodyParts" and knight.AssetType == nil)
+        assert(knight.BundledItems[1].Owned == false and knight.BundledItems[1].Type == "Asset")
+        assert(not pcall(aes.GetItemDetailsAsync, aes, 99, Enum.AvatarItemType.Asset))
+        assert(not pcall(aes.GetItemDetailsAsync, aes, 10, "Gear"))
+        local batch = aes:GetBatchItemDetailsAsync({ 12, 99, 11 }, Enum.AvatarItemType.Asset)
+        assert(#batch == 2 and batch[1].Name == "Spiky Hair" and batch[2].Name == "Blue Cap")
+        local many = {}
+        for i = 1, 101 do many[i] = i end
+        assert(not pcall(aes.GetBatchItemDetailsAsync, aes, many, Enum.AvatarItemType.Asset))
+        -- Searches filter, sort and page.
+        local function names(pages)
+            local out = {}
+            for _, item in pages:GetCurrentPage() do table.insert(out, item.Name) end
+            return table.concat(out, ",")
+        end
+        local params = CatalogSearchParams.new()
+        params.AssetTypes = { Enum.AvatarAssetType.Hat }
+        assert(names(aes:SearchCatalogAsync(params)) == "Red Cap", "off sale left out")
+        params.IncludeOffSale = true
+        params.SortType = Enum.CatalogSortType.PriceLowToHigh
+        assert(names(aes:SearchCatalog(params)) == "Blue Cap,Red Cap")
+        params.SortType = Enum.CatalogSortType.MostFavorited
+        assert(names(aes:SearchCatalogAsync(params)) == "Blue Cap,Red Cap")
+        params.SearchKeyword = "CAP"
+        params.CreatorName = "roblox"
+        assert(names(aes:SearchCatalogAsync(params)) == "Red Cap")
+        local all = CatalogSearchParams.new()
+        all.Limit = 10
+        all.MaxPrice = 90
+        local found = aes:SearchCatalogAsync(all)
+        assert(names(found) == "Red Cap,Spiky Hair,Rogue" and found.IsFinished)
+        all.SalesTypeFilter = Enum.SalesTypeFilter.Collectibles
+        assert(names(aes:SearchCatalogAsync(all)) == "Spiky Hair")
+        all.SalesTypeFilter = Enum.SalesTypeFilter.TimedOptions
+        assert(names(aes:SearchCatalogAsync(all)) == "")
+        local featured = CatalogSearchParams.new()
+        featured.CategoryFilter = Enum.CatalogCategoryFilter.Featured
+        assert(names(aes:SearchCatalogAsync(featured)) == "Spiky Hair")
+        local bundles = CatalogSearchParams.new()
+        bundles.BundleTypes = { Enum.BundleType.BodyParts }
+        bundles.Limit = 1
+        local pages = aes:SearchCatalogAsync(bundles)
+        assert(names(pages) == "Knight" and not pages.IsFinished)
+        pages:AdvanceToNextPageAsync()
+        assert(names(pages) == "Rogue" and pages.IsFinished)
+        assert(not pcall(pages.AdvanceToNextPageAsync, pages))
+        assert(not pcall(aes.SearchCatalogAsync, aes, {}))
+        assert(names(aes:GetBundlesByAssetIdAsync(12)) == "Knight")
+        assert(names(aes:GetBundlesByAssetIdAsync(10, 25)) == "")
+        assert(not pcall(aes.GetBundlesByAssetIdAsync, aes, 12, 7))
+        -- Recommendations: the context item's list, else others of its type.
+        local recs = aes:GetRecommendedAssetsAsync(Enum.AvatarAssetType.Hat, 10)
+        assert(#recs == 1 and recs[1].Item.AssetId == 12 and recs[1].Item.Name == "Spiky Hair")
+        assert(recs[1].Product.IsFree and recs[1].Product.IsForSale and recs[1].Creator.CreatorType == "User")
+        recs = aes:GetRecommendedAssets(Enum.AvatarAssetType.Hat)
+        assert(#recs == 2 and recs[2].Item.AssetId == 11 and recs[2].Product.IsForSale == false)
+        recs = aes:GetRecommendedBundlesAsync(10)
+        assert(#recs == 1 and recs[1].Id == 20 and recs[1].Product.Type == "Bundle" and recs[1].Product.PriceInRobux == 80)
+        assert(#aes:GetRecommendedBundles(999) == 0)
+        -- Avatar rules are Roblox's platform rules unless a fixture replaces fields.
+        local rules = aes:GetAvatarRulesAsync()
+        assert(rules.MinimumDeltaEBodyColorDifference == 11.4 and rules.Scales.Height.Max == 1.05)
+        assert(#rules.BodyColorsPalette == 75 and rules.BodyColorsPalette[1].Name == "Dirt brown")
+        assert(rules.DefaultClothingAssetLists.DefaultShirtAssetIds[1] == 855776103)
+        local hats
+        for _, w in rules.WearableAssetTypes do if w.Name == "Hat" then hats = w end end
+        assert(hats.Id == 8 and hats.MaxNumber == 3)
+        headless.platformAvatarRules = { EmotesEnabledForUser = false }
+        assert(aes:GetAvatarRules().EmotesEnabledForUser == false and aes:GetAvatarRules().BundlesEnabledForUser == true)
+        headless.platformAvatarRules = nil
+        -- Default clothing goes on a description whose torso and legs look alike.
+        local desc = Instance.new("HumanoidDescription")
+        desc.TorsoColor, desc.LeftLegColor, desc.RightLegColor = Color3.new(1, 1, 1), Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+        local dressed = aes:CheckApplyDefaultClothingAsync(desc)
+        assert(dressed ~= desc and dressed.Shirt == 855776103 and dressed.Pants == 855783877 and desc.Shirt == 0)
+        desc.LeftLegColor = Color3.new(0, 0, 0)
+        assert(aes:CheckApplyDefaultClothing(desc) == nil)
+        desc.HeightScale, desc.HeadScale, desc.HatAccessory = 2, 0.5, "1,2,3,4"
+        desc.LeftLegColor = Color3.new(1, 1, 1)
+        desc:SetAccessories({
+            { AccessoryType = Enum.AccessoryType.Shirt, AssetId = 5, IsLayered = true, Order = 2 },
+            { AccessoryType = Enum.AccessoryType.Shirt, AssetId = 6, IsLayered = true, Order = 1 },
+        }, false)
+        local fit = aes:ConformToAvatarRulesAsync(desc)
+        local function near(x, y) return math.abs(x - y) < 1e-6 end
+        assert(near(fit.HeightScale, 1.05) and near(fit.HeadScale, 0.95) and fit.HatAccessory == "1,2,3")
+        local layered = fit:GetAccessories(false)
+        assert(#layered == 1 and layered[1].AssetId == 6 and fit.Shirt == 855776103 and desc.HeightScale == 2)
+        assert(aes:ConformToAvatarRules(fit).HatAccessory == "1,2,3")
+        assert(not pcall(aes.ConformToAvatarRulesAsync, aes, workspace))
+        headless.avatarEditorUnavailable = true
+        assert(not pcall(aes.GetAvatarRulesAsync, aes))
+        headless.avatarEditorUnavailable = nil
+        -- Outfit details come from the outfits fixture.
+        headless.outfits = {
+            [100] = { Owner = a.UserId, Name = "Beach", Shirt = 31, HatAccessory = "10", HeightScale = 1.05 },
+            [101] = { Owner = a.UserId, Name = "Bundle Look", Source = "Purchased" },
+            [102] = { Owner = b.UserId, Name = "Theirs" },
+        }
+        local outfit = aes:GetOutfitDetailsAsync(100)
+        assert(outfit.Name == "Beach" and outfit.IsEditable and outfit.OutfitType == "Avatar" and outfit.PlayerAvatarType == "R15")
+        assert(near(outfit.Scale.Height, 1.05) and typeof(outfit.BodyColors.TorsoColor) == "Color3")
+        assert(#outfit.Assets == 2 and outfit.Assets[1].Name == "Red Cap" and outfit.Assets[1].AssetType.Id == 8)
+        assert(outfit.Assets[2].AssetType.Name == "Shirt" and outfit.Assets[2].Id == 31)
+        assert(aes:GetOutfitDetails(101).IsEditable == false)
+        assert(not pcall(aes.GetOutfitDetailsAsync, aes, 5))
+        -- The player's own data and prompts only work on clients.
+        assert(not pcall(aes.GetInventoryAsync, aes, { Enum.AvatarAssetType.Hat }))
+        assert(not pcall(aes.PromptSaveAvatar, aes, desc, Enum.HumanoidRigType.R15))
+        headless.inventories = { [a.UserId] = {
+            { AssetId = 10, AssetType = "Hat", Name = "Red Cap", Created = "2024-05-01T10:00:00Z" },
+            { AssetId = 30, AssetType = "Shirt", Name = "Tee" },
+        } }
+        headless.headShapes = { [a.UserId] = { "Blockhead" } }
+        headless.favorites = { [a.UserId] = { Asset = { 11 } } }
+        headless.avatarPrompt = function(player, prompt, details)
+            if prompt == "CreateOutfit" then
+                return details.outfitType == Enum.OutfitType.Makeup and "OutfitLimitReached" or true, "Party"
+            elseif prompt == "RenameOutfit" then
+                return true, "Holiday"
+            end
+            return player == a
+        end
+        local r = headless.client(a, [[
+            local aes = game:GetService("AvatarEditorService")
+            local out = {}
+            -- Reads need inventory access first.
+            out.denied = not pcall(aes.GetInventoryAsync, aes, { Enum.AvatarAssetType.Hat })
+            local results = {}
+            for _, name in { "PromptAllowInventoryReadAccessCompleted", "PromptSaveAvatarCompleted",
+                "PromptCreateOutfitCompleted", "PromptDeleteOutfitCompleted", "PromptRenameOutfitCompleted",
+                "PromptUpdateOutfitCompleted", "PromptSetFavoriteCompleted" } do
+                aes[name]:Connect(function(...) table.insert(results, { name, ... }) end)
+            end
+            aes:PromptAllowInventoryReadAccess()
+            out.immediate = #results
+            task.wait()
+            out.access = results[1][2]
+            local inv = aes:GetInventoryAsync({ Enum.AvatarAssetType.Hat, Enum.AvatarAssetType.Shirt })
+            local page = inv:GetCurrentPage()
+            out.inventory = #page .. ":" .. page[1].Name .. ":" .. page[1].Created .. ":" .. page[2].AssetType
+            out.created = page[1].CreatedTime.UnixTimestamp
+            out.hats = #aes:GetInventory({ Enum.AvatarAssetType.Hat }):GetCurrentPage()
+            out.favorite = { aes:GetFavoriteAsync(11, Enum.AvatarItemType.Asset), aes:GetFavorite(10, Enum.AvatarItemType.Asset) }
+            out.shapes = aes:GetHeadShapesAsync()[1]
+            local function outfits(...)
+                local list = {}
+                for _, o in aes:GetOutfitsAsync(...):GetCurrentPage() do table.insert(list, o.Name) end
+                return table.concat(list, ",")
+            end
+            out.outfits = outfits()
+            out.created = outfits(Enum.OutfitSource.Created)
+            out.purchased = outfits(Enum.OutfitSource.Purchased, Enum.OutfitType.All)
+            out.owned = aes:GetItemDetailsAsync(10, Enum.AvatarItemType.Asset).Owned
+            -- Prompts.
+            local desc = Instance.new("HumanoidDescription")
+            desc.Shirt = 30
+            aes:PromptSaveAvatar(desc, Enum.HumanoidRigType.R6)
+            aes:PromptCreateOutfit(desc, Enum.HumanoidRigType.R15)
+            aes:PromptCreateOutfit(desc, Enum.HumanoidRigType.R15, {}, Enum.OutfitType.Makeup)
+            out.badOptions = not pcall(aes.PromptCreateOutfit, aes, desc, Enum.HumanoidRigType.R15, { x = 1 })
+            out.badType = not pcall(aes.PromptCreateOutfit, aes, desc, Enum.HumanoidRigType.R15, nil, Enum.OutfitType.Shoes)
+            aes:PromptRenameOutfit(100)
+            aes:PromptDeleteOutfit(102)
+            aes:PromptUpdateOutfit(100, desc, Enum.HumanoidRigType.R6)
+            aes:PromptSetFavorite(10, Enum.AvatarItemType.Asset, true)
+            aes:PromptSetFavorite(11, Enum.AvatarItemType.Asset, false)
+            task.wait()
+            out.results = {}
+            for i = 2, #results do
+                local row = results[i]
+                table.insert(out.results, row[1]:gsub("^Prompt", ""):gsub("Completed$", "") .. "=" .. row[2].Name
+                    .. (if typeof(row[3]) == "EnumItem" then "/" .. row[3].Name else ""))
+            end
+            out.savedArg = results[2][3] == desc
+            out.favorites = { aes:GetFavoriteAsync(10, Enum.AvatarItemType.Asset), aes:GetFavoriteAsync(11, Enum.AvatarItemType.Asset) }
+            out.after = outfits()
+            return out
+        ]])
+        assert(r.denied and r.immediate == 0 and r.access == Enum.AvatarPromptResult.Success)
+        assert(r.inventory == "2:Red Cap:2024-05-01T10:00:00Z:Shirt", r.inventory)
+        assert(r.hats == 1 and r.favorite[1] == true and r.favorite[2] == false and r.shapes == "Blockhead")
+        assert(r.outfits == "Bundle Look,Beach" and r.created == "Beach" and r.purchased == "Bundle Look", r.outfits)
+        assert(r.owned == true and r.badOptions and r.badType and r.savedArg)
+        assert(table.concat(r.results, " ") == "SaveAvatar=Success CreateOutfit=Success CreateOutfit=Failed/OutfitLimitReached "
+            .. "RenameOutfit=Success DeleteOutfit=Failed UpdateOutfit=Success SetFavorite=Success SetFavorite=Success",
+            table.concat(r.results, " "))
+        assert(r.favorites[1] == true and r.favorites[2] == false)
+        assert(r.after == "Party,Bundle Look,Holiday", r.after)
+        -- Accepted prompts changed the fixtures.
+        assert(headless.outfits[103].Name == "Party" and headless.outfits[103].Owner == a.UserId and headless.outfits[102])
+        assert(headless.outfits[100].Description.Shirt == 30 and headless.outfits[100].PlayerAvatarType == "R6")
+        assert(headless.outfits[100].Name == "Holiday" and aes:GetOutfitDetailsAsync(100).Assets[1].Id == 30)
+        local saved = game.Players:GetHumanoidDescriptionFromUserIdAsync(a.UserId)
+        assert(saved.Shirt == 30)
+        local prompts = {}
+        for _, p in headless.avatarPrompts do table.insert(prompts, p.prompt) end
+        assert(#prompts == 9 and prompts[1] == "AllowInventoryReadAccess" and headless.avatarPrompts[2].player == a)
+        assert(headless.avatarPrompts[2].rigType == Enum.HumanoidRigType.R6)
+        -- A declined prompt leaves the other player without access.
+        local declined = headless.client(b, [[
+            local aes = game:GetService("AvatarEditorService")
+            aes:PromptAllowInventoryReadAccess()
+            local result = aes.PromptAllowInventoryReadAccessCompleted:Wait()
+            return { result, pcall(aes.GetOutfitsAsync, aes) }
+        ]])
+        assert(declined[1] == Enum.AvatarPromptResult.PermissionDenied and declined[2] == false)
+        -- Catalog endpoints share a limit of 100 requests a second.
+        task.wait(1.1)
+        local ok, done = 0, 0
+        for _ = 1, 101 do
+            task.spawn(function()
+                if pcall(aes.GetBatchItemDetailsAsync, aes, {}, Enum.AvatarItemType.Asset) then ok += 1 end
+                done += 1
+            end)
+        end
+        repeat task.wait() until done == 101
+        assert(ok == 100, ok)
+        task.wait(1)
+        assert(pcall(aes.GetItemDetailsAsync, aes, 10, Enum.AvatarItemType.Asset))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn voice_lookups_come_from_fixtures() {
     run(
         &[

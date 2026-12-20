@@ -635,7 +635,7 @@ return function(host, env, now)
 	end
 
 	-- CatalogSearchParams is a mutable value. Its type arrays come back as
-	-- read-only copies. AvatarEditorService:SearchCatalogAsync is not simulated.
+	-- read-only copies.
 	local catalogFields = {
 		SearchKeyword = { "string", "" },
 		MinPrice = { "number", 0 },

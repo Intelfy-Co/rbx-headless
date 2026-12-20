@@ -6964,30 +6964,52 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	-- Avatars come from headless.avatars[userId]: a HumanoidDescription, or a table of
 	-- its properties with optional Accessories, Emotes and EquippedEmotes lists.
-	-- Users without one get a blank description.
+	-- Users without one get a blank description. A table's Description, if given, is
+	-- the HumanoidDescription its properties apply to. Outfit fixtures' Owner,
+	-- IsEditable, OutfitType, Source and PlayerAvatarType describe the outfit, not the
+	-- avatar.
 	headless.avatarLookups = {}
-	local function describe(fixture)
-		if typeof(fixture) == "Instance" and fixture:IsA("HumanoidDescription") then
-			return fixture:Clone()
-		end
-		local desc = Instance.new("HumanoidDescription")
-		-- Every Roblox avatar has body colors; a fixture without them gets medium stone grey.
-		for key in LIMBS do
-			desc[key] = Color3.fromRGB(163, 162, 165)
-		end
-		for key, value in fixture or {} do
-			if key == "Accessories" then
-				desc:SetAccessories(value, true)
-			elseif key == "Emotes" then
-				desc:SetEmotes(value)
-			elseif key == "EquippedEmotes" then
-				desc:SetEquippedEmotes(value)
-			elseif key ~= "RigType" then
-				desc[key] = value
+	local describe
+	do
+		local NOT_PROPERTIES = {
+			RigType = true,
+			Description = true,
+			Owner = true,
+			IsEditable = true,
+			OutfitType = true,
+			Source = true,
+			PlayerAvatarType = true,
+		}
+		function describe(fixture)
+			if typeof(fixture) == "Instance" and fixture:IsA("HumanoidDescription") then
+				return fixture:Clone()
 			end
+			local base = type(fixture) == "table" and fixture.Description
+			local desc
+			if typeof(base) == "Instance" and base:IsA("HumanoidDescription") then
+				desc = base:Clone()
+			else
+				desc = Instance.new("HumanoidDescription")
+				-- Every Roblox avatar has body colors; a fixture without them gets medium stone grey.
+				for key in LIMBS do
+					desc[key] = Color3.fromRGB(163, 162, 165)
+				end
+			end
+			for key, value in fixture or {} do
+				if key == "Accessories" then
+					desc:SetAccessories(value, true)
+				elseif key == "Emotes" then
+					desc:SetEmotes(value)
+				elseif key == "EquippedEmotes" then
+					desc:SetEquippedEmotes(value)
+				elseif not NOT_PROPERTIES[key] then
+					desc[key] = value
+				end
+			end
+			return desc
 		end
-		return desc
 	end
+	host.describeAvatar = describe
 	local function lookupAvatar(userId, name)
 		userId = host.userIdOf(userId)
 		if type(userId) ~= "number" or userId % 1 ~= 0 then
