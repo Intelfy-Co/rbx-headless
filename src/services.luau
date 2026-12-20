@@ -8382,9 +8382,6 @@ return function(host, env, heartbeat, signal)
 			part.CFrame = frames[i]
 		end
 	end)
-	method("ParticleEmitter", "Emit", function(_, n)
-		headless.emitted = (headless.emitted or 0) + (n or 16)
-	end)
 	local function project(cam, point)
 		local view = cam.ViewportSize
 		local pos = cam.CFrame:PointToObjectSpace(point)
