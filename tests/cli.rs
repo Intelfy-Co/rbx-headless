@@ -10955,6 +10955,79 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
 }
 
 #[test]
+fn page_layouts_turn_pages_on_the_virtual_clock() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local gui = Instance.new("ScreenGui")
+        local frame = Instance.new("Frame")
+        frame.Size = UDim2.fromOffset(200, 100)
+        frame.Parent = gui
+        local l = Instance.new("UIPageLayout")
+        l.SortOrder = Enum.SortOrder.LayoutOrder
+        l.Padding = UDim.new(0, 10)
+        l.Parent = frame
+        local pages = {}
+        for i = 1, 3 do
+            local f = Instance.new("Frame")
+            f.Name, f.LayoutOrder, f.Size, f.Parent = "P" .. i, i, UDim2.fromScale(1, 1), frame
+            pages[i] = f
+        end
+        gui.Parent = game:GetService("StarterGui")
+        local log = {}
+        l.PageEnter:Connect(function(p) table.insert(log, "enter " .. p.Name) end)
+        l.PageLeave:Connect(function(p) table.insert(log, "leave " .. p.Name) end)
+        l.Stopped:Connect(function(p) table.insert(log, "stopped " .. p.Name) end)
+        local changes = 0
+        l:GetPropertyChangedSignal("CurrentPage"):Connect(function() changes += 1 end)
+        -- Pages sit side by side with Padding between them, the first in view.
+        assert(l.CurrentPage == pages[1] and pages[1].AbsolutePosition.X == 0 and pages[2].AbsolutePosition.X == 210)
+        assert(l.AbsoluteContentSize == Vector2.new(620, 100))
+        assert(not pcall(function() l.CurrentPage = pages[2] end))
+        -- Next animates over TweenTime with the easing style; CurrentPage is the target at once.
+        l.TweenTime, l.EasingStyle = 0.5, Enum.EasingStyle.Linear
+        l:Next()
+        assert(l.CurrentPage == pages[2] and changes == 1)
+        task.wait(0.25)
+        local x = pages[2].AbsolutePosition.X
+        assert(x > 50 and x < 160, x)
+        assert(table.concat(log, ",") == "enter P2", table.concat(log, ","))
+        task.wait(0.35)
+        assert(pages[2].AbsolutePosition.X == 0 and pages[1].AbsolutePosition.X == -210)
+        assert(table.concat(log, ",") == "enter P2,leave P1,stopped P2", table.concat(log, ","))
+        -- At the last page Next does nothing unless Circular; a jump without animation
+        -- snaps, with no Stopped.
+        table.clear(log)
+        l.Animated = false
+        l:JumpToIndex(2)
+        l:Next()
+        assert(l.CurrentPage == pages[3] and table.concat(log, ",") == "leave P2,enter P3")
+        l.Circular = true
+        l:Next()
+        assert(l.CurrentPage == pages[1] and pages[1].AbsolutePosition.X == 0 and pages[3].AbsolutePosition.X == -210)
+        l:Previous()
+        assert(l.CurrentPage == pages[3])
+        l:JumpToIndex(-1)
+        assert(l.CurrentPage == pages[3])
+        l:JumpTo(pages[2])
+        assert(l.CurrentPage == pages[2] and pages[2].AbsolutePosition.X == 0)
+        assert(not pcall(l.JumpTo, l, frame) and not pcall(l.JumpTo, l, nil))
+        -- Circular animation takes the shorter way round.
+        l.Animated = true
+        l:JumpTo(pages[3])
+        task.wait(0.6)
+        l:Next()
+        task.wait(0.25)
+        x = pages[1].AbsolutePosition.X
+        assert(x > 50 and x < 160, x)
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn ui_layouts_place_siblings_and_report_content_sizes() {
     run(
         &[
