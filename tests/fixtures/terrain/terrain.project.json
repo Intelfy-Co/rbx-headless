@@ -1,0 +1,10 @@
+{
+	"name": "terrain",
+	"tree": {
+		"$className": "DataModel",
+		"Workspace": {
+			"$className": "Workspace",
+			"$properties": { "ExpandedTerrain": "Disabled" }
+		}
+	}
+}
