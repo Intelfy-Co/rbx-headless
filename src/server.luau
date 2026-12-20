@@ -10,7 +10,9 @@ do
 	end
 end
 local method, property = host.method, host.property
-local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke, phases = scheduler()
+local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke, phases, beatTime =
+	scheduler()
+host.heartbeatTime = beatTime
 -- Every DataModel starts with the services Studio creates for a place, with the
 -- Workspace's Camera and Terrain and StarterPlayer's script containers, so
 -- `game.Lighting` and the like resolve at startup. A new place (no project) also
@@ -410,6 +412,7 @@ host.audio(host, shared, heartbeat)
 host.joints(host, shared, heartbeat)
 host.configs(host, shared, signal)
 host.content(host, shared, signal)
+host.stats(host, shared)
 logPrint, logWarn = host.printers(game, writePrint, writeWarn)
 -- An error that ends a thread is reported on the DataModel that ran it.
 function phases.onError(err, trace, co, owner)

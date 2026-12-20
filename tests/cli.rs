@@ -9014,6 +9014,72 @@ fn play_characters_get_default_animate_and_health_scripts() {
 }
 
 #[test]
+fn stats_report_counts_timings_traffic_and_memory_from_the_simulation() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local stats = game:GetService("Stats")
+        local p = game.Players:GetPlayers()[1]
+        -- Counts follow the DataModel.
+        assert(stats.InstanceCount == #game:GetDescendants() + 1)
+        local before = stats.InstanceCount
+        Instance.new("Folder", workspace)
+        assert(stats.InstanceCount == before + 1)
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Parent = true, Vector3.new(50, 1, 50), workspace
+        local crate = Instance.new("Part")
+        crate.Position, crate.Parent = Vector3.new(0, 1, 0), workspace
+        assert(stats.PrimitivesCount == 2 and stats.ContactsCount == 1)
+        crate:ApplyImpulse(Vector3.new(0, 0, crate:GetMass()))
+        assert(stats.MovingPrimitivesCount == workspace:GetNumAwakeParts() and stats.MovingPrimitivesCount == 1)
+        -- Timings are the real seconds the latest frame took; FrameTime is client-only.
+        task.wait(0.1)
+        local beat = stats.HeartbeatTime
+        assert(beat > 0 and beat < 1 and stats.HeartbeatTimeMs == beat * 1000)
+        assert(stats.PhysicsStepTime > 0 and stats.PhysicsStepTimeMs == stats.PhysicsStepTime * 1000)
+        assert(stats.FrameTime == 0)
+        assert(headless.client(p, [[
+            local s = game:GetService("Stats")
+            return s.FrameTime == 1 / 60 and s.InstanceCount == #game:GetDescendants() + 1
+        ]]))
+        -- Nothing is drawn and physics data is not sized.
+        for _, k in { "RenderCPUFrameTime", "SceneDrawcallCount", "UI2DTriangleCount", "PhysicsSendKbps" } do
+            assert(stats[k] == 0, k)
+        end
+        -- Data rates are a second of remote traffic and replicated values.
+        local remote = Instance.new("RemoteEvent")
+        remote.Parent = game.ReplicatedStorage
+        remote.OnServerEvent:Connect(function() end)
+        task.wait(1.5)
+        assert(stats.DataReceiveKbps == 0)
+        headless.client(p, [[
+            game.ReplicatedStorage.RemoteEvent:FireServer(string.rep("x", 2000))
+        ]])
+        assert(stats.DataReceiveKbps > 2 and stats.DataReceiveKbps < 2.1, stats.DataReceiveKbps)
+        assert(headless.client(p, [[return game:GetService("Stats").DataSendKbps > 2]]))
+        task.wait(1.1)
+        assert(stats.DataReceiveKbps == 0)
+        floor.Name = string.rep("y", 3000)
+        task.wait(0.1)
+        assert(stats.DataSendKbps > 3, stats.DataSendKbps)
+        -- Memory is the Luau heap unless headless.memory gives figures.
+        assert(stats.MemoryTrackingEnabled and stats:GetTotalMemoryUsageMb() > 0)
+        assert(stats:GetMemoryUsageMbForTag(Enum.DeveloperMemoryTag.LuaHeap) > 0)
+        assert(stats:GetMemoryUsageMbForTag(Enum.DeveloperMemoryTag.Sounds) == 0)
+        headless.memory = { Total = 512, Instances = 40 }
+        assert(stats:GetTotalMemoryUsageMb() == 512 and stats:GetMemoryUsageMbForTag("Instances") == 40)
+        assert(not pcall(stats.GetMemoryUsageMbForTag, stats, Vector3.zero))
+        headless.memoryTracking = false
+        assert(not stats.MemoryTrackingEnabled and stats:GetMemoryUsageMbForTag(Enum.DeveloperMemoryTag.Instances) == 0)
+        assert(not pcall(function() stats.InstanceCount = 1 end))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn workspace_physics_stats_count_awake_parts() {
     run(
         &[

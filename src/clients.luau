@@ -3193,6 +3193,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local function apply(full, batch, parents, sequence, values)
 			for _, c in clients do
 				local rescan = full
+				if host.meterValues then
+					host.meterValues(c, values)
+				end
 				stream(c)
 				if full then
 					sync(c)
@@ -3361,6 +3364,46 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return total
 	end
+	-- Traffic for Stats: the bytes each DataModel sent and received over the last
+	-- second of virtual time, by the payload estimate above, for remote messages,
+	-- invocations and their results, and replicated property values.
+	local traffic = {}
+	local function meter(from, to, bytes)
+		local now = host.clock()
+		for _, side in { { from, "sent" }, { to, "received" } } do
+			local t = traffic[side[1]] or { sent = {}, received = {} }
+			traffic[side[1]] = t
+			local list = t[side[2]]
+			while list[1] and list[1][1] <= now - 1 do
+				table.remove(list, 1)
+			end
+			table.insert(list, { now, bytes })
+		end
+	end
+	function host.meterValues(c, values)
+		local bytes = 0
+		for obj, keys in values do
+			if c.forward[obj] then
+				for _, v in keys do
+					bytes += 4 + size(v)
+				end
+			end
+		end
+		if bytes > 0 then
+			meter(game, c.game, bytes)
+		end
+	end
+	-- Kilobytes a second the DataModel sent or received ("sent" or "received").
+	function host.trafficKbps(dm, kind)
+		local list = traffic[dm] and traffic[dm][kind]
+		local total, now = 0, host.clock()
+		for _, entry in list or {} do
+			if entry[1] > now - 1 then
+				total += entry[2]
+			end
+		end
+		return total / 1000
+	end
 	local loss = shared.Random.new(host.seed + 7919)
 	local function drop(remote, player, reason)
 		table.insert(headless.droppedMessages, { remote = remote, player = player, reason = reason })
@@ -3429,6 +3472,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if lost(remote, c.player, ...) then
 			return
 		end
+		meter(c.game, game, payload(...))
 		local b = budget(c.player, self.ClassName)
 		local args = table.pack(c.player, sendArgs(c.reverse, ...))
 		if b.tokens >= 1 and #b.waiting == 0 then
@@ -3462,6 +3506,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local c = clients[player]
 		if c and c.forward[self] then
+			meter(game, c.game, payload(...))
 			later(receive, c.forward[self], "OnClientEvent", player, clientArgs(c, ...))
 		elseif unreliable(self) then
 			drop(self, player, "NoListener")
@@ -3510,6 +3555,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	host.method("RemoteFunction", "InvokeServer", function(self, ...)
 		local c = assert(clientOf(self), "InvokeServer requires a connected client")
 		local remote = assert(c.reverse[self], "Remote is not replicated")
+		meter(c.game, game, payload(...))
 		local args = table.pack(sendArgs(c.reverse, ...))
 		local d = latency()
 		if d > 0 then
@@ -3523,12 +3569,14 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if not result[1] then
 			error(result[2], 0)
 		end
+		meter(game, c.game, payload(table.unpack(result, 2, result.n)))
 		return clientArgs(c, table.unpack(result, 2, result.n))
 	end)
 	host.method("RemoteFunction", "InvokeClient", function(self, player, ...)
 		assert(not clientOf(self), "InvokeClient requires a server")
 		local c = ensureClient(player)
 		local remote = assert(c.forward[self], "Remote is not replicated")
+		meter(game, c.game, payload(...))
 		local args = table.pack(clientArgs(c, ...))
 		local d = latency()
 		if d > 0 then
@@ -3542,6 +3590,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if not result[1] then
 			error(result[2], 0)
 		end
+		meter(c.game, game, payload(table.unpack(result, 2, result.n)))
 		return sendArgs(c.reverse, table.unpack(result, 2, result.n))
 	end)
 end

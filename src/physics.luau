@@ -1316,6 +1316,7 @@ return function(host, env, world, heartbeat, signal)
 				"scheduler",
 				"server",
 				"services",
+				"stats",
 				"styles",
 				"virtualinput",
 				"voxels",
@@ -2994,6 +2995,21 @@ return function(host, env, world, heartbeat, signal)
 	-- Physics steps once per 60 Hz frame of the virtual clock and is never throttled.
 	-- Awake parts are the unanchored parts of characters, which their Humanoid keeps
 	-- active, and of loose assemblies that are moving; nothing else is under physics.
+	-- Real seconds the latest frame spent stepping characters and bodies, for
+	-- Stats.PhysicsStepTime.
+	do
+		local spent = { at = -1, seconds = 0 }
+		function host.physicsTime(started)
+			local now = host.clock()
+			if spent.at ~= now then
+				spent.at, spent.seconds = now, 0
+			end
+			spent.seconds += os.clock() - started
+		end
+		function host.physicsStepTime()
+			return if host.clock() - spent.at <= 1 / 30 then spent.seconds else 0
+		end
+	end
 	method("Workspace", "GetRealPhysicsFPS", function()
 		return 60
 	end)
@@ -4388,6 +4404,7 @@ return function(host, env, world, heartbeat, signal)
 		if not driver then
 			driver = heartbeat:Connect(function(dt)
 				flush()
+				local started = os.clock()
 				-- Step each active rig in registration order. Defer newly
 				-- registered characters to the next frame.
 				for i = 1, #humans do
@@ -4398,6 +4415,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 				host.crowd(humans, dt)
+				host.physicsTime(started)
 				for i = #humans, 1, -1 do
 					if not rigs[humans[i]] then
 						table.remove(humans, i)
@@ -5616,7 +5634,9 @@ return function(host, env, world, heartbeat, signal)
 				return idle()
 			end
 			actuate()
+			local started = os.clock()
 			local out = D.step(FRAME, world.Gravity, 4)
+			host.physicsTime(started)
 			local fallen, awake = {}, #capsules > 0
 			for i = 1, #out, 5 do
 				-- A capsule that touched a body hands its velocity change to the character.
