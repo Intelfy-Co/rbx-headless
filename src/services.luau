@@ -695,10 +695,10 @@ return function(host, env, heartbeat, signal)
 					return level
 				end,
 			},
-			-- Nothing streams, so gameplay never pauses for it.
+			-- Set by streaming integrity in clients.luau, for the player and its copies.
 			GameplayPaused = {
-				function()
-					return false
+				function(player)
+					return host.gameplayPaused ~= nil and host.gameplayPaused[host.original(player) or player] ~= nil
 				end,
 			},
 			FrustumStreaming = {
@@ -8062,7 +8062,7 @@ return function(host, env, heartbeat, signal)
 			timeOut = if type(timeOut) == "number" then timeOut else 0,
 		})
 		if host.streamAround then
-			host.streamAround(who, position)
+			host.streamAround(who, position, if type(timeOut) == "number" then timeOut else 0)
 		end
 		env.task.wait()
 	end)

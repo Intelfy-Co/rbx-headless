@@ -70,7 +70,7 @@ A RemoteFunction invoked before its callback is assigned waits, in order, until 
 rbx-headless --network-latency 120 tests/headless
 ```
 
-`--network-latency` sets a one-way delay, in virtual milliseconds, between the server and each client; `headless.latency`, in seconds, overrides it during a test. RemoteEvent messages arrive that much later in both directions, a RemoteFunction invocation takes a round trip, and replicated changes reach clients a delay after the heartbeat that sends them, with the values they had then. Messages keep their order. A test's own helpers, such as `headless.client`, run at once. `Player:GetNetworkPing()` returns the round trip, twice the one-way delay in seconds, unless `headless.ping[userId]` gives a value for that user; a client may ask only about its LocalPlayer.
+`--network-latency` sets a one-way delay, in virtual milliseconds, between the server and each client; `headless.latency`, in seconds, overrides it during a test. RemoteEvent messages arrive that much later in both directions, a RemoteFunction invocation takes a round trip, and replicated changes reach clients a delay after the heartbeat that sends them, with the values they had then. Messages keep their order. A test's own helpers, such as `headless.client`, run at once. With StreamingEnabled, `headless.streamingRate` sets how many parts a second each client streams in, nearest first, so streaming takes time and StreamingIntegrityMode pauses begin and end; by default content streams at once. `Player:GetNetworkPing()` returns the round trip, twice the one-way delay in seconds, unless `headless.ping[userId]` gives a value for that user; a client may ask only about its LocalPlayer.
 
 ## DataStore fault testing
 
