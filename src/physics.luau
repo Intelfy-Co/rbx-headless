@@ -1313,6 +1313,7 @@ return function(host, env, world, heartbeat, signal)
 				"logs",
 				"meshes",
 				"physics",
+				"platform",
 				"scheduler",
 				"server",
 				"services",
