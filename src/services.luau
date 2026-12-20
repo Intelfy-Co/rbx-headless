@@ -2785,6 +2785,9 @@ return function(host, env, heartbeat, signal)
 		-- the order they were added, or Name.
 		local function members(l)
 			local list = {}
+			if not l.Parent then
+				return list
+			end
 			for i, child in l.Parent:GetChildren() do
 				if child:IsA("GuiObject") and child.Visible then
 					table.insert(list, { obj = child, i = i })

@@ -10966,6 +10966,8 @@ fn page_layouts_turn_pages_on_the_virtual_clock() {
         frame.Size = UDim2.fromOffset(200, 100)
         frame.Parent = gui
         local l = Instance.new("UIPageLayout")
+        assert(l.CurrentPage == nil)
+        l:Next()
         l.SortOrder = Enum.SortOrder.LayoutOrder
         l.Padding = UDim.new(0, 10)
         l.Parent = frame
