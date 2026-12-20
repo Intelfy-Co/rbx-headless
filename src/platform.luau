@@ -189,4 +189,184 @@ return function(host, env)
 		end
 		return out
 	end)
+
+	-- AdService. Ads never reach Roblox's ad network; fixtures decide what happens.
+	-- headless.adAvailability, an AdAvailabilityResult (or its name) for everyone or a
+	-- table of them by UserId, answers GetAdAvailabilityNowAsync, NoFill by default.
+	-- An IsAvailable answer readies one ad for ShowRewardedVideoAdAsync, which plays it
+	-- for headless.adLength virtual seconds (30 by default) and returns the ShowAdResult
+	-- headless.adResults gives in the same way, ShowCompleted by default. A completed ad
+	-- grants its developer product through the receipt handlers with the AdReward
+	-- channel. Shown ads are appended to headless.adsShown. Campaign eligibility comes
+	-- from headless.adCampaigns[campaignId], true for everyone or a table of UserIds,
+	-- and a placement's campaign from headless.adPlacements[placementId]. Registered
+	-- opportunities, disclosure buttons and impression sources are kept in
+	-- headless.adOpportunities, headless.adDisclosures and headless.adImpressionSources.
+	headless.adsShown, headless.adOpportunities, headless.adDisclosures, headless.adImpressionSources = {}, {}, {}, {}
+	local function rewardIndex(_, key)
+		error(`{key} is not a valid member of AdReward`, 0)
+	end
+	local makeReward, getReward = host.datatype("AdReward", {
+		index = rewardIndex,
+		eq = function(a, b)
+			return a.productId == b.productId
+		end,
+		tostring = function()
+			return "AdReward"
+		end,
+	})
+	local function byUser(fixture, player, enum, default)
+		local v = fixture
+		if type(v) == "table" then
+			v = v[player.UserId]
+		end
+		if v == nil then
+			return default
+		end
+		return enumArg(v, enum, tostring(enum))
+	end
+	local function clientOnly(service, name)
+		local player = sideOf(service)
+		if not player then
+			error(`{name} can only be called from a client`, 3)
+		end
+		return player
+	end
+	-- Eligibility a client found, by its AdService.
+	local ready, showing, eligible = {}, {}, {}
+	method("AdService", "CreateAdRewardFromDevProductId", function(_, id)
+		if type(id) ~= "number" or id ~= math.floor(id) then
+			error(`Unable to cast {typeof(id)} to int64`, 2)
+		end
+		return makeReward({ productId = id })
+	end)
+	method("AdService", "GetAdAvailabilityNowAsync", function(service, format)
+		format = enumArg(format, Enum.AdFormat, "AdFormat")
+		local player = clientOnly(service, "GetAdAvailabilityNowAsync")
+		env.task.wait()
+		local result =
+			byUser(headless.adAvailability, player, Enum.AdAvailabilityResult, Enum.AdAvailabilityResult.NoFill)
+		ready[player] = result == Enum.AdAvailabilityResult.IsAvailable or nil
+		return { AdAvailabilityResult = result }
+	end)
+	method("AdService", "ShowRewardedVideoAdAsync", function(service, player, reward, placementId)
+		if (service:FindFirstAncestorOfClass("DataModel") or game) ~= game then
+			error("ShowRewardedVideoAdAsync can only be called from the server", 2)
+		elseif typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error(`Unable to cast {typeof(player)} to Player`, 2)
+		end
+		local state = getReward(reward)
+		if not state then
+			error(`Unable to cast {typeof(reward)} to AdReward`, 2)
+		end
+		local shown = { player = player, productId = state.productId, placementId = placementId }
+		table.insert(headless.adsShown, shown)
+		if showing[player] then
+			shown.result = Enum.ShowAdResult.AdAlreadyShowing
+			return shown.result
+		elseif not ready[player] then
+			shown.result = Enum.ShowAdResult.AdNotReady
+			return shown.result
+		end
+		ready[player], showing[player] = nil, true
+		env.task.wait(tonumber(headless.adLength) or 30)
+		showing[player] = nil
+		local result = byUser(headless.adResults, player, Enum.ShowAdResult, Enum.ShowAdResult.ShowCompleted)
+		if player.Parent ~= players then
+			result = Enum.ShowAdResult.ShowInterrupted
+		end
+		shown.result = result
+		if result == Enum.ShowAdResult.ShowCompleted then
+			host.adReceipt(player, state.productId)
+		end
+		return result
+	end)
+	method("AdService", "GetCampaignEligibilityAsync", function(service, campaignId, player)
+		if type(campaignId) ~= "string" then
+			error(`Unable to cast {typeof(campaignId)} to string`, 2)
+		end
+		local me = sideOf(service)
+		if player == nil then
+			player = me
+			if not player then
+				error("GetCampaignEligibilityAsync requires a player on the server", 2)
+			end
+		elseif typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error(`Unable to cast {typeof(player)} to Player`, 2)
+		else
+			player = host.original(player) or player
+		end
+		env.task.wait()
+		local rule = (headless.adCampaigns or {})[campaignId]
+		local ok = rule == true or (type(rule) == "table" and table.find(rule, player.UserId) ~= nil)
+		-- Only a client's own checks let it register placements.
+		if ok and me then
+			eligible[service] = eligible[service] or {}
+			eligible[service][campaignId] = true
+		end
+		return { IsEligible = ok }
+	end)
+	-- Integration placements need a campaign the LocalPlayer was found eligible for.
+	local function checkPlacement(service, placementId, name)
+		if type(placementId) ~= "string" then
+			error(`Unable to cast {typeof(placementId)} to string`, 3)
+		end
+		local campaign = (headless.adPlacements or {})[placementId]
+		if not (campaign and eligible[service] and eligible[service][campaign]) then
+			error(`{name}: the LocalPlayer is not eligible for the campaign of placement {placementId}`, 3)
+		end
+	end
+	method("AdService", "RegisterAdOpportunityAsync", function(service, button, placementId)
+		local player = clientOnly(service, "RegisterAdOpportunityAsync")
+		local screen = typeof(button) == "Instance" and button:FindFirstAncestorOfClass("ScreenGui")
+		if typeof(button) ~= "Instance" or not button:IsA("GuiButton") then
+			error(`Unable to cast {typeof(button)} to GuiButton`, 2)
+		elseif not screen or not screen:FindFirstAncestorOfClass("PlayerGui") then
+			error("RegisterAdOpportunityAsync expects a GuiButton in a ScreenGui under PlayerGui", 2)
+		end
+		env.task.wait()
+		for _, entry in headless.adOpportunities do
+			if entry.button == button then
+				entry.placementId = placementId
+				return
+			end
+		end
+		table.insert(headless.adOpportunities, { player = player, button = button, placementId = placementId })
+	end)
+	method("AdService", "UnregisterAdOpportunity", function(service, button)
+		clientOnly(service, "UnregisterAdOpportunity")
+		for i, entry in headless.adOpportunities do
+			if entry.button == button then
+				table.remove(headless.adOpportunities, i)
+				return
+			end
+		end
+	end)
+	method("AdService", "RegisterDisclosureButton", function(service, button, placementId)
+		local player = clientOnly(service, "RegisterDisclosureButton")
+		if typeof(button) ~= "Instance" or not button:IsA("GuiButton") then
+			error(`Unable to cast {typeof(button)} to GuiButton`, 2)
+		end
+		checkPlacement(service, placementId, "RegisterDisclosureButton")
+		table.insert(headless.adDisclosures, { player = player, button = button, placementId = placementId })
+	end)
+	method("AdService", "RegisterImpressionSource", function(service, part, placementId)
+		local player = clientOnly(service, "RegisterImpressionSource")
+		if typeof(part) ~= "Instance" or part.ClassName ~= "Part" or part.Shape ~= Enum.PartType.Block then
+			error("RegisterImpressionSource expects a block-shaped Part", 2)
+		end
+		checkPlacement(service, placementId, "RegisterImpressionSource")
+		for _, entry in headless.adImpressionSources do
+			if entry.part == part then
+				if entry.placementId ~= placementId then
+					error("RegisterImpressionSource: the part is registered for another placement", 2)
+				end
+				return
+			end
+		end
+		table.insert(headless.adImpressionSources, { player = player, part = part, placementId = placementId })
+	end)
+	players.PlayerRemoving:Connect(function(player)
+		ready[player] = nil
+	end)
 end
