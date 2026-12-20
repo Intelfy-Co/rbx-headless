@@ -11202,6 +11202,75 @@ fn ui_sizing_rules_shape_the_estimated_layout() {
     );
 }
 #[test]
+fn table_layouts_place_rows_and_cells() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector2.new
+        local gui = Instance.new("ScreenGui")
+        gui.Parent = game:GetService("StarterGui")
+        local frame = Instance.new("Frame")
+        frame.Size, frame.Position = UDim2.fromOffset(0, 40), UDim2.fromOffset(100, 100)
+        frame.Parent = gui
+        local t = Instance.new("UITableLayout")
+        t.Padding, t.SortOrder = UDim2.fromOffset(5, 5), Enum.SortOrder.LayoutOrder
+        t.Parent = frame
+        local rows = {}
+        for r = 1, 3 do
+            local row = Instance.new("Frame")
+            row.Name, row.LayoutOrder, row.Parent = "Row" .. r, r, frame
+            rows[r] = row
+            for j = 1, 3 do
+                local cell = Instance.new("TextLabel")
+                cell.Name, cell.LayoutOrder, cell.Size, cell.Parent = "C" .. j, j, UDim2.fromOffset(999, 999), row
+                if r == 1 then
+                    local c = Instance.new("UISizeConstraint")
+                    c.MinSize = V(({ 50, 100, 30 })[j], 0)
+                    c.Parent = cell
+                end
+            end
+        end
+        -- Cells start at the parent's size; header MinSizes set the column widths.
+        assert(rows[1].AbsolutePosition == V(100, 100) and rows[1].AbsoluteSize == V(190, 40))
+        assert(rows[2].AbsolutePosition == V(100, 145))
+        assert(rows[2].C2.AbsolutePosition == V(155, 145) and rows[2].C2.AbsoluteSize == V(100, 40))
+        assert(rows[3].C3.AbsolutePosition == V(260, 190) and rows[3].C3.AbsoluteSize == V(30, 40))
+        assert(t.AbsoluteContentSize == V(190, 130))
+        -- A MaxSize that keeps a cell smaller leaves it at the top left of its place.
+        local small = Instance.new("UISizeConstraint")
+        small.MaxSize = V(20, 10)
+        small.Parent = rows[2].C2
+        assert(rows[2].C2.AbsoluteSize == V(20, 10) and rows[2].C2.AbsolutePosition == V(155, 145))
+        small:Destroy()
+        -- FillEmptySpaceColumns and FillEmptySpaceRows share the parent's size.
+        frame.Size = UDim2.fromOffset(300, 120)
+        for _, c in rows[1]:GetChildren() do c.UISizeConstraint:Destroy() end
+        t.Padding = UDim2.new()
+        t.FillEmptySpaceColumns, t.FillEmptySpaceRows = true, true
+        assert(rows[2].C3.AbsoluteSize == V(100, 40) and rows[2].C3.AbsolutePosition == V(300, 140))
+        t.FillEmptySpaceColumns = false
+        assert(rows[1].AbsoluteSize == V(900, 40), "each column as wide as the parent")
+        -- ColumnMajor makes the siblings columns.
+        t.MajorAxis, t.FillEmptySpaceColumns = Enum.TableMajorAxis.ColumnMajor, true
+        t.FillEmptySpaceRows = true
+        assert(rows[2].AbsolutePosition == V(200, 100) and rows[2].AbsoluteSize == V(100, 120))
+        assert(rows[2].C3.AbsolutePosition == V(200, 180) and rows[2].C3.AbsoluteSize == V(100, 40))
+        -- The table aligns in the parent.
+        t.MajorAxis = Enum.TableMajorAxis.RowMajor
+        rows[3].Visible = false
+        t.FillEmptySpaceRows = false
+        frame.Size = UDim2.fromOffset(300, 60)
+        t.FillEmptySpaceColumns = true
+        t.VerticalAlignment = Enum.VerticalAlignment.Bottom
+        assert(t.AbsoluteContentSize == V(300, 120) and rows[1].AbsolutePosition == V(100, 40))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn page_layouts_turn_pages_on_the_virtual_clock() {
     run(
         &[

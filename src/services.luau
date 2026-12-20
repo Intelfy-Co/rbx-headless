@@ -2836,7 +2836,7 @@ return function(host, env, heartbeat, signal)
 			local box = size - tl - br
 			local extent = Vector2.zero
 			local l = obj:FindFirstChildWhichIsA("UIGridStyleLayout")
-			if l and (l:IsA("UIListLayout") or l:IsA("UIGridLayout") or l:IsA("UIPageLayout")) then
+			if l then
 				extent = arrangeIn(l, Vector2.zero, box, f).content
 			else
 				for _, child in obj:GetChildren() do
@@ -2897,7 +2897,18 @@ return function(host, env, heartbeat, signal)
 				return nil
 			end
 			local l = obj.Parent:FindFirstChildWhichIsA("UIGridStyleLayout")
-			return if l and (l:IsA("UIListLayout") or l:IsA("UIGridLayout") or l:IsA("UIPageLayout")) then l else nil
+			if l then
+				return l
+			end
+			-- A table's cells are the children of its rows.
+			local row = obj.Parent
+			if row:IsA("GuiObject") and row.Visible and row.Parent then
+				local t = row.Parent:FindFirstChildWhichIsA("UITableLayout")
+				if t then
+					return t
+				end
+			end
+			return nil
 		end
 		function layout(obj, size)
 			if obj:IsA("ScreenGui") then
@@ -3159,6 +3170,93 @@ return function(host, env, heartbeat, signal)
 			end
 			return { items = items, content = content, cellSize = cell, cellCount = count }
 		end
+		-- A table lays its visible GuiObject siblings out as rows, or as columns with the
+		-- ColumnMajor MajorAxis, and their visible GuiObject children as cells, both in
+		-- SortOrder. Each cell starts at the parent's size, or with FillEmptySpaceColumns
+		-- and FillEmptySpaceRows at the parent's size shared among the columns and rows,
+		-- and takes its UISizeConstraint; each column is as wide as its widest cell and
+		-- each row as tall as its tallest, with Padding between them, and the table is
+		-- aligned in the parent. A cell its MaxSize keeps smaller sits at the top left of
+		-- its place. Roblox's layout guide says instead that the cells' own sizes set the
+		-- table's; this follows the engine reference and its example. FillDirection is
+		-- not used: MajorAxis turns siblings into columns.
+		local function arrangeTable(l, origin, box, list, f)
+			local rows = list
+			local byName = l.SortOrder == Enum.SortOrder.Name
+			local cells, count = {}, 0
+			for r, e in rows do
+				local row = {}
+				for i, child in e.obj:GetChildren() do
+					if child:IsA("GuiObject") and child.Visible then
+						table.insert(row, { obj = child, i = i })
+					end
+				end
+				table.sort(row, function(a, b)
+					if byName then
+						if a.obj.Name ~= b.obj.Name then
+							return a.obj.Name < b.obj.Name
+						end
+					elseif a.obj.LayoutOrder ~= b.obj.LayoutOrder then
+						return a.obj.LayoutOrder < b.obj.LayoutOrder
+					end
+					return a.i < b.i
+				end)
+				cells[r] = row
+				count = math.max(count, #row)
+			end
+			local columnMajor = l.MajorAxis == Enum.TableMajorAxis.ColumnMajor
+			-- major: the axis rows stack along; minor: the axis cells run along.
+			local major, minor = if columnMajor then "X" else "Y", if columnMajor then "Y" else "X"
+			local function pair(alongMinor, alongMajor)
+				return if columnMajor then Vector2.new(alongMajor, alongMinor) else Vector2.new(alongMinor, alongMajor)
+			end
+			local base = box
+			if l.FillEmptySpaceColumns then
+				local columns = if columnMajor then #rows else count
+				base = Vector2.new(if columns > 0 then box.X / columns else box.X, base.Y)
+			end
+			if l.FillEmptySpaceRows then
+				local lines = if columnMajor then count else #rows
+				base = Vector2.new(base.X, if lines > 0 then box.Y / lines else box.Y)
+			end
+			local function fitted(obj, size)
+				return if f > 0 then limited(obj, size / f) * f else size
+			end
+			local widths, heights = {}, {}
+			for r, row in cells do
+				heights[r] = 0
+				for j, cell in row do
+					cell.size = fitted(cell.obj, base)
+					widths[j] = math.max(widths[j] or 0, cell.size[minor])
+					heights[r] = math.max(heights[r], cell.size[major])
+				end
+			end
+			local pad = scaled(l.Padding, box, f)
+			local total = pair(-pad[minor], -pad[major])
+			for j = 1, count do
+				total += pair((widths[j] or 0) + pad[minor], 0)
+			end
+			for r = 1, #rows do
+				total += pair(0, heights[r] + pad[major])
+			end
+			total = total:Max(Vector2.zero)
+			local start = origin
+				+ Vector2.new(align(l.HorizontalAlignment, box.X - total.X), align(l.VerticalAlignment, box.Y - total.Y))
+			local items = {}
+			local along = 0
+			for r, e in rows do
+				local rowPos = start + pair(0, along)
+				items[e.obj] = { pos = rowPos, size = pair(total[minor], heights[r]) }
+				local across = 0
+				for j, cell in cells[r] do
+					local slot = pair(widths[j], heights[r])
+					items[cell.obj] = { pos = rowPos + pair(across, 0), size = fitted(cell.obj, slot) }
+					across += widths[j] + pad[minor]
+				end
+				along += heights[r] + pad[major]
+			end
+			return { items = items, content = total }
+		end
 		-- A page layout lays its members along FillDirection with Padding between them and
 		-- scrolls so the current page sits where the alignment puts it in the parent.
 		-- Navigation moves the scroll over TweenTime with the easing style while Animated,
@@ -3247,8 +3345,9 @@ return function(host, env, heartbeat, signal)
 				return arrangeGrid(l, origin, box, list, f)
 			elseif l:IsA("UIPageLayout") then
 				return arrangePages(l, origin, box, list, f)
+			elseif l:IsA("UITableLayout") then
+				return arrangeTable(l, origin, box, list, f)
 			end
-			-- Other UIGridStyleLayouts place nothing here; their content is measured as a list's.
 			return arrangeList(l, origin, box, list, f)
 		end
 		-- The pages crossing the parent's box.
