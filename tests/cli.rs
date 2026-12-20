@@ -11180,6 +11180,53 @@ fn topbar_transparency_is_clamped_and_signals_changes_on_clients() {
 }
 
 #[test]
+fn haptics_drive_gamepad_motors_on_clients() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local G, M = Enum.UserInputType.Gamepad1, Enum.VibrationMotor
+        -- The server has no devices.
+        local haptics = game:GetService("HapticService")
+        assert(not haptics:IsVibrationSupported(G) and not haptics:IsMotorSupported(G, M.Large))
+        haptics:SetMotor(G, M.Large, 1)
+        assert(haptics:GetMotor(G, M.Large) == nil and #headless.motors == 0)
+        -- A client supports the Large and Small motors of a connected gamepad.
+        local probe = [[
+            local h = game:GetService("HapticService")
+            local G, M = Enum.UserInputType.Gamepad1, Enum.VibrationMotor
+            return { h:IsVibrationSupported(G), h:IsMotorSupported(G, M.Large), h:IsMotorSupported(G, M.Small),
+                h:IsMotorSupported(G, M.LeftTrigger), h:IsVibrationSupported(Enum.UserInputType.Touch) }
+        ]]
+        local r = headless.client(p, probe)
+        assert(not r[1] and not r[2], "no gamepad yet")
+        headless.gamepad(p, G, true)
+        r = headless.client(p, probe)
+        assert(r[1] and r[2] and r[3] and not r[4] and not r[5])
+        -- SetMotor keeps the first value for GetMotor and records it.
+        r = headless.client(p, [[
+            local h = game:GetService("HapticService")
+            local G, M = Enum.UserInputType.Gamepad1, Enum.VibrationMotor
+            local before = h:GetMotor(G, M.Small)
+            h:SetMotor(G, M.Small, 0.5, 0.9)
+            h:SetMotor("Gamepad1", "Large", 0.25)
+            return { before, h:GetMotor(G, M.Small), h:GetMotor(G, M.Large), pcall(h.SetMotor, h, G, M.Small, "loud") }
+        ]])
+        assert(r[1] == nil and r[2] == 0.5 and r[3] == 0.25 and r[4] == false)
+        assert(#headless.motors == 2 and headless.motors[1].player == p and headless.motors[1].motor == M.Small and headless.motors[1].value == 0.5)
+        assert(not pcall(haptics.IsMotorSupported, haptics, G, "Huge"))
+        -- A fixture lists what a player's devices support.
+        headless.haptics = { [p.UserId] = { Touch = { "Large" }, Gamepad1 = {} } }
+        r = headless.client(p, probe)
+        assert(not r[1] and not r[2] and r[5])
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn gamepads_navigate_gui_selection_within_groups() {
     run(
         &[
