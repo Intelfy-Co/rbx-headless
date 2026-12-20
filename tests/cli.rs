@@ -9622,9 +9622,13 @@ fn streaming_sends_parts_and_models_around_each_focus() {
 }
 #[test]
 fn streaming_takes_time_at_a_rate_and_integrity_pauses_gameplay() {
+    // About 25 virtual seconds of a walking character and streaming clients, which
+    // takes more than the default 15 wall seconds on a slow runner.
     run(
         &[
             "--empty",
+            "--timeout",
+            "60",
             "-e",
             r#"
         local V = Vector3.new
