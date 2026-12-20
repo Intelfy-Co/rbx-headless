@@ -516,6 +516,19 @@ return function(host, world, insert, remove)
 		end
 		write(t, region, res, cell)
 	end)
+	-- Terrain saved in the place file: the host decodes its cells into pages.
+	local saved = world:FindFirstChildOfClass("Terrain")
+	if host.savedTerrain and saved then
+		local byName = {}
+		for mat, id in ids do
+			byName[mat.Name] = id
+		end
+		for _, entry in host.savedTerrain(byName) or {} do
+			local page = pageFor(entry[1], entry[2], true)
+			page.terrain = saved
+			page.layers[entry[3]] = entry[4]
+		end
+	end
 	return function()
 		table.clear(pages)
 	end, ensure

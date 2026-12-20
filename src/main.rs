@@ -6,6 +6,7 @@ mod native;
 mod physics;
 mod random;
 mod runtime;
+mod smoothgrid;
 mod supervisor;
 
 use anyhow::{Context, Result, ensure};

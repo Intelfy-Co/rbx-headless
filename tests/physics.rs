@@ -2733,6 +2733,97 @@ fn explosions_carve_craters_in_terrain_but_not_water() {
  "#,
     );
 }
+// A place with terrain saved in Terrain.SmoothGrid, written as binary and XML.
+fn place_with_terrain(dir: &std::path::Path, blob: &[u8], expanded: bool) -> Vec<String> {
+    use lune_roblox::document::{Document, DocumentFormat};
+    use lune_roblox::instance::Instance;
+    use rbx_types::Variant;
+    let game = Instance::new_orphaned("DataModel");
+    let ws = Instance::new_orphaned("Workspace");
+    ws.set_parent(Some(game.clone()));
+    let terrain = Instance::new_orphaned("Terrain");
+    terrain.set_property("SmoothGrid", Variant::BinaryString(blob.to_vec().into()));
+    if expanded {
+        // Studio saves Expanded Terrain voxels in entries of an AssetContentMap.
+        let mut map = rbx_types::AssetContentMap::new();
+        map.insert("0".into(), vec![1, 2, 3].into());
+        terrain.set_property("VoxelGridAssetContentMap", Variant::AssetContentMap(map));
+    }
+    terrain.set_parent(Some(ws));
+    let doc = Document::from_data_model_instance(game).unwrap();
+    [
+        ("place.rbxl", DocumentFormat::Binary),
+        ("place.rbxlx", DocumentFormat::Xml),
+    ]
+    .into_iter()
+    .map(|(name, format)| {
+        let path = dir.join(name);
+        std::fs::write(&path, doc.to_bytes_with_format(format).unwrap()).unwrap();
+        path.to_str().unwrap().to_string()
+    })
+    .collect()
+}
+// Air for the rest of a chunk of 32³ cells, in runs of up to 256.
+fn air(blob: &mut Vec<u8>, mut left: u32) {
+    while left > 0 {
+        let run = left.min(256);
+        blob.extend([0x80, (run - 1) as u8]);
+        left -= run;
+    }
+}
+#[test]
+fn terrain_saved_in_the_place_loads_its_cells() {
+    // Chunk (0, 0, 0): full Grass, Sand at half occupancy beside water, and full
+    // Water. Chunk (-1, 2, 0), offset by interleaved big-endian i32s: a run of 32
+    // Rock cells along X.
+    let mut blob = vec![1, 5];
+    blob.extend([0; 12]);
+    blob.extend([0x02, 0xc6, 128, 0, 51, 0x01]);
+    air(&mut blob, 32768 - 3);
+    blob.extend([0xff, 0, 0, 0xff, 0, 0, 0xff, 0, 0, 0xff, 2, 0]);
+    blob.extend([0x88, 31]);
+    air(&mut blob, 32768 - 32);
+    let root = tempfile::tempdir().unwrap();
+    for place in place_with_terrain(root.path(), &blob, false) {
+        run(
+            &["-p", &place],
+            r#"
+ local V, M = Vector3.new, Enum.Material
+ local t = workspace.Terrain
+ local mats, occs = t:ReadVoxels(Region3.new(V(0, 0, 0), V(12, 4, 4)), 4)
+ assert(mats[1][1][1] == M.Grass and occs[1][1][1] == 1)
+ assert(mats[2][1][1] == M.Sand and math.abs(occs[2][1][1] - 128 / 255) < 1e-6)
+ assert(mats[3][1][1] == M.Water and occs[3][1][1] == 1)
+ local c = t:ReadVoxelChannels(Region3.new(V(4, 0, 0), V(8, 4, 4)), 4, { "LiquidOccupancy" })
+ assert(math.abs(c.LiquidOccupancy[1][1][1] - 0.2) < 1e-6)
+ assert(t:CountCells() == 35)
+ mats = t:ReadVoxels(Region3.new(V(-128, 256, 0), V(0, 260, 4)), 4)
+ for i = 1, 32 do
+  assert(mats[i][1][1] == M.Rock, i)
+ end
+ -- Saved cells collide and are queried like edited ones.
+ local hit = workspace:Raycast(V(-2, 300, 2), V(0, -100, 0))
+ assert(hit and hit.Instance == t and hit.Material == M.Rock and math.abs(hit.Position.Y - 260) < 1e-3)
+ hit = workspace:Raycast(V(2, 50, 2), V(0, -100, 0))
+ assert(hit and hit.Material == M.Grass and math.abs(hit.Position.Y - 4) < 1e-3)
+ t:Clear()
+ assert(t:CountCells() == 0 and not workspace:Raycast(V(-2, 300, 2), V(0, -100, 0)))
+ "#,
+            true,
+        );
+    }
+    // Expanded Terrain and unreadable blobs load without terrain, with a warning.
+    let empty = "assert(workspace.Terrain:CountCells() == 0)";
+    for place in place_with_terrain(root.path(), &blob, true) {
+        let out = run(&["-p", &place], empty, true);
+        assert!(out.contains("Expanded Terrain"), "{out}");
+    }
+    blob[14] = 0x3f;
+    for place in place_with_terrain(root.path(), &blob, false) {
+        let out = run(&["-p", &place], empty, true);
+        assert!(out.contains("unknown terrain material 63"), "{out}");
+    }
+}
 #[test]
 fn surface_joints_join_touching_outsiders() {
     test(
