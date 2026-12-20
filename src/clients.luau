@@ -130,11 +130,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- their players, are always held, and so are characters. A unit streams in when a
 	-- part of it lies within StreamingTargetRadius of one of the player's foci: the
 	-- ReplicationFocus or else the character's PrimaryPart, the parts added with
-	-- AddReplicationFocus, and the places asked for with RequestStreamAroundAsync. It
-	-- streams out only with the Opportunistic StreamOutBehavior, once every part lies
-	-- beyond StreamingTargetRadius of every focus: there is no memory pressure. Units
-	-- stream in and out when replication runs, with no bandwidth limit, and a unit that
-	-- streams out keeps its copy, parented to nil, for when it streams back in.
+	-- AddReplicationFocus, and the places asked for with RequestStreamAroundAsync,
+	-- measured to the nearest point of the part's box. It streams out only with the
+	-- Opportunistic StreamOutBehavior, once every part lies beyond StreamingTargetRadius
+	-- of every focus: there is no memory pressure. Units stream in and out when
+	-- replication runs, at once or, with headless.streamingRate, nearest first at that
+	-- many parts a second per client, and a unit that streams out keeps its copy,
+	-- parented to nil, for when it streams back in.
 	local serverWorkspace = game:GetService("Workspace")
 	local ATOMIC = { Atomic = true, PersistentPerPlayer = true, Persistent = true }
 	local function streaming()
@@ -2890,21 +2892,25 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				table.insert(list, part.Position)
 			end
 		end
-		for _, at in c.requests do
-			table.insert(list, at)
+		for _, q in c.requests do
+			table.insert(list, q.at)
 		end
 		return list
 	end
-	local function inReach(parts, list, radius)
+	-- The distance from a point to the nearest point of a part's box.
+	local function gap(part, at)
+		local half = part.Size / 2
+		local p = part.CFrame:PointToObjectSpace(at)
+		return (p - p:Max(-half):Min(half)).Magnitude
+	end
+	local function nearest(parts, list)
+		local best = math.huge
 		for _, part in parts do
-			local at = part.Position
 			for _, focus in list do
-				if (at - focus).Magnitude <= radius then
-					return true
-				end
+				best = math.min(best, gap(part, focus))
 			end
 		end
-		return false
+		return best
 	end
 	local function partsOf(unit)
 		if unit:IsA("BasePart") then
@@ -2918,21 +2924,156 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return list
 	end
-	local function stream(c)
+	-- headless.streamingRate: the parts a second each client streams in, or nil to
+	-- stream at once. Roblox does not document how fast content streams.
+	local function rate()
+		local r = tonumber(headless.streamingRate)
+		return if r and r > 0 then r else nil
+	end
+	-- Streaming integrity. MinimumRadiusPause pauses while a unit within
+	-- StreamingMinRadius of the player's focus has not streamed in, and
+	-- PauseOutsideLoadedArea while one with a part touching the focus's bounding box,
+	-- such as the floor under a character, has not. Default is "subject to change" in Roblox's docs and acts as Disabled. A
+	-- pause sets Player.GameplayPaused, on the server and the player's client, and
+	-- holds the player's character still: in either mode when the character is the
+	-- focus, and always for MinimumRadiusPause, which pauses all of the client's
+	-- simulation.
+	host.gameplayPaused = {}
+	local function boxOf(c)
+		local p = c.player
+		local focus = p.ReplicationFocus
+		if focus and focus:IsA("BasePart") then
+			return focus.CFrame, focus.Size, false
+		end
+		local character = p.Character
+		local primary = character and (character.PrimaryPart or character:FindFirstChild("HumanoidRootPart"))
+		if primary and character:IsDescendantOf(serverWorkspace) then
+			local cf, size = character:GetBoundingBox()
+			return cf, size, true
+		end
+		return nil
+	end
+	-- Whether two boxes overlap or touch, by their world-aligned bounds.
+	local function bounds(cf, size)
+		local r, u, l = cf.RightVector * size.X / 2, cf.UpVector * size.Y / 2, cf.LookVector * size.Z / 2
+		local extent = Vector3.new(
+			math.abs(r.X) + math.abs(u.X) + math.abs(l.X),
+			math.abs(r.Y) + math.abs(u.Y) + math.abs(l.Y),
+			math.abs(r.Z) + math.abs(u.Z) + math.abs(l.Z)
+		)
+		return cf.Position - extent, cf.Position + extent
+	end
+	-- Within 0.05 studs, as a standing character's feet are just above the floor.
+	local function touching(part, lo, hi)
+		local a, b = bounds(part.CFrame, part.Size)
+		local eps = 0.05
+		return a.X <= hi.X + eps
+			and b.X >= lo.X - eps
+			and a.Y <= hi.Y + eps
+			and b.Y >= lo.Y - eps
+			and a.Z <= hi.Z + eps
+			and b.Z >= lo.Z - eps
+	end
+	local function setPaused(c, paused, hold)
+		local p = c.player
+		local was = host.gameplayPaused[p]
+		host.gameplayPaused[p] = if paused then { hold = hold } else nil
+		if (was ~= nil) == paused then
+			return
+		end
+		for _, obj in { p, c.forward[p] } do
+			if obj then
+				host.event(obj, "GameplayPaused"):fire()
+				host.event(obj, "Changed"):fire("GameplayPaused")
+			end
+		end
+	end
+	local function integrity(c)
+		local mode = serverWorkspace.StreamingIntegrityMode
+		local cf, size, isCharacter = boxOf(c)
+		local paused = false
+		if cf and next(c.pending) then
+			if mode == Enum.StreamingIntegrityMode.MinimumRadiusPause then
+				local radius, at = serverWorkspace.StreamingMinRadius, cf.Position
+				for _, parts in c.pending do
+					if nearest(parts, { at }) <= radius then
+						paused = true
+						break
+					end
+				end
+			elseif mode == Enum.StreamingIntegrityMode.PauseOutsideLoadedArea then
+				local lo, hi = bounds(cf, size)
+				for _, parts in c.pending do
+					for _, part in parts do
+						if touching(part, lo, hi) then
+							paused = true
+							break
+						end
+					end
+					if paused then
+						break
+					end
+				end
+			end
+		end
+		setPaused(c, paused, paused and (isCharacter or mode == Enum.StreamingIntegrityMode.MinimumRadiusPause))
+	end
+	-- A character held still by a pause.
+	function host.heldByPause(character)
+		if not next(host.gameplayPaused) then
+			return false
+		end
+		local p = players:GetPlayerFromCharacter(character)
+		local state = p and host.gameplayPaused[p]
+		return state ~= nil and state.hold
+	end
+	local beat, draining
+	local stream
+	-- While a client has units waiting to stream in, stream each frame.
+	local function drain()
+		if draining or not beat then
+			return
+		end
+		draining = beat:Connect(function()
+			local busy = false
+			for _, c in clients do
+				if next(c.pending) or host.gameplayPaused[c.player] then
+					stream(c)
+					busy = busy or next(c.pending) ~= nil
+				end
+			end
+			if not busy then
+				draining:Disconnect()
+				draining = nil
+			end
+		end)
+	end
+	function stream(c)
+		c.pending = c.pending or {}
 		if not streaming() then
+			table.clear(c.pending)
+			table.clear(c.requests)
+			setPaused(c, false)
 			return
 		end
 		local list = foci(c)
 		local radius = serverWorkspace.StreamingTargetRadius
 		local opportunistic = serverWorkspace.StreamOutBehavior == Enum.StreamOutBehavior.Opportunistic
+		local due = {}
 		for _, unit in serverWorkspace:GetDescendants() do
 			if not unitOf(unit) or (unit:IsA("Model") and persistsFor(c, unit)) then
 				continue
 			end
-			local near = inReach(partsOf(unit), list, radius)
+			-- A character's parts are held with the character.
+			local model = unit:IsA("BasePart") and unit:FindFirstAncestorWhichIsA("Model")
+			if model and persistsFor(c, model) then
+				continue
+			end
+			local parts = partsOf(unit)
+			local distance = nearest(parts, list)
+			local near = distance <= radius
 			if near and not c.streamed[unit] then
-				c.streamed[unit] = true
-				move(c, unit)
+				table.insert(due, { unit = unit, parts = parts, distance = distance })
 			elseif not near and c.streamed[unit] and opportunistic then
 				c.streamed[unit] = nil
 				local copy = c.forward[unit]
@@ -2942,13 +3083,62 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 		end
-		table.clear(c.requests)
+		local r = rate()
+		if r then
+			local now = host.clock()
+			c.budget = math.min((c.budget or 0) + (now - (c.budgetAt or now)) * r, r)
+			c.budgetAt = now
+			table.sort(due, function(a, b)
+				return a.distance < b.distance
+			end)
+		end
+		table.clear(c.pending)
+		local blocked = false
+		for _, d in due do
+			-- A unit larger than a second's budget streams once the budget is full.
+			local cost = math.max(1, #d.parts)
+			if r and (blocked or c.budget < math.min(cost, r)) then
+				blocked = true
+				c.pending[d.unit] = d.parts
+				continue
+			end
+			if r then
+				c.budget -= cost
+			end
+			c.streamed[d.unit] = true
+			move(c, d.unit)
+		end
+		-- A request stays a focus until its area has streamed in or its timeout passes.
+		local now = host.clock()
+		for i = #c.requests, 1, -1 do
+			local q = c.requests[i]
+			local waiting = q.deadline == nil or now < q.deadline
+			if waiting then
+				waiting = false
+				for _, parts in c.pending do
+					if nearest(parts, { q.at }) <= radius then
+						waiting = true
+						break
+					end
+				end
+			end
+			if not waiting then
+				table.remove(c.requests, i)
+			end
+		end
+		integrity(c)
+		if next(c.pending) then
+			drain()
+		end
 	end
 	host.streamClient = stream
-	function host.streamAround(player, at)
+	function host.streamAround(player, at, timeOut)
 		local c = clients[player]
 		if c and streaming() then
-			table.insert(c.requests, at)
+			table.insert(c.requests, {
+				at = at,
+				deadline = if timeOut and timeOut > 0 then host.clock() + timeOut else nil,
+			})
 			stream(c)
 		end
 	end
@@ -2958,6 +3148,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if host.replicate then
 			return
 		end
+		beat = heartbeat
 		-- Moves are sent in the order the server made them, as Roblox sends them.
 		local changed, moved, order, structure = {}, {}, {}, false
 		local connection, flush

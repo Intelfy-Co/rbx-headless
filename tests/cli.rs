@@ -9472,6 +9472,151 @@ fn streaming_sends_parts_and_models_around_each_focus() {
     );
 }
 #[test]
+fn streaming_takes_time_at_a_rate_and_integrity_pauses_gameplay() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        workspace.StreamingEnabled = true
+        workspace.StreamingTargetRadius = 300
+        workspace.StreamingMinRadius = 64
+        local function part(name, at, size)
+            local q = Instance.new("Part")
+            q.Name, q.Anchored, q.Position, q.Size = name, true, at, size or V(2, 1, 2)
+            q.Parent = workspace
+            return q
+        end
+        part("Floor", V(0, -0.5, 0), V(4000, 1, 4000))
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        task.wait(0.5)
+        local count = [[
+            local n = 0
+            for _, c in workspace:GetChildren() do
+                if c.Name == "Crate" then n += 1 end
+            end
+            return n
+        ]]
+        -- Without a rate, content streams at once.
+        for i = 1, 5 do
+            part("Crate", V(10 * i, 1, 20))
+        end
+        task.wait(0.1)
+        assert(headless.client(p, count) == 5)
+
+        -- At 10 parts a second, the nearest arrive first. Default acts as Disabled, so
+        -- nothing pauses.
+        headless.streamingRate = 10
+        for i = 1, 20 do
+            part("Crate", V(100 + 5 * i, 1, 20))
+        end
+        task.wait(0.55)
+        local n = headless.client(p, count)
+        assert(n > 5 and n < 25, n)
+        assert(headless.client(p, [[return workspace:FindFirstChild("Crate") ~= nil]]))
+        assert(p.GameplayPaused == false)
+        task.wait(2.5)
+        assert(headless.client(p, count) == 25)
+
+        -- MinimumRadiusPause pauses while content within StreamingMinRadius waits,
+        -- on the server and the client, and holds the character still.
+        workspace.StreamingIntegrityMode = Enum.StreamingIntegrityMode.MinimumRadiusPause
+        local changes = 0
+        p:GetPropertyChangedSignal("GameplayPaused"):Connect(function()
+            changes += 1
+        end)
+        headless.client(p, [[
+            _G.paused = {}
+            local me = game.Players.LocalPlayer
+            me:GetPropertyChangedSignal("GameplayPaused"):Connect(function()
+                table.insert(_G.paused, me.GameplayPaused)
+            end)
+        ]])
+        local root = p.Character.HumanoidRootPart
+        local start = root.Position
+        p.Character.Humanoid:MoveTo(V(0, 3, -100))
+        for i = 1, 20 do
+            part("Rock", start + V(-20, 0, 2 * i))
+        end
+        task.wait(0.5)
+        assert(p.GameplayPaused and changes == 1)
+        assert(headless.client(p, [[return game.Players.LocalPlayer.GameplayPaused]]))
+        local held = root.Position
+        task.wait(0.3)
+        assert(p.GameplayPaused and (root.Position - held).Magnitude < 0.01, tostring(root.Position - held))
+        task.wait(1.7)
+        assert(not p.GameplayPaused and changes == 2)
+        assert(headless.client(p, [[return _G.paused[1] == true and _G.paused[2] == false]]))
+        task.wait(0.5)
+        assert((root.Position - start).Magnitude > 4, "walks again")
+        p.Character.Humanoid:MoveTo(root.Position)
+        task.wait(0.2)
+
+        -- Content waiting beyond the minimum radius does not pause.
+        for i = 1, 20 do
+            part("Far", root.Position + V(150, 0, 2 * i))
+        end
+        task.wait(0.3)
+        assert(not p.GameplayPaused)
+        task.wait(2)
+
+        -- PauseOutsideLoadedArea pauses only while waiting content touches the
+        -- character's bounding box, such as floor under its feet.
+        workspace.StreamingIntegrityMode = Enum.StreamingIntegrityMode.PauseOutsideLoadedArea
+        for i = 1, 20 do
+            part("Pebble", root.Position + V(30, 0, 2 * i))
+        end
+        task.wait(0.3)
+        assert(not p.GameplayPaused)
+        task.wait(2)
+        for i = 1, 40 do
+            part("Tile", V(root.Position.X, -0.5, root.Position.Z + 0.01 * i), V(4, 1, 4))
+        end
+        task.wait(0.3)
+        assert(p.GameplayPaused)
+        task.wait(4)
+        assert(not p.GameplayPaused)
+
+        -- A request stays a focus until its area has streamed in, or its timeout passes.
+        local outposts = [[
+            local n = 0
+            for _, c in workspace:GetChildren() do
+                if c.Name == "Outpost" then n += 1 end
+            end
+            return n
+        ]]
+        for i = 1, 30 do
+            part("Outpost", V(2 * i, 1, 2000))
+        end
+        p:RequestStreamAroundAsync(V(0, 1, 2000))
+        task.wait(3.5)
+        assert(headless.client(p, outposts) == 30)
+        for i = 1, 30 do
+            part("Outpost", V(2 * i, 1, 3000))
+        end
+        p:RequestStreamAroundAsync(V(0, 1, 3000), 0.5)
+        task.wait(3.5)
+        n = headless.client(p, outposts)
+        assert(n > 30 and n < 50, n)
+
+        -- Turning streaming off ends a pause.
+        for i = 1, 40 do
+            part("Tile", V(root.Position.X, -0.5, root.Position.Z + 0.01 * i), V(4, 1, 4))
+        end
+        task.wait(0.3)
+        assert(p.GameplayPaused)
+        workspace.StreamingEnabled = false
+        part("Last", V(0, 1, 900))
+        task.wait(0.2)
+        assert(not p.GameplayPaused)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn play_streaming_requests_and_persistent_models() {
     run(
         &[
