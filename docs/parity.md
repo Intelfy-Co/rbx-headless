@@ -253,6 +253,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 203. [x] **Rewarded ads.** AdService `GetAdAvailabilityNowAsync`, `ShowRewardedVideoAdAsync`, `CreateAdRewardFromDevProductId` and the ad opportunity and disclosure methods, with outcomes from a fixture.
 204. [ ] **Avatar editor.** AvatarEditorService prompts (save avatar, outfits, favorites, inventory access) with outcomes from a fixture, and its catalog, inventory, outfit and avatar rules queries from fixtures.
 205. [ ] **Scroll velocity and effect details.** ScrollingFrame `GetScrollVelocity` and `ResetScrollVelocity`, ParticleEmitter `Clear` and `LocalTransparencyModifier`, and BillboardGui `CurrentDistance` and `DistanceStep`.
+   Not started. ScrollingFrame scroll velocity needs wheel and touch-drag scrolling with inertia, which the simulator does not model yet, and BillboardGui's CurrentDistance changed signal needs a per-frame watch of billboards.
 206. [ ] **Character controllers.** A ControllerManager moves its RootPart with its active GroundController, AirController, ClimbController or SwimController, and ControllerPartSensors report what they sense, as Roblox's character controller library does. Today these instances do nothing.
 207. [ ] **UI sizing rules.** GuiObject `AutomaticSize`, UIPadding, UISizeConstraint, UIAspectRatioConstraint, UITextSizeConstraint, UIScale and UIFlexItem with the list layout's flex modes apply in the estimated layout, so AbsoluteSize, AbsolutePosition and the layouts' content sizes follow them (found in item 190).
 
