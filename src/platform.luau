@@ -83,4 +83,55 @@ return function(host, env)
 	players.PlayerRemoving:Connect(function(player)
 		values[player] = nil
 	end)
+
+	-- ExperienceNotificationService works on clients, for the LocalPlayer.
+	-- CanPromptOptInAsync yields a frame and is true unless
+	-- headless.notificationPrompts[userId] is false or the player has opted in;
+	-- while headless.notificationsUnavailable is true it raises an error, as a failed
+	-- request does. PromptOptIn shows the prompt when the player can be prompted and
+	-- appends the UserId to headless.notificationOptInPrompts. On the next frame the
+	-- player closes it, opting in when headless.notificationOptIns[userId] is true,
+	-- which records headless.notificationsEnabled[userId], and OptInPromptClosed fires
+	-- on the client.
+	headless.notificationOptInPrompts, headless.notificationsEnabled = {}, {}
+	local function localPlayer(service, name)
+		local player = sideOf(service)
+		if not player then
+			error(`{name} can only be called from a LocalScript`, 3)
+		end
+		return player
+	end
+	local function canPrompt(player)
+		local id = player.UserId
+		return (headless.notificationPrompts or {})[id] ~= false and not headless.notificationsEnabled[id]
+	end
+	local open = {}
+	host.property("ExperienceNotificationService", "OptInPromptClosed", function(o)
+		return event(o, "OptInPromptClosed")
+	end)
+	method("ExperienceNotificationService", "CanPromptOptInAsync", function(service)
+		local player = localPlayer(service, "CanPromptOptInAsync")
+		env.task.wait()
+		if headless.notificationsUnavailable then
+			error("CanPromptOptInAsync: HTTP 503 (Service Unavailable)", 2)
+		end
+		return canPrompt(player)
+	end)
+	method("ExperienceNotificationService", "PromptOptIn", function(service)
+		local player = localPlayer(service, "PromptOptIn")
+		if open[player] or not canPrompt(player) then
+			return
+		end
+		open[player] = true
+		table.insert(headless.notificationOptInPrompts, player.UserId)
+		env.task.defer(function()
+			open[player] = nil
+			if (headless.notificationOptIns or {})[player.UserId] == true then
+				headless.notificationsEnabled[player.UserId] = true
+			end
+			if not host.isDestroyed(service) then
+				event(service, "OptInPromptClosed"):fire()
+			end
+		end)
+	end)
 end
