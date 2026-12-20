@@ -594,6 +594,122 @@ fn controller_sensors_sense_floors_ladders_and_water() {
     );
 }
 #[test]
+fn controller_managers_move_their_root_part() {
+    test(
+        r#"
+        local V = Vector3.new
+        local function near(a, b, eps)
+            return math.abs(a - b) < (eps or 1e-3)
+        end
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, V(400, 1, 400), V(0, -0.5, 0)
+        floor.Parent = workspace
+        local function rig(at)
+            local model = Instance.new("Model")
+            model.Parent = workspace
+            local root = Instance.new("Part")
+            root.Size, root.Position = V(2, 2, 1), at
+            root.Parent = model
+            local m = Instance.new("ControllerManager")
+            local sensor = Instance.new("ControllerPartSensor")
+            sensor.SearchDistance = 6
+            sensor.Parent = root
+            local climb = Instance.new("ControllerPartSensor")
+            climb.SensorMode, climb.SearchDistance = Enum.SensorMode.Ladder, 2
+            climb.Parent = root
+            local ground = Instance.new("GroundController")
+            ground.GroundOffset = 3
+            ground.Parent = m
+            m.RootPart, m.GroundSensor, m.ClimbSensor, m.ActiveController = root, sensor, climb, ground
+            m.FacingDirection = V(0, 0, -1)
+            m.Parent = model
+            return m, root, ground
+        end
+        -- A GroundController stands its root at GroundOffset over the sensed floor and
+        -- walks toward MovingDirection at BaseMoveSpeed, ramped by AccelerationTime.
+        local m, root, ground = rig(V(0, 5, 0))
+        task.wait(1)
+        assert(near(root.Position.Y, 3) and root.AssemblyLinearVelocity.Magnitude < 1e-3 and ground.Active)
+        ground.AccelerationTime = 0.5
+        m.MovingDirection = V(1, 0, 0)
+        task.wait(0.25)
+        assert(near(root.AssemblyLinearVelocity.X, 8, 0.6), root.AssemblyLinearVelocity.X)
+        task.wait(0.5)
+        assert(near(root.AssemblyLinearVelocity.X, 16) and near(root.Position.Y, 3))
+        ground.DecelerationTime = 0
+        m.MovingDirection = V(0, 0, 0)
+        task.wait(0.1)
+        assert(root.AssemblyLinearVelocity.Magnitude < 1e-3, "stops")
+        -- It turns toward FacingDirection at BaseTurnSpeed.
+        m.FacingDirection = V(1, 0, 0)
+        task.wait(0.05)
+        assert(root.CFrame.LookVector.X < 0.9, "turns over time")
+        task.wait(1)
+        assert(root.CFrame.LookVector:Dot(V(1, 0, 0)) > 0.999 and root.CFrame.UpVector.Y > 0.999)
+        -- Without a floor the GroundController is not active and the body falls.
+        local _, high, idle = rig(V(50, 40, 0))
+        task.wait(0.1)
+        assert(not idle.Active and high.AssemblyLinearVelocity.Y < -5)
+        -- An AirController pushes across up within MoveMaxForce; gravity acts.
+        local air = Instance.new("AirController")
+        air.Parent = m
+        m.ActiveController = air
+        root.AssemblyLinearVelocity = V(0, 30, 0)
+        task.wait(0.1)
+        assert(air.Active and not ground.Active and root.Position.Y > 4)
+        -- A ClimbController climbs the surface its climb sensor senses.
+        local truss = Instance.new("TrussPart")
+        truss.Anchored, truss.Size, truss.Position = true, V(2, 40, 2), V(-30, 20, -2.5)
+        truss.Parent = workspace
+        local m3, root3 = rig(V(-30, 3, 0))
+        local climb = Instance.new("ClimbController")
+        climb.Parent = m3
+        m3.ActiveController = climb
+        m3.MovingDirection = V(0, 1, 0)
+        task.wait(1)
+        assert(climb.Active and near(root3.Position.Y, 19, 0.1), tostring(root3.Position))
+        m3.MovingDirection = V(0, 0, 0)
+        task.wait(0.5)
+        assert(near(root3.Position.Y, 19, 0.2), "holds on")
+        -- A SwimController floats and swims at the target velocity.
+        local m4, root4 = rig(V(100, 30, 0))
+        local swim = Instance.new("SwimController")
+        swim.Parent = m4
+        m4.ActiveController = swim
+        m4.MovingDirection = V(0, 0, -1)
+        task.wait(1)
+        assert(near(root4.Position.Y, 30, 0.05) and near(root4.Position.Z, -16, 0.1), tostring(root4.Position))
+        -- A Humanoid that does not evaluate its state machine leaves its character to
+        -- the manager.
+        local npc = Instance.new("Model")
+        npc.Parent = workspace
+        local hrp = Instance.new("Part")
+        hrp.Name, hrp.Size, hrp.Position = "HumanoidRootPart", V(2, 2, 1), V(0, 3, 60)
+        hrp.Parent = npc
+        local hum = Instance.new("Humanoid")
+        hum.EvaluateStateMachine = false
+        hum.Parent = npc
+        local mm = Instance.new("ControllerManager")
+        local s = Instance.new("ControllerPartSensor")
+        s.SearchDistance = 6
+        s.Parent = hrp
+        local g = Instance.new("GroundController")
+        g.GroundOffset = 3
+        g.Parent = mm
+        mm.RootPart, mm.GroundSensor, mm.ActiveController = hrp, s, g
+        mm.Parent = npc
+        mm.MovingDirection = V(0, 0, 1)
+        task.wait(1)
+        assert(g.Active and hrp.Position.Z > 73 and near(hrp.Position.Y, 3), tostring(hrp.Position))
+        -- An anchored root is not moved.
+        hrp.Anchored = true
+        local at = hrp.Position
+        task.wait(0.5)
+        assert(hrp.Position == at and not g.Active)
+    "#,
+    );
+}
+#[test]
 fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
     test(
         r#"
@@ -3046,7 +3162,8 @@ fn motors_turn_toward_their_desired_angle_and_joint_properties_derive() {
  assert((align.CFrame.RightVector-V(0,0,1)).Magnitude<1e-6 and align.SecondaryAxis==V(0,1,0))
  align.LookAtPosition=V(5,0,0)
  assert(align.LookAtPosition==V(5,0,0))
- -- A VehicleSeat counts the legacy hinges on its parts; a controller is Active while its manager's.
+ -- A VehicleSeat counts the legacy hinges on its parts; a controller is Active only while its
+ -- manager drives a RootPart with it, so one set on a manager without a root is not.
  local seat=Instance.new("VehicleSeat") seat.Parent=workspace
  local wheel=Instance.new("Part") wheel.Parent=workspace
  local hinge=Instance.new("RotateV") hinge.Part0=seat hinge.Part1=wheel hinge.Parent=seat
@@ -3055,7 +3172,7 @@ fn motors_turn_toward_their_desired_angle_and_joint_properties_derive() {
  local ground=Instance.new("GroundController") ground.Parent=manager
  assert(not ground.Active)
  manager.ActiveController=ground
- assert(ground.Active and not pcall(function() ground.Active=false end))
+ assert(not ground.Active and not pcall(function() ground.Active=false end))
  "#,
     );
 }

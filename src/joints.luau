@@ -203,11 +203,18 @@ return function(host, env, heartbeat)
 			end,
 		},
 	})
+	-- A controller is active while it is its manager's ActiveController and drove the
+	-- RootPart on the latest step; one that cannot, such as a GroundController with no
+	-- floor sensed, stays set and is tried again each step.
 	derive("ControllerBase", {
 		Active = {
 			function(c)
 				local manager = c.Parent
-				return manager ~= nil and manager:IsA("ControllerManager") and manager.ActiveController == c
+				return manager ~= nil
+					and manager:IsA("ControllerManager")
+					and manager.ActiveController == c
+					and host.controllerActive ~= nil
+					and host.controllerActive(c)
 			end,
 		},
 	})
