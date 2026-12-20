@@ -26,7 +26,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 | Navigation | Partial | PathfindingService with bounded A*, `FindPathAsync`, stacked floors and jumps. Paths report blocking and unblocking obstacles, checked four times a second. Costs by material and modifier label, PassThrough modifiers and PathfindingLinks with Custom waypoints. `AgentCanClimb` climbs TrussParts, upward only, with Climb waypoints. Paths are Path instances, with a read-only Status. |
 | Input and UI | Partial | Synthetic keys, mouse buttons and gamepads (`headless.key`, `headless.gamepad`) and the UserInputService queries over them, ContextActionService priorities, action info, InputActions with their bindings, contexts, priorities and sinking, touch buttons on TouchEnabled clients and BindActivate tool activation, ProximityPrompt holds, triggers, and prompts and indicators shown by distance (`headless.prompt`, `InputHoldBegin`), and estimated GUI layout and text size, including list, grid and page layouts, scrolling canvases and `GetTextBoundsAsync`, below a top bar and within device safe areas from a fixture. Font family details come from a fixture. TextBox focus from `CaptureFocus` and `ReleaseFocus`. Mouse buttons, movement and the wheel reach GUI buttons and objects under the mouse (`headless.moveMouse`, `headless.wheel`), and `GetGuiObjectsAtPosition` hit-tests the layout. `Player:GetMouse()` reads the camera's ray through the mouse for Hit, Target, Origin, UnitRay and TargetSurface, and fires its button, wheel, Move and Idle events. Touch taps and gestures on TouchEnabled clients (`headless.tap`, `headless.gesture`), trackpad pointer actions (`headless.trackpad`) and device sensors (`headless.motion`). Gamepad GUI navigation and selection groups. Haptic motors on client gamepads, with support from a fixture. VirtualInput on a client, and VR head and hand readings from a fixture with recentering. StyleSheets, StyleRules, tokens and derived sheets style linked GUI for `GetStyled`, its change signals and the estimated layout, transitions animate styled values on the virtual clock, and StyleQuery conditions turn `@` selectors on and off. In Play the default keyboard and gamepad controls walk and jump the local character, click-to-move walks it to a right-clicked or tapped point along a path, the touch controls' dynamic and classic thumbsticks and jump button walk and jump it on touch clients, and PreferredInput follows the last device used and the devices a client has, Touch on a touch-only client. The on-screen keyboard shows while a TextBox is focused on a touch-only client, and screen orientation follows the viewport. Each client's camera starts Custom, follows the local character's Humanoid, and in Play the default camera keeps it behind the subject at the zoom distance, with render step bindings in priority order. The default camera turns and zooms with the mouse, the arrow and I and O keys, the right thumbstick (`headless.thumbstick`) and touches, zooms in front of parts or fades them by DevCameraOcclusionMode, locks the mouse over the shoulder with Shift, and follows each CameraType and camera movement mode as Roblox's camera scripts do. In the CameraToggle mode a right-click toggles between free rotation and rotation locked to the mouse, and VehicleSeat subjects get Roblox's vehicle camera. Nothing is rendered. Missing: AutomaticSize, UIPadding, the UI constraints, UIScale and flex sizing in the estimated layout. |
 | Tweens and sound | Partial | Tween instances with Roblox's PlaybackState lifecycle, Pause, repeats, reverses, conflict cancellation, `TweenService:GetValue` and `SmoothDamp`, for every easing style. DelayTime runs before each playback; Roblox does not document whether it also runs before the reverse. Sounds whose length `headless.soundLengths` gives play on the virtual clock, firing Played, Paused, Resumed, Stopped, Ended and DidLoop, within PlaybackRegion and LoopRegion when PlaybackRegionsEnabled is on. AudioPlayers load, play, loop and schedule Play and Stop on the mixer clock the same way. Wires connect audio pins, and emitters' audibility to listeners follows their attenuation curves and modes. No audio is produced. |
-| Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, analytics counters, and ContentProvider preloads and fetch statuses from fixtures. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects, bans and experience configs. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. Missing: social features beyond user, friend, presence, invite, call, link sharing, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
+| Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, analytics counters, and ContentProvider preloads and fetch statuses from fixtures. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects, bans and experience configs. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. AvatarEditorService answers catalog, inventory, favorite, outfit and avatar rules queries from fixtures, with Roblox's request limit, and its prompts from a test fixture that saves avatars, outfits and favorites. Missing: social features beyond user, friend, presence, invite, call, link sharing, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
 | Rendering and audio | Not simulated | Use [native recording](native.md) to capture a real Studio Play session. |
 
 See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for details of each system.
@@ -251,7 +251,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 201. [x] **Notification opt-in.** (#48) ExperienceNotificationService `CanPromptOptInAsync`, `PromptOptIn` and `OptInPromptClosed`, with outcomes from a fixture.
 202. [x] **Voice chat lookups.** (#48) VoiceChatService `IsVoiceEnabledForUserIdAsync` and `GetChatGroupsAsync`, from a fixture.
 203. [x] **Rewarded ads.** (#48) AdService `GetAdAvailabilityNowAsync`, `ShowRewardedVideoAdAsync`, `CreateAdRewardFromDevProductId` and the ad opportunity and disclosure methods, with outcomes from a fixture.
-204. [ ] **Avatar editor.** AvatarEditorService prompts (save avatar, outfits, favorites, inventory access) with outcomes from a fixture, and its catalog, inventory, outfit and avatar rules queries from fixtures.
+204. [x] **Avatar editor.** AvatarEditorService prompts (save avatar, outfits, favorites, inventory access) with outcomes from a fixture, and its catalog, inventory, outfit and avatar rules queries from fixtures.
 205. [ ] **Scroll velocity and effect details.** ScrollingFrame `GetScrollVelocity` and `ResetScrollVelocity`, ParticleEmitter `Clear` and `LocalTransparencyModifier`, and BillboardGui `CurrentDistance` and `DistanceStep`.
    Not started. ScrollingFrame scroll velocity needs wheel and touch-drag scrolling with inertia, which the simulator does not model yet, and BillboardGui's CurrentDistance changed signal needs a per-frame watch of billboards.
 206. [ ] **Character controllers.** A ControllerManager moves its RootPart with its active GroundController, AirController, ClimbController or SwimController, and ControllerPartSensors report what they sense, as Roblox's character controller library does. Today these instances do nothing.
@@ -271,14 +271,14 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**96% of the methods, events and callbacks** that game scripts can use on the 195 tracked classes are available (1023 of 1067). The baseline has 2129 members, from the Roblox engine API reference fetched 2026-12-19.
+**100% of the methods, events and callbacks** that game scripts can use on the 195 tracked classes are available (1064 of 1067). The baseline has 2129 members, from the Roblox engine API reference fetched 2026-12-19.
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (202 of 202), across 45 tracked datatypes. Datatype properties are counted separately.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 791/828 (96%) |
-| Events | 222/229 (97%) |
+| Methods | 825/828 (100%) |
+| Events | 229/229 (100%) |
 | Callbacks | 10/10 (100%) |
 | Properties (readable) | 1058/1062 (100%) |
 | Datatype constructors and functions | 92/92 (100%) |
@@ -291,7 +291,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Area | Methods | Events and callbacks | Properties (readable) |
 | --- | --- | --- | --- |
 | Scripts and instances | 115/115 (100%) | 40/40 (100%) | 62/63 (98%) |
-| Players and characters | 93/127 (73%) | 42/49 (86%) | 247/247 (100%) |
+| Players and characters | 127/127 (100%) | 49/49 (100%) | 247/247 (100%) |
 | World and physics | 98/99 (99%) | 6/6 (100%) | 322/323 (100%) |
 | Navigation | 5/5 (100%) | 2/2 (100%) | 1/1 (100%) |
 | Networking | 12/12 (100%) | 8/8 (100%) | – |
@@ -361,7 +361,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Seat | Players and characters | 1/1 (100%) | – | 2/2 (100%) |
 | VehicleSeat | Players and characters | 1/1 (100%) | – | 11/11 (100%) |
 | SpawnLocation | Players and characters | – | – | 5/5 (100%) |
-| AvatarEditorService | Players and characters | 0/34 (0%) | 0/7 (0%) | – |
+| AvatarEditorService | Players and characters | 34/34 (100%) | 7/7 (100%) | – |
 | ControllerManager | Players and characters | – | – | 9/9 (100%) |
 | ControllerBase | Players and characters | – | – | 3/3 (100%) |
 | GroundController | Players and characters | – | – | 8/8 (100%) |
@@ -562,7 +562,6 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 <details><summary>By class</summary>
 
-- **AvatarEditorService:** CheckApplyDefaultClothing, CheckApplyDefaultClothingAsync, ConformToAvatarRules, ConformToAvatarRulesAsync, GetAccessoryType, GetAvatarRules, GetAvatarRulesAsync, GetBatchItemDetails, GetBatchItemDetailsAsync, GetBundlesByAssetIdAsync, GetFavorite, GetFavoriteAsync, GetHeadShapesAsync, GetInventory, GetInventoryAsync, GetItemDetails, GetItemDetailsAsync, GetOutfitDetails, GetOutfitDetailsAsync, GetOutfits, GetOutfitsAsync, GetRecommendedAssets, GetRecommendedAssetsAsync, GetRecommendedBundles, GetRecommendedBundlesAsync, PromptAllowInventoryReadAccess, PromptAllowInventoryReadAccessCompleted, PromptCreateOutfit, PromptCreateOutfitCompleted, PromptDeleteOutfit, PromptDeleteOutfitCompleted, PromptRenameOutfit, PromptRenameOutfitCompleted, PromptSaveAvatar, PromptSaveAvatarCompleted, PromptSetFavorite, PromptSetFavoriteCompleted, PromptUpdateOutfit, PromptUpdateOutfitCompleted, SearchCatalog, SearchCatalogAsync
 - **ParticleEmitter:** Clear
 - **ScrollingFrame:** GetScrollVelocity, ResetScrollVelocity
 

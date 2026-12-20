@@ -596,6 +596,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "avatarEditor",
+        lua.load(include_str!("avatareditor.luau"))
+            .set_name("@avatareditor")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "stats",
         lua.load(include_str!("stats.luau"))
             .set_name("@stats")
