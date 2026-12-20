@@ -2733,6 +2733,34 @@ fn explosions_carve_craters_in_terrain_but_not_water() {
  "#,
     );
 }
+// Places Studio saved with known terrain read back what Studio's ReadVoxels returned
+// after reopening them, recorded in tests/fixtures/terrain/voxels.json.
+#[test]
+fn studio_saved_terrain_reads_back_as_in_studio() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/terrain");
+    let read = std::fs::read_to_string(dir.join("read.luau")).unwrap();
+    let code = read.replace(
+        "return HttpService:JSONEncode(",
+        "print(\"VOXELS\" .. HttpService:JSONEncode(",
+    ) + ")";
+    let want: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("voxels.json")).unwrap()).unwrap();
+    for name in ["terrain.rbxl", "terrain.rbxlx"] {
+        let place = dir.join(name);
+        let out = run(&["-p", place.to_str().unwrap()], &code, true);
+        let line = out.lines().find_map(|l| l.strip_prefix("VOXELS")).unwrap();
+        let got: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(got, want["regions"], "{name}");
+    }
+    // Expanded Terrain keeps its voxels in a format not decoded yet.
+    let place = dir.join("terrain-expanded.rbxl");
+    let out = run(
+        &["-p", place.to_str().unwrap()],
+        "assert(workspace.Terrain:CountCells() == 0)",
+        true,
+    );
+    assert!(out.contains("Expanded Terrain"), "{out}");
+}
 // A place with terrain saved in Terrain.SmoothGrid, written as binary and XML.
 fn place_with_terrain(dir: &std::path::Path, blob: &[u8], expanded: bool) -> Vec<String> {
     use lune_roblox::document::{Document, DocumentFormat};
@@ -2792,10 +2820,10 @@ fn terrain_saved_in_the_place_loads_its_cells() {
  local t = workspace.Terrain
  local mats, occs = t:ReadVoxels(Region3.new(V(0, 0, 0), V(12, 4, 4)), 4)
  assert(mats[1][1][1] == M.Grass and occs[1][1][1] == 1)
- assert(mats[2][1][1] == M.Sand and math.abs(occs[2][1][1] - 128 / 255) < 1e-6)
+ assert(mats[2][1][1] == M.Sand and occs[2][1][1] == 129 / 256)
  assert(mats[3][1][1] == M.Water and occs[3][1][1] == 1)
  local c = t:ReadVoxelChannels(Region3.new(V(4, 0, 0), V(8, 4, 4)), 4, { "LiquidOccupancy" })
- assert(math.abs(c.LiquidOccupancy[1][1][1] - 0.2) < 1e-6)
+ assert(c.LiquidOccupancy[1][1][1] == 52 / 256)
  assert(t:CountCells() == 35)
  mats = t:ReadVoxels(Region3.new(V(-128, 256, 0), V(0, 260, 4)), 4)
  for i = 1, 32 do
