@@ -3404,6 +3404,22 @@ return function(host, env, heartbeat, signal)
 			return true
 		end)
 	)
+	-- A developer product earned by watching a rewarded video ad, for AdService.
+	function host.adReceipt(player, id)
+		purchases += 1
+		pendingReceipts[player.UserId] = pendingReceipts[player.UserId] or {}
+		table.insert(pendingReceipts[player.UserId], {
+			PurchaseId = string.format("headless-%d-%d", host.seed, purchases),
+			PlayerId = player.UserId,
+			ReceiptType = Enum.ReceiptType.DeveloperProduct,
+			ProductId = id,
+			PlaceIdWherePurchased = game.PlaceId,
+			CurrencySpent = 0,
+			CurrencyType = Enum.CurrencyType.Robux,
+			ProductPurchaseChannel = Enum.ProductPurchaseChannel.AdReward,
+		})
+		processReceipts(player.UserId)
+	end
 	method(
 		"MarketplaceService",
 		"PromptGamePassPurchase",

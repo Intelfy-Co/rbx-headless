@@ -1986,6 +1986,89 @@ fn receipt_handlers_route_product_and_transfer_receipts() {
 }
 
 #[test]
+fn rewarded_ads_and_ad_integrations_follow_fixtures() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        -- Tests outside Play give players no PlayerGui.
+        Instance.new("PlayerGui").Parent = p
+        local ads = game:GetService("AdService")
+        local receipts = {}
+        game:GetService("MarketplaceService").ProcessReceipt = function(info)
+            table.insert(receipts, info)
+            return Enum.ProductPurchaseDecision.PurchaseGranted
+        end
+        local reward = ads:CreateAdRewardFromDevProductId(77)
+        assert(typeof(reward) == "AdReward" and reward == ads:CreateAdRewardFromDevProductId(77))
+        assert(not pcall(ads.CreateAdRewardFromDevProductId, ads, "x"))
+        -- Availability is checked on the client; without an ad ready, nothing plays.
+        assert(not pcall(ads.GetAdAvailabilityNowAsync, ads, Enum.AdFormat.RewardedVideo))
+        local check = [[
+            local r = game:GetService("AdService"):GetAdAvailabilityNowAsync(Enum.AdFormat.RewardedVideo)
+            return r.AdAvailabilityResult
+        ]]
+        assert(headless.client(p, check) == Enum.AdAvailabilityResult.NoFill)
+        assert(ads:ShowRewardedVideoAdAsync(p, reward) == Enum.ShowAdResult.AdNotReady)
+        -- An available ad plays once, then grants the product with the AdReward channel.
+        headless.adAvailability = "IsAvailable"
+        assert(headless.client(p, check) == Enum.AdAvailabilityResult.IsAvailable)
+        local started = os.clock()
+        local second
+        task.delay(1, function()
+            second = ads:ShowRewardedVideoAdAsync(p, reward)
+        end)
+        assert(ads:ShowRewardedVideoAdAsync(p, reward, 123) == Enum.ShowAdResult.ShowCompleted)
+        assert(os.clock() - started >= 30 and second == Enum.ShowAdResult.AdAlreadyShowing)
+        task.wait()
+        assert(#receipts == 1 and receipts[1].ProductId == 77 and receipts[1].CurrencySpent == 0)
+        assert(receipts[1].ProductPurchaseChannel == Enum.ProductPurchaseChannel.AdReward)
+        assert(ads:ShowRewardedVideoAdAsync(p, reward) == Enum.ShowAdResult.AdNotReady, "one play per availability")
+        headless.adResults = { [p.UserId] = "ShowInterrupted" }
+        headless.adLength = 1
+        headless.client(p, check)
+        assert(ads:ShowRewardedVideoAdAsync(p, reward) == Enum.ShowAdResult.ShowInterrupted)
+        task.wait()
+        assert(#receipts == 1 and #headless.adsShown == 5 and headless.adsShown[2].placementId == 123)
+        -- Ad integrations need an eligible campaign before their placements register.
+        headless.adCampaigns = { summer = { p.UserId } }
+        headless.adPlacements = { billboard = "summer", banner = "winter" }
+        assert(ads:GetCampaignEligibilityAsync("summer", p).IsEligible)
+        assert(not pcall(ads.GetCampaignEligibilityAsync, ads, "summer"))
+        local r = headless.client(p, [[
+            local ads = game:GetService("AdService")
+            local gui = Instance.new("ScreenGui", game.Players.LocalPlayer.PlayerGui)
+            local button = Instance.new("TextButton", gui)
+            local part = Instance.new("Part", workspace)
+            local early = pcall(ads.RegisterDisclosureButton, ads, button, "billboard")
+            local eligible = ads:GetCampaignEligibilityAsync("summer").IsEligible
+            ads:RegisterDisclosureButton(button, "billboard")
+            ads:RegisterImpressionSource(part, "billboard")
+            ads:RegisterImpressionSource(part, "billboard")
+            local ball = Instance.new("Part", workspace)
+            ball.Shape = Enum.PartType.Ball
+            ads:RegisterAdOpportunityAsync(button, 99)
+            local loose = Instance.new("TextButton")
+            return { early, eligible, pcall(ads.RegisterDisclosureButton, ads, button, "banner"),
+                pcall(ads.RegisterImpressionSource, ads, ball, "billboard"),
+                pcall(ads.RegisterAdOpportunityAsync, ads, loose) }
+        ]])
+        assert(r[1] == false and r[2] == true and r[3] == false and r[4] == false and r[5] == false)
+        assert(#headless.adDisclosures == 1 and #headless.adImpressionSources == 1 and #headless.adOpportunities == 1)
+        assert(headless.adOpportunities[1].placementId == 99)
+        headless.client(p, [[
+            local ads = game:GetService("AdService")
+            ads:UnregisterAdOpportunity(game.Players.LocalPlayer.PlayerGui.ScreenGui.TextButton)
+        ]])
+        assert(#headless.adOpportunities == 0)
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn purchase_prompts_follow_the_test_outcome_and_process_receipts() {
     run(
         &[
