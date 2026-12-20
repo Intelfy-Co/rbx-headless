@@ -3903,9 +3903,11 @@ return function(host, env, world, heartbeat, signal)
 	local NEXT = { [S.FallingDown] = { 3, S.GettingUp }, [S.Ragdoll] = { 1, S.GettingUp }, [S.GettingUp] = { 0.5, S.Running } }
 	-- Dead and Physics humanoids leave their parts to rigid-body dynamics.
 	host.looseStates = { [S.Dead] = true, [S.Physics] = true }
+	-- A Humanoid that does not evaluate its state machine leaves its character to
+	-- physics, as a ControllerManager character's does.
 	function host.loose(h)
 		local r = rigs[h]
-		return h.Health <= 0 or (r ~= nil and host.looseStates[r.state] == true)
+		return h.Health <= 0 or (r ~= nil and host.looseStates[r.state] == true) or not h.EvaluateStateMachine
 	end
 	local function state(h, s)
 		local r = rigs[h]
@@ -4187,7 +4189,13 @@ return function(host, env, world, heartbeat, signal)
 			rigs[h] = nil
 			return
 		end
-		if root.Anchored or h.Health <= 0 or r.state == S.Physics or not root:IsDescendantOf(world) then
+		if
+			root.Anchored
+			or h.Health <= 0
+			or r.state == S.Physics
+			or not h.EvaluateStateMachine
+			or not root:IsDescendantOf(world)
+		then
 			return
 		end
 		-- A streaming pause holds the character still.
@@ -5206,7 +5214,40 @@ return function(host, env, world, heartbeat, signal)
 		-- drives toward its target at a speed of the error times its responsiveness, at
 		-- most its speed, with at most its servo torque or force. MotorMaxAcceleration and
 		-- the softlock option are ignored.
+		-- Others drive bodies before each step, such as ControllerManagers.
+		host.dyn.actuators = host.dyn.actuators or {}
+		function host.dyn.body(p)
+			local body = bodyOf[p]
+			if not body then
+				return nil
+			end
+			return body.mass, vel[p] or zero, p.AssemblyAngularVelocity
+		end
+		function host.dyn.drive(p, linear, angular)
+			local body = bodyOf[p]
+			if not body then
+				return
+			end
+			for _, q in body.parts do
+				vel[q] = linear
+				host.setSpin(q, angular)
+			end
+			D.velocity(body.key, linear, angular)
+		end
+		-- A force on a body for the coming step, at its center of mass.
+		function host.dyn.push(p, force)
+			local body = bodyOf[p]
+			if body then
+				D.force(body.key, force, zero)
+			end
+		end
+		function host.dyn.wake()
+			wake()
+		end
 		local function actuate()
+			for _, fn in host.dyn.actuators do
+				fn(FRAME)
+			end
 			for _, j in joints do
 				local c = j.c
 				-- An end on a living character keeps its attachment's place on the
@@ -5464,6 +5505,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		host.loosen = regroup
 		host.watchChanges(function(o, key)
+			if key == "EvaluateStateMachine" and o:IsA("Humanoid") then
+				regroup()
+			end
 			if
 				KINDS[o.ClassName]
 				or MOVERS[o.ClassName]
