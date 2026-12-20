@@ -10959,6 +10959,193 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
 }
 
 #[test]
+fn ui_sizing_rules_shape_the_estimated_layout() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local V = Vector2.new
+        local function near(a, b)
+            return (a - b).Magnitude < 1e-3
+        end
+        local gui = Instance.new("ScreenGui")
+        gui.Parent = game:GetService("StarterGui")
+        local function frame(parent, size, pos, name)
+            local f = Instance.new("Frame")
+            f.Size, f.Position = size or UDim2.fromOffset(0, 0), pos or UDim2.fromOffset(0, 0)
+            f.Name = name or "Frame"
+            f.Parent = parent
+            return f
+        end
+        local function add(class, parent, props)
+            local o = Instance.new(class)
+            for k, v in props or {} do o[k] = v end
+            o.Parent = parent
+            return o
+        end
+        -- UIPadding insets the area children and layouts use.
+        local box = frame(gui, UDim2.fromOffset(200, 100))
+        add("UIPadding", box, { PaddingLeft = UDim.new(0, 10), PaddingTop = UDim.new(0.1, 0), PaddingRight = UDim.new(0, 20) })
+        local fill = frame(box, UDim2.fromScale(1, 1))
+        assert(fill.AbsoluteSize == V(170, 90) and fill.AbsolutePosition == V(10, 10), tostring(fill.AbsoluteSize))
+        -- UISizeConstraint limits the size, even under a layout.
+        local wide = frame(gui, UDim2.fromOffset(1000, 5))
+        add("UISizeConstraint", wide, { MinSize = V(0, 20), MaxSize = V(150, math.huge) })
+        assert(wide.AbsoluteSize == V(150, 20))
+        -- UIAspectRatioConstraint fits within its size or, with ScaleWithParentSize,
+        -- keeps the dominant axis within the parent.
+        local square = frame(gui, UDim2.fromOffset(200, 200))
+        local ratio = add("UIAspectRatioConstraint", square, { AspectRatio = 2 })
+        assert(square.AbsoluteSize == V(200, 100))
+        local host = frame(gui, UDim2.fromOffset(300, 100), UDim2.fromOffset(0, 300))
+        local tall = frame(host, UDim2.fromOffset(40, 80))
+        local r2 = add("UIAspectRatioConstraint", tall, { AspectRatio = 2, AspectType = Enum.AspectType.ScaleWithParentSize, DominantAxis = Enum.DominantAxis.Height })
+        assert(tall.AbsoluteSize == V(160, 80))
+        r2.DominantAxis = Enum.DominantAxis.Width
+        assert(tall.AbsoluteSize == V(40, 20))
+        r2.DominantAxis = Enum.DominantAxis.Height
+        tall.Size = UDim2.fromOffset(40, 200)
+        assert(tall.AbsoluteSize == V(200, 100), "fits the parent")
+        tall.AnchorPoint, tall.Position = V(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+        assert(tall.AbsolutePosition == V(50, 300))
+        ratio:Destroy()
+        assert(square.AbsoluteSize == V(200, 200))
+        -- UIScale scales an object about its anchor point, with what it holds.
+        local scaledFrame = frame(gui, UDim2.fromOffset(200, 100), UDim2.fromOffset(100, 100))
+        local scale = add("UIScale", scaledFrame, { Scale = 0.5 })
+        local inner = frame(scaledFrame, UDim2.new(1, 0, 0, 40), UDim2.fromOffset(20, 0))
+        assert(scaledFrame.AbsoluteSize == V(100, 50) and scaledFrame.AbsolutePosition == V(100, 100))
+        assert(inner.AbsoluteSize == V(100, 20) and inner.AbsolutePosition == V(110, 100), tostring(inner.AbsolutePosition))
+        scaledFrame.AnchorPoint, scaledFrame.Position = V(0.5, 0.5), UDim2.fromOffset(300, 300)
+        assert(scaledFrame.AbsolutePosition == V(250, 275))
+        scale.Scale = 2
+        assert(scaledFrame.AbsoluteSize == V(400, 200) and inner.AbsoluteSize == V(400, 80))
+        local zoomed = Instance.new("ScreenGui")
+        add("UIScale", zoomed, { Scale = 2 })
+        local half = frame(zoomed, UDim2.new(0.25, 0, 0, 10), UDim2.fromOffset(5, 0))
+        zoomed.Parent = game:GetService("StarterGui")
+        assert(half.AbsoluteSize == V(640, 20) and half.AbsolutePosition == V(10, 0), tostring(half.AbsoluteSize))
+        -- AutomaticSize grows an object to hold its layout's content, or its children,
+        -- with its padding, from Size as the least size.
+        local auto = frame(gui, UDim2.fromOffset(25, 50), UDim2.fromOffset(0, 500))
+        auto.AutomaticSize = Enum.AutomaticSize.XY
+        add("UIListLayout", auto, { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder })
+        add("UIPadding", auto, { PaddingLeft = UDim.new(0, 5), PaddingTop = UDim.new(0, 5), PaddingRight = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) })
+        for i, size in { V(75, 15), V(100, 30), V(50, 10) } do
+            frame(auto, UDim2.fromOffset(size.X, size.Y), nil, "Item" .. i).LayoutOrder = i
+        end
+        assert(auto.AbsoluteSize == V(110, 75), tostring(auto.AbsoluteSize))
+        assert(auto.Item2.AbsolutePosition == V(5, 525), tostring(auto.Item2.AbsolutePosition))
+        auto.AutomaticSize = Enum.AutomaticSize.Y
+        assert(auto.AbsoluteSize == V(25, 75))
+        auto.Size = UDim2.fromOffset(25, 90)
+        assert(auto.AbsoluteSize == V(25, 90), "Size is the least size")
+        local loose = frame(gui)
+        loose.AutomaticSize = Enum.AutomaticSize.XY
+        frame(loose, UDim2.fromOffset(30, 40), UDim2.fromOffset(10, 20))
+        assert(loose.AbsoluteSize == V(40, 60))
+        add("UISizeConstraint", loose, { MaxSize = V(35, 1000) })
+        assert(loose.AbsoluteSize == V(35, 60))
+        -- Text: AutomaticSize fits the text, and UITextSizeConstraint limits its size.
+        Instance.new("PlayerGui").Parent = p
+        task.wait()
+        assert(headless.client(p, [[
+            local V = Vector2.new
+            local screen = Instance.new("ScreenGui")
+            screen.Parent = game.Players.LocalPlayer.PlayerGui
+            local function label(props)
+                local t = Instance.new("TextLabel")
+                t.Text, t.TextSize, t.Size = "Hello there", 20, UDim2.fromOffset(0, 0)
+                for k, v in props or {} do t[k] = v end
+                t.Parent = screen
+                return t
+            end
+            local function pad(o, n)
+                local u = Instance.new("UIPadding")
+                u.PaddingLeft, u.PaddingRight, u.PaddingTop, u.PaddingBottom = UDim.new(0, n), UDim.new(0, n), UDim.new(0, n), UDim.new(0, n)
+                u.Parent = o
+            end
+            local function limit(o, props)
+                local c = Instance.new("UITextSizeConstraint")
+                for k, v in props do c[k] = v end
+                c.Parent = o
+            end
+            local fit = label({ AutomaticSize = Enum.AutomaticSize.XY })
+            assert(fit.AbsoluteSize == fit.TextBounds and fit.TextBounds.X > 0, tostring(fit.AbsoluteSize))
+            pad(fit, 4)
+            assert(fit.AbsoluteSize == fit.TextBounds + V(8, 8))
+            local small = label({ Size = UDim2.fromOffset(500, 200) })
+            local big = label({ TextSize = 50, Size = UDim2.fromOffset(500, 200) })
+            limit(big, { MaxTextSize = 20 })
+            assert(big.TextBounds == small.TextBounds)
+            local scaledText = label({ TextScaled = true, Size = UDim2.fromOffset(500, 200) })
+            local free = scaledText.TextBounds
+            limit(scaledText, { MaxTextSize = 20 })
+            assert(scaledText.TextBounds == small.TextBounds and free.Y > small.TextBounds.Y)
+            local tiny = label({ TextScaled = true, Size = UDim2.fromOffset(5, 5) })
+            local unlimited = tiny.TextBounds
+            limit(tiny, { MinTextSize = 20 })
+            assert(tiny.TextBounds.Y > unlimited.Y and tiny.TextBounds.Y >= small.TextBounds.Y, "the least size when nothing fits")
+            return true
+        ]]))
+        -- Flex fills or spreads a list's free space.
+        local row = frame(gui, UDim2.fromOffset(300, 50), UDim2.fromOffset(0, 600))
+        local list = add("UIListLayout", row, { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, HorizontalFlex = Enum.UIFlexAlignment.Fill })
+        local cells = {}
+        for i = 1, 3 do
+            cells[i] = frame(row, UDim2.fromOffset(50, 20), nil, "C" .. i)
+            cells[i].LayoutOrder = i
+        end
+        local function xs()
+            local t = {}
+            for i, c in cells do t[i] = c.AbsolutePosition.X end
+            return t
+        end
+        assert(cells[2].AbsoluteSize == V(100, 20) and xs()[3] == 200 and list.AbsoluteContentSize == V(300, 20))
+        list.HorizontalFlex = Enum.UIFlexAlignment.SpaceBetween
+        assert(xs()[2] == 125 and xs()[3] == 250 and cells[2].AbsoluteSize == V(50, 20))
+        list.HorizontalFlex = Enum.UIFlexAlignment.SpaceAround
+        assert(xs()[1] == 25 and xs()[2] == 125 and xs()[3] == 225)
+        list.HorizontalFlex = Enum.UIFlexAlignment.SpaceEvenly
+        assert(xs()[1] == 37.5 and xs()[3] == 212.5)
+        list.HorizontalFlex = Enum.UIFlexAlignment.None
+        local item = add("UIFlexItem", cells[2], { FlexMode = Enum.UIFlexMode.Fill })
+        assert(cells[2].AbsoluteSize.X == 200 and xs()[3] == 250)
+        item.FlexMode = Enum.UIFlexMode.Custom
+        item.GrowRatio = 1
+        add("UIFlexItem", cells[3], { FlexMode = Enum.UIFlexMode.Custom, GrowRatio = 2 })
+        assert(cells[2].AbsoluteSize.X == 100 and cells[3].AbsoluteSize.X == 150)
+        add("UISizeConstraint", cells[3], { MaxSize = V(60, 1000) })
+        assert(cells[3].AbsoluteSize.X == 60, "constraints hold flexed items")
+        -- Without Wraps, overflow shrinks members by their size.
+        row.Size = UDim2.fromOffset(100, 50)
+        item:Destroy()
+        cells[3].UIFlexItem:Destroy()
+        cells[3].UISizeConstraint:Destroy()
+        list.HorizontalFlex = Enum.UIFlexAlignment.Fill
+        assert(near(cells[1].AbsoluteSize, V(100 / 3, 20)) and near(V(xs()[3], 0), V(200 / 3, 0)))
+        -- Cross-axis Fill stretches members across the row; Stretch stretches them across their line.
+        list.VerticalFlex = Enum.UIFlexAlignment.Fill
+        assert(cells[1].AbsoluteSize.Y == 50)
+        list.VerticalFlex, list.HorizontalFlex = Enum.UIFlexAlignment.None, Enum.UIFlexAlignment.None
+        row.Size = UDim2.fromOffset(120, 100)
+        list.Wraps, list.ItemLineAlignment = true, Enum.ItemLineAlignment.Stretch
+        cells[2].Size = UDim2.fromOffset(50, 40)
+        cells[3].Size = UDim2.fromOffset(50, 10)
+        assert(cells[1].AbsoluteSize == V(50, 40) and cells[3].AbsoluteSize == V(50, 10) and cells[3].AbsolutePosition == V(0, 640))
+        list.ItemLineAlignment = Enum.ItemLineAlignment.Start
+        add("UIFlexItem", cells[1], { ItemLineAlignment = Enum.ItemLineAlignment.End })
+        assert(cells[1].AbsoluteSize == V(50, 20) and cells[1].AbsolutePosition == V(0, 620))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn page_layouts_turn_pages_on_the_virtual_clock() {
     run(
         &[
