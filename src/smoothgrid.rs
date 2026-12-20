@@ -54,6 +54,12 @@ pub struct Cell {
     pub water: f32,
 }
 
+// An occupancy byte b means (b + 1) / 256: Studio saves 0.25, 0.5 and 0.75 as 63,
+// 127 and 191 and reads them back exactly (tests/fixtures/terrain).
+fn level(byte: u8) -> f32 {
+    (f32::from(byte) + 1.) / 256.
+}
+
 /// Calls `each(x, y, z, cell)` for every cell that is not empty air, in cell
 /// coordinates: cell (0, 0, 0) spans the origin to (4, 4, 4).
 pub fn decode(blob: &[u8], mut each: impl FnMut(i32, i32, i32, Cell)) -> Result<()> {
@@ -94,15 +100,11 @@ pub fn decode(blob: &[u8], mut each: impl FnMut(i32, i32, i32, Cell)) -> Result<
             if usize::from(material) >= MATERIALS.len() {
                 bail!("unknown terrain material {material}")
             }
-            let solid = if flag & 0x40 != 0 {
-                f32::from(next()?) / 255.
-            } else {
-                1.
-            };
+            let solid = if flag & 0x40 != 0 { level(next()?) } else { 1. };
             let (mut run, mut water) = (1, 0.);
             if flag & 0x80 != 0 {
                 match next()? {
-                    0 => water = f32::from(next()?) / 255.,
+                    0 => water = level(next()?),
                     count => run += i32::from(count),
                 }
             }
@@ -182,7 +184,7 @@ mod tests {
             blob.extend([0x80, (run - 1) as u8]);
             left -= run;
         }
-        let half = 128. / 255.;
+        let half = 129. / 256.;
         let grass = Cell {
             material: 2,
             solid: half,
@@ -191,7 +193,7 @@ mod tests {
         let sand = Cell {
             material: 6,
             solid: 1.,
-            water: 0.2,
+            water: 52. / 256.,
         };
         assert_eq!(
             cells(&blob).unwrap(),
