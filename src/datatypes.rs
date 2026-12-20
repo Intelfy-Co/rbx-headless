@@ -112,7 +112,8 @@ kinds!(
     CatalogSearchParams,
     SharedTable,
     User,
-    Collection
+    Collection,
+    AdReward
 );
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
