@@ -11273,6 +11273,45 @@ fn notification_opt_in_prompts_follow_fixtures() {
     );
 }
 #[test]
+fn voice_lookups_come_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local a, b = table.unpack(game.Players:GetPlayers())
+        local voice = game:GetService("VoiceChatService")
+        headless.voice = { [a.UserId] = true }
+        assert(voice:IsVoiceEnabledForUserIdAsync(a.UserId) == true)
+        assert(voice:IsVoiceEnabledForUserIdAsync(b.UserId) == false)
+        assert(not pcall(voice.IsVoiceEnabledForUserIdAsync, voice, 999))
+        -- A client may only ask about its LocalPlayer.
+        local r = headless.client(a, [[
+            local v = game:GetService("VoiceChatService")
+            local me = game.Players.LocalPlayer
+            local other = me.UserId == ]] .. a.UserId .. [[ and ]] .. b.UserId .. [[ or 0
+            return { v:IsVoiceEnabledForUserIdAsync(me.UserId), pcall(v.IsVoiceEnabledForUserIdAsync, v, other),
+                pcall(v.GetChatGroupsAsync, v, { me }) }
+        ]])
+        assert(r[1] == true and r[2] == false and r[3] == false)
+        -- Chat groups need a Team Test, as in Studio, and come back sorted per player.
+        assert(not pcall(voice.GetChatGroupsAsync, voice, { a, b }))
+        headless.studio = false
+        headless.chatGroups = { [a.UserId] = { "red", "blue" }, [b.UserId] = { "blue" } }
+        local groups = voice:GetChatGroupsAsync({ a, b })
+        assert(#groups == 2 and groups[1][1] == "blue" and groups[1][2] == "red" and groups[2][1] == "blue")
+        assert(not pcall(voice.GetChatGroupsAsync, voice, { workspace }))
+        assert(#headless.voiceLookups == 4)
+        headless.voiceUnavailable = true
+        assert(not pcall(voice.IsVoiceEnabledForUserIdAsync, voice, a.UserId))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn gamepads_navigate_gui_selection_within_groups() {
     run(
         &[
