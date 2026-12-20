@@ -268,6 +268,8 @@ return function()
 		return false
 	end
 	local heartbeat = signal()
+	-- Real seconds the latest heartbeat's work took, for Stats.HeartbeatTime.
+	local beatTime = 0
 	local ticks = 0
 	local sample
 	local function run(fn)
@@ -281,7 +283,9 @@ return function()
 				ticks += 1
 				if sample then sample(ticks * frame) end
 				now = ticks * frame
+				local started = os.clock()
 				heartbeat:fire(frame)
+				beatTime = os.clock() - started
 			elseif nextTask then
 				table.remove(queue, 1)
 				if sample and nextTask.at > now then sample(nextTask.at) end
@@ -300,5 +304,7 @@ return function()
 		return now
 	end, testTask, sleep, within, function(callback)
 		sample = callback
-	end, invoke, phases
+	end, invoke, phases, function()
+		return beatTime
+	end
 end

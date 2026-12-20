@@ -590,6 +590,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "stats",
+        lua.load(include_str!("stats.luau"))
+            .set_name("@stats")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "configs",
         lua.load(include_str!("configs.luau"))
             .set_name("@configs")
