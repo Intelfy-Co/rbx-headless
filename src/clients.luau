@@ -131,9 +131,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- part of it lies within StreamingTargetRadius of one of the player's foci: the
 	-- ReplicationFocus or else the character's PrimaryPart, the parts added with
 	-- AddReplicationFocus, and the places asked for with RequestStreamAroundAsync,
-	-- measured to the nearest point of the part's box. It streams out only with the
-	-- Opportunistic StreamOutBehavior, once every part lies beyond StreamingTargetRadius
-	-- of every focus: there is no memory pressure. Units stream in and out when
+	-- measured to the nearest point of the part's box. With the Opportunistic
+	-- StreamOutBehavior it streams out once every part lies beyond StreamingTargetRadius
+	-- of every focus. While headless.lowMemoryClients[userId] is true (set it with
+	-- headless.setMemoryLow), the client is low on memory: whatever the behavior, units
+	-- beyond StreamingMinRadius stream out and stay out, as Roblox's LowMemory
+	-- behavior frees memory; with no measure of how much to free, all of them go.
+	-- Units stream in and out when
 	-- replication runs, at once or, with headless.streamingRate, nearest first at that
 	-- many parts a second per client, and a unit that streams out keeps its copy,
 	-- parented to nil, for when it streams back in.
@@ -3059,6 +3063,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local list = foci(c)
 		local radius = serverWorkspace.StreamingTargetRadius
 		local opportunistic = serverWorkspace.StreamOutBehavior == Enum.StreamOutBehavior.Opportunistic
+		local low = (headless.lowMemoryClients or {})[c.player.UserId] == true
+		local least = serverWorkspace.StreamingMinRadius
 		local due = {}
 		for _, unit in serverWorkspace:GetDescendants() do
 			if not unitOf(unit) or (unit:IsA("Model") and persistsFor(c, unit)) then
@@ -3071,10 +3077,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			local parts = partsOf(unit)
 			local distance = nearest(parts, list)
-			local near = distance <= radius
+			local near = distance <= radius and not (low and distance > least)
 			if near and not c.streamed[unit] then
 				table.insert(due, { unit = unit, parts = parts, distance = distance })
-			elseif not near and c.streamed[unit] and opportunistic then
+			elseif not near and c.streamed[unit] and (opportunistic or low) then
 				c.streamed[unit] = nil
 				local copy = c.forward[unit]
 				if copy then
@@ -3132,6 +3138,16 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 	end
 	host.streamClient = stream
+	-- Marks a player's client low on memory, or not, and streams it at once.
+	function headless.setMemoryLow(player, low)
+		assert(typeof(player) == "Instance" and player:IsA("Player"), "Expected a Player")
+		headless.lowMemoryClients = headless.lowMemoryClients or {}
+		headless.lowMemoryClients[player.UserId] = if low then true else nil
+		local c = clients[player]
+		if c then
+			stream(c)
+		end
+	end
 	function host.streamAround(player, at, timeOut)
 		local c = clients[player]
 		if c and streaming() then

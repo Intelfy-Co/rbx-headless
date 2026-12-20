@@ -9621,6 +9621,62 @@ fn streaming_sends_parts_and_models_around_each_focus() {
     );
 }
 #[test]
+fn low_memory_streams_out_content_beyond_the_minimum_radius() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        workspace.StreamingEnabled = true
+        workspace.StreamingTargetRadius = 300
+        workspace.StreamingMinRadius = 64
+        local function part(name, at)
+            local q = Instance.new("Part")
+            q.Name, q.Anchored, q.Position = name, true, at
+            q.Parent = workspace
+            return q
+        end
+        part("Floor", V(0, -0.5, 0)).Size = V(1000, 1, 1000)
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        task.wait(0.5)
+        part("Near", V(30, 1, 0))
+        part("Far", V(150, 1, 0))
+        local keep = Instance.new("Model")
+        keep.Name, keep.ModelStreamingMode = "Keep", Enum.ModelStreamingMode.Persistent
+        local kept = Instance.new("Part")
+        kept.Anchored, kept.Position, kept.Parent = true, V(200, 1, 0), keep
+        keep.Parent = workspace
+        task.wait(0.1)
+        local held = [[
+            local names = {}
+            for _, name in { "Near", "Far", "Later", "Keep" } do
+                if workspace:FindFirstChild(name) then table.insert(names, name) end
+            end
+            return table.concat(names, ",")
+        ]]
+        assert(headless.client(p, held) == "Near,Far,Keep")
+        -- The default LowMemory behavior keeps what streamed in until memory runs low.
+        assert(workspace.StreamOutBehavior == Enum.StreamOutBehavior.Default)
+        headless.setMemoryLow(p, true)
+        assert(headless.lowMemoryClients[p.UserId] == true)
+        assert(headless.client(p, held) == "Near,Keep", headless.client(p, held))
+        -- While low, content beyond StreamingMinRadius stays out.
+        part("Later", V(100, 1, 0))
+        task.wait(0.1)
+        assert(headless.client(p, held) == "Near,Keep")
+        headless.setMemoryLow(p, false)
+        assert(headless.lowMemoryClients[p.UserId] == nil)
+        task.wait(0.1)
+        assert(headless.client(p, held) == "Near,Far,Later,Keep", headless.client(p, held))
+        assert(not pcall(headless.setMemoryLow, "Player1", true))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn streaming_takes_time_at_a_rate_and_integrity_pauses_gameplay() {
     // About 25 virtual seconds of a walking character and streaming clients, which
     // takes more than the default 15 wall seconds on a slow runner.
