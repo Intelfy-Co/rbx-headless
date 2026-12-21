@@ -540,6 +540,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         .eval()?;
     crate::random::install(lua, &host)?;
     crate::datatypes::install(lua, &host)?;
+    crate::encoding::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
     host.set(
         "services",
@@ -605,6 +606,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "effects",
         lua.load(include_str!("effects.luau"))
             .set_name("@effects")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "encoding",
+        lua.load(include_str!("encoding.luau"))
+            .set_name("@encoding")
             .eval::<Function>()?,
     )?;
     host.set(

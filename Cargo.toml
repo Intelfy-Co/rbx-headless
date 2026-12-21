@@ -23,6 +23,12 @@ rbx_reflection = "7"
 rbx_reflection_database = "3"
 rbx_types = "3"
 rapier3d = { version = "0.36.1", features = ["enhanced-determinism"] }
+md-5 = "0.11.0"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+blake2 = "0.11.0"
+blake3 = "1"
+zstd = "0.13"
 
 [profile.release]
 strip = false
