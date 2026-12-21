@@ -143,6 +143,8 @@ return function(host, env, heartbeat)
 			emitter(obj)
 		elseif call(obj, "IsA", "BillboardGui") and not billboards[obj] and stored("DistanceStep")(obj) > 0 then
 			watchBillboard(obj, nil)
+		elseif call(obj, "IsA", "Trail") then
+			host.seeTrail(obj)
 		end
 	end
 	host.watchChanges(function(o, key)
@@ -170,6 +172,7 @@ return function(host, env, heartbeat)
 		if
 			call(o, "FindFirstChildWhichIsA", "ParticleEmitter", true)
 			or call(o, "FindFirstChildWhichIsA", "BillboardGui", true)
+			or call(o, "FindFirstChildWhichIsA", "Trail", true)
 		then
 			for _, d in call(o, "GetDescendants") do
 				if not emitters[d] then
@@ -258,6 +261,167 @@ return function(host, env, heartbeat)
 			end,
 		},
 	})
+
+	-- Beam texture cycles and trail segments. Nothing is drawn.
+	do
+		-- A beam's texture offset starts at 0 when the beam is first seen and runs
+		-- back TextureSpeed cycles a second, the inverse of the offset Roblox
+		-- documents, wrapping at 0 and 1. A speed change keeps the offset reached.
+		local beams = {}
+		local function beam(b)
+			local s = beams[b]
+			if not s then
+				s = { offset = 0, at = host.clock(), speed = raw(b, "TextureSpeed") }
+				beams[b] = s
+			end
+			return s
+		end
+		local function offsetOf(b)
+			local s = beam(b)
+			return (s.offset - s.speed * (host.clock() - s.at)) % 1
+		end
+		method("Beam", "SetTextureOffset", function(b, offset)
+			offset = if offset == nil then 0 else offset
+			if type(offset) ~= "number" then
+				error(`Unable to cast {typeof(offset)} to float`, 2)
+			end
+			-- Without a Texture there is no cycle to set.
+			if raw(b, "Texture") == "" then
+				return
+			end
+			local s = beam(b)
+			s.offset, s.at = offset % 1, host.clock()
+		end)
+		-- The current offset of a beam's texture cycle, from 0 up to 1.
+		function headless.textureOffset(b)
+			assert(typeof(b) == "Instance" and b:IsA("Beam"), "Expected a Beam")
+			return offsetOf(b)
+		end
+
+		-- A trail draws while it is Enabled and it and both attachments are in a
+		-- Workspace. Each frame in which either attachment has moved at least
+		-- MinLength since the last segment's end adds a segment, as long as the
+		-- further of the two moved; segments expire after Lifetime, read live, the
+		-- oldest are erased past MaxLength when that is above 0, and changing an
+		-- attachment removes them all. Trails step each frame only while one draws or
+		-- has segments.
+		local trails, ticking = {}, nil
+		local function inWorkspace(o)
+			return o ~= nil and call(o, "FindFirstAncestorOfClass", "Workspace") ~= nil
+		end
+		local function drawing(t)
+			local a0, a1 = raw(t, "Attachment0"), raw(t, "Attachment1")
+			return raw(t, "Enabled") == true and inWorkspace(t) and inWorkspace(a0) and inWorkspace(a1)
+		end
+		local function trail(t)
+			local s = trails[t]
+			if not s then
+				s = { segments = {}, a0 = raw(t, "Attachment0"), a1 = raw(t, "Attachment1") }
+				trails[t] = s
+			end
+			return s
+		end
+		local function ends(t)
+			return raw(t, "Attachment0").WorldPosition, raw(t, "Attachment1").WorldPosition
+		end
+		local function stepTrail(t, s, now)
+			local a0, a1 = raw(t, "Attachment0"), raw(t, "Attachment1")
+			if a0 ~= s.a0 or a1 ~= s.a1 then
+				table.clear(s.segments)
+				s.a0, s.a1, s.last = a0, a1, nil
+			end
+			local life, kept = raw(t, "Lifetime"), {}
+			for _, seg in s.segments do
+				if now - seg.born < life then
+					table.insert(kept, seg)
+				end
+			end
+			s.segments = kept
+			if drawing(t) then
+				local p0, p1 = ends(t)
+				if s.last then
+					local d = math.max((p0 - s.last[1]).Magnitude, (p1 - s.last[2]).Magnitude)
+					if d > 0 and d >= raw(t, "MinLength") then
+						table.insert(s.segments, { born = now, length = d })
+						s.last = { p0, p1 }
+					end
+				else
+					s.last = { p0, p1 }
+				end
+			else
+				s.last = nil
+			end
+			local maxLength = raw(t, "MaxLength")
+			if maxLength > 0 then
+				local total = 0
+				for _, seg in s.segments do
+					total += seg.length
+				end
+				while total > maxLength and #s.segments > 0 do
+					total -= table.remove(s.segments, 1).length
+				end
+			end
+			return s.last ~= nil or #s.segments > 0
+		end
+		local function tick()
+			local now, busy = host.clock(), false
+			for t, s in trails do
+				if host.isDestroyed(t) then
+					trails[t] = nil
+				elseif stepTrail(t, s, now) then
+					busy = true
+				end
+			end
+			if not busy and ticking then
+				ticking:Disconnect()
+				ticking = nil
+			end
+		end
+		local function wake()
+			if ticking then
+				return
+			end
+			for t, s in trails do
+				if not host.isDestroyed(t) and (#s.segments > 0 or drawing(t)) then
+					ticking = heartbeat:Connect(tick)
+					return
+				end
+			end
+		end
+		host.seeTrail = function(t)
+			trail(t)
+			wake()
+		end
+		method("Trail", "Clear", function(t)
+			local s = trail(t)
+			table.clear(s.segments)
+			if drawing(t) then
+				local p0, p1 = ends(t)
+				s.last = { p0, p1 }
+			end
+		end)
+		-- How many segments a trail has, and their length in studs.
+		function headless.trailSegments(t)
+			assert(typeof(t) == "Instance" and t:IsA("Trail"), "Expected a Trail")
+			local s, total = trail(t), 0
+			for _, seg in s.segments do
+				total += seg.length
+			end
+			return #s.segments, total
+		end
+		local TRAIL = { Enabled = true, Attachment0 = true, Attachment1 = true, Parent = true }
+		host.watchChanges(function(o, key)
+			if key == "TextureSpeed" and beams[o] then
+				local s = beams[o]
+				s.offset, s.at, s.speed = (s.offset - s.speed * (host.clock() - s.at)) % 1, host.clock(), raw(o, "TextureSpeed")
+			elseif TRAIL[key] and trails[o] then
+				wake()
+			elseif key == "Parent" and next(trails) then
+				-- An attachment may have entered a Workspace.
+				wake()
+			end
+		end)
+	end
 
 	-- Videos. A VideoFrame's Video loads when headless.videos gives it an entry, keyed
 	-- by the content ID or the asset number: a length in seconds, or a table with

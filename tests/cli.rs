@@ -12995,6 +12995,112 @@ fn particles_clear_and_billboards_measure_camera_distance() {
     );
 }
 #[test]
+fn beam_texture_offsets_and_trail_segments() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        -- A beam's texture cycle runs back by TextureSpeed and SetTextureOffset sets it.
+        local part = Instance.new("Part")
+        part.Anchored = true
+        part.Parent = workspace
+        local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+        a1.Position = Vector3.new(0, 1, 0)
+        a0.Parent, a1.Parent = part, part
+        local beam = Instance.new("Beam")
+        beam.Attachment0, beam.Attachment1 = a0, a1
+        beam.TextureSpeed = 0.5
+        beam.Parent = part
+        local function near(a, b) return math.abs(a - b) < 1e-6 end
+        assert(near(headless.textureOffset(beam), 0))
+        beam:SetTextureOffset(0.25)
+        assert(near(headless.textureOffset(beam), 0), "no texture, no cycle")
+        beam.Texture = "rbxassetid://1"
+        beam:SetTextureOffset(0.25)
+        assert(near(headless.textureOffset(beam), 0.25))
+        task.wait(0.5)
+        assert(math.abs(headless.textureOffset(beam) - 0) < 0.02, headless.textureOffset(beam))
+        beam.TextureSpeed = 0
+        local held = headless.textureOffset(beam)
+        task.wait(0.3)
+        assert(near(headless.textureOffset(beam), held), "a speed change keeps the offset")
+        beam:SetTextureOffset(1.75)
+        assert(near(headless.textureOffset(beam), 0.75), "wraps at 1")
+        beam:SetTextureOffset()
+        assert(near(headless.textureOffset(beam), 0))
+        assert(not pcall(beam.SetTextureOffset, beam, "x"))
+        -- A moving trail draws segments that live their Lifetime.
+        local mover = Instance.new("Part")
+        mover.Anchored = true
+        mover.Parent = workspace
+        local t0, t1 = Instance.new("Attachment"), Instance.new("Attachment")
+        t1.Position = Vector3.new(0, 2, 0)
+        t0.Parent, t1.Parent = mover, mover
+        local trail = Instance.new("Trail")
+        trail.Lifetime = 1
+        trail.Attachment0, trail.Attachment1 = t0, t1
+        trail.Parent = mover
+        for i = 1, 10 do
+            mover.Position = Vector3.new(i, 0, 0)
+            task.wait(0.05)
+        end
+        local n, length = headless.trailSegments(trail)
+        assert(n >= 9 and n <= 10 and math.abs(length - n) < 1e-6, n)
+        -- Standing still adds none, and they expire.
+        task.wait(1.1)
+        assert(headless.trailSegments(trail) == 0, "expired")
+        -- Moves under MinLength wait until the attachments have gone far enough.
+        trail.MinLength = 0.5
+        for i = 1, 10 do
+            mover.Position = Vector3.new(10 + i * 0.2, 0, 0)
+            task.wait(0.05)
+        end
+        n, length = headless.trailSegments(trail)
+        assert(n >= 3 and n <= 4 and length >= 1.5, n)
+        -- Clear removes them at once and the trail keeps drawing.
+        trail:Clear()
+        assert(headless.trailSegments(trail) == 0)
+        trail.MinLength = 0.1
+        mover.Position += Vector3.new(1, 0, 0)
+        task.wait(0.05)
+        assert(headless.trailSegments(trail) == 1, "keeps drawing")
+        -- MaxLength erases the oldest; a new attachment removes them all.
+        trail.MaxLength = 3.5
+        for i = 1, 6 do
+            mover.Position += Vector3.new(1, 0, 0)
+            task.wait(0.05)
+        end
+        n, length = headless.trailSegments(trail)
+        assert(n == 3 and length <= 3.5, n)
+        trail.Attachment1 = a1
+        task.wait(0.05)
+        assert(headless.trailSegments(trail) == 0, "attachment changed")
+        -- A disabled trail or one outside the Workspace draws nothing new.
+        trail.Attachment1 = t1
+        trail.Enabled = false
+        for i = 1, 3 do
+            mover.Position += Vector3.new(1, 0, 0)
+            task.wait(0.05)
+        end
+        assert(headless.trailSegments(trail) == 0, "disabled")
+        trail.Enabled = true
+        mover.Parent = nil
+        task.wait(0.05)
+        mover.Position += Vector3.new(1, 0, 0)
+        task.wait(0.05)
+        assert(headless.trailSegments(trail) == 0, "outside the Workspace")
+        mover.Parent = workspace
+        task.wait(0.05)
+        mover.Position += Vector3.new(1, 0, 0)
+        task.wait(0.05)
+        assert(headless.trailSegments(trail) == 1, "draws again")
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn voice_lookups_come_from_fixtures() {
     run(
         &[
