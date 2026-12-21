@@ -5220,6 +5220,148 @@ return function(host, env, heartbeat, signal)
 		end)
 		return hold
 	end
+	-- Dialogs. headless.dialog(player, dialog) starts a conversation as clicking the
+	-- speech bubble does, when the player's character is within ConversationDistance
+	-- of the dialog's parent part and, for SinglePlayer, no one else is in it; it
+	-- returns whether it started. headless.dialog(player, dialog, choice) says one of
+	-- the DialogChoices offered: the dialog's own at first, then those under the last
+	-- choice. That fires DialogChoiceSelected on the player's client, and a choice
+	-- with nothing under it and GoodbyeChoiceActive false ends the conversation, as
+	-- does headless.dialog(player, dialog, false), saying goodbye, and walking out of
+	-- range. InUse is true while anyone is in the conversation. Nothing is drawn.
+	do
+		local talks = {}
+		local watching
+		local function partOf(dialog)
+			local part = dialog.Parent
+			return if part and part:IsA("BasePart") then part else nil
+		end
+		local function inRange(dialog, player)
+			local part, character = partOf(dialog), player.Character
+			return part ~= nil and character ~= nil and (character:GetPivot().Position - part.Position).Magnitude <= dialog.ConversationDistance
+		end
+		local function leave(dialog, player)
+			local t = talks[dialog]
+			if not (t and t[player]) then
+				return
+			end
+			t[player] = nil
+			if next(t) == nil then
+				talks[dialog] = nil
+				if dialog.InUse then
+					dialog.InUse = false
+				end
+			end
+		end
+		local function watch()
+			watching = watching
+				or heartbeat:Connect(function()
+					for dialog, t in talks do
+						for player in t do
+							if player.Parent == nil or host.isDestroyed(dialog) or not inRange(dialog, player) then
+								leave(dialog, player)
+							end
+						end
+					end
+					if next(talks) == nil then
+						watching:Disconnect()
+						watching = nil
+					end
+				end)
+		end
+		local function offered(node)
+			local list = {}
+			for _, child in node:GetChildren() do
+				if child:IsA("DialogChoice") then
+					table.insert(list, child)
+				end
+			end
+			return list
+		end
+		method("Dialog", "GetCurrentPlayers", function(dialog)
+			-- A client's copy lists the client's copies of the players.
+			local source = host.original and host.original(dialog) or dialog
+			local world = dialog:FindFirstAncestorOfClass("DataModel")
+			local me = source ~= dialog and world and host.original(world:GetService("Players").LocalPlayer)
+			local list = {}
+			for player in talks[source] or {} do
+				local entry = if me then host.clientCopy(me, player) else player
+				if entry then
+					table.insert(list, entry)
+				end
+			end
+			return list
+		end)
+		host.property("Dialog", "DialogChoiceSelected", function(o)
+			return host.event(o, "DialogChoiceSelected")
+		end)
+		host.derive("Dialog", {
+			InUse = {
+				function(dialog)
+					local ok, v = pcall(host.rawGet, dialog, "InUse")
+					return ok and v == true
+				end,
+				function(_, v)
+					host.derivedProps.expect("InUse", "boolean", v)
+				end,
+			},
+			TriggerDistance = {
+				function(dialog)
+					return host.rawGet(dialog, "TriggerDistance")
+				end,
+				function(dialog, v)
+					host.derivedProps.expect("TriggerDistance", "number", v)
+					local n = math.clamp(v, 0, 400)
+					if n ~= v then
+						dialog.TriggerDistance = n
+						return true
+					end
+					return nil
+				end,
+			},
+		})
+		function headless.dialog(player, dialog, choice)
+			assert(typeof(player) == "Instance" and player:IsA("Player"), "Expected a Player")
+			assert(typeof(dialog) == "Instance" and dialog:IsA("Dialog"), "Expected a Dialog")
+			local t = talks[dialog]
+			if choice == nil then
+				if t and t[player] then
+					return true
+				elseif not inRange(dialog, player) then
+					return false
+				elseif t and dialog.BehaviorType == Enum.DialogBehaviorType.SinglePlayer then
+					return false
+				end
+				talks[dialog] = t or {}
+				talks[dialog][player] = { node = dialog }
+				if not dialog.InUse then
+					dialog.InUse = true
+				end
+				watch()
+				return true
+			end
+			local talk = t and t[player]
+			assert(talk, "The player is not in this dialog")
+			if choice == false then
+				leave(dialog, player)
+				return true
+			end
+			assert(typeof(choice) == "Instance" and table.find(offered(talk.node), choice), "That DialogChoice is not offered")
+			talk.node = choice
+			local copy = host.clientCopy(player, dialog)
+			local said = host.clientCopy(player, choice)
+			if copy and said then
+				local me = host.clientCopy(player, player)
+				host.onClient(player, function()
+					copy.DialogChoiceSelected:fire(me, said)
+				end)
+			end
+			if #offered(choice) == 0 and not choice.GoodbyeChoiceActive then
+				leave(dialog, player)
+			end
+			return true
+		end
+	end
 	-- Presses a prompt for a player and releases it once triggered, or with
 	-- `down`, only presses (true) or releases (false) it.
 	function headless.prompt(player, prompt, down)

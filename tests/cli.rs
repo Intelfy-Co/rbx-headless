@@ -11088,6 +11088,72 @@ fn player_scripts_register_settings_menu_modes() {
 }
 
 #[test]
+fn dialogs_follow_the_choices_a_test_makes() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 1, 200), V(0, -0.5, 0), workspace
+        local a, b = game.Players:GetPlayers()[1], game.Players:GetPlayers()[2]
+        a:LoadCharacter()
+        b:LoadCharacter()
+        task.wait(0.5)
+        local head = Instance.new("Part")
+        head.Name, head.Anchored, head.Position, head.Parent = "NPCHead", true, V(5, 3, 0), workspace
+        local dialog = Instance.new("Dialog")
+        dialog.InitialPrompt, dialog.Parent = "Hello", head
+        assert(not dialog.InUse and dialog.ConversationDistance == 25 and dialog.GoodbyeChoiceActive)
+        dialog.TriggerDistance = 500
+        assert(dialog.TriggerDistance == 400)
+        local shop = Instance.new("DialogChoice")
+        shop.Name, shop.UserDialog, shop.Parent = "Shop", "What do you sell?", dialog
+        local sword = Instance.new("DialogChoice")
+        sword.Name, sword.UserDialog, sword.GoodbyeChoiceActive, sword.Parent = "Sword", "A sword, please", false, shop
+        local quest = Instance.new("DialogChoice")
+        quest.Name, quest.Parent = "Quest", dialog
+        task.wait()
+        headless.client(a, [[
+            local dialog = workspace.NPCHead.Dialog
+            _G.said = {}
+            dialog.DialogChoiceSelected:Connect(function(player, choice)
+                table.insert(_G.said, player.Name .. ":" .. choice.Name)
+            end)
+        ]])
+        -- One player talks at a time to a SinglePlayer dialog.
+        assert(headless.dialog(a, dialog))
+        assert(dialog.InUse and dialog:GetCurrentPlayers()[1] == a and #dialog:GetCurrentPlayers() == 1)
+        assert(not headless.dialog(b, dialog), "a SinglePlayer dialog is busy")
+        local ok, err = pcall(headless.dialog, a, dialog, sword)
+        assert(not ok and err:find("not offered"), err)
+        assert(headless.dialog(a, dialog, shop))
+        assert(dialog.InUse, "a choice with choices under it goes on")
+        assert(headless.dialog(a, dialog, sword))
+        assert(not dialog.InUse and #dialog:GetCurrentPlayers() == 0, "a last choice without goodbye ends it")
+        assert(headless.client(a, "return table.concat(_G.said, ',')") == "Player1:Shop,Player1:Sword")
+        -- MultiplePlayers dialogs take everyone; goodbye and walking away end a talk.
+        dialog.BehaviorType = Enum.DialogBehaviorType.MultiplePlayers
+        assert(headless.dialog(a, dialog) and headless.dialog(b, dialog) and #dialog:GetCurrentPlayers() == 2)
+        task.wait()
+        assert(headless.client(b, "return #workspace.NPCHead.Dialog:GetCurrentPlayers() == 2 and workspace.NPCHead.Dialog.InUse"))
+        headless.dialog(b, dialog, quest)
+        headless.dialog(b, dialog, false)
+        assert(dialog:GetCurrentPlayers()[1] == a and dialog.InUse)
+        a.Character:PivotTo(CFrame.new(60, 3, 0))
+        task.wait(0.1)
+        assert(not dialog.InUse and #dialog:GetCurrentPlayers() == 0)
+        assert(not headless.dialog(a, dialog), "out of ConversationDistance")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mouse_input_reaches_gui_buttons_under_the_mouse() {
     run(
         &[
