@@ -14406,6 +14406,125 @@ fn sound_playback_regions_bound_playback_and_loops() {
     );
 }
 #[test]
+fn text_to_speech_and_recorders_run_on_the_virtual_clock() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        -- Speech loads with a length from the fixture and plays on the virtual clock.
+        headless.speech = { ["Hello there"] = 2 }
+        local tts = Instance.new("AudioTextToSpeech")
+        tts.Text, tts.VoiceId = "Hello there", "1"
+        tts.Parent = workspace
+        assert(tts.IsLoaded == false and tts.TimeLength == 0 and tts.IsPlaying == false)
+        local loads = 0
+        tts:GetPropertyChangedSignal("IsLoaded"):Connect(function() loads += 1 end)
+        assert(tts:LoadAsync() == Enum.AssetFetchStatus.Success and tts.IsLoaded and tts.TimeLength == 2 and loads == 1)
+        local ended = 0
+        tts.Ended:Connect(function() ended += 1 end)
+        tts:Play()
+        assert(tts.IsPlaying)
+        task.wait(1)
+        assert(math.abs(tts.TimePosition - 1) < 0.05)
+        tts:Pause()
+        task.wait(0.5)
+        assert(not tts.IsPlaying and math.abs(tts.TimePosition - 1) < 0.05, "paused")
+        tts.PlaybackSpeed = 2
+        tts:Play()
+        task.wait(0.6)
+        assert(ended == 1 and not tts.IsPlaying and tts.TimePosition == 2, tts.TimePosition)
+        -- Looping wraps and fires Looped.
+        local loops = 0
+        tts.Looped:Connect(function() loops += 1 end)
+        tts.Looping, tts.PlaybackSpeed = true, 1
+        tts:Play()
+        task.wait(2.5)
+        assert(loops == 1 and tts.IsPlaying and ended == 1)
+        tts:Unload()
+        assert(not tts.IsLoaded and tts.TimeLength == 0 and not tts.IsPlaying)
+        -- Too long, empty, or refused by the fixture: Failure.
+        local long = Instance.new("AudioTextToSpeech")
+        long.Text = string.rep("a", 301)
+        assert(long:LoadAsync() == Enum.AssetFetchStatus.Failure)
+        assert(Instance.new("AudioTextToSpeech"):LoadAsync() == Enum.AssetFetchStatus.Failure)
+        headless.speech = function(text) return if text == "no" then false else #text end
+        local no = Instance.new("AudioTextToSpeech")
+        no.Text = "no"
+        assert(no:LoadAsync() == Enum.AssetFetchStatus.Failure)
+        -- Play loads by itself; waveforms come from the fixture.
+        local auto = Instance.new("AudioTextToSpeech")
+        auto.Text = "abc"
+        auto:Play()
+        task.wait(0.1)
+        assert(auto.IsLoaded and auto.TimeLength == 3 and auto.TimePosition > 0)
+        headless.waveforms = { abc = function(t) return t / 3 end }
+        local wave = auto:GetWaveformAsync(NumberRange.new(0, 3), 3)
+        assert(#wave == 3 and wave[1] == 0 and math.abs(wave[2] - 1 / 3) < 1e-6)
+        -- Clients may send 4 requests a second.
+        local results = headless.client(p, [[
+            local out = {}
+            for i = 1, 5 do
+                local t = Instance.new("AudioTextToSpeech")
+                t.Text = "hi " .. i
+                table.insert(out, t:LoadAsync().Name)
+            end
+            return table.concat(out, ",")
+        ]])
+        assert(results == "Success,Success,Success,Success,Failure", results)
+        assert(not pcall(auto.GetWaveformAsync, auto, 1, 2))
+        -- A recorder records until Stop or 60 seconds.
+        local recorder = Instance.new("AudioRecorder")
+        recorder.Parent = workspace
+        local mic = Instance.new("AudioDeviceInput")
+        mic.Parent = workspace
+        local fx = Instance.new("AudioReverb")
+        fx.Parent = workspace
+        local function wire(a, b)
+            local w = Instance.new("Wire")
+            w.SourceInstance, w.TargetInstance = a, b
+            w.Parent = workspace
+        end
+        wire(mic, fx)
+        wire(fx, recorder)
+        local unrecordable = recorder:GetUnrecordableInstancesAsync()
+        assert(#unrecordable == 1 and unrecordable[1] == mic)
+        assert(recorder:CanRecordAsync() and recorder.TimeLength == 0)
+        recorder:RecordAsync()
+        assert(recorder.IsRecording)
+        task.wait(2)
+        recorder:Stop()
+        assert(not recorder.IsRecording and math.abs(recorder.TimeLength - 2) < 0.1, recorder.TimeLength)
+        -- Its content plays in an AudioPlayer for the recorded length.
+        local content = recorder:GetTemporaryContent()
+        assert(content.Uri:match("^rbxtemp://"))
+        local player = Instance.new("AudioPlayer")
+        player.Asset = content.Uri
+        player.Parent = workspace
+        task.wait()
+        assert(player.IsReady and math.abs(player.TimeLength - 2) < 0.1, player.TimeLength)
+        recorder:RecordAsync()
+        task.wait(61)
+        assert(not recorder.IsRecording and recorder.TimeLength == 60 and not recorder:CanRecordAsync())
+        assert(not pcall(recorder.RecordAsync, recorder), "at the limit")
+        recorder:Clear()
+        assert(recorder.TimeLength == 0 and recorder:CanRecordAsync())
+        recorder:RecordAsync()
+        task.wait(1)
+        recorder.Layout = Enum.AudioChannelLayout.Mono
+        task.wait()
+        assert(not recorder.IsRecording and recorder.TimeLength == 0, "a layout change clears it")
+        "#,
+            "--timeout",
+            "60",
+        ],
+        0,
+    );
+}
+#[test]
 fn audio_players_load_and_play_on_the_mixer_clock() {
     run(
         &[

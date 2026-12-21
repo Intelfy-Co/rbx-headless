@@ -572,4 +572,306 @@ return function(host, env, heartbeat)
 	method("AudioDeviceInput", "GetUserIdAccessList", function(o)
 		return table.clone(access[o] or {})
 	end)
+
+	-- Text to speech. LoadAsync yields a frame and generates speech for Text (at most
+	-- 300 characters) unless a throttle stops it: 4 requests a second per client, and
+	-- 1 + 6 a minute for each player per experience. Its length in seconds comes
+	-- from headless.speech, a table of lengths by text or a function of the text,
+	-- VoiceId and Speed returning a length, or false to fail; without one it is an
+	-- estimate of 15 characters a second, divided by Speed, since Roblox's voices are
+	-- not simulated. Play starts loading when needed and plays from TimePosition at
+	-- PlaybackSpeed; at the end it wraps and fires Looped while Looping, or pauses
+	-- and fires Ended. Waveforms come from headless.waveforms[text], as an
+	-- AudioPlayer's do. No audio is produced.
+	;(function()
+		local speech, ticking, recent, perClient = {}, nil, {}, {}
+		local function stateOf(t)
+			speech[t] = speech[t] or { loaded = false, playing = false, length = 0 }
+			return speech[t]
+		end
+		local function signal(t, key)
+			event(t, key):fire()
+			event(t, "Changed"):fire(key)
+		end
+		local function lengthFor(t)
+			local text = t.Text
+			local fixture = headless.speech
+			if type(fixture) == "function" then
+				return fixture(text, t.VoiceId, t.Speed)
+			elseif type(fixture) == "table" and fixture[text] ~= nil then
+				return fixture[text]
+			end
+			return #text / 15 / math.clamp(t.Speed, 0.5, 2)
+		end
+		local function throttled(t)
+			local now = host.clock()
+			while recent[1] and recent[1] <= now - 60 do
+				table.remove(recent, 1)
+			end
+			local dm = t:FindFirstAncestorOfClass("DataModel") or env.game
+			local playersService = dm:FindFirstChildOfClass("Players")
+			local me = playersService and playersService.LocalPlayer
+			local count = #env.game:GetService("Players"):GetPlayers()
+			if #recent >= 1 + 6 * count then
+				return true
+			end
+			if me then
+				local list = perClient[me.UserId] or {}
+				while list[1] and list[1] <= now - 1 do
+					table.remove(list, 1)
+				end
+				perClient[me.UserId] = list
+				if #list >= 4 then
+					return true
+				end
+				table.insert(list, now)
+			end
+			table.insert(recent, now)
+			return false
+		end
+		local function load(t)
+			local s = stateOf(t)
+			if #t.Text == 0 or #t.Text > 300 or throttled(t) then
+				return Enum.AssetFetchStatus.Failure
+			end
+			local length = lengthFor(t)
+			if type(length) ~= "number" or length < 0 then
+				host.limit("speechFailed")
+				return Enum.AssetFetchStatus.Failure
+			end
+			local was = s.loaded
+			s.loaded, s.length = true, length
+			if not was then
+				signal(t, "IsLoaded")
+			end
+			signal(t, "TimeLength")
+			return Enum.AssetFetchStatus.Success
+		end
+		local function setPlaying(t, on)
+			local s = stateOf(t)
+			if s.playing ~= on then
+				s.playing = on
+				signal(t, "IsPlaying")
+			end
+		end
+		local function tick(dt)
+			local busy = false
+			for t, s in speech do
+				if host.isDestroyed(t) then
+					speech[t] = nil
+					continue
+				end
+				if not (s.playing and s.loaded) then
+					busy = busy or s.loading == true
+					continue
+				end
+				busy = true
+				local at = t.TimePosition + dt * t.PlaybackSpeed
+				if at >= s.length and t.Looping and s.length > 0 then
+					t.TimePosition = at % s.length
+					event(t, "Looped"):fire()
+				elseif at >= s.length then
+					t.TimePosition = s.length
+					setPlaying(t, false)
+					event(t, "Ended"):fire()
+				else
+					t.TimePosition = at
+				end
+			end
+			if not busy and ticking then
+				ticking:Disconnect()
+				ticking = nil
+			end
+		end
+		local function run()
+			ticking = ticking or heartbeat:Connect(tick)
+		end
+		method("AudioTextToSpeech", "LoadAsync", function(t)
+			local s = stateOf(t)
+			s.loading = true
+			env.task.wait()
+			s.loading = nil
+			return load(t)
+		end)
+		method("AudioTextToSpeech", "Play", function(t)
+			local s = stateOf(t)
+			if s.loaded and t.TimePosition >= s.length then
+				t.TimePosition = 0
+			end
+			setPlaying(t, true)
+			if not s.loaded and not s.loading then
+				s.loading = true
+				env.task.defer(function()
+					s.loading = nil
+					load(t)
+				end)
+			end
+			run()
+		end)
+		method("AudioTextToSpeech", "Pause", function(t)
+			setPlaying(t, false)
+		end)
+		method("AudioTextToSpeech", "Unload", function(t)
+			local s = stateOf(t)
+			setPlaying(t, false)
+			if s.loaded then
+				s.loaded, s.length = false, 0
+				signal(t, "IsLoaded")
+				signal(t, "TimeLength")
+			end
+		end)
+		method("AudioTextToSpeech", "GetWaveformAsync", function(t, range, samples)
+			if typeof(range) ~= "NumberRange" then
+				error(`invalid argument #1 to 'GetWaveformAsync' (NumberRange expected, got {typeof(range)})`, 2)
+			elseif type(samples) ~= "number" then
+				error(`invalid argument #2 to 'GetWaveformAsync' (number expected, got {typeof(samples)})`, 2)
+			end
+			env.task.wait()
+			local wave = (headless.waveforms or {})[t.Text]
+			local out = {}
+			if type(wave) ~= "function" or not stateOf(t).loaded then
+				return out
+			end
+			local n = math.max(0, math.floor(samples))
+			for i = 0, n - 1 do
+				table.insert(out, math.clamp(wave(range.Min + (range.Max - range.Min) * i / math.max(n, 1)), -1, 1))
+			end
+			return out
+		end)
+		for _, name in { "Ended", "Looped" } do
+			host.property("AudioTextToSpeech", name, function(t)
+				return event(t, name)
+			end)
+		end
+		host.derive("AudioTextToSpeech", {
+			IsLoaded = {
+				function(t)
+					return stateOf(t).loaded
+				end,
+			},
+			IsPlaying = {
+				function(t)
+					return stateOf(t).playing
+				end,
+			},
+			TimeLength = {
+				function(t)
+					return stateOf(t).length
+				end,
+			},
+		})
+
+		-- Recording. RecordAsync yields a frame and records until Stop or the 60-second
+		-- limit, TimeLength growing on the virtual clock; it errors when CanRecordAsync
+		-- is false, at the limit. Clear empties the recording and a Layout change also
+		-- stops it. GetTemporaryContent returns an rbxtemp:// Content that an
+		-- AudioPlayer plays for the recorded length. Nothing is heard, so what was
+		-- recorded is only its length. AudioDeviceInputs upstream of the Input pin are
+		-- unrecordable.
+		local recorders, recording, contents = {}, nil, 0
+		local LIMIT = 60
+		local function rec(r)
+			recorders[r] = recorders[r] or { length = 0, at = nil, layout = r.Layout }
+			return recorders[r]
+		end
+		local function lengthOf(s)
+			return if s.at then math.min(LIMIT, s.length + host.clock() - s.at) else s.length
+		end
+		local function stop(r)
+			local s = rec(r)
+			if s.at then
+				s.length, s.at = lengthOf(s), nil
+				host.rawSet(r, "IsRecording", false)
+				host.propertyChanged(r, "IsRecording")
+			end
+		end
+		local function step()
+			local any = false
+			for r, s in recorders do
+				if host.isDestroyed(r) then
+					recorders[r] = nil
+				elseif s.at then
+					any = true
+					if s.layout ~= r.Layout then
+						stop(r)
+						s.length, s.layout = 0, r.Layout
+						host.propertyChanged(r, "TimeLength")
+					elseif lengthOf(s) >= LIMIT then
+						stop(r)
+					end
+				elseif s.layout ~= r.Layout then
+					s.length, s.layout = 0, r.Layout
+				end
+			end
+			if not any and recording then
+				recording:Disconnect()
+				recording = nil
+			end
+		end
+		method("AudioRecorder", "CanRecordAsync", function(r)
+			env.task.wait()
+			return lengthOf(rec(r)) < LIMIT
+		end)
+		method("AudioRecorder", "RecordAsync", function(r)
+			env.task.wait()
+			local s = rec(r)
+			if s.layout ~= r.Layout then
+				s.length, s.layout = 0, r.Layout
+			end
+			if lengthOf(s) >= LIMIT then
+				error("AudioRecorder cannot record: the recording has reached the 60 second limit", 2)
+			end
+			if not s.at then
+				s.at = host.clock()
+				host.rawSet(r, "IsRecording", true)
+				host.propertyChanged(r, "IsRecording")
+				recording = recording or heartbeat:Connect(step)
+			end
+		end)
+		method("AudioRecorder", "Stop", function(r)
+			stop(r)
+		end)
+		method("AudioRecorder", "Clear", function(r)
+			local s = rec(r)
+			s.length = 0
+			if s.at then
+				s.at = host.clock()
+			end
+			host.propertyChanged(r, "TimeLength")
+		end)
+		method("AudioRecorder", "GetTemporaryContent", function(r)
+			contents += 1
+			local uri = `rbxtemp://recording{contents}`
+			headless.soundLengths = headless.soundLengths or {}
+			headless.soundLengths[uri] = lengthOf(rec(r))
+			return env.Content.fromUri(uri)
+		end)
+		method("AudioRecorder", "GetUnrecordableInstancesAsync", function(r)
+			env.task.wait()
+			local out, seen, queue = {}, { [r] = true }, { r }
+			while #queue > 0 do
+				local node = table.remove(queue, 1)
+				for _, pin in node:GetInputPins() do
+					for _, w in node:GetConnectedWires(pin) do
+						local src = w.SourceInstance
+						if src and not seen[src] then
+							seen[src] = true
+							if src:IsA("AudioDeviceInput") then
+								table.insert(out, src)
+							end
+							table.insert(queue, src)
+						end
+					end
+				end
+			end
+			return out
+		end)
+		host.derive("AudioRecorder", {
+			TimeLength = {
+				function(r)
+					return lengthOf(rec(r))
+				end,
+			},
+		})
+	end)()
 end
