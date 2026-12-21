@@ -11254,6 +11254,138 @@ fn drag_detectors_move_parts_from_mouse_and_touch_drags() {
 }
 
 #[test]
+fn ui_drag_detectors_move_gui_objects() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        -- Tests outside Play give players no PlayerGui.
+        Instance.new("PlayerGui").Parent = p
+        task.wait()
+        local MB1 = Enum.UserInputType.MouseButton1
+        local function client(code, ...) return headless.client(p, code, ...) end
+        local function drag(from, to)
+            headless.moveMouse(p, from)
+            headless.key(p, MB1, true)
+            headless.moveMouse(p, to)
+            headless.key(p, MB1, false)
+        end
+        client([[
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local panel = Instance.new("Frame")
+            panel.Name, panel.Size, panel.Position, panel.Parent = "Panel", UDim2.fromOffset(400, 200), UDim2.fromOffset(0, 0), gui
+            local knob = Instance.new("Frame")
+            knob.Name, knob.Size, knob.Position, knob.Parent = "Knob", UDim2.fromOffset(100, 100), UDim2.fromOffset(100, 50), panel
+            local d = Instance.new("UIDragDetector")
+            d.Parent = knob
+            _G.knob, _G.d, _G.panel, _G.log = knob, d, panel, {}
+            d.DragStart:Connect(function(at) table.insert(_G.log, "start " .. tostring(at)) end)
+            d.DragContinue:Connect(function(at) table.insert(_G.log, "continue " .. tostring(at)) end)
+            d.DragEnd:Connect(function(at) table.insert(_G.log, "end " .. tostring(at)) end)
+            -- Defaults, clamps and the reference element follow Studio.
+            assert(d.DragStyle == Enum.UIDragDetectorDragStyle.TranslatePlane and d.ResponseStyle == Enum.UIDragDetectorResponseStyle.Offset)
+            assert(d.DragAxis == Vector2.new(1, 0) and d.SelectionModeDragSpeed == UDim2.fromOffset(300, 300))
+            d.SelectionModeRotateSpeed, d.DragAxis = -5, Vector2.new(3, 4)
+            assert(d.SelectionModeRotateSpeed == 0 and (d.DragAxis - Vector2.new(0.6, 0.8)).Magnitude < 1e-6)
+            d.DragAxis = Vector2.new(1, 0)
+            assert(d:GetReferencePosition() == panel.Position and d:GetReferenceRotation() == 0)
+            local ok, err = pcall(function() d:AddConstraintFunction(1, 2) end)
+            assert(not ok and err:find("Unable to cast double to Function"), err)
+            -- Writing DragUDim2 or DragRotation outside a drag moves by the value.
+            d.DragUDim2 = UDim2.fromOffset(10, 0)
+            d.DragRotation = 30
+            assert(knob.Position == UDim2.fromOffset(110, 50) and knob.Rotation == 30)
+            knob.Position, knob.Rotation = UDim2.fromOffset(100, 50), 0
+        ]])
+        local function state()
+            return client("return _G.knob.Position, _G.knob.Rotation, _G.d.DragUDim2, _G.d.DragRotation")
+        end
+
+        -- A plane drag moves the object by the input's travel, firing the events.
+        drag(Vector2.new(150, 100), Vector2.new(180, 120))
+        local pos, _, du = state()
+        assert(pos == UDim2.fromOffset(130, 70) and du == UDim2.fromOffset(30, 20), tostring(pos))
+        assert(client("return table.concat(_G.log, ';')") == "start 150, 100;continue 180, 120;end 180, 120", client("return table.concat(_G.log, ';')"))
+
+        -- Scale moves by fractions of the parent; TranslateLine keeps to DragAxis.
+        client([[ _G.knob.Position = UDim2.fromOffset(100, 50) _G.d.ResponseStyle = Enum.UIDragDetectorResponseStyle.Scale ]])
+        drag(Vector2.new(150, 100), Vector2.new(190, 120))
+        pos, _, du = state()
+        assert(pos == UDim2.new(0.1, 100, 0.1, 50) and du == UDim2.fromScale(0.1, 0.1), tostring(pos))
+        client([[ _G.knob.Position = UDim2.fromOffset(100, 50) _G.d.ResponseStyle = Enum.UIDragDetectorResponseStyle.Offset
+            _G.d.DragStyle = Enum.UIDragDetectorDragStyle.TranslateLine ]])
+        drag(Vector2.new(150, 100), Vector2.new(190, 130))
+        pos = state()
+        assert(pos == UDim2.fromOffset(140, 50), tostring(pos))
+
+        -- Rotate turns about the object's center, clockwise positive, within the limits.
+        client([[ _G.knob.Position = UDim2.fromOffset(100, 50) _G.d.DragStyle = Enum.UIDragDetectorDragStyle.Rotate ]])
+        drag(Vector2.new(190, 100), Vector2.new(150, 140))
+        local _, rot, _, dr = state()
+        assert(math.abs(rot - 90) < 1e-3 and math.abs(dr - 90) < 1e-3, rot)
+        client([[ _G.knob.Rotation = 0 _G.d.MinDragAngle, _G.d.MaxDragAngle = 0, 45 ]])
+        drag(Vector2.new(190, 100), Vector2.new(150, 140))
+        _, rot = state()
+        assert(math.abs(rot - 45) < 1e-3, rot)
+
+        -- Translation limits, constraint functions and BoundingUI.
+        client([[ local d = _G.d
+            _G.knob.Rotation = 0
+            d.DragStyle = Enum.UIDragDetectorDragStyle.TranslatePlane
+            d.MaxDragTranslation = UDim2.fromOffset(50, 0)
+            _G.snap = d:AddConstraintFunction(1, function(position, rotation)
+                return UDim2.fromOffset(math.round(position.X.Offset / 25) * 25, position.Y.Offset), rotation
+            end) ]])
+        drag(Vector2.new(150, 100), Vector2.new(240, 130))
+        pos = state()
+        assert(pos == UDim2.fromOffset(150, 80), tostring(pos))
+        client([[ _G.snap:Disconnect() _G.knob.Position = UDim2.fromOffset(100, 50)
+            _G.d.MaxDragTranslation = UDim2.new()
+            _G.d.BoundingUI = _G.panel ]])
+        drag(Vector2.new(150, 100), Vector2.new(500, 400))
+        pos = state()
+        assert(pos == UDim2.fromOffset(300, 100), tostring(pos))
+
+        -- A scripted style places the object; custom styles move only DragUDim2.
+        client([[ local d = _G.d
+            d.BoundingUI = nil
+            _G.knob.Position = UDim2.fromOffset(100, 50)
+            d.DragStyle = Enum.UIDragDetectorDragStyle.Scriptable
+            d:SetDragStyleFunction(function(at) return UDim2.fromOffset(at.X, 0), 0 end) ]])
+        drag(Vector2.new(150, 100), Vector2.new(170, 120))
+        pos = state()
+        assert(pos == UDim2.fromOffset(170, 0), tostring(pos))
+        client([[ _G.knob.Position = UDim2.fromOffset(100, 50)
+            _G.d.DragStyle = Enum.UIDragDetectorDragStyle.TranslatePlane
+            _G.d.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset ]])
+        drag(Vector2.new(150, 100), Vector2.new(160, 100))
+        pos, _, du = state()
+        assert(pos == UDim2.fromOffset(100, 50) and du == UDim2.fromOffset(10, 0), tostring(du))
+
+        -- An Active object above the knob takes the input; a disabled detector ignores it.
+        client([[ _G.d.ResponseStyle = Enum.UIDragDetectorResponseStyle.Offset
+            local cover = Instance.new("Frame")
+            cover.Active, cover.Size, cover.ZIndex, cover.Parent = true, UDim2.fromOffset(400, 200), 5, _G.panel.Parent
+            _G.cover = cover ]])
+        drag(Vector2.new(150, 100), Vector2.new(170, 100))
+        pos = state()
+        assert(pos == UDim2.fromOffset(100, 50), tostring(pos))
+        client([[ _G.cover:Destroy() _G.d.Enabled = false ]])
+        drag(Vector2.new(150, 100), Vector2.new(170, 100))
+        pos = state()
+        assert(pos == UDim2.fromOffset(100, 50), tostring(pos))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn player_mouse_reads_the_camera_ray_and_fires_its_events() {
     run(
         &[

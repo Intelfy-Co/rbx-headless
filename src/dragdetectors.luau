@@ -553,6 +553,361 @@ return function(host, env, heartbeat, signal)
 		return nil
 	end
 
+
+	-- UI drag detectors, on clients. A left mouse button or touch over a GuiObject
+	-- holding an enabled UIDragDetector, with no object above it in the estimated
+	-- layout that sinks the input, drags that object. Motion is kept as a translation
+	-- in pixels in the parent's space and a rotation in degrees, which DragUDim2 and
+	-- DragRotation report in the response style's units.
+	for _, name in { "DragStart", "DragContinue", "DragEnd" } do
+		host.property("UIDragDetector", name, function(o)
+			return host.event(o, name)
+		end)
+	end
+	local UISTYLE, UIRESPONSE = Enum.UIDragDetectorDragStyle, Enum.UIDragDetectorResponseStyle
+	local SPACE, RELATIVITY = Enum.UIDragDetectorDragSpace, Enum.UIDragDetectorDragRelativity
+	local function guiParent(o)
+		local parent = o and o.Parent
+		return if parent and parent:IsA("GuiObject") then parent else nil
+	end
+	local function draggedGui(d)
+		local parent = d.Parent
+		return if parent and parent:IsA("GuiObject") then parent else nil
+	end
+	local function scaled(response)
+		return response == UIRESPONSE.Scale or response == UIRESPONSE.CustomScale
+	end
+	local function moves(response)
+		return response == UIRESPONSE.Offset or response == UIRESPONSE.Scale
+	end
+	method("UIDragDetector", "GetReferencePosition", function(d)
+		local r = d.ReferenceUIInstance
+		local object = draggedGui(d)
+		local at = r or guiParent(object) or object
+		return if at then at.Position else UDim2.new()
+	end)
+	method("UIDragDetector", "GetReferenceRotation", function(d)
+		local r = d.ReferenceUIInstance
+		local object = draggedGui(d)
+		local at = r or guiParent(object) or object
+		return if at then at.Rotation else 0
+	end)
+	method("UIDragDetector", "AddConstraintFunction", function(d, priority, fn)
+		if type(priority) ~= "number" then
+			error(`Unable to cast {shown(priority)} to int`, 2)
+		elseif type(fn) ~= "function" then
+			error(`Unable to cast {shown(fn)} to Function`, 2)
+		end
+		local s = info(d)
+		s.added += 1
+		local connection = signal():Connect(fn)
+		table.insert(s.constraints, { priority = math.modf(priority), order = s.added, connection = connection, fn = fn })
+		return connection
+	end)
+	method("UIDragDetector", "SetDragStyleFunction", function(d, fn)
+		if fn ~= nil and type(fn) ~= "function" then
+			error(`Unable to cast {shown(fn)} to Function`, 2)
+		end
+		info(d).style = fn
+	end)
+	-- Writing DragUDim2 or DragRotation while no drag lasts moves the object by the
+	-- value written, in the response style's units, as in Studio; custom styles move
+	-- nothing. DragAxis is kept as a unit vector and the selection speeds at least 0.
+	derive("UIDragDetector", {
+		DragUDim2 = {
+			function(d)
+				return raw(d, "DragUDim2")
+			end,
+			function(d, v)
+				if typeof(v) ~= "UDim2" then
+					error(`Unable to assign property DragUDim2. UDim2 expected, got {typeof(v)}`, 0)
+				end
+				local object = draggedGui(d)
+				local response = d.ResponseStyle
+				if object and not (state[d] and state[d].drag) and moves(response) then
+					local add = if scaled(response)
+						then UDim2.fromScale(v.X.Scale, v.Y.Scale)
+						else UDim2.fromOffset(v.X.Offset, v.Y.Offset)
+					object.Position += add
+				end
+				return nil
+			end,
+		},
+		DragRotation = {
+			function(d)
+				return raw(d, "DragRotation")
+			end,
+			function(d, v)
+				if type(v) ~= "number" then
+					error(`Unable to assign property DragRotation. number expected, got {typeof(v)}`, 0)
+				end
+				local object = draggedGui(d)
+				if object and not (state[d] and state[d].drag) and moves(d.ResponseStyle) then
+					object.Rotation += v
+				end
+				return nil
+			end,
+		},
+		DragAxis = {
+			function(d)
+				return raw(d, "DragAxis")
+			end,
+			function(d, v)
+				if typeof(v) ~= "Vector2" then
+					error(`Unable to assign property DragAxis. Vector2 expected, got {typeof(v)}`, 0)
+				end
+				if v.Magnitude > 1e-9 and math.abs(v.Magnitude - 1) > 1e-6 then
+					d.DragAxis = v.Unit
+					return true
+				end
+				return nil
+			end,
+		},
+		SelectionModeRotateSpeed = number("SelectionModeRotateSpeed", 0, math.huge),
+		SelectionModeDragSpeed = {
+			function(d)
+				return raw(d, "SelectionModeDragSpeed")
+			end,
+			function(d, v)
+				if typeof(v) ~= "UDim2" then
+					error(`Unable to assign property SelectionModeDragSpeed. UDim2 expected, got {typeof(v)}`, 0)
+				end
+				local m = math.max
+				local clamped = UDim2.new(m(v.X.Scale, 0), m(v.X.Offset, 0), m(v.Y.Scale, 0), m(v.Y.Offset, 0))
+				if clamped ~= v then
+					d.SelectionModeDragSpeed = clamped
+					return true
+				end
+				return nil
+			end,
+		},
+	})
+
+	local function rotate(v, degrees)
+		local r = math.rad(degrees)
+		local c, sn = math.cos(r), math.sin(r)
+		return Vector2.new(v.X * c - v.Y * sn, v.X * sn + v.Y * c)
+	end
+	local function center(o)
+		return o.AbsolutePosition + o.AbsoluteSize / 2
+	end
+	-- The size scale values are fractions of: the dragged object's parent GUI.
+	local function basis(object)
+		local parent = object.Parent
+		local size = if parent and parent:IsA("GuiBase2d") then parent.AbsoluteSize else Vector2.zero
+		return Vector2.new(if size.X ~= 0 then size.X else 1, if size.Y ~= 0 then size.Y else 1)
+	end
+	local function toUDim(drag, t)
+		if scaled(drag.detector.ResponseStyle) then
+			local b = basis(drag.object)
+			return UDim2.fromScale(t.X / b.X, t.Y / b.Y)
+		end
+		return UDim2.fromOffset(t.X, t.Y)
+	end
+	local function fromUDim(drag, u)
+		local b = basis(drag.object)
+		return Vector2.new(u.X.Scale * b.X + u.X.Offset, u.Y.Scale * b.Y + u.Y.Offset)
+	end
+	-- A translation and rotation in a drag space, as an absolute target or a change
+	-- since the drag started, and back.
+	local function spaceRotation(drag, space)
+		if space == SPACE.LayerCollector then
+			return 0
+		elseif space == SPACE.Reference and drag.detector.ReferenceUIInstance then
+			return drag.detector.ReferenceUIInstance.AbsoluteRotation
+		end
+		return drag.parentRotation
+	end
+	local function toForm(drag, t, r, space, relativity)
+		local screen = rotate(t, drag.parentRotation)
+		local local_ = rotate(screen, -spaceRotation(drag, space))
+		if relativity == RELATIVITY.Relative then
+			return toUDim(drag, local_), r
+		end
+		if space == SPACE.Parent or (space == SPACE.Reference and not drag.detector.ReferenceUIInstance) then
+			return drag.position + toUDim(drag, t), drag.rotation + r
+		end
+		local origin = if space == SPACE.Reference then center(drag.detector.ReferenceUIInstance) else Vector2.zero
+		local at = rotate(drag.anchor + screen - origin, -spaceRotation(drag, space))
+		return toUDim(drag, at), drag.absoluteRotation + r - spaceRotation(drag, space)
+	end
+	local function fromForm(drag, u, r, space, relativity)
+		local v = fromUDim(drag, u)
+		r = if type(r) == "number" then r else nil
+		if relativity == RELATIVITY.Relative then
+			local screen = rotate(v, spaceRotation(drag, space))
+			return rotate(screen, -drag.parentRotation), r or 0
+		end
+		if space == SPACE.Parent or (space == SPACE.Reference and not drag.detector.ReferenceUIInstance) then
+			return v - fromUDim(drag, drag.position), if r then r - drag.rotation else 0
+		end
+		local origin = if space == SPACE.Reference then center(drag.detector.ReferenceUIInstance) else Vector2.zero
+		local screen = rotate(v, spaceRotation(drag, space)) + origin - drag.anchor
+		return rotate(screen, -drag.parentRotation), if r then r + spaceRotation(drag, space) - drag.absoluteRotation else 0
+	end
+	-- Proposed motion for an input position: a translation in the parent's space and a
+	-- rotation, or nil to stay put.
+	local function uiPropose(drag, at)
+		local d = drag.detector
+		local style = d.DragStyle
+		local delta = at - drag.start
+		local reference = d.ReferenceUIInstance
+		if style == UISTYLE.Scriptable then
+			local fn = info(d).style
+			if not fn then
+				return nil
+			end
+			local u, r, relativity, space = fn(at)
+			if typeof(u) ~= "UDim2" then
+				return nil
+			end
+			return fromForm(drag, u, r, space or d.DragSpace, relativity or d.DragRelativity)
+		elseif style == UISTYLE.Rotate then
+			local c = center(reference or drag.object)
+			local a, b = drag.start - c, at - c
+			if a.Magnitude < 1e-9 or b.Magnitude < 1e-9 then
+				return nil
+			end
+			return Vector2.zero, math.deg(math.atan2(a.X * b.Y - a.Y * b.X, a:Dot(b)))
+		end
+		local t = rotate(delta, -drag.parentRotation)
+		if style == UISTYLE.TranslateLine then
+			local spin = if reference then reference.AbsoluteRotation else drag.absoluteRotation
+			local axis = rotate(rotate(d.DragAxis.Unit, spin), -drag.parentRotation)
+			t = axis * t:Dot(axis)
+		end
+		return t, 0
+	end
+	-- Limits clamp each part of DragUDim2 whose maximum is above its minimum, and the
+	-- rotation when MaxDragAngle is above MinDragAngle; constraint functions then run
+	-- from the highest priority down; BoundingUI keeps the object, or the grabbed
+	-- point, inside its absolute bounds.
+	local function uiConstrain(drag, t, r)
+		local d = drag.detector
+		local u = toUDim(drag, t)
+		local lo, hi = d.MinDragTranslation, d.MaxDragTranslation
+		local function clamp(v, a, b)
+			return if b > a then math.clamp(v, a, b) else v
+		end
+		u = UDim2.new(
+			clamp(u.X.Scale, lo.X.Scale, hi.X.Scale),
+			clamp(u.X.Offset, lo.X.Offset, hi.X.Offset),
+			clamp(u.Y.Scale, lo.Y.Scale, hi.Y.Scale),
+			clamp(u.Y.Offset, lo.Y.Offset, hi.Y.Offset)
+		)
+		t = fromUDim(drag, u)
+		r = clamp(r, d.MinDragAngle, d.MaxDragAngle)
+		local list = {}
+		for _, c in info(d).constraints do
+			if c.connection.Connected then
+				table.insert(list, c)
+			end
+		end
+		table.sort(list, function(a, b)
+			return if a.priority ~= b.priority then a.priority > b.priority else a.order < b.order
+		end)
+		for _, c in list do
+			local space, relativity = d.DragSpace, d.DragRelativity
+			local fu, fr = toForm(drag, t, r, space, relativity)
+			local ou, orot, rel, sp = c.fn(fu, fr)
+			if typeof(ou) == "UDim2" then
+				t, r = fromForm(drag, ou, orot, sp or space, rel or relativity)
+			end
+		end
+		local bounds = d.BoundingUI
+		if bounds then
+			local screen = rotate(t, drag.parentRotation)
+			local lo2, hi2 = bounds.AbsolutePosition, bounds.AbsolutePosition + bounds.AbsoluteSize
+			local behavior = d.BoundingBehavior
+			if behavior == Enum.UIDragDetectorBoundingBehavior.Automatic then
+				behavior = if drag.inside then Enum.UIDragDetectorBoundingBehavior.EntireObject else Enum.UIDragDetectorBoundingBehavior.HitPoint
+			end
+			local a, b
+			if behavior == Enum.UIDragDetectorBoundingBehavior.EntireObject then
+				a, b = drag.topLeft, drag.topLeft + drag.size
+			else
+				a, b = drag.start, drag.start
+			end
+			local x = math.clamp(screen.X, lo2.X - a.X, math.max(lo2.X - a.X, hi2.X - b.X))
+			local y = math.clamp(screen.Y, lo2.Y - a.Y, math.max(lo2.Y - a.Y, hi2.Y - b.Y))
+			t = rotate(Vector2.new(x, y), -drag.parentRotation)
+		end
+		return t, r
+	end
+	local function uiMove(drag, at)
+		local t, r = uiPropose(drag, at)
+		if not t then
+			return
+		end
+		t, r = uiConstrain(drag, t, r)
+		local d, object = drag.detector, drag.object
+		local u = toUDim(drag, t)
+		if d.DragUDim2 ~= u then
+			d.DragUDim2 = u
+		end
+		if d.DragRotation ~= r then
+			d.DragRotation = r
+		end
+		if moves(d.ResponseStyle) then
+			object.Position = drag.position + u
+			object.Rotation = drag.rotation + r
+		end
+	end
+	local function uiBegin(d, object, at)
+		local s = info(d)
+		local parent = guiParent(object)
+		local drag = {
+			ui = true,
+			detector = d,
+			object = object,
+			start = at,
+			position = object.Position,
+			rotation = object.Rotation,
+			parentRotation = if parent then parent.AbsoluteRotation else 0,
+			absoluteRotation = object.AbsoluteRotation,
+			topLeft = object.AbsolutePosition,
+			size = object.AbsoluteSize,
+			anchor = object.AbsolutePosition + object.AbsoluteSize * object.AnchorPoint,
+		}
+		local bounds = d.BoundingUI
+		if bounds then
+			local lo, hi = bounds.AbsolutePosition, bounds.AbsolutePosition + bounds.AbsoluteSize
+			local a, b = drag.topLeft, drag.topLeft + drag.size
+			drag.inside = a.X >= lo.X and a.Y >= lo.Y and b.X <= hi.X and b.Y <= hi.Y
+		end
+		s.drag = drag
+		if d.DragUDim2 ~= UDim2.new() then
+			d.DragUDim2 = UDim2.new()
+		end
+		if d.DragRotation ~= 0 then
+			d.DragRotation = 0
+		end
+		host.event(d, "DragStart"):fire(at)
+		return drag
+	end
+	local function uiFinish(drag, at)
+		local d = drag.detector
+		if info(d).drag == drag then
+			info(d).drag = nil
+			host.event(d, "DragEnd"):fire(at)
+		end
+	end
+	-- The UIDragDetector the input at a point reaches, and its object.
+	local function uiTarget(input, at)
+		for _, obj in host.guiUnderMouse(input, at) do
+			for _, child in obj:GetChildren() do
+				if child.ClassName == "UIDragDetector" and child.Enabled then
+					return child, obj
+				end
+			end
+			local sink = obj.InputSink
+			if obj.Active or sink == Enum.InputSink.All or sink == Enum.InputSink.Activate then
+				return nil
+			end
+		end
+		return nil
+	end
+
 	-- A client's pointer. drags[player] is the drag its mouse or finger holds.
 	local drags = {}
 	local function watch(p)
@@ -579,7 +934,17 @@ return function(host, env, heartbeat, signal)
 		host.onClient(p, function()
 			input.InputBegan:Connect(function(io, processed)
 				local touch = io.UserInputType == Enum.UserInputType.Touch
-				if processed or drags[p] or not (touch or io.UserInputType == Enum.UserInputType.MouseButton1) then
+				if drags[p] or not (touch or io.UserInputType == Enum.UserInputType.MouseButton1) then
+					return
+				end
+				local at = Vector2.new(io.Position.X, io.Position.Y)
+				local uiDetector, object = uiTarget(input, at)
+				if uiDetector then
+					local drag = uiBegin(uiDetector, object, at)
+					drag.input, drag.touch = io.UserInputType, touch
+					drags[p] = drag
+					return
+				elseif processed then
 					return
 				end
 				local ray, view = cursor(io)
@@ -625,6 +990,20 @@ return function(host, env, heartbeat, signal)
 				if not drag or kind ~= (if drag.touch then Enum.UserInputType.Touch else Enum.UserInputType.MouseMovement) then
 					return
 				end
+				if drag.ui then
+					local at = Vector2.new(io.Position.X, io.Position.Y)
+					local d = drag.detector
+					if info(d).drag ~= drag then
+						drags[p] = nil
+					elseif not (d.Enabled and d.Parent == drag.object) then
+						drags[p] = nil
+						uiFinish(drag, at)
+					else
+						host.event(d, "DragContinue"):fire(at)
+						uiMove(drag, at)
+					end
+					return
+				end
 				local ray, view = cursor(io)
 				local mode = modifier(drag.detector, drag.touch)
 				onSide(drag, function()
@@ -641,6 +1020,10 @@ return function(host, env, heartbeat, signal)
 					return
 				end
 				drags[p] = nil
+				if drag.ui then
+					uiFinish(drag, Vector2.new(io.Position.X, io.Position.Y))
+					return
+				end
 				onSide(drag, function()
 					finish(drag)
 				end)
