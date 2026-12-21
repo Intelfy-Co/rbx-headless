@@ -13404,6 +13404,71 @@ fn avatar_creation_prompts_follow_token_and_answer_fixtures() {
     );
 }
 #[test]
+fn avatar_generation_runs_sessions_previews_and_loads() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local service = game:GetService("AvatarCreationService")
+        local p = game.Players:GetPlayers()[1]
+        headless.avatarCreation = { session = { WaitTime = 2, Allowed2DGenerations = 1 }, tokens = { body = {} } }
+        -- A session arrives after its wait time, unless the request is cancelled.
+        local info
+        local connection, waitTime = service:RequestAvatarGenerationSessionAsync(p, function(i) info = i end)
+        assert(waitTime == 2 and connection.Connected and info == nil)
+        local cancelled = false
+        local other = service:RequestAvatarGenerationSessionAsync(p, function() cancelled = true end)
+        other:Disconnect()
+        task.wait(2.1)
+        assert(info and info.Allowed2DGenerations == 1 and info.Allowed3DGenerations == 1 and info.SessionTime == 600 and not cancelled)
+        -- A selfie, a preview from it and an avatar from the preview.
+        local file = service:PromptSelectAvatarGenerationImageAsync(p)
+        local progress = {}
+        local preview = service:GenerateAvatar2DPreviewAsync({ SessionId = info.SessionId, FileId = file, TextPrompt = "a knight" }, function(at)
+            table.insert(progress, at.Progress)
+        end)
+        assert(type(preview) == "string" and progress[#progress] == 1)
+        local ok, err = pcall(service.GenerateAvatar2DPreviewAsync, service, { SessionId = info.SessionId, FileId = file })
+        assert(not ok and err:find("no Allowed2DGenerations left"), err)
+        assert(not pcall(service.GenerateAvatar2DPreviewAsync, service, { SessionId = "nope", FileId = file }))
+        assert(not pcall(service.GenerateAvatarAsync, service, { SessionId = info.SessionId, PreviewId = "nope" }))
+        local generation = service:GenerateAvatarAsync({ SessionId = info.SessionId, PreviewId = preview })
+        assert(not pcall(service.GenerateAvatarAsync, service, { SessionId = info.SessionId, PreviewId = preview }))
+        -- The client loads the preview and both sides load the avatar, which then is spent.
+        local avatar = service:LoadGeneratedAvatarAsync(generation)
+        assert(avatar:IsA("HumanoidDescription") and #avatar:GetChildren() == 6)
+        assert(service:PromptCreateAvatarAsync("body", p, avatar) == Enum.PromptCreateAvatarResult.Success)
+        assert(headless.client(p, [[
+            local s = game:GetService("AvatarCreationService")
+            local image = s:LoadAvatar2DPreviewAsync(...)
+            local d = s:LoadGeneratedAvatarAsync(select(2, ...))
+            return image.Size == Vector2.new(512, 512) and d:IsA("HumanoidDescription")
+                and not pcall(s.LoadGeneratedAvatarAsync, s, select(2, ...))
+                and not pcall(s.RequestAvatarGenerationSessionAsync, s, game.Players.LocalPlayer, print)
+        ]], preview, generation))
+        assert(not pcall(service.LoadGeneratedAvatarAsync, service, generation))
+        assert(not pcall(service.LoadAvatar2DPreviewAsync, service, preview))
+        -- Selfie and generation failures.
+        headless.avatarCreation.selfieError = "SelfieConsentDenied"
+        local sok, serr = pcall(service.PromptSelectAvatarGenerationImageAsync, service, p)
+        assert(not sok and serr:find("SelfieConsentDenied: Selfie consent not accepted"), serr)
+        headless.avatarCreation.selfieError = nil
+        headless.avatarCreation.session.WaitTime = 0
+        local fresh
+        service:RequestAvatarGenerationSessionAsync(p, function(i) fresh = i end)
+        task.wait()
+        headless.avatarCreation.generationError = "Moderation failed"
+        local gok, gerr = pcall(service.GenerateAvatar2DPreviewAsync, service, { SessionId = fresh.SessionId, FileId = service:PromptSelectAvatarGenerationImageAsync(p) })
+        assert(not gok and gerr:find("Moderation failed"), gerr)
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn avatar_editor_follows_catalog_inventory_and_prompt_fixtures() {
     run(
         &[
