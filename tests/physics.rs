@@ -2881,6 +2881,109 @@ fn explosions_hit_parts_break_joints_and_kill_unprotected_characters() {
 }
 
 #[test]
+fn explosions_push_loose_parts_away_from_the_blast() {
+    test(
+        r#"
+ local V = Vector3.new
+ workspace.Gravity = 0
+ local function part(at, size, props)
+     local q = Instance.new("Part")
+     q.Size, q.Position = size, at
+     for k, v in props or {} do q[k] = v end
+     q.Parent = workspace
+     return q
+ end
+ local function near(a, b, d) return (a - b).Magnitude < (d or 0.01) end
+ local function blast(at, props)
+     local e = Instance.new("Explosion")
+     e.Position, e.BlastRadius, e.DestroyJointRadiusPercent = at, 20, 0
+     for k, v in props or {} do e[k] = v end
+     local hit = {}
+     e.Hit:Connect(function(p) hit[p] = true end)
+     e.Parent = workspace
+     task.wait()
+     return hit
+ end
+ -- Each part speeds away by the same impulse at any distance: BlastPressure * r^2 / 4560,
+ -- with r its bounding sphere's radius, as measured in Studio.
+ local o = V(0, 100, 0)
+ local close = part(o + V(4, 0, 0), V(2, 2, 2))
+ local far = part(o + V(0, 0, -16), V(2, 2, 2))
+ local heavy = part(o + V(-8, 0, 0), V(2, 2, 2), { CustomPhysicalProperties = PhysicalProperties.new(10, 0.3, 0.5) })
+ local ball = part(o + V(0, 8, 0), V(2, 2, 2), { Shape = Enum.PartType.Ball })
+ local rod = part(o + V(6, 0, 6), V(1, 1, 4))
+ local ghost = part(o + V(0, -6, 0), V(2, 2, 2), { CanCollide = false, CanQuery = false })
+ local fixed = part(o + V(0, 0, 8), V(2, 2, 2), { Anchored = true })
+ local beyond = part(o + V(30, 0, 0), V(2, 2, 2))
+ task.wait(0.1)
+ local hit = blast(o)
+ local J = 500000 * 3 / 4560
+ assert(near(close.AssemblyLinearVelocity, V(J / 5.6, 0, 0)), tostring(close.AssemblyLinearVelocity))
+ assert(near(far.AssemblyLinearVelocity, V(0, 0, -J / 5.6)), tostring(far.AssemblyLinearVelocity))
+ assert(near(heavy.AssemblyLinearVelocity * heavy.AssemblyMass, V(-J, 0, 0), 0.05))
+ assert(near(ball.AssemblyLinearVelocity * ball.AssemblyMass, V(0, 500000 / 4560, 0), 0.05))
+ assert(near(rod.AssemblyLinearVelocity * rod.AssemblyMass, V(1, 0, 1).Unit * (500000 * 4.5 / 4560), 0.05))
+ -- And spins about that direction with half the impulse times r.
+ local spin = J * math.sqrt(3) / 2 / (5.6 * 8 / 12)
+ assert(near(close.AssemblyAngularVelocity, V(spin, 0, 0), 0.05), tostring(close.AssemblyAngularVelocity))
+ assert(near(far.AssemblyAngularVelocity, V(0, 0, -spin), 0.05))
+ -- Parts it cannot find, anchored parts and parts out of range stay.
+ assert(not hit[ghost] and ghost.AssemblyLinearVelocity == V(0, 0, 0))
+ assert(hit[fixed] and fixed.Position == o + V(0, 0, 8))
+ assert(not hit[beyond] and beyond.AssemblyLinearVelocity == V(0, 0, 0))
+ for _, q in { close, far, heavy, ball, rod, ghost, beyond } do q:Destroy() end
+
+ -- A welded pair takes the impulses of the parts in range, at their positions.
+ local o2 = V(200, 100, 0)
+ local a = part(o2 + V(18, 0, 0), V(2, 2, 2))
+ local b = part(o2 + V(24, 0, 0), V(2, 2, 2))
+ local weld = Instance.new("WeldConstraint")
+ weld.Part0, weld.Part1, weld.Parent = a, b, a
+ task.wait(0.1)
+ blast(o2)
+ assert(near(a.AssemblyLinearVelocity, V(J / 11.2, 0, 0)) and weld.Parent == a, tostring(a.AssemblyLinearVelocity))
+ a:Destroy() b:Destroy()
+ -- Joints the blast breaks let each piece fly on its own.
+ local c = part(o2 + V(5, 0, 0), V(2, 2, 2))
+ local d = part(o2 + V(5, 0, 4), V(2, 2, 2))
+ weld = Instance.new("WeldConstraint")
+ weld.Part0, weld.Part1, weld.Parent = c, d, c
+ task.wait(0.1)
+ blast(o2, { DestroyJointRadiusPercent = 1 })
+ assert(weld.Parent == nil)
+ assert(near(c.AssemblyLinearVelocity, V(J / 5.6, 0, 0)), tostring(c.AssemblyLinearVelocity))
+ assert(near(d.AssemblyLinearVelocity, V(5, 0, 4).Unit * (J / 5.6)), tostring(d.AssemblyLinearVelocity))
+ c:Destroy() d:Destroy()
+ -- No pressure, no push; a part centered on the blast goes up.
+ local still = part(o2 + V(4, 0, 0), V(2, 2, 2))
+ local centered = part(o2, V(2, 2, 2))
+ task.wait(0.1)
+ blast(o2, { BlastPressure = 0 })
+ assert(still.AssemblyLinearVelocity == V(0, 0, 0) and centered.AssemblyLinearVelocity == V(0, 0, 0))
+ still:Destroy()
+ blast(o2)
+ assert(near(centered.AssemblyLinearVelocity, V(0, J / 5.6, 0)), tostring(centered.AssemblyLinearVelocity))
+ centered:Destroy()
+
+ -- Characters are pushed too; a ForceField saves their lives, not their footing.
+ workspace.Gravity = 196.2
+ local floor = part(V(0, -0.5, 400), V(200, 1, 200), { Anchored = true })
+ local p = game.Players:GetPlayers()[1]
+ p:LoadCharacter()
+ local character = p.Character
+ character:PivotTo(CFrame.new(0, 3, 400))
+ Instance.new("ForceField").Parent = character
+ task.wait(1)
+ local root = character.HumanoidRootPart
+ blast(V(-4, 3, 400), { BlastRadius = 10 })
+ assert(root.AssemblyLinearVelocity.X > 20 and character.Humanoid.Health == 100, tostring(root.AssemblyLinearVelocity))
+ task.wait(0.5)
+ assert(root.Position.X > 3, tostring(root.Position))
+ floor:Destroy()
+ "#,
+    );
+}
+#[test]
 fn explosions_carve_craters_in_terrain_but_not_water() {
     test(
         r#"
