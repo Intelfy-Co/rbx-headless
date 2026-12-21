@@ -426,6 +426,7 @@ host.stats(host, shared)
 host.platform(host, shared)
 host.avatarEditor(host, shared)
 host.keyframes(host, shared)
+host.ik(host, shared, heartbeat)
 logPrint, logWarn = host.printers(game, writePrint, writeWarn)
 -- An error that ends a thread is reported on the DataModel that ran it.
 function phases.onError(err, trace, co, owner)

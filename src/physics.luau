@@ -3882,6 +3882,12 @@ return function(host, env, world, heartbeat, signal)
 					host.placeJoints(model)
 				end
 			end
+			-- IK controls pose on top of the tracks.
+			if host.solveIK then
+				for animator in list do
+					host.solveIK(animator)
+				end
+			end
 		end
 		local function soon()
 			if not placing then
