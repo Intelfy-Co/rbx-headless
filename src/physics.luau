@@ -451,18 +451,12 @@ return function(host, env, world, heartbeat, signal)
 	local function top(cf, size)
 		return cf.Y + halfHeight(cf, size)
 	end
-	local function terrainShape(terrain, cf, size, kind, mat)
+	-- Fill methods pass fill: their shapes are Fill primitives. The voxel grid's
+	-- collision proxies for cells come through here without it.
+	local function terrainShape(terrain, cf, size, kind, mat, fill)
 		assert(terrain.Parent == world, "Terrain edits require the server")
 		if mat == Enum.Material.Air then
-			host.limit("terrainEraseWholePrimitive")
-			for _, id in host.overlap(cf, size, kind) do
-				if terrainParts[id] then
-					terrainParts[id], terrainTops[id], terrainShapes[id] = nil, nil, nil
-					host.remove(id)
-					parts[id] = nil
-					stats.parts -= 1
-				end
-			end
+			host.eraseTerrain(terrain, { cf = cf, size = size, kind = kind })
 			return
 		end
 		host.limit("terrainPrimitive")
@@ -473,7 +467,7 @@ return function(host, env, world, heartbeat, signal)
 		local id = nextId
 		terrainParts[id] = mat
 		terrainTops[id] = top(cf, size)
-		terrainShapes[id] = { cf = cf, size = size, kind = kind }
+		terrainShapes[id] = { cf = cf, size = size, kind = kind, fill = fill }
 		parts[id] = terrain
 		host.upsert(id, cf, size, kind, mat ~= Enum.Material.Water)
 		stats.parts += 1
@@ -499,103 +493,225 @@ return function(host, env, world, heartbeat, signal)
 			stats.parts -= 1
 		end
 	end)
-	-- ReplaceMaterial reaches a Fill primitive only when the primitive lies wholly
-	-- inside the region; one that crosses its edge keeps its material.
-	function host.replaceTerrainPrimitives(lo, hi, from, to)
-		for id, mat in terrainParts do
-			local shape = terrainShapes[id]
-			if mat ~= from or not shape then
-				continue
+	-- Terrain edits that reach Fill primitives, in a function of their own to keep
+	-- this one's locals under Luau's limit.
+	;(function()
+		-- Whether a world point lies in a terrain shape: a Ball fills the sphere in its
+		-- box, a Cylinder runs along its X axis and a Wedge is shaped like a WedgePart.
+		local function inShape(shape, at)
+			local l, h = shape.cf:PointToObjectSpace(at), shape.size / 2
+			if shape.kind == "Ball" then
+				return l.Magnitude <= math.min(h.X, h.Y, h.Z)
+			elseif math.abs(l.X) > h.X or math.abs(l.Y) > h.Y or math.abs(l.Z) > h.Z then
+				return false
+			elseif shape.kind == "Cylinder" then
+				local r = math.min(h.Y, h.Z)
+				return l.Y * l.Y + l.Z * l.Z <= r * r
+			elseif shape.kind == "Wedge" then
+				return (l.Y + h.Y) * h.Z <= (l.Z + h.Z) * h.Y
 			end
-			local half = shape.size / 2
-			local inside = true
-			for _, corner in
-				{
-					Vector3.new(-1, -1, -1),
-					Vector3.new(-1, -1, 1),
-					Vector3.new(-1, 1, -1),
-					Vector3.new(-1, 1, 1),
-					Vector3.new(1, -1, -1),
-					Vector3.new(1, -1, 1),
-					Vector3.new(1, 1, -1),
-					Vector3.new(1, 1, 1),
-				}
-			do
-				local p = shape.cf:PointToWorldSpace(half * corner)
-				if p.X < lo.X or p.Y < lo.Y or p.Z < lo.Z or p.X > hi.X or p.Y > hi.Y or p.Z > hi.Z then
-					inside = false
-					break
+			return true
+		end
+		local CORNERS = {}
+		for _, x in { -1, 1 } do
+			for _, y in { -1, 1 } do
+				for _, z in { -1, 1 } do
+					table.insert(CORNERS, Vector3.new(x, y, z))
 				end
 			end
-			if not inside then
-				continue
-			end
-			if to == Enum.Material.Air then
-				host.remove(id)
-				terrainParts[id], terrainTops[id], terrainShapes[id], parts[id] = nil, nil, nil, nil
-				stats.parts -= 1
-			else
-				terrainParts[id] = to
-				host.upsert(id, shape.cf, shape.size, shape.kind, to ~= Enum.Material.Water)
-			end
 		end
-	end
-	-- A crater empties the terrain within the blast radius, water aside: the 4-stud
-	-- cells whose centers it reaches, and Fill primitives that lie wholly inside it.
-	-- A primitive crossing its edge is kept, as for ReplaceMaterial.
-	function host.crater(ws, at, radius)
-		local t = ws:FindFirstChildOfClass("Terrain")
-		if not t or radius <= 0 then
-			return
-		end
-		for id, mat in terrainParts do
-			local shape = terrainShapes[id]
-			if mat == Enum.Material.Water or not shape then
-				continue
+		-- The inclusive cell corners of the box around a shape.
+		local function cellBox(shape)
+			local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
+			for _, c in CORNERS do
+				local p = shape.cf:PointToWorldSpace(shape.size / 2 * c)
+				lo, hi = lo:Min(p), hi:Max(p)
 			end
-			local inside = true
-			if shape.kind == "Ball" then
-				inside = (shape.cf.Position - at).Magnitude + shape.size.X / 2 <= radius
-			else
-				for _, x in { -1, 1 } do
-					for _, y in { -1, 1 } do
-						for _, z in { -1, 1 } do
-							inside = inside and (shape.cf:PointToWorldSpace(shape.size / 2 * Vector3.new(x, y, z)) - at).Magnitude <= radius
+			return (lo / 4):Floor(), (hi / 4):Ceil() - Vector3.one
+		end
+		-- The share of a cell's volume inside a shape: 1 when its corners all are,
+		-- since shapes are convex, or else the share of 4 × 4 × 4 points in it.
+		local function share(shape, x, y, z)
+			local base, n = Vector3.new(x, y, z) * 4, 0
+			for _, c in CORNERS do
+				if inShape(shape, base + (c + Vector3.one) * 2) then
+					n += 1
+				end
+			end
+			if n == 8 then
+				return 1
+			end
+			n = 0
+			for i = 0.5, 3.5 do
+				for j = 0.5, 3.5 do
+					for k = 0.5, 3.5 do
+						if inShape(shape, base + Vector3.new(i, j, k)) then
+							n += 1
 						end
 					end
 				end
 			end
-			if inside then
-				host.remove(id)
-				terrainParts[id], terrainTops[id], terrainShapes[id], parts[id] = nil, nil, nil, nil
-				stats.parts -= 1
+			return n / 64
+		end
+		-- Whether a shape lies wholly inside the region a test gives for each corner of
+		-- its box.
+		local function wholly(shape, inside)
+			for _, c in CORNERS do
+				if not inside(shape.cf:PointToWorldSpace(shape.size / 2 * c)) then
+					return false
+				end
+			end
+			return true
+		end
+		local function dropShape(id)
+			host.remove(id)
+			terrainParts[id], terrainTops[id], terrainShapes[id], parts[id] = nil, nil, nil, nil
+			stats.parts -= 1
+		end
+		-- Turns a Fill primitive into the 4-stud cells it covers, as Roblox stores fills,
+		-- so an edit can change part of it: each cell gets the share of its volume inside
+		-- the shape as the primitive's solid, over the cell's own if that is less, or as
+		-- its water. Roblox does not document how fills rasterize.
+		local function voxelize(t, id)
+			local shape, mat = terrainShapes[id], terrainParts[id]
+			dropShape(id)
+			local cells = host.terrainCells
+			local lo, hi = cellBox(shape)
+			for x = lo.X, hi.X do
+				for y = lo.Y, hi.Y do
+					for z = lo.Z, hi.Z do
+						local occ = share(shape, x, y, z)
+						if occ > 0 then
+							local m, o, slot, liquid = cells.at(x, y, z)
+							if m == Enum.Material.Water then
+								m, o, slot = Enum.Material.Air, 0, nil
+							end
+							if mat == Enum.Material.Water then
+								cells.set(t, x, y, z, m, o, slot, math.max(liquid, occ))
+							elseif occ >= o then
+								cells.set(t, x, y, z, mat, occ, nil, liquid)
+							end
+						end
+					end
+				end
 			end
 		end
-		local cells = host.terrainCells
-		local lo, hi = ((at - Vector3.one * radius) / 4):Floor(), ((at + Vector3.one * radius) / 4):Floor()
-		local carve = {}
-		cells.each(lo, hi, function(x, y, z, mat, _, _, water)
-			if mat ~= Enum.Material.Water and (Vector3.new(x, y, z) * 4 + Vector3.one * 2 - at).Magnitude <= radius then
-				table.insert(carve, { Vector3.new(x, y, z), water })
+		-- The Fill primitives a box or sphere test reaches, in creation order, so cells
+		-- they share are written the same way on every run.
+		local function fillsNear(cf, size, kind)
+			local found = {}
+			for _, id in host.overlap(cf, size, kind) do
+				if terrainShapes[id] and terrainShapes[id].fill then
+					table.insert(found, id)
+				end
 			end
-		end)
-		-- The water that shares a cell with a solid stays.
-		for _, c in carve do
-			cells.set(t, c[1].X, c[1].Y, c[1].Z, Enum.Material.Air, 0, nil, c[2])
+			table.sort(found)
+			return found
 		end
-	end
+		-- An Air fill empties the terrain inside it: Fill primitives wholly inside go,
+		-- those crossing its edge become cells, and each cell keeps at most the share of
+		-- its volume outside the shape, for its solid and its water.
+		function host.eraseTerrain(t, shape)
+			for _, id in fillsNear(shape.cf, shape.size, shape.kind) do
+				if wholly(terrainShapes[id], function(p)
+					return inShape(shape, p)
+				end) then
+					dropShape(id)
+				else
+					voxelize(t, id)
+				end
+			end
+			local cells = host.terrainCells
+			local lo, hi = cellBox(shape)
+			local edits = {}
+			cells.each(lo, hi, function(x, y, z, m, o, slot, liquid)
+				local keep = 1 - share(shape, x, y, z)
+				if m == Enum.Material.Water then
+					m, o, slot = Enum.Material.Air, 0, nil
+				end
+				if o > keep or liquid > keep then
+					table.insert(edits, { x, y, z, m, math.min(o, keep), slot, math.min(liquid, keep) })
+				end
+			end)
+			for _, e in edits do
+				cells.set(t, table.unpack(e))
+			end
+		end
+		-- ReplaceMaterial changes Fill primitives of the material that lie wholly inside
+		-- the region; one that crosses its edge becomes cells first, so the part inside
+		-- changes with the region's cells.
+		function host.replaceTerrainPrimitives(t, lo, hi, from, to)
+			local center, size = (lo + hi) / 2, hi - lo
+			for _, id in fillsNear(CFrame.new(center), size, "Block") do
+				if terrainParts[id] ~= from then
+					continue
+				end
+				local shape = terrainShapes[id]
+				if not wholly(shape, function(p)
+					return p.X >= lo.X and p.Y >= lo.Y and p.Z >= lo.Z and p.X <= hi.X and p.Y <= hi.Y and p.Z <= hi.Z
+				end) then
+					voxelize(t, id)
+				elseif to == Enum.Material.Air then
+					dropShape(id)
+				else
+					terrainParts[id] = to
+					host.upsert(id, shape.cf, shape.size, shape.kind, to ~= Enum.Material.Water)
+				end
+			end
+		end
+		-- A crater empties the terrain within the blast radius, water aside: the 4-stud
+		-- cells whose centers it reaches, and Fill primitives that lie wholly inside it.
+		-- A primitive crossing its edge becomes cells first, so the crater cuts into it.
+		function host.crater(ws, at, radius)
+			local t = ws:FindFirstChildOfClass("Terrain")
+			if not t or radius <= 0 then
+				return
+			end
+			for _, id in fillsNear(CFrame.new(at), Vector3.one * (2 * radius), "Ball") do
+				local shape = terrainShapes[id]
+				if terrainParts[id] == Enum.Material.Water then
+					continue
+				end
+				local inside
+				if shape.kind == "Ball" then
+					inside = (shape.cf.Position - at).Magnitude + shape.size.X / 2 <= radius
+				else
+					inside = wholly(shape, function(p)
+						return (p - at).Magnitude <= radius
+					end)
+				end
+				if inside then
+					dropShape(id)
+				else
+					voxelize(t, id)
+				end
+			end
+			local cells = host.terrainCells
+			local lo, hi = ((at - Vector3.one * radius) / 4):Floor(), ((at + Vector3.one * radius) / 4):Floor()
+			local carve = {}
+			cells.each(lo, hi, function(x, y, z, mat, _, _, water)
+				if mat ~= Enum.Material.Water and (Vector3.new(x, y, z) * 4 + Vector3.one * 2 - at).Magnitude <= radius then
+					table.insert(carve, { Vector3.new(x, y, z), water })
+				end
+			end)
+			-- The water that shares a cell with a solid stays.
+			for _, c in carve do
+				cells.set(t, c[1].X, c[1].Y, c[1].Z, Enum.Material.Air, 0, nil, c[2])
+			end
+		end
+	end)()
 	method("Terrain", "FillBall", function(t, pos, r, mat)
-		terrainShape(t, CFrame.new(pos), Vector3.one * (2 * r), "Ball", mat)
+		terrainShape(t, CFrame.new(pos), Vector3.one * (2 * r), "Ball", mat, true)
 	end)
 	method("Terrain", "FillBlock", function(t, cf, size, mat)
-		terrainShape(t, cf, size, "Block", mat)
+		terrainShape(t, cf, size, "Block", mat, true)
 	end)
 	method("Terrain", "FillCylinder", function(t, cf, h, r, mat)
-		terrainShape(t, cf * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(h, 2 * r, 2 * r), "Cylinder", mat)
+		terrainShape(t, cf * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(h, 2 * r, 2 * r), "Cylinder", mat, true)
 	end)
 	-- Shaped like a WedgePart with the same CFrame and size.
 	method("Terrain", "FillWedge", function(t, cf, size, mat)
-		terrainShape(t, cf, size, "Wedge", mat)
+		terrainShape(t, cf, size, "Wedge", mat, true)
 	end)
 	-- Terrain cells are 4 studs; cell (0, 0, 0) spans the origin to (4, 4, 4).
 	method("Terrain", "WorldToCell", function(_, position)
