@@ -621,6 +621,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "dragDetectors",
+        lua.load(include_str!("dragdetectors.luau"))
+            .set_name("@dragdetectors")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "sensors",
         lua.load(include_str!("sensors.luau"))
             .set_name("@sensors")
