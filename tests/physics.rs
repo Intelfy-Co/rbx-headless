@@ -3438,6 +3438,43 @@ fn solid_modeling_returns_operations_with_the_combined_bounds() {
 }
 
 #[test]
+fn substituted_geometry_keeps_the_part_and_takes_the_source_size() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function part(size,cf)
+  local p=Instance.new("Part") p.Anchored=true p.Size=size p.CFrame=cf p.Parent=workspace
+  return p
+ end
+ local main=part(V(4,4,4),CFrame.new(0,10,0)):UnionAsync({part(V(2,2,8),CFrame.new(3,10,0))})
+ local other=part(V(10,1,1),CFrame.new(50,5,5)):UnionAsync({part(V(1,6,1),CFrame.new(50,5,5))})
+ main.Name="Main" main.Color=Color3.new(1,0,0) main:SetAttribute("x",1) main.Parent=workspace
+ local at=Instance.new("Attachment") at.Position=V(1,2,3) at.Parent=main
+ local cf=main.CFrame
+ -- The source's own size does not matter: its geometry keeps the size it was made at.
+ other.Size=V(20,12,2)
+ main:SubstituteGeometry(other)
+ assert(main.Size==V(10,6,1) and main.CFrame==cf and other.Size==V(20,12,2), tostring(main.Size))
+ assert(main.Name=="Main" and main.Color==Color3.new(1,0,0) and main:GetAttribute("x")==1 and at.Parent==main)
+ assert(workspace:Raycast(V(5.9,20,0),V(0,-20,0)).Instance==main and not workspace:Raycast(V(6.1,20,0),V(0,-20,0)))
+ -- Its geometry is now the source's, which it passes on.
+ local third=Instance.new("UnionOperation")
+ third:SubstituteGeometry(main)
+ assert(third.Size==V(10,6,1))
+ -- Parts, meshes and nil change nothing; a new operation has no geometry.
+ main:SubstituteGeometry(Instance.new("Part"))
+ main:SubstituteGeometry(Instance.new("MeshPart"))
+ main:SubstituteGeometry(nil)
+ assert(main.Size==V(10,6,1))
+ main:SubstituteGeometry(Instance.new("NegateOperation"))
+ assert(main.Size==V(1,1,1))
+ assert(not pcall(main.SubstituteGeometry,main,"x"))
+ assert(not pcall(function() return Instance.new("Part"):SubstituteGeometry(other) end))
+"#,
+    )
+}
+
+#[test]
 fn collision_summaries_report_each_frames_contacts() {
     test(
         r#"
