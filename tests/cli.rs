@@ -8576,6 +8576,75 @@ fn animation_poses_move_limbs_through_joints() {
 }
 
 #[test]
+fn animation_controllers_pose_bones() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        headless.animations = {
+            [1] = {
+                length = 1,
+                keyframes = {
+                    { time = 0, poses = { Tail = CFrame.identity } },
+                    { time = 1, poses = { Tail = CFrame.new(0, 0, 2) } },
+                },
+            },
+        }
+        local V = Vector3.new
+        local model = Instance.new("Model")
+        local body = Instance.new("MeshPart")
+        body.Anchored, body.CFrame, body.Parent = true, CFrame.new(0, 10, 0), model
+        local root = Instance.new("Bone")
+        root.Name, root.CFrame, root.Parent = "Root", CFrame.new(0, 1, 0), body
+        local tail = Instance.new("Bone")
+        tail.Name, tail.CFrame, tail.Parent = "Tail", CFrame.new(0, 2, 0), root
+        local tip = Instance.new("Attachment")
+        tip.CFrame, tip.Parent = CFrame.new(0, 1, 0), tail
+        local controller = Instance.new("AnimationController")
+        controller.Parent = model
+        model.Parent = workspace
+        assert(#controller:GetPlayingAnimationTracks() == 0)
+        local animator = Instance.new("Animator")
+        animator.Parent = controller
+        -- Bones start at rest; their Transform and the derived frames follow Studio.
+        assert(tail.Transform == CFrame.identity and tail.TransformedWorldCFrame == tail.WorldCFrame)
+        local changes = 0
+        root.Changed:Connect(function() changes += 1 end)
+        root.Transform = CFrame.new(1, 0, 0)
+        assert(root.TransformedCFrame == CFrame.new(1, 1, 0) and root.TransformedWorldCFrame == CFrame.new(1, 11, 0))
+        assert(root.WorldCFrame == CFrame.new(0, 11, 0), "a bone's own world frame leaves out its Transform")
+        assert(tail.WorldCFrame == CFrame.new(1, 13, 0), "a child bone follows the transformed parent")
+        assert(tip.WorldPosition == V(1, 14, 0))
+        local ok, err = pcall(function() root.TransformedWorldCFrame = CFrame.new() end)
+        assert(not ok and err:find("read only"), err)
+        ok, err = pcall(function() root.Transform = 5 end)
+        assert(not ok and err:find("CoordinateFrame expected, got number"), err)
+        task.wait()
+        assert(changes == 0, "Transform writes fire no change signals")
+        root.Transform = CFrame.identity
+        -- Tracks on the controller's Animator pose bones by name.
+        local played = {}
+        controller.AnimationPlayed:Connect(function(t) table.insert(played, t) end)
+        local a = Instance.new("Animation")
+        a.AnimationId = "rbxassetid://1"
+        local track = animator:LoadAnimation(a)
+        track:Play()
+        assert(played[1] == track and controller:GetPlayingAnimationTracks()[1] == track)
+        task.wait(0.5)
+        local z = tail.Transform.Position.Z
+        assert(math.abs(z - 1) < 0.1, z)
+        assert(math.abs(tip.WorldPosition.Z - z) < 1e-4 and math.abs(tail.TransformedWorldCFrame.Z - z) < 1e-4)
+        track:Stop()
+        task.wait()
+        assert(tail.Transform == CFrame.identity and #controller:GetPlayingAnimationTracks() == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn animation_tracks_fire_events_on_the_virtual_clock() {
     run(
         &[
