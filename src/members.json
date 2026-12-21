@@ -2,6 +2,18 @@
  "Accessory": {
   "AccessoryType": "pR"
  },
+ "AccessoryDescription": {
+  "AccessoryType": "pR",
+  "AssetId": "pR",
+  "GetAppliedInstance": "mU",
+  "Instance": "pR",
+  "IsLayered": "pR",
+  "Order": "pR",
+  "Position": "pR",
+  "Puffiness": "pR",
+  "Rotation": "pR",
+  "Scale": "pR"
+ },
  "Accoutrement": {
   "AttachmentForward": "pR",
   "AttachmentPoint": "pR",
@@ -90,6 +102,21 @@
   "AnimationContent": "pR",
   "AnimationId": "pR"
  },
+ "AnimationConstraint": {
+  "AngularDamping": "pR+",
+  "AngularStrength": "pR+",
+  "IsKinematic": "pR+",
+  "LinearDamping": "pR+",
+  "LinearStrength": "pR+",
+  "MaxForce": "pR+",
+  "MaxTorque": "pR+",
+  "Transform": "pR+"
+ },
+ "AnimationController": {
+  "AnimationPlayed": "eU",
+  "GetPlayingAnimationTracks": "mU",
+  "LoadAnimation": "mU"
+ },
  "AnimationTrack": {
   "AdjustSpeed": "mU+",
   "AdjustWeight": "mU+",
@@ -124,6 +151,14 @@
   "PreferLodEnabled": "pR",
   "StepAnimations": "mU"
  },
+ "ArcHandles": {
+  "Axes": "pR",
+  "MouseButton1Down": "eU",
+  "MouseButton1Up": "eU",
+  "MouseDrag": "eU",
+  "MouseEnter": "eU",
+  "MouseLeave": "eU"
+ },
  "AssetService": {
   "AllowInsertFreeAssets": "pR",
   "ComposeDecalAsync": "mU",
@@ -154,6 +189,15 @@
   "SearchAudio": "mU",
   "SearchAudioAsync": "mU"
  },
+ "Atmosphere": {
+  "Color": "pR",
+  "Decay": "pR",
+  "Density": "pR",
+  "Glare": "pR",
+  "Haze": "pR",
+  "Offset": "pR",
+  "StartDistance": "pR"
+ },
  "Attachment": {
   "Axis": "pR+",
   "CFrame": "pR+",
@@ -174,6 +218,39 @@
   "WorldRotation": "pR+",
   "WorldSecondaryAxis": "pR+"
  },
+ "AudioAnalyzer": {
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "GetSpectrum": "mU",
+  "PeakLevel": "pR",
+  "RmsLevel": "pR",
+  "SpectrumEnabled": "pR",
+  "WindowSize": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioChorus": {
+  "Bypass": "pR",
+  "Depth": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Mix": "pR",
+  "Rate": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioCompressor": {
+  "Attack": "pR",
+  "Bypass": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "MakeupGain": "pR",
+  "Ratio": "pR",
+  "Release": "pR",
+  "Threshold": "pR",
+  "WiringChanged": "eU"
+ },
  "AudioDeviceInput": {
   "AccessType": "pR",
   "Active": "pR",
@@ -193,6 +270,26 @@
   "GetInputPins": "mU",
   "GetOutputPins": "mU",
   "Player": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioDistortion": {
+  "Bypass": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Level": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioEcho": {
+  "Bypass": "pR",
+  "DelayTime": "pR",
+  "DryLevel": "pR",
+  "Feedback": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "RampTime": "pR",
+  "WetLevel": "pR",
   "WiringChanged": "eU"
  },
  "AudioEmitter": {
@@ -216,6 +313,66 @@
   "SimulationFidelity": "pR",
   "WiringChanged": "eU"
  },
+ "AudioEqualizer": {
+  "Bypass": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "HighGain": "pR",
+  "LowGain": "pR",
+  "MidGain": "pR",
+  "MidRange": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioFader": {
+  "Bypass": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Volume": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioFilter": {
+  "Bypass": "pR",
+  "FilterType": "pR",
+  "Frequency": "pR",
+  "Gain": "pR",
+  "GetConnectedWires": "mU",
+  "GetGainAt": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Q": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioFlanger": {
+  "Bypass": "pR",
+  "Depth": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Mix": "pR",
+  "Rate": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioGate": {
+  "Attack": "pR",
+  "Bypass": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Release": "pR",
+  "Threshold": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioLimiter": {
+  "Bypass": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "MaxLevel": "pR",
+  "Release": "pR",
+  "WiringChanged": "eU"
+ },
  "AudioListener": {
   "AcousticSimulationEnabled": "pR",
   "AngleAttenuation": "pR",
@@ -233,6 +390,15 @@
   "SetAngleAttenuation": "mU",
   "SetDistanceAttenuation": "mU",
   "SimulationFidelity": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioPitchShifter": {
+  "Bypass": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Pitch": "pR",
+  "WindowSize": "pR",
   "WiringChanged": "eU"
  },
  "AudioPlayer": {
@@ -260,6 +426,121 @@
   "TimePosition": "pR",
   "Volume": "pR",
   "WiringChanged": "eU"
+ },
+ "AudioRecorder": {
+  "CanRecordAsync": "mU",
+  "Clear": "mU",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "GetTemporaryContent": "mU",
+  "GetUnrecordableInstancesAsync": "mU",
+  "IsRecording": "pR",
+  "Layout": "pR",
+  "RecordAsync": "mU",
+  "Stop": "mU",
+  "TimeLength": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioReverb": {
+  "Bypass": "pR",
+  "DecayRatio": "pR",
+  "DecayTime": "pR",
+  "Density": "pR",
+  "Diffusion": "pR",
+  "DryLevel": "pR",
+  "EarlyDelayTime": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "HighCutFrequency": "pR",
+  "LateDelayTime": "pR",
+  "LowShelfFrequency": "pR",
+  "LowShelfGain": "pR",
+  "ReferenceFrequency": "pR",
+  "WetLevel": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioSearchParams": {
+  "Album": "pR",
+  "Artist": "pR",
+  "AudioSubType": "pR",
+  "AudioSubtype": "pR",
+  "MaxDuration": "pR",
+  "MaxPageSize": "pR",
+  "MinDuration": "pR",
+  "SearchKeyword": "pR",
+  "SortType": "pR",
+  "Tag": "pR",
+  "Title": "pR"
+ },
+ "AudioSpeechToText": {
+  "Enabled": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Text": "pR",
+  "VoiceDetected": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioTextToSpeech": {
+  "AutoLocalize": "pR",
+  "Ended": "eU",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "GetWaveformAsync": "mU",
+  "IsLoaded": "pR",
+  "IsPlaying": "pR",
+  "LoadAsync": "mU",
+  "Looped": "eU",
+  "Looping": "pR",
+  "Pause": "mU",
+  "Pitch": "pR",
+  "Play": "mU",
+  "PlaybackSpeed": "pR",
+  "Speed": "pR",
+  "Text": "pR",
+  "TimeLength": "pR",
+  "TimePosition": "pR",
+  "Unload": "mU",
+  "VoiceId": "pR",
+  "Volume": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioTremolo": {
+  "Bypass": "pR",
+  "Depth": "pR",
+  "Duty": "pR",
+  "Frequency": "pR",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Shape": "pR",
+  "Skew": "pR",
+  "Square": "pR",
+  "WiringChanged": "eU"
+ },
+ "AvatarCreationService": {
+  "AutoSetupAvatarAsync": "mU",
+  "AvatarAssetModerationCompleted": "eU",
+  "AvatarModerationCompleted": "eU",
+  "AvatarOutfitModerationCompleted": "eU",
+  "GenerateAvatar2DPreviewAsync": "mU",
+  "GenerateAvatarAsync": "mU",
+  "GetBatchTokenDetailsAsync": "mU",
+  "GetValidationRules": "mU",
+  "LoadAvatar2DPreviewAsync": "mU",
+  "LoadGeneratedAvatarAsync": "mU",
+  "PrepareAvatarForPreviewAsync": "mU",
+  "PromptCreateAvatarAssetAsync": "mU",
+  "PromptCreateAvatarAsync": "mU",
+  "PromptCreateMakeupAsync": "mU",
+  "PromptSelectAvatarGenerationImageAsync": "mU",
+  "RequestAvatarGenerationSessionAsync": "mU",
+  "ValidateUGCAccessoryAsync": "mU",
+  "ValidateUGCBodyPartAsync": "mU",
+  "ValidateUGCFullBodyAsync": "mU"
  },
  "AvatarEditorService": {
   "CheckApplyDefaultClothing": "mU",
@@ -447,6 +728,30 @@
   "LinkedSource": "pR",
   "RunContext": "pR"
  },
+ "Beam": {
+  "Attachment0": "pR",
+  "Attachment1": "pR",
+  "Brightness": "pR",
+  "Color": "pR",
+  "CurveSize0": "pR",
+  "CurveSize1": "pR",
+  "Enabled": "pR",
+  "FaceCamera": "pR",
+  "LightEmission": "pR",
+  "LightInfluence": "pR",
+  "LocalTransparencyModifier": "pR",
+  "Segments": "pR",
+  "SetTextureOffset": "mU",
+  "Texture": "pR",
+  "TextureContent": "pR",
+  "TextureLength": "pR",
+  "TextureMode": "pR",
+  "TextureSpeed": "pR",
+  "Transparency": "pR",
+  "Width0": "pR",
+  "Width1": "pR",
+  "ZOffset": "pR"
+ },
  "BillboardGui": {
   "Active": "pR",
   "Adornee": "pR",
@@ -475,15 +780,84 @@
   "Invoke": "mU",
   "OnInvoke": "cU"
  },
+ "BloomEffect": {
+  "Intensity": "pR",
+  "Size": "pR",
+  "Threshold": "pR"
+ },
+ "BlurEffect": {
+  "Size": "pR"
+ },
+ "BodyColors": {
+  "HeadColor": "pR",
+  "HeadColor3": "pR",
+  "LeftArmColor": "pR",
+  "LeftArmColor3": "pR",
+  "LeftLegColor": "pR",
+  "LeftLegColor3": "pR",
+  "RightArmColor": "pR",
+  "RightArmColor3": "pR",
+  "RightLegColor": "pR",
+  "RightLegColor3": "pR",
+  "TorsoColor": "pR",
+  "TorsoColor3": "pR"
+ },
+ "BodyPartDescription": {
+  "AssetId": "pR",
+  "BodyPart": "pR",
+  "Color": "pR",
+  "HeadShape": "pR",
+  "Instance": "pR"
+ },
+ "Bone": {
+  "Transform": "pR+",
+  "TransformedCFrame": "pR",
+  "TransformedWorldCFrame": "pU"
+ },
  "BoolValue": {
   "Changed": "eU",
   "Value": "pR+",
   "changed": "eU"
  },
+ "BoxHandleAdornment": {
+  "DoubleSided": "pR",
+  "Shading": "pR",
+  "Size": "pR"
+ },
  "BrickColorValue": {
   "Changed": "eU",
   "Value": "pR+",
   "changed": "eU"
+ },
+ "BubbleChatConfiguration": {
+  "AdorneeName": "pR",
+  "BackgroundColor3": "pR",
+  "BackgroundTransparency": "pR",
+  "BubbleDuration": "pR",
+  "BubblesSpacing": "pR",
+  "Enabled": "pR",
+  "Font": "pR",
+  "FontFace": "pR",
+  "LocalPlayerStudsOffset": "pR",
+  "MaxBubbles": "pR",
+  "MaxDistance": "pR",
+  "MinimizeDistance": "pR",
+  "TailVisible": "pR",
+  "TextColor3": "pR",
+  "TextSize": "pR",
+  "VerticalStudsOffset": "pR"
+ },
+ "BubbleChatMessageProperties": {
+  "BackgroundColor3": "pR",
+  "BackgroundTransparency": "pR",
+  "FontFace": "pR",
+  "TailVisible": "pR",
+  "TextColor3": "pR",
+  "TextSize": "pR"
+ },
+ "BuoyancySensor": {
+  "FullySubmerged": "pR+",
+  "TouchingSurface": "pR+"
  },
  "CFrameValue": {
   "Changed": "eU",
@@ -528,6 +902,50 @@
   "ZoomToExtents": "mU",
   "focus": "pR"
  },
+ "CanvasGroup": {
+  "GroupColor3": "pR",
+  "GroupTransparency": "pR"
+ },
+ "CaptureService": {
+  "CaptureBegan": "eU",
+  "CaptureEnded": "eU",
+  "CaptureSaved": "eU",
+  "CaptureScreenshot": "mU",
+  "CheckUploadCaptureStatusAsync": "mU",
+  "PromptCaptureGalleryPermissionAsync": "mU",
+  "PromptSaveCapturesToGallery": "mU",
+  "PromptShareCapture": "mU",
+  "ReadCapturesFromGalleryAsync": "mU",
+  "StartUploadCaptureAsync": "mU",
+  "StartVideoCaptureAsync": "mU",
+  "StopVideoCapture": "mU",
+  "TakeScreenshotCaptureAsync": "mU",
+  "UploadCaptureAsync": "mU",
+  "UserCaptureSaved": "eU"
+ },
+ "ChannelTabsConfiguration": {
+  "AbsolutePosition": "pR",
+  "AbsoluteSize": "pR",
+  "BackgroundColor3": "pR",
+  "BackgroundTransparency": "pR",
+  "Enabled": "pR",
+  "FontFace": "pR",
+  "HoverBackgroundColor3": "pR",
+  "SelectedTabTextColor3": "pR",
+  "TextColor3": "pR",
+  "TextSize": "pR",
+  "TextStrokeColor3": "pR",
+  "TextStrokeTransparency": "pR"
+ },
+ "CharacterMesh": {
+  "BaseTextureContent": "pR",
+  "BaseTextureId": "pR",
+  "BodyPart": "pR",
+  "MeshContent": "pR",
+  "MeshId": "pR",
+  "OverlayTextureContent": "pR",
+  "OverlayTextureId": "pR"
+ },
  "Chat": {
   "BubbleChatEnabled": "pR",
   "CanUserChatAsync": "mU",
@@ -541,6 +959,47 @@
   "LoadDefaultChat": "pR",
   "RegisterChatCallback": "mU",
   "SetBubbleChatSettings": "mU"
+ },
+ "ChatInputBarConfiguration": {
+  "AbsolutePosition": "pU",
+  "AbsoluteSize": "pU",
+  "AutocompleteEnabled": "pR",
+  "BackgroundColor3": "pR",
+  "BackgroundTransparency": "pR",
+  "Enabled": "pR",
+  "FontFace": "pR",
+  "IsFocused": "pU",
+  "KeyboardKeyCode": "pR",
+  "PlaceholderColor3": "pR",
+  "TargetTextChannel": "pR",
+  "TextBox": "pR",
+  "TextColor3": "pR",
+  "TextSize": "pR",
+  "TextStrokeColor3": "pR",
+  "TextStrokeTransparency": "pR"
+ },
+ "ChatWindowConfiguration": {
+  "AbsolutePosition": "pU",
+  "AbsoluteSize": "pU",
+  "BackgroundColor3": "pR",
+  "BackgroundTransparency": "pR",
+  "DeriveNewMessageProperties": "mU",
+  "Enabled": "pR",
+  "FontFace": "pR",
+  "HeightScale": "pR",
+  "HorizontalAlignment": "pU",
+  "TextChannelDisplayMode": "pR",
+  "TextColor3": "pR",
+  "TextSize": "pR",
+  "TextStrokeColor3": "pR",
+  "TextStrokeTransparency": "pR",
+  "VerticalAlignment": "pU",
+  "WidthScale": "pR"
+ },
+ "ChorusSoundEffect": {
+  "Depth": "pR",
+  "Mix": "pR",
+  "Rate": "pR"
  },
  "ClickDetector": {
   "CursorIcon": "pR",
@@ -557,6 +1016,15 @@
   "BalanceMaxTorque": "pR+",
   "BalanceSpeed": "pR+",
   "MoveMaxForce": "pR+"
+ },
+ "Clothing": {
+  "Color3": "pR"
+ },
+ "Clouds": {
+  "Color": "pR",
+  "Cover": "pR",
+  "Density": "pR",
+  "Enabled": "pR"
  },
  "CollectionService": {
   "AddTag": "mU",
@@ -579,6 +1047,34 @@
   "Changed": "eU",
   "Value": "pR+",
   "changed": "eU"
+ },
+ "ColorCorrectionEffect": {
+  "Brightness": "pR",
+  "Contrast": "pR",
+  "Saturation": "pR",
+  "TintColor": "pR"
+ },
+ "CommerceService": {
+  "GetCommerceProductInfoAsync": "mU",
+  "PromptCommerceProductPurchase": "mU",
+  "PromptCommerceProductPurchaseFinished": "eU",
+  "PromptRealWorldCommerceBrowser": "mU",
+  "UserEligibleForRealWorldCommerceAsync": "mU"
+ },
+ "CompressorSoundEffect": {
+  "Attack": "pR",
+  "GainMakeup": "pR",
+  "Ratio": "pR",
+  "Release": "pR",
+  "SideChain": "pR",
+  "Threshold": "pR"
+ },
+ "ConeHandleAdornment": {
+  "DoubleSided": "pR",
+  "Height": "pR",
+  "Hollow": "pR",
+  "Radius": "pR",
+  "Shading": "pR"
  },
  "ConfigService": {
   "ClearTestingValue": "mU",
@@ -666,6 +1162,14 @@
   "SensorMode": "pR+"
  },
  "ControllerSensor": {},
+ "CylinderHandleAdornment": {
+  "Angle": "pR",
+  "DoubleSided": "pR",
+  "Height": "pR",
+  "InnerRadius": "pR",
+  "Radius": "pR",
+  "Shading": "pR"
+ },
  "CylindricalConstraint": {
   "AngularActuatorType": "pR+",
   "AngularLimitsEnabled": "pR+",
@@ -722,6 +1226,11 @@
   "lighting": "pR",
   "workspace": "pR"
  },
+ "DataModelMesh": {
+  "Offset": "pR",
+  "Scale": "pR",
+  "VertexColor": "pR"
+ },
  "DataStore": {
   "GetVersionAsync": "mU",
   "GetVersionAtTimeAsync": "mU",
@@ -736,11 +1245,30 @@
   "GetMetadata": "mU",
   "SetMetadata": "mU"
  },
+ "DataStoreInfo": {
+  "CreatedTime": "pR",
+  "DataStoreName": "pR",
+  "UpdatedTime": "pR"
+ },
+ "DataStoreKey": {
+  "KeyName": "pR"
+ },
  "DataStoreKeyInfo": {
   "CreatedTime": "pR",
   "GetMetadata": "mU",
   "GetUserIds": "mU",
   "UpdatedTime": "pR",
+  "Version": "pR"
+ },
+ "DataStoreKeyPages": {
+  "Cursor": "pR"
+ },
+ "DataStoreListingPages": {
+  "Cursor": "pR"
+ },
+ "DataStoreObjectVersionInfo": {
+  "CreatedTime": "pR",
+  "IsDeleted": "pR",
   "Version": "pR"
  },
  "DataStoreOptions": {
@@ -764,6 +1292,105 @@
   "AddItem": "mU",
   "MaxItems": "pR",
   "addItem": "mU"
+ },
+ "Decal": {
+  "AutoLocalize": "pR",
+  "Color3": "pR",
+  "ColorMap": "pR",
+  "ColorMapContent": "pR",
+  "EmissiveMaskContent": "pR",
+  "EmissiveStrength": "pR",
+  "EmissiveTint": "pR",
+  "LocalTransparencyModifier": "pR",
+  "MetalnessMap": "pR",
+  "MetalnessMapContent": "pR",
+  "NormalMap": "pR",
+  "NormalMapContent": "pR",
+  "ResampleMode": "pR",
+  "Rotation": "pR",
+  "RoughnessMap": "pR",
+  "RoughnessMapContent": "pR",
+  "Shiny": "pR",
+  "Specular": "pR",
+  "Texture": "pR",
+  "TextureContent": "pR",
+  "TexturePackContent": "pR",
+  "Transparency": "pR",
+  "UVOffset": "pR",
+  "UVScale": "pR",
+  "ZIndex": "pR"
+ },
+ "DepthOfFieldEffect": {
+  "FarIntensity": "pR",
+  "FocusDistance": "pR",
+  "InFocusRadius": "pR",
+  "NearIntensity": "pR"
+ },
+ "Dialog": {
+  "BehaviorType": "pR",
+  "ConversationDistance": "pR",
+  "DialogChoiceSelected": "eU",
+  "GetCurrentPlayers": "mU",
+  "GoodbyeChoiceActive": "pR",
+  "GoodbyeDialog": "pR",
+  "InUse": "pR",
+  "InitialPrompt": "pR",
+  "Purpose": "pR",
+  "Tone": "pR",
+  "TriggerDistance": "pR",
+  "TriggerOffset": "pR"
+ },
+ "DialogChoice": {
+  "GoodbyeChoiceActive": "pR",
+  "GoodbyeDialog": "pR",
+  "ResponseDialog": "pR",
+  "UserDialog": "pR"
+ },
+ "DistortionSoundEffect": {
+  "Level": "pR"
+ },
+ "DragDetector": {
+  "ActivatedCursorIcon": "pR",
+  "ActivatedCursorIconContent": "pR",
+  "AddConstraintFunction": "mU",
+  "ApplyAtCenterOfMass": "pR",
+  "Axis": "pR",
+  "DragContinue": "eU",
+  "DragEnd": "eU",
+  "DragFrame": "pR",
+  "DragStart": "eU",
+  "DragStyle": "pR",
+  "Enabled": "pR",
+  "GamepadModeSwitchKeyCode": "pR",
+  "GetReferenceFrame": "mU",
+  "KeyboardModeSwitchKeyCode": "pR",
+  "MaxDragAngle": "pR",
+  "MaxDragTranslation": "pR",
+  "MaxForce": "pR",
+  "MaxTorque": "pR",
+  "MinDragAngle": "pR",
+  "MinDragTranslation": "pR",
+  "Orientation": "pR",
+  "PermissionPolicy": "pR",
+  "ReferenceInstance": "pR",
+  "ResponseStyle": "pR",
+  "Responsiveness": "pR",
+  "RestartDrag": "mU",
+  "RunLocally": "pR",
+  "SecondaryAxis": "pR",
+  "SetDragStyleFunction": "mU",
+  "SetPermissionPolicyFunction": "mU",
+  "TrackballRadialPullFactor": "pR",
+  "TrackballRollFactor": "pR",
+  "VRSwitchKeyCode": "pR",
+  "WorldAxis": "pR",
+  "WorldSecondaryAxis": "pR"
+ },
+ "EchoSoundEffect": {
+  "Delay": "pR",
+  "DryLevel": "pR",
+  "Feedback": "pR",
+  "WetLevel": "pR"
  },
  "EditableImage": {
   "Destroy": "mU",
@@ -876,6 +1503,26 @@
   "SetVertexFaceUV": "mU",
   "Triangulate": "mU"
  },
+ "EncodingService": {
+  "Base64Decode": "mS",
+  "Base64Encode": "mS",
+  "CompressBuffer": "mS",
+  "ComputeBufferHash": "mS",
+  "ComputeStringHash": "mS",
+  "DecompressBuffer": "mS",
+  "GetDecompressedBufferSize": "mS"
+ },
+ "EqualizerSoundEffect": {
+  "HighGain": "pR",
+  "LowGain": "pR",
+  "MidGain": "pR"
+ },
+ "ExperienceInviteOptions": {
+  "InviteMessageId": "pR",
+  "InviteUser": "pR",
+  "LaunchData": "pR",
+  "PromptMessage": "pR"
+ },
  "ExperienceNotificationService": {
   "CanPromptOptInAsync": "mU",
   "OptInPromptClosed": "eU",
@@ -892,13 +1539,102 @@
   "TimeScale": "pR",
   "Visible": "pR"
  },
+ "FaceControls": {
+  "ChinRaiser": "pR",
+  "ChinRaiserUpperLip": "pR",
+  "Corrugator": "pR",
+  "EyesLookDown": "pR",
+  "EyesLookLeft": "pR",
+  "EyesLookRight": "pR",
+  "EyesLookUp": "pR",
+  "FlatPucker": "pR",
+  "Funneler": "pR",
+  "JawDrop": "pR",
+  "JawLeft": "pR",
+  "JawRight": "pR",
+  "LeftBrowLowerer": "pR",
+  "LeftCheekPuff": "pR",
+  "LeftCheekRaiser": "pR",
+  "LeftDimpler": "pR",
+  "LeftEyeClosed": "pR",
+  "LeftEyeUpperLidRaiser": "pR",
+  "LeftInnerBrowRaiser": "pR",
+  "LeftLipCornerDown": "pR",
+  "LeftLipCornerPuller": "pR",
+  "LeftLipStretcher": "pR",
+  "LeftLowerLipDepressor": "pR",
+  "LeftNoseWrinkler": "pR",
+  "LeftOuterBrowRaiser": "pR",
+  "LeftUpperLipRaiser": "pR",
+  "LipPresser": "pR",
+  "LipsTogether": "pR",
+  "LowerLipSuck": "pR",
+  "MouthLeft": "pR",
+  "MouthRight": "pR",
+  "Pucker": "pR",
+  "RightBrowLowerer": "pR",
+  "RightCheekPuff": "pR",
+  "RightCheekRaiser": "pR",
+  "RightDimpler": "pR",
+  "RightEyeClosed": "pR",
+  "RightEyeUpperLidRaiser": "pR",
+  "RightInnerBrowRaiser": "pR",
+  "RightLipCornerDown": "pR",
+  "RightLipCornerPuller": "pR",
+  "RightLipStretcher": "pR",
+  "RightLowerLipDepressor": "pR",
+  "RightNoseWrinkler": "pR",
+  "RightOuterBrowRaiser": "pR",
+  "RightUpperLipRaiser": "pR",
+  "TongueDown": "pR",
+  "TongueOut": "pR",
+  "TongueUp": "pR",
+  "UpperLipSuck": "pR"
+ },
+ "FileMesh": {
+  "MeshContent": "pR",
+  "MeshId": "pR",
+  "TextureContent": "pR",
+  "TextureId": "pR"
+ },
+ "Fire": {
+  "Color": "pR",
+  "Enabled": "pR",
+  "Heat": "pR",
+  "LocalTransparencyModifier": "pR",
+  "SecondaryColor": "pR",
+  "Size": "pR",
+  "TimeScale": "pR",
+  "size": "pR"
+ },
+ "FlangeSoundEffect": {
+  "Depth": "pR",
+  "Mix": "pR",
+  "Rate": "pR"
+ },
  "Folder": {},
+ "ForceField": {
+  "Visible": "pR"
+ },
  "FormFactorPart": {
   "FormFactor": "pR",
   "formFactor": "pR"
  },
  "Frame": {
   "Style": "pR"
+ },
+ "GenerationService": {
+  "GenerateMeshAsync": "mU",
+  "GenerateModelAsync": "mU",
+  "GetGenerationBalanceAsync": "mU",
+  "GetGenerationDetailsAsync": "mU",
+  "GetGenerationModelSchemaAsync": "mU",
+  "GetModelGenerationStatus": "mU",
+  "ListGenerationModelsAsync": "mU",
+  "LoadGeneratedMeshAsync": "mU",
+  "LoadModelGenerationResultAsync": "mU",
+  "SegmentMeshAsync": "mU",
+  "StartModelGenerationAsync": "mU"
  },
  "GlobalDataStore": {
   "BatchGetAsync": "mU",
@@ -1045,11 +1781,40 @@
   "TouchControlsEnabled": "pR",
   "ViewportDisplaySize": "pR"
  },
+ "HandleAdornment": {
+  "AdornCullingMode": "pR",
+  "AlwaysOnTop": "pR",
+  "CFrame": "pR",
+  "MouseButton1Down": "eU",
+  "MouseButton1Up": "eU",
+  "MouseEnter": "eU",
+  "MouseLeave": "eU",
+  "SizeRelativeOffset": "pR",
+  "ZIndex": "pR"
+ },
+ "Handles": {
+  "Faces": "pR",
+  "MouseButton1Down": "eU",
+  "MouseButton1Up": "eU",
+  "MouseDrag": "eU",
+  "MouseEnter": "eU",
+  "MouseLeave": "eU",
+  "Style": "pR"
+ },
  "HapticService": {
   "GetMotor": "mU",
   "IsMotorSupported": "mU",
   "IsVibrationSupported": "mU",
   "SetMotor": "mU"
+ },
+ "Highlight": {
+  "Adornee": "pR",
+  "DepthMode": "pR",
+  "Enabled": "pR",
+  "FillColor": "pR",
+  "FillTransparency": "pR",
+  "OutlineColor": "pR",
+  "OutlineTransparency": "pR"
  },
  "HingeConstraint": {
   "ActuatorType": "pR+",
@@ -1234,6 +1999,25 @@
   "WalkAnimation": "pR",
   "WidthScale": "pR"
  },
+ "IKControl": {
+  "ChainRoot": "pR+",
+  "Enabled": "pR+",
+  "EndEffector": "pR+",
+  "EndEffectorOffset": "pR",
+  "GetChainCount": "mU",
+  "GetChainLength": "mU",
+  "GetNodeLocalCFrame": "mU",
+  "GetNodeWorldCFrame": "mU",
+  "GetRawFinalTarget": "mU",
+  "GetSmoothedFinalTarget": "mU",
+  "Offset": "pR",
+  "Pole": "pR",
+  "Priority": "pR",
+  "SmoothTime": "pR",
+  "Target": "pR+",
+  "Type": "pR+",
+  "Weight": "pR+"
+ },
  "ImageButton": {
   "HoverImage": "pR",
   "HoverImageContent": "pR",
@@ -1251,6 +2035,12 @@
   "SliceCenter": "pR",
   "SliceScale": "pR",
   "TileSize": "pR"
+ },
+ "ImageHandleAdornment": {
+  "DoubleSided": "pR",
+  "Image": "pR",
+  "ImageContent": "pR",
+  "Size": "pR"
  },
  "ImageLabel": {
   "Image": "pR",
@@ -1406,11 +2196,44 @@
   "Part1": "pR",
   "part1": "pR"
  },
+ "Keyframe": {
+  "AddMarker": "mU",
+  "AddPose": "mU",
+  "GetMarkers": "mU",
+  "GetPoses": "mU",
+  "RemoveMarker": "mU",
+  "RemovePose": "mU",
+  "Time": "pR"
+ },
+ "KeyframeMarker": {
+  "Value": "pR"
+ },
+ "KeyframeSequence": {
+  "AddKeyframe": "mU",
+  "AuthoredHipHeight": "pR",
+  "GetKeyframes": "mU",
+  "RemoveKeyframe": "mU"
+ },
+ "KeyframeSequenceProvider": {
+  "GetAnimations": "mU",
+  "GetAnimationsAsync": "mU",
+  "GetKeyframeSequence": "mU",
+  "GetKeyframeSequenceAsync": "mU",
+  "GetKeyframeSequenceById": "mU",
+  "RegisterActiveKeyframeSequence": "mU",
+  "RegisterKeyframeSequence": "mU"
+ },
  "LayerCollector": {
   "Enabled": "pR",
   "GetLayoutNodeTree": "mU",
   "ResetOnSpawn": "pR",
   "ZIndexBehavior": "pR"
+ },
+ "Light": {
+  "Brightness": "pR",
+  "Color": "pR",
+  "Enabled": "pR",
+  "Shadows": "pR"
  },
  "Lighting": {
   "Ambient": "pR",
@@ -1443,6 +2266,17 @@
   "TimeOfDay": "pR",
   "getMinutesAfterMidnight": "mU",
   "setMinutesAfterMidnight": "mU"
+ },
+ "LineForce": {
+  "ApplyAtCenterOfMass": "pR+",
+  "InverseSquareLaw": "pR+",
+  "Magnitude": "pR+",
+  "MaxForce": "pR+",
+  "ReactionForceEnabled": "pR+"
+ },
+ "LineHandleAdornment": {
+  "Length": "pR",
+  "Thickness": "pR"
  },
  "LinearVelocity": {
   "ForceLimitMode": "pR+",
@@ -1556,6 +2390,70 @@
   "RecommendTopProductsAsync": "mU",
   "UserOwnsGamePassAsync": "mU"
  },
+ "MaterialService": {
+  "AsphaltName": "pR",
+  "BasaltName": "pR",
+  "BrickName": "pR",
+  "CardboardName": "pR",
+  "CarpetName": "pR",
+  "CeramicTilesName": "pR",
+  "ClayRoofTilesName": "pR",
+  "CobblestoneName": "pR",
+  "ConcreteName": "pR",
+  "CorrodedMetalName": "pR",
+  "CrackedLavaName": "pR",
+  "DiamondPlateName": "pR",
+  "FabricName": "pR",
+  "FoilName": "pR",
+  "GetBaseMaterialOverride": "mU",
+  "GetMaterialVariant": "mU",
+  "GlacierName": "pR",
+  "GraniteName": "pR",
+  "GrassName": "pR",
+  "GroundName": "pR",
+  "IceName": "pR",
+  "LeafyGrassName": "pR",
+  "LeatherName": "pR",
+  "LimestoneName": "pR",
+  "MarbleName": "pR",
+  "MetalName": "pR",
+  "MudName": "pR",
+  "PavementName": "pR",
+  "PebbleName": "pR",
+  "PlasterName": "pR",
+  "PlasticName": "pR",
+  "RockName": "pR",
+  "RoofShinglesName": "pR",
+  "RubberName": "pR",
+  "SaltName": "pR",
+  "SandName": "pR",
+  "SandstoneName": "pR",
+  "SetBaseMaterialOverride": "mU",
+  "SlateName": "pR",
+  "SmoothPlasticName": "pR",
+  "SnowName": "pR",
+  "Use2022Materials": "pR",
+  "WoodName": "pR",
+  "WoodPlanksName": "pR"
+ },
+ "MaterialVariant": {
+  "AlphaMode": "pR",
+  "BaseMaterial": "pR",
+  "ColorMap": "pR",
+  "ColorMapContent": "pR",
+  "CustomPhysicalProperties": "pR",
+  "EmissiveMaskContent": "pR",
+  "EmissiveStrength": "pR",
+  "EmissiveTint": "pR",
+  "MaterialPattern": "pR",
+  "MetalnessMap": "pR",
+  "MetalnessMapContent": "pR",
+  "NormalMap": "pR",
+  "NormalMapContent": "pR",
+  "RoughnessMap": "pR",
+  "RoughnessMapContent": "pR",
+  "StudsPerTile": "pR"
+ },
  "MemoryStoreHashMap": {
   "GetAsync": "mU",
   "ListItemsAsync": "mU",
@@ -1646,6 +2544,9 @@
   "Part0": "pR+",
   "Part1": "pR+"
  },
+ "NumberPose": {
+  "Value": "pR"
+ },
  "NumberValue": {
   "Changed": "eU",
   "Value": "pR+",
@@ -1678,8 +2579,19 @@
   "GetCurrentPage": "mU",
   "IsFinished": "pR"
  },
+ "Pants": {
+  "PantsTemplate": "pR",
+  "PantsTemplateContent": "pR"
+ },
  "Part": {
   "Shape": "pR"
+ },
+ "PartOperation": {
+  "RenderFidelity": "pR",
+  "SmoothingAngle": "pR",
+  "SubstituteGeometry": "mU",
+  "TriangleCount": "pR",
+  "UsePartColor": "pR"
  },
  "ParticleEmitter": {
   "Acceleration": "pR",
@@ -1733,6 +2645,39 @@
   "Status": "pR",
   "Unblocked": "eU"
  },
+ "Path2D": {
+  "Closed": "pR",
+  "Color3": "pR",
+  "ControlPointChanged": "eU",
+  "GetBoundingRect": "mU",
+  "GetControlPoint": "mU",
+  "GetControlPoints": "mU",
+  "GetLength": "mU",
+  "GetMaxControlPoints": "mU",
+  "GetPositionOnCurve": "mU",
+  "GetPositionOnCurveArcLength": "mU",
+  "GetTangentOnCurve": "mU",
+  "GetTangentOnCurveArcLength": "mU",
+  "InsertControlPoint": "mU",
+  "RemoveControlPoint": "mU",
+  "SelectedControlPoint": "pR",
+  "SelectedControlPointData": "pR",
+  "SetControlPoints": "mU",
+  "Thickness": "pR",
+  "UpdateControlPoint": "mU",
+  "Visible": "pR",
+  "ZIndex": "pR"
+ },
+ "PathfindingLink": {
+  "Attachment0": "pR",
+  "Attachment1": "pR",
+  "IsBidirectional": "pR",
+  "Label": "pR"
+ },
+ "PathfindingModifier": {
+  "Label": "pR",
+  "PassThrough": "pR"
+ },
  "PathfindingService": {
   "ComputeRawPathAsync": "mU",
   "ComputeSmoothPathAsync": "mU",
@@ -1756,6 +2701,9 @@
   "RenameCollisionGroup": "mU+",
   "SetPartCollisionGroup": "mU",
   "UnregisterCollisionGroup": "mU+"
+ },
+ "PitchShiftSoundEffect": {
+  "Octave": "pR"
  },
  "Player": {
   "AccountAge": "pR",
@@ -1870,6 +2818,19 @@
   "SetTopbarTransparency": "mU",
   "TopbarTransparencyChangedSignal": "eU"
  },
+ "PlayerScripts": {
+  "ClearComputerCameraMovementModes": "mU",
+  "ClearComputerMovementModes": "mU",
+  "ClearTouchCameraMovementModes": "mU",
+  "ClearTouchMovementModes": "mU",
+  "RegisterComputerCameraMovementMode": "mU",
+  "RegisterComputerMovementMode": "mU",
+  "RegisterTouchCameraMovementMode": "mU",
+  "RegisterTouchMovementMode": "mU"
+ },
+ "PlayerViewService": {
+  "GetDeviceCameraCFrame": "mU"
+ },
  "Players": {
   "BanAsync": "mU",
   "BanningEnabled": "pR",
@@ -1915,9 +2876,27 @@
   "playerFromCharacter": "mU",
   "players": "mU"
  },
+ "PointLight": {
+  "Range": "pR"
+ },
  "PolicyService": {
   "CanViewBrandProjectAsync": "mU",
   "GetPolicyInfoForPlayerAsync": "mU"
+ },
+ "Pose": {
+  "AddSubPose": "mU",
+  "CFrame": "pR",
+  "GetSubPoses": "mU",
+  "MaskWeight": "pR",
+  "RemoveSubPose": "mU"
+ },
+ "PoseBase": {
+  "EasingDirection": "pR",
+  "EasingStyle": "pR",
+  "Weight": "pR"
+ },
+ "PostEffect": {
+  "Enabled": "pR"
  },
  "PrismaticConstraint": {},
  "ProximityPrompt": {
@@ -1960,6 +2939,11 @@
   "PromptTriggerEnded": "eU",
   "PromptTriggered": "eU"
  },
+ "RayValue": {
+  "Changed": "eU",
+  "Value": "pR+",
+  "changed": "eU"
+ },
  "RemoteEvent": {
   "FireAllClients": "mU",
   "FireClient": "mU",
@@ -1975,6 +2959,13 @@
  },
  "ReplicatedFirst": {
   "RemoveDefaultLoadingScreen": "mU"
+ },
+ "ReverbSoundEffect": {
+  "DecayTime": "pR",
+  "Density": "pR",
+  "Diffusion": "pR",
+  "DryLevel": "pR",
+  "WetLevel": "pR"
  },
  "RodConstraint": {
   "CurrentDistance": "pR+",
@@ -2071,6 +3062,15 @@
   "Occupant": "pR+",
   "Sit": "mU"
  },
+ "SelectionBox": {
+  "LineThickness": "pR",
+  "SurfaceColor": "pR",
+  "SurfaceColor3": "pR",
+  "SurfaceTransparency": "pR"
+ },
+ "ServerScriptService": {
+  "LoadStringEnabled": "pR"
+ },
  "ServiceProvider": {
   "Close": "eU",
   "FindService": "mS",
@@ -2083,6 +3083,38 @@
  "SharedTableRegistry": {
   "GetSharedTable": "mS",
   "SetSharedTable": "mS"
+ },
+ "Shirt": {
+  "ShirtTemplate": "pR",
+  "ShirtTemplateContent": "pR"
+ },
+ "ShirtGraphic": {
+  "Color3": "pR",
+  "Graphic": "pR",
+  "TextureContent": "pR"
+ },
+ "Sky": {
+  "CelestialBodiesShown": "pR",
+  "MoonAngularSize": "pR",
+  "MoonTextureContent": "pR",
+  "MoonTextureId": "pR",
+  "SkyboxBackContent": "pR",
+  "SkyboxBk": "pR",
+  "SkyboxDn": "pR",
+  "SkyboxDownContent": "pR",
+  "SkyboxFrontContent": "pR",
+  "SkyboxFt": "pR",
+  "SkyboxLeftContent": "pR",
+  "SkyboxLf": "pR",
+  "SkyboxOrientation": "pR",
+  "SkyboxRightContent": "pR",
+  "SkyboxRt": "pR",
+  "SkyboxUp": "pR",
+  "SkyboxUpContent": "pR",
+  "StarCount": "pR",
+  "SunAngularSize": "pR",
+  "SunTextureContent": "pR",
+  "SunTextureId": "pR"
  },
  "SlidingBallConstraint": {
   "ActuatorType": "pR+",
@@ -2100,6 +3132,14 @@
   "TargetPosition": "pR+",
   "UpperLimit": "pR+",
   "Velocity": "pR+"
+ },
+ "Smoke": {
+  "Color": "pR",
+  "Enabled": "pR",
+  "Opacity": "pR",
+  "RiseVelocity": "pR",
+  "Size": "pR",
+  "TimeScale": "pR"
  },
  "SocialService": {
   "CallInviteStateChanged": "eU",
@@ -2164,6 +3204,13 @@
   "play": "mU",
   "stop": "mU"
  },
+ "SoundEffect": {
+  "Enabled": "pR",
+  "Priority": "pR"
+ },
+ "SoundGroup": {
+  "Volume": "pR"
+ },
  "SoundService": {
   "AcousticSimulationEnabled": "pR",
   "AmbientReverb": "pR",
@@ -2184,12 +3231,31 @@
   "SetListener": "mU",
   "VolumetricAudio": "pR"
  },
+ "Sparkles": {
+  "Color": "pR",
+  "Enabled": "pR",
+  "SparkleColor": "pR",
+  "TimeScale": "pR"
+ },
  "SpawnLocation": {
   "AllowTeamChangeOnTouch": "pR",
   "Duration": "pR",
   "Enabled": "pR",
   "Neutral": "pR",
   "TeamColor": "pR"
+ },
+ "SpecialMesh": {
+  "MeshType": "pR"
+ },
+ "SphereHandleAdornment": {
+  "DoubleSided": "pR",
+  "Radius": "pR",
+  "Shading": "pR"
+ },
+ "SpotLight": {
+  "Angle": "pR",
+  "Face": "pR",
+  "Range": "pR"
  },
  "SpringConstraint": {
   "Coils": "pR+",
@@ -2300,6 +3366,13 @@
  "StyleLink": {
   "StyleSheet": "pR"
  },
+ "StyleQuery": {
+  "GetCondition": "mU",
+  "GetConditions": "mU",
+  "IsActive": "pR",
+  "SetCondition": "mU",
+  "SetConditions": "mU"
+ },
  "StyleRule": {
   "GetDefaultPropertyTransition": "mU",
   "GetProperties": "mU",
@@ -2318,6 +3391,27 @@
   "GetDerives": "mU",
   "SetDerives": "mU"
  },
+ "SunRaysEffect": {
+  "Intensity": "pR",
+  "Spread": "pR"
+ },
+ "SurfaceAppearance": {
+  "AlphaMode": "pR",
+  "Color": "pR",
+  "ColorMap": "pR",
+  "ColorMapContent": "pR",
+  "EmissiveMaskContent": "pR",
+  "EmissiveStrength": "pR",
+  "EmissiveTint": "pR",
+  "MetalnessMap": "pR",
+  "MetalnessMapContent": "pR",
+  "NormalMap": "pR",
+  "NormalMapContent": "pR",
+  "ResampleMode": "pR",
+  "RoughnessMap": "pR",
+  "RoughnessMapContent": "pR",
+  "TexturePackContent": "pR"
+ },
  "SurfaceGui": {
   "AlwaysOnTop": "pR",
   "Brightness": "pR",
@@ -2334,6 +3428,11 @@
   "Active": "pR",
   "Adornee": "pR",
   "Face": "pR"
+ },
+ "SurfaceLight": {
+  "Angle": "pR",
+  "Face": "pR",
+  "Range": "pR"
  },
  "SwimController": {
   "PitchMaxTorque": "pR+",
@@ -2507,6 +3606,33 @@
   "SetDirectChatRequester": "mU",
   "ShouldDeliverCallback": "cU"
  },
+ "TextChatCommand": {
+  "AutocompleteVisible": "pR",
+  "DeliverMessage": "pR",
+  "Enabled": "pR",
+  "MatchMode": "pR",
+  "PrimaryAlias": "pR",
+  "SecondaryAlias": "pR",
+  "Triggered": "eU"
+ },
+ "TextChatMessage": {
+  "BubbleChatMessageProperties": "pR",
+  "ChatWindowMessageProperties": "pR",
+  "MessageId": "pR",
+  "Metadata": "pR",
+  "PrefixText": "pR",
+  "Status": "pR",
+  "Text": "pR",
+  "TextChannel": "pR",
+  "TextSource": "pR",
+  "Timestamp": "pR",
+  "Translation": "pR"
+ },
+ "TextChatMessageProperties": {
+  "PrefixText": "pR",
+  "Text": "pR",
+  "Translation": "pR"
+ },
  "TextChatService": {
   "BubbleDisplayed": "eU",
   "CanUserChatAsync": "mU",
@@ -2529,6 +3655,13 @@
   "GetChatForUserAsync": "mU",
   "GetNonChatStringForBroadcastAsync": "mU",
   "GetNonChatStringForUserAsync": "mU"
+ },
+ "TextGenerator": {
+  "GenerateTextAsync": "mU",
+  "Seed": "pR",
+  "SystemPrompt": "pR",
+  "Temperature": "pR",
+  "TopP": "pR"
  },
  "TextLabel": {
   "ContentText": "pR",
@@ -2570,6 +3703,12 @@
   "CanSend": "pR",
   "UserId": "pR"
  },
+ "Texture": {
+  "OffsetStudsU": "pR",
+  "OffsetStudsV": "pR",
+  "StudsPerTileU": "pR",
+  "StudsPerTileV": "pR"
+ },
  "Tool": {
   "Activate": "mU",
   "Activated": "eU",
@@ -2592,6 +3731,52 @@
   "RelativeTo": "pR+",
   "Torque": "pR+"
  },
+ "TorsionSpringConstraint": {
+  "Coils": "pR+",
+  "CurrentAngle": "pR+",
+  "Damping": "pR+",
+  "LimitEnabled": "pR+",
+  "LimitsEnabled": "pR+",
+  "MaxAngle": "pR+",
+  "MaxTorque": "pR+",
+  "Radius": "pR+",
+  "Restitution": "pR+",
+  "Stiffness": "pR+"
+ },
+ "Trail": {
+  "Attachment0": "pR",
+  "Attachment1": "pR",
+  "Brightness": "pR",
+  "Clear": "mU",
+  "Color": "pR",
+  "Enabled": "pR",
+  "FaceCamera": "pR",
+  "Lifetime": "pR",
+  "LightEmission": "pR",
+  "LightInfluence": "pR",
+  "LocalTransparencyModifier": "pR",
+  "MaxLength": "pR",
+  "MinLength": "pR",
+  "Texture": "pR",
+  "TextureContent": "pR",
+  "TextureLength": "pR",
+  "TextureMode": "pR",
+  "Transparency": "pR",
+  "WidthScale": "pR"
+ },
+ "Translator": {
+  "FormatByKey": "mU",
+  "LocaleId": "pR",
+  "Translate": "mU"
+ },
+ "TremoloSoundEffect": {
+  "Depth": "pR",
+  "Duty": "pR",
+  "Frequency": "pR"
+ },
+ "TrussPart": {
+  "Style": "pR"
+ },
  "Tween": {
   "Instance": "pR",
   "TweenInfo": "pR"
@@ -2607,6 +3792,65 @@
   "Create": "mU",
   "GetValue": "mS+",
   "SmoothDamp": "mS+"
+ },
+ "UIAspectRatioConstraint": {
+  "AspectRatio": "pR",
+  "AspectType": "pR",
+  "DominantAxis": "pR"
+ },
+ "UICorner": {
+  "BottomLeftRadius": "pR",
+  "BottomRightRadius": "pR",
+  "CornerRadius": "pR",
+  "TopLeftRadius": "pR",
+  "TopRightRadius": "pR"
+ },
+ "UIDragDetector": {
+  "ActivatedCursorIcon": "pR",
+  "ActivatedCursorIconContent": "pR",
+  "AddConstraintFunction": "mU",
+  "BoundingBehavior": "pR",
+  "BoundingUI": "pR",
+  "CursorIcon": "pR",
+  "CursorIconContent": "pR",
+  "DragAxis": "pR",
+  "DragContinue": "eU",
+  "DragEnd": "eU",
+  "DragRelativity": "pR",
+  "DragRotation": "pR",
+  "DragSpace": "pR",
+  "DragStart": "eU",
+  "DragStyle": "pR",
+  "DragUDim2": "pR",
+  "Enabled": "pR",
+  "GetReferencePosition": "mU",
+  "GetReferenceRotation": "mU",
+  "MaxDragAngle": "pR",
+  "MaxDragTranslation": "pR",
+  "MinDragAngle": "pR",
+  "MinDragTranslation": "pR",
+  "ReferenceUIInstance": "pR",
+  "ResponseStyle": "pR",
+  "SelectionModeDragSpeed": "pR",
+  "SelectionModeRotateSpeed": "pR",
+  "SetDragStyleFunction": "mU",
+  "UIDragSpeedAxisMapping": "pR"
+ },
+ "UIFlexItem": {
+  "FlexMode": "pR",
+  "GrowRatio": "pR",
+  "ItemLineAlignment": "pR",
+  "ShrinkRatio": "pR"
+ },
+ "UIGradient": {
+  "Color": "pR",
+  "Enabled": "pR",
+  "Offset": "pR",
+  "Rotation": "pR",
+  "Scale": "pR",
+  "TileMode": "pR",
+  "Transparency": "pR",
+  "Type": "pR"
  },
  "UIGridLayout": {
   "AbsoluteCellCount": "pU",
@@ -2632,6 +3876,12 @@
   "VerticalFlex": "pR",
   "Wraps": "pR"
  },
+ "UIPadding": {
+  "PaddingBottom": "pR",
+  "PaddingLeft": "pR",
+  "PaddingRight": "pR",
+  "PaddingTop": "pR"
+ },
  "UIPageLayout": {
   "Animated": "pR",
   "Circular": "pR",
@@ -2650,6 +3900,41 @@
   "Stopped": "eU",
   "TouchInputEnabled": "pR",
   "TweenTime": "pR"
+ },
+ "UIScale": {
+  "Scale": "pR"
+ },
+ "UISizeConstraint": {
+  "MaxSize": "pR",
+  "MinSize": "pR"
+ },
+ "UIStroke": {
+  "ApplyStrokeMode": "pR",
+  "BorderOffset": "pR",
+  "BorderStrokePosition": "pR",
+  "Color": "pR",
+  "Enabled": "pR",
+  "LineJoinMode": "pR",
+  "StrokeSizingMode": "pR",
+  "Thickness": "pR",
+  "Transparency": "pR",
+  "ZIndex": "pR"
+ },
+ "UITableLayout": {
+  "FillEmptySpaceColumns": "pR",
+  "FillEmptySpaceRows": "pR",
+  "MajorAxis": "pR",
+  "Padding": "pR"
+ },
+ "UITextSizeConstraint": {
+  "MaxTextSize": "pR",
+  "MinTextSize": "pR"
+ },
+ "UniversalConstraint": {
+  "LimitsEnabled": "pR+",
+  "MaxAngle": "pR+",
+  "Radius": "pR+",
+  "Restitution": "pR+"
  },
  "UnreliableRemoteEvent": {
   "FireAllClients": "mU",
@@ -2784,6 +4069,26 @@
   "GetUserFromGlobalUserIdAsync": "mU",
   "GetUserInfosByUserIdsAsync": "mU"
  },
+ "VRService": {
+  "AutomaticScaling": "pR",
+  "AvatarGestures": "pR",
+  "ControllerModels": "pR",
+  "FadeOutViewOnCollision": "pR",
+  "GetTouchpadMode": "mU",
+  "GetUserCFrame": "mU",
+  "GetUserCFrameEnabled": "mU",
+  "GuiInputUserCFrame": "pR",
+  "LaserPointer": "pR",
+  "NavigationRequested": "eU",
+  "RecenterUserHeadCFrame": "mU",
+  "RequestNavigation": "mU",
+  "SetTouchpadMode": "mU",
+  "ThirdPersonFollowCamEnabled": "pR",
+  "TouchpadModeChanged": "eU",
+  "UserCFrameChanged": "eU",
+  "UserCFrameEnabled": "eU",
+  "VREnabled": "pR"
+ },
  "Vector3Value": {
   "Changed": "eU",
   "Value": "pR+",
@@ -2807,6 +4112,36 @@
   "ThrottleFloat": "pR+",
   "Torque": "pR+",
   "TurnSpeed": "pR+"
+ },
+ "VideoFrame": {
+  "DidLoop": "eU",
+  "Ended": "eU",
+  "IsLoaded": "pR",
+  "Loaded": "eU",
+  "Looped": "pR",
+  "MaximumResolution": "pR",
+  "Pause": "mU",
+  "Paused": "eU",
+  "Play": "mU",
+  "Played": "eU",
+  "Playing": "pR",
+  "Resolution": "pR",
+  "RollOffMaxDistance": "pR",
+  "RollOffMinDistance": "pR",
+  "RollOffMode": "pR",
+  "TimeLength": "pR",
+  "TimePosition": "pR",
+  "Video": "pR",
+  "VideoContent": "pR",
+  "Volume": "pR"
+ },
+ "ViewportFrame": {
+  "Ambient": "pR",
+  "CurrentCamera": "pR",
+  "ImageColor3": "pR",
+  "ImageTransparency": "pR",
+  "LightColor": "pR",
+  "LightDirection": "pR"
  },
  "VirtualInput": {
   "ScreenInsets": "pR",
@@ -2914,6 +4249,9 @@
   "UseNewLuauTypeSolver": "pR",
   "ZoomToExtents": "mU"
  },
+ "WorldModel": {
+  "UseWorkspaceCollisionGroups": "pR"
+ },
  "WorldRoot": {
   "ArePartsTouchingOthers": "mU+",
   "Blockcast": "mS+",
@@ -2944,5 +4282,30 @@
   "UnregisterCollisionGroup": "mU+",
   "findPartOnRay": "mU",
   "findPartsInRegion3": "mU"
+ },
+ "WrapLayer": {
+  "AutoSkin": "pR",
+  "BindOffset": "pR",
+  "Color": "pR",
+  "DebugMode": "pR",
+  "Enabled": "pR",
+  "NonUniformScaleContent": "pR",
+  "Order": "pR",
+  "Puffiness": "pR",
+  "ReferenceMeshContent": "pR",
+  "ReferenceMeshId": "pR",
+  "ReferenceOrigin": "pR",
+  "ReferenceOriginWorld": "pR",
+  "RotateUniformScaleContent": "pR",
+  "ShrinkFactor": "pR",
+  "TargetShaping": "pR",
+  "UniformScaleContent": "pR"
+ },
+ "WrapTarget": {
+  "Color": "pR",
+  "CreateTextureInCageSpaceAsync": "mU",
+  "CreateTextureInTargetSpaceAsync": "mU",
+  "DebugMode": "pR",
+  "Stiffness": "pR"
  }
 }
