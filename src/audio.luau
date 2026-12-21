@@ -874,4 +874,108 @@ return function(host, env, heartbeat)
 			},
 		})
 	end)()
+
+	-- AudioFilter's frequency response, as Studio computes it: Robert Bristow-Johnson's
+	-- biquads at 48 kHz, shelves with a slope of 1, the 24 and 48 dB slopes as two or
+	-- four biquads with the square or fourth root of Q each, and a one-pole lowpass for
+	-- 6 dB. Frequencies are read between 0 and 24 kHz. Where the response is zero (a
+	-- notch's center, a lowpass at 24 kHz) each biquad gives -200 dB; Studio's floats
+	-- give other large negative values there.
+	;(function()
+		local RATE = 48000
+		local function clamped(key, lo, hi)
+			return {
+				function(f)
+					return host.rawGet(f, key)
+				end,
+				function(f, v)
+					if type(v) ~= "number" then
+						error(`Unable to assign property {key}. number expected, got {typeof(v)}`, 0)
+					end
+					local n = math.clamp(v, lo, hi)
+					if n ~= v then
+						f[key] = n
+						return true
+					end
+					return nil
+				end,
+			}
+		end
+		host.derive("AudioFilter", {
+			Frequency = clamped("Frequency", 20, 22000),
+			Q = clamped("Q", 0.1, 10),
+			Gain = clamped("Gain", -30, 30),
+		})
+		local STAGES = {
+			Lowpass12dB = { "lowpass", 1 },
+			Lowpass24dB = { "lowpass", 2 },
+			Lowpass48dB = { "lowpass", 4 },
+			Highpass12dB = { "highpass", 1 },
+			Highpass24dB = { "highpass", 2 },
+			Highpass48dB = { "highpass", 4 },
+			Bandpass = { "bandpass", 1 },
+			Notch = { "notch", 1 },
+			Peak = { "peak", 1 },
+			LowShelf = { "lowshelf", 1 },
+			HighShelf = { "highshelf", 1 },
+		}
+		local function coefficients(kind, w0, q, a)
+			local c, s = math.cos(w0), math.sin(w0)
+			local alpha = s / (2 * q)
+			if kind == "lowpass" then
+				return (1 - c) / 2, 1 - c, (1 - c) / 2, 1 + alpha, -2 * c, 1 - alpha
+			elseif kind == "highpass" then
+				return (1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + alpha, -2 * c, 1 - alpha
+			elseif kind == "bandpass" then
+				return alpha, 0, -alpha, 1 + alpha, -2 * c, 1 - alpha
+			elseif kind == "notch" then
+				return 1, -2 * c, 1, 1 + alpha, -2 * c, 1 - alpha
+			elseif kind == "peak" then
+				return 1 + alpha * a, -2 * c, 1 - alpha * a, 1 + alpha / a, -2 * c, 1 - alpha / a
+			end
+			-- Shelves: slope 1, which makes alpha sin(w0) / sqrt(2).
+			local k = 2 * math.sqrt(a) * s / math.sqrt(2)
+			if kind == "lowshelf" then
+				return a * ((a + 1) - (a - 1) * c + k),
+					2 * a * ((a - 1) - (a + 1) * c),
+					a * ((a + 1) - (a - 1) * c - k),
+					(a + 1) + (a - 1) * c + k,
+					-2 * ((a - 1) + (a + 1) * c),
+					(a + 1) + (a - 1) * c - k
+			end
+			return a * ((a + 1) + (a - 1) * c + k),
+				-2 * a * ((a - 1) + (a + 1) * c),
+				a * ((a + 1) + (a - 1) * c - k),
+				(a + 1) - (a - 1) * c + k,
+				2 * ((a - 1) - (a + 1) * c),
+				(a + 1) - (a - 1) * c - k
+		end
+		local FLOOR = 1e-10
+		method("AudioFilter", "GetGainAt", function(f, hz)
+			if hz == nil then
+				error("Argument 1 missing or nil", 2)
+			end
+			local frequency = tonumber(hz)
+			if type(hz) ~= "number" and (type(hz) ~= "string" or frequency == nil) then
+				error(`Unable to cast {typeof(hz)} to float`, 2)
+			end
+			local w = 2 * math.pi * math.clamp(frequency, 0, RATE / 2) / RATE
+			local w0 = 2 * math.pi * f.Frequency / RATE
+			local kind = f.FilterType.Name
+			if kind == "Lowpass6dB" then
+				local a = 1 - math.exp(-w0)
+				local b = 1 - a
+				local m = a / math.sqrt(1 - 2 * b * math.cos(w) + b * b)
+				return 20 * math.log10(math.max(m, FLOOR))
+			end
+			local stage = STAGES[kind]
+			local count = stage[2]
+			local b0, b1, b2, a0, a1, a2 = coefficients(stage[1], w0, f.Q ^ (1 / count), 10 ^ (f.Gain / 40))
+			local c1, s1, c2, s2 = math.cos(w), math.sin(w), math.cos(2 * w), math.sin(2 * w)
+			local nr, ni = b0 + b1 * c1 + b2 * c2, b1 * s1 + b2 * s2
+			local dr, di = a0 + a1 * c1 + a2 * c2, a1 * s1 + a2 * s2
+			local m = math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di))
+			return count * 20 * math.log10(math.max(m, FLOOR))
+		end)
+	end)()
 end

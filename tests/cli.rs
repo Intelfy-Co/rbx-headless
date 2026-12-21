@@ -14579,6 +14579,68 @@ fn text_to_speech_and_recorders_run_on_the_virtual_clock() {
     );
 }
 #[test]
+fn audio_filters_report_their_frequency_response() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local f = Instance.new("AudioFilter")
+        local function near(kind, hz, want)
+            f.FilterType = Enum.AudioFilterType[kind]
+            local got = f:GetGainAt(hz)
+            assert(math.abs(got - want) < 0.002, `{kind} at {hz}: {got}, want {want}`)
+        end
+        -- Studio's readings at the defaults: 2000 Hz, Q 0.707, no gain.
+        assert(f.FilterType == Enum.AudioFilterType.Peak and f:GetGainAt(1000) == 0)
+        near("Lowpass12dB", 1000, -0.2595)
+        near("Lowpass12dB", 5000, -16.5516)
+        near("Lowpass24dB", 1000, 0.7593)
+        near("Lowpass48dB", 2500, -13.6838)
+        near("Highpass12dB", 500, -24.1925)
+        near("Highpass24dB", 5000, 0.5880)
+        near("Highpass48dB", 2500, 2.0474)
+        near("Bandpass", 1000, -3.3059)
+        near("Notch", 1000, -2.7335)
+        near("Lowpass6dB", 2000, -2.9856)
+        near("Lowpass6dB", 10000, -13.5228)
+        for _, kind in { "Lowpass12dB", "Lowpass48dB", "Highpass24dB" } do
+            near(kind, 2000, -3.0116)
+        end
+        -- And at 1000 Hz, Q 2 and 6 dB of gain, which only the peak and shelves use.
+        f.Frequency, f.Q, f.Gain = 1000, 2, 6
+        near("Peak", 707, 2.02739)
+        near("Peak", 1000, 6)
+        near("LowShelf", 707, 4.75858)
+        near("LowShelf", 20, 6)
+        near("HighShelf", 1414, 4.76013)
+        near("Lowpass12dB", 1414, -1.79434)
+        near("Lowpass12dB", 1000, 6.02058)
+        near("Highpass24dB", 1414, 6.00946)
+        near("Bandpass", 300, -15.78853)
+        near("Bandpass", 1000, 0)
+        near("Notch", 4000, -0.07289)
+        -- Frequencies are read between 0 and 24 kHz.
+        near("Lowpass6dB", 24000, -23.69422)
+        near("Lowpass6dB", 30000, -23.69422)
+        f.FilterType = Enum.AudioFilterType.LowShelf
+        assert(f:GetGainAt(-5) == f:GetGainAt(0))
+        f.FilterType = Enum.AudioFilterType.Notch
+        local center = f:GetGainAt(1000)
+        assert(center < -100 and center > -math.huge)
+        assert(f:GetGainAt("4000") == f:GetGainAt(4000))
+        assert(not pcall(f.GetGainAt, f, "x") and not pcall(f.GetGainAt, f))
+        -- Studio clamps the settings.
+        f.Frequency, f.Q, f.Gain = 1e9, 1e9, 1e9
+        assert(f.Frequency == 22000 and f.Q == 10 and f.Gain == 30)
+        f.Frequency, f.Q, f.Gain = -1, -1, -1e9
+        assert(f.Frequency == 20 and math.abs(f.Q - 0.1) < 1e-6 and f.Gain == -30)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn audio_players_load_and_play_on_the_mixer_clock() {
     run(
         &[
