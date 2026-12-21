@@ -15531,6 +15531,87 @@ fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
     );
 }
 #[test]
+fn accessory_descriptions_apply_and_report_their_accessories() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local function accessory(name, attachment, layered)
+            local acc = Instance.new("Accessory")
+            acc.Name = name
+            local handle = Instance.new("Part")
+            handle.Name, handle.Size, handle.Parent = "Handle", V(1, 1, 1), acc
+            Instance.new("Attachment", handle).Name = attachment
+            if layered then
+                Instance.new("WrapLayer", handle)
+            end
+            return acc
+        end
+        headless.assets = { [700] = accessory("Cape", "BodyBackAttachment", true) }
+        local d = Instance.new("HumanoidDescription")
+        local hat = Instance.new("AccessoryDescription")
+        hat.Instance, hat.AccessoryType = accessory("Crown", "HatAttachment"), Enum.AccessoryType.Hat
+        hat.Parent = d
+        local cape = Instance.new("AccessoryDescription")
+        cape.AssetId, cape.AccessoryType = 700, Enum.AccessoryType.Back
+        cape.Parent = d
+        local empty = Instance.new("AccessoryDescription")
+        empty.Parent = d
+        -- GetAccessories lists the children, rigid ones with includeRigid.
+        local all = d:GetAccessories(true)
+        assert(#all == 3 and all[1].AccessoryType == Enum.AccessoryType.Hat and all[1].IsLayered == false and all[1].Scale == Vector3.one)
+        assert(#d:GetAccessories(false) == 0)
+        -- Before applying, GetAppliedInstance errors as Studio does.
+        local ok, err = pcall(hat.GetAppliedInstance, hat)
+        assert(not ok and err:find("not parented to a Humanoid"), err)
+        ok, err = pcall(Instance.new("AccessoryDescription").GetAppliedInstance, Instance.new("AccessoryDescription"))
+        assert(not ok and err:find("not parented to a HumanoidDescription"), err)
+        -- Applying wears a clone of the Instance and the asset, and corrects IsLayered.
+        local model = game.Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R15)
+        assert(model:FindFirstChild("Crown") and model.Crown ~= hat.Instance and model:FindFirstChild("Cape"))
+        assert(cape.IsLayered == true and hat.IsLayered == false)
+        local cached = model.Humanoid.HumanoidDescription
+        local items = {}
+        for _, child in cached:GetChildren() do
+            table.insert(items, child)
+        end
+        assert(items[1]:GetAppliedInstance() == model.Crown and items[2]:GetAppliedInstance() == model.Cape)
+        ok, err = pcall(items[3].GetAppliedInstance, items[3])
+        assert(not ok and err:find("Instance not found in the Humanoid"), err)
+        -- The original description was not applied itself.
+        ok = pcall(hat.GetAppliedInstance, hat)
+        assert(not ok)
+        -- The reference stays after the accessory leaves.
+        model.Crown.Parent = nil
+        assert(items[1]:GetAppliedInstance().Name == "Crown")
+        -- A description parented to a Humanoid by hand applied nothing.
+        local manual = Instance.new("HumanoidDescription")
+        local loose = Instance.new("AccessoryDescription")
+        loose.Parent = manual
+        manual.Parent = model.Humanoid
+        ok, err = pcall(loose.GetAppliedInstance, loose)
+        assert(not ok and err:find("Instance not found"), err)
+        manual:Destroy()
+        -- ApplyDescriptionAsync replaces what earlier descriptions added.
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local h = p.Character.Humanoid
+        h:ApplyDescriptionAsync(d)
+        assert(p.Character:FindFirstChild("Crown") and p.Character:FindFirstChild("Cape"))
+        local applied = h:GetAppliedDescription()
+        cape = applied:GetChildren()[2]
+        cape:Destroy()
+        h:ApplyDescriptionAsync(applied)
+        assert(p.Character:FindFirstChild("Crown") and not p.Character:FindFirstChild("Cape"))
+        assert(h.HumanoidDescription:GetChildren()[1]:GetAppliedInstance() == p.Character.Crown)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn humanoid_description_body_parts_and_colors_apply_to_the_rig() {
     run(
         &[

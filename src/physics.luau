@@ -6401,13 +6401,37 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			local added = {}
-			for _, item in desc:GetAccessories(true) do
+			for _, item in host.listedAccessories(desc, true) do
 				local acc = assetOf(item.AssetId, "Accessory")
 				if acc then
 					h:AddAccessory(acc)
 					table.insert(added, acc)
 				end
 			end
+			-- AccessoryDescription children load a clone of their Instance, or else
+			-- their AssetId, and correct IsLayered. The description cached on the
+			-- Humanoid remembers what each applied, for GetAppliedInstance.
+			local applied = {}
+			for _, child in desc:GetChildren() do
+				if not child:IsA("AccessoryDescription") then
+					continue
+				end
+				local acc, source = nil, child.Instance
+				if source then
+					local found = if source:IsA("Accessory") then source else source:FindFirstChildWhichIsA("Accessory", true)
+					acc = found and found:Clone()
+				elseif child.AssetId ~= 0 then
+					acc = assetOf(child.AssetId, "Accessory")
+				end
+				if acc then
+					local handle = acc:FindFirstChild("Handle")
+					child.IsLayered = handle ~= nil and handle:FindFirstChildWhichIsA("WrapLayer") ~= nil
+					h:AddAccessory(acc)
+					table.insert(added, acc)
+				end
+				table.insert(applied, acc or false)
+			end
+			host.pendingApplied[h] = applied
 			dressed[model] = added
 			for key, class in { Shirt = "Shirt", Pants = "Pants", GraphicTShirt = "ShirtGraphic" } do
 				local id = desc[key]
@@ -6915,8 +6939,14 @@ return function(host, env, world, heartbeat, signal)
 		host.dress(h, desc, true)
 		return m
 	end
-	method("Players", "CreateHumanoidModelFromDescription", makeAvatar)
-	method("Players", "CreateHumanoidModelFromDescriptionAsync", makeAvatar)
+	-- The model's Humanoid caches the description, as in Studio.
+	for _, name in { "CreateHumanoidModelFromDescription", "CreateHumanoidModelFromDescriptionAsync" } do
+		method("Players", name, function(players, desc, kind)
+			local m = makeAvatar(players, desc, kind)
+			host.cacheDescription(m.Humanoid, desc)
+			return m
+		end)
+	end
 
 	-- A HumanoidDescription keeps its emotes in EmotesDataInternal and
 	-- EquippedEmotesDataInternal and its layered accessories in AccessoryBlob, all
@@ -7020,7 +7050,35 @@ return function(host, env, world, heartbeat, signal)
 			return event(o, key)
 		end)
 	end
+	-- GetAccessories lists the accessory properties' items, then the
+	-- AccessoryDescription children, rigid ones with includeRigid.
 	method("HumanoidDescription", "GetAccessories", function(desc, includeRigid)
+		local out = host.listedAccessories(desc, includeRigid)
+		for _, child in desc:GetChildren() do
+			if not child:IsA("AccessoryDescription") then
+				continue
+			elseif child.IsLayered then
+				table.insert(out, {
+					AccessoryType = child.AccessoryType,
+					AssetId = child.AssetId,
+					IsLayered = true,
+					Order = child.Order,
+					Puffiness = child.Puffiness,
+				})
+			elseif includeRigid then
+				table.insert(out, {
+					AccessoryType = child.AccessoryType,
+					AssetId = child.AssetId,
+					IsLayered = false,
+					Position = child.Position,
+					Rotation = child.Rotation,
+					Scale = child.Scale,
+				})
+			end
+		end
+		return out
+	end)
+	function host.listedAccessories(desc, includeRigid)
 		local out = {}
 		for _, item in json(desc, "AccessoryBlob", {}) do
 			local ok, kind = pcall(function()
@@ -7048,7 +7106,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		return out
-	end)
+	end
 	-- With includeRigidAccessories, entries without an Order replace the rigid
 	-- accessory properties; the rest become the layered accessories.
 	method("HumanoidDescription", "SetAccessories", function(desc, list, includeRigid)
@@ -7109,10 +7167,35 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local copy = desc:Clone()
 		copy.Name = "HumanoidDescription"
+		local applied, i = host.pendingApplied[h], 0
+		host.pendingApplied[h] = nil
+		for _, child in copy:GetChildren() do
+			if child:IsA("AccessoryDescription") then
+				i += 1
+				host.appliedAccessory[child] = applied and applied[i] or nil
+			end
+		end
 		copy.Parent = h
 		return copy
 	end
 	host.cacheDescription = cacheDescription
+	-- The accessory an applied description's AccessoryDescription put on the
+	-- character, kept even after it leaves, with Studio's errors otherwise. Clients'
+	-- copies of a description the server applied have none.
+	host.pendingApplied, host.appliedAccessory = {}, {}
+	method("AccessoryDescription", "GetAppliedInstance", function(item)
+		local desc = item.Parent
+		if not (desc and desc:IsA("HumanoidDescription")) then
+			error("AccessoryDescription is not parented to a HumanoidDescription. Did you call ApplyDescription()?", 2)
+		elseif not (desc.Parent and desc.Parent:IsA("Humanoid")) then
+			error("HumanoidDescription is not parented to a Humanoid. Did you call ApplyDescription()?", 2)
+		end
+		local acc = host.appliedAccessory[item]
+		if not acc then
+			error("Instance not found in the Humanoid. Check if you called ApplyDescription() on the server or client.", 2)
+		end
+		return acc
+	end)
 	local function applyDescription(h, desc, reset)
 		if typeof(desc) ~= "Instance" or not desc:IsA("HumanoidDescription") then
 			error(`invalid argument #1 (HumanoidDescription expected, got {typeof(desc)})`, 3)
