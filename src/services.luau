@@ -1818,7 +1818,7 @@ return function(host, env, heartbeat, signal)
 		end
 		table.insert(headless.invitePrompts, { player = player, options = options })
 		env.task.defer(function()
-			local copy = host.replicas(player)[1]
+			local copy = host.clientCopy(player, player)
 			if copy and player.Parent == players then
 				host.event(copy.Parent.Parent:GetService("SocialService"), "GameInvitePromptClosed"):fire(copy, {})
 			end
@@ -3942,7 +3942,7 @@ return function(host, env, heartbeat, signal)
 	-- Finished events fire on the server and on the buyer's client.
 	local function finished(player, key, ...)
 		game:GetService("MarketplaceService")[key]:fire(...)
-		local copy = host.replicas(player)[1]
+		local copy = host.clientCopy(player, player)
 		if copy then
 			local args = table.pack(...)
 			if args[1] == player then
@@ -4376,7 +4376,7 @@ return function(host, env, heartbeat, signal)
 				headless.memberships[player.UserId] = Enum.MembershipType.Premium
 				players.PlayerMembershipChanged:fire(player)
 			end
-			local copy = host.replicas(player)[1]
+			local copy = host.clientCopy(player, player)
 			if copy then
 				host.onClient(player, function()
 					copy.Parent.Parent:GetService("MarketplaceService").PromptPremiumPurchaseFinished:fire()
