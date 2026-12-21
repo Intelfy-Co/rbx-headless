@@ -5815,9 +5815,10 @@ return function(host, env, heartbeat, signal)
 			end
 			return S.Idle
 		end
+		-- A destroyed object keeps no state, so hover and press lists may still hold one.
 		local function announce(before)
 			for obj, was in before do
-				if stateOf(obj) ~= was then
+				if not host.isDestroyed(obj) and stateOf(obj) ~= was then
 					host.event(obj, "GuiState"):fire()
 					host.event(obj, "Changed"):fire("GuiState")
 					host.noteChange(obj, "GuiState")
@@ -5827,7 +5828,9 @@ return function(host, env, heartbeat, signal)
 		local function snapshot(list)
 			local before = {}
 			for _, obj in list do
-				before[obj] = before[obj] or stateOf(obj)
+				if not host.isDestroyed(obj) then
+					before[obj] = before[obj] or stateOf(obj)
+				end
 			end
 			return before
 		end
@@ -5945,7 +5948,7 @@ return function(host, env, heartbeat, signal)
 				now[obj] = true
 			end
 			for obj in old do
-				if not now[obj] then
+				if not now[obj] and not host.isDestroyed(obj) then
 					obj.MouseLeave:fire(x, y)
 				end
 			end
