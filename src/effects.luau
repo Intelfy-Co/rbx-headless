@@ -451,4 +451,73 @@ return function(host, env, heartbeat)
 			},
 		})
 	end
+
+	-- Material overrides. Each MaterialService keeps the MaterialVariant name that
+	-- overrides each base material, its own name until SetBaseMaterialOverride
+	-- changes it, or the (Material)Name property a place saved. A client reads the
+	-- server's names until it sets its own, as the properties replicate. Neon, Glass,
+	-- ForceField, Air and Water cannot be overridden, as in Studio. Overrides change
+	-- nothing else, since nothing is rendered.
+	do
+		local UNSUPPORTED = { Neon = true, Glass = true, ForceField = true, Air = true, Water = true }
+		local names = {}
+		local function shown(v)
+			return if type(v) == "number" then "double" else typeof(v)
+		end
+		local function material(v, name)
+			local item
+			if typeof(v) == "EnumItem" and v.EnumType == Enum.Material then
+				item = v
+			elseif type(v) == "string" then
+				item = (Enum.Material :: any)[v]
+			elseif type(v) == "number" then
+				item = Enum.Material:FromValue(v)
+			end
+			if not item then
+				error(`Unable to cast {shown(v)} to Material`, 3)
+			elseif UNSUPPORTED[item.Name] then
+				error(`{name} failed: Material '{item.Name}' is not supported.`, 3)
+			end
+			return item
+		end
+		local function override(ms, item)
+			local own = names[ms]
+			if own and own[item] ~= nil then
+				return own[item]
+			end
+			local original = host.original and host.original(ms)
+			if original and original ~= ms then
+				return override(original, item)
+			end
+			local ok, saved = pcall(raw, ms, item.Name .. "Name")
+			return if ok and type(saved) == "string" and saved ~= "" then saved else item.Name
+		end
+		method("MaterialService", "GetBaseMaterialOverride", function(ms, m)
+			return override(ms, material(m, "GetBaseMaterialOverride"))
+		end)
+		method("MaterialService", "SetBaseMaterialOverride", function(ms, m, name)
+			local item = material(m, "SetBaseMaterialOverride")
+			if type(name) == "number" then
+				name = tostring(name)
+			elseif type(name) ~= "string" then
+				error(`Unable to cast {shown(name)} to string`, 2)
+			end
+			names[ms] = names[ms] or {}
+			names[ms][item] = name
+		end)
+		-- The first MaterialVariant under the service with that name and BaseMaterial.
+		method("MaterialService", "GetMaterialVariant", function(ms, m, name)
+			local item = material(m, "GetMaterialVariant")
+			name = if type(name) == "number" then tostring(name) else name
+			if type(name) ~= "string" then
+				error(`Unable to cast {shown(name)} to string`, 2)
+			end
+			for _, o in ms:GetDescendants() do
+				if o:IsA("MaterialVariant") and o.Name == name and o.BaseMaterial == item then
+					return o
+				end
+			end
+			return nil
+		end)
+	end
 end
