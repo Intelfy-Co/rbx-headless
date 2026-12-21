@@ -3,7 +3,7 @@
 -- their values. Each call returns a fresh table. Creation tokens, prompt answers
 -- and moderation come from headless.avatarCreation, and headless.avatarCreationLog
 -- records each prompt.
-return function(host, env)
+return function(host, env, signal)
 	local V, UV = Vector3.new, Vector2.new
 	local A = Enum.AssetType
 	local headless, task = env.headless, env.task
@@ -501,5 +501,199 @@ return function(host, env)
 		local outfit = newId()
 		moderate(p, made, outfit, Enum.OutfitType.Makeup)
 		return O.Success, outfit, results
+	end)
+
+	-- Avatar generation, on the server: a session, a selfie, 2D previews and the
+	-- generated avatar, each taking headless.avatarCreation.generationTime seconds (a
+	-- frame by default) and failing with headless.avatarCreation.generationError, a
+	-- message or a function of the method's name and its inputs. A session request's
+	-- callback gets headless.avatarCreation.session's SessionTime, Allowed2DGenerations
+	-- and Allowed3DGenerations (600, 5 and 1 by default, which Roblox does not
+	-- document) after its WaitTime (0 by default), unless its connection is
+	-- disconnected first. The selfie prompt returns a new FileId, or raises
+	-- "Name: description" for headless.avatarCreation.selfieError, one of Roblox's
+	-- error names. Each preview and avatar counts against its session's allowance.
+	local SELFIE = {
+		SelfieConsentDenied = "Selfie consent not accepted",
+		QRTooManyRequests = "Failure to generate QR url due to too many requests; please wait and try again later",
+		MediaPermissionsDenied = "Permissions not granted for taking photo",
+		FeatureUnavailable = "Feature not available for player",
+		GenerationInProgress = "Generation already in progress for player",
+	}
+	local sessions, files, previews, generations = {}, {}, {}, {}
+	local function serverOnly(svc, name)
+		local root = svc:FindFirstAncestorOfClass("DataModel")
+		if root and root ~= game then
+			error(`{name} can only be called from the server`, 3)
+		end
+	end
+	local function work(name, inputs, progress)
+		if progress ~= nil and type(progress) ~= "function" then
+			error(`Unable to cast {shown(progress)} to function`, 3)
+		end
+		local e = fixture().generationError
+		if type(e) == "function" then
+			e = e(name, inputs)
+		end
+		local t = fixture().generationTime
+		if t then
+			task.wait(t)
+		else
+			task.wait()
+		end
+		if type(e) == "string" then
+			error(e, 3)
+		end
+		if progress then
+			progress({ Progress = 1 })
+		end
+	end
+	local function params(v, keys)
+		if type(v) ~= "table" then
+			error(`Unable to cast {shown(v)} to Dictionary`, 3)
+		end
+		for _, key in keys do
+			if type(v[key]) ~= "string" then
+				error(`{key} must be a string`, 3)
+			end
+		end
+		return v
+	end
+	local function session(id, kind)
+		local s = sessions[id]
+		if not s or s.player.Parent == nil then
+			error("Invalid avatar generation session", 3)
+		elseif s.used[kind] >= s.info[kind] then
+			error(`The session has no {kind} left`, 3)
+		end
+		return s
+	end
+	host.method("AvatarCreationService", "RequestAvatarGenerationSessionAsync", function(svc, player, callback)
+		serverOnly(svc, "RequestAvatarGenerationSessionAsync")
+		target(svc, player, "RequestAvatarGenerationSessionAsync")
+		if type(callback) ~= "function" then
+			error(`Unable to cast {shown(callback)} to function`, 2)
+		end
+		task.wait()
+		local f = fixture().session or {}
+		local ready = signal()
+		local connection = ready:Connect(callback)
+		local waitTime = f.WaitTime or 0
+		task.delay(waitTime, function()
+			if not connection.Connected or player.Parent == nil then
+				return
+			end
+			local info = {
+				SessionId = newId(),
+				SessionTime = f.SessionTime or 600,
+				Allowed2DGenerations = f.Allowed2DGenerations or 5,
+				Allowed3DGenerations = f.Allowed3DGenerations or 1,
+			}
+			sessions[info.SessionId] = { player = player, info = info, used = { Allowed2DGenerations = 0, Allowed3DGenerations = 0 } }
+			task.delay(info.SessionTime, function()
+				sessions[info.SessionId] = nil
+			end)
+			ready:fire(table.clone(info))
+		end)
+		return connection, waitTime
+	end)
+	host.method("AvatarCreationService", "PromptSelectAvatarGenerationImageAsync", function(svc, player)
+		serverOnly(svc, "PromptSelectAvatarGenerationImageAsync")
+		local p = target(svc, player, "PromptSelectAvatarGenerationImageAsync")
+		table.insert(headless.avatarCreationLog, { kind = "selfie", player = p })
+		task.wait()
+		local failure = fixture().selfieError
+		if type(failure) == "function" then
+			failure = failure(p)
+		end
+		if failure then
+			error(`{failure}: {SELFIE[failure] or failure}`, 2)
+		end
+		local id = newId()
+		files[id] = p
+		return id
+	end)
+	host.method("AvatarCreationService", "GenerateAvatar2DPreviewAsync", function(svc, args, progress)
+		serverOnly(svc, "GenerateAvatar2DPreviewAsync")
+		params(args, { "SessionId", "FileId" })
+		local s = session(args.SessionId, "Allowed2DGenerations")
+		if files[args.FileId] ~= s.player then
+			error("Invalid FileId", 2)
+		end
+		s.used.Allowed2DGenerations += 1
+		work("GenerateAvatar2DPreviewAsync", args, progress)
+		local id = newId()
+		previews[id] = { session = args.SessionId, prompt = args.TextPrompt }
+		return id
+	end)
+	-- A preview loads on a client as a blank 512 by 512 EditableImage, or the image
+	-- headless.avatarCreation.preview returns for the preview ID and text prompt.
+	host.method("AvatarCreationService", "LoadAvatar2DPreviewAsync", function(svc, id)
+		local root = svc:FindFirstAncestorOfClass("DataModel")
+		if not root or root == game then
+			error("LoadAvatar2DPreviewAsync can only be called from a client", 2)
+		elseif type(id) ~= "string" then
+			error(`Unable to cast {shown(id)} to string`, 2)
+		end
+		local preview = previews[id]
+		task.wait()
+		if not preview then
+			error("Invalid previewId", 2)
+		end
+		local make = fixture().preview
+		local image = if type(make) == "function" then make(id, preview.prompt) else nil
+		return image or root:GetService("AssetService"):CreateEditableImage({ Size = Vector2.new(512, 512) })
+	end)
+	host.method("AvatarCreationService", "GenerateAvatarAsync", function(svc, args, progress)
+		serverOnly(svc, "GenerateAvatarAsync")
+		params(args, { "SessionId", "PreviewId" })
+		local s = session(args.SessionId, "Allowed3DGenerations")
+		if not previews[args.PreviewId] or previews[args.PreviewId].session ~= args.SessionId then
+			error("Invalid PreviewId", 2)
+		end
+		s.used.Allowed3DGenerations += 1
+		work("GenerateAvatarAsync", args, progress)
+		local id = newId()
+		generations[id] = { player = s.player, preview = args.PreviewId }
+		return id
+	end)
+	-- The generated avatar is headless.avatarCreation.avatar(generationId), a
+	-- HumanoidDescription, or by default one with a BodyPartDescription for each body
+	-- part holding a Folder with one MeshPart. Each load returns a copy; once the
+	-- server and the player's client have both loaded it, the ID is spent.
+	local function defaultAvatar()
+		local d = Instance.new("HumanoidDescription")
+		for _, part in PARTS do
+			local folder = Instance.new("Folder")
+			folder.Name = part
+			local mesh = Instance.new("MeshPart")
+			mesh.Name = part
+			mesh.Parent = folder
+			local b = Instance.new("BodyPartDescription")
+			b.BodyPart, b.Instance, b.Parent = Enum.BodyPart[part], folder, d
+		end
+		return d
+	end
+	host.method("AvatarCreationService", "LoadGeneratedAvatarAsync", function(svc, id)
+		if type(id) ~= "string" then
+			error(`Unable to cast {shown(id)} to string`, 2)
+		end
+		task.wait()
+		local g = generations[id]
+		if not g then
+			error("Invalid generationId", 2)
+		end
+		local root = svc:FindFirstAncestorOfClass("DataModel")
+		local onClient = root ~= nil and root ~= game
+		if onClient and host.original(root:GetService("Players").LocalPlayer) ~= g.player then
+			error("Invalid generationId", 2)
+		end
+		g[if onClient then "client" else "server"] = true
+		if g.client and g.server then
+			generations[id] = nil
+		end
+		local make = fixture().avatar
+		local avatar = if type(make) == "function" then make(id) else nil
+		return if avatar then avatar:Clone() else defaultAvatar()
 	end)
 end
