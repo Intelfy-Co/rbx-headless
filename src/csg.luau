@@ -171,6 +171,7 @@ return function(host, env)
 			end
 		end
 		result.Size = hi - lo
+		host.rawSet(result, "InitialSize", hi - lo)
 		result.CFrame = base.CFrame * CFrame.new((lo + hi) / 2)
 		result.CollisionFidelity = collision or Enum.CollisionFidelity.Default
 		result.RenderFidelity = render or Enum.RenderFidelity.Automatic
@@ -181,4 +182,20 @@ return function(host, env)
 			return operate(base, name, parts, collision, render)
 		end)
 	end
+	-- The geometry is the box of InitialSize, the size an operation made it at, so
+	-- taking another operation's geometry sets the part's size to the source's
+	-- InitialSize and keeps everything else, as in Studio. A part operation made with
+	-- Instance.new has no geometry, which leaves a 1-stud cube; a source that is not a
+	-- part operation, or nil, changes nothing.
+	host.method("PartOperation", "SubstituteGeometry", function(part, source)
+		if source ~= nil and typeof(source) ~= "Instance" then
+			error("Unable to cast value to Object", 2)
+		end
+		if source == nil or not source:IsA("PartOperation") then
+			return
+		end
+		local size = host.rawGet(source, "InitialSize")
+		host.rawSet(part, "InitialSize", size)
+		part.Size = size
+	end)
 end
