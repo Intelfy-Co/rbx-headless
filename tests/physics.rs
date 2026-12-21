@@ -2435,7 +2435,9 @@ fn camera_roll_occlusion_and_terrain_cell_helpers() {
         t:ReplaceMaterial(Region3.new(V(-8,32,-8),V(8,48,8)),4,Enum.Material.Grass,Enum.Material.Sand)
         assert(workspace:Raycast(V(0,50,3),down).Material==Enum.Material.Sand)
         t:ReplaceMaterial(Region3.new(V(-8,32,-8),V(0,48,8)),4,Enum.Material.Sand,Enum.Material.Mud)
-        assert(workspace:Raycast(V(0,50,3),down).Material==Enum.Material.Sand, "a primitive crossing the edge keeps its material")
+        -- A primitive crossing the region's edge becomes cells, and those inside change.
+        local mud,sand=workspace:Raycast(V(-2,50,3),down),workspace:Raycast(V(2,50,3),down)
+        assert(mud.Material==Enum.Material.Mud and sand.Material==Enum.Material.Sand and sand.Position.Y==42.5, sand.Position)
         t:FillRegion(region,4,Enum.Material.Air)
         assert(t:ReadVoxels(region,4)[1][1][1]==Enum.Material.Air and not workspace:Raycast(V(2,10,2),down))
         assert(not pcall(t.FillRegion,t,Region3.new(V(0,0,0),V(3,4,4)),4,Enum.Material.Rock))
@@ -2915,12 +2917,65 @@ fn explosions_carve_craters_in_terrain_but_not_water() {
  local hit=workspace:Raycast(V(20,30,20), V(0,-60,0))
  assert(hit and hit.Material==Enum.Material.Sand, "cells outside the radius stay")
  hit=workspace:Raycast(V(0,7,0), V(0,-60,0))
- -- The Fill block below crosses the crater's edge, so it stays whole.
- assert(hit and hit.Material==Enum.Material.Grass and math.abs(hit.Position.Y)<0.01, tostring(hit and hit.Position))
+ -- The Fill block below crosses the crater's edge, so the crater cuts into it: its
+ -- cells whose centers lie within the radius go, and the rest stay.
+ assert(hit and hit.Material==Enum.Material.Grass and math.abs(hit.Position.Y+4)<0.01, tostring(hit and hit.Position))
+ local below=Region3.new(V(-40,-20,-40), V(40,0,40))
+ local n, mats=0, t:ReadVoxels(below, 4)
+ for i=1,#mats do for j=1,#mats[i] do for k=1,#mats[i][j] do
+  if mats[i][j][k]==Enum.Material.Grass then n+=1 end
+ end end end
+ assert(n==20*5*20-16, n)
+ assert(workspace:Raycast(V(30,30,30), V(0,-60,0)).Position.Y==8, "sand beyond the crater stays")
  -- A Fill primitive wholly inside the blast goes.
  assert(workspace:Raycast(V(60,20,0), V(0,-30,0)).Position.Y==4)
  blast(V(60,2,0), 6, Enum.ExplosionType.Craters)
- assert(workspace:Raycast(V(60,20,0), V(0,-30,0)).Position.Y==0)
+ -- So do the Grass cells below whose centers it reaches.
+ assert(math.abs(workspace:Raycast(V(60,20,0), V(0,-30,0)).Position.Y+4)<0.01)
+ "#,
+    );
+}
+// Edits that cross a Fill primitive turn it into cells and change the part inside,
+// and an Air fill empties the terrain inside it, cells and primitives alike.
+#[test]
+fn terrain_edits_cut_into_fill_primitives() {
+    test(
+        r#"
+ local V, M = Vector3.new, Enum.Material
+ local t = workspace.Terrain
+ local down = V(0, -40, 0)
+ local function at(x, z)
+  return workspace:Raycast(V(x, 20, z), down)
+ end
+ t:FillBlock(CFrame.new(0, -2, 0), V(40, 4, 40), M.Grass)
+ t:FillBall(V(30, 0, 30), 6, M.Rock)
+ local region = Region3.new(V(0, -4, 0), V(20, 0, 20))
+ -- Only the Grass primitive changes, and only inside the region.
+ t:ReplaceMaterial(region, 4, M.Grass, M.Sand)
+ assert(at(10, 10).Material == M.Sand and at(10, 10).Position.Y == 0)
+ assert(at(-10, -10).Material == M.Grass and at(-10, -10).Position.Y == 0)
+ local mats, occs = t:ReadVoxels(Region3.new(V(-4, -4, -4), V(4, 0, 4)), 4)
+ assert(mats[1][1][1] == M.Grass and mats[2][1][2] == M.Sand and occs[2][1][2] == 1)
+ assert(at(30, 30).Material == M.Rock and math.abs(at(30, 30).Position.Y - 6) < 0.01, "the ball stays a shape")
+ -- An Air fill cuts a hole through a primitive and the cells under it.
+ t:FillBlock(CFrame.new(-10, -2, -10), V(8, 4, 8), M.Air)
+ assert(at(-10, -10) == nil and at(-18, -10).Material == M.Grass)
+ t:FillBlock(CFrame.new(10, -2, 10), V(8, 4, 8), M.Air)
+ assert(at(10, 10) == nil and at(18, 10).Material == M.Sand)
+ -- A cell keeps the share of its volume outside the fill, water included.
+ t:FillRegion(Region3.new(V(40, 0, 0), V(44, 4, 4)), 4, M.Rock)
+ t:FillBlock(CFrame.new(42, 3, 2), V(4, 2, 4), M.Air)
+ mats, occs = t:ReadVoxels(Region3.new(V(40, 0, 0), V(44, 4, 4)), 4)
+ assert(mats[1][1][1] == M.Rock and occs[1][1][1] == 0.5 and at(42, 2).Position.Y == 2)
+ t:FillBlock(CFrame.new(62, 2, 2), V(12, 4, 4), M.Water)
+ t:FillBlock(CFrame.new(62, 2, 2), V(4, 4, 4), M.Air)
+ assert(at(62, 2) == nil and at(58, 2).Material == M.Water and at(66, 2).Material == M.Water)
+ -- A primitive wholly inside an Air fill goes without leaving cells.
+ local before = t:CountCells()
+ t:FillBlock(CFrame.new(-60, 2, 0), V(4, 4, 4), M.Rock)
+ assert(at(-60, 0).Material == M.Rock)
+ t:FillBlock(CFrame.new(-60, 2, 0), V(12, 12, 12), M.Air)
+ assert(at(-60, 0) == nil and t:CountCells() == before)
  "#,
     );
 }

@@ -203,7 +203,7 @@ return function(host, world, insert, remove)
 	host.method("Terrain", "ReplaceMaterial", function(t, region, res, from, to)
 		assert(ids[from] and ids[to], "Invalid terrain material")
 		local half = region.Size / 2
-		host.replaceTerrainPrimitives(region.CFrame.Position - half, region.CFrame.Position + half, from, to)
+		host.replaceTerrainPrimitives(t, region.CFrame.Position - half, region.CFrame.Position + half, from, to)
 		write(t, region, res, function(_, _, _, mat, fill, slot, liquid)
 			if from == water and liquid > 0 and from ~= to then
 				if to == air then
