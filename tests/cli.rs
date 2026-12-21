@@ -13237,6 +13237,65 @@ fn notification_opt_in_prompts_follow_fixtures() {
     );
 }
 #[test]
+fn avatar_creation_validation_rules_match_studio() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local service = game:GetService("AvatarCreationService")
+        local rules = service:GetValidationRules()
+        local A, V = Enum.AssetType, Vector3.new
+        assert(rules.MeshRules.BodyPartMaxTriangles[A.Torso] == 1750 and rules.MeshRules.AccessoryMaxTriangles == 4000)
+        assert(rules.TextureRules.MaxTextureSize == 1024 and rules.TextureRules.AssetTextureLimits[A.LipMakeup].ColorMapSize == 1024)
+        local hat = rules.AccessoryRules[A.Hat]
+        assert(hat.RigidAllowed and hat.Attachments[1].Name == "HatAttachment" and hat.Attachments[1].Size == V(3, 4, 3))
+        assert(rules.FullBodyRules.Bounds.Classic.MaxSize == V(8, 10, 4))
+        local neck = rules.BodyPartRules[A.DynamicHead].SubParts.Head.NeckRigAttachment
+        assert(neck.LowerBound.Y < -1.5 and math.abs(neck.UpperBound.Y + 0.09) < 1e-6)
+        -- Each call returns a fresh table.
+        rules.MeshRules.AccessoryMaxTriangles = 1
+        assert(service:GetValidationRules().MeshRules.AccessoryMaxTriangles == 4000)
+        -- The whole table, serialized with sorted keys, hashes as Studio's reading did.
+        local function num(n)
+            if n == math.floor(n) and math.abs(n) < 1e15 then return string.format("%d", n) end
+            return string.format("%.9g", n)
+        end
+        local function key(k)
+            return if type(k) == "string" then k else "[" .. tostring(k) .. "]"
+        end
+        local function ser(v, ind)
+            local t = typeof(v)
+            if t == "table" then
+                local ks = {}
+                for k in v do table.insert(ks, k) end
+                table.sort(ks, function(a, b) return tostring(a) < tostring(b) end)
+                local out = { "{" }
+                for _, k in ks do table.insert(out, ind .. "\t" .. key(k) .. " = " .. ser(v[k], ind .. "\t") .. ",") end
+                table.insert(out, ind .. "}")
+                return table.concat(out, "\n")
+            elseif t == "Vector3" then return `V({num(v.X)}, {num(v.Y)}, {num(v.Z)})`
+            elseif t == "Vector2" then return `Vector2.new({num(v.X)}, {num(v.Y)})`
+            elseif t == "Color3" then return `Color3.new({num(v.R)}, {num(v.G)}, {num(v.B)})`
+            elseif t == "number" then return num(v)
+            elseif t == "string" then return string.format("%q", v)
+            end
+            return tostring(v)
+        end
+        local text = ser(service:GetValidationRules(), "")
+        local h = 5381
+        for i = 1, string.len(text) do h = (h * 33 + string.byte(text, i)) % 4294967296 end
+        assert(string.len(text) == 21079 and h == 2350281818, `{string.len(text)} {h}`)
+        -- Clients read the same rules.
+        assert(headless.client(game.Players:GetPlayers()[1], "return game:GetService('AvatarCreationService'):GetValidationRules().MeshRules.AccessoryMaxTriangles") == 4000)
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn avatar_editor_follows_catalog_inventory_and_prompt_fixtures() {
     run(
         &[

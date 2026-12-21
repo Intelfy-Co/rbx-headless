@@ -711,6 +711,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "avatarCreation",
+        lua.load(include_str!("avatarcreation.luau"))
+            .set_name("@avatarcreation")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "csg",
         lua.load(include_str!("csg.luau"))
             .set_name("@csg")
