@@ -609,6 +609,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "commerce",
+        lua.load(include_str!("commerce.luau"))
+            .set_name("@commerce")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "effects",
         lua.load(include_str!("effects.luau"))
             .set_name("@effects")

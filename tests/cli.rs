@@ -12737,6 +12737,83 @@ fn captures_take_save_share_read_and_upload_from_fixtures() {
     );
 }
 #[test]
+fn commerce_products_report_prompt_and_grant_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local players = game.Players:GetPlayers()
+        local p, other = players[1], players[2]
+        local commerce = game:GetService("CommerceService")
+        headless.commerceProducts = {
+            ["123"] = { Item = { Name = "Plush", DisplayPrice = "$19.99", IconImageAssetId = 9 }, AvatarAssetId = 555, DeveloperProductId = 77, Benefits = { { Type = "DeveloperProduct", Id = 77 } } },
+            ["COM-456"] = { IsForSale = false, Item = { Name = "Mug" } },
+        }
+        -- Product info needs a signed-in user: the server gets HTTP 401.
+        local ok, err = pcall(commerce.GetCommerceProductInfoAsync, commerce, "123")
+        assert(not ok and err:find("401"), err)
+        local info = headless.client(p, [[
+            local cs = game:GetService("CommerceService")
+            local a = cs:GetCommerceProductInfoAsync("COM-123")
+            local b = cs:GetCommerceProductInfoAsync("456")
+            local ok, err = pcall(cs.GetCommerceProductInfoAsync, cs, "999")
+            return { a.IsForSale, a.Item.Name, a.Item.DisplayPrice, a.Item.IsPurchasable, a.Benefits[1].Id, b.IsForSale, ok, err }
+        ]])
+        assert(info[1] == true and info[2] == "Plush" and info[3] == "$19.99" and info[4] == true and info[5] == 77)
+        assert(info[6] == false and info[7] == false and info[8]:find("404"))
+        assert(headless.limits.missingCommerceProduct == 1)
+        -- A purchase grants the bundled avatar item and developer product receipt.
+        local receipts = {}
+        game:GetService("MarketplaceService").ProcessReceipt = function(r)
+            table.insert(receipts, r)
+            return Enum.ProductPurchaseDecision.PurchaseGranted
+        end
+        local finished = {}
+        commerce.PromptCommerceProductPurchaseFinished:Connect(function(player, id) table.insert(finished, { player, id }) end)
+        headless.commercePurchase = true
+        commerce:PromptCommerceProductPurchase(p, "123")
+        assert(#headless.commercePrompts == 1 and #headless.commercePurchases == 0)
+        task.wait(0.1)
+        assert(#headless.commercePurchases == 1 and headless.ownedAssets[p.UserId][555])
+        assert(#receipts == 1 and receipts[1].ProductId == 77 and receipts[1].ProductPurchaseChannel == Enum.ProductPurchaseChannel.CommerceProduct)
+        assert(#finished == 1 and finished[1][1] == p and finished[1][2] == "123")
+        -- Off sale, declined or ineligible: the flow finishes without a purchase.
+        commerce:PromptCommerceProductPurchase(p, "COM-456")
+        headless.policies = { [other.UserId] = { IsEligibleToPurchaseCommerceProduct = false } }
+        commerce:PromptCommerceProductPurchase(other, "123")
+        task.wait(0.1)
+        assert(#headless.commercePurchases == 1 and #finished == 3)
+        -- A client prompts only its local player, and hears the flow finish.
+        local r = headless.client(p, [[
+            local cs = game:GetService("CommerceService")
+            local seen
+            cs.PromptCommerceProductPurchaseFinished:Connect(function(player, id) seen = { player == game.Players.LocalPlayer, id } end)
+            local others = game.Players:GetPlayers()
+            local stranger = if others[1] == game.Players.LocalPlayer then others[2] else others[1]
+            local ok = pcall(cs.PromptCommerceProductPurchase, cs, stranger, "123")
+            cs:PromptCommerceProductPurchase(game.Players.LocalPlayer, "123")
+            task.wait(0.1)
+            return { ok, seen[1], seen[2], cs:UserEligibleForRealWorldCommerceAsync() }
+        ]])
+        assert(r[1] == false and r[2] == true and r[3] == "123" and r[4] == true)
+        assert(#headless.commercePurchases == 2 and #finished == 4)
+        assert(headless.client(other, "return game:GetService('CommerceService'):UserEligibleForRealWorldCommerceAsync()") == false)
+        assert(commerce:UserEligibleForRealWorldCommerceAsync() == false, "no user on the server")
+        -- The legacy browser opens only for allowlisted URLs.
+        headless.commerceAllowlist = { "https://shop.example/" }
+        commerce:PromptRealWorldCommerceBrowser(p, "https://shop.example/item")
+        commerce:PromptRealWorldCommerceBrowser(p, "https://elsewhere.example/")
+        assert(headless.commerceBrowserPrompts[1].opened and not headless.commerceBrowserPrompts[2].opened)
+        assert(not pcall(commerce.PromptRealWorldCommerceBrowser, commerce, p, 5))
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn notification_opt_in_prompts_follow_fixtures() {
     run(
         &[
