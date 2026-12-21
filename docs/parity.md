@@ -279,16 +279,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 223. [ ] **Chat window layout.** ChatWindowConfiguration `DeriveNewMessageProperties`, and `AbsolutePosition` and `AbsoluteSize` of the chat window, input bar and channel tabs, with the input bar's `IsFocused`.
    `DeriveNewMessageProperties` and the input bar's focus from / and KeyboardKeyCode with `IsFocused` (#51). Remaining: AbsolutePosition and AbsoluteSize of the chat window, input bar and channel tabs, which need the core chat UI's layout; Roblox does not document it, so it needs measuring in a Studio playtest.
 224. [x] **Path2D.** (#51) Control point methods, `ControlPointChanged`, and positions, tangents, lengths and bounding rectangles along the curve.
-225. [x] **Beam and trail effects.** Beam `SetTextureOffset` and Trail `Clear`.
-226. [x] **Applied accessories.** AccessoryDescription `GetAppliedInstance` for the accessories a HumanoidDescription put on a character.
-227. [x] **Captures.** CaptureService screenshots, video captures, gallery prompts and uploads, with outcomes from a fixture.
-228. [x] **Real-world commerce.** CommerceService product info, eligibility and purchase prompts, with outcomes from a fixture.
-229. [x] **Generation services.** GenerationService mesh and model generation and TextGenerator `GenerateTextAsync`, with results from a fixture.
+225. [x] **Beam and trail effects.** (#52) Beam `SetTextureOffset` and Trail `Clear`.
+226. [x] **Applied accessories.** (#52) AccessoryDescription `GetAppliedInstance` for the accessories a HumanoidDescription put on a character.
+227. [x] **Captures.** (#52) CaptureService screenshots, video captures, gallery prompts and uploads, with outcomes from a fixture.
+228. [x] **Real-world commerce.** (#52) CommerceService product info, eligibility and purchase prompts, with outcomes from a fixture.
+229. [x] **Generation services.** (#52) GenerationService mesh and model generation and TextGenerator `GenerateTextAsync`, with results from a fixture.
    The ephemeral methods, which Roblox documents as only for Roblox Assistant in Studio edit mode, and `SegmentMeshAsync`, which only Studio may call, leave the baseline.
 230. [ ] **Avatar creation.** AvatarCreationService generation, previews, prompts and UGC validation, with outcomes from a fixture and the avatar rules.
    The `ValidateUGC` methods, which Roblox documents as Studio only, leave the baseline. Not started yet: `GetValidationRules` returns Roblox's validation limits, which the reference does not list, so it needs a Studio reading; the rest can follow the captures fixture's pattern.
-231. [x] **Text to speech and recording.** AudioTextToSpeech loading and playback and AudioRecorder recording on the virtual clock, from fixtures.
-232. [x] **VR navigation.** VRService touchpad modes, navigation requests, `VREnabled`, `GuiInputUserCFrame` and `ThirdPersonFollowCamEnabled`, from the VR fixture.
+231. [x] **Text to speech and recording.** (#52) AudioTextToSpeech loading and playback and AudioRecorder recording on the virtual clock, from fixtures.
+232. [x] **VR navigation.** (#52) VRService touchpad modes, navigation requests, `VREnabled`, `GuiInputUserCFrame` and `ThirdPersonFollowCamEnabled`, from the VR fixture.
 233. [ ] **IK controls.** IKControl chains, node CFrames and smoothed targets, solved toward their targets.
 234. [ ] **Adornment handles.** Handles, ArcHandles and HandleAdornment mouse events, from the mouse over them.
 235. [ ] **Audio filters and analysis.** AudioFilter `GetGainAt`, AudioAnalyzer `GetSpectrum`, `PeakLevel` and `RmsLevel`, AudioSpeechToText `VoiceDetected` and AudioRecorder `TimeLength`.
