@@ -5700,6 +5700,70 @@ fn older_datatype_spellings_and_functions_match_roblox() {
     );
 }
 
+// EncodingService encodes Base64, hashes with each HashAlgorithm and compresses
+// with Zstandard, as Roblox documents.
+#[test]
+fn encoding_service_base64_hashes_and_compression() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local E = game:GetService("EncodingService")
+        local H = Enum.HashAlgorithm
+        local function hex(s)
+            return (string.gsub(s, ".", function(c)
+                return string.format("%02x", string.byte(c))
+            end))
+        end
+        local function fails(fn, text)
+            local ok, err = pcall(fn)
+            assert(not ok and string.find(tostring(err), text, 1, true), tostring(err))
+        end
+        -- Base64 with the standard alphabet and padding.
+        local encoded = E:Base64Encode(buffer.fromstring("hello world!?"))
+        assert(type(encoded) == "buffer" and buffer.tostring(encoded) == "aGVsbG8gd29ybGQhPw==")
+        assert(buffer.tostring(E:Base64Encode(buffer.create(0))) == "")
+        assert(buffer.tostring(E:Base64Decode(encoded)) == "hello world!?")
+        assert(buffer.tostring(E:Base64Decode(buffer.fromstring("+/8="))) == "\251\255")
+        fails(function() E:Base64Decode(buffer.fromstring("a$b=")) end, "Failed to decode Base64 data")
+        fails(function() E:Base64Decode(buffer.fromstring("aGVsbG8")) end, "Failed to decode Base64 data")
+        fails(function() E:Base64Encode("text") end, "Unable to cast string to buffer")
+        -- Digests of "abc" from each algorithm's published test vectors.
+        local digests = {
+            [H.Md5] = "900150983cd24fb0d6963f7d28e17f72",
+            [H.Sha1] = "a9993e364706816aba3e25717850c26c9cd0d89d",
+            [H.Sha256] = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            [H.Blake2b] = "bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319",
+            [H.Blake3] = "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        }
+        for algorithm, digest in digests do
+            assert(hex(E:ComputeStringHash("abc", algorithm)) == digest, algorithm.Name)
+            local out = E:ComputeBufferHash(buffer.fromstring("abc"), algorithm)
+            assert(type(out) == "buffer" and hex(buffer.tostring(out)) == digest, algorithm.Name)
+        end
+        assert(E:ComputeStringHash("abc", "Md5") == E:ComputeStringHash("abc", H.Md5))
+        fails(function() E:ComputeStringHash("abc", Enum.Material.Plastic) end, "Unable to cast EnumItem to token")
+        -- Zstandard frames record their size, which decompression checks.
+        local Z = Enum.CompressionAlgorithm.Zstd
+        local text = string.rep("abcdef", 1000)
+        local packed = E:CompressBuffer(buffer.fromstring(text), Z)
+        assert(buffer.len(packed) < 100 and buffer.readu32(packed, 0) == 0xFD2FB528, buffer.len(packed))
+        assert(E:GetDecompressedBufferSize(packed, Z) == #text)
+        assert(buffer.tostring(E:DecompressBuffer(packed, Z)) == text)
+        local best = E:CompressBuffer(buffer.fromstring(text), Z, 22)
+        assert(buffer.tostring(E:DecompressBuffer(best, "Zstd")) == text)
+        assert(buffer.len(E:DecompressBuffer(E:CompressBuffer(buffer.create(0), Z), Z)) == 0)
+        fails(function() E:CompressBuffer(buffer.fromstring(text), Z, 23) end, "out of range")
+        fails(function() E:CompressBuffer(buffer.fromstring(text), Z, -8) end, "out of range")
+        local junk = buffer.fromstring("not a zstd frame")
+        assert(E:GetDecompressedBufferSize(junk, Z) == nil)
+        fails(function() E:DecompressBuffer(junk, Z) end, "Failed to decompress buffer")
+        "#,
+        ],
+        0,
+    );
+}
 #[test]
 fn http_requests_go_through_the_fixture() {
     run(

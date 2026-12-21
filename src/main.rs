@@ -1,6 +1,7 @@
 mod capture;
 mod datatypes;
 mod dynamics;
+mod encoding;
 mod mcp;
 mod native;
 mod physics;
