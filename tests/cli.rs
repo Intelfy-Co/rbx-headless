@@ -13052,6 +13052,126 @@ fn audio_players_load_and_play_on_the_mixer_clock() {
     );
 }
 
+// Properties the instance model lists without a default read Roblox's defaults and
+// follow its ranges, rounding and mirrored properties.
+#[test]
+fn appearance_properties_have_roblox_defaults_and_mirrors() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local function fails(fn, text)
+            local ok, err = pcall(fn)
+            assert(not ok and string.find(tostring(err), text, 1, true), tostring(err))
+        end
+        -- Defaults, as a fresh instance has them in Studio.
+        local b = Instance.new("BubbleChatMessageProperties")
+        assert(b.BackgroundColor3 == Color3.fromRGB(250, 250, 250) and b.BackgroundTransparency == 0.1)
+        assert(b.TailVisible == true and b.TextSize == 16 and b.TextColor3 == Color3.fromRGB(57, 59, 61))
+        assert(b.FontFace.Family == "rbxasset://fonts/families/GothamSSm.json" and b.FontFace.Weight == Enum.FontWeight.Medium)
+        b.TextSize = 20.7
+        assert(b.TextSize == 21)
+        fails(function() b.FontFace = 3 end, "Unable to assign property FontFace. Font expected, got number")
+        local opts = Instance.new("ExperienceInviteOptions")
+        assert(opts.InviteUser == 0 and opts.PromptMessage == "" and opts.LaunchData == "" and opts.InviteMessageId == "")
+        opts.InviteUser, opts.PromptMessage = 12.6, 5
+        assert(opts.InviteUser == 13 and opts.PromptMessage == "5")
+        local truss = Instance.new("TrussPart")
+        assert(truss.Style == Enum.Style.AlternatingSupports)
+        truss.Style = 1
+        assert(truss.Style == Enum.Style.BridgeStyleSupports)
+        truss.Style = "NoSupports"
+        assert(truss.Style == Enum.Style.NoSupports)
+        fails(function() truss.Style = "Nope" end, 'Invalid value "Nope" for enum Style')
+        fails(function() truss.Style = Enum.Material.Plastic end, "EnumItem of type Style expected, got an EnumItem of type Material")
+        assert(game.Genre == Enum.Genre.All)
+        -- Ranges: local transparency and face poses run from 0 to 1.
+        for _, class in { "Beam", "Trail", "Fire" } do
+            local o = Instance.new(class)
+            assert(o.LocalTransparencyModifier == 0)
+            o.LocalTransparencyModifier = 3
+            assert(o.LocalTransparencyModifier == 1, class)
+            o.LocalTransparencyModifier = -2
+            assert(o.LocalTransparencyModifier == 0, class)
+        end
+        local face = Instance.new("FaceControls")
+        assert(face.JawDrop == 0 and face.LeftEyeClosed == 0 and face.TongueOut == 0)
+        face.JawDrop, face.LeftEyeClosed = 2, "0.25"
+        assert(face.JawDrop == 1 and face.LeftEyeClosed == 0.25)
+        face.JawDrop = -1
+        assert(face.JawDrop == 0)
+        -- BodyColors' BrickColors mirror their Color3s, and each signals for the other.
+        local colors = Instance.new("BodyColors")
+        assert(colors.HeadColor == BrickColor.new("Cool yellow") and colors.TorsoColor == BrickColor.new("Dark green"))
+        local heard = {}
+        for _, key in { "HeadColor", "HeadColor3" } do
+            colors:GetPropertyChangedSignal(key):Connect(function()
+                heard[key] = (heard[key] or 0) + 1
+            end)
+        end
+        colors.HeadColor = BrickColor.new("Bright red")
+        assert(colors.HeadColor3 == BrickColor.new("Bright red").Color)
+        colors.HeadColor3 = Color3.new(0.5, 0.2, 0.9)
+        assert(colors.HeadColor == BrickColor.new("Royal purple"))
+        task.wait()
+        assert(heard.HeadColor == 2 and heard.HeadColor3 == 2, `{heard.HeadColor} {heard.HeadColor3}`)
+        fails(function() colors.HeadColor = Color3.new() end, "Unable to assign property HeadColor. BrickColor expected, got Color3")
+        -- A Decal's ColorMap is its Texture.
+        local decal = Instance.new("Decal")
+        assert(decal.ColorMap == "")
+        local maps = 0
+        decal:GetPropertyChangedSignal("ColorMap"):Connect(function()
+            maps += 1
+        end)
+        decal.ColorMap = "rbxassetid://5"
+        assert(decal.Texture == "rbxassetid://5")
+        decal.Texture = "rbxassetid://7"
+        assert(decal.ColorMap == "rbxassetid://7")
+        task.wait()
+        assert(maps == 2, maps)
+        -- Sparkles' hidden Color is SparkleColor over its tint.
+        local sparkles = Instance.new("Sparkles")
+        local white = sparkles.Color
+        assert(math.abs(white.R - 1) + math.abs(white.G - 1) + math.abs(white.B - 1) < 1e-5, tostring(white))
+        sparkles.Color = Color3.new(0, 1, 0)
+        assert(math.abs(sparkles.SparkleColor.G - 25 / 255) < 1e-6 and sparkles.SparkleColor.R == 0)
+        sparkles.SparkleColor = Color3.new(1, 0, 0)
+        assert(math.abs(sparkles.Color.R - 255 / 144) < 1e-6)
+        -- ReferenceOriginWorld follows the parent part and is read-only.
+        local layer = Instance.new("WrapLayer")
+        layer.ReferenceOrigin = CFrame.new(0, 1, 0)
+        assert(layer.ReferenceOriginWorld == CFrame.new(0, 1, 0))
+        local mesh = Instance.new("MeshPart")
+        mesh.CFrame = CFrame.new(1, 2, 3) * CFrame.Angles(0, math.pi / 2, 0)
+        layer.Parent = mesh
+        assert(layer.ReferenceOriginWorld.Position:FuzzyEq(Vector3.new(1, 3, 3)))
+        fails(function() layer.ReferenceOriginWorld = CFrame.new() end, "Property is read only")
+        -- A ViewportFrame's camera, which does not replicate.
+        local frame = Instance.new("ViewportFrame")
+        assert(frame.CurrentCamera == nil)
+        local camera = Instance.new("Camera")
+        camera.Parent = frame
+        frame.CurrentCamera = camera
+        assert(frame.CurrentCamera == camera)
+        fails(function() frame.CurrentCamera = Instance.new("Part") end, "Expected Camera got Part for ViewportFrame.CurrentCamera.")
+        fails(function() frame.CurrentCamera = 5 end, "Unable to assign property CurrentCamera. Camera expected, got number")
+        frame.Name = "Shop"
+        frame.Parent = workspace
+        colors.Parent = workspace
+        task.wait(0.1)
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, [[
+            local frame = workspace.Shop
+            return frame.CurrentCamera == nil and workspace.BodyColors.HeadColor == BrickColor.new("Royal purple")
+        ]]))
+        "#,
+        ],
+        0,
+    );
+}
 #[test]
 fn audio_wires_connect_pins_and_emitters_reach_listeners() {
     run(
