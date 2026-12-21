@@ -627,6 +627,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "keyframes",
+        lua.load(include_str!("keyframes.luau"))
+            .set_name("@keyframes")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "sensors",
         lua.load(include_str!("sensors.luau"))
             .set_name("@sensors")

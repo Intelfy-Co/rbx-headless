@@ -89,6 +89,7 @@ return function(host, env)
 		pageState[p] = { entries = entries, first = 1, size = size }
 		return p
 	end
+	host.pages = pages
 	for _, class in { "CatalogPages", "InventoryPages", "OutfitPages" } do
 		method(class, "GetCurrentPage", function(p)
 			local state, list = pageState[p], {}
