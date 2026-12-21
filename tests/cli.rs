@@ -12853,6 +12853,82 @@ fn commerce_products_report_prompt_and_grant_from_fixtures() {
     );
 }
 #[test]
+fn generation_services_answer_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local gen = game:GetService("GenerationService")
+        -- Meshes: generated on the server, loaded once on a client.
+        local robot = Instance.new("MeshPart")
+        robot.Name, robot.Size = "Robot", Vector3.new(2, 5, 2)
+        headless.generatedMeshes = { ["toy robot"] = robot }
+        local early
+        local id, context = gen:GenerateMeshAsync({ Prompt = "toy robot" }, p, {}, function(kind, earlyId, ctx)
+            early = { kind, earlyId, ctx }
+        end)
+        assert(type(id) == "string" and context == "" and early[1] == Enum.IntermediateMeshGenerationResult.HighQualityMesh and early[2] ~= id)
+        local plain = gen:GenerateMeshAsync({ Prompt = "box" }, p, { SuggestedSize = Vector3.new(3, 1, 2) })
+        assert(not pcall(gen.GenerateMeshAsync, gen, { Prompt = "x" }, p, { SuggestedSize = Vector3.new(0, 1, 1) }))
+        assert(not pcall(gen.GenerateMeshAsync, gen, {}, p, {}))
+        assert(not pcall(gen.LoadGeneratedMeshAsync, gen, id), "clients load meshes")
+        local r = headless.client(p, [[
+            local gen = game:GetService("GenerationService")
+            local id, plain = ...
+            local model = gen:LoadGeneratedMeshAsync(id)
+            local again = pcall(gen.LoadGeneratedMeshAsync, gen, id)
+            local box = gen:LoadGeneratedMeshAsync(plain)
+            local onClient = pcall(gen.GenerateMeshAsync, gen, { Prompt = "x" }, game.Players.LocalPlayer, {})
+            return { model:IsA("Model") and model:FindFirstChildOfClass("MeshPart").Size == Vector3.new(2, 5, 2), again, box:FindFirstChildOfClass("MeshPart").Size, onClient, pcall(gen.LoadGeneratedMeshAsync, gen, "nope") }
+        ]], id, plain)
+        assert(r[1] and r[2] == false and r[3] == Vector3.new(3, 1, 2) and r[4] == false and r[5] == false)
+        -- Models follow the schema's groups unless a fixture gives the model.
+        local car, meta = gen:GenerateModelAsync({ TextPrompt = "green car", Size = Vector3.new(8, 4, 16) }, { PredefinedSchema = "Car5" })
+        assert(#car:GetChildren() == 5 and car.body.body.Size == Vector3.new(8, 4, 16) and car:FindFirstChild("rear left wheel") and type(meta.UUID) == "string")
+        local cart = gen:GenerateModelAsync({ Image = Content.fromAssetId(1) }, { SchemaDefinition = { Groups = { "body", "wheel" } } })
+        assert(cart.wheel:FindFirstChildOfClass("MeshPart"))
+        local fixed = Instance.new("Model")
+        fixed.Name = "Plane"
+        headless.generatedModels = { plane = fixed }
+        assert(gen:GenerateModelAsync({ TextPrompt = "plane" }, { PredefinedSchema = "Body1" }).Name == "Plane")
+        assert(not pcall(gen.GenerateModelAsync, gen, {}, { PredefinedSchema = "Car5" }), "needs a prompt or image")
+        assert(not pcall(gen.GenerateModelAsync, gen, { TextPrompt = "x" }, {}), "needs a schema")
+        assert(not pcall(gen.GenerateModelAsync, gen, { TextPrompt = "x" }, { PredefinedSchema = "Car9" }))
+        headless.generationError = "Moderation failed"
+        local ok, err = pcall(gen.GenerateModelAsync, gen, { TextPrompt = "x" }, { PredefinedSchema = "Body1" })
+        assert(not ok and err:find("Moderation failed"), err)
+        headless.generationError = nil
+        -- Text: replies from the fixture, with the conversation's history.
+        local seen
+        headless.textGeneration = function(info)
+            seen = info
+            return "reply " .. #info.History
+        end
+        local npc = Instance.new("TextGenerator")
+        npc.SystemPrompt, npc.Temperature, npc.TopP, npc.Seed = "You are a beaver.", 2, 0.1, 7.9
+        local first = npc:GenerateTextAsync({ UserPrompt = "hi", MaxTokens = 9.6 })
+        assert(first.GeneratedText == "reply 0" and type(first.ContextToken) == "string" and type(first.Model) == "string")
+        assert(seen.SystemPrompt == "You are a beaver." and seen.MaxTokens == 10 and seen.Temperature == 1 and seen.TopP == 0.5 and seen.Seed == 7)
+        local second = npc:GenerateTextAsync({ UserPrompt = "and?", ContextToken = first.ContextToken })
+        assert(second.GeneratedText == "reply 1" and seen.History[1].UserPrompt == "hi" and second.ContextToken ~= first.ContextToken)
+        assert(not pcall(npc.GenerateTextAsync, npc, { MaxTokens = 0 }))
+        headless.textGeneration = { hello = "Hi there!" }
+        assert(npc:GenerateTextAsync({ UserPrompt = "hello" }).GeneratedText == "Hi there!")
+        ok = pcall(npc.GenerateTextAsync, npc, { UserPrompt = "unknown" })
+        assert(not ok and headless.limits.missingTextGeneration == 1)
+        local kinds = {}
+        for _, g in headless.generations do kinds[g.kind] = (kinds[g.kind] or 0) + 1 end
+        assert(kinds.mesh == 2 and kinds.model >= 4 and kinds.text == 4, kinds.text)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn notification_opt_in_prompts_follow_fixtures() {
     run(
         &[

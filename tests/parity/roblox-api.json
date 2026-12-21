@@ -2266,15 +2266,7 @@
    "methods": [
     "GenerateMeshAsync",
     "GenerateModelAsync",
-    "GetGenerationBalanceAsync",
-    "GetGenerationDetailsAsync",
-    "GetGenerationModelSchemaAsync",
-    "GetModelGenerationStatus",
-    "ListGenerationModelsAsync",
-    "LoadGeneratedMeshAsync",
-    "LoadModelGenerationResultAsync",
-    "SegmentMeshAsync",
-    "StartModelGenerationAsync"
+    "LoadGeneratedMeshAsync"
    ],
    "properties": []
   },
