@@ -263,7 +263,8 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 211. [x] **Fill primitives in terrain edits.** ReplaceMaterial changes the part of a Fill primitive inside its region, and explosion craters cut into primitives that cross the blast's edge, as they do cells. The crater half is also in item 135.
    A primitive an edit crosses becomes cells first. Air fills, which removed every primitive they touched in full and left cells alone, now empty the terrain inside them (found in this item).
 212. [x] **Track more classes.** Extend the parity tracker to 143 more classes that game scripts use, such as EncodingService, ViewportFrame, BodyColors, DragDetector, the keyframe and Bone classes, the audio effects, VideoFrame, Path2D, the chat configurations and more platform services, then add their gaps to this roadmap. Coverage fell from 1065 of 1067 to 1146 of 1321.
-213. [ ] **Property values on new classes.** ViewportFrame `CurrentCamera`, BodyColors' BrickColor properties, ExperienceInviteOptions, BubbleChatMessageProperties, TrussPart `Style`, DataModel `Genre`, Decal `ColorMap` and `ColorMapContent`, Sparkles `Color`, `LocalTransparencyModifier` on Beam, Trail and Fire, WrapLayer and WrapTarget `Color`, `DebugMode` and `ReferenceOriginWorld`, and the FaceControls poses. Reading or writing any of them raises an error; shop previews set `CurrentCamera` at startup.
+213. [x] **Property values on new classes.** ViewportFrame `CurrentCamera`, BodyColors' BrickColor properties, ExperienceInviteOptions, BubbleChatMessageProperties, TrussPart `Style`, DataModel `Genre`, Decal `ColorMap` and `ColorMapContent`, Sparkles `Color`, `LocalTransparencyModifier` on Beam, Trail and Fire, WrapLayer and WrapTarget `Color`, `DebugMode` and `ReferenceOriginWorld`, and the FaceControls poses. Reading or writing any of them raises an error; shop previews set `CurrentCamera` at startup.
+   Defaults, ranges and rounding follow a fresh instance in Studio, and BodyColors, Decal and Sparkles mirror their other properties, as there. WrapLayer and WrapTarget `Color` and `DebugMode` moved to item 239: Studio reports them as not valid members, so their values cannot be checked.
 214. [ ] **EncodingService.** `Base64Encode`, `Base64Decode`, `CompressBuffer`, `DecompressBuffer`, `GetDecompressedBufferSize`, `ComputeStringHash` and `ComputeBufferHash`, as Roblox documents them. Save and network code compresses and hashes data at startup and when saving.
 215. [ ] **Animation controllers and bones.** AnimationController `GetPlayingAnimationTracks` and `AnimationPlayed` through its Animator, and Bone `Transform`, `TransformedCFrame` and `TransformedWorldCFrame`, posed by animations as Motor6Ds are. NPCs without a Humanoid animate this way.
 216. [ ] **Drag detectors.** DragDetector `DragStart`, `DragContinue` and `DragEnd` from mouse and touch input on clients, its drag styles and response styles, `AddConstraintFunction`, `SetDragStyleFunction`, `SetPermissionPolicyFunction`, `GetReferenceFrame`, `RestartDrag` and the axis properties. Building and physics games drag parts in their main loop.
@@ -289,6 +290,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 236. [ ] **Wrap textures.** WrapTarget `CreateTextureInCageSpaceAsync` and `CreateTextureInTargetSpaceAsync`.
 237. [ ] **Device camera.** PlayerViewService `GetDeviceCameraCFrame`.
 238. [ ] **Fills that overwrite terrain.** FillBlock, FillBall, FillCylinder and FillWedge of a solid or water overwrite the cells and Fill primitives inside them, as Roblox documents, rather than lying beside them (found in item 211).
+239. [ ] **Cage debug properties.** WrapLayer and WrapTarget `Color` and `DebugMode`, which the API reference lists for debug rendering, once Studio exposes them to check their defaults (found in item 213).
 
 ## Keeping it current
 
@@ -313,7 +315,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Methods | 886/1022 (87%) |
 | Events | 250/289 (87%) |
 | Callbacks | 10/10 (100%) |
-| Properties (readable) | 1698/1806 (94%) |
+| Properties (readable) | 1774/1806 (98%) |
 | Datatype constructors and functions | 92/92 (100%) |
 | Datatype methods | 99/99 (100%) |
 | Datatype properties | 189/189 (100%) |
@@ -323,15 +325,15 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 | Area | Methods | Events and callbacks | Properties (readable) |
 | --- | --- | --- | --- |
-| Scripts and instances | 115/122 (94%) | 41/41 (100%) | 64/65 (98%) |
-| Players and characters | 127/179 (71%) | 49/54 (91%) | 344/409 (84%) |
-| World and physics | 99/111 (89%) | 6/23 (26%) | 556/567 (98%) |
+| Scripts and instances | 115/122 (94%) | 41/41 (100%) | 65/65 (100%) |
+| Players and characters | 127/179 (71%) | 49/54 (91%) | 401/409 (98%) |
+| World and physics | 99/111 (89%) | 6/23 (26%) | 563/567 (99%) |
 | Navigation | 5/5 (100%) | 2/2 (100%) | 7/7 (100%) |
 | Networking | 12/12 (100%) | 8/8 (100%) | – |
 | Data | 55/55 (100%) | 4/4 (100%) | 17/17 (100%) |
 | Tweens and sound | 98/111 (88%) | 32/34 (94%) | 189/196 (96%) |
-| Input and UI | 138/163 (85%) | 91/102 (89%) | 501/521 (96%) |
-| Platform services | 237/264 (90%) | 27/31 (87%) | 20/24 (83%) |
+| Input and UI | 138/163 (85%) | 91/102 (89%) | 508/521 (98%) |
+| Platform services | 237/264 (90%) | 27/31 (87%) | 24/24 (100%) |
 
 ### By class
 
@@ -342,7 +344,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Object | Scripts and instances | 2/2 (100%) | 1/1 (100%) | 1/1 (100%) |
 | Instance | Scripts and instances | 30/30 (100%) | 8/8 (100%) | 6/6 (100%) |
 | ServiceProvider | Scripts and instances | 2/2 (100%) | 3/3 (100%) | – |
-| DataModel | Scripts and instances | 2/2 (100%) | 4/4 (100%) | 12/13 (92%) |
+| DataModel | Scripts and instances | 2/2 (100%) | 4/4 (100%) | 13/13 (100%) |
 | Folder | Scripts and instances | – | – | – |
 | Model | Scripts and instances | 12/12 (100%) | – | 3/3 (100%) |
 | PVInstance | Scripts and instances | 2/2 (100%) | – | – |
@@ -417,14 +419,14 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | NumberPose | Players and characters | – | – | 1/1 (100%) |
 | IKControl | Players and characters | 0/6 (0%) | – | 11/11 (100%) |
 | Bone | Players and characters | – | – | 0/3 (0%) |
-| FaceControls | Players and characters | – | – | 0/50 (0%) |
-| BodyColors | Players and characters | – | – | 6/12 (50%) |
+| FaceControls | Players and characters | – | – | 50/50 (100%) |
+| BodyColors | Players and characters | – | – | 12/12 (100%) |
 | Clothing | Players and characters | – | – | 1/1 (100%) |
 | Shirt | Players and characters | – | – | 2/2 (100%) |
 | Pants | Players and characters | – | – | 2/2 (100%) |
 | ShirtGraphic | Players and characters | – | – | 3/3 (100%) |
 | CharacterMesh | Players and characters | – | – | 7/7 (100%) |
-| WrapLayer | Players and characters | – | – | 11/14 (79%) |
+| WrapLayer | Players and characters | – | – | 12/14 (86%) |
 | WrapTarget | Players and characters | 0/2 (0%) | – | 0/2 (0%) |
 | SurfaceAppearance | Players and characters | – | – | 10/10 (100%) |
 | BodyPartDescription | Players and characters | – | – | 5/5 (100%) |
@@ -466,7 +468,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | NoCollisionConstraint | World and physics | – | – | 3/3 (100%) |
 | Weld | World and physics | – | – | – |
 | ParticleEmitter | World and physics | 2/2 (100%) | – | 38/38 (100%) |
-| TrussPart | World and physics | – | – | 0/1 (0%) |
+| TrussPart | World and physics | – | – | 1/1 (100%) |
 | PartOperation | World and physics | 0/1 (0%) | – | 4/4 (100%) |
 | TorsionSpringConstraint | World and physics | – | – | 9/9 (100%) |
 | UniversalConstraint | World and physics | – | – | 4/4 (100%) |
@@ -484,12 +486,12 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | ImageHandleAdornment | World and physics | – | – | 4/4 (100%) |
 | Handles | World and physics | – | 0/5 (0%) | 2/2 (100%) |
 | ArcHandles | World and physics | – | 0/5 (0%) | 1/1 (100%) |
-| Beam | World and physics | 0/1 (0%) | – | 20/21 (95%) |
-| Trail | World and physics | 0/1 (0%) | – | 17/18 (94%) |
-| Fire | World and physics | – | – | 6/7 (86%) |
+| Beam | World and physics | 0/1 (0%) | – | 21/21 (100%) |
+| Trail | World and physics | 0/1 (0%) | – | 18/18 (100%) |
+| Fire | World and physics | – | – | 7/7 (100%) |
 | Smoke | World and physics | – | – | 6/6 (100%) |
-| Sparkles | World and physics | – | – | 3/4 (75%) |
-| Decal | World and physics | – | – | 17/19 (89%) |
+| Sparkles | World and physics | – | – | 4/4 (100%) |
+| Decal | World and physics | – | – | 19/19 (100%) |
 | Texture | World and physics | – | – | 4/4 (100%) |
 | DataModelMesh | World and physics | – | – | 3/3 (100%) |
 | FileMesh | World and physics | – | – | 4/4 (100%) |
@@ -626,7 +628,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | UserGameSettings | Input and UI | 7/7 (100%) | 2/2 (100%) | 13/13 (100%) |
 | LocalizationTable | Input and UI | 11/11 (100%) | – | 1/1 (100%) |
 | TextFilterResult | Input and UI | 2/2 (100%) | – | – |
-| ViewportFrame | Input and UI | – | – | 5/6 (83%) |
+| ViewportFrame | Input and UI | – | – | 6/6 (100%) |
 | CanvasGroup | Input and UI | – | – | 2/2 (100%) |
 | VideoFrame | Input and UI | 0/2 (0%) | 0/5 (0%) | 9/12 (75%) |
 | UICorner | Input and UI | – | – | 5/5 (100%) |
@@ -650,7 +652,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | TextChatCommand | Input and UI | – | 1/1 (100%) | 6/6 (100%) |
 | TextChatMessage | Input and UI | – | – | 11/11 (100%) |
 | TextChatMessageProperties | Input and UI | – | – | 3/3 (100%) |
-| BubbleChatMessageProperties | Input and UI | – | – | 0/6 (0%) |
+| BubbleChatMessageProperties | Input and UI | – | – | 6/6 (100%) |
 | MarketplaceService | Platform services | 25/25 (100%) | 9/9 (100%) | – |
 | TeleportService | Platform services | 9/9 (100%) | 2/2 (100%) | – |
 | BadgeService | Platform services | 4/4 (100%) | – | – |
@@ -671,7 +673,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | AdService | Platform services | 8/8 (100%) | – | – |
 | UserService | Platform services | 2/2 (100%) | – | – |
 | TeleportOptions | Platform services | 2/2 (100%) | – | 4/4 (100%) |
-| ExperienceInviteOptions | Platform services | – | – | 0/4 (0%) |
+| ExperienceInviteOptions | Platform services | – | – | 4/4 (100%) |
 | Translator | Platform services | 2/2 (100%) | – | 1/1 (100%) |
 | CaptureService | Platform services | 0/11 (0%) | 0/3 (0%) | – |
 | CommerceService | Platform services | 0/4 (0%) | 0/1 (0%) | – |

@@ -140,6 +140,19 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             instance_to_lua(lua, copy)
         })?,
     )?;
+    // The instance a stored Ref property points at, or nil. lune-roblox answers
+    // CurrentCamera only on a Workspace, so this reads other classes' own.
+    host.set(
+        "refValue",
+        lua.create_function(|lua, (value, name): (AnyUserData, String)| {
+            let inst = *value.borrow::<Instance>()?;
+            match inst.get_property(name) {
+                Some(rbx_types::Variant::Ref(target)) => Instance::new_opt(inst.dom_id, target)
+                    .map_or(Ok(Value::Nil), |found| instance_to_lua(lua, found)),
+                _ => Ok(Value::Nil),
+            }
+        })?,
+    )?;
     // Whether a class exists and whether the reflection data tags it as a service.
     host.set(
         "classInfo",

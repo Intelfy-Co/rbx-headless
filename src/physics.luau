@@ -17,6 +17,9 @@ return function(host, env, world, heartbeat, signal)
 	-- Raw access skips the hooks below. after[key](obj, value, oldParent) runs once a write lands.
 	local after = {}
 	host.rawGet, host.rawSet, host.afterWrite = get, set, after
+	-- A derived property's reader returns this for a nil value, which would otherwise
+	-- fall through to the instance model.
+	host.derivedNil = table.freeze({})
 	local function params()
 		return {
 			FilterDescendantsInstances = {},
@@ -206,6 +209,13 @@ return function(host, env, world, heartbeat, signal)
 		local s = signals[obj]
 		if s and s[key] then
 			s[key]:fire(...)
+		end
+	end
+	-- Fires a property's change signals, for one that mirrors another property.
+	function host.propertyChanged(obj, key)
+		changed(obj, key)
+		if signals[obj] and signals[obj].Changed and not obj:IsA("ValueBase") then
+			send(obj, "Changed", key)
 		end
 	end
 	-- A Humanoid's state and movement events fire on the server's Humanoid and, in
@@ -1574,6 +1584,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local extra = readExtra(obj, k)
 		if extra ~= nil then
+			if extra == host.derivedNil then
+				return nil
+			end
 			return extra
 		end
 		if host.default then
