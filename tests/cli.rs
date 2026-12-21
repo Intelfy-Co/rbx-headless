@@ -13296,6 +13296,114 @@ fn avatar_creation_validation_rules_match_studio() {
     );
 }
 #[test]
+fn avatar_creation_prompts_follow_token_and_answer_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local service = game:GetService("AvatarCreationService")
+        local p = game.Players:GetPlayers()[1]
+        local T = Enum.AvatarAssetType
+        local R, AR, OR = Enum.PromptCreateAssetResult, Enum.PromptCreateAvatarResult, Enum.PromptCreateOutfitResult
+        headless.avatarCreation = {
+            tokens = {
+                hat = { Name = "Hat token", Price = 50, AvatarAssetType = T.Hat },
+                body = { Name = "Body token", OnSale = false, OffSaleReasons = { "Paused" } },
+                lips = { AvatarAssetType = T.LipMakeup },
+                face = { AvatarAssetType = T.FaceMakeup },
+            },
+        }
+        -- Token details, in the order asked.
+        local details = service:GetBatchTokenDetailsAsync({ "body", "hat" })
+        assert(details[1].Name == "Body token" and details[1].OnSale == false and details[1].OffSaleReasons[1] == "Paused")
+        assert(details[2].Price == 50 and details[2].OnSale and details[2].CreatorType == Enum.CreatorType.User)
+        assert(not pcall(service.GetBatchTokenDetailsAsync, service, { "missing" }))
+
+        -- The player's client hears when moderation finishes.
+        headless.client(p, [[
+            local s = game:GetService("AvatarCreationService")
+            _G.moderated = {}
+            s.AvatarAssetModerationCompleted:Connect(function(id, status) table.insert(_G.moderated, "asset " .. id .. " " .. status.Name) end)
+            s.AvatarModerationCompleted:Connect(function(id) table.insert(_G.moderated, "avatar " .. id) end)
+            s.AvatarOutfitModerationCompleted:Connect(function(id, _, kind) table.insert(_G.moderated, "outfit " .. id .. " " .. kind.Name) end)
+        ]])
+
+        -- An accessory needs a matching token and an Accessory with a MeshPart.
+        local hat = Instance.new("Accessory")
+        Instance.new("MeshPart").Parent = hat
+        local result, id = service:PromptCreateAvatarAssetAsync("hat", p, hat, T.Hat)
+        assert(result == R.Success and id == "1", tostring(result))
+        assert(service:PromptCreateAvatarAssetAsync("hat", p, hat, T.HairAccessory) == R.TokenInvalid)
+        assert(service:PromptCreateAvatarAssetAsync("hat", p, Instance.new("Accessory"), T.Hat) == R.UGCValidationFailed)
+        assert(not pcall(service.PromptCreateAvatarAssetAsync, service, "hat", p, hat, "Hat"))
+        headless.avatarCreation.answer = R.NoUserInput
+        local declined, message = service:PromptCreateAvatarAssetAsync("hat", p, hat, T.Hat)
+        assert(declined == R.NoUserInput and type(message) == "string")
+        headless.avatarCreation.answer = nil
+        task.wait(1.1)
+        assert(headless.client(p, "return table.concat(_G.moderated, ',')") == "asset 1 ReviewedApproved")
+
+        -- An avatar needs a description with a body part folder for each of the six parts.
+        local description = Instance.new("HumanoidDescription")
+        assert(service:PromptCreateAvatarAsync("body", p, description) == AR.InvalidHumanoidDescription)
+        for _, part in { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg" } do
+            local folder = Instance.new("Folder")
+            Instance.new("MeshPart").Parent = folder
+            local d = Instance.new("BodyPartDescription")
+            d.BodyPart, d.Instance, d.Parent = Enum.BodyPart[part], folder, description
+        end
+        assert(service:PromptCreateAvatarAsync("hat", p, description) == AR.TokenInvalid)
+        local ok, bundle, outfit = service:PromptCreateAvatarAsync("body", p, description)
+        assert(ok == AR.Success and bundle == "2" and outfit == "3")
+
+        -- A makeup look of decals, each with one WrapTextureTransfer.
+        local function decal()
+            local d = Instance.new("Decal")
+            Instance.new("WrapTextureTransfer").Parent = d
+            return d
+        end
+        local entries = {
+            { TokenId = "lips", Instance = decal(), AvatarAssetType = T.LipMakeup, SortOrder = 1 },
+            { TokenId = "face", Instance = decal(), AvatarAssetType = T.FaceMakeup, SortOrder = 2 },
+        }
+        local look, lookId, assets = service:PromptCreateMakeupAsync(p, entries)
+        assert(look == OR.Success and lookId == "6" and assets[1].Result == R.Success and assets[2].AssetId == "5")
+        headless.avatarCreation.assetAnswer = function(_, _, entry)
+            return if entry.TokenId == "face" then R.UploadFailed else nil
+        end
+        local partial, why, some = service:PromptCreateMakeupAsync(p, entries, Color3.new(1, 0, 0))
+        assert(partial == OR.PartialSuccess and type(why) == "string" and some[1].AssetId == "7" and some[2].AssetId == nil)
+        headless.avatarCreation.assetAnswer = nil
+        headless.avatarCreation.answer = function(_, name)
+            return if name == "PromptCreateMakeupAsync" then OR.NoUserInput else nil
+        end
+        assert(select("\35", service:PromptCreateMakeupAsync(p, entries)) == 1)
+        headless.avatarCreation.answer = nil
+        entries[2].Instance = Instance.new("Decal")
+        assert(service:PromptCreateMakeupAsync(p, entries) == OR.UGCValidationFailed)
+        assert(not pcall(service.PromptCreateMakeupAsync, service, p, { entries[1] }))
+        task.wait(1.1)
+        assert(headless.client(p, "return table.concat(_G.moderated, ',')") == "asset 1 ReviewedApproved,avatar 3,outfit 3 Avatar,asset 4 ReviewedApproved,asset 5 ReviewedApproved,outfit 6 Makeup,asset 7 ReviewedApproved")
+        assert(#headless.avatarCreationLog == 11 and headless.avatarCreationLog[1].kind == "asset")
+
+        -- Clients prompt only their own player, and never for makeup.
+        assert(headless.client(p, [[
+            local s = game:GetService("AvatarCreationService")
+            local me = game.Players.LocalPlayer
+            local hat = Instance.new("Accessory")
+            Instance.new("MeshPart").Parent = hat
+            return s:PromptCreateAvatarAssetAsync("hat", me, hat, Enum.AvatarAssetType.Hat) == Enum.PromptCreateAssetResult.Success
+                and not pcall(s.PromptCreateMakeupAsync, s, me, {})
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn avatar_editor_follows_catalog_inventory_and_prompt_fixtures() {
     run(
         &[
