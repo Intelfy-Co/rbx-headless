@@ -1,9 +1,12 @@
 -- AvatarCreationService. GetValidationRules returns the UGC validation rules
 -- Studio returned on 2026-12-21: Roblox's reference gives their shape but not
--- their values. Each call returns a fresh table.
-return function(host)
+-- their values. Each call returns a fresh table. Creation tokens, prompt answers
+-- and moderation come from headless.avatarCreation, and headless.avatarCreationLog
+-- records each prompt.
+return function(host, env)
 	local V, UV = Vector3.new, Vector2.new
 	local A = Enum.AssetType
+	local headless, task = env.headless, env.task
 
 	-- Accessory attachments, by asset type: each attachment's name, offset and size,
 	-- and whether rigid accessories are allowed.
@@ -241,5 +244,262 @@ return function(host)
 	end
 	host.method("AvatarCreationService", "GetValidationRules", function()
 		return rules()
+	end)
+
+	-- Creation tokens are headless.avatarCreation.tokens[tokenId], each with the
+	-- details GetBatchTokenDetailsAsync returns and its AvatarAssetType (nil for an
+	-- avatar token). A prompt shows on the next frame and the player's answer is
+	-- headless.avatarCreation.answer, a result enum item or a function of the player,
+	-- the method's name and its arguments, Success by default. Created assets, bundles
+	-- and outfits get new IDs, and after headless.avatarCreation.moderationDelay
+	-- seconds (1 by default) the player's client fires the moderation events with
+	-- headless.avatarCreation.moderation, ReviewedApproved by default.
+	headless.avatarCreation = headless.avatarCreation or {}
+	headless.avatarCreationLog = {}
+	local function fixture()
+		return headless.avatarCreation or {}
+	end
+	local function shown(v)
+		return if type(v) == "number" then "double" else typeof(v)
+	end
+	for _, name in { "AvatarAssetModerationCompleted", "AvatarModerationCompleted", "AvatarOutfitModerationCompleted" } do
+		host.property("AvatarCreationService", name, function(o)
+			return host.event(o, name)
+		end)
+	end
+	local ids = 0
+	local function newId()
+		ids += 1
+		return tostring(ids)
+	end
+	-- The calling side's player for a prompt: any player on the server, only the
+	-- LocalPlayer on a client. Returns the server's Player.
+	local function target(svc, player, name)
+		if typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error(`Unable to cast {shown(player)} to Player`, 3)
+		end
+		local root = svc:FindFirstAncestorOfClass("DataModel")
+		if root and root ~= game then
+			if player ~= root:GetService("Players").LocalPlayer then
+				error(`{name} can only prompt the LocalPlayer on a client`, 3)
+			end
+			return host.original(player) or player
+		end
+		return player
+	end
+	local function token(id, kind)
+		if type(id) ~= "string" then
+			error(`Unable to cast {shown(id)} to string`, 3)
+		end
+		local t = (fixture().tokens or {})[id]
+		return t ~= nil and t.AvatarAssetType == kind, t
+	end
+	local function answer(player, name, ...)
+		local v = fixture().answer
+		if type(v) == "function" then
+			v = v(player, name, ...)
+		end
+		return v
+	end
+	-- After a success, the player's client hears about moderation.
+	local function moderate(player, assets, outfit, outfitType)
+		local status = fixture().moderation or Enum.ModerationStatus.ReviewedApproved
+		task.delay(fixture().moderationDelay or 1, function()
+			if player.Parent == nil then
+				return
+			end
+			host.onClient(player, function()
+				local svc = headless.clientGame(player):GetService("AvatarCreationService")
+				for _, id in assets do
+					host.event(svc, "AvatarAssetModerationCompleted"):fire(tonumber(id), status)
+				end
+				if outfit then
+					if outfitType == Enum.OutfitType.Avatar then
+						host.event(svc, "AvatarModerationCompleted"):fire(tonumber(outfit), status)
+					end
+					host.event(svc, "AvatarOutfitModerationCompleted"):fire(tonumber(outfit), status, outfitType)
+				end
+			end)
+		end)
+	end
+	local function hasChild(o, class)
+		for _, d in o:GetDescendants() do
+			if d:IsA(class) then
+				return true
+			end
+		end
+		return false
+	end
+	local MAKEUP = { FaceMakeup = true, LipMakeup = true, EyeMakeup = true }
+	-- A makeup asset is a Decal with exactly one WrapTextureTransfer child; an
+	-- accessory is an Accessory, or holds one, with a MeshPart.
+	local function validAsset(o, kind)
+		if MAKEUP[kind.Name] then
+			local transfers = 0
+			for _, c in o:GetChildren() do
+				if c:IsA("WrapTextureTransfer") then
+					transfers += 1
+				end
+			end
+			return o:IsA("Decal") and transfers == 1
+		end
+		local accessory = if o:IsA("Accessory") then o else o:FindFirstChildOfClass("Accessory")
+		return accessory ~= nil and hasChild(accessory, "MeshPart")
+	end
+
+	host.method("AvatarCreationService", "GetBatchTokenDetailsAsync", function(_, list)
+		if type(list) ~= "table" then
+			error(`Unable to cast {shown(list)} to Array`, 2)
+		end
+		task.wait()
+		local out = {}
+		for _, id in list do
+			local t = (fixture().tokens or {})[id]
+			if not t then
+				error(`Invalid avatar creation token: {id}`, 2)
+			end
+			table.insert(out, {
+				Name = t.Name or "",
+				Description = t.Description or "",
+				UniverseId = t.UniverseId or game.GameId,
+				CreatorId = t.CreatorId or game.CreatorId,
+				CreatorType = t.CreatorType or Enum.CreatorType.User,
+				OnSale = t.OnSale ~= false,
+				Price = t.Price or 0,
+				OffSaleReasons = table.clone(t.OffSaleReasons or {}),
+			})
+		end
+		return out
+	end)
+
+	host.method("AvatarCreationService", "PromptCreateAvatarAssetAsync", function(svc, tokenId, player, asset, kind)
+		local p = target(svc, player, "PromptCreateAvatarAssetAsync")
+		if typeof(asset) ~= "Instance" then
+			error(`Unable to cast {shown(asset)} to Instance`, 2)
+		elseif not (typeof(kind) == "EnumItem" and kind.EnumType == Enum.AvatarAssetType) then
+			error(`Unable to cast {shown(kind)} to AvatarAssetType`, 2)
+		end
+		local valid = token(tokenId, kind)
+		table.insert(headless.avatarCreationLog, { kind = "asset", player = p, token = tokenId, asset = asset, assetType = kind })
+		task.wait()
+		local R = Enum.PromptCreateAssetResult
+		if not valid then
+			return R.TokenInvalid, "The creation token is not valid for this asset type"
+		elseif not validAsset(asset, kind) then
+			return R.UGCValidationFailed, "The asset instance is not valid for its type"
+		end
+		local result = answer(p, "PromptCreateAvatarAssetAsync", tokenId, asset, kind) or R.Success
+		if result ~= R.Success then
+			return result, "The asset was not created"
+		end
+		local id = newId()
+		moderate(p, { id })
+		return R.Success, id
+	end)
+
+	-- A HumanoidDescription for a new avatar holds a BodyPartDescription for each of
+	-- the six body parts, whose Instance is a Folder of MeshParts.
+	local PARTS = { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
+	local function validAvatar(d)
+		local found = {}
+		for _, c in d:GetChildren() do
+			if c:IsA("BodyPartDescription") and c.Instance and c.Instance:IsA("Folder") and hasChild(c.Instance, "MeshPart") then
+				found[c.BodyPart.Name] = true
+			end
+		end
+		for _, name in PARTS do
+			if not found[name] then
+				return false
+			end
+		end
+		return true
+	end
+	host.method("AvatarCreationService", "PromptCreateAvatarAsync", function(svc, tokenId, player, description)
+		local p = target(svc, player, "PromptCreateAvatarAsync")
+		if typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
+			error(`Unable to cast {shown(description)} to HumanoidDescription`, 2)
+		end
+		local valid = token(tokenId, nil)
+		table.insert(headless.avatarCreationLog, { kind = "avatar", player = p, token = tokenId, description = description })
+		task.wait()
+		local R = Enum.PromptCreateAvatarResult
+		if not valid then
+			return R.TokenInvalid, "The avatar creation token is not valid"
+		elseif not validAvatar(description) then
+			return R.InvalidHumanoidDescription, "The HumanoidDescription needs a BodyPartDescription for each body part"
+		end
+		local result = answer(p, "PromptCreateAvatarAsync", tokenId, description) or R.Success
+		if result ~= R.Success then
+			return result, "The avatar was not created"
+		end
+		local bundle, outfit = newId(), newId()
+		moderate(p, {}, outfit, Enum.OutfitType.Avatar)
+		return R.Success, bundle, outfit
+	end)
+
+	-- A makeup look of two to six assets, from the server. Each asset's result is
+	-- the answer for it (a PromptCreateAssetResult, or a function of the player, the
+	-- method's name and the entry), and the look is made when every asset is.
+	local LOOK = { FaceMakeup = true, LipMakeup = true, EyeMakeup = true, EyebrowAccessory = true, EyelashAccessory = true }
+	host.method("AvatarCreationService", "PromptCreateMakeupAsync", function(svc, player, entries, headColor)
+		local root = svc:FindFirstAncestorOfClass("DataModel")
+		if root and root ~= game then
+			error("PromptCreateMakeupAsync can only be called from the server", 2)
+		end
+		local p = target(svc, player, "PromptCreateMakeupAsync")
+		if type(entries) ~= "table" or #entries < 2 or #entries > 6 then
+			error("makeupAssetEntries must hold between two and six entries", 2)
+		elseif headColor ~= nil and typeof(headColor) ~= "Color3" then
+			error(`Unable to cast {shown(headColor)} to Color3`, 2)
+		end
+		for i, e in entries do
+			local kind = type(e) == "table" and e.AvatarAssetType
+			if
+				type(e) ~= "table"
+				or type(e.TokenId) ~= "string"
+				or typeof(e.Instance) ~= "Instance"
+				or not (typeof(kind) == "EnumItem" and kind.EnumType == Enum.AvatarAssetType and LOOK[kind.Name])
+				or type(e.SortOrder) ~= "number"
+			then
+				error(`makeupAssetEntries[{i}] needs a TokenId, Instance, makeup AvatarAssetType and SortOrder`, 2)
+			end
+		end
+		table.insert(headless.avatarCreationLog, { kind = "makeup", player = p, entries = entries, headColor = headColor })
+		task.wait()
+		local O, R = Enum.PromptCreateOutfitResult, Enum.PromptCreateAssetResult
+		for _, e in entries do
+			if not token(e.TokenId, e.AvatarAssetType) then
+				return O.UGCValidationFailed, `The creation token {e.TokenId} is not valid for {e.AvatarAssetType.Name}`, {}
+			elseif not validAsset(e.Instance, e.AvatarAssetType) then
+				return O.UGCValidationFailed, `The {e.AvatarAssetType.Name} instance is not valid`, {}
+			end
+		end
+		local whole = answer(p, "PromptCreateMakeupAsync", entries)
+		if whole == O.PermissionDenied or whole == O.Timeout or whole == O.NoUserInput then
+			return whole
+		end
+		local results, made = {}, {}
+		for _, e in entries do
+			local r = fixture().assetAnswer
+			if type(r) == "function" then
+				r = r(p, "PromptCreateMakeupAsync", e)
+			end
+			if (r or R.Success) == R.Success then
+				local id = newId()
+				table.insert(made, id)
+				table.insert(results, { Result = R.Success, AssetId = id })
+			else
+				table.insert(results, { Result = R.UploadFailed })
+			end
+		end
+		if #made == 0 then
+			return O.CreationFailure, "No makeup asset was created", results
+		elseif #made < #entries then
+			moderate(p, made)
+			return O.PartialSuccess, "A makeup asset failed to upload, so the look was not created", results
+		end
+		local outfit = newId()
+		moderate(p, made, outfit, Enum.OutfitType.Makeup)
+		return O.Success, outfit, results
 	end)
 end
