@@ -6810,6 +6810,14 @@ return function(host, env, heartbeat, signal)
 		end
 		local cas = world:GetService("ContextActionService")
 		local typing = data.UserInputType == Enum.UserInputType.Keyboard and focusedBox(input)
+		if data.UserInputType == Enum.UserInputType.Keyboard and not typing and host.chatBarKey(world, input, key, down) then
+			host.onClient(player, function()
+				interacted(input, false)
+				local e = if down then input.InputBegan else input.InputEnded
+				e:fire(data, true)
+			end)
+			return
+		end
 		host.onClient(player, function()
 			interacted(input, isGamepad(data.UserInputType))
 			if typing then
@@ -7912,6 +7920,60 @@ return function(host, env, heartbeat, signal)
 			end
 			muted[player], targets[player] = nil, nil
 		end)
+		do
+			-- The default chat input bar takes focus on a client from / or its
+			-- KeyboardKeyCode, while Enabled and no TextBox has focus; keys typed while it
+			-- has focus reach UserInputService as processed, and Return or Escape release
+			-- it. IsFocused follows, with change signals. Typed keys build no message:
+			-- headless.chat sends text as typed.
+			local barFocus = {}
+			local function setFocused(bar, on)
+				local ok, was = pcall(host.rawGet, bar, "IsFocused")
+				if (ok and was == true) ~= on then
+					host.rawSet(bar, "IsFocused", on)
+					host.event(bar, "IsFocused"):fire()
+					host.event(bar, "Changed"):fire("IsFocused")
+				end
+			end
+			function host.chatBarKey(world, input, key, down)
+				local bar = world:GetService("TextChatService"):FindFirstChildOfClass("ChatInputBarConfiguration")
+				local held = barFocus[input]
+				if held and (held ~= bar or not held.Enabled) then
+					barFocus[input] = nil
+					setFocused(held, false)
+					held = nil
+				end
+				if held then
+					if down and (key == Enum.KeyCode.Return or key == Enum.KeyCode.Escape) then
+						barFocus[input] = nil
+						setFocused(held, false)
+					end
+					return true
+				end
+				if down and bar and bar.Enabled and (key == Enum.KeyCode.Slash or key == bar.KeyboardKeyCode) then
+					barFocus[input] = bar
+					setFocused(bar, true)
+					return true
+				end
+				return false
+			end
+			host.derive("ChatInputBarConfiguration", {
+				IsFocused = {
+					function(bar)
+						local ok, v = pcall(host.rawGet, bar, "IsFocused")
+						return ok and v == true
+					end,
+				},
+			})
+			-- New message properties take the window's text settings, as in Studio.
+			method("ChatWindowConfiguration", "DeriveNewMessageProperties", function(config)
+				local props = Instance.new("ChatWindowMessageProperties")
+				props.PrefixText, props.Text, props.Translation = "", "", ""
+				props.FontFace, props.TextColor3, props.TextSize = config.FontFace, config.TextColor3, config.TextSize
+				props.TextStrokeColor3, props.TextStrokeTransparency = config.TextStrokeColor3, config.TextStrokeTransparency
+				return props
+			end)
+		end
 		-- Send text from a player's client as if typed into the chat bar: to the
 		-- channel given, else the chat bar's target channel, else RBXGeneral.
 		function headless.chat(player, text, channel)
