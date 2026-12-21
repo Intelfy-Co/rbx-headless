@@ -258,4 +258,197 @@ return function(host, env, heartbeat)
 			end,
 		},
 	})
+
+	-- Videos. A VideoFrame's Video loads when headless.videos gives it an entry, keyed
+	-- by the content ID or the asset number: a length in seconds, or a table with
+	-- length and resolution. A Video set during the session loads on the next frame
+	-- and fires Loaded; videos already in the place have loaded. Once loaded, IsLoaded
+	-- is true and TimeLength and Resolution come from the entry. Play and setting
+	-- Playing to true play from TimePosition, or from the start once at the end, and
+	-- Pause and setting Playing to false pause; as in Studio, Played and Paused fire
+	-- only for a loaded video. Playback runs on the virtual clock: TimePosition
+	-- advances each frame, a Looped video wraps and fires DidLoop, and any other stops
+	-- at its end and fires Ended. Volume is kept within 0 and 10, as in Studio. Nothing
+	-- is shown or heard.
+	do
+		for _, name in { "Loaded", "Played", "Paused", "Ended", "DidLoop" } do
+			host.property("VideoFrame", name, function(o)
+				return host.event(o, name)
+			end)
+		end
+		local videos, clock = {}, nil
+		local function entryOf(id)
+			if type(id) ~= "string" or id == "" then
+				return nil
+			end
+			local list = headless.videos or {}
+			local entry = list[id] or list[tonumber(string.match(id, "%d+$") or "")]
+			if type(entry) == "number" then
+				return { length = entry }
+			end
+			return if type(entry) == "table" and type(entry.length) == "number" then entry else nil
+		end
+		local function stateOf(v)
+			local s = videos[v]
+			if not s then
+				s = { loaded = entryOf(raw(v, "Video")) ~= nil, playing = raw(v, "Playing") }
+				videos[v] = s
+			end
+			return s
+		end
+		local function loaded(v)
+			return stateOf(v).loaded and entryOf(raw(v, "Video")) ~= nil
+		end
+		local function signal(v, key)
+			host.event(v, key):fire()
+			host.event(v, "Changed"):fire(key)
+		end
+		local function tick(dt)
+			local busy = false
+			for v, s in videos do
+				if host.isDestroyed(v) then
+					videos[v] = nil
+					continue
+				end
+				local entry = entryOf(raw(v, "Video"))
+				if not (s.playing and s.loaded and entry and entry.length > 0) then
+					continue
+				end
+				busy = true
+				local id, length = raw(v, "Video"), entry.length
+				local at = v.TimePosition + dt
+				if at >= length and v.Looped then
+					v.TimePosition = at % length
+					v.DidLoop:fire(id)
+				elseif at >= length then
+					v.TimePosition = length
+					s.playing = false
+					s.internal = true
+					v.Playing = false
+					s.internal = nil
+					v.Ended:fire(id)
+				else
+					v.TimePosition = at
+				end
+			end
+			if not busy and clock then
+				clock:Disconnect()
+				clock = nil
+			end
+		end
+		local function run()
+			clock = clock or heartbeat:Connect(tick)
+		end
+		-- Playing changes from scripts fire Played or Paused for a loaded video.
+		local function setPlaying(v, on)
+			local s = stateOf(v)
+			local was = s.playing
+			s.playing = on
+			if on and loaded(v) then
+				local length = entryOf(raw(v, "Video")).length
+				if length > 0 and v.TimePosition >= length then
+					v.TimePosition = 0
+				end
+			end
+			if raw(v, "Playing") ~= on then
+				s.internal = true
+				v.Playing = on
+				s.internal = nil
+			end
+			if was ~= on and loaded(v) then
+				local id = raw(v, "Video")
+				if on then
+					v.Played:fire(id)
+				else
+					v.Paused:fire(id)
+				end
+			end
+			if on then
+				run()
+			end
+		end
+		method("VideoFrame", "Play", function(v)
+			setPlaying(v, true)
+		end)
+		method("VideoFrame", "Pause", function(v)
+			setPlaying(v, false)
+		end)
+		local afterPlaying = host.afterWrite.Playing
+		host.afterWrite.Playing = function(o, value, ...)
+			if afterPlaying then
+				afterPlaying(o, value, ...)
+			end
+			if o.ClassName == "VideoFrame" and not stateOf(o).internal then
+				setPlaying(o, value == true)
+			end
+		end
+		local function reload(o)
+			local s = stateOf(o)
+			local id = raw(o, "Video")
+			local was = s.loaded
+			s.loaded, s.pending = false, id
+			if was then
+				signal(o, "IsLoaded")
+				signal(o, "TimeLength")
+				signal(o, "Resolution")
+			end
+			env.task.defer(function()
+				if s.pending ~= id or raw(o, "Video") ~= id or host.isDestroyed(o) then
+					return
+				end
+				s.pending = nil
+				if id ~= "" and not entryOf(id) then
+					host.limit("missingVideo")
+				elseif entryOf(id) then
+					s.loaded = true
+					signal(o, "IsLoaded")
+					signal(o, "TimeLength")
+					signal(o, "Resolution")
+					o.Loaded:fire(id)
+					if s.playing then
+						run()
+					end
+				end
+			end)
+		end
+		for _, key in { "Video", "VideoContent" } do
+			local before = host.afterWrite[key]
+			host.afterWrite[key] = function(o, ...)
+				if before then
+					before(o, ...)
+				end
+				if o.ClassName == "VideoFrame" then
+					reload(o)
+				end
+			end
+		end
+		derive("VideoFrame", {
+			IsLoaded = { loaded },
+			TimeLength = {
+				function(v)
+					return if loaded(v) then entryOf(raw(v, "Video")).length else 0
+				end,
+			},
+			Resolution = {
+				function(v)
+					local entry = loaded(v) and entryOf(raw(v, "Video"))
+					return if entry and typeof(entry.resolution) == "Vector2" then entry.resolution else Vector2.zero
+				end,
+			},
+			Volume = {
+				function(v)
+					return raw(v, "Volume")
+				end,
+				function(v, n)
+					number("Volume", "float")(v, n)
+					local clamped = math.clamp(n, 0, 10)
+					if clamped ~= n then
+						v.Volume = clamped
+						return true
+					end
+					return nil
+				end,
+			},
+		})
+	end
 end
