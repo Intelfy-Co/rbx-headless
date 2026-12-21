@@ -12585,6 +12585,158 @@ fn haptics_drive_gamepad_motors_on_clients() {
     );
 }
 #[test]
+fn captures_take_save_share_read_and_upload_from_fixtures() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        -- CaptureService works only on clients.
+        assert(not pcall(function() game:GetService("CaptureService"):StopVideoCapture() end))
+        headless.captures = {
+            gallery = { [p.UserId] = {
+                { CaptureType = "Screenshot", CaptureTime = DateTime.fromUnixTimestamp(100) },
+                { CaptureType = Enum.CaptureType.Video, CaptureTime = DateTime.fromUnixTimestamp(200), TimeLength = 12 },
+                { CaptureType = "Screenshot", SourceUniverseId = 999, CaptureTime = DateTime.fromUnixTimestamp(300) },
+                { CaptureType = "Screenshot", Eligible = false, CaptureTime = DateTime.fromUnixTimestamp(50) },
+            } },
+            save = function(_, capture) return typeof(capture) == "Instance" end,
+            share = true,
+            uploadTime = 2,
+        }
+        local r = headless.client(p, [[
+            local cs = game:GetService("CaptureService")
+            local out, events = {}, {}
+            cs.CaptureBegan:Connect(function(kind) table.insert(events, "began " .. kind.Name) end)
+            cs.CaptureEnded:Connect(function(kind) table.insert(events, "ended " .. kind.Name) end)
+            -- A screenshot gives a temporary contentId on the next frame.
+            local id
+            cs:CaptureScreenshot(function(contentId) id = contentId end)
+            out.pending = id == nil
+            task.wait()
+            out.id = id
+            -- TakeScreenshotCaptureAsync gives a ScreenshotCapture.
+            local shot
+            cs:TakeScreenshotCaptureAsync(function(result, capture) shot = { result, capture } end, { UICaptureMode = Enum.UICaptureMode.All })
+            task.wait()
+            out.shot = shot[1] == Enum.ScreenshotCaptureResult.Success and shot[2]:IsA("ScreenshotCapture")
+                and shot[2].CaptureType == Enum.CaptureType.Screenshot and shot[2].LocalId == ""
+            out.badParams = not pcall(cs.TakeScreenshotCaptureAsync, cs, function() end, { UICaptureMode = 1 })
+            -- A video records until StopVideoCapture, or 30 seconds.
+            local video
+            out.started = cs:StartVideoCaptureAsync(function(result, capture) video = { result, capture } end)
+            out.again = cs:StartVideoCaptureAsync(function() end)
+            task.wait(2)
+            cs:StopVideoCapture()
+            task.wait()
+            out.video = video[1] == Enum.VideoCaptureResult.Success and math.abs(video[2].TimeLength - 2) < 0.1
+            cs:StartVideoCaptureAsync(function(result, capture) video = { result, capture } end)
+            task.wait(31)
+            out.limit = video[1] == Enum.VideoCaptureResult.TimeLimitReached and video[2].TimeLength == 30
+            out.events = table.concat(events, ",")
+            -- The gallery needs permission.
+            out.denied = cs:ReadCapturesFromGalleryAsync() == Enum.ReadCapturesFromGalleryResult.NeedPermission
+            out.upload0 = cs:UploadCaptureAsync(shot[2]) == Enum.UploadCaptureResult.NeedPermission
+            out.permission = cs:PromptCaptureGalleryPermissionAsync(Enum.CaptureGalleryPermission.ReadAndUpload)
+            return out, shot[2]
+        ]])
+        assert(r.pending and r.id:match("^rbxtemp://"), r.id)
+        assert(r.shot and r.badParams and r.started == Enum.VideoCaptureStartedResult.Success)
+        assert(r.again == Enum.VideoCaptureStartedResult.CapturingAlready and r.video and r.limit)
+        assert(r.events == "began Screenshot,ended Screenshot,began Screenshot,ended Screenshot,began Video,ended Video,began Video,ended Video", r.events)
+        assert(r.denied and r.upload0 and r.permission == false, "declined by default")
+        headless.captures.permission = true
+        r = headless.client(p, [[
+            local cs = game:GetService("CaptureService")
+            local out = {}
+            out.granted = cs:PromptCaptureGalleryPermissionAsync(Enum.CaptureGalleryPermission.ReadAndUpload)
+            -- The current experience's captures, newest first, filtered by type.
+            local result, pages = cs:ReadCapturesFromGalleryAsync()
+            local page = pages:GetCurrentPage()
+            out.read = result == Enum.ReadCapturesFromGalleryResult.Success and #page == 3 and pages.IsFinished
+            out.order = page[1].CaptureType == Enum.CaptureType.Video and page[1].CaptureTime.UnixTimestamp == 200 and page[1].TimeLength == 12
+            local _, all = cs:ReadCapturesFromGalleryAsync({}, true)
+            out.all = #all:GetCurrentPage() == 4 and all:GetCurrentPage()[1].SourceUniverseId == 999
+            local _, videos = cs:ReadCapturesFromGalleryAsync({ Enum.CaptureType.Video })
+            out.videos = #videos:GetCurrentPage() == 1
+            -- Saving: the fixture keeps Capture objects and declines contentIds.
+            local shot
+            cs:TakeScreenshotCaptureAsync(function(_, capture) shot = capture end)
+            task.wait()
+            local saved
+            cs:PromptSaveCapturesToGallery({ shot, "rbxtemp://other" }, function(results) saved = results end)
+            task.wait()
+            out.saved = saved[shot] == true and saved["rbxtemp://other"] == false and shot.LocalId:match("^rbxtemp://") ~= nil
+            local _, after = cs:ReadCapturesFromGalleryAsync()
+            out.inGallery = table.find(after:GetCurrentPage(), shot) ~= nil
+            -- Sharing calls the accepted callback.
+            local shared
+            cs:PromptShareCapture(Content.fromUri("rbxtemp://x"), "invite", function() shared = "yes" end, function() shared = "no" end)
+            task.wait()
+            out.shared = shared
+            -- Uploads: gallery captures only, eligible ones, after uploadTime.
+            local t0 = os.clock()
+            local res, asset = cs:UploadCaptureAsync(shot)
+            out.upload = res == Enum.UploadCaptureResult.Success and asset > 0 and os.clock() - t0 >= 2
+            local loose = Instance.new("ScreenshotCapture")
+            out.notInGallery = cs:UploadCaptureAsync(loose) == Enum.UploadCaptureResult.CaptureNotInGallery
+            out.ineligible = cs:UploadCaptureAsync(page[3]) == Enum.UploadCaptureResult.IneligibleCapture
+            local started, token = cs:StartUploadCaptureAsync(page[1])
+            local pending, zero = cs:CheckUploadCaptureStatusAsync(token)
+            task.wait(2.1)
+            local done, id = cs:CheckUploadCaptureStatusAsync(token)
+            out.async = started == Enum.UploadCaptureResult.Success and pending == Enum.UploadCaptureResult.UploadPending
+                and zero == 0 and done == Enum.UploadCaptureResult.Success and id > asset
+            out.badToken = cs:CheckUploadCaptureStatusAsync("nope") == Enum.UploadCaptureResult.UploadFailed
+            out.readOnly = not pcall(function() shot.LocalId = "x" end)
+            local seen
+            cs.UserCaptureSaved:Connect(function(contentId) seen = contentId end)
+            return out
+        ]])
+        for k, v in r do
+            assert(v == true or k == "shared", k)
+        end
+        assert(r.shared == "yes")
+        -- Video uploads are limited to 20 a day, and headless.captures.upload decides results.
+        headless.captures.upload = Enum.UploadCaptureResult.CaptureModerated
+        headless.captures.uploadTime = 0
+        local moderated = headless.client(p, [[
+            local cs = game:GetService("CaptureService")
+            local _, pages = cs:ReadCapturesFromGalleryAsync({ Enum.CaptureType.Video })
+            return (cs:UploadCaptureAsync(pages:GetCurrentPage()[1]))
+        ]])
+        assert(moderated == Enum.UploadCaptureResult.CaptureModerated)
+        headless.captures.upload = nil
+        local quota = headless.client(p, [[
+            local cs = game:GetService("CaptureService")
+            local _, pages = cs:ReadCapturesFromGalleryAsync({ Enum.CaptureType.Video })
+            local video, last = pages:GetCurrentPage()[1], nil
+            -- Two video uploads came before.
+            for i = 1, 18 do last = cs:UploadCaptureAsync(video) end
+            return { last, (cs:UploadCaptureAsync(video)) }
+        ]])
+        assert(quota[1] == Enum.UploadCaptureResult.Success and quota[2] == Enum.UploadCaptureResult.UploadQuotaReached)
+        local kinds = {}
+        for _, e in headless.captureLog do
+            kinds[e.kind] = (kinds[e.kind] or 0) + 1
+            assert(e.player == p)
+        end
+        assert(kinds.screenshot == 3 and kinds.save == 1 and kinds.share == 1 and kinds.permission == 2 and kinds.video >= 2)
+        -- A screenshot saved with Roblox's UI fires UserCaptureSaved.
+        headless.client(p, [[
+            game:GetService("CaptureService").UserCaptureSaved:Connect(function(id) _G.saved = id end)
+        ]])
+        local id = headless.saveCapture(p)
+        assert(headless.client(p, "return _G.saved") == id)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn notification_opt_in_prompts_follow_fixtures() {
     run(
         &[
