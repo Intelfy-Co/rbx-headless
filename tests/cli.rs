@@ -10842,6 +10842,108 @@ fn text_bounds_size_offsets_and_font_families() {
 }
 
 #[test]
+fn the_mouse_wheel_scrolls_scrolling_frames() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        Instance.new("PlayerGui").Parent = p
+        task.wait()
+        local function client(code) return headless.client(p, code) end
+        client([[
+            local gui = Instance.new("ScreenGui")
+            gui.IgnoreGuiInset = true
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            _G.frames = {}
+            local function frame(name, x, y, w, h, canvas, props, parent)
+                local sf = Instance.new("ScrollingFrame")
+                sf.Name, sf.Position, sf.Size, sf.CanvasSize = name, UDim2.fromOffset(x, y), UDim2.fromOffset(w, h), canvas
+                for k, v in props or {} do sf[k] = v end
+                sf.Parent = parent or gui
+                _G.frames[name] = sf
+                return sf
+            end
+            frame("Tall", 20, 20, 200, 200, UDim2.fromOffset(200, 2000))
+            frame("Sideways", 250, 20, 200, 200, UDim2.fromOffset(2000, 200), { ScrollingDirection = Enum.ScrollingDirection.X })
+            frame("Flat", 480, 20, 200, 200, UDim2.fromOffset(2000, 100))
+            frame("Wide", 710, 20, 200, 200, UDim2.fromOffset(2000, 300))
+            frame("Off", 940, 20, 200, 200, UDim2.fromOffset(200, 2000), { ScrollingEnabled = false })
+            local outer = frame("Outer", 20, 300, 400, 400, UDim2.fromOffset(400, 2000))
+            frame("Inner", 0, 0, 200, 200, UDim2.fromOffset(200, 450), nil, outer)
+            frame("Disabled", 200, 0, 200, 200, UDim2.fromOffset(200, 2000), { ScrollingEnabled = false }, outer)
+            local outer2 = frame("Outer2", 500, 300, 400, 400, UDim2.fromOffset(400, 2000))
+            frame("Across", 0, 0, 200, 200, UDim2.fromOffset(2000, 100), { ScrollingDirection = Enum.ScrollingDirection.X }, outer2)
+            _G.changes = 0
+            _G.frames.Tall:GetPropertyChangedSignal("CanvasPosition"):Connect(function() _G.changes += 1 end)
+            _G.at = function(name) local c = _G.frames[name].CanvasPosition return c.X, c.Y end
+        ]])
+        local function at(name) return client(`return _G.at("{name}")`) end
+        local function wheel(pos, delta, n)
+            headless.moveMouse(p, pos)
+            for _ = 1, n or 1 do headless.wheel(p, delta) end
+        end
+        -- A notch backward moves the canvas 100 pixels down, easing there on a spring.
+        wheel(Vector2.new(120, 120), -1)
+        task.wait(0.05)
+        local x, y = at("Tall")
+        assert(x == 0 and y > 30 and y < 95, y)
+        task.wait(1)
+        x, y = at("Tall")
+        assert(x == 0 and y == 100 and client("return _G.changes") > 5, y)
+        -- Notches add to the target; forward scrolls back toward the start.
+        wheel(Vector2.new(120, 120), -1, 3)
+        task.wait(1)
+        assert(select(2, at("Tall")) == 400)
+        wheel(Vector2.new(120, 120), 1)
+        task.wait(1)
+        assert(select(2, at("Tall")) == 300)
+        -- It stops at the end of the canvas.
+        wheel(Vector2.new(120, 120), -1, 30)
+        task.wait(1)
+        local bottom = client("local sf = _G.frames.Tall return sf.AbsoluteCanvasSize.Y - sf.AbsoluteWindowSize.Y")
+        assert(select(2, at("Tall")) == bottom, bottom)
+        -- A write to CanvasPosition stops the motion.
+        wheel(Vector2.new(120, 120), 1)
+        task.wait()
+        client("_G.frames.Tall.CanvasPosition = Vector2.new(0, 50)")
+        task.wait(1)
+        assert(select(2, at("Tall")) == 50)
+        -- Frames that scroll only across take the wheel across; a frame that scrolls
+        -- down keeps it down, even at its end. Disabled frames stay.
+        wheel(Vector2.new(350, 120), -1)
+        wheel(Vector2.new(580, 120), -1)
+        wheel(Vector2.new(810, 120), -1, 3)
+        wheel(Vector2.new(1040, 120), -1)
+        task.wait(1)
+        assert(at("Sideways") == 100 and at("Flat") == 100)
+        x, y = at("Wide")
+        assert(x == 0 and y > 0 and y < 300, `{x} {y}`)
+        assert(select(2, at("Off")) == 0)
+        -- An inner frame takes the wheel until its end, then its parent does; a frame
+        -- that cannot scroll passes it on.
+        wheel(Vector2.new(120, 400), -1, 3)
+        task.wait(1)
+        local innerEnd = client("local sf = _G.frames.Inner return sf.AbsoluteCanvasSize.Y - sf.AbsoluteWindowSize.Y")
+        assert(select(2, at("Inner")) == innerEnd and select(2, at("Outer")) == 0, innerEnd)
+        wheel(Vector2.new(120, 400), -1)
+        task.wait(1)
+        assert(select(2, at("Outer")) == 100)
+        wheel(Vector2.new(320, 400), -1)
+        task.wait(1)
+        assert(select(2, at("Outer")) == 200 and select(2, at("Disabled")) == 0)
+        -- A frame that scrolls only across leaves the wheel to a parent that scrolls down.
+        wheel(Vector2.new(600, 400), -1)
+        task.wait(1)
+        assert(at("Across") == 0 and select(2, at("Outer2")) == 100)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn pointer_actions_and_device_sensors_reach_the_client() {
     run(
         &[

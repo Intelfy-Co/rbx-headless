@@ -6187,6 +6187,92 @@ return function(host, env, heartbeat, signal)
 			mouseEvent(player, "Move")
 		end)
 	end
+	-- The wheel scrolls the ScrollingFrames under the mouse, as measured in Studio:
+	-- each notch moves the canvas 100 pixels, forward toward its start, and the
+	-- canvas eases there on a critically damped spring of 28.5 radians a second,
+	-- snapping to the target within a pixel. Notches during the motion add to its
+	-- target. The innermost frame that can still scroll vertically takes the notch;
+	-- when none can, the innermost that scrolls only horizontally does. A frame
+	-- scrolls vertically when ScrollingDirection allows Y and its canvas is taller
+	-- than its window. A script's write to CanvasPosition stops the motion.
+	;(function()
+		local OMEGA, STEP = 28.5, 100
+		local moving, conn = {}, nil
+		local function frame(dt)
+			local decay = math.exp(-OMEGA * dt)
+			for sf, m in moving do
+				if host.isDestroyed(sf) or sf.CanvasPosition ~= m.last then
+					moving[sf] = nil
+				else
+					local e = m.last - m.target
+					local f = (m.velocity + e * OMEGA) * dt
+					e = (e + f) * decay
+					m.velocity = (m.velocity - f * OMEGA) * decay
+					local at = if math.abs(e.X) < 1 and math.abs(e.Y) < 1 then m.target else m.target + e
+					m.last = at
+					sf.CanvasPosition = at
+					if at == m.target then
+						moving[sf] = nil
+					end
+				end
+			end
+			if not next(moving) and conn then
+				conn:Disconnect()
+				conn = nil
+			end
+		end
+		function host.wheelScroll(list, delta)
+			local frames, depth = {}, {}
+			for _, obj in list do
+				local node = obj
+				while node and node:IsA("GuiObject") do
+					if node:IsA("ScrollingFrame") and not depth[node] then
+						local n, up = 0, node.Parent
+						while up do
+							n, up = n + 1, up.Parent
+						end
+						depth[node] = n
+						table.insert(frames, node)
+					end
+					node = node.Parent
+				end
+			end
+			table.sort(frames, function(a, b)
+				return depth[a] > depth[b]
+			end)
+			local step = -STEP * delta
+			local function try(sf, axis)
+				local max = (sf.AbsoluteCanvasSize - sf.AbsoluteWindowSize):Max(Vector2.zero)
+				local m = moving[sf]
+				local from = if m then m.target else sf.CanvasPosition
+				local to = math.clamp(from[axis] + step, 0, max[axis])
+				if to == from[axis] then
+					return false
+				end
+				local target = if axis == "Y" then Vector2.new(from.X, to) else Vector2.new(to, from.Y)
+				moving[sf] = { target = target, last = sf.CanvasPosition, velocity = if m then m.velocity else Vector2.zero }
+				conn = conn or heartbeat:Connect(frame)
+				return true
+			end
+			local function can(sf, axis)
+				local dir = sf.ScrollingDirection
+				local max = sf.AbsoluteCanvasSize - sf.AbsoluteWindowSize
+				return sf.ScrollingEnabled
+					and dir ~= (if axis == "Y" then Enum.ScrollingDirection.X else Enum.ScrollingDirection.Y)
+					and max[axis] > 0
+			end
+			for _, sf in frames do
+				if can(sf, "Y") and try(sf, "Y") then
+					return
+				end
+			end
+			for _, sf in frames do
+				if not can(sf, "Y") and can(sf, "X") and try(sf, "X") then
+					return
+				end
+			end
+		end
+	end)()
 	-- Turns the mouse wheel on the player's client: a positive delta scrolls forward.
 	function headless.wheel(player, delta)
 		assert(type(delta) == "number" and delta ~= 0, "Expected a nonzero wheel delta")
@@ -6200,6 +6286,7 @@ return function(host, env, heartbeat, signal)
 				local e = if delta > 0 then obj.MouseWheelForward else obj.MouseWheelBackward
 				e:fire(x, y)
 			end
+			host.wheelScroll(list, delta)
 			local at = headless.mouseLocation or Vector2.zero
 			input.InputChanged:fire({
 				KeyCode = Enum.KeyCode:FromValue(0),
