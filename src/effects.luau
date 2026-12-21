@@ -520,4 +520,320 @@ return function(host, env, heartbeat)
 			return nil
 		end)
 	end
+
+	-- Path2D splines. Control points are kept per path and written to its hidden
+	-- PropertiesSerialize string, so Clone and clients' copies keep them; a place's
+	-- saved points do not load, since Roblox does not document their encoding. Each
+	-- pair of neighbouring points is a Bezier segment from one Position to the next,
+	-- as Studio draws it: cubic through the first's RightTangent and the second's
+	-- LeftTangent, quadratic through the one of them that is not zero, or straight
+	-- when both are. A Closed path with at least 3 points joins the last to the first. Geometry is in pixels of the
+	-- parent GuiBase2d's AbsoluteSize, and positions come back in scale of that size,
+	-- as in Studio. t is clamped to 0..1 and spread evenly over the segments; the arc
+	-- length forms map it by distance along the path, measured in 64 chords a segment.
+	-- Tangents are each segment's derivative in pixels.
+	do
+		local MAX, CHORDS, TAG = 100, 256, "rbxh-path2d:"
+		local paths = {}
+		local function encode(list)
+			local parts = {}
+			for _, c in list do
+				for _, u in { c.Position, c.LeftTangent, c.RightTangent } do
+					table.insert(parts, string.format("%.17g,%.17g,%.17g,%.17g", u.X.Scale, u.X.Offset, u.Y.Scale, u.Y.Offset))
+				end
+			end
+			return TAG .. table.concat(parts, ";")
+		end
+		local function decode(text)
+			local list = {}
+			if type(text) ~= "string" or string.sub(text, 1, #TAG) ~= TAG or #text == #TAG then
+				return list
+			end
+			local udims = {}
+			for chunk in string.gmatch(string.sub(text, #TAG + 1), "[^;]+") do
+				local a, b, c, d = string.match(chunk, "([^,]+),([^,]+),([^,]+),([^,]+)")
+				table.insert(udims, UDim2.new(tonumber(a), tonumber(b), tonumber(c), tonumber(d)))
+			end
+			for i = 1, #udims - 2, 3 do
+				table.insert(list, env.Path2DControlPoint.new(udims[i], udims[i + 1], udims[i + 2]))
+			end
+			return list
+		end
+		local function pointsOf(path)
+			local list = paths[path]
+			if not list then
+				local ok, saved = pcall(raw, path, "PropertiesSerialize")
+				list = decode(if ok then saved else nil)
+				paths[path] = list
+			end
+			return list
+		end
+		local function store(path, list)
+			paths[path] = list
+			pcall(host.rawSet, path, "PropertiesSerialize", encode(list))
+			path.ControlPointChanged:fire()
+		end
+		host.property("Path2D", "ControlPointChanged", function(o)
+			return host.event(o, "ControlPointChanged")
+		end)
+		local function index(v)
+			if type(v) ~= "number" then
+				error(`Unable to cast {if type(v) == "number" then "double" else typeof(v)} to int`, 3)
+			end
+			return math.modf(v)
+		end
+		local function point(v)
+			if typeof(v) ~= "Path2DControlPoint" then
+				error(`Unable to cast {typeof(v)} to Path2DControlPoint`, 3)
+			end
+			return v
+		end
+		local function bounds(name, path, i, last)
+			if i < 1 or i > last then
+				error(`Path2D:{name}() at index {i} access out of bounds`, 3)
+			end
+		end
+		method("Path2D", "GetMaxControlPoints", function()
+			return MAX
+		end)
+		method("Path2D", "GetControlPoints", function(path)
+			return table.clone(pointsOf(path))
+		end)
+		method("Path2D", "GetControlPoint", function(path, i)
+			i = index(i)
+			local list = pointsOf(path)
+			bounds("GetControlPoint", path, i, #list)
+			return list[i]
+		end)
+		method("Path2D", "SetControlPoints", function(path, list)
+			if type(list) ~= "table" then
+				error(`Unable to cast {typeof(list)} to Array`, 2)
+			end
+			local new = {}
+			for i, c in list do
+				if i > MAX then
+					break
+				end
+				new[i] = point(c)
+			end
+			store(path, new)
+			if #list > MAX then
+				error(`Path2D:SetControlPoints() only supports {MAX} control points.`, 2)
+			end
+		end)
+		method("Path2D", "InsertControlPoint", function(path, i, c)
+			i, c = index(i), point(c)
+			local list = table.clone(pointsOf(path))
+			bounds("InsertControlPoint", path, i, #list + 1)
+			if #list >= MAX then
+				error(`Path2D:InsertControlPoint() only supports {MAX} control points.`, 2)
+			end
+			table.insert(list, i, c)
+			store(path, list)
+		end)
+		method("Path2D", "RemoveControlPoint", function(path, i)
+			i = index(i)
+			local list = table.clone(pointsOf(path))
+			bounds("RemoveControlPoint", path, i, #list)
+			table.remove(list, i)
+			store(path, list)
+		end)
+		method("Path2D", "UpdateControlPoint", function(path, i, c)
+			i, c = index(i), point(c)
+			local list = table.clone(pointsOf(path))
+			bounds("UpdateControlPoint", path, i, #list)
+			list[i] = c
+			store(path, list)
+		end)
+
+		-- Geometry, in pixels of the parent's size.
+		local function sizeOf(path)
+			local parent = path.Parent
+			if not (parent and parent:IsA("GuiBase2d")) then
+				error("Attempting to use Path2D with invalid parent", 3)
+			end
+			return parent.AbsoluteSize
+		end
+		local function pixels(u, size)
+			return Vector2.new(u.X.Scale * size.X + u.X.Offset, u.Y.Scale * size.Y + u.Y.Offset)
+		end
+		local function segments(path, size)
+			local list, out = pointsOf(path), {}
+			local n = #list
+			local last = if path.Closed and n >= 3 then n else n - 1
+			for i = 1, last do
+				local a, b = list[i], list[i % n + 1]
+				local p0, p3 = pixels(a.Position, size), pixels(b.Position, size)
+				local right, left = pixels(a.RightTangent, size), pixels(b.LeftTangent, size)
+				local seg = { p0, p0 + right, p3 + left, p3 }
+				seg.order = if right.Magnitude > 0 and left.Magnitude > 0 then 3 elseif right.Magnitude > 0 or left.Magnitude > 0 then 2 else 1
+				if seg.order == 2 then
+					seg.mid = if right.Magnitude > 0 then seg[2] else seg[3]
+				end
+				table.insert(out, seg)
+			end
+			return out
+		end
+		local function at(seg, u)
+			local v = 1 - u
+			if seg.order == 1 then
+				return seg[1] * v + seg[4] * u
+			elseif seg.order == 2 then
+				return seg[1] * (v * v) + seg.mid * (2 * v * u) + seg[4] * (u * u)
+			end
+			return seg[1] * (v * v * v) + seg[2] * (3 * v * v * u) + seg[3] * (3 * v * u * u) + seg[4] * (u * u * u)
+		end
+		local function slope(seg, u)
+			local v = 1 - u
+			if seg.order == 1 then
+				return seg[4] - seg[1]
+			elseif seg.order == 2 then
+				return (seg.mid - seg[1]) * (2 * v) + (seg[4] - seg.mid) * (2 * u)
+			end
+			return (seg[2] - seg[1]) * (3 * v * v) + (seg[3] - seg[2]) * (6 * v * u) + (seg[4] - seg[3]) * (3 * u * u)
+		end
+		local function query(name, path)
+			local size = sizeOf(path)
+			local segs = segments(path, size)
+			if #segs == 0 then
+				error(`Path2D:{name}() attempting to query with zero segments`, 3)
+			end
+			return segs, size
+		end
+		local function locate(segs, t)
+			t = math.clamp(t, 0, 1)
+			local scaled = t * #segs
+			local i = math.min(math.floor(scaled), #segs - 1)
+			return segs[i + 1], scaled - i
+		end
+		-- Cumulative chord lengths, to map a distance along the path to a segment.
+		local function table_(segs)
+			local marks, total = {}, 0
+			for i, seg in segs do
+				local prev = seg[1]
+				for k = 1, CHORDS do
+					local p = at(seg, k / CHORDS)
+					total += (p - prev).Magnitude
+					prev = p
+					table.insert(marks, { total = total, seg = i, u = k / CHORDS })
+				end
+			end
+			return marks, total
+		end
+		local function byLength(segs, t)
+			local marks, total = table_(segs)
+			local want = math.clamp(t, 0, 1) * total
+			local before = { total = 0, seg = 1, u = 0 }
+			for _, m in marks do
+				if m.total >= want then
+					local span = m.total - before.total
+					local f = if span > 0 then (want - before.total) / span else 0
+					if m.seg ~= before.seg then
+						return segs[m.seg], f / CHORDS
+					end
+					return segs[m.seg], before.u + (m.u - before.u) * f
+				end
+				before = m
+			end
+			return segs[#segs], 1
+		end
+		local function asScale(p, size)
+			return UDim2.fromScale(if size.X ~= 0 then p.X / size.X else 0, if size.Y ~= 0 then p.Y / size.Y else 0)
+		end
+		local function param(t)
+			if type(t) ~= "number" then
+				error(`Unable to cast {typeof(t)} to float`, 3)
+			end
+			return t
+		end
+		method("Path2D", "GetPositionOnCurve", function(path, t)
+			t = param(t)
+			local segs, size = query("GetPositionOnCurve", path)
+			return asScale(at(locate(segs, t)), size)
+		end)
+		method("Path2D", "GetTangentOnCurve", function(path, t)
+			t = param(t)
+			local segs = query("GetTangentOnCurve", path)
+			return slope(locate(segs, t))
+		end)
+		method("Path2D", "GetPositionOnCurveArcLength", function(path, t)
+			t = param(t)
+			local segs, size = query("GetPositionOnCurveArcLength", path)
+			return asScale(at(byLength(segs, t)), size)
+		end)
+		method("Path2D", "GetTangentOnCurveArcLength", function(path, t)
+			t = param(t)
+			local segs = query("GetTangentOnCurveArcLength", path)
+			return slope(byLength(segs, t))
+		end)
+		method("Path2D", "GetLength", function(path)
+			local segs = segments(path, sizeOf(path))
+			local _, total = table_(segs)
+			return total
+		end)
+		-- The box around the curve, its extremes included, grown by half the Thickness
+		-- and half a pixel, as in Studio; with no points, the widest Rect.
+		method("Path2D", "GetBoundingRect", function(path)
+			local size = sizeOf(path)
+			local list = pointsOf(path)
+			if #list == 0 then
+				local big = 3.4028234663852886e38
+				return env.Rect.new(-big, -big, big, big)
+			end
+			local lo, hi = pixels(list[1].Position, size), pixels(list[1].Position, size)
+			local function add(p)
+				lo, hi = lo:Min(p), hi:Max(p)
+			end
+			for _, seg in segments(path, size) do
+				add(seg[4])
+				-- Where each axis's derivative is zero inside the segment.
+				for _, axis in { "X", "Y" } do
+					local qa, qb, qc = 0, 0, 0
+					if seg.order == 3 then
+						local a, b, c, d = seg[1][axis], seg[2][axis], seg[3][axis], seg[4][axis]
+						qa, qb, qc = 3 * (-a + 3 * b - 3 * c + d), 6 * (a - 2 * b + c), 3 * (b - a)
+					elseif seg.order == 2 then
+						local a, b, c = seg[1][axis], seg.mid[axis], seg[4][axis]
+						qb, qc = 2 * (a - 2 * b + c), 2 * (b - a)
+					end
+					local roots = {}
+					if math.abs(qa) < 1e-12 then
+						if math.abs(qb) > 1e-12 then
+							table.insert(roots, -qc / qb)
+						end
+					else
+						local disc = qb * qb - 4 * qa * qc
+						if disc >= 0 then
+							local r = math.sqrt(disc)
+							table.insert(roots, (-qb + r) / (2 * qa))
+							table.insert(roots, (-qb - r) / (2 * qa))
+						end
+					end
+					for _, u in roots do
+						if u > 0 and u < 1 then
+							add(at(seg, u))
+						end
+					end
+				end
+			end
+			local grow = path.Thickness / 2 + 0.5
+			return env.Rect.new(lo.X - grow, lo.Y - grow, hi.X + grow, hi.Y + grow)
+		end)
+		derive("Path2D", {
+			Thickness = {
+				function(path)
+					return raw(path, "Thickness")
+				end,
+				function(path, v)
+					number("Thickness", "float")(path, v)
+					local n = math.clamp(v, 0, 100)
+					if n ~= v then
+						path.Thickness = n
+						return true
+					end
+					return nil
+				end,
+			},
+		})
+	end
 end
