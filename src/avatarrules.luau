@@ -357,11 +357,32 @@ return function(host)
 	end
 	-- Animation rules on an R15 rig. AnimationPacksMode sets the experience-wide
 	-- StarterPlayer.AllowCustomAnimations, which Animate scripts read: false for
-	-- StandardR15, true otherwise. Each override writes into the character's
-	-- Animate script, 0 restoring the standard R15 clip and a positive ID setting
-	-- that clip. The standard IDs are those of Roblox's default Animate script.
-	-- StandardR6's R6-style IDs are undocumented, so it writes none.
-	local STANDARD = "http://www.roblox.com/asset/?id="
+	-- StandardR15 without overrides, true otherwise, as Studio sets it. StandardR6
+	-- writes the R6-style clips Studio writes into every Animation of the
+	-- character's Animate script but mood. Then each override writes into it, 0
+	-- restoring the standard R15 clip of Roblox's default Animate script and a
+	-- positive ID setting that clip.
+	local R6 = {
+		cheer = { CheerAnim = 12521021991 },
+		climb = { ClimbAnim = 120984708189086 },
+		dance = { Animation1 = 12521009666, Animation2 = 12521151637, Animation3 = 12521015053 },
+		dance2 = { Animation1 = 12521169800, Animation2 = 12521173533, Animation3 = 12521027874 },
+		dance3 = { Animation1 = 12521178362, Animation2 = 12521181508, Animation3 = 12521184133 },
+		fall = { FallAnim = 12520972571 },
+		idle = { Animation1 = 12521158637, Animation2 = 12521162526 },
+		jump = { JumpAnim = 12520880485 },
+		laugh = { LaughAnim = 12521018724 },
+		point = { PointAnim = 12521007694 },
+		run = { RunAnim = 12518152696 },
+		sit = { SitAnim = 12520993168 },
+		swim = { Swim = 12518152696 },
+		swimidle = { SwimIdle = 12521158637 },
+		toollunge = { ToolLungeAnim = 12521002003 },
+		toolnone = { ToolNoneAnim = 12520996634 },
+		toolslash = { ToolSlashAnim = 12520999032 },
+		walk = { WalkAnim = 12518152696 },
+		wave = { WaveAnim = 12521004586 },
+	}
 	local ANIMATIONS = {
 		{ "ClimbAnimationOverride", "climb", "ClimbAnim", 507765644 },
 		{ "FallAnimationOverride", "fall", "FallAnim", 507767968 },
@@ -375,18 +396,35 @@ return function(host)
 		{ "WalkAnimationOverride", "walk", "WalkAnim", 913402848 },
 	}
 	local function animations(character, rules)
-		game:GetService("StarterPlayer").AllowCustomAnimations = rules.AnimationPacksMode
-			~= Enum.AvatarSettingsAnimationPacksMode.StandardR15
+		local Packs = Enum.AvatarSettingsAnimationPacksMode
+		local custom = rules.AnimationPacksMode ~= Packs.StandardR15
+		for _, entry in ANIMATIONS do
+			custom = custom or rules[entry[1]] >= 0
+		end
+		game:GetService("StarterPlayer").AllowCustomAnimations = custom
 		local animate = character:FindFirstChild("Animate")
 		if not animate then
 			return
+		end
+		if rules.AnimationPacksMode == Packs.StandardR6 then
+			for _, value in animate:GetChildren() do
+				local clips = R6[value.Name]
+				if clips and value:IsA("StringValue") then
+					for _, animation in value:GetChildren() do
+						local id = animation:IsA("Animation") and clips[animation.Name]
+						if id then
+							animation.AnimationId = "rbxassetid://" .. id
+						end
+					end
+				end
+			end
 		end
 		for _, entry in ANIMATIONS do
 			local id = rules[entry[1]]
 			local value = id >= 0 and animate:FindFirstChild(entry[2])
 			local animation = value and value:FindFirstChild(entry[3])
 			if animation and animation:IsA("Animation") then
-				animation.AnimationId = if id == 0 then STANDARD .. entry[4] else "rbxassetid://" .. id
+				animation.AnimationId = "rbxassetid://" .. (if id == 0 then entry[4] else id)
 			end
 		end
 	end
