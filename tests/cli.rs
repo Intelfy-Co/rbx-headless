@@ -12021,6 +12021,117 @@ fn click_detectors_fire_from_mouse_and_touch_input() {
     );
 }
 #[test]
+fn handle_adornments_fire_mouse_events_from_the_pointer() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local MB1 = Enum.UserInputType.MouseButton1
+        local p = game.Players:GetPlayers()[1]
+        local gui = Instance.new("PlayerGui")
+        gui.Parent = p
+        local function part(name, at, size)
+            local x = Instance.new("Part")
+            x.Name, x.Anchored, x.Size, x.Position, x.Parent = name, true, size or V(2, 2, 2), at, workspace
+            return x
+        end
+        part("Box", V(10, 1, 0))
+        part("Wall", V(20, 1, 0), V(3, 3, 3))
+        task.wait()
+        headless.client(p, [[
+            local V = Vector3.new
+            local cam = workspace.CurrentCamera
+            cam.CameraType = Enum.CameraType.Scriptable
+            cam.CFrame = CFrame.lookAt(V(20, 20, 0.01), V(20, 0, 0))
+            local gui = game.Players.LocalPlayer.PlayerGui
+            _G.log = {}
+            local function make(class, name, props)
+                local a = Instance.new(class)
+                a.Name = name
+                for k, v in props do
+                    a[k] = v
+                end
+                for _, event in { "MouseEnter", "MouseLeave", "MouseButton1Down", "MouseButton1Up" } do
+                    a[event]:Connect(function(...)
+                        assert(select("\35", ...) == 0)
+                        table.insert(_G.log, name .. " " .. event)
+                    end)
+                end
+                a.Parent = props.Parent or gui
+                return a
+            end
+            local terrain = workspace.Terrain
+            make("BoxHandleAdornment", "box", { Adornee = workspace.Box, Size = V(2, 2, 2), AlwaysOnTop = true })
+            make("BoxHandleAdornment", "side", { Adornee = workspace.Box, Size = V(0.5, 0.5, 0.5), SizeRelativeOffset = V(2, 0, 0), AlwaysOnTop = true })
+            make("SphereHandleAdornment", "hidden", { Adornee = workspace.Wall, Radius = 1 })
+            make("CylinderHandleAdornment", "pipe", { Adornee = terrain, CFrame = CFrame.new(30, 1, 0), Height = 4, Radius = 0.5 })
+            make("ConeHandleAdornment", "cone", { Adornee = terrain, CFrame = CFrame.new(10, 1, 10), Height = 4, Radius = 1 })
+            make("LineHandleAdornment", "line", { Adornee = terrain, CFrame = CFrame.new(30, 1, 10), Length = 4, Thickness = 4 })
+            make("SphereHandleAdornment", "low", { Adornee = terrain, CFrame = CFrame.new(20, 1, 10), Radius = 1, AlwaysOnTop = true, ZIndex = 1 })
+            make("SphereHandleAdornment", "high", { Adornee = terrain, CFrame = CFrame.new(20, 0, 10), Radius = 1, AlwaysOnTop = true, ZIndex = 5 })
+            make("SphereHandleAdornment", "loose", { Adornee = terrain, CFrame = CFrame.new(10, 1, -10), Radius = 1, Parent = workspace })
+        ]])
+        local function screen(at)
+            return headless.client(p, [[
+                local s = workspace.CurrentCamera:WorldToScreenPoint(...)
+                return Vector2.new(s.X, s.Y)
+            ]], at)
+        end
+        local function take()
+            return headless.client(p, [[
+                local out = table.concat(_G.log, ",")
+                table.clear(_G.log)
+                return out
+            ]])
+        end
+        local function at(point)
+            headless.moveMouse(p, screen(point))
+            task.wait()
+            return take()
+        end
+        -- Moving onto, pressing, releasing and leaving a box.
+        assert(at(V(10, 2, 0)) == "box MouseEnter")
+        headless.key(p, MB1, true)
+        headless.key(p, MB1, false)
+        task.wait()
+        assert(take() == "box MouseButton1Down,box MouseButton1Up")
+        -- SizeRelativeOffset moves an adornment by half the adornee's size per unit.
+        assert(at(V(12, 1.25, 0)) == "box MouseLeave,side MouseEnter")
+        assert(at(V(25, 0, 0)) == "side MouseLeave")
+        -- Parts hide adornments that are not on top.
+        assert(at(V(20, 2, 0)) == "")
+        headless.client(p, "game.Players.LocalPlayer.PlayerGui.hidden.Shading = Enum.AdornShading.XRay")
+        assert(at(V(20, 2.01, 0.01)) == "hidden MouseEnter")
+        -- A cylinder runs along Z, a cone from its base toward its look direction.
+        assert(at(V(30, 1, 1.8)) == "hidden MouseLeave,pipe MouseEnter")
+        assert(at(V(30, 1, 2.3)) == "pipe MouseLeave")
+        assert(at(V(10, 1, 6.5)) == "cone MouseEnter")
+        assert(at(V(10.8, 1, 7)) == "cone MouseLeave")
+        assert(at(V(10.8, 1, 9.5)) == "cone MouseEnter")
+        assert(at(V(10, 1, 11)) == "cone MouseLeave")
+        -- A line is as thick as its Thickness in pixels.
+        assert(at(V(30, 1, 8)) == "line MouseEnter")
+        assert(at(V(30.5, 1, 8)) == "line MouseLeave")
+        -- A higher ZIndex wins among adornments on top; one outside a PlayerGui never fires.
+        assert(at(V(20, 1, 10)) == "high MouseEnter")
+        assert(at(V(10, 1, -10)) == "high MouseLeave")
+        headless.key(p, MB1, true)
+        headless.key(p, MB1, false)
+        task.wait()
+        assert(take() == "")
+        -- A hidden adornment does nothing.
+        headless.client(p, "game.Players.LocalPlayer.PlayerGui.box.Visible = false")
+        assert(at(V(10, 2, 0)) == "")
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn ui_drag_detectors_move_gui_objects() {
     run(
         &[
