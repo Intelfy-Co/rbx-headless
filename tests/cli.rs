@@ -1616,6 +1616,66 @@ fn text_chat_display_callbacks_run_for_the_window_and_bubbles() {
 }
 
 #[test]
+fn chat_input_bar_focus_and_window_message_properties() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local tcs = game:GetService("TextChatService")
+        local bar = Instance.new("ChatInputBarConfiguration")
+        bar.Parent = tcs
+        local window = Instance.new("ChatWindowConfiguration")
+        window.TextSize, window.TextColor3 = 18, Color3.new(1, 0, 0)
+        window.Parent = tcs
+        local p = game.Players:GetPlayers()[1]
+        task.wait()
+        -- New message properties take the window's text settings.
+        local props = window:DeriveNewMessageProperties()
+        assert(props.ClassName == "ChatWindowMessageProperties" and props.Parent == nil)
+        assert(props.TextSize == 18 and props.TextColor3 == Color3.new(1, 0, 0) and props.TextStrokeTransparency == 0.5 and props.PrefixText == "")
+        assert(window:DeriveNewMessageProperties() ~= props)
+        headless.client(p, [[
+            local bar = game:GetService("TextChatService").ChatInputBarConfiguration
+            _G.log = {}
+            bar:GetPropertyChangedSignal("IsFocused"):Connect(function() table.insert(_G.log, tostring(bar.IsFocused)) end)
+            game:GetService("UserInputService").InputBegan:Connect(function(io, processed)
+                table.insert(_G.log, io.KeyCode.Name .. ":" .. tostring(processed))
+            end)
+        ]])
+        local function press(key)
+            headless.key(p, key, true)
+            headless.key(p, key, false)
+        end
+        -- / focuses the bar; keys typed into it are processed; Return releases it.
+        press(Enum.KeyCode.W)
+        press(Enum.KeyCode.Slash)
+        assert(headless.client(p, "return game:GetService('TextChatService').ChatInputBarConfiguration.IsFocused"))
+        press(Enum.KeyCode.W)
+        press(Enum.KeyCode.Return)
+        press(Enum.KeyCode.W)
+        local log = headless.client(p, "return table.concat(_G.log, ' ')")
+        assert(log == "W:false true Slash:true W:true false Return:true W:false", log)
+        -- KeyboardKeyCode also focuses it, and a disabled bar takes no focus.
+        bar.KeyboardKeyCode = Enum.KeyCode.F
+        task.wait()
+        press(Enum.KeyCode.F)
+        assert(headless.client(p, "return game:GetService('TextChatService').ChatInputBarConfiguration.IsFocused"))
+        press(Enum.KeyCode.Escape)
+        bar.Enabled = false
+        task.wait()
+        press(Enum.KeyCode.Slash)
+        assert(not headless.client(p, "return game:GetService('TextChatService').ChatInputBarConfiguration.IsFocused"))
+        assert(not bar.IsFocused, "the server's bar keeps its own state")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn text_chat_default_commands_team_and_whisper_channels() {
     run(
         &[
