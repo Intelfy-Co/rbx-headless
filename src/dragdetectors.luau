@@ -1030,11 +1030,91 @@ return function(host, env, heartbeat, signal)
 			end)
 		end)
 	end
+	-- Click detectors, from a client's mouse and touch input. The target is the deepest
+	-- ClickDetector, or enabled DragDetector, of the part under the pointer, while the
+	-- local character is within its MaxActivationDistance of the point hit. A left or
+	-- right button pressed and released on the same detector fires MouseClick or
+	-- RightMouseClick, and so does a tap; moving the mouse onto or off a detector fires
+	-- MouseHoverEnter and MouseHoverLeave. Input a GUI or bound action sinks reaches
+	-- none. Each event fires on the client's copy with its LocalPlayer and on the
+	-- server's detector with the server's Player.
+	local CLICKS = {
+		[Enum.UserInputType.MouseButton1] = "MouseClick",
+		[Enum.UserInputType.MouseButton2] = "RightMouseClick",
+		[Enum.UserInputType.Touch] = "MouseClick",
+	}
+	local function watchClicks(p)
+		local world = headless.clientGame(p)
+		local input = world:GetService("UserInputService")
+		local workspace = world:GetService("Workspace")
+		local pressed, hovered = {}, nil
+		-- The detector at a screen point, or nil.
+		local function target(at)
+			local camera = workspace.CurrentCamera
+			local unit = camera:ScreenPointToRay(at.X, at.Y)
+			local result = workspace:Raycast(unit.Origin, unit.Direction * RANGE)
+			local detector = result and detectorAt(result.Instance)
+			if not detector or (detector:IsA("DragDetector") and not detector.Enabled) then
+				return nil
+			end
+			local me = world:GetService("Players").LocalPlayer
+			local character = me and me.Character
+			if not character or (character:GetPivot().Position - result.Position).Magnitude > detector.MaxActivationDistance then
+				return nil
+			end
+			return detector
+		end
+		local function fire(detector, name)
+			local me = world:GetService("Players").LocalPlayer
+			host.event(detector, name):fire(me)
+			local original = host.original(detector)
+			if original then
+				host.onServer(function()
+					host.event(original, name):fire(p)
+				end)
+			end
+		end
+		local function hover(detector)
+			if detector ~= hovered then
+				local old = hovered
+				hovered = detector
+				if old and old.Parent then
+					fire(old, "MouseHoverLeave")
+				end
+				if detector then
+					fire(detector, "MouseHoverEnter")
+				end
+			end
+		end
+		host.onClient(p, function()
+			input.InputBegan:Connect(function(io, processed)
+				local kind = io.UserInputType
+				if CLICKS[kind] then
+					pressed[kind] = if processed then nil else target(Vector2.new(io.Position.X, io.Position.Y))
+				end
+			end)
+			input.InputEnded:Connect(function(io, processed)
+				local kind = io.UserInputType
+				local name, down = CLICKS[kind], pressed[kind]
+				pressed[kind] = nil
+				if name and down and not processed and target(Vector2.new(io.Position.X, io.Position.Y)) == down then
+					fire(down, name)
+				end
+			end)
+			input.InputChanged:Connect(function(io, processed)
+				if io.UserInputType == Enum.UserInputType.MouseMovement then
+					hover(if processed then nil else target(Vector2.new(io.Position.X, io.Position.Y)))
+				end
+			end)
+		end)
+	end
+
 	local started = host.clientStarted
 	function host.clientStarted(p, ...)
 		if started then
 			started(p, ...)
 		end
 		watch(p)
+		watchClicks(p)
 	end
 end

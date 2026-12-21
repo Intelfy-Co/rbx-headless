@@ -11759,6 +11759,165 @@ fn path2d_curves_match_studio() {
 }
 
 #[test]
+fn click_detectors_fire_from_mouse_and_touch_input() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local MB1, MB2 = Enum.UserInputType.MouseButton1, Enum.UserInputType.MouseButton2
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 1, 200), V(0, -0.5, 0), workspace
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        task.wait(0.5)
+        headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            cam.CameraType = Enum.CameraType.Scriptable
+            cam.CFrame = CFrame.lookAt(Vector3.new(10, 20, 0.01), Vector3.new(10, 0, 0))
+        ]])
+        local function screen(at)
+            return headless.client(p, [[
+                local s = workspace.CurrentCamera:WorldToScreenPoint(...)
+                return Vector2.new(s.X, s.Y)
+            ]], at)
+        end
+        local function button(name, x, parent)
+            local part = Instance.new("Part")
+            part.Name, part.Anchored, part.Size, part.Position = name, true, V(2, 2, 2), V(x, 1, 0)
+            part.Parent = parent or workspace
+            return part
+        end
+        local log = {}
+        local function watch(d, tag)
+            for _, name in { "MouseClick", "RightMouseClick", "MouseHoverEnter", "MouseHoverLeave" } do
+                d[name]:Connect(function(who)
+                    assert(who == p)
+                    table.insert(log, tag .. " " .. name)
+                end)
+            end
+        end
+        local function take()
+            local out = table.concat(log, ",")
+            table.clear(log)
+            return out
+        end
+        local box = button("Box", 10)
+        local detector = Instance.new("ClickDetector")
+        detector.Parent = box
+        watch(detector, "box")
+        task.wait()
+        headless.client(p, [[
+            _G.log = {}
+            for _, name in { "MouseClick", "RightMouseClick", "MouseHoverEnter", "MouseHoverLeave" } do
+                workspace.Box.ClickDetector[name]:Connect(function(who)
+                    table.insert(_G.log, (who == game.Players.LocalPlayer and "me " or "other ") .. name)
+                end)
+            end
+        ]])
+        local function click(at, kind)
+            headless.moveMouse(p, screen(at))
+            headless.key(p, kind or MB1, true)
+            headless.key(p, kind or MB1, false)
+            task.wait()
+        end
+
+        -- Hovering, clicking and right-clicking fire on the server and the client.
+        headless.moveMouse(p, screen(V(10, 2, 0)))
+        task.wait()
+        assert(take() == "box MouseHoverEnter")
+        click(V(10, 2, 0))
+        click(V(10, 2, 0), MB2)
+        assert(take() == "box MouseClick,box RightMouseClick")
+        headless.moveMouse(p, screen(V(14, 0, 0)))
+        task.wait()
+        assert(take() == "box MouseHoverLeave")
+        assert(headless.client(p, "return table.concat(_G.log, ',')") == "me MouseHoverEnter,me MouseClick,me RightMouseClick,me MouseHoverLeave")
+        -- A release off the detector is no click, nor is a click out of range.
+        headless.moveMouse(p, screen(V(10, 2, 0)))
+        headless.key(p, MB1, true)
+        headless.moveMouse(p, screen(V(14, 0, 0)))
+        headless.key(p, MB1, false)
+        task.wait()
+        assert(take() == "box MouseHoverEnter,box MouseHoverLeave")
+        detector.MaxActivationDistance = 5
+        task.wait()
+        click(V(10, 2, 0))
+        assert(take() == "")
+        detector.MaxActivationDistance = 32
+        task.wait()
+
+        -- The deepest detector wins: a part's own, else its model's.
+        local model = Instance.new("Model")
+        model.Parent = workspace
+        local outer = Instance.new("ClickDetector")
+        outer.Parent = model
+        watch(outer, "model")
+        local inner = button("Inner", 6, model)
+        local own = Instance.new("ClickDetector")
+        own.Parent = inner
+        watch(own, "inner")
+        button("Plain", 14, model)
+        task.wait()
+        click(V(6, 2, 0))
+        click(V(14, 2, 0))
+        assert(take() == "inner MouseHoverEnter,inner MouseClick,inner MouseHoverLeave,model MouseHoverEnter,model MouseClick", take())
+
+        -- Disabled DragDetectors take no clicks; enabled ones do.
+        local drag = Instance.new("DragDetector")
+        drag.Enabled = false
+        drag.Parent = button("Drag", 12)
+        watch(drag, "drag")
+        task.wait()
+        click(V(12, 2, 0))
+        assert(not take():find("drag"))
+        drag.Enabled = true
+        task.wait()
+        click(V(12, 2, 0))
+        assert(take():find("drag MouseClick"))
+        -- A GUI button over the part sinks the click.
+        Instance.new("PlayerGui").Parent = p
+        task.wait()
+        headless.client(p, [[
+            local gui = Instance.new("ScreenGui")
+            gui.Name = "Cover"
+            gui.Parent = game.Players.LocalPlayer.PlayerGui
+            local b = Instance.new("TextButton")
+            b.Size, b.Parent = UDim2.fromScale(1, 1), gui
+        ]])
+        task.wait()
+        click(V(10, 2, 0))
+        assert(not take():find("MouseClick"))
+        headless.client(p, "game.Players.LocalPlayer.PlayerGui.Cover:Destroy()")
+
+        -- A tap on a touch client clicks.
+        headless.moveMouse(p, screen(V(30, 0, 0)))
+        task.wait()
+        take()
+        headless.clientGame(p):GetService("UserInputService").TouchEnabled = true
+        headless.tap(p, screen(V(10, 2, 0)))
+        task.wait()
+        assert(take() == "box MouseClick")
+        -- A detector the client made fires only there.
+        headless.client(p, [[
+            local d = Instance.new("ClickDetector")
+            d.Parent = workspace.Box
+            _G.mine = 0
+            d.MouseClick:Connect(function() _G.mine += 1 end)
+            workspace.Box.ClickDetector:Destroy()
+        ]])
+        headless.tap(p, screen(V(10, 2, 0)))
+        task.wait()
+        assert(take() == "" and headless.client(p, "return _G.mine") == 1)
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn ui_drag_detectors_move_gui_objects() {
     run(
         &[
