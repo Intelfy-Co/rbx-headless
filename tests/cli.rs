@@ -11039,6 +11039,55 @@ fn virtual_input_drives_client_input_and_vr_recenters_the_head() {
     );
 }
 #[test]
+fn device_cameras_view_characters_on_touch_clients() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local view = game:GetService("PlayerViewService")
+        local a, b = unpack(game.Players:GetPlayers())
+        a:LoadCharacter()
+        b:LoadCharacter()
+        task.wait(0.5)
+        local offset = CFrame.new(0, 0.5, -2) * CFrame.Angles(0, math.pi, 0)
+        -- Without a camera reading, or off a touch device, it is the identity.
+        assert(view:GetDeviceCameraCFrame(a) == CFrame.identity and view:GetDeviceCameraCFrame() == CFrame.identity)
+        headless.deviceCamera(a, offset)
+        assert(view:GetDeviceCameraCFrame(a) == CFrame.identity)
+        headless.clientGame(a):GetService("UserInputService").TouchEnabled = true
+        local want = a.Character.Head.CFrame * offset
+        assert(view:GetDeviceCameraCFrame(a):FuzzyEq(want, 1e-4))
+        assert(view:GetDeviceCameraCFrame(b) == CFrame.identity and view:GetDeviceCameraCFrame() == CFrame.identity)
+        -- A client reads its own copy of the character, for the local player by default.
+        headless.sync()
+        assert(headless.client(a, [[
+            local view = game:GetService("PlayerViewService")
+            local me = game.Players.LocalPlayer
+            local want = me.Character.Head.CFrame * ...
+            return view:GetDeviceCameraCFrame():FuzzyEq(want, 1e-4) and view:GetDeviceCameraCFrame(me) == view:GetDeviceCameraCFrame()
+        ]], offset))
+        assert(headless.client(b, "return game:GetService('PlayerViewService'):GetDeviceCameraCFrame() == CFrame.identity"))
+        assert(headless.client(b, "local p = game.Players[...] return p.Character.Head.CFrame * select(2, ...) == game:GetService('PlayerViewService'):GetDeviceCameraCFrame(p)", a.Name, offset))
+        -- It follows the head, and nil turns the camera off.
+        a.Character:PivotTo(a.Character:GetPivot() * CFrame.new(5, 0, 0))
+        assert(view:GetDeviceCameraCFrame(a):FuzzyEq(a.Character.Head.CFrame * offset, 1e-4))
+        a.Character.Head:Destroy()
+        assert(view:GetDeviceCameraCFrame(a) == CFrame.identity)
+        a:LoadCharacter()
+        assert(view:GetDeviceCameraCFrame(a) ~= CFrame.identity)
+        headless.deviceCamera(a, nil)
+        assert(view:GetDeviceCameraCFrame(a) == CFrame.identity)
+        assert(not pcall(view.GetDeviceCameraCFrame, view, workspace) and not pcall(view.GetDeviceCameraCFrame, view, "x"))
+        assert(not pcall(headless.deviceCamera, a, 5))
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn vr_settings_touchpads_and_navigation_requests() {
     run(
         &[

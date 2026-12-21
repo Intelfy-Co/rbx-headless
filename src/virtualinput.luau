@@ -387,4 +387,37 @@ return function(host, env)
 			end)
 		end
 	end)()
+
+	-- The device camera. headless.deviceCamera(player, view) sets where a mobile
+	-- client's camera sees the user, as a CFrame in the space of their character's
+	-- Head, as the device's face tracking would; nil turns the camera off.
+	-- GetDeviceCameraCFrame returns that view in world space, from the calling side's
+	-- copy of the character, for the local player when none is passed on a client. It
+	-- returns the identity, as Roblox documents, without TouchEnabled on the player's
+	-- client, without a view, without a Head, or for no player on the server.
+	;(function()
+		local views = {}
+		function headless.deviceCamera(player, view)
+			assert(typeof(player) == "Instance" and player:IsA("Player"), "Expected a Player")
+			assert(view == nil or typeof(view) == "CFrame", "Expected a CFrame or nil")
+			views[player] = view and { view = view, input = headless.clientGame(player):GetService("UserInputService") }
+		end
+		method("PlayerViewService", "GetDeviceCameraCFrame", function(service, player)
+			if player ~= nil and not (typeof(player) == "Instance" and player:IsA("Player")) then
+				error("Unable to cast value to Object", 2)
+			end
+			local root = service:FindFirstAncestorOfClass("DataModel")
+			if player == nil and root and root ~= game then
+				player = root:GetService("Players").LocalPlayer
+			end
+			local owner = player and (host.original(player) or player)
+			local camera = owner and views[owner]
+			if not camera or not camera.input.TouchEnabled then
+				return CFrame.identity
+			end
+			local character = player.Character
+			local head = character and character:FindFirstChild("Head")
+			return if head and head:IsA("BasePart") then head.CFrame * camera.view else CFrame.identity
+		end)
+	end)()
 end
