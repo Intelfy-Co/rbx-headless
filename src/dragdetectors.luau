@@ -1,0 +1,657 @@
+-- 3D drag detectors. A left mouse button or touch that a client's GUI does not
+-- sink, over a part whose deepest click detector is an enabled DragDetector
+-- within MaxActivationDistance of the local character, starts a drag; moving the
+-- mouse or finger continues it and releasing ends it. With RunLocally false the
+-- server's copy fires DragStart, DragContinue and DragEnd and moves the server's
+-- object, which replicates; with RunLocally true the client's copy does both.
+-- Each move proposes motion by DragStyle in the reference frame, clamps it to the
+-- translation and angle limits, runs the constraint functions and sets DragFrame,
+-- the pivot relative to the reference frame, then moves the object by
+-- ResponseStyle.
+return function(host, env, heartbeat, signal)
+	local method, derive, raw, rawSet = host.method, host.derive, host.rawGet, host.rawSet
+	local headless = env.headless
+	local V, zero = Vector3.new, Vector3.zero
+	local RANGE = 1000
+
+	local function shown(v)
+		return if type(v) == "number" then "double" else typeof(v)
+	end
+	for _, name in { "DragStart", "DragContinue", "DragEnd" } do
+		host.property("DragDetector", name, function(o)
+			return host.event(o, name)
+		end)
+	end
+
+	-- Per detector: constraint functions, the style and permission functions and the
+	-- drag in progress.
+	local state = {}
+	local function info(d)
+		local s = state[d]
+		if not s then
+			s = { constraints = {}, added = 0 }
+			state[d] = s
+		end
+		return s
+	end
+
+	-- Axis is the X axis and SecondaryAxis the Y axis of Orientation's frame, as for
+	-- attachments. Setting Axis turns the frame by the shortest rotation onto it, and
+	-- setting SecondaryAxis keeps Axis and turns the frame about it; a zero vector, or
+	-- a secondary axis along Axis, changes nothing, as in Studio. WorldAxis and
+	-- WorldSecondaryAxis are them in the reference frame.
+	local function frameOf(d)
+		local o = d.Orientation
+		return CFrame.fromOrientation(math.rad(o.X), math.rad(o.Y), math.rad(o.Z))
+	end
+	local function stored(d, key, default)
+		local ok, v = pcall(raw, d, key)
+		return if ok and v ~= nil then v else default
+	end
+	-- Until an axis is set it comes from Orientation, without float noise.
+	local function clean(v)
+		local function c(n)
+			local r = math.round(n)
+			return if math.abs(n - r) < 1e-6 then r else n
+		end
+		return V(c(v.X), c(v.Y), c(v.Z))
+	end
+	local function axisOf(d)
+		return stored(d, "Axis", nil) or clean(frameOf(d).RightVector)
+	end
+	local function secondaryOf(d)
+		return stored(d, "SecondaryAxis", nil) or clean(frameOf(d).UpVector)
+	end
+	local function publish(d, x, y)
+		local frame = CFrame.fromMatrix(zero, x, y)
+		local rx, ry, rz = frame:ToOrientation()
+		local values = { Axis = x, SecondaryAxis = y, Orientation = V(math.deg(rx), math.deg(ry), math.deg(rz)) }
+		for key, v in values do
+			if stored(d, key, nil) ~= v then
+				rawSet(d, key, v)
+				host.event(d, key):fire()
+				host.event(d, "Changed"):fire(key)
+			end
+		end
+		return true
+	end
+	local function setAxis(d, v)
+		if v.Magnitude < 1e-9 then
+			return true
+		end
+		local old, x = axisOf(d), v.Unit
+		local turn
+		local cross = old:Cross(x)
+		if cross.Magnitude > 1e-9 then
+			turn = CFrame.fromAxisAngle(cross.Unit, math.atan2(cross.Magnitude, old:Dot(x)))
+		elseif old:Dot(x) > 0 then
+			turn = CFrame.identity
+		else
+			local spare = if math.abs(old.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
+			turn = CFrame.fromAxisAngle(old:Cross(spare).Unit, math.pi)
+		end
+		local y = turn:VectorToWorldSpace(secondaryOf(d))
+		return publish(d, x, (y - y:Dot(x) * x).Unit)
+	end
+	local function setSecondary(d, v)
+		local x = axisOf(d)
+		local y = v - v:Dot(x) * x
+		if y.Magnitude < 1e-9 then
+			return true
+		end
+		return publish(d, x, y.Unit)
+	end
+	local reference
+	local function vector(key, v)
+		if typeof(v) ~= "Vector3" then
+			error(`Unable to assign property {key}. Vector3 expected, got {typeof(v)}`, 0)
+		end
+		return v
+	end
+	local function number(key, lo, hi)
+		return {
+			function(d)
+				return raw(d, key)
+			end,
+			function(d, v)
+				if type(v) ~= "number" then
+					error(`Unable to assign property {key}. number expected, got {typeof(v)}`, 0)
+				end
+				local n = math.clamp(v, lo, hi)
+				if n ~= v then
+					d[key] = n
+					return true
+				end
+				return nil
+			end,
+		}
+	end
+	derive("DragDetector", {
+		Axis = {
+			axisOf,
+			function(d, v)
+				return setAxis(d, vector("Axis", v))
+			end,
+		},
+		SecondaryAxis = {
+			secondaryOf,
+			function(d, v)
+				return setSecondary(d, vector("SecondaryAxis", v))
+			end,
+		},
+		Orientation = {
+			function(d)
+				return raw(d, "Orientation")
+			end,
+			function(d, v)
+				v = vector("Orientation", v)
+				local frame = CFrame.fromOrientation(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+				publish(d, frame.RightVector, frame.UpVector)
+				if raw(d, "Orientation") ~= v then
+					rawSet(d, "Orientation", v)
+					host.event(d, "Orientation"):fire()
+					host.event(d, "Changed"):fire("Orientation")
+				end
+				return true
+			end,
+		},
+		WorldAxis = {
+			function(d)
+				return reference(d):VectorToWorldSpace(axisOf(d))
+			end,
+			function(d, v)
+				return setAxis(d, reference(d):VectorToObjectSpace(vector("WorldAxis", v)))
+			end,
+		},
+		WorldSecondaryAxis = {
+			function(d)
+				return reference(d):VectorToWorldSpace(secondaryOf(d))
+			end,
+			function(d, v)
+				return setSecondary(d, reference(d):VectorToObjectSpace(vector("WorldSecondaryAxis", v)))
+			end,
+		},
+		MinDragAngle = number("MinDragAngle", -180, 180),
+		MaxDragAngle = number("MaxDragAngle", -180, 180),
+		MaxForce = number("MaxForce", 0, math.huge),
+		MaxTorque = number("MaxTorque", 0, math.huge),
+		TrackballRadialPullFactor = number("TrackballRadialPullFactor", 0, 1),
+		TrackballRollFactor = number("TrackballRollFactor", 0, 1),
+	})
+
+	-- The reference frame: ReferenceInstance's pivot, or an Attachment's world frame;
+	-- otherwise a frame with the world's axes at the pivot of the detector's parent,
+	-- fixed at that point while a drag lasts.
+	local function draggable(d)
+		local parent = d.Parent
+		return if parent and (parent:IsA("BasePart") or parent:IsA("Model")) then parent else nil
+	end
+	function reference(d)
+		local r = d.ReferenceInstance
+		if r and r:IsA("PVInstance") then
+			return r:GetPivot()
+		elseif r and r:IsA("Attachment") then
+			return r.WorldCFrame
+		end
+		local s = state[d]
+		if s and s.drag then
+			return s.drag.frame
+		end
+		local parent = draggable(d)
+		return if parent then CFrame.new(parent:GetPivot().Position) else CFrame.identity
+	end
+	method("DragDetector", "GetReferenceFrame", function(d)
+		return reference(d)
+	end)
+	method("DragDetector", "AddConstraintFunction", function(d, priority, fn)
+		if type(priority) ~= "number" then
+			error(`Unable to cast {shown(priority)} to int`, 2)
+		elseif type(fn) ~= "function" then
+			error(`Unable to cast {shown(fn)} to Function`, 2)
+		end
+		local s = info(d)
+		s.added += 1
+		local connection = signal():Connect(fn)
+		table.insert(s.constraints, { priority = math.modf(priority), order = s.added, connection = connection, fn = fn })
+		return connection
+	end)
+	for _, name in { "SetDragStyleFunction", "SetPermissionPolicyFunction" } do
+		method("DragDetector", name, function(d, fn)
+			if fn ~= nil and type(fn) ~= "function" then
+				error(`Unable to cast {shown(fn)} to Function`, 2)
+			end
+			info(d)[if name == "SetDragStyleFunction" then "style" else "permission"] = fn
+		end)
+	end
+
+	-- Ray and plane, and the point on a line nearest a ray.
+	local function onPlane(ray, point, normal)
+		local denom = ray.Direction:Dot(normal)
+		if math.abs(denom) < 1e-9 then
+			return nil
+		end
+		local t = (point - ray.Origin):Dot(normal) / denom
+		return if t >= 0 then ray.Origin + ray.Direction * t else nil
+	end
+	local function onLine(ray, point, axis)
+		local d = ray.Direction.Unit
+		local w = point - ray.Origin
+		local b = axis:Dot(d)
+		local denom = 1 - b * b
+		if denom < 1e-9 then
+			return nil
+		end
+		local s = (b * w:Dot(d) - w:Dot(axis)) / denom
+		return point + axis * s
+	end
+	local function between(a, b)
+		a, b = a.Unit, b.Unit
+		local cross = a:Cross(b)
+		if cross.Magnitude < 1e-9 then
+			return CFrame.identity
+		end
+		return CFrame.fromAxisAngle(cross.Unit, math.atan2(cross.Magnitude, a:Dot(b)))
+	end
+	-- The angle of a rotation about a unit axis, in degrees.
+	local function twist(rotation, axis)
+		local spare = if math.abs(axis.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
+		local p = (spare - spare:Dot(axis) * axis).Unit
+		local q = rotation:VectorToWorldSpace(p)
+		q = q - q:Dot(axis) * axis
+		return math.deg(math.atan2(axis:Dot(p:Cross(q)), p:Dot(q)))
+	end
+
+	local STYLE = Enum.DragDetectorDragStyle
+	-- The style a drag uses: BestForDevice is TranslatePlaneOrLine for the mouse and
+	-- TranslatePlane for touch, and the two-mode styles switch with the modifier.
+	local function styleOf(drag)
+		local style = drag.detector.DragStyle
+		if style == STYLE.BestForDevice then
+			style = if drag.touch then STYLE.TranslatePlane else STYLE.TranslatePlaneOrLine
+		end
+		if style == STYLE.TranslatePlaneOrLine then
+			return if drag.mode then STYLE.TranslateLine else STYLE.TranslatePlane
+		elseif style == STYLE.TranslateLineOrPlane then
+			return if drag.mode then STYLE.TranslatePlane else STYLE.TranslateLine
+		end
+		return style
+	end
+	-- The proposed DragFrame for a cursor ray, or nil to stay put.
+	local function propose(drag, ray, view)
+		local d = drag.detector
+		local frame = reference(d)
+		local localAxis = axisOf(d).Unit
+		local axis = frame:VectorToWorldSpace(localAxis)
+		local start, hit = drag.start, drag.hit
+		local style = styleOf(drag)
+		if style == STYLE.Scriptable then
+			local fn = info(d).style
+			local goal = fn and fn(ray)
+			if typeof(goal) ~= "CFrame" then
+				return nil
+			end
+			return frame:ToObjectSpace(goal)
+		elseif style == STYLE.RotateAxis then
+			local center = frame.Position
+			local at = onPlane(ray, hit, axis)
+			if not at then
+				return nil
+			end
+			local a, b = hit - center, at - center
+			a, b = a - a:Dot(axis) * axis, b - b:Dot(axis) * axis
+			if a.Magnitude < 1e-9 or b.Magnitude < 1e-9 then
+				return nil
+			end
+			local angle = math.deg(math.atan2(axis:Dot(a:Cross(b)), a:Dot(b)))
+			local lo, hi = d.MinDragAngle, d.MaxDragAngle
+			if hi > lo then
+				local from = twist(start.Rotation, localAxis)
+				angle = math.clamp(from + angle, lo, hi) - from
+			end
+			return CFrame.fromAxisAngle(localAxis, math.rad(angle)) * start
+		elseif style == STYLE.RotateTrackball then
+			-- A ball about the pivot through the grabbed point turns the grabbed point
+			-- toward the cursor; past its edge, toward the edge by TrackballRadialPullFactor.
+			local center = (frame * start).Position
+			local radius = (hit - center).Magnitude
+			local dir = ray.Direction.Unit
+			local along = (center - ray.Origin):Dot(dir)
+			local nearest = ray.Origin + dir * along
+			local off = (nearest - center).Magnitude
+			local target, scale
+			if off <= radius then
+				target = nearest - dir * math.sqrt(radius * radius - off * off)
+				scale = 1
+			else
+				target = center + (nearest - center).Unit * radius
+				scale = d.TrackballRadialPullFactor
+			end
+			local turn = between(hit - center, target - center)
+			local axisW, angle = turn:ToAxisAngle()
+			turn = CFrame.fromAxisAngle(frame:VectorToObjectSpace(axisW), angle * scale)
+			return CFrame.new(start.Position) * turn * start.Rotation
+		end
+		local at
+		if style == STYLE.TranslateLine then
+			at = onLine(ray, hit, axis)
+		elseif style == STYLE.TranslateViewPlane then
+			at = onPlane(ray, hit + drag.moved, view.LookVector)
+		else
+			at = onPlane(ray, hit, axis)
+		end
+		if not at then
+			return nil
+		end
+		drag.moved = at - hit
+		return CFrame.new(frame:VectorToObjectSpace(at - hit)) * start
+	end
+	-- Translation limits apply to each axis whose maximum is above its minimum, then
+	-- constraint functions run from the highest priority down, in the order added.
+	local function constrain(drag, proposed)
+		local d = drag.detector
+		local lo, hi = d.MinDragTranslation, d.MaxDragTranslation
+		local p = proposed.Position
+		local function clamp(v, a, b)
+			return if b > a then math.clamp(v, a, b) else v
+		end
+		local limited = V(clamp(p.X, lo.X, hi.X), clamp(p.Y, lo.Y, hi.Y), clamp(p.Z, lo.Z, hi.Z))
+		proposed = CFrame.new(limited) * proposed.Rotation
+		local list = {}
+		for _, c in info(d).constraints do
+			if c.connection.Connected then
+				table.insert(list, c)
+			end
+		end
+		table.sort(list, function(a, b)
+			return if a.priority ~= b.priority then a.priority > b.priority else a.order < b.order
+		end)
+		for _, c in list do
+			local result = c.fn(proposed)
+			if typeof(result) == "CFrame" then
+				proposed = result
+			end
+		end
+		return proposed
+	end
+
+	local RESPONSE = Enum.DragDetectorResponseStyle
+	local function rootOf(object)
+		if object:IsA("BasePart") then
+			return object
+		end
+		return object.PrimaryPart or object:FindFirstChildWhichIsA("BasePart", true)
+	end
+	local function partsOf(object)
+		local list = if object:IsA("BasePart") then { object } else {}
+		for _, p in object:GetDescendants() do
+			if p:IsA("BasePart") then
+				table.insert(list, p)
+			end
+		end
+		return list
+	end
+	-- Physical drags of unanchored objects chase their goal each frame, at the error
+	-- times Responsiveness, changing velocity by at most MaxForce over the assembly's
+	-- mass a second and cancelling gravity; MaxTorque zero stops the turning.
+	local chasing, chaser = {}, nil
+	local function chase(dt)
+		for drag in chasing do
+			local object, d = drag.object, drag.detector
+			local root = rootOf(object)
+			local space = object:FindFirstAncestorOfClass("Workspace")
+			if not (root and drag.goal and space) or root.Anchored then
+				continue
+			end
+			local pivot = object:GetPivot()
+			local r = d.Responsiveness
+			local want = (drag.goal.Position - pivot.Position) * r + V(0, space.Gravity * dt, 0)
+			local now = root.AssemblyLinearVelocity
+			local change = want - now
+			local most = d.MaxForce / math.max(root.AssemblyMass, 1e-6) * dt
+			if change.Magnitude > most then
+				change = change.Unit * most
+			end
+			root.AssemblyLinearVelocity = now + change
+			if d.MaxTorque > 0 then
+				local axis, angle = (drag.goal.Rotation * pivot.Rotation:Inverse()):ToAxisAngle()
+				root.AssemblyAngularVelocity = axis * angle * r
+			end
+		end
+	end
+	local function respond(drag, frame, motion)
+		local d, object = drag.detector, drag.object
+		local style = d.ResponseStyle
+		if style == RESPONSE.Custom then
+			return
+		end
+		local goal = frame * motion
+		local root = rootOf(object)
+		if style == RESPONSE.Physical and root and not root.Anchored then
+			drag.goal = goal
+			chasing[drag] = true
+			chaser = chaser or heartbeat:Connect(function(dt)
+				chase(dt)
+			end)
+			return
+		end
+		object:PivotTo(goal)
+	end
+	local function move(drag, ray, view)
+		local proposed = propose(drag, ray, view)
+		if not proposed then
+			return
+		end
+		local d = drag.detector
+		local motion = constrain(drag, proposed)
+		if d.DragFrame ~= motion then
+			d.DragFrame = motion
+		end
+		respond(drag, reference(d), motion)
+	end
+
+	-- Starting and ending drags, on the side that runs them.
+	local function allowed(d, player, part)
+		local policy = d.PermissionPolicy
+		if policy == Enum.DragDetectorPermissionPolicy.Nobody then
+			return false
+		elseif policy == Enum.DragDetectorPermissionPolicy.Scriptable then
+			local fn = info(d).permission
+			return fn ~= nil and fn(player, part) == true
+		end
+		return true
+	end
+	local function begin(drag, ray, view, hitFrame)
+		local d = drag.detector
+		local s = info(d)
+		if s.drag or not d.Enabled or not allowed(d, drag.player, drag.part) then
+			return false
+		end
+		local object = draggable(d)
+		if not object then
+			return false
+		end
+		local pivot = object:GetPivot()
+		drag.object = object
+		drag.frame = CFrame.new(pivot.Position)
+		s.drag = drag
+		drag.start = reference(d):ToObjectSpace(pivot)
+		drag.grab = pivot:PointToObjectSpace(drag.hit)
+		drag.moved = zero
+		-- Geometric drags hold unanchored parts anchored until the drag ends.
+		drag.anchored = {}
+		if d.ResponseStyle == RESPONSE.Geometric then
+			for _, p in partsOf(object) do
+				if not p.Anchored then
+					p.Anchored = true
+					table.insert(drag.anchored, p)
+				end
+			end
+		end
+		if d.DragFrame ~= drag.start then
+			d.DragFrame = drag.start
+		end
+		host.event(d, "DragStart"):fire(drag.player, ray, view, hitFrame, drag.part, nil, drag.mode)
+		return true
+	end
+	-- A restarted drag grabs the same point of the object where DragFrame now puts
+	-- it, in a new reference frame there when the detector has no ReferenceInstance.
+	local function restart(drag)
+		local d = drag.detector
+		local pivot = reference(d) * d.DragFrame
+		drag.hit = pivot * drag.grab
+		drag.frame = CFrame.new(pivot.Position)
+		drag.start = reference(d):ToObjectSpace(pivot)
+		drag.moved = zero
+	end
+	method("DragDetector", "RestartDrag", function(d)
+		local drag = state[d] and state[d].drag
+		if drag then
+			restart(drag)
+		end
+	end)
+	local function finish(drag)
+		local d = drag.detector
+		local s = info(d)
+		if s.drag ~= drag then
+			return
+		end
+		s.drag = nil
+		chasing[drag] = nil
+		for _, p in drag.anchored do
+			if p.Parent then
+				p.Anchored = false
+			end
+		end
+		host.event(d, "DragEnd"):fire(drag.player)
+	end
+	local function proceed(drag, ray, view, mode)
+		local d = drag.detector
+		if not (d.Enabled and d.Parent and draggable(d) == drag.object) then
+			finish(drag)
+			return
+		end
+		if mode ~= drag.mode then
+			drag.mode = mode
+			restart(drag)
+		end
+		host.event(d, "DragContinue"):fire(drag.player, ray, view, nil, mode)
+		move(drag, ray, view)
+	end
+
+	-- The deepest click detector over a part: a ClickDetector or DragDetector child of
+	-- the part or its nearest ancestor that has one, the first among siblings.
+	local function detectorAt(part)
+		local at = part
+		while at and not at:IsA("Workspace") do
+			for _, child in at:GetChildren() do
+				if child:IsA("ClickDetector") then
+					return child
+				end
+			end
+			at = at.Parent
+		end
+		return nil
+	end
+
+	-- A client's pointer. drags[player] is the drag its mouse or finger holds.
+	local drags = {}
+	local function watch(p)
+		local world = headless.clientGame(p)
+		local input = world:GetService("UserInputService")
+		local workspace = world:GetService("Workspace")
+		local function cursor(io)
+			local camera = workspace.CurrentCamera
+			local at = io.Position
+			local unit = camera:ScreenPointToRay(at.X, at.Y)
+			return Ray.new(unit.Origin, unit.Direction * RANGE), camera.CFrame
+		end
+		local function modifier(d, touch)
+			return not touch and input:IsKeyDown(d.KeyboardModeSwitchKeyCode)
+		end
+		-- Runs fn on the side a detector runs on.
+		local function onSide(drag, fn)
+			if drag.server then
+				host.onServer(fn)
+			else
+				fn()
+			end
+		end
+		host.onClient(p, function()
+			input.InputBegan:Connect(function(io, processed)
+				local touch = io.UserInputType == Enum.UserInputType.Touch
+				if processed or drags[p] or not (touch or io.UserInputType == Enum.UserInputType.MouseButton1) then
+					return
+				end
+				local ray, view = cursor(io)
+				local result = workspace:Raycast(ray.Origin, ray.Direction)
+				local detector = result and detectorAt(result.Instance)
+				if not (detector and detector.ClassName == "DragDetector") then
+					return
+				end
+				local me = world:GetService("Players").LocalPlayer
+				local character = me and me.Character
+				if not character or (character:GetPivot().Position - result.Position).Magnitude > detector.MaxActivationDistance then
+					return
+				end
+				local direction = ray.Direction.Unit
+				local upward = if math.abs(direction.Y) > 0.999 then Vector3.zAxis else Vector3.yAxis
+				local hitFrame = CFrame.lookAt(result.Position, result.Position + direction, upward)
+				local drag = {
+					touch = touch,
+					mode = modifier(detector, touch),
+					hit = result.Position,
+					input = io.UserInputType,
+				}
+				if detector.RunLocally then
+					drag.detector, drag.player, drag.part = detector, me, result.Instance
+				else
+					local original = host.original(detector)
+					if not original then
+						return
+					end
+					drag.detector, drag.player, drag.part = original, p, host.original(result.Instance) or result.Instance
+					drag.server = true
+				end
+				drags[p] = drag
+				onSide(drag, function()
+					if not begin(drag, ray, view, hitFrame) and drags[p] == drag then
+						drags[p] = nil
+					end
+				end)
+			end)
+			input.InputChanged:Connect(function(io)
+				local drag = drags[p]
+				local kind = io.UserInputType
+				if not drag or kind ~= (if drag.touch then Enum.UserInputType.Touch else Enum.UserInputType.MouseMovement) then
+					return
+				end
+				local ray, view = cursor(io)
+				local mode = modifier(drag.detector, drag.touch)
+				onSide(drag, function()
+					if info(drag.detector).drag == drag then
+						proceed(drag, ray, view, mode)
+					else
+						drags[p] = nil
+					end
+				end)
+			end)
+			input.InputEnded:Connect(function(io)
+				local drag = drags[p]
+				if not drag or io.UserInputType ~= drag.input then
+					return
+				end
+				drags[p] = nil
+				onSide(drag, function()
+					finish(drag)
+				end)
+			end)
+		end)
+	end
+	local started = host.clientStarted
+	function host.clientStarted(p, ...)
+		if started then
+			started(p, ...)
+		end
+		watch(p)
+	end
+end

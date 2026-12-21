@@ -10998,6 +10998,229 @@ fn mouse_input_reaches_gui_buttons_under_the_mouse() {
 }
 
 #[test]
+fn drag_detectors_move_parts_from_mouse_and_touch_drags() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local MB1 = Enum.UserInputType.MouseButton1
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 1, 200), V(0, -0.5, 0), workspace
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        task.wait(0.5)
+        headless.client(p, [[
+            local cam = workspace.CurrentCamera
+            cam.CameraType = Enum.CameraType.Scriptable
+            cam.CFrame = CFrame.lookAt(Vector3.new(10, 20, 0.01), Vector3.new(10, 0, 0))
+        ]])
+        local function screen(at)
+            return headless.client(p, [[
+                local s = workspace.CurrentCamera:WorldToScreenPoint(...)
+                return Vector2.new(s.X, s.Y)
+            ]], at)
+        end
+        local function grab(at)
+            headless.moveMouse(p, screen(at))
+            headless.key(p, MB1, true)
+            task.wait()
+        end
+        local function to(at)
+            headless.moveMouse(p, screen(at))
+            task.wait()
+        end
+        local function release()
+            headless.key(p, MB1, false)
+            task.wait()
+        end
+        local function near(a, b)
+            return (a - b).Magnitude < 1e-3
+        end
+        local function newBox(x)
+            local box = Instance.new("Part")
+            box.Name, box.Anchored, box.Size, box.CFrame, box.Parent = "Box", true, V(2, 2, 2), CFrame.new(x or 10, 1, 0), workspace
+            local d = Instance.new("DragDetector")
+            d.Parent = box
+            task.wait()
+            return box, d
+        end
+
+        -- Properties follow Studio: Axis and SecondaryAxis are Orientation's X and Y axes.
+        local d0 = Instance.new("DragDetector")
+        assert(d0.Axis == V(0, 1, 0) and d0.SecondaryAxis == V(1, 0, 0) and d0.WorldAxis == V(0, 1, 0))
+        assert(d0.DragStyle == Enum.DragDetectorDragStyle.TranslatePlane and d0.ResponseStyle == Enum.DragDetectorResponseStyle.Physical)
+        d0.Axis = V(1, 0, 0)
+        assert(near(d0.SecondaryAxis, V(0, -1, 0)), tostring(d0.SecondaryAxis))
+        d0.SecondaryAxis = V(0, 0, 1)
+        assert(near(d0.Orientation, V(90, 0, 0)), tostring(d0.Orientation))
+        d0.SecondaryAxis = V(2, 0, 0)
+        assert(near(d0.SecondaryAxis, V(0, 0, 1)), "a secondary axis along Axis changes nothing")
+        d0.Axis = Vector3.zero
+        assert(near(d0.Axis, V(1, 0, 0)))
+        d0.MaxDragAngle, d0.MinDragAngle, d0.MaxForce, d0.TrackballRollFactor = 400, -400, -1, 5
+        assert(d0.MaxDragAngle == 180 and d0.MinDragAngle == -180 and d0.MaxForce == 0 and d0.TrackballRollFactor == 1)
+        local ok, err = pcall(function() d0:AddConstraintFunction("x", print) end)
+        assert(not ok and err:find("Unable to cast string to int"), err)
+        ok, err = pcall(function() d0:SetDragStyleFunction(5) end)
+        assert(not ok and err:find("Unable to cast double to Function"), err)
+
+        -- A default drag moves an anchored part in the XZ plane through the grabbed point.
+        local box, d = newBox()
+        assert(d:GetReferenceFrame() == CFrame.new(10, 1, 0))
+        local log = {}
+        d.DragStart:Connect(function(player, ray, view, hitFrame, part, vr, mode)
+            assert(typeof(ray) == "Ray" and typeof(view) == "CFrame" and near(hitFrame.Position, V(10, 2, 0)) and vr == nil and mode == false)
+            table.insert(log, "start:" .. player.Name .. ":" .. part.Name)
+        end)
+        d.DragContinue:Connect(function(player, ray) table.insert(log, "continue") end)
+        d.DragEnd:Connect(function(player) table.insert(log, "end:" .. player.Name) end)
+        local frames = 0
+        d:GetPropertyChangedSignal("DragFrame"):Connect(function() frames += 1 end)
+        task.wait()
+        grab(V(10, 2, 0))
+        to(V(14, 2, 3))
+        assert(near(box.Position, V(14, 1, 3)) and near(d.DragFrame.Position, V(4, 0, 3)), tostring(box.Position))
+        assert(d:GetReferenceFrame() == CFrame.new(10, 1, 0), "the reference frame stays put while the drag lasts")
+        release()
+        assert(table.concat(log, " ") == "start:Player1:Box continue end:Player1", table.concat(log, " "))
+        assert(frames == 1)
+        assert(headless.client(p, "return workspace.Box.Position") == V(14, 1, 3), "the server's move replicates")
+        box:Destroy()
+
+        -- Limits clamp DragFrame in the reference frame; constraint functions run by priority.
+        local origin = Instance.new("Part")
+        origin.Anchored, origin.CFrame, origin.Parent = true, CFrame.new(10, 1, 0), workspace
+        box, d = newBox()
+        d.ReferenceInstance = origin
+        d.MinDragTranslation, d.MaxDragTranslation = V(0, 0, 0), V(5, 0, 2)
+        local order = {}
+        d:AddConstraintFunction(1, function(cf) table.insert(order, 1) return cf end)
+        local snap = d:AddConstraintFunction(5, function(cf)
+            table.insert(order, 5)
+            return CFrame.new(math.round(cf.X), cf.Y, cf.Z) * cf.Rotation
+        end)
+        grab(V(10, 2, 0))
+        to(V(13.4, 2, 6))
+        assert(near(d.DragFrame.Position, V(3, 0, 2)) and near(box.Position, V(13, 1, 2)), tostring(d.DragFrame.Position))
+        assert(table.concat(order, ",") == "5,1", table.concat(order, ","))
+        snap:Disconnect()
+        to(V(13.4, 2, 1))
+        assert(near(box.Position, V(13.4, 1, 1)), "a disconnected constraint function stops")
+        release()
+        box:Destroy()
+        origin:Destroy()
+
+        -- TranslateLine follows the axis; RotateAxis turns about it within the angle limits.
+        box, d = newBox()
+        d.DragStyle, d.Axis = Enum.DragDetectorDragStyle.TranslateLine, V(1, 0, 0)
+        grab(V(10, 2, 0))
+        to(V(12, 2, 5))
+        assert(box.Position.Y == 1 and box.Position.Z == 0 and math.abs(box.Position.X - 12) < 0.2, tostring(box.Position))
+        to(V(12, 2, 0))
+        assert(near(box.Position, V(12, 1, 0)), tostring(box.Position))
+        release()
+        d.DragStyle, d.Axis = Enum.DragDetectorDragStyle.RotateAxis, V(0, 1, 0)
+        d.MinDragAngle, d.MaxDragAngle = 0, 45
+        grab(V(12.9, 2, 0))
+        to(V(12, 2, -0.9))
+        local _, angle = box.CFrame:ToAxisAngle()
+        assert(math.abs(math.deg(angle) - 45) < 0.01 and near(box.Position, V(12, 1, 0)), math.deg(angle))
+        release()
+        box:Destroy()
+
+        -- A scriptable style places the pivot; Custom moves nothing but DragFrame.
+        box, d = newBox()
+        d.DragStyle = Enum.DragDetectorDragStyle.Scriptable
+        d:SetDragStyleFunction(function(ray)
+            assert(ray.Direction.Magnitude > 100, "the cursor ray reaches into the scene")
+            return CFrame.new(ray.Origin + ray.Direction * ((2 - ray.Origin.Y) / ray.Direction.Y))
+        end)
+        grab(V(10, 2, 0))
+        to(V(11, 2, 0))
+        assert(near(box.Position, V(11, 2, 0)), tostring(box.Position))
+        release()
+        d.DragStyle, d.ResponseStyle = Enum.DragDetectorDragStyle.TranslatePlane, Enum.DragDetectorResponseStyle.Custom
+        grab(V(11, 3, 0))
+        to(V(13, 3, 0))
+        assert(near(box.Position, V(11, 2, 0)) and near(d.DragFrame.Position, V(2, 0, 0)), tostring(d.DragFrame))
+        release()
+        box:Destroy()
+
+        -- Permissions, Enabled and MaxActivationDistance refuse drags.
+        box, d = newBox()
+        local started = 0
+        d.DragStart:Connect(function() started += 1 end)
+        d.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Nobody
+        grab(V(10, 2, 0)) release()
+        d.PermissionPolicy = Enum.DragDetectorPermissionPolicy.Scriptable
+        grab(V(10, 2, 0)) release()
+        local asked
+        d:SetPermissionPolicyFunction(function(player, part) asked = { player, part } return true end)
+        grab(V(10, 2, 0)) release()
+        assert(started == 1 and asked[1] == p and asked[2] == box, started)
+        d.Enabled = false
+        grab(V(10, 2, 0)) release()
+        d.Enabled, d.MaxActivationDistance = true, 5
+        task.wait()
+        grab(V(10, 2, 0)) release()
+        assert(started == 1)
+        box:Destroy()
+
+        -- Geometric drags hold an unanchored part anchored; Physical ones pull it.
+        box, d = newBox()
+        box.Anchored, d.ResponseStyle = false, Enum.DragDetectorResponseStyle.Geometric
+        task.wait(0.5)
+        grab(V(10, 2, 0))
+        assert(box.Anchored)
+        to(V(12, 2, 0))
+        release()
+        assert(not box.Anchored and (box.Position - V(12, 1, 0)).Magnitude < 0.05, tostring(box.Position))
+        d.ResponseStyle = Enum.DragDetectorResponseStyle.Physical
+        task.wait(0.5)
+        grab(V(12, 2, 0))
+        to(V(15, 2, 0))
+        assert(not box.Anchored)
+        task.wait(1)
+        assert((box.Position - V(15, 1, 0)).Magnitude < 0.5, tostring(box.Position))
+        release()
+        box:Destroy()
+
+        -- RunLocally drags run on the client alone.
+        box, d = newBox()
+        d.RunLocally = true
+        local serverStarts = 0
+        d.DragStart:Connect(function() serverStarts += 1 end)
+        task.wait()
+        headless.client(p, [[
+            local d = workspace.Box.DragDetector
+            _G.starts = {}
+            d.DragStart:Connect(function(player) table.insert(_G.starts, player == game.Players.LocalPlayer) end)
+        ]])
+        grab(V(10, 2, 0))
+        to(V(11, 2, 0))
+        release()
+        assert(serverStarts == 0 and box.Position == V(10, 1, 0))
+        assert(headless.client(p, "return _G.starts[1] == true and workspace.Box.Position == Vector3.new(11, 1, 0)"))
+        box:Destroy()
+
+        -- A touch drag on a touch client drags in the plane.
+        box, d = newBox()
+        task.wait()
+        headless.clientGame(p):GetService("UserInputService").TouchEnabled = true
+        headless.gesture(p, "Pan", { position = screen(V(10, 2, 0)), translation = screen(V(12, 2, 1)) - screen(V(10, 2, 0)), duration = 0.1 })
+        task.wait()
+        assert(near(box.Position, V(12, 1, 1)), tostring(box.Position))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn player_mouse_reads_the_camera_ray_and_fires_its_events() {
     run(
         &[
