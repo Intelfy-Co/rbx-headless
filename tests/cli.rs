@@ -2206,6 +2206,45 @@ fn purchase_prompts_follow_the_test_outcome_and_process_receipts() {
         0,
     );
 }
+#[test]
+fn prompt_results_reach_only_the_prompted_players_client() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "3",
+            "-e",
+            r#"
+        local players = game.Players:GetPlayers()
+        headless.products = { [1] = { PriceInRobux = 5 } }
+        headless.purchase = true
+        for _, p in players do
+            headless.client(p, [[
+                _G.hits = {}
+                local market = game:GetService("MarketplaceService")
+                market.PromptProductPurchaseFinished:Connect(function(userId) table.insert(_G.hits, "product " .. userId) end)
+                market.PromptPremiumPurchaseFinished:Connect(function() table.insert(_G.hits, "premium") end)
+                game:GetService("SocialService").GameInvitePromptClosed:Connect(function(who) table.insert(_G.hits, "invite " .. who.UserId) end)
+            ]])
+        end
+        local buyer = players[2]
+        game:GetService("MarketplaceService"):PromptProductPurchase(buyer, 1)
+        game:GetService("MarketplaceService"):PromptPremiumPurchase(buyer)
+        game:GetService("SocialService"):PromptGameInvite(buyer)
+        task.wait(0.1)
+        for _, p in players do
+            local hits = headless.client(p, "return table.concat(_G.hits, ',')")
+            if p == buyer then
+                assert(hits:find("product " .. buyer.UserId) and hits:find("premium") and hits:find("invite " .. buyer.UserId), hits)
+            else
+                assert(hits == "", p.UserId .. ": " .. hits)
+            end
+        end
+        "#,
+        ],
+        0,
+    );
+}
 
 #[test]
 fn product_ranking_bulk_premium_and_vip_prompts() {
