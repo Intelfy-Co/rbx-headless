@@ -16,6 +16,16 @@
   ],
   "Terrain": [
    "MaterialColors"
+  ],
+  "GenerationService": [
+   "GetGenerationBalanceAsync",
+   "GetGenerationDetailsAsync",
+   "GetGenerationModelSchemaAsync",
+   "GetModelGenerationStatus",
+   "ListGenerationModelsAsync",
+   "LoadModelGenerationResultAsync",
+   "SegmentMeshAsync",
+   "StartModelGenerationAsync"
   ]
  },
  "datatypes": {},

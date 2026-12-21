@@ -615,6 +615,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "generation",
+        lua.load(include_str!("generation.luau"))
+            .set_name("@generation")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "effects",
         lua.load(include_str!("effects.luau"))
             .set_name("@effects")
