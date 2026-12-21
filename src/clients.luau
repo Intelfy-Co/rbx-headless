@@ -595,6 +595,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return nil
 	end
+	-- A player's client DataModel, started if needed.
+	function host.clientGame(player)
+		return ensureClient(player).game
+	end
 	function host.onServer(fn)
 		return within(nil, task.spawn, fn)
 	end
