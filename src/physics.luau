@@ -3647,7 +3647,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			animator.AnimationPlayed:fire(self)
 			local owner = animator.Parent
-			if owner and owner:IsA("Humanoid") then
+			if owner and (owner:IsA("Humanoid") or owner.ClassName == "AnimationController") then
 				owner.AnimationPlayed:fire(self)
 			end
 		end
@@ -3713,10 +3713,12 @@ return function(host, env, world, heartbeat, signal)
 	method("Animator", "GetPlayingAnimationTracks", function(animator)
 		return table.clone(playing[animator] or {})
 	end)
-	method("Humanoid", "GetPlayingAnimationTracks", function(h)
-		local animator = h:FindFirstChildOfClass("Animator")
-		return if animator then animator:GetPlayingAnimationTracks() else {}
-	end)
+	for _, class in { "Humanoid", "AnimationController" } do
+		method(class, "GetPlayingAnimationTracks", function(o)
+			local animator = o:FindFirstChildOfClass("Animator")
+			return if animator then animator:GetPlayingAnimationTracks() else {}
+		end)
+	end
 	-- Poses. A fixture keyframe's poses map part names to the Transform of the joint
 	-- whose Part1 has that name, a CFrame or { CFrame =, EasingStyle =,
 	-- EasingDirection = } with Enum.PoseEasingStyle and Enum.PoseEasingDirection
@@ -3788,15 +3790,21 @@ return function(host, env, world, heartbeat, signal)
 		local function partOf(a)
 			return host.attachmentPart(a)
 		end
-		-- The posed joints of a model: Motor6Ds and AnimationConstraints by Part1 name.
+		-- The posed joints of a model: Motor6Ds and AnimationConstraints by Part1 name,
+		-- then Bones by their own name.
 		local function jointsOf(model)
-			local out = {}
+			local out, bones = {}, {}
 			for _, j in model:GetDescendants() do
 				local class = j.ClassName
 				local p1 = if class == "Motor6D" then j.Part1 elseif class == "AnimationConstraint" then partOf(j.Attachment1) else nil
 				if p1 and not out[p1.Name] then
 					out[p1.Name] = j
+				elseif class == "Bone" then
+					table.insert(bones, j)
 				end
+			end
+			for _, b in bones do
+				out[b.Name] = out[b.Name] or b
 			end
 			return out
 		end
@@ -4002,7 +4010,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end)
-	for _, class in { "Animator", "Humanoid" } do
+	for _, class in { "Animator", "Humanoid", "AnimationController" } do
 		host.property(class, "AnimationPlayed", function(o)
 			return event(o, "AnimationPlayed")
 		end)
@@ -7910,7 +7918,9 @@ return function(host, env, world, heartbeat, signal)
 		local derive, expect, degrees = derivedProps.derive, derivedProps.expect, derivedProps.degrees
 		local function parentFrame(a)
 			local parent = a.Parent
-			if parent and parent:IsA("Attachment") then
+			if parent and parent:IsA("Bone") then
+				return parent.TransformedWorldCFrame
+			elseif parent and parent:IsA("Attachment") then
 				return parent.WorldCFrame
 			elseif parent and parent:IsA("BasePart") then
 				return parent.CFrame
@@ -8027,6 +8037,33 @@ return function(host, env, world, heartbeat, signal)
 				end,
 				function(a, v)
 					return setSecondary(a, parentFrame(a):VectorToObjectSpace(expect("WorldSecondaryAxis", "Vector3", v)))
+				end,
+			},
+		})
+		-- A Bone's Transform is its animated offset from its CFrame. It starts as the
+		-- identity, and writes fire no change signals and do not replicate, as in Studio.
+		-- Children of a bone, and its TransformedWorldCFrame, follow the transformed
+		-- frame; its own world properties do not.
+		local stored = derivedProps.stored
+		derive("Bone", {
+			Transform = {
+				stored("Transform", CFrame.identity),
+				function(b, v)
+					if typeof(v) ~= "CFrame" then
+						error(`Unable to assign property Transform. CoordinateFrame expected, got {typeof(v)}`, 0)
+					end
+					set(b, "Transform", v)
+					return true
+				end,
+			},
+			TransformedCFrame = {
+				function(b)
+					return b.CFrame * b.Transform
+				end,
+			},
+			TransformedWorldCFrame = {
+				function(b)
+					return world(b) * b.Transform
 				end,
 			},
 		})
