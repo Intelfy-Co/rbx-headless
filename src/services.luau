@@ -2240,6 +2240,62 @@ return function(host, env, heartbeat, signal)
 			},
 		})
 	end
+	-- Movement and camera modes the settings menu offers, per PlayerScripts. Each set
+	-- starts as Roblox's defaults; the first Register call replaces it with that mode,
+	-- later calls add one, and Clear empties it. The settings menu is not simulated,
+	-- so headless.movementModes(player) reports the sets of the player's client.
+	do
+		local SETS = {
+			ComputerMovement = { Enum.ComputerMovementMode, { "Default", "KeyboardMouse", "ClickToMove" } },
+			ComputerCameraMovement = { Enum.ComputerCameraMovementMode, { "Default", "Classic", "Follow" } },
+			TouchMovement = { Enum.TouchMovementMode, { "Default", "Thumbstick", "ClickToMove", "DynamicThumbstick" } },
+			TouchCameraMovement = { Enum.TouchCameraMovementMode, { "Default", "Classic", "Follow" } },
+		}
+		local sets = {}
+		local function setOf(ps, key)
+			sets[ps] = sets[ps] or {}
+			local s = sets[ps][key]
+			if not s then
+				s = { custom = false, list = {} }
+				local enum, defaults = SETS[key][1], SETS[key][2]
+				for _, name in defaults do
+					table.insert(s.list, (enum :: any)[name])
+				end
+				sets[ps][key] = s
+			end
+			return s
+		end
+		for key, entry in SETS do
+			local enum = entry[1]
+			local enumName = (tostring(enum):gsub("^Enum%.", ""))
+			method("PlayerScripts", "Register" .. key .. "Mode", function(ps, mode)
+				local item = enumArg(mode, enum, 1, enumName)
+				local s = setOf(ps, key)
+				if not s.custom then
+					s.custom = true
+					table.clear(s.list)
+				end
+				if not table.find(s.list, item) then
+					table.insert(s.list, item)
+				end
+			end)
+			method("PlayerScripts", "Clear" .. key .. "Modes", function(ps)
+				local s = setOf(ps, key)
+				s.custom = true
+				table.clear(s.list)
+			end)
+		end
+		function headless.movementModes(player)
+			local world = headless.clientGame(player)
+			local me = world:GetService("Players").LocalPlayer
+			local ps = me and me:FindFirstChildOfClass("PlayerScripts")
+			local out = {}
+			for key in SETS do
+				out[key] = if ps then table.clone(setOf(ps, key).list) else {}
+			end
+			return out
+		end
+	end
 	-- A sound loads when headless.soundLengths gives its SoundId's length. A SoundId set
 	-- during the session loads on the next frame and fires Loaded; sounds already in
 	-- the place have loaded. IsPaused is whether the sound is not playing, and

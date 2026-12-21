@@ -11045,6 +11045,49 @@ fn moving_the_mouse_after_a_hovered_gui_object_is_destroyed() {
 }
 
 #[test]
+fn player_scripts_register_settings_menu_modes() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function names(list)
+            local out = {}
+            for _, item in list do table.insert(out, item.Name) end
+            return table.concat(out, ",")
+        end
+        local modes = headless.movementModes(p)
+        assert(names(modes.ComputerMovement) == "Default,KeyboardMouse,ClickToMove")
+        assert(names(modes.ComputerCameraMovement) == "Default,Classic,Follow")
+        assert(names(modes.TouchMovement) == "Default,Thumbstick,ClickToMove,DynamicThumbstick")
+        assert(names(modes.TouchCameraMovement) == "Default,Classic,Follow")
+        headless.client(p, [[
+            local scripts = game.Players.LocalPlayer:WaitForChild("PlayerScripts")
+            -- The first registration replaces the defaults; later ones add.
+            scripts:RegisterComputerMovementMode(Enum.ComputerMovementMode.KeyboardMouse)
+            scripts:RegisterComputerMovementMode("ClickToMove")
+            scripts:RegisterComputerMovementMode(Enum.ComputerMovementMode.KeyboardMouse)
+            scripts:RegisterTouchCameraMovementMode(Enum.TouchCameraMovementMode.Orbital)
+            scripts:ClearComputerCameraMovementModes()
+            scripts:ClearTouchMovementModes()
+            scripts:RegisterTouchMovementMode(Enum.TouchMovementMode.Thumbstick)
+            local ok, err = pcall(function() scripts:RegisterComputerCameraMovementMode(true) end)
+            assert(not ok and err:find("Unable to cast boolean to ComputerCameraMovementMode"), err)
+        ]])
+        modes = headless.movementModes(p)
+        assert(names(modes.ComputerMovement) == "KeyboardMouse,ClickToMove", names(modes.ComputerMovement))
+        assert(names(modes.ComputerCameraMovement) == "" and names(modes.TouchMovement) == "Thumbstick")
+        assert(names(modes.TouchCameraMovement) == "Orbital")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mouse_input_reaches_gui_buttons_under_the_mouse() {
     run(
         &[
