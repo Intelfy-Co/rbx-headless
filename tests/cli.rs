@@ -13431,6 +13431,67 @@ fn images_load_on_the_next_frame_unless_missing() {
 }
 
 #[test]
+fn video_frames_play_on_the_virtual_clock() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        headless.videos = { ["rbxassetid://7"] = { length = 1, resolution = Vector2.new(1280, 720) }, [8] = 0.5 }
+        local v = Instance.new("VideoFrame")
+        local log = {}
+        for _, name in { "Loaded", "Played", "Paused", "Ended", "DidLoop" } do
+            v[name]:Connect(function(id) table.insert(log, string.format("%s:%s@%.1f", name, id, os.clock())) end)
+        end
+        -- Nothing loads or fires without a video, as in Studio.
+        v:Play()
+        assert(v.Playing and not v.IsLoaded and v.TimeLength == 0 and v.Resolution == Vector2.zero)
+        v:Pause()
+        assert(not v.Playing and #log == 0)
+        v.Volume = 50
+        assert(v.Volume == 10, "Volume stays within 0 and 10")
+        -- A video set during the session loads on the next frame.
+        local changes = 0
+        v:GetPropertyChangedSignal("IsLoaded"):Connect(function() changes += 1 end)
+        v.Video = "rbxassetid://7"
+        assert(not v.IsLoaded)
+        task.wait()
+        assert(v.IsLoaded and v.TimeLength == 1 and v.Resolution == Vector2.new(1280, 720) and changes == 1)
+        v:Play()
+        task.wait(0.5)
+        assert(v.Playing and math.abs(v.TimePosition - 0.5) < 0.02, v.TimePosition)
+        v.Playing = false
+        local held = v.TimePosition
+        task.wait(0.2)
+        assert(v.TimePosition == held, "a paused video holds its position")
+        v.Playing = true
+        v.Ended:Wait()
+        assert(not v.Playing and v.TimePosition == 1)
+        v:Play()
+        assert(v.TimePosition == 0, "playing at the end starts again")
+        v:Pause()
+        -- A looped video wraps; numeric fixture keys and lengths work.
+        v.Video, v.Looped = "rbxassetid://8", true
+        v.Loaded:Wait()
+        v:Play()
+        task.wait(0.6)
+        v:Pause()
+        assert(v.Playing == false and math.abs(v.TimePosition - 0.1) < 0.05, v.TimePosition)
+        local expected = "Loaded:rbxassetid://7@0.0 Played:rbxassetid://7@0.0 Paused:rbxassetid://7@0.5 Played:rbxassetid://7@0.7 "
+            .. "Ended:rbxassetid://7@1.2 Played:rbxassetid://7@1.2 Paused:rbxassetid://7@1.2 Loaded:rbxassetid://8@1.2 "
+            .. "Played:rbxassetid://8@1.2 DidLoop:rbxassetid://8@1.7 Paused:rbxassetid://8@1.8"
+        assert(table.concat(log, " ") == expected, table.concat(log, " "))
+        -- A video with no fixture never loads.
+        v.Video = "rbxassetid://9"
+        task.wait()
+        assert(not v.IsLoaded and headless.limits.missingVideo == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn sound_playback_regions_bound_playback_and_loops() {
     run(
         &[
