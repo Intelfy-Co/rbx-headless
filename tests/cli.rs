@@ -8673,6 +8673,109 @@ fn animation_poses_move_limbs_through_joints() {
         0,
     );
 }
+#[test]
+fn ik_controls_pose_chains_toward_their_targets() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local function near(a, b, tolerance)
+            return (a - b).Magnitude < (tolerance or 1e-3)
+        end
+        local rig = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        rig.HumanoidRootPart.Anchored = true
+        rig:PivotTo(CFrame.new(0, 5, 0))
+        rig.Parent = workspace
+        Instance.new("Animator").Parent = rig.Humanoid
+        local upper, lower, hand = rig.LeftUpperArm, rig.LeftLowerArm, rig.LeftHand
+        local shoulder, elbow = upper.LeftShoulder, lower.LeftElbow
+        local rest = hand.Position
+        local length = (upper.Position - lower.Position).Magnitude + (lower.Position - hand.Position).Magnitude
+        local target = Instance.new("Attachment")
+        target.CFrame = CFrame.new(-1, 0, -1)
+        target.Parent = rig.HumanoidRootPart
+        local ik = Instance.new("IKControl")
+        ik.Type = Enum.IKControlType.Position
+        ik.EndEffector, ik.ChainRoot, ik.Target, ik.SmoothTime = hand, upper, target, 0
+        -- Until it is under an animator in the world, the chain is invalid.
+        assert(ik:GetChainCount() == 0 and ik:GetChainLength() == 0)
+        assert(ik:GetRawFinalTarget() == CFrame.identity and ik:GetNodeWorldCFrame(1) == CFrame.identity)
+        assert(not pcall(ik.GetNodeWorldCFrame, ik, "one"))
+        ik.Parent = rig.Humanoid
+        assert(ik:GetChainCount() == 2 and math.abs(ik:GetChainLength() - length) < 1e-4, ik:GetChainLength())
+        task.wait(0.1)
+        -- The hand reaches the target; the nodes are the chain's parts.
+        assert(near(hand.Position, target.WorldPosition), tostring(hand.Position))
+        assert(near(ik:GetRawFinalTarget().Position, target.WorldPosition) and ik:GetSmoothedFinalTarget() == ik:GetRawFinalTarget())
+        assert(near(ik:GetNodeWorldCFrame(1).Position, upper.Position) and near(ik:GetNodeWorldCFrame(3).Position, hand.Position))
+        assert(near(ik:GetNodeLocalCFrame(2).Position, upper.CFrame:ToObjectSpace(lower.CFrame).Position))
+        assert(ik:GetNodeWorldCFrame(4) == CFrame.identity and ik:GetNodeLocalCFrame(0) == CFrame.identity)
+        -- Arms bend their elbows back by default, or toward the pole.
+        local pivot = shoulder.Attachment0.WorldPosition
+        local function bend()
+            local line = (hand.Position - pivot).Unit
+            local e = elbow.Attachment0.WorldPosition - pivot
+            return e - line * e:Dot(line)
+        end
+        assert(bend().Z > 0.05, tostring(bend()))
+        local pole = Instance.new("Part")
+        pole.Anchored, pole.Position, pole.Parent = true, V(-1, 20, 0), workspace
+        ik.Pole = pole
+        task.wait(0.1)
+        assert(near(hand.Position, target.WorldPosition) and bend().Y > 0.05, tostring(bend()))
+        ik.Pole = nil
+        -- A target out of reach straightens the arm toward it.
+        target.CFrame = CFrame.new(-1, 0, -20)
+        task.wait(0.1)
+        local toward = (target.WorldPosition - pivot).Unit
+        assert((hand.Position - pivot).Unit:Dot(toward) > 0.9999)
+        -- Weight blends the target from the animated pose.
+        target.CFrame = CFrame.new(-1, 0, -1)
+        ik.Weight = 0.5
+        task.wait(0.1)
+        assert(near(ik:GetRawFinalTarget().Position, rest:Lerp(target.WorldPosition, 0.5)) and near(hand.Position, ik:GetRawFinalTarget().Position))
+        ik.Weight = 1
+        -- SmoothTime eases toward a moving target with a critically damped spring.
+        ik.SmoothTime = 0.05
+        task.wait(0.5)
+        target.CFrame = CFrame.new(-1.3, 0.4, -0.9)
+        task.wait()
+        local raw, smoothed = ik:GetRawFinalTarget(), ik:GetSmoothedFinalTarget()
+        assert(near(raw.Position, target.WorldPosition) and not near(smoothed.Position, raw.Position, 0.05))
+        assert((smoothed.Position - raw.Position).Magnitude < 1)
+        task.wait(0.5)
+        assert(near(ik:GetSmoothedFinalTarget().Position, target.WorldPosition) and near(hand.Position, target.WorldPosition))
+        -- Disabling puts the animated pose back.
+        ik.Enabled = false
+        task.wait(0.1)
+        assert(near(hand.Position, rest) and shoulder.Transform == CFrame.identity)
+        -- Transform matches the target's rotation as well.
+        ik.Type, ik.SmoothTime, ik.Enabled = Enum.IKControlType.Transform, 0, true
+        target.CFrame = CFrame.new(-1, 0, -1) * CFrame.Angles(0, math.rad(30), math.rad(20))
+        task.wait(0.1)
+        assert(near(hand.Position, target.WorldPosition, 1e-2), tostring(hand.Position))
+        local _, off = (hand.CFrame.Rotation:Inverse() * target.WorldCFrame.Rotation):ToAxisAngle()
+        assert(off < 0.01, off)
+        ik:Destroy()
+        task.wait(0.1)
+        assert(near(hand.Position, rest))
+        -- LookAt turns the chain from the waist so the head faces the point.
+        local look = Instance.new("IKControl")
+        local point = Instance.new("Part")
+        point.Anchored, point.Position, point.Parent = true, V(-10, 8, -10), workspace
+        look.Type, look.EndEffector, look.ChainRoot, look.Target, look.SmoothTime = Enum.IKControlType.LookAt, rig.Head, rig.UpperTorso, point, 0
+        look.Parent = rig.Humanoid
+        task.wait(0.1)
+        local head = rig.Head.CFrame
+        assert(head.LookVector:Dot((point.Position - head.Position).Unit) > 0.9999)
+        assert(near(look:GetRawFinalTarget().Position, point.Position) and rig.UpperTorso.Waist.Transform ~= CFrame.identity)
+    "#,
+        ],
+        0,
+    );
+}
 
 #[test]
 fn animation_controllers_pose_bones() {
