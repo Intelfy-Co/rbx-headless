@@ -774,10 +774,7 @@
     "PromptCreateAvatarAsync",
     "PromptCreateMakeupAsync",
     "PromptSelectAvatarGenerationImageAsync",
-    "RequestAvatarGenerationSessionAsync",
-    "ValidateUGCAccessoryAsync",
-    "ValidateUGCBodyPartAsync",
-    "ValidateUGCFullBodyAsync"
+    "RequestAvatarGenerationSessionAsync"
    ],
    "properties": []
   },
