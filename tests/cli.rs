@@ -10905,6 +10905,39 @@ fn gui_state_input_sink_and_rotation_follow_input() {
 }
 
 #[test]
+fn moving_the_mouse_after_a_hovered_gui_object_is_destroyed() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        -- Tests outside Play give players no PlayerGui.
+        Instance.new("PlayerGui").Parent = p
+        task.wait()
+        headless.client(p, [[
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local frame = Instance.new("Frame")
+            frame.Size, frame.Parent = UDim2.fromOffset(100, 100), gui
+            _G.frame, _G.left = frame, 0
+            frame.MouseLeave:Connect(function() _G.left += 1 end)
+        ]])
+        headless.moveMouse(p, Vector2.new(50, 50))
+        headless.client(p, "_G.frame:Destroy()")
+        headless.moveMouse(p, Vector2.new(300, 300))
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        assert(headless.client(p, "return _G.left") == 0, "a destroyed object hears no MouseLeave")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn mouse_input_reaches_gui_buttons_under_the_mouse() {
     run(
         &[
