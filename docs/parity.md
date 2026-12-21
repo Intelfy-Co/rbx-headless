@@ -286,6 +286,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 229. [x] **Generation services.** GenerationService mesh and model generation and TextGenerator `GenerateTextAsync`, with results from a fixture.
    The ephemeral methods, which Roblox documents as only for Roblox Assistant in Studio edit mode, and `SegmentMeshAsync`, which only Studio may call, leave the baseline.
 230. [ ] **Avatar creation.** AvatarCreationService generation, previews, prompts and UGC validation, with outcomes from a fixture and the avatar rules.
+   The `ValidateUGC` methods, which Roblox documents as Studio only, leave the baseline. Not started yet: `GetValidationRules` returns Roblox's validation limits, which the reference does not list, so it needs a Studio reading; the rest can follow the captures fixture's pattern.
 231. [x] **Text to speech and recording.** AudioTextToSpeech loading and playback and AudioRecorder recording on the virtual clock, from fixtures.
 232. [x] **VR navigation.** VRService touchpad modes, navigation requests, `VREnabled`, `GuiInputUserCFrame` and `ThirdPersonFollowCamEnabled`, from the VR fixture.
 233. [ ] **IK controls.** IKControl chains, node CFrames and smoothed targets, solved toward their targets.

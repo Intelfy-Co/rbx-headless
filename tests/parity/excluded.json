@@ -26,6 +26,11 @@
    "LoadModelGenerationResultAsync",
    "SegmentMeshAsync",
    "StartModelGenerationAsync"
+  ],
+  "AvatarCreationService": [
+   "ValidateUGCAccessoryAsync",
+   "ValidateUGCBodyPartAsync",
+   "ValidateUGCFullBodyAsync"
   ]
  },
  "datatypes": {},
