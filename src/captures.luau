@@ -426,7 +426,7 @@ return function(host, env)
 	-- The player saves a screenshot with Roblox's own capture UI.
 	function headless.saveCapture(player)
 		assert(typeof(player) == "Instance" and player:IsA("Player"), "Expected a Player")
-		local svc = host.clientGame(player):GetService("CaptureService")
+		local svc = headless.clientGame(player):GetService("CaptureService")
 		local id = tempId()
 		host.onClient(player, function()
 			fire(svc, "CaptureBegan", Enum.CaptureType.Screenshot)

@@ -117,7 +117,7 @@ return function(host, env)
 			host.event(server, "PromptCommerceProductPurchaseFinished"):fire(player, id)
 			local own = host.clientCopy(player, player)
 			if own then
-				local client = host.clientGame(player):GetService("CommerceService")
+				local client = headless.clientGame(player):GetService("CommerceService")
 				host.onClient(player, function()
 					host.event(client, "PromptCommerceProductPurchaseFinished"):fire(own, id)
 				end)
