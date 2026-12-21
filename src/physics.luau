@@ -3479,6 +3479,10 @@ return function(host, env, world, heartbeat, signal)
 	local running, ticker = {}, nil
 	local function clip(animation)
 		local id = if typeof(animation) == "Instance" then animation.AnimationId else ""
+		local registered = host.registeredClip and host.registeredClip(id)
+		if registered then
+			return registered
+		end
 		local all = headless.animations or {}
 		return all[id] or all[tonumber(string.match(id, "%d+$") or "")]
 	end

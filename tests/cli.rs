@@ -8645,6 +8645,113 @@ fn animation_controllers_pose_bones() {
 }
 
 #[test]
+fn keyframe_sequences_list_register_and_load() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local ksp = game:GetService("KeyframeSequenceProvider")
+        -- The list methods parent and unparent as Studio does.
+        local seq = Instance.new("KeyframeSequence")
+        local k, other = Instance.new("Keyframe"), Instance.new("Folder")
+        seq:AddKeyframe(k)
+        other.Parent = seq
+        seq:AddKeyframe(nil)
+        assert(k.Parent == seq and #seq:GetKeyframes() == 1 and seq:GetKeyframes()[1] == k)
+        local root, arm, face, marker = Instance.new("Pose"), Instance.new("Pose"), Instance.new("NumberPose"), Instance.new("KeyframeMarker")
+        root.Name, arm.Name = "HumanoidRootPart", "Arm"
+        k:AddPose(root)
+        k:AddPose(face)
+        root:AddSubPose(arm)
+        Instance.new("Folder").Parent = root
+        k:AddMarker(marker)
+        assert(#k:GetPoses() == 1 and k:GetPoses()[1] == root, "GetPoses lists Poses only")
+        assert(#root:GetSubPoses() == 1 and root:GetSubPoses()[1] == arm and k:GetMarkers()[1] == marker)
+        local loose = Instance.new("Keyframe")
+        loose.Parent = other
+        seq:RemoveKeyframe(loose)
+        assert(loose.Parent == other, "removing leaves another parent's child alone")
+        root:RemoveSubPose(arm)
+        assert(arm.Parent == nil)
+        root:AddSubPose(arm)
+        local ok, err = pcall(function() seq:AddKeyframe(5) end)
+        assert(not ok and err:find("Unable to cast double to Instance"), err)
+
+        -- A registered sequence plays: its poses move the joint and its markers fire.
+        k.Time, k.Name = 0, "Start"
+        local hit = Instance.new("Keyframe")
+        hit.Name, hit.Time = "Hit", 0.5
+        local hitArm = Instance.new("Pose")
+        hitArm.Name, hitArm.CFrame, hitArm.Parent = "Arm", CFrame.Angles(0, 0, math.rad(90)), hit
+        marker.Name, marker.Value = "Spark", "big"
+        marker.Parent = hit
+        hit.Parent = seq
+        assert(seq.Loop, "sequences loop by default")
+        seq.Loop = false
+        local id = ksp:RegisterKeyframeSequence(seq)
+        assert(#id == 32 and id:match("^%x+$") and ksp:RegisterKeyframeSequence(seq) == id, id)
+        local rig = Instance.new("Model")
+        local base, limb = Instance.new("Part"), Instance.new("Part")
+        base.Name, base.Anchored, base.Parent = "Base", true, rig
+        limb.Name, limb.Parent = "Arm", rig
+        rig.PrimaryPart = base
+        local motor = Instance.new("Motor6D")
+        motor.Part0, motor.Part1, motor.Parent = base, limb, base
+        local controller = Instance.new("AnimationController")
+        controller.Parent = rig
+        local animator = Instance.new("Animator")
+        animator.Parent = controller
+        rig.Parent = workspace
+        local animation = Instance.new("Animation")
+        animation.AnimationId = id
+        local track = animator:LoadAnimation(animation)
+        assert(track.Length == 0.5, track.Length)
+        local reached, spark = {}, nil
+        track.KeyframeReached:Connect(function(name) table.insert(reached, name) end)
+        track:GetMarkerReachedSignal("Spark"):Connect(function(value) spark = value end)
+        track:Play()
+        task.wait(0.25)
+        local _, angle = motor.Transform:ToAxisAngle()
+        assert(math.abs(math.deg(angle) - 45) < 5, math.deg(angle))
+        track.Stopped:Wait()
+        assert(table.concat(reached, ",") == "Start,Hit" and spark == "big", table.concat(reached, ","))
+        -- The hash holds the sequence as registered; active IDs follow edits.
+        local active = ksp:RegisterActiveKeyframeSequence(seq)
+        assert(active == "active://0" and ksp:RegisterActiveKeyframeSequence(seq) == "active://1")
+        hit.Time = 1
+        animation.AnimationId = id
+        assert(animator:LoadAnimation(animation).Length == 0.5)
+        animation.AnimationId = active
+        assert(animator:LoadAnimation(animation).Length == 1)
+        assert(ksp:GetKeyframeSequenceAsync(active):GetKeyframes()[2].Time == 1)
+
+        -- Fixtures load as sequences, and users' animations come from a fixture.
+        headless.animations = {
+            [5] = {
+                length = 1, looped = true, priority = Enum.AnimationPriority.Action,
+                keyframes = { { name = "Swing", time = 0.25, poses = { RightUpperArm = { CFrame = CFrame.Angles(0, 0, 1), EasingStyle = Enum.PoseEasingStyle.Cubic } } } },
+                markers = { { name = "Hit", time = 0.5, value = "heavy" } },
+            },
+        }
+        local loaded = ksp:GetKeyframeSequenceAsync("rbxassetid://5")
+        assert(loaded.Loop and loaded.Priority == Enum.AnimationPriority.Action)
+        local frames = loaded:GetKeyframes()
+        table.sort(frames, function(a, b) return a.Time < b.Time end)
+        assert(#frames == 2 and frames[1].Name == "Swing" and frames[1]:GetPoses()[1].EasingStyle == Enum.PoseEasingStyle.Cubic)
+        assert(frames[2]:GetMarkers()[1].Name == "Hit" and frames[2]:GetMarkers()[1].Value == "heavy")
+        ok, err = pcall(ksp.GetKeyframeSequenceAsync, ksp, "rbxassetid://6")
+        assert(not ok and err:find("failed to load") and headless.limits.missingAnimation == 1, err)
+        headless.userAnimations = { [7] = { { AssetId = 5, Name = "Swing" } } }
+        local pages = ksp:GetAnimationsAsync(7)
+        assert(pages.IsFinished and pages:GetCurrentPage()[1].Name == "Swing" and #ksp:GetAnimationsAsync(8):GetCurrentPage() == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn animation_tracks_fire_events_on_the_virtual_clock() {
     run(
         &[
