@@ -11530,6 +11530,93 @@ fn drag_detectors_move_parts_from_mouse_and_touch_drags() {
 }
 
 #[test]
+fn path2d_curves_match_studio() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        -- Tests outside Play give players no PlayerGui.
+        Instance.new("PlayerGui").Parent = p
+        task.wait()
+        assert(headless.client(p, [[
+            local P, off = Path2DControlPoint.new, UDim2.fromOffset
+            local function near(a, b, e)
+                if typeof(a) == "UDim2" then
+                    return math.abs(a.X.Scale - b.X.Scale) + math.abs(a.Y.Scale - b.Y.Scale) + math.abs(a.X.Offset - b.X.Offset) + math.abs(a.Y.Offset - b.Y.Offset) < (e or 1e-4)
+                elseif typeof(a) == "Vector2" then
+                    return (a - b).Magnitude < (e or 1e-3)
+                end
+                return math.abs(a - b) < (e or 1e-3)
+            end
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer.PlayerGui
+            local frame = Instance.new("Frame")
+            frame.Size, frame.Parent = UDim2.fromOffset(400, 200), gui
+            local path = Instance.new("Path2D")
+            local ok, err = pcall(path.GetLength, path)
+            assert(not ok and err:find("invalid parent"), err)
+            path.Parent = frame
+            local changed = 0
+            path.ControlPointChanged:Connect(function() changed += 1 end)
+            assert(path:GetMaxControlPoints() == 100 and path:GetLength() == 0)
+            local r = path:GetBoundingRect()
+            assert(r.Min.X < -1e38 and r.Max.Y > 1e38, "no points give the widest Rect")
+            ok, err = pcall(path.GetPositionOnCurve, path, 0.5)
+            assert(not ok and err:find("zero segments"), err)
+            -- Values measured in Studio: a cubic segment, in scale of the parent's size.
+            path:SetControlPoints({ P(off(0, 0), off(0, 0), off(50, 0)), P(off(100, 100), off(0, -50), off(0, 0)) })
+            assert(changed == 1)
+            assert(near(path:GetPositionOnCurve(0.25), UDim2.fromScale(0.091796875, 0.04296875)))
+            assert(near(path:GetTangentOnCurve(0), Vector2.new(150, 0)) and near(path:GetTangentOnCurve(0.25), Vector2.new(140.625, 65.625)))
+            assert(near(path:GetPositionOnCurveArcLength(0.25), UDim2.fromScale(0.0934021398, 0.0444805734)))
+            assert(near(path:GetTangentOnCurveArcLength(0.25), Vector2.new(140.278992, 66.6504974), 0.02))
+            assert(near(path:GetLength(), 154.8865509, 1e-3), path:GetLength())
+            assert(path:GetBoundingRect() == Rect.new(-1, -1, 101, 101))
+            assert(path:GetPositionOnCurve(2) == path:GetPositionOnCurve(1) and path:GetPositionOnCurve(-1) == UDim2.new())
+            -- Editing by index; out of range raises Studio's errors.
+            ok, err = pcall(path.GetControlPoint, path, 5)
+            assert(not ok and err:find("Path2D:GetControlPoint%(%) at index 5 access out of bounds"), err)
+            ok, err = pcall(path.InsertControlPoint, path, 9, P(off(1, 1)))
+            assert(not ok and err:find("at index 9 access out of bounds") and #path:GetControlPoints() == 2, err)
+            path:InsertControlPoint(3, P(off(200, 0)))
+            path:InsertControlPoint(1, P(off(-10, 0)))
+            path:UpdateControlPoint(1, P(off(-20, 0)))
+            assert(path:GetControlPoint(1).Position == off(-20, 0) and changed == 4)
+            assert(near(path:GetLength(), 316.3079224, 0.01), path:GetLength())
+            path.Closed = true
+            assert(near(path:GetLength(), 536.3079224, 0.01) and near(path:GetPositionOnCurve(1), UDim2.fromScale(-0.05, 0)) and changed == 4)
+            path.Thickness = 10
+            assert(path:GetBoundingRect() == Rect.new(-25.5, -5.5, 205.5, 105.5))
+            path.Thickness = 500
+            assert(path.Thickness == 100)
+            path:RemoveControlPoint(1)
+            assert(#path:GetControlPoints() == 3 and changed == 5)
+            -- One tangent makes a quadratic segment and none a straight one, as in Studio.
+            path.Closed = false
+            path:SetControlPoints({ P(off(0, 0), UDim2.new(), off(0, 50)), P(off(100, 0)) })
+            assert(near(path:GetPositionOnCurve(0.25), UDim2.fromScale(0.015625, 0.09375)) and near(path:GetTangentOnCurve(0), Vector2.new(0, 100)))
+            assert(near(path:GetLength(), 120.2156372, 1e-3))
+            path:SetControlPoints({ P(off(0, 0)), P(off(100, 0)), P(off(100, 100)) })
+            assert(near(path:GetPositionOnCurve(0.75), UDim2.fromScale(0.25, 0.25)) and near(path:GetTangentOnCurve(0.75), Vector2.new(0, 100)) and near(path:GetLength(), 200))
+            -- The limit, and clones keeping their points.
+            local many = {}
+            for i = 1, 120 do many[i] = P(off(i, 0)) end
+            ok, err = pcall(path.SetControlPoints, path, many)
+            assert(not ok and err:find("only supports 100 control points") and #path:GetControlPoints() == 100, err)
+            assert(#path:Clone():GetControlPoints() == 100)
+            return true
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn ui_drag_detectors_move_gui_objects() {
     run(
         &[
