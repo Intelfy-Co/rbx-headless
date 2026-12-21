@@ -299,4 +299,92 @@ return function(host, env)
 			end
 		end)
 	end
+
+	-- VR settings and navigation. VRService.VREnabled follows its client's
+	-- UserInputService.VREnabled, and is false on the server. GuiInputUserCFrame is
+	-- the headset, Head, and ThirdPersonFollowCamEnabled is false, until
+	-- headless.vrSettings(player, {GuiInputUserCFrame, ThirdPersonFollowCamEnabled})
+	-- changes them, firing their changed signals, as the user's devices and comfort
+	-- setting would. Touchpad modes and navigation requests are per client and do
+	-- nothing on the server: each touchpad starts in Touch mode, as Roblox does not
+	-- document a default (its VR controller switches the left one to
+	-- VirtualThumbstick and the right to ABXY), SetTouchpadMode fires
+	-- TouchpadModeChanged when the mode changes, and RequestNavigation fires
+	-- NavigationRequested. Roblox's VR navigation controller is not simulated.
+	;(function()
+		local settings, pads = {}, {}
+		local function settingsOf(service)
+			local input = vrOf(service)
+			settings[input] = settings[input] or { gui = Enum.UserCFrame.Head, follow = false }
+			return settings[input]
+		end
+		host.derive("VRService", {
+			VREnabled = {
+				function(service)
+					return vrOf(service).VREnabled == true
+				end,
+			},
+			GuiInputUserCFrame = {
+				function(service)
+					return settingsOf(service).gui
+				end,
+			},
+			ThirdPersonFollowCamEnabled = {
+				function(service)
+					return settingsOf(service).follow
+				end,
+			},
+		})
+		local function padsOf(service)
+			local input = vrOf(service)
+			pads[input] = pads[input] or { Left = Enum.VRTouchpadMode.Touch, Right = Enum.VRTouchpadMode.Touch }
+			return pads[input]
+		end
+		method("VRService", "GetTouchpadMode", function(service, pad)
+			cast(pad, Enum.VRTouchpad, 1, "GetTouchpadMode")
+			return padsOf(service)[pad.Name]
+		end)
+		method("VRService", "SetTouchpadMode", function(service, pad, mode)
+			cast(pad, Enum.VRTouchpad, 1, "SetTouchpadMode")
+			cast(mode, Enum.VRTouchpadMode, 2, "SetTouchpadMode")
+			if not playerOf(service) then
+				return
+			end
+			local list = padsOf(service)
+			if list[pad.Name] ~= mode then
+				list[pad.Name] = mode
+				event(service, "TouchpadModeChanged"):fire(pad, mode)
+			end
+		end)
+		method("VRService", "RequestNavigation", function(service, cframe, from)
+			cast(cframe, "CFrame", 1, "RequestNavigation")
+			cast(from, Enum.UserCFrame, 2, "RequestNavigation")
+			if playerOf(service) then
+				event(service, "NavigationRequested"):fire(cframe, from)
+			end
+		end)
+		for _, key in { "NavigationRequested", "TouchpadModeChanged" } do
+			host.property("VRService", key, function(o)
+				return event(o, key)
+			end)
+		end
+		function headless.vrSettings(player, values)
+			assert(type(values) == "table", "Expected a table of VR settings")
+			local service = headless.clientGame(player):GetService("VRService")
+			local s = settingsOf(service)
+			local gui, follow = values.GuiInputUserCFrame, values.ThirdPersonFollowCamEnabled
+			assert(gui == nil or (typeof(gui) == "EnumItem" and gui.EnumType == Enum.UserCFrame), "GuiInputUserCFrame must be a UserCFrame")
+			assert(follow == nil or type(follow) == "boolean", "ThirdPersonFollowCamEnabled must be a boolean")
+			host.onClient(player, function()
+				if gui ~= nil and gui ~= s.gui then
+					s.gui = gui
+					host.propertyChanged(service, "GuiInputUserCFrame")
+				end
+				if follow ~= nil and follow ~= s.follow then
+					s.follow = follow
+					host.propertyChanged(service, "ThirdPersonFollowCamEnabled")
+				end
+			end)
+		end
+	end)()
 end

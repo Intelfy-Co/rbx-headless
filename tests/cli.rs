@@ -11038,6 +11038,60 @@ fn virtual_input_drives_client_input_and_vr_recenters_the_head() {
         0,
     );
 }
+#[test]
+fn vr_settings_touchpads_and_navigation_requests() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local vr = game:GetService("VRService")
+        -- The server has no VR device, and its calls change nothing.
+        assert(vr.VREnabled == false and vr.GuiInputUserCFrame == Enum.UserCFrame.Head and vr.ThirdPersonFollowCamEnabled == false)
+        vr:SetTouchpadMode(Enum.VRTouchpad.Left, Enum.VRTouchpadMode.ABXY)
+        assert(vr:GetTouchpadMode(Enum.VRTouchpad.Left) == Enum.VRTouchpadMode.Touch)
+        local r = headless.client(p, [[
+            local vr = game:GetService("VRService")
+            local before = vr.VREnabled
+            game:GetService("UserInputService").VREnabled = true
+            local out = { enabled = not before and vr.VREnabled, left = vr:GetTouchpadMode(Enum.VRTouchpad.Left) }
+            local changes, nav = {}, nil
+            vr.TouchpadModeChanged:Connect(function(pad, mode) table.insert(changes, pad.Name .. "=" .. mode.Name) end)
+            vr.NavigationRequested:Connect(function(cframe, from) nav = { cframe, from } end)
+            vr:SetTouchpadMode(Enum.VRTouchpad.Left, Enum.VRTouchpadMode.VirtualThumbstick)
+            vr:SetTouchpadMode(Enum.VRTouchpad.Left, Enum.VRTouchpadMode.VirtualThumbstick)
+            vr:SetTouchpadMode(Enum.VRTouchpad.Right, Enum.VRTouchpadMode.ABXY)
+            out.changes = table.concat(changes, ",")
+            out.right = vr:GetTouchpadMode(Enum.VRTouchpad.Right)
+            vr:RequestNavigation(CFrame.new(1, 2, 3), Enum.UserCFrame.RightHand)
+            out.nav = nav[1].Position == Vector3.new(1, 2, 3) and nav[2] == Enum.UserCFrame.RightHand
+            out.badOrder = not pcall(vr.RequestNavigation, vr, Enum.UserCFrame.Head, CFrame.new())
+            out.badPad = not pcall(vr.GetTouchpadMode, vr, 1)
+            local seen = {}
+            vr:GetPropertyChangedSignal("ThirdPersonFollowCamEnabled"):Connect(function() table.insert(seen, "follow") end)
+            vr:GetPropertyChangedSignal("GuiInputUserCFrame"):Connect(function() table.insert(seen, "gui") end)
+            _G.seen = seen
+            return out
+        ]])
+        assert(r.enabled and r.left == Enum.VRTouchpadMode.Touch and r.right == Enum.VRTouchpadMode.ABXY)
+        assert(r.changes == "Left=VirtualThumbstick,Right=ABXY" and r.nav and r.badOrder and r.badPad, r.changes)
+        -- The user's comfort setting and input device come from the fixture.
+        headless.vrSettings(p, { ThirdPersonFollowCamEnabled = true, GuiInputUserCFrame = Enum.UserCFrame.RightHand })
+        local after = headless.client(p, [[
+            local vr = game:GetService("VRService")
+            return { vr.ThirdPersonFollowCamEnabled, vr.GuiInputUserCFrame, table.concat(_G.seen, ",") }
+        ]])
+        assert(after[1] == true and after[2] == Enum.UserCFrame.RightHand and after[3] == "gui,follow", after[3])
+        assert(vr.ThirdPersonFollowCamEnabled == false, "the server keeps its own")
+        assert(not pcall(headless.vrSettings, p, { ThirdPersonFollowCamEnabled = 1 }))
+        "#,
+        ],
+        0,
+    );
+}
 
 #[test]
 fn gui_state_input_sink_and_rotation_follow_input() {
