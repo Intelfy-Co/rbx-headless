@@ -16683,10 +16683,10 @@ fn avatar_animation_rules_pick_packs_and_override_clips() {
             WalkAnimationOverride = 0, RunAnimationOverride = 77, IdleAltAnimationOverride = 0,
             MoodAnimationOverride = 0, JumpAnimationOverride = 88,
         } } })
-        assert(walk.AnimationId == "http://www.roblox.com/asset/?id=913402848", walk.AnimationId)
+        assert(walk.AnimationId == "rbxassetid://913402848", walk.AnimationId)
         assert(run.AnimationId == "rbxassetid://77" and jump.AnimationId == "rbxassetid://88")
-        assert(idle.AnimationId == "rbxassetid://3" and alt.AnimationId == "http://www.roblox.com/asset/?id=507766666")
-        assert(mood.AnimationId == "http://www.roblox.com/asset/?id=14366558676")
+        assert(idle.AnimationId == "rbxassetid://3" and alt.AnimationId == "rbxassetid://507766666")
+        assert(mood.AnimationId == "rbxassetid://14366558676")
         -- Standard R15 turns custom animations off for the whole experience, and other modes back on.
         assert(sp.AllowCustomAnimations)
         h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = { AnimationPacksMode = Packs.StandardR15 } } })
@@ -16703,6 +16703,70 @@ fn avatar_animation_rules_pick_packs_and_override_clips() {
         p:LoadCharacterAsync()
         p.Character.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = {} } })
         assert(not sp.AllowCustomAnimations)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn avatar_animation_rules_write_r6_clips_and_count_overrides_as_custom() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Packs = Enum.AvatarSettingsAnimationPacksMode
+        local sp = game:GetService("StarterPlayer")
+        local p = game:GetService("Players"):GetPlayers()[1]
+        p:LoadCharacterAsync()
+        local c, h = p.Character, p.Character.Humanoid
+        local animate = Instance.new("LocalScript")
+        animate.Name = "Animate"
+        local function clip(value, name, id)
+            local v = animate:FindFirstChild(value) or Instance.new("StringValue")
+            v.Name, v.Parent = value, animate
+            local a = Instance.new("Animation")
+            a.Name, a.AnimationId, a.Parent = name, "rbxassetid://" .. id, v
+            return a
+        end
+        local walk, run, idle, alt = clip("walk", "WalkAnim", 1), clip("run", "RunAnim", 2), clip("idle", "Animation1", 3), clip("idle", "Animation2", 4)
+        local climb, dance3, tool = clip("climb", "ClimbAnim", 5), clip("dance", "Animation3", 6), clip("toolnone", "ToolNoneAnim", 7)
+        local mood, sprint = clip("mood", "Animation1", 8), clip("sprint", "SprintAnim", 9)
+        animate.Parent = c
+        local function apply(mode, overrides)
+            local rules = { AnimationPacksMode = mode }
+            for k, v in overrides or {} do rules[k] = v end
+            h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = rules } })
+        end
+        -- StandardR6 writes Studio's R6-style clips into every Animation but mood.
+        apply(Packs.StandardR6)
+        assert(walk.AnimationId == "rbxassetid://12518152696" and run.AnimationId == "rbxassetid://12518152696", walk.AnimationId)
+        assert(idle.AnimationId == "rbxassetid://12521158637" and alt.AnimationId == "rbxassetid://12521162526")
+        assert(climb.AnimationId == "rbxassetid://120984708189086", climb.AnimationId)
+        assert(dance3.AnimationId == "rbxassetid://12521015053" and tool.AnimationId == "rbxassetid://12520996634")
+        assert(mood.AnimationId == "rbxassetid://8" and sprint.AnimationId == "rbxassetid://9")
+        assert(sp.AllowCustomAnimations)
+        -- Overrides apply after it, 0 still meaning the standard R15 clip.
+        apply(Packs.StandardR6, { WalkAnimationOverride = 0, RunAnimationOverride = 123, MoodAnimationOverride = 0 })
+        assert(walk.AnimationId == "rbxassetid://913402848" and run.AnimationId == "rbxassetid://123", walk.AnimationId)
+        assert(mood.AnimationId == "rbxassetid://14366558676" and idle.AnimationId == "rbxassetid://12521158637")
+        -- StandardR15 rewrites no clips; with an override it leaves custom animations on.
+        apply(Packs.StandardR15)
+        assert(not sp.AllowCustomAnimations and idle.AnimationId == "rbxassetid://12521158637")
+        apply(Packs.StandardR15, { WalkAnimationOverride = 555 })
+        assert(sp.AllowCustomAnimations and walk.AnimationId == "rbxassetid://555")
+        apply(Packs.StandardR15, { FallAnimationOverride = 0 })
+        assert(sp.AllowCustomAnimations)
+        apply(Packs.PlayerChoice)
+        assert(walk.AnimationId == "rbxassetid://555" and climb.AnimationId == "rbxassetid://120984708189086")
+        -- An R6 rig keeps its clips.
+        local r6 = animate:Clone()
+        headless.avatarType = Enum.GameAvatarType.R6
+        p:LoadCharacterAsync()
+        r6.Parent = p.Character
+        p.Character.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAnimationRules = { AnimationPacksMode = Packs.StandardR6 } } })
+        assert(r6.walk.WalkAnim.AnimationId == "rbxassetid://555")
     "#,
         ],
         0,
