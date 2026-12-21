@@ -13492,6 +13492,52 @@ fn video_frames_play_on_the_virtual_clock() {
 }
 
 #[test]
+fn material_service_overrides_and_variants() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local ms = game:GetService("MaterialService")
+        -- Each supported material starts overridden by its own name, as in Studio.
+        assert(ms:GetBaseMaterialOverride(Enum.Material.Grass) == "Grass")
+        assert(ms:GetBaseMaterialOverride("Slate") == "Slate" and ms:GetBaseMaterialOverride(256) == "Plastic")
+        local ok, err = pcall(ms.GetBaseMaterialOverride, ms, Enum.Material.Neon)
+        assert(not ok and err:find("Material 'Neon' is not supported"), err)
+        ok, err = pcall(ms.SetBaseMaterialOverride, ms, Enum.Material.Water, "Waves")
+        assert(not ok and err:find("SetBaseMaterialOverride failed: Material 'Water' is not supported"), err)
+        ok, err = pcall(ms.GetBaseMaterialOverride, ms, 5)
+        assert(not ok and err:find("Unable to cast double to Material"), err)
+        -- GetMaterialVariant finds a variant under the service by name and base material.
+        local moss = Instance.new("MaterialVariant")
+        moss.Name, moss.BaseMaterial = "Moss", Enum.Material.Grass
+        local folder = Instance.new("Folder")
+        folder.Parent = ms
+        moss.Parent = folder
+        assert(ms:GetMaterialVariant(Enum.Material.Grass, "Moss") == moss)
+        assert(ms:GetMaterialVariant(Enum.Material.Slate, "Moss") == nil and ms:GetMaterialVariant(Enum.Material.Grass, "Fern") == nil)
+        moss.Parent = workspace
+        assert(ms:GetMaterialVariant(Enum.Material.Grass, "Moss") == nil, "a variant outside the service does not count")
+        -- Overrides set on the server reach clients; a client's own stay on it.
+        ms:SetBaseMaterialOverride(Enum.Material.Grass, "Moss")
+        assert(ms:GetBaseMaterialOverride(Enum.Material.Grass) == "Moss")
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, [[
+            local ms = game:GetService("MaterialService")
+            local seen = ms:GetBaseMaterialOverride(Enum.Material.Grass)
+            ms:SetBaseMaterialOverride(Enum.Material.Slate, "Shale")
+            return seen == "Moss" and ms:GetBaseMaterialOverride(Enum.Material.Slate) == "Shale"
+        ]]))
+        assert(ms:GetBaseMaterialOverride(Enum.Material.Slate) == "Slate")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn sound_playback_regions_bound_playback_and_loops() {
     run(
         &[
