@@ -9,6 +9,23 @@
     "AccessoryType"
    ]
   },
+  "AccessoryDescription": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAppliedInstance"
+   ],
+   "properties": [
+    "AccessoryType",
+    "AssetId",
+    "Instance",
+    "IsLayered",
+    "Order",
+    "Position",
+    "Rotation",
+    "Scale"
+   ]
+  },
   "Accoutrement": {
    "callbacks": [],
    "events": [],
@@ -134,6 +151,31 @@
     "AnimationId"
    ]
   },
+  "AnimationConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AngularDamping",
+    "AngularStrength",
+    "IsKinematic",
+    "LinearDamping",
+    "LinearStrength",
+    "MaxForce",
+    "MaxTorque",
+    "Transform"
+   ]
+  },
+  "AnimationController": {
+   "callbacks": [],
+   "events": [
+    "AnimationPlayed"
+   ],
+   "methods": [
+    "GetPlayingAnimationTracks"
+   ],
+   "properties": []
+  },
   "AnimationTrack": {
    "callbacks": [],
    "events": [
@@ -181,6 +223,20 @@
     "PreferLodEnabled"
    ]
   },
+  "ArcHandles": {
+   "callbacks": [],
+   "events": [
+    "MouseButton1Down",
+    "MouseButton1Up",
+    "MouseDrag",
+    "MouseEnter",
+    "MouseLeave"
+   ],
+   "methods": [],
+   "properties": [
+    "Axes"
+   ]
+  },
   "AssetService": {
    "callbacks": [],
    "events": [],
@@ -211,6 +267,20 @@
    ],
    "properties": []
   },
+  "Atmosphere": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color",
+    "Decay",
+    "Density",
+    "Glare",
+    "Haze",
+    "Offset",
+    "StartDistance"
+   ]
+  },
   "Attachment": {
    "callbacks": [],
    "events": [],
@@ -229,6 +299,60 @@
     "WorldOrientation",
     "WorldPosition",
     "WorldSecondaryAxis"
+   ]
+  },
+  "AudioAnalyzer": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins",
+    "GetSpectrum"
+   ],
+   "properties": [
+    "PeakLevel",
+    "RmsLevel",
+    "SpectrumEnabled",
+    "WindowSize"
+   ]
+  },
+  "AudioChorus": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "Depth",
+    "Mix",
+    "Rate"
+   ]
+  },
+  "AudioCompressor": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Attack",
+    "Bypass",
+    "MakeupGain",
+    "Ratio",
+    "Release",
+    "Threshold"
    ]
   },
   "AudioDeviceInput": {
@@ -265,6 +389,40 @@
     "Player"
    ]
   },
+  "AudioDistortion": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "Level"
+   ]
+  },
+  "AudioEcho": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "DelayTime",
+    "DryLevel",
+    "Feedback",
+    "RampTime",
+    "WetLevel"
+   ]
+  },
   "AudioEmitter": {
    "callbacks": [],
    "events": [
@@ -290,6 +448,108 @@
     "PositionType"
    ]
   },
+  "AudioEqualizer": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "HighGain",
+    "LowGain",
+    "MidGain",
+    "MidRange"
+   ]
+  },
+  "AudioFader": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "Volume"
+   ]
+  },
+  "AudioFilter": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetGainAt",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "FilterType",
+    "Frequency",
+    "Gain",
+    "Q"
+   ]
+  },
+  "AudioFlanger": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "Depth",
+    "Mix",
+    "Rate"
+   ]
+  },
+  "AudioGate": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Attack",
+    "Bypass",
+    "Release",
+    "Threshold"
+   ]
+  },
+  "AudioLimiter": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "MaxLevel",
+    "Release"
+   ]
+  },
   "AudioListener": {
    "callbacks": [],
    "events": [
@@ -311,6 +571,22 @@
     "AudioInteractionGroup",
     "PositionInstance",
     "PositionType"
+   ]
+  },
+  "AudioPitchShifter": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "Pitch",
+    "WindowSize"
    ]
   },
   "AudioPlayer": {
@@ -344,6 +620,166 @@
     "TimePosition",
     "Volume"
    ]
+  },
+  "AudioRecorder": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "CanRecordAsync",
+    "Clear",
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins",
+    "GetTemporaryContent",
+    "GetUnrecordableInstancesAsync",
+    "RecordAsync",
+    "Stop"
+   ],
+   "properties": [
+    "IsRecording",
+    "Layout",
+    "TimeLength"
+   ]
+  },
+  "AudioReverb": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "DecayRatio",
+    "DecayTime",
+    "Density",
+    "Diffusion",
+    "DryLevel",
+    "EarlyDelayTime",
+    "HighCutFrequency",
+    "LateDelayTime",
+    "LowShelfFrequency",
+    "LowShelfGain",
+    "ReferenceFrequency",
+    "WetLevel"
+   ]
+  },
+  "AudioSearchParams": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Album",
+    "Artist",
+    "AudioSubType",
+    "MaxDuration",
+    "MaxPageSize",
+    "MinDuration",
+    "SearchKeyword",
+    "SortType",
+    "Tag",
+    "Title"
+   ]
+  },
+  "AudioSpeechToText": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Enabled",
+    "Text",
+    "VoiceDetected"
+   ]
+  },
+  "AudioTextToSpeech": {
+   "callbacks": [],
+   "events": [
+    "Ended",
+    "Looped",
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins",
+    "GetWaveformAsync",
+    "LoadAsync",
+    "Pause",
+    "Play",
+    "Unload"
+   ],
+   "properties": [
+    "AutoLocalize",
+    "IsLoaded",
+    "IsPlaying",
+    "Looping",
+    "Pitch",
+    "PlaybackSpeed",
+    "Speed",
+    "Text",
+    "TimeLength",
+    "TimePosition",
+    "VoiceId",
+    "Volume"
+   ]
+  },
+  "AudioTremolo": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Bypass",
+    "Depth",
+    "Duty",
+    "Frequency",
+    "Shape",
+    "Skew",
+    "Square"
+   ]
+  },
+  "AvatarCreationService": {
+   "callbacks": [],
+   "events": [
+    "AvatarAssetModerationCompleted",
+    "AvatarModerationCompleted",
+    "AvatarOutfitModerationCompleted"
+   ],
+   "methods": [
+    "AutoSetupAvatarAsync",
+    "GenerateAvatar2DPreviewAsync",
+    "GenerateAvatarAsync",
+    "GetBatchTokenDetailsAsync",
+    "GetValidationRules",
+    "LoadAvatar2DPreviewAsync",
+    "LoadGeneratedAvatarAsync",
+    "PrepareAvatarForPreviewAsync",
+    "PromptCreateAvatarAssetAsync",
+    "PromptCreateAvatarAsync",
+    "PromptCreateMakeupAsync",
+    "PromptSelectAvatarGenerationImageAsync",
+    "RequestAvatarGenerationSessionAsync",
+    "ValidateUGCAccessoryAsync",
+    "ValidateUGCBodyPartAsync",
+    "ValidateUGCFullBodyAsync"
+   ],
+   "properties": []
   },
   "AvatarEditorService": {
    "callbacks": [],
@@ -533,6 +969,36 @@
     "RunContext"
    ]
   },
+  "Beam": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "SetTextureOffset"
+   ],
+   "properties": [
+    "Attachment0",
+    "Attachment1",
+    "Brightness",
+    "Color",
+    "CurveSize0",
+    "CurveSize1",
+    "Enabled",
+    "FaceCamera",
+    "LightEmission",
+    "LightInfluence",
+    "LocalTransparencyModifier",
+    "Segments",
+    "Texture",
+    "TextureContent",
+    "TextureLength",
+    "TextureMode",
+    "TextureSpeed",
+    "Transparency",
+    "Width0",
+    "Width1",
+    "ZOffset"
+   ]
+  },
   "BillboardGui": {
    "callbacks": [],
    "events": [],
@@ -576,6 +1042,65 @@
    ],
    "properties": []
   },
+  "BloomEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Intensity",
+    "Size",
+    "Threshold"
+   ]
+  },
+  "BlurEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Size"
+   ]
+  },
+  "BodyColors": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "HeadColor",
+    "HeadColor3",
+    "LeftArmColor",
+    "LeftArmColor3",
+    "LeftLegColor",
+    "LeftLegColor3",
+    "RightArmColor",
+    "RightArmColor3",
+    "RightLegColor",
+    "RightLegColor3",
+    "TorsoColor",
+    "TorsoColor3"
+   ]
+  },
+  "BodyPartDescription": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AssetId",
+    "BodyPart",
+    "Color",
+    "HeadShape",
+    "Instance"
+   ]
+  },
+  "Bone": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Transform",
+    "TransformedCFrame",
+    "TransformedWorldCFrame"
+   ]
+  },
   "BoolValue": {
    "callbacks": [],
    "events": [
@@ -586,6 +1111,16 @@
     "Value"
    ]
   },
+  "BoxHandleAdornment": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "DoubleSided",
+    "Shading",
+    "Size"
+   ]
+  },
   "BrickColorValue": {
    "callbacks": [],
    "events": [
@@ -594,6 +1129,51 @@
    "methods": [],
    "properties": [
     "Value"
+   ]
+  },
+  "BubbleChatConfiguration": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AdorneeName",
+    "BackgroundColor3",
+    "BackgroundTransparency",
+    "BubbleDuration",
+    "BubblesSpacing",
+    "Enabled",
+    "Font",
+    "FontFace",
+    "LocalPlayerStudsOffset",
+    "MaxBubbles",
+    "MaxDistance",
+    "MinimizeDistance",
+    "TailVisible",
+    "TextColor3",
+    "TextSize",
+    "VerticalStudsOffset"
+   ]
+  },
+  "BubbleChatMessageProperties": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "BackgroundColor3",
+    "BackgroundTransparency",
+    "FontFace",
+    "TailVisible",
+    "TextColor3",
+    "TextSize"
+   ]
+  },
+  "BuoyancySensor": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FullySubmerged",
+    "TouchingSurface"
    ]
   },
   "CFrameValue": {
@@ -642,6 +1222,70 @@
     "ViewportSize"
    ]
   },
+  "CanvasGroup": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "GroupColor3",
+    "GroupTransparency"
+   ]
+  },
+  "CaptureService": {
+   "callbacks": [],
+   "events": [
+    "CaptureBegan",
+    "CaptureEnded",
+    "UserCaptureSaved"
+   ],
+   "methods": [
+    "CaptureScreenshot",
+    "CheckUploadCaptureStatusAsync",
+    "PromptCaptureGalleryPermissionAsync",
+    "PromptSaveCapturesToGallery",
+    "PromptShareCapture",
+    "ReadCapturesFromGalleryAsync",
+    "StartUploadCaptureAsync",
+    "StartVideoCaptureAsync",
+    "StopVideoCapture",
+    "TakeScreenshotCaptureAsync",
+    "UploadCaptureAsync"
+   ],
+   "properties": []
+  },
+  "ChannelTabsConfiguration": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AbsolutePosition",
+    "AbsoluteSize",
+    "BackgroundColor3",
+    "BackgroundTransparency",
+    "Enabled",
+    "FontFace",
+    "HoverBackgroundColor3",
+    "SelectedTabTextColor3",
+    "TextColor3",
+    "TextSize",
+    "TextStrokeColor3",
+    "TextStrokeTransparency"
+   ]
+  },
+  "CharacterMesh": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "BaseTextureContent",
+    "BaseTextureId",
+    "BodyPart",
+    "MeshContent",
+    "MeshId",
+    "OverlayTextureContent",
+    "OverlayTextureId"
+   ]
+  },
   "Chat": {
    "callbacks": [],
    "events": [
@@ -660,6 +1304,63 @@
    "properties": [
     "BubbleChatEnabled",
     "LoadDefaultChat"
+   ]
+  },
+  "ChatInputBarConfiguration": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AbsolutePosition",
+    "AbsoluteSize",
+    "AutocompleteEnabled",
+    "BackgroundColor3",
+    "BackgroundTransparency",
+    "Enabled",
+    "FontFace",
+    "IsFocused",
+    "KeyboardKeyCode",
+    "PlaceholderColor3",
+    "TargetTextChannel",
+    "TextBox",
+    "TextColor3",
+    "TextSize",
+    "TextStrokeColor3",
+    "TextStrokeTransparency"
+   ]
+  },
+  "ChatWindowConfiguration": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "DeriveNewMessageProperties"
+   ],
+   "properties": [
+    "AbsolutePosition",
+    "AbsoluteSize",
+    "BackgroundColor3",
+    "BackgroundTransparency",
+    "Enabled",
+    "FontFace",
+    "HeightScale",
+    "HorizontalAlignment",
+    "TextChannelDisplayMode",
+    "TextColor3",
+    "TextSize",
+    "TextStrokeColor3",
+    "TextStrokeTransparency",
+    "VerticalAlignment",
+    "WidthScale"
+   ]
+  },
+  "ChorusSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Depth",
+    "Mix",
+    "Rate"
    ]
   },
   "ClickDetector": {
@@ -686,6 +1387,25 @@
     "BalanceMaxTorque",
     "BalanceSpeed",
     "MoveMaxForce"
+   ]
+  },
+  "Clothing": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color3"
+   ]
+  },
+  "Clouds": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color",
+    "Cover",
+    "Density",
+    "Enabled"
    ]
   },
   "CollectionService": {
@@ -716,6 +1436,55 @@
    "methods": [],
    "properties": [
     "Value"
+   ]
+  },
+  "ColorCorrectionEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Brightness",
+    "Contrast",
+    "Saturation",
+    "TintColor"
+   ]
+  },
+  "CommerceService": {
+   "callbacks": [],
+   "events": [
+    "PromptCommerceProductPurchaseFinished"
+   ],
+   "methods": [
+    "GetCommerceProductInfoAsync",
+    "PromptCommerceProductPurchase",
+    "PromptRealWorldCommerceBrowser",
+    "UserEligibleForRealWorldCommerceAsync"
+   ],
+   "properties": []
+  },
+  "CompressorSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Attack",
+    "GainMakeup",
+    "Ratio",
+    "Release",
+    "SideChain",
+    "Threshold"
+   ]
+  },
+  "ConeHandleAdornment": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "DoubleSided",
+    "Height",
+    "Hollow",
+    "Radius",
+    "Shading"
    ]
   },
   "ConfigService": {
@@ -850,6 +1619,19 @@
    "methods": [],
    "properties": []
   },
+  "CylinderHandleAdornment": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Angle",
+    "DoubleSided",
+    "Height",
+    "InnerRadius",
+    "Radius",
+    "Shading"
+   ]
+  },
   "CylindricalConstraint": {
    "callbacks": [],
    "events": [],
@@ -901,6 +1683,16 @@
     "Workspace"
    ]
   },
+  "DataModelMesh": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Offset",
+    "Scale",
+    "VertexColor"
+   ]
+  },
   "DataStore": {
    "callbacks": [],
    "events": [],
@@ -929,6 +1721,24 @@
    ],
    "properties": []
   },
+  "DataStoreInfo": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "CreatedTime",
+    "DataStoreName",
+    "UpdatedTime"
+   ]
+  },
+  "DataStoreKey": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "KeyName"
+   ]
+  },
   "DataStoreKeyInfo": {
    "callbacks": [],
    "events": [],
@@ -939,6 +1749,32 @@
    "properties": [
     "CreatedTime",
     "UpdatedTime",
+    "Version"
+   ]
+  },
+  "DataStoreKeyPages": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Cursor"
+   ]
+  },
+  "DataStoreListingPages": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Cursor"
+   ]
+  },
+  "DataStoreObjectVersionInfo": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "CreatedTime",
+    "IsDeleted",
     "Version"
    ]
   },
@@ -987,6 +1823,138 @@
     "AddItem"
    ],
    "properties": []
+  },
+  "Decal": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AutoLocalize",
+    "Color3",
+    "ColorMap",
+    "ColorMapContent",
+    "EmissiveMaskContent",
+    "EmissiveStrength",
+    "EmissiveTint",
+    "LocalTransparencyModifier",
+    "MetalnessMapContent",
+    "NormalMapContent",
+    "ResampleMode",
+    "Rotation",
+    "RoughnessMapContent",
+    "Texture",
+    "TextureContent",
+    "Transparency",
+    "UVOffset",
+    "UVScale",
+    "ZIndex"
+   ]
+  },
+  "DepthOfFieldEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FarIntensity",
+    "FocusDistance",
+    "InFocusRadius",
+    "NearIntensity"
+   ]
+  },
+  "Dialog": {
+   "callbacks": [],
+   "events": [
+    "DialogChoiceSelected"
+   ],
+   "methods": [
+    "GetCurrentPlayers"
+   ],
+   "properties": [
+    "BehaviorType",
+    "ConversationDistance",
+    "GoodbyeChoiceActive",
+    "GoodbyeDialog",
+    "InUse",
+    "InitialPrompt",
+    "Purpose",
+    "Tone",
+    "TriggerDistance",
+    "TriggerOffset"
+   ]
+  },
+  "DialogChoice": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "GoodbyeChoiceActive",
+    "GoodbyeDialog",
+    "ResponseDialog",
+    "UserDialog"
+   ]
+  },
+  "DistortionSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Level"
+   ]
+  },
+  "DragDetector": {
+   "callbacks": [],
+   "events": [
+    "DragContinue",
+    "DragEnd",
+    "DragStart"
+   ],
+   "methods": [
+    "AddConstraintFunction",
+    "GetReferenceFrame",
+    "RestartDrag",
+    "SetDragStyleFunction",
+    "SetPermissionPolicyFunction"
+   ],
+   "properties": [
+    "ActivatedCursorIcon",
+    "ActivatedCursorIconContent",
+    "ApplyAtCenterOfMass",
+    "Axis",
+    "DragFrame",
+    "DragStyle",
+    "Enabled",
+    "GamepadModeSwitchKeyCode",
+    "KeyboardModeSwitchKeyCode",
+    "MaxDragAngle",
+    "MaxDragTranslation",
+    "MaxForce",
+    "MaxTorque",
+    "MinDragAngle",
+    "MinDragTranslation",
+    "Orientation",
+    "PermissionPolicy",
+    "ReferenceInstance",
+    "ResponseStyle",
+    "Responsiveness",
+    "RunLocally",
+    "SecondaryAxis",
+    "TrackballRadialPullFactor",
+    "TrackballRollFactor",
+    "VRSwitchKeyCode",
+    "WorldAxis",
+    "WorldSecondaryAxis"
+   ]
+  },
+  "EchoSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Delay",
+    "DryLevel",
+    "Feedback",
+    "WetLevel"
+   ]
   },
   "EditableImage": {
    "callbacks": [],
@@ -1109,6 +2077,41 @@
     "FixedSize"
    ]
   },
+  "EncodingService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Base64Decode",
+    "Base64Encode",
+    "CompressBuffer",
+    "ComputeBufferHash",
+    "ComputeStringHash",
+    "DecompressBuffer",
+    "GetDecompressedBufferSize"
+   ],
+   "properties": []
+  },
+  "EqualizerSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "HighGain",
+    "LowGain",
+    "MidGain"
+   ]
+  },
+  "ExperienceInviteOptions": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "InviteMessageId",
+    "InviteUser",
+    "LaunchData",
+    "PromptMessage"
+   ]
+  },
   "ExperienceNotificationService": {
    "callbacks": [],
    "events": [
@@ -1137,11 +2140,111 @@
     "Visible"
    ]
   },
+  "FaceControls": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ChinRaiser",
+    "ChinRaiserUpperLip",
+    "Corrugator",
+    "EyesLookDown",
+    "EyesLookLeft",
+    "EyesLookRight",
+    "EyesLookUp",
+    "FlatPucker",
+    "Funneler",
+    "JawDrop",
+    "JawLeft",
+    "JawRight",
+    "LeftBrowLowerer",
+    "LeftCheekPuff",
+    "LeftCheekRaiser",
+    "LeftDimpler",
+    "LeftEyeClosed",
+    "LeftEyeUpperLidRaiser",
+    "LeftInnerBrowRaiser",
+    "LeftLipCornerDown",
+    "LeftLipCornerPuller",
+    "LeftLipStretcher",
+    "LeftLowerLipDepressor",
+    "LeftNoseWrinkler",
+    "LeftOuterBrowRaiser",
+    "LeftUpperLipRaiser",
+    "LipPresser",
+    "LipsTogether",
+    "LowerLipSuck",
+    "MouthLeft",
+    "MouthRight",
+    "Pucker",
+    "RightBrowLowerer",
+    "RightCheekPuff",
+    "RightCheekRaiser",
+    "RightDimpler",
+    "RightEyeClosed",
+    "RightEyeUpperLidRaiser",
+    "RightInnerBrowRaiser",
+    "RightLipCornerDown",
+    "RightLipCornerPuller",
+    "RightLipStretcher",
+    "RightLowerLipDepressor",
+    "RightNoseWrinkler",
+    "RightOuterBrowRaiser",
+    "RightUpperLipRaiser",
+    "TongueDown",
+    "TongueOut",
+    "TongueUp",
+    "UpperLipSuck"
+   ]
+  },
+  "FileMesh": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "MeshContent",
+    "MeshId",
+    "TextureContent",
+    "TextureId"
+   ]
+  },
+  "Fire": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color",
+    "Enabled",
+    "Heat",
+    "LocalTransparencyModifier",
+    "SecondaryColor",
+    "Size",
+    "TimeScale"
+   ]
+  },
+  "FlangeSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Depth",
+    "Mix",
+    "Rate"
+   ]
+  },
   "Folder": {
    "callbacks": [],
    "events": [],
    "methods": [],
    "properties": []
+  },
+  "ForceField": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Visible"
+   ]
   },
   "FormFactorPart": {
    "callbacks": [],
@@ -1156,6 +2259,24 @@
    "properties": [
     "Style"
    ]
+  },
+  "GenerationService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GenerateMeshAsync",
+    "GenerateModelAsync",
+    "GetGenerationBalanceAsync",
+    "GetGenerationDetailsAsync",
+    "GetGenerationModelSchemaAsync",
+    "GetModelGenerationStatus",
+    "ListGenerationModelsAsync",
+    "LoadGeneratedMeshAsync",
+    "LoadModelGenerationResultAsync",
+    "SegmentMeshAsync",
+    "StartModelGenerationAsync"
+   ],
+   "properties": []
   },
   "GlobalDataStore": {
    "callbacks": [],
@@ -1329,6 +2450,38 @@
     "ViewportDisplaySize"
    ]
   },
+  "HandleAdornment": {
+   "callbacks": [],
+   "events": [
+    "MouseButton1Down",
+    "MouseButton1Up",
+    "MouseEnter",
+    "MouseLeave"
+   ],
+   "methods": [],
+   "properties": [
+    "AdornCullingMode",
+    "AlwaysOnTop",
+    "CFrame",
+    "SizeRelativeOffset",
+    "ZIndex"
+   ]
+  },
+  "Handles": {
+   "callbacks": [],
+   "events": [
+    "MouseButton1Down",
+    "MouseButton1Up",
+    "MouseDrag",
+    "MouseEnter",
+    "MouseLeave"
+   ],
+   "methods": [],
+   "properties": [
+    "Faces",
+    "Style"
+   ]
+  },
   "HapticService": {
    "callbacks": [],
    "events": [],
@@ -1339,6 +2492,20 @@
     "SetMotor"
    ],
    "properties": []
+  },
+  "Highlight": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Adornee",
+    "DepthMode",
+    "Enabled",
+    "FillColor",
+    "FillTransparency",
+    "OutlineColor",
+    "OutlineTransparency"
+   ]
   },
   "HingeConstraint": {
    "callbacks": [],
@@ -1525,6 +2692,31 @@
     "WidthScale"
    ]
   },
+  "IKControl": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetChainCount",
+    "GetChainLength",
+    "GetNodeLocalCFrame",
+    "GetNodeWorldCFrame",
+    "GetRawFinalTarget",
+    "GetSmoothedFinalTarget"
+   ],
+   "properties": [
+    "ChainRoot",
+    "Enabled",
+    "EndEffector",
+    "EndEffectorOffset",
+    "Offset",
+    "Pole",
+    "Priority",
+    "SmoothTime",
+    "Target",
+    "Type",
+    "Weight"
+   ]
+  },
   "ImageButton": {
    "callbacks": [],
    "events": [],
@@ -1546,6 +2738,17 @@
     "SliceCenter",
     "SliceScale",
     "TileSize"
+   ]
+  },
+  "ImageHandleAdornment": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "DoubleSided",
+    "Image",
+    "ImageContent",
+    "Size"
    ]
   },
   "ImageLabel": {
@@ -1714,6 +2917,51 @@
     "Part1"
    ]
   },
+  "Keyframe": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AddMarker",
+    "AddPose",
+    "GetMarkers",
+    "GetPoses",
+    "RemoveMarker",
+    "RemovePose"
+   ],
+   "properties": [
+    "Time"
+   ]
+  },
+  "KeyframeMarker": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Value"
+   ]
+  },
+  "KeyframeSequence": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AddKeyframe",
+    "GetKeyframes",
+    "RemoveKeyframe"
+   ],
+   "properties": []
+  },
+  "KeyframeSequenceProvider": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAnimations",
+    "GetAnimationsAsync",
+    "GetKeyframeSequenceAsync",
+    "RegisterActiveKeyframeSequence",
+    "RegisterKeyframeSequence"
+   ],
+   "properties": []
+  },
   "LayerCollector": {
    "callbacks": [],
    "events": [],
@@ -1722,6 +2970,17 @@
     "Enabled",
     "ResetOnSpawn",
     "ZIndexBehavior"
+   ]
+  },
+  "Light": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Brightness",
+    "Color",
+    "Enabled",
+    "Shadows"
    ]
   },
   "Lighting": {
@@ -1756,6 +3015,27 @@
     "PrioritizeLightingQuality",
     "ShadowSoftness",
     "TimeOfDay"
+   ]
+  },
+  "LineForce": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ApplyAtCenterOfMass",
+    "InverseSquareLaw",
+    "Magnitude",
+    "MaxForce",
+    "ReactionForceEnabled"
+   ]
+  },
+  "LineHandleAdornment": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Length",
+    "Thickness"
    ]
   },
   "LinearVelocity": {
@@ -1905,6 +3185,30 @@
    ],
    "properties": []
   },
+  "MaterialService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetBaseMaterialOverride",
+    "GetMaterialVariant",
+    "SetBaseMaterialOverride"
+   ],
+   "properties": []
+  },
+  "MaterialVariant": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AlphaMode",
+    "BaseMaterial",
+    "CustomPhysicalProperties",
+    "EmissiveStrength",
+    "EmissiveTint",
+    "MaterialPattern",
+    "StudsPerTile"
+   ]
+  },
   "MemoryStoreHashMap": {
    "callbacks": [],
    "events": [],
@@ -2037,6 +3341,14 @@
     "Part1"
    ]
   },
+  "NumberPose": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Value"
+   ]
+  },
   "NumberValue": {
    "callbacks": [],
    "events": [
@@ -2098,12 +3410,34 @@
     "IsFinished"
    ]
   },
+  "Pants": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "PantsTemplate",
+    "PantsTemplateContent"
+   ]
+  },
   "Part": {
    "callbacks": [],
    "events": [],
    "methods": [],
    "properties": [
     "Shape"
+   ]
+  },
+  "PartOperation": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "SubstituteGeometry"
+   ],
+   "properties": [
+    "RenderFidelity",
+    "SmoothingAngle",
+    "TriangleCount",
+    "UsePartColor"
    ]
   },
   "ParticleEmitter": {
@@ -2169,6 +3503,54 @@
     "Status"
    ]
   },
+  "Path2D": {
+   "callbacks": [],
+   "events": [
+    "ControlPointChanged"
+   ],
+   "methods": [
+    "GetBoundingRect",
+    "GetControlPoint",
+    "GetControlPoints",
+    "GetLength",
+    "GetMaxControlPoints",
+    "GetPositionOnCurve",
+    "GetPositionOnCurveArcLength",
+    "GetTangentOnCurve",
+    "GetTangentOnCurveArcLength",
+    "InsertControlPoint",
+    "RemoveControlPoint",
+    "SetControlPoints",
+    "UpdateControlPoint"
+   ],
+   "properties": [
+    "Closed",
+    "Color3",
+    "Thickness",
+    "Visible",
+    "ZIndex"
+   ]
+  },
+  "PathfindingLink": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Attachment0",
+    "Attachment1",
+    "IsBidirectional",
+    "Label"
+   ]
+  },
+  "PathfindingModifier": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Label",
+    "PassThrough"
+   ]
+  },
   "PathfindingService": {
    "callbacks": [],
    "events": [],
@@ -2192,6 +3574,14 @@
     "UnregisterCollisionGroup"
    ],
    "properties": []
+  },
+  "PitchShiftSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Octave"
+   ]
   },
   "Player": {
    "callbacks": [],
@@ -2282,6 +3672,29 @@
     "SelectionImageObject"
    ]
   },
+  "PlayerScripts": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ClearComputerCameraMovementModes",
+    "ClearComputerMovementModes",
+    "ClearTouchCameraMovementModes",
+    "ClearTouchMovementModes",
+    "RegisterComputerCameraMovementMode",
+    "RegisterComputerMovementMode",
+    "RegisterTouchCameraMovementMode",
+    "RegisterTouchMovementMode"
+   ],
+   "properties": []
+  },
+  "PlayerViewService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetDeviceCameraCFrame"
+   ],
+   "properties": []
+  },
   "Players": {
    "callbacks": [],
    "events": [
@@ -2318,6 +3731,14 @@
     "RespawnTime"
    ]
   },
+  "PointLight": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Range"
+   ]
+  },
   "PolicyService": {
    "callbacks": [],
    "events": [],
@@ -2326,6 +3747,36 @@
     "GetPolicyInfoForPlayerAsync"
    ],
    "properties": []
+  },
+  "Pose": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AddSubPose",
+    "GetSubPoses",
+    "RemoveSubPose"
+   ],
+   "properties": [
+    "CFrame"
+   ]
+  },
+  "PoseBase": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "EasingDirection",
+    "EasingStyle",
+    "Weight"
+   ]
+  },
+  "PostEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Enabled"
+   ]
   },
   "PrismaticConstraint": {
    "callbacks": [],
@@ -2386,6 +3837,16 @@
     "MaxPromptsVisible"
    ]
   },
+  "RayValue": {
+   "callbacks": [],
+   "events": [
+    "Changed"
+   ],
+   "methods": [],
+   "properties": [
+    "Value"
+   ]
+  },
   "RemoteEvent": {
    "callbacks": [],
    "events": [
@@ -2418,6 +3879,18 @@
     "RemoveDefaultLoadingScreen"
    ],
    "properties": []
+  },
+  "ReverbSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "DecayTime",
+    "Density",
+    "Diffusion",
+    "DryLevel",
+    "WetLevel"
+   ]
   },
   "RodConstraint": {
    "callbacks": [],
@@ -2545,6 +4018,24 @@
     "Occupant"
    ]
   },
+  "SelectionBox": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "LineThickness",
+    "SurfaceColor3",
+    "SurfaceTransparency"
+   ]
+  },
+  "ServerScriptService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "LoadStringEnabled"
+   ]
+  },
   "ServiceProvider": {
    "callbacks": [],
    "events": [
@@ -2567,6 +4058,53 @@
    ],
    "properties": []
   },
+  "Shirt": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ShirtTemplate",
+    "ShirtTemplateContent"
+   ]
+  },
+  "ShirtGraphic": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color3",
+    "Graphic",
+    "TextureContent"
+   ]
+  },
+  "Sky": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "CelestialBodiesShown",
+    "MoonAngularSize",
+    "MoonTextureContent",
+    "MoonTextureId",
+    "SkyboxBackContent",
+    "SkyboxBk",
+    "SkyboxDn",
+    "SkyboxDownContent",
+    "SkyboxFrontContent",
+    "SkyboxFt",
+    "SkyboxLeftContent",
+    "SkyboxLf",
+    "SkyboxOrientation",
+    "SkyboxRightContent",
+    "SkyboxRt",
+    "SkyboxUp",
+    "SkyboxUpContent",
+    "StarCount",
+    "SunAngularSize",
+    "SunTextureContent",
+    "SunTextureId"
+   ]
+  },
   "SlidingBallConstraint": {
    "callbacks": [],
    "events": [],
@@ -2586,6 +4124,19 @@
     "TargetPosition",
     "UpperLimit",
     "Velocity"
+   ]
+  },
+  "Smoke": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color",
+    "Enabled",
+    "Opacity",
+    "RiseVelocity",
+    "Size",
+    "TimeScale"
    ]
   },
   "SocialService": {
@@ -2656,6 +4207,23 @@
     "Volume"
    ]
   },
+  "SoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Enabled",
+    "Priority"
+   ]
+  },
+  "SoundGroup": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Volume"
+   ]
+  },
   "SoundService": {
    "callbacks": [],
    "events": [],
@@ -2679,6 +4247,17 @@
     "VolumetricAudio"
    ]
   },
+  "Sparkles": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color",
+    "Enabled",
+    "SparkleColor",
+    "TimeScale"
+   ]
+  },
   "SpawnLocation": {
    "callbacks": [],
    "events": [],
@@ -2689,6 +4268,34 @@
     "Enabled",
     "Neutral",
     "TeamColor"
+   ]
+  },
+  "SpecialMesh": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "MeshType"
+   ]
+  },
+  "SphereHandleAdornment": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "DoubleSided",
+    "Radius",
+    "Shading"
+   ]
+  },
+  "SpotLight": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Angle",
+    "Face",
+    "Range"
    ]
   },
   "SpringConstraint": {
@@ -2834,6 +4441,19 @@
     "StyleSheet"
    ]
   },
+  "StyleQuery": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetCondition",
+    "GetConditions",
+    "SetCondition",
+    "SetConditions"
+   ],
+   "properties": [
+    "IsActive"
+   ]
+  },
   "StyleRule": {
    "callbacks": [],
    "events": [],
@@ -2863,6 +4483,32 @@
    ],
    "properties": []
   },
+  "SunRaysEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Intensity",
+    "Spread"
+   ]
+  },
+  "SurfaceAppearance": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AlphaMode",
+    "Color",
+    "ColorMapContent",
+    "EmissiveMaskContent",
+    "EmissiveStrength",
+    "EmissiveTint",
+    "MetalnessMapContent",
+    "NormalMapContent",
+    "ResampleMode",
+    "RoughnessMapContent"
+   ]
+  },
   "SurfaceGui": {
    "callbacks": [],
    "events": [],
@@ -2888,6 +4534,16 @@
     "Active",
     "Adornee",
     "Face"
+   ]
+  },
+  "SurfaceLight": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Angle",
+    "Face",
+    "Range"
    ]
   },
   "SwimController": {
@@ -3089,6 +4745,49 @@
     "DirectChatRequester"
    ]
   },
+  "TextChatCommand": {
+   "callbacks": [],
+   "events": [
+    "Triggered"
+   ],
+   "methods": [],
+   "properties": [
+    "AutocompleteVisible",
+    "DeliverMessage",
+    "Enabled",
+    "MatchMode",
+    "PrimaryAlias",
+    "SecondaryAlias"
+   ]
+  },
+  "TextChatMessage": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "BubbleChatMessageProperties",
+    "ChatWindowMessageProperties",
+    "MessageId",
+    "Metadata",
+    "PrefixText",
+    "Status",
+    "Text",
+    "TextChannel",
+    "TextSource",
+    "Timestamp",
+    "Translation"
+   ]
+  },
+  "TextChatMessageProperties": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "PrefixText",
+    "Text",
+    "Translation"
+   ]
+  },
   "TextChatService": {
    "callbacks": [
     "OnBubbleAdded",
@@ -3122,6 +4821,19 @@
     "GetNonChatStringForUserAsync"
    ],
    "properties": []
+  },
+  "TextGenerator": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GenerateTextAsync"
+   ],
+   "properties": [
+    "Seed",
+    "SystemPrompt",
+    "Temperature",
+    "TopP"
+   ]
   },
   "TextLabel": {
    "callbacks": [],
@@ -3175,6 +4887,17 @@
     "UserId"
    ]
   },
+  "Texture": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "OffsetStudsU",
+    "OffsetStudsV",
+    "StudsPerTileU",
+    "StudsPerTileV"
+   ]
+  },
   "Tool": {
    "callbacks": [],
    "events": [
@@ -3209,6 +4932,78 @@
     "Torque"
    ]
   },
+  "TorsionSpringConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Coils",
+    "CurrentAngle",
+    "Damping",
+    "LimitsEnabled",
+    "MaxAngle",
+    "MaxTorque",
+    "Radius",
+    "Restitution",
+    "Stiffness"
+   ]
+  },
+  "Trail": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Clear"
+   ],
+   "properties": [
+    "Attachment0",
+    "Attachment1",
+    "Brightness",
+    "Color",
+    "Enabled",
+    "FaceCamera",
+    "Lifetime",
+    "LightEmission",
+    "LightInfluence",
+    "LocalTransparencyModifier",
+    "MaxLength",
+    "MinLength",
+    "Texture",
+    "TextureContent",
+    "TextureLength",
+    "TextureMode",
+    "Transparency",
+    "WidthScale"
+   ]
+  },
+  "Translator": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "FormatByKey",
+    "Translate"
+   ],
+   "properties": [
+    "LocaleId"
+   ]
+  },
+  "TremoloSoundEffect": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Depth",
+    "Duty",
+    "Frequency"
+   ]
+  },
+  "TrussPart": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Style"
+   ]
+  },
   "Tween": {
    "callbacks": [],
    "events": [],
@@ -3241,6 +5036,92 @@
     "SmoothDamp"
    ],
    "properties": []
+  },
+  "UIAspectRatioConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AspectRatio",
+    "AspectType",
+    "DominantAxis"
+   ]
+  },
+  "UICorner": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "BottomLeftRadius",
+    "BottomRightRadius",
+    "CornerRadius",
+    "TopLeftRadius",
+    "TopRightRadius"
+   ]
+  },
+  "UIDragDetector": {
+   "callbacks": [],
+   "events": [
+    "DragContinue",
+    "DragEnd",
+    "DragStart"
+   ],
+   "methods": [
+    "AddConstraintFunction",
+    "GetReferencePosition",
+    "GetReferenceRotation",
+    "SetDragStyleFunction"
+   ],
+   "properties": [
+    "ActivatedCursorIcon",
+    "ActivatedCursorIconContent",
+    "BoundingBehavior",
+    "BoundingUI",
+    "CursorIcon",
+    "CursorIconContent",
+    "DragAxis",
+    "DragRelativity",
+    "DragRotation",
+    "DragSpace",
+    "DragStyle",
+    "DragUDim2",
+    "Enabled",
+    "MaxDragAngle",
+    "MaxDragTranslation",
+    "MinDragAngle",
+    "MinDragTranslation",
+    "ReferenceUIInstance",
+    "ResponseStyle",
+    "SelectionModeDragSpeed",
+    "SelectionModeRotateSpeed",
+    "UIDragSpeedAxisMapping"
+   ]
+  },
+  "UIFlexItem": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FlexMode",
+    "GrowRatio",
+    "ItemLineAlignment",
+    "ShrinkRatio"
+   ]
+  },
+  "UIGradient": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color",
+    "Enabled",
+    "Offset",
+    "Rotation",
+    "Scale",
+    "TileMode",
+    "Transparency",
+    "Type"
+   ]
   },
   "UIGridLayout": {
    "callbacks": [],
@@ -3281,6 +5162,17 @@
     "Wraps"
    ]
   },
+  "UIPadding": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "PaddingBottom",
+    "PaddingLeft",
+    "PaddingRight",
+    "PaddingTop"
+   ]
+  },
   "UIPageLayout": {
    "callbacks": [],
    "events": [
@@ -3305,6 +5197,71 @@
     "ScrollWheelInputEnabled",
     "TouchInputEnabled",
     "TweenTime"
+   ]
+  },
+  "UIScale": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Scale"
+   ]
+  },
+  "UISizeConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "MaxSize",
+    "MinSize"
+   ]
+  },
+  "UIStroke": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ApplyStrokeMode",
+    "BorderOffset",
+    "BorderStrokePosition",
+    "Color",
+    "Enabled",
+    "LineJoinMode",
+    "StrokeSizingMode",
+    "Thickness",
+    "Transparency",
+    "ZIndex"
+   ]
+  },
+  "UITableLayout": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FillEmptySpaceColumns",
+    "FillEmptySpaceRows",
+    "MajorAxis",
+    "Padding"
+   ]
+  },
+  "UITextSizeConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "MaxTextSize",
+    "MinTextSize"
+   ]
+  },
+  "UniversalConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "LimitsEnabled",
+    "MaxAngle",
+    "Radius",
+    "Restitution"
    ]
   },
   "UnreliableRemoteEvent": {
@@ -3435,6 +5392,33 @@
    ],
    "properties": []
   },
+  "VRService": {
+   "callbacks": [],
+   "events": [
+    "NavigationRequested",
+    "TouchpadModeChanged",
+    "UserCFrameChanged",
+    "UserCFrameEnabled"
+   ],
+   "methods": [
+    "GetTouchpadMode",
+    "GetUserCFrame",
+    "GetUserCFrameEnabled",
+    "RecenterUserHeadCFrame",
+    "RequestNavigation",
+    "SetTouchpadMode"
+   ],
+   "properties": [
+    "AutomaticScaling",
+    "AvatarGestures",
+    "ControllerModels",
+    "FadeOutViewOnCollision",
+    "GuiInputUserCFrame",
+    "LaserPointer",
+    "ThirdPersonFollowCamEnabled",
+    "VREnabled"
+   ]
+  },
   "Vector3Value": {
    "callbacks": [],
    "events": [
@@ -3473,6 +5457,47 @@
     "ThrottleFloat",
     "Torque",
     "TurnSpeed"
+   ]
+  },
+  "VideoFrame": {
+   "callbacks": [],
+   "events": [
+    "DidLoop",
+    "Ended",
+    "Loaded",
+    "Paused",
+    "Played"
+   ],
+   "methods": [
+    "Pause",
+    "Play"
+   ],
+   "properties": [
+    "IsLoaded",
+    "Looped",
+    "Playing",
+    "Resolution",
+    "RollOffMaxDistance",
+    "RollOffMinDistance",
+    "RollOffMode",
+    "TimeLength",
+    "TimePosition",
+    "Video",
+    "VideoContent",
+    "Volume"
+   ]
+  },
+  "ViewportFrame": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Ambient",
+    "CurrentCamera",
+    "ImageColor3",
+    "ImageTransparency",
+    "LightColor",
+    "LightDirection"
    ]
   },
   "VirtualInput": {
@@ -3595,6 +5620,14 @@
     "UseNewLuauTypeSolver"
    ]
   },
+  "WorldModel": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "UseWorkspaceCollisionGroups"
+   ]
+  },
   "WorldRoot": {
    "callbacks": [],
    "events": [],
@@ -3618,6 +5651,39 @@
     "UnregisterCollisionGroup"
    ],
    "properties": []
+  },
+  "WrapLayer": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AutoSkin",
+    "BindOffset",
+    "Color",
+    "DebugMode",
+    "Enabled",
+    "NonUniformScaleContent",
+    "Order",
+    "ReferenceMeshContent",
+    "ReferenceMeshId",
+    "ReferenceOrigin",
+    "ReferenceOriginWorld",
+    "RotateUniformScaleContent",
+    "TargetShaping",
+    "UniformScaleContent"
+   ]
+  },
+  "WrapTarget": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CreateTextureInCageSpaceAsync",
+    "CreateTextureInTargetSpaceAsync"
+   ],
+   "properties": [
+    "Color",
+    "DebugMode"
+   ]
   }
  },
  "datatypes": {
@@ -4319,7 +6385,7 @@
    ]
   }
  },
- "fetched": "2026-12-19",
+ "fetched": "2026-12-20",
  "globals": {
   "functions": [
    "UserSettings",
