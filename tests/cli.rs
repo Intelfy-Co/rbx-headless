@@ -13469,6 +13469,79 @@ fn avatar_generation_runs_sessions_previews_and_loads() {
     );
 }
 #[test]
+fn avatar_auto_setup_turns_models_into_generated_avatars() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local service = game:GetService("AvatarCreationService")
+        local p = game.Players:GetPlayers()[1]
+        local function model(name)
+            local m = Instance.new("Model")
+            m.Name = name
+            local mesh = Instance.new("MeshPart")
+            mesh.Name = name .. "Mesh"
+            mesh.Parent = m
+            return m
+        end
+        local body, shirt = model("Body"), model("Shirt")
+        local args = { Body = body, Accessories = { { AccessoryType = Enum.AccessoryType.Shirt, IsLayered = true, Instance = shirt } } }
+        -- Inputs are checked before any work.
+        assert(not pcall(service.AutoSetupAvatarAsync, service, "p", args))
+        assert(not pcall(service.AutoSetupAvatarAsync, service, p, { Accessories = {} }))
+        local ok, err = pcall(service.AutoSetupAvatarAsync, service, p, { Body = Instance.new("Model"), Accessories = {} })
+        assert(not ok and err:find("Body has no MeshPart"), err)
+        ok, err = pcall(service.AutoSetupAvatarAsync, service, p, { Body = body, Accessories = { { AccessoryType = "Shirt", IsLayered = true, Instance = shirt } } })
+        assert(not ok and err:find("AccessoryType"), err)
+        assert(not pcall(service.AutoSetupAvatarAsync, service, p, { Body = body }))
+        assert(not pcall(service.AutoSetupAvatarAsync, service, p, args, 5))
+        -- Setup yields, reports progress and returns an ID both sides load.
+        local progress, t = {}, os.clock()
+        local id = service:AutoSetupAvatarAsync(p, args, function(info) table.insert(progress, info.Progress) end)
+        assert(type(id) == "string" and os.clock() > t and progress[#progress] == 1)
+        local d = service:LoadGeneratedAvatarAsync(id)
+        local parts, accessories = 0, {}
+        for _, c in d:GetChildren() do
+            if c:IsA("BodyPartDescription") then
+                parts += 1
+            elseif c:IsA("AccessoryDescription") then
+                table.insert(accessories, c)
+            end
+        end
+        assert(parts == 6 and #accessories == 1, #accessories)
+        local a = accessories[1]
+        assert(a.AccessoryType == Enum.AccessoryType.Shirt and a.IsLayered and a.Instance:IsA("Accessory"))
+        assert(a.Instance.Name == "Shirt" and a.Instance:FindFirstChild("Handle"):IsA("MeshPart"))
+        assert(headless.client(p, [[
+            local s = game:GetService("AvatarCreationService")
+            return s:LoadGeneratedAvatarAsync(...):IsA("HumanoidDescription")
+                and not pcall(s.AutoSetupAvatarAsync, s, game.Players.LocalPlayer, {})
+        ]], id))
+        assert(not pcall(service.LoadGeneratedAvatarAsync, service, id))
+        -- The avatar fixture sees the inputs, and failures come from generationError.
+        local seen
+        headless.avatarCreation = { avatar = function(gid, inputs)
+            seen = inputs
+            local custom = Instance.new("HumanoidDescription")
+            custom.HeadScale = 2
+            return custom
+        end }
+        local second = service:AutoSetupAvatarAsync(p, args)
+        assert(service:LoadGeneratedAvatarAsync(second).HeadScale == 2 and seen.Body == body)
+        headless.avatarCreation.generationError = function(name, inputs)
+            return if name == "AutoSetupAvatarAsync" and inputs.Body == body then "Setup failed" else nil
+        end
+        ok, err = pcall(service.AutoSetupAvatarAsync, service, p, args)
+        assert(not ok and err:find("Setup failed"), err)
+    "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn avatar_editor_follows_catalog_inventory_and_prompt_fixtures() {
     run(
         &[
