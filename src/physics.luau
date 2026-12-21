@@ -2679,12 +2679,16 @@ return function(host, env, world, heartbeat, signal)
 	-- An Explosion goes off at the next resumption point after it enters a DataModel,
 	-- and leaves the tree 2 seconds later without being destroyed. In a Workspace it
 	-- fires Hit for every part its BlastRadius reaches, even partly, nearest first,
-	-- with the distance to the part's center. A server explosion with BlastPressure
-	-- above 0 breaks the joints and WeldConstraints of parts within its
-	-- DestroyJointRadiusPercent of the radius, but not constraints. That breaks the
-	-- neck, so a Humanoid that requires it dies when its Head or torso is in range.
-	-- A ForceField in an ancestor model protects its parts. Parts are not pushed and
-	-- terrain keeps its cells.
+	-- with the distance to the part's center, skipping parts with CanCollide and
+	-- CanQuery both off. A server explosion with BlastPressure above 0 breaks the
+	-- joints and WeldConstraints of parts within its DestroyJointRadiusPercent of the
+	-- radius, but not constraints. That breaks the neck, so a Humanoid that requires
+	-- it dies when its Head or torso is in range. A ForceField in an ancestor model
+	-- protects its parts. Then every part it hit is pushed away from the blast, or up
+	-- from a part centered on it, at any distance, as measured in Studio: an impulse of
+	-- BlastPressure * r^2 / 4560 at the part's position, with r the radius of the
+	-- part's bounding sphere, and an angular impulse of half that times r about the
+	-- same direction. Anchored assemblies stay.
 	local armed = {}
 	host.property("Explosion", "Hit", function(o)
 		return event(o, "Hit")
@@ -2711,7 +2715,7 @@ return function(host, env, world, heartbeat, signal)
 		local breaking = radius * math.clamp(e.DestroyJointRadiusPercent, 0, 1)
 		local hits, broken = {}, {}
 		for _, p in ws:GetDescendants() do
-			if isPart(p) and not p:IsA("Terrain") then
+			if isPart(p) and not p:IsA("Terrain") and (p.CanCollide or p.CanQuery) then
 				local gap = reach(p, at)
 				if gap <= radius then
 					table.insert(hits, { part = p, distance = (p.Position - at).Magnitude })
@@ -2728,23 +2732,45 @@ return function(host, env, world, heartbeat, signal)
 		for _, h in hits do
 			hit:fire(h.part, h.distance)
 		end
-		if server and e.BlastPressure > 0 and e.ExplosionType ~= Enum.ExplosionType.NoCraters then
-			host.crater(ws, at, radius)
-		end
-		if not next(broken) then
+		if not server or e.BlastPressure <= 0 then
 			return
 		end
-		for _, o in ws:GetDescendants() do
-			if (o:IsA("JointInstance") or o:IsA("WeldConstraint")) and (broken[o.Part0] or broken[o.Part1]) then
-				o:Destroy()
+		if e.ExplosionType ~= Enum.ExplosionType.NoCraters then
+			host.crater(ws, at, radius)
+		end
+		if next(broken) then
+			for _, o in ws:GetDescendants() do
+				if (o:IsA("JointInstance") or o:IsA("WeldConstraint")) and (broken[o.Part0] or broken[o.Part1]) then
+					o:Destroy()
+				end
+			end
+			for p in broken do
+				local model = p.Parent
+				local h = model and model:FindFirstChildOfClass("Humanoid")
+				local neck = p.Name == "Head" or p.Name == "UpperTorso" or p.Name == "Torso"
+				if neck and h and h.RequiresNeck and h.Health > 0 then
+					h.Health = 0
+				end
 			end
 		end
-		for p in broken do
-			local model = p.Parent
-			local h = model and model:FindFirstChildOfClass("Humanoid")
-			local neck = p.Name == "Head" or p.Name == "UpperTorso" or p.Name == "Torso"
-			if neck and h and h.RequiresNeck and h.Health > 0 then
-				h.Health = 0
+		-- The pieces the joints left fly apart as their own bodies.
+		if host.dyn.settle then
+			host.dyn.settle()
+		end
+		local pressure = e.BlastPressure
+		for _, h in hits do
+			local p = h.part
+			if p.Parent and not p.Anchored then
+				local s, shape = p.Size, p:IsA("Part") and p.Shape
+				local r2 = if shape == Enum.PartType.Ball
+					then (math.min(s.X, s.Y, s.Z) / 2) ^ 2
+					elseif shape == Enum.PartType.Cylinder then (s.X / 2) ^ 2 + (math.min(s.Y, s.Z) / 2) ^ 2
+					else (s / 2):Dot(s / 2)
+				local away = p.Position - at
+				local dir = if away.Magnitude > 1e-6 then away.Unit else Vector3.yAxis
+				local j = dir * (pressure * r2 / 4560)
+				p:ApplyImpulseAtPosition(j, p.Position)
+				p:ApplyAngularImpulse(j * (math.sqrt(r2) / 2))
 			end
 		end
 	end
@@ -5713,6 +5739,12 @@ return function(host, env, world, heartbeat, signal)
 					wake()
 				end
 				return done
+			end
+		end
+		-- Regroups the bodies now, after joints changed, rather than at the next step.
+		function host.dyn.settle()
+			if topology then
+				rebuild()
 			end
 		end
 		-- Impulses act on a body's true mass and inertia; `at` is a world position.
