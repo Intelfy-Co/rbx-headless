@@ -654,13 +654,85 @@ return function(host, env, signal)
 		s.used.Allowed3DGenerations += 1
 		work("GenerateAvatarAsync", args, progress)
 		local id = newId()
-		generations[id] = { player = s.player, preview = args.PreviewId }
+		generations[id] = { player = s.player, preview = args.PreviewId, inputs = args }
 		return id
 	end)
-	-- The generated avatar is headless.avatarCreation.avatar(generationId), a
+	-- Auto-setup, on the server: a Body model and accessory models, each holding a
+	-- MeshPart, become a generated avatar in generationTime, failing with
+	-- generationError. Roblox's mesh processing runs in its cloud, so the result is
+	-- the avatar fixture's, given the inputs.
+	local function holdsMesh(model)
+		if model:IsA("MeshPart") then
+			return true
+		end
+		return model:FindFirstChildWhichIsA("MeshPart", true) ~= nil
+	end
+	local function setupModel(v, what)
+		if typeof(v) ~= "Instance" or not v:IsA("Model") then
+			error(`{what} must be a Model`, 4)
+		elseif not holdsMesh(v) then
+			error(`{what} has no MeshPart`, 4)
+		end
+	end
+	host.method("AvatarCreationService", "AutoSetupAvatarAsync", function(svc, player, args, progress)
+		serverOnly(svc, "AutoSetupAvatarAsync")
+		if typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error(`Unable to cast {shown(player)} to Player`, 2)
+		elseif type(args) ~= "table" then
+			error(`Unable to cast {shown(args)} to Dictionary`, 2)
+		end
+		if args.Body ~= nil then
+			setupModel(args.Body, "Body")
+		end
+		local accessories = args.Accessories
+		if type(accessories) ~= "table" then
+			error("Accessories must be an array", 2)
+		end
+		for i, a in accessories do
+			if type(a) ~= "table" then
+				error(`Accessories[{i}] must be a table`, 2)
+			elseif typeof(a.AccessoryType) ~= "EnumItem" or a.AccessoryType.EnumType ~= Enum.AccessoryType then
+				error(`Accessories[{i}].AccessoryType must be an AccessoryType`, 2)
+			elseif type(a.IsLayered) ~= "boolean" then
+				error(`Accessories[{i}].IsLayered must be a boolean`, 2)
+			end
+			setupModel(a.Instance, `Accessories[{i}].Instance`)
+		end
+		if args.Body == nil and #accessories == 0 then
+			error("AutoSetupAvatarAsync needs a Body or an accessory", 2)
+		end
+		work("AutoSetupAvatarAsync", args, progress)
+		local id = newId()
+		generations[id] = { player = player, setup = args, inputs = args }
+		return id
+	end)
+	-- The generated avatar is headless.avatarCreation.avatar(generationId, inputs), a
 	-- HumanoidDescription, or by default one with a BodyPartDescription for each body
-	-- part holding a Folder with one MeshPart. Each load returns a copy; once the
-	-- server and the player's client have both loaded it, the ID is spent.
+	-- part holding a Folder with one MeshPart, and after auto-setup an
+	-- AccessoryDescription for each accessory, whose Instance is an Accessory holding
+	-- copies of the model's MeshParts, the first named Handle. Each load returns a
+	-- copy; once the server and the player's client have both loaded it, the ID is
+	-- spent.
+	local function setupAccessory(entry)
+		local accessory = Instance.new("Accessory")
+		accessory.Name = entry.Instance.Name
+		local meshes = {}
+		for _, d in entry.Instance:GetDescendants() do
+			if d:IsA("MeshPart") then
+				table.insert(meshes, d)
+			end
+		end
+		for i, mesh in meshes do
+			local copy = mesh:Clone()
+			if i == 1 then
+				copy.Name = "Handle"
+			end
+			copy.Parent = accessory
+		end
+		local a = Instance.new("AccessoryDescription")
+		a.AccessoryType, a.IsLayered, a.Instance = entry.AccessoryType, entry.IsLayered, accessory
+		return a
+	end
 	local function defaultAvatar()
 		local d = Instance.new("HumanoidDescription")
 		for _, part in PARTS do
@@ -693,7 +765,14 @@ return function(host, env, signal)
 			generations[id] = nil
 		end
 		local make = fixture().avatar
-		local avatar = if type(make) == "function" then make(id) else nil
-		return if avatar then avatar:Clone() else defaultAvatar()
+		local avatar = if type(make) == "function" then make(id, g.inputs) else nil
+		if avatar then
+			return avatar:Clone()
+		end
+		local d = defaultAvatar()
+		for _, entry in (g.setup and g.setup.Accessories or {}) do
+			setupAccessory(entry).Parent = d
+		end
+		return d
 	end)
 end
