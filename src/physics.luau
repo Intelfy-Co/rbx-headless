@@ -472,11 +472,13 @@ return function(host, env, world, heartbeat, signal)
 		host.limit("terrainPrimitive")
 		if fill then
 			host.overwriteTerrain(terrain, { cf = cf, size = size, kind = kind }, mat)
+			return host.addFill(terrain, cf, size, kind, mat)
 		end
 		return host.addTerrainShape(terrain, cf, size, kind, mat, fill)
 	end
-	-- Adds a terrain shape as it stands, without overwriting what lies inside it.
-	function host.addTerrainShape(terrain, cf, size, kind, mat, fill)
+	-- Adds a terrain shape as it stands, without overwriting what lies inside it. A
+	-- Fill primitive's order is when it was filled, which the pieces cut from it keep.
+	function host.addTerrainShape(terrain, cf, size, kind, mat, fill, order)
 		if mat == Enum.Material.Water then
 			host.hasWater = true
 		end
@@ -484,7 +486,7 @@ return function(host, env, world, heartbeat, signal)
 		local id = nextId
 		terrainParts[id] = mat
 		terrainTops[id] = top(cf, size)
-		terrainShapes[id] = { cf = cf, size = size, kind = kind, fill = fill }
+		terrainShapes[id] = { cf = cf, size = size, kind = kind, fill = fill, order = order or id }
 		parts[id] = terrain
 		host.upsert(id, cf, size, kind, mat ~= Enum.Material.Water)
 		stats.parts += 1
@@ -623,88 +625,157 @@ return function(host, env, world, heartbeat, signal)
 			stats.parts -= 1
 		end
 		local cells = host.terrainCells
+		local air, water = Enum.Material.Air, Enum.Material.Water
 		-- How a fill of a material changes a cell when its shape covers share occ of
 		-- the cell, as Studio's fills do. Roblox documents only that fills overwrite
-		-- the terrain inside them. A cell's own occupancy is its solid's, or its water's
-		-- if it has no solid. A solid or Air fill takes the cell when occ is at least
+		-- the terrain inside them. The cell holds a solid m (Air for none) with
+		-- occupancy o and water w. Its own occupancy is its solid's, or its water's if
+		-- it has no solid. A solid or Air fill takes the cell when occ is at least
 		-- that: a solid keeps the water beside an old solid and clears water alone,
 		-- and Air empties the cell. Air below it leaves at most 1 - occ of the solid,
 		-- or of water alone. Water rises to occ unless the cell is wholly solid.
-		local function rule(t, x, y, z, mat, occ)
-			local m, o, slot, liquid = cells.at(x, y, z)
-			local solid = m ~= Enum.Material.Water and o > 0
-			if mat == Enum.Material.Water then
-				if occ > liquid and not (solid and o >= 1) then
-					cells.set(t, x, y, z, if solid then m else Enum.Material.Air, if solid then o else 0, slot, occ)
+		-- Returns the new solid, occupancy and water, and whether the solid stayed.
+		local function apply(m, o, w, mat, occ)
+			local solid = m ~= air and o > 0
+			local own = if solid then o else w
+			if mat == water then
+				if occ > w and not (solid and o >= 1) then
+					return m, o, occ, true
 				end
-			elseif mat ~= Enum.Material.Air then
-				if occ >= o and occ > 0 then
-					cells.set(t, x, y, z, mat, occ, nil, if solid then liquid else 0)
+			elseif mat ~= air then
+				if occ >= own and occ > 0 then
+					return mat, occ, if solid and occ < 1 then w else 0, false
 				end
-			elseif o > 0 and occ >= o then
-				cells.set(t, x, y, z, Enum.Material.Air, 0, nil, 0)
-			elseif o > 1 - occ then
+			elseif own > 0 and occ >= own then
+				return air, 0, 0, false
+			elseif own > 1 - occ then
 				if solid then
-					cells.set(t, x, y, z, m, 1 - occ, slot, liquid)
-				else
-					cells.set(t, x, y, z, Enum.Material.Air, 0, nil, 1 - occ)
+					return m, 1 - occ, w, true
 				end
+				return air, 0, 1 - occ, true
+			end
+			return m, o, w, true
+		end
+		local function rule(t, x, y, z, mat, occ)
+			local m, o, slot, w = cells.raw(x, y, z)
+			local nm, no, nw, kept = apply(m, o, w, mat, occ)
+			if nm ~= m or no ~= o or nw ~= w or not kept then
+				cells.set(t, x, y, z, nm, no, if kept then slot else nil, nw)
 			end
 		end
-		-- Applies a fill's rule to every cell its shape reaches, or to the cells that
-		-- hold terrain only, since a Fill primitive stands for its own shape.
-		local function ruleCells(t, shape, mat, all)
+		-- Applies a fill's rule to the cells an edit has written that its shape
+		-- reaches. The cells no edit has written show the fill as a Fill primitive.
+		local function ruleCells(t, shape, mat)
 			local lo, hi = cellBox(shape)
 			local edits = {}
-			local function visit(x, y, z)
+			cells.each(lo, hi, function(x, y, z)
 				local occ = share(shape, x, y, z)
 				if occ > 0 then
 					table.insert(edits, { x, y, z, occ })
 				end
-			end
-			if all then
-				for x = lo.X, hi.X do
-					for y = lo.Y, hi.Y do
-						for z = lo.Z, hi.Z do
-							visit(x, y, z)
-						end
-					end
-				end
-			else
-				cells.each(lo, hi, visit)
-			end
+			end, true)
 			for _, e in edits do
 				rule(t, e[1], e[2], e[3], mat, e[4])
 			end
 		end
-		-- Turns a Fill primitive into the 4-stud cells it covers, as Roblox stores fills,
-		-- so an edit can change part of it: each cell takes the share of its volume
-		-- inside the shape by the fill rule above. Roblox does not document how fills
-		-- rasterize; Studio's occupancies match the shares, rounded to 1/255.
-		local function voxelize(t, id)
-			local shape, mat = terrainShapes[id], terrainParts[id]
-			dropShape(id)
-			ruleCells(t, shape, mat, true)
-		end
-		-- Cuts the part of a Fill primitive inside a world box out of it, for an edit
-		-- that reaches it. A world-aligned block keeps the rest as up to six exact
-		-- blocks and returns the part inside, so only that part need become cells;
-		-- any other shape becomes cells whole and returns nothing.
-		local function cut(t, id, lo, hi)
-			local plo, phi = aligned(terrainShapes[id])
-			if not plo then
-				voxelize(t, id)
-				return
+		-- The Fill primitives a box or sphere test reaches, in the order they were
+		-- filled, so the cells they share fold the same way on every run.
+		local function before(a, b)
+			local sa, sb = terrainShapes[a], terrainShapes[b]
+			if sa.order ~= sb.order then
+				return sa.order < sb.order
 			end
+			return a < b
+		end
+		local function fillsNear(cf, size, kind)
+			local found = {}
+			for _, id in host.overlap(cf, size, kind) do
+				if terrainShapes[id] and terrainShapes[id].fill then
+					table.insert(found, id)
+				end
+			end
+			table.sort(found, before)
+			return found
+		end
+		local function empty(lo, hi)
+			return lo.X > hi.X or lo.Y > hi.Y or lo.Z > hi.Z
+		end
+		local function within(lo, hi, x, y, z)
+			return x >= lo.X and x <= hi.X and y >= lo.Y and y <= hi.Y and z >= lo.Z and z <= hi.Z
+		end
+		-- The Fill primitives that reach the inclusive cell box, in fill order, each
+		-- with the part of its cell box inside the box.
+		local function reaching(lo, hi)
+			local list = {}
+			if empty(lo, hi) then
+				return list
+			end
+			local a, b = lo * 4, (hi + Vector3.one) * 4
+			for _, id in fillsNear(CFrame.new((a + b) / 2), b - a, "Block") do
+				local shape = terrainShapes[id]
+				local clo, chi = cellBox(shape)
+				clo, chi = clo:Max(lo), chi:Min(hi)
+				if not empty(clo, chi) then
+					table.insert(list, { id = id, shape = shape, mat = terrainParts[id], lo = clo, hi = chi })
+				end
+			end
+			return list
+		end
+		-- Calls fn(x, y, z, solid, occupancy, water) for each cell in the inclusive box
+		-- that no edit has written and that Fill primitives reach, with what they
+		-- leave in it when each fills it in turn by the rule above, as Roblox stores
+		-- fills. Studio's occupancies match the shares, rounded to 1/255.
+		local function overlay(lo, hi, fn, list)
+			list = list or reaching(lo, hi)
+			for i, p in list do
+				for x = p.lo.X, p.hi.X do
+					for y = p.lo.Y, p.hi.Y do
+						for z = p.lo.Z, p.hi.Z do
+							local occ = share(p.shape, x, y, z)
+							if occ <= 0 or select(5, cells.raw(x, y, z)) then
+								continue
+							end
+							local first = true
+							for j = 1, i - 1 do
+								local q = list[j]
+								if within(q.lo, q.hi, x, y, z) and share(q.shape, x, y, z) > 0 then
+									first = false
+									break
+								end
+							end
+							if first then
+								local m, o, w = apply(air, 0, 0, p.mat, occ)
+								for j = i + 1, #list do
+									local q = list[j]
+									if within(q.lo, q.hi, x, y, z) then
+										local s = share(q.shape, x, y, z)
+										if s > 0 then
+											m, o, w = apply(m, o, w, q.mat, s)
+										end
+									end
+								end
+								fn(x, y, z, m, o, w)
+							end
+						end
+					end
+				end
+			end
+		end
+		host.terrainOverlay = overlay
+		-- Cuts the part of a world-aligned block primitive inside a world box out of it,
+		-- keeping the rest as up to six exact blocks.
+		local function cutOut(id, lo, hi)
+			local shape = terrainShapes[id]
+			local plo, phi = aligned(shape)
 			lo, hi = lo:Max(plo), hi:Min(phi)
 			if lo.X >= hi.X or lo.Y >= hi.Y or lo.Z >= hi.Z then
 				return
 			end
-			local mat = terrainParts[id]
+			local t, mat = parts[id], terrainParts[id]
 			dropShape(id)
 			local function keep(a, b)
 				if a.X < b.X and a.Y < b.Y and a.Z < b.Z then
-					host.addTerrainShape(t, CFrame.new((a + b) / 2), b - a, "Block", mat, true)
+					host.addTerrainShape(t, CFrame.new((a + b) / 2), b - a, "Block", mat, true, shape.order)
 				end
 			end
 			keep(plo, Vector3.new(lo.X, phi.Y, phi.Z))
@@ -713,64 +784,252 @@ return function(host, env, world, heartbeat, signal)
 			keep(Vector3.new(lo.X, hi.Y, plo.Z), Vector3.new(hi.X, phi.Y, phi.Z))
 			keep(Vector3.new(lo.X, lo.Y, plo.Z), Vector3.new(hi.X, hi.Y, lo.Z))
 			keep(Vector3.new(lo.X, lo.Y, hi.Z), Vector3.new(hi.X, hi.Y, phi.Z))
-			return { cf = CFrame.new((lo + hi) / 2), size = hi - lo, kind = "Block" }, mat
 		end
-		-- The Fill primitives a box or sphere test reaches, in creation order, so cells
-		-- they share are written the same way on every run.
-		local function fillsNear(cf, size, kind)
-			local found = {}
-			for _, id in host.overlap(cf, size, kind) do
-				if terrainShapes[id] and terrainShapes[id].fill then
-					table.insert(found, id)
+		-- Turns the part of some Fill primitives inside an inclusive cell box into the
+		-- cells Roblox would store, so an edit can change them: a world-aligned block
+		-- keeps the rest as exact blocks, and any other shape becomes cells whole.
+		-- Each new cell takes what every primitive reaching it leaves there, so the
+		-- primitives that stay are folded in as well. Cells inside the skip box, which
+		-- the caller overwrites whole, are left out.
+		local function materialize(t, selected, lo, hi, skipLo, skipHi)
+			local writes, seen = {}, {}
+			for _, id in selected do
+				local shape = terrainShapes[id]
+				local blo, bhi = cellBox(shape)
+				if aligned(shape) then
+					blo, bhi = blo:Max(lo), bhi:Min(hi)
+				end
+				overlay(blo, bhi, function(x, y, z, m, o, w)
+					local key = ((x + 32768) * 65536 + y + 32768) * 65536 + z + 32768
+					if seen[key] or (skipLo and within(skipLo, skipHi, x, y, z)) then
+						return
+					end
+					seen[key] = true
+					table.insert(writes, { x, y, z, m, o, w })
+				end)
+			end
+			for _, id in selected do
+				if aligned(terrainShapes[id]) then
+					cutOut(id, lo * 4, (hi + Vector3.one) * 4)
+				else
+					dropShape(id)
 				end
 			end
-			table.sort(found)
-			return found
+			for _, c in writes do
+				cells.set(t, c[1], c[2], c[3], c[4], c[5], nil, c[6])
+			end
+		end
+		-- The cells a world-aligned block fills whole, or nil for any other shape.
+		local function inner(shape)
+			local a, b = aligned(shape)
+			if a then
+				return (a / 4):Ceil(), (b / 4):Floor() - Vector3.one
+			end
+			return nil
 		end
 		-- Makes way for a fill: Fill primitives wholly inside it go, and those that
-		-- cross its edge lose the part inside it, which a world-aligned block fill
-		-- covers exactly, or else becomes cells for the fill's rule. Water never takes
-		-- a solid's place, so a Water fill leaves solids alone, and a solid fill leaves
-		-- water primitives and solids of its own material whole, since water yields to
-		-- solids where they overlap and the same material looks the same.
+		-- cross its edge turn into cells in its cell box, all but the cells a
+		-- world-aligned block fill covers whole, whose part of them simply goes.
+		-- Water never takes a solid's place, so a Water fill leaves solids alone, and a
+		-- solid fill leaves water primitives and solids of its own material whole,
+		-- since water yields to solids where they overlap and the same material looks
+		-- the same. A primitive inside the fill that shares cells with one it leaves
+		-- turns into cells as well, since what it left in them decides the fill rule.
 		local function makeWay(t, shape, mat)
-			local exact = aligned(shape)
-			local lo, hi = bounds(shape)
-			if not exact then
-				lo, hi = (lo / 4):Floor() * 4, (hi / 4):Ceil() * 4
-			end
+			local lo, hi = cellBox(shape)
+			local ilo, ihi = inner(shape)
+			local crossing, inside, kept = {}, {}, {}
 			for _, id in fillsNear(shape.cf, shape.size, shape.kind) do
 				local own = terrainParts[id]
-				if mat == Enum.Material.Water and own ~= Enum.Material.Water then
-					continue
+				if mat == water and own ~= water then
+					table.insert(kept, id)
 				elseif
 					wholly(terrainShapes[id], function(p)
 						return inShape(shape, p)
 					end)
 				then
-					dropShape(id)
-				elseif mat == Enum.Material.Air or (own ~= mat and own ~= Enum.Material.Water) then
-					local piece, pieceMat = cut(t, id, lo, hi)
-					if piece and not exact then
-						ruleCells(t, piece, pieceMat, true)
-					end
+					table.insert(inside, id)
+				elseif mat == air or (own ~= mat and own ~= water) then
+					table.insert(crossing, id)
+				else
+					table.insert(kept, id)
 				end
+			end
+			local gone = {}
+			for _, id in inside do
+				local alo, ahi = cellBox(terrainShapes[id])
+				local shared = false
+				for _, k in kept do
+					local blo, bhi = cellBox(terrainShapes[k])
+					shared = shared or not empty(alo:Max(blo), ahi:Min(bhi))
+				end
+				table.insert(if shared then crossing else gone, id)
+			end
+			for _, id in crossing do
+				materialize(t, { id }, lo, hi, ilo, ihi)
+			end
+			for _, id in gone do
+				dropShape(id)
 			end
 		end
 		-- A solid or Water fill overwrites the terrain inside it, as Roblox documents:
 		-- Fill primitives make way, and the cells it reaches follow the fill rule.
 		function host.overwriteTerrain(t, shape, mat)
 			makeWay(t, shape, mat)
-			ruleCells(t, shape, mat, false)
+			ruleCells(t, shape, mat)
 		end
 		-- An Air fill empties the terrain inside it the same way.
 		function host.eraseTerrain(t, shape)
-			makeWay(t, shape, Enum.Material.Air)
-			ruleCells(t, shape, Enum.Material.Air, false)
+			makeWay(t, shape, air)
+			ruleCells(t, shape, air)
+		end
+		-- Adds a solid or Water fill as a Fill primitive. A world-aligned block whose
+		-- edge cells hold written cells, where the fill rule may have kept what was
+		-- there, turns those edge cells into cells and keeps only the cells it fills
+		-- whole as a shape, so its shape never stands where the cells say otherwise.
+		function host.addFill(t, cf, size, kind, mat)
+			local id = host.addTerrainShape(t, cf, size, kind, mat, true)
+			local shape = terrainShapes[id]
+			local ilo, ihi = inner(shape)
+			local lo, hi = cellBox(shape)
+			if not ilo or (ilo == lo and ihi == hi) then
+				return id
+			end
+			local edge = false
+			cells.each(lo, hi, function(x, y, z)
+				edge = edge or not within(ilo, ihi, x, y, z)
+			end, true)
+			if not edge then
+				return id
+			end
+			materialize(t, { id }, lo, hi, ilo, ihi)
+			if not empty(ilo, ihi) then
+				local a, b = ilo * 4, (ihi + Vector3.one) * 4
+				return host.addTerrainShape(t, CFrame.new((a + b) / 2), b - a, "Block", mat, true, shape.order)
+			end
+			return nil
+		end
+		-- Edits that write cells directly turn the Fill primitives in their cell box
+		-- into cells first, so they overwrite them. With whole, the edit writes every
+		-- cell of the box, so the primitives' part inside it simply goes.
+		function host.terrainToCells(t, lo, hi, whole)
+			local selected = {}
+			for _, p in reaching(lo, hi) do
+				table.insert(selected, p.id)
+			end
+			if #selected > 0 then
+				materialize(t, selected, lo, hi, if whole then lo else nil, if whole then hi else nil)
+			end
+		end
+		-- A cell as ReadVoxels shows it, with its slot and water, Fill primitives
+		-- included.
+		function host.terrainAt(x, y, z)
+			local m, o, slot, w, written = cells.raw(x, y, z)
+			if not written then
+				local c = Vector3.new(x, y, z)
+				overlay(c, c, function(_, _, _, a, b, d)
+					m, o, w = a, b, d
+				end)
+			end
+			if m ~= air and o > 0 then
+				return m, o, slot, w
+			elseif w > 0 then
+				return water, w, nil, w
+			end
+			return air, 0, nil, 0
+		end
+		-- Calls fn(x, y, z, material, occupancy, slot, water) for each non-empty cell in
+		-- the inclusive box, as ReadVoxels shows it, Fill primitives included.
+		function host.terrainEach(lo, hi, fn)
+			cells.each(lo, hi, fn)
+			overlay(lo, hi, function(x, y, z, m, o, w)
+				if m ~= air and o > 0 then
+					fn(x, y, z, m, o, nil, w)
+				else
+					fn(x, y, z, water, w, nil, w)
+				end
+			end)
+		end
+		-- The number of non-empty cells: written ones, and those Fill primitives reach
+		-- that no edit has written, each counted by the first primitive to reach it. A
+		-- world-aligned block counts its cell box less the cells it shares with
+		-- written ones and older primitives, so a large baseplate counts without
+		-- visiting its cells.
+		function host.terrainCount()
+			local n = 0
+			local huge = Vector3.one * math.huge
+			cells.each(-huge, huge, function()
+				n += 1
+			end)
+			local all = {}
+			for id, shape in terrainShapes do
+				if shape.fill then
+					table.insert(all, id)
+				end
+			end
+			table.sort(all, before)
+			for _, id in all do
+				local shape = terrainShapes[id]
+				local lo, hi = cellBox(shape)
+				local older = {}
+				for _, p in reaching(lo, hi) do
+					if p.id == id then
+						break
+					end
+					table.insert(older, p)
+				end
+				if aligned(shape) then
+					if shape.size.X > 0 and shape.size.Y > 0 and shape.size.Z > 0 then
+						local d = hi - lo + Vector3.one
+						local shared, gone = {}, 0
+						local function take(x, y, z)
+							local key = ((x + 32768) * 65536 + y + 32768) * 65536 + z + 32768
+							if not shared[key] then
+								shared[key] = true
+								gone += 1
+							end
+						end
+						cells.each(lo, hi, take, true)
+						for _, q in older do
+							for x = q.lo.X, q.hi.X do
+								for y = q.lo.Y, q.hi.Y do
+									for z = q.lo.Z, q.hi.Z do
+										if share(q.shape, x, y, z) > 0 then
+											take(x, y, z)
+										end
+									end
+								end
+							end
+						end
+						n += d.X * d.Y * d.Z - gone
+					end
+					continue
+				end
+				for x = lo.X, hi.X do
+					for y = lo.Y, hi.Y do
+						for z = lo.Z, hi.Z do
+							if share(shape, x, y, z) <= 0 or select(5, cells.raw(x, y, z)) then
+								continue
+							end
+							local first = true
+							for _, q in older do
+								if within(q.lo, q.hi, x, y, z) and share(q.shape, x, y, z) > 0 then
+									first = false
+									break
+								end
+							end
+							if first then
+								n += 1
+							end
+						end
+					end
+				end
+			end
+			return n
 		end
 		-- ReplaceMaterial changes Fill primitives of the material that lie wholly inside
-		-- the region; one that crosses its edge loses the part inside, which becomes
-		-- cells, so it changes with the region's cells.
+		-- the region; one that crosses its edge turns into cells inside it, so it
+		-- changes with the region's cells.
 		function host.replaceTerrainPrimitives(t, lo, hi, from, to)
 			local center, size = (lo + hi) / 2, hi - lo
 			for _, id in fillsNear(CFrame.new(center), size, "Block") do
@@ -781,22 +1040,19 @@ return function(host, env, world, heartbeat, signal)
 				if not wholly(shape, function(p)
 					return p.X >= lo.X and p.Y >= lo.Y and p.Z >= lo.Z and p.X <= hi.X and p.Y <= hi.Y and p.Z <= hi.Z
 				end) then
-					local piece, mat = cut(t, id, lo, hi)
-					if piece then
-						ruleCells(t, piece, mat, true)
-					end
-				elseif to == Enum.Material.Air then
+					materialize(t, { id }, lo / 4, hi / 4 - Vector3.one)
+				elseif to == air then
 					dropShape(id)
 				else
 					terrainParts[id] = to
-					host.upsert(id, shape.cf, shape.size, shape.kind, to ~= Enum.Material.Water)
+					host.upsert(id, shape.cf, shape.size, shape.kind, to ~= water)
 				end
 			end
 		end
 		-- A crater empties the terrain within the blast radius, water aside: the 4-stud
 		-- cells whose centers it reaches, and Fill primitives that lie wholly inside it.
-		-- A primitive crossing its edge loses the part near the crater to cells first,
-		-- so the crater cuts into it.
+		-- A primitive crossing its edge turns into cells near the crater first, so the
+		-- crater cuts into it.
 		function host.crater(ws, at, radius)
 			local t = ws:FindFirstChildOfClass("Terrain")
 			if not t or radius <= 0 then
@@ -819,10 +1075,7 @@ return function(host, env, world, heartbeat, signal)
 				if inside then
 					dropShape(id)
 				else
-					local piece, mat = cut(t, id, ((at - reach) / 4):Floor() * 4, ((at + reach) / 4):Ceil() * 4)
-					if piece then
-						ruleCells(t, piece, mat, true)
-					end
+					materialize(t, { id }, ((at - reach) / 4):Floor(), ((at + reach) / 4):Ceil() - Vector3.one)
 				end
 			end
 			local lo, hi = ((at - reach) / 4):Floor(), ((at + reach) / 4):Floor()
@@ -874,7 +1127,7 @@ return function(host, env, world, heartbeat, signal)
 					for _, dy in steps.Y do
 						for _, dz in steps.Z do
 							local cell = base + Vector3.new(dx, dy, dz)
-							local mat, fill = cells.at(cell.X, cell.Y, cell.Z)
+							local mat, fill = host.terrainAt(cell.X, cell.Y, cell.Z)
 							if (mat ~= Enum.Material.Air and fill > 0) == solid then
 								return cell
 							end
@@ -886,13 +1139,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		method("Terrain", "WorldToCellPreferEmpty", prefer(false))
 		method("Terrain", "WorldToCellPreferSolid", prefer(true))
-		local HUGE = Vector3.one * math.huge
+		-- Fill primitives count as the cells Roblox would store for them.
 		method("Terrain", "CountCells", function()
-			local n = 0
-			cells.each(-HUGE, HUGE, function()
-				n += 1
-			end)
-			return n
+			return host.terrainCount()
 		end)
 		-- A TerrainRegion keeps the non-empty cells of the inclusive cell box it copied,
 		-- relative to its lower corner. It belongs to the side that made it.
@@ -908,7 +1157,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local lo, hi = box(region)
 			local copied = { size = (hi - lo + Vector3.one):Max(Vector3.zero), cells = {} }
-			cells.each(lo, hi, function(x, y, z, mat, fill, slot, water)
+			host.terrainEach(lo, hi, function(x, y, z, mat, fill, slot, water)
 				table.insert(copied.cells, { Vector3.new(x, y, z) - lo, mat, fill, slot, water })
 			end)
 			local tr = Instance.new("TerrainRegion")
@@ -928,6 +1177,10 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local copied = regions[tr] or { size = Vector3.zero, cells = {} }
 			local at = Vector3.new(corner.X, corner.Y, corner.Z)
+			-- Fill primitives the paste reaches become cells, which it overwrites.
+			if copied.size.Magnitude > 0 then
+				host.terrainToCells(t, at, at + copied.size - Vector3.one, pasteEmpty)
+			end
 			if pasteEmpty and copied.size.Magnitude > 0 then
 				local clear = {}
 				cells.each(at, at + copied.size - Vector3.one, function(x, y, z)
