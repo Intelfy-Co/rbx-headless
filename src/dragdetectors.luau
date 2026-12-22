@@ -327,7 +327,7 @@ return function(host, env, heartbeat, signal)
 				scale = d.TrackballRadialPullFactor
 			end
 			local turn = between(hit - center, target - center)
-			local axisW, angle = turn:ToAxisAngle()
+			local axisW, angle = host.axisAngle(turn)
 			turn = CFrame.fromAxisAngle(frame:VectorToObjectSpace(axisW), angle * scale)
 			return CFrame.new(start.Position) * turn * start.Rotation
 		end
@@ -413,7 +413,7 @@ return function(host, env, heartbeat, signal)
 			end
 			root.AssemblyLinearVelocity = now + change
 			if d.MaxTorque > 0 then
-				local axis, angle = (drag.goal.Rotation * pivot.Rotation:Inverse()):ToAxisAngle()
+				local axis, angle = host.axisAngle(drag.goal.Rotation * pivot.Rotation:Inverse())
 				root.AssemblyAngularVelocity = axis * angle * r
 			end
 		end

@@ -105,6 +105,41 @@ return function(host, env)
 	guard(CFrame.identity, "CFrame", false, function(v)
 		return list(v:GetComponents())
 	end)
+	-- The angle comes from the trace, in 32 bits, and lies between 0 and a half turn.
+	-- Too small a turn reads as none, about X.
+	local function f32(n)
+		return Vector3.new(n, 0, 0).X
+	end
+	local function axisAngle(...)
+		local cf = ...
+		if typeof(cf) ~= "CFrame" then
+			error("Argument 1 missing or nil", 0)
+		end
+		local _, _, _, a, b, c, d, e, f, g, h, i = cf:GetComponents()
+		local cos = f32(f32(f32(f32(a + e) + i) - 1) * 0.5)
+		local angle = f32(math.acos(math.clamp(cos, -1, 1)))
+		local axis = Vector3.new(h - f, c - g, d - b)
+		if angle == 0 then
+			return Vector3.xAxis, 0
+		elseif math.pi - angle < 1e-3 then
+			-- Near a half turn the axis shows in the diagonal instead.
+			local x, y, z = (a + 1) / 2, (e + 1) / 2, (i + 1) / 2
+			local near = if x >= y and x >= z
+				then Vector3.new(x, (b + d) / 4, (c + g) / 4)
+				elseif y >= z then Vector3.new((b + d) / 4, y, (f + h) / 4)
+				else Vector3.new((c + g) / 4, (f + h) / 4, z)
+			axis = if near:Dot(axis) < -1e-6 then -near else near
+		end
+		return if axis.Magnitude > 0 then axis.Unit else Vector3.xAxis, angle
+	end
+	host.wrapIndex(CFrame.identity, function(index)
+		return function(cf, k)
+			if k == "ToAxisAngle" then
+				return axisAngle
+			end
+			return index(cf, k)
+		end
+	end)
 	guard(UDim.new(), "UDim", true, function(v)
 		return list(v.Scale, v.Offset)
 	end)

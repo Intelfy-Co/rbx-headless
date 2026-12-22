@@ -14,6 +14,8 @@ return function(host, env, world, heartbeat, signal)
 	end
 	local mt = host.instanceMeta
 	local get, set = mt.__index, mt.__newindex
+	-- The library's own axis and angle. Scripts get Roblox's, which loses small turns.
+	host.axisAngle = CFrame.identity.ToAxisAngle
 	do
 		local store, exact = set, host.exactProperty
 		set = function(o, k, v)
@@ -6073,7 +6075,7 @@ return function(host, env, world, heartbeat, signal)
 				local angle = math.atan2(turn.Magnitude, x:Dot(want))
 				w = if turn.Magnitude > 1e-9 then turn.Unit * angle else zero
 			else
-				local axis, angle = (goal.Rotation * now:Inverse()):ToAxisAngle()
+				local axis, angle = host.axisAngle(goal.Rotation * now:Inverse())
 				w = axis * angle
 			end
 			w *= r
@@ -9526,7 +9528,7 @@ return function(host, env, world, heartbeat, signal)
 			return spring(current, target, velocity, smoothTime, maxSpeed, dt)
 		end
 		local position, linear = spring(current.Position, target.Position, velocity.Position, smoothTime, maxSpeed, dt)
-		local axis, angle = (target.Rotation * current.Rotation:Inverse()):ToAxisAngle()
+		local axis, angle = host.axisAngle(target.Rotation * current.Rotation:Inverse())
 		angle %= 2 * math.pi
 		if angle > math.pi then
 			axis, angle = -axis, 2 * math.pi - angle

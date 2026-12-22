@@ -85,7 +85,7 @@ return function(host, env)
 			return zero
 		end
 		local goal = CFrame.fromMatrix(zero, side.Unit, up)
-		local axis, angle = (goal * cf.Rotation:Inverse()):ToAxisAngle()
+		local axis, angle = host.axisAngle(goal * cf.Rotation:Inverse())
 		if angle ~= angle or angle < 1e-6 then
 			return zero
 		end

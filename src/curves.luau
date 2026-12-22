@@ -45,7 +45,7 @@ return function(host, env)
 				return env.RotationCurveKey.new(0, CFrame.new(0, 0, 0, x, y, z, w), MODES[mode % 4]), after
 			end,
 			write = function(k)
-				local axis, angle = k.Value:ToAxisAngle()
+				local axis, angle = host.axisAngle(k.Value)
 				local v = axis * math.sin(angle / 2)
 				return string.pack("<Bffffff", 12 + BYTES[k.Interpolation], v.X, v.Y, v.Z, math.cos(angle / 2), 0, 0)
 			end,
