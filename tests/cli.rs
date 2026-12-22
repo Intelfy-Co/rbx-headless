@@ -19564,3 +19564,59 @@ fn custom_events_and_flag_stands_work_in_old_places() {
         0,
     );
 }
+
+#[test]
+fn haptic_effects_play_on_devices_that_vibrate() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local player = headless.join(11)
+        local source = [[
+            local K, M = FloatCurveKey.new, Enum.KeyInterpolationMode
+            local effect = Instance.new("HapticEffect")
+            local ended = 0
+            effect.Ended:Connect(function() ended += 1 end)
+            effect.Parent = workspace
+            local ok, err = pcall(effect.GetWaveformKeys, effect)
+            assert(not ok and string.find(err, "HapticEffect.Type is not Custom", 1, true), err)
+            ok, err = pcall(effect.SetWaveformKeys, effect, {})
+            assert(not ok and string.find(err, "Cannot modify non-custom haptic effect!", 1, true), err)
+            effect.Type = Enum.HapticEffectType.Custom
+            assert(#effect:GetWaveformKeys() == 0 and not pcall(effect.SetWaveformKeys, effect, { 1 }))
+            effect:SetWaveformKeys({ K(500, 1, M.Linear), K(0, 0.5, M.Cubic), K(0, 0.9, M.Linear) })
+            local keys = effect:Clone():GetWaveformKeys()
+            assert(#keys == 2 and keys[1].Time == 0 and keys[1].Value == 0.5 and keys[1].Interpolation == M.Cubic and keys[2].Time == 500)
+            effect:Play()
+            task.wait(0.4)
+            local early = ended
+            task.wait(0.2)
+            local custom = ended
+            -- Stopping or looping an effect keeps Ended from firing.
+            effect:Play()
+            task.wait(0.1)
+            effect:Stop()
+            effect.Looped = true
+            effect:Play()
+            task.wait(1.7)
+            local looped = ended
+            effect:Stop()
+            effect.Looped, effect.Type = false, Enum.HapticEffectType.UIClick
+            effect:Play()
+            task.wait(0.2)
+            effect.Type = Enum.HapticEffectType.Custom
+            return `{early} {custom} {looped} {ended} {#effect:GetWaveformKeys()}`
+        ]]
+        -- No device: nothing plays, as in Studio.
+        assert(headless.client(player, source) == "0 0 0 0 0" and #headless.hapticEffects == 0)
+        headless.haptics = { [11] = { Touch = { "Large" } } }
+        headless.hapticLengths = { UIClick = 0.1 }
+        local got = headless.client(player, source)
+        assert(got == "0 1 1 2 0", got)
+        assert(#headless.hapticEffects == 4 and headless.hapticEffects[1].player == player and headless.hapticEffects[4].type == Enum.HapticEffectType.UIClick)
+    "#,
+        ],
+        0,
+    );
+}

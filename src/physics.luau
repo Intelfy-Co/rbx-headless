@@ -1887,6 +1887,7 @@ return function(host, env, world, heartbeat, signal)
 				"fluids",
 				"gamepadcursor",
 				"globals",
+				"haptics",
 				"images",
 				"inputactions",
 				"joints",
