@@ -15,6 +15,7 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     // Each tracked member's thread safety and simulation access, from
     // tests/parity/refresh.py.
     host.set("memberRules", include_str!("members.json"))?;
+    host.set("reportList", include_str!("reports.txt"))?;
     host.set(
         "physics",
         lua.load(include_str!("physics.luau"))

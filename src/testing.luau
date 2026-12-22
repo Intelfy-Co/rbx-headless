@@ -51,6 +51,7 @@ return function(host, env, phases)
 			end,
 		}
 	end
+	local throttled = setmetatable({}, { __mode = "k" })
 	derive("TestService", {
 		Enabled = {
 			function()
@@ -58,7 +59,11 @@ return function(host, env, phases)
 			end,
 		},
 		Is30FpsThrottleEnabled = {
-			function()
+			function(o)
+				return throttled[o] ~= false
+			end,
+			function(o, v)
+				throttled[o] = v
 				return true
 			end,
 		},

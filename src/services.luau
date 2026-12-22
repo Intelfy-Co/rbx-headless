@@ -2395,7 +2395,7 @@ return function(host, env, heartbeat, signal)
 		local pending, before = {}, {}
 		local function loaded(obj)
 			local image = obj.Image
-			return image ~= "" and not (headless.missingImages or {})[image] and pending[obj] == nil
+			return string.find(image, "://", 1, true) ~= nil and not (headless.missingImages or {})[image] and pending[obj] == nil
 		end
 		local afterImage = host.afterWrite.Image
 		host.afterWrite.Image = function(obj, image, ...)
@@ -3756,20 +3756,6 @@ return function(host, env, heartbeat, signal)
 		if k == "HasRobloxSubscription" and o.ClassName == "Player" then
 			error("Unable to assign property HasRobloxSubscription. Property is read only", 0)
 		end
-		-- IgnoreGuiInset is whether ScreenInsets leaves the core UI safe area. Setting it
-		-- false restores that area; true leaves it for the device safe area.
-		if k == "IgnoreGuiInset" and o.ClassName == "ScreenGui" then
-			if type(v) ~= "boolean" then
-				error(`Unable to assign property IgnoreGuiInset. bool expected, got {typeof(v)}`, 0)
-			end
-			local A = Enum.ScreenInsets
-			if not v then
-				o.ScreenInsets = A.CoreUISafeInsets
-			elseif o.ScreenInsets == A.CoreUISafeInsets then
-				o.ScreenInsets = A.DeviceSafeInsets
-			end
-			return true
-		end
 		if k == "AssemblyAngularVelocity" and o:IsA("BasePart") then
 			assert(typeof(v) == "Vector3", "Expected angular velocity")
 			overrides[o] = overrides[o] or {}
@@ -3802,9 +3788,6 @@ return function(host, env, heartbeat, signal)
 		end
 		if k == "PredictionMode" then
 			return host.predictionMode(obj)
-		end
-		if k == "IgnoreGuiInset" and obj.ClassName == "ScreenGui" then
-			return obj.ScreenInsets ~= Enum.ScreenInsets.CoreUISafeInsets
 		end
 		if k == "TopbarInset" and obj.ClassName == "GuiService" then
 			return host.screenAreas()[Enum.ScreenInsets.TopbarSafeInsets]
@@ -6216,6 +6199,13 @@ return function(host, env, heartbeat, signal)
 			},
 		})
 		local afterInteractable = host.afterWrite.Interactable
+		function host.beforeReport.Interactable(o)
+			local was = changing[o]
+			changing[o] = nil
+			if was ~= nil then
+				announce({ [o] = was })
+			end
+		end
 		host.afterWrite.Interactable = function(o, v, ...)
 			if afterInteractable then
 				afterInteractable(o, v, ...)
@@ -9512,8 +9502,12 @@ return function(host, env, heartbeat, signal)
 			local t = math.tan(math.rad(fov) / 2)
 			return math.deg(2 * math.atan((if key == "DiagonalFieldOfView" then t * t else t) * ratio(key, view)))
 		end
+		local function single(x)
+			return Vector3.new(x, 0, 0).X
+		end
 		local function vertical(key, wide, view)
-			local t = math.tan(math.rad(wide) / 2) / ratio(key, view)
+			local half = single(single(wide * single(math.pi / 180)) / 2)
+			local t = math.tan(half) / ratio(key, view)
 			return math.deg(2 * math.atan(if key == "DiagonalFieldOfView" then math.sqrt(t) else t))
 		end
 		local function angle(key)
@@ -9527,7 +9521,8 @@ return function(host, env, heartbeat, signal)
 						local fov = vertical(key, v, cam.ViewportSize)
 						-- An angle no view has leaves the camera without one.
 						if fov == fov then
-							cam.FieldOfView = fov
+							local other = if key == "MaxAxisFieldOfView" then "DiagonalFieldOfView" else "MaxAxisFieldOfView"
+							host.assign(cam, "FieldOfView", fov, { key, "FieldOfView", other })
 						else
 							host.rawSet(cam, "FieldOfView", fov)
 						end

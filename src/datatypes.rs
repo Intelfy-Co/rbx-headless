@@ -10,7 +10,29 @@ use mlua::{
     UserDataMethods, Value, ffi,
 };
 use rbx_types::Variant;
-use std::{ffi::CString, marker::PhantomData};
+use std::{
+    ffi::CString,
+    marker::PhantomData,
+    sync::{Arc, Mutex},
+};
+
+// An instance and everything below it, parents first and children in order.
+fn subtree(root: &Instance) -> Vec<Instance> {
+    let refs = root.with_dom(|dom| {
+        let mut refs = vec![root.dom_ref];
+        let mut at = 0;
+        while at < refs.len() {
+            if let Some(inst) = dom.get_by_ref(refs[at]) {
+                refs.extend_from_slice(inst.children());
+            }
+            at += 1;
+        }
+        refs
+    });
+    refs.into_iter()
+        .filter_map(|found| Instance::new_opt(root.dom_id, found))
+        .collect()
+}
 
 trait Kind: 'static {
     const NAME: &'static str;
@@ -276,15 +298,95 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     )?;
     // The instance a stored Ref property points at, or nil. lune-roblox answers
     // CurrentCamera only on a Workspace, so this reads other classes' own.
+    let trees = Arc::new(Mutex::new(Vec::<u64>::new()));
+    let far = {
+        let trees = trees.clone();
+        move |inst: Instance, name: &str| -> Option<Instance> {
+            let Some(Variant::Ref(target)) = inst.get_property(name) else {
+                return None;
+            };
+            Instance::new_opt(inst.dom_id, target).or_else(|| {
+                let trees = trees.lock().ok()?;
+                trees
+                    .iter()
+                    .filter(|id| **id != inst.dom_id)
+                    .find_map(|id| Instance::new_opt(*id, target))
+            })
+        }
+    };
+    // Remembers the trees of two instances, one of which now refers to the other, and
+    // finds what a Ref property points at in any of those trees.
+    host.set(
+        "noteTrees",
+        lua.create_function(move |_, (from, to): (AnyUserData, AnyUserData)| {
+            let (from, to) = (*from.borrow::<Instance>()?, *to.borrow::<Instance>()?);
+            if from.dom_id != to.dom_id
+                && let Ok(mut trees) = trees.lock()
+            {
+                for id in [from.dom_id, to.dom_id] {
+                    if !trees.contains(&id) {
+                        trees.push(id);
+                    }
+                }
+            }
+            Ok(())
+        })?,
+    )?;
+    // The library's copy of a tree forgets what it held in other trees; this restores it.
+    let find = far.clone();
+    host.set(
+        "mendRefs",
+        lua.create_function(move |_, (from, to): (AnyUserData, AnyUserData)| {
+            let (from, to) = (*from.borrow::<Instance>()?, *to.borrow::<Instance>()?);
+            let lost: Vec<_> = subtree(&from)
+                .into_iter()
+                .enumerate()
+                .flat_map(|(place, inst)| {
+                    let refs = inst.with_dom(|dom| {
+                        dom.get_by_ref(inst.dom_ref).map_or(Vec::new(), |held| {
+                            held.properties
+                                .iter()
+                                .filter_map(|(name, value)| match value {
+                                    Variant::Ref(target)
+                                        if target.is_some()
+                                            && dom.get_by_ref(*target).is_none() =>
+                                    {
+                                        Some((name.to_string(), *target))
+                                    }
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                    });
+                    refs.into_iter()
+                        .map(move |(name, target)| (place, inst, name, target))
+                })
+                .filter(|(_, inst, name, _)| find(*inst, name).is_some())
+                .collect();
+            if !lost.is_empty() {
+                let copies = subtree(&to);
+                for (place, _, name, target) in lost {
+                    if let Some(copy) = copies.get(place) {
+                        copy.set_property(&name, Variant::Ref(target));
+                    }
+                }
+            }
+            Ok(())
+        })?,
+    )?;
+    let find = far.clone();
+    host.set(
+        "farRef",
+        lua.create_function(move |lua, (value, name): (AnyUserData, String)| {
+            find(*value.borrow::<Instance>()?, &name)
+                .map_or(Ok(Value::Nil), |found| instance_to_lua(lua, found))
+        })?,
+    )?;
     host.set(
         "refValue",
-        lua.create_function(|lua, (value, name): (AnyUserData, String)| {
-            let inst = *value.borrow::<Instance>()?;
-            match inst.get_property(name) {
-                Some(Variant::Ref(target)) => Instance::new_opt(inst.dom_id, target)
-                    .map_or(Ok(Value::Nil), |found| instance_to_lua(lua, found)),
-                _ => Ok(Value::Nil),
-            }
+        lua.create_function(move |lua, (value, name): (AnyUserData, String)| {
+            far(*value.borrow::<Instance>()?, &name)
+                .map_or(Ok(Value::Nil), |found| instance_to_lua(lua, found))
         })?,
     )?;
     // A number or text a place saved in a property scripts cannot read, or nil.

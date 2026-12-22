@@ -159,7 +159,16 @@ return function(host)
 		AutoLocalize = typed("AutoLocalize", "boolean", true),
 		Enabled = typed("Enabled", "boolean", true),
 		Face = enum("Face", Enum.NormalId, Enum.NormalId.Front),
-		Localize = typed("Localize", "boolean", true),
+		Localize = {
+			function(o)
+				return o.AutoLocalize
+			end,
+			function(o, v)
+				expect("Localize", "boolean", v)
+				o.AutoLocalize = v
+				return true
+			end,
+		},
 		ResetOnSpawn = typed("ResetOnSpawn", "boolean", true),
 		SelectionGroup = typed("SelectionGroup", "boolean", false),
 		SelectionBehaviorUp = enum("SelectionBehaviorUp", Enum.SelectionBehavior, Enum.SelectionBehavior.Escape),
@@ -181,9 +190,6 @@ return function(host)
 			end,
 		},
 	})
-	after("FallbackImage", "AdGui", function(o)
-		host.propertyChanged(o, "FallbackImageContent")
-	end)
 	derive("TrussPart", { Style = enum("Style", Enum.Style, Enum.Style.AlternatingSupports) })
 	-- Roblox calls Genre broken: it reads All unless a script sets it.
 	derive("DataModel", { Genre = enum("Genre", Enum.Genre, Enum.Genre.All) })
@@ -238,9 +244,11 @@ return function(host)
 				return true
 			end,
 		}
-		after(color, "BodyColors", function(o)
-			host.propertyChanged(o, key)
-		end)
+		host.beforeReport[color] = function(o)
+			if o:IsA("BodyColors") then
+				host.propertyChanged(o, key)
+			end
+		end
 	end
 	derive("BodyColors", bodyEntries)
 
@@ -257,6 +265,75 @@ return function(host)
 		}
 	end
 	derive("Decal", { ColorMap = mirror("ColorMap", "Texture"), ColorMapContent = mirror("ColorMapContent", "TextureContent") })
+
+	-- Scaled text is wrapped: turning TextScaled on turns TextWrapped on, and turning
+	-- TextWrapped off turns TextScaled off.
+	for _, class in { "TextLabel", "TextButton", "TextBox" } do
+		after("TextScaled", class, function(o)
+			if o.TextScaled and not o.TextWrapped then
+				o.TextWrapped = true
+			end
+		end)
+		after("TextWrapped", class, function(o)
+			if o.TextScaled and not o.TextWrapped then
+				o.TextScaled = false
+			end
+		end)
+	end
+	-- A ScreenGui's IgnoreGuiInset is whether ScreenInsets leaves the core UI safe area.
+	-- Setting it false restores that area; true leaves it for the device safe area.
+	derive("ScreenGui", {
+		IgnoreGuiInset = {
+			function(o)
+				return o.ScreenInsets ~= Enum.ScreenInsets.CoreUISafeInsets
+			end,
+			function(o, v)
+				expect("IgnoreGuiInset", "boolean", v)
+				local A = Enum.ScreenInsets
+				if not v then
+					o.ScreenInsets = A.CoreUISafeInsets
+				elseif o.ScreenInsets == A.CoreUISafeInsets then
+					o.ScreenInsets = A.DeviceSafeInsets
+				end
+				return true
+			end,
+		},
+	})
+	host.beforeReport.ScreenInsets = function(o, v, prior)
+		local core = Enum.ScreenInsets.CoreUISafeInsets
+		if o:IsA("ScreenGui") and (v == core) ~= (prior == core) then
+			host.propertyChanged(o, "IgnoreGuiInset")
+		end
+	end
+	-- Clearing a part's own physical properties does not report the current ones, nor
+	-- does going back to a HopperBin's Script type report its texture.
+	host.beforeReport.CustomPhysicalProperties = function(o, v)
+		return if v == nil and o:IsA("BasePart") then { "CustomPhysicalProperties", "AssemblyMass", "AssemblyCenterOfMass" } else nil
+	end
+	host.beforeReport.BinType = function(o, v)
+		return if v == Enum.BinType.Script then { "BinType" } else nil
+	end
+	-- A VehicleSeat's Steer and Throttle are SteerFloat and ThrottleFloat to the
+	-- nearest whole number, halves away from zero, and writing one sets both.
+	for whole, exact in { Steer = "SteerFloat", Throttle = "ThrottleFloat" } do
+		derive("VehicleSeat", {
+			[whole] = {
+				function(o)
+					return math.round(o[exact]) + 0
+				end,
+				function(o, v)
+					expect(whole, "number", v)
+					local n = math.modf(v)
+					o[exact] = math.clamp(n, -1, 1) + 0
+					return true
+				end,
+			},
+		})
+		local names = { exact, whole }
+		host.beforeReport[exact] = function(o, _, prior)
+			return if o:IsA("VehicleSeat") and math.round(prior) ~= o[whole] then names else nil
+		end
+	end
 
 	-- Sparkles' hidden Color is SparkleColor over the tint (144, 25, 255), channel by
 	-- channel, as Studio reports it: white is the default SparkleColor. Writing it

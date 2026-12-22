@@ -126,8 +126,27 @@ return function(host, env, heartbeat)
 	-- PrimaryAxis levels the frame about it. A new SecondaryAxis leaves a Z axis along
 	-- the primary one, as Studio does, so solvers read only X and Y. An axis without a
 	-- direction changes nothing.
-	-- LookAtPosition is kept for AlignType PrimaryAxisLookAt, which is not simulated.
-	local lookAt = {}
+	-- LookAtPosition is the frame's position, for AlignType PrimaryAxisLookAt, which is
+	-- not simulated. PrimaryAxisOnly takes AlignType from AllAxes to Parallel. PrimaryAxis
+	-- reports on going between the two types of whole parallel axes and the others.
+	local WHOLE = { [Enum.AlignType.Parallel] = true, [Enum.AlignType.Perpendicular] = true }
+	host.beforeReport.AlignType = function(c, v, prior)
+		if c:IsA("AlignOrientation") and WHOLE[c.AlignType] ~= WHOLE[prior] then
+			host.propertyChanged(c, "PrimaryAxis")
+		end
+	end
+	host.beforeReport.PrimaryAxisOnly = function(c, v)
+		if v and c.AlignType == Enum.AlignType.AllAxes then
+			c.AlignType = Enum.AlignType.Parallel
+		end
+	end
+	local alignOnly = host.afterWrite.PrimaryAxisOnly
+	host.afterWrite.PrimaryAxisOnly = function(c, v, ...)
+		if alignOnly then
+			alignOnly(c, v, ...)
+		end
+		host.beforeReport.PrimaryAxisOnly(c, v)
+	end
 	derive("AlignOrientation", {
 		PrimaryAxis = {
 			function(c)
@@ -140,7 +159,7 @@ return function(host, env, heartbeat)
 				end
 				local z = x:Cross(Vector3.yAxis)
 				z = if z.Magnitude > 0 then z.Unit else Vector3.zAxis
-				c.CFrame = CFrame.fromMatrix(c.CFrame.Position, x, z:Cross(x), z)
+				host.assign(c, "CFrame", CFrame.fromMatrix(c.CFrame.Position, x, z:Cross(x), z), { "PrimaryAxis", "SecondaryAxis", "CFrame" })
 				return true
 			end,
 		},
@@ -154,17 +173,17 @@ return function(host, env, heartbeat)
 				vector("SecondaryAxis", v)
 				local y = (v - v:Dot(x) * x).Unit
 				if (y - y) == Vector3.zero then
-					c.CFrame = host.math.frame(cf.Position, x, y, x * y:Dot(z))
+					host.assign(c, "CFrame", host.math.frame(cf.Position, x, y, x * y:Dot(z)), { "SecondaryAxis", "CFrame" })
 				end
 				return true
 			end,
 		},
 		LookAtPosition = {
 			function(c)
-				return lookAt[c] or Vector3.zero
+				return c.CFrame.Position
 			end,
 			function(c, v)
-				lookAt[c] = vector("LookAtPosition", v)
+				host.assign(c, "CFrame", CFrame.new(vector("LookAtPosition", v)) * c.CFrame.Rotation, { "LookAtPosition", "CFrame" })
 				return true
 			end,
 		},

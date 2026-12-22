@@ -825,6 +825,7 @@ return function(host, env, heartbeat)
 	renamed("Sound", "MaxDistance", "RollOffMaxDistance")
 	renamed("Sound", "MinDistance", "RollOffMinDistance")
 	renamed("Sound", "EmitterSize", "RollOffMinDistance")
+	renamed("TorsionSpringConstraint", "LimitEnabled", "LimitsEnabled")
 	-- FontSize is the TextSize in steps, rounded up to the next one.
 	local SIZES = { 8, 9, 10, 11, 12, 14, 18, 24, 28, 32, 36, 48, 60, 96 }
 	for _, class in { "TextLabel", "TextButton", "TextBox" } do
@@ -860,10 +861,10 @@ return function(host, env, heartbeat)
 	alias("GuiObject", "Transparency", function(o)
 		return o.BackgroundTransparency
 	end, function(o, v)
-		o.BackgroundTransparency = v
 		if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
 			o.TextTransparency = v
 		end
+		o.BackgroundTransparency = v
 	end)
 	for class, names in {
 		GuiBase3d = { Color = "Color3" },
