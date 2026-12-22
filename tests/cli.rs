@@ -12206,6 +12206,142 @@ fn click_detectors_fire_from_mouse_and_touch_input() {
         0,
     );
 }
+// Sizes, places, event order and drags as Studio gave them on 2026-12-22.
+#[test]
+fn handles_fire_mouse_events_and_drags_from_the_pointer() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local MB1 = Enum.UserInputType.MouseButton1
+        local p = game.Players:GetPlayers()[1]
+        local gui = Instance.new("PlayerGui")
+        gui.Parent = p
+        local t = Instance.new("Part")
+        t.Name, t.Anchored, t.Size, t.Position, t.Parent = "Target", true, V(4, 2, 6), V(0, 100, 0), workspace
+        task.wait()
+        headless.client(p, [[
+            local V = Vector3.new
+            local cam = workspace.CurrentCamera
+            cam.CameraType, cam.FieldOfView = Enum.CameraType.Scriptable, 70
+            cam.CFrame = CFrame.lookAt(V(0, 100, 30), V(0, 100, 0))
+            _G.log = {}
+            for _, class in { "Handles", "ArcHandles" } do
+                local h = Instance.new(class)
+                for _, event in { "MouseEnter", "MouseLeave", "MouseButton1Down", "MouseButton1Up", "MouseDrag" } do
+                    h[event]:Connect(function(which, a, b)
+                        if event == "MouseDrag" then
+                            _G.drag = { a, b }
+                        end
+                        table.insert(_G.log, `{string.gsub(string.gsub(event, "Button1", ""), "Mouse", "")} {which.Name}`)
+                    end)
+                end
+                h.Parent = game.Players.LocalPlayer.PlayerGui
+                _G[class] = h
+            end
+            _G.Handles.Adornee = workspace.Target
+        ]])
+        -- Moves the mouse onto a world point and returns the events it fired.
+        local function screen(at)
+            return headless.client(p, [[
+                local s = workspace.CurrentCamera:WorldToScreenPoint(...)
+                return Vector2.new(s.X, s.Y)
+            ]], at)
+        end
+        local function take()
+            return (headless.client(p, [[
+                local out = table.concat(_G.log, ",")
+                table.clear(_G.log)
+                return out
+            ]]))
+        end
+        local function at(point)
+            headless.moveMouse(p, screen(point))
+            task.wait()
+            return take()
+        end
+        local function button(down)
+            headless.key(p, MB1, down)
+            task.wait()
+            return take()
+        end
+        local function drag(i, want)
+            local got = headless.client(p, "return _G.drag[...]", i)
+            assert(math.abs(got - want) < 2e-3, `{got}, not {want}`)
+        end
+        local function eq(got, want)
+            assert(got == want, `{got}, not {want}`)
+        end
+        -- Resize handles are half-stud balls 2 studs off the faces.
+        eq(at(V(0, 106, 0)), "")
+        eq(at(V(4, 100, 0)), "Enter Right")
+        eq(at(V(4.45, 100, 0)), "Enter Right")
+        eq(at(V(4.6, 100, 0)), "Leave Right")
+        eq(at(V(0, 103, 0)), "Enter Top")
+        eq(at(V(-4, 100, 0)), "Leave Top,Enter Left")
+        eq(at(V(0, 100, 0)), "Leave Left,Enter Back")
+        -- A drag runs along the axis at the depth of the point grabbed on the ball.
+        eq(at(V(4, 100, 0)), "Leave Back,Enter Right")
+        eq(button(true), "Down Right")
+        eq(at(V(5, 100, 0)), "Drag Right,Leave Right")
+        drag(1, 0.983)
+        eq(at(V(7, 98, 0)), "Drag Right")
+        -- The script moving the part does not feed back into the drag.
+        t.Position += V(1, 0, 0)
+        task.wait(0.1)
+        eq(at(V(5, 100, 0)), "Drag Right,Enter Right")
+        drag(1, 0.983)
+        eq(at(V(20, 100, 0)), "Drag Right,Leave Right")
+        eq(button(false), "Up Right")
+        eq(at(V(19, 100, 0)), "")
+        t.Position -= V(1, 0, 0)
+        task.wait(0.1)
+        -- Far balls grow with the distance.
+        headless.client(p, "workspace.CurrentCamera.CFrame += Vector3.new(0, 0, 60)")
+        eq(at(V(5.45, 100, 0)), "Enter Right")
+        eq(at(V(5.7, 100, 0)), "Leave Right")
+        headless.client(p, "workspace.CurrentCamera.CFrame -= Vector3.new(0, 0, 60)")
+        -- Movement handles are arrows; parts do not hide them, and Faces picks them.
+        headless.client(p, "_G.Handles.Style = Enum.HandlesStyle.Movement")
+        eq(at(V(8.5, 100, 0)), "Enter Right")
+        eq(at(V(8.8, 100, 0)), "Leave Right")
+        eq(at(V(4, 100.6, 0)), "Enter Right")
+        eq(at(V(4, 100.75, 0)), "Leave Right")
+        headless.client(p, "_G.Handles.Faces = Faces.new(Enum.NormalId.Front)")
+        eq(at(V(4, 100, 0)), "")
+        eq(at(V(0, 100, 0)), "Enter Front")
+        headless.client(p, "_G.Handles.Visible = false")
+        eq(at(V(0, 100.1, 0)), "Leave Front")
+        -- Arc handles: two balls an axis past the part's half diagonal. The ring between
+        -- them takes no input, and entering counts once.
+        headless.client(p, "_G.ArcHandles.Adornee = workspace.Target")
+        local R = V(4, 2, 6).Magnitude / 2 + 2
+        eq(at(V(0, 100 + R, 0)), "Enter Z")
+        eq(at(V(0.1, 100 + R, 0)), "")
+        eq(at(V(R * math.sqrt(0.5), 100 + R * math.sqrt(0.5), 0)), "Leave Z")
+        eq(at(V(-R, 100, 0)), "Enter Y")
+        eq(at(V(0, 100, 0)), "Leave Y,Enter X")
+        eq(at(V(0, 100 + R, 0)), "Leave X,Enter Z")
+        eq(button(true), "Down Z")
+        eq(at(V(8, 100, 0)), "Drag Z,Leave Z")
+        drag(1, -math.pi / 2)
+        drag(2, 8 - R)
+        eq(at(V(-3, 104, 0)), "Drag Z")
+        drag(1, math.atan2(3, 4))
+        drag(2, 5 - R)
+        eq(button(false), "Up Z")
+        -- Out of the PlayerGui, nothing fires.
+        headless.client(p, "_G.ArcHandles.Parent = workspace")
+        eq(at(V(0, 100 + R, 0)), "")
+        "#,
+        ],
+        0,
+    );
+}
 #[test]
 fn handle_adornments_fire_mouse_events_from_the_pointer() {
     run(
@@ -12312,6 +12448,33 @@ fn handle_adornments_fire_mouse_events_from_the_pointer() {
         -- A hidden adornment does nothing.
         headless.client(p, "game.Players.LocalPlayer.PlayerGui.box.Visible = false")
         assert(at(V(10, 2, 0)) == "")
+        -- A pyramid's tip is Height along its look direction and its base Size tall along
+        -- Y, with a level edge at the bottom. This one is low, so a slanted ray meets
+        -- its outline.
+        headless.client(p, [[
+            local a = Instance.new("PyramidHandleAdornment")
+            a.Adornee, a.CFrame = workspace.Terrain, CFrame.new(30, 1, -10) * CFrame.Angles(math.pi / 2, 0, 0)
+            a.Height, a.Size, a.Sides, a.AlwaysOnTop = 0.2, 2, 4, true
+            for _, event in { "MouseEnter", "MouseLeave" } do
+                a[event]:Connect(function() table.insert(_G.log, event) end)
+            end
+            a.Parent = game.Players.LocalPlayer.PlayerGui
+            _G.pyramid = a
+        ]])
+        -- Points on the base, by local X and Y.
+        local function base(x, y)
+            return at((CFrame.new(30, 1, -10) * CFrame.Angles(math.pi / 2, 0, 0)):PointToWorldSpace(V(x, y, 0)))
+        end
+        assert(base(0.95, 0.95) == "MouseEnter" and base(-0.95, -0.95) == "")
+        assert(base(1.05, 0) == "MouseLeave" and base(0, -1.05) == "")
+        -- Three sides: a corner at the top, 4/3 from the center, and an edge at -2/3.
+        headless.client(p, "_G.pyramid.Sides = 3")
+        assert(base(0, 1.28) == "MouseEnter" and base(0, 1.4) == "MouseLeave")
+        assert(base(0, -0.6) == "MouseEnter" and base(0, -0.72) == "MouseLeave" and base(1, 1) == "")
+        -- Its tip narrows to a point along the look direction.
+        headless.client(p, "_G.pyramid.Height = 4 _G.pyramid.CFrame = CFrame.new(30, 1, -10)")
+        assert(at(V(30, 1, -13.8)) == "MouseEnter" and at(V(30, 1, -14.2)) == "MouseLeave")
+        assert(at(V(30, 1, -9)) == "")
     "#,
         ],
         0,

@@ -697,6 +697,11 @@
    "probe": "Instance.new(\"ConeHandleAdornment\")"
   },
   {
+   "class": "PyramidHandleAdornment",
+   "area": "World and physics",
+   "probe": "Instance.new(\"PyramidHandleAdornment\")"
+  },
+  {
    "class": "CylinderHandleAdornment",
    "area": "World and physics",
    "probe": "Instance.new(\"CylinderHandleAdornment\")"

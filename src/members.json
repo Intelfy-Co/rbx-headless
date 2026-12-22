@@ -2949,6 +2949,13 @@
   "PromptTriggerEnded": "eU",
   "PromptTriggered": "eU"
  },
+ "PyramidHandleAdornment": {
+  "DoubleSided": "pR",
+  "Height": "pR",
+  "Shading": "pR",
+  "Sides": "pR",
+  "Size": "pR"
+ },
  "RayValue": {
   "Changed": "eU",
   "Value": "pR+",
