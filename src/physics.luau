@@ -1658,6 +1658,57 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return false
 	end)
+	-- The queries that Raycast and GetPartBoundsInBox replaced. A ray gives its hit, or
+	-- nil, the end of the ray, a zero normal and Air. A region finds up to maxParts
+	-- parts, 20 by default.
+	do
+		local function filtered(list, include, ignoreWater)
+			local params = env.RaycastParams.new()
+			params.FilterDescendantsInstances = list
+			params.FilterType = if include then Enum.RaycastFilterType.Include else Enum.RaycastFilterType.Exclude
+			params.IgnoreWater = ignoreWater == true
+			return rayParams(params)
+		end
+		local function onRay(ws, ray, params)
+			stats.rays += 1
+			local hit = cast(ws, ray.Origin, 0, ray.Direction, params)
+			if hit then
+				return hit.Instance, hit.Position, hit.Normal, hit.Material
+			end
+			return nil, ray.Origin + ray.Direction, Vector3.zero, Enum.Material.Air
+		end
+		host.query("FindPartOnRay", function(ws, ray, ignore, _, ignoreWater)
+			return onRay(ws, ray, filtered({ ignore }, false, ignoreWater))
+		end)
+		host.query("FindPartOnRayWithIgnoreList", function(ws, ray, list, _, ignoreWater)
+			return onRay(ws, ray, filtered(list, false, ignoreWater))
+		end)
+		host.query("FindPartOnRayWithWhitelist", function(ws, ray, list, ignoreWater)
+			return onRay(ws, ray, filtered(list, true, ignoreWater))
+		end)
+		local function inRegion(ws, region, list, include, max)
+			local params = env.OverlapParams.new()
+			params.FilterDescendantsInstances = list
+			params.FilterType = if include then Enum.RaycastFilterType.Include else Enum.RaycastFilterType.Exclude
+			params.MaxParts = math.max(0, max or 20)
+			return overlap(ws, region.CFrame, region.Size, "Block", overlapParams(params))
+		end
+		host.query("FindPartsInRegion3", function(ws, region, ignore, max)
+			return inRegion(ws, region, { ignore }, false, max)
+		end)
+		host.query("FindPartsInRegion3WithIgnoreList", function(ws, region, list, max)
+			return inRegion(ws, region, list, false, max)
+		end)
+		host.query("FindPartsInRegion3WithWhiteList", function(ws, region, list, max)
+			return inRegion(ws, region, list, true, max)
+		end)
+		host.query("IsRegion3Empty", function(ws, region, ignore)
+			return #inRegion(ws, region, { ignore }, false, 1) == 0
+		end)
+		host.query("IsRegion3EmptyWithIgnoreList", function(ws, region, list)
+			return #inRegion(ws, region, list, false, 1) == 0
+		end)
+	end
 	-- A destroyed instance keeps its properties, attributes and tags, and can be read,
 	-- written and cloned; only its Parent is locked at nil. Everything under it is
 	-- taken apart and destroyed too. A model keeps the pivot its parts gave it.
