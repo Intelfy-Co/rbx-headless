@@ -3447,6 +3447,11 @@ return function(host, env, world, heartbeat, signal)
 			return p, { p }
 		end
 	end)()
+	-- The parts of a part's assembly, regrouped only when joints or the tree change.
+	function host.assemblyParts(p)
+		local _, list = assembly(p)
+		return list
+	end
 	-- An assembly's mass, infinite with an anchored part, and its center, that part's
 	-- own. Massless parts count only as the root. Outside the game a part is alone.
 	function host.assemblyMass(p)
