@@ -9238,7 +9238,7 @@ return function(host, env, heartbeat, signal)
 	property("Workspace", "PersistentLoaded", function(o)
 		return host.event(o, "PersistentLoaded")
 	end)
-	method("Workspace", "BulkMoveTo", function(_, parts, frames)
+	method("WorldRoot", "BulkMoveTo", function(_, parts, frames)
 		assert(#parts == #frames, "Different part and transform counts")
 		for i, part in parts do
 			part.CFrame = frames[i]

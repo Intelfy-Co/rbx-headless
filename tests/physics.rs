@@ -2315,6 +2315,54 @@ fn groups_tags_events_and_terrain() {
 }
 
 #[test]
+fn world_models_answer_queries_about_their_own_parts() {
+    test(
+        r#"
+        local model = Instance.new("WorldModel")
+        local function part(z, parent)
+            local p = Instance.new("Part")
+            p.Size, p.Position, p.Parent = Vector3.one * 2, Vector3.new(0, 500, z), parent
+            return p
+        end
+        local a, b = part(10, model), part(20, model)
+        local from, ray = Vector3.new(0, 500, 0), Vector3.new(0, 0, 100)
+        -- Outside the DataModel it finds nothing.
+        assert(model:Raycast(from, ray) == nil)
+        for _, parent in { workspace, game:GetService("ReplicatedStorage") } do
+            model.Parent = parent
+            local hit = model:Raycast(from, ray)
+            assert(hit.Instance == a and math.abs(hit.Distance - 9) < 1e-3 and hit.Normal == -Vector3.zAxis)
+            assert(workspace:Raycast(from, ray) == nil, "the Workspace saw a WorldModel's part")
+        end
+        local outside = part(5, workspace)
+        outside.Anchored = true
+        assert(workspace:Raycast(from, ray).Instance == outside and model:Raycast(from, ray).Instance == a)
+        local params = RaycastParams.new()
+        params.FilterDescendantsInstances = { a }
+        assert(model:Raycast(from, ray, params).Instance == b)
+        assert(model:Spherecast(from, 1, ray).Instance == a and model:Blockcast(CFrame.new(from), Vector3.one, ray).Instance == a)
+        assert(#model:GetPartBoundsInBox(CFrame.new(0, 500, 15), Vector3.one * 20) == 2)
+        assert(model:GetPartBoundsInRadius(b.Position, 3)[1] == b and #model:GetPartsInPart(a) == 0)
+        assert(not model:ArePartsTouchingOthers({ a }))
+        model:BulkMoveTo({ a }, { b.CFrame * CFrame.new(0, 1, 0) })
+        assert(model:ArePartsTouchingOthers({ a }) and model:GetPartsInPart(a)[1] == b)
+        -- A WorldModel inside another is its own world.
+        local inner = Instance.new("WorldModel")
+        inner.Parent = model
+        local c = part(-10, inner)
+        assert(model:Raycast(from, -ray) == nil and inner:Raycast(from, -ray).Instance == c)
+        -- Its parts are not simulated.
+        model.Parent = workspace
+        task.wait(1)
+        assert(b.Position.Y == 500, tostring(b.Position))
+        -- Moving a part out puts it in the Workspace's world.
+        b.Anchored, b.Parent = true, workspace
+        outside:Destroy()
+        assert(workspace:Raycast(from, ray).Instance == b)
+    "#,
+    );
+}
+#[test]
 fn query_params_are_typed_values_with_margins_gradients_and_filters() {
     test(
         r#"
