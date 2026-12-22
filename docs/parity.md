@@ -349,7 +349,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 275. [ ] **Value curves.** ValueCurve and CompositeValueCurve. Studio's did nothing on 2026-12-22, returning empty results for every call, so they wait for Roblox to turn them on.
 276. [ ] **Animated images and clip evaluators.** AnimationClipProvider's AnimatedImage clips and `GetClipEvaluatorAsync`. Studio raised "AnimatedImage is not enabled" and "GetClipEvaluatorAsync is not currently enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 259).
 277. [ ] **Video preloading.** VideoPlayer `LoadAsync`. Studio raised "loadAsync is not enabled" on 2026-12-22, so it waits for Roblox to turn it on (found in item 264).
-278. [ ] **Enum item order.** `Enum:GetEnumItems` lists items in the same order on every run, as Roblox does; the order changes between runs today (found in item 265).
+278. [x] **Enum item order.** `Enum:GetEnumItems` lists items in the same order on every run, by value as Studio does, and `GetEnums` lists enums by name (found in item 265).
 279. [ ] **Audio stream buffers.** AudioStreamReader `Read` and `Peek` and AudioStreamWriter `Write` and `Space`. Studio raised "AudioStreamReader is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 268).
 280. [x] **Value serialization.** (#63) SerializationService `SerializeValue` and `DeserializeValue`, in the bytes Studio writes (split from item 267).
 

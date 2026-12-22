@@ -19205,3 +19205,30 @@ fn device_trust_rejects_players() {
         0,
     );
 }
+
+#[test]
+fn enum_items_list_in_value_order() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        for _, enum in Enum:GetEnums() do
+            local last = -math.huge
+            for _, item in enum:GetEnumItems() do
+                assert(item.Value >= last, tostring(item))
+                last = item.Value
+            end
+        end
+        local enums = Enum:GetEnums()
+        assert(tostring(enums[1]) == "Enum.AccessModifierType" and tostring(enums[2]) == "Enum.AccessoryType" and #enums > 600)
+        local keys = Enum.KeyCode:GetEnumItems()
+        assert(keys[1].Name == "None" and keys[2].Name == "Backspace" and keys[5].Name == "Return")
+        -- Each call returns a new array.
+        table.clear(keys)
+        assert(#Enum.KeyCode:GetEnumItems() > 100 and Enum.Material.Plastic.Name == "Plastic")
+    "#,
+        ],
+        0,
+    );
+}

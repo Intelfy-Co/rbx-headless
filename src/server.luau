@@ -1,4 +1,41 @@
 local host, scheduler, setupStores, setupClients, agent = ...
+-- The instance model keeps enums in hash order, which changes between runs. Roblox
+-- lists enums by name and an enum's items by value.
+do
+	local listed = {}
+	local function sorted(list, key)
+		table.sort(list, function(a, b)
+			return key(a) < key(b)
+		end)
+		return list
+	end
+	local function ordered(sample, name, key)
+		local read
+		local function list(e)
+			local items = listed[tostring(e)]
+			if not items then
+				items = sorted(read(e, name)(e), key)
+				listed[tostring(e)] = items
+			end
+			return table.clone(items)
+		end
+		host.wrapIndex(sample, function(index)
+			read = if type(index) == "function" then index else function(_, k)
+				return index[k]
+			end
+			return function(e, k)
+				if k == name then
+					return list
+				end
+				return read(e, k)
+			end
+		end)
+	end
+	ordered(Enum.Material, "GetEnumItems", function(item)
+		return item.Value
+	end)
+	ordered(Enum, "GetEnums", tostring)
+end
 -- The names of every member the simulator adds, events included, so a Collection
 -- can refuse a callback for an event no class has.
 host.memberNames = {}
