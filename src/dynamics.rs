@@ -55,11 +55,18 @@ fn collider(part: &Table, body: Option<&Pose>) -> Result<Collider> {
     let filter: u32 = part.get("mask")?;
     // The part's id, which no-collision pairs name.
     let id = part.get::<Option<u32>>("id")?.unwrap_or(0);
+    // A union's mass comes from its own volume, even when it collides as a box.
+    let density = part.get::<Option<f32>>("density")?.unwrap_or(0.).max(0.);
+    let fill =
+        match crate::solid::volume(&kind, parry3d::math::Vector::from_array(size.0.to_array())) {
+            Some(v) => v / shape.shape.mass_properties(1.).mass().max(1e-9),
+            None => 1.,
+        };
     Ok(ColliderBuilder::new(shape.shape)
         .position(at)
         .user_data(id as u128)
         .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS)
-        .density(part.get::<Option<f32>>("density")?.unwrap_or(0.).max(0.))
+        .density(density * fill)
         .friction(part.get::<Option<f32>>("friction")?.unwrap_or(0.3).max(0.))
         .restitution(
             part.get::<Option<f32>>("elasticity")?

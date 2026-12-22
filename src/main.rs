@@ -8,6 +8,7 @@ mod physics;
 mod random;
 mod runtime;
 mod smoothgrid;
+mod solid;
 mod supervisor;
 
 use anyhow::{Context, Result, ensure};

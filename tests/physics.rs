@@ -3961,7 +3961,12 @@ fn solid_modeling_returns_operations_with_the_combined_bounds() {
  assert(not pcall(a.SubtractAsync,a,{big}) and not pcall(a.IntersectAsync,a,{far}))
  big:Destroy()
  local mesh=Instance.new("MeshPart") mesh.Parent=workspace
- assert(not pcall(a.UnionAsync,a,{mesh}) and not pcall(a.UnionAsync,a,{Instance.new("Part")}))
+ assert(not pcall(a.UnionAsync,a,{mesh}))
+ -- One operand in a DataModel is enough.
+ local loose=Instance.new("Part") loose.Position=V(0,30,0)
+ assert(a:UnionAsync({loose}).Size.Y>20)
+ local ok,err=pcall(loose.UnionAsync,loose,{Instance.new("Part")})
+ assert(not ok and err:find("at least one object to be linked to a DataModel",1,true),err)
  assert(not pcall(a.UnionAsync,a,{b},"Box"))
  -- The result collides and is queried as its box.
  b:Destroy()
@@ -3971,6 +3976,130 @@ fn solid_modeling_returns_operations_with_the_combined_bounds() {
  assert(nested.Size.Y==12.5)
 "#,
     )
+}
+
+#[test]
+fn geometry_service_leaves_exact_solids() {
+    test(
+        r#"
+ local G,V=game:GetService("GeometryService"),Vector3.new
+ local function part(size,at,shape)
+  local p=Instance.new("Part") p.Anchored=true p.Size=size p.CFrame=if typeof(at)=="CFrame" then at else CFrame.new(at)
+  p.Shape=shape or Enum.PartType.Block p.CustomPhysicalProperties=PhysicalProperties.new(1,0.3,0.5)
+  return p
+ end
+ local function near(a,b,what) assert((typeof(a)=="number" and math.abs(a-b) or (a-b).Magnitude)<1e-3,`{what}: {a}, not {b}`) end
+ local a,b,hole=part(V(4,4,4),V()),part(V(2,2,8),V(3,0,0)),part(V(2,6,2),V())
+ -- Results keep the main part's CFrame, with their geometry off its center. Sizes,
+ -- masses and centers are what Studio gave on 2026-12-21.
+ local list=G:UnionAsync(a,{b}) local u=list[1]
+ assert(#list==1 and u.ClassName=="UnionOperation" and u.Name=="Union" and u.Parent==nil)
+ near(u.Size,V(6,4,8),"size") near(u.Position,V(),"position") near(u.ExtentsCFrame.Position,V(1,0,0),"extents")
+ near(u.Mass,96,"mass") near(u.CenterOfMass,V(1,0,0),"center")
+ local bored=G:SubtractAsync(a,{hole})[1] near(bored.Mass,48,"bored") near(bored.Size,V(4,4,4),"bored size")
+ local ball,rod=part(V(3,3,3),V(),Enum.PartType.Ball),part(V(6,2,2),V(),Enum.PartType.Cylinder)
+ assert(math.abs(G:SubtractAsync(a,{ball})[1].Mass-50.3033)<0.05 and math.abs(G:SubtractAsync(a,{rod})[1].Mass-51.5926)<0.05)
+ local i=G:IntersectAsync(a,{part(V(4,4,4),V(3,0,0))})[1]
+ assert(i.ClassName=="IntersectOperation" and i.Name=="Intersection") near(i.Mass,16,"overlap") near(i.ExtentsCFrame.Position,V(1.5,0,0),"overlap center")
+ -- Solids that come apart are one part each, left to right; sharing an edge is apart.
+ local halves=G:SubtractAsync(a,{part(V(1,9,9),V())})
+ assert(#halves==2 and #G:SubtractAsync(a,{part(V(1,9,9),V())},{SplitApart=false})==1)
+ near(halves[1].CenterOfMass,V(-1.25,0,0),"left") near(halves[2].Size,V(1.5,4,4),"right") near(halves[2].Position,V(),"right position")
+ local touch=G:UnionAsync(part(V(2,2,2),V()),{part(V(2,2,2),V(2,0,0)),part(V(2,2,2),V(-2,2,0))})
+ assert(#touch==2) near(touch[1].Mass,8,"edge") near(touch[2].Mass,16,"face")
+ assert(#G:IntersectAsync(a,{part(V(1,1,1),V(50,0,0))})==0 and #G:SubtractAsync(a,{part(V(9,9,9),V())})==0 and #G:UnionAsync(a,{})==1)
+ -- Wedges and turned blocks cut exactly.
+ local wedge=Instance.new("WedgePart") wedge.Size=V(4,4,4) near(G:SubtractAsync(a,{wedge})[1].Mass,32,"wedge")
+ near(G:SubtractAsync(a,{part(V(2,9,2),CFrame.Angles(0,math.pi/4,0))})[1].Mass,48,"turned")
+ -- Results are operands themselves, at the size they have now.
+ near(G:SubtractAsync(bored,{part(V(4,4,2),V(0,2,0))})[1].Mass,40,"nested")
+ local big=bored:Clone() big.Size*=2 near(big.Mass,384,"doubled") near(G:UnionAsync(big,{hole},{SplitApart=false})[1].Mass,384+24,"plugged")
+ local model=Instance.new("Model") local copy=bored:Clone() copy.Parent=model model:ScaleTo(0.5) near(copy.Mass,6,"scaled")
+
+ -- Looks and physics come from the main part; the rest starts fresh.
+ a.Color,a.Material,a.Transparency,a.CanCollide,a.Name,a.CanTouch,a.Massless=Color3.new(1,0,0),Enum.Material.Wood,0.5,false,"Main",false,true
+ a:SetAttribute("x",1) a:AddTag("t") Instance.new("Attachment").Parent=a
+ local fresh=G:UnionAsync(a,{b},{CollisionFidelity="Hull",RenderFidelity=Enum.RenderFidelity.Precise})[1]
+ assert(fresh.Color==a.Color and fresh.Material==a.Material and fresh.Transparency==0.5 and fresh.Anchored and not fresh.CanCollide)
+ assert(fresh.CanTouch and not fresh.Massless and fresh:GetAttribute("x")==nil and not fresh:HasTag("t") and #fresh:GetChildren()==0)
+ assert(fresh.CollisionFidelity==Enum.CollisionFidelity.Hull and fresh.RenderFidelity==Enum.RenderFidelity.Precise)
+ local function fails(text,f,...) local ok,e=pcall(f,G,...) assert(not ok and tostring(e):find(text,1,true),tostring(e)) end
+ fails("Argument 1 missing or nil",G.UnionAsync,nil,{b}) fails("Argument 2 missing or nil",G.UnionAsync,a) fails("Unable to cast value to Object",G.UnionAsync,a,{"x"})
+ fails("unknown type (error -4)",G.UnionAsync,workspace,{b}) fails("unknown type (error -4)",G.UnionAsync,a,{Instance.new("UnionOperation")})
+ fails("unknown type (error -4)",G.UnionAsync,a,{Instance.new("TrussPart")}) fails("Key 'Foo' is not a valid member of CSGOptions",G.SubtractAsync,a,{b},{Foo=1})
+ fails("MeshPart",G.UnionAsync,a,{Instance.new("MeshPart")})
+ "#,
+    )
+}
+
+#[test]
+fn solid_operations_collide_as_their_shape() {
+    run(
+        &["--empty", "--clients", "1"],
+        r#"
+ local G,V=game:GetService("GeometryService"),Vector3.new
+ local function part(size,at,shape)
+  local p=Instance.new("Part") p.Anchored=true p.Size=size p.Position=at p.Shape=shape or Enum.PartType.Block return p
+ end
+ local down=V(0,-20,0)
+ local at=V(0,10,0)
+ local plate=part(V(12,2,12),at)
+ local function bored(fidelity) return G:SubtractAsync(plate,{part(V(4,6,4),at)},{CollisionFidelity=fidelity})[1] end
+ -- Rays, overlaps and nearest points follow the hole, unless the fidelity fills it.
+ for _,row in {{"Default",false},{"PreciseConvexDecomposition",false},{"Hull",true},{"Box",true}} do
+  local u=bored(Enum.CollisionFidelity[row[1]]) u.Parent=workspace
+  local hit=workspace:Raycast(V(0.3,20,0.2),down)
+  assert((hit~=nil)==row[2],row[1])
+  assert(#workspace:GetPartBoundsInBox(CFrame.new(at),V(1,1,1))==(if row[2] then 1 else 0),row[1])
+  local rim=workspace:Raycast(V(4,20,0),down) assert(rim.Instance==u and math.abs(rim.Position.Y-11)<1e-3 and rim.Normal.Y>0.999)
+  u:Destroy()
+ end
+ local u=bored() u.Parent=workspace
+ local wall=workspace:Raycast(at,V(9,0,0)) assert(math.abs(wall.Position.X-2)<1e-3 and wall.Normal.X< -0.999)
+ assert((u:GetClosestPointOnSurface(at+V(1.5,0,0))-(at+V(2,0,0))).Magnitude<1e-3)
+ assert(workspace:Spherecast(V(0,20,0),1.9,down)==nil and workspace:Spherecast(V(0,20,0),2.2,down).Instance==u)
+ assert(workspace:Blockcast(CFrame.new(0,20,0),V(3.8,1,3.8),down)==nil and workspace:Blockcast(CFrame.new(0,20,0),V(4.2,1,3.8),down).Instance==u)
+ -- A model's box follows geometry that is off its part's center.
+ local pair=G:UnionAsync(part(V(4,4,4),V(0,40,0)),{part(V(2,2,8),V(3,40,0))})[1]
+ local m=Instance.new("Model") pair.Parent=m m.Parent=workspace
+ local cf,size=m:GetBoundingBox() assert((cf.Position-V(1,40,0)).Magnitude<1e-3 and (size-V(6,4,8)).Magnitude<1e-3)
+ assert(workspace:Raycast(V(3,60,3.5),V(0,-40,0)) and not workspace:Raycast(V(0,60,3.5),V(0,-40,0)))
+ -- A new fidelity takes effect on a part in the world, and a clone shares the solid.
+ local c=u:Clone() c.Position=V(40,10,0) c.Parent=workspace
+ assert(not workspace:Raycast(V(40,20,0),down) and workspace:Raycast(V(44,20,0),down).Instance==c)
+ c.CollisionFidelity=Enum.CollisionFidelity.Box assert(workspace:Raycast(V(40,20,0),down).Instance==c)
+
+ -- A ball drops through the hole and a wider one rests on it.
+ local floor=part(V(60,1,60),V(0,0,0)) floor.Parent=workspace
+ local small,wide=part(V(3,3,3),V(0,16,0),Enum.PartType.Ball),part(V(6,1,6),V(0,14,0))
+ small.Anchored,small.Parent=false,workspace task.wait(2)
+ assert(small.Position.Y<2.2,tostring(small.Position)) small:Destroy()
+ wide.Anchored,wide.Parent=false,workspace task.wait(2)
+ assert(math.abs(wide.Position.Y-11.5)<0.1,tostring(wide.Position)) wide:Destroy()
+ -- A loose union falls and settles on its own shape: a table on its legs.
+ local top=part(V(6,1,6),V(20,8,0))
+ local legs={} for _,x in {-2.5,2.5} do for _,z in {-2.5,2.5} do table.insert(legs,part(V(1,3,1),V(20+x,6,z))) end end
+ top.Anchored=false
+ local desk=G:UnionAsync(top,legs)[1] desk.Parent=workspace task.wait(2)
+ assert(math.abs(desk.ExtentsCFrame.Position.Y-2.5)<0.1 and desk.CFrame.UpVector.Y>0.99,tostring(desk.Position))
+ assert(not workspace:Raycast(V(20,1.5,-8),V(0,0,16)) and workspace:Raycast(V(22.5,1.5,-8),V(0,0,16)).Instance==desk)
+ -- Clients cast against the same shape.
+ u.Name="Plate" task.wait(0.2)
+ assert(headless.client(game.Players:GetPlayers()[1],[[
+  local d=Vector3.new(0,-5,0)
+  return workspace:Raycast(Vector3.new(0,13,0),d)==nil and workspace:Raycast(Vector3.new(4,13,0),d).Instance==workspace.Plate
+ ]]))
+ -- A character walks over the seams between a floor's pieces and falls down its hole.
+ local deck=G:SubtractAsync(part(V(60,2,60),V(200,29,0)),{part(V(8,6,8),V(200,29,0)),part(V(4,6,4),V(185,29,9),Enum.PartType.Block)})[1] deck.Parent=workspace
+ local p=game.Players:GetPlayers()[1] p:LoadCharacter() local ch=p.Character
+ ch:PivotTo(CFrame.new(175,34,0)) task.wait(0.5)
+ local y=ch.HumanoidRootPart.Position.Y
+ ch.Humanoid:MoveTo(V(193,30,0)) ch.Humanoid.MoveToFinished:Wait()
+ assert(math.abs(ch.HumanoidRootPart.Position.X-193)<1.5 and math.abs(ch.HumanoidRootPart.Position.Y-y)<0.05,tostring(ch.HumanoidRootPart.Position))
+ ch.Humanoid:MoveTo(V(200,30,0)) task.wait(1) assert(ch.HumanoidRootPart.Position.Y<y-3,tostring(ch.HumanoidRootPart.Position))
+ "#,
+        true,
+    );
 }
 
 #[test]

@@ -3850,9 +3850,8 @@ return function(host, env, heartbeat, signal)
 		if k == "IsPlaying" and obj.ClassName == "Sound" then
 			return obj.Playing
 		end
-		if (k == "AssemblyMass" or k == "Mass") and obj:IsA("BasePart") then
-			host.limit("estimatedMass")
-			return obj.Size.X * obj.Size.Y * obj.Size.Z * 0.7
+		if k == "AssemblyMass" and obj:IsA("BasePart") then
+			return obj.Mass
 		end
 		if k == "AssemblyCenterOfMass" and obj:IsA("BasePart") then
 			host.limit("estimatedMass")
@@ -5593,8 +5592,8 @@ return function(host, env, heartbeat, signal)
 		local lo, hi
 		for _, part in model:GetDescendants() do
 			if part:IsA("BasePart") then
-				local cf = rotation:ToObjectSpace(part.CFrame)
-				local size = part.Size
+				local box, size = host.boxOf(part)
+				local cf = rotation:ToObjectSpace(box)
 				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z)
 					/ 2
 				local a, b = cf.Position - r, cf.Position + r
