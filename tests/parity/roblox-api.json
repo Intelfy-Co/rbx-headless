@@ -7773,6 +7773,1120 @@
    ]
   }
  },
+ "deprecated": {
+  "AccessoryDescription": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Puffiness"
+   ]
+  },
+  "AdGui": {
+   "callbacks": [
+    "OnAdEvent"
+   ],
+   "events": [],
+   "methods": [],
+   "properties": []
+  },
+  "AdService": {
+   "callbacks": [],
+   "events": [
+    "VideoAdClosed"
+   ],
+   "methods": [
+    "ShowVideoAd"
+   ],
+   "properties": []
+  },
+  "AnalyticsService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "FireCustomEvent",
+    "FireEvent",
+    "FireInGameEconomyEvent",
+    "FireLogEvent",
+    "FirePlayerProgressionEvent"
+   ],
+   "properties": []
+  },
+  "AnimationController": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "LoadAnimation"
+   ],
+   "properties": []
+  },
+  "AssetService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAssetIdsForPackage",
+    "GetCreatorAssetID",
+    "SearchAudio"
+   ],
+   "properties": []
+  },
+  "Attachment": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAxis",
+    "GetSecondaryAxis",
+    "SetAxis",
+    "SetSecondaryAxis"
+   ],
+   "properties": [
+    "Rotation",
+    "WorldRotation"
+   ]
+  },
+  "AudioEmitter": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "SimulationFidelity"
+   ]
+  },
+  "AudioListener": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "SimulationFidelity"
+   ]
+  },
+  "AudioPlayer": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AssetId"
+   ]
+  },
+  "AudioSearchParams": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AudioSubtype"
+   ]
+  },
+  "BadgeService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AwardBadge",
+    "CheckUserBadgesAsync",
+    "IsDisabled",
+    "IsLegal",
+    "UserHasBadge"
+   ],
+   "properties": []
+  },
+  "BasePart": {
+   "callbacks": [],
+   "events": [
+    "LocalSimulationTouched",
+    "OutfitChanged",
+    "StoppedTouching"
+   ],
+   "methods": [
+    "BreakJoints",
+    "GetRenderCFrame",
+    "MakeJoints",
+    "breakJoints",
+    "getMass",
+    "makeJoints",
+    "resize"
+   ],
+   "properties": [
+    "BackParamA",
+    "BackParamB",
+    "BackSurfaceInput",
+    "BottomParamA",
+    "BottomParamB",
+    "BottomSurfaceInput",
+    "CollisionGroupId",
+    "Elasticity",
+    "Friction",
+    "FrontParamA",
+    "FrontParamB",
+    "FrontSurfaceInput",
+    "LeftParamA",
+    "LeftParamB",
+    "LeftSurfaceInput",
+    "RightParamA",
+    "RightParamB",
+    "RightSurfaceInput",
+    "RotVelocity",
+    "SpecificGravity",
+    "TopParamA",
+    "TopParamB",
+    "TopSurfaceInput",
+    "Velocity",
+    "brickColor"
+   ]
+  },
+  "BaseScript": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "LinkedSource"
+   ]
+  },
+  "BillboardGui": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "DistanceLowerLimit",
+    "DistanceUpperLimit"
+   ]
+  },
+  "BodyAngularVelocity": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "angularvelocity",
+    "maxTorque"
+   ]
+  },
+  "BodyForce": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "force"
+   ]
+  },
+  "BodyGyro": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "cframe",
+    "maxTorque"
+   ]
+  },
+  "BodyPosition": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "lastForce"
+   ],
+   "properties": [
+    "maxForce",
+    "position"
+   ]
+  },
+  "BodyThrust": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "force",
+    "location"
+   ]
+  },
+  "BodyVelocity": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "maxForce",
+    "velocity"
+   ]
+  },
+  "BoolValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "BrickColorValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "CFrameValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "Camera": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetLargestCutoffDistance",
+    "GetPanSpeed",
+    "GetTiltSpeed",
+    "Interpolate",
+    "PanUnits",
+    "SetCameraPanMode",
+    "TiltUnits"
+   ],
+   "properties": [
+    "CoordinateFrame",
+    "focus"
+   ]
+  },
+  "CaptureService": {
+   "callbacks": [],
+   "events": [
+    "CaptureSaved"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "Chat": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "FilterStringForPlayerAsync"
+   ],
+   "properties": []
+  },
+  "ClickDetector": {
+   "callbacks": [],
+   "events": [
+    "mouseClick"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "CollectionService": {
+   "callbacks": [],
+   "events": [
+    "ItemAdded",
+    "ItemRemoved"
+   ],
+   "methods": [
+    "GetCollection"
+   ],
+   "properties": []
+  },
+  "Color3Value": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "Constraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetDebugAppliedForce",
+    "GetDebugAppliedTorque"
+   ],
+   "properties": []
+  },
+  "ContentProvider": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Preload"
+   ],
+   "properties": []
+  },
+  "ContextActionService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "BindActionToInputTypes"
+   ],
+   "properties": []
+  },
+  "CylindricalConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "SoftlockAngularServoUponReachingTarget"
+   ]
+  },
+  "DataModel": {
+   "callbacks": [
+    "OnClose"
+   ],
+   "events": [
+    "AllowedGearTypeChanged",
+    "ItemChanged"
+   ],
+   "methods": [
+    "GetMessage",
+    "GetRemoteBuildMode",
+    "IsGearTypeAllowed",
+    "SavePlace"
+   ],
+   "properties": [
+    "GearGenreSetting",
+    "VIPServerId",
+    "VIPServerOwnerId",
+    "lighting",
+    "workspace"
+   ]
+  },
+  "DataStore": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "RemoveVersionAsync"
+   ],
+   "properties": []
+  },
+  "Debris": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "addItem"
+   ],
+   "properties": [
+    "MaxItems"
+   ]
+  },
+  "Decal": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Shiny",
+    "Specular"
+   ]
+  },
+  "DoubleConstrainedValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "EditableMesh": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetFacesWithAttribute",
+    "GetVerticesWithAttribute"
+   ],
+   "properties": []
+  },
+  "Fire": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "size"
+   ]
+  },
+  "FormFactorPart": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FormFactor",
+    "formFactor"
+   ]
+  },
+  "GlobalDataStore": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "OnUpdate"
+   ],
+   "properties": []
+  },
+  "GuiBase2d": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Localize"
+   ]
+  },
+  "GuiBase3d": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color"
+   ]
+  },
+  "GuiObject": {
+   "callbacks": [],
+   "events": [
+    "DragBegin",
+    "DragStopped"
+   ],
+   "methods": [
+    "TweenPosition",
+    "TweenSize",
+    "TweenSizeAndPosition"
+   ],
+   "properties": [
+    "BackgroundColor",
+    "BorderColor",
+    "Draggable",
+    "Transparency"
+   ]
+  },
+  "GuiService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "IsModalDialog",
+    "IsWindows"
+   ]
+  },
+  "HingeConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "SoftlockServoUponReachingTarget"
+   ]
+  },
+  "Humanoid": {
+   "callbacks": [],
+   "events": [
+    "CustomStatusAdded",
+    "CustomStatusRemoved",
+    "StatusAdded",
+    "StatusRemoved"
+   ],
+   "methods": [
+    "AddCustomStatus",
+    "AddStatus",
+    "ApplyDescription",
+    "ApplyDescriptionReset",
+    "GetStatuses",
+    "HasCustomStatus",
+    "HasStatus",
+    "LoadAnimation",
+    "PlayEmote",
+    "RemoveCustomStatus",
+    "RemoveStatus",
+    "loadAnimation",
+    "takeDamage"
+   ],
+   "properties": [
+    "CollisionType",
+    "LeftLeg",
+    "RightLeg",
+    "Torso",
+    "maxHealth"
+   ]
+  },
+  "InputAction": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Fire"
+   ],
+   "properties": []
+  },
+  "InsertService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ApproveAssetId",
+    "ApproveAssetVersionId",
+    "GetBaseCategories",
+    "GetBaseSets",
+    "GetCollection",
+    "GetFreeDecals",
+    "GetFreeModels",
+    "GetUserCategories",
+    "GetUserSets",
+    "Insert",
+    "loadAsset"
+   ],
+   "properties": [
+    "AllowInsertFreeModels"
+   ]
+  },
+  "Instance": {
+   "callbacks": [],
+   "events": [
+    "childAdded"
+   ],
+   "methods": [
+    "Remove",
+    "children",
+    "clone",
+    "destroy",
+    "findFirstChild",
+    "getChildren",
+    "isDescendantOf",
+    "remove"
+   ],
+   "properties": [
+    "archivable"
+   ]
+  },
+  "IntConstrainedValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "IntValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "JointInstance": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "part1"
+   ]
+  },
+  "LayerCollector": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetLayoutNodeTree"
+   ],
+   "properties": []
+  },
+  "Lighting": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "getMinutesAfterMidnight",
+    "setMinutesAfterMidnight"
+   ],
+   "properties": [
+    "Outlines",
+    "ShadowColor"
+   ]
+  },
+  "LocalizationService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetTranslatorForPlayer"
+   ],
+   "properties": []
+  },
+  "LocalizationTable": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetContents",
+    "GetString",
+    "RemoveKey",
+    "SetContents",
+    "SetEntry"
+   ],
+   "properties": [
+    "DevelopmentLanguage",
+    "Root"
+   ]
+  },
+  "MarketplaceService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetProductInfo",
+    "PlayerOwnsAsset",
+    "PlayerOwnsBundle",
+    "PromptPremiumPurchase"
+   ],
+   "properties": []
+  },
+  "MeshPart": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "HasJointOffset",
+    "JointOffset"
+   ]
+  },
+  "Model": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetModelCFrame",
+    "GetModelSize",
+    "MakeJoints",
+    "ResetOrientationToIdentity",
+    "SetIdentityOrientation",
+    "breakJoints",
+    "makeJoints",
+    "move",
+    "moveTo"
+   ],
+   "properties": []
+  },
+  "ModuleScript": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "LinkedSource"
+   ]
+  },
+  "NumberValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "Object": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "isA"
+   ],
+   "properties": [
+    "className"
+   ]
+  },
+  "ObjectValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "ParticleEmitter": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "VelocitySpread"
+   ]
+  },
+  "Path": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetPointCoordinates"
+   ],
+   "properties": []
+  },
+  "PathfindingService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ComputeRawPathAsync",
+    "ComputeSmoothPathAsync"
+   ],
+   "properties": [
+    "EmptyCutoff"
+   ]
+  },
+  "PhysicsService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CollisionGroupContainsPart",
+    "CreateCollisionGroup",
+    "GetCollisionGroupId",
+    "GetCollisionGroupName",
+    "GetCollisionGroups",
+    "RemoveCollisionGroup",
+    "SetPartCollisionGroup"
+   ],
+   "properties": []
+  },
+  "Player": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetFriendsOnline",
+    "GetRankInGroup",
+    "GetRankInGroupAsync",
+    "GetRoleInGroup",
+    "GetRoleInGroupAsync",
+    "IsBestFriendsWith",
+    "IsFriendsWith",
+    "IsInGroup",
+    "LoadBoolean",
+    "LoadCharacter",
+    "LoadCharacterAppearance",
+    "LoadCharacterWithHumanoidDescription",
+    "LoadInstance",
+    "LoadNumber",
+    "LoadString",
+    "SaveBoolean",
+    "SaveInstance",
+    "SaveNumber",
+    "SaveString",
+    "WaitForDataReady",
+    "isFriendsWith",
+    "loadBoolean",
+    "loadInstance",
+    "loadNumber",
+    "loadString",
+    "saveBoolean",
+    "saveInstance",
+    "saveNumber",
+    "saveString",
+    "waitForDataReady"
+   ],
+   "properties": [
+    "CharacterAppearance",
+    "DataComplexity",
+    "DataReady",
+    "userId"
+   ]
+  },
+  "Players": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CreateHumanoidModelFromDescription",
+    "CreateHumanoidModelFromUserId",
+    "GetCharacterAppearanceAsync",
+    "GetHumanoidDescriptionFromOutfitId",
+    "GetHumanoidDescriptionFromUserId",
+    "getPlayers",
+    "playerFromCharacter",
+    "players"
+   ],
+   "properties": [
+    "NumPlayers",
+    "localPlayer",
+    "numPlayers"
+   ]
+  },
+  "Pose": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "MaskWeight"
+   ]
+  },
+  "RayValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "RocketPropulsion": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "fire"
+   ],
+   "properties": []
+  },
+  "SelectionBox": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "SurfaceColor"
+   ]
+  },
+  "SelectionSphere": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "SurfaceColor"
+   ]
+  },
+  "SensorBase": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Sense"
+   ],
+   "properties": []
+  },
+  "ServiceProvider": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "getService",
+    "service"
+   ],
+   "properties": []
+  },
+  "SkateboardPlatform": {
+   "callbacks": [],
+   "events": [
+    "equipped",
+    "unequipped"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "SlidingBallConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "SoftlockServoUponReachingTarget"
+   ]
+  },
+  "SocialService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "PromptLinkSharing"
+   ],
+   "properties": []
+  },
+  "Sound": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "pause",
+    "play",
+    "stop"
+   ],
+   "properties": [
+    "EmitterSize",
+    "MaxDistance",
+    "MinDistance",
+    "Pitch",
+    "isPlaying"
+   ]
+  },
+  "StarterGui": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ResetPlayerGuiOnSpawn"
+   ]
+  },
+  "Stats": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "HeartbeatTimeMs",
+    "PhysicsStepTimeMs"
+   ]
+  },
+  "StringValue": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "Team": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AutoColorCharacters",
+    "Score"
+   ]
+  },
+  "Teams": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "RebalanceTeams"
+   ],
+   "properties": []
+  },
+  "TeleportOptions": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ReservedServerAccessCode",
+    "ShouldReserveServer"
+   ]
+  },
+  "TeleportService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ReserveServer",
+    "ReserveServerAsync",
+    "TeleportPartyAsync",
+    "TeleportToPlaceInstance",
+    "TeleportToPrivateServer",
+    "TeleportToSpawnByName"
+   ],
+   "properties": [
+    "CustomizedTeleportUI"
+   ]
+  },
+  "Terrain": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AutowedgeCell",
+    "AutowedgeCells",
+    "GetCell",
+    "GetWaterCell",
+    "SetCell",
+    "SetCells",
+    "SetWaterCell"
+   ],
+   "properties": [
+    "IsSmooth"
+   ]
+  },
+  "TerrainRegion": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "IsSmooth"
+   ]
+  },
+  "TextBox": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FontSize",
+    "TextColor",
+    "TextWrap"
+   ]
+  },
+  "TextButton": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FontSize",
+    "TextColor",
+    "TextWrap"
+   ]
+  },
+  "TextFilterResult": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetChatForUserAsync"
+   ],
+   "properties": []
+  },
+  "TextLabel": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FontSize",
+    "TextColor",
+    "TextWrap"
+   ]
+  },
+  "TorsionSpringConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "LimitEnabled"
+   ]
+  },
+  "UIGridStyleLayout": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "SetCustomSortFunction"
+   ],
+   "properties": []
+  },
+  "UserInputService": {
+   "callbacks": [],
+   "events": [
+    "UserCFrameChanged"
+   ],
+   "methods": [
+    "GetUserCFrame"
+   ],
+   "properties": [
+    "ModalEnabled",
+    "UserHeadCFrame"
+   ]
+  },
+  "Vector3Value": {
+   "callbacks": [],
+   "events": [
+    "changed"
+   ],
+   "methods": [],
+   "properties": []
+  },
+  "Workspace": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FilteringEnabled",
+    "InterpolationThrottling"
+   ]
+  },
+  "WorldRoot": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "FindPartOnRay",
+    "FindPartOnRayWithIgnoreList",
+    "FindPartOnRayWithWhitelist",
+    "FindPartsInRegion3",
+    "FindPartsInRegion3WithIgnoreList",
+    "FindPartsInRegion3WithWhiteList",
+    "IsRegion3Empty",
+    "IsRegion3EmptyWithIgnoreList",
+    "findPartOnRay",
+    "findPartsInRegion3"
+   ],
+   "properties": []
+  },
+  "WrapLayer": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Puffiness",
+    "ShrinkFactor"
+   ]
+  },
+  "WrapTarget": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Stiffness"
+   ]
+  }
+ },
  "fetched": "2026-12-22",
  "globals": {
   "functions": [

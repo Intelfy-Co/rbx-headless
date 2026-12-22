@@ -4,10 +4,11 @@ For every class in tests/parity/classes.json this reads the creator docs page
 (https://create.roblox.com/docs/reference/engine/classes/<Class>.md) and keeps
 the members the class defines itself that a game Script can use:
 
-- not deprecated;
 - read or call security None;
 - not gated by the PluginOrOpenCloud or InternalTest capability;
 - not listed in tests/parity/excluded.json (documented as Studio-only in prose).
+
+Deprecated members, which old games still call, are kept apart under "deprecated".
 
 For every datatype in tests/parity/datatypes.json it reads datatypes/<Name>.md
 and keeps the members that are not deprecated: constants, constructors and
@@ -117,9 +118,9 @@ def members(name, text):
             line = re.search(r"^\*(?:Yields · )?Security: (\w+)(.*)\*$", body, re.M)
             if line:
                 security, capabilities = line.group(1), line.group(2)
-        if deprecated or security != "None" or "PluginOrOpenCloud" in capabilities or "InternalTest" in capabilities:
+        if security != "None" or "PluginOrOpenCloud" in capabilities or "InternalTest" in capabilities:
             continue
-        found.append((KINDS[kind], member))
+        found.append((KINDS[kind], member, deprecated))
     return found
 
 
@@ -236,15 +237,18 @@ def main():
     pages = {}
     exclusions = json.loads((HERE / "excluded.json").read_text())
     excluded = exclusions["members"]
-    api = {}
+    api, old = {}, {}
     for entry in classes:
         name = entry["class"]
         groups = {group: set() for group in KINDS.values()}
+        retired = {group: set() for group in KINDS.values()}
         pages[name] = page(name, args.docs)
-        for group, member in members(name, pages[name]):
+        for group, member, deprecated in members(name, pages[name]):
             if member not in excluded.get(name, []):
-                groups[group].add(member)
+                (retired if deprecated else groups)[group].add(member)
         api[name] = {group: sorted(items) for group, items in groups.items()}
+        if any(retired.values()):
+            old[name] = {group: sorted(items) for group, items in retired.items()}
     datatypes = {}
     for entry in json.loads((HERE / "datatypes.json").read_text())["datatypes"]:
         name = entry["datatype"]
@@ -260,6 +264,7 @@ def main():
         "source": "https://create.roblox.com/docs/reference/engine",
         "fetched": datetime.date.today().isoformat(),
         "classes": api,
+        "deprecated": old,
         "datatypes": datatypes,
         "globals": roblox_globals,
     }
