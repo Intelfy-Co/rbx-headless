@@ -1900,6 +1900,7 @@ return function(host, env, world, heartbeat, signal)
 				"services",
 				"stats",
 				"styles",
+				"videos",
 				"virtualinput",
 				"voxels",
 				"webstreams",

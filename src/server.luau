@@ -656,6 +656,7 @@ function host.compileModule(module, o)
 	return compile(module.Source, module:GetFullName(), module, nil, false, host.contextOf(o))
 end
 host.procedural(host, shared)
+host.videos(host, shared, heartbeat)
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")

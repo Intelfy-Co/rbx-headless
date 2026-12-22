@@ -18670,3 +18670,96 @@ fn procedural_models_generate_from_their_module() {
         0,
     );
 }
+
+#[test]
+fn video_players_play_wire_and_sample() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        headless.videos = { ["rbxassetid://7"] = { length = 1, resolution = Vector2.new(1280, 720) }, [8] = 0.5 }
+        local v = Instance.new("VideoPlayer")
+        local log = {}
+        for _, name in { "DidEnd", "DidLoop", "PlayFailed" } do
+            v[name]:Connect(function(why) table.insert(log, if why then `{name}:{why.Name}` else name) end)
+        end
+        assert(not v.IsLoaded and not v.IsPlaying and v.TimeLength == 0 and v.Resolution == Vector2.zero)
+        assert(not pcall(function() v.IsPlaying = true end), "read only")
+        v.PlaybackSpeed, v.Volume = 5, 50
+        assert(v.PlaybackSpeed == 1 and v.Volume == 3)
+        v.PlaybackSpeed, v.Volume = -5, 1
+        assert(v.PlaybackSpeed == 0)
+        v.PlaybackSpeed = 1
+        -- Play loads the video and starts it on the next frame.
+        v.VideoContent = Content.fromUri("rbxassetid://7")
+        v.Parent = workspace
+        v:Play()
+        assert(not v.IsLoaded and not v.IsPlaying)
+        task.wait()
+        assert(v.IsLoaded and v.IsPlaying and v.TimeLength == 1 and v.Resolution == Vector2.new(1280, 720))
+        task.wait(0.5)
+        v:Pause()
+        local held = v.TimePosition
+        assert(not v.IsPlaying and math.abs(held - 0.5) < 0.05, held)
+        task.wait(0.2)
+        assert(v.TimePosition == held)
+        v.TimePosition = 0.9
+        v:Play()
+        task.wait(0.2)
+        assert(not v.IsPlaying and v.TimePosition == 1 and log[1] == "DidEnd")
+        -- At half speed and looping, it wraps without ending.
+        v.Looping, v.PlaybackSpeed = true, 0.5
+        v:Play()
+        assert(v.TimePosition == 0)
+        task.wait(2.2)
+        assert(v.IsPlaying and math.abs(v.TimePosition - 0.1) < 0.05 and log[2] == "DidLoop" and #log == 2, table.concat(log, " "))
+        v:Unload()
+        assert(not v.IsLoaded and not v.IsPlaying and v.TimePosition == 0 and v.TimeLength == 0)
+        v.VideoContent = Content.fromUri("rbxassetid://9")
+        v:Play()
+        task.wait()
+        assert(not v.IsPlaying and log[3] == "PlayFailed:Failure" and headless.limits.missingVideo == 1)
+
+        -- Wires join a player to a display and to audio.
+        local display, wire = Instance.new("VideoDisplay"), Instance.new("Wire")
+        assert(#v:GetInputPins() == 0 and v:GetOutputPins()[1] == "Output" and display:GetInputPins()[1] == "Input" and #display:GetOutputPins() == 0)
+        local wired
+        display.WiringChanged:Connect(function(on, pin, w, other) wired = on and pin == "Input" and w == wire and other == v end)
+        wire.SourceInstance, wire.TargetInstance, wire.Parent = v, display, v
+        assert(wire.Connected and wired and v:GetConnectedWires("Output")[1] == wire and display:GetConnectedWires("Input")[1] == wire)
+        wire.TargetInstance = Instance.new("AudioEmitter")
+        assert(wire.Connected and #display:GetConnectedWires("Input") == 0)
+
+        -- The server's Play reaches clients, whose scripts may pause their own copy.
+        v.VideoContent, v.Looping, v.PlaybackSpeed = Content.fromUri("rbxassetid://7"), false, 1
+        headless.sync()
+        local player = game:GetService("Players"):GetPlayers()[1]
+        v:Play()
+        task.wait(0.2)
+        local playing, at = headless.client(player, "local v = workspace.VideoPlayer return v.IsPlaying, v.TimePosition")
+        assert(playing and math.abs(at - v.TimePosition) < 0.05, `{at} {v.TimePosition}`)
+        headless.client(player, "workspace.VideoPlayer:Pause()")
+        task.wait(0.2)
+        assert(v.IsPlaying and headless.client(player, "return workspace.VideoPlayer.IsPlaying") == false)
+
+        -- Samplers are for clients.
+        local ok, err = pcall(game:GetService("VideoService").CreateVideoSamplerAsync, game:GetService("VideoService"), v.VideoContent, {})
+        assert(not ok and string.find(err, "can only be created on the Client", 1, true), err)
+        assert(headless.client(player, [[
+            local service = game:GetService("VideoService")
+            assert(not pcall(service.CreateVideoSamplerAsync, service, Content.fromUri("rbxassetid://9"), {}))
+            assert(not pcall(service.CreateVideoSamplerAsync, service, Content.fromUri("rbxassetid://7"), { Size = 5 }))
+            local sampler = service:CreateVideoSamplerAsync(Content.fromUri("rbxassetid://7"), { Size = Enum.VideoSampleSize.Full })
+            assert(sampler.TimeLength == 1 and sampler.VideoContent.Uri == "rbxassetid://7")
+            local samples = sampler:GetSamplesAtTimesAsync({ 0, 5, 0.5 })
+            assert(samples[1].Time == 0 and samples[2] == nil and samples[3].Time == 0.5)
+            return typeof(samples[1].Image) == "Content" and samples[1].Image ~= samples[3].Image
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
