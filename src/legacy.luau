@@ -276,6 +276,61 @@ return function(host, env, heartbeat)
 		avatar:Destroy()
 		return model
 	end)
+	---- Dragging
+	-- The mouse or a finger drags a GUI object whose Draggable and Active are on, from a
+	-- press on it or anything inside it, by the offset it moves. DragBegin has the
+	-- position before the press and fires without any movement; DragStopped has the
+	-- pointer's. Studio's own drags end a pixel or two behind the pointer.
+	do
+		local held, drag = {}, {}
+		for _, name in { "DragBegin", "DragStopped" } do
+			property("GuiObject", name, function(o)
+				return event(o, name)
+			end)
+		end
+		function drag.target(input, at)
+			for _, o in host.guiUnderMouse(input, at) do
+				local up = o
+				while up and up:IsA("GuiObject") do
+					if up.Draggable and up.Active then
+						return up
+					end
+					up = up.Parent
+				end
+				local sink = o.InputSink
+				if o.Active or sink == Enum.InputSink.All or sink == Enum.InputSink.Activate then
+					return nil
+				end
+			end
+			return nil
+		end
+		function drag.press(input, o, x, y)
+			held[input] = { object = o, from = o.Position, x = x, y = y, moved = false }
+			event(o, "DragBegin"):fire(o.Position)
+		end
+		function drag.move(input, x, y)
+			local d = held[input]
+			if not d or (x == d.x and y == d.y and not d.moved) then
+				return
+			elseif host.isDestroyed(d.object) or not d.object.Draggable then
+				held[input] = nil
+				return
+			end
+			d.moved = true
+			d.object.Position = d.from + UDim2.fromOffset(x - d.x, y - d.y)
+		end
+		-- Whether the press that ends moved an object.
+		function drag.release(input, x, y)
+			local d = held[input]
+			held[input] = nil
+			if d and not host.isDestroyed(d.object) then
+				event(d.object, "DragStopped"):fire(x, y)
+			end
+			return d ~= nil and d.moved
+		end
+		host.guiDrag = drag
+	end
+
 	---- Terrain cells
 	-- The voxel terrain's stand-ins for the block terrain it replaced, as measured in
 	-- Studio. Setting a cell keeps its block's share of the volume but not its

@@ -20662,6 +20662,83 @@ fn spawning_refills_the_backpack() {
 }
 
 #[test]
+fn draggable_gui_objects_follow_the_pointer() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local player = game.Players.Player1
+        headless.create("PlayerGui").Parent = player
+        task.wait()
+        headless.client(player, [[
+            local me = game.Players.LocalPlayer
+            local screen = Instance.new("ScreenGui")
+            screen.Name, screen.ScreenInsets, screen.Parent = "Drag", Enum.ScreenInsets.CoreUISafeInsets, me:WaitForChild("PlayerGui")
+            _G.log = {}
+            local function make(class, name, x, parent)
+                local o = Instance.new(class)
+                o.Name, o.Size, o.Position, o.Parent = name, UDim2.fromOffset(100, 100), UDim2.new(0, x, 0, 100), parent or screen
+                o.DragBegin:Connect(function(at) table.insert(_G.log, `{name} begin {at.X.Offset},{at.Y.Offset}`) end)
+                o.DragStopped:Connect(function(x, y) table.insert(_G.log, `{name} stop {x},{y}`) end)
+                if o:IsA("GuiButton") then
+                    o.MouseButton1Down:Connect(function() table.insert(_G.log, name .. " down") end)
+                    o.Activated:Connect(function() table.insert(_G.log, name .. " activated") end)
+                end
+                return o
+            end
+            local panel = make("Frame", "panel", 100)
+            panel.Active, panel.Draggable = true, true
+            make("TextButton", "inner", 10, panel).Position = UDim2.fromOffset(10, 10)
+            make("Frame", "passive", 300).Draggable = true
+            make("TextButton", "button", 500).Draggable = true
+        ]])
+        local function log()
+            return headless.client(player, [[
+                local log = table.concat(_G.log, "; ")
+                table.clear(_G.log)
+                return log
+            ]])
+        end
+        local function at(name)
+            return headless.client(player, `return game.Players.LocalPlayer.PlayerGui.Drag.{name}.Position`)
+        end
+        local function drag(from, to)
+            headless.moveMouse(player, from)
+            headless.key(player, Enum.UserInputType.MouseButton1, true)
+            headless.moveMouse(player, (from + to) / 2)
+            headless.moveMouse(player, to)
+            headless.key(player, Enum.UserInputType.MouseButton1, false)
+            headless.moveMouse(player, Vector2.new(5, 5))
+            return log()
+        end
+        -- A press on the button inside the panel drags the panel and is no click.
+        local seen = drag(Vector2.new(150, 150), Vector2.new(180, 170))
+        assert(seen == "panel begin 100,100; panel stop 180,170", seen)
+        assert(at("panel") == UDim2.fromOffset(130, 120), tostring(at("panel")))
+        -- An object that is not Active does not drag.
+        seen = drag(Vector2.new(350, 150), Vector2.new(380, 170))
+        assert(seen == "" and at("passive") == UDim2.fromOffset(300, 100), seen)
+        seen = drag(Vector2.new(550, 150), Vector2.new(520, 140))
+        assert(seen == "button down; button begin 500,100; button stop 520,140", seen)
+        assert(at("button") == UDim2.fromOffset(470, 90))
+        -- A press that does not move still clicks.
+        seen = drag(Vector2.new(520, 140), Vector2.new(520, 140))
+        assert(seen == "button down; button begin 470,90; button stop 520,140; button activated", seen)
+        -- So does a finger.
+        headless.clientGame(player):GetService("UserInputService").TouchEnabled = true
+        headless.gesture(player, "Pan", { position = Vector2.new(150, 200), translation = Vector2.new(-20, 10), duration = 0.1 })
+        seen = log()
+        assert(seen == "panel begin 130,120; panel stop 130,210" and at("panel") == UDim2.fromOffset(110, 130), seen)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn spawning_resets_the_player_gui() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
