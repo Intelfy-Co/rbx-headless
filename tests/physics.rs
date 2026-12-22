@@ -5223,3 +5223,77 @@ fn flat_landings_do_not_spin_and_brute_force_finds_everything() {
  "#,
     );
 }
+
+#[test]
+fn constraints_move_bodies_as_studio_recorded() {
+    test(
+        r#"
+        local V=Vector3.new
+        local RS=game:GetService("RunService")
+        local function part(at,size,anchored)
+            local p=Instance.new("Part")
+            p.Size=V(1,1,1)*size p.CanCollide=false p.Anchored=anchored p.Position=at p.Parent=workspace
+            return p
+        end
+        local function pair(d)
+            local a,b=part(V(0,1000,0),1,true),part(V(d,1000,0),2,false)
+            local x,y=Instance.new("Attachment",a),Instance.new("Attachment",b)
+            return a,b,x,y
+        end
+        local function near(got,want,by,what)
+            assert(math.abs(got-want)<=by,`{what}: {got}, Studio's {want}`)
+        end
+        -- The highest points of a swing after its lowest ones, from the start's height.
+        local function tops(b,frames)
+            local out,last,before={},0,0
+            for _=1,frames do
+                RS.PostSimulation:Wait()
+                local y=b.Position.Y-1000
+                if last>before and last>y then table.insert(out,last) end
+                last,before=y,last
+            end
+            return out
+        end
+        -- A free hinge and a rope lose a little of each swing.
+        local a,b,x,y=pair(0)
+        y.Position=V(0,0,3) b.Position=V(0,1000,-3)
+        local hinge=Instance.new("HingeConstraint")
+        hinge.Attachment0,hinge.Attachment1=x,y hinge.Parent=a
+        local swing=tops(b,80)
+        near(swing[1],-0.213,0.02,"hinge") near(swing[2],-0.397,0.03,"hinge")
+        b:Destroy() a:Destroy()
+        a,b,x,y=pair(12)
+        local rope=Instance.new("RopeConstraint")
+        rope.Attachment0,rope.Attachment1,rope.Length=x,y,12 rope.Parent=a
+        swing=tops(b,200)
+        near(swing[1],-1.723,0.1,"rope") near(swing[2],-2.986,0.15,"rope")
+        b:Destroy() a:Destroy()
+        -- A hinge stops at its limit and stays there.
+        a,b,x,y=pair(0)
+        y.Position=V(0,0,3) x.CFrame=CFrame.new() b.Position=V(0,1000,-3)
+        hinge=Instance.new("HingeConstraint")
+        hinge.Attachment0,hinge.Attachment1=x,y
+        hinge.LimitsEnabled=true hinge.UpperAngle=45 hinge.LowerAngle=-45 hinge.Parent=a
+        task.wait(0.5)
+        near(hinge.CurrentAngle,-45.869,0.05,"hinge limit")
+        b:Destroy() a:Destroy()
+        -- An AlignPosition pulls as a critically damped spring: the speed at each place.
+        a,b,x,y=pair(0)
+        local align=Instance.new("AlignPosition")
+        align.Mode=Enum.PositionAlignmentMode.OneAttachment align.Attachment0=y
+        align.Position=V(10,1000,0) align.MaxForce=1e8 align.Responsiveness=20 align.Parent=b
+        local want={{0.9541,29.473},{2.7282,36.645},{4.9924,31.326},{7.0604,20.575},{8.9602,7.830}}
+        local at,speed,i=0,0,1
+        for _=1,60 do
+            RS.PostSimulation:Wait()
+            local p,v=b.Position.X,b.AssemblyLinearVelocity.X
+            while want[i] and p>=want[i][1] do
+                near(speed+(v-speed)*(want[i][1]-at)/(p-at),want[i][2],0.8,`align at {want[i][1]}`)
+                i+=1
+            end
+            at,speed=p,v
+        end
+        assert(i==#want+1)
+        "#,
+    );
+}

@@ -3641,7 +3641,7 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Joints and constraints are active when they and both parts they connect are in
 	-- the same WorldRoot, and they are enabled. Rigid joints connect parts into
-	-- GetConnectedParts' assemblies; nothing else follows them yet.
+	-- GetConnectedParts' assemblies.
 	local RIGID = { Weld = true, Snap = true, ManualWeld = true, Motor = true, Motor6D = true, WeldConstraint = true, RigidConstraint = true }
 	-- Enabled kinematic AnimationConstraints join parts as Motor6Ds do, except in a
 	-- dead humanoid's model, where they stop holding and leave the ball sockets to it.
@@ -6071,7 +6071,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 				return { locked = locked }
 			end
-			-- Velocity motors, steered each frame toward the target.
+			-- Motors, driven toward the target each frame.
 			for axis = first, if linear then 2 else 5 do
 				motor(axis, { damping = 1e6, max = 0 })
 			end
@@ -6209,9 +6209,9 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		-- Motors drive toward their velocity with at most their torque or force. A servo
-		-- drives toward its target at a speed of the error times its responsiveness, at
-		-- most its speed, with at most its servo torque or force. MotorMaxAcceleration and
-		-- the softlock option are ignored.
+		-- pulls toward its target as a critically damped spring, at most at its speed, with
+		-- at most its servo torque or force (src/drives.rs). MotorMaxAcceleration and the
+		-- softlock option are ignored.
 		-- Others drive bodies before each step, such as ControllerManagers.
 		host.dyn.actuators = host.dyn.actuators or {}
 		function host.dyn.body(p)

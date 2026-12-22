@@ -22438,3 +22438,61 @@ fn materials_and_engine_warnings_match_studio() {
         0,
     );
 }
+
+#[test]
+fn world_guis_measure_as_studio_recorded() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        headless.viewport = Vector2.new(1529, 814)
+        headless.client(game.Players:GetPlayers()[1], [[
+        local V = Vector2.new
+        local cam, gui = workspace.CurrentCamera, game:GetService("StarterGui")
+        cam.CameraType = Enum.CameraType.Scriptable
+        cam.FieldOfView = 70
+        local p = Instance.new("Part")
+        p.Anchored, p.Size, p.Position, p.Parent = true, Vector3.new(8, 6, 2), Vector3.new(0, 500, 0), workspace
+        local b, f = Instance.new("BillboardGui"), Instance.new("Frame")
+        b.Adornee, b.Parent = p, gui
+        f.Size, f.Position, f.Parent = UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.25, 0.25), b
+        -- Studs shrink with the distance and pixels do not, to the half pixel.
+        for _, c in {
+            { UDim2.fromOffset(200, 50), 20, V(200, 50) },
+            { UDim2.fromScale(4, 2), 20, V(116.5, 58) },
+            { UDim2.fromScale(4, 2), 40, V(58, 29) },
+            { UDim2.fromScale(4, 2), 10, V(232.5, 116.5) },
+            { UDim2.new(2, 10, 1, 20), 40, V(39, 34.5) },
+            { UDim2.new(2, 10, 1, 20), 10, V(126.5, 78) },
+        } do
+            cam.CFrame = CFrame.new(3, 501, c[2])
+            b.Size = c[1]
+            assert(b.AbsoluteSize == c[3] and b.AbsolutePosition == V(0, 0), tostring(b.AbsoluteSize))
+            assert(f.AbsoluteSize == c[3] / 2 and f.AbsolutePosition == c[3] / 4)
+        end
+        b.MaxDistance = 5
+        assert(b.AbsoluteSize == V(0, 0))
+        b.MaxDistance = math.huge
+        cam.CFrame = CFrame.new(0, 500, -20)
+        assert(b.AbsoluteSize == V(0, 0))
+        -- A SurfaceGui has its canvas, or its face at PixelsPerStud.
+        local s = Instance.new("SurfaceGui")
+        s.Adornee, s.Parent, f.Parent = p, gui, s
+        assert(s.AbsoluteSize == V(800, 600) and f.AbsoluteSize == V(400, 300))
+        s.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+        for face, size in { Front = V(400, 300), Back = V(400, 300), Left = V(100, 300), Right = V(100, 300), Top = V(100, 400), Bottom = V(100, 400) } do
+            s.Face = Enum.NormalId[face]
+            assert(s.AbsoluteSize == size and f.AbsoluteSize == size / 2, face)
+        end
+        f.Parent = nil
+        f.Size = UDim2.new(0.5, 30, 0, 9)
+        assert(f.AbsoluteSize == V(30, 9))
+        ]])
+        "#,
+        ],
+        0,
+    );
+}
