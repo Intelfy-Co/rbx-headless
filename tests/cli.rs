@@ -20417,6 +20417,61 @@ fn older_collision_group_ids_match_studio() {
 }
 
 #[test]
+fn spawning_refills_the_backpack() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local function tool(name, parent)
+            local t = Instance.new("Tool")
+            t.Name, t.RequiresHandle, t.Parent = name, false, parent
+            return t
+        end
+        local function names(o)
+            local list = {}
+            for _, child in o:GetChildren() do
+                table.insert(list, child.Name)
+            end
+            return table.concat(list, ",")
+        end
+        tool("Sword", game:GetService("StarterPack"))
+        local player = headless.join(1)
+        player:LoadCharacter()
+        assert(names(player.Backpack) == "Sword", names(player.Backpack))
+        tool("Gear", player.StarterGear)
+        tool("Extra", player.Backpack)
+        local character, humanoid = player.Character, player.Character.Humanoid
+        humanoid:EquipTool(player.Backpack.Sword)
+        assert(character:FindFirstChild("Sword"))
+        local log, old = {}, player.Backpack
+        player.CharacterRemoving:Connect(function() table.insert(log, "removing " .. names(player.Backpack)) end)
+        player.ChildRemoved:Connect(function(o) if o == old then table.insert(log, "old") end end)
+        player.ChildAdded:Connect(function(o) if o:IsA("Backpack") then table.insert(log, "new " .. names(o)) end end)
+        player.CharacterAdded:Connect(function() table.insert(log, "added " .. names(player.Backpack)) end)
+        player:LoadCharacter()
+        task.wait()
+        assert(player.Backpack ~= old and old.Parent == nil)
+        log = table.concat(log, "; ")
+        assert(log == "removing Extra; old; new Sword,Gear; added Sword,Gear", log)
+        assert(#player.StarterGear:GetChildren() == 1)
+
+        -- A destroyed character's humanoid has no state, and one without a root runs.
+        assert(humanoid:GetState() == Enum.HumanoidStateType.None)
+        local loose = Instance.new("Humanoid")
+        assert(loose:GetState() == Enum.HumanoidStateType.None)
+        local model = Instance.new("Model")
+        loose.Parent, model.Parent = model, workspace
+        assert(loose:GetState() == Enum.HumanoidStateType.Running)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn older_character_and_avatar_methods_work() {
     run(
         &[
