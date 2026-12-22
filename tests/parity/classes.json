@@ -1,5 +1,5 @@
 {
- "_about": "Roblox classes tracked in docs/parity.md. probe is a Luau expression that yields an object of that class in the simulator; members owned by the class are probed on it.",
+ "_about": "How tests/parity.rs makes an object of each Roblox class to probe, and the area it is shown under. A class with no probe cannot be made in the simulator. It still counts, with every member missing, and so does a class that is not listed here.",
  "classes": [
   {
    "class": "Object",
@@ -1832,16 +1832,6 @@
    "probe": "game:GetService(\"SerializationService\")"
   },
   {
-   "class": "NetworkClient",
-   "area": "Scripts and instances",
-   "probe": "game:GetService(\"NetworkClient\")"
-  },
-  {
-   "class": "NetworkServer",
-   "area": "Scripts and instances",
-   "probe": "game:GetService(\"NetworkServer\")"
-  },
-  {
    "class": "UserSettings",
    "area": "Scripts and instances",
    "probe": "UserSettings()"
@@ -2185,6 +2175,321 @@
    "class": "AdPortal",
    "area": "Platform services",
    "probe": "Instance.new(\"AdPortal\")"
+  },
+  {
+   "class": "Mouse",
+   "area": "Input and UI",
+   "probe": "headless.clientGame(game:GetService(\"Players\"):GetPlayers()[1]).Players.LocalPlayer:GetMouse()"
+  },
+  {
+   "class": "Controller",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"HumanoidController\")"
+  },
+  {
+   "class": "ControlState",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"ControlState\")"
+  },
+  {
+   "class": "Dragger",
+   "area": "Input and UI",
+   "probe": "Instance.new(\"Dragger\")"
+  },
+  {
+   "class": "StarterGear",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"StarterGear\")"
+  },
+  {
+   "class": "PlayerRole",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"PlayerRole\")"
+  },
+  {
+   "class": "AvatarEffectDescription",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"AvatarEffectDescription\")"
+  },
+  {
+   "class": "StateMachineTransitionDefinition",
+   "area": "Players and characters",
+   "probe": "Instance.new(\"StateMachineTransitionDefinition\")"
+  },
+  {
+   "class": "PhysicsActivitySensor",
+   "area": "World and physics",
+   "probe": "Instance.new(\"PhysicsActivitySensor\")"
+  },
+  {
+   "class": "JointsService",
+   "area": "World and physics",
+   "probe": "game:GetService(\"JointsService\")"
+  },
+  {
+   "class": "AudioWindSynthesizer",
+   "area": "Tweens and sound",
+   "probe": "Instance.new(\"AudioWindSynthesizer\")"
+  },
+  {
+   "class": "AdPlacement",
+   "area": "Platform services",
+   "probe": "Instance.new(\"AdPlacement\")"
+  },
+  {
+   "class": "FeatureMatchingTable",
+   "area": "Platform services",
+   "probe": "Instance.new(\"FeatureMatchingTable\")"
+  },
+  {
+   "class": "CoreGuiConfiguration",
+   "area": "Input and UI",
+   "probe": "game:GetService(\"CoreGuiConfiguration\")"
+  },
+  {
+   "class": "CapturesViewConfiguration",
+   "area": "Input and UI"
+  },
+  {
+   "class": "PlayerListConfiguration",
+   "area": "Input and UI"
+  },
+  {
+   "class": "SelfViewConfiguration",
+   "area": "Input and UI"
+  },
+  {
+   "class": "BaseCoreGuiConfiguration",
+   "area": "Input and UI"
+  },
+  {
+   "class": "ScreenshotHud",
+   "area": "Input and UI"
+  },
+  {
+   "class": "AuthService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"AuthService\")"
+  },
+  {
+   "class": "FeatureMatchingService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"FeatureMatchingService\")"
+  },
+  {
+   "class": "NotificationService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"NotificationService\")"
+  },
+  {
+   "class": "PointsService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"PointsService\")"
+  },
+  {
+   "class": "AssetDeliveryProxy",
+   "area": "Platform services",
+   "probe": "game:GetService(\"AssetDeliveryProxy\")"
+  },
+  {
+   "class": "HttpRbxApiService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"HttpRbxApiService\")"
+  },
+  {
+   "class": "VoiceChatInternal",
+   "area": "Platform services",
+   "probe": "game:GetService(\"VoiceChatInternal\")"
+  },
+  {
+   "class": "QueueService",
+   "area": "Data",
+   "probe": "game:GetService(\"QueueService\")"
+  },
+  {
+   "class": "ScriptService",
+   "area": "Scripts and instances",
+   "probe": "game:GetService(\"ScriptService\")"
+  },
+  {
+   "class": "UniqueIdLookupService",
+   "area": "Scripts and instances",
+   "probe": "game:GetService(\"UniqueIdLookupService\")"
+  },
+  {
+   "class": "TestService",
+   "area": "Studio and testing",
+   "probe": "game:GetService(\"TestService\")"
+  },
+  {
+   "class": "StudioTestService",
+   "area": "Studio and testing",
+   "probe": "game:GetService(\"StudioTestService\")"
+  },
+  {
+   "class": "SceneAnalysisService",
+   "area": "Studio and testing",
+   "probe": "game:GetService(\"SceneAnalysisService\")"
+  },
+  {
+   "class": "MicroProfilerService",
+   "area": "Studio and testing",
+   "probe": "game:GetService(\"MicroProfilerService\")"
+  },
+  {
+   "class": "Selection",
+   "area": "Studio and testing",
+   "probe": "game:GetService(\"Selection\")"
+  },
+  {
+   "class": "IncrementalPatchBuilder",
+   "area": "Studio and testing",
+   "probe": "game:GetService(\"IncrementalPatchBuilder\")"
+  },
+  {
+   "class": "FunctionalTest",
+   "area": "Studio and testing",
+   "probe": "Instance.new(\"FunctionalTest\")"
+  },
+  {
+   "class": "RenderingTest",
+   "area": "Studio and testing",
+   "probe": "Instance.new(\"RenderingTest\")"
+  },
+  {
+   "class": "ReflectionMetadataClass",
+   "area": "Studio and testing",
+   "probe": "Instance.new(\"ReflectionMetadataClass\")"
+  },
+  {
+   "class": "ReflectionMetadataItem",
+   "area": "Studio and testing",
+   "probe": "Instance.new(\"ReflectionMetadataClass\")"
+  },
+  {
+   "class": "AssetPatchSettings",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "Capture",
+   "area": "Platform services",
+   "probe": "(function() local got headless.clientGame(game:GetService(\"Players\"):GetPlayers()[1]):GetService(\"CaptureService\"):TakeScreenshotCaptureAsync(function(_, capture) got = capture end, { UICaptureMode = Enum.UICaptureMode.All }) task.wait(0.2) return got end)()"
+  },
+  {
+   "class": "GlobalSettings",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "InputObject",
+   "area": "Input and UI",
+   "probe": "(function() local p, got = game:GetService(\"Players\"):GetPlayers()[1], nil headless.clientGame(game:GetService(\"Players\"):GetPlayers()[1]):GetService(\"UserInputService\").InputBegan:Connect(function(io) got = io end) headless.key(p, Enum.KeyCode.F10, true) task.wait() headless.key(p, Enum.KeyCode.F10, false) return got end)()"
+  },
+  {
+   "class": "MLSession",
+   "area": "Platform services"
+  },
+  {
+   "class": "MemoryStoreDistributedCounter",
+   "area": "Data"
+  },
+  {
+   "class": "NetworkMarker",
+   "area": "Networking"
+  },
+  {
+   "class": "NetworkReplicator",
+   "area": "Networking"
+  },
+  {
+   "class": "NetworkSettings",
+   "area": "Networking"
+  },
+  {
+   "class": "PackageLink",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "PatchMapping",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "QueueMessage",
+   "area": "Data"
+  },
+  {
+   "class": "StandardQueue",
+   "area": "Data"
+  },
+  {
+   "class": "Studio",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "SyncScriptBuilder",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "TaskScheduler",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "TeleportAsyncResult",
+   "area": "Platform services",
+   "probe": "(function() local options = Instance.new(\"TeleportOptions\") options.ShouldReserveServer = true return game:GetService(\"TeleportService\"):TeleportAsync(77, { headless.join(4077) }, options) end)()"
+  },
+  {
+   "class": "TerrainIterateOperation",
+   "area": "World and physics"
+  },
+  {
+   "class": "TerrainModifyOperation",
+   "area": "World and physics"
+  },
+  {
+   "class": "TerrainReadOperation",
+   "area": "World and physics"
+  },
+  {
+   "class": "TerrainWriteOperation",
+   "area": "World and physics"
+  },
+  {
+   "class": "TestCase",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "TestExecutionContext",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "TestFailure",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "TestResult",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "TestRunResult",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "TestSuite",
+   "area": "Studio and testing"
+  },
+  {
+   "class": "TextFilterTranslatedResult",
+   "area": "Platform services",
+   "probe": "game:GetService(\"TextService\"):FilterAndTranslateStringAsync(\"parity\", game:GetService(\"Players\"):GetPlayers()[1].UserId, { \"es-es\" })"
+  },
+  {
+   "class": "VideoCapture",
+   "area": "Platform services",
+   "probe": "(function() local got local s = headless.clientGame(game:GetService(\"Players\"):GetPlayers()[1]):GetService(\"CaptureService\") s:StartVideoCaptureAsync(function(_, capture) got = capture end) task.wait(1) s:StopVideoCapture() task.wait(0.2) return got end)()"
+  },
+  {
+   "class": "VideoSampler",
+   "area": "Platform services"
   }
  ]
 }

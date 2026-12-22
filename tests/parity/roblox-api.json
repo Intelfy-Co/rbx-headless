@@ -1,5 +1,5 @@
 {
- "_about": "Members of each tracked class that a game Script can use, from the Roblox engine API reference. Rebuild with tests/parity/refresh.py.",
+ "_about": "Every member of the Roblox API that a game Script can use, from Studio's API dump and the engine API reference. Rebuild with tests/parity/refresh.py.",
  "classes": {
   "Accessory": {
    "callbacks": [],
@@ -60,12 +60,25 @@
     "Status"
    ]
   },
+  "AdPlacement": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ActivationInstance",
+    "AdFormat",
+    "PlacementId",
+    "RewardId",
+    "RewardImageContent",
+    "RewardName",
+    "Visible"
+   ]
+  },
   "AdPortal": {
    "callbacks": [],
    "events": [],
    "methods": [],
    "properties": [
-    "PortalInvalidReason",
     "Status"
    ]
   },
@@ -91,6 +104,7 @@
    "properties": [
     "BalanceMaxTorque",
     "BalanceSpeed",
+    "LinearImpulse",
     "MaintainAngularMomentum",
     "MaintainLinearMomentum",
     "MoveMaxForce",
@@ -192,7 +206,6 @@
     "GetAnimatedImageClipsChangedSignal",
     "GetAnimatedImageFrameIndexAtTimeAsync",
     "GetAnimationClipAsync",
-    "GetAnimations",
     "GetAnimationsAsync",
     "GetClipEvaluatorAsync",
     "RegisterActiveAnimationClip",
@@ -214,16 +227,6 @@
     "MaxTorque",
     "Transform"
    ]
-  },
-  "AnimationController": {
-   "callbacks": [],
-   "events": [
-    "AnimationPlayed"
-   ],
-   "methods": [
-    "GetPlayingAnimationTracks"
-   ],
-   "properties": []
   },
   "AnimationNodeDefinition": {
    "callbacks": [],
@@ -278,9 +281,12 @@
     "GetMarkerReachedSignal",
     "GetParameter",
     "GetParameterDefaults",
+    "GetTargetInstance",
+    "GetTargetNames",
     "GetTimeOfKeyframe",
     "Play",
     "SetParameter",
+    "SetTargetInstance",
     "Stop"
    ],
    "properties": [
@@ -313,11 +319,14 @@
     "ApplyJointVelocities",
     "GetPlayingAnimationTracks",
     "GetTrackByAnimationId",
-    "LoadAnimation"
+    "LoadAnimation",
+    "RegisterEvaluationParallelCallback"
    ],
    "properties": [
     "EvaluationThrottled",
-    "PreferLodEnabled"
+    "PreferLodEnabled",
+    "RootMotion",
+    "RootMotionWeight"
    ]
   },
   "ArcHandles": {
@@ -332,6 +341,26 @@
    "methods": [],
    "properties": [
     "Axes"
+   ]
+  },
+  "AssetDeliveryProxy": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Interface",
+    "Port",
+    "StartServer"
+   ]
+  },
+  "AssetPatchSettings": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ContentId",
+    "OutputPath",
+    "PatchId"
    ]
   },
   "AssetService": {
@@ -352,10 +381,12 @@
     "CreatePlaceInPlayerInventoryAsync",
     "CreatePlatformContentAsync",
     "CreateSurfaceAppearanceAsync",
+    "CreateTextureAsync",
     "GetAssetIdsForPackageAsync",
     "GetAudioMetadataAsync",
     "GetBundleDetailsAsync",
     "GetGamePlacesAsync",
+    "GetLatestVersionUriAsync",
     "LoadAssetAsync",
     "PromptCreatePlatformContentAsync",
     "PromptImportAnimationClipFromVideoAsync",
@@ -570,16 +601,20 @@
     "GetInputPins",
     "GetInteractingListeners",
     "GetOutputPins",
+    "GetWorldCFrame",
     "SetAngleAttenuation",
     "SetDistanceAttenuation"
    ],
    "properties": [
     "AcousticSimulationEnabled",
     "AudioInteractionGroup",
+    "DiffractionEnabled",
     "DistanceAttenuationBounds",
     "DistanceAttenuationMode",
+    "OcclusionEnabled",
     "PositionInstance",
-    "PositionType"
+    "PositionType",
+    "ReverbEnabled"
    ]
   },
   "AudioEqualizer": {
@@ -697,14 +732,18 @@
     "GetInputPins",
     "GetInteractingEmitters",
     "GetOutputPins",
+    "GetWorldCFrame",
     "SetAngleAttenuation",
     "SetDistanceAttenuation"
    ],
    "properties": [
     "AcousticSimulationEnabled",
     "AudioInteractionGroup",
+    "DiffractionEnabled",
+    "OcclusionEnabled",
     "PositionInstance",
-    "PositionType"
+    "PositionType",
+    "ReverbEnabled"
    ]
   },
   "AudioPitchShifter": {
@@ -926,6 +965,33 @@
     "Square"
    ]
   },
+  "AudioWindSynthesizer": {
+   "callbacks": [],
+   "events": [
+    "WiringChanged"
+   ],
+   "methods": [
+    "GetConnectedWires",
+    "GetInputPins",
+    "GetOutputPins"
+   ],
+   "properties": [
+    "Enabled",
+    "PositionInstance",
+    "PositionType",
+    "Profile",
+    "Volume"
+   ]
+  },
+  "AuthService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CanPromptAccountLinkAsync",
+    "PromptAccountLinkAsync"
+   ],
+   "properties": []
+  },
   "AvatarAccessoryRules": {
    "callbacks": [],
    "events": [],
@@ -954,16 +1020,23 @@
    "methods": [],
    "properties": [
     "AnimationPacksMode",
+    "CheerEmoteOverride",
     "ClimbAnimationOverride",
+    "Dance2EmoteOverride",
+    "Dance3EmoteOverride",
+    "DanceEmoteOverride",
     "FallAnimationOverride",
     "IdleAltAnimationOverride",
     "IdleAnimationOverride",
     "JumpAnimationOverride",
+    "LaughEmoteOverride",
     "MoodAnimationOverride",
+    "PointEmoteOverride",
     "RunAnimationOverride",
     "SwimAnimationOverride",
     "SwimIdleAnimationOverride",
-    "WalkAnimationOverride"
+    "WalkAnimationOverride",
+    "WaveEmoteOverride"
    ]
   },
   "AvatarBodyRules": {
@@ -1057,30 +1130,19 @@
     "PromptUpdateOutfitCompleted"
    ],
    "methods": [
-    "CheckApplyDefaultClothing",
     "CheckApplyDefaultClothingAsync",
-    "ConformToAvatarRules",
     "ConformToAvatarRulesAsync",
     "GetAccessoryType",
-    "GetAvatarRules",
     "GetAvatarRulesAsync",
-    "GetBatchItemDetails",
     "GetBatchItemDetailsAsync",
     "GetBundlesByAssetIdAsync",
-    "GetFavorite",
     "GetFavoriteAsync",
     "GetHeadShapesAsync",
-    "GetInventory",
     "GetInventoryAsync",
-    "GetItemDetails",
     "GetItemDetailsAsync",
-    "GetOutfitDetails",
     "GetOutfitDetailsAsync",
-    "GetOutfits",
     "GetOutfitsAsync",
-    "GetRecommendedAssets",
     "GetRecommendedAssetsAsync",
-    "GetRecommendedBundles",
     "GetRecommendedBundlesAsync",
     "PromptAllowInventoryReadAccess",
     "PromptCreateOutfit",
@@ -1089,10 +1151,18 @@
     "PromptSaveAvatar",
     "PromptSetFavorite",
     "PromptUpdateOutfit",
-    "SearchCatalog",
     "SearchCatalogAsync"
    ],
    "properties": []
+  },
+  "AvatarEffectDescription": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AssetId",
+    "EffectType"
+   ]
   },
   "BackpackItem": {
    "callbacks": [],
@@ -1129,6 +1199,14 @@
     "UpperAngle"
    ]
   },
+  "BaseCoreGuiConfiguration": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Enabled"
+   ]
+  },
   "BasePart": {
    "callbacks": [],
    "events": [
@@ -1150,7 +1228,6 @@
     "GetNetworkOwner",
     "GetNetworkOwnershipAuto",
     "GetNoCollisionConstraints",
-    "GetRootPart",
     "GetTouchingParts",
     "GetVelocityAtPosition",
     "IntersectAsync",
@@ -1215,12 +1292,6 @@
    "methods": [
     "GetGuiObjectsAtPosition"
    ],
-   "properties": []
-  },
-  "BaseRemoteEvent": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
    "properties": []
   },
   "BaseScript": {
@@ -1582,6 +1653,18 @@
     "GroupTransparency"
    ]
   },
+  "Capture": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "CaptureTime",
+    "CaptureType",
+    "LocalId",
+    "SourcePlaceId",
+    "SourceUniverseId"
+   ]
+  },
   "CaptureService": {
    "callbacks": [],
    "events": [
@@ -1603,6 +1686,14 @@
     "UploadCaptureAsync"
    ],
    "properties": []
+  },
+  "CapturesViewConfiguration": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Open"
+   ]
   },
   "ChannelTabsConfiguration": {
    "callbacks": [],
@@ -1808,6 +1899,8 @@
    "methods": [],
    "properties": [
     "Brightness",
+    "ColorLutContent",
+    "ColorLutIntensity",
     "Contrast",
     "Saturation",
     "TintColor"
@@ -1955,6 +2048,43 @@
    ],
    "properties": []
   },
+  "ControlState": {
+   "callbacks": [],
+   "events": [
+    "OnStateChanged"
+   ],
+   "methods": [
+    "AddBoolField",
+    "AddCFrameField",
+    "AddInstanceField",
+    "AddIntField",
+    "AddNumberField",
+    "AddUnitVector3Field",
+    "AddVector2Field",
+    "AddVector3Field",
+    "GetChangedState",
+    "GetReplicationWeight",
+    "GetState",
+    "HasField",
+    "SetField",
+    "UpdateFields"
+   ],
+   "properties": [
+    "Owner"
+   ]
+  },
+  "Controller": {
+   "callbacks": [],
+   "events": [
+    "ButtonChanged"
+   ],
+   "methods": [
+    "BindButton",
+    "GetButton",
+    "UnbindButton"
+   ],
+   "properties": []
+  },
   "ControllerBase": {
    "callbacks": [],
    "events": [],
@@ -1984,7 +2114,9 @@
   "ControllerPartSensor": {
    "callbacks": [],
    "events": [],
-   "methods": [],
+   "methods": [
+    "GetExtents"
+   ],
    "properties": [
     "HitFrame",
     "HitNormal",
@@ -1996,11 +2128,15 @@
     "SensorMode"
    ]
   },
-  "ControllerSensor": {
+  "CoreGuiConfiguration": {
    "callbacks": [],
    "events": [],
    "methods": [],
-   "properties": []
+   "properties": [
+    "CapturesViewConfiguration",
+    "PlayerListConfiguration",
+    "SelfViewConfiguration"
+   ]
   },
   "CustomEvent": {
    "callbacks": [],
@@ -2067,8 +2203,10 @@
   "DataModel": {
    "callbacks": [],
    "events": [
+    "ClientMemoryPressureChanged",
     "GraphicsQualityChangeRequest",
     "Loaded",
+    "ServerLifecycleChanged",
     "ServerLowMemoryWarning",
     "ServerRestartScheduled"
    ],
@@ -2196,12 +2334,6 @@
    "properties": [
     "AllScopes"
    ]
-  },
-  "DataStorePages": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
-   "properties": []
   },
   "DataStoreService": {
    "callbacks": [],
@@ -2419,6 +2551,17 @@
     "WorldAxis",
     "WorldSecondaryAxis"
    ]
+  },
+  "Dragger": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AxisRotate",
+    "MouseDown",
+    "MouseMove",
+    "MouseUp"
+   ],
+   "properties": []
   },
   "DynamicRotate": {
    "callbacks": [],
@@ -2713,6 +2856,24 @@
     "TopBottom"
    ]
   },
+  "FeatureMatchingService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CreateTable"
+   ],
+   "properties": []
+  },
+  "FeatureMatchingTable": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetSchema"
+   ],
+   "properties": [
+    "SchemaName"
+   ]
+  },
   "FileMesh": {
    "callbacks": [],
    "events": [],
@@ -2804,6 +2965,8 @@
     "EvaluateAsync"
    ],
    "properties": [
+    "BuoyancyForce",
+    "BuoyancyTorque",
     "CenterOfPressure",
     "Force",
     "Torque"
@@ -2813,7 +2976,10 @@
    "callbacks": [],
    "events": [],
    "methods": [],
-   "properties": []
+   "properties": [
+    "ExplorerIconContent",
+    "IconTint"
+   ]
   },
   "ForceField": {
    "callbacks": [],
@@ -2823,12 +2989,6 @@
     "Visible"
    ]
   },
-  "FormFactorPart": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
-   "properties": []
-  },
   "Frame": {
    "callbacks": [],
    "events": [],
@@ -2837,13 +2997,19 @@
     "Style"
    ]
   },
-  "GamePassService": {
+  "FunctionalTest": {
    "callbacks": [],
    "events": [],
    "methods": [
-    "PlayerHasPass"
+    "Error",
+    "Failed",
+    "Pass",
+    "Passed",
+    "Warn"
    ],
-   "properties": []
+   "properties": [
+    "Description"
+   ]
   },
   "GamepadService": {
    "callbacks": [],
@@ -2878,6 +3044,7 @@
    "callbacks": [],
    "events": [],
    "methods": [
+    "BakeToMeshAsync",
     "CalculateConstraintsToPreserve",
     "FragmentAsync",
     "GenerateFragmentSites",
@@ -2914,6 +3081,15 @@
    ],
    "properties": []
   },
+  "GlobalSettings": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetFFlag",
+    "GetFVariable"
+   ],
+   "properties": []
+  },
   "Glue": {
    "callbacks": [],
    "events": [],
@@ -2930,6 +3106,7 @@
    "events": [],
    "methods": [],
    "properties": [
+    "AccelerationLean",
     "AccelerationTime",
     "BalanceMaxTorque",
     "BalanceSpeed",
@@ -2937,6 +3114,8 @@
     "Friction",
     "FrictionWeight",
     "GroundOffset",
+    "StandForce",
+    "StandSpeed",
     "TurnSpeedFactor"
    ]
   },
@@ -3061,8 +3240,6 @@
     "MenuOpened"
    ],
    "methods": [
-    "AddSelectionParent",
-    "AddSelectionTuple",
     "CloseInspectMenu",
     "DismissNotification",
     "GetEmotesMenuOpen",
@@ -3073,7 +3250,6 @@
     "InspectPlayerFromHumanoidDescription",
     "InspectPlayerFromUserId",
     "IsTenFootInterface",
-    "RemoveSelectionGroup",
     "Select",
     "SendNotification",
     "SetEmotesMenuOpen",
@@ -3202,6 +3378,14 @@
     "BinType"
    ]
   },
+  "HttpRbxApiService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "RequestLimitedAsync"
+   ],
+   "properties": []
+  },
   "HttpService": {
    "callbacks": [],
    "events": [],
@@ -3223,7 +3407,6 @@
   "Humanoid": {
    "callbacks": [],
    "events": [
-    "AnimationPlayed",
     "ApplyDescriptionFinished",
     "Climbing",
     "Died",
@@ -3257,7 +3440,6 @@
     "GetCanCollideOnDeath",
     "GetLimb",
     "GetMoveVelocity",
-    "GetPlayingAnimationTracks",
     "GetRelativeVelocityAtFloor",
     "GetState",
     "GetStateEnabled",
@@ -3323,7 +3505,6 @@
     "SetEquippedEmotes"
    ],
    "properties": [
-    "AccessoryBlob",
     "BackAccessory",
     "BodyTypeScale",
     "ClimbAnimation",
@@ -3566,6 +3747,19 @@
     "TileSize"
    ]
   },
+  "IncrementalPatchBuilder": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "AddPathsToBundle",
+    "BuildDebouncePeriod",
+    "HighCompression",
+    "SerializePatch",
+    "UseFileLevelCompressionInsteadOfChunk",
+    "ZstdCompression"
+   ]
+  },
   "InputAction": {
    "callbacks": [],
    "events": [
@@ -3606,11 +3800,13 @@
    "callbacks": [],
    "events": [],
    "methods": [
-    "Fire"
+    "Fire",
+    "Recalibrate"
    ],
    "properties": [
     "Backward",
     "ClampMagnitudeToOne",
+    "Deadzone",
     "DisplayImage",
     "DisplayName",
     "Down",
@@ -3641,6 +3837,20 @@
     "Enabled",
     "Priority",
     "Sink"
+   ]
+  },
+  "InputObject": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "IsModifierKeyDown"
+   ],
+   "properties": [
+    "Delta",
+    "KeyCode",
+    "Position",
+    "UserInputState",
+    "UserInputType"
    ]
   },
   "InsertService": {
@@ -3705,7 +3915,6 @@
     "Capabilities",
     "Name",
     "Parent",
-    "PredictionMode",
     "Sandboxed"
    ]
   },
@@ -3761,6 +3970,18 @@
     "Part1"
    ]
   },
+  "JointsService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ClearJoinAfterMoveJoints",
+    "CreateJoinAfterMoveJoints",
+    "SetJoinAfterMoveInstance",
+    "SetJoinAfterMoveTarget",
+    "ShowPermissibleJoints"
+   ],
+   "properties": []
+  },
   "Keyframe": {
    "callbacks": [],
    "events": [],
@@ -3798,7 +4019,6 @@
    "callbacks": [],
    "events": [],
    "methods": [
-    "GetAnimations",
     "GetAnimationsAsync",
     "GetKeyframeSequenceAsync",
     "RegisterActiveKeyframeSequence",
@@ -3809,7 +4029,9 @@
   "LayerCollector": {
    "callbacks": [],
    "events": [],
-   "methods": [],
+   "methods": [
+    "GetGuiObjectsAtPosition"
+   ],
    "properties": [
     "Enabled",
     "ResetOnSpawn",
@@ -3841,6 +4063,7 @@
    ],
    "properties": [
     "Ambient",
+    "AmbientOcclusionIntensity",
     "Brightness",
     "ClockTime",
     "ColorShift_Bottom",
@@ -3848,12 +4071,12 @@
     "EnvironmentDiffuseScale",
     "EnvironmentSpecularScale",
     "ExposureCompensation",
-    "ExtendLightRangeTo120",
     "FogColor",
     "FogEnd",
     "FogStart",
     "GeographicLatitude",
     "GlobalShadows",
+    "LightAttenuationMode",
     "LightingStyle",
     "OutdoorAmbient",
     "PrioritizeLightingQuality",
@@ -3902,12 +4125,6 @@
     "VectorVelocity",
     "VelocityConstraintMode"
    ]
-  },
-  "LocalScript": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
-   "properties": []
   },
   "LocalizationService": {
    "callbacks": [],
@@ -3980,17 +4197,19 @@
     "Name"
    ]
   },
-  "LuaSourceContainer": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
-   "properties": []
-  },
   "MLService": {
    "callbacks": [],
    "events": [],
    "methods": [
     "CreateSessionAsync"
+   ],
+   "properties": []
+  },
+  "MLSession": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ForwardAsync"
    ],
    "properties": []
   },
@@ -4036,7 +4255,9 @@
    ],
    "methods": [
     "BindReceiptHandler",
+    "CanUsersTransferRobuxAsync",
     "GetDeveloperProductsAsync",
+    "GetPassOwnershipAsync",
     "GetProductInfoAsync",
     "GetRobloxSubscriptionDetailsAsync",
     "GetSubscriptionProductInfoAsync",
@@ -4097,6 +4318,15 @@
     "StudsPerTile"
    ]
   },
+  "MemoryStoreDistributedCounter": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAsync",
+    "IncrementAsync"
+   ],
+   "properties": []
+  },
   "MemoryStoreHashMap": {
    "callbacks": [],
    "events": [],
@@ -4124,6 +4354,7 @@
    "callbacks": [],
    "events": [],
    "methods": [
+    "GetDistributedCounter",
     "GetHashMap",
     "GetQueue",
     "GetSortedMap"
@@ -4147,7 +4378,8 @@
    "callbacks": [],
    "events": [],
    "methods": [
-    "ApplyMesh"
+    "ApplyMesh",
+    "GetSurfaceSlotsAsync"
    ],
    "properties": [
     "DoubleSided",
@@ -4176,24 +4408,34 @@
    ],
    "properties": []
   },
+  "MicroProfilerService": {
+   "callbacks": [],
+   "events": [
+    "DataChanged"
+   ],
+   "methods": [
+    "GetDataInRange",
+    "GetDataSize",
+    "ProcessCommand"
+   ],
+   "properties": []
+  },
   "Model": {
    "callbacks": [],
    "events": [],
    "methods": [
     "AddPersistentPlayer",
-    "BreakJoints",
     "GetBoundingBox",
     "GetExtentsSize",
     "GetPersistentPlayers",
-    "GetPrimaryPartCFrame",
     "GetScale",
     "MoveTo",
     "RemovePersistentPlayer",
     "ScaleTo",
-    "SetPrimaryPartCFrame",
     "TranslateBy"
    ],
    "properties": [
+    "ExplorerIconContent",
     "ModelStreamingMode",
     "PrimaryPart",
     "WorldPivot"
@@ -4204,15 +4446,11 @@
    "events": [],
    "methods": [
     "BindReviewableContentEventProcessor",
+    "BindViolationProcessor",
     "CreateReviewableContentAsync",
-    "CreateReviewableContentKey"
+    "CreateReviewableContentKey",
+    "MockViolationCallbackAsync"
    ],
-   "properties": []
-  },
-  "ModuleScript": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
    "properties": []
   },
   "Motor": {
@@ -4232,27 +4470,68 @@
    "events": [],
    "methods": [],
    "properties": [
-    "ChildName",
-    "ParentName",
     "Transform"
    ]
   },
-  "NetworkClient": {
+  "Mouse": {
    "callbacks": [],
    "events": [
-    "ConnectionAccepted",
-    "ConnectionFailed"
+    "Button1Down",
+    "Button1Up",
+    "Button2Down",
+    "Button2Up",
+    "Idle",
+    "Move",
+    "WheelBackward",
+    "WheelForward"
+   ],
+   "methods": [],
+   "properties": [
+    "Hit",
+    "Icon",
+    "IconContent",
+    "Origin",
+    "Target",
+    "TargetFilter",
+    "TargetSurface",
+    "UnitRay",
+    "ViewSizeX",
+    "ViewSizeY",
+    "X",
+    "Y"
+   ]
+  },
+  "NetworkMarker": {
+   "callbacks": [],
+   "events": [
+    "Received"
    ],
    "methods": [],
    "properties": []
   },
-  "NetworkServer": {
+  "NetworkReplicator": {
    "callbacks": [],
    "events": [],
    "methods": [
-    "EncryptStringForPlayerId"
+    "GetPlayer"
    ],
    "properties": []
+  },
+  "NetworkSettings": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "HttpProxyEnabled",
+    "HttpProxyURL",
+    "IncomingReplicationLag",
+    "PrintJoinSizeBreakdown",
+    "PrintPhysicsErrors",
+    "PrintStreamInstanceQuota",
+    "RandomizeJoinInstanceOrder",
+    "RenderStreamedRegions",
+    "ShowActiveAnimationAsset"
+   ]
   },
   "NoCollisionConstraint": {
    "callbacks": [],
@@ -4263,6 +4542,15 @@
     "Part0",
     "Part1"
    ]
+  },
+  "NotificationService": {
+   "callbacks": [],
+   "events": [
+    "Roblox17sConnectionChanged",
+    "Roblox17sEventReceived"
+   ],
+   "methods": [],
+   "properties": []
   },
   "NumberPose": {
    "callbacks": [],
@@ -4330,6 +4618,18 @@
    ],
    "properties": []
   },
+  "PackageLink": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "DefaultName",
+    "PackageContent",
+    "PackageId",
+    "SerializedDefaultAttributes",
+    "VersionNumber"
+   ]
+  },
   "Pages": {
    "callbacks": [],
    "events": [],
@@ -4388,8 +4688,19 @@
    ],
    "properties": [
     "Acceleration",
+    "AlphaErosion",
+    "BaseWarpStrength",
     "Brightness",
     "Color",
+    "DetailContent",
+    "DetailEnabled",
+    "DetailRotSpeed",
+    "DetailRotation",
+    "DetailScrollSpeedX",
+    "DetailScrollSpeedY",
+    "DetailSize",
+    "DetailSquash",
+    "DetailWarpStrength",
     "Drag",
     "EmissionDirection",
     "Enabled",
@@ -4423,6 +4734,14 @@
     "TimeScale",
     "Transparency",
     "VelocityInheritance",
+    "WarpContent",
+    "WarpEnabled",
+    "WarpRotSpeed",
+    "WarpRotation",
+    "WarpScrollSpeedX",
+    "WarpScrollSpeedY",
+    "WarpSize",
+    "WarpSquash",
     "WindAffectsDrag",
     "ZOffset"
    ]
@@ -4436,9 +4755,20 @@
    ],
    "properties": [
     "Acceleration",
+    "AlphaErosion",
+    "BaseWarpStrength",
     "Blend",
     "Brightness",
     "Color",
+    "DetailContent",
+    "DetailEnabled",
+    "DetailRotSpeed",
+    "DetailRotation",
+    "DetailScrollSpeedX",
+    "DetailScrollSpeedY",
+    "DetailSize",
+    "DetailSquash",
+    "DetailWarpStrength",
     "Drag",
     "EmissionAngle",
     "EmissionMode",
@@ -4465,7 +4795,25 @@
     "TextureContent",
     "TimeScale",
     "Transparency",
+    "WarpContent",
+    "WarpEnabled",
+    "WarpRotSpeed",
+    "WarpRotation",
+    "WarpScrollSpeedX",
+    "WarpScrollSpeedY",
+    "WarpSize",
+    "WarpSquash",
     "ZIndex"
+   ]
+  },
+  "PatchMapping": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "FlattenTree",
+    "PatchId",
+    "TargetPath"
    ]
   },
   "Path": {
@@ -4540,6 +4888,16 @@
    ],
    "properties": []
   },
+  "PhysicsActivitySensor": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Active",
+    "Position",
+    "Size"
+   ]
+  },
   "PhysicsService": {
    "callbacks": [],
    "events": [],
@@ -4570,6 +4928,7 @@
     "CharacterAppearanceLoaded",
     "CharacterRemoving",
     "Chatted",
+    "EmotesLoaded",
     "Idled",
     "OnTeleport"
    ],
@@ -4639,17 +4998,30 @@
   },
   "PlayerGui": {
    "callbacks": [],
-   "events": [
-    "TopbarTransparencyChangedSignal"
-   ],
-   "methods": [
-    "GetTopbarTransparency",
-    "SetTopbarTransparency"
-   ],
+   "events": [],
+   "methods": [],
    "properties": [
     "CurrentScreenOrientation",
     "ScreenOrientation",
     "SelectionImageObject"
+   ]
+  },
+  "PlayerListConfiguration": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Open"
+   ]
+  },
+  "PlayerRole": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Color",
+    "Priority",
+    "Text"
    ]
   },
   "PlayerScripts": {
@@ -4719,6 +5091,14 @@
     "Range"
    ]
   },
+  "PointsService": {
+   "callbacks": [],
+   "events": [
+    "PointsAwarded"
+   ],
+   "methods": [],
+   "properties": []
+  },
   "PolicyService": {
    "callbacks": [],
    "events": [],
@@ -4758,12 +5138,6 @@
     "Enabled"
    ]
   },
-  "PrismaticConstraint": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
-   "properties": []
-  },
   "ProceduralModel": {
    "callbacks": [],
    "events": [],
@@ -4797,6 +5171,7 @@
     "ActionText",
     "AutoLocalize",
     "ClickablePrompt",
+    "CollisionGroup",
     "Enabled",
     "Exclusivity",
     "GamepadKeyCode",
@@ -4842,6 +5217,27 @@
     "Size"
    ]
   },
+  "QueueMessage": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetValue"
+   ],
+   "properties": [
+    "Id",
+    "IsFinalDelivery",
+    "Key",
+    "PublishedAt"
+   ]
+  },
+  "QueueService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetStandardQueue"
+   ],
+   "properties": []
+  },
   "RayValue": {
    "callbacks": [],
    "events": [
@@ -4867,6 +5263,40 @@
    ],
    "properties": []
   },
+  "ReflectionMetadataClass": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ExplorerImageIndex",
+    "ExplorerOrder",
+    "Insertable",
+    "PreferredParent"
+   ]
+  },
+  "ReflectionMetadataItem": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Browsable",
+    "ClassCategory",
+    "ClientOnly",
+    "Constraint",
+    "Deprecated",
+    "EditingDisabled",
+    "EditorType",
+    "FFlag",
+    "IsBackend",
+    "PropertyOrder",
+    "ScriptContext",
+    "ServerOnly",
+    "SliderScaling",
+    "UIMaximum",
+    "UIMinimum",
+    "UINumTicks"
+   ]
+  },
   "ReflectionService": {
    "callbacks": [],
    "events": [],
@@ -4877,12 +5307,6 @@
     "GetMethodsOfClass",
     "GetPropertiesOfClass"
    ],
-   "properties": []
-  },
-  "RemoteCommandService": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
    "properties": []
   },
   "RemoteEvent": {
@@ -4909,6 +5333,32 @@
     "InvokeServer"
    ],
    "properties": []
+  },
+  "RenderingTest": {
+   "callbacks": [],
+   "events": [
+    "TestFramesCountdownAboutToStart"
+   ],
+   "methods": [
+    "RenderdocTriggerCapture"
+   ],
+   "properties": [
+    "CFrame",
+    "ComparisonDiffThreshold",
+    "ComparisonMethod",
+    "ComparisonPsnrThreshold",
+    "Description",
+    "FieldOfView",
+    "Orientation",
+    "PerfTest",
+    "Position",
+    "QualityAuto",
+    "QualityLevel",
+    "RenderingTestFrameCount",
+    "ShouldSkip",
+    "Ticket",
+    "Timeout"
+   ]
   },
   "ReplicatedFirst": {
    "callbacks": [],
@@ -5028,6 +5478,20 @@
    ],
    "properties": []
   },
+  "SceneAnalysisService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAnimationMemoryAsync",
+    "GetAudioMemoryAsync",
+    "GetCollisionGeometryMemoryAsync",
+    "GetInstanceCompositionAsync",
+    "GetScriptMemoryAsync",
+    "GetTriangleCompositionAsync",
+    "GetUnparentedInstancesAsync"
+   ],
+   "properties": []
+  },
   "ScreenGui": {
    "callbacks": [],
    "events": [],
@@ -5040,11 +5504,20 @@
     "ScreenInsets"
    ]
   },
-  "Script": {
+  "ScreenshotHud": {
    "callbacks": [],
    "events": [],
    "methods": [],
-   "properties": []
+   "properties": [
+    "CameraButtonIcon",
+    "CameraButtonIconContent",
+    "CameraButtonPosition",
+    "CloseButtonPosition",
+    "CloseWhenScreenshotTaken",
+    "HideCoreGuiForCaptures",
+    "HidePlayerGuiForCaptures",
+    "Visible"
+   ]
   },
   "ScriptContext": {
    "callbacks": [],
@@ -5052,6 +5525,14 @@
     "Error"
    ],
    "methods": [],
+   "properties": []
+  },
+  "ScriptService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "ResolveModulePath"
+   ],
    "properties": []
   },
   "ScrollingFrame": {
@@ -5093,6 +5574,16 @@
    "properties": [
     "Disabled",
     "Occupant"
+   ]
+  },
+  "Selection": {
+   "callbacks": [],
+   "events": [
+    "SelectionChanged"
+   ],
+   "methods": [],
+   "properties": [
+    "SelectionThickness"
    ]
   },
   "SelectionBox": {
@@ -5138,6 +5629,14 @@
     "SurfaceTransparency"
    ]
   },
+  "SelfViewConfiguration": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Open"
+   ]
+  },
   "SensorBase": {
    "callbacks": [],
    "events": [
@@ -5156,14 +5655,6 @@
     "SerializeValue"
    ],
    "properties": []
-  },
-  "ServerScriptService": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
-   "properties": [
-    "LoadStringEnabled"
-   ]
   },
   "ServiceProvider": {
    "callbacks": [],
@@ -5299,6 +5790,7 @@
    "properties": [
     "Color",
     "Enabled",
+    "LocalTransparencyModifier",
     "Opacity",
     "RiseVelocity",
     "Size",
@@ -5306,17 +5798,12 @@
    ]
   },
   "SocialService": {
-   "callbacks": [
-    "OnCallInviteInvoked"
-   ],
+   "callbacks": [],
    "events": [
-    "CallInviteStateChanged",
     "GameInvitePromptClosed",
-    "PhoneBookPromptClosed",
     "ShareSheetClosed"
    ],
    "methods": [
-    "CanSendCallInviteAsync",
     "CanSendGameInviteAsync",
     "GetEventRsvpStatusAsync",
     "GetExperienceEventAsync",
@@ -5327,7 +5814,7 @@
     "PromptFeedbackSubmissionAsync",
     "PromptGameInvite",
     "PromptLinkSharingAsync",
-    "PromptPhoneBook",
+    "PromptRateExperienceAsync",
     "PromptRsvpToEventAsync",
     "ShowSelfView"
    ],
@@ -5351,6 +5838,7 @@
     "Stop"
    ],
    "properties": [
+    "AcousticSimulationEnabled",
     "AudioContent",
     "IsLoaded",
     "IsPaused",
@@ -5403,14 +5891,16 @@
     "AcousticSimulationEnabled",
     "AmbientReverb",
     "CharacterSoundsUseNewApi",
+    "DiffractionEnabled",
     "DistanceFactor",
     "DopplerScale",
     "ListenerCFrame",
     "ListenerObject",
     "ListenerType",
+    "OcclusionEnabled",
     "RespectFilteringEnabled",
-    "RolloffScale",
-    "VolumetricAudio"
+    "ReverbEnabled",
+    "RolloffScale"
    ]
   },
   "Sparkles": {
@@ -5420,6 +5910,7 @@
    "properties": [
     "Color",
     "Enabled",
+    "LocalTransparencyModifier",
     "SparkleColor",
     "TimeScale"
    ]
@@ -5482,6 +5973,24 @@
     "Thickness"
    ]
   },
+  "StandardQueue": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "BatchCommitAsync",
+    "PublishAsync",
+    "SubscribeAsync"
+   ],
+   "properties": []
+  },
+  "StarterGear": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Loaded"
+   ]
+  },
   "StarterGui": {
    "callbacks": [],
    "events": [],
@@ -5492,17 +6001,9 @@
     "SetCoreGuiEnabled"
    ],
    "properties": [
-    "ClipsDescendantsSupportsRotation",
-    "RtlTextSupport",
     "ScreenOrientation",
     "ShowDevelopmentGui"
    ]
-  },
-  "StarterPack": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
-   "properties": []
   },
   "StarterPlayer": {
    "callbacks": [],
@@ -5526,14 +6027,24 @@
     "DevComputerMovementMode",
     "DevTouchCameraMovementMode",
     "DevTouchMovementMode",
-    "EnableDynamicHeads",
     "EnableMouseLockOption",
     "HealthDisplayDistance",
     "LoadCharacterAppearance",
-    "LoadCharacterLayeredClothing",
     "LuaCharacterController",
     "NameDisplayDistance",
+    "PlaceAvatarRules",
     "UserEmotesEnabled"
+   ]
+  },
+  "StateMachineTransitionDefinition": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "From",
+    "Priority",
+    "To",
+    "TransitionId"
    ]
   },
   "Stats": {
@@ -5577,6 +6088,26 @@
    "properties": [
     "Value"
    ]
+  },
+  "Studio": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "LocalAssetsFolder"
+   ]
+  },
+  "StudioTestService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AddPlayers",
+    "CanLeaveTest",
+    "EndTest",
+    "GetTestArgs",
+    "LeaveTest"
+   ],
+   "properties": []
   },
   "StyleBase": {
    "callbacks": [],
@@ -5672,7 +6203,8 @@
     "MetalnessMapContent",
     "NormalMapContent",
     "ResampleMode",
-    "RoughnessMapContent"
+    "RoughnessMapContent",
+    "SurfaceSlot"
    ]
   },
   "SurfaceGui": {
@@ -5725,10 +6257,33 @@
    "events": [],
    "methods": [],
    "properties": [
+    "AccelerationTime",
     "PitchMaxTorque",
     "PitchSpeedFactor",
     "RollMaxTorque",
     "RollSpeedFactor"
+   ]
+  },
+  "SyncScriptBuilder": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "CompileTarget",
+    "CoverageInfo",
+    "DebugInfo",
+    "PackAsSource"
+   ]
+  },
+  "TaskScheduler": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "SchedulerDutyCycle",
+    "SchedulerRate",
+    "ThreadPoolConfig",
+    "ThreadPoolSize"
    ]
   },
   "Team": {
@@ -5752,6 +6307,15 @@
     "GetTeams"
    ],
    "properties": []
+  },
+  "TeleportAsyncResult": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "PrivateServerId",
+    "ReservedServerAccessCode"
+   ]
   },
   "TeleportOptions": {
    "callbacks": [],
@@ -5793,6 +6357,7 @@
     "CellCenterToWorld",
     "CellCornerToWorld",
     "Clear",
+    "ClearVoxelsAsync_beta",
     "CopyRegion",
     "CountCells",
     "FillBall",
@@ -5802,9 +6367,12 @@
     "FillWedge",
     "GetMaterialColor",
     "GetMaterialSlot",
+    "IterateVoxelsAsync_beta",
+    "ModifyVoxelsAsync_beta",
     "PasteRegion",
     "ReadVoxelChannels",
     "ReadVoxels",
+    "ReadVoxelsAsync_beta",
     "ReplaceMaterial",
     "ResetMaterialSlot",
     "SetMaterialColor",
@@ -5813,7 +6381,8 @@
     "WorldToCellPreferEmpty",
     "WorldToCellPreferSolid",
     "WriteVoxelChannels",
-    "WriteVoxels"
+    "WriteVoxels",
+    "WriteVoxelsAsync_beta"
    ],
    "properties": [
     "Decoration",
@@ -5838,12 +6407,174 @@
     "StudsPerTile"
    ]
   },
+  "TerrainIterateOperation": {
+   "callbacks": [],
+   "events": [
+    "Ready"
+   ],
+   "methods": [
+    "CommitBlock"
+   ],
+   "properties": []
+  },
+  "TerrainModifyOperation": {
+   "callbacks": [],
+   "events": [
+    "Ready"
+   ],
+   "methods": [
+    "CommitBlock"
+   ],
+   "properties": []
+  },
+  "TerrainReadOperation": {
+   "callbacks": [],
+   "events": [
+    "Ready"
+   ],
+   "methods": [],
+   "properties": []
+  },
   "TerrainRegion": {
    "callbacks": [],
    "events": [],
    "methods": [],
    "properties": [
     "SizeInCells"
+   ]
+  },
+  "TerrainWriteOperation": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CommitBlock",
+    "GetBlock"
+   ],
+   "properties": []
+  },
+  "TestCase": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Check",
+    "GetTestTags",
+    "Require"
+   ],
+   "properties": [
+    "SuiteName",
+    "TestId",
+    "TestName",
+    "TimeoutSec"
+   ]
+  },
+  "TestExecutionContext": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "Skip"
+   ],
+   "properties": []
+  },
+  "TestFailure": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetActual",
+    "GetExpected",
+    "GetSource"
+   ],
+   "properties": [
+    "Line",
+    "Matcher",
+    "Message",
+    "StackTrace"
+   ]
+  },
+  "TestResult": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetFailures",
+    "GetTestTags"
+   ],
+   "properties": [
+    "Duration",
+    "FailedChecks",
+    "PassedChecks",
+    "SkipReason",
+    "Status",
+    "SuiteName",
+    "TestId",
+    "TestName",
+    "UncaughtError"
+   ]
+  },
+  "TestRunResult": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetTests"
+   ],
+   "properties": [
+    "Duration",
+    "Failed",
+    "Passed",
+    "Skipped",
+    "Status",
+    "Summary",
+    "Total"
+   ]
+  },
+  "TestService": {
+   "callbacks": [],
+   "events": [
+    "ServerCollectConditionalResult",
+    "ServerCollectResult",
+    "TestRegistryChanged"
+   ],
+   "methods": [
+    "Check",
+    "Checkpoint",
+    "Done",
+    "Error",
+    "Fail",
+    "ListTests",
+    "Message",
+    "RegisterSuite",
+    "RegisterTest",
+    "Require",
+    "ResetTestRegistry",
+    "RunTestsAsync",
+    "ScopeTime",
+    "Warn",
+    "isFeatureEnabled"
+   ],
+   "properties": [
+    "AutoRuns",
+    "Description",
+    "Enabled",
+    "ErrorCount",
+    "ExecuteWithStudioRun",
+    "IsPhysicsEnvironmentalThrottled",
+    "IsSleepAllowed",
+    "NumberOfPlayers",
+    "SimulateSecondsLag",
+    "TestCount",
+    "ThrottlePhysicsToRealtime",
+    "Timeout",
+    "WarnCount"
+   ]
+  },
+  "TestSuite": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetTestTags",
+    "RegisterTest"
+   ],
+   "properties": [
+    "SuiteName",
+    "TimeoutSec"
    ]
   },
   "TextBox": {
@@ -5936,6 +6667,7 @@
     "SetDirectChatRequester"
    ],
    "properties": [
+    "AddPlayersOnJoin",
     "DirectChatRequester"
    ]
   },
@@ -5945,6 +6677,7 @@
    "methods": [],
    "properties": [
     "FontFace",
+    "ShowAvatars",
     "Target",
     "UseDefaultFont"
    ]
@@ -6025,6 +6758,18 @@
     "GetNonChatStringForUserAsync"
    ],
    "properties": []
+  },
+  "TextFilterTranslatedResult": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetTranslationForLocale",
+    "GetTranslations"
+   ],
+   "properties": [
+    "SourceLanguage",
+    "SourceText"
+   ]
   },
   "TextGenerator": {
    "callbacks": [],
@@ -6318,6 +7063,7 @@
     "MinDragTranslation",
     "ReferenceUIInstance",
     "ResponseStyle",
+    "Selectable",
     "SelectionModeDragSpeed",
     "SelectionModeRotateSpeed",
     "UIDragSpeedAxisMapping"
@@ -6365,9 +7111,7 @@
   "UIGridStyleLayout": {
    "callbacks": [],
    "events": [],
-   "methods": [
-    "ApplyLayout"
-   ],
+   "methods": [],
    "properties": [
     "AbsoluteContentSize",
     "FillDirection",
@@ -6495,6 +7239,14 @@
     "MaxTextSize",
     "MinTextSize"
    ]
+  },
+  "UniqueIdLookupService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetOrCreateUniqueIdRemoteCommand"
+   ],
+   "properties": []
   },
   "UniversalConstraint": {
    "callbacks": [],
@@ -6751,6 +7503,14 @@
     "MaxVelocity"
    ]
   },
+  "VideoCapture": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "TimeLength"
+   ]
+  },
   "VideoDisplay": {
    "callbacks": [],
    "events": [
@@ -6778,7 +7538,8 @@
     "Ended",
     "Loaded",
     "Paused",
-    "Played"
+    "Played",
+    "SubtitlesChanged"
    ],
    "methods": [
     "Pause",
@@ -6817,8 +7578,6 @@
     "Unload"
    ],
    "properties": [
-    "AutoLoadInStudio",
-    "AutoPlayInStudio",
     "IsLoaded",
     "IsPlaying",
     "Looping",
@@ -6828,6 +7587,17 @@
     "TimePosition",
     "VideoContent",
     "Volume"
+   ]
+  },
+  "VideoSampler": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetSamplesAtTimesAsync"
+   ],
+   "properties": [
+    "TimeLength",
+    "VideoContent"
    ]
   },
   "VideoService": {
@@ -6867,6 +7637,14 @@
     "ScreenInsets"
    ]
   },
+  "VoiceChatInternal": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "IsVoiceEnabledForUserIdAsync"
+   ],
+   "properties": []
+  },
   "VoiceChatService": {
    "callbacks": [],
    "events": [],
@@ -6891,12 +7669,6 @@
    "properties": [
     "ConnectionState"
    ]
-  },
-  "Weld": {
-   "callbacks": [],
-   "events": [],
-   "methods": [],
-   "properties": []
   },
   "WeldConstraint": {
    "callbacks": [],
@@ -6958,32 +7730,13 @@
     "ClientAnimatorThrottling",
     "CurrentCamera",
     "DistributedGameTime",
-    "EnableSLIMAvatars",
     "FallHeightEnabled",
     "FallenPartsDestroyHeight",
-    "FluidForces",
     "GlobalWind",
     "Gravity",
-    "IKControlConstraintSupport",
-    "ImprovedPhysicsReplication",
-    "LayeredClothingCacheOptimizations",
-    "MeshPartHeadsAndAccessories",
-    "MeshStreamingAndImprovedLods",
-    "ModelStreamingBehavior",
-    "NextGenerationReplication",
-    "PathfindingUseImprovedSearch",
-    "PhysicsSteppingMethod",
-    "PlayerCharacterDestroyBehavior",
-    "RejectCharacterDeletions",
-    "RenderingCacheOptimizations",
     "Retargeting",
-    "SandboxedInstanceMode",
-    "SignalBehavior",
     "StreamingEnabled",
-    "Terrain",
-    "TouchesUseCollisionGroups",
-    "UseFixedSimulation",
-    "UseNewLuauTypeSolver"
+    "Terrain"
    ]
   },
   "WorldModel": {
@@ -7035,8 +7788,6 @@
    "properties": [
     "AutoSkin",
     "BindOffset",
-    "Color",
-    "DebugMode",
     "Enabled",
     "NonUniformScaleContent",
     "Order",
@@ -7056,10 +7807,7 @@
     "CreateTextureInCageSpaceAsync",
     "CreateTextureInTargetSpaceAsync"
    ],
-   "properties": [
-    "Color",
-    "DebugMode"
-   ]
+   "properties": []
   },
   "WrapTextureTransfer": {
    "callbacks": [],
@@ -7074,7 +7822,174 @@
    ]
   }
  },
+ "closed": {
+  "AnimationImportData": {
+   "capability": "RobloxScript",
+   "members": 2
+  },
+  "AnimationStreamTrack": {
+   "capability": "RobloxScript",
+   "members": 6
+  },
+  "AuroraScriptObject": {
+   "capability": "RobloxEngine",
+   "members": 3
+  },
+  "BaseImportData": {
+   "capability": "RobloxScript",
+   "members": 5
+  },
+  "ChannelSelectorSoundEffect": {
+   "capability": "RobloxScript",
+   "members": 1
+  },
+  "Collaborator": {
+   "capability": "RobloxScript",
+   "members": 9
+  },
+  "CoreGui": {
+   "capability": "Plugin",
+   "members": 1
+  },
+  "DebuggerBreakpoint": {
+   "capability": "LocalUser",
+   "members": 6
+  },
+  "DebuggerManager": {
+   "capability": "LocalUser",
+   "members": 9
+  },
+  "DebuggerWatch": {
+   "capability": "LocalUser",
+   "members": 1
+  },
+  "DockWidgetPluginGui": {
+   "capability": "Plugin",
+   "members": 1
+  },
+  "DraggerService": {
+   "capability": "Plugin",
+   "members": 15
+  },
+  "ExecutedRemoteCommand": {
+   "capability": "RobloxScript",
+   "members": 4
+  },
+  "ExplorerServiceVisibilityService": {
+   "capability": "RobloxScript",
+   "members": 1
+  },
+  "GroupImportData": {
+   "capability": "RobloxScript",
+   "members": 3
+  },
+  "ImportSession": {
+   "capability": "RobloxScript",
+   "members": 2
+  },
+  "LanguageService": {
+   "capability": "RobloxScript",
+   "members": 1
+  },
+  "LiveSyncService": {
+   "capability": "RobloxScript",
+   "members": 3
+  },
+  "LodDataEntity": {
+   "capability": "RobloxEngine",
+   "members": 1
+  },
+  "MaterialImportData": {
+   "capability": "RobloxScript",
+   "members": 11
+  },
+  "MeshImportData": {
+   "capability": "RobloxScript",
+   "members": 21
+  },
+  "NetworkClient": {
+   "capability": "Plugin",
+   "members": 2
+  },
+  "NetworkServer": {
+   "capability": "RobloxEngine",
+   "members": 1
+  },
+  "Plugin": {
+   "capability": "Plugin",
+   "members": 2
+  },
+  "PluginAction": {
+   "capability": "Plugin",
+   "members": 4
+  },
+  "PluginDragEvent": {
+   "capability": "Plugin",
+   "members": 4
+  },
+  "PluginGui": {
+   "capability": "Plugin",
+   "members": 2
+  },
+  "PluginMenu": {
+   "capability": "Plugin",
+   "members": 2
+  },
+  "PluginToolbarButton": {
+   "capability": "Plugin",
+   "members": 3
+  },
+  "RTAnimationTracker": {
+   "capability": "RobloxScript",
+   "members": 7
+  },
+  "RomarkService": {
+   "capability": "RobloxScript",
+   "members": 1
+  },
+  "RootImportData": {
+   "capability": "RobloxScript",
+   "members": 26
+  },
+  "RuntimeContentService": {
+   "capability": "RobloxEngine",
+   "members": 3
+  },
+  "ScriptDebugger": {
+   "capability": "LocalUser",
+   "members": 22
+  },
+  "StudioAttachment": {
+   "capability": "RobloxScript",
+   "members": 5
+  },
+  "StudioService": {
+   "capability": "Plugin",
+   "members": 8
+  },
+  "TrackerLodController": {
+   "capability": "RobloxScript",
+   "members": 4
+  },
+  "VideoDeviceInput": {
+   "capability": "RobloxScript",
+   "members": 4
+  },
+  "WebSocketClient": {
+   "capability": "RobloxScript",
+   "members": 6
+  },
+  "WebSocketService": {
+   "capability": "RobloxScript",
+   "members": 1
+  }
+ },
  "datatypes": {
+  "AdReward": {
+   "constructors": [],
+   "methods": [],
+   "properties": []
+  },
   "Axes": {
    "constructors": [
     "new"
@@ -7377,6 +8292,16 @@
    "methods": [],
    "properties": []
   },
+  "InstanceHandle": {
+   "constructors": [
+    "new"
+   ],
+   "methods": [
+    "Get",
+    "Wait"
+   ],
+   "properties": []
+  },
   "NumberRange": {
    "constructors": [
     "new"
@@ -7664,6 +8589,20 @@
     "Y"
    ]
   },
+  "User": {
+   "constructors": [
+    "fromId",
+    "fromString"
+   ],
+   "methods": [
+    "ToString"
+   ],
+   "properties": [
+    "DomainId",
+    "DomainType",
+    "Id"
+   ]
+  },
   "ValueCurveKey": {
    "constructors": [
     "new"
@@ -7812,10 +8751,32 @@
    ],
    "properties": []
   },
-  "AnimationController": {
+  "AnimationClipProvider": {
    "callbacks": [],
    "events": [],
    "methods": [
+    "GetAnimations"
+   ],
+   "properties": []
+  },
+  "AnimationConstraint": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "C0",
+    "C1",
+    "Part0",
+    "Part1"
+   ]
+  },
+  "AnimationController": {
+   "callbacks": [],
+   "events": [
+    "AnimationPlayed"
+   ],
+   "methods": [
+    "GetPlayingAnimationTracks",
     "LoadAnimation"
    ],
    "properties": []
@@ -7876,6 +8837,25 @@
     "AudioSubtype"
    ]
   },
+  "AvatarEditorService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CheckApplyDefaultClothing",
+    "ConformToAvatarRules",
+    "GetAvatarRules",
+    "GetBatchItemDetails",
+    "GetFavorite",
+    "GetInventory",
+    "GetItemDetails",
+    "GetOutfitDetails",
+    "GetOutfits",
+    "GetRecommendedAssets",
+    "GetRecommendedBundles",
+    "SearchCatalog"
+   ],
+   "properties": []
+  },
   "BadgeService": {
    "callbacks": [],
    "events": [],
@@ -7898,6 +8878,7 @@
    "methods": [
     "BreakJoints",
     "GetRenderCFrame",
+    "GetRootPart",
     "MakeJoints",
     "breakJoints",
     "getMass",
@@ -8113,6 +9094,15 @@
    ],
    "properties": []
   },
+  "Controller": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "bindButton",
+    "getButton"
+   ],
+   "properties": []
+  },
   "CylindricalConstraint": {
    "callbacks": [],
    "events": [],
@@ -8204,6 +9194,14 @@
     "formFactor"
    ]
   },
+  "GamePassService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "PlayerHasPass"
+   ],
+   "properties": []
+  },
   "GlobalDataStore": {
    "callbacks": [],
    "events": [],
@@ -8249,7 +9247,11 @@
   "GuiService": {
    "callbacks": [],
    "events": [],
-   "methods": [],
+   "methods": [
+    "AddSelectionParent",
+    "AddSelectionTuple",
+    "RemoveSelectionGroup"
+   ],
    "properties": [
     "IsModalDialog",
     "IsWindows"
@@ -8266,6 +9268,7 @@
   "Humanoid": {
    "callbacks": [],
    "events": [
+    "AnimationPlayed",
     "CustomStatusAdded",
     "CustomStatusRemoved",
     "StatusAdded",
@@ -8276,6 +9279,7 @@
     "AddStatus",
     "ApplyDescription",
     "ApplyDescriptionReset",
+    "GetPlayingAnimationTracks",
     "GetStatuses",
     "HasCustomStatus",
     "HasStatus",
@@ -8365,6 +9369,14 @@
     "part1"
    ]
   },
+  "KeyframeSequenceProvider": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetAnimations"
+   ],
+   "properties": []
+  },
   "LayerCollector": {
    "callbacks": [],
    "events": [],
@@ -8432,11 +9444,14 @@
    "callbacks": [],
    "events": [],
    "methods": [
+    "BreakJoints",
     "GetModelCFrame",
     "GetModelSize",
+    "GetPrimaryPartCFrame",
     "MakeJoints",
     "ResetOrientationToIdentity",
     "SetIdentityOrientation",
+    "SetPrimaryPartCFrame",
     "breakJoints",
     "makeJoints",
     "move",
@@ -8450,6 +9465,19 @@
    "methods": [],
    "properties": [
     "LinkedSource"
+   ]
+  },
+  "Mouse": {
+   "callbacks": [],
+   "events": [
+    "KeyDown",
+    "KeyUp",
+    "keyDown"
+   ],
+   "methods": [],
+   "properties": [
+    "hit",
+    "target"
    ]
   },
   "NumberValue": {
@@ -8476,6 +9504,24 @@
     "changed"
    ],
    "methods": [],
+   "properties": []
+  },
+  "OpenCloudApiV1": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "CreateModel",
+    "CreateUserNotificationAsync"
+   ],
+   "properties": []
+  },
+  "OpenCloudService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "GetApiV1",
+    "InvokeAsync"
+   ],
    "properties": []
   },
   "ParticleEmitter": {
@@ -8561,6 +9607,17 @@
     "userId"
    ]
   },
+  "PlayerGui": {
+   "callbacks": [],
+   "events": [
+    "TopbarTransparencyChangedSignal"
+   ],
+   "methods": [
+    "GetTopbarTransparency",
+    "SetTopbarTransparency"
+   ],
+   "properties": []
+  },
   "Players": {
    "callbacks": [],
    "events": [],
@@ -8579,6 +9636,17 @@
     "localPlayer",
     "numPlayers"
    ]
+  },
+  "PointsService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [
+    "AwardPoints",
+    "GetAwardablePoints",
+    "GetGamePointBalance",
+    "GetPointBalance"
+   ],
+   "properties": []
   },
   "Pose": {
    "callbacks": [],
@@ -8603,6 +9671,16 @@
     "fire"
    ],
    "properties": []
+  },
+  "ScreenshotHud": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "ExperienceNameOverlayEnabled",
+    "OverlayFont",
+    "UsernameOverlayEnabled"
+   ]
   },
   "SelectionBox": {
    "callbacks": [],
@@ -8655,10 +9733,17 @@
    ]
   },
   "SocialService": {
-   "callbacks": [],
-   "events": [],
+   "callbacks": [
+    "OnCallInviteInvoked"
+   ],
+   "events": [
+    "CallInviteStateChanged",
+    "PhoneBookPromptClosed"
+   ],
    "methods": [
-    "PromptLinkSharing"
+    "CanSendCallInviteAsync",
+    "PromptLinkSharing",
+    "PromptPhoneBook"
    ],
    "properties": []
   },
@@ -8702,6 +9787,14 @@
    ],
    "methods": [],
    "properties": []
+  },
+  "SyncScriptBuilder": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "RawBytecode"
+   ]
   },
   "Team": {
    "callbacks": [],
@@ -8768,6 +9861,14 @@
     "IsSmooth"
    ]
   },
+  "TestService": {
+   "callbacks": [],
+   "events": [],
+   "methods": [],
+   "properties": [
+    "Is30FpsThrottleEnabled"
+   ]
+  },
   "TextBox": {
    "callbacks": [],
    "events": [],
@@ -8818,6 +9919,7 @@
    "callbacks": [],
    "events": [],
    "methods": [
+    "ApplyLayout",
     "SetCustomSortFunction"
    ],
    "properties": []
@@ -8842,6 +9944,31 @@
    ],
    "methods": [],
    "properties": []
+  },
+  "VoiceChatInternal": {
+   "callbacks": [],
+   "events": [
+    "StateChanged"
+   ],
+   "methods": [
+    "GetAudioProcessingSettings",
+    "GetMicDevices",
+    "GetParticipants",
+    "GetVoiceChatApiVersion",
+    "GetVoiceChatAvailable",
+    "IsPublishPaused",
+    "IsSubscribePaused",
+    "JoinByGroupId",
+    "JoinByGroupIdToken",
+    "Leave",
+    "PublishPause",
+    "SetMicDevice",
+    "SubscribePause",
+    "SubscribePauseAll"
+   ],
+   "properties": [
+    "VoiceChatState"
+   ]
   },
   "Workspace": {
    "callbacks": [],
@@ -8887,6 +10014,5216 @@
    ]
   }
  },
+ "empty": [
+  "AdvancedDragger",
+  "AnimationFromVideoCreatorService",
+  "AnimationGraphDefinition",
+  "AnimationNode",
+  "AnimationRigData",
+  "AnimationValueOutputDefinition",
+  "Annotation",
+  "AudioPages",
+  "AvatarRules",
+  "Backpack",
+  "BanHistoryPages",
+  "BaseRemoteEvent",
+  "BevelMesh",
+  "BlockMesh",
+  "BodyMover",
+  "BrowserService",
+  "CacheableContentProvider",
+  "CapturesPages",
+  "CatalogPages",
+  "ChangeHistoryService",
+  "CharacterAppearance",
+  "ClientReplicator",
+  "ClusterPacketCache",
+  "Configuration",
+  "ConfigureServerService",
+  "ControllerSensor",
+  "ControllerService",
+  "CookiesService",
+  "CornerWedgePart",
+  "CreatorStoreService",
+  "CurveAnimation",
+  "CylinderMesh",
+  "DataModelSession",
+  "DataStorePages",
+  "DataStoreVersionPages",
+  "DebugSettings",
+  "FeatureRestrictionManager",
+  "File",
+  "FlagStandService",
+  "FriendPages",
+  "FriendService",
+  "GameSettings",
+  "GenericChallengeService",
+  "GenericSettings",
+  "Geometry",
+  "GuiBase",
+  "GuiLabel",
+  "GuiMain",
+  "GuidRegistryService",
+  "HSRDataContentProvider",
+  "HandlesBase",
+  "Hat",
+  "HeapProfilerService",
+  "HeightmapImporterService",
+  "HiddenSurfaceRemovalAsset",
+  "Hint",
+  "Hole",
+  "Hopper",
+  "HumanoidController",
+  "ILegacyStudioBridge",
+  "InstanceExtensionsService",
+  "InstanceRegistryService",
+  "IntersectOperation",
+  "InventoryPages",
+  "KeyboardService",
+  "LinkedInstanceService",
+  "LocalScript",
+  "LoginService",
+  "LuaSettings",
+  "LuaSourceContainer",
+  "LuaWebService",
+  "ManualGlue",
+  "ManualSurfaceJointInstance",
+  "ManualWeld",
+  "MemStorageConnection",
+  "MemStorageService",
+  "MemoryStoreHashMapPages",
+  "MeshContentProvider",
+  "MomentsService",
+  "MotorFeature",
+  "MouseService",
+  "NegateOperation",
+  "NetworkPeer",
+  "OperationGraph",
+  "OutfitPages",
+  "PackageService",
+  "Packages",
+  "PartOperationAsset",
+  "PatchBundlerFileWatch",
+  "Path3D",
+  "PermissionsService",
+  "PhysicsSettings",
+  "PlacesService",
+  "Plane",
+  "PlaneConstraint",
+  "Platform",
+  "PlayerData",
+  "PlayerDataService",
+  "PlayerMouse",
+  "PluginManagementService",
+  "PopLatencyService",
+  "Preloaded",
+  "PrismaticConstraint",
+  "ProcessInstancePhysicsService",
+  "PublishService",
+  "RecommendationPages",
+  "ReflectionMetadata",
+  "ReflectionMetadataCallbacks",
+  "ReflectionMetadataClasses",
+  "ReflectionMetadataEnum",
+  "ReflectionMetadataEnumItem",
+  "ReflectionMetadataEnums",
+  "ReflectionMetadataEvents",
+  "ReflectionMetadataFunctions",
+  "ReflectionMetadataMember",
+  "ReflectionMetadataProperties",
+  "ReflectionMetadataYieldFunctions",
+  "RemoteCommandService",
+  "RemoteDebuggerServer",
+  "RenderSettings",
+  "ReplicatedStorage",
+  "RigidConstraint",
+  "RomarkRbxAnalyticsService",
+  "Rotate",
+  "RotateP",
+  "RotateV",
+  "RunningAverageItemDouble",
+  "RunningAverageItemInt",
+  "RunningAverageTimeIntervalItem",
+  "ScreenshotCapture",
+  "Script",
+  "ScriptBuilder",
+  "ScriptProfilerService",
+  "SelectionHighlightManager",
+  "ServerReplicator",
+  "ServerScriptService",
+  "ServerStorage",
+  "ServiceVisibilityService",
+  "SessionCheckService",
+  "SlimContentProvider",
+  "Snap",
+  "SolidModelContentProvider",
+  "SpawnerService",
+  "StandardPages",
+  "StarterCharacterScripts",
+  "StarterPack",
+  "StarterPlayerScripts",
+  "StartupMessageService",
+  "StatsItem",
+  "Status",
+  "StopWatchReporter",
+  "StudioTheme",
+  "StylingService",
+  "TextBoxService",
+  "TextChatConfigurations",
+  "TextDocument",
+  "TimerService",
+  "TotalCountTimeIntervalItem",
+  "TouchInputService",
+  "TouchTransmitter",
+  "TraceRouteService",
+  "UGCValidationService",
+  "UIBase",
+  "UIComponent",
+  "UIConstraint",
+  "UIDragDetectorService",
+  "UILayout",
+  "UnionOperation",
+  "VRStatusService",
+  "ValueBase",
+  "VehicleController",
+  "VideoCaptureService",
+  "VideoScreenCaptureService",
+  "ViewportCamera",
+  "VirtualInputManager",
+  "VirtualUser",
+  "VisibilityCheckDispatcher",
+  "Visit",
+  "VisualizationMode",
+  "VisualizationModeCategory",
+  "VisualizationModeService",
+  "WedgePart",
+  "Weld",
+  "WorkspaceAnnotation"
+ ],
+ "enums": {
+  "AccessModifierType": [
+   "Allow",
+   "Deny"
+  ],
+  "AccessoryType": [
+   "Back",
+   "DressSkirt",
+   "Eyebrow",
+   "Eyelash",
+   "Face",
+   "Front",
+   "Hair",
+   "Hat",
+   "Jacket",
+   "LeftShoe",
+   "Neck",
+   "Pants",
+   "RightShoe",
+   "Shirt",
+   "Shorts",
+   "Shoulder",
+   "Sweater",
+   "TShirt",
+   "Unknown",
+   "Waist"
+  ],
+  "AccountLinkAvailability": [
+   "Available",
+   "DeviceIneligible",
+   "PlayerIneligible"
+  ],
+  "ActionOnAutoResumeSync": [
+   "DontResume",
+   "KeepLocal",
+   "KeepStudio"
+  ],
+  "ActionOnStopSync": [
+   "AlwaysAsk",
+   "DeleteLocalFiles",
+   "KeepLocalFiles"
+  ],
+  "ActionType": [
+   "Draw",
+   "Lose",
+   "Nothing",
+   "Pause",
+   "Win"
+  ],
+  "ActivePayerStatus": [
+   "Casual50Percent",
+   "Intermediate35Percent",
+   "Lapsed",
+   "Never",
+   "Top15Percent",
+   "Unknown"
+  ],
+  "ActuatorRelativeTo": [
+   "Attachment0",
+   "Attachment1",
+   "World"
+  ],
+  "ActuatorType": [
+   "Motor",
+   "None",
+   "Servo"
+  ],
+  "AdAvailabilityResult": [
+   "DeviceIneligible",
+   "ExperienceIneligible",
+   "InternalError",
+   "IsAvailable",
+   "NoFill",
+   "PlayerIneligible",
+   "PublisherIneligible"
+  ],
+  "AdEventType": [],
+  "AdFormat": [
+   "RewardedVideo"
+  ],
+  "AdShape": [
+   "HorizontalRectangle"
+  ],
+  "AdTeleportMethod": [
+   "InGameMenuBackButton",
+   "PortalForward",
+   "UIBackButton",
+   "Undefined"
+  ],
+  "AdUIEventType": [
+   "AdLabelClicked",
+   "CloseButtonClicked",
+   "FullscreenButtonClicked",
+   "PauseButtonClicked",
+   "PauseEventTriggered",
+   "PlayButtonClicked",
+   "PlayEventTriggered",
+   "VolumeButtonClicked",
+   "WhyThisAdClicked"
+  ],
+  "AdUIType": [
+   "Image",
+   "None",
+   "Video"
+  ],
+  "AdUnitStatus": [
+   "Active",
+   "Inactive"
+  ],
+  "AdornCullingMode": [
+   "Automatic",
+   "Never"
+  ],
+  "AdornShading": [
+   "AlwaysOnTop",
+   "Default",
+   "Shaded",
+   "XRay",
+   "XRayShaded"
+  ],
+  "AgeCheckStatus": [
+   "Checked",
+   "Unchecked"
+  ],
+  "AlignType": [
+   "AllAxes",
+   "PrimaryAxisLookAt",
+   "PrimaryAxisParallel",
+   "PrimaryAxisPerpendicular"
+  ],
+  "AlphaMode": [
+   "Opaque",
+   "Overlay",
+   "TintMask",
+   "Transparency"
+  ],
+  "AnalyticsCustomFieldKeys": [
+   "CustomField01",
+   "CustomField02",
+   "CustomField03"
+  ],
+  "AnalyticsEconomyAction": [
+   "Acquire",
+   "Default",
+   "Spend"
+  ],
+  "AnalyticsEconomyFlowType": [
+   "Sink",
+   "Source"
+  ],
+  "AnalyticsEconomyTransactionType": [
+   "ContextualPurchase",
+   "Gameplay",
+   "IAP",
+   "Onboarding",
+   "Shop",
+   "TimedReward"
+  ],
+  "AnalyticsLogLevel": [
+   "Debug",
+   "Error",
+   "Fatal",
+   "Information",
+   "Trace",
+   "Warning"
+  ],
+  "AnalyticsProgressionStatus": [
+   "Abandon",
+   "Begin",
+   "Complete",
+   "Default",
+   "Fail"
+  ],
+  "AnalyticsProgressionType": [
+   "Complete",
+   "Custom",
+   "Fail",
+   "Start"
+  ],
+  "AnimatedImageScaleType": [
+   "Crop",
+   "Fit",
+   "Stretch",
+   "Tile"
+  ],
+  "AnimationClipFromVideoStatus": [
+   "Cancelled",
+   "ErrorGeneric",
+   "ErrorMultiplePeople",
+   "ErrorNoPersonDetected",
+   "ErrorUploadingVideo",
+   "ErrorVideoTooLong",
+   "ErrorVideoUnstable",
+   "Initializing",
+   "Pending",
+   "Processing",
+   "Success",
+   "Timeout"
+  ],
+  "AnimationNodeBlend2DInputMode": [
+   "Cartesian",
+   "Polar"
+  ],
+  "AnimationNodeBlendMode": [
+   "Add",
+   "Over",
+   "Subtract"
+  ],
+  "AnimationNodeInterruptible": [
+   "Always",
+   "Finished",
+   "Trigger"
+  ],
+  "AnimationNodePhaseSync": [
+   "Synced",
+   "Unsynced"
+  ],
+  "AnimationNodePlayMode": [
+   "Loop",
+   "OnceAndHold",
+   "OnceAndReset",
+   "PingPong"
+  ],
+  "AnimationNodeTransitionType": [
+   "CrossFade",
+   "DeadBlend",
+   "InertialBlend"
+  ],
+  "AnimationNodeTransitionWhen": [
+   "BeforeFinished",
+   "Finished"
+  ],
+  "AnimationNodeType": [
+   "AddNode",
+   "Blend1DNode",
+   "Blend2DNode",
+   "ClipNode",
+   "CompositeNode",
+   "GraphOutput",
+   "InvalidNode",
+   "MaskNode",
+   "OneShotNode",
+   "OverNode",
+   "PrioritySelectNode",
+   "RandomSequenceNode",
+   "SelectNode",
+   "SequenceNode",
+   "SpeedNode",
+   "StateMachineNode",
+   "SubtractNode"
+  ],
+  "AnimationNodeWaitFor": [
+   "Finished",
+   "Trigger"
+  ],
+  "AnimationPriority": [
+   "Action",
+   "Action2",
+   "Action3",
+   "Action4",
+   "Core",
+   "Idle",
+   "Movement"
+  ],
+  "AnimationValueNodeType": [
+   "Expression",
+   "FeatureMatching",
+   "Invalid"
+  ],
+  "AnimatorRetargetingMode": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "AnnotationChannelContentPreference": [
+   "All",
+   "None",
+   "Unknown"
+  ],
+  "AnnotationEditingMode": [
+   "None",
+   "PlacingNew",
+   "WritingNew"
+  ],
+  "AnnotationPlaceContentPreference": [
+   "All",
+   "MentionsAndReplies",
+   "None",
+   "Unknown"
+  ],
+  "AnnotationRequestStatus": [
+   "ErrorInternalFailure",
+   "ErrorModerated",
+   "ErrorNotFound",
+   "Loading",
+   "Success"
+  ],
+  "AnnotationRequestType": [
+   "Create",
+   "Delete",
+   "Edit",
+   "Resolve",
+   "Unknown"
+  ],
+  "AntiAliasing": [
+   "Disabled",
+   "Enabled"
+  ],
+  "AppLifecycleManagerState": [
+   "Active",
+   "Detached",
+   "Hidden",
+   "Inactive"
+  ],
+  "AppShellActionType": [
+   "AvatarEditorPageLoaded",
+   "CampaignPageLoaded",
+   "GamePageLoaded",
+   "HomePageInteractive",
+   "HomePageLoaded",
+   "None",
+   "OpenApp",
+   "ReadConversation",
+   "TapAvatarTab",
+   "TapCampaignPageTab",
+   "TapChatTab",
+   "TapConversationEntry",
+   "TapGamePageTab",
+   "TapHomePageTab"
+  ],
+  "AppShellFeature": [
+   "AvatarEditor",
+   "Chat",
+   "GamePage",
+   "HomePage",
+   "Landing",
+   "More",
+   "None",
+   "WatchPage"
+  ],
+  "AppUpdateStatus": [
+   "Available",
+   "AvailableBetaProgram",
+   "AvailableBoundChannel",
+   "Failed",
+   "NotAvailable",
+   "NotSupported",
+   "Unknown"
+  ],
+  "ApplyShadowMode": [
+   "Shape",
+   "Text"
+  ],
+  "ApplyStrokeMode": [
+   "Border",
+   "Contextual"
+  ],
+  "AspectType": [
+   "FitWithinMaxSize",
+   "ScaleWithParentSize"
+  ],
+  "AssetCreatorType": [
+   "Group",
+   "User"
+  ],
+  "AssetFetchStatus": [
+   "Failure",
+   "Loading",
+   "None",
+   "Success",
+   "TimedOut"
+  ],
+  "AssetRepresentation": [
+   "FullLength",
+   "ShortPreview"
+  ],
+  "AssetType": [
+   "AnimatedImage",
+   "Animation",
+   "Audio",
+   "AvatarBackground",
+   "BackAccessory",
+   "Badge",
+   "ClimbAnimation",
+   "ComputeFunction",
+   "DeathAnimation",
+   "Decal",
+   "DressSkirtAccessory",
+   "DynamicHead",
+   "EarAccessory",
+   "EmoteAnimation",
+   "EyeAccessory",
+   "EyeMakeup",
+   "EyebrowAccessory",
+   "EyelashAccessory",
+   "Face",
+   "FaceAccessory",
+   "FaceMakeup",
+   "FallAnimation",
+   "FontFamily",
+   "FrontAccessory",
+   "GamePass",
+   "Gear",
+   "HairAccessory",
+   "Hat",
+   "Head",
+   "IdleAnimation",
+   "Image",
+   "JacketAccessory",
+   "JumpAnimation",
+   "LeftArm",
+   "LeftLeg",
+   "LeftShoeAccessory",
+   "LipMakeup",
+   "Lua",
+   "Mesh",
+   "MeshPart",
+   "Model",
+   "MoodAnimation",
+   "NeckAccessory",
+   "Package",
+   "Pants",
+   "PantsAccessory",
+   "Place",
+   "Plugin",
+   "PoseAnimation",
+   "RightArm",
+   "RightLeg",
+   "RightShoeAccessory",
+   "RunAnimation",
+   "Shirt",
+   "ShirtAccessory",
+   "ShortsAccessory",
+   "ShoulderAccessory",
+   "SpawnEffect",
+   "SweaterAccessory",
+   "SwimAnimation",
+   "TShirt",
+   "TShirtAccessory",
+   "TextDocument",
+   "Torso",
+   "Video",
+   "WaistAccessory",
+   "WalkAnimation"
+  ],
+  "AssetTypeVerification": [
+   "Always",
+   "ClientOnly",
+   "Default"
+  ],
+  "AudioApiRollout": [
+   "Automatic",
+   "Disabled",
+   "Enabled"
+  ],
+  "AudioCaptureMode": [],
+  "AudioChannelLayout": [
+   "Mono",
+   "Quad",
+   "Stereo",
+   "Surround_5",
+   "Surround_5_1",
+   "Surround_7_1",
+   "Surround_7_1_4"
+  ],
+  "AudioFilterType": [
+   "Bandpass",
+   "HighShelf",
+   "Highpass12dB",
+   "Highpass24dB",
+   "Highpass48dB",
+   "LowShelf",
+   "Lowpass12dB",
+   "Lowpass24dB",
+   "Lowpass48dB",
+   "Lowpass6dB",
+   "Notch",
+   "Peak"
+  ],
+  "AudioPositionType": [
+   "Instance",
+   "Parent"
+  ],
+  "AudioSampleFormat": [
+   "Float32",
+   "Int16"
+  ],
+  "AudioSimulationFidelity": [
+   "Automatic",
+   "None"
+  ],
+  "AudioSortType": [
+   "LongestToShortest",
+   "MostUsed",
+   "RecentlyCreated",
+   "Relevance",
+   "ShortestToLongest",
+   "Trending"
+  ],
+  "AudioSubType": [
+   "Music",
+   "SoundEffect"
+  ],
+  "AudioWindowSize": [
+   "Large",
+   "Medium",
+   "Small"
+  ],
+  "AuthorityMode": [
+   "Automatic",
+   "Server"
+  ],
+  "AutoIndentRule": [
+   "Absolute",
+   "Off",
+   "Relative"
+  ],
+  "AutomaticSize": [
+   "None",
+   "X",
+   "XY",
+   "Y"
+  ],
+  "AvatarAssetType": [
+   "AvatarBackground",
+   "BackAccessory",
+   "ClimbAnimation",
+   "DressSkirtAccessory",
+   "DynamicHead",
+   "EmoteAnimation",
+   "EyeMakeup",
+   "EyebrowAccessory",
+   "EyelashAccessory",
+   "Face",
+   "FaceAccessory",
+   "FaceMakeup",
+   "FallAnimation",
+   "FrontAccessory",
+   "Gear",
+   "HairAccessory",
+   "Hat",
+   "Head",
+   "IdleAnimation",
+   "JacketAccessory",
+   "JumpAnimation",
+   "LeftArm",
+   "LeftLeg",
+   "LeftShoeAccessory",
+   "LipMakeup",
+   "MoodAnimation",
+   "NeckAccessory",
+   "Pants",
+   "PantsAccessory",
+   "RightArm",
+   "RightLeg",
+   "RightShoeAccessory",
+   "RunAnimation",
+   "Shirt",
+   "ShirtAccessory",
+   "ShortsAccessory",
+   "ShoulderAccessory",
+   "SpawnEffect",
+   "SweaterAccessory",
+   "SwimAnimation",
+   "TShirt",
+   "TShirtAccessory",
+   "Torso",
+   "WaistAccessory",
+   "WalkAnimation"
+  ],
+  "AvatarChatServiceFeature": [
+   "None",
+   "PlaceAudio",
+   "PlaceVideo",
+   "UniverseAudio",
+   "UniverseVideo",
+   "UserAudio",
+   "UserAudioEligible",
+   "UserBanned",
+   "UserVerifiedForVoice",
+   "UserVideo",
+   "UserVideoEligible"
+  ],
+  "AvatarContextMenuOption": [
+   "Chat",
+   "Emote",
+   "Friend",
+   "InspectMenu"
+  ],
+  "AvatarEffectType": [
+   "None",
+   "Spawn"
+  ],
+  "AvatarGenerationError": [
+   "Canceled",
+   "DownloadFailed",
+   "JobNotFound",
+   "None",
+   "Offensive",
+   "Timeout",
+   "Unknown"
+  ],
+  "AvatarItemType": [
+   "Asset",
+   "Bundle"
+  ],
+  "AvatarPromptResult": [
+   "Failed",
+   "PermissionDenied",
+   "Success"
+  ],
+  "AvatarSettingsAccessoryLimitMethod": [
+   "PreviewRemove",
+   "PreviewScale",
+   "Remove",
+   "Scale"
+  ],
+  "AvatarSettingsAccessoryMode": [
+   "CustomLimit",
+   "PlayerChoice"
+  ],
+  "AvatarSettingsAnimationClipsMode": [],
+  "AvatarSettingsAnimationPacksMode": [
+   "PlayerChoice",
+   "StandardR15",
+   "StandardR6"
+  ],
+  "AvatarSettingsAppearanceMode": [],
+  "AvatarSettingsBuildMode": [
+   "CustomBuild",
+   "PlayerChoice"
+  ],
+  "AvatarSettingsCharacterControllerMode": [
+   "LegacyHumanoid",
+   "LuaCharacterController"
+  ],
+  "AvatarSettingsClothingMode": [
+   "CustomLimit",
+   "PlayerChoice"
+  ],
+  "AvatarSettingsCollisionMode": [
+   "Default",
+   "Legacy",
+   "SingleCollider"
+  ],
+  "AvatarSettingsCustomAccessoryMode": [],
+  "AvatarSettingsCustomBodyType": [],
+  "AvatarSettingsCustomClothingMode": [],
+  "AvatarSettingsHitAndTouchDetectionMode": [],
+  "AvatarSettingsJumpMode": [
+   "JumpHeight",
+   "JumpPower"
+  ],
+  "AvatarSettingsLegacyCollisionMode": [],
+  "AvatarSettingsScaleMode": [
+   "CustomScale",
+   "PlayerChoice"
+  ],
+  "AvatarSettingsTouchAndQueryDetectionMode": [
+   "UseCollider",
+   "UseHitbox",
+   "UseParts"
+  ],
+  "AvatarThumbnailCustomizationType": [
+   "Closeup",
+   "FullBody"
+  ],
+  "AvatarUnificationMode": [],
+  "Axis": [
+   "X",
+   "Y",
+   "Z"
+  ],
+  "BasicMeshPartShape": [
+   "Capsule",
+   "Cone",
+   "RoundedBox"
+  ],
+  "BenefitType": [
+   "AvatarAsset",
+   "AvatarBundle",
+   "DeveloperProduct"
+  ],
+  "BinType": [
+   "Clone",
+   "GameTool",
+   "Grab",
+   "Hammer",
+   "Script"
+  ],
+  "BodyPart": [
+   "Head",
+   "LeftArm",
+   "LeftLeg",
+   "RightArm",
+   "RightLeg",
+   "Torso"
+  ],
+  "BodyPartR15": [
+   "Head",
+   "LeftFoot",
+   "LeftHand",
+   "LeftLowerArm",
+   "LeftLowerLeg",
+   "LeftUpperArm",
+   "LeftUpperLeg",
+   "LowerTorso",
+   "RightFoot",
+   "RightHand",
+   "RightLowerArm",
+   "RightLowerLeg",
+   "RightUpperArm",
+   "RightUpperLeg",
+   "RootPart",
+   "Unknown",
+   "UpperTorso"
+  ],
+  "BorderMode": [
+   "Inset",
+   "Middle",
+   "Outline"
+  ],
+  "BorderStrokePosition": [
+   "Center",
+   "Inner",
+   "Outer"
+  ],
+  "BranchStatus": [
+   "Archived",
+   "Draft",
+   "Merged",
+   "ReadyToMerge"
+  ],
+  "BreakReason": [
+   "Error",
+   "Other",
+   "SpecialBreakpoint",
+   "UserBreakpoint"
+  ],
+  "BreakpointRemoveReason": [
+   "Requested",
+   "ScriptChanged",
+   "ScriptRemoved"
+  ],
+  "BulkMoveMode": [
+   "FireAllEvents",
+   "FireCFrameChanged"
+  ],
+  "BundleType": [
+   "Animations",
+   "BodyParts",
+   "DynamicHead",
+   "DynamicHeadAvatar",
+   "Shoes"
+  ],
+  "Button": [
+   "Dismount",
+   "Jump"
+  ],
+  "ButtonStyle": [
+   "Custom",
+   "RobloxButton",
+   "RobloxButtonDefault",
+   "RobloxRoundButton",
+   "RobloxRoundDefaultButton",
+   "RobloxRoundDropdownButton"
+  ],
+  "CageType": [
+   "Inner",
+   "Outer"
+  ],
+  "CameraMode": [
+   "Classic",
+   "LockFirstPerson"
+  ],
+  "CameraNavigationModel": [
+   "IndustryCompatible",
+   "Roblox"
+  ],
+  "CameraPanMode": [
+   "Classic",
+   "EdgeBump"
+  ],
+  "CameraRotateCursorLock": [
+   "BothModes",
+   "FpsOnly",
+   "Never"
+  ],
+  "CameraSpeedAdjustBinding": [
+   "AltScroll",
+   "None",
+   "RmbScroll"
+  ],
+  "CameraType": [
+   "Attach",
+   "Custom",
+   "Fixed",
+   "Follow",
+   "Orbital",
+   "Scriptable",
+   "Track",
+   "Watch"
+  ],
+  "CanCollaborateError": [
+   "AgeVerificationCountryBlocked",
+   "Invalid",
+   "None",
+   "NotAgeVerified",
+   "NotAuthorized",
+   "NotFound",
+   "OtherCollaboratorSettingsPreventTrust",
+   "OtherUserCannotCollaborate",
+   "OutsideAgeBucket",
+   "OutsideAgeBucketTcPc",
+   "OutsideOwnerAgeBucket",
+   "PCBlock",
+   "TooManyCollaborators"
+  ],
+  "CaptureGalleryPermission": [
+   "ReadAndUpload"
+  ],
+  "CaptureType": [
+   "Screenshot",
+   "Video"
+  ],
+  "CatalogCategoryFilter": [
+   "CommunityCreations",
+   "Featured",
+   "None",
+   "Premium",
+   "Recommended"
+  ],
+  "CatalogSortAggregation": [
+   "AllTime",
+   "Past12Hours",
+   "Past3Days",
+   "PastDay",
+   "PastMonth",
+   "PastWeek"
+  ],
+  "CatalogSortType": [
+   "Bestselling",
+   "MostFavorited",
+   "PriceHighToLow",
+   "PriceLowToHigh",
+   "RecentlyCreated",
+   "Relevance"
+  ],
+  "CellBlock": [
+   "CornerWedge",
+   "HorizontalWedge",
+   "InverseCornerWedge",
+   "Solid",
+   "VerticalWedge"
+  ],
+  "CellMaterial": [
+   "Aluminum",
+   "Asphalt",
+   "BluePlastic",
+   "Brick",
+   "Cement",
+   "CinderBlock",
+   "Empty",
+   "Gold",
+   "Granite",
+   "Grass",
+   "Gravel",
+   "Iron",
+   "MossyStone",
+   "RedPlastic",
+   "Sand",
+   "Water",
+   "WoodLog",
+   "WoodPlank"
+  ],
+  "CellOrientation": [
+   "NegX",
+   "NegZ",
+   "X",
+   "Z"
+  ],
+  "CenterDialogType": [
+   "ModalDialog",
+   "PlayerInitiatedDialog",
+   "QuitDialog",
+   "UnsolicitedDialog"
+  ],
+  "CharacterControlMode": [
+   "Default",
+   "Legacy",
+   "LuaCharacterController",
+   "NoCharacterController"
+  ],
+  "ChatCallbackType": [
+   "OnClientFormattingMessage",
+   "OnClientSendingMessage",
+   "OnCreatingChatWindow",
+   "OnServerReceivingMessage"
+  ],
+  "ChatColor": [
+   "Blue",
+   "Green",
+   "Red",
+   "White"
+  ],
+  "ChatMode": [
+   "Menu",
+   "TextAndMenu"
+  ],
+  "ChatPrivacyMode": [
+   "AllUsers",
+   "Friends",
+   "NoOne"
+  ],
+  "ChatRestrictionStatus": [
+   "NotRestricted",
+   "Restricted",
+   "Unknown"
+  ],
+  "ChatStyle": [
+   "Bubble",
+   "Classic",
+   "ClassicAndBubble"
+  ],
+  "ChatVersion": [
+   "LegacyChatService",
+   "TextChatService"
+  ],
+  "ClientAnimatorThrottlingMode": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "CloseReason": [
+   "DeveloperShutdown",
+   "DeveloperUpdate",
+   "Moderation",
+   "OutOfMemory",
+   "RobloxMaintenance",
+   "ServerEmpty",
+   "Unknown"
+  ],
+  "CollaboratorStatus": [
+   "Editing3D",
+   "None",
+   "PrivateScripting",
+   "Scripting"
+  ],
+  "CollisionFidelity": [
+   "Box",
+   "Default",
+   "Hull",
+   "PreciseConvexDecomposition",
+   "Tunable"
+  ],
+  "CommandPermission": [
+   "LocalUser",
+   "Plugin"
+  ],
+  "CompileTarget": [
+   "Client",
+   "CoreScript",
+   "CoreScriptRaw",
+   "Studio"
+  ],
+  "CompletionAcceptanceBehavior": [
+   "Insert",
+   "InsertOnEnterReplaceOnTab",
+   "Replace",
+   "ReplaceOnEnterInsertOnTab"
+  ],
+  "CompletionItemKind": [
+   "Class",
+   "Color",
+   "Constant",
+   "Constructor",
+   "Enum",
+   "EnumMember",
+   "Event",
+   "Field",
+   "File",
+   "Folder",
+   "Function",
+   "Interface",
+   "Keyword",
+   "Method",
+   "Module",
+   "Operator",
+   "Property",
+   "Reference",
+   "Snippet",
+   "Struct",
+   "Text",
+   "TypeParameter",
+   "Unit",
+   "Value",
+   "Variable"
+  ],
+  "CompletionItemTag": [
+   "AddParens",
+   "ClientServerBoundaryViolation",
+   "CommandLinePermissions",
+   "Deprecated",
+   "IncorrectIndexType",
+   "Invalidated",
+   "PluginPermissions",
+   "PutCursorBeforeEnd",
+   "PutCursorInParens",
+   "RobloxPermissions",
+   "TypeCorrect"
+  ],
+  "CompletionTriggerKind": [
+   "Invoked",
+   "TriggerCharacter",
+   "TriggerForIncompleteCompletions"
+  ],
+  "CompositeValueCurveType": [
+   "ColorHSV",
+   "ColorRGB",
+   "NumberRange",
+   "Rect",
+   "UDim",
+   "UDim2",
+   "Vector2",
+   "Vector3"
+  ],
+  "CompressionAlgorithm": [
+   "Zstd"
+  ],
+  "ComputerCameraMovementMode": [
+   "CameraToggle",
+   "Classic",
+   "Default",
+   "Follow",
+   "Orbital"
+  ],
+  "ComputerMovementMode": [
+   "ClickToMove",
+   "Default",
+   "KeyboardMouse"
+  ],
+  "ConfigSnapshotErrorState": [
+   "LoadFailed",
+   "None"
+  ],
+  "ConnectionError": [
+   "AlreadyConnected",
+   "AndroidAnticheatKick",
+   "AndroidEmulatorKick",
+   "AndroidRootedKick",
+   "ConnectErrors",
+   "ConnectionBanned",
+   "DisconnectBadhash",
+   "DisconnectBlockedIP",
+   "DisconnectBySecurityPolicy",
+   "DisconnectClientFailure",
+   "DisconnectClientRequest",
+   "DisconnectCloudEditKick",
+   "DisconnectCollaboratorNotAgeVerified",
+   "DisconnectCollaboratorOwnerActionRequired",
+   "DisconnectCollaboratorPermissionRevoked",
+   "DisconnectCollaboratorRequestedEviction",
+   "DisconnectCollaboratorTooManyCollaborators",
+   "DisconnectCollaboratorTrustedConnectionsRequired",
+   "DisconnectCollaboratorTrustedConnectionsRequiredPC",
+   "DisconnectCollaboratorUnderage",
+   "DisconnectCollaboratorUnknownError",
+   "DisconnectConnectionLost",
+   "DisconnectDevMaintenance",
+   "DisconnectDuplicatePlayer",
+   "DisconnectDuplicateTicket",
+   "DisconnectErrors",
+   "DisconnectEvicted",
+   "DisconnectHashTimeout",
+   "DisconnectIdle",
+   "DisconnectIllegalTeleport",
+   "DisconnectLuaKick",
+   "DisconnectModeratedGame",
+   "DisconnectNewSecurityKeyMismatch",
+   "DisconnectOnRemoteSysStats",
+   "DisconnectOutOfMemoryKeepPlayingLeave",
+   "DisconnectPlayerless",
+   "DisconnectPrivateServerKickout",
+   "DisconnectProtocolMismatch",
+   "DisconnectRaknetErrors",
+   "DisconnectReceivePacketError",
+   "DisconnectReceivePacketStreamError",
+   "DisconnectRejoin",
+   "DisconnectRemoteAttestationBootValidationFailure",
+   "DisconnectRemoteAttestationGeneralFailure",
+   "DisconnectRemoteAttestationOSOutOfDate",
+   "DisconnectRemoteAttestationTimeout",
+   "DisconnectRemoteAttestationUnsupported",
+   "DisconnectRobloxMaintenance",
+   "DisconnectRomarkEndOfTest",
+   "DisconnectSecurityKeyMismatch",
+   "DisconnectSendPacketError",
+   "DisconnectTimeout",
+   "DisconnectTransportIoError",
+   "DisconnectTransportIoInternetError",
+   "DisconnectTransportNgtcp2Error",
+   "DisconnectTransportProtocolError",
+   "DisconnectTransportQuicError",
+   "DisconnectTransportRnaError",
+   "DisconnectVerboselyModeratedGame",
+   "DisconnectWrongVersion",
+   "DisconnectionNotification",
+   "IPRecentlyConnected",
+   "IncompatibleProtocolVersion",
+   "InvalidPassword",
+   "NetworkInternal",
+   "NetworkMisbehavior",
+   "NetworkSecurity",
+   "NetworkSend",
+   "NetworkTimeout",
+   "NoFreeIncomingConnections",
+   "OK",
+   "OurSystemRequiresSecurity",
+   "PhantomFreeze",
+   "PlacelaunchAgeVerificationRequired",
+   "PlacelaunchCollaborationCoreGated",
+   "PlacelaunchCoreGated",
+   "PlacelaunchCreatorBan",
+   "PlacelaunchCustomMessage",
+   "PlacelaunchDeviceBlock",
+   "PlacelaunchDisabled",
+   "PlacelaunchError",
+   "PlacelaunchErrors",
+   "PlacelaunchFlooded",
+   "PlacelaunchGameEnded",
+   "PlacelaunchGameFull",
+   "PlacelaunchHashException",
+   "PlacelaunchHashExpired",
+   "PlacelaunchHttpError",
+   "PlacelaunchOtherError",
+   "PlacelaunchParentalApprovalRequired",
+   "PlacelaunchPartyCannotFit",
+   "PlacelaunchRestricted",
+   "PlacelaunchUnauthorized",
+   "PlacelaunchUserLeft",
+   "PlacelaunchUserPrivacyUnauthorized",
+   "PlacelaunchVipOwnerNotPresent",
+   "PlayerRemoved",
+   "ReplacementReady",
+   "ReplicatorTimeout",
+   "ScreentimeLockoutKick",
+   "SecurityKeyMismatch",
+   "ServerEmpty",
+   "ServerOutOfMemory",
+   "ServerShutdown",
+   "TeleportErrors",
+   "TeleportFailure",
+   "TeleportFlooded",
+   "TeleportGameEnded",
+   "TeleportGameFull",
+   "TeleportGameNotFound",
+   "TeleportIsTeleporting",
+   "TeleportUnauthorized",
+   "TransportErrors",
+   "Unknown"
+  ],
+  "ConnectionState": [
+   "Connected",
+   "Disconnected"
+  ],
+  "ContentExportFormat": [
+   "Gltf",
+   "Obj"
+  ],
+  "ContentExportIssue": [
+   "BonesCollapsed",
+   "GeometryUnavailable",
+   "InvalidSkinningData",
+   "PermissionNotGranted",
+   "SkinningUnavailable",
+   "TextureUnavailable"
+  ],
+  "ContentSourceType": [
+   "None",
+   "Object",
+   "Opaque",
+   "Uri"
+  ],
+  "ContextActionPriority": [
+   "High",
+   "Low",
+   "Medium"
+  ],
+  "ContextActionResult": [
+   "Pass",
+   "Sink"
+  ],
+  "ControlMode": [
+   "Classic",
+   "MouseLockSwitch"
+  ],
+  "CoreGuiType": [
+   "All",
+   "AvatarSwitcher",
+   "Backpack",
+   "Captures",
+   "Chat",
+   "EmotesMenu",
+   "ExperienceShop",
+   "Health",
+   "PlayerList",
+   "SelfView"
+  ],
+  "CreateAssetResult": [
+   "PermissionDenied",
+   "Success",
+   "Unknown",
+   "UploadFailed"
+  ],
+  "CreateContentResult": [
+   "PermissionDenied",
+   "StorageLimitExceeded",
+   "Success",
+   "Unknown",
+   "UploadFailed"
+  ],
+  "CreateOutfitFailure": [
+   "InvalidName",
+   "Other",
+   "OutfitLimitReached"
+  ],
+  "CreatorType": [
+   "Group",
+   "User"
+  ],
+  "CreatorTypeFilter": [
+   "All",
+   "Group",
+   "User"
+  ],
+  "CurrencyType": [
+   "Default",
+   "Robux",
+   "Tix"
+  ],
+  "CustomCameraMode": [
+   "Classic",
+   "Default",
+   "Follow"
+  ],
+  "DataModelChangeType": [
+   "Add",
+   "AddPackage",
+   "Modify",
+   "Remove"
+  ],
+  "DataModelExtractorFileType": [
+   "FirstSlice",
+   "NonFirstSlice",
+   "PlaceFile"
+  ],
+  "DataStoreRequestType": [
+   "GetAsync",
+   "GetSortedAsync",
+   "GetVersionAsync",
+   "ListAsync",
+   "OnUpdate",
+   "OrderedList",
+   "OrderedRead",
+   "OrderedRemove",
+   "OrderedWrite",
+   "RemoveVersionAsync",
+   "SetIncrementAsync",
+   "SetIncrementSortedAsync",
+   "StandardList",
+   "StandardRead",
+   "StandardRemove",
+   "StandardWrite",
+   "UpdateAsync"
+  ],
+  "DebugBreakModeType": [
+   "Always",
+   "Never",
+   "Unhandled"
+  ],
+  "DebuggerEndReason": [
+   "ClientRequest",
+   "ConfigurationFailed",
+   "Disconnected",
+   "InvalidHost",
+   "RpcError",
+   "ServerProtocolMismatch",
+   "ServerShutdown",
+   "Timeout"
+  ],
+  "DebuggerExceptionBreakMode": [
+   "Always",
+   "Never",
+   "Unhandled"
+  ],
+  "DebuggerFrameType": [
+   "C",
+   "Lua"
+  ],
+  "DebuggerPauseReason": [
+   "Breakpoint",
+   "Entrypoint",
+   "Exception",
+   "Requested",
+   "SingleStep",
+   "Unknown"
+  ],
+  "DebuggerResumeType": [
+   "Resume",
+   "StepInto",
+   "StepOut",
+   "StepOver"
+  ],
+  "DebuggerStatus": [
+   "ConnectionClosed",
+   "ConnectionLost",
+   "InternalError",
+   "InvalidArgument",
+   "InvalidResponse",
+   "InvalidState",
+   "RpcError",
+   "Success",
+   "Timeout"
+  ],
+  "DefaultScriptSyncFileType": [
+   "Lua",
+   "Luau"
+  ],
+  "DevCameraOcclusionMode": [
+   "Invisicam",
+   "Zoom"
+  ],
+  "DevComputerCameraMovementMode": [
+   "CameraToggle",
+   "Classic",
+   "Follow",
+   "Orbital",
+   "UserChoice"
+  ],
+  "DevComputerMovementMode": [
+   "ClickToMove",
+   "KeyboardMouse",
+   "Scriptable",
+   "UserChoice"
+  ],
+  "DevTouchCameraMovementMode": [
+   "Classic",
+   "Follow",
+   "Orbital",
+   "UserChoice"
+  ],
+  "DevTouchMovementMode": [
+   "ClickToMove",
+   "DPad",
+   "DynamicThumbstick",
+   "Scriptable",
+   "Thumbpad",
+   "Thumbstick",
+   "UserChoice"
+  ],
+  "DeveloperMemoryTag": [
+   "Animation",
+   "BaseParts",
+   "GeometryCSG",
+   "GraphicsMeshParts",
+   "GraphicsParticles",
+   "GraphicsParts",
+   "GraphicsSlimModels",
+   "GraphicsSolidModels",
+   "GraphicsSpatialHash",
+   "GraphicsTerrain",
+   "GraphicsTexture",
+   "GraphicsTextureCharacter",
+   "Gui",
+   "HttpCache",
+   "Instances",
+   "Internal",
+   "LuaHeap",
+   "Navigation",
+   "PhysicsCollision",
+   "Script",
+   "Signals",
+   "Sounds",
+   "StreamingSounds",
+   "TerrainVoxels"
+  ],
+  "DeviceFeatureType": [
+   "DeviceCapture",
+   "InExperienceFAE"
+  ],
+  "DeviceForm": [
+   "Console",
+   "Desktop",
+   "Phone",
+   "Tablet",
+   "VR"
+  ],
+  "DeviceLevel": [
+   "High",
+   "Low",
+   "Medium"
+  ],
+  "DeviceSimulatorScalingMode": [
+   "ActualResolution",
+   "FitToWindow",
+   "ScaleToPhysicalSize"
+  ],
+  "DeviceType": [
+   "Desktop",
+   "Phone",
+   "TV",
+   "Tablet",
+   "Unknown"
+  ],
+  "DialogBehaviorType": [
+   "MultiplePlayers",
+   "SinglePlayer"
+  ],
+  "DialogPurpose": [
+   "Help",
+   "Quest",
+   "Shop"
+  ],
+  "DialogTone": [
+   "Enemy",
+   "Friendly",
+   "Neutral"
+  ],
+  "DigitsRigDescriptionSide": [
+   "Left",
+   "None",
+   "Right"
+  ],
+  "DiscountType": [
+   "Uncategorized"
+  ],
+  "DisplayScalingMode": [
+   "Default",
+   "Legacy",
+   "Responsive"
+  ],
+  "DisplaySize": [
+   "Large",
+   "Medium",
+   "Small"
+  ],
+  "DistanceAttenuationMode": [
+   "Custom",
+   "Inverse",
+   "InverseTapered",
+   "Linear",
+   "LinearSquared"
+  ],
+  "DomainType": [
+   "Experience",
+   "Global",
+   "Group",
+   "OAuth"
+  ],
+  "DominantAxis": [
+   "Height",
+   "Width"
+  ],
+  "DraftStatusCode": [
+   "DraftCommitted",
+   "DraftOutdated",
+   "OK",
+   "ScriptRemoved"
+  ],
+  "DragDetectorDragStyle": [
+   "BestForDevice",
+   "RotateAxis",
+   "RotateTrackball",
+   "Scriptable",
+   "TranslateLine",
+   "TranslateLineOrPlane",
+   "TranslatePlane",
+   "TranslatePlaneOrLine",
+   "TranslateViewPlane"
+  ],
+  "DragDetectorPermissionPolicy": [
+   "Everybody",
+   "Nobody",
+   "Scriptable"
+  ],
+  "DragDetectorResponseStyle": [
+   "Custom",
+   "Geometric",
+   "Physical"
+  ],
+  "DraggerCoordinateSpace": [
+   "Object",
+   "World"
+  ],
+  "DraggerMovementMode": [
+   "Geometric",
+   "Physical"
+  ],
+  "DraggingScrollBar": [
+   "Horizontal",
+   "None",
+   "Vertical"
+  ],
+  "EasingDirection": [
+   "In",
+   "InOut",
+   "Out"
+  ],
+  "EasingStyle": [
+   "Back",
+   "Bezier",
+   "Bounce",
+   "Circular",
+   "Cubic",
+   "Elastic",
+   "Exponential",
+   "Linear",
+   "Quad",
+   "Quart",
+   "Quint",
+   "Sine",
+   "Spring"
+  ],
+  "EditableStatus": [
+   "Allowed",
+   "Disallowed",
+   "Unknown"
+  ],
+  "ElasticBehavior": [
+   "Always",
+   "Never",
+   "WhenScrollable"
+  ],
+  "EmitterPositionType": [
+   "Instance",
+   "Parent"
+  ],
+  "EngagementLevel": [
+   "High",
+   "Inactive",
+   "Low",
+   "Medium",
+   "Unknown"
+  ],
+  "EngineFolder": [
+   "ClientSettings",
+   "Logs",
+   "Screenshots",
+   "Videos"
+  ],
+  "EnviromentalPhysicsThrottle": [
+   "Always",
+   "DefaultAuto",
+   "Disabled",
+   "Skip16",
+   "Skip2",
+   "Skip4",
+   "Skip8"
+  ],
+  "ExperienceActivationStatus": [
+   "Active",
+   "Lapsed",
+   "New",
+   "Reactivated",
+   "Unknown"
+  ],
+  "ExperienceAuthScope": [
+   "CreatorAssetsCreate",
+   "DefaultScope"
+  ],
+  "ExperienceEventStatus": [
+   "Active",
+   "Cancelled",
+   "Moderated",
+   "Unknown",
+   "Unpublished"
+  ],
+  "ExperienceRatingResult": [
+   "Completed",
+   "Dismissed",
+   "Failed",
+   "NotAllowed"
+  ],
+  "ExperienceStateCaptureSelectionMode": [
+   "Default",
+   "SafetyHighlightMode"
+  ],
+  "ExperienceStateRecordingLoadMode": [
+   "ContiguousSlice",
+   "NewReplay",
+   "NoncontiguousSlice"
+  ],
+  "ExperienceStateRecordingLoadSourceType": [
+   "File",
+   "S3Url"
+  ],
+  "ExperienceStateRecordingPlaybackMode": [
+   "Playing",
+   "Rewinding",
+   "Stopped",
+   "Undefined"
+  ],
+  "ExplosionType": [
+   "Craters",
+   "NoCraters"
+  ],
+  "ExternalEditorMode": [
+   "SystemDefault",
+   "UserSelectedEditor"
+  ],
+  "FACSDataLod": [
+   "LOD0",
+   "LOD1",
+   "LODCount"
+  ],
+  "FacialAgeEstimationResultType": [
+   "Cancel",
+   "Complete",
+   "Error"
+  ],
+  "FacialAnimationStreamingState": [
+   "Audio",
+   "None",
+   "Place",
+   "Server",
+   "Video"
+  ],
+  "FacsActionUnit": [
+   "ChinRaiser",
+   "ChinRaiserUpperLip",
+   "Corrugator",
+   "EyesLookDown",
+   "EyesLookLeft",
+   "EyesLookRight",
+   "EyesLookUp",
+   "FlatPucker",
+   "Funneler",
+   "JawDrop",
+   "JawLeft",
+   "JawRight",
+   "LeftBrowLowerer",
+   "LeftCheekPuff",
+   "LeftCheekRaiser",
+   "LeftDimpler",
+   "LeftEyeClosed",
+   "LeftEyeUpperLidRaiser",
+   "LeftInnerBrowRaiser",
+   "LeftLipCornerDown",
+   "LeftLipCornerPuller",
+   "LeftLipStretcher",
+   "LeftLowerLipDepressor",
+   "LeftNoseWrinkler",
+   "LeftOuterBrowRaiser",
+   "LeftUpperLipRaiser",
+   "LipPresser",
+   "LipsTogether",
+   "LowerLipSuck",
+   "MouthLeft",
+   "MouthRight",
+   "Pucker",
+   "RightBrowLowerer",
+   "RightCheekPuff",
+   "RightCheekRaiser",
+   "RightDimpler",
+   "RightEyeClosed",
+   "RightEyeUpperLidRaiser",
+   "RightInnerBrowRaiser",
+   "RightLipCornerDown",
+   "RightLipCornerPuller",
+   "RightLipStretcher",
+   "RightLowerLipDepressor",
+   "RightNoseWrinkler",
+   "RightOuterBrowRaiser",
+   "RightUpperLipRaiser",
+   "TongueDown",
+   "TongueOut",
+   "TongueUp",
+   "UpperLipSuck"
+  ],
+  "FeatureChannelEncoding": [
+   "Float16",
+   "Float32"
+  ],
+  "FeatureMatchingSource": [
+   "Continuity",
+   "Ignore",
+   "Input"
+  ],
+  "FeatureNormalization": [
+   "None",
+   "StandardScore",
+   "UnitL2"
+  ],
+  "FeatureRestrictionAbuseVector": [
+   "Communication",
+   "ExperienceChat"
+  ],
+  "FeatureSelectionMode": [
+   "Nearest",
+   "WeightedRandom"
+  ],
+  "FeedbackType": [
+   "Feedback",
+   "PlayerSupport"
+  ],
+  "FieldOfViewMode": [
+   "Diagonal",
+   "MaxAxis",
+   "Vertical"
+  ],
+  "FillDirection": [
+   "Horizontal",
+   "Vertical"
+  ],
+  "FilterErrorType": [
+   "BackslashNotEscapingAnything",
+   "BadBespokeFilter",
+   "BadName",
+   "IncompleteOr",
+   "IncompleteParenthesis",
+   "InvalidDoubleStar",
+   "InvalidTilde",
+   "PropertyBadOperator",
+   "PropertyDoesNotExist",
+   "PropertyInvalidField",
+   "PropertyInvalidValue",
+   "PropertyUnsupportedFields",
+   "PropertyUnsupportedProperty",
+   "UnexpectedNameIndex",
+   "UnexpectedToken",
+   "UnfinishedBinaryOperator",
+   "UnfinishedQuote",
+   "UnknownBespokeFilter",
+   "WildcardInProperty"
+  ],
+  "FilterResult": [
+   "Accepted",
+   "Rejected"
+  ],
+  "FilterType": [
+   "Exclude",
+   "Include"
+  ],
+  "FinishRecordingOperation": [
+   "Append",
+   "Cancel",
+   "Commit"
+  ],
+  "FluidFidelity": [
+   "Automatic",
+   "UseCollisionGeometry",
+   "UsePreciseGeometry"
+  ],
+  "FluidForces": [
+   "Default",
+   "Experimental"
+  ],
+  "FollowTwistBoneAxisMode": [
+   "Follower",
+   "Local",
+   "StartToEndBone"
+  ],
+  "Font": [
+   "AmaticSC",
+   "Antique",
+   "Arcade",
+   "Arial",
+   "ArialBold",
+   "Arimo",
+   "ArimoBold",
+   "Bangers",
+   "Bodoni",
+   "BuilderSans",
+   "BuilderSansBold",
+   "BuilderSansExtraBold",
+   "BuilderSansMedium",
+   "Cartoon",
+   "Code",
+   "Creepster",
+   "DenkOne",
+   "Fantasy",
+   "Fondamento",
+   "FredokaOne",
+   "Garamond",
+   "Gotham",
+   "GothamBlack",
+   "GothamBold",
+   "GothamMedium",
+   "GrenzeGotisch",
+   "Highway",
+   "IndieFlower",
+   "JosefinSans",
+   "Jura",
+   "Kalam",
+   "Legacy",
+   "LuckiestGuy",
+   "Merriweather",
+   "Michroma",
+   "Nunito",
+   "Oswald",
+   "PatrickHand",
+   "PermanentMarker",
+   "Roboto",
+   "RobotoCondensed",
+   "RobotoMono",
+   "Sarpanch",
+   "SciFi",
+   "SourceSans",
+   "SourceSansBold",
+   "SourceSansItalic",
+   "SourceSansLight",
+   "SourceSansSemibold",
+   "SpecialElite",
+   "TitilliumWeb",
+   "Ubuntu",
+   "Unknown"
+  ],
+  "FontSize": [
+   "Size10",
+   "Size11",
+   "Size12",
+   "Size14",
+   "Size18",
+   "Size24",
+   "Size28",
+   "Size32",
+   "Size36",
+   "Size42",
+   "Size48",
+   "Size60",
+   "Size8",
+   "Size9",
+   "Size96"
+  ],
+  "FontStyle": [
+   "Italic",
+   "Normal"
+  ],
+  "FontWeight": [
+   "Bold",
+   "ExtraBold",
+   "ExtraLight",
+   "Heavy",
+   "Light",
+   "Medium",
+   "Regular",
+   "SemiBold",
+   "Thin"
+  ],
+  "ForceLimitMode": [
+   "Magnitude",
+   "PerAxis"
+  ],
+  "FormFactor": [
+   "Brick",
+   "Custom",
+   "Plate",
+   "Symmetric"
+  ],
+  "FrameStyle": [
+   "ChatBlue",
+   "ChatGreen",
+   "ChatRed",
+   "Custom",
+   "DropShadow",
+   "RobloxRound",
+   "RobloxSquare"
+  ],
+  "FramerateManagerMode": [
+   "Automatic",
+   "Off",
+   "On"
+  ],
+  "FriendRequestEvent": [
+   "Accept",
+   "Deny",
+   "Issue",
+   "Revoke"
+  ],
+  "FriendStatus": [
+   "Friend",
+   "FriendRequestReceived",
+   "FriendRequestSent",
+   "NotFriend",
+   "Unknown"
+  ],
+  "FriendsCallingEndReason": [
+   "Canceled",
+   "Declined",
+   "Failed",
+   "LocalHangup",
+   "Missed",
+   "NoReason",
+   "None",
+   "RemoteHangup"
+  ],
+  "FriendsCallingParticipantErrors": [
+   "ConnectionFailed",
+   "None",
+   "PermissionDenied",
+   "PublishFailed",
+   "Unknown"
+  ],
+  "FriendsCallingParticipantLeaveReason": [
+   "Declined",
+   "Failed",
+   "Hangup",
+   "Missed",
+   "None",
+   "Removed",
+   "TimedOut"
+  ],
+  "FriendsCallingParticipantStatus": [
+   "Declined",
+   "Ineligible",
+   "Invited",
+   "Joined",
+   "Left",
+   "Muted",
+   "Removed",
+   "Ringing",
+   "TimedOut"
+  ],
+  "FriendsCallingPhase": [
+   "Active",
+   "Ended",
+   "Idle",
+   "Ringing"
+  ],
+  "FrustumStreamingMode": [
+   "Automatic",
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "FunctionalTestResult": [
+   "Error",
+   "Passed",
+   "Warning"
+  ],
+  "GameAvatarType": [
+   "PlayerChoice",
+   "R15",
+   "R6"
+  ],
+  "GameDownloadPhase": [
+   "CheckingGuards",
+   "Downloading",
+   "FetchingManifest"
+  ],
+  "GameDownloadResult": [
+   "Cancelled",
+   "LowPowerMode",
+   "ManifestUnavailable",
+   "Moderated",
+   "NetworkError",
+   "NetworkMetered",
+   "NotEnoughSpace",
+   "NotOnWiFi",
+   "Success"
+  ],
+  "GameDownloadStartResult": [
+   "AlreadyDownloading",
+   "GameDownloadInProgress",
+   "LowPowerMode",
+   "NetworkMetered",
+   "NotOnWiFi",
+   "Started"
+  ],
+  "GamepadType": [
+   "PS4",
+   "PS5",
+   "Unknown",
+   "XboxOne"
+  ],
+  "GenerateMomentTextResult": [
+   "Failed",
+   "Filtered",
+   "Pending",
+   "Success"
+  ],
+  "GradientTileMode": [
+   "Clamp",
+   "Mirror",
+   "Repeat"
+  ],
+  "GradientType": [
+   "Conical",
+   "Elliptical",
+   "Linear",
+   "Radial"
+  ],
+  "GraphicsMode": [
+   "Automatic",
+   "Direct3D11",
+   "Metal",
+   "NoGraphics",
+   "OpenGL",
+   "Vulkan"
+  ],
+  "GraphicsOptimizationMode": [
+   "Balanced",
+   "Performance",
+   "Quality"
+  ],
+  "GroupMembershipStatus": [
+   "AlreadyMember",
+   "JoinRequestPending",
+   "Joined",
+   "None"
+  ],
+  "GuiNavigationDirection": [
+   "Backward",
+   "Down",
+   "Forward",
+   "Left",
+   "None",
+   "Right",
+   "Up"
+  ],
+  "GuiState": [
+   "Hover",
+   "Idle",
+   "NonInteractable",
+   "Press"
+  ],
+  "GuiType": [
+   "Core",
+   "CoreBillboards",
+   "Custom",
+   "CustomBillboards",
+   "PlayerNameplates"
+  ],
+  "HandlesStyle": [
+   "Movement",
+   "Resize"
+  ],
+  "HapticEffectType": [
+   "Custom",
+   "GameplayCollision",
+   "GameplayExplosion",
+   "UIClick",
+   "UIHover",
+   "UINotification"
+  ],
+  "HashAlgorithm": [
+   "Blake2b",
+   "Blake3",
+   "Md5",
+   "Sha1",
+   "Sha256"
+  ],
+  "HighlightDepthMode": [
+   "AlwaysOnTop",
+   "Occluded"
+  ],
+  "HorizontalAlignment": [
+   "Center",
+   "Left",
+   "Right"
+  ],
+  "HoverAnimateSpeed": [
+   "Fast",
+   "Medium",
+   "Slow",
+   "VeryFast",
+   "VerySlow"
+  ],
+  "HttpCachePolicy": [
+   "DataOnly",
+   "Default",
+   "Full",
+   "InternalRedirectRefresh",
+   "None"
+  ],
+  "HttpCompression": [
+   "Gzip",
+   "None"
+  ],
+  "HttpContentType": [
+   "ApplicationJson",
+   "ApplicationUrlEncoded",
+   "ApplicationXml",
+   "TextPlain",
+   "TextXml"
+  ],
+  "HttpError": [
+   "Aborted",
+   "ConnectFail",
+   "ConnectionClosed",
+   "CreatorEnvironmentsNotSupportedByService",
+   "DnsResolve",
+   "InactivityTimeout",
+   "InvalidRangeResponse",
+   "InvalidRedirect",
+   "InvalidUrl",
+   "NetFail",
+   "OK",
+   "OutOfMemory",
+   "ServerProtocolError",
+   "SslConnectFail",
+   "SslVerificationFail",
+   "TimedOut",
+   "TooManyOutstandingRequests",
+   "TooManyRedirects",
+   "Unknown"
+  ],
+  "HttpRequestType": [
+   "Analytics",
+   "Avatar",
+   "Chat",
+   "Default",
+   "Localization",
+   "MarketplaceService",
+   "Players"
+  ],
+  "HumanoidCollisionType": [
+   "InnerBox",
+   "OuterBox"
+  ],
+  "HumanoidDisplayDistanceType": [
+   "None",
+   "Subject",
+   "Viewer"
+  ],
+  "HumanoidHealthDisplayType": [
+   "AlwaysOff",
+   "AlwaysOn",
+   "DisplayWhenDamaged"
+  ],
+  "HumanoidRigType": [
+   "R15",
+   "R6"
+  ],
+  "HumanoidStateType": [
+   "Climbing",
+   "Dead",
+   "FallingDown",
+   "Flying",
+   "Freefall",
+   "GettingUp",
+   "Jumping",
+   "Landed",
+   "None",
+   "Physics",
+   "PlatformStanding",
+   "Ragdoll",
+   "Running",
+   "RunningNoPhysics",
+   "Seated",
+   "StrafingNoPhysics",
+   "Swimming"
+  ],
+  "IKCollisionsMode": [
+   "IncludeContactedMechanisms",
+   "NoCollisions",
+   "OtherMechanismsAnchored"
+  ],
+  "IKControlConstraintSupport": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "IKControlType": [
+   "LookAt",
+   "Position",
+   "Rotation",
+   "Transform"
+  ],
+  "IXPLoadingStatus": [
+   "ErrorConnection",
+   "ErrorInvalidUser",
+   "ErrorJsonParse",
+   "ErrorTimedOut",
+   "Initialized",
+   "None",
+   "Pending"
+  ],
+  "ImageAlphaType": [
+   "Default",
+   "LockCanvasAlpha",
+   "LockCanvasColor"
+  ],
+  "ImageCombineType": [
+   "Add",
+   "AlphaBlend",
+   "BlendSourceOver",
+   "Darken",
+   "Difference",
+   "HardLight",
+   "Lighten",
+   "Multiply",
+   "NormalMapBlend",
+   "Overlay",
+   "Overwrite",
+   "Screen",
+   "SoftLight",
+   "Subtract"
+  ],
+  "InOut": [
+   "Center",
+   "Edge",
+   "Inset"
+  ],
+  "InfoType": [
+   "Asset",
+   "Bundle",
+   "GamePass",
+   "Product",
+   "Subscription"
+  ],
+  "InitialDockState": [
+   "Bottom",
+   "Float",
+   "Left",
+   "Right",
+   "Top"
+  ],
+  "InputActionType": [
+   "Bool",
+   "CFrame",
+   "Direction1D",
+   "Direction2D",
+   "Direction3D",
+   "ViewportPosition"
+  ],
+  "InputBindingType": [
+   "Automatic",
+   "Scriptable"
+  ],
+  "InputSink": [
+   "Activate",
+   "All",
+   "None"
+  ],
+  "InputType": [
+   "Constant",
+   "NoInput",
+   "Sin"
+  ],
+  "InstanceFileSyncStatus": [
+   "AncestorErrored",
+   "Errored",
+   "NotSynced",
+   "SyncedAsDescendant",
+   "SyncedAsRoot"
+  ],
+  "IntentReplicability": [],
+  "IntermediateMeshGenerationResult": [
+   "HighQualityMesh"
+  ],
+  "InternalVideoUsage": [
+   "Default",
+   "FeatureTileAd",
+   "HomeCarousel",
+   "InterstitialAd",
+   "WatchPage"
+  ],
+  "InterpolationThrottlingMode": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "InviteState": [
+   "Accepted",
+   "Declined",
+   "Missed",
+   "Placed"
+  ],
+  "ItemLineAlignment": [
+   "Automatic",
+   "Center",
+   "End",
+   "Start",
+   "Stretch"
+  ],
+  "JoinSource": [
+   "CreatedItemAttribution"
+  ],
+  "JointCreationMode": [
+   "All",
+   "None",
+   "Surface"
+  ],
+  "KeyCode": [
+   "A",
+   "Ampersand",
+   "Asterisk",
+   "At",
+   "B",
+   "BackSlash",
+   "Backquote",
+   "Backspace",
+   "Break",
+   "ButtonA",
+   "ButtonB",
+   "ButtonBack",
+   "ButtonCenter",
+   "ButtonDown",
+   "ButtonL1",
+   "ButtonL2",
+   "ButtonL3",
+   "ButtonLeft",
+   "ButtonR1",
+   "ButtonR2",
+   "ButtonR3",
+   "ButtonRight",
+   "ButtonSelect",
+   "ButtonStart",
+   "ButtonUp",
+   "ButtonX",
+   "ButtonY",
+   "C",
+   "CapsLock",
+   "Caret",
+   "Clear",
+   "Colon",
+   "Comma",
+   "Compose",
+   "D",
+   "DPadDown",
+   "DPadLeft",
+   "DPadRight",
+   "DPadUp",
+   "Delete",
+   "Dollar",
+   "Down",
+   "E",
+   "Eight",
+   "End",
+   "Equals",
+   "Escape",
+   "Euro",
+   "F",
+   "F1",
+   "F10",
+   "F11",
+   "F12",
+   "F13",
+   "F14",
+   "F15",
+   "F2",
+   "F3",
+   "F4",
+   "F5",
+   "F6",
+   "F7",
+   "F8",
+   "F9",
+   "Five",
+   "Four",
+   "G",
+   "Gravity",
+   "GreaterThan",
+   "H",
+   "Hash",
+   "Help",
+   "Home",
+   "I",
+   "Insert",
+   "J",
+   "K",
+   "KeypadDivide",
+   "KeypadEight",
+   "KeypadEnter",
+   "KeypadEquals",
+   "KeypadFive",
+   "KeypadFour",
+   "KeypadMinus",
+   "KeypadMultiply",
+   "KeypadNine",
+   "KeypadOne",
+   "KeypadPeriod",
+   "KeypadPlus",
+   "KeypadSeven",
+   "KeypadSix",
+   "KeypadThree",
+   "KeypadTwo",
+   "KeypadZero",
+   "L",
+   "Left",
+   "LeftAlt",
+   "LeftBracket",
+   "LeftControl",
+   "LeftCurly",
+   "LeftMeta",
+   "LeftParenthesis",
+   "LeftShift",
+   "LeftSuper",
+   "LessThan",
+   "LinearAcceleration",
+   "M",
+   "Menu",
+   "Minus",
+   "Mode",
+   "MouseDelta",
+   "MouseLeftButton",
+   "MouseMiddleButton",
+   "MousePosition",
+   "MouseRightButton",
+   "MouseWheel",
+   "N",
+   "Nine",
+   "None",
+   "NumLock",
+   "O",
+   "One",
+   "P",
+   "PageDown",
+   "PageUp",
+   "Pause",
+   "Percent",
+   "Period",
+   "Pipe",
+   "PitchRate",
+   "PitchTilt",
+   "Plus",
+   "Power",
+   "Print",
+   "Q",
+   "Question",
+   "Quote",
+   "QuotedDouble",
+   "R",
+   "Return",
+   "Right",
+   "RightAlt",
+   "RightBracket",
+   "RightControl",
+   "RightCurly",
+   "RightMeta",
+   "RightParenthesis",
+   "RightShift",
+   "RightSuper",
+   "RollRate",
+   "RollTilt",
+   "RotationRate",
+   "S",
+   "ScrollLock",
+   "Semicolon",
+   "Seven",
+   "Six",
+   "Slash",
+   "Space",
+   "SpatialOrientation",
+   "SysReq",
+   "T",
+   "Tab",
+   "Three",
+   "Thumbstick1",
+   "Thumbstick1Down",
+   "Thumbstick1Left",
+   "Thumbstick1Right",
+   "Thumbstick1Up",
+   "Thumbstick2",
+   "Thumbstick2Down",
+   "Thumbstick2Left",
+   "Thumbstick2Right",
+   "Thumbstick2Up",
+   "Tilde",
+   "TouchDelta",
+   "TouchPinch",
+   "TouchPosition",
+   "TrackpadPan",
+   "TrackpadPinch",
+   "Two",
+   "U",
+   "Underscore",
+   "Undo",
+   "Up",
+   "V",
+   "W",
+   "X",
+   "Y",
+   "YawRate",
+   "Z",
+   "Zero"
+  ],
+  "KeyCodeStringFormat": [
+   "Abbreviated",
+   "Default"
+  ],
+  "KeyInterpolationMode": [
+   "Constant",
+   "Cubic",
+   "Linear"
+  ],
+  "KeywordFilterType": [
+   "Exclude",
+   "Include"
+  ],
+  "KnownWindow": [
+   "Main"
+  ],
+  "LeftRight": [
+   "Center",
+   "Left",
+   "Right"
+  ],
+  "LexemeType": [
+   "And",
+   "Colon",
+   "Dot",
+   "DoubleStar",
+   "Eof",
+   "Equal",
+   "GreaterThan",
+   "GreaterThanEqual",
+   "LeftParenthesis",
+   "LessThan",
+   "LessThanEqual",
+   "Name",
+   "Number",
+   "Or",
+   "QuotedString",
+   "ReservedSpecial",
+   "RightParenthesis",
+   "Star",
+   "TildeEqual"
+  ],
+  "LightAttenuationMode": [
+   "Legacy",
+   "Realistic"
+  ],
+  "LightingStyle": [
+   "Realistic",
+   "Soft"
+  ],
+  "Limb": [
+   "Head",
+   "LeftArm",
+   "LeftLeg",
+   "RightArm",
+   "RightLeg",
+   "Torso",
+   "Unknown"
+  ],
+  "LineJoinMode": [
+   "Bevel",
+   "Miter",
+   "Round"
+  ],
+  "ListDisplayMode": [
+   "Horizontal",
+   "Vertical"
+  ],
+  "ListenerLocation": [
+   "Camera",
+   "Character",
+   "Default",
+   "None"
+  ],
+  "ListenerPositionType": [
+   "Instance",
+   "Parent"
+  ],
+  "ListenerType": [
+   "CFrame",
+   "Camera",
+   "ObjectCFrame",
+   "ObjectPosition"
+  ],
+  "LiveEditingAtomicUpdateResponse": [
+   "FailureGuidNotFound",
+   "FailureHashMismatch",
+   "FailureOperationIllegal",
+   "Success"
+  ],
+  "LiveEditingBroadcastMessageType": [
+   "Error",
+   "Normal",
+   "Warning"
+  ],
+  "LoadCharacterLayeredClothing": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "LoadDynamicHeads": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "LocationType": [
+   "Camera",
+   "Character",
+   "ObjectPosition"
+  ],
+  "LuauTypeCheckMode": [
+   "Default",
+   "NoCheck",
+   "Nonstrict",
+   "Strict"
+  ],
+  "MakeupType": [
+   "Eye",
+   "Face",
+   "Lip"
+  ],
+  "MarketplaceBulkPurchasePromptStatus": [
+   "Aborted",
+   "Completed",
+   "Error"
+  ],
+  "MarketplaceItemPurchaseStatus": [
+   "AlreadyOwned",
+   "InsufficientMembership",
+   "InsufficientRobux",
+   "NotAvailableForPurchaser",
+   "NotForSale",
+   "PlaceInvalid",
+   "PriceMismatch",
+   "PurchaserIsSeller",
+   "QuantityLimitExceeded",
+   "QuotaExceeded",
+   "SoldOut",
+   "Success",
+   "SystemError"
+  ],
+  "MarketplaceProductType": [
+   "AvatarAsset",
+   "AvatarBundle"
+  ],
+  "MarkupKind": [
+   "Markdown",
+   "PlainText"
+  ],
+  "MatchmakingType": [
+   "Default",
+   "PlayStationOnly",
+   "XboxOnly"
+  ],
+  "Material": [
+   "Air",
+   "Asphalt",
+   "Basalt",
+   "Brick",
+   "Cardboard",
+   "Carpet",
+   "CeramicTiles",
+   "ClayRoofTiles",
+   "Cobblestone",
+   "Concrete",
+   "CorrodedMetal",
+   "CrackedLava",
+   "DiamondPlate",
+   "Fabric",
+   "Foil",
+   "ForceField",
+   "Glacier",
+   "Glass",
+   "Granite",
+   "Grass",
+   "Ground",
+   "Ice",
+   "LeafyGrass",
+   "Leather",
+   "Limestone",
+   "Marble",
+   "Metal",
+   "Mud",
+   "Neon",
+   "Pavement",
+   "Pebble",
+   "Plaster",
+   "Plastic",
+   "Rock",
+   "RoofShingles",
+   "Rubber",
+   "Salt",
+   "Sand",
+   "Sandstone",
+   "Slate",
+   "SmoothPlastic",
+   "Snow",
+   "Water",
+   "Wood",
+   "WoodPlanks"
+  ],
+  "MaterialPattern": [
+   "Organic",
+   "Regular"
+  ],
+  "MembershipType": [
+   "BuildersClub",
+   "None",
+   "OutrageousBuildersClub",
+   "Premium",
+   "TurboBuildersClub"
+  ],
+  "MemoryPressure": [
+   "Critical",
+   "Normal",
+   "Severe"
+  ],
+  "MergeConflictType": [
+   "Cycle",
+   "DanglingParent",
+   "DanglingReference",
+   "DivergedProperty",
+   "PropertyConsistency",
+   "RemovedModifiedInstance"
+  ],
+  "MergeResolution": [
+   "Manual",
+   "None",
+   "UseSource",
+   "UseTarget"
+  ],
+  "MergeStatus": [
+   "Loading",
+   "Merging",
+   "None",
+   "Recovering"
+  ],
+  "MeshAttribute": [
+   "Color",
+   "Face",
+   "Normal",
+   "UV",
+   "Vertex"
+  ],
+  "MeshPartDetailLevel": [
+   "DistanceBased",
+   "Level00",
+   "Level01",
+   "Level02",
+   "Level03",
+   "Level04",
+   "Level05",
+   "Level06",
+   "Level07",
+   "Level08",
+   "Level09"
+  ],
+  "MeshPartHeadsAndAccessories": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "MeshScaleUnit": [
+   "CM",
+   "Foot",
+   "Inch",
+   "MM",
+   "Meter",
+   "Stud"
+  ],
+  "MeshType": [
+   "Brick",
+   "Cylinder",
+   "FileMesh",
+   "Head",
+   "Sphere",
+   "Torso",
+   "Wedge"
+  ],
+  "MessageType": [
+   "MessageError",
+   "MessageInfo",
+   "MessageOutput",
+   "MessageWarning"
+  ],
+  "MetadataFieldType": [
+   "Buffer",
+   "CFrame",
+   "ContentId",
+   "Float32",
+   "Float64",
+   "Int32",
+   "Int64",
+   "TagMask32",
+   "UInt16",
+   "UInt32",
+   "UInt64",
+   "UInt8",
+   "Vector2",
+   "Vector3"
+  ],
+  "ModelLevelOfDetail": [
+   "Automatic",
+   "Disabled",
+   "SLIM",
+   "StreamingMesh"
+  ],
+  "ModelStreamingBehavior": [
+   "Default",
+   "Improved",
+   "Legacy"
+  ],
+  "ModelStreamingMode": [
+   "Atomic",
+   "Default",
+   "Nonatomic",
+   "Persistent",
+   "PersistentPerPlayer"
+  ],
+  "ModerationResultCategory": [
+   "Borderline",
+   "NoViolationDetected",
+   "ViolationDetected"
+  ],
+  "ModerationResultLabel": [
+   "Bullying",
+   "Discrimination",
+   "HighSeverity",
+   "Other",
+   "Profanity",
+   "RomanticOrSexual",
+   "Violence"
+  ],
+  "ModerationStatus": [
+   "Invalid",
+   "NotApplicable",
+   "NotReviewed",
+   "ReviewedApproved",
+   "ReviewedRejected"
+  ],
+  "ModifierKey": [
+   "Alt",
+   "Ctrl",
+   "Meta",
+   "Shift"
+  ],
+  "MouseBehavior": [
+   "Default",
+   "LockCenter",
+   "LockCurrentPosition"
+  ],
+  "MoveState": [
+   "AirFree",
+   "Coasting",
+   "Pushing",
+   "Stopped",
+   "Stopping"
+  ],
+  "MuteState": [
+   "Muted",
+   "Unmuted"
+  ],
+  "NameOcclusion": [
+   "EnemyOcclusion",
+   "NoOcclusion",
+   "OccludeAll"
+  ],
+  "NavigationGenerationScope": [
+   "Agent",
+   "All",
+   "Include"
+  ],
+  "NavigationModifierMode": [
+   "Excluded",
+   "Ignored",
+   "Obstacle"
+  ],
+  "NavigationPathFollowerStatus": [
+   "Arrived",
+   "Failed",
+   "Ready",
+   "TraversingLink",
+   "TraversingPath",
+   "Waiting"
+  ],
+  "NavigationPathStatus": [
+   "Canceled",
+   "Complete",
+   "InvalidStart",
+   "Partial"
+  ],
+  "NegateOperationHiddenHistory": [
+   "NegatedIntersection",
+   "NegatedUnion",
+   "None"
+  ],
+  "NetworkOwnership": [
+   "Automatic",
+   "Manual",
+   "OnContact"
+  ],
+  "NetworkStatus": [
+   "Connected",
+   "Disconnected",
+   "Unknown"
+  ],
+  "NoiseType": [
+   "SimplexGabor"
+  ],
+  "NormalId": [
+   "Back",
+   "Bottom",
+   "Front",
+   "Left",
+   "Right",
+   "Top"
+  ],
+  "NotificationButtonType": [
+   "Primary",
+   "Secondary"
+  ],
+  "OperationType": [
+   "Intersection",
+   "Null",
+   "Primitive",
+   "Subtraction",
+   "Union"
+  ],
+  "OrientationAlignmentMode": [
+   "OneAttachment",
+   "TwoAttachment"
+  ],
+  "OrthographicMode": [
+   "Diagonal",
+   "Horizontal",
+   "MaxAxis",
+   "Vertical"
+  ],
+  "OutfitSource": [
+   "All",
+   "Created",
+   "Purchased"
+  ],
+  "OutfitType": [
+   "All",
+   "Avatar",
+   "DynamicHead",
+   "Makeup",
+   "Shoes"
+  ],
+  "OutputLayoutMode": [
+   "Horizontal",
+   "Vertical"
+  ],
+  "OverrideMouseIconBehavior": [
+   "ForceHide",
+   "ForceShow",
+   "None"
+  ],
+  "PackagePermission": [
+   "Edit",
+   "NoAccess",
+   "None",
+   "Own",
+   "Revoked",
+   "UseView"
+  ],
+  "PageMilestoneType": [
+   "FunctionallyReady",
+   "Interactive",
+   "SurfaceMounted",
+   "SurfaceReady"
+  ],
+  "PageType": [
+   "AvatarEditor",
+   "AvatarMarketplace",
+   "ExperienceDetail",
+   "Party"
+  ],
+  "PartType": [
+   "Ball",
+   "Block",
+   "Capsule",
+   "CornerWedge",
+   "Cylinder",
+   "Wedge"
+  ],
+  "ParticleEmitter2DEmissionMode": [
+   "BoundingBox",
+   "Point"
+  ],
+  "ParticleEmitterShape": [
+   "Box",
+   "Cylinder",
+   "Disc",
+   "Sphere"
+  ],
+  "ParticleEmitterShapeInOut": [
+   "InAndOut",
+   "Inward",
+   "Outward"
+  ],
+  "ParticleEmitterShapeStyle": [
+   "Surface",
+   "Volume"
+  ],
+  "ParticleFlipbookLayout": [
+   "Custom",
+   "Grid2x2",
+   "Grid4x4",
+   "Grid8x8",
+   "None"
+  ],
+  "ParticleFlipbookMode": [
+   "Loop",
+   "OneShot",
+   "PingPong",
+   "Random"
+  ],
+  "ParticleFlipbookTextureCompatible": [
+   "Compatible",
+   "NotCompatible",
+   "Unknown"
+  ],
+  "ParticleOrientation": [
+   "FacingCamera",
+   "FacingCameraWorldUp",
+   "VelocityParallel",
+   "VelocityPerpendicular"
+  ],
+  "PathStatus": [
+   "NoPath",
+   "Success"
+  ],
+  "PathWaypointAction": [
+   "Custom",
+   "Jump",
+   "Walk"
+  ],
+  "PathfindingUseImprovedSearch": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "PeoplePageLayout": [
+   "Card",
+   "List"
+  ],
+  "PerformanceOverlayMode": [
+   "Decals",
+   "Lights",
+   "Overdraw",
+   "Transparent"
+  ],
+  "PermissionLevelShown": [
+   "Game",
+   "Roblox",
+   "RobloxGame",
+   "RobloxScript",
+   "Studio"
+  ],
+  "PhysicalConstraintType": [
+   "AnimationConstraint",
+   "Motor6D"
+  ],
+  "PhysicsSimulationRate": [
+   "Fixed120Hz",
+   "Fixed240Hz",
+   "Fixed60Hz"
+  ],
+  "PhysicsSteppingMethod": [
+   "Adaptive",
+   "Default",
+   "Fixed"
+  ],
+  "PinExperienceStatus": [
+   "AlreadyExists",
+   "Failure",
+   "Success"
+  ],
+  "PioneerSource": [
+   "DaveyBazooka",
+   "Oof",
+   "Roblox",
+   "RobloxPioneerTest"
+  ],
+  "PlaceContentPreference": [
+   "All",
+   "MentionsAndReplies",
+   "None",
+   "Unknown"
+  ],
+  "PlacePublishType": [
+   "None",
+   "Publish",
+   "Save"
+  ],
+  "Platform": [
+   "Android",
+   "AndroidTV",
+   "BeOS",
+   "Chromecast",
+   "DOS",
+   "IOS",
+   "Linux",
+   "MetaOS",
+   "NX",
+   "None",
+   "OSX",
+   "Ouya",
+   "PS3",
+   "PS4",
+   "PS5",
+   "SteamOS",
+   "UWP",
+   "Web",
+   "WebOS",
+   "WiiU",
+   "Windows",
+   "XBox360",
+   "XBoxOne"
+  ],
+  "PlaybackState": [
+   "Begin",
+   "Cancelled",
+   "Completed",
+   "Delayed",
+   "Paused",
+   "Playing"
+  ],
+  "PlayerActions": [
+   "CharacterBackward",
+   "CharacterForward",
+   "CharacterJump",
+   "CharacterLeft",
+   "CharacterRight"
+  ],
+  "PlayerCharacterDestroyBehavior": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "PlayerChatType": [
+   "All",
+   "Team",
+   "Whisper"
+  ],
+  "PlayerDeviceTrustDecision": [
+   "Accept",
+   "Reject"
+  ],
+  "PlayerDeviceTrustLevel": [
+   "Full",
+   "None",
+   "Pending",
+   "Standard",
+   "Unknown"
+  ],
+  "PlayerExitReason": [
+   "CreatorKick",
+   "PlatformKick",
+   "Unknown"
+  ],
+  "PlayerPlatformActivationStatus": [
+   "Active",
+   "Lapsed",
+   "New",
+   "Reactivated",
+   "Unknown"
+  ],
+  "PlayerPlatformSpenderStatus": [
+   "Active",
+   "OtherPayer",
+   "Unknown"
+  ],
+  "PlayerPresence": [
+   "Connected",
+   "Loading"
+  ],
+  "PluginConnectionTargetType": [
+   "Edit",
+   "Test"
+  ],
+  "PoseEasingDirection": [
+   "In",
+   "InOut",
+   "Out"
+  ],
+  "PoseEasingStyle": [
+   "Bounce",
+   "Constant",
+   "Cubic",
+   "CubicV2",
+   "Elastic",
+   "Linear"
+  ],
+  "PositionAlignmentMode": [
+   "OneAttachment",
+   "TwoAttachment"
+  ],
+  "PredictionMode": [
+   "Automatic",
+   "Off",
+   "On"
+  ],
+  "PredictionStatus": [
+   "Authoritative",
+   "None",
+   "Predicted"
+  ],
+  "PredictiveStreamingMode": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "PreferredInput": [
+   "Gamepad",
+   "KeyboardAndMouse",
+   "MicroGamepad",
+   "Touch"
+  ],
+  "PreferredTextSize": [
+   "Large",
+   "Larger",
+   "Largest",
+   "Medium"
+  ],
+  "PrefetchDownloadStatus": [
+   "Completed",
+   "Failed",
+   "InProgress",
+   "NotStarted"
+  ],
+  "PrimitiveType": [
+   "Ball",
+   "Block",
+   "CornerWedge",
+   "Cylinder",
+   "Null",
+   "Wedge"
+  ],
+  "ProductLocationRestriction": [
+   "AllGames",
+   "AllowedGames",
+   "AvatarShop"
+  ],
+  "ProductPurchaseChannel": [
+   "AdReward",
+   "CommerceProduct",
+   "ExperienceDetailsPage",
+   "InExperience"
+  ],
+  "ProductPurchaseDecision": [
+   "NotProcessedYet",
+   "PurchaseGranted"
+  ],
+  "ProjectionType": [
+   "Orthographic",
+   "Perspective"
+  ],
+  "PromptAccountLinkResult": [
+   "DeviceIneligible",
+   "ExperienceIneligible",
+   "ExternalFlowStarted",
+   "Failed",
+   "InExperienceFlowClosed",
+   "PlayerIneligible"
+  ],
+  "PromptCreateAssetResult": [
+   "ModeratedName",
+   "NoUserInput",
+   "PermissionDenied",
+   "PurchaseFailure",
+   "Success",
+   "Timeout",
+   "TokenInvalid",
+   "UGCValidationFailed",
+   "UnknownFailure",
+   "UploadFailed"
+  ],
+  "PromptCreateAvatarResult": [
+   "InvalidHumanoidDescription",
+   "MaxOutfits",
+   "ModeratedName",
+   "NoUserInput",
+   "PermissionDenied",
+   "PurchaseFailure",
+   "Success",
+   "Timeout",
+   "TokenInvalid",
+   "UGCValidationFailed",
+   "UnknownFailure",
+   "UploadFailed"
+  ],
+  "PromptCreateOutfitResult": [
+   "CreationFailure",
+   "NoUserInput",
+   "PartialSuccess",
+   "PermissionDenied",
+   "Success",
+   "Timeout",
+   "UGCValidationFailed",
+   "UnknownFailure"
+  ],
+  "PromptCreatePlatformContentResult": [
+   "ModeratedName",
+   "NoUserInput",
+   "PermissionDenied",
+   "PurchaseFailure",
+   "Success",
+   "Timeout",
+   "TokenInvalid",
+   "UGCValidationFailed",
+   "UnknownFailure",
+   "UploadFailed"
+  ],
+  "PromptExperienceDetailsResult": [
+   "PromptClosed",
+   "TeleportAttempted"
+  ],
+  "PromptLinkSharingResult": [
+   "InvalidLaunchData",
+   "PlayerLeft",
+   "Success"
+  ],
+  "PromptPublishAssetResult": [
+   "NoUserInput",
+   "PermissionDenied",
+   "Success",
+   "Timeout",
+   "UnknownFailure",
+   "UploadFailed"
+  ],
+  "PropertyStatus": [
+   "Error",
+   "Ok",
+   "Warning"
+  ],
+  "ProximityPromptExclusivity": [
+   "AlwaysShow",
+   "OneGlobally",
+   "OnePerButton"
+  ],
+  "ProximityPromptInputType": [
+   "Gamepad",
+   "Keyboard",
+   "Touch"
+  ],
+  "ProximityPromptStyle": [
+   "Custom",
+   "Default"
+  ],
+  "PurchaseOption": [
+   "Permanent"
+  ],
+  "QualityLevel": [
+   "Automatic",
+   "Level01",
+   "Level02",
+   "Level03",
+   "Level04",
+   "Level05",
+   "Level06",
+   "Level07",
+   "Level08",
+   "Level09",
+   "Level10",
+   "Level11",
+   "Level12",
+   "Level13",
+   "Level14",
+   "Level15",
+   "Level16",
+   "Level17",
+   "Level18",
+   "Level19",
+   "Level20",
+   "Level21"
+  ],
+  "QueueDecision": [
+   "Commit",
+   "Defer"
+  ],
+  "R15CollisionType": [
+   "InnerBox",
+   "OuterBox"
+  ],
+  "RaycastFilterType": [
+   "Exclude",
+   "Include"
+  ],
+  "ReadCapturesFromGalleryResult": [
+   "NeedPermission",
+   "Success"
+  ],
+  "ReceiptDecision": [
+   "NotProcessedYet",
+   "Processed"
+  ],
+  "ReceiptType": [
+   "DeveloperProduct",
+   "RobuxTransferReceiver",
+   "RobuxTransferSender"
+  ],
+  "RecommendationActionType": [
+   "AddReaction",
+   "Comment",
+   "Play",
+   "Purchase",
+   "RemoveReaction",
+   "Report",
+   "Share"
+  ],
+  "RecommendationDepartureIntent": [
+   "Negative",
+   "Neutral",
+   "Positive"
+  ],
+  "RecommendationImpressionType": [
+   "NotViewable",
+   "View"
+  ],
+  "RecommendationItemContentType": [
+   "Dynamic",
+   "Interactive",
+   "Static"
+  ],
+  "RecommendationItemVisibility": [
+   "Private",
+   "Public"
+  ],
+  "RecommendationPreferenceTargetType": [
+   "CustomTag",
+   "Universe",
+   "User"
+  ],
+  "RecommendationPreferenceType": [
+   "AddFollow",
+   "AddMute",
+   "RemoveFollow",
+   "RemoveMute"
+  ],
+  "RejectCharacterDeletions": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "RenderFidelity": [
+   "Automatic",
+   "Performance",
+   "Precise"
+  ],
+  "RenderPriority": [
+   "Camera",
+   "Character",
+   "First",
+   "Input",
+   "Last"
+  ],
+  "RenderingCacheOptimizationMode": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "RenderingTestComparisonMethod": [
+   "diff",
+   "psnr"
+  ],
+  "ReplicateInstanceDestroySetting": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "ReplicationMode": [
+   "Automatic",
+   "High",
+   "Low",
+   "Medium"
+  ],
+  "ResamplerMode": [
+   "Default",
+   "Pixelated"
+  ],
+  "ReservedHighlightId": [
+   "Active",
+   "Hover",
+   "NegatedPart",
+   "Selection",
+   "Standard"
+  ],
+  "RestPose": [
+   "Custom",
+   "Default",
+   "RotationsReset"
+  ],
+  "RestPoseModel": [
+   "FromCustomClip",
+   "FromRigInACE",
+   "FromRigInFile",
+   "FromRigInFileZeroedRotations"
+  ],
+  "ReturnKeyType": [
+   "Default",
+   "Done",
+   "Go",
+   "Next",
+   "Search",
+   "Send"
+  ],
+  "ReverbType": [
+   "Alley",
+   "Arena",
+   "Auditorium",
+   "Bathroom",
+   "CarpettedHallway",
+   "Cave",
+   "City",
+   "ConcertHall",
+   "Forest",
+   "GenericReverb",
+   "Hallway",
+   "Hangar",
+   "LivingRoom",
+   "Mountains",
+   "NoReverb",
+   "PaddedCell",
+   "ParkingLot",
+   "Plain",
+   "Quarry",
+   "Room",
+   "SewerPipe",
+   "StoneCorridor",
+   "StoneRoom",
+   "UnderWater"
+  ],
+  "ReviewableContentState": [
+   "Completed",
+   "Failed",
+   "Pending"
+  ],
+  "RibbonTool": [
+   "ColorPicker",
+   "Group",
+   "MaterialPicker",
+   "Move",
+   "None",
+   "PivotEditor",
+   "Rotate",
+   "Scale",
+   "Select",
+   "Transform",
+   "Ungroup"
+  ],
+  "RigLabel": [
+   "Chest",
+   "HeadBase",
+   "Index1",
+   "Index2",
+   "Index3",
+   "Invalid",
+   "LeftAnkle",
+   "LeftClavicle",
+   "LeftElbow",
+   "LeftHip",
+   "LeftKnee",
+   "LeftShoulder",
+   "LeftToeBase",
+   "LeftWrist",
+   "Middle1",
+   "Middle2",
+   "Middle3",
+   "Neck",
+   "Pinky1",
+   "Pinky2",
+   "Pinky3",
+   "RightAnkle",
+   "RightClavicle",
+   "RightElbow",
+   "RightHip",
+   "RightKnee",
+   "RightShoulder",
+   "RightToeBase",
+   "RightWrist",
+   "Ring1",
+   "Ring2",
+   "Ring3",
+   "Root",
+   "Spine",
+   "Thumb1",
+   "Thumb2",
+   "Thumb3",
+   "Waist"
+  ],
+  "RigScale": [
+   "Default",
+   "Rthro",
+   "RthroNarrow"
+  ],
+  "RigType": [
+   "Custom",
+   "CustomHumanoid",
+   "None",
+   "R15"
+  ],
+  "RobuxTransferEligibility": [
+   "Eligible",
+   "ReceiverNotEligible",
+   "SenderNotEligible",
+   "Unknown"
+  ],
+  "RollOffMode": [
+   "Inverse",
+   "InverseTapered",
+   "Linear",
+   "LinearSquare"
+  ],
+  "RolloutState": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "RotationOrder": [
+   "XYZ",
+   "XZY",
+   "YXZ",
+   "YZX",
+   "ZXY",
+   "ZYX"
+  ],
+  "RotationType": [
+   "CameraRelative",
+   "MovementRelative"
+  ],
+  "RsvpStatus": [
+   "Going",
+   "None",
+   "NotGoing"
+  ],
+  "RtlTextSupport": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "RunContext": [
+   "Client",
+   "Legacy",
+   "Plugin",
+   "Server"
+  ],
+  "RunState": [
+   "Paused",
+   "Running",
+   "Stopped"
+  ],
+  "RuntimeUndoBehavior": [
+   "Aggregate",
+   "Hybrid",
+   "Snapshot"
+  ],
+  "SafeAreaCompatibility": [
+   "FullscreenExtension",
+   "None"
+  ],
+  "SalesTypeFilter": [
+   "All",
+   "Collectibles",
+   "Premium"
+  ],
+  "SandboxedInstanceMode": [
+   "Default",
+   "Experimental"
+  ],
+  "SaveAvatarThumbnailCustomizationFailure": [
+   "BadDistanceScale",
+   "BadFieldOfViewDeg",
+   "BadThumbnailType",
+   "BadYRotDeg",
+   "Other",
+   "Throttled"
+  ],
+  "SavedQualitySetting": [
+   "Automatic",
+   "QualityLevel1",
+   "QualityLevel10",
+   "QualityLevel2",
+   "QualityLevel3",
+   "QualityLevel4",
+   "QualityLevel5",
+   "QualityLevel6",
+   "QualityLevel7",
+   "QualityLevel8",
+   "QualityLevel9"
+  ],
+  "ScaleType": [
+   "Crop",
+   "Fit",
+   "Slice",
+   "Stretch",
+   "Tile"
+  ],
+  "ScopeCheckResult": [
+   "BackendError",
+   "ConsentAccepted",
+   "ConsentDenied",
+   "InvalidArgument",
+   "InvalidScopes",
+   "NoUserInput",
+   "Timeout",
+   "UnexpectedError"
+  ],
+  "ScreenInsets": [
+   "CoreUISafeInsets",
+   "DeviceSafeInsets",
+   "None",
+   "TopbarSafeInsets"
+  ],
+  "ScreenOrientation": [
+   "LandscapeLeft",
+   "LandscapeRight",
+   "LandscapeSensor",
+   "Portrait",
+   "Sensor"
+  ],
+  "ScreenshotCaptureResult": [
+   "NoDeviceSupport",
+   "NoSpaceOnDevice",
+   "OtherError",
+   "Success"
+  ],
+  "ScriptScannerUpdateType": [
+   "Added",
+   "Init",
+   "Removed"
+  ],
+  "ScriptStoppedReason": [
+   "Breakpoint",
+   "Entry",
+   "Exception",
+   "Pause",
+   "Step"
+  ],
+  "ScriptVariableScope": [
+   "Global",
+   "Local",
+   "Upvalue"
+  ],
+  "ScrollBarInset": [
+   "Always",
+   "None",
+   "ScrollBar"
+  ],
+  "ScrollState": [
+   "Idle",
+   "Scrolling"
+  ],
+  "ScrollingDirection": [
+   "X",
+   "XY",
+   "Y"
+  ],
+  "SecurityCapability": [
+   "AccessOutsideWrite",
+   "Animation",
+   "AssetCreateUpdate",
+   "AssetManagement",
+   "AssetRead",
+   "Assistant",
+   "Audio",
+   "AvatarAppearance",
+   "AvatarBehavior",
+   "Basic",
+   "CSG",
+   "CapabilityControl",
+   "Capture",
+   "Chat",
+   "Consequences",
+   "CreateInstances",
+   "DataStore",
+   "DynamicGeneration",
+   "Environment",
+   "Groups",
+   "Input",
+   "InternalTest",
+   "LegacySound",
+   "LoadOwnedAsset",
+   "LoadString",
+   "LoadUnownedAsset",
+   "LocalUser",
+   "Logging",
+   "Material",
+   "Monetization",
+   "Network",
+   "Physics",
+   "PlatformAvatarEditing",
+   "Players",
+   "Plugin",
+   "PluginOrOpenCloud",
+   "PromptExternalPurchase",
+   "RemoteCommand",
+   "RemoteEvent",
+   "RobloxEngine",
+   "RobloxScript",
+   "RunClientScript",
+   "RunServerScript",
+   "ScriptGlobals",
+   "SensitiveInput",
+   "ServerCommunication",
+   "Social",
+   "Teleport",
+   "UI",
+   "Unassigned",
+   "WritePlayer"
+  ],
+  "SelectionBehavior": [
+   "Escape",
+   "Stop"
+  ],
+  "SelectionRenderMode": [
+   "Both",
+   "BoundingBoxes",
+   "Outlines"
+  ],
+  "SelfViewPosition": [
+   "BottomLeft",
+   "BottomRight",
+   "LastPosition",
+   "TopLeft",
+   "TopRight"
+  ],
+  "SensorMode": [
+   "ClassicFloor",
+   "ClassicLadder",
+   "Floor",
+   "Ladder"
+  ],
+  "SensorUpdateType": [
+   "Manual",
+   "OnRead"
+  ],
+  "SerializationFormat": [
+   "Binary",
+   "Json",
+   "Luau"
+  ],
+  "ServerLiveEditingMode": [
+   "Disabled",
+   "Enabled",
+   "Uninitialized"
+  ],
+  "ServiceVisibility": [
+   "Always",
+   "Off",
+   "WithChildren"
+  ],
+  "Severity": [
+   "Error",
+   "Hint",
+   "Information",
+   "Warning"
+  ],
+  "ShowAdResult": [
+   "AdAlreadyShowing",
+   "AdNotReady",
+   "InsufficientMemory",
+   "InternalError",
+   "ShowCompleted",
+   "ShowInterrupted"
+  ],
+  "SignalBehavior": [
+   "AncestryDeferred",
+   "Default",
+   "Deferred",
+   "Immediate"
+  ],
+  "SimulationMode": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "SizeConstraint": [
+   "RelativeXX",
+   "RelativeXY",
+   "RelativeYY"
+  ],
+  "SlimEligibilityProblemType": [
+   "AncestorIsSlimEnabled",
+   "CsgMissingAssetId",
+   "HasHumanoid",
+   "PartNotAnchored",
+   "Unknown"
+  ],
+  "SlimTintMode": [
+   "ContentId",
+   "DataModelState",
+   "LevelOfDetail",
+   "MeshResourcePtr",
+   "Meshes",
+   "None",
+   "TranscoderStatus"
+  ],
+  "SlimTranscoderStatus": [
+   "Failed",
+   "Succeeded",
+   "Transcoding",
+   "Unknown"
+  ],
+  "SlimViewContext": [
+   "Editor",
+   "ImGui",
+   "Player"
+  ],
+  "SolverConvergenceMetricType": [
+   "AlgorithmAgnostic",
+   "IterationBased"
+  ],
+  "SolverConvergenceVisualizationMode": [
+   "Disabled",
+   "PerEdge",
+   "PerIsland"
+  ],
+  "SortDirection": [
+   "Ascending",
+   "Descending"
+  ],
+  "SortOrder": [
+   "LayoutOrder",
+   "Name"
+  ],
+  "SpecialKey": [
+   "ChatHotkey",
+   "End",
+   "Home",
+   "Insert",
+   "PageDown",
+   "PageUp"
+  ],
+  "StartCorner": [
+   "BottomLeft",
+   "BottomRight",
+   "TopLeft",
+   "TopRight"
+  ],
+  "StateObjectFieldType": [],
+  "StateReferenceFrame": [
+   "CurrentState",
+   "LastObservedState",
+   "PreviousState"
+  ],
+  "StepFrequency": [
+   "Hz1",
+   "Hz10",
+   "Hz15",
+   "Hz30",
+   "Hz5",
+   "Hz60"
+  ],
+  "StreamOutBehavior": [
+   "Default",
+   "LowMemory",
+   "Opportunistic"
+  ],
+  "StreamingIntegrityMode": [
+   "Default",
+   "Disabled",
+   "MinimumRadiusPause",
+   "PauseOutsideLoadedArea"
+  ],
+  "StreamingPauseMode": [],
+  "StrokeSizingMode": [
+   "FixedSize",
+   "ScaledSize"
+  ],
+  "StudioAction": [
+   "ClearSelection",
+   "Copy",
+   "Cut",
+   "DeleteSelected",
+   "DuplicateSelection",
+   "Paste",
+   "Redo",
+   "SelectAll",
+   "Undo",
+   "ZoomExtents"
+  ],
+  "StudioCameraMode": [
+   "Adaptive",
+   "FirstPerson",
+   "Orbit"
+  ],
+  "StudioCaptureBufferStatus": [
+   "Error",
+   "NotStarted",
+   "Pending",
+   "Ready"
+  ],
+  "StudioCaptureScreenshotFormat": [
+   "PNG",
+   "RGBA8"
+  ],
+  "StudioCloseMode": [
+   "CloseDoc",
+   "CloseStudio",
+   "LogOut",
+   "None"
+  ],
+  "StudioDataModelType": [
+   "Edit",
+   "None",
+   "PlayClient",
+   "PlayServer",
+   "Standalone"
+  ],
+  "StudioPlaceUpdateFailureReason": [
+   "Other",
+   "TeamCreateConflict"
+  ],
+  "StudioScriptEditorColorCategories": [
+   "AICOOverlayButtonBackground",
+   "AICOOverlayButtonBackgroundHover",
+   "AICOOverlayButtonBackgroundPressed",
+   "AICOOverlayText",
+   "ActiveLine",
+   "Background",
+   "Bool",
+   "Bracket",
+   "Builtin",
+   "Comment",
+   "DebuggerCurrentLine",
+   "DebuggerErrorLine",
+   "Default",
+   "DocViewCodeBackground",
+   "Error",
+   "FindSelectionBackground",
+   "Function",
+   "FunctionName",
+   "Hint",
+   "IndentationRuler",
+   "Info",
+   "Keyword",
+   "Local",
+   "LuauKeyword",
+   "MatchingWordBackground",
+   "MenuBackground",
+   "MenuBorder",
+   "MenuPrimaryText",
+   "MenuScrollbarBackground",
+   "MenuScrollbarHandle",
+   "MenuSecondaryText",
+   "MenuSelectedBackground",
+   "MenuSelectedText",
+   "Method",
+   "Nil",
+   "Number",
+   "Operator",
+   "Property",
+   "ReviewableChangeAddedText",
+   "ReviewableChangeRemovedText",
+   "Ruler",
+   "SelectionBackground",
+   "SelectionText",
+   "Self",
+   "String",
+   "TODO",
+   "Type",
+   "Warning",
+   "Whitespace"
+  ],
+  "StudioScriptEditorColorPresets": [
+   "Custom",
+   "Extra1",
+   "Extra2",
+   "RobloxDefault"
+  ],
+  "StudioStyleGuideColor": [
+   "AICOOverlayButtonBackground",
+   "AICOOverlayButtonBackgroundHover",
+   "AICOOverlayButtonBackgroundPressed",
+   "AICOOverlayText",
+   "AttributeCog",
+   "Border",
+   "BreakpointMarker",
+   "BrightText",
+   "Button",
+   "ButtonBorder",
+   "ButtonText",
+   "CategoryItem",
+   "ChatIncomingBgColor",
+   "ChatIncomingTextColor",
+   "ChatModeratedMessageColor",
+   "ChatOutgoingBgColor",
+   "ChatOutgoingTextColor",
+   "CheckedFieldBackground",
+   "CheckedFieldBorder",
+   "CheckedFieldIndicator",
+   "ColorPickerFrame",
+   "CurrentMarker",
+   "Dark",
+   "DebuggerCurrentLine",
+   "DebuggerErrorLine",
+   "DialogButton",
+   "DialogButtonBorder",
+   "DialogButtonText",
+   "DialogMainButton",
+   "DialogMainButtonText",
+   "DiffFilePathBackground",
+   "DiffFilePathBorder",
+   "DiffFilePathText",
+   "DiffLineNum",
+   "DiffLineNumAdditionBackground",
+   "DiffLineNumDeletionBackground",
+   "DiffLineNumHover",
+   "DiffLineNumNoChangeBackground",
+   "DiffLineNumSeparatorBackground",
+   "DiffLineNumSeparatorBackgroundHover",
+   "DiffTextAddition",
+   "DiffTextAdditionBackground",
+   "DiffTextDeletion",
+   "DiffTextDeletionBackground",
+   "DiffTextHunkInfo",
+   "DiffTextNoChange",
+   "DiffTextNoChangeBackground",
+   "DiffTextSeparatorBackground",
+   "DimmedText",
+   "DocViewCodeBackground",
+   "DropShadow",
+   "Dropdown",
+   "EmulatorBar",
+   "EmulatorDropDown",
+   "ErrorText",
+   "FilterButtonAccent",
+   "FilterButtonBorder",
+   "FilterButtonBorderAlt",
+   "FilterButtonChecked",
+   "FilterButtonDefault",
+   "FilterButtonHover",
+   "GameSettingsTableItem",
+   "GameSettingsTooltip",
+   "HeaderSection",
+   "InfoBarWarningBackground",
+   "InfoBarWarningText",
+   "InfoText",
+   "InputFieldBackground",
+   "InputFieldBorder",
+   "Item",
+   "Light",
+   "LinkText",
+   "MainBackground",
+   "MainButton",
+   "MainText",
+   "Mid",
+   "Midlight",
+   "Notification",
+   "OnboardingCover",
+   "OnboardingHighlight",
+   "OnboardingShadow",
+   "RibbonButton",
+   "RibbonTab",
+   "RibbonTabTopBar",
+   "ScriptBackground",
+   "ScriptBool",
+   "ScriptBracket",
+   "ScriptBuiltInFunction",
+   "ScriptComment",
+   "ScriptEditorCurrentLine",
+   "ScriptError",
+   "ScriptFindSelectionBackground",
+   "ScriptFunction",
+   "ScriptFunctionName",
+   "ScriptHint",
+   "ScriptInformation",
+   "ScriptKeyword",
+   "ScriptLocal",
+   "ScriptLuauKeyword",
+   "ScriptMatchingWordSelectionBackground",
+   "ScriptMethod",
+   "ScriptNil",
+   "ScriptNumber",
+   "ScriptOperator",
+   "ScriptProperty",
+   "ScriptRuler",
+   "ScriptSelectionBackground",
+   "ScriptSelectionText",
+   "ScriptSelf",
+   "ScriptSideWidget",
+   "ScriptString",
+   "ScriptText",
+   "ScriptTodo",
+   "ScriptWarning",
+   "ScriptWhitespace",
+   "ScrollBar",
+   "ScrollBarBackground",
+   "SensitiveText",
+   "Separator",
+   "Shadow",
+   "StatusBar",
+   "SubText",
+   "Tab",
+   "TabBar",
+   "TableItem",
+   "Titlebar",
+   "TitlebarText",
+   "Tooltip",
+   "ViewPortBackground",
+   "WarningText"
+  ],
+  "StudioStyleGuideModifier": [
+   "Default",
+   "Disabled",
+   "Hover",
+   "Pressed",
+   "Selected"
+  ],
+  "Style": [
+   "AlternatingSupports",
+   "BridgeStyleSupports",
+   "NoSupports"
+  ],
+  "SubscriptionExpirationReason": [
+   "Lapsed",
+   "ProductDeleted",
+   "ProductInactive",
+   "SubscriberCancelled",
+   "SubscriberRefunded"
+  ],
+  "SubscriptionPaymentStatus": [
+   "Paid",
+   "Refunded"
+  ],
+  "SubscriptionPeriod": [
+   "Month"
+  ],
+  "SubscriptionState": [
+   "Expired",
+   "NeverSubscribed",
+   "SubscribedRenewalPaymentPending",
+   "SubscribedWillNotRenew",
+   "SubscribedWillRenew"
+  ],
+  "SurfaceConstraint": [
+   "Hinge",
+   "Motor",
+   "None",
+   "SteppingMotor"
+  ],
+  "SurfaceGuiShape": [
+   "CurvedHorizontally",
+   "Flat"
+  ],
+  "SurfaceGuiSizingMode": [
+   "FixedSize",
+   "PixelsPerStud"
+  ],
+  "SurfaceType": [
+   "Glue",
+   "Hinge",
+   "Inlet",
+   "Motor",
+   "Smooth",
+   "SmoothNoOutlines",
+   "SteppingMotor",
+   "Studs",
+   "Universal",
+   "Weld"
+  ],
+  "SwipeDirection": [
+   "Down",
+   "Left",
+   "None",
+   "Right",
+   "Up"
+  ],
+  "SyncConflictResolution": [
+   "Abort",
+   "KeepDisk",
+   "KeepStudio"
+  ],
+  "SystemThemeValue": [
+   "dark",
+   "error",
+   "light",
+   "systemDark",
+   "systemLight"
+  ],
+  "TableMajorAxis": [
+   "ColumnMajor",
+   "RowMajor"
+  ],
+  "TeamCreateErrorState": [
+   "NoError",
+   "PlaceSizeApproachingLimit",
+   "PlaceSizeTooLarge",
+   "PlaceUploadFailing"
+  ],
+  "Technology": [
+   "Compatibility",
+   "Future",
+   "ShadowMap",
+   "Voxel"
+  ],
+  "TelemetryBackend": [
+   "Counter",
+   "EphemeralCounter",
+   "EphemeralStat",
+   "EventIngest",
+   "Points",
+   "Stat",
+   "Teletune",
+   "UNSPECIFIED"
+  ],
+  "TelemetryStandardizedField": [
+   "AddArchitectureInfo",
+   "AddCpuInfo",
+   "AddCurrentContextName",
+   "AddDatacenterId",
+   "AddMemoryInfo",
+   "AddOsInfo",
+   "AddPlaceId",
+   "AddPlaceInstanceId",
+   "AddPlaySessionId",
+   "AddSessionInfo",
+   "AddUniverseId"
+  ],
+  "TeleportMethod": [
+   "Teleport",
+   "TeleportPartyAsync",
+   "TeleportSwitchServer",
+   "TeleportToInstanceBack",
+   "TeleportToPlaceInstance",
+   "TeleportToPrivateServer",
+   "TeleportToSpawnByName",
+   "TeleportToVIPServer",
+   "TeleportUnknown"
+  ],
+  "TeleportResult": [
+   "Failure",
+   "Flooded",
+   "GameEnded",
+   "GameFull",
+   "GameNotFound",
+   "IsTeleporting",
+   "Success",
+   "Unauthorized"
+  ],
+  "TeleportState": [
+   "Failed",
+   "InProgress",
+   "RequestedFromServer",
+   "Started",
+   "WaitingForServer"
+  ],
+  "TeleportType": [
+   "ToInstance",
+   "ToInstanceBack",
+   "ToPlace",
+   "ToReservedServer",
+   "ToVIPServer"
+  ],
+  "TerrainAcquisitionMethod": [
+   "Convert",
+   "EditAddTool",
+   "EditReplaceTool",
+   "EditSeaLevelTool",
+   "Generate",
+   "Import",
+   "Legacy",
+   "None",
+   "Other",
+   "RegionFillTool",
+   "RegionPasteTool",
+   "Template"
+  ],
+  "TerrainFace": [
+   "Bottom",
+   "Side",
+   "Top"
+  ],
+  "TerrainLiquidMergeOperation": [
+   "Difference",
+   "Intersect",
+   "None",
+   "Source",
+   "Union"
+  ],
+  "TerrainSolidMergeOperation": [
+   "Cut",
+   "Difference",
+   "Dig",
+   "Intersect",
+   "None",
+   "Paint",
+   "Place",
+   "Source",
+   "Union"
+  ],
+  "TestCaseStatus": [
+   "Cancelled",
+   "Fail",
+   "Pass",
+   "Skipped",
+   "TimedOut",
+   "Unsupported"
+  ],
+  "TestRunStatus": [
+   "Fail",
+   "NoTests",
+   "Pass",
+   "Skipped"
+  ],
+  "TextChannelDisplayMode": [
+   "AllTextChannels",
+   "DefaultTextChannels"
+  ],
+  "TextChatCommandMatchMode": [
+   "Exact",
+   "StartsWith",
+   "WholeWord"
+  ],
+  "TextChatMessageStatus": [
+   "Floodchecked",
+   "InvalidPrivacySettings",
+   "InvalidTextChannelPermissions",
+   "MessageTooLong",
+   "ModerationTimeout",
+   "Sending",
+   "Success",
+   "TextFilterFailed",
+   "Unknown"
+  ],
+  "TextDirection": [
+   "Auto",
+   "LeftToRight",
+   "RightToLeft"
+  ],
+  "TextFilterContext": [
+   "PrivateChat",
+   "PublicChat"
+  ],
+  "TextInputType": [
+   "AlphanumericCode",
+   "Default",
+   "Email",
+   "NewPassword",
+   "NewPasswordShown",
+   "NoSuggestions",
+   "Number",
+   "OneTimePassword",
+   "Password",
+   "PasswordShown",
+   "Phone",
+   "Username"
+  ],
+  "TextTruncate": [
+   "AtEnd",
+   "None",
+   "SplitWord"
+  ],
+  "TextXAlignment": [
+   "Center",
+   "Left",
+   "Right"
+  ],
+  "TextYAlignment": [
+   "Bottom",
+   "Center",
+   "Top"
+  ],
+  "TextureMode": [
+   "Static",
+   "Stretch",
+   "Wrap"
+  ],
+  "TextureQueryType": [
+   "Humanoid",
+   "HumanoidOrphaned",
+   "NonHumanoid",
+   "NonHumanoidOrphaned"
+  ],
+  "ThreadPoolConfig": [
+   "Auto",
+   "PerCore1",
+   "PerCore2",
+   "PerCore3",
+   "PerCore4",
+   "Threads1",
+   "Threads16",
+   "Threads2",
+   "Threads3",
+   "Threads4",
+   "Threads8"
+  ],
+  "ThrottlingPriority": [
+   "Default",
+   "ElevatedOnServer",
+   "Extreme"
+  ],
+  "ThumbnailSize": [
+   "Size100x100",
+   "Size150x150",
+   "Size180x180",
+   "Size352x352",
+   "Size420x420",
+   "Size48x48",
+   "Size60x60"
+  ],
+  "ThumbnailType": [
+   "AvatarBust",
+   "AvatarThumbnail",
+   "HeadShot"
+  ],
+  "TickCountSampleMethod": [
+   "Benchmark",
+   "Fast",
+   "Precise"
+  ],
+  "TitleBarControlsPosition": [
+   "Left",
+   "Right",
+   "Unknown"
+  ],
+  "TitleBarMode": [
+   "Custom",
+   "Native"
+  ],
+  "TonemapperPreset": [
+   "Default",
+   "Retro"
+  ],
+  "TopBottom": [
+   "Bottom",
+   "Center",
+   "Top"
+  ],
+  "TouchCameraMovementMode": [
+   "Classic",
+   "Default",
+   "Follow",
+   "Orbital"
+  ],
+  "TouchMovementMode": [
+   "ClickToMove",
+   "DPad",
+   "Default",
+   "DynamicThumbstick",
+   "Thumbpad",
+   "Thumbstick"
+  ],
+  "TrackerError": [
+   "AudioError",
+   "AudioNoPermission",
+   "InitFailed",
+   "NoAudio",
+   "NoService",
+   "NoVideo",
+   "Ok",
+   "UnsupportedDevice",
+   "VideoError",
+   "VideoNoPermission",
+   "VideoUnsupported"
+  ],
+  "TrackerExtrapolationFlagMode": [
+   "Auto",
+   "ExtrapolateFacsAndPose",
+   "ExtrapolateFacsOnly",
+   "ForceDisabled"
+  ],
+  "TrackerFaceTrackingStatus": [
+   "FaceTrackingHasTrackingError",
+   "FaceTrackingIsOccluded",
+   "FaceTrackingLost",
+   "FaceTrackingNoFaceFound",
+   "FaceTrackingSuccess",
+   "FaceTrackingUninitialized",
+   "FaceTrackingUnknown"
+  ],
+  "TrackerLodFlagMode": [
+   "Auto",
+   "ForceFalse",
+   "ForceTrue"
+  ],
+  "TrackerLodValueMode": [
+   "Auto",
+   "Force0",
+   "Force1"
+  ],
+  "TrackerMode": [
+   "Audio",
+   "AudioVideo",
+   "None",
+   "Video"
+  ],
+  "TrackerPromptEvent": [
+   "LODCameraRecommendDisable"
+  ],
+  "TrackerType": [
+   "Face",
+   "None",
+   "UpperBody"
+  ],
+  "TriStateBoolean": [
+   "False",
+   "True",
+   "Unknown"
+  ],
+  "TweenStatus": [
+   "Canceled",
+   "Completed"
+  ],
+  "UIBlurStrength": [
+   "Heavy",
+   "Light",
+   "Medium"
+  ],
+  "UICaptureMode": [
+   "All",
+   "None"
+  ],
+  "UIDragDetectorBoundingBehavior": [
+   "Automatic",
+   "EntireObject",
+   "HitPoint"
+  ],
+  "UIDragDetectorDragRelativity": [
+   "Absolute",
+   "Relative"
+  ],
+  "UIDragDetectorDragSpace": [
+   "LayerCollector",
+   "Parent",
+   "Reference"
+  ],
+  "UIDragDetectorDragStyle": [
+   "Rotate",
+   "Scriptable",
+   "TranslateLine",
+   "TranslatePlane"
+  ],
+  "UIDragDetectorResponseStyle": [
+   "CustomOffset",
+   "CustomScale",
+   "Offset",
+   "Scale"
+  ],
+  "UIDragSpeedAxisMapping": [
+   "XX",
+   "XY",
+   "YY"
+  ],
+  "UIFlexAlignment": [
+   "Fill",
+   "None",
+   "SpaceAround",
+   "SpaceBetween",
+   "SpaceEvenly"
+  ],
+  "UIFlexMode": [
+   "Custom",
+   "Fill",
+   "Grow",
+   "None",
+   "Shrink"
+  ],
+  "UIInteractionMode": [
+   "AllowUserChoice",
+   "FocusSelection",
+   "VirtualCursor"
+  ],
+  "UITheme": [],
+  "UiMessageType": [
+   "UiMessageError",
+   "UiMessageInfo"
+  ],
+  "UpdateState": [
+   "UpdateAvailable",
+   "UpdateFailed",
+   "UpdateInProgress",
+   "UpdateNotAvailable",
+   "UpdateReady"
+  ],
+  "UploadCaptureResult": [
+   "CaptureModerated",
+   "CaptureNotInGallery",
+   "IneligibleCapture",
+   "NeedPermission",
+   "Success",
+   "UploadFailed",
+   "UploadPending",
+   "UploadQuotaReached"
+  ],
+  "UsageContext": [
+   "Default",
+   "Preview"
+  ],
+  "UserAcquisitionSource": [
+   "Ads",
+   "ContinueToPlay",
+   "Curation",
+   "Friends",
+   "HomeOther",
+   "HomeRecommendation",
+   "Other",
+   "PendingAttribution",
+   "Search",
+   "Teleport",
+   "Unknown"
+  ],
+  "UserCFrame": [
+   "Floor",
+   "Head",
+   "LeftHand",
+   "RightHand"
+  ],
+  "UserIdMode": [
+   "Domain",
+   "Global",
+   "Invalid"
+  ],
+  "UserInputState": [
+   "Begin",
+   "Cancel",
+   "Change",
+   "End",
+   "None"
+  ],
+  "UserInputType": [
+   "Accelerometer",
+   "Focus",
+   "Gamepad1",
+   "Gamepad2",
+   "Gamepad3",
+   "Gamepad4",
+   "Gamepad5",
+   "Gamepad6",
+   "Gamepad7",
+   "Gamepad8",
+   "Gyro",
+   "InputMethod",
+   "Keyboard",
+   "MouseButton1",
+   "MouseButton2",
+   "MouseButton3",
+   "MouseMovement",
+   "MouseWheel",
+   "None",
+   "TextInput",
+   "Touch"
+  ],
+  "UserNewReturningStatus": [
+   "New",
+   "Returning",
+   "Unknown"
+  ],
+  "UserReturnStatus": [
+   "New",
+   "Returning",
+   "Unknown"
+  ],
+  "VRComfortSetting": [
+   "Comfort",
+   "Custom",
+   "Expert",
+   "Normal"
+  ],
+  "VRControllerModelMode": [
+   "Disabled",
+   "Transparent"
+  ],
+  "VRDeviceType": [
+   "HTCVive",
+   "OculusQuest",
+   "OculusRift",
+   "Unknown",
+   "ValveIndex"
+  ],
+  "VRLaserPointerMode": [
+   "Disabled",
+   "DualPointer",
+   "Pointer"
+  ],
+  "VRPresentationMode": [
+   "Flat",
+   "Stereo"
+  ],
+  "VRSafetyBubbleMode": [
+   "Anyone",
+   "NoOne",
+   "OnlyFriends"
+  ],
+  "VRScaling": [
+   "Off",
+   "World"
+  ],
+  "VRSessionState": [
+   "Focused",
+   "Idle",
+   "Stopping",
+   "Undefined",
+   "Visible"
+  ],
+  "VRTouchpad": [
+   "Left",
+   "Right"
+  ],
+  "VRTouchpadMode": [
+   "ABXY",
+   "Touch",
+   "VirtualThumbstick"
+  ],
+  "VelocityConstraintMode": [
+   "Line",
+   "Plane",
+   "Vector"
+  ],
+  "VerifiedLevel": [
+   "High",
+   "Low"
+  ],
+  "VerticalAlignment": [
+   "Bottom",
+   "Center",
+   "Top"
+  ],
+  "VerticalScrollBarPosition": [
+   "Left",
+   "Right"
+  ],
+  "VibrationMotor": [
+   "Large",
+   "LeftHand",
+   "LeftTrigger",
+   "RightHand",
+   "RightTrigger",
+   "Small"
+  ],
+  "VideoCaptureResult": [
+   "OtherError",
+   "ScreenSizeChanged",
+   "Success",
+   "TimeLimitReached"
+  ],
+  "VideoCaptureStartedResult": [
+   "CapturingAlready",
+   "NoDeviceSupport",
+   "NoSpaceOnDevice",
+   "OtherError",
+   "Success"
+  ],
+  "VideoDeviceCaptureQuality": [
+   "Default",
+   "High",
+   "Low",
+   "Medium"
+  ],
+  "VideoError": [
+   "AllocFailed",
+   "BadParameter",
+   "CodecCloseFailed",
+   "CodecInitFailed",
+   "CreateFailed",
+   "DecodeFailed",
+   "DownloadFailed",
+   "EAgain",
+   "EncodeFailed",
+   "Eof",
+   "Generic",
+   "NoPermission",
+   "NoService",
+   "Ok",
+   "ParsingFailed",
+   "ReleaseFailed",
+   "StreamNotFound",
+   "Unknown",
+   "Unsupported"
+  ],
+  "VideoSampleSize": [
+   "Full",
+   "Large",
+   "Medium",
+   "Small"
+  ],
+  "ViewMode": [
+   "Decal",
+   "GeometryComplexity",
+   "None",
+   "Transparent"
+  ],
+  "VirtualCursorMode": [
+   "Default",
+   "Disabled",
+   "Enabled"
+  ],
+  "VirtualFileAccessMode": [
+   "Read",
+   "ReadWrite"
+  ],
+  "VirtualInputMode": [
+   "None",
+   "Playing",
+   "Recording"
+  ],
+  "VoiceChatDistanceAttenuationType": [
+   "Inverse",
+   "Legacy"
+  ],
+  "VoiceChatState": [
+   "Ended",
+   "Failed",
+   "Idle",
+   "Joined",
+   "Joining",
+   "JoiningRetry",
+   "Leaving"
+  ],
+  "VoiceClientLeaveReasons": [
+   "ClientNetworkDisconnected",
+   "ClientShutdown",
+   "ImguiDebugLeave",
+   "LuaInitiated",
+   "PlayerLeft",
+   "PublishFailed",
+   "RejoinReceived",
+   "Unknown",
+   "VoiceReboot"
+  ],
+  "VoiceControlPath": [
+   "Join",
+   "Publish",
+   "Subscribe"
+  ],
+  "VoiceRccReconnectReason": [
+   "BlockListChanged",
+   "CloseRoom",
+   "FAEUpdate",
+   "Migration",
+   "Unknown"
+  ],
+  "VolumetricAudio": [
+   "Automatic",
+   "Disabled",
+   "Enabled"
+  ],
+  "WaterDirection": [
+   "NegX",
+   "NegY",
+   "NegZ",
+   "X",
+   "Y",
+   "Z"
+  ],
+  "WaterForce": [
+   "Max",
+   "Medium",
+   "None",
+   "Small",
+   "Strong"
+  ],
+  "WebSocketState": [
+   "Closed",
+   "Closing",
+   "Connecting",
+   "Open"
+  ],
+  "WebStreamClientState": [
+   "Closed",
+   "Connecting",
+   "Error",
+   "Open"
+  ],
+  "WebStreamClientType": [
+   "RawStream",
+   "SSE",
+   "WebSocket"
+  ],
+  "WeldConstraintPreserve": [
+   "All",
+   "None",
+   "Touching"
+  ],
+  "WhenUserFirstPlayed": [
+   "Days0To30",
+   "Days181To365",
+   "Days31To90",
+   "Days366Plus",
+   "Days91To180",
+   "Unknown"
+  ],
+  "WhisperChatPrivacyMode": [
+   "AllUsers",
+   "NoOne"
+  ],
+  "WindSoundProfile": [
+   "Foliage",
+   "Turbulence",
+   "Whistle"
+  ],
+  "WindowFullscreenMethod": [
+   "InGameMenu",
+   "KeyboardShortcut",
+   "OsWindowControl",
+   "Programmatic",
+   "TitleBar"
+  ],
+  "WindowState": [
+   "Maximized",
+   "Minimized",
+   "Normal"
+  ],
+  "WrapLayerAutoSkin": [
+   "Disabled",
+   "EnabledOverride",
+   "EnabledPreserve"
+  ],
+  "WrapLayerDebugMode": [
+   "BoundCage",
+   "BoundCageAndLinks",
+   "HSRInner",
+   "HSRInnerReverse",
+   "HSROuter",
+   "HSROuterDetail",
+   "LayerCage",
+   "LayerCageFittedToBase",
+   "LayerCageFittedToPrev",
+   "None",
+   "OuterCage",
+   "PreWrapDeformerOuterCage",
+   "Rbf",
+   "Reference",
+   "ReferenceMeshAfterMorph",
+   "SkinningTransfer"
+  ],
+  "WrapTargetDebugMode": [
+   "None",
+   "OuterCageDetail",
+   "PreWrapDeformerCage",
+   "Rbf",
+   "TargetCageCompressed",
+   "TargetCageInterface",
+   "TargetCageOriginal",
+   "TargetLayerCageCompressed",
+   "TargetLayerCageOriginal",
+   "TargetLayerInterface"
+  ],
+  "ZIndexBehavior": [
+   "Global",
+   "Sibling"
+  ]
+ },
  "fetched": "2026-12-22",
  "globals": {
   "functions": [
@@ -8905,5 +15242,230 @@
    "workspace"
   ]
  },
- "source": "https://create.roblox.com/docs/reference/engine"
+ "libraries": {
+  "bit32": [
+   "arshift",
+   "band",
+   "bnot",
+   "bor",
+   "btest",
+   "bxor",
+   "byteswap",
+   "countlz",
+   "countrz",
+   "extract",
+   "lrotate",
+   "lshift",
+   "replace",
+   "rrotate",
+   "rshift"
+  ],
+  "buffer": [
+   "copy",
+   "create",
+   "fill",
+   "fromstring",
+   "len",
+   "readbits",
+   "readf32",
+   "readf64",
+   "readi16",
+   "readi32",
+   "readi8",
+   "readstring",
+   "readu16",
+   "readu32",
+   "readu8",
+   "readvectorf32x2",
+   "readvectorf32x3",
+   "tostring",
+   "writebits",
+   "writef32",
+   "writef64",
+   "writei16",
+   "writei32",
+   "writei8",
+   "writestring",
+   "writeu16",
+   "writeu32",
+   "writeu8",
+   "writevectorf32x2",
+   "writevectorf32x3"
+  ],
+  "coroutine": [
+   "close",
+   "create",
+   "finally",
+   "isyieldable",
+   "resume",
+   "running",
+   "status",
+   "wrap",
+   "yield"
+  ],
+  "debug": [
+   "dumpcodesize",
+   "getmemorycategory",
+   "info",
+   "profilebegin",
+   "profileend",
+   "resetmemorycategory",
+   "setmemorycategory",
+   "traceback"
+  ],
+  "math": [
+   "abs",
+   "acos",
+   "asin",
+   "atan",
+   "atan2",
+   "ceil",
+   "clamp",
+   "cos",
+   "cosh",
+   "deg",
+   "e",
+   "exp",
+   "floor",
+   "fmod",
+   "frexp",
+   "huge",
+   "isfinite",
+   "isinf",
+   "isnan",
+   "ldexp",
+   "lerp",
+   "log",
+   "log10",
+   "map",
+   "max",
+   "min",
+   "modf",
+   "nan",
+   "noise",
+   "phi",
+   "pi",
+   "pow",
+   "rad",
+   "random",
+   "randomseed",
+   "round",
+   "sign",
+   "sin",
+   "sinh",
+   "sqrt",
+   "sqrt2",
+   "tan",
+   "tanh",
+   "tau"
+  ],
+  "os": [
+   "clock",
+   "date",
+   "difftime",
+   "time"
+  ],
+  "string": [
+   "byte",
+   "char",
+   "find",
+   "format",
+   "gmatch",
+   "gsub",
+   "len",
+   "lower",
+   "match",
+   "pack",
+   "packsize",
+   "rep",
+   "reverse",
+   "split",
+   "sub",
+   "unpack",
+   "upper"
+  ],
+  "table": [
+   "clear",
+   "clone",
+   "concat",
+   "create",
+   "find",
+   "freeze",
+   "insert",
+   "isfrozen",
+   "maxn",
+   "move",
+   "pack",
+   "remove",
+   "sort",
+   "unpack"
+  ],
+  "task": [
+   "cancel",
+   "defer",
+   "delay",
+   "desynchronize",
+   "spawn",
+   "synchronize",
+   "wait"
+  ],
+  "utf8": [
+   "char",
+   "charpattern",
+   "codepoint",
+   "codes",
+   "graphemes",
+   "len",
+   "nfcnormalize",
+   "nfdnormalize",
+   "offset"
+  ],
+  "vector": [
+   "abs",
+   "angle",
+   "ceil",
+   "clamp",
+   "create",
+   "cross",
+   "dot",
+   "floor",
+   "lerp",
+   "magnitude",
+   "max",
+   "min",
+   "normalize",
+   "one",
+   "sign",
+   "zero"
+  ]
+ },
+ "luaGlobals": [
+  "_G",
+  "_VERSION",
+  "assert",
+  "error",
+  "gcinfo",
+  "getmetatable",
+  "ipairs",
+  "loadstring",
+  "newproxy",
+  "next",
+  "pairs",
+  "pcall",
+  "print",
+  "rawequal",
+  "rawget",
+  "rawlen",
+  "rawset",
+  "require",
+  "select",
+  "setmetatable",
+  "tonumber",
+  "tostring",
+  "type",
+  "unpack",
+  "xpcall"
+ ],
+ "source": "https://create.roblox.com/docs/reference/engine",
+ "studio": "0.751.0.7511598"
 }

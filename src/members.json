@@ -220,6 +220,16 @@
   "MouseEnter": "eU",
   "MouseLeave": "eU"
  },
+ "AssetDeliveryProxy": {
+  "Interface": "pR",
+  "Port": "pR",
+  "StartServer": "pR"
+ },
+ "AssetPatchSettings": {
+  "ContentId": "pR",
+  "OutputPath": "pR",
+  "PatchId": "pR"
+ },
  "AssetService": {
   "AllowInsertFreeAssets": "pR",
   "ComposeDecalAsync": "mU",
@@ -783,6 +793,9 @@
   "TwistUpperAngle": "pR+",
   "UpperAngle": "pR+"
  },
+ "BaseCoreGuiConfiguration": {
+  "Enabled": "pR"
+ },
  "BasePart": {
   "Anchored": "pR+",
   "AngularAccelerationToTorque": "mU+",
@@ -1137,6 +1150,14 @@
   "GroupColor3": "pR",
   "GroupTransparency": "pR"
  },
+ "Capture": {
+  "CaptureTime": "pR",
+  "CaptureType": "pR",
+  "FilePathString": "pR",
+  "LocalId": "pR",
+  "SourcePlaceId": "pR",
+  "SourceUniverseId": "pR"
+ },
  "CaptureService": {
   "CaptureBegan": "eU",
   "CaptureEnded": "eU",
@@ -1153,6 +1174,9 @@
   "TakeScreenshotCaptureAsync": "mU",
   "UploadCaptureAsync": "mU",
   "UserCaptureSaved": "eU"
+ },
+ "CapturesViewConfiguration": {
+  "Open": "pR"
  },
  "ChannelTabsConfiguration": {
   "AbsolutePosition": "pR",
@@ -1382,6 +1406,14 @@
   "UnbindActivate": "mU",
   "UnbindAllActions": "mU"
  },
+ "Controller": {
+  "BindButton": "mU",
+  "ButtonChanged": "eU",
+  "GetButton": "mU",
+  "UnbindButton": "mU",
+  "bindButton": "mU",
+  "getButton": "mU"
+ },
  "ControllerBase": {
   "Active": "pR+",
   "BalanceRigidityEnabled": "pR+",
@@ -1409,6 +1441,11 @@
   "SensorMode": "pR+"
  },
  "ControllerSensor": {},
+ "CoreGuiConfiguration": {
+  "CapturesViewConfiguration": "pR",
+  "PlayerListConfiguration": "pR",
+  "SelfViewConfiguration": "pR"
+ },
  "CustomEvent": {
   "GetAttachedReceivers": "mU",
   "ReceiverConnected": "eU",
@@ -1701,6 +1738,12 @@
   "WorldAxis": "pR",
   "WorldSecondaryAxis": "pR"
  },
+ "Dragger": {
+  "AxisRotate": "mU",
+  "MouseDown": "mU",
+  "MouseMove": "mU",
+  "MouseUp": "mU"
+ },
  "DynamicRotate": {
   "BaseAngle": "pR"
  },
@@ -1991,6 +2034,14 @@
  "Frame": {
   "Style": "pR"
  },
+ "FunctionalTest": {
+  "Description": "pR",
+  "Error": "mU",
+  "Failed": "mU",
+  "Pass": "mU",
+  "Passed": "mU",
+  "Warn": "mU"
+ },
  "GamePassService": {
   "PlayerHasPass": "mU"
  },
@@ -2040,6 +2091,10 @@
   "RemoveAsync": "mU",
   "SetAsync": "mU",
   "UpdateAsync": "mU"
+ },
+ "GlobalSettings": {
+  "GetFFlag": "mU",
+  "GetFVariable": "mU"
  },
  "Glue": {
   "F0": "pR",
@@ -2257,6 +2312,9 @@
   "BinType": "pR",
   "Deselected": "eU",
   "Selected": "eU"
+ },
+ "HttpRbxApiService": {
+  "RequestLimitedAsync": "mU"
  },
  "HttpService": {
   "CreateWebStreamClient": "mU",
@@ -2598,6 +2656,14 @@
   "SliceScale": "pR",
   "TileSize": "pR"
  },
+ "IncrementalPatchBuilder": {
+  "AddPathsToBundle": "pR",
+  "BuildDebouncePeriod": "pR",
+  "HighCompression": "pR",
+  "SerializePatch": "pR",
+  "UseFileLevelCompressionInsteadOfChunk": "pR",
+  "ZstdCompression": "pR"
+ },
  "InputAction": {
   "BoolState": "pR",
   "Direction1DState": "pR",
@@ -2657,6 +2723,14 @@
   "Enabled": "pR",
   "Priority": "pR",
   "Sink": "pR"
+ },
+ "InputObject": {
+  "Delta": "pR",
+  "IsModifierKeyDown": "mU",
+  "KeyCode": "pR",
+  "Position": "pR",
+  "UserInputState": "pR",
+  "UserInputType": "pR"
  },
  "InsertService": {
   "AllowInsertFreeModels": "pR",
@@ -2765,6 +2839,13 @@
   "Part0": "pR",
   "Part1": "pR",
   "part1": "pR"
+ },
+ "JointsService": {
+  "ClearJoinAfterMoveJoints": "mU",
+  "CreateJoinAfterMoveJoints": "mU",
+  "SetJoinAfterMoveInstance": "mU",
+  "SetJoinAfterMoveTarget": "mU",
+  "ShowPermissibleJoints": "mU"
  },
  "Keyframe": {
   "AddMarker": "mU",
@@ -2922,6 +3003,9 @@
  "LuaSourceContainer": {},
  "MLService": {
   "CreateSessionAsync": "mU"
+ },
+ "MLSession": {
+  "ForwardAsync": "mU"
  },
  "MakeupDescription": {
   "AssetId": "pR",
@@ -3091,6 +3175,13 @@
   "PublishAsync": "mU",
   "SubscribeAsync": "mU"
  },
+ "MicroProfilerService": {
+  "ContextLabel": "pR",
+  "DataChanged": "eU",
+  "GetDataInRange": "mU",
+  "GetDataSize": "mU",
+  "ProcessCommand": "mU"
+ },
  "Model": {
   "AddPersistentPlayer": "mU",
   "BreakJoints": "mU",
@@ -3139,17 +3230,68 @@
   "ParentName": "pR",
   "Transform": "pR+"
  },
- "NetworkClient": {
-  "ConnectionAccepted": "eU",
-  "ConnectionFailed": "eU"
+ "Mouse": {
+  "Button1Down": "eU",
+  "Button1Up": "eU",
+  "Button2Down": "eU",
+  "Button2Up": "eU",
+  "Hit": "pR",
+  "Icon": "pR",
+  "IconContent": "pR",
+  "Idle": "eU",
+  "KeyDown": "eU",
+  "KeyUp": "eU",
+  "Move": "eU",
+  "Origin": "pR",
+  "Target": "pR",
+  "TargetFilter": "pR",
+  "TargetSurface": "pR",
+  "UnitRay": "pR",
+  "ViewSizeX": "pR",
+  "ViewSizeY": "pR",
+  "WheelBackward": "eU",
+  "WheelForward": "eU",
+  "X": "pR",
+  "Y": "pR",
+  "hit": "pR",
+  "keyDown": "eU",
+  "target": "pR"
  },
- "NetworkServer": {
-  "EncryptStringForPlayerId": "mU"
+ "NetworkMarker": {
+  "Received": "eU"
+ },
+ "NetworkReplicator": {
+  "GetPlayer": "mU"
+ },
+ "NetworkSettings": {
+  "EmulatedTotalMemoryInMB": "pR",
+  "FreeMemoryMBytes": "pR",
+  "HttpProxyEnabled": "pR",
+  "HttpProxyURL": "pR",
+  "InboundNetworkJitterMs": "pR",
+  "InboundNetworkLossPercent": "pR",
+  "InboundNetworkMinDelayMs": "pR",
+  "IncomingReplicationLag": "pR",
+  "OutboundNetworkJitterMs": "pR",
+  "OutboundNetworkLossPercent": "pR",
+  "OutboundNetworkMinDelayMs": "pR",
+  "PrintJoinSizeBreakdown": "pR",
+  "PrintPhysicsErrors": "pR",
+  "PrintStreamInstanceQuota": "pR",
+  "RandomizeJoinInstanceOrder": "pR",
+  "RenderStreamedRegions": "pR",
+  "ShowActiveAnimationAsset": "pR"
  },
  "NoCollisionConstraint": {
   "Enabled": "pR+",
   "Part0": "pR+",
   "Part1": "pR+"
+ },
+ "NotificationService": {
+  "IsLuaGameDetailsEnabled": "pR",
+  "Roblox17sConnectionChanged": "eU",
+  "Roblox17sEventReceived": "eU",
+  "SelectedTheme": "pR"
  },
  "NumberPose": {
   "Value": "pR"
@@ -3183,6 +3325,18 @@
   "Origin": "pR",
   "Pivot": "pR",
   "PivotTo": "mU+"
+ },
+ "PackageLink": {
+  "AutoUpdate": "pR",
+  "Creator": "pR",
+  "DefaultName": "pR",
+  "PackageAssetName": "pR",
+  "PackageContent": "pR",
+  "PackageId": "pR",
+  "PermissionLevel": "pR",
+  "SerializedDefaultAttributes": "pR",
+  "Status": "pR",
+  "VersionNumber": "pR"
  },
  "Pages": {
   "AdvanceToNextPageAsync": "mU",
@@ -3283,6 +3437,11 @@
   "TimeScale": "pR",
   "Transparency": "pR",
   "ZIndex": "pR"
+ },
+ "PatchMapping": {
+  "FlattenTree": "pR",
+  "PatchId": "pR",
+  "TargetPath": "pR"
  },
  "Path": {
   "Blocked": "eU",
@@ -3466,6 +3625,9 @@
   "SetTopbarTransparency": "mU",
   "TopbarTransparencyChangedSignal": "eU"
  },
+ "PlayerListConfiguration": {
+  "Open": "pR"
+ },
  "PlayerScripts": {
   "ClearComputerCameraMovementModes": "mU",
   "ClearComputerMovementModes": "mU",
@@ -3526,6 +3688,13 @@
  },
  "PointLight": {
   "Range": "pR"
+ },
+ "PointsService": {
+  "AwardPoints": "mU",
+  "GetAwardablePoints": "mU",
+  "GetGamePointBalance": "mU",
+  "GetPointBalance": "mU",
+  "PointsAwarded": "eU"
  },
  "PolicyService": {
   "CanViewBrandProjectAsync": "mU",
@@ -3616,6 +3785,30 @@
   "RemoveItemAsync": "mU",
   "UpdateItemAsync": "mU"
  },
+ "ReflectionMetadataClass": {
+  "ExplorerImageIndex": "pR",
+  "ExplorerOrder": "pR",
+  "Insertable": "pR",
+  "PreferredParent": "pR"
+ },
+ "ReflectionMetadataItem": {
+  "Browsable": "pR",
+  "ClassCategory": "pR",
+  "ClientOnly": "pR",
+  "Constraint": "pR",
+  "Deprecated": "pR",
+  "EditingDisabled": "pR",
+  "EditorType": "pR",
+  "FFlag": "pR",
+  "IsBackend": "pR",
+  "PropertyOrder": "pR",
+  "ScriptContext": "pR",
+  "ServerOnly": "pR",
+  "SliderScaling": "pR",
+  "UIMaximum": "pR",
+  "UIMinimum": "pR",
+  "UINumTicks": "pR"
+ },
  "ReflectionService": {
   "GetClass": "mU",
   "GetClasses": "mU",
@@ -3641,6 +3834,25 @@
   "InvokeServer": "mU",
   "OnClientInvoke": "cU",
   "OnServerInvoke": "cU"
+ },
+ "RenderingTest": {
+  "CFrame": "pR",
+  "ComparisonDiffThreshold": "pR",
+  "ComparisonMethod": "pR",
+  "ComparisonPsnrThreshold": "pR",
+  "Description": "pR",
+  "FieldOfView": "pR",
+  "Orientation": "pR",
+  "PerfTest": "pR",
+  "Position": "pR",
+  "QualityAuto": "pR",
+  "QualityLevel": "pR",
+  "RenderdocTriggerCapture": "mU",
+  "RenderingTestFrameCount": "pR",
+  "ShouldSkip": "pR",
+  "TestFramesCountdownAboutToStart": "eU",
+  "Ticket": "pR",
+  "Timeout": "pR"
  },
  "ReplicatedFirst": {
   "RemoveDefaultLoadingScreen": "mU"
@@ -3729,12 +3941,33 @@
   "Stop": "mU",
   "UnbindFromRenderStep": "mU"
  },
+ "SceneAnalysisService": {
+  "GetAnimationMemoryAsync": "mU",
+  "GetAudioMemoryAsync": "mU",
+  "GetInstanceCompositionAsync": "mU",
+  "GetScriptMemoryAsync": "mU",
+  "GetTriangleCompositionAsync": "mU",
+  "GetUnparentedInstancesAsync": "mU"
+ },
  "ScreenGui": {
   "ClipToDeviceSafeArea": "pR",
   "DisplayOrder": "pR",
   "IgnoreGuiInset": "pR",
   "SafeAreaCompatibility": "pR",
   "ScreenInsets": "pR"
+ },
+ "ScreenshotHud": {
+  "CameraButtonIcon": "pR",
+  "CameraButtonIconContent": "pR",
+  "CameraButtonPosition": "pR",
+  "CloseButtonPosition": "pR",
+  "CloseWhenScreenshotTaken": "pR",
+  "ExperienceNameOverlayEnabled": "pR",
+  "HideCoreGuiForCaptures": "pR",
+  "HidePlayerGuiForCaptures": "pR",
+  "OverlayFont": "pR",
+  "UsernameOverlayEnabled": "pR",
+  "Visible": "pR"
  },
  "Script": {
   "Source": "pR"
@@ -3745,6 +3978,7 @@
   "GetCoverageStats": "mU",
   "SetTimeout": "mU"
  },
+ "ScriptService": {},
  "ScrollingFrame": {
   "AbsoluteCanvasSize": "pU",
   "AbsoluteWindowSize": "pU",
@@ -3774,6 +4008,14 @@
   "Occupant": "pR+",
   "Sit": "mU"
  },
+ "Selection": {
+  "Add": "mU",
+  "Get": "mU",
+  "Remove": "mU",
+  "SelectionChanged": "eU",
+  "SelectionThickness": "pR",
+  "Set": "mU"
+ },
  "SelectionBox": {
   "LineThickness": "pR",
   "SurfaceColor": "pR",
@@ -3793,6 +4035,9 @@
   "SurfaceColor": "pR",
   "SurfaceColor3": "pR",
   "SurfaceTransparency": "pR"
+ },
+ "SelfViewConfiguration": {
+  "Open": "pR"
  },
  "SensorBase": {
   "OnSensorOutputChanged": "eU",
@@ -4028,6 +4273,7 @@
   "Stiffness": "pR+",
   "Thickness": "pR+"
  },
+ "StarterGear": {},
  "StarterGui": {
   "ClipsDescendantsSupportsRotation": "pR",
   "GetCore": "mU",
@@ -4110,6 +4356,147 @@
   "Changed": "eU",
   "Value": "pR+",
   "changed": "eU"
+ },
+ "Studio": {
+  "ActionOnStopSync": "pR",
+  "Active": "pR",
+  "Always": "pR",
+  "Animate": "pR",
+  "Auto": "pR",
+  "AutoResumeSyncOnPlaceOpen": "pR",
+  "AutoUpdateEnabled": "pR",
+  "AutocompleteAcceptanceBehavior": "pR",
+  "Automatically": "pR",
+  "Background": "pR",
+  "Basic": "pR",
+  "Bool": "pR",
+  "Bracket": "pR",
+  "Built": "pR",
+  "Camera": "pR",
+  "CameraNavigationModel": "pR",
+  "CameraShiftFactor": "pR",
+  "CameraTweenFocus": "pR",
+  "Clear": "pR",
+  "CommandBarEnterExec": "pR",
+  "CommandBarFont": "pR",
+  "CommandBarLocalState": "pR",
+  "Comment": "pR",
+  "Current": "pR",
+  "Debugger": "pR",
+  "DefaultInstancesDir": "pR",
+  "DefaultScriptSyncFileType": "pR",
+  "DeprecatedObjectsShown": "pR",
+  "DisplayLanguage": "pR",
+  "DraggerActiveColor": "pR",
+  "DraggerLengthFactor": "pR",
+  "DraggerMajorGridIncrement": "pR",
+  "DraggerMaxSoftSnaps": "pR",
+  "DraggerPassiveColor": "pR",
+  "DraggerScaleFactor": "pR",
+  "DraggerShowAxisTicks": "pR",
+  "DraggerShowHoverRuler": "pR",
+  "DraggerShowMeasurement": "pR",
+  "DraggerShowNegativeAxes": "pR",
+  "DraggerShowPlanes": "pR",
+  "DraggerShowTargetSnap": "pR",
+  "DraggerShowTrackball": "pR",
+  "DraggerShowWhileDragging": "pR",
+  "DraggerSoftSnapMarginFactor": "pR",
+  "DraggerSummonMarginFactor": "pR",
+  "DraggerTiltRotateDuration": "pR",
+  "Enable": "pR",
+  "EnableCodeAssist": "pR",
+  "EnableFindOnType": "pR",
+  "EnableIndentationRulers": "pR",
+  "EnableSelectionTooltips": "pR",
+  "EnableStudioStreaming": "pR",
+  "Error": "pR",
+  "ExternalEditorMode": "pR",
+  "ExternalEditorSelection": "pR",
+  "Find": "pR",
+  "Font": "pR",
+  "Format": "pR",
+  "Function": "pR",
+  "GetAvailableThemes": "mU",
+  "Highlight": "pR",
+  "HintColor": "pR",
+  "Hover": "pR",
+  "IconOverrideDir": "pR",
+  "Indent": "pR",
+  "IndentationRulerColor": "pR",
+  "InformationColor": "pR",
+  "Keyword": "pR",
+  "LargeFileLineCountThreshold": "pR",
+  "LargeFileThreshold": "pR",
+  "Line": "pR",
+  "LoadAllBuiltinPluginsInRunModes": "pR",
+  "LoadInternalPlugins": "pR",
+  "LoadUserPluginsInRunModes": "pR",
+  "LocalAssetsFolder": "pR",
+  "LuaDebuggerEnabled": "pR",
+  "LuaDebuggerEnabledAtStartup": "pR",
+  "Luau": "pR",
+  "Main": "pR",
+  "Matching": "pR",
+  "MaxFindReplaceAllResults": "pR",
+  "Maximum": "pR",
+  "Menu": "pR",
+  "Method": "pR",
+  "Number": "pR",
+  "Only": "pR",
+  "Operator": "pR",
+  "Output": "pR",
+  "PermissionLevelShown": "pR",
+  "Physical": "pR",
+  "Pivot": "pR",
+  "PluginDebuggingEnabled": "pR",
+  "PluginsDir": "pR",
+  "PreferredTextSize": "pR",
+  "Primary": "pR",
+  "Property": "pR",
+  "ReloadBuiltinPluginsOnChange": "pR",
+  "ReloadLocalPluginsOnChange": "pR",
+  "Respect": "pR",
+  "Ruler": "pR",
+  "Rulers": "pR",
+  "RuntimeUndoBehavior": "pR",
+  "Script": "pR",
+  "ScriptTimeoutLength": "pR",
+  "Scroll": "pR",
+  "Secondary": "pR",
+  "Select": "pR",
+  "Selected": "pR",
+  "Selection": "pR",
+  "Set": "pR",
+  "Show": "pR",
+  "ShowCorePackagesInExplorer": "pR",
+  "Skip": "pR",
+  "String": "pR",
+  "Tab": "pR",
+  "Text": "pR",
+  "Theme": "pR",
+  "ThemeChanged": "eU",
+  "TypeColor": "pR",
+  "UI": "pR",
+  "Use": "pR",
+  "UseDefaultExternalEditor": "pR",
+  "VAxisColor": "pR",
+  "Warning": "pR",
+  "Whitespace": "pR",
+  "XAxisColor": "pR",
+  "YAxisColor": "pR",
+  "ZAxisColor": "pR"
+ },
+ "StudioTestService": {
+  "AddPlayers": "mU",
+  "CanLeaveTest": "mU",
+  "EditModeActive": "pR",
+  "EndTest": "mU",
+  "ExecuteMultiplayerTestAsync": "mU",
+  "ExecutePlayModeAsync": "mU",
+  "ExecuteRunModeAsync": "mU",
+  "GetTestArgs": "mU",
+  "LeaveTest": "mU"
  },
  "StyleBase": {
   "GetStyleRules": "mU",
@@ -4201,6 +4588,19 @@
   "RollMaxTorque": "pR+",
   "RollSpeedFactor": "pR+"
  },
+ "SyncScriptBuilder": {
+  "CompileTarget": "pR",
+  "CoverageInfo": "pR",
+  "DebugInfo": "pR",
+  "PackAsSource": "pR",
+  "RawBytecode": "pR"
+ },
+ "TaskScheduler": {
+  "SchedulerDutyCycle": "pR",
+  "SchedulerRate": "pR",
+  "ThreadPoolConfig": "pR",
+  "ThreadPoolSize": "pR"
+ },
  "Team": {
   "AutoAssignable": "pR",
   "AutoColorCharacters": "pR",
@@ -4213,6 +4613,10 @@
  "Teams": {
   "GetTeams": "mU",
   "RebalanceTeams": "mU"
+ },
+ "TeleportAsyncResult": {
+  "PrivateServerId": "pR",
+  "ReservedServerAccessCode": "pR"
  },
  "TeleportOptions": {
   "ForcePublicServer": "pR",
@@ -4304,10 +4708,84 @@
   "RoughnessMapContent": "pR",
   "StudsPerTile": "pR"
  },
+ "TerrainIterateOperation": {
+  "CommitBlock": "mU",
+  "Ready": "eU"
+ },
+ "TerrainModifyOperation": {
+  "CommitBlock": "mU",
+  "Ready": "eU"
+ },
+ "TerrainReadOperation": {
+  "Ready": "eU"
+ },
  "TerrainRegion": {
   "ConvertToSmooth": "mU",
   "IsSmooth": "pR",
   "SizeInCells": "pR"
+ },
+ "TerrainWriteOperation": {
+  "CommitBlock": "mU",
+  "GetBlock": "mU"
+ },
+ "TestCase": {
+  "Check": "mU",
+  "GetTestTags": "mU",
+  "Require": "mU",
+  "SuiteName": "pR",
+  "TestId": "pR",
+  "TestName": "pR",
+  "TimeoutSec": "pR"
+ },
+ "TestExecutionContext": {
+  "Skip": "mU"
+ },
+ "TestFailure": {
+  "GetActual": "mU",
+  "GetExpected": "mU",
+  "GetSource": "mU",
+  "Line": "pR",
+  "Matcher": "pR",
+  "Message": "pR",
+  "StackTrace": "pR"
+ },
+ "TestResult": {
+  "Duration": "pR",
+  "FailedChecks": "pR",
+  "GetFailures": "mU",
+  "GetTestTags": "mU",
+  "PassedChecks": "pR",
+  "SkipReason": "pR",
+  "Status": "pR",
+  "SuiteName": "pR",
+  "TestId": "pR",
+  "TestName": "pR",
+  "UncaughtError": "pR"
+ },
+ "TestRunResult": {
+  "Duration": "pR",
+  "Failed": "pR",
+  "GetTests": "mU",
+  "Passed": "pR",
+  "Skipped": "pR",
+  "Status": "pR",
+  "Summary": "pR",
+  "Total": "pR"
+ },
+ "TestService": {
+  "Enabled": "pU",
+  "ListTests": "mU",
+  "RegisterSuite": "mU",
+  "RegisterTest": "mU",
+  "ResetTestRegistry": "mU",
+  "RunTestsAsync": "mU",
+  "TestRegistryChanged": "eU"
+ },
+ "TestSuite": {
+  "GetTestTags": "mU",
+  "RegisterTest": "mU",
+  "SuiteName": "pR",
+  "TimeoutSec": "pR"
  },
  "TextBox": {
   "CaptureFocus": "mU",
@@ -4442,6 +4920,12 @@
   "GetChatForUserAsync": "mU",
   "GetNonChatStringForBroadcastAsync": "mU",
   "GetNonChatStringForUserAsync": "mU"
+ },
+ "TextFilterTranslatedResult": {
+  "GetTranslationForLocale": "mU",
+  "GetTranslations": "mU",
+  "SourceLanguage": "pR",
+  "SourceText": "pR"
  },
  "TextGenerator": {
   "GenerateTextAsync": "mU",
@@ -4741,6 +5225,9 @@
   "MaxTextSize": "pR",
   "MinTextSize": "pR"
  },
+ "UniqueIdLookupService": {
+  "GetOrCreateUniqueIdRemoteCommand": "mU"
+ },
  "UniversalConstraint": {
   "LimitsEnabled": "pR+",
   "MaxAngle": "pR+",
@@ -4952,6 +5439,10 @@
   "Hole": "pR",
   "MaxVelocity": "pR"
  },
+ "VideoCapture": {
+  "FilePath": "pR",
+  "TimeLength": "pR"
+ },
  "VideoDisplay": {
   "GetConnectedWires": "mU",
   "GetInputPins": "mU",
@@ -5011,6 +5502,11 @@
   "VideoContent": "pR",
   "Volume": "pR",
   "WiringChanged": "eU"
+ },
+ "VideoSampler": {
+  "GetSamplesAtTimesAsync": "mU",
+  "TimeLength": "pR",
+  "VideoContent": "pR"
  },
  "VideoService": {
   "CreateVideoSamplerAsync": "mU"
