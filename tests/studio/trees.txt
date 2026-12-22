@@ -1,0 +1,151 @@
+order2 = w,c1,n2,c2,a2,a1,|,n3,c3,a3
+order3 = dx,dy,3x,2x,1x,Ayx,Axx,cxParent,Px,C2,C1,p3,p2,p1
+order4 = W,h3,h2,h1,anim,s2,s1,pre,post,W,h3,h2,h1,defer,anim,s2,s1,pre,post,delay0,W
+destroy tree = DM:Workspace,WDR:M,WDR:A,WDR:B,WDR:D,WDR:C,WCR:M,AD:M:nil,AB:M:nil,AA:M:nil,AC:M:nil,AM:M:nil,DA:M,DRM:A,DRM:B,DRM:D,CRM:A,AD:A:nil,AB:A:nil,AA:A:nil,DB:A,DRA:B,DRA:D,CRA:B,AD:B:nil,AB:B:nil,DD:B,DRB:D,CRB:D,AD:D:nil,DC:M,DRM:C,CRM:C,AC:C:nil
+same writes = |,CFrame,Position,AssemblyCenterOfMass,Orientation,Rotation,|,CFrame,Position,AssemblyCenterOfMass,Orientation,Rotation,|,Size,AssemblyMass,Mass,|,BrickColor,Color,|,BrickColor,Color,|,CFrame,Position,AssemblyCenterOfMass,Orientation,Rotation,|,Anchored,AssemblyMass,AssemblyCenterOfMass,|,Material,CurrentPhysicalProperties,|,AssemblyMass,AssemblyCenterOfMass,Shape,AssemblyMass,AssemblyCenterOfMass,|,Transparency,|,|,CurrentPhysicalProperties,CustomPhysicalProperties,AssemblyMass,AssemblyCenterOfMass
+hum changed = Health,HC50,|,MaxHealth,HC50,|,WalkSpeed,|,Health,HC40,Health,HC0,VP,V5
+copy str = string:1=number:1;string:2=number:2 | 0 | false | false | nil
+copy thr = string:b=buffer:buffer: 0x04b44896546bc59a | 0 | false | false | nil
+copy big = string:5=number:1 | 0 | false | false | nil
+copy inst = string:<Instance> (Workspace)=number:1 | 0 | false | false | nil
+copy float = string:-1=number:3;string:-2=number:4;string:1=number:1;string:2=number:2 | 0 | false | false | nil
+copy tkey = string:<Table> (table: 0x3f860db6ecb74768)=number:1 | 0 | false | false | nil
+copy vals = string:a=Vector3:1, 2, 3;string:b=CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1;string:c=EnumItem:Enum.Material.Wood;string:d=number:inf | 0 | false | false | nil
+copy bool ERR = Invalid table key type used
+copy zero = number:1=number:2;number:2=number:3 | 2 | false | false | nil
+copy mixed = number:1=number:1;number:2=number:2 | 2 | false | false | nil
+copy mt = string:a=number:1 | 0 | false | false | nil
+copy nils = number:1=number:1;number:3=number:3;number:5=number:5 | 5 | false | false | nil
+copy mixed2 = string:5=number:2;string:x=number:1 | 0 | false | false | nil
+copy trail = number:2=number:2 | 2 | false | false | nil
+copy big2 = string:10000000000=number:1 | 0 | false | false | nil
+copy fn = string:a=number:1;string:f=function:function: 0x940c91cd96b15023 | 0 | false | false | nil
+copy nested = string:a=table:t;string:b=table:t | 0 | false | false | nil
+copy sparse = number:1=number:1 | 1 | false | false | nil
+copy enum = string:<token> (Enum.Material.Wood)=number:1 | 0 | false | false | nil
+copy frozen = number:1=number:1 | 1 | false | false | nil
+copy args = 3 | 0 | 1
+copy fn = true | false
+copy shared = false
+copy meta err = nil
+copy event = false | number:1=number:1
+copy two = false
+invoke err ERR = S: inner
+invoke err2 ERR = 
+box twoRev nil = 4.796020984649658, 0, -0.4983220398426056 | 1 | 8.784795761108398, 2, 10.29648208618164 | 8.784795761108398, 2, 10.29648208618164 | 4.796022415161133, 0, -0.4983220100402832 | 1 | 4.796022415161133, 0, -0.4983220100402832
+box twoRev ws = 4.796020984649658, 0, -0.4983220398426056 | 1 | 8.784795761108398, 2, 10.29648208618164 | 8.784795761108398, 2, 10.29648208618164 | 4.796022415161133, 0, -0.4983220100402832 | 1 | 4.796022415161133, 0, -0.4983220100402832
+box small nil = 4.845443248748779, 0, 0 | 0 | 11.690886497497559, 2, 2 | 11.690886497497559, 2, 2 | 4.845443248748779, 0, 0 | 0 | 4.845443248748779, 0, 0
+box small ws = 4.845443248748779, 0, 0 | 0 | 11.690886497497559, 2, 2 | 11.690886497497559, 2, 2 | 4.845443248748779, 0, 0 | 0 | 4.845443248748779, 0, 0
+box smallRev nil = 4.845443248748779, 0, 0 | 0 | 11.690886497497559, 2, 2 | 11.690886497497559, 2, 2 | 4.845443248748779, 0, 0 | 0 | 4.845443248748779, 0, 0
+box smallRev ws = 4.845443248748779, 0, 0 | 0 | 11.690886497497559, 2, 2 | 11.690886497497559, 2, 2 | 4.845443248748779, 0, 0 | 0 | 4.845443248748779, 0, 0
+box two nil = 4.796020984649658, 0, -0.4983220398426056 | 1 | 8.784795761108398, 2, 10.29648208618164 | 8.784795761108398, 2, 10.29648208618164 | 4.796022415161133, 0, -0.4983220100402832 | 1 | 4.796022415161133, 0, -0.4983220100402832
+box two ws = 4.796020984649658, 0, -0.4983220398426056 | 1 | 8.784795761108398, 2, 10.29648208618164 | 8.784795761108398, 2, 10.29648208618164 | 4.796022415161133, 0, -0.4983220100402832 | 1 | 4.796022415161133, 0, -0.4983220100402832
+box one nil = 1, 1, 1 | 1 | 1.9999998807907104, 3, 3.999999761581421 | 1.9999998807907104, 3, 3.999999761581421 | 1, 1, 1 | 1 | 1, 1, 1
+box one ws = 1, 1, 1 | 1 | 1.9999998807907104, 3, 3.999999761581421 | 1.9999998807907104, 3, 3.999999761581421 | 1, 1, 1 | 1 | 1, 1, 1
+box three nil = 4.796020984649658, 2.33925199508667, -0.4983220398426056 | 1 | 8.784795761108398, 6.67850399017334, 10.29648208618164 | 8.784795761108398, 6.67850399017334, 10.29648208618164 | 4.796022415161133, 2.33925199508667, -0.4983220100402832 | 1 | 4.796022415161133, 2.33925199508667, -0.4983220100402832
+box three ws = 4.796020984649658, 2.33925199508667, -0.4983220398426056 | 1 | 8.784795761108398, 6.67850399017334, 10.29648208618164 | 8.784795761108398, 6.67850399017334, 10.29648208618164 | 4.796022415161133, 2.33925199508667, -0.4983220100402832 | 1 | 4.796022415161133, 2.33925199508667, -0.4983220100402832
+box wide nil = 4.71356201171875, 0, -0.04654749855399132 | 1 | 7.634211540222168, 2, 10.947067260742188 | 7.634211540222168, 2, 10.947067260742188 | 4.713562965393066, 0, -0.04654741287231445 | 1 | 4.713562965393066, 0, -0.04654741287231445
+box wide ws = 4.71356201171875, 0, -0.04654749855399132 | 1 | 7.634211540222168, 2, 10.947067260742188 | 7.634211540222168, 2, 10.947067260742188 | 4.713562965393066, 0, -0.04654741287231445 | 1 | 4.713562965393066, 0, -0.04654741287231445
+box none nil = 0, 0, 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0 | 0, 0, 0
+box none ws = 0, 0, 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0 | 0, 0, 0
+box nested = 1 | 8.784795761108398, 2, 10.29648208618164
+box pp = 0.3 | 12.405158042907715, 2, 5.626058578491211 | 12.405158042907715, 2, 5.626058578491211
+box wp = 0.3 | 3.7035865783691406, 1, 3.3417129516601562 | 3.7035865783691406, 1, 3.3417129516601562
+impulse2 = 0, 0, 0 | 2.232 | 2.232 | 0 | 5 | 5 | 0 | 0 | 0 | 2.232
+fall frames = 0.1158/5.723/0.0172 0.2657/8.993/0.0163 0.4701/12.263/0.0168 0.7289/15.533/0.0167 1.0423/18.803/0.0163 1.4102/22.073/0.0171 1.8326/25.343/0.0166 2.3094/28.613/0.0170
+hinge2 = 3.00 10.00 7.08 1.00 / 3.00 10.00 4.25 1.00 / 3.00 10.00 -2.97 1.00 / 3.00 10.00 -6.73 1.00 / 3.00 10.00 -0.22 1.00 / 3.00 10.00 6.16 1.00 /
+query flags = 111->11111true 110->11111true 101->11111false 100->11111false 011->11111true 010->11111true 001->00000false 000->00000false
+touching = b | a |  |  | ab
+bounce trace = 1.334 0.109 -0.003 low -0.343 end -0.0026 ; 11.402 6.475 3.712 2.279 1.422 0.865 low -0.370 end -0.0033 ; 5.168 1.404 0.401 0.115 0.019 -0.004 low -0.292 end -0.0061 ; 1.393 0.391 0.101 0.016 -0.007 low -0.511 end -0.0095 ; 0.163 0.035 0.016 -0.002 low -0.229 end -0.0034
+clock = 0.0000=00:00:00 0.0000=00:00:00 0.0000=00:00:00 0.0000=00:00:00 0.0000=00:00:00 12.3450=12:20:42 23.9997=23:59:59 true1.5000=01:30:00 true7.0000=07:00:00 true18.5042=18:30:15 true23.0000=23:00:00 false23.0000=23:00:00bad lexical cast: source type value could not be interpreted as target true5.0000=05:00:00 23.0000=1380 1.0000=60
+rm FireServer nil = (nothing)
+rm FireClient nil nil = (nothing)
+rm FireClient none nil ERR = Argument 1 missing or nil
+rm FireClient part nil = (nothing)
+rm fn nil = (nothing)
+rm cyc nil ERR = tables cannot be cyclic
+rm Invoke nil = NEVER RETURNED
+rm InvokeClient nil ERR = Argument 1 missing or nil
+rm OnClient nil = ok
+rm set nil = ok
+rm get nil ERR = OnServerInvoke is a callback member of RemoteFunction; you can only set the callback value, get is not available
+rm FireServer rs ERR = FireServer can only be called from the client
+rm FireClient nil rs ERR = FireClient: player argument must be a Player object
+rm FireClient none rs ERR = Argument 1 missing or nil
+rm FireClient part rs ERR = FireClient: player argument must be a Player object
+rm fn rs = (nothing)
+rm cyc rs ERR = tables cannot be cyclic
+rm Invoke rs ERR = InvokeServer can only be called from the client
+rm InvokeClient rs ERR = Argument 1 missing or nil
+rm OnClient rs ERR = OnClientEvent can only be used on the client
+rm set rs ERR = OnClientInvoke can only be implemented on the client
+rm get rs ERR = OnServerInvoke is a callback member of RemoteFunction; you can only set the callback value, get is not available
+game JobId = 
+game PlaceId = 0
+game CreatorId = 0
+game CreatorType = Enum.CreatorType.User
+game PlaceVersion = 0
+game GameId = 0
+game PrivateServerId = 
+game PrivateServerOwnerId = 0
+game Name = Game
+game ClassName = DataModel
+game Parent = nil
+ws Gravity = 196.2
+ws StreamingEnabled = false
+ws CurrentCamera = Camera
+ws DistributedGameTime = 19.5
+ws FallenPartsDestroyHeight = -500
+ws AirDensity = 0.0012
+ws GlobalWind = 0, 0, 0
+ws Retargeting = Enum.AnimatorRetargetingMode.Default
+ws StreamingMinRadius ERR = The current thread cannot read 'StreamingMinRadius' (lacking capability PluginOrOpenCloud)
+ws Terrain = Terrain
+ws PrimaryPart = nil
+ws FilteringEnabled = true
+ws RejectCharacterDeletions ERR = RejectCharacterDeletions is not a valid member of Workspace "Workspace"
+ws TouchesUseCollisionGroups ERR = TouchesUseCollisionGroups is not a valid member of Workspace "Workspace"
+ws Name = Workspace
+lt ClockTime = 1
+lt TimeOfDay = 01:00:00
+lt Ambient = 0.5, 0.5, 0.5
+lt OutdoorAmbient = 0.5, 0.5, 0.5
+lt Brightness = 1
+lt GeographicLatitude = 41.73
+lt EnvironmentDiffuseScale = 0
+lt ExposureCompensation = 0
+lt FogEnd = 1e+05
+lt FogStart = 0
+lt FogColor = 0.75, 0.75, 0.75
+lt GlobalShadows = false
+lt ShadowSoftness = 0.5
+lt Technology ERR = The current thread cannot read 'Technology' (lacking capability RobloxScript)
+lt ColorShift_Top = 0, 0, 0
+pl MaxPlayers = 12
+pl PreferredPlayers = 1
+pl RespawnTime = 5
+pl CharacterAutoLoads = true
+pl NumPlayers = 1
+pl LocalPlayer = nil
+pl BubbleChat = false
+pl ClassicChat = true
+pl UseStrafingAnimations ERR = The current thread cannot read 'UseStrafingAnimations' (lacking capability PluginOrOpenCloud)
+ss AmbientReverb = Enum.ReverbType.NoReverb
+ss DistanceFactor = 3.33
+ss DopplerScale = 1
+ss RolloffScale = 1
+ss RespectFilteringEnabled = false
+ss VolumetricAudio ERR = VolumetricAudio is not a valid member of SoundService "SoundService"
+sp CameraMaxZoomDistance = 400
+sp CharacterWalkSpeed = 16
+sp CharacterJumpHeight = 7.2
+sp CharacterJumpPower = 50
+sp CharacterUseJumpPower = true
+sp LoadCharacterAppearance = true
+sp HealthDisplayDistance = 100
+sp NameDisplayDistance = 100
+sp EnableMouseLockOption = true
+sp AutoJumpEnabled = true
+sp CharacterMaxSlopeAngle = 89
+sp UserEmotesEnabled = true
+sp DevComputerMovementMode = Enum.DevComputerMovementMode.UserChoice

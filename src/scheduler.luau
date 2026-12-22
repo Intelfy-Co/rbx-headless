@@ -70,8 +70,15 @@ return function()
 	end
 
 	-- Threads due in the same frame resume by the time they asked for, then in order.
+	-- Sums of frames round to either side of a frame's own time, so a time that close
+	-- to one is that one.
+	local SLACK = 1e-7
 	local function schedule(co, at, args, asked)
 		asked = asked or at
+		local nearest = math.round(at / frame) * frame
+		if math.abs(at - nearest) < SLACK then
+			at = nearest
+		end
 		local i = #queue + 1
 		while i > 1 and (queue[i - 1].at > at or queue[i - 1].at == at and queue[i - 1].asked > asked) do
 			i -= 1
@@ -175,6 +182,7 @@ return function()
 			return
 		end
 		parallel[co] = toParallel or nil
+		phases.guarded = true
 		later({ co = co, args = table.pack() })
 		coroutine.yield()
 	end
@@ -523,8 +531,13 @@ return function()
 				table.remove(queue, 1)
 				resume(nextTask.co, table.unpack(nextTask.args, 1, nextTask.args.n))
 				-- With immediate signals, threads deferred here run after Heartbeat.
-				if not (queue[1] and queue[1].at <= now) and (phases.deferred or not (due and beat:active())) then
-					flush()
+				if not (queue[1] and queue[1].at <= now) then
+					if phases.deferred then
+						flush()
+					elseif not (due and beat:active()) then
+						due = false
+						flush()
+					end
 				end
 			elseif due then
 				due = false
@@ -548,7 +561,7 @@ return function()
 			elseif nextTask then
 				if sample then sample(nextTask.at) end
 				now = nextTask.at
-				ticks = math.max(ticks, math.floor(now / frame))
+				ticks = math.max(ticks, math.floor((now + SLACK) / frame))
 			else
 				error("Test stalled with no runnable tasks", 0)
 			end

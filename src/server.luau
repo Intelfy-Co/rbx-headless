@@ -558,6 +558,16 @@ function shared.warn(...)
 end
 host.writePrint, host.writeWarn = writePrint, writeWarn
 host.physics(host, shared, workspace, heartbeat, signal)
+-- What Studio gives a place file that says nothing about them.
+do
+	local lighting, players = game:FindFirstChildOfClass("Lighting"), game:FindFirstChildOfClass("Players")
+	if lighting and math.abs(lighting.Brightness - 1.98125) < 1e-4 then
+		lighting.Brightness = 1
+	end
+	if players and players.PreferredPlayers == 0 then
+		host.rawSet(players, "PreferredPlayers", 1)
+	end
+end
 host.avatarRules(host)
 host.characterScripts(host)
 host.dataStoreOptions()
@@ -987,6 +997,19 @@ host.status = function()
 end
 host.checks = function()
 	assert(not failed, "AutoTest reported failures")
+end
+-- The commonest members have nothing to add to what the instance holds, so a read of
+-- one skips the checks and computed values above unless a phase guards its members.
+do
+	local native, phases = host.rawGet, host.phases
+	host.wrapIndex(game, function(index)
+		return function(o, k)
+			if (k == "Parent" or k == "ClassName" or k == "Name") and not phases.guarded then
+				return native(o, k)
+			end
+			return index(o, k)
+		end
+	end)
 end
 if host.session then
 	return agent(host, headless, compile, run, sleep, clock)

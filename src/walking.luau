@@ -29,7 +29,7 @@ return function(host, parts, terrainParts)
 		local friction = if weight > 0
 			then (floor.Friction * floor.FrictionWeight + own.Friction * own.FrictionWeight) / weight
 			else 0
-		return 196.2 * friction * r.root.AssemblyMass
+		return 196.2 * friction * host.keptMass(r.root)
 	end
 	-- The ground at most `reach` below the feet.
 	function WALK.below(h, p, stand, reach)

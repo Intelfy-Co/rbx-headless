@@ -231,7 +231,12 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
         "creatable",
         lua.create_function(|_, class: String| {
             let service = CREATABLE_SERVICES.contains(&class.as_str());
-            let Some(found) = classes().get(class.as_str()).filter(|c| c.permit == "N") else {
+            // Its record says scripts can create one, but Studio refuses.
+            let refused = class == "DebuggerWatch";
+            let found = classes()
+                .get(class.as_str())
+                .filter(|c| c.permit == "N" && !refused);
+            let Some(found) = found else {
                 return Ok((service, None));
             };
             let lacking = found.needs.split(',').find_map(|need| match need {

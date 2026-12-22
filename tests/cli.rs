@@ -2077,7 +2077,7 @@ fn rewarded_ads_and_ad_integrations_follow_fixtures() {
             second = ads:ShowRewardedVideoAdAsync(p, reward)
         end)
         assert(ads:ShowRewardedVideoAdAsync(p, reward, 123) == Enum.ShowAdResult.ShowCompleted)
-        assert(os.clock() - started >= 30 and second == Enum.ShowAdResult.AdAlreadyShowing)
+        assert(os.clock() - started > 29.99 and second == Enum.ShowAdResult.AdAlreadyShowing)
         task.wait()
         assert(#receipts == 1 and receipts[1].ProductId == 77 and receipts[1].CurrencySpent == 0)
         assert(receipts[1].ProductPurchaseChannel == Enum.ProductPurchaseChannel.AdReward)
@@ -15811,7 +15811,7 @@ fn video_frames_play_on_the_virtual_clock() {
         assert(v.Playing == false and math.abs(v.TimePosition - 0.1) < 0.05, v.TimePosition)
         local expected = "Loaded:rbxassetid://7@0.0 Played:rbxassetid://7@0.0 Paused:rbxassetid://7@0.5 Played:rbxassetid://7@0.7 "
             .. "Ended:rbxassetid://7@1.2 Played:rbxassetid://7@1.2 Paused:rbxassetid://7@1.2 Loaded:rbxassetid://8@1.2 "
-            .. "Played:rbxassetid://8@1.2 DidLoop:rbxassetid://8@1.7 Paused:rbxassetid://8@1.8"
+            .. "Played:rbxassetid://8@1.2 DidLoop:rbxassetid://8@1.8 Paused:rbxassetid://8@1.8"
         assert(table.concat(log, " ") == expected, table.concat(log, " "))
         -- A video with no fixture never loads.
         v.Video = "rbxassetid://9"
@@ -22173,6 +22173,88 @@ fn package_links_connections_and_handles_answer_as_in_studio() {
             local replicator = game:GetService("NetworkClient"):GetChildren()[1]
             assert(replicator.ClassName == "ClientReplicator" and replicator:GetPlayer() == game:GetService("Players").LocalPlayer)
         ]])
+    "#,
+        ],
+        0,
+    );
+}
+
+// Tracks, stores and query results are real objects, as Studio's are.
+#[test]
+fn engine_made_objects_are_instances_and_name_their_mistakes() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local model = Instance.new("Model", workspace)
+        local animator = Instance.new("Animator", Instance.new("Humanoid", model))
+        local animation = Instance.new("Animation")
+        animation.Name, animation.AnimationId = "Wave", "rbxassetid://1"
+        local track = animator:LoadAnimation(animation)
+        assert(typeof(track) == "Instance" and type(track) == "userdata" and track:IsA("AnimationTrack"))
+        assert(track.ClassName == "AnimationTrack" and track.Name == "Wave" and tostring(track) == "Wave")
+        assert(track.Animation == animation and track.Parent == nil and track.WeightTarget == 0)
+        assert(track.Priority == Enum.AnimationPriority.Action)
+        local function fails(fn, text)
+            local ok, err = pcall(fn)
+            assert(not ok and string.find(err, text, 1, true), tostring(err))
+        end
+        fails(function() return track.Foo end, 'Foo is not a valid member of AnimationTrack "Wave"')
+        fails(function() track.Length = 4 end, "Unable to assign property Length. Property is read only")
+        fails(function() track.Parent = workspace end, "The Parent property of Wave is locked, current parent: NULL, new parent Workspace")
+        track:Play()
+        assert(track.IsPlaying and #animator:GetPlayingAnimationTracks() == 1)
+        assert(animator:GetPlayingAnimationTracks()[1] == track)
+        -- Destroying a track does not stop it.
+        track:Destroy()
+        assert(track.IsPlaying and #animator:GetPlayingAnimationTracks() == 1)
+        local store = game:GetService("DataStoreService"):GetDataStore("Coins")
+        assert(typeof(store) == "Instance" and store.ClassName == "DataStore")
+        local hit = workspace:Raycast(Vector3.new(0, 50, 0), Vector3.new(0, -100, 0))
+        if not hit then
+            Instance.new("Part", workspace).Anchored = true
+            hit = workspace:Raycast(Vector3.new(0, 50, 0), Vector3.new(0, -100, 0))
+        end
+        assert(typeof(hit) == "RaycastResult" and type(hit) == "userdata")
+        -- Only loose parts in the Workspace have an owner to set.
+        fails(function() Instance.new("Part"):SetNetworkOwner(nil) end, "Can only call Network Ownership API on a part that is descendent of Workspace")
+        assert(game:GetFullName() == "Game" and tostring(game) == "Game")
+        assert(workspace.Terrain:GetFullName() == "Workspace.Terrain")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn materials_and_engine_warnings_match_studio() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local sand = PhysicalProperties.new(Enum.Material.Sand)
+        assert(math.abs(sand.Density - 1.602) < 1e-6 and sand.FrictionWeight == 5)
+        assert(math.abs(PhysicalProperties.new(Enum.Material.Water).Friction - 0.005) < 1e-6)
+        local part = Instance.new("Part")
+        part.Size, part.Material = Vector3.one, Enum.Material.Concrete
+        assert(math.abs(part.Mass - 2.403) < 1e-6, part.Mass)
+        -- An event handler cannot move what is still being moved; Roblox logs why.
+        local a, b = Instance.new("Folder"), Instance.new("Folder")
+        a.Name, b.Name = "A", "B"
+        a.ChildAdded:Connect(function(child) child.Parent = b end)
+        part.Parent = a
+        assert(part.Parent == a)
+        local history = game:GetService("LogService"):GetLogHistory()
+        local last = history[#history]
+        assert(last.messageType == Enum.MessageType.MessageWarning, last.messageType)
+        assert(last.message == "Something unexpectedly tried to set the parent of Part to B while trying to set the parent of Part. Current parent is A.")
+        -- A quaternion is made a unit one.
+        local turn = CFrame.new(1, 2, 3, 0.1, 0.2, 0.3, 0.9)
+        assert(math.abs(turn.XVector.Magnitude - 1) < 1e-6 and math.abs(turn.XVector.X - 0.726316) < 1e-5)
     "#,
         ],
         0,

@@ -1,0 +1,27 @@
+# Cases that do not answer as Studio did, as "recording: case: why". The test fails
+# when one of them starts to match, so the list only shrinks.
+
+# Studio's own surroundings, which no two runs share
+trees: game JobId: this simulator names each server headless-<seed>, so a test can tell servers apart
+trees: pl NumPlayers: the recording had Studio's own player in the game
+trees: ws DistributedGameTime: it depends on how long the script had run
+trees: fall frames: Studio's frames vary in length, and it stepped the first one longer
+signals: changed misc: read on a line that read Changed from other classes first, a value object's Changed gives the property's name in Studio; on a line of its own it gives the value, as here
+
+# The first frames after a place starts
+trees: order4: Studio's first frame after start resumes a waiting thread before any simulation event
+trees-deferred: order4: the same
+
+# Properties a game script cannot read. Tests set some of them, so they stay readable.
+trees: lt Technology ERR: stays readable
+trees: pl UseStrafingAnimations ERR: stays readable
+trees: ss VolumetricAudio ERR: stays readable
+trees: ws RejectCharacterDeletions ERR: stays readable
+trees: ws StreamingMinRadius ERR: stays readable
+trees: ws TouchesUseCollisionGroups ERR: stays readable
+
+# Contacts, which a different physics engine resolves
+trees: bounce trace: bounces are lower, since contacts are met earlier in a frame
+trees: hinge2: a motorless hinge swings a little slower
+values: rest gap: Studio's parts rest up to 0.024 studs inside the floor
+values: slides: sliding parts stop within 0.15 studs of Studio's

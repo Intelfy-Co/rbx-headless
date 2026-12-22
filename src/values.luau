@@ -455,6 +455,14 @@ return function(host, env)
 			for i = 1, n do
 				all[i] = num(all[i])
 			end
+			if n == 7 then
+				-- A quaternion is made a unit one, and all zeros mean no turn.
+				local x, y, z, w = table.unpack(all, 4, 7)
+				local size = math.sqrt(x * x + y * y + z * z + w * w)
+				if size > 0 then
+					all[4], all[5], all[6], all[7] = x / size, y / size, z / size, w / size
+				end
+			end
 			return CFrame.new(table.unpack(all, 1, n))
 		end,
 	})
