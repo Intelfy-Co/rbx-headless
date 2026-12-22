@@ -2602,7 +2602,7 @@ return function(host, env, world, heartbeat, signal)
 	local function perInstance()
 		return {}
 	end
-	local scales, vel, rigs, owners = perInstance(), perInstance(), {}, perInstance()
+	local vel, rigs, owners = perInstance(), {}, perInstance()
 	local V = Vector3.new
 	local zero = Vector3.zero
 	local up = Vector3.yAxis
@@ -2648,29 +2648,6 @@ return function(host, env, world, heartbeat, signal)
 		if not model.PrimaryPart then
 			model.WorldPivot = cf
 		end
-	end)
-	method("Model", "GetScale", function(m)
-		return scales[m] or 1
-	end)
-	-- Attachments, joint offsets and a Humanoid's HipHeight scale with the parts.
-	method("Model", "ScaleTo", function(m, s)
-		assert(s > 0 and s < math.huge)
-		local ratio = s / (scales[m] or 1)
-		local center = pivot(m).Position
-		for _, p in m:GetDescendants() do
-			if isPart(p) then
-				p.Size *= ratio
-				p.Position = center + (p.Position - center) * ratio
-			elseif p:IsA("Attachment") then
-				p.Position *= ratio
-			elseif p:IsA("JointInstance") then
-				p.C0 = p.C0.Rotation + p.C0.Position * ratio
-				p.C1 = p.C1.Rotation + p.C1.Position * ratio
-			elseif p.ClassName == "Humanoid" then
-				p.HipHeight *= ratio
-			end
-		end
-		scales[m] = s
 	end)
 	local function vector(v)
 		if v == nil then
@@ -4280,8 +4257,10 @@ return function(host, env, world, heartbeat, signal)
 				end
 				local before = posed[animator] or {}
 				local now = {}
+				-- A scaled model scales the joint offsets of its animations.
+				local scale = host.scaleOf(model)
 				for joint, b in best do
-					set(joint, "Transform", b.cf)
+					set(joint, "Transform", if scale == 1 then b.cf else b.cf.Rotation + b.cf.Position * scale)
 					now[joint] = true
 				end
 				for joint in before do
@@ -4783,7 +4762,7 @@ return function(host, env, world, heartbeat, signal)
 		-- A platform-standing, fallen or ragdolled humanoid falls but neither walks,
 		-- jumps nor turns.
 		local standing = HELD[r.state] == true
-		local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
+		local scale = host.scaleOf(h.Parent) * host.heightOf(h.Parent)
 		local stand = host.standOf(h, root)
 		-- Surfaces up to MaxSlopeAngle (0 to 89 degrees) are ground the humanoid walks
 		-- up and stands on; steeper ones slide it down, as Roblox documents.
@@ -5089,7 +5068,7 @@ return function(host, env, world, heartbeat, signal)
 					and root:IsDescendantOf(world)
 					and not host.loose(h)
 				then
-					local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
+					local scale = host.scaleOf(h.Parent) * host.heightOf(h.Parent)
 					local right = root.CFrame.RightVector * flat
 					right = if right.Magnitude > 1e-4 then right.Unit else Vector3.xAxis
 					local entry = { h = h, root = root, scale = scale, stand = host.standOf(h, root), half = root.Size / 2 }
@@ -6198,7 +6177,7 @@ return function(host, env, world, heartbeat, signal)
 				local r = rigs[h]
 				local root = r and r.root
 				if root and root.Parent and root:IsDescendantOf(world) and not host.loose(h) then
-					local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
+					local scale = host.scaleOf(h.Parent) * host.heightOf(h.Parent)
 					local cf = CFrame.new(root.Position + up * (-0.35 * scale))
 					local sent = (r.push or vel[root] or zero) * flat
 					local k = capsules[h]
@@ -6763,7 +6742,7 @@ return function(host, env, world, heartbeat, signal)
 		-- The height of the floor under a fitted rig's feet.
 		function host.groundOf(model)
 			local root = model:FindFirstChild("HumanoidRootPart")
-			return root and root.Position.Y - (stands[model] or 3) * (scales[model] or 1)
+			return root and root.Position.Y - (stands[model] or 3) * host.scaleOf(model)
 		end
 		-- Roblox presets an R15 rig's HipHeight from its body: the distance from the
 		-- RootPart down the rig attachments to the bottom of the lower foot, less half
@@ -6804,7 +6783,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			h.HipHeight = hip
 			local stand = root.Size.Y / 2 + hip
-			stands[model] = stand / (scales[model] or 1)
+			stands[model] = stand / host.scaleOf(model)
 			if ground then
 				model:PivotTo(model:GetPivot() + up * (ground + stand - root.Position.Y))
 			end

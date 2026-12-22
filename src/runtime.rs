@@ -669,6 +669,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "modelScale",
+        lua.load(include_str!("modelscale.luau"))
+            .set_name("@modelscale")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "controllers",
         lua.load(include_str!("controllers.luau"))
             .set_name("@controllers")
