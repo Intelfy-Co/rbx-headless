@@ -579,7 +579,8 @@ return function(host, env, phases)
 		-- The type each of the first arguments passes with as it is, true for any.
 		local plain = {}
 		for i, spec in specs do
-			checks[i] = known(spec) and spec
+			-- WaitForChild ignores a timeout that is no number.
+			checks[i] = known(spec) and not (k == "WaitForChild" and i == 2) and spec
 			plain[i] = if checks[i] then PLAIN[spec.engine] or DATATYPES[spec.engine] or false else true
 		end
 		local function checked(o, ...)
