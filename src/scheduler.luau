@@ -197,6 +197,12 @@ return function()
 		end,
 	}
 	phases.Signal, phases.Connection = Signal, Connection
+	-- Connecting something that is no function logs an error in Roblox and gives a
+	-- connection that never was; the script goes on.
+	local function refused()
+		phases.logError("Attempt to connect failed: Passed value is not a function", current)
+		return setmetatable({ Connected = false, Disconnect = function() end }, Connection)
+	end
 	local function signal(limit)
 		local listeners = {}
 		local pending, held, draining = {}, 0, false
@@ -230,7 +236,9 @@ return function()
 			draining = false
 		end
 		function event:Connect(fn)
-			assert(type(fn) == "function", "Connect expects a function")
+			if type(fn) ~= "function" then
+				return refused()
+			end
 			local c = setmetatable({ Connected = true, callback = fn, owner = current }, Connection)
 			function c:Disconnect()
 				self.Connected = false
@@ -248,7 +256,9 @@ return function()
 		end
 		-- The callback runs desynchronized, as after task.desynchronize.
 		function event:ConnectParallel(fn)
-			assert(type(fn) == "function", "ConnectParallel expects a function")
+			if type(fn) ~= "function" then
+				return refused()
+			end
 			if not phases.inActor(fn) then
 				error("Scripts that connect in parallel must be rooted under an Actor", 2)
 			end
@@ -258,6 +268,9 @@ return function()
 			end)
 		end
 		function event:Once(fn)
+			if type(fn) ~= "function" then
+				return refused()
+			end
 			local c
 			c = self:Connect(function(...)
 				c:Disconnect()

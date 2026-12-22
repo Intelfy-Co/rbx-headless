@@ -21541,3 +21541,39 @@ fn wait_for_child_refuses_timeouts_that_are_not_positive() {
         0,
     );
 }
+
+#[test]
+fn connecting_no_function_logs_an_error_and_goes_on() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local bindable, hits = Instance.new("BindableEvent"), 0
+        local dead = bindable.Event:Connect(5)
+        bindable.Event:Connect(function() hits += 1 end)
+        assert(typeof(dead) == "RBXScriptConnection" and dead.Connected == false)
+        assert(bindable.Event:Once().Connected == false)
+        assert(bindable.Event:Connect(setmetatable({}, { __call = print })).Connected == false)
+        bindable:Fire()
+        dead:Disconnect()
+        assert(hits == 1 and not dead.Connected)
+        local errors = 0
+        for _, entry in game:GetService("LogService"):GetLogHistory() do
+            if entry.messageType == Enum.MessageType.MessageError then
+                assert(entry.message == "Attempt to connect failed: Passed value is not a function", entry.message)
+                errors += 1
+            end
+        end
+        assert(errors == 3, errors)
+        -- A client's goes to its own log.
+        assert(headless.client(game.Players.Player1, [[
+            workspace.ChildAdded:Connect(nil)
+            local log = game:GetService("LogService"):GetLogHistory()
+            return log[#log].messageType == Enum.MessageType.MessageError
+        ]]))
+    "#,
+        ],
+        0,
+    );
+}
