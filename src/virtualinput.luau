@@ -135,13 +135,13 @@ return function(host, env)
 		end)
 		local at = headless.mouseLocation or Vector2.zero
 		host.onClient(s.player, function()
-			s.input.InputChanged:fire({
+			s.input.InputChanged:fire(host.inputObject(s.input, {
 				KeyCode = Enum.KeyCode:FromValue(0),
 				UserInputType = Enum.UserInputType.MouseMovement,
 				UserInputState = Enum.UserInputState.Change,
 				Position = Vector3.new(at.X, at.Y, 0),
 				Delta = Vector3.new(delta.X, delta.Y, 0),
-			}, false)
+			}), false)
 		end)
 	end)
 	method("VirtualInput", "SendPointerAction", function(v, position, action)
@@ -189,7 +189,7 @@ return function(host, env)
 	local function touch(s, id, state, at)
 		local finger = s.fingers[id]
 		if state == Enum.UserInputState.Begin then
-			finger = { data = { KeyCode = Enum.KeyCode:FromValue(0), UserInputType = Enum.UserInputType.Touch } }
+			finger = { data = host.inputObject(s.input, { KeyCode = Enum.KeyCode:FromValue(0), UserInputType = Enum.UserInputType.Touch }) }
 			s.fingers[id] = finger
 			s.count += 1
 		elseif state == Enum.UserInputState.End then

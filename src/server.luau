@@ -657,6 +657,7 @@ function host.compileModule(module, o)
 end
 host.procedural(host, shared)
 host.videos(host, shared, heartbeat)
+host.gamepadCursorSetup(host, shared)
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")

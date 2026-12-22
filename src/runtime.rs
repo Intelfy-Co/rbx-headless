@@ -723,6 +723,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "gamepadCursorSetup",
+        lua.load(include_str!("gamepadcursor.luau"))
+            .set_name("@gamepadcursor")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "configs",
         lua.load(include_str!("configs.luau"))
             .set_name("@configs")
