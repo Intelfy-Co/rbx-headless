@@ -7162,6 +7162,7 @@ return function(host, env, world, heartbeat, signal)
 					item.Parent = model
 				end
 			end
+			host.applyMakeup(model, desc)
 			local face = model:FindFirstChild("Head") and model.Head:FindFirstChild("face")
 			if face and face:IsA("Decal") then
 				local decal = desc.Face ~= 0 and assetOf(desc.Face, "Decal")
@@ -7917,6 +7918,85 @@ return function(host, env, world, heartbeat, signal)
 			error("Instance not found in the Humanoid. Check if you called ApplyDescription() on the server or client.", 2)
 		end
 		return acc
+	end)
+	-- MakeupDescription children give the Head one Decal named MakeupDecal, as in
+	-- Studio: a clone of their Instance, or else their AssetId. Several are composed
+	-- into one, lowest Order first and then by AssetId; no texture is drawn, so its
+	-- maps are cleared and headless.composedDecals holds the layers, as
+	-- ComposeDecalAsync leaves them.
+	function host.applyMakeup(model, desc)
+		local head = model:FindFirstChild("Head")
+		if not head then
+			return
+		end
+		local old = head:FindFirstChild("MakeupDecal")
+		if old then
+			old:Destroy()
+		end
+		local looks = {}
+		for i, item in desc:GetChildren() do
+			if not item:IsA("MakeupDescription") then
+				continue
+			end
+			local source, decal = item.Instance, nil
+			if source then
+				local found = if source:IsA("Decal") then source else source:FindFirstChildWhichIsA("Decal", true)
+				decal = found and found:Clone()
+			elseif item.AssetId ~= 0 then
+				decal = host.avatarAsset(item.AssetId, "Decal")
+			end
+			if decal then
+				table.insert(looks, { decal = decal, order = item.Order, id = item.AssetId, i = i })
+			end
+		end
+		if #looks == 0 then
+			return
+		end
+		table.sort(looks, function(a, b)
+			if a.order ~= b.order then
+				return a.order < b.order
+			elseif a.id ~= b.id then
+				return a.id < b.id
+			end
+			return a.i < b.i
+		end)
+		local made = looks[1].decal
+		if #looks > 1 then
+			local MAPS, layers = { "ColorMap", "RoughnessMap", "MetalnessMap", "NormalMap" }, {}
+			for _, look in looks do
+				local layer = {}
+				for _, key in MAPS do
+					local map = look.decal[key .. "Content"]
+					if map.SourceType ~= Enum.ContentSourceType.None then
+						layer[key] = map
+					end
+				end
+				table.insert(layers, layer)
+			end
+			for _, key in MAPS do
+				made[key .. "Content"] = Content.none
+			end
+			env.headless.composedDecals[made] = layers
+		end
+		made.Name = "MakeupDecal"
+		made.Parent = head
+	end
+	-- Every MakeupDescription of the applied description returns the one Decal, with
+	-- Studio's errors otherwise.
+	method("MakeupDescription", "GetAppliedInstance", function(item)
+		local desc = item.Parent
+		if not (desc and desc:IsA("HumanoidDescription")) then
+			error("MakeupDescription is not parented to a HumanoidDescription. Did you call ApplyDescription()?", 2)
+		elseif not (desc.Parent and desc.Parent:IsA("Humanoid")) then
+			error("MakeupDescription is not parented to a Humanoid. Did you call ApplyDescription()?", 2)
+		end
+		local model = desc.Parent.Parent
+		local head = model and model:FindFirstChild("Head")
+		local decal = head and head:FindFirstChild("MakeupDecal")
+		if not decal then
+			error("MakeupDescription's does not contain a MakeupDecal. Is this Makeup Descriptor parented correctly or did you ApplyDescription()?", 2)
+		end
+		return decal
 	end)
 	local function applyDescription(h, desc, reset)
 		if typeof(desc) ~= "Instance" or not desc:IsA("HumanoidDescription") then
