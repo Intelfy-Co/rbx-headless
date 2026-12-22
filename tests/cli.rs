@@ -18843,3 +18843,70 @@ fn the_gamepad_cursor_and_modifier_keys() {
         0,
     );
 }
+
+#[test]
+fn audio_channel_mixers_and_splitters_follow_their_layout() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        headless.soundLengths = { ["rbxassetid://1"] = 10 }
+        headless.waveforms = { ["rbxassetid://1"] = function(t) return 0.5 * math.sin(2 * math.pi * 1500 * t) end }
+        local function wire(from, to, out, into)
+            local w = Instance.new("Wire")
+            w.SourceName, w.TargetName = out or "Output", into or "Input"
+            w.SourceInstance, w.TargetInstance = from, to
+            w.Parent = to
+            return w
+        end
+        local function make(class)
+            local o = Instance.new(class)
+            o.Parent = workspace
+            return o
+        end
+        local splitter, mixer = make("AudioChannelSplitter"), make("AudioChannelMixer")
+        assert(splitter.Layout == Enum.AudioChannelLayout.Stereo and #splitter:GetOutputPins() == 13 and #splitter:GetInputPins() == 1)
+        assert(#mixer:GetInputPins() == 13 and mixer:GetOutputPins()[1] == "Output" and table.find(mixer:GetInputPins(), "TopBackLeft"))
+        assert(make("AudioStreamReader"):GetInputPins()[1] == "Input" and make("AudioStreamWriter"):GetOutputPins()[1] == "Output")
+        local player, analyzer = make("AudioPlayer"), make("AudioAnalyzer")
+        player.Asset, player.Looping = "rbxassetid://1", true
+        local events = 0
+        splitter.WiringChanged:Connect(function(on, pin) if on and pin == "Left" then events += 1 end end)
+        wire(player, splitter)
+        local left = wire(splitter, mixer, "Left", "Left")
+        local right = wire(splitter, mixer, "Right", "Right")
+        wire(mixer, analyzer)
+        assert(left.Connected and right.Connected and events == 1 and mixer:GetConnectedWires("Left")[1] == left)
+        assert(not wire(splitter, mixer, "Nope", "Left").Connected)
+        task.wait()
+        player:Play()
+        task.wait(0.5)
+        local listener = game:GetService("Players"):GetPlayers()[1]
+        local function peak(want, what)
+            task.wait(0.1)
+            local got = headless.client(listener, "return workspace.AudioAnalyzer.PeakLevel")
+            assert(math.abs(got - want) < 1e-6, `{what}: {got}`)
+        end
+        peak(0.5, "both channels")
+        right.SourceInstance = nil
+        peak(0.25, "one of two channels")
+        -- A pin the Layout does not use is silent, from a splitter or into a mixer.
+        left.SourceName = "Center"
+        peak(0, "a splitter's unused channel")
+        left.SourceName = "Output"
+        peak(0.25, "a splitter's Output")
+        left.TargetName = "Center"
+        peak(0, "a mixer's unused channel")
+        mixer.Layout = Enum.AudioChannelLayout.Mono
+        peak(0.5, "Mono takes Center")
+        left.TargetName = "Input"
+        mixer.Layout = Enum.AudioChannelLayout.Surround_7_1_4
+        peak(0.5, "Input passes as it is")
+    "#,
+        ],
+        0,
+    );
+}
