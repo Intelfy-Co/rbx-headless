@@ -4601,3 +4601,47 @@ fn movers_push_and_turn_characters() {
 "#,
     )
 }
+
+#[test]
+fn fast_characters_stay_on_the_ground() {
+    test(
+        r#"
+ local floor=Instance.new("Part") floor.Size=Vector3.new(2000,1,400) floor.Anchored=true floor.Parent=workspace
+ local ramp=Instance.new("Part") ramp.Size=Vector3.new(400,1,40) ramp.Anchored=true
+ ramp.CFrame=CFrame.new(0,40,100)*CFrame.Angles(0,0,math.rad(15)) ramp.Parent=workspace
+ local player=game:GetService("Players"):GetPlayers()[1]
+ player:LoadCharacterAsync()
+ local character=player.Character
+ local root,humanoid=character.HumanoidRootPart,character.Humanoid
+ local states={}
+ humanoid.StateChanged:Connect(function(_,new) table.insert(states,new.Name) end)
+ for _,speed in {50,60,100,200} do
+  character:PivotTo(CFrame.new(-900,4,0))
+  root.AssemblyLinearVelocity=Vector3.zero
+  task.wait(0.5)
+  humanoid.WalkSpeed=speed
+  table.clear(states)
+  humanoid:Move(Vector3.xAxis)
+  local low,high=math.huge,-math.huge
+  for _=1,120 do
+   task.wait()
+   low,high=math.min(low,root.Position.Y),math.max(high,root.Position.Y)
+  end
+  humanoid:Move(Vector3.zero)
+  assert(#states==0,`{speed}: {table.concat(states,",")}`)
+  assert(high-low<0.05,`{speed}: height {low} to {high}`)
+  assert(root.Position.X>-900+speed*1.8,`{speed}: {root.Position}`)
+ end
+ -- Up a slope too.
+ character:PivotTo(CFrame.new(-100,20,100))
+ root.AssemblyLinearVelocity=Vector3.zero
+ task.wait(0.5)
+ humanoid.WalkSpeed=100
+ table.clear(states)
+ humanoid:Move(Vector3.xAxis)
+ task.wait(1.5)
+ assert(#states==0,`slope: {table.concat(states,",")}`)
+ assert(root.Position.Y>45,tostring(root.Position))
+ "#,
+    );
+}
