@@ -586,8 +586,9 @@ fn humanoid_control_properties() {
  assert(h.CameraOffset==V(0,2,0) and h.TargetPoint==V(1,2,3))
  local ok,err=pcall(function() h.UsesAvatarCollider=true end)
  assert(not ok and err:find("Unable to assign property UsesAvatarCollider. Property is read only"), err)
- ok,err=pcall(function() h.PlatformStand=1 end)
- assert(not ok and err:find("bool expected, got number"), err)
+ h.PlatformStand=1
+ assert(h.PlatformStand==true)
+ h.PlatformStand=false
  task.wait(0.5)
 
  -- PlatformStand holds the PlatformStanding state: no walking, jumping or turning.
@@ -2975,7 +2976,7 @@ fn part_orientation_extents_and_model_pivots() {
  m.WorldPivot=CFrame.new(3,3,3)
  assert(m.WorldPivot==CFrame.new(3,3,3) and m:GetPivot()==a.CFrame*CFrame.new(0,1,0))
  ok,err=pcall(function() m.WorldPivot=5 end)
- assert(not ok and err:find("CFrame expected, got number"), err)
+ assert(not ok and err:find("CoordinateFrame expected, got number"), err)
  local placed=Instance.new("Model") local q=Instance.new("Part") q.Anchored=true q.CFrame=CFrame.new(4,0,0) q.Parent=placed
  placed.Parent=workspace placed:MoveTo(V(20,0,0))
  assert(q.Position==V(20,0,0) and placed.WorldPivot==CFrame.new(20,0,0))

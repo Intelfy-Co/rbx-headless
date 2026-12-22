@@ -556,6 +556,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     crate::datatypes::install(lua, &host)?;
     crate::encoding::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
+    crate::reflect::install(lua, &host)?;
     host.set(
         "services",
         lua.load(include_str!("services.luau"))
@@ -877,6 +878,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "collections",
         lua.load(include_str!("collections.luau"))
             .set_name("@collections")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "engineErrors",
+        lua.load(include_str!("faults.luau"))
+            .set_name("@faults")
             .eval::<Function>()?,
     )?;
     let init = lua

@@ -924,7 +924,7 @@ return function(host, env)
 			end
 			return cage
 		end
-		host.wrapSurface, host.wrapIndex = surface, index
+		host.wrapSurface, host.surfaceIndex = surface, index
 		method("WrapTarget", "CreateTextureInCageSpaceAsync", function(target, texture, options)
 			local name = "CreateTextureInCageSpaceAsync"
 			local src = input(texture, name)

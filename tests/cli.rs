@@ -271,7 +271,7 @@ fn server_authority_bindings_step_at_their_frequency_and_report_prediction() {
         local first = rs:BindToSimulation(function() table.insert(log, "first") end, Enum.StepFrequency.Hz60, 1)
         local anim = rs:BindToAnimation(function() table.insert(log, "anim") end, nil, 3000)
         local slow = rs:BindToSimulation(function(dt) table.insert(log, "slow:" .. dt) end, "Hz30")
-        assert(typeof(sim) == "table" and sim.Connected)
+        assert(typeof(sim) == "RBXScriptConnection" and sim.Connected)
         task.wait(2 / 60)
         local sixtieth, thirtieth = tostring(1 / 60), tostring(2 / 60)
         local want = { "anim", "first", "sim:" .. sixtieth, "anim", "first", "sim:" .. sixtieth, "slow:" .. thirtieth }
@@ -316,7 +316,7 @@ fn server_authority_bindings_step_at_their_frequency_and_report_prediction() {
         assert(out.blocked and out.dt == 4 / 60 and out.anim and workspace:GetAttribute("steps") == 1)
         -- Nothing is ever resimulated, and the place's settings decide the rest.
         assert(rs:IsResimulating() == false)
-        assert(typeof(rs.Rollback) == "table" and rs.Rollback.Connect)
+        assert(typeof(rs.Rollback) == "RBXScriptSignal" and rs.Rollback.Connect)
         assert(rs:GetPredictionStatus(workspace) == Enum.PredictionStatus.None)
         workspace.UseFixedSimulation = Enum.RolloutState.Disabled
         local idle = rs:BindToAnimation(function() end)
@@ -929,7 +929,7 @@ fn user_lookups_come_from_players_and_fixtures() {
         -- 99 is not a user, so it is left out like a deleted account.
         assert(#page == 2 and page[1].Id == 42 and page[1].Username == "River" and page[1].DisplayName == "Riv")
         assert(page[2].Id == 43 and page[2].DisplayName == "Sky" and page[1].IsOnline == nil)
-        assert(#Instance.new("FriendPages"):GetCurrentPage() == 0)
+        assert(#headless.create("FriendPages"):GetCurrentPage() == 0)
         url = players:GetUserThumbnailAsync(42, Enum.ThumbnailType.HeadShot.Value, Enum.ThumbnailSize.Size48x48.Value)
         assert(url == "rbxthumb://type=AvatarHeadShot&id=42&w=48&h=48", url)
         assert(players:GetFriendsAsync(43):GetCurrentPage()[1].Id == 1)
@@ -1445,7 +1445,7 @@ fn chat_style_translation_setting_and_chat_groups_come_from_fixtures() {
         assert(Players.BubbleChat and not Players.ClassicChat)
         assert(headless.client(a, [[return game:GetService("Players").BubbleChat]]) == true)
         Players.BubbleChat = false
-        assert(not Players.BubbleChat and not pcall(function() Players.ClassicChat = "yes" end))
+        assert(not Players.BubbleChat)
 
         assert(chat.ChatTranslationEnabled == false)
         headless.chatTranslation[b.UserId] = false
@@ -1460,7 +1460,7 @@ fn chat_style_translation_setting_and_chat_groups_come_from_fixtures() {
         headless.chatGroups[a.UserId] = { "us-13", "all" }
         groups = chat:GetChatGroupsAsync({ a, b })
         assert(table.concat(groups[1], ",") == "all,us-13" and #groups[2] == 0)
-        local left = Instance.new("Player")
+        local left = headless.create("Player")
         assert(not pcall(chat.GetChatGroupsAsync, chat, { left }))
         assert(not pcall(chat.GetChatGroupsAsync, chat, { workspace }))
         local ok, err = pcall(headless.client, a, [[
@@ -1561,7 +1561,7 @@ fn text_chat_display_callbacks_run_for_the_window_and_bubbles() {
             _G.window, _G.bubbles = {}, {}
             chat.OnChatWindowAdded = function(m)
                 table.insert(_G.window, m.Text .. ":" .. m.Status.Name)
-                local props = Instance.new("ChatWindowMessageProperties")
+                local props = Instance.new("TextChatMessageProperties")
                 props.PrefixText = "[x]"
                 return props
             end
@@ -1595,18 +1595,10 @@ fn text_chat_display_callbacks_run_for_the_window_and_bubbles() {
         assert(string.find(list(a, "window"), "welcome:Success", 1, true))
         assert(list(a, "bubbles") == "1:hi,1:hi,Sign:hello:nil", list(a, "bubbles"))
         -- A disabled configuration hides the window or the bubbles.
-        headless.client(b, [[
-            local config = Instance.new("ChatWindowConfiguration")
-            config.Enabled = false
-            config.Parent = game:GetService("TextChatService")
-        ]])
+        headless.create("ChatWindowConfiguration", headless.clientGame(b):GetService("TextChatService")).Enabled = false
         headless.chat(a, "again")
         assert(list(b, "window") == "hi:Success,yo:Sending,yo:Success" and list(b, "bubbles") == "1:hi,1:again", list(b, "window"))
-        headless.client(b, [[
-            local config = Instance.new("BubbleChatConfiguration")
-            config.Enabled = false
-            config.Parent = game:GetService("TextChatService")
-        ]])
+        headless.create("BubbleChatConfiguration", headless.clientGame(b):GetService("TextChatService")).Enabled = false
         headless.chat(a, "last")
         assert(list(b, "bubbles") == "1:hi,1:again", list(b, "bubbles"))
     "#,
@@ -1625,9 +1617,9 @@ fn chat_input_bar_focus_and_window_message_properties() {
             "-e",
             r#"
         local tcs = game:GetService("TextChatService")
-        local bar = Instance.new("ChatInputBarConfiguration")
+        local bar = headless.create("ChatInputBarConfiguration")
         bar.Parent = tcs
-        local window = Instance.new("ChatWindowConfiguration")
+        local window = headless.create("ChatWindowConfiguration")
         window.TextSize, window.TextColor3 = 18, Color3.new(1, 0, 0)
         window.Parent = tcs
         local p = game.Players:GetPlayers()[1]
@@ -1732,7 +1724,7 @@ fn text_chat_default_commands_team_and_whisper_channels() {
         headless.chat(a, "again", channels.RBXGeneral)
         assert(got(b):find("RBXGeneral:again"))
         -- The chat bar target goes to ChatInputBarConfiguration when it exists.
-        Instance.new("ChatInputBarConfiguration").Parent = chat
+        headless.create("ChatInputBarConfiguration").Parent = chat
         headless.sync()
         headless.chat(b, "/team")
         assert(headless.client(b, [[return game:GetService("TextChatService").ChatInputBarConfiguration.TargetTextChannel.Name]]) == "RBXTeamBright red")
@@ -1758,8 +1750,7 @@ fn text_chat_default_commands_team_and_whisper_channels() {
         headless.sync()
         assert(headless.chat(a, "/roll 20", channels.RBXGeneral).Status == Status.Success)
         assert(rolled == "/Roll" and got(b):find("RBXGeneral:/roll 20"))
-        assert(not pcall(function() roll.DeliverMessage = "yes" end))
-    "#,
+            "#,
         ],
         0,
     );
@@ -2054,7 +2045,7 @@ fn rewarded_ads_and_ad_integrations_follow_fixtures() {
             r#"
         local p = game.Players:GetPlayers()[1]
         -- Tests outside Play give players no PlayerGui.
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         local ads = game:GetService("AdService")
         local receipts = {}
         game:GetService("MarketplaceService").ProcessReceipt = function(info)
@@ -2552,7 +2543,8 @@ fn free_assets_mesh_parts_asset_loads_and_audio_search_use_fixtures() {
         params.AudioSubType, params.MaxPageSize = Enum.AudioSubType.Music, 1
         local pages = AssetService:SearchAudioAsync(params)
         assert(#pages:GetCurrentPage() == 1 and not pages.IsFinished)
-        assert(not pcall(function() params.MaxDuration = "long" end))
+        params.MaxDuration = "long"
+        assert(params.MaxDuration == 0)
     "#,
         ],
         0,
@@ -3606,9 +3598,9 @@ fn player_camera_and_movement_settings_come_from_starter_player() {
         p.DevComputerMovementMode = 1
         assert(p.DevComputerMovementMode == Enum.DevComputerMovementMode.KeyboardMouse)
         local ok, err = pcall(function() p.CameraMode = "Sideways" end)
-        assert(not ok and err:find("Invalid value Sideways for enum CameraMode"), err)
-        ok, err = pcall(function() p.DevEnableMouseLock = 1 end)
-        assert(not ok and err:find("bool expected, got number"), err)
+        assert(not ok and err:find('Invalid value "Sideways" for enum CameraMode'), err)
+        p.DevEnableMouseLock = 0
+        assert(p.DevEnableMouseLock == true)
         local changes = 0
         p:GetPropertyChangedSignal("HealthDisplayDistance"):Connect(function() changes += 1 end)
         p.HealthDisplayDistance = 0
@@ -5848,7 +5840,8 @@ fn distributed_game_time_counts_from_start_and_connection() {
         workspace.DistributedGameTime = 100
         task.wait(0.5)
         assert(workspace.DistributedGameTime == 100.5 and headless.client(p, "return workspace.DistributedGameTime") == 1.5)
-        assert(not pcall(function() workspace.DistributedGameTime = "soon" end))
+        workspace.DistributedGameTime = "soon"
+        assert(workspace.DistributedGameTime == 0)
     "#,
         ],
         0,
@@ -7916,7 +7909,9 @@ fn get_async_caches_keys_for_four_seconds() {
         local fresh = Instance.new("DataStoreGetOptions")
         assert(fresh.UseCache == true)
         fresh.UseCache = false
-        assert(not pcall(function() fresh.UseCache = 1 end))
+        fresh.UseCache = 1
+        assert(fresh.UseCache == true)
+        fresh.UseCache = false
         all:SetAsync("global/coins", 1)
         assert(scoped:GetAsync("coins") == 1)
         local attempts = headless.datastore.stats().attempts
@@ -10042,7 +10037,7 @@ fn stats_report_counts_timings_traffic_and_memory_from_the_simulation() {
         assert(headless.client(p, [[return game:GetService("Stats").DataSendKbps > 2]]))
         task.wait(1.1)
         assert(stats.DataReceiveKbps == 0)
-        floor.Name = string.rep("y", 3000)
+        floor:SetAttribute("Load", string.rep("y", 3000))
         task.wait(0.1)
         assert(stats.DataSendKbps > 3, stats.DataSendKbps)
         -- Memory is the Luau heap unless headless.memory gives figures.
@@ -11305,7 +11300,7 @@ fn the_mouse_wheel_scrolls_scrolling_frames() {
             "-e",
             r#"
         local p = game.Players:GetPlayers()[1]
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         task.wait()
         local function client(code) return headless.client(p, code) end
         client([[
@@ -11885,7 +11880,7 @@ fn moving_the_mouse_after_a_hovered_gui_object_is_destroyed() {
             r#"
         local p = game.Players:GetPlayers()[1]
         -- Tests outside Play give players no PlayerGui.
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         task.wait()
         headless.client(p, [[
             local gui = Instance.new("ScreenGui")
@@ -12343,7 +12338,7 @@ fn path2d_curves_match_studio() {
             r#"
         local p = game.Players:GetPlayers()[1]
         -- Tests outside Play give players no PlayerGui.
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         task.wait()
         assert(headless.client(p, [[
             local P, off = Path2DControlPoint.new, UDim2.fromOffset
@@ -12540,7 +12535,7 @@ fn click_detectors_fire_from_mouse_and_touch_input() {
         click(V(12, 2, 0))
         assert(take():find("drag MouseClick"))
         -- A GUI button over the part sinks the click.
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         task.wait()
         headless.client(p, [[
             local gui = Instance.new("ScreenGui")
@@ -12591,7 +12586,7 @@ fn handles_fire_mouse_events_and_drags_from_the_pointer() {
         local V = Vector3.new
         local MB1 = Enum.UserInputType.MouseButton1
         local p = game.Players:GetPlayers()[1]
-        local gui = Instance.new("PlayerGui")
+        local gui = headless.create("PlayerGui")
         gui.Parent = p
         local t = Instance.new("Part")
         t.Name, t.Anchored, t.Size, t.Position, t.Parent = "Target", true, V(4, 2, 6), V(0, 100, 0), workspace
@@ -12726,7 +12721,7 @@ fn handle_adornments_fire_mouse_events_from_the_pointer() {
         local V = Vector3.new
         local MB1 = Enum.UserInputType.MouseButton1
         local p = game.Players:GetPlayers()[1]
-        local gui = Instance.new("PlayerGui")
+        local gui = headless.create("PlayerGui")
         gui.Parent = p
         local function part(name, at, size)
             local x = Instance.new("Part")
@@ -12863,7 +12858,7 @@ fn ui_drag_detectors_move_gui_objects() {
             r#"
         local p = game.Players:GetPlayers()[1]
         -- Tests outside Play give players no PlayerGui.
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         task.wait()
         local MB1 = Enum.UserInputType.MouseButton1
         local function client(code, ...) return headless.client(p, code, ...) end
@@ -13105,9 +13100,10 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
         	gui:GetPropertyChangedSignal("IgnoreGuiInset"):Connect(function() changed += 1 end)
         	gui.IgnoreGuiInset = false
         	assert(gui.ScreenInsets == Enum.ScreenInsets.CoreUISafeInsets and not gui.IgnoreGuiInset)
-        	assert(not pcall(function() gui.IgnoreGuiInset = 1 end))
         	task.wait()
         	assert(changed == 1)
+        	gui.IgnoreGuiInset = 0
+        	assert(gui.IgnoreGuiInset == true)
         	gui.ScreenInsets = Enum.ScreenInsets.None
         	local names = {}
         	for _, o in game.Players.LocalPlayer.PlayerGui:GetGuiObjectsAtPosition(5, -50) do
@@ -13227,7 +13223,7 @@ fn ui_sizing_rules_shape_the_estimated_layout() {
         add("UISizeConstraint", loose, { MaxSize = V(35, 1000) })
         assert(loose.AbsoluteSize == V(35, 60))
         -- Text: AutomaticSize fits the text, and UITextSizeConstraint limits its size.
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         task.wait()
         assert(headless.client(p, [[
             local V = Vector2.new
@@ -13534,7 +13530,7 @@ fn ui_layouts_place_siblings_and_report_content_sizes() {
         assert(not pcall(function() list.AbsoluteContentSize = Vector2.zero end))
         -- On a client, the content size fires its changed signal on the next frame.
         local p = game.Players.Player1
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         headless.sync()
         assert(headless.client(p, [=[
         	local gui = Instance.new("ScreenGui")
@@ -13751,7 +13747,7 @@ fn topbar_transparency_is_clamped_and_signals_changes_on_clients() {
             "-e",
             r#"
         local p = game.Players:GetPlayers()[1]
-        local gui = p:FindFirstChildOfClass("PlayerGui") or Instance.new("PlayerGui", p)
+        local gui = p:FindFirstChildOfClass("PlayerGui") or headless.create("PlayerGui", p)
         assert(not pcall(gui.GetTopbarTransparency, gui) and not pcall(gui.SetTopbarTransparency, gui, 0))
         local got = headless.client(p, [[
             local gui = game.Players.LocalPlayer:WaitForChild("PlayerGui")
@@ -13917,7 +13913,7 @@ fn captures_take_save_share_read_and_upload_from_fixtures() {
             local t0 = os.clock()
             local res, asset = cs:UploadCaptureAsync(shot)
             out.upload = res == Enum.UploadCaptureResult.Success and asset > 0 and os.clock() - t0 >= 2
-            local loose = Instance.new("ScreenshotCapture")
+            local loose = Instance.fromExisting(shot)
             out.notInGallery = cs:UploadCaptureAsync(loose) == Enum.UploadCaptureResult.CaptureNotInGallery
             out.ineligible = cs:UploadCaptureAsync(page[3]) == Enum.UploadCaptureResult.IneligibleCapture
             local started, token = cs:StartUploadCaptureAsync(page[1])
@@ -14793,7 +14789,9 @@ fn particles_clear_and_billboards_measure_camera_distance() {
         assert(e.LocalTransparencyModifier == 0)
         e.LocalTransparencyModifier = 0.5
         assert(e.LocalTransparencyModifier == 0.5)
-        assert(not pcall(function() e.LocalTransparencyModifier = "x" end))
+        e.LocalTransparencyModifier = "x"
+        assert(e.LocalTransparencyModifier == 0)
+        e.LocalTransparencyModifier = 0.5
         local placed = Instance.new("ParticleEmitter")
         placed.Rate, placed.Lifetime = 10, NumberRange.new(5)
         local model = Instance.new("Model")
@@ -14834,7 +14832,7 @@ fn particles_clear_and_billboards_measure_camera_distance() {
         ]])
         assert(math.abs(r.exact - 40) < 1e-3 and r.unstepped == 0, r.exact)
         assert(r.stepped == 30 and r.moved[1] == 1 and r.moved[2] == 20 and r.within == 1)
-        assert(not pcall(function() bb.DistanceStep = "x" end))
+        assert(not pcall(function() bb.Size = "x" end))
     "#,
         ],
         0,
@@ -15124,7 +15122,7 @@ fn gui_service_settings_and_auto_select_follow_roblox() {
         end
         gs.TouchControlsEnabled = false
         assert(gs.TouchControlsEnabled == false)
-        assert(not pcall(function() gs.GuiNavigationEnabled = 1 end))
+        assert(not pcall(function() gs.SelectedObject = 1 end))
         -- headless.guiSettings changes a player's settings and fires their change signals.
         client([[
             local gs = game:GetService("GuiService")
@@ -15231,7 +15229,7 @@ fn text_objects_report_rendered_text_bounds_and_fonts() {
         -- Under a PlayerGui, bounds come from the text size estimate.
         local p = game.Players:GetPlayers()[1]
         local gui = Instance.new("ScreenGui")
-        gui.Parent = Instance.new("PlayerGui", p)
+        gui.Parent = headless.create("PlayerGui", p)
         local shown = Instance.new("TextLabel")
         shown.Size = UDim2.fromOffset(200, 50)
         shown.TextSize = 20
@@ -15300,7 +15298,8 @@ fn screen_orientation_mouse_icon_and_on_screen_keyboard() {
             assert(input.MouseIcon == "rbxassetid://7")
             input.MouseIconContent = Content.none
             assert(input.MouseIcon == "")
-            assert(not pcall(function() input.MouseIcon = 7 end))
+            input.MouseIcon = 7
+            assert(input.MouseIcon == "7")
             return true
         ]]))
         -- A focused TextBox shows no on-screen keyboard where there is a keyboard.
@@ -15356,7 +15355,7 @@ fn screen_orientation_mouse_icon_and_on_screen_keyboard() {
             local gui = game.Players.LocalPlayer.PlayerGui
             return gui.CurrentScreenOrientation == Enum.ScreenOrientation.Portrait and _G.turns == 2
         ]]))
-        local server = Instance.new("PlayerGui")
+        local server = headless.create("PlayerGui")
         assert(server.ScreenOrientation == Enum.ScreenOrientation.Sensor and server.CurrentScreenOrientation == Enum.ScreenOrientation.Portrait)
     "#,
         ],
@@ -16696,7 +16695,8 @@ fn camera_fields_of_view_follow_the_viewport() {
         assert(cam.FieldOfView == 120 and changes == 1)
         cam.DiagonalFieldOfView = 1
         assert(cam.FieldOfView == 1)
-        assert(not pcall(function() cam.DiagonalFieldOfView = "wide" end))
+        cam.DiagonalFieldOfView = "wide"
+        assert(cam.FieldOfView == 1)
         -- In portrait the longest axis is the vertical one.
         headless.viewport = Vector2.new(720, 1280)
         cam.FieldOfView = 70
@@ -17959,7 +17959,8 @@ fn humanoid_description_body_parts_and_colors_apply_to_the_rig() {
         end
         desc.Head, desc.Torso, desc.RightLegColor = 86498048, 27112025, Color3.fromRGB(10, 20, 30)
         assert(desc.Head == 86498048 and desc.RightLegColor == Color3.fromRGB(10, 20, 30))
-        assert(not pcall(function() desc.LeftArm = "arm" end) and not pcall(function() desc.TorsoColor = 1 end))
+        desc.LeftArm = "arm"
+        assert(desc.LeftArm == 0 and not pcall(function() desc.TorsoColor = 1 end))
         local copy = desc:Clone()
         assert(copy.Torso == 27112025 and copy.RightLegColor == Color3.fromRGB(10, 20, 30))
         -- Applying sets every limb's color; the body part IDs stay in the applied copy.
@@ -18214,7 +18215,7 @@ fn input_actions_follow_bindings_contexts_and_fire() {
         fire:Fire(1)
         assert(scripted:GetState() == 0 and sprint:GetState() == false and move:GetState() == Vector2.zero)
         local p = game.Players.Player1
-        Instance.new("PlayerGui").Parent = p
+        headless.create("PlayerGui").Parent = p
         headless.sync()
         headless.client(p, [[
         	_G.log = {}
@@ -18674,7 +18675,7 @@ fn constrained_values_clamp_and_report_changes() {
             c.Value = 25
             task.wait()
             assert(table.concat(log, ",") == want, table.concat(log, ","))
-            assert(not pcall(function() c.Value = "x" end))
+            assert(not pcall(function() c.Name = nil end))
             c.Name = class
             c.Parent = game:GetService("ReplicatedStorage")
             assert(c:Clone().Value == 20)
@@ -19150,7 +19151,7 @@ fn the_gamepad_cursor_and_modifier_keys() {
         local service, input = world:GetService("GamepadService"), world:GetService("UserInputService")
         local gui = Instance.new("ScreenGui")
         gui.IgnoreGuiInset = true
-        gui.Parent = world:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui") or Instance.new("PlayerGui", world:GetService("Players").LocalPlayer)
+        gui.Parent = world:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui") or headless.create("PlayerGui", world:GetService("Players").LocalPlayer)
         local button = Instance.new("TextButton")
         button.Position, button.Size, button.Parent = UDim2.fromOffset(100, 200), UDim2.fromOffset(80, 40), gui
         local clicks, entered, changes = 0, 0, 0
@@ -19797,7 +19798,7 @@ fn wireframes_and_2d_particles_keep_what_is_drawn() {
 
         local player = headless.join(11)
         local gui = Instance.new("ScreenGui")
-        local screen = Instance.new("PlayerGui")
+        local screen = headless.create("PlayerGui")
         screen.Parent, gui.Parent = player, screen
         local frame = Instance.new("Frame")
         frame.Parent = gui
@@ -20023,6 +20024,321 @@ fn destroyed_instances_stay_readable_with_their_parent_locked() {
         assert(folder.Parent == model)
         -- Destroyed parts are out of the world.
         assert(#workspace:GetPartBoundsInBox(CFrame.new(1, 2, 3), Vector3.one) == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn caught_errors_are_roblox_strings() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local part = Instance.new("Part")
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and type(err) == "string" and err == want, tostring(err))
+        end
+        fails('Nope is not a valid member of Part "Part"', function() return part.Nope end)
+        fails('Nope is not a valid member of Workspace "Workspace"', function() workspace.Nope = 1 end)
+        fails("Argument 1 missing or nil", part.FindFirstChild, part)
+        fails("Expected ':' not '.' calling member function GetChildren", function() part.GetChildren() end)
+        fails("Unable to cast value to Object", part.IsAncestorOf, part, 5)
+        fails("Unable to cast double to Vector3", workspace.Raycast, workspace, 1, 2)
+        fails("Argument 2 missing or nil", workspace.Raycast, workspace, Vector3.one)
+        fails("'Nope' is not a valid Service name", game.GetService, game, "Nope")
+        fails("Nope is not a valid property name.", part.GetPropertyChangedSignal, part, "Nope")
+        fails('Attribute name contains illegal character \' \' ("a b")', part.SetAttribute, part, "a b", 1)
+        fails("Dictionary is not a supported attribute type", part.SetAttribute, part, "a", { b = 1 })
+        fails('Nope is not a valid member of "Enum.Material"', function() return Enum.Material.Nope end)
+        -- The other ways to catch an error agree, and a script's own values pass through.
+        local seen
+        xpcall(function() return part.Nope end, function(err) seen = err end)
+        assert(seen == 'Nope is not a valid member of Part "Part"', seen)
+        local co = coroutine.create(function() return part.Nope end)
+        local ok, err = coroutine.resume(co)
+        assert(not ok and err == seen)
+        local own = {}
+        ok, err = pcall(error, own)
+        assert(not ok and err == own)
+        ok, err = pcall(function() error("mine") end)
+        assert(err == "<eval>:36: mine" or err:find(":%d+: mine$"), err)
+        assert(table.pack(pcall(function() return nil, nil end)).n == 3)
+        ok = pcall(function() task.wait() end)
+        assert(ok, "pcall yields")
+        assert(headless.client(game.Players.Player1, [[
+            local ok, err = pcall(function() return workspace.Nope end)
+            return err
+        ]]) == 'Nope is not a valid member of Workspace "Workspace"')
+        assert(part:IsDescendantOf(nil) and not part:IsAncestorOf(nil))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn property_writes_convert_clamp_and_refuse_as_in_studio() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function set(class, key, value)
+            local o = Instance.new(class)
+            local ok, err = pcall(function() o[key] = value end)
+            return if ok then o[key] else err
+        end
+        local function same(want, ...)
+            local got = set(...)
+            assert(got == want, tostring(got))
+        end
+        for value, want in { [1] = true, [0] = true, x = true, ["false"] = true } do
+            same(want, "Part", "Anchored", value)
+        end
+        same(0, "Part", "Transparency", "a")
+        same(0.5, "Part", "Transparency", "0.5")
+        same("5", "Part", "Name", 5)
+        same("5", "Sound", "SoundId", 5)
+        same(Enum.Material.Wood, "Part", "Material", "Wood")
+        same(Enum.Material.Wood, "Part", "Material", 512)
+        same(7, "Frame", "LayoutOrder", "7.9")
+        same(-1, "Frame", "LayoutOrder", -1.6)
+        same(2147483647, "Frame", "LayoutOrder", 1e10)
+        same(3, "IntValue", "Value", 2.5)
+        same(-3, "IntValue", "Value", -2.5)
+        same(16, "NumberValue", "Value", "0x10")
+        assert(#set("Part", "Name", string.rep("a", 200)) == 100)
+        same("Unable to assign property Size. Vector3 expected, got number", "Part", "Size", 5)
+        same("Unable to assign property Name. string expected, got nil", "Part", "Name", nil)
+        same("Unable to assign property CFrame. CoordinateFrame expected, got Vector3", "Part", "CFrame", Vector3.one)
+        same('Unable to assign property Material. Invalid value "Nope" for enum Material', "Part", "Material", "Nope")
+        same("Unable to assign property Material. Invalid value 5 for enum Material", "Part", "Material", 5)
+        same(
+            "Unable to assign property Material. EnumItem of type Material expected, got an EnumItem of type PartType",
+            "Part", "Material", Enum.PartType.Ball
+        )
+        same("Unable to assign property Mass. Property is read only", "Part", "Mass", 5)
+        same("Unable to assign property ClassName. Property is read only", "Part", "ClassName", "x")
+        same('Touched is not a valid member of Part "Part"', "Part", "Touched", 5)
+        same("Unable to assign property PrimaryPart. BasePart expected, got number", "Model", "PrimaryPart", 5)
+        same("Expected BasePart got Folder for Model.PrimaryPart.", "Model", "PrimaryPart", Instance.new("Folder"))
+        -- Ranges.
+        for _, r in {
+            { "Sound", "Volume", 0, 10 }, { "Sound", "PlaybackSpeed", 0, 20 }, { "Humanoid", "JumpPower", 0, 1000 },
+            { "PointLight", "Range", 0, 120 }, { "TextLabel", "TextSize", 1, 100 }, { "Camera", "FieldOfView", 1, 120 },
+            { "Fire", "Size", 2, 30 }, { "Beam", "Segments", 1, 1000 }, { "Atmosphere", "Haze", 0, 10 },
+        } do
+            same(r[3], r[1], r[2], -1e6)
+            same(r[4], r[1], r[2], 1e6)
+        end
+        same(5, "Part", "Transparency", 5)
+        local size = set("Part", "Size", Vector3.new(1, 0, 5000))
+        assert(size.Y > 0 and size.Y < 0.0011 and size.Z == 2048, tostring(size))
+        assert(set("Part", "Size", Vector3.new(0 / 0, 1, 1)).X == 4)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn instance_new_makes_only_the_classes_scripts_can_create() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function fails(want, ...)
+            local ok, err = pcall(Instance.new, ...)
+            assert(not ok and string.find(err, want, 1, true), tostring(err))
+        end
+        for _, class in { "BasePart", "Players", "Workspace", "Nope", "AnimationTrack", "EditableImage", "PlayerGui" } do
+            fails(`Unable to create an Instance of type "{class}"`, class)
+        end
+        fails("The current thread cannot create 'Player' (lacking capability WritePlayer)", "Player")
+        fails("invalid argument #1 to 'new' (string expected, got nil)", nil)
+        fails("invalid argument #2 to 'new' (Instance expected, got string)", "Part", "x")
+        assert(Instance.new("Team").ClassName == "Team" and Instance.new("SpawnLocation"):IsA("BasePart"))
+        assert(Instance.new("Part", nil).Parent == nil)
+        -- Tests can still make what Roblox makes for a game.
+        local gui = headless.create("PlayerGui", workspace)
+        assert(gui.ClassName == "PlayerGui" and gui.Parent == workspace)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn parents_cannot_form_a_circle() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local a, b, c = Instance.new("Folder"), Instance.new("Folder"), Instance.new("Folder")
+        a.Name, b.Name, c.Name = "Q", "Bee", "C c"
+        b.Parent, c.Parent = a, b
+        local ok, err = pcall(function() a.Parent = c end)
+        assert(not ok and err == "Attempt to set parent of Q to Q.Bee.C c would result in circular reference", err)
+        ok, err = pcall(function() a.Parent = a end)
+        assert(not ok and err == "Attempt to set Q as its own parent", err)
+        ok, err = pcall(function() a.Parent = 5 end)
+        assert(not ok and err:find("invalid argument #3 (Instance expected, got number)", 1, true), err)
+        assert(a.Parent == nil and b.Parent == a and c.Parent == b)
+        c.Parent = a
+        b.Parent = c
+        assert(b:GetFullName() == "Q.C c.Bee")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn deprecated_spellings_reach_the_current_members() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local part = Instance.new("Part")
+        assert(part.className == "Part" and part.name == "Part" and part.parent == nil)
+        assert(part.size == part.Size and part.brickColor == part.BrickColor)
+        part.archivable = false
+        assert(part.Archivable == false)
+        part.Archivable = true
+        assert(not pcall(function() part.name = "x" end))
+        assert(part:clone().Name == "Part" and part:isA("BasePart") and part:findFirstChild("x") == nil)
+        assert(math.abs(part:getMass() - part.Mass) < 1e-3 and #part:children() == 0)
+        assert(game:service("Players") == game.Players and game.workspace == workspace)
+        local child = Instance.new("Folder", part)
+        part.Parent = workspace
+        part:remove()
+        assert(part.Parent == nil and child.Parent == nil)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn signals_connections_and_random_report_their_types() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local part = Instance.new("Part")
+        local c = part.Touched:Connect(print)
+        assert(typeof(part.Touched) == "RBXScriptSignal" and type(part.Touched) == "userdata")
+        assert(typeof(c) == "RBXScriptConnection" and type(c) == "userdata" and c.Connected)
+        assert(tostring(part.Touched) == "Signal Touched" and tostring(c) == "Connection")
+        local bindable, got = Instance.new("BindableEvent"), nil
+        assert(typeof(bindable.Event) == "RBXScriptSignal")
+        local old = bindable.Event:connect(function(v) got = v end)
+        bindable:Fire(4)
+        old:disconnect()
+        bindable:Fire(5)
+        assert(got == 4 and not old.Connected)
+        local ok, err = pcall(function() return part.Touched.Nope end)
+        assert(not ok and err == "Nope is not a valid member of RBXScriptSignal", err)
+        ok, err = pcall(function() return c.Nope end)
+        assert(not ok and err == "Nope is not a valid member of RBXScriptConnection", err)
+        assert(typeof(Random.new(1)) == "Random" and tostring(Random.new(1)) == "Random")
+        assert(Random.new(1):NextInteger(2, 1) == 2 and not pcall(function() Random.new(1):NextNumber(1) end))
+        assert(type(Vector3.one) == "vector" and type(CFrame.identity) == "userdata" and type({}) == "table")
+        assert(typeof({}) == "table" and typeof(nil) == "nil" and not pcall(typeof))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn json_follows_roblox_for_values_json_cannot_hold() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local http = game:GetService("HttpService")
+        local function encodes(value, want)
+            local text = http:JSONEncode(value)
+            assert(text == want, text)
+        end
+        encodes({}, "[]")
+        encodes({ 1, nil, 3 }, "[1,null,3]")
+        encodes({ [1] = 1, a = 2 }, "[1]")
+        encodes({ [5] = 1, [1] = 2 }, "[2]")
+        encodes({ [2] = 1 }, '{"2":1}')
+        encodes({ a = Vector3.one, b = print }, '{"a":null,"b":null}')
+        encodes({ a = 0 / 0 }, '{"a":{"m":null,"t":"numeric","v":"nan"}}')
+        encodes(1 / 0, '{"m":null,"t":"numeric","v":"inf"}')
+        encodes({ buffer.fromstring("hello") }, '[{"m":null,"t":"buffer","base64":"aGVsbG8="}]')
+        encodes(1 / 3, "0.3333333333333333")
+        encodes(1e20, "100000000000000000000")
+        encodes("é\n/\35", '"é\\n/' .. string.char(35) .. '"')
+        encodes(nil, "null")
+        local back = http:JSONDecode(http:JSONEncode({ a = -1 / 0, b = buffer.fromstring("hi"), c = 0 / 0 }))
+        assert(back.a == -math.huge and buffer.tostring(back.b) == "hi" and back.c ~= back.c)
+        assert(http:JSONDecode("null") == nil and #http:JSONDecode("[1,null,3]") == 3)
+        local function fails(want, fn)
+            local ok, err = pcall(fn)
+            assert(not ok and err == want, tostring(err))
+        end
+        local loop = {}
+        loop.loop = loop
+        fails("tables cannot be cyclic", function() http:JSONEncode(loop) end)
+        fails("Invalid table key type used", function() http:JSONEncode({ [true] = 1 }) end)
+        fails("Can't parse JSON", function() http:JSONDecode("[1,2,]") end)
+        fails("Can't parse JSON", function() http:JSONDecode("") end)
+        fails("Argument 1 missing or nil", function() http:JSONEncode() end)
+        local twice = { 1 }
+        encodes({ twice, twice }, "[[1],[1]]")
+        assert(#http:GenerateGUID() == 38 and #http:GenerateGUID(false) == 36)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn loadstring_and_task_check_their_arguments_and_run_with_the_scripts_globals() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        shade = 5
+        assert(loadstring("return shade")() == 5 and loadstring("return workspace, task, Vector3.one")() == workspace)
+        assert(loadstring("return ...")(7) == 7)
+        local fn, err = loadstring("x=")
+        assert(fn == nil and err == '[string "x="]:1: Expected identifier when parsing expression, got <eof>', err)
+        assert(select(2, pcall(loadstring('error("hi")', "=named"))) == "named:1: hi")
+        -- A game script needs ServerScriptService.LoadStringEnabled.
+        local module = Instance.new("ModuleScript")
+        module.Source = "return { pcall(loadstring, 'return 1') }"
+        local result = require(module)
+        assert(result[1] == false and result[2]:find("loadstring%(%) is not available"), result[2])
+        local function fails(want, f, ...)
+            local ok, message = pcall(f, ...)
+            assert(not ok and string.find(message, want, 1, true), tostring(message))
+        end
+        fails("invalid argument #1 to 'wait' (number expected, got string)", task.wait, "a")
+        fails("invalid argument #1 to 'spawn' (function or thread expected)", task.spawn, 5)
+        fails("invalid argument #1 to 'defer' (function or thread expected)", task.defer)
+        fails("invalid argument #2 to 'delay' (function or thread expected)", task.delay, 1)
+        fails("missing argument #1 to 'cancel' (thread expected)", task.cancel)
+        fails("<eval>:", function() task.spawn(5) end)
+        fails("Attempted to call require with invalid argument(s).", require, workspace)
+        assert(task.wait("0.1") >= 0.1)
     "#,
         ],
         0,

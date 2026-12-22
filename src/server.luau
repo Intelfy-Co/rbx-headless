@@ -178,12 +178,6 @@ method("Instance", "WaitForChild", function(self, name, timeout)
 		task.wait()
 	end
 end)
-method("HttpService", "JSONEncode", function(_, value)
-	return host.encode(value)
-end)
-method("HttpService", "JSONDecode", function(_, value)
-	return host.decode(value)
-end)
 
 local function eventProperty(class, name, limit)
 	local byInstance = {}
@@ -316,19 +310,44 @@ end)
 
 -- Independent, repeatable streams. This does not reproduce Roblox's RNG sequence.
 local Random = {}
+local RandomMeta = {
+	__tostring = function()
+		return "Random"
+	end,
+}
+phases.Random = RandomMeta
 local function fromStream(draw)
-	local rng = {}
+	local rng = setmetatable({}, RandomMeta)
 	-- The copy continues the same sequence and advances on its own.
 	function rng:Clone()
 		return fromStream(draw:copy())
 	end
-	function rng:NextNumber(low, high)
-		low, high = low or 0, high or 1
+	function rng:NextNumber(...)
+		local low, high = ...
+		local n = select("#", ...)
+		if n == 0 then
+			low, high = 0, 1
+		elseif n == 1 then
+			error("Random:NextNumber requires 0 or 2 arguments", 2)
+		end
 		return low + (high - low) * draw()
 	end
 	function rng:NextInteger(low, high)
+		for i, bound in { low or false, high or false } do
+			if not tonumber(bound) then
+				error(
+					if bound
+						then `invalid argument #{i + 1} (number expected, got {typeof(bound)})`
+						else `missing argument #{i + 1} (number expected)`,
+					2
+				)
+			end
+		end
 		low, high = math.floor(low), math.floor(high)
-		assert(high >= low and high - low < 4294967295, "invalid integer range")
+		if high < low then
+			return low
+		end
+		assert(high - low < 4294967295, "invalid integer range")
 		return low + draw(high - low + 1)
 	end
 	function rng:Shuffle(items)
@@ -359,7 +378,7 @@ osLib.time = function(date)
 	return epoch + math.floor(clock())
 end
 local shared = {
-	task = task,
+	task = phases.task,
 	wait = task.wait,
 	spawn = task.defer,
 	delay = task.delay,
@@ -472,6 +491,8 @@ host.avatarEditor(host, shared)
 host.keyframes(host, shared)
 host.ik(host, shared, heartbeat)
 logPrint, logWarn = host.printers(game, writePrint, writeWarn)
+host.engineErrors(host, shared, phases)
+phases.translate = host.translate
 -- An error that ends a thread is reported on the DataModel that ran it.
 function phases.onError(err, trace, co, owner)
 	local dm = if owner and owner.game then owner.game else game
@@ -531,6 +552,22 @@ local function compile(src, name, script, path, isTest, context)
 	if context.controls and script == context.controls then
 		env.__controls = context.controlState
 	end
+	-- Loaded code runs with the globals of the script that loads it. Tests always may;
+	-- game scripts need ServerScriptService.LoadStringEnabled, on the server.
+	function env.loadstring(...)
+		if select("#", ...) == 0 then
+			error("missing argument #1 to 'loadstring' (string expected)", 2)
+		end
+		local text, name = ...
+		if not (isTest or path) then
+			local service = game:GetService("ServerScriptService")
+			local ok, allowed = pcall(host.rawGet, service, "LoadStringEnabled")
+			if env.game ~= game or not (ok and allowed) then
+				error("loadstring() is not available", 2)
+			end
+		end
+		return host.loadstring(tostring(text), if name ~= nil then tostring(name) else tostring(text), env)
+	end
 	if isTest then
 		env.task, env.spawn, env.delay = testTask, testTask.defer, testTask.delay
 	end
@@ -543,7 +580,9 @@ local function compile(src, name, script, path, isTest, context)
 			file, source = host.resolve(path, target)
 			key, label = file, file
 		else
-			assert(typeof(target) == "Instance" and target:IsA("ModuleScript"), "require expects a ModuleScript")
+			if typeof(target) ~= "Instance" or not target:IsA("ModuleScript") then
+				error("Attempted to call require with invalid argument(s).", 0)
+			end
 			key, module, label = target, target, target:GetFullName()
 		end
 		if context.controls and context.controls == key then
@@ -577,7 +616,7 @@ local actorKey, actorContexts = {}, {}
 function host.actorContext(actor, base)
 	local ctx = actorContexts[actor]
 	if not ctx then
-		local actorTask = table.clone(task)
+		local actorTask = table.clone(phases.task)
 		actorTask.desynchronize, actorTask.synchronize = phases.desynchronize, phases.synchronize
 		local globals = setmetatable(
 			{ task = actorTask, _G = {}, shared = {}, [actorKey] = actor },

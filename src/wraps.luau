@@ -113,7 +113,7 @@ return function(host, env)
 		if #paired == 0 then
 			fail("The cages of the WrapDeformer and WrapTarget share no UVs")
 		end
-		local near = host.wrapIndex(paired)
+		local near = host.surfaceIndex(paired)
 		return function(p)
 			local t, u, v, w = near(p.X, p.Y, p.Z)
 			return p + t.gaps[1] * u + t.gaps[2] * v + t.gaps[3] * w

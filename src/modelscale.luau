@@ -219,7 +219,10 @@ return function(host, env)
 			v = math.max(v, 1)
 		end
 		if v ~= now then
+			-- Scaling goes past the ranges scripts are kept to, as in Studio.
+			host.unlimited = true
 			o[k] = v
+			host.unlimited = false
 		end
 		entry.last = o[k]
 	end
