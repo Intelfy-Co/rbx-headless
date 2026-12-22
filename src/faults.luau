@@ -177,10 +177,10 @@ return function(host, env, phases)
 			return o.WorldOrientation
 		end,
 		BackgroundColor = function(o)
-			return BrickColor.new(o.BackgroundColor3)
+			return host.brickColor(o.BackgroundColor3)
 		end,
 		BorderColor = function(o)
-			return BrickColor.new(o.BorderColor3)
+			return host.brickColor(o.BorderColor3)
 		end,
 	}
 	local function twin(o, k)

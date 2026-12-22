@@ -8442,7 +8442,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local function colorId(key)
 			local ok, color = pcall(get, desc, key)
-			return BrickColor.new(if ok then color else Color3.fromRGB(163, 162, 165)).Number
+			return host.brickColor(if ok then color else Color3.fromRGB(163, 162, 165)).Number
 		end
 		return {
 			playerAvatarType = "R15",

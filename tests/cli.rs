@@ -21678,3 +21678,34 @@ fn operators_refuse_operands_with_studios_words_and_the_scripts_line() {
         0,
     );
 }
+
+#[test]
+fn brick_colors_match_the_closest_color() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function closest(r, g, b, number)
+            local got = BrickColor.new(Color3.fromRGB(r, g, b)).Number
+            assert(got == number, `{r},{g},{b} gave {got}`)
+        end
+        -- Studio's answers, ties going to the lowest number.
+        closest(246, 223, 3, 1009)
+        closest(110, 41, 79, 312)
+        closest(75, 207, 131, 48)
+        closest(162, 161, 27, 119)
+        closest(131, 154, 99, 317)
+        closest(90, 159, 239, 43)
+        assert(BrickColor.new(0.5, 0.5, 0.5).Name == "Silver flip/flop")
+        assert(BrickColor.new(Color3.new(0.5, 0.5, 0.5)).Name == "Silver flip/flop")
+        assert(BrickColor.new(2, -1, 0.5).Name == "Hot pink")
+        assert(BrickColor.new("Bright red").Number == 21 and BrickColor.new(5).Name == "Brick yellow")
+        local label = Instance.new("TextLabel")
+        label.TextColor3 = Color3.new(0.5, 0.5, 0.5)
+        assert(label.TextColor.Name == "Silver flip/flop")
+    "#,
+        ],
+        0,
+    );
+}
