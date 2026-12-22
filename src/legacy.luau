@@ -143,4 +143,138 @@ return function(host, env, heartbeat)
 			end)
 		end
 	end
+	for class, names in {
+		BasePart = { StoppedTouching = "TouchEnded" },
+		CaptureService = { CaptureSaved = "UserCaptureSaved" },
+	} do
+		for old, current in names do
+			property(class, old, function(o)
+				return o[current]
+			end)
+		end
+	end
+	---- Models and attachments
+	method("Model", "move", function(model, position)
+		model:MoveTo(position)
+	end)
+	method("Model", "GetModelCFrame", function(model)
+		return (model:GetBoundingBox())
+	end)
+	-- Both do nothing in Studio.
+	for _, name in { "SetIdentityOrientation", "ResetOrientationToIdentity" } do
+		method("Model", name, function() end)
+	end
+	for _, axis in { "Axis", "SecondaryAxis" } do
+		method("Attachment", "Get" .. axis, function(o)
+			return o[axis]
+		end)
+		method("Attachment", "Set" .. axis, function(o, value)
+			o[axis] = value
+		end)
+	end
+
+	---- Old properties
+	-- A value of another type than kind is refused, and comes back converted if it can be.
+	local function alias(class, old, read, write, kind)
+		host.derive(class, {
+			[old] = {
+				read,
+				write and function(o, v)
+					if kind and typeof(v) ~= kind then
+						error(`Unable to assign property {old}. {kind} expected, got {typeof(v)}`, 0)
+					end
+					write(o, v)
+					return true
+				end,
+			},
+		})
+	end
+	local function renamed(class, old, current)
+		alias(class, old, function(o)
+			return o[current]
+		end, function(o, v)
+			o[current] = v
+		end)
+	end
+	renamed("Sound", "Pitch", "PlaybackSpeed")
+	renamed("Sound", "MaxDistance", "RollOffMaxDistance")
+	renamed("Sound", "MinDistance", "RollOffMinDistance")
+	renamed("Sound", "EmitterSize", "RollOffMinDistance")
+	-- FontSize is the TextSize in steps, rounded up to the next one.
+	local SIZES = { 8, 9, 10, 11, 12, 14, 18, 24, 28, 32, 36, 48, 60, 96 }
+	for _, class in { "TextLabel", "TextButton", "TextBox" } do
+		renamed(class, "TextWrap", "TextWrapped")
+		alias(class, "FontSize", function(o)
+			for _, size in SIZES do
+				if o.TextSize <= size then
+					return Enum.FontSize["Size" .. size]
+				end
+			end
+			return Enum.FontSize.Size96
+		end, function(o, v)
+			o.TextSize = tonumber(string.match(v.Name, "%d+")) :: number
+		end, "EnumItem")
+	end
+	renamed("LocalizationTable", "DevelopmentLanguage", "SourceLocaleId")
+	renamed("GuiObject", "Localize", "AutoLocalize")
+	renamed("LayerCollector", "Localize", "AutoLocalize")
+	renamed("AudioPlayer", "AssetId", "Asset")
+	alias("Players", "NumPlayers", function(players)
+		return #players:GetPlayers()
+	end)
+	local modal = {}
+	alias("UserInputService", "ModalEnabled", function(input)
+		return modal[input] == true
+	end, function(input, on)
+		modal[input] = on
+	end, "boolean")
+	alias("Workspace", "FilteringEnabled", function()
+		return true
+	end)
+	-- Transparency reads the background's and sets the text's with it.
+	alias("GuiObject", "Transparency", function(o)
+		return o.BackgroundTransparency
+	end, function(o, v)
+		o.BackgroundTransparency = v
+		if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+			o.TextTransparency = v
+		end
+	end)
+	for class, names in {
+		GuiBase3d = { Color = "Color3" },
+		SelectionBox = { SurfaceColor = "SurfaceColor3" },
+		SelectionSphere = { SurfaceColor = "SurfaceColor3" },
+	} do
+		for old, current in names do
+			alias(class, old, function(o)
+				return BrickColor.new(o[current])
+			end, function(o, v)
+				o[current] = v.Color
+			end, "BrickColor")
+		end
+	end
+	alias("ParticleEmitter", "VelocitySpread", function(o)
+		return o.SpreadAngle.X
+	end, function(o, v)
+		o.SpreadAngle = Vector2.new(v, v)
+	end, "number")
+	-- Rotation turns about X, then Y, then Z, where Orientation goes by Y, X and Z.
+	alias("Attachment", "Rotation", function(o)
+		local x, y, z = o.CFrame:ToEulerAnglesXYZ()
+		return Vector3.new(math.deg(x), math.deg(y), math.deg(z))
+	end, function(o, v)
+		o.CFrame = CFrame.new(o.Position) * CFrame.fromEulerAnglesXYZ(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+	end, "Vector3")
+	-- Friction and Elasticity no longer do anything; they keep what is written.
+	for name, default in { Elasticity = 0.5, Friction = 0.3 } do
+		local written = {}
+		alias("BasePart", name, function(o)
+			return written[o] or default
+		end, function(o, v)
+			written[o] = v
+		end, "number")
+	end
+	alias("BasePart", "SpecificGravity", function(o)
+		return PhysicalProperties.new(o.Material).Density
+	end)
 end

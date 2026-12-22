@@ -187,7 +187,7 @@ return function(host, env, phases)
 		local kind, _, readable = host.member(raw(o, "ClassName"), k)
 		if OLD[k] and kind then
 			return OLD[k]
-		elseif not kind or kind == "E" or not readable then
+		elseif not kind or not readable then
 			return nil
 		end
 		return host.memberTwin(raw(o, "ClassName"), k)
