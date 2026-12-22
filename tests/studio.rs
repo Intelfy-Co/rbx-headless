@@ -145,6 +145,36 @@ fn scripts_answer_as_they_did_in_studio() {
         .collect();
     let dir = std::env::temp_dir().join(format!("rbx-headless-studio-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
+    let report = r"headless.allowScriptErrors = true headless.boot()
+                    local probe = game.ReplicatedStorage:WaitForChild('Probe')
+                    while not probe:GetAttribute('Answers') do task.wait() end
+                    local function cases(text)
+                        local out = {}
+                        for _, line in text:split('\n') do
+                            local name = line:match('^(.-) = ')
+                            if name then
+                                out[name] = (out[name] or '') .. line .. '\n'
+                            end
+                        end
+                        return out
+                    end
+                    local ours = cases(probe:GetAttribute('Answers'))
+                    -- On other processors many last digits differ, and one run prints at
+                    -- most 64 KB, so only numbers further apart are compared below.
+                    local function rough(lines)
+                        if EXACT then
+                            return lines
+                        end
+                        return (lines:gsub('%-?%d+%.%d+e?[+-]?%d*', function(n)
+                            return if tonumber(n) then string.format('%.5g', tonumber(n)) else nil
+                        end))
+                    end
+                    for name, lines in cases(game.ServerStorage.Studio.Value) do
+                        if ours[name] ~= lines and (not ours[name] or rough(ours[name]) ~= rough(lines)) then
+                            print(ours[name] or name .. ' = no answer')
+                        end
+                    end"
+    .replace("EXACT", if RECORDED_HERE { "true" } else { "false" });
     let runs: Vec<_> = FILES
         .iter()
         .map(|(script, recording, deferred)| {
@@ -161,28 +191,7 @@ fn scripts_answer_as_they_did_in_studio() {
             let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
                 .args(["--timeout", "300", "--players", "0", "-p"])
                 .arg(&file)
-                .args([
-                    "-e",
-                    r"headless.allowScriptErrors = true headless.boot()
-                    local probe = game.ReplicatedStorage:WaitForChild('Probe')
-                    while not probe:GetAttribute('Answers') do task.wait() end
-                    local function cases(text)
-                        local out = {}
-                        for _, line in text:split('\n') do
-                            local name = line:match('^(.-) = ')
-                            if name then
-                                out[name] = (out[name] or '') .. line .. '\n'
-                            end
-                        end
-                        return out
-                    end
-                    local ours = cases(probe:GetAttribute('Answers'))
-                    for name, lines in cases(game.ServerStorage.Studio.Value) do
-                        if ours[name] ~= lines then
-                            print(ours[name] or name .. ' = no answer')
-                        end
-                    end",
-                ])
+                .args(["-e", &report])
                 .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
