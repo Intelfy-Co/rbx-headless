@@ -195,4 +195,5 @@ return function(host, env)
 			sense(o)
 		end
 	end)
+	host.fluids(host, env, holder)
 end

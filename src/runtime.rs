@@ -758,6 +758,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "fluids",
+        lua.load(include_str!("fluids.luau"))
+            .set_name("@fluids")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "configs",
         lua.load(include_str!("configs.luau"))
             .set_name("@configs")
