@@ -1,8 +1,10 @@
 -- Four-stud edits are stored in sparse 16 × 16 pages. Each cell holds a solid, as a
 -- local material index and a float occupancy, and a float water occupancy, as
 -- Roblox's shorelines let water share a cell with a solid; a full solid holds no
--- water. The collision proxy joins consecutive solid cells, and consecutive cells
--- that hold only water.
+-- water. A cell no edit has written holds a zero byte and shows the Fill primitives
+-- that reach it, which physics.luau folds in; a written cell, empty or not, already
+-- includes them. The collision proxy joins consecutive solid cells, and consecutive
+-- cells that hold only water.
 return function(host, world, insert, remove)
 	local pages, materials, ids = {}, {}, {}
 	local air, water = Enum.Material.Air, Enum.Material.Water
@@ -170,7 +172,7 @@ return function(host, world, insert, remove)
 					elseif fill >= 1 then
 						liquid = 0
 					end
-					if not layer and fill == 0 and liquid == 0 then
+					if fill == 0 and liquid == 0 and (not layer or buffer.readu8(layer, offset) == 0) then
 						continue
 					end
 					if not layer then
@@ -184,8 +186,19 @@ return function(host, world, insert, remove)
 			end
 		end
 	end
+	-- Fill primitives in a region become cells before an edit writes it, so the edit
+	-- overwrites them. An edit that writes every cell whole needs no cells inside.
+	local function toCells(t, region, res, whole)
+		assert(t.Parent == world, "Terrain edits require the server")
+		local x0, y0, z0, nx, ny, nz = regionGrid(region, res)
+		if nx > 0 and ny > 0 and nz > 0 then
+			local lo = Vector3.new(x0, y0, z0)
+			host.terrainToCells(t, lo, lo + Vector3.new(nx, ny, nz) - Vector3.one, whole)
+		end
+	end
 	-- WriteVoxels and FillRegion set a whole cell to one material, water included.
 	host.method("Terrain", "WriteVoxels", function(t, region, res, mats, fills)
+		toCells(t, region, res, true)
 		write(t, region, res, function(i, j, k)
 			return split(mats[i][j][k], fills[i][j][k])
 		end)
@@ -193,6 +206,7 @@ return function(host, world, insert, remove)
 	host.method("Terrain", "FillRegion", function(t, region, res, mat)
 		assert(ids[mat], "Invalid terrain material")
 		local fill = if mat == air then 0 else 1
+		toCells(t, region, res, true)
 		write(t, region, res, function()
 			return split(mat, fill)
 		end)
@@ -202,6 +216,7 @@ return function(host, world, insert, remove)
 	-- occupancy to the cell's water.
 	host.method("Terrain", "ReplaceMaterial", function(t, region, res, from, to)
 		assert(ids[from] and ids[to], "Invalid terrain material")
+		regionGrid(region, res)
 		local half = region.Size / 2
 		host.replaceTerrainPrimitives(t, region.CFrame.Position - half, region.CFrame.Position + half, from, to)
 		write(t, region, res, function(_, _, _, mat, fill, slot, liquid)
@@ -242,6 +257,10 @@ return function(host, world, insert, remove)
 				end
 			end
 		end
+		host.terrainOverlay(Vector3.new(x0, y0, z0), Vector3.new(x0 + nx - 1, y0 + ny - 1, z0 + nz - 1), function(x, y, z, solid, fill, liquid)
+			local i, j, k = x - x0 + 1, y - y0 + 1, z - z0 + 1
+			mats[i][j][k], occs[i][j][k] = shown(solid, fill, liquid)
+		end)
 		return mats, occs
 	end)
 	-- Single cells, by cell coordinates, for the cell helpers in physics.luau: the
@@ -257,10 +276,31 @@ return function(host, world, insert, remove)
 		end
 		return air, 0, nil, 0
 	end
+	-- A cell as stored: its solid (Air for none), the solid's occupancy and slot, its
+	-- water, and whether an edit has written it.
+	function cells.raw(x, y, z)
+		local page = pageFor(math.floor(x / 16), math.floor(z / 16), false)
+		local layer = page and page.layers[y]
+		if layer then
+			local offset = ((x % 16) * 16 + z % 16) * STRIDE
+			local solid, fill, slot, liquid = raw(layer, offset)
+			return solid, fill, slot, liquid, buffer.readu8(layer, offset) ~= 0
+		end
+		return air, 0, nil, 0, false
+	end
+	-- Whether an edit has written any cell between the inclusive cell corners.
+	function cells.written(lo, hi)
+		local found = false
+		cells.each(lo, hi, function()
+			found = true
+		end, true)
+		return found
+	end
 	-- Calls fn(x, y, z, material, occupancy, slot, water) for each non-empty cell
 	-- between the inclusive cell corners lo and hi, visiting only pages that hold
-	-- edits, with the material and occupancy the cell shows.
-	function cells.each(lo, hi, fn)
+	-- edits, with the material and occupancy the cell shows. With written, it visits
+	-- the empty cells an edit has written as well.
+	function cells.each(lo, hi, fn, written)
 		for px, row in pages do
 			if px * 16 + 15 < lo.X or px * 16 > hi.X then
 				continue
@@ -280,9 +320,10 @@ return function(host, world, insert, remove)
 						end
 						for k = 0, 15 do
 							local z = pz * 16 + k
-							local solid, fill, slot, liquid = raw(layer, (i * 16 + k) * STRIDE)
+							local offset = (i * 16 + k) * STRIDE
+							local solid, fill, slot, liquid = raw(layer, offset)
 							local m, o = shown(solid, fill, liquid)
-							if z >= lo.Z and z <= hi.Z and o > 0 then
+							if z >= lo.Z and z <= hi.Z and (o > 0 or (written and buffer.readu8(layer, offset) ~= 0)) then
 								fn(x, y, z, m, o, slot, liquid)
 							end
 						end
@@ -413,6 +454,20 @@ return function(host, world, insert, remove)
 			end
 			out[id] = { Size = size }
 		end
+		local function put(i, j, k, m, fill, slot, liquid)
+			local solid = m ~= air and fill > 0
+			local values = {
+				SolidMaterial = if solid then m else air,
+				SolidMaterialIndex = if slot then slot elseif not solid and liquid > 0 then 1 else 0,
+				SolidOccupancy = if solid then fill else 0,
+				LiquidOccupancy = liquid,
+			}
+			for id, grid in out do
+				if type(grid) == "table" then
+					grid[i][j][k] = values[id]
+				end
+			end
+		end
 		for i = 1, nx do
 			for _, grid in out do
 				if type(grid) == "table" then
@@ -433,21 +488,13 @@ return function(host, world, insert, remove)
 					if layer then
 						m, fill, slot, liquid = raw(layer, ((x % 16) * 16 + z % 16) * STRIDE)
 					end
-					local solid = m ~= air and fill > 0
-					local values = {
-						SolidMaterial = if solid then m else air,
-						SolidMaterialIndex = if slot then slot elseif not solid and liquid > 0 then 1 else 0,
-						SolidOccupancy = if solid then fill else 0,
-						LiquidOccupancy = liquid,
-					}
-					for id, grid in out do
-						if type(grid) == "table" then
-							grid[i][j][k] = values[id]
-						end
-					end
+					put(i, j, k, m, fill, slot, liquid)
 				end
 			end
 		end
+		host.terrainOverlay(Vector3.new(x0, y0, z0), Vector3.new(x0 + nx - 1, y0 + ny - 1, z0 + nz - 1), function(x, y, z, m, fill, liquid)
+			put(x - x0 + 1, y - y0 + 1, z - z0 + 1, m, fill, nil, liquid)
+		end)
 		return out
 	end)
 	host.method("Terrain", "WriteVoxelChannels", function(t, region, res, channels)
@@ -514,6 +561,7 @@ return function(host, world, insert, remove)
 				end
 			end
 		end
+		toCells(t, region, res)
 		write(t, region, res, cell)
 	end)
 	-- Terrain saved in the place file: the host decodes its cells into pages.

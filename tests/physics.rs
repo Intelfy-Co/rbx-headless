@@ -3022,14 +3022,14 @@ fn explosions_carve_craters_in_terrain_but_not_water() {
  hit=workspace:Raycast(V(0,7,0), V(0,-60,0))
  -- The Fill block below crosses the crater's edge, so the crater cuts into it: the
  -- part within the crater's cell box becomes cells, those whose centers lie within
- -- the radius go, and the rest of the block stays a shape.
+ -- the radius go, and the rest of the block stays a shape, which reads as cells.
  assert(hit and hit.Material==Enum.Material.Grass and math.abs(hit.Position.Y+4)<0.01, tostring(hit and hit.Position))
  local below=Region3.new(V(-40,-20,-40), V(40,0,40))
  local n, mats=0, t:ReadVoxels(below, 4)
  for i=1,#mats do for j=1,#mats[i] do for k=1,#mats[i][j] do
   if mats[i][j][k]==Enum.Material.Grass then n+=1 end
  end end end
- assert(n==6*2*6-16, n)
+ assert(n==20*5*20-16, n)
  assert(workspace:Raycast(V(-60,30,-60), V(0,-60,0)).Position.Y==0, "the block outside stays")
  assert(workspace:Raycast(V(30,30,30), V(0,-60,0)).Position.Y==8, "sand beyond the crater stays")
  -- A Fill primitive wholly inside the blast goes.
@@ -3056,12 +3056,12 @@ fn terrain_edits_cut_into_fill_primitives() {
  t:FillBall(V(30, 0, 30), 6, M.Rock)
  local region = Region3.new(V(0, -4, 0), V(20, 0, 20))
  -- Only the Grass primitive changes, and only inside the region, whose part of it
- -- becomes cells. The rest stays a shape, which ReadVoxels does not see.
+ -- becomes cells. The rest stays a shape, which ReadVoxels sees as its cells.
  t:ReplaceMaterial(region, 4, M.Grass, M.Sand)
  assert(at(10, 10).Material == M.Sand and at(10, 10).Position.Y == 0)
  assert(at(-10, -10).Material == M.Grass and at(-10, -10).Position.Y == 0)
  local mats, occs = t:ReadVoxels(Region3.new(V(-4, -4, -4), V(4, 0, 4)), 4)
- assert(mats[1][1][1] == M.Air and mats[2][1][2] == M.Sand and occs[2][1][2] == 1)
+ assert(mats[1][1][1] == M.Grass and mats[2][1][2] == M.Sand and occs[2][1][2] == 1)
  assert(at(30, 30).Material == M.Rock and math.abs(at(30, 30).Position.Y - 6) < 0.01, "the ball stays a shape")
  -- An Air fill cuts a hole through a primitive and the cells under it.
  t:FillBlock(CFrame.new(-10, -2, -10), V(8, 4, 8), M.Air)
@@ -3125,23 +3125,29 @@ fn fills_overwrite_the_terrain_inside_them() {
   local m, s, w = r.SolidMaterial[1][1][1], r.SolidOccupancy[1][1][1], r.LiquidOccupancy[1][1][1]
   assert(m == c[6] and s == c[7] and w == c[8], `case {i}: {m} {s} {w}`)
  end
- -- A road filled into the ground takes the surface. The ground stays an exact shape
- -- around and below it, without turning into cells.
+ -- A road filled into the ground takes the surface where it fills whole cells. The
+ -- ground stays an exact shape around and below it, and counts as its cells.
  t:Clear()
  local down = V(0, -40, 0)
  local function at(x, z)
   return workspace:Raycast(V(x, 20, z), down)
  end
  t:FillBlock(CFrame.new(0, -5, 0), V(2048, 10, 2048), M.Rock)
- t:FillBlock(CFrame.new(0, -1, 0), V(8, 2, 400), M.Asphalt)
+ assert(t:CountCells() == 512 * 3 * 512)
+ t:FillBlock(CFrame.new(0, -2, 0), V(8, 4, 400), M.Asphalt)
  assert(at(0, 0).Material == M.Asphalt and at(0, 0).Position.Y == 0)
  assert(at(10, 0).Material == M.Rock and at(10, 0).Position.Y == 0)
  assert(workspace:Raycast(V(0, -30, 0), V(0, 40, 0)).Position.Y == -10)
- assert(t:CountCells() == 0)
+ assert(t:CountCells() == 512 * 3 * 512)
+ -- A road 2 studs deep covers half of each full cell, so the cells keep the ground,
+ -- as Studio's do.
+ t:FillBlock(CFrame.new(40, -1, 0), V(8, 2, 400), M.Asphalt)
+ assert(at(40, 0).Material == M.Rock and at(40, 0).Position.Y == 0)
  -- A ball fill turns only the ground in its cell box into cells: those it fills
- -- wholly take its material and those at its edge keep the ground's.
+ -- wholly take its material and those at its edge keep the ground's. Its cells
+ -- above the ground add to the count.
  t:FillBall(V(100, 0, 100), 10, M.Grass)
- local n = t:CountCells()
+ local n = t:CountCells() - 512 * 3 * 512
  assert(n > 0 and n <= 6 * 3 * 6, n)
  local mats = t:ReadVoxels(Region3.new(V(88, -4, 88), V(112, 0, 112)), 4)
  assert(mats[3][1][3] == M.Grass and mats[1][1][1] == M.Rock)
@@ -3162,6 +3168,128 @@ fn fills_overwrite_the_terrain_inside_them() {
  t:FillBlock(CFrame.new(0, 6, 0), V(4, 4, 4), M.Rock)
  assert(not wet(V(0, 6, 0)) and wet(V(0, 2, 0)))
  assert(at(0, 0).Position.Y == 10 and at(0, 0).Material == M.Water)
+ "#,
+    );
+}
+// ReadVoxels, the cell helpers, counts and copies see Fill primitives as the cells
+// Roblox stores for them, and edits that write cells overwrite the primitives.
+#[test]
+fn fill_primitives_read_and_write_as_voxels() {
+    test(
+        r#"
+ local V, M = Vector3.new, Enum.Material
+ local t = workspace.Terrain
+ local cell = Region3.new(V(4, 4, 4), V(8, 8, 8))
+ local function fill(h, mat)
+  t:FillBlock(CFrame.new(6, 4 + h / 2, 6), V(4, h, 4), mat)
+ end
+ -- Studio's readings for a cell holding a solid and water, filled again from the
+ -- bottom h studs, read the same when Fill primitives made the cell. Each case fills
+ -- a solid and water so many studs deep, then fills again.
+ local cases = {
+  { M.Rock, 2, 0, M.Grass, 1, M.Rock, 0.5, 0 },
+  { M.Rock, 2, 0, M.Grass, 2, M.Grass, 0.5, 0 },
+  { M.Rock, 1, 0, M.Grass, 3, M.Grass, 0.75, 0 },
+  { M.Rock, 4, 0, M.Grass, 3, M.Rock, 1, 0 },
+  { M.Air, 0, 4, M.Rock, 3, M.Air, 0, 1 },
+  { M.Air, 0, 2, M.Rock, 2, M.Rock, 0.5, 0 },
+  { M.Rock, 2, 4, M.Grass, 2, M.Grass, 0.5, 1 },
+  { M.Rock, 2, 4, M.Grass, 4, M.Grass, 1, 0 },
+  { M.Rock, 2, 0, M.Water, 1, M.Rock, 0.5, 0.25 },
+  { M.Rock, 4, 0, M.Water, 4, M.Rock, 1, 0 },
+  { M.Air, 0, 2, M.Water, 1, M.Air, 0, 0.5 },
+  { M.Rock, 3, 0, M.Air, 3, M.Air, 0, 0 },
+  { M.Rock, 3, 0, M.Air, 2, M.Rock, 0.5, 0 },
+  { M.Rock, 3, 0, M.Air, 1, M.Rock, 0.75, 0 },
+  { M.Rock, 2, 4, M.Air, 1, M.Rock, 0.5, 1 },
+  { M.Rock, 2, 4, M.Air, 2, M.Air, 0, 0 },
+  { M.Air, 0, 4, M.Air, 2, M.Air, 0, 0.5 },
+ }
+ for i, c in cases do
+  t:Clear()
+  if c[2] > 0 then
+   fill(c[2], c[1])
+  end
+  if c[3] > 0 then
+   fill(c[3], M.Water)
+  end
+  fill(c[5], c[4])
+  local r = t:ReadVoxelChannels(cell, 4, { "SolidMaterial", "SolidOccupancy", "LiquidOccupancy" })
+  local m, s, w = r.SolidMaterial[1][1][1], r.SolidOccupancy[1][1][1], r.LiquidOccupancy[1][1][1]
+  assert(m == c[6] and s == c[7] and w == c[8], `case {i}: {m} {s} {w}`)
+ end
+ t:Clear()
+ local down = V(0, -40, 0)
+ local function at(x, z)
+  return workspace:Raycast(V(x, 20, z), down)
+ end
+ t:FillBlock(CFrame.new(0, -2, 0), V(40, 4, 40), M.Grass)
+ t:FillBlock(CFrame.new(2, 1, 2), V(4, 2, 4), M.Rock)
+ t:FillBall(V(40, 10, 0), 10, M.Sand)
+ local m, o = t:ReadVoxels(Region3.new(V(-4, -4, -4), V(4, 4, 4)), 4)
+ assert(m[1][1][1] == M.Grass and o[1][1][1] == 1 and m[2][2][2] == M.Rock and o[2][2][2] == 0.5)
+ assert(m[1][2][1] == M.Air and o[1][2][1] == 0)
+ m, o = t:ReadVoxels(Region3.new(V(36, 8, -4), V(40, 12, 0)), 4)
+ assert(m[1][1][1] == M.Sand and o[1][1][1] == 1, "the ball's middle is full")
+ m, o = t:ReadVoxels(Region3.new(V(44, 16, 0), V(48, 20, 4)), 4)
+ assert(m[1][1][1] == M.Sand and o[1][1][1] > 0 and o[1][1][1] < 1, "its edge is partly full")
+ local r = t:ReadVoxelChannels(Region3.new(V(0, 0, 0), V(4, 4, 4)), 4, { "SolidMaterial", "SolidOccupancy" })
+ assert(r.SolidMaterial[1][1][1] == M.Rock and r.SolidOccupancy[1][1][1] == 0.5)
+ assert(t:WorldToCellPreferSolid(V(-2, 0, -2)) == V(-1, -1, -1))
+ assert(t:WorldToCellPreferEmpty(V(-2, 0, -2)) == V(-1, 0, -1))
+ local ball = t:CountCells() - 10 * 10 - 1
+ assert(ball > 0 and ball <= 6 * 6 * 6, ball)
+ -- Clients read the same cells.
+ local player = headless.join(77)
+ task.wait(1)
+ assert(headless.client(player, [[
+  local m = workspace.Terrain:ReadVoxels(Region3.new(Vector3.new(0, -4, 0), Vector3.new(4, 0, 4)), 4)
+  return m[1][1][1]
+ ]]) == M.Grass)
+ -- A copy holds the primitives' cells, and a paste lays them down as cells.
+ local copy = t:CopyRegion(Region3int16.new(Vector3int16.new(0, -1, 0), Vector3int16.new(1, 0, 1)))
+ t:PasteRegion(copy, Vector3int16.new(100, 0, 0), true)
+ m, o = t:ReadVoxels(Region3.new(V(400, 0, 0), V(408, 8, 8)), 4)
+ assert(m[1][1][1] == M.Grass and o[1][1][1] == 1 and m[1][2][1] == M.Rock and o[1][2][1] == 0.5 and m[2][2][2] == M.Air)
+ assert(at(402, 2).Material == M.Rock and at(406, 6).Position.Y == 4)
+ -- FillRegion and WriteVoxels overwrite the primitives they reach; the rest stays.
+ t:FillRegion(Region3.new(V(-8, -4, -8), V(0, 0, 0)), 4, M.Air)
+ assert(at(-4, -4) == nil and at(-12, -4).Material == M.Grass and at(-12, -4).Position.Y == 0)
+ m = t:ReadVoxels(Region3.new(V(-8, -4, -8), V(0, 0, 0)), 4)
+ assert(m[1][1][1] == M.Air and m[2][1][2] == M.Air)
+ local shaft = { { {}, {}, {}, {}, {} } }
+ local zeros = { { {}, {}, {}, {}, {} } }
+ for j = 1, 5 do
+  shaft[1][j][1], zeros[1][j][1] = M.Air, 0
+ end
+ t:WriteVoxels(Region3.new(V(36, 0, -4), V(40, 20, 0)), 4, shaft, zeros)
+ assert(at(38, -2) == nil, "a shaft through the ball")
+ assert(at(42, -2).Material == M.Sand)
+ -- Writing one channel keeps the others a primitive left.
+ t:WriteVoxelChannels(Region3.new(V(0, 0, 0), V(4, 4, 4)), 4, { LiquidOccupancy = { { { 1 } } } })
+ r = t:ReadVoxelChannels(Region3.new(V(0, 0, 0), V(4, 4, 4)), 4, { "SolidMaterial", "SolidOccupancy", "LiquidOccupancy" })
+ assert(r.SolidMaterial[1][1][1] == M.Rock and r.SolidOccupancy[1][1][1] == 0.5 and r.LiquidOccupancy[1][1][1] == 1)
+ -- A paste that skips the region's empty cells keeps a primitive's cells there.
+ local empty = t:CopyRegion(Region3int16.new(Vector3int16.new(20, 0, 0), Vector3int16.new(21, 1, 1)))
+ t:PasteRegion(empty, Vector3int16.new(-4, -1, 2), false)
+ assert(at(-14, 10).Material == M.Grass and at(-14, 10).Position.Y == 0)
+ t:PasteRegion(empty, Vector3int16.new(-4, -1, 2), true)
+ assert(at(-14, 10) == nil and at(-14, 18).Material == M.Grass)
+ -- The count is the cells ReadVoxels shows.
+ local n = 0
+ for _, box in { Region3.new(V(-24, -4, -24), V(56, 24, 24)), Region3.new(V(400, 0, 0), V(408, 8, 8)) } do
+  local mats, occs = t:ReadVoxels(box, 4)
+  for i = 1, mats.Size.X do
+   for j = 1, mats.Size.Y do
+    for k = 1, mats.Size.Z do
+     if mats[i][j][k] ~= M.Air and occs[i][j][k] > 0 then
+      n += 1
+     end
+    end
+   end
+  end
+ end
+ assert(t:CountCells() == n, `{t:CountCells()} {n}`)
  "#,
     );
 }
