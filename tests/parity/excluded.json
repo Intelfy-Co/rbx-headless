@@ -31,6 +31,12 @@
    "ValidateUGCAccessoryAsync",
    "ValidateUGCBodyPartAsync",
    "ValidateUGCFullBodyAsync"
+  ],
+  "RemoteCommandService": [
+   "GetExecutingPlayer",
+   "GetReceivedUpdateSignal",
+   "GetStoppingSignal",
+   "SendUpdate"
   ]
  },
  "datatypes": {},
