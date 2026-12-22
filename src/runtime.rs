@@ -780,6 +780,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "water",
+        lua.load(include_str!("water.luau"))
+            .set_name("@water")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "fluids",
         lua.load(include_str!("fluids.luau"))
             .set_name("@fluids")
@@ -891,6 +897,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "collections",
         lua.load(include_str!("collections.luau"))
             .set_name("@collections")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "links",
+        lua.load(include_str!("links.luau"))
+            .set_name("@links")
             .eval::<Function>()?,
     )?;
     host.set(

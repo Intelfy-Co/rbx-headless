@@ -25,7 +25,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 | Remote events and functions | Simulated | RemoteEvent, UnreliableRemoteEvent, RemoteFunction, BindableEvent and BindableFunction. Messages and invocations wait for a listener or callback, up to 256 per remote. Tables and buffers are copied, functions arrive as nil, other keys as strings and instances are mapped to each side's copy. Unreliable messages are dropped past 1000 bytes (an estimate of Roblox's encoding), with nothing connected, past the client rate limit and at a seeded loss rate; reliable client messages past about 500 a second wait their turn. Network latency delays messages one way and invocations both ways. |
 | DataStores | Partial | Standard and ordered stores, Roblox's key and value checks and error codes, UpdateAsync, and budgets, outages, latency and seeded faults. Each request type has Roblox's default limit per server, or the one `SetRateLimitForRequestType` sets, and requests past it queue and drop as Roblox's do, with a setting to turn the defaults off. MessagingService and MemoryStoreService work within the worker; fixtures stand in for other servers' messages and subscribers, a delivery delay can be set, and memory store updates retry when another request changes their key. Versions, key info, UserIds and metadata, key and data store listing, all-scopes stores, and ordered `BatchGetAsync`. Standard GetAsync caches keys for 4 seconds per store object, and `UseCache` false skips the cache; ordered stores do not cache. Versions expire 30 days after they are replaced, and memory stores take Roblox's structure, partition and key limits, with a fixture for other servers' users. Each key has Roblox's 25 MB a minute of reads and 4 MB of writes, counted on this server, and values have the 4 MB limit. |
 | Players and characters | Partial | Joins, leaves, respawns that refill the Backpack and reset the PlayerGui, teams, tools held in the right hand and a generated R15 rig of Studio's default body, reshaped by the description's scales as Roblox's Rthro scaling specification gives and standing on the HipHeight Studio presets for it, whose Humanoid starts with StarterPlayer's character settings. Standing characters hold their root half its height plus HipHeight above the floor. Humanoids walk, jump, fall, climb steps, TrussParts and ladders, swim in terrain water, walk up and stand on slopes up to their MaxSlopeAngle and slide down steeper ones, sit on seats they touch and ride them, drive a VehicleSeat's Throttle and Steer from the occupant's controls, and states can be disabled. Animation tracks keep their playback state and, with a fixture, fire keyframe, marker, loop and stop events on the virtual clock and pose joints and bones by priority and weight, through Humanoids or AnimationControllers, moving the limbs, held tools and accessories. Animation curves sample as Studio does. HumanoidDescription emotes, accessory lists and AccessoryDescriptions with their applied accessories, `ApplyDescriptionAsync` coloring the rig and caching the description, and user avatars and outfits from fixtures, which characters spawn with. Avatar rules are validated. Accessories attach to matching character attachments, limbs report their body part and fire `Humanoid.Touched`, and `Player:Move` walks the character. Ragdoll, FallingDown and GettingUp hold the humanoid and time out as Roblox documents, and `ApplyJointVelocities` passes velocities through loose motors. Descriptions load accessories, clothing, faces and body scales from asset fixtures onto the rig's attachments. Avatar body, collision, accessory and clothing rules apply as Roblox documents, body part overrides included, except the layered clothing limit. Rigs have Roblox's joints: Motor6Ds, or under the avatar joint upgrade AnimationConstraints, ball sockets and no-collision pairs. Dead characters break apart, or ragdoll without BreakJointsOnDeath, and Physics-state characters fall as bodies. Body part and animation assets load from fixtures. Animation rules set AllowCustomAnimations and override the clips of the character's Animate script. Non-kinematic AnimationConstraints drive bodies, such as the limbs of a Physics-state character. IKControls pose their chains toward their targets after the animations, with smoothing, weights and poles; Roblox does not document its solver, so the bends of longer chains can differ. A living character's limbs that no rigid joint holds hang from it on their constraints as bodies, or are driven by non-kinematic AnimationConstraints, while it walks, and constraints from a character's parts drag bodies. Characters spawn on a random enabled SpawnLocation open to their team, or their RespawnLocation, and spawns with AllowTeamChangeOnTouch change the team of players who touch them. A spawn gives the character a ForceField for its Duration, and TakeDamage spares protected humanoids. In Play, characters get Roblox's default Animate and Health scripts: Animate plays the default animations by state on the owning client, and Health regenerates. Owning clients move their characters through Move, MoveTo, Jump and ChangeState. A LocalScript's writes to its own character's movement properties move it. A Humanoid with EvaluateStateMachine false leaves its character to physics and its ControllerManager. R6 and R15 characters follow the game's avatar type. |
-| Physics and spatial queries | Partial | Raycast, Spherecast, Blockcast, Shapecast, GetPartsInPart and touching checks on a spatial index, in the Workspace and in WorldModels, the older ray and Region3 queries, plus collision groups by name and by ID, touch events, character movement, rigid-body dynamics for loose assemblies on Rapier (falling, collisions, rest, velocities and impulses), characters and loose bodies pushing each other by their masses, characters pushing each other by their masses through the character controller, characters weighing on the bodies they stand on, hinge, prismatic, cylindrical, universal, plane, ball socket, rope, rod, spring and torsion spring constraints with motors, servos and limits, NoCollisionConstraint pairs, non-kinematic AnimationConstraints driving bodies toward their Transform by their strengths, damping and force limits, the VectorForce, Torque, LineForce, LinearVelocity, AngularVelocity, AlignPosition and AlignOrientation movers, the older body movers and RocketPropulsion with the forces Studio showed, all of them but LineForce on characters too, impulses on characters, joint and constraint listings, surface joints with `JoinToOutsiders` and `MakeJoints`, closest surface points, Resize and collision summaries, controller sensors for floors, ladders and water, sensors for air density, wind and fluid forces, those forces on moving bodies and characters, and ControllerManagers moving their RootPart with ground, air, climb and swim controllers. Assemblies follow enabled rigid joints, and their root part follows Roblox's precedence; Roblox does not document the size multipliers for seats, HumanoidRootParts and Torsos, so here those kinds always outrank size. Explosions hit parts, break joints, kill characters without a ForceField and carve craters in terrain cells and Fill primitives. Solid modeling, through GeometryService and BasePart, leaves exact solids that queries, characters and bodies meet, and `SubstituteGeometry` swaps in another operation's. A part's mass follows its shape and density. Explosions push the parts they hit by Studio's measured impulse. Bodies spin at most about 188 radians a second, a limit of the dynamics engine. `FragmentAsync` breaks parts into MeshParts that collide as their shape. Unions and MeshParts saved in the place collide as the hulls Studio saved with them, and solid modeling works on the operations saved in a union. Missing: the geometry of MeshParts without saved physics data, or saved in a format other than version 8, which are boxes. |
+| Physics and spatial queries | Partial | Terrain water lifts and slows loose parts. Raycast, Spherecast, Blockcast, Shapecast, GetPartsInPart and touching checks on a spatial index, in the Workspace and in WorldModels, the older ray and Region3 queries, plus collision groups by name and by ID, touch events, character movement, rigid-body dynamics for loose assemblies on Rapier (falling, collisions, rest, velocities and impulses), characters and loose bodies pushing each other by their masses, characters pushing each other by their masses through the character controller, characters weighing on the bodies they stand on, hinge, prismatic, cylindrical, universal, plane, ball socket, rope, rod, spring and torsion spring constraints with motors, servos and limits, NoCollisionConstraint pairs, non-kinematic AnimationConstraints driving bodies toward their Transform by their strengths, damping and force limits, the VectorForce, Torque, LineForce, LinearVelocity, AngularVelocity, AlignPosition and AlignOrientation movers, the older body movers and RocketPropulsion with the forces Studio showed, all of them but LineForce on characters too, impulses on characters, joint and constraint listings, surface joints with `JoinToOutsiders` and `MakeJoints`, closest surface points, Resize and collision summaries, controller sensors for floors, ladders and water, sensors for air density, wind and fluid forces, those forces on moving bodies and characters, and ControllerManagers moving their RootPart with ground, air, climb and swim controllers. Assemblies follow enabled rigid joints, and their root part follows Roblox's precedence; Roblox does not document the size multipliers for seats, HumanoidRootParts and Torsos, so here those kinds always outrank size. Explosions hit parts, break joints, kill characters without a ForceField and carve craters in terrain cells and Fill primitives. Solid modeling, through GeometryService and BasePart, leaves exact solids that queries, characters and bodies meet, and `SubstituteGeometry` swaps in another operation's. A part's mass follows its shape and density. Explosions push the parts they hit by Studio's measured impulse. Bodies spin at most about 188 radians a second, a limit of the dynamics engine. `FragmentAsync` breaks parts into MeshParts that collide as their shape. Unions and MeshParts saved in the place collide as the hulls Studio saved with them, and solid modeling works on the operations saved in a union. Missing: the geometry of MeshParts without saved physics data, or saved in a format other than version 8, which are boxes. |
 | Terrain | Partial | Fill operations, FillRegion, ReplaceMaterial, cell conversions, 4-stud ReadVoxels, WriteVoxels and their channel forms, material slots, cell counts and region copies, on terrain saved in the place and edits made during the session. Cells hold water alongside a partial solid, as shorelines do. Fill primitives stay exact shapes until an edit crosses them, which turns the part it reaches into cells, and ReadVoxels, the voxel channels, the cell helpers, cell counts and region copies read them as the cells Roblox stores for them. Fills overwrite the terrain inside them cell by cell as Studio's do, water never replaces a solid, and older Fill primitives make way, world-aligned blocks exactly in the cells a world-aligned fill fills whole. WriteVoxels, FillRegion, WriteVoxelChannels and PasteRegion overwrite the Fill primitives they reach. Places that use Expanded Terrain load without terrain, with a warning, since its voxel format is not known. |
 | Navigation | Partial | PathfindingService with bounded A*, `FindPathAsync`, stacked floors and jumps. Paths report blocking and unblocking obstacles, checked four times a second. Costs by material and modifier label, PassThrough modifiers and PathfindingLinks with Custom waypoints. `AgentCanClimb` climbs TrussParts, upward only, with Climb waypoints. Paths are Path instances, with a read-only Status. |
 | Input and UI | Partial | Synthetic keys, mouse buttons and gamepads (`headless.key`, `headless.gamepad`) and the UserInputService queries over them, ContextActionService priorities, action info, InputActions with their bindings, contexts, priorities and sinking, touch buttons on TouchEnabled clients and BindActivate tool activation, ProximityPrompt holds, triggers, and prompts and indicators shown by distance (`headless.prompt`, `InputHoldBegin`), ClickDetector clicks, right clicks and hovers from the mouse and touch by MaxActivationDistance and the deepest detector, HandleAdornment, Handles and ArcHandles hovers, presses and drags from the mouse and touch over their shapes, DragDetector drags from the mouse and touch with every drag style, limits, constraint functions, permissions and response style, UIDragDetector drags and older Draggable ones of GUI objects in the estimated layout, and estimated GUI layout and text size, including list, grid, page and table layouts, scrolling canvases that the mouse wheel scrolls, and `GetTextBoundsAsync`, below a top bar and within device safe areas from a fixture. Font family details come from a fixture. TextBox focus from `CaptureFocus` and `ReleaseFocus`. Mouse buttons, movement and the wheel reach GUI buttons and objects under the mouse (`headless.moveMouse`, `headless.wheel`), and `GetGuiObjectsAtPosition` hit-tests the layout. `Player:GetMouse()` reads the camera's ray through the mouse for Hit, Target, Origin, UnitRay and TargetSurface, and fires its button, wheel, Move and Idle events. Touch taps and gestures on TouchEnabled clients (`headless.tap`, `headless.gesture`), trackpad pointer actions (`headless.trackpad`) and device sensors (`headless.motion`). Gamepad GUI navigation and selection groups. Haptic motors on client gamepads, with support from a fixture, and HapticEffects with custom waveforms. VirtualInput on a client, and VR head and hand readings from a fixture with recentering, device camera views of the character from a fixture on touch clients, VR settings from a fixture, touchpad modes and navigation requests. BillboardGuis measure their CurrentDistance from the camera by DistanceStep, particle emitters keep their live particles, beams their texture cycle and trails their segments. StyleSheets, StyleRules, tokens and derived sheets style linked GUI for `GetStyled`, its change signals and the estimated layout, transitions animate styled values on the virtual clock, and StyleQuery conditions turn `@` selectors on and off. In Play the default keyboard and gamepad controls walk and jump the local character, click-to-move walks it to a right-clicked or tapped point along a path, the touch controls' dynamic and classic thumbsticks and jump button walk and jump it on touch clients, and PreferredInput follows the last device used and the devices a client has, Touch on a touch-only client. The on-screen keyboard shows while a TextBox is focused on a touch-only client, and screen orientation follows the viewport. Each client's camera starts Custom, follows the local character's Humanoid, and in Play the default camera keeps it behind the subject at the zoom distance, with render step bindings in priority order. The default camera turns and zooms with the mouse, the arrow and I and O keys, the right thumbstick (`headless.thumbstick`) and touches, zooms in front of parts or fades them by DevCameraOcclusionMode, locks the mouse over the shoulder with Shift, and follows each CameraType and camera movement mode as Roblox's camera scripts do. In the CameraToggle mode a right-click toggles between free rotation and rotation locked to the mouse, and VehicleSeat subjects get Roblox's vehicle camera. `TweenPosition`, `TweenSize` and `TweenSizeAndPosition` move GUI objects as Studio's do. The estimated layout applies UIPadding, UIScale, the size, aspect ratio and text size constraints, AutomaticSize, list flex and table layouts. Nothing is rendered. |
@@ -361,7 +361,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 279. [ ] **Audio stream buffers.** AudioStreamReader `Read` and `Peek` and AudioStreamWriter `Write` and `Space`. Studio raised "AudioStreamReader is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 268).
 280. [x] **Value serialization.** (#63) SerializationService `SerializeValue` and `DeserializeValue`, in the bytes Studio writes (split from item 267).
 281. [ ] **Animation players.** AnimationPlayer playback and parameters. Studio raised "AnimationPlayer:GetParameter is not available yet!" on 2026-12-22 and the AnimatedImage content they play is not enabled, so they wait for Roblox to turn them on (split from item 269).
-282. [ ] **Input action labels.** InputActionLabel's `ResolvedText` and `ResolvedImageContent`. In a Studio playtest on 2026-12-22 a label on screen resolved nothing for keys, modifiers, names or images, so they wait for Roblox to turn them on (split from item 272).
+282. [x] **Input action labels.** InputActionLabel's `ResolvedText` and `ResolvedImageContent` are empty, as in a Studio playtest on 2026-12-22, where a label on screen resolved nothing for keys, modifiers, names or images.
 283. [ ] **Machine learning sessions.** MLService `CreateSessionAsync` and MLSession. Studio raised "MLService is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (split from item 273).
 284. [x] **Fluid forces on bodies.** (#65) With `Workspace.FluidForces` Experimental, moving assemblies feel the drag FluidForceSensor measures, and the wind (found in item 270).
 285. [x] **Ad and mesh part settings.** (#65) AdGui `AdShape`, `EnableVideoAds`, `FallbackImage` and `FallbackImageContent`, and CollisionPrecision, which Studio reads as 0 whatever is written. Reading any of them raised an error.
@@ -410,7 +410,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 326. [x] **Axis and angle.** (#69) `CFrame:ToAxisAngle` gives an angle of at most a half turn, about the axis Studio gives. It gave up to a full turn about the opposite one.
 327. [x] **Operator errors.** (#69) Datatype operators refuse operands in Studio's words, with the script and line. A number divided by a Vector2, and floor division of a number by a vector, work.
 328. [x] **Closest BrickColors.** (#69) Colors match the BrickColor Studio picks. Fractions of a color step were dropped.
-329. [ ] **Empty tags.** `AddTag("")` adds an empty tag in Studio, and is ignored here.
+329. [x] **Empty tags.** Nothing to do: a game script's `AddTag("")` adds nothing in Studio either. The empty tag was seen from Studio's command bar.
 330. [ ] **Vector3 method errors.** `Vector3.one:Dot(1)` names the script and line in Studio.
 331. [ ] **Avatar item validation.** AvatarCreationService `ValidateUGCAccessoryAsync`, `ValidateUGCBodyPartAsync` and `ValidateUGCFullBodyAsync`. The first answered in Studio on 2026-12-22, with a list of what is wrong with an accessory (split from item 309).
 332. [x] **Luau library gaps.** (#71) `utf8.graphemes`, `utf8.nfcnormalize` and `utf8.nfdnormalize`, the `debug` profiling and memory category functions, `coroutine.finally` and the `buffer` vector reads and writes. Clients also get the same globals as the server; they had the plain versions of 24, such as `typeof` and `CFrame`.
@@ -422,8 +422,11 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 338. [x] **Terrain voxel operations.** (#71) Terrain `ReadVoxelsAsync_beta` and its write, modify, iterate and clear forms refuse with Studio's error, since Roblox has not turned them on.
 339. [x] **Other services.** (#71) NotificationService, FeatureMatchingService, PointsService, JointsService, Selection, OpenCloudService and VoiceChatInternal answer or refuse as Studio does, and SceneAnalysisService counts instances and triangles. The rest is item 342.
 340. [x] **Studio setting objects.** (#71) `settings()` raises the error Studio gives game scripts. It returned an object no game script can get. The packaging and patch classes cannot be created, as in Studio.
-341. [ ] **Remaining members of common classes.** Animator root motion, FluidForceSensor buoyancy, PhysicsActivitySensor `Active`, VideoFrame `SubtitlesChanged`, InstanceHandle `Wait`, PackageLink in saved places, and NetworkReplicator `GetPlayer` (split from item 334).
-342. [ ] **Remaining service members.** The rest of SceneAnalysisService, MicroProfilerService and StudioTestService, AuthService `PromptAccountLinkAsync`, and the missing methods of AssetService, MarketplaceService and SocialService (split from item 339).
+341. [x] **Remaining members of common classes.** FluidForceSensor buoyancy, Animator root motion and PhysicsActivitySensor `Active` as Studio reads them, VideoFrame `SubtitlesChanged`, InstanceHandle `Wait`, PackageLink in saved places, and NetworkReplicator `GetPlayer`.
+342. [ ] **Remaining service members.** The rest of SceneAnalysisService and MicroProfilerService, StudioTestService `EndTest`, AuthService `PromptAccountLinkAsync`, AssetService `CreateTextureAsync` and SocialService `PromptRateExperienceAsync` (split from item 339).
+343. [x] **Floating and sinking.** Terrain water lifts loose parts and slows them, fitted to 60 cases in Studio playtests: boxes, balls, cylinders, trusses, welded parts and pushed hulls. They fell through it.
+344. [x] **Places saved by current Studios.** Studio keeps attributes of its own, such as one on Lighting, that stopped every client from starting.
+345. [ ] **Rising wedges.** A loose wedge under water turns over as it rises in Studio, and rises level here (found in item 343).
 
 ## Keeping it current
 
@@ -440,20 +443,20 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**97% of the methods, events and callbacks** that Roblox gives game scripts are available (1568 of 1602), across all 473 classes that have any. The baseline is every one of the 4079 members in the API dump of Studio 0.751.0.7511598, fetched 2026-12-22. Listed below instead of counted: the 40 [classes closed to game scripts](#classes-closed-to-game-scripts), and the 16 [classes Roblox refuses to hand out](#classes-roblox-refuses-to-hand-out), with 45 members, which the simulator refuses with the same errors.
+**98% of the methods, events and callbacks** that Roblox gives game scripts are available (1578 of 1602), across all 473 classes that have any. The baseline is every one of the 4079 members in the API dump of Studio 0.751.0.7511598, fetched 2026-12-22. Listed below instead of counted: the 40 [classes closed to game scripts](#classes-closed-to-game-scripts), and the 16 [classes Roblox refuses to hand out](#classes-roblox-refuses-to-hand-out), with 45 members, which the simulator refuses with the same errors.
 
-**99% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (207 of 208), across all 48 datatypes. Datatype properties are counted separately.
+**100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (208 of 208), across all 48 datatypes. Datatype properties are counted separately.
 
 **91% of the deprecated members** of those classes, which older games still use, are available (394 of 430). They are left out of the figures above and below.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 1228/1253 (98%) |
-| Events | 330/339 (97%) |
+| Methods | 1236/1253 (98%) |
+| Events | 332/339 (97%) |
 | Callbacks | 10/10 (100%) |
-| Properties (readable) | 2459/2477 (99%) |
+| Properties (readable) | 2472/2477 (99%) |
 | Datatype constructors and functions | 95/95 (100%) |
-| Datatype methods | 101/102 (99%) |
+| Datatype methods | 102/102 (100%) |
 | Datatype properties | 192/192 (100%) |
 | Roblox globals | 11/11 (100%) |
 | Luau globals and library members | 198/198 (100%) |
@@ -464,15 +467,15 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Area | Methods | Events and callbacks | Properties (readable) |
 | --- | --- | --- | --- |
 | Scripts and instances | 136/136 (100%) | 51/51 (100%) | 78/78 (100%) |
-| Players and characters | 198/198 (100%) | 57/59 (96%) | 667/669 (99%) |
-| World and physics | 136/137 (99%) | 26/29 (89%) | 637/640 (99%) |
+| Players and characters | 198/198 (100%) | 57/59 (96%) | 669/669 (100%) |
+| World and physics | 136/137 (99%) | 26/29 (89%) | 640/640 (100%) |
 | Navigation | 5/5 (100%) | 2/2 (100%) | 7/7 (100%) |
-| Networking | 12/13 (92%) | 8/8 (100%) | – |
+| Networking | 13/13 (100%) | 8/8 (100%) | – |
 | Data | 57/57 (100%) | 4/4 (100%) | 17/17 (100%) |
 | Tweens and sound | 180/180 (100%) | 44/44 (100%) | 243/243 (100%) |
-| Input and UI | 190/194 (97%) | 112/114 (98%) | 683/687 (99%) |
-| Platform services | 278/285 (97%) | 32/32 (100%) | 47/49 (95%) |
-| Studio and testing | 36/48 (75%) | 4/6 (66%) | 80/87 (91%) |
+| Input and UI | 190/194 (97%) | 113/114 (99%) | 685/687 (99%) |
+| Platform services | 281/285 (98%) | 32/32 (100%) | 47/49 (95%) |
+| Studio and testing | 40/48 (83%) | 5/6 (83%) | 86/87 (98%) |
 
 ### By class
 
@@ -519,7 +522,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | StarterPlayer | Players and characters | – | – | 24/24 (100%) |
 | Humanoid | Players and characters | 24/24 (100%) | 18/18 (100%) | 33/33 (100%) |
 | HumanoidDescription | Players and characters | 8/8 (100%) | 2/2 (100%) | 40/40 (100%) |
-| Animator | Players and characters | 5/5 (100%) | 1/1 (100%) | 2/4 (50%) |
+| Animator | Players and characters | 5/5 (100%) | 1/1 (100%) | 4/4 (100%) |
 | Animation | Players and characters | – | – | 2/2 (100%) |
 | AnimationTrack | Players and characters | 12/12 (100%) | 4/4 (100%) | 9/9 (100%) |
 | BackpackItem | Players and characters | – | – | 2/2 (100%) |
@@ -757,7 +760,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | TextFilterResult | Input and UI | 2/2 (100%) | – | – |
 | ViewportFrame | Input and UI | – | – | 6/6 (100%) |
 | CanvasGroup | Input and UI | – | – | 2/2 (100%) |
-| VideoFrame | Input and UI | 2/2 (100%) | 5/6 (83%) | 12/12 (100%) |
+| VideoFrame | Input and UI | 2/2 (100%) | 6/6 (100%) | 12/12 (100%) |
 | UICorner | Input and UI | – | – | 5/5 (100%) |
 | UIGradient | Input and UI | – | – | 8/8 (100%) |
 | UIStroke | Input and UI | – | – | 10/10 (100%) |
@@ -780,7 +783,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | TextChatMessage | Input and UI | – | – | 11/11 (100%) |
 | TextChatMessageProperties | Input and UI | – | – | 3/3 (100%) |
 | BubbleChatMessageProperties | Input and UI | – | – | 6/6 (100%) |
-| MarketplaceService | Platform services | 25/27 (92%) | 9/9 (100%) | – |
+| MarketplaceService | Platform services | 27/27 (100%) | 9/9 (100%) | – |
 | TeleportService | Platform services | 9/9 (100%) | 2/2 (100%) | – |
 | BadgeService | Platform services | 4/4 (100%) | – | – |
 | PolicyService | Platform services | 2/2 (100%) | – | – |
@@ -788,7 +791,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | SocialService | Platform services | 12/13 (92%) | 2/2 (100%) | – |
 | AnalyticsService | Platform services | 10/10 (100%) | – | – |
 | InsertService | Platform services | 6/6 (100%) | – | – |
-| AssetService | Platform services | 23/25 (92%) | – | – |
+| AssetService | Platform services | 24/25 (96%) | – | – |
 | EditableImage | Platform services | 10/10 (100%) | – | 1/1 (100%) |
 | EditableMesh | Platform services | 93/93 (100%) | – | 1/1 (100%) |
 | TextChatService | Platform services | 5/5 (100%) | 6/6 (100%) | 4/4 (100%) |
@@ -817,7 +820,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Glue | World and physics | – | – | 4/4 (100%) |
 | VelocityMotor | World and physics | – | – | 4/4 (100%) |
 | AtmosphereSensor | World and physics | – | – | 2/2 (100%) |
-| FluidForceSensor | World and physics | 1/1 (100%) | – | 3/5 (60%) |
+| FluidForceSensor | World and physics | 1/1 (100%) | – | 5/5 (100%) |
 | TerrainDetail | World and physics | – | – | 5/5 (100%) |
 | SkateboardPlatform | World and physics | 0/1 (0%) | 0/3 (0%) | 5/5 (100%) |
 | SensorBase | World and physics | – | 1/1 (100%) | 1/1 (100%) |
@@ -869,7 +872,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | VideoDisplay | Tweens and sound | 3/3 (100%) | 1/1 (100%) | 7/7 (100%) |
 | VideoService | Tweens and sound | 1/1 (100%) | – | – |
 | HapticEffect | Input and UI | 4/4 (100%) | 1/1 (100%) | 4/4 (100%) |
-| InputActionLabel | Input and UI | – | – | 10/12 (83%) |
+| InputActionLabel | Input and UI | – | – | 12/12 (100%) |
 | SkateboardController | Input and UI | – | 0/1 (0%) | 0/2 (0%) |
 | UIBlur | Input and UI | – | – | 4/4 (100%) |
 | UIShadow | Input and UI | – | – | 10/10 (100%) |
@@ -908,7 +911,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | PlayerRole | Players and characters | – | – | 3/3 (100%) |
 | AvatarEffectDescription | Players and characters | – | – | 2/2 (100%) |
 | StateMachineTransitionDefinition | Players and characters | – | – | 4/4 (100%) |
-| PhysicsActivitySensor | World and physics | – | – | 2/3 (66%) |
+| PhysicsActivitySensor | World and physics | – | – | 3/3 (100%) |
 | JointsService | World and physics | 5/5 (100%) | – | – |
 | AudioWindSynthesizer | Tweens and sound | 3/3 (100%) | 1/1 (100%) | 5/5 (100%) |
 | AdPlacement | Platform services | – | – | 7/7 (100%) |
@@ -929,20 +932,20 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | QueueService | Data | 1/1 (100%) | – | – |
 | ScriptService | Scripts and instances | 1/1 (100%) | – | – |
 | UniqueIdLookupService | Scripts and instances | 1/1 (100%) | – | – |
-| TestService | Studio and testing | 13/15 (86%) | 3/3 (100%) | 13/13 (100%) |
-| StudioTestService | Studio and testing | 2/5 (40%) | – | – |
+| TestService | Studio and testing | 14/15 (93%) | 3/3 (100%) | 13/13 (100%) |
+| StudioTestService | Studio and testing | 4/5 (80%) | – | – |
 | SceneAnalysisService | Studio and testing | 4/7 (57%) | – | – |
 | MicroProfilerService | Studio and testing | 0/3 (0%) | 0/1 (0%) | – |
 | Selection | Studio and testing | – | 1/1 (100%) | 1/1 (100%) |
 | IncrementalPatchBuilder | Studio and testing | – | – | 6/6 (100%) |
 | FunctionalTest | Studio and testing | 5/5 (100%) | – | 1/1 (100%) |
-| RenderingTest | Studio and testing | 0/1 (0%) | 0/1 (0%) | 13/15 (86%) |
+| RenderingTest | Studio and testing | 1/1 (100%) | 1/1 (100%) | 15/15 (100%) |
 | ReflectionMetadataClass | Studio and testing | – | – | 4/4 (100%) |
 | ReflectionMetadataItem | Studio and testing | – | – | 16/16 (100%) |
 | Capture | Platform services | – | – | 5/5 (100%) |
 | InputObject | Input and UI | 1/1 (100%) | – | 5/5 (100%) |
-| NetworkReplicator | Networking | 0/1 (0%) | – | – |
-| PackageLink | Studio and testing | – | – | 0/5 (0%) |
+| NetworkReplicator | Networking | 1/1 (100%) | – | – |
+| PackageLink | Studio and testing | – | – | 4/5 (80%) |
 | TeleportAsyncResult | Platform services | – | – | 2/2 (100%) |
 | TestCase | Studio and testing | 3/3 (100%) | – | 4/4 (100%) |
 | TestExecutionContext | Studio and testing | 1/1 (100%) | – | – |
@@ -1008,7 +1011,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | Vector3 | World and physics | 7/7 (100%) | 13/13 (100%) | 10/10 (100%) |
 | Vector3int16 | World and physics | 1/1 (100%) | – | 6/6 (100%) |
 | AdReward | Platform services | – | – | – |
-| InstanceHandle | Scripts and instances | 1/1 (100%) | 1/2 (50%) | – |
+| InstanceHandle | Scripts and instances | 1/1 (100%) | 2/2 (100%) | – |
 | User | Players and characters | 2/2 (100%) | 1/1 (100%) | 3/3 (100%) |
 
 </details>
@@ -1017,21 +1020,17 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 <details><summary>By class</summary>
 
-- **VideoFrame:** SubtitlesChanged
-- **MarketplaceService:** CanUsersTransferRobuxAsync, GetPassOwnershipAsync
 - **SocialService:** PromptRateExperienceAsync
-- **AssetService:** CreateTextureAsync, GetLatestVersionUriAsync
+- **AssetService:** CreateTextureAsync
 - **SkateboardPlatform:** ApplySpecificImpulse, Equipped, MoveStateChanged, Unequipped
 - **HopperBin:** Deselected, Selected
 - **SkateboardController:** AxisChanged
 - **Dragger:** AxisRotate, MouseDown, MouseMove, MouseUp
 - **AuthService:** PromptAccountLinkAsync
-- **TestService:** ScopeTime, isFeatureEnabled
-- **StudioTestService:** AddPlayers, EndTest, LeaveTest
+- **TestService:** ScopeTime
+- **StudioTestService:** EndTest
 - **SceneAnalysisService:** GetCollisionGeometryMemoryAsync, GetScriptMemoryAsync, GetUnparentedInstancesAsync
 - **MicroProfilerService:** DataChanged, GetDataInRange, GetDataSize, ProcessCommand
-- **RenderingTest:** RenderdocTriggerCapture, TestFramesCountdownAboutToStart
-- **NetworkReplicator:** GetPlayer
 - **VideoSampler:** GetSamplesAtTimesAsync
 
 </details>
@@ -1040,13 +1039,8 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 <details><summary>By class</summary>
 
-- **Animator:** RootMotion, RootMotionWeight
-- **FluidForceSensor:** BuoyancyForce, BuoyancyTorque
-- **InputActionLabel:** ResolvedImageContent, ResolvedText
 - **SkateboardController:** Steer, Throttle
-- **PhysicsActivitySensor:** Active
-- **RenderingTest:** Orientation, Position
-- **PackageLink:** DefaultName, PackageContent, PackageId, SerializedDefaultAttributes, VersionNumber
+- **PackageLink:** SerializedDefaultAttributes
 - **VideoSampler:** TimeLength, VideoContent
 
 </details>
@@ -1062,7 +1056,6 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 <details><summary>By datatype</summary>
 
-- **InstanceHandle:** Wait
 
 </details>
 

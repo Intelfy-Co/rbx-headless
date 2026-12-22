@@ -198,12 +198,14 @@ return function(host, world, insert, remove)
 	end
 	-- WriteVoxels and FillRegion set a whole cell to one material, water included.
 	host.method("Terrain", "WriteVoxels", function(t, region, res, mats, fills)
+		host.stirWater()
 		toCells(t, region, res, true)
 		write(t, region, res, function(i, j, k)
 			return split(mats[i][j][k], fills[i][j][k])
 		end)
 	end)
 	host.method("Terrain", "FillRegion", function(t, region, res, mat)
+		host.stirWater()
 		assert(ids[mat], "Invalid terrain material")
 		local fill = if mat == air then 0 else 1
 		toCells(t, region, res, true)
@@ -215,6 +217,7 @@ return function(host, world, insert, remove)
 	-- where no other solid shares the cell; replacing a solid with Water adds its
 	-- occupancy to the cell's water.
 	host.method("Terrain", "ReplaceMaterial", function(t, region, res, from, to)
+		host.stirWater()
 		assert(ids[from] and ids[to], "Invalid terrain material")
 		regionGrid(region, res)
 		local half = region.Size / 2
@@ -498,6 +501,7 @@ return function(host, world, insert, remove)
 		return out
 	end)
 	host.method("Terrain", "WriteVoxelChannels", function(t, region, res, channels)
+		host.stirWater()
 		if type(channels) ~= "table" then
 			error(`Unable to cast {typeof(channels)} to Dictionary`, 2)
 		end

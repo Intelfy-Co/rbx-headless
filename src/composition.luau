@@ -1,6 +1,6 @@
 -- SceneAnalysisService's counts of a DataModel's instances by class, in the groups
 -- Studio 0.751 sorts every creatable class into (probed on 2026-12-22). Services
--- are not counted. Nothing is drawn, so no triangles are, which is also what a
+-- and network replicators are not counted. Nothing is drawn, so no triangles are, which is also what a
 -- Studio server answers.
 return function(host)
 	local GROUPS = {
@@ -31,7 +31,7 @@ return function(host)
 		for _, o in (service:FindFirstAncestorOfClass("DataModel") or game):GetDescendants() do
 			local class = o.ClassName
 			local _, isService = host.classInfo(class)
-			if not isService then
+			if not isService and not o:IsA("NetworkReplicator") then
 				local i = groupOf[class] or #GROUPS + 1
 				counts[i] = counts[i] or {}
 				counts[i][class] = (counts[i][class] or 0) + 1

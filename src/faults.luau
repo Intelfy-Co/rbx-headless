@@ -11,6 +11,7 @@ return function(host, env, phases)
 	---- Translating what the libraries raise
 	local TYPES = { integer = "number", String = "string", bool = "bool", CFrame = "CoordinateFrame" }
 	local ENGINE = {
+		"^The current thread cannot ",
 		"^Unable to cast ",
 		"^Unable to assign property ",
 		"^Argument %d+ missing or nil",

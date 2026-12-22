@@ -314,6 +314,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				if type(value) == "string" and not utf8.len(value) then
 					-- Lune sets UTF-8 strings only. Reached for a service's own attribute.
 					host.limit("binaryAttribute")
+				elseif string.sub(key, 1, 3) == "RBX" then
+					-- Studio's own, which scripts cannot set and the model may refuse.
+					pcall(host.rawGet(replica, "SetAttribute"), replica, key, value)
 				else
 					replica:SetAttribute(key, host.clientHandle(value, c.copyOf))
 				end
@@ -521,6 +524,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		sync(c)
 		host.streamClient(c)
 		world:GetService("Players").LocalPlayer = c.forward[p]
+		host.clientConnected(world, c.forward[p])
 		local rng = shared.Random.new(host.seed + p.UserId)
 		local clientMath = table.clone(math)
 		function clientMath.randomseed(seed)

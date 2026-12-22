@@ -5049,3 +5049,65 @@ fn fluid_forces_reach_characters_and_let_bodies_rest() {
     "#,
     );
 }
+
+// Studio's figures, from playtests on 2026-12-22.
+#[test]
+fn water_lifts_and_slows_loose_parts() {
+    test(
+        r#"
+        local V = Vector3.new
+        workspace.Terrain:FillBlock(CFrame.new(0, -128, 0), V(512, 256, 512), Enum.Material.Water)
+        local function part(size, density, at, set)
+            local p = Instance.new("Part")
+            p.Size, p.Position = size, at
+            p.CustomPhysicalProperties = PhysicalProperties.new(density, 0.3, 0.5)
+            for k, v in set or {} do (p :: any)[k] = v end
+            p.Parent = workspace
+            return p
+        end
+        local cube = V(4, 4, 4)
+        local rising = {
+            { part(cube, 0.5, V(-200, -150, 0)), 34.42 },
+            { part(cube, 0.7, V(-180, -150, 0)), 20.65 },
+            { part(cube, 0.9, V(-160, -150, 0)), 6.884 },
+            { part(V(12, 2, 4), 0.5, V(-140, -150, 0)), 17.21 },
+            { part(cube, 0.5, V(-120, -150, 0), { Shape = Enum.PartType.Ball }), 22.95 },
+            { part(cube, 0.5, V(-100, -150, 0), { Shape = Enum.PartType.Cylinder }), 27.03 },
+            -- Still speeding up toward 137.7.
+            { part(cube, 3, V(-80, -2, 0)), -117.1 },
+        }
+        local still = part(cube, 1, V(-60, -150, 0))
+        local ghost = part(cube, 0.5, V(-40, -20, 0), { CanCollide = false })
+        local floats = {}
+        for i, density in { 0.2, 0.5, 0.7, 0.9 } do
+            floats[density] = part(cube, density, V(i * 20, 0, 0), { EnableFluidForces = false })
+        end
+        local sliding = part(cube, 0.5, V(0, 0, 100))
+        sliding.AssemblyLinearVelocity = V(40, 0, 0)
+        -- A heavy keel under a light hull, which floats with the hull 6.785 below its middle.
+        local keel, hull = part(cube, 2, V(0, -50, -100)), part(V(4, 8, 4), 0.1, V(0, -44, -100))
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = keel, hull, keel
+        task.wait(1)
+        assert(math.abs(ghost.Position.Y + 118) < 4, "a part that collides with nothing sinks")
+        assert(sliding.AssemblyLinearVelocity.X < 4 and sliding.AssemblyAngularVelocity.Z < -5, "drag rolls a sliding block over")
+        task.wait(1)
+        for i, r in rising do
+            local v = r[1].AssemblyLinearVelocity.Y
+            assert(math.abs(v - r[2]) < math.abs(r[2]) * 0.02, `case {i}: {v}`)
+        end
+        assert(still.AssemblyLinearVelocity.Magnitude < 1e-3 and math.abs(still.Position.Y + 150) < 0.1)
+        task.wait(10)
+        for density, p in floats do
+            local under = 0.5 - p.Position.Y / 4
+            assert(math.abs(under - density) < 0.01 and p.AssemblyLinearVelocity.Magnitude < 0.05, `{density}: {under}`)
+        end
+        assert(math.abs(keel.Position.Y + 6.785) < 0.05, keel.Position.Y)
+        -- Draining the water drops what floated on it, asleep or not.
+        local crate = floats[0.5]
+        workspace.Terrain:Clear()
+        task.wait(1)
+        assert(crate.Position.Y < -50, "the crate falls once the water is gone")
+    "#,
+    );
+}

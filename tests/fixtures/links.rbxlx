@@ -1,0 +1,13 @@
+<roblox version="4">
+	<Item class="ServerStorage" referent="0">
+		<Properties><string name="Name">ServerStorage</string></Properties>
+		<Item class="PackageLink" referent="1">
+			<Properties>
+				<string name="Name">PackageLink</string>
+				<string name="DefaultName">Pack</string>
+				<Content name="PackageIdSerialize"><url>rbxassetid://123456</url></Content>
+				<int64 name="VersionIdSerialize">7</int64>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>

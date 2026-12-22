@@ -55,6 +55,7 @@ return function(host, env)
 		},
 		HttpRbxApiService = { RequestLimitedAsync = "RequestLimitedAsync is disabled" },
 		InputBinding = { Recalibrate = "InputBinding:Recalibrate() is not enabled" },
+		MarketplaceService = { CanUsersTransferRobuxAsync = "CanUsersTransferRobuxAsync is not enabled" },
 		MeshPart = { GetSurfaceSlotsAsync = "MeshPart:GetSurfaceSlotsAsync is not yet enabled" },
 		MLService = { CreateSessionAsync = "MLService is not enabled" },
 		ModerationService = { BindViolationProcessor = SAFETY, MockViolationCallbackAsync = SAFETY },
@@ -100,6 +101,7 @@ return function(host, env)
 	end
 	answers("ControlState", { "GetState", "GetChangedState" }, empty)
 	answers("ControlState", { "GetReplicationWeight" }, zero)
+	answers("RenderingTest", { "RenderdocTriggerCapture" })
 	answers("AnimationPlayer", { "Play", "Pause", "Stop" })
 	answers("JointsService", {
 		"ClearJoinAfterMoveJoints",
@@ -134,6 +136,9 @@ return function(host, env)
 			AnimationPlayer = { "Ended", "Stopped" },
 			NotificationService = { "Roblox17sConnectionChanged", "Roblox17sEventReceived" },
 			PointsService = { "PointsAwarded" },
+			-- Nothing is drawn, and no video has subtitles.
+			RenderingTest = { "TestFramesCountdownAboutToStart" },
+			VideoFrame = { "SubtitlesChanged" },
 			-- Only Studio changes what is selected.
 			Selection = { "SelectionChanged" },
 		}
@@ -180,8 +185,18 @@ return function(host, env)
 	end
 	derive("AirController", { LinearImpulse = kept("LinearImpulse", "Vector3", Vector3.zero) })
 	derive("PhysicsActivitySensor", {
+		-- It read true for parts at rest, anchored, falling and out of the world.
+		Active = fixed(true),
 		Position = kept("Position", "Vector3", Vector3.zero),
 		Size = kept("Size", "Vector3", Vector3.zero),
+	})
+	-- An animation that moved a rig's root left these alone.
+	derive("Animator", { RootMotion = fixed(CFrame.identity), RootMotionWeight = fixed(0) })
+	-- A label on screen resolved nothing for keys, modifiers, names or images.
+	derive("InputActionLabel", { ResolvedText = fixed(""), ResolvedImageContent = fixed(Content.none) })
+	derive("RenderingTest", {
+		Orientation = kept("Orientation", "Vector3", Vector3.zero),
+		Position = kept("Position", "Vector3", Vector3.zero),
 	})
 	derive("AssetDeliveryProxy", {
 		Interface = kept("Interface", "string", ""),

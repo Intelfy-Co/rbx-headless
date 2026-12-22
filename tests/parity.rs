@@ -553,7 +553,12 @@ fn parity_report_is_current() {
     fs::write(&test, probe_source(&classes, &datatypes, &baseline)).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
         .current_dir(dir.path())
-        .args(["--json", "--empty", "--players", "1"])
+        // A PackageLink only ever comes from a saved place.
+        .args(["--json", "--players", "1", "-p"])
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/links.rbxlx"
+        ))
         .arg(&test)
         .output()
         .unwrap();

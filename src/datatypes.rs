@@ -257,6 +257,20 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             }
         })?,
     )?;
+    // A number or text a place saved in a property scripts cannot read, or nil.
+    host.set(
+        "savedValue",
+        lua.create_function(|lua, (value, name): (AnyUserData, String)| {
+            match value.borrow::<Instance>()?.get_property(name) {
+                Some(Variant::Int32(n)) => n.into_lua(lua),
+                Some(Variant::Int64(n)) => (n as f64).into_lua(lua),
+                Some(Variant::String(text)) => text.into_lua(lua),
+                Some(Variant::ContentId(id)) => id.as_str().into_lua(lua),
+                Some(Variant::Content(content)) => content.as_uri().into_lua(lua),
+                _ => Ok(Value::Nil),
+            }
+        })?,
+    )?;
     // Whether a class exists and whether the reflection data tags it as a service.
     host.set(
         "classInfo",

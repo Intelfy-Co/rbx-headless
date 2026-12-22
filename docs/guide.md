@@ -205,6 +205,8 @@ See [server boot and spatial simulation](simulation.md) for `--boot`, `--plain`,
 - Mouse `KeyDown` and `KeyUp` and a HumanoidController's bound buttons follow `headless.key`.
 - Members Roblox has not turned on, such as QueueService queues, raise the error Studio raised on 2026-12-22, so a game's fallback code runs.
 - SceneAnalysisService `GetInstanceCompositionAsync` counts instances in Studio's groups. `GetTriangleCompositionAsync` is always zero, since nothing is drawn.
+- Terrain water holds up loose parts lighter than it (density 1) and slows what moves through it, as measured in Studio. Parts with `CanCollide` off sink through it. The surface is taken as level across each part.
+- `MarketplaceService:GetPassOwnershipAsync` reads `headless.ownedGamePasses`, and `AssetService:GetLatestVersionUriAsync` the length of the asset's `headless.assetVersions` list.
 - `Enum:GetEnums()` lists enums by name and `GetEnumItems()` an enum's items by value, as Studio lists them, in a new array each call.
 - ReflectionService's `GetClass`, `GetClasses`, `GetPropertiesOfClass`, `GetMethodsOfClass` and `GetEventsOfClass` answer with the data Studio gave on 2026-12-22 for all 969 classes, with its filters, errors and order. By default a script sees the 666 classes its own capabilities reach. The reference also documents a method's `CanYield`, which Studio does not return.
 - A HumanoidRigDescription's `GetJointFromName` takes a joint's name or the R15 body part it moves, in any letter case, and `GetJointNames`, `GetR15JointNames` and `GetR6JointNames` list the names. A DigitsRigDescription keeps the clamped controls `SetFingerControl` gives each finger. In Studio on 2026-12-22 they moved no joint and `SetFingerTip` changed nothing, so neither does here.

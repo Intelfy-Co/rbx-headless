@@ -303,6 +303,9 @@ function headless.join(id, name)
 		end
 	end
 	player.Parent = players
+	if host.connected then
+		host.connected(player)
+	end
 	if host.assignTeam then
 		host.assignTeam(player)
 	end
@@ -335,6 +338,7 @@ function headless.leave(player)
 	headless.playerEvent("PlayerRemoving", player)
 	host.leaveTeam(player)
 	headless.disconnect(player)
+	host.disconnected(player)
 	player.Parent = nil
 	headless.sync()
 end
@@ -562,6 +566,7 @@ logPrint, logWarn = host.printers(game, writePrint, writeWarn)
 host.handles(host, shared)
 host.unreleased(host, shared)
 host.composition(host)
+host.links(host, shared)
 host.testing(host, shared, phases)
 host.engineErrors(host, shared, phases)
 host.libraries(host, shared, phases)
