@@ -4220,6 +4220,45 @@ fn geometry_service_recommends_constraints_to_preserve() {
 }
 
 #[test]
+fn geometry_service_sweeps_parts() {
+    test(
+        r#"
+ local G,V=game:GetService("GeometryService"),Vector3.new
+ local function near(a,b,what,slack) assert((typeof(a)=="number" and math.abs(a-b) or (a-b).Magnitude)<(slack or 1e-3),`{what}: {a}, not {b}`) end
+ local function part(size,shape) local p=Instance.new("Part") p.Anchored=true p.Size=size p.Shape=shape or Enum.PartType.Block p.CustomPhysicalProperties=PhysicalProperties.new(1,0.3,0.5) return p end
+ local block=part(V(2,2,2)) block.Position=V(500,0,0) block.Color=Color3.new(1,0,0)
+ -- The path places the part in the world, wherever the part is.
+ local bar=G:SweepPartAsync(block,{CFrame.new(0,10,0),CFrame.new(8,10,0)})
+ assert(bar.ClassName=="MeshPart" and bar.Parent==nil and bar.Color==block.Color and bar.Anchored)
+ near(bar.Size,V(10,2,2),"bar") near(bar.ExtentsCFrame.Position,V(4,10,0),"bar place") near(bar.Mass,40,"bar mass")
+ -- A slanted step is a hull; corners join without counting twice.
+ near(G:SweepPartAsync(block,{CFrame.new(),CFrame.new(4,4,0)}).Mass,8+2*(4*2+4*2),"slant")
+ local bend=G:SweepPartAsync(block,{CFrame.new(0,10,0),CFrame.new(8,10,0),CFrame.new(8,10,8)},{CollisionFidelity=Enum.CollisionFidelity.PreciseConvexDecomposition})
+ near(bend.Mass,2*(10*2+8*2),"bend") near(bend.Size,V(10,2,10),"bend size")
+ bend.Parent=workspace
+ local function hit(x,z) return workspace:Raycast(V(x,20,z),V(0,-20,0))~=nil end
+ assert(hit(0,0) and hit(8,8) and hit(8,0) and not hit(2,6)) bend:Destroy()
+ -- One CFrame gives the part's hull there: a dumbbell's is a bar.
+ local ends=G:UnionAsync(part(V(2,2,2)),{(function() local p=part(V(2,2,2)) p.Position=V(6,0,0) return p end)()},{SplitApart=false})[1]
+ near(ends.Mass,16,"ends") near(G:SweepPartAsync(ends,{CFrame.new(0,5,0)}).Mass,32,"hull")
+ -- Roblox's own example, a ball along a spiral, and a cut made with a sweep.
+ local ball,path=part(V(1,1,1),Enum.PartType.Ball),{}
+ for i=1,50 do path[i]=CFrame.Angles(0,i*0.5,0)*CFrame.new(0,i*0.1,-1) end
+ local spring=G:SweepPartAsync(ball,path) near(spring.Size,V(3,5.9,3),"spring",0.05)
+ near(spring.Mass,19.3,"spring mass",0.7) spring.Parent=workspace
+ assert(workspace:Raycast(V(0,20,0),V(0,-40,0))==nil and workspace:Raycast(V(1,20,0),V(0,-40,0)))
+ local tube=G:SweepPartAsync(ball,{CFrame.new(),CFrame.new(10,0,0)}) near(tube.Mass,math.pi*0.25*10+math.pi/6,"tube",0.2)
+ local wall=part(V(10,10,1)) local blade=part(V(0.2,0.2,15))
+ local halves=G:SubtractAsync(wall,{G:SweepPartAsync(blade,{CFrame.new(-8,-1,0),CFrame.new(0,1,0),CFrame.new(8,-1,0)})})
+ assert(#halves==2,#halves) near(halves[1].Mass+halves[2].Mass,100-0.2*10-2*0.2*0.25*5,"halves",0.6)
+ local function fails(text,...) local ok,e=pcall(G.SweepPartAsync,G,...) assert(not ok and tostring(e):find(text,1,true),tostring(e)) end
+ fails("Argument 1 missing or nil") fails("Argument 2 missing or nil",block) fails("non-CFrame",block,{5}) fails("empty",block,{}) fails("expected 'BasePart' instance type",workspace,path)
+ fails("Key 'Foo' is not a valid option.",block,path,{Foo=1}) fails("SplitApart",block,path,{SplitApart=false}) fails("MeshParts",Instance.new("MeshPart"),path)
+ "#,
+    );
+}
+
+#[test]
 fn solid_operations_collide_as_their_shape() {
     run(
         &["--empty", "--clients", "1"],
