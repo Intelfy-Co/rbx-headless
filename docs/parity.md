@@ -362,16 +362,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 284. [x] **Fluid forces on bodies.** (#65) With `Workspace.FluidForces` Experimental, moving assemblies feel the drag FluidForceSensor measures, and the wind (found in item 270).
 285. [x] **Ad and mesh part settings.** (#65) AdGui `AdShape`, `EnableVideoAds`, `FallbackImage` and `FallbackImageContent`, and CollisionPrecision, which Studio reads as 0 whatever is written. Reading any of them raised an error.
 286. [x] **Projection settings checks.** (#65) EditableImage `DrawImageProjected` and `SampleImageProjected` refuse a brush without the settings Roblox requires. On 2026-12-22 Studio raised "Param BrushConfig, is missing FadeAngle" and the like, where the simulator used defaults.
-287. [x] **Destroyed instances.** After `Destroy`, an instance keeps its name, properties, attributes, tags and `Clone`, and only its Parent is locked. Reading most of them raised "Instance has been destroyed", which broke cleanup code.
-288. [x] **Caught errors.** `pcall`, `xpcall` and `coroutine.resume` give strings in Studio's words for engine errors. They gave error objects with the instance library's wording and traceback, so `string.find(err, ...)` raised.
-289. [x] **Property writes.** Values convert to a property's type (`"0.5"`, `Material = "Wood"`, any value as a boolean), numbers stay within the ranges measured in Studio, and the rest are refused with Studio's messages.
-290. [x] **Creatable classes.** `Instance.new` refuses classes scripts cannot create, such as BasePart, Players and PlayerGui. It made 313 of them. `headless.create` makes any class for a test.
-291. [x] **Circular parents.** Parenting an instance to itself or to something under it raises. It hung the test.
-292. [x] **Deprecated spellings.** `part.className`, `part:clone()`, `part.brickColor`, `vector.x`, `cframe.p`, `cframe.lookVector` and the like reach the current members, and `Remove` works.
-293. [x] **Types of signals.** `typeof` answers RBXScriptSignal, RBXScriptConnection and Random, and `type` answers userdata or, for a Vector3, vector. They were tables.
-294. [x] **Datatype rules.** `tostring`, constructor arguments, unknown and read-only members, and TweenService:Create's checks follow Studio. An unknown member gave nil.
-295. [x] **JSON forms.** HttpService encodes `{}` as `[]`, other values as null, and NaN, infinities and buffers in Roblox's tagged form, and decodes them back. `GenerateGUID()` has its braces.
-296. [x] **loadstring and task arguments.** Loaded code sees the script's globals, a chunk that does not compile gives nil and the error, and `task` functions check their arguments.
+287. [x] **Destroyed instances.** (#66) After `Destroy`, an instance keeps its name, properties, attributes, tags and `Clone`, and only its Parent is locked. Reading most of them raised "Instance has been destroyed", which broke cleanup code.
+288. [x] **Caught errors.** (#66) `pcall`, `xpcall` and `coroutine.resume` give strings in Studio's words for engine errors. They gave error objects with the instance library's wording and traceback, so `string.find(err, ...)` raised.
+289. [x] **Property writes.** (#66) Values convert to a property's type (`"0.5"`, `Material = "Wood"`, any value as a boolean), numbers stay within the ranges measured in Studio, and the rest are refused with Studio's messages.
+290. [x] **Creatable classes.** (#66) `Instance.new` refuses classes scripts cannot create, such as BasePart, Players and PlayerGui. It made 313 of them. `headless.create` makes any class for a test.
+291. [x] **Circular parents.** (#66) Parenting an instance to itself or to something under it raises. It hung the test.
+292. [x] **Deprecated spellings.** (#66) `part.className`, `part:clone()`, `part.brickColor`, `vector.x`, `cframe.p`, `cframe.lookVector` and the like reach the current members, and `Remove` works.
+293. [x] **Types of signals.** (#66) `typeof` answers RBXScriptSignal, RBXScriptConnection and Random, and `type` answers userdata or, for a Vector3, vector. They were tables.
+294. [x] **Datatype rules.** (#66) `tostring`, constructor arguments, unknown and read-only members, and TweenService:Create's checks follow Studio. An unknown member gave nil.
+295. [x] **JSON forms.** (#66) HttpService encodes `{}` as `[]`, other values as null, and NaN, infinities and buffers in Roblox's tagged form, and decodes them back. `GenerateGUID()` has its braces.
+296. [x] **loadstring and task arguments.** (#66) Loaded code sees the script's globals, a chunk that does not compile gives nil and the error, and `task` functions check their arguments.
 297. [ ] **Method arguments.** Every method checks its arguments' types as Studio does, from the engine's own parameter list. Today the most used ones do (`PivotTo`, `MoveTo`, `Raycast` and other casts, `TakeDamage`, `ApplyImpulse`), and others may fail inside the simulator with its own message (found in item 288).
 298. [ ] **Instance attributes.** `SetAttribute` takes an instance in Studio, which reads it back as an InstanceHandle (found in item 288). Roblox does not document it yet.
 
