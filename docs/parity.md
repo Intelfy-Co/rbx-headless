@@ -339,7 +339,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 265. [x] **Gamepad cursor.** GamepadService `EnableGamepadCursor`, `DisableGamepadCursor` and `GamepadCursorEnabled`, which Studio leaves off without a gamepad, and InputObject `IsModifierKeyDown`.
 266. [ ] **Moderation and recommendations.** ModerationService reviewable content, RecommendationService items and events, and IntegrityService's device trust callback, from fixtures.
 267. [ ] **Reflection.** ReflectionService classes, properties, methods and events, from the instance model's reflection data and the API reference, and SerializationService `SerializeValue` and `DeserializeValue`.
-268. [ ] **Audio channels and streams.** AudioChannelMixer and AudioChannelSplitter wiring, and AudioStreamReader and AudioStreamWriter buffers.
+268. [x] **Audio channels.** AudioChannelMixer and AudioChannelSplitter wiring and mixing by Layout, and AudioStreamReader and AudioStreamWriter wiring.
 269. [ ] **Animation players.** AnimationPlayer playback and parameters, and AnimationNodeDefinition input pins.
 270. [ ] **Sensors in air and water.** AtmosphereSensor `AirDensity` and `RelativeWindVelocity`, and FluidForceSensor's forces.
 271. [ ] **Rig, makeup and wrap helpers.** HumanoidRigDescription and DigitsRigDescription lookups, MakeupDescription `GetAppliedInstance`, WrapDeformer and WrapTextureTransfer, and the cage properties BaseWrap lists.
@@ -350,6 +350,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 276. [ ] **Animated images and clip evaluators.** AnimationClipProvider's AnimatedImage clips and `GetClipEvaluatorAsync`. Studio raised "AnimatedImage is not enabled" and "GetClipEvaluatorAsync is not currently enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 259).
 277. [ ] **Video preloading.** VideoPlayer `LoadAsync`. Studio raised "loadAsync is not enabled" on 2026-12-22, so it waits for Roblox to turn it on (found in item 264).
 278. [ ] **Enum item order.** `Enum:GetEnumItems` lists items in the same order on every run, as Roblox does; the order changes between runs today (found in item 265).
+279. [ ] **Audio stream buffers.** AudioStreamReader `Read` and `Peek` and AudioStreamWriter `Write` and `Space`. Studio raised "AudioStreamReader is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 268).
 
 ## Keeping it current
 

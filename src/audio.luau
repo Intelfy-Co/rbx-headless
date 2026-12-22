@@ -286,6 +286,49 @@ return function(host, env, heartbeat)
 	} do
 		PINS[name] = { { "Input" }, { "Output" } }
 	end
+	PINS.AudioStreamReader = { { "Input" }, {} }
+	PINS.AudioStreamWriter = { {}, { "Output" } }
+	-- A mixer's inputs and a splitter's outputs have a pin for every channel, in the
+	-- order Studio lists them, whatever the Layout; only the Layout's carry audio.
+	local CHANNELS = {
+		"BackLeft",
+		"BackRight",
+		"Center",
+		"Left",
+		"Right",
+		"Sub",
+		"SurroundLeft",
+		"SurroundRight",
+		"TopBackLeft",
+		"TopBackRight",
+		"TopLeft",
+		"TopRight",
+	}
+	local LAYOUTS = {
+		Mono = { "Center" },
+		Stereo = { "Left", "Right" },
+		Quad = { "Left", "Right", "BackLeft", "BackRight" },
+		Surround_5 = { "Left", "Right", "BackLeft", "BackRight", "Center" },
+		Surround_5_1 = { "Left", "Right", "BackLeft", "BackRight", "Center", "Sub" },
+		Surround_7_1 = { "Left", "Right", "BackLeft", "BackRight", "Center", "Sub", "SurroundLeft", "SurroundRight" },
+		Surround_7_1_4 = CHANNELS,
+	}
+	do
+		local function with(name)
+			local list = table.clone(CHANNELS)
+			table.insert(list, name)
+			table.sort(list)
+			return list
+		end
+		PINS.AudioChannelMixer = { with("Input"), { "Output" } }
+		PINS.AudioChannelSplitter = { { "Input" }, with("Output") }
+	end
+	-- Whether a wire's source pin is a channel its splitter's Layout leaves silent.
+	local function silent(link)
+		return link.source.ClassName == "AudioChannelSplitter"
+			and link.sourcePin ~= "Output"
+			and not table.find(LAYOUTS[link.source.Layout.Name], link.sourcePin)
+	end
 	local function pins(o, side)
 		local entry = typeof(o) == "Instance" and PINS[o.ClassName]
 		return if entry then entry[side] else {}
@@ -1042,6 +1085,7 @@ return function(host, env, heartbeat)
 			"AudioGate",
 			"AudioLimiter",
 			"AudioPitchShifter",
+			"AudioChannelSplitter",
 			"AudioReverb",
 			"AudioTremolo",
 		} do
@@ -1062,7 +1106,7 @@ return function(host, env, heartbeat)
 			local mix
 			for w in wires do
 				local link = links[w]
-				if link and link.connected and link.target == node and link.targetPin == pin then
+				if link and link.connected and link.target == node and link.targetPin == pin and not silent(link) then
 					local x = signal(link.source, n, seen)
 					if x then
 						mix = add(mix, x)
@@ -1149,6 +1193,19 @@ return function(host, env, heartbeat)
 				-- Filtered from rest a while earlier, so the window holds no start-up.
 				local x = into(o, "Input", n + WARMUP, seen)
 				return x and table.move(host.filterSamples(o, x), WARMUP + 1, WARMUP + n, 1, table.create(n, 0))
+			elseif class == "AudioChannelMixer" then
+				-- Signals here have one channel, so the channels count by their mean.
+				local mix, layout = into(o, "Input", n, seen), LAYOUTS[o.Layout.Name]
+				for _, pin in layout do
+					local x = into(o, pin, n, seen)
+					if x then
+						for i, v in x do
+							x[i] = v / #layout
+						end
+						mix = add(mix, x)
+					end
+				end
+				return mix
 			elseif PASS[class] then
 				return into(o, "Input", n, seen)
 			end
@@ -1294,7 +1351,7 @@ return function(host, env, heartbeat)
 		local function heard(node, pin, out)
 			for w in wires do
 				local link = links[w]
-				if link and link.connected and link.target == node and link.targetPin == pin then
+				if link and link.connected and link.target == node and link.targetPin == pin and not silent(link) then
 					spoken(link.source, out)
 				end
 			end
@@ -1329,6 +1386,11 @@ return function(host, env, heartbeat)
 			elseif class == "AudioFader" then
 				if o.Bypass or o.Volume > 0 then
 					heard(o, "Input", out)
+				end
+			elseif class == "AudioChannelMixer" then
+				heard(o, "Input", out)
+				for _, pin in LAYOUTS[o.Layout.Name] do
+					heard(o, pin, out)
 				end
 			elseif class == "AudioFilter" or PASS[class] then
 				heard(o, "Input", out)
