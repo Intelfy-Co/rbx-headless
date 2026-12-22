@@ -90,7 +90,7 @@ return function(host, env)
 		return p
 	end
 	host.pages = pages
-	for _, class in { "CatalogPages", "InventoryPages", "OutfitPages" } do
+	for _, class in { "CatalogPages", "InventoryPages", "OutfitPages", "RecommendationPages" } do
 		method(class, "GetCurrentPage", function(p)
 			local state, list = pageState[p], {}
 			if state then

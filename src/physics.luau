@@ -1896,6 +1896,7 @@ return function(host, env, world, heartbeat, signal)
 				"physics",
 				"platform",
 				"procedural",
+				"recommendations",
 				"scheduler",
 				"serialization",
 				"server",

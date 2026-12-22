@@ -689,7 +689,8 @@ return function(host, env, heartbeat, signal)
 				function(player)
 					local local_ = player.Parent and player.Parent:IsA("Players") and player.Parent.LocalPlayer
 					local level = account(player).DeviceTrustLevel
-					if headless.studio or (local_ ~= nil and local_ ~= player) or typeof(level) ~= "EnumItem" then
+					local checked = host.trustChecked(host.original(player) or player)
+					if headless.studio or not checked or (local_ ~= nil and local_ ~= player) or typeof(level) ~= "EnumItem" then
 						return Enum.PlayerDeviceTrustLevel.Pending
 					end
 					return level
@@ -7287,6 +7288,9 @@ return function(host, env, heartbeat, signal)
 		env.task.wait()
 		return host.filterResult(text, fromUserId)
 	end)
+	function host.filterText(text, fromUserId)
+		return mask(text, fromUserId, nil)
+	end
 	function host.filterResult(text, fromUserId)
 		local result = { ClassName = "TextFilterResult" }
 		function result:GetNonChatStringForBroadcastAsync()

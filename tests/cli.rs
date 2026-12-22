@@ -19006,3 +19006,202 @@ fn values_serialize_to_the_bytes_studio_writes() {
         0,
     );
 }
+
+#[test]
+fn recommendations_register_list_and_log() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local service, players = game:GetService("RecommendationService"), game:GetService("Players")
+        local a, b = players:GetPlayers()[1], players:GetPlayers()[2]
+        local function fails(want, name, ...)
+            local ok, err = pcall(service[name], service, ...)
+            assert(not ok and string.find(err, want, 1, true), `{name}: {err}`)
+        end
+        local item = { ContentType = Enum.RecommendationItemContentType.Dynamic, ReferenceId = "ref-1", Duration = 60, CustomTags = { "summer" }, Attributes = { { AssetId = 5 } } }
+        -- Studio's requests are refused, as Roblox's are, until a test gives a fixture.
+        fails("HTTP 403 (Forbidden)", "RegisterItemAsync", a, item)
+        headless.recommendations = { items = { { ItemId = "old", ReferenceId = "seed", Creator = { CreatorId = 77, CreatorType = Enum.CreatorType.User } } } }
+        local first = service:RegisterItemAsync(a, item)
+        assert(first.ReferenceId == "ref-1" and type(first.ItemId) == "string")
+        fails("HTTP 400", "RegisterItemAsync", a, { ReferenceId = "x", ContentType = item.ContentType, CustomTags = { "a,b" } })
+        fails("HTTP 400", "RegisterItemAsync", a, {})
+        local got = service:GetRecommendationItemAsync(first.ItemId)
+        assert(got.TracingId == "" and got.Creator.CreatorId == a.UserId and got.CustomTags[1] == "summer" and got.Attributes[1].AssetId == 5)
+        assert(got.Visibility == Enum.RecommendationItemVisibility.Public)
+        fails("HTTP 404", "GetRecommendationItemAsync", "nope")
+        -- Lists page, and leave private items to their creator.
+        local hidden = service:RegisterItemAsync(b, item)
+        service:UpdateItemAsync({ ItemId = hidden.ItemId, Visibility = Enum.RecommendationItemVisibility.Private, CustomTags = { "winter" } })
+        fails("ConfigName must be provided", "GenerateItemListAsync", {})
+        fails("LocationId must be provided", "GenerateItemListAsync", { ConfigName = "RecentlyAdded" })
+        fails("HTTP 400", "GenerateItemListAsync", { ConfigName = "RecentlyAdded", LocationId = "Lobby" })
+        local context = { UserId = tostring(a.UserId) }
+        fails("HTTP 400", "GenerateItemListAsync", { ConfigName = "Nope", LocationId = "Lobby", CustomContexts = context })
+        local pages = service:GenerateItemListAsync({ ConfigName = "RecentlyAdded", LocationId = "Lobby", PageSize = 1, CustomContexts = context })
+        assert(pages:IsA("RecommendationPages") and not pages.IsFinished)
+        local top = pages:GetCurrentPage()[1]
+        assert(top.ItemId == first.ItemId and top.TracingId ~= "")
+        pages:AdvanceToNextPageAsync()
+        assert(pages.IsFinished and pages:GetCurrentPage()[1].ItemId == "old")
+        local own = service:GenerateItemListAsync({ ConfigName = "PlayerSpecific", LocationId = "Lobby", CustomContexts = { UserId = "77" } }):GetCurrentPage()
+        assert(#own == 1 and own[1].ItemId == "old")
+        headless.recommendations.rank = function(list) return { list[#list] } end
+        local ranked = service:GenerateItemListAsync({ ConfigName = "MaximizePlays", LocationId = "Lobby", CustomContexts = context }):GetCurrentPage()
+        assert(#ranked == 1 and ranked[1].ItemId == "old")
+        -- Clients list their own items, log events and remove only what is theirs.
+        fails("should only be called with Client Run Context", "LogActionEvent", Enum.RecommendationActionType.Play, "a", "b")
+        local ok, err = headless.client(b, string.format([[
+            local service = game:GetService("RecommendationService")
+            local mine = service:GenerateItemListAsync({ ConfigName = "PlayerOwnedItems", LocationId = "Mine" }):GetCurrentPage()
+            assert(#mine == 1 and mine[1].CustomTags[1] == "winter")
+            service:LogImpressionEvent(Enum.RecommendationImpressionType.View, mine[1].ItemId, mine[1].TracingId, { Duration = 5 })
+            service:LogActionEvent(Enum.RecommendationActionType.AddReaction, mine[1].ItemId, mine[1].TracingId, { ReactionType = "Like" })
+            service:LogPreferenceEvent(Enum.RecommendationPreferenceType.AddFollow, Enum.RecommendationPreferenceTargetType.CustomTag, "winter", "", "")
+            assert(not pcall(service.LogActionEvent, service, "Play", "a", "b"))
+            local ok, err = pcall(service.RemoveItemAsync, service, %q)
+            assert(not ok and string.find(err, "HTTP 403", 1, true), err)
+            ok, err = pcall(service.GetRecommendationItemAsync, service, "x")
+            assert(not ok and string.find(err, "must run as Server Script", 1, true), err)
+            service:RemoveItemAsync(mine[1].ItemId)
+            return true
+        ]], first.ItemId))
+        assert(ok, err)
+        local events = headless.recommendationEvents
+        assert(#events == 3 and events[1].details.Duration == 5 and events[2].type == Enum.RecommendationActionType.AddReaction and events[2].player == b and events[3].targetId == "winter")
+        fails("HTTP 404", "GetRecommendationItemAsync", hidden.ItemId)
+        service:RemoveItemAsync(first.ItemId)
+        fails("HTTP 404", "GetRecommendationItemAsync", first.ItemId)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn moderation_reviews_reach_processors() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local service = game:GetService("ModerationService")
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local function fails(want, name, ...)
+            local ok, err = pcall(service[name], service, ...)
+            assert(not ok and string.find(err, want, 1, true), `{name}: {err}`)
+        end
+        fails("Unsupported content format", "CreateReviewableContentKey", Content.fromUri("rbxassetid://1"))
+        fails("needs an Image or Video", "CreateReviewableContentAsync", { Content = { { Image = { UserId = 1, ContentKey = "x" } } } })
+        fails("must list one item", "CreateReviewableContentAsync", { Content = {} })
+        -- A screenshot a client took goes to review, and processors hear the result.
+        local remote = Instance.new("RemoteEvent")
+        remote.Parent = game:GetService("ReplicatedStorage")
+        local uri
+        remote.OnServerEvent:Connect(function(_, id) uri = id end)
+        headless.sync()
+        headless.client(player, [[
+            game:GetService("CaptureService"):CaptureScreenshot(function(id) game:GetService("ReplicatedStorage").RemoteEvent:FireServer(id) end)
+            local service = game:GetService("ModerationService")
+            local ok, err = pcall(service.BindReviewableContentEventProcessor, service, 1, print)
+            assert(not ok and string.find(err, "may only be called on the server", 1, true), err)
+        ]])
+        task.wait(0.1)
+        local key = service:CreateReviewableContentKey(Content.fromUri(uri))
+        headless.moderation = { reviewTime = 1, pollTime = 5, review = function(entry)
+            assert(entry.userId == player.UserId and entry.kind == "Image")
+            return { ModerationResult = { Category = Enum.ModerationResultCategory.ViolationDetected, Labels = { Enum.ModerationResultLabel.Bullying } } }
+        end }
+        local log, accept = {}, false
+        local function processor(name, answer)
+            return function(event)
+                table.insert(log, name)
+                assert(event.Id == "mine" and event.Ref == "ref" and event.State == Enum.ReviewableContentState.Completed)
+                assert(event.ModerationResult.Labels[1] == Enum.ModerationResultLabel.Bullying)
+                return answer()
+            end
+        end
+        service:BindReviewableContentEventProcessor(5, processor("late", function() return accept end))
+        local early = service:BindReviewableContentEventProcessor(1, processor("early", function() return nil end))
+        fails("needs an Image or Video", "CreateReviewableContentAsync", { Content = { { Video = { UserId = 1, ContentKey = key } } } })
+        local config = { Id = "mine", Ref = "ref", Content = { { Image = { UserId = player.UserId, ContentKey = key } } } }
+        assert(service:CreateReviewableContentAsync(config) == "mine")
+        fails("already exists", "CreateReviewableContentAsync", config)
+        task.wait(0.5)
+        assert(#log == 0 and headless.reviewableContent[1].state == Enum.ReviewableContentState.Pending)
+        task.wait(1)
+        assert(table.concat(log, ",") == "early,late", table.concat(log, ","))
+        -- Nobody acknowledged it, so it comes again; an acknowledged one does not.
+        early:Disconnect()
+        accept = true
+        task.wait(5)
+        assert(table.concat(log, ",") == "early,late,late" and headless.reviewableContent[1].acknowledged, table.concat(log, ","))
+        task.wait(11)
+        assert(#log == 3)
+        headless.moderation = { allowed = false }
+        fails("not available to this universe", "CreateReviewableContentAsync", { Content = config.Content })
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn device_trust_rejects_players() {
+    run(
+        &[
+            "--empty",
+            "--no-studio",
+            "-e",
+            r#"
+        local service, players = game:GetService("IntegrityService"), game:GetService("Players")
+        local Level, Decision = Enum.PlayerDeviceTrustLevel, Enum.PlayerDeviceTrustDecision
+        headless.users = {
+            [11] = { DeviceTrustLevel = Level.None, DeviceTrustMeasures = { IsAppSecure = false } },
+            [12] = { DeviceTrustLevel = Level.Full },
+            [13] = { DeviceTrustLevel = Level.None },
+        }
+        headless.filter = { "badword" }
+        local calls = {}
+        service.EvaluatePlayerDeviceTrust = function(player, measures)
+            assert(player.DeviceTrustLevel ~= Level.Pending)
+            table.insert(calls, `{player.UserId}:{player.DeviceTrustLevel.Name}:{measures.IsAppSecure}:{measures.IsPlatformBootSecure}`)
+            if player.DeviceTrustLevel == Level.None then
+                task.wait(0.5)
+                return { Action = Decision.Reject, Message = if player.UserId == 11 then "Use another device" else "badword" }
+            end
+            return { Action = Decision.Accept }
+        end
+        local ok, err = pcall(function() return service.EvaluatePlayerDeviceTrust end)
+        assert(not ok and string.find(err, "get is not available", 1, true), err)
+        -- The level arrives after PlayerAdded, and the callback runs once.
+        local player = headless.join(11)
+        local changed = 0
+        player:GetPropertyChangedSignal("DeviceTrustLevel"):Connect(function() changed += 1 end)
+        assert(player.DeviceTrustLevel == Level.Pending and #calls == 0)
+        task.wait(0.1)
+        assert(player.DeviceTrustLevel == Level.None and changed == 1 and player.Parent == players)
+        task.wait(1)
+        assert(player.Parent == nil and headless.kicks[1].message == "Use another device")
+        local trusted = headless.join(12)
+        -- A message the filter changes gives way to the default one.
+        headless.join(13)
+        -- One with no level is never evaluated.
+        local pending = headless.join(14)
+        task.wait(2)
+        assert(trusted.Parent == players and pending.Parent == players and pending.DeviceTrustLevel == Level.Pending)
+        assert(#headless.kicks == 2 and headless.kicks[2].userId == 13 and headless.kicks[2].message == nil)
+        assert(table.concat(calls, " ") == "11:None:false:true 12:Full:true:true 13:None:true:true", table.concat(calls, " "))
+        ok, err = headless.client(trusted, "return pcall(function() game:GetService('IntegrityService').EvaluatePlayerDeviceTrust = print end)")
+        assert(not ok and string.find(err, "can only be set on the server", 1, true), err)
+    "#,
+        ],
+        0,
+    );
+}

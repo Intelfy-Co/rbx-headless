@@ -53,8 +53,8 @@ fn probe_source(classes: &[Value], datatypes: &[Value], baseline: &Value) -> Str
 local function available(obj, kind, name)
 	if kind == "callbacks" then
 		return (pcall(function()
-			local fn = obj[name]
-			obj[name] = fn
+			-- Some callbacks can be set but not read, as in Roblox.
+			obj[name] = function() end
 		end))
 	end
 	local ok, value = pcall(function()
