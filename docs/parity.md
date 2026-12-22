@@ -331,7 +331,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 257. [x] **Constrained values.** (#62) IntConstrainedValue and DoubleConstrainedValue `Value`, `ConstrainedValue` and `Changed`.
 258. [x] **Matchmaking attributes.** (#62) MatchmakingService server attributes, from a fixture or `InitializeServerAttributesForStudio`.
 259. [ ] **Animation clip provider.** AnimationClipProvider clips, registration and animation lists, from the fixtures KeyframeSequenceProvider uses, and GamePassService `PlayerHasPass`.
-260. [ ] **Fast characters on the ground.** A character moving at about 50 studs a second or more can miss the floor for a frame, entering Freefall and Landed (found in item 253).
+260. [x] **Fast characters on the ground.** A character moving at about 50 studs a second or more can miss the floor for a frame, entering Freefall and Landed (found in item 253).
 261. [ ] **Movers on parts a client owns.** A mover a LocalScript makes on a loose part its player owns, by SetNetworkOwner, moves the part (found in item 253).
 262. [ ] **Procedural models.** ProceduralModel `ForceGeneration`, `WaitForGenerationAsync` and `GenerationError`, running the Generator module, and GeneratedFolder `SetPrimaryPart`.
 263. [ ] **Haptic effects.** HapticEffect `Play`, `Stop`, `Ended` and custom waveforms, on clients whose fixture supports haptics. Studio fired no `Ended` without such a device, so the built-in effects' lengths need one to measure.

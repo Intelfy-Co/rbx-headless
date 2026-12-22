@@ -345,13 +345,14 @@ impl World {
     // The cosine of the steepest face that can be ground, about 78 degrees, so a
     // wall tilted a few degrees off vertical stays a wall.
     const STEEPEST: f32 = 0.2;
-    // Whether a contact at `at` with normal `n` lies on one of the part's faces,
+    // The normal of the part's face that a contact at `at` with normal `n` lies on,
     // where a ray back along the normal meets the surface square on.
-    fn on_face(&self, id: u32, at: V, n: V) -> bool {
+    fn on_face(&self, id: u32, at: V, n: V) -> Option<V> {
         let b = &self.parts[&id];
         b.shape
             .cast_ray_and_get_normal(&b.pose, &Ray::new(at + n * 0.05, -n), 0.1, true)
-            .is_some_and(|hit| hit.normal.dot(n) > 0.995)
+            .map(|hit| hit.normal)
+            .filter(|face| face.dot(n) > 0.995)
     }
     // The character's capsule runs from its feet, `stand` below the root, to the
     // top of its head, 2.3 studs above the root at scale 1.
@@ -396,15 +397,35 @@ impl World {
             if d.length_squared() < 1e-12 {
                 break;
             }
-            let Some((t, n, id)) = self.motion(p, d, r, half) else {
+            let Some((t, mut n, id)) = self.motion(p, d, r, half) else {
                 p += d;
+                // A fast sweep can also graze past the ground it ends in, so what it
+                // sank into is looked for straight down.
+                let down = V::Y * d.y;
+                if d.y < 0.
+                    && -d.y < 0.1 * d.length()
+                    && let Some((t, n, id)) = self.motion(p - down, down, r, half)
+                    && n.y >= walkable.max(Self::STEEPEST)
+                {
+                    p += V::Y * (0.003 / n.y - d.y * (1. - t));
+                    floor = id;
+                    v.y = 0.;
+                }
                 break;
             };
             // Try stepping onto a low ledge only from a supported stance.
             // A slope counts only where the capsule rests on a part's face; at an
             // edge or corner the contact normal tilts between faces, so it keeps
             // the old ground test and slides over the edge.
-            let face = n.y > 0. && self.on_face(id, p + d * t - V::Y * (half - r) - n * r, n);
+            let exact = if n.y > 0. {
+                self.on_face(id, p + d * t - V::Y * (half - r) - n * r, n)
+            } else {
+                None
+            };
+            // A fast sweep's normal tilts a degree or two off the face's own, which at
+            // 50 studs a second or more would throw the character off the ground.
+            n = exact.unwrap_or(n);
+            let face = exact.is_some();
             let floor_like = face && n.y >= walkable.max(Self::STEEPEST);
             if n.y < 0.5
                 && !floor_like
