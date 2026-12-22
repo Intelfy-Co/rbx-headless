@@ -279,11 +279,7 @@ return function(host, env, holder)
 			return nil
 		end
 		local rho, force = density(world, root.Position.Y) / 2, Vector3.zero
-		local list = root:GetConnectedParts(true)
-		if not table.find(list, root) then
-			table.insert(list, root)
-		end
-		for _, p in list do
+		for _, p in host.assemblyParts(root) do
 			if not p.EnableFluidForces then
 				continue
 			end
