@@ -202,6 +202,9 @@ return function(host, env)
 		return register(sequenceArg(seq))
 	end)
 	method("KeyframeSequenceProvider", "RegisterActiveKeyframeSequence", function(_, seq)
+		if headless.runMode ~= true then
+			error("Usage error: RegisterActiveKeyframeSequence can only be used in Solo mode.", 0)
+		end
 		return registerActive(sequenceArg(seq))
 	end)
 	-- AnimationClipProvider refuses anything that is not a clip.

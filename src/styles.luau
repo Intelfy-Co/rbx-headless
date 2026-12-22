@@ -481,8 +481,9 @@ return function(host, env, isDestroyed)
 	local function transition(rule, name, params)
 		if type(name) ~= "string" then
 			error(`Unable to cast {typeof(name)} to string`, 3)
-		elseif params ~= nil and typeof(params) ~= "TweenInfo" and type(params) ~= "string" then
-			error(`Expected a TweenInfo or token string, got {typeof(params)}`, 3)
+		elseif typeof(params) ~= "TweenInfo" and type(params) ~= "string" then
+			-- Anything else counts as no transition.
+			params = nil
 		end
 		transitions[rule] = transitions[rule] or {}
 		transitions[rule][name] = params
@@ -532,7 +533,7 @@ return function(host, env, isDestroyed)
 	end)
 	local function insert(base, rule, priority)
 		if typeof(rule) ~= "Instance" or not rule:IsA("StyleRule") then
-			error("InsertStyleRule expects a StyleRule", 3)
+			error("InsertStyleRule(): Expected StyleRule, got nil", 0)
 		elseif rule == base or base:IsDescendantOf(rule) then
 			error("A StyleRule cannot contain itself", 3)
 		end
@@ -558,7 +559,12 @@ return function(host, env, isDestroyed)
 		if type(list) ~= "table" then
 			error(`Unable to cast {typeof(list)} to Instances`, 2)
 		end
-		for _, rule in list do
+		for i, rule in list do
+			if typeof(rule) ~= "Instance" then
+				error("Unable to cast value to Object", 0)
+			elseif not rule:IsA("StyleRule") then
+				error(`Expected StyleRule at index {i - 1}, got {rule.ClassName}`, 0)
+			end
 			insert(base, rule)
 		end
 	end)
@@ -574,9 +580,11 @@ return function(host, env, isDestroyed)
 		if type(list) ~= "table" then
 			error(`Unable to cast {typeof(list)} to Instances`, 2)
 		end
-		for _, item in list do
-			if typeof(item) ~= "Instance" or not item:IsA("StyleSheet") then
-				error("SetDerives expects an array of StyleSheets", 2)
+		for i, item in list do
+			if typeof(item) ~= "Instance" then
+				error("Unable to cast value to Object", 0)
+			elseif not item:IsA("StyleSheet") then
+				error(`Expected StyleSheet at index {i - 1}, got {item.ClassName}`, 0)
 			end
 		end
 		for _, child in sheet:GetChildren() do
@@ -598,7 +606,13 @@ return function(host, env, isDestroyed)
 		if type(name) ~= "string" then
 			error(`Unable to cast {typeof(name)} to string`, 2)
 		end
+		if not host.isProperty(obj.ClassName, name) and type(selector) ~= "string" then
+			error(`GetStyled(): No such property named \`{name}\``, 0)
+		end
 		if selector ~= nil then
+			if not string.find(tostring(selector), "::", 1, true) and not host.isProperty(obj.ClassName, name) then
+				error(`GetStyled(): No such property named \`{name}\``, 0)
+			end
 			local list, err = parse(if type(selector) == "string" then selector else "")
 			local c = list and #list == 1 and #list[1].parts == 0 and list[1].phantom
 			if not c then
@@ -612,6 +626,9 @@ return function(host, env, isDestroyed)
 			end
 			templates[c.class] = templates[c.class] or Instance.new(c.class)
 			return templates[c.class][name]
+		end
+		if not host.isProperty(obj.ClassName, name) then
+			error(`GetStyled(): No such property named \`{name}\``, 0)
 		end
 		local current = obj[name]
 		local ok, modified = pcall(obj.IsPropertyModified, obj, name)
@@ -697,6 +714,9 @@ return function(host, env, isDestroyed)
 	method("Instance", "GetStyledPropertyChangedSignal", function(obj, name)
 		if type(name) ~= "string" then
 			error(`Unable to cast {typeof(name)} to string`, 2)
+		end
+		if not host.isProperty(obj.ClassName, name) then
+			error(`{name} is not a valid property name.`, 0)
 		end
 		watch(obj)
 		return event(obj, "Styled " .. name)

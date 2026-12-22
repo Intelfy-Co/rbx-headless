@@ -114,7 +114,7 @@ kinds!(
     CatalogSearchParams,
     SharedTable,
     User,
-    Collection,
+    CollectionHandle,
     AdReward,
     InstanceHandle
 );

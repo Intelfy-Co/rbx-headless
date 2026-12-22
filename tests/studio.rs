@@ -2,7 +2,7 @@
 //! the one Studio gave. See tests/studio/README.md.
 use std::{collections::BTreeMap, fs, process::Command};
 
-const FILES: [(&str, &str, bool); 14] = [
+const FILES: [(&str, &str, bool); 16] = [
     ("trees", "trees", false),
     ("trees", "trees-deferred", true),
     ("signals", "signals", false),
@@ -17,6 +17,8 @@ const FILES: [(&str, &str, bool); 14] = [
     ("oddframes", "oddframes", false),
     ("tolerances", "tolerances", false),
     ("defaults", "defaults", false),
+    ("methods", "methods", false),
+    ("states", "states", false),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds
@@ -92,14 +94,25 @@ fn numbers(text: &str) -> (String, Vec<f64>) {
     (shape, found)
 }
 
+// The recordings come from Studio on an Apple silicon Mac. Other processors and C
+// libraries round some last digits another way, which can turn an angle of pi into
+// minus pi, and some print a NaN's sign.
+const RECORDED_HERE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+fn plain(text: &str) -> String {
+    text.replace("-nan(ind)", "nan").replace("-nan", "nan")
+}
+
 // Studio computes in 32 bits, so the last digits of a number may differ.
+fn near(x: f64, y: f64) -> bool {
+    let close = |x: f64, y: f64| (x - y).abs() <= 1e-6 * x.abs().max(1.0);
+    let half_turn = |x: f64| close(x.abs(), std::f64::consts::PI);
+    x == y || close(x, y) || (!RECORDED_HERE && half_turn(x) && half_turn(y))
+}
+
 fn same(a: &str, b: &str) -> bool {
-    let ((a, x), (b, y)) = (numbers(a), numbers(b));
-    a == b
-        && x.len() == y.len()
-        && x.iter()
-            .zip(&y)
-            .all(|(x, y)| (x - y).abs() <= 1e-6 * x.abs().max(1.0))
+    let ((a, x), (b, y)) = (numbers(&plain(a)), numbers(&plain(b)));
+    a == b && x.len() == y.len() && x.iter().zip(&y).all(|(&x, &y)| near(x, y))
 }
 
 // Two answers from shortly before they part, since some are long lists.
@@ -136,11 +149,15 @@ fn scripts_answer_as_they_did_in_studio() {
         .iter()
         .map(|(script, recording, deferred)| {
             let source = format!(
-                "{head}{}\nprobeValue.Value = table.concat(out, \"\\n\")\nprobeValue:SetAttribute(\"Done\", true)\n",
+                "{head}{}\nprobeValue:SetAttribute(\"Answers\", table.concat(out, \"\\n\"))\n",
                 read(&format!("{script}.luau"))
             );
             let file = dir.join(format!("{recording}.rbxlx"));
-            fs::write(&file, place(&source, &read(&format!("{recording}.txt")), *deferred)).unwrap();
+            fs::write(
+                &file,
+                place(&source, &read(&format!("{recording}.txt")), *deferred),
+            )
+            .unwrap();
             let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
                 .args(["--timeout", "300", "--players", "0", "-p"])
                 .arg(&file)
@@ -148,7 +165,7 @@ fn scripts_answer_as_they_did_in_studio() {
                     "-e",
                     r"headless.allowScriptErrors = true headless.boot()
                     local probe = game.ReplicatedStorage:WaitForChild('Probe')
-                    while not probe:GetAttribute('Done') do task.wait() end
+                    while not probe:GetAttribute('Answers') do task.wait() end
                     local function cases(text)
                         local out = {}
                         for _, line in text:split('\n') do
@@ -159,7 +176,7 @@ fn scripts_answer_as_they_did_in_studio() {
                         end
                         return out
                     end
-                    local ours = cases(probe.Value)
+                    local ours = cases(probe:GetAttribute('Answers'))
                     for name, lines in cases(game.ServerStorage.Studio.Value) do
                         if ours[name] ~= lines then
                             print(ours[name] or name .. ' = no answer')
@@ -185,13 +202,21 @@ fn scripts_answer_as_they_did_in_studio() {
                 theirs.len() == mine.len() && theirs.iter().zip(&mine).all(|(a, b)| same(a, b));
             match (agree, known) {
                 (false, None) => {
+                    let all = |t: &[String]| numbers(&plain(&t.join("\n"))).1;
+                    let apart = all(&theirs)
+                        .into_iter()
+                        .zip(all(&mine))
+                        .find(|&(x, y)| !near(x, y));
                     let (theirs, mine) = parting(&theirs.join("\n"), &mine.join("\n"));
                     wrong +=
                         &format!("{recording}: {name}\n  Studio {theirs:?}\n  here   {mine:?}\n");
+                    if let Some((x, y)) = apart {
+                        wrong += &format!("  first apart at {x} and {y}\n");
+                    }
                 }
                 (_, Some(seen)) => {
                     *seen = true;
-                    if agree {
+                    if agree && RECORDED_HERE {
                         wrong += &format!(
                             "{recording}: {name} matches now: take it out of differs.txt\n"
                         );

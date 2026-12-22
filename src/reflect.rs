@@ -62,7 +62,7 @@ fn classes() -> &'static HashMap<&'static str, Class> {
                         ty: if property { at(3) } else { "" },
                         readable: !property || at(4) != "-",
                         writable: property && at(6) != "-",
-                        reads: if property { at(4) } else { "" },
+                        reads: at(if at(0) == "E" { 2 } else { 4 }),
                         writes: if property { at(6) } else { "" },
                         params: if at(0) == "M" {
                             f.get(8..).unwrap_or_default().to_vec()
@@ -78,7 +78,7 @@ fn classes() -> &'static HashMap<&'static str, Class> {
 }
 
 // The parameters of each Class.Method that a script can leave out although Studio lists
-// no default for them, by position, or "*" for all, from tests/parity/refresh.py.
+// no default for them, by position, from tests/parity/refresh.py.
 fn optional() -> &'static HashMap<&'static str, &'static str> {
     static OPTIONAL: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     OPTIONAL.get_or_init(|| {
@@ -301,6 +301,28 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 .collect::<HashMap<_, _>>())
         })?,
     )?;
+    // The capability a script lacks to call a method or listen to an event, and the names
+    // of those that take one.
+    host.set(
+        "restricted",
+        lua.create_function(|_, (class, key): (String, String)| {
+            Ok(match find(&class, |name, _| name == key) {
+                Some((_, m)) if m.kind != "P" => (Some(m.kind), lacking(m.reads)),
+                _ => (None, None),
+            })
+        })?,
+    )?;
+    host.set(
+        "restrictedNames",
+        lua.create_function(|_, ()| {
+            Ok(classes()
+                .values()
+                .flat_map(|class| &class.members)
+                .filter(|(_, m)| m.kind != "P" && lacking(m.reads).is_some())
+                .map(|(name, _)| (name.to_string(), true))
+                .collect::<HashMap<_, _>>())
+        })?,
+    )?;
     // The names of properties that no script can read on some class.
     host.set(
         "hiddenNames",
@@ -352,8 +374,9 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 let entry = lua.create_table()?;
                 entry.set("engine", at(0))?;
                 entry.set("enum", at(2))?;
+                entry.set("class", at(3))?;
                 let position = (i + 1).to_string();
-                let free = free.is_some_and(|f| f.split(',').any(|n| n == "*" || n == position));
+                let free = free.is_some_and(|f| f.split(',').any(|n| n == position));
                 entry.set(
                     "optional",
                     free || default.is_some() || at(1).ends_with('?'),

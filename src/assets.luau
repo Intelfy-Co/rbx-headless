@@ -179,7 +179,7 @@ return function(host, env)
 	end)
 	method("MeshPart", "ApplyMesh", function(part, source)
 		if typeof(source) ~= "Instance" or not source:IsA("MeshPart") then
-			error("ApplyMesh expects a MeshPart", 2)
+			error("ApplyMesh requires an MeshPart object", 0)
 		end
 		part.MeshContent = source.MeshContent
 		host.linkMesh(part, host.meshFromContent(source.MeshContent))

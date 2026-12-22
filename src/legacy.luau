@@ -651,6 +651,9 @@ return function(host, env, heartbeat)
 		return service:PromptLinkSharingAsync(...)
 	end)
 	method("InsertService", "Insert", function(service, o)
+		if o == nil then
+			error("instance must be non-nil", 0)
+		end
 		o.Parent = service.Parent:GetService("Workspace")
 	end)
 	-- Sets are gone from Roblox, and every request for one fails.
@@ -757,8 +760,29 @@ return function(host, env, heartbeat)
 		end)
 		method("LocalizationTable", "SetContents", function(t, contents)
 			local ok, list = pcall(host.fromJSON, contents)
-			if not ok or type(list) ~= "table" then
-				error("JSON parse error: Invalid value.", 0)
+			if not ok then
+				-- A whole value with more behind it is told apart from a broken one.
+				local why = "Invalid value."
+				if not string.find(contents, "%S") then
+					why = "The document is empty."
+				else
+					for i in string.gmatch(contents, "()%s") do
+						if pcall(host.fromJSON, string.sub(contents, 1, i)) then
+							why = "The document root must not be followed by other values."
+						end
+					end
+					if string.find(contents, "^%s*-?%d+[,%s]") then
+						why = "The document root must not be followed by other values."
+					end
+				end
+				error(`JSON parse error: {why}`, 0)
+			elseif type(list) ~= "table" or not string.find(contents, "^%s*%[") then
+				error("Root is not an array", 0)
+			end
+			for _, e in list do
+				if type(e) ~= "table" then
+					error("Entry is not an object", 0)
+				end
 			end
 			local entries = {}
 			for i, e in list do

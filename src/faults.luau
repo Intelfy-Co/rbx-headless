@@ -7,6 +7,7 @@ return function(host, env, phases)
 	local rawpcall, rawtypeof, rawtype = pcall, typeof, type
 	local raw = host.rawGet
 	local INT = 2147483647
+	local signal = phases.signal
 
 	---- Translating what the libraries raise
 	local TYPES = { integer = "number", String = "string", bool = "bool", CFrame = "CoordinateFrame" }
@@ -302,6 +303,30 @@ return function(host, env, phases)
 		end
 		return scripted(4 + (further or 0))
 	end
+	-- What a script gets for a method or event that takes a capability it lacks: Studio
+	-- hands both out, and refuses the call or the connection.
+	local refusals = {}
+	local function refusal(o, k)
+		local kind, need = host.restricted(raw(o, "ClassName"), k)
+		if not need then
+			return nil
+		end
+		local id = `{kind}{k} {need}`
+		if kind == "M" then
+			refusals[id] = refusals[id]
+				or function()
+					error(`The current thread cannot call '{k}' (lacking capability {need})`, 0)
+				end
+		elseif not refusals[id] then
+			local s = signal()
+			s.name = k
+			s.shut = function(verb)
+				return `The current thread cannot {verb} '{k}' (lacking capability {need})`
+			end
+			refusals[id] = s
+		end
+		return refusals[id]
+	end
 	local function recover(index, o, k, err)
 		local text = tostring(err)
 		if
@@ -323,7 +348,12 @@ return function(host, env, phases)
 				end
 				local current = twin(o, k)
 				if current then
-					return index(o, current)
+					local v = refusal(o, current) or index(o, current)
+					return if rawtype(v) == "function" then host.checkedMethod(o, current, v) else v
+				end
+				local refused = refusal(o, k)
+				if refused then
+					return refused
 				end
 			end
 			missing(o, k)
@@ -707,7 +737,9 @@ return function(host, env, phases)
 		local kind = rawtypeof(v)
 		if kind == "number" then
 			return if v ~= v then "NAN" else string.format("%.17g", v)
-		elseif kind == "Instance" or kind == "EnumItem" then
+		elseif kind == "Instance" then
+			return kind
+		elseif kind == "EnumItem" then
 			return v.Name
 		elseif kind == "table" and next(v) == nil then
 			return "{}"
@@ -766,6 +798,8 @@ return function(host, env, phases)
 		Instance = "Instance",
 		WeakFunctionRef = "function",
 	}
+	-- Old enums whose methods take any other string as an item too.
+	local UNNAMED = { HumanoidStateType = "None", Status = "Poison", Button = "Jump" }
 	local function enumItem(enum, v)
 		local kind = rawtypeof(v)
 		if kind == "EnumItem" then
@@ -773,7 +807,7 @@ return function(host, env, phases)
 		elseif kind == "number" then
 			return Enum[enum]:FromValue(math.floor(v))
 		elseif kind == "string" then
-			return Enum[enum]:FromName(v)
+			return Enum[enum]:FromName(v) or (UNNAMED[enum] and Enum[enum]:FromName(UNNAMED[enum]))
 		end
 		return nil
 	end
@@ -784,13 +818,20 @@ return function(host, env, phases)
 		local object = engine == "Instance" or engine == "Object"
 		if v == nil then
 			-- An instance can be nil, but not left out.
-			if spec.optional or (object and passed) then
+			if spec.optional or (object and passed and not spec.class) then
 				return nil
 			end
+			if engine == "Instances" and passed then
+				error("Expected table argument, got nil", 0)
+			end
 			error(`Argument {i + (spec.offset or 0)} missing or nil`, 0)
+		elseif engine == "Variant" then
+			return v
 		elseif object then
 			if rawtypeof(v) ~= "Instance" then
 				error("Unable to cast value to Object", 0)
+			elseif spec.class and not is(v, spec.class) then
+				error(`Argument {i} is invalid: expected '{spec.class}' instance type`, 0)
 			end
 			return v
 		end
@@ -809,14 +850,29 @@ return function(host, env, phases)
 			return value
 		elseif spec.silent then
 			error(`Argument {i} missing or nil`, 0)
+		elseif engine == "Instances" then
+			error(`Expected table argument, got {env.type(v)}`, 0)
 		end
 		error(`Unable to cast {castName(v)} to {if engine == "Enum" then spec.enum else NAMES[engine] or engine}`, 0)
 	end
 	-- Variants, tuples and types only Roblox makes pass as they are.
-	local function known(spec)
+	-- These want a value for theirs.
+	local VARIANTS = { ApplyJointVelocities = true, Fire = true, InsertKeyValue = true, SetEntries = true, SetField = true, SmoothDamp = true }
+	-- These take anything for a table, which then counts as none.
+	local LOOSE = {
+		Error = true,
+		Info = true,
+		Log = true,
+		Output = true,
+		Warn = true,
+		SetAngleAttenuation = true,
+		SetDistanceAttenuation = true,
+	}
+	local function known(spec, k)
 		return spec.engine == "Enum"
 			or spec.engine == "Instance"
 			or spec.engine == "Object"
+			or (spec.engine == "Variant" and VARIANTS[k] and not spec.optional)
 			or READERS[spec.engine] ~= nil
 			or DATATYPES[spec.engine] ~= nil
 	end
@@ -826,7 +882,7 @@ return function(host, env, phases)
 		local plain = {}
 		for i, spec in specs do
 			-- WaitForChild ignores a timeout that is no number.
-			checks[i] = known(spec) and not (k == "WaitForChild" and i == 2) and spec
+			checks[i] = known(spec, k) and not (LOOSE[k] and spec.engine == "ValueTable") and not (k == "WaitForChild" and i == 2) and spec
 			plain[i] = if checks[i] then PLAIN[spec.engine] or DATATYPES[spec.engine] or false else true
 		end
 		local function checked(o, ...)
@@ -880,20 +936,58 @@ return function(host, env, phases)
 			return checked(o, ...)
 		end
 	end
+	-- CollectionService's tag methods are also the ones every Instance has: with no
+	-- Instance first, or with nothing after it, they act on the service's own tags.
+	local OWN_TAGS = {}
+	for k, tagged in { AddTag = true, RemoveTag = true, HasTag = true, GetTags = false } do
+		OWN_TAGS[k] = function(method, own)
+			local function call(cs, ...)
+				local a, b = ...
+				if select("#", ...) == 0 or (a ~= nil and (rawtypeof(a) ~= "Instance" or (tagged and b == nil))) then
+					return own(cs, ...)
+				elseif a == nil and (not tagged or b ~= nil) then
+					return if k == "GetTags" then {} elseif k == "HasTag" then false else nil
+				end
+				return method(cs, ...)
+			end
+			host.forwarders[call] = true
+			return call
+		end
+	end
 	-- The form of each method that checks its arguments, by name and function, or the
 	-- function itself when it takes none. A refusal in a parallel phase is a new
 	-- function each time, so the list for a name stops growing.
 	-- Methods that check their arguments themselves are listed in host.ownChecks.
 	host.ownChecks = host.ownChecks or {}
+	host.ownArguments = host.ownArguments or {}
 	local checkedMethods, sizes = {}, {}
 	local function checkedMethod(o, k, fn)
 		local class = raw(o, "ClassName")
-		local specs = if host.ownChecks[fn] then nil else host.parameters(class, k)
+		local specs = if host.ownChecks[fn] or host.ownArguments[`{class}.{k}`] then nil else host.parameters(class, k)
 		for _, spec in specs or {} do
+			-- The one class whose methods check it before anything else.
+			spec.class = if spec.class == "HumanoidDescription" and class ~= "AvatarEditorService" then spec.class else nil
 			spec.silent = class == "EncodingService" and spec.engine == "Buffer"
-			spec.offset = if class == "ReflectionService" then 1 else 0
+			spec.offset = if class == "ReflectionService" or class == "LogService" then 1 else 0
 		end
 		local checked = if specs and #specs > 0 then checkArguments(k, fn, specs) else fn
+		if k == "QueryDescendants" then
+			-- Its own check counts the object as the first argument.
+			function checked(o, ...)
+				local query = ...
+				if select("#", ...) == 0 then
+					error("missing argument #2 to 'QueryDescendants' (string expected)", 0)
+				elseif type(query) == "number" then
+					query = tostring(query)
+				elseif type(query) ~= "string" then
+					error(`invalid argument #2 to 'QueryDescendants' (string expected, got {env.typeof(query)})`, 0)
+				end
+				return fn(o, query)
+			end
+		elseif class == "CollectionService" and OWN_TAGS[k] then
+			host.plain = host.plain or Instance.new("Folder")
+			checked = OWN_TAGS[k](checked, host.plain[k])
+		end
 		local size = sizes[k] or 0
 		if size < 256 then
 			sizes[k] = size + 1
@@ -905,6 +999,7 @@ return function(host, env, phases)
 		end
 		return checked
 	end
+	host.checkedMethod = checkedMethod
 	local descendants = host.descendants
 	local function gameName(o)
 		return raw(o, "Name")
@@ -930,13 +1025,37 @@ return function(host, env, phases)
 			return found
 		end
 	end
+	-- Events that only a client's scripts can listen to, on the server.
+	local CLIENT_EVENTS = {}
+	for _, k in { "RenderStepped", "DeviceAccelerationChanged", "DeviceGravityChanged", "DeviceRotationChanged" } do
+		CLIENT_EVENTS[k] = `{k} event can only be used from local scripts`
+	end
+	CLIENT_EVENTS.PromptBulkPurchaseFinished = "MarketplaceService.PromptBulkPurchaseFinished can only be subscribed to from a local script"
+	local clientEvents = {}
+	local function clientEvent(o, k)
+		if not CLIENT_EVENTS[k] or host.contextOf(o) then
+			return nil
+		elseif not clientEvents[k] then
+			local s = signal()
+			s.name = k
+			s.shut = function()
+				return CLIENT_EVENTS[k]
+			end
+			clientEvents[k] = s
+		end
+		return clientEvents[k]
+	end
+	local SHUT_TO_SCRIPTS = host.restrictedNames()
+	for k in CLIENT_EVENTS do
+		SHUT_TO_SCRIPTS[k] = true
+	end
 	host.wrapIndex(game, function(index)
 		return function(o, k)
 			if k == "GetDescendants" then
 				return descendants
 			elseif k == "GetFullName" and raw(o, "ClassName") == "DataModel" then
 				return gameName
-			elseif k == "IsDescendantOf" then
+			elseif k == "IsDescendantOf" or k == "isDescendantOf" then
 				return descendantOf
 			elseif k == "IsAncestorOf" then
 				return ancestorOf
@@ -946,6 +1065,11 @@ return function(host, env, phases)
 				return recover(index, o, k, "is not a valid member of")
 			elseif LOCKED[k] then
 				locked(o, k)
+			elseif SHUT_TO_SCRIPTS[k] and scripted(3) then
+				local stand = refusal(o, k) or clientEvent(o, k)
+				if stand then
+					return stand
+				end
 			end
 			local ok, v = rawpcall(index, o, k)
 			if ok then
@@ -997,6 +1121,15 @@ return function(host, env, phases)
 		end
 		return rule
 	end
+	-- Strings that Studio cuts to a length.
+	local LONGEST = {
+		Name = { 100, "Instance" },
+		CollisionGroup = { 100, "BasePart" },
+		UserDialog = { 48, "DialogChoice" },
+		ToolTip = { 16384, "Tool" },
+	}
+	-- These end at a zero byte.
+	local ENDED = { Name = true, Value = true }
 	host.wrapIndex(game, function(newindex)
 		return function(o, k, v)
 			local kind, spelled = rawtype(v), k
@@ -1059,8 +1192,20 @@ return function(host, env, phases)
 					end
 				end
 			elseif kind == "string" then
-				if k == "Name" and #v > 100 then
-					v = string.sub(v, 1, 100)
+				if #v > 48 then
+					if #v >= 200000 and host.member(raw(o, "ClassName"), k) == "P" then
+						error(
+							`Unable to assign property {spelled}. Provided string length ({#v}) is greater than or equal to max length (200000)`,
+							0
+						)
+					end
+					local most = LONGEST[k]
+					if most and #v > most[1] and is(o, most[2]) then
+						v = string.sub(v, 1, most[1])
+					end
+				end
+				if ENDED[k] and string.find(v, "\0", 1, true) then
+					v = string.match(v, "^[^%z]*")
 				end
 			elseif rawtypeof(v) == "Instance" then
 				local class = raw(o, "ClassName")

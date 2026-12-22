@@ -150,6 +150,8 @@ return function(host, env, heartbeat)
 			return nil
 		elseif type(atTime) ~= "number" then
 			error(`invalid argument #1 to '{name}' (number expected, got {typeof(atTime)})`, 3)
+		elseif not host.contextOf(a) then
+			error(`AudioPlayer:{name}(atTime) cannot be used on the server`, 0)
 		end
 		nextId += 1
 		scheduled[nextId] = { at = atTime, play = play, player = a }
@@ -456,7 +458,7 @@ return function(host, env, heartbeat)
 	end
 	local function setCurve(o, kind, curve, name, top)
 		if curve ~= nil and type(curve) ~= "table" then
-			error(`invalid argument #1 to '{name}' (table expected, got {typeof(curve)})`, 3)
+			curve = nil
 		end
 		local points, n = {}, 0
 		for k, v in curve or {} do
@@ -572,17 +574,13 @@ return function(host, env, heartbeat)
 		return math.clamp(v, 0, 1)
 	end
 	local function checkClass(o, class, name)
-		if typeof(o) ~= "Instance" or not o:IsA(class) then
-			error(`invalid argument #1 to '{name}' ({class} expected, got {typeof(o)})`, 3)
-		end
+		return typeof(o) == "Instance" and o:IsA(class)
 	end
 	method("AudioEmitter", "GetAudibilityFor", function(e, l)
-		checkClass(l, "AudioListener", "GetAudibilityFor")
-		return audibility(e, l)
+		return if checkClass(l, "AudioListener") then audibility(e, l) else 0
 	end)
 	method("AudioListener", "GetAudibilityFor", function(l, e)
-		checkClass(e, "AudioEmitter", "GetAudibilityFor")
-		return audibility(e, l)
+		return if checkClass(e, "AudioEmitter") then audibility(e, l) else 0
 	end)
 	-- Emitters and listeners in the same DataModel that share an AudioInteractionGroup.
 	local function sharing(o, class)
@@ -892,6 +890,9 @@ return function(host, env, heartbeat)
 			host.propertyChanged(r, "TimeLength")
 		end)
 		method("AudioRecorder", "GetTemporaryContent", function(r)
+			if lengthOf(rec(r)) == 0 then
+				return env.Content.none
+			end
 			contents += 1
 			local uri = `rbxtemp://recording{contents}`
 			headless.soundLengths = headless.soundLengths or {}

@@ -243,7 +243,7 @@ return function(host, env, world, heartbeat, signal)
 		signals[obj] = s
 		if not s[key] then
 			s[key] = signal()
-			s[key].name = string.gsub(key, "^@(.*)$", "%1AttributeChanged")
+			s[key].name = string.gsub(string.gsub(string.gsub(key, "^@(.*)$", "%1AttributeChanged"), "^%+(.*)$", "%1InstanceAdded"), "^%-(.*)$", "%1InstanceRemoved")
 			s[key].class = if key == "Changed" then "Object" else obj.ClassName
 			host.heard(key)
 		end
@@ -588,7 +588,8 @@ return function(host, env, world, heartbeat, signal)
 				ids[p], parts[id] = id, p
 				stats.parts += 1
 			end
-			host.upsert(id, p.CFrame, p.Size, shape(p), p.CanCollide)
+			-- Living characters meet through host.crowd, not by their parts.
+			host.upsert(id, p.CFrame, p.Size, shape(p), p.CanCollide and not (host.embodied and host.embodied(p)))
 		else
 			drop(p)
 		end
@@ -1687,6 +1688,9 @@ return function(host, env, world, heartbeat, signal)
 		return overlap(ws, CFrame.new(pos), Vector3.one * (2 * r), "Ball", params)
 	end)
 	host.query("GetPartsInPart", function(ws, p, params)
+		if typeof(p) ~= "Instance" or not p:IsA("BasePart") then
+			error("Part parameter must be BasePart", 0)
+		end
 		return overlap(ws, p.CFrame, p.Size, shape(p), overlapParams(params, 2, "GetPartsInPart"), p)
 	end)
 	-- Parts overlap when they penetrate by more than overlapIgnored studs.
@@ -1855,6 +1859,10 @@ return function(host, env, world, heartbeat, signal)
 		end
 		k = tostring(k)
 		local odd = string.match(k, "[^%w_%-%./]")
+		if v == nil and (odd or #k > 100) then
+			-- Nothing to clear under a name no attribute can have.
+			return
+		end
 		if k == "" then
 			error('Attribute name cannot be empty ("")', 0)
 		elseif #k > 100 then
@@ -2350,7 +2358,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			host.moving[obj] = true
 			if oldParent then
-				host.leaving(obj, oldParent)
+				host.leaving(obj, oldParent, v)
 			end
 		end
 		-- A write of the value a property already has tells nobody.
@@ -2571,6 +2579,8 @@ return function(host, env, world, heartbeat, signal)
 				error(`Costs must be a table, got {typeof(costs)}`, 2)
 			end
 			path = Instance.new("Path")
+			-- Like some other objects an engine method makes, it has no name of its own.
+			path.Name = "Instance"
 			-- The docs give AgentRadius as 2 by default, but Studio's paths are those of 1.
 			local radius, height = o.AgentRadius or 1, o.AgentHeight or 5
 			local st = {
@@ -3106,15 +3116,19 @@ return function(host, env, world, heartbeat, signal)
 		local joints = {}
 		local function scan(root)
 			for _, o in root:GetDescendants() do
-				if (o:IsA("JointInstance") or o:IsA("WeldConstraint")) and (own[o.Part0] or own[o.Part1]) then
-					joints[o] = true
+				-- Joints that hold nothing, disabled or without one of their parts, stay.
+				if (o:IsA("JointInstance") or o:IsA("WeldConstraint")) and o.Enabled then
+					local a, b = o.Part0, o.Part1
+					if a and b and (own[a] or own[b]) and a:IsDescendantOf(ws) and b:IsDescendantOf(ws) then
+						joints[o] = true
+					end
 				end
 			end
 		end
 		if rig then
 			for _, o in model:GetDescendants() do
 				local class = o.ClassName
-				if class == "AnimationConstraint" or class == "BallSocketConstraint" then
+				if class == "AnimationConstraint" then
 					local a, b = o.Attachment0, o.Attachment1
 					a, b = a and a:FindFirstAncestorWhichIsA("BasePart"), b and b:FindFirstAncestorWhichIsA("BasePart")
 					if own[a] and own[b] then
@@ -3133,41 +3147,26 @@ return function(host, env, world, heartbeat, signal)
 			joint:Destroy()
 		end
 	end
-	-- Dying gives the head, torso and limbs collisions, as GetCanCollideOnDeath
-	-- decides from a fallback of true; Roblox does not document which parts the Dead
-	-- state makes collide. With BreakJointsOnDeath, every joint on the character's
-	-- parts breaks, its rig's constraints included, and the parts fall apart.
-	do
-		local BODY = {}
-		for _, name in
-			{
-				"Head",
-				"UpperTorso",
-				"LowerTorso",
-				"Torso",
-				"Left Arm",
-				"Right Arm",
-				"Left Leg",
-				"Right Leg",
-			}
-		do
-			BODY[name] = true
-		end
-		for _, side in { "Left", "Right" } do
-			for _, limb in { "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot" } do
-				BODY[side .. limb] = true
-			end
-		end
-		function host.die(h)
-			local model = h.Parent
-			for _, part in model:GetChildren() do
-				if isPart(part) and BODY[part.Name] then
-					part.CanCollide = h:GetCanCollideOnDeath(part, true)
+	-- With BreakJointsOnDeath, every joint on a dead character's parts breaks, and they
+	-- fall apart, all colliding. The ball sockets of its body stay, disabled. Without it,
+	-- the AnimationConstraints are disabled instead and the ball sockets hold the body.
+	function host.die(h)
+		local model = h.Parent
+		local class = if h.BreakJointsOnDeath then "BallSocketConstraint" else "AnimationConstraint"
+		for _, part in model:GetChildren() do
+			if host.BODY[part.Name] and isPart(part) then
+				for _, o in part:GetChildren() do
+					if o.ClassName == class and o.Enabled then
+						o.Enabled = false
+					end
+				end
+				if part.Name == "HumanoidRootPart" then
+					part.CanCollide = true
 				end
 			end
-			if h.BreakJointsOnDeath then
-				host.breakJoints(model, true)
-			end
+		end
+		if h.BreakJointsOnDeath then
+			host.breakJoints(model, true)
 		end
 	end
 	method("Model", "BreakJoints", function(model)
@@ -3457,11 +3456,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return false
 		end
-		local function default(o, name)
+		local function default(o, name, method)
 			if type(name) ~= "string" then
 				error(`Unable to cast {typeof(name)} to string`, 3)
 			elseif not host.isProperty(o.ClassName, name) then
-				error(`{name} is not a valid property of {o.ClassName}`, 3)
+				error(`Invalid argument to {method}(): Class {o.ClassName} has no property named \`{name}\``, 0)
 			end
 			if not templates[o.ClassName] then
 				local made = Instance.new(o.ClassName)
@@ -3473,11 +3472,11 @@ return function(host, env, world, heartbeat, signal)
 			return templates[o.ClassName][name]
 		end
 		method("Instance", "IsPropertyModified", function(o, name)
-			local value = default(o, name)
+			local value = default(o, name, "IsPropertyModified")
 			return not same(o[name], value)
 		end)
 		method("Instance", "ResetPropertyToDefault", function(o, name)
-			local value = default(o, name)
+			local value = default(o, name, "ResetPropertyToDefault")
 			if not same(o[name], value) then
 				o[name] = value
 			end
@@ -4018,7 +4017,8 @@ return function(host, env, world, heartbeat, signal)
 		return p.Mass
 	end)
 	method("BasePart", "GetRootPart", function(p)
-		return (assembly(p))
+		-- A part outside a world is in no assembly.
+		return if p:FindFirstAncestorWhichIsA("WorldRoot") then (assembly(p)) else nil
 	end)
 	-- Grounded means rigidly joined to an anchored part, the part itself included.
 	method("BasePart", "IsGrounded", function(p)
@@ -4729,7 +4729,7 @@ return function(host, env, world, heartbeat, signal)
 	-- in one assembly. Angular velocity is not simulated.
 	method("Animator", "ApplyJointVelocities", function(_, motors)
 		if type(motors) ~= "table" then
-			error(`Unable to cast {typeof(motors)} to Array`, 2)
+			error("motors must be an array.", 0)
 		end
 		for _, motor in motors do
 			if typeof(motor) ~= "Instance" or not motor:IsA("Motor6D") then
@@ -4751,13 +4751,11 @@ return function(host, env, world, heartbeat, signal)
 	local function enabled(h, s)
 		return not (disabled[h] and disabled[h][s])
 	end
-	-- PlatformStand is true exactly while the humanoid is in the PlatformStanding state.
-	-- Entering and leaving Freefall, FallingDown, GettingUp, PlatformStanding and
-	-- Ragdoll fire their events. FallingDown (after 3 seconds) and Ragdoll (after 1)
-	-- move to GettingUp unless it is disabled, and GettingUp to Running after half a
-	-- second, a length Roblox does not document. In these states the humanoid falls
-	-- but neither walks, jumps nor turns. In Physics it applies no force at all, and
-	-- its parts move as loose assemblies, as a dead humanoid's do.
+	-- A humanoid takes at most one state a frame, before the physics, in
+	-- host.phases.humanoids, as measured in Studio. FallingDown, GettingUp,
+	-- PlatformStanding, Ragdoll and Seated neither walk, jump nor turn. In Physics it
+	-- applies no force at all, and its parts move as loose assemblies, as a dead
+	-- humanoid's do.
 	local S = Enum.HumanoidStateType
 	local ACTIVE = {
 		[S.Jumping] = "Jumping",
@@ -4766,49 +4764,107 @@ return function(host, env, world, heartbeat, signal)
 		[S.GettingUp] = "GettingUp",
 		[S.PlatformStanding] = "PlatformStanding",
 		[S.Ragdoll] = "Ragdoll",
+		[S.Physics] = "Ragdoll",
+		[S.Landed] = "FreeFalling",
+		[S.Flying] = "FreeFalling",
 	}
-	local HELD = { [S.PlatformStanding] = true, [S.FallingDown] = true, [S.GettingUp] = true, [S.Ragdoll] = true, [S.Physics] = true }
-	local NEXT = { [S.FallingDown] = { 3, S.GettingUp }, [S.Ragdoll] = { 1, S.GettingUp }, [S.GettingUp] = { 0.5, S.Running } }
+	local HELD = {
+		[S.PlatformStanding] = true,
+		[S.FallingDown] = true,
+		[S.GettingUp] = true,
+		[S.Ragdoll] = true,
+		[S.Physics] = true,
+		[S.Seated] = true,
+	}
 	-- Dead and Physics humanoids leave their parts to rigid-body dynamics.
 	host.looseStates = { [S.Dead] = true, [S.Physics] = true }
 	-- A Humanoid that does not evaluate its state machine leaves its character to
 	-- physics, as a ControllerManager character's does.
 	function host.loose(h)
 		local r = rigs[h]
-		return h.Health <= 0 or (r ~= nil and host.looseStates[r.state] == true) or not h.EvaluateStateMachine
+		if r then
+			return host.looseStates[r.state] == true or not h.EvaluateStateMachine
+		end
+		return h.Health <= 0 or not h.EvaluateStateMachine
+	end
+	-- Entering a state sets the collisions of the torso and limbs, as Studio's does. The
+	-- head and the HumanoidRootPart keep what a script gave them.
+	do
+		local TORSO, LIMBS = { Torso = true, UpperTorso = true, LowerTorso = true }, {}
+		for _, side in { "Left", "Right" } do
+			LIMBS[side .. " Arm"], LIMBS[side .. " Leg"] = true, true
+			for _, limb in { "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot" } do
+				LIMBS[side .. limb] = true
+			end
+		end
+		local ALL = {}
+		for _, s in { "FallingDown", "Ragdoll", "Swimming", "Flying", "Dead", "Physics" } do
+			ALL[S[s]] = true
+		end
+		function host.stateCollisions(h, s)
+			local limbs, torso = ALL[s] == true, s ~= S.Jumping
+			for _, part in h.Parent:GetChildren() do
+				local name = part.Name
+				if (TORSO[name] or LIMBS[name]) and isPart(part) then
+					local want = if TORSO[name] then torso else limbs
+					if s == S.Dead then
+						want = h:GetCanCollideOnDeath(part, want)
+					end
+					if part.CanCollide ~= want then
+						part.CanCollide = want
+					end
+				end
+			end
+		end
 	end
 	local function state(h, s)
 		local r = rigs[h]
 		if r and r.state ~= s then
 			local prev = r.state
-			r.state = s
-			r.entered = (r.entered or 0) + 1
-			host.humanoidEvent(h, "StateChanged", prev, s)
-			if ACTIVE[prev] then
+			-- What a state stood for ends with it.
+			if prev == S.PlatformStanding and h.PlatformStand then
+				h.PlatformStand = false
+			elseif prev == S.Seated and (h.Sit or h.SeatPart) then
+				host.seats.unseat(h, r)
+			end
+			r.state, r.age = s, 0
+			if h.Parent then
+				host.stateCollisions(h, s)
+			end
+			if s == S.Dead then
+				if h.Health ~= 0 then
+					h.Health = 0
+				end
+			end
+			if r.gone then
+				-- It left the Workspace in the state it had, which ended there.
+				r.gone = nil
+			elseif ACTIVE[prev] then
 				host.humanoidEvent(h, ACTIVE[prev], false)
+			elseif prev == S.Seated then
+				h.Seated:fire(false, nil)
+			end
+			-- Died fires on leaving Dead too, which only ChangeState does.
+			if s == S.Dead or prev == S.Dead then
+				h.Died:fire()
 			end
 			if ACTIVE[s] then
 				host.humanoidEvent(h, ACTIVE[s], true)
 			end
-			local standing = s == S.PlatformStanding
-			if standing or prev == S.PlatformStanding then
-				h.PlatformStand = standing
+			if s == S.Seated then
+				h.Seated:fire(true, h.SeatPart)
 			end
+			host.humanoidEvent(h, "StateChanged", prev, s)
 			if s == S.Dead and h.Parent then
 				host.die(h)
 			end
 			local loose = host.looseStates
 			if (loose[prev] or loose[s]) and host.loosen then
 				host.loosen(h, s)
-			end
-			local after = NEXT[s]
-			if after then
-				local entered = r.entered
-				env.task.delay(after[1], function()
-					if rigs[h] == r and r.entered == entered and h.Health > 0 and not (disabled[h] and disabled[h][after[2]]) then
-						state(h, after[2])
-					end
-				end)
+				-- Loose parts block walkers, while a living character's do not.
+				for _, part in if h.Parent then host.partsIn(h.Parent) else {} do
+					mark(part)
+				end
 			end
 		end
 	end
@@ -4841,7 +4897,7 @@ return function(host, env, world, heartbeat, signal)
 			local found, n
 			for k = 1, #list, 3 do
 				local part = parts[list[k]]
-				if part and not terrainParts[list[k]] and part.CanCollide and not part:IsDescendantOf(model) then
+				if part and not terrainParts[list[k]] and part.CanCollide and not host.embodied(part) and not part:IsDescendantOf(model) then
 					found, n = part, list[k + 2]
 					break
 				end
@@ -4867,12 +4923,14 @@ return function(host, env, world, heartbeat, signal)
 		return nil
 	end
 	-- Seats, as Roblox documents them: a character that touches an enabled Seat or
-	-- VehicleSeat, or that Seat:Sit seats, is welded to it by a SeatWeld, C0 half a
-	-- stud up and C1 a stud and a half down, so its root sits 2 studs above the seat.
-	-- Occupant, SeatPart and Sit are set, the humanoid enters the Seated state and
-	-- Seated fires. While seated the character rides the seat and does not walk. A
-	-- jump, or the SeatWeld leaving the seat, gets it up, and it cannot sit on that
-	-- seat again for 3 seconds. The rider does not add its mass to a vehicle.
+	-- VehicleSeat, or that Seat:Sit seats, is welded to it by a SeatWeld, from the top
+	-- of the seat to the underside of the character's thighs. Occupant, SeatPart and Sit
+	-- are set, and on the humanoid's next step it enters Seated and Seated fires. While
+	-- seated the character rides the seat and does not walk. A jump, another state or
+	-- the seat's Disabled gets it up, and touching that seat does not sit it again for 3
+	-- seconds. Once the SeatWeld goes, the seat is free, but the humanoid stays Seated
+	-- with its SeatPart until something gets it up. All this was measured in Studio. The
+	-- rider does not add its mass to a vehicle.
 	host.seats = (function()
 		local seated = host.seated or {}
 		host.seated = seated
@@ -4899,7 +4957,8 @@ return function(host, env, world, heartbeat, signal)
 				host.replicate(obj, key)
 			end
 		end
-		local function unseat(h, r)
+		-- Frees the seat and forgets its weld.
+		local function vacate(h, r)
 			local seat, weld = r.seat, r.seatWeld
 			if not seat then
 				return
@@ -4908,64 +4967,108 @@ return function(host, env, world, heartbeat, signal)
 			r.cooldown = r.cooldown or setmetatable({}, { __mode = "k" })
 			r.cooldown[seat] = env.time()
 			r.floor = seat.Material
+			if weld and weld.Parent then
+				weld:Destroy()
+			end
 			if seated[seat] == h then
 				seated[seat] = nil
 				seat.Occupant = nil
 				announce(seat, "Occupant")
 			end
-			if weld and weld.Parent then
-				weld:Destroy()
-			end
+		end
+		local function unseat(h, r)
 			-- A character destroyed while seated, as by a respawn, only leaves the seat.
-			if host.isDestroyed(h) then
-				return
+			if not host.isDestroyed(h) then
+				if h.SeatPart then
+					h.SeatPart = nil
+					announce(h, "SeatPart")
+				end
+				if h.Sit then
+					h.Sit = false
+				end
 			end
-			h.SeatPart = nil
-			announce(h, "SeatPart")
-			if h.Sit then
-				h.Sit = false
+			vacate(h, r)
+		end
+		-- Whether the weld still joins the character to its seat. The seat is free once
+		-- the weld has left it.
+		local function held(h, r)
+			local seat, weld = r.seat, r.seatWeld
+			if not seat then
+				return false
+			elseif weld.Parent ~= seat then
+				vacate(h, r)
+				return false
 			end
-			if h.Health > 0 and rigs[h] == r then
-				state(h, S.Running)
+			return weld.Part0 == seat and weld.Part1 == r.root and weld.Enabled and seat:IsDescendantOf(world)
+		end
+		-- From the root down to the underside of the thighs.
+		local function sitting(model, root)
+			local thigh = model:FindFirstChild("LeftUpperLeg")
+			local hip = root:FindFirstChild("RootRigAttachment")
+			if thigh and hip and isPart(thigh) and hip:IsA("Attachment") then
+				return hip.Position.Y - thigh.Size.Z / 2
 			end
-			h.Seated:fire(false, nil)
+			return -root.Size.Y / 2 - 0.5
+		end
+		local function facing(y)
+			return CFrame.new(0, y, 0, 1, 0, -0, 0, 0, 1, 0, -1, -0)
 		end
 		function host.sit(seat, h)
 			local model = h.Parent
 			local root = model and model:FindFirstChild("HumanoidRootPart")
-			if not (root and isPart(root)) or h.Health <= 0 or seat:IsDescendantOf(model) then
+			if not (root and isPart(root)) or h.Health <= 0 or seat:IsDescendantOf(model) or not seat:IsDescendantOf(world) then
 				return
 			end
 			local r = rigs[h] or host.rigOf(h)
-			if r.seat == seat then
+			if h.SeatPart then
+				-- Seated already: asked for another seat, it only loses the one it has.
+				if h.SeatPart ~= seat then
+					vacate(h, r)
+				end
 				return
 			end
-			unseat(h, r)
 			local other = seated[seat]
 			if other and rigs[other] then
-				unseat(other, rigs[other])
+				if other:IsDescendantOf(world) then
+					host.seats.held(other, rigs[other])
+				else
+					unseat(other, rigs[other])
+				end
+				if seated[seat] then
+					return
+				end
 			end
-			local weld = Instance.new("Weld")
-			weld.Name, weld.C0, weld.C1 = "SeatWeld", CFrame.new(0, 0.5, 0), CFrame.new(0, -1.5, 0)
-			seatWelds[weld] = true
-			weld.Part0, weld.Part1, weld.Parent = seat, root, seat
-			r.seat, r.seatWeld = seat, weld
+			r.seat = seat
 			seated[seat] = h
 			seat.Occupant = h
-			h.SeatPart = seat
 			announce(seat, "Occupant")
+			h.SeatPart = seat
 			announce(h, "SeatPart")
 			if not h.Sit then
 				h.Sit = true
 			end
-			state(h, S.Seated)
-			ride(h, r)
-			h.Seated:fire(true, seat)
+			local weld = Instance.new("Weld")
+			weld.Name = "SeatWeld"
+			weld.C0 = facing(seat.Size.Y / 2)
+			weld.C1 = facing(sitting(model, root))
+			seatWelds[weld] = true
+			weld.Part0, weld.Part1 = seat, root
+			r.seatWeld = weld
+			weld.Parent = seat
+			if held(h, r) then
+				ride(h, r)
+			end
 		end
 		after.Sit = function(h, on)
 			local r = rigs[h]
-			if not on and r and r.seat then
+			if not on and r and h.SeatPart then
 				unseat(h, r)
+			end
+		end
+		after.Disabled = function(seat, off)
+			local h = off and seated[seat]
+			if h and rigs[h] then
+				unseat(h, rigs[h])
 			end
 		end
 		-- Seats in the Workspace, so a frame without any skips the touch test.
@@ -5007,7 +5110,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-		return { ride = ride, unseat = unseat, touch = touchSeats }
+		return { ride = ride, unseat = unseat, held = held, touch = touchSeats }
 	end)()
 	-- The ids of the collidable parts in a character's own model, such as a held
 	-- tool's, which its capsule passes through: in Roblox a character's own parts
@@ -5055,18 +5158,11 @@ return function(host, env, world, heartbeat, signal)
 		-- Movement properties come from the owning client's copy of the Humanoid.
 		local m = host.mover(h)
 		local root = r.root
-		if r.seat then
-			local seat, weld = r.seat, r.seatWeld
-			local held = weld.Parent == seat and weld.Part0 == seat and weld.Part1 == root and weld.Enabled
-			if not (held and h.Parent and root.Parent and h.Health > 0 and seat:IsDescendantOf(world)) then
-				host.seats.unseat(h, r)
-			elseif h.Jump and enabled(h, S.Jumping) then
-				host.seats.unseat(h, r)
-			else
-				h.Jump = false
-				host.seats.ride(h, r)
-				return
-			end
+		if h.SeatPart and not (h.Parent and h:IsDescendantOf(world)) then
+			host.seats.unseat(h, r)
+		elseif r.seat and host.seats.held(h, r) then
+			host.seats.ride(h, r)
+			return
 		end
 		if not h.Parent or not root.Parent then
 			rigs[h] = nil
@@ -5093,6 +5189,10 @@ return function(host, env, world, heartbeat, signal)
 		local standing = HELD[r.state] == true
 		local scale = host.scaleOf(h.Parent) * host.heightOf(h.Parent)
 		local stand = host.standOf(h, root)
+		if r.state == S.PlatformStanding or r.state == S.Seated then
+			-- Nothing holds these up: they lie on the bottom of the torso.
+			stand = root.Size.Y / 2
+		end
 		-- Surfaces up to MaxSlopeAngle (0 to 89 degrees) are ground the humanoid walks
 		-- up and stands on; steeper ones slide it down, as Roblox documents.
 		local walkable = math.cos(math.rad(math.clamp(m.MaxSlopeAngle, 0, 89))) - 1e-4
@@ -5224,12 +5324,14 @@ return function(host, env, world, heartbeat, signal)
 			-- example relies on.
 			local jumped = not standing
 				and enabled(h, S.Jumping)
-				and (r.leap or (h.Jump and (climbing or r.floor ~= Enum.Material.Air)))
+				and (r.leap or (h.Jump and climbing))
 			if jumped then
 				y = takeoff()
 			end
 			r.leap = nil
-			h.Jump = false
+			if jumped and h.Jump then
+				h.Jump = false
+			end
 			-- A fast character's step can miss the floor for a frame, which still counts.
 			r.aloft = if jumped then 9 elseif r.floor ~= Enum.Material.Air then 0 else (r.aloft or 9) + 1
 			local grounded = not standing and r.aloft <= 3
@@ -5267,7 +5369,9 @@ return function(host, env, world, heartbeat, signal)
 			if not standing then
 				local now
 				if jumped then
-					now, r.lost = S.Jumping, 0
+					-- Jumping lasts from the frame's start to its end.
+					state(h, S.Jumping)
+					now, r.lost = S.Freefall, 0
 				elseif r.state == S.Freefall or r.state == S.Jumping then
 					local near = floor ~= 0 or (speed.Y < 0 and WALK.below(h, q, stand, WALK.land) ~= nil)
 					now = if not near then S.Freefall elseif enabled(h, S.Landed) then S.Landed else S.Running
@@ -5283,9 +5387,17 @@ return function(host, env, world, heartbeat, signal)
 						r.floor = material
 					end
 					now = if r.lost > 0.1 - 1e-6 then S.Freefall else r.state
-					if now ~= S.Freefall and now ~= S.Landed then
+					if now ~= S.Freefall and now ~= S.Landed and now ~= S.Flying and now ~= S.Swimming then
 						now = S.Running
 					end
+				end
+				if r.state == S.Swimming and now == S.Running and enabled(h, S.GettingUp) then
+					-- Out of the water it gets up first, on the next frame.
+					now = r.state
+				elseif now == S.Freefall and not enabled(h, now) then
+					now = r.state
+				elseif now == S.Landed and h.Jump then
+					h.Jump = false
 				end
 				state(h, now)
 			end
@@ -5730,23 +5842,25 @@ return function(host, env, world, heartbeat, signal)
 		local function inCharacter(p)
 			return not limbs[p] and livingOwner(p) ~= nil
 		end
+		-- A living character's own body does not block walkers. What else a script put in
+		-- its model does.
+		do
+			local BODY = { Head = true, HumanoidRootPart = true }
+			host.BODY = BODY
+			for _, name in { "Torso", "UpperTorso", "LowerTorso" } do
+				BODY[name] = true
+			end
+			for _, side in { "Left", "Right" } do
+				for _, limb in { " Arm", " Leg", "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot" } do
+					BODY[side .. limb] = true
+				end
+			end
+			function host.embodied(p)
+				return BODY[p.Name] == true and inCharacter(p)
+			end
+		end
 		function host.dyn.simulated(p)
 			return bodyOf[p] ~= nil
-		end
-		-- The generated rigs never collide, while Studio's collide by their root,
-		-- torso and head, an R6 root aside; in the Physics state those parts collide
-		-- here as they would in Roblox.
-		local STUDIO = { Head = true, Torso = true, UpperTorso = true, LowerTorso = true }
-		local function collides(p)
-			if p.CanCollide then
-				return true
-			end
-			local h = p.Parent and p.Parent:FindFirstChildOfClass("Humanoid")
-			local r = h and h.Health > 0 and rigs[h]
-			if not (r and r.state == Enum.HumanoidStateType.Physics) then
-				return false
-			end
-			return STUDIO[p.Name] or (p.Name == "HumanoidRootPart" and h.RigType == Enum.HumanoidRigType.R15)
 		end
 		local function collider(p, massless)
 			local props = p.CurrentPhysicalProperties
@@ -5761,7 +5875,7 @@ return function(host, env, world, heartbeat, signal)
 				elasticity = props.Elasticity,
 				frictionWeight = props.FrictionWeight,
 				elasticityWeight = props.ElasticityWeight,
-				collide = collides(p),
+				collide = p.CanCollide,
 				group = bit,
 				mask = mask,
 			}
@@ -6106,6 +6220,7 @@ return function(host, env, world, heartbeat, signal)
 				D.drive(j.key, first, 6 - first, "spring", zero, max, c.MaxTorque, c.MaxAngularVelocity, c.Responsiveness / 2)
 			end
 		end
+		local PINNED = { BallSocketConstraint = true, HingeConstraint = true, UniversalConstraint = true }
 		local function rejoin()
 			rejoining = false
 			for _, j in joints do
@@ -6117,12 +6232,16 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			joints = {}
+			-- Two parts that a ball socket, hinge or universal joint holds together do not
+			-- collide with each other. Other constraints leave them solid.
 			-- Enabled NoCollisionConstraints in the Workspace keep their two parts in it
 			-- from colliding; a character's capsule stands for its HumanoidRootPart.
 			local apart = {}
 			for _, c in world:GetDescendants() do
-				if c.ClassName == "NoCollisionConstraint" and c.Enabled then
-					local a, b = c.Part0, c.Part1
+				local jointed = PINNED[c.ClassName] and host.constraintActive(c)
+				if jointed or (c.ClassName == "NoCollisionConstraint" and c.Enabled) then
+					local a = if jointed then host.attachmentPart(c.Attachment0) else c.Part0
+					local b = if jointed then host.attachmentPart(c.Attachment1) else c.Part1
 					if a and b and a ~= b and ids[a] and ids[b] and a:IsDescendantOf(world) and b:IsDescendantOf(world) then
 						table.insert(apart, { ids[a], ids[b] })
 					end
@@ -6790,6 +6909,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return
 		end
+		if not (h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")) then
+			-- It remembers where to go but has nothing to walk with.
+			h.WalkToPart = part
+			h.WalkToPoint = if part then part.CFrame:PointToObjectSpace(target) else target
+			return
+		end
 		local r = rig(h)
 		r.assigning = true
 		h.WalkToPart = part
@@ -6807,15 +6932,6 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
-	after.PlatformStand = function(h, standing)
-		local r = rigs[h]
-		local S = Enum.HumanoidStateType
-		if r and standing then
-			state(h, S.PlatformStanding)
-		elseif r and r.state == S.PlatformStanding then
-			state(h, if r.floor == Enum.Material.Air then S.Freefall else S.Running)
-		end
-	end
 	-- Relative to the camera, a direction turns with the camera's heading only.
 	local function move(h, dir, relativeToCamera)
 		if typeof(dir) ~= "Vector3" then
@@ -6828,7 +6944,7 @@ return function(host, env, world, heartbeat, signal)
 			dir = CFrame.Angles(0, yaw, 0):VectorToWorldSpace(dir)
 		end
 		h = host.drives(h)
-		if not h then
+		if not h or not (h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")) then
 			return
 		end
 		local r = rig(h)
@@ -6882,7 +6998,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("Humanoid", "AddAccessory", function(h, accessory)
 		if typeof(accessory) ~= "Instance" or not accessory:IsA("Accoutrement") then
-			error("AddAccessory expects an Accessory", 2)
+			error("AddAccessory should be passed a valid Accessory object.", 0)
 		end
 		local model = character(h)
 		accessory.Parent = model
@@ -6947,6 +7063,9 @@ return function(host, env, world, heartbeat, signal)
 		return part:IsA("BasePart") and h.Parent ~= nil and part.Parent == h.Parent
 	end
 	method("Humanoid", "GetBodyPartR15", function(h, part)
+		if part == nil then
+			error("GetBodyPartR15 must be passed a non-nil part.", 0)
+		end
 		if not bodyPart(h, part) then
 			return Enum.BodyPartR15.Unknown
 		end
@@ -7094,10 +7213,8 @@ return function(host, env, world, heartbeat, signal)
 	-- No avatar collider or Avatar Settings collision rules are simulated, so the
 	-- normal Dead state decides every part, which is the fallback.
 	method("Humanoid", "GetCanCollideOnDeath", function(_, part, fallback)
-		if part == nil then
-			error("Argument 1 missing or nil", 2)
-		elseif typeof(part) ~= "Instance" or not part:IsA("BasePart") then
-			error(`Unable to cast {typeof(part)} to BasePart`, 2)
+		if typeof(part) ~= "Instance" or not part:IsA("BasePart") then
+			error("GetCanCollideOnDeath must be passed a non-nil part.", 0)
 		end
 		return fallback == true
 	end)
@@ -7124,8 +7241,10 @@ return function(host, env, world, heartbeat, signal)
 		return hook:Invoke(animation) == true
 	end)
 	method("Humanoid", "GetLimb", function(h, part)
-		if typeof(part) ~= "Instance" or h.Parent == nil or part.Parent ~= h.Parent then
-			error("GetLimb: the part must be a child of the Humanoid's parent", 2)
+		if part == nil then
+			error("GetLimb must be passed a non-nil part.", 0)
+		elseif part:IsA("BasePart") and (h.Parent == nil or part.Parent ~= h.Parent) then
+			error("Part is not a child of Humanoid", 0)
 		end
 		local limb = part:IsA("BasePart") and LIMBS[part.Name]
 		return if limb then Enum.Limb[limb] else Enum.Limb.Unknown
@@ -7143,29 +7262,142 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return rig(h).state
 	end)
-	-- StrafingNoPhysics is unused: Roblox reverts it to RunningNoPhysics, so
-	-- Humanoid.Strafing never fires.
+	-- Asking for one of these changes nothing, so Humanoid.Strafing never fires.
+	local IGNORED = {
+		[Enum.HumanoidStateType.None] = true,
+		[Enum.HumanoidStateType.RunningNoPhysics] = true,
+		[Enum.HumanoidStateType.StrafingNoPhysics] = true,
+	}
+	-- ChangeState takes a disabled state too.
 	method("Humanoid", "ChangeState", function(h, s)
-		if s == Enum.HumanoidStateType.StrafingNoPhysics then
-			s = Enum.HumanoidStateType.RunningNoPhysics
+		local target = host.drives(h)
+		if target and rigs[target] and not IGNORED[s] then
+			rigs[target].want = s
 		end
-		local target = enabled(h, s) and host.drives(h)
-		if not target then
-			return
-		elseif s == Enum.HumanoidStateType.Dead and rigs[target] then
-			-- Changing to Dead kills the humanoid.
-			target.Health = 0
-		elseif s == Enum.HumanoidStateType.Jumping and rigs[target] then
-			rigs[target].leap = true
-		elseif s == Enum.HumanoidStateType.Swimming then
-			-- Out of the water, Swimming becomes GettingUp, as Roblox documents.
-			local root = target.Parent and target.Parent:FindFirstChild("HumanoidRootPart")
-			if not (root and isPart(root) and host.inWater(root.Position)) then
-				s = Enum.HumanoidStateType.GettingUp
+	end)
+	-- Once a frame, before the physics, each humanoid dies if its health is gone, or
+	-- takes the state a script last asked for, or moves on from the one it is in. A
+	-- humanoid that a script changed from Dead dies again on the next frame.
+	local function transition(h, r)
+		local S = Enum.HumanoidStateType
+		local now, want = r.state, r.want
+		r.want = nil
+		r.age = (r.age or 0) + 1
+		if want == S.Dead or (now ~= S.Dead and h.Health <= 0 and enabled(h, S.Dead)) then
+			if h.Jump and now ~= S.Dead then
+				h.Jump = false
+			end
+			return S.Dead
+		elseif now == S.Dead and h.Health ~= 0 then
+			h.Health = 0
+		end
+		if want then
+			r.leap = want == S.Jumping or nil
+			if want == S.Swimming and now ~= want then
+				host.humanoidEvent(h, "Swimming", 0)
+			end
+			return want
+		elseif now == S.Dead or now == S.Physics then
+			return nil
+		elseif now == S.Seated then
+			if h.PlatformStand and enabled(h, S.PlatformStanding) then
+				return S.PlatformStanding
+			elseif h.Jump and enabled(h, S.Jumping) then
+				-- A jump leaves a seat, while a humanoid that only sits stands up.
+				local seat = h.SeatPart
+				host.seats.unseat(h, r)
+				h.Jump = false
+				r.leap = seat ~= nil or nil
+				return if seat then S.Jumping else S.Running
+			end
+			return if h.Sit then nil else S.Running
+		elseif h.Sit and enabled(h, S.Seated) then
+			return S.Seated
+		elseif now == S.PlatformStanding then
+			return if h.PlatformStand then nil else S.Running
+		elseif h.PlatformStand and enabled(h, S.PlatformStanding) then
+			return S.PlatformStanding
+		elseif now == S.GettingUp then
+			return S.Running
+		elseif h.Jump and (now == S.Running or now == S.RunningNoPhysics) and r.floor ~= Enum.Material.Air and enabled(h, S.Jumping) then
+			h.Jump = false
+			r.leap = true
+			return S.Jumping
+		elseif not enabled(h, S.GettingUp) then
+			return nil
+		elseif now == S.FallingDown then
+			return if r.age >= 180 then S.GettingUp else nil
+		elseif now == S.Ragdoll then
+			return if r.floor ~= Enum.Material.Air then S.GettingUp else nil
+		elseif now == S.Swimming and not host.inWater(r.root.Position) then
+			return S.GettingUp
+		end
+		return nil
+	end
+	-- A humanoid that RequiresNeck dies once its head comes off its torso: the head or
+	-- torso leaves the model or is renamed, or what joined them goes. An R15 rig's
+	-- AnimationConstraint counts while it is there, disabled or not.
+	local function neck(model, r)
+		local head = model:FindFirstChild("Head")
+		local torso = head and (model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso"))
+		if not (torso and isPart(head) and isPart(torso)) then
+			return false
+		end
+		local j = r.neckJoint
+		if not (j and j.Parent and j:IsDescendantOf(model)) then
+			j = nil
+			for _, c in head:GetChildren() do
+				if c.ClassName == "AnimationConstraint" then
+					j = c
+				end
+			end
+			r.neckJoint = j
+		end
+		if j then
+			local a, b = j.Attachment0, j.Attachment1
+			a, b = a and host.attachmentPart(a), b and host.attachmentPart(b)
+			return (a == head and b == torso) or (a == torso and b == head)
+		end
+		-- One that lost its constraint is not held by a weld instead.
+		return r.neck ~= "constraint" and assembly(head) == assembly(torso)
+	end
+	local function beheaded(h, r)
+		local held = neck(h.Parent, r)
+		local lost = r.neck and not held
+		r.neck = if not held then nil elseif r.neckJoint then "constraint" else "joint"
+		return lost and h.RequiresNeck
+	end
+	-- A humanoid that leaves the Workspace leaves its seat or stops standing on a
+	-- platform at once, and takes its next state when it is back.
+	function host.departing(o, to)
+		for h, r in rigs do
+			local held = (r.state == S.Seated and (h.Sit or h.SeatPart)) or (r.state == S.PlatformStanding and h.PlatformStand)
+			if held and (h == o or h:IsDescendantOf(o)) and h:IsDescendantOf(world) and not (to and (to == world or to:IsDescendantOf(world))) then
+				if r.state == S.Seated then
+					host.seats.unseat(h, r)
+				else
+					h.PlatformStand = false
+				end
+				r.gone = true
 			end
 		end
-		state(target, s)
-	end)
+	end
+	function host.phases.humanoids()
+		local moved = false
+		for h, r in rigs do
+			if h.EvaluateStateMachine and h.Parent and h:IsDescendantOf(world) and r.root.Parent then
+				if r.state ~= S.Dead and beheaded(h, r) then
+					h.Health = 0
+				end
+				local s = transition(h, r)
+				if s and s ~= r.state then
+					state(h, s)
+					moved = true
+				end
+			end
+		end
+		return moved
+	end
 	method("Humanoid", "SetStateEnabled", function(h, s, on)
 		assert(typeof(s) == "EnumItem" and s.EnumType == Enum.HumanoidStateType, "Expected a HumanoidStateType")
 		on = on == true
@@ -7192,7 +7424,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 			node = node.Parent
 		end
-		h.Health = math.max(0, h.Health - n)
+		if n ~= 0 then
+			host.unclamped = true
+			h.Health -= n
+			host.unclamped = nil
+		end
 	end)
 	-- Applying a description loads its assets from headless.assets, keyed by asset ID:
 	-- the instance itself or a model holding one. Accessories, listed in the rigid
@@ -7894,7 +8130,7 @@ return function(host, env, world, heartbeat, signal)
 			part.Name = name
 			part.Size = size
 			part.CFrame = CFrame.new(pos)
-			part.CanCollide = false
+			part.CanCollide = name == "Head" or name == "Torso" or name == "UpperTorso" or name == "LowerTorso" or (name == "HumanoidRootPart" and kind == Enum.HumanoidRigType.R15)
 			part.CanQuery = true
 			part.Parent = m
 			if color then
@@ -8283,7 +8519,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	local function applyDescription(h, desc, reset)
 		if typeof(desc) ~= "Instance" or not desc:IsA("HumanoidDescription") then
-			error(`invalid argument #1 (HumanoidDescription expected, got {typeof(desc)})`, 3)
+			error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
 		end
 		local model = h.Parent
 		env.task.wait()
@@ -8674,7 +8910,11 @@ return function(host, env, world, heartbeat, signal)
 			if not ok then
 				old = 100
 			end
-			set(o, k, math.clamp(v, 0, o.MaxHealth))
+			-- TakeDamage can take it past either end; a dead humanoid's returns to 0.
+			if not host.unclamped then
+				v = math.clamp(v, 0, o.MaxHealth)
+			end
+			set(o, k, v)
 			if host.replicate then
 				host.replicate(o, k)
 			end
@@ -8682,11 +8922,9 @@ return function(host, env, world, heartbeat, signal)
 				host.announce(o, k, o.Health, old)
 				send(o, "HealthChanged", o.Health)
 			end
-			if old > 0 and v <= 0 then
-				state(o, Enum.HumanoidStateType.Dead)
+			if old > 0 and v <= 0 and not rigs[o] then
 				o.Died:fire()
 			end
-			changed(o, k)
 			return true
 		end
 	end

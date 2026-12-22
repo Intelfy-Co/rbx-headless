@@ -121,10 +121,13 @@ return function(host, env)
 	end
 
 	method("WrapDeformer", "SetCageMeshContent", function(d, content, origin)
+		if type(content) == "number" or type(content) == "string" then
+			content = env.Content.fromUri(tostring(content))
+		end
 		if content == nil then
 			error("Argument 1 missing or nil", 2)
 		elseif typeof(content) ~= "Content" then
-			error(`Unable to cast {typeof(content)} to Content`, 2)
+			error(`Unable to cast {host.castName(content)} to Content`, 2)
 		elseif origin ~= nil and typeof(origin) ~= "CFrame" then
 			error(`Unable to cast {typeof(origin)} to CoordinateFrame`, 2)
 		end

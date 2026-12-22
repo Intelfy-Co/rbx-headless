@@ -36,8 +36,11 @@ return function(host, env)
 			node = get(node, "Parent")
 		end
 	end
-	-- Before `o` leaves its parent.
-	function host.leaving(o, from)
+	-- Before `o` leaves its parent for another one, or for none.
+	function host.leaving(o, from, to)
+		if host.departing then
+			host.departing(o, to)
+		end
 		if heard.DescendantRemoving then
 			toAncestors(from, "DescendantRemoving", branch(o, {}))
 		end

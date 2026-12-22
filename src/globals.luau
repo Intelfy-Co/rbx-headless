@@ -452,7 +452,15 @@ return function(host, env, now)
 				return true
 			end,
 			tostring = function(s)
-				return `{s.Time}, {tostring(s.Value)}, {s.Interpolation.Name}`
+				-- Studio writes nothing for a ValueCurveKey.
+				if valueType == nil then
+					return ""
+				end
+				local left, right = s.LeftTangent, s.RightTangent
+				if valueType == "CFrame" then
+					left, right = left or 0, right or 0
+				end
+				return `\{{s.Interpolation.Name}, {s.Time}, {tostring(s.Value)}, {left}, {right}}`
 			end,
 		})
 		local function new(time, value, interpolation)
