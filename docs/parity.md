@@ -462,13 +462,13 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 375. [x] **Method answers.** (#75) 946 methods, called on fresh objects with twelve kinds of arguments, return or refuse as Studio does in all but 8. Methods whose answers depend on the session were left out.
 376. [x] **Characters under streaming.** (#75) A character's body parts always reach every client. Before, a far one could arrive with only its Humanoid.
 377. [x] **Near planes.** (#75) A client's current camera has its near plane 0.1 studs away and any other camera 0.5, and screen rays start on it.
-378. [x] **References from outside the place.** A Weld, ObjectValue or any other instance not yet in the place reads back the part it was given. In a loaded place, `weld.Part0` read nil until the weld had a parent.
-379. [x] **Wrong values in writes.** All 2,366 properties of the classes a script can create were written with 27 kinds of values. Type is checked before read-only access, enum numbers, bools and strings convert, and errors match Studio's in all but 4 properties.
-380. [x] **Change reports.** For 1,931 properties, a write reports the same names in the same order as in Studio, in all but one. 224 differed before.
-381. [x] **Linked properties.** TextScaled and TextWrapped, VehicleSeat's whole and fractional controls, LookAtPosition, PrimaryAxisOnly, IgnoreGuiInset and the tangent and drag axes move together as in Studio.
-382. [x] **Wires in the place.** A Wire connects only when it and both ends are in the place and no other wire joins the same pins, and reports Connected when Studio does.
-383. [x] **Unset physical properties.** `PhysicalProperties.new` with one value that is no material gives Studio's empty value, which clears CustomPhysicalProperties. HumanoidDescription accessory lists keep only IDs.
-384. [x] **Replayed writes and reports.** `cargo test --test studio` now also replays the property sweeps, more than 6,400 recorded cases in all.
+378. [x] **References from outside the place.** (#76) A Weld, ObjectValue or any other instance not yet in the place reads back the part it was given. In a loaded place, `weld.Part0` read nil until the weld had a parent.
+379. [x] **Wrong values in writes.** (#76) All 2,366 properties of the classes a script can create were written with 27 kinds of values. Type is checked before read-only access, enum numbers, bools and strings convert, and errors match Studio's in all but 4 properties.
+380. [x] **Change reports.** (#76) For 1,931 properties, a write reports the same names in the same order as in Studio, in all but one. 224 differed before.
+381. [x] **Linked properties.** (#76) TextScaled and TextWrapped, VehicleSeat's whole and fractional controls, LookAtPosition, PrimaryAxisOnly, IgnoreGuiInset and the tangent and drag axes move together as in Studio.
+382. [x] **Wires in the place.** (#76) A Wire connects only when it and both ends are in the place and no other wire joins the same pins, and reports Connected when Studio does.
+383. [x] **Unset physical properties.** (#76) `PhysicalProperties.new` with one value that is no material gives Studio's empty value, which clears CustomPhysicalProperties. HumanoidDescription accessory lists keep only IDs.
+384. [x] **Replayed writes and reports.** (#76) `cargo test --test studio` now also replays the property sweeps, more than 6,400 recorded cases in all.
 
 ## Keeping it current
 
