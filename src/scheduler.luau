@@ -38,6 +38,9 @@ return function()
 		current = owners[co]
 		local result = table.pack(coroutine.resume(co, ...))
 		current = old
+		if phases.settled and coroutine.status(co) == "dead" then
+			phases.settled(co, result)
+		end
 		local finish = finishers[co]
 		if finish and coroutine.status(co) == "dead" then
 			finishers[co] = nil
@@ -118,6 +121,9 @@ return function()
 	function task.cancel(co)
 		cancelled[co] = true
 		coroutine.close(co)
+		if phases.settled then
+			phases.settled(co)
+		end
 	end
 	-- Parallel Luau phases. A thread marked parallel runs desynchronized until it
 	-- synchronizes. Switching phase resumes the thread at the next resumption point
