@@ -19391,3 +19391,69 @@ fn rig_descriptions_find_joints_by_name() {
         0,
     );
 }
+
+#[test]
+fn wireframes_and_2d_particles_keep_what_is_drawn() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local wire = Instance.new("WireframeHandleAdornment")
+        wire.Color3 = Color3.new(1, 0, 0)
+        wire:AddLine(V(0, 0, 0), V(1, 0, 0))
+        wire.Color3, wire.Thickness = Color3.new(0, 1, 0), 3
+        wire:AddLines({ V(0, 0, 0), V(0, 1, 0), V(5, 5, 5) })
+        wire:AddPath({ V(0, 0, 0), V(1, 0, 0), V(1, 1, 0) }, true)
+        wire:AddPath({ V(0, 0, 0), V(1, 0, 0), V(1, 1, 0) }, false)
+        wire:AddText(V(0, 2, 0), "hello")
+        local drawn = headless.wireframe(wire)
+        assert(#drawn.Lines == 7 and #drawn.Texts == 1 and drawn.Texts[1].Size == 12 and drawn.Texts[1].Text == "hello")
+        assert(drawn.Lines[1].Color3 == Color3.new(1, 0, 0) and drawn.Lines[1].Thickness == 1 and drawn.Lines[2].Thickness == 3)
+        assert(drawn.Lines[5].From == V(1, 1, 0) and drawn.Lines[5].To == V(0, 0, 0))
+        local function fails(want, name, ...)
+            local ok, err = pcall(wire[name], wire, ...)
+            assert(not ok and string.find(err, want, 1, true), err)
+        end
+        fails("Unable to cast double to Vector3", "AddLine", 1, V(0, 0, 0))
+        fails("Variant cast failed", "AddLines", { 1, 2 })
+        fails("Argument 2 missing or nil", "AddPath", { V(0, 0, 0) })
+        fails("Unable to cast string to int", "AddText", V(0, 0, 0), "a", "x")
+        wire:Clear()
+        assert(#headless.wireframe(wire).Lines == 0 and #headless.wireframe(wire).Texts == 0)
+
+        local player = headless.join(11)
+        local gui = Instance.new("ScreenGui")
+        local screen = Instance.new("PlayerGui")
+        screen.Parent, gui.Parent = player, screen
+        local frame = Instance.new("Frame")
+        frame.Parent = gui
+        local emitter = Instance.new("ParticleEmitter2D")
+        emitter.Lifetime = NumberRange.new(1)
+        emitter:Emit(5)
+        assert(headless.particles(emitter) == 0)
+        emitter.Rate = 10
+        emitter.Parent = frame
+        task.wait(0.55)
+        assert(headless.particles(emitter) == 5, headless.particles(emitter))
+        emitter.Enabled = false
+        emitter:Emit()
+        assert(headless.particles(emitter) == 21)
+        emitter:Clear()
+        assert(headless.particles(emitter) == 0)
+        emitter:Emit(3)
+        task.wait(1.1)
+        assert(headless.particles(emitter) == 0 and not pcall(emitter.Emit, emitter, "x"))
+
+        local portal = Instance.new("AdPortal")
+        local ok, err = pcall(function() portal.Parent = workspace end)
+        assert(not ok and string.find(err, "AdPortal must be parented to a Part.", 1, true), err)
+        portal.Parent = Instance.new("Part")
+        assert(portal.Status == Enum.AdUnitStatus.Inactive and Instance.new("AdGui").Status == Enum.AdUnitStatus.Inactive)
+        assert(not pcall(function() portal.Status = Enum.AdUnitStatus.Active end))
+    "#,
+        ],
+        0,
+    );
+}

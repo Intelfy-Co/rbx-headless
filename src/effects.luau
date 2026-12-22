@@ -28,6 +28,13 @@ return function(host, env, heartbeat)
 	local rng = env.Random.new(host.seed + 5851)
 	local function inWorld(e)
 		local parent = raw(e, "Parent")
+		-- A 2D emitter needs a GuiObject that is on screen: in a PlayerGui or a Workspace.
+		if parent ~= nil and raw(e, "ClassName") == "ParticleEmitter2D" then
+			return call(parent, "IsA", "GuiObject")
+				and call(parent, "FindFirstAncestorWhichIsA", "LayerCollector") ~= nil
+				and (call(parent, "FindFirstAncestorOfClass", "PlayerGui") or call(parent, "FindFirstAncestorOfClass", "Workspace"))
+					~= nil
+		end
 		return parent ~= nil
 			and (call(parent, "IsA", "BasePart") or call(parent, "IsA", "Attachment"))
 			and call(parent, "FindFirstAncestorOfClass", "Workspace") ~= nil
@@ -139,7 +146,7 @@ return function(host, env, heartbeat)
 	end
 
 	local function see(obj)
-		if call(obj, "IsA", "ParticleEmitter") then
+		if call(obj, "IsA", "ParticleEmitter") or call(obj, "IsA", "ParticleEmitter2D") then
 			emitter(obj)
 		elseif call(obj, "IsA", "BillboardGui") and not billboards[obj] and stored("DistanceStep")(obj) > 0 then
 			watchBillboard(obj, nil)
@@ -171,6 +178,7 @@ return function(host, env, heartbeat)
 		end
 		if
 			call(o, "FindFirstChildWhichIsA", "ParticleEmitter", true)
+			or call(o, "FindFirstChildWhichIsA", "ParticleEmitter2D", true)
 			or call(o, "FindFirstChildWhichIsA", "BillboardGui", true)
 			or call(o, "FindFirstChildWhichIsA", "Trail", true)
 		then
@@ -185,26 +193,31 @@ return function(host, env, heartbeat)
 	-- Emit adds particles, 16 by default, to an emitter in the Workspace, each living
 	-- a random time in its Lifetime range on the emitter's clock. headless.emitted
 	-- counts them all.
-	method("ParticleEmitter", "Emit", function(e, n)
-		n = if n == nil then 16 else n
-		if type(n) ~= "number" then
-			error(`Unable to cast {typeof(n)} to int`, 2)
-		end
-		n = math.max(0, math.floor(n))
-		headless.emitted = (headless.emitted or 0) + n
-		local state = emitter(e)
-		if state.inWorld then
-			for _ = 1, n do
-				table.insert(state.particles, state.clock + lifetime(state.life))
+	for _, class in { "ParticleEmitter", "ParticleEmitter2D" } do
+		method(class, "Emit", function(e, n)
+			n = if n == nil then 16 else n
+			if type(n) ~= "number" then
+				error(`Unable to cast {typeof(n)} to int`, 2)
 			end
-		end
-	end)
-	method("ParticleEmitter", "Clear", function(e)
-		table.clear(emitter(e).particles)
-	end)
+			n = math.max(0, math.floor(n))
+			headless.emitted = (headless.emitted or 0) + n
+			local state = emitter(e)
+			if state.inWorld then
+				for _ = 1, n do
+					table.insert(state.particles, state.clock + lifetime(state.life))
+				end
+			end
+		end)
+		method(class, "Clear", function(e)
+			table.clear(emitter(e).particles)
+		end)
+	end
 	-- How many particles an emitter has alive.
 	function headless.particles(e)
-		assert(typeof(e) == "Instance" and e:IsA("ParticleEmitter"), "Expected a ParticleEmitter")
+		assert(
+			typeof(e) == "Instance" and (e:IsA("ParticleEmitter") or e:IsA("ParticleEmitter2D")),
+			"Expected a ParticleEmitter"
+		)
 		return #emitter(e).particles
 	end
 	derive("ParticleEmitter", {
