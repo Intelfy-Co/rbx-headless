@@ -244,3 +244,11 @@ The planner projects airborne endpoints down to solid support within about 40 st
 The planner checks the agent capsule along horizontal and vertical segments. It samples the ground between landings and marks short gaps and rises over 1.5 studs as jumps. It allows rises up to five studs with jumping enabled and drops up to 12 studs. These checks approximate a jump. Actual movement depends on speed, gravity and jump power.
 
 A path can miss a narrow opening or an obstacle between samples. The search stops after roughly 4,500 sampled cells per pass. A failed search returns `NoPath` with no waypoints. Recompute after geometry changes. Validate movement with `MoveToFinished` and an assertion on the final position, especially on slopes, thin ledges and stacked floors.
+
+## Errors, conversions and destroyed instances
+
+- An error a script catches with `pcall`, `xpcall` or `coroutine.resume` is a string in Studio's words, such as `Nope is not a valid member of Part "Workspace.Part"` or `Argument 1 missing or nil`. Values a script raises itself pass through unchanged.
+- Property writes convert as in Studio. Anything but nil and false is true for a boolean, text that is no number is 0, integers drop their fraction (an IntValue rounds), and enum properties take an item, its name or its value. Numbers outside a property's range are clamped, where Studio clamps them. Other types raise `Unable to assign property Size. Vector3 expected, got number`.
+- `Instance.new` makes only what a game script can create. A test makes any other class with `headless.create(class, parent)`, on the server, for example `headless.create("PlayerGui", player)`.
+- A destroyed instance keeps its properties, attributes and tags and can be cloned. Setting its Parent raises, and everything under it is destroyed too.
+- `loadstring` runs code with the calling script's globals. Tests and local modules can always use it; game scripts need `ServerScriptService.LoadStringEnabled`, and clients never have it.
