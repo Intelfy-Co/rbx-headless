@@ -211,6 +211,42 @@ return function(host, env)
 		end
 		return out
 	end)
+	-- A part swept along CFrames: the convex hulls of it at each two neighbors, together,
+	-- or its hull at the only one, as Roblox documents. Studio crashes on this method, so
+	-- where the result's CFrame lies is a guess: the middle of its box, not turned.
+	method("GeometryService", "SweepPartAsync", function(_, part, path, given)
+		if part == nil then
+			error("Argument 1 missing or nil", 2)
+		elseif path == nil then
+			error("Argument 2 missing or nil", 2)
+		elseif typeof(part) ~= "Instance" or not part:IsA("BasePart") then
+			error("Argument 1 is invalid: expected 'BasePart' instance type", 2)
+		elseif type(path) ~= "table" then
+			error(`Unable to cast {typeof(path)} to Array`, 2)
+		end
+		solidPart(part, "SweepPartAsync")
+		if type(given) == "table" and given.SplitApart ~= nil then
+			error("Key 'SplitApart' is not a valid option.", 2)
+		end
+		local set = options(given, "option.")
+		if #path == 0 then
+			error("GeometryService:SweepPartAsync: `cframes` is empty.", 2)
+		end
+		for _, cf in path do
+			if typeof(cf) ~= "CFrame" then
+				error("GeometryService:SweepPartAsync: `cframes` contains a non-CFrame value.", 2)
+			end
+		end
+		local source = operand(part.CFrame, part)
+		env.task.wait()
+		local row = host.solidSweep(source, path) or error("SweepPartAsync failed: the sweep has no volume", 2)
+		local out = result("MeshPart", "MeshPart", part, row)
+		for key in FIDELITY do
+			out[key] = set[key]
+		end
+		out.CFrame = CFrame.new(row.offset)
+		return out
+	end)
 	-- What to move from a part onto the results of an operation on it. Studio's rows,
 	-- read on 2026-12-22: each attachment goes to the nearest result, the first of
 	-- equals, unless that is farther from it than the part was by more than `tolerance`;
