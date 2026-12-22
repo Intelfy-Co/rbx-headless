@@ -18271,3 +18271,47 @@ fn curves_saved_in_a_place_load_their_keys() {
         0,
     );
 }
+
+#[test]
+fn constrained_values_clamp_and_report_changes() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        for class, want in { IntConstrainedValue = "8,7,8,20", DoubleConstrainedValue = "8,7,7.6,20" } do
+            local c = Instance.new(class)
+            local log = {}
+            c.Changed:Connect(function(v) table.insert(log, tostring(v)) end)
+            assert(c.MinValue == 0 and c.Value == 0)
+            -- Moving a bound leaves the value; setting the value clamps it.
+            c.MinValue = 2
+            assert(c.Value == 0)
+            c.MaxValue = 8
+            c.Value = 50
+            assert(c.Value == 8 and c.ConstrainedValue == 8)
+            c.MaxValue = 5
+            assert(c.Value == 8)
+            c.MaxValue = 20
+            c.ConstrainedValue = 7
+            c.Value = 7
+            c.Value = 7.6
+            c.MinValue = 30
+            c.Value = 25
+            task.wait()
+            assert(table.concat(log, ",") == want, table.concat(log, ","))
+            assert(not pcall(function() c.Value = "x" end))
+            c.Name = class
+            c.Parent = game:GetService("ReplicatedStorage")
+            assert(c:Clone().Value == 20)
+            task.wait(0.1)
+            local player = game:GetService("Players"):GetPlayers()[1]
+            assert(headless.client(player, `return game:GetService("ReplicatedStorage").{class}.Value`) == 20)
+        end
+    "#,
+        ],
+        0,
+    );
+}
