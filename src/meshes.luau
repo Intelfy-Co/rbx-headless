@@ -1262,11 +1262,7 @@ return function(host, env)
 	end)
 	-- The triangles of a mesh, with each corner's position, UV and normal, for
 	-- projecting images onto it.
-	function host.meshSurface(mesh)
-		local s = meshes[mesh]
-		if not s or host.isDestroyed(mesh) then
-			return nil
-		end
+	local function surfaceOf(s)
 		local out = {}
 		for _, fid in sorted(s[FACE]) do
 			local f = s[FACE][fid]
@@ -1276,6 +1272,48 @@ return function(host, env)
 					t.p[k] = s[VERTEX][f.v[i]].p
 					t.uv[k] = s[UV][f.u[i]].value
 					t.n[k] = normalValue(s, f.n[i])
+				end
+				table.insert(out, t)
+			end
+		end
+		return out
+	end
+	function host.meshSurface(mesh)
+		local s = meshes[mesh]
+		if not s or host.isDestroyed(mesh) then
+			return nil
+		end
+		return surfaceOf(s)
+	end
+	-- The triangles of the mesh a Content or content ID names: its linked
+	-- EditableMesh, or headless.meshes[id]. Nil, with the ID, when neither exists.
+	function host.contentSurface(content)
+		if typeof(content) == "Content" then
+			local mesh = host.meshFromContent(content)
+			if mesh then
+				return host.meshSurface(mesh)
+			end
+			content = content.Uri
+		end
+		if type(content) ~= "string" or content == "" then
+			return nil
+		end
+		local all = headless.meshes or {}
+		local fixture = all[content] or all[tonumber(string.match(content, "(%d+)$") or "")]
+		if not fixture then
+			return nil, content
+		end
+		if not (fixture.Vertices and fixture.Faces) then
+			return surfaceOf(load(fixture, true))
+		end
+		-- Straight from the fixture, quads split as (1, 2, 3) and (1, 3, 4).
+		local out, points, uvs = {}, fixture.Vertices, fixture.UVs or {}
+		for _, corners in fixture.Faces do
+			for k = 2, #corners - 1 do
+				local t = { p = {}, uv = {} }
+				for j, i in { corners[1], corners[k], corners[k + 1] } do
+					t.p[j] = points[i] or error("The mesh fixture's Faces must index its Vertices", 3)
+					t.uv[j] = uvs[i] or Vector2.zero
 				end
 				table.insert(out, t)
 			end
