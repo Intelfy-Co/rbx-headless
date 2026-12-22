@@ -447,15 +447,15 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 360. [x] **Blocked waypoints.** (#74) Blocked, Unblocked and `CheckOcclusionAsync` name the waypoints Studio names.
 361. [x] **GUI sizes without a screen.** (#74) ScreenGuis, SurfaceGuis, BillboardGuis and the Camera measure on the server as in Studio, and world GUIs on clients from the camera.
 362. [ ] **Paths over uneven ground.** Studio smooths heights on slopes and bumps, simplifies corners at turned walls and climbs smooth terrain in its own way.
-363. [x] **Studio's random numbers.** `Random` and `math.random` draw Studio's numbers for a seed in every form of range, and shuffle as it does.
-364. [x] **Exact arithmetic.** Vector and CFrame products, inverses, rotations, `Lerp`, `lookAt` and the rest give Studio's 32-bit results to the last bit in all but a few odd cases. Limbs and welded parts no longer stretch over a long run.
-365. [x] **Operators and arguments of datatypes.** Every operator between every pair of datatypes, and every method with wrong arguments, answers or fails in Studio's words.
-366. [x] **CFrames in properties.** Parts, joints, attachments, bones, tools and cameras each tidy an assigned CFrame in their own way, as recorded in Studio, and ignore or replace one that is not finite.
-367. [x] **Number limits.** 1,003 numeric, vector and color properties clamp, round, ignore or keep odd values as Studio does. They were swept with NaN, infinity and extremes.
-368. [x] **Class defaults.** Every readable property of the 666 classes Studio lists starts with Studio's value, or refuses to be read in its words.
-369. [x] **Closed properties.** The place's scripts get Studio's error for the 877 reads and writes that the engine, a capability or read-only access refuses. Tests can still set them.
-370. [x] **Camera angles.** DiagonalFieldOfView and MaxAxisFieldOfView follow Studio's formula, whose diagonal leaves out a square root.
-371. [x] **More replayed answers.** `cargo test --test studio` replays 2,275 recorded cases, up from 403 at first. They cover operators, arguments, rotations, odd values and class defaults.
+363. [x] **Studio's random numbers.** (#75) `Random` and `math.random` draw Studio's numbers for a seed in every form of range, and shuffle as it does.
+364. [x] **Exact arithmetic.** (#75) Vector and CFrame products, inverses, rotations, `Lerp`, `lookAt` and the rest give Studio's 32-bit results to the last bit in all but a few odd cases. Limbs and welded parts no longer stretch over a long run.
+365. [x] **Operators and arguments of datatypes.** (#75) Every operator between every pair of datatypes, and every method with wrong arguments, answers or fails in Studio's words.
+366. [x] **CFrames in properties.** (#75) Parts, joints, attachments, bones, tools and cameras each tidy an assigned CFrame in their own way, as recorded in Studio, and ignore or replace one that is not finite.
+367. [x] **Number limits.** (#75) 1,003 numeric, vector and color properties clamp, round, ignore or keep odd values as Studio does. They were swept with NaN, infinity and extremes.
+368. [x] **Class defaults.** (#75) Every readable property of the 666 classes Studio lists starts with Studio's value, or refuses to be read in its words.
+369. [x] **Closed properties.** (#75) The place's scripts get Studio's error for the 877 reads and writes that the engine, a capability or read-only access refuses. Tests can still set them.
+370. [x] **Camera angles.** (#75) DiagonalFieldOfView and MaxAxisFieldOfView follow Studio's formula, whose diagonal leaves out a square root.
+371. [x] **More replayed answers.** (#75) `cargo test --test studio` replays 2,275 recorded cases, up from 403 at first. They cover operators, arguments, rotations, odd values and class defaults.
 
 ## Keeping it current
 
