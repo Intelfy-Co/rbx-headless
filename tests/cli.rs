@@ -16808,7 +16808,7 @@ fn tweens_repeat_and_reverse_from_tween_info() {
             r#"
         local info = TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 2, true, 0.5)
         assert(typeof(info) == "TweenInfo" and info.RepeatCount == 2 and info.Reverses == true and info.DelayTime == 0.5)
-        assert(info == TweenInfo.new(1, "Linear", "Out", 2, true, 0.5) and info ~= TweenInfo.new())
+        assert(info == TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 2, true, 0.5) and info ~= TweenInfo.new())
         local plain = TweenInfo.new()
         assert(plain.Time == 1 and plain.EasingStyle == Enum.EasingStyle.Quad and plain.RepeatCount == 0 and plain.Reverses == false)
         local ok, err = pcall(function() info.Time = 2 end)
@@ -16816,7 +16816,7 @@ fn tweens_repeat_and_reverse_from_tween_info() {
         ok, err = pcall(TweenInfo.new, 1, Enum.EasingStyle.Linear, nil, "twice")
         assert(not ok and err:find("invalid argument #4 to 'new' %(number expected, got string%)"), err)
         ok, err = pcall(function() return game:GetService("TweenService"):Create(Instance.new("Part"), {}, {}) end)
-        assert(not ok and err:find("TweenInfo expected"), err)
+        assert(not ok and err:find("Unable to cast table to TweenInfo"), err)
 
         local TweenService = game:GetService("TweenService")
         local part = Instance.new("Part")
@@ -18244,7 +18244,7 @@ fn input_actions_follow_bindings_contexts_and_fire() {
         headless.key(p, K.D, true)
         headless.thumbstick(p, K.Thumbstick1, Vector2.new(0.5, 0))
         headless.thumbstick(p, K.Thumbstick1, Vector2.zero)
-        assert(log() == "0, 1 0.70710677, 0.70710677 0.5, 0 0.70710677, 0.70710677", "moves")
+        assert(log() == "0, 1 0.707106769, 0.707106769 0.5, 0 0.707106769, 0.707106769", "moves")
         assert(headless.client(p, "return game.ReplicatedStorage.Play.Move.PreferredBinding.Name") == "Stick")
         headless.key(p, K.W, false)
         headless.key(p, K.D, false)
@@ -19594,7 +19594,7 @@ fn enum_items_list_in_value_order() {
             end
         end
         local enums = Enum:GetEnums()
-        assert(tostring(enums[1]) == "Enum.AccessModifierType" and tostring(enums[2]) == "Enum.AccessoryType" and #enums > 600)
+        assert(tostring(enums[1]) == "AccessModifierType" and tostring(enums[2]) == "AccessoryType" and #enums > 600)
         local keys = Enum.KeyCode:GetEnumItems()
         assert(keys[1].Name == "None" and keys[2].Name == "Backspace" and keys[5].Name == "Return")
         -- Each call returns a new array.
@@ -20222,6 +20222,10 @@ fn deprecated_spellings_reach_the_current_members() {
         part.Parent = workspace
         part:remove()
         assert(part.Parent == nil and child.Parent == nil)
+        local v, cf = Vector3.new(3, 4, 0), CFrame.new(1, 2, 3)
+        assert(v.x == 3 and v.magnitude == 5 and v.unit == v.Unit and Vector2.new(1, 2).y == 2)
+        assert(cf.p == Vector3.new(1, 2, 3) and cf.lookVector == cf.LookVector and cf.z == 3)
+        assert(Color3.new(1, 0.5, 0).r == 1)
     "#,
         ],
         0,
@@ -20255,6 +20259,72 @@ fn signals_connections_and_random_report_their_types() {
         assert(Random.new(1):NextInteger(2, 1) == 2 and not pcall(function() Random.new(1):NextNumber(1) end))
         assert(type(Vector3.one) == "vector" and type(CFrame.identity) == "userdata" and type({}) == "table")
         assert(typeof({}) == "table" and typeof(nil) == "nil" and not pcall(typeof))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn datatypes_print_build_and_guard_as_in_studio() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function prints(v, want)
+            assert(tostring(v) == want, tostring(v))
+        end
+        prints(UDim2.new(1, 2, 3, 4), "{1, 2}, {3, 4}")
+        prints(NumberRange.new(1, 2), "1 2 ")
+        prints(NumberSequence.new(1, 2), "0 1 0 1 2 0 ")
+        prints(ColorSequence.new(Color3.new()), "0 0 0 0 0 1 0 0 0 0 ")
+        prints(Ray.new(Vector3.one, Vector3.one), "{1, 1, 1}, {1, 1, 1}")
+        prints(Region3.new(Vector3.zero, Vector3.one), "0.5, 0.5, 0.5, 1, 0, 0, 0, 1, 0, 0, 0, 1; 1, 1, 1")
+        prints(Rect.new(5, 5, 1, 1), "1, 1, 5, 5")
+        prints(Font.new("x"), "Font { Family = x, Weight = Regular, Style = Normal }")
+        prints(Color3.fromRGB(1, 2, 3), "0.00392157, 0.00784314, 0.0117647")
+        prints(Vector3.new(1 / 3, 0 / 0, 1 / 0), "0.3333333432674408, nan, inf")
+        prints(CFrame.new(1 / 3, 0, 0), "0.333333343, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1")
+        prints(PhysicalProperties.new(5000, 5, 5, 5, 5), "100, 2, 1, 5, 5, 1")
+        prints(Enum.Material, "Material")
+        prints(Enum.Material.Wood, "Enum.Material.Wood")
+        prints(Content.fromUri("rbxassetid://1"), "Content{SourceType=Uri, Uri=rbxassetid://1}")
+        prints(
+            TweenInfo.new(),
+            "Time:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad"
+        )
+        prints(
+            OverlapParams.new(),
+            "OverlapParams{MaxParts=0, Tolerance=0, BruteForceAllSlow=false, RespectCanCollide=false, CollisionGroup=Default, FilterDescendantsInstances={}}"
+        )
+        assert(Vector3.new("a", "2") == Vector3.new(0, 2, 0) and UDim2.new("a") == UDim2.new() and UDim.new(1, 1.7).Offset == 1)
+        assert(BrickColor.new().Name == "Really black" and 2 / Vector3.one == Vector3.new(2, 2, 2))
+        assert(Vector3int16.new(1.7, -1.7, 40000) == Vector3int16.new(1, -1, -25536))
+        local function fails(want, fn)
+            local ok, err = pcall(fn)
+            assert(not ok and string.find(err, want, 1, true), tostring(err))
+        end
+        fails("Q is not a valid member of Vector3", function() return Vector3.one.Q end)
+        fails("'q' is not a valid member of UDim", function() return UDim.new().q end)
+        fails("X cannot be assigned to", function() Vector3.one.X = 1 end)
+        fails("X member of CFrame is read-only and cannot be assigned to", function() CFrame.identity.X = 1 end)
+        fails("invalid argument #1 to 'new' (Vector3 expected, got number)", function() CFrame.new(1) end)
+        fails("Invalid number of arguments: 4", function() CFrame.new(1, 2, 3, 4) end)
+        fails("invalid argument #2 (Vector3 expected, got number)", function() return CFrame.identity * 5 end)
+        fails("attempt to perform arithmetic (add) on Color3", function() return Color3.new() + Color3.new() end)
+        fails("NumberRange: invalid range", function() NumberRange.new(2, 1) end)
+        fails("NumberSequence must end at time=1.0", function()
+            NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 1) })
+        end)
+        fails("TweenInfo.new second argument expects Enum.EasingStyle input", function() TweenInfo.new(1, "Quad") end)
+        local tweens, part = game:GetService("TweenService"), Instance.new("Part")
+        fails("TweenService:Create no property named 'Nope' for object 'Part'", function()
+            tweens:Create(part, TweenInfo.new(), { Nope = 1 })
+        end)
+        fails("(property is a 'Vector3', but given type is 'double')", function()
+            tweens:Create(part, TweenInfo.new(), { Size = 1 })
+        end)
     "#,
         ],
         0,

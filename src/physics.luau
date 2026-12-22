@@ -44,14 +44,21 @@ return function(host, env, world, heartbeat, signal)
 		if list == nil and optional then
 			return nil
 		elseif type(list) ~= "table" then
-			refuse(key, "Array", list)
+			error("Invalid value type; expected a table", 0)
 		end
 		local out = {}
-		for _, item in list do
-			if typeof(item) == "Instance" then
-				table.insert(out, item)
+		local function add(items)
+			for _, item in items do
+				if typeof(item) == "Instance" then
+					table.insert(out, item)
+				elseif type(item) == "table" then
+					add(item)
+				else
+					error("Invalid value type; table must only contain Instances and other tables", 0)
+				end
 			end
 		end
+		add(list)
 		return out
 	end
 	local function boolean(key, value)
@@ -79,7 +86,7 @@ return function(host, env, world, heartbeat, signal)
 					return item
 				end
 			end
-			return refuse(key, "RaycastFilterType", value)
+			error("Invalid value for enum 'RaycastFilterType'", 0)
 		end,
 		IgnoreWater = boolean,
 		RespectCanCollide = boolean,
@@ -131,11 +138,28 @@ return function(host, env, world, heartbeat, signal)
 		for _, key in list do
 			members[key] = true
 		end
+		-- The fields Studio prints, in its order.
+		local SHOWN = {
+			RaycastParams = { "IgnoreWater", "Margin", "SizeGradient", "BruteForceAllSlow", "RespectCanCollide", "CollisionGroup", "FilterDescendantsInstances" },
+			OverlapParams = { "MaxParts", "Tolerance", "BruteForceAllSlow", "RespectCanCollide", "CollisionGroup", "FilterDescendantsInstances" },
+		}
 		local make, get = host.datatype(name, {
 			index = function() end,
 			eq = rawequal,
-			tostring = function()
-				return name
+			tostring = function(p)
+				local out = {}
+				for _, key in SHOWN[name] do
+					local v = p[key]
+					if type(v) == "table" then
+						local names = {}
+						for i, item in v do
+							names[i] = item.Name
+						end
+						v = `\{{table.concat(names, ", ")}}`
+					end
+					table.insert(out, `{key}={tostring(v)}`)
+				end
+				return `{name}\{{table.concat(out, ", ")}}`
 			end,
 		})
 		local function addToFilter(value, items)
@@ -9103,8 +9127,8 @@ return function(host, env, world, heartbeat, signal)
 			end),
 		})
 	end
-	-- TweenInfo is a read-only value compared by its fields. Enum arguments may be
-	-- items, names or values.
+	-- TweenInfo is a read-only value compared by its fields. Its easing arguments take
+	-- only enum items.
 	local INFO = { "Time", "EasingStyle", "EasingDirection", "RepeatCount", "Reverses", "DelayTime" }
 	local isInfo = {}
 	for _, key in INFO do
@@ -9121,7 +9145,7 @@ return function(host, env, world, heartbeat, signal)
 			return true
 		end,
 		tostring = function(i)
-			return `Time:{i.Time} DelayTime:{i.DelayTime} RepeatCount:{i.RepeatCount} Reverses:{i.Reverses} EasingDirection:{i.EasingDirection.Name} EasingStyle:{i.EasingStyle.Name}`
+			return `Time:{i.Time} DelayTime:{i.DelayTime} RepeatCount:{i.RepeatCount} Reverses:{if i.Reverses then "True" else "False"} EasingDirection:{i.EasingDirection.Name} EasingStyle:{i.EasingStyle.Name}`
 		end,
 	})
 	local function infoArg(value, n, kind, default)
@@ -9130,21 +9154,21 @@ return function(host, env, world, heartbeat, signal)
 		elseif kind == "number" or kind == "boolean" then
 			if type(value) == kind then
 				return value
+			elseif n == 1 then
+				error("TweenInfo.new first argument expects a number for time.", 0)
 			end
 			error(`invalid argument #{n} to 'new' ({kind} expected, got {typeof(value)})`, 3)
+		elseif typeof(value) == "EnumItem" and value.EnumType == kind then
+			return value
 		end
-		for _, item in kind:GetEnumItems() do
-			if value == item or value == item.Name or value == item.Value then
-				return item
-			end
-		end
-		error(`invalid argument #{n} to 'new' ({tostring(kind):gsub("^Enum%.", "")} expected, got {typeof(value)})`, 3)
+		local name = string.gsub(tostring(kind), "^Enum%.", "")
+		error(`TweenInfo.new {if n == 2 then "second" else "third"} argument expects Enum.{name} input`, 0)
 	end
 	local sampleInfo = makeInfo({})
 	host.wrapIndex(sampleInfo, function()
 		return function(value, key)
 			if not isInfo[key] then
-				error(`{key} is not a valid member of TweenInfo`, 0)
+				error(`'{key}' is not a valid member of TweenInfo`, 0)
 			end
 			return getInfo(value)[key]
 		end
@@ -9420,18 +9444,62 @@ return function(host, env, world, heartbeat, signal)
 	host.property("TweenBase", "Completed", function(o)
 		return event(o, "Completed")
 	end)
-	method("TweenService", "Create", function(_, obj, info, goals)
-		if typeof(obj) ~= "Instance" then
-			error(`invalid argument #1 to 'Create' (Instance expected, got {typeof(obj)})`, 2)
-		elseif typeof(info) ~= "TweenInfo" then
-			error(`invalid argument #2 to 'Create' (TweenInfo expected, got {typeof(info)})`, 2)
-		elseif type(goals) ~= "table" then
-			error(`invalid argument #3 to 'Create' (table expected, got {typeof(goals)})`, 2)
-		end
-		local tween = Instance.new("Tween")
-		tweens[tween] = { obj = obj, info = info, goals = table.clone(goals), state = P.Begin }
-		return tween
-	end)
+	do
+		-- The types TweenService documents that it can tween.
+		local TWEENS = {
+			number = true,
+			boolean = true,
+			CFrame = true,
+			Rect = true,
+			Color3 = true,
+			UDim = true,
+			UDim2 = true,
+			Vector2 = true,
+			Vector2int16 = true,
+			Vector3 = true,
+			EnumItem = true,
+		}
+		method("TweenService", "Create", function(_, obj, info, goals)
+			local kind = typeof(info)
+			if obj == nil and info == nil then
+				error("Argument 1 missing or nil", 0)
+			elseif obj ~= nil and typeof(obj) ~= "Instance" then
+				error("Unable to cast value to Object", 0)
+			elseif info == nil then
+				error("Argument 2 missing or nil", 0)
+			elseif kind ~= "TweenInfo" then
+				error(`Unable to cast {if kind == "number" then "double" else kind} to TweenInfo`, 0)
+			elseif goals == nil then
+				error("Argument 3 missing or nil", 0)
+			elseif type(goals) ~= "table" then
+				error("Unable to cast value to Dictionary", 0)
+			end
+			for key, goal in if obj then goals else {} do
+				local found, now = pcall(function()
+					return obj[key]
+				end)
+				if not found or typeof(now) == "RBXScriptSignal" or type(now) == "function" then
+					error(`TweenService:Create no property named '{key}' for object '{obj.Name}'`, 0)
+				end
+				local have, want = typeof(goal), typeof(now)
+				if not TWEENS[want] then
+					error(
+						`TweenService:Create property named '{key}' on object '{obj.Name}' is not a data type that can be tweened`,
+						0
+					)
+				elseif have ~= want then
+					have, want = if have == "number" then "double" else have, if want == "number" then "double" else want
+					error(
+						`TweenService:Create property named '{key}' cannot be tweened due to type mismatch (property is a '{want}', but given type is '{have}')`,
+						0
+					)
+				end
+			end
+			local tween = Instance.new("Tween")
+			tweens[tween] = { obj = obj, info = info, goals = table.clone(goals), state = P.Begin }
+			return tween
+		end)
+	end
 
 	headless.analytics = {}
 	for _, name in { "LogCustomEvent", "LogFunnelStepEvent", "LogEconomyEvent", "LogOnboardingFunnelStepEvent" } do
