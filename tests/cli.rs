@@ -18111,3 +18111,163 @@ fn is_studio_defaults_to_true_and_can_report_a_live_server() {
         invoke(root.path(), &args, 0);
     }
 }
+
+#[test]
+fn animation_curves_sample_as_studio_does() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local M = Enum.KeyInterpolationMode
+        local function float(keys)
+            local c = Instance.new("FloatCurve")
+            local list = {}
+            for i, k in keys do
+                list[i] = FloatCurveKey.new(k[1], k[2], k[3] or M.Cubic)
+            end
+            assert(c:SetKeys(list) == #keys)
+            return c
+        end
+        local function near(a, b)
+            assert(math.abs(a - b) < 1e-4, `{a}, want {b}`)
+        end
+        -- Every value here was read in Studio.
+        local c = float({ { 0, 0 }, { 1, 10 }, { 3, 4 }, { 4, 4, M.Linear }, { 5, 8, M.Constant }, { 6, 20 }, { 7, 3 } })
+        for t, want in { [-1] = 0, [0.25] = 1.5625, [1.5] = 9.0625, [2.5] = 4.9375, [3.25] = 3.8125, [4.5] = 6, [5.9] = 8, [6.25] = 17.34375, [9] = 3 } do
+            near(c:GetValueAtTime(t), want)
+        end
+        local mixed = float({ { 0, 0, M.Linear }, { 1, 10 }, { 2, 0 }, { 3, 7 } })
+        near(mixed:GetValueAtTime(1.25), 9.84375)
+        near(mixed:GetValueAtTime(2.75), 5.90625)
+        local a, b = FloatCurveKey.new(0, 0, M.Cubic), FloatCurveKey.new(2, 10, M.Cubic)
+        a.RightTangent, b.LeftTangent = 5, 1
+        local set = Instance.new("FloatCurve")
+        set:SetKeys({ b, a })
+        near(set:GetValueAtTime(0.5), 2.875)
+        near(set:GetValueAtTime(1.5), 8.625)
+        -- Insert and remove: indices returned by InsertKey count from zero.
+        local e = Instance.new("FloatCurve")
+        assert(e.Length == 0 and e:GetValueAtTime(0) == nil and e:GetKeyIndicesAtTime(0)[1] == 0)
+        local r = e:InsertKey(FloatCurveKey.new(1, 5))
+        assert(r[1] == true and r[2] == 0)
+        r = e:InsertKey(FloatCurveKey.new(2, 6))
+        assert(r[1] == true and r[2] == 1)
+        r = e:InsertKey(FloatCurveKey.new(2, 7))
+        assert(r[1] == false and r[2] == 1 and e.Length == 2 and e:GetKeyAtIndex(2).Value == 7)
+        local around = e:GetKeyIndicesAtTime(1.5)
+        assert(around[1] == 1 and around[2] == 2)
+        -- Keys read back are copies.
+        e:GetKeys()[1].Value = 99
+        assert(e:GetKeyAtIndex(1).Value == 5)
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and string.find(err, want, 1, true), tostring(err))
+        end
+        fails("FloatCurve index is out of range", e.GetKeyAtIndex, e, 3)
+        fails("Invalid argument provided: startingIndex.", e.RemoveKeyAtIndex, e, 0)
+        fails("Variant cast failed", e.SetKeys, e, { 1 })
+        fails("read only", function() e.Length = 3 end)
+        assert(e:RemoveKeyAtIndex(1, 9) == 2 and e.Length == 0 and e:RemoveKeyAtIndex(5) == 0)
+
+        local rot = Instance.new("RotationCurve")
+        assert(rot:GetValueAtTime(0) == nil)
+        rot:InsertKey(RotationCurveKey.new(1, CFrame.Angles(0, math.rad(90), 0) + Vector3.one, M.Cubic))
+        rot:InsertKey(RotationCurveKey.new(2, CFrame.Angles(math.rad(60), 0, 0), M.Linear))
+        local got = rot:GetValueAtTime(1.25)
+        near(got.XVector.X, 0.225785792)
+        near(got.ZVector.X, 0.967747927)
+        assert(got.Position == Vector3.zero)
+
+        local v = Instance.new("Vector3Curve")
+        assert(next(v:GetValueAtTime(0)) == nil and #v:GetChildren() == 0)
+        v:X():InsertKey(FloatCurveKey.new(0, 1))
+        v:Z():InsertKey(FloatCurveKey.new(0, 3))
+        local at = v:GetValueAtTime(0)
+        assert(at[1] == 1 and at[2] == nil and at[3] == 3 and v:X() == v:X() and v:X().Name == "X")
+        local euler = Instance.new("EulerRotationCurve")
+        euler.RotationOrder = Enum.RotationOrder.ZYX
+        euler:X():InsertKey(FloatCurveKey.new(0, 0.5))
+        euler:Y():InsertKey(FloatCurveKey.new(0, 1))
+        near(euler:GetAnglesAtTime(0)[2], 1)
+        assert(euler:GetRotationAtTime(0):FuzzyEq(CFrame.fromEulerAngles(0.5, 1, 0, Enum.RotationOrder.ZYX)))
+
+        local m = Instance.new("MarkerCurve")
+        m:InsertMarkerAtTime(1, "b")
+        assert(m:InsertMarkerAtTime(0, "a")[2] == 0 and m:InsertMarkerAtTime(1, "c")[1] == false)
+        assert(m.Length == 2 and m:GetMarkers()[2].Value == "c" and m:GetMarkerAtIndex(1).Time == 0)
+        fails("max string size is 64", m.InsertMarkerAtTime, m, 2, string.rep("x", 65))
+        assert(m:RemoveMarkerAtIndex(2, 5) == 1)
+
+        -- Clones and clients' copies keep the keys.
+        c.Name = "Shake"
+        c.Parent = game:GetService("ReplicatedStorage")
+        near(c:Clone():GetValueAtTime(1.5), 9.0625)
+        task.wait(0.1)
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local read = "return game:GetService('ReplicatedStorage').Shake:GetValueAtTime(1.5)"
+        near(headless.client(player, read), 9.0625)
+        c:RemoveKeyAtIndex(3)
+        task.wait(0.1)
+        assert(math.abs(headless.client(player, read) - c:GetValueAtTime(1.5)) < 1e-6)
+        near(headless.client(player, "return game:GetService('ReplicatedStorage').Shake.Length"), 6)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn curves_saved_in_a_place_load_their_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    // The ValuesAndTimes strings are ones Studio serialized on 2026-12-22.
+    fs::write(
+        dir.path().join("place.rbxlx"),
+        r#"<roblox version="4">
+	<Item class="ReplicatedStorage" referent="0">
+		<Properties><string name="Name">ReplicatedStorage</string></Properties>
+		<Item class="FloatCurve" referent="1">
+			<Properties>
+				<string name="Name">Float</string>
+				<BinaryString name="ValuesAndTimes">AgAAAAMAAAAAAAAAgD8AAAAAAAAAAAEAAAAAQAAAgMAAAIDAAgMAAIDAAACgQAAAwEABAAAAAwAAAAAAAACwBAAAwBIAAA==</BinaryString>
+			</Properties>
+		</Item>
+		<Item class="MarkerCurve" referent="2">
+			<Properties>
+				<string name="Name">Marker</string>
+				<BinaryString name="ValuesAndTimes">AgAAAAIAAABIaXQAU3dpbmchAAEAAAACAAAAsAQAAMASAAA=</BinaryString>
+			</Properties>
+		</Item>
+		<Item class="RotationCurve" referent="3">
+			<Properties>
+				<string name="Name">Rotation</string>
+				<BinaryString name="ValuesAndTimes">AQAAAAEAAAAMAAAAAPMENT8AAAAA8wQ1PwAAAAAAAAAAAQAAAAEAAABgCQAA</BinaryString>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>"#,
+    )
+    .unwrap();
+    invoke(
+        dir.path(),
+        &[
+            "-p",
+            "place.rbxlx",
+            "-e",
+            r#"
+        local saved = game:GetService("ReplicatedStorage")
+        local keys = saved.Float:GetKeys()
+        assert(#keys == 3 and keys[1].Interpolation == Enum.KeyInterpolationMode.Constant and keys[1].Value == 1)
+        assert(keys[2].Time == 0.5 and keys[2].Interpolation == Enum.KeyInterpolationMode.Linear)
+        assert(keys[3].Time == 2 and keys[3].Value == -4 and keys[3].LeftTangent == 5 and keys[3].RightTangent == 6)
+        assert(saved.Float:GetValueAtTime(1.25) == -1)
+        local markers = saved.Marker:GetMarkers()
+        assert(markers[1].Value == "Hit" and markers[1].Time == 0.5 and markers[2].Value == "Swing!" and markers[2].Time == 2)
+        assert(saved.Rotation:GetValueAtTime(1):FuzzyEq(CFrame.Angles(0, math.rad(90), 0)))
+    "#,
+        ],
+        0,
+    );
+}
