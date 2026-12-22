@@ -70,6 +70,7 @@ return function(host, env, heartbeat)
 		local s = stateOf(a)
 		if s.playing ~= on then
 			s.playing = on
+			s.since = if on then env.time() else nil
 			everywhere(a, "IsPlaying", true)
 		end
 	end
@@ -589,6 +590,7 @@ return function(host, env, heartbeat)
 			speech[t] = speech[t] or { loaded = false, playing = false, length = 0 }
 			return speech[t]
 		end
+		host.speechState = stateOf
 		local function signal(t, key)
 			event(t, key):fire()
 			event(t, "Changed"):fire(key)
@@ -651,6 +653,7 @@ return function(host, env, heartbeat)
 			local s = stateOf(t)
 			if s.playing ~= on then
 				s.playing = on
+				s.since = if on then env.time() else nil
 				signal(t, "IsPlaying")
 			end
 		end
@@ -976,6 +979,280 @@ return function(host, env, heartbeat)
 			local dr, di = a0 + a1 * c1 + a2 * c2, a1 * s1 + a2 * s2
 			local m = math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di))
 			return count * 20 * math.log10(math.max(m, FLOOR))
+		end)
+		-- Runs samples through the filter with the same designs, from rest.
+		function host.filterSamples(f, x)
+			local w0 = 2 * math.pi * f.Frequency / RATE
+			local kind = f.FilterType.Name
+			local out = table.create(#x, 0)
+			if kind == "Lowpass6dB" then
+				local a = 1 - math.exp(-w0)
+				local y = 0
+				for i, v in x do
+					y = a * v + (1 - a) * y
+					out[i] = y
+				end
+				return out
+			end
+			local stage = STAGES[kind]
+			local b0, b1, b2, a0, a1, a2 = coefficients(stage[1], w0, f.Q ^ (1 / stage[2]), 10 ^ (f.Gain / 40))
+			b0, b1, b2, a1, a2 = b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0
+			table.move(x, 1, #x, 1, out)
+			for _ = 1, stage[2] do
+				local x1, x2, y1, y2 = 0, 0, 0, 0
+				for i, v in out do
+					local y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+					x2, x1, y2, y1 = x1, v, y1, y
+					out[i] = y
+				end
+			end
+			return out
+		end
+	end)()
+	-- Audio analysis, from the signals test fixtures give: headless.waveforms[asset]
+	-- for an AudioPlayer and headless.waveforms[text] for an AudioTextToSpeech, as
+	-- GetWaveformAsync reads them, and headless.microphones[userId] for the
+	-- AudioDeviceInput of that player, each a function of the time in seconds that
+	-- returns a sample from -1 to 1. Signals are mixed at 48 kHz on the virtual clock
+	-- along connected wires: players and speech while playing, by Volume, from where
+	-- they started; device inputs unless Muted, by Volume; a listener hears the
+	-- emitters that share its group, by GetAudibilityFor; a fader scales by Volume
+	-- and a filter filters with GetGainAt's designs, unless bypassed. Other effects
+	-- pass their input through, as Roblox does not document how they process it.
+	-- An AudioAnalyzer measures the mix at its Input pin on clients, as Studio does:
+	-- PeakLevel and RmsLevel over the last 512 samples, whatever the WindowSize, and
+	-- GetSpectrum over the last 256, 1024 or 4096 samples for Small, Medium and
+	-- Large, Hamming-windowed, as 128, 512 or 2048 levels of 2.5 |X[k]| / N from
+	-- 0 Hz in steps of 48000 / N, the last one 0. With nothing sounding, or a device
+	-- input upstream, the spectrum is empty. While SpectrumEnabled is false it keeps
+	-- the spectrum it had when disabled. The server measures nothing.
+	;(function()
+		local RATE, BUFFER, WARMUP = 48000, 512, 2048
+		local SIZES = { Small = 256, Medium = 1024, Large = 4096 }
+		local PASS = {}
+		for _, name in {
+			"AudioChorus",
+			"AudioCompressor",
+			"AudioDistortion",
+			"AudioEcho",
+			"AudioEqualizer",
+			"AudioFlanger",
+			"AudioGate",
+			"AudioLimiter",
+			"AudioPitchShifter",
+			"AudioReverb",
+			"AudioTremolo",
+		} do
+			PASS[name] = true
+		end
+		local signal
+		local function add(mix, x)
+			if not mix then
+				return x
+			end
+			for i, v in x do
+				mix[i] += v
+			end
+			return mix
+		end
+		-- The sum of the signals wired into a pin, or nil when none sounds.
+		local function into(node, pin, n, seen)
+			local mix
+			for w in wires do
+				local link = links[w]
+				if link and link.connected and link.target == node and link.targetPin == pin then
+					local x = signal(link.source, n, seen)
+					if x then
+						mix = add(mix, x)
+					end
+				end
+			end
+			return mix
+		end
+		-- n samples of a function of each sample's age in seconds, oldest first.
+		local function sampled(n, fn)
+			local out = table.create(n, 0)
+			for i = 1, n do
+				out[i] = fn((n - i) / RATE)
+			end
+			return out
+		end
+		local function played(n, o, s, wave, from, to)
+			local now = env.time()
+			local since, at, speed, volume = now - (s.since or now), o.TimePosition, o.PlaybackSpeed, o.Volume
+			local looping = o.Looping and to > from
+			return sampled(n, function(age)
+				if age > since then
+					return 0
+				end
+				local t = at - age * speed
+				if looping and t < from then
+					t = to - (from - t) % (to - from)
+				end
+				return math.clamp(wave(t), -1, 1) * volume
+			end)
+		end
+		function signal(o, n, seen)
+			local class = o.ClassName
+			if class == "AudioPlayer" then
+				local src = source(o)
+				local s, wave, length = stateOf(src), (headless.waveforms or {})[assetOf(o)], lengthOf(o)
+				if not (s.playing and ready(o) and type(wave) == "function") then
+					return nil
+				end
+				local _, _, from, to = regions(src, length)
+				return played(n, src, s, wave, from, to)
+			elseif class == "AudioTextToSpeech" then
+				local s, wave = host.speechState(o), (headless.waveforms or {})[o.Text]
+				if not (s.playing and s.loaded and type(wave) == "function") then
+					return nil
+				end
+				return played(n, o, s, wave, 0, s.length)
+			elseif class == "AudioDeviceInput" then
+				seen.device = true
+				local mic = o.Player and (headless.microphones or {})[o.Player.UserId]
+				if o.Muted or type(mic) ~= "function" then
+					return nil
+				end
+				local now, volume = env.time(), o.Volume
+				return sampled(n, function(age)
+					return math.clamp(mic(now - age), -1, 1) * volume
+				end)
+			elseif class == "AudioListener" then
+				local mix
+				for _, e in sharing(o, "AudioEmitter") do
+					local gain = audibility(e, o)
+					local x = gain > 0 and into(e, "Input", n, seen)
+					if x then
+						for i, v in x do
+							x[i] = v * gain
+						end
+						mix = add(mix, x)
+					end
+				end
+				return mix
+			elseif class == "AudioFader" then
+				local x = into(o, "Input", n, seen)
+				if x and not o.Bypass then
+					local volume = o.Volume
+					for i, v in x do
+						x[i] = v * volume
+					end
+				end
+				return x
+			elseif class == "AudioFilter" then
+				if o.Bypass then
+					return into(o, "Input", n, seen)
+				end
+				-- Filtered from rest a while earlier, so the window holds no start-up.
+				local x = into(o, "Input", n + WARMUP, seen)
+				return x and table.move(host.filterSamples(o, x), WARMUP + 1, WARMUP + n, 1, table.create(n, 0))
+			elseif PASS[class] then
+				return into(o, "Input", n, seen)
+			end
+			return nil
+		end
+		local function onClient(o)
+			local dm = o:FindFirstAncestorOfClass("DataModel")
+			local service = dm and dm:FindFirstChildOfClass("Players")
+			return service ~= nil and service.LocalPlayer ~= nil
+		end
+		local function measure(a, n)
+			local seen = {}
+			if not onClient(a) then
+				return nil, seen
+			end
+			return into(a, "Input", n, seen), seen
+		end
+		-- Radix-2 transforms of n samples, with the bit reversal, twiddles and
+		-- Hamming window kept for each size.
+		local plans = {}
+		local function plan(n)
+			local p = plans[n]
+			if p then
+				return p
+			end
+			p = { rev = table.create(n, 0), cos = {}, sin = {}, win = table.create(n, 0) }
+			local bits = math.round(math.log(n, 2))
+			for i = 0, n - 1 do
+				local r, v = 0, i
+				for _ = 1, bits do
+					r, v = r * 2 + v % 2, v // 2
+				end
+				p.rev[i + 1] = r + 1
+				p.win[i + 1] = 0.54 - 0.46 * math.cos(2 * math.pi * i / n)
+			end
+			for m = 0, n / 2 - 1 do
+				p.cos[m + 1], p.sin[m + 1] = math.cos(2 * math.pi * m / n), math.sin(2 * math.pi * m / n)
+			end
+			plans[n] = p
+			return p
+		end
+		local function levels(x)
+			local n = #x
+			local p = plan(n)
+			local re, im = table.create(n, 0), table.create(n, 0)
+			for i, v in x do
+				re[p.rev[i]] = v * p.win[i]
+			end
+			local size = 2
+			while size <= n do
+				local half, step = size // 2, n // size
+				for start = 1, n, size do
+					for k = 0, half - 1 do
+						local wr, wi = p.cos[k * step + 1], p.sin[k * step + 1]
+						local a, b = start + k, start + k + half
+						local tr, ti = re[b] * wr + im[b] * wi, im[b] * wr - re[b] * wi
+						re[b], im[b] = re[a] - tr, im[a] - ti
+						re[a], im[a] = re[a] + tr, im[a] + ti
+					end
+				end
+				size *= 2
+			end
+			local out = table.create(n // 2, 0)
+			for k = 1, n // 2 - 1 do
+				out[k] = 2.5 * math.sqrt(re[k] * re[k] + im[k] * im[k]) / n
+			end
+			return out
+		end
+		local function spectrum(a)
+			local x, seen = measure(a, SIZES[a.WindowSize.Name])
+			if not x or seen.device then
+				return {}
+			end
+			return levels(x)
+		end
+		host.derive("AudioAnalyzer", {
+			PeakLevel = {
+				function(a)
+					local peak = 0
+					for _, v in measure(a, BUFFER) or {} do
+						peak = math.max(peak, math.abs(v))
+					end
+					return peak
+				end,
+			},
+			RmsLevel = {
+				function(a)
+					local sum = 0
+					for _, v in measure(a, BUFFER) or {} do
+						sum += v * v
+					end
+					return math.sqrt(sum / BUFFER)
+				end,
+			},
+		})
+		local frozen = {}
+		method("AudioAnalyzer", "GetSpectrum", function(a)
+			if not a.SpectrumEnabled then
+				return table.clone(frozen[a] or {})
+			end
+			return spectrum(a)
+		end)
+		host.watchChanges(function(o, key)
+			if key == "SpectrumEnabled" and o:IsA("AudioAnalyzer") then
+				frozen[o] = if o.SpectrumEnabled then nil else spectrum(o)
+			end
 		end)
 	end)()
 end

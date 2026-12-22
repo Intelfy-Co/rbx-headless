@@ -15470,6 +15470,127 @@ fn audio_filters_report_their_frequency_response() {
     );
 }
 #[test]
+fn audio_analyzers_measure_the_mix_on_clients() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        headless.soundLengths = { ["rbxassetid://1"] = 10 }
+        -- A 1500 Hz sine, which falls on bin N / 32 of an N-sample window.
+        headless.waveforms = { ["rbxassetid://1"] = function(t) return 0.5 * math.sin(2 * math.pi * 1500 * t) end }
+        local function wire(from, to)
+            local w = Instance.new("Wire")
+            w.SourceInstance, w.TargetInstance, w.Parent = from, to, to
+            return w
+        end
+        local player = Instance.new("AudioPlayer")
+        player.Asset, player.Looping, player.Parent = "rbxassetid://1", true, workspace
+        local analyzer = Instance.new("AudioAnalyzer")
+        analyzer.Parent = workspace
+        local direct = wire(player, analyzer)
+        task.wait()
+        player:Play()
+        task.wait(0.5)
+        -- The server measures nothing.
+        assert(analyzer.PeakLevel == 0 and analyzer.RmsLevel == 0 and #analyzer:GetSpectrum() == 0)
+        headless.sync()
+        local p = game.Players:GetPlayers()[1]
+        local function client(code)
+            local ok, err = headless.client(p, "local an = workspace.AudioAnalyzer\n" .. code)
+            assert(ok == true, err)
+        end
+        client([[
+            local function near(a, b) return math.abs(a - b) < 1e-6 end
+            assert(near(an.PeakLevel, 0.5) and near(an.RmsLevel, 0.5 / math.sqrt(2)), an.RmsLevel)
+            -- Hamming-windowed levels: 2.5 * 0.27 of the amplitude in the tone's bin and
+            -- 2.5 * 0.115 beside it, nothing elsewhere, and the last level 0.
+            for size, n in { Small = 128, Medium = 512, Large = 2048 } do
+                an.WindowSize = Enum.AudioWindowSize[size]
+                local s = an:GetSpectrum()
+                assert(#s == n and s[n] == 0, size)
+                local k = n // 16 + 1
+                assert(near(s[k], 0.3375) and near(s[k - 1], 0.14375) and near(s[k + 1], 0.14375), size)
+                assert(s[1] < 1e-6 and s[k + 5] < 1e-6, size)
+            end
+            an.WindowSize = Enum.AudioWindowSize.Small
+            return true
+        ]])
+        -- A fader scales the signal and a filter filters it, unless bypassed.
+        local fader = Instance.new("AudioFader")
+        fader.Volume, fader.Parent = 0.5, workspace
+        local filter = Instance.new("AudioFilter")
+        filter.FilterType, filter.Frequency, filter.Parent = Enum.AudioFilterType.Lowpass12dB, 500, workspace
+        wire(player, fader)
+        wire(fader, filter)
+        direct.SourceInstance = filter
+        local gain = 10 ^ (filter:GetGainAt(1500) / 20)
+        task.wait()
+        headless.sync()
+        client(string.format([[
+            local want = 0.25 / math.sqrt(2) * %.9f
+            assert(math.abs(an.RmsLevel - want) < 1e-4 * want, an.RmsLevel)
+            local s = an:GetSpectrum()
+            assert(math.abs(s[9] - 0.3375 * 0.5 * %.9f) < 1e-4, s[9])
+            workspace.AudioFilter.Bypass = true
+            assert(math.abs(an.RmsLevel - 0.25 / math.sqrt(2)) < 1e-6)
+            workspace.AudioFilter.Bypass = false
+            return true
+        ]], gain, gain))
+        -- A listener hears emitters by their audibility; with SpectrumEnabled false the
+        -- last spectrum stays, and silence reads 0 with an empty spectrum.
+        local a, b = Instance.new("Part"), Instance.new("Part")
+        a.Anchored, b.Anchored, a.Position, b.Position = true, true, Vector3.new(0, 0, 0), Vector3.new(0, 0, 2)
+        a.Parent, b.Parent = workspace, workspace
+        local emitter, listener = Instance.new("AudioEmitter"), Instance.new("AudioListener")
+        emitter.Parent, listener.Parent = a, b
+        wire(player, emitter)
+        direct.SourceInstance = listener
+        task.wait()
+        headless.sync()
+        client([[
+            local e, listener = workspace.Part.AudioEmitter, nil
+            for _, part in workspace:GetChildren() do
+                if part:FindFirstChild("AudioListener") then listener = part.AudioListener end
+            end
+            local heard = listener:GetAudibilityFor(e)
+            assert(heard > 0 and heard < 1 and math.abs(an.PeakLevel - 0.5 * heard) < 1e-6, heard)
+            an.SpectrumEnabled = false
+            return true
+        ]])
+        player:Stop()
+        task.wait()
+        headless.sync()
+        client([[
+            assert(an.PeakLevel == 0 and an.RmsLevel == 0)
+            local kept = an:GetSpectrum()
+            assert(#kept == 128 and kept[9] > 0, "the spectrum from before it was disabled")
+            an.SpectrumEnabled = true
+            assert(#an:GetSpectrum() == 0)
+            return true
+        ]])
+        -- A player's AudioDeviceInput carries headless.microphones[userId] unless muted;
+        -- the spectrum of a device input is empty.
+        headless.microphones = { [p.UserId] = function(t) return 0.25 end }
+        local mic = Instance.new("AudioDeviceInput")
+        mic.Player, mic.Parent = p, workspace
+        direct.SourceInstance = mic
+        task.wait()
+        headless.sync()
+        client([[
+            assert(math.abs(an.RmsLevel - 0.25) < 1e-6 and #an:GetSpectrum() == 0)
+            workspace.AudioDeviceInput.Muted = true
+            assert(an.PeakLevel == 0)
+            return true
+        ]])
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn audio_players_load_and_play_on_the_mixer_clock() {
     run(
         &[
