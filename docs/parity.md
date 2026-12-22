@@ -361,7 +361,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 279. [ ] **Audio stream buffers.** AudioStreamReader `Read` and `Peek` and AudioStreamWriter `Write` and `Space`. Studio raised "AudioStreamReader is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 268).
 280. [x] **Value serialization.** (#63) SerializationService `SerializeValue` and `DeserializeValue`, in the bytes Studio writes (split from item 267).
 281. [ ] **Animation players.** AnimationPlayer playback and parameters. Studio raised "AnimationPlayer:GetParameter is not available yet!" on 2026-12-22 and the AnimatedImage content they play is not enabled, so they wait for Roblox to turn them on (split from item 269).
-282. [x] **Input action labels.** InputActionLabel's `ResolvedText` and `ResolvedImageContent` are empty, as in a Studio playtest on 2026-12-22, where a label on screen resolved nothing for keys, modifiers, names or images.
+282. [x] **Input action labels.** (#72) InputActionLabel's `ResolvedText` and `ResolvedImageContent` are empty, as in a Studio playtest on 2026-12-22, where a label on screen resolved nothing for keys, modifiers, names or images.
 283. [ ] **Machine learning sessions.** MLService `CreateSessionAsync` and MLSession. Studio raised "MLService is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (split from item 273).
 284. [x] **Fluid forces on bodies.** (#65) With `Workspace.FluidForces` Experimental, moving assemblies feel the drag FluidForceSensor measures, and the wind (found in item 270).
 285. [x] **Ad and mesh part settings.** (#65) AdGui `AdShape`, `EnableVideoAds`, `FallbackImage` and `FallbackImageContent`, and CollisionPrecision, which Studio reads as 0 whatever is written. Reading any of them raised an error.
@@ -410,7 +410,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 326. [x] **Axis and angle.** (#69) `CFrame:ToAxisAngle` gives an angle of at most a half turn, about the axis Studio gives. It gave up to a full turn about the opposite one.
 327. [x] **Operator errors.** (#69) Datatype operators refuse operands in Studio's words, with the script and line. A number divided by a Vector2, and floor division of a number by a vector, work.
 328. [x] **Closest BrickColors.** (#69) Colors match the BrickColor Studio picks. Fractions of a color step were dropped.
-329. [x] **Empty tags.** Nothing to do: a game script's `AddTag("")` adds nothing in Studio either. The empty tag was seen from Studio's command bar.
+329. [x] **Empty tags.** (#72) Nothing to do: a game script's `AddTag("")` adds nothing in Studio either. The empty tag was seen from Studio's command bar.
 330. [ ] **Vector3 method errors.** `Vector3.one:Dot(1)` names the script and line in Studio.
 331. [ ] **Avatar item validation.** AvatarCreationService `ValidateUGCAccessoryAsync`, `ValidateUGCBodyPartAsync` and `ValidateUGCFullBodyAsync`. The first answered in Studio on 2026-12-22, with a list of what is wrong with an accessory (split from item 309).
 332. [x] **Luau library gaps.** (#71) `utf8.graphemes`, `utf8.nfcnormalize` and `utf8.nfdnormalize`, the `debug` profiling and memory category functions, `coroutine.finally` and the `buffer` vector reads and writes. Clients also get the same globals as the server; they had the plain versions of 24, such as `typeof` and `CFrame`.
@@ -422,10 +422,10 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 338. [x] **Terrain voxel operations.** (#71) Terrain `ReadVoxelsAsync_beta` and its write, modify, iterate and clear forms refuse with Studio's error, since Roblox has not turned them on.
 339. [x] **Other services.** (#71) NotificationService, FeatureMatchingService, PointsService, JointsService, Selection, OpenCloudService and VoiceChatInternal answer or refuse as Studio does, and SceneAnalysisService counts instances and triangles. The rest is item 342.
 340. [x] **Studio setting objects.** (#71) `settings()` raises the error Studio gives game scripts. It returned an object no game script can get. The packaging and patch classes cannot be created, as in Studio.
-341. [x] **Remaining members of common classes.** FluidForceSensor buoyancy, Animator root motion and PhysicsActivitySensor `Active` as Studio reads them, VideoFrame `SubtitlesChanged`, InstanceHandle `Wait`, PackageLink in saved places, and NetworkReplicator `GetPlayer`.
+341. [x] **Remaining members of common classes.** (#72) FluidForceSensor buoyancy, Animator root motion and PhysicsActivitySensor `Active` as Studio reads them, VideoFrame `SubtitlesChanged`, InstanceHandle `Wait`, PackageLink in saved places, and NetworkReplicator `GetPlayer`.
 342. [ ] **Remaining service members.** The rest of SceneAnalysisService and MicroProfilerService, StudioTestService `EndTest`, AuthService `PromptAccountLinkAsync`, AssetService `CreateTextureAsync` and SocialService `PromptRateExperienceAsync` (split from item 339).
-343. [x] **Floating and sinking.** Terrain water lifts loose parts and slows them, fitted to 60 cases in Studio playtests: boxes, balls, cylinders, trusses, welded parts and pushed hulls. They fell through it.
-344. [x] **Places saved by current Studios.** Studio keeps attributes of its own, such as one on Lighting, that stopped every client from starting.
+343. [x] **Floating and sinking.** (#72) Terrain water lifts loose parts and slows them, fitted to 60 cases in Studio playtests: boxes, balls, cylinders, trusses, welded parts and pushed hulls. They fell through it.
+344. [x] **Places saved by current Studios.** (#72) Studio keeps attributes of its own, such as one on Lighting, that stopped every client from starting.
 345. [ ] **Rising wedges.** A loose wedge under water turns over as it rises in Studio, and rises level here (found in item 343).
 
 ## Keeping it current
