@@ -91,4 +91,56 @@ return function(host, env, heartbeat)
 			return start(obj, { { "Size", size }, { "Position", position } }, ...)
 		end)
 	end
+
+	---- Characters
+	-- The Animator that loads the track is made when there is none.
+	for _, class in { "Humanoid", "AnimationController" } do
+		method(class, "LoadAnimation", function(o, animation)
+			if animation == nil or not animation:IsA("Animation") then
+				error("LoadAnimation requires an Animation object", 0)
+			end
+			local animator = o:FindFirstChildOfClass("Animator")
+			if not animator then
+				animator = Instance.new("Animator")
+				animator.Parent = o
+			end
+			return animator:LoadAnimation(animation)
+		end)
+	end
+	-- The unfinished status library: Studio adds none, and none of its events fires.
+	for _, name in
+		{ "AddStatus", "AddCustomStatus", "HasStatus", "HasCustomStatus", "RemoveStatus", "RemoveCustomStatus" }
+	do
+		method("Humanoid", name, function()
+			return false
+		end)
+	end
+	method("Humanoid", "GetStatuses", function()
+		return {}
+	end)
+	for _, name in { "StatusAdded", "StatusRemoved", "CustomStatusAdded", "CustomStatusRemoved" } do
+		property("Humanoid", name, function(h)
+			return event(h, name)
+		end)
+	end
+
+	---- Old names of methods and events that work the same
+	for class, names in {
+		Humanoid = {
+			ApplyDescription = "ApplyDescriptionAsync",
+			ApplyDescriptionReset = "ApplyDescriptionResetAsync",
+			PlayEmote = "PlayEmoteAsync",
+		},
+		Players = {
+			CreateHumanoidModelFromUserId = "CreateHumanoidModelFromUserIdAsync",
+			GetHumanoidDescriptionFromOutfitId = "GetHumanoidDescriptionFromOutfitIdAsync",
+			GetHumanoidDescriptionFromUserId = "GetHumanoidDescriptionFromUserIdAsync",
+		},
+	} do
+		for old, current in names do
+			method(class, old, function(o, ...)
+				return o[current](o, ...)
+			end)
+		end
+	end
 end
