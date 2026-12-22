@@ -4645,3 +4645,21 @@ fn fast_characters_stay_on_the_ground() {
  "#,
     );
 }
+
+#[test]
+fn the_most_responsive_align_movers_settle() {
+    test(
+        r#"
+ local V=Vector3.new
+ local p=Instance.new("Part") p.Size=V(2,2,2) p.Position=V(0,50,0) p.Parent=workspace
+ local move=Instance.new("AlignPosition") move.Mode=Enum.PositionAlignmentMode.OneAttachment
+ move.Attachment0=Instance.new("Attachment",p) move.MaxForce=1e9 move.Responsiveness=200 move.Position=V(0,55,5) move.Parent=p
+ local q=Instance.new("Part") q.Size=V(2,2,2) q.Position=V(50,50,0) q.Parent=workspace
+ local turn=Instance.new("AlignOrientation") turn.Mode=Enum.OrientationAlignmentMode.OneAttachment
+ turn.Attachment0=Instance.new("Attachment",q) turn.MaxTorque=1e9 turn.Responsiveness=200 turn.CFrame=CFrame.Angles(0,1,0) turn.Parent=q
+ task.wait(1)
+ assert((p.Position-V(0,55,5)).Magnitude<0.01,tostring(p.Position))
+ assert(math.abs(q.Orientation.Y-math.deg(1))<0.1,tostring(q.Orientation))
+ "#,
+    );
+}
