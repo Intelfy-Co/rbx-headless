@@ -21820,3 +21820,28 @@ fn editable_meshes_look_up_any_attribute_id() {
         0,
     );
 }
+
+#[test]
+fn constraints_refuse_to_report_applied_forces() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and err == want, tostring(err))
+        end
+        for _, class in { "HingeConstraint", "RodConstraint", "AlignPosition" } do
+            local c = Instance.new(class)
+            for _, name in { "GetDebugAppliedForce", "GetDebugAppliedTorque" } do
+                fails("Querying applied forces is not currently supported.", c[name], c, 0)
+                fails("Argument 1 missing or nil", c[name], c)
+            end
+        end
+        assert(not pcall(function() return Instance.new("NoCollisionConstraint").GetDebugAppliedForce end))
+    "#,
+        ],
+        0,
+    );
+}
