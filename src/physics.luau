@@ -1880,6 +1880,7 @@ return function(host, env, world, heartbeat, signal)
 				"configs",
 				"content",
 				"csg",
+				"curves",
 				"datastore",
 				"globals",
 				"images",
