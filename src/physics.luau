@@ -1888,6 +1888,7 @@ return function(host, env, world, heartbeat, signal)
 				"inputactions",
 				"joints",
 				"logs",
+				"matchmaking",
 				"meshes",
 				"modelscale",
 				"movers",
