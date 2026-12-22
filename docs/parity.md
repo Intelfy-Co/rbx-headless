@@ -438,14 +438,14 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 351. [x] **Contact friction and landings.** (#73) Contacts weigh friction and elasticity by FrictionWeight and ElasticityWeight, bodies that land flat do not start to spin, and free fall steps as Studio's does.
 352. [x] **Material densities.** (#73) Each material has the density Studio gives it, and Water its friction.
 353. [x] **Studio replay tests.** (#73) `cargo test --test studio` replays 403 answers recorded in Studio and fails on any difference not listed, with its reason, in [`differs.txt`](../tests/studio/differs.txt).
-354. [x] **Animation fades and tween steps.** A track's weight fades in and out over its fade time, tracks of every priority share a joint by weight, clips load a frame late, and tweens step after Heartbeat, all as recorded in Studio.
+354. [x] **Animation fades and tween steps.** (#74) A track's weight fades in and out over its fade time, tracks of every priority share a joint by weight, clips load a frame late, and tweens step after Heartbeat, all as recorded in Studio.
 355. [ ] **Hard landings and stacks.** In Studio a body sinks into the floor for a frame before it bounces, parts rest up to 0.04 studs inside each other, and a fast part passes through a thin floor. Here contacts are met earlier.
 356. [ ] **Characters on edges, steps and landings.** Studio's humanoid overshoots a little when it lands, and stands on a ledge until about half a stud past its edge, about one stud here. Its generated R6 rig is also shaped differently.
-357. [x] **Servos, limits and swings.** Servos and align movers pull as critically damped springs, limits bounce by Restitution, movers share one force limit among their axes, and swinging bodies lose the speed they lose in Studio.
-358. [x] **Moving welded parts.** Setting CFrame moves the whole assembly and Position or Orientation one part alone, with C0, C1 and the events Studio showed, and joints place their parts when they start to hold.
-359. [x] **Studio's paths.** Waypoints, corners, jumps, climbs, doors, costs and the snapping of the start and goal match 60 paths recorded in Studio.
-360. [x] **Blocked waypoints.** Blocked, Unblocked and `CheckOcclusionAsync` name the waypoints Studio names.
-361. [x] **GUI sizes without a screen.** ScreenGuis, SurfaceGuis, BillboardGuis and the Camera measure on the server as in Studio, and world GUIs on clients from the camera.
+357. [x] **Servos, limits and swings.** (#74) Servos and align movers pull as critically damped springs, limits bounce by Restitution, movers share one force limit among their axes, and swinging bodies lose the speed they lose in Studio.
+358. [x] **Moving welded parts.** (#74) Setting CFrame moves the whole assembly and Position or Orientation one part alone, with C0, C1 and the events Studio showed, and joints place their parts when they start to hold.
+359. [x] **Studio's paths.** (#74) Waypoints, corners, jumps, climbs, doors, costs and the snapping of the start and goal match 60 paths recorded in Studio.
+360. [x] **Blocked waypoints.** (#74) Blocked, Unblocked and `CheckOcclusionAsync` name the waypoints Studio names.
+361. [x] **GUI sizes without a screen.** (#74) ScreenGuis, SurfaceGuis, BillboardGuis and the Camera measure on the server as in Studio, and world GUIs on clients from the camera.
 362. [ ] **Paths over uneven ground.** Studio smooths heights on slopes and bumps, simplifies corners at turned walls and climbs smooth terrain in its own way.
 
 ## Keeping it current
