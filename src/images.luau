@@ -359,15 +359,23 @@ return function(host, env)
 	-- pixels map to UVs from the top left, (0, 0) to (1, 1). A surface takes the
 	-- projection only where it is the closest to the projector and faces it; past
 	-- FadeAngle the projection fades out until 90 degrees.
+	-- Studio's message, which names DrawImageProjected for both methods.
+	local function required(t, kind, keys)
+		for _, pair in keys do
+			local v = t[pair[1]]
+			if typeof(v) ~= pair[2] then
+				error(`EditableImage::DrawImageProjected Param {kind}, is missing {pair[1]}`, 4)
+			end
+		end
+	end
+	local PROJECTION = { { "Direction", "Vector3" }, { "Position", "Vector3" }, { "Size", "Vector3" }, { "Up", "Vector3" } }
+	local BRUSH = { { "Decal", "Instance" }, { "FadeAngle", "number" }, { "BlendIntensity", "number" } }
+	local SAMPLE = { { "AlphaBlendType", "EnumItem" }, { "ColorBlendType", "EnumItem" }, { "FadeAngle", "number" } }
 	local function projector(projection, name)
 		if type(projection) ~= "table" then
 			error(`Unable to cast {typeof(projection)} to ProjectionParams`, 3)
 		end
-		for _, key in { "Direction", "Position", "Size", "Up" } do
-			if typeof(projection[key]) ~= "Vector3" then
-				error(`{name}'s projection needs {key} as a Vector3`, 3)
-			end
-		end
+		required(projection, "ProjectionParams", PROJECTION)
 		local look = projection.Direction
 		if look.Magnitude < 1e-9 or look:Cross(projection.Up).Magnitude < 1e-9 then
 			error(`{name}'s projection needs a Direction and an Up that are not parallel`, 3)
@@ -467,12 +475,13 @@ return function(host, env)
 		if type(brush) ~= "table" then
 			error(`Unable to cast {typeof(brush)} to BrushConfig`, 2)
 		end
+		required(brush, "BrushConfig", BRUSH)
 		local decal = images[brush.Decal] or error("DrawImageProjected's brush needs a Decal EditableImage", 2)
 		state(brush.Decal)
 		local combine = enumArg(brush.ColorBlendType, C, C.AlphaBlend, 3, "DrawImageProjected")
 		local alpha = enumArg(brush.AlphaBlendType, ALPHA, ALPHA.Default, 3, "DrawImageProjected")
-		local angle = brush.FadeAngle or 90
-		local intensity = clamp(brush.BlendIntensity or 1)
+		local angle = brush.FadeAngle
+		local intensity = clamp(brush.BlendIntensity)
 		local grid = depthGrid(tris, cf, size, decal.w, decal.h)
 		for _, t in tris do
 			local uv = { t.uv[1] * Vector2.new(s.w, s.h), t.uv[2] * Vector2.new(s.w, s.h), t.uv[3] * Vector2.new(s.w, s.h) }
@@ -508,13 +517,15 @@ return function(host, env)
 		local src = images[source] or error("invalid argument #2 to 'SampleImageProjected' (EditableImage expected)", 2)
 		state(source)
 		local cf, size = projector(projection, "SampleImageProjected")
-		brush = brush or {}
-		if type(brush) ~= "table" then
+		if brush == nil then
+			error("Argument 4 missing or nil", 2)
+		elseif type(brush) ~= "table" then
 			error(`Unable to cast {typeof(brush)} to SampleImageProjectedBrushConfig`, 2)
 		end
+		required(brush, "SampleImageProjectedBrushConfig", SAMPLE)
 		local combine = enumArg(brush.ColorBlendType, C, C.Overwrite, 4, "SampleImageProjected")
 		local alpha = enumArg(brush.AlphaBlendType, ALPHA, ALPHA.Default, 4, "SampleImageProjected")
-		local angle = brush.FadeAngle or 180
+		local angle = brush.FadeAngle
 		local proj = {}
 		for i, t in tris do
 			local q = {}

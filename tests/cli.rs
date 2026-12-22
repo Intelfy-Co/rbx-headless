@@ -2921,7 +2921,7 @@ fn wrap_texture_transfers_prepare_projected_images() {
         -- The mesh's left half is the right half of the cage's texture.
         assert(row() == "0 0 255 255", row())
         local seen = AssetService:CreateEditableImage({ Size = U(2, 2) })
-        seen:SampleImageProjected(wtt, image, projection, { FadeAngle = 90 })
+        seen:SampleImageProjected(wtt, image, projection, { FadeAngle = 90, ColorBlendType = Enum.ImageCombineType.Overwrite, AlphaBlendType = Enum.ImageAlphaType.Default })
         assert(buffer.readu8(seen:ReadPixelsBuffer(U(1, 1), U(1, 1)), 0) > 200)
         -- A change to the size, bounds or hierarchy needs a new preparation, which
         -- follows the part's Size.
@@ -3242,20 +3242,43 @@ fn projected_images_paint_and_sample_the_visible_surface() {
         decal:DrawRectangle(Vector2.new(8, 0), Vector2.new(8, 16), Color3.new(0, 1, 0))
         local proj = { Position = Vector3.new(0.5, 0.5, 5), Direction = -Vector3.zAxis, Up = Vector3.yAxis, Size = Vector3.new(1, 1, 10) }
         local tex = AssetService:CreateEditableImage({ Size = Vector2.new(8, 8) })
-        tex:DrawImageProjected(m, proj, { Decal = decal })
+        tex:DrawImageProjected(m, proj, { Decal = decal, FadeAngle = 90, BlendIntensity = 1 })
         assert(px(tex, 0, 0) == "255,0,0,255" and px(tex, 7, 3) == "0,255,0,255" and px(tex, 2, 6) == "0,0,0,0")
         local behind = AssetService:CreateEditableImage({ Size = Vector2.new(8, 8) })
-        behind:DrawImageProjected(m, { Position = Vector3.new(0.5, 0.5, -5), Direction = Vector3.zAxis, Up = Vector3.yAxis, Size = Vector3.new(1, 1, 10) }, { Decal = decal })
+        behind:DrawImageProjected(m, { Position = Vector3.new(0.5, 0.5, -5), Direction = Vector3.zAxis, Up = Vector3.yAxis, Size = Vector3.new(1, 1, 10) }, { Decal = decal, FadeAngle = 90, BlendIntensity = 1 })
         assert(px(behind, 0, 0) == "0,0,0,0" and px(behind, 0, 6) == "0,0,0,0")
         local faint = AssetService:CreateEditableImage({ Size = Vector2.new(8, 8) })
-        faint:DrawImageProjected(m, proj, { Decal = decal, BlendIntensity = 0.5 })
+        faint:DrawImageProjected(m, proj, { Decal = decal, FadeAngle = 90, BlendIntensity = 0.5 })
         assert(px(faint, 0, 0) == "128,0,0,128")
 
         local brush = AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
-        brush:SampleImageProjected(m, tex, proj, {})
+        local sampling = { FadeAngle = 180, ColorBlendType = Enum.ImageCombineType.Overwrite, AlphaBlendType = Enum.ImageAlphaType.Default }
+        brush:SampleImageProjected(m, tex, proj, sampling)
         assert(px(brush, 0, 0) == "255,0,0,255" and px(brush, 1, 1) == "0,255,0,255")
-        assert(not pcall(tex.DrawImageProjected, tex, Instance.new("Part"), proj, { Decal = decal }))
-        assert(not pcall(tex.DrawImageProjected, tex, m, { Position = Vector3.zero }, { Decal = decal }))
+        -- Settings Studio requires, in its words.
+        local painting = { Decal = decal, FadeAngle = 90, BlendIntensity = 1 }
+        assert(not pcall(tex.DrawImageProjected, tex, Instance.new("Part"), proj, painting))
+        local function missing(kind, key, method, ...)
+            local ok, err = pcall(method, ...)
+            assert(not ok and string.find(err, `EditableImage::DrawImageProjected Param {kind}, is missing {key}`, 1, true), err)
+        end
+        local function without(t, key)
+            local copy = table.clone(t)
+            copy[key] = nil
+            return copy
+        end
+        for key in painting do
+            missing("BrushConfig", key, tex.DrawImageProjected, tex, m, proj, without(painting, key))
+        end
+        for key in sampling do
+            missing("SampleImageProjectedBrushConfig", key, brush.SampleImageProjected, brush, m, tex, proj, without(sampling, key))
+        end
+        for key in proj do
+            missing("ProjectionParams", key, tex.DrawImageProjected, tex, m, without(proj, key), painting)
+            missing("ProjectionParams", key, brush.SampleImageProjected, brush, m, tex, without(proj, key), sampling)
+        end
+        local ok, err = pcall(brush.SampleImageProjected, brush, m, tex, proj)
+        assert(not ok and string.find(err, "Argument 4 missing or nil", 1, true), err)
     "#,
         ],
         0,
