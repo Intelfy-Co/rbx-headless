@@ -10012,6 +10012,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end)
 		end
+		host.resetGui(player)
 		player.Character = model
 		player.CharacterAdded:fire(model)
 		appeared[player] = model

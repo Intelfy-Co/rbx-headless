@@ -8646,10 +8646,10 @@ fn play_saved_places_and_rojo_with_isolated_clients() {
         for r in result["results"].as_array().unwrap() {
             assert_eq!(r["simulation"]["messages"], 3);
             // Five scripts a client, two in its character with Roblox's default Animate,
-            // and two more for a respawn.
+            // and for a respawn two more and the GUI's again.
             assert_eq!(
                 r["simulation"]["clientScripts"].as_array().unwrap().len(),
-                17
+                18
             );
             assert_eq!(r["simulation"]["players"], 3);
         }
@@ -20655,6 +20655,85 @@ fn spawning_refills_the_backpack() {
         local model = Instance.new("Model")
         loose.Parent, model.Parent = model, workspace
         assert(loose:GetState() == Enum.HumanoidStateType.Running)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn spawning_resets_the_player_gui() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"Gui","tree":{"$className":"DataModel",
+        "StarterGui":{"$className":"StarterGui",
+            "Reset":{"$className":"ScreenGui","Local":{"$path":"Local.client.luau"}},
+            "Keep":{"$className":"ScreenGui","$properties":{"ResetOnSpawn":false},"Local":{"$path":"Local.client.luau"}},
+            "Folder":{"$className":"Folder"}},
+        "ServerScriptService":{"$className":"ServerScriptService","Server":{"$path":"Server.server.luau"}}}}"#,
+    )
+    .unwrap();
+    fs::write(root.path().join("Server.server.luau"), "").unwrap();
+    fs::write(
+        root.path().join("Local.client.luau"),
+        "_G.runs = _G.runs or {}\ntable.insert(_G.runs, script.Parent.Name)",
+    )
+    .unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local NAMES = [[
+            local names = {}
+            for _, o in game.Players.Player1.PlayerGui:GetChildren() do table.insert(names, o.Name) end
+            table.sort(names)
+            return table.concat(names, ",")
+        ]]
+        local names = loadstring(NAMES)
+        game.Players.CharacterAutoLoads = false
+        local player = headless.join(1)
+        assert(names() == "", "nothing is copied before the first spawn")
+        local seen
+        player.CharacterAdded:Connect(function() seen = names() end)
+        player:LoadCharacter()
+        task.wait(0.1)
+        assert(seen == "Folder,Keep,Reset" and headless.client(player, NAMES) == seen, seen)
+        assert(headless.client(player, "table.sort(_G.runs) return table.concat(_G.runs, ',')") == "Keep,Reset")
+
+        local gui = player.PlayerGui
+        local kept, reset = gui.Keep, gui.Reset
+        local function make(name, keep, parent)
+            local o = Instance.new("ScreenGui")
+            o.Name, o.ResetOnSpawn, o.Parent = name, not keep, parent
+        end
+        make("Server", false, gui)
+        make("ServerKeep", true, gui)
+        -- A GUI that does not reset is copied on the first spawn alone.
+        make("Late", true, game.StarterGui)
+        headless.client(player, [[
+            for _, name in { "Client", "ClientKeep" } do
+                local o = Instance.new("ScreenGui")
+                o.Name, o.ResetOnSpawn, o.Parent = name, name == "Client", game.Players.LocalPlayer.PlayerGui
+            end
+        ]])
+        player:LoadCharacter()
+        task.wait(0.1)
+        assert(seen == "Folder,Keep,Reset,ServerKeep", seen)
+        assert(gui.Keep == kept and gui.Reset ~= reset and reset.Parent == nil)
+        local client = headless.client(player, NAMES)
+        assert(client == "ClientKeep,Folder,Keep,Reset,ServerKeep", client)
+        local runs = headless.client(player, "table.sort(_G.runs) return table.concat(_G.runs, ',')")
+        assert(runs == "Keep,Reset,Reset", runs)
+
+        game.StarterGui.ResetPlayerGuiOnSpawn = false
+        reset = gui.Reset
+        player:LoadCharacter()
+        assert(gui.Reset == reset)
     "#,
         ],
         0,

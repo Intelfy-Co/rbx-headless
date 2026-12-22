@@ -238,6 +238,45 @@ function host.refillBackpack(player)
 	end
 	backpack.Parent = player
 end
+-- Each spawn empties the PlayerGui, on the server and of what the client made itself,
+-- and copies StarterGui into it again. LayerCollectors whose ResetOnSpawn is false stay,
+-- and are copied on the first spawn alone. Roblox does this after CharacterAdded, whose
+-- deferred handlers find it done; here handlers run at once, so it is done before.
+local dressed = {}
+local function resets(o)
+	return not o:IsA("LayerCollector") or o.ResetOnSpawn
+end
+function host.resetGui(player)
+	local gui = player:FindFirstChildOfClass("PlayerGui")
+	local starter = game:GetService("StarterGui")
+	if not gui or (dressed[player] and not starter.ResetPlayerGuiOnSpawn) then
+		return
+	end
+	local copy = dressed[player] and host.clientCopy(player, gui)
+	if copy then
+		host.onClient(player, function()
+			for _, o in copy:GetChildren() do
+				if resets(o) and not host.original(o) then
+					o:Destroy()
+				end
+			end
+		end)
+	end
+	for _, o in if dressed[player] then gui:GetChildren() else {} do
+		if resets(o) then
+			o:Destroy()
+		end
+	end
+	for _, o in starter:GetChildren() do
+		if not dressed[player] or resets(o) then
+			local new = o:Clone()
+			if new then
+				new.Parent = gui
+			end
+		end
+	end
+	dressed[player] = true
+end
 function headless.join(id, name)
 	assert(not players:GetPlayerByUserId(id), "Duplicate user id")
 	if host.refused and host.refused(id) then
@@ -253,9 +292,6 @@ function headless.join(id, name)
 	if host.playing then
 		for _, class in { "PlayerGui", "Backpack", "StarterGear" } do
 			Instance.new(class).Parent = player
-		end
-		for _, o in game:GetService("StarterGui"):GetChildren() do
-			o:Clone().Parent = player.PlayerGui
 		end
 	end
 	player.Parent = players
