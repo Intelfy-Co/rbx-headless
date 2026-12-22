@@ -221,6 +221,8 @@ return function(host, env, world, heartbeat, signal)
 	-- Lune keeps one userdata per instance only while Lua references it, so a
 	-- weak key here could drop a live instance's listeners after a collection.
 	local signals = {}
+	host.signals = signals
+	host.changes(host, env)
 	-- Set once collections.luau loads; told of every change a query can see.
 	local onQuery
 	local function changed(obj, key)
@@ -238,6 +240,8 @@ return function(host, env, world, heartbeat, signal)
 		if not s[key] then
 			s[key] = signal()
 			s[key].name = string.gsub(key, "^@(.*)$", "%1AttributeChanged")
+			s[key].class = if key == "Changed" then "Object" else obj.ClassName
+			host.heard(key)
 		end
 		return s[key]
 	end
@@ -250,9 +254,14 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Fires a property's change signals, for one that mirrors another property.
 	function host.propertyChanged(obj, key)
-		changed(obj, key)
-		if signals[obj] and signals[obj].Changed and not obj:IsA("ValueBase") then
-			send(obj, "Changed", key)
+		if onQuery then
+			onQuery(obj, key)
+		end
+		if signals[obj] then
+			if signals[obj].Changed and not obj:IsA("ValueBase") then
+				send(obj, "Changed", key)
+			end
+			send(obj, key)
 		end
 	end
 	-- A Humanoid's state and movement events fire on the server's Humanoid and, in
@@ -317,7 +326,7 @@ return function(host, env, world, heartbeat, signal)
 		if n == nil then
 			error(`Unable to cast {if minutes == nil then "nil" else typeof(minutes)} to double`, 2)
 		end
-		o.ClockTime = n / 60
+		o.ClockTime = n / 60 % 24
 	end)
 	method("HttpService", "GenerateGUID", function(_, ...)
 		-- Braces wrap the ID unless the argument is false.
@@ -563,7 +572,7 @@ return function(host, env, world, heartbeat, signal)
 		return p.Parent ~= nil and p:FindFirstAncestorWhichIsA("WorldRoot") == world
 	end
 	local function update(p)
-		if p.ClassName ~= "Terrain" and (p.CanQuery or p.CanCollide) and host.inWorld(p) then
+		if p.ClassName ~= "Terrain" and (host.brute or p.CanQuery or p.CanCollide) and host.inWorld(p) then
 			local id = ids[p]
 			if not id then
 				nextId += 1
@@ -1352,11 +1361,16 @@ return function(host, env, world, heartbeat, signal)
 		table.clear(terrainShapes)
 		clearGrid()
 	end)
-	local function flush()
+	local function flush(params)
+		-- Parts that neither collide nor allow queries are left out until a query asks
+		-- for them by brute force.
+		if params and params.BruteForceAllSlow and not host.brute then
+			host.brute, active = true, false
+		end
 		if not active then
 			active = true
 			for _, p in world:GetDescendants() do
-				if isPart(p) and p.ClassName ~= "Terrain" and (p.CanQuery or p.CanCollide) then
+				if isPart(p) and p.ClassName ~= "Terrain" and (host.brute or p.CanQuery or p.CanCollide) then
 					update(p)
 				end
 			end
@@ -1498,7 +1512,7 @@ return function(host, env, world, heartbeat, signal)
 			if not p.CanCollide then
 				return false
 			end
-		elseif not brute and not p.CanQuery then
+		elseif not brute and not p.CanQuery and not p.CanCollide then
 			return false
 		end
 		if not params then
@@ -1556,7 +1570,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end
 	local function cast(ws, p, r, d, params)
-		flush()
+		flush(params)
 		ensureGrid(p, p + d, r + 0.01)
 		local hits = host.cast(p, d, r)
 		for i = 1, #hits, 3 do
@@ -1567,13 +1581,13 @@ return function(host, env, world, heartbeat, signal)
 			then
 				stats.hits += 1
 				local t, n = hits[i + 1], hits[i + 2]
-				return {
+				return host.raycastResult({
 					Instance = part,
 					Normal = n,
 					Distance = d.Magnitude * t,
 					Position = p + d * t - n * r,
 					Material = terrainParts[hits[i]] or part.Material,
-				}
+				})
 			end
 		end
 	end
@@ -1609,7 +1623,7 @@ return function(host, env, world, heartbeat, signal)
 			assert(finite(v) and v >= 0 and v + 2 * margin <= 512, "Invalid size")
 		end
 		assert(typeof(d) == "Vector3" and finite(d.Magnitude) and d.Magnitude <= 1024, "Invalid direction")
-		flush()
+		flush(params)
 		local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
 		ensureGrid(cf.Position, cf.Position + d, reach + 0.01)
 		local hits = host.shapecast(cf, size, kind, d, margin, gradient)
@@ -1620,13 +1634,13 @@ return function(host, env, world, heartbeat, signal)
 				and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
 			then
 				stats.hits += 1
-				return {
+				return host.raycastResult({
 					Instance = part,
 					Normal = hits[i + 2],
 					Distance = d.Magnitude * hits[i + 1],
 					Position = hits[i + 3],
 					Material = terrainParts[hits[i]] or part.Material,
-				}
+				})
 			end
 		end
 		return nil
@@ -1642,7 +1656,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	-- Tolerance grows the queried shape by up to 0.05 studs.
 	local function overlap(ws, cf, size, kind, params, ignore)
-		flush()
+		flush(params)
 		local tolerance = if params then params.Tolerance or 0 else 0
 		ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance)
 		local out = {}
@@ -1739,32 +1753,67 @@ return function(host, env, world, heartbeat, signal)
 	-- written and cloned; only its Parent is locked at nil. Everything under it is
 	-- taken apart and destroyed too. A model keeps the pivot its parts gave it.
 	local removed = setmetatable({}, { __mode = "k" })
-	local function retire(o)
-		if o:IsA("Model") then
-			removed[o] = { WorldPivot = o:GetPivot() }
-		else
-			removed[o] = {}
+	-- Each instance fires Destroying, leaves its parent, and then destroys its children
+	-- in turn, still connected; its own connections end last.
+	local dying = {}
+	-- While an instance's parent changes, nothing else can change it again: Roblox logs a
+	-- warning and leaves the instance where it is.
+	host.moving = {}
+	function host.interrupts(o, to)
+		if not host.moving[o] then
+			return false
 		end
-		signals[o] = nil
-		drop(o)
+		local at = get(o, "Parent")
+		warn(
+			`Something unexpectedly tried to set the parent of {o.Name} to {if to then to.Name else "NULL"} while trying to set the parent of {o.Name}. Current parent is {if at then at.Name else "NULL"}.`
+		)
+		return true
 	end
-	local function destroy(o)
-		if removed[o] then
+	-- A service stays where it is for good.
+	function host.locked(o)
+		if host.unguise(o) then
+			return true
+		end
+		local parent = get(o, "Parent")
+		if parent and get(parent, "ClassName") == "DataModel" then
+			local _, service = host.classInfo(get(o, "ClassName"))
+			return service
+		end
+		return false
+	end
+	local function destroy(o, inside)
+		if removed[o] or dying[o] then
+			return
+		elseif host.locked(o) and not host.unguise(o) then
+			error(`The Parent property of {o.Name} is locked`, 0)
+		elseif host.interrupts(o, nil) then
 			return
 		end
+		local pivot = if o:IsA("Model") then o:GetPivot() else nil
+		dying[o] = true
 		send(o, "Destroying")
-		if o.Parent then
+		local parent = get(o, "Parent")
+		if parent and not inside then
 			o.Parent = nil
+		elseif parent then
+			host.moving[o] = true
+			host.leaving(o, parent)
+			set(o, "Parent", nil)
+			host.moved(o, parent, nil)
+			host.moving[o] = nil
 		end
-		local below = o:GetDescendants()
-		for _, p in below do
-			send(p, "Destroying")
-			retire(p)
+		for _, child in get(o, "GetChildren")(o) do
+			destroy(child, true)
 		end
-		retire(o)
-		for i = #below, 1, -1 do
-			set(below[i], "Parent", nil)
+		dying[o] = nil
+		removed[o] = { WorldPivot = pivot }
+		for _, list in { signals[o] or {}, host.ownSignals[o] or {} } do
+			for _, s in list do
+				s:close()
+			end
 		end
+		signals[o], host.ownSignals[o] = nil, nil
+		drop(o)
 	end
 	-- Change listeners: collections here, styles once services have loaded.
 	do
@@ -1786,8 +1835,9 @@ return function(host, env, world, heartbeat, signal)
 		host.watchChanges(host.collections(host, env, heartbeat, host.isDestroyed))
 	end
 	local function clear(o)
-		for _, child in o:GetChildren() do
-			destroy(child)
+		local children = o:GetChildren()
+		for i = #children, 1, -1 do
+			destroy(children[i])
 		end
 	end
 	local SORTS = { ["function"] = "Function", Instance = "Instance", thread = "Thread" }
@@ -1823,25 +1873,20 @@ return function(host, env, world, heartbeat, signal)
 			host.exactAttribute(o, k, v)
 		end
 		if old ~= v then
-			changed(o, "@" .. k)
 			send(o, "AttributeChanged", k)
+			changed(o, "@" .. k)
 			if host.replicate then
 				host.replicate(o, "@" .. k)
 			end
 		end
 	end
-	local listening = false
 	host.property("Instance", "ChildAdded", function(o)
 		return event(o, "ChildAdded")
 	end)
 	host.property("Instance", "DescendantAdded", function(o)
-		listening = true
 		return event(o, "DescendantAdded")
 	end)
-	local function reparent(o, v)
-		if v and signals[v] and signals[v].ChildAdded then
-			signals[v].ChildAdded:fire(o)
-		end
+	local function reparent(o)
 		if host.setOff and get(o, "ClassName") == "Explosion" then
 			host.setOff(o)
 		end
@@ -1855,56 +1900,21 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-		if v and listening then
-			local node = v
-			while node do
-				local s = signals[node]
-				if s and s.DescendantAdded then
-					s.DescendantAdded:fire(o)
-					for _, p in o:GetDescendants() do
-						s.DescendantAdded:fire(p)
-					end
-				end
-				node = node.Parent
-			end
-		end
 	end
-	-- Writing ClockTime or TimeOfDay sets both, wrapped into one day. A TimeOfDay
-	-- string that is not H:MM or H:MM:SS leaves the time unchanged.
+	-- Writing ClockTime or TimeOfDay sets both.
 	local function setClock(obj, k, v)
-		local minutes
-		if k == "ClockTime" then
-			minutes = tonumber(v)
-			if type(v) ~= "number" and minutes == nil then
-				error(`Unable to assign property ClockTime. number expected, got {typeof(v)}`, 3)
-			end
-			minutes = (minutes or 0) * 60
-		else
-			if type(v) ~= "string" then
-				error(`Unable to assign property TimeOfDay. string expected, got {typeof(v)}`, 3)
-			end
-			local h, m, sec = string.match(v, "^%s*(%d+):(%d+)$")
-			if not h then
-				h, m, sec = string.match(v, "^%s*(%d+):(%d+):(%d+)%s*$")
-			end
-			if not h then
-				return
-			end
-			minutes = tonumber(h) * 60 + tonumber(m) + (tonumber(sec) or 0) / 60
-		end
-		minutes %= 1440
-		minutesOf[obj] = minutes
-		local whole = math.floor(minutes * 60 + 1e-6)
-		set(obj, "ClockTime", minutes / 60)
+		local whole = host.dayTime(k, v)
+		minutesOf[obj] = whole / 60
+		set(obj, "ClockTime", whole / 3600)
 		set(obj, "TimeOfDay", string.format("%02d:%02d:%02d", whole // 3600, whole // 60 % 60, whole % 60))
-		for _, key in { "ClockTime", "TimeOfDay" } do
+		for _, key in { "TimeOfDay", "ClockTime" } do
 			if host.replicate then
 				host.replicate(obj, key)
 			end
-			changed(obj, key)
-			if signals[obj] and signals[obj].Changed then
-				send(obj, "Changed", key)
-			end
+			host.propertyChanged(obj, key)
+		end
+		if host.sunMoved then
+			host.sunMoved()
 		end
 	end
 	-- LightingChanged(false) follows changes to Lighting and Atmosphere properties,
@@ -1984,6 +1994,10 @@ return function(host, env, world, heartbeat, signal)
 				local value = obj[key]
 				if last[key] ~= value then
 					last[key] = value
+					-- These signal once everything they changed has.
+					if host.sunKeys[key] then
+						return
+					end
 					fire(if lightingOnly[key] then false else sky)
 				end
 			end)
@@ -1996,6 +2010,9 @@ return function(host, env, world, heartbeat, signal)
 				follow(child, false)
 			end
 			return false
+		end
+		function host.sunMoved()
+			fire(false)
 		end
 		follow(lighting, false)
 		for _, child in lighting:GetChildren() do
@@ -2063,6 +2080,7 @@ return function(host, env, world, heartbeat, signal)
 				"composition",
 				"libraries",
 				"links",
+				"changes",
 				"testing",
 				"unreleased",
 				"audio",
@@ -2304,14 +2322,18 @@ return function(host, env, world, heartbeat, signal)
 				before = obj:FindFirstAncestorOfClass("DataModel")
 			end
 			oldParent = obj.Parent
-			if oldParent == v then
+			if oldParent == v or host.interrupts(obj, v) then
 				return
 			end
-			local ancestor = oldParent
-			while ancestor do
-				send(ancestor, "DescendantRemoving", obj)
-				ancestor = ancestor.Parent
+			host.moving[obj] = true
+			if oldParent then
+				host.leaving(obj, oldParent)
 			end
+		end
+		-- A write of the value a property already has tells nobody.
+		local known, prior = false, nil
+		if signals[obj] and k ~= "Parent" then
+			known, prior = pcall(get, obj, k)
 		end
 		set(obj, k, v)
 		if host.replicate then
@@ -2325,26 +2347,18 @@ return function(host, env, world, heartbeat, signal)
 					tagTree(after, obj, "+")
 				end
 			end
-			if oldParent then
-				send(oldParent, "ChildRemoved", obj)
-			end
-			send(obj, "AncestryChanged", obj, v)
-			reparent(obj, v)
+			reparent(obj)
+			host.moved(obj, oldParent, v)
+			host.moving[obj] = nil
 		elseif active and tracked[k] and not old and isPart(obj) then
 			mark(obj)
 		end
 		if k == "CFrame" then
-			changed(obj, "Position")
+			onQuery(obj, "Position")
 		end
-		changed(obj, k)
-		if signals[obj] and signals[obj].Changed then
-			if obj:IsA("ValueBase") then
-				if k == "Value" then
-					send(obj, "Changed", v)
-				end
-			else
-				send(obj, "Changed", k)
-			end
+		onQuery(obj, k)
+		if signals[obj] and not (known and prior == get(obj, k)) then
+			host.announce(obj, k, v, prior)
 		end
 		local hook = after[k]
 		if hook then
@@ -2904,16 +2918,36 @@ return function(host, env, world, heartbeat, signal)
 		if fixed then
 			return fixed
 		end
+		local turn = host.modelTurn(model)
 		local lo, hi
 		for _, p in model:GetDescendants() do
 			if isPart(p) then
-				local cf, size = host.boxOf(p)
+				local box, size = host.boxOf(p)
+				local cf = turn:ToObjectSpace(box)
 				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z) / 2
 				lo = if lo then lo:Min(cf.Position - r) else cf.Position - r
 				hi = if hi then hi:Max(cf.Position + r) else cf.Position + r
 			end
 		end
-		return if lo then CFrame.new((lo + hi) / 2) else CFrame.identity
+		return if lo then turn * CFrame.new((lo + hi) / 2) else CFrame.identity
+	end
+	-- The way a model's box is turned: with its PrimaryPart, else with the pivot a script
+	-- set, else with its largest part.
+	function host.modelTurn(model)
+		local primary = model.PrimaryPart
+		local fixed = not primary and worldPivot(model)
+		if fixed then
+			return fixed.Rotation
+		end
+		local most = 0
+		if not primary then
+			for _, p in model:GetDescendants() do
+				if isPart(p) and p.Size.Magnitude > most then
+					primary, most = p, p.Size.Magnitude
+				end
+			end
+		end
+		return if primary then primary.CFrame.Rotation else CFrame.identity
 	end
 	method("Model", "GetPivot", function(model)
 		return pivot(model)
@@ -3533,22 +3567,32 @@ return function(host, env, world, heartbeat, signal)
 	-- The engine picks a part's owner until SetNetworkOwner picks one, and again after
 	-- SetNetworkOwnershipAuto. The server stands for the engine's choice.
 	local manual = {}
+	function host.ownable(o)
+		local can, why = o:CanSetNetworkOwnership()
+		if not can then
+			error(why, 0)
+		end
+	end
 	method("BasePart", "SetNetworkOwner", function(o, owner)
+		host.ownable(o)
 		owners[o], manual[o] = owner, true
 		host.dyn.ownerChanged()
 	end)
 	method("BasePart", "GetNetworkOwner", function(o)
+		host.ownable(o)
 		return owners[o]
 	end)
 	method("BasePart", "SetNetworkOwnershipAuto", function(o)
+		host.ownable(o)
 		owners[o], manual[o] = nil, nil
 		host.dyn.ownerChanged()
 	end)
 	method("BasePart", "GetNetworkOwnershipAuto", function(o)
+		host.ownable(o)
 		return not manual[o]
 	end)
 	-- The dynamics world, filled in once characters are defined.
-	host.dyn = { ownerChanged = function() end }
+	host.dyn = { ownerChanged = function() end, stir = function() end }
 	local function grounded(list)
 		for _, part in list do
 			if part.Anchored then
@@ -4030,11 +4074,32 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Velocity changes by impulse over the estimated assembly mass. Angular impulses use the
 	-- root part's box inertia. Characters move with the change; loose parts only keep it.
+	-- An impulse shows once physics steps, so impulses wait here until then.
+	local impulses = {}
+	function host.settleImpulses()
+		if impulses[1] then
+			local list = impulses
+			impulses = {}
+			for _, item in list do
+				if item[1]:FindFirstAncestorOfClass("Workspace") then
+					host.push(table.unpack(item, 1, 4))
+				end
+			end
+		end
+	end
 	local function impulse(p, linear, angular, at)
 		p = simulated(p)
-		if not p then
-			return
-		elseif host.dyn.impulse and host.dyn.impulse(p, linear, angular, at) then
+		if p then
+			if not impulses[1] then
+				heartbeat:Once(host.settleImpulses)
+				host.dyn.stir()
+			end
+			table.insert(impulses, { p, linear or false, angular or false, at or false })
+		end
+	end
+	function host.push(p, linear, angular, at)
+		linear, angular, at = linear or nil, angular or nil, at or nil
+		if host.dyn.impulse and host.dyn.impulse(p, linear, angular, at) then
 			return
 		end
 		local root, list = assembly(p)
@@ -4058,6 +4123,10 @@ return function(host, env, world, heartbeat, signal)
 			local w = V(l.X / math.max(y2 + z2, 1e-6), l.Y / math.max(x2 + z2, 1e-6), l.Z / math.max(x2 + y2, 1e-6))
 			root.AssemblyAngularVelocity += cf:VectorToWorldSpace(w * (12 / m))
 		end
+	end
+	function host.isGrounded(p)
+		local _, list = assembly(p)
+		return grounded(list)
 	end
 	-- Euler's rotation equation on the assembly's inertia, which, as for impulses, is
 	-- the root part's box carrying the assembly's whole mass.
@@ -4377,7 +4446,7 @@ return function(host, env, world, heartbeat, signal)
 		for _, t in loaded[animator] or {} do
 			local animation = t.Animation
 			if typeof(animation) == "Instance" and sameAsset(animation.AnimationId, id) then
-				return t
+				return t._face
 			end
 		end
 		return nil
@@ -4401,12 +4470,12 @@ return function(host, env, world, heartbeat, signal)
 			Animation = animation,
 			Speed = 1,
 			WeightCurrent = 0,
-			WeightTarget = 1,
+			WeightTarget = 0,
 			TimePosition = 0,
 			Length = if data then data.length or 0 else 0,
 			Looped = data ~= nil and data.looped == true,
-			-- The priority saved with the animation, or Core, Roblox's default.
-			Priority = if data and typeof(data.priority) == "EnumItem" then data.priority else Enum.AnimationPriority.Core,
+			-- The priority saved with the animation, or Action, a new KeyframeSequence's.
+			Priority = if data and typeof(data.priority) == "EnumItem" then data.priority else Enum.AnimationPriority.Action,
 			Stopped = signal(),
 			Ended = signal(),
 			DidLoop = signal(),
@@ -4453,10 +4522,10 @@ return function(host, env, world, heartbeat, signal)
 						end
 					end)
 			end
-			animator.AnimationPlayed:fire(self)
+			animator.AnimationPlayed:fire(self._face)
 			local owner = animator.Parent
 			if owner and (owner:IsA("Humanoid") or owner.ClassName == "AnimationController") then
-				owner.AnimationPlayed:fire(self)
+				owner.AnimationPlayed:fire(self._face)
 			end
 		end
 		function t:Stop()
@@ -4521,10 +4590,25 @@ return function(host, env, world, heartbeat, signal)
 			end
 			parameters[k] = value
 		end
-		return t
+		t._face = host.guise(t, "AnimationTrack", if typeof(animation) == "Instance" then animation.Name else nil, {
+			Looped = function(self, value)
+				self.Looped = value
+			end,
+			Priority = function(self, value)
+				self.Priority = value
+			end,
+			TimePosition = function(self, value)
+				self.TimePosition = value
+			end,
+		})
+		return t._face
 	end)
 	method("Animator", "GetPlayingAnimationTracks", function(animator)
-		return table.clone(playing[animator] or {})
+		local faces = {}
+		for i, t in playing[animator] or {} do
+			faces[i] = t._face
+		end
+		return faces
 	end)
 	for _, class in { "Humanoid", "AnimationController" } do
 		method(class, "GetPlayingAnimationTracks", function(o)
@@ -5139,7 +5223,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return out
 	end
+	host.walking(host, parts, terrainParts)
 	local function step(h, r, dt)
+		local WALK = host.walk
 		-- Movement properties come from the owning client's copy of the Humanoid.
 		local m = host.mover(h)
 		local root = r.root
@@ -5189,10 +5275,12 @@ return function(host, env, world, heartbeat, signal)
 				r.goal = r.part.CFrame:PointToWorldSpace(r.offset)
 			end
 			local delta = (r.goal - p) * flat
-			if delta.Magnitude < 0.75 or env.time() - r.sent > 8 then
+			-- It arrives a stud away, or farther at over 16 studs a second.
+			local arrived = delta.Magnitude < math.max(1, m.WalkSpeed / 16)
+			if arrived or env.time() - r.sent > 8 then
 				r.goal, r.part = nil, nil
 				r.dir = zero
-				h.MoveToFinished:fire(delta.Magnitude < 0.75)
+				h.MoveToFinished:fire(arrived)
 			else
 				r.dir = delta.Unit
 			end
@@ -5221,13 +5309,12 @@ return function(host, env, world, heartbeat, signal)
 			hold = nil
 		end
 		local q, speed, floor, spin
-		-- With UseJumpPower false a humanoid jumps to JumpHeight, as Roblox documents:
-		-- at the speed whose peak, in this controller's steps of dt, is that high.
+		-- A jump leaves the ground 6% faster than JumpPower, or at the speed that reaches
+		-- JumpHeight.
 		local function takeoff()
-			local g = world.Gravity * dt
 			return if m.UseJumpPower
-				then m.JumpPower
-				else (g + math.sqrt(g * g + 8 * world.Gravity * math.max(m.JumpHeight, 0))) / 2
+				then 1.06 * m.JumpPower
+				else math.sqrt(2 * world.Gravity * math.max(m.JumpHeight, 0))
 		end
 		if swim then
 			-- Swimming moves at 87.5% of WalkSpeed, as Roblox documents. A held jump
@@ -5297,10 +5384,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 		else
 			-- What movers only offset the walk by is not part of it.
-			local lateral = (v * flat - (r.shove or zero) * flat):Lerp(
-				if standing then zero else r.dir * m.WalkSpeed,
-				math.min(1, dt * 12)
-			)
+			local own, target = (v - (r.shove or zero)) * flat, if standing then zero else r.dir * m.WalkSpeed
+			local pace, lateral = target, target
+			if (own - target).Magnitude > 1e-3 then
+				pace, lateral = WALK.toward(own, target, if r.floorPart then WALK.grip(r) else WALK.air, dt)
+			end
 			-- A push walked off below a hundredth of a stud a second is gone.
 			if lateral.Magnitude < 0.01 and (standing or r.dir == zero) then
 				lateral = zero
@@ -5319,11 +5407,26 @@ return function(host, env, world, heartbeat, signal)
 			-- A fast character's step can miss the floor for a frame, which still counts.
 			r.aloft = if jumped then 9 elseif r.floor ~= Enum.Material.Air then 0 else (r.aloft or 9) + 1
 			local grounded = not standing and r.aloft <= 3
+			-- Gravity also acts in pieces, and a jump's own piece has none of it.
+			local g, skip = world.Gravity * dt / WALK.pieces, if jumped then 1 else 0
+			local last = lateral + up * (y - g * (WALK.pieces - skip))
+			local mean = pace + up * (y - g * ((WALK.pieces + 1) / 2 - skip))
 			local u
-			u, r.shove, spin =
-				host.moveCharacter(m.Parent, root, lateral + up * (y - world.Gravity * dt), dt, grounded)
+			u, r.shove, spin = host.moveCharacter(m.Parent, root, last, dt, grounded)
+			if u == last then
+				u = mean
+			else
+				last, mean = u, u
+			end
 			ensureGrid(p, p + u * flat * dt, 4 * scale)
 			q, speed, floor = host.step(p, u, dt, scale, walkable, host.ownSolids(h, r), stand)
+			-- What was not deflected goes on at the frame's last velocity.
+			local slowed = (speed - mean) * flat
+			speed = V(
+				if slowed.Magnitude < 1e-3 then last.X else speed.X,
+				if floor == 0 and math.abs(speed.Y - mean.Y) < 1e-3 then last.Y else speed.Y,
+				if slowed.Magnitude < 1e-3 then last.Z else speed.Z
+			)
 			r.push, r.floorPart = u * flat, if floor ~= 0 then parts[floor] else nil
 			stats.steps += 1
 			vel[root] = speed
@@ -5331,15 +5434,33 @@ return function(host, env, world, heartbeat, signal)
 			if floor ~= 0 and parts[floor] then
 				r.floorVelocity = parts[floor].AssemblyLinearVelocity
 			end
-			-- A jump enters Jumping for a frame, and reaching the ground from Freefall or
-			-- Jumping enters Landed for a frame, as the HumanoidStateType reference
-			-- documents both as brief. Roblox does not document how long they last.
+			-- A jump enters Jumping for a frame and then Freefall. A humanoid with no ground
+			-- within 2 studs of its feet for a tenth of a second enters Freefall too, and
+			-- until then it still stands on what is below. It enters Landed when the ground
+			-- comes within a stud, and Running two frames later, once it is down.
 			if not standing then
-				local now = if jumped
-					then S.Jumping
-					elseif floor == 0 then S.Freefall
-					elseif (r.state == S.Freefall or r.state == S.Jumping) and enabled(h, S.Landed) then S.Landed
-					else S.Running
+				local now
+				if jumped then
+					now, r.lost = S.Jumping, 0
+				elseif r.state == S.Freefall or r.state == S.Jumping then
+					local near = floor ~= 0 or (speed.Y < 0 and WALK.below(h, q, stand, WALK.land) ~= nil)
+					now = if not near then S.Freefall elseif enabled(h, S.Landed) then S.Landed else S.Running
+					r.landing = 0
+				elseif floor ~= 0 then
+					r.lost, r.landing = 0, (r.landing or 1) + 1
+					now = if r.state == S.Landed and r.landing < 2 then S.Landed else S.Running
+				else
+					local ground, material = WALK.below(h, q, stand, WALK.sense)
+					r.lost = if ground then 0 else (r.lost or 0) + dt
+					r.landing = (r.landing or 1) + 1
+					if ground and r.state ~= S.Landed then
+						r.floor = material
+					end
+					now = if r.lost > 0.1 - 1e-6 then S.Freefall else r.state
+					if now ~= S.Freefall and now ~= S.Landed then
+						now = S.Running
+					end
+				end
 				state(h, now)
 			end
 		end
@@ -5356,20 +5477,30 @@ return function(host, env, world, heartbeat, signal)
 			and host.cameraFacing
 			and game:GetService("Players"):GetPlayerFromCharacter(h.Parent)
 		local facing = owner and host.cameraFacing(owner)
-		if spin or r.spun then
-			host.setSpin(root, if spin then up * spin else zero)
-			r.spun = spin ~= nil
+		local heading
+		if not hold and not spin and not facing and r.dir.Magnitude > 0.01 and m.AutoRotate and not standing then
+			heading = WALK.face(r, root, r.dir, dt, not r.floorPart and not swim)
+		else
+			r.turning = nil
+		end
+		if spin or r.turning or r.spun then
+			host.setSpin(root, up * (spin or r.turning or 0))
+			r.spun = spin ~= nil or r.turning ~= nil
 		end
 		local cf = if hold and m.AutoRotate
 			then CFrame.lookAt(q, q - hold)
 			elseif spin then CFrame.new(q) * CFrame.Angles(0, spin * dt, 0) * root.CFrame.Rotation
 			elseif facing then CFrame.lookAt(q, q + facing)
-			elseif r.dir.Magnitude > 0.01 and m.AutoRotate and not standing then CFrame.lookAt(q, q + r.dir)
+			elseif heading then CFrame.new(q) * heading
 			else CFrame.new(q) * root.CFrame.Rotation
 		-- Every part in the character, its accessories and tools included, moves with
 		-- the root, except loose limbs, which rigid-body dynamics moves.
 		local move = cf * root.CFrame:Inverse()
 		local simulated = host.dyn.simulated
+		-- A handler that ran during this step may have removed the character.
+		if not h.Parent then
+			return
+		end
 		for _, part in h.Parent:GetDescendants() do
 			if part ~= root and isPart(part) and not (simulated and simulated(part)) then
 				part.CFrame = move * part.CFrame
@@ -5392,7 +5523,7 @@ return function(host, env, world, heartbeat, signal)
 			body = body,
 			dir = zero,
 			floor = Enum.Material.Air,
-			state = if h.PlatformStand then Enum.HumanoidStateType.PlatformStanding else Enum.HumanoidStateType.Running,
+			state = if h.PlatformStand then Enum.HumanoidStateType.PlatformStanding else Enum.HumanoidStateType.RunningNoPhysics,
 			speed = 0,
 		}
 		if not rigs[h] then
@@ -5435,6 +5566,25 @@ return function(host, env, world, heartbeat, signal)
 		return register(h, root, { root })
 	end
 	host.rigOf = rig
+	-- Every humanoid in the Workspace with a HumanoidRootPart stands, falls and jumps
+	-- from the moment it is there, whether or not a script has moved it.
+	;(function()
+		local function arrive(o)
+			local model = o.Parent
+			local h = if o.ClassName == "Humanoid"
+				then o
+				elseif o.Name == "HumanoidRootPart" and model then model:FindFirstChildOfClass("Humanoid")
+				else nil
+			local root = h and model and model:FindFirstChild("HumanoidRootPart")
+			if root and isPart(root) and not rigs[h] then
+				rig(h)
+			end
+		end
+		for _, o in world:GetDescendants() do
+			arrive(o)
+		end
+		world.DescendantAdded:Connect(arrive)
+	end)()
 	-- Living characters collide side by side when their roots' collision groups
 	-- collide, by the footprint of their RootPart, 2 studs wide and 1 deep on the
 	-- default body, over the height from the bottom of the root to the top of the
@@ -5771,6 +5921,8 @@ return function(host, env, world, heartbeat, signal)
 				density = if massless then 0 else props.Density,
 				friction = props.Friction,
 				elasticity = props.Elasticity,
+				frictionWeight = props.FrictionWeight,
+				elasticityWeight = props.ElasticityWeight,
 				collide = collides(p),
 				group = bit,
 				mask = mask,
@@ -5805,6 +5957,8 @@ return function(host, env, world, heartbeat, signal)
 					kind = s.kind,
 					friction = props.Friction,
 					elasticity = props.Elasticity,
+					frictionWeight = props.FrictionWeight,
+					elasticityWeight = props.ElasticityWeight,
 					collide = true,
 					group = bit,
 					mask = mask,
@@ -6617,6 +6771,12 @@ return function(host, env, world, heartbeat, signal)
 				rebuild()
 			end
 		end
+		-- Runs the next step even if every body rests.
+		function host.dyn.stir()
+			if engaged then
+				wake()
+			end
+		end
 		-- Impulses act on a body's true mass and inertia; `at` is a world position.
 		function host.dyn.impulse(p, linear, angular, at)
 			local body = bodyOf[p]
@@ -6728,8 +6888,9 @@ return function(host, env, world, heartbeat, signal)
 				return idle()
 			end
 			actuate()
+			host.settleImpulses()
 			local started = os.clock()
-			local out = D.step(FRAME, world.Gravity, 4)
+			local out = D.step(FRAME, world.Gravity, 4, world.PhysicsSteppingMethod ~= Enum.PhysicsSteppingMethod.Fixed)
 			host.physicsTime(started)
 			local fallen, awake = {}, #capsules > 0
 			for i = 1, #out, 5 do
@@ -8691,6 +8852,7 @@ return function(host, env, world, heartbeat, signal)
 				host.replicate(o, k)
 			end
 			if old ~= o.Health then
+				host.announce(o, k, o.Health, old)
 				send(o, "HealthChanged", o.Health)
 			end
 			if old > 0 and v <= 0 then

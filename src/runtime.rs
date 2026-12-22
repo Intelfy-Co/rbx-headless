@@ -404,6 +404,16 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             InstanceRegistry::insert_property_setter(lua, &class, &key, f).map_err(Error::external)
         })?,
     )?;
+    // Descendants come depth first, each parent before its children, as in Roblox.
+    let descendants = lua.create_function(|lua, o: mlua::UserDataRef<Instance>| {
+        let list = o.get_descendants_preorder();
+        let out = lua.create_table_with_capacity(list.len(), 0)?;
+        for d in list {
+            out.raw_push(instance_to_lua(lua, d)?)?;
+        }
+        Ok(out)
+    })?;
+    host.set("descendants", descendants)?;
     // The properties a class saves with a default and scripts may write, its
     // superclasses' included, so a client can start with a service's state.
     host.set(
@@ -897,6 +907,30 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "collections",
         lua.load(include_str!("collections.luau"))
             .set_name("@collections")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "changes",
+        lua.load(include_str!("changes.luau"))
+            .set_name("@changes")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "guises",
+        lua.load(include_str!("guises.luau"))
+            .set_name("@guises")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "copies",
+        lua.load(include_str!("copies.luau"))
+            .set_name("@copies")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "walking",
+        lua.load(include_str!("walking.luau"))
+            .set_name("@walking")
             .eval::<Function>()?,
     )?;
     host.set(

@@ -1,0 +1,192 @@
+-- What fires when the tree or a property changes, and in which order, as Studio
+-- playtests showed on 2026-12-22 with immediate and with deferred signals.
+return function(host, env)
+	local signals, get = host.signals, host.rawGet
+	local function send(o, key, ...)
+		local s = signals[o]
+		if s and s[key] then
+			s[key]:fire(...)
+		end
+	end
+
+	---- The tree
+	-- An instance before its children, and a child's whole branch before the next.
+	local function branch(o, out)
+		table.insert(out, o)
+		for _, child in get(o, "GetChildren")(o) do
+			branch(child, out)
+		end
+		return out
+	end
+	-- Whether anything listened to an event of this name yet, so that trees nobody
+	-- watches are not walked.
+	local heard = {}
+	function host.heard(key)
+		heard[key] = true
+	end
+	local function toAncestors(from, key, list)
+		local node = from
+		while node do
+			local s = signals[node]
+			if s and s[key] then
+				for _, o in list do
+					s[key]:fire(o)
+				end
+			end
+			node = get(node, "Parent")
+		end
+	end
+	-- Before `o` leaves its parent.
+	function host.leaving(o, from)
+		if heard.DescendantRemoving then
+			toAncestors(from, "DescendantRemoving", branch(o, {}))
+		end
+	end
+	-- After `o` went from one parent, or none, to another, or none.
+	function host.moved(o, from, to)
+		if from then
+			send(from, "ChildRemoved", o)
+		end
+		if to then
+			if heard.DescendantAdded then
+				toAncestors(to, "DescendantAdded", branch(o, {}))
+			end
+			send(to, "ChildAdded", o)
+		end
+		if heard.AncestryChanged then
+			local function tell(node)
+				for _, child in get(node, "GetChildren")(node) do
+					tell(child)
+				end
+				send(node, "AncestryChanged", o, to)
+			end
+			tell(o)
+		end
+	end
+
+	---- Properties
+	-- Properties that change together, in the order they are reported.
+	local PLACE = { "CFrame", "Position", "AssemblyCenterOfMass", "Orientation", "Rotation" }
+	local GRIP, SPEED = { "Grip" }, { "PlaybackSpeed", "Pitch" }
+	local BACK, BORDER, COLOR = { "BackgroundColor", "BackgroundColor3" }, { "BorderColor", "BorderColor3" }, { "BrickColor", "Color" }
+	local FONT, INK = { "FontFace", "Font" }, { "TextColor", "TextColor3" }
+	local TOGETHER = {
+		BasePart = {
+			CFrame = PLACE,
+			Position = PLACE,
+			Orientation = PLACE,
+			Rotation = PLACE,
+			Size = { "Size", "AssemblyMass", "Mass" },
+			Color = COLOR,
+			BrickColor = COLOR,
+			Anchored = { "Anchored", "AssemblyMass", "AssemblyCenterOfMass" },
+			Material = { "Material", "CurrentPhysicalProperties" },
+			Shape = { "AssemblyMass", "AssemblyCenterOfMass", "Shape", "AssemblyMass", "AssemblyCenterOfMass" },
+			CustomPhysicalProperties = { "CurrentPhysicalProperties", "CustomPhysicalProperties", "AssemblyMass", "AssemblyCenterOfMass" },
+		},
+		GuiObject = {
+			BackgroundColor3 = BACK,
+			BackgroundColor = BACK,
+			BorderColor3 = BORDER,
+			BorderColor = BORDER,
+			Text = { "Text", "ContentText" },
+			TextSize = { "TextSize", "FontSize" },
+			Font = FONT,
+			FontFace = FONT,
+			TextColor3 = INK,
+			TextColor = INK,
+			TextScaled = { "TextScaled", "TextWrapped" },
+		},
+		Tool = { GripPos = GRIP, GripForward = GRIP, GripRight = GRIP, GripUp = GRIP },
+		Sound = { SoundId = { "SoundId", "AudioContent" }, PlaybackSpeed = SPEED, Pitch = SPEED },
+		Camera = {
+			CFrame = { "CFrame", "CoordinateFrame" },
+			FieldOfView = { "FieldOfView", "DiagonalFieldOfView", "MaxAxisFieldOfView" },
+		},
+		BaseScript = { Disabled = { "Enabled", "Disabled" } },
+	}
+	local byName = {}
+	for class, list in TOGETHER do
+		for key, names in list do
+			byName[key] = byName[key] or {}
+			table.insert(byName[key], { class = class, names = names })
+		end
+	end
+	local isA = get(game, "IsA")
+	-- An attachment names only the parts of its frame that changed.
+	local function attachmentNames(old, new)
+		local names = {}
+		local function note(changed, name)
+			if changed then
+				table.insert(names, name)
+				table.insert(names, "World" .. name)
+			end
+		end
+		local turned = old.Rotation ~= new.Rotation
+		note(old.Position ~= new.Position, "Position")
+		note(turned and not old.RightVector:FuzzyEq(new.RightVector, 1e-6), "Axis")
+		note(turned and not old.UpVector:FuzzyEq(new.UpVector, 1e-6), "SecondaryAxis")
+		note(turned, "Orientation")
+		note(true, "CFrame")
+		return names
+	end
+	-- Changed names the property and then its own signal fires. A value object's
+	-- Changed gives the new value instead, after the signal, and only for Value.
+	host.sunKeys = { TimeOfDay = true, ClockTime = true, GeographicLatitude = true }
+	function host.announce(o, key, value, prior)
+		local s = signals[o]
+		if not s then
+			return
+		end
+		if isA(o, "ValueBase") then
+			send(o, key)
+			if key == "Value" then
+				send(o, "Changed", value)
+			end
+			return
+		end
+		local names
+		for _, entry in byName[key] or {} do
+			if isA(o, entry.class) then
+				names = entry.names
+			end
+		end
+		if key == "CFrame" and prior and isA(o, "Attachment") then
+			names = attachmentNames(prior, value)
+		end
+		for _, name in names or { key } do
+			send(o, "Changed", name)
+			send(o, name)
+		end
+		if key == "GeographicLatitude" and host.sunMoved then
+			host.sunMoved()
+		end
+		-- A new MaxHealth reports the health again, though it stays as it was.
+		if key == "MaxHealth" and isA(o, "Humanoid") then
+			send(o, "HealthChanged", get(o, "Health"))
+		end
+	end
+
+	---- Clock times
+	-- The time of day in whole seconds, or an error, from what a script writes.
+	-- ClockTime goes to midnight outside a day, and TimeOfDay wraps around it.
+	function host.dayTime(key, value)
+		if key == "ClockTime" then
+			local hours = tonumber(value)
+			if type(value) ~= "number" and hours == nil then
+				error(`Unable to assign property ClockTime. number expected, got {env.typeof(value)}`, 0)
+			end
+			return if hours >= 0 and hours < 24 then math.floor(hours * 3600 + 1e-6) else 0
+		elseif type(value) == "number" then
+			value = tostring(value)
+		elseif type(value) ~= "string" then
+			error(`Unable to assign property TimeOfDay. string expected, got {env.typeof(value)}`, 0)
+		end
+		local sign, h, m, s = string.match(value, "^%s*(%-?)(%d+):?(%d*):?(%d*)%s*$")
+		if not h then
+			error("bad lexical cast: source type value could not be interpreted as target", 0)
+		end
+		local total = tonumber(h) * 3600 + (tonumber(m) or 0) * 60 + (tonumber(s) or 0)
+		return (if sign == "-" then -total else total) % 86400
+	end
+end

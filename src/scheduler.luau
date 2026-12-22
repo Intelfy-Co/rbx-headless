@@ -3,6 +3,10 @@
 return function()
 	local now, frame = 0, 1 / 60
 	local task, queue, cancelled = {}, {}, setmetatable({}, { __mode = "k" })
+	-- What waits for the next resumption point: threads from task.defer and, with
+	-- deferred signals, events. Each knows how many such steps led to it.
+	local deferred, first, last, depth = {}, 1, 0, 0
+	local LIMIT = 80
 	local failure
 	local owners = setmetatable({}, { __mode = "k" })
 	local current, phases
@@ -65,13 +69,41 @@ return function()
 		resume(co, ...)
 	end
 
-	local function schedule(co, at, args)
+	-- Threads due in the same frame resume by the time they asked for, then in order.
+	local function schedule(co, at, args, asked)
+		asked = asked or at
 		local i = #queue + 1
-		while i > 1 and queue[i - 1].at > at do
+		while i > 1 and (queue[i - 1].at > at or queue[i - 1].at == at and queue[i - 1].asked > asked) do
 			i -= 1
 		end
-		table.insert(queue, i, { co = co, at = at, args = args })
+		table.insert(queue, i, { co = co, at = at, asked = asked, args = args })
 		return co
+	end
+	-- A thread that waits before the frame's threads resume goes on in the same frame.
+	local stepping = false
+	local function shortest()
+		return if stepping then 0 else frame
+	end
+	local function later(entry)
+		entry.depth = depth + 1
+		last += 1
+		deferred[last] = entry
+	end
+	-- A resumption point runs all that is waiting, and what that adds in turn.
+	local function flush()
+		while first <= last and not failure do
+			local entry = deferred[first]
+			deferred[first] = nil
+			first += 1
+			depth = entry.depth
+			if entry.deliver then
+				entry.deliver(entry)
+			else
+				resume(entry.co, table.unpack(entry.args, 1, entry.args.n))
+			end
+			depth = 0
+		end
+		first, last = 1, 0
 	end
 
 	-- Argument errors name the script that called the library function.
@@ -115,10 +147,16 @@ return function()
 		return co
 	end
 	function task.defer(fn, ...)
-		return schedule(threadOf(fn), now, table.pack(...))
+		if depth >= LIMIT then
+			error(`Maximum re-entrancy depth ({LIMIT}) exceeded calling task.defer`, 0)
+		end
+		local co = threadOf(fn)
+		later({ co = co, args = table.pack(...) })
+		return co
 	end
 	function task.delay(seconds, fn, ...)
-		return schedule(threadOf(fn), now + math.max(frame, tonumber(seconds) or 0), table.pack(...))
+		seconds = tonumber(seconds) or 0
+		return schedule(threadOf(fn), now + math.max(shortest(), seconds), table.pack(...), now + math.max(0, seconds))
 	end
 	function task.cancel(co)
 		cancelled[co] = true
@@ -137,7 +175,7 @@ return function()
 			return
 		end
 		parallel[co] = toParallel or nil
-		schedule(co, now, table.pack())
+		later({ co = co, args = table.pack() })
 		coroutine.yield()
 	end
 	phases = {
@@ -161,15 +199,15 @@ return function()
 			error(`task.{name} can only be called from a script that is a descendant of an Actor`, 2)
 		end
 	end
-	local function sleep(seconds)
+	local function sleep(seconds, minimum)
 		local start = now
-		schedule(coroutine.running(), now + seconds, table.pack())
+		schedule(coroutine.running(), now + math.max(minimum or 0, seconds), table.pack(), now + math.max(0, seconds))
 		coroutine.yield()
-		return now - start
+		return if now > start or not minimum then now - start else frame / 4
 	end
 
 	function task.wait(seconds)
-		return sleep(math.max(frame, tonumber(seconds) or 0))
+		return sleep(tonumber(seconds) or 0, shortest())
 	end
 
 	-- A limit lets post hold that many events until a listener connects. Held
@@ -211,31 +249,78 @@ return function()
 		phases.logError("Attempt to connect failed: Passed value is not a function", current)
 		return setmetatable({ Connected = false, Disconnect = function() end }, Connection)
 	end
+	-- The simulator's own scripts are named by one plain word, unlike any game script.
+	local function isHost(level)
+		return string.match(debug.info(level + 1, "s"), "^%l+$") ~= nil
+	end
+	local function tooDeep(event, fn)
+		local source, line, name = "", 0, ""
+		if type(fn) == "function" then
+			source, line, name = debug.info(fn, "sln")
+		end
+		phases.logError(
+			`Maximum event re-entrancy depth exceeded for {rawget(event, "class") or "Instance"}.{rawget(event, "name") or "Event"} when calling {if name ~= "" then `function {name}` else "anonymous function"} on line {line} in {source}`,
+			current
+		)
+	end
+	local NESTED = 6
 	local function signal(limit)
-		local listeners = {}
-		local pending, held, draining = {}, 0, false
+		-- Game code's connections, which run newest first, as in Roblox, and the
+		-- simulator's own, which run before them, at once and oldest first.
+		local listeners, hooks = {}, {}
+		local pending, held, draining, nested = {}, 0, false, 0
 		local event = {}
+		-- Each handler of an event with a `copy` rule gets tables of its own.
+		local function give(...)
+			local copy = rawget(event, "copy")
+			if copy then
+				return copy(...)
+			end
+			return ...
+		end
 		local function live(c)
 			return c.Connected and not (c.owner and c.owner.gone)
+		end
+		local function call(c, ...)
+			if c.once then
+				c:Disconnect()
+			end
+			return within(c.owner, task.spawn, c.callback, ...)
+		end
+		-- An event that was waiting when its instance was destroyed still arrives, but
+		-- not at a connection the script itself disconnected.
+		local function deliver(entry)
+			local args = entry.args
+			for i = #entry.to, 1, -1 do
+				local c = entry.to[i]
+				if live(c) or c.closed and not (c.owner and c.owner.gone) then
+					if entry.depth > LIMIT then
+						tooDeep(event, c.callback)
+					else
+						call(c, give(table.unpack(args, 1, args.n)))
+					end
+				end
+			end
 		end
 		local function drain()
 			while pending[1] do
 				local item = pending[1]
 				local args = item.args
 				if item.held then
-					local first
-					for _, c in listeners do
-						if live(c) then
-							first = c
-							break
+					local to
+					for _, list in { hooks, listeners } do
+						for _, c in list do
+							if not to and live(c) then
+								to = c
+							end
 						end
 					end
-					if not first then
+					if not to then
 						break
 					end
 					table.remove(pending, 1)
 					held -= 1
-					within(first.owner, task.spawn, first.callback, table.unpack(args, 1, args.n))
+					call(to, table.unpack(args, 1, args.n))
 				else
 					table.remove(pending, 1)
 					event:fire(table.unpack(args, 1, args.n))
@@ -243,24 +328,28 @@ return function()
 			end
 			draining = false
 		end
-		function event:Connect(fn)
-			if type(fn) ~= "function" then
-				return refused()
-			end
-			local c = setmetatable({ Connected = true, callback = fn, owner = current }, Connection)
+		local function connect(fn, once, host)
+			local list = if host then hooks else listeners
+			local c = setmetatable({ Connected = true, callback = fn, owner = current, once = once, closed = false }, Connection)
 			function c:Disconnect()
-				self.Connected = false
-				local index = table.find(listeners, self)
+				self.Connected, self.closed = false, false
+				local index = table.find(list, self)
 				if index then
-					table.remove(listeners, index)
+					table.remove(list, index)
 				end
 			end
-			table.insert(listeners, c)
+			table.insert(list, c)
 			if pending[1] and not draining then
 				draining = true
 				task.defer(drain)
 			end
 			return c
+		end
+		function event:Connect(fn)
+			if type(fn) ~= "function" then
+				return refused()
+			end
+			return connect(fn, false, isHost(2))
 		end
 		-- The callback runs desynchronized, as after task.desynchronize.
 		function event:ConnectParallel(fn)
@@ -270,49 +359,70 @@ return function()
 			if not phases.inActor(fn) then
 				error("Scripts that connect in parallel must be rooted under an Actor", 2)
 			end
-			return self:Connect(function(...)
+			return connect(function(...)
 				switch(true)
 				fn(...)
-			end)
+			end, false, isHost(2))
 		end
 		function event:Once(fn)
 			if type(fn) ~= "function" then
 				return refused()
 			end
-			local c
-			c = self:Connect(function(...)
-				c:Disconnect()
-				fn(...)
-			end)
-			return c
+			return connect(fn, true, isHost(2))
 		end
 		function event:Wait()
 			local co = coroutine.running()
-			self:Once(function(...)
-				task.defer(co, ...)
-			end)
+			if isHost(2) then
+				connect(function(...)
+					task.defer(co, ...)
+				end, true, true)
+			else
+				connect(co, true, false)
+			end
 			return coroutine.yield()
 		end
-		function event:fire(...)
-			for _, c in table.clone(listeners) do
+		local function each(fn, ...)
+			for _, c in table.clone(hooks) do
 				if live(c) then
-					within(c.owner, task.spawn, c.callback, ...)
+					fn(call(c, ...))
 				end
 			end
+			if #listeners == 0 then
+				return
+			elseif phases.deferred then
+				return later({ deliver = deliver, to = table.clone(listeners), args = table.pack(...) })
+			end
+			nested += 1
+			local to = table.clone(listeners)
+			for i = #to, 1, -1 do
+				local c = to[i]
+				if live(c) then
+					if nested > NESTED then
+						tooDeep(event, c.callback)
+					else
+						fn(call(c, give(...)))
+					end
+				end
+			end
+			nested -= 1
+		end
+		local function ignore() end
+		function event:fire(...)
+			each(ignore, give(...))
 		end
 		-- Fires and returns the handlers' threads, for a caller that waits on them.
 		function event:fireThreads(...)
-			local threads = {}
-			for _, c in table.clone(listeners) do
-				if live(c) then
-					table.insert(threads, within(c.owner, task.spawn, c.callback, ...))
-				end
-			end
+			local threads, wait = {}, phases.deferred
+			phases.deferred = false
+			each(function(co)
+				table.insert(threads, co)
+			end, ...)
+			phases.deferred = wait
 			return threads
 		end
 		-- Returns false when the queue is full and the event is dropped.
 		function event:post(...)
-			if #listeners > 0 then
+			if event:active() then
 				if not pending[1] then
 					self:fire(...)
 				else
@@ -331,7 +441,16 @@ return function()
 			return true
 		end
 		function event:active()
-			return #listeners > 0
+			return #listeners > 0 or #hooks > 0
+		end
+		-- Disconnects everything, when the instance is destroyed.
+		function event:close()
+			for _, list in { hooks, listeners } do
+				for _, c in list do
+					c.Connected, c.closed = false, true
+				end
+				table.clear(list)
+			end
 		end
 		return setmetatable(event, Signal)
 	end
@@ -367,31 +486,69 @@ return function()
 		end
 		return false
 	end
-	local heartbeat = signal()
+	-- The simulator's own work for a frame, and RunService.Heartbeat, which fires
+	-- once the threads due in the frame have resumed. The other RunService events
+	-- register in phases.stages, by name.
+	local heartbeat, beat = signal(), signal()
+	beat.name, beat.class = "Heartbeat", "RunService"
+	phases.beat, phases.stages = beat, {}
+	-- The stages of a frame, up to and after the simulation's step. Each inner list
+	-- ends in a resumption point.
+	local BEFORE = { { "RenderStepped", "PreRender" }, { "PreAnimation" }, { "Stepped", "PreSimulation" } }
+	local AFTER = { { "PostSimulation" } }
+	local function stage(lists)
+		for _, names in lists do
+			for _, name in names do
+				for _, fire in phases.stages[name] or {} do
+					fire(frame)
+				end
+			end
+			flush()
+		end
+	end
 	-- Real seconds the latest heartbeat's work took, for Stats.HeartbeatTime.
 	local beatTime = 0
-	local ticks = 0
+	local ticks, due = 0, false
 	local sample
 	local function run(fn)
 		testTask.spawn(fn)
+		flush()
 		while not failure do
 			local nextTask = queue[1]
-			if not hasWork() and (not nextTask or nextTask.at > now) then
+			local ready = nextTask ~= nil and nextTask.at <= now
+			if not hasWork() and not ready then
 				break
 			end
-			if heartbeat:active() and (not nextTask or nextTask.at >= (ticks + 1) * frame) then
+			if ready then
+				table.remove(queue, 1)
+				resume(nextTask.co, table.unpack(nextTask.args, 1, nextTask.args.n))
+				-- With immediate signals, threads deferred here run after Heartbeat.
+				if not (queue[1] and queue[1].at <= now) and (phases.deferred or not (due and beat:active())) then
+					flush()
+				end
+			elseif due then
+				due = false
+				beat:fire(frame)
+				flush()
+			elseif
+				(next(phases.stages) or heartbeat:active() or beat:active())
+				and (not nextTask or nextTask.at >= (ticks + 1) * frame)
+			then
 				ticks += 1
 				if sample then sample(ticks * frame) end
 				now = ticks * frame
+				due = true
 				local started = os.clock()
+				stepping = true
+				stage(BEFORE)
 				heartbeat:fire(frame)
+				stage(AFTER)
+				stepping = false
 				beatTime = os.clock() - started
 			elseif nextTask then
-				table.remove(queue, 1)
-				if sample and nextTask.at > now then sample(nextTask.at) end
+				if sample then sample(nextTask.at) end
 				now = nextTask.at
 				ticks = math.max(ticks, math.floor(now / frame))
-				resume(nextTask.co, table.unpack(nextTask.args, 1, nextTask.args.n))
 			else
 				error("Test stalled with no runnable tasks", 0)
 			end
