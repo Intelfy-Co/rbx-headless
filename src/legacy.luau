@@ -587,6 +587,95 @@ return function(host, env, heartbeat)
 		end)
 	end
 
+	---- The DataModel and services
+	-- ItemChanged fires for a change to any property of anything in the DataModel.
+	do
+		local watched = nil
+		property("DataModel", "ItemChanged", function(root)
+			if not watched then
+				watched = {}
+				host.watchChanges(function(o, key)
+					local at = if host.isDestroyed(o) then nil else o:FindFirstAncestorOfClass("DataModel")
+					if at and watched[at] then
+						event(at, "ItemChanged"):fire(o, key)
+					end
+				end)
+			end
+			watched[root] = true
+			return event(root, "ItemChanged")
+		end)
+	end
+	-- OnClose runs with the BindToClose callbacks. It can only be assigned.
+	do
+		local callback = nil
+		property("DataModel", "OnClose", function()
+			error("OnClose is a callback member of DataModel; you can only set the callback value, get is not available", 0)
+		end)
+		host.setter("DataModel", "OnClose", function(root, fn)
+			if root ~= game then
+				return
+			elseif callback == nil then
+				root:BindToClose(function()
+					if callback then
+						callback()
+					end
+				end)
+			end
+			callback = fn or false
+		end)
+	end
+	for class, list in {
+		DataModel = { GetMessage = "", GetRemoteBuildMode = false, IsGearTypeAllowed = false },
+		BadgeService = { IsLegal = true },
+	} do
+		for name, value in list do
+			method(class, name, function()
+				return value
+			end)
+		end
+	end
+	method("BadgeService", "IsDisabled", function(service, id)
+		return not service:GetBadgeInfoAsync(id).IsEnabled
+	end)
+	method("BasePart", "GetRenderCFrame", function(p)
+		return p.CFrame
+	end)
+	method("Path", "GetPointCoordinates", function(path)
+		local points = {}
+		for i, waypoint in path:GetWaypoints() do
+			points[i] = waypoint.Position
+		end
+		return points
+	end)
+	method("SocialService", "PromptLinkSharing", function(service, ...)
+		return service:PromptLinkSharingAsync(...)
+	end)
+	method("InsertService", "Insert", function(service, o)
+		o.Parent = service.Parent:GetService("Workspace")
+	end)
+	-- Sets are gone from Roblox, and every request for one fails.
+	for _, name in { "GetBaseCategories", "GetBaseSets", "GetCollection", "GetUserCategories", "GetUserSets" } do
+		method("InsertService", name, function()
+			error("LuaWebService error", 0)
+		end)
+	end
+	-- Nothing is left behind these, in Studio either.
+	for class, names in {
+		AdService = { "ShowVideoAd" },
+		InsertService = { "ApproveAssetId", "ApproveAssetVersionId" },
+		Teams = { "RebalanceTeams" },
+		UIGridStyleLayout = { "SetCustomSortFunction" },
+	} do
+		for _, name in names do
+			method(class, name, function() end)
+		end
+	end
+	for class, name in { AdService = "VideoAdClosed", BasePart = "OutfitChanged", DataModel = "AllowedGearTypeChanged" } do
+		property(class, name, function(o)
+			return event(o, name)
+		end)
+	end
+
 	---- Models and attachments
 	method("Model", "move", function(model, position)
 		model:MoveTo(position)
@@ -777,6 +866,65 @@ return function(host, env, heartbeat)
 	end, function(o, v)
 		o.CFrame = CFrame.new(o.Position) * CFrame.fromEulerAnglesXYZ(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
 	end, "Vector3")
+	for _, class in { "TextLabel", "TextButton", "TextBox" } do
+		alias(class, "TextColor", function(o)
+			return BrickColor.new(o.TextColor3)
+		end, function(o, v)
+			o.TextColor3 = v.Color
+		end, "BrickColor")
+	end
+	-- These keep what is written and do nothing else. A client reads what the server wrote.
+	for class, list in {
+		Decal = { Shiny = 20, Specular = 0 },
+		Lighting = { ShadowColor = Color3.new(0.7, 0.7, 0.72) },
+		Team = { AutoColorCharacters = true, Score = 0 },
+		TeleportService = { CustomizedTeleportUI = false },
+	} do
+		for name, default in list do
+			local written = {}
+			alias(class, name, function(o)
+				local v = written[o]
+				if v == nil and host.original then
+					v = written[host.original(o) or o]
+				end
+				return if v == nil then default else v
+			end, function(o, v)
+				written[o] = if name == "Score" then math.round(v) else v
+			end, typeof(default))
+		end
+	end
+	-- These read the same whatever is written.
+	for class, list in {
+		PathfindingService = { EmptyCutoff = 0 },
+		Pose = { MaskWeight = 0 },
+		Workspace = { InterpolationThrottling = Enum.InterpolationThrottlingMode.Default },
+	} do
+		for name, value in list do
+			alias(class, name, function()
+				return value
+			end, function() end)
+		end
+	end
+	for _, name in { "IsModalDialog", "IsWindows" } do
+		alias("GuiService", name, function()
+			return false
+		end)
+	end
+	alias("DataModel", "GearGenreSetting", function()
+		return Enum.GearGenreSetting.AllGenres
+	end)
+	alias("DataModel", "VIPServerId", function(root)
+		return root.PrivateServerId
+	end)
+	alias("DataModel", "VIPServerOwnerId", function(root)
+		return root.PrivateServerOwnerId
+	end)
+	alias("UserInputService", "UserHeadCFrame", function(input)
+		return input:GetUserCFrame(Enum.UserCFrame.Head)
+	end)
+	property("UserInputService", "UserCFrameChanged", function(input)
+		return input.Parent:GetService("VRService").UserCFrameChanged
+	end)
 	-- Friction and Elasticity no longer do anything; they keep what is written.
 	for name, default in { Elasticity = 0.5, Friction = 0.3 } do
 		local written = {}
