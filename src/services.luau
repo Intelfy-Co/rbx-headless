@@ -4198,6 +4198,18 @@ return function(host, env, heartbeat, signal)
 		env.task.wait()
 		return owns(headless.ownedGamePasses, userId, id)
 	end)
+	-- Legacy passes are assets, so GamePassService reads the assets a player owns.
+	method("GamePassService", "PlayerHasPass", function(_, p, id)
+		if p == nil then
+			error("Argument 1 missing or nil", 2)
+		elseif typeof(p) ~= "Instance" or not p:IsA("Player") then
+			error("Argument 1 is invalid: expected 'Player' instance type", 2)
+		elseif type(id) ~= "number" then
+			error(if id == nil then "Argument 2 missing or nil" else `Unable to cast {typeof(id)} to int64`, 2)
+		end
+		env.task.wait()
+		return owns(headless.ownedAssets, serverPlayer(p).UserId, id)
+	end)
 	method("MarketplaceService", "PlayerOwnsAssetAsync", function(_, p, id)
 		local player = serverPlayer(p)
 		env.task.wait()

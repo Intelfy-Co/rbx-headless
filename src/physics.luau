@@ -3990,7 +3990,8 @@ return function(host, env, world, heartbeat, signal)
 			return registered
 		end
 		local all = headless.animations or {}
-		return all[id] or all[tonumber(string.match(id, "%d+$") or "")]
+		local data = all[id] or all[tonumber(string.match(id, "%d+$") or "")]
+		return if typeof(data) == "Instance" then host.clipData(data) else data
 	end
 	local function halt(t)
 		local was = t.IsPlaying
