@@ -20833,6 +20833,80 @@ fn older_analytics_events_are_recorded() {
 }
 
 #[test]
+fn older_service_members_answer_as_in_studio() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local label = Instance.new("TextLabel")
+        label.TextColor3 = Color3.new(1, 0, 0)
+        assert(label.TextColor == BrickColor.new("Really red"))
+        label.TextColor = BrickColor.new("Bright blue")
+        assert(label.TextColor3 == BrickColor.new("Bright blue").Color)
+        local ok, err = pcall(function() label.TextColor = Color3.new() end)
+        assert(not ok and string.find(err, "BrickColor expected, got Color3", 1, true), err)
+        local decal, team = Instance.new("Decal"), Instance.new("Team")
+        assert(decal.Shiny == 20 and decal.Specular == 0 and team.Score == 0 and team.AutoColorCharacters)
+        decal.Shiny, team.Score, team.AutoColorCharacters = 5, 7, false
+        assert(decal.Shiny == 5 and team.Score == 7 and not team.AutoColorCharacters)
+        team.Parent = game:GetService("Teams")
+        game.Teams:RebalanceTeams()
+        assert(game.Lighting.ShadowColor == Color3.new(0.7, 0.7, 0.72))
+        local pose = Instance.new("Pose")
+        pose.MaskWeight = 0.5
+        assert(pose.MaskWeight == 0 and workspace.InterpolationThrottling == Enum.InterpolationThrottlingMode.Default)
+        headless.sync()
+        assert(headless.client(game.Players.Player1, [[
+            local ui, input = game:GetService("GuiService"), game:GetService("UserInputService")
+            return game:GetService("Teams").Team.Score == 7 and not ui.IsModalDialog and typeof(input.UserHeadCFrame) == "CFrame"
+                and input.UserCFrameChanged == game:GetService("VRService").UserCFrameChanged
+        ]]))
+
+        assert(game.VIPServerId == game.PrivateServerId and game.VIPServerOwnerId == game.PrivateServerOwnerId)
+        assert(game:GetMessage() == "" and not game:GetRemoteBuildMode() and not game:IsGearTypeAllowed(Enum.GearType.MeleeWeapons))
+        local part, changes = Instance.new("Part"), {}
+        part.Parent = workspace
+        local connection = game.ItemChanged:Connect(function(o, key)
+            if o == part then table.insert(changes, key) end
+        end)
+        part.Transparency = 0.5
+        label.Text = "outside the DataModel"
+        task.wait()
+        assert(table.concat(changes, ",") == "Transparency", table.concat(changes, ","))
+        connection:Disconnect()
+        assert(part:GetRenderCFrame() == part.CFrame)
+
+        headless.badges = { [3] = { Name = "Old", IsEnabled = false }, [4] = { Name = "New" } }
+        local badges = game:GetService("BadgeService")
+        assert(badges:IsDisabled(3) and not badges:IsDisabled(4) and badges:IsLegal(4))
+        local insert, model = game:GetService("InsertService"), Instance.new("Model")
+        insert:ApproveAssetId(1)
+        insert:Insert(model)
+        assert(model.Parent == workspace)
+        ok, err = pcall(insert.GetUserSets, insert, 1)
+        assert(not ok and err == "LuaWebService error", err)
+        local path = game:GetService("PathfindingService"):FindPathAsync(Vector3.new(0, 1, 0), Vector3.new(10, 1, 0))
+        local points, waypoints = path:GetPointCoordinates(), path:GetWaypoints()
+        assert(#points == #waypoints and (#points == 0 or points[1] == waypoints[1].Position))
+
+        -- OnClose runs as the server shuts down, once however often it is assigned.
+        local closed = 0
+        game.OnClose = error
+        game.OnClose = function() task.wait(1) closed += 1 end
+        ok, err = pcall(function() return game.OnClose end)
+        assert(not ok and string.find(err, "you can only set the callback value", 1, true), err)
+        headless.close()
+        assert(closed == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn spawning_resets_the_player_gui() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
