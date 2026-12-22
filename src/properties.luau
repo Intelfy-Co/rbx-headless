@@ -124,7 +124,35 @@ return function(host)
 			end,
 			fidelity[2],
 		},
+		-- Studio reads 0 and ignores writes.
+		CollisionPrecision = {
+			function()
+				return 0
+			end,
+			function()
+				return true
+			end,
+		},
 	})
+	-- AdGui's settings. FallbackImageContent is FallbackImage as Content.
+	derive("AdGui", {
+		AdShape = enum("AdShape", Enum.AdShape, Enum.AdShape.HorizontalRectangle),
+		EnableVideoAds = typed("EnableVideoAds", "boolean", true),
+		FallbackImage = text("FallbackImage"),
+		FallbackImageContent = {
+			function(o)
+				return if o.FallbackImage == "" then Content.none else Content.fromUri(o.FallbackImage)
+			end,
+			function(o, v)
+				expect("FallbackImageContent", "Content", v)
+				o.FallbackImage = v.Uri or ""
+				return true
+			end,
+		},
+	})
+	after("FallbackImage", "AdGui", function(o)
+		host.propertyChanged(o, "FallbackImageContent")
+	end)
 	derive("TrussPart", { Style = enum("Style", Enum.Style, Enum.Style.AlternatingSupports) })
 	-- Roblox calls Genre broken: it reads All unless a script sets it.
 	derive("DataModel", { Genre = enum("Genre", Enum.Genre, Enum.Genre.All) })
