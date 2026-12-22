@@ -1,5 +1,6 @@
 // Separate PCG-XSH-RR streams. The increment and the integer/double draw
-// widths follow Luau's VM/src/lmathlib.cpp. No connection to a Roblox RNG.
+// widths follow Luau's VM/src/lmathlib.cpp, and give the numbers Studio's Random
+// gives for the same seed.
 // A stream is called to draw and copied with stream:copy(), for Random:Clone.
 use mlua::{Lua, MetaMethod, Result, Table, UserData, UserDataMethods};
 
@@ -22,6 +23,10 @@ impl UserData for Stream {
             }
             let x = this.draw() as u64 | ((this.draw() as u64) << 32);
             Ok(x as f64 / 18446744073709551616.0)
+        });
+        // The two 32-bit halves of one draw, low first.
+        methods.add_method_mut("halves", |_, this, ()| {
+            Ok((this.draw() as f64, this.draw() as f64))
         });
         methods.add_method("copy", |_, this, ()| Ok(this.clone()));
     }
