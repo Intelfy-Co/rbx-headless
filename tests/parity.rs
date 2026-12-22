@@ -24,6 +24,8 @@ fn probe_source(classes: &[Value], datatypes: &[Value], baseline: &Value) -> Str
     let mut src = String::from("local http = game:GetService(\"HttpService\")\n");
     src += "local api = http:JSONDecode([==[";
     src += &serde_json::to_string(&baseline["classes"]).unwrap();
+    src += "]==])\nlocal old = http:JSONDecode([==[";
+    src += &serde_json::to_string(&baseline["deprecated"]).unwrap();
     src += "]==])\nlocal typed = http:JSONDecode([==[";
     src += &serde_json::to_string(&baseline["datatypes"]).unwrap();
     src += "]==])\nlocal globals = http:JSONDecode([==[";
@@ -69,16 +71,23 @@ local function available(obj, kind, name)
 	end
 	return typeof(obj) == "Instance" or value ~= nil
 end
-local out = {}
+local out, oldOut = {}, {}
 for _, probe in probes do
 	local ok, obj = pcall(probe.make)
-	local row = {}
-	for _, kind in { "methods", "events", "callbacks", "properties" } do
-		local bits = {}
-		for _, name in api[probe.class][kind] do
-			table.insert(bits, if ok and obj ~= nil and available(obj, kind, name) then "1" else "0")
+	local function measure(members)
+		local row = {}
+		for _, kind in { "methods", "events", "callbacks", "properties" } do
+			local bits = {}
+			for _, name in members[kind] do
+				table.insert(bits, if ok and obj ~= nil and available(obj, kind, name) then "1" else "0")
+			end
+			row[kind] = table.concat(bits)
 		end
-		row[kind] = table.concat(bits)
+		return row
+	end
+	local row = measure(api[probe.class])
+	if old[probe.class] then
+		oldOut[probe.class] = measure(old[probe.class])
 	end
 	if not ok or obj == nil then
 		row.error = tostring(obj)
@@ -128,7 +137,7 @@ for _, kind in { "functions", "properties" } do
 	end
 	globalOut[kind] = table.concat(bits)
 end
-print("PARITY " .. http:JSONEncode({ classes = out, datatypes = typedOut, globals = globalOut }))
+print("PARITY " .. http:JSONEncode({ classes = out, deprecated = oldOut, datatypes = typedOut, globals = globalOut }))
 "#;
     src
 }
@@ -222,6 +231,24 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
             let _ = writeln!(missing, "- **{class}:** {}", absent.join(", "));
         }
     }
+    // Deprecated members, all kinds together.
+    let mut old = Count::default();
+    let mut old_missing = String::new();
+    for (class, kinds) in baseline["deprecated"].as_object().unwrap() {
+        let mut absent = Vec::new();
+        for kind in KINDS {
+            old.add(tally(
+                &kinds[kind],
+                &results["deprecated"][class][kind],
+                &format!("{class} deprecated {kind}"),
+                &mut absent,
+            ));
+        }
+        if !absent.is_empty() {
+            absent.sort();
+            let _ = writeln!(old_missing, "- **{class}:** {}", absent.join(", "));
+        }
+    }
     let mut calls = Count::default();
     for kind in ["methods", "events", "callbacks"] {
         calls.add(by_kind[kind]);
@@ -293,6 +320,13 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
         typed_calls.total,
         datatypes.len()
     );
+    let _ = writeln!(
+        out,
+        "**{}% of the deprecated members** of those classes, which older games still use, are available ({} of {}). They are left out of the figures above and below.\n",
+        percent(old),
+        old.have,
+        old.total
+    );
     out += "| Member kind | Available |\n| --- | --- |\n";
     for (label, kind) in [
         ("Methods", "methods"),
@@ -328,6 +362,8 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
     out += &missing;
     out += "\n</details>\n\n### Missing datatype members and globals\n\n<details><summary>By datatype</summary>\n\n";
     out += &typed_missing;
+    out += "\n</details>\n\n### Missing deprecated members\n\n<details><summary>By class</summary>\n\n";
+    out += &old_missing;
     out += "\n</details>\n";
     out += END;
     out
