@@ -650,6 +650,12 @@ method("SharedTableRegistry", "SetSharedTable", function(registry, name, st)
 	registries[registry][name] = st
 end)
 setupClients(host, headless, compile, shared, task, testTask, within, signal, eventProperty, callbackProperty)
+-- A generator module compiled for the DataModel holding `o`. Procedural models in the
+-- place generate once scripts can run.
+function host.compileModule(module, o)
+	return compile(module.Source, module:GetFullName(), module, nil, false, host.contextOf(o))
+end
+host.procedural(host, shared)
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")

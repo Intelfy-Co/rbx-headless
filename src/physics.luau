@@ -1894,6 +1894,7 @@ return function(host, env, world, heartbeat, signal)
 				"movers",
 				"physics",
 				"platform",
+				"procedural",
 				"scheduler",
 				"server",
 				"services",

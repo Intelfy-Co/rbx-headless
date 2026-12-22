@@ -97,6 +97,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return c.reverse[obj]
 		end
 	end
+	-- The client whose DataModel holds an instance, or nil for the server's.
+	function host.contextOf(o)
+		return clientOf(o)
+	end
 	-- Runs fn in the context of the client that holds a copy.
 	function host.onCopy(copy, fn)
 		local c = clientOf(copy)
