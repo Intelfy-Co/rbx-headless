@@ -18315,3 +18315,55 @@ fn constrained_values_clamp_and_report_changes() {
         0,
     );
 }
+
+#[test]
+fn matchmaking_server_attributes_follow_their_schema() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        headless.serverAttributes = { Level = "Beginner", Elo = 1200.5 }
+        local service = game:GetService("MatchmakingService")
+        local function check(value, err, gotValue, gotErr)
+            assert(value == gotValue and err == gotErr, `{gotValue} {gotErr}`)
+        end
+        check("Beginner", nil, service:GetServerAttribute("Level"))
+        check(nil, "Server attribute 'Mode' not found", service:GetServerAttribute("Mode"))
+        check(true, nil, service:SetServerAttribute("Level", "Advanced"))
+        check("Advanced", nil, service:GetServerAttribute("Level"))
+        check(false, "Value for attribute 'Level' must be a string", service:SetServerAttribute("Level", 5))
+        check(false, "Value for attribute 'Elo' must be a number", service:SetServerAttribute("Elo", true))
+        check(false, "Server attribute 'Mode' not found", service:SetServerAttribute("Mode", 1))
+        assert(not pcall(service.SetServerAttribute, service, "Level", nil))
+        -- In Studio a script can set its own schema, which replaces the old one.
+        check(false, "Invalid type for server attribute: 'At'", service:InitializeServerAttributesForStudio({ At = Vector3.one }))
+        check(true, nil, service:InitializeServerAttributesForStudio({ TrainingMode = true }))
+        check(true, nil, service:GetServerAttribute("TrainingMode"))
+        check(nil, "Server attribute 'Level' not found", service:GetServerAttribute("Level"))
+        check(false, "Value for attribute 'TrainingMode' must be boolean", service:SetServerAttribute("TrainingMode", "x"))
+        -- Clients have no server attributes.
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local v, err = headless.client(player, "return game:GetService('MatchmakingService'):GetServerAttribute('TrainingMode')")
+        check(nil, "Server attribute 'TrainingMode' not found", v, err)
+    "#,
+        ],
+        0,
+    );
+    // Outside Studio the initializer does nothing.
+    run(
+        &[
+            "--empty",
+            "--no-studio",
+            "-e",
+            r#"
+        local service = game:GetService("MatchmakingService")
+        assert(service:InitializeServerAttributesForStudio({ A = 1 }) == true)
+        assert(service:GetServerAttribute("A") == nil)
+    "#,
+        ],
+        0,
+    );
+}
