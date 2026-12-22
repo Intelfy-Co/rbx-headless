@@ -276,6 +276,127 @@ return function(host, env, heartbeat)
 		avatar:Destroy()
 		return model
 	end)
+	---- Terrain cells
+	-- The voxel terrain's stand-ins for the block terrain it replaced, as measured in
+	-- Studio. Setting a cell keeps its block's share of the volume but not its
+	-- orientation, and reading one gives the block nearest the cell's occupancy.
+	do
+		local M, C, B = Enum.Material, Enum.CellMaterial, Enum.CellBlock
+		local MATERIALS = {
+			[C.Empty] = M.Air,
+			[C.Grass] = M.Grass,
+			[C.Sand] = M.Sand,
+			[C.Brick] = M.Brick,
+			[C.Granite] = M.Slate,
+			[C.Asphalt] = M.Asphalt,
+			[C.Iron] = M.Concrete,
+			[C.Aluminum] = M.Concrete,
+			[C.Gold] = M.Concrete,
+			[C.WoodPlank] = M.WoodPlanks,
+			[C.WoodLog] = M.WoodPlanks,
+			[C.Gravel] = M.Asphalt,
+			[C.CinderBlock] = M.Concrete,
+			[C.MossyStone] = M.Pavement,
+			[C.Cement] = M.Concrete,
+			[C.RedPlastic] = M.Sandstone,
+			[C.BluePlastic] = M.Ice,
+			[C.Water] = M.Water,
+		}
+		-- Every other solid reads as Grass.
+		local CELLS = {
+			[M.Air] = C.Empty,
+			[M.Sand] = C.Sand,
+			[M.Brick] = C.Brick,
+			[M.Slate] = C.Granite,
+			[M.Asphalt] = C.Asphalt,
+			[M.Concrete] = C.Cement,
+			[M.WoodPlanks] = C.WoodPlank,
+			[M.Pavement] = C.MossyStone,
+			[M.Sandstone] = C.RedPlastic,
+			[M.Ice] = C.BluePlastic,
+			[M.Water] = C.Water,
+		}
+		local SHARES = {
+			[B.Solid] = 1,
+			[B.VerticalWedge] = 0.5,
+			[B.CornerWedge] = 86 / 256,
+			[B.InverseCornerWedge] = 171 / 256,
+			[B.HorizontalWedge] = 0.5,
+		}
+		local function region(lo, hi)
+			return Region3.new(lo * 4, (hi + Vector3.one) * 4)
+		end
+		local function read(t, x, y, z)
+			local at = Vector3.new(x, y, z)
+			local materials, shares = t:ReadVoxels(region(at, at), 4)
+			return materials[1][1][1], shares[1][1][1]
+		end
+		local function fill(t, lo, hi, material, share)
+			local n = hi - lo + Vector3.one
+			if n.X < 1 or n.Y < 1 or n.Z < 1 then
+				return
+			end
+			local materials, shares = {}, {}
+			for i = 1, n.X do
+				materials[i], shares[i] = {}, {}
+				for j = 1, n.Y do
+					materials[i][j], shares[i][j] = table.create(n.Z, material), table.create(n.Z, share)
+				end
+			end
+			t:WriteVoxels(region(lo, hi), 4, materials, shares)
+		end
+		local function cells(t, lo, hi, material, block)
+			local kind = MATERIALS[material]
+			fill(t, lo, hi, kind, if kind == M.Air then 0 elseif kind == M.Water then 1 else SHARES[block])
+		end
+		local function wide(v)
+			return Vector3.new(v.X, v.Y, v.Z)
+		end
+		method("Terrain", "SetCell", function(t, x, y, z, material, block)
+			local at = Vector3.new(x, y, z)
+			cells(t, at, at, material, block)
+		end)
+		method("Terrain", "SetCells", function(t, area, material, block)
+			cells(t, wide(area.Min), wide(area.Max), material, block)
+		end)
+		method("Terrain", "SetWaterCell", function(t, x, y, z)
+			local at = Vector3.new(x, y, z)
+			fill(t, at, at, M.Water, 1)
+		end)
+		method("Terrain", "GetCell", function(t, x, y, z)
+			local material, share = read(t, x, y, z)
+			local block = B.Solid
+			if material ~= M.Air and material ~= M.Water then
+				if share < 1 / 6 then
+					material = M.Air
+				elseif share < 1 / 3 then
+					block = B.CornerWedge
+				elseif share <= 0.5 then
+					block = B.VerticalWedge
+				elseif share < 5 / 6 then
+					block = B.InverseCornerWedge
+				end
+			end
+			return CELLS[material] or C.Grass, block, Enum.CellOrientation.NegZ
+		end)
+		method("Terrain", "GetWaterCell", function(t, x, y, z)
+			return read(t, x, y, z) == M.Water, Enum.WaterForce.None, Enum.WaterDirection.NegX
+		end)
+		-- Voxels have no wedges to fit.
+		method("Terrain", "AutowedgeCell", function()
+			return false
+		end)
+		method("Terrain", "AutowedgeCells", function() end)
+		for _, class in { "Terrain", "TerrainRegion" } do
+			host.derive(class, {
+				IsSmooth = {
+					function()
+						return true
+					end,
+				},
+			})
+		end
+	end
 	-- Preload queues the asset and returns.
 	method("ContentProvider", "Preload", function(provider, id)
 		env.task.spawn(provider.PreloadAsync, provider, { id })
