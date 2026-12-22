@@ -20804,6 +20804,35 @@ fn older_camera_methods_match_studio() {
 }
 
 #[test]
+fn older_analytics_events_are_recorded() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local analytics, player = game:GetService("AnalyticsService"), game.Players:GetPlayers()[1]
+        analytics:FireEvent("round", { wave = 2 })
+        analytics:FireCustomEvent(nil, "started")
+        analytics:FireInGameEconomyEvent(player, "Sword", Enum.AnalyticsEconomyAction.Spend, "Weapons", 5, "gold")
+        analytics:FireLogEvent(player, Enum.AnalyticsLogLevel.Error, "failed", { at = 1 })
+        analytics:FirePlayerProgressionEvent(player, "tutorial", Enum.AnalyticsProgressionStatus.Begin)
+        local log = headless.analytics
+        assert(#log == 5)
+        assert(log[1].method == "FireEvent" and log[1].userId == nil and log[1].args[1] == "round" and log[1].args[2].wave == 2)
+        assert(log[2].userId == nil and log[2].args[1] == "started")
+        assert(log[3].userId == player.UserId and log[3].args[1] == "Sword" and log[3].args[4] == 5 and log[3].args[5] == "gold")
+        assert(log[4].method == "FireLogEvent" and log[4].args[2] == "failed" and log[4].args[3].at == 1)
+        assert(log[5].args[2] == Enum.AnalyticsProgressionStatus.Begin)
+        assert(not pcall(analytics.FireLogEvent, analytics, player, "NotALevel", "x"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn spawning_resets_the_player_gui() {
     let root = tempfile::tempdir().unwrap();
     fs::write(

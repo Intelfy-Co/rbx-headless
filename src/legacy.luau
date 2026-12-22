@@ -2,6 +2,7 @@
 -- What the reference leaves open follows Studio's answers on 2026-12-22.
 return function(host, env, heartbeat)
 	local method, property, event = host.method, host.property, host.event
+	local headless = env.headless
 
 	---- GUI tweens
 	-- A tween of an object's Position or Size. An object has one of each at a time: a
@@ -403,6 +404,27 @@ return function(host, env, heartbeat)
 		end)
 	end
 
+	---- Analytics
+	-- The PlayFab and early analytics events, recorded in headless.analytics with the
+	-- player, when there is one, apart from the arguments.
+	for name, player in {
+		FireCustomEvent = true,
+		FireEvent = false,
+		FireInGameEconomyEvent = true,
+		FireLogEvent = true,
+		FirePlayerProgressionEvent = true,
+	} do
+		method("AnalyticsService", name, function(_, ...)
+			local args = table.pack(...)
+			local id
+			if player then
+				local first = args[1]
+				id = if typeof(first) == "Instance" and first:IsA("Player") then first.UserId else nil
+				args = table.pack(select(2, ...))
+			end
+			table.insert(headless.analytics, { method = name, userId = id, args = args })
+		end)
+	end
 	---- Terrain cells
 	-- The voxel terrain's stand-ins for the block terrain it replaced, as measured in
 	-- Studio. Setting a cell keeps its block's share of the volume but not its
