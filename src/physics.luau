@@ -2130,6 +2130,8 @@ return function(host, env, world, heartbeat, signal)
 				"stats",
 				"styles",
 				"videos",
+				"tweens",
+				"tracks",
 				"virtualinput",
 				"voxels",
 				"webstreams",
@@ -4376,279 +4378,7 @@ return function(host, env, world, heartbeat, signal)
 			return event(o, name)
 		end)
 	end
-	-- Tracks keep playback state, speed and weight. A track whose animation has a
-	-- headless.animations fixture also advances on the virtual clock and fires its
-	-- keyframe, marker, loop and stop events, and its keyframes' poses set joints'
-	-- Transform. Fades are instant.
-	local playing = perInstance()
-	local running, ticker = {}, nil
-	local function clip(animation)
-		local id = if typeof(animation) == "Instance" then animation.AnimationId else ""
-		local registered = host.registeredClip and host.registeredClip(id)
-		if registered then
-			return registered
-		end
-		local all = headless.animations or {}
-		local data = all[id] or all[tonumber(string.match(id, "%d+$") or "")]
-		return if typeof(data) == "Instance" then host.clipData(data) else data
-	end
-	local function halt(t)
-		local was = t.IsPlaying
-		t.IsPlaying = false
-		t.WeightCurrent, t.WeightTarget = 0, 0
-		for _, list in { t._list, running } do
-			local at = table.find(list, t)
-			if at then
-				table.remove(list, at)
-			end
-		end
-		if was and t._poses then
-			host.repose(t._animator)
-		end
-		if was then
-			t.Stopped:fire()
-			t.Ended:fire()
-		end
-	end
-	-- Fire the cues passed between two playback times, in playback order. A pass that
-	-- starts at an end of the clip includes a cue at that end.
-	local function sweep(t, a, b, fresh)
-		local cues = t._cues
-		local function hit(c)
-			if c.marker then
-				local s = t._markers[c.marker]
-				if s then
-					s:fire(c.value)
-				end
-			elseif c.keyframe ~= "Keyframe" then
-				t.KeyframeReached:fire(c.keyframe)
-			end
-		end
-		if b >= a then
-			for _, c in cues do
-				if (c.time > a or (fresh and c.time == a)) and c.time <= b then
-					hit(c)
-				end
-			end
-		else
-			for i = #cues, 1, -1 do
-				local c = cues[i]
-				if (c.time < a or (fresh and c.time == a)) and c.time >= b then
-					hit(c)
-				end
-			end
-		end
-	end
-	local function advance(t, dt)
-		local length, speed = t.Length, t.Speed
-		if speed == 0 then
-			return
-		end
-		local from = math.clamp(t.TimePosition, 0, length)
-		local fresh = t._fresh
-		t._fresh = false
-		local to = from + dt * speed
-		if to >= 0 and to < length then
-			sweep(t, from, to, fresh)
-			t.TimePosition = to
-			return
-		end
-		local edge = if speed > 0 then length else 0
-		sweep(t, from, edge, fresh)
-		if t.Looped then
-			local wrapped = to % length
-			t.TimePosition = wrapped
-			t.DidLoop:fire()
-			sweep(t, length - edge, wrapped, true)
-		else
-			t.TimePosition = edge
-			halt(t)
-		end
-	end
-	-- Every track an animator has loaded, in load order, for GetTrackByAnimationId.
-	local loaded = perInstance()
-	-- Two content IDs name the same asset when they end in the same number.
-	local function sameAsset(a, b)
-		local x, y = string.match(a, "%d+$"), string.match(b, "%d+$")
-		return a == b or (x ~= nil and x == y)
-	end
-	method("Animator", "GetTrackByAnimationId", function(animator, id)
-		if type(id) ~= "string" then
-			error(`Unable to cast {typeof(id)} to ContentId`, 2)
-		end
-		for _, t in loaded[animator] or {} do
-			local animation = t.Animation
-			if typeof(animation) == "Instance" and sameAsset(animation.AnimationId, id) then
-				return t._face
-			end
-		end
-		return nil
-	end)
-	method("Animator", "LoadAnimation", function(animator, animation)
-		local list = playing[animator] or {}
-		playing[animator] = list
-		local data = clip(animation)
-		local cues = {}
-		for _, k in if data then data.keyframes or {} else {} do
-			table.insert(cues, { time = k.time, keyframe = k.name })
-		end
-		for _, m in if data then data.markers or {} else {} do
-			table.insert(cues, { time = m.time, marker = m.name, value = m.value })
-		end
-		table.sort(cues, function(a, b)
-			return a.time < b.time
-		end)
-		local t = {
-			IsPlaying = false,
-			Animation = animation,
-			Speed = 1,
-			WeightCurrent = 0,
-			WeightTarget = 0,
-			TimePosition = 0,
-			Length = if data then data.length or 0 else 0,
-			Looped = data ~= nil and data.looped == true,
-			-- The priority saved with the animation, or Action, a new KeyframeSequence's.
-			Priority = if data and typeof(data.priority) == "EnumItem" then data.priority else Enum.AnimationPriority.Action,
-			Stopped = signal(),
-			Ended = signal(),
-			DidLoop = signal(),
-			KeyframeReached = signal(),
-			_list = list,
-			_cues = cues,
-			_markers = {},
-			_poses = if data then host.posesOf(data) else nil,
-			_animator = animator,
-		}
-		loaded[animator] = loaded[animator] or {}
-		table.insert(loaded[animator], t)
-		function t:Play(_, weight, speed)
-			self.Speed = speed or 1
-			if not self.IsPlaying then
-				self.TimePosition = if self.Speed < 0 then self.Length else 0
-				self._fresh = true
-			end
-			self.IsPlaying = true
-			self:AdjustWeight(weight)
-			if not table.find(list, self) then
-				table.insert(list, self)
-			end
-			if self._poses then
-				host.repose(animator)
-			end
-			if not data and not host.defaultAnimation(self.Animation) then
-				host.limit("missingAnimation")
-			elseif self.Length > 0 and not table.find(running, self) then
-				table.insert(running, self)
-				ticker = ticker
-					or heartbeat:Connect(function(dt)
-						for _, track in table.clone(running) do
-							if track.IsPlaying then
-								advance(track, dt)
-								if track._poses then
-									host.repose(track._animator)
-								end
-							end
-						end
-						if not running[1] then
-							ticker:Disconnect()
-							ticker = nil
-						end
-					end)
-			end
-			animator.AnimationPlayed:fire(self._face)
-			local owner = animator.Parent
-			if owner and (owner:IsA("Humanoid") or owner.ClassName == "AnimationController") then
-				owner.AnimationPlayed:fire(self._face)
-			end
-		end
-		function t:Stop()
-			halt(self)
-		end
-		function t:AdjustSpeed(speed)
-			self.Speed = speed or 1
-		end
-		function t:AdjustWeight(weight)
-			self.WeightTarget = weight or 1
-			self.WeightCurrent = if self.IsPlaying then self.WeightTarget else 0
-			if self._poses and self.IsPlaying then
-				host.repose(animator)
-			end
-		end
-		function t:GetMarkerReachedSignal(name)
-			self._markers[name] = self._markers[name] or signal()
-			return self._markers[name]
-		end
-		function t:GetTimeOfKeyframe(name)
-			if type(name) ~= "string" then
-				error(`Unable to cast {typeof(name)} to string`, 2)
-			elseif self.Length <= 0 then
-				error("GetTimeOfKeyframe: the animation has not loaded", 2)
-			end
-			local first
-			for _, k in data.keyframes or {} do
-				if k.name == name and (first == nil or k.time < first) then
-					first = k.time
-				end
-			end
-			if first == nil then
-				error("Could not find a keyframe by that name!", 2)
-			end
-			return first
-		end
-		-- An animation graph's parameters and their defaults come from the fixture's
-		-- parameters table; values set on the track are kept but drive no pose.
-		local parameters = {}
-		local function key(k)
-			if type(k) ~= "string" then
-				error(`Unable to cast {typeof(k)} to string`, 3)
-			end
-		end
-		for _, name in { "GetTargetInstance", "GetTargetNames", "SetTargetInstance" } do
-			t[name] = function()
-				error(`AnimationTrack:{name} is not available yet!`, 0)
-			end
-		end
-		function t:GetParameterDefaults()
-			return table.clone(data and data.parameters or {})
-		end
-		function t:GetParameter(k)
-			key(k)
-			return parameters[k]
-		end
-		function t:SetParameter(k, value)
-			key(k)
-			if type(value) == "number" and (value ~= value or math.abs(value) == math.huge) then
-				env.warn(`AnimationTrack:SetParameter: {k} must be finite; it was set to 0`)
-				value = 0
-			end
-			parameters[k] = value
-		end
-		t._face = host.guise(t, "AnimationTrack", if typeof(animation) == "Instance" then animation.Name else nil, {
-			Looped = function(self, value)
-				self.Looped = value
-			end,
-			Priority = function(self, value)
-				self.Priority = value
-			end,
-			TimePosition = function(self, value)
-				self.TimePosition = value
-			end,
-		})
-		return t._face
-	end)
-	method("Animator", "GetPlayingAnimationTracks", function(animator)
-		local faces = {}
-		for i, t in playing[animator] or {} do
-			faces[i] = t._face
-		end
-		return faces
-	end)
-	for _, class in { "Humanoid", "AnimationController" } do
-		method(class, "GetPlayingAnimationTracks", function(o)
-			local animator = o:FindFirstChildOfClass("Animator")
-			return if animator then animator:GetPlayingAnimationTracks() else {}
-		end)
-	end
+	host.tracks(host, env, headless, signal)
 	-- Poses. A fixture keyframe's poses map part names to the Transform of the joint
 	-- whose Part1 has that name, a CFrame or { CFrame =, EasingStyle =,
 	-- EasingDirection = } with Enum.PoseEasingStyle and Enum.PoseEasingDirection
@@ -4756,7 +4486,6 @@ return function(host, env, world, heartbeat, signal)
 			return model
 		end
 		local evaluate, placing, pending = {}, nil, {}
-		local posed = {}
 		local function flushPoses()
 			placing = nil
 			local list, models = evaluate, pending
@@ -4767,42 +4496,55 @@ return function(host, env, world, heartbeat, signal)
 					continue
 				end
 				local joints = jointsOf(model)
-				local best = {}
-				for _, t in playing[animator] or {} do
-					local w = t.WeightCurrent
-					if not (t.IsPlaying and t._poses and w > 0) then
+				local levels = {}
+				for _, t in host.playingTracks[animator] or {} do
+					if not t._poses then
 						continue
 					end
+					local w = math.max(t.WeightCurrent, 0)
 					-- Core is the lowest priority, though its value is the highest.
 					local rank = if t.Priority == Enum.AnimationPriority.Core then -1 else t.Priority.Value
 					for name, list in t._poses do
 						local joint = joints[name]
 						if joint then
 							local cf = sample(list, t.TimePosition)
-							local b = best[joint]
-							if not b or rank > b.rank then
-								best[joint] = { rank = rank, cf = cf, total = w }
-							elseif rank == b.rank then
-								b.total += w
-								b.cf = b.cf:Lerp(cf, w / b.total)
+							levels[joint] = levels[joint] or {}
+							local level = levels[joint][rank]
+							if not level then
+								levels[joint][rank] = { rank = rank, cf = cf, total = w }
+							elseif w > 0 then
+								level.total += w
+								level.cf = level.cf:Lerp(cf, w / level.total)
 							end
 						end
 					end
 				end
-				local before = posed[animator] or {}
-				local now = {}
+				-- The highest priority takes its weight, up to 1, and each one below it
+				-- what is left; the rest is the joint's rest pose.
+				local best = {}
+				for joint, byRank in levels do
+					local order = {}
+					for _, level in byRank do
+						table.insert(order, level)
+					end
+					table.sort(order, function(x, y)
+						return x.rank > y.rank
+					end)
+					local cf, total = CFrame.identity, 0
+					for _, level in order do
+						local share = math.min(level.total, 1 - total)
+						if share > 0 then
+							total += share
+							cf = if total == share then level.cf else cf:Lerp(level.cf, share / total)
+						end
+					end
+					best[joint] = if total >= 1 then cf else CFrame.identity:Lerp(cf, total)
+				end
 				-- A scaled model scales the joint offsets of its animations.
 				local scale = host.scaleOf(model)
-				for joint, b in best do
-					set(joint, "Transform", if scale == 1 then b.cf else b.cf.Rotation + b.cf.Position * scale)
-					now[joint] = true
+				for joint, cf in best do
+					set(joint, "Transform", if scale == 1 then cf else cf.Rotation + cf.Position * scale)
 				end
-				for joint in before do
-					if not now[joint] and joint.Parent then
-						set(joint, "Transform", CFrame.identity)
-					end
-				end
-				posed[animator] = if next(now) then now else nil
 				models[model] = true
 			end
 			for model in models do
@@ -4822,6 +4564,13 @@ return function(host, env, world, heartbeat, signal)
 				placing = true
 				env.task.defer(flushPoses)
 			end
+		end
+		-- Pose these animators' joints now.
+		function host.pose(animators)
+			for animator in animators do
+				evaluate[animator] = true
+			end
+			flushPoses()
 		end
 		function host.repose(animator)
 			evaluate[animator] = true
@@ -8808,6 +8557,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	-- Tween state by Tween instance.
 	local tweens = {}
+	host.tweenStates = tweens
 	readExtra = function(o, k)
 		if k == "MaxExtents" and o.ClassName == "Terrain" then
 			return Region3int16.new(Vector3int16.new(-32000, -32000, -32000), Vector3int16.new(32000, 32000, 32000))
@@ -9697,6 +9447,9 @@ return function(host, env, world, heartbeat, signal)
 	end
 	host.eased = eased
 	method("TweenService", "GetValue", function(_, alpha, style, direction)
+		if typeof(style) == "EnumItem" and (style.Name == "Bezier" or style.Name == "Spring") then
+			error("TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier", 0)
+		end
 		if type(alpha) ~= "number" then
 			error(`invalid argument #1 to 'GetValue' (number expected, got {typeof(alpha)})`, 2)
 		end
@@ -9777,169 +9530,10 @@ return function(host, env, world, heartbeat, signal)
 		local l, w = linear, angular
 		return CFrame.new(position) * rotation, CFrame.new(l.X, l.Y, l.Z, w.X, w.Y, w.Z, r10, r11, r12, r20, r21, r22)
 	end)
-	-- A Tween is an instance whose playback lives here. Its PlaybackState goes from
-	-- Begin to Delayed while DelayTime runs, then Playing, and ends Completed or
-	-- Cancelled; Pause holds its progress. Playing a tween cancels the other active
-	-- tweens of the same instance that animate one of its properties, and a tween
-	-- whose instance leaves the tree is cancelled. One playback runs to the goals
-	-- and, when Reverses is set, back again; RepeatCount more follow, forever when
-	-- negative, each after DelayTime.
-	local P = Enum.PlaybackState
-	local function active(t)
-		return t.state == P.Playing or t.state == P.Delayed or t.state == P.Paused
-	end
-	local function setState(tween, t, state)
-		if t.state ~= state then
-			t.state = state
-			changed(tween, "PlaybackState")
-		end
-	end
-	local function halt(tween, t, state)
-		if t.conn then
-			t.conn:Disconnect()
-			t.conn = nil
-		end
-		setState(tween, t, state)
-		if state ~= P.Paused then
-			send(tween, "Completed", state)
-		end
-	end
-	local function frame(tween, t, dt)
-		local obj, info = t.obj, t.info
-		if not obj.Parent then
-			halt(tween, t, P.Cancelled)
-			return
-		end
-		t.elapsed += dt
-		if t.elapsed < 0 then
-			setState(tween, t, P.Delayed)
-			return
-		end
-		setState(tween, t, P.Playing)
-		local legs = if info.Reverses then 2 else 1
-		local x = if info.Time <= 0 then legs else math.min(legs, t.elapsed / info.Time)
-		local p = if x <= 1 then x else 2 - x
-		local alpha = eased(p, info.EasingStyle, info.EasingDirection)
-		for k, goal in t.goals do
-			local a = t.initial[k]
-			obj[k] = if p >= 1
-				then goal
-				elseif p <= 0 then a
-				elseif type(a) == "number" then a + (goal - a) * alpha
-				else a:Lerp(goal, alpha)
-		end
-		if x < legs then
-			return
-		end
-		t.played += 1
-		if info.RepeatCount >= 0 and t.played > info.RepeatCount then
-			halt(tween, t, P.Completed)
-			return
-		end
-		local span = info.Time * legs
-		local carry = math.max(0, t.elapsed - span)
-		t.elapsed = (if carry < span then carry else 0) - info.DelayTime
-	end
-	method("TweenBase", "Play", function(tween)
-		local t = tweens[tween]
-		if not t or t.state == P.Playing or t.state == P.Delayed then
-			return
-		end
-		for other, o in tweens do
-			if other ~= tween and o.obj == t.obj and active(o) then
-				for k in t.goals do
-					if o.goals[k] ~= nil then
-						halt(other, o, P.Cancelled)
-						break
-					end
-				end
-			end
-		end
-		if t.state ~= P.Paused then
-			t.initial = {}
-			for k in t.goals do
-				t.initial[k] = t.obj[k]
-			end
-			t.elapsed, t.played = -t.info.DelayTime, 0
-		end
-		setState(tween, t, if t.elapsed < 0 then P.Delayed else P.Playing)
-		t.conn = heartbeat:Connect(function(dt)
-			frame(tween, t, dt)
-		end)
-	end)
-	-- Only a playing tween pauses; a delayed one keeps waiting.
-	method("TweenBase", "Pause", function(tween)
-		local t = tweens[tween]
-		if t and t.state == P.Playing then
-			halt(tween, t, P.Paused)
-		end
-	end)
-	method("TweenBase", "Cancel", function(tween)
-		local t = tweens[tween]
-		if t and active(t) then
-			halt(tween, t, P.Cancelled)
-		end
-	end)
 	host.property("TweenBase", "Completed", function(o)
 		return event(o, "Completed")
 	end)
-	do
-		-- The types TweenService documents that it can tween.
-		local TWEENS = {
-			number = true,
-			boolean = true,
-			CFrame = true,
-			Rect = true,
-			Color3 = true,
-			UDim = true,
-			UDim2 = true,
-			Vector2 = true,
-			Vector2int16 = true,
-			Vector3 = true,
-			EnumItem = true,
-		}
-		method("TweenService", "Create", function(_, obj, info, goals)
-			local kind = typeof(info)
-			if obj == nil and info == nil then
-				error("Argument 1 missing or nil", 0)
-			elseif obj ~= nil and typeof(obj) ~= "Instance" then
-				error("Unable to cast value to Object", 0)
-			elseif info == nil then
-				error("Argument 2 missing or nil", 0)
-			elseif kind ~= "TweenInfo" then
-				error(`Unable to cast {if kind == "number" then "double" else kind} to TweenInfo`, 0)
-			elseif goals == nil then
-				error("Argument 3 missing or nil", 0)
-			elseif type(goals) ~= "table" then
-				error("Unable to cast value to Dictionary", 0)
-			end
-			for key, goal in if obj then goals else {} do
-				local found, now = pcall(function()
-					return obj[key]
-				end)
-				if not found or typeof(now) == "RBXScriptSignal" or type(now) == "function" then
-					error(`TweenService:Create no property named '{key}' for object '{obj.Name}'`, 0)
-				end
-				local have, want = typeof(goal), typeof(now)
-				if not TWEENS[want] then
-					error(
-						`TweenService:Create property named '{key}' on object '{obj.Name}' is not a data type that can be tweened`,
-						0
-					)
-				elseif have ~= want then
-					have, want = if have == "number" then "double" else have, if want == "number" then "double" else want
-					error(
-						`TweenService:Create property named '{key}' cannot be tweened due to type mismatch (property is a '{want}', but given type is '{have}')`,
-						0
-					)
-				end
-			end
-			local tween = Instance.new("Tween")
-			tweens[tween] = { obj = obj, info = info, goals = table.clone(goals), state = P.Begin }
-			return tween
-		end)
-	end
-
+	host.tweens(host, eased)
 	headless.analytics = {}
 	for _, name in { "LogCustomEvent", "LogFunnelStepEvent", "LogEconomyEvent", "LogOnboardingFunnelStepEvent" } do
 		method("AnalyticsService", name, function(_, player, ...)

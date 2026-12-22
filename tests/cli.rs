@@ -8897,12 +8897,14 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
         a:Play()
         b:Play(0.1,0.5,2)
         local list=animator:GetPlayingAnimationTracks()
-        assert(#list==2 and list[1]==a and list[2]==b and b.Speed==2 and b.WeightCurrent==0.5)
+        assert(#list==2 and list[1]==a and list[2]==b and b.Speed==2 and b.WeightTarget==0.5 and b.WeightCurrent==0)
         a:AdjustSpeed(0)
         a:AdjustWeight(0.25)
-        assert(a.Speed==0 and a.WeightCurrent==0.25 and a.WeightTarget==0.25)
+        assert(a.Speed==0 and a.WeightTarget==0.25)
         a:Stop()
         b:Play()
+        assert(#animator:GetPlayingAnimationTracks()==2 and not a.IsPlaying)
+        task.wait(0.2)
         list=animator:GetPlayingAnimationTracks()
         assert(#list==1 and list[1]==b and b.Speed==1 and not a.IsPlaying and a.WeightCurrent==0)
     "#,
@@ -8963,6 +8965,7 @@ fn animation_tracks_report_keyframe_times_and_graph_parameters() {
             return animator:LoadAnimation(a)
         end
         local track = load("rbxassetid://11")
+        task.wait()
         assert(track:GetTimeOfKeyframe("Swing") == 0.4 and track:GetTimeOfKeyframe("End") == 2)
         local ok, err = pcall(track.GetTimeOfKeyframe, track, "Missing")
         assert(not ok and err:find("Could not find a keyframe"), err)
@@ -8972,6 +8975,7 @@ fn animation_tracks_report_keyframe_times_and_graph_parameters() {
         -- Parameters of an animation graph.
         assert(next(track:GetParameterDefaults()) == nil)
         local graph = load("rbxassetid://12")
+        task.wait()
         local defaults = graph:GetParameterDefaults()
         assert(defaults.Blend == 0.5 and defaults.Mode == "Walk")
         defaults.Blend = 1
@@ -9064,10 +9068,10 @@ fn animation_poses_move_limbs_through_joints() {
         task.wait(0.1)
         assert(math.abs(angle(shoulder.Transform) - 90) < 0.1)
         raise:Stop()
-        task.wait(0.1)
+        task.wait(0.2)
         assert(math.abs(angle(shoulder.Transform) - 30) < 0.1)
         low:Stop()
-        task.wait()
+        task.wait(0.2)
         assert(shoulder.Transform == CFrame.identity)
         local back = c.HumanoidRootPart.CFrame:ToObjectSpace(hand.CFrame)
         assert((back.Position - rest.Position).Magnitude < 1e-3)
@@ -9079,7 +9083,7 @@ fn animation_poses_move_limbs_through_joints() {
         local neck = c.Head.Neck
         assert(math.abs(angle(neck.Transform) - 60) < 0.1, angle(neck.Transform))
         b:AdjustWeight(0)
-        task.wait(0.1)
+        task.wait(0.2)
         assert(angle(neck.Transform) < 0.1)
         a:Stop() b:Stop()
         -- Constant holds a pose until the next keyframe.
@@ -9287,7 +9291,7 @@ fn animation_controllers_pose_bones() {
         assert(math.abs(z - 1) < 0.1, z)
         assert(math.abs(tip.WorldPosition.Z - z) < 1e-4 and math.abs(tail.TransformedWorldCFrame.Z - z) < 1e-4)
         track:Stop()
-        task.wait()
+        task.wait(0.2)
         assert(tail.Transform == CFrame.identity and #controller:GetPlayingAnimationTracks() == 0)
     "#,
         ],
@@ -9357,6 +9361,7 @@ fn keyframe_sequences_list_register_and_load() {
         local animation = Instance.new("Animation")
         animation.AnimationId = id
         local track = animator:LoadAnimation(animation)
+        task.wait()
         assert(track.Length == 0.5, track.Length)
         local reached, spark = {}, nil
         track.KeyframeReached:Connect(function(name) table.insert(reached, name) end)
@@ -9374,7 +9379,9 @@ fn keyframe_sequences_list_register_and_load() {
         animation.AnimationId = id
         assert(animator:LoadAnimation(animation).Length == 0.5)
         animation.AnimationId = active
-        assert(animator:LoadAnimation(animation).Length == 1)
+        track = animator:LoadAnimation(animation)
+        task.wait(0.1)
+        assert(track.Length == 1)
         assert(ksp:GetKeyframeSequenceAsync(active):GetKeyframes()[2].Time == 1)
 
         -- Fixtures load as sequences, and users' animations come from a fixture.
@@ -9429,6 +9436,9 @@ fn animation_tracks_fire_events_on_the_virtual_clock() {
         humanoid.AnimationPlayed:Connect(function() note("humanoid") end)
         animator.AnimationPlayed:Connect(function() note("animator") end)
         local swing = animator:LoadAnimation(animation("rbxassetid://10"))
+        -- A clip has no length until it has loaded, by the next frame.
+        assert(swing.Length == 0)
+        task.wait()
         assert(swing.Length == 1 and not swing.Looped and swing.TimePosition == 0)
         swing.KeyframeReached:Connect(function(name) note("keyframe:" .. name) end)
         swing:GetMarkerReachedSignal("Hit"):Connect(function(value) note("hit:" .. value) end)
@@ -9442,9 +9452,13 @@ fn animation_tracks_fire_events_on_the_virtual_clock() {
         -- The newest listener, this thread, goes on first.
         assert(not string.find(table.concat(log, " "), "stopped", 1, true))
         task.wait()
-        assert(not swing.IsPlaying and swing.TimePosition == 1 and #humanoid:GetPlayingAnimationTracks() == 0)
+        -- It stays listed while it fades out.
+        assert(not swing.IsPlaying and swing.TimePosition == 1 and #humanoid:GetPlayingAnimationTracks() == 1)
         swing:Stop()
-        assert(table.concat(log, " ") == "animator@0.0 humanoid@0.0 keyframe:Swing@0.2 hit:heavy@0.5 stopped@1.0 ended@1.0", table.concat(log, " "))
+        swing.Ended:Wait()
+        task.wait()
+        assert(#humanoid:GetPlayingAnimationTracks() == 0 and swing.WeightCurrent == 0)
+        assert(table.concat(log, " ") == "animator@0.0 humanoid@0.0 keyframe:Swing@0.2 hit:heavy@0.5 stopped@1.0 ended@1.3", table.concat(log, " "))
 
         -- A looped track wraps, fires DidLoop and replays its cues until stopped.
         local walk = animator:LoadAnimation(animation("rbxassetid://11"))
@@ -9908,6 +9922,10 @@ fn play_characters_get_default_animate_and_health_scripts() {
         local p = game.Players.Player1
         local character = p.Character or p.CharacterAdded:Wait()
         local h = character.Humanoid
+        -- An object outside the tree has no ancestors.
+        assert(Instance.new("Part"):FindFirstAncestorOfClass("DataModel") == nil)
+        assert(Instance.new("Part"):FindFirstAncestorWhichIsA("Instance") == nil)
+        assert(h:FindFirstAncestorOfClass("DataModel") == game)
         -- Roblox's default Animate values, as the animation guide lists them.
         local animate = character:WaitForChild("Animate")
         assert(animate:IsA("LocalScript"))
@@ -9932,7 +9950,7 @@ fn play_characters_get_default_animate_and_health_scripts() {
         assert(now["idle.Animation1"] or now["idle.Animation2"], "idle")
         -- Walking at 16 studs a second plays walk and run, run at full weight.
         headless.key(p, Enum.KeyCode.W, true)
-        task.wait(0.3)
+        task.wait(0.6)
         now = tracks()
         -- The tracks run 1.25 times faster at a height scale of 1, divided by the
         -- default body's height scale, 1 + (2.1924 - 2) / 2 from its HipHeight.
@@ -15618,12 +15636,12 @@ fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
         tween:Play()
         task.wait(0.5)
         tween:Pause()
-        assert(math.abs(part.Transparency - 0.5) < 1e-3 and tween.PlaybackState == P.Paused and #completed == 0)
+        assert(math.abs(part.Transparency - 0.5) < 0.02 and tween.PlaybackState == P.Paused and #completed == 0)
         task.wait(1)
-        assert(math.abs(part.Transparency - 0.5) < 1e-3)
+        assert(math.abs(part.Transparency - 0.5) < 0.02)
         tween:Play()
         tween:Play()
-        assert(tween.Completed:Wait() == P.Completed and part.Transparency == 1 and os.clock() == 2)
+        assert(tween.Completed:Wait() == P.Completed and part.Transparency == 1 and math.abs(os.clock() - 2) < 0.04)
         assert(table.concat(states, " ") == "Playing Paused Playing Completed", table.concat(states, " "))
 
         -- A delayed tween does not pause, and a newer tween of the same property cancels it.
@@ -15636,6 +15654,8 @@ fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
         local cancelled
         delayed.Completed:Connect(function(state) cancelled = state end)
         other:Play()
+        assert(cancelled == nil)
+        task.wait(0.1)
         assert(cancelled == P.Cancelled and delayed.PlaybackState == P.Cancelled)
         other:Cancel()
         assert(other.PlaybackState == P.Cancelled)
@@ -16847,12 +16867,12 @@ fn tweens_repeat_and_reverse_from_tween_info() {
         end)
         tween:Play()
         task.wait(1.5)
-        assert(part.Transparency == 1)
+        assert(math.abs(part.Transparency - 1) < 0.04, part.Transparency)
         task.wait(0.5)
-        assert(math.abs(part.Transparency - 0.5) < 1e-6)
+        assert(math.abs(part.Transparency - 0.5) < 0.06, part.Transparency)
         assert(tween.Completed:Wait() == Enum.PlaybackState.Completed and part.Transparency == 0)
         local log = table.concat(states, " ")
-        assert(log == "Delayed@0.00 Playing@0.52 Delayed@2.53 Playing@3.02 Delayed@5.03 Playing@5.52 Completed@7.52", log)
+        assert(log == "Delayed@0.00 Playing@0.52 Delayed@2.52 Playing@3.03 Delayed@5.03 Playing@5.55 Completed@7.55", log)
 
         -- Without Reverses a repeat starts again from the initial value; -1 repeats forever.
         part.Transparency = 0
@@ -16864,7 +16884,7 @@ fn tweens_repeat_and_reverse_from_tween_info() {
         task.wait(1)
         loop:Play()
         task.wait(0.5)
-        assert(math.abs(part.Transparency - 0.75) < 0.02, part.Transparency)
+        assert(math.abs(part.Transparency - 0.75) < 0.06, part.Transparency)
         loop:Cancel()
         assert(loop.PlaybackState == Enum.PlaybackState.Cancelled)
     "#,
@@ -18884,6 +18904,7 @@ fn animation_clip_provider_registers_and_loads_clips() {
         local animation = Instance.new("Animation")
         animation.AnimationId = curveId
         local track = animator:LoadAnimation(animation)
+        task.wait()
         assert(track.Length == 0.5, track.Length)
         local spark
         track:GetMarkerReachedSignal("Spark"):Connect(function(value) spark = value end)
@@ -18903,7 +18924,9 @@ fn animation_clip_provider_registers_and_loads_clips() {
         local fixture = acp:GetAnimationClipAsync("rbxassetid://6")
         assert(fixture:IsA("CurveAnimation") and fixture ~= curves)
         animation.AnimationId = "rbxassetid://6"
-        assert(animator:LoadAnimation(animation).Length == 1)
+        track = animator:LoadAnimation(animation)
+        task.wait(0.1)
+        assert(track.Length == 1)
         assert(ksp:GetKeyframeSequenceAsync("rbxassetid://6"):IsA("KeyframeSequence"))
         headless.userAnimations = { [7] = { { AssetId = 5, Name = "Swing" } } }
         assert(acp:GetAnimationsAsync(7):GetCurrentPage()[1].Name == "Swing")
@@ -22173,6 +22196,159 @@ fn package_links_connections_and_handles_answer_as_in_studio() {
             local replicator = game:GetService("NetworkClient"):GetChildren()[1]
             assert(replicator.ClassName == "ClientReplicator" and replicator:GetPlayer() == game:GetService("Players").LocalPlayer)
         ]])
+    "#,
+        ],
+        0,
+    );
+}
+
+// Measured in Studio on 2026-12-22.
+#[test]
+fn animation_tracks_fade_and_blend_as_in_studio() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local RunService = game:GetService("RunService")
+        local up = { LowerTorso = CFrame.new(0, 1, 0) }
+        local function clip(length, looped)
+            return { length = length, looped = looped, keyframes = { { time = 0, poses = up }, { time = length, poses = up } } }
+        end
+        headless.animations = { [1] = clip(4), [2] = clip(0.2), [3] = clip(0.2, true) }
+        local rig, root, torso = Instance.new("Model"), Instance.new("Part"), Instance.new("Part")
+        root.Name, root.Anchored, root.Parent = "HumanoidRootPart", true, rig
+        torso.Name, torso.Parent = "LowerTorso", rig
+        local joint = Instance.new("Motor6D")
+        joint.Part0, joint.Part1, joint.Parent = root, torso, torso
+        local animator = Instance.new("Animator", Instance.new("AnimationController", rig))
+        rig.PrimaryPart, rig.Parent = root, workspace
+        local log
+        local function track(id)
+            local a = Instance.new("Animation")
+            a.AnimationId = "rbxassetid://" .. id
+            local t = animator:LoadAnimation(a)
+            log = {}
+            for _, name in { "Stopped", "Ended", "DidLoop" } do
+                t[name]:Connect(function() table.insert(log, name) end)
+            end
+            task.wait(0.1)
+            return t
+        end
+        local function frames(n)
+            for _ = 1, n do RunService.PostSimulation:Wait() end
+        end
+        local function near(a, b) assert(math.abs(a - b) < 1e-3, a .. " is not " .. b) end
+        -- Weights rise over 0.1 seconds by default, and the pose with them.
+        local t = track(1)
+        t:Play()
+        assert(t.WeightCurrent == 0 and t.WeightTarget == 1)
+        frames(3)
+        near(t.WeightCurrent, 0.5)
+        near(joint.Transform.Y, 0.5)
+        near(t.TimePosition, 0.05)
+        frames(4)
+        near(joint.Transform.Y, 1)
+        -- Stop fires Stopped at once and Ended once faded; the time keeps running.
+        t:Stop(0.2)
+        assert(not t.IsPlaying and table.concat(log, " ") == "Stopped")
+        local at = t.TimePosition
+        frames(6)
+        near(t.WeightCurrent, 0.5)
+        near(t.TimePosition, at + 0.1)
+        assert(#animator:GetPlayingAnimationTracks() == 1)
+        frames(8)
+        assert(table.concat(log, " ") == "Stopped Ended" and #animator:GetPlayingAnimationTracks() == 0)
+        near(joint.Transform.Y, 0)
+        -- Stopped without a fade, a track leaves its pose.
+        t:Play(0)
+        frames(2)
+        t:Stop(0)
+        frames(2)
+        near(joint.Transform.Y, 1)
+        assert(#animator:GetPlayingAnimationTracks() == 0)
+        joint.Transform = CFrame.identity
+        -- Played again, it starts over and keeps the weight it had.
+        t:Play(0)
+        frames(5)
+        t:Play(0.2, 0.5, 2)
+        assert(t.TimePosition == 0 and t.WeightCurrent == 1)
+        frames(6)
+        near(t.TimePosition, 0.2)
+        near(t.WeightCurrent, 0.75)
+        -- A weight of 0 ends the track.
+        t:AdjustWeight(0, 0)
+        assert(t.IsPlaying)
+        frames(1)
+        assert(not t.IsPlaying and #animator:GetPlayingAnimationTracks() == 0)
+        -- A clip that runs out stops, and fades over 0.3 seconds.
+        t = track(2)
+        t:Play(0)
+        frames(12)
+        assert(not t.IsPlaying and t.TimePosition == t.Length and table.concat(log) == "Stopped")
+        frames(9)
+        near(t.WeightCurrent, 0.5)
+        frames(10)
+        assert(table.concat(log, " ") == "Stopped Ended")
+        -- A fading track loops without events.
+        t = track(3)
+        t:Play(0)
+        frames(6)
+        t:Stop(0.4)
+        frames(10)
+        assert(table.concat(log) == "Stopped" and t.TimePosition < 0.1)
+        frames(20)
+        -- Higher priorities take their weight first and lower ones what is left.
+        local a, b = track(1), track(1)
+        a.Priority, b.Priority = Enum.AnimationPriority.Movement, Enum.AnimationPriority.Idle
+        a:Play(0, 0.3)
+        b:Play(0, 0.2)
+        frames(2)
+        near(joint.Transform.Y, 0.5)
+        b:AdjustWeight(5, 0)
+        frames(2)
+        near(joint.Transform.Y, 1)
+        -- An animator outside the game holds its tracks still.
+        animator.Parent = nil
+        assert(animator:FindFirstAncestorOfClass("DataModel") == nil)
+        at = a.TimePosition
+        frames(5)
+        assert(a.TimePosition == at and a.IsPlaying)
+    "#,
+        ],
+        0,
+    );
+}
+
+// Tweens step after Heartbeat, whether or not anything listens to it.
+#[test]
+fn tweens_step_every_frame_and_take_over_from_older_ones() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local TweenService = game:GetService("TweenService")
+        local value = Instance.new("NumberValue")
+        local linear = TweenInfo.new(1, Enum.EasingStyle.Linear)
+        local tween = TweenService:Create(value, linear, { Value = 60 })
+        tween:Play()
+        -- Threads that resume in a frame do not cost the tween its step.
+        for _ = 1, 5 do task.wait(0.1) end
+        assert(math.abs(value.Value - 30) < 1.01, value.Value)
+        local late = TweenService:Create(value, TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0.5), { Value = 0 })
+        late:Play()
+        assert(tween.PlaybackState == Enum.PlaybackState.Playing)
+        task.wait(0.1)
+        assert(tween.PlaybackState == Enum.PlaybackState.Cancelled and late.PlaybackState == Enum.PlaybackState.Delayed)
+        local count = Instance.new("IntValue")
+        TweenService:Create(count, linear, { Value = 3 }):Play()
+        task.wait(0.6)
+        assert(count.Value == 2, count.Value)
+        local ok, err = pcall(TweenService.Create, TweenService, Instance.new("Model"), linear, { Scale = 2 })
+        assert(not ok and err:find("is not a data type that can be tweened"), err)
+        ok, err = pcall(TweenService.Create, TweenService, Instance.new("Part"), linear, { Transparency = "x" })
+        assert(not ok and err:find("property is a 'float', but given type is 'string'"), err)
     "#,
         ],
         0,

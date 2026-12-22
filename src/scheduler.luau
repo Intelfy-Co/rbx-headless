@@ -186,6 +186,8 @@ return function()
 		later({ co = co, args = table.pack() })
 		coroutine.yield()
 	end
+	-- Tweens step after Heartbeat's handlers, oldest first.
+	local late, order = {}, 0
 	phases = {
 		-- The coroutines in a parallel phase.
 		desynced = parallel,
@@ -200,6 +202,24 @@ return function()
 		end,
 		inActor = function()
 			return false
+		end,
+		-- late(key, fn) runs fn(dt) after each Heartbeat until late(key).
+		late = function(key, fn)
+			order += 1
+			late[key] = if fn then { fn = fn, order = order } else nil
+		end,
+		steps = function()
+			local list, out = {}, {}
+			for _, entry in late do
+				table.insert(list, entry)
+			end
+			table.sort(list, function(a, b)
+				return a.order < b.order
+			end)
+			for i, entry in list do
+				out[i] = entry.fn
+			end
+			return out
 		end,
 	}
 	for _, name in { "desynchronize", "synchronize" } do
@@ -504,6 +524,8 @@ return function()
 	-- ends in a resumption point.
 	local BEFORE = { { "RenderStepped", "PreRender" }, { "PreAnimation" }, { "Stepped", "PreSimulation" } }
 	local AFTER = { { "PostSimulation" } }
+	-- Animation tracks play and pose between PreAnimation and PreSimulation, through
+	-- phases.animate while any track needs a frame.
 	local function stage(lists)
 		for _, names in lists do
 			for _, name in names do
@@ -512,6 +534,10 @@ return function()
 				end
 			end
 			flush()
+			if names[1] == "PreAnimation" and phases.animate then
+				phases.animate(frame)
+				flush()
+			end
 		end
 	end
 	-- Real seconds the latest heartbeat's work took, for Stats.HeartbeatTime.
@@ -534,7 +560,7 @@ return function()
 				if not (queue[1] and queue[1].at <= now) then
 					if phases.deferred then
 						flush()
-					elseif not (due and beat:active()) then
+					elseif not (due and (beat:active() or next(late))) then
 						due = false
 						flush()
 					end
@@ -542,9 +568,12 @@ return function()
 			elseif due then
 				due = false
 				beat:fire(frame)
+				for _, step in phases.steps() do
+					step(frame)
+				end
 				flush()
 			elseif
-				(next(phases.stages) or heartbeat:active() or beat:active())
+				(next(phases.stages) or next(late) or phases.animate or heartbeat:active() or beat:active())
 				and (not nextTask or nextTask.at >= (ticks + 1) * frame)
 			then
 				ticks += 1

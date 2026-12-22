@@ -438,7 +438,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 351. [x] **Contact friction and landings.** (#73) Contacts weigh friction and elasticity by FrictionWeight and ElasticityWeight, bodies that land flat do not start to spin, and free fall steps as Studio's does.
 352. [x] **Material densities.** (#73) Each material has the density Studio gives it, and Water its friction.
 353. [x] **Studio replay tests.** (#73) `cargo test --test studio` replays 206 answers recorded in Studio and fails on any difference not listed, with its reason, in [`differs.txt`](../tests/studio/differs.txt).
-354. [ ] **Animation fades.** Studio fades a track's weight in and out over its fade time; here it changes at once.
+354. [x] **Animation fades and tween steps.** A track's weight fades in and out over its fade time, tracks of every priority share a joint by weight, clips load a frame late, and tweens step after Heartbeat, all as recorded in Studio.
 355. [ ] **Hard landings and stacks.** In Studio a body sinks into the floor for a frame before it bounces, parts rest up to 0.04 studs inside each other, and a fast part passes through a thin floor. Here contacts are met earlier.
 356. [ ] **Characters on edges, steps and landings.** Studio's humanoid overshoots a little when it lands, and stands on a ledge until about half a stud past its edge, about one stud here. Its generated R6 rig is also shaped differently.
 
