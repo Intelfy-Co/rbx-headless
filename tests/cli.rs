@@ -20369,6 +20369,85 @@ fn older_character_and_avatar_methods_work() {
 }
 
 #[test]
+fn older_properties_and_events_follow_the_current_ones() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function near(a, b)
+            assert((a - b).Magnitude < 1e-3, `{a} is not {b}`)
+        end
+        local label, frame = Instance.new("TextLabel"), Instance.new("Frame")
+        label.Transparency = 0.75
+        assert(label.Transparency == 0.75 and label.BackgroundTransparency == 0.75 and label.TextTransparency == 0.75)
+        frame.BackgroundTransparency = 0.5
+        assert(frame.Transparency == 0.5)
+        frame.Localize = false
+        assert(not frame.AutoLocalize)
+        local emitter = Instance.new("ParticleEmitter")
+        emitter.SpreadAngle = Vector2.new(10, 20)
+        assert(emitter.VelocitySpread == 10)
+        emitter.VelocitySpread = 33
+        assert(emitter.SpreadAngle == Vector2.new(33, 33))
+        local box = Instance.new("SelectionBox")
+        box.Color3 = Color3.new(1, 0, 0)
+        assert(box.Color == BrickColor.new("Really red"))
+        local at = Instance.new("Attachment")
+        at.Orientation = Vector3.new(10, 20, 30)
+        near(at.Rotation, Vector3.new(10.627587, 19.683496, 26.38356))
+        at.Rotation = Vector3.new(1, 2, 3)
+        near(at.Orientation, Vector3.new(0.999391, 2.000304, 3.034903))
+        at = Instance.new("Attachment")
+        at:SetAxis(Vector3.yAxis)
+        near(at:GetAxis(), Vector3.yAxis)
+        near(at:GetSecondaryAxis(), -Vector3.xAxis)
+        at:SetSecondaryAxis(Vector3.zAxis)
+        near(at:GetSecondaryAxis(), Vector3.zAxis)
+        near(at.Axis, Vector3.yAxis)
+        at.Orientation = Vector3.new(10, 20, 30)
+        at.Axis = Vector3.yAxis
+        near(at.SecondaryAxis, Vector3.new(-0.801363, 0, 0.598179))
+        local sound = Instance.new("Sound")
+        sound.Pitch, sound.MaxDistance, sound.MinDistance = 2, 50, 7
+        assert(sound.PlaybackSpeed == 2 and sound.RollOffMaxDistance == 50 and sound.RollOffMinDistance == 7 and sound.EmitterSize == 7)
+        for size, step in { [1] = 8, [9] = 9, [13] = 14, [20] = 24, [37] = 48, [100] = 96 } do
+            label.TextSize = size
+            assert(label.FontSize == Enum.FontSize["Size" .. step], `{size}: {label.FontSize}`)
+        end
+        label.FontSize, label.TextWrap = "Size36", true
+        assert(label.TextSize == 36 and label.TextWrapped)
+        emitter.VelocitySpread = "12"
+        assert(emitter.SpreadAngle.X == 12)
+        local ok, err = pcall(function() at.Rotation = 5 end)
+        assert(not ok and string.find(err, "Unable to assign property Rotation. Vector3 expected, got number", 1, true), err)
+        local part = Instance.new("Part")
+        assert(math.abs(part.SpecificGravity - 0.7) < 1e-6 and part.Elasticity == 0.5 and math.abs(part.Friction - 0.3) < 1e-6)
+        part.Material, part.Friction = "Wood", 0.9
+        assert(math.abs(part.SpecificGravity - 0.35) < 1e-6 and part.Friction == 0.9 and part.CustomPhysicalProperties == nil)
+        assert(workspace.FilteringEnabled and game.Players.NumPlayers == 1 and game.Players.numPlayers == 1)
+        assert(part.StoppedTouching == part.TouchEnded)
+        -- Lower-case event names, which old scripts connect.
+        local value, folder, seen = Instance.new("IntValue"), Instance.new("Folder"), {}
+        value.changed:Connect(function(v) table.insert(seen, v) end)
+        folder.childAdded:Connect(function(o) table.insert(seen, o.Name) end)
+        value.Value, part.Parent = 4, folder
+        task.wait()
+        assert(seen[1] == 4 and seen[2] == "Part")
+        -- A layer finds the objects at a point in it alone.
+        local gui, other = Instance.new("ScreenGui"), Instance.new("ScreenGui")
+        gui.Parent, other.Parent = game:GetService("StarterGui"), game:GetService("StarterGui")
+        frame.Size, frame.Parent = UDim2.fromOffset(50, 50), gui
+        label.Size, label.Parent = UDim2.fromOffset(50, 50), other
+        local found = gui:GetGuiObjectsAtPosition(10, 10)
+        assert(#found == 1 and found[1] == frame and #gui:GetGuiObjectsAtPosition(500, 500) == 0)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn deprecated_spellings_reach_the_current_members() {
     run(
         &[

@@ -5938,11 +5938,12 @@ return function(host, env, heartbeat, signal)
 		end
 		return #a < #b
 	end
-	local function guiObjectsAt(container, x, y)
+	-- With alone, the container is the one layer looked in.
+	local function guiObjectsAt(container, x, y, alone)
 		host.limit("approximateLayout")
 		local guis = {}
-		for i, gui in container:GetChildren() do
-			if gui:IsA("ScreenGui") and gui.Enabled then
+		for i, gui in if alone then { container } else container:GetChildren() do
+			if gui:IsA(if alone then "LayerCollector" else "ScreenGui") and gui.Enabled then
 				table.insert(guis, { gui = gui, key = { gui.DisplayOrder, i } })
 			end
 		end
@@ -5981,6 +5982,9 @@ return function(host, env, heartbeat, signal)
 		end
 		return found
 	end
+	method("LayerCollector", "GetGuiObjectsAtPosition", function(gui, x, y)
+		return if gui.Parent then guiObjectsAt(gui, x // 1, y // 1, true) else {}
+	end)
 	method("BasePlayerGui", "GetGuiObjectsAtPosition", function(container, x, y)
 		if type(x) ~= "number" or type(y) ~= "number" then
 			error(`Unable to cast {typeof(if type(x) ~= "number" then x else y)} to int`, 2)

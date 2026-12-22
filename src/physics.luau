@@ -9007,7 +9007,7 @@ return function(host, env, world, heartbeat, signal)
 			a.CFrame = cf
 			return true
 		end
-		-- The other axis, projected off the new one; when they are parallel, the third
+		-- The other axis, projected off the new one; when they are parallel, the spare
 		-- axis stands in.
 		local function frame(position, axis, other, spare)
 			local projected = other - other:Dot(axis) * axis
@@ -9021,7 +9021,7 @@ return function(host, env, world, heartbeat, signal)
 				return true
 			end
 			local cf, x = a.CFrame, v.Unit
-			local y = frame(cf.Position, x, cf.UpVector, -cf.LookVector)
+			local y = frame(cf.Position, x, cf.UpVector, -cf.RightVector)
 			return place(a, CFrame.fromMatrix(cf.Position, x, y))
 		end
 		local function setSecondary(a, v)
