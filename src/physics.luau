@@ -7099,6 +7099,11 @@ return function(host, env, world, heartbeat, signal)
 		if original and not removed[original] then
 			return original:GetState()
 		end
+		-- Outside a model, as when destroyed, there is no state, and a model without a
+		-- root part leaves it Running.
+		if not rigs[h] and not (h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")) then
+			return if h.Parent then Enum.HumanoidStateType.Running else Enum.HumanoidStateType.None
+		end
 		return rig(h).state
 	end)
 	-- StrafingNoPhysics is unused: Roblox reverts it to RunningNoPhysics, so
@@ -9928,6 +9933,7 @@ return function(host, env, world, heartbeat, signal)
 			player.CharacterRemoving:fire(old)
 			old:Destroy()
 		end
+		host.refillBackpack(player)
 		-- The appearance is CharacterAppearanceId's avatar, unless the player may
 		-- not load one.
 		if description == nil then

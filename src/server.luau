@@ -214,6 +214,30 @@ method("Players", "GetPlayerByUserId", function(self, id)
 	end
 	return nil
 end)
+-- Each spawn replaces the Backpack with a new one, filled from StarterPack and then
+-- the player's StarterGear.
+function host.refillBackpack(player)
+	local gear = player:FindFirstChildOfClass("StarterGear")
+	if not gear then
+		gear = Instance.new("StarterGear")
+		gear.Parent = player
+	end
+	for _, o in player:GetChildren() do
+		if o:IsA("Backpack") then
+			o:Destroy()
+		end
+	end
+	local backpack = Instance.new("Backpack")
+	for _, from in { game:GetService("StarterPack"), gear } do
+		for _, o in from:GetChildren() do
+			local copy = o:Clone()
+			if copy then
+				copy.Parent = backpack
+			end
+		end
+	end
+	backpack.Parent = player
+end
 function headless.join(id, name)
 	assert(not players:GetPlayerByUserId(id), "Duplicate user id")
 	if host.refused and host.refused(id) then
@@ -232,9 +256,6 @@ function headless.join(id, name)
 		end
 		for _, o in game:GetService("StarterGui"):GetChildren() do
 			o:Clone().Parent = player.PlayerGui
-		end
-		for _, o in game:GetService("StarterPack"):GetChildren() do
-			o:Clone().Parent = player.Backpack
 		end
 	end
 	player.Parent = players
