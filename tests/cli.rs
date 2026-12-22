@@ -21603,3 +21603,33 @@ fn random_unit_vectors_are_studios_for_the_same_seed() {
         0,
     );
 }
+
+#[test]
+fn to_axis_angle_gives_at_most_a_half_turn() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function turns(cf, axis, angle)
+            local a, n = cf:ToAxisAngle()
+            assert((a - axis).Magnitude < 1e-6 and math.abs(n - angle) < 1e-7, `{a} {n}`)
+        end
+        turns(CFrame.identity, Vector3.xAxis, 0)
+        turns(CFrame.Angles(0.1, 0, 0), Vector3.xAxis, 0.0999998823)
+        turns(CFrame.Angles(-0.1, 0, 0), -Vector3.xAxis, 0.0999998823)
+        turns(CFrame.Angles(1, 2, 3), Vector3.new(-0.8122105, 0.2217897, -0.5395585), 2.38600373)
+        turns(CFrame.Angles(0, -3, 0), -Vector3.yAxis, 3)
+        turns(CFrame.fromAxisAngle(Vector3.xAxis, 4), -Vector3.xAxis, 2.28318524)
+        turns(CFrame.fromAxisAngle(Vector3.yAxis, -1), -Vector3.yAxis, 1)
+        turns(CFrame.Angles(math.pi, 0, 0), Vector3.xAxis, 3.14159274)
+        turns(CFrame.Angles(0, 0, math.pi), Vector3.zAxis, 3.14159274)
+        turns(CFrame.Angles(math.pi, 1, 0), Vector3.new(0.87758255, 0, 0.47942552), 3.14159274)
+        -- Too small a turn for the trace to show reads as none.
+        turns(CFrame.Angles(0, 1e-4, 0), Vector3.xAxis, 0)
+        assert(not pcall(CFrame.identity.ToAxisAngle))
+    "#,
+        ],
+        0,
+    );
+}

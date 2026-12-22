@@ -1355,7 +1355,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			state.lastFocus = focus
 			local rotation = focus.Rotation
 			local velocity = (focus.Position - last.Position) / dt
-			local axis, angle = (rotation * last.Rotation:Inverse()):ToAxisAngle()
+			local axis, angle = host.axisAngle(rotation * last.Rotation:Inverse())
 			local spin = axis * angle / dt
 			return {
 				velocity = velocity,

@@ -212,7 +212,7 @@ return function(host, env, heartbeat)
 		return CFrame.fromAxisAngle(axis.Unit, math.atan2(axis.Magnitude, dot))
 	end
 	local function scaled(q, fraction)
-		local axis, angle = q:ToAxisAngle()
+		local axis, angle = host.axisAngle(q)
 		if angle < 1e-9 then
 			return CFrame.identity
 		end
