@@ -386,16 +386,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 308. [ ] **Remaining deprecated members.** The "Missing deprecated members" list below.
    Items 312 to 319 cover most of it. Remaining: EditableMesh `GetFacesWithAttribute` and `GetVerticesWithAttribute`, DataModel `SavePlace`, BasePart `LocalSimulationTouched`, Constraint debug forces, AssetService `GetCreatorAssetID`, AdGui `OnAdEvent` and LayerCollector `GetLayoutNodeTree`, which Studio refuses scripts.
 309. [ ] **Members the reference leaves out.** ReflectionService lists members that game scripts can use and the API reference does not describe, so nothing tracks them: MemoryStoreService `GetDistributedCounter`, ControlState's fields, AuthService's account links, GenerationService's model generation jobs, AvatarCreationService's validation methods, NotificationService's scheduled notifications, and MarketplaceService `GetPassOwnershipAsync`. Studio can say which of them are turned on.
-310. [x] **Backpack on spawn.** Each spawn replaces the Backpack with a new one filled from StarterPack and the player's StarterGear. It was filled once, as the player joined, so a tool in hand was lost on respawn (found in item 313).
-311. [x] **GUI on spawn.** Each spawn empties the PlayerGui and copies StarterGui again, restarting its scripts, except LayerCollectors whose ResetOnSpawn is false. It was copied once, as the player joined (found in item 310).
-312. [x] **Collision group IDs.** PhysicsService `CreateCollisionGroup`, `SetPartCollisionGroup`, `GetCollisionGroupId` and the rest, and `BasePart.CollisionGroupId`, which decides what a part collides with (split from item 308, as are items 313 to 319).
-313. [x] **Older player data and appearance.** Player `SaveNumber`, `LoadNumber` and the like, `GetFriendsOnline`, `GetRoleInGroup`, `IsBestFriendsWith`, `LoadCharacterAppearance` and `CharacterAppearance`, and Players `GetCharacterAppearanceAsync`.
-314. [x] **Data store updates.** GlobalDataStore `OnUpdate` and DataStore `RemoveVersionAsync`.
-315. [x] **Older terrain cells.** Terrain `GetCell`, `SetCell`, `SetCells`, `GetWaterCell`, `SetWaterCell`, `AutowedgeCell`, `AutowedgeCells` and `IsSmooth`.
-316. [x] **Draggable GUI objects.** GuiObject `Draggable`, `DragBegin` and `DragStopped`.
-317. [x] **Older camera methods.** Camera `PanUnits`, `TiltUnits`, `GetLargestCutoffDistance`, `GetPanSpeed`, `GetTiltSpeed` and `SetCameraPanMode`.
-318. [x] **Older analytics events.** AnalyticsService `FireEvent`, `FireCustomEvent`, `FireInGameEconomyEvent`, `FireLogEvent` and `FirePlayerProgressionEvent`.
-319. [x] **Older service members and properties.** DataModel `ItemChanged`, `OnClose` and private server names, `TextColor`, `Shiny`, `ShadowColor`, Team `Score`, and the older members of BadgeService, InsertService, Teams, GuiService, UserInputService and others.
+310. [x] **Backpack on spawn.** (#68) Each spawn replaces the Backpack with a new one filled from StarterPack and the player's StarterGear. It was filled once, as the player joined, so a tool in hand was lost on respawn (found in item 313).
+311. [x] **GUI on spawn.** (#68) Each spawn empties the PlayerGui and copies StarterGui again, restarting its scripts, except LayerCollectors whose ResetOnSpawn is false. It was copied once, as the player joined (found in item 310).
+312. [x] **Collision group IDs.** (#68) PhysicsService `CreateCollisionGroup`, `SetPartCollisionGroup`, `GetCollisionGroupId` and the rest, and `BasePart.CollisionGroupId`, which decides what a part collides with (split from item 308, as are items 313 to 319).
+313. [x] **Older player data and appearance.** (#68) Player `SaveNumber`, `LoadNumber` and the like, `GetFriendsOnline`, `GetRoleInGroup`, `IsBestFriendsWith`, `LoadCharacterAppearance` and `CharacterAppearance`, and Players `GetCharacterAppearanceAsync`.
+314. [x] **Data store updates.** (#68) GlobalDataStore `OnUpdate` and DataStore `RemoveVersionAsync`.
+315. [x] **Older terrain cells.** (#68) Terrain `GetCell`, `SetCell`, `SetCells`, `GetWaterCell`, `SetWaterCell`, `AutowedgeCell`, `AutowedgeCells` and `IsSmooth`.
+316. [x] **Draggable GUI objects.** (#68) GuiObject `Draggable`, `DragBegin` and `DragStopped`.
+317. [x] **Older camera methods.** (#68) Camera `PanUnits`, `TiltUnits`, `GetLargestCutoffDistance`, `GetPanSpeed`, `GetTiltSpeed` and `SetCameraPanMode`.
+318. [x] **Older analytics events.** (#68) AnalyticsService `FireEvent`, `FireCustomEvent`, `FireInGameEconomyEvent`, `FireLogEvent` and `FirePlayerProgressionEvent`.
+319. [x] **Older service members and properties.** (#68) DataModel `ItemChanged`, `OnClose` and private server names, `TextColor`, `Shiny`, `ShadowColor`, Team `Score`, and the older members of BadgeService, InsertService, Teams, GuiService, UserInputService and others.
 320. [ ] **Touch scrolling.** A finger scrolls a ScrollingFrame and it coasts when lifted, with `GetScrollVelocity` and `ResetScrollVelocity`. Its slowdown needs measuring in Studio's device emulator.
 321. [ ] **Splitting solids.** GeometryService `SplitApartAsync`.
 
