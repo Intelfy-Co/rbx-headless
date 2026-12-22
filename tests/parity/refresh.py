@@ -15,9 +15,11 @@ functions on the datatype's global table, and properties and methods of its
 values. From globals/RobloxGlobals.md it keeps the globals that are not
 deprecated or excluded.
 
-Usage: python3 tests/parity/refresh.py [--docs DIR] [--rules-only]
+Usage: python3 tests/parity/refresh.py [--docs DIR] [--rules-only | --optional-only]
 It also writes src/members.json, the thread safety and simulation access of each
 member, which the simulator embeds; --rules-only writes only that file.
+src/optional.txt lists the method parameters a script can leave out that
+src/reflection.txt gives no default; --optional-only writes only that file.
 With --docs, pages are read from DIR/<Class>.md, DIR/datatypes/<Name>.md and
 DIR/RobloxGlobals.md instead of being downloaded.
 Then run tests/parity/check_studio.luau in Studio to confirm every member exists
@@ -25,6 +27,7 @@ there, and UPDATE_PARITY=1 cargo test --release --test parity to refresh docs/pa
 """
 
 import argparse
+import concurrent.futures
 import datetime
 import json
 import pathlib
@@ -159,11 +162,73 @@ def write_rules(classes, docs, pages):
     print(f"wrote {path} with {sum(len(v) for v in out.values())} member rules")
 
 
+# The parameters a script can leave out although ReflectionService lists no default for
+# them, from the "name?: type" and "name: type?" marks in the reference's signatures. "*" stands for all of
+# them, for a method the reference does not describe.
+def optional_parameters(text, name, parameters):
+    signatures = re.findall(r"`" + re.escape(name) + r"\((.*?)\)(?:: .*?)?`", text)
+    if not signatures:
+        return ["*"]
+    found = []
+    for index, (parameter, default) in enumerate(parameters, 1):
+        marks = [re.search(rf"\b{re.escape(parameter)}(\??): [^,]*?(\??)(?:,|$)", s) for s in signatures]
+        if not default and any(not m or m.group(1) or m.group(2) for m in marks):
+            found.append(str(index))
+    return found
+
+
+# Parameters neither source marks that Studio let a script leave out on 2026-12-22.
+MEASURED = {
+    "AudioEmitter.SetAngleAttenuation": ["1"],
+    "AudioListener.SetAngleAttenuation": ["1"],
+    "Instance.WaitForChild": ["2"],
+    "SocialService.PromptFeedbackSubmissionAsync": ["1"],
+}
+
+
+def write_optional(docs):
+    root = HERE.parent.parent / "src"
+    methods, current = {}, None
+    # Capabilities a game script does not have.
+    closed = {"11", "23", "25", "26", "27", "29", "-"}
+    for line in (root / "reflection.txt").read_text().splitlines():
+        fields = line.split("\t")
+        if fields[0] == "C":
+            current = fields[1]
+        elif fields[0] == "M" and not closed & set(fields[4].split(",")):
+            parameters = [(p.split(":")[0], "=" in p) for p in fields[8:]]
+            if any(not default for _, default in parameters):
+                methods.setdefault(current, []).append((fields[1], parameters))
+
+    def read(name):
+        try:
+            return name, page(name, docs)
+        except OSError:
+            return name, ""
+
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
+        pages = dict(pool.map(read, methods))
+    lines = []
+    for name in sorted(methods):
+        for method, parameters in sorted(methods[name]):
+            optional = optional_parameters(pages[name], f"{name}:{method}", parameters)
+            optional = MEASURED.get(f"{name}.{method}", optional)
+            if optional:
+                lines.append(f"{name}.{method}\t{','.join(optional)}\n")
+    path = root / "optional.txt"
+    path.write_text("".join(lines))
+    print(f"wrote {path} with {len(lines)} methods")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--docs", type=pathlib.Path)
     parser.add_argument("--rules-only", action="store_true", help="only rewrite src/members.json")
+    parser.add_argument("--optional-only", action="store_true", help="only rewrite src/optional.txt")
     args = parser.parse_args()
+    if args.optional_only:
+        write_optional(args.docs)
+        return
     classes = json.loads((HERE / "classes.json").read_text())["classes"]
     if args.rules_only:
         write_rules(classes, args.docs, {})
@@ -201,6 +266,7 @@ def main():
     path = HERE / "roblox-api.json"
     path.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
     write_rules(classes, args.docs, pages)
+    write_optional(args.docs)
     total = sum(len(v) for c in api.values() for v in c.values())
     typed = sum(len(v) for c in datatypes.values() for v in c.values())
     print(

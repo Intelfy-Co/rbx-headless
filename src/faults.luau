@@ -416,40 +416,243 @@ return function(host, env, phases)
 		end
 		return v
 	end
-	-- Methods whose missing or mistyped arguments would otherwise fail deep inside.
-	local TAKES = {
-		PivotTo = { "CFrame" },
-		SetPrimaryPartCFrame = { "CFrame" },
-		MoveTo = { "Vector3" },
-		TranslateBy = { "Vector3" },
-		TakeDamage = { "number" },
-		Raycast = { "Vector3", "Vector3" },
-		Spherecast = { "Vector3", "number", "Vector3" },
-		Blockcast = { "CFrame", "Vector3", "Vector3" },
-		GetPartBoundsInBox = { "CFrame", "Vector3" },
-		GetPartBoundsInRadius = { "Vector3", "number" },
-		ApplyImpulse = { "Vector3" },
-		ApplyAngularImpulse = { "Vector3" },
+	---- Method arguments, from the engine's own parameter lists
+	-- What Studio calls a value it cannot cast.
+	local CASTS = {
+		boolean = "bool",
+		number = "double",
+		["function"] = "Function",
+		CFrame = "CoordinateFrame",
+		RBXScriptSignal = "EventInstance",
+		Enum = "null",
 	}
-	local checkedMethods = {}
-	local function checkArguments(fn, takes)
-		local checked = checkedMethods[fn]
-		if not checked then
-			checked = function(o, ...)
-				for i, want in takes do
-					local v = select(i, ...)
-					local kind = rawtypeof(v)
-					if v == nil then
-						error(`Argument {i} missing or nil`, 0)
-					elseif kind ~= want and not (want == "number" and tonumber(v)) then
-						kind = if kind == "number" then "double" else kind
-						error(`Unable to cast {kind} to {if want == "number" then "double" else TYPES[want] or want}`, 0)
-					end
+	local function castName(v)
+		local kind = env.typeof(v)
+		if kind == "EnumItem" then
+			return (string.gsub(tostring(v.EnumType), "^Enum%.", ""))
+		elseif kind == "table" then
+			return if next(v) ~= nil and v[1] == nil then "Dictionary" else "Array"
+		end
+		return CASTS[kind] or kind
+	end
+	-- Datatype parameters by engine name, with the type a script passes.
+	local DATATYPES = { CoordinateFrame = "CFrame", Region3Int16 = "Region3int16", Vector3Int16 = "Vector3int16" }
+	for _, name in
+		{
+			"Vector3",
+			"Vector2",
+			"Color3",
+			"UDim2",
+			"Ray",
+			"Region3",
+			"NumberRange",
+			"RaycastParams",
+			"OverlapParams",
+			"TweenInfo",
+			"FloatCurveKey",
+			"RotationCurveKey",
+			"Path2DControlPoint",
+			"Font",
+		}
+	do
+		DATATYPES[name] = name
+	end
+	local function stringOf(v)
+		local kind = rawtypeof(v)
+		if kind == "number" then
+			return if v ~= v then "NAN" else string.format("%.17g", v)
+		elseif kind == "Instance" or kind == "EnumItem" then
+			return v.Name
+		elseif kind == "table" and next(v) == nil then
+			return "{}"
+		end
+		return tostring(v)
+	end
+	local function numberOf(v)
+		local kind = rawtype(v)
+		return if kind == "number" then v elseif kind == "boolean" then (if v then 1 else 0) elseif kind == "string" then tonumber(v) else nil
+	end
+	local function whole(v)
+		local n = numberOf(v)
+		if n and math.abs(n) < 2 ^ 53 then
+			return if n < 0 then math.ceil(n - 0.5) else math.floor(n + 0.5)
+		end
+		return n
+	end
+	-- A User or Player can stand for a user ID.
+	local function userOf(v)
+		return if rawtypeof(v) == "User" or (rawtypeof(v) == "Instance" and is(v, "Player")) then v else whole(v)
+	end
+	local function isTable(v)
+		return if rawtype(v) == "table" and env.typeof(v) == "table" then v else nil
+	end
+	-- For each engine type, how a value converts (nil when it does not) and the name
+	-- the refusal gives the type, the engine's own unless listed.
+	local READERS = {
+		string = stringOf,
+		bool = function(v)
+			return if rawtype(v) == "boolean" then v elseif rawtype(v) == "number" then v ~= 0 else nil
+		end,
+		int = whole,
+		int64 = userOf,
+		float = numberOf,
+		double = numberOf,
+		User = userOf,
+		ContentId = function(v)
+			return if rawtype(v) == "string" or rawtypeof(v) == "Content" then v else nil
+		end,
+		WeakFunctionRef = function(v)
+			return if rawtype(v) == "function" then v else nil
+		end,
+		ValueTable = isTable,
+		ValueArray = isTable,
+		Instances = isTable,
+		Buffer = function(v)
+			return if rawtype(v) == "buffer" then v else nil
+		end,
+	}
+	local NAMES = { Buffer = "buffer", WeakFunctionRef = "Function", ValueTable = "Dictionary", ValueArray = "Array", Instances = "Objects" }
+	local PLAIN = {
+		string = "string",
+		bool = "boolean",
+		float = "number",
+		double = "number",
+		Instance = "Instance",
+		WeakFunctionRef = "function",
+	}
+	local function enumItem(enum, v)
+		local kind = rawtypeof(v)
+		if kind == "EnumItem" then
+			return if v.EnumType == Enum[enum] then v else nil
+		elseif kind == "number" then
+			return Enum[enum]:FromValue(math.floor(v))
+		elseif kind == "string" then
+			return Enum[enum]:FromName(v)
+		end
+		return nil
+	end
+	-- EncodingService calls a value of another type missing, and ReflectionService counts
+	-- itself as the first argument.
+	local function convertArgument(spec, i, passed, v)
+		local engine = spec.engine
+		local object = engine == "Instance" or engine == "Object"
+		if v == nil then
+			-- An instance can be nil, but not left out.
+			if spec.optional or (object and passed) then
+				return nil
+			end
+			error(`Argument {i + (spec.offset or 0)} missing or nil`, 0)
+		elseif object then
+			if rawtypeof(v) ~= "Instance" then
+				error("Unable to cast value to Object", 0)
+			end
+			return v
+		end
+		local value
+		if engine == "Enum" then
+			value = enumItem(spec.enum, v)
+		elseif READERS[engine] then
+			value = READERS[engine](v)
+		elseif rawtypeof(v) == DATATYPES[engine] then
+			value = v
+		elseif engine == "TweenInfo" and rawtype(v) == "string" then
+			-- Studio reads any string as the default TweenInfo.
+			value = TweenInfo.new()
+		end
+		if value ~= nil then
+			return value
+		elseif spec.silent then
+			error(`Argument {i} missing or nil`, 0)
+		end
+		error(`Unable to cast {castName(v)} to {if engine == "Enum" then spec.enum else NAMES[engine] or engine}`, 0)
+	end
+	-- Variants, tuples and types only Roblox makes pass as they are.
+	local function known(spec)
+		return spec.engine == "Enum"
+			or spec.engine == "Instance"
+			or spec.engine == "Object"
+			or READERS[spec.engine] ~= nil
+			or DATATYPES[spec.engine] ~= nil
+	end
+	local function checkArguments(k, fn, specs)
+		local count, checks = #specs, {}
+		-- The type each of the first arguments passes with as it is, true for any.
+		local plain = {}
+		for i, spec in specs do
+			checks[i] = known(spec) and spec
+			plain[i] = if checks[i] then PLAIN[spec.engine] or DATATYPES[spec.engine] or false else true
+		end
+		local function checked(o, ...)
+			if rawtypeof(o) ~= "Instance" then
+				error(`Expected ':' not '.' calling member function {k}`, 0)
+			end
+			local passed = select("#", ...)
+			local args = { ... }
+			for i = 1, count do
+				local spec = checks[i]
+				if spec then
+					args[i] = convertArgument(spec, i, i <= passed, args[i])
 				end
+			end
+			return fn(o, table.unpack(args, 1, passed))
+		end
+		host.forwarders[checked] = true
+		if count > 3 or plain[1] == false then
+			return checked
+		end
+		-- Most calls pass the right types, and need no conversion. The simulator's own
+		-- calls come through here too, so this stays cheap.
+		local one, two, three = plain[1], plain[2], plain[3]
+		if one == "string" and count == 1 then
+			return function(o, ...)
+				if type((...)) == "string" then
+					return fn(o, ...)
+				end
+				return checked(o, ...)
+			end
+		elseif one == "string" and two == "boolean" and count == 2 and specs[2].optional then
+			return function(o, ...)
+				local a, b = ...
+				if type(a) == "string" and (b == nil or b == true or b == false) then
+					return fn(o, ...)
+				end
+				return checked(o, ...)
+			end
+		end
+		local freeOne = specs[1].optional
+		local freeTwo, freeThree = count > 1 and specs[2].optional, count > 2 and specs[3].optional
+		return function(o, ...)
+			local a, b, c = ...
+			if
+				(one == true or typeof(a) == one or (a == nil and freeOne and typeof(o) == "Instance"))
+				and (count < 2 or two == true or (b == nil and freeTwo) or typeof(b) == two)
+				and (count < 3 or three == true or (c == nil and freeThree) or typeof(c) == three)
+			then
 				return fn(o, ...)
 			end
-			checkedMethods[fn] = checked
-			host.forwarders[checked] = true
+			return checked(o, ...)
+		end
+	end
+	-- The form of each method that checks its arguments, by name and function, or the
+	-- function itself when it takes none. A refusal in a parallel phase is a new
+	-- function each time, so the list for a name stops growing.
+	local checkedMethods, sizes = {}, {}
+	local function checkedMethod(o, k, fn)
+		local class = raw(o, "ClassName")
+		local specs = host.parameters(class, k)
+		for _, spec in specs or {} do
+			spec.silent = class == "EncodingService" and spec.engine == "Buffer"
+			spec.offset = if class == "ReflectionService" then 1 else 0
+		end
+		local checked = if specs and #specs > 0 then checkArguments(k, fn, specs) else fn
+		local size = sizes[k] or 0
+		if size < 256 then
+			sizes[k] = size + 1
+			checkedMethods[k] = checkedMethods[k] or {}
+			checkedMethods[k][fn] = checked
+			if checked ~= fn then
+				host.forwarders[checked] = true
+			end
 		end
 		return checked
 	end
@@ -462,8 +665,9 @@ return function(host, env, phases)
 			end
 			local ok, v = rawpcall(index, o, k)
 			if ok then
-				if TAKES[k] and rawtype(v) == "function" then
-					return checkArguments(v, TAKES[k])
+				if type(v) == "function" then
+					local list = checkedMethods[k]
+					return list and list[v] or checkedMethod(o, k, v)
 				elseif v == nil and k == "workspace" then
 					return index(o, "Workspace")
 				end

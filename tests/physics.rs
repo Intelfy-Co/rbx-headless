@@ -2371,7 +2371,7 @@ fn query_params_are_typed_values_with_margins_gradients_and_filters() {
         ok,err=pcall(function() return q.MaxParts end)
         assert(not ok and err:find("MaxParts is not a valid member of RaycastParams"),err)
         ok,err=pcall(function() return workspace:Raycast(Vector3.zero,Vector3.one,{}) end)
-        assert(not ok and err:find("RaycastParams expected, got table"),err)
+        assert(not ok and err:find("Unable to cast Array to RaycastParams"),err)
         q.FilterType="Include"
         assert(q.FilterType==Enum.RaycastFilterType.Include)
         -- Overlap queries: tolerance is clamped and brute force ignores CanQuery.
@@ -2389,7 +2389,7 @@ fn query_params_are_typed_values_with_margins_gradients_and_filters() {
         o:AddToFilter(p)
         assert(#workspace:GetPartBoundsInBox(p.CFrame,p.Size,o)==0)
         ok,err=pcall(function() return workspace:GetPartBoundsInBox(p.CFrame,p.Size,q) end)
-        assert(not ok and err:find("OverlapParams expected, got RaycastParams"),err)
+        assert(not ok and err:find("Unable to cast RaycastParams to OverlapParams"),err)
     "#,
     );
 }
@@ -3968,7 +3968,7 @@ fn solid_modeling_returns_operations_with_the_combined_bounds() {
  assert(a:UnionAsync({loose}).Size.Y>20)
  local ok,err=pcall(loose.UnionAsync,loose,{Instance.new("Part")})
  assert(not ok and err:find("at least one object to be linked to a DataModel",1,true),err)
- assert(not pcall(a.UnionAsync,a,{b},"Box"))
+ assert(not pcall(a.UnionAsync,a,{b},"Nope"))
  -- The result collides and is queried as its box.
  b:Destroy()
  u.Parent=workspace

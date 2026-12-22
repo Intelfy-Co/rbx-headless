@@ -11,6 +11,8 @@ struct Member {
     ty: &'static str,
     readable: bool,
     writable: bool,
+    // A method's parameters, each name:type with =default when it has one.
+    params: Vec<&'static str>,
 }
 struct Class {
     superclass: &'static str,
@@ -57,6 +59,11 @@ fn classes() -> &'static HashMap<&'static str, Class> {
                         ty: if property { at(3) } else { "" },
                         readable: !property || at(4) != "-",
                         writable: property && at(6) != "-",
+                        params: if at(0) == "M" {
+                            f.get(8..).unwrap_or_default().to_vec()
+                        } else {
+                            Vec::new()
+                        },
                     },
                 );
             }
@@ -65,16 +72,36 @@ fn classes() -> &'static HashMap<&'static str, Class> {
     })
 }
 
+// The parameters of each Class.Method that a script can leave out although Studio lists
+// no default for them, by position, or "*" for all, from tests/parity/refresh.py.
+fn optional() -> &'static HashMap<&'static str, &'static str> {
+    static OPTIONAL: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    OPTIONAL.get_or_init(|| {
+        include_str!("optional.txt")
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .collect()
+    })
+}
+
 fn find(
     class: &str,
     wanted: impl Fn(&str, &Member) -> bool,
 ) -> Option<(&'static str, &'static Member)> {
-    let mut class = classes().get(class);
-    while let Some(c) = class {
+    owner(class, wanted).map(|(_, name, member)| (name, member))
+}
+
+// The class that defines a member, with the member's name and data.
+fn owner(
+    class: &str,
+    wanted: impl Fn(&str, &Member) -> bool,
+) -> Option<(&'static str, &'static str, &'static Member)> {
+    let mut class = classes().get_key_value(class);
+    while let Some((owner, c)) = class {
         if let Some((name, member)) = c.members.iter().find(|(name, m)| wanted(name, m)) {
-            return Some((name, member));
+            return Some((owner, name, member));
         }
-        class = classes().get(c.superclass);
+        class = classes().get_key_value(c.superclass);
     }
     None
 }
@@ -225,6 +252,36 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 Some((_, m)) => (Some(m.kind), Some(m.ty), m.readable, m.writable),
                 None => (None, None, false, false),
             })
+        })?,
+    )?;
+    // A method's parameters: for each its engine type, its enum and whether a script can
+    // leave it out. Nothing for a member that is no method.
+    host.set(
+        "parameters",
+        lua.create_function(|lua, (class, key): (String, String)| {
+            let Some((owner, _, method)) = owner(&class, |name, m| name == key && m.kind == "M")
+            else {
+                return Ok(None);
+            };
+            let free = optional().get(format!("{owner}.{key}").as_str());
+            let list = lua.create_table()?;
+            for (i, param) in method.params.iter().enumerate() {
+                let ty = param.split_once(':').map_or("", |(_, ty)| ty);
+                let (ty, default) = ty.split_once('=').map_or((ty, None), |(t, d)| (t, Some(d)));
+                let part: Vec<&str> = ty.split('/').collect();
+                let at = |i: usize| part.get(i).copied().unwrap_or("");
+                let entry = lua.create_table()?;
+                entry.set("engine", at(0))?;
+                entry.set("enum", at(2))?;
+                let position = (i + 1).to_string();
+                let free = free.is_some_and(|f| f.split(',').any(|n| n == "*" || n == position));
+                entry.set(
+                    "optional",
+                    free || default.is_some() || at(1).ends_with('?'),
+                )?;
+                list.push(entry)?;
+            }
+            Ok(Some(list))
         })?,
     )?;
     // The current spelling of a deprecated lower-case member, such as Size for size.
