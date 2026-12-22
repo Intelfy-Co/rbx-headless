@@ -21775,3 +21775,48 @@ fn attributes_hold_instances_as_handles() {
         0,
     );
 }
+
+#[test]
+fn editable_meshes_look_up_any_attribute_id() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and err == want, tostring(err))
+        end
+        local mesh = game:GetService("AssetService"):CreateEditableMesh()
+        local v = {}
+        for i, at in { Vector3.zero, Vector3.xAxis, Vector3.yAxis, Vector3.one } do
+            v[i] = mesh:AddVertex(at)
+        end
+        local a, b = mesh:AddTriangle(v[1], v[2], v[3]), mesh:AddTriangle(v[2], v[4], v[3])
+        local normal, unused = mesh:AddNormal(Vector3.zAxis), mesh:AddNormal(Vector3.xAxis)
+        mesh:SetFaceNormals(a, { normal, normal, normal })
+        local uv = mesh:AddUV(Vector2.zero)
+        mesh:SetFaceUVs(b, { uv, uv, uv })
+        local function holds(list, ...)
+            table.sort(list)
+            assert(table.concat(list, ",") == table.concat({ ... }, ","), table.concat(list, ","))
+        end
+        holds(mesh:GetFacesWithAttribute(v[1]), a)
+        holds(mesh:GetFacesWithAttribute(v[2]), a, b)
+        holds(mesh:GetFacesWithAttribute(normal), a)
+        holds(mesh:GetFacesWithAttribute(uv), b)
+        holds(mesh:GetFacesWithAttribute(unused))
+        holds(mesh:GetVerticesWithAttribute(v[2]), v[2])
+        holds(mesh:GetVerticesWithAttribute(normal), v[1], v[2], v[3])
+        holds(mesh:GetVerticesWithAttribute(uv), v[2], v[3], v[4])
+        holds(mesh:GetVerticesWithAttribute(a), v[1], v[2], v[3])
+        fails("Invalid attribute type index used", mesh.GetFacesWithAttribute, mesh, a)
+        for _, id in { 0, 12345 } do
+            fails("Invalid attribute type index used", mesh.GetFacesWithAttribute, mesh, id)
+            fails("Invalid attribute type index used", mesh.GetVerticesWithAttribute, mesh, id)
+        end
+    "#,
+        ],
+        0,
+    );
+}

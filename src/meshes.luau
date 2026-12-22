@@ -417,6 +417,35 @@ return function(host, env)
 			return verts
 		end)
 	end
+	-- The older forms, which take any kind of ID: a vertex, normal, UV or color, or for
+	-- the vertices also a face.
+	local function lookUp(mesh, id)
+		local s, kind = state(mesh, 4), kindOf(id)
+		local item = kind >= VERTEX and kind <= COLOR and s[kind][id]
+		if not item then
+			error("Invalid attribute type index used", 0)
+		end
+		return s, kind, item
+	end
+	method("EditableMesh", "GetFacesWithAttribute", function(mesh, id)
+		local s, kind = lookUp(mesh, id)
+		if kind == FACE then
+			error("Invalid attribute type index used", 0)
+		elseif kind == VERTEX then
+			return mesh:GetVertexFaces(id)
+		end
+		return (users(s, kind, id))
+	end)
+	method("EditableMesh", "GetVerticesWithAttribute", function(mesh, id)
+		local s, kind, item = lookUp(mesh, id)
+		if kind == VERTEX then
+			return { id }
+		elseif kind == FACE then
+			return table.clone(item.v)
+		end
+		local _, verts = users(s, kind, id)
+		return verts
+	end)
 	-- Faces that share an edge, and vertices joined by one.
 	local function edges(f)
 		local out = {}
