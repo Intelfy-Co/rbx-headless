@@ -1682,6 +1682,11 @@
    "probe": "game:GetService(\"CommerceService\")"
   },
   {
+   "class": "GeometryService",
+   "area": "World and physics",
+   "probe": "game:GetService(\"GeometryService\")"
+  },
+  {
    "class": "GenerationService",
    "area": "Platform services",
    "probe": "game:GetService(\"GenerationService\")"

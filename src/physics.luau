@@ -435,8 +435,51 @@ return function(host, env, world, heartbeat, signal)
 		end
 		dirty[p] = nil
 	end
-	local function shape(p)
-		return if p.ClassName == "Part" then p.Shape.Name else p.ClassName
+	local shape
+	do
+		-- The solid an operation left in a union, by its number in src/solid.rs.
+		local OPERATIONS = { UnionOperation = true, IntersectOperation = true, NegateOperation = true, PartOperation = true }
+		local function solidOf(p)
+			if not OPERATIONS[p.ClassName] then
+				return nil
+			end
+			local ok, data = pcall(get, p, "PhysicsData")
+			local id = ok and type(data) == "string" and string.match(data, "^solid:(%d+)$")
+			return if id then tonumber(id) else nil
+		end
+		host.solidOf = solidOf
+		-- Whether a union without one came with geometry, from the place file.
+		function host.savedSolid(p)
+			for _, key in { "AssetId", "MeshData", "MeshData2", "ChildData", "ChildData2", "PhysicsData" } do
+				local ok, data = pcall(get, p, key)
+				if ok and type(data) == "string" and data ~= "" then
+					return true
+				end
+			end
+			return false
+		end
+		-- A part's box, which a union can hold off its CFrame.
+		function host.boxOf(p)
+			local id = solidOf(p)
+			if not id then
+				return p.CFrame, p.Size
+			end
+			local own, _, center = host.solidInfo(id)
+			return p.CFrame * CFrame.new(center * p.Size / own), p.Size
+		end
+		-- Default fidelity uses the exact pieces too; Roblox's is a rougher decomposition.
+		local FIDELITY = { Box = "B", Hull = "H" }
+		shape = function(p)
+			if p.ClassName == "Part" then
+				return p.Shape.Name
+			end
+			local id = solidOf(p)
+			if id then
+				local ok, fidelity = pcall(get, p, "CollisionFidelity")
+				return `solid:{id}:{ok and fidelity and FIDELITY[fidelity.Name] or "P"}`
+			end
+			return p.ClassName
+		end
 	end
 	local function update(p)
 		if p.ClassName ~= "Terrain" and p.Parent and p:IsDescendantOf(world) and (p.CanQuery or p.CanCollide) then
@@ -1769,7 +1812,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	local function readExtra(obj, k) end
 	local function writeExtra(obj, k, v) end
-	local tracked = { CFrame = true, Size = true, Shape = true, CanCollide = true, CanQuery = true }
+	local tracked = { CFrame = true, Size = true, Shape = true, CanCollide = true, CanQuery = true, CollisionFidelity = true, PhysicsData = true }
 	-- Instance methods that change the tree cannot run in a parallel phase.
 	local unsafeInParallel = { Destroy = true, ClearAllChildren = true, SetAttribute = true, AddTag = true, RemoveTag = true, Clone = true }
 	local function inParallel()
@@ -1819,6 +1862,7 @@ return function(host, env, world, heartbeat, signal)
 				"joints",
 				"logs",
 				"meshes",
+				"modelscale",
 				"physics",
 				"platform",
 				"scheduler",
@@ -2627,7 +2671,7 @@ return function(host, env, world, heartbeat, signal)
 		local lo, hi
 		for _, p in model:GetDescendants() do
 			if isPart(p) then
-				local cf, size = p.CFrame, p.Size
+				local cf, size = host.boxOf(p)
 				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z) / 2
 				lo = if lo then lo:Min(cf.Position - r) else cf.Position - r
 				hi = if hi then hi:Max(cf.Position + r) else cf.Position + r
@@ -6034,6 +6078,8 @@ return function(host, env, world, heartbeat, signal)
 			CFrame = true,
 			Size = true,
 			Shape = true,
+			CollisionFidelity = true,
+			PhysicsData = true,
 			CanCollide = true,
 			CollisionGroup = true,
 			Material = true,
@@ -8218,9 +8264,14 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- A wedge is a triangular prism and a corner wedge a pyramid with its apex at the
 		-- top right back corner. Other shapes balance at their center; MeshParts and
-		-- unions are treated as boxes.
+		-- unions saved in the place are treated as boxes.
 		local function centerOfMass(p)
 			local s, shapeType = p.Size, shapeOf(p)
+			local id = host.solidOf(p)
+			if id then
+				local own, _, _, center = host.solidInfo(id)
+				return center * s / own
+			end
 			if shapeType == Enum.PartType.Wedge then
 				return Vector3.new(0, -s.Y / 6, s.Z / 6)
 			elseif shapeType == Enum.PartType.CornerWedge then
@@ -8257,7 +8308,7 @@ return function(host, env, world, heartbeat, signal)
 			},
 			ExtentsCFrame = {
 				function(p)
-					return p.CFrame
+					return (host.boxOf(p))
 				end,
 			},
 			-- A cylinder's round faces span its smaller cross dimension and a ball its
@@ -8275,6 +8326,30 @@ return function(host, env, world, heartbeat, signal)
 				end,
 			},
 			CenterOfMass = { centerOfMass },
+			-- A part's density times its volume: exact for unions, whose balls and
+			-- cylinders are faceted, as in Studio.
+			Mass = {
+				function(p)
+					local s, shapeType = p.Size, shapeOf(p)
+					local volume = s.X * s.Y * s.Z
+					local id = host.solidOf(p)
+					if id then
+						local own, made = host.solidInfo(id)
+						volume *= made / (own.X * own.Y * own.Z)
+					elseif shapeType == Enum.PartType.Ball then
+						volume = math.pi / 6 * math.min(s.X, s.Y, s.Z) ^ 3
+					elseif shapeType == Enum.PartType.Cylinder then
+						volume = math.pi / 4 * math.min(s.Y, s.Z) ^ 2 * s.X
+					elseif shapeType == Enum.PartType.Wedge then
+						volume /= 2
+					elseif shapeType == Enum.PartType.CornerWedge then
+						volume /= 3
+					elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
+						host.limit("estimatedMass")
+					end
+					return volume * p.CurrentPhysicalProperties.Density
+				end,
+			},
 			CurrentPhysicalProperties = {
 				function(p)
 					return p.CustomPhysicalProperties or PhysicalProperties.new(p.Material)

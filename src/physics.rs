@@ -22,6 +22,7 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
             .eval::<Function>()?,
     )?;
     bind(lua, host)?;
+    crate::solid::bind(lua, host)?;
     crate::dynamics::bind(lua, host)
 }
 
@@ -76,6 +77,15 @@ impl Body {
             return Err(Error::runtime("nonfinite collision geometry"));
         }
         let h = half.max(V::splat(0.0001));
+        if let Some(shape) = crate::solid::shape(kind, h * 2., border.max(0.)) {
+            let bounds = shape.compute_aabb(&pose);
+            return Ok(Self {
+                pose,
+                shape,
+                bounds,
+                solid,
+            });
+        }
         let round = border > 0.;
         let box_shape = || match round {
             true => SharedShape::round_cuboid(h.x, h.y, h.z, border),

@@ -1636,6 +1636,16 @@
   "SegmentMeshAsync": "mU",
   "StartModelGenerationAsync": "mU"
  },
+ "GeometryService": {
+  "CalculateConstraintsToPreserve": "mU",
+  "FragmentAsync": "mU",
+  "GenerateFragmentSites": "mU",
+  "IntersectAsync": "mU",
+  "SplitApartAsync": "mU",
+  "SubtractAsync": "mU",
+  "SweepPartAsync": "mU",
+  "UnionAsync": "mU"
+ },
  "GlobalDataStore": {
   "BatchGetAsync": "mU",
   "GetAsync": "mU",
