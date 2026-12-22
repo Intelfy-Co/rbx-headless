@@ -153,7 +153,8 @@ impl Count {
 }
 
 fn percent(c: Count) -> usize {
-    (c.have * 100 + c.total / 2) / c.total.max(1)
+    // Rounded down, so 100% means nothing is missing.
+    c.have * 100 / c.total.max(1)
 }
 
 // Counts each kind of a datatype's members and lists the missing ones.
