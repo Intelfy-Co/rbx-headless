@@ -26,6 +26,18 @@
   "BindToMessageParallel": "mS",
   "SendMessage": "mS"
  },
+ "AdGui": {
+  "AdShape": "pR",
+  "EnableVideoAds": "pR",
+  "FallbackImage": "pR",
+  "FallbackImageContent": "pR",
+  "OnAdEvent": "cU",
+  "Status": "pR"
+ },
+ "AdPortal": {
+  "PortalInvalidReason": "pR",
+  "Status": "pR"
+ },
  "AdService": {
   "CreateAdRewardFromDevProductId": "mU",
   "GetAdAvailabilityNowAsync": "mU",
@@ -102,6 +114,26 @@
   "AnimationContent": "pR",
   "AnimationId": "pR"
  },
+ "AnimationClip": {
+  "Length": "pR",
+  "Loop": "pR",
+  "Priority": "pR"
+ },
+ "AnimationClipProvider": {
+  "AddAnimatedImageClipAsync": "mU",
+  "GetAnimatedImageClipFramesAsync": "mU",
+  "GetAnimatedImageClipsAsync": "mU",
+  "GetAnimatedImageClipsChangedSignal": "mU",
+  "GetAnimatedImageFrameIndexAtTimeAsync": "mU",
+  "GetAnimationClip": "mU",
+  "GetAnimationClipAsync": "mU",
+  "GetAnimationClipById": "mU",
+  "GetAnimations": "mU",
+  "GetAnimationsAsync": "mU",
+  "GetClipEvaluatorAsync": "mU",
+  "RegisterActiveAnimationClip": "mU",
+  "RegisterAnimationClip": "mU"
+ },
  "AnimationConstraint": {
   "AngularDamping": "pR+",
   "AngularStrength": "pR+",
@@ -116,6 +148,31 @@
   "AnimationPlayed": "eU",
   "GetPlayingAnimationTracks": "mU",
   "LoadAnimation": "mU"
+ },
+ "AnimationNodeDefinition": {
+  "AddInputPin": "mU",
+  "GetOrderedInputPinNames": "mU",
+  "InputPinsChanged": "eU",
+  "NodeId": "pR",
+  "NodeType": "pR",
+  "RemoveInputPin": "mU",
+  "SetOrderedInputPinNames": "mU"
+ },
+ "AnimationPlayer": {
+  "AnimationContent": "pR",
+  "AutoPlay": "pR",
+  "Enabled": "pR",
+  "Ended": "eU",
+  "GetParameter": "mU",
+  "IsPlaying": "pR",
+  "Loop": "pR",
+  "Pause": "mU",
+  "Play": "mU",
+  "SetParameter": "mU",
+  "Speed": "pR",
+  "Stop": "mU",
+  "Stopped": "eU",
+  "TimePosition": "pR"
  },
  "AnimationTrack": {
   "AdjustSpeed": "mU+",
@@ -140,6 +197,10 @@
   "TimePosition": "pR+",
   "WeightCurrent": "pR+",
   "WeightTarget": "pR+"
+ },
+ "AnimationValueNodeDefinition": {
+  "NodeId": "pR",
+  "NodeType": "pR"
  },
  "Animator": {
   "AnimationPlayed": "eU",
@@ -198,6 +259,10 @@
   "Offset": "pR",
   "StartDistance": "pR"
  },
+ "AtmosphereSensor": {
+  "AirDensity": "pR+",
+  "RelativeWindVelocity": "pR+"
+ },
  "Attachment": {
   "Axis": "pR+",
   "CFrame": "pR+",
@@ -227,6 +292,20 @@
   "RmsLevel": "pR",
   "SpectrumEnabled": "pR",
   "WindowSize": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioChannelMixer": {
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Layout": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioChannelSplitter": {
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Layout": "pR",
   "WiringChanged": "eU"
  },
  "AudioChorus": {
@@ -483,6 +562,30 @@
   "VoiceDetected": "pR",
   "WiringChanged": "eU"
  },
+ "AudioStreamReader": {
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Layout": "pR",
+  "Peek": "mS",
+  "Read": "mS",
+  "SampleFormat": "pR",
+  "SampleRate": "pR",
+  "WindowSize": "pR",
+  "WiringChanged": "eU"
+ },
+ "AudioStreamWriter": {
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "Layout": "pR",
+  "SampleFormat": "pR",
+  "SampleRate": "pR",
+  "Space": "mS",
+  "WindowSize": "pR",
+  "WiringChanged": "eU",
+  "Write": "mS"
+ },
  "AudioTextToSpeech": {
   "AutoLocalize": "pR",
   "Ended": "eU",
@@ -520,6 +623,76 @@
   "Skew": "pR",
   "Square": "pR",
   "WiringChanged": "eU"
+ },
+ "AvatarAccessoryRules": {
+  "AccessoryMode": "pR",
+  "BackAccessoryOverride": "pR",
+  "EnableEmissives": "pR",
+  "EnableSound": "pR",
+  "EnableSpawnEffects": "pR",
+  "EnableVFX": "pR",
+  "FaceAccessoryOverride": "pR",
+  "FrontAccessoryOverride": "pR",
+  "HairAccessoryOverride": "pR",
+  "HeadAccessoryOverride": "pR",
+  "LimitBounds": "pR",
+  "LimitMethod": "pR",
+  "NeckAccessoryOverride": "pR",
+  "ShoulderAccessoryOverride": "pR",
+  "WaistAccessoryOverride": "pR"
+ },
+ "AvatarAnimationRules": {
+  "AnimationPacksMode": "pR",
+  "ClimbAnimationOverride": "pR",
+  "FallAnimationOverride": "pR",
+  "IdleAltAnimationOverride": "pR",
+  "IdleAnimationOverride": "pR",
+  "JumpAnimationOverride": "pR",
+  "MoodAnimationOverride": "pR",
+  "RunAnimationOverride": "pR",
+  "SwimAnimationOverride": "pR",
+  "SwimIdleAnimationOverride": "pR",
+  "WalkAnimationOverride": "pR"
+ },
+ "AvatarBodyRules": {
+  "AvatarType": "pR",
+  "BuildMode": "pR",
+  "CustomBuildBodyType": "pR",
+  "CustomBuildHead": "pR",
+  "CustomBuildHeight": "pR",
+  "CustomBuildProportions": "pR",
+  "CustomBuildWidth": "pR",
+  "CustomWorldHeight": "pR",
+  "HeadOverride": "pR",
+  "LeftArmOverride": "pR",
+  "LeftLegOverride": "pR",
+  "RightArmOverride": "pR",
+  "RightLegOverride": "pR",
+  "ScaleMode": "pR",
+  "TorsoOverride": "pR"
+ },
+ "AvatarClothingRules": {
+  "ClassicPantsOverride": "pR",
+  "ClassicShirtOverride": "pR",
+  "ClassicTShirtOverride": "pR",
+  "ClothingMode": "pR",
+  "DressSkirtAccessoryOverride": "pR",
+  "JacketAccessoryOverride": "pR",
+  "LeftShoeAccessoryOverride": "pR",
+  "LimitBounds": "pR",
+  "PantsAccessoryOverride": "pR",
+  "RightShoeAccessoryOverride": "pR",
+  "ShirtAccessoryOverride": "pR",
+  "ShortsAccessoryOverride": "pR",
+  "SweaterAccessoryOverride": "pR",
+  "TShirtAccessoryOverride": "pR"
+ },
+ "AvatarCollisionRules": {
+  "BodyPartsCollidableOnDeath": "pR",
+  "CollisionMode": "pR",
+  "HitboxSize": "pR",
+  "SingleColliderSize": "pR",
+  "TouchAndQueryDetectionMode": "pR"
  },
  "AvatarCreationService": {
   "AutoSetupAvatarAsync": "mU",
@@ -728,6 +901,16 @@
   "LinkedSource": "pR",
   "RunContext": "pR"
  },
+ "BaseWrap": {
+  "CageMeshContent": "pR",
+  "CageMeshId": "pR",
+  "CageOrigin": "pR",
+  "CageOriginWorld": "pR",
+  "HSRAssetId": "pR",
+  "HSRContent": "pR",
+  "ImportOrigin": "pR",
+  "ImportOriginWorld": "pR"
+ },
  "Beam": {
   "Attachment0": "pR",
   "Attachment1": "pR",
@@ -772,6 +955,9 @@
   "StudsOffset": "pR",
   "StudsOffsetWorldSpace": "pR"
  },
+ "BinaryStringValue": {
+  "Changed": "eU"
+ },
  "BindableEvent": {
   "Event": "eU",
   "Fire": "mS"
@@ -788,6 +974,13 @@
  "BlurEffect": {
   "Size": "pR"
  },
+ "BodyAngularVelocity": {
+  "AngularVelocity": "pR",
+  "MaxTorque": "pR",
+  "P": "pR",
+  "angularvelocity": "pR",
+  "maxTorque": "pR"
+ },
  "BodyColors": {
   "HeadColor": "pR",
   "HeadColor3": "pR",
@@ -802,12 +995,50 @@
   "TorsoColor": "pR",
   "TorsoColor3": "pR"
  },
+ "BodyForce": {
+  "Force": "pR",
+  "force": "pR"
+ },
+ "BodyGyro": {
+  "CFrame": "pR",
+  "D": "pR",
+  "MaxTorque": "pR",
+  "P": "pR",
+  "cframe": "pR",
+  "maxTorque": "pR"
+ },
  "BodyPartDescription": {
   "AssetId": "pR",
   "BodyPart": "pR",
   "Color": "pR",
   "HeadShape": "pR",
   "Instance": "pR"
+ },
+ "BodyPosition": {
+  "D": "pR",
+  "GetLastForce": "mU",
+  "MaxForce": "pR",
+  "P": "pR",
+  "Position": "pR",
+  "ReachedTarget": "eU",
+  "lastForce": "mU",
+  "maxForce": "pR",
+  "position": "pR"
+ },
+ "BodyThrust": {
+  "Force": "pR",
+  "Location": "pR",
+  "force": "pR",
+  "location": "pR"
+ },
+ "BodyVelocity": {
+  "GetLastForce": "mU",
+  "MaxForce": "pR",
+  "P": "pR",
+  "Velocity": "pR",
+  "lastForce": "mU",
+  "maxForce": "pR",
+  "velocity": "pR"
  },
  "Bone": {
   "Transform": "pR+",
@@ -996,6 +1227,14 @@
   "VerticalAlignment": "pU",
   "WidthScale": "pR"
  },
+ "ChatWindowMessageProperties": {
+  "FontFace": "pR",
+  "PrefixTextProperties": "pR",
+  "TextColor3": "pR",
+  "TextSize": "pR",
+  "TextStrokeColor3": "pR",
+  "TextStrokeTransparency": "pR"
+ },
  "ChorusSoundEffect": {
   "Depth": "pR",
   "Mix": "pR",
@@ -1054,12 +1293,20 @@
   "Saturation": "pR",
   "TintColor": "pR"
  },
+ "ColorGradingEffect": {
+  "TonemapperPreset": "pR"
+ },
  "CommerceService": {
   "GetCommerceProductInfoAsync": "mU",
   "PromptCommerceProductPurchase": "mU",
   "PromptCommerceProductPurchaseFinished": "eU",
   "PromptRealWorldCommerceBrowser": "mU",
   "UserEligibleForRealWorldCommerceAsync": "mU"
+ },
+ "CompositeValueCurve": {
+  "CurveType": "pR",
+  "GetComponentCurves": "mU",
+  "GetValueAtTime": "mU"
  },
  "CompressorSoundEffect": {
   "Attack": "pR",
@@ -1162,6 +1409,19 @@
   "SensorMode": "pR+"
  },
  "ControllerSensor": {},
+ "CustomEvent": {
+  "GetAttachedReceivers": "mU",
+  "ReceiverConnected": "eU",
+  "ReceiverDisconnected": "eU",
+  "SetValue": "mU"
+ },
+ "CustomEventReceiver": {
+  "EventConnected": "eU",
+  "EventDisconnected": "eU",
+  "GetCurrentValue": "mU",
+  "Source": "pR",
+  "SourceValueChanged": "eU"
+ },
  "CylinderHandleAdornment": {
   "Angle": "pR",
   "DoubleSided": "pR",
@@ -1346,8 +1606,63 @@
   "ResponseDialog": "pR",
   "UserDialog": "pR"
  },
+ "DigitsRigDescription": {
+  "GetFingerControl": "mU",
+  "GetFingerTip": "mU",
+  "Index1": "pR",
+  "Index1TposeAdjustment": "pR",
+  "Index2": "pR",
+  "Index2TposeAdjustment": "pR",
+  "Index3": "pR",
+  "Index3TposeAdjustment": "pR",
+  "IndexRange": "pR",
+  "IndexSize": "pR",
+  "Middle1": "pR",
+  "Middle1TposeAdjustment": "pR",
+  "Middle2": "pR",
+  "Middle2TposeAdjustment": "pR",
+  "Middle3": "pR",
+  "Middle3TposeAdjustment": "pR",
+  "MiddleRange": "pR",
+  "MiddleSize": "pR",
+  "Pinky1": "pR",
+  "Pinky1TposeAdjustment": "pR",
+  "Pinky2": "pR",
+  "Pinky2TposeAdjustment": "pR",
+  "Pinky3": "pR",
+  "Pinky3TposeAdjustment": "pR",
+  "PinkyRange": "pR",
+  "PinkySize": "pR",
+  "Ring1": "pR",
+  "Ring1TposeAdjustment": "pR",
+  "Ring2": "pR",
+  "Ring2TposeAdjustment": "pR",
+  "Ring3": "pR",
+  "Ring3TposeAdjustment": "pR",
+  "RingRange": "pR",
+  "RingSize": "pR",
+  "SetFingerControl": "mU",
+  "SetFingerTip": "mU",
+  "Side": "pR",
+  "Thumb1": "pR",
+  "Thumb1TposeAdjustment": "pR",
+  "Thumb2": "pR",
+  "Thumb2TposeAdjustment": "pR",
+  "Thumb3": "pR",
+  "Thumb3TposeAdjustment": "pR",
+  "ThumbRange": "pR",
+  "ThumbSize": "pR"
+ },
  "DistortionSoundEffect": {
   "Level": "pR"
+ },
+ "DoubleConstrainedValue": {
+  "Changed": "eU",
+  "ConstrainedValue": "pR",
+  "MaxValue": "pR+",
+  "MinValue": "pR+",
+  "Value": "pR+",
+  "changed": "eU"
  },
  "DragDetector": {
   "ActivatedCursorIcon": "pR",
@@ -1385,6 +1700,9 @@
   "VRSwitchKeyCode": "pR",
   "WorldAxis": "pR",
   "WorldSecondaryAxis": "pR"
+ },
+ "DynamicRotate": {
+  "BaseAngle": "pR"
  },
  "EchoSoundEffect": {
   "Delay": "pR",
@@ -1517,6 +1835,14 @@
   "LowGain": "pR",
   "MidGain": "pR"
  },
+ "EulerRotationCurve": {
+  "GetAnglesAtTime": "mU",
+  "GetRotationAtTime": "mU",
+  "RotationOrder": "pR",
+  "X": "mU",
+  "Y": "mU",
+  "Z": "mU"
+ },
  "ExperienceInviteOptions": {
   "InviteMessageId": "pR",
   "InviteUser": "pR",
@@ -1591,6 +1917,15 @@
   "TongueUp": "pR",
   "UpperLipSuck": "pR"
  },
+ "FaceInstance": {
+  "Face": "pR"
+ },
+ "Feature": {
+  "FaceId": "pR",
+  "InOut": "pR",
+  "LeftRight": "pR",
+  "TopBottom": "pR"
+ },
  "FileMesh": {
   "MeshContent": "pR",
   "MeshId": "pR",
@@ -1607,10 +1942,43 @@
   "TimeScale": "pR",
   "size": "pR"
  },
+ "Flag": {
+  "TeamColor": "pR"
+ },
+ "FlagStand": {
+  "FlagCaptured": "eU",
+  "TeamColor": "pR"
+ },
  "FlangeSoundEffect": {
   "Depth": "pR",
   "Mix": "pR",
   "Rate": "pR"
+ },
+ "FloatCurve": {
+  "GetKeyAtIndex": "mU",
+  "GetKeyIndicesAtTime": "mU",
+  "GetKeys": "mU",
+  "GetValueAtTime": "mU",
+  "InsertKey": "mU",
+  "Length": "pR",
+  "RemoveKeyAtIndex": "mU",
+  "SetKeys": "mU"
+ },
+ "FloorWire": {
+  "CycleOffset": "pR",
+  "From": "pR",
+  "StudsBetweenTextures": "pR",
+  "Texture": "pR",
+  "TextureSize": "pR",
+  "To": "pR",
+  "Velocity": "pR",
+  "WireRadius": "pR"
+ },
+ "FluidForceSensor": {
+  "CenterOfPressure": "pR+",
+  "EvaluateAsync": "mU+",
+  "Force": "pR+",
+  "Torque": "pR+"
  },
  "Folder": {},
  "ForceField": {
@@ -1622,6 +1990,17 @@
  },
  "Frame": {
   "Style": "pR"
+ },
+ "GamePassService": {
+  "PlayerHasPass": "mU"
+ },
+ "GamepadService": {
+  "DisableGamepadCursor": "mU",
+  "EnableGamepadCursor": "mU",
+  "GamepadCursorEnabled": "pR"
+ },
+ "GeneratedFolder": {
+  "SetPrimaryPart": "mU"
  },
  "GenerationService": {
   "GenerateMeshAsync": "mU",
@@ -1646,6 +2025,13 @@
   "SweepPartAsync": "mU",
   "UnionAsync": "mU"
  },
+ "GetTextBoundsParams": {
+  "Font": "pR",
+  "RichText": "pR",
+  "Size": "pR",
+  "Text": "pR",
+  "Width": "pR"
+ },
  "GlobalDataStore": {
   "BatchGetAsync": "mU",
   "GetAsync": "mU",
@@ -1654,6 +2040,12 @@
   "RemoveAsync": "mU",
   "SetAsync": "mU",
   "UpdateAsync": "mU"
+ },
+ "Glue": {
+  "F0": "pR",
+  "F1": "pR",
+  "F2": "pR",
+  "F3": "pR"
  },
  "GroundController": {
   "AccelerationTime": "pR+",
@@ -1686,6 +2078,12 @@
   "SelectionBehaviorUp": "pR",
   "SelectionChanged": "eU",
   "SelectionGroup": "pR"
+ },
+ "GuiBase3d": {
+  "Color": "pR",
+  "Color3": "pR",
+  "Transparency": "pR",
+  "Visible": "pR"
  },
  "GuiButton": {
   "Activated": "eU",
@@ -1811,6 +2209,17 @@
   "MouseLeave": "eU",
   "Style": "pR"
  },
+ "HapticEffect": {
+  "Ended": "eU",
+  "GetWaveformKeys": "mU",
+  "Looped": "pR",
+  "Play": "mU",
+  "Position": "pR",
+  "Radius": "pR",
+  "SetWaveformKeys": "mU",
+  "Stop": "mU",
+  "Type": "pR"
+ },
  "HapticService": {
   "GetMotor": "mU",
   "IsMotorSupported": "mU",
@@ -1842,6 +2251,12 @@
   "SoftlockServoUponReachingTarget": "pR+",
   "TargetAngle": "pR+",
   "UpperAngle": "pR+"
+ },
+ "HopperBin": {
+  "Active": "pR",
+  "BinType": "pR",
+  "Deselected": "eU",
+  "Selected": "eU"
  },
  "HttpService": {
   "CreateWebStreamClient": "mU",
@@ -2009,6 +2424,123 @@
   "WalkAnimation": "pR",
   "WidthScale": "pR"
  },
+ "HumanoidRigDescription": {
+  "Chest": "pR",
+  "ChestRangeMax": "pR",
+  "ChestRangeMin": "pR",
+  "ChestSize": "pR",
+  "ChestTposeAdjustment": "pR",
+  "GetJointFromName": "mS",
+  "GetJointNames": "mS",
+  "GetR15JointNames": "mS",
+  "GetR6JointNames": "mS",
+  "HeadBase": "pR",
+  "HeadBaseRangeMax": "pR",
+  "HeadBaseRangeMin": "pR",
+  "HeadBaseSize": "pR",
+  "HeadBaseTposeAdjustment": "pR",
+  "LeftAnkle": "pR",
+  "LeftAnkleRangeMax": "pR",
+  "LeftAnkleRangeMin": "pR",
+  "LeftAnkleSize": "pR",
+  "LeftAnkleTposeAdjustment": "pR",
+  "LeftClavicle": "pR",
+  "LeftClavicleRangeMax": "pR",
+  "LeftClavicleRangeMin": "pR",
+  "LeftClavicleSize": "pR",
+  "LeftClavicleTposeAdjustment": "pR",
+  "LeftElbow": "pR",
+  "LeftElbowRangeMax": "pR",
+  "LeftElbowRangeMin": "pR",
+  "LeftElbowSize": "pR",
+  "LeftElbowTposeAdjustment": "pR",
+  "LeftHip": "pR",
+  "LeftHipRangeMax": "pR",
+  "LeftHipRangeMin": "pR",
+  "LeftHipSize": "pR",
+  "LeftHipTposeAdjustment": "pR",
+  "LeftKnee": "pR",
+  "LeftKneeRangeMax": "pR",
+  "LeftKneeRangeMin": "pR",
+  "LeftKneeSize": "pR",
+  "LeftKneeTposeAdjustment": "pR",
+  "LeftShoulder": "pR",
+  "LeftShoulderRangeMax": "pR",
+  "LeftShoulderRangeMin": "pR",
+  "LeftShoulderSize": "pR",
+  "LeftShoulderTposeAdjustment": "pR",
+  "LeftToeBase": "pR",
+  "LeftToeBaseRangeMax": "pR",
+  "LeftToeBaseRangeMin": "pR",
+  "LeftToeBaseSize": "pR",
+  "LeftToeBaseTposeAdjustment": "pR",
+  "LeftWrist": "pR",
+  "LeftWristRangeMax": "pR",
+  "LeftWristRangeMin": "pR",
+  "LeftWristSize": "pR",
+  "LeftWristTposeAdjustment": "pR",
+  "Neck": "pR",
+  "NeckRangeMax": "pR",
+  "NeckRangeMin": "pR",
+  "NeckSize": "pR",
+  "NeckTposeAdjustment": "pR",
+  "OriginOffset": "pR",
+  "RightAnkle": "pR",
+  "RightAnkleRangeMax": "pR",
+  "RightAnkleRangeMin": "pR",
+  "RightAnkleSize": "pR",
+  "RightAnkleTposeAdjustment": "pR",
+  "RightClavicle": "pR",
+  "RightClavicleRangeMax": "pR",
+  "RightClavicleRangeMin": "pR",
+  "RightClavicleSize": "pR",
+  "RightClavicleTposeAdjustment": "pR",
+  "RightElbow": "pR",
+  "RightElbowRangeMax": "pR",
+  "RightElbowRangeMin": "pR",
+  "RightElbowSize": "pR",
+  "RightElbowTposeAdjustment": "pR",
+  "RightHip": "pR",
+  "RightHipRangeMax": "pR",
+  "RightHipRangeMin": "pR",
+  "RightHipSize": "pR",
+  "RightHipTposeAdjustment": "pR",
+  "RightKnee": "pR",
+  "RightKneeRangeMax": "pR",
+  "RightKneeRangeMin": "pR",
+  "RightKneeSize": "pR",
+  "RightKneeTposeAdjustment": "pR",
+  "RightShoulder": "pR",
+  "RightShoulderRangeMax": "pR",
+  "RightShoulderRangeMin": "pR",
+  "RightShoulderSize": "pR",
+  "RightShoulderTposeAdjustment": "pR",
+  "RightToeBase": "pR",
+  "RightToeBaseRangeMax": "pR",
+  "RightToeBaseRangeMin": "pR",
+  "RightToeBaseSize": "pR",
+  "RightToeBaseTposeAdjustment": "pR",
+  "RightWrist": "pR",
+  "RightWristRangeMax": "pR",
+  "RightWristRangeMin": "pR",
+  "RightWristSize": "pR",
+  "RightWristTposeAdjustment": "pR",
+  "Root": "pR",
+  "RootRangeMax": "pR",
+  "RootRangeMin": "pR",
+  "RootSize": "pR",
+  "RootTposeAdjustment": "pR",
+  "Spine": "pR",
+  "SpineRangeMax": "pR",
+  "SpineRangeMin": "pR",
+  "SpineSize": "pR",
+  "SpineTposeAdjustment": "pR",
+  "Waist": "pR",
+  "WaistRangeMax": "pR",
+  "WaistRangeMin": "pR",
+  "WaistSize": "pR",
+  "WaistTposeAdjustment": "pR"
+ },
  "IKControl": {
   "ChainRoot": "pR+",
   "Enabled": "pR+",
@@ -2081,6 +2613,20 @@
   "StateChanged": "eU",
   "Type": "pR+",
   "ViewportPositionState": "pR"
+ },
+ "InputActionLabel": {
+  "FontFace": "pR",
+  "ImageColor3": "pR",
+  "ImageTransparency": "pR",
+  "InputAction": "pR",
+  "ResolvedImageContent": "pR",
+  "ResolvedText": "pR",
+  "TextColor3": "pR",
+  "TextSize": "pR",
+  "TextTransparency": "pR",
+  "TextWrapped": "pR",
+  "TextXAlignment": "pR",
+  "TextYAlignment": "pR"
  },
  "InputBinding": {
   "Backward": "pR",
@@ -2192,10 +2738,24 @@
   "isDescendantOf": "mU+",
   "remove": "mU"
  },
+ "InstanceAdornment": {
+  "Adornee": "pR"
+ },
+ "IntConstrainedValue": {
+  "Changed": "eU",
+  "ConstrainedValue": "pR",
+  "MaxValue": "pR+",
+  "MinValue": "pR+",
+  "Value": "pR+",
+  "changed": "eU"
+ },
  "IntValue": {
   "Changed": "eU",
   "Value": "pR+",
   "changed": "eU"
+ },
+ "IntegrityService": {
+  "EvaluatePlayerDeviceTrust": "cU"
  },
  "JointInstance": {
   "Active": "pR",
@@ -2360,6 +2920,23 @@
   "Warn": "mU"
  },
  "LuaSourceContainer": {},
+ "MLService": {
+  "CreateSessionAsync": "mU"
+ },
+ "MakeupDescription": {
+  "AssetId": "pR",
+  "GetAppliedInstance": "mU",
+  "Instance": "pR",
+  "MakeupType": "pR",
+  "Order": "pR"
+ },
+ "MarkerCurve": {
+  "GetMarkerAtIndex": "mU",
+  "GetMarkers": "mU",
+  "InsertMarkerAtTime": "mU",
+  "Length": "pR",
+  "RemoveMarkerAtIndex": "mU"
+ },
  "MarketplaceService": {
   "BindReceiptHandler": "mU",
   "GetDeveloperProductsAsync": "mU",
@@ -2399,6 +2976,11 @@
   "RankProductsAsync": "mU",
   "RecommendTopProductsAsync": "mU",
   "UserOwnsGamePassAsync": "mU"
+ },
+ "MatchmakingService": {
+  "GetServerAttribute": "mU",
+  "InitializeServerAttributesForStudio": "mU",
+  "SetServerAttribute": "mU"
  },
  "MaterialService": {
   "AsphaltName": "pR",
@@ -2502,6 +3084,9 @@
   "TextureContent": "pR",
   "TextureID": "pR"
  },
+ "Message": {
+  "Text": "pR"
+ },
  "MessagingService": {
   "PublishAsync": "mU",
   "SubscribeAsync": "mU"
@@ -2534,6 +3119,11 @@
   "move": "mU",
   "moveTo": "mU"
  },
+ "ModerationService": {
+  "BindReviewableContentEventProcessor": "mU",
+  "CreateReviewableContentAsync": "mU",
+  "CreateReviewableContentKey": "mU"
+ },
  "ModuleScript": {
   "LinkedSource": "pR",
   "Source": "pR"
@@ -2548,6 +3138,13 @@
   "ChildName": "pR",
   "ParentName": "pR",
   "Transform": "pR+"
+ },
+ "NetworkClient": {
+  "ConnectionAccepted": "eU",
+  "ConnectionFailed": "eU"
+ },
+ "NetworkServer": {
+  "EncryptStringForPlayerId": "mU"
  },
  "NoCollisionConstraint": {
   "Enabled": "pR+",
@@ -2578,6 +3175,9 @@
  "OrderedDataStore": {
   "GetSortedAsync": "mU"
  },
+ "PVAdornment": {
+  "Adornee": "pR"
+ },
  "PVInstance": {
   "GetPivot": "mS+",
   "Origin": "pR",
@@ -2595,6 +3195,9 @@
  },
  "Part": {
   "Shape": "pR"
+ },
+ "PartAdornment": {
+  "Adornee": "pR"
  },
  "PartOperation": {
   "RenderFidelity": "pR",
@@ -2645,6 +3248,41 @@
   "VelocitySpread": "pR",
   "WindAffectsDrag": "pR",
   "ZOffset": "pR"
+ },
+ "ParticleEmitter2D": {
+  "Acceleration": "pR",
+  "Blend": "pR",
+  "Brightness": "pR",
+  "Clear": "mU",
+  "Color": "pR",
+  "Drag": "pR",
+  "EmissionAngle": "pR",
+  "EmissionMode": "pR",
+  "EmissionOffset": "pR",
+  "EmissionSpread": "pR",
+  "Emit": "mU",
+  "Enabled": "pR",
+  "FlipbookBlendFrames": "pR",
+  "FlipbookFramerate": "pR",
+  "FlipbookLayout": "pR",
+  "FlipbookMode": "pR",
+  "FlipbookSizeX": "pR",
+  "FlipbookSizeY": "pR",
+  "FlipbookStartRandom": "pR",
+  "Lifetime": "pR",
+  "LightInfluence": "pR",
+  "LockedToParent": "pR",
+  "Rate": "pR",
+  "RotSpeed": "pR",
+  "Rotation": "pR",
+  "Size": "pR",
+  "Speed": "pR",
+  "SpreadAngle": "pR",
+  "Squash": "pR",
+  "TextureContent": "pR",
+  "TimeScale": "pR",
+  "Transparency": "pR",
+  "ZIndex": "pR"
  },
  "Path": {
   "Blocked": "eU",
@@ -2909,6 +3547,13 @@
   "Enabled": "pR"
  },
  "PrismaticConstraint": {},
+ "ProceduralModel": {
+  "ForceGeneration": "mU",
+  "GenerationError": "pR",
+  "Generator": "pR",
+  "Size": "pR",
+  "WaitForGenerationAsync": "mU"
+ },
  "ProximityPrompt": {
   "ActionText": "pR",
   "AutoLocalize": "pR",
@@ -2961,6 +3606,29 @@
   "Value": "pR+",
   "changed": "eU"
  },
+ "RecommendationService": {
+  "GenerateItemListAsync": "mU",
+  "GetRecommendationItemAsync": "mU",
+  "LogActionEvent": "mU",
+  "LogImpressionEvent": "mU",
+  "LogPreferenceEvent": "mU",
+  "RegisterItemAsync": "mU",
+  "RemoveItemAsync": "mU",
+  "UpdateItemAsync": "mU"
+ },
+ "ReflectionService": {
+  "GetClass": "mU",
+  "GetClasses": "mU",
+  "GetEventsOfClass": "mU",
+  "GetMethodsOfClass": "mU",
+  "GetPropertiesOfClass": "mU"
+ },
+ "RemoteCommandService": {
+  "GetExecutingPlayer": "mU",
+  "GetReceivedUpdateSignal": "mU",
+  "GetStoppingSignal": "mU",
+  "SendUpdate": "mU"
+ },
  "RemoteEvent": {
   "FireAllClients": "mU",
   "FireClient": "mU",
@@ -2984,6 +3652,23 @@
   "DryLevel": "pR",
   "WetLevel": "pR"
  },
+ "RocketPropulsion": {
+  "Abort": "mU",
+  "CartoonFactor": "pR",
+  "Fire": "mU",
+  "MaxSpeed": "pR",
+  "MaxThrust": "pR",
+  "MaxTorque": "pR",
+  "ReachedTarget": "eU",
+  "Target": "pR",
+  "TargetOffset": "pR",
+  "TargetRadius": "pR",
+  "ThrustD": "pR",
+  "ThrustP": "pR",
+  "TurnD": "pR",
+  "TurnP": "pR",
+  "fire": "mU"
+ },
  "RodConstraint": {
   "CurrentDistance": "pR+",
   "Length": "pR+",
@@ -3002,6 +3687,16 @@
   "WinchResponsiveness": "pR+",
   "WinchSpeed": "pR+",
   "WinchTarget": "pR+"
+ },
+ "RotationCurve": {
+  "GetKeyAtIndex": "mU",
+  "GetKeyIndicesAtTime": "mU",
+  "GetKeys": "mU",
+  "GetValueAtTime": "mU",
+  "InsertKey": "mU",
+  "Length": "pR",
+  "RemoveKeyAtIndex": "mU",
+  "SetKeys": "mU"
  },
  "RunService": {
   "BindToAnimation": "mU",
@@ -3085,6 +3780,31 @@
   "SurfaceColor3": "pR",
   "SurfaceTransparency": "pR"
  },
+ "SelectionLasso": {
+  "Humanoid": "pR"
+ },
+ "SelectionPartLasso": {
+  "Part": "pR"
+ },
+ "SelectionPointLasso": {
+  "Point": "pR"
+ },
+ "SelectionSphere": {
+  "SurfaceColor": "pR",
+  "SurfaceColor3": "pR",
+  "SurfaceTransparency": "pR"
+ },
+ "SensorBase": {
+  "OnSensorOutputChanged": "eU",
+  "Sense": "mU",
+  "UpdateType": "pR+"
+ },
+ "SerializationService": {
+  "DeserializeInstancesAsync": "mU",
+  "DeserializeValue": "mU",
+  "SerializeInstancesAsync": "mU",
+  "SerializeValue": "mU"
+ },
  "ServerScriptService": {
   "LoadStringEnabled": "pR"
  },
@@ -3109,6 +3829,27 @@
   "Color3": "pR",
   "Graphic": "pR",
   "TextureContent": "pR"
+ },
+ "SkateboardController": {
+  "AxisChanged": "eU",
+  "Steer": "pR",
+  "Throttle": "pR"
+ },
+ "SkateboardPlatform": {
+  "ApplySpecificImpulse": "mU",
+  "Controller": "pR",
+  "ControllingHumanoid": "pR",
+  "Equipped": "eU",
+  "MoveStateChanged": "eU",
+  "Steer": "pR",
+  "StickyWheels": "pR",
+  "Throttle": "pR",
+  "Unequipped": "eU",
+  "equipped": "eU",
+  "unequipped": "eU"
+ },
+ "Skin": {
+  "SkinColor": "pR"
  },
  "Sky": {
   "CelestialBodiesShown": "pR",
@@ -3451,6 +4192,9 @@
   "Face": "pR",
   "Range": "pR"
  },
+ "SurfaceSelection": {
+  "TargetSurface": "pR"
+ },
  "SwimController": {
   "PitchMaxTorque": "pR+",
   "PitchSpeedFactor": "pR+",
@@ -3544,6 +4288,27 @@
   "WriteVoxelChannels": "mU",
   "WriteVoxels": "mU"
  },
+ "TerrainDetail": {
+  "ColorMap": "pR",
+  "ColorMapContent": "pR",
+  "EmissiveMaskContent": "pR",
+  "EmissiveStrength": "pR",
+  "EmissiveTint": "pR",
+  "Face": "pR",
+  "MaterialPattern": "pR",
+  "MetalnessMap": "pR",
+  "MetalnessMapContent": "pR",
+  "NormalMap": "pR",
+  "NormalMapContent": "pR",
+  "RoughnessMap": "pR",
+  "RoughnessMapContent": "pR",
+  "StudsPerTile": "pR"
+ },
+ "TerrainRegion": {
+  "ConvertToSmooth": "mU",
+  "IsSmooth": "pR",
+  "SizeInCells": "pR"
+ },
  "TextBox": {
   "CaptureFocus": "mU",
   "ClearTextOnFocus": "pR",
@@ -3622,6 +4387,11 @@
   "SendAsync": "mU",
   "SetDirectChatRequester": "mU",
   "ShouldDeliverCallback": "cU"
+ },
+ "TextChannelWindow": {
+  "FontFace": "pR",
+  "Target": "pR",
+  "UseDefaultFont": "pR"
  },
  "TextChatCommand": {
   "AutocompleteVisible": "pR",
@@ -3791,6 +4561,12 @@
   "Duty": "pR",
   "Frequency": "pR"
  },
+ "TriangleMeshPart": {
+  "CollisionFidelity": "pR",
+  "CollisionPrecision": "pR",
+  "FluidFidelity": "pR",
+  "MeshSize": "pR"
+ },
  "TrussPart": {
   "Style": "pR"
  },
@@ -3814,6 +4590,12 @@
   "AspectRatio": "pR",
   "AspectType": "pR",
   "DominantAxis": "pR"
+ },
+ "UIBlur": {
+  "Color": "pR",
+  "Enabled": "pR",
+  "Strength": "pR",
+  "Transparency": "pR"
  },
  "UICorner": {
   "BottomLeftRadius": "pR",
@@ -3920,6 +4702,18 @@
  },
  "UIScale": {
   "Scale": "pR"
+ },
+ "UIShadow": {
+  "BlurRadius": "pR",
+  "Color": "pR",
+  "Enabled": "pR",
+  "Inset": "pR",
+  "Mode": "pR",
+  "Offset": "pR",
+  "ShowBehindParent": "pR",
+  "Spread": "pR",
+  "Transparency": "pR",
+  "ZIndex": "pR"
  },
  "UISizeConstraint": {
   "MaxSize": "pR",
@@ -4086,6 +4880,10 @@
   "GetUserFromGlobalUserIdAsync": "mU",
   "GetUserInfosByUserIdsAsync": "mU"
  },
+ "UserSettings": {
+  "IsUserFeatureEnabled": "mU",
+  "Reset": "mU"
+ },
  "VRService": {
   "AutomaticScaling": "pR",
   "AvatarGestures": "pR",
@@ -4105,6 +4903,24 @@
   "UserCFrameChanged": "eU",
   "UserCFrameEnabled": "eU",
   "VREnabled": "pR"
+ },
+ "ValueCurve": {
+  "GetKeyAtIndex": "mU",
+  "GetKeyIndicesAtTime": "mU",
+  "GetKeys": "mU",
+  "GetValueAtTime": "mU",
+  "InsertKey": "mU",
+  "InsertKeyValue": "mU",
+  "Length": "pR",
+  "RemoveKeyAtIndex": "mU",
+  "SetKeys": "mU",
+  "ValueType": "pR"
+ },
+ "Vector3Curve": {
+  "GetValueAtTime": "mU",
+  "X": "mU",
+  "Y": "mU",
+  "Z": "mU"
  },
  "Vector3Value": {
   "Changed": "eU",
@@ -4130,6 +4946,25 @@
   "Torque": "pR+",
   "TurnSpeed": "pR+"
  },
+ "VelocityMotor": {
+  "CurrentAngle": "pR",
+  "DesiredAngle": "pR",
+  "Hole": "pR",
+  "MaxVelocity": "pR"
+ },
+ "VideoDisplay": {
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "ResampleMode": "pR",
+  "ScaleType": "pR",
+  "TileSize": "pR",
+  "VideoColor3": "pR",
+  "VideoRectOffset": "pR",
+  "VideoRectSize": "pR",
+  "VideoTransparency": "pR",
+  "WiringChanged": "eU"
+ },
  "VideoFrame": {
   "DidLoop": "eU",
   "Ended": "eU",
@@ -4151,6 +4986,34 @@
   "Video": "pR",
   "VideoContent": "pR",
   "Volume": "pR"
+ },
+ "VideoPlayer": {
+  "AutoLoadInStudio": "pR",
+  "AutoPlayInStudio": "pR",
+  "DidEnd": "eU",
+  "DidLoop": "eU",
+  "GetConnectedWires": "mU",
+  "GetInputPins": "mU",
+  "GetOutputPins": "mU",
+  "IsLoaded": "pR",
+  "IsPlaying": "pR",
+  "LoadAsync": "mU",
+  "Looping": "pR",
+  "MaximumResolution": "pR",
+  "Pause": "mU",
+  "Play": "mU",
+  "PlayFailed": "eU",
+  "PlaybackSpeed": "pR",
+  "Resolution": "pR",
+  "TimeLength": "pR",
+  "TimePosition": "pR",
+  "Unload": "mU",
+  "VideoContent": "pR",
+  "Volume": "pR",
+  "WiringChanged": "eU"
+ },
+ "VideoService": {
+  "CreateVideoSamplerAsync": "mU"
  },
  "ViewportFrame": {
   "Ambient": "pR",
@@ -4200,6 +5063,15 @@
   "SourceName": "pR",
   "TargetInstance": "pR",
   "TargetName": "pR"
+ },
+ "WireframeHandleAdornment": {
+  "AddLine": "mU",
+  "AddLines": "mU",
+  "AddPath": "mU",
+  "AddText": "mU",
+  "Clear": "mU",
+  "Scale": "pR",
+  "Thickness": "pR"
  },
  "Workspace": {
   "AirDensity": "pR+",
@@ -4300,6 +5172,11 @@
   "findPartOnRay": "mU",
   "findPartsInRegion3": "mU"
  },
+ "WrapDeformer": {
+  "CreateEditableMeshAsync": "mU",
+  "GetDeformedCFrameAsync": "mU",
+  "SetCageMeshContent": "mU"
+ },
  "WrapLayer": {
   "AutoSkin": "pR",
   "BindOffset": "pR",
@@ -4324,5 +5201,11 @@
   "CreateTextureInTargetSpaceAsync": "mU",
   "DebugMode": "pR",
   "Stiffness": "pR"
+ },
+ "WrapTextureTransfer": {
+  "PrepareProjectionMeshDataAsync": "mU",
+  "ReferenceCageMeshContent": "pR",
+  "UVMaxBound": "pR",
+  "UVMinBound": "pR"
  }
 }

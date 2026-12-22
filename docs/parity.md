@@ -10,7 +10,7 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 - *Available* means the member exists on a live object of that class in the simulator. A method can be called, an event connected, a callback assigned, or a property read. It does not mean the behavior matches Roblox; the system table below covers that.
 - Most readable properties come from the instance model's reflection data and return a default value the simulator never updates. They are reported separately and left out of the headline figure.
 - Datatypes and the Roblox globals are counted the same way, in a second headline figure. A datatype's constants, constructors and functions are looked up on its global table, such as `Vector3.new`, and its properties and methods on a value. [`tests/parity/datatypes.json`](../tests/parity/datatypes.json) lists the tracked datatypes.
-- The baseline is the members each tracked class defines itself that a game Script can use. It comes from the [Roblox engine API reference](https://create.roblox.com/docs/reference/engine) and leaves out deprecated members, members whose read or call security is not None, and members gated by the PluginOrOpenCloud or InternalTest capability. [`tests/parity/classes.json`](../tests/parity/classes.json) lists the tracked classes.
+- The baseline is the members each tracked class defines itself that a game Script can use. It comes from the [Roblox engine API reference](https://create.roblox.com/docs/reference/engine) and leaves out deprecated members, members whose read or call security is not None, and members gated by the PluginOrOpenCloud or InternalTest capability. [`tests/parity/classes.json`](../tests/parity/classes.json) lists the tracked classes. On 2026-12-22 it grew from 340 classes to 437, every class in the reference whose members a game script can reach on an object the server can make, which lowered the headline figure. Mouse and InputObject, which only clients have, and plugin and Studio classes are not tracked.
 
 ## Systems
 
@@ -20,13 +20,13 @@ rbx-headless simulates the parts of the Roblox engine that logic tests need. Thi
 | Clients and replication | Simulated | Each player has its own DataModel, module cache and `_G`. Server changes to the tree, names, attributes, tags and every property a script writes, services' included, reach clients on the next heartbeat in tests as in Play, new instances in the order the server added them, and a client that starts later copies each service's saved properties. References point at each client's own copies. A one-way network latency from `--network-latency` or `headless.latency` delays replication. `GetNetworkPing` returns its round trip. With StreamingEnabled, clients hold parts and models streamed in around each player's foci, by ModelStreamingMode, and Opportunistic stream-out, at once or at the rate `headless.streamingRate` sets, and StreamingIntegrityMode pauses set GameplayPaused and hold the character still. A test can mark a client low on memory, which streams out everything beyond StreamingMinRadius. |
 | Remote events and functions | Simulated | RemoteEvent, UnreliableRemoteEvent, RemoteFunction, BindableEvent and BindableFunction. Messages and invocations wait for a listener or callback, up to 256 per remote. Tables and buffers are copied, functions arrive as nil, other keys as strings and instances are mapped to each side's copy. Unreliable messages are dropped past 1000 bytes (an estimate of Roblox's encoding), with nothing connected, past the client rate limit and at a seeded loss rate; reliable client messages past about 500 a second wait their turn. Network latency delays messages one way and invocations both ways. |
 | DataStores | Partial | Standard and ordered stores, Roblox's key and value checks and error codes, UpdateAsync, and budgets, outages, latency and seeded faults. Each request type has Roblox's default limit per server, or the one `SetRateLimitForRequestType` sets, and requests past it queue and drop as Roblox's do, with a setting to turn the defaults off. MessagingService and MemoryStoreService work within the worker; fixtures stand in for other servers' messages and subscribers, a delivery delay can be set, and memory store updates retry when another request changes their key. Versions, key info, UserIds and metadata, key and data store listing, all-scopes stores, and ordered `BatchGetAsync`. Standard GetAsync caches keys for 4 seconds per store object, and `UseCache` false skips the cache; ordered stores do not cache. Versions expire 30 days after they are replaced, and memory stores take Roblox's structure, partition and key limits, with a fixture for other servers' users. Each key has Roblox's 25 MB a minute of reads and 4 MB of writes, counted on this server, and values have the 4 MB limit. |
-| Players and characters | Partial | Joins, leaves, respawns, teams, tools held in the right hand and a generated R15 rig of Studio's default body, reshaped by the description's scales as Roblox's Rthro scaling specification gives and standing on the HipHeight Studio presets for it, whose Humanoid starts with StarterPlayer's character settings. Standing characters hold their root half its height plus HipHeight above the floor. Humanoids walk, jump, fall, climb steps, TrussParts and ladders, swim in terrain water, walk up and stand on slopes up to their MaxSlopeAngle and slide down steeper ones, sit on seats they touch and ride them, drive a VehicleSeat's Throttle and Steer from the occupant's controls, and states can be disabled. Animation tracks keep their playback state and, with a fixture, fire keyframe, marker, loop and stop events on the virtual clock and pose joints and bones by priority and weight, through Humanoids or AnimationControllers, moving the limbs, held tools and accessories. HumanoidDescription emotes, accessory lists and AccessoryDescriptions with their applied accessories, `ApplyDescriptionAsync` coloring the rig and caching the description, and user avatars and outfits from fixtures, which characters spawn with. Avatar rules are validated. Accessories attach to matching character attachments, limbs report their body part and fire `Humanoid.Touched`, and `Player:Move` walks the character. Ragdoll, FallingDown and GettingUp hold the humanoid and time out as Roblox documents, and `ApplyJointVelocities` passes velocities through loose motors. Descriptions load accessories, clothing, faces and body scales from asset fixtures onto the rig's attachments. Avatar body, collision, accessory and clothing rules apply as Roblox documents, body part overrides included, except the layered clothing limit. Rigs have Roblox's joints: Motor6Ds, or under the avatar joint upgrade AnimationConstraints, ball sockets and no-collision pairs. Dead characters break apart, or ragdoll without BreakJointsOnDeath, and Physics-state characters fall as bodies. Body part and animation assets load from fixtures. Animation rules set AllowCustomAnimations and override the clips of the character's Animate script. Non-kinematic AnimationConstraints drive bodies, such as the limbs of a Physics-state character. IKControls pose their chains toward their targets after the animations, with smoothing, weights and poles; Roblox does not document its solver, so the bends of longer chains can differ. A living character's limbs that no rigid joint holds hang from it on their constraints as bodies, or are driven by non-kinematic AnimationConstraints, while it walks, and constraints from a character's parts drag bodies. Characters spawn on a random enabled SpawnLocation open to their team, or their RespawnLocation, and spawns with AllowTeamChangeOnTouch change the team of players who touch them. A spawn gives the character a ForceField for its Duration, and TakeDamage spares protected humanoids. In Play, characters get Roblox's default Animate and Health scripts: Animate plays the default animations by state on the owning client, and Health regenerates. Owning clients move their characters through Move, MoveTo, Jump and ChangeState. A LocalScript's writes to its own character's movement properties move it. A Humanoid with EvaluateStateMachine false leaves its character to physics and its ControllerManager. R6 and R15 characters follow the game's avatar type. |
-| Physics and spatial queries | Partial | Raycast, Spherecast, Blockcast, Shapecast, GetPartsInPart and touching checks on a spatial index, plus collision groups, touch events, character movement, rigid-body dynamics for loose assemblies on Rapier (falling, collisions, rest, velocities and impulses), characters and loose bodies pushing each other by their masses, characters pushing each other by their masses through the character controller, characters weighing on the bodies they stand on, hinge, prismatic, cylindrical, universal, plane, ball socket, rope, rod, spring and torsion spring constraints with motors, servos and limits, NoCollisionConstraint pairs, non-kinematic AnimationConstraints driving bodies toward their Transform by their strengths, damping and force limits, the VectorForce, Torque, LineForce, LinearVelocity, AngularVelocity, AlignPosition and AlignOrientation movers, impulses on characters, joint and constraint listings, surface joints with `JoinToOutsiders`, closest surface points, Resize and collision summaries, controller sensors for floors, ladders and water, and ControllerManagers moving their RootPart with ground, air, climb and swim controllers. Assemblies follow enabled rigid joints, and their root part follows Roblox's precedence; Roblox does not document the size multipliers for seats, HumanoidRootParts and Torsos, so here those kinds always outrank size. Explosions hit parts, break joints, kill characters without a ForceField and carve craters in terrain cells and Fill primitives. Solid modeling, through GeometryService and BasePart, leaves exact solids that queries, characters and bodies meet, and `SubstituteGeometry` swaps in another operation's. A part's mass follows its shape and density. Explosions push the parts they hit by Studio's measured impulse. Bodies spin at most about 188 radians a second, a limit of the dynamics engine. `FragmentAsync` breaks parts into MeshParts that collide as their shape. Unions and MeshParts saved in the place collide as the hulls Studio saved with them. Missing: the geometry of MeshParts without saved physics data, or saved in a format other than version 8, which are boxes. |
+| Players and characters | Partial | Joins, leaves, respawns, teams, tools held in the right hand and a generated R15 rig of Studio's default body, reshaped by the description's scales as Roblox's Rthro scaling specification gives and standing on the HipHeight Studio presets for it, whose Humanoid starts with StarterPlayer's character settings. Standing characters hold their root half its height plus HipHeight above the floor. Humanoids walk, jump, fall, climb steps, TrussParts and ladders, swim in terrain water, walk up and stand on slopes up to their MaxSlopeAngle and slide down steeper ones, sit on seats they touch and ride them, drive a VehicleSeat's Throttle and Steer from the occupant's controls, and states can be disabled. Animation tracks keep their playback state and, with a fixture, fire keyframe, marker, loop and stop events on the virtual clock and pose joints and bones by priority and weight, through Humanoids or AnimationControllers, moving the limbs, held tools and accessories. Animation curves sample as Studio does. HumanoidDescription emotes, accessory lists and AccessoryDescriptions with their applied accessories, `ApplyDescriptionAsync` coloring the rig and caching the description, and user avatars and outfits from fixtures, which characters spawn with. Avatar rules are validated. Accessories attach to matching character attachments, limbs report their body part and fire `Humanoid.Touched`, and `Player:Move` walks the character. Ragdoll, FallingDown and GettingUp hold the humanoid and time out as Roblox documents, and `ApplyJointVelocities` passes velocities through loose motors. Descriptions load accessories, clothing, faces and body scales from asset fixtures onto the rig's attachments. Avatar body, collision, accessory and clothing rules apply as Roblox documents, body part overrides included, except the layered clothing limit. Rigs have Roblox's joints: Motor6Ds, or under the avatar joint upgrade AnimationConstraints, ball sockets and no-collision pairs. Dead characters break apart, or ragdoll without BreakJointsOnDeath, and Physics-state characters fall as bodies. Body part and animation assets load from fixtures. Animation rules set AllowCustomAnimations and override the clips of the character's Animate script. Non-kinematic AnimationConstraints drive bodies, such as the limbs of a Physics-state character. IKControls pose their chains toward their targets after the animations, with smoothing, weights and poles; Roblox does not document its solver, so the bends of longer chains can differ. A living character's limbs that no rigid joint holds hang from it on their constraints as bodies, or are driven by non-kinematic AnimationConstraints, while it walks, and constraints from a character's parts drag bodies. Characters spawn on a random enabled SpawnLocation open to their team, or their RespawnLocation, and spawns with AllowTeamChangeOnTouch change the team of players who touch them. A spawn gives the character a ForceField for its Duration, and TakeDamage spares protected humanoids. In Play, characters get Roblox's default Animate and Health scripts: Animate plays the default animations by state on the owning client, and Health regenerates. Owning clients move their characters through Move, MoveTo, Jump and ChangeState. A LocalScript's writes to its own character's movement properties move it. A Humanoid with EvaluateStateMachine false leaves its character to physics and its ControllerManager. R6 and R15 characters follow the game's avatar type. |
+| Physics and spatial queries | Partial | Raycast, Spherecast, Blockcast, Shapecast, GetPartsInPart and touching checks on a spatial index, plus collision groups, touch events, character movement, rigid-body dynamics for loose assemblies on Rapier (falling, collisions, rest, velocities and impulses), characters and loose bodies pushing each other by their masses, characters pushing each other by their masses through the character controller, characters weighing on the bodies they stand on, hinge, prismatic, cylindrical, universal, plane, ball socket, rope, rod, spring and torsion spring constraints with motors, servos and limits, NoCollisionConstraint pairs, non-kinematic AnimationConstraints driving bodies toward their Transform by their strengths, damping and force limits, the VectorForce, Torque, LineForce, LinearVelocity, AngularVelocity, AlignPosition and AlignOrientation movers, the older body movers and RocketPropulsion with the forces Studio showed, all of them but LineForce on characters too, impulses on characters, joint and constraint listings, surface joints with `JoinToOutsiders`, closest surface points, Resize and collision summaries, controller sensors for floors, ladders and water, and ControllerManagers moving their RootPart with ground, air, climb and swim controllers. Assemblies follow enabled rigid joints, and their root part follows Roblox's precedence; Roblox does not document the size multipliers for seats, HumanoidRootParts and Torsos, so here those kinds always outrank size. Explosions hit parts, break joints, kill characters without a ForceField and carve craters in terrain cells and Fill primitives. Solid modeling, through GeometryService and BasePart, leaves exact solids that queries, characters and bodies meet, and `SubstituteGeometry` swaps in another operation's. A part's mass follows its shape and density. Explosions push the parts they hit by Studio's measured impulse. Bodies spin at most about 188 radians a second, a limit of the dynamics engine. `FragmentAsync` breaks parts into MeshParts that collide as their shape. Unions and MeshParts saved in the place collide as the hulls Studio saved with them. Missing: the geometry of MeshParts without saved physics data, or saved in a format other than version 8, which are boxes. |
 | Terrain | Partial | Fill operations, FillRegion, ReplaceMaterial, cell conversions, 4-stud ReadVoxels, WriteVoxels and their channel forms, material slots, cell counts and region copies, on terrain saved in the place and edits made during the session. Cells hold water alongside a partial solid, as shorelines do. Fill primitives stay exact shapes until an edit crosses them, which turns the part it reaches into cells, and ReadVoxels, the voxel channels, the cell helpers, cell counts and region copies read them as the cells Roblox stores for them. Fills overwrite the terrain inside them cell by cell as Studio's do, water never replaces a solid, and older Fill primitives make way, world-aligned blocks exactly in the cells a world-aligned fill fills whole. WriteVoxels, FillRegion, WriteVoxelChannels and PasteRegion overwrite the Fill primitives they reach. Places that use Expanded Terrain load without terrain, with a warning, since its voxel format is not known. |
 | Navigation | Partial | PathfindingService with bounded A*, `FindPathAsync`, stacked floors and jumps. Paths report blocking and unblocking obstacles, checked four times a second. Costs by material and modifier label, PassThrough modifiers and PathfindingLinks with Custom waypoints. `AgentCanClimb` climbs TrussParts, upward only, with Climb waypoints. Paths are Path instances, with a read-only Status. |
 | Input and UI | Partial | Synthetic keys, mouse buttons and gamepads (`headless.key`, `headless.gamepad`) and the UserInputService queries over them, ContextActionService priorities, action info, InputActions with their bindings, contexts, priorities and sinking, touch buttons on TouchEnabled clients and BindActivate tool activation, ProximityPrompt holds, triggers, and prompts and indicators shown by distance (`headless.prompt`, `InputHoldBegin`), ClickDetector clicks, right clicks and hovers from the mouse and touch by MaxActivationDistance and the deepest detector, HandleAdornment, Handles and ArcHandles hovers, presses and drags from the mouse and touch over their shapes, DragDetector drags from the mouse and touch with every drag style, limits, constraint functions, permissions and response style, UIDragDetector drags of GUI objects in the estimated layout, and estimated GUI layout and text size, including list, grid, page and table layouts, scrolling canvases that the mouse wheel scrolls, and `GetTextBoundsAsync`, below a top bar and within device safe areas from a fixture. Font family details come from a fixture. TextBox focus from `CaptureFocus` and `ReleaseFocus`. Mouse buttons, movement and the wheel reach GUI buttons and objects under the mouse (`headless.moveMouse`, `headless.wheel`), and `GetGuiObjectsAtPosition` hit-tests the layout. `Player:GetMouse()` reads the camera's ray through the mouse for Hit, Target, Origin, UnitRay and TargetSurface, and fires its button, wheel, Move and Idle events. Touch taps and gestures on TouchEnabled clients (`headless.tap`, `headless.gesture`), trackpad pointer actions (`headless.trackpad`) and device sensors (`headless.motion`). Gamepad GUI navigation and selection groups. Haptic motors on client gamepads, with support from a fixture. VirtualInput on a client, and VR head and hand readings from a fixture with recentering, device camera views of the character from a fixture on touch clients, VR settings from a fixture, touchpad modes and navigation requests. BillboardGuis measure their CurrentDistance from the camera by DistanceStep, particle emitters keep their live particles, beams their texture cycle and trails their segments. StyleSheets, StyleRules, tokens and derived sheets style linked GUI for `GetStyled`, its change signals and the estimated layout, transitions animate styled values on the virtual clock, and StyleQuery conditions turn `@` selectors on and off. In Play the default keyboard and gamepad controls walk and jump the local character, click-to-move walks it to a right-clicked or tapped point along a path, the touch controls' dynamic and classic thumbsticks and jump button walk and jump it on touch clients, and PreferredInput follows the last device used and the devices a client has, Touch on a touch-only client. The on-screen keyboard shows while a TextBox is focused on a touch-only client, and screen orientation follows the viewport. Each client's camera starts Custom, follows the local character's Humanoid, and in Play the default camera keeps it behind the subject at the zoom distance, with render step bindings in priority order. The default camera turns and zooms with the mouse, the arrow and I and O keys, the right thumbstick (`headless.thumbstick`) and touches, zooms in front of parts or fades them by DevCameraOcclusionMode, locks the mouse over the shoulder with Shift, and follows each CameraType and camera movement mode as Roblox's camera scripts do. In the CameraToggle mode a right-click toggles between free rotation and rotation locked to the mouse, and VehicleSeat subjects get Roblox's vehicle camera. The estimated layout applies UIPadding, UIScale, the size, aspect ratio and text size constraints, AutomaticSize, list flex and table layouts. Nothing is rendered. |
 | Tweens and sound | Partial | Tween instances with Roblox's PlaybackState lifecycle, Pause, repeats, reverses, conflict cancellation, `TweenService:GetValue` and `SmoothDamp`, for every easing style. DelayTime runs before each playback; Roblox does not document whether it also runs before the reverse. Sounds whose length `headless.soundLengths` gives play on the virtual clock, firing Played, Paused, Resumed, Stopped, Ended and DidLoop, within PlaybackRegion and LoopRegion when PlaybackRegionsEnabled is on. AudioPlayers load, play, loop and schedule Play and Stop on the mixer clock the same way, and VideoFrames load, play, pause, loop and end on the virtual clock from `headless.videos`. AudioTextToSpeech loads speech whose length a fixture gives and plays it the same way, and AudioRecorders record for up to 60 seconds into content AudioPlayers play. Wires connect audio pins, and emitters' audibility to listeners follows their attenuation curves and modes. AudioFilters report their frequency response as Studio computes it. AudioAnalyzers measure levels and spectra on clients, as Studio does, from waveform and microphone fixtures mixed along the wires through players, speech, device inputs, listeners, faders and filters; other effects pass their input through. AudioSpeechToText detects voices and transcribes what transcript fixtures say each source says, along the same wires, on clients, in recordings of up to 10 seconds. No audio is produced. |
-| Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes, wrap texture transfers between a mesh and its cage, and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, analytics counters, and ContentProvider preloads and fetch statuses from fixtures. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects, bans and experience configs. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. CaptureService takes screenshots and videos and keeps each player's gallery, with prompts and uploads from a fixture. CommerceService product info and purchase prompts come from a fixture, granting bundled items and developer products. GenerationService meshes and models and TextGenerator replies come from fixtures. AvatarCreationService returns Roblox's UGC validation rules and answers creation prompts, avatar generation and auto-setup from a fixture. AvatarEditorService answers catalog, inventory, favorite, outfit and avatar rules queries from fixtures, with Roblox's request limit, and its prompts from a test fixture that saves avatars, outfits and favorites. Missing: social features beyond user, friend, presence, invite, call, link sharing, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
+| Platform services | Partial | HttpService, secrets and policy fixtures, local InsertService models, asset versions and free assets, AssetService place, bundle, audio and package lookups, audio search, asset loads, mesh parts, editable images and meshes, wrap texture transfers between a mesh and its cage, and recorded uploads and place saves, MarketplaceService purchase, subscription and bundle prompts, receipts and local product data, analytics counters, and ContentProvider preloads and fetch statuses from fixtures. Text filtering through a local word list, badges, groups with allies, enemies and join prompts, player segments, brand projects, bans and experience configs. Teleports through TeleportService are recorded, and teleported players leave, with results from a test fixture. TextChatService delivers messages between clients with filtering, commands and delivery callbacks. LocalizationTables and Translators work on table entries and a cloud table fixture, formatting numbers and dates in en-us for every locale. MatchmakingService keeps server attributes from a fixture. CaptureService takes screenshots and videos and keeps each player's gallery, with prompts and uploads from a fixture. CommerceService product info and purchase prompts come from a fixture, granting bundled items and developer products. GenerationService meshes and models and TextGenerator replies come from fixtures. AvatarCreationService returns Roblox's UGC validation rules and answers creation prompts, avatar generation and auto-setup from a fixture. AvatarEditorService answers catalog, inventory, favorite, outfit and avatar rules queries from fixtures, with Roblox's request limit, and its prompts from a test fixture that saves avatars, outfits and favorites. Missing: social features beyond user, friend, presence, invite, call, link sharing, party, experience event and thumbnail lookups (which come from fixtures) and real purchases. |
 | Rendering and audio | Not simulated | Use [native recording](native.md) to capture a real Studio Play session. |
 
 See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for details of each system.
@@ -320,6 +320,33 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 249. [ ] **Splitting solids.** GeometryService `SplitApartAsync`. Studio raised "This API is not yet released!" on 2026-12-21, so it waits for Roblox to release it.
 250. [ ] **Older saved shapes.** Unions and MeshParts whose saved physics data is of a version before 8 collide as their shape. Places not saved lately hold them, and they are boxes today (found in item 245). Needs samples saved by older Studios, since a current one writes version 8.
 251. [ ] **Saved unions as operands.** GeometryService and the older solid modeling methods work on a saved union's exact geometry, from the operations saved in its `ChildData2`, not its collision hulls (found in item 245).
+252. [x] **Body movers.** (#PR) BodyVelocity, BodyPosition, BodyGyro, BodyForce, BodyThrust and BodyAngularVelocity push the part holding them. They did nothing before, and many games still use them for knockback, flight and vehicles.
+   Roblox documents what they do but not their forces, so gains, limits and `ReachedTarget` were fitted to Studio playtests on 2026-12-22.
+253. [x] **Movers on characters.** (#PR) LinearVelocity, VectorForce, AlignPosition, AlignOrientation, the other constraint movers and the body movers dash, lift, hold and turn living characters, from server scripts or the owning client's LocalScripts. Only impulses and velocity writes moved them before.
+   A grounded humanoid resists a push as Studio's does, so a weak mover only shifts it. Characters stay upright: movers turn them about the vertical only.
+254. [x] **Rocket propulsion.** (#PR) RocketPropulsion `Fire`, `Abort` and `ReachedTarget`, flying and facing its Target.
+255. [x] **Animation curves.** (#PR) FloatCurve, RotationCurve, Vector3Curve, EulerRotationCurve and MarkerCurve keys, markers and sampling, with Studio's automatic tangents, kept by clones, clients and saved places.
+   Every sampled value in the tests was read in Studio. The `ValuesAndTimes` format was read from curves it serialized.
+256. [x] **Assembly mass.** (#PR) `AssemblyMass` and `AssemblyCenterOfMass` cover the whole assembly for characters and anchored assemblies too, where they gave one part's, so a force of `AssemblyMass * Gravity` holds a character up (found in this run).
+257. [x] **Constrained values.** (#PR) IntConstrainedValue and DoubleConstrainedValue `Value`, `ConstrainedValue` and `Changed`.
+258. [x] **Matchmaking attributes.** (#PR) MatchmakingService server attributes, from a fixture or `InitializeServerAttributesForStudio`.
+259. [ ] **Animation clip provider.** AnimationClipProvider clips, registration and animation lists, from the fixtures KeyframeSequenceProvider uses, and GamePassService `PlayerHasPass`.
+260. [ ] **Fast characters on the ground.** A character moving at about 50 studs a second or more can miss the floor for a frame, entering Freefall and Landed (found in item 253).
+261. [ ] **Movers on parts a client owns.** A mover a LocalScript makes on a loose part its player owns, by SetNetworkOwner, moves the part (found in item 253).
+262. [ ] **Procedural models.** ProceduralModel `ForceGeneration`, `WaitForGenerationAsync` and `GenerationError`, running the Generator module, and GeneratedFolder `SetPrimaryPart`.
+263. [ ] **Haptic effects.** HapticEffect `Play`, `Stop`, `Ended` and custom waveforms, on clients whose fixture supports haptics. Studio fired no `Ended` without such a device, so the built-in effects' lengths need one to measure.
+264. [ ] **Video players.** VideoPlayer playback and events, VideoDisplay wiring, and VideoService samplers, from `headless.videos`.
+265. [ ] **Gamepad cursor.** GamepadService `EnableGamepadCursor`, `DisableGamepadCursor` and `GamepadCursorEnabled`, which Studio leaves off without a gamepad, and InputObject `IsModifierKeyDown`.
+266. [ ] **Moderation and recommendations.** ModerationService reviewable content, RecommendationService items and events, and IntegrityService's device trust callback, from fixtures.
+267. [ ] **Reflection.** ReflectionService classes, properties, methods and events, from the instance model's reflection data and the API reference, and SerializationService `SerializeValue` and `DeserializeValue`.
+268. [ ] **Audio channels and streams.** AudioChannelMixer and AudioChannelSplitter wiring, and AudioStreamReader and AudioStreamWriter buffers.
+269. [ ] **Animation players.** AnimationPlayer playback and parameters, and AnimationNodeDefinition input pins.
+270. [ ] **Sensors in air and water.** AtmosphereSensor `AirDensity` and `RelativeWindVelocity`, and FluidForceSensor's forces.
+271. [ ] **Rig, makeup and wrap helpers.** HumanoidRigDescription and DigitsRigDescription lookups, MakeupDescription `GetAppliedInstance`, WrapDeformer and WrapTextureTransfer, and the cage properties BaseWrap lists.
+272. [ ] **Drawn adornments and ads.** WireframeHandleAdornment lines and text, ParticleEmitter2D `Emit` and `Clear`, InputActionLabel's resolved text and image, and AdGui and AdPortal status.
+273. [ ] **Rare services.** MLService sessions, RemoteCommandService, NetworkClient events and NetworkServer `EncryptStringForPlayerId`.
+274. [ ] **Retired classes.** HopperBin, FlagStand, SkateboardPlatform, SkateboardController, CustomEvent and CustomEventReceiver.
+275. [ ] **Value curves.** ValueCurve and CompositeValueCurve. Studio's did nothing on 2026-12-22, returning empty results for every call, so they wait for Roblox to turn them on.
 
 ## Keeping it current
 
@@ -335,16 +362,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 <!-- parity:begin -->
 <!-- Generated by tests/parity.rs. Refresh with UPDATE_PARITY=1 cargo test --release --test parity -->
 
-**99% of the methods, events and callbacks** that game scripts can use on the 340 tracked classes are available (1314 of 1318). The baseline has 3129 members, from the Roblox engine API reference fetched 2026-12-22.
+**90% of the methods, events and callbacks** that game scripts can use on the 437 tracked classes are available (1357 of 1505). The baseline has 3778 members, from the Roblox engine API reference fetched 2026-12-22.
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (202 of 202), across 45 tracked datatypes. Datatype properties are counted separately.
 
 | Member kind | Available |
 | --- | --- |
-| Methods | 1015/1019 (99%) |
-| Events | 289/289 (100%) |
-| Callbacks | 10/10 (100%) |
-| Properties (readable) | 1801/1811 (99%) |
+| Methods | 1052/1172 (89%) |
+| Events | 295/322 (91%) |
+| Callbacks | 10/11 (90%) |
+| Properties (readable) | 2227/2273 (97%) |
 | Datatype constructors and functions | 92/92 (100%) |
 | Datatype methods | 99/99 (100%) |
 | Datatype properties | 189/189 (100%) |
@@ -354,15 +381,15 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 | Area | Methods | Events and callbacks | Properties (readable) |
 | --- | --- | --- | --- |
-| Scripts and instances | 122/122 (100%) | 41/41 (100%) | 65/65 (100%) |
-| Players and characters | 175/176 (99%) | 54/54 (100%) | 405/409 (99%) |
-| World and physics | 118/119 (99%) | 23/23 (100%) | 572/572 (100%) |
+| Scripts and instances | 124/138 (89%) | 44/51 (86%) | 76/77 (98%) |
+| Players and characters | 175/210 (83%) | 54/60 (90%) | 643/652 (98%) |
+| World and physics | 123/126 (97%) | 26/29 (89%) | 624/630 (99%) |
 | Navigation | 5/5 (100%) | 2/2 (100%) | 7/7 (100%) |
 | Networking | 12/12 (100%) | 8/8 (100%) | – |
 | Data | 55/55 (100%) | 4/4 (100%) | 17/17 (100%) |
-| Tweens and sound | 111/111 (100%) | 34/34 (100%) | 196/196 (100%) |
-| Input and UI | 161/163 (98%) | 102/102 (100%) | 515/521 (98%) |
-| Platform services | 256/256 (100%) | 31/31 (100%) | 24/24 (100%) |
+| Tweens and sound | 138/175 (78%) | 34/43 (79%) | 219/231 (94%) |
+| Input and UI | 161/176 (91%) | 102/104 (98%) | 617/633 (97%) |
+| Platform services | 259/275 (94%) | 31/32 (96%) | 24/26 (92%) |
 
 ### By class
 
@@ -710,6 +737,103 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 | GeometryService | World and physics | 7/8 (87%) | – | – |
 | GenerationService | Platform services | 3/3 (100%) | – | – |
 | TextGenerator | Platform services | 1/1 (100%) | – | 4/4 (100%) |
+| BodyVelocity | World and physics | 2/2 (100%) | – | 3/3 (100%) |
+| BodyPosition | World and physics | 1/1 (100%) | 1/1 (100%) | 4/4 (100%) |
+| BodyGyro | World and physics | – | – | 4/4 (100%) |
+| BodyForce | World and physics | – | – | 1/1 (100%) |
+| BodyThrust | World and physics | – | – | 2/2 (100%) |
+| BodyAngularVelocity | World and physics | – | – | 3/3 (100%) |
+| RocketPropulsion | World and physics | 2/2 (100%) | 1/1 (100%) | 11/11 (100%) |
+| Glue | World and physics | – | – | 4/4 (100%) |
+| VelocityMotor | World and physics | – | – | 4/4 (100%) |
+| AtmosphereSensor | World and physics | – | – | 0/2 (0%) |
+| FluidForceSensor | World and physics | 0/1 (0%) | – | 0/3 (0%) |
+| TerrainDetail | World and physics | – | – | 5/5 (100%) |
+| SkateboardPlatform | World and physics | 0/1 (0%) | 0/3 (0%) | 5/5 (100%) |
+| SensorBase | World and physics | – | 1/1 (100%) | 1/1 (100%) |
+| TerrainRegion | World and physics | – | – | 1/1 (100%) |
+| TriangleMeshPart | World and physics | – | – | 3/4 (75%) |
+| DynamicRotate | World and physics | – | – | 1/1 (100%) |
+| IntConstrainedValue | Scripts and instances | – | 1/1 (100%) | 4/4 (100%) |
+| DoubleConstrainedValue | Scripts and instances | – | 1/1 (100%) | 4/4 (100%) |
+| BinaryStringValue | Scripts and instances | – | 1/1 (100%) | – |
+| ProceduralModel | Scripts and instances | 0/2 (0%) | – | 2/3 (66%) |
+| GeneratedFolder | Scripts and instances | 0/1 (0%) | – | – |
+| CustomEvent | Scripts and instances | 0/2 (0%) | 0/2 (0%) | – |
+| CustomEventReceiver | Scripts and instances | 0/1 (0%) | 0/3 (0%) | 1/1 (100%) |
+| ReflectionService | Scripts and instances | 0/5 (0%) | – | – |
+| SerializationService | Scripts and instances | 0/2 (0%) | – | – |
+| NetworkClient | Scripts and instances | – | 0/2 (0%) | – |
+| NetworkServer | Scripts and instances | 0/1 (0%) | – | – |
+| UserSettings | Scripts and instances | 2/2 (100%) | – | – |
+| AvatarAccessoryRules | Players and characters | – | – | 15/15 (100%) |
+| AvatarAnimationRules | Players and characters | – | – | 11/11 (100%) |
+| AvatarBodyRules | Players and characters | – | – | 15/15 (100%) |
+| AvatarClothingRules | Players and characters | – | – | 14/14 (100%) |
+| AvatarCollisionRules | Players and characters | – | – | 5/5 (100%) |
+| MakeupDescription | Players and characters | 0/1 (0%) | – | 4/4 (100%) |
+| HumanoidRigDescription | Players and characters | 0/4 (0%) | – | 110/110 (100%) |
+| DigitsRigDescription | Players and characters | 0/4 (0%) | – | 41/41 (100%) |
+| AnimationPlayer | Players and characters | 0/5 (0%) | 0/2 (0%) | 5/7 (71%) |
+| AnimationNodeDefinition | Players and characters | 0/4 (0%) | 0/1 (0%) | 2/2 (100%) |
+| AnimationValueNodeDefinition | Players and characters | – | – | 2/2 (100%) |
+| WrapDeformer | Players and characters | 0/3 (0%) | – | – |
+| WrapTextureTransfer | Players and characters | 0/1 (0%) | – | 3/3 (100%) |
+| Skin | Players and characters | – | – | 1/1 (100%) |
+| HopperBin | Players and characters | – | 0/2 (0%) | 2/2 (100%) |
+| Flag | Players and characters | – | – | 1/1 (100%) |
+| FlagStand | Players and characters | – | 0/1 (0%) | 1/1 (100%) |
+| AnimationClipProvider | Players and characters | 0/11 (0%) | – | – |
+| GamePassService | Players and characters | 0/1 (0%) | – | – |
+| BaseWrap | Players and characters | – | – | 4/6 (66%) |
+| AnimationClip | Players and characters | – | – | 2/3 (66%) |
+| FloatCurve | Tweens and sound | 7/7 (100%) | – | 1/1 (100%) |
+| RotationCurve | Tweens and sound | 7/7 (100%) | – | 1/1 (100%) |
+| Vector3Curve | Tweens and sound | 4/4 (100%) | – | – |
+| EulerRotationCurve | Tweens and sound | 5/5 (100%) | – | 1/1 (100%) |
+| MarkerCurve | Tweens and sound | 4/4 (100%) | – | 1/1 (100%) |
+| ValueCurve | Tweens and sound | 0/8 (0%) | – | 0/2 (0%) |
+| CompositeValueCurve | Tweens and sound | 0/2 (0%) | – | 1/1 (100%) |
+| AudioChannelMixer | Tweens and sound | 0/3 (0%) | 0/1 (0%) | 1/1 (100%) |
+| AudioChannelSplitter | Tweens and sound | 0/3 (0%) | 0/1 (0%) | 1/1 (100%) |
+| AudioStreamReader | Tweens and sound | 0/5 (0%) | 0/1 (0%) | 2/4 (50%) |
+| AudioStreamWriter | Tweens and sound | 0/5 (0%) | 0/1 (0%) | 2/4 (50%) |
+| VideoPlayer | Tweens and sound | 0/7 (0%) | 0/4 (0%) | 5/11 (45%) |
+| VideoDisplay | Tweens and sound | 0/3 (0%) | 0/1 (0%) | 7/7 (100%) |
+| VideoService | Tweens and sound | 0/1 (0%) | – | – |
+| HapticEffect | Input and UI | 0/4 (0%) | 0/1 (0%) | 4/4 (100%) |
+| InputActionLabel | Input and UI | – | – | 10/12 (83%) |
+| SkateboardController | Input and UI | – | 0/1 (0%) | 0/2 (0%) |
+| UIBlur | Input and UI | – | – | 4/4 (100%) |
+| UIShadow | Input and UI | – | – | 10/10 (100%) |
+| ParticleEmitter2D | Input and UI | 0/2 (0%) | – | 31/31 (100%) |
+| GetTextBoundsParams | Input and UI | – | – | 5/5 (100%) |
+| SelectionSphere | Input and UI | – | – | 2/2 (100%) |
+| SurfaceSelection | Input and UI | – | – | 1/1 (100%) |
+| SelectionPartLasso | Input and UI | – | – | 1/1 (100%) |
+| SelectionPointLasso | Input and UI | – | – | 1/1 (100%) |
+| FloorWire | Input and UI | – | – | 8/8 (100%) |
+| WireframeHandleAdornment | Input and UI | 0/5 (0%) | – | 2/2 (100%) |
+| ColorGradingEffect | Input and UI | – | – | 1/1 (100%) |
+| Message | Input and UI | – | – | 1/1 (100%) |
+| AdGui | Input and UI | – | – | 0/5 (0%) |
+| GamepadService | Input and UI | 0/2 (0%) | – | 0/1 (0%) |
+| GuiBase3d | Input and UI | – | – | 3/3 (100%) |
+| PVAdornment | Input and UI | – | – | 1/1 (100%) |
+| PartAdornment | Input and UI | – | – | 1/1 (100%) |
+| InstanceAdornment | Input and UI | – | – | 1/1 (100%) |
+| SelectionLasso | Input and UI | – | – | 1/1 (100%) |
+| FaceInstance | Input and UI | – | – | 1/1 (100%) |
+| Feature | Input and UI | – | – | 4/4 (100%) |
+| TextChannelWindow | Input and UI | – | – | 3/3 (100%) |
+| ChatWindowMessageProperties | Input and UI | – | – | 6/6 (100%) |
+| MatchmakingService | Platform services | 3/3 (100%) | – | – |
+| RecommendationService | Platform services | 0/8 (0%) | – | – |
+| ModerationService | Platform services | 0/3 (0%) | – | – |
+| IntegrityService | Platform services | – | 0/1 (0%) | – |
+| MLService | Platform services | 0/1 (0%) | – | – |
+| RemoteCommandService | Platform services | 0/4 (0%) | – | – |
+| AdPortal | Platform services | – | – | 0/2 (0%) |
 
 </details>
 
@@ -774,6 +898,46 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 - **AvatarCreationService:** PrepareAvatarForPreviewAsync
 - **ScrollingFrame:** GetScrollVelocity, ResetScrollVelocity
 - **GeometryService:** SplitApartAsync
+- **FluidForceSensor:** EvaluateAsync
+- **SkateboardPlatform:** ApplySpecificImpulse, Equipped, MoveStateChanged, Unequipped
+- **ProceduralModel:** ForceGeneration, WaitForGenerationAsync
+- **GeneratedFolder:** SetPrimaryPart
+- **CustomEvent:** GetAttachedReceivers, ReceiverConnected, ReceiverDisconnected, SetValue
+- **CustomEventReceiver:** EventConnected, EventDisconnected, GetCurrentValue, SourceValueChanged
+- **ReflectionService:** GetClass, GetClasses, GetEventsOfClass, GetMethodsOfClass, GetPropertiesOfClass
+- **SerializationService:** DeserializeValue, SerializeValue
+- **NetworkClient:** ConnectionAccepted, ConnectionFailed
+- **NetworkServer:** EncryptStringForPlayerId
+- **MakeupDescription:** GetAppliedInstance
+- **HumanoidRigDescription:** GetJointFromName, GetJointNames, GetR15JointNames, GetR6JointNames
+- **DigitsRigDescription:** GetFingerControl, GetFingerTip, SetFingerControl, SetFingerTip
+- **AnimationPlayer:** Ended, GetParameter, Pause, Play, SetParameter, Stop, Stopped
+- **AnimationNodeDefinition:** AddInputPin, GetOrderedInputPinNames, InputPinsChanged, RemoveInputPin, SetOrderedInputPinNames
+- **WrapDeformer:** CreateEditableMeshAsync, GetDeformedCFrameAsync, SetCageMeshContent
+- **WrapTextureTransfer:** PrepareProjectionMeshDataAsync
+- **HopperBin:** Deselected, Selected
+- **FlagStand:** FlagCaptured
+- **AnimationClipProvider:** AddAnimatedImageClipAsync, GetAnimatedImageClipFramesAsync, GetAnimatedImageClipsAsync, GetAnimatedImageClipsChangedSignal, GetAnimatedImageFrameIndexAtTimeAsync, GetAnimationClipAsync, GetAnimations, GetAnimationsAsync, GetClipEvaluatorAsync, RegisterActiveAnimationClip, RegisterAnimationClip
+- **GamePassService:** PlayerHasPass
+- **ValueCurve:** GetKeyAtIndex, GetKeyIndicesAtTime, GetKeys, GetValueAtTime, InsertKey, InsertKeyValue, RemoveKeyAtIndex, SetKeys
+- **CompositeValueCurve:** GetComponentCurves, GetValueAtTime
+- **AudioChannelMixer:** GetConnectedWires, GetInputPins, GetOutputPins, WiringChanged
+- **AudioChannelSplitter:** GetConnectedWires, GetInputPins, GetOutputPins, WiringChanged
+- **AudioStreamReader:** GetConnectedWires, GetInputPins, GetOutputPins, Peek, Read, WiringChanged
+- **AudioStreamWriter:** GetConnectedWires, GetInputPins, GetOutputPins, Space, WiringChanged, Write
+- **VideoPlayer:** DidEnd, DidLoop, GetConnectedWires, GetInputPins, GetOutputPins, LoadAsync, Pause, Play, PlayFailed, Unload, WiringChanged
+- **VideoDisplay:** GetConnectedWires, GetInputPins, GetOutputPins, WiringChanged
+- **VideoService:** CreateVideoSamplerAsync
+- **HapticEffect:** Ended, GetWaveformKeys, Play, SetWaveformKeys, Stop
+- **SkateboardController:** AxisChanged
+- **ParticleEmitter2D:** Clear, Emit
+- **WireframeHandleAdornment:** AddLine, AddLines, AddPath, AddText, Clear
+- **GamepadService:** DisableGamepadCursor, EnableGamepadCursor
+- **RecommendationService:** GenerateItemListAsync, GetRecommendationItemAsync, LogActionEvent, LogImpressionEvent, LogPreferenceEvent, RegisterItemAsync, RemoveItemAsync, UpdateItemAsync
+- **ModerationService:** BindReviewableContentEventProcessor, CreateReviewableContentAsync, CreateReviewableContentKey
+- **IntegrityService:** EvaluatePlayerDeviceTrust
+- **MLService:** CreateSessionAsync
+- **RemoteCommandService:** GetExecutingPlayer, GetReceivedUpdateSignal, GetStoppingSignal, SendUpdate
 
 </details>
 
