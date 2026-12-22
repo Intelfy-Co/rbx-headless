@@ -545,8 +545,13 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end
 	host.shapeKind = shape
+	-- A WorldModel is a world of its own: parts in one, in the Workspace too, are not in
+	-- the Workspace's.
+	function host.inWorld(p)
+		return p.Parent ~= nil and p:FindFirstAncestorWhichIsA("WorldRoot") == world
+	end
 	local function update(p)
-		if p.ClassName ~= "Terrain" and p.Parent and p:IsDescendantOf(world) and (p.CanQuery or p.CanCollide) then
+		if p.ClassName ~= "Terrain" and (p.CanQuery or p.CanCollide) and host.inWorld(p) then
 			local id = ids[p]
 			if not id then
 				nextId += 1
@@ -1482,18 +1487,54 @@ return function(host, env, world, heartbeat, signal)
 		local include = params.FilterType == Enum.RaycastFilterType.Include
 		return within(p, params.FilterDescendantsInstances or {}) == include
 	end
-	local function visible(ws, part)
-		if ws == world then
-			return part
+	local visible
+	do
+		-- The parts of the WorldModel being queried, by the IDs they have meanwhile.
+		local modelled = {}
+		local MODEL_IDS = 3000000000
+		visible = function(ws, id)
+			if ws == world then
+				return parts[id]
+			elseif ws.ClassName == "WorldModel" then
+				return modelled[id]
+			end
+			return host.replica(ws, parts[id])
 		end
-		return host.replica(ws, part)
+		-- Queries work on any WorldRoot. A WorldModel in the DataModel has its own parts
+		-- indexed for the length of the query; elsewhere it finds nothing, as in Studio.
+		function host.query(name, fn)
+			method("WorldRoot", name, function(ws, ...)
+				if ws.ClassName ~= "WorldModel" then
+					return fn(ws, ...)
+				end
+				if ws:FindFirstAncestorOfClass("DataModel") then
+					local id = MODEL_IDS
+					for _, p in ws:GetDescendants() do
+						if isPart(p) and (p.CanQuery or p.CanCollide) and p:FindFirstAncestorWhichIsA("WorldRoot") == ws then
+							id += 1
+							modelled[id] = p
+							host.upsert(id, p.CFrame, p.Size, shape(p), false)
+						end
+					end
+				end
+				local found = table.pack(pcall(fn, ws, ...))
+				for id in modelled do
+					host.remove(id)
+				end
+				table.clear(modelled)
+				if not found[1] then
+					error(found[2], 0)
+				end
+				return table.unpack(found, 2, found.n)
+			end)
+		end
 	end
 	local function cast(ws, p, r, d, params)
 		flush()
 		ensureGrid(p, p + d, r + 0.01)
 		local hits = host.cast(p, d, r)
 		for i = 1, #hits, 3 do
-			local part = visible(ws, parts[hits[i]])
+			local part = visible(ws, hits[i])
 			if
 				match(part, params)
 				and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
@@ -1513,12 +1554,12 @@ return function(host, env, world, heartbeat, signal)
 	-- A Margin turns a ray into a sphere cast of that radius. SizeGradient scales a
 	-- sphere's radius and margin together, and has nothing to scale on a ray.
 	local sweep
-	method("Workspace", "Raycast", function(ws, p, d, params)
+	host.query("Raycast", function(ws, p, d, params)
 		params = rayParams(params, 3, "Raycast")
 		stats.rays += 1
 		return cast(ws, p, if params then params.Margin else 0, d, params)
 	end)
-	method("Workspace", "Spherecast", function(ws, p, r, d, params)
+	host.query("Spherecast", function(ws, p, r, d, params)
 		assert(r > 0, "Expected positive radius")
 		params = rayParams(params, 4, "Spherecast")
 		stats.spheres += 1
@@ -1547,7 +1588,7 @@ return function(host, env, world, heartbeat, signal)
 		ensureGrid(cf.Position, cf.Position + d, reach + 0.01)
 		local hits = host.shapecast(cf, size, kind, d, margin, gradient)
 		for i = 1, #hits, 4 do
-			local part = visible(ws, parts[hits[i]])
+			local part = visible(ws, hits[i])
 			if
 				match(part, params)
 				and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
@@ -1564,10 +1605,10 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return nil
 	end
-	method("Workspace", "Blockcast", function(ws, cf, size, d, params)
+	host.query("Blockcast", function(ws, cf, size, d, params)
 		return sweep(ws, cf, size, "Block", d, rayParams(params, 4, "Blockcast"))
 	end)
-	method("Workspace", "Shapecast", function(ws, part, d, params, cf, size)
+	host.query("Shapecast", function(ws, part, d, params, cf, size)
 		assert(typeof(part) == "Instance" and part:IsA("BasePart"), "Shapecast expects a BasePart")
 		assert(part.ClassName ~= "Terrain", "Shapecast cannot cast Terrain")
 		params = rayParams(params, 3, "Shapecast")
@@ -1580,7 +1621,7 @@ return function(host, env, world, heartbeat, signal)
 		ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance)
 		local out = {}
 		for _, i in host.overlap(cf, size, kind, tolerance) do
-			local p = visible(ws, parts[i])
+			local p = visible(ws, i)
 			if p ~= ignore and not terrainParts[i] and match(p, params) then
 				table.insert(out, p)
 				if params and #out == params.MaxParts then
@@ -1590,18 +1631,18 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return out
 	end
-	method("Workspace", "GetPartBoundsInBox", function(ws, cf, size, params)
+	host.query("GetPartBoundsInBox", function(ws, cf, size, params)
 		return overlap(ws, cf, size, "Block", overlapParams(params, 3, "GetPartBoundsInBox"))
 	end)
-	method("Workspace", "GetPartBoundsInRadius", function(ws, pos, r, params)
+	host.query("GetPartBoundsInRadius", function(ws, pos, r, params)
 		params = overlapParams(params, 3, "GetPartBoundsInRadius")
 		return overlap(ws, CFrame.new(pos), Vector3.one * (2 * r), "Ball", params)
 	end)
-	method("Workspace", "GetPartsInPart", function(ws, p, params)
+	host.query("GetPartsInPart", function(ws, p, params)
 		return overlap(ws, p.CFrame, p.Size, shape(p), overlapParams(params, 2, "GetPartsInPart"), p)
 	end)
 	-- Parts overlap when they penetrate by more than overlapIgnored studs.
-	method("Workspace", "ArePartsTouchingOthers", function(ws, list, ignored)
+	host.query("ArePartsTouchingOthers", function(ws, list, ignored)
 		ignored = ignored or 0.0002
 		local own = {}
 		for _, p in list do
@@ -6141,8 +6182,10 @@ return function(host, env, world, heartbeat, signal)
 		local function rebuild()
 			topology = false
 			local list, index, joined = {}, {}, {}
+			local nested = false
 			for _, o in world:GetDescendants() do
-				if isPart(o) and o.ClassName ~= "Terrain" then
+				nested = nested or o.ClassName == "WorldModel"
+				if isPart(o) and o.ClassName ~= "Terrain" and (not nested or host.inWorld(o)) then
 					table.insert(list, o)
 					index[o] = #list
 				elseif host.rigidJoint(o) and not host.seatWeld(o) then
