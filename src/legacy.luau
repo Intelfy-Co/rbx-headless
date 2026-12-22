@@ -848,7 +848,7 @@ return function(host, env, heartbeat)
 	} do
 		for old, current in names do
 			alias(class, old, function(o)
-				return BrickColor.new(o[current])
+				return host.brickColor(o[current])
 			end, function(o, v)
 				o[current] = v.Color
 			end, "BrickColor")
@@ -868,7 +868,7 @@ return function(host, env, heartbeat)
 	end, "Vector3")
 	for _, class in { "TextLabel", "TextButton", "TextBox" } do
 		alias(class, "TextColor", function(o)
-			return BrickColor.new(o.TextColor3)
+			return host.brickColor(o.TextColor3)
 		end, function(o, v)
 			o.TextColor3 = v.Color
 		end, "BrickColor")

@@ -199,7 +199,7 @@ return function(host)
 		local key, color = part .. "Color", part .. "Color3"
 		bodyEntries[key] = {
 			function(o)
-				return BrickColor.new(o[color])
+				return host.brickColor(o[color])
 			end,
 			function(o, v)
 				expect(key, "BrickColor", v)

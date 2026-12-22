@@ -341,6 +341,32 @@ return function(host, env)
 	strict(CFrame.identity, "sub", { CFrame = { Vector3 = true } })
 	strict(CFrame.identity, "mul", { CFrame = { Vector3 = true, CFrame = true } })
 
+	-- The BrickColor closest to a color: the least sum of differences of its red, green
+	-- and blue, and among equals the lowest number.
+	local bricks
+	local function closest(r, g, b)
+		if not bricks then
+			bricks = {}
+			for n = 1, 1032 do
+				local c = BrickColor.new(n)
+				if c.Number == n then
+					table.insert(bricks, { c, math.round(c.R * 255), math.round(c.G * 255), math.round(c.B * 255) })
+				end
+			end
+		end
+		r, g, b = math.clamp(r, 0, 1) * 255, math.clamp(g, 0, 1) * 255, math.clamp(b, 0, 1) * 255
+		local best, least = nil, math.huge
+		for _, row in bricks do
+			local off = math.abs(row[2] - r) + math.abs(row[3] - g) + math.abs(row[4] - b)
+			if off < least then
+				best, least = row[1], off
+			end
+		end
+		return best or BrickColor.new(194)
+	end
+	function host.brickColor(color)
+		return closest(color.R, color.G, color.B)
+	end
 
 	---- Constructors
 	local function extend(name, members)
@@ -561,6 +587,12 @@ return function(host, env)
 				return BrickColor.new("Really black")
 			elseif n < 3 and type(first) ~= "number" and type(first) ~= "string" and typeof(first) ~= "Color3" then
 				error(`invalid argument #1 to 'new' (Color3 expected, got {got(first)})`, 2)
+			end
+			if typeof(first) == "Color3" then
+				return closest(first.R, first.G, first.B)
+			elseif n >= 3 then
+				local _, green, blue = ...
+				return closest(num(first), num(green), num(blue))
 			end
 			return BrickColor.new(...)
 		end,
