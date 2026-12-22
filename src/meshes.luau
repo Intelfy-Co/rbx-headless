@@ -1343,6 +1343,30 @@ return function(host, env)
 		local lo, hi = bounds(s)
 		return { MeshSize = hi - lo, Vertices = points, Faces = faces, UVs = uvs }
 	end
+	-- A fixed-size copy of the mesh a Content or content ID names, each vertex moved.
+	function host.deformedMesh(content, id, move)
+		local mesh = host.meshFromContent(content)
+		local s
+		if mesh then
+			s = copy(meshes[mesh], true)
+		else
+			local uri = if id ~= "" then id else content.Uri or ""
+			local all = headless.meshes or {}
+			local fixture = all[uri] or all[tonumber(string.match(uri, "(%d+)$") or "")]
+			if not fixture then
+				if uri ~= "" then
+					host.limit("missingAsset")
+					headless.missingAssets[uri] = true
+				end
+				return nil
+			end
+			s = load(fixture, true)
+		end
+		for _, v in s[VERTEX] do
+			v.p = move(v.p)
+		end
+		return new(s)
+	end
 	function host.copyMesh(mesh)
 		local s = meshes[mesh]
 		return s and not host.isDestroyed(mesh) and new(copy(s, s.fixed)) or nil
