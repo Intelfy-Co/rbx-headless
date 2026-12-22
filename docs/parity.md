@@ -336,7 +336,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 262. [x] **Procedural models.** ProceduralModel `ForceGeneration`, `WaitForGenerationAsync` and `GenerationError`, running the Generator module, and GeneratedFolder `SetPrimaryPart`.
 263. [ ] **Haptic effects.** HapticEffect `Play`, `Stop`, `Ended` and custom waveforms, on clients whose fixture supports haptics. Studio fired no `Ended` without such a device, so the built-in effects' lengths need one to measure.
 264. [x] **Video players.** VideoPlayer playback and events, VideoDisplay wiring, and VideoService samplers, from `headless.videos`.
-265. [ ] **Gamepad cursor.** GamepadService `EnableGamepadCursor`, `DisableGamepadCursor` and `GamepadCursorEnabled`, which Studio leaves off without a gamepad, and InputObject `IsModifierKeyDown`.
+265. [x] **Gamepad cursor.** GamepadService `EnableGamepadCursor`, `DisableGamepadCursor` and `GamepadCursorEnabled`, which Studio leaves off without a gamepad, and InputObject `IsModifierKeyDown`.
 266. [ ] **Moderation and recommendations.** ModerationService reviewable content, RecommendationService items and events, and IntegrityService's device trust callback, from fixtures.
 267. [ ] **Reflection.** ReflectionService classes, properties, methods and events, from the instance model's reflection data and the API reference, and SerializationService `SerializeValue` and `DeserializeValue`.
 268. [ ] **Audio channels and streams.** AudioChannelMixer and AudioChannelSplitter wiring, and AudioStreamReader and AudioStreamWriter buffers.
@@ -349,6 +349,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 275. [ ] **Value curves.** ValueCurve and CompositeValueCurve. Studio's did nothing on 2026-12-22, returning empty results for every call, so they wait for Roblox to turn them on.
 276. [ ] **Animated images and clip evaluators.** AnimationClipProvider's AnimatedImage clips and `GetClipEvaluatorAsync`. Studio raised "AnimatedImage is not enabled" and "GetClipEvaluatorAsync is not currently enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 259).
 277. [ ] **Video preloading.** VideoPlayer `LoadAsync`. Studio raised "loadAsync is not enabled" on 2026-12-22, so it waits for Roblox to turn it on (found in item 264).
+278. [ ] **Enum item order.** `Enum:GetEnumItems` lists items in the same order on every run, as Roblox does; the order changes between runs today (found in item 265).
 
 ## Keeping it current
 

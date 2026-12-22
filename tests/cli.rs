@@ -18763,3 +18763,83 @@ fn video_players_play_wire_and_sample() {
         0,
     );
 }
+
+#[test]
+fn the_gamepad_cursor_and_modifier_keys() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local world = headless.clientGame(player)
+        local service, input = world:GetService("GamepadService"), world:GetService("UserInputService")
+        local gui = Instance.new("ScreenGui")
+        gui.IgnoreGuiInset = true
+        gui.Parent = world:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui") or Instance.new("PlayerGui", world:GetService("Players").LocalPlayer)
+        local button = Instance.new("TextButton")
+        button.Position, button.Size, button.Parent = UDim2.fromOffset(100, 200), UDim2.fromOffset(80, 40), gui
+        local clicks, entered, changes = 0, 0, 0
+        button.Activated:Connect(function() clicks += 1 end)
+        button.MouseEnter:Connect(function() entered += 1 end)
+        service:GetPropertyChangedSignal("GamepadCursorEnabled"):Connect(function() changes += 1 end)
+        -- Without a gamepad it stays off.
+        service:EnableGamepadCursor(button)
+        assert(service.GamepadCursorEnabled == false and changes == 0)
+        headless.gamepad(player, Enum.UserInputType.Gamepad1)
+        service:EnableGamepadCursor(button)
+        assert(service.GamepadCursorEnabled and changes == 1 and entered == 1)
+        local center = button.AbsolutePosition + button.AbsoluteSize / 2
+        assert(headless.mouseLocation == center, tostring(headless.mouseLocation))
+        -- ButtonA clicks what the cursor is over.
+        headless.key(player, Enum.KeyCode.ButtonA, true)
+        headless.key(player, Enum.KeyCode.ButtonA, false)
+        assert(clicks == 1, clicks)
+        -- Objects that cannot start it give the default position and a warning.
+        local viewport = world:GetService("Workspace").CurrentCamera.ViewportSize
+        button.Visible = false
+        service:EnableGamepadCursor(button)
+        assert(headless.mouseLocation == viewport / 2 and headless.status().warnings == 1)
+        button.Visible = true
+        button.Position = UDim2.fromOffset(-20, 0)
+        service:EnableGamepadCursor(button)
+        assert(headless.mouseLocation == viewport / 2 and headless.status().warnings == 2)
+        assert(not pcall(service.EnableGamepadCursor, service, Instance.new("Frame")))
+        assert(not pcall(service.EnableGamepadCursor, service, workspace))
+        -- A scrolling frame brings its child into view.
+        local scroller, row = Instance.new("ScrollingFrame"), Instance.new("Frame")
+        scroller.Size, scroller.CanvasSize, scroller.Parent = UDim2.fromOffset(200, 100), UDim2.fromOffset(0, 1000), gui
+        row.Position, row.Size, row.Parent = UDim2.fromOffset(0, 500), UDim2.fromOffset(100, 20), scroller
+        service:EnableGamepadCursor(row)
+        assert(scroller.CanvasPosition.Y == 420, tostring(scroller.CanvasPosition))
+        assert(headless.mouseLocation == row.AbsolutePosition + row.AbsoluteSize / 2 and headless.status().warnings == 2)
+        service:DisableGamepadCursor()
+        assert(not service.GamepadCursorEnabled and changes == 2)
+        service:EnableGamepadCursor()
+        headless.gamepad(player, Enum.UserInputType.Gamepad1, false)
+        assert(not service.GamepadCursorEnabled, "it goes with its gamepad")
+        -- InputObjects report the modifiers held.
+        local held
+        input.InputBegan:Connect(function(object)
+            held = {}
+            for _, key in Enum.ModifierKey:GetEnumItems() do
+                if object:IsModifierKeyDown(key) then table.insert(held, key.Name) end
+            end
+            table.sort(held)
+        end)
+        headless.key(player, Enum.KeyCode.E, true)
+        assert(#held == 0)
+        headless.key(player, Enum.KeyCode.RightShift, true)
+        headless.key(player, Enum.KeyCode.LeftControl, true)
+        headless.key(player, Enum.UserInputType.MouseButton1, true)
+        assert(table.concat(held, ",") == "Ctrl,Shift", table.concat(held, ","))
+        headless.key(player, Enum.KeyCode.RightShift, false)
+        headless.key(player, Enum.KeyCode.F, true)
+        assert(table.concat(held, ",") == "Ctrl", table.concat(held, ","))
+    "#,
+        ],
+        0,
+    );
+}

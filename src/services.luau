@@ -4655,13 +4655,13 @@ return function(host, env, heartbeat, signal)
 		return box
 	end
 	local function noInput()
-		return {
+		return host.inputObject(nil, {
 			KeyCode = Enum.KeyCode:FromValue(0),
 			UserInputType = Enum.UserInputType.None,
 			UserInputState = Enum.UserInputState.None,
 			Position = Vector3.zero,
 			Delta = Vector3.zero,
-		}
+		})
 	end
 	local function release(input, box, submitted, cause)
 		local was = host.keyboardShown(input)
@@ -4784,6 +4784,40 @@ return function(host, env, heartbeat, signal)
 			held[s] = state
 		end
 		return state
+	end
+	-- An InputObject, whose IsModifierKeyDown reads the keyboard of its client.
+	do
+		local MODIFIERS = {
+			[Enum.ModifierKey.Shift] = { Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift },
+			[Enum.ModifierKey.Ctrl] = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl },
+			[Enum.ModifierKey.Alt] = { Enum.KeyCode.LeftAlt, Enum.KeyCode.RightAlt },
+			[Enum.ModifierKey.Meta] = { Enum.KeyCode.LeftMeta, Enum.KeyCode.RightMeta, Enum.KeyCode.LeftSuper, Enum.KeyCode.RightSuper },
+		}
+		local metas = {}
+		function host.inputObject(input, data)
+			if not input then
+				input = false
+			end
+			if not metas[input] then
+				metas[input] = {
+					__index = {
+						IsModifierKeyDown = function(_, modifier)
+							if type(modifier) == "string" then
+								modifier = Enum.ModifierKey:FromName(modifier)
+							end
+							local keys = MODIFIERS[modifier] or error(`Unable to cast {typeof(modifier)} to ModifierKey`, 2)
+							for _, held in if input then inputs(input).keys else {} do
+								if table.find(keys, held.KeyCode) then
+									return true
+								end
+							end
+							return false
+						end,
+					},
+				}
+			end
+			return setmetatable(data, metas[input])
+		end
 	end
 	local GAMEPAD_KEYS = {
 		Enum.KeyCode.ButtonX,
@@ -4920,13 +4954,13 @@ return function(host, env, heartbeat, signal)
 		local pad = inputs(s).pads[kind]
 		local list = {}
 		for _, key in if pad then GAMEPAD_KEYS else {} do
-			table.insert(list, pad[key] or {
+			table.insert(list, pad[key] or host.inputObject(s, {
 				KeyCode = key,
 				UserInputType = kind,
 				UserInputState = Enum.UserInputState.None,
 				Position = Vector3.zero,
 				Delta = Vector3.zero,
-			})
+			}))
 		end
 		return list
 	end)
@@ -5881,6 +5915,9 @@ return function(host, env, heartbeat, signal)
 		host.onClient(player, function()
 			local e = if connected ~= false then input.GamepadConnected else input.GamepadDisconnected
 			e:fire(kind)
+			if not overrides[input].GamepadEnabled then
+				world:GetService("GamepadService"):DisableGamepadCursor()
+			end
 		end)
 	end
 	-- GUI hit tests use the estimated layout. The objects at a point come from a
@@ -6153,13 +6190,13 @@ return function(host, env, heartbeat, signal)
 				end
 			end)
 			host.onClient(player, function()
-				input.InputChanged:fire({
+				input.InputChanged:fire(host.inputObject(input, {
 					KeyCode = Enum.KeyCode:FromValue(0),
 					UserInputType = Enum.UserInputType.MouseMovement,
 					UserInputState = Enum.UserInputState.Change,
 					Position = Vector3.new(from.X, from.Y, 0),
 					Delta = Vector3.new(delta.X, delta.Y, 0),
-				}, false)
+				}), false)
 				mouseEvent(player, "Move")
 			end)
 			return
@@ -6189,13 +6226,13 @@ return function(host, env, heartbeat, signal)
 			end
 			hovered[input] = now
 			host.announceGuiStates(before)
-			input.InputChanged:fire({
+			input.InputChanged:fire(host.inputObject(input, {
 				KeyCode = Enum.KeyCode:FromValue(0),
 				UserInputType = Enum.UserInputType.MouseMovement,
 				UserInputState = Enum.UserInputState.Change,
 				Position = Vector3.new(position.X, position.Y, 0),
 				Delta = Vector3.zero,
-			}, sunk)
+			}), sunk)
 			mouseEvent(player, "Move")
 		end)
 	end
@@ -6300,13 +6337,13 @@ return function(host, env, heartbeat, signal)
 			end
 			host.wheelScroll(list, delta)
 			local at = headless.mouseLocation or Vector2.zero
-			input.InputChanged:fire({
+			input.InputChanged:fire(host.inputObject(input, {
 				KeyCode = Enum.KeyCode:FromValue(0),
 				UserInputType = Enum.UserInputType.MouseWheel,
 				UserInputState = Enum.UserInputState.Change,
 				Position = Vector3.new(at.X, at.Y, delta),
 				Delta = Vector3.zero,
-			}, sunk)
+			}), sunk)
 			input.PointerAction:fire(delta, Vector2.zero, 0, sunk)
 			mouseEvent(player, if delta > 0 then "WheelForward" else "WheelBackward")
 		end)
@@ -6336,13 +6373,13 @@ return function(host, env, heartbeat, signal)
 			return motion[input]
 		end
 		local function reading(kind, position, delta)
-			return {
+			return host.inputObject(input, {
 				KeyCode = Enum.KeyCode:FromValue(0),
 				UserInputType = kind,
 				UserInputState = Enum.UserInputState.Change,
 				Position = position,
 				Delta = delta or Vector3.zero,
-			}
+			})
 		end
 		local function angles(cf)
 			return Vector3.new(cf:ToEulerAnglesXYZ())
@@ -6427,20 +6464,20 @@ return function(host, env, heartbeat, signal)
 			else input.InputChanged
 		for i, at in positions do
 			local from = moved and moved[i] or at
-			input[key]:fire({
+			input[key]:fire(host.inputObject(input, {
 				KeyCode = Enum.KeyCode:FromValue(0),
 				UserInputType = Enum.UserInputType.Touch,
 				UserInputState = state,
 				Position = Vector3.new(at.X, at.Y, 0),
 				Delta = Vector3.new(at.X - from.X, at.Y - from.Y, 0),
-			}, sunk)
-			event:fire({
+			}), sunk)
+			event:fire(host.inputObject(input, {
 				KeyCode = Enum.KeyCode:FromValue(0),
 				UserInputType = Enum.UserInputType.Touch,
 				UserInputState = state,
 				Position = Vector3.new(at.X, at.Y, 0),
 				Delta = Vector3.new(at.X - from.X, at.Y - from.Y, 0),
-			}, sunk)
+			}), sunk)
 		end
 	end
 	-- Taps one or more fingers at once: the touches, TouchTap, TouchTapInWorld and
@@ -6867,13 +6904,13 @@ return function(host, env, heartbeat, signal)
 		local pad = inputs(input).pads[gamepad]
 		local last = pad[stick] and pad[stick].Position or Vector3.zero
 		local at = Vector3.new(position.X, position.Y, 0)
-		local data = {
+		local data = host.inputObject(input, {
 			KeyCode = stick,
 			UserInputType = gamepad,
 			UserInputState = Enum.UserInputState.Change,
 			Position = at,
 			Delta = at - last,
-		}
+		})
 		pad[stick] = data
 		host.onClient(player, function()
 			interacted(input, true)
@@ -6889,13 +6926,13 @@ return function(host, env, heartbeat, signal)
 		local input = world:GetService("UserInputService")
 		host.active(player)
 		local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
-		local data = {
+		local data = host.inputObject(input, {
 			KeyCode = key,
 			UserInputType = Enum.UserInputType.Keyboard,
 			UserInputState = state,
 			Position = Vector3.zero,
 			Delta = Vector3.zero,
-		}
+		})
 		local own = inputs(input)
 		local list = own.keys
 		if typeof(key) == "EnumItem" and key.EnumType == Enum.UserInputType then
@@ -6952,11 +6989,23 @@ return function(host, env, heartbeat, signal)
 			local overGui = data.UserInputType ~= Enum.UserInputType.Keyboard
 				and MOUSE_BUTTONS[data.UserInputType]
 				and guiClick(input, data, down)
+			-- ButtonA presses what the gamepad cursor is over.
+			if host.gamepadCursor(input) and data.KeyCode == Enum.KeyCode.ButtonA then
+				local at = headless.mouseLocation or Vector2.zero
+				overGui = guiClick(input, host.inputObject(input, {
+					KeyCode = Enum.KeyCode:FromValue(0),
+					UserInputType = Enum.UserInputType.MouseButton1,
+					UserInputState = state,
+					Position = Vector3.new(at.X, at.Y, 0),
+					Delta = Vector3.zero,
+				}), down)
+			end
 			-- Gamepad selection takes a press before context actions do, so a selected
 			-- button's ButtonA does not also jump.
-			local navigated = down and isGamepad(data.UserInputType) and navigate(world, input, data)
-			local sink = not navigated and dispatch(cas, data, state)
-			if not sink and not navigated then
+			local navigated = down and not overGui and isGamepad(data.UserInputType) and navigate(world, input, data)
+			local pressed = overGui and isGamepad(data.UserInputType)
+			local sink = not navigated and not pressed and dispatch(cas, data, state)
+			if not sink and not navigated and not pressed then
 				activate(cas, data, down)
 			end
 			if not sink and down and not navigated and (data.KeyCode == Enum.KeyCode.ButtonSelect or data.KeyCode == Enum.KeyCode.BackSlash) then

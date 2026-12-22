@@ -1883,6 +1883,7 @@ return function(host, env, world, heartbeat, signal)
 				"csg",
 				"curves",
 				"datastore",
+				"gamepadcursor",
 				"globals",
 				"images",
 				"inputactions",
