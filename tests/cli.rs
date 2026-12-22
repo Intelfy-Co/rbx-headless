@@ -21504,3 +21504,40 @@ fn vectors_sizes_masses_and_angles_keep_32_bit_numbers() {
         0,
     );
 }
+
+#[test]
+fn wait_for_child_refuses_timeouts_that_are_not_positive() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and err == want, tostring(err))
+        end
+        local folder = Instance.new("Folder")
+        local kid = Instance.new("Folder", folder)
+        kid.Name = "Kid"
+        for _, timeout in { 0, -1, 0 / 0 } do
+            for _, name in { "Kid", "Nope" } do
+                fails("illegal argument #2 (timeOut must be greater than 0)", folder.WaitForChild, folder, name, timeout)
+            end
+        end
+        fails("Argument 1 missing or nil", folder.WaitForChild, folder)
+        assert(folder:WaitForChild("Nope", 1e-9) == nil and folder:WaitForChild("Kid", 1) == kid)
+        -- Any other timeout counts as none, so the wait goes on.
+        local found
+        task.spawn(function() found = folder:WaitForChild("Late", "0.01") end)
+        task.wait(0.5)
+        assert(found == nil)
+        local late = Instance.new("Folder")
+        late.Name = "Late"
+        late.Parent = folder
+        task.wait(0.1)
+        assert(found == late)
+    "#,
+        ],
+        0,
+    );
+}

@@ -157,6 +157,14 @@ method("Workspace", "GetServerTimeNow", function()
 end)
 local waits = {}
 method("Instance", "WaitForChild", function(self, name, timeout)
+	if name == nil then
+		error("Argument 1 missing or nil", 0)
+	elseif type(timeout) ~= "number" then
+		-- Roblox ignores any other timeout and waits on.
+		timeout = nil
+	elseif not (timeout > 0) then
+		error("illegal argument #2 (timeOut must be greater than 0)", 0)
+	end
 	local start = clock()
 	local key = coroutine.running()
 	while true do
