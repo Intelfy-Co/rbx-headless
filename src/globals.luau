@@ -827,10 +827,10 @@ return function(host, env, now)
 	end
 	env.Instance = table.freeze(setmetatable({ new = new, fromExisting = fromExisting }, { __index = Instance }))
 
-	-- settings() and UserSettings() return one GlobalSettings and one UserSettings per
+	-- UserSettings() returns the UserSettings of a
 	-- server or client, with the child names Roblox uses. UserGameSettings starts at
-	-- Roblox's defaults. No fast flags or user features exist unless a test lists them
-	-- in headless.fastFlags or headless.userFeatures.
+	-- Roblox's defaults. No user features exist unless a test lists them
+	-- in headless.userFeatures.
 	local providers = {}
 	local function provide(root, services)
 		providers[root] = services
@@ -873,6 +873,23 @@ return function(host, env, now)
 			return nil
 		end,
 	}
+	-- What Roblox puts in a service, as classes, added on its first use.
+	host.serviceContents = {
+		ControllerService = { "HumanoidController" },
+		CoreGuiConfiguration = { "PlayerListConfiguration", "CapturesViewConfiguration", "SelfViewConfiguration" },
+		GuiService = { "ScreenshotHud" },
+	}
+	local filled = setmetatable({}, { __mode = "k" })
+	function host.fillService(service, classes)
+		if not filled[service] then
+			filled[service] = true
+			for _, class in classes do
+				if not service:FindFirstChildOfClass(class) then
+					Instance.new(class).Parent = service
+				end
+			end
+		end
+	end
 	-- A DataModel's GetService fires ServiceAdded when it creates the service.
 	local nativeGet, nativeFind
 	local function getService(root, class)
@@ -880,6 +897,9 @@ return function(host, env, now)
 		local service = nativeGet(root, class)
 		if ok and before == nil and service ~= nil and host.event then
 			host.event(root, "ServiceAdded"):fire(service)
+		end
+		if service and host.serviceContents[class] then
+			host.fillService(service, host.serviceContents[class])
 		end
 		return service
 	end
@@ -896,20 +916,6 @@ return function(host, env, now)
 			end
 			return index(o, key)
 		end
-	end)
-	method("GlobalSettings", "GetFFlag", function(_, name)
-		local value = headless.fastFlags and headless.fastFlags[name]
-		if value == nil then
-			error(`Flag {name} referenced from Lua isn't defined in C++ code`, 2)
-		end
-		return value == true or value == "true" or value == "True"
-	end)
-	method("GlobalSettings", "GetFVariable", function(_, name)
-		local value = headless.fastFlags and headless.fastFlags[name]
-		if value == nil then
-			error(`Flag {name} referenced from Lua isn't defined in C++ code`, 2)
-		end
-		return tostring(value)
 	end)
 	method("UserSettings", "IsUserFeatureEnabled", function(_, name)
 		local value = headless.userFeatures and headless.userFeatures[name]
@@ -980,22 +986,10 @@ return function(host, env, now)
 
 	-- Returns settings and UserSettings for one server or client.
 	function host.settingsGlobals(client)
-		local global, user
+		local user
+		-- Studio's settings answer its plugins only.
 		local function settings()
-			if not global then
-				global = Instance.new("GlobalSettings")
-				global.Name = "Global Settings"
-				provide(global, {
-					GameSettings = "Game Options",
-					LuaSettings = "Lua",
-					DebugSettings = "Diagnostics",
-					PhysicsSettings = "Physics",
-					NetworkSettings = "Network",
-					RenderSettings = "Rendering",
-					TaskScheduler = "Task Scheduler",
-				})
-			end
-			return global
+			error("The current thread cannot call 'settings' (lacking capability Plugin)", 0)
 		end
 		local function userSettings()
 			if not user then

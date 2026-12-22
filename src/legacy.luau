@@ -937,4 +937,44 @@ return function(host, env, heartbeat)
 	alias("BasePart", "SpecificGravity", function(o)
 		return PhysicalProperties.new(o.Material).Density
 	end)
+
+	---- Controllers
+	-- A bound button is pressed while its key is held on the controller's client: the
+	-- items of Enum.Button have their keys' KeyCode values.
+	do
+		local bound, held = {}, {}
+		local function binding(controller)
+			bound[controller] = bound[controller] or {}
+			return bound[controller]
+		end
+		property("Controller", "ButtonChanged", function(o)
+			return event(o, "ButtonChanged")
+		end)
+		method("Controller", "BindButton", function(controller, button, caption)
+			binding(controller)[button.Value] = caption
+		end)
+		method("Controller", "UnbindButton", function(controller, button)
+			binding(controller)[button.Value] = nil
+		end)
+		method("Controller", "GetButton", function(controller, button)
+			if not binding(controller)[button.Value] then
+				error("Button has not been bound. Call BindButton first.", 0)
+			end
+			local world = controller:FindFirstAncestorOfClass("DataModel")
+			return world ~= nil and held[world] ~= nil and held[world][button.Value] == true
+		end)
+		-- A key changed on a client.
+		function host.controllerKey(world, key, down)
+			held[world] = held[world] or {}
+			if (held[world][key.Value] == true) == down then
+				return
+			end
+			held[world][key.Value] = down
+			for controller, buttons in table.clone(bound) do
+				if buttons[key.Value] and controller:FindFirstAncestorOfClass("DataModel") == world then
+					event(controller, "ButtonChanged"):fire(Enum.Button:FromValue(key.Value))
+				end
+			end
+		end
+	end
 end

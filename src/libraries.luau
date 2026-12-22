@@ -31,7 +31,7 @@ return function(host, env, phases)
 			if type(str) ~= "string" then
 				argument(1, name, "string", str)
 			end
-			return host.normalizeText(str, compose) or error("Invalid UTF-8", 2)
+			return host.normalizeText(str, compose) or error("String contains invalid UTF-8", 2)
 		end
 	end
 	extend("utf8", {
@@ -48,11 +48,11 @@ return function(host, env, phases)
 					return default
 				end
 				local at = tonumber(value) or argument(n, "graphemes", "number", value)
-				at = if at < 0 then math.ceil(at) + #str + 1 else math.floor(at)
-				return math.clamp(at, 0, #str)
+				return if at < 0 then math.ceil(at) + #str + 1 else math.floor(at)
 			end
-			local from, to = math.max(1, place(i, 2, 1)), place(j, 3, #str)
-			local spans = if from > to then {} else host.graphemes(str, from, to) or error("Invalid UTF-8", 2)
+			-- A place before the start of the text leaves nothing to list.
+			local from, to = place(i, 2, 1), place(j, 3, #str)
+			local spans = if from < 0 or from > to then {} else host.graphemes(str, from, to)
 			local at = -1
 			return function()
 				at += 2
@@ -104,12 +104,19 @@ return function(host, env, phases)
 	})
 
 	-- Profiler labels time nothing here. A thread's memory category is its script's
-	-- name until the script sets one.
+	-- name until the script sets one, which the threads it starts afterwards keep.
 	local categories = setmetatable({}, { __mode = "k" })
+	function phases.created(co)
+		categories[co] = categories[coroutine.running()]
+	end
 	local function category()
 		local set = categories[coroutine.running()]
 		if set then
 			return set
+		end
+		local script = rawget(getfenv(debug.info(3, "f")), "script")
+		if typeof(script) == "Instance" then
+			return script.Name
 		end
 		local source = debug.info(3, "s") or ""
 		return string.match(string.gsub(source, "%.luau?$", ""), "([^%./\\]+)$") or source
@@ -118,6 +125,9 @@ return function(host, env, phases)
 		profilebegin = function(label)
 			label = text(label)
 			if type(label) ~= "string" then
+				if label == nil then
+					error("debug.profilebegin(string) parameter must be string, got an unexpected type. Not opening profile block.", 0)
+				end
 				argument(1, "profilebegin", "string", label)
 			end
 		end,
@@ -184,15 +194,20 @@ return function(host, env, phases)
 		end
 	end
 	extend("coroutine", {
-		finally = function(co, callback)
+		create = function(fn)
+			local co = base.create(fn)
+			phases.created(co)
+			return co
+		end,
+		-- What the callback is shows only when it runs.
+		finally = function(...)
+			local co, callback = ...
 			if type(co) ~= "thread" then
 				argument(1, "finally", "thread", co)
-			end
-			local meta = type(callback) == "table" and getmetatable(callback)
-			if type(callback) ~= "function" and not (type(meta) == "table" and meta.__call) then
-				argument(2, "finally", "function", callback)
+			elseif select("#", ...) < 2 then
+				error("missing argument #2", 2)
 			elseif coroutine.status(co) == "dead" then
-				error("cannot register a callback on a dead coroutine", 2)
+				error("cannot register a finalizer on dead coroutine", 0)
 			end
 			finals[co] = finals[co] or {}
 			table.insert(finals[co], callback)
@@ -210,14 +225,17 @@ return function(host, env, phases)
 		wrap = function(fn)
 			-- The closure's own thread is known only from inside it.
 			local co
+			local made = categories[coroutine.running()]
 			local call = base.wrap(function(...)
 				co = coroutine.running()
+				categories[co] = made
 				return fn(...)
 			end)
 			return function(...)
 				local results = table.pack(pcall(call, ...))
 				if co and finals[co] and coroutine.status(co) == "dead" then
-					results = table.pack(resumed(co, results))
+					finals[co] = nil
+					error("cannot run finalizers from a wrapped coroutine", 2)
 				end
 				if not results[1] then
 					-- As Luau's own, a message gains the caller's position.

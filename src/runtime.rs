@@ -894,6 +894,24 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "composition",
+        lua.load(include_str!("composition.luau"))
+            .set_name("@composition")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "testing",
+        lua.load(include_str!("testing.luau"))
+            .set_name("@testing")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "unreleased",
+        lua.load(include_str!("unreleased.luau"))
+            .set_name("@unreleased")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "libraries",
         lua.load(include_str!("libraries.luau"))
             .set_name("@libraries")

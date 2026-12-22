@@ -162,6 +162,17 @@ return function(host, env)
 		end
 		return (headless.voice or {})[id] == true
 	end)
+	-- The older service answers clients only, about their own player.
+	method("VoiceChatInternal", "IsVoiceEnabledForUserIdAsync", function(service, id)
+		local me = sideOf(service)
+		if (service:FindFirstAncestorOfClass("DataModel") or game) == game then
+			error("VoiceChatService:IsVoiceEnabledForUserIdAsync() is not yet implemented on the server", 0)
+		elseif not me or me.UserId ~= id then
+			error("VoiceChatService:IsVoiceEnabledForUserIdAsync() cannot access eligibility info for other users", 0)
+		end
+		env.task.wait()
+		return (headless.voice or {})[id] == true
+	end)
 	method("VoiceChatService", "GetChatGroupsAsync", function(service, list)
 		if (service:FindFirstAncestorOfClass("DataModel") or game) ~= game then
 			error("GetChatGroupsAsync can only be called from the server", 2)

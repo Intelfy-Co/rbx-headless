@@ -25,7 +25,7 @@ return function(host, env, heartbeat, signal)
 				"Changed",
 				"AttributeChanged",
 			},
-			Player = { "Chatted", "Idled", "OnTeleport" },
+			Player = { "Chatted", "Idled", "OnTeleport", "EmotesLoaded" },
 			ProximityPrompt = {
 				"Triggered",
 				"TriggerEnded",
@@ -34,9 +34,9 @@ return function(host, env, heartbeat, signal)
 			},
 			ClickDetector = { "MouseClick", "RightMouseClick", "MouseHoverEnter", "MouseHoverLeave" },
 			Tool = { "Activated", "Deactivated", "Equipped", "Unequipped" },
-			Mouse = { "Button1Down", "Button1Up", "Button2Down", "Button2Up", "Move", "Idle", "WheelForward", "WheelBackward" },
+			Mouse = { "Button1Down", "Button1Up", "Button2Down", "Button2Up", "Move", "Idle", "WheelForward", "WheelBackward", "KeyDown", "KeyUp", "keyDown" },
 			ServiceProvider = { "ServiceAdded", "ServiceRemoving", "Close" },
-			DataModel = { "ServerRestartScheduled", "ServerLowMemoryWarning", "GraphicsQualityChangeRequest" },
+			DataModel = { "ServerRestartScheduled", "ServerLowMemoryWarning", "GraphicsQualityChangeRequest", "ServerLifecycleChanged", "ClientMemoryPressureChanged" },
 			ContextActionService = { "LocalToolEquipped", "LocalToolUnequipped" },
 			Humanoid = {
 				"HealthChanged",
@@ -5050,7 +5050,7 @@ return function(host, env, heartbeat, signal)
 	-- descendants; with nothing there Hit is 1000 studs along the ray and Target nil.
 	-- Hit faces along the ray without the camera's roll, and TargetSurface is the
 	-- face the ray meets, Right with no target, as Roblox documents.
-	local mouseEvent
+	local mouseEvent, mouseKey
 	do
 	local mouseBusy = {}
 	local function mouseRay(mouse)
@@ -5159,6 +5159,20 @@ return function(host, env, heartbeat, signal)
 				host.derivedProps.expect("Icon", "string", v)
 			end,
 		},
+		-- Icon as Content.
+		IconContent = {
+			function(mouse)
+				return if mouse.Icon == "" then Content.none else Content.fromUri(mouse.Icon)
+			end,
+			function(mouse, v)
+				host.derivedProps.expect("IconContent", "Content", v)
+				if v.SourceType ~= Enum.ContentSourceType.Uri and v.SourceType ~= Enum.ContentSourceType.None then
+					error("Unable to assign property IconContent. Only asset URIs are supported", 0)
+				end
+				mouse.Icon = v.Uri or ""
+				return true
+			end,
+		},
 	})
 	-- A client's mouse fires Button1Down and the rest as its buttons, wheel and
 	-- position change, after UserInputService, and Idle each frame that no other
@@ -5177,6 +5191,24 @@ return function(host, env, heartbeat, signal)
 		if mouse and name then
 			mouseBusy[mouse] = true
 			mouse[name]:fire()
+		end
+	end
+	-- KeyDown and KeyUp pass a key as one character, the low byte of its KeyCode, so
+	-- LeftShift is "0". They fire before InputBegan and InputEnded. Tab, which the
+	-- player list takes, fires only KeyUp, and keys typed into a TextBox fire neither.
+	function mouseKey(world, key, down)
+		local me = world:GetService("Players").LocalPlayer
+		local mouse = me and me:FindFirstChildOfClass("PlayerMouse")
+		if not mouse or typeof(key) ~= "EnumItem" or key.EnumType ~= Enum.KeyCode then
+			return
+		end
+		local code = key.Value % 256
+		local text = if code == 0 then "" else string.char(code)
+		if not down then
+			mouse.KeyUp:fire(text)
+		elseif key ~= Enum.KeyCode.Tab then
+			mouse.KeyDown:fire(text)
+			mouse.keyDown:fire(text)
 		end
 	end
 	method("Player", "GetMouse", function(p)
@@ -7044,6 +7076,10 @@ return function(host, env, heartbeat, signal)
 			end
 			if not sink and down and not navigated and (data.KeyCode == Enum.KeyCode.ButtonSelect or data.KeyCode == Enum.KeyCode.BackSlash) then
 				navigated = host.autoSelect(world, input, data)
+			end
+			if data.UserInputType == Enum.UserInputType.Keyboard then
+				mouseKey(world, key, down)
+				host.controllerKey(world, key, down)
 			end
 			local e = if down then input.InputBegan else input.InputEnded
 			e:fire(data, sink or overGui == true or navigated == true)

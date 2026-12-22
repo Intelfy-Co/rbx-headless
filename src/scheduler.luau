@@ -5,7 +5,7 @@ return function()
 	local task, queue, cancelled = {}, {}, setmetatable({}, { __mode = "k" })
 	local failure
 	local owners = setmetatable({}, { __mode = "k" })
-	local current
+	local current, phases
 	local function within(owner, fn, ...)
 		local old = current
 		current = owner
@@ -22,6 +22,9 @@ return function()
 		end
 		local co = coroutine.create(fn)
 		owners[co] = current
+		if phases.created then
+			phases.created(co)
+		end
 		return co
 	end
 
@@ -29,7 +32,6 @@ return function()
 	-- resumes it to completion, as Roblox returns a remote callback's values
 	-- only to the engine. A plain coroutine.resume gets them instead.
 	local finishers = setmetatable({}, { __mode = "k" })
-	local phases
 	local function resume(co, ...)
 		if cancelled[co] or (owners[co] and owners[co].gone) then
 			return

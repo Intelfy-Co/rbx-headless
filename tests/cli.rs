@@ -5976,16 +5976,11 @@ fn dates_and_missing_globals_follow_roblox() {
         fails("Flag UserFoo does not exist", function() return UserSettings():IsUserFeatureEnabled("UserFoo") end)
         headless.userFeatures = { UserFoo = true }
         assert(UserSettings():IsUserFeatureEnabled("UserFoo"))
-        assert(settings().Rendering.ClassName == "RenderSettings")
-        assert(settings():GetService("NetworkSettings") == settings().Network)
-        assert(UserSettings():FindService("Workspace") == nil)
-        fails("'Workspace' is not a valid Service name", function() return settings():GetService("Workspace") end)
-        assert(settings():GetService("Part") == nil)
-        fails("'Bogus' is not a valid Service name", function() return settings():FindService("Bogus") end)
+        fails("The current thread cannot call 'settings' (lacking capability Plugin)", function() return settings() end)
+        assert(UserSettings():FindService("Workspace") == nil and UserSettings():GetService("Part") == nil)
+        fails("'Workspace' is not a valid Service name", function() return UserSettings():GetService("Workspace") end)
+        fails("'Bogus' is not a valid Service name", function() return UserSettings():FindService("Bogus") end)
         fails("'Bogus' is not a valid Service name", function() return UserSettings():GetService("Bogus") end)
-        fails("isn't defined in C++ code", function() return settings():GetFFlag("Missing") end)
-        headless.fastFlags = { Enabled = true, Count = 3 }
-        assert(settings():GetFFlag("Enabled") and settings():GetFVariable("Count") == "3")
         assert(game:GetService("Workspace") == workspace)
 
         local p = game:GetService("Players").Player1
@@ -5996,7 +5991,7 @@ fn dates_and_missing_globals_follow_roblox() {
             assert(not pcall(function() UserSettings():Reset() end))
             assert(DateTime.fromIsoDate("2001-09-09T01:46:40Z").UnixTimestamp == 1000000000)
             assert(PathWaypoint.new().Label == "" and Instance.fromExisting(Instance.new("Folder")))
-            assert(settings().Physics.ClassName == "PhysicsSettings")
+            assert(not pcall(function() return settings() end))
         ]])
         assert(gameSettings.RotationType == Enum.RotationType.MovementRelative)
     "#,
@@ -13840,7 +13835,7 @@ fn captures_take_save_share_read_and_upload_from_fixtures() {
                 { CaptureType = "Screenshot", SourceUniverseId = 999, CaptureTime = DateTime.fromUnixTimestamp(300) },
                 { CaptureType = "Screenshot", Eligible = false, CaptureTime = DateTime.fromUnixTimestamp(50) },
             } },
-            save = function(_, capture) return typeof(capture) == "Instance" end,
+            save = function(_, capture) return typeof(capture) == "Object" end,
             share = true,
             uploadTime = 2,
         }
@@ -21865,6 +21860,12 @@ fn luau_libraries_have_robloxs_own_members() {
         local first, last = utf8.graphemes(family)()
         assert(first == 1 and last == #family - 1)
         assert(select(2, utf8.graphemes("abc", -1)()) == 3 and utf8.graphemes("")() == nil)
+        assert(utf8.graphemes("abcd", -9, -2)() == nil and utf8.graphemes("abcd", 9)() == nil)
+        first, last = utf8.graphemes("e\u{0301}b", 2)()
+        assert(first == 1 and last == 3)
+        first, last = utf8.graphemes("\xFFb")()
+        assert(first == 1 and last == 1)
+        fails("String contains invalid UTF-8", utf8.nfcnormalize, "a\xFF")
         assert(utf8.nfcnormalize("e\u{0301}") == "\u{00E9}" and utf8.nfdnormalize("\u{00E9}") == "e\u{0301}")
         fails("invalid argument #1 to 'nfcnormalize' (string expected, got table)", utf8.nfcnormalize, {})
         assert(utf8.len("ab") == 2 and table.isfrozen(utf8))
@@ -21880,7 +21881,7 @@ fn luau_libraries_have_robloxs_own_members() {
         local automatic = debug.getmemorycategory()
         assert(type(automatic) == "string" and debug.setmemorycategory("Spawning") == automatic)
         assert(debug.getmemorycategory() == "Spawning")
-        task.spawn(function() assert(debug.getmemorycategory() == automatic) end)
+        task.spawn(function() assert(debug.getmemorycategory() == "Spawning") end)
         debug.resetmemorycategory()
         assert(debug.getmemorycategory() == automatic)
         fails("dumpcodesize can only be called from CommandBar", debug.dumpcodesize)
@@ -21894,7 +21895,8 @@ fn luau_libraries_have_robloxs_own_members() {
         local co = coroutine.create(function(x) return "result", x end)
         observe(co, "a") observe(co, "b")
         assert(select(3, coroutine.resume(co, 5)) == 5 and log[1] == "b finished result 5" and log[2] == "a finished result 5")
-        fails("dead coroutine", coroutine.finally, co, print)
+        fails("cannot register a finalizer on dead coroutine", coroutine.finally, co, print)
+        fails("missing argument #2", coroutine.finally, coroutine.create(print))
         co = coroutine.create(function() error("boom", 0) end)
         observe(co, "c")
         local ok, err = coroutine.resume(co)
@@ -21921,7 +21923,178 @@ fn luau_libraries_have_robloxs_own_members() {
             coroutine.yield(1)
             return 2
         end)
-        assert(step() == 1 and #log == 6 and step() == 2 and log[7] == "g finished 2")
+        assert(step() == 1)
+        fails("cannot run finalizers from a wrapped coroutine", step)
+        assert(#log == 6)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn test_service_runs_registered_tests() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and err == want, tostring(err))
+        end
+        local ts = game:GetService("TestService")
+        local logs, changes = {}, 0
+        game:GetService("LogService").MessageOut:Connect(function(text, kind)
+            table.insert(logs, kind.Name .. " " .. text)
+        end)
+        ts.TestRegistryChanged:Connect(function() changes += 1 end)
+        assert(ts.Enabled and #ts:ListTests() == 0)
+        local door = ts:RegisterSuite("Door", { Tags = { "a", "b" }, TimeoutSec = 5 })
+        assert(ts:RegisterSuite("Door") == door and ts:RegisterSuite("Door", { Tags = { "b", "a" }, TimeoutSec = 5 }) == door)
+        fails("TestService:RegisterSuite('Door') was already registered with different options.", ts.RegisterSuite, ts, "Door", { Tags = { "a" } })
+        fails("TestService registration: 'Tags' must be an array of strings.", ts.RegisterTest, ts, "x", print, { Tags = { a = "b" } })
+        local passes = door:RegisterTest("passes", function(test, context)
+            assert(context.ClassName == "TestExecutionContext")
+            task.wait(0.5)
+            test:Check({ 1, { a = 2 } }, { 1, { a = 2 } })
+            test:Check(Vector3.one, Vector3.one)
+        end, { Tags = { "own", "a" } })
+        assert(passes.TestId == "Door/passes" and passes.TimeoutSec == 5 and table.concat(passes:GetTestTags(), " ") == "a b own")
+        assert(typeof(passes) == "Object" and not passes:IsA("Instance"))
+        fails("RegisterTest: duplicate TestId 'Door/passes'", door.RegisterTest, door, "passes", print)
+        ts:RegisterTest("fails", function(test)
+            test:Check(1, "1", "types")
+            test:Check({ 1, 2, x = 3 }, { [true] = 1 })
+            test:Require(0.1 + 0.2, 0.3)
+            error("not reached")
+        end)
+        ts:RegisterTest("errors", function() error("boom", 0) end)
+        ts:RegisterTest("skips", function(_, context) context:Skip("later") end)
+        ts:RegisterTest("times out", function() task.wait(9) end, { TimeoutSec = 2 })
+        ts:RegisterTest("nested", function() ts:RunTestsAsync() end)
+        passes:Check(1, 2) -- ignored outside a run
+        local run = ts:RunTestsAsync()
+        assert(run.Summary == "1 passed, 4 failed, 1 skipped (6 total) in 2500ms", run.Summary)
+        assert(run.Status == Enum.TestRunStatus.Fail and math.abs(run.Duration - 2.5) < 1e-6 and changes == 1)
+        local tests = run:GetTests()
+        assert(tests[1].Status == Enum.TestCaseStatus.Pass and tests[1].PassedChecks == 2)
+        local failures = tests[2]:GetFailures()
+        assert(#failures == 3 and tests[2].FailedChecks == 3 and tests[2].UncaughtError == "")
+        assert(failures[1].Message == "types" and failures[1].Matcher == "equal" and failures[1].Line > 0)
+        assert(#failures[2]:GetActual() == 2 and failures[2]:GetExpected() == "<table>" and failures[2].Message == "Values are not equal")
+        assert(tests[3].UncaughtError == "boom" and tests[4].SkipReason == "later" and tests[4].Status == Enum.TestCaseStatus.Skipped)
+        assert(tests[5].Status == Enum.TestCaseStatus.TimedOut)
+        assert(tests[6].UncaughtError == "TestService:RunTestsAsync request dropped: a test run is already in progress.")
+        assert(table.find(logs, "MessageError     - equal: expected 0.2999999999999999889, got 0.30000000000000004441 -- Values are not equal"))
+        assert(table.find(logs, "MessageInfo TestService: [Door/passes] Pass (500ms)"))
+        assert(table.find(logs, "MessageError TestService:   - Default/times out [TimedOut]: Test timed out: exceeded TimeoutSec (2s)"))
+        assert(ts:RunTestsAsync({ Suite = "Door", IncludeTags = { "own" } }).Total == 1)
+        assert(ts:RunTestsAsync({ NamePattern = "zzz" }).Status == Enum.TestRunStatus.NoTests)
+        fails("TestService:RunTestsAsync: unknown filter field 'Nope'. Valid fields: Suite, TestId, NamePattern, IncludeTags.", ts.RunTestsAsync, ts, { Nope = 1 })
+        ts:ResetTestRegistry()
+        assert(#ts:ListTests() == 0 and passes.TestName == "passes")
+        -- The older counters.
+        ts:Check(true, "good") ts:Check(false, "bad") ts:Warn(false, "hm") ts:Fail("x") ts:Message("m")
+        assert(ts.TestCount == 4 and ts.WarnCount == 1 and ts.ErrorCount == 2)
+        assert(table.find(logs, "MessageError TestService: fatal x") and table.find(logs, "MessageWarning TestService: hm"))
+        local old = Instance.new("FunctionalTest")
+        fails("Can't find TestService", old.Failed, old, "f")
+        old.Parent = ts
+        old:Failed("f")
+        assert(ts.ErrorCount == 3)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn features_roblox_has_not_released_refuse_as_studio_does() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and (if type(err) == "table" then err.Message else err) == want, tostring(err))
+        end
+        local control = Instance.new("ControlState")
+        fails("ControlState is not enabled", control.AddNumberField, control, "n")
+        assert(next(control:GetState()) == nil and control:GetReplicationWeight() == 0)
+        local queues = game:GetService("QueueService")
+        fails("QueueService is not enabled.", queues.GetStandardQueue, queues, "q")
+        local geometry = game:GetService("GeometryService")
+        fails("GeometryService:SplitApartAsync: This API is not yet released!", geometry.SplitApartAsync, geometry, {})
+        fails("Beta is not enabled", workspace.Terrain.ReadVoxelsAsync_beta, workspace.Terrain, Region3.new(Vector3.zero, Vector3.one), 4, {})
+        local curve = Instance.new("ValueCurve")
+        assert(#curve:InsertKeyValue(0, 5) == 0 and curve.Length == 0 and curve.ValueType == "nil" and curve:GetValueAtTime(0) == nil)
+        local player = Instance.new("AnimationPlayer")
+        player:Play()
+        assert(not player.IsPlaying)
+        fails("AnimationPlayer:GetParameter is not available yet!", player.GetParameter, player, "x")
+        assert(Instance.new("AudioStreamReader").SampleRate == 48000)
+        -- Objects that are not Instances say so.
+        local image = game:GetService("AssetService"):CreateEditableImage({ Size = Vector2.new(2, 2) })
+        assert(typeof(image) == "Object" and not image:IsA("Instance") and image:IsA("EditableImage"))
+        fails("Nope is not a valid member of EditableImage", function() return image.Nope end)
+        -- How instances sort into SceneAnalysisService's groups.
+        local folder = Instance.new("Folder", workspace)
+        for _, class in { "Part", "Part", "Weld", "StyleSheet" } do Instance.new(class, folder) end
+        local groups = {}
+        for _, group in game:GetService("SceneAnalysisService"):GetInstanceCompositionAsync().Children do groups[group.Name] = group end
+        assert(groups["3D Objects"].Children[1].Name == "Part" and groups.Physics.Size == 1 and groups.Unclassified.Children[1].Name == "StyleSheet")
+        local emitter = Instance.new("AudioEmitter")
+        assert(emitter:GetWorldCFrame() == nil)
+        folder.Part.CFrame = CFrame.new(1, 2, 3)
+        emitter.Parent = folder.Part
+        assert(emitter:GetWorldCFrame() == CFrame.new(1, 2, 3))
+        local clip, key = Instance.new("KeyframeSequence"), Instance.new("Keyframe")
+        key.Time = 2 key.Parent = clip
+        assert(clip.Length == 2)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn clients_get_the_same_globals_and_older_input_members() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = game:GetService("Players").Player1
+        headless.client(p, [[
+            assert(typeof(workspace.Changed) == "RBXScriptSignal" and type(Vector3.one) == "vector")
+            local ok, err = pcall(function() return CFrame.new("x") end)
+            assert(not ok and not string.find(err, "lune"))
+            assert(utf8.nfcnormalize and coroutine.finally and debug.profilebegin)
+            local me = game:GetService("Players").LocalPlayer
+            local mouse, log = me:GetMouse(), {}
+            _G.log = log
+            mouse.KeyDown:Connect(function(k) table.insert(log, "down" .. string.byte(k)) end)
+            mouse.KeyUp:Connect(function(k) table.insert(log, "up" .. string.byte(k)) end)
+            game:GetService("UserInputService").InputBegan:Connect(function(i) table.insert(log, i.KeyCode.Name) end)
+            mouse.IconContent = Content.fromUri("rbxassetid://5")
+            assert(mouse.Icon == "rbxassetid://5" and Instance.new("StarterGear").Loaded == false)
+            local controller = game:GetService("ControllerService"):FindFirstChildOfClass("HumanoidController")
+            ok, err = pcall(controller.GetButton, controller, Enum.Button.Jump)
+            assert(err == "Button has not been bound. Call BindButton first.")
+            controller:BindButton(Enum.Button.Jump, "Jump")
+            controller.ButtonChanged:Connect(function(b) table.insert(log, b.Name .. tostring(controller:GetButton(b))) end)
+            local core = game:GetService("CoreGuiConfiguration")
+            assert(core.PlayerListConfiguration.Open and not core.SelfViewConfiguration.Open)
+            assert(game:GetService("GuiService"):FindFirstChildOfClass("ScreenshotHud").CloseWhenScreenshotTaken)
+        ]])
+        for _, key in { Enum.KeyCode.Q, Enum.KeyCode.LeftShift, Enum.KeyCode.Tab, Enum.KeyCode.Space } do
+            headless.key(p, key, true)
+            headless.key(p, key, false)
+        end
+        local log = headless.client(p, "return table.concat(_G.log, ' ')")
+        assert(log == "down113 Q up113 down48 LeftShift up48 Tab up9 down32 Jumptrue Space up32 Jumpfalse", log)
     "#,
         ],
         0,
