@@ -2164,6 +2164,8 @@ return function(host, env, world, heartbeat, signal)
 				"voxels",
 				"webstreams",
 				"wraps",
+				"layout",
+				"texts",
 			}
 		do
 			INTERNAL[name] = true

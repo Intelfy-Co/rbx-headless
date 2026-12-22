@@ -3,6 +3,7 @@ mod datatypes;
 mod drives;
 mod dynamics;
 mod encoding;
+mod fonts;
 mod frames;
 mod hulls;
 mod mcp;

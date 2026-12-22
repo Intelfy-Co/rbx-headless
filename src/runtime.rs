@@ -584,6 +584,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     crate::frames::install(lua, &host)?;
     crate::encoding::install(lua, &host)?;
     crate::text::install(lua, &host)?;
+    crate::fonts::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
     crate::reflect::install(lua, &host)?;
     host.set(
@@ -680,6 +681,18 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "properties",
         lua.load(include_str!("properties.luau"))
             .set_name("@properties")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "layoutEngine",
+        lua.load(include_str!("layout.luau"))
+            .set_name("@layout")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "textEngine",
+        lua.load(include_str!("texts.luau"))
+            .set_name("@texts")
             .eval::<Function>()?,
     )?;
     host.set(
