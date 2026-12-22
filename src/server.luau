@@ -95,6 +95,7 @@ host.clock, host.setSampler, host.invoke, host.phases = clock, setSampler, invok
 host.view = function()
 	return headless.camera, #players:GetPlayers(), #headless.messages, headless.datastore.stats()
 end
+game.Name = "Game"
 game.GameId = 0
 game.PlaceId = 0
 game.PlaceVersion = 0
@@ -149,7 +150,7 @@ method("RunService", "IsRunning", function()
 	return true
 end)
 property("RunService", "Heartbeat", function()
-	return heartbeat
+	return phases.beat
 end)
 local epoch = host.epoch or os.time()
 method("Workspace", "GetServerTimeNow", function()
@@ -187,16 +188,31 @@ method("Instance", "WaitForChild", function(self, name, timeout)
 	end
 end)
 
-local function eventProperty(class, name, limit)
+-- Events kept outside the shared table, by instance, to disconnect on Destroy.
+-- A copying event gives each handler its own copy of the tables it carries, and a
+-- check may refuse to hand the event out.
+host.guises(host, phases)
+host.copies(host, function(value)
+	return host.typeName(value)
+end)
+host.ownSignals = {}
+local function eventProperty(class, name, limit, copy, check)
 	local byInstance = {}
 	property(class, name, function(self)
+		if check then
+			check(self, name)
+		end
 		if not byInstance[self] then
-			byInstance[self] = signal(limit)
+			local s = signal(limit)
+			s.name, s.class, s.copy = name, class, copy
+			byInstance[self] = s
+			host.ownSignals[self] = host.ownSignals[self] or {}
+			table.insert(host.ownSignals[self], s)
 		end
 		return byInstance[self]
 	end)
 end
-eventProperty("BindableEvent", "Event")
+eventProperty("BindableEvent", "Event", nil, host.copyArgs)
 method("BindableEvent", "Fire", function(self, ...)
 	self.Event:fire(...)
 end)
@@ -354,13 +370,24 @@ function host.callbackAssigned(instance, name)
 	assigned[instance][name] = assigned[instance][name] or signal()
 	return assigned[instance][name]
 end
-local function callbackProperty(class, name)
-	local callbacks = {}
-	property(class, name, function(self)
-		return callbacks[self]
+-- Scripts can set a callback but not read it.
+local callbacks = {}
+function host.callbackOf(instance, name)
+	return callbacks[instance] and callbacks[instance][name]
+end
+host.isCallback = {}
+local function callbackProperty(class, name, check)
+	host.isCallback[name] = true
+	property(class, name, function()
+		error(`{name} is a callback member of {class}; you can only set the callback value, get is not available`, 0)
 	end)
 	host.setter(class, name, function(self, fn)
-		callbacks[self] = fn
+		if check then
+			check(self, name)
+		end
+		fn = if type(fn) == "function" then fn else nil
+		callbacks[self] = callbacks[self] or {}
+		callbacks[self][name] = fn
 		local waiting = assigned[self] and assigned[self][name]
 		if fn and waiting then
 			waiting:fire()
@@ -370,8 +397,20 @@ end
 callbackProperty("MarketplaceService", "ProcessReceipt")
 eventProperty("MarketplaceService", "PromptGamePassPurchaseFinished")
 callbackProperty("BindableFunction", "OnInvoke")
+-- An invocation waits until a callback is set. Values are copied on their way in and
+-- out, and an error that is a table arrives as an empty message.
+local function answer(ok, ...)
+	if not ok then
+		error(if type((...)) == "table" then "" else (...), 0)
+	end
+	return host.copyArgs(...)
+end
 method("BindableFunction", "Invoke", function(self, ...)
-	return self.OnInvoke(...)
+	local args = table.pack(host.copyArgs(...))
+	while not host.callbackOf(self, "OnInvoke") do
+		host.callbackAssigned(self, "OnInvoke"):Wait()
+	end
+	return answer(pcall(host.callbackOf(self, "OnInvoke"), table.unpack(args, 1, args.n)))
 end)
 setupStores(host, headless, clock, sleep, task.cancel, signal, function()
 	return epoch + clock()
@@ -566,6 +605,16 @@ logPrint, logWarn = host.printers(game, writePrint, writeWarn)
 host.handles(host, shared)
 host.unreleased(host, shared)
 host.composition(host)
+-- Events wait for the next resumption point where the place asks for it, as Studio's
+-- templates do.
+do
+	local function read()
+		local behavior = workspace.SignalBehavior.Name
+		phases.deferred = behavior == "Deferred" or behavior == "AncestryDeferred"
+	end
+	read()
+	host.afterWrite.SignalBehavior = read
+end
 host.links(host, shared)
 host.testing(host, shared, phases)
 host.engineErrors(host, shared, phases)

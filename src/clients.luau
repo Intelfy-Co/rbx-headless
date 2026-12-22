@@ -492,6 +492,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local world = Instance.new("DataModel")
 		host.connectedAt[world] = host.clock()
+		world.Name = game.Name
 		world.GameId, world.PlaceId, world.JobId = game.GameId, game.PlaceId, game.JobId
 		world.PlaceVersion, world.PrivateServerId = game.PlaceVersion, game.PrivateServerId
 		c = {
@@ -643,11 +644,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			clients[player], byGame[c.game] = nil, nil
 		end
 	end
-	-- Serialize tables and translate instance references into the recipient's tree.
-	-- Roblox copies a buffer when it is sent, so neither side sees the other's writes.
+	-- What tests hand to a client's chunk and get back, translated into the recipient's
+	-- tree. Tables keep all their keys here, unlike what a remote carries.
 	local function transfer(value, map, seen)
 		if typeof(value) == "Instance" then
-			if map then
+			if map and not host.unguise(value) then
 				return map[value]
 			end
 			return value
@@ -666,7 +667,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return value
 		end
 		seen = seen or {}
-		assert(not seen[value], "Cyclic remote payload")
+		assert(not seen[value], "tables cannot be cyclic")
 		seen[value] = true
 		local result = {}
 		-- Keys other than strings and numbers arrive as strings.
@@ -683,6 +684,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local args = transfer(table.pack(...), map)
 		return table.unpack(args, 1, args.n)
 	end
+	-- What a remote carries.
+	local remoteArgs = host.remoteArgs
 	local function call(owner, fn, ...)
 		local done, result = signal(), nil
 		within(owner, host.invoke, fn, function(...)
@@ -3222,6 +3225,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					if k == "Character" or k == "Disabled" then
 						structure = true
 					end
+					-- A callback stays where it was set.
+					if host.isCallback[k] then
+						return
+					end
 					changed[obj] = changed[obj] or {}
 					changed[obj][k] = true
 					arm()
@@ -3329,9 +3336,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local seen = {}
 		local function visit(v)
 			if type(v) == "table" then
-				assert(not seen[v], "Cyclic remote payload")
+				if seen[v] then
+					error("tables cannot be cyclic", 0)
+				end
 				seen[v] = true
-				for _, item in v do
+				for _, item in next, v do
 					visit(item)
 				end
 				seen[v] = nil
@@ -3342,20 +3351,29 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		for i = 1, select("#", ...) do
 			visit(select(i, ...))
 		end
-		return sendArgs(c.forward, ...)
+		return remoteArgs(c.forward, ...)
 	end
-	eventProperty("RemoteEvent", "OnServerEvent", queueLimit)
-	eventProperty("RemoteEvent", "OnClientEvent", queueLimit)
-	callbackProperty("RemoteFunction", "OnServerInvoke")
-	callbackProperty("RemoteFunction", "OnClientInvoke")
+	-- Each side can only listen on its own end. A remote outside the game has no side yet.
+	local function onlyOn(side, verb)
+		return function(remote, name)
+			local dm = remote:FindFirstAncestorOfClass("DataModel")
+			if dm and (dm == game) ~= (side == "server") then
+				error(`{name} can only be {verb} on the {side}`, 0)
+			end
+		end
+	end
+	eventProperty("RemoteEvent", "OnServerEvent", queueLimit, host.copyArgs, onlyOn("server", "used"))
+	eventProperty("RemoteEvent", "OnClientEvent", queueLimit, host.copyArgs, onlyOn("client", "used"))
+	callbackProperty("RemoteFunction", "OnServerInvoke", onlyOn("server", "implemented"))
+	callbackProperty("RemoteFunction", "OnClientInvoke", onlyOn("client", "implemented"))
 
 	-- An UnreliableRemoteEvent has the same API, but Roblox drops a message whose
 	-- payload is over 1000 bytes, one lost in transit (headless.unreliableLoss,
 	-- from 0 to 1, on a seeded stream), one past the client's rate limit, and
 	-- one that finds nothing connected, which it never queues. Each drop is
 	-- appended to headless.droppedMessages as {remote, player, reason}.
-	eventProperty("UnreliableRemoteEvent", "OnServerEvent", 0)
-	eventProperty("UnreliableRemoteEvent", "OnClientEvent", 0)
+	eventProperty("UnreliableRemoteEvent", "OnServerEvent", 0, host.copyArgs, onlyOn("server", "used"))
+	eventProperty("UnreliableRemoteEvent", "OnClientEvent", 0, host.copyArgs, onlyOn("client", "used"))
 	headless.droppedMessages = {}
 	local LIMIT = 1000
 	-- An estimate of Roblox's encoding: a type byte per value, 8 bytes a number,
@@ -3499,22 +3517,36 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	function headless.send(player, remote, ...)
 		assert(player.Parent == players and not clientOf(remote), "Invalid sender or remote")
 		if not lost(remote, player, ...) then
-			later(receive, remote, "OnServerEvent", player, player, sendArgs(nil, ...))
+			later(receive, remote, "OnServerEvent", player, player, remoteArgs(nil, ...))
 		end
 	end
 	local function remoteMethod(name, fn)
 		host.method("RemoteEvent", name, fn)
 		host.method("UnreliableRemoteEvent", name, fn)
 	end
+	-- The client a remote's method is called on, and whether the remote is in the game.
+	local function sender(remote, name, side)
+		local dm = remote:FindFirstAncestorOfClass("DataModel")
+		if dm and (dm == game) ~= (side == "server") then
+			error(`{name} can only be called from the {side}`, 0)
+		end
+		return byGame[dm], dm ~= nil
+	end
+	local fireClient
 	remoteMethod("FireServer", function(self, ...)
-		local c = assert(clientOf(self), "FireServer requires a connected client")
-		local remote = assert(c.reverse[self], "Remote is not replicated")
+		local c, there = sender(self, "FireServer", "client")
+		-- One the server does not have, such as the client's own, reaches nobody.
+		local remote = there and c.reverse[self]
+		local args = table.pack(remoteArgs(if c then c.reverse else nil, ...))
+		if not remote then
+			return
+		end
 		if lost(remote, c.player, ...) then
 			return
 		end
 		meter(c.game, game, payload(...))
 		local b = budget(c.player, self.ClassName)
-		local args = table.pack(c.player, sendArgs(c.reverse, ...))
+		args = table.pack(c.player, table.unpack(args, 1, args.n))
 		if b.tokens >= 1 and #b.waiting == 0 then
 			b.tokens -= 1
 			later(receive, remote, "OnServerEvent", c.player, table.unpack(args, 1, args.n))
@@ -3537,10 +3569,26 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 	end)
-	remoteMethod("FireClient", function(self, player, ...)
-		assert(not clientOf(self) and player.Parent == players, "Invalid server or player")
-		local args = transfer(table.pack(...))
+	remoteMethod("FireClient", function(self, ...)
+		if select("#", ...) == 0 then
+			error("Argument 1 missing or nil", 0)
+		end
+		local _, there = sender(self, "FireClient", "server")
+		fireClient(self, there, ...)
+	end)
+	function fireClient(self, there, player, ...)
+		local real = typeof(player) == "Instance" and player:IsA("Player")
+		if there and not real then
+			error("FireClient: player argument must be a Player object", 0)
+		end
+		local args = table.pack(remoteArgs(nil, ...))
+		if not real or player.Parent ~= players then
+			return
+		end
 		table.insert(headless.messages, { remote = self, player = player, args = args })
+		if not there then
+			return
+		end
 		if lost(self, player, ...) then
 			return
 		end
@@ -3553,17 +3601,19 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		elseif not c and not host.noClients then
 			hold(player, self, args)
 		end
-	end)
+	end
 	remoteMethod("FireAllClients", function(self, ...)
+		local _, there = sender(self, "FireAllClients", "server")
+		remoteArgs(nil, ...)
 		for _, player in players:GetPlayers() do
-			self:FireClient(player, ...)
+			fireClient(self, there, player, ...)
 		end
 	end)
 	-- Roblox queues an invocation until a callback is assigned, with the same
 	-- kind of limit as the RemoteEvent queue. Past it an invocation is dropped and never returns.
 	local waiting, exhausted = {}, {}
 	local function callback(remote, name)
-		local fn = remote[name]
+		local fn = host.callbackOf(remote, name)
 		if fn then
 			return fn
 		end
@@ -3587,16 +3637,21 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local assigned = host.callbackAssigned(remote, name)
 		repeat
 			assigned:Wait()
-			fn = remote[name]
+			fn = host.callbackOf(remote, name)
 		until fn
 		waiting[remote][name] -= 1
 		return fn
 	end
 	host.method("RemoteFunction", "InvokeServer", function(self, ...)
-		local c = assert(clientOf(self), "InvokeServer requires a connected client")
-		local remote = assert(c.reverse[self], "Remote is not replicated")
+		local c, there = sender(self, "InvokeServer", "client")
+		local remote = there and c.reverse[self]
+		remoteArgs(nil, ...)
+		-- As in Roblox, nothing answers for a remote the server does not have.
+		if not remote then
+			coroutine.yield()
+		end
 		meter(c.game, game, payload(...))
-		local args = table.pack(sendArgs(c.reverse, ...))
+		local args = table.pack(remoteArgs(c.reverse, ...))
 		local d = latency()
 		if d > 0 then
 			task.wait(d)
@@ -3607,15 +3662,24 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			task.wait(d)
 		end
 		if not result[1] then
-			error(result[2], 0)
+			error(if type(result[2]) == "table" then "" else result[2], 0)
 		end
 		meter(game, c.game, payload(table.unpack(result, 2, result.n)))
 		return clientArgs(c, table.unpack(result, 2, result.n))
 	end)
 	host.method("RemoteFunction", "InvokeClient", function(self, player, ...)
-		assert(not clientOf(self), "InvokeClient requires a server")
+		if player == nil then
+			error("Argument 1 missing or nil", 0)
+		end
+		sender(self, "InvokeClient", "server")
+		if typeof(player) ~= "Instance" or not player:IsA("Player") then
+			error("Argument 1 is invalid: expected 'Player' instance type", 0)
+		end
 		local c = ensureClient(player)
-		local remote = assert(c.forward[self], "Remote is not replicated")
+		local remote = c.forward[self]
+		if not remote then
+			coroutine.yield()
+		end
 		meter(game, c.game, payload(...))
 		local args = table.pack(clientArgs(c, ...))
 		local d = latency()
@@ -3628,9 +3692,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			task.wait(d)
 		end
 		if not result[1] then
-			error(result[2], 0)
+			error(if type(result[2]) == "table" then "" else result[2], 0)
 		end
 		meter(c.game, game, payload(table.unpack(result, 2, result.n)))
-		return sendArgs(c.reverse, table.unpack(result, 2, result.n))
+		return remoteArgs(c.reverse, table.unpack(result, 2, result.n))
 	end)
 end

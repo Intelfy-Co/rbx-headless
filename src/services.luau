@@ -128,8 +128,11 @@ return function(host, env, heartbeat, signal)
 		property("RunService", name, function(service)
 			if not events[service] then
 				local s = signal()
+				s.name, s.class = name, "RunService"
 				events[service] = s
-				heartbeat:Connect(function(dt)
+				local stages = host.phases.stages
+				stages[name] = stages[name] or {}
+				table.insert(stages[name], function(dt)
 					local list = name == "RenderStepped" and binds[service]
 					if list then
 						for _, bound in table.clone(list) do
@@ -285,7 +288,13 @@ return function(host, env, heartbeat, signal)
 		return a.CanCollide and b.CanCollide and host.collidable(host.groupOf(a), host.groupOf(b))
 	end)
 	method("BasePart", "CanSetNetworkOwnership", function(p)
-		return not p.Anchored
+		if not p:FindFirstAncestorOfClass("Workspace") then
+			return false, "Can only call Network Ownership API on a part that is descendent of Workspace"
+		end
+		if host.isGrounded(p) then
+			return false, "Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts."
+		end
+		return true
 	end)
 	method("BasePart", "GetPivot", function(p)
 		return p.CFrame * p.PivotOffset
@@ -3974,7 +3983,7 @@ return function(host, env, heartbeat, signal)
 		for _, receipt in list do
 			local handler = handlerFor(receipt)
 			local product = receipt.ReceiptType == Enum.ReceiptType.DeveloperProduct
-			local fn = if handler then handler.fn elseif product then market.ProcessReceipt else nil
+			local fn = if handler then handler.fn elseif product then host.callbackOf(market, "ProcessReceipt") else nil
 			local record = { receipt = receipt }
 			table.insert(headless.receipts, record)
 			if not fn then
@@ -5673,7 +5682,7 @@ return function(host, env, heartbeat, signal)
 		end
 	end
 	local function bounds(model)
-		local rotation = if model.PrimaryPart then model.PrimaryPart.CFrame.Rotation else CFrame.identity
+		local rotation = host.modelTurn(model)
 		local lo, hi
 		for _, part in model:GetDescendants() do
 			if part:IsA("BasePart") then
@@ -7361,7 +7370,7 @@ return function(host, env, heartbeat, signal)
 		return mask(text, fromUserId, nil)
 	end
 	function host.filterResult(text, fromUserId)
-		local result = { ClassName = "TextFilterResult" }
+		local result = {}
 		function result:GetNonChatStringForBroadcastAsync()
 			env.task.wait()
 			return mask(text, fromUserId, nil)
@@ -7375,7 +7384,7 @@ return function(host, env, heartbeat, signal)
 		function result:GetChatForUserAsync()
 			return ""
 		end
-		return result
+		return host.guise(result, "TextFilterResult")
 	end
 	-- Roblox no longer supports this method. Translations come from
 	-- headless.textTranslations: [language][text] = translation, or a
@@ -7420,7 +7429,6 @@ return function(host, env, heartbeat, signal)
 		})
 		env.task.wait()
 		local result = {
-			ClassName = "TextFilterTranslatedResult",
 			SourceLanguage = source,
 			SourceText = host.filterResult(text, fromUserId),
 		}
@@ -7430,7 +7438,7 @@ return function(host, env, heartbeat, signal)
 		function result:GetTranslations()
 			return table.clone(translations)
 		end
-		return result
+		return host.guise(result, "TextFilterTranslatedResult")
 	end)
 	method("Chat", "FilterStringAsync", function(_, text, from, to)
 		assert(type(text) == "string", "Unable to cast value to std::string")

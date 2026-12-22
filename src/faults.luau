@@ -128,8 +128,11 @@ return function(host, env, phases)
 	env.coroutine = table.freeze(threads)
 
 	---- Signals and connections, which are tables here
-	local KINDS = { [phases.Signal] = "RBXScriptSignal", [phases.Connection] = "RBXScriptConnection", [phases.Random] = "Random" }
+	local KINDS = { [phases.Signal] = "RBXScriptSignal", [phases.Connection] = "RBXScriptConnection", [phases.Random] = "Random", [phases.RaycastResult] = "RaycastResult" }
 	local OBJECTS = host.plainObjects()
+	function host.typeName(v)
+		return env.typeof(v)
+	end
 	function env.typeof(...)
 		if select("#", ...) == 0 then
 			error("missing argument #1", 2)
@@ -670,9 +673,17 @@ return function(host, env, phases)
 		end
 		return checked
 	end
+	local descendants = host.descendants
+	local function gameName(o)
+		return raw(o, "Name")
+	end
 	host.wrapIndex(game, function(index)
 		return function(o, k)
-			if k == "IsDescendantOf" then
+			if k == "GetDescendants" then
+				return descendants
+			elseif k == "GetFullName" and raw(o, "ClassName") == "DataModel" then
+				return gameName
+			elseif k == "IsDescendantOf" then
 				return descendantOf
 			elseif k == "IsAncestorOf" then
 				return ancestorOf
@@ -699,6 +710,12 @@ return function(host, env, phases)
 				k = twin(o, k) or missing(o, k)
 			end
 			if k == "Parent" then
+				if (v == nil or rawtypeof(v) == "Instance") and host.locked(o) and v ~= raw(o, "Parent") then
+					error(
+						`The Parent property of {o.Name} is locked, current parent: {if o.Parent then o.Parent.Name else "NULL"}, new parent {if v then v.Name else "NULL"}`,
+						0
+					)
+				end
 				if v ~= nil then
 					if rawtypeof(v) ~= "Instance" then
 						error(`invalid argument #3 (Instance expected, got {env.typeof(v)})`, 2)
@@ -793,7 +810,16 @@ return function(host, env, phases)
 		elseif not allowed then
 			error(`Unable to create an Instance of type "{class}"`, 0)
 		end
-		return create(class, parent)
+		local name = host.startNames[class]
+		if not name then
+			return create(class, parent)
+		end
+		local o = create(class)
+		o.Name = name
+		if parent ~= nil then
+			o.Parent = parent
+		end
+		return o
 	end
 	local members = table.clone(env.Instance)
 	members.new = new

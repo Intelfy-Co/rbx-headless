@@ -501,7 +501,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		function info:GetMetadata()
 			return copy(v.metadata)
 		end
-		return info
+		return host.guise(info, "DataStoreKeyInfo")
 	end
 	-- Page sizes of 0 or nil take the default; others must be positive integers.
 	local function pageSize(size, default)
@@ -514,7 +514,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end
 	-- Pages over a list taken when the listing ran. Each further page is another
 	-- request of `op`. Cursor names where the next page starts, or is empty.
-	local function listing(op, list, size, cursorOf)
+	local function listing(op, list, size, cursorOf, class, item)
 		local first = 1
 		local pages = {}
 		local function update()
@@ -527,7 +527,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		function pages:GetCurrentPage()
 			local page = {}
 			for i = first, math.min(first + size - 1, #list) do
-				table.insert(page, table.clone(list[i]))
+				table.insert(page, host.guise(table.clone(list[i]), item))
 			end
 			return page
 		end
@@ -540,7 +540,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			update()
 			stats.succeeded += 1
 		end
-		return pages
+		return host.guise(pages, class)
 	end
 	-- Keys of each named store by scope, and a record per scope that holds a key,
 	-- for ListDataStoresAsync.
@@ -855,7 +855,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			end
 			keyThroughput("ListVersionsAsync", entries, k, "read", jsonSize(list))
 			stats.succeeded += 1
-			return listing("ListVersionsAsync", list, size)
+			return listing("ListVersionsAsync", list, size, nil, "DataStoreVersionPages", "DataStoreObjectVersionInfo")
 		end
 		-- Keys come in ascending order, from the cursor on when one is given.
 		function store:ListKeysAsync(prefix, size, cursor, excludeDeleted)
@@ -888,9 +888,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			stats.succeeded += 1
 			return listing("ListKeysAsync", list, size, function(item)
 				return item.KeyName
-			end)
+			end, "DataStoreKeyPages", "DataStoreKey")
 		end
-		return store
+		return host.guise(store, if name == nil then "GlobalDataStore" else "DataStore")
 	end
 	host.method("DataStoreService", "GetDataStore", function(self, name, scope, options)
 		assert(self.Parent == game, "DataStores are server-only")
@@ -948,7 +948,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		stats.succeeded += 1
 		return listing("ListDataStoresAsync", list, size, function(info)
 			return info.DataStoreName
-		end)
+		end, "DataStoreListingPages", "DataStoreInfo")
 	end)
 
 	-- Ordered stores hold integers only and are separate from standard stores
@@ -1097,10 +1097,10 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				stats.succeeded += 1
 			end
 			stats.succeeded += 1
-			return pages
+			return host.guise(pages, "DataStorePages")
 		end
-		orderedStores[scope][name] = store
-		return store
+		orderedStores[scope][name] = host.guise(store, "OrderedDataStore")
+		return orderedStores[scope][name]
 	end)
 	local function players()
 		return #game:GetService("Players"):GetPlayers()

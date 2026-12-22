@@ -64,8 +64,12 @@ fn collider(part: &Table, body: Option<&Pose>) -> Result<Collider> {
         };
     Ok(ColliderBuilder::new(shape.shape)
         .position(at)
-        .user_data(id as u128)
-        .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS)
+        .user_data(tagged(
+            id,
+            part.get::<Option<f32>>("frictionWeight")?.unwrap_or(1.),
+            part.get::<Option<f32>>("elasticityWeight")?.unwrap_or(1.),
+        ))
+        .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::MODIFY_SOLVER_CONTACTS)
         .density(density * fill)
         .friction(part.get::<Option<f32>>("friction")?.unwrap_or(0.3).max(0.))
         .restitution(
@@ -85,6 +89,8 @@ fn collider(part: &Table, body: Option<&Pose>) -> Result<Collider> {
 
 #[derive(Default)]
 struct Dynamics {
+    // Whether a motor was set since the last step.
+    driven: bool,
     world: PhysicsWorld,
     statics: BTreeMap<u32, ColliderHandle>,
     bodies: BTreeMap<u32, RigidBodyHandle>,
@@ -95,6 +101,20 @@ struct Dynamics {
     apart: BTreeSet<(u32, u32)>,
     // Character capsules' bodies.
     capsules: HashSet<RigidBodyHandle>,
+}
+// A collider carries its part's id and the weights its friction and elasticity have
+// against another part's.
+fn tagged(id: u32, friction: f32, elasticity: f32) -> u128 {
+    let bits = |w: f32| u128::from(w.max(0.).to_bits());
+    u128::from(id) | bits(friction) << 32 | bits(elasticity) << 64
+}
+// Two values averaged by weight, and 0 when neither has any.
+fn weighted(a: f32, wa: f32, b: f32, wb: f32) -> f32 {
+    if wa + wb > 0. {
+        (a * wa + b * wb) / (wa + wb)
+    } else {
+        0.
+    }
 }
 // Contacts between the parts of a no-collision pair are dropped, and a capsule
 // touches only loose bodies: the character controller handles the rest.
@@ -115,6 +135,42 @@ impl PhysicsHooks for Apart<'_> {
             None
         } else {
             Some(SolverFlags::COMPUTE_RIGID_IMPULSES)
+        }
+    }
+    fn modify_solver_contacts(&self, c: &mut ContactModificationContext) {
+        let (a, b) = (&c.colliders[c.collider1], &c.colliders[c.collider2]);
+        let weight = |data: u128, at: u32| f32::from_bits((data >> at) as u32);
+        let mix = |x: f32, y: f32, at: u32| {
+            weighted(x, weight(a.user_data, at), y, weight(b.user_data, at))
+        };
+        let friction = mix(a.friction(), b.friction(), 32);
+        let bounce = mix(a.restitution(), b.restitution(), 64);
+        let motion = |h: Option<RigidBodyHandle>| {
+            h.map_or((Vector::ZERO, Vector::ZERO), |h| {
+                (c.bodies[h].linvel(), c.bodies[h].angvel())
+            })
+        };
+        let ((v1, w1), (v2, w2)) = (motion(c.rigid_body1), motion(c.rigid_body2));
+        if let Some(m) = c.rigid_mut() {
+            (*m.friction, *m.restitution) = (friction, bounce);
+            // The solver bounces a face's points one after another, which would spin a
+            // body that lands flat. Such a hit acts at the middle of the face instead.
+            let points = &mut *m.solver_contacts;
+            let n = points.len();
+            if n > 1 && bounce > 0. && (v1 - v2).dot(*m.normal) > 5. && (w1 - w2).length() < 0.1 {
+                let (low, high) = points.iter().fold((f32::MAX, f32::MIN), |(l, h), p| {
+                    (l.min(p.dist), h.max(p.dist))
+                });
+                if high - low < 0.02 {
+                    let mean = |f: fn(&SolverContact) -> Vector| {
+                        points.iter().map(f).sum::<Vector>() / n as f32
+                    };
+                    let (a, b) = (mean(|p| p.anchor1), mean(|p| p.anchor2));
+                    let dist = points.iter().map(|p| p.dist).sum::<f32>() / n as f32;
+                    points.truncate(1);
+                    (points[0].anchor1, points[0].anchor2, points[0].dist) = (a, b, dist);
+                }
+            }
         }
     }
 }
@@ -216,6 +272,45 @@ impl Dynamics {
         if let Some(h) = self.bodies.remove(&key) {
             self.capsules.remove(&h);
             self.world.remove_body(h);
+        }
+    }
+    fn touching(&self, b: &RigidBody) -> bool {
+        b.colliders().iter().any(|c| {
+            self.world
+                .narrow_phase
+                .contact_pairs_with(*c)
+                .any(ContactPair::has_any_active_contact)
+        })
+    }
+    // Moving bodies that touch nothing, hang on no joint and carry no force, with
+    // their velocities.
+    fn unattached(&self) -> Vec<(RigidBodyHandle, Vector)> {
+        let joints = &self.world.impulse_joints;
+        self.bodies
+            .values()
+            .filter_map(|h| {
+                let b = &self.world.bodies[*h];
+                let free = b.is_dynamic()
+                    && !b.is_sleeping()
+                    && !self.capsules.contains(h)
+                    && b.user_force() == Vector::ZERO
+                    && !self.touching(b)
+                    && joints.attached_enabled_joints(*h).next().is_none();
+                free.then(|| (*h, b.linvel()))
+            })
+            .collect()
+    }
+    // Roblox steps such bodies once a frame, moving them by their new velocity, where
+    // substeps move them by the average. This adds the difference.
+    fn fall(&mut self, free: Vec<(RigidBodyHandle, Vector)>, dt: f32, substeps: u32) {
+        let pieces = substeps * self.world.integration_parameters.num_solver_iterations as u32;
+        let share = (pieces - 1) as f32 / (2 * pieces) as f32;
+        for (h, before) in free {
+            let b = &self.world.bodies[h];
+            if !self.touching(b) {
+                let to = b.translation() + (b.linvel() - before) * dt * share;
+                self.world.bodies[h].set_translation(to, true);
+            }
         }
     }
     fn body(&mut self, key: u32) -> Result<&mut RigidBody> {
@@ -443,6 +538,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         lua.create_function(
             move |_, (key, axis, velocity, max): (u32, usize, f32, f32)| {
                 let mut d = s.borrow_mut();
+                d.driven = true;
                 let Some(h) = d.joints.get(&key).copied() else {
                     return Ok(());
                 };
@@ -543,44 +639,51 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let s = d.clone();
     api.set(
         "step",
-        lua.create_function(move |lua, (dt, gravity, substeps): (f32, f32, u32)| {
-            let mut d = s.borrow_mut();
-            let n = substeps.clamp(1, 16);
-            d.world.gravity = Vector::new(0., -gravity, 0.);
-            d.world.integration_parameters.dt = dt / n as f32;
-            let Dynamics {
-                world,
-                apart,
-                capsules,
-                ..
-            } = &mut *d;
-            for _ in 0..n {
-                world.step_with_events(&Apart(apart, capsules), &());
-            }
-            // Forces last one frame.
-            let handles: Vec<_> = d.bodies.values().copied().collect();
-            for h in handles {
-                if let Some(b) = d.world.bodies.get_mut(h) {
-                    b.reset_forces(false);
-                    b.reset_torques(false);
+        lua.create_function(
+            move |lua, (dt, gravity, substeps, coarse): (f32, f32, u32, bool)| {
+                let mut d = s.borrow_mut();
+                let n = substeps.clamp(1, 16);
+                d.world.gravity = Vector::new(0., -gravity, 0.);
+                d.world.integration_parameters.dt = dt / n as f32;
+                // A motor holds its speed under load only once its rows have converged.
+                d.world.integration_parameters.num_internal_pgs_iterations =
+                    if std::mem::take(&mut d.driven) { 8 } else { 1 };
+                let free = if coarse { d.unattached() } else { vec![] };
+                let Dynamics {
+                    world,
+                    apart,
+                    capsules,
+                    ..
+                } = &mut *d;
+                for _ in 0..n {
+                    world.step_with_events(&Apart(apart, capsules), &());
                 }
-            }
-            let out = lua.create_table()?;
-            let mut i = 0;
-            for (key, h) in &d.bodies {
-                let b = &d.world.bodies[*h];
-                if !b.is_dynamic() {
-                    continue;
+                d.fall(free, dt, n);
+                // Forces last one frame.
+                let handles: Vec<_> = d.bodies.values().copied().collect();
+                for h in handles {
+                    if let Some(b) = d.world.bodies.get_mut(h) {
+                        b.reset_forces(false);
+                        b.reset_torques(false);
+                    }
                 }
-                out.raw_set(i + 1, *key)?;
-                out.raw_set(i + 2, lua_cf(b.position()))?;
-                out.raw_set(i + 3, lua_vec(b.linvel()))?;
-                out.raw_set(i + 4, lua_vec(b.angvel()))?;
-                out.raw_set(i + 5, b.is_sleeping())?;
-                i += 5;
-            }
-            Ok(out)
-        })?,
+                let out = lua.create_table()?;
+                let mut i = 0;
+                for (key, h) in &d.bodies {
+                    let b = &d.world.bodies[*h];
+                    if !b.is_dynamic() {
+                        continue;
+                    }
+                    out.raw_set(i + 1, *key)?;
+                    out.raw_set(i + 2, lua_cf(b.position()))?;
+                    out.raw_set(i + 3, lua_vec(b.linvel()))?;
+                    out.raw_set(i + 4, lua_vec(b.angvel()))?;
+                    out.raw_set(i + 5, b.is_sleeping())?;
+                    i += 5;
+                }
+                Ok(out)
+            },
+        )?,
     )?;
     host.set("dynamics", api)
 }
