@@ -3425,6 +3425,25 @@ return function(host, env, world, heartbeat, signal)
 			return p, { p }
 		end
 	end)()
+	-- An assembly's mass, infinite with an anchored part, and its center, that part's
+	-- own. Massless parts count only as the root. Outside the game a part is alone.
+	function host.assemblyMass(p)
+		local alone = not p:FindFirstAncestorOfClass("DataModel")
+		local root, list = assembly(p)
+		if alone then
+			root, list = p, { p }
+		end
+		local total, sum = 0, Vector3.zero
+		for _, part in list do
+			if part.Anchored and not alone then
+				return math.huge, part.CFrame * host.centerOfMass(part)
+			elseif part == root or not part.Massless then
+				total += part.Mass
+				sum += (part.CFrame * host.centerOfMass(part)) * part.Mass
+			end
+		end
+		return total, if total > 0 then sum / total else p.Position
+	end
 	local function joints(p, accept)
 		local root = rootOf(p)
 		local list = {}
