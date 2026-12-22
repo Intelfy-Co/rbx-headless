@@ -330,7 +330,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 256. [x] **Assembly mass.** (#62) `AssemblyMass` and `AssemblyCenterOfMass` cover the whole assembly for characters and anchored assemblies too, where they gave one part's, so a force of `AssemblyMass * Gravity` holds a character up (found in this run).
 257. [x] **Constrained values.** (#62) IntConstrainedValue and DoubleConstrainedValue `Value`, `ConstrainedValue` and `Changed`.
 258. [x] **Matchmaking attributes.** (#62) MatchmakingService server attributes, from a fixture or `InitializeServerAttributesForStudio`.
-259. [ ] **Animation clip provider.** AnimationClipProvider clips, registration and animation lists, from the fixtures KeyframeSequenceProvider uses, and GamePassService `PlayerHasPass`.
+259. [x] **Animation clip provider.** AnimationClipProvider clips, registration and animation lists, from the fixtures KeyframeSequenceProvider uses, and GamePassService `PlayerHasPass`.
 260. [x] **Fast characters on the ground.** A character moving at about 50 studs a second or more can miss the floor for a frame, entering Freefall and Landed (found in item 253).
 261. [x] **Movers on parts a client owns.** A mover a LocalScript makes on a loose part its player owns, by SetNetworkOwner, moves the part (found in item 253).
 262. [ ] **Procedural models.** ProceduralModel `ForceGeneration`, `WaitForGenerationAsync` and `GenerationError`, running the Generator module, and GeneratedFolder `SetPrimaryPart`.
@@ -347,6 +347,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 273. [ ] **Rare services.** MLService sessions, RemoteCommandService, NetworkClient events and NetworkServer `EncryptStringForPlayerId`.
 274. [ ] **Retired classes.** HopperBin, FlagStand, SkateboardPlatform, SkateboardController, CustomEvent and CustomEventReceiver.
 275. [ ] **Value curves.** ValueCurve and CompositeValueCurve. Studio's did nothing on 2026-12-22, returning empty results for every call, so they wait for Roblox to turn them on.
+276. [ ] **Animated images and clip evaluators.** AnimationClipProvider's AnimatedImage clips and `GetClipEvaluatorAsync`. Studio raised "AnimatedImage is not enabled" and "GetClipEvaluatorAsync is not currently enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 259).
 
 ## Keeping it current
 

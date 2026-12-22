@@ -3,7 +3,8 @@
 -- sequences from the headless.animations fixtures, and registers sequences under
 -- temporary IDs that Animator:LoadAnimation plays: a hash of the sequence's
 -- content from RegisterKeyframeSequence, or active://N from
--- RegisterActiveKeyframeSequence, which follows later edits.
+-- RegisterActiveKeyframeSequence, which follows later edits. AnimationClipProvider
+-- shares those IDs and also takes CurveAnimations.
 return function(host, env)
 	local method, headless = host.method, env.headless
 
@@ -89,14 +90,66 @@ return function(host, env)
 		end)
 		return { length = length, looped = seq.Loop, priority = seq.Priority, keyframes = keyframes, markers = markers }
 	end
-	-- Registered IDs: a hash holds a copy of the sequence, active://N the sequence.
+	-- A CurveAnimation as an animation fixture. Each Folder is a joint, wherever it is
+	-- nested, whose Position and Rotation curves pose it, sampled on every 60 Hz frame
+	-- and at the last key; MarkerCurves fire under their names. Curves for other
+	-- channels, such as FaceControls, pose nothing here.
+	local function curveClip(anim)
+		local joints, markers, length = {}, {}, 0
+		local function last(curve)
+			if curve:IsA("FloatCurve") or curve:IsA("RotationCurve") then
+				for _, k in curve:GetKeys() do
+					length = math.max(length, k.Time)
+				end
+			end
+		end
+		for _, d in anim:GetDescendants() do
+			if d:IsA("MarkerCurve") then
+				for _, m in d:GetMarkers() do
+					table.insert(markers, { name = d.Name, time = m.Time, value = m.Value })
+					length = math.max(length, m.Time)
+				end
+			elseif d:IsA("Folder") then
+				local position, rotation = d:FindFirstChild("Position"), d:FindFirstChild("Rotation")
+				position = position and position:IsA("Vector3Curve") and position or nil
+				rotation = rotation and (rotation:IsA("RotationCurve") or rotation:IsA("EulerRotationCurve")) and rotation or nil
+				if position or rotation then
+					table.insert(joints, { name = d.Name, position = position, rotation = rotation })
+				end
+			end
+			last(d)
+		end
+		local keyframes = {}
+		for i = 0, if joints[1] then math.ceil(length * 60 - 1e-6) else -1 do
+			local time, poses = math.min(i / 60, length), {}
+			for _, j in joints do
+				local cf = CFrame.identity
+				if j.rotation then
+					cf = if j.rotation:IsA("RotationCurve")
+						then j.rotation:GetValueAtTime(time) or cf
+						else j.rotation:GetRotationAtTime(time)
+				end
+				if j.position then
+					local v = j.position:GetValueAtTime(time)
+					cf += Vector3.new(v[1] or 0, v[2] or 0, v[3] or 0)
+				end
+				poses[j.name] = cf
+			end
+			table.insert(keyframes, { name = "Keyframe", time = time, poses = poses })
+		end
+		return { length = length, looped = anim.Loop, priority = anim.Priority, keyframes = keyframes, markers = markers }
+	end
+	-- Registered IDs: a hash holds a copy of the clip, active://N the clip.
 	local registered, active = {}, 0
+	function host.clipData(clip)
+		return if clip:IsA("CurveAnimation") then curveClip(clip) elseif clip:IsA("KeyframeSequence") then clipOf(clip) else nil
+	end
 	function host.registeredClip(id)
 		local seq = registered[id]
-		return if seq then clipOf(seq) else nil
+		return seq and host.clipData(seq)
 	end
 	local function serialize(seq)
-		local parts = { seq.Name, tostring(seq.Loop), tostring(seq.Priority) }
+		local parts = { seq.ClassName, seq.Name, tostring(seq.Loop), tostring(seq.Priority) }
 		local function walk(o, depth)
 			for _, child in o:GetChildren() do
 				local line = `{depth}:{child.ClassName}:{child.Name}`
@@ -106,6 +159,11 @@ return function(host, env)
 					line ..= `:{tostring(child.CFrame)}:{child.EasingStyle}:{child.EasingDirection}:{child.Weight}`
 				elseif child:IsA("KeyframeMarker") then
 					line ..= `:{child.Value}`
+				elseif child:IsA("FloatCurve") or child:IsA("RotationCurve") or child:IsA("MarkerCurve") then
+					-- The keys as places save them, which copies share exactly.
+					line ..= `:{host.rawGet(child, "ValuesAndTimes")}`
+				elseif child:IsA("EulerRotationCurve") then
+					line ..= `:{child.RotationOrder}`
 				end
 				table.insert(parts, line)
 				walk(child, depth + 1)
@@ -126,18 +184,37 @@ return function(host, env)
 		v = instanceArg(v)
 		return if v and v:IsA("KeyframeSequence") then v else Instance.new("KeyframeSequence")
 	end
-	method("KeyframeSequenceProvider", "RegisterKeyframeSequence", function(_, seq)
-		seq = sequenceArg(seq)
-		local id = hash(serialize(seq))
-		registered[id] = seq:Clone()
+	local function register(clip)
+		local id = hash(serialize(clip))
+		registered[id] = clip:Clone()
 		return id
-	end)
-	method("KeyframeSequenceProvider", "RegisterActiveKeyframeSequence", function(_, seq)
-		seq = sequenceArg(seq)
+	end
+	local function registerActive(clip)
 		local id = `active://{active}`
 		active += 1
-		registered[id] = seq
+		registered[id] = clip
 		return id
+	end
+	method("KeyframeSequenceProvider", "RegisterKeyframeSequence", function(_, seq)
+		return register(sequenceArg(seq))
+	end)
+	method("KeyframeSequenceProvider", "RegisterActiveKeyframeSequence", function(_, seq)
+		return registerActive(sequenceArg(seq))
+	end)
+	-- AnimationClipProvider refuses anything that is not a clip.
+	local function clipArg(v)
+		if v ~= nil and typeof(v) ~= "Instance" then
+			error("Unable to cast value to Object", 3)
+		elseif not (v and v:IsA("AnimationClip")) then
+			error("Invalid AnimationClip instance passed to registerAnimationClip", 3)
+		end
+		return v
+	end
+	method("AnimationClipProvider", "RegisterAnimationClip", function(_, clip)
+		return register(clipArg(clip))
+	end)
+	method("AnimationClipProvider", "RegisterActiveAnimationClip", function(_, clip)
+		return registerActive(clipArg(clip))
 	end)
 
 	-- A fixture as a KeyframeSequence: a Keyframe for each keyframe, with a Pose for
@@ -179,6 +256,38 @@ return function(host, env)
 		end
 		return seq
 	end
+	-- KeyframeSequenceProvider gives a CurveAnimation as a KeyframeSequence, as in Studio.
+	local function asSequence(clip)
+		return if clip:IsA("CurveAnimation") then sequenceOf(curveClip(clip)) else clip:Clone()
+	end
+	local function fixtureOf(id)
+		local all = headless.animations or {}
+		return all[id] or all[tonumber(string.match(id, "%d+$") or "")]
+	end
+	-- A clip registered here, a copy for a hash and the clip itself for an active ID, or
+	-- a fixture as a KeyframeSequence; a fixture may also be an AnimationClip, copied.
+	method("AnimationClipProvider", "GetAnimationClipAsync", function(_, id)
+		if id == nil then
+			error("Argument 1 missing or nil", 2)
+		elseif type(id) ~= "string" then
+			error(`Unable to cast {shown(id)} to ContentId`, 2)
+		end
+		env.task.wait()
+		local clip = registered[id]
+		if clip then
+			return if string.match(id, "^active://") then clip else clip:Clone()
+		end
+		local data = fixtureOf(id)
+		if typeof(data) == "Instance" and data:IsA("AnimationClip") then
+			return data:Clone()
+		elseif type(data) == "table" then
+			return sequenceOf(data)
+		elseif id == "" then
+			error("Invalid animation id '<error: null id>': ", 2)
+		end
+		host.limit("missingAnimation")
+		error(`Animation failed to load, assetId: {id}`, 2)
+	end)
 	method("KeyframeSequenceProvider", "GetKeyframeSequenceAsync", function(_, id)
 		if type(id) ~= "string" then
 			error(`Unable to cast {shown(id)} to ContentId`, 2)
@@ -186,10 +295,12 @@ return function(host, env)
 		env.task.wait()
 		local seq = registered[id]
 		if seq then
-			return seq:Clone()
+			return asSequence(seq)
 		end
-		local all = headless.animations or {}
-		local data = all[id] or all[tonumber(string.match(id, "%d+$") or "")]
+		local data = fixtureOf(id)
+		if typeof(data) == "Instance" and data:IsA("AnimationClip") then
+			return asSequence(data)
+		end
 		if type(data) ~= "table" then
 			host.limit("missingAnimation")
 			error(`KeyframeSequenceProvider:GetKeyframeSequenceAsync failed to load {id}`, 2)
@@ -198,10 +309,18 @@ return function(host, env)
 	end)
 	-- A user's animations come from headless.userAnimations[userId], a list of entries
 	-- returned as given, 50 to a page; Roblox does not document the page size.
-	for _, name in { "GetAnimationsAsync", "GetAnimations" } do
-		method("KeyframeSequenceProvider", name, function(_, userId)
+	local function lists(class, name, kind)
+		method(class, name, function(_, userId)
+			if kind == "User" then
+				if userId == nil then
+					error("Argument 1 missing or nil", 2)
+				end
+				userId = host.userIdOf(userId)
+			end
 			if type(userId) ~= "number" then
-				error(`Unable to cast {shown(userId)} to int64`, 2)
+				error(`Unable to cast {shown(userId)} to {kind}`, 2)
+			elseif kind == "User" and userId <= 0 then
+				error("AnimationClipProvider:GetAnimations userId is not a positive number!", 2)
 			end
 			env.task.wait()
 			local list = {}
@@ -210,5 +329,9 @@ return function(host, env)
 			end
 			return host.pages("InventoryPages", list, 50)
 		end)
+	end
+	for _, name in { "GetAnimationsAsync", "GetAnimations" } do
+		lists("KeyframeSequenceProvider", name, "int64")
+		lists("AnimationClipProvider", name, "User")
 	end
 end

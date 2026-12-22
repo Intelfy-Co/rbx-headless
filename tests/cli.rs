@@ -18430,3 +18430,103 @@ fn client_movers_drive_the_loose_parts_their_player_owns() {
         0,
     );
 }
+
+#[test]
+fn animation_clip_provider_registers_and_loads_clips() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local acp, ksp = game:GetService("AnimationClipProvider"), game:GetService("KeyframeSequenceProvider")
+        local function fails(want, name, ...)
+            local ok, err = pcall(acp[name], acp, ...)
+            assert(not ok and string.find(err, want, 1, true), `{name}: {err}`)
+        end
+        fails("Invalid AnimationClip instance passed", "RegisterAnimationClip", nil)
+        fails("Invalid AnimationClip instance passed", "RegisterActiveAnimationClip", Instance.new("Folder"))
+        fails("Unable to cast value to Object", "RegisterAnimationClip", "x")
+        fails("Unable to cast double to ContentId", "GetAnimationClipAsync", 5)
+        fails("null id", "GetAnimationClipAsync", "")
+        fails("Animation failed to load", "GetAnimationClipAsync", "rbxassetid://1")
+        -- Keyframe sequences share their IDs with KeyframeSequenceProvider.
+        local seq = Instance.new("KeyframeSequence")
+        seq.Name = "Wave"
+        local id = acp:RegisterAnimationClip(seq)
+        assert(#id == 32 and ksp:RegisterKeyframeSequence(seq) == id)
+        local copy = acp:GetAnimationClipAsync(id)
+        assert(copy ~= seq and copy.Name == "Wave" and copy:IsA("KeyframeSequence"))
+        local active = acp:RegisterActiveAnimationClip(seq)
+        assert(active == "active://0" and acp:GetAnimationClipAsync(active) == seq)
+        -- A CurveAnimation keeps its curves and plays on a rig.
+        local curves = Instance.new("CurveAnimation")
+        curves.Loop = false
+        local joint = Instance.new("Folder")
+        joint.Name, joint.Parent = "Arm", curves
+        local position, rotation = Instance.new("Vector3Curve"), Instance.new("EulerRotationCurve")
+        position.Name, position.Parent = "Position", joint
+        rotation.Name, rotation.Parent = "Rotation", joint
+        local Linear = Enum.KeyInterpolationMode.Linear
+        position:Y():SetKeys({ FloatCurveKey.new(0, 0, Linear), FloatCurveKey.new(0.5, 2, Linear) })
+        rotation:Z():SetKeys({ FloatCurveKey.new(0, 0, Linear), FloatCurveKey.new(0.5, math.rad(90), Linear) })
+        local marks = Instance.new("MarkerCurve")
+        marks.Name, marks.Parent = "Spark", curves
+        marks:InsertMarkerAtTime(0.25, "big")
+        local curveId = acp:RegisterAnimationClip(curves)
+        assert(curveId ~= id and acp:RegisterAnimationClip(curves:Clone()) == curveId)
+        assert(acp:GetAnimationClipAsync(curveId):IsA("CurveAnimation"))
+        assert(ksp:GetKeyframeSequenceAsync(curveId):IsA("KeyframeSequence"))
+        local rig = Instance.new("Model")
+        local base, limb = Instance.new("Part"), Instance.new("Part")
+        base.Name, base.Anchored, base.Parent = "Base", true, rig
+        limb.Name, limb.Parent = "Arm", rig
+        rig.PrimaryPart = base
+        local motor = Instance.new("Motor6D")
+        motor.Part0, motor.Part1, motor.Parent = base, limb, base
+        local controller = Instance.new("AnimationController")
+        controller.Parent = rig
+        local animator = Instance.new("Animator")
+        animator.Parent = controller
+        rig.Parent = workspace
+        local animation = Instance.new("Animation")
+        animation.AnimationId = curveId
+        local track = animator:LoadAnimation(animation)
+        assert(track.Length == 0.5, track.Length)
+        local spark
+        track:GetMarkerReachedSignal("Spark"):Connect(function(value) spark = value end)
+        track:Play()
+        task.wait(0.25)
+        local _, angle = motor.Transform:ToAxisAngle()
+        assert(math.abs(math.deg(angle) - 45) < 5, math.deg(angle))
+        assert(math.abs(motor.Transform.Y - 1) < 0.1, motor.Transform.Y)
+        track.Stopped:Wait()
+        assert(spark == "big")
+        -- Later edits change the content, and so the hash.
+        position:Y():InsertKey(FloatCurveKey.new(1, 0, Linear))
+        assert(acp:RegisterAnimationClip(curves) ~= curveId)
+        -- Fixtures, and the animations a user owns.
+        headless.animations = { [5] = { length = 1, keyframes = { { name = "Swing", time = 0.25 } } }, [6] = curves }
+        assert(acp:GetAnimationClipAsync("rbxassetid://5"):GetKeyframes()[1].Name == "Swing")
+        local fixture = acp:GetAnimationClipAsync("rbxassetid://6")
+        assert(fixture:IsA("CurveAnimation") and fixture ~= curves)
+        animation.AnimationId = "rbxassetid://6"
+        assert(animator:LoadAnimation(animation).Length == 1)
+        assert(ksp:GetKeyframeSequenceAsync("rbxassetid://6"):IsA("KeyframeSequence"))
+        headless.userAnimations = { [7] = { { AssetId = 5, Name = "Swing" } } }
+        assert(acp:GetAnimationsAsync(7):GetCurrentPage()[1].Name == "Swing")
+        fails("userId is not a positive number", "GetAnimationsAsync", 0)
+        fails("Argument 1 missing or nil", "GetAnimationsAsync")
+        -- Legacy game passes are assets.
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local passes = game:GetService("GamePassService")
+        headless.ownedAssets = { [player.UserId] = { [99] = true } }
+        assert(passes:PlayerHasPass(player, 99) == true and passes:PlayerHasPass(player, 98) == false)
+        local ok, err = pcall(passes.PlayerHasPass, passes, workspace, 99)
+        assert(not ok and string.find(err, "expected 'Player' instance type", 1, true), err)
+    "#,
+        ],
+        0,
+    );
+}
