@@ -677,6 +677,27 @@ return function(host, env, phases)
 	local function gameName(o)
 		return raw(o, "Name")
 	end
+	-- An object outside the tree has nothing above its topmost parent, though the library's own
+	-- root of a document answers these lookups.
+	local UPWARD = { FindFirstAncestor = true, FindFirstAncestorOfClass = true, FindFirstAncestorWhichIsA = true }
+	local function upward(native)
+		return function(o, what)
+			local found = native(o, what)
+			local class = found and raw(found, "ClassName")
+			if class == "DataModel" or class == "ROOT" then
+				local top = o
+				while true do
+					local above = raw(top, "Parent")
+					if above == nil then
+						break
+					end
+					top = above
+				end
+				return if top == found then found else nil
+			end
+			return found
+		end
+	end
 	host.wrapIndex(game, function(index)
 		return function(o, k)
 			if k == "GetDescendants" then
@@ -693,6 +714,14 @@ return function(host, env, phases)
 			local ok, v = rawpcall(index, o, k)
 			if ok then
 				if type(v) == "function" then
+					local up = UPWARD[k]
+					if up then
+						if up == true then
+							up = upward(v)
+							UPWARD[k] = up
+						end
+						v = up
+					end
 					local list = checkedMethods[k]
 					return list and list[v] or checkedMethod(o, k, v)
 				elseif v == nil and k == "workspace" then
