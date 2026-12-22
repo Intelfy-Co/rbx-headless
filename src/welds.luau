@@ -1,0 +1,418 @@
+-- What moves with a part that a script places, as measured in Studio on 2026-12-22.
+-- Setting a part's CFrame moves its whole assembly, anchored parts included, and only
+-- the assembly's root reports the change. Setting Position, Orientation or Rotation
+-- moves that part alone: the joints on it take the new offset, a JointInstance in the
+-- C0 or C1 of that part's side. A joint that starts to hold, or whose C0 or C1 is
+-- written, places its parts at once: the side without the assembly's root moves. A
+-- WeldConstraint keeps the offset its parts had when it first held them, through its
+-- own and their absence from the world, until a part of it is set or it is enabled.
+return function(host, env)
+	local set = host.rawSet
+	-- The joints on each part, the parts of each joint, and WeldConstraints' offsets.
+	local on, endsOf, offsets, scanned = {}, {}, {}, {}
+	-- When each joint last came to join its parts, since the newest of a pair holds.
+	local since, count = {}, 0
+	local function isJoint(o)
+		return o:IsA("JointInstance")
+			or o.ClassName == "WeldConstraint"
+			or o.ClassName == "RigidConstraint"
+			or o.ClassName == "AnimationConstraint"
+	end
+	local function byAttachments(j)
+		return j:IsA("Constraint")
+	end
+	local function partsOf(j)
+		local a, b
+		if byAttachments(j) then
+			a, b = host.attachmentPart(j.Attachment0), host.attachmentPart(j.Attachment1)
+		else
+			a, b = j.Part0, j.Part1
+		end
+		return a, b
+	end
+	local function unindex(j)
+		for _, p in endsOf[j] or {} do
+			if on[p] then
+				on[p][j] = nil
+				if not next(on[p]) then
+					on[p] = nil
+				end
+			end
+		end
+		endsOf[j] = nil
+	end
+	local function index(j)
+		local a, b = partsOf(j)
+		local was = endsOf[j]
+		if was and was[1] == a and was[2] == b then
+			return
+		end
+		unindex(j)
+		if a and b and a ~= b then
+			endsOf[j] = { a, b }
+			count += 1
+			since[j] = count
+			for _, p in endsOf[j] do
+				on[p] = on[p] or {}
+				on[p][j] = true
+			end
+		end
+	end
+	local function worldOf(o)
+		return o:FindFirstAncestorWhichIsA("WorldRoot")
+	end
+	-- Joints that loaded with the place are found when one of its parts first moves.
+	local function scan(root)
+		if root and not scanned[root] then
+			scanned[root] = true
+			for _, o in root:GetDescendants() do
+				if isJoint(o) then
+					index(o)
+				end
+			end
+		end
+	end
+	-- Part1's place in Part0's frame.
+	local function link(j)
+		if j.ClassName == "WeldConstraint" then
+			return offsets[j]
+		elseif byAttachments(j) then
+			local a, b = j.Attachment0, j.Attachment1
+			local pa, pb = partsOf(j)
+			local t = if j.ClassName == "AnimationConstraint" then j.Transform else CFrame.identity
+			return pa.CFrame:ToObjectSpace(a.WorldCFrame) * t * pb.CFrame:ToObjectSpace(b.WorldCFrame):Inverse()
+		end
+		return j.C0 * host.jointTurn(j) * j.C1:Inverse()
+	end
+	-- How a motor's animation and angle turn its Part1.
+	function host.jointTurn(j)
+		local t = if j.ClassName == "Motor6D" then j.Transform else CFrame.identity
+		local turn = if j:IsA("Motor") and host.motorAngle then host.motorAngle(j) else 0
+		return if turn ~= 0 then CFrame.Angles(0, 0, turn) * t else t
+	end
+	-- Whether a joint could hold two parts of this world, leaving anchors aside.
+	local function holds(j, root)
+		local e = endsOf[j]
+		return e ~= nil and host.rigidJoint(j) and worldOf(j) == root and worldOf(e[1]) == root and worldOf(e[2]) == root
+	end
+	-- The parts joined to a part, itself first, without crossing joints between
+	-- `apart`'s two parts, and how many of them are anchored.
+	local function reach(part, root, apart)
+		local list, seen, anchors = { part }, { [part] = true }, 0
+		local i = 1
+		while list[i] do
+			local p = list[i]
+			i += 1
+			if p.Anchored then
+				anchors += 1
+			end
+			for j in on[p] or {} do
+				local e = endsOf[j]
+				local other = if e[1] == p then e[2] else e[1]
+				local cut = apart and ((e[1] == apart[1] and e[2] == apart[2]) or (e[1] == apart[2] and e[2] == apart[1]))
+				if not seen[other] and not cut and holds(j, root) then
+					seen[other] = true
+					table.insert(list, other)
+				end
+			end
+		end
+		return list, seen, anchors
+	end
+	-- A part's assembly and its root, kept until something that decides them changes.
+	-- Two anchored parts never share one.
+	local kept = {}
+	local DECIDES = {
+		Parent = true,
+		Part0 = true,
+		Part1 = true,
+		Attachment0 = true,
+		Attachment1 = true,
+		Enabled = true,
+		IsKinematic = true,
+		Health = true,
+		Anchored = true,
+		Massless = true,
+		RootPriority = true,
+		Name = true,
+		Size = true,
+	}
+	local function assembly(part)
+		local last = kept[part]
+		if last then
+			return last.list, last.root
+		end
+		local root = worldOf(part)
+		if not root then
+			return { part }, part
+		end
+		scan(root)
+		if not on[part] then
+			return { part }, part
+		end
+		local list, _, anchors = reach(part, root)
+		if anchors > 1 then
+			list = host.assemblyParts(part)
+		end
+		local top = if list[2] then host.assemblyRoot(list) else part
+		kept[part] = { list = list, root = top }
+		return list, top
+	end
+	-- A joint is active while it holds: both its distinct parts are in its world, they
+	-- are not both kept by anchors, and no newer joint holds the same two.
+	function host.jointActive(j)
+		index(j)
+		local e, root = endsOf[j], worldOf(j)
+		scan(root)
+		if not (e and root and holds(j, root)) then
+			return false
+		end
+		for other in on[e[1]] do
+			local f = endsOf[other]
+			if other ~= j and (f[1] == e[2] or f[2] == e[2]) and since[other] > since[j] and holds(other, root) then
+				return false
+			end
+		end
+		local _, seen, held = reach(e[1], root, e)
+		if held == 0 or seen[e[2]] then
+			return true
+		end
+		local _, _, pinned = reach(e[2], root, e)
+		return pinned == 0
+	end
+	local function shift(list, root, move)
+		for _, p in list do
+			host.place(p, move * p.CFrame, p ~= root)
+		end
+	end
+	-- Puts the parts of a joint that holds where it holds them.
+	local resting = false
+	local function settle(j)
+		if resting then
+			return
+		end
+		local e = endsOf[j]
+		local root = e and worldOf(j)
+		if not (root and holds(j, root)) then
+			return
+		end
+		local a, b = e[1], e[2]
+		if a.Anchored and b.Anchored and j.ClassName ~= "WeldConstraint" then
+			return
+		elseif j.ClassName == "WeldConstraint" and not offsets[j] then
+			offsets[j] = a.CFrame:ToObjectSpace(b.CFrame)
+			return
+		end
+		local want = a.CFrame * link(j)
+		if want:FuzzyEq(b.CFrame, 1e-4) then
+			return
+		end
+		scan(root)
+		local near, seen, held = reach(a, root, e)
+		local far, _, pinned = reach(b, root, e)
+		if seen[b] or (held > 0 and pinned > 0) then
+			return
+		end
+		local all = table.clone(near)
+		table.move(far, 1, #far, #all + 1, all)
+		if seen[host.assemblyRoot(all)] then
+			local move = want * b.CFrame:Inverse()
+			for _, p in far do
+				host.place(p, if p == b then want else move * p.CFrame, true)
+			end
+		else
+			shift(near, nil, (b.CFrame * link(j):Inverse()) * a.CFrame:Inverse())
+		end
+	end
+	-- Turns the parts of a model's motors where their Transforms put them, for models
+	-- that no humanoid or anchored root holds up.
+	function host.settleMotors(model)
+		for _, j in model:GetDescendants() do
+			if j.ClassName == "Motor6D" or j.ClassName == "AnimationConstraint" then
+				index(j)
+				settle(j)
+			end
+		end
+	end
+	-- Runs a change to a model that places its parts itself. Its WeldConstraints take
+	-- the offsets it leaves.
+	function host.whileWeldsRest(model, fn)
+		resting = true
+		local ok, err = pcall(fn)
+		resting = false
+		for _, w in model:GetDescendants() do
+			if w.ClassName == "WeldConstraint" then
+				offsets[w] = nil
+				index(w)
+				settle(w)
+			end
+		end
+		if not ok then
+			error(err, 0)
+		end
+	end
+	-- A clone's WeldConstraints keep the offsets of those it was made from.
+	function host.cloneWelds(o, copy)
+		if not next(offsets) or not copy:FindFirstChildWhichIsA("WeldConstraint", true) then
+			return
+		end
+		local function welds(from)
+			local list = {}
+			for _, d in from:GetDescendants() do
+				if d.ClassName == "WeldConstraint" then
+					table.insert(list, d)
+				end
+			end
+			return list
+		end
+		local old, new = welds(o), welds(copy)
+		for i, w in if #old == #new then old else {} do
+			offsets[new[i]] = offsets[w]
+		end
+	end
+	-- A script placed a part, by its CFrame or, alone, by its Position or turn.
+	-- Returns whether the write is done.
+	function host.weldWrite(part, cf, alone)
+		local root = worldOf(part)
+		if not root then
+			return false
+		end
+		scan(root)
+		if not on[part] then
+			return false
+		elseif not alone then
+			local list, top = assembly(part)
+			if not list[2] then
+				return false
+			end
+			local move = cf * part.CFrame:Inverse()
+			for _, p in list do
+				host.place(p, if p == part then cf else move * p.CFrame, p ~= top)
+			end
+			return true
+		end
+		local joints = {}
+		for j in on[part] do
+			local e = endsOf[j]
+			if holds(j, root) and not (e[1].Anchored and e[2].Anchored) then
+				-- Attachments fix the offset of the joints between them.
+				if byAttachments(j) then
+					return true
+				end
+				table.insert(joints, j)
+			end
+		end
+		for _, j in joints do
+			local e = endsOf[j]
+			local a = if e[1] == part then cf else e[1].CFrame
+			local b = if e[2] == part then cf else e[2].CFrame
+			if j.ClassName == "WeldConstraint" then
+				offsets[j] = a:ToObjectSpace(b)
+				continue
+			end
+			local key = if e[1] == part then "C0" else "C1"
+			set(
+				j,
+				key,
+				if key == "C0"
+					then a:ToObjectSpace(b) * j.C1 * host.jointTurn(j):Inverse()
+					else b:ToObjectSpace(a) * j.C0 * host.jointTurn(j)
+			)
+			if host.replicate then
+				host.replicate(j, key)
+			end
+		end
+		return false
+	end
+	-- Moves whole assemblies, each once, by the root among these parts: BulkMoveTo,
+	-- TranslateBy and SetPrimaryPartCFrame leave a part that is not a root in place.
+	function host.moveRoots(parts, frame)
+		for i, part in parts do
+			local list, root = assembly(part)
+			if root == part then
+				shift(list, root, frame(part, i) * part.CFrame:Inverse())
+			end
+		end
+	end
+	-- Moves every assembly that has one of these parts, each once.
+	function host.moveAssemblies(parts, move)
+		local done = {}
+		for _, part in parts do
+			if not done[part] then
+				local list, root = assembly(part)
+				for _, p in list do
+					done[p] = true
+				end
+				shift(list, root, move)
+			end
+		end
+	end
+	local PLACED = { C0 = true, C1 = true, IsKinematic = true }
+	local ENDS = { Part0 = true, Part1 = true, Attachment0 = true, Attachment1 = true }
+	host.watchChanges(function(o, key)
+		if DECIDES[key] and next(kept) then
+			kept = {}
+		end
+		if key == "Parent" then
+			if isJoint(o) then
+				if host.isDestroyed(o) then
+					unindex(o)
+					offsets[o], since[o] = nil, nil
+				else
+					index(o)
+					settle(o)
+				end
+				return
+			end
+			-- Joints among what came, and those that waited for its parts.
+			local list, seen = {}, {}
+			local function note(j)
+				if not seen[j] then
+					seen[j] = true
+					table.insert(list, j)
+				end
+			end
+			local function visit(p)
+				for j in on[p] or {} do
+					note(j)
+				end
+			end
+			if o:IsA("BasePart") then
+				visit(o)
+			elseif o:IsA("Attachment") then
+				return
+			end
+			if host.isDestroyed(o) or not o:FindFirstChildWhichIsA("Instance") then
+				if not list[1] then
+					return
+				end
+			else
+				for _, d in o:GetDescendants() do
+					if isJoint(d) then
+						index(d)
+						note(d)
+					elseif d:IsA("BasePart") then
+						visit(d)
+					end
+				end
+			end
+			for _, j in list do
+				settle(j)
+			end
+		elseif ENDS[key] and isJoint(o) then
+			offsets[o] = nil
+			index(o)
+			settle(o)
+		elseif key == "Enabled" and isJoint(o) then
+			if o.ClassName == "WeldConstraint" and o.Enabled then
+				offsets[o] = nil
+			end
+			settle(o)
+		elseif PLACED[key] and isJoint(o) then
+			settle(o)
+		elseif key == "Anchored" and not o.Anchored and on[o] then
+			for j in table.clone(on[o]) do
+				settle(j)
+			end
+		end
+	end)
+end

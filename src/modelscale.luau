@@ -193,7 +193,7 @@ return function(host, env)
 		local offset, place = scaled(p, "Position", center:PointToObjectSpace(p.Position), ratio, 1, near)
 		p.Size = size
 		entry.last = p.Size
-		p.Position = center:PointToWorldSpace(offset)
+		host.place(p, p.CFrame.Rotation + center:PointToWorldSpace(offset))
 		place.last = center:PointToObjectSpace(p.Position)
 		local pivot = p.PivotOffset
 		if pivot.Position ~= Vector3.zero then
@@ -275,11 +275,14 @@ return function(host, env)
 				scaleProperty(o, "Scale", 1, ratio)
 			end
 		end
-		-- The pivot is read first, since parts move as they scale.
-		scale(m)
-		for _, o in m:GetDescendants() do
-			scale(o)
-		end
+		-- The pivot is read first, since parts move as they scale, and joints place
+		-- nothing until all have.
+		host.whileWeldsRest(m, function()
+			scale(m)
+			for _, o in m:GetDescendants() do
+				scale(o)
+			end
+		end)
 		m.Scale = n
 	end)
 end

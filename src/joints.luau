@@ -69,20 +69,7 @@ return function(host, env, heartbeat)
 			end,
 		},
 	})
-	-- A joint is active while it is enabled and it and both its distinct parts are in
-	-- the same WorldRoot, as for WeldConstraint. Roblox may also turn off a rigid joint
-	-- that is redundant or closes a cycle; the simulator does not.
-	local function rootOf(o)
-		return o and o:FindFirstAncestorWhichIsA("WorldRoot")
-	end
-	derive("JointInstance", {
-		Active = {
-			function(j)
-				local a, b, root = j.Part0, j.Part1, rootOf(j)
-				return j.Enabled and root ~= nil and a ~= nil and b ~= nil and a ~= b and rootOf(a) == root and rootOf(b) == root
-			end,
-		},
-	})
+	derive("JointInstance", { Active = { host.jointActive } })
 	derive("Motor6D", {
 		ParentName = {
 			function(j)
