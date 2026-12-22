@@ -20324,6 +20324,51 @@ fn gui_objects_tween_position_and_size() {
 }
 
 #[test]
+fn older_character_and_avatar_methods_work() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        headless.animations = { ["rbxassetid://7"] = { length = 1 } }
+        local model = Players:CreateHumanoidModelFromUserId(1)
+        model.Parent = workspace
+        local animation = Instance.new("Animation")
+        animation.AnimationId = "rbxassetid://7"
+        local humanoid = model.Humanoid
+        local track = humanoid:LoadAnimation(animation)
+        track:Play()
+        assert(track.IsPlaying and track.Animation == animation)
+        assert(humanoid:FindFirstChildOfClass("Animator"):GetPlayingAnimationTracks()[1] == track)
+        assert(humanoid:loadAnimation(animation) ~= track)
+        for _, wrong in { false, Instance.new("Part") } do
+            local ok, err = pcall(humanoid.LoadAnimation, humanoid, wrong or nil)
+            assert(not ok and err == "LoadAnimation requires an Animation object", err)
+        end
+        -- An AnimationController gets the Animator it needs.
+        local controller = Instance.new("AnimationController")
+        controller.Parent = workspace
+        controller:LoadAnimation(animation):Play()
+        assert(#controller:GetChildren() == 1 and #controller.Animator:GetPlayingAnimationTracks() == 1)
+        headless.avatars = { [5] = { HeadColor = Color3.new(1, 0, 0) } }
+        local description = Players:GetHumanoidDescriptionFromUserId(5)
+        assert(description.HeadColor == Color3.new(1, 0, 0))
+        humanoid:ApplyDescription(description)
+        assert(model.Head.Color == Color3.new(1, 0, 0))
+        humanoid:ApplyDescriptionReset(Instance.new("HumanoidDescription"))
+        assert(model.Head.Color ~= Color3.new(1, 0, 0))
+        -- The status library was never finished: nothing is added.
+        humanoid.StatusAdded:Connect(error)
+        assert(not humanoid:AddStatus(Enum.Status.Poison) and not humanoid:HasStatus("Poison") and #humanoid:GetStatuses() == 0)
+        assert(not humanoid:AddCustomStatus("Burn") and not humanoid:RemoveCustomStatus("Burn"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn deprecated_spellings_reach_the_current_members() {
     run(
         &[
