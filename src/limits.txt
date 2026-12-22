@@ -1,0 +1,123 @@
+# Numeric properties that keep something other than what is assigned, as measured in
+# Studio. The columns are the engine type, the least and greatest value, what NaN and
+# infinity become, and the properties. "-" is no limit and ">0" or "<=10" ignore values
+# outside the range. "=" keeps the value and "P" keeps the one before. Vectors, colors
+# and ranges follow the rule in each of their numbers.
+Color3	0	1	=	=	CanvasGroup.GroupColor3 Decal.EmissiveTint MaterialVariant.EmissiveTint SurfaceAppearance.Color SurfaceAppearance.EmissiveTint TerrainDetail.EmissiveTint
+NumberRange	-	-	P	=	AudioPlayer.LoopRegion AudioPlayer.PlaybackRegion Sound.LoopRegion Sound.PlaybackRegion
+NumberRange	-80	30	P	=	AudioGate.Threshold
+NumberRange	0	1	=	=	InputBinding.Deadzone
+NumberRange	200	20000	P	=	AudioEqualizer.MidRange
+Vector2	0	1	=	=	GuiObject.AnchorPoint
+Vector3	-	-	P	P	AirController.LinearImpulse BasePart.AssemblyAngularVelocity BasePart.AssemblyLinearVelocity BasePart.RotVelocity BasePart.Velocity Dialog.TriggerOffset
+Vector3	-	-	0	0	DataModelMesh.Scale
+Vector3	-1000	1000	P	=	Workspace.GlobalWind
+Vector3	0	-	0	=	AlignPosition.MaxAxesForce
+double	-	-	P	=	AudioPlayer.TimePosition AudioTextToSpeech.TimePosition Sound.TimePosition
+double	-	-	P	P	AnimationPlayer.TimePosition
+double	0	20	P	=	AudioPlayer.PlaybackSpeed
+fixed	-	-	=	=	Pose.MaskWeight
+float	0	1	=	=	Atmosphere.Density Atmosphere.Offset BallSocketConstraint.Restitution BasePart.Elasticity Beam.LightEmission Beam.LightInfluence Beam.LocalTransparencyModifier CanvasGroup.GroupTransparency Clouds.Cover Clouds.Density ColorCorrectionEffect.ColorLutIntensity CylindricalConstraint.AngularRestitution Decal.LocalTransparencyModifier DepthOfFieldEffect.FarIntensity DepthOfFieldEffect.NearIntensity DragDetector.TrackballRadialPullFactor DragDetector.TrackballRollFactor Explosion.DestroyJointRadiusPercent Explosion.LocalTransparencyModifier FaceControls.ChinRaiser FaceControls.ChinRaiserUpperLip FaceControls.Corrugator FaceControls.EyesLookDown FaceControls.EyesLookLeft FaceControls.EyesLookRight FaceControls.EyesLookUp FaceControls.FlatPucker FaceControls.Funneler FaceControls.JawDrop FaceControls.JawLeft FaceControls.JawRight FaceControls.LeftBrowLowerer FaceControls.LeftCheekPuff FaceControls.LeftCheekRaiser FaceControls.LeftDimpler FaceControls.LeftEyeClosed FaceControls.LeftEyeUpperLidRaiser FaceControls.LeftInnerBrowRaiser FaceControls.LeftLipCornerDown FaceControls.LeftLipCornerPuller FaceControls.LeftLipStretcher FaceControls.LeftLowerLipDepressor FaceControls.LeftNoseWrinkler FaceControls.LeftOuterBrowRaiser FaceControls.LeftUpperLipRaiser FaceControls.LipPresser FaceControls.LipsTogether FaceControls.LowerLipSuck FaceControls.MouthLeft FaceControls.MouthRight FaceControls.Pucker FaceControls.RightBrowLowerer FaceControls.RightCheekPuff FaceControls.RightCheekRaiser FaceControls.RightDimpler FaceControls.RightEyeClosed FaceControls.RightEyeUpperLidRaiser FaceControls.RightInnerBrowRaiser FaceControls.RightLipCornerDown FaceControls.RightLipCornerPuller FaceControls.RightLipStretcher FaceControls.RightLowerLipDepressor FaceControls.RightNoseWrinkler FaceControls.RightOuterBrowRaiser FaceControls.RightUpperLipRaiser FaceControls.TongueDown FaceControls.TongueOut FaceControls.TongueUp FaceControls.UpperLipSuck Fire.LocalTransparencyModifier HingeConstraint.Restitution ImageButton.ImageTransparency ImageLabel.ImageTransparency InputActionLabel.ImageTransparency InputActionLabel.TextTransparency InputBinding.PressedThreshold Lighting.AmbientOcclusionIntensity Lighting.EnvironmentDiffuseScale Lighting.EnvironmentSpecularScale Lighting.ShadowSoftness ParticleEmitter.LocalTransparencyModifier ParticleEmitter.TimeScale ParticleEmitter2D.Blend ParticleEmitter2D.TimeScale RopeConstraint.Restitution ScrollingFrame.ScrollBarImageTransparency SlidingBallConstraint.Restitution Smoke.LocalTransparencyModifier Smoke.Opacity Sparkles.LocalTransparencyModifier Terrain.WaterReflectance Terrain.WaterTransparency Terrain.WaterWaveSize TorsionSpringConstraint.Restitution Trail.LightEmission Trail.LightInfluence Trail.LocalTransparencyModifier UIBlur.Transparency UIShadow.Transparency UniversalConstraint.Restitution VideoDisplay.VideoTransparency ViewportFrame.ImageTransparency Workspace.AirTurbulenceIntensity
+float	0	-	0	=	AlignOrientation.MaxAngularVelocity AlignOrientation.MaxTorque AlignPosition.MaxForce AlignPosition.MaxVelocity AngularVelocity.MaxTorque AnimationConstraint.AngularDamping AnimationConstraint.AngularStrength AnimationConstraint.LinearDamping AnimationConstraint.LinearStrength AnimationConstraint.MaxForce AnimationConstraint.MaxTorque Atmosphere.StartDistance BallSocketConstraint.MaxFrictionTorque BallSocketConstraint.Radius Beam.Width0 Beam.Width1 BillboardGui.DistanceLowerLimit BillboardGui.DistanceStep ControllerPartSensor.LadderSearchHeight ControllerPartSensor.LadderSearchOffset CylindricalConstraint.AngularSpeed CylindricalConstraint.MotorMaxTorque CylindricalConstraint.ServoMaxTorque DragDetector.MaxForce DragDetector.MaxTorque HingeConstraint.AngularSpeed HingeConstraint.MotorMaxTorque HingeConstraint.Radius HingeConstraint.ServoMaxTorque Humanoid.HealthDisplayDistance Humanoid.JumpHeight Humanoid.MaxHealth Humanoid.NameDisplayDistance Humanoid.WalkSpeed Humanoid.maxHealth LineForce.MaxForce Player.HealthDisplayDistance Player.NameDisplayDistance RodConstraint.Thickness RopeConstraint.Length RopeConstraint.Thickness RopeConstraint.WinchForce RopeConstraint.WinchSpeed RopeConstraint.WinchTarget SlidingBallConstraint.MotorMaxAcceleration SlidingBallConstraint.MotorMaxForce SlidingBallConstraint.ServoMaxForce SlidingBallConstraint.Size SlidingBallConstraint.Speed SpringConstraint.Damping SpringConstraint.MaxForce SpringConstraint.MinLength SpringConstraint.Radius SpringConstraint.Stiffness SpringConstraint.Thickness StarterPlayer.HealthDisplayDistance StarterPlayer.NameDisplayDistance TorsionSpringConstraint.Damping TorsionSpringConstraint.MaxTorque TorsionSpringConstraint.Radius TorsionSpringConstraint.Stiffness Trail.MaxLength Trail.MinLength UIDragDetector.SelectionModeRotateSpeed UniversalConstraint.Radius
+float	-	-	P	=	ChorusSoundEffect.Depth ChorusSoundEffect.Mix ChorusSoundEffect.Rate CompressorSoundEffect.Attack CompressorSoundEffect.GainMakeup CompressorSoundEffect.Ratio CompressorSoundEffect.Release CompressorSoundEffect.Threshold DistortionSoundEffect.Level EchoSoundEffect.Delay EchoSoundEffect.DryLevel EchoSoundEffect.Feedback EchoSoundEffect.WetLevel EqualizerSoundEffect.HighGain EqualizerSoundEffect.LowGain EqualizerSoundEffect.MidGain FlangeSoundEffect.Depth FlangeSoundEffect.Mix FlangeSoundEffect.Rate PitchShiftSoundEffect.Octave ReverbSoundEffect.DecayTime ReverbSoundEffect.Density ReverbSoundEffect.Diffusion ReverbSoundEffect.DryLevel ReverbSoundEffect.WetLevel TremoloSoundEffect.Depth TremoloSoundEffect.Duty TremoloSoundEffect.Frequency
+float	0	-	P	P	AirController.BalanceSpeed AirController.TurnSpeedFactor ClimbController.AccelerationTime ClimbController.BalanceSpeed ControllerBase.MoveSpeedFactor ControllerManager.BaseMoveSpeed ControllerManager.BaseTurnSpeed GroundController.AccelerationTime GroundController.BalanceSpeed GroundController.DecelerationTime GroundController.GroundOffset GroundController.StandSpeed GroundController.TurnSpeedFactor SwimController.AccelerationTime SwimController.PitchSpeedFactor SwimController.RollSpeedFactor WireframeHandleAdornment.Thickness
+float	0	1	P	=	AudioChorus.Depth AudioChorus.Mix AudioDistortion.Level AudioEcho.Feedback AudioFlanger.Mix AudioTremolo.Depth AudioTremolo.Duty AudioTremolo.Shape AudioTremolo.Square GroundController.AccelerationLean VideoPlayer.PlaybackSpeed WrapLayer.TargetShaping
+float	-180	180	=	=	BallSocketConstraint.TwistLowerAngle BallSocketConstraint.TwistUpperAngle CylindricalConstraint.InclinationAngle CylindricalConstraint.LowerAngle CylindricalConstraint.UpperAngle DragDetector.MaxDragAngle DragDetector.MinDragAngle HingeConstraint.LowerAngle HingeConstraint.UpperAngle UniversalConstraint.MaxAngle
+float	0	-	P	=	AirController.BalanceMaxTorque AirController.MoveMaxForce AirController.TurnMaxTorque ClimbController.BalanceMaxTorque ClimbController.MoveMaxForce GroundController.BalanceMaxTorque GroundController.StandForce SwimController.PitchMaxTorque SwimController.RollMaxTorque
+float	0	-	P	3.4028235e+38	Sound.EmitterSize Sound.MaxDistance Sound.MinDistance Sound.RollOffMaxDistance Sound.RollOffMinDistance SoundService.DistanceFactor VideoFrame.RollOffMaxDistance VideoFrame.RollOffMinDistance
+float	0	10	P	=	AudioFader.Volume AudioPlayer.Volume Sound.Volume SoundGroup.Volume VideoFrame.Volume Workspace.AirDensity
+float	0	10000	=	=	Beam.Brightness BillboardGui.Brightness ParticleEmitter.Brightness ParticleEmitter2D.Brightness SurfaceGui.Brightness Trail.Brightness
+float	0	20	P	=	AudioChorus.Rate AudioFlanger.Rate AudioTextToSpeech.PlaybackSpeed AudioTremolo.Frequency Sound.Pitch Sound.PlaybackSpeed
+float	-80	10	P	=	AudioEcho.DryLevel AudioEcho.WetLevel AudioEqualizer.HighGain AudioEqualizer.LowGain AudioEqualizer.MidGain
+float	0	-	=	=	Decal.EmissiveStrength Light.Brightness MaterialVariant.EmissiveStrength SurfaceAppearance.EmissiveStrength TerrainDetail.EmissiveStrength
+float	0	180	=	=	BallSocketConstraint.UpperAngle RodConstraint.LimitAngle0 RodConstraint.LimitAngle1 SpotLight.Angle SurfaceLight.Angle
+float	0.1	-	0.1	=	Beam.TextureLength HapticEffect.Radius SpringConstraint.FreeLength SpringConstraint.MaxLength Trail.TextureLength
+float	5	200	=	=	AlignOrientation.Responsiveness AlignPosition.Responsiveness CylindricalConstraint.AngularResponsiveness HingeConstraint.AngularResponsiveness RopeConstraint.WinchResponsiveness
+float	0	3	P	=	AudioDeviceInput.Volume AudioTextToSpeech.Volume AudioWindSynthesizer.Volume VideoPlayer.Volume
+float	0	100	=	=	Explosion.BlastRadius Path2D.Thickness Terrain.WaterWaveSpeed
+float	0	120	=	=	PointLight.Range SpotLight.Range SurfaceLight.Range
+float	0	3	=	=	TextBox.LineHeight TextButton.LineHeight TextLabel.LineHeight
+float	0.001	5	P	=	AudioEcho.DelayTime AudioGate.Attack AudioGate.Release
+float	0.1	1	P	=	AudioReverb.DecayRatio AudioReverb.Density AudioReverb.Diffusion
+float	20	20000	P	=	AudioReverb.HighCutFrequency AudioReverb.LowShelfFrequency AudioReverb.ReferenceFrequency
+float	>0	-	=	=	Decal.Shiny MaterialVariant.StudsPerTile TerrainDetail.StudsPerTile
+float	>0	-	P	=	FloorWire.StudsBetweenTextures Texture.StudsPerTileU Texture.StudsPerTileV
+float	-1	1	=	=	VehicleSeat.SteerFloat VehicleSeat.ThrottleFloat
+float	-1	1	P	=	AudioTremolo.Skew WrapLayer.Puffiness
+float	-25	25	=	=	Fire.Heat Smoke.RiseVelocity
+float	-30	30	P	=	AudioCompressor.MakeupGain AudioFilter.Gain
+float	-80	20	P	=	AudioReverb.DryLevel AudioReverb.WetLevel
+float	0	10	=	=	Atmosphere.Glare Atmosphere.Haze
+float	0	360	=	=	CylinderHandleAdornment.Angle Decal.Rotation
+float	0	500000	=	=	CylindricalConstraint.MotorMaxAngularAcceleration HingeConstraint.MotorMaxAcceleration
+float	0	60	=	=	Sky.MoonAngularSize Sky.SunAngularSize
+float	0	8	=	=	SpringConstraint.Coils TorsionSpringConstraint.Coils
+float	0.001	-	P	3.4028235e+38	SoundService.DopplerScale SoundService.RolloffScale
+float	0.5	100000	=	=	Player.CameraMaxZoomDistance StarterPlayer.CameraMaxZoomDistance
+float	0.5	2	=	=	ChatWindowConfiguration.HeightScale ChatWindowConfiguration.WidthScale
+float	0.5	2	P	=	AudioPitchShifter.Pitch AudioTextToSpeech.Speed
+float	0.5	400	=	=	Player.CameraMinZoomDistance StarterPlayer.CameraMinZoomDistance
+float	2	30	=	=	Fire.Size Fire.size
+float	-	-	P	P	AnimationPlayer.Speed
+float	-	15000	P	P	ControllerPartSensor.SearchDistance
+float	-10	10	=	=	UserInputService.MouseDeltaSensitivity
+float	-12	0	P	=	AudioLimiter.MaxLevel
+float	-12	12	P	=	AudioTextToSpeech.Pitch
+float	-2048	2048	P	=	Humanoid.HipHeight
+float	-36	12	P	=	AudioReverb.LowShelfGain
+float	-500	500	=	=	DepthOfFieldEffect.InFocusRadius
+float	-60	0	P	=	AudioCompressor.Threshold
+float	0	-	=	1e+38	SurfaceGui.MaxDistance
+float	0	0	P	=	Pose.MaskWeight
+float	0	0.1	P	=	AudioReverb.LateDelayTime
+float	0	0.3	P	=	AudioReverb.EarlyDelayTime
+float	0	0.5	=	=	InputBinding.ReleasedThreshold
+float	0	100	P	P	GroundController.FrictionWeight
+float	0	1000	=	=	Humanoid.JumpPower
+float	0	1000	P	=	Workspace.Gravity
+float	0	2	=	=	BasePart.Friction
+float	0	2	P	=	GroundController.Friction
+float	0	400	=	=	Dialog.TriggerDistance
+float	0	500	=	=	DepthOfFieldEffect.FocusDistance
+float	0	60000	P	=	AudioEcho.RampTime
+float	0	89.9	=	=	Humanoid.MaxSlopeAngle
+float	0.0001	0.5	P	=	AudioCompressor.Attack
+float	0.001	1	P	=	AudioLimiter.Release
+float	0.01	-	0.01	=	UIPageLayout.TweenTime
+float	0.01	1	P	=	AudioFlanger.Depth
+float	0.01	20	=	=	Trail.Lifetime
+float	0.01	5	P	=	AudioCompressor.Release
+float	0.1	10	P	=	AudioFilter.Q
+float	0.1	100	=	=	Smoke.Size
+float	0.1	180	=	=	TorsionSpringConstraint.MaxAngle
+float	0.1	20	P	=	AudioReverb.DecayTime
+float	0.2	-	0.2	=	RodConstraint.Length
+float	0.4	1	P	=	TextGenerator.Temperature
+float	0.5	1	P	=	TextGenerator.TopP
+float	1	10	=	=	InputBinding.ResponseCurve
+float	1	10000	=	=	SurfaceGui.PixelsPerStud
+float	1	120	P	=	Camera.FieldOfView
+float	1	200	=	=	InputActionLabel.TextSize
+float	1	50	P	=	AudioCompressor.Ratio
+float	1e-07	1000	=	=	UIScale.Scale
+float	20	22000	P	=	AudioFilter.Frequency
+float	>=0	-	=	=	Decal.Specular
+int	-	-	=	=	AccessoryDescription.Order AudioSearchParams.MaxDuration AudioSearchParams.MaxPageSize AudioSearchParams.MinDuration Decal.ZIndex GuiObject.LayoutOrder GuiObject.SelectionOrder GuiObject.ZIndex IKControl.Priority InputContext.Priority MakeupDescription.Order ParticleEmitter2D.ZIndex Path2D.ZIndex PlayerRole.Priority ProximityPromptService.MaxPromptsVisible ReflectionMetadataClass.ExplorerImageIndex ReflectionMetadataClass.ExplorerOrder ReflectionMetadataItem.PropertyOrder RenderingTest.ComparisonDiffThreshold RenderingTest.RenderingTestFrameCount RenderingTest.Timeout ScreenGui.DisplayOrder SoundEffect.Priority SpawnLocation.Duration StateMachineTransitionDefinition.Priority StyleDerive.Priority StyleRule.Priority SurfaceAppearance.SurfaceSlot Team.Score TestService.NumberOfPlayers TextGenerator.Seed UIShadow.ZIndex WrapLayer.Order
+int	-1	1	=	=	SkateboardPlatform.Steer SkateboardPlatform.Throttle VehicleSeat.Steer VehicleSeat.Throttle
+int	1	64	=	=	ParticleEmitter.FlipbookSizeX ParticleEmitter.FlipbookSizeY ParticleEmitter2D.FlipbookSizeX ParticleEmitter2D.FlipbookSizeY
+int	-1	-	=	=	TextBox.MaxVisibleGraphemes TextButton.MaxVisibleGraphemes TextLabel.MaxVisibleGraphemes
+int	0	-	=	=	ScrollingFrame.ScrollBarThickness UIStroke.ZIndex
+int	1	100	=	=	UITextSizeConstraint.MaxTextSize UITextSizeConstraint.MinTextSize
+int	-	<=10	=	=	HandleAdornment.ZIndex
+int	-1	31	=	=	BasePart.CollisionGroupId
+int	-127	127	=	=	BasePart.RootPriority
+int	0	10	=	=	InputBinding.PointerIndex
+int	0	100	=	=	GuiObject.BorderSizePixel
+int	0	5000	=	=	Sky.StarCount
+int	0	64	=	=	ProximityPromptService.MaxIndicatorsVisible
+int	1	1000	=	=	Beam.Segments
+int	3	32	=	=	PyramidHandleAdornment.Sides
+int64	-	-	=	=	AccessoryDescription.AssetId AdPlacement.PlacementId AvatarAccessoryRules.BackAccessoryOverride AvatarAccessoryRules.FaceAccessoryOverride AvatarAccessoryRules.FrontAccessoryOverride AvatarAccessoryRules.HairAccessoryOverride AvatarAccessoryRules.HeadAccessoryOverride AvatarAccessoryRules.NeckAccessoryOverride AvatarAccessoryRules.ShoulderAccessoryOverride AvatarAccessoryRules.WaistAccessoryOverride AvatarAnimationRules.CheerEmoteOverride AvatarAnimationRules.ClimbAnimationOverride AvatarAnimationRules.Dance2EmoteOverride AvatarAnimationRules.Dance3EmoteOverride AvatarAnimationRules.DanceEmoteOverride AvatarAnimationRules.FallAnimationOverride AvatarAnimationRules.IdleAltAnimationOverride AvatarAnimationRules.IdleAnimationOverride AvatarAnimationRules.JumpAnimationOverride AvatarAnimationRules.LaughEmoteOverride AvatarAnimationRules.MoodAnimationOverride AvatarAnimationRules.PointEmoteOverride AvatarAnimationRules.RunAnimationOverride AvatarAnimationRules.SwimAnimationOverride AvatarAnimationRules.SwimIdleAnimationOverride AvatarAnimationRules.WalkAnimationOverride AvatarAnimationRules.WaveEmoteOverride AvatarBodyRules.HeadOverride AvatarBodyRules.LeftArmOverride AvatarBodyRules.LeftLegOverride AvatarBodyRules.RightArmOverride AvatarBodyRules.RightLegOverride AvatarBodyRules.TorsoOverride AvatarClothingRules.ClassicPantsOverride AvatarClothingRules.ClassicShirtOverride AvatarClothingRules.ClassicTShirtOverride AvatarClothingRules.DressSkirtAccessoryOverride AvatarClothingRules.JacketAccessoryOverride AvatarClothingRules.LeftShoeAccessoryOverride AvatarClothingRules.PantsAccessoryOverride AvatarClothingRules.RightShoeAccessoryOverride AvatarClothingRules.ShirtAccessoryOverride AvatarClothingRules.ShortsAccessoryOverride AvatarClothingRules.SweaterAccessoryOverride AvatarClothingRules.TShirtAccessoryOverride AvatarEffectDescription.AssetId BodyPartDescription.AssetId BubbleChatMessageProperties.TextSize CharacterMesh.BaseTextureId CharacterMesh.MeshId CharacterMesh.OverlayTextureId ExperienceInviteOptions.InviteUser HumanoidDescription.ClimbAnimation HumanoidDescription.Face HumanoidDescription.FallAnimation HumanoidDescription.GraphicTShirt HumanoidDescription.Head HumanoidDescription.IdleAnimation HumanoidDescription.JumpAnimation HumanoidDescription.LeftArm HumanoidDescription.LeftLeg HumanoidDescription.MoodAnimation HumanoidDescription.Pants HumanoidDescription.RightArm HumanoidDescription.RightLeg HumanoidDescription.RunAnimation HumanoidDescription.Shirt HumanoidDescription.SwimAnimation HumanoidDescription.Torso HumanoidDescription.WalkAnimation IntConstrainedValue.MaxValue IntConstrainedValue.MinValue IntValue.Value MakeupDescription.AssetId
+int64	1	100	=	=	BubbleChatConfiguration.TextSize ChannelTabsConfiguration.TextSize ChatInputBarConfiguration.TextSize ChatWindowConfiguration.TextSize
+whole	1	100	1	=	TextBox.TextSize TextButton.TextSize TextLabel.TextSize
+whole	1	100	0	=	GetTextBoundsParams.Size

@@ -1005,7 +1005,7 @@ return function(host, env, heartbeat)
 				function(path, v)
 					number("Thickness", "float")(path, v)
 					local n = math.clamp(v, 0, 100)
-					if n ~= v then
+					if n ~= v and v == v then
 						path.Thickness = n
 						return true
 					end

@@ -3711,6 +3711,10 @@ return function(host, env, heartbeat, signal)
 			AbsoluteCellSize = {
 				function(l)
 					host.limit("approximateLayout")
+					local parent = l.Parent
+					if not (parent and parent:IsA("GuiBase2d")) then
+						return Vector2.new(l.CellSize.X.Offset, l.CellSize.Y.Offset)
+					end
 					return arrange(l).cellSize
 				end,
 			},
@@ -5480,7 +5484,7 @@ return function(host, env, heartbeat, signal)
 				function(dialog, v)
 					host.derivedProps.expect("TriggerDistance", "number", v)
 					local n = math.clamp(v, 0, 400)
-					if n ~= v then
+					if n ~= v and v == v then
 						dialog.TriggerDistance = n
 						return true
 					end
@@ -6185,7 +6189,7 @@ return function(host, env, heartbeat, signal)
 	-- GuiState is NonInteractable while Interactable is false, Press while a mouse
 	-- button or finger that went down on the object is held (the GuiButton that takes
 	-- it), Hover while the mouse is over it, and Idle otherwise, with change signals.
-	-- InputSink starts as Activate on GuiButtons and None elsewhere. AbsoluteRotation
+	-- InputSink starts as Activate on GuiButtons and TextBoxes and None elsewhere. AbsoluteRotation
 	-- adds up Rotation through the object's GuiObject ancestors.
 	do
 		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
@@ -6246,7 +6250,7 @@ return function(host, env, heartbeat, signal)
 			InputSink = {
 				function(obj)
 					local ok, v = pcall(host.rawGet, obj, "InputSink")
-					return if ok then v elseif obj:IsA("GuiButton") then Enum.InputSink.Activate else Enum.InputSink.None
+					return if ok then v elseif obj:IsA("GuiButton") or obj:IsA("TextBox") then Enum.InputSink.Activate else Enum.InputSink.None
 				end,
 				function(obj, v)
 					if typeof(v) ~= "EnumItem" or v.EnumType ~= Enum.InputSink then
@@ -7213,6 +7217,10 @@ return function(host, env, heartbeat, signal)
 			local root = o:FindFirstAncestorOfClass("DataModel")
 			local gui = o:FindFirstAncestorOfClass("PlayerGui")
 			local player = gui and gui.Parent
+			-- A new object's default text is not localized until something shows it.
+			if root == nil and (o.Text == "Label" or o.Text == "Button") then
+				return ""
+			end
 			if root == nil or root == game or not (player and player:IsA("Player")) then
 				return o.Text
 			end
@@ -7227,6 +7235,7 @@ return function(host, env, heartbeat, signal)
 		end
 		local function content(o)
 			local text = localized(o)
+			text = if text == "" then o.Text else text
 			return if o.RichText then stripped(text) else text
 		end
 		local function measured(text, size, width, lineHeight)
@@ -9545,29 +9554,46 @@ return function(host, env, heartbeat, signal)
 		local function screen()
 			return headless.viewport or Vector2.new(1280, 720)
 		end
-		-- The ratio of an axis's half-extent to the vertical one, for each mode.
-		local function ratio(mode, view)
-			if mode == Enum.FieldOfViewMode.Diagonal then
-				return view.Magnitude / view.Y
-			elseif mode == Enum.FieldOfViewMode.MaxAxis then
-				return math.max(view.X, view.Y) / view.Y
-			end
-			return 1
+		-- The diagonal and the longer axis's angle for a vertical one, and back. Studio's
+		-- diagonal angle adds the squares of the other tangents and leaves out the root.
+		local function ratio(key, view)
+			return if key == "DiagonalFieldOfView" then 1 + (view.X / view.Y) ^ 2 else math.max(view.X, view.Y) / view.Y
 		end
-		local function widen(fov, r)
-			return math.deg(2 * math.atan(math.tan(math.rad(fov) / 2) * r))
+		local function widen(key, fov, view)
+			local t = math.tan(math.rad(fov) / 2)
+			return math.deg(2 * math.atan((if key == "DiagonalFieldOfView" then t * t else t) * ratio(key, view)))
 		end
-		local function vertical(angle, r)
-			return math.clamp(widen(angle, 1 / r), 1, 120)
+		local function vertical(key, wide, view)
+			local t = math.tan(math.rad(wide) / 2) / ratio(key, view)
+			return math.deg(2 * math.atan(if key == "DiagonalFieldOfView" then math.sqrt(t) else t))
 		end
-		local function angle(mode)
+		local function angle(key)
 			return {
 				function(cam)
-					return widen(cam.FieldOfView, ratio(mode, screen()))
+					return Vector3.new(widen(key, cam.FieldOfView, cam.ViewportSize), 0, 0).X
 				end,
 				function(cam, v)
-					expect(if mode == Enum.FieldOfViewMode.Diagonal then "DiagonalFieldOfView" else "MaxAxisFieldOfView", "number", v)
-					cam.FieldOfView = vertical(v, ratio(mode, screen()))
+					expect(key, "number", v)
+					if v == v then
+						local fov = vertical(key, v, cam.ViewportSize)
+						-- An angle no view has leaves the camera without one.
+						if fov == fov then
+							cam.FieldOfView = fov
+						else
+							host.rawSet(cam, "FieldOfView", fov)
+						end
+					end
+					return true
+				end,
+			}
+		end
+		-- Assigning these does nothing.
+		local function fixed(v)
+			return {
+				function()
+					return v
+				end,
+				function()
 					return true
 				end,
 			}
@@ -9580,8 +9606,10 @@ return function(host, env, heartbeat, signal)
 					return v == nil or nil
 				end,
 			},
-			DiagonalFieldOfView = angle(Enum.FieldOfViewMode.Diagonal),
-			MaxAxisFieldOfView = angle(Enum.FieldOfViewMode.MaxAxis),
+			DiagonalFieldOfView = angle("DiagonalFieldOfView"),
+			MaxAxisFieldOfView = angle("MaxAxisFieldOfView"),
+			OrthographicSize = fixed(35),
+			ViewStretch = fixed(1),
 			NearPlaneZ = {
 				function()
 					return -0.5
@@ -9608,7 +9636,8 @@ return function(host, env, heartbeat, signal)
 				else
 					local now, ws = screen(), cam.Parent
 					if now ~= view and ws and ws:IsA("Workspace") and ws.CurrentCamera == cam then
-						cam.FieldOfView = vertical(widen(cam.FieldOfView, ratio(mode, view)), ratio(mode, now))
+						local key = `{mode.Name}FieldOfView`
+						cam.FieldOfView = vertical(key, widen(key, cam.FieldOfView, view), now)
 						kept[cam] = now
 					end
 				end

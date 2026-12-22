@@ -40,7 +40,7 @@ return function(host, env)
 		Album = field("Album", "", isString),
 		Artist = field("Artist", "", isString),
 		AudioSubType = field("AudioSubType", Enum.AudioSubType.Music, isEnum(Enum.AudioSubType)),
-		MaxDuration = field("MaxDuration", 0, isNumber),
+		MaxDuration = field("MaxDuration", 2147483647, isNumber),
 		MinDuration = field("MinDuration", 0, isNumber),
 		MaxPageSize = field("MaxPageSize", 0, isNumber),
 		SearchKeyword = field("SearchKeyword", "", isString),
@@ -58,6 +58,11 @@ return function(host, env)
 		end,
 	}
 	host.derive("AudioSearchParams", audioFields)
+	host.derive("PartOperation", {
+		MeshSize = field("MeshSize", Vector3.one, function(v)
+			return typeof(v) == "Vector3"
+		end),
+	})
 	host.derive("TriangleMeshPart", {
 		MeshSize = field("MeshSize", Vector3.zero, function(v)
 			return typeof(v) == "Vector3"

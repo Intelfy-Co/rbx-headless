@@ -52,7 +52,7 @@ return function(host, env, heartbeat, signal)
 	local function clean(v)
 		local function c(n)
 			local r = math.round(n)
-			return if math.abs(n - r) < 1e-6 then r else n
+			return if math.abs(n - r) < 1e-6 then r + 0 else n
 		end
 		return V(c(v.X), c(v.Y), c(v.Z))
 	end
@@ -118,7 +118,7 @@ return function(host, env, heartbeat, signal)
 					error(`Unable to assign property {key}. number expected, got {typeof(v)}`, 0)
 				end
 				local n = math.clamp(v, lo, hi)
-				if n ~= v then
+				if n ~= v and v == v then
 					d[key] = n
 					return true
 				end

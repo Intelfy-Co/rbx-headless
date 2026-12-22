@@ -11,6 +11,9 @@ struct Member {
     ty: &'static str,
     readable: bool,
     writable: bool,
+    // What reading and writing a property takes, as SecurityCapability values.
+    reads: &'static str,
+    writes: &'static str,
     // A method's parameters, each name:type with =default when it has one.
     params: Vec<&'static str>,
 }
@@ -59,6 +62,8 @@ fn classes() -> &'static HashMap<&'static str, Class> {
                         ty: if property { at(3) } else { "" },
                         readable: !property || at(4) != "-",
                         writable: property && at(6) != "-",
+                        reads: if property { at(4) } else { "" },
+                        writes: if property { at(6) } else { "" },
                         params: if at(0) == "M" {
                             f.get(8..).unwrap_or_default().to_vec()
                         } else {
@@ -224,6 +229,20 @@ fn decode(lua: &Lua, value: serde_json::Value) -> Result<Value> {
     })
 }
 
+// The capability among these that a game's scripts lack.
+fn lacking(needs: &str) -> Option<&'static str> {
+    needs.split(',').find_map(|need| match need {
+        "23" => Some("Plugin"),
+        "24" => Some("LocalUser"),
+        "25" => Some("WritePlayer"),
+        "26" => Some("RobloxScript"),
+        "27" => Some("RobloxEngine"),
+        "29" => Some("InternalTest"),
+        "30" => Some("PluginOrOpenCloud"),
+        _ => None,
+    })
+}
+
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     // Whether Instance.new makes a class for a game script, and the capability it lacks
     // for one it cannot make.
@@ -239,13 +258,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             let Some(found) = found else {
                 return Ok((service, None));
             };
-            let lacking = found.needs.split(',').find_map(|need| match need {
-                "25" => Some("WritePlayer"),
-                "23" => Some("Plugin"),
-                "26" => Some("RobloxScript"),
-                "29" => Some("InternalTest"),
-                _ => None,
-            });
+            let lacking = lacking(found.needs);
             Ok((lacking.is_none(), lacking))
         })?,
     )?;
@@ -257,6 +270,47 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 Some((_, m)) => (Some(m.kind), Some(m.ty), m.readable, m.writable),
                 None => (None, None, false, false),
             })
+        })?,
+    )?;
+    // The capabilities a script lacks to read and to write a property, "" for one that is
+    // read only, and the names of the properties that have either.
+    host.set(
+        "lacking",
+        lua.create_function(|_, (class, key): (String, String)| {
+            Ok(match find(&class, |name, _| name == key) {
+                Some((_, m)) => {
+                    let read = lacking(m.reads);
+                    let closed = (m.writes == "-").then_some("");
+                    (read, read.or(lacking(m.writes)).or(closed))
+                }
+                None => (None, None),
+            })
+        })?,
+    )?;
+    host.set(
+        "lockedNames",
+        lua.create_function(|_, ()| {
+            Ok(classes()
+                .values()
+                .flat_map(|class| &class.members)
+                .filter(|(_, m)| {
+                    m.kind == "P"
+                        && (m.writes == "-" || lacking(m.reads).or(lacking(m.writes)).is_some())
+                })
+                .map(|(name, _)| (name.to_string(), true))
+                .collect::<HashMap<_, _>>())
+        })?,
+    )?;
+    // The names of properties that no script can read on some class.
+    host.set(
+        "hiddenNames",
+        lua.create_function(|_, ()| {
+            Ok(classes()
+                .values()
+                .flat_map(|class| &class.members)
+                .filter(|(_, m)| m.kind == "P" && !m.readable)
+                .map(|(name, _)| (name.to_string(), true))
+                .collect::<std::collections::HashMap<_, _>>())
         })?,
     )?;
     // The classes that are Objects without being Instances.

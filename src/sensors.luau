@@ -135,7 +135,10 @@ return function(host, env)
 		if o:IsA("BuoyancySensor") then
 			publish(o, if part then buoyancy(part) else { TouchingSurface = false, FullySubmerged = false })
 		elseif not part then
-			publish(o, NONE)
+			-- One outside any part keeps what a script gave it.
+			if o.Parent then
+				publish(o, NONE)
+			end
 		elseif o.SensorMode == Enum.SensorMode.Ladder then
 			publish(o, ladder(o, part))
 		else

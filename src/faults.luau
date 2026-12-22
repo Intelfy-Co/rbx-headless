@@ -133,6 +133,7 @@ return function(host, env, phases)
 	function host.typeName(v)
 		return env.typeof(v)
 	end
+	phases.typeName = host.typeName
 	function env.typeof(...)
 		if select("#", ...) == 0 then
 			error("missing argument #1", 2)
@@ -177,6 +178,9 @@ return function(host, env, phases)
 		children = "GetChildren",
 		getMass = "GetMass",
 		size = "Size",
+		shape = "Shape",
+		style = "Style",
+		value = "Value",
 		players = "GetPlayers",
 		playerFromCharacter = "GetPlayerFromCharacter",
 		service = "GetService",
@@ -185,7 +189,7 @@ return function(host, env, phases)
 	}
 	local READS = {
 		WorldRotation = function(o)
-			return o.WorldOrientation
+			return host.math.degrees(o.WorldCFrame, "XYZ")
 		end,
 		BackgroundColor = function(o)
 			return host.brickColor(o.BackgroundColor3)
@@ -231,6 +235,73 @@ return function(host, env, phases)
 		end
 		return raw(o, "IsAncestorOf")(o, other)
 	end
+	-- Properties the engine keeps from scripts, by name and then class. The simulator's
+	-- own scripts, named by one plain word, still use them.
+	local HIDDEN = host.hiddenNames()
+	for k in HIDDEN do
+		HIDDEN[k] = {}
+	end
+	-- Whether one of the place's scripts asked for a property, past the functions that
+	-- forward. The test sees and sets all that the simulator holds, to arrange a place.
+	local function scripted(level)
+		while host.forwarders[debug.info(level, "f")] do
+			level += 1
+		end
+		local from = debug.info(level, "s") or ""
+		return not (string.match(from, "^%l+$") or from == host.testSource or string.match(from, "^client%-%-?%d+$"))
+	end
+	-- Properties that take a capability to read or write, which the scripts lack.
+	local LOCKED = host.lockedNames()
+	LOCKED.MaxItems = true
+	for k in LOCKED do
+		LOCKED[k] = {}
+	end
+	local SHUT = {
+		Debris = { MaxItems = "LocalUser" },
+		Humanoid = { UsesAvatarCollider = "NotAccessible" },
+		MeshPart = {
+			HasJointOffset = "NotAccessible",
+			HasSkinnedMesh = "NotAccessible",
+			JointOffset = "NotAccessible",
+			MeshContent = "NotAccessible",
+			MeshId = "NotAccessible",
+		},
+	}
+	local function locked(o, k, write, spelled)
+		local known, class = LOCKED[k], raw(o, "ClassName")
+		local lock = known[class]
+		if not lock then
+			lock = { host.lacking(class, k) }
+			for owner, keys in SHUT do
+				if keys[k] and is(o, owner) then
+					lock[2] = keys[k]
+				end
+			end
+			known[class] = lock
+		end
+		local need = lock[if write then 2 else 1]
+		if need and scripted(4) then
+			if need == "" then
+				error(`Unable to assign property {spelled}. Property is read only`, 0)
+			elseif k == "MaxItems" then
+				error("The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser)", 0)
+			end
+			error(`The current thread cannot {if write then "write" else "read"} '{k}' (lacking capability {need})`, 0)
+		end
+	end
+	local function hidden(o, k, further)
+		local known, class = HIDDEN[k], raw(o, "ClassName")
+		local is = known[class]
+		if is == nil then
+			local kind, _, readable = host.member(class, k)
+			is = kind == "P" and not readable
+			known[class] = is
+		end
+		if not is then
+			return false
+		end
+		return scripted(4 + (further or 0))
+	end
 	local function recover(index, o, k, err)
 		local text = tostring(err)
 		if
@@ -241,7 +312,12 @@ return function(host, env, phases)
 		then
 			if rawtype(k) == "string" then
 				if k == "name" or k == "parent" then
+					if raw(o, "ClassName") == "AnimationRigData" then
+						return if k == "name" then raw(o, "Name") else o.Parent
+					end
 					return index(o, if k == "name" then "Name" else "Parent")
+				elseif k == "Sandboxed" and host.member(raw(o, "ClassName"), k) then
+					return false
 				elseif READS[k] and host.member(raw(o, "ClassName"), k) then
 					return READS[k](o)
 				end
@@ -363,67 +439,223 @@ return function(host, env, phases)
 		return list[k]
 	end
 	-- The ranges Roblox keeps the numbers scripts write in, by property and class.
-	local LIMITS = {
-		WalkSpeed = { Humanoid = { 0 } },
-		JumpPower = { Humanoid = { 0, 1000 } },
-		JumpHeight = { Humanoid = { 0 } },
-		MaxHealth = { Humanoid = { 0 } },
-		MaxSlopeAngle = { Humanoid = { 0, 89.9 } },
-		NameDisplayDistance = { Humanoid = { 0 } },
-		HealthDisplayDistance = { Humanoid = { 0 } },
-		Brightness = { Light = { 0 }, Beam = { 0, 10000 } },
-		Range = { PointLight = { 0, 120 }, SpotLight = { 0, 120 }, SurfaceLight = { 0, 120 } },
-		Angle = { SpotLight = { 0, 180 }, SurfaceLight = { 0, 180 } },
-		Volume = { Sound = { 0, 10 }, SoundGroup = { 0, 10 } },
-		PlaybackSpeed = { Sound = { 0, 20 } },
-		RollOffMaxDistance = { Sound = { 0 } },
-		RollOffMinDistance = { Sound = { 0 } },
-		Heat = { Fire = { -25, 25 } },
-		Size = { Fire = { 2, 30 }, Smoke = { 0.1, 100 } },
-		Opacity = { Smoke = { 0, 1 } },
-		RiseVelocity = { Smoke = { -25, 25 } },
-		Segments = { Beam = { 1, 1000 } },
-		TextureLength = { Beam = { 0.1 } },
-		Lifetime = { Trail = { 0.01, 20 } },
-		MinLength = { Trail = { 0 } },
-		TimeScale = { ParticleEmitter = { 0, 1 } },
-		TextSize = { TextLabel = { 1, 100 }, TextButton = { 1, 100 }, TextBox = { 1, 100 } },
-		LineHeight = { TextLabel = { 0, 3 }, TextButton = { 0, 3 }, TextBox = { 0, 3 } },
-		BorderSizePixel = { GuiObject = { 0, 100 } },
-		ScrollBarThickness = { ScrollingFrame = { 0 } },
-		Scale = { UIScale = { 1e-7, 1000 } },
-		FieldOfView = { Camera = { 1, 120 } },
-		FarIntensity = { DepthOfFieldEffect = { 0, 1 } },
-		FocusDistance = { DepthOfFieldEffect = { 0, 500 } },
-		InFocusRadius = { DepthOfFieldEffect = { -500, 500 } },
-		Density = { Atmosphere = { 0, 1 } },
-		Offset = { Atmosphere = { 0, 1 } },
-		Glare = { Atmosphere = { 0, 10 } },
-		Haze = { Atmosphere = { 0, 10 } },
-		MotorMaxTorque = { HingeConstraint = { 0 } },
-		Stiffness = { SpringConstraint = { 0 } },
-		Length = { RopeConstraint = { 0 }, RodConstraint = { 0.2 } },
-		Responsiveness = { AlignPosition = { 5, 200 } },
-		MaxForce = { AlignPosition = { 0 } },
-		BlastRadius = { Explosion = { 0, 100 } },
-		DestroyJointRadiusPercent = { Explosion = { 0, 1 } },
-		StudsPerTileU = { Texture = { 2 } },
-		StudsPerTileV = { Texture = { 2 } },
-		PixelsPerStud = { SurfaceGui = { 1, 10000 } },
-	}
-	local function limit(o, k, v)
-		for class, range in LIMITS[k] do
-			if is(o, class) then
-				return math.clamp(v, range[1], range[2] or math.huge)
+	-- By property, then class: what happens to the numbers assigned to it.
+	local LIMITS = {}
+	for line in string.gmatch(host.limits, "[^\r\n]+") do
+		if string.sub(line, 1, 1) ~= "#" then
+			local engine, lo, hi, nan, inf, list = unpack(string.split(line, "\t"))
+			local function bound(text)
+				local mark, number = string.match(text, "^([<>]=?)(.+)$")
+				return tonumber(number or text), mark
 			end
+			local rule = { engine = engine, nan = tonumber(nan) or nan, inf = tonumber(inf) or inf }
+			rule.lo, rule.above = bound(lo)
+			rule.hi, rule.below = bound(hi)
+			for class, key in string.gmatch(list, "(%w+)%.([%w_]+)") do
+				LIMITS[key] = LIMITS[key] or { owners = {} }
+				LIMITS[key].owners[class] = rule
+			end
+		end
+	end
+	local function limitOf(o, k)
+		local known, class = LIMITS[k], raw(o, "ClassName")
+		local rule = known[class]
+		if rule == nil then
+			rule = false
+			for owner, r in known.owners do
+				if is(o, owner) then
+					rule = r
+				end
+			end
+			known[class] = rule
+		end
+		return rule
+	end
+	-- What a number becomes, or nil when the property keeps what it had.
+	local function limited(rule, v)
+		local engine = rule.engine
+		if engine == "fixed" then
+			return nil
+		elseif engine == "whole" then
+			v = math.floor(v)
+		elseif engine == "float" then
+			v = Vector2.new(v, 0).X
+		end
+		if engine == "int" or engine == "int64" then
+			v = convert(engine .. "//", v)
+		elseif v ~= v then
+			local to = rule.nan
+			return if to == "=" then v elseif to == "P" then nil else to
+		elseif v == math.huge or v == -math.huge then
+			local to = rule.inf
+			if to == "P" then
+				return nil
+			elseif to ~= "=" and v > 0 then
+				return to
+			end
+		end
+		local lo, hi = rule.lo, rule.hi
+		if rule.above then
+			if v < lo or (v == lo and rule.above == ">") then
+				return nil
+			end
+		elseif lo and v < lo then
+			v = lo
+		end
+		if hi and v > hi then
+			if rule.below then
+				return nil
+			end
+			v = hi
 		end
 		return v
 	end
+	-- The same for each of a value's numbers. One that is ignored loses the whole value.
+	local PARTS = {
+		Vector3 = function(rule, v)
+			local x, y, z = limited(rule, v.X), limited(rule, v.Y), limited(rule, v.Z)
+			return if x and y and z then Vector3.new(x, y, z) else nil
+		end,
+		Vector2 = function(rule, v)
+			local x, y = limited(rule, v.X), limited(rule, v.Y)
+			return if x and y then Vector2.new(x, y) else nil
+		end,
+		Color3 = function(rule, v)
+			return Color3.new(limited(rule, v.R), limited(rule, v.G), limited(rule, v.B))
+		end,
+		NumberRange = function(rule, v)
+			local lo, hi = limited(rule, v.Min), limited(rule, v.Max)
+			return if lo and hi then NumberRange.new(lo, hi) else nil
+		end,
+	}
+	-- Properties with rules of their own: what a value becomes, or nil to ignore it.
+	local FILTERS
+	do
+		local function direction(_, v)
+			local u = v.Unit
+			return if (u - u) == Vector3.zero then u else nil
+		end
+		local function caret(o, v)
+			return if v == -1 then v else math.clamp(convert("int//", v), 1, #raw(o, "Text") + 1)
+		end
+		-- A part packs its color into one integer, so a channel out of range spills
+		-- into the ones above it.
+		local function pack(x)
+			x *= 255
+			return if x ~= x then 0 else math.clamp(if x < 0 then math.ceil(x) else math.floor(x), -INT - 1, INT) % 2 ^ 32
+		end
+		-- Icon tints keep the low 8 bits of a negative channel.
+		local function tint(x)
+			return if x ~= x then 0 elseif x < 0 then math.max(math.floor(x * 256), -INT) % 256 else math.min(math.floor(x * 256), 255)
+		end
+		FILTERS = {
+			Color = {
+				BasePart = function(_, v)
+					local r, g, b = pack(v.R), pack(v.G), pack(v.B)
+					if r <= 255 and g <= 255 and b <= 255 then
+						return Color3.fromRGB(r, g, b)
+					end
+					local all = bit32.bor(r, bit32.lshift(g, 8), bit32.lshift(b, 16))
+					return Color3.fromRGB(all % 256, bit32.extract(all, 8, 8), bit32.extract(all, 16, 8))
+				end,
+			},
+			IconTint = {
+				Folder = function(_, v)
+					return Color3.fromRGB(tint(v.R), tint(v.G), tint(v.B))
+				end,
+			},
+			CanvasPosition = {
+				ScrollingFrame = function(o, v)
+					local most = (o.AbsoluteCanvasSize - o.AbsoluteWindowSize):Max(Vector2.zero)
+					local function hold(x, hi)
+						return if x == x then math.clamp(x, 0, hi) else 0
+					end
+					return Vector2.new(hold(v.X, most.X), hold(v.Y, most.Y))
+				end,
+			},
+			CursorPosition = { TextBox = caret },
+			SelectionStart = { TextBox = caret },
+			AspectRatio = {
+				UIAspectRatioConstraint = function(_, v)
+					if v <= 0 then
+						error("UIAspectRatioConstraint.AspectRatio set to a non-positive value. Value must be a positive.", 0)
+					end
+					return v
+				end,
+			},
+			FillDirectionMaxCells = {
+				UIGridLayout = function(_, v)
+					v = convert("int//", v)
+					if v < 0 then
+						error("UIGridLayout.FillDirectionMaxCells must be set to a non-negative number", 0)
+					end
+					return v
+				end,
+			},
+			MaxItems = {
+				Debris = function(_, v)
+					v = convert("int//", v)
+					if v < 0 then
+						error("DebrisService MaxItems must be greater than 0", 0)
+					end
+					return v
+				end,
+			},
+			UpDirection = { ControllerManager = direction },
+			FacingDirection = { ControllerManager = direction },
+			MovingDirection = {
+				ControllerManager = function(o, v)
+					return if v == Vector3.zero then v else direction(o, v)
+				end,
+			},
+			HitNormal = { ControllerPartSensor = direction },
+			LineDirection = {
+				LinearVelocity = function(o, v)
+					return direction(o, v) and v * (1 / v.Magnitude)
+				end,
+			},
+			-- The second tangent stays square to the first.
+			PrimaryTangentAxis = {
+				LinearVelocity = function(o, v)
+					local x = direction(o, v)
+					if x then
+						local y = raw(o, "SecondaryTangentAxis")
+						y = (y - y:Dot(x) * x).Unit
+						if (y - y) == Vector3.zero then
+							o.SecondaryTangentAxis = y
+						end
+					end
+					return x
+				end,
+			},
+			SecondaryTangentAxis = {
+				LinearVelocity = function(o, v)
+					local x = raw(o, "PrimaryTangentAxis")
+					return direction(o, v - v:Dot(x) * x)
+				end,
+			},
+			LightDirection = {
+				ViewportFrame = function(_, v)
+					return if v == Vector3.zero then -Vector3.one else v
+				end,
+			},
+		}
+	end
+	local TAKES = {
+		Color = "Color3",
+		IconTint = "Color3",
+		CanvasPosition = "Vector2",
+		CursorPosition = "number",
+		SelectionStart = "number",
+		AspectRatio = "number",
+		FillDirectionMaxCells = "number",
+		MaxItems = "number",
+	}
 	local function gone(o)
 		return host.isDestroyed(o)
 	end
 	local function size(o, v)
-		if v.X ~= v.X or v.Y ~= v.Y or v.Z ~= v.Z then
+		if (v - v) ~= Vector3.zero then
 			return nil
 		elseif math.min(v.X, v.Y, v.Z) < 0.001 or math.max(v.X, v.Y, v.Z) > 2048 then
 			return Vector3.new(math.clamp(v.X, 0.001, 2048), math.clamp(v.Y, 0.001, 2048), math.clamp(v.Z, 0.001, 2048))
@@ -710,6 +942,10 @@ return function(host, env, phases)
 				return ancestorOf
 			elseif k == "IsA" and OBJECTS[raw(o, "ClassName")] then
 				return objectIsA
+			elseif HIDDEN[k] and hidden(o, k) then
+				return recover(index, o, k, "is not a valid member of")
+			elseif LOCKED[k] then
+				locked(o, k)
 			end
 			local ok, v = rawpcall(index, o, k)
 			if ok then
@@ -732,11 +968,56 @@ return function(host, env, phases)
 			return recover(index, o, k, v)
 		end
 	end)
+	-- Each class cleans up a CFrame its own way as it takes it in.
+	local STORED = {
+		CFrame = { BasePart = "part", Attachment = "axes", Camera = "camera" },
+		Position = { BasePart = "part" },
+		Grip = { Tool = "grip" },
+		C0 = { JointInstance = "joint" },
+		C1 = { JointInstance = "joint" },
+		Transform = { Motor6D = "quaternion", Bone = "pose", AnimationConstraint = "spin" },
+	}
+	local rules = {}
+	local function storage(o, k)
+		local known = rules[k]
+		if not known then
+			known = {}
+			rules[k] = known
+		end
+		local class = raw(o, "ClassName")
+		local rule = known[class]
+		if rule == nil then
+			rule = false
+			for base, name in STORED[k] do
+				if is(o, base) then
+					rule = name
+				end
+			end
+			known[class] = rule
+		end
+		return rule
+	end
 	host.wrapIndex(game, function(newindex)
 		return function(o, k, v)
-			local kind = rawtype(v)
+			local kind, spelled = rawtype(v), k
 			if rawtype(k) == "string" and string.match(k, "^%l") then
 				k = twin(o, k) or missing(o, k)
+			end
+			if HIDDEN[k] and hidden(o, k) then
+				missing(o, k)
+			elseif LOCKED[k] then
+				locked(o, k, true, spelled)
+			end
+			local filters = FILTERS[k]
+			if filters and rawtypeof(v) == (TAKES[k] or "Vector3") then
+				for class, filter in filters do
+					if is(o, class) then
+						v = filter(o, v)
+						if v == nil then
+							return
+						end
+					end
+				end
 			end
 			if k == "Parent" then
 				if (v == nil or rawtypeof(v) == "Instance") and host.locked(o) and v ~= raw(o, "Parent") then
@@ -762,12 +1043,14 @@ return function(host, env, phases)
 					end
 				end
 			elseif kind == "number" then
-				if v ~= v then
-					-- Falls to the integer check below.
-				elseif LIMITS[k] and not host.unlimited then
-					v = limit(o, k, v)
-				elseif k == "Value" and v % 1 ~= 0 and raw(o, "ClassName") == "IntValue" then
-					v = convert("int64", v)
+				if LIMITS[k] and not host.unlimited then
+					local rule = limitOf(o, k)
+					if rule then
+						v = limited(rule, v)
+						if not v then
+							return
+						end
+					end
 				end
 				if v ~= v or v > INT or v < -INT - 1 then
 					local member, ty = host.member(raw(o, "ClassName"), k)
@@ -785,10 +1068,28 @@ return function(host, env, phases)
 				if want and not is(v, want) then
 					error(`Expected {want} got {raw(v, "ClassName")} for {class}.{k}.`, 0)
 				end
+			elseif STORED[k] and (rawtypeof(v) == "CFrame" or k == "Position") then
+				local rule = storage(o, k)
+				if rule and rawtypeof(v) == "CFrame" then
+					v = host.math.stored(rule, v)
+					if not v then
+						return
+					end
+				elseif rule == "part" and rawtypeof(v) == "Vector3" and (v - v) ~= Vector3.zero then
+					k, v = "CFrame", CFrame.new(0, -1e6, 0)
+				end
 			elseif k == "Size" and rawtypeof(v) == "Vector3" and is(o, "BasePart") then
 				v = size(o, v)
 				if not v then
 					return
+				end
+			elseif LIMITS[k] and PARTS[rawtypeof(v)] then
+				local rule = limitOf(o, k)
+				if rule and rule.engine == rawtypeof(v) then
+					v = PARTS[rule.engine](rule, v)
+					if not v then
+						return
+					end
 				end
 			end
 			local ok, err = rawpcall(newindex, o, k, v)
@@ -805,7 +1106,9 @@ return function(host, env, phases)
 		k = tostring(k)
 		local kind = host.member(raw(o, "ClassName"), k)
 		if kind == "P" then
-			if k ~= "Name" and twin(o, k) and string.match(k, "^%l") then
+			if HIDDEN[k] and hidden(o, k, 1) then
+				error(`{k} is not a scriptable property.`, 0)
+			elseif k ~= "Name" and twin(o, k) and string.match(k, "^%l") then
 				error(`{k} is not a scriptable property.`, 0)
 			end
 		elseif not (kind == nil and host.isProperty(raw(o, "ClassName"), k)) and not (k == "Name" or k == "Parent") then
@@ -859,6 +1162,7 @@ return function(host, env, phases)
 		return create(class, parent)
 	end
 
+	host.castName, host.castNumber, host.castWhole = castName, numberOf, whole
 	host.datatypeRules(host, env)
 
 	---- Services

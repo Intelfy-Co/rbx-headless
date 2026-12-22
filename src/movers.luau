@@ -481,7 +481,7 @@ return function(host, env)
 					towards(CFrame.identity, parts(speed), forces)
 				elseif class == "AlignOrientation" then
 					local goal = if o.Mode == Enum.OrientationAlignmentMode.OneAttachment
-						then o.CFrame
+						then host.math.stored("axes", o.CFrame)
 						else o.Attachment1.WorldCFrame
 					local yaw = yawTo(goal.Rotation * root.CFrame.Rotation:ToObjectSpace(a0.WorldCFrame.Rotation):Inverse())
 					if yaw then

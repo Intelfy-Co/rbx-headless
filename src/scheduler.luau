@@ -271,6 +271,35 @@ return function()
 		end,
 	}
 	phases.Signal, phases.Connection = Signal, Connection
+	-- Tables that stand for Roblox's own values refuse what those refuse, by their type.
+	function phases.opaque(meta, kind)
+		local function named(v)
+			return if type(v) == "table" and getmetatable(v) == meta then kind else (phases.typeName or typeof)(v)
+		end
+		for _, op in { "add", "sub", "mul", "div", "idiv", "mod", "pow" } do
+			meta["__" .. op] = function(x, y)
+				x, y = named(x), named(y)
+				error(`attempt to perform arithmetic ({op}) on {x}{if x == y then "" else ` and {y}`}`, 2)
+			end
+		end
+		function meta.__unm()
+			error(`attempt to perform arithmetic (unm) on {kind}`, 2)
+		end
+		function meta.__concat(x, y)
+			error(`attempt to concatenate {named(x)} with {named(y)}`, 2)
+		end
+		function meta.__len()
+			error(`attempt to get length of a {kind} value`, 2)
+		end
+		function meta.__call()
+			error(`attempt to call a {kind} value`, 2)
+		end
+		function meta.__iter()
+			error(`attempt to iterate over a {kind} value`, 2)
+		end
+	end
+	phases.opaque(Signal, "RBXScriptSignal")
+	phases.opaque(Connection, "RBXScriptConnection")
 	-- Connecting something that is no function logs an error in Roblox and gives a
 	-- connection that never was; the script goes on.
 	local function refused()
@@ -280,6 +309,14 @@ return function()
 	-- The simulator's own scripts are named by one plain word, unlike any game script.
 	local function isHost(level)
 		return string.match(debug.info(level + 1, "s"), "^%l+$") ~= nil
+	end
+	for meta, kind in { [Signal] = "RBXScriptSignal", [Connection] = "RBXScriptConnection" } do
+		meta.__newindex = function(v, k, to)
+			if not isHost(2) then
+				error(`{tostring(k)} is not a valid member of {kind}`, 0)
+			end
+			rawset(v, k, to)
+		end
 	end
 	local function tooDeep(event, fn)
 		local source, line, name = "", 0, ""

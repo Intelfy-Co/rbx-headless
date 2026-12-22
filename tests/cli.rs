@@ -372,7 +372,7 @@ fn server_authority_bindings_step_at_their_frequency_and_report_prediction() {
         	rs:SetPredictionMode(far, Enum.PredictionMode.On)
         	rs:SetPredictionMode(far, "On")
         	assert(far.PredictionMode == Enum.PredictionMode.On and changed == 1)
-        	assert(rs:GetPredictionStatus(far) == S.Predicted)
+                	assert(rs:GetPredictionStatus(far) == S.Predicted)
         	rs:SetPredictionMode(near, 2)
         	assert(rs:GetPredictionStatus(near) == S.None)
         	assert(not pcall(rs.SetPredictionMode, rs, near, Enum.PredictionStatus.None))
@@ -5929,19 +5929,19 @@ fn dates_and_missing_globals_follow_roblox() {
         assert(err == "Foo is not a valid member of DateTime", tostring(err))
         ok, err = pcall(function() moment.UnixTimestamp = 1 end)
         assert(err == "UnixTimestamp member of DateTime is read-only and cannot be assigned to", tostring(err))
-        fails("Fields out of range", DateTime.fromUnixTimestampMillis, 0 / 0)
-        fails("Fields out of range", DateTime.fromUniversalTime, 2020, 1, 1, 0 / 0)
+        assert(DateTime.fromUnixTimestampMillis(0 / 0).UnixTimestampMillis == 0)
+        assert(DateTime.fromUniversalTime(2020, 1, 1, 0 / 0).UnixTimestampMillis == 1577836800000)
         fails("attempt to compare", function() return moment < exact end)
-        fails("invalid argument #3", function() return moment:FormatUniversalTime("LL") end)
+        fails("missing argument #3 (string expected)", function() return moment:FormatUniversalTime("LL") end)
 
         local jump = PathWaypoint.new(Vector3.new(0, 5, 0), Enum.PathWaypointAction.Jump, "Ledge")
         assert(typeof(jump) == "PathWaypoint" and jump.Position == Vector3.new(0, 5, 0))
         assert(jump.Action == Enum.PathWaypointAction.Jump and jump.Label == "Ledge")
         local walk = PathWaypoint.new()
         assert(walk.Action == Enum.PathWaypointAction.Walk and walk.Label == "" and walk == PathWaypoint.new())
-        fails("must be PathWaypointAction", PathWaypoint.new, Vector3.zero, Enum.KeyCode.A)
+        assert(PathWaypoint.new(Vector3.zero, Enum.KeyCode.A).Action == Enum.PathWaypointAction.Walk)
         ok, err = pcall(function() return walk.Foo end)
-        assert(err == "Foo is not a valid member of PathWaypoint", tostring(err))
+        assert(err == "'Foo' is not a valid member of PathWaypoint", tostring(err))
 
         local source = Instance.new("Part")
         source.Name, source.Archivable = "Source", false
@@ -6231,7 +6231,7 @@ fn older_datatype_spellings_and_functions_match_roblox() {
         assert(Vector3int16.new(1, 2, 5).z == 5)
 
         local ok, err = pcall(Vector3.max)
-        assert(not ok and err:find("invalid argument #1 to 'max' %(Vector3 expected, got nil%)"), err)
+        assert(not ok and err:find("missing argument #1 to 'max' %(Vector3 expected%)"), err)
         ok, err = pcall(Color3.toHSV, 5)
         assert(not ok and err:find("Color3 expected, got number"), err)
         assert(headless.client(game.Players:GetPlayers()[1], [[
@@ -9754,8 +9754,9 @@ fn tool_grip_vectors_match_roblox() {
         end
         tool.GripPos = V(5, 5, 5)
         assert(tool.Grip.Position == V(5, 5, 5) and near(tool.GripForward, V(0, 1, 0)))
+        -- A direction without a length counts as the X axis.
         tool.GripUp = V(0, 0, 0)
-        assert(tool.Grip.Position == V(5, 5, 5) and near(tool.GripForward, V(0, 1, 0)))
+        assert(tool.Grip.Position == V(5, 5, 5) and near(tool.GripUp, V(1, 0, 0)) and near(tool.GripForward, V(0, -1, 0)))
         local ok, err = pcall(function() tool.GripPos = 1 end)
         assert(not ok and err:find("Unable to assign property GripPos. Vector3 expected, got number"), err)
     "#,
@@ -16706,6 +16707,92 @@ fn sounds_load_when_their_length_is_known() {
 }
 
 #[test]
+fn place_scripts_see_the_properties_studio_shows_them() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local service = game:GetService("ServerScriptService")
+        local result = Instance.new("StringValue", workspace)
+        local function asked(code)
+            local script = Instance.new("Script")
+            script.Source = `local ok, err = pcall(function() {code} end) workspace.Value.Value = tostring(ok) .. " " .. tostring(err)`
+            script.Parent = service
+            headless.start(script)
+            script:Destroy()
+            return (result.Value:gsub("[%w%.]+:%d+: ", ""))
+        end
+        local cases = {
+            -- The engine keeps some properties to itself.
+            { "return workspace.FluidForces", 'false FluidForces is not a valid member of Workspace "Workspace"' },
+            { "workspace.SignalBehavior = 2", 'false SignalBehavior is not a valid member of Workspace "Workspace"' },
+            { "workspace:GetPropertyChangedSignal('FluidForces')", "false FluidForces is not a scriptable property." },
+            -- Some take a capability.
+            { "return game.Lighting.Technology", "false The current thread cannot read 'Technology' (lacking capability RobloxScript)" },
+            { "workspace.StreamingMinRadius = 5", "false The current thread cannot write 'StreamingMinRadius' (lacking capability PluginOrOpenCloud)" },
+            { "return workspace.StreamingEnabled", "true false" },
+            { "workspace.StreamingEnabled = true", "false The current thread cannot write 'StreamingEnabled' (lacking capability PluginOrOpenCloud)" },
+            { "Instance.new('MeshPart').MeshId = ''", "false The current thread cannot write 'MeshId' (lacking capability NotAccessible)" },
+            { "game:GetService('Debris').MaxItems = 5", "false The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser)" },
+            -- And some only answer.
+            { "Instance.new('Attachment').WorldRotation = Vector3.zero", "false Unable to assign property WorldRotation. Property is read only" },
+            { "Instance.new('Sound').isPlaying = true", "false Unable to assign property isPlaying. Property is read only" },
+        }
+        for _, case in cases do
+            local got = asked(case[1])
+            assert(got == case[2], `{case[1]}: {got}`)
+        end
+        -- A test arranges them all.
+        workspace.FluidForces = Enum.FluidForces.Experimental
+        workspace.StreamingMinRadius = 5
+        assert(workspace.FluidForces == Enum.FluidForces.Experimental and workspace.StreamingMinRadius == 5)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn numbers_keep_to_studios_limits() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function set(class, key, ...)
+            local o, out = Instance.new(class), {}
+            for i, v in { ... } do
+                o[key] = v
+                out[i] = tostring(o[key])
+            end
+            return table.concat(out, " ")
+        end
+        local function same(want, ...)
+            local got = set(...)
+            assert(got == want, `{(...)}.{select(2, ...)}: {got}`)
+        end
+        local nan, inf = 0 / 0, math.huge
+        same("1 0 1", "BallSocketConstraint", "Restitution", 5, -5, inf)
+        same("120 0", "PointLight", "Range", 1e9, -1)
+        -- NaN is kept, or leaves the value it had.
+        same("20 20 0", "AudioPlayer", "PlaybackSpeed", 50, nan, -1)
+        same("0.5 nan", "Atmosphere", "Density", 0.5, nan)
+        -- Text sizes are whole, integers cut off their fraction and stop at 32 bits.
+        same("14 100 1", "TextLabel", "TextSize", 14.9, 1000, -3)
+        same("2 -2 2147483647 -2147483648 0", "Frame", "ZIndex", 2.9, -2.9, 1e20, -1e20, nan)
+        -- Floats round to 32 bits.
+        same("0.10000000149011612", "Part", "Transparency", 0.1)
+        -- Velocities and sizes ignore what is not finite.
+        same("1, 2, 3 1, 2, 3", "Part", "AssemblyLinearVelocity", Vector3.new(1, 2, 3), Vector3.new(inf, 0, 0))
+        same("2048, 0.0010000000474974513, 4 2048, 0.0010000000474974513, 4", "Part", "Size", Vector3.new(1e9, -1, 4), Vector3.new(1, nan, 1))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn camera_fields_of_view_follow_the_viewport() {
     run(
         &[
@@ -16718,8 +16805,12 @@ fn camera_fields_of_view_follow_the_viewport() {
             return math.abs(a - b) < 1e-3
         end
         local cam = workspace.CurrentCamera
-        -- At 1280 x 720 a 70 degree vertical view spans 110 degrees diagonally.
-        assert(cam.FieldOfView == 70 and near(cam.DiagonalFieldOfView, 110.0032) and near(cam.MaxAxisFieldOfView, 102.4479))
+        -- A server has no screen.
+        assert(cam.ViewportSize == Vector2.one and near(cam.DiagonalFieldOfView, 88.8765))
+        headless.viewport = Vector2.new(1280, 720)
+        -- Studio's diagonal angle is wider than the view's own of 110 degrees: the
+        -- tangents of the other two are squared and added, without a root.
+        assert(cam.FieldOfView == 70 and near(cam.DiagonalFieldOfView, 127.7689) and near(cam.MaxAxisFieldOfView, 102.4479))
         assert(cam.NearPlaneZ == -0.5)
         local ok, err = pcall(function() cam.NearPlaneZ = -1 end)
         assert(not ok and err:find("Property is read only"), err)
@@ -16733,7 +16824,7 @@ fn camera_fields_of_view_follow_the_viewport() {
         cam.FieldOfView = 200
         assert(cam.FieldOfView == 120 and changes == 1)
         cam.DiagonalFieldOfView = 1
-        assert(cam.FieldOfView == 1)
+        assert(near(cam.FieldOfView, 5.2445))
         cam.DiagonalFieldOfView = "wide"
         assert(cam.FieldOfView == 1)
         -- In portrait the longest axis is the vertical one.
@@ -16852,7 +16943,7 @@ fn tweens_repeat_and_reverse_from_tween_info() {
         assert(plain.Time == 1 and plain.EasingStyle == Enum.EasingStyle.Quad and plain.RepeatCount == 0 and plain.Reverses == false)
         local ok, err = pcall(function() info.Time = 2 end)
         assert(not ok and err:find("read%-only"), err)
-        ok, err = pcall(TweenInfo.new, 1, Enum.EasingStyle.Linear, nil, "twice")
+        ok, err = pcall(TweenInfo.new, 1, Enum.EasingStyle.Linear, Enum.EasingDirection.In, "twice")
         assert(not ok and err:find("invalid argument #4 to 'new' %(number expected, got string%)"), err)
         ok, err = pcall(function() return game:GetService("TweenService"):Create(Instance.new("Part"), {}, {}) end)
         assert(not ok and err:find("Unable to cast Array to TweenInfo"), err)
@@ -21257,7 +21348,7 @@ fn older_properties_and_events_follow_the_current_ones() {
         local part = Instance.new("Part")
         assert(math.abs(part.SpecificGravity - 0.7) < 1e-6 and part.Elasticity == 0.5 and math.abs(part.Friction - 0.3) < 1e-6)
         part.Material, part.Friction = "Wood", 0.9
-        assert(math.abs(part.SpecificGravity - 0.35) < 1e-6 and part.Friction == 0.9 and part.CustomPhysicalProperties == nil)
+        assert(math.abs(part.SpecificGravity - 0.35) < 1e-6 and math.abs(part.Friction - 0.9) < 1e-6 and part.CustomPhysicalProperties == nil)
         assert(workspace.FilteringEnabled and game.Players.NumPlayers == 1 and game.Players.numPlayers == 1)
         assert(part.StoppedTouching == part.TouchEnded)
         -- Lower-case event names, which old scripts connect.
@@ -21992,7 +22083,7 @@ fn test_service_runs_registered_tests() {
             table.insert(logs, kind.Name .. " " .. text)
         end)
         ts.TestRegistryChanged:Connect(function() changes += 1 end)
-        assert(ts.Enabled and #ts:ListTests() == 0)
+        assert(not ts.Enabled and #ts:ListTests() == 0)
         local door = ts:RegisterSuite("Door", { Tags = { "a", "b" }, TimeoutSec = 5 })
         assert(ts:RegisterSuite("Door") == door and ts:RegisterSuite("Door", { Tags = { "b", "a" }, TimeoutSec = 5 }) == door)
         fails("TestService:RegisterSuite('Door') was already registered with different options.", ts.RegisterSuite, ts, "Door", { Tags = { "a" } })

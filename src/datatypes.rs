@@ -2,7 +2,7 @@
 // Each kind is its own userdata type, so typeof() reports the Roblox name and ==
 // uses the kind's own comparison. Values are read-only unless the Luau side
 // replaces __newindex, as it does for the mutable query parameters.
-use lune_roblox::datatypes::types::{CFrame, Vector3};
+use lune_roblox::datatypes::types::{CFrame, Font, Vector2, Vector3};
 use lune_roblox::instance::{Instance, instance_to_lua};
 use lune_roblox::reflection::Database;
 use mlua::{
@@ -133,11 +133,22 @@ fn exact(value: &AnyUserData) -> Option<Variant> {
 }
 
 enum Math {
+    F(glam::Vec2),
     V(glam::Vec3),
     C(CFrame),
 }
 fn vector(v: &Value) -> Option<glam::Vec3> {
     Some(v.as_userdata()?.borrow::<Vector3>().ok()?.0)
+}
+fn flat(v: &Value) -> Option<glam::Vec2> {
+    Some(v.as_userdata()?.borrow::<Vector2>().ok()?.0)
+}
+fn number(v: &Value) -> Option<f32> {
+    match v {
+        Value::Number(n) => Some(*n as f32),
+        Value::Integer(n) => Some(*n as f32),
+        _ => None,
+    }
 }
 fn frame(v: &Value) -> Option<CFrame> {
     v.as_userdata()?.borrow::<CFrame>().ok().map(|c| *c)
@@ -183,7 +194,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
-    // An operator of Vector3 or CFrame that computes what it takes itself and hands any
+    // An operator of Vector2, Vector3 or CFrame that computes what it takes itself and hands any
     // other operands to a Luau function, or nil for the operators it does not cover.
     host.set(
         "operator",
@@ -193,21 +204,40 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 ("Vector3", "sub") => |a, b| Some(Math::V(vector(a)? - vector(b)?)),
                 ("Vector3", "mul") => |a, b| Some(Math::V(factor(a)? * factor(b)?)),
                 ("Vector3", "div") => |a, b| Some(Math::V(factor(a)? / factor(b)?)),
+                ("Vector2", "add") => |a, b| Some(Math::F(flat(a)? + flat(b)?)),
+                ("Vector2", "sub") => |a, b| Some(Math::F(flat(a)? - flat(b)?)),
+                // By a number is by its inverse, which rounds differently.
+                ("Vector2", "div") => |a, b| {
+                    Some(Math::F(match number(b) {
+                        Some(n) => flat(a)? * (1.0 / n),
+                        None => flat(a)? / flat(b)?,
+                    }))
+                },
                 ("CFrame", "mul") => |a, b| {
                     let a = frame(a)?;
                     Some(match frame(b) {
-                        Some(b) => Math::C(CFrame(a.0 * b.0)),
-                        None => Math::V(a.0.project_point3(vector(b)?)),
+                        Some(b) => Math::C(crate::frames::multiply(&a.0, &b.0)),
+                        None => Math::V(crate::frames::point(&a.0, vector(b)?)),
                     })
                 },
                 _ => return Ok(None),
             };
             lua.create_function(move |lua, (a, b): (Value, Value)| match run(&a, &b) {
+                Some(Math::F(v)) => Vector2(v).into_lua(lua),
                 Some(Math::V(v)) => Vector3(v).into_lua(lua),
                 Some(Math::C(c)) => c.into_lua(lua),
                 None => other.call((a, b)),
             })
             .map(Some)
+        })?,
+    )?;
+    // Makes one Font hold what another does. Its family has no setter in the library.
+    host.set(
+        "copyFont",
+        lua.create_function(|_, (to, from): (AnyUserData, AnyUserData)| {
+            let font = from.borrow::<Font>()?.clone();
+            *to.borrow_mut::<Font>()? = font;
+            Ok(())
         })?,
     )?;
     host.set(

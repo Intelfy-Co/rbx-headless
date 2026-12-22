@@ -12,7 +12,7 @@ return function(host, env)
 	local function need(kind, n, fname, passed, v)
 		if n > passed then
 			error(`missing argument #{n} to '{fname}' ({kind} expected)`, 3)
-		elseif typeof(v) ~= kind then
+		elseif typeof(v) ~= kind and not (kind == "string" and type(v) == "number") then
 			error(`invalid argument #{n} to '{fname}' ({kind} expected, got {got(v)})`, 3)
 		end
 	end
@@ -22,10 +22,14 @@ return function(host, env)
 	local function g(v, digits)
 		return if v ~= v then "nan" else string.format(`%.{digits or 9}g`, v)
 	end
+	-- Most types print the numbers that are none in capitals.
+	local function loud(v)
+		return string.upper(g(v))
+	end
 	local function list(...)
 		local out = { ... }
 		for i, v in out do
-			out[i] = g(v)
+			out[i] = if v ~= v or math.abs(v) == math.huge then loud(v) else g(v)
 		end
 		return table.concat(out, ", ")
 	end
@@ -49,13 +53,55 @@ return function(host, env)
 			upVector = "UpVector",
 		},
 	}
+	-- Types that name what they expected when indexed with a number.
+	local NAMED = {
+		Vector3 = true,
+		Vector2 = true,
+		CFrame = true,
+		Color3 = true,
+		UDim2 = true,
+		Ray = true,
+		Region3 = true,
+		DateTime = true,
+	}
+	local methods = {}
+	-- An item of an enum as datatypes take one: never by name or value.
+	function host.itemOf(enum, v)
+		local name = string.gsub(tostring(enum), "^Enum%.", "")
+		if typeof(v) ~= "EnumItem" then
+			error(`Invalid value for enum '{name}'`, 0)
+		elseif v.EnumType ~= enum then
+			error(`Invalid type '{host.castName(v)}' for enum '{name}'`, 0)
+		end
+		return v
+	end
+	host.argumentRules(host, env, methods)
 	local function guard(sample, kind, quoted, show)
 		local old = OLD[kind] or {}
+		local checked, named = methods[kind] or {}, NAMED[kind]
+		-- The library's own additions.
+		local hidden = if kind == "BrickColor" then { R = true, G = true, B = true } else nil
+		-- Its channels are whole numbers times one 255th, in 32 bits.
+		local step = Vector3.new(1 / 255, 0, 0).X
 		host.wrapIndex(sample, function(index)
 			local lookup = type(index) == "table"
 			return function(v, k)
-				local r
-				if lookup then
+				if hidden and hidden[k] then
+					error(`'{k}' is not a valid member of {kind}`, 0)
+				elseif hidden and k == "Color" then
+					local c = index(v, k)
+					return Color3.new(
+						math.round(c.R * 255) * step,
+						math.round(c.G * 255) * step,
+						math.round(c.B * 255) * step
+					)
+				end
+				local r = checked[k]
+				if r then
+					return r
+				elseif named and type(k) ~= "string" then
+					error(`invalid argument #2 (string expected, got {got(k)})`, 2)
+				elseif lookup then
 					r = index[k]
 				elseif quoted then
 					-- These raise for an unknown field instead of giving nil.
@@ -73,9 +119,15 @@ return function(host, env)
 			end
 		end)
 		host.wrapIndex(sample, function()
-			return function(_, k)
+			return function(v, k)
 				if kind == "Vector3" then
 					error(`{tostring(k)} cannot be assigned to`, 0)
+				elseif
+					not pcall(function()
+						return v[k]
+					end)
+				then
+					error(`{tostring(k)} is not a valid member of {kind}`, 0)
 				end
 				error(`{tostring(k)} member of {kind} is read-only and cannot be assigned to`, 0)
 			end
@@ -94,46 +146,12 @@ return function(host, env)
 	guard(Vector2.zero, "Vector2", false, function(v)
 		return list(v.X, v.Y)
 	end)
+	host.axisAngle = host.math.CFrame.ToAxisAngle
 	guard(CFrame.identity, "CFrame", false, function(v)
 		return list(v:GetComponents())
 	end)
-	-- The angle comes from the trace, in 32 bits, and lies between 0 and a half turn.
-	-- Too small a turn reads as none, about X.
-	local function f32(n)
-		return Vector3.new(n, 0, 0).X
-	end
-	local function axisAngle(...)
-		local cf = ...
-		if typeof(cf) ~= "CFrame" then
-			error("Argument 1 missing or nil", 0)
-		end
-		local _, _, _, a, b, c, d, e, f, g, h, i = cf:GetComponents()
-		local cos = f32(f32(f32(f32(a + e) + i) - 1) * 0.5)
-		local angle = f32(math.acos(math.clamp(cos, -1, 1)))
-		local axis = Vector3.new(h - f, c - g, d - b)
-		if angle == 0 then
-			return Vector3.xAxis, 0
-		elseif math.pi - angle < 1e-3 then
-			-- Near a half turn the axis shows in the diagonal instead.
-			local x, y, z = (a + 1) / 2, (e + 1) / 2, (i + 1) / 2
-			local near = if x >= y and x >= z
-				then Vector3.new(x, (b + d) / 4, (c + g) / 4)
-				elseif y >= z then Vector3.new((b + d) / 4, y, (f + h) / 4)
-				else Vector3.new((c + g) / 4, (f + h) / 4, z)
-			axis = if near:Dot(axis) < -1e-6 then -near else near
-		end
-		return if axis.Magnitude > 0 then axis.Unit else Vector3.xAxis, angle
-	end
-	host.wrapIndex(CFrame.identity, function(index)
-		return function(cf, k)
-			if k == "ToAxisAngle" then
-				return axisAngle
-			end
-			return index(cf, k)
-		end
-	end)
 	guard(UDim.new(), "UDim", true, function(v)
-		return list(v.Scale, v.Offset)
+		return `{list(v.Scale)}, {string.format("%d", v.Offset)}`
 	end)
 	guard(UDim2.new(), "UDim2", false, function(v)
 		return `\{{tostring(v.X)}}, \{{tostring(v.Y)}}`
@@ -182,9 +200,36 @@ return function(host, env)
 	guard(PhysicalProperties.new(1, 1, 1), "PhysicalProperties", true, function(v)
 		return list(v.Density, v.Friction, v.Elasticity, v.FrictionWeight, v.ElasticityWeight, v.AcousticAbsorption)
 	end)
-	guard(Font.new("x"), "Font", true, function(v)
+	local sampleFont = Font.new("x")
+	guard(sampleFont, "Font", true, function(v)
 		return `Font \{ Family = {v.Family}, Weight = {v.Weight.Name}, Style = {v.Style.Name} }`
 	end)
+	-- The one datatype whose fields can be set.
+	host.wrapIndex(sampleFont, function()
+		return function(v, k, to)
+			local make = {
+				Family = function()
+					if type(to) ~= "string" and type(to) ~= "number" then
+						error(`invalid argument #3 (string expected, got {got(to)})`, 3)
+					end
+					return Font.new(tostring(to), v.Weight, v.Style)
+				end,
+				Weight = function()
+					return Font.new(v.Family, host.itemOf(Enum.FontWeight, to), v.Style)
+				end,
+				Style = function()
+					return Font.new(v.Family, v.Weight, host.itemOf(Enum.FontStyle, to))
+				end,
+				Bold = function()
+					return Font.new(v.Family, if to then Enum.FontWeight.Bold else Enum.FontWeight.Regular, v.Style)
+				end,
+			}
+			if not make[k] then
+				error(`{tostring(k)} is not a valid member of Font`, 0)
+			end
+			host.copyFont(v, make[k]())
+		end
+	end, "__newindex")
 	guard(Faces.new(), "Faces", true)
 	guard(Axes.new(), "Axes", true)
 	host.wrapIndex(Content.none, function()
@@ -203,11 +248,18 @@ return function(host, env)
 			return "Enums"
 		end
 	end, "__tostring")
+	-- Whether an item is of the enum with a name.
+	local function isA(item, ...)
+		need("string", 2, "IsA", count(...) + 1, (...))
+		return host.castName(item) == tostring((...))
+	end
 	host.wrapIndex(Enum.Material.Wood, function(index)
 		return function(v, k)
 			local ok, r = pcall(index, v, k)
 			if ok then
 				return r
+			elseif k == "IsA" then
+				return isA
 			end
 			error(`{tostring(k)} is not a valid member of "{tostring(v)}"`, 0)
 		end
@@ -222,8 +274,16 @@ return function(host, env)
 			error(`{tostring(k)} is not a valid member of Enums`, 0)
 		end
 	end, "__newindex")
+	host.wrapIndex(Enum.Material, function()
+		return function(_, k)
+			error(`{tostring(k)} is not a valid member of Enum`, 0)
+		end
+	end, "__newindex")
 	host.wrapIndex(Enum.Material, function(index)
 		local function fromName(e, ...)
+			if type((...)) == "number" then
+				error("invalid argument #2 to 'FromName' (string expected, got number)", 2)
+			end
 			need("string", 2, "FromName", count(...) + 1, (...))
 			return index(e, "FromName")(e, ...)
 		end
@@ -248,7 +308,9 @@ return function(host, env)
 		local x, y = got(a), got(b)
 		error(`attempt to perform arithmetic ({op}) on {x}{if op == "unm" or x == y then "" else ` and {y}`}`, level or 3)
 	end
-	-- Colors and Rects have no arithmetic.
+	-- What each type's operators say to operands they do not take.
+	local refuse = {}
+	-- Colors and Rects have no arithmetic, so the other operand's type answers.
 	for sample, ops in {
 		[black] = { "add", "sub", "mul", "div", "unm" },
 		[Rect.new(0, 0, 0, 0)] = { "add", "sub", "mul", "div", "unm" },
@@ -256,14 +318,15 @@ return function(host, env)
 		for _, op in ops do
 			host.wrapIndex(sample, function()
 				return function(a, b)
-					noMath(op, a, b)
+					local other = refuse[typeof(b)]
+					if other and other[op] then
+						return other[op](op, a, b, 3)
+					end
+					return noMath(op, a, b)
 				end
 			end, "__" .. op)
 		end
 	end
-	-- What a type's operator says to operands it does not take. A Vector3 has no
-	-- operators of its own in Roblox, so the other operand's type answers for it.
-	local refuse = {}
 	local function both(kind)
 		return function(_, a, b, level)
 			local n = if typeof(a) ~= kind then 1 else 2
@@ -286,6 +349,52 @@ return function(host, env)
 		error(`invalid argument #2 (Vector3 expected, got {got(b)})`, level)
 	end
 	refuse.CFrame = { add = frame, sub = frame, mul = frame }
+	-- Whole numbers that hold 16 bits: the low half of what a 32-bit one keeps.
+	local function short(v)
+		v = num(v)
+		v = if v ~= v then 0 else math.clamp(v, -2 ^ 31, 2 ^ 31 - 1)
+		return ((if v < 0 then math.ceil(v) else math.floor(v)) + 32768) % 65536 - 32768
+	end
+	-- The 16-bit vectors multiply and divide by anything, reading what is no number as 0.
+	local function scalar(v)
+		return host.strictNumber(v) or 0
+	end
+	function refuse.Vector3int16.mul(_, a, b)
+		local v, n = a, b
+		if typeof(a) ~= "Vector3int16" then
+			v, n = b, a
+		end
+		n = scalar(n)
+		return Vector3int16.new(short(v.X * n), short(v.Y * n), short(v.Z * n))
+	end
+	function refuse.Vector3int16.div(_, a, b)
+		if typeof(a) ~= "Vector3int16" then
+			local n = scalar(a)
+			return Vector3int16.new(short(n / b.X), short(n / b.Y), short(n / b.Z))
+		end
+		local n = scalar(b)
+		return Vector3int16.new(short(a.X / n), short(a.Y / n), short(a.Z / n))
+	end
+	function refuse.Vector2int16.mul(_, a, b)
+		local v, n = a, b
+		if typeof(a) ~= "Vector2int16" then
+			v, n = b, a
+		end
+		n = scalar(n)
+		return Vector2int16.new(short(v.X * n), short(v.Y * n))
+	end
+	function refuse.Vector2int16.div(_, a, b)
+		local x, y, p, q
+		if typeof(a) == "Vector2int16" then
+			x, y, p, q = a.X, a.Y, scalar(b), scalar(b)
+		else
+			x, y, p, q = scalar(a), scalar(a), b.X, b.Y
+		end
+		if short(p) == 0 or short(q) == 0 then
+			error("Divide by zero exception", 0)
+		end
+		return Vector2int16.new(short(x / p), short(y / q))
+	end
 	local function strict(sample, op, takes)
 		local kind = typeof(sample)
 		host.wrapIndex(sample, function(old)
@@ -295,6 +404,15 @@ return function(host, env)
 				if takes[x] and takes[x][y] then
 					return old(a, b)
 				end
+				-- Texts of numbers scale these as numbers do.
+				if takes.number then
+					local n = if x == "string" then tonumber(a) elseif y == "string" then tonumber(b) else nil
+					if n and (if x == "string" then takes.number[y] else takes[x] and takes[x].number) then
+						return old(if x == "string" then n else a, if x == "string" then b else n)
+					end
+				end
+				-- A Vector3 has no operators of its own in Roblox, so the other operand's
+				-- type answers for it.
 				local own = refuse[kind] or refuse[if x == "Vector3" then y else x]
 				if own and own[op] then
 					return own[op](op, a, b, level)
@@ -337,6 +455,11 @@ return function(host, env)
 			strict(sample, op, { [kind] = { [kind] = true, number = true }, number = { [kind] = true } })
 		end
 	end
+	for _, sample in { Vector3int16.new(), Vector2int16.new() } do
+		local kind = typeof(sample)
+		strict(sample, "mul", { [kind] = { [kind] = true } })
+		strict(sample, "div", { [kind] = { [kind] = true } })
+	end
 	strict(CFrame.identity, "add", { CFrame = { Vector3 = true } })
 	strict(CFrame.identity, "sub", { CFrame = { Vector3 = true } })
 	strict(CFrame.identity, "mul", { CFrame = { Vector3 = true, CFrame = true } })
@@ -350,7 +473,8 @@ return function(host, env)
 			for n = 1, 1032 do
 				local c = BrickColor.new(n)
 				if c.Number == n then
-					table.insert(bricks, { c, math.round(c.R * 255), math.round(c.G * 255), math.round(c.B * 255) })
+					local rgb = c.Color
+				table.insert(bricks, { c, math.round(rgb.R * 255), math.round(rgb.G * 255), math.round(rgb.B * 255) })
 				end
 			end
 		end
@@ -376,15 +500,53 @@ return function(host, env)
 		end
 		env[name] = table.freeze(copy)
 	end
+	-- An item of an enum, or its number, turned into what the library makes of it.
+	local function direction(enum, make)
+		local name = string.gsub(tostring(enum), "^Enum%.", "")
+		return function(v)
+			if v == nil then
+				error("Argument 1 missing or nil", 0)
+			elseif type(v) == "number" then
+				local item = enum:FromValue(if v ~= v then 0 else v)
+				if item then
+					return make(item)
+				end
+			elseif typeof(v) == "EnumItem" and v.EnumType == enum then
+				return make(v)
+			end
+			error(`Unable to cast {host.castName(v)} to {name}`, 0)
+		end
+	end
+	-- Vector3.max and min take one or more vectors, like the Max and Min methods.
+	local function extreme(kind, fname, methodName)
+		return function(...)
+			local n = count(...)
+			for i = 1, math.max(n, 1) do
+				need(kind, i, fname, n, (select(i, ...)))
+			end
+			local first = ...
+			return first[methodName](...)
+		end
+	end
+	local fromAxis = direction(Enum.Axis, Vector3.fromAxis)
+	local fromNormalId = direction(Enum.NormalId, Vector3.fromNormalId)
 	extend("Vector3", {
 		new = function(x, y, z)
 			return Vector3.new(num(x), num(y), num(z))
 		end,
+		fromAxis = fromAxis,
+		FromAxis = fromAxis,
+		fromNormalId = fromNormalId,
+		FromNormalId = fromNormalId,
+		max = extreme("Vector3", "max", "Max"),
+		min = extreme("Vector3", "min", "Min"),
 	})
 	extend("Vector2", {
 		new = function(x, y)
 			return Vector2.new(num(x), num(y))
 		end,
+		max = extreme("Vector2", "max", "Max"),
+		min = extreme("Vector2", "min", "Min"),
 	})
 	extend("UDim", {
 		new = function(scale, offset)
@@ -431,6 +593,14 @@ return function(host, env)
 			end
 			return color
 		end,
+		toHSV = function(...)
+			local color = ...
+			if count(...) == 0 then
+				error("Color3.toHSV requires a Color3 argument", 0)
+			end
+			need("Color3", 1, "toHSV", 1, color)
+			return color:ToHSV()
+		end,
 	})
 	extend("CFrame", {
 		new = function(...)
@@ -444,7 +614,7 @@ return function(host, env)
 					return CFrame.new(a)
 				end
 				need("Vector3", 2, "new", n, b)
-				return CFrame.new(a, b)
+				return host.math.make.facing(a, b)
 			elseif n ~= 3 and n ~= 7 and n ~= 12 then
 				error(`Invalid number of arguments: {n}`, 0)
 			elseif n == 3 then
@@ -456,33 +626,34 @@ return function(host, env)
 				all[i] = num(all[i])
 			end
 			if n == 7 then
-				-- A quaternion is made a unit one, and all zeros mean no turn.
-				local x, y, z, w = table.unpack(all, 4, 7)
-				local size = math.sqrt(x * x + y * y + z * z + w * w)
-				if size > 0 then
-					all[4], all[5], all[6], all[7] = x / size, y / size, z / size, w / size
-				end
+				return host.math.make.quaternion(table.unpack(all, 1, 7))
 			end
 			return CFrame.new(table.unpack(all, 1, n))
 		end,
 	})
 	local turns = {}
-	for name, n in { Angles = 3, fromEulerAnglesXYZ = 3, fromEulerAnglesYXZ = 3, fromOrientation = 3, fromAxisAngle = 2 } do
-		local make = (CFrame :: any)[name]
-		turns[name] = function(...)
-			for i = 1, n do
-				local v = select(i, ...)
-				if v == nil then
-					error(`Argument {i} missing or nil`, 0)
-				elseif not tonumber(v) and typeof(v) ~= "Vector3" then
-					error(`Unable to cast {got(v)} to float`, 0)
-				end
-			end
-			return make(...)
+	for _, name in { "Angles", "fromEulerAnglesXYZ", "fromEulerAnglesYXZ", "fromOrientation" } do
+		local make = host.math.make[name]
+		turns[name] = function(a, b, c)
+			a = host.castArgument(1, "number", a)
+			b = host.castArgument(2, "number", b)
+			return make(a, b, host.castArgument(3, "number", c))
 		end
 	end
-	for name, n in { lookAt = 2, lookAlong = 2, fromMatrix = 3 } do
-		local make = (CFrame :: any)[name]
+	function turns.fromAxisAngle(axis, angle)
+		axis = host.castArgument(1, "Vector3", axis)
+		return CFrame.fromAxisAngle(axis, host.castArgument(2, "number", angle))
+	end
+	function turns.fromEulerAngles(...)
+		local n, given = count(...), { ... }
+		for i = 1, 3 do
+			given[i] = host.strictNumber(given[i]) or need("number", i, "fromEulerAngles", n, given[i])
+		end
+		local order = if n > 3 then host.itemOf(Enum.RotationOrder, given[4]).Name else nil
+		return host.math.make.fromEulerAngles(given[1], given[2], given[3], order)
+	end
+	for name, n in { lookAt = 2, lookAlong = 2, fromMatrix = 3, fromRotationBetweenVectors = 2 } do
+		local make = host.math.make[name]
 		turns[name] = function(...)
 			for i = 1, n do
 				need("Vector3", i, name, count(...), (select(i, ...)))
@@ -534,8 +705,21 @@ return function(host, env)
 			return (getfenv()[name] :: any).new(a)
 		end
 	end
+	local ramp = sequence("NumberSequence", "NumberSequenceKeypoint", "number", "table of NumberSequenceKeypoints", "")
+	local function bounded(v)
+		return if math.abs(v) > 1e22 then 1e22 * math.sign(v) else v
+	end
 	extend("NumberSequence", {
-		new = sequence("NumberSequence", "NumberSequenceKeypoint", "number", "table of NumberSequenceKeypoints", ""),
+		new = function(...)
+			local a, b = ...
+			local from, to = host.strictNumber(a), host.strictNumber(b)
+			if not from then
+				return ramp(...)
+			elseif b ~= nil and type(b) ~= "number" then
+				error("NumberSequence.new() arg #2: Number expected.", 0)
+			end
+			return NumberSequence.new(bounded(from), bounded(to or from))
+		end,
 	})
 	extend("ColorSequence", {
 		new = sequence("ColorSequence", "ColorSequenceKeypoint", "Color3", "table", "."),
@@ -543,15 +727,15 @@ return function(host, env)
 	extend("NumberSequenceKeypoint", {
 		new = function(...)
 			local time, value, envelope = ...
-			need("number", 1, "new", count(...), time)
-			need("number", 2, "new", count(...), value)
+			time = host.strictNumber(time) or need("number", 1, "new", count(...), time)
+			value = host.strictNumber(value) or need("number", 2, "new", count(...), value)
 			return NumberSequenceKeypoint.new(time, value, num(envelope))
 		end,
 	})
 	extend("ColorSequenceKeypoint", {
 		new = function(...)
 			local time, value = ...
-			need("number", 1, "new", count(...), time)
+			time = host.strictNumber(time) or need("number", 1, "new", count(...), time)
 			if typeof(value) ~= "Color3" then
 				error("could not parse arg #2 to ColorSequenceKeypoint.new(), Color3 expected.", 0)
 			end
@@ -583,41 +767,67 @@ return function(host, env)
 					return make(Vector3.zero, Vector3.zero)
 				end
 				need("Vector3", 1, "new", n, a)
+				if n == 1 then
+					return make(a, Vector3.zero)
+				end
 				need("Vector3", 2, "new", n, b)
 				return make(a, b)
 			end,
 		})
 	end
-	extend("BrickColor", {
-		new = function(...)
+	local function brick(fname)
+		return function(...)
 			local n, first = count(...), ...
 			if n == 0 then
 				return BrickColor.new("Really black")
-			elseif n < 3 and type(first) ~= "number" and type(first) ~= "string" and typeof(first) ~= "Color3" then
-				error(`invalid argument #1 to 'new' (Color3 expected, got {got(first)})`, 2)
-			end
-			if typeof(first) == "Color3" then
-				return closest(first.R, first.G, first.B)
-			elseif n >= 3 then
+			elseif n > 1 then
+				-- Red, green and blue, with 0 for what is missing or no number.
 				local _, green, blue = ...
 				return closest(num(first), num(green), num(blue))
+			elseif typeof(first) == "Color3" then
+				return closest(first.R, first.G, first.B)
+			elseif type(first) ~= "number" and type(first) ~= "string" then
+				error(`invalid argument #1 to '{fname}' (Color3 expected, got {got(first)})`, 2)
 			end
-			return BrickColor.new(...)
-		end,
+			return BrickColor.new(first)
+		end
+	end
+	extend("BrickColor", {
+		new = brick("new"),
+		New = brick("New"),
 		palette = function(index)
 			if index == nil then
 				error("Argument 1 missing or nil", 0)
-			elseif index < 0 or index > 127 then
-				error(`palette index out of bounds ({index})`, 0)
 			end
-			return BrickColor.palette(index)
+			local at = host.castWhole(index) or error(`Unable to cast {host.castName(index)} to int`, 0)
+			at = math.clamp(at, -2 ^ 31, 2 ^ 31 - 1)
+			if at < 0 or at > 127 then
+				error(`palette index out of bounds ({string.format("%d", at)})`, 0)
+			end
+			return BrickColor.palette(at)
 		end,
 	})
-	-- Whole numbers that wrap around at 16 bits.
-	local function short(v)
-		v = num(v)
-		return ((if v < 0 then math.ceil(v) else math.floor(v)) + 32768) % 65536 - 32768
+	-- Axes and Faces skip whatever is no enum item.
+	local function sides(name, enums, wording)
+		local make = getfenv()[name].new
+		extend(name, {
+			new = function(...)
+				local items = {}
+				for i = 1, count(...) do
+					local v = select(i, ...)
+					if typeof(v) == "EnumItem" then
+						if not table.find(enums, v.EnumType) then
+							error(`{name}.new expects {wording} inputs`, 0)
+						end
+						table.insert(items, v)
+					end
+				end
+				return make(table.unpack(items))
+			end,
+		})
 	end
+	sides("Axes", { Enum.Axis, Enum.NormalId }, "Enum.Axis or Enum.NormalId")
+	sides("Faces", { Enum.NormalId }, "Enum.NormalId")
 	extend("Vector3int16", {
 		new = function(x, y, z)
 			return Vector3int16.new(short(x), short(y), short(z))
@@ -653,7 +863,13 @@ return function(host, env)
 					0
 				)
 			elseif n < 3 then
-				return physical.new(...)
+				local material = ...
+				if typeof(material) ~= "EnumItem" then
+					material = Enum.Material.Plastic
+				elseif material.EnumType ~= Enum.Material then
+					error("PhysicalProperties.new with 1 argument expects Enum.Material inputs", 0)
+				end
+				return physical.new(material)
 			end
 			local density, friction, elasticity = ...
 			return physical.new(
@@ -665,19 +881,42 @@ return function(host, env)
 		end,
 	})
 	local font = env.Font or Font
+	-- The weight and style after a family, which count once given.
+	local function typeface(make, family, ...)
+		local n, weight, style = count(...), ...
+		return make(
+			family,
+			if n > 0 then host.itemOf(Enum.FontWeight, weight) else Enum.FontWeight.Regular,
+			if n > 1 then host.itemOf(Enum.FontStyle, style) else Enum.FontStyle.Normal
+		)
+	end
 	extend("Font", {
 		new = function(...)
 			local family = ...
-			if count(...) == 0 then
-				error("missing argument #1 to 'new' (string expected)", 2)
+			need("string", 1, "new", count(...), family)
+			return typeface(font.new, tostring(family), select(2, ...))
+		end,
+		fromName = function(...)
+			local name = ...
+			need("string", 1, "fromName", count(...), name)
+			if string.find(tostring(name), "[^%w_%-]") then
+				error(
+					"Name passed to Font.fromName must only contain alphanumeric characters, underscores, and hyphens.",
+					0
+				)
 			end
-			return font.new(tostring(family), select(2, ...))
+			return typeface(font.fromName, tostring(name), select(2, ...))
+		end,
+		fromId = function(...)
+			local id = ...
+			id = host.strictNumber(id) or need("number", 1, "fromId", count(...), id)
+			if not (id > 0) then
+				error("ID passed to Font.fromId must be greater than zero.", 0)
+			end
+			return typeface(font.fromId, id, select(2, ...))
 		end,
 		fromEnum = function(item)
-			if typeof(item) ~= "EnumItem" or item.EnumType ~= Enum.Font then
-				error("Invalid value for enum 'Font'", 0)
-			end
-			return font.fromEnum(item)
+			return font.fromEnum(host.itemOf(Enum.Font, item))
 		end,
 	})
 end
