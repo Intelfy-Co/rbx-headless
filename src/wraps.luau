@@ -160,4 +160,44 @@ return function(host, env)
 		env.task.wait()
 		return mesh
 	end)
+
+	-- Attachments follow the deformed mesh. Hidden surface data only affects what is
+	-- drawn, so none is made. A second call starts from where the attachment was
+	-- before the first, unless something moved it since.
+	local corrected = {}
+	method("AvatarCreationService", "PrepareAvatarForPreviewAsync", function(_, model)
+		if model == nil then
+			error("Argument 1 missing or nil", 2)
+		elseif typeof(model) ~= "Instance" then
+			error(`Unable to cast {typeof(model)} to Object`, 2)
+		elseif not model:IsA("Model") then
+			error("Argument 1 is invalid: expected 'Model' instance type", 2)
+		elseif not model:FindFirstChildOfClass("Humanoid") then
+			error("AvatarCreationService:PrepareAvatarForPreviewAsync - Humanoid not found in model.", 2)
+		end
+		local plan = {}
+		for _, d in model:GetDescendants() do
+			if not d:IsA("WrapDeformer") or not hasCage(d) then
+				continue
+			end
+			local move, part = field(d, function(why)
+				error(`AvatarCreationService:PrepareAvatarForPreviewAsync - {why}`, 0)
+			end, "WrapDeformer must be a child of the DataModel")
+			local scale = meshScale(part)
+			for _, a in part:GetChildren() do
+				if a:IsA("Attachment") then
+					local last = corrected[a]
+					local from = if last and last.to == a.Position then last.from else a.Position
+					table.insert(plan, { a = a, from = from, to = move(from / scale) * scale })
+				end
+			end
+		end
+		env.task.wait()
+		for _, step in plan do
+			if not host.isDestroyed(step.a) then
+				step.a.Position = step.to
+				corrected[step.a] = { from = step.from, to = step.a.Position }
+			end
+		end
+	end)
 end

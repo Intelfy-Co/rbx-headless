@@ -3037,6 +3037,74 @@ fn wrap_deformers_move_their_mesh_by_the_gap_between_cages() {
     );
 }
 #[test]
+fn avatar_previews_move_attachments_with_their_wrap_deformers() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local AssetService, V = game:GetService("AssetService"), Vector3.new
+        local function near(a, b)
+            assert((a - b).Magnitude < 1e-3, `{a} is not {b}`)
+        end
+        local function refuses(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and string.find(err, want, 1, true), err)
+        end
+        local function box(scale, offset, u)
+            local points, uvs = {}, {}
+            for i, p in { V(-1, -1, -1), V(1, -1, -1), V(1, -1, 1), V(-1, -1, 1), V(-1, 1, -1), V(1, 1, -1), V(1, 1, 1), V(-1, 1, 1) } do
+                points[i] = p * scale + offset
+                uvs[i] = Vector2.new((i - 1) % 4 / 4 + (u or 0), if i > 4 then 0.8 else 0.2)
+            end
+            return {
+                MeshSize = V(2, 2, 2) * scale,
+                Vertices = points,
+                UVs = uvs,
+                Faces = { { 1, 2, 3, 4 }, { 5, 8, 7, 6 }, { 1, 5, 6, 2 }, { 2, 6, 7, 3 }, { 3, 7, 8, 4 }, { 4, 8, 5, 1 } },
+            }
+        end
+        headless.meshes = { [1] = box(1, V()), [2] = box(1.2, V()), [3] = box(1.2, V(0, 3, 0)), [4] = box(1.2, V(), 0.1) }
+
+        local service = game:GetService("AvatarCreationService")
+        local model = Instance.new("Model")
+        refuses("Argument 1 missing or nil", service.PrepareAvatarForPreviewAsync, service)
+        refuses("expected 'Model' instance type", service.PrepareAvatarForPreviewAsync, service, Instance.new("Part"))
+        refuses("Humanoid not found in model.", service.PrepareAvatarForPreviewAsync, service, model)
+        Instance.new("Humanoid").Parent = model
+        local function limb(cage)
+            local part = AssetService:CreateMeshPartAsync(Content.fromUri("rbxassetid://1"))
+            local target, a = Instance.new("WrapTarget"), Instance.new("Attachment")
+            target.CageMeshContent, target.Parent = Content.fromUri("rbxassetid://2"), part
+            a.Position, a.Parent = V(0, 1, 0), part
+            local d = cage and Instance.new("WrapDeformer")
+            if d then
+                d.Parent = part
+                d:SetCageMeshContent(Content.fromUri(cage))
+            end
+            part.Anchored, part.Parent = true, model
+            return a, d
+        end
+        local a, d = limb("rbxassetid://3")
+        local still = limb()
+        model.Parent = workspace
+        local t = time()
+        service:PrepareAvatarForPreviewAsync(model)
+        assert(time() > t)
+        near(a.Position, V(0, 4, 0))
+        near(still.Position, V(0, 1, 0))
+        -- Preparing again does not move it twice, and follows a new cage.
+        service:PrepareAvatarForPreviewAsync(model)
+        near(a.Position, V(0, 4, 0))
+        d:SetCageMeshContent(Content.fromUri("rbxassetid://3"), CFrame.new(1, 0, 0))
+        service:PrepareAvatarForPreviewAsync(model)
+        near(a.Position, V(1, 4, 0))
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn projected_images_paint_and_sample_the_visible_surface() {
     run(
         &[
