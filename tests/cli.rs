@@ -21845,3 +21845,85 @@ fn constraints_refuse_to_report_applied_forces() {
         0,
     );
 }
+
+#[test]
+fn luau_libraries_have_robloxs_own_members() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and string.find(err, want, 1, true), tostring(err))
+        end
+        -- utf8, from the reference's examples.
+        local spans = {}
+        for first, last in utf8.graphemes("ae\u{0301}b") do table.insert(spans, `{first}-{last}`) end
+        assert(table.concat(spans, " ") == "1-1 2-4 5-5")
+        local family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}!"
+        local first, last = utf8.graphemes(family)()
+        assert(first == 1 and last == #family - 1)
+        assert(select(2, utf8.graphemes("abc", -1)()) == 3 and utf8.graphemes("")() == nil)
+        assert(utf8.nfcnormalize("e\u{0301}") == "\u{00E9}" and utf8.nfdnormalize("\u{00E9}") == "e\u{0301}")
+        fails("invalid argument #1 to 'nfcnormalize' (string expected, got table)", utf8.nfcnormalize, {})
+        assert(utf8.len("ab") == 2 and table.isfrozen(utf8))
+        -- buffer
+        local b = buffer.create(12)
+        buffer.writevectorf32x3(b, 0, vector.create(1, 2, 3))
+        assert(buffer.readvectorf32x3(b, 0) == Vector3.new(1, 2, 3) and buffer.readvectorf32x2(b, 4) == Vector3.new(2, 3, 0))
+        buffer.writevectorf32x2(b, 0, vector.create(7, 8, 9))
+        assert(buffer.readvectorf32x3(b, 0) == Vector3.new(7, 8, 3))
+        fails("buffer access out of bounds", buffer.readvectorf32x3, b, 4)
+        -- debug
+        debug.profilebegin("Outer") debug.profileend()
+        local automatic = debug.getmemorycategory()
+        assert(type(automatic) == "string" and debug.setmemorycategory("Spawning") == automatic)
+        assert(debug.getmemorycategory() == "Spawning")
+        task.spawn(function() assert(debug.getmemorycategory() == automatic) end)
+        debug.resetmemorycategory()
+        assert(debug.getmemorycategory() == automatic)
+        fails("dumpcodesize can only be called from CommandBar", debug.dumpcodesize)
+        -- coroutine.finally
+        local log = {}
+        local function observe(co, label)
+            coroutine.finally(co, function(status, ...)
+                table.insert(log, table.concat({ label, status, ... }, " "))
+            end)
+        end
+        local co = coroutine.create(function(x) return "result", x end)
+        observe(co, "a") observe(co, "b")
+        assert(select(3, coroutine.resume(co, 5)) == 5 and log[1] == "b finished result 5" and log[2] == "a finished result 5")
+        fails("dead coroutine", coroutine.finally, co, print)
+        co = coroutine.create(function() error("boom", 0) end)
+        observe(co, "c")
+        local ok, err = coroutine.resume(co)
+        assert(not ok and err == "boom" and log[3] == "c error boom")
+        co = coroutine.create(function() coroutine.yield(1) end)
+        coroutine.resume(co)
+        observe(co, "d")
+        assert(coroutine.close(co) and log[4] == "d cancelled")
+        co = coroutine.create(function() end)
+        coroutine.finally(co, function() error("late", 0) end)
+        ok, err = coroutine.resume(co)
+        assert(not ok and err == "late")
+        -- Threads the task library runs, and wrapped ones, end the same way.
+        co = task.delay(1, function() return 9 end)
+        observe(co, "e")
+        task.wait(2)
+        assert(log[5] == "e finished 9")
+        co = task.delay(1, print)
+        observe(co, "f")
+        task.cancel(co)
+        assert(log[6] == "f cancelled")
+        local step = coroutine.wrap(function()
+            observe(coroutine.running(), "g")
+            coroutine.yield(1)
+            return 2
+        end)
+        assert(step() == 1 and #log == 6 and step() == 2 and log[7] == "g finished 2")
+    "#,
+        ],
+        0,
+    );
+}

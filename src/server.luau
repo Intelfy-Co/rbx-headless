@@ -561,6 +561,7 @@ host.ik(host, shared, heartbeat)
 logPrint, logWarn = host.printers(game, writePrint, writeWarn)
 host.handles(host, shared)
 host.engineErrors(host, shared, phases)
+host.libraries(host, shared, phases)
 phases.translate = host.translate
 function phases.logError(text, owner)
 	host.logError(if owner and owner.game then owner.game else game, text)

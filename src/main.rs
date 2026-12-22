@@ -12,6 +12,7 @@ mod runtime;
 mod smoothgrid;
 mod solid;
 mod supervisor;
+mod text;
 
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
