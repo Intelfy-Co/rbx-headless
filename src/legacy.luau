@@ -126,11 +126,18 @@ return function(host, env, heartbeat)
 
 	---- Old names of methods and events that work the same
 	for class, names in {
+		AssetService = { GetAssetIdsForPackage = "GetAssetIdsForPackageAsync", SearchAudio = "SearchAudioAsync" },
+		BadgeService = { AwardBadge = "AwardBadgeAsync", UserHasBadge = "UserHasBadgeAsync" },
+		ContextActionService = { BindActionToInputTypes = "BindAction" },
 		Humanoid = {
 			ApplyDescription = "ApplyDescriptionAsync",
 			ApplyDescriptionReset = "ApplyDescriptionResetAsync",
 			PlayEmote = "PlayEmoteAsync",
 		},
+		InsertService = { GetFreeDecals = "GetFreeDecalsAsync", GetFreeModels = "GetFreeModelsAsync" },
+		LocalizationService = { GetTranslatorForPlayer = "GetTranslatorForPlayerAsync" },
+		MarketplaceService = { PlayerOwnsAsset = "PlayerOwnsAssetAsync", PlayerOwnsBundle = "PlayerOwnsBundleAsync" },
+		Model = { GetModelSize = "GetExtentsSize" },
 		Players = {
 			CreateHumanoidModelFromUserId = "CreateHumanoidModelFromUserIdAsync",
 			GetHumanoidDescriptionFromOutfitId = "GetHumanoidDescriptionFromOutfitIdAsync",
@@ -153,6 +160,55 @@ return function(host, env, heartbeat)
 			end)
 		end
 	end
+	-- The IDs, of those given, of the badges a user has.
+	method("BadgeService", "CheckUserBadgesAsync", function(service, userId, ids)
+		local list = {}
+		for i, badge in service:GetUserBadgesAsync(userId, ids) do
+			list[i] = badge.BadgeId
+		end
+		return list
+	end)
+	-- Preload queues the asset and returns.
+	method("ContentProvider", "Preload", function(provider, id)
+		env.task.spawn(provider.PreloadAsync, provider, { id })
+	end)
+	method("Chat", "FilterStringForPlayerAsync", function(chat, text, player)
+		return chat:FilterStringAsync(text, player, player)
+	end)
+	-- GetCollection and its events only ever covered these two classes.
+	do
+		local COLLECTED = { Configuration = true, CustomEventReceiver = true }
+		method("CollectionService", "GetCollection", function(service, class)
+			return if COLLECTED[class] and service.Parent then service.Parent:QueryDescendants(class) else {}
+		end)
+		local watched = {}
+		for name, source in { ItemAdded = "DescendantAdded", ItemRemoved = "DescendantRemoving" } do
+			property("CollectionService", name, function(service)
+				local signal = event(service, name)
+				watched[service] = watched[service] or {}
+				if not watched[service][name] and service.Parent then
+					watched[service][name] = true
+					service.Parent[source]:Connect(function(o)
+						if COLLECTED[o.ClassName] then
+							signal:fire(o)
+						end
+					end)
+				end
+				return signal
+			end)
+		end
+	end
+
+	-- Both find the path FindPathAsync does, up to 512 studs.
+	for _, name in { "ComputeRawPathAsync", "ComputeSmoothPathAsync" } do
+		method("PathfindingService", name, function(service, start, finish, distance)
+			if distance > 512 then
+				error("MaxDistance is too large", 0)
+			end
+			return service:FindPathAsync(start, finish)
+		end)
+	end
+
 	---- Models and attachments
 	method("Model", "move", function(model, position)
 		model:MoveTo(position)
@@ -170,6 +226,84 @@ return function(host, env, heartbeat)
 		end)
 		method("Attachment", "Set" .. axis, function(o, value)
 			o[axis] = value
+		end)
+	end
+
+	---- Localization tables, by key alone
+	do
+		local function entry(list, key)
+			for i, e in list do
+				if e.Key == key then
+					return e, i
+				end
+			end
+			return nil
+		end
+		-- An entry's source is its text in the table's own language.
+		method("LocalizationTable", "SetEntry", function(t, key, locale, text)
+			local list = t:GetEntries()
+			local e = entry(list, key)
+			if not e then
+				e = { Key = key, Source = "", Context = "", Example = "", Values = {} }
+				table.insert(list, e)
+			end
+			locale = string.lower(locale)
+			e.Values[locale] = text
+			if locale == string.lower(t.SourceLocaleId) then
+				e.Source = text
+			end
+			t:SetEntries(list)
+		end)
+		method("LocalizationTable", "GetString", function(t, locale, key)
+			local e = entry(t:GetEntries(), key)
+			if not e then
+				error(`LocalizationTable does not contain key "{key}"`, 0)
+			end
+			local text = e.Values[string.lower(locale)]
+			if not text then
+				error(`LocalizationTable or parent tables do not contain a translation for key "{key}" and locale "{locale}"`, 0)
+			end
+			return text
+		end)
+		method("LocalizationTable", "RemoveKey", function(t, key)
+			local list = t:GetEntries()
+			local _, i = entry(list, key)
+			if i then
+				table.remove(list, i)
+				t:SetEntries(list)
+			end
+		end)
+		-- Contents are a JSON array with a key and values for each entry, and its
+		-- source, context and example when it has them.
+		method("LocalizationTable", "GetContents", function(t)
+			local out = {}
+			for i, e in t:GetEntries() do
+				local saved = { key = e.Key, values = e.Values }
+				for name, value in { source = e.Source, context = e.Context, example = e.Example } do
+					if value ~= "" then
+						saved[name] = value
+					end
+				end
+				out[i] = host.toJSON(saved)
+			end
+			return `[{table.concat(out, ",")}]`
+		end)
+		method("LocalizationTable", "SetContents", function(t, contents)
+			local ok, list = pcall(host.fromJSON, contents)
+			if not ok or type(list) ~= "table" then
+				error("JSON parse error: Invalid value.", 0)
+			end
+			local entries = {}
+			for i, e in list do
+				entries[i] = {
+					Key = e.key or "",
+					Source = e.source or "",
+					Context = e.context or "",
+					Example = e.example or "",
+					Values = e.values or {},
+				}
+			end
+			t:SetEntries(entries)
 		end)
 	end
 
