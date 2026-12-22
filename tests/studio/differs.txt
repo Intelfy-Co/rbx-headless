@@ -59,3 +59,154 @@ writes: LinearVelocity.LineVelocity: Studio reads a speed of 0 as -0
 reports: Camera: VRTiltAndRollEnabled, below
 reports: Camera.VRTiltAndRollEnabled: the first write also re-reports an unset CFrame in Studio
 reports: tangents 2 SecondaryTangentAxis: Studio reports an axis it refused
+layouts: auto 10: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 17: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 18: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 23: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 24: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 25: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 29: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 31: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 40: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 43: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 52: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 54: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 59: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 7: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 71: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 73: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 79: an automatic size in a nested layout settles at another value in Studio
+layouts: auto 9: an automatic size in a nested layout settles at another value in Studio
+layouts: flex 34: a member that both flexes and is constrained gets another size in Studio
+layouts: flex 41: a member that both flexes and is constrained gets another size in Studio
+layouts: flex 72: a member that both flexes and is constrained gets another size in Studio
+layouts: scroll 13: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 14: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 17: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 19: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 3: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 31: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 35: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 38: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 39: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 40: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 44: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 48: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 49: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 54: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: scroll 57: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+layouts: table 2: a table with more or odd rows sizes them another way in Studio
+layouts: table 28: a table with more or odd rows sizes them another way in Studio
+layouts: table 30: a table with more or odd rows sizes them another way in Studio
+layouts: table 41: a table with more or odd rows sizes them another way in Studio
+layouts: table 42: a table with more or odd rows sizes them another way in Studio
+interfaces: auto 1: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 11: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 12: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 13: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 14: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 16: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 39: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 40: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 43: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 44: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 45: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 47: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 59: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 7: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 73: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 78: an automatic size in a nested layout settles at another value in Studio
+interfaces: auto 80: an automatic size in a nested layout settles at another value in Studio
+interfaces: flex 32: a member that both flexes and is constrained gets another size in Studio
+interfaces: flex 54: a member that both flexes and is constrained gets another size in Studio
+interfaces: scroll 1: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 10: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 15: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 21: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 28: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 30: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 34: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 4: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 49: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 51: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 54: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 55: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 58: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: scroll 9: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
+interfaces: table 16: a table with more or odd rows sizes them another way in Studio
+interfaces: table 2: a table with more or odd rows sizes them another way in Studio
+interfaces: table 26: a table with more or odd rows sizes them another way in Studio
+interfaces: table 27: a table with more or odd rows sizes them another way in Studio
+interfaces: table 33: a table with more or odd rows sizes them another way in Studio
+interfaces: table 56: a table with more or odd rows sizes them another way in Studio
+interfaces: table 60: a table with more or odd rows sizes them another way in Studio
+interfaces: text 1: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 11: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 13: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 14: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 17: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 19: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 22: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 24: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 25: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 33: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 38: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 39: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 40: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 42: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 44: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 45: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 47: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 5: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 50: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 54: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 58: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 59: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 62: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 63: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 64: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 65: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 66: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 7: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 71: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 73: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 76: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 77: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 78: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 79: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 8: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 80: a nested text object or the layout around it settles at another size in Studio
+texts: 164 TextBox Text:~Tab~bed Font:Kalam TextSize:14 Size:{0, 50}, {0, 20} Scale:2: measured a pixel or a step in size apart
+texts: 174 TextLabel Text:The quick brown fox jumps over the lazy dog, then naps. Font:Legacy TextSize:24 Size:{0, 150}, {0, 80} TextScaled:true Range:20-100: measured a pixel or a step in size apart
+texts: 23 TextLabel Text:The quick brown fox jumps over the lazy dog, then naps. Font:GothamBold TextSize:36 Size:{0, 20}, {0, 20} TextWrapped:true TextTruncate:AtEnd AutomaticSize:None Range:1-20: cut short at another character in Studio
+texts: 26 TextBox Text:Hello World again and again Font:LuckiestGuy TextSize:8 Size:{0, 20}, {0, 10} TextWrapped:true TextTruncate:AtEnd: cut short at another character in Studio
+texts: 281 TextButton Text:The quick brown fox jumps over the lazy dog, then naps. Font:LuckiestGuy TextSize:8 Size:{0, 50}, {0, 30} TextWrapped:true LineHeight:1.1 AutomaticSize:XY: measured a pixel or a step in size apart
+texts: 287 TextButton Text:~Tab~bed Font:LuckiestGuy TextSize:36 Size:{0, 20}, {0, 20} TextTruncate:SplitWord: cut short at another character in Studio
+texts: 288 TextButton Text:Hello World again and again Font:LuckiestGuy TextSize:8 Size:{0, 75}, {0, 30} TextWrapped:true Range:20-30: measured a pixel or a step in size apart
+texts: 310 TextButton Text:~ Font:Code TextSize:60 Size:{0, 20}, {0, 120} TextScaled:true TextTruncate:SplitWord AutomaticSize:None: cut short at another character in Studio
+texts: 321 TextButton Text:AVATAR To. We're 100% OK! Font:Arial TextSize:18 Size:{0, 150}, {0, 80} TextScaled:true AutomaticSize:X: measured a pixel or a step in size apart
+texts: 328 TextButton Text:~lead and trail  Font:Kalam TextSize:24 Size:{0, 20}, {0, 20} TextWrapped:true LineHeight:1.25 TextTruncate:SplitWord: cut short at another character in Studio
+texts: 421 TextLabel Text:Hello World again and again Font:BuilderSans TextSize:36 Size:{0, 50}, {0, 20} AutomaticSize:XY Pad: measured a pixel or a step in size apart
+texts: 427 TextButton Text:x~y z~~long last line here Font:Code TextSize:24 Size:{0, 150}, {0, 30} TextWrapped:true TextTruncate:AtEnd: cut short at another character in Studio
+texts: 443 TextButton Text:x~y z~~long last line here Font:BuilderSans TextSize:36 Size:{0, 100}, {0, 20} TextTruncate:SplitWord Pad: cut short at another character in Studio
+texts: 444 TextBox Text:one  two   three Font:Code TextSize:36 Size:{0, 150}, {0, 10} TextTruncate:SplitWord: cut short at another character in Studio
+texts: 486 TextBox Text:~lead and trail  Font:Legacy TextSize:24 Size:{0, 50}, {0, 20} TextScaled:true LineHeight:1.5 TextTruncate:SplitWord: cut short at another character in Studio
+texts: 514 TextButton Text:Café naïve – “quoted”… Font:BuilderSans TextSize:24 Size:{0, 300}, {0, 50} TextWrapped:true TextScaled:true TextTruncate:SplitWord Range:20-30: cut short at another character in Studio
+texts: <B>cap</B>: a pixel narrower in Studio
+texts: <font size:"0">zero</font>: text of size 0 is a pixel wider here
+texts: <uc>upper</uc> <sc>Small</sc>: small capitals are drawn larger in Studio
+texts: <uppercase>u</uppercase><smallcaps>Sm all</smallcaps>: small capitals are drawn larger in Studio
+texts: size BuilderSans 11 14: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size BuilderSans 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size BuilderSans 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size BuilderSans 3 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size FredokaOne 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size FredokaOne 3 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size Legacy 1 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size Legacy 11 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size Legacy 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size Legacy 2 7: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size Legacy 5 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size LuckiestGuy 3 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size SourceSans 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: size SourceSans 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place

@@ -1,9 +1,10 @@
 # Answers recorded in Roblox Studio
 
-`tests/studio.rs` runs each script here as the only server script of a place and compares what every case answers with what the same script answered in Roblox Studio. Numbers may differ in their last digits, and addresses always do. `operators` leaves out Random and signals, which are tables here, so that comparing one names it a table, and the methods whose errors read differently when called as `x.Dot(x, v)`; `arguments` has those as `x:Dot(v)`.
+`tests/studio.rs` runs each script here as the only script of a place and compares what every case answers with what the same script answered in Roblox Studio. Numbers may differ in their last digits, and addresses always do. `operators` leaves out Random and signals, which are tables here, so that comparing one names it a table, and the methods whose errors read differently when called as `x.Dot(x, v)`; `arguments` has those as `x:Dot(v)`.
 
 - `head.luau` starts every script: `T(name, fn)` runs a case and records what it returns or raises, `V` is `Vector3.new` and `part` makes a part.
 - `<name>.luau` holds cases, `<name>.txt` Studio's answers and `<name>-deferred.txt` its answers with `Workspace.SignalBehavior` set to Deferred.
+- `layouts`, `interfaces` and `texts` run as the only LocalScript of a place, in a window of 1529 × 814. Their positions and sizes are recorded to five digits. `layouts` and `interfaces` make random trees of GUI objects, so a case is named by its kind and seed; `texts` leaves out wrapping to less than the width of a character or two.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.

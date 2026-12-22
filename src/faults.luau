@@ -745,7 +745,7 @@ return function(host, env, phases)
 			},
 			CanvasPosition = {
 				ScrollingFrame = function(o, v)
-					local most = (o.AbsoluteCanvasSize - o.AbsoluteWindowSize):Max(Vector2.zero)
+					local most = host.canvasLimit(o)
 					local function hold(x, hi)
 						return if x == x then math.clamp(x, 0, hi) else 0
 					end

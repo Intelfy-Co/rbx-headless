@@ -11309,9 +11309,13 @@ fn text_bounds_size_offsets_and_font_families() {
         assert(b == TS:GetTextSize("Hello world!", 20, Enum.Font.SourceSans, Vector2.new(1e6, 1e6)), tostring(b))
         p.Width = 50
         local wrapped = TS:GetTextBoundsAsync(p)
-        assert(wrapped.X == 50 and wrapped.Y > 20, tostring(wrapped))
+        assert(wrapped == Vector2.new(44, 40), tostring(wrapped))
         p.Width, p.RichText, p.Text = 0, true, "<b>Hi</b> &amp;"
+        assert(TS:GetTextBoundsAsync(p) == Vector2.new(29, 20), "bold text is wider")
+        p.Text = "Hi &amp;"
         assert(TS:GetTextBoundsAsync(p) == TS:GetTextSize("Hi &", 20, Enum.Font.SourceSans, Vector2.new(1e6, 1e6)))
+        p.Text = 'Hello <i>wide</i> <font size="30">world</font>'
+        assert(TS:GetTextBoundsAsync(p) == Vector2.new(133, 30))
         assert(select(2, pcall(TS.GetTextBoundsAsync, TS)) == "Argument 1 missing or nil")
         assert(TS:GetTextSizeOffsetAsync(20, p.Font) == 0)
         headless.textSizeOffset = 4
@@ -13274,7 +13278,7 @@ fn ui_sizing_rules_shape_the_estimated_layout() {
         frame(loose, UDim2.fromOffset(30, 40), UDim2.fromOffset(10, 20))
         assert(loose.AbsoluteSize == V(40, 60))
         add("UISizeConstraint", loose, { MaxSize = V(35, 1000) })
-        assert(loose.AbsoluteSize == V(35, 60))
+        assert(loose.AbsoluteSize == V(40, 60), "what it holds counts for more than MaxSize")
         -- Text: AutomaticSize fits the text, and UITextSizeConstraint limits its size.
         headless.create("PlayerGui").Parent = p
         task.wait()
@@ -13401,17 +13405,19 @@ fn table_layouts_place_rows_and_cells() {
                 end
             end
         end
-        -- Cells start at the parent's size; header MinSizes set the column widths.
-        assert(rows[1].AbsolutePosition == V(100, 100) and rows[1].AbsoluteSize == V(190, 40))
-        assert(rows[2].AbsolutePosition == V(100, 145))
-        assert(rows[2].C2.AbsolutePosition == V(155, 145) and rows[2].C2.AbsoluteSize == V(100, 40))
-        assert(rows[3].C3.AbsolutePosition == V(260, 190) and rows[3].C3.AbsoluteSize == V(30, 40))
-        assert(t.AbsoluteContentSize == V(190, 130))
-        -- A MaxSize that keeps a cell smaller leaves it at the top left of its place.
+        -- Values from Roblox Studio. Cells have their own size, whatever the parent's.
+        assert(rows[1].AbsolutePosition == V(100, 100) and rows[1].AbsoluteSize == V(3007, 999))
+        assert(rows[2].AbsolutePosition == V(100, 1104))
+        assert(rows[2].C2.AbsolutePosition == V(1104, 1104) and rows[2].C2.AbsoluteSize == V(999, 999))
+        assert(rows[3].C3.AbsolutePosition == V(2108, 2108) and rows[3].C3.AbsoluteSize == V(999, 999))
+        assert(t.AbsoluteContentSize == V(3007, 3007))
+        -- A MaxSize on one cell limits its row and column.
         local small = Instance.new("UISizeConstraint")
         small.MaxSize = V(20, 10)
         small.Parent = rows[2].C2
-        assert(rows[2].C2.AbsoluteSize == V(20, 10) and rows[2].C2.AbsolutePosition == V(155, 145))
+        assert(rows[2].C2.AbsoluteSize == V(20, 10) and rows[2].C2.AbsolutePosition == V(1104, 1104))
+        assert(rows[2].C3.AbsolutePosition == V(1209, 1104) and rows[2].C3.AbsoluteSize == V(999, 10))
+        assert(rows[3].C3.AbsolutePosition == V(1209, 1119) and t.AbsoluteContentSize == V(2108, 2018))
         small:Destroy()
         -- FillEmptySpaceColumns and FillEmptySpaceRows share the parent's size.
         frame.Size = UDim2.fromOffset(300, 120)
@@ -13420,7 +13426,7 @@ fn table_layouts_place_rows_and_cells() {
         t.FillEmptySpaceColumns, t.FillEmptySpaceRows = true, true
         assert(rows[2].C3.AbsoluteSize == V(100, 40) and rows[2].C3.AbsolutePosition == V(300, 140))
         t.FillEmptySpaceColumns = false
-        assert(rows[1].AbsoluteSize == V(900, 40), "each column as wide as the parent")
+        assert(rows[1].AbsoluteSize == V(2997, 40), "each column as wide as its cells")
         -- ColumnMajor makes the siblings columns.
         t.MajorAxis, t.FillEmptySpaceColumns = Enum.TableMajorAxis.ColumnMajor, true
         t.FillEmptySpaceRows = true
@@ -13433,7 +13439,7 @@ fn table_layouts_place_rows_and_cells() {
         frame.Size = UDim2.fromOffset(300, 60)
         t.FillEmptySpaceColumns = true
         t.VerticalAlignment = Enum.VerticalAlignment.Bottom
-        assert(t.AbsoluteContentSize == V(300, 120) and rows[1].AbsolutePosition == V(100, 40))
+        assert(t.AbsoluteContentSize == V(300, 1998) and rows[1].AbsolutePosition == V(100, -1838))
     "#,
         ],
         0,
@@ -13573,9 +13579,10 @@ fn ui_layouts_place_siblings_and_report_content_sizes() {
         -- A ScrollingFrame's canvas follows CanvasSize, AutomaticCanvasSize and its insets.
         local scroll = Instance.new("ScrollingFrame")
         scroll.Size, scroll.CanvasSize, scroll.Parent = UDim2.fromOffset(200, 100), UDim2.fromScale(0, 2), gui
-        assert(scroll.AbsoluteCanvasSize == Vector2.new(0, 200) and scroll.AbsoluteWindowSize == Vector2.new(200, 100))
+        local tall = 2 * gui.AbsoluteSize.Y
+        assert(scroll.AbsoluteCanvasSize == Vector2.new(200, tall) and scroll.AbsoluteWindowSize == Vector2.new(187, 100))
         scroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
-        assert(scroll.AbsoluteWindowSize == Vector2.new(188, 100) and scroll.AbsoluteCanvasSize == Vector2.new(0, 200))
+        assert(scroll.AbsoluteWindowSize == Vector2.new(187, 100) and scroll.AbsoluteCanvasSize == Vector2.new(187, tall))
         scroll.CanvasSize, scroll.AutomaticCanvasSize = UDim2.new(), Enum.AutomaticSize.Y
         local rows = Instance.new("UIListLayout")
         rows.SortOrder, rows.Parent = Enum.SortOrder.LayoutOrder, scroll
@@ -13583,9 +13590,9 @@ fn ui_layouts_place_siblings_and_report_content_sizes() {
         	local row = Instance.new("Frame")
         	row.Name, row.LayoutOrder, row.Size, row.Parent = "R" .. i, i, UDim2.new(1, 0, 0, 50), scroll
         end
-        assert(scroll.AbsoluteCanvasSize == Vector2.new(0, 250) and rows.AbsoluteContentSize == Vector2.new(188, 250))
+        assert(scroll.AbsoluteCanvasSize == Vector2.new(187, 250) and rows.AbsoluteContentSize == Vector2.new(187, 250))
         scroll.CanvasPosition = Vector2.new(0, 60)
-        assert(scroll.R2.AbsolutePosition == Vector2.new(0, -10) and scroll.R2.AbsoluteSize == Vector2.new(188, 50))
+        assert(scroll.R2.AbsolutePosition == Vector2.new(0, -10) and scroll.R2.AbsoluteSize == Vector2.new(187, 50))
         assert(not pcall(function() list.AbsoluteContentSize = Vector2.zero end))
         -- On a client, the content size fires its changed signal on the next frame.
         local p = game.Players.Player1
@@ -15222,7 +15229,7 @@ fn text_objects_report_rendered_text_bounds_and_fonts() {
             assert(not ok and err:find(`Unable to assign property {key}. Property is read only`), err)
         end
 
-        -- Under a PlayerGui, bounds come from the text size estimate.
+        -- Under a PlayerGui, bounds are the text's size as drawn (values from Studio).
         local p = game.Players:GetPlayers()[1]
         local gui = Instance.new("ScreenGui")
         gui.Parent = headless.create("PlayerGui", p)
@@ -15231,17 +15238,19 @@ fn text_objects_report_rendered_text_bounds_and_fonts() {
         shown.TextSize = 20
         shown.Text = "Hello"
         shown.Parent = gui
-        local small = shown.TextBounds
-        assert(small.Y == 20 and small.X > 0 and small.X < 200 and shown.TextFits)
+        local function is(x, y, fits)
+            assert(shown.TextBounds == V2(x, y) and shown.TextFits == fits, tostring(shown.TextBounds))
+        end
+        is(61, 30, true)
         shown.Text = string.rep("x", 40)
-        assert(shown.TextBounds.X > 200 and not shown.TextFits)
+        is(531, 30, false)
         shown.TextWrapped = true
-        assert(shown.TextBounds.X <= 200 and shown.TextBounds.Y > 20)
+        is(199, 30, false)
         shown.TextScaled = true
-        assert(shown.TextFits and shown.TextBounds.X <= 200 and shown.TextBounds.Y <= 50)
+        is(200, 11, true)
         shown.TextScaled, shown.TextWrapped = false, false
         shown.Text = "a\nbb"
-        assert(shown.TextBounds.Y == 40)
+        is(30, 60, true)
 
         -- On a client, AutoLocalize translates the text for the player's locale.
         local t = Instance.new("LocalizationTable")

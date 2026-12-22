@@ -2,34 +2,52 @@
 //! the one Studio gave. See tests/studio/README.md.
 use std::{collections::BTreeMap, fs, process::Command};
 
-const FILES: [(&str, &str, bool); 18] = [
-    ("trees", "trees", false),
-    ("trees", "trees-deferred", true),
-    ("signals", "signals", false),
-    ("signals", "signals-deferred", true),
-    ("values", "values", false),
-    ("joints", "joints", false),
-    ("welds", "welds", false),
-    ("paths", "paths", false),
-    ("operators", "operators", false),
-    ("arguments", "arguments", false),
-    ("rotations", "rotations", false),
-    ("oddframes", "oddframes", false),
-    ("tolerances", "tolerances", false),
-    ("defaults", "defaults", false),
-    ("methods", "methods", false),
-    ("states", "states", false),
-    ("writes", "writes", false),
-    ("reports", "reports", false),
+// How a recording ran: as a server script, one with deferred signals, or a LocalScript.
+#[derive(Clone, Copy, PartialEq)]
+enum Ran {
+    Server,
+    Deferred,
+    Client,
+}
+use Ran::{Client, Deferred, Server};
+
+const FILES: [(&str, &str, Ran); 21] = [
+    ("trees", "trees", Server),
+    ("trees", "trees-deferred", Deferred),
+    ("signals", "signals", Server),
+    ("signals", "signals-deferred", Deferred),
+    ("values", "values", Server),
+    ("joints", "joints", Server),
+    ("welds", "welds", Server),
+    ("paths", "paths", Server),
+    ("operators", "operators", Server),
+    ("arguments", "arguments", Server),
+    ("rotations", "rotations", Server),
+    ("oddframes", "oddframes", Server),
+    ("tolerances", "tolerances", Server),
+    ("defaults", "defaults", Server),
+    ("methods", "methods", Server),
+    ("states", "states", Server),
+    ("writes", "writes", Server),
+    ("reports", "reports", Server),
+    ("layouts", "layouts", Client),
+    ("interfaces", "interfaces", Client),
+    ("texts", "texts", Client),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds
 // Studio's answers, so it can print the cases that are not the same to the letter.
-fn place(source: &str, answers: &str, deferred: bool) -> String {
-    let behavior = if deferred {
+fn place(source: &str, answers: &str, ran: Ran) -> String {
+    let behavior = if ran == Deferred {
         "<token name=\"SignalBehavior\">2</token>"
     } else {
         ""
+    };
+    let (service, class, open, close) = if ran == Client {
+        let open = r#"<Item class="StarterPlayerScripts" referent="6"><Properties><string name="Name">StarterPlayerScripts</string></Properties>"#;
+        ("StarterPlayer", "LocalScript", open, "</Item>")
+    } else {
+        ("ServerScriptService", "Script", "", "")
     };
     format!(
         r#"<roblox version="4">
@@ -37,8 +55,8 @@ fn place(source: &str, answers: &str, deferred: bool) -> String {
 <Item class="SpawnLocation" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>60</X><Y>4</Y><Z>60</Z></Vector3><CoordinateFrame name="CFrame"><X>-600</X><Y>20</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item></Item>
 <Item class="ServerStorage" referent="4"><Properties><string name="Name">ServerStorage</string></Properties>
 <Item class="StringValue" referent="5"><Properties><string name="Name">Studio</string><string name="Value"><![CDATA[{answers}]]></string></Properties></Item></Item>
-<Item class="ServerScriptService" referent="2"><Properties><string name="Name">ServerScriptService</string></Properties>
-<Item class="Script" referent="3"><Properties><string name="Name">probe</string><ProtectedString name="Source"><![CDATA[{source}]]></ProtectedString></Properties></Item></Item>
+<Item class="{service}" referent="2"><Properties><string name="Name">{service}</string></Properties>
+{open}<Item class="{class}" referent="3"><Properties><string name="Name">probe</string><ProtectedString name="Source"><![CDATA[{source}]]></ProtectedString></Properties></Item>{close}</Item>
 </roblox>"#
     )
 }
@@ -105,16 +123,18 @@ fn plain(text: &str) -> String {
     text.replace("-nan(ind)", "nan").replace("-nan", "nan")
 }
 
-// Studio computes in 32 bits, so the last digits of a number may differ.
-fn near(x: f64, y: f64) -> bool {
-    let close = |x: f64, y: f64| (x - y).abs() <= 1e-6 * x.abs().max(1.0);
+// Studio computes in 32 bits, so the last digits of a number may differ. Places on the
+// screen are recorded to five digits.
+fn near(x: f64, y: f64, ran: Ran) -> bool {
+    let slack = if ran == Client { 1e-4 } else { 1e-6 };
+    let close = |x: f64, y: f64| (x - y).abs() <= slack * x.abs().max(1.0);
     let half_turn = |x: f64| close(x.abs(), std::f64::consts::PI);
     x == y || close(x, y) || (!RECORDED_HERE && half_turn(x) && half_turn(y))
 }
 
-fn same(a: &str, b: &str) -> bool {
+fn same(a: &str, b: &str, ran: Ran) -> bool {
     let ((a, x), (b, y)) = (numbers(&plain(a)), numbers(&plain(b)));
-    a == b && x.len() == y.len() && x.iter().zip(&y).all(|(&x, &y)| near(x, y))
+    a == b && x.len() == y.len() && x.iter().zip(&y).all(|(&x, &y)| near(x, y, ran))
 }
 
 // Two answers from shortly before they part, since some are long lists.
@@ -147,9 +167,16 @@ fn scripts_answer_as_they_did_in_studio() {
         .collect();
     let dir = std::env::temp_dir().join(format!("rbx-headless-studio-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
-    let report = r"headless.allowScriptErrors = true headless.boot()
-                    local probe = game.ReplicatedStorage:WaitForChild('Probe')
-                    while not probe:GetAttribute('Answers') do task.wait() end
+    let report = r"VIEWPORT headless.allowScriptErrors = true headless.boot()
+                    local read = [[
+                        local probe = game.ReplicatedStorage:FindFirstChild('Probe')
+                        return probe and probe:GetAttribute('Answers')
+                    ]]
+                    local answers
+                    repeat
+                        task.wait()
+                        answers = ANSWERS
+                    until answers
                     local function cases(text)
                         local out = {}
                         for _, line in text:split('\n') do
@@ -160,7 +187,7 @@ fn scripts_answer_as_they_did_in_studio() {
                         end
                         return out
                     end
-                    local ours = cases(probe:GetAttribute('Answers'))
+                    local ours = cases(answers)
                     -- On other processors many last digits differ, and one run prints at
                     -- most 64 KB, so only numbers further apart are compared below.
                     local function rough(lines)
@@ -185,7 +212,7 @@ fn scripts_answer_as_they_did_in_studio() {
     .replace("EXACT", if RECORDED_HERE { "true" } else { "false" });
     let runs: Vec<_> = FILES
         .iter()
-        .map(|(script, recording, deferred)| {
+        .map(|(script, recording, ran)| {
             let source = format!(
                 "{head}{}\nprobeValue:SetAttribute(\"Answers\", table.concat(out, \"\\n\"))\n",
                 read(&format!("{script}.luau"))
@@ -193,21 +220,41 @@ fn scripts_answer_as_they_did_in_studio() {
             let file = dir.join(format!("{recording}.rbxlx"));
             fs::write(
                 &file,
-                place(&source, &read(&format!("{recording}.txt")), *deferred),
+                place(&source, &read(&format!("{recording}.txt")), *ran),
             )
             .unwrap();
             let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
-                .args(["--timeout", "300", "--players", "0", "-p"])
+                .args(["--timeout", "300"])
+                .args(if *ran == Client {
+                    ["--play", "--players", "1"].as_slice()
+                } else {
+                    ["--players", "0"].as_slice()
+                })
+                .arg("-p")
                 .arg(&file)
-                .args(["-e", &report])
+                .args([
+                    "-e",
+                    &(if *ran == Client {
+                        report
+                            .replace("VIEWPORT", "headless.viewport = Vector2.new(1529, 814)")
+                            .replace(
+                                "ANSWERS",
+                                "headless.client(game.Players:GetPlayers()[1], read)",
+                            )
+                    } else {
+                        report
+                            .replace("VIEWPORT", "")
+                            .replace("ANSWERS", "loadstring(read)()")
+                    }),
+                ])
                 .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
-            (*recording, child)
+            (*recording, *ran, child)
         })
         .collect();
     let mut wrong = String::new();
-    for (recording, child) in runs {
+    for (recording, ran, child) in runs {
         let out = child.wait_with_output().unwrap();
         let ours = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(out.status.success(), "{recording}: {ours}");
@@ -225,15 +272,15 @@ fn scripts_answer_as_they_did_in_studio() {
         for (name, theirs) in recorded {
             let mine = ours.get(&name).cloned().unwrap_or_else(|| theirs.clone());
             let known = differs.get_mut(&(recording.into(), name.clone()));
-            let agree =
-                theirs.len() == mine.len() && theirs.iter().zip(&mine).all(|(a, b)| same(a, b));
+            let agree = theirs.len() == mine.len()
+                && theirs.iter().zip(&mine).all(|(a, b)| same(a, b, ran));
             match (agree, known) {
                 (false, None) => {
                     let all = |t: &[String]| numbers(&plain(&t.join("\n"))).1;
                     let apart = all(&theirs)
                         .into_iter()
                         .zip(all(&mine))
-                        .find(|&(x, y)| !near(x, y));
+                        .find(|&(x, y)| !near(x, y, ran));
                     let (theirs, mine) = parting(&theirs.join("\n"), &mine.join("\n"));
                     wrong +=
                         &format!("{recording}: {name}\n  Studio {theirs:?}\n  here   {mine:?}\n");
