@@ -439,16 +439,8 @@ return function(host, env, world, heartbeat, signal)
 	do
 		-- The solid an operation left in a union, by its number in src/solid.rs.
 		local OPERATIONS = { UnionOperation = true, IntersectOperation = true, NegateOperation = true, PartOperation = true, MeshPart = true }
-		local function solidOf(p)
-			if not OPERATIONS[p.ClassName] then
-				return nil
-			end
-			local ok, data = pcall(get, p, "PhysicsData")
-			local id = ok and type(data) == "string" and string.match(data, "^solid:(%d+)$")
-			return if id then tonumber(id) else nil
-		end
-		host.solidOf = solidOf
-		-- Whether a union without one came with geometry, from the place file.
+		-- Whether a union or MeshPart came with geometry, from the place file. A new one
+		-- has the physics data of a box, as one saved with Box fidelity does.
 		function host.savedSolid(p)
 			for _, key in { "AssetId", "MeshData", "MeshData2", "ChildData", "ChildData2", "PhysicsData" } do
 				local ok, data = pcall(get, p, key)
@@ -456,8 +448,40 @@ return function(host, env, world, heartbeat, signal)
 					return true
 				end
 			end
-			return false
+			local ok, volume = pcall(get, p, "UnscaledVolume")
+			return p.ClassName == "MeshPart" and ok and volume > 1e-12
 		end
+		-- The solid of a part's saved physics data, read once for each part that has it.
+		-- Parts that share the data and size share the solid.
+		local read, solids = {}, {}
+		local function saved(p)
+			local id = read[p]
+			if id == nil then
+				id = false
+				local ok, data = pcall(get, p, "PhysicalConfigData")
+				if ok and type(data) == "string" and data ~= "" and host.savedSolid(p) then
+					local size = get(p, "InitialSize")
+					local key = `{size}:{data}`
+					if solids[key] == nil then
+						local had, volume = pcall(get, p, "UnscaledVolume")
+						solids[key] = host.solidSaved(data, size, if had then volume else 0, if had then get(p, "UnscaledCofm") else Vector3.zero)
+							or false
+					end
+					id = solids[key]
+				end
+				read[p] = id
+			end
+			return id or nil
+		end
+		local function solidOf(p)
+			if not OPERATIONS[p.ClassName] then
+				return nil
+			end
+			local ok, data = pcall(get, p, "PhysicsData")
+			local id = ok and type(data) == "string" and string.match(data, "^solid:(%d+)$")
+			return if id then tonumber(id) else saved(p)
+		end
+		host.solidOf = solidOf
 		-- A part's box, which a union can hold off its CFrame.
 		function host.boxOf(p)
 			local id = solidOf(p)
@@ -8263,8 +8287,8 @@ return function(host, env, world, heartbeat, signal)
 			return nil
 		end
 		-- A wedge is a triangular prism and a corner wedge a pyramid with its apex at the
-		-- top right back corner. Other shapes balance at their center; MeshParts and
-		-- unions saved in the place are treated as boxes.
+		-- top right back corner. Solids know their own center, and other shapes balance
+		-- at theirs.
 		local function centerOfMass(p)
 			local s, shapeType = p.Size, shapeOf(p)
 			local id = host.solidOf(p)

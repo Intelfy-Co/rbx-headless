@@ -109,6 +109,22 @@ return function(host)
 		LaunchData = text("LaunchData"),
 		PromptMessage = text("PromptMessage"),
 	})
+	-- A saved part's physics data names the fidelity it was made for.
+	local fidelity = enum("CollisionFidelity", Enum.CollisionFidelity, nil)
+	derive("TriangleMeshPart", {
+		CollisionFidelity = {
+			function(o)
+				local v = fidelity[1](o)
+				if v == nil then
+					local ok, data = pcall(raw, o, "PhysicalConfigData")
+					local name = if ok and type(data) == "string" and host.savedSolid(o) then host.savedFidelity(data) else nil
+					v = Enum.CollisionFidelity[name or "Default"]
+				end
+				return v
+			end,
+			fidelity[2],
+		},
+	})
 	derive("TrussPart", { Style = enum("Style", Enum.Style, Enum.Style.AlternatingSupports) })
 	-- Roblox calls Genre broken: it reads All unless a script sets it.
 	derive("DataModel", { Genre = enum("Genre", Enum.Genre, Enum.Genre.All) })
