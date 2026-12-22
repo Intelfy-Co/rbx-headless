@@ -871,11 +871,11 @@ return function(host, env, heartbeat)
 			return (seg[2] - seg[1]) * (3 * v * v) + (seg[3] - seg[2]) * (6 * v * u) + (seg[4] - seg[3]) * (3 * u * u)
 		end
 		local function query(name, path)
+			if #pointsOf(path) < 2 then
+				error(`Path2D:{name}() attempting to query with zero segments`, 0)
+			end
 			local size = sizeOf(path)
 			local segs = segments(path, size)
-			if #segs == 0 then
-				error(`Path2D:{name}() attempting to query with zero segments`, 3)
-			end
 			return segs, size
 		end
 		local function locate(segs, t)
@@ -945,6 +945,9 @@ return function(host, env, heartbeat)
 			return slope(byLength(segs, t))
 		end)
 		method("Path2D", "GetLength", function(path)
+			if #pointsOf(path) < 2 then
+				return 0
+			end
 			local segs = segments(path, sizeOf(path))
 			local _, total = table_(segs)
 			return total
@@ -952,12 +955,12 @@ return function(host, env, heartbeat)
 		-- The box around the curve, its extremes included, grown by half the Thickness
 		-- and half a pixel, as in Studio; with no points, the widest Rect.
 		method("Path2D", "GetBoundingRect", function(path)
-			local size = sizeOf(path)
 			local list = pointsOf(path)
 			if #list == 0 then
 				local big = 3.4028234663852886e38
 				return env.Rect.new(-big, -big, big, big)
 			end
+			local size = sizeOf(path)
 			local lo, hi = pixels(list[1].Position, size), pixels(list[1].Position, size)
 			local function add(p)
 				lo, hi = lo:Min(p), hi:Max(p)

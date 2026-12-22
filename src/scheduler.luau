@@ -410,10 +410,18 @@ return function()
 			end
 			return c
 		end
+		-- An event that a script cannot listen to refuses it, by what the script tried.
+		local function open(verb)
+			local shut = rawget(event, "shut")
+			if shut then
+				error(shut(verb), 0)
+			end
+		end
 		function event:Connect(fn)
 			if type(fn) ~= "function" then
 				return refused()
 			end
+			open("connect")
 			return connect(fn, false, isHost(2))
 		end
 		-- The callback runs desynchronized, as after task.desynchronize.
@@ -422,8 +430,9 @@ return function()
 				return refused()
 			end
 			if not phases.inActor(fn) then
-				error("Scripts that connect in parallel must be rooted under an Actor", 2)
+				error("Event.ConnectParallel: The calling script must be rooted under an Actor.", 2)
 			end
+			open("connect")
 			return connect(function(...)
 				switch(true)
 				fn(...)
@@ -433,9 +442,11 @@ return function()
 			if type(fn) ~= "function" then
 				return refused()
 			end
+			open("connect")
 			return connect(fn, true, isHost(2))
 		end
 		function event:Wait()
+			open("wait")
 			local co = coroutine.running()
 			if isHost(2) then
 				connect(function(...)
@@ -554,6 +565,7 @@ return function()
 	-- The simulator's own work for a frame, and RunService.Heartbeat, which fires
 	-- once the threads due in the frame have resumed. The other RunService events
 	-- register in phases.stages, by name.
+	phases.signal = signal
 	local heartbeat, beat = signal(), signal()
 	beat.name, beat.class = "Heartbeat", "RunService"
 	phases.beat, phases.stages = beat, {}
@@ -571,6 +583,9 @@ return function()
 				end
 			end
 			flush()
+			if names[1] == "PreAnimation" and phases.humanoids and phases.humanoids() then
+				flush()
+			end
 			if names[1] == "PreAnimation" and phases.animate then
 				phases.animate(frame)
 				flush()

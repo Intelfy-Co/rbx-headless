@@ -111,7 +111,7 @@ return function(host, env)
 		if context == nil then
 			return nil
 		elseif type(context) ~= "table" then
-			error(`invalid argument #{n} to '{name}' (table expected, got {typeof(context)})`, 4)
+			return nil
 		end
 		return stored(context, {})
 	end
@@ -243,10 +243,34 @@ return function(host, env)
 	local function loggerOf(o)
 		return loggers[o] or error("This Logger is no longer valid", 3)
 	end
-	method("LogService", "GetLogger", function(o, name)
+	-- The name of a Logger, with Studio's own refusals, which count the service first.
+	local function loggerName(...)
+		local name = ...
+		if select("#", ...) == 0 then
+			error("missing argument #2 to 'GetLogger' (string expected)", 0)
+		elseif type(name) == "number" then
+			return tostring(name)
+		elseif type(name) ~= "string" then
+			error(`invalid argument #2 to 'GetLogger' (string expected, got {env.typeof(name)})`, 0)
+		elseif string.find(name, ".", 1, true) then
+			error("Logger name cannot contain '.'", 0)
+		end
+		return name
+	end
+	host.ownArguments = host.ownArguments or {}
+	host.ownArguments["LogService.GetLogger"], host.ownArguments["Logger.GetLogger"] = true, true
+	-- A Logger is no Instance, and reads as its class whatever its name.
+	host.wrapIndex(game, function(old)
+		return function(o)
+			return if loggers[o] then "Logger" else old(o)
+		end
+	end, "__tostring")
+	method("LogService", "GetLogger", function(o, ...)
+		local name = loggerName(...)
 		return named(o, name)
 	end)
-	method("Logger", "GetLogger", function(o, name)
+	method("Logger", "GetLogger", function(o, ...)
+		local name = loggerName(...)
 		return named(o, name, loggerOf(o).path)
 	end)
 	host.derive("Logger", {

@@ -188,6 +188,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if child:IsA("Model") and persistsFor(c, child) then
 			return false
 		end
+		-- A character's parts come with the character, though its model is not atomic.
+		local model = child:IsA("BasePart") and child:FindFirstAncestorWhichIsA("Model")
+		if model and persistsFor(c, model) then
+			return false
+		end
 		return unitOf(child) == true
 	end
 	local function hidden(c, child)
@@ -529,7 +534,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local rng = shared.Random.new(host.seed + p.UserId)
 		local clientMath = table.clone(math)
 		function clientMath.randomseed(seed)
-			rng = shared.Random.new(seed)
+			rng = shared.Random.new(host.seedOf(seed) or seed)
 		end
 		function clientMath.random(a, b)
 			if a == nil then
@@ -2030,6 +2035,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local click = host.clickToMove(c)
 		local touch = host.touchControls(c)
+		local jumped = false
 		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, function(dt)
 			local player = c.forward[c.player]
 			local humanoid = player and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -2043,11 +2049,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				and (mode ~= Enum.DevComputerMovementMode.ClickToMove or clicking)
 				and not input:GetFocusedTextBox()
 			local dir = Vector3.zero
+			local jump = false
 			if gamepad and humanoid then
 				dir = pad.stick
-				if pad.jumping then
-					humanoid.Jump = true
-				end
+				jump = pad.jumping
 			elseif active then
 				local function axis(on)
 					return if on then 1 else 0
@@ -2059,18 +2064,23 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						axis(held(K.S, K.Down)) - axis(held(K.W, K.Up))
 					)
 				end
-				if held(K.Space) or input:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, K.ButtonA) then
-					humanoid.Jump = true
-				end
+				jump = held(K.Space) or input:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, K.ButtonA)
 			end
 			click.keyboard = dir.Magnitude
 			local stick, touchJump = touch.step(player, humanoid, c.controlState.enabled)
 			if stick and stick.Magnitude > 0 then
 				dir = stick
 			end
-			if touchJump and humanoid then
-				humanoid.Jump = true
+			-- Jump follows the control: letting go of it in the air asks for no other jump.
+			jump = jump or touchJump
+			if humanoid and (jump or jumped) then
+				humanoid.Jump = jump == true
+				local target = not jump and host.drives(humanoid)
+				if target then
+					target.Jump = false
+				end
 			end
+			jumped = jump
 			drive(humanoid, dir)
 			-- A click-to-move path walks the character in world space while no key does.
 			if click.step(player, humanoid, clicking and active, dt) and dir.Magnitude == 0 then

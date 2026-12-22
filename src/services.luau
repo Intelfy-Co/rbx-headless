@@ -181,13 +181,35 @@ return function(host, env, heartbeat, signal)
 	-- One set of collision groups, shared by PhysicsService and the workspace.
 	-- Roblox supports 32 groups, Default included.
 	local groups, blocked = { Default = 0 }, {}
+	do
+		-- A WorldModel has groups of its own.
+		local worlds = {}
+		function host.groupsOf(service)
+			if service.ClassName ~= "WorldModel" then
+				return groups, blocked
+			end
+			worlds[service] = worlds[service] or { { Default = 0 }, {} }
+			return worlds[service][1], worlds[service][2]
+		end
+	end
+	function host.checkGroup(name)
+		if name == "" then
+			error("Collision group requires a valid name.", 0)
+		elseif name == "Default" then
+			error("Can not use/change the Default collision group.", 0)
+		end
+	end
 	local function server(service, name)
-		if service.Parent ~= game then
+		if service.ClassName ~= "WorldModel" and service.Parent ~= game then
 			error(name .. " cannot be called from a client", 3)
 		end
 	end
-	local function register(_, name)
-		assert(type(name) == "string" and #name > 0 and not groups[name], "Invalid or duplicate collision group")
+	local function register(service, name)
+		host.checkGroup(name)
+		local groups = host.groupsOf(service)
+		if groups[name] then
+			return
+		end
 		local used = {}
 		for _, i in groups do
 			used[i] = true
@@ -199,10 +221,11 @@ return function(host, env, heartbeat, signal)
 		assert(free < 32, "Collision group limit reached")
 		groups[name] = free
 	end
-	local function registered(_, name)
-		return groups[name] ~= nil
+	local function registered(service, name)
+		return host.groupsOf(service)[name] ~= nil
 	end
-	local function list()
+	local function list(service)
+		local groups, blocked = host.groupsOf(service or game)
 		local rows = {}
 		for key, index in groups do
 			local mask = 0
@@ -222,19 +245,23 @@ return function(host, env, heartbeat, signal)
 		end
 		return rows
 	end
-	local function setCollidable(_, a, b, value)
-		assert(groups[a] and groups[b] and type(value) == "boolean", "Invalid collision groups or flag")
+	local function setCollidable(service, a, b, value)
+		local groups, blocked = host.groupsOf(service)
+		if not (groups[a] and groups[b]) then
+			error("Both collision groups must be registered.", 0)
+		end
 		blocked[a] = blocked[a] or {}
 		blocked[b] = blocked[b] or {}
 		blocked[a][b], blocked[b][a] = not value, not value
 	end
 	local function rename(service, from, to)
 		server(service, "RenameCollisionGroup")
-		assert(type(from) == "string" and #from > 0 and type(to) == "string" and #to > 0, "Invalid collision group name")
-		if not groups[from] or from == to then
+		host.checkGroup(from)
+		host.checkGroup(to)
+		local groups, blocked = host.groupsOf(service)
+		if not groups[from] or groups[to] then
 			return
 		end
-		assert(from ~= "Default" and not groups[to], "Invalid or duplicate collision group")
 		groups[to], groups[from] = groups[from], nil
 		blocked[to], blocked[from] = blocked[from], nil
 		for _, row in blocked do
@@ -243,7 +270,8 @@ return function(host, env, heartbeat, signal)
 	end
 	local function unregister(service, name)
 		server(service, "UnregisterCollisionGroup")
-		assert(name ~= "Default", "Cannot unregister the Default collision group")
+		host.checkGroup(name)
+		local groups, blocked = host.groupsOf(service)
 		if groups[name] then
 			groups[name], blocked[name] = nil, nil
 			for _, row in blocked do
@@ -251,7 +279,7 @@ return function(host, env, heartbeat, signal)
 			end
 		end
 	end
-	for _, class in { "PhysicsService", "Workspace" } do
+	for _, class in { "PhysicsService", "WorldRoot" } do
 		method(class, "RegisterCollisionGroup", register)
 		method(class, "IsCollisionGroupRegistered", registered)
 		method(class, "GetRegisteredCollisionGroups", list)
@@ -261,8 +289,9 @@ return function(host, env, heartbeat, signal)
 		method(class, "GetMaxCollisionGroups", function()
 			return 32
 		end)
-		method(class, "CollisionGroupsAreCollidable", function(_, a, b)
-			return host.collidable(a, b)
+		method(class, "CollisionGroupsAreCollidable", function(service, a, b)
+			local _, blocked = host.groupsOf(service)
+			return not (blocked[a] and blocked[a][b])
 		end)
 	end
 	function host.collidable(a, b)
@@ -285,6 +314,9 @@ return function(host, env, heartbeat, signal)
 		return 2 ^ index, mask
 	end
 	method("BasePart", "CanCollideWith", function(a, b)
+		if typeof(b) ~= "Instance" or not b:IsA("BasePart") then
+			error("CanCollideWith expects a BasePart argument.", 0)
+		end
 		return a.CanCollide and b.CanCollide and host.collidable(host.groupOf(a), host.groupOf(b))
 	end)
 	method("BasePart", "CanSetNetworkOwnership", function(p)
@@ -1238,7 +1270,7 @@ return function(host, env, heartbeat, signal)
 		local me = cas.Parent and cas.Parent:GetService("Players").LocalPlayer
 		local character = me and me.Character
 		local tool = character and character:FindFirstChildOfClass("Tool")
-		return if tool then tool.TextureId else nil
+		return if tool then tool.TextureId else ""
 	end)
 	method("Humanoid", "UnequipTools", function(h)
 		local character = h.Parent
@@ -1607,6 +1639,7 @@ return function(host, env, heartbeat, signal)
 			end
 		end
 		local pages = Instance.new("FriendPages")
+		pages.Name = "Instance"
 		pages.IsFinished = #entries <= 50
 		friendPages[pages] = { entries = entries, first = 1 }
 		return pages
@@ -2458,119 +2491,6 @@ return function(host, env, heartbeat, signal)
 			return s and s.showing
 		end
 	end
-	-- Notifications, kept per GuiService. A notification shows at the next resumption
-	-- point, running OnDisplay, and stays until DismissNotification or a button press,
-	-- which run OnActivated and then OnDismiss. headless.notifications(player) lists
-	-- the ones showing on a client and headless.pressNotification(player, id, button)
-	-- presses a button by its index or text.
-	do
-		local showing = {}
-		local function list(gs)
-			showing[gs] = showing[gs] or {}
-			return showing[gs]
-		end
-		local function callback(info, key)
-			local fn = info[key]
-			if fn ~= nil and type(fn) ~= "function" then
-				error(`{key} must be a function`, 4)
-			end
-			local event = signal()
-			if fn then
-				event:Connect(fn)
-			end
-			return event
-		end
-		local function dismiss(gs, id)
-			local active = list(gs)
-			for i, n in active do
-				if n.id == id then
-					table.remove(active, i)
-					n.dismiss:fire()
-					return true
-				end
-			end
-			return false
-		end
-		method("GuiService", "SendNotification", function(gs, info)
-			if type(info) ~= "table" then
-				error(`Unable to cast {typeof(info)} to Dictionary`, 2)
-			end
-			for _, key in { "Title", "Text", "Icon" } do
-				if info[key] ~= nil and type(info[key]) ~= "string" then
-					error(`{key} must be a string`, 2)
-				end
-			end
-			local buttons = {}
-			if info.Buttons ~= nil and type(info.Buttons) ~= "table" then
-				error("Buttons must be an array of button tables", 2)
-			end
-			for i, b in info.Buttons or {} do
-				if type(b) ~= "table" or type(b.Text) ~= "string" then
-					error(`Button {i} needs a Text string`, 2)
-				end
-				local kind = b.ButtonType
-				if kind ~= nil and not (typeof(kind) == "EnumItem" and kind.EnumType == Enum.NotificationButtonType) then
-					error(`Button {i} ButtonType must be a NotificationButtonType`, 2)
-				end
-				table.insert(buttons, {
-					Text = b.Text,
-					ButtonType = kind or Enum.NotificationButtonType.Primary,
-					activated = callback(b, "OnActivated"),
-				})
-			end
-			local n = {
-				id = game:GetService("HttpService"):GenerateGUID(false),
-				Title = info.Title or "",
-				Text = info.Text or "",
-				Icon = info.Icon or "",
-				buttons = buttons,
-				display = callback(info, "OnDisplay"),
-				dismiss = callback(info, "OnDismiss"),
-			}
-			table.insert(list(gs), n)
-			env.task.defer(function()
-				if table.find(list(gs), n) then
-					n.display:fire()
-				end
-			end)
-			return n.id
-		end)
-		method("GuiService", "DismissNotification", function(gs, id)
-			if type(id) ~= "string" then
-				error(`Unable to cast {typeof(id)} to string`, 2)
-			end
-			return dismiss(gs, id)
-		end)
-		function headless.notifications(player)
-			local out = {}
-			for _, n in list(headless.clientGame(player):GetService("GuiService")) do
-				local texts = {}
-				for _, b in n.buttons do
-					table.insert(texts, b.Text)
-				end
-				table.insert(out, { id = n.id, Title = n.Title, Text = n.Text, Icon = n.Icon, Buttons = texts })
-			end
-			return out
-		end
-		function headless.pressNotification(player, id, button)
-			local gs = headless.clientGame(player):GetService("GuiService")
-			for _, n in list(gs) do
-				if n.id == id then
-					for i, b in n.buttons do
-						if i == button or b.Text == button then
-							host.onClient(player, function()
-								b.activated:fire()
-								dismiss(gs, id)
-							end)
-							return
-						end
-					end
-					error(`Notification has no button {button}`, 2)
-				end
-			end
-			error(`No notification {id} is showing`, 2)
-		end
-	end
 	-- The top bar's transparency, kept per client PlayerGui. Roblox raises an error
 	-- for GetTopbarTransparency on the server; SetTopbarTransparency does the same here.
 	do
@@ -2774,7 +2694,11 @@ return function(host, env, heartbeat, signal)
 			local area = all[which]
 			return Rect.new(area.Min - origin, area.Max - origin)
 		end
-		function host.guiInset()
+		-- A server has no top bar.
+		function host.guiInset(o)
+			if o and not host.contextOf(o) then
+				return Vector2.zero, Vector2.zero
+			end
 			local all = areas()
 			local core, full = all[Enum.ScreenInsets.CoreUISafeInsets], all[Enum.ScreenInsets.None]
 			return core.Min - full.Min, full.Max - core.Max
@@ -2782,8 +2706,8 @@ return function(host, env, heartbeat, signal)
 		method("GuiService", "GetInsetArea", function(_, which)
 			return host.insetArea(enumArg(which, Enum.ScreenInsets, 1, "ScreenInsets"))
 		end)
-		method("GuiService", "GetGuiInset", function()
-			return host.guiInset()
+		method("GuiService", "GetGuiInset", function(gs)
+			return host.guiInset(gs)
 		end)
 		host.screenAreas = areas
 	end
@@ -3583,12 +3507,20 @@ return function(host, env, heartbeat, signal)
 			},
 		})
 		method("UIPageLayout", "JumpTo", function(l, page)
+			if not l.Parent then
+				return
+			elseif page == nil then
+				error("nil Instance passed to PageLayout JumpTo", 2)
+			elseif not page:IsA("GuiObject") then
+				error(`{page.Name} passed to PageLayout JumpTo is not a GuiObject`, 2)
+			elseif page.Parent ~= l.Parent or not page.Parent then
+				error(`{page.Name} passed to PageLayout JumpTo is not part of the layout`, 2)
+			end
 			for _, e in members(l) do
 				if e.obj == page then
 					return turnTo(l, e)
 				end
 			end
-			error("JumpTo expects a visible page of this layout", 2)
 		end)
 		method("UIPageLayout", "JumpToIndex", function(l, index)
 			if type(index) ~= "number" then
@@ -5778,6 +5710,12 @@ return function(host, env, heartbeat, signal)
 		end)
 	end)
 	method("Model", "GetPrimaryPartCFrame", function(m)
+		if not m.PrimaryPart then
+			error(
+				"Model:GetPrimaryPartCFrame() failed because no PrimaryPart has been set, or the PrimaryPart no longer exists. Please set Model.PrimaryPart before using this.",
+				0
+			)
+		end
 		return m.PrimaryPart.CFrame
 	end)
 	method("GuiService", "IsTenFootInterface", function()
@@ -5925,6 +5863,9 @@ return function(host, env, heartbeat, signal)
 		return all
 	end)
 	method("ContextActionService", "GetButton", function(s, name)
+		if not host.contextOf(s) then
+			return nil
+		end
 		env.task.wait()
 		local action = actions[s] and actions[s][tostring(name)]
 		local button = action and action.button
@@ -6794,11 +6735,10 @@ return function(host, env, heartbeat, signal)
 		return typeof(obj) == "Instance" and obj:IsA("GuiObject") and obj.Selectable and shown(obj)
 	end
 	method("GuiService", "Select", function(gs, parent)
-		if typeof(parent) ~= "Instance" then
-			error(`Unable to cast {typeof(parent)} to Instance`, 2)
-		end
-		if not (parent:IsA("PlayerGui") or parent:FindFirstAncestorOfClass("PlayerGui")) then
-			return
+		if parent == nil then
+			error("GuiService:Select() called with a nil value", 0)
+		elseif not (parent:IsA("BasePlayerGui") or parent:FindFirstAncestorWhichIsA("BasePlayerGui")) then
+			error("Calling GuiService:Select() on an instance that is not a descendant of a BasePlayerGui", 0)
 		end
 		local best
 		for _, obj in parent:GetDescendants() do
@@ -7891,6 +7831,9 @@ return function(host, env, heartbeat, signal)
 			if type(text) ~= "string" then
 				error(`Unable to cast {typeof(text)} to string`, 2)
 			end
+			if not channel:FindFirstAncestorOfClass("TextChatService") then
+				error("DisplaySystemMessage error: TextChannel not a descendant of TextChatService", 0)
+			end
 			local player = clientPlayer(channel)
 			if not player then
 				error("DisplaySystemMessage can only be called from a client", 2)
@@ -8035,8 +7978,10 @@ return function(host, env, heartbeat, signal)
 			return list
 		end)
 		method("TextChatService", "DisplayBubble", function(service, partOrCharacter, text)
-			if not clientPlayer(service) then
-				error("DisplayBubble can only be called from a client", 2)
+			if typeof(partOrCharacter) ~= "Instance" or not partOrCharacter:FindFirstAncestorOfClass("Workspace") then
+				error("partOrCharacter must be in the Workspace", 0)
+			elseif not clientPlayer(service) then
+				return
 			end
 			local m = message({
 				Text = tostring(text),
@@ -8480,13 +8425,13 @@ return function(host, env, heartbeat, signal)
 			return out
 		end)
 		method("LocalizationTable", "SetEntries", function(t, list)
-			if type(list) ~= "table" then
-				error("SetEntries expects an array of entries", 2)
+			if type(list) ~= "table" or (next(list) ~= nil and list[1] == nil) then
+				error("entries was not an array.", 0)
 			end
 			local saved, keys = {}, {}
 			for i, e in list do
 				if type(e) ~= "table" then
-					error(`Entry {i} is not a table`, 2)
+					error(`Entry at index {i} was not a table.`, 0)
 				end
 				local values = {}
 				for locale, s in e.Values or {} do
@@ -8557,6 +8502,7 @@ return function(host, env, heartbeat, signal)
 		local searches = {}
 		local function translator(locale, search)
 			local tr = Instance.new("Translator")
+			tr.Name = "Instance"
 			tr.LocaleId = locale
 			searches[tr] = search
 			return tr
@@ -9502,17 +9448,19 @@ return function(host, env, heartbeat, signal)
 		local v = cam.ViewportSize
 		local f = v.Y / (2 * math.tan(math.rad(cam.FieldOfView / 2)))
 		local d = cam.CFrame:VectorToWorldSpace(Vector3.new(x - v.X / 2, v.Y / 2 - y, -f)).Unit
-		return Ray.new(cam.CFrame.Position + d * (depth or 0), d)
+		-- Depth counts from the near plane.
+		local near = -cam.NearPlaneZ / d:Dot(cam.CFrame.LookVector)
+		return Ray.new(cam.CFrame.Position + d * (near + (depth or 0)), d)
 	end
 	-- Screen points count from below the top bar; viewport points from the screen's corner.
 	method("Camera", "WorldToViewportPoint", project)
 	method("Camera", "WorldToScreenPoint", function(cam, point)
 		local at, visible = project(cam, point)
-		local inset = host.guiInset()
+		local inset = host.guiInset(cam)
 		return at - Vector3.new(inset.X, inset.Y, 0), visible
 	end)
 	method("Camera", "ScreenPointToRay", function(cam, x, y, depth)
-		local inset = host.guiInset()
+		local inset = host.guiInset(cam)
 		return unproject(cam, x + inset.X, y + inset.Y, depth)
 	end)
 	method("Camera", "ViewportPointToRay", unproject)
@@ -9546,7 +9494,8 @@ return function(host, env, heartbeat, signal)
 	end)
 	-- The diagonal and longest-axis fields of view follow from the vertical FieldOfView
 	-- and the fullscreen area, headless.viewport. Setting either sets FieldOfView, which
-	-- stays within 1 to 120 degrees. NearPlaneZ is -0.5, Roblox's desktop value. When the
+	-- stays within 1 to 120 degrees. NearPlaneZ is -0.1 for the camera a client renders
+	-- with and -0.5 for any other, as in Studio. When the
 	-- viewport changes, a current camera whose FieldOfViewMode a script set to Diagonal or
 	-- MaxAxis keeps that angle on the next frame and its FieldOfView changes instead.
 	do
@@ -9611,8 +9560,9 @@ return function(host, env, heartbeat, signal)
 			OrthographicSize = fixed(35),
 			ViewStretch = fixed(1),
 			NearPlaneZ = {
-				function()
-					return -0.5
+				function(cam)
+					local c = host.contextOf(cam)
+					return if c and cam.Parent and cam.Parent.ClassName == "Workspace" and cam.Parent.CurrentCamera == cam then -0.1 else -0.5
 				end,
 			},
 			FieldOfView = {
@@ -9749,10 +9699,9 @@ return function(host, env, heartbeat, signal)
 	end)
 	for _, class in { "Seat", "VehicleSeat" } do
 		method(class, "Sit", function(seat, h)
-			if typeof(h) ~= "Instance" or not h:IsA("Humanoid") then
-				error(`Unable to cast {typeof(h)} to Humanoid`, 2)
+			if typeof(h) == "Instance" and h:IsA("Humanoid") then
+				host.sit(seat, h)
 			end
-			host.sit(seat, h)
 		end)
 	end
 end

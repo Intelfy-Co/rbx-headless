@@ -362,7 +362,7 @@ return function(host, env, heartbeat)
 		if dt > 0 then
 			s.at = elapsed
 			local tween = c:FindFirstAncestorOfClass("DataModel"):GetService("TweenService")
-			s.smoothed, s.velocity = tween:SmoothDamp(s.smoothed, raw, s.velocity, smooth, math.huge, dt)
+			s.smoothed, s.velocity = tween:SmoothDamp(s.smoothed, raw, s.velocity or CFrame.identity, smooth, math.huge, dt)
 		end
 		return s.smoothed
 	end

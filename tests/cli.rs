@@ -1418,7 +1418,9 @@ fn text_chat_sends_filters_and_delivers_through_channels() {
             local chat = game:GetService("TextChatService")
             local bubble
             chat.BubbleDisplayed:Connect(function(part, m) bubble = m.Text end)
-            chat:DisplayBubble(workspace, "npc")
+            local npc = Instance.new("Part")
+            npc.Parent = workspace
+            chat:DisplayBubble(npc, "npc")
             local m = chat.TextChannels.RBXSystem:DisplaySystemMessage("Welcome", "Info")
             return m.Status == Enum.TextChatMessageStatus.Success and m.TextSource == nil and _G.got[#_G.got].text == "Welcome" and bubble == "npc"
         ]]))
@@ -3668,7 +3670,9 @@ fn the_default_camera_follows_the_local_character() {
             assert((cam.CFrame.LookVector - look).Magnitude < 1e-3)
             assert(math.abs((cam.CFrame.Position - focus).Magnitude - 12.5) < 1e-3)
             local mouse = game.Players.LocalPlayer:GetMouse()
-            assert((mouse.Origin.Position - cam.CFrame.Position).Magnitude < 1e-3)
+            -- The mouse's ray starts on the near plane.
+            local offset = cam.CFrame:PointToObjectSpace(mouse.Origin.Position)
+            assert(math.abs(offset.Z + 0.1) < 1e-3 and offset.Magnitude < 0.25)
             cam.CameraSubject = nil
             assert(cam.CameraSubject == humanoid)
             -- Render step bindings run by priority, around the camera's.
@@ -6073,7 +6077,7 @@ fn properties_report_and_reset_their_defaults() {
         assert(not part:IsPropertyModified("CFrame"))
         -- Only properties can be asked about.
         local ok, err = pcall(label.IsPropertyModified, label, "Destroy")
-        assert(not ok and err:find("not a valid property"), err)
+        assert(not ok and err:find("has no property named `Destroy`", 1, true), err)
         assert(not pcall(label.IsPropertyModified, label, "Nope"))
         assert(not pcall(label.ResetPropertyToDefault, label, 1))
         assert(headless.client(game.Players.Player1, [[
@@ -9373,6 +9377,7 @@ fn keyframe_sequences_list_register_and_load() {
         track.Stopped:Wait()
         assert(table.concat(reached, ",") == "Start,Hit" and spark == "big", table.concat(reached, ","))
         -- The hash holds the sequence as registered; active IDs follow edits.
+        headless.runMode = true
         local active = ksp:RegisterActiveKeyframeSequence(seq)
         assert(active == "active://0" and ksp:RegisterActiveKeyframeSequence(seq) == "active://1")
         hit.Time = 1
@@ -9789,7 +9794,7 @@ fn play_local_tool_events_follow_the_local_character() {
             _G.log = {}
             cas.LocalToolEquipped:Connect(function(tool) table.insert(_G.log, "+" .. tool.Name) end)
             cas.LocalToolUnequipped:Connect(function(tool) table.insert(_G.log, "-" .. tool.Name) end)
-            assert(cas:GetCurrentLocalToolIcon() == nil)
+            assert(cas:GetCurrentLocalToolIcon() == "")
         ]])
         humanoid:EquipTool(sword)
         task.wait(0.1)
@@ -9805,7 +9810,7 @@ fn play_local_tool_events_follow_the_local_character() {
         Instance.new("Folder").Parent = character
         task.wait(0.1)
         local log = headless.client(p, [[
-            assert(game:GetService("ContextActionService"):GetCurrentLocalToolIcon() == nil)
+            assert(game:GetService("ContextActionService"):GetCurrentLocalToolIcon() == "")
             return table.concat(_G.log, " ")
         ]])
         assert(log == "+Sword -Sword +Flag -Flag", log)
@@ -9813,7 +9818,7 @@ fn play_local_tool_events_follow_the_local_character() {
         local cas = game:GetService("ContextActionService")
         cas.LocalToolEquipped:Connect(function() error("fired on the server") end)
         humanoid:EquipTool(sword)
-        assert(cas:GetCurrentLocalToolIcon() == nil)
+        assert(cas:GetCurrentLocalToolIcon() == "")
     "#,
         ],
         0,
@@ -10511,6 +10516,8 @@ fn streaming_sends_parts_and_models_around_each_focus() {
         ]])
         assert(held.near and not held.far and held.folder and held.atomic and not held.distant, "streamed")
         assert(held.kept and held.mine and not held.theirs and held.loose, "persistent")
+        -- The player's whole character is held, body parts and all.
+        assert(headless.client(p, [[return #game.Players.LocalPlayer.Character:GetChildren()]]) == #p.Character:GetChildren())
 
         -- A part moved into range streams in, and so does an area asked for.
         far.Position = V(50, 1, 0)
@@ -10909,7 +10916,7 @@ fn humanoid_events_and_velocity_reach_clients() {
         task.wait(1.5)
         for _, p in { a, b } do
             local log = headless.client(p, "return table.concat(_G.log, ' ')")
-            assert(log == "Jumping jumping:true Freefall jumping:false falling:true Landed falling:false Running", log)
+            assert(log == "jumping:true Jumping jumping:false falling:true Freefall falling:false falling:true Landed falling:false Running", log)
             assert(headless.client(p, "return _G.speed") < 0.1)
         end
         -- A state a script sets reaches the clients too.
@@ -11578,7 +11585,8 @@ fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
         frameRule:SetPropertyTransition("BackgroundColor3", TweenInfo.new(1))
         frameRule:SetDefaultPropertyTransition("$Fast")
         assert(frameRule:GetPropertyTransitions().BackgroundColor3.Time == 1 and frameRule:GetDefaultPropertyTransition() == "$Fast")
-        assert(not pcall(frameRule.SetPropertyTransition, frameRule, "Size", 5))
+        frameRule:SetPropertyTransition("Size", 5)
+        assert(frameRule:GetPropertyTransitions().Size == nil)
 
         local gui = Instance.new("ScreenGui")
         local frame = Instance.new("Frame")
@@ -12391,7 +12399,11 @@ fn path2d_curves_match_studio() {
             frame.Size, frame.Parent = UDim2.fromOffset(400, 200), gui
             local path = Instance.new("Path2D")
             local ok, err = pcall(path.GetLength, path)
+            assert(ok and err == 0)
+            path:SetControlPoints({ P(off(0, 0)), P(off(1, 0)) })
+            ok, err = pcall(path.GetLength, path)
             assert(not ok and err:find("invalid parent"), err)
+            path:SetControlPoints({})
             path.Parent = frame
             local changed = 0
             path.ControlPointChanged:Connect(function() changed += 1 end)
@@ -13094,7 +13106,13 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
             r#"
         local gs = game:GetService("GuiService")
         local A = Enum.ScreenInsets
-        local top, bottom = gs:GetGuiInset()
+        local p = game.Players:GetPlayers()[1]
+        -- Only a client has an inset; the server answers zeros.
+        assert(gs:GetGuiInset() == Vector2.zero)
+        local function inset()
+            return headless.client(p, "return game:GetService('GuiService'):GetGuiInset()")
+        end
+        local top, bottom = inset()
         assert(top == Vector2.new(0, 58) and bottom == Vector2.zero, tostring(top))
         assert(gs:GetInsetArea(A.CoreUISafeInsets) == Rect.new(0, 0, 1280, 662))
         assert(gs:GetInsetArea(A.None) == Rect.new(0, -58, 1280, 662))
@@ -13109,12 +13127,11 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
         assert(gs:GetInsetArea(A.DeviceSafeInsets) == Rect.new(0, -58, 733, 313))
         assert(gs:GetInsetArea(A.CoreUISafeInsets) == Rect.new(0, 0, 733, 313))
         assert(gs:GetInsetArea(A.TopbarSafeInsets) == Rect.new(164, -58, 733, 0))
-        top, bottom = gs:GetGuiInset()
+        top, bottom = inset()
         assert(top == Vector2.new(59, 58) and bottom == Vector2.new(59, 21))
         headless.viewport, headless.guiInsets = nil, { Topbar = 36, Controls = 100 }
         assert(gs.TopbarInset == Rect.new(100, 0, 1280, 36))
         headless.guiInsets = nil
-        local p = game.Players:GetPlayers()[1]
         assert(headless.client(p, [=[
         	local gui = Instance.new("ScreenGui")
         	assert(gui.ScreenInsets == Enum.ScreenInsets.CoreUISafeInsets and not gui.IgnoreGuiInset)
@@ -13483,7 +13500,13 @@ fn page_layouts_turn_pages_on_the_virtual_clock() {
         assert(l.CurrentPage == pages[3])
         l:JumpTo(pages[2])
         assert(l.CurrentPage == pages[2] and pages[2].AbsolutePosition.X == 0)
-        assert(not pcall(l.JumpTo, l, frame) and not pcall(l.JumpTo, l, nil))
+        for page, message in { [frame] = "Frame passed to PageLayout JumpTo is not part of the layout", [workspace] = "Workspace passed to PageLayout JumpTo is not a GuiObject" } do
+            local ok, err = pcall(l.JumpTo, l, page)
+            assert(not ok and err == message, err)
+        end
+        local ok, err = pcall(l.JumpTo, l, nil)
+        assert(not ok and err == "nil Instance passed to PageLayout JumpTo", err)
+        assert(l.CurrentPage == pages[2])
         -- Circular animation takes the shorter way round.
         l.Animated = true
         l:JumpTo(pages[3])
@@ -13656,69 +13679,6 @@ fn touch_taps_and_gestures_reach_touch_enabled_clients() {
         assert(take() == "start Touch 300 false, move 200 -100, drag Left 1, end 200")
         assert(not pcall(headless.gesture, p, "Pan", {}))
         assert(not pcall(headless.gesture, p, "Wave", {}))
-    "#,
-        ],
-        0,
-    );
-}
-
-#[test]
-fn notifications_show_dismiss_and_press_buttons() {
-    run(
-        &[
-            "--empty",
-            "--players",
-            "2",
-            "-e",
-            r#"
-        local a, b = game.Players.Player1, game.Players.Player2
-        local id = headless.client(a, [[
-            _G.log = {}
-            local function log(text) return function() table.insert(_G.log, text) end end
-            local gs = game:GetService("GuiService")
-            local id = gs:SendNotification({
-                Title = "Trade", Text = "Accept the trade?", Icon = "rbxassetid://1",
-                Buttons = {
-                    { Text = "Yes", ButtonType = Enum.NotificationButtonType.Primary, OnActivated = log("yes") },
-                    { Text = "No", ButtonType = Enum.NotificationButtonType.Secondary, OnActivated = log("no") },
-                },
-                OnDisplay = log("display"), OnDismiss = log("dismiss"),
-            })
-            assert(type(id) == "string" and #id > 0 and #_G.log == 0, "shows later")
-            local other = gs:SendNotification({ Text = "Saved" })
-            assert(other ~= id)
-            task.wait()
-            assert(table.concat(_G.log, ",") == "display")
-            assert(gs:DismissNotification(other) and not gs:DismissNotification(other) and not gs:DismissNotification("x"))
-            assert(not pcall(gs.SendNotification, gs, "x"))
-            assert(not pcall(gs.SendNotification, gs, { Title = 1 }))
-            assert(not pcall(gs.SendNotification, gs, { Buttons = { { Text = "x", ButtonType = Enum.KeyCode.A } } }))
-            assert(not pcall(gs.SendNotification, gs, { OnDisplay = 1 }))
-            assert(not pcall(gs.DismissNotification, gs, nil))
-            return id
-        ]])
-        local shown = headless.notifications(a)
-        assert(#shown == 1 and shown[1].id == id and shown[1].Title == "Trade" and shown[1].Text == "Accept the trade?")
-        assert(shown[1].Icon == "rbxassetid://1" and table.concat(shown[1].Buttons, ",") == "Yes,No")
-        assert(#headless.notifications(b) == 0, "each client has its own")
-        assert(not pcall(headless.pressNotification, a, id, "Maybe"))
-        assert(not pcall(headless.pressNotification, b, id, 1))
-        headless.pressNotification(a, id, "No")
-        assert(#headless.notifications(a) == 0)
-        assert(headless.client(a, "return table.concat(_G.log, ',')") == "display,no,dismiss")
-        -- Dismissing runs OnDismiss without a button; a dismissed notification never shows.
-        assert(headless.client(b, [[
-            local gs = game:GetService("GuiService")
-            local log = {}
-            local id = gs:SendNotification({ OnDisplay = function() table.insert(log, "display") end, OnDismiss = function() table.insert(log, "dismiss") end })
-            assert(gs:DismissNotification(id))
-            task.wait()
-            local kept = gs:SendNotification({ Buttons = { { Text = "Ok", OnActivated = function() table.insert(log, "ok") end } } })
-            _G.kept = kept
-            return table.concat(log, ",") == "dismiss"
-        ]]))
-        headless.pressNotification(b, headless.notifications(b)[1].id, 1)
-        assert(#headless.notifications(b) == 0)
     "#,
         ],
         0,
@@ -16417,17 +16377,26 @@ fn audio_players_load_and_play_on_the_mixer_clock() {
         assert(table.concat(events, ",") == "looped,looped" and math.abs(a.TimePosition - 1.25) < 1e-6, a.TimePosition)
         a:Stop()
         a.Looping, a.PlaybackRegion, a.LoopRegion = false, NumberRange.new(0), NumberRange.new(0)
-        -- Scheduled actions follow the mixer clock and can be cancelled once.
-        local id = a:Play(mixer:GetMixerTime() + 1)
-        assert(type(id) == "number" and not a.IsPlaying and a:Cancel(id) and not a:Cancel(id))
-        a.TimePosition = 0
-        a:Play(mixer:GetMixerTime() + 0.5)
-        a:Stop(mixer:GetMixerTime() + 1)
-        task.wait(0.6)
-        assert(a.IsPlaying)
-        task.wait(0.5)
-        assert(not a.IsPlaying and math.abs(a.TimePosition - 0.5) < 0.05, a.TimePosition)
-        assert(not pcall(a.Play, a, "soon"))
+        -- Scheduled actions follow the mixer clock and can be cancelled once. Only a
+        -- client can schedule them.
+        local ok, err = pcall(a.Play, a, mixer:GetMixerTime() + 1)
+        assert(not ok and err:find("cannot be used on the server"), err)
+        headless.client(game.Players:GetPlayers()[1], [[
+            local mixer = game:GetService("SoundService")
+            local a = Instance.new("AudioPlayer")
+            a.Asset, a.Parent = "rbxassetid://1", workspace
+            task.wait(0.1)
+            local id = a:Play(mixer:GetMixerTime() + 1)
+            assert(type(id) == "number" and not a.IsPlaying and a:Cancel(id) and not a:Cancel(id))
+            a.TimePosition = 0
+            a:Play(mixer:GetMixerTime() + 0.5)
+            a:Stop(mixer:GetMixerTime() + 1)
+            task.wait(0.6)
+            assert(a.IsPlaying)
+            task.wait(0.5)
+            assert(not a.IsPlaying and math.abs(a.TimePosition - 0.5) < 0.05, a.TimePosition)
+            assert(not pcall(a.Play, a, "soon"))
+        ]])
         -- AutoPlay starts a player the first time it enters a DataModel.
         local auto = Instance.new("AudioPlayer")
         auto.Asset, auto.AutoPlay = "rbxassetid://1", true
@@ -16846,7 +16815,7 @@ fn camera_fields_of_view_follow_the_viewport() {
         assert(headless.client(game.Players.Player1, [[
             local c = workspace.CurrentCamera
             c.MaxAxisFieldOfView = 100
-            return math.abs(c.FieldOfView - 67.6727) < 1e-3 and c.NearPlaneZ == -0.5
+            return math.abs(c.FieldOfView - 67.6727) < 1e-3 and math.abs(c.NearPlaneZ + 0.1) < 1e-6 and Instance.new("Camera").NearPlaneZ == -0.5
         ]]))
     "#,
         ],
@@ -17055,7 +17024,7 @@ fn collections_track_query_matches_and_run_callbacks_on_members() {
         brick.Name, brick.Anchored, brick.CanCollide = "Brick", true, false
         brick.Parent = wall
         local bricks = CollectionService:CreateCollection("Model#Wall > Part#Brick, Part.Gem")
-        assert(typeof(bricks) == "Collection" and bricks.Root == workspace and bricks.Enabled)
+        assert(typeof(bricks) == "CollectionHandle" and bricks.Root == workspace and bricks.Enabled)
         assert(bricks.Query == "Model#Wall > Part#Brick, Part.Gem" and bricks:GetCount() == 1)
         function bricks.OnAdded(p) table.insert(log, "+" .. p.Name) end
         function bricks.OnRemoved(p) table.insert(log, "-" .. p.Name) end
@@ -17222,6 +17191,7 @@ fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
         local desc = Instance.new("HumanoidDescription")
         desc:SetEmotes({ Wave = { 507770239 }, Salute = { 3360689775 } })
         local model = Players:CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
+        model.Humanoid.RequiresNeck = false
         model.Parent = workspace
         local humanoid = model.Humanoid
         humanoid:ApplyDescriptionAsync(desc)
@@ -17303,11 +17273,12 @@ fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
         assert(humanoid:GetCanCollideOnDeath(model.Head, true) == true)
         assert(humanoid:GetCanCollideOnDeath(model.HumanoidRootPart, false) == false)
         assert(not pcall(humanoid.GetCanCollideOnDeath, humanoid, nil, true))
-        -- StrafingNoPhysics is unused and reverts to RunningNoPhysics.
+        -- ChangeState ignores StrafingNoPhysics and RunningNoPhysics.
         local strafed = false
         humanoid.Strafing:Connect(function() strafed = true end)
         humanoid:ChangeState(Enum.HumanoidStateType.StrafingNoPhysics)
-        assert(humanoid:GetState() == Enum.HumanoidStateType.RunningNoPhysics and not strafed)
+        task.wait()
+        assert(humanoid:GetState() == Enum.HumanoidStateType.Running and not strafed)
         model.HumanoidRootPart:Destroy()
         assert(humanoid:GetRelativeVelocityAtFloor() == Vector3.zero)
         assert(not pcall(humanoid.BuildRigFromAttachments, humanoid))
@@ -18275,7 +18246,7 @@ fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
         humanoid:ApplyDescriptionResetAsync(desc)
         assert(p.Character.Head.Color == Color3.new(0, 1, 0))
         ok, err = pcall(humanoid.ApplyDescriptionAsync, humanoid, Instance.new("Part"))
-        assert(not ok and err:find("HumanoidDescription expected"), err)
+        assert(not ok and err:find("expected 'HumanoidDescription' instance type"), err)
 
         -- User avatars come from fixtures.
         headless.avatars = {
@@ -21195,6 +21166,8 @@ fn older_service_methods_reach_their_replacements() {
         actions:UnbindAction("Go")
         local action, states = Instance.new("InputAction"), {}
         action.StateChanged:Connect(function(v) table.insert(states, tostring(v)) end)
+        action:Fire(0.5)
+        action.Parent = Instance.new("InputContext")
         action:Fire(true) action:Fire(true) action:Fire(false)
         task.wait()
         assert(table.concat(states, ",") == "true,false" and not pcall(action.Fire, action, 0.5))

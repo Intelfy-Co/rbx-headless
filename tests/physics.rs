@@ -135,7 +135,10 @@ fn character_replication_and_events() {
  local hits=0
  h.Died:Once(function() hits+=1 end)
  h:TakeDamage(1000)
- assert(hits==1)
+ -- It dies on the humanoid's next step.
+ assert(hits==0 and h.Health<0)
+ task.wait(0.05)
+ assert(hits==1 and h.Health==0)
  p:LoadCharacter()
  assert(not model.Parent and count==2)
  "#,
@@ -491,19 +494,21 @@ fn characters_sit_on_seats_they_touch() {
  local events,occupants={},0
  h.Seated:Connect(function(active,part) table.insert(events,{active,part}) end)
  seat:GetPropertyChangedSignal("Occupant"):Connect(function() occupants+=1 end)
- -- Walking into the seat sits the character 2 studs above it.
+ -- Walking into the seat sits the character on it.
  h:MoveTo(V(0,0,-14))
  task.wait(1.5)
  local weld=seat:FindFirstChild("SeatWeld")
  assert(weld and weld:IsA("Weld") and weld.Part0==seat and weld.Part1==root)
- assert(weld.C0==CFrame.new(0,0.5,0) and weld.C1==CFrame.new(0,-1.5,0))
+ -- From the seat's top to under the thighs, as measured in Studio.
+ assert(tostring(weld.C0)=="0, 0.5, 0, 1, 0, -0, 0, 0, 1, 0, -1, -0" and tostring(weld.C1):find("^0, %-1%.48635%d*, 0, 1, 0, %-0, 0, 0, 1, 0, %-1, %-0$"),tostring(weld.C1))
+ local up=0.5-weld.C1.Y
  assert(seat.Occupant==h and h.SeatPart==seat and h.Sit and h:GetState()==Enum.HumanoidStateType.Seated)
  assert(events[1][1]==true and events[1][2]==seat and occupants==1)
- assert((root.Position-V(0,2.5,-10)).Magnitude<1e-3,tostring(root.Position))
+ assert((root.Position-V(0,0.5+up,-10)).Magnitude<1e-3,tostring(root.Position))
  -- The character rides the seat and does not walk.
  seat.CFrame=CFrame.new(10,0.5,-10)
  task.wait(0.1)
- assert((root.Position-V(10,2.5,-10)).Magnitude<1e-3,tostring(root.Position))
+ assert((root.Position-V(10,0.5+up,-10)).Magnitude<1e-3,tostring(root.Position))
  -- A jump gets it up, and it cannot sit on that seat again for 3 seconds.
  h.Jump=true
  task.wait(0.2)
@@ -519,10 +524,24 @@ fn characters_sit_on_seats_they_touch() {
  h:MoveTo(V(10,0,-14))
  task.wait(1.2)
  assert(seat.Occupant==h)
- -- Destroying the SeatWeld gets it up too.
+ -- Destroying the SeatWeld frees the seat, but the humanoid stays Seated until
+ -- something gets it up. Meanwhile it sits on nothing else.
  seat.SeatWeld:Destroy()
  task.wait(0.1)
- assert(seat.Occupant==nil and not h.Sit and h:GetState()~=Enum.HumanoidStateType.Seated)
+ assert(seat.Occupant==nil and h.Sit and h.SeatPart==seat and h:GetState()==Enum.HumanoidStateType.Seated)
+ seat:Sit(h)
+ assert(seat.Occupant==nil)
+ h.Sit=false
+ assert(h.SeatPart==nil)
+ task.wait(0.1)
+ assert(h:GetState()==Enum.HumanoidStateType.Running)
+ -- Disabling a seat empties it.
+ seat:Sit(h)
+ assert(seat.Occupant==h and h:GetState()==Enum.HumanoidStateType.Running)
+ task.wait()
+ assert(h:GetState()==Enum.HumanoidStateType.Seated)
+ seat.Disabled=true
+ assert(seat.Occupant==nil and h.SeatPart==nil and not h.Sit and not seat:FindFirstChild("SeatWeld"))
  -- A disabled seat is a normal part.
  local bench=Instance.new("Seat")
  bench.Anchored=true bench.Disabled=true bench.Size=V(2,1,2) bench.Position=V(-20,0.5,0) bench.Parent=workspace
@@ -536,8 +555,9 @@ fn characters_sit_on_seats_they_touch() {
  stool:Sit(h)
  task.wait(1.5)
  assert(stool.Occupant==h and stool.Position.Y<2,tostring(stool.Position))
- assert((root.Position-(stool.CFrame*CFrame.new(0,2,0)).Position).Magnitude<1e-2)
- assert(not pcall(stool.Sit,stool,workspace))
+ assert((root.Position-(stool.CFrame*CFrame.new(0,up,0)).Position).Magnitude<1e-2)
+ stool:Sit(workspace)
+ assert(stool.Occupant==h)
  "#,
     );
 }
@@ -597,18 +617,22 @@ fn humanoid_control_properties() {
  local states={}
  h.StateChanged:Connect(function(_,new) table.insert(states,new) end)
  h.PlatformStand=true
+ task.wait()
  assert(h:GetState()==S.PlatformStanding and states[1]==S.PlatformStanding)
+ task.wait(0.4)
  local start=root.Position
  h:Move(V(1,0,0)) h.Jump=true
  task.wait(0.5)
  assert(h:GetState()==S.PlatformStanding and (root.Position-start).Magnitude<0.1, tostring(root.Position))
  h.PlatformStand=false
+ task.wait()
  assert(h:GetState()==S.Running)
  task.wait(0.3)
  assert(root.Position.X>start.X+1)
  h:Move(V(0,0,0))
- h:ChangeState(S.PlatformStanding) assert(h.PlatformStand==true)
- h:ChangeState(S.Running) assert(h.PlatformStand==false)
+ -- ChangeState enters the state for a frame, since only the property holds it.
+ h:ChangeState(S.PlatformStanding) task.wait() assert(h:GetState()==S.PlatformStanding and h.PlatformStand==false)
+ task.wait() assert(h:GetState()==S.Running)
 
  -- MoveTo sets WalkToPoint and WalkToPart, in the part's space with a part.
  task.wait(0.5)
@@ -690,8 +714,12 @@ fn humanoids_swim_in_terrain_water() {
 
  -- ChangeState(Swimming) out of the water gets up instead, as Roblox documents.
  h:ChangeState(S.Swimming)
+ task.wait()
+ assert(h:GetState()==S.Swimming)
+ task.wait()
  assert(h:GetState()==S.GettingUp)
- task.wait(1)
+ task.wait()
+ assert(h:GetState()==S.Running)
  -- Disabled, Swimming never starts and the humanoid sinks to the bottom.
  h:SetStateEnabled(S.Swimming,false)
  root.CFrame=CFrame.new(50,-5,0)
@@ -1792,9 +1820,12 @@ fn character_joints_break_on_death_and_ragdoll() {
  local died=0
  h.Died:Connect(function() died+=1 end)
  h:ChangeState(S.Dead)
+ assert(h.Health==100 and died==0)
+ task.wait()
  assert(h.Health==0 and died==1 and h:GetState()==S.Dead)
- assert(not c.Head:FindFirstChild("Neck") and not c.Head:FindFirstChild("NeckBallSocket") and count(c,"AnimationConstraint")==0)
- assert(c.LeftHand.CanCollide and c.Head.CanCollide and not c.HumanoidRootPart.CanCollide)
+ -- The ball sockets stay, disabled.
+ assert(not c.Head:FindFirstChild("Neck") and not c.Head.NeckBallSocket.Enabled and count(c,"AnimationConstraint")==0 and count(c,"BallSocketConstraint")==14)
+ assert(c.LeftHand.CanCollide and c.Head.CanCollide and c.HumanoidRootPart.CanCollide)
  task.wait(3)
  assert(c.Head.Position.Y<1.5 and c.Head.Position.Y>0, tostring(c.Head.Position))
  assert(c.LeftFoot.Position.Y<1 and c.LeftFoot.Position.Y>0, tostring(c.LeftFoot.Position))
@@ -1932,32 +1963,37 @@ fn ragdolls_get_up_and_joints_pass_on_velocity() {
  for _,name in {"Ragdoll","GettingUp","FallingDown","PlatformStanding"} do
   h[name]:Connect(function(active) table.insert(log,name.." "..tostring(active)) end)
  end
- -- Ragdoll holds the humanoid still, then it gets up after a second.
+ -- On the ground a ragdoll gets up on the next frame, and runs on the one after.
  h:ChangeState(S.Ragdoll)
- local start=root.Position
- h:Move(V(1,0,0)) h.Jump=true
- task.wait(0.9)
- assert(h:GetState()==S.Ragdoll and (root.Position-start).Magnitude<0.1, tostring(root.Position))
- task.wait(0.2)
- assert(h:GetState()==S.GettingUp)
- task.wait(0.5)
  assert(h:GetState()==S.Running)
- h:Move(V(0,0,0))
+ task.wait()
+ assert(h:GetState()==S.Ragdoll)
+ task.wait()
+ assert(h:GetState()==S.GettingUp)
+ task.wait()
+ assert(h:GetState()==S.Running)
  assert(table.concat(log,", ")=="Ragdoll true, Ragdoll false, GettingUp true, GettingUp false", table.concat(log,", "))
  -- With GettingUp disabled, Ragdoll and FallingDown stay until changed.
  table.clear(log)
  h:SetStateEnabled(S.GettingUp,false)
  h:ChangeState(S.FallingDown)
+ local start=root.Position
+ h:Move(V(1,0,0)) h.Jump=true
  task.wait(3.2)
- assert(h:GetState()==S.FallingDown)
+ assert(h:GetState()==S.FallingDown and (root.Position-start).Magnitude<0.1, tostring(root.Position))
+ h:Move(V(0,0,0)) h.Jump=false
  h:ChangeState(S.Ragdoll)
  task.wait(1.2)
  assert(h:GetState()==S.Ragdoll)
- h:ChangeState(S.PlatformStanding)
+ h.PlatformStand=true
+ task.wait()
  assert(table.concat(log,", ")=="FallingDown true, FallingDown false, Ragdoll true, Ragdoll false, PlatformStanding true", table.concat(log,", "))
+ h.PlatformStand=false
  h:SetStateEnabled(S.GettingUp,true)
  h:ChangeState(S.FallingDown)
- task.wait(3.1)
+ task.wait(2.95)
+ assert(h:GetState()==S.FallingDown)
+ repeat task.wait() until h:GetState()~=S.FallingDown
  assert(h:GetState()==S.GettingUp)
  -- ApplyJointVelocities gives a loose part its motor's Part0 velocity.
  local a,b=Instance.new("Part"),Instance.new("Part")
@@ -2264,7 +2300,7 @@ fn paths_are_instances() {
         floor.Anchored=true floor.Size=V(200,2,200) floor.Position=V(0,-1,0) floor.Parent=workspace
         local svc=game:GetService("PathfindingService")
         local path=svc:CreatePath()
-        assert(typeof(path)=="Instance" and path.ClassName=="Path" and path.Name=="Path" and path.Parent==nil)
+        assert(typeof(path)=="Instance" and path.ClassName=="Path" and path.Name=="Instance" and path.Parent==nil)
         assert(path:IsA("Path") and path:IsA("Instance") and path.Status==Enum.PathStatus.NoPath)
         assert(not pcall(function() path.Status=Enum.PathStatus.Success end))
         path:ComputeAsync(V(-20,3,0),V(20,3,0))
@@ -4073,7 +4109,7 @@ fn assembly_root_parts_follow_roblox_precedence() {
  assert(b.AssemblyRootPart==a and c.AssemblyRootPart==c)
  -- Outside the Workspace there is no assembly.
  small.Parent=nil
- assert(small.AssemblyRootPart==nil and small:GetRootPart()==small and big.AssemblyRootPart==big)
+ assert(small.AssemblyRootPart==nil and small:GetRootPart()==nil and big.AssemblyRootPart==big)
  assert(not pcall(function() big.AssemblyRootPart=big end))
  "#,
     );

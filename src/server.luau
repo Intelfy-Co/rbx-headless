@@ -101,6 +101,25 @@ game.PlaceId = 0
 game.PlaceVersion = 0
 game.PrivateServerId = ""
 game.JobId = "headless-" .. host.seed
+-- A seed outside 32 bits becomes the nearest one, whatever the processor's own cast
+-- would make of it.
+do
+	local seed = math.randomseed
+	function host.seedOf(n)
+		n = tonumber(n)
+		return if n == nil then nil elseif n ~= n then 0 else math.clamp(n, -2147483648, 2147483647)
+	end
+	local whole = table.clone(math)
+	function whole.randomseed(...)
+		local n = host.seedOf((...))
+		if n then
+			seed(n)
+		else
+			seed(...)
+		end
+	end
+	host.mathLibrary = table.freeze(whole)
+end
 math.randomseed(host.seed)
 
 -- Shutting down runs the BindToClose callbacks and waits up to 30 seconds for
@@ -530,6 +549,7 @@ local shared = {
 	headless = headless,
 	Random = Random,
 	os = osLib,
+	math = host.mathLibrary,
 	time = clock,
 	shared = {},
 	_G = {},
@@ -864,8 +884,8 @@ local function copyMessage(v, seen)
 	return t
 end
 method("Actor", "SendMessage", function(actor, name, ...)
-	if type(name) ~= "string" then
-		error(`Unable to cast {typeof(name)} to string`, 2)
+	if not actor:IsDescendantOf(game) then
+		error("Actor:SendMessage may only be called on Actors attached to the DataModel.", 0)
 	end
 	local args = table.pack(...)
 	local ok, err = pcall(function()

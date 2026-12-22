@@ -10,6 +10,7 @@ return function(host, env)
 	local SAFETY = "Safety callback API is not enabled"
 	local IMAGES = "AnimatedImage is not enabled"
 	local BETA = "Beta is not enabled"
+	host.ownArguments = host.ownArguments or {}
 	local REFUSED = {
 		ControlState = {
 			AddBoolField = CONTROL,
@@ -45,6 +46,7 @@ return function(host, env)
 			Space = "AudioStreamWriter is not enabled",
 			Write = "AudioStreamWriter is not enabled",
 		},
+		AdGui = { GetLayoutNodeTree = "Internal Permission is required for this feature." },
 		AuthService = { CanPromptAccountLinkAsync = "AuthService:CanPromptAccountLinkAsync: API is not yet enabled." },
 		ControllerPartSensor = { GetExtents = "ControllerPartSensor:GetExtents is not enabled" },
 		FeatureMatchingService = { CreateTable = "FeatureMatchingService:CreateTable is not yet enabled" },
@@ -52,6 +54,10 @@ return function(host, env)
 		GeometryService = {
 			BakeToMeshAsync = "GeometryService:BakeToMeshAsync: This API is not available yet",
 			SplitApartAsync = "GeometryService:SplitApartAsync: This API is not yet released!",
+		},
+		GuiService = {
+			DismissNotification = "GuiService:DismissNotification is not yet enabled!",
+			SendNotification = "GuiService:SendNotification is not yet enabled!",
 		},
 		HttpRbxApiService = { RequestLimitedAsync = "RequestLimitedAsync is disabled" },
 		InputBinding = { Recalibrate = "InputBinding:Recalibrate() is not enabled" },
@@ -75,8 +81,13 @@ return function(host, env)
 	}
 	-- These name the calling script, as an error raised in it would.
 	local POSITIONED = { ScriptService = true }
+	-- These refuse before looking at their arguments.
+	local FIRST = { AudioStreamReader = true, AudioStreamWriter = true }
 	for class, members in REFUSED do
 		for name, message in members do
+			if FIRST[class] then
+				host.ownArguments[`{class}.{name}`] = true
+			end
 			method(class, name, function()
 				error(message, if POSITIONED[class] then 2 else 0)
 			end)
@@ -111,7 +122,15 @@ return function(host, env)
 		"ShowPermissibleJoints",
 	})
 	-- A ValueCurve accepts keys and keeps none.
-	answers("ValueCurve", { "GetKeys", "GetKeyIndicesAtTime", "InsertKey", "InsertKeyValue" }, empty)
+	method("ValueCurve", "InsertKey", function(_, key)
+		if key == nil then
+			error("Argument 1 missing or nil", 0)
+		elseif typeof(key) ~= "ValueCurveKey" then
+			error(`Unable to cast {host.castName(key)} to ValueCurveKey`, 0)
+		end
+		return {}
+	end)
+	answers("ValueCurve", { "GetKeys", "GetKeyIndicesAtTime", "InsertKeyValue" }, empty)
 	answers("ValueCurve", { "RemoveKeyAtIndex", "SetKeys" }, zero)
 	answers("ValueCurve", { "GetKeyAtIndex" }, function()
 		return env.ValueCurveKey.new(0, nil, Enum.KeyInterpolationMode.Constant)

@@ -104,32 +104,36 @@ return function(host, env)
 	end
 	-- Fire takes a state of the action's Type, on an enabled action in an enabled
 	-- context, and changes nothing when the state is the same.
-	local function checked(a, v)
+	local function checked(a, v, who)
 		local want = KINDS[a.Type]
 		if typeof(v) ~= want then
-			error(`Unable to cast {typeof(v)} to {want} for an InputAction of Type {a.Type.Name}`, 3)
+			error(
+				`{who}:Fire() on InputActionType.{a.Type.Name} should be called with a {if want == "boolean" then "bool" else want} state`,
+				0
+			)
 		end
 		return v
 	end
 	-- The deprecated form sets the action itself, until its bindings next change it.
 	method("InputAction", "Fire", function(a, v)
-		checked(a, v)
-		if live(a) then
+		-- Without a context it is no action yet, whatever the state.
+		if live(a) and a:FindFirstAncestorOfClass("InputContext") then
+			checked(a, v, "Action")
 			set(a, v)
 		end
 	end)
 	method("InputBinding", "Fire", function(b, v)
 		if b.Type ~= Enum.InputBindingType.Scriptable then
-			error("InputBinding:Fire can only be called on a binding whose Type is Scriptable", 2)
+			error("InputBinding:Fire() can only be called when Type is Scriptable", 0)
 		end
 		local a = b.Parent
 		if typeof(a) ~= "Instance" or not a:IsA("InputAction") then
 			return
 		end
-		checked(a, v)
 		if not live(a) then
 			return
 		end
+		checked(a, v, "InputBinding")
 		store(b, v)
 		refresh(a)
 	end)

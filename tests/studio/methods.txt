@@ -1,0 +1,946 @@
+Folder:AddTag = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+Folder:Clone = all =<Folder>
+Folder:FindFirstAncestor = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+Folder:FindFirstAncestorOfClass = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+Folder:FindFirstAncestorWhichIsA = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+Folder:FindFirstChild = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strnum,instnum =nil:nil ; strstr !Unable to cast string to bool
+Folder:FindFirstChildOfClass = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+Folder:FindFirstChildWhichIsA = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strnum,instnum =nil:nil ; strstr !Unable to cast string to bool
+Folder:FindFirstDescendant = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !FindFirstDescendant is not enabled
+Folder:GetActor = all =nil:nil
+Folder:GetAttribute = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+Folder:GetAttributeChangedSignal = none,nil !Argument 1 missing or nil ; num,numnum =RBXScriptSignal:Signal 5AttributeChanged ; str,strstr,strnum =RBXScriptSignal:Signal xAttributeChanged ; tbl =RBXScriptSignal:Signal {}AttributeChanged ; inst,instnum =RBXScriptSignal:Signal InstanceAttributeChanged ; v3 =RBXScriptSignal:Signal 1, 1, 1AttributeChanged ; bool =RBXScriptSignal:Signal trueAttributeChanged
+Folder:GetAttributes = all =table#0
+Folder:GetChildren = all =table#0
+Folder:GetDescendants = all =table#0
+Folder:GetFullName = all ="Folder"
+Folder:GetPropertyChangedSignal = none,nil !Argument 1 missing or nil ; num,numnum !5 is not a valid property name. ; str,strstr,strnum !x is not a valid property name. ; tbl !{} is not a valid property name. ; inst,instnum !Instance is not a valid property name. ; v3 !1, 1, 1 is not a valid property name. ; bool !true is not a valid property name.
+Folder:GetStyled = none,nil !Argument 1 missing or nil ; num,numnum !GetStyled(): No such property named `5` ; str,strstr,strnum !GetStyled(): No such property named `x` ; tbl !GetStyled(): No such property named `{}` ; inst,instnum !GetStyled(): No such property named `Instance` ; v3 !GetStyled(): No such property named `1, 1, 1` ; bool !GetStyled(): No such property named `true`
+Folder:GetStyledPropertyChangedSignal = none,nil !Argument 1 missing or nil ; num,numnum !5 is not a valid property name. ; str,strstr,strnum !x is not a valid property name. ; tbl !{} is not a valid property name. ; inst,instnum !Instance is not a valid property name. ; v3 !1, 1, 1 is not a valid property name. ; bool !true is not a valid property name.
+Folder:GetTags = all =table#0
+Folder:HasTag = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =boolean:false
+Folder:IsA = none,nil !Argument 1 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum =boolean:false ; inst,instnum =boolean:true
+Folder:IsAncestorOf = none !Argument 1 missing or nil ; nil,inst,instnum =boolean:false ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Folder:IsDescendantOf = none !Argument 1 missing or nil ; nil =boolean:true ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum =boolean:false
+Folder:IsPropertyModified = none,nil !Argument 1 missing or nil ; num,numnum !Invalid argument to IsPropertyModified(): Class Folder has no property named `5` ; str,strstr,strnum !Invalid argument to IsPropertyModified(): Class Folder has no property named `x` ; tbl !Invalid argument to IsPropertyModified(): Class Folder has no property named `{}` ; inst,instnum !Invalid argument to IsPropertyModified(): Class Folder has no property named `Instance` ; v3 !Invalid argument to IsPropertyModified(): Class Folder has no property named `1, 1, 1` ; bool !Invalid argument to IsPropertyModified(): Class Folder has no property named `true`
+Folder:QueryDescendants = none !missing argument #2 to 'QueryDescendants' (string expected) ; nil !invalid argument #2 to 'QueryDescendants' (string expected, got nil) ; num,str,numnum,strstr,strnum =table#0 ; tbl !invalid argument #2 to 'QueryDescendants' (string expected, got table) ; inst,instnum !invalid argument #2 to 'QueryDescendants' (string expected, got Instance) ; v3 !invalid argument #2 to 'QueryDescendants' (string expected, got Vector3) ; bool !invalid argument #2 to 'QueryDescendants' (string expected, got boolean)
+Folder:RemoveTag = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+Folder:ResetPropertyToDefault = none,nil !Argument 1 missing or nil ; num,numnum !Invalid argument to ResetPropertyToDefault(): Class Folder has no property named `5` ; str,strstr,strnum !Invalid argument to ResetPropertyToDefault(): Class Folder has no property named `x` ; tbl !Invalid argument to ResetPropertyToDefault(): Class Folder has no property named `{}` ; inst,instnum !Invalid argument to ResetPropertyToDefault(): Class Folder has no property named `Instance` ; v3 !Invalid argument to ResetPropertyToDefault(): Class Folder has no property named `1, 1, 1` ; bool !Invalid argument to ResetPropertyToDefault(): Class Folder has no property named `true`
+Folder:SetAttribute = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+Folder:children = all =table#0
+Folder:destroy = all =
+Folder:findFirstChild = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strnum,instnum =nil:nil ; strstr !Unable to cast string to bool
+Folder:getChildren = all =table#0
+Folder:isA = none,nil !Argument 1 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum =boolean:false ; inst,instnum =boolean:true
+Folder:isDescendantOf = none !Argument 1 missing or nil ; nil =boolean:true ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum =boolean:false
+Folder:remove = all =
+AccessoryDescription:GetAppliedInstance = all !AccessoryDescription is not parented to a HumanoidDescription. Did you call ApplyDescription()?
+Actor:BindToMessage = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !Unable to cast double to Function ; strstr !Unable to cast string to Function
+Actor:BindToMessageParallel = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !Unable to cast double to Function ; strstr !Unable to cast string to Function
+Actor:GetBoundingBox = all =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1,Vector3:0, 0, 0
+Actor:GetExtentsSize = all =Vector3:0, 0, 0
+Actor:GetModelCFrame = all =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+Actor:GetModelSize = all =Vector3:0, 0, 0
+Actor:GetPivot = all =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+Actor:GetPrimaryPartCFrame = all !Model:GetPrimaryPartCFrame() failed because no PrimaryPart has been set, or the PrimaryPart no longer exists. Please set Model.PrimaryPart before using this.
+Actor:GetScale = all =1
+Actor:MakeJoints = all =
+Actor:MoveTo = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+Actor:PivotTo = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to CoordinateFrame ; str,strstr,strnum !Unable to cast string to CoordinateFrame ; tbl !Unable to cast Array to CoordinateFrame ; inst,instnum !Unable to cast Instance to CoordinateFrame ; v3 !Unable to cast Vector3 to CoordinateFrame ; bool !Unable to cast bool to CoordinateFrame
+Actor:ResetOrientationToIdentity = all =
+Actor:ScaleTo = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+Actor:SendMessage = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !Actor:SendMessage may only be called on Actors attached to the DataModel.
+Actor:SetIdentityOrientation = all =
+Actor:SetPrimaryPartCFrame = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to CoordinateFrame ; str,strstr,strnum !Unable to cast string to CoordinateFrame ; tbl !Unable to cast Array to CoordinateFrame ; inst,instnum !Unable to cast Instance to CoordinateFrame ; v3 !Unable to cast Vector3 to CoordinateFrame ; bool !Unable to cast bool to CoordinateFrame
+Actor:TranslateBy = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+Actor:breakJoints = all =
+Actor:makeJoints = all =
+Actor:move = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+Actor:moveTo = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+AdGui:GetGuiObjectsAtPosition = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; numnum =table#0
+AdGui:GetLayoutNodeTree = all !Internal Permission is required for this feature.
+AdGui:HandleLuaUIEvent = all !The current thread cannot call 'HandleLuaUIEvent' (lacking capability RobloxScript)
+AdGui:forwardStateToLuaUI = all !The current thread cannot call 'forwardStateToLuaUI' (lacking capability RobloxScript)
+AlignOrientation:GetDebugAppliedForce = none,nil !Argument 1 missing or nil ; num,bool,numnum !Querying applied forces is not currently supported. ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+AlignOrientation:GetDebugAppliedTorque = none,nil !Argument 1 missing or nil ; num,bool,numnum !Querying applied forces is not currently supported. ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+AnimationNodeDefinition:AddInputPin = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+AnimationNodeDefinition:GetOrderedInputPinNames = all =table#0
+AnimationNodeDefinition:RemoveInputPin = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+AnimationNodeDefinition:SetOrderedInputPinNames = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl = ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+AnimationPlayer:GetParameter = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !AnimationPlayer:GetParameter is not available yet!
+AnimationPlayer:GetParameterDefaults = all !The current thread cannot call 'GetParameterDefaults' (lacking capability RobloxScript)
+AnimationPlayer:Pause = all =
+AnimationPlayer:SetParameter = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !AnimationPlayer:SetParameter is not available yet!
+AnimationPlayer:Stop = all =
+AnimationRigData:Dump = all !The current thread cannot call 'Dump' (lacking capability RobloxScript)
+AnimationRigData:GetLabels = all !The current thread cannot call 'GetLabels' (lacking capability RobloxScript)
+AnimationRigData:GetNames = all !The current thread cannot call 'GetNames' (lacking capability RobloxScript)
+AnimationRigData:GetParents = all !The current thread cannot call 'GetParents' (lacking capability RobloxScript)
+AnimationRigData:GetPreTransforms = all !The current thread cannot call 'GetPreTransforms' (lacking capability RobloxScript)
+AnimationRigData:GetTransforms = all !The current thread cannot call 'GetTransforms' (lacking capability RobloxScript)
+AnimationRigData:Inspect = all !The current thread cannot call 'Inspect' (lacking capability PluginOrOpenCloud)
+AnimationRigData:IsValidR15 = all !The current thread cannot call 'IsValidR15' (lacking capability RobloxScript)
+AnimationRigData:IsValidR15Plus = all !The current thread cannot call 'IsValidR15Plus' (lacking capability RobloxScript)
+Animator:ApplyJointVelocities = none,nil !Argument 1 missing or nil ; num,str,inst,v3,bool,numnum,strstr,strnum,instnum !motors must be an array. ; tbl =
+Animator:GetTrackByAnimationId = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to ContentId ; str,strstr,strnum =nil:nil ; tbl !Unable to cast Array to ContentId ; inst,instnum !Unable to cast Instance to ContentId ; v3 !Unable to cast Vector3 to ContentId ; bool !Unable to cast bool to ContentId
+Animator:RegisterEvaluationParallelCallback = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Function ; str,strstr,strnum !Unable to cast string to Function ; tbl !Unable to cast Array to Function ; inst,instnum !Unable to cast Instance to Function ; v3 !Unable to cast Vector3 to Function ; bool !Unable to cast bool to Function
+Animator:StepAnimations = all !The current thread cannot call 'StepAnimations' (lacking capability PluginOrOpenCloud)
+Animator:StepAnimationsInternal = all !The current thread cannot call 'StepAnimationsInternal' (lacking capability RobloxScript)
+Animator:SynchronizeWith = all !The current thread cannot call 'SynchronizeWith' (lacking capability RobloxScript)
+Annotation:GetStringUniqueId = all !The current thread cannot call 'GetStringUniqueId' (lacking capability RobloxScript)
+Annotation:IsThreadParent = all !The current thread cannot call 'IsThreadParent' (lacking capability RobloxScript)
+AtmosphereSensor:Sense = all =
+Attachment:GetAxis = all =Vector3:1, 0, 0
+Attachment:GetConstraints = all =table#0
+Attachment:GetSecondaryAxis = all =Vector3:0, 1, 0
+Attachment:SetAxis = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+Attachment:SetSecondaryAxis = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+AudioAnalyzer:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioAnalyzer:GetInputPins = all =table#1
+AudioAnalyzer:GetOutputPins = all =table#0
+AudioAnalyzer:GetSpectrum = all =table#0
+AudioChannelMixer:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioChannelMixer:GetInputPins = all =table#13
+AudioChannelMixer:GetOutputPins = all =table#1
+AudioChannelSplitter:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioChannelSplitter:GetInputPins = all =table#1
+AudioChannelSplitter:GetOutputPins = all =table#13
+AudioChorus:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioChorus:GetInputPins = all =table#1
+AudioChorus:GetOutputPins = all =table#1
+AudioCompressor:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioCompressor:GetInputPins = all =table#2
+AudioCompressor:GetOutputPins = all =table#1
+AudioDeviceInput:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioDeviceInput:GetInputPins = all =table#0
+AudioDeviceInput:GetOutputPins = all =table#1
+AudioDeviceInput:GetUserIdAccessList = all =table#0
+AudioDeviceInput:SetUserIdAccessList = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl = ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+AudioDeviceOutput:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioDeviceOutput:GetInputPins = all =table#1
+AudioDeviceOutput:GetOutputPins = all =table#0
+AudioDistortion:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioDistortion:GetInputPins = all =table#1
+AudioDistortion:GetOutputPins = all =table#1
+AudioEcho:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioEcho:GetInputPins = all =table#1
+AudioEcho:GetOutputPins = all =table#1
+AudioEcho:Reset = all !The current thread cannot call 'Reset' (lacking capability RobloxScript)
+AudioEmitter:GetAngleAttenuation = all =table#0
+AudioEmitter:GetAudibilityFor = none !Argument 1 missing or nil ; nil,inst,instnum =0 ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+AudioEmitter:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioEmitter:GetDistanceAttenuation = all =table#0
+AudioEmitter:GetInputPins = all =table#1
+AudioEmitter:GetInteractingListeners = all =table#0
+AudioEmitter:GetOutputPins = all =table#0
+AudioEmitter:GetWorldCFrame = all =nil:nil
+AudioEmitter:SetAngleAttenuation = all =
+AudioEmitter:SetDistanceAttenuation = all =
+AudioEqualizer:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioEqualizer:GetInputPins = all =table#1
+AudioEqualizer:GetOutputPins = all =table#1
+AudioFader:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioFader:GetInputPins = all =table#1
+AudioFader:GetOutputPins = all =table#1
+AudioFilter:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioFilter:GetGainAt = none,nil !Argument 1 missing or nil ; num,bool,numnum =0 ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+AudioFilter:GetInputPins = all =table#1
+AudioFilter:GetOutputPins = all =table#1
+AudioFlanger:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioFlanger:GetInputPins = all =table#1
+AudioFlanger:GetOutputPins = all =table#1
+AudioGate:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioGate:GetInputPins = all =table#1
+AudioGate:GetOutputPins = all =table#1
+AudioGate:Reset = all !The current thread cannot call 'Reset' (lacking capability RobloxScript)
+AudioLimiter:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioLimiter:GetInputPins = all =table#1
+AudioLimiter:GetOutputPins = all =table#1
+AudioListener:GetAngleAttenuation = all =table#0
+AudioListener:GetAudibilityFor = none !Argument 1 missing or nil ; nil,inst,instnum =0 ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+AudioListener:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioListener:GetDistanceAttenuation = all =table#0
+AudioListener:GetInputPins = all =table#0
+AudioListener:GetInteractingEmitters = all =table#0
+AudioListener:GetOutputPins = all =table#1
+AudioListener:GetWorldCFrame = all =nil:nil
+AudioListener:Reset = all !The current thread cannot call 'Reset' (lacking capability RobloxScript)
+AudioListener:SetAngleAttenuation = all =
+AudioListener:SetDistanceAttenuation = all =
+AudioPitchShifter:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioPitchShifter:GetInputPins = all =table#1
+AudioPitchShifter:GetOutputPins = all =table#1
+AudioPlayer:Cancel = none,nil,num,bool,numnum =boolean:false ; str,strstr,strnum !Unable to cast string to int64 ; tbl !Unable to cast Array to int64 ; inst,instnum !Unable to cast Instance to int64 ; v3 !Unable to cast Vector3 to int64
+AudioPlayer:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioPlayer:GetInputPins = all =table#0
+AudioPlayer:GetOutputPins = all =table#1
+AudioPlayer:Stop = none,nil =nil:nil ; num,bool,numnum !AudioPlayer:Stop(atTime) cannot be used on the server ; str,strstr,strnum !Unable to cast string to double ; tbl !Unable to cast Array to double ; inst,instnum !Unable to cast Instance to double ; v3 !Unable to cast Vector3 to double
+AudioRecorder:Clear = all =
+AudioRecorder:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioRecorder:GetInputPins = all =table#1
+AudioRecorder:GetOutputPins = all =table#0
+AudioRecorder:GetTemporaryContent = all =Content:Content{SourceType=None}
+AudioRecorder:Stop = all =
+AudioReverb:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioReverb:GetInputPins = all =table#1
+AudioReverb:GetOutputPins = all =table#1
+AudioReverb:Reset = all !The current thread cannot call 'Reset' (lacking capability RobloxScript)
+AudioSpeechToText:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioSpeechToText:GetInputPins = all =table#1
+AudioSpeechToText:GetOutputPins = all =table#0
+AudioStreamReader:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioStreamReader:GetInputPins = all =table#1
+AudioStreamReader:GetOutputPins = all =table#0
+AudioStreamReader:Peek = all !AudioStreamReader is not enabled
+AudioStreamReader:Read = all !AudioStreamReader is not enabled
+AudioStreamWriter:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioStreamWriter:GetInputPins = all =table#0
+AudioStreamWriter:GetOutputPins = all =table#1
+AudioStreamWriter:Space = all !AudioStreamWriter is not enabled
+AudioStreamWriter:Write = all !AudioStreamWriter is not enabled
+AudioTextToSpeech:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioTextToSpeech:GetInputPins = all =table#0
+AudioTextToSpeech:GetOutputPins = all =table#1
+AudioTextToSpeech:Pause = all =
+AudioTextToSpeech:Unload = all =
+AudioTremolo:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioTremolo:GetInputPins = all =table#1
+AudioTremolo:GetOutputPins = all =table#1
+AudioWindSynthesizer:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+AudioWindSynthesizer:GetInputPins = all =table#0
+AudioWindSynthesizer:GetOutputPins = all =table#1
+AvatarAccessoryRules:willRemoveAccessory = all !The current thread cannot call 'willRemoveAccessory' (lacking capability RobloxScript)
+Beam:SetTextureOffset = none,nil,num,bool,numnum = ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+BillboardGui:GetScreenSpaceBounds = all !The current thread cannot call 'GetScreenSpaceBounds' (lacking capability RobloxScript)
+BindableEvent:Fire = all =
+BindableFunction:Invoke = all YIELDS
+BodyPosition:GetLastForce = all =Vector3:0, 0, 0
+BodyPosition:lastForce = all =Vector3:0, 0, 0
+BodyVelocity:GetLastForce = all =Vector3:0, 0, 0
+BodyVelocity:lastForce = all =Vector3:0, 0, 0
+Camera:GetLargestCutoffDistance = none !Argument 1 missing or nil ; nil !Expected table argument, got nil ; num,numnum !Expected table argument, got number ; str,strstr,strnum !Expected table argument, got string ; tbl =0 ; inst,instnum !Expected table argument, got userdata ; v3 !Expected table argument, got vector ; bool !Expected table argument, got boolean
+Camera:GetPanSpeed = all =0
+Camera:GetPartsObscuringTarget = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl !Argument 2 missing or nil ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+Camera:GetRenderCFrame = all =CFrame:0, 20, 20, 1, 0, -0, -0, 0.707106829, 0.707106829, 0, -0.707
+Camera:GetRoll = all =0
+Camera:GetTiltSpeed = all =0
+Camera:Interpolate = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to CoordinateFrame ; str,strstr,strnum !Unable to cast string to CoordinateFrame ; tbl !Unable to cast Array to CoordinateFrame ; inst,instnum !Unable to cast Instance to CoordinateFrame ; v3 !Unable to cast Vector3 to CoordinateFrame ; bool !Unable to cast bool to CoordinateFrame
+Camera:PanUnits = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+Camera:ScreenPointToRay = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float ; numnum =Ray:{3.1509347, 17.4183998, 21.8744946}, {0.702697098, -0.575728
+Camera:SetCameraPanMode = none,nil = ; num,numnum !Unable to cast double to CameraPanMode ; str,strstr,strnum !Unable to cast string to CameraPanMode ; tbl !Unable to cast Array to CameraPanMode ; inst,instnum !Unable to cast Instance to CameraPanMode ; v3 !Unable to cast Vector3 to CameraPanMode ; bool !Unable to cast bool to CameraPanMode
+Camera:SetImageServerView = all !The current thread cannot call 'SetImageServerView' (lacking capability RobloxScript)
+Camera:SetRoll = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+Camera:TiltUnits = none,nil !Argument 1 missing or nil ; num,bool,numnum =boolean:true ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+Camera:ViewportPointToRay = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float ; numnum =Ray:{3.1509347, 17.4183998, 21.8744946}, {0.702697098, -0.575728
+Camera:WorldToScreenPoint = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 =Vector3:0.5265750885009766, 0.5, 26.870058059692383,boolean:true ; bool !Unable to cast bool to Vector3
+Camera:WorldToViewportPoint = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 =Vector3:0.5265750885009766, 0.5, 26.870058059692383,boolean:true ; bool !Unable to cast bool to Vector3
+Camera:Zoom = all !The current thread cannot call 'Zoom' (lacking capability RobloxScript)
+Camera:ZoomToExtents = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to CoordinateFrame ; str,strstr,strnum !Unable to cast string to CoordinateFrame ; tbl !Unable to cast Array to CoordinateFrame ; inst,instnum !Unable to cast Instance to CoordinateFrame ; v3 !Unable to cast Vector3 to CoordinateFrame ; bool !Unable to cast bool to CoordinateFrame
+CanvasGroup:TweenPosition = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to UDim2 ; str,strstr,strnum !Unable to cast string to UDim2 ; tbl !Unable to cast Array to UDim2 ; inst,instnum !Unable to cast Instance to UDim2 ; v3 !Unable to cast Vector3 to UDim2 ; bool !Unable to cast bool to UDim2
+CanvasGroup:TweenPositionInternal = all !The current thread cannot call 'TweenPositionInternal' (lacking capability RobloxScript)
+CanvasGroup:TweenSize = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to UDim2 ; str,strstr,strnum !Unable to cast string to UDim2 ; tbl !Unable to cast Array to UDim2 ; inst,instnum !Unable to cast Instance to UDim2 ; v3 !Unable to cast Vector3 to UDim2 ; bool !Unable to cast bool to UDim2
+CanvasGroup:TweenSizeAndPosition = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to UDim2 ; str,strstr,strnum !Unable to cast string to UDim2 ; tbl !Unable to cast Array to UDim2 ; inst,instnum !Unable to cast Instance to UDim2 ; v3 !Unable to cast Vector3 to UDim2 ; bool !Unable to cast bool to UDim2
+CanvasGroup:TweenSizeAndPositionInternal = all !The current thread cannot call 'TweenSizeAndPositionInternal' (lacking capability RobloxScript)
+CanvasGroup:TweenSizeInternal = all !The current thread cannot call 'TweenSizeInternal' (lacking capability RobloxScript)
+CompositeValueCurve:GetComponentCurves = all =table#0
+CompositeValueCurve:GetValueAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =nil:nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+ControlState:AddBoolField = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strnum,instnum !ControlState is not enabled ; strstr !Unable to cast string to bool
+ControlState:AddCFrameField = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !ControlState is not enabled ; numnum,strnum,instnum !Unable to cast double to CoordinateFrame ; strstr !Unable to cast string to CoordinateFrame
+ControlState:AddInstanceField = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !ControlState is not enabled
+ControlState:AddIntField = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strnum,instnum !ControlState is not enabled ; strstr !Unable to cast string to double
+ControlState:AddNumberField = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strnum,instnum !ControlState is not enabled ; strstr !Unable to cast string to double
+ControlState:AddUnitVector3Field = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !ControlState is not enabled ; numnum,strnum,instnum !Unable to cast double to Vector3 ; strstr !Unable to cast string to Vector3
+ControlState:AddVector2Field = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !ControlState is not enabled ; numnum,strnum,instnum !Unable to cast double to Vector2 ; strstr !Unable to cast string to Vector2
+ControlState:AddVector3Field = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !ControlState is not enabled ; numnum,strnum,instnum !Unable to cast double to Vector3 ; strstr !Unable to cast string to Vector3
+ControlState:GetChangedState = none,nil =table#0 ; num,numnum !Unable to cast double to StateReferenceFrame ; str,strstr,strnum !Unable to cast string to StateReferenceFrame ; tbl !Unable to cast Array to StateReferenceFrame ; inst,instnum !Unable to cast Instance to StateReferenceFrame ; v3 !Unable to cast Vector3 to StateReferenceFrame ; bool !Unable to cast bool to StateReferenceFrame
+ControlState:GetReplicationWeight = all =0
+ControlState:GetState = none,nil =table#0 ; num,numnum !Unable to cast double to StateReferenceFrame ; str,strstr,strnum !Unable to cast string to StateReferenceFrame ; tbl !Unable to cast Array to StateReferenceFrame ; inst,instnum !Unable to cast Instance to StateReferenceFrame ; v3 !Unable to cast Vector3 to StateReferenceFrame ; bool !Unable to cast bool to StateReferenceFrame
+ControlState:HasField = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !ControlState.HasField is not enabled
+ControlState:SetField = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !ControlState is not enabled
+ControlState:UpdateFields = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl !ControlState is not enabled ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+ControllerPartSensor:GetExtents = all !ControllerPartSensor:GetExtents is not enabled
+CornerWedgePart:AngularAccelerationToTorque = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 =Vector3:inf, inf, inf ; bool !Unable to cast bool to Vector3
+CornerWedgePart:ApplyAngularImpulse = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+CornerWedgePart:ApplyImpulse = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+CornerWedgePart:ApplyImpulseAtPosition = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 !Argument 2 missing or nil ; bool !Unable to cast bool to Vector3
+CornerWedgePart:BindToCollisionSummaries = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Function ; str,strstr,strnum !Unable to cast string to Function ; tbl !Unable to cast Array to Function ; inst,instnum !Unable to cast Instance to Function ; v3 !Unable to cast Vector3 to Function ; bool !Unable to cast bool to Function
+CornerWedgePart:CanCollideWith = none !Argument 1 missing or nil ; nil,inst,instnum !CanCollideWith expects a BasePart argument. ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+CornerWedgePart:CanSetNetworkOwnership = all =boolean:false,"Can only call Network Ownership API on a"
+CornerWedgePart:GetClosestPointOnSurface = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 =Vector3:1, 0, 0 ; bool !Unable to cast bool to Vector3
+CornerWedgePart:GetConnectedParts = none,nil =table#1 ; num,bool,numnum =table#0 ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool
+CornerWedgePart:GetJoints = all =table#0
+CornerWedgePart:GetMass = all =1.8667
+CornerWedgePart:GetNetworkOwner = all !Can only call Network Ownership API on a part that is descendent of Workspace
+CornerWedgePart:GetNetworkOwnershipAuto = all !Can only call Network Ownership API on a part that is descendent of Workspace
+CornerWedgePart:GetNoCollisionConstraints = all =table#0
+CornerWedgePart:GetPhysicsCost = all !The current thread cannot call 'GetPhysicsCost' (lacking capability RobloxScript)
+CornerWedgePart:GetRenderCFrame = all =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+CornerWedgePart:GetRootPart = all =nil:nil
+CornerWedgePart:GetTouchingParts = all =table#0
+CornerWedgePart:GetVelocityAtPosition = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 =Vector3:0, 0, 0 ; bool !Unable to cast bool to Vector3
+CornerWedgePart:IsGrounded = all =boolean:false
+CornerWedgePart:MakeJoints = all =
+CornerWedgePart:Resize = none,nil !Argument 1 missing or nil ; num !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to NormalId ; tbl !Unable to cast Array to NormalId ; inst,instnum !Unable to cast Instance to NormalId ; v3 !Unable to cast Vector3 to NormalId ; bool !Unable to cast bool to NormalId ; numnum =boolean:true
+CornerWedgePart:SetNetworkOwner = none,nil,inst,instnum !Can only call Network Ownership API on a part that is descendent of Workspace ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+CornerWedgePart:SetNetworkOwnershipAuto = all !Can only call Network Ownership API on a part that is descendent of Workspace
+CornerWedgePart:TorqueToAngularAcceleration = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 =Vector3:0, 0, 0 ; bool !Unable to cast bool to Vector3
+CornerWedgePart:breakJoints = all =
+CornerWedgePart:getMass = all =1.8667
+CornerWedgePart:makeJoints = all =
+CornerWedgePart:resize = none,nil !Argument 1 missing or nil ; num !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to NormalId ; tbl !Unable to cast Array to NormalId ; inst,instnum !Unable to cast Instance to NormalId ; v3 !Unable to cast Vector3 to NormalId ; bool !Unable to cast bool to NormalId ; numnum =boolean:true
+CustomEvent:GetAttachedReceivers = all =table#0
+CustomEvent:SetValue = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+CustomEventReceiver:GetCurrentValue = all =0
+DataStoreIncrementOptions:GetMetadata = all =table#0
+DataStoreIncrementOptions:SetMetadata = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl = ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+DataStoreOptions:SetExperimentalFeatures = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl = ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+DataStoreSetOptions:GetMetadata = all =table#0
+DataStoreSetOptions:SetMetadata = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl = ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+Dialog:SetGuiObject = all !The current thread cannot call 'SetGuiObject' (lacking capability RobloxScript)
+Dialog:SignalDialogChoiceSelected = all !The current thread cannot call 'SignalDialogChoiceSelected' (lacking capability RobloxScript)
+DigitsRigDescription:GetFingerControl = none,nil !Argument 1 missing or nil ; num,bool,numnum =Vector3:0, 0, 0 ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+DigitsRigDescription:GetFingerTip = none,nil !Argument 1 missing or nil ; num,bool,numnum =Vector3:0, 0, 0 ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+DigitsRigDescription:GetJoint = all !The current thread cannot call 'GetJoint' (lacking capability RobloxScript)
+DigitsRigDescription:GetJointLabels = all !The current thread cannot call 'GetJointLabels' (lacking capability RobloxScript)
+DigitsRigDescription:GetTposeAdjustment = all !The current thread cannot call 'GetTposeAdjustment' (lacking capability RobloxScript)
+DigitsRigDescription:SetFingerControl = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; numnum !Unable to cast double to Vector3
+DigitsRigDescription:SetFingerTip = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; numnum !Unable to cast double to Vector3
+DigitsRigDescription:SetJoint = all !The current thread cannot call 'SetJoint' (lacking capability PluginOrOpenCloud)
+DigitsRigDescription:SetTposeAdjustment = all !The current thread cannot call 'SetTposeAdjustment' (lacking capability RobloxScript)
+DragDetector:AddConstraintFunction = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; numnum !Unable to cast double to Function
+DragDetector:GetReferenceFrame = all =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+DragDetector:RestartDrag = all =
+DragDetector:SetDragStyleFunction = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Function ; str,strstr,strnum !Unable to cast string to Function ; tbl !Unable to cast Array to Function ; inst,instnum !Unable to cast Instance to Function ; v3 !Unable to cast Vector3 to Function ; bool !Unable to cast bool to Function
+DragDetector:SetPermissionPolicyFunction = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Function ; str,strstr,strnum !Unable to cast string to Function ; tbl !Unable to cast Array to Function ; inst,instnum !Unable to cast Instance to Function ; v3 !Unable to cast Vector3 to Function ; bool !Unable to cast bool to Function
+Dragger:AxisRotate = none,nil = ; num,numnum !Unable to cast double to Axis ; str,strstr,strnum !Unable to cast string to Axis ; tbl !Unable to cast Array to Axis ; inst,instnum !Unable to cast Instance to Axis ; v3 !Unable to cast Vector3 to Axis ; bool !Unable to cast bool to Axis
+Dragger:MouseDown = none !Argument 1 missing or nil ; nil,inst !Argument 2 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; instnum !Unable to cast double to Vector3
+Dragger:MouseMove = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Ray ; str,strstr,strnum !Unable to cast string to Ray ; tbl !Unable to cast Array to Ray ; inst,instnum !Unable to cast Instance to Ray ; v3 !Unable to cast Vector3 to Ray ; bool !Unable to cast bool to Ray
+Dragger:MouseUp = all !Call to LuaDragger::mouseUp without mouseDown
+EulerRotationCurve:GetAnglesAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =table#0 ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+EulerRotationCurve:GetRotationAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =CFrame:0, 0, 0, 1, -0, 0, 0, 1, -0, 0, 0, 1 ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+EulerRotationCurve:X = all =<FloatCurve>
+EulerRotationCurve:Y = all =<FloatCurve>
+EulerRotationCurve:Z = all =<FloatCurve>
+FaceControls:GetStaticFacialPose = all !The current thread cannot call 'GetStaticFacialPose' (lacking capability PluginOrOpenCloud)
+FaceControls:HasOverrideFACSData = all !The current thread cannot call 'HasOverrideFACSData' (lacking capability RobloxScript)
+FaceControls:SetStaticFacialPose = all !The current thread cannot call 'SetStaticFacialPose' (lacking capability PluginOrOpenCloud)
+FeatureMatchingTable:GetSchema = all !FeatureMatchingTable:GetSchema is not yet enabled
+Fire:FastForward = all !The current thread cannot call 'FastForward' (lacking capability RobloxScript)
+Flag:Activate = all =
+Flag:Deactivate = all =
+FloatCurve:GetKeyAtIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum !FloatCurve index is out of range ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+FloatCurve:GetKeyIndicesAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =table#2 ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+FloatCurve:GetKeys = all =table#0
+FloatCurve:GetValueAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =nil:nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+FloatCurve:InsertKey = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to FloatCurveKey ; str,strstr,strnum !Unable to cast string to FloatCurveKey ; tbl !Unable to cast Array to FloatCurveKey ; inst,instnum !Unable to cast Instance to FloatCurveKey ; v3 !Unable to cast Vector3 to FloatCurveKey ; bool !Unable to cast bool to FloatCurveKey
+FloatCurve:RemoveKeyAtIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum =0 ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+FloatCurve:SetKeys = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl =0 ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+FunctionalTest:Error = all !Can't find TestService
+FunctionalTest:Failed = all !Can't find TestService
+FunctionalTest:Pass = all !Can't find TestService
+FunctionalTest:Passed = all !Can't find TestService
+FunctionalTest:Warn = all !Can't find TestService
+GeneratedFolder:SetPrimaryPart = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+HapticEffect:GetWaveformKeys = all !HapticEffect.Type is not Custom
+HapticEffect:SetWaveformKeys = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl !Cannot modify non-custom haptic effect! ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+HapticEffect:Stop = all =
+HeightmapImporterService:CancelImportHeightmap = all !The current thread cannot call 'CancelImportHeightmap' (lacking capability RobloxScript)
+HeightmapImporterService:ImportHeightmap = all !The current thread cannot call 'ImportHeightmap' (lacking capability RobloxScript)
+HeightmapImporterService:IsValidColormap = all !The current thread cannot call 'IsValidColormap' (lacking capability RobloxScript)
+HeightmapImporterService:IsValidHeightmap = all !The current thread cannot call 'IsValidHeightmap' (lacking capability RobloxScript)
+HeightmapImporterService:SetImportHeightmapPaused = all !The current thread cannot call 'SetImportHeightmapPaused' (lacking capability RobloxScript)
+HopperBin:Disable = all !The current thread cannot call 'Disable' (lacking capability RobloxScript)
+HopperBin:ToggleSelect = all !The current thread cannot call 'ToggleSelect' (lacking capability RobloxScript)
+Humanoid:AddAccessory = none !Argument 1 missing or nil ; nil,inst,instnum !AddAccessory should be passed a valid Accessory object. ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Humanoid:AddCustomStatus = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =boolean:false
+Humanoid:AddStatus = none,nil,str,strstr,strnum =boolean:false ; num,numnum !Unable to cast double to Status ; tbl !Unable to cast Array to Status ; inst,instnum !Unable to cast Instance to Status ; v3 !Unable to cast Vector3 to Status ; bool !Unable to cast bool to Status
+Humanoid:ApplyAvatarRules = all !The current thread cannot call 'ApplyAvatarRules' (lacking capability RobloxScript)
+Humanoid:ApplyDescription = none,nil !Argument 1 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum !Argument 1 is invalid: expected 'HumanoidDescription' instance type
+Humanoid:ApplyDescriptionReset = none,nil !Argument 1 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum !Argument 1 is invalid: expected 'HumanoidDescription' instance type
+Humanoid:BuildRigFromAttachments = all !Humanoid has no HumanoidRootPart.
+Humanoid:CacheDefaults = all !The current thread cannot call 'CacheDefaults' (lacking capability RobloxScript)
+Humanoid:ChangeState = none,nil,num,str,numnum,strstr,strnum = ; tbl !Unable to cast Array to HumanoidStateType ; inst,instnum !Unable to cast Instance to HumanoidStateType ; v3 !Unable to cast Vector3 to HumanoidStateType ; bool !Unable to cast bool to HumanoidStateType
+Humanoid:ComputeOriginalSizeForPart = all !The current thread cannot call 'ComputeOriginalSizeForPart' (lacking capability RobloxScript)
+Humanoid:ComputeR15BodyBoundingBox = all !The current thread cannot call 'ComputeR15BodyBoundingBox' (lacking capability RobloxScript)
+Humanoid:EquipTool = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Humanoid:GetAccessories = all =table#0
+Humanoid:GetAccessoryHandleScale = all !The current thread cannot call 'GetAccessoryHandleScale' (lacking capability RobloxScript)
+Humanoid:GetAppliedDescription = all =<HumanoidDescription>
+Humanoid:GetBodyPartR15 = none !Argument 1 missing or nil ; nil !GetBodyPartR15 must be passed a non-nil part. ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum =EnumItem:Enum.BodyPartR15.Unknown
+Humanoid:GetCanCollideOnDeath = none !Argument 1 missing or nil ; nil,inst !Argument 2 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; instnum !GetCanCollideOnDeath must be passed a non-nil part.
+Humanoid:GetLimb = none !Argument 1 missing or nil ; nil !GetLimb must be passed a non-nil part. ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum =EnumItem:Enum.Limb.Unknown
+Humanoid:GetMoveVelocity = all =Vector3:0, 0, 0
+Humanoid:GetRelativeVelocityAtFloor = all =Vector3:0, 0, 0
+Humanoid:GetState = all =EnumItem:Enum.HumanoidStateType.None
+Humanoid:GetStateEnabled = none,nil !Argument 1 missing or nil ; num,str,numnum,strstr,strnum =boolean:true ; tbl !Unable to cast Array to HumanoidStateType ; inst,instnum !Unable to cast Instance to HumanoidStateType ; v3 !Unable to cast Vector3 to HumanoidStateType ; bool !Unable to cast bool to HumanoidStateType
+Humanoid:GetStatuses = all =table#0
+Humanoid:HasCustomStatus = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =boolean:false
+Humanoid:HasStatus = none,nil,str,strstr,strnum =boolean:false ; num,numnum !Unable to cast double to Status ; tbl !Unable to cast Array to Status ; inst,instnum !Unable to cast Instance to Status ; v3 !Unable to cast Vector3 to Status ; bool !Unable to cast bool to Status
+Humanoid:Move = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+Humanoid:MoveTo = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+Humanoid:RemoveAccessories = all =
+Humanoid:RemoveCustomStatus = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =boolean:false
+Humanoid:RemoveStatus = none,nil,str,strstr,strnum =boolean:false ; num,numnum !Unable to cast double to Status ; tbl !Unable to cast Array to Status ; inst,instnum !Unable to cast Instance to Status ; v3 !Unable to cast Vector3 to Status ; bool !Unable to cast bool to Status
+Humanoid:ReplaceBodyPartR15 = none,nil !Argument 1 missing or nil ; num !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to BodyPartR15 ; tbl !Unable to cast Array to BodyPartR15 ; inst,instnum !Unable to cast Instance to BodyPartR15 ; v3 !Unable to cast Vector3 to BodyPartR15 ; bool !Unable to cast bool to BodyPartR15 ; numnum !Unable to cast value to Object
+Humanoid:SetClickToWalkEnabled = all !The current thread cannot call 'SetClickToWalkEnabled' (lacking capability RobloxScript)
+Humanoid:SetStateEnabled = none,nil !Argument 1 missing or nil ; num,str !Argument 2 missing or nil ; tbl !Unable to cast Array to HumanoidStateType ; inst,instnum !Unable to cast Instance to HumanoidStateType ; v3 !Unable to cast Vector3 to HumanoidStateType ; bool !Unable to cast bool to HumanoidStateType ; numnum,strnum = ; strstr !Unable to cast string to bool
+Humanoid:TakeDamage = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+Humanoid:UnequipTools = all =
+Humanoid:loadAnimation = none !Argument 1 missing or nil ; nil,inst,instnum !LoadAnimation requires an Animation object ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Humanoid:takeDamage = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+HumanoidController:BindButton = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Button ; str !Argument 2 missing or nil ; tbl !Unable to cast Array to Button ; inst,instnum !Unable to cast Instance to Button ; v3 !Unable to cast Vector3 to Button ; bool !Unable to cast bool to Button ; strstr,strnum =
+HumanoidController:GetButton = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Button ; str,strstr,strnum !Button has not been bound. Call BindButton first. ; tbl !Unable to cast Array to Button ; inst,instnum !Unable to cast Instance to Button ; v3 !Unable to cast Vector3 to Button ; bool !Unable to cast bool to Button
+HumanoidController:UnbindButton = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Button ; str,strstr,strnum = ; tbl !Unable to cast Array to Button ; inst,instnum !Unable to cast Instance to Button ; v3 !Unable to cast Vector3 to Button ; bool !Unable to cast bool to Button
+HumanoidController:bindButton = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Button ; str !Argument 2 missing or nil ; tbl !Unable to cast Array to Button ; inst,instnum !Unable to cast Instance to Button ; v3 !Unable to cast Vector3 to Button ; bool !Unable to cast bool to Button ; strstr,strnum =
+HumanoidController:getButton = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Button ; str,strstr,strnum !Button has not been bound. Call BindButton first. ; tbl !Unable to cast Array to Button ; inst,instnum !Unable to cast Instance to Button ; v3 !Unable to cast Vector3 to Button ; bool !Unable to cast bool to Button
+HumanoidDescription:AddEmote = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum = ; strstr !Unable to cast string to int64
+HumanoidDescription:GetAccessories = none,nil !Argument 1 missing or nil ; num,bool,numnum =table#0 ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool
+HumanoidDescription:GetEmotes = all =table#0
+HumanoidDescription:GetEquippedEmotes = all =table#0
+HumanoidDescription:RemoveEmote = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+HumanoidDescription:SetAccessories = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl !Argument 2 missing or nil ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+HumanoidDescription:SetEmotes = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl = ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+HumanoidDescription:SetEquippedEmotes = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl = ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+HumanoidRigDescription:AutoRig = all !The current thread cannot call 'AutoRig' (lacking capability RobloxScript)
+HumanoidRigDescription:GetContainedJointLabels = all !The current thread cannot call 'GetContainedJointLabels' (lacking capability RobloxScript)
+HumanoidRigDescription:GetJoint = all !The current thread cannot call 'GetJoint' (lacking capability PluginOrOpenCloud)
+HumanoidRigDescription:GetJointFromName = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+HumanoidRigDescription:GetJointLabels = all !The current thread cannot call 'GetJointLabels' (lacking capability RobloxScript)
+HumanoidRigDescription:GetJointNames = all =table#22
+HumanoidRigDescription:GetJointRangeMax = all !The current thread cannot call 'GetJointRangeMax' (lacking capability RobloxScript)
+HumanoidRigDescription:GetJointRangeMin = all !The current thread cannot call 'GetJointRangeMin' (lacking capability RobloxScript)
+HumanoidRigDescription:GetJointSize = all !The current thread cannot call 'GetJointSize' (lacking capability RobloxScript)
+HumanoidRigDescription:GetR15JointLabels = all !The current thread cannot call 'GetR15JointLabels' (lacking capability PluginOrOpenCloud)
+HumanoidRigDescription:GetR15JointNames = all =table#15
+HumanoidRigDescription:GetR6JointLabels = all !The current thread cannot call 'GetR6JointLabels' (lacking capability RobloxScript)
+HumanoidRigDescription:GetR6JointNames = all =table#6
+HumanoidRigDescription:GetTposeAdjustment = all !The current thread cannot call 'GetTposeAdjustment' (lacking capability RobloxScript)
+HumanoidRigDescription:SetJoint = all !The current thread cannot call 'SetJoint' (lacking capability PluginOrOpenCloud)
+HumanoidRigDescription:SetJointRangeMax = all !The current thread cannot call 'SetJointRangeMax' (lacking capability RobloxScript)
+HumanoidRigDescription:SetJointRangeMin = all !The current thread cannot call 'SetJointRangeMin' (lacking capability RobloxScript)
+HumanoidRigDescription:SetJointSize = all !The current thread cannot call 'SetJointSize' (lacking capability RobloxScript)
+HumanoidRigDescription:SetTposeAdjustment = all !The current thread cannot call 'SetTposeAdjustment' (lacking capability PluginOrOpenCloud)
+HumanoidRigDescription:ShowVolumes = all !The current thread cannot call 'ShowVolumes' (lacking capability RobloxScript)
+IKControl:GetChainCount = all =0
+IKControl:GetChainLength = all =0
+IKControl:GetNodeLocalCFrame = none,nil !Argument 1 missing or nil ; num,bool,numnum =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+IKControl:GetNodeWorldCFrame = none,nil !Argument 1 missing or nil ; num,bool,numnum =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+IKControl:GetRawFinalTarget = all =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+IKControl:GetSmoothedFinalTarget = all =CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+IKControl:Solve = all !The current thread cannot call 'Solve' (lacking capability RobloxScript)
+ImageButton:SetEnableContentImageSizeChangedEvents = all !The current thread cannot call 'SetEnableContentImageSizeChangedEvents' (lacking capability RobloxScript)
+ImageLabel:SetEnableContentImageSizeChangedEvents = all !The current thread cannot call 'SetEnableContentImageSizeChangedEvents' (lacking capability RobloxScript)
+InputAction:Fire = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+InputAction:GetInputBindings = all !The current thread cannot call 'GetInputBindings' (lacking capability RobloxScript)
+InputAction:GetPreferredBindingList = all !The current thread cannot call 'GetPreferredBindingList' (lacking capability RobloxScript)
+InputAction:GetState = all =boolean:false
+InputBinding:Fire = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !InputBinding:Fire() can only be called when Type is Scriptable
+InputBinding:Recalibrate = all !InputBinding:Recalibrate() is not enabled
+InputContext:GetInputActions = all !The current thread cannot call 'GetInputActions' (lacking capability RobloxScript)
+IntersectOperation:SubstituteGeometry = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Keyframe:AddMarker = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Keyframe:AddPose = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Keyframe:GetMarkers = all =table#0
+Keyframe:GetPoses = all =table#0
+Keyframe:RemoveMarker = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Keyframe:RemovePose = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+KeyframeSequence:AddKeyframe = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+KeyframeSequence:GetKeyframes = all =table#0
+KeyframeSequence:RemoveKeyframe = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+LocalScript:GetHash = all !The current thread cannot call 'GetHash' (lacking capability LocalUser)
+LocalizationTable:GetContents = all ="[]"
+LocalizationTable:GetEntries = all =table#0
+LocalizationTable:GetString = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !LocalizationTable does not contain key "5" ; strstr !LocalizationTable does not contain key "x"
+LocalizationTable:GetTranslator = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =<Translator>
+LocalizationTable:RemoveEntry = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+LocalizationTable:RemoveEntryValue = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+LocalizationTable:RemoveKey = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+LocalizationTable:RemoveTargetLocale = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+LocalizationTable:SetContents = none,nil !Argument 1 missing or nil ; num,tbl,bool,numnum !Root is not an array ; str,inst,strstr,strnum,instnum !JSON parse error: Invalid value. ; v3 !JSON parse error: The document root must not be followed by other values.
+LocalizationTable:SetEntries = none,nil !Argument 1 missing or nil ; num,str,inst,v3,bool,numnum,strstr,strnum,instnum !entries was not an array. ; tbl =
+LocalizationTable:SetEntry = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+LocalizationTable:SetEntryContext = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+LocalizationTable:SetEntryExample = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+LocalizationTable:SetEntryKey = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+LocalizationTable:SetEntrySource = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+LocalizationTable:SetEntryValue = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+LocalizationTable:SetIsExemptFromUGCAnalytics = all !The current thread cannot call 'SetIsExemptFromUGCAnalytics' (lacking capability RobloxScript)
+MakeupDescription:GetAppliedInstance = all !MakeupDescription is not parented to a HumanoidDescription. Did you call ApplyDescription()?
+MarkerCurve:GetMarkerAtIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum !MarkerCurve index is out of range ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+MarkerCurve:GetMarkers = all =table#0
+MarkerCurve:InsertMarkerAtTime = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float ; numnum =table#2
+MarkerCurve:RemoveMarkerAtIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum =0 ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+MemoryStoreService:GetDistributedCounter = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !MemoryStoreDistributedCounter is not enabled.
+MeshPart:ApplyMesh = none !Argument 1 missing or nil ; nil,inst,instnum !ApplyMesh requires an MeshPart object ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Motor:SetDesiredAngle = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+ParticleEmitter:Clear = all =
+ParticleEmitter:Emit = none,nil,num,bool,numnum = ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+ParticleEmitter:FastForward = all !The current thread cannot call 'FastForward' (lacking capability RobloxScript)
+ParticleEmitter2D:Clear = all =
+ParticleEmitter2D:Emit = none,nil,num,bool,numnum = ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+ParticleEmitter2D:FastForward = all !The current thread cannot call 'FastForward' (lacking capability RobloxScript)
+Path2D:GetBoundingRect = all =Rect:-3.40282347e+38, -3.40282347e+38, 3.40282347e+38, 3.40282347
+Path2D:GetControlPoint = none,nil !Argument 1 missing or nil ; num,numnum !Path2D:GetControlPoint() at index 5 access out of bounds ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; bool !Path2D:GetControlPoint() at index 1 access out of bounds
+Path2D:GetControlPoints = all =table#0
+Path2D:GetLength = all =0
+Path2D:GetMaxControlPoints = all =100
+Path2D:GetPositionOnCurve = none,nil !Argument 1 missing or nil ; num,bool,numnum !Path2D:GetPositionOnCurve() attempting to query with zero segments ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+Path2D:GetPositionOnCurveArcLength = none,nil !Argument 1 missing or nil ; num,bool,numnum !Path2D:GetPositionOnCurveArcLength() attempting to query with zero segments ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+Path2D:GetSegmentCount = all !The current thread cannot call 'GetSegmentCount' (lacking capability RobloxScript)
+Path2D:GetTangentOnCurve = none,nil !Argument 1 missing or nil ; num,bool,numnum !Path2D:GetTangentOnCurve() attempting to query with zero segments ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+Path2D:GetTangentOnCurveArcLength = none,nil !Argument 1 missing or nil ; num,bool,numnum !Path2D:GetTangentOnCurveArcLength() attempting to query with zero segments ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+Path2D:InsertControlPoint = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; numnum !Unable to cast double to Path2DControlPoint
+Path2D:RemoveControlPoint = none,nil !Argument 1 missing or nil ; num,numnum !Path2D:RemoveControlPoint() at index 5 access out of bounds ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; bool !Path2D:RemoveControlPoint() at index 1 access out of bounds
+Path2D:SetControlPoints = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl = ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+Path2D:UpdateControlPoint = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; numnum !Unable to cast double to Path2DControlPoint
+Path3D:GetControlPoint = all !The current thread cannot call 'GetControlPoint' (lacking capability RobloxScript)
+Path3D:GetControlPoints = all !The current thread cannot call 'GetControlPoints' (lacking capability RobloxScript)
+Path3D:GetLength = all !The current thread cannot call 'GetLength' (lacking capability RobloxScript)
+Path3D:GetMaxControlPoints = all !The current thread cannot call 'GetMaxControlPoints' (lacking capability RobloxScript)
+Path3D:GetPositionOnCurve = all !The current thread cannot call 'GetPositionOnCurve' (lacking capability RobloxScript)
+Path3D:GetPositionOnCurveArcLength = all !The current thread cannot call 'GetPositionOnCurveArcLength' (lacking capability RobloxScript)
+Path3D:GetSegmentCount = all !The current thread cannot call 'GetSegmentCount' (lacking capability RobloxScript)
+Path3D:GetTangentOnCurve = all !The current thread cannot call 'GetTangentOnCurve' (lacking capability RobloxScript)
+Path3D:GetTangentOnCurveArcLength = all !The current thread cannot call 'GetTangentOnCurveArcLength' (lacking capability RobloxScript)
+Path3D:InsertControlPoint = all !The current thread cannot call 'InsertControlPoint' (lacking capability RobloxScript)
+Path3D:RemoveControlPoint = all !The current thread cannot call 'RemoveControlPoint' (lacking capability RobloxScript)
+Path3D:SetControlPoints = all !The current thread cannot call 'SetControlPoints' (lacking capability RobloxScript)
+Path3D:UpdateControlPoint = all !The current thread cannot call 'UpdateControlPoint' (lacking capability RobloxScript)
+Pose:AddSubPose = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Pose:GetSubPoses = all =table#0
+Pose:RemoveSubPose = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+ProceduralModel:ForceGeneration = all =boolean:true
+ProximityPrompt:InputHoldBegin = all =
+ProximityPrompt:InputHoldEnd = all =
+RemoteEvent:FireAllClients = all =
+RemoteEvent:FireClient = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+RemoteEvent:FireServer = all =
+RemoteFunction:InvokeClient = none,nil !Argument 1 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum !Argument 1 is invalid: expected 'Player' instance type
+RemoteFunction:InvokeServer = all YIELDS
+RocketPropulsion:Abort = all =
+RocketPropulsion:Fire = all =
+RocketPropulsion:fire = all =
+RotationCurve:GetKeyAtIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum !RotationCurve index is out of range ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+RotationCurve:GetKeyIndicesAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =table#2 ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+RotationCurve:GetKeys = all =table#0
+RotationCurve:GetValueAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =nil:nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+RotationCurve:InsertKey = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to RotationCurveKey ; str,strstr,strnum !Unable to cast string to RotationCurveKey ; tbl !Unable to cast Array to RotationCurveKey ; inst,instnum !Unable to cast Instance to RotationCurveKey ; v3 !Unable to cast Vector3 to RotationCurveKey ; bool !Unable to cast bool to RotationCurveKey
+RotationCurve:RemoveKeyAtIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum =0 ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+RotationCurve:SetKeys = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl =0 ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+ScrollingFrame:ClearInertialScrolling = all !The current thread cannot call 'ClearInertialScrolling' (lacking capability RobloxScript)
+ScrollingFrame:GetSampledInertialVelocity = all !The current thread cannot call 'GetSampledInertialVelocity' (lacking capability RobloxScript)
+ScrollingFrame:GetScrollVelocity = all =Vector2:0, 0
+ScrollingFrame:ResetScrollVelocity = all =
+ScrollingFrame:ScrollToTop = all !The current thread cannot call 'ScrollToTop' (lacking capability RobloxScript)
+Seat:Sit = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+SkateboardPlatform:ApplySpecificImpulse = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 = ; bool !Unable to cast bool to Vector3
+Smoke:FastForward = all !The current thread cannot call 'FastForward' (lacking capability RobloxScript)
+Sound:GetWorldCFrame = all !The current thread cannot call 'GetWorldCFrame' (lacking capability RobloxScript)
+Sound:Pause = all =
+Sound:Resume = all =
+Sound:Stop = all =
+Sound:pause = all =
+Sound:play = all =
+Sound:stop = all =
+Sparkles:FastForward = all !The current thread cannot call 'FastForward' (lacking capability RobloxScript)
+StyleQuery:GetCondition = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+StyleQuery:GetConditions = all =table#0
+StyleQuery:SetCondition = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+StyleQuery:SetConditions = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl = ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+StyleRule:GetDefaultPropertyTransition = all =nil:nil
+StyleRule:GetProperties = all =table#0
+StyleRule:GetPropertiesResolved = all !The current thread cannot call 'GetPropertiesResolved' (lacking capability RobloxScript)
+StyleRule:GetProperty = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+StyleRule:GetPropertyResolved = all !The current thread cannot call 'GetPropertyResolved' (lacking capability RobloxScript)
+StyleRule:GetPropertyTransitions = all =table#0
+StyleRule:GetStyleRules = all =table#0
+StyleRule:InsertStyleRule = none !Argument 1 missing or nil ; nil,inst,instnum !InsertStyleRule(): Expected StyleRule, got nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+StyleRule:SetDefaultPropertyTransition = all =
+StyleRule:SetProperties = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl = ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+StyleRule:SetProperty = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+StyleRule:SetPropertyTransition = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+StyleRule:SetPropertyTransitions = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl = ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+StyleRule:SetStyleRules = none !Argument 1 missing or nil ; nil !Expected table argument, got nil ; num,numnum !Expected table argument, got number ; str,strstr,strnum !Expected table argument, got string ; tbl = ; inst,instnum !Expected table argument, got userdata ; v3 !Expected table argument, got vector ; bool !Expected table argument, got boolean
+StyleSheet:GetDerives = all =table#0
+StyleSheet:SetDerives = none !Argument 1 missing or nil ; nil !Expected table argument, got nil ; num,numnum !Expected table argument, got number ; str,strstr,strnum !Expected table argument, got string ; tbl = ; inst,instnum !Expected table argument, got userdata ; v3 !Expected table argument, got vector ; bool !Expected table argument, got boolean
+TerrainRegion:ApplyTransform = all !The current thread cannot call 'ApplyTransform' (lacking capability RobloxScript)
+TerrainRegion:ApplyTransformSubregion = all !The current thread cannot call 'ApplyTransformSubregion' (lacking capability RobloxScript)
+TerrainRegion:ConvertToSmooth = all !The current thread cannot call 'ConvertToSmooth' (lacking capability Plugin)
+TerrainRegion:GetRegionWireframe = all !The current thread cannot call 'GetRegionWireframe' (lacking capability RobloxScript)
+TestService:Check = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool ; numnum =
+TestService:Checkpoint = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool = ; numnum,strstr,strnum,instnum !Unable to cast value to Object
+TestService:ConvertSlimAcrToObj = all !The current thread cannot call 'ConvertSlimAcrToObj' (lacking capability RobloxScript)
+TestService:CreateExtraAssetsFileFromPropertySet = all !The current thread cannot call 'CreateExtraAssetsFileFromPropertySet' (lacking capability RobloxScript)
+TestService:Done = all =
+TestService:Error = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool = ; numnum,strstr,strnum,instnum !Unable to cast value to Object
+TestService:Fail = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool = ; numnum,strstr,strnum,instnum !Unable to cast value to Object
+TestService:GetTestControlSchema = all !The current thread cannot call 'GetTestControlSchema' (lacking capability InternalTest)
+TestService:GetTestControls = all !The current thread cannot call 'GetTestControls' (lacking capability InternalTest)
+TestService:Message = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool = ; numnum,strstr,strnum,instnum !Unable to cast value to Object
+TestService:RegisterRunner = all !The current thread cannot call 'RegisterRunner' (lacking capability InternalTest)
+TestService:RegisterTest = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !Unable to cast double to Function ; strstr !Unable to cast string to Function
+TestService:RegisterTestLegacy = all !The current thread cannot call 'RegisterTestLegacy' (lacking capability InternalTest)
+TestService:Require = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool ; numnum =
+TestService:ResetTestControl = all !The current thread cannot call 'ResetTestControl' (lacking capability InternalTest)
+TestService:Run = all !The current thread cannot call 'Run' (lacking capability Plugin)
+TestService:ScopeTime = all !ScopeTime is not a valid member of TestService
+TestService:SetTestControl = all !The current thread cannot call 'SetTestControl' (lacking capability InternalTest)
+TestService:SignalProfilingStart = all !The current thread cannot call 'SignalProfilingStart' (lacking capability InternalTest)
+TestService:SignalProfilingStop = all !The current thread cannot call 'SignalProfilingStop' (lacking capability InternalTest)
+TestService:StartTestSession = all !The current thread cannot call 'StartTestSession' (lacking capability InternalTest)
+TestService:StopTestSession = all !The current thread cannot call 'StopTestSession' (lacking capability InternalTest)
+TestService:TakeSnapshot = all !The current thread cannot call 'TakeSnapshot' (lacking capability InternalTest)
+TestService:TranscodePropertySet = all !The current thread cannot call 'TranscodePropertySet' (lacking capability RobloxScript)
+TestService:Warn = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool ; numnum =
+TestService:getTestSessionProviderStats = all !The current thread cannot call 'getTestSessionProviderStats' (lacking capability InternalTest)
+TestService:isFeatureEnabled = none,nil !Argument 1 missing or nil ; num,numnum !Flag 5 referenced from Lua isn't defined in C++ code ; str,strstr,strnum !Flag x referenced from Lua isn't defined in C++ code ; tbl !Flag {} referenced from Lua isn't defined in C++ code ; inst,instnum !Flag Instance referenced from Lua isn't defined in C++ code ; v3 !Flag 1, 1, 1 referenced from Lua isn't defined in C++ code ; bool !Flag true referenced from Lua isn't defined in C++ code
+TextBox:IsFocused = all =boolean:false
+TextBox:ReleaseFocus = none,nil,num,bool,numnum = ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool
+TextBox:ResetKeyboardMode = all !The current thread cannot call 'ResetKeyboardMode' (lacking capability RobloxScript)
+TextBox:SetTextFromInput = all !The current thread cannot call 'SetTextFromInput' (lacking capability RobloxScript)
+TextButton:SetTextFromInput = all !The current thread cannot call 'SetTextFromInput' (lacking capability RobloxScript)
+TextChannel:DisplaySystemMessage = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !DisplaySystemMessage error: TextChannel not a descendant of TextChatService
+TextLabel:SetTextFromInput = all !The current thread cannot call 'SetTextFromInput' (lacking capability RobloxScript)
+Trail:Clear = all =
+Tween:Cancel = all =
+Tween:Pause = all =
+UIDragDetector:AddConstraintFunction = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; numnum !Unable to cast double to Function
+UIDragDetector:GetReferencePosition = all =UDim2:{0, 0}, {0, 0}
+UIDragDetector:GetReferenceRotation = all =0
+UIDragDetector:SetDragStyleFunction = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Function ; str,strstr,strnum !Unable to cast string to Function ; tbl !Unable to cast Array to Function ; inst,instnum !Unable to cast Instance to Function ; v3 !Unable to cast Vector3 to Function ; bool !Unable to cast bool to Function
+UIGridLayout:ApplyLayout = all =
+UIGridLayout:SetCustomSortFunction = none,nil = ; num,numnum !Unable to cast double to Function ; str,strstr,strnum !Unable to cast string to Function ; tbl !Unable to cast Array to Function ; inst,instnum !Unable to cast Instance to Function ; v3 !Unable to cast Vector3 to Function ; bool !Unable to cast bool to Function
+UIPageLayout:JumpTo = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+UIPageLayout:JumpToIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+UIPageLayout:Next = all =
+UIPageLayout:Previous = all =
+UnreliableRemoteEvent:FireAllClients = all =
+UnreliableRemoteEvent:FireClient = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+UnreliableRemoteEvent:FireServer = all =
+ValueCurve:GetKeyAtIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum =ValueCurveKey: ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+ValueCurve:GetKeyIndicesAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =table#0 ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+ValueCurve:GetKeys = all =table#0
+ValueCurve:GetValueAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =nil:nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+ValueCurve:InsertKey = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to ValueCurveKey ; str,strstr,strnum !Unable to cast string to ValueCurveKey ; tbl !Unable to cast Array to ValueCurveKey ; inst,instnum !Unable to cast Instance to ValueCurveKey ; v3 !Unable to cast Vector3 to ValueCurveKey ; bool !Unable to cast bool to ValueCurveKey
+ValueCurve:InsertKeyValue = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float ; numnum =table#0
+ValueCurve:RemoveKeyAtIndex = none,nil !Argument 1 missing or nil ; num,bool,numnum =0 ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+ValueCurve:SetKeys = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl =0 ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+Vector3Curve:GetValueAtTime = none,nil !Argument 1 missing or nil ; num,bool,numnum =table#0 ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float
+Vector3Curve:X = all =<FloatCurve>
+Vector3Curve:Y = all =<FloatCurve>
+Vector3Curve:Z = all =<FloatCurve>
+VehicleSeat:Sit = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+VideoDisplay:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+VideoDisplay:GetInputPins = all =table#1
+VideoDisplay:GetOutputPins = all =table#0
+VideoFrame:Pause = all =
+VideoFrame:SetStudioPreview = all !The current thread cannot call 'SetStudioPreview' (lacking capability RobloxScript)
+VideoPlayer:GetConnectedWires = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+VideoPlayer:GetInputPins = all =table#0
+VideoPlayer:GetOutputPins = all =table#1
+VideoPlayer:Pause = all =
+VideoPlayer:SetStudioPreview = all !The current thread cannot call 'SetStudioPreview' (lacking capability RobloxScript)
+VideoPlayer:Unload = all =
+VirtualInputManager:Dump = all !The current thread cannot call 'Dump' (lacking capability RobloxScript)
+VirtualInputManager:HandleGamepadAxisInput = all !The current thread cannot call 'HandleGamepadAxisInput' (lacking capability RobloxScript)
+VirtualInputManager:HandleGamepadButtonInput = all !The current thread cannot call 'HandleGamepadButtonInput' (lacking capability RobloxScript)
+VirtualInputManager:HandleGamepadConnect = all !The current thread cannot call 'HandleGamepadConnect' (lacking capability RobloxScript)
+VirtualInputManager:HandleGamepadDisconnect = all !The current thread cannot call 'HandleGamepadDisconnect' (lacking capability RobloxScript)
+VirtualInputManager:SendAccelerometerEvent = all !The current thread cannot call 'SendAccelerometerEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendGravityEvent = all !The current thread cannot call 'SendGravityEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendGyroscopeEvent = all !The current thread cannot call 'SendGyroscopeEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendKeyEvent = all !The current thread cannot call 'SendKeyEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendMouseButtonEvent = all !The current thread cannot call 'SendMouseButtonEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendMouseMoveDeltaEvent = all !The current thread cannot call 'SendMouseMoveDeltaEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendMouseMoveEvent = all !The current thread cannot call 'SendMouseMoveEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendMouseWheelEvent = all !The current thread cannot call 'SendMouseWheelEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendScroll = all !The current thread cannot call 'SendScroll' (lacking capability RobloxScript)
+VirtualInputManager:SendTextInputCharacterEvent = all !The current thread cannot call 'SendTextInputCharacterEvent' (lacking capability RobloxScript)
+VirtualInputManager:SendTouchEvent = all !The current thread cannot call 'SendTouchEvent' (lacking capability RobloxScript)
+VirtualInputManager:SetInputTypesToIgnore = all !The current thread cannot call 'SetInputTypesToIgnore' (lacking capability RobloxScript)
+VirtualInputManager:WaitForInputEventsProcessed = all !The current thread cannot call 'WaitForInputEventsProcessed' (lacking capability RobloxScript)
+VirtualInputManager:sendRobloxEvent = all !The current thread cannot call 'sendRobloxEvent' (lacking capability RobloxScript)
+VirtualInputManager:sendThemeChangeEvent = all !The current thread cannot call 'sendThemeChangeEvent' (lacking capability RobloxScript)
+Wire:RenameToDefault = all !The current thread cannot call 'RenameToDefault' (lacking capability RobloxScript)
+WireframeHandleAdornment:AddLine = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 !Argument 2 missing or nil ; bool !Unable to cast bool to Vector3
+WireframeHandleAdornment:AddLines = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl = ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+WireframeHandleAdornment:AddPath = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Array ; str,strstr,strnum !Unable to cast string to Array ; tbl !Argument 2 missing or nil ; inst,instnum !Unable to cast Instance to Array ; v3 !Unable to cast Vector3 to Array ; bool !Unable to cast bool to Array
+WireframeHandleAdornment:AddText = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 !Argument 2 missing or nil ; bool !Unable to cast bool to Vector3
+WireframeHandleAdornment:Clear = all =
+WorkspaceAnnotation:GetAbsolutePosition = all !The current thread cannot call 'GetAbsolutePosition' (lacking capability RobloxScript)
+WorkspaceAnnotation:SetAdorneeOffsetFromAbsolutePosition = all !The current thread cannot call 'SetAdorneeOffsetFromAbsolutePosition' (lacking capability RobloxScript)
+WorldModel:ArePartsTouchingOthers = none !Argument 1 missing or nil ; nil !Expected table argument, got nil ; num,numnum !Expected table argument, got number ; str,strstr,strnum !Expected table argument, got string ; tbl =boolean:false ; inst,instnum !Expected table argument, got userdata ; v3 !Expected table argument, got vector ; bool !Expected table argument, got boolean
+WorldModel:Blockcast = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to CoordinateFrame ; str,strstr,strnum !Unable to cast string to CoordinateFrame ; tbl !Unable to cast Array to CoordinateFrame ; inst,instnum !Unable to cast Instance to CoordinateFrame ; v3 !Unable to cast Vector3 to CoordinateFrame ; bool !Unable to cast bool to CoordinateFrame
+WorldModel:BulkMoveTo = none !Argument 1 missing or nil ; nil !Expected table argument, got nil ; num,numnum !Expected table argument, got number ; str,strstr,strnum !Expected table argument, got string ; tbl !Argument 2 missing or nil ; inst,instnum !Expected table argument, got userdata ; v3 !Expected table argument, got vector ; bool !Expected table argument, got boolean
+WorldModel:CacheCurrentTerrain = all !The current thread cannot call 'CacheCurrentTerrain' (lacking capability RobloxScript)
+WorldModel:ClearCachedTerrain = all !The current thread cannot call 'ClearCachedTerrain' (lacking capability RobloxScript)
+WorldModel:CollisionGroupSetCollidable = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+WorldModel:CollisionGroupsAreCollidable = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum =boolean:true
+WorldModel:FindPartOnRay = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Ray ; str,strstr,strnum !Unable to cast string to Ray ; tbl !Unable to cast Array to Ray ; inst,instnum !Unable to cast Instance to Ray ; v3 !Unable to cast Vector3 to Ray ; bool !Unable to cast bool to Ray
+WorldModel:FindPartOnRayWithIgnoreList = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Ray ; str,strstr,strnum !Unable to cast string to Ray ; tbl !Unable to cast Array to Ray ; inst,instnum !Unable to cast Instance to Ray ; v3 !Unable to cast Vector3 to Ray ; bool !Unable to cast bool to Ray
+WorldModel:FindPartOnRayWithWhitelist = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Ray ; str,strstr,strnum !Unable to cast string to Ray ; tbl !Unable to cast Array to Ray ; inst,instnum !Unable to cast Instance to Ray ; v3 !Unable to cast Vector3 to Ray ; bool !Unable to cast bool to Ray
+WorldModel:FindPartsInRegion3 = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Region3 ; str,strstr,strnum !Unable to cast string to Region3 ; tbl !Unable to cast Array to Region3 ; inst,instnum !Unable to cast Instance to Region3 ; v3 !Unable to cast Vector3 to Region3 ; bool !Unable to cast bool to Region3
+WorldModel:FindPartsInRegion3WithIgnoreList = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Region3 ; str,strstr,strnum !Unable to cast string to Region3 ; tbl !Unable to cast Array to Region3 ; inst,instnum !Unable to cast Instance to Region3 ; v3 !Unable to cast Vector3 to Region3 ; bool !Unable to cast bool to Region3
+WorldModel:FindPartsInRegion3WithWhiteList = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Region3 ; str,strstr,strnum !Unable to cast string to Region3 ; tbl !Unable to cast Array to Region3 ; inst,instnum !Unable to cast Instance to Region3 ; v3 !Unable to cast Vector3 to Region3 ; bool !Unable to cast bool to Region3
+WorldModel:GetAwakeContactNormals = all !The current thread cannot call 'GetAwakeContactNormals' (lacking capability RobloxScript)
+WorldModel:GetAwakeContactParts = all !The current thread cannot call 'GetAwakeContactParts' (lacking capability RobloxScript)
+WorldModel:GetAwakeContactPositions = all !The current thread cannot call 'GetAwakeContactPositions' (lacking capability RobloxScript)
+WorldModel:GetAwakeRootParts = all !The current thread cannot call 'GetAwakeRootParts' (lacking capability RobloxScript)
+WorldModel:GetMaxCollisionGroups = all =32
+WorldModel:GetPartBoundsInBox = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to CoordinateFrame ; str,strstr,strnum !Unable to cast string to CoordinateFrame ; tbl !Unable to cast Array to CoordinateFrame ; inst,instnum !Unable to cast Instance to CoordinateFrame ; v3 !Unable to cast Vector3 to CoordinateFrame ; bool !Unable to cast bool to CoordinateFrame
+WorldModel:GetPartBoundsInRadius = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 !Argument 2 missing or nil ; bool !Unable to cast bool to Vector3
+WorldModel:GetPartsInPart = none !Argument 1 missing or nil ; nil,inst,instnum !Part parameter must be BasePart ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+WorldModel:GetRegisteredCollisionGroups = all =table#1
+WorldModel:IKMoveTo = all !The current thread cannot call 'IKMoveTo' (lacking capability Plugin)
+WorldModel:IsCollisionGroupRegistered = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =boolean:false
+WorldModel:IsRegion3Empty = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Region3 ; str,strstr,strnum !Unable to cast string to Region3 ; tbl !Unable to cast Array to Region3 ; inst,instnum !Unable to cast Instance to Region3 ; v3 !Unable to cast Vector3 to Region3 ; bool !Unable to cast bool to Region3
+WorldModel:IsRegion3EmptyWithIgnoreList = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Region3 ; str,strstr,strnum !Unable to cast string to Region3 ; tbl !Unable to cast Array to Region3 ; inst,instnum !Unable to cast Instance to Region3 ; v3 !Unable to cast Vector3 to Region3 ; bool !Unable to cast bool to Region3
+WorldModel:Raycast = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 !Argument 2 missing or nil ; bool !Unable to cast bool to Vector3
+WorldModel:RaycastCachedTerrain = all !The current thread cannot call 'RaycastCachedTerrain' (lacking capability RobloxScript)
+WorldModel:RegisterCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+WorldModel:RenameCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum =
+WorldModel:SetInsertPoint = all !The current thread cannot call 'SetInsertPoint' (lacking capability RobloxScript)
+WorldModel:Shapecast = none !Argument 1 missing or nil ; nil,inst !Argument 2 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; instnum !Unable to cast double to Vector3
+WorldModel:Simulate = all !The current thread cannot call 'Simulate' (lacking capability RobloxEngine)
+WorldModel:Spherecast = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Vector3 ; str,strstr,strnum !Unable to cast string to Vector3 ; tbl !Unable to cast Array to Vector3 ; inst,instnum !Unable to cast Instance to Vector3 ; v3 !Argument 2 missing or nil ; bool !Unable to cast bool to Vector3
+WorldModel:StepPhysics = all !The current thread cannot call 'StepPhysics' (lacking capability Plugin)
+WorldModel:UnregisterCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+WorldModel:findPartOnRay = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Ray ; str,strstr,strnum !Unable to cast string to Ray ; tbl !Unable to cast Array to Ray ; inst,instnum !Unable to cast Instance to Ray ; v3 !Unable to cast Vector3 to Ray ; bool !Unable to cast bool to Ray
+WorldModel:findPartsInRegion3 = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Region3 ; str,strstr,strnum !Unable to cast string to Region3 ; tbl !Unable to cast Array to Region3 ; inst,instnum !Unable to cast Instance to Region3 ; v3 !Unable to cast Vector3 to Region3 ; bool !Unable to cast bool to Region3
+WrapDeformer:GetCageOffset = all !The current thread cannot call 'GetCageOffset' (lacking capability RobloxScript)
+WrapDeformer:GetFaces = all !The current thread cannot call 'GetFaces' (lacking capability RobloxScript)
+WrapDeformer:GetUVs = all !The current thread cannot call 'GetUVs' (lacking capability RobloxScript)
+WrapDeformer:GetVertices = all !The current thread cannot call 'GetVertices' (lacking capability RobloxScript)
+WrapDeformer:IsHSRReady = all !The current thread cannot call 'IsHSRReady' (lacking capability RobloxScript)
+WrapDeformer:ModifyVertices = all !The current thread cannot call 'ModifyVertices' (lacking capability RobloxScript)
+WrapDeformer:SetCageMeshContent = none,nil !Argument 1 missing or nil ; num,str = ; tbl !Unable to cast Array to Content ; inst,instnum !Unable to cast Instance to Content ; v3 !Unable to cast Vector3 to Content ; bool !Unable to cast bool to Content ; numnum,strnum !Unable to cast double to CoordinateFrame ; strstr !Unable to cast string to CoordinateFrame
+WrapLayer:BeginReferenceFaceBindingPreview = all !The current thread cannot call 'BeginReferenceFaceBindingPreview' (lacking capability RobloxScript)
+WrapLayer:CancelReferenceFaceBindingPreview = all !The current thread cannot call 'CancelReferenceFaceBindingPreview' (lacking capability RobloxScript)
+WrapLayer:PreviewReferenceFaceBindingBatch = all !The current thread cannot call 'PreviewReferenceFaceBindingBatch' (lacking capability RobloxScript)
+TweenService:Create = none !Argument 1 missing or nil ; nil,inst !Argument 2 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; instnum !Unable to cast double to TweenInfo
+TweenService:GetValue = none,nil !Argument 1 missing or nil ; num,bool !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to float ; tbl !Unable to cast Array to float ; inst,instnum !Unable to cast Instance to float ; v3 !Unable to cast Vector3 to float ; numnum !Argument 3 missing or nil
+TweenService:GetValueFromTweenInfo = all !The current thread cannot call 'GetValueFromTweenInfo' (lacking capability RobloxScript)
+TweenService:SmoothDamp = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+CollectionService:AddTag = none !Argument 1 missing or nil ; nil !Argument 2 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+CollectionService:CreateCollection = none,nil !Argument 1 missing or nil ; num,str,inst,v3,bool =CollectionHandle:Collection ; tbl !Expected at least one filter ; numnum,strstr,strnum,instnum !Unable to cast value to Object
+CollectionService:GetAllCollections = all !The current thread cannot call 'GetAllCollections' (lacking capability RobloxScript)
+CollectionService:GetCollection = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+CollectionService:GetCollections = none !Argument 1 missing or nil ; nil,inst,instnum =table#0 ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+CollectionService:GetInstanceAddedSignal = none,nil !Argument 1 missing or nil ; num,numnum =RBXScriptSignal:Signal 5InstanceAdded ; str,strstr,strnum =RBXScriptSignal:Signal xInstanceAdded ; tbl =RBXScriptSignal:Signal {}InstanceAdded ; inst,instnum =RBXScriptSignal:Signal InstanceInstanceAdded ; v3 =RBXScriptSignal:Signal 1, 1, 1InstanceAdded ; bool =RBXScriptSignal:Signal trueInstanceAdded
+CollectionService:GetInstanceRemovedSignal = none,nil !Argument 1 missing or nil ; num,numnum =RBXScriptSignal:Signal 5InstanceRemoved ; str,strstr,strnum =RBXScriptSignal:Signal xInstanceRemoved ; tbl =RBXScriptSignal:Signal {}InstanceRemoved ; inst,instnum =RBXScriptSignal:Signal InstanceInstanceRemoved ; v3 =RBXScriptSignal:Signal 1, 1, 1InstanceRemoved ; bool =RBXScriptSignal:Signal trueInstanceRemoved
+CollectionService:GetTagAddedSignal = all !The current thread cannot call 'GetTagAddedSignal' (lacking capability RobloxScript)
+CollectionService:GetTagRemovedSignal = all !The current thread cannot call 'GetTagRemovedSignal' (lacking capability RobloxScript)
+CollectionService:GetTagged = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#1
+CollectionService:HasTag = none !Argument 1 missing or nil ; nil !Argument 2 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum =boolean:true ; instnum =boolean:false
+CollectionService:RemoveTag = none !Argument 1 missing or nil ; nil !Argument 2 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+Debris:AddItem = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Debris:SetLegacyMaxItems = all !The current thread cannot call 'SetLegacyMaxItems' (lacking capability LocalUser)
+Debris:addItem = none !Argument 1 missing or nil ; nil,inst,instnum = ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+PhysicsService:CollisionGroupContainsPart = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Unable to cast value to Object
+PhysicsService:CollisionGroupSetCollidable = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Argument 3 missing or nil
+PhysicsService:CollisionGroupsAreCollidable = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum =boolean:true
+PhysicsService:CreateCollisionGroup = none,nil !Argument 1 missing or nil ; num =1 ; str =2 ; tbl =3 ; inst =4 ; v3 =5 ; bool =6 ; numnum,strstr,strnum,instnum !Could not register collision group, the name already exists.
+PhysicsService:GetCollisionGroupId = none,nil !Argument 1 missing or nil ; num,numnum =1 ; str,strstr,strnum =2 ; tbl =3 ; inst,instnum =4 ; v3 =5 ; bool =6
+PhysicsService:GetCollisionGroupName = none,nil !Argument 1 missing or nil ; num,numnum ="1, 1, 1" ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int ; bool ="5"
+PhysicsService:GetCollisionGroups = all =table#7
+PhysicsService:GetMaxCollisionGroups = all =32
+PhysicsService:GetRegisteredCollisionGroups = all =table#7
+PhysicsService:IkSolve = all !The current thread cannot call 'IkSolve' (lacking capability RobloxScript)
+PhysicsService:IsCollisionGroupRegistered = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =boolean:true
+PhysicsService:LocalIkSolve = all !The current thread cannot call 'LocalIkSolve' (lacking capability LocalUser)
+PhysicsService:RegisterCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+PhysicsService:RemoveCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+PhysicsService:RenameCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum =
+PhysicsService:SetPartCollisionGroup = none !Argument 1 missing or nil ; nil,inst !Argument 2 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; instnum !Parameter 1 must be BasePart in SetPartCollisionGroup.
+PhysicsService:UnregisterCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+PathfindingService:CreatePath = none,nil,tbl =<Path> ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+Lighting:GetMoonPhase = all =0.75
+Lighting:SetMinutesAfterMidnight = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to double ; tbl !Unable to cast Array to double ; inst,instnum !Unable to cast Instance to double ; v3 !Unable to cast Vector3 to double
+Lighting:getMinutesAfterMidnight = all =5
+Lighting:setMinutesAfterMidnight = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to double ; tbl !Unable to cast Array to double ; inst,instnum !Unable to cast Instance to double ; v3 !Unable to cast Vector3 to double
+SoundService:GetAudioApiByDefault = all !The current thread cannot call 'GetAudioApiByDefault' (lacking capability RobloxScript)
+SoundService:GetAudioInstances = all !The current thread cannot call 'GetAudioInstances' (lacking capability RobloxScript)
+SoundService:GetInputDevice = all !The current thread cannot call 'GetInputDevice' (lacking capability InternalTest)
+SoundService:GetInputDevices = all !The current thread cannot call 'GetInputDevices' (lacking capability RobloxScript)
+SoundService:GetListener = all =EnumItem:Enum.ListenerType.Camera,nil:nil
+SoundService:GetListenerWorldCFrame = all !The current thread cannot call 'GetListenerWorldCFrame' (lacking capability RobloxScript)
+SoundService:GetOutputDevice = all !The current thread cannot call 'GetOutputDevice' (lacking capability RobloxScript)
+SoundService:GetOutputDevices = all !The current thread cannot call 'GetOutputDevices' (lacking capability RobloxScript)
+SoundService:GetPeakLevel = all !The current thread cannot call 'GetPeakLevel' (lacking capability RobloxScript)
+SoundService:GetSoundMemoryData = all !The current thread cannot call 'GetSoundMemoryData' (lacking capability RobloxScript)
+SoundService:InsertAsset = all !The current thread cannot call 'InsertAsset' (lacking capability RobloxScript)
+SoundService:OpenAttenuationCurveEditor = all !The current thread cannot call 'OpenAttenuationCurveEditor' (lacking capability Plugin)
+SoundService:OpenDirectionalCurveEditor = all !The current thread cannot call 'OpenDirectionalCurveEditor' (lacking capability Plugin)
+SoundService:SetAudioApiByDefault = all !The current thread cannot call 'SetAudioApiByDefault' (lacking capability RobloxScript)
+SoundService:SetInputDevice = all !The current thread cannot call 'SetInputDevice' (lacking capability InternalTest)
+SoundService:SetListener = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to ListenerType ; str,strstr,strnum !Unable to cast string to ListenerType ; tbl !Unable to cast Array to ListenerType ; inst,instnum !Unable to cast Instance to ListenerType ; v3 !Unable to cast Vector3 to ListenerType ; bool !Unable to cast bool to ListenerType
+SoundService:SetOutputDevice = all !The current thread cannot call 'SetOutputDevice' (lacking capability RobloxScript)
+SoundService:SetSoundEnabled = all !The current thread cannot call 'SetSoundEnabled' (lacking capability RobloxScript)
+Workspace:ApplyRecommendedStreamingSettings = all !The current thread cannot call 'ApplyRecommendedStreamingSettings' (lacking capability Plugin)
+Workspace:CalculateJumpDistance = all !The current thread cannot call 'CalculateJumpDistance' (lacking capability RobloxScript)
+Workspace:CalculateJumpHeight = all !The current thread cannot call 'CalculateJumpHeight' (lacking capability RobloxScript)
+Workspace:CalculateJumpPower = all !The current thread cannot call 'CalculateJumpPower' (lacking capability RobloxScript)
+Workspace:ExperimentalSolverIsEnabled = all !The current thread cannot call 'ExperimentalSolverIsEnabled' (lacking capability LocalUser)
+Workspace:GetNumAwakeParts = all =0
+Workspace:GetPhysicsThrottling = all =100
+Workspace:GetServerTimeNow = all =1.798e+09
+Workspace:JoinToOutsiders = none !Argument 1 missing or nil ; nil !Expected table argument, got nil ; num,numnum !Expected table argument, got number ; str,strstr,strnum !Expected table argument, got string ; tbl !Argument 2 missing or nil ; inst,instnum !Expected table argument, got userdata ; v3 !Expected table argument, got vector ; bool !Expected table argument, got boolean
+Workspace:MakeJoints = all !The current thread cannot call 'MakeJoints' (lacking capability Plugin)
+Workspace:PGSIsEnabled = all =boolean:true
+Workspace:SetAvatarUnificationMode = all !The current thread cannot call 'SetAvatarUnificationMode' (lacking capability RobloxScript)
+Workspace:SetMeshPartHeadsAndAccessories = all !The current thread cannot call 'SetMeshPartHeadsAndAccessories' (lacking capability RobloxScript)
+Workspace:SetPhysicsThrottleEnabled = all !The current thread cannot call 'SetPhysicsThrottleEnabled' (lacking capability LocalUser)
+Workspace:UnjoinFromOutsiders = none !Argument 1 missing or nil ; nil !Expected table argument, got nil ; num,numnum !Expected table argument, got number ; str,strstr,strnum !Expected table argument, got string ; tbl = ; inst,instnum !Expected table argument, got userdata ; v3 !Expected table argument, got vector ; bool !Expected table argument, got boolean
+Workspace:ZoomToExtents = all !The current thread cannot call 'ZoomToExtents' (lacking capability Plugin)
+Players:CreateHumanoidModelFromDescription = none,nil !Argument 1 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum !Argument 1 is invalid: expected 'HumanoidDescription' instance type
+Players:CreateHumanoidModelFromUserId = none,nil !Argument 1 missing or nil ; num,bool,numnum YIELDS ; str,strstr,strnum !Unable to cast string to User ; tbl !Unable to cast Array to User ; inst,instnum !Unable to cast Instance to User ; v3 !Unable to cast Vector3 to User
+Players:GetHumanoidDescriptionFromOutfitId = none,nil !Argument 1 missing or nil ; num,bool,numnum YIELDS ; str,strstr,strnum !Unable to cast string to int64 ; tbl !Unable to cast Array to int64 ; inst,instnum !Unable to cast Instance to int64 ; v3 !Unable to cast Vector3 to int64
+Players:playerFromCharacter = none !Argument 1 missing or nil ; nil,inst,instnum =nil:nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+Teams:GetTeams = all =table#0
+Teams:RebalanceTeams = all =
+TextService:GetFontMemoryData = all !The current thread cannot call 'GetFontMemoryData' (lacking capability RobloxScript)
+TextService:GetTextSize = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !Argument 3 missing or nil ; strstr !Unable to cast string to int
+TextService:SetResolutionScale = all !The current thread cannot call 'SetResolutionScale' (lacking capability RobloxScript)
+ContextActionService:BindAction = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !Unable to cast double to Function ; strstr !Unable to cast string to Function
+ContextActionService:BindActionAtPriority = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !Unable to cast double to Function ; strstr !Unable to cast string to Function
+ContextActionService:BindActionToInputTypes = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !Unable to cast double to Function ; strstr !Unable to cast string to Function
+ContextActionService:BindActivate = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to UserInputType ; str,strstr,strnum !Unable to cast string to UserInputType ; tbl !Unable to cast Array to UserInputType ; inst,instnum !Unable to cast Instance to UserInputType ; v3 !Unable to cast Vector3 to UserInputType ; bool !Unable to cast bool to UserInputType
+ContextActionService:BindCoreAction = all !The current thread cannot call 'BindCoreAction' (lacking capability RobloxScript)
+ContextActionService:BindCoreActionAtPriority = all !The current thread cannot call 'BindCoreActionAtPriority' (lacking capability RobloxScript)
+ContextActionService:BindCoreActivate = all !The current thread cannot call 'BindCoreActivate' (lacking capability RobloxScript)
+ContextActionService:CallFunction = all !The current thread cannot call 'CallFunction' (lacking capability RobloxScript)
+ContextActionService:FireActionButtonFoundSignal = all !The current thread cannot call 'FireActionButtonFoundSignal' (lacking capability RobloxScript)
+ContextActionService:GetAllBoundActionInfo = all =table#0
+ContextActionService:GetAllBoundCoreActionInfo = all !The current thread cannot call 'GetAllBoundCoreActionInfo' (lacking capability RobloxScript)
+ContextActionService:GetBoundActionInfo = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =table#0
+ContextActionService:GetBoundCoreActionInfo = all !The current thread cannot call 'GetBoundCoreActionInfo' (lacking capability RobloxScript)
+ContextActionService:GetButton = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =nil:nil
+ContextActionService:GetCurrentLocalToolIcon = all =""
+ContextActionService:GetInputContexts = all !The current thread cannot call 'GetInputContexts' (lacking capability RobloxScript)
+ContextActionService:GetInputSchemaKeyCodeTree = all !The current thread cannot call 'GetInputSchemaKeyCodeTree' (lacking capability RobloxScript)
+ContextActionService:SetDescription = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum =
+ContextActionService:SetImage = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum =
+ContextActionService:SetPosition = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strnum,instnum !Unable to cast double to UDim2 ; strstr !Unable to cast string to UDim2
+ContextActionService:SetTitle = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum =
+ContextActionService:UnbindAction = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+ContextActionService:UnbindActivate = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to UserInputType ; str,strstr,strnum !Unable to cast string to UserInputType ; tbl !Unable to cast Array to UserInputType ; inst,instnum !Unable to cast Instance to UserInputType ; v3 !Unable to cast Vector3 to UserInputType ; bool !Unable to cast bool to UserInputType
+ContextActionService:UnbindAllActions = all =
+ContextActionService:UnbindCoreAction = all !The current thread cannot call 'UnbindCoreAction' (lacking capability RobloxScript)
+ContextActionService:UnbindCoreActivate = all !The current thread cannot call 'UnbindCoreActivate' (lacking capability RobloxScript)
+LocalizationService:GetCorescriptLocalizations = all =table#0
+LocalizationService:SetRobloxLocaleId = all !The current thread cannot call 'SetRobloxLocaleId' (lacking capability RobloxScript)
+LocalizationService:StartTextScraper = all !The current thread cannot call 'StartTextScraper' (lacking capability RobloxScript)
+LocalizationService:StopTextScraper = all !The current thread cannot call 'StopTextScraper' (lacking capability RobloxScript)
+StarterGui:RegisterGetCore = all !The current thread cannot call 'RegisterGetCore' (lacking capability RobloxScript)
+StarterGui:RegisterSetCore = all !The current thread cannot call 'RegisterSetCore' (lacking capability RobloxScript)
+StarterGui:SetCore = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+StarterGui:SetCoreGuiEnabled = none,nil !Argument 1 missing or nil ; num !Argument 2 missing or nil ; str,strstr,strnum !Unable to cast string to CoreGuiType ; tbl !Unable to cast Array to CoreGuiType ; inst,instnum !Unable to cast Instance to CoreGuiType ; v3 !Unable to cast Vector3 to CoreGuiType ; bool !Unable to cast bool to CoreGuiType ; numnum =
+GuiService:AddCenterDialog = all !The current thread cannot call 'AddCenterDialog' (lacking capability RobloxScript)
+GuiService:AddKey = all !The current thread cannot call 'AddKey' (lacking capability RobloxScript)
+GuiService:AddSelectionParent = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Unable to cast value to Object
+GuiService:AddSelectionTuple = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+GuiService:AddSpecialKey = all !The current thread cannot call 'AddSpecialKey' (lacking capability RobloxScript)
+GuiService:BroadcastNotification = all !The current thread cannot call 'BroadcastNotification' (lacking capability RobloxScript)
+GuiService:ClearError = all !The current thread cannot call 'ClearError' (lacking capability RobloxScript)
+GuiService:CloseInspectMenu = all =
+GuiService:CloseStatsBasedOnInputString = all !The current thread cannot call 'CloseStatsBasedOnInputString' (lacking capability RobloxScript)
+GuiService:DismissNotification = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !GuiService:DismissNotification is not yet enabled!
+GuiService:ForceTenFootInterface = all !The current thread cannot call 'ForceTenFootInterface' (lacking capability RobloxScript)
+GuiService:GetAutoUIScaleHundredths = all !The current thread cannot call 'GetAutoUIScaleHundredths' (lacking capability RobloxScript)
+GuiService:GetBrickCount = all !The current thread cannot call 'GetBrickCount' (lacking capability RobloxScript)
+GuiService:GetClosestDialogToPosition = all !The current thread cannot call 'GetClosestDialogToPosition' (lacking capability RobloxScript)
+GuiService:GetClosestVisibleDialogToPosition = all !The current thread cannot call 'GetClosestVisibleDialogToPosition' (lacking capability RobloxScript)
+GuiService:GetEffectiveUIScaleHundredths = all !The current thread cannot call 'GetEffectiveUIScaleHundredths' (lacking capability RobloxScript)
+GuiService:GetErrorCode = all !The current thread cannot call 'GetErrorCode' (lacking capability RobloxScript)
+GuiService:GetErrorDetails = all !The current thread cannot call 'GetErrorDetails' (lacking capability RobloxScript)
+GuiService:GetErrorMessage = all !The current thread cannot call 'GetErrorMessage' (lacking capability RobloxScript)
+GuiService:GetErrorType = all !The current thread cannot call 'GetErrorType' (lacking capability RobloxScript)
+GuiService:GetGameplayPausedNotificationEnabled = all =boolean:true
+GuiService:GetGuiInset = all =Vector2:0, 0,Vector2:0, 0
+GuiService:GetGuiIsVisible = all !The current thread cannot call 'GetGuiIsVisible' (lacking capability RobloxScript)
+GuiService:GetHardwareSafeViewport = all !The current thread cannot call 'GetHardwareSafeViewport' (lacking capability RobloxScript)
+GuiService:GetInsetArea = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to ScreenInsets ; str,strstr,strnum !Unable to cast string to ScreenInsets ; tbl !Unable to cast Array to ScreenInsets ; inst,instnum !Unable to cast Instance to ScreenInsets ; v3 !Unable to cast Vector3 to ScreenInsets ; bool !Unable to cast bool to ScreenInsets
+GuiService:GetInspectMenuEnabled = all =boolean:true
+GuiService:GetNotificationTypeList = all !The current thread cannot call 'GetNotificationTypeList' (lacking capability RobloxScript)
+GuiService:GetRawScreenScale = all !The current thread cannot call 'GetRawScreenScale' (lacking capability RobloxScript)
+GuiService:GetResolutionScale = all !The current thread cannot call 'GetResolutionScale' (lacking capability RobloxScript)
+GuiService:GetSafeZoneOffsets = all !The current thread cannot call 'GetSafeZoneOffsets' (lacking capability RobloxScript)
+GuiService:GetScreenResolution = all !The current thread cannot call 'GetScreenResolution' (lacking capability RobloxScript)
+GuiService:GetUIScaleOptions = all !The current thread cannot call 'GetUIScaleOptions' (lacking capability RobloxScript)
+GuiService:GetUiMessage = all !The current thread cannot call 'GetUiMessage' (lacking capability RobloxScript)
+GuiService:IsMemoryTrackerEnabled = all !The current thread cannot call 'IsMemoryTrackerEnabled' (lacking capability RobloxScript)
+GuiService:IsTenFootInterface = all =boolean:false
+GuiService:OnNotificationDisplayed = all !The current thread cannot call 'OnNotificationDisplayed' (lacking capability RobloxScript)
+GuiService:OnNotificationInteraction = all !The current thread cannot call 'OnNotificationInteraction' (lacking capability RobloxScript)
+GuiService:OpenBrowserWindow = all !The current thread cannot call 'OpenBrowserWindow' (lacking capability RobloxScript)
+GuiService:OpenNativeOverlay = all !The current thread cannot call 'OpenNativeOverlay' (lacking capability RobloxScript)
+GuiService:RemoveCenterDialog = all !The current thread cannot call 'RemoveCenterDialog' (lacking capability RobloxScript)
+GuiService:RemoveKey = all !The current thread cannot call 'RemoveKey' (lacking capability RobloxScript)
+GuiService:RemoveSelectionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+GuiService:RemoveSpecialKey = all !The current thread cannot call 'RemoveSpecialKey' (lacking capability RobloxScript)
+GuiService:Select = none !Argument 1 missing or nil ; nil !GuiService:Select() called with a nil value ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum !Calling GuiService:Select() on an instance that is not a descendant of a BasePlayerGui
+GuiService:SendNotification = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Dictionary ; str,strstr,strnum !Unable to cast string to Dictionary ; tbl !GuiService:SendNotification is not yet enabled! ; inst,instnum !Unable to cast Instance to Dictionary ; v3 !Unable to cast Vector3 to Dictionary ; bool !Unable to cast bool to Dictionary
+GuiService:SendUIOcclusionMetricsForQueryRegion = all !The current thread cannot call 'SendUIOcclusionMetricsForQueryRegion' (lacking capability RobloxScript)
+GuiService:SetEmotesMenuOpen = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool
+GuiService:SetGameplayPausedNotificationEnabled = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool
+GuiService:SetGlobalGuiInset = all !The current thread cannot call 'SetGlobalGuiInset' (lacking capability RobloxScript)
+GuiService:SetHardwareSafeAreaInsets = all !The current thread cannot call 'SetHardwareSafeAreaInsets' (lacking capability RobloxScript)
+GuiService:SetInspectMenuEnabled = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to bool ; tbl !Unable to cast Array to bool ; inst,instnum !Unable to cast Instance to bool ; v3 !Unable to cast Vector3 to bool
+GuiService:SetMenuIsOpen = all !The current thread cannot call 'SetMenuIsOpen' (lacking capability RobloxScript)
+GuiService:SetSafeZoneOffsets = all !The current thread cannot call 'SetSafeZoneOffsets' (lacking capability RobloxScript)
+GuiService:SetTopbarInset = all !The current thread cannot call 'SetTopbarInset' (lacking capability RobloxScript)
+GuiService:SetUIScaleMultiplier = all !The current thread cannot call 'SetUIScaleMultiplier' (lacking capability RobloxScript)
+GuiService:SetUiMessage = all !The current thread cannot call 'SetUiMessage' (lacking capability LocalUser)
+GuiService:ShowStatsBasedOnInputString = all !The current thread cannot call 'ShowStatsBasedOnInputString' (lacking capability RobloxScript)
+GuiService:ToggleFullscreen = all !The current thread cannot call 'ToggleFullscreen' (lacking capability RobloxScript)
+GuiService:ToggleGuiIsVisibleIfAllowed = all !The current thread cannot call 'ToggleGuiIsVisibleIfAllowed' (lacking capability RobloxScript)
+MaterialService:GetBaseMaterialOverride = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Material ; str,strstr,strnum !Unable to cast string to Material ; tbl !Unable to cast Array to Material ; inst,instnum !Unable to cast Instance to Material ; v3 !Unable to cast Vector3 to Material ; bool !Unable to cast bool to Material
+MaterialService:GetIsMaterialActionAsToolEnabled = all !The current thread cannot call 'GetIsMaterialActionAsToolEnabled' (lacking capability RobloxScript)
+MaterialService:GetMaterialOverrideChanged = all !The current thread cannot call 'GetMaterialOverrideChanged' (lacking capability RobloxScript)
+MaterialService:GetMaterialVariant = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Material ; str,strstr,strnum !Unable to cast string to Material ; tbl !Unable to cast Array to Material ; inst,instnum !Unable to cast Instance to Material ; v3 !Unable to cast Vector3 to Material ; bool !Unable to cast bool to Material
+MaterialService:GetOverrideStatus = all !The current thread cannot call 'GetOverrideStatus' (lacking capability RobloxScript)
+MaterialService:SetBaseMaterialOverride = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to Material ; str,strstr,strnum !Unable to cast string to Material ; tbl !Unable to cast Array to Material ; inst,instnum !Unable to cast Instance to Material ; v3 !Unable to cast Vector3 to Material ; bool !Unable to cast bool to Material
+MaterialService:SetCurrentMaterial = all !The current thread cannot call 'SetCurrentMaterial' (lacking capability RobloxScript)
+MaterialService:SetUse2022Materials = all !The current thread cannot call 'SetUse2022Materials' (lacking capability PluginOrOpenCloud)
+MaterialService:ToggleMaterialFillToolEnabled = all !The current thread cannot call 'ToggleMaterialFillToolEnabled' (lacking capability RobloxScript)
+InsertService:ApproveAssetId = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to int64 ; tbl !Unable to cast Array to int64 ; inst,instnum !Unable to cast Instance to int64 ; v3 !Unable to cast Vector3 to int64
+InsertService:ApproveAssetVersionId = none,nil !Argument 1 missing or nil ; num,bool,numnum = ; str,strstr,strnum !Unable to cast string to int64 ; tbl !Unable to cast Array to int64 ; inst,instnum !Unable to cast Instance to int64 ; v3 !Unable to cast Vector3 to int64
+InsertService:GetBaseCategories = all !LuaWebService error
+InsertService:GetBaseSets = all !LuaWebService error
+InsertService:GetCollection = none,nil !Argument 1 missing or nil ; num,bool,numnum !LuaWebService error ; str,strstr,strnum !Unable to cast string to int64 ; tbl !Unable to cast Array to int64 ; inst,instnum !Unable to cast Instance to int64 ; v3 !Unable to cast Vector3 to int64
+InsertService:GetLocalFileContents = all !The current thread cannot call 'GetLocalFileContents' (lacking capability RobloxScript)
+InsertService:GetUserCategories = none,nil !Argument 1 missing or nil ; num,bool,numnum !LuaWebService error ; str,strstr,strnum !Unable to cast string to User ; tbl !Unable to cast Array to User ; inst,instnum !Unable to cast Instance to User ; v3 !Unable to cast Vector3 to User
+InsertService:GetUserSets = none,nil !Argument 1 missing or nil ; num,bool,numnum !LuaWebService error ; str,strstr,strnum !Unable to cast string to User ; tbl !Unable to cast Array to User ; inst,instnum !Unable to cast Instance to User ; v3 !Unable to cast Vector3 to User
+InsertService:Insert = none !Argument 1 missing or nil ; nil !instance must be non-nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; inst,instnum =
+Chat:FilterStringForBroadcast = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !Unable to cast value to Object
+Chat:ReconcileCommunicationAccess = all !The current thread cannot call 'ReconcileCommunicationAccess' (lacking capability RobloxScript)
+KeyframeSequenceProvider:GetAnimations = none,nil !Argument 1 missing or nil ; num,bool,numnum YIELDS ; str,strstr,strnum !Unable to cast string to User ; tbl !Unable to cast Array to User ; inst,instnum !Unable to cast Instance to User ; v3 !Unable to cast Vector3 to User
+KeyframeSequenceProvider:GetKeyframeSequence = all !The current thread cannot call 'GetKeyframeSequence' (lacking capability Plugin)
+KeyframeSequenceProvider:GetKeyframeSequenceById = all !The current thread cannot call 'GetKeyframeSequenceById' (lacking capability Plugin)
+KeyframeSequenceProvider:GetMemStats = all !The current thread cannot call 'GetMemStats' (lacking capability RobloxScript)
+KeyframeSequenceProvider:RegisterActiveKeyframeSequence = none !Argument 1 missing or nil ; nil,inst,instnum !Usage error: RegisterActiveKeyframeSequence can only be used in Solo mode. ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object
+VRService:GetTouchpadMode = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to VRTouchpad ; str,strstr,strnum !Unable to cast string to VRTouchpad ; tbl !Unable to cast Array to VRTouchpad ; inst,instnum !Unable to cast Instance to VRTouchpad ; v3 !Unable to cast Vector3 to VRTouchpad ; bool !Unable to cast bool to VRTouchpad
+VRService:GetUserCFrame = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to UserCFrame ; str,strstr,strnum !Unable to cast string to UserCFrame ; tbl !Unable to cast Array to UserCFrame ; inst,instnum !Unable to cast Instance to UserCFrame ; v3 !Unable to cast Vector3 to UserCFrame ; bool !Unable to cast bool to UserCFrame
+VRService:GetUserCFrameEnabled = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to UserCFrame ; str,strstr,strnum !Unable to cast string to UserCFrame ; tbl !Unable to cast Array to UserCFrame ; inst,instnum !Unable to cast Instance to UserCFrame ; v3 !Unable to cast Vector3 to UserCFrame ; bool !Unable to cast bool to UserCFrame
+VRService:IsMaquettes = all !The current thread cannot call 'IsMaquettes' (lacking capability RobloxScript)
+VRService:IsVRAppBuild = all !The current thread cannot call 'IsVRAppBuild' (lacking capability RobloxScript)
+VRService:RecenterUserHeadCFrame = all =
+VRService:SetTouchpadMode = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to VRTouchpad ; str,strstr,strnum !Unable to cast string to VRTouchpad ; tbl !Unable to cast Array to VRTouchpad ; inst,instnum !Unable to cast Instance to VRTouchpad ; v3 !Unable to cast Vector3 to VRTouchpad ; bool !Unable to cast bool to VRTouchpad
+HttpService:CreateWebStreamClient = none,nil !Argument 1 missing or nil ; num,numnum !Unable to cast double to WebStreamClientType ; str,strstr,strnum !Unable to cast string to WebStreamClientType ; tbl !Unable to cast Array to WebStreamClientType ; inst,instnum !Unable to cast Instance to WebStreamClientType ; v3 !Unable to cast Vector3 to WebStreamClientType ; bool !Unable to cast bool to WebStreamClientType
+HttpService:CreateWebStreamClientInternal = all !The current thread cannot call 'CreateWebStreamClientInternal' (lacking capability RobloxScript)
+HttpService:GetSecret = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !Can't find secret with given key
+HttpService:GetUserAgent = all !The current thread cannot call 'GetUserAgent' (lacking capability RobloxScript)
+HttpService:JSONDecode = none,nil !Argument 1 missing or nil ; num,numnum =5 ; str,inst,v3,strstr,strnum,instnum !Can't parse JSON ; tbl =table#0 ; bool =boolean:true
+HttpService:JSONEncode = none !Argument 1 missing or nil ; nil,inst,v3,instnum ="null" ; num,numnum ="5" ; str,strstr,strnum =""x"" ; tbl ="[]" ; bool ="true"
+StarterPlayer:ClearDefaults = all !The current thread cannot call 'ClearDefaults' (lacking capability RobloxScript)
+LogService:ClearOutput = all =
+LogService:Error = none,nil !Argument 2 missing or nil ; num,numnum !5 ; str,strstr,strnum !x ; tbl !{} ; inst,instnum !Instance ; v3 !1, 1, 1 ; bool !true
+LogService:ExecuteScript = all !The current thread cannot call 'ExecuteScript' (lacking capability RobloxScript)
+LogService:GetLogger = none !missing argument #2 to 'GetLogger' (string expected) ; nil !invalid argument #2 to 'GetLogger' (string expected, got nil) ; num,str,numnum,strstr,strnum =Object:Logger ; tbl !invalid argument #2 to 'GetLogger' (string expected, got table) ; inst,instnum !invalid argument #2 to 'GetLogger' (string expected, got Instance) ; v3 !invalid argument #2 to 'GetLogger' (string expected, got Vector3) ; bool !invalid argument #2 to 'GetLogger' (string expected, got boolean)
+LogService:Info = none,nil !Argument 2 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+LogService:Log = none,nil !Argument 2 missing or nil ; num,numnum !Unable to cast double to MessageType ; str,strstr,strnum !Unable to cast string to MessageType ; tbl !Unable to cast Array to MessageType ; inst,instnum !Unable to cast Instance to MessageType ; v3 !Unable to cast Vector3 to MessageType ; bool !Unable to cast bool to MessageType
+LogService:Output = none,nil !Argument 2 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+LogService:Warn = none,nil !Argument 2 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =
+TextChatService:DisplayBubble = none !Argument 1 missing or nil ; nil,inst !Argument 2 missing or nil ; num,str,tbl,v3,bool,numnum,strstr,strnum !Unable to cast value to Object ; instnum !partOrCharacter must be in the Workspace
+TextChatService:GetTextChannelWindows = all !The current thread cannot call 'GetTextChannelWindows' (lacking capability RobloxScript)
+TextChatService:setModerationModeEnabled = all !The current thread cannot call 'setModerationModeEnabled' (lacking capability RobloxScript)

@@ -235,12 +235,12 @@ def write_rules(classes, docs):
 
 
 # The parameters a script can leave out although ReflectionService lists no default for
-# them, from the "name?: type" and "name: type?" marks in the reference's signatures. "*" stands for all of
-# them, for a method the reference does not describe.
+# them, from the "name?: type" and "name: type?" marks in the reference's signatures. 
 def optional_parameters(text, name, parameters):
     signatures = re.findall(r"`" + re.escape(name) + r"\((.*?)\)(?:: .*?)?`", text)
     if not signatures:
-        return ["*"]
+        # Studio asks for every parameter of the methods the reference leaves out.
+        return []
     found = []
     for index, (parameter, default) in enumerate(parameters, 1):
         marks = [re.search(rf"\b{re.escape(parameter)}(\??): [^,]*?(\??)(?:,|$)", s) for s in signatures]
@@ -252,9 +252,25 @@ def optional_parameters(text, name, parameters):
 # Parameters neither source marks that Studio let a script leave out on 2026-12-22.
 MEASURED = {
     "AudioEmitter.SetAngleAttenuation": ["1"],
+    "AudioEmitter.SetDistanceAttenuation": ["1"],
     "AudioListener.SetAngleAttenuation": ["1"],
+    "AudioListener.SetDistanceAttenuation": ["1"],
+    "HttpService.JSONEncode": ["1"],
+    "Instance.SetAttribute": ["2"],
     "Instance.WaitForChild": ["2"],
     "SocialService.PromptFeedbackSubmissionAsync": ["1"],
+    "StarterGui.SetCore": ["2"],
+    "StyleQuery.SetCondition": ["2"],
+    "StyleRule.SetDefaultPropertyTransition": ["1"],
+    "StyleRule.SetProperty": ["2"],
+    "StyleRule.SetPropertyTransition": ["2"],
+    "TestService.Check": ["3"],
+    "TestService.Checkpoint": ["2"],
+    "TestService.Error": ["2"],
+    "TestService.Fail": ["2"],
+    "TestService.Message": ["2"],
+    "TestService.Require": ["3"],
+    "TestService.Warn": ["3"],
 }
 
 

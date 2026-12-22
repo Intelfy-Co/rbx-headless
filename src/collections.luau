@@ -584,7 +584,7 @@ return function(host, env, heartbeat, isDestroyed)
 		return #state(value).members
 	end
 
-	local make, getState = host.datatype("Collection", {
+	local make, getState = host.datatype("CollectionHandle", {
 		index = function(s, key)
 			if key == "Query" then
 				return s.query
@@ -686,6 +686,9 @@ return function(host, env, heartbeat, isDestroyed)
 			error(`invalid argument #2 to 'CreateCollection' (Instance expected, got {typeof(root)})`, 2)
 		end
 		usesProperty, usesRadius = {}, false
+		if not string.find(query, "[^{}%s]") then
+			error("Expected at least one filter", 0)
+		end
 		local ok, list = pcall(parse, query)
 		if not ok then
 			error(list, 2)
@@ -727,7 +730,7 @@ return function(host, env, heartbeat, isDestroyed)
 	end)
 	host.method("CollectionService", "GetCollections", function(_, instance)
 		if typeof(instance) ~= "Instance" then
-			error(`invalid argument #1 to 'GetCollections' (Instance expected, got {typeof(instance)})`, 2)
+			return {}
 		end
 		local list = {}
 		for _, s in active do

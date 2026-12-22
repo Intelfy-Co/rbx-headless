@@ -119,7 +119,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 76. [x] **Sound listener and mixer clock.** (#29) SoundService `SetListener`, `GetListener` and `GetMixerTime`.
 77. [x] **Verified players and profiles.** (#29) `Player:IsVerified` and `Players:GetProfileConfigurationFromUserIdAsync`, from fixtures. Trading and ranked modes gate on verification when a player joins.
 78. [x] **GUI insets.** (#30) The top bar and device safe areas: `GuiService:GetInsetArea` and `GetGuiInset`, ScreenGui `ScreenInsets` and `IgnoreGuiInset` in the estimated layout, and `TopbarInset`. HUD code places itself below the top bar at startup.
-79. [x] **Notifications.** (#30) GuiService `SendNotification` and `DismissNotification`, with their button, display and dismiss callbacks, and a test helper to press a button.
+79. [x] **Notifications.** (#30) GuiService `SendNotification` and `DismissNotification`, with their button, display and dismiss callbacks, and a test helper to press a button. Studio now refuses both as not yet enabled, so since #75 they do so here.
 80. [x] **Surface joints.** (#30) Workspace `JoinToOutsiders` and `UnjoinFromOutsiders`, welding parts to touching outsiders. Building games call them when a player places a part.
 81. [x] **Terrain cell helpers.** (#30) Terrain `WorldToCellPreferEmpty`, `WorldToCellPreferSolid`, `CountCells`, `CopyRegion` and `PasteRegion`.
 82. [x] **Voxel channels and material slots.** (#30) Terrain `ReadVoxelChannels`, `WriteVoxelChannels`, `GetMaterialSlot`, `SetMaterialSlot` and `ResetMaterialSlot`.
@@ -220,7 +220,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 169. [x] **Click-to-move.** (#41) With the ClickToMove movement mode, clicking the ground walks the local character there along a path. Roblox's controller takes a right-click or a touch tap.
 170. [x] **Vehicle camera.** (#41) A VehicleSeat subject gets Roblox's vehicle camera, which follows the vehicle's heading and speed.
 171. [x] **Camera toggle mode.** (#41) The CameraToggle movement mode toggles between locked and free rotation with the right mouse button, as Roblox documents, raising the camera while locked.
-172. [x] **Seats.** (#41) A character that touches an enabled Seat or VehicleSeat sits on it, welded 2 studs above it by a SeatWeld, with Occupant, SeatPart, Sit and the Seated state and event, as Roblox documents, and rides along as the seat moves. A jump or destroying the SeatWeld gets it up, with Roblox's 3-second cooldown before it sits on that seat again. `Seat:Sit` seats it the same way. Games with chairs and vehicles rely on this at startup.
+172. [x] **Seats.** (#41) A character that touches an enabled Seat or VehicleSeat sits on it, welded to it by a SeatWeld, with Occupant, SeatPart, Sit and the Seated state and event, as Roblox documents, and rides along as the seat moves. A jump gets it up, with Roblox's 3-second cooldown before it sits on that seat again. `Seat:Sit` seats it the same way. Games with chairs and vehicles rely on this at startup.
 173. [x] **Vehicle seat controls.** (#41) The occupant's default controls set a VehicleSeat's ThrottleFloat and SteerFloat every frame, and Throttle and Steer with them, as Roblox's VehicleController does, and server scripts read them. Car scripts read them in their main loop.
 174. [x] **Touch devices' preferred input.** (#41) PreferredInput is Touch on a client with TouchEnabled and no keyboard, mouse or gamepad, as Roblox documents, so the touch controls and touch camera modes start without a test setting it.
 175. [x] **Classic thumbstick.** (#41) The Thumbstick touch movement mode's fixed thumbstick walks the local character, as Roblox's ClassicThumbstick does.
@@ -455,7 +455,13 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 368. [x] **Class defaults.** (#75) Every readable property of the 666 classes Studio lists starts with Studio's value, or refuses to be read in its words.
 369. [x] **Closed properties.** (#75) The place's scripts get Studio's error for the 877 reads and writes that the engine, a capability or read-only access refuses. Tests can still set them.
 370. [x] **Camera angles.** (#75) DiagonalFieldOfView and MaxAxisFieldOfView follow Studio's formula, whose diagonal leaves out a square root.
-371. [x] **More replayed answers.** (#75) `cargo test --test studio` replays 2,275 recorded cases, up from 403 at first. They cover operators, arguments, rotations, odd values and class defaults.
+371. [x] **More replayed answers.** (#75) `cargo test --test studio` replays 3,320 recorded cases, up from 403 at first. They cover operators, arguments, rotations, odd values, class defaults, methods and humanoid states.
+372. [x] **Humanoid states.** (#75) A humanoid changes state once a frame with Studio's timing and order of events, for every `ChangeState`, disabled state, `Jump`, `Sit` and `PlatformStand`.
+373. [x] **Deaths and necks.** (#75) Death leaves the joints and collisions Studio leaves on R6 and R15 rigs. `RequiresNeck` kills on a lost head, torso or neck joint, and Health clamps as in Studio.
+374. [x] **Seat order.** (#75) Sitting and standing up set Occupant, SeatPart, Sit, the SeatWeld and the state in Studio's order and place, on both rigs.
+375. [x] **Method answers.** (#75) 946 methods, called on fresh objects with twelve kinds of arguments, return or refuse as Studio does in all but 8. Methods whose answers depend on the session were left out.
+376. [x] **Characters under streaming.** (#75) A character's body parts always reach every client. Before, a far one could arrive with only its Humanoid.
+377. [x] **Near planes.** (#75) A client's current camera has its near plane 0.1 studs away and any other camera 0.5, and screen rays start on it.
 
 ## Keeping it current
 
@@ -476,7 +482,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (208 of 208), across all 48 datatypes. Datatype properties are counted separately.
 
-**92% of the deprecated members** of those classes, which older games still use, are available (397 of 430). They are left out of the figures above and below.
+**95% of the deprecated members** of those classes, which older games still use, are available (412 of 430). They are left out of the figures above and below.
 
 | Member kind | Available |
 | --- | --- |
@@ -1102,7 +1108,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 - **ScreenshotHud:** OverlayFont
 - **SkateboardPlatform:** equipped, unequipped
 - **SyncScriptBuilder:** RawBytecode
-- **VoiceChatInternal:** GetAudioProcessingSettings, GetMicDevices, GetParticipants, GetVoiceChatApiVersion, GetVoiceChatAvailable, IsPublishPaused, IsSubscribePaused, JoinByGroupId, JoinByGroupIdToken, Leave, PublishPause, SetMicDevice, StateChanged, SubscribePause, SubscribePauseAll, VoiceChatState
+- **VoiceChatInternal:** VoiceChatState
 
 </details>
 
