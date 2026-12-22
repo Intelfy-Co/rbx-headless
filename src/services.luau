@@ -1701,6 +1701,9 @@ return function(host, env, heartbeat, signal)
 	end
 	local onlineCache = {}
 	method("Player", "GetFriendsOnlineAsync", function(p, maxFriends)
+		if p:FindFirstAncestorOfClass("DataModel") == game or p.Parent.LocalPlayer ~= p then
+			error("GetFriendsOnline must be invoked on the Local Player", 0)
+		end
 		maxFriends = if maxFriends == nil then 200 else tonumber(maxFriends)
 		if maxFriends == nil then
 			error("Unable to cast value to int", 2)

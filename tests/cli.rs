@@ -1099,16 +1099,21 @@ fn friends_presence_and_game_invites_come_from_fixtures() {
         local here = a:GetFriendsInServerAsync()
         assert(os.clock() > t and #here == 1 and here[1] == b)
         assert(#b:GetFriendsInServerAsync() == 1 and #c:GetFriendsInServerAsync() == 0)
-        local online = a:GetFriendsOnlineAsync()
+        local function onlineOf(count)
+            return headless.client(a, `return game.Players.LocalPlayer:GetFriendsOnlineAsync({count or ""})`)
+        end
+        local ok, err = pcall(a.GetFriendsOnlineAsync, a)
+        assert(not ok and err == "GetFriendsOnline must be invoked on the Local Player", err)
+        local online = onlineOf()
         assert(#online == 2, #online)
         assert(online[1].VisitorId == 2 and online[1].UserName == "Ben" and online[1].IsOnline and online[1].PlaceId == game.PlaceId and online[1].GameId == game.JobId and online[1].LocationType == 4)
         assert(online[2].VisitorId == 4 and online[2].LastLocation == "Other Game" and online[2].PlaceId == 99 and type(online[2].LastOnline) == "string")
-        assert(#a:GetFriendsOnlineAsync(1) == 1)
+        assert(#onlineOf(1) == 1)
         -- Answers are cached for 30 seconds.
         headless.presence[5] = { LastLocation = "Lobby" }
-        assert(#a:GetFriendsOnlineAsync() == 2)
+        assert(#onlineOf() == 2)
         task.wait(30)
-        assert(#a:GetFriendsOnlineAsync() == 3)
+        assert(#onlineOf() == 3)
         local playedIds = a:GetFriendsWhoPlayedAsync()
         assert(table.concat(playedIds, ",") == "2,6", table.concat(playedIds, ","))
         -- Clients ask about their own player's friends.
@@ -20410,6 +20415,73 @@ fn older_collision_group_ids_match_studio() {
             assert(not ok and err == "This API can only be used on the server!", err)
             return physics:GetCollisionGroupId("Next") == 2 and #physics:GetCollisionGroups() == 3
         ]]))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn older_player_data_friends_and_appearance_methods() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "0",
+            "-e",
+            r#"
+        local a, b = headless.join(1, "Ann"), headless.join(2, "Ben")
+        headless.friends = { [1] = { 2 } }
+        headless.groups = { [7] = { Name = "Club", Roles = { { Name = "Owner", Rank = 255 } }, members = { [1] = 255 } } }
+        -- Studio keeps nothing it is given to save.
+        a:SaveNumber("coins", 5)
+        a:saveBoolean("seen", true)
+        a:SaveString("name", "Ann")
+        a:SaveInstance("pet", Instance.new("Part"))
+        assert(a:WaitForDataReady() and a:waitForDataReady() and not a.DataReady and a.DataComplexity == 0)
+        assert(a:LoadNumber("coins") == 0 and a:loadBoolean("seen") == false and a:LoadString("name") == "")
+        assert(a:LoadInstance("pet") == nil)
+        local ok, err = pcall(function() a.DataReady = true end)
+        assert(not ok and string.find(err, "Property is read only", 1, true), err)
+
+        assert(string.find(a.CharacterAppearance, "userId=1", 1, true))
+        a.CharacterAppearance = "http://www.roblox.com/asset/?id=1"
+        assert(a.CharacterAppearance == "http://www.roblox.com/asset/?id=1")
+
+        assert(a:GetRoleInGroup(7) == "Owner" and b:GetRoleInGroup(7) == "Guest" and not a:IsBestFriendsWith(2))
+        ok, err = pcall(a.GetFriendsOnline, a)
+        assert(not ok and err == "GetFriendsOnline must be invoked on the Local Player", err)
+        assert(headless.client(a, [[
+            local me = game.Players.LocalPlayer
+            local list = me:GetFriendsOnline(5)
+            local ok, err = pcall(me.GetFriendsOnline, game.Players.Ben)
+            assert(not ok and err == "GetFriendsOnline must be invoked on the Local Player", err)
+            return #list == 1 and list[1].VisitorId == 2
+        ]]))
+
+        -- An asset goes where its class belongs.
+        a:LoadCharacter()
+        local character = a.Character
+        local function placed(class)
+            local o = Instance.new(class)
+            a:LoadCharacterAppearance(o)
+            return o.Parent
+        end
+        for _, class in { "Shirt", "Pants", "ShirtGraphic", "BodyColors", "CharacterMesh", "Accessory", "Part" } do
+            assert(placed(class) == character, class)
+        end
+        assert(placed("Tool") == a.StarterGear and placed("Folder") == nil and placed("Model") == nil)
+        local classic = Instance.new("Model")
+        local head = Instance.new("Part")
+        head.Name, head.Parent, classic.Parent = "Head", classic, workspace
+        a.Character = classic
+        assert(placed("Decal") == head and placed("SpecialMesh") == head)
+
+        headless.avatars = { [5] = { HeadColor = Color3.new(1, 0, 0) } }
+        local model = game.Players:GetCharacterAppearanceAsync(5)
+        assert(model.ClassName == "Model" and model.Parent == nil)
+        assert(model:FindFirstChildOfClass("BodyColors").HeadColor3 == Color3.new(1, 0, 0))
+        assert(model.BodyHeightScale.Value == 1 and not model:FindFirstChildWhichIsA("BasePart"))
     "#,
         ],
         0,

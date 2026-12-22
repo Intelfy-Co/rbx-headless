@@ -168,6 +168,114 @@ return function(host, env, heartbeat)
 		end
 		return list
 	end)
+	---- Player data and appearance
+	-- The data persistence before data stores: Studio takes every save, keeps nothing
+	-- and loads the defaults.
+	for kind, default in { Boolean = false, Instance = false, Number = 0, String = "" } do
+		for _, prefix in { "Save", "save" } do
+			method("Player", prefix .. kind, function() end)
+		end
+		for _, prefix in { "Load", "load" } do
+			method("Player", prefix .. kind, function()
+				return if kind == "Instance" then nil else default
+			end)
+		end
+	end
+	for _, name in { "WaitForDataReady", "waitForDataReady" } do
+		method("Player", name, function()
+			return true
+		end)
+	end
+	host.derive("Player", {
+		DataReady = {
+			function()
+				return false
+			end,
+		},
+		DataComplexity = {
+			function()
+				return 0
+			end,
+		},
+	})
+	do
+		local written = {}
+		host.derive("Player", {
+			CharacterAppearance = {
+				function(p)
+					return written[p]
+						or `https://avatar.roblox.com/v2/avatar/avatar-fetch/?placeId={game.PlaceId}&userId={p.UserId}`
+				end,
+				function(p, v)
+					if type(v) ~= "string" then
+						error(`Unable to assign property CharacterAppearance. string expected, got {typeof(v)}`, 0)
+					end
+					written[p] = v
+					return true
+				end,
+			},
+		})
+	end
+	method("Player", "GetFriendsOnline", function(p, count)
+		return p:GetFriendsOnlineAsync(count)
+	end)
+	method("Player", "GetRoleInGroup", function(p, id)
+		return p:GetRoleInGroupAsync(id)
+	end)
+	-- Roblox removed best friends, so nobody has any.
+	method("Player", "IsBestFriendsWith", function()
+		env.task.wait()
+		return false
+	end)
+	-- Puts one asset where it belongs. A classic head takes decals and meshes, as
+	-- documented; in Studio an R15 character's MeshPart head took none.
+	method("Player", "LoadCharacterAppearance", function(p, asset)
+		local character = p.Character
+		local head = character and character:FindFirstChild("Head")
+		if asset:IsA("Tool") then
+			asset.Parent = p:FindFirstChildOfClass("StarterGear")
+		elseif asset:IsA("Decal") or asset:IsA("DataModelMesh") then
+			if head and not head:IsA("MeshPart") then
+				asset.Parent = head
+			end
+		elseif
+			asset:IsA("Accoutrement")
+			or asset:IsA("CharacterAppearance")
+			or asset:IsA("BasePart")
+		then
+			asset.Parent = character
+		end
+	end)
+	-- What the user's avatar wears, in a Model: its scales, colors, clothing and
+	-- accessories. Roblox's model also has folders of body part meshes for each rig.
+	method("Players", "GetCharacterAppearanceAsync", function(service, id)
+		local description = service:GetHumanoidDescriptionFromUserIdAsync(id)
+		local avatar = service:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
+		local model = Instance.new("Model")
+		for name, value in {
+			BodyDepthScale = description.DepthScale,
+			BodyHeightScale = description.HeightScale,
+			BodyProportionScale = description.ProportionScale,
+			BodyTypeScale = description.BodyTypeScale,
+			BodyWidthScale = description.WidthScale,
+			HeadScale = description.HeadScale,
+		} do
+			local scale = Instance.new("NumberValue")
+			scale.Name, scale.Value, scale.Parent = name, value, model
+		end
+		local colors = Instance.new("BodyColors")
+		for _, limb in { "Head", "LeftArm", "LeftLeg", "RightArm", "RightLeg", "Torso" } do
+			colors[limb .. "Color3"] = description[limb .. "Color"]
+		end
+		colors.Parent = model
+		for _, o in avatar:GetChildren() do
+			if (o:IsA("CharacterAppearance") and not o:IsA("BodyColors")) or o:IsA("Accoutrement") then
+				o.Parent = model
+			end
+		end
+		avatar:Destroy()
+		return model
+	end)
 	-- Preload queues the asset and returns.
 	method("ContentProvider", "Preload", function(provider, id)
 		env.task.spawn(provider.PreloadAsync, provider, { id })
