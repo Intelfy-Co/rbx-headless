@@ -4663,3 +4663,86 @@ fn the_most_responsive_align_movers_settle() {
  "#,
     );
 }
+
+#[test]
+fn sensors_measure_air_and_fluid_forces() {
+    test(
+        r#"
+        local V = Vector3.new
+        local function near(got, want, slack)
+            assert((got - want).Magnitude <= (slack or 0.002), `{got} is not {want}`)
+        end
+        local part = Instance.new("Part")
+        part.Size, part.Anchored, part.Parent = V(4, 1.2, 2), true, workspace
+        local air, fluid = Instance.new("AtmosphereSensor"), Instance.new("FluidForceSensor")
+        assert(air.AirDensity == 0 and air.RelativeWindVelocity == Vector3.zero and fluid.Force == Vector3.zero)
+        assert(fluid:EvaluateAsync(V(50, 0, 0), Vector3.zero, CFrame.identity) == Vector3.zero)
+        air.Parent, fluid.Parent = part, part
+        -- Readings Studio gave at each height.
+        for y, want in { [0] = 0.0012, [1000] = 0.00116458, [10000] = 0.00088936, [50000] = 0.00026833 } do
+            part.Position = V(500, y, 0)
+            assert(math.abs(air.AirDensity - want) < 1e-8, air.AirDensity)
+        end
+        assert(not pcall(function() air.AirDensity = 3 end))
+        local changes = 0
+        air.OnSensorOutputChanged:Connect(function() changes += 1 end)
+        workspace.GlobalWind = V(10, 0, 3)
+        near(air.RelativeWindVelocity, V(30, 0, 9))
+        task.wait()
+        assert(changes == 1)
+        air.UpdateType = Enum.SensorUpdateType.Manual
+        workspace.GlobalWind = Vector3.zero
+        near(air.RelativeWindVelocity, V(30, 0, 9))
+
+        local I, none = CFrame.identity, Vector3.zero
+        near(fluid:EvaluateAsync(V(50, 0, 0), none, I), V(-7.2, 0, 0))
+        near(fluid:EvaluateAsync(V(0, -50, 0), none, I), V(0, 24, 0))
+        near(fluid:EvaluateAsync(V(50, 20, 0), none, CFrame.Angles(0, 0, 0.3)), V(-7.2915, -4.5991, 0))
+        near(fluid:EvaluateAsync(V(50, 0, 0), none, CFrame.new(0, 50000, 0)), V(-1.61, 0, 0))
+        local _, spin = fluid:EvaluateAsync(none, V(0, 10, 0), I)
+        near(spin, V(0, -0.37256, 0))
+        local force, torque = fluid:EvaluateAsync(V(50, 0, 0), V(0, 10, 0), I)
+        near(force, V(-7.7865, 0, 0))
+        near(torque, V(0, -1.6132, 0), 0.1)
+        part.EnableFluidForces = false
+        near(fluid:EvaluateAsync(V(50, 0, 0), none, I), none)
+        part.EnableFluidForces = true
+        -- Welded parts add theirs.
+        local extra = Instance.new("Part")
+        extra.Size, extra.CFrame, extra.Parent = Vector3.one, part.CFrame * CFrame.new(5, 0, 0), workspace
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = part, extra, part
+        near(fluid:EvaluateAsync(V(0, 50, 0), none, I), V(0, -27, 0))
+        extra:Destroy()
+
+        local wedge = Instance.new("WedgePart")
+        wedge.Size, wedge.Anchored, wedge.Parent = V(2, 4, 6), true, workspace
+        fluid.Parent = wedge
+        force, torque = fluid:EvaluateAsync(V(0, 50, 0), none, I)
+        near(force, V(0, -32.9769, 9.9847))
+        near(torque, V(-26.3213, 0, 0), 0.01)
+        local corner = Instance.new("CornerWedgePart")
+        corner.Size, corner.Anchored, corner.Parent = V(2, 4, 6), true, workspace
+        fluid.Parent = corner
+        force, torque = fluid:EvaluateAsync(V(50, 0, 0), none, I)
+        near(force, V(-34.0997, 8.0501, 0), 0.01)
+        near(torque, V(2.0128, 8.5248, 6.671), 0.02)
+        local ball = Instance.new("Part")
+        ball.Shape, ball.Size, ball.Anchored, ball.Parent = Enum.PartType.Ball, V(2, 2, 2), true, workspace
+        fluid.Parent = ball
+        near(fluid:EvaluateAsync(V(50, 0, 0), none, I), V(-6.1816, 0, 0), 0.1)
+        ball.Shape, ball.Size = Enum.PartType.Cylinder, V(4, 2, 2)
+        near(fluid:EvaluateAsync(V(50, 0, 0), none, I), V(-9.3056, 0, 0), 0.1)
+        near(fluid:EvaluateAsync(V(0, 50, 0), none, I), V(0, -18.7898, 0), 0.1)
+        local ok, err = pcall(fluid.EvaluateAsync, fluid, 1)
+        assert(not ok and string.find(err, "Unable to cast double to Vector3", 1, true), err)
+
+        -- The outputs read zero until the place turns fluid forces on.
+        fluid.Parent, part.Anchored, part.Position = part, false, V(500, 100, 0)
+        part.AssemblyLinearVelocity = V(50, 0, 0)
+        assert(fluid.Force == Vector3.zero)
+        workspace.FluidForces = Enum.FluidForces.Experimental
+        near(fluid.Force, V(-7.1785, 0, 0), 0.01)
+    "#,
+    );
+}
