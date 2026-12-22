@@ -740,6 +740,17 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .set_name("@recommendations")
             .eval::<Function>()?,
     )?;
+    // Studio's reflection data, from tests/parity/dump_reflection.luau.
+    host.set(
+        "reflectionData",
+        lua.create_function(|_, ()| Ok(include_str!("reflection.txt")))?,
+    )?;
+    host.set(
+        "reflection",
+        lua.load(include_str!("reflection.luau"))
+            .set_name("@reflection")
+            .eval::<Function>()?,
+    )?;
     host.set(
         "configs",
         lua.load(include_str!("configs.luau"))
