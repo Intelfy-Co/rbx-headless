@@ -3851,11 +3851,12 @@ return function(host, env, heartbeat, signal)
 			return obj.Playing
 		end
 		if k == "AssemblyMass" and obj:IsA("BasePart") then
-			return obj.Mass
+			return (host.assemblyMass(obj))
 		end
 		if k == "AssemblyCenterOfMass" and obj:IsA("BasePart") then
 			host.limit("estimatedMass")
-			return obj.CFrame * host.centerOfMass(obj)
+			local _, center = host.assemblyMass(obj)
+			return center
 		end
 		if k == "AssemblyAngularVelocity" and obj:IsA("BasePart") then
 			return Vector3.zero

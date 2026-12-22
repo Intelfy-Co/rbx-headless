@@ -4405,3 +4405,31 @@ fn collision_summaries_report_each_frames_contacts() {
 "#,
     )
 }
+
+#[test]
+fn assembly_mass_sums_the_assemblys_parts() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function block(x,density)
+  local p=Instance.new("Part") p.Size=V(2,2,2) p.Position=V(x,50,0) p.CanCollide=false
+  p.CustomPhysicalProperties=PhysicalProperties.new(density,0,0) return p
+ end
+ local function weld(a,b) local w=Instance.new("WeldConstraint") w.Part0=a w.Part1=b w.Parent=a end
+ -- A character's mass is all its parts', so a force of its weight holds it up.
+ local player=game:GetService("Players"):GetPlayers()[1]
+ player:LoadCharacterAsync()
+ local sum=0
+ for _,p in player.Character:GetDescendants() do if p:IsA("BasePart") then sum+=p.Mass end end
+ assert(math.abs(player.Character.HumanoidRootPart.AssemblyMass-sum)<1e-3 and sum>10, player.Character.HumanoidRootPart.AssemblyMass)
+ -- An assembly with an anchored part has infinite mass, centered on that part.
+ local a,b=block(0,1),block(4,1) a.Anchored=true weld(a,b) a.Parent=workspace b.Parent=workspace
+ assert(b.AssemblyMass==math.huge and (b.AssemblyCenterOfMass-a.Position).Magnitude<1e-4)
+ -- Massless parts count only as the root, and outside the game a part is alone.
+ local c,d=block(20,1),block(24,1) d.Massless=true weld(c,d)
+ assert(c.AssemblyMass==8 and d.AssemblyMass==8)
+ c.Parent=workspace d.Parent=workspace
+ assert(math.abs(d.AssemblyMass-8)<1e-3, d.AssemblyMass)
+"#,
+    )
+}
