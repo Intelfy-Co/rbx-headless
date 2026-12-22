@@ -306,11 +306,12 @@ return function(host, env)
 	-- Takes the velocity the controller chose and returns the one the movers leave, how
 	-- much of it only offsets the walk, and the spin about the vertical if one turns it.
 	function host.moveCharacter(model, root, u, dt, grounded)
-		if #live() == 0 then
+		local airy = env.workspace.FluidForces == Enum.FluidForces.Experimental
+		if #live() == 0 and not airy then
 			return u, zero, nil
 		end
 		local list = moversOn(model)
-		if not list[1] then
+		if not list[1] and not airy then
 			return u, zero, nil
 		end
 		local mass = root.AssemblyMass
@@ -478,6 +479,10 @@ return function(host, env)
 					end
 				end
 			end
+		end
+		local air = airy and host.airOnCharacter(root, u, mass, dt)
+		if air then
+			push(air)
 		end
 		-- A mover that only cancels gravity leaves the humanoid standing.
 		if grounded and u.Y < 0.1 and u.Y > stood then

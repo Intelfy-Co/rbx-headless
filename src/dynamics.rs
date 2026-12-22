@@ -408,26 +408,28 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
-    // force(key, force, torque, at) pushes a body through the next step, at a world
-    // point or its center of mass.
+    // force(key, force, torque, at, quiet) pushes a body through the next step, at a
+    // world point or its center of mass. With quiet it leaves a sleeping body asleep.
     let s = d.clone();
     api.set(
         "force",
         lua.create_function(
             move |_,
-                  (key, force, torque, at): (
+                  (key, force, torque, at, quiet): (
                 u32,
                 Ref<Vector3>,
                 Ref<Vector3>,
                 Option<Ref<Vector3>>,
+                Option<bool>,
             )| {
                 let mut d = s.borrow_mut();
                 let b = d.body(key)?;
+                let wake = !quiet.unwrap_or(false);
                 match at {
-                    Some(at) => b.add_force_at_point(vec(&force), vec(&at), true),
-                    None => b.add_force(vec(&force), true),
+                    Some(at) => b.add_force_at_point(vec(&force), vec(&at), wake),
+                    None => b.add_force(vec(&force), wake),
                 }
-                b.add_torque(vec(&torque), true);
+                b.add_torque(vec(&torque), wake);
                 Ok(())
             },
         )?,

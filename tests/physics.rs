@@ -4746,3 +4746,103 @@ fn sensors_measure_air_and_fluid_forces() {
     "#,
     );
 }
+
+#[test]
+fn fluid_forces_push_moving_bodies() {
+    test(
+        r#"
+        local V = Vector3.new
+        local function part(size, at, density)
+            local p = Instance.new("Part")
+            p.Size, p.Position = size, at
+            p.CustomPhysicalProperties = PhysicalProperties.new(density, 0.3, 0.5)
+            p.Parent = workspace
+            return p
+        end
+        workspace.Gravity = 0
+        local cube = part(V(4, 4, 4), V(0, 0, 0), 0.7)
+        cube.AssemblyLinearVelocity = V(200, 0, 0)
+        task.wait(1)
+        assert((cube.AssemblyLinearVelocity - V(200, 0, 0)).Magnitude < 1e-3, "drag while FluidForces is off")
+
+        -- Drag of c v^2 leaves v / (1 + c v t), here with 2 * 0.0012 / 2 * 16 studs^2.
+        workspace.FluidForces = Enum.FluidForces.Experimental
+        local free = part(V(4, 4, 4), V(0, 0, 100), 0.7)
+        free.EnableFluidForces = false
+        free.AssemblyLinearVelocity = V(200, 0, 0)
+        task.wait(1)
+        local want = 200 / (1 + 0.0012 * 16 / cube.Mass * 200)
+        assert(math.abs(cube.AssemblyLinearVelocity.X - want) < 0.5, cube.AssemblyLinearVelocity)
+        assert((free.AssemblyLinearVelocity - V(200, 0, 0)).Magnitude < 1e-3, "EnableFluidForces off")
+
+        -- A spinning part slows, and air below a height of 0 is no denser than at it.
+        local top, deep = part(V(1, 8, 8), V(0, 0, 300), 0.01), part(V(1, 8, 8), V(0, -400, 300), 0.01)
+        workspace.AirDensity = 0.0024
+        top.AssemblyAngularVelocity = V(0, 10, 0)
+        deep.AssemblyAngularVelocity = V(0, 10, 0)
+        task.wait(1)
+        local a, b = top.AssemblyAngularVelocity.Y, deep.AssemblyAngularVelocity.Y
+        assert(a > 0 and a < 8 and math.abs(a - b) < 1e-3, `{a} {b}`)
+        workspace.AirDensity = 0.0012
+        local sensor = Instance.new("AtmosphereSensor")
+        sensor.Parent = deep
+        assert(math.abs(sensor.AirDensity - 0.0012) < 1e-9, sensor.AirDensity)
+
+        -- Wind carries loose parts toward its speed, three times GlobalWind.
+        local leaf = part(V(4, 4, 4), V(0, 0, 500), 0.01)
+        workspace.GlobalWind = V(10, 0, 0)
+        task.wait(10)
+        local v = leaf.AssemblyLinearVelocity
+        assert(v.X > 25 and v.X < 30 and math.abs(v.Z) < 0.1, v)
+        workspace.GlobalWind = Vector3.zero
+
+        -- A falling plate settles where the air holds its weight.
+        workspace.Gravity = 196.2
+        local plate = part(V(8, 0.2, 8), V(0, 0, 700), 0.01)
+        task.wait(2)
+        want = math.sqrt(plate.Mass * 196.2 / (0.0012 * 64))
+        assert(math.abs(plate.AssemblyLinearVelocity.Y + want) < 0.02 * want, plate.AssemblyLinearVelocity)
+    "#,
+    );
+}
+
+#[test]
+fn fluid_forces_reach_characters_and_let_bodies_rest() {
+    test(
+        r#"
+        local V = Vector3.new
+        local function drop(at)
+            local m = game:GetService("Players"):CreateHumanoidModelFromDescription(
+                Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+            m:PivotTo(CFrame.new(at))
+            m.Parent = workspace
+            return m
+        end
+        local faller = drop(V(0, 4000, 0))
+        task.wait(3)
+        local free = -faller.HumanoidRootPart.AssemblyLinearVelocity.Y
+        assert(free > 580, free)
+        workspace.FluidForces = Enum.FluidForces.Experimental
+        faller:PivotTo(CFrame.new(0, 4000, 0))
+        task.wait(3)
+        local slowed = -faller.HumanoidRootPart.AssemblyLinearVelocity.Y
+        assert(slowed > 300 and slowed < free, slowed)
+
+        local ground = Instance.new("Part")
+        ground.Anchored, ground.Size, ground.Position, ground.Parent = true, V(400, 2, 400), V(3000, 0, 0), workspace
+        local walker = drop(V(3000, 5, 0))
+        local crate = Instance.new("Part")
+        crate.Size, crate.Position, crate.Parent = V(4, 4, 4), V(3050, 3, 0), workspace
+        task.wait(1)
+        workspace.GlobalWind = V(10, 0, 0)
+        local at, box = walker.HumanoidRootPart.Position, crate.Position
+        task.wait(3)
+        assert((walker.HumanoidRootPart.Position - at).Magnitude < 0.5, "wind blew a standing character away")
+        assert((crate.Position - box).Magnitude < 0.05, "wind moved a crate friction holds")
+        -- A gale wakes the crate and slides it.
+        workspace.GlobalWind = V(300, 0, 0)
+        task.wait(2)
+        assert(crate.Position.X - box.X > 5, crate.Position)
+    "#,
+    );
+}
