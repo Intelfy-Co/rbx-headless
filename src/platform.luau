@@ -369,4 +369,32 @@ return function(host, env)
 	players.PlayerRemoving:Connect(function(player)
 		ready[player] = nil
 	end)
+
+	-- A client is connected before its scripts run, so they hear neither event.
+	for _, name in { "ConnectionAccepted", "ConnectionFailed" } do
+		host.property("NetworkClient", name, function(o)
+			return event(o, name)
+		end)
+	end
+	-- Studio's servers have no session keys and return an empty string, as any server
+	-- does for a player who is not connected. A live one (--no-studio) returns text only
+	-- that player's client can read, here a digest that differs for each player.
+	method("NetworkServer", "EncryptStringForPlayerId", function(_, text, id)
+		if text == nil or id == nil then
+			error(`Argument {if text == nil then 1 else 2} missing or nil`, 2)
+		elseif type(text) ~= "string" then
+			error(`Unable to cast {typeof(text)} to string`, 2)
+		elseif type(id) ~= "number" then
+			error(`Unable to cast {typeof(id)} to int64`, 2)
+		end
+		if headless.studio == true or not players:GetPlayerByUserId(id) then
+			return ""
+		end
+		local out, key = {}, (id * 31 + headless.seed) % 65521
+		for i = 1, #text do
+			key = (key * 251 + 13849) % 65521
+			table.insert(out, string.format("%02x", bit32.bxor(string.byte(text, i), key % 256)))
+		end
+		return table.concat(out)
+	end)
 end

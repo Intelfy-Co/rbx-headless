@@ -19457,3 +19457,36 @@ fn wireframes_and_2d_particles_keep_what_is_drawn() {
         0,
     );
 }
+
+#[test]
+fn session_encryption_needs_a_live_server() {
+    run(
+        &[
+            "--empty",
+            "--no-studio",
+            "-e",
+            r#"
+        local server = game:GetService("NetworkServer")
+        local a, b = headless.join(11), headless.join(12)
+        local text = server:EncryptStringForPlayerId("asset key", 11)
+        assert(#text > 0 and text ~= "asset key" and text == server:EncryptStringForPlayerId("asset key", 11))
+        assert(text ~= server:EncryptStringForPlayerId("asset key", 12) and server:EncryptStringForPlayerId("asset key", 13) == "")
+        headless.leave(b)
+        assert(server:EncryptStringForPlayerId("asset key", 12) == "")
+        assert(not pcall(server.EncryptStringForPlayerId, server, "asset key") and not pcall(server.EncryptStringForPlayerId, server, {}, 1))
+        -- Studio's servers have no session keys.
+        headless.studio = true
+        assert(server:EncryptStringForPlayerId("asset key", 11) == "")
+        -- A client is connected before its scripts run.
+        assert(headless.client(a, [[
+            local n, client = 0, game:GetService("NetworkClient")
+            client.ConnectionAccepted:Connect(function() n += 1 end)
+            client.ConnectionFailed:Connect(function() n += 1 end)
+            task.wait(1)
+            return n
+        ]]) == 0)
+    "#,
+        ],
+        0,
+    );
+}

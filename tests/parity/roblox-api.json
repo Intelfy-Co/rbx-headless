@@ -4882,12 +4882,7 @@
   "RemoteCommandService": {
    "callbacks": [],
    "events": [],
-   "methods": [
-    "GetExecutingPlayer",
-    "GetReceivedUpdateSignal",
-    "GetStoppingSignal",
-    "SendUpdate"
-   ],
+   "methods": [],
    "properties": []
   },
   "RemoteEvent": {
