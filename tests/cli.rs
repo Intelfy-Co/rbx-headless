@@ -19490,3 +19490,77 @@ fn session_encryption_needs_a_live_server() {
         0,
     );
 }
+
+#[test]
+fn custom_events_and_flag_stands_work_in_old_places() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local source, other, receiver = Instance.new("CustomEvent"), Instance.new("CustomEvent"), Instance.new("CustomEventReceiver")
+        source.Name, other.Name = "E1", "E2"
+        local log = {}
+        for _, name in { "EventConnected", "EventDisconnected", "SourceValueChanged" } do
+            receiver[name]:Connect(function(v) table.insert(log, `{name}({v})`) end)
+        end
+        for _, name in { "ReceiverConnected", "ReceiverDisconnected" } do
+            source[name]:Connect(function(r) assert(r == receiver) table.insert(log, name) end)
+        end
+        local function expect(want)
+            task.wait()
+            local got = table.concat(log, " ")
+            table.clear(log)
+            assert(got == want, got)
+        end
+        assert(receiver:GetCurrentValue() == 0)
+        -- Values run from 0 to 1.
+        source:SetValue(4)
+        receiver.Source = source
+        expect("SourceValueChanged(1) EventConnected(E1) ReceiverConnected")
+        source:SetValue(7)
+        source:SetValue(-2.5)
+        expect("SourceValueChanged(0)")
+        source:SetValue(0.5)
+        expect("SourceValueChanged(0.5)")
+        assert(receiver:GetCurrentValue() == 0.5 and source:GetAttachedReceivers()[1] == receiver and #other:GetAttachedReceivers() == 0)
+        source:SetValue(0)
+        expect("SourceValueChanged(0)")
+        receiver.Source = other
+        expect("EventDisconnected(E1) ReceiverDisconnected EventConnected(E2)")
+        receiver.Source = Instance.new("Folder")
+        assert(receiver.Source == nil and receiver:GetCurrentValue() == 0)
+        assert(not pcall(source.SetValue, source, "x") and not pcall(source.SetValue, source))
+
+        local player = headless.join(11)
+        player:LoadCharacter()
+        local root = player.Character.HumanoidRootPart
+        local stand = Instance.new("FlagStand")
+        stand.Anchored, stand.TeamColor, stand.CFrame = true, BrickColor.new("Bright blue"), CFrame.new(60, 0, 0)
+        stand.Parent = workspace
+        local captured = 0
+        stand.FlagCaptured:Connect(function(p) assert(p == player) captured += 1 end)
+        local function visit()
+            player.Character:PivotTo(CFrame.new(200, 20, 0))
+            task.wait(0.2)
+            captured = 0
+            player.Character:PivotTo(CFrame.new(60, 2, 0))
+            task.wait(0.2)
+            return captured
+        end
+        root.Anchored = true
+        player.Neutral, player.TeamColor = false, BrickColor.new("Bright blue")
+        assert(visit() == 0)
+        local flag = Instance.new("Flag")
+        flag.TeamColor = BrickColor.new("Bright red")
+        flag.Parent = player.Character
+        assert(visit() > 0 and flag.Parent == player.Character)
+        flag.TeamColor = BrickColor.new("Bright blue")
+        assert(visit() == 0)
+        flag.TeamColor, player.TeamColor = BrickColor.new("Bright red"), BrickColor.new("Bright green")
+        assert(visit() == 0)
+    "#,
+        ],
+        0,
+    );
+}
