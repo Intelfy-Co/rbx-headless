@@ -20268,6 +20268,62 @@ fn method_arguments_convert_or_refuse_as_in_studio() {
 }
 
 #[test]
+fn gui_objects_tween_position_and_size() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local gui = Instance.new("ScreenGui")
+        gui.Parent = game:GetService("StarterGui")
+        local frame = Instance.new("Frame")
+        local ok, err = pcall(frame.TweenPosition, frame, UDim2.new())
+        assert(not ok and err == "Can only tween objects in the workspace", err)
+        frame.Size, frame.Parent = UDim2.fromScale(1, 1), gui
+        local log = {}
+        local function note(tag)
+            return function(status)
+                table.insert(log, tag .. status.Name)
+            end
+        end
+        assert(frame:TweenPosition(UDim2.fromOffset(100, 0), "Out", "Linear", 0.4, false, note("one")))
+        task.wait(0.2)
+        assert(math.abs(frame.Position.X.Offset - 50) <= 5, tostring(frame.Position))
+        -- A second tween of the same property needs to override; Size is its own.
+        assert(not frame:TweenPosition(UDim2.fromOffset(300, 0), "Out", "Linear", 0.4, false, note("two")))
+        assert(frame:TweenSize(UDim2.fromScale(0.5, 0.5), "Out", "Linear", 0.4, false, note("size")))
+        assert(frame:TweenPosition(UDim2.fromOffset(200, 0), "Out", "Linear", 0.4, true, note("three")))
+        task.wait(0.6)
+        assert(frame.Position == UDim2.fromOffset(200, 0) and frame.Size == UDim2.fromScale(0.5, 0.5))
+        table.sort(log)
+        assert(table.concat(log, " ") == "oneCanceled sizeCompleted threeCompleted", table.concat(log, " "))
+        -- Overriding one half of TweenSizeAndPosition cancels its callback, and the
+        -- other half still arrives.
+        log = {}
+        assert(frame:TweenSizeAndPosition(UDim2.fromScale(1, 1), UDim2.new(), nil, nil, 0.2, nil, note("both")))
+        task.wait(0.05)
+        assert(not frame:TweenPosition(UDim2.fromOffset(50, 0)))
+        assert(frame:TweenSize(UDim2.fromScale(0.1, 0.1), nil, nil, 0.1, true))
+        task.wait(0.4)
+        assert(frame.Position == UDim2.new() and frame.Size == UDim2.fromScale(0.1, 0.1))
+        assert(table.concat(log, " ") == "bothCanceled")
+        -- With no time it arrives on the next frame, and out of the tree without a call.
+        log = {}
+        frame:TweenPosition(UDim2.fromOffset(20, 0), "Out", "Linear", 0, true, note("now"))
+        assert(frame.Position == UDim2.new())
+        task.wait(0.1)
+        assert(frame.Position == UDim2.fromOffset(20, 0) and log[1] == "nowCompleted")
+        frame:TweenPosition(UDim2.fromOffset(90, 0), "Out", "Linear", 0.2, true, note("gone"))
+        frame.Parent = nil
+        task.wait(0.4)
+        assert(frame.Position == UDim2.fromOffset(90, 0) and #log == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn deprecated_spellings_reach_the_current_members() {
     run(
         &[

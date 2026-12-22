@@ -1954,6 +1954,7 @@ return function(host, env, world, heartbeat, signal)
 				"images",
 				"inputactions",
 				"joints",
+				"legacy",
 				"logs",
 				"matchmaking",
 				"meshes",
