@@ -791,6 +791,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "legacy",
+        lua.load(include_str!("legacy.luau"))
+            .set_name("@legacy")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "retired",
         lua.load(include_str!("retired.luau"))
             .set_name("@retired")
