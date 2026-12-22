@@ -14,3 +14,4 @@
 .rbx-headless/
 __pycache__/
 *.pyc
+!tests/fixtures/unions/*.rbxm
