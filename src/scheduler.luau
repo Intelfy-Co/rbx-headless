@@ -45,6 +45,9 @@ return function()
 		elseif not result[1] then
 			-- onError reports the error and returns true when the run goes on.
 			local trace = debug.traceback(co)
+			if phases.translate then
+				result[2] = phases.translate(result[2])
+			end
 			local goesOn = phases.onError and phases.onError(result[2], trace, co, owners[co])
 			if not goesOn and not failure then
 				failure = tostring(result[2]) .. "\n" .. trace
@@ -66,6 +69,41 @@ return function()
 		return co
 	end
 
+	-- Argument errors name the script that called the library function.
+	local function argument(n, name, want, got, level)
+		error(`invalid argument #{n} to '{name}' ({want} expected{if got then `, got {got}` else ""})`, level or 4)
+	end
+	local function runnable(n, name, fn)
+		if type(fn) ~= "function" and type(fn) ~= "thread" then
+			argument(n, name, "function or thread", nil, 5)
+		end
+	end
+	local CHECKS = {
+		spawn = function(fn)
+			runnable(1, "spawn", fn)
+		end,
+		defer = function(fn)
+			runnable(1, "defer", fn)
+		end,
+		delay = function(seconds, fn)
+			runnable(2, "delay", fn)
+			if seconds ~= nil and not tonumber(seconds) then
+				argument(1, "delay", "number", typeof(seconds))
+			end
+		end,
+		wait = function(seconds)
+			if seconds ~= nil and not tonumber(seconds) then
+				argument(1, "wait", "number", typeof(seconds))
+			end
+		end,
+		cancel = function(...)
+			if select("#", ...) == 0 then
+				error("missing argument #1 to 'cancel' (thread expected)", 3)
+			elseif type((...)) ~= "thread" then
+				argument(1, "cancel", "thread", typeof((...)))
+			end
+		end,
+	}
 	function task.spawn(fn, ...)
 		local co = threadOf(fn)
 		resume(co, ...)
@@ -75,7 +113,7 @@ return function()
 		return schedule(threadOf(fn), now, table.pack(...))
 	end
 	function task.delay(seconds, fn, ...)
-		return schedule(threadOf(fn), now + math.max(frame, seconds), table.pack(...))
+		return schedule(threadOf(fn), now + math.max(frame, tonumber(seconds) or 0), table.pack(...))
 	end
 	function task.cancel(co)
 		cancelled[co] = true
@@ -123,12 +161,42 @@ return function()
 	end
 
 	function task.wait(seconds)
-		return sleep(math.max(frame, seconds or 0))
+		return sleep(math.max(frame, tonumber(seconds) or 0))
 	end
 
 	-- A limit lets post hold that many events until a listener connects. Held
 	-- events go to the earliest connected listener only, as in Roblox. An
 	-- event posted while held ones still wait reaches every listener, after them.
+	-- Signals and connections are told from other tables by these metatables.
+	local Signal = {
+		__tostring = function(s)
+			return "Signal " .. (rawget(s, "name") or "Event")
+		end,
+		__index = function(s, k)
+			if k == "connect" or k == "wait" then
+				return s[if k == "connect" then "Connect" else "Wait"]
+			elseif k == "name" then
+				return nil
+			end
+			error(`{tostring(k)} is not a valid member of RBXScriptSignal`, 0)
+		end,
+	}
+	local Connection = {
+		__tostring = function()
+			return "Connection"
+		end,
+		__index = function(c, k)
+			if k == "disconnect" then
+				return c.Disconnect
+			elseif k == "connected" then
+				return c.Connected
+			elseif k == "owner" then
+				return nil
+			end
+			error(`{tostring(k)} is not a valid member of RBXScriptConnection`, 0)
+		end,
+	}
+	phases.Signal, phases.Connection = Signal, Connection
 	local function signal(limit)
 		local listeners = {}
 		local pending, held, draining = {}, 0, false
@@ -163,7 +231,7 @@ return function()
 		end
 		function event:Connect(fn)
 			assert(type(fn) == "function", "Connect expects a function")
-			local c = { Connected = true, callback = fn, owner = current }
+			local c = setmetatable({ Connected = true, callback = fn, owner = current }, Connection)
 			function c:Disconnect()
 				self.Connected = false
 				local index = table.find(listeners, self)
@@ -244,13 +312,24 @@ return function()
 		function event:active()
 			return #listeners > 0
 		end
-		return event
+		return setmetatable(event, Signal)
 	end
 
 	local foreground = {}
-	local testTask = table.clone(task)
+	-- The library scripts see checks its arguments.
+	local checked = table.clone(task)
+	for name, check in CHECKS do
+		local run = task[name]
+		checked[name] = function(...)
+			check(...)
+			return run(...)
+		end
+	end
+	phases.task = checked
+	local testTask = table.clone(checked)
 	for _, name in { "spawn", "defer", "delay" } do
 		testTask[name] = function(...)
+			CHECKS[name](...)
 			local co = task[name](...)
 			if coroutine.status(co) ~= "dead" then
 				foreground[co] = true

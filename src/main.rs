@@ -7,6 +7,7 @@ mod mcp;
 mod native;
 mod physics;
 mod random;
+mod reflect;
 mod runtime;
 mod smoothgrid;
 mod solid;

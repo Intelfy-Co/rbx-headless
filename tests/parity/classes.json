@@ -339,7 +339,7 @@
   {
    "class": "PlayerScripts",
    "area": "Players and characters",
-   "probe": "Instance.new(\"PlayerScripts\")"
+   "probe": "headless.create(\"PlayerScripts\")"
   },
   {
    "class": "AnimationController",
@@ -524,7 +524,7 @@
   {
    "class": "Terrain",
    "area": "World and physics",
-   "probe": "workspace:FindFirstChildOfClass(\"Terrain\") or Instance.new(\"Terrain\")"
+   "probe": "workspace:FindFirstChildOfClass(\"Terrain\") or headless.create(\"Terrain\")"
   },
   {
    "class": "Camera",
@@ -964,7 +964,7 @@
   {
    "class": "WebStreamClient",
    "area": "Data",
-   "probe": "Instance.new(\"WebStreamClient\")"
+   "probe": "headless.create(\"WebStreamClient\")"
   },
   {
    "class": "MemoryStoreSortedMap",
@@ -1234,7 +1234,7 @@
   {
    "class": "VirtualInput",
    "area": "Input and UI",
-   "probe": "Instance.new(\"VirtualInput\")"
+   "probe": "headless.create(\"VirtualInput\")"
   },
   {
    "class": "ContextActionService",
@@ -1269,12 +1269,12 @@
   {
    "class": "BasePlayerGui",
    "area": "Input and UI",
-   "probe": "Instance.new(\"PlayerGui\")"
+   "probe": "headless.create(\"PlayerGui\")"
   },
   {
    "class": "PlayerGui",
    "area": "Input and UI",
-   "probe": "Instance.new(\"PlayerGui\")"
+   "probe": "headless.create(\"PlayerGui\")"
   },
   {
    "class": "LayerCollector",
@@ -1529,22 +1529,22 @@
   {
    "class": "BubbleChatConfiguration",
    "area": "Input and UI",
-   "probe": "Instance.new(\"BubbleChatConfiguration\")"
+   "probe": "headless.create(\"BubbleChatConfiguration\")"
   },
   {
    "class": "ChatWindowConfiguration",
    "area": "Input and UI",
-   "probe": "Instance.new(\"ChatWindowConfiguration\")"
+   "probe": "headless.create(\"ChatWindowConfiguration\")"
   },
   {
    "class": "ChatInputBarConfiguration",
    "area": "Input and UI",
-   "probe": "Instance.new(\"ChatInputBarConfiguration\")"
+   "probe": "headless.create(\"ChatInputBarConfiguration\")"
   },
   {
    "class": "ChannelTabsConfiguration",
    "area": "Input and UI",
-   "probe": "Instance.new(\"ChannelTabsConfiguration\")"
+   "probe": "headless.create(\"ChannelTabsConfiguration\")"
   },
   {
    "class": "TextChatCommand",
@@ -1554,7 +1554,7 @@
   {
    "class": "TextChatMessage",
    "area": "Input and UI",
-   "probe": "Instance.new(\"TextChatMessage\")"
+   "probe": "headless.create(\"TextChatMessage\")"
   },
   {
    "class": "TextChatMessageProperties",
@@ -1639,7 +1639,7 @@
   {
    "class": "TextSource",
    "area": "Platform services",
-   "probe": "Instance.new(\"TextSource\")"
+   "probe": "headless.create(\"TextSource\")"
   },
   {
    "class": "ExperienceNotificationService",
@@ -2149,7 +2149,7 @@
   {
    "class": "ChatWindowMessageProperties",
    "area": "Input and UI",
-   "probe": "Instance.new(\"ChatWindowConfiguration\"):DeriveNewMessageProperties()"
+   "probe": "headless.create(\"ChatWindowConfiguration\"):DeriveNewMessageProperties()"
   },
   {
    "class": "MatchmakingService",

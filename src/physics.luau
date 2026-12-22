@@ -1,7 +1,7 @@
 return function(host, env, world, heartbeat, signal)
 	-- Index wrappers only forward, so the thread and simulation checks look past
 	-- them for the code that made the access.
-	host.forwarders = {}
+	host.forwarders = { [pcall] = true }
 	do
 		local wrap = host.wrapIndex
 		host.wrapIndex = function(sample, make, field)
@@ -201,6 +201,7 @@ return function(host, env, world, heartbeat, signal)
 		signals[obj] = s
 		if not s[key] then
 			s[key] = signal()
+			s[key].name = string.gsub(key, "^@(.*)$", "%1AttributeChanged")
 		end
 		return s[key]
 	end
@@ -237,7 +238,12 @@ return function(host, env, world, heartbeat, signal)
 		return obj:IsA("BasePart")
 	end
 	local method = host.method
-	method("Instance", "GetPropertyChangedSignal", event)
+	method("Instance", "GetPropertyChangedSignal", function(o, key)
+		if host.checkProperty then
+			host.checkProperty(o, key)
+		end
+		return event(o, tostring(key))
+	end)
 	method("Instance", "GetAttributeChangedSignal", function(o, k)
 		return event(o, "@" .. k)
 	end)
@@ -277,7 +283,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		o.ClockTime = n / 60
 	end)
-	method("HttpService", "GenerateGUID", function(_, braces)
+	method("HttpService", "GenerateGUID", function(_, ...)
+		-- Braces wrap the ID unless the argument is false.
+		local braces = select("#", ...) == 0 or (...) ~= false
 		local id = string.gsub("xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx", "[xy]", function(c)
 			return string.format("%x", if c == "x" then math.random(0, 15) else math.random(8, 11))
 		end)
@@ -376,6 +384,9 @@ return function(host, env, world, heartbeat, signal)
 		return obj:GetTags()
 	end)
 	local function editTag(obj, name, add)
+		if name == "" then
+			return
+		end
 		if obj:HasTag(name) == add then
 			return
 		end
@@ -1637,9 +1648,30 @@ return function(host, env, world, heartbeat, signal)
 			destroy(child)
 		end
 	end
+	local SORTS = { ["function"] = "Function", Instance = "Instance", thread = "Thread" }
 	local function attr(o, k, v)
+		if k == nil then
+			error("Argument 1 missing or nil", 0)
+		end
+		k = tostring(k)
+		local odd = string.match(k, "[^%w_%-%./]")
+		if k == "" then
+			error('Attribute name cannot be empty ("")', 0)
+		elseif #k > 100 then
+			error(`Attribute name exceeds 100 character limit ("{k}")`, 0)
+		elseif odd then
+			error(`Attribute name contains illegal character '{odd}' ("{k}")`, 0)
+		elseif string.sub(k, 1, 3) == "RBX" then
+			error(`Attempt to assign attribute {k}. CoreScript permission required`, 0)
+		end
 		local old = o:GetAttribute(k)
-		get(o, "SetAttribute")(o, k, v)
+		if not pcall(get(o, "SetAttribute"), o, k, v) then
+			local kind = typeof(v)
+			if kind == "table" then
+				kind = if next(v) == nil or #v > 0 then "Array" else "Dictionary"
+			end
+			error(`{SORTS[kind] or kind} is not a supported attribute type`, 0)
+		end
 		if old ~= v then
 			changed(o, "@" .. k)
 			send(o, "AttributeChanged", k)
@@ -1890,6 +1922,7 @@ return function(host, env, world, heartbeat, signal)
 				"curves",
 				"datastore",
 				"drawings",
+				"faults",
 				"fluids",
 				"gamepadcursor",
 				"globals",

@@ -7,6 +7,13 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 // Decompression refuses sizes over 1 GB, as Roblox documents.
 const MAX_SIZE: u64 = 1 << 30;
 
+pub fn base64(input: &[u8]) -> String {
+    String::from_utf8(encode(input)).unwrap_or_default()
+}
+pub fn unbase64(text: &str) -> Option<Vec<u8>> {
+    decode(text.as_bytes())
+}
+
 fn encode(input: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {

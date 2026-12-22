@@ -5660,7 +5660,12 @@ return function(host, env, heartbeat, signal)
 		return size
 	end)
 	method("Model", "SetPrimaryPartCFrame", function(m, cf)
-		assert(m.PrimaryPart, "Missing PrimaryPart")
+		if not m.PrimaryPart then
+			error(
+				"Model:SetPrimaryPartCFrame() failed because no PrimaryPart has been set, or the PrimaryPart no longer exists. Please set Model.PrimaryPart before using this.",
+				0
+			)
+		end
 		m:PivotTo(cf)
 	end)
 	method("Model", "GetPrimaryPartCFrame", function(m)
