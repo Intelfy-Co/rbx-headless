@@ -343,11 +343,20 @@ impl World {
             .cast_ray_and_get_normal(&b.pose, &Ray::new(at + n * 0.05, -n), 0.1, true)
             .is_some_and(|hit| hit.normal.dot(n) > 0.995)
     }
-    fn step(&self, mut p: V, mut v: V, dt: f32, scale: f32, walkable: f32) -> (V, V, u32) {
-        let r = 1.05 * scale;
-        let half = 2.65 * scale;
-        // The root is approximately three studs above the character's feet.
-        let offset = V::Y * (half - 3. * scale);
+    // The character's capsule runs from its feet, `stand` below the root, to the
+    // top of its head, 2.3 studs above the root at scale 1.
+    fn step(
+        &self,
+        mut p: V,
+        mut v: V,
+        dt: f32,
+        scale: f32,
+        stand: f32,
+        walkable: f32,
+    ) -> (V, V, u32) {
+        let half = ((2.3 * scale + stand) / 2.).max(0.05 * scale);
+        let r = (1.05 * scale).min(half);
+        let offset = V::Y * (2.3 * scale - half);
         p += offset;
         // A capsule that starts inside solids, as after a teleport into a floor, is
         // pushed out the shortest way, deepest overlap first, as Roblox separates
@@ -542,26 +551,29 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
-    // `ignore` lists parts the character passes through: its own.
+    // `ignore` lists parts the character passes through: its own. `stand` is how
+    // far above its feet the root stands, 3 studs at scale 1 by default.
     let scene = w.clone();
     host.set(
         "step",
         lua.create_function(
             move |_,
-                  (p, v, dt, scale, walkable, ignore): (
+                  (p, v, dt, scale, walkable, ignore, stand): (
                 Ref<Vector3>,
                 Ref<Vector3>,
                 f32,
                 f32,
                 Option<f32>,
                 Option<Vec<u32>>,
+                Option<f32>,
             )| {
                 let walkable = walkable.unwrap_or(0.65);
+                let stand = stand.unwrap_or(3. * scale);
                 let world = scene.borrow();
                 if let Some(ids) = ignore {
                     world.ignore.replace(ids.into_iter().collect());
                 }
-                let (p, v, id) = world.step(vec(&p), vec(&v), dt, scale, walkable);
+                let (p, v, id) = world.step(vec(&p), vec(&v), dt, scale, stand, walkable);
                 world.ignore.borrow_mut().clear();
                 Ok((lua_vec(p), lua_vec(v), id))
             },

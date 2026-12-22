@@ -114,7 +114,8 @@ fn character_replication_and_events() {
  local h=model.Humanoid
  assert(game.Players:GetPlayerFromCharacter(model)==p)
  task.wait(0.5)
- assert(math.abs(root.Position.Y-3)<.05,tostring(root.Position))
+ -- The root stands half its height plus the default body's HipHeight of 2.1924 up.
+ assert(math.abs(root.Position.Y-3.1924)<.05,tostring(root.Position))
  headless.sync()
  h.Jump=true
  task.wait(.15)
@@ -255,6 +256,87 @@ fn characters_walk_up_onto_low_ledges_at_any_speed() {
     );
 }
 #[test]
+fn r15_rigs_stand_on_the_hip_height_roblox_presets() {
+    test(
+        r#"
+ local V=Vector3.new
+ local P=game:GetService("Players")
+ local function rig(set)
+  local d=Instance.new("HumanoidDescription")
+  for k,v in set do d[k]=v end
+  return P:CreateHumanoidModelFromDescription(d,Enum.HumanoidRigType.R15)
+ end
+ local function near(a,b,e) return math.abs(a-b)<(e or 1e-3) end
+ -- An R15 rig gets the HipHeight Studio presets for its body: from the root down the
+ -- rig attachments to the bottom of the lower foot, less half the root's height.
+ local mixed={WidthScale=1.1,HeightScale=0.95,DepthScale=1.05,HeadScale=1.2,BodyTypeScale=0.6,ProportionScale=0.4}
+ for _,c in {
+  {{},2.1924},{{BodyTypeScale=0},2},{{HeightScale=1.05},2.302},{{HeightScale=0.9},1.9732},
+  {{BodyTypeScale=1,ProportionScale=1},2.6414},{{BodyTypeScale=1,ProportionScale=0},2.9518},{{ProportionScale=0},2.2855},
+  {mixed,2.3718},
+ } do
+  local h=rig(c[1]).Humanoid
+  assert(near(h.HipHeight,c[2]),tostring(h.HipHeight))
+ end
+ -- Its parts are Studio's default body, which BodyTypeScale and ProportionScale reshape.
+ local plain=rig({BodyTypeScale=0})
+ assert((plain.UpperTorso.Size-V(2,1.6,1)).Magnitude<1e-3 and (plain.LeftUpperLeg.Size-V(1,1.2166,0.9999)).Magnitude<1e-3)
+ assert((plain.Head.HatAttachment.Position-V(0,0.6,0)).Magnitude<1e-4 and plain.HumanoidRootPart:FindFirstChild("RootAttachment"))
+ local mix=rig(mixed)
+ assert((mix.Head.Size-V(1.3697,1.3933,1.3717)).Magnitude<1e-3 and (mix.RightFoot.Size-V(1.1391,0.3215,1.0997)).Magnitude<1e-3, tostring(mix.Head.Size))
+ local at=mix.HumanoidRootPart.CFrame:PointToObjectSpace(mix.RightFoot.Position)
+ assert((at-V(0.5546,-3.161,0)).Magnitude<1e-3 and (mix.Head.HatAttachment.Position-V(0,0.6949,0)).Magnitude<1e-3, tostring(at))
+ -- A part tagged as made for Rthro normal proportions keeps its size on an Rthro
+ -- body and grows 60% on a classic one, as Roblox's scaling specification gives.
+ local function head(kind)
+  local m=Instance.new("Model")
+  local folder=Instance.new("Folder") folder.Name="R15ArtistIntent" folder.Parent=m
+  local part=Instance.new("MeshPart") part.Name="Head" part.Size=V(1,1,1) part.Parent=folder
+  local a=Instance.new("Attachment") a.Name="NeckRigAttachment" a.Position=V(0,-0.5,0) a.Parent=part
+  local tag=Instance.new("StringValue") tag.Name="AvatarPartScaleType" tag.Value=kind tag.Parent=part
+  return m
+ end
+ headless.assets={[21]=head("ProportionsNormal"),[22]=head("Classic")}
+ local rthro,classic,old=rig({Head=21,BodyTypeScale=1,ProportionScale=0}),rig({Head=21,BodyTypeScale=0}),rig({Head=22,BodyTypeScale=1,ProportionScale=0})
+ assert((rthro.Head.Size-V(1,1,1)).Magnitude<1e-4 and (classic.Head.Size-V(1.6,1.6,1.6)).Magnitude<1e-4, tostring(rthro.Head.Size))
+ assert((old.Head.Size-V(0.942,0.942,0.942)).Magnitude<1e-4, tostring(old.Head.Size))
+
+ -- A standing character holds its RootPart half its height plus HipHeight above the
+ -- floor, and a game that sets HipHeight raises or lowers it.
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ local p=P:GetPlayers()[1]
+ p:LoadCharacter()
+ task.wait(0.5)
+ local c=p.Character
+ local h,root=c.Humanoid,c.HumanoidRootPart
+ assert(near(h.HipHeight,2.1924) and near(root.Position.Y,3.1924,0.01), tostring(root.Position))
+ h.HipHeight=4
+ task.wait(1)
+ assert(near(root.Position.Y,5,0.02) and h:GetState()==Enum.HumanoidStateType.Running, tostring(root.Position))
+ h.HipHeight=0.5
+ task.wait(1)
+ assert(near(root.Position.Y,1.5,0.02), tostring(root.Position))
+ -- ScaleTo scales HipHeight with the body, so a character twice the size stands
+ -- twice as high.
+ h.HipHeight=2.1924
+ c:ScaleTo(2)
+ assert(near(h.HipHeight,4.3848) and near(c.HumanoidRootPart.RootRigAttachment.Position.Y,-2))
+ task.wait(1)
+ assert(near(root.Position.Y,6.3848,0.02), tostring(root.Position))
+ -- An R6 rig's HipHeight is an offset on top of its Left Leg.
+ headless.avatarType=Enum.GameAvatarType.R6
+ p:LoadCharacter()
+ task.wait(0.5)
+ c=p.Character
+ h,root=c.Humanoid,c.HumanoidRootPart
+ assert(h.HipHeight==0 and near(root.Position.Y,3,0.01), tostring(root.Position))
+ h.HipHeight=1
+ task.wait(1)
+ assert(near(root.Position.Y,4,0.02), tostring(root.Position))
+ "#,
+    );
+}
+#[test]
 fn characters_placed_inside_parts_are_pushed_out() {
     test(
         r#"
@@ -272,12 +354,12 @@ fn characters_placed_inside_parts_are_pushed_out() {
  for _,at in {V(40,0,40),V(60,0,60),V(60,0,0),V(-25,0,70)} do
   p.Character:PivotTo(CFrame.new(at+V(0,3,0)))
   task.wait(1)
-  assert(math.abs(root.Position.Y-3.5)<0.05,tostring(at).." "..tostring(root.Position))
+  assert(math.abs(root.Position.Y-3.6924)<0.05,tostring(at).." "..tostring(root.Position))
  end
  -- One placed overlapping a wall moves out of it sideways.
  p.Character:PivotTo(CFrame.new(-39.5,3.5,0))
  task.wait(0.5)
- assert(root.Position.X>-38.1 and math.abs(root.Position.Y-3.5)<0.05,tostring(root.Position))
+ assert(root.Position.X>-38.1 and math.abs(root.Position.Y-3.6924)<0.05,tostring(root.Position))
  "#,
     );
 }
@@ -491,7 +573,7 @@ fn humanoids_swim_in_terrain_water() {
  task.wait(1.5)
  h:Move(V(0,0,0))
  task.wait(0.3)
- assert(jumped and h:GetState()==S.Running and math.abs(root.Position.Y-3)<0.1 and root.Position.X<20, tostring(root.Position))
+ assert(jumped and h:GetState()==S.Running and math.abs(root.Position.Y-3.1924)<0.1 and root.Position.X<20, tostring(root.Position))
 
  -- ChangeState(Swimming) out of the water gets up instead, as Roblox documents.
  h:ChangeState(S.Swimming)
@@ -501,7 +583,7 @@ fn humanoids_swim_in_terrain_water() {
  h:SetStateEnabled(S.Swimming,false)
  root.CFrame=CFrame.new(50,-5,0)
  task.wait(3)
- assert(h:GetState()==S.Running and math.abs(root.Position.Y+17)<0.1, tostring(root.Position))
+ assert(h:GetState()==S.Running and math.abs(root.Position.Y+16.8076)<0.1, tostring(root.Position))
 "#,
     );
 }
@@ -528,10 +610,10 @@ fn characters_pass_through_their_own_parts() {
  attach("Board",V(4,1,4),CFrame.new(0,-2.5,0))
  attach("Shield",V(1,4,1),CFrame.new(1.2,0,0))
  task.wait(0.5)
- assert(math.abs(root.Position.Y-3)<0.01 and math.abs(root.Position.X)<0.01 and math.abs(root.Position.Z)<0.01, tostring(root.Position))
+ assert(math.abs(root.Position.Y-3.1954)<0.01 and math.abs(root.Position.X)<0.01 and math.abs(root.Position.Z)<0.01, tostring(root.Position))
  h:MoveTo(V(10,0,0))
  assert(h.MoveToFinished:Wait())
- assert(math.abs(root.Position.Z)<0.01 and math.abs(root.Position.Y-3)<0.01, tostring(root.Position))
+ assert(math.abs(root.Position.Z)<0.01 and math.abs(root.Position.Y-3.1954)<0.01, tostring(root.Position))
  -- Another character's collidable part still blocks it.
  local other=game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R15)
  other:PivotTo(CFrame.new(20,3,0))
@@ -776,7 +858,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  task.wait(0.2)
  assert(root.Position.Y<y and speeds[#speeds]==-11.2, tostring(speeds[#speeds]))
  task.wait(1)
- assert(h:GetState()==S.Running and math.abs(root.Position.Y-3)<0.1, tostring(root.Position))
+ assert(h:GetState()==S.Running and math.abs(root.Position.Y-3.1924)<0.1, tostring(root.Position))
  h:Move(V(0,0,0))
  task.wait(0.3)
 
@@ -786,7 +868,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  repeat task.wait() frames+=1 until (h:GetState()==S.Running and root.Position.Y>22) or frames>300
  h:Move(V(0,0,0))
  task.wait(0.3)
- assert(h:GetState()==S.Running and math.abs(root.Position.Y-23)<0.1 and math.abs(root.Position.X-10)<1, tostring(root.Position))
+ assert(h:GetState()==S.Running and math.abs(root.Position.Y-23.1924)<0.1 and math.abs(root.Position.X-10)<1, tostring(root.Position))
 
  -- A jump leaves the truss.
  root.CFrame=CFrame.new(7.9,8,0)
@@ -800,13 +882,13 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  task.wait(0.1)
  assert(jumped and h:GetState()==S.Freefall and root.AssemblyLinearVelocity.Y>0)
  task.wait(1.5)
- assert(h:GetState()==S.Running and root.Position.Y<3.1)
+ assert(h:GetState()==S.Running and root.Position.Y<3.3)
 
  -- Disabled, the Climbing state never starts.
  h:SetStateEnabled(S.Climbing,false)
  h:Move(V(1,0,0))
  task.wait(1)
- assert(h:GetState()==S.Running and root.Position.Y<3.1, tostring(h:GetState()))
+ assert(h:GetState()==S.Running and root.Position.Y<3.3, tostring(h:GetState()))
  h:SetStateEnabled(S.Climbing,true)
  h:Move(V(0,0,0))
 
@@ -821,7 +903,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  assert(h:GetState()==S.Climbing and root.Position.Y>6, tostring(root.Position))
  root.CFrame=CFrame.new(-3,3,-30)
  task.wait(1)
- assert(h:GetState()==S.Running and root.Position.Y<3.1 and root.Position.X<-0.9, tostring(root.Position))
+ assert(h:GetState()==S.Running and root.Position.Y<3.3 and root.Position.X<-0.9, tostring(root.Position))
  h:Move(V(0,0,0))
 
  -- AgentCanClimb lets a path climb a truss up a tower's side, at the Climb cost.
@@ -851,7 +933,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
   h:MoveTo(w.Position)
   h.MoveToFinished:Wait()
  end
- assert(math.abs(root.Position.Y-23)<0.1 and math.abs(root.Position.X-80)<1, tostring(root.Position))
+ assert(math.abs(root.Position.Y-23.1924)<0.1 and math.abs(root.Position.X-80)<1, tostring(root.Position))
  "#,
     );
 }
@@ -988,13 +1070,14 @@ fn characters_and_loose_bodies_push_each_other() {
  ball:Destroy()
  root.CFrame=CFrame.new(40,3,0)
  task.wait(1)
+ local before=root.Position
  local pebble=part(V(40,3,-3),V(1,1,1),0.1)
  task.wait()
  pebble.AssemblyLinearVelocity=V(0,0,30)
  task.wait(0.1)
  assert(pebble.AssemblyLinearVelocity.Z<0, tostring(pebble.AssemblyLinearVelocity))
  task.wait(0.5)
- assert(math.abs(root.Position.Z)<0.2, tostring(root.Position))
+ assert(math.abs(root.Position.Z-before.Z)<0.2, tostring(root.Position))
 
  -- A character standing on one end of a seesaw weighs it down.
  pebble:Destroy()

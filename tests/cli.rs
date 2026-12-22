@@ -9263,10 +9263,11 @@ fn equipped_tools_are_welded_to_the_right_hand() {
         p:LoadCharacter()
         local c, h = p.Character, p.Character.Humanoid
         local hand = c.RightHand
-        -- The rig has Roblox's grip attachments at the bottom of each hand.
+        -- The rig has Roblox's grip attachments at the bottom of each hand, where
+        -- Studio puts them on the default body at BodyTypeScale 0.3.
         local att = hand.RightGripAttachment
-        assert((att.Position - V(0, -0.2, 0)).Magnitude < 1e-4 and (att.Orientation - V(-90, 0, 0)).Magnitude < 1e-3)
-        assert((c.LeftHand.LeftGripAttachment.Position - V(0, -0.2, 0)).Magnitude < 1e-4)
+        assert((att.Position - V(0, -0.1578, 0)).Magnitude < 1e-4 and (att.Orientation - V(-90, 0, 0)).Magnitude < 1e-3)
+        assert((c.LeftHand.LeftGripAttachment.Position - V(0, -0.1578, 0)).Magnitude < 1e-4)
         local sword = Instance.new("Tool")
         sword.Grip = CFrame.new(0, -1, 0)
         local handle = Instance.new("Part")
@@ -9289,7 +9290,7 @@ fn equipped_tools_are_welded_to_the_right_hand() {
         h:MoveTo(V(10, 0, 0))
         assert(h.MoveToFinished:Wait())
         assert(near(handle.CFrame, hand.CFrame * grip.C0 * grip.C1:Inverse()))
-        assert(math.abs(c.HumanoidRootPart.Position.Y - 3) < 0.01)
+        assert(math.abs(c.HumanoidRootPart.Position.Y - 3.1924) < 0.01)
         -- Writing Grip, or a grip vector, moves the tool in the hand.
         sword.Grip = CFrame.new(0, -1.5, 0) * CFrame.Angles(0, 0, math.rad(30))
         assert(grip.C1 == sword.Grip and near(handle.CFrame, hand.CFrame * grip.C0 * grip.C1:Inverse()))
@@ -9562,9 +9563,10 @@ fn play_characters_get_default_animate_and_health_scripts() {
         headless.key(p, Enum.KeyCode.W, true)
         task.wait(0.3)
         now = tracks()
-        -- The tracks run 1.25 times faster at a height scale of 1.
-        assert(now["run.RunAnim"] == "1.00 1.25", now["run.RunAnim"])
-        assert(now["walk.WalkAnim"] == "0.00 1.25", now["walk.WalkAnim"])
+        -- The tracks run 1.25 times faster at a height scale of 1, divided by the
+        -- default body's height scale, 1 + (2.1924 - 2) / 2 from its HipHeight.
+        assert(now["run.RunAnim"] == "1.00 1.14", now["run.RunAnim"])
+        assert(now["walk.WalkAnim"] == "0.00 1.14", now["walk.WalkAnim"])
         assert(not now["idle.Animation1"] and not now["idle.Animation2"])
         assert(headless.client(p, [[
             for _, t in game.Players.LocalPlayer.Character.Humanoid.Animator:GetPlayingAnimationTracks() do
@@ -17043,7 +17045,8 @@ fn avatar_body_part_overrides_load_or_restore_parts() {
         mesh.BodyPart = Enum.BodyPart.Head
         headless.assets = { [11] = head(V(2, 2, 2)), [12] = head(V(1, 3, 1)), [13] = mesh }
         local p = game:GetService("Players"):GetPlayers()[1]
-        headless.avatars = { [p.UserId] = { Head = 11 } }
+        -- At BodyTypeScale 0 the parts keep the size they were made at.
+        headless.avatars = { [p.UserId] = { Head = 11, BodyTypeScale = 0 } }
         p:LoadCharacterAsync()
         local c = p.Character
         local h = c.Humanoid
@@ -17055,9 +17058,9 @@ fn avatar_body_part_overrides_load_or_restore_parts() {
         assert(c.Head.Size == V(1, 3, 1))
         local neck = c.Head.Neck
         assert((neck.Attachment0.WorldPosition - neck.Attachment1.WorldPosition).Magnitude < 1e-3)
-        assert(math.abs(c.Head.Position.Y - (c.UpperTorso.Position.Y + 0.6 + 1.5)) < 1e-3, tostring(c.Head.Position))
+        assert(math.abs(c.Head.Position.Y - (c.UpperTorso.Position.Y + 0.8 + 1.5)) < 1e-3, tostring(c.Head.Position))
         h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 0 } } })
-        assert(c.Head.ClassName == "Part" and (c.Head.Size - V(1.4, 1.3, 1.3)).Magnitude < 1e-4)
+        assert(c.Head.ClassName == "Part" and (c.Head.Size - V(1.1962, 1.2029, 1.1979)).Magnitude < 1e-4)
         h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 99 } } })
         assert(c.Head.ClassName == "Part" and headless.missingAssets["99"])
         -- On an R6 rig the override swaps the CharacterMesh.
@@ -17289,15 +17292,18 @@ fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
 
         -- The avatar's accessories attach to the rig's attachments and move with it.
         assert(#h:GetAccessories() == 2 and c.Cap.Handle.AccessoryWeld.Part1 == c.Head)
-        assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.65, 0)).Magnitude < 1e-3)
-        assert((c.Wings.Handle.Position - c.UpperTorso.Position - V(0, 0, 0.5)).Magnitude < 1e-3)
+        -- The attachments sit where Studio puts them on the default body.
+        assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.5896, 0)).Magnitude < 1e-3)
+        assert((c.Wings.Handle.Position - c.UpperTorso.Position - V(0, -0.2547, 0.502)).Magnitude < 1e-3)
         assert(c:FindFirstChildOfClass("Shirt").ShirtTemplate == "rbxassetid://555" and c.Head.face.Texture == "rbxassetid://777")
-        -- HeightScale makes the rig taller, feet on the ground.
-        assert(math.abs(h.BodyHeightScale.Value - 1.2) < 1e-6 and h.HeadScale.Value == 1 and math.abs(c.HumanoidRootPart.Position.Y - 3.6) < 0.1, tostring(c.HumanoidRootPart.Position))
-        assert(math.abs(c.UpperTorso.Size.Y - 1.5) < 1e-3 and math.abs(c.Head.Size.Y - 1.3) < 1e-3)
+        -- HeightScale makes the rig taller, feet on the ground, with Studio's sizes and
+        -- HipHeight.
+        assert(math.abs(h.BodyHeightScale.Value - 1.2) < 1e-6 and h.HeadScale.Value == 1 and math.abs(h.HipHeight - 2.6309) < 1e-3)
+        assert(math.abs(c.HumanoidRootPart.Position.Y - 3.8309) < 0.05, tostring(c.HumanoidRootPart.Position))
+        assert(math.abs(c.UpperTorso.Size.Y - 2.0376) < 1e-3 and math.abs(c.Head.Size.Y - 1.182) < 1e-3)
         h:MoveTo(V(10, 0, 0))
         h.MoveToFinished:Wait()
-        assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.65, 0)).Magnitude < 1e-3)
+        assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.5896, 0)).Magnitude < 1e-3)
 
         -- ApplyDescriptionAsync replaces what descriptions added; an ID of 0 removes an
         -- item or restores the default face, and a missing asset is recorded.
@@ -17309,7 +17315,7 @@ fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
         assert(not c:FindFirstChild("Cap") and c:FindFirstChild("Wings") and extra.Parent == c)
         assert(not c:FindFirstChildOfClass("Shirt") and c.Head.face.Texture == "rbxasset://textures/face.png")
         assert(headless.missingAssets["999"] and headless.limits.missingAsset >= 1)
-        assert(math.abs(c.Head.Size.Y - 2.6) < 1e-3 and math.abs(c.UpperTorso.Size.Y - 1.25) < 1e-3 and h.HeadScale.Value == 2)
+        assert(math.abs(c.Head.Size.Y - 2.364) < 1e-3 and math.abs(c.UpperTorso.Size.Y - 1.698) < 1e-3 and h.HeadScale.Value == 2)
         -- ApplyDescriptionResetAsync replaces every accessory.
         h:ApplyDescriptionResetAsync(d)
         assert(extra.Parent == nil and #h:GetAccessories() == 1)
@@ -17481,7 +17487,7 @@ fn body_part_and_animation_assets_load_onto_characters() {
         mesh.Parent = r6
         headless.assets = { [101] = legs("Left"), [102] = legs("Right"), [201] = walk, [301] = r6torso }
         local desc = Instance.new("HumanoidDescription")
-        desc.LeftLeg, desc.RightLeg = 101, 102
+        desc.LeftLeg, desc.RightLeg, desc.BodyTypeScale = 101, 102, 0
         -- A new rig takes the parts and places them on its joints.
         local model = game.Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
         local knee = model.LeftLowerLeg.LeftKnee
@@ -17524,7 +17530,7 @@ fn body_part_and_animation_assets_load_onto_characters() {
         c.Humanoid:ApplyDescriptionAsync(plain)
         task.wait(0.5)
         feet = c.LeftFoot.Position.Y - c.LeftFoot.Size.Y / 2
-        assert(c.LeftUpperLeg.ClassName == "Part" and (c.LeftUpperLeg.Size - V(0.95, 0.9, 1)).Magnitude < 1e-4, tostring(c.LeftUpperLeg.Size))
+        assert(c.LeftUpperLeg.ClassName == "Part" and (c.LeftUpperLeg.Size - V(1, 1.2166, 0.9999)).Magnitude < 1e-4, tostring(c.LeftUpperLeg.Size))
         assert(math.abs(feet) < 0.05 and math.abs(c.HumanoidRootPart.Position.Y - 3) < 0.05, tostring(c.HumanoidRootPart.Position))
         assert(c.LeftLowerLeg.LeftKnee.Attachment0.Parent == c.LeftUpperLeg)
         -- An R6 rig takes the package's CharacterMesh.

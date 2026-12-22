@@ -2652,6 +2652,7 @@ return function(host, env, world, heartbeat, signal)
 	method("Model", "GetScale", function(m)
 		return scales[m] or 1
 	end)
+	-- Attachments, joint offsets and a Humanoid's HipHeight scale with the parts.
 	method("Model", "ScaleTo", function(m, s)
 		assert(s > 0 and s < math.huge)
 		local ratio = s / (scales[m] or 1)
@@ -2660,6 +2661,13 @@ return function(host, env, world, heartbeat, signal)
 			if isPart(p) then
 				p.Size *= ratio
 				p.Position = center + (p.Position - center) * ratio
+			elseif p:IsA("Attachment") then
+				p.Position *= ratio
+			elseif p:IsA("JointInstance") then
+				p.C0 = p.C0.Rotation + p.C0.Position * ratio
+				p.C1 = p.C1.Rotation + p.C1.Position * ratio
+			elseif p.ClassName == "Humanoid" then
+				p.HipHeight *= ratio
 			end
 		end
 		scales[m] = s
@@ -4498,14 +4506,27 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	-- A standing humanoid holds its RootPart this far above the floor, as Roblox
+	-- documents: half the RootPart's height plus HipHeight, and on an R6 rig the
+	-- Left Leg's height as well.
+	function host.standOf(h, root)
+		local stand = root.Size.Y / 2 + h.HipHeight
+		if h.RigType == Enum.HumanoidRigType.R6 then
+			local leg = h.Parent and h.Parent:FindFirstChild("Left Leg")
+			if leg and isPart(leg) then
+				stand += leg.Size.Y
+			end
+		end
+		return stand
+	end
 	-- A humanoid holds a climbable surface in front of it: a TrussPart, or a ladder of
 	-- parts. Eleven probes from its feet to the top of its head look ahead; a ladder
 	-- needs two rungs with a gap between them to catch, and some rung with a gap above
 	-- or below it to keep holding. Roblox does not document its ladder test. Returns
 	-- the surface's normal, flattened.
-	local function ladder(h, p, toward, scale, holding)
+	local function ladder(h, p, toward, scale, holding, stand)
 		local reach = 1.65 * scale
-		local feet = p.Y - 3 * scale
+		local feet = p.Y - stand
 		local model = h.Parent
 		local runs, hits, misses, normal, last = 0, 0, 0, nil, false
 		for i = 0, 10 do
@@ -4763,6 +4784,7 @@ return function(host, env, world, heartbeat, signal)
 		-- jumps nor turns.
 		local standing = HELD[r.state] == true
 		local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
+		local stand = host.standOf(h, root)
 		-- Surfaces up to MaxSlopeAngle (0 to 89 degrees) are ground the humanoid walks
 		-- up and stands on; steeper ones slide it down, as Roblox documents.
 		local walkable = math.cos(math.rad(math.clamp(m.MaxSlopeAngle, 0, 89))) - 1e-4
@@ -4794,7 +4816,7 @@ return function(host, env, world, heartbeat, signal)
 				then -r.ladder
 				elseif (r.dir * flat).Magnitude > 0.01 then (r.dir * flat).Unit
 				else nil
-			hold = toward and ladder(h, p, toward, scale, climbing)
+			hold = toward and ladder(h, p, toward, scale, climbing, stand)
 			if hold and not climbing and r.dir:Dot(-hold) < 0.3 then
 				hold = nil
 			end
@@ -4838,7 +4860,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			h.Jump = false
 			ensureGrid(p, p + (lateral + up * y) * dt, 4 * scale)
-			q, speed, floor = host.step(p, lateral + up * y, dt, scale, walkable, host.ownSolids(h, r))
+			q, speed, floor = host.step(p, lateral + up * y, dt, scale, walkable, host.ownSolids(h, r), stand)
 			r.push, r.floorPart = lateral, nil
 			stats.steps += 1
 			vel[root] = speed
@@ -4862,7 +4884,7 @@ return function(host, env, world, heartbeat, signal)
 			local side = (r.dir - into * along) * 0.7 * m.WalkSpeed
 			h.Jump = false
 			ensureGrid(p, p + (side + up * climb) * dt, 4 * scale)
-			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale, walkable, host.ownSolids(h, r))
+			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale, walkable, host.ownSolids(h, r), stand)
 			speed = side + up * climb
 			r.push, r.floorPart = side, nil
 			stats.steps += 1
@@ -4893,7 +4915,7 @@ return function(host, env, world, heartbeat, signal)
 			r.leap = nil
 			h.Jump = false
 			ensureGrid(p, p + lateral * dt, 4 * scale)
-			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale, walkable, host.ownSolids(h, r))
+			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale, walkable, host.ownSolids(h, r), stand)
 			r.push, r.floorPart = lateral, if floor ~= 0 then parts[floor] else nil
 			stats.steps += 1
 			vel[root] = speed
@@ -5001,9 +5023,9 @@ return function(host, env, world, heartbeat, signal)
 	end
 	host.rigOf = rig
 	-- Living characters collide side by side when their roots' collision groups
-	-- collide, by the footprint of their root and torso, 2 studs wide and 1 deep
-	-- at scale 1, over the height from the bottom of the root to the top of the
-	-- head, as Roblox's rigs collide by those parts. A character that walks into
+	-- collide, by the footprint of their RootPart, 2 studs wide and 1 deep on the
+	-- default body, over the height from the bottom of the root to the top of the
+	-- head, as Roblox's rigs collide by their root and torso. A character that walks into
 	-- another stops at it, and the two share their approach by their masses, as a
 	-- contact without bounce, which each controller then walks off. The overlap is
 	-- split by mass, along the footprints' shallowest axis, without passing through
@@ -5039,8 +5061,8 @@ return function(host, env, world, heartbeat, signal)
 			local best, normal = math.huge, nil
 			for _, axis in { a.right, a.back, b.right, b.back } do
 				local dist = gap:Dot(axis)
-				local ra = a.scale * (math.abs(a.right:Dot(axis)) + 0.5 * math.abs(a.back:Dot(axis)))
-				local rb = b.scale * (math.abs(b.right:Dot(axis)) + 0.5 * math.abs(b.back:Dot(axis)))
+				local ra = a.half.X * math.abs(a.right:Dot(axis)) + a.half.Z * math.abs(a.back:Dot(axis))
+				local rb = b.half.X * math.abs(b.right:Dot(axis)) + b.half.Z * math.abs(b.back:Dot(axis))
 				local over = ra + rb - math.abs(dist)
 				if over <= 0 then
 					return nil
@@ -5070,7 +5092,9 @@ return function(host, env, world, heartbeat, signal)
 					local scale = (scales[h.Parent] or 1) * host.heightOf(h.Parent)
 					local right = root.CFrame.RightVector * flat
 					right = if right.Magnitude > 1e-4 then right.Unit else Vector3.xAxis
-					table.insert(active, { h = h, root = root, scale = scale, right = right, back = up:Cross(right) })
+					local entry = { h = h, root = root, scale = scale, stand = host.standOf(h, root), half = root.Size / 2 }
+					entry.right, entry.back = right, up:Cross(right)
+					table.insert(active, entry)
 					cell = math.max(cell, 4.5 * scale)
 				end
 			end
@@ -5123,7 +5147,7 @@ return function(host, env, world, heartbeat, signal)
 									local p = c.root.Position
 									ensureGrid(p, p + shift, 4 * c.scale)
 									local own = rigs[c.h] and host.ownSolids(c.h, rigs[c.h])
-									local q = host.step(p, shift / dt, dt, c.scale, nil, own)
+									local q = host.step(p, shift / dt, dt, c.scale, nil, own, c.stand)
 									moveBy(c.h, c.root, (q - p) * flat)
 								end
 							end
@@ -6723,18 +6747,122 @@ return function(host, env, world, heartbeat, signal)
 	-- default face. ApplyDescriptionAsync replaces only the accessories descriptions
 	-- added; ApplyDescriptionResetAsync replaces all of them. A missing asset is
 	-- recorded in headless.missingAssets and under missingAsset, and skipped. On an R15
-	-- rig, WidthScale, HeightScale and DepthScale scale the body parts and HeadScale
-	-- the head, keeping the feet on the ground, and every scale is kept in the
-	-- Humanoid's NumberValues; BodyTypeScale and ProportionScale change no part.
+	-- rig, WidthScale, HeightScale and DepthScale scale the body parts, HeadScale the
+	-- head, and BodyTypeScale and ProportionScale reshape them, keeping the feet on the
+	-- ground, and every scale is kept in the Humanoid's NumberValues.
 	do
 		local DEFAULT_FACE = "rbxasset://textures/face.png"
 		local dressed = perInstance()
-		-- A character's height from its description's HeightScale, on top of ScaleTo,
-		-- and from the length of legs that body part assets load.
-		local heights = perInstance()
-		host.legs = {}
+		-- A fitted rig's stand height, half its RootPart's height plus the HipHeight
+		-- preset for its body, before any ScaleTo, in thirds of the 3 studs a body
+		-- of Studio's default size stands.
+		local stands = perInstance()
 		function host.heightOf(model)
-			return (heights[model] or 1) * (host.legs[model] or 1)
+			return (stands[model] or 3) / 3
+		end
+		-- The height of the floor under a fitted rig's feet.
+		function host.groundOf(model)
+			local root = model:FindFirstChild("HumanoidRootPart")
+			return root and root.Position.Y - (stands[model] or 3) * (scales[model] or 1)
+		end
+		-- Roblox presets an R15 rig's HipHeight from its body: the distance from the
+		-- RootPart down the rig attachments to the bottom of the lower foot, less half
+		-- the RootPart's height, as Studio's CreateHumanoidModelFromDescription gives.
+		function host.presetHip(model)
+			local LEG = { { "HumanoidRootPart", "LowerTorso", "Root" }, { "LowerTorso", "UpperLeg", "Hip" }, { "UpperLeg", "LowerLeg", "Knee" }, { "LowerLeg", "Foot", "Ankle" } }
+			local root = model:FindFirstChild("HumanoidRootPart")
+			local low
+			for _, side in { "Left", "Right" } do
+				local cf = CFrame.identity
+				for i, link in LEG do
+					local p0 = model:FindFirstChild(if i <= 2 then link[1] else side .. link[1])
+					local p1 = model:FindFirstChild(if i == 1 then link[2] else side .. link[2])
+					local name = (if i == 1 then "" else side) .. link[3] .. "RigAttachment"
+					local a0, a1 = p0 and p0:FindFirstChild(name), p1 and p1:FindFirstChild(name)
+					if not (a0 and a1 and a0:IsA("Attachment") and a1:IsA("Attachment")) then
+						cf = nil
+						break
+					end
+					cf = cf * a0.CFrame * a1.CFrame:Inverse()
+				end
+				local foot = model:FindFirstChild(side .. "Foot")
+				if cf and foot and isPart(foot) then
+					local y = (cf * CFrame.new(0, -foot.Size.Y / 2, 0)).Y
+					low = if low then math.min(low, y) else y
+				end
+			end
+			return root and isPart(root) and low and -low - root.Size.Y / 2
+		end
+		-- A rig whose body changed takes the HipHeight preset for it and, given the
+		-- floor it stood on, stands there again.
+		function host.refit(h, ground)
+			local model = h.Parent
+			local root = model and model:FindFirstChild("HumanoidRootPart")
+			local hip = root and host.presetHip(model)
+			if not hip then
+				return
+			end
+			h.HipHeight = hip
+			local stand = root.Size.Y / 2 + hip
+			stands[model] = stand / (scales[model] or 1)
+			if ground then
+				model:PivotTo(model:GetPivot() + up * (ground + stand - root.Position.Y))
+			end
+		end
+		-- A body part's scale for a set of scales, as Roblox's Rthro scaling
+		-- specification gives it: WidthScale, HeightScale and DepthScale for body
+		-- parts and HeadScale for the head, times the body type's reshaping, and 1 for
+		-- parts that are not body parts. BodyTypeScale blends a part from the classic
+		-- body toward Rthro's, normal or slender by ProportionScale. A part's
+		-- AvatarPartScaleType, ProportionsNormal or ProportionsSlender, says which body
+		-- it was made for; any other part is classic. The classic part factors are
+		-- Studio's for its default body, and the Rthro parts' come from the
+		-- specification.
+		host.partScale = (function()
+		local SHAPES = {
+			-- Classic to Rthro normal, classic to Rthro slender, Rthro normal to classic
+			-- and Rthro slender to classic.
+			Head = { V(0.942, 0.942, 0.942), V(0.89629, 0.942, 0.89629), V(1.6, 1.6, 1.6), V(1.6, 1.6, 1.6) },
+			UpperTorso = { V(1.033, 1.309, 1.14), V(0.90535, 1.20423, 1.01333), V(1.014, 0.814, 0.924), V(1.156, 0.885, 1.039) },
+			LowerTorso = { V(1.033, 1.309, 1.14), V(0.98569, 1.0046, 1.01333), V(1.014, 0.814, 0.924), V(1.063, 1.061, 1.04) },
+			UpperArm = { V(1.129, 1.342, 1.132), V(1.00356, 1.20792, 1.00622), V(1.121, 0.681, 0.968), V(1.261, 0.756, 1.089) },
+			LowerArm = { V(1.129, 1.342, 1.132), V(1.00356, 1.20792, 1.00622), V(1.121, 0.681, 0.968), V(1.261, 0.756, 1.089) },
+			Hand = { V(1.066, 1.174, 1.231), V(0.94756, 1.174, 1.09422), V(1.39, 0.967, 1.201), V(1.564, 0.967, 1.351) },
+			UpperLeg = { V(1.023, 1.506, 1.023), V(0.97615, 1.40093, 0.90933), V(0.978, 0.814, 1.056), V(1.025, 0.875, 1.188) },
+			LowerLeg = { V(1.023, 1.506, 1.023), V(0.97615, 1.30052, 0.90933), V(0.978, 0.814, 1.056), V(1.025, 0.943, 1.188) },
+			Foot = { V(1.079, 1.267, 1.129), V(1.02958, 1.13327, 1.00356), V(1.404, 0.953, 0.931), V(1.471, 1.065, 1.047) },
+			HumanoidRootPart = { Vector3.one, Vector3.one, Vector3.one, Vector3.one },
+		}
+		for _, limb in { "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot" } do
+			SHAPES["Left" .. limb], SHAPES["Right" .. limb], SHAPES[limb] = SHAPES[limb], SHAPES[limb], nil
+		end
+		return function(part, s)
+			local name = part.Name
+			local shape = SHAPES[name]
+			if not shape then
+				return Vector3.one
+			end
+			local tag = part:FindFirstChild("AvatarPartScaleType")
+			local kind = if tag and tag:IsA("StringValue") then tag.Value else "Classic"
+			local classic, normal, slender = Vector3.one, shape[1], shape[2]
+			if kind == "ProportionsNormal" then
+				classic, normal, slender = shape[3], Vector3.one, shape[2] / shape[1]
+			elseif kind == "ProportionsSlender" then
+				classic, normal, slender = shape[4], shape[1] / shape[2], Vector3.one
+			end
+			local bt, pr = math.clamp(s.BodyTypeScale, 0, 1), math.clamp(s.ProportionScale, 0, 1)
+			local body = classic:Lerp(normal:Lerp(slender, pr), bt)
+			return body * (if name == "Head" then Vector3.one * s.HeadScale else V(s.WidthScale, s.HeightScale, s.DepthScale))
+		end
+		end)()
+		-- A Humanoid's scales, from its NumberValues.
+		function host.scalesOf(h)
+			local out = {}
+			for key, name in host.SCALES do
+				local v = h:FindFirstChild(name)
+				out[key] = if v and v:IsA("NumberValue") then v.Value elseif key == "BodyTypeScale" or key == "ProportionScale" then 0 else 1
+			end
+			return out
 		end
 		local function assetOf(id, class)
 			local all = headless.assets or {}
@@ -6749,7 +6877,7 @@ return function(host, env, world, heartbeat, signal)
 			return found:Clone()
 		end
 		host.avatarAsset = assetOf
-		local SCALES = {
+		host.SCALES = {
 			WidthScale = "BodyWidthScale",
 			HeightScale = "BodyHeightScale",
 			DepthScale = "BodyDepthScale",
@@ -6757,51 +6885,48 @@ return function(host, env, world, heartbeat, signal)
 			BodyTypeScale = "BodyTypeScale",
 			ProportionScale = "BodyProportionScale",
 		}
+		-- A rig built from Studio's default body starts at BodyTypeScale 0 and every
+		-- other scale 1, and the joints place its resized parts from the root.
 		local function scaleBody(h, desc)
 			local model = h.Parent
 			local root = model:FindFirstChild("HumanoidRootPart")
-			local values = {}
-			for key, name in SCALES do
+			local values, old, new = {}, {}, {}
+			for key, name in host.SCALES do
 				local v = h:FindFirstChild(name)
 				if not (v and v:IsA("NumberValue")) then
 					v = Instance.new("NumberValue")
-					v.Name, v.Value, v.Parent = name, 1, h
+					v.Name, v.Value, v.Parent = name, if key == "BodyTypeScale" then 0 else 1, h
 				end
-				values[key] = v
-			end
-			local function scale(key)
+				values[key], old[key] = v, v.Value
 				local n = desc[key]
-				return if type(n) == "number" and n > 0 then n else 1
+				new[key] = if key == "BodyTypeScale" or key == "ProportionScale"
+					then (if type(n) == "number" then math.clamp(n, 0, 1) else old[key])
+					elseif type(n) == "number" and n > 0 then n
+					else 1
 			end
-			local body = V(scale("WidthScale"), scale("HeightScale"), scale("DepthScale"))
-				/ V(values.WidthScale.Value, values.HeightScale.Value, values.DepthScale.Value)
-			local head = scale("HeadScale") / values.HeadScale.Value
-			if root and (body ~= Vector3.one or head ~= 1) then
-				local base = root.CFrame
+			local changed = false
+			for key in values do
+				changed = changed or old[key] ~= new[key]
+			end
+			if root and changed then
+				local ground = host.groundOf(model)
 				for _, part in model:GetChildren() do
-					if not isPart(part) then
-						continue
-					end
-					local r = if part.Name == "Head" then Vector3.one * head else body
-					local offset = base:ToObjectSpace(part.CFrame)
-					part.Size *= r
-					if part ~= root then
-						part.CFrame = base * CFrame.new(offset.Position * body) * offset.Rotation
-					end
-					for _, a in part:GetChildren() do
-						if a:IsA("Attachment") then
-							a.Position *= r
+					if isPart(part) then
+						local r = host.partScale(part, new) / host.partScale(part, old)
+						part.Size *= r
+						for _, a in part:GetChildren() do
+							if a:IsA("Attachment") then
+								a.Position *= r
+							end
 						end
 					end
 				end
-				h.HipHeight *= body.Y
 				host.syncRigJoints(model)
-				local before = heights[model] or 1
-				heights[model] = scale("HeightScale")
-				model:PivotTo(model:GetPivot() + up * (3 * (heights[model] - before) * (scales[model] or 1)))
+				host.placeJoints(model, true)
+				host.refit(h, ground)
 			end
 			for key, v in values do
-				v.Value = scale(key)
+				v.Value = new[key]
 			end
 		end
 		host.scaleBody = scaleBody
@@ -6879,19 +7004,22 @@ return function(host, env, world, heartbeat, signal)
 		local GRIP = CFrame.Angles(-math.pi / 2, 0, 0)
 		local RIG_ATTACHMENTS = {
 			R15 = {
-				Head = { HatAttachment = V(0, 0.65, 0), HairAttachment = V(0, 0.65, 0), FaceFrontAttachment = V(0, 0, -0.65), FaceCenterAttachment = zero },
+				HumanoidRootPart = { RootAttachment = zero },
+				Head = { HatAttachment = V(0, 0.6, 0), HairAttachment = V(0, 0.6, 0), FaceFrontAttachment = V(0, 0, -0.6), FaceCenterAttachment = V(0, -0.094, 0) },
 				UpperTorso = {
-					NeckAttachment = V(0, 0.625, 0),
-					BodyFrontAttachment = V(0, 0, -0.5),
-					BodyBackAttachment = V(0, 0, 0.5),
-					LeftCollarAttachment = V(-1, 0.625, 0),
-					RightCollarAttachment = V(1, 0.625, 0),
+					NeckAttachment = V(0, 0.8, 0),
+					BodyFrontAttachment = V(0, -0.2, -0.5),
+					BodyBackAttachment = V(0, -0.2, 0.5),
+					LeftCollarAttachment = V(-1, 0.8, 0),
+					RightCollarAttachment = V(1, 0.8, 0),
 				},
-				LowerTorso = { WaistCenterAttachment = zero, WaistFrontAttachment = V(0, 0, -0.5), WaistBackAttachment = V(0, 0, 0.5) },
-				LeftUpperArm = { LeftShoulderAttachment = V(0, 0.5, 0) },
-				RightUpperArm = { RightShoulderAttachment = V(0, 0.5, 0) },
-				LeftHand = { LeftGripAttachment = CFrame.new(0, -0.2, 0) * GRIP },
-				RightHand = { RightGripAttachment = CFrame.new(0, -0.2, 0) * GRIP },
+				LowerTorso = { WaistCenterAttachment = V(0, -0.2, 0), WaistFrontAttachment = V(0, -0.2, -0.5), WaistBackAttachment = V(0, -0.2, 0.5) },
+				LeftUpperArm = { LeftShoulderAttachment = V(0, 0.5843, 0) },
+				RightUpperArm = { RightShoulderAttachment = V(0, 0.5843, 0) },
+				LeftHand = { LeftGripAttachment = CFrame.new(0, -0.15, 0) * GRIP },
+				RightHand = { RightGripAttachment = CFrame.new(0, -0.15, 0) * GRIP },
+				LeftFoot = { LeftFootAttachment = V(0.0183, -0.1535, -0.0503) },
+				RightFoot = { RightFootAttachment = V(-0.0183, -0.1535, -0.0503) },
 			},
 			R6 = {
 				Head = { HatAttachment = V(0, 0.5, 0), HairAttachment = V(0, 0.5, 0), FaceFrontAttachment = V(0, 0, -0.5), FaceCenterAttachment = zero },
@@ -6954,25 +7082,44 @@ return function(host, env, world, heartbeat, signal)
 			{ "Left Hip", "Torso", "Left Leg", cf(-1, -1, 0, table.unpack(LEFT)), cf(-0.5, 1, 0, table.unpack(LEFT)) },
 			{ "Neck", "Torso", "Head", cf(0, 1, 0, table.unpack(FRONT)), cf(0, -0.5, 0, table.unpack(FRONT)) },
 		}
-		-- Joint, Part0, Part1, the joint's place in the rig as built, and its ball
-		-- socket's UpperAngle, twist limits and MaxFrictionTorque.
+		-- Joint, Part0, Part1, its rig attachments' places in Part0 and Part1, as
+		-- Studio's default body has them, and its ball socket's UpperAngle, twist
+		-- limits and MaxFrictionTorque.
 		local R15 = {
-			{ "Root", "HumanoidRootPart", "LowerTorso", V(0, -0.625, 0) },
-			{ "Waist", "LowerTorso", "UpperTorso", V(0, -0.225, 0), 20, -40, 20, 40.5195 },
-			{ "Neck", "UpperTorso", "Head", V(0, 1, 0), 45, -40, 40, 37.7048 },
+			{ "Root", "HumanoidRootPart", "LowerTorso", V(0, -1, 0), V(0, -0.2, 0) },
+			{ "Waist", "LowerTorso", "UpperTorso", V(0, 0.2, 0), V(0, -0.8, 0), 20, -40, 20, 40.5195 },
+			{ "Neck", "UpperTorso", "Head", V(0, 0.8, 0), V(0, -0.586, 0), 45, -40, 40, 37.7048 },
+		}
+		local PLACES = {
+			Left = {
+				{ V(-1, 0.563, 0), V(0.5, 0.3943, 0) },
+				{ V(0.0005, -0.3341, 0), V(0.0005, 0.2587, 0) },
+				{ V(0.0005, -0.5009, 0), V(0.0005, 0.125, 0) },
+				{ V(-0.5, -0.2, 0), V(0, 0.4208, 0) },
+				{ V(0, -0.4011, 0), V(0, 0.379, 0) },
+				{ V(0, -0.5472, 0), V(0, 0.1019, 0) },
+			},
+			Right = {
+				{ V(1, 0.563, 0), V(-0.5, 0.3943, 0) },
+				{ V(0, -0.3342, 0), V(0, 0.2586, 0) },
+				{ V(0, -0.5009, 0), V(0, 0.125, 0) },
+				{ V(0.5, -0.2, 0), V(0, 0.4208, -0.0001) },
+				{ V(0, -0.4009, 0), V(0, 0.3792, 0) },
+				{ V(0, -0.5472, 0.0001), V(0, 0.1019, 0.0001) },
+			},
 		}
 		for _, side in { "Left", "Right" } do
-			local x = if side == "Left" then -1 else 1
-			for _, j in {
-				{ "Shoulder", "UpperTorso", "UpperArm", V(x * 1.45, 0.8, 0), 110, -85, 85, 47.937 },
-				{ "Elbow", "UpperArm", "LowerArm", V(x * 1.45, 0.05, 0), 20, 5, 120, 55.8828 },
-				{ "Wrist", "LowerArm", "Hand", V(x * 1.45, -0.8, 0), 30, -10, 10, 16.1796 },
-				{ "Hip", "LowerTorso", "UpperLeg", V(x * 0.5, -1, 0), 40, -5, 80, 24.0252 },
-				{ "Knee", "UpperLeg", "LowerLeg", V(x * 0.5, -1.9, 0), 5, -120, -5, 67.2404 },
-				{ "Ankle", "LowerLeg", "Foot", V(x * 0.5, -2.7, 0), 10, -10, 10, 25.2531 },
+			for i, j in {
+				{ "Shoulder", "UpperTorso", "UpperArm", 110, -85, 85, 47.937 },
+				{ "Elbow", "UpperArm", "LowerArm", 20, 5, 120, 55.8828 },
+				{ "Wrist", "LowerArm", "Hand", 30, -10, 10, 16.1796 },
+				{ "Hip", "LowerTorso", "UpperLeg", 40, -5, 80, 24.0252 },
+				{ "Knee", "UpperLeg", "LowerLeg", 5, -120, -5, 67.2404 },
+				{ "Ankle", "LowerLeg", "Foot", 10, -10, 10, 25.2531 },
 			} do
 				local p0 = if j[2] == "UpperTorso" or j[2] == "LowerTorso" then j[2] else side .. j[2]
-				table.insert(R15, { side .. j[1], p0, side .. j[3], j[4], j[5], j[6], j[7], j[8] })
+				local at = PLACES[side][i]
+				table.insert(R15, { side .. j[1], p0, side .. j[3], at[1], at[2], j[4], j[5], j[6], j[7] })
 			end
 		end
 		-- The shoulder sockets turn on JointRotation attachments inside the rig ones.
@@ -7023,8 +7170,8 @@ return function(host, env, world, heartbeat, signal)
 			for _, j in R15 do
 				local p0, p1 = m[j[2]], m[j[3]]
 				local name = j[1] .. "RigAttachment"
-				local a0 = attach(p0, name, j[4] - p0.Position)
-				local a1 = attach(p1, name, j[4] - p1.Position)
+				local a0 = attach(p0, name, j[4])
+				local a1 = attach(p1, name, j[5])
 				if not modern then
 					local motor = Instance.new("Motor6D")
 					motor.Name, motor.Part0, motor.Part1, motor.C0, motor.C1 = j[1], p0, p1, a0.CFrame, a1.CFrame
@@ -7034,7 +7181,7 @@ return function(host, env, world, heartbeat, signal)
 				local ac = Instance.new("AnimationConstraint")
 				ac.Name, ac.IsKinematic, ac.MaxForce, ac.MaxTorque = j[1], true, 0, 3000
 				ac.Attachment0, ac.Attachment1, ac.Parent = a0, a1, p1
-				if j[5] then
+				if j[6] then
 					local turns = TURNS[j[1]]
 					local b0, b1 = a0, a1
 					if turns then
@@ -7042,9 +7189,9 @@ return function(host, env, world, heartbeat, signal)
 						b0.CFrame, b1.CFrame = turns[1], turns[2]
 					end
 					local ball = Instance.new("BallSocketConstraint")
-					ball.Name, ball.LimitsEnabled, ball.UpperAngle = j[1] .. "BallSocket", true, j[5]
-					ball.TwistLimitsEnabled, ball.TwistLowerAngle, ball.TwistUpperAngle = true, j[6], j[7]
-					ball.MaxFrictionTorque, ball.Radius = j[8], 0.15
+					ball.Name, ball.LimitsEnabled, ball.UpperAngle = j[1] .. "BallSocket", true, j[6]
+					ball.TwistLimitsEnabled, ball.TwistLowerAngle, ball.TwistUpperAngle = true, j[7], j[8]
+					ball.MaxFrictionTorque, ball.Radius = j[9], 0.15
 					ball.Attachment0, ball.Attachment1, ball.Parent = b0, b1, p1
 				end
 			end
@@ -7110,16 +7257,6 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return found
 		end
-		local function scaleOf(h, name)
-			local function value(key)
-				local v = h:FindFirstChild(key)
-				return if v and v:IsA("NumberValue") then v.Value else 1
-			end
-			if name == "Head" then
-				return Vector3.one * value("HeadScale")
-			end
-			return V(value("BodyWidthScale"), value("BodyHeightScale"), value("BodyDepthScale"))
-		end
 		-- Constraints on the old part's attachments move to the new part's namesakes.
 		local function relink(model, old, new)
 			for _, c in model:GetDescendants() do
@@ -7146,10 +7283,12 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-		-- The standard parts for a slot come from a new rig with a blank description.
+		-- The standard parts for a slot come from a new rig of Studio's default body.
 		local function standard(kind)
 			local players = world.Parent:GetService("Players")
-			return players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), kind)
+			local desc = Instance.new("HumanoidDescription")
+			desc.BodyTypeScale = 0
+			return players:CreateHumanoidModelFromDescription(desc, kind)
 		end
 		local function loadParts(h, slot, id)
 			local model = h.Parent
@@ -7194,7 +7333,7 @@ return function(host, env, world, heartbeat, signal)
 						child:Destroy()
 					end
 				end
-				local scale = scaleOf(h, name)
+				local scale = host.partScale(new, host.scalesOf(h))
 				new.Size *= scale
 				for _, a in new:GetChildren() do
 					if a:IsA("Attachment") then
@@ -7231,27 +7370,14 @@ return function(host, env, world, heartbeat, signal)
 				child:Clone().Parent = target
 			end
 		end
-		-- The rig's joints move to the new parts and the body is placed again on them.
-		-- The generated rig's feet are 3 studs below its root, times its scale, and
-		-- the character stands on its lowest foot.
-		local function settle(h)
+		-- The rig's joints move to the new parts, the body is placed again on them,
+		-- and the character takes the HipHeight preset for its new legs, standing on
+		-- the floor it stood on.
+		local function settle(h, ground)
 			local model = h.Parent
 			host.syncRigJoints(model)
 			host.placeJoints(model, true)
-			local root, low = model:FindFirstChild("HumanoidRootPart"), math.huge
-			for _, name in { "LeftFoot", "RightFoot" } do
-				local foot = model:FindFirstChild(name)
-				if root and foot then
-					local at = root.CFrame:PointToObjectSpace(foot.Position)
-					low = math.min(low, at.Y - foot.Size.Y / 2)
-				end
-			end
-			if root and low < 0 then
-				local others = host.heightOf(model) / (host.legs[model] or 1) * (scales[model] or 1)
-				local stood = 3 * others * (host.legs[model] or 1)
-				host.legs[model] = -low / (3 * others)
-				model:PivotTo(model:GetPivot() + up * (-low - stood))
-			end
+			host.refit(h, ground)
 		end
 		-- Puts an asset's parts, or with 0 the standard ones, in a slot, and returns
 		-- whether the body changed.
@@ -7259,12 +7385,13 @@ return function(host, env, world, heartbeat, signal)
 			local model = h.Parent
 			local mine = loaded[model] or {}
 			loaded[model] = mine
+			local ground = host.groundOf(model)
 			if (mine[slot] or 0) == id or not loadParts(h, slot, id) then
 				return false
 			end
 			mine[slot] = if id == 0 then nil else id
 			if h.RigType == Enum.HumanoidRigType.R15 then
-				settle(h)
+				settle(h, ground)
 			end
 			return true
 		end
@@ -7338,22 +7465,26 @@ return function(host, env, world, heartbeat, signal)
 			host.dress(h, desc, true)
 			return m
 		end
-		limb("Head", V(1.4, 1.3, 1.3), V(0, 1.65, 0), desc.HeadColor)
-		limb("UpperTorso", V(2, 1.25, 1), V(0, 0.4, 0), desc.TorsoColor)
-		limb("LowerTorso", V(2, 0.8, 1), V(0, -0.625, 0), desc.TorsoColor)
+		-- An R15 rig has the parts of Studio's default body, at BodyTypeScale 0, and
+		-- the description's scales then resize them.
+		limb("Head", V(1.1962, 1.2029, 1.1979), V(0, 1.586, 0), desc.HeadColor)
+		limb("UpperTorso", V(2, 1.6, 1), V(0, 0.2, 0), desc.TorsoColor)
+		limb("LowerTorso", V(2, 0.4001, 1), V(0, -0.8, 0), desc.TorsoColor)
 		for _, side in { "Left", "Right" } do
 			local x = if side == "Left" then -1 else 1
 			local arm = desc[side .. "ArmColor"]
 			local leg = desc[side .. "LegColor"]
-			limb(side .. "UpperArm", V(0.85, 1, 1), V(x * 1.45, 0.55, 0), arm)
-			limb(side .. "LowerArm", V(0.85, 0.85, 1), V(x * 1.45, -0.37, 0), arm)
-			limb(side .. "Hand", V(0.85, 0.4, 1), V(x * 1.45, -1, 0), arm)
-			limb(side .. "UpperLeg", V(0.95, 0.9, 1), V(x * 0.5, -1.45, 0), leg)
-			limb(side .. "LowerLeg", V(0.95, 0.8, 1), V(x * 0.5, -2.3, 0), leg)
-			limb(side .. "Foot", V(0.95, 0.3, 1.25), V(x * 0.5, -2.85, -0.12), leg)
+			limb(side .. "UpperArm", V(1, 1.1687, 1), V(x * 1.5, 0.3687, 0), arm)
+			limb(side .. "LowerArm", V(1, 1.0519, 1), V(x * 1.5, -0.2241, 0), arm)
+			limb(side .. "Hand", V(1, 0.3001, 1), V(x * 1.5, -0.85, 0), arm)
+			limb(side .. "UpperLeg", V(1, 1.2166, 0.9999), V(x * 0.5, -1.4208, 0), leg)
+			limb(side .. "LowerLeg", V(1, 1.1931, 1), V(x * 0.5, -2.2009, 0), leg)
+			limb(side .. "Foot", V(1, 0.3, 1), V(x * 0.5, -2.85, 0), leg)
 		end
 		host.rigAttachments(m, kind)
 		host.rigJoints(m, kind)
+		host.placeJoints(m, true)
+		host.refit(h)
 		register(h, root, body)
 		host.dress(h, desc, true)
 		return m
@@ -9297,7 +9428,8 @@ return function(host, env, world, heartbeat, signal)
 		end
 		model.Parent = world
 		local spawn = host.pickSpawn(player)
-		model:PivotTo(if spawn then spawn.CFrame * CFrame.new(0, spawn.Size.Y / 2 + 3, 0) else CFrame.new(0, 5, 0))
+		local stand = host.standOf(model.Humanoid, model.HumanoidRootPart)
+		model:PivotTo(if spawn then spawn.CFrame * CFrame.new(0, spawn.Size.Y / 2 + stand, 0) else CFrame.new(0, 5, 0))
 		-- A spawn gives the character a ForceField for its Duration.
 		if spawn and spawn.Duration > 0 then
 			local field = Instance.new("ForceField")
