@@ -430,14 +430,14 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 
 Items 346 to 356 came from running the same scripts in Studio and here and comparing every answer.
 
-346. [x] **Event order and deferred signals.** Handlers run newest connection first, and `Workspace.SignalBehavior` decides whether they run at once or at the next resumption point, with Studio's limits on events that fire themselves.
-347. [x] **Tree and change events.** ChildAdded, DescendantAdded, AncestryChanged and their removal forms, and every property's changed signals, fire in Studio's order and under Studio's names.
-348. [x] **Copied arguments.** Tables that pass through remotes and bindables arrive as Studio delivers them: lists keep only their numbered items, other keys become strings, and metatables are lost.
-349. [x] **Engine-made objects.** Animation tracks, data stores and other objects the engine returns are instances with Studio's class names and errors, and raycast results are values of their own type.
-350. [x] **Humanoid movement.** Walking, stopping, turning, jumping and falling follow Studio frame by frame on flat ground, and NPCs no script touches fall and stand up.
-351. [x] **Contact friction and landings.** Contacts weigh friction and elasticity by FrictionWeight and ElasticityWeight, bodies that land flat do not start to spin, and free fall steps as Studio's does.
-352. [x] **Material densities.** Each material has the density Studio gives it, and Water its friction.
-353. [x] **Studio replay tests.** `cargo test --test studio` replays 206 answers recorded in Studio and fails on any difference not listed, with its reason, in [`differs.txt`](../tests/studio/differs.txt).
+346. [x] **Event order and deferred signals.** (#73) Handlers run newest connection first, and `Workspace.SignalBehavior` decides whether they run at once or at the next resumption point, with Studio's limits on events that fire themselves.
+347. [x] **Tree and change events.** (#73) ChildAdded, DescendantAdded, AncestryChanged and their removal forms, and every property's changed signals, fire in Studio's order and under Studio's names.
+348. [x] **Copied arguments.** (#73) Tables that pass through remotes and bindables arrive as Studio delivers them: lists keep only their numbered items, other keys become strings, and metatables are lost.
+349. [x] **Engine-made objects.** (#73) Animation tracks, data stores and other objects the engine returns are instances with Studio's class names and errors, and raycast results are values of their own type.
+350. [x] **Humanoid movement.** (#73) Walking, stopping, turning, jumping and falling follow Studio frame by frame on flat ground, and NPCs no script touches fall and stand up.
+351. [x] **Contact friction and landings.** (#73) Contacts weigh friction and elasticity by FrictionWeight and ElasticityWeight, bodies that land flat do not start to spin, and free fall steps as Studio's does.
+352. [x] **Material densities.** (#73) Each material has the density Studio gives it, and Water its friction.
+353. [x] **Studio replay tests.** (#73) `cargo test --test studio` replays 206 answers recorded in Studio and fails on any difference not listed, with its reason, in [`differs.txt`](../tests/studio/differs.txt).
 354. [ ] **Animation fades.** Studio fades a track's weight in and out over its fade time; here it changes at once.
 355. [ ] **Hard landings and stacks.** In Studio a body sinks into the floor for a frame before it bounces, parts rest up to 0.04 studs inside each other, and a fast part passes through a thin floor. Here contacts are met earlier.
 356. [ ] **Characters on edges, steps and landings.** Studio's humanoid overshoots a little when it lands, and stands on a ledge until about half a stud past its edge, about one stud here. Its generated R6 rig is also shaped differently.
