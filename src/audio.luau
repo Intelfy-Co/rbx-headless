@@ -267,6 +267,8 @@ return function(host, env, heartbeat)
 		AudioSpeechToText = { { "Input" }, {} },
 		AudioTextToSpeech = { {}, { "Output" } },
 		AudioCompressor = { { "Input", "Sidechain" }, { "Output" } },
+		VideoPlayer = { {}, { "Output" } },
+		VideoDisplay = { { "Input" }, {} },
 	}
 	for _, name in {
 		"AudioChorus",

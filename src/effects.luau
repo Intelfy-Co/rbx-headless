@@ -452,6 +452,7 @@ return function(host, env, heartbeat)
 			end
 			return if type(entry) == "table" and type(entry.length) == "number" then entry else nil
 		end
+		host.videoEntry = entryOf
 		local function stateOf(v)
 			local s = videos[v]
 			if not s then
