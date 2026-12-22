@@ -559,6 +559,7 @@ host.avatarEditor(host, shared)
 host.keyframes(host, shared)
 host.ik(host, shared, heartbeat)
 logPrint, logWarn = host.printers(game, writePrint, writeWarn)
+host.handles(host, shared)
 host.engineErrors(host, shared, phases)
 phases.translate = host.translate
 function phases.logError(text, owner)

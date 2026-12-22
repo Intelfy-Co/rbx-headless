@@ -904,6 +904,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .set_name("@values")
             .eval::<Function>()?,
     )?;
+    host.set(
+        "handles",
+        lua.load(include_str!("handles.luau"))
+            .set_name("@handles")
+            .eval::<Function>()?,
+    )?;
     let init = lua
         .load(include_str!("server.luau"))
         .set_name("@server")

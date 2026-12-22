@@ -115,7 +115,8 @@ kinds!(
     SharedTable,
     User,
     Collection,
-    AdReward
+    AdReward,
+    InstanceHandle
 );
 
 // A Vector3 or CFrame as stored in the instance model, unrounded.

@@ -1793,7 +1793,12 @@ return function(host, env, world, heartbeat, signal)
 			error(`Attempt to assign attribute {k}. CoreScript permission required`, 0)
 		end
 		local old = o:GetAttribute(k)
-		if not pcall(get(o, "SetAttribute"), o, k, v) then
+		local handle = v ~= nil and host.handleOf(v)
+		host.holdHandle(o, k, handle or nil)
+		if handle then
+			v = handle
+			get(o, "SetAttribute")(o, k, nil)
+		elseif not pcall(get(o, "SetAttribute"), o, k, v) then
 			local kind = typeof(v)
 			if kind == "table" then
 				kind = if next(v) == nil or #v > 0 then "Array" else "Dictionary"
@@ -2057,6 +2062,7 @@ return function(host, env, world, heartbeat, signal)
 				"fluids",
 				"gamepadcursor",
 				"globals",
+				"handles",
 				"haptics",
 				"images",
 				"inputactions",
@@ -2212,6 +2218,12 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if k == "SetAttribute" then
 			return attr
+		elseif k == "GetAttribute" then
+			return host.getAttribute
+		elseif k == "GetAttributes" then
+			return host.getAttributes
+		elseif k == "Clone" then
+			return host.clone
 		end
 		local extra = readExtra(obj, k)
 		if extra ~= nil then

@@ -21709,3 +21709,69 @@ fn brick_colors_match_the_closest_color() {
         0,
     );
 }
+
+#[test]
+fn attributes_hold_instances_as_handles() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and err == want, tostring(err))
+        end
+        local model = Instance.new("Model")
+        local kid, outside = Instance.new("Folder", model), Instance.new("Folder")
+        kid.Name, outside.Name = "Kid", "Outside"
+        local fired = 0
+        model.AttributeChanged:Connect(function() fired += 1 end)
+        model:SetAttribute("Kid", kid)
+        local handle = model:GetAttribute("Kid")
+        assert(typeof(handle) == "InstanceHandle" and tostring(handle) == "Kid" and handle:Get() == kid)
+        assert(handle == InstanceHandle.new(kid) and handle ~= InstanceHandle.new(outside) and handle ~= kid)
+        model:SetAttribute("Kid", kid)
+        model:SetAttribute("Kid", handle)
+        assert(fired == 1, fired)
+        model:SetAttribute("Self", model)
+        model:SetAttribute("Out", outside)
+        assert(typeof(model:GetAttributes().Out) == "InstanceHandle")
+        -- A clone's handles follow what was cloned with it.
+        local copy = model:Clone()
+        assert(copy:GetAttribute("Kid"):Get() == copy.Kid and copy:GetAttribute("Self"):Get() == copy)
+        assert(copy:GetAttribute("Out"):Get() == outside)
+        model:SetAttribute("Out", 5)
+        model:SetAttribute("Self", nil)
+        assert(model:GetAttribute("Out") == 5 and model:GetAttribute("Self") == nil and model:GetAttributes().Self == nil)
+        -- A destroyed instance stays in its handle.
+        local gone = Instance.new("Folder")
+        local held = InstanceHandle.new(gone)
+        gone:Destroy()
+        assert(held:Get() == gone)
+        assert(InstanceHandle.new(nil):Get() == nil and tostring(InstanceHandle.new()) == "nil")
+        fails("InstanceHandle.new expects an Instance argument", InstanceHandle.new, "x")
+        fails("Foo is not a valid member of InstanceHandle", function() return handle.Foo end)
+        fails("Foo is not a valid member of InstanceHandle", function() handle.Foo = 1 end)
+        -- Clients read their own copies.
+        model.Name = "Model"
+        model.Parent = workspace
+        task.wait(0.1)
+        local read = [[
+            local handle = workspace.Model:GetAttribute("%s")
+            return typeof(handle) == "InstanceHandle" and handle:Get() == workspace.Model.%s
+        ]]
+        local player = game.Players.Player1
+        assert(headless.client(player, string.format(read, "Kid", "Kid")))
+        local late = Instance.new("Folder")
+        late.Name = "Late"
+        late.Parent = model
+        model:SetAttribute("New", late)
+        task.wait(0.1)
+        assert(headless.client(player, string.format(read, "New", "Late")))
+    "#,
+        ],
+        0,
+    );
+}

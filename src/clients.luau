@@ -259,6 +259,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		c.reverse[replica] = original
 		remapRefs(c, original, replica)
 		c.attributes[original] = original:GetAttributes()
+		for key, value in c.attributes[original] do
+			local own = host.clientHandle(value, c.copyOf)
+			if own ~= value then
+				host.holdHandle(replica, key, own)
+			end
+		end
 		local children = original:GetChildren()
 		local copies = replica:GetChildren()
 		for i, child in children do
@@ -309,7 +315,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					-- Lune sets UTF-8 strings only. Reached for a service's own attribute.
 					host.limit("binaryAttribute")
 				else
-					replica:SetAttribute(key, value)
+					replica:SetAttribute(key, host.clientHandle(value, c.copyOf))
 				end
 			end
 		end
@@ -502,6 +508,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			cache = {},
 			loading = {},
 		}
+		c.copyOf = function(original)
+			return c.forward[original]
+		end
 		clients[p], byGame[world] = c, c
 		watchIdle(c)
 		if host.clientStarted then
@@ -565,6 +574,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			Vector2 = shared.Vector2,
 			Color3 = shared.Color3,
 			BrickColor = shared.BrickColor,
+			InstanceHandle = shared.InstanceHandle,
 		}
 		env.settings, env.UserSettings = host.settingsGlobals(true)
 		env.print, env.warn = host.printers(world, host.writePrint, host.writeWarn)
@@ -3242,7 +3252,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 							end
 						elseif k:sub(1, 1) == "@" then
 							local attr = k:sub(2)
-							copy:SetAttribute(attr, v)
+							copy:SetAttribute(attr, host.clientHandle(v, c.copyOf))
 							if c.attributes[obj] then
 								c.attributes[obj][attr] = v
 							end
