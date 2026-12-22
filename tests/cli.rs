@@ -20739,6 +20739,71 @@ fn draggable_gui_objects_follow_the_pointer() {
 }
 
 #[test]
+fn older_camera_methods_match_studio() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local camera = Instance.new("Camera")
+        camera.Parent = workspace
+        local function near(a, b)
+            assert(math.abs(a - b) < 0.01, `{a} is not {b}`)
+        end
+        local function set(elevation, yaw)
+            camera.Focus = CFrame.new(0, 1000, 0)
+            camera.CFrame = CFrame.new(0, 1000, 0) * CFrame.fromEulerAnglesYXZ(math.rad(-elevation), math.rad(yaw), 0) * CFrame.new(0, 0, 10)
+        end
+        local function angles()
+            local pitch, yaw = camera.CFrame:ToEulerAnglesYXZ()
+            near((camera.CFrame.Position - camera.Focus.Position).Magnitude, 10)
+            return -math.deg(pitch), math.deg(yaw)
+        end
+        for _, case in { { 41, 0, 40 }, { 41, 1, 30 }, { 46, -1, 60 }, { -41, 1, -50 }, { 3, -1, 10 }, { 40, 9, -50 }, { 0, -30, 81 } } do
+            set(case[1], 20)
+            assert(camera:TiltUnits(case[2]) == true)
+            local elevation, yaw = angles()
+            near(elevation, case[3])
+            near(yaw, 20)
+        end
+        for _, case in { { 20, 0, 0 }, { 25, 0, 45 }, { 25, -1, 90 }, { 10, 1, -45 }, { 50, 1, 0 }, { 170, 1, 135 } } do
+            set(20, case[1])
+            camera:PanUnits(case[2])
+            local elevation, yaw = angles()
+            near(elevation, 20)
+            near(yaw, case[3])
+        end
+        assert(camera:GetPanSpeed() == 0 and camera:GetTiltSpeed() == 0)
+        camera:SetCameraPanMode()
+
+        camera.CFrame = CFrame.new(0, 1000, 20)
+        local wall = Instance.new("Part")
+        wall.Anchored, wall.Size, wall.Position, wall.Parent = true, Vector3.new(50, 50, 2), Vector3.new(0, 1000, 10), workspace
+        near(camera:GetLargestCutoffDistance({}), 10.5)
+        assert(camera:GetLargestCutoffDistance({ wall }) == 0)
+        wall.CanCollide = false
+        assert(camera:GetLargestCutoffDistance({}) == 0)
+        wall.CanCollide, wall.Transparency = true, 0.96
+        assert(camera:GetLargestCutoffDistance({}) == 0)
+        wall.Transparency = 0.95
+        near(camera:GetLargestCutoffDistance({}), 10.5)
+        -- The wall nearest the focus decides, seen past clear parts.
+        local clear = wall:Clone()
+        clear.Transparency, clear.Position, clear.Parent = 1, Vector3.new(0, 1000, 2), workspace
+        local second = wall:Clone()
+        second.Size, second.Position, second.Parent = Vector3.new(50, 50, 1), Vector3.new(0, 1000, 4), workspace
+        near(camera:GetLargestCutoffDistance({}), 16)
+        second.Position = Vector3.new(0, 1000, 0)
+        near(camera:GetLargestCutoffDistance({}), 10.5)
+        wall:Destroy()
+        assert(camera:GetLargestCutoffDistance({}) == 0, "the focus is inside the wall")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn spawning_resets_the_player_gui() {
     let root = tempfile::tempdir().unwrap();
     fs::write(
