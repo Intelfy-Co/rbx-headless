@@ -4162,6 +4162,63 @@ fn geometry_service_breaks_parts_into_fragments() {
     )
 }
 
+// The rows Studio returned on 2026-12-22 for the same parts.
+#[test]
+fn geometry_service_recommends_constraints_to_preserve() {
+    test(
+        r#"
+ local G,V=game:GetService("GeometryService"),Vector3.new
+ local O=V(0,50,0)
+ local function part(name,size,at) local p=Instance.new("Part") p.Name=name p.Anchored=true p.Size=size p.Position=O+at p.Parent=workspace return p end
+ local main,cut=part("Main",V(10,4,4),V()),part("Cut",V(2,6,6),V())
+ local left,right,far,mid=part("Left",V(2,2,2),V(-6,0,0)),part("Right",V(2,2,2),V(6,0,0)),part("Far",V(2,2,2),V(0,20,0)),part("Mid",V(2,2,2),V(0,3,0))
+ local function att(name,p,at) local a=Instance.new("Attachment") a.Name=name a.Position=at a.Parent=p return a end
+ local aL,aR,aM=att("aL",main,V(-5,0,0)),att("aR",main,V(5,0,0)),att("aM",main,V(0,2,0))
+ att("free",main,V(-4,2,0)) att("float",main,V(-8,0,0))
+ local b1,b2,b3=att("b1",left,V()),att("b2",right,V()),att("b3",mid,V())
+ local function con(name,class,a,b,parent) local c=Instance.new(class) c.Name=name c.Attachment0=a c.Attachment1=b c.Parent=parent return c end
+ con("hinge","HingeConstraint",aL,b1,main) con("other","HingeConstraint",b2,aR,right) con("rope","RopeConstraint",aM,b3,main)
+ con("loose","RodConstraint",aL,b1,workspace) con("self","RopeConstraint",aL,aR,main) con("half","VectorForce",aR,nil,main)
+ local function weld(name,class,a,b,parent) local c=Instance.new(class) c.Name=name c.Part0=a c.Part1=b c.Parent=parent return c end
+ weld("wL","WeldConstraint",main,left,main) weld("wR","WeldConstraint",right,main,right) weld("wFar","WeldConstraint",main,far,main) weld("wMid","WeldConstraint",main,mid,main)
+ weld("nL","NoCollisionConstraint",main,left,main) weld("off","WeldConstraint",main,left,main).Enabled=false weld("rigid","Weld",main,left,main)
+ local parts=G:SubtractAsync(main,{cut}) parts[1].Name="A" parts[2].Name="B"
+ local function rows(options,results)
+  local out={}
+  for _,r in G:CalculateConstraintsToPreserve(main,results or parts,options) do
+   local function n(key) return r[key] and r[key].Name or "-" end
+   local s
+   if r.Attachment then s=`{n("Attachment")}>{n("AttachmentParent")} {n("Constraint")}>{n("ConstraintParent")}`
+   elseif r.WeldConstraint then s=`{n("WeldConstraint")}>{n("WeldConstraintParent")} {n("WeldConstraintPart0")}+{n("WeldConstraintPart1")}`
+   else s=`{n("NoCollisionConstraint")}>{n("NoCollisionParent")} {n("NoCollisionPart0")}+{n("NoCollisionPart1")}` end
+   table.insert(out,s)
+  end
+  table.sort(out) return table.concat(out,"\n")
+ end
+ local function same(got,want) want=want:split(",") table.sort(want) want=table.concat(want,"\n") assert(got==want,`\n{got}\nnot\n{want}`) end
+ local held="aL>A hinge>A,aL>A loose>-,aL>A self>A,aR>B other>Right,aR>B self>B,aR>B half>B"
+ local none="nL>A A+Left,nL>B B+Left"
+ local welds="wL>A A+Left,wR>Right Right+B,wFar>- Main+Far,wMid>A A+Mid,wMid>B B+Mid"
+ same(rows(),`{held},aM>- rope>-,{none},{welds}`)
+ -- A tolerance keeps attachments whose surface moved away; free ones stay on request.
+ same(rows({tolerance=0.9}),`{held},aM>- rope>-,{none},{welds}`)
+ same(rows({tolerance=1,dropAttachmentsWithoutConstraints=false}),`{held},aM>A rope>A,free>A ->-,float>A ->-,{none},{welds}`)
+ same(rows({weldConstraintPreserve=Enum.WeldConstraintPreserve.None}),`{held},aM>- rope>-,{none}`)
+ same(rows({weldConstraintPreserve="All"}),`{held},aM>- rope>-,{none},wL>A A+Left,wL>B B+Left,wR>Right Right+A,wR>Right Right+B,wFar>A A+Far,wFar>B B+Far,wMid>A A+Mid,wMid>B B+Mid`)
+ same(rows(nil,{}),"aL>- hinge>-,aL>- loose>-,aL>- self>-,aR>- other>-,aR>- self>-,aR>- half>-,aM>- rope>-,wL>- Main+Left,wR>- Right+Main,wFar>- Main+Far,wMid>- Main+Mid")
+ -- Following the rows moves a hinge onto its half.
+ for _,p in parts do p.Parent=workspace end
+ for _,r in G:CalculateConstraintsToPreserve(main,parts) do if r.Constraint then r.Attachment.Parent=r.AttachmentParent r.Constraint.Parent=r.ConstraintParent end end
+ assert(aL.Parent==parts[1] and parts[1].hinge.Attachment0==aL and (aL.WorldPosition-V(-5,50,0)).Magnitude<1e-3)
+ local function fails(text,...) local ok,e=pcall(G.CalculateConstraintsToPreserve,G,...) assert(not ok and tostring(e):find(text,1,true),tostring(e)) end
+ fails("Argument 2 missing or nil",main) fails("source cannot be nil",nil,parts) fails("source input must be a BasePart",workspace,parts)
+ fails("parts in destination input must be a BasePart",main,{workspace}) fails("Unable to cast value to Object",main,{5}) fails("Unable to cast double to Array",main,5)
+ fails("'foo' is not a valid member of CSGConstraintOptions",main,parts,{foo=1}) fails("'tolerance' needs to be a float",main,parts,{tolerance="x"})
+ fails("needs to be a Enum.WeldConstraintPreserve",main,parts,{weldConstraintPreserve=1})
+ "#,
+    );
+}
+
 #[test]
 fn solid_operations_collide_as_their_shape() {
     run(

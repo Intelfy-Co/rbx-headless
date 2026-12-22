@@ -211,6 +211,162 @@ return function(host, env)
 		end
 		return out
 	end)
+	-- What to move from a part onto the results of an operation on it. Studio's rows,
+	-- read on 2026-12-22: each attachment goes to the nearest result, the first of
+	-- equals, unless that is farther from it than the part was by more than `tolerance`;
+	-- welds follow WeldConstraintPreserve, touching within 0.05 studs; and
+	-- NoCollisionConstraints go to every result.
+	local PRESERVE = Enum.WeldConstraintPreserve
+	method("GeometryService", "CalculateConstraintsToPreserve", function(_, source, results, given)
+		if results == nil then
+			error("Argument 2 missing or nil", 2)
+		elseif type(results) ~= "table" then
+			error(`Unable to cast {if type(results) == "number" then "double" else typeof(results)} to Array`, 2)
+		elseif source == nil then
+			error("CalculateConstraintsToPreserve: source cannot be nil", 2)
+		elseif typeof(source) ~= "Instance" then
+			error("Unable to cast value to Object", 2)
+		elseif not source:IsA("BasePart") then
+			error("CalculateConstraintsToPreserve Error: source input must be a BasePart", 2)
+		end
+		for _, p in results do
+			if typeof(p) ~= "Instance" then
+				error("Unable to cast value to Object", 2)
+			elseif not p:IsA("BasePart") then
+				error("CalculateConstraintsToPreserve Error: parts in destination input must be a BasePart", 2)
+			end
+		end
+		if given ~= nil and type(given) ~= "table" then
+			error(`Unable to cast {if type(given) == "number" then "double" else typeof(given)} to Dictionary`, 2)
+		end
+		local tolerance, welds, drop = 0, PRESERVE.Touching, true
+		for key, v in given or {} do
+			if type(key) == "number" then
+				error("Unable to cast Array to Dictionary", 2)
+			elseif key == "tolerance" then
+				tolerance = tonumber(v) or error("argument for Key 'tolerance' needs to be a float", 2)
+			elseif key == "weldConstraintPreserve" then
+				local item = if type(v) == "string" then PRESERVE:FromName(v) else v
+				if typeof(item) ~= "EnumItem" or item.EnumType ~= PRESERVE then
+					error("argument for Key 'weldConstraintPreserve' needs to be a Enum.WeldConstraintPreserve", 2)
+				end
+				welds = item
+			elseif key == "dropAttachmentsWithoutConstraints" then
+				drop = v ~= false
+			else
+				error(`Key '{tostring(key)}' is not a valid member of CSGConstraintOptions`, 2)
+			end
+		end
+		-- A solid's own geometry, whatever it collides as.
+		local function kind(p)
+			local id = host.solidOf(p)
+			return if id then `solid:{id}:P` else host.shapeKind(p)
+		end
+		local kinds = {}
+		for i, p in results do
+			kinds[i] = kind(p)
+		end
+		local function away(p, shape, at)
+			return (host.closestPoint(p.CFrame, p.Size, shape, at) - at).Magnitude
+		end
+		-- Where a constraint goes when what held it to the source goes to `part`.
+		local function parentOf(c, part)
+			local parent = c.Parent
+			if parent == source or (parent and parent:IsDescendantOf(source)) then
+				return part
+			end
+			return if parent and parent:IsA("BasePart") then parent else nil
+		end
+		local rows = {}
+		local model = source:FindFirstAncestorOfClass("DataModel") or env.game
+		local using = {}
+		for _, c in model:GetDescendants() do
+			if c:IsA("Constraint") then
+				for _, a in { c.Attachment0 or false, c.Attachment1 or false } do
+					if a and a.Parent == source then
+						using[a] = using[a] or {}
+						if not table.find(using[a], c) then
+							table.insert(using[a], c)
+						end
+					end
+				end
+			end
+		end
+		local own = kind(source)
+		for _, a in source:GetChildren() do
+			if not a:IsA("Attachment") or (drop and not using[a]) then
+				continue
+			end
+			local at = source.CFrame * a.Position
+			local best, near = nil, math.huge
+			for i, p in results do
+				local d = away(p, kinds[i], at)
+				if d < near - 1e-4 then
+					best, near = p, d
+				end
+			end
+			if near - away(source, own, at) > tolerance + 1e-4 then
+				best = nil
+			end
+			for _, c in using[a] or {} do
+				table.insert(rows, {
+					Attachment = a,
+					AttachmentParent = best,
+					Constraint = c,
+					ConstraintParent = if best then parentOf(c, best) else nil,
+				})
+			end
+			if not using[a] then
+				table.insert(rows, { Attachment = a, AttachmentParent = best })
+			end
+		end
+		local function swap(p, part)
+			return if p == source then part else p
+		end
+		local none = host.jointsOf(source, function(j)
+			return j.ClassName == "NoCollisionConstraint"
+		end)
+		-- The reference lists these keys as NoCollisionConstraintParent and so on; Studio
+		-- returns them under the shorter names.
+		for i = #none, 1, -1 do
+			local c = none[i]
+			for _, p in results do
+				table.insert(rows, {
+					NoCollisionConstraint = c,
+					NoCollisionParent = parentOf(c, p),
+					NoCollisionPart0 = swap(c.Part0, p),
+					NoCollisionPart1 = swap(c.Part1, p),
+				})
+			end
+		end
+		if welds == PRESERVE.None then
+			return rows
+		end
+		for _, w in host.jointsOf(source, function(j)
+			return j.ClassName == "WeldConstraint"
+		end) do
+			local other = if w.Part0 == source then w.Part1 else w.Part0
+			local kept = false
+			for i, p in results do
+				if
+					welds == PRESERVE.All
+					or host.shapeGap(p.CFrame, p.Size, kinds[i], other.CFrame, other.Size, kind(other)) <= 0.05
+				then
+					kept = true
+					table.insert(rows, {
+						WeldConstraint = w,
+						WeldConstraintParent = parentOf(w, p),
+						WeldConstraintPart0 = swap(w.Part0, p),
+						WeldConstraintPart1 = swap(w.Part1, p),
+					})
+				end
+			end
+			if not kept then
+				table.insert(rows, { WeldConstraint = w, WeldConstraintPart0 = w.Part0, WeldConstraintPart1 = w.Part1 })
+			end
+		end
+		return rows
+	end)
 	-- The jittered grid of sites Roblox's documentation gives as Luau, on the run's seed.
 	local rng
 	method("GeometryService", "GenerateFragmentSites", function(_, part, given)

@@ -505,6 +505,7 @@ return function(host, env, world, heartbeat, signal)
 			return p.ClassName
 		end
 	end
+	host.shapeKind = shape
 	local function update(p)
 		if p.ClassName ~= "Terrain" and p.Parent and p:IsDescendantOf(world) and (p.CanQuery or p.CanCollide) then
 			local id = ids[p]
@@ -3516,6 +3517,8 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return list
 	end)
+	-- The active joints on a part of one kind, in tree order.
+	host.jointsOf = joints
 	method("Attachment", "GetConstraints", function(a)
 		local root = rootOf(a)
 		local list = {}
