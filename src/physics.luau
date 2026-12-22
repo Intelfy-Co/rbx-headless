@@ -438,7 +438,7 @@ return function(host, env, world, heartbeat, signal)
 	local shape
 	do
 		-- The solid an operation left in a union, by its number in src/solid.rs.
-		local OPERATIONS = { UnionOperation = true, IntersectOperation = true, NegateOperation = true, PartOperation = true }
+		local OPERATIONS = { UnionOperation = true, IntersectOperation = true, NegateOperation = true, PartOperation = true, MeshPart = true }
 		local function solidOf(p)
 			if not OPERATIONS[p.ClassName] then
 				return nil

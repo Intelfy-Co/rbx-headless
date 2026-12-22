@@ -4033,6 +4033,61 @@ fn geometry_service_leaves_exact_solids() {
 }
 
 #[test]
+fn geometry_service_breaks_parts_into_fragments() {
+    test(
+        r#"
+ local G,V=game:GetService("GeometryService"),Vector3.new
+ local function part(size,at)
+  local p=Instance.new("Part") p.Anchored=true p.Size=size p.Position=at p.CustomPhysicalProperties=PhysicalProperties.new(1,0.3,0.5) return p
+ end
+ local function near(a,b,what) assert((typeof(a)=="number" and math.abs(a-b) or (a-b).Magnitude)<1e-3,`{what}: {a}, not {b}`) end
+ local a=part(V(4,4,4),V(0,10,0)) a.Color=Color3.new(1,0,0)
+ -- One MeshPart a site, in the sites' order, keeping the part's CFrame, as Studio gave.
+ local two=G:FragmentAsync(a,{V(1,10,0),V(-1,10,0),V(0,10,5)})
+ assert(#two==2 and two[1].Index==1 and two[2].Index==2)
+ local m=two[1].Instance
+ assert(m.ClassName=="MeshPart" and m.Name=="MeshPart" and m.Parent==nil and m.Color==a.Color and m.Anchored and m.CollisionFidelity==Enum.CollisionFidelity.Default)
+ near(m.Size,V(2,4,4),"size") near(m.Position,V(0,10,0),"position") near(m.ExtentsCFrame.Position,V(1,10,0),"extents") near(m.Mass,32,"mass")
+ -- Grouped sites merge their cells, which come apart where they do not touch.
+ local groups={{V(-1.5,10,0),V(1.5,10,0)},V(0,10,0)}
+ local split=G:FragmentAsync(a,groups) assert(#split==3 and split[1].Index==1 and split[2].Index==1 and split[3].Index==2)
+ near(split[1].Instance.ExtentsCFrame.Position,V(-1.375,10,0),"left") near(split[3].Instance.Mass,24,"middle")
+ assert(split[1].Instance.CollisionFidelity==Enum.CollisionFidelity.Default and split[3].Instance.CollisionFidelity==Enum.CollisionFidelity.Hull)
+ local whole=G:FragmentAsync(a,groups,{SplitApart=false}) assert(#whole==2) near(whole[1].Instance.Mass,40,"both sides")
+ assert(#G:FragmentAsync(a,{})==0 and #G:FragmentAsync(a,{V(0,10,0),V(100,10,0)})==1 and #G:FragmentAsync(a,{V(-1,10,0),V(-1,10,0),V(1,10,0)})==3)
+ -- Generated sites fill the part with fragments that add up to it.
+ for _,row in {{V(4,4,4),nil,8},{V(20,10,1),nil,18},{V(100,1,100),nil,64},{V(4,4,4),1,64},{V(20,10,1),2,50}} do
+  assert(#G:GenerateFragmentSites(part(row[1],V()),row[2] and {SiteSpacing=row[2]})==row[3],tostring(row[1]))
+ end
+ local wall=part(V(20,10,1),V(0,5,0)) wall.CFrame*=CFrame.Angles(0,0.5,0)
+ local sum,parts=0,G:FragmentAsync(wall,G:GenerateFragmentSites(wall,{SiteSpacing=2}))
+ for _,f in parts do sum+=f.Instance.Mass end
+ assert(#parts>30) near(sum,200,"wall") near(parts[1].Instance.CFrame.Position,V(0,5,0),"frame")
+ -- Around a point, the first entry holds the sites outside the radius: the wall left over.
+ local at=wall.CFrame*V(5,0,0)
+ local sites=G:GenerateFragmentSites(wall,{Origin=at,Radius=2})
+ assert(type(sites[1])=="table" and #sites>20 and #sites+#sites[1]==344,#sites)
+ for i=2,#sites do assert((sites[i]-at).Magnitude<2) end for _,s in sites[1] do assert((s-at).Magnitude>=2) end
+ local shot=G:FragmentAsync(wall,sites) wall:Destroy()
+ for _,f in shot do local p=f.Instance p.Name=if f.Index==1 then "Rest" else "Chip" p.Anchored=f.Index==1 p.Parent=workspace end
+ -- Loose chips fall, some wedged on the rim; without them there is a hole.
+ local look=wall.CFrame.LookVector
+ local function through(o) return workspace:Raycast(o-look*3,look*6) end
+ assert(through(at).Instance.Name=="Chip")
+ task.wait(1)
+ local fell=0 for _,f in shot do if f.Index>1 then if f.Instance.Position.Y<4.5 then fell+=1 end f.Instance:Destroy() end end
+ assert(fell>5,fell) assert(through(at)==nil and through(wall.CFrame*V(-5,0,0)).Instance.Name=="Rest")
+ -- Fragments join again, as MeshParts.
+ local joined=G:UnionAsync(two[1].Instance,{two[2].Instance}) assert(#joined==1 and joined[1].ClassName=="MeshPart") near(joined[1].Mass,64,"joined")
+ local function fails(text,f,...) local ok,e=pcall(f,G,...) assert(not ok and tostring(e):find(text,1,true),tostring(e)) end
+ fails("Argument 2 missing or nil",G.FragmentAsync,a) fails("non-Vector3 value",G.FragmentAsync,a,{5}) fails("Key 'Foo' is not a valid option.",G.FragmentAsync,a,{V()},{Foo=1})
+ fails("expected 'BasePart' instance type",G.FragmentAsync,Instance.new("Folder"),{V()}) fails("Argument 1 missing or nil",G.GenerateFragmentSites)
+ fails("Either both origin and radius",G.GenerateFragmentSites,a,{Radius=1}) fails("SiteSpacing must be a positive number.",G.GenerateFragmentSites,a,{SiteSpacing=-1})
+ "#,
+    )
+}
+
+#[test]
 fn solid_operations_collide_as_their_shape() {
     run(
         &["--empty", "--clients", "1"],
