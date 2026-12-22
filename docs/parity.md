@@ -361,7 +361,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 283. [ ] **Machine learning sessions.** MLService `CreateSessionAsync` and MLSession. Studio raised "MLService is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (split from item 273).
 284. [x] **Fluid forces on bodies.** With `Workspace.FluidForces` Experimental, moving assemblies feel the drag FluidForceSensor measures, and the wind (found in item 270).
 285. [x] **Ad and mesh part settings.** AdGui `AdShape`, `EnableVideoAds`, `FallbackImage` and `FallbackImageContent`, and CollisionPrecision, which Studio reads as 0 whatever is written. Reading any of them raised an error.
-286. [ ] **Projection settings checks.** EditableImage `DrawImageProjected` and `SampleImageProjected` refuse a brush without the settings Roblox requires. On 2026-12-22 Studio raised "Param BrushConfig, is missing FadeAngle", where the simulator uses a default.
+286. [x] **Projection settings checks.** EditableImage `DrawImageProjected` and `SampleImageProjected` refuse a brush without the settings Roblox requires. On 2026-12-22 Studio raised "Param BrushConfig, is missing FadeAngle" and the like, where the simulator used defaults.
 
 ## Keeping it current
 
