@@ -2363,6 +2363,50 @@ fn world_models_answer_queries_about_their_own_parts() {
     );
 }
 #[test]
+fn older_ray_and_region_queries_find_parts() {
+    test(
+        r#"
+        local function part(z)
+            local p = Instance.new("Part")
+            p.Anchored, p.Size, p.Position, p.Parent = true, Vector3.one * 2, Vector3.new(0, 500, z), workspace
+            return p
+        end
+        local a, b, c = part(10), part(20), part(30)
+        c.CanCollide = false
+        local ray = Ray.new(Vector3.new(0, 500, 0), Vector3.new(0, 0, 100))
+        local hit, at, normal, material = workspace:FindPartOnRay(ray)
+        assert(hit == a and at == Vector3.new(0, 500, 9) and normal == -Vector3.zAxis and material == Enum.Material.Plastic)
+        assert(workspace:FindPartOnRay(ray, a) == b and workspace:findPartOnRay(ray, a) == b)
+        assert(workspace:FindPartOnRayWithIgnoreList(ray, { a, b }) == c)
+        assert(workspace:FindPartOnRayWithWhitelist(ray, { c }) == c)
+        hit, at, normal, material = workspace:FindPartOnRayWithWhitelist(ray, {})
+        assert(hit == nil and at == Vector3.new(0, 500, 100) and normal == Vector3.zero and material == Enum.Material.Air)
+        local function region(from, to)
+            return Region3.new(Vector3.new(-5, 495, from), Vector3.new(5, 505, to))
+        end
+        local all = region(0, 40)
+        assert(#workspace:FindPartsInRegion3(all) == 3 and #workspace:FindPartsInRegion3(all, nil, 1) == 1)
+        assert(#workspace:FindPartsInRegion3(all, nil, 0) == 3)
+        local left = workspace:FindPartsInRegion3(all, a)
+        assert(#left == 2 and not table.find(left, a))
+        assert(workspace:FindPartsInRegion3WithIgnoreList(all, { a, b })[1] == c)
+        assert(workspace:FindPartsInRegion3WithWhiteList(all, { c })[1] == c)
+        assert(#workspace:FindPartsInRegion3WithWhiteList(all, {}) == 0)
+        assert(not workspace:IsRegion3Empty(all) and workspace:IsRegion3Empty(region(0, 8.9)))
+        assert(#workspace:FindPartsInRegion3(region(0, 9.1)) == 1)
+        assert(not workspace:IsRegion3EmptyWithIgnoreList(all, { a, b }))
+        assert(workspace:IsRegion3EmptyWithIgnoreList(all, { a, b, c }))
+        for z = 41, 70 do part(z) end
+        assert(#workspace:FindPartsInRegion3(region(40, 80)) == 20, "20 parts by default")
+        -- A part no query can see, and water when the caller ignores it.
+        a.CanQuery, a.CanCollide = false, false
+        assert(workspace:FindPartOnRay(ray) == b)
+        workspace.Terrain:FillBlock(CFrame.new(0, 500, 6), Vector3.one * 4, Enum.Material.Water)
+        assert(workspace:FindPartOnRay(ray) == workspace.Terrain and workspace:FindPartOnRay(ray, nil, false, true) == b)
+    "#,
+    );
+}
+#[test]
 fn query_params_are_typed_values_with_margins_gradients_and_filters() {
     test(
         r#"
