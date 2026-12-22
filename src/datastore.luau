@@ -38,6 +38,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 					"SetAsync",
 					"UpdateAsync",
 					"RemoveAsync",
+					"RemoveVersionAsync",
 					"IncrementAsync",
 					"GetSortedAsync",
 					"GetVersionAsync",
@@ -80,6 +81,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		SetAsync = { "SetIncrementAsync", "StandardWrite" },
 		IncrementAsync = { "SetIncrementAsync", "StandardWrite" },
 		RemoveAsync = { "SetIncrementAsync", "StandardRemove" },
+		RemoveVersionAsync = { "RemoveVersionAsync" },
 		ListKeysAsync = { "ListAsync", "StandardList" },
 		ListVersionsAsync = { "ListAsync", "StandardList" },
 		ListDataStoresAsync = { "ListAsync", "StandardList" },
@@ -93,6 +95,24 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		RemoveAsync = { "SetIncrementSortedAsync", "OrderedRemove" },
 		GetSortedAsync = { "GetSortedAsync", "OrderedList" },
 	}
+	-- OnUpdate runs its callback for each change this server makes to a key, with a
+	-- copy of the new value, or nil once it is removed. Roblox also polls once a minute
+	-- for other servers' changes; a worker has no other servers.
+	local listeners = {}
+	local copy
+	local function onUpdate(values, k, fn)
+		listeners[values] = listeners[values] or {}
+		listeners[values][k] = listeners[values][k] or signal()
+		return listeners[values][k]:Connect(function(value)
+			fn(copy(value))
+		end)
+	end
+	local function updated(values, k, value)
+		local changed = listeners[values] and listeners[values][k]
+		if changed then
+			changed:fire(value)
+		end
+	end
 	-- Limits from SetRateLimitForRequestType, or else Roblox's default limits per
 	-- minute for the current request types, unless defaultLimits is 0, and each
 	-- type's requests in the last minute. A type without a limit has only the
@@ -242,7 +262,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 	end
 
-	local function copy(v, seen)
+	function copy(v, seen)
 		if type(v) == "buffer" then
 			local clone = buffer.create(buffer.len(v))
 			buffer.copy(clone, 0, v)
@@ -633,6 +653,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				record.created = record.created or ms
 				record.updated = ms
 			end
+			updated(entries, k, value)
 			return entry, v
 		end
 		function store:GetAsync(k, options)
@@ -754,6 +775,35 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 				return copy(found.value), keyInfo(entry, found)
 			end
 			return nil, nil
+		end
+		function store:OnUpdate(k, fn)
+			local entries, k = locate(k)
+			return onUpdate(entries, k, fn)
+		end
+		-- Deletes one version for good. Without its latest version, a key has the value
+		-- of the one before, which Roblox does not document.
+		function store:RemoveVersionAsync(k, version)
+			local entries, k = locate(k)
+			if type(version) ~= "string" then
+				error("Argument 2 missing or nil", 2)
+			end
+			request("RemoveVersionAsync")
+			local entry = prune(entries[k])
+			for i, v in if entry then entry.versions else {} do
+				if v.id == version then
+					table.remove(entry.versions, i)
+					break
+				end
+			end
+			if entry then
+				local last = entry.versions[#entry.versions]
+				if last then
+					last.replaced = nil
+				else
+					entries[k] = nil
+				end
+			end
+			stats.succeeded += 1
 		end
 		function store:GetVersionAtTimeAsync(k, timestamp)
 			local entries, k = locate(k)
@@ -932,6 +982,10 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			request("SetAsync", nil, true)
 			values[k] = v
 			stats.succeeded += 1
+			updated(values, k, v)
+		end
+		function store:OnUpdate(k, fn)
+			return onUpdate(values, key(k), fn)
 		end
 		function store:RemoveAsync(k)
 			k = key(k)
@@ -939,6 +993,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			local old = values[k]
 			values[k] = nil
 			stats.succeeded += 1
+			if old ~= nil then
+				updated(values, k, nil)
+			end
 			return old
 		end
 		function store:UpdateAsync(k, fn)
@@ -956,6 +1013,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			if value ~= nil then
 				checkInteger(value, "OrderedDataStore value")
 				values[k] = value
+				updated(values, k, value)
 			end
 			stats.succeeded += 1
 			return value
@@ -967,6 +1025,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			request("IncrementAsync", nil, true)
 			values[k] = (values[k] or 0) + delta
 			stats.succeeded += 1
+			updated(values, k, values[k])
 			return values[k]
 		end
 		-- Values of up to 100 keys as {[key] = {value = ...}}, leaving out missing

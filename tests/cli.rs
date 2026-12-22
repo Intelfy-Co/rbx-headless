@@ -20489,6 +20489,68 @@ fn older_player_data_friends_and_appearance_methods() {
 }
 
 #[test]
+fn older_datastore_updates_and_version_removal() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local service = game:GetService("DataStoreService")
+        local store = service:GetDataStore("Coins")
+        local seen = {}
+        local connection = store:OnUpdate("ann", function(value)
+            table.insert(seen, if type(value) == "table" then value.coins else tostring(value))
+        end)
+        assert(typeof(connection) == "RBXScriptConnection")
+        store:SetAsync("ann", 1)
+        store:SetAsync("ben", 50)
+        -- Another object for the same store changes the same key.
+        service:GetDataStore("Coins"):IncrementAsync("ann", 2)
+        store:UpdateAsync("ann", function(old) return { coins = old + 1 } end)
+        store:UpdateAsync("ann", function() return nil end)
+        store:RemoveAsync("ann")
+        task.wait()
+        assert(table.concat(seen, ",") == "1,3,4,nil", table.concat(seen, ","))
+        connection:Disconnect()
+        store:SetAsync("ann", 9)
+        task.wait()
+        assert(#seen == 4)
+
+        local board, scores = service:GetOrderedDataStore("Board"), {}
+        board:OnUpdate("ann", function(value) table.insert(scores, tostring(value)) end)
+        board:SetAsync("ann", 5)
+        board:IncrementAsync("ann", 2)
+        board:UpdateAsync("ann", function(old) return old + 1 end)
+        board:RemoveAsync("ann")
+        board:RemoveAsync("ann")
+        task.wait()
+        assert(table.concat(scores, ",") == "5,7,8,nil", table.concat(scores, ","))
+
+        local log = service:GetDataStore("Log")
+        for i = 1, 3 do
+            log:SetAsync("k", i)
+            task.wait(1)
+        end
+        local versions = log:ListVersionsAsync("k"):GetCurrentPage()
+        assert(#versions == 3)
+        log:RemoveVersionAsync("k", versions[2].Version)
+        assert(log:GetVersionAsync("k", versions[2].Version) == nil)
+        assert(#log:ListVersionsAsync("k"):GetCurrentPage() == 2, "no tombstone")
+        assert(log:GetVersionAsync("k", versions[1].Version) == 1)
+        log:RemoveVersionAsync("k", versions[3].Version)
+        task.wait(5)
+        assert(log:GetAsync("k") == 1)
+        assert(not pcall(log.RemoveVersionAsync, log, "k"))
+        headless.datastore.failNext("RemoveVersionAsync")
+        assert(not pcall(log.RemoveVersionAsync, log, "k", versions[1].Version))
+        assert(log:GetVersionAsync("k", versions[1].Version) == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn spawning_refills_the_backpack() {
     run(
         &[
