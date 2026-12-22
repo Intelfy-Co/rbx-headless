@@ -2448,10 +2448,10 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- With AgentCanClimb, each upright TrussPart taller than a step joins the ground
 		-- before each side face to its top, at the cost of the Climb label (1 by default).
-		-- Climbs go up only. Roblox does not document the waypoints a climb produces:
-		-- here they rise up the face, WaypointSpacing apart, to the top, all labeled Climb.
+		-- Climbs go up only, from 2 studs before the face to half a stud past it, and end
+		-- in a Custom waypoint labeled Climb, as in Studio.
 		local SIDES = { Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis, Vector3.yAxis, -Vector3.yAxis }
-		local function climbLinks(opts, costs, radius)
+		local function climbLinks(opts, costs)
 			local c = costOf(costs, "Climb") or 1
 			if c >= math.huge then
 				return
@@ -2471,16 +2471,24 @@ return function(host, env, world, heartbeat, signal)
 						continue
 					end
 					local face = cf:PointToWorldSpace(axis * size / 2)
-					local a = Vector3.new(face.X, bottom + 0.1, face.Z) + n * (radius + 0.5)
-					local b = Vector3.new(cf.X, high + 0.1, cf.Z)
-					table.insert(opts.links, { a = a, b = b, cost = c, label = "Climb", face = face })
+					-- Along the face, the middle of the 1-stud column nearest its own.
+					local side = Vector3.yAxis:Cross(n)
+					local slide = side * (math.floor(face:Dot(side:Abs())) + 0.5 - face:Dot(side:Abs())) * (side.X + side.Z)
+					local a = Vector3.new(face.X, bottom + 0.1, face.Z) + n * 2 + slide
+					local b = Vector3.new(face.X, high + 0.1, face.Z) - n * 0.5 + slide
+					table.insert(opts.links, { a = a, b = b, cost = c, label = "Climb" })
 				end
 			end
 		end
-		local function pathOptions(costs, climb, radius)
-			local opts, labels = { parts = {}, regions = {}, ignore = {}, links = {} }, {}
+		local function pathOptions(costs, climb)
+			local opts, labels = { parts = {}, regions = {}, ignore = {}, links = {}, water = {} }, {}
+			for id, mat in terrainParts do
+				if mat == Enum.Material.Water then
+					table.insert(opts.water, id)
+				end
+			end
 			if climb then
-				climbLinks(opts, costs, radius)
+				climbLinks(opts, costs)
 			end
 			if costs then
 				for id, p in parts do
@@ -2512,7 +2520,7 @@ return function(host, env, world, heartbeat, signal)
 						end
 						if d.PassThrough then
 							for id, p in parts do
-								if p ~= v and inBox(v.CFrame, v.Size, p.Position) then
+								if p == v or inBox(v.CFrame, v.Size, p.Position) then
 									table.insert(opts.ignore, id)
 								end
 							end
@@ -2535,11 +2543,16 @@ return function(host, env, world, heartbeat, signal)
 		host.paths = {}
 		method("PathfindingService", "CreatePath", function(_, o)
 			o = o or {}
-			-- Connecting a listener starts the checks.
+			-- Connecting a listener starts the checks, from what is blocked by then.
+			local path
 			local function event()
 				local s = signal()
 				local connect = s.Connect
 				function s:Connect(fn)
+					local st = host.paths[path]
+					if st and not (st.Blocked:active() or st.Unblocked:active()) then
+						st.check(true)
+					end
 					local c = connect(self, fn)
 					watch()
 					return c
@@ -2550,8 +2563,9 @@ return function(host, env, world, heartbeat, signal)
 			if costs ~= nil and type(costs) ~= "table" then
 				error(`Costs must be a table, got {typeof(costs)}`, 2)
 			end
-			local path = Instance.new("Path")
-			local radius, height = o.AgentRadius or 2, o.AgentHeight or 5
+			path = Instance.new("Path")
+			-- The docs give AgentRadius as 2 by default, but Studio's paths are those of 1.
+			local radius, height = o.AgentRadius or 1, o.AgentHeight or 5
 			local st = {
 				o = o,
 				costs = costs,
@@ -2561,35 +2575,35 @@ return function(host, env, world, heartbeat, signal)
 				waypoints = {},
 				blocked = {},
 				open = {},
+				water = {},
 				radius = radius,
 				height = height,
 				jump = o.AgentCanJump ~= false,
 				climb = o.AgentCanClimb == true,
-				lift = Vector3.yAxis * (math.max(height, 2 * radius) / 2),
 			}
-			-- Waypoint j is blocked when the agent can no longer move to it from j - 1.
-			-- Waypoint 2 is the first stance, so the leg from the start position is not
-			-- checked, and neither is a link, which the game traverses itself.
+			-- As in Studio, a waypoint is blocked when the ground there is gone or
+			-- covered: what stands between two waypoints does not count, and neither
+			-- does what the agent could step on.
 			function st.isBlocked(j)
-				local waypoints = st.waypoints
-				if waypoints[j].link or waypoints[j].climb then
-					return false
-				end
-				local a, b = waypoints[j - 1].Position - st.lift, waypoints[j].Position - st.lift
-				ensureGrid(a, b, 8)
-				return not host.pathClear(a, b, st.radius, st.height, st.jump, st.open)
+				local at = st.waypoints[j].Position
+				ensureGrid(at, at, 8)
+				return not host.pathStands(at, st.radius, st.height, st.open, st.water)
 			end
-			function st.check()
+			-- Blocked and Unblocked count waypoints from 0 but name the one after, so a
+			-- blocked waypoint 6 fires 7 and the last one never fires.
+			function st.check(quiet)
 				flush()
 				local blocked = st.blocked
-				for j = 3, #st.waypoints do
+				for j = 2, #st.waypoints - 1 do
 					local now = st.isBlocked(j)
 					if now ~= (blocked[j] == true) then
 						blocked[j] = now or nil
-						if now then
-							st.Blocked:fire(j)
+						if quiet then
+							continue
+						elseif now then
+							st.Blocked:fire(j + 1)
 						else
-							st.Unblocked:fire(j)
+							st.Unblocked:fire(j + 1)
 						end
 					end
 				end
@@ -2612,28 +2626,10 @@ return function(host, env, world, heartbeat, signal)
 			flush()
 			ensureGrid(a, b, 64)
 			stats.paths += 1
-			local opts, labels = pathOptions(st.costs, st.climb, st.radius)
-			st.open = opts.ignore
+			local opts, labels = pathOptions(st.costs, st.climb)
+			st.open, st.water = opts.ignore, opts.water
 			local spacing = o.WaypointSpacing or 4
 			local waypoints = host.path(a, b, st.radius, st.height, st.jump, spacing, opts)
-			-- A climb rises up the truss face from the link's start to its end.
-			local climbed = {}
-			for _, pt in waypoints do
-				local link = pt.link and opts.links[pt.link]
-				if link and link.face then
-					local last = climbed[#climbed]
-					local from, to = last.Position.Y, pt.Position.Y
-					local gap = math.clamp(spacing, 1, to - from)
-					local y = from + gap
-					while y < to - 0.5 do
-						table.insert(climbed, { Position = Vector3.new(link.face.X, y, link.face.Z), climb = true })
-						y += gap
-					end
-					pt.climb = true
-				end
-				table.insert(climbed, pt)
-			end
-			waypoints = climbed
 			st.waypoints = waypoints
 			st.status = if #waypoints > 0 then Enum.PathStatus.Success else Enum.PathStatus.NoPath
 			st.blocked = {}
@@ -2647,15 +2643,16 @@ return function(host, env, world, heartbeat, signal)
 				watched[path] = nil
 			end
 			for _, pt in waypoints do
-				if pt.climb then
-					pt.Action, pt.Label = Enum.PathWaypointAction.Walk, "Climb"
-				elseif pt.link then
+				if pt.link then
 					pt.Action, pt.Label = Enum.PathWaypointAction.Custom, opts.links[pt.link].label
 				elseif pt.jump then
 					pt.Action, pt.Label = Enum.PathWaypointAction.Jump, "Jump"
 				else
-					pt.Action, pt.Label = Enum.PathWaypointAction.Walk, ""
-					local feet = pt.Position - st.lift + Vector3.yAxis * 0.1
+					-- A walk is labeled with the modifier it stands in, or its floor's material.
+					local floor = parts[pt.part]
+					local mat = if floor then floor.Material else terrainParts[pt.part]
+					pt.Action, pt.Label = Enum.PathWaypointAction.Walk, if mat then mat.Name else ""
+					local feet = pt.Position + Vector3.yAxis * 0.1
 					for _, region in labels do
 						if inBox(region[1], region[2] + Vector3.one * 0.4, feet) then
 							pt.Label = region[3]
@@ -2671,11 +2668,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 			start = math.floor(start)
 			if start < 0 or start > #st.waypoints then
-				error("Start index is out of range", 2)
+				error("Start point value is invalid", 2)
 			end
 			env.task.wait()
 			flush()
-			for j = math.max(start, 3), #st.waypoints do
+			-- The start counts from 0 and the result from 1.
+			for j = start + 1, #st.waypoints do
 				if st.isBlocked(j) then
 					return j
 				end

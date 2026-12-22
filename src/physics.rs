@@ -36,10 +36,12 @@ use parry3d::{
 };
 use std::{
     cell::RefCell,
-    cmp::Reverse,
-    collections::{BinaryHeap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     rc::Rc,
 };
+
+#[path = "paths.rs"]
+mod paths;
 
 fn vec(v: &Vector3) -> V {
     V::from_array(v.0.to_array())
@@ -147,6 +149,7 @@ struct Costs {
     parts: HashMap<u32, f32>,
     regions: Vec<(Body, f32)>,
     links: Vec<(V, V, f32, u32)>,
+    water: HashSet<u32>,
     least: f32,
 }
 fn span(a: &Aabb) -> Option<(Cell, Cell)> {
@@ -631,33 +634,21 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
-    // Whether an agent can still move between two waypoint feet positions,
-    // by the same test the path search used to link them.
+    // Whether an agent can still stand at a waypoint.
     let scene = w.clone();
     host.set(
-        "pathClear",
+        "pathStands",
         lua.create_function(
-            move |_,
-                  (a, b, r, h, jump, ignore): (
-                Ref<Vector3>,
-                Ref<Vector3>,
-                f32,
-                f32,
-                bool,
-                Option<Vec<u32>>,
-            )| {
-                let agent = Agent {
-                    radius: r,
-                    half: h.max(2. * r) * 0.5,
-                    jump,
-                };
+            move |_, (at, r, h, ignore, water): (Ref<Vector3>, f32, f32, Vec<u32>, Vec<u32>)| {
                 let world = scene.borrow();
-                world
-                    .ignore
-                    .replace(ignore.unwrap_or_default().into_iter().collect());
-                let clear = world.transition(vec(&a), vec(&b), agent, false).is_some();
+                world.ignore.replace(ignore.into_iter().collect());
+                let costs = Costs {
+                    water: water.into_iter().collect(),
+                    ..Costs::default()
+                };
+                let stands = paths::Search::new(&world, &costs, r, h, false).stands(vec(&at));
                 world.ignore.borrow_mut().clear();
-                Ok(clear)
+                Ok(stands)
             },
         )?,
     )?;
@@ -677,7 +668,7 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 f32,
                 Option<Table>,
             )| {
-                if !(r > 0. && h > 0. && h <= 100. && r <= 100. && spacing > 0.) {
+                if !(r > 0. && h > 0. && h <= 100. && r <= 100.) || spacing.is_nan() {
                     return Err(Error::runtime("Invalid agent parameters"));
                 }
                 let mut costs = Costs {
@@ -698,11 +689,14 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                             let region = region?;
                             let cf: Ref<CFrame> = region.get("cf")?;
                             let size: Ref<Vector3> = region.get("size")?;
-                            let body = Body::probe(&cf, &size, "Block", false, 0.2, 1.)?;
+                            let body = Body::probe(&cf, &size, "Block", false, 0., 1.)?;
                             costs
                                 .regions
                                 .push((body, region.get::<f32>("cost")?.max(0.)));
                         }
+                    }
+                    if let Some(ids) = opts.get::<Option<Vec<u32>>>("water")? {
+                        costs.water.extend(ids);
                     }
                     if let Some(ids) = opts.get::<Option<Vec<u32>>>("ignore")? {
                         ignore.extend(ids);
@@ -713,12 +707,8 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                             let link = link?;
                             let a: Ref<Vector3> = link.get("a")?;
                             let b: Ref<Vector3> = link.get("b")?;
-                            if let (Some(a), Some(b)) =
-                                (world.endpoint(vec(&a)), world.endpoint(vec(&b)))
-                            {
-                                let c = link.get::<f32>("cost")?.max(0.);
-                                costs.links.push((a, b, c, n as u32));
-                            }
+                            let c = link.get::<f32>("cost")?.max(0.);
+                            costs.links.push((vec(&a), vec(&b), c, n as u32));
                         }
                     }
                 }
@@ -729,13 +719,15 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 for c in all.chain(costs.links.iter().map(|l| &l.2)) {
                     costs.least = costs.least.min(*c);
                 }
-                let route = world.path(vec(&p), vec(&q), r, h.max(2. * r), jump, spacing, &costs);
+                let route =
+                    paths::Search::new(&world, &costs, r, h, jump).path(vec(&p), vec(&q), spacing);
                 world.ignore.borrow_mut().clear();
                 let out = lua.create_table()?;
-                for (i, (at, kind)) in route.into_iter().enumerate() {
+                for (i, paths::Way { at, kind, part }) in route.into_iter().enumerate() {
                     let wp = lua.create_table()?;
                     wp.set("Position", lua_vec(at))?;
                     wp.set("jump", kind == 1)?;
+                    wp.set("part", part)?;
                     if kind >= 2 {
                         wp.set("link", kind - 1)?;
                     }
@@ -747,454 +739,8 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     )?;
     Ok(())
 }
-#[derive(Clone, Copy)]
-struct Agent {
-    radius: f32,
-    half: f32,
-    jump: bool,
-}
-impl Agent {
-    fn rise(self) -> f32 {
-        if self.jump { 5. } else { 1.5 }
-    }
-}
-
-// A bounded, lazy height graph. Probe only cells reached by this search.
-// Check swept clearance between nodes as well as the landing surface.
 impl World {
     fn blocks(&self, id: u32) -> bool {
         self.parts[&id].solid && !self.ignore.borrow().contains(&id)
-    }
-    // The solid part a floor point stands on.
-    fn floor_under(&self, at: V) -> Option<u32> {
-        let start = at + V::Y * 0.25;
-        let down = -V::Y * 0.6;
-        let mut best: Option<(f32, u32)> = None;
-        for id in self.nearby(&Aabb::new(start + down, start)) {
-            let b = &self.parts[&id];
-            if self.blocks(id)
-                && let Some(t) = b.shape.cast_ray(&b.pose, &Ray::new(start, down), 1., true)
-                && best.is_none_or(|(prev, _)| t < prev)
-            {
-                best = Some((t, id))
-            }
-        }
-        best.map(|(_, id)| id)
-    }
-    // A modifier region's cost, the highest where regions overlap, or else the
-    // cost of the floor's material. Infinite cost means impassable.
-    fn cost_at(&self, at: V, costs: &Costs) -> f32 {
-        let probe = at + V::Y * 0.1;
-        let mut region: Option<f32> = None;
-        for (b, c) in &costs.regions {
-            if b.shape.contains_point(&b.pose, probe) {
-                region = Some(region.map_or(*c, |r: f32| r.max(*c)));
-            }
-        }
-        if let Some(c) = region {
-            return c;
-        }
-        if costs.parts.is_empty() {
-            return 1.;
-        }
-        self.floor_under(at)
-            .and_then(|id| costs.parts.get(&id).copied())
-            .unwrap_or(1.)
-    }
-    fn ground(&self, at: V, rise: f32, depth: f32) -> Option<V> {
-        let start = at + V::Y * (rise + 0.1);
-        let down = -V::Y * (rise + depth);
-        let mut best = None;
-        for id in self.nearby(&Aabb::new(start + down, start)) {
-            let b = &self.parts[&id];
-            if self.blocks(id)
-                && let Some(hit) =
-                    b.shape
-                        .cast_ray_and_get_normal(&b.pose, &Ray::new(start, down), 1., true)
-                && hit.normal.y > 0.64
-                && best.is_none_or(|t| t > hit.time_of_impact)
-            {
-                best = Some(hit.time_of_impact)
-            }
-        }
-        Some(start + down * best?)
-    }
-
-    fn endpoint(&self, at: V) -> Option<V> {
-        // Some callers supply a platform's position, which can sit just
-        // inside the supporting part. Project up only from *inside* a solid,
-        // never onto an unrelated floor or a ceiling above the endpoint.
-        let mut support = None;
-        for id in self.nearby(&Aabb::new(at, at)) {
-            let b = &self.parts[&id];
-            if !self.blocks(id) || !b.shape.contains_point(&b.pose, at) {
-                continue;
-            }
-            let ray = Ray::new(at + V::Y * 1.6, -V::Y);
-            let hit = b.shape.cast_ray_and_get_normal(&b.pose, &ray, 1.61, true)?;
-            if hit.normal.y < 0.64 || hit.time_of_impact < 0.099 {
-                return None;
-            }
-            let y = at.y + 1.6 - hit.time_of_impact;
-            support = Some(support.map_or(y, |prev: f32| prev.max(y)));
-        }
-        support
-            .map(|y| at.with_y(y))
-            .or_else(|| self.ground(at, 0.5, 40.))
-    }
-
-    fn surface(&self, at: V, r: f32, height: f32, rise: f32) -> Option<V> {
-        let floor = self.ground(at, rise, 12.)?;
-        self.stance(floor, r, height)
-    }
-
-    fn stance(&self, floor: V, r: f32, height: f32) -> Option<V> {
-        // A vertical ray hits the centre of a ramp. A capsule at that
-        // height can still clip the uphill face, or an adjacent stair tread.
-        // Solve for contact from above, within a single walking step.
-        let half = height * 0.5;
-        let capsule = Capsule::new_y(half - r, r);
-        let center = floor + V::Y * (half + 0.06);
-        let fits = |pos| {
-            let pose = Pose::from_translation(pos);
-            self.nearby(&capsule.compute_aabb(&pose))
-                .into_iter()
-                .all(|id| {
-                    let b = &self.parts[&id];
-                    !self.blocks(id)
-                        || query::intersection_test(&pose, &capsule, &b.pose, b.shape.as_ref())
-                            .is_ok_and(|hit| !hit.intersecting)
-                })
-        };
-        if fits(center) {
-            return Some(floor);
-        }
-        let lift = V::Y * 1.5;
-        if !fits(center + lift) {
-            return None;
-        }
-        let (t, n, _) = self.motion(center + lift, -lift, r, half)?;
-        if n.y < 0.64 {
-            return None;
-        }
-        let raised = floor + lift * (1. - t) + V::Y * 0.06;
-        fits(raised + V::Y * (half + 0.06)).then_some(raised)
-    }
-    // For a point too close to an obstacle to stand on, consider
-    // supported approach points all around it, not only along the last
-    // grid edge. The line of sight check keeps walls between rooms solid.
-    fn approaches(&self, target: V, r: f32, h: f32) -> Vec<V> {
-        if let Some(pt) = self.stance(target, r, h) {
-            return vec![pt];
-        }
-        let mut out = vec![];
-        let chest = V::Y * (h * 0.5);
-        let center = target + chest;
-        // A ledge near the target can be higher than a walking step.
-        // Allow a supported point on its lip if the target remains visible.
-        let reach = (h * 0.5).clamp(1.5, 4.);
-        for k in 0..16 {
-            let (x, z) = (k as f32 * std::f32::consts::TAU / 16.).sin_cos();
-            for scale in [0.5, 0.8, 1.] {
-                let pos = target + V::new(x, 0., z) * ((r + 0.5) * scale);
-                if let Some(foot) = self
-                    .surface(pos, r, h, 1.5)
-                    .filter(|foot| (foot.y - target.y).abs() <= reach)
-                    .or_else(|| self.surface(pos, r, h, reach))
-                    && (foot.y - target.y).abs() <= reach
-                    && !self
-                        .ray(foot + chest, center - (foot + chest), 0.)
-                        .iter()
-                        .any(|(id, _, _)| self.blocks(*id))
-                {
-                    out.push(foot);
-                    break;
-                }
-            }
-        }
-        out
-    }
-    // Each waypoint's kind is 0 for a walk, 1 for a jump and 2 + n for the end of
-    // link n.
-    #[allow(clippy::too_many_arguments)]
-    fn path(
-        &self,
-        from: V,
-        to: V,
-        r: f32,
-        h: f32,
-        jump: bool,
-        spacing: f32,
-        costs: &Costs,
-    ) -> Vec<(V, u32)> {
-        if !from.is_finite() || !to.is_finite() || from.distance(to) > 3000.0 {
-            return vec![];
-        }
-        // Project endpoints independently of the maximum drop between steps.
-        // In particular a jumping character can ask for a route to another
-        // airborne character. Never treat empty air as a walkable surface.
-        let Some(start) = self.endpoint(from) else {
-            return vec![];
-        };
-        let Some(goal) = self.endpoint(to) else {
-            return vec![];
-        };
-        // A root may be closer to a wall than the requested agent radius.
-        // Start at the nearest visible, supported stance instead of sweeping
-        // the capsule out of an initial penetration through a wall.
-        let Some(start) = self.approaches(start, r, h).into_iter().min_by(|a, b| {
-            a.distance_squared(start)
-                .total_cmp(&b.distance_squared(start))
-        }) else {
-            return vec![];
-        };
-        let goals = self.approaches(goal, r, h);
-        if goals.is_empty() {
-            return vec![];
-        }
-        let step = spacing.clamp(1., 4.);
-        let route = self.grid_path(
-            (from, start),
-            (goal, &goals),
-            r,
-            h,
-            jump,
-            (step, spacing),
-            costs,
-        );
-        if route.is_empty() && step > 2. {
-            // The coarse lattice may straddle a narrow doorway. Retry at
-            // half the grid spacing with the same capsule and search budget.
-            self.grid_path(
-                (from, start),
-                (goal, &goals),
-                r,
-                h,
-                jump,
-                (step * 0.5, spacing),
-                costs,
-            )
-        } else {
-            route
-        }
-    }
-    // Some(true) marks a jump, Some(false) a walk. An invalid transition
-    // must be rejected both during expansion and on the final off-grid edge.
-    fn transition(&self, a: V, b: V, agent: Agent, skipped_cell: bool) -> Option<bool> {
-        let dy = b.y - a.y;
-        if dy > agent.rise() + 0.001 || dy < -12. {
-            return None;
-        }
-        let travel = (b - a).with_y(0.);
-        let offset = V::Y * (agent.half + 0.08);
-        let blocked = |pos: V, delta: V| {
-            self.motion(pos + offset, delta, agent.radius, agent.half)
-                .is_some()
-        };
-        let top = a.y.max(b.y);
-        // Sweep vertically too, so a drop can't pass through a bridge deck.
-        let low = if dy > 0. { a } else { b };
-        if (dy.abs() > 0.001 && blocked(low, V::Y * dy.abs())) || blocked(a.with_y(top), travel) {
-            return None;
-        }
-        // Swept clearance alone allows walking across empty air. Check
-        // for support between landings, including on the last edge.
-        let hop = skipped_cell
-            || dy > 1.5
-            || (dy.abs() <= 1.5
-                && travel.length_squared() > 1.
-                && [0.5, 0.25, 0.75]
-                    .into_iter()
-                    .any(|t| self.ground(a + (b - a) * t, 1.5, 1.6).is_none()));
-        if hop {
-            if !agent.jump {
-                return None;
-            }
-            // Approximate the jump envelope with an upper sweep. Check
-            // headroom above takeoff and landing as well as over the gap.
-            let apex = top.max(a.y + 2.);
-            if apex > top
-                && (blocked(a.with_y(top), V::Y * (apex - top))
-                    || blocked(b.with_y(top), V::Y * (apex - top))
-                    || blocked(a.with_y(apex), travel))
-            {
-                return None;
-            }
-        }
-        Some(hop)
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn grid_path(
-        &self,
-        (from, start): (V, V),
-        (to, goals): (V, &[V]),
-        r: f32,
-        h: f32,
-        jump: bool,
-        (step, spacing): (f32, f32),
-        costs: &Costs,
-    ) -> Vec<(V, u32)> {
-        let agent = Agent {
-            radius: r,
-            half: h * 0.5,
-            jump,
-        };
-        let rise = agent.rise();
-        let horiz = V::new(1., 0., 1.);
-        let origin = start * horiz;
-        let dist = |a: V| ((to - a) * horiz).length();
-
-        // Two floors can share the same horizontal cell. Quantize the
-        // support height to absorb small differences in ray intersections.
-        let layer = |y: f32| (y * 4.).round() as i32;
-        let root = (0, 0, layer(start.y));
-        let mut nodes = HashMap::from([(root, (start, root, 0i64, 0u32))]);
-        let mut open = BinaryHeap::from([Reverse((0i64, 0i64, root))]);
-        let guess = |a: V| (dist(a) * 100. / step * costs.least) as i64;
-        let cell_of = |a: V| {
-            let d = (a - origin) / step;
-            (d.x.round() as i32, d.z.round() as i32, layer(a.y))
-        };
-        let mut samples = HashMap::new();
-        let half = h * 0.5;
-        while let Some(Reverse((_, cost, cell))) = open.pop() {
-            let (here, _, g, _) = nodes[&cell];
-            if cost != g {
-                continue;
-            }
-            let end = if dist(here) <= step * 1.45 + r + 0.5 {
-                goals
-                    .iter()
-                    .copied()
-                    .filter(|pt| ((*pt - here) * horiz).length() <= step * 1.45)
-                    .filter_map(|pt| {
-                        self.transition(here, pt, agent, false)
-                            .map(|hop| (pt, u32::from(hop)))
-                    })
-                    .min_by(|a, b| {
-                        let score = |pt: V| (pt - here).length() + dist(pt);
-                        score(a.0).total_cmp(&score(b.0))
-                    })
-            } else {
-                None
-            };
-            if let Some((last, hop)) = end {
-                let mut rev = if last.distance_squared(here) > 1e-6 || cell == root {
-                    vec![(last + V::Y * half, hop)]
-                } else {
-                    vec![]
-                };
-                let mut c = cell;
-                while c != root {
-                    let (pt, prev, _, hop) = nodes[&c];
-                    rev.push((pt + V::Y * half, hop));
-                    // A link ends here: walk to its start first.
-                    if hop >= 2
-                        && let Some(link) = costs.links.iter().find(|l| l.3 + 2 == hop && l.1 == pt)
-                    {
-                        rev.push((link.0 + V::Y * half, 0));
-                    }
-                    c = prev;
-                }
-                if (origin - from * horiz).length_squared() > 0.001 {
-                    rev.push((start + V::Y * half, 0));
-                }
-                rev.push((from, 0));
-                rev.reverse();
-                // The search resolution is independent of waypoint spacing.
-                // Collapse straight level runs only. Keep every turn, ledge
-                // and jump so the simplified route stays on the tested path.
-                if spacing <= step || rev.len() < 3 {
-                    return rev;
-                }
-                let mut path = vec![rev[0]];
-                for segment in rev.windows(3) {
-                    let [(a, _), (b, hop), (c, next_hop)] = segment else {
-                        unreachable!()
-                    };
-                    let anchor = path.last().unwrap().0;
-                    let ab = *b - *a;
-                    let bc = *c - *b;
-                    if *hop != 0
-                        || *next_hop != 0
-                        || ab.y.abs() > 0.01
-                        || bc.y.abs() > 0.01
-                        || ab.dot(bc) <= 0.
-                        || ab.cross(bc).length_squared() > 1e-6
-                        || anchor.distance(*c) > spacing
-                    {
-                        path.push((*b, *hop));
-                    }
-                }
-                path.push(*rev.last().unwrap());
-                return path;
-            }
-            if samples.len() > 4500 {
-                break;
-            }
-            // A link starting within one grid step leads straight to its end.
-            for &(a, b, weight, n) in &costs.links {
-                if weight.is_finite()
-                    && ((a - here) * horiz).length() <= step * 1.45
-                    && (a.y - here.y).abs() <= rise
-                    && self.transition(here, a, agent, false) == Some(false)
-                {
-                    let key = cell_of(b);
-                    let travel = (a - here).length() * 100. / step;
-                    let ride = (b - a).length() * 100. / step * weight;
-                    let new_cost = cost + (travel + ride).round() as i64;
-                    if key != cell && nodes.get(&key).is_none_or(|v| v.2 > new_cost) {
-                        nodes.insert(key, (b, cell, new_cost, n + 2));
-                        open.push(Reverse((new_cost + guess(b), new_cost, key)));
-                    }
-                }
-            }
-            for dx in -1i32..=1 {
-                for dz in -1i32..=1 {
-                    if dx == 0 && dz == 0 {
-                        continue;
-                    }
-                    let edge = if dx * dz == 0 { 100 } else { 141 };
-                    // A short jump can span more than one fine grid cell.
-                    // Only look past a void or drop. A normal landing, even
-                    // an obstructed one, ends this direction's search.
-                    let range = if jump {
-                        (6. / (step * edge as f32 / 100.)).floor() as i32
-                    } else {
-                        1
-                    };
-                    for stride in 1..=range {
-                        let x = cell.0 + dx * stride;
-                        let z = cell.1 + dz * stride;
-                        let at = origin + V::new(x as f32 * step, here.y, z as f32 * step);
-                        let sample = samples
-                            .entry((x, z, layer(here.y)))
-                            .or_insert_with(|| self.surface(at, r, h, rise));
-                        let Some(next) = *sample else { continue };
-                        let drop = here.y - next.y > 1.5;
-                        if stride > 1 && drop {
-                            continue;
-                        }
-                        let key = (x, z, layer(next.y));
-                        let weight = self.cost_at(next, costs);
-                        let score = cost + ((stride * edge) as f32 * weight).round() as i64;
-                        if weight.is_finite()
-                            && nodes.get(&key).is_none_or(|v| v.2 > score)
-                            && let Some(hop) = self.transition(here, next, agent, stride > 1)
-                        {
-                            let new_cost = score + if hop { 40 } else { 0 };
-                            if nodes.get(&key).is_none_or(|v| v.2 > new_cost) {
-                                nodes.insert(key, (next, cell, new_cost, u32::from(hop)));
-                                open.push(Reverse((new_cost + guess(next), new_cost, key)));
-                            }
-                        }
-                        if !drop {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        vec![]
     }
 }

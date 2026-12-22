@@ -13174,6 +13174,7 @@ fn ui_sizing_rules_shape_the_estimated_layout() {
             "-e",
             r#"
         local p = game.Players:GetPlayers()[1]
+        headless.viewport = Vector2.new(1280, 720)
         local V = Vector2.new
         local function near(a, b)
             return (a - b).Magnitude < 1e-3
