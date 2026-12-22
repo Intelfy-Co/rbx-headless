@@ -4433,3 +4433,99 @@ fn assembly_mass_sums_the_assemblys_parts() {
 "#,
     )
 }
+#[test]
+fn body_movers_drive_loose_parts_as_in_studio() {
+    test(
+        r#"
+ local V=Vector3.new
+ workspace.Gravity=0
+ local n=0
+ local function mover(class,props,cf)
+  n+=1
+  local p=Instance.new("Part") p.Size=V(2,2,2) p.CanCollide=false
+  p.CustomPhysicalProperties=PhysicalProperties.new(1,0,0)
+  p.CFrame=CFrame.new(n*60,900,0)*(cf or CFrame.identity)
+  local b=Instance.new(class)
+  for k,v in props do b[k]=v end
+  if class=="BodyPosition" then b.Position=p.Position+(props.Position or Vector3.zero) end
+  b.Parent=p p.Parent=workspace
+  return p,b,p.Position
+ end
+ local function near(a,b,e,what) assert(math.abs(a-b)<=e,`{what}: {a}, want {b}`) end
+ local big=Vector3.one*1e9
+ -- Velocity is met at once with enough force, whatever P; MaxForce limits each axis.
+ local fast=mover("BodyVelocity",{Velocity=V(10,0,0),MaxForce=big,P=1})
+ local weak=mover("BodyVelocity",{Velocity=V(10,10,0),MaxForce=V(40,0,0)})
+ local push=mover("BodyForce",{Force=V(80,0,0)})
+ local thrust=mover("BodyThrust",{Force=V(80,0,0),Location=V(0,0,1)})
+ local spin=mover("BodyAngularVelocity",{AngularVelocity=V(0,5,0),MaxTorque=big})
+ local slow=mover("BodyAngularVelocity",{AngularVelocity=V(0,5,0),MaxTorque=V(0,20,0)})
+ local place,goal,from=mover("BodyPosition",{Position=V(10,0,0),MaxForce=big})
+ local reached=0
+ goal.ReachedTarget:Connect(function() reached+=1 end)
+ -- The default MaxTorque leaves Y alone, so the pitch settles at 1 radian.
+ local pitch=mover("BodyGyro",{CFrame=CFrame.Angles(1,1,0)})
+ -- Limits are along the part's axes: turned 90 degrees, world pitch is its roll.
+ local turned=CFrame.Angles(0,math.pi/2,0)
+ local blocked=mover("BodyGyro",{CFrame=CFrame.Angles(0.6,0,0)*turned,MaxTorque=V(1e9,0,0)},turned)
+ local rolled=mover("BodyGyro",{CFrame=CFrame.Angles(0.6,0,0)*turned,MaxTorque=V(0,0,1e9)},turned)
+ task.wait(0.5)
+ near(fast.AssemblyLinearVelocity.X,10,1e-3,"BodyVelocity")
+ near(weak.AssemblyLinearVelocity.X,2.5,0.2,"BodyVelocity MaxForce")
+ near(weak.AssemblyLinearVelocity.Y,0,1e-4,"BodyVelocity off axis")
+ near(push.AssemblyLinearVelocity.X,5,0.35,"BodyForce")
+ assert(thrust.AssemblyAngularVelocity.Y>5 and thrust.AssemblyLinearVelocity.Magnitude>2)
+ near(spin.AssemblyAngularVelocity.Y,5,1e-3,"BodyAngularVelocity")
+ near(slow.AssemblyAngularVelocity.Y,1.875,0.15,"BodyAngularVelocity MaxTorque")
+ -- Studio had gone about 7 of the 10 studs after half a second at the default P and D.
+ near((place.Position-from).X,7,0.5,"BodyPosition")
+ assert(reached==0)
+ task.wait(3)
+ near((place.Position-from).X,10,0.02,"BodyPosition")
+ assert(reached==1,reached)
+ goal.Position+=V(0,2,0)
+ task.wait(3)
+ assert(reached==2,reached)
+ local x,y,z=pitch.CFrame:ToOrientation()
+ near(x,1,0.01,"BodyGyro pitch") near(y,0,1e-3,"BodyGyro yaw") near(z,0,1e-3,"BodyGyro roll")
+ assert(select(3,blocked.CFrame:ToOrientation())==0)
+ near(select(3,rolled.CFrame:ToOrientation()),0.6,0.01,"BodyGyro roll")
+ assert(goal:GetLastForce()==Vector3.zero)
+ -- Destroying a mover ends its hold.
+ workspace.Gravity=196.2
+ task.wait(0.5)
+ near((place.Position-from).Y,2,0.05,"BodyPosition against gravity")
+ goal:Destroy()
+ task.wait(0.5)
+ assert(place.AssemblyLinearVelocity.Y<-80,place.AssemblyLinearVelocity.Y)
+"#,
+    )
+}
+#[test]
+fn rocket_propulsion_flies_to_its_target() {
+    test(
+        r#"
+ local V=Vector3.new
+ workspace.Gravity=0
+ local target=Instance.new("Part") target.Anchored=true target.CanCollide=false target.Position=V(60,900,-60) target.Parent=workspace
+ local p=Instance.new("Part") p.Size=V(2,2,2) p.CanCollide=false p.Position=V(0,900,0)
+ p.CustomPhysicalProperties=PhysicalProperties.new(1,0,0)
+ local r=Instance.new("RocketPropulsion") r.Target=target r.Parent=p p.Parent=workspace
+ local reached=0
+ r.ReachedTarget:Connect(function() reached+=1 end)
+ task.wait(0.5)
+ assert(p.Position==V(0,900,0),"nothing moves before Fire")
+ r:Fire()
+ task.wait(1)
+ -- It flies at MaxSpeed, facing the target.
+ assert(math.abs(p.AssemblyLinearVelocity.Magnitude-30)<0.05,p.AssemblyLinearVelocity.Magnitude)
+ assert(p.CFrame.LookVector:Dot((target.Position-p.Position).Unit)>0.999 and reached==0)
+ task.wait(1.8)
+ assert(reached==1 and (p.Position-target.Position).Magnitude<4,(p.Position-target.Position).Magnitude)
+ r:Abort()
+ local v=p.AssemblyLinearVelocity
+ task.wait(0.2)
+ assert((p.AssemblyLinearVelocity-v).Magnitude<1e-3)
+"#,
+    )
+}
