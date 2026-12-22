@@ -20424,6 +20424,53 @@ fn older_service_methods_reach_their_replacements() {
 }
 
 #[test]
+fn older_teleports_record_their_destination() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "5",
+            "-e",
+            r#"
+        local service = game:GetService("TeleportService")
+        local a, b, c, d, e = table.unpack(game:GetService("Players"):GetPlayers())
+        local ok, err = pcall(service.TeleportToPlaceInstance, service, 1, "job")
+        assert(not ok and string.find(err, "needs a Player", 1, true), err)
+        service:TeleportToPlaceInstance(10, "job-1", a, "Gate", { level = 2 })
+        assert(#headless.teleports == 0, "it does not yield")
+        task.wait(0.1)
+        local went = headless.teleports[1]
+        assert(went.method == "TeleportToPlaceInstance" and went.userId == a.UserId and went.placeId == 10)
+        assert(went.options.ServerInstanceId == "job-1" and went.spawnName == "Gate" and went.teleportData.level == 2)
+        assert(a.Parent == nil)
+        -- A reserved server's code and ID match what the teleport reaches.
+        local code, id = service:ReserveServer(20)
+        assert(type(code) == "string" and id ~= code and service:ReserveServerAsync(20) ~= code)
+        service:TeleportToPrivateServer(20, code, { b })
+        task.wait(0.1)
+        assert(headless.teleports[2].privateServerId == id and headless.teleports[2].userId == b.UserId)
+        local server = service:TeleportPartyAsync(30, { c, d }, "hi")
+        assert(headless.teleports[3].privateServerId == server and headless.teleports[4].privateServerId == server)
+        assert(headless.teleports[4].teleportData == "hi")
+        ok, err = pcall(service.TeleportPartyAsync, service, 30, {}, nil)
+        assert(not ok and string.find(err, "Players empty", 1, true), err)
+        -- A client moves its own player, and cannot reserve a server.
+        local refused = headless.client(e, [[
+            local service = game:GetService("TeleportService")
+            local ok = pcall(service.ReserveServer, service, 1)
+            service:TeleportToSpawnByName(40, "Cave")
+            return not ok
+        ]])
+        task.wait(0.1)
+        local last = headless.teleports[5]
+        assert(refused and last.userId == e.UserId and last.spawnName == "Cave" and last.placeId == 40)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn localization_tables_edit_by_key() {
     run(
         &[
