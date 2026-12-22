@@ -2861,6 +2861,93 @@ fn wrap_targets_transfer_textures_between_mesh_and_cage_space() {
     );
 }
 #[test]
+fn wrap_texture_transfers_prepare_projected_images() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local AssetService, V = game:GetService("AssetService"), Vector3.new
+        local function near(a, b)
+            assert((a - b).Magnitude < 1e-3, `{a} is not {b}`)
+        end
+        local function refuses(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and string.find(err, want, 1, true), err)
+        end
+
+        local function quad(z, uvs)
+            return {
+                MeshSize = V(2, 2, 0.1),
+                Vertices = { V(-1, -1, z), V(1, -1, z), V(1, 1, z), V(-1, 1, z) },
+                Faces = { { 1, 2, 3, 4 } },
+                UVs = uvs,
+            }
+        end
+        local U = Vector2.new
+        headless.meshes = {
+            [10] = quad(0, { U(0, 1), U(1, 1), U(1, 0), U(0, 0) }),
+            -- The cage's UVs run the other way across.
+            [11] = quad(0.1, { U(1, 1), U(0, 1), U(0, 0), U(1, 0) }),
+        }
+        local part = AssetService:CreateMeshPartAsync(Content.fromUri("rbxassetid://10"))
+        local target, decal, wtt = Instance.new("WrapTarget"), Instance.new("Decal"), Instance.new("WrapTextureTransfer")
+        target.CageMeshContent = Content.fromUri("rbxassetid://11")
+        local expected = "Expected a Decal on a MeshPart with mesh content and a valid WrapTarget in a DataModel."
+        refuses(expected, wtt.PrepareProjectionMeshDataAsync, wtt)
+        wtt.Parent, decal.Parent, target.Parent = decal, part, part
+        refuses(expected, wtt.PrepareProjectionMeshDataAsync, wtt)
+        part.Anchored, part.Parent = true, workspace
+        local image = AssetService:CreateEditableImage({ Size = U(4, 4) })
+        local brush = AssetService:CreateEditableImage({ Size = U(2, 2) })
+        brush:DrawRectangle(U(0, 0), U(2, 2), Color3.new(1, 0, 0), 0, Enum.ImageCombineType.Overwrite)
+        -- The projector faces the mesh's left half.
+        local projection = { Position = V(-0.5, 0, 3), Direction = V(0, 0, -1), Up = V(0, 1, 0), Size = V(1, 2, 5) }
+        local config = { Decal = brush, FadeAngle = 90, BlendIntensity = 1, ColorBlendType = Enum.ImageCombineType.Overwrite, AlphaBlendType = Enum.ImageAlphaType.Default }
+        local function paint()
+            image:DrawImageProjected(wtt, projection, config)
+        end
+        local function row()
+            local b, out = image:ReadPixelsBuffer(U(0, 1), U(4, 1)), {}
+            for x = 0, 3 do
+                table.insert(out, buffer.readu8(b, x * 4))
+            end
+            return table.concat(out, " ")
+        end
+        refuses("Call PrepareProjectionMeshDataAsync first", paint)
+        local t = time()
+        assert(select("\35", wtt:PrepareProjectionMeshDataAsync()) == 0 and time() > t)
+        paint()
+        -- The mesh's left half is the right half of the cage's texture.
+        assert(row() == "0 0 255 255", row())
+        local seen = AssetService:CreateEditableImage({ Size = U(2, 2) })
+        seen:SampleImageProjected(wtt, image, projection, { FadeAngle = 90 })
+        assert(buffer.readu8(seen:ReadPixelsBuffer(U(1, 1), U(1, 1)), 0) > 200)
+        -- A change to the size, bounds or hierarchy needs a new preparation, which
+        -- follows the part's Size.
+        part.Size = V(4, 2, 0.1)
+        refuses("Call PrepareProjectionMeshDataAsync first", paint)
+        wtt:PrepareProjectionMeshDataAsync()
+        image:DrawRectangle(U(0, 0), U(4, 4), Color3.new(), 0, Enum.ImageCombineType.Overwrite)
+        paint()
+        assert(row() == "0 0 255 0", row())
+        wtt.UVMaxBound = U(1, 1)
+        refuses("Call PrepareProjectionMeshDataAsync first", paint)
+        wtt:PrepareProjectionMeshDataAsync()
+        paint()
+        -- A change while it prepares fails it.
+        task.defer(function() target.CageOrigin = CFrame.new(0, 0, 0.1) end)
+        refuses("changed during preparation", wtt.PrepareProjectionMeshDataAsync, wtt)
+        refuses("Call PrepareProjectionMeshDataAsync first", paint)
+        refuses("needs an EditableMesh or a WrapTextureTransfer", function()
+            image:DrawImageProjected(part, projection, config)
+        end)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn projected_images_paint_and_sample_the_visible_surface() {
     run(
         &[
