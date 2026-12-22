@@ -20551,6 +20551,62 @@ fn older_datastore_updates_and_version_removal() {
 }
 
 #[test]
+fn older_terrain_cells_stand_for_voxels() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local terrain = workspace.Terrain
+        local M, B, O = Enum.CellMaterial, Enum.CellBlock, Enum.CellOrientation
+        local function voxel(x, y, z)
+            local lo = Vector3.new(x, y, z) * 4
+            local mats, occs = terrain:ReadVoxels(Region3.new(lo, lo + Vector3.one * 4), 4)
+            return mats[1][1][1], occs[1][1][1]
+        end
+        local function cell(material, block, orientation, x, y, z)
+            local m, b, o = terrain:GetCell(x, y, z)
+            assert(m == material and b == block and o == orientation, `{m} {b} {o}`)
+        end
+        assert(terrain.IsSmooth and Instance.new("TerrainRegion").IsSmooth)
+        cell(M.Empty, B.Solid, O.NegZ, 10, 10, 10)
+        terrain:SetCell(10, 10, 10, M.Granite, B.Solid, O.X)
+        assert(voxel(10, 10, 10) == Enum.Material.Slate)
+        cell(M.Granite, B.Solid, O.NegZ, 10, 10, 10)
+        -- Gold becomes concrete, which reads as cement; wedges fill part of the cell.
+        terrain:SetCell(10, 10, 10, M.Gold, B.VerticalWedge, O.X)
+        local mat, occ = voxel(10, 10, 10)
+        assert(mat == Enum.Material.Concrete and occ == 0.5)
+        cell(M.Cement, B.VerticalWedge, O.NegZ, 10, 10, 10)
+        for block, back in { CornerWedge = "VerticalWedge", InverseCornerWedge = "InverseCornerWedge", HorizontalWedge = "VerticalWedge" } do
+            terrain:SetCell(10, 10, 10, M.Sand, B[block], O.X)
+            cell(M.Sand, B[back], O.NegZ, 10, 10, 10)
+        end
+        terrain:FillBlock(CFrame.new(82, 42, 42), Vector3.one * 4, Enum.Material.Mud)
+        cell(M.Grass, B.Solid, O.NegZ, 20, 10, 10)
+
+        terrain:SetWaterCell(10, 10, 10, Enum.WaterForce.Max, Enum.WaterDirection.X)
+        local wet, force, direction = terrain:GetWaterCell(10, 10, 10)
+        assert(wet and force == Enum.WaterForce.None and direction == Enum.WaterDirection.NegX)
+        cell(M.Water, B.Solid, O.NegZ, 10, 10, 10)
+        assert(not terrain:GetWaterCell(20, 10, 10))
+        terrain:SetCell(10, 10, 10, M.Empty, 0, 0)
+        cell(M.Empty, B.Solid, O.NegZ, 10, 10, 10)
+
+        -- A region includes both its corners.
+        terrain:SetCells(Region3int16.new(Vector3int16.new(40, 10, 10), Vector3int16.new(42, 11, 11)), M.Brick, B.Solid, O.X)
+        assert(terrain:CountCells() == 13, terrain:CountCells())
+        assert(terrain:GetCell(42, 11, 11) == M.Brick and terrain:GetCell(43, 10, 10) == M.Empty)
+        assert(terrain:AutowedgeCell(40, 10, 10) == false)
+        terrain:AutowedgeCells(Region3int16.new(Vector3int16.new(40, 10, 10), Vector3int16.new(42, 11, 11)))
+        assert(terrain:CountCells() == 13)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn spawning_refills_the_backpack() {
     run(
         &[
