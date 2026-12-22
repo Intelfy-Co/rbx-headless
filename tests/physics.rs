@@ -3020,15 +3020,17 @@ fn explosions_carve_craters_in_terrain_but_not_water() {
  local hit=workspace:Raycast(V(20,30,20), V(0,-60,0))
  assert(hit and hit.Material==Enum.Material.Sand, "cells outside the radius stay")
  hit=workspace:Raycast(V(0,7,0), V(0,-60,0))
- -- The Fill block below crosses the crater's edge, so the crater cuts into it: its
- -- cells whose centers lie within the radius go, and the rest stay.
+ -- The Fill block below crosses the crater's edge, so the crater cuts into it: the
+ -- part within the crater's cell box becomes cells, those whose centers lie within
+ -- the radius go, and the rest of the block stays a shape.
  assert(hit and hit.Material==Enum.Material.Grass and math.abs(hit.Position.Y+4)<0.01, tostring(hit and hit.Position))
  local below=Region3.new(V(-40,-20,-40), V(40,0,40))
  local n, mats=0, t:ReadVoxels(below, 4)
  for i=1,#mats do for j=1,#mats[i] do for k=1,#mats[i][j] do
   if mats[i][j][k]==Enum.Material.Grass then n+=1 end
  end end end
- assert(n==20*5*20-16, n)
+ assert(n==6*2*6-16, n)
+ assert(workspace:Raycast(V(-60,30,-60), V(0,-60,0)).Position.Y==0, "the block outside stays")
  assert(workspace:Raycast(V(30,30,30), V(0,-60,0)).Position.Y==8, "sand beyond the crater stays")
  -- A Fill primitive wholly inside the blast goes.
  assert(workspace:Raycast(V(60,20,0), V(0,-30,0)).Position.Y==4)
@@ -3038,8 +3040,8 @@ fn explosions_carve_craters_in_terrain_but_not_water() {
  "#,
     );
 }
-// Edits that cross a Fill primitive turn it into cells and change the part inside,
-// and an Air fill empties the terrain inside it, cells and primitives alike.
+// Edits that cross a Fill primitive change the part inside, and an Air fill empties
+// the terrain inside it, cells and primitives alike.
 #[test]
 fn terrain_edits_cut_into_fill_primitives() {
     test(
@@ -3053,12 +3055,13 @@ fn terrain_edits_cut_into_fill_primitives() {
  t:FillBlock(CFrame.new(0, -2, 0), V(40, 4, 40), M.Grass)
  t:FillBall(V(30, 0, 30), 6, M.Rock)
  local region = Region3.new(V(0, -4, 0), V(20, 0, 20))
- -- Only the Grass primitive changes, and only inside the region.
+ -- Only the Grass primitive changes, and only inside the region, whose part of it
+ -- becomes cells. The rest stays a shape, which ReadVoxels does not see.
  t:ReplaceMaterial(region, 4, M.Grass, M.Sand)
  assert(at(10, 10).Material == M.Sand and at(10, 10).Position.Y == 0)
  assert(at(-10, -10).Material == M.Grass and at(-10, -10).Position.Y == 0)
  local mats, occs = t:ReadVoxels(Region3.new(V(-4, -4, -4), V(4, 0, 4)), 4)
- assert(mats[1][1][1] == M.Grass and mats[2][1][2] == M.Sand and occs[2][1][2] == 1)
+ assert(mats[1][1][1] == M.Air and mats[2][1][2] == M.Sand and occs[2][1][2] == 1)
  assert(at(30, 30).Material == M.Rock and math.abs(at(30, 30).Position.Y - 6) < 0.01, "the ball stays a shape")
  -- An Air fill cuts a hole through a primitive and the cells under it.
  t:FillBlock(CFrame.new(-10, -2, -10), V(8, 4, 8), M.Air)
@@ -3079,6 +3082,86 @@ fn terrain_edits_cut_into_fill_primitives() {
  assert(at(-60, 0).Material == M.Rock)
  t:FillBlock(CFrame.new(-60, 2, 0), V(12, 12, 12), M.Air)
  assert(at(-60, 0) == nil and t:CountCells() == before)
+ "#,
+    );
+}
+// Solid and Water fills overwrite the terrain inside them, cell by cell as Studio's
+// fills do, and older Fill primitives make way for them.
+#[test]
+fn fills_overwrite_the_terrain_inside_them() {
+    test(
+        r#"
+ local V, M = Vector3.new, Enum.Material
+ local t = workspace.Terrain
+ local cell = Region3.new(V(4, 4, 4), V(8, 8, 8))
+ -- Each case writes a cell's solid, its occupancy and its water, fills the bottom h
+ -- studs of it, and reads back what Studio read after the same steps.
+ local cases = {
+  { M.Rock, 0.5, 0, M.Grass, 1, M.Rock, 0.5, 0 },
+  { M.Rock, 0.5, 0, M.Grass, 2, M.Grass, 0.5, 0 },
+  { M.Rock, 0.25, 0, M.Grass, 3, M.Grass, 0.75, 0 },
+  { M.Rock, 1, 0, M.Grass, 3, M.Rock, 1, 0 },
+  { M.Air, 0, 1, M.Rock, 3, M.Air, 0, 1 },
+  { M.Air, 0, 0.5, M.Rock, 2, M.Rock, 0.5, 0 },
+  { M.Rock, 0.5, 1, M.Grass, 2, M.Grass, 0.5, 1 },
+  { M.Rock, 0.5, 1, M.Grass, 4, M.Grass, 1, 0 },
+  { M.Rock, 0.5, 0, M.Water, 1, M.Rock, 0.5, 0.25 },
+  { M.Rock, 1, 0, M.Water, 4, M.Rock, 1, 0 },
+  { M.Air, 0, 0.5, M.Water, 1, M.Air, 0, 0.5 },
+  { M.Rock, 0.75, 0, M.Air, 3, M.Air, 0, 0 },
+  { M.Rock, 0.75, 0, M.Air, 2, M.Rock, 0.5, 0 },
+  { M.Rock, 0.75, 0, M.Air, 1, M.Rock, 0.75, 0 },
+  { M.Rock, 0.5, 1, M.Air, 1, M.Rock, 0.5, 1 },
+  { M.Rock, 0.5, 1, M.Air, 2, M.Air, 0, 0 },
+  { M.Air, 0, 1, M.Air, 2, M.Air, 0, 0.5 },
+ }
+ for i, c in cases do
+  t:Clear()
+  t:WriteVoxelChannels(cell, 4, {
+   SolidMaterial = { { { c[1] } } }, SolidOccupancy = { { { c[2] } } }, LiquidOccupancy = { { { c[3] } } },
+  })
+  t:FillBlock(CFrame.new(6, 4 + c[5] / 2, 6), V(4, c[5], 4), c[4])
+  local r = t:ReadVoxelChannels(cell, 4, { "SolidMaterial", "SolidOccupancy", "LiquidOccupancy" })
+  local m, s, w = r.SolidMaterial[1][1][1], r.SolidOccupancy[1][1][1], r.LiquidOccupancy[1][1][1]
+  assert(m == c[6] and s == c[7] and w == c[8], `case {i}: {m} {s} {w}`)
+ end
+ -- A road filled into the ground takes the surface. The ground stays an exact shape
+ -- around and below it, without turning into cells.
+ t:Clear()
+ local down = V(0, -40, 0)
+ local function at(x, z)
+  return workspace:Raycast(V(x, 20, z), down)
+ end
+ t:FillBlock(CFrame.new(0, -5, 0), V(2048, 10, 2048), M.Rock)
+ t:FillBlock(CFrame.new(0, -1, 0), V(8, 2, 400), M.Asphalt)
+ assert(at(0, 0).Material == M.Asphalt and at(0, 0).Position.Y == 0)
+ assert(at(10, 0).Material == M.Rock and at(10, 0).Position.Y == 0)
+ assert(workspace:Raycast(V(0, -30, 0), V(0, 40, 0)).Position.Y == -10)
+ assert(t:CountCells() == 0)
+ -- A ball fill turns only the ground in its cell box into cells: those it fills
+ -- wholly take its material and those at its edge keep the ground's.
+ t:FillBall(V(100, 0, 100), 10, M.Grass)
+ local n = t:CountCells()
+ assert(n > 0 and n <= 6 * 3 * 6, n)
+ local mats = t:ReadVoxels(Region3.new(V(88, -4, 88), V(112, 0, 112)), 4)
+ assert(mats[3][1][3] == M.Grass and mats[1][1][1] == M.Rock)
+ assert(at(100, 100).Material == M.Grass and at(150, 150).Position.Y == 0)
+ -- Water never takes a solid's place, whichever was filled first.
+ t:Clear()
+ t:FillBlock(CFrame.new(0, -10, 0), V(40, 20, 40), M.Rock)
+ t:FillBlock(CFrame.new(0, 0, 0), V(20, 20, 20), M.Water)
+ local probe = Instance.new("Part")
+ probe.Anchored, probe.Size, probe.Parent = true, V(1, 1, 1), workspace
+ local sensor = Instance.new("BuoyancySensor")
+ sensor.Parent = probe
+ local function wet(p)
+  probe.Position = p
+  return sensor.TouchingSurface
+ end
+ assert(wet(V(0, 5, 0)) and not wet(V(0, -5, 0)))
+ t:FillBlock(CFrame.new(0, 6, 0), V(4, 4, 4), M.Rock)
+ assert(not wet(V(0, 6, 0)) and wet(V(0, 2, 0)))
+ assert(at(0, 0).Position.Y == 10 and at(0, 0).Material == M.Water)
  "#,
     );
 }
