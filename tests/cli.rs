@@ -20369,6 +20369,92 @@ fn older_character_and_avatar_methods_work() {
 }
 
 #[test]
+fn older_service_methods_reach_their_replacements() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local id = player.UserId
+        local badges = game:GetService("BadgeService")
+        headless.badges = { [10] = { Name = "First" }, [11] = {} }
+        assert(not badges:UserHasBadge(id, 10) and badges:AwardBadge(id, 10) and badges:UserHasBadge(id, 10))
+        assert(not badges:AwardBadge(id, 10))
+        assert(table.concat(badges:CheckUserBadgesAsync(id, { 10, 11 }), ",") == "10")
+        local market = game:GetService("MarketplaceService")
+        headless.ownedAssets = { [id] = { [77] = true } }
+        assert(market:PlayerOwnsAsset(player, 77) and not market:PlayerOwnsAsset(player, 78))
+        assert(typeof(game:GetService("LocalizationService"):GetTranslatorForPlayer(player)) == "Instance")
+        assert(game:GetService("Chat"):FilterStringForPlayerAsync("hello", player) == "hello")
+        -- Preload returns at once and loads behind it.
+        local content = game:GetService("ContentProvider")
+        headless.preloaded = { ["rbxassetid://1"] = true }
+        local before = time()
+        content:Preload("rbxassetid://1")
+        assert(time() == before)
+        task.wait(0.1)
+        assert(content:GetAssetFetchStatus("rbxassetid://1") == Enum.AssetFetchStatus.Success)
+        local paths = game:GetService("PathfindingService")
+        local path = paths:ComputeSmoothPathAsync(Vector3.new(0, 3, 0), Vector3.new(10, 3, 0), 100)
+        assert(path:IsA("Path") and select(2, pcall(paths.ComputeRawPathAsync, paths, Vector3.zero, Vector3.one, 600)) == "MaxDistance is too large")
+        local actions = game:GetService("ContextActionService")
+        actions:BindActionToInputTypes("Go", print, false, Enum.KeyCode.G)
+        assert(actions:GetAllBoundActionInfo().Go.inputTypes[1] == Enum.KeyCode.G)
+        actions:UnbindAction("Go")
+        local action, states = Instance.new("InputAction"), {}
+        action.StateChanged:Connect(function(v) table.insert(states, tostring(v)) end)
+        action:Fire(true) action:Fire(true) action:Fire(false)
+        task.wait()
+        assert(table.concat(states, ",") == "true,false" and not pcall(action.Fire, action, 0.5))
+        -- Collections by class only cover configurations and custom event receivers.
+        local tags, seen = game:GetService("CollectionService"), {}
+        tags.ItemAdded:Connect(function(o) table.insert(seen, "+" .. o.ClassName) end)
+        tags.ItemRemoved:Connect(function(o) table.insert(seen, "-" .. o.ClassName) end)
+        local config, part = Instance.new("Configuration"), Instance.new("Part")
+        config.Parent, part.Parent = workspace, workspace
+        assert(tags:GetCollection("Configuration")[1] == config and #tags:GetCollection("Part") == 0)
+        config:Destroy()
+        task.wait()
+        assert(table.concat(seen, " ") == "+Configuration -Configuration", table.concat(seen, " "))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn localization_tables_edit_by_key() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local t = Instance.new("LocalizationTable")
+        assert(t.DevelopmentLanguage == "en-us" and t:GetContents() == "[]")
+        t:SetEntry("k1", "en-us", "Hello")
+        t:SetEntry("k1", "fr", "Bonjour")
+        assert(t:GetString("en-us", "k1") == "Hello" and t:GetString("fr", "k1") == "Bonjour")
+        local entry = t:GetEntries()[1]
+        assert(#t:GetEntries() == 1 and entry.Key == "k1" and entry.Source == "Hello" and entry.Values.fr == "Bonjour")
+        assert(t:GetContents() == [=[[{"key":"k1","source":"Hello","values":{"en-us":"Hello","fr":"Bonjour"}}]]=], t:GetContents())
+        local ok, err = pcall(t.GetString, t, "fr", "zz")
+        assert(not ok and err == 'LocalizationTable does not contain key "zz"', err)
+        t:SetContents([=[[{"key":"a","values":{"en-us":"A","es":"B"}}]]=])
+        assert(#t:GetEntries() == 1 and t:GetEntries()[1].Source == "" and t:GetString("es", "a") == "B")
+        assert(t:GetContents() == [=[[{"key":"a","values":{"en-us":"A","es":"B"}}]]=])
+        t:RemoveKey("a")
+        t:RemoveKey("a")
+        assert(#t:GetEntries() == 0)
+        ok, err = pcall(t.SetContents, t, "zzz")
+        assert(not ok and err == "JSON parse error: Invalid value.", err)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn older_properties_and_events_follow_the_current_ones() {
     run(
         &[

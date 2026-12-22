@@ -111,6 +111,13 @@ return function(host, env)
 		end
 		return v
 	end
+	-- The deprecated form sets the action itself, until its bindings next change it.
+	method("InputAction", "Fire", function(a, v)
+		checked(a, v)
+		if live(a) then
+			set(a, v)
+		end
+	end)
 	method("InputBinding", "Fire", function(b, v)
 		if b.Type ~= Enum.InputBindingType.Scriptable then
 			error("InputBinding:Fire can only be called on a binding whose Type is Scriptable", 2)
