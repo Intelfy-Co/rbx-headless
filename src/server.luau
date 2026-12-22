@@ -659,6 +659,7 @@ host.procedural(host, shared)
 host.videos(host, shared, heartbeat)
 host.gamepadCursorSetup(host, shared)
 host.serialization(host, shared)
+host.recommendations(host, shared, signal)
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")
