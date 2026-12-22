@@ -334,24 +334,24 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 260. [x] **Fast characters on the ground.** (#63) A character moving at about 50 studs a second or more can miss the floor for a frame, entering Freefall and Landed (found in item 253).
 261. [x] **Movers on parts a client owns.** (#63) A mover a LocalScript makes on a loose part its player owns, by SetNetworkOwner, moves the part (found in item 253).
 262. [x] **Procedural models.** (#63) ProceduralModel `ForceGeneration`, `WaitForGenerationAsync` and `GenerationError`, running the Generator module, and GeneratedFolder `SetPrimaryPart`.
-263. [x] **Haptic effects.** HapticEffect `Play`, `Stop`, `Ended` and custom waveforms, on clients whose fixture supports haptics. The built-in effects' lengths, which need a device to measure, come from a fixture.
+263. [x] **Haptic effects.** (#64) HapticEffect `Play`, `Stop`, `Ended` and custom waveforms, on clients whose fixture supports haptics. The built-in effects' lengths, which need a device to measure, come from a fixture.
 264. [x] **Video players.** (#63) VideoPlayer playback and events, VideoDisplay wiring, and VideoService samplers, from `headless.videos`.
 265. [x] **Gamepad cursor.** (#63) GamepadService `EnableGamepadCursor`, `DisableGamepadCursor` and `GamepadCursorEnabled`, which Studio leaves off without a gamepad, and InputObject `IsModifierKeyDown`.
 266. [x] **Moderation and recommendations.** (#63) ModerationService reviewable content, RecommendationService items and events, and IntegrityService's device trust callback, from fixtures.
-267. [x] **Reflection.** ReflectionService classes, properties, methods and events, from Studio's own data in `src/reflection.txt`, for all 969 classes with their types, categories and capabilities.
+267. [x] **Reflection.** (#64) ReflectionService classes, properties, methods and events, from Studio's own data in `src/reflection.txt`, for all 969 classes with their types, categories and capabilities.
 268. [x] **Audio channels.** (#63) AudioChannelMixer and AudioChannelSplitter wiring and mixing by Layout, and AudioStreamReader and AudioStreamWriter wiring.
-269. [x] **Animation node pins.** AnimationNodeDefinition input pins, in the form Studio saves (AnimationPlayer is item 281).
-270. [x] **Sensors in air and water.** AtmosphereSensor `AirDensity` and `RelativeWindVelocity`, and FluidForceSensor's forces, fitted to a Studio playtest.
+269. [x] **Animation node pins.** (#64) AnimationNodeDefinition input pins, in the form Studio saves (AnimationPlayer is item 281).
+270. [x] **Sensors in air and water.** (#64) AtmosphereSensor `AirDensity` and `RelativeWindVelocity`, and FluidForceSensor's forces, fitted to a Studio playtest.
 271. [ ] **Rig, makeup and wrap helpers.** HumanoidRigDescription and DigitsRigDescription lookups, MakeupDescription `GetAppliedInstance`, WrapDeformer and WrapTextureTransfer, and the cage properties BaseWrap lists.
-   The rig lookups and finger controls landed. Remaining: makeup, WrapDeformer, WrapTextureTransfer `PrepareProjectionMeshDataAsync` and the cage properties.
-272. [x] **Drawn adornments and ads.** WireframeHandleAdornment lines and text, ParticleEmitter2D `Emit` and `Clear`, and AdGui and AdPortal status (InputActionLabel is item 282).
-273. [x] **Rare services.** NetworkClient events and NetworkServer `EncryptStringForPlayerId`. RemoteCommandService, which Roblox documents as Studio only, leaves the baseline (MLService is item 283).
+   The rig lookups and finger controls landed (#64). Remaining: makeup, WrapDeformer, WrapTextureTransfer `PrepareProjectionMeshDataAsync` and the cage properties.
+272. [x] **Drawn adornments and ads.** (#64) WireframeHandleAdornment lines and text, ParticleEmitter2D `Emit` and `Clear`, and AdGui and AdPortal status (InputActionLabel is item 282).
+273. [x] **Rare services.** (#64) NetworkClient events and NetworkServer `EncryptStringForPlayerId`. RemoteCommandService, which Roblox documents as Studio only, leaves the baseline (MLService is item 283).
 274. [ ] **Retired classes.** HopperBin, FlagStand, SkateboardPlatform, SkateboardController, CustomEvent and CustomEventReceiver.
-   CustomEvent, CustomEventReceiver and FlagStand landed. Remaining: skateboards, which a character stands on in PlatformStanding, joined by a PlatformMotor6D, and whose motion needs measuring, and HopperBin's events, which nothing fired in Studio.
+   CustomEvent, CustomEventReceiver and FlagStand landed (#64). Remaining: skateboards, which a character stands on in PlatformStanding, joined by a PlatformMotor6D, and whose motion needs measuring, and HopperBin's events, which nothing fired in Studio.
 275. [ ] **Value curves.** ValueCurve and CompositeValueCurve. Studio's did nothing on 2026-12-22, returning empty results for every call, so they wait for Roblox to turn them on.
 276. [ ] **Animated images and clip evaluators.** AnimationClipProvider's AnimatedImage clips and `GetClipEvaluatorAsync`. Studio raised "AnimatedImage is not enabled" and "GetClipEvaluatorAsync is not currently enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 259).
 277. [ ] **Video preloading.** VideoPlayer `LoadAsync`. Studio raised "loadAsync is not enabled" on 2026-12-22, so it waits for Roblox to turn it on (found in item 264).
-278. [x] **Enum item order.** `Enum:GetEnumItems` lists items in the same order on every run, by value as Studio does, and `GetEnums` lists enums by name (found in item 265).
+278. [x] **Enum item order.** (#64) `Enum:GetEnumItems` lists items in the same order on every run, by value as Studio does, and `GetEnums` lists enums by name (found in item 265).
 279. [ ] **Audio stream buffers.** AudioStreamReader `Read` and `Peek` and AudioStreamWriter `Write` and `Space`. Studio raised "AudioStreamReader is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 268).
 280. [x] **Value serialization.** (#63) SerializationService `SerializeValue` and `DeserializeValue`, in the bytes Studio writes (split from item 267).
 281. [ ] **Animation players.** AnimationPlayer playback and parameters. Studio raised "AnimationPlayer:GetParameter is not available yet!" on 2026-12-22 and the AnimatedImage content they play is not enabled, so they wait for Roblox to turn them on (split from item 269).
