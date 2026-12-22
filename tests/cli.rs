@@ -10258,7 +10258,7 @@ fn block_and_shape_casts_touching_checks_and_world_collision_groups() {
         workspace:CollisionGroupSetCollidable("Players", "Doors", false)
         assert(not physics:CollisionGroupsAreCollidable("Players", "Doors") and workspace:GetMaxCollisionGroups() == 32)
         local groups = workspace:GetRegisteredCollisionGroups()
-        assert(#groups == 3 and groups[1].name == "Default" and groups[2].name == "Players" and groups[2].mask == 3)
+        assert(#groups == 3 and groups[1].name == "Default" and groups[2].name == "Players" and groups[2].mask == -5)
         workspace:RenameCollisionGroup("Players", "Heroes")
         assert(not workspace:IsCollisionGroupRegistered("Players") and not workspace:CollisionGroupsAreCollidable("Heroes", "Doors"))
         physics:UnregisterCollisionGroup("Heroes")
@@ -20317,6 +20317,99 @@ fn gui_objects_tween_position_and_size() {
         frame.Parent = nil
         task.wait(0.4)
         assert(frame.Position == UDim2.fromOffset(90, 0) and #log == 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn older_collision_group_ids_match_studio() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local physics = game:GetService("PhysicsService")
+        local function fails(text, name, ...)
+            local ok, err = pcall(physics[name], physics, ...)
+            assert(not ok and err == text, err)
+        end
+        assert(physics:CreateCollisionGroup("Players") == 1 and physics:CreateCollisionGroup("Doors") == 2)
+        fails("Could not register collision group, the name already exists.", "CreateCollisionGroup", "Players")
+        fails("Can not use/change the Default collision group.", "CreateCollisionGroup", "Default")
+        fails("Collision group requires a valid name.", "CreateCollisionGroup", "")
+        assert(physics:GetCollisionGroupId("Default") == 0 and physics:GetCollisionGroupId("Doors") == 2)
+        fails("Collision group not found.", "GetCollisionGroupId", "Missing")
+        assert(physics:GetCollisionGroupName(1) == "Players" and physics:GetCollisionGroupName(9) == "")
+        fails("The Collision group Id must be between 0 and 32", "GetCollisionGroupName", 32)
+
+        physics:CollisionGroupSetCollidable("Players", "Doors", false)
+        local list = physics:GetCollisionGroups()
+        assert(#list == 3 and list[1].id == 0 and list[1].mask == -1)
+        assert(list[2].name == "Players" and list[2].id == 1 and list[2].mask == -5 and list[3].mask == -3)
+
+        local part = Instance.new("Part")
+        part.Anchored, part.Position, part.Parent = true, Vector3.new(0, 500, 0), workspace
+        physics:SetPartCollisionGroup(part, "Doors")
+        assert(part.CollisionGroup == "Doors" and part.CollisionGroupId == 2)
+        assert(physics:CollisionGroupContainsPart("Doors", part) and not physics:CollisionGroupContainsPart("Players", part))
+        fails("Parameter 1 must be BasePart in SetPartCollisionGroup.", "SetPartCollisionGroup", workspace, "Doors")
+        fails("Parameter 2 must be BasePart in CollisionGroupContainsPart.", "CollisionGroupContainsPart", "Doors", workspace)
+
+        -- The ID decides what the part collides with and leaves the name alone.
+        local params = RaycastParams.new()
+        params.CollisionGroup = "Players"
+        local function hit()
+            return workspace:Raycast(Vector3.new(0, 510, 0), Vector3.new(0, -20, 0), params) ~= nil
+        end
+        assert(not hit())
+        part.CollisionGroupId = 1
+        assert(hit() and part.CollisionGroup == "Doors" and part.CollisionGroupId == 1)
+        assert(physics:CollisionGroupContainsPart("Players", part))
+        assert(part:Clone().CollisionGroupId == 1)
+        part.CollisionGroupId = 0
+        assert(not hit() and part.CollisionGroupId == 2)
+        part.CollisionGroup = "Default"
+        assert(part.CollisionGroupId == 0)
+        part.CollisionGroupId = 2
+        assert(not hit() and part.CollisionGroup == "Default")
+        part.CollisionGroupId = 99
+        assert(part.CollisionGroupId == 31)
+        part.CollisionGroupId = -5
+        assert(part.CollisionGroupId == -1)
+
+        -- A part whose group was removed keeps the name, which has no ID.
+        physics:SetPartCollisionGroup(part, "Doors")
+        physics:RemoveCollisionGroup("Doors")
+        physics:RemoveCollisionGroup("Doors")
+        assert(part.CollisionGroup == "Doors" and part.CollisionGroupId == -1 and hit())
+        fails("Can not use/change the Default collision group.", "RemoveCollisionGroup", "Default")
+        assert(physics:CreateCollisionGroup("Next") == 2)
+
+        -- Loose bodies fall through a floor their group ID does not collide with.
+        physics:CollisionGroupSetCollidable("Players", "Next", false)
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.CollisionGroup = true, Vector3.new(40, 2, 40), Vector3.new(0, 300, 0), "Players"
+        floor.Parent = workspace
+        local function drop(x, id)
+            local p = Instance.new("Part")
+            p.Position, p.CollisionGroupId, p.Parent = Vector3.new(x, 303, 0), id, workspace
+            return p
+        end
+        local through, kept = drop(-10, 2), drop(10, 1)
+        task.wait(1)
+        assert(through.Position.Y < 295 and kept.Position.Y > 300, `{through.Position} {kept.Position}`)
+
+        headless.sync()
+        assert(headless.client(game.Players.Player1, [[
+            local physics = game:GetService("PhysicsService")
+            local ok, err = pcall(physics.CreateCollisionGroup, physics, "Mine")
+            assert(not ok and err == "This API can only be used on the server!", err)
+            return physics:GetCollisionGroupId("Next") == 2 and #physics:GetCollisionGroups() == 3
+        ]]))
     "#,
         ],
         0,

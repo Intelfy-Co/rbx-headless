@@ -204,11 +204,12 @@ return function(host, env, heartbeat, signal)
 		for key, index in groups do
 			local mask = 0
 			for other, bit in groups do
-				if not (blocked[key] and blocked[key][other]) then
+				if blocked[key] and blocked[key][other] then
 					mask += 2 ^ bit
 				end
 			end
-			table.insert(rows, { name = key, mask = mask, index = index })
+			-- All 32 bits but the blocked groups', as a signed integer.
+			table.insert(rows, { name = key, mask = bit32.bnot(mask) - 2 ^ 32 * bit32.extract(bit32.bnot(mask), 31), index = index })
 		end
 		table.sort(rows, function(a, b)
 			return a.index < b.index
@@ -264,6 +265,7 @@ return function(host, env, heartbeat, signal)
 	function host.collidable(a, b)
 		return not (blocked[a] and blocked[a][b])
 	end
+	host.collisionGroups = { ids = groups, list = list, register = register, unregister = unregister }
 	-- A group's bit and the bits of the groups it collides with, for the dynamics
 	-- world. An unregistered name counts as Default.
 	function host.groupBits(name)
@@ -280,7 +282,7 @@ return function(host, env, heartbeat, signal)
 		return 2 ^ index, mask
 	end
 	method("BasePart", "CanCollideWith", function(a, b)
-		return a.CanCollide and b.CanCollide and host.collidable(a.CollisionGroup, b.CollisionGroup)
+		return a.CanCollide and b.CanCollide and host.collidable(host.groupOf(a), host.groupOf(b))
 	end)
 	method("BasePart", "CanSetNetworkOwnership", function(p)
 		return not p.Anchored

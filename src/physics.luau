@@ -1362,7 +1362,7 @@ return function(host, env, world, heartbeat, signal)
 					and not terrainParts[id]
 					and other.CanTouch
 					and not (obj.Anchored and other.Anchored)
-					and host.collidable(obj.CollisionGroup, other.CollisionGroup)
+					and host.collidable(host.groupOf(obj), host.groupOf(other))
 				then
 					current[other] = true
 				end
@@ -1466,7 +1466,7 @@ return function(host, env, world, heartbeat, signal)
 			return false
 		end
 		local brute = params and params.BruteForceAllSlow
-		if not brute and params and not host.collidable(params.CollisionGroup or "Default", p.CollisionGroup) then
+		if not brute and params and not host.collidable(params.CollisionGroup or "Default", host.groupOf(p)) then
 			return false
 		elseif not brute and params and params.RespectCanCollide then
 			if not p.CanCollide then
@@ -4073,7 +4073,7 @@ return function(host, env, world, heartbeat, signal)
 			return {}
 		end
 		local params = params()
-		params.RespectCanCollide, params.CollisionGroup = true, p.CollisionGroup
+		params.RespectCanCollide, params.CollisionGroup = true, host.groupOf(p)
 		local _, own = assembly(p)
 		params.FilterDescendantsInstances = own
 		local size = p.Size - Vector3.one * 0.002
@@ -4136,7 +4136,7 @@ return function(host, env, world, heartbeat, signal)
 					and not mine[other]
 					and (terrain or other.CanCollide)
 					and not (p.Anchored and (terrain or other.Anchored))
-					and host.collidable(p.CollisionGroup, if terrain then "Default" else other.CollisionGroup)
+					and host.collidable(host.groupOf(p), if terrain then "Default" else host.groupOf(other))
 				then
 					local cf, size, kind = other.CFrame, other.Size, shape(other)
 					if terrain then
@@ -5474,7 +5474,7 @@ return function(host, env, world, heartbeat, signal)
 					for dz = -1, 1 do
 						for _, j in grid[(a.x + dx) .. ":" .. (a.z + dz)] or {} do
 							local b = active[j]
-							if j <= i or not host.collidable(a.root.CollisionGroup, b.root.CollisionGroup) then
+							if j <= i or not host.collidable(host.groupOf(a.root), host.groupOf(b.root)) then
 								continue
 							end
 							local pa, pb = a.root.Position, b.root.Position
@@ -5710,7 +5710,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local function collider(p, massless)
 			local props = p.CurrentPhysicalProperties
-			local bit, mask = host.groupBits(p.CollisionGroup)
+			local bit, mask = host.groupBits(host.groupOf(p))
 			return {
 				id = ids[p],
 				cf = p.CFrame,
@@ -6469,6 +6469,7 @@ return function(host, env, world, heartbeat, signal)
 			PhysicsData = true,
 			CanCollide = true,
 			CollisionGroup = true,
+			CollisionGroupId = true,
 			Material = true,
 			CustomPhysicalProperties = true,
 			Massless = true,
@@ -6528,7 +6529,7 @@ return function(host, env, world, heartbeat, signal)
 					host.setSpin(p, o.AssemblyAngularVelocity)
 				end
 				D.velocity(body.key, vel[o] or zero, o.AssemblyAngularVelocity)
-			elseif engaged and (key == "CollisionGroup" or key == "Material" or key == "CustomPhysicalProperties") then
+			elseif engaged and (key == "CollisionGroup" or key == "CollisionGroupId" or key == "Material" or key == "CustomPhysicalProperties") then
 				if ids[o] then
 					mark(o)
 				end
@@ -6619,7 +6620,7 @@ return function(host, env, world, heartbeat, signal)
 						capsules[h] = k
 						capsuleOf[k] = h
 						table.insert(capsules, h)
-						local bit, mask = host.groupBits(root.CollisionGroup)
+						local bit, mask = host.groupBits(host.groupOf(root))
 						local mass = 0
 						for _, part in h.Parent:GetDescendants() do
 							if isPart(part) and not part.Massless and not bodyOf[part] then
