@@ -285,7 +285,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 228. [x] **Real-world commerce.** (#52) CommerceService product info, eligibility and purchase prompts, with outcomes from a fixture.
 229. [x] **Generation services.** (#52) GenerationService mesh and model generation and TextGenerator `GenerateTextAsync`, with results from a fixture.
    The ephemeral methods, which Roblox documents as only for Roblox Assistant in Studio edit mode, and `SegmentMeshAsync`, which only Studio may call, leave the baseline.
-230. [x] **Avatar creation.** AvatarCreationService generation, previews, prompts and UGC validation, with outcomes from a fixture and the avatar rules.
+230. [x] **Avatar creation.** (#65) AvatarCreationService generation, previews, prompts and UGC validation, with outcomes from a fixture and the avatar rules.
    The `ValidateUGC` methods, which Roblox documents as Studio only, leave the baseline. `GetValidationRules` returns the rules Studio read on 2026-12-21, and the creation prompts, token details and moderation events answer from a fixture (#53). Sessions, selfies, 2D previews, generated avatars and their loading follow the same fixture (#53). `AutoSetupAvatarAsync` checks its models and takes its result from the same fixture, since Roblox's mesh processing runs in its cloud (#54). `PrepareAvatarForPreviewAsync` moves attachments with their parts' WrapDeformers.
 231. [x] **Text to speech and recording.** (#52) AudioTextToSpeech loading and playback and AudioRecorder recording on the virtual clock, from fixtures.
 232. [x] **VR navigation.** (#52) VRService touchpad modes, navigation requests, `VREnabled`, `GuiInputUserCFrame` and `ThirdPersonFollowCamEnabled`, from the VR fixture.
@@ -320,7 +320,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 249. [ ] **Splitting solids.** GeometryService `SplitApartAsync`. Studio raised "This API is not yet released!" on 2026-12-21, so it waits for Roblox to release it.
 250. [ ] **Older saved shapes.** Unions and MeshParts whose saved physics data is of a version before 8 collide as their shape. Places not saved lately hold them, and they are boxes today (found in item 245). Needs samples saved by older Studios, since a current one writes version 8.
    Unions now collide as the operations saved with them when their physics data cannot be read (item 251). Remaining: MeshParts, which save no operations.
-251. [x] **Saved unions as operands.** GeometryService and the older solid modeling methods work on a saved union's exact geometry, from the operations saved in its `ChildData2`, not its collision hulls (found in item 245).
+251. [x] **Saved unions as operands.** (#65) GeometryService and the older solid modeling methods work on a saved union's exact geometry, from the operations saved in its `ChildData2`, not its collision hulls (found in item 245).
    The data is a model of the operands in the union's own space, with a NegateOperation around each part cut out, nested for unions of unions. Every fixture union leaves its exact volume.
 252. [x] **Body movers.** (#62) BodyVelocity, BodyPosition, BodyGyro, BodyForce, BodyThrust and BodyAngularVelocity push the part holding them. They did nothing before, and many games still use them for knockback, flight and vehicles.
    Roblox documents what they do but not their forces, so gains, limits and `ReachedTarget` were fitted to Studio playtests on 2026-12-22.
@@ -344,7 +344,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 268. [x] **Audio channels.** (#63) AudioChannelMixer and AudioChannelSplitter wiring and mixing by Layout, and AudioStreamReader and AudioStreamWriter wiring.
 269. [x] **Animation node pins.** (#64) AnimationNodeDefinition input pins, in the form Studio saves (AnimationPlayer is item 281).
 270. [x] **Sensors in air and water.** (#64) AtmosphereSensor `AirDensity` and `RelativeWindVelocity`, and FluidForceSensor's forces, fitted to a Studio playtest.
-271. [x] **Rig, makeup and wrap helpers.** HumanoidRigDescription and DigitsRigDescription lookups, MakeupDescription `GetAppliedInstance`, WrapDeformer and WrapTextureTransfer, and the cage properties BaseWrap lists.
+271. [x] **Rig, makeup and wrap helpers.** (#65) HumanoidRigDescription and DigitsRigDescription lookups, MakeupDescription `GetAppliedInstance`, WrapDeformer and WrapTextureTransfer, and the cage properties BaseWrap lists.
    The rig lookups and finger controls landed (#64). Makeup, WrapDeformer, WrapTextureTransfer `PrepareProjectionMeshDataAsync` and the cage properties followed. Roblox does not document how a WrapDeformer spreads the gap between cage vertices, and it was not measured, since Studio only deforms meshes inside a place.
 272. [x] **Drawn adornments and ads.** (#64) WireframeHandleAdornment lines and text, ParticleEmitter2D `Emit` and `Clear`, and AdGui and AdPortal status (InputActionLabel is item 282).
 273. [x] **Rare services.** (#64) NetworkClient events and NetworkServer `EncryptStringForPlayerId`. RemoteCommandService, which Roblox documents as Studio only, leaves the baseline (MLService is item 283).
@@ -359,9 +359,9 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 281. [ ] **Animation players.** AnimationPlayer playback and parameters. Studio raised "AnimationPlayer:GetParameter is not available yet!" on 2026-12-22 and the AnimatedImage content they play is not enabled, so they wait for Roblox to turn them on (split from item 269).
 282. [ ] **Input action labels.** InputActionLabel's `ResolvedText` and `ResolvedImageContent`. In a Studio playtest on 2026-12-22 a label on screen resolved nothing for keys, modifiers, names or images, so they wait for Roblox to turn them on (split from item 272).
 283. [ ] **Machine learning sessions.** MLService `CreateSessionAsync` and MLSession. Studio raised "MLService is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (split from item 273).
-284. [x] **Fluid forces on bodies.** With `Workspace.FluidForces` Experimental, moving assemblies feel the drag FluidForceSensor measures, and the wind (found in item 270).
-285. [x] **Ad and mesh part settings.** AdGui `AdShape`, `EnableVideoAds`, `FallbackImage` and `FallbackImageContent`, and CollisionPrecision, which Studio reads as 0 whatever is written. Reading any of them raised an error.
-286. [x] **Projection settings checks.** EditableImage `DrawImageProjected` and `SampleImageProjected` refuse a brush without the settings Roblox requires. On 2026-12-22 Studio raised "Param BrushConfig, is missing FadeAngle" and the like, where the simulator used defaults.
+284. [x] **Fluid forces on bodies.** (#65) With `Workspace.FluidForces` Experimental, moving assemblies feel the drag FluidForceSensor measures, and the wind (found in item 270).
+285. [x] **Ad and mesh part settings.** (#65) AdGui `AdShape`, `EnableVideoAds`, `FallbackImage` and `FallbackImageContent`, and CollisionPrecision, which Studio reads as 0 whatever is written. Reading any of them raised an error.
+286. [x] **Projection settings checks.** (#65) EditableImage `DrawImageProjected` and `SampleImageProjected` refuse a brush without the settings Roblox requires. On 2026-12-22 Studio raised "Param BrushConfig, is missing FadeAngle" and the like, where the simulator used defaults.
 
 ## Keeping it current
 
