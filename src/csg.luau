@@ -278,7 +278,8 @@ return function(host, env)
 		end
 		local size = host.rawGet(source, "InitialSize")
 		host.rawSet(part, "InitialSize", size)
-		part.PhysicsData = host.rawGet(source, "PhysicsData")
+		local id = host.solidOf(source)
+		part.PhysicsData = if id then `solid:{id}` else host.rawGet(source, "PhysicsData")
 		part.Size = size
 	end)
 end

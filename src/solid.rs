@@ -7,6 +7,7 @@ use mlua::{Error, Lua, Result, Table, UserDataRef as Ref};
 use parry3d::{
     math::{Pose, Vector as V},
     shape::SharedShape,
+    transformation::try_convex_hull,
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -50,6 +51,14 @@ fn area_vector(points: &[DVec3]) -> DVec3 {
         .skip(1)
         .fold(DVec3::ZERO, |sum, w| sum + (w[0] - o).cross(w[1] - o))
         / 2.
+}
+// Orders a convex polygon's corners counterclockwise about its normal.
+fn around(rim: &mut [DVec3], n: DVec3) {
+    let center = rim.iter().sum::<DVec3>() / rim.len() as f64;
+    let u = n.any_orthonormal_vector();
+    let v = n.cross(u);
+    let angle = |p: &DVec3| (*p - center).dot(v).atan2((*p - center).dot(u));
+    rim.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
 }
 // The part of a polygon on the inner side of a plane.
 fn trim(points: &[DVec3], plane: &Plane) -> Vec<DVec3> {
@@ -240,6 +249,53 @@ impl Piece {
             ),
         }
     }
+    // The convex hull of a set of points, or None when they are flat.
+    fn hull(points: &[DVec3]) -> Option<Self> {
+        let origin = *points.first()?;
+        let near: Vec<V> = points
+            .iter()
+            .map(|p| V::from_array((*p - origin).as_vec3().to_array()))
+            .collect();
+        let (corners, triangles) = try_convex_hull(&near).ok()?;
+        let corners: Vec<DVec3> = corners
+            .iter()
+            .map(|p| DVec3::from_array(p.to_array().map(f64::from)) + origin)
+            .collect();
+        let mut triangles: Vec<[DVec3; 3]> = triangles
+            .iter()
+            .map(|t| t.map(|i| corners[i as usize]))
+            .collect();
+        // Triangles of one flat face become one face, on the plane of its largest.
+        let area = |t: &[DVec3; 3]| area_vector(t).length();
+        triangles.sort_by(|a, b| area(b).total_cmp(&area(a)));
+        let extent = near.iter().map(|p| p.length()).fold(0., f32::max);
+        let flat = EPS.max(f64::from(extent) * 1e-6) * 2.;
+        let mut faces: Vec<Face> = vec![];
+        for t in &triangles {
+            let n = area_vector(t).normalize_or_zero();
+            if n == DVec3::ZERO
+                || faces.iter().any(|f| {
+                    f.plane.n.dot(n) > 0. && t.iter().all(|p| f.plane.side(*p).abs() <= flat)
+                })
+            {
+                continue;
+            }
+            let plane = Plane { n, d: n.dot(t[0]) };
+            let mut rim: Vec<DVec3> = vec![];
+            for p in &corners {
+                if plane.side(*p).abs() <= flat && !rim.iter().any(|q| q.distance(*p) < EPS) {
+                    rim.push(*p);
+                }
+            }
+            if rim.len() < 3 {
+                continue;
+            }
+            around(&mut rim, n);
+            faces.push(Face { plane, points: rim });
+        }
+        let piece = Self::new(faces);
+        (piece.faces.len() >= 4 && piece.measure().0 > SLIVER).then_some(piece)
+    }
     fn points(&self) -> impl Iterator<Item = &DVec3> {
         self.faces.iter().flat_map(|f| &f.points)
     }
@@ -273,11 +329,7 @@ impl Piece {
             }
         }
         if rim.len() >= 3 {
-            let center = rim.iter().sum::<DVec3>() / rim.len() as f64;
-            let u = plane.n.any_orthonormal_vector();
-            let v = plane.n.cross(u);
-            let angle = |p: &DVec3| (*p - center).dot(v).atan2((*p - center).dot(u));
-            rim.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
+            around(&mut rim, plane.n);
             faces.push(Face {
                 plane: *plane,
                 points: rim,
@@ -285,6 +337,22 @@ impl Piece {
         }
         let piece = Self::new(faces);
         (piece.faces.len() >= 4 && piece.measure().0 > SLIVER).then_some(piece)
+    }
+    // Where a line along X at y and z enters and leaves the piece.
+    fn span(&self, y: f64, z: f64) -> Option<(f64, f64)> {
+        let (mut from, mut to) = (f64::NEG_INFINITY, f64::INFINITY);
+        for f in &self.faces {
+            let left = f.plane.d - f.plane.n.y * y - f.plane.n.z * z;
+            let x = f.plane.n.x;
+            if x > 1e-12 {
+                to = to.min(left / x);
+            } else if x < -1e-12 {
+                from = from.max(left / x);
+            } else if left < 0. {
+                return None;
+            }
+        }
+        (from < to).then_some((from, to))
     }
     // Volume, and the center of mass times it.
     fn measure(&self) -> (f64, DVec3) {
@@ -471,6 +539,8 @@ struct Solid {
     hi: DVec3,
     volume: f64,
     center: DVec3,
+    // Whether the pieces overlap, as saved hulls and long sweeps do.
+    overlap: bool,
     shapes: RefCell<HashMap<ShapeKey, SharedShape>>,
 }
 impl Solid {
@@ -491,8 +561,43 @@ impl Solid {
             hi,
             volume,
             center: moment / volume,
+            overlap: false,
             shapes: RefCell::default(),
         }
+    }
+    // Pieces that may overlap. The volume and center come from lines through the
+    // solid on a grid, each counting what any piece covers once.
+    fn overlapping(pieces: Vec<Piece>) -> Self {
+        const LINES: usize = 96;
+        let mut solid = Self::new(pieces);
+        let step = (solid.hi - solid.lo) / LINES as f64;
+        let (mut length, mut moment) = (0., DVec3::ZERO);
+        for i in 0..LINES * LINES {
+            let (row, column) = ((i / LINES) as f64 + 0.5, (i % LINES) as f64 + 0.5);
+            let (y, z) = (solid.lo.y + step.y * row, solid.lo.z + step.z * column);
+            let mut spans: Vec<(f64, f64)> = solid
+                .pieces
+                .iter()
+                .filter(|p| p.lo.y <= y && y <= p.hi.y && p.lo.z <= z && z <= p.hi.z)
+                .filter_map(|p| p.span(y, z))
+                .collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut end = f64::NEG_INFINITY;
+            for (from, to) in spans {
+                let from = from.max(end);
+                if to > from {
+                    length += to - from;
+                    moment += DVec3::new((from + to) / 2., y, z) * (to - from);
+                    end = to;
+                }
+            }
+        }
+        if length > 0. {
+            solid.volume = length * step.y * step.z;
+            solid.center = moment / length;
+        }
+        solid.overlap = true;
+        solid
     }
     // The collision shape at a size: P for the exact pieces, H for their hull and B
     // for their box, grown by `border`.
@@ -592,22 +697,25 @@ fn ordered(solids: Vec<Vec<Piece>>) -> Vec<Solid> {
     });
     list
 }
+fn keep(solid: Solid) -> usize {
+    SOLIDS.with_borrow_mut(|list| {
+        list.push(Rc::new(solid));
+        list.len()
+    })
+}
 // Keeps a solid and describes it to Luau, by its number and size.
 fn store(lua: &Lua, solid: Solid) -> Result<Table> {
     let row = lua.create_table()?;
     row.set("size", Vector3((solid.hi - solid.lo).as_vec3()))?;
-    let id = SOLIDS.with_borrow_mut(|list| {
-        list.push(Rc::new(solid));
-        list.len()
-    });
-    row.set("solid", id)?;
+    row.set("solid", keep(solid))?;
     Ok(row)
 }
 
 pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
     // A list of operands, each { cf, size, kind, solid }, read into pieces in the first
     // one's frame.
-    fn read(part: &Table) -> Result<Vec<Piece>> {
+    // Pieces that overlap are merged, unless they only cut another solid.
+    fn read(part: &Table, cuts: bool) -> Result<Vec<Piece>> {
         let cf: Ref<CFrame> = part.get("cf")?;
         let size: Ref<Vector3> = part.get("size")?;
         let at = DAffine3::from_mat4(cf.0.as_dmat4());
@@ -617,7 +725,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         }
         if let Some(solid) = part.get::<Option<usize>>("solid")?.and_then(find) {
             let at = at * DAffine3::from_scale(size / (solid.hi - solid.lo));
-            return Ok(solid
+            let pieces: Vec<Piece> = solid
                 .pieces
                 .iter()
                 .map(|p| {
@@ -639,7 +747,13 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                         .collect();
                     Piece::new(faces)
                 })
-                .collect());
+                .collect();
+            if !solid.overlap || cuts {
+                return Ok(pieces);
+            }
+            return pieces
+                .into_iter()
+                .try_fold(vec![], |all, piece| union(all, vec![piece]));
         }
         let kind: String = part.get("kind")?;
         Ok(vec![Piece::primitive(&kind, size, &at)])
@@ -650,7 +764,11 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         "solidModel",
         lua.create_function(
             |lua, (op, parts, apart, center): (String, Vec<Table>, bool, bool)| {
-                let mut list = parts.iter().map(read);
+                let cuts = op == "Subtract";
+                let mut list = parts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, part)| read(part, cuts && i > 0));
                 let mut left = list.next().ok_or_else(|| Error::runtime("no geometry"))??;
                 for other in list {
                     let other = other?;
@@ -698,7 +816,10 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     .map(|list| list.iter().map(|v| v.0.as_dvec3()).collect())
                     .collect();
                 let out = lua.create_table()?;
-                for (i, pieces) in fragment(&read(&part)?, &groups).into_iter().enumerate() {
+                for (i, pieces) in fragment(&read(&part, false)?, &groups)
+                    .into_iter()
+                    .enumerate()
+                {
                     if pieces.is_empty() {
                         continue;
                     }
@@ -712,6 +833,111 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 Ok(out)
             },
         )?,
+    )?;
+    // The shape a part keeps in its saved physics data, by its solid number, or nil
+    // when the data is of a kind not known. Its box is `size` around the hulls' middle,
+    // and `volume` and `center` are the ones saved beside it, if any.
+    host.set(
+        "solidSaved",
+        lua.create_function(
+            |_, (data, size, volume, center): (mlua::LuaString, Ref<Vector3>, f64, Ref<Vector3>)| {
+                let data = data.as_bytes();
+                let half = size.0.as_dvec3() / 2.;
+                if !half.is_finite() || half.min_element() <= 0. {
+                    return Ok(None);
+                }
+                let pieces: Vec<Piece> = match crate::hulls::fidelity(&data) {
+                    None => return Ok(None),
+                    Some("Box") => {
+                        vec![Piece::primitive("Block", half * 2., &DAffine3::IDENTITY)]
+                    }
+                    Some(_) => match crate::hulls::decode(&data) {
+                        Some(hulls) => hulls.iter().filter_map(|h| Piece::hull(h)).collect(),
+                        None => return Ok(None),
+                    },
+                };
+                if pieces.is_empty() {
+                    return Ok(None);
+                }
+                let mut solid = match pieces.len() {
+                    1 => Solid::new(pieces),
+                    _ => Solid::overlapping(pieces),
+                };
+                let middle = (solid.lo + solid.hi) / 2.;
+                (solid.lo, solid.hi) = (middle - half, middle + half);
+                if volume > 0. {
+                    (solid.volume, solid.center) = (volume, center.0.as_dvec3());
+                }
+                Ok(Some(keep(solid)))
+            },
+        )?,
+    )?;
+    host.set(
+        "savedFidelity",
+        lua.create_function(|_, data: mlua::LuaString| {
+            Ok(crate::hulls::fidelity(&data.as_bytes()))
+        })?,
+    )?;
+    // Sweeps one operand through CFrames: the convex hull of the operand at each two
+    // neighbors, together. The result is centered, with `offset` its place in the world.
+    host.set(
+        "solidSweep",
+        lua.create_function(|lua, (part, path): (Table, Vec<Ref<CFrame>>)| {
+            let pieces = read(&part, true)?;
+            let corners: Vec<DVec3> = pieces.iter().flat_map(|p| p.points().copied()).collect();
+            let places: Vec<Vec<DVec3>> = path
+                .iter()
+                .map(|cf| {
+                    let at = DAffine3::from_mat4(cf.0.as_dmat4());
+                    corners.iter().map(|p| at.transform_point3(*p)).collect()
+                })
+                .collect();
+            if !places.iter().flatten().all(|p| p.is_finite()) {
+                return Err(Error::runtime("nonfinite geometry"));
+            }
+            let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+            for p in places.iter().flatten() {
+                (lo, hi) = (lo.min(*p), hi.max(*p));
+            }
+            let middle = (lo + hi) / 2.;
+            let hull = |list: &[&Vec<DVec3>]| {
+                let points: Vec<DVec3> = list
+                    .iter()
+                    .copied()
+                    .flatten()
+                    .map(|p| *p - middle)
+                    .collect();
+                Piece::hull(&points)
+            };
+            let hulls: Vec<Piece> = match places.as_slice() {
+                [one] => hull(&[one]).into_iter().collect(),
+                _ => places
+                    .windows(2)
+                    .filter_map(|w| hull(&[&w[0], &w[1]]))
+                    .collect(),
+            };
+            if hulls.is_empty() {
+                return Ok(None);
+            }
+            // Simple sweeps merge exactly; round or long ones keep their hulls.
+            let simple = hulls.iter().map(|p| p.faces.len()).sum::<usize>() <= 240;
+            let merged = simple
+                .then(|| {
+                    hulls
+                        .iter()
+                        .try_fold(vec![], |all, p| union(all, vec![p.clone()]))
+                        .ok()
+                })
+                .flatten()
+                .filter(|list| list.len() <= 400);
+            let solid = match merged {
+                Some(list) => Solid::new(list),
+                None => Solid::overlapping(hulls),
+            };
+            let row = store(lua, solid)?;
+            row.set("offset", Vector3(middle.as_vec3()))?;
+            Ok(Some(row))
+        })?,
     )?;
     // A solid's size, volume, box center and center of mass as it was made.
     host.set(

@@ -1,0 +1,11 @@
+{
+	"name": "unions",
+	"tree": {
+		"$className": "DataModel",
+		"Workspace": {
+			"$className": "Workspace",
+			"Unions": { "$path": "unions.rbxm" },
+			"Fragment": { "$path": "mesh.rbxm" }
+		}
+	}
+}

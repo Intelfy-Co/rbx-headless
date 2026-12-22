@@ -4032,6 +4032,81 @@ fn geometry_service_leaves_exact_solids() {
     )
 }
 
+// Unions and MeshParts Studio saved collide as the hulls in their physics data. The
+// shapes are described in tests/fixtures/unions/README.md.
+#[test]
+fn saved_unions_collide_as_their_shape() {
+    let place = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/unions/unions.project.json");
+    run(
+        &["-p", place.to_str().unwrap(), "--clients", "1"],
+        r#"
+ local V=Vector3.new
+ local folder=workspace:FindFirstChild("ell_Default",true).Parent
+ local fragment=workspace.Fragment
+ local list={} for _,u in folder:GetChildren() do list[u.Name]=u end
+ for _,u in list do u.Parent=nil end fragment.Parent=nil
+ -- The top of a shape under a point, from its center, or nil.
+ local function top(u,x,z)
+  local at=u.Position local hit=workspace:Raycast(at+V(x,20,z),V(0,-40,0)) return hit and hit.Position.Y-at.Y
+ end
+ local function near(a,b,what,slack) assert(a==b or (a and b and math.abs(a-b)<(slack or 1e-3)),`{what}: {a}, not {b}`) end
+ local function mass(u) return u.Mass/u.CurrentPhysicalProperties.Density end
+ local FIDELITY={ell_Default="Default",ell_Hull="Hull",ell_Box="Box",ell_Precise="PreciseConvexDecomposition"}
+ for name,fidelity in FIDELITY do
+  local u=list[name] u.Parent=workspace
+  assert(u.CollisionFidelity.Name==fidelity,name) near(mass(u),96,name)
+  -- The cube spans x -3 to 1 and the bar x 1 to 3, half as tall and twice as long.
+  -- Roblox's Default hulls slope from one to the other.
+  for x=-2.75,2.75,0.5 do for z=-3.75,3.75,0.5 do
+   local y=top(u,x,z)
+   if fidelity=="PreciseConvexDecomposition" then near(y,if x<1 then (if math.abs(z)<2 then 2 else nil) else 1,`{name} {x} {z}`)
+   elseif fidelity=="Default" and (x<0 or math.abs(z)<2) then near(y,if math.abs(z)>2 then nil elseif x<1 then 2 else 2-(x-1)/2,`{name} {x} {z}`)
+   elseif fidelity=="Box" then near(y,2,name) end
+  end end
+  if fidelity=="Hull" then near(top(u,-2.9,3.9),nil,"hull corner") near(top(u,2,0),1.5,"hull slope") end
+  u.Parent=nil
+ end
+ for _,name in {"hole_Default","hole_Precise","resized"} do
+  local u=list[name] u.Parent=workspace near(mass(u),48,name)
+  local k=u.Size/4
+  for x=-1.75,1.75,0.5 do for z=-1.75,1.75,0.5 do
+   near(top(u,x*k.X,z*k.Z),if (if name=="hole_Precise" then math.max(math.abs(x),math.abs(z)) else math.abs(x)+math.abs(z))<1 then nil else 2,`{name} {x} {z}`)
+  end end
+  u.Parent=nil
+ end
+ -- The ball's curve is exact to its facets.
+ local b=list.ball_Default b.Parent=workspace
+ near(mass(b),88.3497,"ball mass") near(b.CenterOfMass.X,-0.3805,"ball center")
+ for _,p in {{1,0},{2,0.5},{0.5,-1},{2.2,1}} do near(top(b,p[1],p[2]),1+math.sqrt(4-(p[1]-1)^2-p[2]^2),"ball",0.06) end
+ near(top(b,-2.99,1.5),1,"cube beside the ball",0.02) near(top(b,2.5,1.8),nil,"past the ball") b.Parent=nil
+ -- Geometry off the part's center, as GeometryService leaves it.
+ local g=list.gs_off g.Parent=workspace
+ near(g.ExtentsCFrame.Position.X-g.Position.X,1,"offset") near(g.CenterOfMass.X,1,"offset center")
+ near(top(g,0,0),2,"offset cube") near(top(g,3,3.5),1,"offset bar") near(top(g,0,3.5),nil,"offset gap") g.Parent=nil
+ -- A MeshPart, cut by the plane between its sites.
+ fragment.Parent=workspace
+ near(mass(fragment),31.64,"fragment mass") near(top(fragment,1.9,0),2,"fragment") near(top(fragment,-1,0),nil,"cut away")
+ local z=1.5 local edge=(0.3*0.3/2-0.3*z)/2 near(top(fragment,edge+0.02,z),2,"inside the cut") near(top(fragment,edge-0.02,z),nil,"outside the cut") fragment.Parent=nil
+ -- Saved shapes are operands with their own geometry, and clients and clones share them.
+ local G=game:GetService("GeometryService") local hole=list.hole_Precise
+ local plug=Instance.new("Part") plug.Size=V(2,4,2) plug.Position=hole.Position
+ near(mass(G:UnionAsync(hole,{plug})[1]),64,"plugged") near(mass(G:SubtractAsync(plug,{hole})[1]),16,"kept plug")
+ local copy=hole:Clone() copy.Name="Copy" copy.Parent=workspace near(top(copy,0,0),nil,"clone") near(top(copy,1.5,0),2,"clone rim")
+ task.wait(0.2)
+ assert(headless.client(game.Players:GetPlayers()[1],[[
+  local at=workspace:WaitForChild("Copy").Position local d=Vector3.new(0,-20,0)
+  return workspace:Raycast(at+Vector3.new(0,9,0),d)==nil and workspace:Raycast(at+Vector3.new(1.5,9,0),d).Instance.Name=="Copy"
+ ]]))
+ local other=Instance.new("UnionOperation") assert(other.CollisionFidelity==Enum.CollisionFidelity.Default)
+ other:SubstituteGeometry(hole) near(mass(other),48,"substituted")
+ -- Data of another kind leaves the box.
+ assert(Instance.new("MeshPart").CollisionFidelity==Enum.CollisionFidelity.Default)
+ "#,
+        true,
+    );
+}
+
 #[test]
 fn geometry_service_breaks_parts_into_fragments() {
     test(
