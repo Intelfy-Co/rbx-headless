@@ -1254,5 +1254,204 @@ return function(host, env, heartbeat)
 				frozen[o] = if o.SpectrumEnabled then nil else spectrum(o)
 			end
 		end)
+
+		-- Speech to text, on clients, from what test fixtures say each source says:
+		-- headless.transcripts[asset] for an AudioPlayer, in the asset's time, and
+		-- headless.transcripts[userId] for that player's AudioDeviceInput, in time(),
+		-- each a list of { start, stop, text }; AudioTextToSpeech says its Text for its
+		-- whole length. Speech reaches the Input pin along the wires the analyzer
+		-- follows, from sources that sound with a Volume above 0, through listeners
+		-- that hear their emitters and faders above 0; filters and effects pass it.
+		-- VoiceDetected is true while an utterance sounds. A recording starts with
+		-- the voice and ends when it ceases or after 10 seconds, and then Text becomes
+		-- the words heard during it, each word taking an even share of its utterance
+		-- and heard when its middle passes. Conversions past 1 + 5 a minute for each
+		-- player in the experience are dropped. Roblox does not document the delay of
+		-- its cloud conversion; here Text is set on the frame the recording ends.
+		local MAX_RECORDING = 10
+		local states, recent, ticking = {}, {}, nil
+		-- On a client's DataModel, as RunService:IsClient decides; host code reads no
+		-- LocalPlayer there.
+		local function clientSide(o)
+			local dm = o:FindFirstAncestorOfClass("DataModel")
+			return dm ~= nil and dm ~= env.game
+		end
+		local function wordsOf(u)
+			local from, to, words = u[1], u[2], {}
+			for w in string.gmatch(tostring(u[3] or ""), "%S+") do
+				table.insert(words, w)
+			end
+			local share = (to - from) / math.max(#words, 1)
+			local out = {}
+			for i, w in words do
+				out[i] = { w, from + (i - 0.5) * share }
+			end
+			return out
+		end
+		local spoken
+		local function heard(node, pin, out)
+			for w in wires do
+				local link = links[w]
+				if link and link.connected and link.target == node and link.targetPin == pin then
+					spoken(link.source, out)
+				end
+			end
+			return out
+		end
+		-- out[key] = { at, rate, utterances } for each source sounding speech.
+		function spoken(o, out)
+			local class = o.ClassName
+			local fixture = headless.transcripts or {}
+			if class == "AudioPlayer" then
+				local src = source(o)
+				local list = fixture[assetOf(o)]
+				if stateOf(src).playing and ready(o) and src.Volume > 0 and type(list) == "table" then
+					out[src] = { src.TimePosition, src.PlaybackSpeed, list }
+				end
+			elseif class == "AudioTextToSpeech" then
+				local s = host.speechState(o)
+				if s.playing and s.loaded and o.Volume > 0 then
+					out[o] = { o.TimePosition, o.PlaybackSpeed, { { 0, s.length, o.Text } } }
+				end
+			elseif class == "AudioDeviceInput" then
+				local list = o.Player and fixture[o.Player.UserId]
+				if not o.Muted and o.Volume > 0 and type(list) == "table" then
+					out[o] = { env.time(), 1, list }
+				end
+			elseif class == "AudioListener" then
+				for _, e in sharing(o, "AudioEmitter") do
+					if audibility(e, o) > 0 then
+						heard(e, "Input", out)
+					end
+				end
+			elseif class == "AudioFader" then
+				if o.Bypass or o.Volume > 0 then
+					heard(o, "Input", out)
+				end
+			elseif class == "AudioFilter" or PASS[class] then
+				heard(o, "Input", out)
+			end
+		end
+		local function throttled()
+			local now = host.clock()
+			while recent[1] and recent[1] <= now - 60 do
+				table.remove(recent, 1)
+			end
+			if #recent >= 1 + 5 * #env.game:GetService("Players"):GetPlayers() then
+				return true
+			end
+			table.insert(recent, now)
+			return false
+		end
+		local function finish(o, st)
+			local text = table.concat(st.rec.words, " ")
+			st.rec = nil
+			if text ~= "" and not throttled() then
+				o.Text = text
+			end
+		end
+		local function listen(o, st, dt, now)
+			local sources = if o.Enabled and clientSide(o) then heard(o, "Input", {}) else {}
+			local voice = false
+			for _, entry in sources do
+				for _, u in entry[3] do
+					if type(u) == "table" and entry[1] >= u[1] and entry[1] < u[2] then
+						voice = true
+					end
+				end
+			end
+			if not o.Enabled then
+				st.rec = nil
+			elseif voice and not st.rec then
+				st.rec = { started = now, words = {} }
+			end
+			if st.rec then
+				for key, entry in sources do
+					local at, prev = entry[1], st.last[key]
+					if prev == nil or prev > at then
+						prev = at - dt * entry[2]
+					end
+					for _, u in entry[3] do
+						if type(u) == "table" then
+							for _, word in wordsOf(u) do
+								if word[2] > prev and word[2] <= at then
+									table.insert(st.rec.words, word[1])
+								end
+							end
+						end
+					end
+				end
+				if not voice then
+					finish(o, st)
+				elseif now - st.rec.started >= MAX_RECORDING - 1e-9 then
+					finish(o, st)
+					st.rec = { started = now, words = {} }
+				end
+			end
+			st.last = {}
+			for key, entry in sources do
+				st.last[key] = entry[1]
+			end
+			if st.voice ~= voice then
+				st.voice = voice
+				o.VoiceDetected = voice
+			end
+		end
+		local function frame(dt)
+			local now, targets = env.time(), {}
+			for w in wires do
+				local link = links[w]
+				if link and link.connected and link.target.ClassName == "AudioSpeechToText" then
+					targets[link.target] = true
+				end
+			end
+			for o, st in states do
+				if host.isDestroyed(o) then
+					states[o] = nil
+				elseif st.rec or st.voice then
+					targets[o] = true
+				end
+			end
+			local live = false
+			for o in targets do
+				states[o] = states[o] or { voice = false, last = {} }
+				listen(o, states[o], dt, now)
+				live = live or clientSide(o) or states[o].voice
+			end
+			if not live and ticking then
+				ticking:Disconnect()
+				ticking = nil
+			end
+		end
+		-- The clock ticks only while a wire leads to an AudioSpeechToText on a client.
+		local targeted = {}
+		local function arm()
+			for t in targeted do
+				if host.isDestroyed(t) then
+					targeted[t] = nil
+				elseif not ticking and clientSide(t) then
+					ticking = heartbeat:Connect(frame)
+				end
+			end
+		end
+		host.watchChanges(function(o, key)
+			if WIRE_KEYS[key] and o:IsA("Wire") then
+				local target = o.TargetInstance
+				if target and target.ClassName == "AudioSpeechToText" then
+					targeted[target] = true
+				end
+				arm()
+			elseif key == "Parent" and not ticking and next(targeted) then
+				arm()
+			end
+		end)
+		host.derive("AudioSpeechToText", {
+			VoiceDetected = {
+				host.derivedProps.stored("VoiceDetected", false),
+				function(_, v)
+					host.derivedProps.expect("VoiceDetected", "boolean", v)
+				end,
+			},
+		})
 	end)()
 end

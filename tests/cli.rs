@@ -15591,6 +15591,122 @@ fn audio_analyzers_measure_the_mix_on_clients() {
     );
 }
 #[test]
+fn audio_speech_to_text_hears_transcripts_on_clients() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local function at(t) task.wait(math.max(0, t - time())) end
+        local function wire(from, to)
+            local w = Instance.new("Wire")
+            w.SourceInstance, w.TargetInstance, w.Parent = from, to, to
+            return w
+        end
+        local function client(code)
+            return headless.client(p, "local s = workspace.AudioSpeechToText\n" .. code)
+        end
+        local words = {}
+        for i = 1, 24 do words[i] = "w" .. i end
+        local t0 = time()
+        headless.transcripts = {
+            [p.UserId] = { { t0 + 1, t0 + 2, "open the door" }, { t0 + 3, t0 + 15, table.concat(words, " ") } },
+        }
+        local mic = Instance.new("AudioDeviceInput")
+        mic.Player, mic.Parent = p, workspace
+        local stt = Instance.new("AudioSpeechToText")
+        stt.Enabled, stt.Parent = true, workspace
+        local direct = wire(mic, stt)
+        task.wait()
+        headless.sync()
+        assert(client([[
+            _G.log = {}
+            s:GetPropertyChangedSignal("Text"):Connect(function() table.insert(_G.log, s.Text) end)
+            s:GetPropertyChangedSignal("VoiceDetected"):Connect(function() table.insert(_G.log, tostring(s.VoiceDetected)) end)
+            return true
+        ]]))
+        -- The voice is detected while an utterance sounds, on clients only, and the
+        -- words heard become Text when it ceases.
+        at(t0 + 1.5)
+        assert(client("return s.VoiceDetected and s.Text == ''") and not stt.VoiceDetected)
+        at(t0 + 2.2)
+        assert(client("return table.concat(_G.log, '|')") == "true|open the door|false")
+        assert(stt.Text == "" and not stt.VoiceDetected)
+        -- A recording stops at 10 seconds; the next one takes the rest of the words.
+        at(t0 + 13.1)
+        assert(client("return s.VoiceDetected and s.Text") == table.concat(words, " ", 1, 20))
+        at(t0 + 15.1)
+        assert(client("return not s.VoiceDetected and s.Text") == table.concat(words, " ", 21, 24))
+        -- An AudioPlayer says headless.transcripts[asset] in the asset's time, heard
+        -- only through a fader above 0: "hello" passes while the fader is at 0.
+        headless.soundLengths = { ["rbxassetid://1"] = 5 }
+        headless.transcripts["rbxassetid://1"] = { { 0.5, 1.5, "hello there" } }
+        local player = Instance.new("AudioPlayer")
+        player.Asset, player.Parent = "rbxassetid://1", workspace
+        local fader = Instance.new("AudioFader")
+        fader.Volume, fader.Parent = 0, workspace
+        wire(player, fader)
+        direct.SourceInstance = fader
+        task.wait()
+        player:Play()
+        task.wait(1)
+        assert(client("return not s.VoiceDetected"))
+        fader.Volume = 1
+        task.wait(1)
+        assert(client("return s.Text") == "there")
+        -- AudioTextToSpeech says its Text for its whole length.
+        player:Stop()
+        headless.startClient(p, [[
+            local s = workspace.AudioSpeechToText
+            local tts = Instance.new("AudioTextToSpeech")
+            tts.Text, tts.Parent = "good morning", workspace
+            local w = Instance.new("Wire")
+            w.SourceInstance, w.TargetInstance, w.Parent = tts, s, s
+            tts:Play()
+        ]])
+        task.wait(1.5)
+        assert(client("return s.Text") == "good morning")
+        headless.startClient(p, "workspace.AudioTextToSpeech:Destroy()")
+        -- A muted device input and a disabled AudioSpeechToText hear nothing.
+        direct.SourceInstance = mic
+        local t1 = time()
+        headless.transcripts[p.UserId] = {
+            { t1 + 1, t1 + 1.5, "muted" },
+            { t1 + 2, t1 + 2.5, "disabled" },
+            { t1 + 3, t1 + 3.5, "six" },
+            { t1 + 4, t1 + 4.5, "seven" },
+            { t1 + 60, t1 + 60.5, "later" },
+        }
+        mic.Muted = true
+        at(t1 + 1.2)
+        assert(client("return not s.VoiceDetected"))
+        mic.Muted, stt.Enabled = false, false
+        at(t1 + 2.2)
+        assert(client("return not s.VoiceDetected"))
+        at(t1 + 2.6)
+        stt.Enabled = true
+        -- One player allows 1 + 5 conversions a minute: the sixth is heard and the
+        -- seventh dropped, until the first leaves the minute.
+        at(t1 + 3.7)
+        assert(client("return s.Text") == "six")
+        at(t1 + 4.7)
+        assert(client("return s.Text") == "six")
+        at(t1 + 60.7)
+        assert(client("return s.Text") == "later")
+        -- Text is a script's to clear, and VoiceDetected only takes a bool.
+        assert(client([[
+            s.Text = ""
+            return s.Text == "" and not pcall(function() s.VoiceDetected = 1 end)
+        ]]))
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn audio_players_load_and_play_on_the_mixer_clock() {
     run(
         &[
