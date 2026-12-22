@@ -358,6 +358,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 282. [ ] **Input action labels.** InputActionLabel's `ResolvedText` and `ResolvedImageContent`. In a Studio playtest on 2026-12-22 a label on screen resolved nothing for keys, modifiers, names or images, so they wait for Roblox to turn them on (split from item 272).
 283. [ ] **Machine learning sessions.** MLService `CreateSessionAsync` and MLSession. Studio raised "MLService is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (split from item 273).
 284. [x] **Fluid forces on bodies.** With `Workspace.FluidForces` Experimental, moving assemblies feel the drag FluidForceSensor measures, and the wind (found in item 270).
+285. [x] **Ad and mesh part settings.** AdGui `AdShape`, `EnableVideoAds`, `FallbackImage` and `FallbackImageContent`, and CollisionPrecision, which Studio reads as 0 whatever is written. Reading any of them raised an error.
 
 ## Keeping it current
 

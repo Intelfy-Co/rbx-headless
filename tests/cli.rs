@@ -3180,6 +3180,36 @@ fn makeup_descriptions_give_the_head_one_decal() {
     );
 }
 #[test]
+fn ad_and_mesh_part_settings_read_as_in_studio() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local ad = Instance.new("AdGui")
+        assert(ad.AdShape == Enum.AdShape.HorizontalRectangle and ad.EnableVideoAds == true)
+        assert(ad.FallbackImage == "" and ad.FallbackImageContent == Content.none)
+        local changes = 0
+        ad:GetPropertyChangedSignal("FallbackImageContent"):Connect(function() changes += 1 end)
+        ad.FallbackImage = "rbxassetid://5"
+        assert(ad.FallbackImageContent.Uri == "rbxassetid://5")
+        ad.FallbackImageContent = Content.fromUri("rbxassetid://6")
+        assert(ad.FallbackImage == "rbxassetid://6")
+        task.wait()
+        assert(changes == 2, changes)
+        ad.EnableVideoAds = false
+        assert(ad:Clone().EnableVideoAds == false and ad:Clone().FallbackImage == "rbxassetid://6")
+        assert(not pcall(function() ad.AdShape = 3 end))
+        -- CollisionPrecision reads 0 whatever is written.
+        local part = Instance.new("MeshPart")
+        part.CollisionPrecision = 0.5
+        assert(part.CollisionPrecision == 0)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn projected_images_paint_and_sample_the_visible_surface() {
     run(
         &[
