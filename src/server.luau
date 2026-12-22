@@ -698,6 +698,7 @@ host.gamepadCursorSetup(host, shared)
 host.serialization(host, shared)
 host.recommendations(host, shared, signal)
 host.reflection(host, shared)
+host.rigs(host, shared)
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")
