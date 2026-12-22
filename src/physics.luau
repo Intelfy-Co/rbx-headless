@@ -1878,6 +1878,7 @@ return function(host, env, world, heartbeat, signal)
 				"clients",
 				"collections",
 				"configs",
+				"constrained",
 				"content",
 				"csg",
 				"curves",
