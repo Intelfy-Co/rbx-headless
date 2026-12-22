@@ -1913,6 +1913,7 @@ return function(host, env, world, heartbeat, signal)
 				"virtualinput",
 				"voxels",
 				"webstreams",
+				"wraps",
 			}
 		do
 			INTERNAL[name] = true

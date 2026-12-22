@@ -2948,6 +2948,95 @@ fn wrap_texture_transfers_prepare_projected_images() {
     );
 }
 #[test]
+fn wrap_deformers_move_their_mesh_by_the_gap_between_cages() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local AssetService, V = game:GetService("AssetService"), Vector3.new
+        local function near(a, b)
+            assert((a - b).Magnitude < 1e-3, `{a} is not {b}`)
+        end
+        local function refuses(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and string.find(err, want, 1, true), err)
+        end
+        local function box(scale, offset, u)
+            local points, uvs = {}, {}
+            for i, p in { V(-1, -1, -1), V(1, -1, -1), V(1, -1, 1), V(-1, -1, 1), V(-1, 1, -1), V(1, 1, -1), V(1, 1, 1), V(-1, 1, 1) } do
+                points[i] = p * scale + offset
+                uvs[i] = Vector2.new((i - 1) % 4 / 4 + (u or 0), if i > 4 then 0.8 else 0.2)
+            end
+            return {
+                MeshSize = V(2, 2, 2) * scale,
+                Vertices = points,
+                UVs = uvs,
+                Faces = { { 1, 2, 3, 4 }, { 5, 8, 7, 6 }, { 1, 5, 6, 2 }, { 2, 6, 7, 3 }, { 3, 7, 8, 4 }, { 4, 8, 5, 1 } },
+            }
+        end
+        headless.meshes = { [1] = box(1, V()), [2] = box(1.2, V()), [3] = box(1.2, V(0, 3, 0)), [4] = box(1.2, V(), 0.1) }
+
+        local part = AssetService:CreateMeshPartAsync(Content.fromUri("rbxassetid://1"))
+        local target, d = Instance.new("WrapTarget"), Instance.new("WrapDeformer")
+        -- Cage frames in world space, read-only.
+        target.CageOrigin, target.ImportOrigin = CFrame.new(0, 1, 0), CFrame.new(0, 0, 5)
+        near(target.CageOriginWorld.Position, V(0, 1, 0))
+        part.CFrame, target.Parent = CFrame.new(1, 2, 3), part
+        near(target.CageOriginWorld.Position, V(1, 3, 3))
+        near(target.ImportOriginWorld.Position, V(1, 2, 8))
+        refuses("read only", function() target.CageOriginWorld = CFrame.identity end)
+        target.CageOrigin = CFrame.identity
+        target.CageMeshContent = Content.fromUri("rbxassetid://2")
+        -- Studio's errors, in its order.
+        refuses("WrapDeformer has no WrapTarget", d.GetDeformedCFrameAsync, d, CFrame.identity)
+        d.Parent = part
+        refuses("WrapDeformer has no cage mesh set.", d.CreateEditableMeshAsync, d)
+        refuses("Argument 1 missing or nil", d.SetCageMeshContent, d)
+        d:SetCageMeshContent(Content.fromUri("rbxassetid://3"))
+        refuses("must be a child of the DataModel", d.CreateEditableMeshAsync, d)
+        refuses("Failed to fetch assets", d.GetDeformedCFrameAsync, d, CFrame.identity)
+        part.Parent = workspace
+        -- A cage moved 3 studs moves the mesh with it, and rotation stays.
+        local t, turned = time(), CFrame.new(0, 1, 0) * CFrame.Angles(0, 1, 0)
+        local moved = d:GetDeformedCFrameAsync(turned)
+        assert(time() > t)
+        near(moved.Position, V(0, 4, 0))
+        near(moved.LookVector, turned.LookVector)
+        local mesh = d:CreateEditableMeshAsync()
+        assert(mesh.FixedSize)
+        near(mesh:GetSize(), V(2, 2, 2))
+        near(mesh:GetCenter(), V(0, 3, 0))
+        -- Frames are in the part's space, so they scale with its Size.
+        part.Size = V(4, 4, 4)
+        near(d:GetDeformedCFrameAsync(CFrame.new(0, 1, 0)).Position, V(0, 7, 0))
+        part.Size = V(2, 2, 2)
+        -- The cage can be an EditableMesh, whose later edits count, and be placed.
+        local cage = AssetService:CreateEditableMeshAsync(Content.fromUri("rbxassetid://2"))
+        d:SetCageMeshContent(Content.fromObject(cage), CFrame.new(0, 0, 2))
+        near(d.CageOrigin.Position, V(0, 0, 2))
+        near(d:GetDeformedCFrameAsync(CFrame.new(0, 1, 0)).Position, V(0, 1, 2))
+        for _, id in cage:GetVertices() do
+            local p = cage:GetPosition(id)
+            if p.Y > 0 then
+                cage:SetPosition(id, p + V(0, 1, 0))
+            end
+        end
+        -- Only the top of the cage rose, so points between go part of the way.
+        near(d:GetDeformedCFrameAsync(CFrame.new(0.5, 1.1, 0)).Position, V(0.5, 2.1, 2))
+        near(d:GetDeformedCFrameAsync(CFrame.new(1, 0, 0)).Position - V(1, 0, 2), V(0, 0.5, 0))
+        -- Cages that share no UVs cannot pair, and a missing one is recorded.
+        d:SetCageMeshContent(Content.fromUri("rbxassetid://4"))
+        refuses("share no UVs", d.GetDeformedCFrameAsync, d, CFrame.identity)
+        d:SetCageMeshContent(Content.fromUri("rbxassetid://99"))
+        refuses("Failed to fetch assets", d.GetDeformedCFrameAsync, d, CFrame.identity)
+        assert(headless.missingAssets["rbxassetid://99"])
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn projected_images_paint_and_sample_the_visible_surface() {
     run(
         &[
