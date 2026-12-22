@@ -418,65 +418,98 @@ end)
 
 -- Independent, repeatable streams that draw what Studio draws for the same seed.
 local Random = {}
+local streams = setmetatable({}, { __mode = "k" })
+local rolls = {}
 local RandomMeta = {
 	__tostring = function()
 		return "Random"
 	end,
+	__eq = function(a, b)
+		return streams[a]:same(streams[b])
+	end,
+	__index = function(_, key)
+		if type(key) ~= "string" then
+			error(`invalid argument #2 (string expected, got {host.typeName(key)})`, 2)
+		end
+		return rolls[key] or error(`{key} is not a valid member of Random`, 0)
+	end,
+	__newindex = function(_, key)
+		error(`{tostring(key)} is not a valid member of Random`, 0)
+	end,
 }
 phases.Random = RandomMeta
+phases.opaque(RandomMeta, "Random")
 local function fromStream(draw)
 	local rng = setmetatable({}, RandomMeta)
-	-- The copy continues the same sequence and advances on its own.
-	function rng:Clone()
-		return fromStream(draw:copy())
-	end
-	function rng:NextNumber(...)
-		local low, high = ...
-		local n = select("#", ...)
-		if n == 0 then
-			low, high = 0, 1
-		elseif n == 1 then
-			error("Random:NextNumber requires 0 or 2 arguments", 2)
-		end
-		return low + (high - low) * draw()
-	end
-	function rng:NextInteger(low, high)
-		for i, bound in { low or false, high or false } do
-			if not tonumber(bound) then
-				error(
-					if bound
-						then `invalid argument #{i + 1} (number expected, got {typeof(bound)})`
-						else `missing argument #{i + 1} (number expected)`,
-					2
-				)
-			end
-		end
-		low, high = math.floor(low), math.floor(high)
-		if high < low then
-			return low
-		end
-		assert(high - low < 4294967295, "invalid integer range")
-		return low + draw(high - low + 1)
-	end
-	function rng:Shuffle(items)
-		for i = #items, 2, -1 do
-			local j = self:NextInteger(1, i)
-			items[i], items[j] = items[j], items[i]
-		end
-	end
-	function rng:NextUnitVector()
-		-- One draw: the height from all of its bits and the turn from the lower half,
-		-- as Studio's vectors for known seeds show.
-		local low, high = draw:halves()
-		local z = 2 * ((high * 4294967296 + low) / 18446744073709551616) - 1
-		local theta = 2 * math.pi * low / 4294967296
-		local r = math.sqrt(math.max(0, 1 - z * z))
-		return Vector3.new(r * math.cos(theta), r * math.sin(theta), z)
-	end
+	streams[rng] = draw
 	return rng
 end
-function Random.new(seed)
-	return fromStream(host.stream(seed or math.random(1, 2147483646)))
+local function streamOf(rng)
+	return streams[rng] or error(`invalid argument #1 (Random expected, got {host.typeName(rng)})`, 3)
+end
+-- The two bounds a script gave.
+local function bounds(...)
+	for i = 1, 2 do
+		local bound = select(i, ...)
+		if i > select("#", ...) then
+			error(`missing argument #{i + 1} (number expected)`, 3)
+		elseif type(bound) == "boolean" or not tonumber(bound) then
+			error(`invalid argument #{i + 1} (number expected, got {host.typeName(bound)})`, 3)
+		end
+	end
+	local a, b = ...
+	return tonumber(a), tonumber(b)
+end
+-- The copy continues the same sequence and advances on its own.
+function rolls.Clone(rng)
+	return fromStream(streamOf(rng):copy())
+end
+function rolls.NextNumber(rng, ...)
+	local draw = streamOf(rng)
+	local n = select("#", ...)
+	if n == 0 then
+		return draw()
+	elseif n == 1 then
+		error("Random:NextNumber requires 0 or 2 arguments", 2)
+	end
+	local a, b = bounds(...)
+	local r = draw()
+	return math.min(a, b) * (1 - r) + math.max(a, b) * r
+end
+function rolls.NextInteger(rng, ...)
+	return streamOf(rng):integer(bounds(...))
+end
+function rolls.Shuffle(rng, ...)
+	local draw, items = streamOf(rng), ...
+	if select("#", ...) == 0 then
+		error("missing argument #2 (table expected)", 2)
+	elseif type(items) ~= "table" then
+		error(`invalid argument #2 (table expected, got {host.typeName(items)})`, 2)
+	elseif table.isfrozen(items) then
+		error("attempt to modify a readonly table", 0)
+	end
+	for i = 1, #items do
+		if items[i] == nil then
+			error(
+				"Attempted to shuffle table containing nil values. This is not allowed because the table length may change.",
+				0
+			)
+		end
+	end
+	for i = #items, 2, -1 do
+		local j = draw:integer(1, i)
+		items[i], items[j] = items[j], items[i]
+	end
+end
+function rolls.NextUnitVector(rng)
+	return Vector3.new(streamOf(rng):direction())
+end
+function Random.new(...)
+	local seed = ...
+	if seed ~= nil and (type(seed) == "boolean" or not tonumber(seed)) then
+		error(`invalid argument #1 to 'new' (number expected, got {host.typeName(seed)})`, 2)
+	end
+	return fromStream(host.stream(tonumber(seed) or math.random(1, 2147483646)))
 end
 
 local base = getfenv()
@@ -1016,6 +1049,7 @@ if host.session then
 end
 
 return function(src, name)
+	host.testSource = name
 	local test = compile(src, name, nil, name, true)
 	run(function()
 		if host.play then

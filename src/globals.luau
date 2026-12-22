@@ -218,12 +218,14 @@ return function(host, env, now)
 		return makeDate({ ms = ms })
 	end
 	local function fromFields(fname, ...)
-		local args = table.pack(...)
-		local defaults = { 1970, 1, 1, 0, 0, 0, 0 }
-		local f = {}
-		for i = 1, 7 do
-			f[i] = number(args[i], i, fname, defaults[i], 3) // 1
+		local n, args = select("#", ...), { ... }
+		local f = { 1970, 1, 1, 0, 0, 0, 0 }
+		for i = math.min(n, 7), 1, -1 do
+			local v = (tonumber(args[i]) or argument(args[i], i, fname, "number", 3)) // 1
+			f[i] = if v == v then v else 0
 		end
+		-- The year holds 16 bits.
+		f[1] = (f[1] + 32768) % 65536 - 32768
 		local ms = (daysFrom(f[1], f[2], f[3]) * DAY) + f[4] * 3600000 + f[5] * 60000 + f[6] * 1000 + f[7]
 		if not validDate(f[1], f[2], f[3]) or not (ms >= MIN and ms <= MAX) then
 			error(
@@ -282,8 +284,10 @@ return function(host, env, now)
 	local dateMethods = {}
 	local function own(value)
 		local s = getDate(value)
-		if not s then
-			error("Argument 1 missing or nil", 3)
+		if value == nil then
+			error("Argument 1 missing or nil", 0)
+		elseif not s then
+			error(`Unable to cast {host.castName(value)} to DateTime`, 0)
 		end
 		return s
 	end
@@ -295,15 +299,17 @@ return function(host, env, now)
 		local t = parts(own(value).ms)
 		return string.format("%04d-%02d-%02dT%02d:%02d:%02dZ", t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second)
 	end
-	function dateMethods.FormatUniversalTime(value, pattern, locale)
-		local s = own(value)
-		if type(pattern) ~= "string" then
-			argument(pattern, 2, "FormatUniversalTime", "string", 2)
+	function dateMethods.FormatUniversalTime(value, ...)
+		local s, n = own(value), select("#", ...)
+		for i = 1, 2 do
+			local v = select(i, ...)
+			if i > n then
+				error(`missing argument #{i + 1} (string expected)`, 2)
+			elseif type(v) ~= "string" and type(v) ~= "number" then
+				error(`invalid argument #{i + 1} (string expected, got {host.typeName(v)})`, 2)
+			end
 		end
-		if type(locale) ~= "string" then
-			argument(locale, 3, "FormatUniversalTime", "string", 2)
-		end
-		return format(s.ms, pattern)
+		return format(s.ms, tostring((...)))
 	end
 	dateMethods.FormatLocalTime = dateMethods.FormatUniversalTime
 	local function dateIndex(s, key)
@@ -311,6 +317,9 @@ return function(host, env, now)
 			return s.ms
 		elseif key == "UnixTimestamp" then
 			return truncate(s.ms / 1000)
+		end
+		if type(key) ~= "string" then
+			error(`invalid argument #2 (string expected, got {host.typeName(key)})`, 2)
 		end
 		return dateMethods[key] or error(`{key} is not a valid member of DateTime`, 0)
 	end
@@ -323,16 +332,24 @@ return function(host, env, now)
 			return string.format("%d", s.ms)
 		end,
 	})
+	-- A moment a script gave, in whole units. None is the epoch, as is no number.
+	local function instant(fname, ...)
+		local given = ...
+		if select("#", ...) == 0 then
+			return 0
+		end
+		local x = tonumber(given) or argument(given, 1, fname, "number", 3)
+		return if x ~= x then 0 else truncate(x)
+	end
 	env.DateTime = table.freeze({
 		now = function()
 			return fromMillis(now() * 1000 // 1)
 		end,
-		fromUnixTimestamp = function(seconds)
-			local x = truncate(number(seconds, 1, "fromUnixTimestamp", 0, 2))
-			return fromMillis(x * 1000, "timestamp")
+		fromUnixTimestamp = function(...)
+			return fromMillis(instant("fromUnixTimestamp", ...) * 1000, "timestamp")
 		end,
-		fromUnixTimestampMillis = function(ms)
-			return fromMillis(truncate(number(ms, 1, "fromUnixTimestampMillis", 0, 2)))
+		fromUnixTimestampMillis = function(...)
+			return fromMillis(instant("fromUnixTimestampMillis", ...))
 		end,
 		fromUniversalTime = function(...)
 			return fromFields("fromUniversalTime", ...)
@@ -340,7 +357,11 @@ return function(host, env, now)
 		fromLocalTime = function(...)
 			return fromFields("fromLocalTime", ...)
 		end,
-		fromIsoDate = function(text)
+		fromIsoDate = function(...)
+			local text = ...
+			if select("#", ...) > 0 and type(text) ~= "string" and type(text) ~= "number" then
+				argument(text, 1, "fromIsoDate", "string", 2)
+			end
 			local ms = parseIso(text)
 			return if ms and ms >= MIN and ms <= MAX then makeDate({ ms = ms }) else nil
 		end,
@@ -350,7 +371,7 @@ return function(host, env, now)
 		if key == "Position" or key == "Action" or key == "Label" then
 			return s[key]
 		end
-		error(`{key} is not a valid member of PathWaypoint`, 0)
+		error(`'{key}' is not a valid member of PathWaypoint`, 0)
 	end
 	local makeWaypoint, getWaypoint = host.datatype("PathWaypoint", {
 		index = waypointIndex,
@@ -363,12 +384,14 @@ return function(host, env, now)
 		end,
 	})
 	env.PathWaypoint = table.freeze({
-		new = function(position, action, label)
-			if position ~= nil and typeof(position) ~= "Vector3" then
+		new = function(...)
+			local position, action, label = ...
+			if select("#", ...) > 0 and typeof(position) ~= "Vector3" then
 				argument(position, 1, "new", "Vector3", 2)
 			end
-			if action ~= nil and (typeof(action) ~= "EnumItem" or action.EnumType ~= Enum.PathWaypointAction) then
-				error("PathWaypoint.new second argument must be PathWaypointAction", 2)
+			-- Anything but an action walks.
+			if typeof(action) ~= "EnumItem" or action.EnumType ~= Enum.PathWaypointAction then
+				action = nil
 			end
 			if label ~= nil and type(label) ~= "string" and type(label) ~= "number" then
 				argument(label, 3, "new", "string", 2)
@@ -390,7 +413,10 @@ return function(host, env, now)
 			end
 		end)
 		host.wrapIndex(sample, function()
-			return function(_, key)
+			return function(value, key)
+				if not pcall(index, get(value), key) then
+					error(`{tostring(key)} is not a valid member of {name}`, 0)
+				end
 				error(`{key} member of {name} is read-only and cannot be assigned to`, 0)
 			end
 		end, "__newindex")
@@ -765,15 +791,6 @@ return function(host, env, now)
 	aliases(Vector2int16.new(), { x = "X", y = "Y" })
 	aliases(Vector3int16.new(), { x = "X", y = "Y", z = "Z" })
 
-	-- Vector3.max and min take one or more vectors, like the Max and Min methods.
-	local function extreme(kind, fname, methodName)
-		return function(first, ...)
-			if typeof(first) ~= kind then
-				argument(first, 1, fname, kind, 2)
-			end
-			return first[methodName](first, ...)
-		end
-	end
 	local function extend(global, members)
 		local copy = table.clone(global)
 		for key, value in members do
@@ -781,24 +798,6 @@ return function(host, env, now)
 		end
 		return table.freeze(copy)
 	end
-	env.Vector3 = extend(Vector3, {
-		FromAxis = Vector3.fromAxis,
-		FromNormalId = Vector3.fromNormalId,
-		max = extreme("Vector3", "max", "Max"),
-		min = extreme("Vector3", "min", "Min"),
-	})
-	env.Vector2 = extend(Vector2, {
-		max = extreme("Vector2", "max", "Max"),
-		min = extreme("Vector2", "min", "Min"),
-	})
-	env.Color3 = extend(Color3, {
-		toHSV = function(color)
-			if typeof(color) ~= "Color3" then
-				argument(color, 1, "toHSV", "Color3", 2)
-			end
-			return color:ToHSV()
-		end,
-	})
 	env.BrickColor = extend(BrickColor, { New = BrickColor.new, Random = BrickColor.random })
 
 	-- A copy of the instance's class, name and properties, attributes and tags

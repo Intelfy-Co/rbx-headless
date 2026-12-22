@@ -447,6 +447,15 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 360. [x] **Blocked waypoints.** (#74) Blocked, Unblocked and `CheckOcclusionAsync` name the waypoints Studio names.
 361. [x] **GUI sizes without a screen.** (#74) ScreenGuis, SurfaceGuis, BillboardGuis and the Camera measure on the server as in Studio, and world GUIs on clients from the camera.
 362. [ ] **Paths over uneven ground.** Studio smooths heights on slopes and bumps, simplifies corners at turned walls and climbs smooth terrain in its own way.
+363. [x] **Studio's random numbers.** `Random` and `math.random` draw Studio's numbers for a seed in every form of range, and shuffle as it does.
+364. [x] **Exact arithmetic.** Vector and CFrame products, inverses, rotations, `Lerp`, `lookAt` and the rest give Studio's 32-bit results to the last bit in all but a few odd cases. Limbs and welded parts no longer stretch over a long run.
+365. [x] **Operators and arguments of datatypes.** Every operator between every pair of datatypes, and every method with wrong arguments, answers or fails in Studio's words.
+366. [x] **CFrames in properties.** Parts, joints, attachments, bones, tools and cameras each tidy an assigned CFrame in their own way, as recorded in Studio, and ignore or replace one that is not finite.
+367. [x] **Number limits.** 1,003 numeric, vector and color properties clamp, round, ignore or keep odd values as Studio does. They were swept with NaN, infinity and extremes.
+368. [x] **Class defaults.** Every readable property of the 666 classes Studio lists starts with Studio's value, or refuses to be read in its words.
+369. [x] **Closed properties.** The place's scripts get Studio's error for the 877 reads and writes that the engine, a capability or read-only access refuses. Tests can still set them.
+370. [x] **Camera angles.** DiagonalFieldOfView and MaxAxisFieldOfView follow Studio's formula, whose diagonal leaves out a square root.
+371. [x] **More replayed answers.** `cargo test --test studio` replays 2,275 recorded cases, up from 403 at first. They cover operators, arguments, rotations, odd values and class defaults.
 
 ## Keeping it current
 
@@ -467,14 +476,14 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 
 **100% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available (208 of 208), across all 48 datatypes. Datatype properties are counted separately.
 
-**91% of the deprecated members** of those classes, which older games still use, are available (394 of 430). They are left out of the figures above and below.
+**92% of the deprecated members** of those classes, which older games still use, are available (397 of 430). They are left out of the figures above and below.
 
 | Member kind | Available |
 | --- | --- |
 | Methods | 1236/1253 (98%) |
 | Events | 332/339 (97%) |
 | Callbacks | 10/10 (100%) |
-| Properties (readable) | 2472/2477 (99%) |
+| Properties (readable) | 2474/2477 (99%) |
 | Datatype constructors and functions | 95/95 (100%) |
 | Datatype methods | 102/102 (100%) |
 | Datatype properties | 192/192 (100%) |
@@ -493,7 +502,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 | Networking | 13/13 (100%) | 8/8 (100%) | – |
 | Data | 57/57 (100%) | 4/4 (100%) | 17/17 (100%) |
 | Tweens and sound | 180/180 (100%) | 44/44 (100%) | 243/243 (100%) |
-| Input and UI | 190/194 (97%) | 113/114 (99%) | 685/687 (99%) |
+| Input and UI | 190/194 (97%) | 113/114 (99%) | 687/687 (100%) |
 | Platform services | 281/285 (98%) | 32/32 (100%) | 47/49 (95%) |
 | Studio and testing | 40/48 (83%) | 5/6 (83%) | 86/87 (98%) |
 
@@ -893,7 +902,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 | VideoService | Tweens and sound | 1/1 (100%) | – | – |
 | HapticEffect | Input and UI | 4/4 (100%) | 1/1 (100%) | 4/4 (100%) |
 | InputActionLabel | Input and UI | – | – | 12/12 (100%) |
-| SkateboardController | Input and UI | – | 0/1 (0%) | 0/2 (0%) |
+| SkateboardController | Input and UI | – | 0/1 (0%) | 2/2 (100%) |
 | UIBlur | Input and UI | – | – | 4/4 (100%) |
 | UIShadow | Input and UI | – | – | 10/10 (100%) |
 | ParticleEmitter2D | Input and UI | 2/2 (100%) | – | 50/50 (100%) |
@@ -1059,7 +1068,6 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 
 <details><summary>By class</summary>
 
-- **SkateboardController:** Steer, Throttle
 - **PackageLink:** SerializedDefaultAttributes
 - **VideoSampler:** TimeLength, VideoContent
 
@@ -1084,7 +1092,6 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 <details><summary>By class</summary>
 
 - **AdGui:** OnAdEvent
-- **AnimationConstraint:** C0, C1
 - **AssetService:** GetCreatorAssetID
 - **BasePart:** LocalSimulationTouched
 - **DataModel:** SavePlace
@@ -1095,7 +1102,6 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 - **ScreenshotHud:** OverlayFont
 - **SkateboardPlatform:** equipped, unequipped
 - **SyncScriptBuilder:** RawBytecode
-- **TestService:** Is30FpsThrottleEnabled
 - **VoiceChatInternal:** GetAudioProcessingSettings, GetMicDevices, GetParticipants, GetVoiceChatApiVersion, GetVoiceChatAvailable, IsPublishPaused, IsSubscribePaused, JoinByGroupId, JoinByGroupIdToken, Leave, PublishPause, SetMicDevice, StateChanged, SubscribePause, SubscribePauseAll, VoiceChatState
 
 </details>

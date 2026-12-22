@@ -178,6 +178,8 @@ return function(host, env, world, heartbeat, signal)
 			local state = get(value)
 			if typeof(items) == "Instance" then
 				items = { items }
+			elseif type(items) ~= "table" or host.typeName(items) ~= "table" then
+				error("Expected a table or Instance", 0)
 			end
 			for _, item in instances("FilterDescendantsInstances", items) do
 				table.insert(state.FilterDescendantsInstances, item)
@@ -188,6 +190,8 @@ return function(host, env, world, heartbeat, signal)
 			return function(value, key)
 				if key == "AddToFilter" then
 					return addToFilter
+				elseif type(key) ~= "string" then
+					error(`invalid argument #2 (string expected, got {host.typeName(key)})`, 2)
 				elseif not members[key] then
 					error(`{key} is not a valid member of {name}`, 0)
 				end
@@ -2101,6 +2105,8 @@ return function(host, env, world, heartbeat, signal)
 				"datastore",
 				"drawings",
 				"faults",
+				"values",
+				"arguments",
 				"fluids",
 				"water",
 				"gamepadcursor",
@@ -2385,6 +2391,7 @@ return function(host, env, world, heartbeat, signal)
 	-- Places one part and nothing joined to it. Quietly, its signals stay silent.
 	function host.place(p, cf, quiet)
 		local prior = get(p, "CFrame")
+		cf = host.math.stored("part", cf)
 		if prior == cf then
 			return
 		end
@@ -4669,7 +4676,7 @@ return function(host, env, world, heartbeat, signal)
 				elseif j.ClassName == "AnimationConstraint" and host.rigidJoint(j) then
 					local p0, p1 = partOf(j.Attachment0), partOf(j.Attachment1)
 					if p0 and p1 then
-						frames[j] = { p0.CFrame:ToObjectSpace(j.Attachment0.WorldCFrame), p1.CFrame:ToObjectSpace(j.Attachment1.WorldCFrame) }
+						frames[j] = { host.attachmentFrame(j.Attachment0), host.attachmentFrame(j.Attachment1) }
 						edge(p0, p1, j)
 					end
 				end
@@ -4689,7 +4696,7 @@ return function(host, env, world, heartbeat, signal)
 					local cf
 					local acf = a.CFrame
 					if j.ClassName == "WeldConstraint" then
-						cf = acf * (old[a] or acf):ToObjectSpace(b.CFrame)
+						cf = acf * (host.weldOffset(j, a) or (old[a] or acf):ToObjectSpace(b.CFrame))
 					elseif j.ClassName == "AnimationConstraint" then
 						local f = frames[j]
 						local forward = j.Attachment1 and partOf(j.Attachment1) == b
@@ -6004,7 +6011,9 @@ return function(host, env, world, heartbeat, signal)
 			if class == "AlignPosition" then
 				return CFrame.new(if c.Mode == Enum.PositionAlignmentMode.OneAttachment then c.Position else frameOf(c.Attachment1).Position)
 			elseif class == "AlignOrientation" then
-				local goal = if c.Mode == Enum.OrientationAlignmentMode.OneAttachment then c.CFrame else frameOf(c.Attachment1)
+				local goal = if c.Mode == Enum.OrientationAlignmentMode.OneAttachment
+					then host.math.stored("axes", c.CFrame)
+					else frameOf(c.Attachment1)
 				return CFrame.new(frameOf(a0).Position) * goal.Rotation
 			end
 			local frame = relative(c)
@@ -8595,7 +8604,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if k == "SizeInCells" and o.ClassName == "TerrainRegion" then
 			local copied = host.terrainRegions[o]
-			return if copied then copied.size else Vector3.zero
+			return if copied then copied.size else Vector3.one
 		end
 		if (RIGID[k] or k == "AccessoryBlob") and o.ClassName == "HumanoidDescription" then
 			local ok, v = pcall(get, o, k)
@@ -8604,6 +8613,8 @@ return function(host, env, world, heartbeat, signal)
 		local tween = tweens[o]
 		if tween and (k == "PlaybackState" or k == "Instance" or k == "TweenInfo") then
 			return if k == "PlaybackState" then tween.state elseif k == "Instance" then tween.obj else tween.info
+		elseif not tween and (k == "PlaybackState" or k == "TweenInfo") and o.ClassName == "Tween" then
+			return if k == "PlaybackState" then Enum.PlaybackState.Begin else env.TweenInfo.new()
 		end
 		-- A client's copy of a part reads the server's velocity, unless the client set
 		-- its own, as a client that simulates an assembly does.
@@ -8736,13 +8747,14 @@ return function(host, env, world, heartbeat, signal)
 		-- Orientation and Rotation are the CFrame's angles in degrees, rounded to a
 		-- thousandth as Roblox rounds them, in Y, X, Z order for Orientation and X, Y, Z
 		-- for Rotation.
-		local function degrees(x, y, z)
-			local function round(a)
-				local d = math.round(math.deg(a) * 1000) / 1000
+		local function degrees(cf, order)
+			local function round(d)
+				d = math.round(d * 1000) / 1000
 				-- No negative zero, and a half turn is positive.
 				return if d == -180 then 180 else d + 0
 			end
-			return Vector3.new(round(x), round(y), round(z))
+			local v = host.math.degrees(cf, order)
+			return Vector3.new(round(v.X), round(v.Y), round(v.Z))
 		end
 		local function stored(key, default)
 			return function(o)
@@ -8750,10 +8762,10 @@ return function(host, env, world, heartbeat, signal)
 				return if ok then v else default
 			end
 		end
-		local function rotated(key, make)
+		local function rotated(key, order)
 			return function(p, v)
 				v = expect(key, "Vector3", v)
-				local cf = CFrame.new(p.CFrame.Position) * make(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+				local cf = host.math.stored("part", host.math.oriented(p.CFrame.Position, v, order))
 				if not host.weldWrite(p, cf, true) then
 					host.place(p, cf)
 				end
@@ -8781,7 +8793,8 @@ return function(host, env, world, heartbeat, signal)
 				return center * s / own
 			end
 			if shapeType == Enum.PartType.Wedge then
-				return Vector3.new(0, -s.Y / 6, s.Z / 6)
+				local sixth = Vector3.one * (1 / 6)
+				return Vector3.new(0, -s.Y, s.Z) * sixth
 			elseif shapeType == Enum.PartType.CornerWedge then
 				return Vector3.new(s.X / 8, -s.Y / 4, -s.Z / 8)
 			elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
@@ -8804,15 +8817,15 @@ return function(host, env, world, heartbeat, signal)
 			},
 			Orientation = {
 				function(p)
-					return degrees(p.CFrame:ToOrientation())
+					return degrees(p.CFrame, "YXZ")
 				end,
-				rotated("Orientation", CFrame.fromOrientation),
+				rotated("Orientation", "YXZ"),
 			},
 			Rotation = {
 				function(p)
-					return degrees(p.CFrame:ToEulerAnglesXYZ())
+					return degrees(p.CFrame, "XYZ")
 				end,
-				rotated("Rotation", CFrame.fromEulerAnglesXYZ),
+				rotated("Rotation", "XYZ"),
 			},
 			ExtentsCFrame = {
 				function(p)
@@ -9010,6 +9023,15 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return if p and isPart(p) then p else nil
 		end
+		-- An attachment's frame on its part, from the offsets themselves: dividing the
+		-- part's frame back out of the world one would add its rounding every frame.
+		function host.attachmentFrame(a)
+			local cf, p = a.CFrame, a.Parent
+			while p and p:IsA("Attachment") do
+				cf, p = p.CFrame * cf, p.Parent
+			end
+			return cf
+		end
 		local function attached(c)
 			local root = rootOf(c)
 			if not (c.Enabled and root) then
@@ -9118,8 +9140,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return CFrame.identity
 		end
-		local function angles(x, y, z)
-			return Vector3.new(math.deg(x), math.deg(y), math.deg(z))
+		local function angles(cf)
+			return host.math.degrees(cf, "YXZ")
 		end
 		local function place(a, cf)
 			a.CFrame = cf
@@ -9165,12 +9187,11 @@ return function(host, env, world, heartbeat, signal)
 			},
 			Orientation = {
 				function(a)
-					return angles(a.CFrame:ToOrientation())
+					return angles(a.CFrame)
 				end,
 				function(a, v)
 					v = expect("Orientation", "Vector3", v)
-					local r = CFrame.fromOrientation(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
-					return place(a, CFrame.new(a.CFrame.Position) * r)
+					return place(a, host.math.oriented(a.CFrame.Position, v, "YXZ"))
 				end,
 			},
 			Axis = {
@@ -9206,11 +9227,11 @@ return function(host, env, world, heartbeat, signal)
 			},
 			WorldOrientation = {
 				function(a)
-					return angles(world(a):ToOrientation())
+					return angles(world(a))
 				end,
 				function(a, v)
 					v = expect("WorldOrientation", "Vector3", v)
-					local r = CFrame.fromOrientation(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+					local r = host.math.oriented(Vector3.zero, v, "YXZ")
 					return place(a, CFrame.new(a.CFrame.Position) * parentFrame(a).Rotation:ToObjectSpace(r))
 				end,
 			},
@@ -9286,27 +9307,38 @@ return function(host, env, world, heartbeat, signal)
 	-- Tool grip vectors are Grip's position and axes: GripRight its X axis, GripUp its
 	-- Y axis and GripForward its look vector. Setting an axis normalizes it and turns
 	-- the grip about it, keeping the old up axis (the old right axis for GripUp)
-	-- perpendicular, as Roblox does. A zero vector is ignored.
+	-- perpendicular, as Roblox does. A zero vector counts as the X axis.
 	do
 		local derive, expect = derivedProps.derive, derivedProps.expect
-		local function off(other, axis, spare)
-			local projected = other - other:Dot(axis) * axis
-			if projected.Magnitude < 1e-6 then
-				projected = spare - spare:Dot(axis) * axis
+		-- The frame with one axis along v, or along X when v has no length.
+		function host.turnAxis(grip, key, v)
+			v = if v.Magnitude > 0 then v.Unit else Vector3.xAxis
+			local at = grip.Position
+			local function off(other, spare)
+				local projected = other - other:Dot(v) * v
+				if projected.Magnitude < 1e-6 then
+					projected = spare - spare:Dot(v) * v
+				end
+				return projected.Unit
 			end
-			return projected.Unit
+			if key == "Right" then
+				local up = off(grip.UpVector, grip.LookVector)
+				return CFrame.fromMatrix(at, v, up, v:Cross(up))
+			elseif key == "Up" then
+				local right = off(grip.RightVector, grip.LookVector)
+				return CFrame.fromMatrix(at, right, v, right:Cross(v))
+			end
+			local up = off(grip.UpVector, grip.RightVector)
+			return CFrame.fromMatrix(at, up:Cross(-v), up, -v)
 		end
-		local function axis(key, read, turn)
+		local function axis(name, read)
+			local key = "Grip" .. name
 			return {
 				function(tool)
 					return read(tool.Grip)
 				end,
 				function(tool, v)
-					v = expect(key, "Vector3", v)
-					if v.Magnitude > 0 then
-						local grip = tool.Grip
-						tool.Grip = turn(grip, v.Unit)
-					end
+					tool.Grip = host.turnAxis(tool.Grip, name, expect(key, "Vector3", v))
 					return true
 				end,
 			}
@@ -9321,27 +9353,19 @@ return function(host, env, world, heartbeat, signal)
 					return true
 				end,
 			},
-			GripRight = axis("GripRight", function(grip)
+			GripRight = axis("Right", function(grip)
 				return grip.RightVector
-			end, function(grip, right)
-				return CFrame.fromMatrix(grip.Position, right, off(grip.UpVector, right, grip.LookVector))
 			end),
-			GripUp = axis("GripUp", function(grip)
+			GripUp = axis("Up", function(grip)
 				return grip.UpVector
-			end, function(grip, up)
-				return CFrame.fromMatrix(grip.Position, off(grip.RightVector, up, grip.LookVector), up)
 			end),
-			GripForward = axis("GripForward", function(grip)
+			GripForward = axis("Forward", function(grip)
 				return grip.LookVector
-			end, function(grip, forward)
-				local back = -forward
-				local up = off(grip.UpVector, back, grip.RightVector)
-				return CFrame.fromMatrix(grip.Position, up:Cross(back), up, back)
 			end),
 		})
 	end
 	-- TweenInfo is a read-only value compared by its fields. Its easing arguments take
-	-- only enum items.
+	-- enum items or their numbers, and only an argument left out has a default.
 	local INFO = { "Time", "EasingStyle", "EasingDirection", "RepeatCount", "Reverses", "DelayTime" }
 	local isInfo = {}
 	for _, key in INFO do
@@ -9358,11 +9382,14 @@ return function(host, env, world, heartbeat, signal)
 			return true
 		end,
 		tostring = function(i)
-			return `Time:{i.Time} DelayTime:{i.DelayTime} RepeatCount:{i.RepeatCount} Reverses:{if i.Reverses then "True" else "False"} EasingDirection:{i.EasingDirection.Name} EasingStyle:{i.EasingStyle.Name}`
+			return `Time:{string.format("%g", i.Time)} DelayTime:{string.format("%g", i.DelayTime)} RepeatCount:{i.RepeatCount} Reverses:{if i.Reverses then "True" else "False"} EasingDirection:{i.EasingDirection.Name} EasingStyle:{i.EasingStyle.Name}`
 		end,
 	})
-	local function infoArg(value, n, kind, default)
-		if value == nil then
+	local function infoArg(value, n, kind, default, given)
+		if type(value) == "number" and typeof(kind) == "Enum" then
+			value = kind:FromValue(value)
+		end
+		if n > given then
 			return default
 		elseif kind == "number" or kind == "boolean" then
 			if type(value) == kind then
@@ -9388,18 +9415,25 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	host.wrapIndex(sampleInfo, function()
 		return function(_, key)
-			error(`{key} member of TweenInfo is read-only and cannot be assigned to`, 0)
+			error(
+				if isInfo[key]
+					then `{key} member of TweenInfo is read-only and cannot be assigned to`
+					else `{tostring(key)} is not a valid member of TweenInfo`,
+				0
+			)
 		end
 	end, "__newindex")
 	env.TweenInfo = table.freeze({
-		new = function(t, style, direction, repeatCount, reverses, delay)
+		new = function(...)
+			local n = select("#", ...)
+			local t, style, direction, repeatCount, reverses, delay = ...
 			return makeInfo({
-				Time = infoArg(t, 1, "number", 1),
-				EasingStyle = infoArg(style, 2, Enum.EasingStyle, Enum.EasingStyle.Quad),
-				EasingDirection = infoArg(direction, 3, Enum.EasingDirection, Enum.EasingDirection.Out),
-				RepeatCount = infoArg(repeatCount, 4, "number", 0) // 1,
-				Reverses = infoArg(reverses, 5, "boolean", false),
-				DelayTime = infoArg(delay, 6, "number", 0),
+				Time = infoArg(t, 1, "number", 1, n),
+				EasingStyle = infoArg(style, 2, Enum.EasingStyle, Enum.EasingStyle.Quad, n),
+				EasingDirection = infoArg(direction, 3, Enum.EasingDirection, Enum.EasingDirection.Out, n),
+				RepeatCount = infoArg(repeatCount, 4, "number", 0, n) // 1,
+				Reverses = infoArg(reverses, 5, "boolean", false, n),
+				DelayTime = infoArg(delay, 6, "number", 0, n),
 			})
 		end,
 	})

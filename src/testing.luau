@@ -54,6 +54,11 @@ return function(host, env, phases)
 	derive("TestService", {
 		Enabled = {
 			function()
+				return false
+			end,
+		},
+		Is30FpsThrottleEnabled = {
+			function()
 				return true
 			end,
 		},

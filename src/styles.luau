@@ -220,7 +220,13 @@ return function(host, env, isDestroyed)
 	method("StyleQuery", "GetConditions", function(q)
 		return table.clone(conditions[q] or {})
 	end)
-	host.derivedProps.derive("StyleQuery", { IsActive = { active } })
+	host.derivedProps.derive("StyleQuery", {
+		IsActive = {
+			function(q)
+				return q.Parent ~= nil and active(q)
+			end,
+		},
+	})
 	-- @Name matches an instance with an active StyleQuery child of that name, or else
 	-- a built-in query that holds.
 	local function query(node, name)

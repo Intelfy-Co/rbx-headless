@@ -945,7 +945,7 @@ return function(host, env, heartbeat)
 						error(`Unable to assign property {key}. number expected, got {typeof(v)}`, 0)
 					end
 					local n = math.clamp(v, lo, hi)
-					if n ~= v then
+					if n ~= v and v == v then
 						f[key] = n
 						return true
 					end

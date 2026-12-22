@@ -88,12 +88,11 @@ return function(host, env, heartbeat)
 		if not j then
 			return { node = node }
 		elseif j.ClassName == "AnimationConstraint" then
-			local p0 = host.attachmentPart(j.Attachment0)
 			return {
 				node = node,
 				joint = j,
-				c0 = p0.CFrame:ToObjectSpace(j.Attachment0.WorldCFrame),
-				c1 = node.CFrame:ToObjectSpace(j.Attachment1.WorldCFrame),
+				c0 = host.attachmentFrame(j.Attachment0),
+				c1 = host.attachmentFrame(j.Attachment1),
 			}
 		elseif j.ClassName == "Motor6D" then
 			local turn = if host.motorAngle then host.motorAngle(j) else 0

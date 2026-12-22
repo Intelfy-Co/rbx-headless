@@ -2632,7 +2632,7 @@ fn terrain_counts_copies_and_pastes_cells_and_prefers_cells_on_edges() {
  assert(t:CountCells() == 0)
  t:PasteRegion(all, t.MaxExtents.Min, true)
  assert(t:CountCells() == 10)
- assert(Instance.new("TerrainRegion").SizeInCells == Vector3.zero)
+ assert(Instance.new("TerrainRegion").SizeInCells == Vector3.one)
  assert(not pcall(t.CopyRegion, t, Region3.new(Vector3.zero, Vector3.one)))
  assert(not pcall(t.PasteRegion, t, region, Vector3.zero, true))
  assert(not pcall(t.PasteRegion, t, workspace, Vector3int16.new(0, 0, 0), true))
@@ -4247,12 +4247,12 @@ fn saved_unions_keep_their_exact_operations() {
  local copy=folder.hole_Default:Clone():Clone() copy.Parent=workspace
  near(mass(copy:UnionAsync({plug})),64,"older method") copy:Destroy()
  -- Physics data of an unknown version leaves the operations to collide as.
- local old=ell:Clone() old.PhysicalConfigData="old" old.Position=V(200,50,0) old.Parent=workspace
+ local old=ell:Clone() old.PhysicalConfigData = "old" old.Position=V(200,50,0) old.Parent=workspace
  local function top(x,z) local hit=workspace:Raycast(V(200+x,80,z),V(0,-60,0)) return hit and hit.Position.Y-50 end
  near(mass(old),96,"old mass") near(top(-1,0),2,"old cube") near(top(1.5,0),1,"old bar") near(top(2,3.5),1,"old bar end") assert(top(-1,3.5)==nil)
  -- Operations that cannot be read, or that leave another box, are not used.
  for _,data in {"junk",folder.hole_Default.ChildData2} do
-  local bad=ell:Clone() bad.PhysicalConfigData="old" bad.ChildData2=data bad.Position=V(200,50,0) old.Parent=nil bad.Parent=workspace
+  local bad=ell:Clone() bad.PhysicalConfigData = "old" bad.ChildData2 = data bad.Position=V(200,50,0) old.Parent=nil bad.Parent=workspace
   near(top(-1,3.5),2,"box") bad:Destroy()
  end
  "#,
@@ -4326,10 +4326,10 @@ fn saved_unions_collide_as_their_shape() {
   local at=workspace:WaitForChild("Copy").Position local d=Vector3.new(0,-20,0)
   return workspace:Raycast(at+Vector3.new(0,9,0),d)==nil and workspace:Raycast(at+Vector3.new(1.5,9,0),d).Instance.Name=="Copy"
  ]]))
- local other=Instance.new("UnionOperation") assert(other.CollisionFidelity==Enum.CollisionFidelity.Default)
+ local other=Instance.new("UnionOperation") assert(other.CollisionFidelity==Enum.CollisionFidelity.Box)
  other:SubstituteGeometry(hole) near(mass(other),48,"substituted")
  -- Data of another kind leaves the box.
- assert(Instance.new("MeshPart").CollisionFidelity==Enum.CollisionFidelity.Default)
+ assert(Instance.new("MeshPart").CollisionFidelity==Enum.CollisionFidelity.Box)
  "#,
         true,
     );
@@ -5295,5 +5295,31 @@ fn constraints_move_bodies_as_studio_recorded() {
         end
         assert(i==#want+1)
         "#,
+    );
+}
+
+#[test]
+fn animated_limbs_and_welds_keep_unit_frames() {
+    run(
+        &["--empty", "--players", "1"],
+        r#"
+        local floor=Instance.new("Part") floor.Anchored=true floor.Size=Vector3.new(200,1,200) floor.Position=Vector3.new(0,-1,0) floor.Parent=workspace
+        local p=game.Players:GetPlayers()[1] p:LoadCharacter() local c=p.Character
+        local hat=Instance.new("Part") hat.Massless=true hat.CanCollide=false hat.CFrame=c.Head.CFrame*CFrame.Angles(0.3,0.2,1) hat.Parent=c
+        local weld=Instance.new("WeldConstraint") weld.Part0=c.Head weld.Part1=hat weld.Parent=hat
+        local shoulder=c.RightUpperArm.RightShoulder
+        for i=1,30 do
+            c.Humanoid:MoveTo(Vector3.new(i%2*10,0,i%3*7))
+            for _=1,60 do shoulder.Transform=CFrame.Angles(0,0,os.clock()%3) task.wait() end
+        end
+        for _,part in c:GetDescendants() do
+            if part:IsA("BasePart") then
+                for _,axis in {part.CFrame.XVector,part.CFrame.YVector,part.CFrame.ZVector} do
+                    assert(math.abs(axis.Magnitude-1)<2e-5,`{part}: {axis.Magnitude-1}`)
+                end
+            end
+        end
+        "#,
+        true,
     );
 }

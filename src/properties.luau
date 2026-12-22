@@ -31,7 +31,7 @@ return function(host)
 				if round then
 					n = math.round(n)
 				end
-				if n ~= v then
+				if n ~= v and v == v then
 					o[key] = n
 					return true
 				end
@@ -102,7 +102,21 @@ return function(host)
 		TailVisible = typed("TailVisible", "boolean", true),
 		TextColor3 = typed("TextColor3", "Color3", Color3.fromRGB(57, 59, 61)),
 		TextSize = number("TextSize", 16, nil, nil, true),
+		Text = text("Text"),
+		PrefixText = text("PrefixText"),
+		Translation = text("Translation"),
 	})
+	derive("SkateboardController", { Steer = { stored("Steer", 0) }, Throttle = { stored("Throttle", 0) } })
+	derive("ViewportCamera", { ViewportSize = { stored("ViewportSize", Vector2.one) } })
+	-- The frames of its attachments.
+	local function attached(key)
+		return {
+			function(o)
+				return if o[key] then o[key].CFrame else CFrame.identity
+			end,
+		}
+	end
+	derive("AnimationConstraint", { C0 = attached("Attachment0"), C1 = attached("Attachment1") })
 	derive("ExperienceInviteOptions", {
 		InviteMessageId = text("InviteMessageId"),
 		InviteUser = number("InviteUser", 0, nil, nil, true),
@@ -118,7 +132,7 @@ return function(host)
 				if v == nil then
 					local ok, data = pcall(raw, o, "PhysicalConfigData")
 					local name = if ok and type(data) == "string" and host.savedSolid(o) then host.savedFidelity(data) else nil
-					v = Enum.CollisionFidelity[name or "Default"]
+					v = Enum.CollisionFidelity[name or "Box"]
 				end
 				return v
 			end,
@@ -136,6 +150,23 @@ return function(host)
 	})
 	-- AdGui's settings. FallbackImageContent is FallbackImage as Content.
 	derive("AdGui", {
+		AbsoluteSize = {
+			function()
+				return Vector2.new(800, 600)
+			end,
+		},
+		Active = typed("Active", "boolean", true),
+		AutoLocalize = typed("AutoLocalize", "boolean", true),
+		Enabled = typed("Enabled", "boolean", true),
+		Face = enum("Face", Enum.NormalId, Enum.NormalId.Front),
+		Localize = typed("Localize", "boolean", true),
+		ResetOnSpawn = typed("ResetOnSpawn", "boolean", true),
+		SelectionGroup = typed("SelectionGroup", "boolean", false),
+		SelectionBehaviorUp = enum("SelectionBehaviorUp", Enum.SelectionBehavior, Enum.SelectionBehavior.Escape),
+		SelectionBehaviorDown = enum("SelectionBehaviorDown", Enum.SelectionBehavior, Enum.SelectionBehavior.Escape),
+		SelectionBehaviorLeft = enum("SelectionBehaviorLeft", Enum.SelectionBehavior, Enum.SelectionBehavior.Escape),
+		SelectionBehaviorRight = enum("SelectionBehaviorRight", Enum.SelectionBehavior, Enum.SelectionBehavior.Escape),
+		ZIndexBehavior = enum("ZIndexBehavior", Enum.ZIndexBehavior, Enum.ZIndexBehavior.Global),
 		AdShape = enum("AdShape", Enum.AdShape, Enum.AdShape.HorizontalRectangle),
 		EnableVideoAds = typed("EnableVideoAds", "boolean", true),
 		FallbackImage = text("FallbackImage"),

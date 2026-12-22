@@ -78,13 +78,17 @@ return function(host, env)
 			return offsets[j]
 		elseif byAttachments(j) then
 			local a, b = j.Attachment0, j.Attachment1
-			local pa, pb = partsOf(j)
 			local t = if j.ClassName == "AnimationConstraint" then j.Transform else CFrame.identity
-			return pa.CFrame:ToObjectSpace(a.WorldCFrame) * t * pb.CFrame:ToObjectSpace(b.WorldCFrame):Inverse()
+			return host.attachmentFrame(a) * t * host.attachmentFrame(b):Inverse()
 		end
 		return j.C0 * host.jointTurn(j) * j.C1:Inverse()
 	end
 	-- How a motor's animation and angle turn its Part1.
+	-- The offset a WeldConstraint recorded, seen from either end.
+	function host.weldOffset(w, from)
+		local offset = offsets[w]
+		return offset and if w.Part0 == from then offset else offset:Inverse()
+	end
 	function host.jointTurn(j)
 		local t = if j.ClassName == "Motor6D" then j.Transform else CFrame.identity
 		local turn = if j:IsA("Motor") and host.motorAngle then host.motorAngle(j) else 0

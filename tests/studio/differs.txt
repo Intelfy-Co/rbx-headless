@@ -12,14 +12,6 @@ signals: changed misc: read on a line that read Changed from other classes first
 trees: order4: Studio's first frame after start resumes a waiting thread before any simulation event
 trees-deferred: order4: the same
 
-# Properties a game script cannot read. Tests set some of them, so they stay readable.
-trees: lt Technology ERR: stays readable
-trees: pl UseStrafingAnimations ERR: stays readable
-trees: ss VolumetricAudio ERR: stays readable
-trees: ws RejectCharacterDeletions ERR: stays readable
-trees: ws StreamingMinRadius ERR: stays readable
-trees: ws TouchesUseCollisionGroups ERR: stays readable
-
 # Contacts, which a different physics engine resolves
 trees: bounce trace: bounces are lower, since contacts are met earlier in a frame
 trees: hinge2: a motorless hinge swings a little slower
@@ -34,3 +26,17 @@ joints: bv: the speed differs by 0.00002
 joints: alignpos sag: Studio's hang 0.0001 studs lower
 joints: alignpos sag weak: the same
 welds: k events: writing C0 reports the part's own CFrame change at once here, and with the next frame in Studio
+
+# Values too small, too large or too close to a limit for either engine to answer well
+oddframes: new2 odd: a CFrame looking at its own position is NaN here and zeros there
+oddframes: lookAt odd up: an up vector of zero length is NaN here
+oddframes: lookAlong odd up: the same
+oddframes: odd ptobject: a NaN in one axis spreads to the others in Studio
+oddframes: unit odd: the Unit of vectors past 1e19 long
+tolerances: denormal: Studio keeps numbers under 1e-38 as they are and this flushes them
+tolerances: lerp x2: where Lerp stops turning between frames 2 degrees apart
+rotations: part setrotation: a turn the wrong way round
+rotations: attachment set: axes that differ by a few millionths
+arguments: nc V2:FuzzyEq: a NaN eps
+arguments: pos dotf: Vector3.Dot(v, 5) names the method
+operators: new DateTime.fromIsoDate: a year past 9999 is read here as no date

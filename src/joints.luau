@@ -82,13 +82,6 @@ return function(host, env, heartbeat)
 			end,
 		},
 	})
-	-- A frame from a position and X and Y axes, made orthonormal.
-	local function frame(at, x, y)
-		x = if x.Magnitude > 1e-9 then x.Unit else Vector3.xAxis
-		y -= x * y:Dot(x)
-		y = if y.Magnitude > 1e-9 then y.Unit else x:Cross(Vector3.zAxis).Unit
-		return CFrame.fromMatrix(at, x, y)
-	end
 	local function vector(name, v)
 		if typeof(v) ~= "Vector3" then
 			error(`Unable to assign property {name}. Vector3 expected, got {typeof(v)}`, 0)
@@ -116,21 +109,23 @@ return function(host, env, heartbeat)
 		AttachmentForward = point("AttachmentForward", function(cf)
 			return cf.LookVector
 		end, function(cf, v)
-			return CFrame.lookAt(cf.Position, cf.Position + v, cf.UpVector)
+			return host.turnAxis(cf, "Forward", v)
 		end),
 		AttachmentRight = point("AttachmentRight", function(cf)
 			return cf.RightVector
 		end, function(cf, v)
-			return frame(cf.Position, v, cf.UpVector)
+			return host.turnAxis(cf, "Right", v)
 		end),
 		AttachmentUp = point("AttachmentUp", function(cf)
 			return cf.UpVector
 		end, function(cf, v)
-			local f = frame(cf.Position, v, cf.RightVector)
-			return CFrame.fromMatrix(cf.Position, f.UpVector, f.RightVector)
+			return host.turnAxis(cf, "Up", v)
 		end),
 	})
-	-- PrimaryAxis and SecondaryAxis are the X and Y axes of the goal CFrame.
+	-- PrimaryAxis and SecondaryAxis are the X and Y axes of the goal CFrame. A new
+	-- PrimaryAxis levels the frame about it. A new SecondaryAxis leaves a Z axis along
+	-- the primary one, as Studio does, so solvers read only X and Y. An axis without a
+	-- direction changes nothing.
 	-- LookAtPosition is kept for AlignType PrimaryAxisLookAt, which is not simulated.
 	local lookAt = {}
 	derive("AlignOrientation", {
@@ -139,7 +134,13 @@ return function(host, env, heartbeat)
 				return c.CFrame.RightVector
 			end,
 			function(c, v)
-				c.CFrame = frame(c.CFrame.Position, vector("PrimaryAxis", v), c.CFrame.UpVector)
+				local x = vector("PrimaryAxis", v).Unit
+				if (x - x) ~= Vector3.zero then
+					return true
+				end
+				local z = x:Cross(Vector3.yAxis)
+				z = if z.Magnitude > 0 then z.Unit else Vector3.zAxis
+				c.CFrame = CFrame.fromMatrix(c.CFrame.Position, x, z:Cross(x), z)
 				return true
 			end,
 		},
@@ -148,8 +149,13 @@ return function(host, env, heartbeat)
 				return c.CFrame.UpVector
 			end,
 			function(c, v)
-				local f = frame(c.CFrame.Position, vector("SecondaryAxis", v), c.CFrame.RightVector)
-				c.CFrame = CFrame.fromMatrix(c.CFrame.Position, f.UpVector, f.RightVector)
+				local cf = c.CFrame
+				local x, z = cf.XVector, cf.ZVector
+				vector("SecondaryAxis", v)
+				local y = (v - v:Dot(x) * x).Unit
+				if (y - y) == Vector3.zero then
+					c.CFrame = host.math.frame(cf.Position, x, y, x * y:Dot(z))
+				end
 				return true
 			end,
 		},

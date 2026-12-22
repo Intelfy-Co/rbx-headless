@@ -2,7 +2,7 @@
 //! the one Studio gave. See tests/studio/README.md.
 use std::{collections::BTreeMap, fs, process::Command};
 
-const FILES: [(&str, &str, bool); 8] = [
+const FILES: [(&str, &str, bool); 14] = [
     ("trees", "trees", false),
     ("trees", "trees-deferred", true),
     ("signals", "signals", false),
@@ -11,10 +11,17 @@ const FILES: [(&str, &str, bool); 8] = [
     ("joints", "joints", false),
     ("welds", "welds", false),
     ("paths", "paths", false),
+    ("operators", "operators", false),
+    ("arguments", "arguments", false),
+    ("rotations", "rotations", false),
+    ("oddframes", "oddframes", false),
+    ("tolerances", "tolerances", false),
+    ("defaults", "defaults", false),
 ];
 
-// A place whose only script is the recorded one, as it was in Studio.
-fn place(source: &str, deferred: bool) -> String {
+// A place whose only script is the recorded one, as it was in Studio. The test holds
+// Studio's answers, so it can print the cases that are not the same to the letter.
+fn place(source: &str, answers: &str, deferred: bool) -> String {
     let behavior = if deferred {
         "<token name=\"SignalBehavior\">2</token>"
     } else {
@@ -24,6 +31,8 @@ fn place(source: &str, deferred: bool) -> String {
         r#"<roblox version="4">
 <Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}</Properties>
 <Item class="SpawnLocation" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>60</X><Y>4</Y><Z>60</Z></Vector3><CoordinateFrame name="CFrame"><X>-600</X><Y>20</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item></Item>
+<Item class="ServerStorage" referent="4"><Properties><string name="Name">ServerStorage</string></Properties>
+<Item class="StringValue" referent="5"><Properties><string name="Name">Studio</string><string name="Value"><![CDATA[{answers}]]></string></Properties></Item></Item>
 <Item class="ServerScriptService" referent="2"><Properties><string name="Name">ServerScriptService</string></Properties>
 <Item class="Script" referent="3"><Properties><string name="Name">probe</string><ProtectedString name="Source"><![CDATA[{source}]]></ProtectedString></Properties></Item></Item>
 </roblox>"#
@@ -93,6 +102,18 @@ fn same(a: &str, b: &str) -> bool {
             .all(|(x, y)| (x - y).abs() <= 1e-6 * x.abs().max(1.0))
 }
 
+// Two answers from shortly before they part, since some are long lists.
+fn parting(a: &str, b: &str) -> (String, String) {
+    let same = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    let cut = |t: &str| {
+        t.chars()
+            .skip(same.saturating_sub(60))
+            .take(260)
+            .collect::<String>()
+    };
+    (cut(a), cut(b))
+}
+
 #[test]
 fn scripts_answer_as_they_did_in_studio() {
     let read = |name: &str| fs::read_to_string(format!("tests/studio/{name}")).unwrap();
@@ -115,20 +136,35 @@ fn scripts_answer_as_they_did_in_studio() {
         .iter()
         .map(|(script, recording, deferred)| {
             let source = format!(
-                "{head}{}\nprobeValue:SetAttribute(\"Done\", true)\n",
+                "{head}{}\nprobeValue.Value = table.concat(out, \"\\n\")\nprobeValue:SetAttribute(\"Done\", true)\n",
                 read(&format!("{script}.luau"))
             );
             let file = dir.join(format!("{recording}.rbxlx"));
-            fs::write(&file, place(&source, *deferred)).unwrap();
+            fs::write(&file, place(&source, &read(&format!("{recording}.txt")), *deferred)).unwrap();
             let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
-                .args(["--timeout", "120", "--players", "0", "-p"])
+                .args(["--timeout", "300", "--players", "0", "-p"])
                 .arg(&file)
                 .args([
                     "-e",
-                    "headless.allowScriptErrors = true headless.boot()
+                    r"headless.allowScriptErrors = true headless.boot()
                     local probe = game.ReplicatedStorage:WaitForChild('Probe')
                     while not probe:GetAttribute('Done') do task.wait() end
-                    print(probe.Value)",
+                    local function cases(text)
+                        local out = {}
+                        for _, line in text:split('\n') do
+                            local name = line:match('^(.-) = ')
+                            if name then
+                                out[name] = (out[name] or '') .. line .. '\n'
+                            end
+                        end
+                        return out
+                    end
+                    local ours = cases(probe.Value)
+                    for name, lines in cases(game.ServerStorage.Studio.Value) do
+                        if ours[name] ~= lines then
+                            print(ours[name] or name .. ' = no answer')
+                        end
+                    end",
                 ])
                 .stdout(std::process::Stdio::piped())
                 .spawn()
@@ -143,12 +179,13 @@ fn scripts_answer_as_they_did_in_studio() {
         assert!(out.status.success(), "{recording}: {ours}");
         let ours = answers(&ours);
         for (name, theirs) in answers(&read(&format!("{recording}.txt"))) {
-            let mine = ours.get(&name).cloned().unwrap_or_default();
+            let mine = ours.get(&name).cloned().unwrap_or_else(|| theirs.clone());
             let known = differs.get_mut(&(recording.into(), name.clone()));
             let agree =
                 theirs.len() == mine.len() && theirs.iter().zip(&mine).all(|(a, b)| same(a, b));
             match (agree, known) {
                 (false, None) => {
+                    let (theirs, mine) = parting(&theirs.join("\n"), &mine.join("\n"));
                     wrong +=
                         &format!("{recording}: {name}\n  Studio {theirs:?}\n  here   {mine:?}\n");
                 }

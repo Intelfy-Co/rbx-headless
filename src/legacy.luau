@@ -926,12 +926,12 @@ return function(host, env, heartbeat)
 		return input.Parent:GetService("VRService").UserCFrameChanged
 	end)
 	-- Friction and Elasticity no longer do anything; they keep what is written.
-	for name, default in { Elasticity = 0.5, Friction = 0.3 } do
+	for name, default in { Elasticity = 0.5, Friction = Vector3.new(0.3, 0, 0).X } do
 		local written = {}
 		alias("BasePart", name, function(o)
 			return written[o] or default
 		end, function(o, v)
-			written[o] = v
+			written[o] = Vector3.new(v, 0, 0).X
 		end, "number")
 	end
 	alias("BasePart", "SpecificGravity", function(o)

@@ -581,6 +581,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         .eval()?;
     crate::random::install(lua, &host)?;
     crate::datatypes::install(lua, &host)?;
+    crate::frames::install(lua, &host)?;
     crate::encoding::install(lua, &host)?;
     crate::text::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
@@ -998,10 +999,17 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .set_name("@libraries")
             .eval::<Function>()?,
     )?;
+    host.set("limits", include_str!("limits.txt"))?;
     host.set(
         "engineErrors",
         lua.load(include_str!("faults.luau"))
             .set_name("@faults")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "argumentRules",
+        lua.load(include_str!("arguments.luau"))
+            .set_name("@arguments")
             .eval::<Function>()?,
     )?;
     host.set(
