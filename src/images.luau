@@ -376,9 +376,17 @@ return function(host, env)
 		return cf, projection.Size
 	end
 	local function surface(mesh, name)
-		local tris = host.meshSurface and typeof(mesh) == "Instance" and host.meshSurface(mesh)
+		local tris
+		if typeof(mesh) == "Instance" and mesh.ClassName == "WrapTextureTransfer" then
+			tris = host.preparedSurface(mesh)
+			if not tris then
+				error(`{name} needs a prepared WrapTextureTransfer. Call PrepareProjectionMeshDataAsync first, and again after a change`, 3)
+			end
+			return tris
+		end
+		tris = host.meshSurface and typeof(mesh) == "Instance" and host.meshSurface(mesh)
 		if not tris then
-			error(`{name} needs an EditableMesh; WrapTextureTransfer is not simulated`, 3)
+			error(`{name} needs an EditableMesh or a WrapTextureTransfer`, 3)
 		end
 		return tris
 	end
@@ -617,6 +625,7 @@ return function(host, env)
 			return {
 				a.X, a.Y, a.Z, b.X, b.Y, b.Z, c.X, c.Y, c.Z,
 				uv = t.uv,
+				n = t.n,
 				box = {
 					math.min(a.X, b.X, c.X),
 					math.min(a.Y, b.Y, c.Y),
@@ -878,6 +887,33 @@ return function(host, env)
 			end
 			return ch(0), ch(1), ch(2), ch(3)
 		end
+		-- A reference cage prunes the faces whose UVs it does not share.
+		local function pruned(cage, ref)
+			if ref.SourceType ~= Enum.ContentSourceType.None then
+				local shared, kept = {}, {}
+				local function key(uv)
+					return string.format("%.6f,%.6f", uv.X, uv.Y)
+				end
+				for _, t in surface(ref, "", "reference cage", nil) do
+					local ks = { key(t.uv[1]), key(t.uv[2]), key(t.uv[3]) }
+					table.sort(ks)
+					shared[table.concat(ks, ";")] = true
+				end
+				for _, t in cage do
+					local ks = { key(t.uv[1]), key(t.uv[2]), key(t.uv[3]) }
+					table.sort(ks)
+					if shared[table.concat(ks, ";")] then
+						table.insert(kept, t)
+					end
+				end
+				if #kept == 0 then
+					error("The reference cage shares no UVs with the WrapTarget's cage", 3)
+				end
+				cage = kept
+			end
+			return cage
+		end
+		host.wrapSurface, host.wrapIndex = surface, index
 		method("WrapTarget", "CreateTextureInCageSpaceAsync", function(target, texture, options)
 			local name = "CreateTextureInCageSpaceAsync"
 			local src = input(texture, name)
@@ -919,30 +955,7 @@ return function(host, env)
 			end
 			local mesh = surface(part.MeshContent, part.MeshId, "MeshPart's", nil)
 			local cage = surface(target.CageMeshContent, target.CageMeshId, "cage", target.CageOrigin)
-			-- A reference cage prunes the faces whose UVs it does not share.
-			local ref = wtt.ReferenceCageMeshContent
-			if ref.SourceType ~= Enum.ContentSourceType.None then
-				local shared, kept = {}, {}
-				local function key(uv)
-					return string.format("%.6f,%.6f", uv.X, uv.Y)
-				end
-				for _, t in surface(ref, "", "reference cage", nil) do
-					local ks = { key(t.uv[1]), key(t.uv[2]), key(t.uv[3]) }
-					table.sort(ks)
-					shared[table.concat(ks, ";")] = true
-				end
-				for _, t in cage do
-					local ks = { key(t.uv[1]), key(t.uv[2]), key(t.uv[3]) }
-					table.sort(ks)
-					if shared[table.concat(ks, ";")] then
-						table.insert(kept, t)
-					end
-				end
-				if #kept == 0 then
-					error("The reference cage shares no UVs with the WrapTarget's cage", 2)
-				end
-				cage = kept
-			end
+			cage = pruned(cage, wtt.ReferenceCageMeshContent)
 			env.task.wait()
 			local lo, hi = uvBounds(cage)
 			local minB, maxB = wtt.UVMinBound, wtt.UVMaxBound
@@ -958,6 +971,118 @@ return function(host, env)
 				end
 				return bilinear(src, x * src.w, y * src.h)
 			end)
+		end)
+
+		-- PrepareProjectionMeshDataAsync keeps the MeshPart's surface, at the part's
+		-- size, with UVs in the decal's texture, for the projected image methods. It
+		-- lasts until one of its inputs changes.
+		local prepared = {}
+		local function shapeOf(content, id)
+			-- An EditableMesh can change under the same content.
+			local mesh = host.meshFromContent(content)
+			local sum = 0
+			for _, t in mesh and host.meshSurface(mesh) or {} do
+				for k = 1, 3 do
+					local p, uv = t.p[k], t.uv[k]
+					sum = (sum * 31 + p.X * 7 + p.Y * 11 + p.Z * 13 + uv.X * 17 + uv.Y * 19) % 1e9
+				end
+			end
+			return mesh or content, id, sum
+		end
+		local function inputs(wtt)
+			local decal = wtt.Parent
+			local part = decal and decal:IsA("Decal") and decal.Parent
+			local target = part and part:IsA("MeshPart") and part:FindFirstChildOfClass("WrapTarget")
+			if not target or not part:FindFirstAncestorOfClass("DataModel") then
+				return nil
+			end
+			local list = { decal, part, target, part.Size, part.MeshSize, target.CageOrigin, wtt.UVMinBound, wtt.UVMaxBound }
+			for _, m in {
+				{ part.MeshContent, part.MeshId },
+				{ target.CageMeshContent, target.CageMeshId },
+				{ wtt.ReferenceCageMeshContent, "" },
+			} do
+				for _, v in { shapeOf(m[1], m[2]) } do
+					table.insert(list, v)
+				end
+			end
+			return list, part, target
+		end
+		local function same(a, b)
+			for i, v in a do
+				if b[i] ~= v then
+					return false
+				end
+			end
+			return #a == #b
+		end
+		function host.preparedSurface(wtt)
+			local p = prepared[wtt]
+			local now = p and not host.isDestroyed(wtt) and inputs(wtt)
+			if not now or not same(p.inputs, now) then
+				prepared[wtt] = nil
+				return nil
+			end
+			return p.tris
+		end
+		method("WrapTextureTransfer", "PrepareProjectionMeshDataAsync", function(wtt)
+			local name = "PrepareProjectionMeshDataAsync"
+			local before, part, target = inputs(wtt)
+			if
+				not before
+				or (part.MeshId == "" and part.MeshContent.SourceType == Enum.ContentSourceType.None)
+				or (target.CageMeshId == "" and target.CageMeshContent.SourceType == Enum.ContentSourceType.None)
+			then
+				error(`{name}: Expected a Decal on a MeshPart with mesh content and a valid WrapTarget in a DataModel.`, 0)
+			end
+			prepared[wtt] = nil
+			local mesh = surface(part.MeshContent, part.MeshId, "MeshPart's", nil)
+			local cage = pruned(surface(target.CageMeshContent, target.CageMeshId, "cage", target.CageOrigin), wtt.ReferenceCageMeshContent)
+			local lo, hi = uvBounds(cage)
+			local minB, maxB = wtt.UVMinBound, wtt.UVMaxBound
+			lo, hi = if finite(minB) then minB else lo, if finite(maxB) then maxB else hi
+			checkBounds(lo, hi)
+			local uvOn = across(index(cage))
+			local size, meshSize = part.Size, part.MeshSize
+			local scale = if meshSize.X > 0 and meshSize.Y > 0 and meshSize.Z > 0 then size / meshSize else Vector3.one
+			local tris = {}
+			for _, t in mesh do
+				local out, inside = { p = {}, uv = {}, n = {} }, false
+				-- Read just inside each corner, so faces that meet at a seam of the cage
+				-- each take their own side's UVs, then carried back out to the corner.
+				local E, seen, sum = 0.0005, {}, Vector2.zero
+				for k = 1, 3 do
+					local w = { E, E, E }
+					w[k] = 1 - 2 * E
+					seen[k] = Vector2.new(uvOn(t, w[1], w[2], w[3]))
+					sum += seen[k]
+				end
+				for k = 1, 3 do
+					local uv = (seen[k] - sum * E) / (1 - 3 * E)
+					local x, y = uv.X, uv.Y
+					x, y = (x - lo.X) / (hi.X - lo.X), (y - lo.Y) / (hi.Y - lo.Y)
+					out.p[k] = Vector3.new(t[k * 3 - 2], t[k * 3 - 1], t[k * 3]) * scale
+					out.uv[k] = Vector2.new(x, y)
+					inside = inside or (x >= 0 and x <= 1 and y >= 0 and y <= 1)
+				end
+				local n = (out.p[2] - out.p[1]):Cross(out.p[3] - out.p[1])
+				for k = 1, 3 do
+					local own = t.n and t.n[k]
+					out.n[k] = if own and own.Magnitude > 1e-9 then (own / scale).Unit else n
+				end
+				if inside and n.Magnitude > 1e-12 then
+					table.insert(tris, out)
+				end
+			end
+			if #tris == 0 then
+				error(`{name}: The cage covers none of the mesh`, 0)
+			end
+			env.task.wait()
+			local after = inputs(wtt)
+			if not after or not same(before, after) then
+				error(`{name}: The mesh, cage or hierarchy changed during preparation`, 0)
+			end
+			prepared[wtt] = { inputs = after, tris = tris }
 		end)
 	end)()
 
