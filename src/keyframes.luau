@@ -117,7 +117,10 @@ return function(host, env)
 					table.insert(joints, { name = d.Name, position = position, rotation = rotation })
 				end
 			end
-			last(d)
+			-- A curve right under the clip is no channel of a joint.
+			if d.Parent ~= anim then
+				last(d)
+			end
 		end
 		local keyframes = {}
 		for i = 0, if joints[1] then math.ceil(length * 60 - 1e-6) else -1 do

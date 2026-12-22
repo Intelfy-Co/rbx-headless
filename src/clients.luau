@@ -578,6 +578,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		}
 		env.settings, env.UserSettings = host.settingsGlobals(true)
 		env.print, env.warn = host.printers(world, host.writePrint, host.writeWarn)
+		-- Every other global is the server's own version, not the library's underneath.
+		for name, value in shared do
+			if name ~= "headless" and rawget(env, name) == nil then
+				env[name] = value
+			end
+		end
 		c.globals = setmetatable(env, { __index = getfenv(0) })
 		releaseEarly(c)
 		return c

@@ -2046,6 +2046,10 @@ return function(host, env, world, heartbeat, signal)
 			{
 				"agent",
 				"assets",
+				"composition",
+				"libraries",
+				"testing",
+				"unreleased",
 				"audio",
 				"calls",
 				"capture",
@@ -4479,6 +4483,11 @@ return function(host, env, world, heartbeat, signal)
 		local function key(k)
 			if type(k) ~= "string" then
 				error(`Unable to cast {typeof(k)} to string`, 3)
+			end
+		end
+		for _, name in { "GetTargetInstance", "GetTargetNames", "SetTargetInstance" } do
+			t[name] = function()
+				error(`AnimationTrack:{name} is not available yet!`, 0)
 			end
 		end
 		function t:GetParameterDefaults()

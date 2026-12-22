@@ -128,12 +128,16 @@ return function(host, env, phases)
 
 	---- Signals and connections, which are tables here
 	local KINDS = { [phases.Signal] = "RBXScriptSignal", [phases.Connection] = "RBXScriptConnection", [phases.Random] = "Random" }
+	local OBJECTS = host.plainObjects()
 	function env.typeof(...)
 		if select("#", ...) == 0 then
 			error("missing argument #1", 2)
 		end
 		local v = ...
 		local kind = rawtypeof(...)
+		if kind == "Instance" then
+			return if OBJECTS[raw(v, "ClassName")] then "Object" else kind
+		end
 		return if kind == "table" then KINDS[getmetatable(v)] or kind else kind
 	end
 	function env.type(...)
@@ -159,6 +163,9 @@ return function(host, env, phases)
 		return name
 	end
 	local function missing(o, k)
+		if OBJECTS[raw(o, "ClassName")] then
+			error(`{tostring(k)} is not a valid member of {raw(o, "ClassName")}`, 0)
+		end
 		error(`{tostring(k)} is not a valid member of {raw(o, "ClassName")} "{where(o)}"`, 0)
 	end
 	-- Deprecated spellings that are not the current name in lower case.
@@ -191,6 +198,9 @@ return function(host, env, phases)
 			return nil
 		end
 		return host.memberTwin(raw(o, "ClassName"), k)
+	end
+	local function objectIsA(o, class)
+		return class ~= "Instance" and raw(o, "IsA")(o, class)
 	end
 	local function descendantOf(o, ...)
 		if select("#", ...) == 0 then
@@ -637,10 +647,12 @@ return function(host, env, phases)
 	-- The form of each method that checks its arguments, by name and function, or the
 	-- function itself when it takes none. A refusal in a parallel phase is a new
 	-- function each time, so the list for a name stops growing.
+	-- Methods that check their arguments themselves are listed in host.ownChecks.
+	host.ownChecks = host.ownChecks or {}
 	local checkedMethods, sizes = {}, {}
 	local function checkedMethod(o, k, fn)
 		local class = raw(o, "ClassName")
-		local specs = host.parameters(class, k)
+		local specs = if host.ownChecks[fn] then nil else host.parameters(class, k)
 		for _, spec in specs or {} do
 			spec.silent = class == "EncodingService" and spec.engine == "Buffer"
 			spec.offset = if class == "ReflectionService" then 1 else 0
@@ -663,6 +675,8 @@ return function(host, env, phases)
 				return descendantOf
 			elseif k == "IsAncestorOf" then
 				return ancestorOf
+			elseif k == "IsA" and OBJECTS[raw(o, "ClassName")] then
+				return objectIsA
 			end
 			local ok, v = rawpcall(index, o, k)
 			if ok then

@@ -268,6 +268,7 @@ return function(host, env, heartbeat)
 		AudioTextToSpeech = { {}, { "Output" } },
 		AudioCompressor = { { "Input", "Sidechain" }, { "Output" } },
 		VideoPlayer = { {}, { "Output" } },
+		AudioWindSynthesizer = { {}, { "Output" } },
 		VideoDisplay = { { "Input" }, {} },
 	}
 	for _, name in {
@@ -526,6 +527,9 @@ return function(host, env, heartbeat)
 			return at:GetPivot()
 		end
 		return nil
+	end
+	for _, class in { "AudioEmitter", "AudioListener" } do
+		method(class, "GetWorldCFrame", frameOf)
 	end
 	local function angle(cf, toward)
 		local dir = toward - cf.Position

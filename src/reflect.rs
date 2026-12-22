@@ -254,6 +254,26 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             })
         })?,
     )?;
+    // The classes that are Objects without being Instances.
+    host.set(
+        "plainObjects",
+        lua.create_function(|_, ()| {
+            Ok(classes()
+                .keys()
+                .filter(|name| {
+                    let (mut at, mut last) = (Some(**name), "");
+                    while let Some(class) = at {
+                        last = class;
+                        at = (class != "Instance")
+                            .then(|| classes().get(class).map(|c| c.superclass))
+                            .flatten();
+                    }
+                    last != "Instance" && **name != "Object"
+                })
+                .map(|name| (name.to_string(), true))
+                .collect::<HashMap<_, _>>())
+        })?,
+    )?;
     // A method's parameters: for each its engine type, its enum and whether a script can
     // leave it out. Nothing for a member that is no method.
     host.set(

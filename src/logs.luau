@@ -64,6 +64,11 @@ return function(host, env)
 	local function writerOf(dm)
 		return writers[dm] or writers[game]
 	end
+	-- An engine message of a given type: logged as scripts see it, and printed.
+	function host.logEntry(dm, kind, text)
+		writerOf(dm)[if kind == MessageType.MessageWarning then 2 else 1](text)
+		record(dm, kind, text)
+	end
 	-- An engine error message, such as a failed asset load: logged, not raised.
 	function host.logError(dm, text)
 		writerOf(dm)[1](text)

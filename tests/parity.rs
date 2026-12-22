@@ -59,6 +59,13 @@ fn probe_source(classes: &[Value], datatypes: &[Value], baseline: &Value) -> Str
         let class = entry["class"].as_str().unwrap();
         let _ = writeln!(src, "\t{{ class = {class:?}, make = {make} }},");
     }
+    src += "}\nlocal refusals = {\n";
+    for entry in classes {
+        if let Some(way) = entry["refused"].as_str() {
+            let class = entry["class"].as_str().unwrap();
+            let _ = writeln!(src, "\t[{class:?}] = function() return {way} end,");
+        }
+    }
     src += r#"}
 local function available(obj, kind, name)
 	if kind == "callbacks" then
@@ -171,7 +178,13 @@ for enum, names in enums do
 		end))
 	end)
 end
-print("PARITY " .. http:JSONEncode({ failed = failed, classes = out, deprecated = oldOut, datatypes = typedOut, globals = globalOut, libraries = libraryOut, luaGlobals = bitsOf(luaGlobals, defined), enums = enumOut }))
+-- What each way to a class Roblox gives no script raises.
+local refused = {}
+for class, way in refusals do
+	local ok, err = pcall(way)
+	refused[class] = if ok then "no error" elseif type(err) == "table" then err.Message else tostring(err)
+end
+print("PARITY " .. http:JSONEncode({ refused = refused, failed = failed, classes = out, deprecated = oldOut, datatypes = typedOut, globals = globalOut, libraries = libraryOut, luaGlobals = bitsOf(luaGlobals, defined), enums = enumOut }))
 "#;
     src
 }
@@ -225,8 +238,21 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
     let mut missing = String::new();
     let mut unread = String::new();
     let mut tracked = 0;
+    let mut refused = (0, 0, String::new());
     for entry in classes {
         let class = entry["class"].as_str().unwrap();
+        if let Some(error) = entry["error"].as_str() {
+            assert_eq!(results["refused"][class], error, "{class} is not refused");
+            let count: usize = KINDS
+                .iter()
+                .map(|kind| api[class][*kind].as_array().unwrap().len())
+                .sum();
+            refused.0 += 1;
+            refused.1 += count;
+            let way = entry["refused"].as_str().unwrap();
+            let _ = writeln!(refused.2, "| {class} | `{way}` | {error} | {count} |");
+            continue;
+        }
         // Classes with only deprecated members are in that figure alone.
         if api.get(class).is_none() {
             continue;
@@ -401,13 +427,15 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
     );
     let _ = writeln!(
         out,
-        "**{}% of the methods, events and callbacks** that Roblox gives game scripts are available ({} of {}), across all {tracked} classes that have any. The baseline is every one of the {all} members in the API dump of Studio {}, fetched {}. The {} classes closed to game scripts are [listed below](#classes-closed-to-game-scripts).\n",
+        "**{}% of the methods, events and callbacks** that Roblox gives game scripts are available ({} of {}), across all {tracked} classes that have any. The baseline is every one of the {all} members in the API dump of Studio {}, fetched {}. Listed below instead of counted: the {} [classes closed to game scripts](#classes-closed-to-game-scripts), and the {} [classes Roblox refuses to hand out](#classes-roblox-refuses-to-hand-out), with {} members, which the simulator refuses with the same errors.\n",
         percent(calls),
         calls.have,
         calls.total,
         baseline["studio"].as_str().unwrap(),
         baseline["fetched"].as_str().unwrap_or("?"),
-        closed.len()
+        closed.len(),
+        refused.0,
+        refused.1
     );
     let _ = writeln!(
         out,
@@ -473,6 +501,8 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
     out += &old_missing;
     out += "\n</details>\n\n### Classes closed to game scripts\n\nRoblox gives these to plugins (Plugin), Studio's debugger (LocalUser) or its own code (RobloxScript, RobloxEngine) only, by the capability ReflectionService lists.\n\n<details><summary>By class</summary>\n\n| Class | Needs | Members |\n| --- | --- | --- |\n";
     out += &closed_rows;
+    out += "\n</details>\n\n### Classes Roblox refuses to hand out\n\nThe API lists these for game scripts, but no script can get one today: Studio answered the only way to each with this error, and this test checks that the simulator raises the same one.\n\n<details><summary>By class</summary>\n\n| Class | The way to one | Roblox's error | Members |\n| --- | --- | --- | --- |\n";
+    out += &refused.2;
     out += "\n</details>\n";
     out += END;
     out
