@@ -522,8 +522,26 @@ return function(host, env, now)
 	luauMembers("Path2DControlPoint", env.Path2DControlPoint.new(), getPoint, pointIndex)
 
 	-- SecurityCapabilities is an immutable set of SecurityCapability items. Scripts
-	-- here run outside any sandbox, so fromCurrent holds every capability.
+	-- here run outside any sandbox, so fromCurrent holds the capabilities Studio gives
+	-- a place's scripts: all but those of plugins, Studio and the engine itself.
 	local capabilityItems = Enum.SecurityCapability:GetEnumItems()
+	-- Two items name the same capability as another, which sets hold in their place.
+	local S = Enum.SecurityCapability
+	local SAME = { [S.Avatar] = S.AvatarAppearance, [S.AssetRequire] = S.LoadUnownedAsset }
+	local WITHHELD = {}
+	for _, name in {
+		"Assistant",
+		"InternalTest",
+		"LocalUser",
+		"Plugin",
+		"PluginOrOpenCloud",
+		"RemoteCommand",
+		"RobloxEngine",
+		"RobloxScript",
+		"WritePlayer",
+	} do
+		WITHHELD[name] = true
+	end
 	local capsMethods = {}
 	local capsMembers = { Add = true, Remove = true, Contains = true }
 	local function capsIndex(_, key)
@@ -554,7 +572,7 @@ return function(host, env, now)
 					table.insert(names, item.Name)
 				end
 			end
-			return table.concat(names, ", ")
+			return table.concat(names, " | ")
 		end,
 	})
 	-- The items given as SecurityCapability values, or as one SecurityCapabilities.
@@ -570,7 +588,7 @@ return function(host, env, now)
 			if typeof(item) ~= "EnumItem" or item.EnumType ~= Enum.SecurityCapability then
 				argument(item, i, fname, "SecurityCapability", 3)
 			end
-			set[item] = true
+			set[SAME[item] or item] = true
 		end
 		return set
 	end
@@ -607,7 +625,7 @@ return function(host, env, now)
 		fromCurrent = function()
 			local set = {}
 			for _, item in capabilityItems do
-				set[item] = true
+				set[SAME[item] or item] = not WITHHELD[item.Name] or nil
 			end
 			return makeCaps({ set = set })
 		end,
@@ -1167,6 +1185,8 @@ return function(host, env, now)
 		local function experience(id)
 			return makeUser({ id = id, domainType = DomainType.Experience, domainId = game.GameId })
 		end
+		-- The user no one is, as reflected default values hold it.
+		host.nullUser = makeUser({ id = 0, domainType = DomainType.Experience, domainId = 0 })
 		env.User = table.freeze({
 			fromId = function(id)
 				return experience(integer(id, 1, "fromId"))

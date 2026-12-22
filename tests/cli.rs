@@ -19232,3 +19232,77 @@ fn enum_items_list_in_value_order() {
         0,
     );
 }
+
+#[test]
+fn reflection_answers_with_studio_data() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local R, S = game:GetService("ReflectionService"), Enum.SecurityCapability
+        -- Class, method, property and event counts Studio gave for each Security.
+        for _, case in {
+            { SecurityCapabilities.new(table.unpack(S:GetEnumItems())), 969, 3648, 4033, 1159 },
+            { SecurityCapabilities.fromCurrent(), 666, 2477, 2836, 814 },
+            { SecurityCapabilities.new(S.Basic), 252, 1153, 732, 298 },
+            { SecurityCapabilities.new(), 160, 914, 312, 258 },
+        } do
+            local own = { Security = case[1], ExcludeInherited = true }
+            local classes, methods, properties, events = R:GetClasses({ Security = case[1] }), 0, 0, 0
+            for _, c in classes do
+                methods += #R:GetMethodsOfClass(c.Name, own)
+                properties += #R:GetPropertiesOfClass(c.Name, own)
+                events += #R:GetEventsOfClass(c.Name, own)
+            end
+            assert(#classes == case[2] and methods == case[3] and properties == case[4] and events == case[5], `{#classes} {methods} {properties} {events}`)
+        end
+        assert(#R:GetClasses() == 666 and #R:GetClasses({ IsA = "BasePart" }) == 19 and #R:GetClasses({ IsA = "Nope" }) == 0)
+        local part = R:GetClass("Part")
+        assert(part.Superclass == "FormFactorPart" and part.Serialized == true and part.Permits.New == SecurityCapabilities.new(S.Basic))
+        assert(table.concat(part.Subclasses, " ") == "FlagStand Platform Seat SkateboardPlatform SpawnLocation" and part.Display.Category == "General")
+        assert(R:GetClass("Part", { ExcludeDisplay = true }).Display == nil and R:GetClass("Players").Permits.GetService)
+        assert(R:GetClass("part") == nil and R:GetClass("Part", { IsA = "GuiObject" }) == nil and R:GetMethodsOfClass("Nope") == nil)
+        assert(R:GetClass("Players", { Security = SecurityCapabilities.new() }) == nil)
+        local function find(list, name)
+            for i, x in list do
+                if x.Name == name then
+                    return x, i
+                end
+            end
+        end
+        local size = find(R:GetPropertiesOfClass("Fire"), "size")
+        assert(size.Display.DeprecationMessage == "Use `Size` instead." and size.Serialized == false and size.Owner == "Fire")
+        assert(size.Type.EngineType == "float" and size.Type.ScriptType == "number" and size.Permits.Read == SecurityCapabilities.new(S.Basic))
+        assert(find(R:GetPropertiesOfClass("Decal"), "TextureContent").ContentType == Enum.AssetType.Image)
+        local methods = R:GetMethodsOfClass("Part")
+        local raycast = find(R:GetMethodsOfClass("Workspace"), "Raycast")
+        assert(raycast.Owner == "WorldRoot" and typeof(raycast.Parameters[3].DefaultValue) == "RaycastParams" and raycast.ReturnType.ScriptType == "RaycastResult?")
+        -- Yielding methods follow the rest, and a script without Plugin sees no permit for Chat.
+        local _, union = find(methods, "UnionAsync")
+        local _, isA = find(methods, "isA")
+        assert(union > isA and methods[1].Owner == "BasePart")
+        assert(find(R:GetMethodsOfClass("Players"), "Chat").Permits.Call == nil)
+        local style = find(R:GetMethodsOfClass("Players"), "SetChatStyle").Parameters[1]
+        assert(style.DefaultValue == Enum.ChatStyle.Classic and style.Type.EnumType == "ChatStyle")
+        local job = find(R:GetMethodsOfClass("GenerationService"), "GetModelGenerationStatus")
+        assert(job.ReleaseState == "Ephemeral" and string.find(job.Context, "model generation job", 1, true))
+        assert(not find(R:GetMethodsOfClass("GenerationService", { ExcludeEphemeral = true }), "GetModelGenerationStatus"))
+        local removing = find(R:GetEventsOfClass("Players", { ExcludeInherited = true }), "PlayerRemoving")
+        assert(removing.Parameters[2].Type.EnumType == "PlayerExitReason" and removing.Permits.Listen)
+        local function fails(want, name, ...)
+            local ok, err = pcall(R[name], R, ...)
+            assert(not ok and string.find(err, want, 1, true), err)
+        end
+        fails("ReflectionClassFilter's IsA field is expected to be type string", "GetClasses", { IsA = 1 })
+        fails("ReflectionMemberFilter's ExcludeInherited field is expected to be type bool", "GetMethodsOfClass", "Part", { ExcludeInherited = 1 })
+        fails("Unable to cast string to Dictionary", "GetClasses", "x")
+        fails("Argument 2 missing or nil", "GetClass")
+        -- Two capability items are other names for the same one.
+        assert(SecurityCapabilities.new(S.Avatar) == SecurityCapabilities.new(S.AvatarAppearance))
+        assert(not SecurityCapabilities.fromCurrent():Contains(S.Plugin) and tostring(SecurityCapabilities.new(S.Basic, S.UI)) == "Basic | UI")
+    "#,
+        ],
+        0,
+    );
+}
