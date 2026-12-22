@@ -18910,3 +18910,99 @@ fn audio_channel_mixers_and_splitters_follow_their_layout() {
         0,
     );
 }
+
+#[test]
+fn values_serialize_to_the_bytes_studio_writes() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local service = game:GetService("SerializationService")
+        local function hex(b)
+            return (string.gsub(buffer.tostring(b), ".", function(c) return string.format("%02x", string.byte(c)) end))
+        end
+        local V, X = Vector3.new, Vector3int16.new
+        -- The bytes Studio wrote on 2026-12-22.
+        local STUDIO = {
+            { true, "0301" }, { 5, "060000000000001440" }, { "hi", "02020000006869" }, { V(1, 2, 3), "110000803f0000004000004040" },
+            { { 1, 2 }, "070200000006000000000000f03f060000000000000040" }, { { a = 1 }, "0801000000010000006106000000000000f03f" }, { {}, "0700000000" },
+            { buffer.fromstring("ab"), "28020000006162" }, { Vector2.new(1, 2), "100000803f00000040" }, { Vector2int16.new(1, 2), "1201000200" }, { X(1, 2, 3), "13010002000300" },
+            { CFrame.new(1, 2, 3), "140000803f000000400000404002" }, { CFrame.fromMatrix(Vector3.zero, -Vector3.zAxis, -Vector3.xAxis), "1400000000000000000000000022" },
+            { Ray.new(V(1, 2, 3), V(4, 5, 6)), "0b0000803f0000004000004040000080400000a0400000c040" }, { Rect.new(1, 2, 3, 4), "1c0000803f000000400000404000008040" },
+            { Region3int16.new(X(1, 2, 3), X(4, 5, 6)), "20010002000300040005000600" }, { NumberRange.new(1, 2), "1b0000803f00000040" },
+            { Color3.new(1, 0.5, 0), "0f0000803f0000003f00000000" }, { BrickColor.new("Really red"), "0eec030000" },
+            { ColorSequence.new(Color3.new(1, 0, 0), Color3.new(0, 0, 1)), "190200000000000000000000000000803f0000000000000000000000000000803f00000000000000000000803f" },
+            { ColorSequenceKeypoint.new(0.5, Color3.new(1, 0, 0)), "1a000000000000003f0000803f0000000000000000" },
+            { NumberSequence.new(0, 1), "1702000000000000000000000000000000000000000000803f0000803f" }, { NumberSequenceKeypoint.new(0.5, 1, 0.25), "180000803e0000003f0000803f" },
+            { UDim.new(0.5, 3), "090000003f03000000" }, { UDim2.new(0.5, 3, 0.25, 4), "0a0000003f030000000000803e04000000" },
+            { Path2DControlPoint.new(UDim2.new(0, 1, 0, 2), UDim2.new(0, 3, 0, 4), UDim2.new(0, 5, 0, 6)), "23000000000100000000000000020000000000000003000000000000000400000000000000050000000000000006000000" },
+            { Font.new("rbxasset://fonts/families/Arial.json", Enum.FontWeight.Thin, Enum.FontStyle.Italic), "216400012400000072627861737365743a2f2f666f6e74732f66616d696c6965732f417269616c2e6a736f6e00000000" },
+            { Enum.Material.Neon, "15080000004d6174657269616c20010000" }, { Axes.new(Enum.Axis.X, Enum.Axis.Z), "0d05000000" }, { Faces.new(Enum.NormalId.Top, Enum.NormalId.Left), "0c0a000000" },
+            { PhysicalProperties.new(1, 0.5, 0.25, 2, 3, 0.125), "1d010000803f0000003f0000803e00000040000040400000003e" },
+            { TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 2, true, 1), "240000003f0000803f02000000020000000100000001" },
+            { SecurityCapabilities.new(Enum.SecurityCapability.Basic, Enum.SecurityCapability.Audio), "220000300000000000" },
+            { { a = { 1 }, b = "x" }, "08020000000100000061070100000006000000000000f03f0100000062020100000078" },
+            { { 1, 2, x = 3 }, "070200000006000000000000f03f060000000000000040" }, { { [5] = 1 }, "0801000000010000003506000000000000f03f" },
+        }
+        for i, case in STUDIO do
+            local got = service:SerializeValue(case[1])
+            assert(hex(got) == case[2], `{i} {typeof(case[1])}: {hex(got)}`)
+            local back = service:DeserializeValue(got)
+            assert(typeof(back) == typeof(case[1]), typeof(back))
+            if type(back) ~= "table" and type(back) ~= "buffer" then
+                assert(back == case[1], `{i} {typeof(back)}: {tostring(back)}`)
+            end
+        end
+        assert(service:SerializeValue(0 / 0) and service:DeserializeValue(service:SerializeValue(math.huge)) == math.huge)
+        local region = service:DeserializeValue(service:SerializeValue(Region3.new(V(0, 0, 0), V(4, 8, 12))))
+        assert(region.Size == V(4, 8, 12) and region.CFrame.Position == V(2, 4, 6))
+        local turned = CFrame.new(1, 2, 3) * CFrame.Angles(0.1, 0.2, 0.3)
+        assert(service:DeserializeValue(service:SerializeValue(turned)) == turned)
+        -- Tables come back whole and new, a shared one as two.
+        local inner = { size = V(4, 1, 4) }
+        local built = { name = "Base", parts = { inner, inner }, [7] = "seven" }
+        local back = service:DeserializeValue(service:SerializeValue(built, Enum.SerializationFormat.Binary))
+        assert(back.name == "Base" and back["7"] == "seven" and #back.parts == 2 and back.parts[1].size == inner.size and back.parts[1] ~= back.parts[2])
+        -- Errors.
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, service, ...)
+            assert(not ok and string.find(err, want, 1, true), `{want}: {err}`)
+        end
+        local write, read = service.SerializeValue, service.DeserializeValue
+        fails("Argument 1 missing or nil", write, nil)
+        for _, bad in { workspace, print, DateTime.now(), Enum.Material, { { print } } } do
+            fails("value contains a type that cannot be serialized", write, bad)
+        end
+        local loop = {}
+        loop.a = loop
+        fails("tables cannot be cyclic", write, loop)
+        fails("Invalid table key type used", write, { [true] = 1 })
+        fails("Unable to cast string to SerializationFormat", write, 1, "x")
+        fails("not supported", write, 1, Enum.SerializationFormat.Json)
+        local deep = {}
+        for _ = 1, 99 do deep = { deep } end
+        assert(service:DeserializeValue(write(service, deep)))
+        fails("nested deeper than the maximum of 100", write, { deep })
+        fails("more than the maximum of 250000 table entries", write, table.create(250001, true))
+        fails("more than the maximum of 4194304 bytes", write, string.rep("a", 4 * 1024 * 1024 + 1))
+        for data, want in {
+            [""] = "Unexpected end of file while reading bytes",
+            ["\6\1\0"] = "Unexpected end of file while reading bytes",
+            zzzz = "Unknown serialization type",
+            ["\3\1\0"] = "buffer has data after the serialized value",
+            ["\3\2"] = "VariantSerializer bool is not 0 or 1",
+            ["\2\9\0\0\0a"] = "VariantSerializer length exceeds remaining data",
+            ["\7\255\255\255\255"] = "VariantSerializer length exceeds remaining data",
+            ["\20" .. string.rep("\0", 12) .. "\99"] = "VariantSerializer CFrame orientation is invalid",
+            [string.rep("\7\1\0\0\0", 100) .. "\7\0\0\0\0"] = "VariantSerializer nesting exceeds the maximum depth",
+        } do
+            fails(want, read, buffer.fromstring(data))
+        end
+        fails("Unable to cast string to buffer", read, "zzzz")
+        assert(service:DeserializeValue(buffer.fromstring("\21\3\0\0\0Foo\0\0\0\0")) == nil)
+    "#,
+        ],
+        0,
+    );
+}
