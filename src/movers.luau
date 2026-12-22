@@ -278,7 +278,13 @@ return function(host, env)
 	-- GRIP only offsets its walk, by HOLD of its acceleration, and a stronger one
 	-- carries it off with what is left. Humanoids stay upright, so only turns about the
 	-- vertical act, at the fraction of their speed that Studio's humanoids leave them.
-	local GRIP, HOLD, TURN, ALIGN = 820, 1 / 103, 0.6, 0.36
+	local GRIP, HOLD, TURN = 820, 1 / 103, 0.6
+	-- The speed a step leaves something that far from its goal, pulled as align
+	-- constraints pull parts: a critically damped spring of half their Responsiveness.
+	local function sprung(v, gap, responsiveness, dt)
+		local rate = responsiveness / 2 * dt
+		return (v + gap * (rate * rate / dt)) / (1 + rate) ^ 2
+	end
 	local function moversOn(model)
 		local list, seen = {}, {}
 		for _, d in model:GetDescendants() do
@@ -464,7 +470,7 @@ return function(host, env)
 						speed = e / dt
 						forces = { math.huge, math.huge, math.huge }
 					else
-						speed = e * math.min(o.Responsiveness, 1 / dt)
+						speed = sprung(root.AssemblyLinearVelocity, e, o.Responsiveness, dt)
 						if speed.Magnitude > o.MaxVelocity then
 							speed = speed.Unit * o.MaxVelocity
 						end
@@ -481,7 +487,7 @@ return function(host, env)
 					if yaw then
 						local speed, most = yaw / dt, math.huge
 						if not o.RigidityEnabled then
-							speed = yaw * math.min(o.Responsiveness * ALIGN, 1 / dt)
+							speed = sprung(w, yaw, o.Responsiveness, dt)
 							speed = math.clamp(speed, -o.MaxAngularVelocity, o.MaxAngularVelocity)
 							most = o.MaxTorque / inertia * dt
 						end

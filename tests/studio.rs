@@ -2,12 +2,15 @@
 //! the one Studio gave. See tests/studio/README.md.
 use std::{collections::BTreeMap, fs, process::Command};
 
-const FILES: [(&str, &str, bool); 5] = [
+const FILES: [(&str, &str, bool); 8] = [
     ("trees", "trees", false),
     ("trees", "trees-deferred", true),
     ("signals", "signals", false),
     ("signals", "signals-deferred", true),
     ("values", "values", false),
+    ("joints", "joints", false),
+    ("welds", "welds", false),
+    ("paths", "paths", false),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio.

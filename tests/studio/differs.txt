@@ -25,3 +25,12 @@ trees: bounce trace: bounces are lower, since contacts are met earlier in a fram
 trees: hinge2: a motorless hinge swings a little slower
 values: rest gap: Studio's parts rest up to 0.024 studs inside the floor
 values: slides: sliding parts stop within 0.15 studs of Studio's
+
+# Joints
+joints: j c0 anchored part1: Studio places a new joint's parts only when something reads them, so a side anchored in between stays where it was
+joints: j motor transform: Studio shows a Motor6D's Transform on parts outside a Model after a frame
+joints: bav: the speed differs by 0.00001
+joints: bv: the speed differs by 0.00002
+joints: alignpos sag: Studio's hang 0.0001 studs lower
+joints: alignpos sag weak: the same
+welds: k events: writing C0 reports the part's own CFrame change at once here, and with the next frame in Studio
