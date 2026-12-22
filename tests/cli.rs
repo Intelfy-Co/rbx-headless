@@ -22100,3 +22100,63 @@ fn clients_get_the_same_globals_and_older_input_members() {
         0,
     );
 }
+
+#[test]
+fn package_links_connections_and_handles_answer_as_in_studio() {
+    run(
+        &[
+            "-p",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/links.rbxlx"),
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and err == want, tostring(err))
+        end
+        local link = game:GetService("ServerStorage").PackageLink
+        assert(link.PackageId == "rbxassetid://123456" and link.PackageContent.Uri == link.PackageId)
+        assert(link.VersionNumber == 7 and link.DefaultName == "Pack")
+        fails("Unable to assign property PackageId. Property is read only", function() link.PackageId = "x" end)
+        fails("The current thread cannot write 'DefaultName' (lacking capability NotAccessible)", function() link.DefaultName = "x" end)
+        fails("ServerStorage.PackageLink cannot be cloned", link.Clone, link)
+
+        local p = game:GetService("Players").Player1
+        local net = game:GetService("NetworkServer"):GetChildren()
+        assert(#net == 1 and net[1].Name == "ServerReplicator" and net[1]:GetPlayer() == p)
+        local other = headless.join(2)
+        assert(#game:GetService("NetworkServer"):GetChildren() == 2)
+        headless.leave(other)
+        assert(#game:GetService("NetworkServer"):GetChildren() == 1)
+
+        local assets, market = game:GetService("AssetService"), game:GetService("MarketplaceService")
+        headless.assetVersions = { [1818] = { 11, 12, 13 } }
+        assert(assets:GetLatestVersionUriAsync(Content.fromUri("rbxassetid://1818")).Uri == "rbxassetid://1818&version=3")
+        assert(assets:GetLatestVersionUriAsync("rbxasset://x.json").Uri == "rbxasset://x.json")
+        assert(assets:GetLatestVersionUriAsync(Content.none) == Content.none)
+        headless.ownedGamePasses[p.UserId] = { [5] = true }
+        assert(market:GetPassOwnershipAsync(p, 5).Owned and not market:GetPassOwnershipAsync(p, 6).Active)
+        fails("Argument 2 missing or nil", market.GetPassOwnershipAsync, market, p)
+
+        -- A client's handle waits for its instance to arrive.
+        local box, late = Instance.new("Folder"), Instance.new("Folder")
+        box.Name, late.Name = "Box", "Late"
+        late.Parent = game:GetService("ServerStorage")
+        box:SetAttribute("late", late)
+        box.Parent = game:GetService("ReplicatedStorage")
+        assert(box:GetAttribute("late"):Wait() == late and InstanceHandle.new(nil):Wait() == nil)
+        task.delay(1, function() late.Parent = game:GetService("ReplicatedStorage") end)
+        headless.client(p, [[
+            local handle = game:GetService("ReplicatedStorage"):WaitForChild("Box"):GetAttribute("late")
+            local start = os.clock()
+            assert(handle:Wait(0.5) == nil and os.clock() - start < 0.6)
+            local ok, err = pcall(handle.Wait, handle, 0)
+            assert(not ok and err == "illegal argument #2 (timeOut must be greater than 0)")
+            assert(handle:Wait().Name == "Late" and os.clock() - start > 0.9)
+            local replicator = game:GetService("NetworkClient"):GetChildren()[1]
+            assert(replicator.ClassName == "ClientReplicator" and replicator:GetPlayer() == game:GetService("Players").LocalPlayer)
+        ]])
+    "#,
+        ],
+        0,
+    );
+}

@@ -591,10 +591,12 @@ return function(host, env, world, heartbeat, signal)
 		assert(terrain.Parent == world, "Terrain edits require the server")
 		if mat == Enum.Material.Air then
 			host.eraseTerrain(terrain, { cf = cf, size = size, kind = kind })
+			host.stirWater()
 			return
 		end
 		host.limit("terrainPrimitive")
 		if fill then
+			host.stirWater()
 			host.overwriteTerrain(terrain, { cf = cf, size = size, kind = kind }, mat)
 			return host.addFill(terrain, cf, size, kind, mat)
 		end
@@ -633,6 +635,16 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		return wet
+	end
+	-- The top of the highest water a box touches, or nil.
+	function host.waterLevel(cf, size)
+		local level
+		for _, id in host.overlap(cf, size, "Block") do
+			if terrainParts[id] == Enum.Material.Water and (not level or terrainTops[id] > level) then
+				level = terrainTops[id]
+			end
+		end
+		return level
 	end
 	local clearGrid, ensureGrid = host.voxels(host, world, terrainShape, function(id)
 		if terrainParts[id] then
@@ -1289,6 +1301,7 @@ return function(host, env, world, heartbeat, signal)
 			return tr
 		end)
 		method("Terrain", "PasteRegion", function(t, tr, corner, pasteEmpty)
+			host.stirWater()
 			if typeof(tr) ~= "Instance" or tr.ClassName ~= "TerrainRegion" then
 				error(`Unable to cast {typeof(tr)} to TerrainRegion`, 2)
 			elseif typeof(corner) ~= "Vector3int16" then
@@ -1327,6 +1340,7 @@ return function(host, env, world, heartbeat, signal)
 		return Vector3.new(x, y, z) * 4 + Vector3.one * 2
 	end)
 	method("Terrain", "Clear", function(t)
+		host.stirWater()
 		assert(t.Parent == world, "Terrain edits require the server")
 		for id in terrainParts do
 			host.remove(id)
@@ -2048,6 +2062,7 @@ return function(host, env, world, heartbeat, signal)
 				"assets",
 				"composition",
 				"libraries",
+				"links",
 				"testing",
 				"unreleased",
 				"audio",
@@ -2064,6 +2079,7 @@ return function(host, env, world, heartbeat, signal)
 				"drawings",
 				"faults",
 				"fluids",
+				"water",
 				"gamepadcursor",
 				"globals",
 				"handles",

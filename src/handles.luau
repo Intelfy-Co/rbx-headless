@@ -27,6 +27,29 @@ return function(host, env)
 		end
 		return target(s)
 	end
+	-- Waits for the instance to reach this client, up to a time if given. A handle of
+	-- nothing answers at once.
+	local function wait(...)
+		local handle, timeout = ...
+		local s = state(handle)
+		if not s then
+			error(
+				if handle == nil
+					then "missing argument #1 to 'Wait' (InstanceHandle expected)"
+					else `invalid argument #1 to 'Wait' (InstanceHandle expected, got {env.typeof(handle)})`,
+				2
+			)
+		elseif timeout ~= nil and type(timeout) ~= "number" then
+			error(`invalid argument #2 (number expected, got {env.typeof(timeout)})`, 2)
+		elseif timeout and not (timeout > 0) then
+			error("illegal argument #2 (timeOut must be greater than 0)", 0)
+		end
+		local waited = 0
+		while s.instance and not target(s) and waited < (timeout or math.huge) do
+			waited += env.task.wait()
+		end
+		return target(s)
+	end
 	make, state = host.datatype("InstanceHandle", {
 		index = function() end,
 		eq = function(a, b)
@@ -43,7 +66,7 @@ return function(host, env)
 	local sample = make({})
 	host.wrapIndex(sample, function()
 		return function(handle, k)
-			return if k == "Get" then read else unknown(handle, k)
+			return if k == "Get" then read elseif k == "Wait" then wait else unknown(handle, k)
 		end
 	end)
 	host.wrapIndex(sample, function()

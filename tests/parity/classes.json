@@ -2413,7 +2413,8 @@
   },
   {
    "class": "NetworkReplicator",
-   "area": "Networking"
+   "area": "Networking",
+   "probe": "game:GetService(\"NetworkServer\"):FindFirstChildOfClass(\"ServerReplicator\")"
   },
   {
    "class": "NetworkSettings",
@@ -2423,7 +2424,8 @@
   },
   {
    "class": "PackageLink",
-   "area": "Studio and testing"
+   "area": "Studio and testing",
+   "probe": "game:GetService(\"ServerStorage\"):FindFirstChildOfClass(\"PackageLink\")"
   },
   {
    "class": "PatchMapping",

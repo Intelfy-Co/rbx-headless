@@ -335,6 +335,10 @@ return function(host, env, holder)
 			if not blowing(world) then
 				return Vector3.zero
 			end
+			-- Water has drag of its own, which the sensor leaves out.
+			if host.submerged(part) >= 1 then
+				return Vector3.zero
+			end
 			local through = part.AssemblyLinearVelocity - world.GlobalWind * WIND
 			local v = (select(i, forces(part, through, part.AssemblyAngularVelocity, part.CFrame)))
 			if key == "CenterOfPressure" and v ~= Vector3.zero then
@@ -343,6 +347,19 @@ return function(host, env, holder)
 			return v
 		end)
 	end
+	-- The air holds a part up a little too, by what is not under water.
+	output("FluidForceSensor", "BuoyancyForce", Vector3.zero, function(part)
+		local world = worldOf(part)
+		if not blowing(world) then
+			return Vector3.zero
+		end
+		local volume = part.Mass / part.CurrentPhysicalProperties.Density
+		local dry = 1 - (host.submerged(part))
+		return Vector3.yAxis * (dry * volume * density(world, part.Position.Y) * world.Gravity)
+	end)
+	output("FluidForceSensor", "BuoyancyTorque", Vector3.zero, function()
+		return Vector3.zero
+	end)
 	host.method("FluidForceSensor", "EvaluateAsync", function(o, ...)
 		for i, want in { "Vector3", "Vector3", "CFrame" } do
 			local v = select(i, ...)
@@ -360,4 +377,5 @@ return function(host, env, holder)
 		end
 		return forces(part, linear, angular, cf)
 	end)
+	host.water(host, env, surface)
 end
