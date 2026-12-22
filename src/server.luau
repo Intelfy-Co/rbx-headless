@@ -701,6 +701,7 @@ host.reflection(host, shared)
 host.rigs(host, shared)
 host.drawings(host, shared)
 host.retired(host)
+host.haptics(host, shared)
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")
