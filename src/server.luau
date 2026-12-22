@@ -1055,10 +1055,50 @@ end
 -- one skips the checks and computed values above unless a phase guards its members.
 do
 	local native, phases = host.rawGet, host.phases
+	local classes = setmetatable({}, { __mode = "k" })
+	-- What a Part holds is what it reads, and a class has one function for a method.
+	local PART = { Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Shape = true, Size = true }
+	local methods = {}
+	for _, name in
+		{
+			"FindFirstAncestorOfClass",
+			"FindFirstAncestorWhichIsA",
+			"FindFirstChild",
+			"FindFirstChildOfClass",
+			"FindFirstChildWhichIsA",
+			"GetChildren",
+			"GetDescendants",
+			"IsA",
+			"IsDescendantOf",
+		}
+	do
+		methods[name] = {}
+	end
 	host.wrapIndex(game, function(index)
 		return function(o, k)
-			if (k == "Parent" or k == "ClassName" or k == "Name") and not phases.guarded then
+			if phases.guarded then
+				return index(o, k)
+			elseif k == "Parent" or k == "Name" then
 				return native(o, k)
+			end
+			local class = classes[o]
+			if not class then
+				class = native(o, "ClassName")
+				classes[o] = class
+			end
+			if k == "ClassName" then
+				return class
+			elseif class == "Part" and PART[k] then
+				return native(o, k)
+			end
+			local known = methods[k]
+			if known then
+				local fn = known[class]
+				if not fn then
+					fn = index(o, k)
+					known[class] = fn
+				end
+				return fn
 			end
 			return index(o, k)
 		end
