@@ -304,6 +304,20 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             })?,
         )?;
     }
+    // The instances in a model's bytes, such as the operands a union saves.
+    host.set(
+        "modelInstances",
+        lua.create_function(|lua, data: mlua::LuaString| {
+            let items = Document::from_bytes(data.as_bytes(), DocumentKind::Model)
+                .and_then(Document::into_instance_array)
+                .map_err(Error::external)?;
+            let out = lua.create_table()?;
+            for (i, item) in items.into_iter().enumerate() {
+                out.raw_set(i + 1, instance_to_lua(lua, item)?)?;
+            }
+            Ok(out)
+        })?,
+    )?;
     if let Some(blob) = terrain {
         host.set(
             "savedTerrain",

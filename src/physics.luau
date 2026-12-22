@@ -469,6 +469,10 @@ return function(host, env, world, heartbeat, signal)
 					end
 					id = solids[key]
 				end
+				-- Physics data of another version leaves the operations saved with it.
+				if not id then
+					id = host.savedOperations(p) or false
+				end
 				read[p] = id
 			end
 			return id or nil

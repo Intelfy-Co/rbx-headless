@@ -4032,6 +4032,49 @@ fn geometry_service_leaves_exact_solids() {
     )
 }
 
+// Solid modeling works on the operations saved in a union, not its hulls, and a union
+// whose physics data cannot be read collides as they leave it.
+#[test]
+fn saved_unions_keep_their_exact_operations() {
+    let place = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/unions/unions.project.json");
+    run(
+        &["-p", place.to_str().unwrap()],
+        r#"
+ local V=Vector3.new
+ local G=game:GetService("GeometryService")
+ local folder=workspace:FindFirstChild("ell_Default",true).Parent
+ local function near(a,b,what,slack) assert(a and math.abs(a-b)<(slack or 1e-3),`{what}: {a}, not {b}`) end
+ local function mass(u) return u.Mass/u.CurrentPhysicalProperties.Density end
+ local function volume(list) local sum=0 for _,u in list do sum+=mass(u) end return sum end
+ local far=Instance.new("Part") far.Size=Vector3.one far.Position=V(500,0,0)
+ -- Whatever they collide as, their operations leave these volumes.
+ for name,want in {ell_Default=96,ell_Hull=96,ell_Box=96,ell_Precise=96,gs_off=96,hole_Default=48,resized=48} do
+  local u=folder[name] near(volume(G:SubtractAsync(u,{far})),want,name)
+ end
+ near(volume(G:SubtractAsync(folder.ball_Default,{far})),88.35,"ball_Default",0.2)
+ -- Default hulls slope into the notch beside the cube; the operations do not.
+ local ell=folder.ell_Default local notch=Instance.new("Part") notch.Size=Vector3.one notch.Position=ell.Position+V(1,1.5,0)
+ near(volume(G:IntersectAsync(notch,{ell})),0.5,"notch")
+ local plug=Instance.new("Part") plug.Size=V(2,4,2) plug.Position=folder.hole_Default.Position
+ near(volume(G:UnionAsync(folder.hole_Default,{plug})),64,"plugged")
+ -- An operation on a clone of a clone, and on the older methods.
+ local copy=folder.hole_Default:Clone():Clone() copy.Parent=workspace
+ near(mass(copy:UnionAsync({plug})),64,"older method") copy:Destroy()
+ -- Physics data of an unknown version leaves the operations to collide as.
+ local old=ell:Clone() old.PhysicalConfigData="old" old.Position=V(200,50,0) old.Parent=workspace
+ local function top(x,z) local hit=workspace:Raycast(V(200+x,80,z),V(0,-60,0)) return hit and hit.Position.Y-50 end
+ near(mass(old),96,"old mass") near(top(-1,0),2,"old cube") near(top(1.5,0),1,"old bar") near(top(2,3.5),1,"old bar end") assert(top(-1,3.5)==nil)
+ -- Operations that cannot be read, or that leave another box, are not used.
+ for _,data in {"junk",folder.hole_Default.ChildData2} do
+  local bad=ell:Clone() bad.PhysicalConfigData="old" bad.ChildData2=data bad.Position=V(200,50,0) old.Parent=nil bad.Parent=workspace
+  near(top(-1,3.5),2,"box") bad:Destroy()
+ end
+ "#,
+        true,
+    );
+}
+
 // Unions and MeshParts Studio saved collide as the hulls in their physics data. The
 // shapes are described in tests/fixtures/unions/README.md.
 #[test]
