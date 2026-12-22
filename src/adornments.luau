@@ -9,11 +9,24 @@
 -- sphere of Radius, a cylinder of Height along Z with Radius, InnerRadius and
 -- Angle, a cone from its base at the origin to its tip Height along the look
 -- direction, an image of Size in the XY plane, and a line of Length along the look
--- direction within half its Thickness in pixels. Roblox does not document where a
+-- direction within half its Thickness in pixels. A pyramid, as Studio draws it, has a
+-- base of Sides equal edges about the origin in the XY plane, one of them lowest and
+-- level, Size tall along Y, and its tip Height along the look direction. Roblox does not document where a
 -- cylinder's Angle sector starts; here it turns counterclockwise from the X axis.
 -- Adornments drawn on top (AlwaysOnTop with Default shading, or XRay, XRayShaded
 -- or AlwaysOnTop shading) take the mouse first, by ZIndex and then distance; the
 -- others only when nothing in the world is nearer.
+--
+-- Handles and ArcHandles follow Studio, measured in a playtest on 2026-12-22, since
+-- Roblox does not document their shapes. Parts never hide them.
+-- * Resize handles are balls 2 studs off each face. ArcHandles have two balls an axis,
+--   2 studs past half the part's diagonal: X's lie along Z, Y's along X and Z's along
+--   Y. A ball's radius is half a stud, or 0.0171 of its distance from the camera if more.
+-- * Movement handles are arrows from half a stud off the face, as long as 0.183 of
+--   their distance from the camera, met within 0.0217 of it.
+-- * Handles fires MouseEnter on every move over a handle, and ArcHandles once.
+-- * A drag runs along the axis through the point grabbed, or around the arc's axis
+--   from the ball's center, both as they were when the button went down.
 return function(host, env)
 	local headless = env.headless
 	local V = Vector3.new
@@ -22,6 +35,14 @@ return function(host, env)
 		host.property("HandleAdornment", name, function(o)
 			return host.event(o, name)
 		end)
+	end
+	local HANDLES = { "MouseButton1Down", "MouseButton1Up", "MouseEnter", "MouseLeave", "MouseDrag" }
+	for _, class in { "Handles", "ArcHandles" } do
+		for _, name in HANDLES do
+			host.property(class, name, function(o)
+				return host.event(o, name)
+			end)
+		end
 	end
 	local RANGE = 10000
 	local S = Enum.AdornShading
@@ -137,6 +158,33 @@ return function(host, env)
 			return p.X * p.X + p.Y * p.Y <= at * at
 		end)
 	end
+	function HIT.PyramidHandleAdornment(a, o, d)
+		local height, sides = a.Height, math.max(a.Sides, 3)
+		if height <= 0 or a.Size <= 0 then
+			return nil
+		end
+		-- From the center to an edge. An odd base has a corner opposite each edge.
+		local inner = if sides % 2 == 0 then a.Size / 2 else a.Size / (1 + 1 / math.cos(math.pi / sides))
+		local from, to = 0, math.huge
+		local function cut(normal, at)
+			local left, rate = at - normal:Dot(o), normal:Dot(d)
+			if math.abs(rate) < 1e-12 then
+				if left < 0 then
+					to = -1
+				end
+			elseif rate > 0 then
+				to = math.min(to, left / rate)
+			else
+				from = math.max(from, left / rate)
+			end
+		end
+		cut(Vector3.zAxis, 0)
+		for i = 0, sides - 1 do
+			local turn = -math.pi / 2 + i * 2 * math.pi / sides
+			cut(V(math.cos(turn), math.sin(turn), -inner / height), inner)
+		end
+		return if from <= to then from else nil
+	end
 	function HIT.ImageHandleAdornment(a, o, d)
 		if math.abs(d.Z) < 1e-12 then
 			return nil
@@ -185,12 +233,212 @@ return function(host, env)
 				or a:IsA("SphereHandleAdornment")
 				or a:IsA("CylinderHandleAdornment")
 				or a:IsA("ConeHandleAdornment")
+				or a:IsA("PyramidHandleAdornment")
 			then a.Shading
 			else S.Default
 		if shading == S.Default then
 			return a.AlwaysOnTop
 		end
 		return shading == S.XRay or shading == S.XRayShaded or shading == S.AlwaysOnTop
+	end
+
+	-- Where a ray with a unit direction first meets a ball.
+	local function ball(o, d, center, radius)
+		local to = center - o
+		local along = to:Dot(d)
+		local disc = radius * radius - (to:Dot(to) - along * along)
+		if disc < 0 then
+			return nil
+		end
+		local t = along - math.sqrt(disc)
+		return if t >= 0 then t else nil
+	end
+	-- The same for a rod with round ends.
+	local function rod(o, d, from, dir, length, radius)
+		local best = ball(o, d, from, radius)
+		local tip = ball(o, d, from + dir * length, radius)
+		if tip and (not best or tip < best) then
+			best = tip
+		end
+		local w = o - from
+		local u, v = d - dir * d:Dot(dir), w - dir * w:Dot(dir)
+		local a, b, c = u:Dot(u), u:Dot(v), v:Dot(v) - radius * radius
+		local disc = b * b - a * c
+		if a > 1e-12 and disc >= 0 then
+			local t = (-b - math.sqrt(disc)) / a
+			local at = (w + d * t):Dot(dir)
+			if t >= 0 and at >= 0 and at <= length and (not best or t < best) then
+				best = t
+			end
+		end
+		return best
+	end
+	local ARCS = {
+		{ Enum.Axis.X, Vector3.xAxis, Vector3.zAxis },
+		{ Enum.Axis.Y, Vector3.yAxis, Vector3.xAxis },
+		{ Enum.Axis.Z, Vector3.zAxis, Vector3.yAxis },
+	}
+	local function ballRadius(distance)
+		return math.max(0.5, 0.0171 * distance)
+	end
+	-- The handle of one object a ray meets first: how far, its face or axis, and a
+	-- function that measures a drag from here to another ray, or nil for no reading.
+	local function handleHit(h, o, d)
+		local part = h.Adornee
+		local cf, size = part.CFrame, part.Size
+		local bestT, which, drag = math.huge, nil, nil
+		if h.ClassName == "Handles" then
+			local moves = h.Style == Enum.HandlesStyle.Movement
+			for _, face in Enum.NormalId:GetEnumItems() do
+				if not h.Faces[face.Name] then
+					continue
+				end
+				local normal = Vector3.fromNormalId(face)
+				local dir = cf:VectorToWorldSpace(normal)
+				local surface = cf.Position + dir * math.abs((normal * size / 2):Dot(normal))
+				local t
+				if moves then
+					local away = (surface - o).Magnitude
+					t = rod(o, d, surface + dir * 0.5, dir, 0.183 * away, 0.0217 * away)
+				else
+					local center = surface + dir * 2
+					t = ball(o, d, center, ballRadius((center - o).Magnitude))
+				end
+				if t and t < bestT then
+					local grabbed = o + d * t
+					bestT, which = t, face
+					function drag(origin, along)
+						-- The point of the axis nearest to the ray.
+						local w, b = grabbed - origin, dir:Dot(along)
+						local denom = 1 - b * b
+						if denom < 1e-9 then
+							return nil
+						end
+						return (b * along:Dot(w) - dir:Dot(w)) / denom
+					end
+				end
+			end
+			return bestT, which, drag
+		end
+		local reach = size.Magnitude / 2 + 2
+		for _, arc in ARCS do
+			if not h.Axes[arc[1].Name] then
+				continue
+			end
+			for _, side in { 1, -1 } do
+				local ref = cf:VectorToWorldSpace(arc[3] * side)
+				local center = cf.Position + ref * reach
+				local t = ball(o, d, center, ballRadius((center - o).Magnitude))
+				if t and t < bestT then
+					local axis = cf:VectorToWorldSpace(arc[2])
+					local middle = cf.Position
+					bestT, which = t, arc[1]
+					function drag(origin, along)
+						local facing = along:Dot(axis)
+						if math.abs(facing) < 1e-9 then
+							return nil
+						end
+						local far = (middle - origin):Dot(axis) / facing
+						if far <= 1e-9 then
+							return nil
+						end
+						local v = origin + along * far - middle
+						return math.atan2(ref:Cross(v):Dot(axis), ref:Dot(v)), v.Magnitude - reach
+					end
+				end
+			end
+		end
+		return bestT, which, drag
+	end
+	local function watchHandles(p)
+		local world = headless.clientGame(p)
+		local input = world:GetService("UserInputService")
+		local workspace = world:GetService("Workspace")
+		local over, overWhich, held = nil, nil, nil
+		local function live(h, gui)
+			return h.Visible and h.Adornee and h.Adornee:IsDescendantOf(workspace) and h:IsDescendantOf(gui)
+		end
+		local function guiOf()
+			local me = world:GetService("Players").LocalPlayer
+			return me and me:FindFirstChildOfClass("PlayerGui")
+		end
+		local function rayAt(io)
+			local camera = workspace.CurrentCamera
+			local ray = camera and camera:ScreenPointToRay(io.Position.X, io.Position.Y)
+			if ray then
+				return ray.Origin, ray.Direction.Unit
+			end
+			return nil, nil
+		end
+		local function target(o, d)
+			local gui = guiOf()
+			local best, which, drag, bestT = nil, nil, nil, RANGE
+			for _, h in if gui and o then gui:GetDescendants() else {} do
+				if (h.ClassName == "Handles" or h.ClassName == "ArcHandles") and live(h, gui) then
+					local t, w, f = handleHit(h, o, d)
+					if w and t < bestT then
+						best, which, drag, bestT = h, w, f, t
+					end
+				end
+			end
+			return best, which, drag
+		end
+		local BUTTON = { [Enum.UserInputType.MouseButton1] = true, [Enum.UserInputType.Touch] = true }
+		host.onClient(p, function()
+			input.InputBegan:Connect(function(io, processed)
+				if not BUTTON[io.UserInputType] or processed or held then
+					return
+				end
+				local h, which, drag = target(rayAt(io))
+				if h then
+					held = { h = h, which = which, drag = drag, kind = io.UserInputType }
+					host.event(h, "MouseButton1Down"):fire(which)
+				end
+			end)
+			-- The button coming up ends the drag wherever the mouse is.
+			input.InputEnded:Connect(function(io)
+				if held and io.UserInputType == held.kind then
+					local was = held
+					held = nil
+					host.event(was.h, "MouseButton1Up"):fire(was.which)
+				end
+			end)
+			input.InputChanged:Connect(function(io, processed)
+				local mouse = io.UserInputType == Enum.UserInputType.MouseMovement
+				if not mouse and io.UserInputType ~= Enum.UserInputType.Touch then
+					return
+				end
+				local o, d = rayAt(io)
+				if held and o and mouse == (held.kind == Enum.UserInputType.MouseButton1) then
+					local gui = guiOf()
+					if not (gui and live(held.h, gui)) then
+						held = nil
+					else
+						local a, b = held.drag(o, d)
+						if a then
+							host.event(held.h, "MouseDrag"):fire(held.which, a, b)
+						end
+					end
+				end
+				if not mouse then
+					return
+				end
+				local h, which
+				if not processed then
+					h, which = target(o, d)
+				end
+				local entered = h ~= over or which ~= overWhich
+				if entered and over and over.Parent then
+					local old, oldWhich = over, overWhich
+					over, overWhich = h, which
+					host.event(old, "MouseLeave"):fire(oldWhich)
+				end
+				over, overWhich = h, which
+				if h and (entered or h.ClassName == "Handles") then
+					host.event(h, "MouseEnter"):fire(which)
+				end
+			end)
+		end)
 	end
 
 	local function watchAdornments(p)
@@ -293,5 +541,6 @@ return function(host, env)
 			started(p, ...)
 		end
 		watchAdornments(p)
+		watchHandles(p)
 	end
 end
