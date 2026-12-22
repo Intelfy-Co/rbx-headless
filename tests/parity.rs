@@ -2,7 +2,9 @@
 //! in the simulator, and keeps the generated part of docs/parity.md current.
 //!
 //! The baseline is tests/parity/roblox-api.json (rebuild it with
-//! tests/parity/refresh.py). Each member is probed on a live object of its
+//! tests/parity/refresh.py): every class, member, enum item, datatype, library
+//! and global Roblox gives game scripts. Whatever has no probe counts as missing,
+//! so the figures cannot leave anything out. Each member is probed on a live object of its
 //! class, each datatype member on the datatype's global table or a value of
 //! it, and each Roblox global from inside a ModuleScript. When the report
 //! changes, run:
@@ -30,6 +32,12 @@ fn probe_source(classes: &[Value], datatypes: &[Value], baseline: &Value) -> Str
     src += &serde_json::to_string(&baseline["datatypes"]).unwrap();
     src += "]==])\nlocal globals = http:JSONDecode([==[";
     src += &serde_json::to_string(&baseline["globals"]).unwrap();
+    src += "]==])\nlocal libraries = http:JSONDecode([==[";
+    src += &serde_json::to_string(&baseline["libraries"]).unwrap();
+    src += "]==])\nlocal luaGlobals = http:JSONDecode([==[";
+    src += &serde_json::to_string(&baseline["luaGlobals"]).unwrap();
+    src += "]==])\nlocal enums = http:JSONDecode([==[";
+    src += &serde_json::to_string(&baseline["enums"]).unwrap();
     src += "]==])\nlocal datatypes = {\n";
     for entry in datatypes {
         let name = entry["datatype"].as_str().unwrap();
@@ -44,12 +52,12 @@ fn probe_source(classes: &[Value], datatypes: &[Value], baseline: &Value) -> Str
     }
     src += "}\nlocal probes = {\n";
     for entry in classes {
-        let _ = writeln!(
-            src,
-            "\t{{ class = {:?}, make = function() return {} end }},",
-            entry["class"].as_str().unwrap(),
-            entry["probe"].as_str().unwrap()
-        );
+        let make = match entry["probe"].as_str() {
+            Some(probe) => format!("function() return {probe} end"),
+            None => "nil".into(),
+        };
+        let class = entry["class"].as_str().unwrap();
+        let _ = writeln!(src, "\t{{ class = {class:?}, make = {make} }},");
     }
     src += r#"}
 local function available(obj, kind, name)
@@ -71,28 +79,34 @@ local function available(obj, kind, name)
 	end
 	return typeof(obj) == "Instance" or value ~= nil
 end
-local out, oldOut = {}, {}
+local out, oldOut, failed = {}, {}, {}
 for _, probe in probes do
-	local ok, obj = pcall(probe.make)
+	local ok, obj = true, nil
+	if probe.make then
+		ok, obj = pcall(probe.make)
+	end
 	local function measure(members)
+		-- One string per class, "methods|events|callbacks|properties", since a log
+		-- holds 48 KB.
 		local row = {}
 		for _, kind in { "methods", "events", "callbacks", "properties" } do
 			local bits = {}
 			for _, name in members[kind] do
 				table.insert(bits, if ok and obj ~= nil and available(obj, kind, name) then "1" else "0")
 			end
-			row[kind] = table.concat(bits)
+			table.insert(row, table.concat(bits))
 		end
-		return row
+		return table.concat(row, "|")
 	end
-	local row = measure(api[probe.class])
+	if api[probe.class] then
+		out[probe.class] = measure(api[probe.class])
+	end
 	if old[probe.class] then
 		oldOut[probe.class] = measure(old[probe.class])
 	end
-	if not ok or obj == nil then
-		row.error = tostring(obj)
+	if probe.make and (not ok or obj == nil) then
+		failed[probe.class] = tostring(obj):sub(1, 300)
 	end
-	out[probe.class] = row
 end
 -- A datatype member counts when indexing it succeeds: a function for a method, a
 -- value on a table, and anything a datatype value returns without raising.
@@ -127,7 +141,7 @@ for _, d in datatypes do
 end
 -- Globals are looked up where a game script sees them: inside a ModuleScript.
 local module = Instance.new("ModuleScript")
-module.Source = "local env = getfenv() return function(name) return env[name] ~= nil end"
+module.Source = "local env = getfenv() return function(name, member) local v = env[name] if member then return type(v) == \"table\" and v[member] ~= nil end return v ~= nil end"
 local defined = require(module)
 local globalOut = {}
 for _, kind in { "functions", "properties" } do
@@ -137,7 +151,27 @@ for _, kind in { "functions", "properties" } do
 	end
 	globalOut[kind] = table.concat(bits)
 end
-print("PARITY " .. http:JSONEncode({ classes = out, deprecated = oldOut, datatypes = typedOut, globals = globalOut }))
+local function bitsOf(names, test)
+	local bits = {}
+	for _, name in names do
+		table.insert(bits, if test(name) then "1" else "0")
+	end
+	return table.concat(bits)
+end
+local libraryOut, enumOut = {}, {}
+for library, names in libraries do
+	libraryOut[library] = bitsOf(names, function(name)
+		return defined(library, name)
+	end)
+end
+for enum, names in enums do
+	enumOut[enum] = bitsOf(names, function(name)
+		return (pcall(function()
+			return Enum[enum][name].Value
+		end))
+	end)
+end
+print("PARITY " .. http:JSONEncode({ failed = failed, classes = out, deprecated = oldOut, datatypes = typedOut, globals = globalOut, libraries = libraryOut, luaGlobals = bitsOf(luaGlobals, defined), enums = enumOut }))
 "#;
     src
 }
@@ -189,11 +223,19 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
     let mut areas: Vec<(&str, [Count; 3])> = Vec::new();
     let mut rows = String::new();
     let mut missing = String::new();
+    let mut unread = String::new();
+    let mut tracked = 0;
     for entry in classes {
         let class = entry["class"].as_str().unwrap();
+        // Classes with only deprecated members are in that figure alone.
+        if api.get(class).is_none() {
+            continue;
+        }
+        tracked += 1;
         let area = entry["area"].as_str().unwrap();
         let mut counts = [Count::default(); 3];
         let mut absent = Vec::new();
+        let mut unreadable = Vec::new();
         for kind in KINDS {
             let names = api[class][kind].as_array().unwrap();
             let bits = results["classes"][class][kind].as_str().unwrap();
@@ -203,7 +245,9 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
                 c.total += 1;
                 if bit == '1' {
                     c.have += 1;
-                } else if kind != "properties" {
+                } else if kind == "properties" {
+                    unreadable.push(name.as_str().unwrap());
+                } else {
                     absent.push(name.as_str().unwrap().to_string());
                 }
             }
@@ -229,6 +273,9 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
         if !absent.is_empty() {
             absent.sort();
             let _ = writeln!(missing, "- **{class}:** {}", absent.join(", "));
+        }
+        if !unreadable.is_empty() {
+            let _ = writeln!(unread, "- **{class}:** {}", unreadable.join(", "));
         }
     }
     // Deprecated members, all kinds together.
@@ -297,6 +344,55 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
         absent.sort();
         let _ = writeln!(typed_missing, "- **Roblox globals:** {}", absent.join(", "));
     }
+    let mut luau = Count::default();
+    let mut absent = Vec::new();
+    luau.add(tally(
+        &baseline["luaGlobals"],
+        &results["luaGlobals"],
+        "Luau globals",
+        &mut absent,
+    ));
+    for (library, names) in baseline["libraries"].as_object().unwrap() {
+        let mut gone = Vec::new();
+        luau.add(tally(
+            names,
+            &results["libraries"][library],
+            library,
+            &mut gone,
+        ));
+        absent.extend(gone.iter().map(|name| format!("{library}.{name}")));
+    }
+    if !absent.is_empty() {
+        let _ = writeln!(
+            typed_missing,
+            "- **Luau globals and libraries:** {}",
+            absent.join(", ")
+        );
+    }
+    let mut enums = Count::default();
+    let mut enum_missing = String::new();
+    for (name, items) in baseline["enums"].as_object().unwrap() {
+        let mut absent = Vec::new();
+        enums.add(tally(
+            items,
+            &results["enums"][name],
+            &format!("Enum.{name}"),
+            &mut absent,
+        ));
+        if !absent.is_empty() {
+            let _ = writeln!(enum_missing, "- **{name}:** {}", absent.join(", "));
+        }
+    }
+    let mut closed_rows = String::new();
+    let closed = baseline["closed"].as_object().unwrap();
+    for (class, why) in closed {
+        let _ = writeln!(
+            closed_rows,
+            "| {class} | {} | {} |",
+            why["capability"].as_str().unwrap(),
+            why["members"]
+        );
+    }
     let mut typed_calls = roblox_globals;
     typed_calls.add(typed_kind["constructors"]);
     typed_calls.add(typed_kind["methods"]);
@@ -305,16 +401,17 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
     );
     let _ = writeln!(
         out,
-        "**{}% of the methods, events and callbacks** that game scripts can use on the {} tracked classes are available ({} of {}). The baseline has {all} members, from the Roblox engine API reference fetched {}.\n",
+        "**{}% of the methods, events and callbacks** that Roblox gives game scripts are available ({} of {}), across all {tracked} classes that have any. The baseline is every one of the {all} members in the API dump of Studio {}, fetched {}. The {} classes closed to game scripts are [listed below](#classes-closed-to-game-scripts).\n",
         percent(calls),
-        classes.len(),
         calls.have,
         calls.total,
-        baseline["fetched"].as_str().unwrap_or("?")
+        baseline["studio"].as_str().unwrap(),
+        baseline["fetched"].as_str().unwrap_or("?"),
+        closed.len()
     );
     let _ = writeln!(
         out,
-        "**{}% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available ({} of {}), across {} tracked datatypes. Datatype properties are counted separately.\n",
+        "**{}% of the datatype constructors and methods and the Roblox globals** that game scripts can use are available ({} of {}), across all {} datatypes. Datatype properties are counted separately.\n",
         percent(typed_calls),
         typed_calls.have,
         typed_calls.total,
@@ -344,6 +441,12 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
         let _ = writeln!(out, "| {label} | {} |", typed_kind[kind].cell());
     }
     let _ = writeln!(out, "| Roblox globals | {} |", roblox_globals.cell());
+    let _ = writeln!(
+        out,
+        "| Luau globals and library members | {} |",
+        luau.cell()
+    );
+    let _ = writeln!(out, "| Enum items | {} |", enums.cell());
     out += "\n### By area\n\n| Area | Methods | Events and callbacks | Properties (readable) |\n| --- | --- | --- | --- |\n";
     for (area, c) in &areas {
         let _ = writeln!(
@@ -354,16 +457,22 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
             c[2].cell()
         );
     }
-    out += "\n### By class\n\n<details><summary>Every tracked class</summary>\n\n| Class | Area | Methods | Events and callbacks | Properties (readable) |\n| --- | --- | --- | --- | --- |\n";
+    out += "\n### By class\n\n<details><summary>Every class</summary>\n\n| Class | Area | Methods | Events and callbacks | Properties (readable) |\n| --- | --- | --- | --- | --- |\n";
     out += &rows;
-    out += "\n</details>\n\n### By datatype\n\n<details><summary>Every tracked datatype</summary>\n\n| Datatype | Area | Constructors and functions | Methods | Properties |\n| --- | --- | --- | --- | --- |\n";
+    out += "\n</details>\n\n### By datatype\n\n<details><summary>Every datatype</summary>\n\n| Datatype | Area | Constructors and functions | Methods | Properties |\n| --- | --- | --- | --- | --- |\n";
     out += &typed_rows;
     out += "\n</details>\n\n### Missing methods, events and callbacks\n\n<details><summary>By class</summary>\n\n";
     out += &missing;
+    out += "\n</details>\n\n### Missing properties\n\n<details><summary>By class</summary>\n\n";
+    out += &unread;
+    out += "\n</details>\n\n### Missing enum items\n\n<details><summary>By enum</summary>\n\n";
+    out += &enum_missing;
     out += "\n</details>\n\n### Missing datatype members and globals\n\n<details><summary>By datatype</summary>\n\n";
     out += &typed_missing;
     out += "\n</details>\n\n### Missing deprecated members\n\n<details><summary>By class</summary>\n\n";
     out += &old_missing;
+    out += "\n</details>\n\n### Classes closed to game scripts\n\nRoblox gives these to plugins (Plugin), Studio's debugger (LocalUser) or its own code (RobloxScript, RobloxEngine) only, by the capability ReflectionService lists.\n\n<details><summary>By class</summary>\n\n| Class | Needs | Members |\n| --- | --- | --- |\n";
+    out += &closed_rows;
     out += "\n</details>\n";
     out += END;
     out
@@ -372,30 +481,43 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
 #[test]
 fn parity_report_is_current() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let classes = read(&root.join("tests/parity/classes.json"))["classes"]
-        .as_array()
-        .unwrap()
-        .clone();
-    let datatypes = read(&root.join("tests/parity/datatypes.json"))["datatypes"]
-        .as_array()
-        .unwrap()
-        .clone();
     let baseline = read(&root.join("tests/parity/roblox-api.json"));
-    let api = &baseline["classes"];
-    for entry in &datatypes {
-        let name = entry["datatype"].as_str().unwrap();
-        assert!(
-            baseline["datatypes"].get(name).is_some(),
-            "{name} is missing from roblox-api.json; run tests/parity/refresh.py"
-        );
-    }
-    for entry in &classes {
-        let class = entry["class"].as_str().unwrap();
-        assert!(
-            api.get(class).is_some(),
-            "{class} is missing from roblox-api.json; run tests/parity/refresh.py"
-        );
-    }
+    // Everything in the baseline counts, listed with a probe or not.
+    let list = |file: &str, key: &str, name: &str, groups: &[&str]| -> Vec<Value> {
+        let mut entries = read(&root.join(file))[key].as_array().unwrap().clone();
+        for entry in &entries {
+            // Some classes define no member a game script can use.
+            let empty = baseline["empty"].as_array().unwrap().contains(&entry[name]);
+            assert!(
+                empty
+                    || groups.iter().any(|group| baseline[*group]
+                        .get(entry[name].as_str().unwrap())
+                        .is_some()),
+                "{} in {file} is not in roblox-api.json",
+                entry[name]
+            );
+        }
+        for group in groups {
+            for found in baseline[*group].as_object().unwrap().keys() {
+                if !entries.iter().any(|e| e[name] == found.as_str()) {
+                    entries.push(serde_json::json!({ name: found, "area": "Not sorted yet" }));
+                }
+            }
+        }
+        entries
+    };
+    let classes = list(
+        "tests/parity/classes.json",
+        "classes",
+        "class",
+        &["classes", "deprecated"],
+    );
+    let datatypes = list(
+        "tests/parity/datatypes.json",
+        "datatypes",
+        "datatype",
+        &["datatypes"],
+    );
     let dir = tempfile::tempdir().unwrap();
     let test = dir.path().join("parity.test.luau");
     fs::write(&test, probe_source(&classes, &datatypes, &baseline)).unwrap();
@@ -411,14 +533,21 @@ fn parity_report_is_current() {
         .lines()
         .find_map(|l| l.strip_prefix("PARITY "))
         .unwrap_or_else(|| panic!("probe printed no report: {out:?}"));
-    let results: Value = serde_json::from_str(line).unwrap();
-    for entry in &classes {
-        let class = entry["class"].as_str().unwrap();
-        assert!(
-            results["classes"][class].get("error").is_none(),
-            "probe for {class} failed: {}",
-            results["classes"][class]["error"]
-        );
+    let mut results: Value = serde_json::from_str(line).expect("the probe's report was cut short");
+    for group in ["classes", "deprecated"] {
+        for row in results[group].as_object_mut().unwrap().values_mut() {
+            let bits = row.as_str().unwrap().to_string();
+            *row = KINDS
+                .into_iter()
+                .zip(bits.split('|'))
+                .map(|(kind, bits)| (kind.to_string(), Value::from(bits)))
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+        }
+    }
+    // An empty Luau table encodes as an array.
+    if let Some(failed) = results["failed"].as_object() {
+        assert!(failed.is_empty(), "probes failed: {failed:#?}");
     }
     let section = render(&classes, &datatypes, &baseline, &results);
     let path = root.join("docs/parity.md");

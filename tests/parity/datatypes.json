@@ -225,6 +225,20 @@
    "datatype": "Vector3int16",
    "area": "World and physics",
    "probe": "Vector3int16.new(1, 2, 3)"
+  },
+  {
+   "datatype": "AdReward",
+   "area": "Platform services"
+  },
+  {
+   "datatype": "InstanceHandle",
+   "area": "Scripts and instances",
+   "probe": "InstanceHandle.new(workspace)"
+  },
+  {
+   "datatype": "User",
+   "area": "Players and characters",
+   "probe": "User.fromId(1)"
   }
  ]
 }
