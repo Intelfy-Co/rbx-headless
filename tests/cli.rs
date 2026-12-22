@@ -19992,3 +19992,39 @@ fn haptic_effects_play_on_devices_that_vibrate() {
         0,
     );
 }
+
+// Expected values are Studio's answers to the same code, probed on 2026-12-22.
+#[test]
+fn destroyed_instances_stay_readable_with_their_parent_locked() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local model, part = Instance.new("Model"), Instance.new("Part")
+        model.Name, part.Name, part.Parent, model.Parent = "Q", "Kid", model, workspace
+        model:SetAttribute("x", 5)
+        model:AddTag("T")
+        model:Destroy()
+        model:Destroy()
+        assert(model.Name == "Q" and model.Parent == nil and part.Parent == nil and part.Name == "Kid")
+        assert(model:GetAttribute("x") == 5 and model:HasTag("T") and #model:GetChildren() == 0)
+        assert(model:GetFullName() == "Q" and not model:IsDescendantOf(game) and tostring(part) == "Kid")
+        part.Transparency, part.Size, part.Position = 1, Vector3.one, Vector3.new(1, 2, 3)
+        assert(part.Transparency == 1 and part.Size == Vector3.one and part.CFrame.Position == Vector3.new(1, 2, 3))
+        local copy = model:Clone()
+        copy.Parent = workspace
+        assert(copy.Name == "Q" and copy.Parent == workspace)
+        local ok, err = pcall(function() model.Parent = workspace end)
+        assert(not ok and err == "The Parent property of Q is locked, current parent: NULL, new parent Workspace", err)
+        model.Parent = nil
+        local folder = Instance.new("Folder")
+        folder.Parent = model
+        assert(folder.Parent == model)
+        -- Destroyed parts are out of the world.
+        assert(#workspace:GetPartBoundsInBox(CFrame.new(1, 2, 3), Vector3.one) == 0)
+    "#,
+        ],
+        0,
+    );
+}
