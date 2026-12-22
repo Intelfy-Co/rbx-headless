@@ -320,16 +320,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 249. [ ] **Splitting solids.** GeometryService `SplitApartAsync`. Studio raised "This API is not yet released!" on 2026-12-21, so it waits for Roblox to release it.
 250. [ ] **Older saved shapes.** Unions and MeshParts whose saved physics data is of a version before 8 collide as their shape. Places not saved lately hold them, and they are boxes today (found in item 245). Needs samples saved by older Studios, since a current one writes version 8.
 251. [ ] **Saved unions as operands.** GeometryService and the older solid modeling methods work on a saved union's exact geometry, from the operations saved in its `ChildData2`, not its collision hulls (found in item 245).
-252. [x] **Body movers.** (#PR) BodyVelocity, BodyPosition, BodyGyro, BodyForce, BodyThrust and BodyAngularVelocity push the part holding them. They did nothing before, and many games still use them for knockback, flight and vehicles.
+252. [x] **Body movers.** (#62) BodyVelocity, BodyPosition, BodyGyro, BodyForce, BodyThrust and BodyAngularVelocity push the part holding them. They did nothing before, and many games still use them for knockback, flight and vehicles.
    Roblox documents what they do but not their forces, so gains, limits and `ReachedTarget` were fitted to Studio playtests on 2026-12-22.
-253. [x] **Movers on characters.** (#PR) LinearVelocity, VectorForce, AlignPosition, AlignOrientation, the other constraint movers and the body movers dash, lift, hold and turn living characters, from server scripts or the owning client's LocalScripts. Only impulses and velocity writes moved them before.
+253. [x] **Movers on characters.** (#62) LinearVelocity, VectorForce, AlignPosition, AlignOrientation, the other constraint movers and the body movers dash, lift, hold and turn living characters, from server scripts or the owning client's LocalScripts. Only impulses and velocity writes moved them before.
    A grounded humanoid resists a push as Studio's does, so a weak mover only shifts it. Characters stay upright: movers turn them about the vertical only.
-254. [x] **Rocket propulsion.** (#PR) RocketPropulsion `Fire`, `Abort` and `ReachedTarget`, flying and facing its Target.
-255. [x] **Animation curves.** (#PR) FloatCurve, RotationCurve, Vector3Curve, EulerRotationCurve and MarkerCurve keys, markers and sampling, with Studio's automatic tangents, kept by clones, clients and saved places.
+254. [x] **Rocket propulsion.** (#62) RocketPropulsion `Fire`, `Abort` and `ReachedTarget`, flying and facing its Target.
+255. [x] **Animation curves.** (#62) FloatCurve, RotationCurve, Vector3Curve, EulerRotationCurve and MarkerCurve keys, markers and sampling, with Studio's automatic tangents, kept by clones, clients and saved places.
    Every sampled value in the tests was read in Studio. The `ValuesAndTimes` format was read from curves it serialized.
-256. [x] **Assembly mass.** (#PR) `AssemblyMass` and `AssemblyCenterOfMass` cover the whole assembly for characters and anchored assemblies too, where they gave one part's, so a force of `AssemblyMass * Gravity` holds a character up (found in this run).
-257. [x] **Constrained values.** (#PR) IntConstrainedValue and DoubleConstrainedValue `Value`, `ConstrainedValue` and `Changed`.
-258. [x] **Matchmaking attributes.** (#PR) MatchmakingService server attributes, from a fixture or `InitializeServerAttributesForStudio`.
+256. [x] **Assembly mass.** (#62) `AssemblyMass` and `AssemblyCenterOfMass` cover the whole assembly for characters and anchored assemblies too, where they gave one part's, so a force of `AssemblyMass * Gravity` holds a character up (found in this run).
+257. [x] **Constrained values.** (#62) IntConstrainedValue and DoubleConstrainedValue `Value`, `ConstrainedValue` and `Changed`.
+258. [x] **Matchmaking attributes.** (#62) MatchmakingService server attributes, from a fixture or `InitializeServerAttributesForStudio`.
 259. [ ] **Animation clip provider.** AnimationClipProvider clips, registration and animation lists, from the fixtures KeyframeSequenceProvider uses, and GamePassService `PlayerHasPass`.
 260. [ ] **Fast characters on the ground.** A character moving at about 50 studs a second or more can miss the floor for a frame, entering Freefall and Landed (found in item 253).
 261. [ ] **Movers on parts a client owns.** A mover a LocalScript makes on a loose part its player owns, by SetNetworkOwner, moves the part (found in item 253).
