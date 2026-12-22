@@ -419,6 +419,50 @@ fn split(pieces: Vec<Piece>) -> Vec<Vec<Piece>> {
     out.into_iter().map(|(_, list)| list).collect()
 }
 
+// The solid around each site: what lies nearer to it than to any other site. Cells of
+// one group are kept together.
+fn fragment(solid: &[Piece], groups: &[Vec<DVec3>]) -> Vec<Vec<Piece>> {
+    let mut sites: Vec<(usize, DVec3)> = vec![];
+    for (group, list) in groups.iter().enumerate() {
+        for &site in list {
+            // Two sites in one place split the space between them, as in Studio.
+            let mut at = site;
+            while sites.iter().any(|(_, s)| s.distance(at) < 1e-3) {
+                at.y += 0.01;
+            }
+            sites.push((group, at));
+        }
+    }
+    let mut out = vec![vec![]; groups.len()];
+    for (i, &(group, site)) in sites.iter().enumerate() {
+        let mut near: Vec<(f64, DVec3)> = sites
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .map(|(_, (_, s))| (s.distance(site), *s))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for piece in solid {
+            let mut left = Some(piece.clone());
+            for (distance, other) in &near {
+                let Some(cell) = &left else { break };
+                // Sites twice as far as the cell reaches cannot cut it.
+                let reach = cell.points().map(|p| p.distance(site)).fold(0., f64::max);
+                if *distance > reach * 2. {
+                    break;
+                }
+                let n = (*other - site) / *distance;
+                left = cell.clip(&Plane {
+                    n,
+                    d: n.dot((*other + site) / 2.),
+                });
+            }
+            out[group].extend(left);
+        }
+    }
+    out
+}
+
 // Which size and fidelity a built shape is for.
 type ShapeKey = ([u32; 3], char);
 struct Solid {
@@ -539,6 +583,27 @@ pub(crate) fn volume(kind: &str, size: V) -> Option<f32> {
     Some((solid.volume * (scaled / own).element_product()) as f32)
 }
 
+// From left to right, as Studio lists them.
+fn ordered(solids: Vec<Vec<Piece>>) -> Vec<Solid> {
+    let mut list: Vec<Solid> = solids.into_iter().map(Solid::new).collect();
+    list.sort_by(|a, b| {
+        let axis = |i: usize| a.lo[i].total_cmp(&b.lo[i]);
+        axis(0).then(axis(1)).then(axis(2))
+    });
+    list
+}
+// Keeps a solid and describes it to Luau, by its number and size.
+fn store(lua: &Lua, solid: Solid) -> Result<Table> {
+    let row = lua.create_table()?;
+    row.set("size", Vector3((solid.hi - solid.lo).as_vec3()))?;
+    let id = SOLIDS.with_borrow_mut(|list| {
+        list.push(Rc::new(solid));
+        list.len()
+    });
+    row.set("solid", id)?;
+    Ok(row)
+}
+
 pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
     // A list of operands, each { cf, size, kind, solid }, read into pieces in the first
     // one's frame.
@@ -595,21 +660,13 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                         _ => intersect(&left, &other),
                     };
                 }
-                let mut solids: Vec<Solid> = match (left.is_empty(), apart) {
+                let solids = match (left.is_empty(), apart) {
                     (true, _) => vec![],
-                    (_, true) => split(left).into_iter().map(Solid::new).collect(),
-                    _ => vec![Solid::new(left)],
+                    (_, true) => split(left),
+                    _ => vec![left],
                 };
-                // From left to right, as Studio lists them.
-                let order = |s: &Solid| s.lo.to_array();
-                solids.sort_by(|a, b| {
-                    let (a, b) = (order(a), order(b));
-                    a[0].total_cmp(&b[0])
-                        .then(a[1].total_cmp(&b[1]))
-                        .then(a[2].total_cmp(&b[2]))
-                });
                 let out = lua.create_table()?;
-                for mut solid in solids {
+                for mut solid in ordered(solids) {
                     let middle = (solid.lo + solid.hi) / 2.;
                     if center {
                         for f in solid.pieces.iter_mut().flat_map(|p| &mut p.faces) {
@@ -622,15 +679,35 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                         }
                         solid = Solid::new(solid.pieces);
                     }
-                    let row = lua.create_table()?;
-                    row.set("size", Vector3((solid.hi - solid.lo).as_vec3()))?;
+                    let row = store(lua, solid)?;
                     row.set("offset", Vector3(middle.as_vec3()))?;
-                    let id = SOLIDS.with_borrow_mut(|list| {
-                        list.push(Rc::new(solid));
-                        list.len()
-                    });
-                    row.set("solid", id)?;
                     out.push(row)?;
+                }
+                Ok(out)
+            },
+        )?,
+    )?;
+    // Breaks one operand up around groups of sites in its frame. Each result also
+    // names its group.
+    host.set(
+        "solidFragment",
+        lua.create_function(
+            |lua, (part, groups, apart): (Table, Vec<Vec<Ref<Vector3>>>, bool)| {
+                let groups: Vec<Vec<DVec3>> = groups
+                    .iter()
+                    .map(|list| list.iter().map(|v| v.0.as_dvec3()).collect())
+                    .collect();
+                let out = lua.create_table()?;
+                for (i, pieces) in fragment(&read(&part)?, &groups).into_iter().enumerate() {
+                    if pieces.is_empty() {
+                        continue;
+                    }
+                    let solids = if apart { split(pieces) } else { vec![pieces] };
+                    for solid in ordered(solids) {
+                        let row = store(lua, solid)?;
+                        row.set("index", i + 1)?;
+                        out.push(row)?;
+                    }
                 }
                 Ok(out)
             },
