@@ -18367,3 +18367,66 @@ fn matchmaking_server_attributes_follow_their_schema() {
         0,
     );
 }
+
+#[test]
+fn client_movers_drive_the_loose_parts_their_player_owns() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local V=Vector3.new
+        local player=game:GetService("Players"):GetPlayers()[1]
+        local other=game:GetService("Players"):GetPlayers()[2]
+        local function part(name,x,owner)
+        	local p=Instance.new("Part") p.Name=name p.Size=V(2,2,2) p.Position=V(x,50,0) p.Parent=workspace
+        	if owner then p:SetNetworkOwner(owner) end
+        	return p
+        end
+        local mine,theirs,none,spare=part("Mine",0,player),part("Theirs",20,other),part("None",40),part("Line",60,player)
+        local served=part("Served",80,player)
+        local bv=Instance.new("BodyVelocity") bv.Name="BV" bv.MaxForce=Vector3.one*1e9 bv.Velocity=V(0,0,3) bv.Parent=served
+        local keep=part("Keep",100,player)
+        local a=Instance.new("Attachment",keep)
+        local lv=Instance.new("LinearVelocity") lv.Name="LV" lv.Attachment0=a lv.ForceLimitsEnabled=false lv.VectorVelocity=V(0,0,4) lv.Parent=keep
+        local align=part("Align",120,player)
+        headless.sync()
+        headless.client(player,[[
+        	for _,name in {"Mine","Theirs","None"} do
+        		local b=Instance.new("BodyVelocity") b.MaxForce=Vector3.one*1e9 b.Velocity=Vector3.new(0,0,10) b.Parent=workspace:WaitForChild(name)
+        	end
+        	local p=workspace.Line
+        	local a=Instance.new("Attachment",p)
+        	local l=Instance.new("LinearVelocity") l.Attachment0=a l.ForceLimitsEnabled=false l.VectorVelocity=Vector3.new(0,0,7) l.Parent=p
+        	workspace.Served.BV.Velocity=Vector3.new(0,0,-6)
+        	workspace.Keep.LV.VectorVelocity=Vector3.new(0,0,-8)
+        	local a2=Instance.new("Attachment",workspace.Align)
+        	local ap=Instance.new("AlignPosition") ap.Mode=Enum.PositionAlignmentMode.OneAttachment ap.Attachment0=a2 ap.MaxForce=1e9 ap.Responsiveness=200 ap.Position=Vector3.new(120,55,5) ap.Parent=workspace.Align
+        ]])
+        local function speed(p,y,z,what)
+        	local v=p.AssemblyLinearVelocity
+        	assert(math.abs(v.Z-z)<0.01 and (y==nil or math.abs(v.Y-y)<0.01),`{what}: {p.Name} {v}`)
+        end
+        task.wait(0.5)
+        speed(mine,0,10,"client BodyVelocity") speed(spare,0,7,"client LinearVelocity")
+        -- Only the owner's movers act.
+        assert(theirs.AssemblyLinearVelocity.Y<-90 and none.AssemblyLinearVelocity.Y<-90)
+        speed(theirs,nil,0,"another player's part") speed(none,nil,0,"the server's part")
+        -- The owner's writes to a server's mover count, until the server writes again.
+        speed(served,0,-6,"client write") speed(keep,0,-8,"client write")
+        assert((align.Position-V(120,55,5)).Magnitude<0.01,tostring(align.Position))
+        lv.VectorVelocity=V(0,0,2) bv.Velocity=V(0,0,1)
+        task.wait(0.2)
+        speed(served,0,1,"server write") speed(keep,0,2,"server write")
+        -- A mover its client destroyed lets go, and so does one on a part given up.
+        headless.client(player,"workspace.Keep.LV:Destroy() workspace.Served.BV:Destroy()")
+        mine:SetNetworkOwner(nil) spare:SetNetworkOwner(nil)
+        task.wait(0.3)
+        for _,p in {served,keep,mine,spare} do assert(p.AssemblyLinearVelocity.Y<-50,`{p.Name} {p.AssemblyLinearVelocity}`) end
+    "#,
+        ],
+        0,
+    );
+}

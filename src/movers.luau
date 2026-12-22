@@ -197,8 +197,15 @@ return function(host, env)
 	table.insert(dyn.actuators, function(dt)
 		local plan, order = {}, {}
 		for _, o in live() do
-			local part = BODY[o.ClassName] and o.Parent
-			if not (part and part:IsA("BasePart")) then
+			-- On a part a player owns, the copy on its client acts, and so do the movers
+			-- its LocalScripts made.
+			if not BODY[o.ClassName] or (host.original and host.original(o)) then
+				continue
+			end
+			o = host.ownerMover(o, o.Parent)
+			local part = not host.isDestroyed(o) and o.Parent
+			part = part and part:IsA("BasePart") and host.owned(part)
+			if not part then
 				continue
 			end
 			local mass, v, w = dyn.body(part)

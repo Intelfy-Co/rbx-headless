@@ -3243,18 +3243,20 @@ return function(host, env, world, heartbeat, signal)
 	local manual = {}
 	method("BasePart", "SetNetworkOwner", function(o, owner)
 		owners[o], manual[o] = owner, true
+		host.dyn.ownerChanged()
 	end)
 	method("BasePart", "GetNetworkOwner", function(o)
 		return owners[o]
 	end)
 	method("BasePart", "SetNetworkOwnershipAuto", function(o)
 		owners[o], manual[o] = nil, nil
+		host.dyn.ownerChanged()
 	end)
 	method("BasePart", "GetNetworkOwnershipAuto", function(o)
 		return not manual[o]
 	end)
 	-- The dynamics world, filled in once characters are defined.
-	host.dyn = {}
+	host.dyn = { ownerChanged = function() end }
 	local function grounded(list)
 		for _, part in list do
 			if part.Anchored then
@@ -3669,6 +3671,23 @@ return function(host, env, world, heartbeat, signal)
 			return original
 		end
 		return nil
+	end
+	host.owned = simulated
+	-- A mover on a loose assembly a player owns acts by its copy on that player's
+	-- client, which a LocalScript may have changed or destroyed.
+	function host.ownerMover(o, part)
+		local player = host.clientCopy and part and isPart(part) and owners[assembly(part)]
+		return player and host.clientCopy(player, o) or o
+	end
+	-- The players other than the server that own a part.
+	function host.partOwners()
+		local list = {}
+		for part, player in owners do
+			if player.Parent and not host.isDestroyed(part) and not table.find(list, player) then
+				table.insert(list, player)
+			end
+		end
+		return list
 	end
 	-- Clients simulate their own characters: on a client, Move, MoveTo, Jump and
 	-- ChangeState move the server's copy of a character the client owns, which the
@@ -5662,12 +5681,22 @@ return function(host, env, world, heartbeat, signal)
 			AlignOrientation = "mover",
 		}
 		local HUGE = 3e38
+		-- A client's mover reads the server's parts, which its copies trail by a frame.
+		local function heldBy(a)
+			local p = host.attachmentPart(a)
+			return p and (host.original and host.original(p) or p)
+		end
+		local function frameOf(a)
+			local p = a.Parent
+			local original = isPart(p) and host.original and host.original(p)
+			return if original then original.CFrame * a.CFrame else a.WorldCFrame
+		end
 		local function relative(c)
 			local to = c.RelativeTo
 			if to == Enum.ActuatorRelativeTo.Attachment0 then
-				return c.Attachment0.WorldCFrame.Rotation
+				return frameOf(c.Attachment0).Rotation
 			elseif to == Enum.ActuatorRelativeTo.Attachment1 then
-				return c.Attachment1.WorldCFrame.Rotation
+				return frameOf(c.Attachment1).Rotation
 			end
 			return CFrame.identity
 		end
@@ -5682,10 +5711,10 @@ return function(host, env, world, heartbeat, signal)
 			local a0 = c.Attachment0
 			local class = c.ClassName
 			if class == "AlignPosition" then
-				return CFrame.new(if c.Mode == Enum.PositionAlignmentMode.OneAttachment then c.Position else c.Attachment1.WorldPosition)
+				return CFrame.new(if c.Mode == Enum.PositionAlignmentMode.OneAttachment then c.Position else frameOf(c.Attachment1).Position)
 			elseif class == "AlignOrientation" then
-				local goal = if c.Mode == Enum.OrientationAlignmentMode.OneAttachment then c.CFrame else c.Attachment1.WorldCFrame
-				return CFrame.new(a0.WorldPosition) * goal.Rotation
+				local goal = if c.Mode == Enum.OrientationAlignmentMode.OneAttachment then c.CFrame else frameOf(c.Attachment1)
+				return CFrame.new(frameOf(a0).Position) * goal.Rotation
 			end
 			local frame = relative(c)
 			if class == "LinearVelocity" then
@@ -5696,7 +5725,7 @@ return function(host, env, world, heartbeat, signal)
 					frame *= basis(c.PrimaryTangentAxis, c.SecondaryTangentAxis)
 				end
 			end
-			return CFrame.new(a0.WorldPosition) * frame
+			return CFrame.new(frameOf(a0).Position) * frame
 		end
 		local function moverSpec(c)
 			local class = c.ClassName
@@ -5755,9 +5784,10 @@ return function(host, env, world, heartbeat, signal)
 			if c.RigidityEnabled then
 				return
 			end
-			local r = c.Responsiveness
+			-- No faster than reaches the target in one frame, or it would overshoot.
+			local r = math.min(c.Responsiveness, 1 / FRAME)
 			if c.ClassName == "AlignPosition" then
-				local at = if c.ApplyAtCenterOfMass then c.Attachment0.Parent.AssemblyCenterOfMass else c.Attachment0.WorldPosition
+				local at = if c.ApplyAtCenterOfMass then heldBy(c.Attachment0).AssemblyCenterOfMass else frameOf(c.Attachment0).Position
 				local v = (goal.Position - at) * r
 				if v.Magnitude > c.MaxVelocity then
 					v = v.Unit * c.MaxVelocity
@@ -5771,7 +5801,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 				return
 			end
-			local now = c.Attachment0.WorldCFrame.Rotation
+			local now = frameOf(c.Attachment0).Rotation
 			local w
 			if c.PrimaryAxisOnly then
 				local x, want = now.RightVector, goal.RightVector
@@ -5823,15 +5853,18 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			D.apart(apart)
-			for _, c in world:GetDescendants() do
+			local function actuator(c)
+				if host.isDestroyed(c) then
+					return
+				end
 				local role = MOVERS[c.ClassName]
-				local body = role and host.constraintActive(c) and bodyOf[c.Attachment0.Parent]
+				local body = role and host.constraintActive(c) and bodyOf[heldBy(c.Attachment0)]
 				if body and role == "force" then
 					table.insert(joints, { c = c, body = body, kind = "force" })
 				elseif body then
 					local key = newKey()
 					local goal = target(c)
-					local at = c.Attachment0.WorldCFrame
+					local at = frameOf(c.Attachment0)
 					if c.ClassName == "AlignPosition" and c.ApplyAtCenterOfMass then
 						at = CFrame.new(body.parts[1].CFrame * body.com)
 					end
@@ -5841,6 +5874,23 @@ return function(host, env, world, heartbeat, signal)
 					end
 					D.joint(key, 0, goal, body.key, own, "generic", moverSpec(c))
 					table.insert(joints, { c = c, body = body, kind = "mover", key = key })
+				end
+			end
+			for _, c in world:GetDescendants() do
+				if MOVERS[c.ClassName] then
+					actuator(host.ownerMover(c, host.attachmentPart(c.Attachment0)))
+				end
+			end
+			-- Movers a LocalScript made, on loose parts its player owns.
+			for _, player in host.partOwners() do
+				local copy = host.clientCopy and host.clientCopy(player, world)
+				for _, c in if copy then copy:GetDescendants() else {} do
+					if MOVERS[c.ClassName] and not host.original(c) and c.Attachment0 then
+						local part = host.attachmentPart(c.Attachment0)
+						if part and host.owned(part) then
+							actuator(c)
+						end
+					end
 				end
 			end
 			for _, c in world:GetDescendants() do
@@ -5916,6 +5966,12 @@ return function(host, env, world, heartbeat, signal)
 		function host.dyn.wake()
 			wake()
 		end
+		function host.dyn.ownerChanged()
+			rejoining = true
+			if engaged then
+				wake()
+			end
+		end
 		local function actuate()
 			for _, fn in host.dyn.actuators do
 				fn(FRAME)
@@ -5935,7 +5991,7 @@ return function(host, env, world, heartbeat, signal)
 				if j.kind == "force" then
 					local frame = relative(c)
 					if c.ClassName == "VectorForce" then
-						local at = if c.ApplyAtCenterOfMass then nil else c.Attachment0.WorldPosition
+						local at = if c.ApplyAtCenterOfMass then nil else frameOf(c.Attachment0).Position
 						D.force(j.body.key, frame:VectorToWorldSpace(c.Force), zero, at)
 					else
 						D.force(j.body.key, zero, frame:VectorToWorldSpace(c.Torque))
