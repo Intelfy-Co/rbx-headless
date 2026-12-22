@@ -1900,6 +1900,7 @@ return function(host, env, world, heartbeat, signal)
 				"procedural",
 				"recommendations",
 				"reflection",
+				"retired",
 				"rigs",
 				"scheduler",
 				"serialization",
