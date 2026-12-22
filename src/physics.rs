@@ -410,7 +410,11 @@ impl World {
                 }
             }
             left *= 1. - t;
-            if floor_like {
+            // An edge under the capsule that it walks into, as after stepping up onto
+            // a ledge, is ridden over like a slope, as a humanoid's legs carry it
+            // onto a step, rather than sliding the capsule back off it.
+            let over = !face && n.y >= Self::STEEPEST && n.x * v.x + n.z * v.z < 0.;
+            if floor_like || over {
                 // Rise off the surface rather than step back along its normal, and
                 // keep the horizontal velocity, rising or falling with the slope.
                 p += d * t + V::Y * (0.003 / n.y);
