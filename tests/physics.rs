@@ -337,6 +337,116 @@ fn r15_rigs_stand_on_the_hip_height_roblox_presets() {
     );
 }
 #[test]
+fn scale_to_scales_what_a_model_holds() {
+    run(
+        &["--empty", "--clients", "1"],
+        r#"
+ local V,I=Vector3.new,Instance.new
+ local function model(size)
+  local m,p=I("Model"),I("Part")
+  p.Size,p.CFrame,p.Parent=size or V(4,2,6),CFrame.new(10,0,0),m
+  return m,p
+ end
+ local function is(a,b,what)
+  if typeof(b)=="number" then assert(a==b or math.abs(a-b)<=1e-5*math.abs(b), `{what}: {a}, not {b}`)
+  elseif typeof(b)=="Vector3" then assert((a-b).Magnitude<=1e-5*math.max(1,b.Magnitude), `{what}: {a}, not {b}`)
+  else assert(a==b, `{what}: {a}, not {b}`) end
+ end
+ -- Each row's value at scale 1 and at scale 3, as Studio read them on 2026-12-21.
+ local rows={
+  {"SpringConstraint","FreeLength",1.5,4.5},{"SpringConstraint","Stiffness",1.5,13.5},{"SpringConstraint","Damping",1.5,1.5*3^2.5},{"SpringConstraint","MaxForce",1.5,40.5},
+  {"RopeConstraint","Length",5,15},{"RopeConstraint","WinchForce",1.5,40.5},{"RopeConstraint","WinchSpeed",2,6},{"RodConstraint","Thickness",0.1,0.3},
+  {"PrismaticConstraint","UpperLimit",5,15},{"PrismaticConstraint","Velocity",1.5,4.5},{"PrismaticConstraint","MotorMaxForce",1.5,40.5},{"CylindricalConstraint","ServoMaxTorque",1.5,40.5},
+  {"HingeConstraint","MotorMaxTorque",1.5,40.5},{"HingeConstraint","AngularVelocity",1.5,1.5},{"HingeConstraint","Radius",0.15,0.45},
+  {"AlignPosition","MaxForce",10000,270000},{"AlignPosition","MaxVelocity",math.huge,math.huge},{"AlignPosition","Responsiveness",10,10},{"AlignOrientation","MaxTorque",1.5,40.5},
+  {"LinearVelocity","VectorVelocity",V(1.5,2.5,3.5),V(4.5,7.5,10.5)},{"LinearVelocity","PlaneVelocity",Vector2.new(1.5,2.5),Vector2.new(4.5,7.5)},{"VectorForce","Force",V(1000,0,0),V(27000,0,0)},{"LineForce","Magnitude",1000,3000},{"Torque","Torque",V(1,2,3),V(27,54,81)},
+  {"BodyVelocity","Velocity",V(0,2,0),V(0,6,0)},{"BodyPosition","P",10000,90000},{"BodyGyro","D",500,500*3^2.5},{"BodyForce","Force",V(0,1,0),V(0,27,0)},
+  {"ParticleEmitter","Acceleration",V(1.5,2.5,3.5),V(4.5,7.5,10.5)},{"ParticleEmitter","Speed",NumberRange.new(1.5,2.5),NumberRange.new(4.5,7.5)},{"ParticleEmitter","Rate",20,20},
+  {"Trail","MaxLength",1.5,4.5},{"Beam","Width0",1,3},{"Beam","CurveSize1",1.5,4.5},{"Smoke","RiseVelocity",1,3},{"Fire","Heat",9,27},{"Explosion","BlastPressure",500000,4500000},{"Explosion","BlastRadius",4,12},
+  {"Sound","RollOffMaxDistance",10000,30000},{"Sound","RollOffMinDistance",10,30},{"PointLight","Range",8,8},{"Texture","StudsPerTileU",2,6},{"Texture","OffsetStudsV",1.5,4.5},
+  {"ClickDetector","MaxActivationDistance",32,96},{"ProximityPrompt","MaxActivationDistance",10,30},{"DragDetector","MaxDragTranslation",V(1,2,3),V(3,6,9)},
+  {"BillboardGui","Size",UDim2.new(1.5,10,2.5,20),UDim2.new(4.5,10,7.5,20)},{"BillboardGui","StudsOffset",V(1,2,3),V(3,6,9)},{"BillboardGui","ExtentsOffset",V(1,2,3),V(1,2,3)},{"SurfaceGui","PixelsPerStud",60,20},{"SurfaceGui","MaxDistance",100,100},
+  {"Attachment","Position",V(1,2,3),V(3,6,9)},{"Weld","C0",CFrame.new(1,2,3),CFrame.new(3,6,9)},{"Motor6D","Transform",CFrame.new(1,2,3),CFrame.new(1,2,3)},{"Bone","Transform",CFrame.new(1,2,3),CFrame.new(1,2,3)},{"AnimationConstraint","MaxForce",10000,270000},
+  {"Humanoid","WalkSpeed",16,48},{"Humanoid","JumpPower",50,50*3^0.5},{"Humanoid","JumpHeight",7.2,21.6},{"Humanoid","HipHeight",2,6},{"Humanoid","CameraOffset",V(1,2,3),V(3,6,9)},{"Humanoid","MaxHealth",100,100},
+  {"Tool","Grip",CFrame.new(1,2,3),CFrame.new(3,6,9)},{"GroundController","GroundOffset",1,3},{"ControllerManager","BaseMoveSpeed",16,48},{"BlockMesh","Offset",V(1,2,3),V(3,6,9)},{"BlockMesh","Scale",V(1,2,3),V(1,2,3)},{"FileMesh","Scale",V(1,2,3),V(3,6,9)},
+  {"HumanoidRigDescription","RootTposeAdjustment",CFrame.new(1,2,3),CFrame.new(3,6,9)},{"DigitsRigDescription","IndexRange",V(1,2,3),V(3,6,9)},{"Vector3Value","Value",V(1,2,3),V(1,2,3)},
+ }
+ for _,row in rows do
+  local m,p=model()
+  local o=I(row[1]) o[row[2]]=row[3] o.Parent=p
+  local before=o[row[2]]
+  m:ScaleTo(3)
+  is(o[row[2]],row[4],row[1].."."..row[2])
+  -- Scaling back gives exactly the value before.
+  m:ScaleTo(0.37) m:ScaleTo(1)
+  assert(o[row[2]]==before, `{row[1]}.{row[2]} came back as {o[row[2]]}`)
+ end
+ for kind,scaled in {[Enum.MeshType.FileMesh]=true,[Enum.MeshType.Sphere]=false} do
+  local m,p=model() local s=I("SpecialMesh") s.MeshType,s.Scale,s.Parent=kind,V(1,2,3),p
+  m:ScaleTo(2) is(s.Scale,if scaled then V(2,4,6) else V(1,2,3),kind.Name)
+ end
+ do
+  local m,p=model() local e=I("ParticleEmitter")
+  e.Size=NumberSequence.new({NumberSequenceKeypoint.new(0,1.5,0.5),NumberSequenceKeypoint.new(1,2.5,0.25)}) e.Parent=p
+  m:ScaleTo(3) local k=e.Size.Keypoints
+  assert(k[1].Value==4.5 and k[1].Envelope==1.5 and k[2].Time==1 and k[2].Value==7.5 and k[2].Envelope==0.75)
+ end
+
+ -- No drift, and sizes past Roblox's limits come back too.
+ local m,p=model(V(4.1,2.3,6.7))
+ local size,at=p.Size,p.Position
+ for i=1,50 do m:ScaleTo(0.1+i*0.37) end
+ m:ScaleTo(1) assert(p.Size==size and p.Position==at, `{p.Size} {p.Position}`)
+ m,p=model(V(1500,1,1)) m:ScaleTo(2) is(p.Size,V(2048,2,2),"largest") m:ScaleTo(1) is(p.Size,V(1500,1,1),"largest back")
+ -- A value changed at one scale is scaled from what it is now.
+ m,p=model() local s=I("SpringConstraint") s.FreeLength=3 s.Parent=p
+ m:ScaleTo(2) s.FreeLength=10 p.Size=V(1,1,1) m:ScaleTo(4) is(s.FreeLength,20,"edited") is(p.Size,V(2,2,2),"edited size")
+ m:ScaleTo(1) is(s.FreeLength,5,"edited back")
+ -- A truss stays 2 studs across.
+ for _,row in {{V(2,10,2),1.3,V(2,13,2)},{V(2,10,2),0.1,V(2,2,2)},{V(2,2,8),2,V(2,2,16)}} do
+  m=I("Model") local t=I("TrussPart") t.Size=row[1] t.Parent=m m:ScaleTo(row[2]) is(t.Size,row[3],"truss")
+ end
+
+ -- A model inside multiplies its own scale, and its WorldPivot moves.
+ local outer,a=model() local inner,b=model() inner.WorldPivot=CFrame.new(12,3,0) outer.WorldPivot=CFrame.new() inner.Parent=outer
+ inner:ScaleTo(2) outer:ScaleTo(3)
+ is(inner:GetScale(),6,"inner") is(outer:GetScale(),3,"outer") is(b.Size,V(24,12,36),"inner part") is(a.Size,V(12,6,18),"outer part")
+ is(inner.WorldPivot.Position,V(36,9,0),"inner pivot") is(outer.WorldPivot.Position,Vector3.zero,"outer pivot")
+ inner:ScaleTo(1) is(b.Size,V(4,2,6),"inner back")
+ -- A pivot offset scales, so the pivot stays; the part's velocity scales too.
+ m,p=model() p.PivotOffset=CFrame.new(1,2,3) m.PrimaryPart=p p.AssemblyLinearVelocity=V(1,2,3)
+ local pivot=m:GetPivot().Position m:ScaleTo(2)
+ is(m:GetPivot().Position,pivot,"pivot") is(p.PivotOffset.Position,V(2,4,6),"offset") is(p.AssemblyLinearVelocity,V(2,4,6),"velocity")
+ -- A part added at scale 2 scales from its own size.
+ local late=I("Part") late.Size=V(2,2,2) late.Parent=m m:ScaleTo(4) is(late.Size,V(4,4,4),"late")
+
+ -- Clones and clients keep the scale, a 32-bit float.
+ m,p=model() m:ScaleTo(2) local c=m:Clone() is(c:GetScale(),2,"clone") c:ScaleTo(1) is(c.Part.Size,V(4,2,6),"clone back") is(m:GetScale(),2,"source")
+ m.Name="Scaled" m.Parent=workspace p.Anchored=true task.wait(0.2)
+ local seen=headless.client(game.Players:GetPlayers()[1],"return workspace.Scaled:GetScale()") is(seen,2,"client")
+ m:ScaleTo(0.1) assert(m:GetScale()~=0.1 and math.abs(m:GetScale()-0.1)<1e-7)
+
+ local function fails(text,...) local ok,e=pcall(m.ScaleTo,m,...) assert(not ok and tostring(e):find(text,1,true),tostring(e)) end
+ fails("Argument 1 missing or nil") fails("Unable to cast string to float","a") fails("Unable to cast Vector3 to float",V())
+ fails("Only positive non-zero scale values are allowed.",0) fails("Only positive non-zero scale values are allowed.",-1)
+ local kept=m:GetScale() m:ScaleTo(math.huge) m:ScaleTo(0/0) assert(m:GetScale()==kept)
+
+ -- A scaled model scales the joint offsets of the animations it plays.
+ headless.animations={[1]={length=1,looped=true,keyframes={{name="A",time=0,poses={Arm=CFrame.new(1,0,0)}}}}}
+ local rig,base=model() base.Name="Base" base.Anchored=true
+ local arm=I("Part") arm.Name="Arm" arm.Parent=rig
+ local motor=I("Motor6D") motor.Part0,motor.Part1,motor.Parent=base,arm,base
+ local controller=I("AnimationController") controller.Parent=rig
+ local animator=I("Animator") animator.Parent=controller
+ rig.Parent=workspace rig:ScaleTo(2)
+ local clip=I("Animation") clip.AnimationId="rbxassetid://1"
+ animator:LoadAnimation(clip):Play(0) task.wait(0.1)
+ is(motor.Transform.Position,V(2,0,0),"pose")
+ "#,
+        true,
+    );
+}
+#[test]
 fn characters_placed_inside_parts_are_pushed_out() {
     test(
         r#"

@@ -351,7 +351,11 @@ return function(host)
 			local range = rules.CustomWorldHeight
 			local fit = math.clamp(height, range.Min, range.Max)
 			if height > 0 and math.abs(fit - height) > 1e-6 then
+				-- Roblox does not document whether the fit changes how the character
+				-- moves; here its speed and jump stay as the game set them.
+				local walk, power, jump = h.WalkSpeed, h.JumpPower, h.JumpHeight
 				character:ScaleTo(character:GetScale() * fit / height)
+				h.WalkSpeed, h.JumpPower, h.JumpHeight = walk, power, jump
 			end
 		end
 	end
