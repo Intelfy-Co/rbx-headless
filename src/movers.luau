@@ -67,6 +67,15 @@ return function(host, env)
 			end
 		end
 	end)
+	-- Studio answers every constraint this way.
+	for _, name in { "GetDebugAppliedForce", "GetDebugAppliedTorque" } do
+		host.method("Constraint", name, function(_, body)
+			if body == nil then
+				error("Argument 1 missing or nil", 0)
+			end
+			error("Querying applied forces is not currently supported.", 0)
+		end)
+	end
 	local scanned, swept = false, -1
 	local function live()
 		if swept == host.clock() then
