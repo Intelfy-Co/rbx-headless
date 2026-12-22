@@ -4895,7 +4895,7 @@ return function(host, env, world, heartbeat, signal)
 		if hold and (h.Jump or r.leap) and enabled(h, S.Jumping) then
 			hold = nil
 		end
-		local q, speed, floor
+		local q, speed, floor, spin
 		-- With UseJumpPower false a humanoid jumps to JumpHeight, as Roblox documents:
 		-- at the speed whose peak, in this controller's steps of dt, is that high.
 		local function takeoff()
@@ -4931,8 +4931,10 @@ return function(host, env, world, heartbeat, signal)
 			end
 			h.Jump = false
 			ensureGrid(p, p + (lateral + up * y) * dt, 4 * scale)
-			q, speed, floor = host.step(p, lateral + up * y, dt, scale, walkable, host.ownSolids(h, r), stand)
-			r.push, r.floorPart = lateral, nil
+			local u
+			u, r.shove, spin = host.moveCharacter(m.Parent, root, lateral + up * y, dt, false)
+			q, speed, floor = host.step(p, u, dt, scale, walkable, host.ownSolids(h, r), stand)
+			r.push, r.floorPart = u * flat, nil
 			stats.steps += 1
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
@@ -4969,7 +4971,11 @@ return function(host, env, world, heartbeat, signal)
 				state(h, S.Running)
 			end
 		else
-			local lateral = (v * flat):Lerp(if standing then zero else r.dir * m.WalkSpeed, math.min(1, dt * 12))
+			-- What movers only offset the walk by is not part of it.
+			local lateral = (v * flat - (r.shove or zero) * flat):Lerp(
+				if standing then zero else r.dir * m.WalkSpeed,
+				math.min(1, dt * 12)
+			)
 			-- A push walked off below a hundredth of a stud a second is gone.
 			if lateral.Magnitude < 0.01 and (standing or r.dir == zero) then
 				lateral = zero
@@ -4985,9 +4991,15 @@ return function(host, env, world, heartbeat, signal)
 			end
 			r.leap = nil
 			h.Jump = false
-			ensureGrid(p, p + lateral * dt, 4 * scale)
-			q, speed, floor = host.step(p, lateral + up * (y - world.Gravity * dt), dt, scale, walkable, host.ownSolids(h, r), stand)
-			r.push, r.floorPart = lateral, if floor ~= 0 then parts[floor] else nil
+			-- A fast character's step can miss the floor for a frame, which still counts.
+			r.aloft = if jumped then 9 elseif r.floor ~= Enum.Material.Air then 0 else (r.aloft or 9) + 1
+			local grounded = not standing and r.aloft <= 3
+			local u
+			u, r.shove, spin =
+				host.moveCharacter(m.Parent, root, lateral + up * (y - world.Gravity * dt), dt, grounded)
+			ensureGrid(p, p + u * flat * dt, 4 * scale)
+			q, speed, floor = host.step(p, u, dt, scale, walkable, host.ownSolids(h, r), stand)
+			r.push, r.floorPart = u * flat, if floor ~= 0 then parts[floor] else nil
 			stats.steps += 1
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
@@ -5019,8 +5031,13 @@ return function(host, env, world, heartbeat, signal)
 			and host.cameraFacing
 			and game:GetService("Players"):GetPlayerFromCharacter(h.Parent)
 		local facing = owner and host.cameraFacing(owner)
+		if spin or r.spun then
+			host.setSpin(root, if spin then up * spin else zero)
+			r.spun = spin ~= nil
+		end
 		local cf = if hold and m.AutoRotate
 			then CFrame.lookAt(q, q - hold)
+			elseif spin then CFrame.new(q) * CFrame.Angles(0, spin * dt, 0) * root.CFrame.Rotation
 			elseif facing then CFrame.lookAt(q, q + facing)
 			elseif r.dir.Magnitude > 0.01 and m.AutoRotate and not standing then CFrame.lookAt(q, q + r.dir)
 			else CFrame.new(q) * root.CFrame.Rotation

@@ -4529,3 +4529,75 @@ fn rocket_propulsion_flies_to_its_target() {
 "#,
     )
 }
+#[test]
+fn movers_push_and_turn_characters() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Size=V(800,1,400) floor.Anchored=true floor.Parent=workspace
+ local player=game:GetService("Players"):GetPlayers()[1]
+ player:LoadCharacterAsync()
+ local character=player.Character
+ local root,humanoid=character.HumanoidRootPart,character.Humanoid
+ local function near(a,b,e,what) assert(math.abs(a-b)<=e,`{what}: {a}, want {b}`) end
+ local during
+ local function run(class,props,seconds)
+  root.AssemblyLinearVelocity=Vector3.zero
+  character:PivotTo(CFrame.new(0,4,0))
+  task.wait(0.5)
+  local a=Instance.new("Attachment") a.Parent=root
+  local m=Instance.new(class)
+  for k,v in props do m[k]=v end
+  if m:IsA("Constraint") then m.Attachment0=a end
+  m.Parent=root
+  local from=root.Position
+  task.wait(seconds)
+  local v,moved,yaw=root.AssemblyLinearVelocity,root.Position-from,select(2,root.CFrame:ToOrientation())
+  during=humanoid:GetState()
+  m:Destroy() a:Destroy()
+  return v,moved,yaw
+ end
+ local big=Vector3.one*1e9
+ -- Strong movers carry a character along the ground, which stays on it.
+ local v,moved=run("BodyVelocity",{Velocity=V(50,0,0),MaxForce=big},0.4)
+ near(v.X,50,0.01,"BodyVelocity") near(moved.X,20,1.5,"BodyVelocity") near(moved.Y,0,0.05,"height")
+ assert(during==Enum.HumanoidStateType.Running,during)
+ v=run("LinearVelocity",{VectorVelocity=V(0,0,50),MaxForce=1e9},0.4)
+ near(v.Z,50,0.01,"LinearVelocity")
+ -- A push the humanoid can resist only shifts it: Studio read 2.78 and 3.48.
+ near(run("BodyVelocity",{Velocity=V(50,0,0)},0.4).X,2.78,0.2,"default MaxForce")
+ near(run("VectorForce",{Force=V(5000,0,0),RelativeTo=Enum.ActuatorRelativeTo.World},0.4).X,3.48,0.2,"VectorForce")
+ task.wait(0.2)
+ near(root.AssemblyLinearVelocity.X,0,0.05,"after the push")
+ -- Up, and to a point in the air.
+ v,moved=run("BodyVelocity",{Velocity=V(0,30,0),MaxForce=big},0.4)
+ near(v.Y,30,0.01,"rise") near(moved.Y,12,1,"rise")
+ v,moved=run("BodyPosition",{Position=V(0,14,0),MaxForce=big},2.5)
+ near(root.Position.Y,14,0.2,"BodyPosition")
+ v,moved=run("AlignPosition",{Mode=Enum.PositionAlignmentMode.OneAttachment,Position=V(10,10,0),MaxForce=1e9},1.5)
+ near((root.Position-V(10,10,0)).Magnitude,0,0.1,"AlignPosition")
+ task.wait(1)
+ assert(humanoid.FloorMaterial~=Enum.Material.Air,"it lands once the mover goes")
+ -- Turns are about the vertical, and characters stay upright.
+ local _,_,yaw=run("BodyGyro",{CFrame=CFrame.Angles(0,1.5,0),MaxTorque=big},2)
+ near(yaw,1.5,0.05,"BodyGyro")
+ character:PivotTo(CFrame.new(0,4,0))
+ _,_,yaw=run("BodyGyro",{CFrame=CFrame.Angles(0,-1.5,0)},0.5)
+ near(yaw,0,1e-3,"BodyGyro with the default MaxTorque")
+ _,_,yaw=run("AlignOrientation",{Mode=Enum.OrientationAlignmentMode.OneAttachment,CFrame=CFrame.Angles(0,1.5,0),MaxTorque=1e9,Responsiveness=20},1)
+ near(yaw,1.5,0.05,"AlignOrientation")
+ assert(root.CFrame.UpVector.Y>0.999)
+ -- A LocalScript's mover dashes its own character, whose movement its client owns.
+ character:PivotTo(CFrame.new(0,4,0))
+ task.wait(0.5)
+ headless.client(player,[[
+  local root=game:GetService("Players").LocalPlayer.Character.HumanoidRootPart
+  local dash=Instance.new("BodyVelocity")
+  dash.Velocity=Vector3.new(80,0,0) dash.MaxForce=Vector3.new(1e6,0,1e6) dash.Parent=root
+  task.delay(0.25,dash.Destroy,dash)
+ ]])
+ task.wait(1)
+ assert(root.Position.X>18 and root.AssemblyLinearVelocity.Magnitude<0.1,root.Position)
+"#,
+    )
+}

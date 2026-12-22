@@ -255,6 +255,230 @@ return function(host, env)
 		end
 	end)
 
+	-- Living characters. Their controller walks them, and movers on their parts change
+	-- the velocity it is about to use. On the ground a humanoid resists: a push within
+	-- GRIP only offsets its walk, by HOLD of its acceleration, and a stronger one
+	-- carries it off with what is left. Humanoids stay upright, so only turns about the
+	-- vertical act, at the fraction of their speed that Studio's humanoids leave them.
+	local GRIP, HOLD, TURN, ALIGN = 820, 1 / 103, 0.6, 0.36
+	local function moversOn(model)
+		local list, seen = {}, {}
+		for _, d in model:GetDescendants() do
+			local class = d.ClassName
+			if BODY[class] or CONSTRAINT[class] then
+				seen[d] = true
+				table.insert(list, d)
+			end
+		end
+		for _, o in movers do
+			if CONSTRAINT[o.ClassName] and not seen[o] and o.Attachment0 and o.Attachment0:IsDescendantOf(model) then
+				table.insert(list, o)
+			end
+		end
+		return list
+	end
+	local function basis(x, y)
+		if x.Magnitude < 1e-6 then
+			return CFrame.identity
+		end
+		x = x.Unit
+		y -= x * y:Dot(x)
+		y = if y.Magnitude > 1e-6 then y.Unit else (if math.abs(x.Y) < 0.9 then up else Vector3.xAxis):Cross(x).Unit
+		return CFrame.fromMatrix(zero, x, y)
+	end
+	local function relative(c)
+		if c.RelativeTo == Enum.ActuatorRelativeTo.World then
+			return CFrame.identity
+		end
+		local a = if c.RelativeTo == Enum.ActuatorRelativeTo.Attachment1 then c.Attachment1 else c.Attachment0
+		return a.WorldCFrame.Rotation
+	end
+	local function heading(look)
+		return if math.abs(look.X) + math.abs(look.Z) < 1e-6 then nil else math.atan2(-look.X, -look.Z)
+	end
+	-- Takes the velocity the controller chose and returns the one the movers leave, how
+	-- much of it only offsets the walk, and the spin about the vertical if one turns it.
+	function host.moveCharacter(model, root, u, dt, grounded)
+		if #live() == 0 then
+			return u, zero, nil
+		end
+		local list = moversOn(model)
+		if not list[1] then
+			return u, zero, nil
+		end
+		local mass = root.AssemblyMass
+		if mass <= 0 or mass == math.huge then
+			return u, zero, nil
+		end
+		local fall = -up * env.workspace.Gravity * dt
+		local shove, spin, stood = zero, nil, u.Y
+		local w = root.AssemblyAngularVelocity.Y
+		-- Moves one axis toward a speed with at most an acceleration.
+		local function drive(axis, speed, most)
+			local want = speed - u:Dot(axis)
+			local firm = grounded and math.abs(axis.Y) < 0.5
+			if firm and most <= GRIP then
+				local d = math.clamp(want, -most * HOLD, most * HOLD)
+				u += axis * d
+				shove += axis * d
+			else
+				local rate = (if firm then most - GRIP else most) * dt
+				u += axis * math.clamp(want, -rate, rate)
+			end
+		end
+		local function towards(frame, speeds, forces)
+			for i, axis in { frame.XVector, frame.YVector, frame.ZVector } do
+				if speeds[i] then
+					drive(axis, speeds[i], math.max(forces[i], 0) / mass)
+				end
+			end
+		end
+		local function push(a)
+			local flat = V(a.X, 0, a.Z)
+			local size = flat.Magnitude
+			if grounded and size > 0 then
+				if size <= GRIP then
+					u += flat * HOLD
+					shove += flat * HOLD
+				else
+					u += flat * ((1 - GRIP / size) * dt)
+				end
+			else
+				u += flat * dt
+			end
+			u += up * (a.Y * dt)
+		end
+		-- Turns the root toward a frame's heading, or about the vertical.
+		local function yawTo(cf)
+			local goal, now = heading(cf.LookVector), heading(root.CFrame.LookVector)
+			if not goal or not now then
+				return nil
+			end
+			return (goal - now + math.pi) % (2 * math.pi) - math.pi
+		end
+		local function parts(v)
+			return { v.X, v.Y, v.Z }
+		end
+		local inertia = mass * (root.Size.X ^ 2 + root.Size.Z ^ 2 + 16) / 12
+		for _, o in list do
+			local class = o.ClassName
+			if BODY[class] then
+				local part = o.Parent
+				if not part:IsA("BasePart") then
+					continue
+				end
+				if class == "BodyVelocity" then
+					towards(CFrame.identity, parts(o.Velocity), parts(o.MaxForce))
+				elseif class == "BodyPosition" then
+					local e = o.Position - part.Position
+					reach(o, o.Position, e.Magnitude < 0.1)
+					towards(CFrame.identity, parts(chase(e, u - fall, o.P, o.D, dt)), parts(o.MaxForce))
+				elseif class == "BodyForce" then
+					push(o.Force / mass)
+				elseif class == "BodyThrust" then
+					push(part.CFrame:VectorToWorldSpace(o.Force) / mass)
+				elseif class == "BodyGyro" then
+					local yaw = o.MaxTorque.Y > 0 and yawTo(o.CFrame)
+					if yaw then
+						w += gyro(up * math.sin(yaw) * TURN, up * w, o.P, o.D, o.MaxTorque, dt).Y
+						spin = w
+					end
+				elseif class == "BodyAngularVelocity" then
+					if o.MaxTorque.Y > 0 then
+						local most = o.MaxTorque.Y / inertia * dt
+						w += math.clamp(o.AngularVelocity.Y - w, -most, most)
+						spin = w
+					end
+				elseif flying[o] then
+					local goal = rocketGoal(o)
+					local e = goal - part.Position
+					if e.Magnitude < o.TargetRadius then
+						reach(o, flying[o], true)
+					end
+					push(thrust(o, e, u - fall, mass, dt) / dt)
+					local yaw = o.CartoonFactor > 0 and yawTo(CFrame.lookAt(part.Position, goal))
+					if yaw and o.MaxTorque.Y > 0 then
+						w += gyro(up * math.sin(yaw) * TURN, up * w, o.TurnP, o.TurnD, o.MaxTorque, dt).Y
+						spin = w
+					end
+				end
+			elseif host.constraintActive(o) and o.Attachment0:IsDescendantOf(model) then
+				local a0 = o.Attachment0
+				if class == "VectorForce" then
+					push(relative(o):VectorToWorldSpace(o.Force) / mass)
+				elseif class == "Torque" then
+					w += relative(o):VectorToWorldSpace(o.Torque).Y / inertia * dt
+					spin = w
+				elseif class == "AngularVelocity" then
+					local most = o.MaxTorque / inertia * dt
+					w += math.clamp(relative(o):VectorToWorldSpace(o.AngularVelocity).Y - w, -most, most)
+					spin = w
+				elseif class == "LinearVelocity" then
+					local mode, frame = o.VelocityConstraintMode, relative(o)
+					local each = o.ForceLimitMode == Enum.ForceLimitMode.PerAxis
+					local speeds, forces
+					if mode == Enum.VelocityConstraintMode.Line then
+						frame *= basis(o.LineDirection, up)
+						speeds, forces = { o.LineVelocity }, { o.MaxForce }
+					elseif mode == Enum.VelocityConstraintMode.Plane then
+						frame *= basis(o.PrimaryTangentAxis, o.SecondaryTangentAxis)
+						speeds = { o.PlaneVelocity.X, o.PlaneVelocity.Y }
+						forces = if each
+							then { o.MaxPlanarAxesForce.X, o.MaxPlanarAxesForce.Y }
+							else { o.MaxForce, o.MaxForce }
+					else
+						speeds = parts(o.VectorVelocity)
+						forces = if each then parts(o.MaxAxesForce) else { o.MaxForce, o.MaxForce, o.MaxForce }
+					end
+					if not o.ForceLimitsEnabled then
+						forces = { math.huge, math.huge, math.huge }
+					end
+					towards(frame, speeds, forces)
+				elseif class == "AlignPosition" then
+					local goal = if o.Mode == Enum.PositionAlignmentMode.OneAttachment
+						then o.Position
+						else o.Attachment1.WorldPosition
+					local e = goal - a0.WorldPosition
+					local forces = { o.MaxForce, o.MaxForce, o.MaxForce }
+					local speed
+					if o.RigidityEnabled then
+						speed = e / dt
+						forces = { math.huge, math.huge, math.huge }
+					else
+						speed = e * math.min(o.Responsiveness, 1 / dt)
+						if speed.Magnitude > o.MaxVelocity then
+							speed = speed.Unit * o.MaxVelocity
+						end
+						if o.ForceLimitMode == Enum.ForceLimitMode.PerAxis then
+							forces = parts(o.MaxAxesForce)
+						end
+					end
+					towards(CFrame.identity, parts(speed), forces)
+				elseif class == "AlignOrientation" then
+					local goal = if o.Mode == Enum.OrientationAlignmentMode.OneAttachment
+						then o.CFrame
+						else o.Attachment1.WorldCFrame
+					local yaw = yawTo(goal.Rotation * root.CFrame.Rotation:ToObjectSpace(a0.WorldCFrame.Rotation):Inverse())
+					if yaw then
+						local speed, most = yaw / dt, math.huge
+						if not o.RigidityEnabled then
+							speed = yaw * math.min(o.Responsiveness * ALIGN, 1 / dt)
+							speed = math.clamp(speed, -o.MaxAngularVelocity, o.MaxAngularVelocity)
+							most = o.MaxTorque / inertia * dt
+						end
+						w += math.clamp(speed - w, -most, most)
+						spin = w
+					end
+				end
+			end
+		end
+		-- A mover that only cancels gravity leaves the humanoid standing.
+		if grounded and u.Y < 0.1 and u.Y > stood then
+			u = V(u.X, stood, u.Z)
+		end
+		return u, shove, spin
+	end
+
 	-- Roblox documents GetLastForce as not implemented, always returning zero.
 	for _, class in { "BodyVelocity", "BodyPosition" } do
 		for _, name in { "GetLastForce", "lastForce" } do
