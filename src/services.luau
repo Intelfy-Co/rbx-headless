@@ -2981,23 +2981,78 @@ return function(host, env, heartbeat, signal)
 			end
 			return nil
 		end
+		-- The size of the face a SurfaceGui draws on, in pixels.
+		local function surface(gui)
+			local part = gui.Adornee or gui.Parent
+			if gui.SizingMode ~= Enum.SurfaceGuiSizingMode.PixelsPerStud or not (part and part:IsA("BasePart")) then
+				return gui.CanvasSize
+			end
+			local s, face = part.Size, gui.Face
+			local side = face == Enum.NormalId.Left or face == Enum.NormalId.Right
+			local flat = face == Enum.NormalId.Top or face == Enum.NormalId.Bottom
+			return Vector2.new(if side or flat then s.Z else s.X, if flat then s.X else s.Y) * gui.PixelsPerStud
+		end
+		-- A BillboardGui's Size counts studs as seen from its distance plus pixels, to
+		-- the half pixel, and is nothing behind the camera or past MaxDistance.
+		local function billboard(gui)
+			local at = gui.Adornee or gui.Parent
+			if at and at:IsA("Model") then
+				at = at:GetPivot().Position
+			elseif at and at:IsA("Attachment") then
+				at = at.WorldPosition
+			elseif at and at:IsA("BasePart") then
+				at = at.Position
+			else
+				return Vector2.zero
+			end
+			local owner = host.contextOf(gui)
+			local camera = (if owner then owner.game else game):GetService("Workspace").CurrentCamera
+			if not camera then
+				return Vector2.zero
+			end
+			local depth = -camera.CFrame:PointToObjectSpace(at + gui.StudsOffsetWorldSpace).Z - gui.StudsOffset.Z
+			if depth <= 0 or (camera.CFrame.Position - at).Magnitude > gui.MaxDistance then
+				return Vector2.zero
+			end
+			local stud = camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * depth)
+			local s = gui.Size
+			local function half(v)
+				return math.max(0, math.floor(v * 2 + 0.5) / 2)
+			end
+			return Vector2.new(half(s.X.Scale * stud + s.X.Offset), half(s.Y.Scale * stud + s.Y.Offset))
+		end
 		function layout(obj, size)
+			if obj:IsA("SurfaceGui") then
+				return if size then surface(obj) else Vector2.zero
+			end
+			-- A server has no screen: its ScreenGuis are 800 by 600 and its BillboardGuis
+			-- empty, unless a test sets headless.viewport.
+			if obj:IsA("LayerCollector") and not headless.viewport and not host.contextOf(obj) then
+				return if size and obj:IsA("ScreenGui") then Vector2.new(800, 600) else Vector2.zero
+			end
 			if obj:IsA("ScreenGui") then
 				local a = host.insetArea(obj.ScreenInsets)
 				return if size then a.Max - a.Min else a.Min
 			end
+			if obj:IsA("BillboardGui") then
+				return if size then billboard(obj) else Vector2.zero
+			end
 			if obj:IsA("LayerCollector") then
 				return if size then headless.viewport or Vector2.new(1280, 720) else Vector2.zero
 			end
-			if not obj:IsA("GuiObject") or not obj.Parent then
+			if not obj:IsA("GuiObject") then
 				return Vector2.zero
 			end
-			local l = placer(obj)
+			local l = obj.Parent and placer(obj)
 			local placed = l and arrange(l).items[obj]
 			if placed then
 				return if size then placed.size else placed.pos
 			end
-			local origin, box, f = area(obj.Parent)
+			-- Outside a GUI only offsets count.
+			local origin, box, f = Vector2.zero, Vector2.zero, 1
+			if obj.Parent then
+				origin, box, f = area(obj.Parent)
+			end
 			-- Styled values, and explicitly set ones, place the object.
 			local s = sizeIn(obj, box, f)
 			if size then
@@ -3877,7 +3932,8 @@ return function(host, env, heartbeat, signal)
 			return Vector3.zero
 		end
 		if k == "ViewportSize" and obj.ClassName == "Camera" then
-			return headless.viewport or Vector2.new(1280, 720)
+			-- The server's camera draws nothing and stays 1 by 1.
+			return headless.viewport or if host.contextOf(obj) then Vector2.new(1280, 720) else Vector2.one
 		end
 		if (k == "AbsoluteSize" or k == "AbsolutePosition") and obj:IsA("GuiBase2d") then
 			host.limit("approximateLayout")

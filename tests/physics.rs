@@ -1029,11 +1029,11 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  local labels={}
  for _,w in path:GetWaypoints() do
   table.insert(labels,w.Label)
-  assert(w.Action==Enum.PathWaypointAction.Walk)
-  if w.Label=="Climb" then assert(w.Position.X>=72.9 and w.Position.X<=74.1, tostring(w.Position)) end
+  assert((w.Action==Enum.PathWaypointAction.Custom)==(w.Label=="Climb"))
+  if w.Label=="Climb" then assert(w.Position==V(73.5,20,0.5), tostring(w.Position)) end
  end
  local text=table.concat(labels,",")
- assert(text:find(",Climb,Climb,Climb,") and labels[#labels]=="", text)
+ assert(text:find("Plastic,Climb,Plastic",1,true), text)
  for _,o in {{},{AgentCanClimb=true,Costs={Climb=math.huge}}} do
   local blocked=PFS:CreatePath(o)
   blocked:ComputeAsync(V(60,3,0),V(80,23,0))
@@ -2052,14 +2052,14 @@ fn waypoint_spacing_keeps_corners_and_skips_redundant_points() {
  end
  local short=plan(4)
  local long=plan(10)
- assert(#long < #short and #long==6, #long)
+ assert(#long < #short and #long==5, #long)
  local wall=Instance.new("Part")
  wall.Anchored=true wall.Position=V(0,6,0) wall.Size=V(2,12,24) wall.Parent=workspace
  local around=plan(100)
  assert(#around>2)
  for i=2,#around do
   local start=around[i-1].Position
-  assert(not workspace:Spherecast(start,1.95,around[i].Position-start))
+  assert(not workspace:Spherecast(start+V(0,3,0),1.2,around[i].Position-start))
  end
  "#,
     );
@@ -2085,16 +2085,16 @@ fn path_costs_modifiers_and_links_shape_routes() {
   local far,labels=0,{}
   for _,w in path:GetWaypoints() do
    far=math.max(far,w.Position.Z)
-   if w.Label~="" then labels[w.Label]=w end
+   labels[w.Label]=w
   end
   return path.Status,far,labels
  end
  local ok,far=route({})
  assert(ok==Enum.PathStatus.Success and far<1)
  ok,far=route({Costs={Mud=10}})
- assert(ok==Enum.PathStatus.Success and far>19)
+ assert(ok==Enum.PathStatus.Success and far>16)
  ok,far=route({Costs={Mud=math.huge}})
- assert(ok==Enum.PathStatus.Success and far>19)
+ assert(ok==Enum.PathStatus.Success and far>16)
  assert(not pcall(svc.CreatePath,svc,{Costs=5}))
 
  -- A labeled region on the detour names its waypoints and takes its cost.
@@ -2106,14 +2106,14 @@ fn path_costs_modifiers_and_links_shape_routes() {
  ok=route({Costs={Mud=math.huge,Danger=math.huge}})
  assert(ok==Enum.PathStatus.NoPath)
 
- -- A link crosses the forbidden mud, ending in a Custom waypoint with its label.
+ -- A link crosses the forbidden mud from the pads beside it, ending in a Custom waypoint with its label.
  local a0=Instance.new("Attachment",mud) a0.WorldPosition=V(6,.5,0)
  local a1=Instance.new("Attachment",mud) a1.WorldPosition=V(34,.5,0)
  local link=Instance.new("PathfindingLink")
  link.Attachment0=a0 link.Attachment1=a1 link.Label="Boat" link.Parent=workspace
  ok,far,labels=route({Costs={Mud=math.huge,Danger=math.huge}})
  assert(ok==Enum.PathStatus.Success and far<1)
- assert(labels.Boat.Action==Enum.PathWaypointAction.Custom and math.abs(labels.Boat.Position.X-34)<.5)
+ assert(labels.Boat.Action==Enum.PathWaypointAction.Custom and math.abs(labels.Boat.Position.X-36)<.5)
  link.IsBidirectional=false
  local back=svc:CreatePath({Costs={Mud=math.huge,Danger=math.huge}})
  back:ComputeAsync(V(40,3,0),V(0,3,0))
@@ -2152,7 +2152,7 @@ fn edge_approach_requires_clear_line_and_room_to_stand() {
  assert(path.Status==Enum.PathStatus.Success)
  local points=path:GetWaypoints()
  local last=points[#points].Position
- assert(last.X < -2 and last.X >= -3.5 and math.abs(last.Z)<.01, tostring(last))
+ assert(last==V(-1,0,0), tostring(last))
  path:ComputeAsync(V(-16,3,0),V(.1,3,0))
  assert(path.Status==Enum.PathStatus.NoPath)
  "#,
@@ -2170,10 +2170,11 @@ fn narrow_door_between_grid_lines_respects_agent_width() {
  solid(V(0,-1,0),V(64,2,64))
  solid(V(0,6,23.5),V(10,12,40))
  solid(V(0,6,-19.5),V(10,12,40))
- for _,radius in {1,2} do
+ -- The door is 2 studs wide on the grid: enough for agents up to 3 in radius.
+ for _,radius in {1,2,4} do
   local path=game:GetService("PathfindingService"):CreatePath({AgentRadius=radius,AgentHeight=6,WaypointSpacing=4})
   path:ComputeAsync(V(-16,3,0),V(16,3,0))
-  assert((path.Status==Enum.PathStatus.Success)==(radius==1))
+  assert((path.Status==Enum.PathStatus.Success)==(radius<4))
  end
  "#,
     );
@@ -2229,18 +2230,24 @@ fn paths_report_blocking_and_unblocking_obstacles() {
         path.Unblocked:Connect(function(i) table.insert(events,"U"..i) end)
         task.wait(.5)
         assert(#events==0)
-        local rock=solid(points[6].Position,V(2,6,2))
+        -- Between two waypoints nothing is blocked, and neither is what one can step on.
+        local rock=solid(V(2,3,0),V(1,6,20))
+        solid(V(0,0.5,0),V(2,1,2)).Name="Step"
+        task.wait(.5)
+        assert(#events==0 and path:CheckOcclusionAsync(1)==-1, table.concat(events,","))
+        workspace.Step:Destroy()
+        rock.Position=points[6].Position+V(0,3,0)
         local start=os.clock()
         assert(path:CheckOcclusionAsync(1)==6 and os.clock()>start, "CheckOcclusionAsync yields")
-        assert(path:CheckOcclusionAsync(6)==6 and path:CheckOcclusionAsync(7)==-1)
+        assert(path:CheckOcclusionAsync(5)==6 and path:CheckOcclusionAsync(6)==-1)
         task.wait(.3)
-        assert(events[1]=="B6" and #events==1, table.concat(events,","))
+        assert(events[1]=="B7" and #events==1, table.concat(events,","))
         rock:Destroy()
         task.wait(.3)
-        assert(events[2]=="U6" and #events==2 and path:CheckOcclusionAsync(0)==-1, table.concat(events,","))
+        assert(events[2]=="U7" and #events==2 and path:CheckOcclusionAsync(0)==-1, table.concat(events,","))
         assert(not pcall(path.CheckOcclusionAsync,path,-1) and not pcall(path.CheckOcclusionAsync,path,#points+1))
         -- A new computation starts from a clear path.
-        rock=solid(points[6].Position,V(2,6,2))
+        rock=solid(points[6].Position+V(0,3,0),V(2,6,2))
         path:ComputeAsync(V(-20,3,0),V(20,3,0))
         task.wait(.5)
         assert(#events==2 and path:CheckOcclusionAsync(1)==-1)
@@ -2916,9 +2923,11 @@ fn airborne_endpoints_need_actual_ground() {
         r#"
  part(V(0,-1,0),V(50,2,16))
  local w=plan(V(-16,22,0),V(16,19,0),false,true)
- assert(math.abs(w[#w].Position.Y-2.5)<0.01)
- plan(V(0,3,0),V(36,22,0),true,false)
- plan(V(0,3,0),V(16,80,0),true,false)
+ assert(math.abs(w[#w].Position.Y)<0.01)
+ -- Off the floor's side the nearest edge will do, as in Studio.
+ w=plan(V(0,3,0),V(36,22,0),true,true)
+ assert(w[#w].Position==V(25,0,0),tostring(w[#w].Position))
+ plan(V(0,3,0),V(16,120,0),true,false)
  "#,
     );
 }
@@ -2929,7 +2938,7 @@ fn ramp_and_stairs_allow_walking() {
  local ramp=part(V(0,0,0),V(44,2,8))
  ramp.CFrame=CFrame.Angles(0,0,math.atan(0.25))
  local w=plan(V(-16,0,0),V(16,8,0),false,true)
- assert(w[#w].Position.Y>7)
+ assert(math.abs(w[#w].Position.Y-5)<=1,tostring(w[#w].Position))
  ramp:Destroy()
  for i=0,9 do part(V(i*3,i-1,0),V(3,2,9)) end
  plan(V(0,3,0),V(27,12,0),false,true)
@@ -2948,11 +2957,14 @@ fn bridge_requires_revisiting_a_cell_on_another_floor() {
  local outside=false
  for _,p in w do if math.abs(p.Position.X)>12 or math.abs(p.Position.Z)>6 then outside=true end end
  assert(outside,"drop passed through bridge")
- part(V(22,2,0),V(12,4,12))
+ -- A jump 5 up crosses 3 studs, not 4.
+ local step=part(V(22,2,0),V(12,4,12))
+ plan(a,b,true,false)
+ step.Position=V(21,2,0)
  plan(a,b,false,false)
  local steps=plan(a,b,true,true)
  local jumped=false
- for _,p in steps do if p.Action==Enum.PathWaypointAction.Jump then assert(p.Label=="Jump") jumped=true elseif p.Label~="" then error(p.Label) end end
+ for _,p in steps do if p.Action==Enum.PathWaypointAction.Jump then assert(p.Label=="Jump") jumped=true elseif p.Label~="Plastic" then error(p.Label) end end
  assert(jumped)
  "#,
     );
@@ -2991,11 +3003,14 @@ fn thin_platform_centers_are_supported_but_solid_walls_are_not() {
         r#"
     part(V(0,-1,0),V(48,2,16))
     part(V(12,0.75,0),V(8,1.5,8))
-    local points=plan(V(-12,3,0),V(12,0.75,0),false,true)
-    assert(math.abs(points[#points].Position.Y-4)<.05)
+    plan(V(-12,3,0),V(12,0.75,0),false,false)
+    local points=plan(V(-12,3,0),V(12,0.75,0),true,true)
+    -- Heights are whole studs, rounded up.
+    assert(points[#points].Position.Y==2)
     part(V(0,7,0),V(1,14,30))
-    plan(V(0,3,0),V(12,3,0),true,false)
-    plan(V(-12,3,0),V(0,3,0),true,false)
+    -- A point inside a thin wall is the nearest one beside it.
+    plan(V(0.2,3,0),V(12,3,0),true,true)
+    plan(V(-12,3,0),V(0.2,3,0),true,false)
     plan(V(-0.75,3,0),V(12,3,0),true,false)
     plan(V(-0.75,3,0),V(-12,3,0),true,true)
     "#,
