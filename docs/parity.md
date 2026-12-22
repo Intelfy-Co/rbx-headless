@@ -330,16 +330,16 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 256. [x] **Assembly mass.** (#62) `AssemblyMass` and `AssemblyCenterOfMass` cover the whole assembly for characters and anchored assemblies too, where they gave one part's, so a force of `AssemblyMass * Gravity` holds a character up (found in this run).
 257. [x] **Constrained values.** (#62) IntConstrainedValue and DoubleConstrainedValue `Value`, `ConstrainedValue` and `Changed`.
 258. [x] **Matchmaking attributes.** (#62) MatchmakingService server attributes, from a fixture or `InitializeServerAttributesForStudio`.
-259. [x] **Animation clip provider.** AnimationClipProvider clips, registration and animation lists, from the fixtures KeyframeSequenceProvider uses, and GamePassService `PlayerHasPass`.
-260. [x] **Fast characters on the ground.** A character moving at about 50 studs a second or more can miss the floor for a frame, entering Freefall and Landed (found in item 253).
-261. [x] **Movers on parts a client owns.** A mover a LocalScript makes on a loose part its player owns, by SetNetworkOwner, moves the part (found in item 253).
-262. [x] **Procedural models.** ProceduralModel `ForceGeneration`, `WaitForGenerationAsync` and `GenerationError`, running the Generator module, and GeneratedFolder `SetPrimaryPart`.
+259. [x] **Animation clip provider.** (#63) AnimationClipProvider clips, registration and animation lists, from the fixtures KeyframeSequenceProvider uses, and GamePassService `PlayerHasPass`.
+260. [x] **Fast characters on the ground.** (#63) A character moving at about 50 studs a second or more can miss the floor for a frame, entering Freefall and Landed (found in item 253).
+261. [x] **Movers on parts a client owns.** (#63) A mover a LocalScript makes on a loose part its player owns, by SetNetworkOwner, moves the part (found in item 253).
+262. [x] **Procedural models.** (#63) ProceduralModel `ForceGeneration`, `WaitForGenerationAsync` and `GenerationError`, running the Generator module, and GeneratedFolder `SetPrimaryPart`.
 263. [ ] **Haptic effects.** HapticEffect `Play`, `Stop`, `Ended` and custom waveforms, on clients whose fixture supports haptics. Studio fired no `Ended` without such a device, so the built-in effects' lengths need one to measure.
-264. [x] **Video players.** VideoPlayer playback and events, VideoDisplay wiring, and VideoService samplers, from `headless.videos`.
-265. [x] **Gamepad cursor.** GamepadService `EnableGamepadCursor`, `DisableGamepadCursor` and `GamepadCursorEnabled`, which Studio leaves off without a gamepad, and InputObject `IsModifierKeyDown`.
-266. [x] **Moderation and recommendations.** ModerationService reviewable content, RecommendationService items and events, and IntegrityService's device trust callback, from fixtures.
+264. [x] **Video players.** (#63) VideoPlayer playback and events, VideoDisplay wiring, and VideoService samplers, from `headless.videos`.
+265. [x] **Gamepad cursor.** (#63) GamepadService `EnableGamepadCursor`, `DisableGamepadCursor` and `GamepadCursorEnabled`, which Studio leaves off without a gamepad, and InputObject `IsModifierKeyDown`.
+266. [x] **Moderation and recommendations.** (#63) ModerationService reviewable content, RecommendationService items and events, and IntegrityService's device trust callback, from fixtures.
 267. [ ] **Reflection.** ReflectionService classes, properties, methods and events, from the instance model's reflection data and the API reference. Studio listed 666 classes on 2026-12-22, with engine and script types, categories and capabilities for each member. Its data must be generated from the API reference first, since the instance model lists no methods or events.
-268. [x] **Audio channels.** AudioChannelMixer and AudioChannelSplitter wiring and mixing by Layout, and AudioStreamReader and AudioStreamWriter wiring.
+268. [x] **Audio channels.** (#63) AudioChannelMixer and AudioChannelSplitter wiring and mixing by Layout, and AudioStreamReader and AudioStreamWriter wiring.
 269. [ ] **Animation players.** AnimationPlayer playback and parameters, and AnimationNodeDefinition input pins.
 270. [ ] **Sensors in air and water.** AtmosphereSensor `AirDensity` and `RelativeWindVelocity`, and FluidForceSensor's forces.
 271. [ ] **Rig, makeup and wrap helpers.** HumanoidRigDescription and DigitsRigDescription lookups, MakeupDescription `GetAppliedInstance`, WrapDeformer and WrapTextureTransfer, and the cage properties BaseWrap lists.
@@ -351,7 +351,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 277. [ ] **Video preloading.** VideoPlayer `LoadAsync`. Studio raised "loadAsync is not enabled" on 2026-12-22, so it waits for Roblox to turn it on (found in item 264).
 278. [ ] **Enum item order.** `Enum:GetEnumItems` lists items in the same order on every run, as Roblox does; the order changes between runs today (found in item 265).
 279. [ ] **Audio stream buffers.** AudioStreamReader `Read` and `Peek` and AudioStreamWriter `Write` and `Space`. Studio raised "AudioStreamReader is not enabled" on 2026-12-22, so they wait for Roblox to turn them on (found in item 268).
-280. [x] **Value serialization.** SerializationService `SerializeValue` and `DeserializeValue`, in the bytes Studio writes (split from item 267).
+280. [x] **Value serialization.** (#63) SerializationService `SerializeValue` and `DeserializeValue`, in the bytes Studio writes (split from item 267).
 
 ## Keeping it current
 
