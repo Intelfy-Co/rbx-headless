@@ -1888,6 +1888,7 @@ return function(host, env, world, heartbeat, signal)
 				"logs",
 				"meshes",
 				"modelscale",
+				"movers",
 				"physics",
 				"platform",
 				"scheduler",
@@ -3756,6 +3757,7 @@ return function(host, env, world, heartbeat, signal)
 			return cf:VectorToWorldSpace(l)
 		end
 	end
+	host.inertiaOf = inertia
 	local function spinArgs(p, v, w)
 		if typeof(v) ~= "Vector3" then
 			error(`Unable to cast {typeof(v)} to Vector3`, 3)
@@ -5881,12 +5883,15 @@ return function(host, env, world, heartbeat, signal)
 			end
 			D.velocity(body.key, linear, angular)
 		end
-		-- A force on a body for the coming step, at its center of mass.
-		function host.dyn.push(p, force)
+		-- A force on a body for the coming step, at its center of mass or a world point.
+		function host.dyn.push(p, force, at)
 			local body = bodyOf[p]
 			if body then
-				D.force(body.key, force, zero)
+				D.force(body.key, force, zero, at)
 			end
+		end
+		function host.dyn.key(p)
+			return bodyOf[p]
 		end
 		function host.dyn.wake()
 			wake()
