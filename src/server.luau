@@ -373,7 +373,7 @@ setupStores(host, headless, clock, sleep, task.cancel, signal, function()
 	return epoch + clock()
 end)
 
--- Independent, repeatable streams. This does not reproduce Roblox's RNG sequence.
+-- Independent, repeatable streams that draw what Studio draws for the same seed.
 local Random = {}
 local RandomMeta = {
 	__tostring = function()
@@ -422,8 +422,11 @@ local function fromStream(draw)
 		end
 	end
 	function rng:NextUnitVector()
-		local z = self:NextNumber(-1, 1)
-		local theta = self:NextNumber(0, 2 * math.pi)
+		-- One draw: the height from all of its bits and the turn from the lower half,
+		-- as Studio's vectors for known seeds show.
+		local low, high = draw:halves()
+		local z = 2 * ((high * 4294967296 + low) / 18446744073709551616) - 1
+		local theta = 2 * math.pi * low / 4294967296
 		local r = math.sqrt(math.max(0, 1 - z * z))
 		return Vector3.new(r * math.cos(theta), r * math.sin(theta), z)
 	end

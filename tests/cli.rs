@@ -21577,3 +21577,29 @@ fn connecting_no_function_logs_an_error_and_goes_on() {
         0,
     );
 }
+
+#[test]
+fn random_unit_vectors_are_studios_for_the_same_seed() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        for seed, want in {
+            Vector3.new(0.428579807, -0.109296307, 0.896868825),
+            Vector3.new(-0.026486106, 0.895237386, -0.444801629),
+            Vector3.new(0.700938940, 0.317352504, -0.638726830),
+        } do
+            local r, plain = Random.new(seed), Random.new(seed)
+            local v = r:NextUnitVector()
+            assert((v - want).Magnitude < 1e-6 and math.abs(v.Magnitude - 1) < 1e-6, tostring(v))
+            -- It takes one draw.
+            plain:NextNumber()
+            assert(r:NextNumber() == plain:NextNumber())
+        end
+        assert(math.abs(Random.new(1):NextNumber() - 0.948434421) < 1e-9)
+    "#,
+        ],
+        0,
+    );
+}
