@@ -16,9 +16,9 @@ return function(host, env)
 	}
 	local UNKNOWN = "CSG: One of the primitives was of unknown type (error -4)"
 	-- What an operand is made of: a solid an operation left, or a primitive's kind. A
-	-- union saved in the place, whose mesh is not read, counts as its box.
+	-- saved union is the operations saved in it, or else its collision hulls.
 	local function operand(frame, p)
-		local solid = host.solidOf(p)
+		local solid = host.savedOperations(p) or host.solidOf(p)
 		local kind = "Block"
 		if p:IsA("Part") then
 			kind = p.Shape.Name
@@ -26,6 +26,72 @@ return function(host, env)
 			kind = p.ClassName
 		end
 		return { cf = frame:ToObjectSpace(p.CFrame), size = p.Size, kind = kind, solid = solid }
+	end
+	-- A part operation saves its operands as a model in ChildData2, or ChildData in
+	-- older places, in its own space at its InitialSize: the parts it joins, or with an
+	-- IntersectOperation meets, and a NegateOperation around each part it cuts, whose
+	-- own operands are saved the same way. Studio wrote the fixtures this was read from
+	-- on 2026-12-22. Nil when there are none, or one's geometry is not known.
+	local rebuilt, PRIMITIVE = {}, { Part = true, WedgePart = true, CornerWedgePart = true, Seat = true, VehicleSeat = true, SpawnLocation = true }
+	local DEPTH = 32
+	local function text(p, key)
+		local ok, v = pcall(host.rawGet, p, key)
+		return if ok and type(v) == "string" then v else ""
+	end
+	local function rebuild(p, data, depth)
+		if depth > DEPTH then
+			return nil
+		end
+		local kept, cut = {}, {}
+		for _, child in host.modelInstances(data) do
+			local class = child.ClassName
+			local solid = nil
+			if child:IsA("PartOperation") then
+				solid = host.savedOperations(child, depth + 1) or host.solidOf(child)
+			elseif class == "MeshPart" then
+				solid = host.solidOf(child)
+			elseif not PRIMITIVE[class] then
+				return nil
+			end
+			if not solid and not PRIMITIVE[class] then
+				return nil
+			end
+			table.insert(
+				if class == "NegateOperation" then cut else kept,
+				{ cf = child.CFrame, size = child.Size, kind = if class == "Part" then child.Shape.Name elseif class == "WedgePart" or class == "CornerWedgePart" then class else "Block", solid = solid }
+			)
+		end
+		if #kept == 0 then
+			return nil
+		end
+		local row = host.solidModel(if p.ClassName == "IntersectOperation" then "Intersect" else "Union", kept, false, false)[1]
+		if row and #cut > 0 then
+			table.insert(cut, 1, { cf = CFrame.identity, size = row.size, kind = "Block", solid = row.solid })
+			row = host.solidModel("Subtract", cut, false, false)[1]
+		end
+		-- The operations must leave the box the part was saved with.
+		if not row or (row.size - host.rawGet(p, "InitialSize")).Magnitude > 0.02 * row.size.Magnitude then
+			return nil
+		end
+		return row.solid
+	end
+	function host.savedOperations(p, depth)
+		if not p:IsA("PartOperation") or string.find(text(p, "PhysicsData"), "^solid:") then
+			return nil
+		end
+		local data = text(p, "ChildData2")
+		if data == "" then
+			data = text(p, "ChildData")
+		end
+		if data == "" then
+			return nil
+		end
+		local key = `{p.ClassName}:{data}`
+		if rebuilt[key] == nil then
+			local ok, solid = pcall(rebuild, p, data, depth or 0)
+			rebuilt[key] = ok and solid or false
+		end
+		return rebuilt[key] or nil
 	end
 	local function result(class, name, base, row)
 		local out = Instance.new(class)
