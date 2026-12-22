@@ -3,6 +3,8 @@ use std::process::Command;
 fn run(args: &[&str], code: &str, success: bool) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
         .args(args)
+        // These simulate more than most, and a shared CI runner can be five times slower.
+        .args(["--timeout", "60"])
         .args(["--eval", code])
         .output()
         .unwrap();
