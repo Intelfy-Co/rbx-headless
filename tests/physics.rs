@@ -226,6 +226,35 @@ fn humanoids_climb_slopes_up_to_their_max_slope_angle() {
     );
 }
 #[test]
+fn characters_walk_up_onto_low_ledges_at_any_speed() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
+ local p=game.Players:GetPlayers()[1]
+ p:LoadCharacter()
+ task.wait(0.5)
+ local h,root=p.Character.Humanoid,p.Character.HumanoidRootPart
+ local stand=root.Position.Y
+ -- A 1-stud ledge and a half-stud curb are steps a humanoid walks up onto, slow or
+ -- fast, and it stands on top of them.
+ for i,speed in {6,10,16} do
+  for j,height in {1,0.5} do
+   local x=i*30+j*12
+   local ledge=Instance.new("Part") ledge.Anchored=true ledge.Size=V(6,height,6) ledge.Position=V(x,height/2,-8) ledge.Parent=workspace
+   p.Character:PivotTo(CFrame.new(x,stand,0))
+   task.wait(0.2)
+   h.WalkSpeed=speed
+   h:MoveTo(V(x,0,-8))
+   local reached=h.MoveToFinished:Wait()
+   task.wait(0.2)
+   assert(reached and h:GetState()==Enum.HumanoidStateType.Running and math.abs(root.Position.Y-(height+stand))<0.05, speed.." "..height.." "..tostring(root.Position))
+  end
+ end
+ "#,
+    );
+}
+#[test]
 fn characters_placed_inside_parts_are_pushed_out() {
     test(
         r#"
