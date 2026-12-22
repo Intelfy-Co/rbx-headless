@@ -288,7 +288,7 @@ fn server_authority_bindings_step_at_their_frequency_and_report_prediction() {
         once:Disconnect()
         assert(not pcall(rs.BindToSimulation, rs, "x"))
         assert(not pcall(rs.BindToSimulation, rs, print, Enum.KeyCode.A))
-        assert(not pcall(rs.BindToSimulation, rs, print, nil, 1.5))
+        assert(not pcall(rs.BindToSimulation, rs, print, nil, "x"))
         local ok, err = pcall(rs.BindToSimulationParallel, rs, print)
         assert(not ok and err:find("Actor"), err)
         assert(not pcall(rs.BindToAnimationParallel, rs, print))
@@ -996,7 +996,7 @@ fn parties_and_experience_events_come_from_fixtures() {
         local members = social:GetPlayersByPartyId("p1")
         assert(#members == 2 and table.find(members, a) and table.find(members, b))
         assert(#social:GetPlayersByPartyId("") == 0)
-        assert(not pcall(social.GetPartyAsync, social, 5))
+        assert(not pcall(social.GetPartyAsync, social, nil))
         -- Experience events, with RSVPs from the client.
         local now = DateTime.now().UnixTimestamp
         headless.experienceEvents = {
@@ -1263,7 +1263,7 @@ fn translated_filtering_and_table_entries_come_from_fixtures() {
         assert(text:FilterAndTranslateStringAsync("yay", p.UserId, { "ja-jp" }, Enum.TextFilterContext.PublicChat):GetTranslations().ja)
         assert(not pcall(text.FilterAndTranslateStringAsync, text, "x", 999, { "es" }), "the sender must be here")
         assert(not pcall(text.FilterAndTranslateStringAsync, text, "x", p.UserId, "es"))
-        assert(not pcall(text.FilterAndTranslateStringAsync, text, 1, p.UserId, { "es" }))
+        assert(not pcall(text.FilterAndTranslateStringAsync, text, nil, p.UserId, { "es" }))
         -- Table entries in search order: the GUI's root table and its table ancestors,
         -- then the service's tables from the deepest up, then the cloud table.
         local service = game:GetService("LocalizationService")
@@ -1972,7 +1972,7 @@ fn receipt_handlers_route_product_and_transfer_receipts() {
         local ok, err = pcall(market.BindReceiptHandler, market, RT.DeveloperProduct, print, { 10 })
         assert(not ok and err:find("already bound"), err)
         assert(not pcall(market.BindReceiptHandler, market, RT.RobuxTransferSender, print, { 1 }))
-        assert(not pcall(market.BindReceiptHandler, market, "DeveloperProduct", print))
+        assert(not pcall(market.BindReceiptHandler, market, "Nope", print))
         market:PromptProductPurchase(a, 10)
         task.wait()
         assert(#coins == 1 and #legacy == 0)
@@ -2397,7 +2397,7 @@ fn roblox_subscription_and_cancel_prompts_follow_the_test_outcome() {
         market:PromptCancelSubscription(b, "EXP-1")
         task.wait()
         assert(#status == 1, "nothing to cancel")
-        assert(not pcall(market.PromptCancelSubscription, market, a, 5))
+        assert(not pcall(market.PromptCancelSubscription, market, a, nil))
         assert(not pcall(market.PromptRobloxSubscriptionPurchase, market, workspace))
     "#,
         ],
@@ -2501,7 +2501,7 @@ fn free_assets_mesh_parts_asset_loads_and_audio_search_use_fixtures() {
         local second = InsertService:GetFreeModelsAsync("tree", 1)[1]
         assert(second.CurrentStartIndex == 22 and #second.Results == 9 and second.Results[1].AssetVersionId == 122)
         assert(#InsertService:GetFreeModelsAsync("", 0)[1].Results == 21 and #InsertService:GetFreeDecalsAsync("", 0)[1].Results == 0)
-        assert(not pcall(InsertService.GetFreeModelsAsync, InsertService, 5, 0))
+        assert(not pcall(InsertService.GetFreeModelsAsync, InsertService, nil, 0))
 
         headless.meshes = { [42] = { MeshSize = Vector3.new(2, 3, 4) } }
         local mesh = InsertService:CreateMeshPartAsync("rbxassetid://42", Enum.CollisionFidelity.Box, Enum.RenderFidelity.Precise)
@@ -2509,7 +2509,7 @@ fn free_assets_mesh_parts_asset_loads_and_audio_search_use_fixtures() {
         assert(mesh.CollisionFidelity == Enum.CollisionFidelity.Box and mesh.RenderFidelity == Enum.RenderFidelity.Precise)
         local other = AssetService:CreateMeshPartAsync(Content.fromAssetId(42), { FluidFidelity = Enum.FluidFidelity.UseCollisionGeometry })
         assert(other.FluidFidelity == Enum.FluidFidelity.UseCollisionGeometry and other.CollisionFidelity == Enum.CollisionFidelity.Default)
-        assert(not pcall(InsertService.CreateMeshPartAsync, InsertService, "rbxassetid://7"))
+        assert(not pcall(InsertService.CreateMeshPartAsync, InsertService, "rbxassetid://7", "Default", "Automatic"))
         assert(headless.missingAssets["rbxassetid://7"])
         local blank = Instance.new("MeshPart")
         assert(blank.MeshSize == Vector3.zero and blank.FluidFidelity == Enum.FluidFidelity.Automatic)
@@ -6274,7 +6274,7 @@ fn encoding_service_base64_hashes_and_compression() {
         assert(buffer.tostring(E:Base64Decode(buffer.fromstring("+/8="))) == "\251\255")
         fails(function() E:Base64Decode(buffer.fromstring("a$b=")) end, "Failed to decode Base64 data")
         fails(function() E:Base64Decode(buffer.fromstring("aGVsbG8")) end, "Failed to decode Base64 data")
-        fails(function() E:Base64Encode("text") end, "Unable to cast string to buffer")
+        fails(function() E:Base64Encode("text") end, "Argument 1 missing or nil")
         -- Digests of "abc" from each algorithm's published test vectors.
         local digests = {
             [H.Md5] = "900150983cd24fb0d6963f7d28e17f72",
@@ -6289,7 +6289,7 @@ fn encoding_service_base64_hashes_and_compression() {
             assert(type(out) == "buffer" and hex(buffer.tostring(out)) == digest, algorithm.Name)
         end
         assert(E:ComputeStringHash("abc", "Md5") == E:ComputeStringHash("abc", H.Md5))
-        fails(function() E:ComputeStringHash("abc", Enum.Material.Plastic) end, "Unable to cast EnumItem to token")
+        fails(function() E:ComputeStringHash("abc", Enum.Material.Plastic) end, "Unable to cast Material to HashAlgorithm")
         -- Zstandard frames record their size, which decompression checks.
         local Z = Enum.CompressionAlgorithm.Zstd
         local text = string.rep("abcdef", 1000)
@@ -6355,7 +6355,7 @@ fn http_requests_go_through_the_fixture() {
         assert(#log == 4 and log[1].method == "PATCH" and log[1].headers["x-key"] == "abc")
         fails("HTTP 403 (Forbidden)", function() http:GetAsync("https://example.invalid/forbidden") end)
         fails("Body should be empty", function() http:RequestAsync({ Url = "https://e.invalid", Method = "get", Body = "x" }) end)
-        fails("Unable to cast table to string", function() http:UrlEncode({}) end)
+        fails("Argument 1 missing or nil", function() http:UrlEncode(nil) end)
         headless.http = function(method, url, body, headers)
             return headers["Content-Type"]
         end
@@ -6464,7 +6464,7 @@ fn web_stream_clients_open_receive_and_close_through_the_fixture() {
         headless.failStream(ws, 500, "gone")
         assert(ws.ConnectionState == State.Error)
         assert(not pcall(Http.CreateWebStreamClient, Http, Type.SSE, { Url = "ftp://a.test/" }))
-        assert(not pcall(Http.CreateWebStreamClient, Http, "SSE", { Url = "https://a.test/" }))
+        assert(not pcall(Http.CreateWebStreamClient, Http, "Nope", { Url = "https://a.test/" }))
         local ok, err = pcall(headless.client, game.Players:GetPlayers()[1], [[
             game:GetService("HttpService"):CreateWebStreamClient(Enum.WebStreamClientType.SSE, { Url = "https://a.test/" })
         ]])
@@ -7826,7 +7826,7 @@ fn datastore_all_scopes_and_per_type_rate_limits() {
         assert(DataStoreService:GetRequestBudgetForRequestType(T.StandardRead) == 3)
         assert(not pcall(DataStoreService.SetRateLimitForRequestType, DataStoreService, T.UpdateAsync, 1, 1))
         assert(not pcall(DataStoreService.SetRateLimitForRequestType, DataStoreService, T.ListAsync, 6, 0))
-        assert(not pcall(DataStoreService.SetRateLimitForRequestType, DataStoreService, T.StandardList, 1.5, 0))
+        assert(not pcall(DataStoreService.SetRateLimitForRequestType, DataStoreService, T.StandardList, "x", 0))
         DataStoreService:SetRateLimitForRequestType(T.OrderedRead, 1, 0)
         ordered:GetAsync("a")
         queuedAt = os.clock()
@@ -8146,7 +8146,7 @@ fn messaging_delivers_within_the_worker_and_applies_limits() {
         fails("1 to 80 characters", messaging.SubscribeAsync, messaging, string.rep("t", 81), print)
         fails("1 kB", messaging.PublishAsync, messaging, "news", string.rep("a", 1100))
         fails("cannot send", messaging.PublishAsync, messaging, "news", Vector3.one)
-        fails("callback", messaging.SubscribeAsync, messaging, "news", nil)
+        fails("Argument 2 missing or nil", messaging.SubscribeAsync, messaging, "news", nil)
         -- One player allows 20 + 8 subscriptions.
         local held = {}
         for i = 1, 28 do
@@ -9327,7 +9327,7 @@ fn keyframe_sequences_list_register_and_load() {
         assert(arm.Parent == nil)
         root:AddSubPose(arm)
         local ok, err = pcall(function() seq:AddKeyframe(5) end)
-        assert(not ok and err:find("Unable to cast double to Instance"), err)
+        assert(not ok and err:find("Unable to cast value to Object"), err)
 
         -- A registered sequence plays: its poses move the joint and its markers fire.
         k.Time, k.Name = 0, "Start"
@@ -10331,7 +10331,7 @@ fn r6_rigs_follow_the_game_avatar_type() {
             assert(r6:FindFirstChild(name), name)
         end
         assert(r6["Left Leg"].Size == Vector3.new(1, 2, 1) and r6.Humanoid:GetLimb(r6["Right Arm"]) == Enum.Limb.RightArm)
-        assert(not pcall(Players.CreateHumanoidModelFromDescription, Players, Instance.new("HumanoidDescription"), "R6"))
+        assert(not pcall(Players.CreateHumanoidModelFromDescription, Players, Instance.new("HumanoidDescription"), "R7"))
 
         -- The place's avatar type decides spawned characters; the fixture overrides it.
         game:GetService("StarterPlayer").GameSettingsAvatar = Enum.GameAvatarType.R6
@@ -11774,7 +11774,7 @@ fn vr_settings_touchpads_and_navigation_requests() {
             vr:RequestNavigation(CFrame.new(1, 2, 3), Enum.UserCFrame.RightHand)
             out.nav = nav[1].Position == Vector3.new(1, 2, 3) and nav[2] == Enum.UserCFrame.RightHand
             out.badOrder = not pcall(vr.RequestNavigation, vr, Enum.UserCFrame.Head, CFrame.new())
-            out.badPad = not pcall(vr.GetTouchpadMode, vr, 1)
+            out.badPad = not pcall(vr.GetTouchpadMode, vr, 99)
             local seen = {}
             vr:GetPropertyChangedSignal("ThirdPersonFollowCamEnabled"):Connect(function() table.insert(seen, "follow") end)
             vr:GetPropertyChangedSignal("GuiInputUserCFrame"):Connect(function() table.insert(seen, "gui") end)
@@ -11933,7 +11933,7 @@ fn player_scripts_register_settings_menu_modes() {
             scripts:ClearTouchMovementModes()
             scripts:RegisterTouchMovementMode(Enum.TouchMovementMode.Thumbstick)
             local ok, err = pcall(function() scripts:RegisterComputerCameraMovementMode(true) end)
-            assert(not ok and err:find("Unable to cast boolean to ComputerCameraMovementMode"), err)
+            assert(not ok and err:find("Unable to cast bool to ComputerCameraMovementMode"), err)
         ]])
         modes = headless.movementModes(p)
         assert(names(modes.ComputerMovement) == "KeyboardMouse,ClickToMove", names(modes.ComputerMovement))
@@ -13658,7 +13658,7 @@ fn notifications_show_dismiss_and_press_buttons() {
             assert(not pcall(gs.SendNotification, gs, { Title = 1 }))
             assert(not pcall(gs.SendNotification, gs, { Buttons = { { Text = "x", ButtonType = Enum.KeyCode.A } } }))
             assert(not pcall(gs.SendNotification, gs, { OnDisplay = 1 }))
-            assert(not pcall(gs.DismissNotification, gs, 1))
+            assert(not pcall(gs.DismissNotification, gs, nil))
             return id
         ]])
         local shown = headless.notifications(a)
@@ -14039,7 +14039,7 @@ fn commerce_products_report_prompt_and_grant_from_fixtures() {
         commerce:PromptRealWorldCommerceBrowser(p, "https://shop.example/item")
         commerce:PromptRealWorldCommerceBrowser(p, "https://elsewhere.example/")
         assert(headless.commerceBrowserPrompts[1].opened and not headless.commerceBrowserPrompts[2].opened)
-        assert(not pcall(commerce.PromptRealWorldCommerceBrowser, commerce, p, 5))
+        assert(not pcall(commerce.PromptRealWorldCommerceBrowser, commerce, p, nil))
         "#,
         ],
         0,
@@ -14269,7 +14269,7 @@ fn avatar_creation_prompts_follow_token_and_answer_fixtures() {
         assert(result == R.Success and id == "1", tostring(result))
         assert(service:PromptCreateAvatarAssetAsync("hat", p, hat, T.HairAccessory) == R.TokenInvalid)
         assert(service:PromptCreateAvatarAssetAsync("hat", p, Instance.new("Accessory"), T.Hat) == R.UGCValidationFailed)
-        assert(not pcall(service.PromptCreateAvatarAssetAsync, service, "hat", p, hat, "Hat"))
+        assert(not pcall(service.PromptCreateAvatarAssetAsync, service, "hat", p, hat, "Nope"))
         headless.avatarCreation.answer = R.NoUserInput
         local declined, message = service:PromptCreateAvatarAssetAsync("hat", p, hat, T.Hat)
         assert(declined == R.NoUserInput and type(message) == "string")
@@ -15560,7 +15560,7 @@ fn sound_listener_and_mixer_clock() {
         assert(kind == Listener.CFrame and value == CFrame.new(1, 2, 3))
         assert(not pcall(sounds.SetListener, sounds, Listener.CFrame, part))
         assert(not pcall(sounds.SetListener, sounds, Listener.ObjectCFrame, CFrame.new()))
-        assert(not pcall(sounds.SetListener, sounds, "Camera"))
+        assert(not pcall(sounds.SetListener, sounds, "Nope"))
         sounds:SetListener(Listener.Camera)
         assert(sounds:GetListener() == Listener.Camera and select(2, sounds:GetListener()) == nil)
         -- Each client keeps its own listener.
@@ -16816,7 +16816,7 @@ fn tweens_repeat_and_reverse_from_tween_info() {
         ok, err = pcall(TweenInfo.new, 1, Enum.EasingStyle.Linear, nil, "twice")
         assert(not ok and err:find("invalid argument #4 to 'new' %(number expected, got string%)"), err)
         ok, err = pcall(function() return game:GetService("TweenService"):Create(Instance.new("Part"), {}, {}) end)
-        assert(not ok and err:find("Unable to cast table to TweenInfo"), err)
+        assert(not ok and err:find("Unable to cast Array to TweenInfo"), err)
 
         local TweenService = game:GetService("TweenService")
         local part = Instance.new("Part")
@@ -17066,8 +17066,8 @@ fn progression_and_journey_analytics_are_recorded_and_checked() {
         for _, call in {
             function() analytics:LogProgressionStartEvent(p, "", 1, "x") end,
             function() analytics:LogProgressionStartEvent(p, "a,b", 1, "x") end,
-            function() analytics:LogProgressionStartEvent(p, "World1", 1.5, "x") end,
-            function() analytics:LogProgressionEvent(p, "World1", "Start", 1, "x") end,
+            function() analytics:LogProgressionStartEvent(p, "World1", "x", "x") end,
+            function() analytics:LogProgressionEvent(p, "World1", "Nope", 1, "x") end,
             function() analytics:LogJourneyEvent(p, "Tutorial", "__start") end,
             function() analytics:LogJourneyEvent(p, "Tutorial", "Shop", "bad\nid") end,
             function() analytics:LogJourneyEvent(nil, "Tutorial", "Shop") end,
@@ -18159,7 +18159,7 @@ fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
         local blank = game.Players:GetHumanoidDescriptionFromUserIdAsync(9)
         assert(blank.HairAccessory == "" and headless.avatarLookups[2] == 9)
         ok, err = pcall(game.Players.GetHumanoidDescriptionFromUserIdAsync, game.Players, "x")
-        assert(not ok and err:find("number expected"), err)
+        assert(not ok and err:find("Unable to cast string to User"), err)
     "#,
         ],
         0,
@@ -19435,7 +19435,7 @@ fn recommendations_register_list_and_log() {
             service:LogImpressionEvent(Enum.RecommendationImpressionType.View, mine[1].ItemId, mine[1].TracingId, { Duration = 5 })
             service:LogActionEvent(Enum.RecommendationActionType.AddReaction, mine[1].ItemId, mine[1].TracingId, { ReactionType = "Like" })
             service:LogPreferenceEvent(Enum.RecommendationPreferenceType.AddFollow, Enum.RecommendationPreferenceTargetType.CustomTag, "winter", "", "")
-            assert(not pcall(service.LogActionEvent, service, "Play", "a", "b"))
+            assert(not pcall(service.LogActionEvent, service, "Nope", "a", "b"))
             local ok, err = pcall(service.RemoveItemAsync, service, %q)
             assert(not ok and string.find(err, "HTTP 403", 1, true), err)
             ok, err = pcall(service.GetRecommendationItemAsync, service, "x")
@@ -19846,7 +19846,7 @@ fn session_encryption_needs_a_live_server() {
         assert(text ~= server:EncryptStringForPlayerId("asset key", 12) and server:EncryptStringForPlayerId("asset key", 13) == "")
         headless.leave(b)
         assert(server:EncryptStringForPlayerId("asset key", 12) == "")
-        assert(not pcall(server.EncryptStringForPlayerId, server, "asset key") and not pcall(server.EncryptStringForPlayerId, server, {}, 1))
+        assert(not pcall(server.EncryptStringForPlayerId, server, "asset key") and not pcall(server.EncryptStringForPlayerId, server, nil, 1))
         -- Studio's servers have no session keys.
         headless.studio = true
         assert(server:EncryptStringForPlayerId("asset key", 11) == "")
@@ -20195,6 +20195,72 @@ fn parents_cannot_form_a_circle() {
         c.Parent = a
         b.Parent = c
         assert(b:GetFullName() == "Q.C c.Bee")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn method_arguments_convert_or_refuse_as_in_studio() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and err == want, `{want}: {err}`)
+        end
+        local folder, part = Instance.new("Folder"), Instance.new("Part")
+        local humanoid, model = Instance.new("Humanoid"), Instance.new("Model")
+        local TweenService = game:GetService("TweenService")
+        -- Left out or nil. An instance can be nil, but not left out.
+        fails("Argument 1 missing or nil", folder.FindFirstChild, folder)
+        fails("Argument 1 missing or nil", folder.FindFirstChild, folder, nil)
+        fails("Argument 2 missing or nil", humanoid.SetStateEnabled, humanoid, Enum.HumanoidStateType.Jumping)
+        fails("Argument 1 missing or nil", part.CanCollideWith, part)
+        local Players = game:GetService("Players")
+        fails("Argument 1 missing or nil", Players.GetPlayerFromCharacter, Players)
+        assert(Players:GetPlayerFromCharacter(nil) == nil)
+        fails("Unable to cast value to Object", Players.GetPlayerFromCharacter, Players, "x")
+        fails("Expected ':' not '.' calling member function IsA", function() return part.IsA("Part") end)
+        -- Refused values are named as Studio names them, the first one first.
+        fails("Unable to cast double to Vector3", part.GetVelocityAtPosition, part, 5)
+        fails("Unable to cast CoordinateFrame to Vector3", part.GetVelocityAtPosition, part, CFrame.identity)
+        fails("Unable to cast Vector3 to CoordinateFrame", model.PivotTo, model, Vector3.one)
+        fails("Unable to cast Array to float", humanoid.TakeDamage, humanoid, {})
+        fails("Unable to cast Dictionary to float", humanoid.TakeDamage, humanoid, { a = 1 })
+        fails("Unable to cast Instance to float", humanoid.TakeDamage, humanoid, part)
+        fails("Unable to cast Material to float", humanoid.TakeDamage, humanoid, Enum.Material.Wood)
+        fails("Unable to cast EventInstance to float", humanoid.TakeDamage, humanoid, part.Changed)
+        fails("Unable to cast string to bool", humanoid.SetStateEnabled, humanoid, Enum.HumanoidStateType.Jumping, "true")
+        fails("Unable to cast Material to HumanoidStateType", humanoid.GetStateEnabled, humanoid, Enum.Material.Wood)
+        fails("Unable to cast string to EasingStyle", TweenService.GetValue, TweenService, 0.5, "abc", {})
+        fails("Unable to cast double to EasingStyle", TweenService.GetValue, TweenService, 0.5, 999, Enum.EasingDirection.In)
+        fails("Unable to cast Array to RaycastParams", workspace.Raycast, workspace, Vector3.zero, Vector3.one, {})
+        -- Numbers, strings, booleans and enums convert.
+        part.Name, part.Parent = "5", folder
+        assert(folder:FindFirstChild(5) == part and folder:WaitForChild(5) == part)
+        part.Name = "true"
+        assert(folder:FindFirstChild(true) == part)
+        local Http = game:GetService("HttpService")
+        assert(Http:UrlEncode(0.9) == "0%2E90000000000000002" and Http:UrlEncode(Enum.Material.Wood) == "Wood")
+        humanoid.Health = 100
+        humanoid:TakeDamage("2")
+        humanoid:TakeDamage(true)
+        assert(humanoid.Health == 97, humanoid.Health)
+        humanoid:SetStateEnabled("Jumping", 0)
+        assert(not humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping))
+        assert(math.abs(TweenService:GetValue(0.3, "Linear", "In") - 0.3) < 1e-6)
+        assert(math.abs(TweenService:GetValue(0.3, 0, 0) - 0.3) < 1e-6)
+        local path = Instance.new("Path2D")
+        for given, index in { [1.4] = 1, [1.5] = 2, [2.5] = 3, [-1.5] = -2 } do
+            local _, err = pcall(path.GetControlPoint, path, given)
+            assert(string.find(err, `index {index} `, 1, true), err)
+        end
+        -- Parameters with a default can be left out, and extra arguments are ignored.
+        assert(#part:GetConnectedParts(nil) == 1 and folder:FindFirstChild("true", false, 1, 2) == part)
     "#,
         ],
         0,

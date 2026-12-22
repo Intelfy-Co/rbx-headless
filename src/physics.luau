@@ -9917,6 +9917,9 @@ return function(host, env, world, heartbeat, signal)
 		return table.clone((headless.joinData or {})[player.UserId] or {})
 	end)
 	method("Players", "GetPlayerFromCharacter", function(players, m)
+		if m == nil then
+			return nil
+		end
 		for _, player in players:GetPlayers() do
 			if player.Character == m then
 				return player
