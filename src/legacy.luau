@@ -331,6 +331,78 @@ return function(host, env, heartbeat)
 		host.guiDrag = drag
 	end
 
+	---- Camera
+	-- Panning turns the camera about its Focus to a multiple of 45 degrees and tilting to
+	-- a multiple of 10, up to 81, keeping its distance: both round where it is first, as
+	-- measured in Studio.
+	do
+		local function turn(cam, change)
+			local pitch, yaw = cam.CFrame:ToEulerAnglesYXZ()
+			local focus = cam.Focus.Position
+			local distance = (cam.CFrame.Position - focus).Magnitude
+			pitch, yaw = change(math.deg(pitch), math.deg(yaw))
+			cam.CFrame = CFrame.new(focus)
+				* CFrame.fromEulerAnglesYXZ(math.rad(pitch), math.rad(yaw), 0)
+				* CFrame.new(0, 0, distance)
+		end
+		method("Camera", "PanUnits", function(cam, units)
+			turn(cam, function(pitch, yaw)
+				return pitch, (math.round(yaw / 45) - units) * 45
+			end)
+		end)
+		method("Camera", "TiltUnits", function(cam, units)
+			turn(cam, function(pitch, yaw)
+				return math.clamp((math.round(pitch / 10) + units) * 10, -81, 81), yaw
+			end)
+			return true
+		end)
+		-- Neither has worked since Roblox moved its camera to scripts.
+		for _, name in { "GetPanSpeed", "GetTiltSpeed" } do
+			method("Camera", name, function()
+				return 0
+			end)
+		end
+		-- The mode only matters to the touch controls Roblox removed.
+		method("Camera", "SetCameraPanMode", function() end)
+		-- How far the near plane must move toward the Focus to clear every solid part
+		-- between them, along the view through its center and corners.
+		method("Camera", "GetLargestCutoffDistance", function(cam, ignore)
+			local world = cam:FindFirstAncestorOfClass("Workspace")
+			if not world then
+				return 0
+			end
+			local cf, near = cam.CFrame, -cam.NearPlaneZ
+			local toFocus = cam.Focus.Position - cf.Position
+			local reach = toFocus.Magnitude - near
+			if reach <= 0 then
+				return 0
+			end
+			local height = near * math.tan(math.rad(cam.FieldOfView) / 2)
+			local view = cam.ViewportSize
+			local width = height * (if view.Y > 0 then view.X / view.Y else 1)
+			local params = env.RaycastParams.new()
+			params.IgnoreWater, params.RespectCanCollide = true, true
+			local largest = 0
+			for _, corner in { { 0, 0 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } } do
+				local offset = cf.RightVector * corner[1] * width + cf.UpVector * corner[2] * height
+				local skip = table.clone(ignore)
+				-- From the Focus out, the first part met is the last to clear.
+				while true do
+					params.FilterDescendantsInstances = skip
+					local hit = world:Raycast(cam.Focus.Position + offset, -toFocus.Unit * reach, params)
+					if not hit then
+						break
+					elseif hit.Instance:IsA("Terrain") or hit.Instance.Transparency <= 0.95 then
+						largest = math.max(largest, reach - hit.Distance)
+						break
+					end
+					table.insert(skip, hit.Instance)
+				end
+			end
+			return largest
+		end)
+	end
+
 	---- Terrain cells
 	-- The voxel terrain's stand-ins for the block terrain it replaced, as measured in
 	-- Studio. Setting a cell keeps its block's share of the volume but not its
