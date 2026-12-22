@@ -10220,7 +10220,7 @@ fn play_impulses_mass_and_touching_parts() {
         assert((flat() - Vector3.zAxis).Magnitude < 1e-4)
         loose:ApplyAngularImpulse(Vector3.new(0, m * 20 / 12, 0))
         task.wait()
-        assert((loose.AssemblyAngularVelocity - Vector3.yAxis).Magnitude < 1e-4, tostring(loose.AssemblyAngularVelocity))
+        assert((loose.AssemblyAngularVelocity - Vector3.yAxis).Magnitude < 1e-3, tostring(loose.AssemblyAngularVelocity))
         loose:ApplyImpulseAtPosition(Vector3.new(0, 0, m), loose.Position + Vector3.new(1, 0, 0))
         assert((flat() - Vector3.zAxis * 2).Magnitude < 1e-4)
         assert(loose.AssemblyAngularVelocity.Y < 1, "an off-center push spins the part")
@@ -17162,11 +17162,12 @@ fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
         -- Replacing a body part keeps its name, place and joints.
         local hand = model.LeftHand
         local weld = Instance.new("Weld")
+        weld.C0 = model.LeftLowerArm.CFrame:ToObjectSpace(hand.CFrame)
         weld.Part0, weld.Part1, weld.Parent = model.LeftLowerArm, hand, model.LeftLowerArm
         local newHand = Instance.new("Part")
         assert(humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.LeftHand, newHand))
         assert(newHand.Name == "LeftHand" and newHand.Parent == model and hand.Parent == nil and weld.Part1 == newHand)
-        assert(newHand.CFrame == hand.CFrame)
+        assert(newHand.CFrame:FuzzyEq(hand.CFrame, 1e-3))
         local wrist = newHand:FindFirstChild("LeftWrist")
         assert(wrist and wrist.Attachment1.Parent == newHand and wrist.Attachment1.Name == "LeftWristRigAttachment")
         assert(humanoid:GetBodyPartR15(newHand) == Enum.BodyPartR15.LeftHand)

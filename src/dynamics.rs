@@ -3,6 +3,7 @@
 // per part, and characters capsules that the character controller places each frame.
 // A capsule is a dynamic body that only loose bodies touch, so the two exchange
 // momentum by their masses.
+use crate::drives::{self, AXES, Aim, Drive};
 use crate::physics::Body;
 use lune_roblox::datatypes::types::{CFrame, Vector3};
 use mlua::{Lua, Result, Table, UserDataRef as Ref};
@@ -95,6 +96,9 @@ struct Dynamics {
     statics: BTreeMap<u32, ColliderHandle>,
     bodies: BTreeMap<u32, RigidBodyHandle>,
     joints: BTreeMap<u32, ImpulseJointHandle>,
+    drives: BTreeMap<u32, Drive>,
+    // Joints whose limits bounce, and their Restitution.
+    bouncy: BTreeMap<u32, f32>,
     // A fixed body at the origin that holds the grounded end of a constraint.
     ground: Option<RigidBodyHandle>,
     // Pairs of part ids that never collide, lower id first.
@@ -174,14 +178,6 @@ impl PhysicsHooks for Apart<'_> {
         }
     }
 }
-const AXES: [JointAxis; 6] = [
-    JointAxis::LinX,
-    JointAxis::LinY,
-    JointAxis::LinZ,
-    JointAxis::AngX,
-    JointAxis::AngY,
-    JointAxis::AngZ,
-];
 // The degree of freedom a constraint's actuator drives.
 fn axis_of(name: &str) -> JointAxis {
     match name {
@@ -413,6 +409,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 Option<Table>,
             )| {
                 let mut d = s.borrow_mut();
+                d.drives.remove(&key);
+                d.bouncy.remove(&key);
                 if let Some(h) = d.joints.remove(&key) {
                     d.world.impulse_joints.remove(h, true);
                 }
@@ -445,6 +443,10 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     return Err(mlua::Error::runtime("nonfinite constraint frame"));
                 }
                 let joint = joint_of(&kind, pa, pb, &spec)?;
+                let bounce = spec.get::<Option<f32>>("restitution")?.unwrap_or(0.);
+                if bounce > 0. {
+                    d.bouncy.insert(key, bounce.min(1.));
+                }
                 let h = d.world.impulse_joints.insert(ha, hb, joint, true);
                 d.joints.insert(key, h);
                 Ok(())
@@ -539,6 +541,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             move |_, (key, axis, velocity, max): (u32, usize, f32, f32)| {
                 let mut d = s.borrow_mut();
                 d.driven = true;
+                d.drives.remove(&key);
                 let Some(h) = d.joints.get(&key).copied() else {
                     return Ok(());
                 };
@@ -547,6 +550,48 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     j.data.set_motor_model(axis, MotorModel::ForceBased);
                     j.data.set_motor(axis, 0., velocity, 0., 1e9);
                     j.data.set_motor_max_force(axis, max.max(0.));
+                }
+                Ok(())
+            },
+        )?,
+    )?;
+    // drive(key, first, count, aim, target, max, total, cap, rate) drives a joint's
+    // axes from the first, as motor names them. aim is "velocity", "spring" or "creep";
+    // max is each axis's most force and total the most for all, nil for no such limit.
+    let s = d.clone();
+    api.set(
+        "drive",
+        lua.create_function(
+            move |_,
+                  (key, first, count, aim, target, max, total, cap, rate): (
+                u32,
+                usize,
+                usize,
+                String,
+                Ref<Vector3>,
+                Ref<Vector3>,
+                Option<f32>,
+                Option<f32>,
+                Option<f32>,
+            )| {
+                let mut d = s.borrow_mut();
+                d.driven = true;
+                let first = first.min(5);
+                let drive = Drive {
+                    aim: match aim.as_str() {
+                        "velocity" => Aim::Velocity,
+                        "creep" => Aim::Creep,
+                        _ => Aim::Spring(rate.unwrap_or(0.).clamp(0., 1e4)),
+                    },
+                    first,
+                    count: count.clamp(1, 3 - first % 3),
+                    target: target.0.to_array(),
+                    cap: cap.unwrap_or(f32::MAX).max(0.),
+                    max: max.0.to_array().map(|m| m.max(0.)),
+                    total: total.map(|t| t.max(0.)),
+                };
+                if drive.target.iter().all(|t| t.is_finite()) {
+                    d.drives.insert(key, drive);
                 }
                 Ok(())
             },
@@ -647,18 +692,56 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 d.world.integration_parameters.dt = dt / n as f32;
                 // A motor holds its speed under load only once its rows have converged.
                 d.world.integration_parameters.num_internal_pgs_iterations =
-                    if std::mem::take(&mut d.driven) { 8 } else { 1 };
+                    if std::mem::take(&mut d.driven) || !d.drives.is_empty() {
+                        8
+                    } else {
+                        1
+                    };
                 let free = if coarse { d.unattached() } else { vec![] };
+                let hung = if coarse {
+                    let mut hung = drives::swinging(&d.world, d.joints.values().copied());
+                    hung.retain(|s| {
+                        [s.body, s.post]
+                            .iter()
+                            .all(|h| !d.capsules.contains(h) && !d.touching(&d.world.bodies[*h]))
+                    });
+                    hung
+                } else {
+                    vec![]
+                };
+                // Bodies that a drive or a bouncing limit moves.
+                let steered: Vec<_> = (d.drives.iter())
+                    .filter_map(|(k, drive)| Some((*d.joints.get(k)?, drive.clone())))
+                    .collect();
+                let bouncy: Vec<_> = (d.bouncy.iter())
+                    .filter_map(|(k, e)| Some((*d.joints.get(k)?, *e)))
+                    .collect();
+                let step = dt / n as f32;
                 let Dynamics {
                     world,
                     apart,
                     capsules,
                     ..
                 } = &mut *d;
+                // Roblox slows every loose body's spin by a twentieth a second, before
+                // motors and torques bring it to theirs.
+                for (_, b) in world.bodies.iter_mut() {
+                    let spin = b.angvel();
+                    if b.is_dynamic() && !b.is_sleeping() && spin != Vector::ZERO {
+                        b.set_angvel(spin / (1. + 0.05 * dt), false);
+                    }
+                }
                 for _ in 0..n {
+                    for (joint, drive) in &steered {
+                        drive.steer(world, *joint, step);
+                    }
+                    let hits = drives::closing(world, bouncy.iter().copied(), step);
                     world.step_with_events(&Apart(apart, capsules), &());
+                    drives::rebound(world, hits);
                 }
                 d.fall(free, dt, n);
+                let pieces = n * d.world.integration_parameters.num_solver_iterations as u32;
+                drives::settle(&mut d.world, hung, pieces);
                 // Forces last one frame.
                 let handles: Vec<_> = d.bodies.values().copied().collect();
                 for h in handles {

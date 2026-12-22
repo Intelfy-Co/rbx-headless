@@ -205,6 +205,8 @@ return function(host, env)
 	-- it will do. Turning movers set the spin.
 	table.insert(dyn.actuators, function(dt)
 		local plan, order = {}, {}
+		-- The step slows a spin first, so movers aim past it by as much.
+		local drag = 1 + 0.05 * dt
 		for _, o in live() do
 			-- On a part a player owns, the copy on its client acts, and so do the movers
 			-- its LocalScripts made.
@@ -224,7 +226,7 @@ return function(host, env)
 			local root = dyn.key(part)
 			local s = plan[root]
 			if not s then
-				s = { part = part, mass = mass, fall = -up * part:FindFirstAncestorOfClass("Workspace").Gravity * dt, v = v, w = w, w0 = w }
+				s = { part = part, mass = mass, fall = -up * part:FindFirstAncestorOfClass("Workspace").Gravity * dt, v = v, w = w / drag, w0 = w / drag }
 				s.v += s.fall
 				plan[root] = s
 				table.insert(order, s)
@@ -266,7 +268,7 @@ return function(host, env)
 		for _, s in order do
 			if s.w ~= s.w0 then
 				local _, v = dyn.body(s.part)
-				dyn.drive(s.part, v, s.w)
+				dyn.drive(s.part, v, s.w * drag)
 			end
 		end
 	end)

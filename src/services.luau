@@ -5712,7 +5712,10 @@ return function(host, env, heartbeat, signal)
 				0
 			)
 		end
-		m:PivotTo(cf)
+		local move = cf * m:GetPivot():Inverse()
+		host.moveRoots(host.modelParts(m), function(p)
+			return move * p.CFrame
+		end)
 	end)
 	method("Model", "GetPrimaryPartCFrame", function(m)
 		return m.PrimaryPart.CFrame
@@ -9418,9 +9421,9 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("WorldRoot", "BulkMoveTo", function(_, parts, frames)
 		assert(#parts == #frames, "Different part and transform counts")
-		for i, part in parts do
-			part.CFrame = frames[i]
-		end
+		host.moveRoots(parts, function(_, i)
+			return frames[i]
+		end)
 	end)
 	local function project(cam, point)
 		local view = cam.ViewportSize

@@ -766,6 +766,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "welds",
+        lua.load(include_str!("welds.luau"))
+            .set_name("@welds")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "tracks",
         lua.load(include_str!("tracks.luau"))
             .set_name("@tracks")

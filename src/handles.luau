@@ -149,6 +149,9 @@ return function(host, env)
 			pairUp(o, copy, map)
 			carry(map)
 		end
+		if copy then
+			host.cloneWelds(o, copy)
+		end
 		return copy
 	end
 	local copyInstance = host.copyInstance

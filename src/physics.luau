@@ -2132,6 +2132,7 @@ return function(host, env, world, heartbeat, signal)
 				"videos",
 				"tweens",
 				"tracks",
+				"welds",
 				"virtualinput",
 				"voxels",
 				"webstreams",
@@ -2322,9 +2323,15 @@ return function(host, env, world, heartbeat, signal)
 		if writeExtra(obj, k, v) then
 			return
 		end
-		if k == "Position" and isPart(obj) then
-			k = "CFrame"
-			v = CFrame.new(v) * get(obj, "CFrame").Rotation
+		if (k == "Position" or k == "CFrame") and isPart(obj) then
+			local alone = k == "Position"
+			if alone then
+				k = "CFrame"
+				v = CFrame.new(v) * get(obj, "CFrame").Rotation
+			end
+			if typeof(v) == "CFrame" and host.weldWrite(obj, v, alone) then
+				return
+			end
 		end
 		local oldParent, before
 		if k == "Parent" then
@@ -2373,6 +2380,28 @@ return function(host, env, world, heartbeat, signal)
 		local hook = after[k]
 		if hook then
 			hook(obj, v, oldParent)
+		end
+	end
+	-- Places one part and nothing joined to it. Quietly, its signals stay silent.
+	function host.place(p, cf, quiet)
+		local prior = get(p, "CFrame")
+		if prior == cf then
+			return
+		end
+		set(p, "CFrame", cf)
+		if host.replicate then
+			host.replicate(p, "CFrame")
+		end
+		if active then
+			mark(p)
+		end
+		onQuery(p, "Position")
+		onQuery(p, "CFrame")
+		if signals[p] and not quiet then
+			host.announce(p, "CFrame", cf, prior)
+		end
+		if after.CFrame then
+			after.CFrame(p, cf)
 		end
 	end
 	-- Computed paths with Blocked or Unblocked listeners are checked again four
@@ -2959,16 +2988,20 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return if primary then primary.CFrame.Rotation else CFrame.identity
 	end
+	function host.modelParts(model)
+		local list = {}
+		for _, p in model:GetDescendants() do
+			if isPart(p) then
+				table.insert(list, p)
+			end
+		end
+		return list
+	end
 	method("Model", "GetPivot", function(model)
 		return pivot(model)
 	end)
 	method("Model", "PivotTo", function(model, cf)
-		local transform = cf * pivot(model):Inverse()
-		for _, part in model:GetDescendants() do
-			if isPart(part) then
-				part.CFrame = transform * part.CFrame
-			end
-		end
+		host.moveAssemblies(host.modelParts(model), cf * pivot(model):Inverse())
 		if not model.PrimaryPart then
 			model.WorldPivot = cf
 		end
@@ -2981,23 +3014,12 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return v
 	end
-	local function modelParts(model)
-		local list = {}
-		for _, p in model:GetDescendants() do
-			if isPart(p) then
-				table.insert(list, p)
-			end
-		end
-		return list
-	end
-	local function translate(list, delta)
-		for _, p in list do
-			p.CFrame += delta
-		end
-	end
 	-- A set WorldPivot moves with the model.
 	method("Model", "TranslateBy", function(model, delta)
-		translate(modelParts(model), vector(delta))
+		vector(delta)
+		host.moveRoots(host.modelParts(model), function(p)
+			return p.CFrame + delta
+		end)
 		local fixed = not model.PrimaryPart and worldPivot(model)
 		if fixed then
 			model.WorldPivot = fixed + delta
@@ -3031,7 +3053,7 @@ return function(host, env, world, heartbeat, signal)
 	method("Model", "MoveTo", function(model, position)
 		vector(position)
 		local ws = model:FindFirstAncestorOfClass("Workspace")
-		local list = modelParts(model)
+		local list = host.modelParts(model)
 		if not ws or #list == 0 then
 			return
 		end
@@ -3055,7 +3077,9 @@ return function(host, env, world, heartbeat, signal)
 			offset += Vector3.new(0, math.max(highest - bottom, 0.01), 0)
 		end
 		local before = pivot(model)
-		translate(list, offset)
+		for _, p in list do
+			host.place(p, p.CFrame + offset)
+		end
 		if not model.PrimaryPart then
 			model.WorldPivot = before + offset
 		end
@@ -3071,7 +3095,7 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		local own = {}
-		for _, p in modelParts(model) do
+		for _, p in host.modelParts(model) do
 			own[p] = true
 		end
 		local joints = {}
@@ -3620,7 +3644,7 @@ return function(host, env, world, heartbeat, signal)
 	-- Joints and constraints are active when they and both parts they connect are in
 	-- the same WorldRoot, and they are enabled. Rigid joints connect parts into
 	-- GetConnectedParts' assemblies; nothing else follows them yet.
-	local RIGID = { Weld = true, Snap = true, ManualWeld = true, Motor = true, Motor6D = true, WeldConstraint = true }
+	local RIGID = { Weld = true, Snap = true, ManualWeld = true, Motor = true, Motor6D = true, WeldConstraint = true, RigidConstraint = true }
 	-- Enabled kinematic AnimationConstraints join parts as Motor6Ds do, except in a
 	-- dead humanoid's model, where they stop holding and leave the ball sockets to it.
 	-- Non-kinematic ones drive bodies with forces instead (see the dynamics below).
@@ -3651,7 +3675,7 @@ return function(host, env, world, heartbeat, signal)
 	-- tree order, and one that would put two anchored parts in one assembly stays
 	-- inactive. The root is the anchored part, then a part with Massless false, the
 	-- higher RootPriority, a Seat or VehicleSeat, a HumanoidRootPart, a Torso, the
-	-- largest face, and the first in tree order.
+	-- largest face, and the last in tree order, as in Studio.
 	-- Roblox weighs those part kinds against size by multipliers it does not
 	-- document; here a kind always outranks a larger part. A part outside a WorldRoot
 	-- is an assembly of its own.
@@ -3723,6 +3747,18 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return face(a) > face(b)
 		end
+		-- The root among an assembly's parts. Equal ones go by their order in the tree.
+		function host.assemblyRoot(list)
+			local best, tied = list[1], false
+			for i = 2, #list do
+				if beats(list[i], best) then
+					best, tied = list[i], false
+				elseif not beats(best, list[i]) then
+					tied = true
+				end
+			end
+			return if tied then (host.assemblyOf(best)) else best
+		end
 		local function group(root)
 			local list, index, up, anchored, joined = {}, {}, {}, {}, {}
 			for _, o in root:GetDescendants() do
@@ -3761,7 +3797,7 @@ return function(host, env, world, heartbeat, signal)
 				local g = groups[r] or { parts = {} }
 				groups[r] = g
 				table.insert(g.parts, p)
-				if not g.root or beats(p, g.root) then
+				if not g.root or not beats(g.root, p) then
 					g.root = p
 				end
 				of[p] = g
@@ -3783,6 +3819,7 @@ return function(host, env, world, heartbeat, signal)
 			return p, { p }
 		end
 	end)()
+	host.assemblyOf = assembly
 	-- The parts of a part's assembly, regrouped only when joints or the tree change.
 	function host.assemblyParts(p)
 		local _, list = assembly(p)
@@ -3969,7 +4006,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local size = p.Size + axis * delta
 		p.Size = size:Max(Vector3.one * 0.001):Min(Vector3.one * 2048)
-		p.CFrame = p.CFrame * CFrame.new(shift)
+		p.Position = p.CFrame * shift
 		return true
 	end)
 	method("BasePart", "GetMass", function(p)
@@ -4379,6 +4416,7 @@ return function(host, env, world, heartbeat, signal)
 		end)
 	end
 	host.tracks(host, env, headless, signal)
+	host.welds(host, env)
 	-- Poses. A fixture keyframe's poses map part names to the Transform of the joint
 	-- whose Part1 has that name, a CFrame or { CFrame =, EasingStyle =,
 	-- EasingDirection = } with Enum.PoseEasingStyle and Enum.PoseEasingDirection
@@ -4609,9 +4647,10 @@ return function(host, env, world, heartbeat, signal)
 			local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
 			if h and host.loose(h) then
 				return
-			elseif not (root and isPart(root)) then
-				return
-			elseif not h and not root.Anchored and not force then
+			elseif not (root and isPart(root)) or (not h and not root.Anchored and not force) then
+				if not force then
+					host.settleMotors(model)
+				end
 				return
 			end
 			local edges = {}
@@ -4843,10 +4882,10 @@ return function(host, env, world, heartbeat, signal)
 			local simulated = host.dyn.simulated
 			for _, part in h.Parent:GetDescendants() do
 				if part ~= root and isPart(part) and not (simulated and simulated(part)) then
-					part.CFrame = move * part.CFrame
+					host.place(part, move * part.CFrame)
 				end
 			end
-			root.CFrame = cf
+			host.place(root, cf)
 			vel[root] = r.seat.AssemblyLinearVelocity
 		end
 		-- Host writes replicate only when announced.
@@ -5286,10 +5325,10 @@ return function(host, env, world, heartbeat, signal)
 		if cf ~= root.CFrame then
 			for _, part in host.partsIn(h.Parent) do
 				if part ~= root and not (simulated and simulated(part)) then
-					part.CFrame = move * part.CFrame
+					host.place(part, move * part.CFrame)
 				end
 			end
-			root.CFrame = cf
+			host.place(root, cf)
 		end
 		if q.Y < world.FallenPartsDestroyHeight then
 			h.Health = 0
@@ -5383,10 +5422,10 @@ return function(host, env, world, heartbeat, signal)
 			local simulated = host.dyn.simulated
 			for _, part in host.partsIn(h.Parent) do
 				if part ~= root and not (simulated and simulated(part)) then
-					part.CFrame = move * part.CFrame
+					host.place(part, move * part.CFrame)
 				end
 			end
-			root.CFrame = move * root.CFrame
+			host.place(root, move * root.CFrame)
 		end
 		-- A character's inverse mass, by its parts' boxes and densities; an anchored
 		-- one has none.
@@ -5593,6 +5632,22 @@ return function(host, env, world, heartbeat, signal)
 		local y0, y1 = f0.UpVector, f1.UpVector
 		return math.atan2(f0.RightVector:Dot(y0:Cross(y1)), y0:Dot(y1))
 	end
+	-- A servo pulls its axis to the target as a critically damped spring does, at a
+	-- rate of half its responsiveness, whatever the mass, at most at its speed and with
+	-- at most its force, as measured in Studio.
+	function host.servo(key, axis, target, most, speed, responsiveness)
+		host.dynamics.drive(
+			key,
+			axis,
+			1,
+			"spring",
+			Vector3.new(target, 0, 0),
+			Vector3.one * math.clamp(most, 0, 3e38),
+			nil,
+			speed,
+			responsiveness / 2
+		)
+	end
 	-- Each axis runs its actuator as a hinge's or a prismatic's does.
 	function host.driveCylinder(j)
 		local D, c = host.dynamics, j.c
@@ -5600,19 +5655,13 @@ return function(host, env, world, heartbeat, signal)
 		if act == Enum.ActuatorType.Motor then
 			D.motor(j.key, 0, c.Velocity, math.min(c.MotorMaxForce, 3e38))
 		elseif act == Enum.ActuatorType.Servo then
-			local err = c.TargetPosition - host.sliderPosition(c)
-			D.motor(j.key, 0, math.clamp(err * c.LinearResponsiveness, -c.Speed, c.Speed), math.min(c.ServoMaxForce, 3e38))
+			host.servo(j.key, 0, c.TargetPosition, c.ServoMaxForce, c.Speed, c.LinearResponsiveness)
 		end
 		act = c.AngularActuatorType
 		if act == Enum.ActuatorType.Motor then
 			D.motor(j.key2, 3, c.AngularVelocity, math.min(c.MotorMaxTorque, 3e38))
 		elseif act == Enum.ActuatorType.Servo then
-			local err = math.rad(c.TargetAngle) - host.cylinderAngle(c)
-			if not c.AngularLimitsEnabled then
-				err = (err + math.pi) % (2 * math.pi) - math.pi
-			end
-			local speed = c.AngularSpeed
-			D.motor(j.key2, 3, math.clamp(err * c.AngularResponsiveness, -speed, speed), math.min(c.ServoMaxTorque, 3e38))
+			host.servo(j.key2, 3, math.rad(c.TargetAngle), c.ServoMaxTorque, c.AngularSpeed, c.AngularResponsiveness)
 		end
 	end
 	-- Rigid-body dynamics in the server's Workspace. Enabled rigid joints join parts
@@ -5869,12 +5918,15 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return 0, CFrame.identity
 		end
+		local GIVE, TILT = 0.05, 0.0152
 		local function specOf(c, kind)
 			local spec = { axis = if kind == "prismatic" then "linear" else "angular" }
+			-- Studio lets a limit give by 0.05 studs, or about 0.87 degrees.
 			if kind == "hinge" and c.LimitsEnabled then
-				spec.limits = { math.rad(c.LowerAngle), math.rad(c.UpperAngle) }
+				spec.limits = { math.rad(c.LowerAngle) - TILT, math.rad(c.UpperAngle) + TILT }
 			elseif kind == "prismatic" and c.LimitsEnabled then
-				spec.limits = { c.LowerLimit, c.UpperLimit }
+				spec.limits = { c.LowerLimit - GIVE, c.UpperLimit + GIVE }
+				spec.restitution = c.Restitution
 			elseif kind == "ball" then
 				-- The swing limit bounds each axis across Attachment0's X axis, a square
 				-- cone; friction is a motor holding still with at most MaxFrictionTorque.
@@ -5893,9 +5945,9 @@ return function(host, env, world, heartbeat, signal)
 						table.insert(spec.motors, { axis = axis, damping = 1e6, max = math.min(c.MaxFrictionTorque, 3e38) })
 					end
 				end
-			elseif kind == "rope" and c.WinchEnabled then
-				spec.length = c.Length
-			elseif kind == "rope" or kind == "rod" then
+			elseif kind == "rope" then
+				spec.length, spec.restitution = c.Length + GIVE, c.Restitution
+			elseif kind == "rod" then
 				spec.length = c.Length
 			elseif kind == "spring" then
 				spec.length, spec.stiffness, spec.damping = c.FreeLength, c.Stiffness, c.Damping
@@ -5992,10 +6044,19 @@ return function(host, env, world, heartbeat, signal)
 					then { c.VectorVelocity.X, c.VectorVelocity.Y, c.VectorVelocity.Z }
 					elseif mode == Enum.VelocityConstraintMode.Line then { c.LineVelocity }
 					else { c.PlaneVelocity.X, c.PlaneVelocity.Y }
+				local most = {}
 				for i, speed in v do
-					motor(i - 1, { vel = speed, damping = 1e6, max = math.min(max(i - 1), HUGE) })
+					most[i] = math.min(max(i - 1), HUGE)
+					motor(i - 1, { vel = speed, damping = 1e6, max = most[i] })
 				end
-				return { motors = motors }
+				-- One MaxForce is shared among the axes it drives.
+				local drive = {
+					count = #v,
+					target = Vector3.new(v[1], v[2] or 0, v[3] or 0),
+					max = Vector3.new(most[1], most[2] or 0, most[3] or 0),
+					total = if limit and not perAxis then c.MaxForce else nil,
+				}
+				return { motors = motors, drive = drive }
 			elseif class == "AngularVelocity" then
 				local w = c.AngularVelocity
 				for i, speed in { w.X, w.Y, w.Z } do
@@ -6018,50 +6079,24 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return { motors = motors }
 		end
-		-- An align mover's motors chase the target at the error times Responsiveness,
-		-- at most MaxVelocity or MaxAngularVelocity.
+		-- An align mover pulls as a critically damped spring at half its Responsiveness, at
+		-- most at MaxVelocity or MaxAngularVelocity, and a rigid AlignPosition carries its
+		-- body to the target at 72 studs a second.
 		local function steer(j, goal)
 			local c = j.c
-			if c.RigidityEnabled then
-				return
-			end
-			-- No faster than reaches the target in one frame, or it would overshoot.
-			local r = math.min(c.Responsiveness, 1 / FRAME)
 			if c.ClassName == "AlignPosition" then
-				local at = if c.ApplyAtCenterOfMass then heldBy(c.Attachment0).AssemblyCenterOfMass else frameOf(c.Attachment0).Position
-				local v = (goal.Position - at) * r
-				if v.Magnitude > c.MaxVelocity then
-					v = v.Unit * c.MaxVelocity
+				if c.RigidityEnabled then
+					D.drive(j.key, 0, 3, "creep", goal.Position, zero, nil, 72)
+					return
 				end
-				local max = { c.MaxForce, c.MaxForce, c.MaxForce }
-				if c.ForceLimitMode == Enum.ForceLimitMode.PerAxis then
-					max = { c.MaxAxesForce.X, c.MaxAxesForce.Y, c.MaxAxesForce.Z }
-				end
-				for i, speed in { v.X, v.Y, v.Z } do
-					D.motor(j.key, i - 1, speed, math.min(max[i], HUGE))
-				end
-				return
-			end
-			local now = frameOf(c.Attachment0).Rotation
-			local w
-			if c.PrimaryAxisOnly then
-				local x, want = now.RightVector, goal.RightVector
-				local turn = x:Cross(want)
-				local angle = math.atan2(turn.Magnitude, x:Dot(want))
-				w = if turn.Magnitude > 1e-9 then turn.Unit * angle else zero
-			else
-				local axis, angle = host.axisAngle(goal.Rotation * now:Inverse())
-				w = axis * angle
-			end
-			w *= r
-			if w.Magnitude > c.MaxAngularVelocity then
-				w = w.Unit * c.MaxAngularVelocity
-			end
-			local l = goal.Rotation:VectorToObjectSpace(w)
-			for i, speed in { l.X, l.Y, l.Z } do
-				if i > 1 or not c.PrimaryAxisOnly then
-					D.motor(j.key, i + 2, speed, math.min(c.MaxTorque, HUGE))
-				end
+				local each = c.ForceLimitMode == Enum.ForceLimitMode.PerAxis
+				local max = if each then c.MaxAxesForce else Vector3.one * HUGE
+				max = max:Min(Vector3.one * HUGE)
+				D.drive(j.key, 0, 3, "spring", zero, max, if each then nil else c.MaxForce, c.MaxVelocity, c.Responsiveness / 2)
+			elseif not c.RigidityEnabled then
+				local first = if c.PrimaryAxisOnly then 4 else 3
+				local max = Vector3.one * math.min(c.MaxTorque, HUGE)
+				D.drive(j.key, first, 6 - first, "spring", zero, max, c.MaxTorque, c.MaxAngularVelocity, c.Responsiveness / 2)
 			end
 		end
 		local function rejoin()
@@ -6113,7 +6148,12 @@ return function(host, env, world, heartbeat, signal)
 					if c.ClassName ~= "AlignOrientation" then
 						own = CFrame.new(own.Position) * body.parts[1].CFrame.Rotation:ToObjectSpace(goal.Rotation)
 					end
-					D.joint(key, 0, goal, body.key, own, "generic", moverSpec(c))
+					local spec = moverSpec(c)
+					D.joint(key, 0, goal, body.key, own, "generic", spec)
+					local drive = spec.drive
+					if drive then
+						D.drive(key, 0, drive.count, "velocity", drive.target, drive.max, drive.total)
+					end
 					table.insert(joints, { c = c, body = body, kind = "mover", key = key })
 				end
 			end
@@ -6258,7 +6298,7 @@ return function(host, env, world, heartbeat, signal)
 					local gap = math.max(c.WinchTarget, 0) - j.reel
 					j.reel = math.max(0, j.reel + math.clamp(gap * c.WinchResponsiveness, -c.WinchSpeed, c.WinchSpeed) * FRAME)
 					reels[c] = j.reel
-					D.limits(j.key, 0, 0, j.reel)
+					D.limits(j.key, 0, 0, j.reel + GIVE)
 					continue
 				elseif j.kind == "cylindrical" then
 					host.driveCylinder(j)
@@ -6289,18 +6329,11 @@ return function(host, env, world, heartbeat, signal)
 						D.motor(j.key, axis, c.Velocity, math.min(c.MotorMaxForce, 3e38))
 					end
 				elseif act == Enum.ActuatorType.Servo then
-					local err, speed, sharp, max
 					if hinge then
-						err = math.rad(c.TargetAngle) - host.hingeAngle(c)
-						if not c.LimitsEnabled then
-							err = (err + math.pi) % (2 * math.pi) - math.pi
-						end
-						speed, sharp, max = c.AngularSpeed, c.AngularResponsiveness, c.ServoMaxTorque
+						host.servo(j.key, 3, math.rad(c.TargetAngle), c.ServoMaxTorque, c.AngularSpeed, c.AngularResponsiveness)
 					else
-						err = c.TargetPosition - host.sliderPosition(c)
-						speed, sharp, max = c.Speed, c.LinearResponsiveness, c.ServoMaxForce
+						host.servo(j.key, 0, c.TargetPosition, c.ServoMaxForce, c.Speed, c.LinearResponsiveness)
 					end
-					D.motor(j.key, axis, math.clamp(err * sharp, -speed, speed), math.min(max, 3e38))
 				end
 			end
 		end
@@ -8722,7 +8755,10 @@ return function(host, env, world, heartbeat, signal)
 		local function rotated(key, make)
 			return function(p, v)
 				v = expect(key, "Vector3", v)
-				p.CFrame = CFrame.new(p.CFrame.Position) * make(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+				local cf = CFrame.new(p.CFrame.Position) * make(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
+				if not host.weldWrite(p, cf, true) then
+					host.place(p, cf)
+				end
 				return true
 			end
 		end
@@ -8950,17 +8986,7 @@ return function(host, env, world, heartbeat, signal)
 			}
 		end
 		derive("HumanoidDescription", entries)
-		-- A WeldConstraint is active while it is enabled and it and both its distinct
-		-- parts are in the same WorldRoot, as GetJoints counts it. Roblox may also turn
-		-- off a weld that is redundant or closes a cycle; the simulator does not.
-		derive("WeldConstraint", {
-			Active = {
-				function(w)
-					local a, b, root = w.Part0, w.Part1, rootOf(w)
-					return w.Enabled and root ~= nil and a ~= nil and b ~= nil and a ~= b and rootOf(a) == root and rootOf(b) == root
-				end,
-			},
-		})
+		derive("WeldConstraint", { Active = { host.jointActive } })
 		-- A constraint is active while it is enabled and it and both its attachments'
 		-- parts are in the same WorldRoot. The current readings measure the attachments'
 		-- world frames: a hinge's angle turns Attachment1's Y axis from Attachment0's about
