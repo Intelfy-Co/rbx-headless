@@ -5972,6 +5972,13 @@ return function(host, env, world, heartbeat, signal)
 				D.force(body.key, force, zero, at)
 			end
 		end
+		-- A force and torque about the center of mass that leave a sleeping body asleep.
+		function host.dyn.blow(body, force, torque, quiet)
+			D.force(body.key, force, torque, nil, quiet)
+		end
+		function host.dyn.list()
+			return bodies
+		end
 		function host.dyn.key(p)
 			return bodyOf[p]
 		end

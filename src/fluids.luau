@@ -8,14 +8,17 @@
 --   and balls and cylinders within 2%. Other parts are measured as their box.
 -- * The center of pressure is the force crossed with the torque over the squared
 --   force, from the position evaluated.
+-- With Workspace.FluidForces Experimental the same forces push loose bodies and
+-- living characters before each step.
 return function(host, env, holder)
 	local V = Vector3.new
 	local raw = host.rawGet
 	local function worldOf(part)
 		return part:FindFirstAncestorOfClass("Workspace")
 	end
+	-- Roblox documents that air stays as dense below a height of 0 as at it.
 	local function density(world, y)
-		return world.AirDensity * 0.05 ^ (y / 100000)
+		return world.AirDensity * 0.05 ^ (math.max(y, 0) / 100000)
 	end
 	local WIND = 3
 
@@ -133,6 +136,172 @@ return function(host, env, holder)
 		return force, torque, pressure
 	end
 
+	local function blowing(world)
+		return world.FluidForces == Enum.FluidForces.Experimental
+	end
+	-- Loose bodies. Each keeps its surface as numbers, in its first part's space about
+	-- the center of mass: a triangle's center, its normal and half its area.
+	local skins = {}
+	local function skin(body)
+		local s = skins[body]
+		-- A rebuilt body has a new table of offsets.
+		if s and s.offsets == body.offsets then
+			return s
+		end
+		s = { offsets = body.offsets, parts = {} }
+		for _, p in body.parts do
+			local triangles, size = surface(p)
+			local frame, list = body.offsets[p], {}
+			for _, t in triangles do
+				local a, b, c = frame * (t[1] * size), frame * (t[2] * size), frame * (t[3] * size)
+				local cross = (b - a):Cross(c - a)
+				local twice = cross.Magnitude
+				if twice > 0 then
+					local n, arm = cross / twice, (a + b + c) / 3 - body.com
+					for _, v in { arm.X, arm.Y, arm.Z, n.X, n.Y, n.Z, twice / 2 } do
+						table.insert(list, v)
+					end
+				end
+			end
+			table.insert(s.parts, { part = p, list = list })
+		end
+		skins[body] = s
+		return s
+	end
+	-- The force and torque in the body's own space, for its velocities in that space.
+	local function drag(body, rho, v, w)
+		local fx, fy, fz, tx, ty, tz = 0, 0, 0, 0, 0, 0
+		local vx, vy, vz, wx, wy, wz = v.X, v.Y, v.Z, w.X, w.Y, w.Z
+		for _, s in skin(body).parts do
+			if not s.part.EnableFluidForces then
+				continue
+			end
+			local l = s.list
+			for i = 1, #l, 7 do
+				local x, y, z, nx, ny, nz = l[i], l[i + 1], l[i + 2], l[i + 3], l[i + 4], l[i + 5]
+				local ux, uy, uz = vx + wy * z - wz * y, vy + wz * x - wx * z, vz + wx * y - wy * x
+				local push = -rho * math.sqrt(ux * ux + uy * uy + uz * uz) * (ux * nx + uy * ny + uz * nz) * l[i + 6]
+				local px, py, pz = nx * push, ny * push, nz * push
+				fx, fy, fz = fx + px, fy + py, fz + pz
+				tx, ty, tz = tx + y * pz - z * py, ty + z * px - x * pz, tz + x * py - y * px
+			end
+		end
+		return V(fx, fy, fz), V(tx, ty, tz)
+	end
+	-- Drag grows with the square of the speed, so over a step it leaves 1 / (1 + a) of
+	-- the speed, where a is the share the starting force alone would take.
+	local function eased(push, speed, momentum, dt)
+		local size = momentum:Dot(speed)
+		local a = if size > 1e-9 then -push:Dot(speed) * dt / size else 0
+		return if a > 0 then push / (1 + a) else push
+	end
+	-- A change of wind or air wakes the bodies it now pushes; steady wind lets a body
+	-- that friction holds sleep.
+	local stirred = false
+	local STIRS = { GlobalWind = true, AirDensity = true, FluidForces = true, EnableFluidForces = true }
+	host.watchChanges(function(_, key)
+		if STIRS[key] then
+			stirred = true
+			if host.dyn.wake then
+				host.dyn.wake()
+			end
+		end
+	end)
+	table.insert(host.dyn.actuators, function(dt)
+		local world = env.workspace
+		local quiet = not stirred
+		stirred = false
+		if not blowing(world) then
+			table.clear(skins)
+			return
+		end
+		local wind, live = world.GlobalWind * WIND, {}
+		for _, body in host.dyn.list() do
+			local root = body.parts[1]
+			live[body] = true
+			local cf = root.CFrame
+			local mass, v, w = host.dyn.body(root)
+			-- The speed halfway through the step's fall, so a body settles at the speed
+			-- where the air holds its weight.
+			v -= wind + Vector3.yAxis * (world.Gravity * dt / 2)
+			if v:Dot(v) + w:Dot(w) < 1e-12 then
+				continue
+			end
+			local rho = density(world, cf.Position.Y) / 2
+			local f, t = drag(body, rho, cf:VectorToObjectSpace(v), cf:VectorToObjectSpace(w))
+			f, t = cf:VectorToWorldSpace(f), cf:VectorToWorldSpace(t)
+			f = eased(f, v, v * mass, dt)
+			t = eased(t, w, host.inertiaOf(root, false)(w), dt)
+			host.dyn.blow(body, f, t, quiet)
+		end
+		for body in skins do
+			if not live[body] then
+				skins[body] = nil
+			end
+		end
+	end)
+	-- A part's faces in its own space, as numbers: a triangle's normal and half its area.
+	local faces = {}
+	local function facesOf(part)
+		local triangles, size = surface(part)
+		local f = faces[part]
+		if f and f.triangles == triangles and f.size == size then
+			return f.list
+		end
+		local list = {}
+		for _, t in triangles do
+			local cross = (t[2] * size - t[1] * size):Cross(t[3] * size - t[1] * size)
+			local twice = cross.Magnitude
+			if twice > 0 then
+				local n = cross / twice
+				for _, v in { n.X, n.Y, n.Z, twice / 2 } do
+					table.insert(list, v)
+				end
+			end
+		end
+		faces[part] = { triangles = triangles, size = size, list = list }
+		return list
+	end
+	-- The acceleration the air gives a living character, whose velocity already holds
+	-- the step's fall. Roblox does not document it for humanoids; they stay upright, so
+	-- its torque is dropped.
+	function host.airOnCharacter(root, velocity, mass, dt)
+		local world = env.workspace
+		if not blowing(world) then
+			if next(faces) then
+				table.clear(faces)
+			end
+			return nil
+		end
+		local flow = velocity - world.GlobalWind * WIND + Vector3.yAxis * (world.Gravity * dt / 2)
+		local speed = flow.Magnitude
+		if speed < 1e-6 then
+			return nil
+		end
+		local rho, force = density(world, root.Position.Y) / 2, Vector3.zero
+		local list = root:GetConnectedParts(true)
+		if not table.find(list, root) then
+			table.insert(list, root)
+		end
+		for _, p in list do
+			if not p.EnableFluidForces then
+				continue
+			end
+			local cf = p.CFrame
+			local u = cf:VectorToObjectSpace(flow)
+			local ux, uy, uz = u.X, u.Y, u.Z
+			local fx, fy, fz = 0, 0, 0
+			local l = facesOf(p)
+			for i = 1, #l, 4 do
+				local x, y, z = l[i], l[i + 1], l[i + 2]
+				local push = (ux * x + uy * y + uz * z) * l[i + 3]
+				fx, fy, fz = fx + x * push, fy + y * push, fz + z * push
+			end
+			force += cf:VectorToWorldSpace(V(fx, fy, fz) * (-rho * speed))
+		end
+		return eased(force, flow, flow * mass, dt) / mass
+	end
+
 	-- Readings are taken when an output is read with UpdateType OnRead, and otherwise
 	-- stay as they were. OnSensorOutputChanged fires when one changes.
 	local held = {}
@@ -167,7 +336,7 @@ return function(host, env, holder)
 	for i, key in { "Force", "Torque", "CenterOfPressure" } do
 		output("FluidForceSensor", key, Vector3.zero, function(part)
 			local world = worldOf(part)
-			if world.FluidForces ~= Enum.FluidForces.Experimental then
+			if not blowing(world) then
 				return Vector3.zero
 			end
 			local through = part.AssemblyLinearVelocity - world.GlobalWind * WIND
