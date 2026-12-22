@@ -235,7 +235,7 @@ def write_rules(classes, docs):
 
 
 # The parameters a script can leave out although ReflectionService lists no default for
-# them, from the "name?: type" and "name: type?" marks in the reference's signatures. 
+# them, from the "name?: type" and "name: type?" marks in the reference's signatures.
 def optional_parameters(text, name, parameters):
     signatures = re.findall(r"`" + re.escape(name) + r"\((.*?)\)(?:: .*?)?`", text)
     if not signatures:
