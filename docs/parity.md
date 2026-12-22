@@ -342,8 +342,8 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 268. [x] **Audio channels.** (#63) AudioChannelMixer and AudioChannelSplitter wiring and mixing by Layout, and AudioStreamReader and AudioStreamWriter wiring.
 269. [x] **Animation node pins.** (#64) AnimationNodeDefinition input pins, in the form Studio saves (AnimationPlayer is item 281).
 270. [x] **Sensors in air and water.** (#64) AtmosphereSensor `AirDensity` and `RelativeWindVelocity`, and FluidForceSensor's forces, fitted to a Studio playtest.
-271. [ ] **Rig, makeup and wrap helpers.** HumanoidRigDescription and DigitsRigDescription lookups, MakeupDescription `GetAppliedInstance`, WrapDeformer and WrapTextureTransfer, and the cage properties BaseWrap lists.
-   The rig lookups and finger controls landed (#64). Remaining: makeup, WrapDeformer, WrapTextureTransfer `PrepareProjectionMeshDataAsync` and the cage properties.
+271. [x] **Rig, makeup and wrap helpers.** HumanoidRigDescription and DigitsRigDescription lookups, MakeupDescription `GetAppliedInstance`, WrapDeformer and WrapTextureTransfer, and the cage properties BaseWrap lists.
+   The rig lookups and finger controls landed (#64). Makeup, WrapDeformer, WrapTextureTransfer `PrepareProjectionMeshDataAsync` and the cage properties followed. Roblox does not document how a WrapDeformer spreads the gap between cage vertices, and it was not measured, since Studio only deforms meshes inside a place.
 272. [x] **Drawn adornments and ads.** (#64) WireframeHandleAdornment lines and text, ParticleEmitter2D `Emit` and `Clear`, and AdGui and AdPortal status (InputActionLabel is item 282).
 273. [x] **Rare services.** (#64) NetworkClient events and NetworkServer `EncryptStringForPlayerId`. RemoteCommandService, which Roblox documents as Studio only, leaves the baseline (MLService is item 283).
 274. [ ] **Retired classes.** HopperBin, FlagStand, SkateboardPlatform, SkateboardController, CustomEvent and CustomEventReceiver.

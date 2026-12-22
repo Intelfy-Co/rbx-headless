@@ -3105,6 +3105,81 @@ fn avatar_previews_move_attachments_with_their_wrap_deformers() {
     );
 }
 #[test]
+fn makeup_descriptions_give_the_head_one_decal() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local AssetService, V = game:GetService("AssetService"), Vector3.new
+        local function near(a, b)
+            assert((a - b).Magnitude < 1e-3, `{a} is not {b}`)
+        end
+        local function refuses(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and string.find(err, want, 1, true), err)
+        end
+
+        local function look(name, texture)
+            local decal = Instance.new("Decal")
+            decal.Name, decal.Texture = name, texture
+            Instance.new("WrapTextureTransfer").Parent = decal
+            return decal
+        end
+        headless.assets = { [800] = look("Asset", "rbxassetid://81") }
+        local desc = Instance.new("HumanoidDescription")
+        local function makeup(order, source)
+            local item = Instance.new("MakeupDescription")
+            item.Order = order
+            if type(source) == "number" then
+                item.AssetId = source
+            else
+                item.Instance = source
+            end
+            item.Parent = desc
+            return item
+        end
+        local first = makeup(2, look("Lips", "rbxassetid://80"))
+        refuses("is not parented to a Humanoid.", first.GetAppliedInstance, first)
+        local loose = Instance.new("MakeupDescription")
+        refuses("is not parented to a HumanoidDescription.", loose.GetAppliedInstance, loose)
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local h, head = p.Character.Humanoid, p.Character.Head
+        h:ApplyDescriptionAsync(desc)
+        local decal = head:FindFirstChild("MakeupDecal")
+        assert(decal and decal.Texture == "rbxassetid://80" and decal:FindFirstChildOfClass("WrapTextureTransfer"))
+        assert(decal ~= first.Instance)
+        assert(h.HumanoidDescription:FindFirstChildOfClass("MakeupDescription"):GetAppliedInstance() == decal)
+        -- Several are composed into one, lowest Order first.
+        makeup(1, 800)
+        h:ApplyDescriptionAsync(desc)
+        local both = {}
+        for _, child in head:GetChildren() do
+            if child:IsA("Decal") and child.Name == "MakeupDecal" then
+                table.insert(both, child)
+            end
+        end
+        assert(#both == 1 and both[1] ~= decal)
+        local layers = headless.composedDecals[both[1]]
+        assert(#layers == 2 and layers[1].ColorMap.Uri == "rbxassetid://81" and layers[2].ColorMap.Uri == "rbxassetid://80")
+        for _, item in h.HumanoidDescription:GetChildren() do
+            assert(item:GetAppliedInstance() == both[1])
+        end
+        -- A description without makeup takes it off.
+        h:ApplyDescriptionAsync(Instance.new("HumanoidDescription"))
+        assert(not head:FindFirstChild("MakeupDecal"))
+        local manual = Instance.new("MakeupDescription")
+        manual.Parent = h.HumanoidDescription
+        refuses("does not contain a MakeupDecal", manual.GetAppliedInstance, manual)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn projected_images_paint_and_sample_the_visible_surface() {
     run(
         &[
