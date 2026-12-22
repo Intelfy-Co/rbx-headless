@@ -469,12 +469,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 382. [x] **Wires in the place.** (#76) A Wire connects only when it and both ends are in the place and no other wire joins the same pins, and reports Connected when Studio does.
 383. [x] **Unset physical properties.** (#76) `PhysicalProperties.new` with one value that is no material gives Studio's empty value, which clears CustomPhysicalProperties. HumanoidDescription accessory lists keep only IDs.
 384. [x] **Replayed writes and reports.** (#76) `cargo test --test studio` now also replays the property sweeps, more than 6,400 recorded cases in all.
-385. [x] **GUI layout as in Studio.** Lists, grids, tables, flex, constraints, padding, scale, automatic sizes and scrolling canvases follow what Studio does with 1,060 random trees of GUI objects: 943 come out the same to four digits.
-386. [x] **Text measured as in Studio.** `GetTextSize`, `GetTextBoundsAsync`, `TextBounds` and automatic sizes use the character widths and kerning of 199 faces of Roblox's fonts, recorded from Studio, instead of one width for every character.
-387. [x] **Line breaks as in Studio.** Wrapping, broken words, trailing spaces, tabs and rounding follow Studio's, so 98% of 2,390 recorded texts have the same size.
-388. [x] **TextScaled and TextTruncate.** The scaled size is the one Studio picks, within UITextSizeConstraint and UIScale, and lines are cut short with an ellipsis where Studio cuts them.
-389. [x] **Rich text sizes.** Fonts, weights, sizes and capitals in tags change what a text measures, and malformed rich text raises Studio's error.
-390. [x] **Replayed client scripts.** `cargo test --test studio` now also replays LocalScripts, with the GUI trees and texts above.
+385. [x] **GUI layout as in Studio.** (#77) Lists, grids, tables, flex, constraints, padding, scale, automatic sizes and scrolling canvases follow what Studio does with 1,060 random trees of GUI objects: 943 come out the same to four digits.
+386. [x] **Text measured as in Studio.** (#77) `GetTextSize`, `GetTextBoundsAsync`, `TextBounds` and automatic sizes use the character widths and kerning of 199 faces of Roblox's fonts, recorded from Studio, instead of one width for every character.
+387. [x] **Line breaks as in Studio.** (#77) Wrapping, broken words, trailing spaces, tabs and rounding follow Studio's, so 98% of 2,390 recorded texts have the same size.
+388. [x] **TextScaled and TextTruncate.** (#77) The scaled size is the one Studio picks, within UITextSizeConstraint and UIScale, and lines are cut short with an ellipsis where Studio cuts them.
+389. [x] **Rich text sizes.** (#77) Fonts, weights, sizes and capitals in tags change what a text measures, and malformed rich text raises Studio's error.
+390. [x] **Replayed client scripts.** (#77) `cargo test --test studio` now also replays LocalScripts, with the GUI trees and texts above.
 
 ## Keeping it current
 
