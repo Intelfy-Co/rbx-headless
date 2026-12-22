@@ -2407,6 +2407,73 @@ fn older_ray_and_region_queries_find_parts() {
     );
 }
 #[test]
+fn make_joints_joins_surfaces_that_touch() {
+    test(
+        r#"
+        local function pair(top, bottom)
+            local model = Instance.new("Model")
+            model.Parent = workspace
+            local a, b = Instance.new("Part"), Instance.new("Part")
+            for i, p in { a, b } do
+                p.Size, p.Position = Vector3.one * 2, Vector3.new(0, 798 + 2 * i, 0)
+                p.Name, p.Anchored = if i == 1 then "a" else "b", true
+                p.Parent = model
+            end
+            a.TopSurface, b.BottomSurface = top, bottom
+            return model, a, b
+        end
+        local function joints(model)
+            local list = {}
+            for _, o in model:GetDescendants() do
+                if o:IsA("JointInstance") then
+                    table.insert(list, o)
+                end
+            end
+            return list
+        end
+        for given, want in {
+            ["Smooth Smooth"] = "", ["Smooth Glue"] = "Glue a", ["Glue Weld"] = "Weld a", ["Studs Glue"] = "Glue a",
+            ["Studs Studs"] = "", ["Studs Inlet"] = "Snap a", ["Inlet Studs"] = "Snap a", ["Inlet Inlet"] = "",
+            ["Universal Universal"] = "Snap a", ["Universal Smooth"] = "", ["Weld Smooth"] = "Weld a",
+            ["Hinge Motor"] = "Rotate a", ["Motor Hinge"] = "RotateV a", ["Smooth Hinge"] = "Rotate b", ["Weld Motor"] = "RotateV b",
+        } do
+            local s = string.split(given, " ")
+            local model = pair(s[1], s[2])
+            model:MakeJoints()
+            local made = {}
+            for _, j in joints(model) do
+                assert(j.Parent == j.Part0)
+                table.insert(made, `{j.ClassName} {j.Part0.Name}`)
+            end
+            assert(table.concat(made, "&") == want, `{given}: {table.concat(made, "&")}`)
+            model:Destroy()
+        end
+        local model, a, b = pair("Studs", "Inlet")
+        model:MakeJoints()
+        model:makeJoints()
+        local snap = joints(model)[1]
+        assert(#joints(model) == 1 and snap.C0 == CFrame.new(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0), tostring(snap.C0))
+        assert(snap.C1 == CFrame.new(0, -1, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0), tostring(snap.C1))
+        model:BreakJoints()
+        assert(#joints(model) == 0)
+        -- One part joins and breaks its own, weld constraints included.
+        b:MakeJoints()
+        assert(joints(model)[1].Part0 == b and #a:GetJoints() == 1)
+        local weld, apart = Instance.new("WeldConstraint"), Instance.new("NoCollisionConstraint")
+        weld.Part0, weld.Part1, weld.Parent = a, b, a
+        apart.Part0, apart.Part1, apart.Parent = a, b, model
+        a:BreakJoints()
+        assert(#joints(model) == 0 and weld.Parent == nil and apart.Parent == model and #a:GetJoints() == 0)
+        -- Out of any world, there is nothing to join.
+        Instance.new("Part"):MakeJoints()
+        Instance.new("Part"):BreakJoints()
+        assert(model:GetModelSize() == model:GetExtentsSize() and model:GetModelCFrame() == model:GetBoundingBox())
+        model:ResetOrientationToIdentity()
+        assert(a.CFrame == CFrame.new(0, 800, 0))
+    "#,
+    );
+}
+#[test]
 fn query_params_are_typed_values_with_margins_gradients_and_filters() {
     test(
         r#"

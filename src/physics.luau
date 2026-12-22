@@ -3151,6 +3151,91 @@ return function(host, env, world, heartbeat, signal)
 		local function isJoint(o)
 			return o:IsA("JointInstance") or o:IsA("WeldConstraint")
 		end
+		-- MakeJoints joins the faces of a part, or of a model's parts, that lie flat on
+		-- another part's in the same WorldRoot, unless the two already are: by the part's
+		-- own Hinge or Motor face, then the other's, then by a Weld or Glue face on
+		-- either side, and studs snap to inlets. Smooth faces do not join.
+		local SNAPS = { Studs = { Inlet = true, Universal = true }, Inlet = { Studs = true, Universal = true } }
+		SNAPS.Universal = { Studs = true, Inlet = true, Universal = true }
+		local MOVING = { Hinge = "Rotate", Motor = "RotateV" }
+		local function madeJoint(a, b)
+			local x, y = a.surface.Name, b.surface.Name
+			if MOVING[x] then
+				return MOVING[x], a, b
+			elseif MOVING[y] then
+				return MOVING[y], b, a
+			elseif not (a.weldable and b.weldable) then
+				return nil
+			elseif x == "Weld" or y == "Weld" then
+				return "Weld", a, b
+			elseif x == "Glue" or y == "Glue" then
+				return "Glue", a, b
+			end
+			return if SNAPS[x] and SNAPS[x][y] then "Snap" else nil, a, b
+		end
+		local function join(part)
+			local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+			if not root then
+				return
+			end
+			local mine, joined = faces(part), {}
+			for _, joint in host.jointsOn(root, part) do
+				joined[if joint.Part0 == part then joint.Part1 else joint.Part0] = true
+			end
+			local params = env.OverlapParams.new()
+			params.BruteForceAllSlow = true
+			for _, other in root:GetPartBoundsInBox(part.CFrame, part.Size + Vector3.one * 0.1, params) do
+				if other == part or joined[other] then
+					continue
+				end
+				for _, theirs in faces(other) do
+					for _, own in mine do
+						local class, a, b = nil, nil, nil
+						if touching(own, theirs) then
+							class, a, b = madeJoint(own, theirs)
+						end
+						if class and not joined[other] then
+							joined[other] = true
+							local v = if math.abs(a.normal:Dot(a.part.CFrame.UpVector)) > 0.9
+								then a.part.CFrame.ZVector
+								else a.part.CFrame.UpVector
+							local at = CFrame.fromMatrix(a.center, v:Cross(a.normal), v, a.normal)
+							local joint = Instance.new(class)
+							joint.Part0, joint.Part1 = a.part, b.part
+							joint.C0, joint.C1 = a.part.CFrame:ToObjectSpace(at), b.part.CFrame:ToObjectSpace(at)
+							joint.Parent = a.part
+						end
+					end
+				end
+			end
+		end
+		method("BasePart", "MakeJoints", function(part)
+			if part.ClassName ~= "Terrain" then
+				join(part)
+			end
+		end)
+		method("Model", "MakeJoints", function(model)
+			for _, part in model:GetDescendants() do
+				if isPart(part) and part.ClassName ~= "Terrain" then
+					join(part)
+				end
+			end
+		end)
+		function host.jointsOn(root, part)
+			local list = {}
+			for _, o in root:GetDescendants() do
+				if isJoint(o) and (o.Part0 == part or o.Part1 == part) then
+					table.insert(list, o)
+				end
+			end
+			return list
+		end
+		method("BasePart", "BreakJoints", function(part)
+			local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+			for _, joint in if root then host.jointsOn(root, part) else {} do
+				joint:Destroy()
+			end
+		end)
 		method("Workspace", "JoinToOutsiders", function(_, objects, mode)
 			local set = partSet(objects, "JoinToOutsiders")
 			if typeof(mode) ~= "EnumItem" or mode.EnumType ~= Enum.JointCreationMode then
