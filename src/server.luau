@@ -741,6 +741,7 @@ host.reflection(host, shared)
 host.rigs(host, shared)
 host.drawings(host, shared)
 host.retired(host)
+host.groupIds(host)
 host.legacy(host, shared, heartbeat)
 host.haptics(host, shared)
 local started = {}
