@@ -1898,6 +1898,7 @@ return function(host, env, world, heartbeat, signal)
 				"procedural",
 				"recommendations",
 				"reflection",
+				"rigs",
 				"scheduler",
 				"serialization",
 				"server",

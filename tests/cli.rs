@@ -19306,3 +19306,50 @@ fn reflection_answers_with_studio_data() {
         0,
     );
 }
+
+#[test]
+fn animation_nodes_keep_ordered_input_pins() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Type = Enum.AnimationNodeType
+        local node = Instance.new("AnimationNodeDefinition")
+        local fired = 0
+        node.InputPinsChanged:Connect(function() fired += 1 end)
+        local function pins(of)
+            return table.concat((of or node):GetOrderedInputPinNames(), "|")
+        end
+        for kind, want in { AddNode = "Base|Additive", OverNode = "Base|Over", SubtractNode = "A|B", GraphOutput = "Pose", OneShotNode = "Base|OneShot", ClipNode = "" } do
+            node.NodeType = Type[kind]
+            assert(pins() == want, kind .. pins())
+        end
+        node.NodeType = Type.SelectNode
+        task.wait()
+        fired = 0
+        node.NodeType = Type.SelectNode
+        node:AddInputPin("a")
+        node:AddInputPin("a")
+        node:AddInputPin("b")
+        node:RemoveInputPin("a")
+        assert(pins() == "a|b")
+        node:RemoveInputPin("missing")
+        node:SetOrderedInputPinNames({ "x", "y" })
+        node:SetOrderedInputPinNames({ "q", true, "r" })
+        assert(pins() == "x|y")
+        task.wait()
+        assert(fired == 6, fired)
+        assert(not pcall(node.SetOrderedInputPinNames, node, "x") and not pcall(node.AddInputPin, node))
+        -- The pins go with clones, clients' copies and saved models, in Studio's form.
+        assert(pins(node:Clone()) == "x|y")
+        node.Name, node.Parent = "Blend", game.ReplicatedStorage
+        local player = headless.join(11)
+        assert(headless.client(player, "return table.concat(game.ReplicatedStorage.Blend:GetOrderedInputPinNames(), '|')") == "x|y")
+        node.NodeType = Type.AddNode
+        assert(pins() == "Base|Additive")
+    "#,
+        ],
+        0,
+    );
+}
