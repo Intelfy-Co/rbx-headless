@@ -1582,13 +1582,12 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return false
 	end)
-	-- A Heartbeat listener can still hold a part after another listener removes it.
-	-- Retain the last transform on that handle, but never reinsert it in the index.
+	-- A destroyed instance keeps its properties, attributes and tags, and can be read,
+	-- written and cloned; only its Parent is locked at nil. Everything under it is
+	-- taken apart and destroyed too. A model keeps the pivot its parts gave it.
 	local removed = setmetatable({}, { __mode = "k" })
 	local function retire(o)
-		if isPart(o) then
-			removed[o] = { CFrame = o.CFrame, Size = o.Size }
-		elseif o:IsA("Model") then
+		if o:IsA("Model") then
 			removed[o] = { WorldPivot = o:GetPivot() }
 		else
 			removed[o] = {}
@@ -1604,12 +1603,15 @@ return function(host, env, world, heartbeat, signal)
 		if o.Parent then
 			o.Parent = nil
 		end
-		for _, p in o:GetDescendants() do
+		local below = o:GetDescendants()
+		for _, p in below do
 			send(p, "Destroying")
 			retire(p)
 		end
 		retire(o)
-		get(o, "Destroy")(o)
+		for i = #below, 1, -1 do
+			set(below[i], "Parent", nil)
+		end
 	end
 	-- Change listeners: collections here, styles once services have loaded.
 	do
@@ -2024,12 +2026,6 @@ return function(host, env, world, heartbeat, signal)
 			if k == "Destroy" then
 				return destroy
 			end
-			if k == "Position" and old.CFrame then
-				return old.CFrame.Position
-			end
-			if old[k] ~= nil then
-				return old[k]
-			end
 		end
 		if (k == "AddTag" or k == "RemoveTag" or k == "HasTag") and obj.ClassName == "CollectionService" then
 			return if k == "AddTag" then tag elseif k == "HasTag" then has else untag
@@ -2077,15 +2073,13 @@ return function(host, env, world, heartbeat, signal)
 		local old = removed[obj]
 		if old then
 			if k == "Parent" then
-				error("Parent of a destroyed instance is locked", 2)
-			end
-			if k == "Position" and old.CFrame then
-				old.CFrame = CFrame.new(v) * old.CFrame.Rotation
-				return
-			end
-			if old[k] ~= nil then
-				old[k] = v
-				return
+				if v == nil then
+					return
+				end
+				error(
+					`The Parent property of {obj.Name} is locked, current parent: NULL, new parent {if typeof(v) == "Instance" then v.Name else tostring(v)}`,
+					0
+				)
 			end
 		end
 		if k == "Enabled" and obj:IsA("BaseScript") then
@@ -2139,7 +2133,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			send(obj, "AncestryChanged", obj, v)
 			reparent(obj, v)
-		elseif active and tracked[k] and isPart(obj) then
+		elseif active and tracked[k] and not old and isPart(obj) then
 			mark(obj)
 		end
 		if k == "CFrame" then
