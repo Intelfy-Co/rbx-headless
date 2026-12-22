@@ -6046,14 +6046,26 @@ return function(host, env, heartbeat, signal)
 		end
 		pressed[input] = pressed[input] or {}
 		local was = pressed[input][data.UserInputType]
+		local primary = names[4] == "Activated"
 		if down then
+			-- A press on a button inside a Draggable object only drags that object.
+			local drags = primary and host.guiDrag.target(input, at)
+			if drags and target and target:IsDescendantOf(drags) then
+				target = nil
+			end
 			pressed[input][data.UserInputType] = target
 			if target then
 				target[names[1]]:fire(x, y)
 			end
+			if drags then
+				host.guiDrag.press(input, drags, x, y)
+			end
 			return sunk
 		end
 		pressed[input][data.UserInputType] = nil
+		if primary and host.guiDrag.release(input, x, y) then
+			was = nil
+		end
 		if target then
 			target[names[2]]:fire(x, y)
 		end
@@ -6218,6 +6230,7 @@ return function(host, env, heartbeat, signal)
 		end
 		headless.mouseLocation = position
 		host.onClient(player, function()
+			host.guiDrag.move(input, position.X // 1, position.Y // 1)
 			local list, _, sunk, x, y = guiUnderMouse(input, nil, true)
 			local now, old = {}, hovered[input] or {}
 			local touched = table.clone(list)
@@ -6592,6 +6605,10 @@ return function(host, env, heartbeat, signal)
 		end
 		host.onClient(player, function()
 			local sunk = select(3, guiUnderMouse(input, start[1]))
+			local drags = #start == 1 and host.guiDrag.target(input, start[1])
+			if drags then
+				host.guiDrag.press(input, drags, start[1].X // 1, start[1].Y // 1)
+			end
 			fingers(input, start, Enum.UserInputState.Begin, "TouchStarted", sunk)
 			if kind ~= "Swipe" and kind ~= "Drag" then
 				fire(Enum.UserInputState.Begin, start)
@@ -6599,6 +6616,8 @@ return function(host, env, heartbeat, signal)
 		end)
 		env.task.wait(duration)
 		host.onClient(player, function()
+			host.guiDrag.move(input, finish[1].X // 1, finish[1].Y // 1)
+			host.guiDrag.release(input, finish[1].X // 1, finish[1].Y // 1)
 			local sunk = select(3, guiUnderMouse(input, start[1]))
 			if kind == "LongPress" then
 				fingers(input, finish, Enum.UserInputState.End, "TouchEnded", sunk)
