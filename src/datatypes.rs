@@ -2,12 +2,14 @@
 // Each kind is its own userdata type, so typeof() reports the Roblox name and ==
 // uses the kind's own comparison. Values are read-only unless the Luau side
 // replaces __newindex, as it does for the mutable query parameters.
+use lune_roblox::datatypes::types::{CFrame, Vector3};
 use lune_roblox::instance::{Instance, instance_to_lua};
 use lune_roblox::reflection::Database;
 use mlua::{
     AnyUserData, Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
     UserDataMethods, Value, ffi,
 };
+use rbx_types::Variant;
 use std::{ffi::CString, marker::PhantomData};
 
 trait Kind: 'static {
@@ -116,7 +118,63 @@ kinds!(
     AdReward
 );
 
+// A Vector3 or CFrame as stored in the instance model, unrounded.
+fn exact(value: &AnyUserData) -> Option<Variant> {
+    if let Ok(v) = value.borrow::<Vector3>() {
+        return Some(Variant::Vector3(v.0.to_array().into_dom()));
+    }
+    let m = value.borrow::<CFrame>().ok()?.0;
+    let row = |i: usize| [m.x_axis[i], m.y_axis[i], m.z_axis[i]].into_dom();
+    Some(Variant::CFrame(rbx_types::CFrame::new(
+        [m.w_axis.x, m.w_axis.y, m.w_axis.z].into_dom(),
+        rbx_types::Matrix3::new(row(0), row(1), row(2)),
+    )))
+}
+
+trait IntoDom {
+    fn into_dom(self) -> rbx_types::Vector3;
+}
+impl IntoDom for [f32; 3] {
+    fn into_dom(self) -> rbx_types::Vector3 {
+        rbx_types::Vector3::new(self[0], self[1], self[2])
+    }
+}
+
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
+    // lune-roblox rounds vectors to 1/65536 as it stores them. These write the value
+    // just set again as the 32-bit numbers it holds, as Roblox keeps it.
+    host.set(
+        "exactProperty",
+        lua.create_function(
+            |_, (inst, name, value): (AnyUserData, String, AnyUserData)| {
+                let inst = *inst.borrow::<Instance>()?;
+                if let Some(value) = exact(&value) {
+                    match (inst.get_property(&name), value) {
+                        (Some(Variant::Vector3(_)), v @ Variant::Vector3(_))
+                        | (Some(Variant::CFrame(_)), v @ Variant::CFrame(_)) => {
+                            inst.set_property(&name, v);
+                        }
+                        (Some(Variant::OptionalCFrame(_)), Variant::CFrame(v)) => {
+                            inst.set_property(&name, Variant::OptionalCFrame(Some(v)));
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(())
+            },
+        )?,
+    )?;
+    host.set(
+        "exactAttribute",
+        lua.create_function(
+            |_, (inst, name, value): (AnyUserData, String, AnyUserData)| {
+                if let Some(value) = exact(&value) {
+                    inst.borrow::<Instance>()?.set_attribute(name, value);
+                }
+                Ok(())
+            },
+        )?,
+    )?;
     host.set(
         "datatype",
         lua.create_function(|lua, (name, hooks): (String, Table)| define(lua, &name, hooks))?,
@@ -147,7 +205,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
         lua.create_function(|lua, (value, name): (AnyUserData, String)| {
             let inst = *value.borrow::<Instance>()?;
             match inst.get_property(name) {
-                Some(rbx_types::Variant::Ref(target)) => Instance::new_opt(inst.dom_id, target)
+                Some(Variant::Ref(target)) => Instance::new_opt(inst.dom_id, target)
                     .map_or(Ok(Value::Nil), |found| instance_to_lua(lua, found)),
                 _ => Ok(Value::Nil),
             }

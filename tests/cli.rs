@@ -12200,7 +12200,7 @@ fn drag_detectors_move_parts_from_mouse_and_touch_drags() {
         release()
         assert(table.concat(log, " ") == "start:Player1:Box continue end:Player1", table.concat(log, " "))
         assert(frames == 1)
-        assert(headless.client(p, "return workspace.Box.Position") == V(14, 1, 3), "the server's move replicates")
+        assert(headless.client(p, "return workspace.Box.Position") == box.Position, "the server's move replicates")
         box:Destroy()
 
         -- Limits clamp DragFrame in the reference frame; constraint functions run by priority.
@@ -12316,7 +12316,7 @@ fn drag_detectors_move_parts_from_mouse_and_touch_drags() {
         to(V(11, 2, 0))
         release()
         assert(serverStarts == 0 and box.Position == V(10, 1, 0))
-        assert(headless.client(p, "return _G.starts[1] == true and workspace.Box.Position == Vector3.new(11, 1, 0)"))
+        assert(headless.client(p, "return _G.starts[1] == true and (workspace.Box.Position - Vector3.new(11, 1, 0)).Magnitude < 1e-4"))
         box:Destroy()
 
         -- A touch drag on a touch client drags in the plane.
@@ -21450,6 +21450,55 @@ fn loadstring_and_task_check_their_arguments_and_run_with_the_scripts_globals() 
         fails("<eval>:", function() task.spawn(5) end)
         fails("Attempted to call require with invalid argument(s).", require, workspace)
         assert(task.wait("0.1") >= 0.1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn vectors_sizes_masses_and_angles_keep_32_bit_numbers() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function f32(n) return Vector3.new(n, 0, 0).X end
+        local function same(got, want) assert(got == want, string.format("%.17g is not %.17g", got, want)) end
+        local p = Instance.new("Part")
+        p.Position = Vector3.new(0.1, 1 / 3, -7.77)
+        assert(p.Position == Vector3.new(0.1, 1 / 3, -7.77) and p.CFrame.Position == p.Position, tostring(p.Position))
+        local turn = CFrame.new(0.1, 0, 0) * CFrame.Angles(0.1, 0.2, 0.3)
+        p.CFrame = turn
+        assert(p.CFrame == turn and p:Clone().CFrame == turn)
+        p:SetAttribute("At", Vector3.new(0.1, 0, 0))
+        p:SetAttribute("Frame", turn)
+        assert(p:GetAttribute("At").X == f32(0.1) and p:GetAttribute("Frame") == turn)
+        -- Sizes and masses Studio gave.
+        for _, row in {
+            { 0.0001, 0.001, 8.7500004156026989e-05 },
+            { 0.05, 0.05, 8.7500004156026989e-05 },
+            { 0.1, 0.1, 0.00070000003324821591 },
+            { 1.2, 1.2, 1.2096000909805298 },
+            { 7.77, 7.77, 328.36819458007812 },
+            { 5000, 2048, 6012954112 },
+        } do
+            p.Size = Vector3.one * row[1]
+            same(p.Size.X, f32(row[2]))
+            same(p.Mass, row[3])
+            same(p:GetMass(), row[3])
+        end
+        -- No side weighs as if thinner than 0.05 studs.
+        p.Size = Vector3.new(4, 0.001, 4)
+        same(p.Mass, 0.56000000238418579)
+        p.Shape = Enum.PartType.Cylinder
+        same(p.Mass, 0.0054977871477603912)
+        p.Orientation = Vector3.new(100, 200, 300)
+        assert(p.Orientation == Vector3.new(80, 20, 120) and p.Rotation == Vector3.new(80.592, 3.405, 100.28), tostring(p.Rotation))
+        p.Orientation = Vector3.new(0, 180, 0)
+        assert(p.Orientation == Vector3.new(0, 180, 0) and p.Rotation == Vector3.new(180, 0, 180), tostring(p.Rotation))
+        p.Orientation = Vector3.new(90, 0, 0)
+        assert(tostring(p.Orientation) == "90, 0, 0", tostring(p.Orientation))
     "#,
         ],
         0,

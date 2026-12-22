@@ -14,6 +14,16 @@ return function(host, env, world, heartbeat, signal)
 	end
 	local mt = host.instanceMeta
 	local get, set = mt.__index, mt.__newindex
+	do
+		local store, exact = set, host.exactProperty
+		set = function(o, k, v)
+			store(o, k, v)
+			local kind = typeof(v)
+			if kind == "CFrame" or kind == "Vector3" then
+				exact(o, k, v)
+			end
+		end
+	end
 	-- Raw access skips the hooks below. after[key](obj, value, oldParent) runs once a write lands.
 	local after = {}
 	host.rawGet, host.rawSet, host.afterWrite = get, set, after
@@ -1787,6 +1797,9 @@ return function(host, env, world, heartbeat, signal)
 				kind = if next(v) == nil or #v > 0 then "Array" else "Dictionary"
 			end
 			error(`{SORTS[kind] or kind} is not a supported attribute type`, 0)
+		end
+		if typeof(v) == "Vector3" or typeof(v) == "CFrame" then
+			host.exactAttribute(o, k, v)
 		end
 		if old ~= v then
 			changed(o, "@" .. k)
@@ -8708,7 +8721,9 @@ return function(host, env, world, heartbeat, signal)
 		-- for Rotation.
 		local function degrees(x, y, z)
 			local function round(a)
-				return math.round(math.deg(a) * 1000) / 1000
+				local d = math.round(math.deg(a) * 1000) / 1000
+				-- No negative zero, and a half turn is positive.
+				return if d == -180 then 180 else d + 0
 			end
 			return Vector3.new(round(x), round(y), round(z))
 		end
@@ -8803,7 +8818,8 @@ return function(host, env, world, heartbeat, signal)
 			-- cylinders are faceted, as in Studio.
 			Mass = {
 				function(p)
-					local s, shapeType = p.Size, shapeOf(p)
+					-- No side counts as thinner than 0.05 studs.
+					local s, shapeType = p.Size:Max(Vector3.one * 0.05), shapeOf(p)
 					local volume = s.X * s.Y * s.Z
 					local id = host.solidOf(p)
 					if id then
@@ -8820,7 +8836,8 @@ return function(host, env, world, heartbeat, signal)
 					elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
 						host.limit("estimatedMass")
 					end
-					return volume * p.CurrentPhysicalProperties.Density
+					-- A 32-bit number, as every number of a part is.
+					return Vector3.new(volume * p.CurrentPhysicalProperties.Density).X
 				end,
 			},
 			CurrentPhysicalProperties = {
