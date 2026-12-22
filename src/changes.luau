@@ -70,6 +70,7 @@ return function(host, env)
 	local GRIP, SPEED = { "Grip" }, { "PlaybackSpeed", "Pitch" }
 	local BACK, BORDER, COLOR = { "BackgroundColor", "BackgroundColor3" }, { "BorderColor", "BorderColor3" }, { "BrickColor", "Color" }
 	local FONT, INK = { "FontFace", "Font" }, { "TextColor", "TextColor3" }
+	local IMAGE = { "TextureContent", "Texture", "ColorMap", "ColorMapContent" }
 	local TOGETHER = {
 		BasePart = {
 			CFrame = PLACE,
@@ -99,6 +100,7 @@ return function(host, env)
 		},
 		Tool = { GripPos = GRIP, GripForward = GRIP, GripRight = GRIP, GripUp = GRIP },
 		Sound = { SoundId = { "SoundId", "AudioContent" }, PlaybackSpeed = SPEED, Pitch = SPEED },
+		Decal = { Texture = IMAGE, TextureContent = IMAGE },
 		Camera = {
 			CFrame = { "CFrame", "CoordinateFrame" },
 			FieldOfView = { "FieldOfView", "DiagonalFieldOfView", "MaxAxisFieldOfView" },

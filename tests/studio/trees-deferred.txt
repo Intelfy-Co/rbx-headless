@@ -1,0 +1,10 @@
+order2 = |,w,c1,a1,c3,a3,n2,c2,a2
+order3 = dx,dy,3x,2x,1x,Ayx,Axx,cxParent,Px,C2,C1,p3,p2,p1
+order4 = W,h3,h2,h1,anim,s2,s1,pre,post,W,defer,h3,h2,h1,anim,s2,s1,pre,post,delay0,W
+destroy tree = DM:nil,WDR:M,WDR:A,WDR:B,WDR:D,WDR:C,WCR:M,AD:M:nil,AB:M:nil,AA:M:nil,AC:M:nil,AM:M:nil,DA:nil,DRM:A,DRM:B,DRM:D,CRM:A,AD:A:nil,AB:A:nil,AA:A:nil,DB:nil,DRA:B,DRA:D,CRA:B,AD:B:nil,AB:B:nil,DD:nil,DRB:D,CRB:D,AD:D:nil,DC:nil,DRM:C,CRM:C,AC:C:nil
+same writes = |,|,|,|,|,|,|,|,|,|,|,|,CFrame,Position,AssemblyCenterOfMass,Orientation,Rotation,CFrame,Position,AssemblyCenterOfMass,Orientation,Rotation,Size,AssemblyMass,Mass,BrickColor,Color,BrickColor,Color,CFrame,Position,AssemblyCenterOfMass,Orientation,Rotation,Anchored,AssemblyMass,AssemblyCenterOfMass,Material,CurrentPhysicalProperties,AssemblyMass,AssemblyCenterOfMass,Shape,AssemblyMass,AssemblyCenterOfMass,Transparency,CurrentPhysicalProperties,CustomPhysicalProperties,AssemblyMass,AssemblyCenterOfMass
+hum changed = |,|,|,Health,HC50,MaxHealth,HC50,WalkSpeed,Health,HC40,Health,HC0,VP,V5
+copy event = false | number:1=number:1
+copy two = false
+invoke err ERR = S: inner
+invoke err2 ERR = 

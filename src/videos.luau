@@ -66,8 +66,9 @@ return function(host, env, heartbeat)
 			busy = true
 			local function step()
 				local at = get(v, "TimePosition") + dt * v.PlaybackSpeed
-				if at >= entry.length and v.Looping then
-					seek(v, at % entry.length)
+				-- TimePosition is a 32-bit number, which frames add up to just under the length.
+				if at >= entry.length - 1e-4 and v.Looping then
+					seek(v, math.max(at - entry.length, 0) % entry.length)
 					v.DidLoop:fire()
 				elseif at >= entry.length then
 					seek(v, entry.length)

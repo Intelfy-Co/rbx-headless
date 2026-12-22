@@ -279,8 +279,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
-	local function isPart(obj)
-		return obj:IsA("BasePart")
+	local isPart
+	do
+		local isA = get(game, "IsA")
+		function isPart(obj)
+			return isA(obj, "BasePart")
+		end
 	end
 	local method = host.method
 	method("Instance", "GetPropertyChangedSignal", function(o, key)
@@ -1764,7 +1768,7 @@ return function(host, env, world, heartbeat, signal)
 			return false
 		end
 		local at = get(o, "Parent")
-		warn(
+		env.warn(
 			`Something unexpectedly tried to set the parent of {o.Name} to {if to then to.Name else "NULL"} while trying to set the parent of {o.Name}. Current parent is {if at then at.Name else "NULL"}.`
 		)
 		return true
@@ -2080,6 +2084,7 @@ return function(host, env, world, heartbeat, signal)
 				"composition",
 				"libraries",
 				"links",
+				"materials",
 				"changes",
 				"testing",
 				"unreleased",
@@ -2140,6 +2145,9 @@ return function(host, env, world, heartbeat, signal)
 		-- the rules decided: the simulator's own code always may.
 		function host.guardCheck(obj, k, writing)
 			local phases = host.phases
+			if not phases.guarded then
+				return nil, false
+			end
 			local co = coroutine.running()
 			local parallel = phases ~= nil and phases.desynced ~= nil and phases.desynced[co] == true
 			local simulation = simulating[co] == true
@@ -3424,7 +3432,13 @@ return function(host, env, world, heartbeat, signal)
 			elseif not host.isProperty(o.ClassName, name) then
 				error(`{name} is not a valid property of {o.ClassName}`, 3)
 			end
-			templates[o.ClassName] = templates[o.ClassName] or Instance.new(o.ClassName)
+			if not templates[o.ClassName] then
+				local made = Instance.new(o.ClassName)
+				if o.ClassName == "Lighting" then
+					set(made, "Brightness", 1)
+				end
+				templates[o.ClassName] = made
+			end
 			return templates[o.ClassName][name]
 		end
 		method("Instance", "IsPropertyModified", function(o, name)
@@ -3790,6 +3804,25 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		return total, if total > 0 then sum / total else p.Position
+	end
+	-- The same mass, kept until the assembly or something a mass depends on changes.
+	do
+		local MASS = { Size = true, Shape = true, Material = true, CustomPhysicalProperties = true, Massless = true, Anchored = true }
+		local kept, changes = setmetatable({}, { __mode = "k" }), 0
+		host.watchChanges(function(_, key)
+			if MASS[key] then
+				changes += 1
+			end
+		end)
+		function host.keptMass(p)
+			local _, list = assembly(p)
+			local entry = kept[list]
+			if not (entry and entry.changes == changes) then
+				entry = { changes = changes, mass = (host.assemblyMass(p)) }
+				kept[list] = entry
+			end
+			return entry.mass
+		end
 	end
 	local function joints(p, accept)
 		local root = rootOf(p)
@@ -4585,7 +4618,7 @@ return function(host, env, world, heartbeat, signal)
 		function t:SetParameter(k, value)
 			key(k)
 			if type(value) == "number" and (value ~= value or math.abs(value) == math.huge) then
-				warn(`AnimationTrack:SetParameter: {k} must be finite; it was set to 0`)
+				env.warn(`AnimationTrack:SetParameter: {k} must be finite; it was set to 0`)
 				value = 0
 			end
 			parameters[k] = value
@@ -5501,12 +5534,14 @@ return function(host, env, world, heartbeat, signal)
 		if not h.Parent then
 			return
 		end
-		for _, part in h.Parent:GetDescendants() do
-			if part ~= root and isPart(part) and not (simulated and simulated(part)) then
-				part.CFrame = move * part.CFrame
+		if cf ~= root.CFrame then
+			for _, part in host.partsIn(h.Parent) do
+				if part ~= root and not (simulated and simulated(part)) then
+					part.CFrame = move * part.CFrame
+				end
 			end
+			root.CFrame = cf
 		end
-		root.CFrame = cf
 		if q.Y < world.FallenPartsDestroyHeight then
 			h.Health = 0
 		end
@@ -5597,8 +5632,8 @@ return function(host, env, world, heartbeat, signal)
 		local function moveBy(h, root, delta)
 			local move = CFrame.new(delta)
 			local simulated = host.dyn.simulated
-			for _, part in h.Parent:GetDescendants() do
-				if part ~= root and isPart(part) and not (simulated and simulated(part)) then
+			for _, part in host.partsIn(h.Parent) do
+				if part ~= root and not (simulated and simulated(part)) then
 					part.CFrame = move * part.CFrame
 				end
 			end
@@ -5609,8 +5644,8 @@ return function(host, env, world, heartbeat, signal)
 		local function weight(c)
 			if c.w == nil then
 				local mass = 0
-				for _, part in c.h.Parent:GetDescendants() do
-					if isPart(part) and not part.Massless then
+				for _, part in host.partsIn(c.h.Parent) do
+					if not part.Massless then
 						local size = part.Size
 						mass += size.X * size.Y * size.Z * part.CurrentPhysicalProperties.Density
 					end
@@ -7032,7 +7067,7 @@ return function(host, env, world, heartbeat, signal)
 		local character = player.Character
 		local h = character and character:FindFirstChildOfClass("Humanoid")
 		if not h then
-			warn("Player:Move called, but player currently has no humanoid.")
+			env.warn("Player:Move called, but player currently has no humanoid.")
 			return
 		end
 		move(h, dir, relativeToCamera)

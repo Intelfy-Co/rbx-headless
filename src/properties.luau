@@ -226,12 +226,6 @@ return function(host)
 		}
 	end
 	derive("Decal", { ColorMap = mirror("ColorMap", "Texture"), ColorMapContent = mirror("ColorMapContent", "TextureContent") })
-	after("Texture", "Decal", function(o)
-		host.propertyChanged(o, "ColorMap")
-	end)
-	after("TextureContent", "Decal", function(o)
-		host.propertyChanged(o, "ColorMapContent")
-	end)
 
 	-- Sparkles' hidden Color is SparkleColor over the tint (144, 25, 255), channel by
 	-- channel, as Studio reports it: white is the default SparkleColor. Writing it

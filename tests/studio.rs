@@ -1,0 +1,171 @@
+//! Replays scripts that were run in Roblox Studio and compares each answer with
+//! the one Studio gave. See tests/studio/README.md.
+use std::{collections::BTreeMap, fs, process::Command};
+
+const FILES: [(&str, &str, bool); 5] = [
+    ("trees", "trees", false),
+    ("trees", "trees-deferred", true),
+    ("signals", "signals", false),
+    ("signals", "signals-deferred", true),
+    ("values", "values", false),
+];
+
+// A place whose only script is the recorded one, as it was in Studio.
+fn place(source: &str, deferred: bool) -> String {
+    let behavior = if deferred {
+        "<token name=\"SignalBehavior\">2</token>"
+    } else {
+        ""
+    };
+    format!(
+        r#"<roblox version="4">
+<Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}</Properties>
+<Item class="SpawnLocation" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>60</X><Y>4</Y><Z>60</Z></Vector3><CoordinateFrame name="CFrame"><X>-600</X><Y>20</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item></Item>
+<Item class="ServerScriptService" referent="2"><Properties><string name="Name">ServerScriptService</string></Properties>
+<Item class="Script" referent="3"><Properties><string name="Name">probe</string><ProtectedString name="Source"><![CDATA[{source}]]></ProtectedString></Properties></Item></Item>
+</roblox>"#
+    )
+}
+
+// Each case's answers, in order: a name can come up more than once.
+fn answers(text: &str) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in text.lines() {
+        if let Some((name, answer)) = line.split_once(" = ") {
+            out.entry(name.into()).or_default().push(answer.into());
+        }
+    }
+    out
+}
+
+// The text with each number replaced by #, and the numbers. An address counts as
+// no number, since no two runs share one.
+fn numbers(text: &str) -> (String, Vec<f64>) {
+    let (mut shape, mut found) = (String::new(), Vec::new());
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let inside = i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_');
+        let negative = chars[i] == '-' && chars.get(i + 1).is_some_and(char::is_ascii_digit);
+        if inside || !(chars[i].is_ascii_digit() || negative) {
+            shape.push(chars[i]);
+            i += 1;
+        } else if chars[i] == '0' && chars.get(i + 1) == Some(&'x') {
+            i += 2;
+            while chars.get(i).is_some_and(char::is_ascii_hexdigit) {
+                i += 1;
+            }
+            shape += "0x";
+        } else {
+            let start = i;
+            i += 1;
+            while chars.get(i).is_some_and(|c| {
+                c.is_ascii_digit()
+                    || *c == '.'
+                    || *c == 'e'
+                    || (matches!(c, '-' | '+') && chars[i - 1] == 'e')
+            }) {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            match word.parse() {
+                Ok(n) => {
+                    shape.push('#');
+                    found.push(n);
+                }
+                Err(_) => shape += &word,
+            }
+        }
+    }
+    (shape, found)
+}
+
+// Studio computes in 32 bits, so the last digits of a number may differ.
+fn same(a: &str, b: &str) -> bool {
+    let ((a, x), (b, y)) = (numbers(a), numbers(b));
+    a == b
+        && x.len() == y.len()
+        && x.iter()
+            .zip(&y)
+            .all(|(x, y)| (x - y).abs() <= 1e-6 * x.abs().max(1.0))
+}
+
+#[test]
+fn scripts_answer_as_they_did_in_studio() {
+    let read = |name: &str| fs::read_to_string(format!("tests/studio/{name}")).unwrap();
+    let head = read("head.luau");
+    // Cases known to differ, as "file: case: why".
+    let text = read("differs.txt");
+    let mut differs: BTreeMap<(String, String), bool> = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .map(|l| {
+            let mut parts = l.splitn(3, ": ");
+            let key = (parts.next().unwrap().into(), parts.next().unwrap().into());
+            assert!(parts.next().is_some(), "no reason given: {l}");
+            (key, false)
+        })
+        .collect();
+    let dir = std::env::temp_dir().join(format!("rbx-headless-studio-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let runs: Vec<_> = FILES
+        .iter()
+        .map(|(script, recording, deferred)| {
+            let source = format!(
+                "{head}{}\nprobeValue:SetAttribute(\"Done\", true)\n",
+                read(&format!("{script}.luau"))
+            );
+            let file = dir.join(format!("{recording}.rbxlx"));
+            fs::write(&file, place(&source, *deferred)).unwrap();
+            let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
+                .args(["--timeout", "120", "--players", "0", "-p"])
+                .arg(&file)
+                .args([
+                    "-e",
+                    "headless.allowScriptErrors = true headless.boot()
+                    local probe = game.ReplicatedStorage:WaitForChild('Probe')
+                    while not probe:GetAttribute('Done') do task.wait() end
+                    print(probe.Value)",
+                ])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            (*recording, child)
+        })
+        .collect();
+    let mut wrong = String::new();
+    for (recording, child) in runs {
+        let out = child.wait_with_output().unwrap();
+        let ours = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "{recording}: {ours}");
+        let ours = answers(&ours);
+        for (name, theirs) in answers(&read(&format!("{recording}.txt"))) {
+            let mine = ours.get(&name).cloned().unwrap_or_default();
+            let known = differs.get_mut(&(recording.into(), name.clone()));
+            let agree =
+                theirs.len() == mine.len() && theirs.iter().zip(&mine).all(|(a, b)| same(a, b));
+            match (agree, known) {
+                (false, None) => {
+                    wrong +=
+                        &format!("{recording}: {name}\n  Studio {theirs:?}\n  here   {mine:?}\n");
+                }
+                (_, Some(seen)) => {
+                    *seen = true;
+                    if agree {
+                        wrong += &format!(
+                            "{recording}: {name} matches now: take it out of differs.txt\n"
+                        );
+                    }
+                }
+                (true, None) => {}
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+    for ((recording, name), seen) in differs {
+        if !seen {
+            wrong += &format!("{recording}: {name} is in differs.txt but was not recorded\n");
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}

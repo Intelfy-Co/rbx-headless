@@ -1,0 +1,13 @@
+stages = PreAnimation,dPreAnimation,Stepped,PreSimulation,dStepped,dPreSimulation,PostSimulation,dPostSimulation,W,lPreAnimation,wPreAnimation,lStepped,wStepped,lPreSimulation,wPreSimulation,lPostSimulation,wPostSimulation,dW,Heartbeat,dHeartbeat,PreAnimation,dPreAnimation,Stepped,PreSimulation,dStepped,dPreSimulation,PostSimulation,dPostSimulation,W,lHeartbeat,wHeartbeat,lPreAnimation,wPreAnimation,lStepped,wStepped,lPreSimulation,wPreSimulation,lPostSimulation,wPostSimulation,Heartbeat,dHeartbeat,PreAnimation,dPreAnimation,Stepped,PreSimulation,dStepped,dPreSimulation,PostSimulation,dPostSimulation,W
+waits order = g,h,a,b,i,c,f,e
+conn after destroy = false | false | 110 | true | true
+queued disconnect = falsefalse,o3,d5
+depth = 79 | 80 | 80 | 40
+logs = Maximum event re-entrancy depth exceeded for BindableEvent.Event when calling anonymous function on line 86 in ServerScriptService.probe | Maximum re-entrancy depth (80) exceeded calling task.defer | Maximum event re-entrancy depth exceeded for Object.Changed when calling anonymous function on line 88 in ServerScriptService.probe | Maximum event re-entrancy depth exceeded for BindableEvent.Event when calling anonymous function on line 89 in ServerScriptService.probe | 4
+handler destroys = 2,1
+handler reparents = 3,2nil,1nil,R
+wait ret = 3 | 1 | 2
+attrs = Ax,xnil,Ax,xnil,Ay,Ax,xnil
+changed gui = |,|,|,|,|,|,|,|,|,|,|,|,|,Position,Size,Visible,BackgroundColor,BackgroundColor3,BorderColor,BorderColor3,Rotation,ZIndex,BackgroundTransparency,Text,ContentText,TextSize,FontSize,FontFace,Font,TextColor,TextColor3,TextScaled,TextWrapped,RichText
+lighting changed = TimeOfDay,ClockTime,Lfalse,|,TimeOfDay,ClockTime,Lfalse,|,Lfalse,Ambient,|,Lfalse,Brightness,|,FogEnd,|,GeographicLatitude,Lfalse,|,TimeOfDay,ClockTime,Lfalse
+workspace changed = Gravity,Gravity,Name,Name,GlobalWind,GlobalWind

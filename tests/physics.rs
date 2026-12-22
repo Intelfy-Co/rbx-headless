@@ -5120,3 +5120,90 @@ fn water_lifts_and_slows_loose_parts() {
     "#,
     );
 }
+
+// Each number here was measured in a Studio playtest on 2026-12-22.
+#[test]
+fn characters_move_as_they_do_in_studio() {
+    test(
+        r#"
+ local V=Vector3.new
+ local RunService=game:GetService("RunService")
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(600,4,600) floor.Position=V(0,-2,0) floor.Parent=workspace
+ local function rig(at)
+  local m=game.Players:CreateHumanoidModelFromDescriptionAsync(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R15)
+  m:PivotTo(CFrame.new(at)) m.Parent=workspace
+  return m, m:FindFirstChildOfClass("Humanoid"), m.PrimaryPart
+ end
+ local function near(got, want, by) assert(math.abs(got-want)<=by, `{got}, not {want}`) end
+ -- An NPC no script touches still falls to its feet and rests 3.192 studs up.
+ local m,h,root=rig(V(0,8,0))
+ local states={} h.StateChanged:Connect(function(_,to) table.insert(states,to.Name) end)
+ task.wait(1.5)
+ near(root.Position.Y, 3.192, 0.01)
+ assert(h:GetState()==Enum.HumanoidStateType.Running and h.FloorMaterial==Enum.Material.Plastic)
+ -- It reaches 16 studs a second within three frames, and MoveTo stops a stud away.
+ h:Move(V(1,0,0))
+ for _=1,4 do RunService.PostSimulation:Wait() end
+ near(root.AssemblyLinearVelocity.X, 16, 0.05)
+ h:Move(Vector3.zero) task.wait(0.3)
+ near(root.AssemblyLinearVelocity.X, 0, 0.01)
+ local from=root.Position
+ h:MoveTo(from+V(10,0,0))
+ assert(h.MoveToFinished:Wait()==true)
+ near(root.Position.X-from.X, 9.238, 0.1)
+ task.wait(0.5)
+ -- JumpPower 50 leaves the ground at 53 and rises 7.26 studs.
+ h.UseJumpPower, h.JumpPower=true, 50
+ table.clear(states)
+ local base, top=root.Position.Y, 0
+ h.Jump=true
+ for _=1,60 do RunService.PostSimulation:Wait() top=math.max(top, root.Position.Y-base) end
+ near(top, 7.26, 0.05)
+ assert(table.concat(states," ")=="Jumping Freefall Landed Running", table.concat(states," "))
+ -- It turns toward its heading over several frames rather than at once.
+ root.CFrame=CFrame.new(root.Position)
+ h:Move(V(1,0,0))
+ for _=1,3 do RunService.PostSimulation:Wait() end
+ local turned=math.abs(root.Orientation.Y)
+ assert(turned>5 and turned<60, turned)
+ task.wait(1)
+ near(math.abs(root.Orientation.Y), 90, 1)
+ h:Move(Vector3.zero)
+ -- On ice the floor holds a character less, so it speeds up more slowly.
+ floor.CustomPhysicalProperties=PhysicalProperties.new(1,0,0,100,1)
+ task.wait(1)
+ h:Move(V(0,0,1))
+ for _=1,4 do RunService.PostSimulation:Wait() end
+ assert(root.AssemblyLinearVelocity.Z<8, root.AssemblyLinearVelocity.Z)
+ "#,
+    );
+}
+
+#[test]
+fn flat_landings_do_not_spin_and_brute_force_finds_everything() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(100,4,100) floor.Position=V(0,-2,0) floor.Parent=workspace
+ local box=Instance.new("Part") box.Size=V(4,4,4) box.Position=V(0,20,0) box.CustomPhysicalProperties=PhysicalProperties.new(1,0.3,0.5) box.Parent=workspace
+ local spun, hops, falling=0, 0, true
+ for _=1,240 do
+  task.wait()
+  spun=math.max(spun, box.AssemblyAngularVelocity.Magnitude)
+  local v=box.AssemblyLinearVelocity.Y
+  if falling and v>1 then hops+=1 end
+  falling=v<=0
+ end
+ assert(hops>=2, hops)
+ assert(spun<0.1, spun)
+ assert((box.Position-V(0,2,0)).Magnitude<0.05, tostring(box.Position))
+ -- Parts that neither collide nor allow queries are found only by brute force.
+ local ghost=Instance.new("Part") ghost.Anchored=true ghost.Size=V(4,4,4) ghost.Position=V(50,50,0)
+ ghost.CanQuery, ghost.CanCollide=false, false ghost.Parent=workspace
+ local params=OverlapParams.new()
+ assert(#workspace:GetPartBoundsInBox(ghost.CFrame, ghost.Size, params)==0)
+ params.BruteForceAllSlow=true
+ assert(workspace:GetPartBoundsInBox(ghost.CFrame, ghost.Size, params)[1]==ghost)
+ "#,
+    );
+}

@@ -1,0 +1,9 @@
+# Answers recorded in Roblox Studio
+
+`tests/studio.rs` runs each script here as the only server script of a place and compares what every case answers with what the same script answered in Roblox Studio. Numbers may differ in their last digits, and addresses always do.
+
+- `head.luau` starts every script: `T(name, fn)` runs a case and records what it returns or raises, `V` is `Vector3.new` and `part` makes a part.
+- `<name>.luau` holds cases, `<name>.txt` Studio's answers and `<name>-deferred.txt` its answers with `Workspace.SignalBehavior` set to Deferred.
+- `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
+
+To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.

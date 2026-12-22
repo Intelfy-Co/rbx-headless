@@ -274,6 +274,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         let (name, value) = item?;
         globals.set(name, value)?;
     }
+    let exact: mlua::Function = lua
+        .load(include_str!("materials.luau"))
+        .set_name("@materials")
+        .eval()?;
+    let physical: mlua::Table = exact.call(globals.get::<mlua::Table>("PhysicalProperties")?)?;
+    globals.set("PhysicalProperties", physical)?;
     let terrain = saved_terrain(&game);
     globals.set("game", instance_to_lua(lua, game)?)?;
     globals.set("require", Value::Nil)?;
@@ -414,6 +420,17 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         Ok(out)
     })?;
     host.set("descendants", descendants)?;
+    // The parts among them, which characters move every frame.
+    let parts = lua.create_function(|lua, o: mlua::UserDataRef<Instance>| {
+        let out = lua.create_table()?;
+        for d in o.get_descendants_preorder() {
+            if d.is_a("BasePart") {
+                out.raw_push(instance_to_lua(lua, d)?)?;
+            }
+        }
+        Ok(out)
+    })?;
+    host.set("partsIn", parts)?;
     // The properties a class saves with a default and scripts may write, its
     // superclasses' included, so a client can start with a service's state.
     host.set(

@@ -1465,7 +1465,7 @@ return function(host, env, heartbeat, signal)
 				if kind == "simulation" then
 					run = function(dt)
 						local co = coroutine.running()
-						host.simulating[co] = true
+						host.simulating[co], host.phases.guarded = true, true
 						local ok, err = pcall(fn, dt)
 						host.simulating[co] = nil
 						if not ok then
