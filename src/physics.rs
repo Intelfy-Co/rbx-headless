@@ -485,6 +485,27 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
+    // The distance between two shapes, 0 when they touch or overlap.
+    host.set(
+        "shapeGap",
+        lua.create_function(
+            |_,
+             (a, asize, akind, b, bsize, bkind): (
+                Ref<CFrame>,
+                Ref<Vector3>,
+                String,
+                Ref<CFrame>,
+                Ref<Vector3>,
+                String,
+            )| {
+                let a = Body::new(&a, &asize, &akind, true)?;
+                let b = Body::new(&b, &bsize, &bkind, true)?;
+                parry3d::query::distance(&a.pose, &*a.shape, &b.pose, &*b.shape)
+                    .map(|d| d.distance)
+                    .map_err(|e| mlua::Error::runtime(e.to_string()))
+            },
+        )?,
+    )?;
     let scene = w.clone();
     host.set(
         "remove",

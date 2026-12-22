@@ -313,10 +313,10 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 245. [x] **Saved unions.** Unions in the place file collide as the shape in their saved physics data, not their box (from the Systems table).
    The format was read from unions of known shape that Studio saved on 2026-12-22 (`tests/fixtures/unions`). Saved MeshParts use it too, and masses and centers are the saved ones. `CollisionFidelity` raised an error on a union or MeshPart that never had it set; it now reads the saved fidelity, or Default (fixed in this item).
 246. [x] **Breaking parts apart.** (#60) GeometryService `FragmentAsync` and `GenerateFragmentSites`, voronoi pieces of a part as MeshParts that collide as their shape. Destruction games break walls this way.
-247. [ ] **Constraints after solid modeling.** GeometryService `CalculateConstraintsToPreserve`, the attachments, constraints and welds to move onto an operation's results.
-   Studio reports constraints only for parts in a DataModel; unparented, it returned just the attachments. This needs measuring in a scratch place.
+247. [x] **Constraints after solid modeling.** GeometryService `CalculateConstraintsToPreserve`, the attachments, constraints and welds to move onto an operation's results.
+   The rows, their keys and the tolerances are those Studio returned for the same parts in a scratch place on 2026-12-22.
 248. [ ] **Swept parts.** GeometryService `SweepPartAsync`, a part's shape swept along a path of CFrames.
-   Sweeping unparented parts in Studio, some along degenerate paths, crashed it on 2026-12-21, so measure this in a scratch place.
+   Built from Roblox's documentation. Studio crashed on 2026-12-21, and again on 2026-12-22 sweeping a parented part along an ordinary path, so the result's CFrame is not checked against it. Do not call it in Studio to measure it.
 249. [ ] **Splitting solids.** GeometryService `SplitApartAsync`. Studio raised "This API is not yet released!" on 2026-12-21, so it waits for Roblox to release it.
 
 ## Keeping it current
