@@ -584,6 +584,8 @@ return function(host, env, phases)
 		return create(class, parent)
 	end
 
+	host.datatypeRules(host, env)
+
 	---- Services
 	host.method("HttpService", "JSONEncode", function(_, ...)
 		if select("#", ...) == 0 then
