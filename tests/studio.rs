@@ -2,7 +2,7 @@
 //! the one Studio gave. See tests/studio/README.md.
 use std::{collections::BTreeMap, fs, process::Command};
 
-const FILES: [(&str, &str, bool); 16] = [
+const FILES: [(&str, &str, bool); 18] = [
     ("trees", "trees", false),
     ("trees", "trees-deferred", true),
     ("signals", "signals", false),
@@ -19,6 +19,8 @@ const FILES: [(&str, &str, bool); 16] = [
     ("defaults", "defaults", false),
     ("methods", "methods", false),
     ("states", "states", false),
+    ("writes", "writes", false),
+    ("reports", "reports", false),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds
@@ -169,7 +171,13 @@ fn scripts_answer_as_they_did_in_studio() {
                             return if tonumber(n) then string.format('%.5g', tonumber(n)) else nil
                         end))
                     end
-                    for name, lines in cases(game.ServerStorage.Studio.Value) do
+                    local theirs = cases(game.ServerStorage.Studio.Value)
+                    for name, lines in ours do
+                        if not theirs[name] then
+                            print(lines)
+                        end
+                    end
+                    for name, lines in theirs do
                         if ours[name] ~= lines and (not ours[name] or rough(ours[name]) ~= rough(lines)) then
                             print(ours[name] or name .. ' = no answer')
                         end
@@ -204,7 +212,17 @@ fn scripts_answer_as_they_did_in_studio() {
         let ours = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(out.status.success(), "{recording}: {ours}");
         let ours = answers(&ours);
-        for (name, theirs) in answers(&read(&format!("{recording}.txt"))) {
+        let recorded = answers(&read(&format!("{recording}.txt")));
+        // The deferred recordings hold only the cases that deferring signals changes, and
+        // `arguments` covers the methods that `operators` calls.
+        let whole = !recording.ends_with("-deferred") && recording != "operators";
+        for name in ours
+            .keys()
+            .filter(|name| whole && !recorded.contains_key(*name))
+        {
+            wrong += &format!("{recording}: {name} is answered here but was not recorded\n");
+        }
+        for (name, theirs) in recorded {
             let mine = ours.get(&name).cloned().unwrap_or_else(|| theirs.clone());
             let known = differs.get_mut(&(recording.into(), name.clone()));
             let agree =

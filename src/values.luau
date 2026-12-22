@@ -850,6 +850,26 @@ return function(host, env)
 		end,
 	})
 	local physical = env.PhysicalProperties or PhysicalProperties
+	-- What PhysicalProperties.new gives for a lone value that is no material: it reads 0
+	-- throughout, prints "default", and clears the property it is assigned to. Its own
+	-- density is not a number, which no other has.
+	local unset = physical.new(0 / 0, 0, 0, 0, 0, 0)
+	host.unsetPhysical = unset
+	host.wrapIndex(unset, function(old)
+		return function(v, k)
+			return if k == "Density" and rawequal(v, unset) then 0 else old(v, k)
+		end
+	end)
+	host.wrapIndex(unset, function(old)
+		return function(v)
+			return if rawequal(v, unset) then "default" else old(v)
+		end
+	end, "__tostring")
+	host.wrapIndex(unset, function(old)
+		return function(a, b)
+			return rawequal(a, b) or old(a, b)
+		end
+	end, "__eq")
 	extend("PhysicalProperties", {
 		new = function(...)
 			local n = count(...)
@@ -865,7 +885,7 @@ return function(host, env)
 			elseif n < 3 then
 				local material = ...
 				if typeof(material) ~= "EnumItem" then
-					material = Enum.Material.Plastic
+					return unset
 				elseif material.EnumType ~= Enum.Material then
 					error("PhysicalProperties.new with 1 argument expects Enum.Material inputs", 0)
 				end

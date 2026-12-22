@@ -13,7 +13,18 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end
 	local mt = host.instanceMeta
-	local get, set = mt.__index, mt.__newindex
+	local native, set = mt.__index, mt.__newindex
+	-- A place and the instances outside it are separate trees to the instance library,
+	-- which reads a reference from one to the other as nil.
+	local farRef, noteTrees = host.farRef, host.noteTrees
+	local function get(o, k)
+		local v = native(o, k)
+		if v == nil and k ~= "Parent" then
+			return farRef(o, k)
+		end
+		return v
+	end
+	host.nativeGet = native
 	-- The library's own axis and angle. Scripts get Roblox's, which loses small turns.
 	host.axisAngle = CFrame.identity.ToAxisAngle
 	do
@@ -23,6 +34,8 @@ return function(host, env, world, heartbeat, signal)
 			local kind = typeof(v)
 			if kind == "CFrame" or kind == "Vector3" then
 				exact(o, k, v)
+			elseif kind == "Instance" then
+				noteTrees(o, v)
 			end
 		end
 	end
@@ -2334,7 +2347,15 @@ return function(host, env, world, heartbeat, signal)
 			changed(obj, k)
 			return
 		end
+		local kept, was = signals[obj] and host.keptKeys[k], nil
+		if kept then
+			kept = obj:IsA(kept)
+			was = if kept then obj[k] else nil
+		end
 		if writeExtra(obj, k, v) then
+			if kept and obj[k] ~= was then
+				host.announce(obj, k, v, was)
+			end
 			return
 		end
 		if (k == "Position" or k == "CFrame") and isPart(obj) then
@@ -9381,18 +9402,25 @@ return function(host, env, world, heartbeat, signal)
 		local function angles(cf)
 			return host.math.degrees(cf, "YXZ")
 		end
-		local function place(a, cf)
-			a.CFrame = cf
+		local function place(a, cf, names)
+			if names then
+				host.assign(a, "CFrame", cf, names)
+			else
+				a.CFrame = cf
+			end
 			return true
 		end
+		-- An axis reports all it could move, and a world orientation sets both axes.
+		local SECOND = { "SecondaryAxis", "WorldSecondaryAxis", "Orientation", "WorldOrientation", "CFrame", "WorldCFrame" }
+		local FIRST = { "Axis", "WorldAxis", table.unpack(SECOND) }
+		local BOTH = table.move(SECOND, 1, #SECOND, #FIRST + 1, table.clone(FIRST))
 		-- The other axis, projected off the new one; when they are parallel, the spare
 		-- axis stands in.
 		local function frame(position, axis, other, spare)
-			local projected = other - other:Dot(axis) * axis
-			if projected.Magnitude < 1e-6 then
-				projected = spare - spare:Dot(axis) * axis
+			if axis:Cross(other).Magnitude < 1e-6 then
+				other = spare
 			end
-			return projected.Unit
+			return host.math.square(axis, other)
 		end
 		local function setAxis(a, v)
 			if v.Magnitude == 0 then
@@ -9400,7 +9428,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local cf, x = a.CFrame, v.Unit
 			local y = frame(cf.Position, x, cf.UpVector, -cf.RightVector)
-			return place(a, CFrame.fromMatrix(cf.Position, x, y))
+			return place(a, CFrame.fromMatrix(cf.Position, x, y), FIRST)
 		end
 		local function setSecondary(a, v)
 			if v.Magnitude == 0 then
@@ -9408,8 +9436,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local cf = a.CFrame
 			local x = cf.RightVector
-			local y = frame(cf.Position, x, v.Unit, cf.UpVector)
-			return place(a, CFrame.fromMatrix(cf.Position, x, y))
+			local y = frame(cf.Position, x, v, cf.UpVector)
+			return place(a, CFrame.fromMatrix(cf.Position, x, y), SECOND)
 		end
 		local function world(a)
 			return parentFrame(a) * a.CFrame
@@ -9470,7 +9498,7 @@ return function(host, env, world, heartbeat, signal)
 				function(a, v)
 					v = expect("WorldOrientation", "Vector3", v)
 					local r = host.math.oriented(Vector3.zero, v, "YXZ")
-					return place(a, CFrame.new(a.CFrame.Position) * parentFrame(a).Rotation:ToObjectSpace(r))
+					return place(a, CFrame.new(a.CFrame.Position) * parentFrame(a).Rotation:ToObjectSpace(r), BOTH)
 				end,
 			},
 			WorldAxis = {

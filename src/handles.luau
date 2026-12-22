@@ -4,7 +4,15 @@
 -- so handles are kept here, by instance and name.
 return function(host, env)
 	local raw = host.rawGet
-	local getAttribute, getAttributes, clone = raw(game, "GetAttribute"), raw(game, "GetAttributes"), raw(game, "Clone")
+	local getAttribute, getAttributes, copyTree = raw(game, "GetAttribute"), raw(game, "GetAttributes"), raw(game, "Clone")
+	local function clone(o)
+		local copy = copyTree(o)
+		if copy then
+			host.noteTrees(o, copy)
+			host.mendRefs(o, copy)
+		end
+		return copy
+	end
 	local held = {}
 	local make, state
 	-- A client's handle finds its own copy of the server's instance when asked.

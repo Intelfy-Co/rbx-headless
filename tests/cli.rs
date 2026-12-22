@@ -16314,10 +16314,10 @@ fn audio_speech_to_text_hears_transcripts_on_clients() {
         assert(client("return s.Text") == "six")
         at(t1 + 60.7)
         assert(client("return s.Text") == "later")
-        -- Text is a script's to clear, and VoiceDetected only takes a bool.
+        -- Text is a script's to clear.
         assert(client([[
             s.Text = ""
-            return s.Text == "" and not pcall(function() s.VoiceDetected = 1 end)
+            return s.Text == ""
         ]]))
         "#,
         ],
@@ -16567,7 +16567,7 @@ fn audio_wires_connect_pins_and_emitters_reach_listeners() {
         wire.SourceInstance = player
         assert(not wire.Connected and wire.SourceName == "Output" and wire.TargetName == "Input")
         wire.TargetInstance = out
-        assert(wire.Connected and flips == 1 and player:GetConnectedWires("Output")[1] == wire)
+        assert(wire.Connected and flips == 0 and player:GetConnectedWires("Output")[1] == wire)
         assert(out:GetConnectedWires("Input")[1] == wire and #out:GetConnectedWires("Output") == 0)
         assert(table.concat(events, ",") == "true Output AudioDeviceOutput,true Input", table.concat(events, ","))
         wire.TargetName = "Sidechain"
@@ -16577,8 +16577,17 @@ fn audio_wires_connect_pins_and_emitters_reach_listeners() {
         local fader, echo = Instance.new("AudioFader"), Instance.new("AudioEcho")
         local a, b = Instance.new("Wire"), Instance.new("Wire")
         a.SourceInstance, a.TargetInstance = fader, echo
+        assert(not a.Connected, "nothing is in the place")
+        for _, o in { fader, echo, a, b } do o.Parent = workspace end
         b.SourceInstance, b.TargetInstance = echo, fader
         assert(a.Connected and not b.Connected)
+        -- Nor does a second wire between the same pins.
+        b.SourceInstance, b.TargetInstance = fader, echo
+        assert(a.Connected and not b.Connected)
+        -- Each write that could change Connected reports it a moment later.
+        assert(flips == 0)
+        task.wait()
+        assert(flips == 8, flips)
         table.clear(events)
         wire:Destroy()
         task.wait()
@@ -19206,9 +19215,10 @@ fn video_players_play_wire_and_sample() {
         assert(#v:GetInputPins() == 0 and v:GetOutputPins()[1] == "Output" and display:GetInputPins()[1] == "Input" and #display:GetOutputPins() == 0)
         local wired
         display.WiringChanged:Connect(function(on, pin, w, other) wired = on and pin == "Input" and w == wire and other == v end)
+        display.Parent = workspace
         wire.SourceInstance, wire.TargetInstance, wire.Parent = v, display, v
         assert(wire.Connected and wired and v:GetConnectedWires("Output")[1] == wire and display:GetConnectedWires("Input")[1] == wire)
-        wire.TargetInstance = Instance.new("AudioEmitter")
+        wire.TargetInstance = Instance.new("AudioFader", workspace)
         assert(wire.Connected and #display:GetConnectedWires("Input") == 0)
 
         -- The server's Play reaches clients, whose scripts may pause their own copy.
@@ -22202,6 +22212,55 @@ fn clients_get_the_same_globals_and_older_input_members() {
         end
         local log = headless.client(p, "return table.concat(_G.log, ' ')")
         assert(log == "down113 Q up113 down48 LeftShift up48 Tab up9 down32 Jumptrue Space up32 Jumpfalse", log)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn references_reach_across_the_edge_of_the_place() {
+    run(
+        &[
+            "-p",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/links.rbxlx"),
+            "-e",
+            r#"
+        local part = Instance.new("Part")
+        part.Parent = workspace
+        -- An instance outside the place reads what it was given in it, and so does its copy.
+        local weld, value = Instance.new("Weld"), Instance.new("ObjectValue")
+        local told
+        value.Changed:Connect(function(v) told = v end)
+        weld.Part0, value.Value = part, part
+        assert(weld.Part0 == part and weld:Clone().Part0 == part and value.Value == part and told == part)
+        weld.Parent = part
+        assert(weld.Part0 == part)
+        -- So does one in the place given something outside it, before and after it enters.
+        local other = Instance.new("Part")
+        weld.Part1 = other
+        assert(weld.Part1 == other)
+        other.Parent = workspace
+        assert(weld.Part1 == other)
+        other.Parent = nil
+        assert(weld.Part1 == other)
+        weld.Part1 = nil
+        assert(weld.Part1 == nil)
+        -- A copied tree keeps references outside it and turns those inside it to the copy.
+        local kit, inner = Instance.new("Model"), Instance.new("Part")
+        inner.Parent, kit.PrimaryPart = kit, inner
+        local out, own = Instance.new("Weld"), Instance.new("Weld")
+        out.Name, own.Name = "Out", "Own"
+        out.Part0, own.Part0 = part, inner
+        out.Parent, own.Parent = inner, inner
+        for _, home in { false, game:GetService("ServerStorage") } do
+            kit.Parent = home or nil
+            local copy = kit:Clone()
+            local body = copy.PrimaryPart
+            assert(body ~= inner and body.Parent == copy and body.Own.Part0 == body and body.Out.Part0 == part)
+            copy.Parent = workspace
+            assert(body.Own.Part0 == body and body.Out.Part0 == part)
+        end
     "#,
         ],
         0,

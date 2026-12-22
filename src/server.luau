@@ -1054,7 +1054,7 @@ end
 -- The commonest members have nothing to add to what the instance holds, so a read of
 -- one skips the checks and computed values above unless a phase guards its members.
 do
-	local native, phases = host.rawGet, host.phases
+	local native, phases = host.nativeGet, host.phases
 	local classes = setmetatable({}, { __mode = "k" })
 	-- What a Part holds is what it reads, and a class has one function for a method.
 	local PART = { Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Shape = true, Size = true }

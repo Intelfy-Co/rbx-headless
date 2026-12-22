@@ -62,36 +62,52 @@ return function(host, env, heartbeat, signal)
 	local function secondaryOf(d)
 		return stored(d, "SecondaryAxis", nil) or clean(frameOf(d).UpVector)
 	end
-	local function publish(d, x, y)
+	local function say(d, key)
+		host.event(d, key):fire()
+		host.event(d, "Changed"):fire(key)
+	end
+	-- Takes the axes, reporting those that changed. The secondary axis is reported as it
+	-- follows the axis, to `carried`, and again if it then goes on to y.
+	local function publish(d, x, y, carried)
+		local ox, oy = axisOf(d), secondaryOf(d)
+		carried = carried or y
 		local frame = CFrame.fromMatrix(zero, x, y)
 		local rx, ry, rz = frame:ToOrientation()
-		local values = { Axis = x, SecondaryAxis = y, Orientation = V(math.deg(rx), math.deg(ry), math.deg(rz)) }
-		for key, v in values do
-			if stored(d, key, nil) ~= v then
-				rawSet(d, key, v)
-				host.event(d, key):fire()
-				host.event(d, "Changed"):fire(key)
-			end
+		local orientation = V(math.deg(rx), math.deg(ry), math.deg(rz))
+		local turned = stored(d, "Orientation", nil) ~= orientation
+		rawSet(d, "Axis", x)
+		rawSet(d, "SecondaryAxis", y)
+		rawSet(d, "Orientation", orientation)
+		local moved = not carried:FuzzyEq(oy, 1e-6)
+		if moved then
+			say(d, "SecondaryAxis")
+			say(d, "WorldSecondaryAxis")
 		end
-		return true
+		if not x:FuzzyEq(ox, 1e-6) then
+			say(d, "Axis")
+			say(d, "WorldAxis")
+		end
+		if not y:FuzzyEq(carried, 1e-6) then
+			say(d, "SecondaryAxis")
+			say(d, "WorldSecondaryAxis")
+		end
+		return turned
+	end
+	-- The secondary axis square to a new axis x, or the old axis backward when the two
+	-- are parallel.
+	local function carry(d, x)
+		local y = secondaryOf(d)
+		return host.math.square(x, if x:Cross(y).Magnitude < 1e-6 then -axisOf(d) else y)
 	end
 	local function setAxis(d, v)
 		if v.Magnitude < 1e-9 then
 			return true
 		end
-		local old, x = axisOf(d), v.Unit
-		local turn
-		local cross = old:Cross(x)
-		if cross.Magnitude > 1e-9 then
-			turn = CFrame.fromAxisAngle(cross.Unit, math.atan2(cross.Magnitude, old:Dot(x)))
-		elseif old:Dot(x) > 0 then
-			turn = CFrame.identity
-		else
-			local spare = if math.abs(old.Y) < 0.9 then Vector3.yAxis else Vector3.xAxis
-			turn = CFrame.fromAxisAngle(old:Cross(spare).Unit, math.pi)
+		local x = host.math.twice(v)
+		if publish(d, x, carry(d, x)) then
+			say(d, "Orientation")
 		end
-		local y = turn:VectorToWorldSpace(secondaryOf(d))
-		return publish(d, x, (y - y:Dot(x) * x).Unit)
+		return true
 	end
 	local function setSecondary(d, v)
 		local x = axisOf(d)
@@ -99,7 +115,10 @@ return function(host, env, heartbeat, signal)
 		if y.Magnitude < 1e-9 then
 			return true
 		end
-		return publish(d, x, y.Unit)
+		if publish(d, x, host.math.square(x, v)) then
+			say(d, "Orientation")
+		end
+		return true
 	end
 	local reference
 	local function vector(key, v)
@@ -145,12 +164,13 @@ return function(host, env, heartbeat, signal)
 			end,
 			function(d, v)
 				v = vector("Orientation", v)
-				local frame = CFrame.fromOrientation(math.rad(v.X), math.rad(v.Y), math.rad(v.Z))
-				publish(d, frame.RightVector, frame.UpVector)
-				if raw(d, "Orientation") ~= v then
-					rawSet(d, "Orientation", v)
-					host.event(d, "Orientation"):fire()
-					host.event(d, "Changed"):fire("Orientation")
+				local frame = host.math.stored("axes", host.math.oriented(zero, v, "YXZ"))
+				v = host.math.degrees(frame, "YXZ")
+				local old, x = raw(d, "Orientation"), frame.RightVector
+				publish(d, x, frame.UpVector, carry(d, x))
+				rawSet(d, "Orientation", v)
+				if old ~= v then
+					say(d, "Orientation")
 				end
 				return true
 			end,

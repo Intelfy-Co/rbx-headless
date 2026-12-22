@@ -74,6 +74,14 @@ return function(host, env)
 	local BACK, BORDER, COLOR = { "BackgroundColor", "BackgroundColor3" }, { "BorderColor", "BorderColor3" }, { "BrickColor", "Color" }
 	local FONT, INK = { "FontFace", "Font" }, { "TextColor", "TextColor3" }
 	local IMAGE = { "TextureContent", "Texture", "ColorMap", "ColorMapContent" }
+	local WRITING = {
+		Text = { "Text", "ContentText" },
+		TextSize = { "TextSize", "FontSize" },
+		Font = FONT,
+		FontFace = FONT,
+		TextColor3 = INK,
+		TextColor = INK,
+	}
 	local TOGETHER = {
 		BasePart = {
 			CFrame = PLACE,
@@ -93,16 +101,12 @@ return function(host, env)
 			BackgroundColor = BACK,
 			BorderColor3 = BORDER,
 			BorderColor = BORDER,
-			Text = { "Text", "ContentText" },
-			TextSize = { "TextSize", "FontSize" },
-			Font = FONT,
-			FontFace = FONT,
-			TextColor3 = INK,
-			TextColor = INK,
-			TextScaled = { "TextScaled", "TextWrapped" },
 		},
+		TextLabel = WRITING,
+		TextButton = WRITING,
+		TextBox = WRITING,
 		Tool = { GripPos = GRIP, GripForward = GRIP, GripRight = GRIP, GripUp = GRIP },
-		Sound = { SoundId = { "SoundId", "AudioContent" }, PlaybackSpeed = SPEED, Pitch = SPEED },
+		Sound = { PlaybackSpeed = SPEED, Pitch = SPEED },
 		Decal = { Texture = IMAGE, TextureContent = IMAGE },
 		Camera = {
 			CFrame = { "CFrame", "CoordinateFrame" },
@@ -117,6 +121,48 @@ return function(host, env)
 			table.insert(byName[key], { class = class, names = names })
 		end
 	end
+	-- The rest are listed in src/reports.txt as "Class Key/OtherKey: names in order".
+	-- With no names, a write reports nothing.
+	for class, keys, list in string.gmatch(host.reportList, "(%w+) ([%w/]+):([^\n]*)") do
+		local names = {}
+		for name in string.gmatch(list, "%w+") do
+			table.insert(names, name)
+		end
+		for key in string.gmatch(keys, "%w+") do
+			byName[key] = byName[key] or {}
+			table.insert(byName[key], { class = class, names = names })
+		end
+	end
+	-- Properties whose value is kept outside the instance, which report it here.
+	host.keptKeys = {}
+	for class, keys in {
+		AudioSearchParams = "Album Artist AudioSubType AudioSubtype MaxDuration MaxPageSize MinDuration SearchKeyword SortType Tag Title",
+		BasePart = "Elasticity Friction",
+		DataStoreGetOptions = "UseCache",
+		Decal = "Shiny Specular",
+		Motor = "CurrentAngle",
+		Team = "AutoColorCharacters Score",
+		TestService = "Is30FpsThrottleEnabled",
+	} do
+		for key in string.gmatch(keys, "%w+") do
+			host.keptKeys[key] = class
+		end
+	end
+	-- Assigns a property and reports these names, in this order, if it changed.
+	local forced
+	function host.assign(o, key, value, names)
+		local outer = forced
+		forced = { o, key, names }
+		local ok, err = pcall(function()
+			o[key] = value
+		end)
+		forced = outer
+		if not ok then
+			error(err, 0)
+		end
+	end
+	-- What to do before a property reports, which may return the names to report.
+	host.beforeReport = {}
 	local isA = get(game, "IsA")
 	-- An attachment names only the parts of its frame that changed.
 	local function attachmentNames(old, new)
@@ -128,10 +174,10 @@ return function(host, env)
 			end
 		end
 		local turned = old.Rotation ~= new.Rotation
-		note(old.Position ~= new.Position, "Position")
 		note(turned and not old.RightVector:FuzzyEq(new.RightVector, 1e-6), "Axis")
 		note(turned and not old.UpVector:FuzzyEq(new.UpVector, 1e-6), "SecondaryAxis")
 		note(turned, "Orientation")
+		note(old.Position ~= new.Position, "Position")
 		note(true, "CFrame")
 		return names
 	end
@@ -159,6 +205,13 @@ return function(host, env)
 		if key == "CFrame" and prior and isA(o, "Attachment") then
 			names = attachmentNames(prior, value)
 		end
+		if forced and forced[1] == o and forced[2] == key then
+			names = forced[3]
+		end
+		local first = host.beforeReport[key]
+		if first then
+			names = first(o, value, prior) or names
+		end
 		for _, name in names or { key } do
 			send(o, "Changed", name)
 			send(o, name)
@@ -168,7 +221,7 @@ return function(host, env)
 		end
 		-- A new MaxHealth reports the health again, though it stays as it was.
 		if key == "MaxHealth" and isA(o, "Humanoid") then
-			send(o, "HealthChanged", get(o, "Health"))
+			send(o, "HealthChanged", o.Health)
 		end
 	end
 

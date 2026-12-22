@@ -52,3 +52,10 @@ methods: TestService:ScopeTime: a method that Studio lists but does not have
 methods: WorldModel:GetPartsInPart: Studio checks the part before the OverlapParams
 methods: WrapDeformer:SetCageMeshContent: Studio checks the content before the CFrame
 states: SeatWeld destroyed, then Jump: in other runs in Studio it jumps, as here
+writes: CharacterMesh.BaseTextureId: a negative ID is kept as 0 here
+writes: CharacterMesh.MeshId: a negative ID is kept as 0 here
+writes: CharacterMesh.OverlayTextureId: a negative ID is kept as 0 here
+writes: LinearVelocity.LineVelocity: Studio reads a speed of 0 as -0
+reports: Camera: VRTiltAndRollEnabled, below
+reports: Camera.VRTiltAndRollEnabled: the first write also re-reports an unset CFrame in Studio
+reports: tangents 2 SecondaryTangentAxis: Studio reports an axis it refused

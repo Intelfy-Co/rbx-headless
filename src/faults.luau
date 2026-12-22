@@ -283,7 +283,8 @@ return function(host, env, phases)
 		local need = lock[if write then 2 else 1]
 		if need and scripted(4) then
 			if need == "" then
-				error(`Unable to assign property {spelled}. Property is read only`, 0)
+				-- Studio looks at the value's type first.
+				return true
 			elseif k == "MaxItems" then
 				error("The current thread cannot access 'DebrisService MaxItems is restricted' (lacking capability LocalUser)", 0)
 			end
@@ -383,7 +384,7 @@ return function(host, env, phases)
 		elseif engine == "Enum" and enum ~= "" then
 			local number = if kind == "string" then tonumber(v) elseif kind == "number" then v else nil
 			if number then
-				return Enum[enum]:FromValue(math.floor(number))
+				return Enum[enum]:FromValue(convert("int", number))
 			elseif kind == "string" then
 				return Enum[enum]:FromName(v)
 			end
@@ -395,8 +396,9 @@ return function(host, env, phases)
 		local engine, enum, class = part[1], part[3], part[4]
 		local got = env.typeof(v)
 		if engine == "Enum" then
-			if got == "number" then
-				error(`Unable to assign property {k}. Invalid value {v} for enum {enum}`, 0)
+			local number = if got == "string" then tonumber(v) elseif got == "number" then v else nil
+			if number then
+				error(`Unable to assign property {k}. Invalid value {convert("int", number)} for enum {enum}`, 0)
 			elseif got == "string" then
 				error(`Unable to assign property {k}. Invalid value "{v}" for enum {enum}`, 0)
 			elseif got == "EnumItem" then
@@ -410,6 +412,76 @@ return function(host, env, phases)
 		end
 		local want = if engine == "RefType" then class elseif engine == "Color3uint8" then "Color3" else engine
 		error(`Unable to assign property {k}. {want} expected, got {got}`, 0)
+	end
+	-- What a property takes, by class and name; false when any check is left to the
+	-- write itself.
+	local takes, classes = {}, setmetatable({}, { __mode = "k" })
+	local WANTS = {
+		bool = "boolean",
+		float = "number",
+		double = "number",
+		int = "number",
+		int64 = "number",
+		string = "string",
+		ContentId = "string",
+		Enum = "EnumItem",
+		RefType = "Instance",
+	}
+	for _, name in
+		{
+			"Axes",
+			"BrickColor",
+			"Color3",
+			"ColorSequence",
+			"DateTime",
+			"Faces",
+			"Font",
+			"NumberRange",
+			"NumberSequence",
+			"PhysicalProperties",
+			"TweenInfo",
+			"UDim",
+			"UDim2",
+			"Vector2",
+			"Vector3",
+		}
+	do
+		WANTS[name] = name
+	end
+	WANTS.CoordinateFrame, WANTS.Rect2D = "CFrame", "Rect"
+	WANTS.Content = "Content"
+	-- Properties an engine setting has retired answer a script's old number with the
+	-- default, as the items themselves are gone.
+	local GONE = { ["HopperBin.BinType"] = { 5, 7, "Script" } }
+	local function taken(o, k)
+		local class = classes[o]
+		if not class then
+			class = raw(o, "ClassName")
+			classes[o] = class
+		end
+		local list = takes[class]
+		if not list then
+			list = {}
+			takes[class] = list
+		end
+		local rule = list[k]
+		if rule == nil then
+			local kind, ty = host.member(class, k)
+			local part = kind == "P" and string.split(ty, "/")
+			local want = part and WANTS[part[1]]
+			rule = if want and not (want == "EnumItem" and part[3] == "") then { want = want, ty = ty } else false
+			if rule then
+				rule.gone = GONE[`{class}.{k}`]
+				rule.empty = want == "Instance" or want == "PhysicalProperties"
+				rule.holds = want == "Instance" and part[4] ~= "" and part[4] or nil
+				rule.class = class
+			end
+			if rule and want == "EnumItem" then
+				rule.enum = Enum[part[3]]
+			end
+			list[k] = rule
+		end
+		return rule
 	end
 	-- Whether an error is the library refusing a value's type.
 	local function mistyped(text)
@@ -565,6 +637,31 @@ return function(host, env, phases)
 			local u = v.Unit
 			return if (u - u) == Vector3.zero then u else nil
 		end
+		-- Studio's movers and drag detectors take a direction to length 1 twice over.
+		local function twice(v)
+			local u = v * (1 / v.Magnitude)
+			return u * (1 / u.Magnitude)
+		end
+		host.math.twice = twice
+		-- The part of `v` square to a unit axis.
+		function host.math.square(axis, v)
+			local z = axis:Cross(v)
+			z *= 1 / z.Magnitude
+			local y = z:Cross(axis)
+			return y * (1 / y.Magnitude) + Vector3.zero
+		end
+		-- The IDs of an accessory list, dropping what is no ID.
+		local function ids(_, v)
+			local out = {}
+			for _, item in string.split(v, ",") do
+				local digits = string.match(item, "^%s*%+?0*(%d+)")
+				if digits and digits ~= "0" then
+					local huge = #digits > 19 or (#digits == 19 and digits > "9223372036854775807")
+					table.insert(out, if huge then "9223372036854775807" else digits)
+				end
+			end
+			return table.concat(out, ",")
+		end
 		local function caret(o, v)
 			return if v == -1 then v else math.clamp(convert("int//", v), 1, #raw(o, "Text") + 1)
 		end
@@ -579,6 +676,58 @@ return function(host, env, phases)
 			return if x ~= x then 0 elseif x < 0 then math.max(math.floor(x * 256), -INT) % 256 else math.min(math.floor(x * 256), 255)
 		end
 		FILTERS = {
+			-- An action's CFrame type is not switched on yet.
+			Type = {
+				InputAction = function(_, v)
+					return if v == Enum.InputActionType.CFrame then Enum.InputActionType.Bool else v
+				end,
+			},
+			CameraSubject = {
+				Camera = function(_, v)
+					return if is(v, "Humanoid") or is(v, "PVInstance") or is(v, "Accoutrement") then v else nil
+				end,
+			},
+			SideChain = {
+				CompressorSoundEffect = function(_, v)
+					return if is(v, "Sound") or is(v, "SoundGroup") then v else nil, true
+				end,
+			},
+			PlayerToHideFrom = {
+				BillboardGui = function(_, v)
+					return if is(v, "Player") then v else error("HideFromPlayer can only be of type Player", 0)
+				end,
+			},
+			CustomPhysicalProperties = {
+				Instance = function(_, v)
+					return if rawequal(v, host.unsetPhysical) then nil else v, true
+				end,
+			},
+			-- Studio has these switched off, or kept only for old scripts.
+			ProjectionType = {
+				Camera = function()
+					return nil
+				end,
+			},
+			OrthographicMode = {
+				Camera = function()
+					return nil
+				end,
+			},
+			FormFactor = {
+				BasePart = function()
+					return nil
+				end,
+			},
+			CollisionGroup = {
+				BasePart = function(_, v)
+					return if v == "" then "Default" else v
+				end,
+			},
+			FlipbookIncompatible = {
+				ParticleEmitter = function()
+					return nil
+				end,
+			},
 			Color = {
 				BasePart = function(_, v)
 					local r, g, b = pack(v.R), pack(v.G), pack(v.B)
@@ -641,7 +790,7 @@ return function(host, env, phases)
 			HitNormal = { ControllerPartSensor = direction },
 			LineDirection = {
 				LinearVelocity = function(o, v)
-					return direction(o, v) and v * (1 / v.Magnitude)
+					return direction(o, v) and twice(v)
 				end,
 			},
 			-- The second tangent stays square to the first.
@@ -650,9 +799,10 @@ return function(host, env, phases)
 					local x = direction(o, v)
 					if x then
 						local y = raw(o, "SecondaryTangentAxis")
-						y = (y - y:Dot(x) * x).Unit
-						if (y - y) == Vector3.zero then
-							o.SecondaryTangentAxis = y
+						y = if x:Cross(y).Magnitude < 1e-6 then -raw(o, "PrimaryTangentAxis") else y
+						host.rawSet(o, "SecondaryTangentAxis", host.math.square(x, y))
+						if host.replicate then
+							host.replicate(o, "SecondaryTangentAxis")
 						end
 					end
 					return x
@@ -661,7 +811,7 @@ return function(host, env, phases)
 			SecondaryTangentAxis = {
 				LinearVelocity = function(o, v)
 					local x = raw(o, "PrimaryTangentAxis")
-					return direction(o, v - v:Dot(x) * x)
+					return direction(o, v - v:Dot(x) * x) and host.math.square(x, v * (1 / v.Magnitude))
 				end,
 			},
 			LightDirection = {
@@ -670,8 +820,46 @@ return function(host, env, phases)
 				end,
 			},
 		}
+		for _, name in { "Back", "Face", "Front", "Hair", "Hat", "Neck", "Shoulders", "Waist" } do
+			FILTERS[`{name}Accessory`] = { HumanoidDescription = ids }
+		end
+		-- These name body parts and take no other.
+		for _, name in { "LeftLeg", "RightLeg", "Torso" } do
+			FILTERS[name] = {
+				Humanoid = function()
+					return nil
+				end,
+			}
+		end
 	end
+	local function wired(_, v)
+		return if host.member(raw(v, "ClassName"), "GetConnectedWires") then v else nil, true
+	end
+	FILTERS.SourceInstance, FILTERS.TargetInstance = { Wire = wired }, { Wire = wired }
 	local TAKES = {
+		Type = "EnumItem",
+		ProjectionType = "EnumItem",
+		OrthographicMode = "EnumItem",
+		FormFactor = "EnumItem",
+		CustomPhysicalProperties = "PhysicalProperties",
+		LeftLeg = "Instance",
+		RightLeg = "Instance",
+		Torso = "Instance",
+		CameraSubject = "Instance",
+		SideChain = "Instance",
+		PlayerToHideFrom = "Instance",
+		SourceInstance = "Instance",
+		TargetInstance = "Instance",
+		CollisionGroup = "string",
+		FlipbookIncompatible = "string",
+		BackAccessory = "string",
+		FaceAccessory = "string",
+		FrontAccessory = "string",
+		HairAccessory = "string",
+		HatAccessory = "string",
+		NeckAccessory = "string",
+		ShouldersAccessory = "string",
+		WaistAccessory = "string",
 		Color = "Color3",
 		IconTint = "Color3",
 		CanvasPosition = "Vector2",
@@ -1086,6 +1274,9 @@ return function(host, env, phases)
 					return list and list[v] or checkedMethod(o, k, v)
 				elseif v == nil and k == "workspace" then
 					return index(o, "Workspace")
+				elseif v == nil and string.match(k, "^%l") then
+					local current = twin(o, k)
+					return if current then index(o, current) else nil
 				end
 				return v
 			end
@@ -1134,19 +1325,54 @@ return function(host, env, phases)
 		return function(o, k, v)
 			local kind, spelled = rawtype(v), k
 			if rawtype(k) == "string" and string.match(k, "^%l") then
+				-- These older names only read.
+				if (k == "size" and not is(o, "Fire") or k == "value" or k == "shape" or k == "style") and OLD[k] then
+					missing(o, k)
+				end
 				k = twin(o, k) or missing(o, k)
 			end
 			if HIDDEN[k] and hidden(o, k) then
 				missing(o, k)
-			elseif LOCKED[k] then
-				locked(o, k, true, spelled)
+			end
+			local shut = LOCKED[k] and locked(o, k, true, spelled)
+			if k ~= "Parent" and rawtype(k) == "string" then
+				-- A value of another type becomes one that the property takes, or fails
+				-- before anything else is looked at.
+				local rule = taken(o, k)
+				local got = rule and rawtypeof(v)
+				if
+					rule
+					and (
+						if got == rule.want
+							then rule.enum and v.EnumType ~= rule.enum
+							else not (v == nil and rule.empty)
+					)
+				then
+					local value = convert(rule.ty, v)
+					local old = rule.gone
+					if old and value == nil and tonumber(v) then
+						local n = convert("int", tonumber(v))
+						value = if n >= old[1] and n <= old[2] then rule.enum[old[3]] else nil
+					end
+					if value == nil then
+						refuse(rule.ty, spelled, v)
+					end
+					v = value
+					kind = rawtype(v)
+				elseif got == "Instance" and rule and rule.holds and not is(v, rule.holds) then
+					error(`Expected {rule.holds} got {raw(v, "ClassName")} for {rule.class}.{spelled}.`, 0)
+				end
+			end
+			if shut then
+				error(`Unable to assign property {spelled}. Property is read only`, 0)
 			end
 			local filters = FILTERS[k]
 			if filters and rawtypeof(v) == (TAKES[k] or "Vector3") then
 				for class, filter in filters do
 					if is(o, class) then
-						v = filter(o, v)
-						if v == nil then
+						local clears
+						v, clears = filter(o, v)
+						if v == nil and not clears then
 							return
 						end
 					end
@@ -1206,12 +1432,6 @@ return function(host, env, phases)
 				end
 				if ENDED[k] and string.find(v, "\0", 1, true) then
 					v = string.match(v, "^[^%z]*")
-				end
-			elseif rawtypeof(v) == "Instance" then
-				local class = raw(o, "ClassName")
-				local want = holds(class, k)
-				if want and not is(v, want) then
-					error(`Expected {want} got {raw(v, "ClassName")} for {class}.{k}.`, 0)
 				end
 			elseif STORED[k] and (rawtypeof(v) == "CFrame" or k == "Position") then
 				local rule = storage(o, k)

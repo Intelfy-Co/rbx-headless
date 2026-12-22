@@ -1,0 +1,111 @@
+AdGui FallbackImage/FallbackImageContent: FallbackImageContent,FallbackImage
+AdGui Localize: AutoLocalize
+AlignOrientation CFrame: PrimaryAxis,SecondaryAxis,CFrame,LookAtPosition
+AlignOrientation Mode: Attachment1,Mode,PrimaryAxis,SecondaryAxis,LookAtPosition,Attachment1
+AlignOrientation RigidityEnabled: MaxTorque,MaxAngularVelocity,Responsiveness,RigidityEnabled
+AlignPosition ForceLimitMode: MaxForce,MaxAxesForce,ForceRelativeTo,ForceLimitMode
+AlignPosition Mode: Mode,Attachment1,Position,Attachment1
+AlignPosition RigidityEnabled: RigidityEnabled,Responsiveness,MaxVelocity,ForceLimitMode,MaxForce,MaxAxesForce,ForceRelativeTo,Attachment1
+AngularVelocity RelativeTo: RelativeTo,Attachment1
+Animation AnimationId/AnimationContent: AnimationContent,AnimationId
+AnimationConstraint Transform:
+Animator PreferLodEnabled:
+AudioEmitter AcousticSimulationEnabled: SimulationFidelity,AcousticSimulationEnabled
+AudioEmitter SimulationFidelity: AcousticSimulationEnabled,SimulationFidelity
+AudioListener AcousticSimulationEnabled: SimulationFidelity,AcousticSimulationEnabled
+AudioListener SimulationFidelity: AcousticSimulationEnabled,SimulationFidelity
+AudioPlayer Asset/AudioContent: IsReady,TimeLength,AssetId,Asset,AudioContent
+AudioSearchParams AudioSubType/AudioSubtype: AudioSubType,AudioSubtype
+AudioTextToSpeech AutoLocalize: IsLoaded,TimeLength,AutoLocalize
+AudioTextToSpeech Pitch: IsLoaded,TimeLength,Pitch
+AudioTextToSpeech Speed: IsLoaded,TimeLength,Speed
+AudioTextToSpeech Text: IsLoaded,TimeLength,Text
+AudioTextToSpeech VoiceId: IsLoaded,TimeLength,VoiceId
+BallSocketConstraint LimitsEnabled: Restitution,UpperAngle,TwistLimitsEnabled,TwistUpperAngle,TwistLowerAngle,LimitsEnabled
+BallSocketConstraint TwistLimitsEnabled: TwistUpperAngle,TwistLowerAngle,TwistLimitsEnabled
+BasePart BackSurface: BackSurface,BackSurfaceInput
+BasePart BottomSurface: BottomSurface,BottomSurfaceInput
+BasePart FrontSurface: FrontSurface,FrontSurfaceInput
+BasePart LeftSurface: LeftSurface,LeftSurfaceInput
+BasePart RightSurface: RightSurface,RightSurfaceInput
+BasePart TopSurface: TopSurface,TopSurfaceInput
+BasePart Massless: Massless,AssemblyMass
+BasePart MaterialVariant: MaterialVariant,CurrentPhysicalProperties
+Beam Texture/TextureContent: TextureContent,Texture
+CharacterMesh BaseTextureId/BaseTextureContent: BaseTextureContent,BaseTextureId
+CharacterMesh MeshId/MeshContent: MeshContent,MeshId
+CharacterMesh OverlayTextureId/OverlayTextureContent: OverlayTextureContent,OverlayTextureId
+ClickDetector CursorIcon/CursorIconContent: CursorIconContent,CursorIcon
+CylindricalConstraint AngularActuatorType: MotorMaxTorque,AngularVelocity,MotorMaxAngularAcceleration,ServoMaxTorque,AngularSpeed,TargetAngle,AngularResponsiveness,SoftlockAngularServoUponReachingTarget,AngularActuatorType
+CylindricalConstraint AngularLimitsEnabled: UpperAngle,LowerAngle,AngularRestitution,AngularLimitsEnabled
+SlidingBallConstraint ActuatorType: MotorMaxForce,MotorMaxAcceleration,Velocity,ServoMaxForce,LinearResponsiveness,Speed,TargetPosition,SoftlockServoUponReachingTarget,ActuatorType
+SlidingBallConstraint LimitsEnabled: LowerLimit,UpperLimit,Restitution,LimitsEnabled
+Decal Rotation: Rotation,Rotation
+Decal UVOffset: UVOffset,UVOffset
+Decal UVScale: UVScale,UVScale
+DragDetector ActivatedCursorIcon/ActivatedCursorIconContent: ActivatedCursorIconContent,ActivatedCursorIcon
+DragDetector DragStyle: DragStyle,TrackballRadialPullFactor,TrackballRollFactor
+DragDetector ResponseStyle: ResponseStyle,ApplyAtCenterOfMass,MaxForce,MaxTorque,Responsiveness
+EulerRotationCurve RotationOrder:
+ExperienceInviteOptions InviteMessageId/InviteUser/LaunchData/PromptMessage:
+FileMesh MeshId/MeshContent: MeshContent,MeshId
+FileMesh TextureId/TextureContent: TextureContent,TextureId
+Flag TextureId/TextureContent: TextureContent,TextureId
+FloorWire CycleOffset/Texture/TextureSize/Velocity/WireRadius:
+HingeConstraint ActuatorType: MotorMaxTorque,AngularVelocity,MotorMaxAcceleration,ServoMaxTorque,AngularSpeed,TargetAngle,AngularResponsiveness,SoftlockServoUponReachingTarget,ActuatorType
+HingeConstraint LimitsEnabled: UpperAngle,LowerAngle,Restitution,LimitsEnabled
+BackpackItem TextureId/TextureContent: TextureContent,TextureId
+HopperBin BinType: BinType,TextureContent,TextureId
+Humanoid CameraOffset/TargetPoint:
+ImageButton HoverImage/HoverImageContent: HoverImageContent,HoverImage
+ImageButton Image/ImageContent: ImageContent,Image
+ImageButton PressedImage/PressedImageContent: PressedImageContent,PressedImage
+ImageLabel Image/ImageContent: ImageContent,Image
+ImageHandleAdornment Image/ImageContent: ImageContent,Image
+LinearVelocity ForceLimitMode: ForceLimitMode,MaxForce,MaxAxesForce,MaxPlanarAxesForce
+LinearVelocity ForceLimitsEnabled: ForceLimitsEnabled,ForceLimitMode,MaxForce,MaxAxesForce,MaxPlanarAxesForce
+LinearVelocity PrimaryTangentAxis: PrimaryTangentAxis,SecondaryTangentAxis
+LinearVelocity RelativeTo: RelativeTo,Attachment1,PrimaryTangentAxis,SecondaryTangentAxis,LineDirection,VectorVelocity
+LinearVelocity VelocityConstraintMode: VelocityConstraintMode,LineDirection,LineVelocity,PrimaryTangentAxis,SecondaryTangentAxis,PlaneVelocity,VectorVelocity,MaxForce,MaxPlanarAxesForce,MaxAxesForce
+MeshPart TextureID/TextureContent: TextureContent,TextureID
+Motor DesiredAngle: DesiredAngle,CurrentAngle
+Motor6D Transform:
+Pants PantsTemplate/PantsTemplateContent: PantsTemplate,PantsTemplateContent
+ParticleEmitter Texture/TextureContent: TextureContent,Texture
+ReflectionMetadataItem ExplorerOrder:
+RodConstraint LimitsEnabled: LimitAngle0,LimitAngle1,LimitsEnabled
+RopeConstraint WinchEnabled: WinchTarget,WinchSpeed,WinchForce,WinchEnabled
+RotateP BaseAngle:
+RotateV BaseAngle:
+ScrollingFrame BottomImage/BottomImageContent: BottomImageContent,BottomImage
+ScrollingFrame MidImage/MidImageContent: MidImageContent,MidImage
+ScrollingFrame TopImage/TopImageContent: TopImageContent,TopImage
+Shirt ShirtTemplate/ShirtTemplateContent: ShirtTemplate,ShirtTemplateContent
+ShirtGraphic Graphic/TextureContent: TextureContent,Graphic
+Sky MoonTextureId/MoonTextureContent: MoonTextureContent,MoonTextureId
+Sky SunTextureId/SunTextureContent: SunTextureContent,SunTextureId
+Sky SkyboxBk/SkyboxBackContent: SkyboxBackContent,SkyboxBk
+Sky SkyboxDn/SkyboxDownContent: SkyboxDownContent,SkyboxDn
+Sky SkyboxFt/SkyboxFrontContent: SkyboxFrontContent,SkyboxFt
+Sky SkyboxLf/SkyboxLeftContent: SkyboxLeftContent,SkyboxLf
+Sky SkyboxRt/SkyboxRightContent: SkyboxRightContent,SkyboxRt
+Sky SkyboxUp/SkyboxUpContent: SkyboxUpContent,SkyboxUp
+Sound SoundId/AudioContent: SoundId,AudioContent
+Sound PlaybackRegionsEnabled: PlaybackRegionsEnabled,LoopRegion,PlaybackRegion
+Sound RollOffMaxDistance: RollOffMaxDistance,MaxDistance
+Sound RollOffMinDistance: RollOffMinDistance,MinDistance
+SpringConstraint LimitsEnabled: MinLength,MaxLength,LimitsEnabled
+TeleportOptions ReservedServerAccessCode/ServerInstanceId/ShouldReserveServer:
+TestService Is30FpsThrottleEnabled: ThrottlePhysicsToRealtime
+Torque RelativeTo: RelativeTo,Attachment1
+Camera CoordinateFrame: CFrame,CoordinateFrame
+TorsionSpringConstraint LimitsEnabled: MaxAngle,LimitsEnabled
+Trail Texture/TextureContent: TextureContent,Texture
+UICorner CornerRadius: BottomLeftRadius,BottomRightRadius,TopRightRadius,TopLeftRadius,CornerRadius
+UICorner TopLeftRadius: TopLeftRadius,CornerRadius
+UIDragDetector ActivatedCursorIcon/ActivatedCursorIconContent: ActivatedCursorIconContent,ActivatedCursorIcon
+UIDragDetector CursorIcon/CursorIconContent: CursorIconContent,CursorIcon
+UniversalConstraint LimitsEnabled: MaxAngle,Restitution,LimitsEnabled
+VectorForce RelativeTo: RelativeTo,Attachment1
+VideoFrame Video/VideoContent: VideoContent,Video
+WireframeHandleAdornment Scale:

@@ -133,7 +133,11 @@ return function(host, env)
 	local function sense(o)
 		local part = holder(o)
 		if o:IsA("BuoyancySensor") then
-			publish(o, if part then buoyancy(part) else { TouchingSurface = false, FullySubmerged = false })
+			if part then
+				publish(o, buoyancy(part))
+			elseif o.Parent then
+				publish(o, { TouchingSurface = false, FullySubmerged = false })
+			end
 		elseif not part then
 			-- One outside any part keeps what a script gave it.
 			if o.Parent then

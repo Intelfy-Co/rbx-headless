@@ -362,18 +362,36 @@ return function(host, env, heartbeat)
 	local function wiring(o, connected, pin, w, other)
 		event(o, "WiringChanged"):fire(connected, pin, w, other)
 	end
+	-- Whether another wire already joins these pins.
+	local function joined(src, srcPin, dst, dstPin, skip)
+		for w in wires do
+			local l = links[w]
+			if w ~= skip and l and l.connected and l.source == src and l.target == dst and l.sourcePin == srcPin and l.targetPin == dstPin then
+				return true
+			end
+		end
+		return false
+	end
+	-- A wire connects only with both its ends in the place, as it must be.
+	local function inPlace(o)
+		return typeof(o) == "Instance" and o:FindFirstAncestorOfClass("DataModel") ~= nil
+	end
 	local function evaluate(w)
 		local old = links[w] or { connected = false }
 		local gone = host.isDestroyed(w)
 		local src, dst = if gone then nil else w.SourceInstance, if gone then nil else w.TargetInstance
 		local srcPin, dstPin = if gone then nil else w.SourceName, if gone then nil else w.TargetName
 		local ok = src ~= nil
+			and inPlace(w)
+			and inPlace(src)
+			and inPlace(dst)
 			and dst ~= nil
 			and not host.isDestroyed(src)
 			and not host.isDestroyed(dst)
 			and table.find(pins(src, 2), srcPin) ~= nil
 			and table.find(pins(dst, 1), dstPin) ~= nil
 			and not reaches(dst, src, w)
+			and not joined(src, srcPin, dst, dstPin, w)
 		local new = { connected = ok, source = src, target = dst, sourcePin = srcPin, targetPin = dstPin }
 		if old.connected and (not ok or old.source ~= src or old.target ~= dst or old.sourcePin ~= new.sourcePin or old.targetPin ~= new.targetPin) then
 			links[w] = { connected = false }
@@ -386,10 +404,6 @@ return function(host, env, heartbeat)
 			wiring(src, true, new.sourcePin, w, dst)
 			wiring(dst, true, new.targetPin, w, src)
 		end
-		if old.connected ~= ok then
-			event(w, "Connected"):fire()
-			event(w, "Changed"):fire("Connected")
-		end
 	end
 	local WIRE_KEYS = { SourceInstance = true, TargetInstance = true, SourceName = true, TargetName = true, Parent = true }
 	local function evaluateAll()
@@ -400,10 +414,34 @@ return function(host, env, heartbeat)
 			end
 		end
 	end
+	-- A wire reports Connected a moment after each write that could change it, changed
+	-- or not: twice for its ends while it is in the place, and on entering it.
+	local function report(w, times)
+		env.task.defer(function()
+			for _ = 1, times do
+				event(w, "Connected"):fire()
+				event(w, "Changed"):fire("Connected")
+			end
+		end)
+	end
+	local told = setmetatable({}, { __mode = "k" })
 	host.watchChanges(function(o, key)
+		if key == "Parent" and next(wires) and not o:IsA("Wire") then
+			evaluateAll()
+		end
 		if WIRE_KEYS[key] and o:IsA("Wire") then
 			wires[o] = true
+			local seen = told[o] or { SourceName = "Output", TargetName = "Input" }
+			told[o] = seen
+			local now = o[key]
+			if seen[key] == now then
+				return
+			end
+			seen[key] = now
+			local was = linked(o)
 			evaluateAll()
+			local ends = key == "SourceInstance" or key == "TargetInstance" or key == "Parent"
+			report(o, if ends and (now ~= nil or was and key ~= "Parent") and inPlace(o) then 2 else 1)
 			-- A destroyed wire is marked so only after its Parent changes.
 			if key == "Parent" and o.Parent == nil then
 				env.task.defer(evaluateAll)
