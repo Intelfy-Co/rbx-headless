@@ -21633,3 +21633,48 @@ fn to_axis_angle_gives_at_most_a_half_turn() {
         0,
     );
 }
+
+#[test]
+fn operators_refuse_operands_with_studios_words_and_the_scripts_line() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V, U, C = Vector3.one, Vector2.one, CFrame.new(1, 2, 3)
+        local function fails(want, fn)
+            local ok, err = pcall(fn)
+            assert(not ok and string.match(err, "^<eval>:%d+: (.*)$") == want, tostring(err))
+        end
+        fails("invalid argument #1 (CFrame expected, got Vector3)", function() return V + C end)
+        fails("invalid argument #1 (CFrame expected, got Vector3)", function() return V * C end)
+        fails("invalid argument #1 (CFrame expected, got number)", function() return 1 * C end)
+        fails("invalid argument #2 (Vector3 expected, got CFrame)", function() return C - C end)
+        fails("invalid argument #2 (Vector3 expected, got nil)", function() return C * nil end)
+        fails("invalid argument #2 (Vector3 expected, got Vector2)", function() return C * U end)
+        fails("attempt to perform arithmetic (add) on Vector3 and number", function() return V + 1 end)
+        fails("attempt to perform arithmetic (add) on number and Vector3", function() return 1 + V end)
+        fails("attempt to perform arithmetic (mul) on Vector3 and nil", function() return V * nil end)
+        fails("attempt to perform arithmetic (idiv) on Vector3 and string", function() return V // "x" end)
+        fails("attempt to perform arithmetic (add) on Region3 and Vector3", function() return Region3.new(V, V) + V end)
+        fails("invalid argument #1 (Vector2 expected, got Vector3)", function() return V + U end)
+        fails("invalid argument #2 (Vector2 expected, got number)", function() return U - 1 end)
+        fails("invalid argument #2 (UDim expected, got UDim2)", function() return UDim.new() + UDim2.new() end)
+        fails("invalid argument #1 (UDim2 expected, got number)", function() return 1 + UDim2.new() end)
+        fails("invalid argument #2 (Vector3int16 expected, got number)", function() return Vector3int16.new() + 1 end)
+        fails("attempt to perform arithmetic (mul) on Rect and number", function() return Rect.new(0, 0, 1, 1) * 2 end)
+        -- Scaling a Vector2 names no line.
+        for _, fn in { function() return U * "x" end, function() return V * U end } do
+            local ok, err = pcall(fn)
+            assert(not ok and err == "attempt to multiply a Vector2 with an incompatible value type or nil", tostring(err))
+        end
+        -- What the types do take.
+        assert(V * 2 == 2 * V and V / 2 == V * 0.5 and V * V == V and V - V == Vector3.zero and -V + V == Vector3.zero)
+        assert(1 / Vector2.new(2, 4) == Vector2.new(0.5, 0.25) and 5 // Vector2.new(2, 3) == Vector2.new(2, 1))
+        assert(1 / Vector3.new(2, 4, 8) == Vector3.new(0.5, 0.25, 0.125) and 5 // Vector3.new(2, 3, 4) == Vector3.new(2, 1, 1))
+        assert(C * V == Vector3.new(2, 3, 4) and C * C == CFrame.new(2, 4, 6) and C + V == CFrame.new(2, 3, 4) and C - V == CFrame.new(0, 1, 2))
+    "#,
+        ],
+        0,
+    );
+}

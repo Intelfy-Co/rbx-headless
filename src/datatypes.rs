@@ -6,7 +6,7 @@ use lune_roblox::datatypes::types::{CFrame, Vector3};
 use lune_roblox::instance::{Instance, instance_to_lua};
 use lune_roblox::reflection::Database;
 use mlua::{
-    AnyUserData, Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
+    AnyUserData, Function, IntoLua, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
     UserDataMethods, Value, ffi,
 };
 use rbx_types::Variant;
@@ -131,6 +131,24 @@ fn exact(value: &AnyUserData) -> Option<Variant> {
     )))
 }
 
+enum Math {
+    V(glam::Vec3),
+    C(CFrame),
+}
+fn vector(v: &Value) -> Option<glam::Vec3> {
+    Some(v.as_userdata()?.borrow::<Vector3>().ok()?.0)
+}
+fn frame(v: &Value) -> Option<CFrame> {
+    v.as_userdata()?.borrow::<CFrame>().ok().map(|c| *c)
+}
+fn factor(v: &Value) -> Option<glam::Vec3> {
+    match v {
+        Value::Number(n) => Some(glam::Vec3::splat(*n as f32)),
+        Value::Integer(n) => Some(glam::Vec3::splat(*n as f32)),
+        _ => vector(v),
+    }
+}
+
 trait IntoDom {
     fn into_dom(self) -> rbx_types::Vector3;
 }
@@ -163,6 +181,33 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 Ok(())
             },
         )?,
+    )?;
+    // An operator of Vector3 or CFrame that computes what it takes itself and hands any
+    // other operands to a Luau function, or nil for the operators it does not cover.
+    host.set(
+        "operator",
+        lua.create_function(|lua, (kind, op, other): (String, String, Function)| {
+            let run: fn(&Value, &Value) -> Option<Math> = match (kind.as_str(), op.as_str()) {
+                ("Vector3", "add") => |a, b| Some(Math::V(vector(a)? + vector(b)?)),
+                ("Vector3", "sub") => |a, b| Some(Math::V(vector(a)? - vector(b)?)),
+                ("Vector3", "mul") => |a, b| Some(Math::V(factor(a)? * factor(b)?)),
+                ("Vector3", "div") => |a, b| Some(Math::V(factor(a)? / factor(b)?)),
+                ("CFrame", "mul") => |a, b| {
+                    let a = frame(a)?;
+                    Some(match frame(b) {
+                        Some(b) => Math::C(CFrame(a.0 * b.0)),
+                        None => Math::V(a.0.project_point3(vector(b)?)),
+                    })
+                },
+                _ => return Ok(None),
+            };
+            lua.create_function(move |lua, (a, b): (Value, Value)| match run(&a, &b) {
+                Some(Math::V(v)) => Vector3(v).into_lua(lua),
+                Some(Math::C(c)) => c.into_lua(lua),
+                None => other.call((a, b)),
+            })
+            .map(Some)
+        })?,
     )?;
     host.set(
         "exactAttribute",

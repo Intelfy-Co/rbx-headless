@@ -91,14 +91,6 @@ return function(host, env)
 	guard(Vector3.zero, "Vector3", false, function(v)
 		return `{tostring(v.X)}, {tostring(v.Y)}, {tostring(v.Z)}`
 	end)
-	host.wrapIndex(Vector3.zero, function(divide)
-		return function(a, b)
-			if type(a) == "number" then
-				return Vector3.new(a / b.X, a / b.Y, a / b.Z)
-			end
-			return divide(a, b)
-		end
-	end, "__div")
 	guard(Vector2.zero, "Vector2", false, function(v)
 		return list(v.X, v.Y)
 	end)
@@ -249,15 +241,106 @@ return function(host, env)
 			return index(e, k)
 		end
 	end)
-	-- Colors have no arithmetic.
-	for _, op in { "add", "sub", "mul", "div", "unm" } do
-		host.wrapIndex(black, function()
-			return function(a, b)
-				local x, y = got(a), got(b)
-				error(`attempt to perform arithmetic ({op}) on {x}{if op == "unm" or x == y then "" else ` and {y}`}`, 2)
+	---- Arithmetic
+	-- Errors carry the script's position, two levels up from these, or three past the
+	-- native operators below.
+	local function noMath(op, a, b, level)
+		local x, y = got(a), got(b)
+		error(`attempt to perform arithmetic ({op}) on {x}{if op == "unm" or x == y then "" else ` and {y}`}`, level or 3)
+	end
+	-- Colors and Rects have no arithmetic.
+	for sample, ops in {
+		[black] = { "add", "sub", "mul", "div", "unm" },
+		[Rect.new(0, 0, 0, 0)] = { "add", "sub", "mul", "div", "unm" },
+	} do
+		for _, op in ops do
+			host.wrapIndex(sample, function()
+				return function(a, b)
+					noMath(op, a, b)
+				end
+			end, "__" .. op)
+		end
+	end
+	-- What a type's operator says to operands it does not take. A Vector3 has no
+	-- operators of its own in Roblox, so the other operand's type answers for it.
+	local refuse = {}
+	local function both(kind)
+		return function(_, a, b, level)
+			local n = if typeof(a) ~= kind then 1 else 2
+			error(`invalid argument #{n} ({kind} expected, got {got(if n == 1 then a else b)})`, level)
+		end
+	end
+	for _, kind in { "Vector2", "UDim", "UDim2", "Vector2int16", "Vector3int16" } do
+		refuse[kind] = { add = both(kind), sub = both(kind) }
+	end
+	local WORDS = { mul = "multiply", div = "divide", idiv = "floor divide" }
+	for op, word in WORDS do
+		refuse.Vector2[op] = function()
+			error(`attempt to {word} a Vector2 with an incompatible value type or nil`, 0)
+		end
+	end
+	local function frame(_, a, b, level)
+		if typeof(a) ~= "CFrame" then
+			error(`invalid argument #1 (CFrame expected, got {got(a)})`, level)
+		end
+		error(`invalid argument #2 (Vector3 expected, got {got(b)})`, level)
+	end
+	refuse.CFrame = { add = frame, sub = frame, mul = frame }
+	local function strict(sample, op, takes)
+		local kind = typeof(sample)
+		host.wrapIndex(sample, function(old)
+			local level = 3
+			local function checked(a, b)
+				local x, y = typeof(a), typeof(b)
+				if takes[x] and takes[x][y] then
+					return old(a, b)
+				end
+				local own = refuse[kind] or refuse[if x == "Vector3" then y else x]
+				if own and own[op] then
+					return own[op](op, a, b, level)
+				end
+				return noMath(op, a, b, level)
 			end
+			-- Vector3 and CFrame operators are hot, so theirs only come here to fail.
+			local native = host.operator(kind, op, checked)
+			if native then
+				level = 4
+			end
+			return native or checked
 		end, "__" .. op)
 	end
+	for _, sample in {
+		Vector2.zero,
+		Vector3.zero,
+		UDim.new(),
+		UDim2.new(),
+		Vector2int16.new(),
+		Vector3int16.new(),
+	} do
+		local kind = typeof(sample)
+		for _, op in { "add", "sub" } do
+			strict(sample, op, { [kind] = { [kind] = true } })
+		end
+	end
+	for _, sample in { Vector2.zero, Vector3.zero } do
+		local kind = typeof(sample)
+		local make = (getfenv() :: any)[kind].new
+		for _, op in { "div", "idiv" } do
+			-- The library takes no number on the left.
+			host.wrapIndex(sample, function(old)
+				return function(a, b)
+					return old(if type(a) == "number" then make(a, a, a) else a, b)
+				end
+			end, "__" .. op)
+		end
+		for op in WORDS do
+			strict(sample, op, { [kind] = { [kind] = true, number = true }, number = { [kind] = true } })
+		end
+	end
+	strict(CFrame.identity, "add", { CFrame = { Vector3 = true } })
+	strict(CFrame.identity, "sub", { CFrame = { Vector3 = true } })
+	strict(CFrame.identity, "mul", { CFrame = { Vector3 = true, CFrame = true } })
+
 
 	---- Constructors
 	local function extend(name, members)
