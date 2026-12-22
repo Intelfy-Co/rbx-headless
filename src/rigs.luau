@@ -108,4 +108,90 @@ return function(host, env)
 			end
 		end
 	end
+
+	-- Joints by name: the standard names and the R15 body part each one moves, in any
+	-- letter case.
+	do
+		local JOINTS = {
+			"Root", "Waist", "Spine", "Chest", "Neck", "HeadBase",
+			"LeftClavicle", "LeftShoulder", "LeftElbow", "LeftWrist",
+			"RightClavicle", "RightShoulder", "RightElbow", "RightWrist",
+			"LeftHip", "LeftKnee", "LeftAnkle", "LeftToeBase",
+			"RightHip", "RightKnee", "RightAnkle", "RightToeBase",
+		}
+		local R15 = {
+			"Root", "Waist", "Neck", "LeftShoulder", "LeftElbow", "LeftWrist", "RightShoulder", "RightElbow",
+			"RightWrist", "LeftHip", "LeftKnee", "LeftAnkle", "RightHip", "RightKnee", "RightAnkle",
+		}
+		local R6 = { "Root", "Neck", "LeftShoulder", "RightShoulder", "LeftHip", "RightHip" }
+		local byName = { lowertorso = "Root", uppertorso = "Waist", head = "Neck" }
+		for _, joint in JOINTS do
+			byName[string.lower(joint)] = joint
+		end
+		for part, joint in {
+			UpperArm = "Shoulder",
+			LowerArm = "Elbow",
+			Hand = "Wrist",
+			UpperLeg = "Hip",
+			LowerLeg = "Knee",
+			Foot = "Ankle",
+		} do
+			for _, side in { "Left", "Right" } do
+				byName[string.lower(side .. part)] = side .. joint
+			end
+		end
+		for name, list in { GetJointNames = JOINTS, GetR15JointNames = R15, GetR6JointNames = R6 } do
+			method("HumanoidRigDescription", name, function()
+				return table.clone(list)
+			end)
+		end
+		method("HumanoidRigDescription", "GetJointFromName", function(rig, name)
+			local joint = byName[string.lower(text(name, 1, 2))]
+			return if joint then rig[joint] else nil
+		end)
+	end
+
+	-- Finger controls are kept, clamped, for each finger. In Studio on 2026-12-22 they
+	-- moved no joint, SetFingerTip left them as they were and GetFingerTip returned
+	-- zero, as Roblox documents, so they do the same here. Other indices do nothing.
+	do
+		local controls = {}
+		local function finger(index, level)
+			if index == nil then
+				error("Argument 1 missing or nil", level + 1)
+			elseif type(index) ~= "number" then
+				error(`Unable to cast {typeof(index)} to int`, level + 1)
+			end
+			index = math.floor(index)
+			return if index >= 1 and index <= 5 then index else nil
+		end
+		local function vector(v, level)
+			if v == nil then
+				error("Argument 2 missing or nil", level + 1)
+			elseif typeof(v) ~= "Vector3" then
+				error(`Unable to cast {if type(v) == "number" then "double" else typeof(v)} to Vector3`, level + 1)
+			end
+			return v
+		end
+		method("DigitsRigDescription", "GetFingerControl", function(rig, index)
+			index = finger(index, 2)
+			return if index and controls[rig] then controls[rig][index] or Vector3.zero else Vector3.zero
+		end)
+		method("DigitsRigDescription", "SetFingerControl", function(rig, index, v)
+			index, v = finger(index, 2), vector(v, 2)
+			if index then
+				controls[rig] = controls[rig] or {}
+				controls[rig][index] =
+					Vector3.new(math.clamp(v.X, 0, 1), math.clamp(v.Y, -1, 1), math.clamp(v.Z, -1, 1))
+			end
+		end)
+		method("DigitsRigDescription", "GetFingerTip", function(_, index)
+			finger(index, 2)
+			return Vector3.zero
+		end)
+		method("DigitsRigDescription", "SetFingerTip", function(_, index, point)
+			finger(index, 2)
+			vector(point, 2)
+		end)
+	end
 end

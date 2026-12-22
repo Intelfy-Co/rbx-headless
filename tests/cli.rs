@@ -19353,3 +19353,41 @@ fn animation_nodes_keep_ordered_input_pins() {
         0,
     );
 }
+
+#[test]
+fn rig_descriptions_find_joints_by_name() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local rig = Instance.new("HumanoidRigDescription")
+        local names = rig:GetJointNames()
+        assert(#names == 22 and names[1] == "Root" and names[22] == "RightToeBase" and #rig:GetR15JointNames() == 15)
+        assert(table.concat(rig:GetR6JointNames(), " ") == "Root Neck LeftShoulder RightShoulder LeftHip RightHip")
+        assert(rig:GetJointFromName("LeftKnee") == nil)
+        for _, name in names do
+            local bone = Instance.new("Bone")
+            bone.Name = name
+            rig[name] = bone
+        end
+        for name, want in {
+            leftshoulder = "LeftShoulder", LeftLowerLeg = "LeftKnee", UpperTorso = "Waist", LowerTorso = "Root", Head = "Neck",
+            LeftHand = "LeftWrist", RightFoot = "RightAnkle", RightLowerArm = "RightElbow", Chest = "Chest",
+        } do
+            assert(rig:GetJointFromName(name).Name == want, name)
+        end
+        assert(rig:GetJointFromName("Torso") == nil and rig:GetJointFromName("") == nil and not pcall(rig.GetJointFromName, rig))
+        local hand = Instance.new("DigitsRigDescription")
+        assert(hand:GetFingerControl(1) == Vector3.zero)
+        hand:SetFingerControl(2, Vector3.new(3, -4, 0.25))
+        hand:SetFingerControl(9, Vector3.one)
+        assert(hand:GetFingerControl(2) == Vector3.new(1, -1, 0.25) and hand:GetFingerControl(9) == Vector3.zero and hand:GetFingerControl(3) == Vector3.zero)
+        hand:SetFingerTip(2, Vector3.one)
+        assert(hand:GetFingerTip(2) == Vector3.zero and hand:GetFingerControl(2) == Vector3.new(1, -1, 0.25))
+        assert(not pcall(hand.SetFingerControl, hand, 2, 5) and not pcall(hand.GetFingerControl, hand))
+    "#,
+        ],
+        0,
+    );
+}
