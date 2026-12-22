@@ -9146,6 +9146,112 @@ return function(host, env, heartbeat, signal)
 			value = portable(value)
 			env.task.defer(teleport, "Teleport", { player }, placeId, nil, value, true)
 		end)
+		-- The other deprecated teleports, which TeleportAsync and its options replaced.
+		-- Their records name the spawnName given. Like Teleport, a client can move only
+		-- its own player, and only the server reserves servers or moves others.
+		local function older(name, placeId, list, key, setting, spawnName, value)
+			local options = nil
+			if key then
+				options = Instance.new("TeleportOptions")
+				options[key] = setting
+			end
+			local first = #headless.teleports + 1
+			local result = teleport(name, list, placeId, options, value, true)
+			for i = first, #headless.teleports do
+				headless.teleports[i].spawnName = spawnName
+			end
+			return result
+		end
+		local function serverOnly(service, name)
+			if clientRoot(service) then
+				error(`{name} can only be called from the server`, 3)
+			end
+		end
+		local function group(list)
+			if #list == 0 then
+				error("Players empty", 3)
+			end
+			for _, p in list do
+				if typeof(p) ~= "Instance" or not p:IsA("Player") then
+					error("List of players instances is incorrect", 3)
+				end
+			end
+			return table.clone(list)
+		end
+		local function traveller(service, name, player)
+			local root = clientRoot(service)
+			local me = root and root:GetService("Players").LocalPlayer
+			if me then
+				if player ~= nil and player ~= me then
+					error(`{name} can only teleport the local player from a client`, 3)
+				end
+				return host.original(me)
+			elseif player == nil or not player:IsA("Player") then
+				error(`{name} needs a Player when called from the server`, 3)
+			end
+			return player
+		end
+		method(
+			"TeleportService",
+			"TeleportToPlaceInstance",
+			function(service, placeId, instanceId, player, spawnName, value)
+				player = traveller(service, "TeleportToPlaceInstance", player)
+				value = portable(value)
+				env.task.defer(
+					older,
+					"TeleportToPlaceInstance",
+					placeId,
+					{ player },
+					"ServerInstanceId",
+					instanceId,
+					spawnName,
+					value
+				)
+			end
+		)
+		method("TeleportService", "TeleportToSpawnByName", function(service, placeId, spawnName, player, value)
+			player = traveller(service, "TeleportToSpawnByName", player)
+			value = portable(value)
+			env.task.defer(older, "TeleportToSpawnByName", placeId, { player }, nil, nil, spawnName, value)
+		end)
+		method(
+			"TeleportService",
+			"TeleportToPrivateServer",
+			function(service, placeId, code, list, spawnName, value)
+				serverOnly(service, "TeleportToPrivateServer")
+				list = group(list)
+				value = portable(value)
+				env.task.defer(
+					older,
+					"TeleportToPrivateServer",
+					placeId,
+					list,
+					"ReservedServerAccessCode",
+					code,
+					spawnName,
+					value
+				)
+			end
+		)
+		-- Gives the code that lets players into a new server and the server's ID.
+		for _, name in { "ReserveServer", "ReserveServerAsync" } do
+			method("TeleportService", name, function(service)
+				serverOnly(service, name)
+				env.task.wait()
+				local code = newId()
+				codes[code] = codes[code] or newId()
+				return code, codes[code]
+			end)
+		end
+		-- The party arrives in one server, whose ID it returns.
+		method("TeleportService", "TeleportPartyAsync", function(service, placeId, list, value)
+			serverOnly(service, "TeleportPartyAsync")
+			list = group(list)
+			value = portable(value)
+			env.task.wait()
+			local options = older("TeleportPartyAsync", placeId, list, "ShouldReserveServer", true, nil, value)
+			return options.PrivateServerId
+		end)
 	end
 	-- RequestStreamAroundAsync streams in what lies around the position, when
 	-- streaming is on, yields one frame and appends {player, position, timeOut} to
