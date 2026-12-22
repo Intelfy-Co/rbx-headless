@@ -2779,6 +2779,88 @@ fn asset_and_place_creation_is_recorded_offline() {
 }
 
 #[test]
+fn wrap_targets_transfer_textures_between_mesh_and_cage_space() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local AssetService = game:GetService("AssetService")
+        local function row(img, y)
+            local b = img:ReadPixelsBuffer(Vector2.new(0, y), Vector2.new(img.Size.X, 1))
+            local out = {}
+            for x = 0, img.Size.X - 1 do
+                out[x + 1] = table.concat({ buffer.readu8(b, x * 4), buffer.readu8(b, x * 4 + 2), buffer.readu8(b, x * 4 + 3) }, ",")
+            end
+            return table.concat(out, " ")
+        end
+        -- A quad mesh and a cage just in front of it whose UVs run the other way.
+        local function quad(z, uvs)
+            return {
+                Vertices = { Vector3.new(-1, -1, z), Vector3.new(1, -1, z), Vector3.new(1, 1, z), Vector3.new(-1, 1, z) },
+                Faces = { { 1, 2, 3, 4 } },
+                UVs = uvs,
+            }
+        end
+        headless.meshes = {
+            [10] = quad(0, { Vector2.new(0, 1), Vector2.new(1, 1), Vector2.new(1, 0), Vector2.new(0, 0) }),
+            [11] = quad(0.1, { Vector2.new(1, 1), Vector2.new(0, 1), Vector2.new(0, 0), Vector2.new(1, 0) }),
+            [12] = quad(0, { Vector2.new(0, 0), Vector2.new(0.5, 0), Vector2.new(0.5, 0.5), Vector2.new(0, 0.5) }),
+        }
+        local part = AssetService:CreateMeshPartAsync(Content.fromUri("rbxassetid://10"))
+        local wrap = Instance.new("WrapTarget")
+        wrap.CageMeshContent = Content.fromUri("rbxassetid://11")
+        -- Red on the left half of the mesh's texture, blue on the right.
+        local tex = AssetService:CreateEditableImage({ Size = Vector2.new(4, 4) })
+        tex:DrawRectangle(Vector2.zero, Vector2.new(2, 4), Color3.new(1, 0, 0), 0, Enum.ImageCombineType.Overwrite)
+        tex:DrawRectangle(Vector2.new(2, 0), Vector2.new(2, 4), Color3.new(0, 0, 1), 0, Enum.ImageCombineType.Overwrite)
+        local ok, err = pcall(wrap.CreateTextureInCageSpaceAsync, wrap, tex)
+        assert(not ok and string.find(err, "MeshPart"), err)
+        wrap.Parent = part
+        -- Into cage space the halves swap, and back into the mesh's space they return.
+        local t = time()
+        local cage = wrap:CreateTextureInCageSpaceAsync(tex)
+        assert(time() > t and cage ~= tex and cage.Size == tex.Size)
+        assert(row(cage, 1) == "0,255,255 0,255,255 255,0,255 255,0,255", row(cage, 1))
+        assert(row(tex, 1) == "255,0,255 255,0,255 0,255,255 0,255,255")
+        local decal = Instance.new("Decal")
+        local wtt = Instance.new("WrapTextureTransfer")
+        wtt.Parent = decal
+        ok, err = pcall(wrap.CreateTextureInTargetSpaceAsync, wrap, cage, wtt)
+        assert(not ok and string.find(err, "Decal"), err)
+        decal.Parent = part
+        assert(row(wrap:CreateTextureInTargetSpaceAsync(cage, wtt), 2) == row(tex, 2))
+        -- Bounds pick a region of cage UV space, scaled across the image.
+        local half = wrap:CreateTextureInCageSpaceAsync(tex, { MinUVBounds = Vector2.zero, MaxUVBounds = Vector2.new(0.5, 1) })
+        assert(row(half, 0) == "0,255,255 0,255,255 0,255,255 64,191,255", row(half, 0))
+        wtt.UVMinBound, wtt.UVMaxBound = Vector2.new(0.5, 0), Vector2.new(1, 1)
+        local wide = wrap:CreateTextureInTargetSpaceAsync(cage, wtt)
+        -- The whole texture now covers the cage's right half, which is the mesh's
+        -- left half; the rest of the cage is left out.
+        assert(row(wide, 0) == "255,0,255 0,255,255 0,0,0 0,0,0", row(wide, 0))
+        -- A reference cage keeps only the faces whose UVs it shares.
+        wtt.ReferenceCageMeshContent = Content.fromUri("rbxassetid://12")
+        ok, err = pcall(wrap.CreateTextureInTargetSpaceAsync, wrap, cage, wtt)
+        assert(not ok and string.find(err, "shares no UVs"), err)
+        -- Bad arguments and missing meshes raise errors.
+        for _, case in {
+            { tex, { Foo = 1 }, "Unrecognized option" },
+            { tex, { MinUVBounds = Vector2.new(1, 0) }, "greater than" },
+            { tex, { MaxUVBounds = Vector2.new(math.huge, 1) }, "finite" },
+            { part, nil, "EditableImage expected" },
+        } do
+            ok, err = pcall(wrap.CreateTextureInCageSpaceAsync, wrap, case[1], case[2])
+            assert(not ok and string.find(err, case[3]), err)
+        end
+        wrap.CageMeshContent = Content.fromUri("rbxassetid://99")
+        ok, err = pcall(wrap.CreateTextureInCageSpaceAsync, wrap, tex)
+        assert(not ok and string.find(err, "cage mesh") and headless.missingAssets["rbxassetid://99"], err)
+        "#,
+        ],
+        0,
+    );
+}
+#[test]
 fn projected_images_paint_and_sample_the_visible_surface() {
     run(
         &[
