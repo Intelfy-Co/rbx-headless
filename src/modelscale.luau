@@ -92,6 +92,7 @@ return function(host, env)
 			Stiffness = 2,
 			Thickness = 1,
 		},
+		ProceduralModel = { Size = 1 },
 		SurfaceGui = { PixelsPerStud = -1 },
 		SwimController = { PitchMaxTorque = 3, RollMaxTorque = 3 },
 		Texture = { OffsetStudsU = 1, OffsetStudsV = 1, StudsPerTileU = 1, StudsPerTileV = 1 },

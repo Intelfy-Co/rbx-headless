@@ -18530,3 +18530,143 @@ fn animation_clip_provider_registers_and_loads_clips() {
         0,
     );
 }
+
+#[test]
+fn procedural_models_generate_from_their_module() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local function module(source, name)
+            local m = Instance.new("ModuleScript")
+            m.Name, m.Source = name or "Gen", source
+            return m
+        end
+        local function model(source)
+            local p = Instance.new("ProceduralModel")
+            p.Generator = module(source)
+            return p
+        end
+        local LADDER = [[
+            local runs = 0
+            return {
+                Attributes = { Count = 2, Fail = false },
+                OnGenerate = function(parameters, target)
+                    runs += 1
+                    if parameters.Attributes.Fail then error("nope") end
+                    for i = 1, parameters.Attributes.Count do
+                        parameters:Pause()
+                        local q = Instance.new("Part")
+                        q.Name, q.Anchored = "P" .. i, true
+                        q.Size, q.Position = parameters.Size / 2, Vector3.new(5 * i, 0, 0)
+                        q.Parent = target
+                        if i == 1 then target:SetPrimaryPart(q) end
+                    end
+                    target:SetAttribute("Run", runs)
+                end,
+            }
+        ]]
+        -- Out of the DataModel, only ForceGeneration generates.
+        local p = model(LADDER)
+        assert(p.Size == V(12, 12, 12) and p.GenerationError == "" and p:GetAttribute("Count") == nil)
+        local ok, err = pcall(p.WaitForGenerationAsync, p)
+        assert(not ok and string.find(err, "outside the DataModel will not generate", 1, true), err)
+        assert(p:ForceGeneration() == true and p:GetAttribute("Count") == 2 and p:GetAttribute("Fail") == false)
+        local out = p:FindFirstChildOfClass("GeneratedFolder")
+        assert(out.Name == "Generated" and #out:GetChildren() == 2 and out.P1.Size == V(6, 6, 6) and out.P2.Position == V(10, 0, 0))
+        -- The primary part keeps the model's pivot at the origin it generated around.
+        assert(p.PrimaryPart == out.P1 and p:GetPivot().Position == Vector3.zero)
+        -- Nothing changed, so nothing runs; a new input does.
+        local first = out.P1
+        assert(p:ForceGeneration() and out.P1 == first)
+        p:PivotTo(CFrame.new(100, 0, 0) * CFrame.Angles(0, math.rad(90), 0))
+        p.Size = V(4, 4, 4)
+        p:SetAttribute("Count", 1)
+        assert(p:ForceGeneration() and #out:GetChildren() == 1 and out.P1 ~= first and out.P1.Size == V(2, 2, 2))
+        assert((out.P1.Position - V(100, 0, -5)).Magnitude < 1e-3, tostring(out.P1.Position))
+        -- A scaled model generates at its scale.
+        p:PivotTo(CFrame.new(10, 0, 0))
+        p:ScaleTo(2)
+        assert(p.Size == V(8, 8, 8) and out.P1.Size == V(4, 4, 4))
+        p:SetAttribute("Count", 2)
+        assert(p:ForceGeneration() and out.P2.Size == V(4, 4, 4) and (out.P2.Position - V(30, 0, 0)).Magnitude < 1e-3, tostring(out.P2.Position))
+        p:ScaleTo(1)
+        -- A failure leaves a placeholder and the error.
+        local errors = 0
+        p:GetPropertyChangedSignal("GenerationError"):Connect(function() errors += 1 end)
+        p:SetAttribute("Fail", true)
+        assert(p:ForceGeneration() == false and p.GenerationError == "Gen:6: nope", p.GenerationError)
+        assert(#out:GetChildren() == 14 and out:FindFirstChild("OOF!") and errors == 1)
+        assert(out.Part.Size == V(3, 3, 3) and out.Part.Transparency > 0.79)
+        assert(not pcall(function() p.GenerationError = "x" end), "read only")
+        p:SetAttribute("Fail", false)
+        assert(p:ForceGeneration() and p.GenerationError == "" and #out:GetChildren() == 2 and errors == 2)
+        -- Clones hold their contents and do not run again until something changes.
+        local copy = p:Clone()
+        assert(copy:ForceGeneration() and #copy.Generated:GetChildren() == 2 and copy.Generated ~= out)
+        copy.Parent = workspace
+        copy:SetAttribute("Count", 3)
+        assert(copy:WaitForGenerationAsync() and #copy.Generated:GetChildren() == 3 and #out:GetChildren() == 2)
+        -- Clearing the generator keeps the contents.
+        p.Generator = nil
+        p:SetAttribute("Count", 9)
+        assert(p:ForceGeneration() and #out:GetChildren() == 2)
+        ok, err = pcall(function() p.Generator = Instance.new("Folder") end)
+        assert(not ok and string.find(err, "Expected ModuleScript got Folder", 1, true), err)
+        -- Broken modules.
+        local function fails(source, message)
+            local m = model(source)
+            assert(m:ForceGeneration() == false and m.GenerationError == message, `{source}: {m.GenerationError}`)
+        end
+        fails("return 5", "Invalid Generator module setup")
+        fails("return { Attributes = {} }", "Invalid Generator module setup")
+        fails("return {{", "Error loading Generator module")
+        fails("return { OnGenerate = function() return 5 end }", "OnGenerate returned 1 values, it must return none.")
+        -- A generator cannot force a generation.
+        local nested = model("return { OnGenerate = function() script.Parent:ForceGeneration() end }")
+        nested.Name = "Self"
+        nested.Generator.Parent = nested
+        assert(not nested:ForceGeneration() and string.find(nested.GenerationError, "cannot be called inside a generator", 1, true))
+        -- In the DataModel generation is scheduled, and may yield, which a forced one cannot.
+        local slow = model("return { Attributes = { N = 1 }, OnGenerate = function(p, t) task.wait(0.5) local f = Instance.new('Folder') f.Name = 'F' .. p.Attributes.N f.Parent = t end }")
+        assert(slow:ForceGeneration() == false and slow.GenerationError == "" and not slow:FindFirstChild("Generated"))
+        slow.Parent = workspace
+        assert(not slow:FindFirstChild("Generated"))
+        local started = os.clock()
+        assert(slow:WaitForGenerationAsync() == true and slow.Generated.F1 and os.clock() - started >= 0.5)
+        -- A change during a generation runs another.
+        slow:SetAttribute("N", 2)
+        task.wait(0.2)
+        slow:SetAttribute("N", 3)
+        assert(slow:WaitForGenerationAsync() and slow.Generated:FindFirstChild("F3") and #slow.Generated:GetChildren() == 1)
+        -- New source regenerates too, and leaving the DataModel cancels.
+        slow.Generator.Source = string.gsub(slow.Generator.Source, "'F'", "'G'")
+        assert(slow:WaitForGenerationAsync() and slow.Generated:FindFirstChild("G3"))
+        slow:SetAttribute("N", 4)
+        task.delay(0.1, function() slow.Parent = nil end)
+        assert(slow:WaitForGenerationAsync() == false and slow.Generated:FindFirstChild("G3"))
+        -- Clients see the server's output, and generate the models their scripts make.
+        headless.sync()
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local seen, mine = headless.client(player, [[
+            local copy = workspace:WaitForChild("ProceduralModel")
+            local own = Instance.new("ProceduralModel")
+            own.Name = "Own"
+            own.Generator = copy.Generator or Instance.new("ModuleScript")
+            local g = Instance.new("ModuleScript")
+            g.Source = "return { OnGenerate = function(p, t) if game:GetService('RunService'):IsClient() then Instance.new('Part').Parent = t end end }"
+            own.Generator = g
+            own.Parent = workspace
+            return #copy.Generated:GetChildren(), own:WaitForGenerationAsync() and #own.Generated:GetChildren()
+        ]])
+        assert(seen == 3 and mine == 1, `{seen} {mine}`)
+        assert(not workspace:FindFirstChild("Own"))
+    "#,
+        ],
+        0,
+    );
+}
