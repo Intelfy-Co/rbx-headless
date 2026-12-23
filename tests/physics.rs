@@ -2222,11 +2222,11 @@ fn narrow_door_between_grid_lines_respects_agent_width() {
  solid(V(0,-1,0),V(64,2,64))
  solid(V(0,6,23.5),V(10,12,40))
  solid(V(0,6,-19.5),V(10,12,40))
- -- The door is 2 studs wide on the grid: enough for agents up to 3 in radius.
- for _,radius in {1,2,4} do
+ -- The door is 2 studs wide on the grid, which Studio gives an agent of radius 1 only.
+ for _,radius in {.5,1,1.5,2,4} do
   local path=game:GetService("PathfindingService"):CreatePath({AgentRadius=radius,AgentHeight=6,WaypointSpacing=4})
   path:ComputeAsync(V(-16,3,0),V(16,3,0))
-  assert((path.Status==Enum.PathStatus.Success)==(radius<4))
+  assert((path.Status==Enum.PathStatus.Success)==(radius<=1))
  end
  "#,
     );
@@ -2973,6 +2973,152 @@ end
 {code}
 "#
     ))
+}
+// The middle of one of the tiles the navigation mesh is made in, where these were seen in
+// Studio on 2026-12-23.
+const TILE: &str = r#"
+local V=Vector3.new
+local o=V(32,0,32)
+local function block(size,at)
+    local p=Instance.new("Part")
+    p.Anchored=true p.Size=size p.Position=o+at p.Parent=workspace
+    return p
+end
+local function go(from,to,options)
+    options.WaypointSpacing=1000
+    local path=game:GetService("PathfindingService"):CreatePath(options)
+    path:ComputeAsync(o+from+V(0,3,0),o+to+V(0,3,0))
+    local out={}
+    for _,w in path:GetWaypoints() do
+        local p=w.Position-o
+        table.insert(out,string.format("%.2f,%.2f,%.2f%s",p.X,p.Y,p.Z,if w.Action==Enum.PathWaypointAction.Jump then "J" else ""))
+    end
+    return table.concat(out," ")
+end
+"#;
+#[test]
+fn doors_let_agents_through_by_their_radius_as_in_studio() {
+    test(&format!(
+        "{TILE}{}",
+        r#"
+        block(V(64,1,64),V(0,-.5,0))
+        -- From where to where a door goes, and the widest agent that gets through.
+        for _,case in {{0,1,.5},{0,1.5,.5},{0,2,1},{0,3,1.5},{0,4,2},{.5,2.5,.5},{.5,3.5,1},{.75,4,1.5}} do
+            for _,thick in {1,10} do
+                local a,b,widest=table.unpack(case)
+                local one=block(V(thick,12,a+32),V(thick%2/2,6,(a-32)/2))
+                local two=block(V(thick,12,32-b),V(thick%2/2,6,(32+b)/2))
+                for _,r in {.5,1,1.5,2,2.5,3,4} do
+                    local way=go(V(-16,0,0),V(16,0,0),{AgentRadius=r,AgentHeight=6,AgentCanJump=false})
+                    assert((way~="")==(r<=widest),`{a}..{b} r{r}: {way}`)
+                end
+                one:Destroy() two:Destroy()
+            end
+        end
+        "#
+    ));
+}
+#[test]
+fn only_walls_make_a_way_too_narrow_as_in_studio() {
+    test(&format!(
+        "{TILE}{}",
+        r#"
+        -- A plank between two floors; beside it a wall, or nothing, or a floor that far down.
+        block(V(20,1,64),V(-22,-.5,0)) block(V(20,1,64),V(22,-.5,0))
+        for _,case in {{nil,nil,math.huge},{nil,12,math.huge},{12,12,1},{-2,-2,math.huge},{1,1,math.huge},{2,2,1},{nil,2,math.huge}} do
+            local made={block(V(24,1,2),V(0,-.5,1))}
+            local function side(height,z,width)
+                if height and height>0 then
+                    table.insert(made,block(V(24,height+1,width),V(0,height/2-.5,z)))
+                elseif height then
+                    table.insert(made,block(V(24,1,width),V(0,height-.5,z)))
+                end
+            end
+            side(case[1],-16,32) side(case[2],17,30)
+            for _,r in {.5,1,2,3} do
+                local way=go(V(-26,0,1),V(26,0,1),{AgentRadius=r,AgentCanJump=false})
+                assert((way~="")==(r<=case[3]),`{case[1]} {case[2]} r{r}: {way}`)
+            end
+            -- An agent of no stated radius goes where one of radius 1 does.
+            assert(go(V(-26,0,1),V(26,0,1),{AgentCanJump=false})~="")
+            for _,p in made do p:Destroy() end
+        end
+        "#
+    ));
+}
+#[test]
+fn jumps_begin_and_end_by_the_agents_radius_as_in_studio() {
+    test(&format!(
+        "{TILE}{}",
+        r#"
+        local function same(got,want) assert(got==want,`{got} instead of {want}`) end
+        local a,b=V(-18,0,.5),V(24,0,.5)
+        local floor=block(V(62,1,60),V(0,-.5,0))
+        local top=block(V(12,3,60),V(6,1.5,0))
+        for r,x in {[.5]=1.5,[1]=2,[2]=3,[3]=4} do
+            local want="-18.00,0.00,0.50 %.2f,0.00,0.50 1.00,3.00,0.50J 11.00,3.00,0.50 %.2f,0.00,0.50J 24.00,0.00,0.50"
+            same(go(a,b,{AgentRadius=r}),want:format(-x,12+x))
+        end
+        top:Destroy() floor:Destroy()
+        -- Over a gap with an island a stud wide: off the island it is halfway to its edge.
+        block(V(31,1,60),V(-15.5,-.5,0)) block(V(1,1,60),V(3.5,-.5,0)) block(V(24,1,60),V(19,-.5,0))
+        same(go(a,b,{AgentRadius=1}),"-18.00,0.00,0.50 -2.00,0.00,0.50 3.75,0.00,0.50J 3.25,0.00,0.50 8.00,0.00,0.50J 24.00,0.00,0.50")
+        same(go(b,a,{AgentRadius=1}),"24.00,0.00,0.50 9.00,0.00,0.50 3.00,0.00,0.50J 3.75,0.00,0.50 -1.00,0.00,0.50J -18.00,0.00,0.50")
+        "#
+    ));
+}
+#[test]
+fn a_jump_costs_four_times_a_walk_as_in_studio() {
+    test(&format!(
+        "{TILE}{}",
+        r#"
+        block(V(80,1,80),V(0,-.5,0))
+        -- A wall's thickness, height and half its length, and a way from one side to the other.
+        for _,case in {
+            {{1, 3, 6}, V(1.3,0,-4), V(1.3,0,5), "1.30,0.00,-4.00 5.50,0.00,-2.00 5.50,0.00,2.00J 1.30,0.00,5.00"},
+            {{4, 3, 9}, V(1.3,0,-14), V(1.3,0,18), "1.30,0.00,-14.00 10.45,0.00,-0.37 10.45,0.00,4.37 1.30,0.00,18.00"},
+            {{4, 3, 15}, V(1.3,0,-14), V(1.3,0,18), "1.30,0.00,-14.00 14.50,0.00,-2.00 14.50,0.00,5.00J 1.30,0.00,18.00"},
+            {{12, 3, 3}, V(1.3,0,-14), V(1.3,0,26), "1.30,0.00,-14.00 4.50,0.00,-0.09 4.50,0.00,12.09 1.30,0.00,26.00"},
+            {{12, 3, 18}, V(1.3,0,-14), V(1.3,0,26), "1.30,0.00,-14.00 4.50,0.00,-2.00 4.50,3.00,1.00J 3.50,3.00,11.00 3.50,0.00,14.00J 1.30,0.00,26.00"},
+            {{12, 6, 9}, V(1.3,0,-4), V(1.3,0,16), "1.30,0.00,-4.00 10.28,0.00,-0.78 10.28,0.00,12.78 1.30,0.00,16.00"},
+            {{12, 6, 12}, V(1.3,0,-4), V(1.3,0,16), "1.30,0.00,-4.00 1.50,0.00,-2.00 1.50,6.00,1.00J 1.50,6.00,11.00 1.50,0.00,14.00J 1.30,0.00,16.00"},
+        } do
+            local thick,height,half=table.unpack(case[1])
+            local wall=block(V(2*half,height,thick),V(0,height/2,thick/2))
+            local way=go(case[2],case[3],{AgentRadius=1,AgentCanJump=true})
+            assert(way==case[4],`{way} instead of {case[4]}`)
+            wall:Destroy()
+        end
+        "#
+    ));
+}
+// Searches keep what they know of the ground: a route after a change is the one a search
+// that starts anew finds.
+#[test]
+fn paths_go_by_the_ground_as_it_is_now() {
+    test(
+        r#"
+local V=Vector3.new
+local R=Random.new(7)
+local parts={}
+local function b(s,p) local q=Instance.new("Part") q.Anchored=true q.Size=s q.Position=p q.Parent=workspace return q end
+b(V(200,2,200),V(0,-1,0))
+for i=1,90 do local w,h,d=R:NextInteger(2,20),R:NextInteger(1,12),R:NextInteger(2,20) parts[i]=b(V(w,h,d),V(R:NextInteger(-90,90),h/2,R:NextInteger(-90,90))) end
+local PS=game:GetService("PathfindingService")
+local function go(a,c,height,jump) local p=PS:CreatePath({AgentHeight=height,AgentCanJump=jump}) p:ComputeAsync(a,c) local t={} for _,w in p:GetWaypoints() do t[#t+1]=tostring(w.Position)..w.Action.Name end return table.concat(t," ") end
+local wrong,n=0,0
+for i=1,50 do
+    local a,c=V(R:NextInteger(-90,90),3,R:NextInteger(-90,90)),V(R:NextInteger(-90,90),3,R:NextInteger(-90,90))
+    local kept=go(a,c,5,i%2==0)
+    -- five other heights push out what was known
+    for h=6,11 do go(V(0,3,0),V(1,3,1),h,false) end
+    if go(a,c,5,i%2==0)~=kept then wrong+=1 end n+=1
+    local p=parts[R:NextInteger(1,#parts)]
+    if i%5==0 then p.CanCollide=not p.CanCollide elseif i%7==0 then p.Parent=if p.Parent then nil else workspace else p.Position+=V(R:NextInteger(-12,12),0,R:NextInteger(-12,12)) end
+end
+assert(wrong==0,`{wrong} of {n} routes went by old ground`)
+"#,
+    );
 }
 #[test]
 fn airborne_endpoints_need_actual_ground() {

@@ -49,6 +49,8 @@ use std::{
 
 #[path = "exact.rs"]
 mod exact;
+#[path = "navmesh.rs"]
+mod navmesh;
 #[path = "paths.rs"]
 mod paths;
 
@@ -160,6 +162,8 @@ struct World {
     view: std::cell::Cell<u32>,
     owners: HashMap<u32, u32>,
     hidden: HashSet<(u32, u32)>,
+    // The ground as path searches found it, while it stays the same.
+    ground: RefCell<paths::Ground>,
 }
 // What one path search weighs: material costs by part, labeled modifier
 // regions, and PathfindingLinks as (from, to, cost, link number).
@@ -188,6 +192,7 @@ fn span(a: &Aabb) -> Option<(Cell, Cell)> {
 impl World {
     fn change(&mut self, id: u32, b: Option<Body>) {
         if let Some(old) = self.parts.remove(&id) {
+            self.ground.get_mut().changed(id, &old);
             if let Some(((x, z), (u, w))) = span(&old.bounds) {
                 for a in x..=u {
                     for b in z..=w {
@@ -204,6 +209,7 @@ impl World {
             }
         }
         if let Some(o) = b {
+            self.ground.get_mut().changed(id, &o);
             if let Some(((x, z), (u, w))) = span(&o.bounds) {
                 for a in x..=u {
                     for b in z..=w {
@@ -713,7 +719,9 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 world.flesh.remove(&id);
             }
             if let Some(view) = view {
-                world.owners.insert(id, view);
+                if world.owners.insert(id, view) != Some(view) {
+                    world.ground.take();
+                }
             }
             world.change(id, Some(b));
             Ok(())
@@ -731,10 +739,13 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
         "hide",
         lua.create_function(move |_, (view, id, hidden): (u32, u32, bool)| {
             let mut world = scene.borrow_mut();
-            if hidden {
-                world.hidden.insert((view, id));
+            let changed = if hidden {
+                world.hidden.insert((view, id))
             } else {
-                world.hidden.remove(&(view, id));
+                world.hidden.remove(&(view, id))
+            };
+            if changed {
+                world.ground.take();
             }
             Ok(())
         })?,
