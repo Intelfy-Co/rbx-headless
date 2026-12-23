@@ -982,7 +982,11 @@ impl Search<'_> {
                 }
                 for bend in bends {
                     let bend = bend.with_y(self.height(bend));
-                    while (told || i > 1) && at.distance(bend) > spacing.max(0.1) {
+                    // A bend less than a step away, seen from above, is gone to at once.
+                    let left = |at: V| (bend - at).with_y(0.).length();
+                    let mut close = f32::MAX;
+                    while (told || i > 1) && left(at) > spacing.max(0.1) && left(at) < close {
+                        close = left(at);
                         at += (bend - at).normalize() * spacing.max(0.1);
                         // One on the way is of the ground it is on, a bend of what comes next.
                         let area = self.polygon(at).map_or(0, |(t, p)| self.tile(t).areas[p]);

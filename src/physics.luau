@@ -260,8 +260,11 @@ return function(host, env, world, heartbeat, signal)
 	local rayParams, overlapParams = paramState.RaycastParams, paramState.OverlapParams
 	-- Lune keeps one userdata per instance only while Lua references it, so a
 	-- weak key here could drop a live instance's listeners after a collection.
-	local signals = {}
-	host.signals = signals
+	-- Paths and tweens are made by the thousand and seldom destroyed. Theirs go with
+	-- them, unless `host.pinned` holds them: one in the tree, or a path listened to.
+	local loose = setmetatable({}, { __mode = "k" })
+	local signals = setmetatable({}, { __index = loose })
+	host.signals, host.pinned = signals, {}
 	host.changes(host, env)
 	-- Set once collections.luau loads; told of every change a query can see.
 	local onQuery
@@ -275,8 +278,13 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end
 	local function event(obj, key)
-		local s = signals[obj] or {}
-		signals[obj] = s
+		local s = signals[obj]
+		if not s then
+			s = {}
+			local class = obj.ClassName
+			local all = if class == "Path" or class == "Tween" then loose else signals
+			all[obj] = s
+		end
 		if not s[key] then
 			s[key] = signal()
 			s[key].name = string.gsub(string.gsub(string.gsub(key, "^@(.*)$", "%1AttributeChanged"), "^%+(.*)$", "%1InstanceAdded"), "^%-(.*)$", "%1InstanceRemoved")
@@ -1357,7 +1365,7 @@ return function(host, env, world, heartbeat, signal)
 				s:close()
 			end
 		end
-		signals[o], host.ownSignals[o] = nil, nil
+		signals[o], loose[o], host.pinned[o], host.ownSignals[o] = nil, nil, nil, nil
 		drop(o)
 	end
 	-- Change listeners: collections here, styles once services have loaded.
@@ -1659,6 +1667,7 @@ return function(host, env, world, heartbeat, signal)
 				"arguments",
 				"fluids",
 				"water",
+				"swimming",
 				"gamepadcursor",
 				"globals",
 				"handles",
@@ -2009,10 +2018,20 @@ return function(host, env, world, heartbeat, signal)
 			local any = false
 			for path, st in watched do
 				if host.isDestroyed(path) then
-					watched[path] = nil
+					watched[path], host.pinned[path] = nil, nil
 				elseif st.Blocked:active() or st.Unblocked:active() then
 					any = true
 					st.check()
+				end
+			end
+			for path in host.pinned do
+				local st = host.paths[path]
+				if st and not path.Parent then
+					if st.Blocked:active() or st.Unblocked:active() then
+						any = true
+					else
+						host.pinned[path] = nil
+					end
 				end
 			end
 			if not any then
@@ -2134,20 +2153,24 @@ return function(host, env, world, heartbeat, signal)
 			return opts
 		end
 		-- CreatePath returns a Path instance; its state lives in host.paths.
-		host.paths = {}
+		host.paths = setmetatable({}, { __mode = "k" })
 		method("PathfindingService", "CreatePath", function(_, o)
 			o = o or {}
 			-- Connecting a listener starts the checks, from what is blocked by then.
-			local path
+			-- What the path's state holds must not hold the path, or it would stay for good.
+			local st
+			local mine = setmetatable({}, { __mode = "v" })
 			local function event()
 				local s = signal()
 				local connect = s.Connect
 				function s:Connect(fn)
-					local st = host.paths[path]
-					if st and not (st.Blocked:active() or st.Unblocked:active()) then
+					if not (st.Blocked:active() or st.Unblocked:active()) then
 						st.check(true)
 					end
 					local c = connect(self, fn)
+					if mine[1] then
+						host.pinned[mine[1]] = true
+					end
 					watch()
 					return c
 				end
@@ -2157,12 +2180,13 @@ return function(host, env, world, heartbeat, signal)
 			if costs ~= nil and type(costs) ~= "table" then
 				error(`Costs must be a table, got {typeof(costs)}`, 2)
 			end
-			path = Instance.new("Path")
+			local path = Instance.new("Path")
+			mine[1] = path
 			-- Like some other objects an engine method makes, it has no name of its own.
 			path.Name = "Instance"
 			-- The docs give AgentRadius as 2 by default, but Studio's paths are those of 1.
 			local radius, height = o.AgentRadius or 1, o.AgentHeight or 5
-			local st = {
+			st = {
 				o = o,
 				costs = costs,
 				status = Enum.PathStatus.NoPath,
@@ -9460,7 +9484,7 @@ return function(host, env, world, heartbeat, signal)
 		host.applyAvatarRules(h, rules)
 	end)
 	-- Tween state by Tween instance.
-	local tweens = {}
+	local tweens = setmetatable({}, { __mode = "k" })
 	host.tweenStates = tweens
 	host.floorless = {
 		[Enum.HumanoidStateType.PlatformStanding] = true,

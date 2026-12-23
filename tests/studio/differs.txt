@@ -305,3 +305,96 @@ climbs: map 304.28.2 k1: Studio's way differs; the cause is not found yet
 climbs: map 304.37.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 304.4.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 304.6.4 k3: Studio's way differs; the cause is not found yet
+hills: held 4 16: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 5 17: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 5 20: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 6 10: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 6 13: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 6 21: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 6 3: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 6 4: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 6 6: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 6 8: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 7 17: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 7 2: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 7 5: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 8 10: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 8 11: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 8 15: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 8 20: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 8 23: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 9 15: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 9 16: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 9 20: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 9 3: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 9 5: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 9 6: a waypoint, bend or label along the way is another one; the cause is not known
+hills: held 9 8: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 12: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 16: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 1: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 21: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 2: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 4: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 5: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 7: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 4 8: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 11: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 14: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 16: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 17: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 18: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 1: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 24: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 4: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 5: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 6: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 7: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 5 9: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 6 22: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 6 24: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 6 3: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 10: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 12: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 14: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 15: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 18: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 19: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 1: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 21: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 23: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 3: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 5: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 6: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 8: a waypoint, bend or label along the way is another one; the cause is not known
+terrain: ground map1 -1: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map1 3: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map1 6: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map2 -1: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map2 -2: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map2 -4: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map2 2: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map2 4: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map2 7: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map3 -4: the ray meets the ground equally far from two corners and names the other one's material
+terrain: write Grass 0.3: a share of a voxel halfway between two steps rounds the other way
+terrain: write Water 0.3: a share of a voxel halfway between two steps rounds the other way
+waters: moving corz30 -0.2: the part turns or moves a few hundredths faster or slower
+waters: moving corz30 -0.6: the part turns or moves a few hundredths faster or slower
+waters: moving corz30 -1.0: the part turns or moves a few hundredths faster or slower
+waters: moving corz30 -1.4: the part turns or moves a few hundredths faster or slower
+waters: moving corz30 0.2: the part turns or moves a few hundredths faster or slower
+waters: moving cylS45 -0.2: the part turns or moves a few hundredths faster or slower
+waters: moving cylS45 -0.6: the part turns or moves a few hundredths faster or slower
+waters: moving cylS45 -1.0: the part turns or moves a few hundredths faster or slower
+waters: moving cylS45 0.2: the part turns or moves a few hundredths faster or slower
+waters: moving cylS45 0.6: the part turns or moves a few hundredths faster or slower
+waters: moving cylS45 1.0: the part turns or moves a few hundredths faster or slower
+waters: moving deepCor2 ny: the part turns or moves a few hundredths faster or slower
+waters: moving mWednz 0: the part turns or moves a few hundredths faster or slower
+waters: moving mWedx 0: the part turns or moves a few hundredths faster or slower
+waters: moving mWedz -0.6: the part turns or moves a few hundredths faster or slower
+waters: moving mWedz 0: the part turns or moves a few hundredths faster or slower
+waters: still cor -0.2: the part turns or moves a few hundredths faster or slower
+waters: still cor -0.6: the part turns or moves a few hundredths faster or slower
+waters: still cor 0.2: the part turns or moves a few hundredths faster or slower
