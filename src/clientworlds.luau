@@ -277,7 +277,8 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 		-- What the client left alone is where the server has it.
 		local cf = if original and not keys.CFrame then original.CFrame else p.CFrame
 		local size = if original and not keys.Size then original.Size else p.Size
-		host.upsert(id, cf, size, host.shapeKind(p), p.CanCollide and not host.embodied(original or p), c.view)
+		local body = p.CanCollide and host.embodied(original or p)
+		host.upsert(id, cf, size, host.shapeKind(p), p.CanCollide and not body, c.view, body)
 		return true
 	end
 	host.updateOwn = update

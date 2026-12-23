@@ -145,6 +145,9 @@ impl Body {
 #[derive(Default)]
 struct World {
     parts: HashMap<u32, Body>,
+    // Colliding parts of living characters' bodies: others stand on them and climb them,
+    // but meet them side by side in Luau.
+    flesh: HashSet<u32>,
     grid: HashMap<Cell, Vec<u32>>,
     large: Vec<u32>,
     // Parts a path search treats as open, from PassThrough modifiers. Empty
@@ -367,10 +370,50 @@ impl World {
     // hits it averages. The middle three hold it up; when all of them miss, rays under
     // the four corners do. They start at the bottom of the torso and end `reach`
     // below the feet. `walkable` is the cosine of the steepest slope that holds it.
+    // What a climber's eyes find: the nearest part each of a fan of level rays hits, with
+    // its distance and normal. The rays leave a line up from `from`, `step` apart.
+    fn rungs(&self, from: V, step: f32, count: usize, d: V) -> Vec<Option<(u32, f32, V)>> {
+        let top = from + V::Y * (step * count as f32);
+        let ids: Vec<u32> = self
+            .nearby(&Aabb::new(
+                from.min(top).min(from + d).min(top + d),
+                from.max(top).max(from + d).max(top + d),
+            ))
+            .into_iter()
+            .filter(|id| {
+                (self.parts[id].solid || self.flesh.contains(id))
+                    && !self.ignore.borrow().contains(id)
+            })
+            .collect();
+        if ids.is_empty() {
+            return vec![];
+        }
+        let length = d.length();
+        (0..count)
+            .map(|i| {
+                let at = from + V::Y * (step * i as f32);
+                let mut best: Option<(u32, f32, V)> = None;
+                for id in &ids {
+                    let part = &self.parts[id];
+                    // One that starts inside a part is no distance from it.
+                    if part.shape.contains_point(&part.pose, at) {
+                        best = Some((*id, 0., V::Y));
+                        break;
+                    }
+                    if let Some((t, n)) = exact::ray(part.shape.as_ref(), &part.pose, at, d, 1.)
+                        && best.is_none_or(|(_, least, _)| t * length < least)
+                    {
+                        best = Some((*id, t * length, n));
+                    }
+                }
+                best
+            })
+            .collect()
+    }
     fn footing(&self, p: V, b: &Figure, stand: f32, walkable: f32) -> Option<(f32, V, u32)> {
         let half = b.torso;
         let start = p - V::Y * (half.y - 0.05);
-        let length = stand + 2. - half.y + 0.05;
+        let length = stand * 1.7 - half.y + 0.05;
         if length <= 0. {
             return None;
         }
@@ -383,7 +426,11 @@ impl World {
             let mut best: Option<(f32, V, u32)> = None;
             for id in &ids {
                 let part = &self.parts[id];
-                if !self.blocks(*id) {
+                // A leg that starts inside a part passes out of it, as in Studio.
+                if self.ignore.borrow().contains(id)
+                    || !(part.solid || self.flesh.contains(id))
+                    || part.shape.contains_point(&part.pose, at)
+                {
                     continue;
                 }
                 if let Some((t, n)) = exact::ray(part.shape.as_ref(), &part.pose, at, -V::Y, length)
@@ -527,30 +574,36 @@ fn sweep(b: &Body, s: &dyn Shape, at: &Pose, d: V) -> Option<(f32, V)> {
     Some((h.time_of_impact, b.pose.rotation * h.normal1))
 }
 
+// A part's number, place, size, shape, whether it is solid, the view it belongs to, and
+// whether it is a living character's body.
+type Upsert = (
+    u32,
+    Ref<CFrame>,
+    Ref<Vector3>,
+    String,
+    bool,
+    Option<u32>,
+    Option<bool>,
+);
 fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let w = Rc::new(RefCell::new(World::default()));
     let scene = w.clone();
     host.set(
         "upsert",
-        lua.create_function(
-            move |_,
-                  (id, cf, size, kind, solid, view): (
-                u32,
-                Ref<CFrame>,
-                Ref<Vector3>,
-                String,
-                bool,
-                Option<u32>,
-            )| {
-                let b = Body::new(&cf, &size, &kind, solid)?;
-                let mut world = scene.borrow_mut();
-                if let Some(view) = view {
-                    world.owners.insert(id, view);
-                }
-                world.change(id, Some(b));
-                Ok(())
-            },
-        )?,
+        lua.create_function(move |_, (id, cf, size, kind, solid, view, flesh): Upsert| {
+            let b = Body::new(&cf, &size, &kind, solid)?;
+            let mut world = scene.borrow_mut();
+            if flesh.unwrap_or(false) {
+                world.flesh.insert(id);
+            } else {
+                world.flesh.remove(&id);
+            }
+            if let Some(view) = view {
+                world.owners.insert(id, view);
+            }
+            world.change(id, Some(b));
+            Ok(())
+        })?,
     )?;
     // look(n) sets whose parts queries see and returns whose they saw.
     let scene = w.clone();
@@ -709,6 +762,40 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     Some((y, n, id)) => (Some(y), Some(lua_vec(n)), Some(id)),
                     None => (None, None, None),
                 })
+            },
+        )?,
+    )?;
+    // rungs returns a part id or 0, a distance and a normal for each ray, or nil when
+    // nothing is near.
+    let scene = w.clone();
+    host.set(
+        "rungs",
+        lua.create_function(
+            move |lua,
+                  (from, step, count, d, ignore): (
+                Ref<Vector3>,
+                f32,
+                usize,
+                Ref<Vector3>,
+                Option<Vec<u32>>,
+            )| {
+                let world = scene.borrow();
+                world
+                    .ignore
+                    .replace(ignore.unwrap_or_default().into_iter().collect());
+                let found = world.rungs(vec(&from), step, count, vec(&d));
+                world.ignore.borrow_mut().clear();
+                if found.iter().all(Option::is_none) {
+                    return Ok(None);
+                }
+                let out = lua.create_table()?;
+                for (i, hit) in found.into_iter().enumerate() {
+                    let (id, t, n) = hit.unwrap_or((0, 0., V::Y));
+                    out.raw_set(3 * i + 1, id)?;
+                    out.raw_set(3 * i + 2, t)?;
+                    out.raw_set(3 * i + 3, lua_vec(n))?;
+                }
+                Ok(Some(out))
             },
         )?,
     )?;
