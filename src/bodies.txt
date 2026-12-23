@@ -1,0 +1,192 @@
+# R6
+1	Part	Head	Size=V(2,1,1)	CFrame=CF(0,19.5,22.5,-1,0,0,0,1,0,0,0,-1)	TopSurface=Enum.SurfaceType.Smooth	Locked=true	FormFactor=Enum.FormFactor.Symmetric
+2	SpecialMesh	Mesh	Scale=V(1.25,1.25,1.25)
+2	Decal	face	Texture=rbxasset://textures/face.png
+2	Attachment	HairAttachment	CFrame=CF(0,0.6,0)
+2	Attachment	HatAttachment	CFrame=CF(0,0.6,0)
+2	Attachment	FaceFrontAttachment	CFrame=CF(0,0,-0.6)
+2	Attachment	FaceCenterAttachment
+1	Part	Torso	Size=V(2,2,1)	CFrame=CF(0,18,22.5,-1,0,0,0,1,0,0,0,-1)	LeftParamA=0	LeftParamB=0	RightParamA=0	RightParamB=0	LeftSurface=Enum.SurfaceType.Weld	RightSurface=Enum.SurfaceType.Weld	Locked=true	FormFactor=Enum.FormFactor.Symmetric
+2	Decal	roblox
+2	Attachment	NeckAttachment	CFrame=CF(0,1,0)
+2	Attachment	BodyFrontAttachment	CFrame=CF(0,0,-0.5)
+2	Attachment	BodyBackAttachment	CFrame=CF(0,0,0.5)
+2	Attachment	LeftCollarAttachment	CFrame=CF(-1,1,0)
+2	Attachment	RightCollarAttachment	CFrame=CF(1,1,0)
+2	Attachment	WaistFrontAttachment	CFrame=CF(0,-1,-0.5)
+2	Attachment	WaistCenterAttachment	CFrame=CF(0,-1,0)
+2	Attachment	WaistBackAttachment	CFrame=CF(0,-1,0.5)
+2	Motor6D	Right Shoulder	Part0=@Torso	Part1=@Right Arm	C0=CF(1,0.5,0,0,0,1,0,1,0,-1,0,0)	C1=CF(-0.5,0.5,0,0,0,1,0,1,0,-1,0,0)	MaxVelocity=0.1
+2	Motor6D	Left Shoulder	Part0=@Torso	Part1=@Left Arm	C0=CF(-1,0.5,0,0,0,-1,0,1,0,1,0,0)	C1=CF(0.5,0.5,0,0,0,-1,0,1,0,1,0,0)	MaxVelocity=0.1
+2	Motor6D	Right Hip	Part0=@Torso	Part1=@Right Leg	C0=CF(1,-1,0,0,0,1,0,1,0,-1,0,0)	C1=CF(0.5,1,0,0,0,1,0,1,0,-1,0,0)	MaxVelocity=0.1
+2	Motor6D	Left Hip	Part0=@Torso	Part1=@Left Leg	C0=CF(-1,-1,0,0,0,-1,0,1,0,1,0,0)	C1=CF(-0.5,1,0,0,0,-1,0,1,0,1,0,0)	MaxVelocity=0.1
+2	Motor6D	Neck	Part0=@Torso	Part1=@Head	C0=CF(0,1,0,-1,0,0,0,0,1,0,1,0)	C1=CF(0,-0.5,0,-1,0,0,0,0,1,0,1,0)	MaxVelocity=0.1
+1	Part	Left Arm	Size=V(1,2,1)	CFrame=CF(1.5,18,22.5,-1,0,0,0,1,0,0,0,-1)	CanCollide=false	Locked=true	FormFactor=Enum.FormFactor.Symmetric
+2	Attachment	LeftShoulderAttachment	CFrame=CF(0,1,0)
+2	Attachment	LeftGripAttachment	CFrame=CF(0,-1,0)
+1	Part	Right Arm	Size=V(1,2,1)	CFrame=CF(-1.5,18,22.5,-1,0,0,0,1,0,0,0,-1)	CanCollide=false	Locked=true	FormFactor=Enum.FormFactor.Symmetric
+2	Attachment	RightShoulderAttachment	CFrame=CF(0,1,0)
+2	Attachment	RightGripAttachment	CFrame=CF(0,-1,0)
+1	Part	Left Leg	Size=V(1,2,1)	CFrame=CF(0.5,16,22.5,-1,0,0,0,1,0,0,0,-1)	CanCollide=false	BottomSurface=Enum.SurfaceType.Smooth	Locked=true	FormFactor=Enum.FormFactor.Symmetric
+2	Attachment	LeftFootAttachment	CFrame=CF(0,-1,0)
+1	Part	Right Leg	Size=V(1,2,1)	CFrame=CF(-0.5,16,22.5,-1,0,0,0,1,0,0,0,-1)	CanCollide=false	BottomSurface=Enum.SurfaceType.Smooth	Locked=true	FormFactor=Enum.FormFactor.Symmetric
+2	Attachment	RightFootAttachment	CFrame=CF(0,-1,0)
+1	Humanoid	Humanoid
+1	Part	HumanoidRootPart	Size=V(2,2,1)	CFrame=CF(0,18,22.5,-1,0,0,0,1,0,0,0,-1)	LeftParamA=0	LeftParamB=0	RightParamA=0	RightParamB=0	Transparency=1	CanCollide=false	TopSurface=Enum.SurfaceType.Smooth	BottomSurface=Enum.SurfaceType.Smooth	Locked=true	FormFactor=Enum.FormFactor.Symmetric
+2	Attachment	RootAttachment
+2	Motor6D	RootJoint	Part0=@HumanoidRootPart	Part1=@Torso	C0=CF(0,0,0,-1,0,0,0,0,1,0,1,0)	C1=CF(0,0,0,-1,0,0,0,0,1,0,1,0)	MaxVelocity=0.1
+1	Animate	Animate
+1	BodyColors	Body Colors
+# R15
+1	Part	HumanoidRootPart	Size=V(2,2,1)	CFrame=CF(0,0,0)	Transparency=1
+2	Attachment	RootRigAttachment	CFrame=CF(0,-1,0)	Original=V(0,-0.35,0)
+2	Vector3Value	OriginalSize
+2	Attachment	RootAttachment	CFrame=CF(0,0,0)
+1	MeshPart	LeftHand	Size=V(1,0.3001003,1)	CFrame=CF(-1.500006,-0.8500485,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430070991	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	LeftHand	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071100	CageOrigin=CF(-0.0042768,-0.0129786,-0.0058384)	ImportOrigin=CF(1.528255,-0.1262214,0.0060814)
+2	Attachment	LeftWristRigAttachment	CFrame=CF(0.000479,0.1250454,0)
+2	Attachment	LeftGripAttachment	CFrame=CF(0,-0.1499545,0,1,0,0,0,0,1,0,-1,0)
+2	Vector3Value	OriginalSize
+2	AnimationConstraint	LeftWrist	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@LeftLowerArm	Part1=@LeftHand
+2	BallSocketConstraint	LeftWristBallSocket	LimitsEnabled=true	MaxFrictionTorque=16.17963	TwistLimitsEnabled=true	TwistLowerAngle=-10	TwistUpperAngle=10	UpperAngle=30
+1	MeshPart	RightHand	Size=V(1,0.3001003,1)	CFrame=CF(1.500005,-0.8500487,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430070997	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	RightHand	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071147	CageOrigin=CF(0.0042768,-0.0129786,-0.0058384)	ImportOrigin=CF(-1.528255,-0.1262214,0.0060814)
+2	Attachment	RightWristRigAttachment	CFrame=CF(0,0.1250454,0)
+2	Attachment	RightGripAttachment	CFrame=CF(0,-0.1499545,0,1,0,0,0,0,1,0,-1,0)
+2	Vector3Value	OriginalSize
+2	AnimationConstraint	RightWrist	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@RightLowerArm	Part1=@RightHand
+2	BallSocketConstraint	RightWristBallSocket	LimitsEnabled=true	MaxFrictionTorque=16.17963	TwistLimitsEnabled=true	TwistLowerAngle=-10	TwistUpperAngle=10	UpperAngle=30
+1	MeshPart	LeftLowerArm	Size=V(1,1.051899,1)	CFrame=CF(-1.500005,-0.224072,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071005	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	LeftLowerArm	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071121	CageOrigin=CF(-0.0042084,-0.2436482,-0.0059923)	ImportOrigin=CF(1.50261,-0.4834642,0.0062417)
+2	Attachment	LeftElbowRigAttachment	CFrame=CF(0.0004786,0.2586882,0)
+2	Attachment	LeftWristRigAttachment	CFrame=CF(0.0004786,-0.5009287,0)
+2	Vector3Value	OriginalSize
+2	AnimationConstraint	LeftElbow	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@LeftUpperArm	Part1=@LeftLowerArm
+2	BallSocketConstraint	LeftElbowBallSocket	LimitsEnabled=true	MaxFrictionTorque=55.8828	TwistLimitsEnabled=true	TwistLowerAngle=5	TwistUpperAngle=120	UpperAngle=20
+1	MeshPart	RightLowerArm	Size=V(1,1.051899,1)	CFrame=CF(1.500006,-0.2240722,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071013	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	RightLowerArm	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071157	CageOrigin=CF(0.0042084,-0.2436482,-0.0059923)	ImportOrigin=CF(-1.50261,-0.4834642,0.0062417)
+2	Attachment	RightElbowRigAttachment	CFrame=CF(0,0.2585795,0)
+2	Attachment	RightWristRigAttachment	CFrame=CF(0,-0.5009287,0)
+2	Vector3Value	OriginalSize
+2	AnimationConstraint	RightElbow	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@RightUpperArm	Part1=@RightLowerArm
+2	BallSocketConstraint	RightElbowBallSocket	LimitsEnabled=true	MaxFrictionTorque=55.8828	TwistLimitsEnabled=true	TwistLowerAngle=5	TwistUpperAngle=120	UpperAngle=20
+1	MeshPart	LeftUpperArm	Size=V(1,1.168699,1)	CFrame=CF(-1.500006,0.3686748,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071044	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	LeftUpperArm	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071112	CageOrigin=CF(-0.0041986,0.1256638,-0.0059923)	ImportOrigin=CF(1.5026,-1.410676,0.0062417)
+2	Attachment	LeftShoulderRigAttachment	CFrame=CF(0.5000004,0.3943267,0)
+3	Attachment	JointRotation	CFrame=CF(0,0,0,0,-1,0,-1,0,0,0,0,-1)
+2	Attachment	LeftElbowRigAttachment	CFrame=CF(0.0004792,-0.3340564,0)
+2	Attachment	LeftShoulderAttachment	CFrame=CF(0,0.5843266,0)
+2	Vector3Value	OriginalSize
+2	NoCollisionConstraint	LeftHandNoCollision	Part0=@LeftUpperArm	Part1=@LeftHand
+2	AnimationConstraint	LeftShoulder	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@UpperTorso	Part1=@LeftUpperArm
+2	BallSocketConstraint	LeftShoulderBallSocket	LimitsEnabled=true	MaxFrictionTorque=47.93703	TwistLimitsEnabled=true	TwistLowerAngle=-85	TwistUpperAngle=85	UpperAngle=110
+1	MeshPart	RightUpperArm	Size=V(1,1.168699,1)	CFrame=CF(1.500006,0.3686746,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071041	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	RightUpperArm	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071148	CageOrigin=CF(0.0042065,0.1256638,-0.0059923)	ImportOrigin=CF(-1.502608,-1.410676,0.0062417)
+2	Attachment	RightShoulderRigAttachment	CFrame=CF(-0.5000007,0.3943267,0)
+3	Attachment	JointRotation	CFrame=CF(0,0,0,0,1,0,-1,0,0,0,0,1)
+2	Attachment	RightElbowRigAttachment	CFrame=CF(0,-0.3341651,0)
+2	Attachment	RightShoulderAttachment	CFrame=CF(0,0.5843266,0)
+2	Vector3Value	OriginalSize
+2	NoCollisionConstraint	RightHandNoCollision	Part0=@RightUpperArm	Part1=@RightHand
+2	AnimationConstraint	RightShoulder	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@UpperTorso	Part1=@RightUpperArm
+2	BallSocketConstraint	RightShoulderBallSocket	LimitsEnabled=true	MaxFrictionTorque=47.93703	TwistLimitsEnabled=true	TwistLowerAngle=-85	TwistUpperAngle=85	UpperAngle=110
+1	MeshPart	LeftFoot	Size=V(1,0.2999992,1)	CFrame=CF(-0.5000016,-2.850011,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071039	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	LeftFoot	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071146	CageOrigin=CF(-0.0012919,-0.0295126,-0.0064963)	ImportOrigin=CF(0.496894,1.811739,0.0062467)
+2	Attachment	LeftAnkleRigAttachment	CFrame=CF(0,0.1019397,0)
+2	Attachment	LeftFootAttachment	CFrame=CF(0.0182774,-0.1534603,-0.0502639)
+2	Vector3Value	OriginalSize
+2	AnimationConstraint	LeftAnkle	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@LeftLowerLeg	Part1=@LeftFoot
+2	BallSocketConstraint	LeftAnkleBallSocket	LimitsEnabled=true	MaxFrictionTorque=25.25306	TwistLimitsEnabled=true	TwistLowerAngle=-10	TwistUpperAngle=10	UpperAngle=10
+1	MeshPart	LeftLowerLeg	Size=V(1,1.1931,1)	CFrame=CF(-0.5000017,-2.200912,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071049	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	LeftLowerLeg	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071153	CageOrigin=CF(-0.0013091,-0.0784779,-0.0066851)	ImportOrigin=CF(0.5049131,1.183305,0.0064282)
+2	Attachment	LeftKneeRigAttachment	CFrame=CF(0,0.3790184,0)
+2	Attachment	LeftAnkleRigAttachment	CFrame=CF(0,-0.5471572,0)
+2	Vector3Value	OriginalSize
+2	AnimationConstraint	LeftKnee	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@LeftUpperLeg	Part1=@LeftLowerLeg
+2	BallSocketConstraint	LeftKneeBallSocket	LimitsEnabled=true	MaxFrictionTorque=67.24042	TwistLimitsEnabled=true	TwistLowerAngle=-120	TwistUpperAngle=-5	UpperAngle=5
+1	MeshPart	UpperTorso	Size=V(2,1.6,1)	CFrame=CF(0,0.1999837,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071038	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	UpperTorso	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071117	CageOrigin=CF(0,-0.0215885,-0.00821)	ImportOrigin=CF(0,-1.105851,0.0079612)
+2	Attachment	WaistRigAttachment	CFrame=CF(0,-0.7999857,0)
+2	Attachment	NeckRigAttachment	CFrame=CF(0,0.8000171,0)
+2	Attachment	LeftShoulderRigAttachment	CFrame=CF(-1,0.5630171,0)
+3	Attachment	JointRotation	CFrame=CF(0,0,0,-1,0,0,0,1,0,0,0,-1)
+2	Attachment	RightShoulderRigAttachment	CFrame=CF(0.9999999,0.5630171,0)
+3	Attachment	JointRotation	CFrame=CF(0,0,0)
+2	Attachment	BodyFrontAttachment	CFrame=CF(0,-0.1999857,-0.4999999)
+2	Attachment	BodyBackAttachment	CFrame=CF(0,-0.1999857,0.5)
+2	Attachment	LeftCollarAttachment	CFrame=CF(-0.9999999,0.800017,0)
+2	Attachment	NeckAttachment	CFrame=CF(0,0.8000171,0)
+2	Attachment	RightCollarAttachment	CFrame=CF(0.9999999,0.8000168,0)
+2	Vector3Value	OriginalSize
+2	NoCollisionConstraint	HumanoidRootPartNoCollision	Part0=@UpperTorso	Part1=@HumanoidRootPart
+2	NoCollisionConstraint	RightUpperLegNoCollision	Part0=@UpperTorso	Part1=@RightUpperLeg
+2	NoCollisionConstraint	LeftUpperLegNoCollision	Part0=@UpperTorso	Part1=@LeftUpperLeg
+2	NoCollisionConstraint	LeftLowerLegNoCollision	Part0=@UpperTorso	Part1=@LeftLowerLeg
+2	NoCollisionConstraint	RightLowerLegNoCollision	Part0=@UpperTorso	Part1=@RightLowerLeg
+2	NoCollisionConstraint	LeftLowerArmNoCollision	Part0=@UpperTorso	Part1=@LeftLowerArm
+2	NoCollisionConstraint	RightLowerArmNoCollision	Part0=@UpperTorso	Part1=@RightLowerArm
+2	AnimationConstraint	Waist	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@LowerTorso	Part1=@UpperTorso
+2	BallSocketConstraint	WaistBallSocket	LimitsEnabled=true	MaxFrictionTorque=40.5195	TwistLimitsEnabled=true	TwistLowerAngle=-40	TwistUpperAngle=20	UpperAngle=20
+1	MeshPart	LeftUpperLeg	Size=V(1,1.2166,0.9998989)	CFrame=CF(-0.5000018,-1.420788,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071065	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	LeftUpperLeg	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071131	CageOrigin=CF(-0.0006523,0.0421983,-0.006633)	ImportOrigin=CF(0.5042564,0.3365313,0.0064281)
+2	Attachment	LeftHipRigAttachment	CFrame=CF(0,0.4207821,0)
+2	Attachment	LeftKneeRigAttachment	CFrame=CF(0,-0.4011024,0)
+2	Vector3Value	OriginalSize
+2	NoCollisionConstraint	RightUpperLegNoCollision	Part0=@LeftUpperLeg	Part1=@RightUpperLeg
+2	NoCollisionConstraint	LeftFootNoCollision	Part0=@LeftUpperLeg	Part1=@LeftFoot
+2	AnimationConstraint	LeftHip	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@LowerTorso	Part1=@LeftUpperLeg
+2	BallSocketConstraint	LeftHipBallSocket	LimitsEnabled=true	MaxFrictionTorque=24.02519	TwistLimitsEnabled=true	TwistLowerAngle=-5	TwistUpperAngle=80	UpperAngle=40
+1	MeshPart	RightFoot	Size=V(1,0.2999992,1)	CFrame=CF(0.5000021,-2.850011,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071082	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	RightFoot	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071175	CageOrigin=CF(0.0012919,-0.0295135,-0.0064963)	ImportOrigin=CF(-0.496894,1.81174,0.0062467)
+2	Attachment	RightAnkleRigAttachment	CFrame=CF(0,0.1019396,7.64e-05)
+2	Attachment	RightFootAttachment	CFrame=CF(-0.0182774,-0.1534603,-0.0502639)
+2	Vector3Value	OriginalSize
+2	AnimationConstraint	RightAnkle	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@RightLowerLeg	Part1=@RightFoot
+2	BallSocketConstraint	RightAnkleBallSocket	LimitsEnabled=true	MaxFrictionTorque=25.25306	TwistLimitsEnabled=true	TwistLowerAngle=-10	TwistUpperAngle=10	UpperAngle=10
+1	MeshPart	RightLowerLeg	Size=V(1,1.1931,1)	CFrame=CF(0.5000021,-2.200912,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071105	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	RightLowerLeg	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071172	CageOrigin=CF(0.0013091,-0.0784778,-0.0066851)	ImportOrigin=CF(-0.5049131,1.183305,0.0064282)
+2	Attachment	RightKneeRigAttachment	CFrame=CF(0,0.3791743,2.56e-05)
+2	Attachment	RightAnkleRigAttachment	CFrame=CF(0,-0.5471572,7.63e-05)
+2	Vector3Value	OriginalSize
+2	AnimationConstraint	RightKnee	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@RightUpperLeg	Part1=@RightLowerLeg
+2	BallSocketConstraint	RightKneeBallSocket	LimitsEnabled=true	MaxFrictionTorque=67.24042	TwistLimitsEnabled=true	TwistLowerAngle=-120	TwistUpperAngle=-5	UpperAngle=5
+1	MeshPart	LowerTorso	Size=V(2,0.4001007,1)	CFrame=CF(0,-0.8000308,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071109	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	LowerTorso	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071134	CageOrigin=CF(0,-0.0171341,-0.0064772)	ImportOrigin=CF(0,-0.1790613,0.0062284)
+2	Attachment	RootRigAttachment	CFrame=CF(0,-0.1999723,0)
+2	Attachment	WaistRigAttachment	CFrame=CF(0,0.2000249,0)
+2	Attachment	LeftHipRigAttachment	CFrame=CF(-0.5000001,-0.1999723,0)
+2	Attachment	RightHipRigAttachment	CFrame=CF(0.4999999,-0.1999723,-1.91e-05)
+2	Attachment	WaistBackAttachment	CFrame=CF(0,-0.1999723,0.5000001)
+2	Attachment	WaistCenterAttachment	CFrame=CF(0,-0.1999723,0)
+2	Attachment	WaistFrontAttachment	CFrame=CF(0,-0.1999723,-0.5000001)
+2	Vector3Value	OriginalSize
+2	NoCollisionConstraint	LeftUpperArmNoCollision	Part0=@LowerTorso	Part1=@LeftUpperArm
+2	NoCollisionConstraint	RightUpperArmNoCollision	Part0=@LowerTorso	Part1=@RightUpperArm
+2	NoCollisionConstraint	LeftLowerLegNoCollision	Part0=@LowerTorso	Part1=@LeftLowerLeg
+2	NoCollisionConstraint	RightLowerLegNoCollision	Part0=@LowerTorso	Part1=@RightLowerLeg
+2	AnimationConstraint	Root	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@HumanoidRootPart	Part1=@LowerTorso
+1	MeshPart	RightUpperLeg	Size=V(1,1.2166,0.9998989)	CFrame=CF(0.500002,-1.420788,4.78e-05)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071119	CanCollide=false	RenderFidelity=Enum.RenderFidelity.Precise
+2	WrapTarget	RightUpperLeg	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=7430071161	CageOrigin=CF(0.0006523,0.0421983,-0.006633)	ImportOrigin=CF(-0.5042564,0.3365313,0.0064281)
+2	Attachment	RightHipRigAttachment	CFrame=CF(0,0.4207823,-6.67e-05)
+2	Attachment	RightKneeRigAttachment	CFrame=CF(0,-0.4009465,-2.19e-05)
+2	Vector3Value	OriginalSize
+2	NoCollisionConstraint	RightFootNoCollision	Part0=@RightUpperLeg	Part1=@RightFoot
+2	AnimationConstraint	RightHip	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@LowerTorso	Part1=@RightUpperLeg
+2	BallSocketConstraint	RightHipBallSocket	LimitsEnabled=true	MaxFrictionTorque=24.02519	TwistLimitsEnabled=true	TwistLowerAngle=-5	TwistUpperAngle=80	UpperAngle=40
+1	Humanoid	Humanoid
+1	MeshPart	Head	Size=V(1.196195,1.202944,1.197909)	CFrame=CF(0,1.586006,0)	MeshId=https://assetdelivery.roblox.com/v1/asset/?id=123480233606534	TextureID=https://assetdelivery.roblox.com/v1/asset/?id=111092388570647	RenderFidelity=Enum.RenderFidelity.Precise
+2	Attachment	FaceCenterAttachment	CFrame=CF(0,-0.094,0)
+2	Attachment	FaceFrontAttachment	CFrame=CF(0,0,-0.6)
+2	Attachment	HairAttachment	CFrame=CF(0,0.6,0)
+2	Attachment	HatAttachment	CFrame=CF(0,0.6,0)
+2	Attachment	NeckRigAttachment	CFrame=CF(0,-0.586,0)
+2	Vector3Value	OriginalSize
+2	WrapTarget	Head	CageMeshId=https://assetdelivery.roblox.com/v1/asset/?id=76523574292282	CageOrigin=CF(0,0.0359496,0.0126283)	ImportOrigin=CF(0,-2.617924,-0.0126226)
+2	FaceControls	FaceControls
+2	NoCollisionConstraint	HumanoidRootPartNoCollision	Part0=@Head	Part1=@HumanoidRootPart
+2	NoCollisionConstraint	LeftUpperArmNoCollision	Part0=@Head	Part1=@LeftUpperArm
+2	NoCollisionConstraint	RightUpperArmNoCollision	Part0=@Head	Part1=@RightUpperArm
+2	AnimationConstraint	Neck	IsKinematic=true	MaxForce=0	MaxTorque=3000	Part0=@UpperTorso	Part1=@Head
+2	BallSocketConstraint	NeckBallSocket	LimitsEnabled=true	MaxFrictionTorque=37.7048	TwistLimitsEnabled=true	TwistLowerAngle=-40	TwistUpperAngle=40
+1	Animate	Animate
+1	BodyColors	Body Colors

@@ -289,6 +289,7 @@ fn r15_rigs_stand_on_the_hip_height_roblox_presets() {
  assert((plain.Head.HatAttachment.Position-V(0,0.6,0)).Magnitude<1e-4 and plain.HumanoidRootPart:FindFirstChild("RootAttachment"))
  local mix=rig(mixed)
  assert((mix.Head.Size-V(1.3697,1.3933,1.3717)).Magnitude<1e-3 and (mix.RightFoot.Size-V(1.1391,0.3215,1.0997)).Magnitude<1e-3, tostring(mix.Head.Size))
+ mix.HumanoidRootPart.Anchored=true mix.Parent=workspace
  local at=mix.HumanoidRootPart.CFrame:PointToObjectSpace(mix.RightFoot.Position)
  assert((at-V(0.5546,-3.161,0)).Magnitude<1e-3 and (mix.Head.HatAttachment.Position-V(0,0.6949,0)).Magnitude<1e-3, tostring(at))
  -- A part tagged as made for Rthro normal proportions keeps its size on an Rthro
@@ -1784,11 +1785,13 @@ fn character_joints_break_on_death_and_ragdoll() {
  assert(neck.Part0==r6.Torso and neck.Part1==r6.Head and neck.C0==CFrame.new(0,1,0,-1,0,0,0,0,1,0,1,0))
  assert(r6.HumanoidRootPart.RootJoint.Part1==r6.Torso and r6.Torso["Left Hip"].C1==CFrame.new(-0.5,1,0,0,0,-1,0,1,0,1,0,0))
  for _,j in r6:GetDescendants() do if j:IsA("Motor6D") then assert(placed(j),j.Name) end end
+ -- The parts of an R15 body take their places by the joints once in the world.
  -- R15 under the joint upgrade: kinematic AnimationConstraints, ball sockets and
  -- no-collision pairs, joining the whole body into one assembly.
  local r15=Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R15)
  assert(count(r15,"AnimationConstraint")==15 and count(r15,"BallSocketConstraint")==14 and count(r15,"NoCollisionConstraint")==19)
  assert(count(r15,"Motor6D")==0)
+ r15.Parent=workspace
  local wrist=r15.LeftHand.LeftWrist
  assert(wrist.IsKinematic and wrist.Attachment0.Parent==r15.LeftLowerArm and wrist.Attachment1.Parent==r15.LeftHand)
  assert(near(wrist.Attachment0.WorldPosition,wrist.Attachment1.WorldPosition))
@@ -1799,7 +1802,6 @@ fn character_joints_break_on_death_and_ragdoll() {
  assert(r15.Head.HumanoidRootPartNoCollision.Part1==r15.HumanoidRootPart)
  -- A new Motor6D's Transform is the identity.
  assert(Instance.new("Motor6D").Transform==CFrame.identity and not pcall(function() Instance.new("Motor6D").Transform=1 end))
- r15.Parent=workspace
  -- A humanoid's joints hold its parts to its root; a disabled joint lets a limb go.
  wrist.Enabled=false
  assert(#r15.HumanoidRootPart:GetConnectedParts(true)==15)
@@ -1815,6 +1817,7 @@ fn character_joints_break_on_death_and_ragdoll() {
  sp.AvatarJointUpgrade=Enum.RolloutState.Disabled
  local legacy=Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R15)
  assert(count(legacy,"Motor6D")==15 and count(legacy,"AnimationConstraint")==0 and count(legacy,"BallSocketConstraint")==0)
+ legacy.Parent=workspace
  local legacyNeck=legacy.Head.Neck
  assert(legacyNeck.C0==legacy.UpperTorso.NeckRigAttachment.CFrame and legacyNeck.C1==legacy.Head.NeckRigAttachment.CFrame)
  for _,j in legacy:GetDescendants() do if j:IsA("Motor6D") then assert(placed(j),j.Name) end end
@@ -5501,7 +5504,7 @@ fn a_humanoid_stands_where_its_legs_reach_the_ground() {
  local _,both=rig(V(-0.3,4,-60),R15,-90)
  -- It crosses a gap of a stud and a half without falling in.
  part(V(20,1,20),V(-10,-0.5,-120)) part(V(20,1,20),V(11.5,-0.5,-120))
- local walker,feet=rig(V(-6,3.2,-120))
+ local walker,feet=rig(V(-5.93,3.2,-120))
  task.wait(0.8)
  for _,r in runs do
   if r[3][3] then near(r[2].Position.Y,r[4],0.01,"held "..r[3][1]) assert(r[1]:GetState()==S.Running)

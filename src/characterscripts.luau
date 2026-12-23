@@ -303,7 +303,19 @@ end
 		local script = Instance.new("LocalScript")
 		script.Name = "Animate"
 		script.Source = ANIMATE
-		for _, entry in if rig == Enum.HumanoidRigType.R6 then R6 else R15 do
+		local function extra(class, name, value)
+			local o = Instance.new(class)
+			o.Name = name
+			if value then
+				o.Value = value
+			end
+			o.Parent = script
+		end
+		local r6 = rig == Enum.HumanoidRigType.R6
+		for i, entry in if r6 then R6 else R15 do
+			if i == 2 and not r6 then
+				extra("NumberValue", "ScaleDampeningPercent", 1)
+			end
 			local value = Instance.new("StringValue")
 			value.Name = entry[1]
 			for _, a in entry[2] do
@@ -320,15 +332,13 @@ end
 			end
 			value.Parent = script
 		end
-		local damp = Instance.new("NumberValue")
-		damp.Name = "ScaleDampeningPercent"
-		damp.Value = 1
-		damp.Parent = script
-		local emote = Instance.new("BindableFunction")
-		emote.Name = "PlayEmote"
-		emote.Parent = script
+		extra("BindableFunction", "PlayEmote")
+		if r6 then
+			extra("NumberValue", "ScaleDampeningPercent", 1)
+		end
 		return script
 	end
+	host.animateScript = animate
 
 	-- Adds the defaults StarterCharacterScripts does not replace to a character.
 	function host.defaultCharacterScripts(model, starter)

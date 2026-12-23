@@ -731,6 +731,13 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .set_name("@tools")
             .eval::<Function>()?,
     )?;
+    host.set("bodiesText", include_str!("bodies.txt"))?;
+    host.set(
+        "bodies",
+        lua.load(include_str!("bodies.luau"))
+            .set_name("@bodies")
+            .eval::<Function>()?,
+    )?;
     host.set(
         "prompts",
         lua.load(include_str!("prompts.luau"))
