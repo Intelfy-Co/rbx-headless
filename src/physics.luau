@@ -5059,6 +5059,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end
 	host.walking(host, parts, terrainParts)
+	host.swimming(host)
 	local function step(h, r, dt)
 		local WALK = host.walk
 		-- Movement properties come from the owning client's copy of the Humanoid.
@@ -5121,9 +5122,22 @@ return function(host, env, world, heartbeat, signal)
 		-- that does climbs down, until near the ground, where it walks off instead. With no
 		-- input it hangs still, and a jump throws it back at 45 degrees.
 		local climbing = r.state == S.Climbing
-		-- A humanoid whose root is in terrain water swims, as Roblox documents.
+		-- It swims from the end of the frame where its torso reached terrain water.
 		ensureGrid(p, p, 4 * scale)
-		local swim = not seated and enabled(h, S.Swimming) and host.inWater(p)
+		local soaked = r.soaked and not seated and enabled(h, S.Swimming)
+		r.soaked = nil
+		if soaked then
+			host.swim.enter(h, r, v, state)
+			r.lost = 1
+		end
+		local swim = r.state == S.Swimming
+			and not (h.Jump and not soaked and enabled(h, S.Jumping) and host.swim.surfaced(p))
+		if r.state == S.Swimming and not swim then
+			h.Jump, r.leap = false, true
+			host.swim.tell(h, r, v)
+		elseif host.hasWater and not swim and (r.state == S.Freefall or r.state == S.Jumping) then
+			v += host.swim.drag(r, v, gravity, dt)
+		end
 		local own = host.ownSolids(h, r)
 		local hold, look = false, root.CFrame.LookVector * flat
 		if not swim and not seated and look.Magnitude > 0.01 and enabled(h, S.Climbing) then
@@ -5143,7 +5157,7 @@ return function(host, env, world, heartbeat, signal)
 		local function glide(u, solid)
 			return host.glide(p, u, dt, right, torso, headAt, head, walkable, solid or own)
 		end
-		local q, speed, floor, spin
+		local q, speed, floor, spin, swam
 		local off = false
 		local carried, turn, press = zero, 0, nil
 		-- A jump leaves the ground 6% faster than JumpPower, or at the speed that reaches
@@ -5154,47 +5168,39 @@ return function(host, env, world, heartbeat, signal)
 				else math.sqrt(2 * gravity * math.max(m.JumpHeight, 0))
 		end
 		if swim then
-			-- Swimming moves at 87.5% of WalkSpeed, as Roblox documents. A held jump
-			-- swims up at that speed, and otherwise the humanoid floats up at 2 studs a
-			-- second; neither lifts its root out of the water, but a jump at the surface
-			-- leaps out. Roblox does not document how swimmers rise or float.
-			local swimming = r.state == S.Swimming
-			if not swimming then
-				state(h, S.Swimming)
-			end
-			local pace = 0.875 * m.WalkSpeed
-			local lateral = (v * flat):Lerp(r.dir * pace, math.min(1, dt * 12))
-			if lateral.Magnitude < 0.01 and r.dir == zero then
-				lateral = zero
-			end
-			local rise = if h.Jump then pace else 2
-			local y = v.Y + (rise - v.Y) * math.min(1, dt * 12)
-			local leapt = false
-			if y > 0 and not host.inWater(p + up * (y * dt)) then
-				if h.Jump and enabled(h, S.Jumping) then
-					y = takeoff()
-					leapt = true
-				else
-					y = 0
+			host.swim.tell(h, r, v)
+			local dir = if r.goal then r.dir else r.asked or r.dir
+			local mean, last, turned, twist = host.swim.stroke(
+				r, v, dir, m.WalkSpeed, h.Jump and not soaked and enabled(h, S.Jumping), gravity, dt, m.AutoRotate
+			)
+			h.Jump = false
+			ensureGrid(p, p + mean * dt, 4 * scale)
+			local u
+			u, r.shove, spin = host.moveCharacter(m.Parent, root, last, dt, false)
+			local wall, _, into
+			q, speed, floor, wall, _, into = host.glide(p, mean + u - last, dt, right, torso, headAt, head, walkable, own,
+				root.CFrame.Rotation, host.swim.shape(r, torso, headAt, head))
+			-- What was not deflected goes on at the frame's last velocity.
+			local off = speed - (mean + u - last)
+			if wall then
+				-- It rubs along a wall that it swims into.
+				local lost = math.min(into * WALK.friction(r, parts[wall]), speed.Magnitude)
+				if lost > 1e-3 then
+					q -= speed.Unit * (lost * dt)
+					u -= speed.Unit * lost
 				end
 			end
-			h.Jump = false
-			ensureGrid(p, p + (lateral + up * y) * dt, 4 * scale)
-			local u
-			u, r.shove, spin = host.moveCharacter(m.Parent, root, lateral + up * y, dt, false)
-			q, speed, floor = glide(u)
-			r.push, r.floorPart = u * flat, nil
+			speed = V(
+				if math.abs(off.X) < 1e-3 then u.X else speed.X,
+				if math.abs(off.Y) < 1e-3 then u.Y else speed.Y,
+				if math.abs(off.Z) < 1e-3 then u.Z else speed.Z
+			)
+			swam = if spin then CFrame.Angles(0, spin * dt, 0) * turned else turned
+			host.setSpin(root, twist)
+			r.push, r.floorPart, r.turning, r.sway = u * flat, nil, nil, nil
 			stats.steps += 1
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
-			local moved = speed.Magnitude
-			if not swimming or math.abs(moved - (r.swim or 0)) > 0.1 then
-				host.humanoidEvent(h, "Swimming", moved)
-				r.swim = moved
-			end
-			if leapt then
-				state(h, S.Jumping)
-			end
 		elseif hold then
 			if not climbing then
 				state(h, S.Climbing)
@@ -5287,6 +5293,10 @@ return function(host, env, world, heartbeat, signal)
 			local cramped = jumped and not WALK.headroom(h, r, parts)
 			if jumped and not cramped then
 				y = takeoff()
+				if r.state == S.Swimming then
+					-- The water holds it back for a piece of the frame.
+					y += host.swim.drag(r, up * y, gravity, dt / 4).Y
+				end
 				if leapt then
 					y *= math.sqrt(0.5)
 					pace = -look * y
@@ -5480,7 +5490,9 @@ return function(host, env, world, heartbeat, signal)
 			and host.playerOf(h.Parent)
 		local facing = owner and host.cameraFacing(owner)
 		local heading
-		if not still and not spin and not facing and r.dir.Magnitude > 0.01 and m.AutoRotate and not seated then
+		if swam then
+			heading = nil
+		elseif not still and not spin and not facing and r.dir.Magnitude > 0.01 and m.AutoRotate and not seated then
 			heading = WALK.face(r, root, r.dir, dt, not r.floorPart and not swim and not off)
 		else
 			r.turning = nil
@@ -5491,17 +5503,18 @@ return function(host, env, world, heartbeat, signal)
 		if not (hold or spin or facing or heading) and turn ~= 0 then
 			spin = turn
 		end
-		if spin or r.turning or r.spun then
+		if not swam and (spin or r.turning or r.spun) then
 			host.setSpin(root, up * (spin or r.turning or 0))
 			r.spun = spin ~= nil or r.turning ~= nil
 		end
-		local cf = if still
-			then CFrame.new(q) * root.CFrame.Rotation
+		local cf = if swam
+			then CFrame.new(q) * swam
+			elseif still then CFrame.new(q) * root.CFrame.Rotation
 			elseif spin then CFrame.new(q) * CFrame.Angles(0, spin * dt, 0) * root.CFrame.Rotation
 			elseif facing then CFrame.lookAt(q, q + facing)
 			elseif heading then CFrame.new(q) * heading
 			else CFrame.new(q) * root.CFrame.Rotation
-		if cf.UpVector.Y < 1 - 1e-7 or r.sway then
+		if not swam and (cf.UpVector.Y < 1 - 1e-7 or r.sway) then
 			cf = WALK.straighten(cf, r, dt)
 		end
 		-- Every part in the character, its accessories and tools included, moves with
@@ -5514,11 +5527,29 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if cf ~= root.CFrame then
 			for _, part in host.partsIn(h.Parent) do
-				if part ~= root and not part.Anchored and not (simulated and simulated(part)) then
+				-- A body that was loose until this frame still counts as such.
+				if
+					part ~= root
+					and not part.Anchored
+					and not (simulated and simulated(part) and host.assembly(part) ~= host.assembly(root))
+				then
 					host.place(part, move * part.CFrame)
 				end
 			end
 			host.place(root, cf)
+		end
+		-- Three quarters through each frame it finds whether it is in the water.
+		if host.hasWater and not seated and not r.forced and r.state ~= S.Jumping and enabled(h, S.Swimming) then
+			local wet = host.swim.reaches(r, speed * (-dt / 4))
+			if wet ~= (r.state == S.Swimming) then
+				-- It begins to swim with the next frame.
+				if wet then
+					r.soaked = true
+				elseif enabled(h, S.GettingUp) then
+					state(h, S.GettingUp)
+				end
+				r.lost = 1
+			end
 		end
 		if q.Y < here.FallenPartsDestroyHeight then
 			h.Health = 0
@@ -8022,7 +8053,8 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if want then
 			r.leap = want == S.Jumping or nil
-			if want == S.Swimming and now ~= want then
+			r.forced = want == S.Swimming or nil
+			if r.forced and now ~= want then
 				host.humanoidEvent(h, "Swimming", 0)
 			end
 			return want
@@ -8056,6 +8088,18 @@ return function(host, env, world, heartbeat, signal)
 			return if m.PlatformStand then nil else S.Running
 		elseif m.PlatformStand and enabled(h, S.PlatformStanding) then
 			return S.PlatformStanding
+		elseif
+			(now == S.FallingDown or now == S.GettingUp)
+			and enabled(h, S.Swimming)
+			and host.swim.reaches(r, (vel[r.root] or zero) / 80)
+		then
+			-- One that lies in water swims.
+			host.swim.enter(h, r, vel[r.root] or zero, state)
+			return nil
+		elseif now == S.Swimming and r.forced then
+			-- A script made it swim, which it gives up out of the water.
+			r.forced = nil
+			return if host.swim.reaches(r) then nil else S.GettingUp
 		elseif now == S.GettingUp then
 			return if tilt > 0.9 or still then S.Running else nil
 		elseif tilt < 0.7 and not still and TIPS[now] and enabled(h, S.FallingDown) then
@@ -8071,8 +8115,6 @@ return function(host, env, world, heartbeat, signal)
 			return if r.age >= 180 then S.GettingUp else nil
 		elseif now == S.Ragdoll then
 			return if calm then S.GettingUp else nil
-		elseif now == S.Swimming and not host.inWater(r.root.Position) then
-			return S.GettingUp
 		end
 		return nil
 	end
