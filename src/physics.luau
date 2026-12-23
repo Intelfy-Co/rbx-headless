@@ -5676,6 +5676,9 @@ return function(host, env, world, heartbeat, signal)
 		local root = r.root
 		-- The Workspace it is in: the server's, or its client's for one a client made.
 		local here = root:FindFirstAncestorOfClass("Workspace") or world
+		if r.goal and h.Parent and root.Parent then
+			WALK.toGoal(h, r, m, here, env.time())
+		end
 		if h.SeatPart and not (h.Parent and h:IsDescendantOf(here)) then
 			host.seats.unseat(h, r)
 		elseif r.seat and host.seats.held(h, r) then
@@ -5726,21 +5729,6 @@ return function(host, env, world, heartbeat, signal)
 		-- Surfaces up to MaxSlopeAngle (0 to 89 degrees) are ground the humanoid walks
 		-- up and stands on; steeper ones slide it down, as Roblox documents.
 		local walkable = math.cos(math.rad(math.clamp(m.MaxSlopeAngle, 0, 89))) - 1e-4
-		if r.goal then
-			if r.part and r.part.Parent then
-				r.goal = r.part.CFrame:PointToWorldSpace(r.offset)
-			end
-			local delta = (r.goal - p) * flat
-			-- It arrives a stud away, or farther at over 16 studs a second.
-			local arrived = delta.Magnitude < math.max(1, m.WalkSpeed / 16)
-			if arrived or env.time() - r.sent > 8 then
-				r.goal, r.part = nil, nil
-				r.dir = zero
-				h.MoveToFinished:fire(arrived)
-			else
-				r.dir = delta.Unit
-			end
-		end
 		-- A humanoid that faces a climbable surface catches it, moving or not, from the
 		-- ground or the air. While climbing it neither turns nor moves sideways: any input
 		-- that does not point away from the surface climbs up, at 70% of WalkSpeed, and one
@@ -5829,7 +5817,7 @@ return function(host, env, world, heartbeat, signal)
 			local climb = if r.dir:Dot(look) >= -1e-3 then pace else -pace
 			h.Jump = false
 			ensureGrid(p, p + (r.dir * m.WalkSpeed + up * climb) * dt, 4 * scale)
-			local ground, _, below = host.footing(p, right, torso, stand, walkable, own)
+			local ground, _, below = host.footing(p, right, torso, stand, own)
 			local side, move = zero, nil
 			if climb < 0 and ground and p.Y - ground <= 1.37 * stand then
 				climb, off = 0, true
@@ -5860,7 +5848,7 @@ return function(host, env, world, heartbeat, signal)
 			local ground, slope, below
 			local lying = r.state == S.PlatformStanding or r.state == S.Seated
 			if not lying then
-				ground, slope, below = host.footing(p, right, torso, stand, walkable, own)
+				ground, slope, below = host.footing(p, right, torso, stand, own)
 			end
 			r.near = ground ~= nil
 			local goal = ground and ground + stand
@@ -5892,7 +5880,8 @@ return function(host, env, world, heartbeat, signal)
 			-- What movers only offset the walk by is not part of it. WalkSpeed is the speed
 			-- along a slope.
 			local before, target = (v - (r.shove or zero)) * flat - carried, if standing then zero else r.dir * m.WalkSpeed
-			if ground and slope.Y < 1 then
+			local steep = on and slope.Y < walkable
+			if ground and slope.Y < 1 and not steep then
 				target /= math.max(1, (r.dir - up * (r.dir:Dot(slope) / slope.Y)).Magnitude)
 			end
 			-- ChangeState(Jumping) jumps even in the air, as Roblox's double jump
@@ -5904,6 +5893,8 @@ return function(host, env, world, heartbeat, signal)
 			if jumped then
 				-- It keeps its pace on the frame it jumps.
 				pace, lateral = before, before
+			elseif steep then
+				pace, lateral = WALK.slide(before, target, WALK.grip(r), dt, slope, gravity)
 			elseif (before - target).Magnitude > 1e-3 then
 				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt)
 			end
@@ -5960,8 +5951,16 @@ return function(host, env, world, heartbeat, signal)
 				last, mean = u, u
 			end
 			ensureGrid(p, p + u * flat * dt, 4 * scale)
-			local wall, normal, into
-			q, speed, floor, wall, normal, into = glide(u)
+			local wall, normal, into, face
+			q, speed, floor, wall, normal, into, face = glide(u)
+			local rubs = floor ~= 0 and on and not steep and not jumped and face.Y < 0.97 and carried == zero
+			if rubs then
+				q, last, floor = WALK.scrape(r, parts[floor], slope, p, v, target, goal, gravity, dt, function(at, w, time)
+					-- It sinks in a little under the push.
+					return host.glide(at, w, time, right, torso - WALK.sink, headAt, head, walkable, own)
+				end)
+				speed, mean = last, last
+			end
 			-- What was not deflected goes on at the frame's last velocity.
 			local slowed = (speed - mean) * flat
 			speed = V(
@@ -7963,8 +7962,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end)()
 	-- MoveTo sets WalkToPoint and WalkToPart; with a part, WalkToPoint is in the
-	-- part's space and the goal moves with the part. A script that sets either ends
-	-- the walk, without firing MoveToFinished, which Roblox does not document.
+	-- part's space and the goal moves with the part. In Studio a script's write to
+	-- WalkToPoint starts a walk too, even one that changes nothing, and one to
+	-- WalkToPart turns a walk under way. Each gives it eight more seconds.
 	method("Humanoid", "MoveTo", function(h, target, part)
 		if typeof(target) ~= "Vector3" then
 			error(`Unable to cast {typeof(target)} to Vector3`, 2)
@@ -7985,21 +7985,31 @@ return function(host, env, world, heartbeat, signal)
 			h.WalkToPoint = if part then part.CFrame:PointToObjectSpace(target) else target
 			return
 		end
-		local r = rig(h)
-		r.assigning = true
 		h.WalkToPart = part
 		h.WalkToPoint = if part then part.CFrame:PointToObjectSpace(target) else target
-		r.assigning = nil
-		r.goal, r.part, r.offset = target, part, h.WalkToPoint
-		host.steer(h, r, zero)
-		r.sent = env.time()
 	end)
 	for _, key in { "WalkToPoint", "WalkToPart" } do
-		after[key] = function(h)
-			local r = rigs[h]
-			if r and not r.assigning and r.goal then
-				r.goal, r.part = nil, nil
-				r.dir = zero
+		local before = after[key]
+		after[key] = function(h, ...)
+			if before then
+				before(h, ...)
+			end
+			if h.ClassName ~= "Humanoid" or host.replicating then
+				return
+			end
+			local driven = host.drives(h)
+			if driven ~= h then
+				if driven then
+					local value = h[key]
+					driven[key] = if key == "WalkToPart" then value and host.original(value) else value
+				end
+				return
+			end
+			local root = h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
+			local r = if root and isPart(root) then rig(h) else nil
+			if r and (r.goal or key == "WalkToPoint") then
+				r.goal, r.part, r.sent = h.WalkToPoint, h.WalkToPart, env.time()
+				host.steer(h, r, zero)
 			end
 		end
 	end
@@ -8036,7 +8046,12 @@ return function(host, env, world, heartbeat, signal)
 		end
 		h = driven
 		local r = rig(h)
-		r.goal = nil
+		if dir ~= zero then
+			r.goal = nil
+		elseif r.goal then
+			-- Standing still does not end a walk to a point.
+			return
+		end
 		local along = dir * flat
 		r.dir = if along.Magnitude > 0.01 then along.Unit * math.min(1, dir.Magnitude) else zero
 		host.steer(h, r, dir)

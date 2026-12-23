@@ -434,19 +434,20 @@ impl World {
             })
             .collect()
     }
-    fn footing(&self, p: V, b: &Figure, stand: f32, walkable: f32) -> Option<(f32, V, u32)> {
+    fn footing(&self, p: V, b: &Figure, stand: f32) -> Option<(f32, V, u32)> {
         let half = b.torso;
         let start = p - V::Y * (half.y * 0.8 + 0.001);
-        let length = stand * 1.7 - half.y * 0.8;
+        let length = stand * 1.637 - half.y * 0.8;
         if length <= 0. {
             return None;
         }
         let ids = self.nearby(&Aabb::new(
             start - V::new(half.x + 1., length, half.x + 1.),
-            start + V::new(half.x + 1., 0., half.x + 1.),
+            start + V::new(half.x + 1., half.y * 0.8, half.x + 1.),
         ));
-        let cast = |side: f32, ahead: f32| {
-            let at = start + b.right * (side * half.x) - b.back * (ahead * half.z);
+        // `lift` starts a ray higher up.
+        let cast = |side: f32, ahead: f32, lift: f32| {
+            let at = start + b.right * (side * half.x) - b.back * (ahead * half.z) + V::Y * lift;
             let mut best: Option<(f32, V, u32)> = None;
             for id in &ids {
                 let part = &self.parts[id];
@@ -457,27 +458,39 @@ impl World {
                 {
                     continue;
                 }
-                if let Some((t, n)) = exact::ray(part.shape.as_ref(), &part.pose, at, -V::Y, length)
+                if let Some((t, n)) =
+                    exact::ray(part.shape.as_ref(), &part.pose, at, -V::Y, length + lift)
                     && n.y > 0.
                     && best.is_none_or(|(least, ..)| t < least)
                 {
                     best = Some((t, n, *id));
                 }
             }
-            best.filter(|(_, n, _)| n.y >= walkable)
-                .map(|(t, n, id)| (at.y - t, n, id))
+            best.map(|(t, n, id)| (at.y - t, n, id))
         };
-        let middle = [cast(0., 0.), cast(0., 0.8), cast(0., -0.8)];
+        let middle = [cast(0., 0., 0.), cast(0., 0.8, 0.), cast(0., -0.8, 0.)];
         let hits: Vec<_> = if middle.iter().any(Option::is_some) {
-            let ends = [cast(0., 1.6), cast(0., -1.6)];
+            // An outer ray starts higher where the one before it stands on a slope,
+            // the more so the steeper that is.
+            let lift = |inner: Option<(f32, V, u32)>| {
+                inner.map_or(0., |(_, n, _)| {
+                    let steep = 1. - n.y;
+                    (0.25 + 0.4 * steep) * (20. * steep).min(1.) * half.y
+                })
+            };
+            let ends = [
+                cast(0., 1.6, lift(middle[1])),
+                cast(0., -1.6, lift(middle[2])),
+            ];
             middle.into_iter().chain(ends).flatten().collect()
         } else {
             [(0.8, 0.8), (-0.8, 0.8), (0.8, -0.8), (-0.8, -0.8)]
                 .into_iter()
-                .filter_map(|(side, ahead)| cast(side, ahead))
+                .filter_map(|(side, ahead)| cast(side, ahead, 0.))
                 .collect()
         };
-        let &(_, n, id) = hits.first()?;
+        let &(.., id) = hits.first()?;
+        let n = hits.iter().map(|h| h.1).sum::<V>().normalize();
         let height = hits.iter().map(|h| h.0).sum::<f32>() / hits.len() as f32;
         Some((height, n, id))
     }
@@ -504,7 +517,8 @@ impl World {
         best
     }
     // Moves a character's body, stopping at walls and sliding along them. Returns
-    // where it ends, what is left of its velocity, the part under it, and the wall it
+    // where it ends, what is left of its velocity, the part under it and which way that
+    // faces, and the wall it
     // ran into hardest: its id, normal and the speed into it.
     fn glide(&self, mut p: V, mut v: V, dt: f32, b: &Figure, walkable: f32) -> Glide {
         // A body that starts inside solids, as after a teleport into a floor, is
@@ -530,7 +544,7 @@ impl World {
             p += n * (0.003 - depth);
         }
         let mut left = dt;
-        let mut floor = 0;
+        let (mut floor, mut face) = (0, V::Y);
         let mut wall: Option<(u32, V, f32)> = None;
         for _ in 0..4 {
             let d = v * left;
@@ -547,7 +561,7 @@ impl World {
                 // What lies or walks on its torso keeps its horizontal velocity,
                 // rising or falling with the slope.
                 p += d * t + V::Y * (0.003 / n.y);
-                floor = id;
+                (floor, face) = (id, n);
                 v.y = -(n.x * v.x + n.z * v.z) / n.y;
             } else {
                 p += d * t + n * 0.003;
@@ -557,10 +571,10 @@ impl World {
                 v += n * into;
             }
         }
-        (p, v, floor, wall)
+        (p, v, floor, face, wall)
     }
 }
-type Glide = (V, V, u32, Option<(u32, V, f32)>);
+type Glide = (V, V, u32, V, Option<(u32, V, f32)>);
 impl World {
     // The upright surfaces that a body touches: for each way they face, the part, the
     // place, the normal and the gap at both ends of the stretch where it touches them.
@@ -819,11 +833,10 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
         "footing",
         lua.create_function(
             move |_,
-                  (p, right, torso, stand, walkable, ignore): (
+                  (p, right, torso, stand, ignore): (
                 Ref<Vector3>,
                 Ref<Vector3>,
                 Ref<Vector3>,
-                f32,
                 f32,
                 Option<Vec<u32>>,
             )| {
@@ -832,7 +845,7 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     .ignore
                     .replace(ignore.unwrap_or_default().into_iter().collect());
                 let figure = Figure::new(vec(&right), vec(&torso), None);
-                let found = world.footing(vec(&p), &figure, stand, walkable);
+                let found = world.footing(vec(&p), &figure, stand);
                 world.ignore.borrow_mut().clear();
                 Ok(match found {
                     Some((y, n, id)) => (Some(y), Some(lua_vec(n)), Some(id)),
@@ -900,13 +913,14 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     .replace(ignore.unwrap_or_default().into_iter().collect());
                 let head = at.zip(head).map(|(a, h)| (vec(&a), vec(&h)));
                 let figure = Figure::new(vec(&right), vec(&torso), head);
-                let (p, v, floor, wall) = world.glide(vec(&p), vec(&v), dt, &figure, walkable);
+                let (p, v, floor, face, wall) =
+                    world.glide(vec(&p), vec(&v), dt, &figure, walkable);
                 world.ignore.borrow_mut().clear();
                 let (id, n, into) = match wall {
                     Some((id, n, into)) => (Some(id), Some(lua_vec(n)), Some(into)),
                     None => (None, None, None),
                 };
-                Ok((lua_vec(p), lua_vec(v), floor, id, n, into))
+                Ok((lua_vec(p), lua_vec(v), floor, id, n, into, lua_vec(face)))
             },
         )?,
     )?;

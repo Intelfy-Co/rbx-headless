@@ -647,10 +647,13 @@ fn humanoid_control_properties() {
  target.CFrame=CFrame.new(30,0.5,10)*CFrame.Angles(0,math.rad(90),0)
  assert(h.MoveToFinished:Wait())
  assert((root.Position*V(1,0,1)-V(32,0,10)).Magnitude<1, tostring(root.Position))
- -- Setting WalkToPoint ends a walk.
- h:MoveTo(V(-30,3,0))
- task.wait(0.2)
+ -- Setting WalkToPoint starts a walk, whatever its value was, and a zero Move does not end it.
+ h:MoveTo(root.Position) assert(h.MoveToFinished:Wait())
  h.WalkToPoint=V(-30,3,0)
+ h:Move(V(0,0,0))
+ task.wait(0.5)
+ assert(root.Position.X<27 and h:GetMoveVelocity()==V(0,0,0), tostring(root.Position))
+ h:MoveTo(root.Position) assert(h.MoveToFinished:Wait())
  local stopped=root.Position
  task.wait(0.5)
  assert((root.Position-stopped).Magnitude<1.5 and h:GetMoveVelocity()==V(0,0,0))
@@ -5744,6 +5747,50 @@ fn legs_catch_and_hold_the_ground_as_in_studio() {
  assert(inside.Position.Y<3.3,"in a block "..inside.Position.Y)
  for _,r in heights do near(r[1].Position.Y,r[2],0.005,"step "..r[3]) end
 "#
+    ));
+}
+/// Steady climbs keep Studio's heights and speeds, up to where the torso scrapes, and
+/// ground over MaxSlopeAngle is slid down.
+#[test]
+fn slopes_are_climbed_and_slid_down_as_in_studio() {
+    // Recorded in Studio, each on its own slope.
+    test(&format!(
+        r#"{RIGS}
+        local function slope(deg,z)
+         local a,L=math.rad(deg),400
+         local r=part(V(L,1,8),V(0,0,0))
+         r.CFrame=CFrame.new(10+L/2*math.cos(a),L/2*math.sin(a)-0.5*math.cos(a),z)*CFrame.Angles(0,0,a)
+         return math.tan(a)
+        end
+        -- The height over the slope and the velocity of a steady climb.
+        local climbs,n={{}},0
+        for _,case in {{{{15,16,2.892,15.45}},{{15,40,2.651,38.64}},{{30,16,2.838,13.86}},{{30,40,2.379,34.64}},
+         {{45,8,3.141,5.66}},{{45,40,2.225,28.28}},{{60,16,3.175,8}},{{64,16,3.319,7.01}},{{64,40,2.865,7.31}},{{66,40,3.052,5.3}},{{68,40,3.276,3.34}}}} do
+         n+=1 local z=n*14-90
+         local tan=slope(case[1],z)
+         local u=40*math.cos(math.rad(case[1]))
+         local h,root=rig(V(10+u,3+u*tan,z),R6,-math.pi/2)
+         h.WalkSpeed=case[2] table.insert(climbs,{{h,root,case,tan}})
+        end
+        -- Too steep: one slides down it, faster and faster, and one cannot walk up it.
+        local tan=slope(20,90) local slid,down=rig(V(50,3+40*tan,90),R6,-math.pi/2) slid.MaxSlopeAngle=10
+        slope(20,104) local barred,foot=rig(V(6,3,104),R6,-math.pi/2) barred.MaxSlopeAngle=0
+        task.wait(0.1) local from,at=down.AssemblyLinearVelocity.X,down.Position.X
+        for i=1,24 do task.wait() end
+        -- Gravity along the slope, 196.2*sin*cos.
+        near(down.AssemblyLinearVelocity.X-from,-24*196.2/60*math.sin(math.rad(20))*math.cos(math.rad(20)),0.3,"slide")
+        assert(slid:GetState()==Enum.HumanoidStateType.Running,"sliding is "..slid:GetState().Name)
+        for _,c in climbs do c[1]:Move(V(1,0,0)) end barred:Move(V(1,0,0))
+        for i=1,45 do task.wait() end
+        for _,c in climbs do
+         local p,case=c[2].Position,c[3]
+         local name=case[1].." at "..case[2]
+         near(p.Y-(p.X-10)*c[4],case[3],0.05,name)
+         near(c[2].AssemblyLinearVelocity.X,case[4],0.25,name.." velocity")
+        end
+        assert(foot.Position.X>8.8 and foot.Position.X<9.4,"foot at "..foot.Position.X)
+        assert(barred:GetState()==Enum.HumanoidStateType.Running)
+        "#
     ));
 }
 /// Measured in Studio on 2026-12-22 and 2026-12-23: characters stand on, block and climb
