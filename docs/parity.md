@@ -556,6 +556,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 469. [x] **MoveTo rules.** (#86) Writing WalkToPoint or WalkToPart starts a walk, destroyed goals end it, and MoveToFinished comes on Studio's frames, also for seated, anchored and dead humanoids.
 470. [x] **Floors that throw.** (#86) A floor whose velocity points up throws what lands or lies on it, with the bounce Studio gives.
 471. [x] **Weight on loose bodies.** (#86) What a character stands on or pushes is held and pushed in one step, so crates no longer hop when stepped on.
+472. [x] **Movement events.** `Humanoid.Running` and `Climbing` fire on Studio's frames with Studio's speeds: at the start of a frame, on changes of over a twentieth, and on entering and leaving their states.
+473. [x] **Parts in a character's model.** Fixed and loose parts that only share the character's model block it, hold it up and are pushed like any others. Anchored ones no longer move with the character.
+474. [x] **Welded cargo.** Solid parts welded to a character collide with walls, ceilings, floors and loose parts at their own shape, and turn it when they catch on something.
+475. [x] **Bouncing off ceilings.** A jump into a low ceiling bounces off it with both parts' elasticity, frame by frame as in Studio, and a jump without headroom drops for two frames.
+476. [x] **Landing.** The legs give as much as Studio's in the frame a fall ends.
 
 ## Keeping it current
 

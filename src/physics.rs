@@ -153,6 +153,8 @@ struct World {
     // Parts a path search treats as open, from PassThrough modifiers. Empty
     // outside a search, so character movement still collides with them.
     ignore: RefCell<HashSet<u32>>,
+    // Solid parts welded to the character that moves now, from its root's middle.
+    worn: RefCell<Vec<Boxed>>,
     // A client sees the server's parts, but for those whose copies it changed, and
     // its own, which nobody else sees. Views are numbered from 1; 0 is the server's.
     view: std::cell::Cell<u32>,
@@ -496,8 +498,8 @@ impl World {
     }
     fn motion(&self, p: V, d: V, b: &Figure) -> Option<(f32, V, u32)> {
         let mut best = None;
-        for (at, shape) in &b.boxes {
-            let pose = Pose::from_parts(p + *at, b.turn);
+        for (at, turn, shape) in &b.boxes {
+            let pose = Pose::from_parts(p + *at, *turn);
             let bounds = shape.compute_aabb(&pose);
             let swept = Aabb::new(
                 bounds.mins.min(bounds.mins + d),
@@ -506,7 +508,7 @@ impl World {
             for id in self.nearby(&swept) {
                 let part = &self.parts[&id];
                 if self.blocks(id)
-                    && let Some((t, n)) = sweep(part, shape, &pose, d)
+                    && let Some((t, n)) = sweep(part, shape.as_ref(), &pose, d)
                     && n.dot(d) < -0.000001
                     && best.is_none_or(|(prev, _, _)| t < prev)
                 {
@@ -526,13 +528,18 @@ impl World {
         // overlapping parts; sweeps from inside a part would pass through it.
         for _ in 0..3 {
             let mut deepest: Option<(f32, V)> = None;
-            for (at, shape) in &b.boxes {
-                let pose = Pose::from_parts(p + *at, b.turn);
+            for (at, turn, shape) in &b.boxes {
+                let pose = Pose::from_parts(p + *at, *turn);
                 for id in self.nearby(&shape.compute_aabb(&pose)) {
                     let part = &self.parts[&id];
                     if self.blocks(id)
-                        && let Ok(Some(c)) =
-                            query::contact(&part.pose, part.shape.as_ref(), &pose, shape, 0.)
+                        && let Ok(Some(c)) = query::contact(
+                            &part.pose,
+                            part.shape.as_ref(),
+                            &pose,
+                            shape.as_ref(),
+                            0.,
+                        )
                         && c.dist < -0.02
                         && deepest.is_none_or(|(d, _)| c.dist < d)
                     {
@@ -580,8 +587,8 @@ impl World {
     // place, the normal and the gap at both ends of the stretch where it touches them.
     fn brace(&self, p: V, b: &Figure) -> Vec<(u32, V, V, f32)> {
         let mut found: Vec<(u32, V, V, f32)> = vec![];
-        for (at, shape) in &b.boxes {
-            let pose = Pose::from_parts(p + *at, b.turn);
+        for (at, turn, shape) in &b.boxes {
+            let pose = Pose::from_parts(p + *at, *turn);
             for id in self.nearby(&shape.compute_aabb(&pose).loosened(0.05)) {
                 if !self.blocks(id) {
                     continue;
@@ -591,7 +598,7 @@ impl World {
                 let _ = query::DefaultQueryDispatcher.contact_manifolds(
                     &part.pose.inv_mul(&pose),
                     part.shape.as_ref(),
-                    shape,
+                    shape.as_ref(),
                     0.05,
                     &mut manifolds,
                     &mut None,
@@ -626,32 +633,40 @@ impl World {
         ends
     }
 }
+// A shape, from a character's middle.
+type Boxed = (V, Rot3, SharedShape);
 // What of a character collides: its torso and head, turned about the vertical. Its
-// limbs pass through everything.
+// limbs pass through everything. What is welded to it collides at its own shape.
 struct Figure {
-    turn: Rot3,
     right: V,
     back: V,
     torso: V,
-    boxes: Vec<(V, Cuboid)>,
+    boxes: Vec<Boxed>,
 }
 impl Figure {
     fn new(right: V, torso: V, head: Option<(V, V)>) -> Self {
         let back = right.cross(V::Y);
         let turn = Rot3::from_rotation_y((-right.z).atan2(right.x));
         // A hair narrower than its parts, so that it fits openings of its own size.
-        let cuboid = |half: V| Cuboid::new((half - V::splat(0.005)).max(V::splat(0.01)));
-        let mut boxes = vec![(V::ZERO, cuboid(torso))];
+        let cuboid = |half: V| {
+            let h = (half - V::splat(0.005)).max(V::splat(0.01));
+            SharedShape::cuboid(h.x, h.y, h.z)
+        };
+        let mut boxes = vec![(V::ZERO, turn, cuboid(torso))];
         if let Some((at, half)) = head {
-            boxes.push((right * at.x + V::Y * at.y + back * at.z, cuboid(half)));
+            let at = right * at.x + V::Y * at.y + back * at.z;
+            boxes.push((at, turn, cuboid(half)));
         }
         Self {
-            turn,
             right,
             back,
             torso,
             boxes,
         }
+    }
+    fn wearing(mut self, worn: &RefCell<Vec<Boxed>>) -> Self {
+        self.boxes.extend(worn.borrow().iter().cloned());
+        self
     }
 }
 fn sweep(b: &Body, s: &dyn Shape, at: &Pose, d: V) -> Option<(f32, V)> {
@@ -673,6 +688,16 @@ type Upsert = (
     bool,
     Option<u32>,
     Option<bool>,
+);
+// A character's middle, how far it rises, its body and what to ignore.
+type Rising = (
+    Ref<Vector3>,
+    f32,
+    Ref<Vector3>,
+    Ref<Vector3>,
+    Option<Ref<Vector3>>,
+    Option<Ref<Vector3>>,
+    Option<Vec<u32>>,
 );
 fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let w = Rc::new(RefCell::new(World::default()));
@@ -889,6 +914,49 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
+    // Adds a part to what the next character to move wears, or takes all of it off.
+    let scene = w.clone();
+    host.set(
+        "burden",
+        lua.create_function(
+            move |_, (cf, size, kind): (Option<Ref<CFrame>>, Option<Ref<Vector3>>, Option<String>)| {
+                let world = scene.borrow();
+                let mut worn = world.worn.borrow_mut();
+                match (cf, size, kind) {
+                    (Some(cf), Some(size), Some(kind)) => {
+                        let b = Body::new(&cf, &size, &kind, true)?;
+                        worn.push((b.pose.translation, b.pose.rotation, b.shape));
+                    }
+                    _ => worn.clear(),
+                }
+                Ok(())
+            },
+        )?,
+    )?;
+    // How far a character's body can rise before it touches something flat above it, which
+    // it may already reach into, and what that is.
+    let scene = w.clone();
+    host.set(
+        "above",
+        lua.create_function(
+            move |_, (p, rise, right, torso, at, head, ignore): Rising| {
+                const SUNK: f32 = 0.4;
+                let world = scene.borrow();
+                world
+                    .ignore
+                    .replace(ignore.unwrap_or_default().into_iter().collect());
+                let head = at.zip(head).map(|(a, h)| (vec(&a), vec(&h)));
+                let figure = Figure::new(vec(&right), vec(&torso), head).wearing(&world.worn);
+                let d = V::Y * (rise + SUNK);
+                let hit = world.motion(vec(&p) - V::Y * SUNK, d, &figure);
+                world.ignore.borrow_mut().clear();
+                Ok(hit
+                    .filter(|(_, n, _)| n.y < -0.9)
+                    .map(|(t, _, id)| (t * d.y - SUNK, id))
+                    .unzip())
+            },
+        )?,
+    )?;
     // glide returns the new position and velocity, the part below or 0, and the wall
     // it ran into with its normal and the speed into it.
     let scene = w.clone();
@@ -912,7 +980,7 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     .ignore
                     .replace(ignore.unwrap_or_default().into_iter().collect());
                 let head = at.zip(head).map(|(a, h)| (vec(&a), vec(&h)));
-                let figure = Figure::new(vec(&right), vec(&torso), head);
+                let figure = Figure::new(vec(&right), vec(&torso), head).wearing(&world.worn);
                 let (p, v, floor, face, wall) =
                     world.glide(vec(&p), vec(&v), dt, &figure, walkable);
                 world.ignore.borrow_mut().clear();
@@ -943,7 +1011,7 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     .ignore
                     .replace(ignore.unwrap_or_default().into_iter().collect());
                 let head = at.zip(head).map(|(a, h)| (vec(&a), vec(&h)));
-                let figure = Figure::new(vec(&right), vec(&torso), head);
+                let figure = Figure::new(vec(&right), vec(&torso), head).wearing(&world.worn);
                 let found = world.brace(vec(&p), &figure);
                 world.ignore.borrow_mut().clear();
                 let out = lua.create_table()?;

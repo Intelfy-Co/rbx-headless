@@ -6,7 +6,7 @@
 -- reached with a little lag, and in the air by at most 8 radians a second.
 return function(host, parts, terrainParts)
 	local V, zero, up, flat = Vector3.new, Vector3.zero, Vector3.yAxis, Vector3.new(1, 0, 1)
-	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9, sink = Vector3.one * 0.03, late = 1.4 }
+	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9, sink = Vector3.one * 0.03, late = 1.4, out = 0.7, sunk = 0.05, reach = 0.005, falling = { 6020, 184 } }
 	-- The mean and the last velocity of a frame that goes from one velocity to another.
 	function WALK.toward(from, to, most, dt)
 		local piece = dt / WALK.pieces
@@ -213,8 +213,8 @@ return function(host, parts, terrainParts)
 		end
 		return moved, v, turned, spin
 	end
-	function WALK.bounce(r, part)
-		local own = r.root.CurrentPhysicalProperties
+	function WALK.bounce(r, part, body)
+		local own = (body or r.root).CurrentPhysicalProperties
 		local floor = if part.ClassName == "Terrain" then PhysicalProperties.new(r.floor) else part.CurrentPhysicalProperties
 		local weight = floor.ElasticityWeight + own.ElasticityWeight
 		return if weight > 0
@@ -244,8 +244,13 @@ return function(host, parts, terrainParts)
 	-- A frame of the legs' spring, which holds the root at `goal`: it pushes and brakes
 	-- while the root is below that. Above it the root falls freely, or with `most` is first
 	-- pulled down to a few studs a second, by at most that each piece. The goal moves with
-	-- the slope under a walk. Returns the mean and the last vertical velocity.
-	function WALK.hover(from, speed, goal, slope, pace, gravity, dt, free, most)
+	-- the slope under a walk. One that lands gives a little more in its first frame, as
+	-- Studio showed on 2026-12-23. Returns the mean and the last vertical velocity.
+	function WALK.hover(from, speed, goal, slope, pace, gravity, dt, free, most, lands)
+		local stiffness, damping = WALK.stiffness, WALK.damping
+		if lands then
+			stiffness, damping = WALK.falling[1], WALK.falling[2]
+		end
 		local piece, y = dt / WALK.pieces, from
 		local climb = if goal then -(slope.X * pace.X + slope.Z * pace.Z) * slope.Y else 0
 		for i = 1, WALK.pieces do
@@ -256,7 +261,7 @@ return function(host, parts, terrainParts)
 				speed, y = 0, at
 				continue
 			elseif gap > 2e-3 then
-				speed = (speed + WALK.stiffness * piece * gap) / (1 + WALK.damping * piece + WALK.stiffness * piece * piece)
+				speed = (speed + stiffness * piece * gap) / (1 + damping * piece + stiffness * piece * piece)
 			elseif at and most and gap < -WALK.slack then
 				speed = falling - math.clamp(speed + math.min(WALK.pull, WALK.tug * (-gap - WALK.slack)), 0, most)
 			else
@@ -265,6 +270,23 @@ return function(host, parts, terrainParts)
 			y += speed * piece
 		end
 		return (y - from) / dt, speed
+	end
+	-- A frame under a ceiling that the head reaches at the height `room`. It sinks in for
+	-- the rest of a piece, bounces off at the start of the next, and is pushed out by most
+	-- of what it is in deeper than a twentieth of a stud, as Studio showed on 2026-12-23.
+	-- Returns what `hover` does, and whether it ends inside.
+	function WALK.knock(from, speed, room, bounce, gravity, dt, free)
+		local piece, y = dt / WALK.pieces, from
+		for i = 1, WALK.pieces do
+			local over = y - room + WALK.reach
+			if over > 0 and speed > 0 then
+				speed *= -bounce
+			elseif i > free then
+				speed -= gravity * piece
+			end
+			y += speed * piece - WALK.out * math.max(over - WALK.sunk, 0)
+		end
+		return (y - from) / dt, speed, y > room - WALK.reach or nil
 	end
 	-- The horizontal velocity of a floor at a point, its turn about the vertical, and
 	-- its upward velocity.
