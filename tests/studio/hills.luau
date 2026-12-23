@@ -80,7 +80,7 @@ for _,e in maps do for i=1,24 do
 end end
 while todo>0 do task.wait() end T:Clear() return table.concat(out,"\n")
 end)
--- Routes over maps that were not used to find the rules.
+-- Routes over maps that the first rules were not found on.
 probe("held", function()
 local out={"TPZ"} local V=Vector3.new local PS=game:GetService("PathfindingService") local T=workspace.Terrain T:Clear()
 local M=Enum.Material local maps={}
@@ -99,4 +99,40 @@ for _,e in maps do for i=1,24 do
   local t={} for _,w in p:GetWaypoints() do local q=w.Position-e.o t[#t+1]=("%.2f,%.2f,%.2f"):format(q.X,q.Y,q.Z)..(w.Action.Name=="Walk" and "" or w.Action.Name)..w.Label:sub(1,2) end out[slot]=e.k.." "..i.." = "..p.Status.Name.." "..table.concat(t," ") todo-=1 end)
 end end
 while todo>0 do task.wait() end T:Clear() return table.concat(out,"\n")
+end)
+-- Routes over maps that were not used to find the rules.
+probe("unseen", function()
+local out={"TPN"} local V=Vector3.new local PS=game:GetService("PathfindingService") local T=workspace.Terrain T:Clear()
+local M=Enum.Material local maps={}
+local function hill(k,amp,freq,mats) local o=V((k%5)*320-640,0,2048+(k//5)*320) local n=40 local m,c={},{}
+ for x=1,n do m[x],c[x]={},{} for y=1,14 do m[x][y],c[x][y]={},{} for z=1,n do
+  local h=16+amp*(math.noise(x*freq+k*7.3+150,z*freq,k*3.9+61)) local f=math.clamp((h-(y-1)*4)/4,0,1)
+  m[x][y][z]=f>0 and (mats and mats[1+math.floor((math.noise(x*.27,z*.27,k+31.5)+.5)*#mats*.999)] or M.Grass) or M.Air c[x][y][z]=f end end end
+ T:WriteVoxels(Region3.new(o+V(-80,-16,-80),o+V(80,40,80)),4,m,c) maps[#maps+1]={k=k,o=o} end
+hill(0,7,.09) hill(1,11,.08) hill(2,15,.11) hill(3,19,.08) hill(4,23,.09) hill(5,30,.07) hill(6,9,.16,{M.Rock,M.Snow}) hill(7,13,.11,{M.Grass,M.Mud,M.Sand}) hill(8,17,.08,{M.Slate,M.Basalt,M.LeafyGrass}) hill(9,22,.07,{M.Ice,M.Sandstone,M.Rock,M.Asphalt})
+task.wait(8)
+local R=Random.new(9191) local todo=0
+for _,e in maps do for i=1,24 do
+ local function pt() local x,z=R:NextNumber(-55,55),R:NextNumber(-55,55) local h=workspace:Raycast(e.o+V(x,60,z),V(0,-120,0)) return h and h.Position-e.o+V(0,3,0) or V(x,3,z) end
+ local a,b=pt(),pt() todo+=1 local slot=#out+1 out[slot]=""
+ task.spawn(function() local p=PS:CreatePath({AgentRadius=({1,2,.5,1.5,3,1})[i%6+1],AgentHeight=5,AgentCanJump=i%2==0,WaypointSpacing=i%4==1 and 4 or 1000}) p:ComputeAsync(e.o+a,e.o+b)
+  local t={} for _,w in p:GetWaypoints() do local q=w.Position-e.o t[#t+1]=("%.2f,%.2f,%.2f"):format(q.X,q.Y,q.Z)..(w.Action.Name=="Walk" and "" or w.Action.Name)..w.Label:sub(1,2) end out[slot]=e.k.." "..i.." = "..p.Status.Name.." "..table.concat(t," ") todo-=1 end)
+end end
+while todo>0 do task.wait() end T:Clear() return table.concat(out,"\n")
+end)
+-- Ways out of a hollow, for agents of every width.
+probe("pocket", function()
+local out={"TPX2"} local V=Vector3.new local PS=game:GetService("PathfindingService") local T=workspace.Terrain T:Clear() local M=Enum.Material local maps={}
+local function hill(k,amp,freq,mats)
+ local o=V((k%5)*320-640,0,2048+(k//5)*320) local n=40 local m,c={},{}
+ for x=1,n do m[x],c[x]={},{} for y=1,14 do m[x][y],c[x][y]={},{} for z=1,n do
+  local h=16+amp*(math.noise(x*freq+k*5.9+40,z*freq,k*2.3+11)) local f=math.clamp((h-(y-1)*4)/4,0,1)
+  m[x][y][z]=f>0 and (mats and mats[1+math.floor((math.noise(x*.3,z*.3,k+.5)+.5)*#mats*.999)] or M.Grass) or M.Air c[x][y][z]=f end end end
+ T:WriteVoxels(Region3.new(o+V(-80,-16,-80),o+V(80,40,80)),4,m,c) maps[#maps+1]={k=k,o=o} end
+hill(1,9,.12) task.wait(4) local o=maps[1].o local left=0
+local function at(x,z) return workspace:Raycast(o+V(x,60,z),V(0,-120,0)).Position+V(0,1,0) end
+local P={{64.6,-20},{70,-25},{76,-25.2},{70,-40},{70,-10}}
+for _,r in {.5,1.05,1.5,1.7,2} do for i,a in P do for j,b in P do if i~=j then left+=1 local s=#out+1 out[s]="" task.spawn(function() local p=PS:CreatePath({AgentRadius=r,AgentHeight=5,AgentCanJump=false,WaypointSpacing=1000}) p:ComputeAsync(at(a[1],a[2]),at(b[1],b[2])) local t={p.Status.Name} for _,w in p:GetWaypoints() do local q=w.Position-o t[#t+1]=("%.2f,%.2f,%.2f"):format(q.X,q.Y,q.Z) end out[s]=r.." "..i..j.." = "..table.concat(t," ") left-=1 end) end end end end
+while left>0 do task.wait() end
+T:Clear() return table.concat(out,"\n")
 end)

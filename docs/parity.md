@@ -587,6 +587,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 500. [x] **Swimming by strokes.** (#91) Swimmers float, stroke, turn and leap out of the water by the forces measured in Studio, and swim once water reaches the torso. Before, they moved at a fixed speed.
 501. [x] **Paths and tweens that end.** (#91) Paths and tweens a script lets go of leave memory, and the heap is collected whole as it fills. Before, each one stayed, and some 10,000 filled the default heap.
 502. [x] **Discarded objects with listeners.** (#91) An object without a parent that a script lets go of leaves memory with its listeners, unless they refer to it. Before, it stayed until `Destroy`, about 3.5 KB each.
+503. [x] **Narrow ways over terrain.** Agents wider than a stud are kept out of narrow passages between edges that do not join, and no route turns back over the side it came in by. Before, 65 of 600 trips through three tight places found a way where Studio has none, or the other way round; now one does. On ten new hill maps 216 of 240 routes match.
+504. [x] **Steps between waypoints on slopes.** The first step of a stretch goes by the distance in space, later ones by the distance seen from above, and crossings between tiles are rounded as in Studio. Before, waypoints near some bends were missing or 0.2 studs off.
 
 ## Keeping it current
 
