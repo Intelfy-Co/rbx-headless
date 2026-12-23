@@ -411,7 +411,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 327. [x] **Operator errors.** (#69) Datatype operators refuse operands in Studio's words, with the script and line. A number divided by a Vector2, and floor division of a number by a vector, work.
 328. [x] **Closest BrickColors.** (#69) Colors match the BrickColor Studio picks. Fractions of a color step were dropped.
 329. [x] **Empty tags.** (#72) Nothing to do: a game script's `AddTag("")` adds nothing in Studio either. The empty tag was seen from Studio's command bar.
-330. [x] **Vector3 method errors.** `Vector3.one:Dot(1)` names the script and line, as in Studio.
+330. [x] **Vector3 method errors.** (#87) `Vector3.one:Dot(1)` names the script and line, as in Studio.
 331. [ ] **Avatar item validation.** AvatarCreationService `ValidateUGCAccessoryAsync`, `ValidateUGCBodyPartAsync` and `ValidateUGCFullBodyAsync`. The first answered in Studio on 2026-12-22, with a list of what is wrong with an accessory (split from item 309).
 332. [x] **Luau library gaps.** (#71) `utf8.graphemes`, `utf8.nfcnormalize` and `utf8.nfdnormalize`, the `debug` profiling and memory category functions, `coroutine.finally` and the `buffer` vector reads and writes. Clients also get the same globals as the server; they had the plain versions of 24, such as `typeof` and `CFrame`.
 333. [x] **Older mouse and gear members.** (#71) Mouse `KeyDown`, `KeyUp` and `IconContent`, StarterGear `Loaded`, and Controller `BindButton`, `GetButton`, `UnbindButton` and `ButtonChanged`.
@@ -439,8 +439,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 352. [x] **Material densities.** (#73) Each material has the density Studio gives it, and Water its friction.
 353. [x] **Studio replay tests.** (#73) `cargo test --test studio` replays 403 answers recorded in Studio and fails on any difference not listed, with its reason, in [`differs.txt`](../tests/studio/differs.txt).
 354. [x] **Animation fades and tween steps.** (#74) A track's weight fades in and out over its fade time, tracks of every priority share a joint by weight, clips load a frame late, and tweens step after Heartbeat, all as recorded in Studio.
-355. [x] **Hard landings and stacks.** A body sinks into the floor for a frame before it bounces, parts rest up to 0.05 studs inside each other, and blocks that land at up to 960 studs a second bounce as high as Studio's. Tall towers and heaps still settle in their own way.
-356. [x] **Characters on edges, steps and landings.** A humanoid overshoots when it lands and stands on a ledge until its root is over 0.8 studs past the edge, as in Studio, and the generated R6 rig is Studio's.
+355. [x] **Hard landings and stacks.** (#87) A body sinks into the floor for a frame before it bounces, parts rest up to 0.05 studs inside each other, and blocks that land at up to 960 studs a second bounce as high as Studio's. Tall towers and heaps still settle in their own way.
+356. [x] **Characters on edges, steps and landings.** (#87) A humanoid overshoots when it lands and stands on a ledge until its root is over 0.8 studs past the edge, as in Studio, and the generated R6 rig is Studio's.
 357. [x] **Servos, limits and swings.** (#74) Servos and align movers pull as critically damped springs, limits bounce by Restitution, movers share one force limit among their axes, and swinging bodies lose the speed they lose in Studio.
 358. [x] **Moving welded parts.** (#74) Setting CFrame moves the whole assembly and Position or Orientation one part alone, with C0, C1 and the events Studio showed, and joints place their parts when they start to hold.
 359. [x] **Studio's paths.** (#74) Waypoints, corners, jumps, climbs, doors, costs and the snapping of the start and goal match 60 paths recorded in Studio.
@@ -556,15 +556,15 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 469. [x] **MoveTo rules.** (#86) Writing WalkToPoint or WalkToPart starts a walk, destroyed goals end it, and MoveToFinished comes on Studio's frames, also for seated, anchored and dead humanoids.
 470. [x] **Floors that throw.** (#86) A floor whose velocity points up throws what lands or lies on it, with the bounce Studio gives.
 471. [x] **Weight on loose bodies.** (#86) What a character stands on or pushes is held and pushed in one step, so crates no longer hop when stepped on.
-472. [x] **Movement events.** `Humanoid.Running` and `Climbing` fire on Studio's frames with Studio's speeds: at the start of a frame, on changes of over a twentieth, and on entering and leaving their states.
-473. [x] **Parts in a character's model.** Fixed and loose parts that only share the character's model block it, hold it up and are pushed like any others. Anchored ones no longer move with the character.
-474. [x] **Welded cargo.** Solid parts welded to a character collide with walls, ceilings, floors and loose parts at their own shape, and turn it when they catch on something.
-475. [x] **Bouncing off ceilings.** A jump into a low ceiling bounces off it with both parts' elasticity, frame by frame as in Studio, and a jump without headroom drops for two frames.
-476. [x] **Landing.** The legs give as much as Studio's in the frame a fall ends.
-477. [x] **Overlapping parts.** Parts that overlap leave each other at once wherever they are, also in the air: the way, the share of each by its mass, and whole stacks as in Studio.
-478. [x] **The weight of the dead.** A humanoid's death makes its root weigh 10. A massless part's `Mass` is 0 unless it is its assembly's root, and `AssemblyMass` follows a change at once.
-479. [x] **Falling apart.** Limbs keep their character's speed when it breaks, what joins a dead body's parts later breaks at the next step, and bodies that never had a head and a torso stay whole.
-480. [x] **Bodies that keep their joints.** With `BreakJointsOnDeath` off an R15 body stands or topples as in Studio, its root pushed out of it. Bodies high above the origin take their pose exactly.
+472. [x] **Movement events.** (#87) `Humanoid.Running` and `Climbing` fire on Studio's frames with Studio's speeds: at the start of a frame, on changes of over a twentieth, and on entering and leaving their states.
+473. [x] **Parts in a character's model.** (#87) Fixed and loose parts that only share the character's model block it, hold it up and are pushed like any others. Anchored ones no longer move with the character.
+474. [x] **Welded cargo.** (#87) Solid parts welded to a character collide with walls, ceilings, floors and loose parts at their own shape, and turn it when they catch on something.
+475. [x] **Bouncing off ceilings.** (#87) A jump into a low ceiling bounces off it with both parts' elasticity, frame by frame as in Studio, and a jump without headroom drops for two frames.
+476. [x] **Landing.** (#87) The legs give as much as Studio's in the frame a fall ends.
+477. [x] **Overlapping parts.** (#87) Parts that overlap leave each other at once wherever they are, also in the air: the way, the share of each by its mass, and whole stacks as in Studio.
+478. [x] **The weight of the dead.** (#87) A humanoid's death makes its root weigh 10. A massless part's `Mass` is 0 unless it is its assembly's root, and `AssemblyMass` follows a change at once.
+479. [x] **Falling apart.** (#87) Limbs keep their character's speed when it breaks, what joins a dead body's parts later breaks at the next step, and bodies that never had a head and a torso stay whole.
+480. [x] **Bodies that keep their joints.** (#87) With `BreakJointsOnDeath` off an R15 body stands or topples as in Studio, its root pushed out of it. Bodies high above the origin take their pose exactly.
 
 ## Keeping it current
 
