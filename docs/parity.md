@@ -475,18 +475,18 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 388. [x] **TextScaled and TextTruncate.** (#77) The scaled size is the one Studio picks, within UITextSizeConstraint and UIScale, and lines are cut short with an ellipsis where Studio cuts them.
 389. [x] **Rich text sizes.** (#77) Fonts, weights, sizes and capitals in tags change what a text measures, and malformed rich text raises Studio's error.
 390. [x] **Replayed client scripts.** (#77) `cargo test --test studio` now also replays LocalScripts, with the GUI trees and texts above.
-391. [x] **Parts made on a client.** Loose parts a client's script creates fall, collide and fire Touched on that client only.
-392. [x] **Client queries.** A client's raycasts and overlaps meet the parts as that client made, moved or destroyed them.
-393. [x] **Characters in their client's view.** A character walks through doors its client opened and stands on platforms its client made, on the server too.
-394. [x] **LocalScripts moving their character.** CFrame, velocities, impulses, PlatformStand, Sit, HipHeight and Health of 0 written by a character's client act on the server.
-395. [x] **Held still by a client.** What a client anchors or destroys in its own copy waits on the server until let go.
-396. [x] **Automatic network ownership.** Loose parts belong to the nearest player until SetNetworkOwner picks one.
-397. [x] **Server pushes on client-owned assemblies.** The server's impulses, `Move` and `ChangeState` do nothing to what a running client simulates.
-398. [x] **Velocity and RotVelocity.** Velocity is a part's own at its center, and every velocity write sets the whole assembly's, with Studio's change reports.
-399. [x] **FloorMaterial by state.** It reads Air in states where the humanoid does not hold itself up, and still tells the floor for an anchored character.
-400. [x] **Conveyor belts and turntables.** A fixed part's velocity carries and turns the loose parts and characters on it.
-401. [x] **Throwing floors.** A fixed part whose velocity points up throws what lands on it.
-402. [x] **Moving platforms.** Fixed parts that scripts or tweens move push loose parts out at any speed, where raised ones used to pass through them.
+391. [x] **Parts made on a client.** (#78) Loose parts a client's script creates fall, collide and fire Touched on that client only.
+392. [x] **Client queries.** (#78) A client's raycasts and overlaps meet the parts as that client made, moved or destroyed them.
+393. [x] **Characters in their client's view.** (#78) A character walks through doors its client opened and stands on platforms its client made, on the server too.
+394. [x] **LocalScripts moving their character.** (#78) CFrame, velocities, impulses, PlatformStand, Sit, HipHeight and Health of 0 written by a character's client act on the server.
+395. [x] **Held still by a client.** (#78) What a client anchors or destroys in its own copy waits on the server until let go.
+396. [x] **Automatic network ownership.** (#78) Loose parts belong to the nearest player until SetNetworkOwner picks one.
+397. [x] **Server pushes on client-owned assemblies.** (#78) The server's impulses, `Move` and `ChangeState` do nothing to what a running client simulates.
+398. [x] **Velocity and RotVelocity.** (#78) Velocity is a part's own at its center, and every velocity write sets the whole assembly's, with Studio's change reports.
+399. [x] **FloorMaterial by state.** (#78) It reads Air in states where the humanoid does not hold itself up, and still tells the floor for an anchored character.
+400. [x] **Conveyor belts and turntables.** (#78) A fixed part's velocity carries and turns the loose parts and characters on it.
+401. [x] **Throwing floors.** (#78) A fixed part whose velocity points up throws what lands on it.
+402. [x] **Moving platforms.** (#78) Fixed parts that scripts or tweens move push loose parts out at any speed, where raised ones used to pass through them.
 
 ## Keeping it current
 
