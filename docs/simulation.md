@@ -261,7 +261,9 @@ rbx-headless --empty examples/jump.test.luau
 
 A path describes where Studio's planner would send the agent, not whether a character makes it there: actual movement depends on speed, gravity and jump power. A failed search returns `NoPath` with no waypoints. Recompute after geometry changes. Validate movement with `MoveToFinished` and an assertion on the final position, especially on slopes, thin ledges and stacked floors.
 
-Paths can differ from Studio's on slopes and bumps, where Studio smooths the heights, beside walls turned to an odd angle, and where two ways round are nearly as long. On smooth terrain the mesh is Studio's almost everywhere: 215 of 240 routes over ten random hill maps that were not used to find its rules match waypoint for waypoint. The rest take another bend or name another material on the way, mostly on steep ground or mixed materials. Where the ground ends within two studs of a multiple of 64, the heights of waypoints near that edge can also be off, by up to 1.6 studs on the one such map measured.
+A route never leaves a polygon of the mesh over the side it walked in over, and an agent more than a stud in radius is kept out of passages narrower than itself between walls or between edges where level ground does not join, as in Studio. Such a place can have no path for a wide agent though the ground looks open.
+
+Paths can differ from Studio's on slopes and bumps, where Studio smooths the heights, beside walls turned to an odd angle, and where two ways round are nearly as long. On smooth terrain the mesh is Studio's almost everywhere: 216 of 240 routes over ten random hill maps that were not used to find its rules match waypoint for waypoint, for agents 0.5 to 3 studs in radius. The rest take another bend or name another material on the way, mostly on steep ground or mixed materials. Where the ground ends within two studs of a multiple of 64, the heights of waypoints near that edge can also be off, by up to 1.6 studs on the one such map measured.
 
 ## Errors, conversions and destroyed instances
 

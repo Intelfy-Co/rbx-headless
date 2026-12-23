@@ -41,6 +41,8 @@ struct Leap {
 }
 // The kind of a place a route goes through without telling.
 const UNTOLD: u32 = u32::MAX;
+// The radius of the agents the mesh is made for.
+const MADE_FOR: f32 = 1.;
 // What was made so far.
 type Made<K, T> = RefCell<HashMap<K, Rc<T>>>;
 #[derive(Default)]
@@ -347,17 +349,15 @@ impl Search<'_> {
     fn height(&self, at: V) -> f32 {
         (self.polygon(at)).map_or(at.y, |(t, i)| self.tile(t).over(i, at.x, at.z).1)
     }
-    // Whether something rises by a polygon's side, rather than the ground falling away.
+    // Whether a side with nothing beside it is a wall: something rises there. To an agent
+    // wider than the mesh was made for, ground going on level without joining is one too.
     fn walled(&self, a: V, b: V) -> bool {
-        let out = V::new(b.z - a.z, 0., a.x - b.x).normalize_or_zero() * 0.5;
-        let at = (a + b) * 0.5;
-        let y = at.y.round() as i32;
-        [out, -out].into_iter().any(|o| {
-            let p = at + o;
-            let column = self.column(super::cell(p.x), super::cell(p.z));
-            let open = |f: &super::Floor| f.y <= y + 1 && f.room > y + 1 - f.y;
-            !column.iter().any(open) && column.iter().any(|f| f.y > y + 1)
-        })
+        let p = (a + b) * 0.5 + V::new(a.z - b.z, 0., b.x - a.x).normalize_or_zero() * 0.5;
+        let y = p.y.round() as i32;
+        let column = self.column(super::cell(p.x), super::cell(p.z));
+        let open = |f: &super::Floor| f.y <= y + 1 && f.room > y + 1 - f.y;
+        let rises = !column.iter().any(open) && column.iter().any(|f| f.y > y + 1);
+        rises || self.radius > MADE_FOR && column.iter().any(|f| (y..=y + 1).contains(&f.y))
     }
     // How much room there is between two sides of a polygon: as Studio has it, from
     // halfway along the walls on the left to halfway along those on the right. A side
@@ -382,7 +382,7 @@ impl Search<'_> {
             Some((point(first) + point(to)) * 0.5)
         };
         match (walls(came, goes), walls(goes, came)) {
-            (Some(a), Some(b)) => (a - b).with_y(0.).length(),
+            (Some(a), Some(b)) => (a - b).length(),
             _ => f32::MAX,
         }
     }
@@ -478,6 +478,13 @@ impl Search<'_> {
                         if u.abs() > 2.01 && v.abs() > 2.01 && u * v > 0. {
                             continue;
                         }
+                        // Detour keeps a border's ends as bytes along the side.
+                        let kept = |v: f32| {
+                            let part = (v - along(from)) / (along(to) - along(from));
+                            let byte = (part.clamp(0., 1.) * 255.).floor() / 255.;
+                            along(from) + (along(to) - along(from)) * byte
+                        };
+                        let (lo, hi) = (kept(lo), kept(hi));
                         let (s, e) = if along(from) < along(to) {
                             (lo, hi)
                         } else {
@@ -843,6 +850,7 @@ impl Search<'_> {
                     let came = (back.and_then(on))
                         .filter(|_| over.0 != over.1)
                         .and_then(|_| self.edge(p, over));
+                    let walked = matches!(back, Some(Place::On(..)));
                     // A jump counts as coming and going over the side nearest it.
                     let came = match back {
                         Some(Place::Jump(..) | Place::Link(_)) => {
@@ -857,7 +865,9 @@ impl Search<'_> {
                     };
                     next.retain(|n| !narrow(self.side_nearest(p, n.1)));
                     for b in self.beside_polygon(p).iter() {
-                        if !narrow(b.edge) {
+                        // It never walks on over the side it walked in over.
+                        let again = walked && came == Some(b.edge);
+                        if !again && !narrow(b.edge) {
                             next.push((Place::On(b.to, b.crossed), b.left, b.right));
                         }
                     }
@@ -982,15 +992,18 @@ impl Search<'_> {
                 }
                 for bend in bends {
                     let bend = bend.with_y(self.height(bend));
-                    // A bend less than a step away, seen from above, is gone to at once.
+                    // A bend less than a step away is gone to at once: seen from above, but for
+                    // the first step.
+                    let step = spacing.max(0.1);
                     let left = |at: V| (bend - at).with_y(0.).length();
-                    let mut close = f32::MAX;
-                    while (told || i > 1) && left(at) > spacing.max(0.1) && left(at) < close {
+                    let (mut close, mut far) = (f32::MAX, (bend - at).length());
+                    while (told || i > 1) && far > step && left(at) < close {
                         close = left(at);
-                        at += (bend - at).normalize() * spacing.max(0.1);
+                        at += (bend - at).normalize() * step;
                         // One on the way is of the ground it is on, a bend of what comes next.
                         let area = self.polygon(at).map_or(0, |(t, p)| self.tile(t).areas[p]);
                         at = add(at, 0, area);
+                        far = left(at);
                     }
                     at = add(bend, 0, area(entered(i)));
                 }
