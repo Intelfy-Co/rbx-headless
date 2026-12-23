@@ -215,21 +215,56 @@ host.guises(host, phases)
 host.copies(host, function(value)
 	return host.typeName(value)
 end)
-host.ownSignals = {}
+-- What is kept by object: strongly while it is in a tree, and as long as Lua holds it
+-- otherwise.
+do
+	local all, enters = {}, {}
+	-- Going through one lists those in a tree; entered() is told when one comes in.
+	function host.byObject(entered)
+		local loose = setmetatable({}, { __mode = "k" })
+		local kept = setmetatable({}, { __index = loose })
+		all[kept], enters[kept] = loose, entered
+		return kept
+	end
+	function host.keep(kept, o, state)
+		-- Some are listened to before the simulator has set up its own reads.
+		local get = host.rawGet or function(from, key)
+			return from[key]
+		end
+		local treed = get(o, "Parent") ~= nil or get(o, "ClassName") == "DataModel"
+		rawset(kept, o, if treed then state else nil)
+		all[kept][o] = if treed then nil else state
+	end
+	function host.rehome(o, parent)
+		for kept, loose in all do
+			local state = kept[o]
+			if state then
+				rawset(kept, o, if parent then state else nil)
+				loose[o] = if parent then nil else state
+				if parent and enters[kept] then
+					enters[kept]()
+				end
+			end
+		end
+	end
+	host.signals, host.ownSignals = host.byObject(), host.byObject()
+end
 local function eventProperty(class, name, limit, copy, check)
-	local byInstance = {}
 	property(class, name, function(self)
 		if check then
 			check(self, name)
 		end
-		if not byInstance[self] then
+		local own = host.ownSignals[self]
+		if not own then
+			own = {}
+			host.keep(host.ownSignals, self, own)
+		end
+		if not own[name] then
 			local s = signal(limit)
 			s.name, s.class, s.copy = name, class, copy
-			byInstance[self] = s
-			host.ownSignals[self] = host.ownSignals[self] or {}
-			table.insert(host.ownSignals[self], s)
+			own[name] = s
 		end
-		return byInstance[self]
+		return own[name]
 	end)
 end
 eventProperty("BindableEvent", "Event", nil, host.copyArgs)

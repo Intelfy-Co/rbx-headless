@@ -294,6 +294,10 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         lua.create_function(move |lua, ()| {
             if lua.used_memory() > (limit / 2).max(kept.get() + limit / 8) {
                 lua.gc_collect()?;
+                // One that ends a cycle already under way keeps what was marked by then.
+                if lua.used_memory() > limit / 4 {
+                    lua.gc_collect()?;
+                }
                 kept.set(lua.used_memory());
             }
             Ok(())

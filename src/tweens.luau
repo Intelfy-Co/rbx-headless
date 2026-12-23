@@ -20,8 +20,16 @@ return function(host, eased)
 			host.propertyChanged(tween, "PlaybackState")
 		end
 	end
+	-- The tweens under way, by what they move.
+	local moving = setmetatable({}, { __mode = "k" })
 	local function halt(tween, t, state)
 		late(t)
+		if state ~= P.Paused and moving[t.obj or t] then
+			moving[t.obj or t][tween] = nil
+			if not next(moving[t.obj or t]) then
+				moving[t.obj or t] = nil
+			end
+		end
 		setState(tween, t, state)
 		if state ~= P.Paused then
 			send(tween, state)
@@ -46,8 +54,9 @@ return function(host, eased)
 	-- it only waits then, and before any of them steps.
 	local fresh = {}
 	local function takeOver(tween, t)
-		for other, o in tweens do
-			if other ~= tween and o.obj == t.obj and active(o) and o.serial < t.serial then
+		for other in table.clone(moving[t.obj or t] or {}) do
+			local o = tweens[other]
+			if other ~= tween and o and active(o) and o.serial < t.serial then
 				for k in t.goals do
 					if o.goals[k] ~= nil then
 						halt(other, o, P.Cancelled)
@@ -111,6 +120,8 @@ return function(host, eased)
 		end
 		serial += 1
 		t.serial = serial
+		moving[t.obj or t] = moving[t.obj or t] or setmetatable({}, { __mode = "k" })
+		moving[t.obj or t][tween] = true
 		table.insert(fresh, tween)
 		setState(tween, t, if t.waited then P.Delayed else P.Playing)
 		late(t, function(dt)
