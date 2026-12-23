@@ -538,6 +538,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 451. [x] **Body Colors.** A BodyColors colors its model's limbs when it enters the model and when any of its colors changes, on both rigs.
 452. [x] **Emotes on clients.** `PlayEmoteAsync` plays for a client's own character and refuses the server and other characters in Studio's words.
 453. [x] **Joint parts and mesh sizes.** AnimationConstraint `Part0` and `Part1` give the parts its attachments are on, and a cloned MeshPart keeps its MeshSize and FluidFidelity.
+454. [x] **Studio's climbing rule.** Humanoids climb what they face by Studio's fan of rays, so beams in the air are rungs, thin bars count only where a ray passes, and a jump goes back at 45 degrees.
+455. [x] **Ground reach.** Legs catch and hold the ground at Studio's distances, so Freefall, Landed, Running and FloorMaterial change on Studio's frames, and legs that start inside a part no longer lift a character.
 
 ## Keeping it current
 

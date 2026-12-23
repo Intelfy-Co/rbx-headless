@@ -6,7 +6,7 @@
 -- reached with a little lag, and in the air by at most 8 radians a second.
 return function(host, parts, terrainParts)
 	local V, zero, up, flat = Vector3.new, Vector3.zero, Vector3.yAxis, Vector3.new(1, 0, 1)
-	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, sense = 2, land = 1, throw = 0.71, over = 0.3, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, leverage = 5.4, resist = 3.1, yield = 2.2 }
+	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, leverage = 5.4, resist = 3.1, yield = 2.2 }
 	-- The mean and the last velocity of a frame that goes from one velocity to another.
 	function WALK.toward(from, to, most, dt)
 		local piece = dt / WALK.pieces
@@ -114,9 +114,10 @@ return function(host, parts, terrainParts)
 		return right, root.Size / 2, at, head.Size / 2 * round
 	end
 	-- A frame of the legs' spring, which holds the root at `goal`: it pushes and brakes
-	-- while the root is below that, and leaves it falling freely above. The goal moves
-	-- with the slope under a walk. Returns the mean and the last vertical velocity.
-	function WALK.hover(from, speed, goal, slope, pace, gravity, dt, free)
+	-- while the root is below that. Above it the root falls freely, or with `most` is first
+	-- pulled down to a few studs a second, by at most that each piece. The goal moves with
+	-- the slope under a walk. Returns the mean and the last vertical velocity.
+	function WALK.hover(from, speed, goal, slope, pace, gravity, dt, free, most)
 		local piece, y = dt / WALK.pieces, from
 		local climb = if goal then -(slope.X * pace.X + slope.Z * pace.Z) / slope.Y else 0
 		for i = 1, WALK.pieces do
@@ -128,6 +129,8 @@ return function(host, parts, terrainParts)
 				continue
 			elseif gap > 2e-3 then
 				speed = (speed + WALK.stiffness * piece * gap) / (1 + WALK.damping * piece + WALK.stiffness * piece * piece)
+			elseif at and most and gap < -WALK.slack then
+				speed = falling - math.clamp(speed + math.min(WALK.pull, WALK.tug * (-gap - WALK.slack)), 0, most)
 			else
 				speed = falling
 			end
@@ -158,7 +161,7 @@ return function(host, parts, terrainParts)
 	-- One held by an anchored part still tells the floor from the air.
 	function WALK.held(h, r, p, stand, dt)
 		local S = Enum.HumanoidStateType
-		local ground, material = WALK.below(h, p, stand, WALK.sense)
+		local ground, material = WALK.below(h, p, stand, WALK.over * stand)
 		r.floor = if ground then material else Enum.Material.Air
 		r.lost = if ground then 0 else (r.lost or 0) + dt
 		if r.state == S.Jumping then
@@ -174,7 +177,7 @@ return function(host, parts, terrainParts)
 		if ground then
 			return if r.state == S.Freefall then S.Running else nil
 		end
-		return if r.lost > 0.1 - 1e-6 and (r.state == S.Running or r.state == S.RunningNoPhysics) then S.Freefall else nil
+		return if r.lost > 0.1 + 1e-6 and (r.state == S.Running or r.state == S.RunningNoPhysics) then S.Freefall else nil
 	end
 	-- A frame's turn toward a heading, as the new rotation about the vertical axis.
 	function WALK.face(r, root, dir, dt, airborne)

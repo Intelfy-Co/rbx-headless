@@ -636,7 +636,8 @@ return function(host, env, world, heartbeat, signal)
 				stats.parts += 1
 			end
 			-- Living characters meet through host.crowd, not by their parts.
-			host.upsert(id, p.CFrame, p.Size, shape(p), p.CanCollide and not (host.embodied and host.embodied(p)))
+			local body = host.embodied and p.CanCollide and host.embodied(p)
+			host.upsert(id, p.CFrame, p.Size, shape(p), p.CanCollide and not body, nil, body)
 			host.updateCopies(p)
 		elseif not host.updateOwn(p) then
 			drop(p)
@@ -5358,58 +5359,69 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return stand
 	end
-	-- A humanoid holds a climbable surface in front of it: a TrussPart, or a ladder of
-	-- parts. Probes from a stud above its feet, or half a stud once it holds on, to the
-	-- top of its head look ahead; a ladder needs two rungs with a gap between them to
-	-- catch, and some rung with a gap above or below it to keep holding. How far they
-	-- reach and where they start is as Studio showed on 2026-12-22. Returns the
-	-- surface's normal, flattened, and how far to back off to hang at arm's length.
-	local function ladder(h, p, toward, scale, holding, stand)
-		local r15 = h.RigType == Enum.HumanoidRigType.R15
-		local reach, rungs = (if r15 then 1.55 else 0.53) * scale, (if r15 then 0.8 else 0.53) * scale
-		local feet = p.Y - stand
-		local model = h.Parent
-		local runs, hits, misses, normal, last = 0, 0, 0, nil, false
-		local away, back = 0, 0
-		for i = if holding then 1 else 2, 10 do
-			local at = V(p.X, feet + (0.05 + i * 0.5) * scale, p.Z)
-			local thick, list = 0, host.cast(at, toward * reach, 0)
-			if holding and #list == 0 then
-				-- Its hands are thicker than a ray, so it keeps hold between rungs.
-				thick = 0.08
-				list = host.cast(at, toward * reach, thick)
+	-- A humanoid holds a climbable surface that it faces: a TrussPart, or a rung. A fan of
+	-- level rays from its root's middle looks for one, a 21st of its standing height
+	-- apart, from 0.3 studs over the first step above its feet up to 10/7 of its height.
+	-- They reach 1.2 studs on an R15 rig and 0.7 on an R6, and half as far again for a
+	-- truss. A rung starts at most 16 rays above a gap at the bottom and ends at most 17
+	-- rays higher; over a low wall any gap and then something else will do. All this is
+	-- as Studio showed on 2026-12-22. Returns whether there is one.
+	local function ladder(h, p, toward, scale, stand, own)
+		local reach = (if h.RigType == Enum.HumanoidRigType.R15 then 1.2 else 0.7) * scale
+		local step = stand / 21
+		-- The last ray may find the gap over a rung, but not a rung.
+		local count = math.floor(30 - 6.3 / stand)
+		if count < 2 then
+			return false
+		end
+		local rays = host.rungs(V(p.X, p.Y - stand + 0.3 + step, p.Z), step, count, toward * (reach * 1.5), own)
+		if not rays then
+			return false
+		end
+		local hits = table.create(count)
+		for i = 1, count do
+			local id = rays[3 * i - 2]
+			local part = id ~= 0 and parts[id]
+			local near = false
+			local far = rays[3 * i - 1]
+			if id ~= 0 and far == 0 then
+				-- One that starts inside something, as a slope or a floor over its feet,
+				-- finds what the one below it did.
+				near = i == 1 or hits[i - 1]
+			elseif part and not terrainParts[id] then
+				if part.ClassName == "TrussPart" and i < count then
+					return true
+				end
+				near = far <= reach
 			end
-			local found, n
-			for k = 1, #list, 3 do
-				local part = parts[list[k]]
-				if part and not terrainParts[list[k]] and part.CanCollide and not host.embodied(part) and not part:IsDescendantOf(model) then
-					local far = list[k + 1] * reach + thick
-					if part.ClassName == "TrussPart" or far <= rungs then
-						found, n, away = part, if thick > 0 then -toward else list[k + 2], far
-					end
+			hits[i] = near
+		end
+		local first, last
+		if hits[1] then
+			for i = 2, math.min(18, count) do
+				if not hits[i] then
+					first = i
 					break
 				end
 			end
-			if found and math.abs(n.Y) < 0.3 then
-				if found.ClassName == "TrussPart" then
-					return (n * flat).Unit, math.max(reach - 0.01 - away, 0)
+			last = first and first + (0.857 * stand + 0.47) // step
+		else
+			for i = 2, math.min(17, count) do
+				if hits[i] then
+					first = i
+					break
 				end
-				back = math.max(back, rungs - 0.01 - away)
-				hits += 1
-				normal = normal or (n * flat).Unit
-				if not last then
-					runs += 1
+			end
+			last = first and first + 17
+		end
+		if first then
+			for i = first + 1, math.min(last, count) do
+				if hits[i] == hits[1] and (not hits[i] or i < count) then
+					return true
 				end
-				last = true
-			else
-				misses += 1
-				last = false
 			end
 		end
-		if normal and (runs >= 2 or (holding and misses > 0)) then
-			return normal, back
-		end
-		return nil
+		return false
 	end
 	-- Seats, as Roblox documents them: a character that touches an enabled Seat or
 	-- VehicleSeat, or that Seat:Sit seats, is welded to it by a SeatWeld, from the top
@@ -5722,37 +5734,35 @@ return function(host, env, world, heartbeat, signal)
 				r.dir = delta.Unit
 			end
 		end
-		-- Moving into a climbable surface catches it, from the ground or the air. While
-		-- climbing, the move direction's part into the surface climbs up and its part
-		-- away climbs down, at 70% of WalkSpeed, and its part along the surface moves
-		-- sideways at the same speed; with no input the humanoid hangs still. A jump
-		-- leaves the surface, and so does reaching the ground while not climbing up.
+		-- A humanoid that faces a climbable surface catches it, moving or not, from the
+		-- ground or the air. While climbing it neither turns nor moves sideways: any input
+		-- that does not point away from the surface climbs up, at 70% of WalkSpeed, and one
+		-- that does climbs down, until near the ground, where it walks off instead. With no
+		-- input it hangs still, and a jump throws it back at 45 degrees.
 		local climbing = r.state == S.Climbing
 		-- A humanoid whose root is in terrain water swims, as Roblox documents.
 		ensureGrid(p, p, 4 * scale)
 		local swim = not standing and enabled(h, S.Swimming) and host.inWater(p)
-		local hold, back
-		if not swim and not standing and enabled(h, S.Climbing) then
-			local toward = if climbing and r.ladder
-				then -r.ladder
-				elseif (r.dir * flat).Magnitude > 0.01 then (r.dir * flat).Unit
-				else nil
-			if toward then
-				hold, back = ladder(h, p, toward, scale, climbing, stand)
-			end
-			if hold and not climbing and r.dir:Dot(-hold) < 0.3 then
-				hold = nil
-			end
-		end
-		if hold and (h.Jump or r.leap) and enabled(h, S.Jumping) then
-			hold = nil
-		end
 		local own = host.ownSolids(h, r)
+		local hold, look = false, root.CFrame.LookVector * flat
+		if not swim and not standing and look.Magnitude > 0.01 and enabled(h, S.Climbing) then
+			look = look.Unit
+			-- It looks every frame while climbing, and every third one otherwise.
+			r.looked = if climbing then 0 else (r.looked or 0) + 1
+			if r.looked % 3 == 0 then
+				hold = ladder(h, p, look, scale, stand, own)
+			end
+		end
+		local leapt = climbing and (h.Jump or r.leap) and enabled(h, S.Jumping)
+		if leapt then
+			hold = false
+		end
 		local right, torso, headAt, head = WALK.body(h, r)
 		local function glide(u)
 			return host.glide(p, u, dt, right, torso, headAt, head, walkable, own)
 		end
 		local q, speed, floor, spin
+		local off = false
 		local carried, turn, press = zero, 0, nil
 		-- A jump leaves the ground 6% faster than JumpPower, or at the speed that reaches
 		-- JumpHeight.
@@ -5804,35 +5814,38 @@ return function(host, env, world, heartbeat, signal)
 				state(h, S.Jumping)
 			end
 		elseif hold then
-			r.ladder = hold
 			if not climbing then
 				state(h, S.Climbing)
+				r.climb = nil
 			end
-			local into = -hold
-			local along = r.dir:Dot(into)
-			local climb = 0.7 * m.WalkSpeed * along
-			local side = (r.dir - into * along) * 0.7 * m.WalkSpeed
+			local pace = 0.7 * m.WalkSpeed * r.dir.Magnitude
+			local climb = if r.dir:Dot(look) >= -1e-3 then pace else -pace
 			h.Jump = false
-			ensureGrid(p, p + (side + up * climb) * dt, 4 * scale)
-			-- It hangs where it caught hold, as far out as it can reach.
-			local out = if climbing then zero else hold * (back / dt)
-			q, speed, floor = glide(side + out + up * climb)
+			ensureGrid(p, p + (r.dir * m.WalkSpeed + up * climb) * dt, 4 * scale)
+			local ground, _, below = host.footing(p, right, torso, stand, walkable, own)
+			local side, move = zero, nil
+			if climb < 0 and ground and p.Y - ground <= 1.37 * stand then
+				climb, off = 0, true
+				r.floor = if parts[below] then parts[below].Material else r.floor
+				move, side = WALK.toward(v * flat, r.dir * m.WalkSpeed, WALK.grip(r), dt)
+			else
+				-- It stops within the frame, and starts and stops climbing over a seventh of one.
+				local slide = v * flat
+				move = slide * math.min(1, 0.1 + 0.022 * slide.Magnitude) * (if climbing then 0 else 1)
+					+ up * (climb + (v.Y - climb) * 0.143)
+			end
+			q, speed, floor = glide(move)
 			if floor == 0 then
-				local ground, _, below = host.footing(p, right, torso, stand, walkable, own)
-				-- Climbing down, it steps off within a stud of the ground.
-				floor = if ground and q.Y <= ground + stand + (if climb < 0 then 1 else 0) then below else 0
+				floor = if ground and q.Y <= ground + stand then below else 0
 			end
 			speed = side + up * climb
 			r.push, r.floorPart = side, nil
 			stats.steps += 1
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
-			if not climbing or math.abs(climb - (r.climb or 0)) > 0.1 then
+			if math.abs(climb - (r.climb or 1e9)) > 0.1 then
 				host.humanoidEvent(h, "Climbing", climb)
 				r.climb = climb
-			end
-			if floor ~= 0 and climb <= 0 then
-				state(h, S.Running)
 			end
 		else
 			-- Its legs hold it over the ground they find, like a spring.
@@ -5844,7 +5857,17 @@ return function(host, env, world, heartbeat, signal)
 			end
 			r.near = ground ~= nil
 			local goal = ground and ground + stand
-			local on = goal and p.Y - goal <= WALK.over and v.Y <= WALK.over / dt
+			-- Its legs catch the ground from a third of its height above where they rest,
+			-- and then hold it to two thirds, unless what they stood on is gone. They pull
+			-- the body down again.
+			local grasp = (if r.floorPart and r.floorPart.Parent then WALK.hold else WALK.over) * stand
+			local on = goal
+				and p.Y - goal <= grasp
+				and not (v.Y > 0 and (r.state == S.Freefall or r.state == S.Jumping))
+			local tug = on
+				and v.Y <= 9.3
+				and (r.state == S.Running or r.state == S.RunningNoPhysics or r.state == S.Climbing)
+				and (if h.RigType == Enum.HumanoidRigType.R6 then 2.13 else 2.7)
 			r.floorPart = if on then parts[below] else nil
 			-- The floor's own velocity where it stands carries it.
 			local rise = 0
@@ -5867,7 +5890,7 @@ return function(host, env, world, heartbeat, signal)
 			-- example relies on.
 			local jumped = not standing
 				and enabled(h, S.Jumping)
-				and (r.leap or (h.Jump and climbing))
+				and (r.leap or leapt)
 			local pace, lateral = target, target
 			if jumped then
 				-- It keeps its pace on the frame it jumps.
@@ -5884,6 +5907,11 @@ return function(host, env, world, heartbeat, signal)
 			local y = v.Y
 			if jumped and WALK.headroom(h, r, parts) then
 				y = takeoff()
+				if leapt then
+					y *= math.sqrt(0.5)
+					pace = -look * y
+					lateral = pace
+				end
 			end
 			local seat = r.leap == "seat"
 			r.leap = nil
@@ -5898,10 +5926,10 @@ return function(host, env, world, heartbeat, signal)
 			-- Gravity acts in pieces, and a jump's own have none of it: two for an R6 rig,
 			-- and none off a seat. The legs do not hold back a jump on its way up.
 			local lift
-			local free = if not jumped or seat then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
+			local free = if not jumped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
 			local flying = jumped or (r.state == S.Freefall and v.Y > 0)
 			local start = y
-			lift, y = WALK.hover(p.Y, start, if flying then nil else goal, slope, pace, gravity, dt, free)
+			lift, y = WALK.hover(p.Y, start, if flying then nil else goal, slope, pace, gravity, dt, free, tug)
 			if thrown then
 				-- The legs may push it off faster, but do not hold it back.
 				local thrust, off = WALK.hover(p.Y, start, nil, nil, pace, gravity, dt, free)
@@ -5944,7 +5972,7 @@ return function(host, env, world, heartbeat, signal)
 			if wall and not standing then
 				press = WALK.press(m.AutoRotate and r.dir, root, right, torso, normal, target, dt)
 			end
-			if floor == 0 and goal and not flying and q.Y - goal <= WALK.over then
+			if floor == 0 and on and not flying then
 				floor = below
 			end
 			-- A torso that catches on an edge its legs do not reach slips off it.
@@ -5967,35 +5995,32 @@ return function(host, env, world, heartbeat, signal)
 			if floor ~= 0 and parts[floor] then
 				r.floorVelocity = parts[floor].AssemblyLinearVelocity
 			end
-			-- A jump enters Jumping for a frame and then Freefall. A humanoid with no ground
-			-- within 2 studs of its feet for a tenth of a second enters Freefall too, and
-			-- until then it still stands on what is below. It enters Landed when the ground
-			-- comes within a stud, and Running two frames later, once it is down.
+			-- A jump enters Jumping for a frame and then Freefall. A humanoid whose legs
+			-- find no ground for over a tenth of a second enters Freefall too. It enters
+			-- Landed once they do, and Running two frames later.
 			if not standing then
 				local now
 				if jumped then
 					-- Jumping lasts from the frame's start to its end.
 					state(h, S.Jumping)
-					now, r.lost = S.Freefall, 0
+					-- A climber's lasts one longer.
+					now, r.lost = if leapt then S.Jumping else S.Freefall, 0
 				elseif r.state == S.Freefall or r.state == S.Jumping then
-					local near = floor ~= 0 or (speed.Y < 0 and WALK.below(h, q, stand, WALK.land) ~= nil)
-					now = if not near then S.Freefall elseif enabled(h, S.Landed) then S.Landed else S.Running
+					now = if floor == 0 then S.Freefall elseif enabled(h, S.Landed) then S.Landed else S.Running
 					r.landing = 0
 				elseif floor ~= 0 then
 					r.lost, r.landing = 0, (r.landing or 1) + 1
 					now = if r.state == S.Landed and r.landing < 2 then S.Landed else S.Running
 				else
-					local ground, material = WALK.below(h, q, stand, WALK.sense)
-					r.lost = if ground then 0 else (r.lost or 0) + dt
+					-- One that lets go of what it climbs too high up to stand falls at once.
+					r.lost = if r.dropped then 1 else (r.lost or -dt) + dt
 					r.landing = (r.landing or 1) + 1
-					if ground and r.state ~= S.Landed then
-						r.floor = material
-					end
-					now = if r.lost > 0.1 - 1e-6 then S.Freefall else r.state
+					now = if r.lost > 0.1 + 1e-6 then S.Freefall else r.state
 					if now ~= S.Freefall and now ~= S.Landed and now ~= S.Flying and now ~= S.Swimming then
 						now = S.Running
 					end
 				end
+				r.dropped = climbing and not on
 				if r.state == S.Swimming and now == S.Running and enabled(h, S.GettingUp) then
 					-- Out of the water it gets up first, on the next frame.
 					now = r.state
@@ -6014,6 +6039,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- A player whose client turns the character with the camera (RotationType
 		-- CameraRelative) faces the camera's heading.
+		local still = hold and not off
 		local owner = not hold
 			and not standing
 			and m.AutoRotate
@@ -6021,8 +6047,8 @@ return function(host, env, world, heartbeat, signal)
 			and host.playerOf(h.Parent)
 		local facing = owner and host.cameraFacing(owner)
 		local heading
-		if not hold and not spin and not facing and r.dir.Magnitude > 0.01 and m.AutoRotate and not standing then
-			heading = WALK.face(r, root, r.dir, dt, not r.floorPart and not swim)
+		if not still and not spin and not facing and r.dir.Magnitude > 0.01 and m.AutoRotate and not standing then
+			heading = WALK.face(r, root, r.dir, dt, not r.floorPart and not swim and not off)
 		else
 			r.turning = nil
 		end
@@ -6036,8 +6062,8 @@ return function(host, env, world, heartbeat, signal)
 			host.setSpin(root, up * (spin or r.turning or 0))
 			r.spun = spin ~= nil or r.turning ~= nil
 		end
-		local cf = if hold and m.AutoRotate
-			then CFrame.lookAt(q, q - hold)
+		local cf = if still
+			then CFrame.new(q) * root.CFrame.Rotation
 			elseif spin then CFrame.new(q) * CFrame.Angles(0, spin * dt, 0) * root.CFrame.Rotation
 			elseif facing then CFrame.lookAt(q, q + facing)
 			elseif heading then CFrame.new(q) * heading
