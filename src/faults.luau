@@ -909,6 +909,13 @@ return function(host, env, phases)
 	local function size(o, v)
 		if (v - v) ~= Vector3.zero then
 			return nil
+		elseif is(o, "TrussPart") then
+			-- Only its longest side counts, the first of equal ones: a truss is 2 studs across.
+			local n = math.clamp(math.max(v.X, v.Y, v.Z), 2, 2048)
+			if v.X >= v.Y and v.X >= v.Z then
+				return Vector3.new(n, 2, 2)
+			end
+			return if v.Y >= v.Z then Vector3.new(2, n, 2) else Vector3.new(2, 2, n)
 		elseif math.min(v.X, v.Y, v.Z) < 0.001 or math.max(v.X, v.Y, v.Z) > 2048 then
 			return Vector3.new(math.clamp(v.X, 0.001, 2048), math.clamp(v.Y, 0.001, 2048), math.clamp(v.Z, 0.001, 2048))
 		end
