@@ -169,7 +169,7 @@ return function(host, env, phases)
 		return name
 	end
 	local function missing(o, k)
-		if OBJECTS[raw(o, "ClassName")] then
+		if OBJECTS[raw(o, "ClassName")] or (k == "ScopeTime" and raw(o, "ClassName") == "TestService") then
 			error(`{tostring(k)} is not a valid member of {raw(o, "ClassName")}`, 0)
 		end
 		error(`{tostring(k)} is not a valid member of {raw(o, "ClassName")} "{where(o)}"`, 0)
@@ -1379,7 +1379,7 @@ return function(host, env, phases)
 				end
 			end
 			if k == "Parent" then
-				if (v == nil or rawtypeof(v) == "Instance") and host.locked(o) and v ~= raw(o, "Parent") then
+				if (v == nil or rawtypeof(v) == "Instance") and (host.locked(o) or raw(o, "ClassName") == "Dragger") and v ~= raw(o, "Parent") then
 					error(
 						`The Parent property of {o.Name} is locked, current parent: {if o.Parent then o.Parent.Name else "NULL"}, new parent {if v then v.Name else "NULL"}`,
 						0

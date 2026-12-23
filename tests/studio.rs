@@ -11,7 +11,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Server};
 
-const FILES: [(&str, &str, Ran); 21] = [
+const FILES: [(&str, &str, Ran); 30] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -33,6 +33,15 @@ const FILES: [(&str, &str, Ran); 21] = [
     ("layouts", "layouts", Client),
     ("interfaces", "interfaces", Client),
     ("texts", "texts", Client),
+    ("trees", "trees-client", Client),
+    ("signals", "signals-client", Client),
+    ("values", "values-client", Client),
+    ("joints", "joints-client", Client),
+    ("welds", "welds-client", Client),
+    ("reports", "reports-client", Client),
+    ("methods", "methods-client", Client),
+    ("writes", "writes-client", Client),
+    ("defaults", "defaults-client", Client),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds
@@ -70,6 +79,22 @@ fn answers(text: &str) -> BTreeMap<String, Vec<String>> {
         }
     }
     out
+}
+
+// What Studio answered. A "-client" recording holds only the cases that a LocalScript
+// answers another way than the server script, with "(not run)" for those it leaves out.
+fn recorded(script: &str, recording: &str) -> String {
+    let read = |name: &str| fs::read_to_string(format!("tests/studio/{name}.txt")).unwrap();
+    let text = read(recording);
+    if !recording.ends_with("-client") {
+        return text;
+    }
+    let mut all = answers(&read(script));
+    all.extend(answers(&text));
+    all.retain(|_, list| list[0] != "(not run)");
+    all.iter()
+        .flat_map(|(name, list)| list.iter().map(move |a| format!("{name} = {a}\n")))
+        .collect()
 }
 
 // The text with each number replaced by #, and the numbers. An address counts as
@@ -218,11 +243,7 @@ fn scripts_answer_as_they_did_in_studio() {
                 read(&format!("{script}.luau"))
             );
             let file = dir.join(format!("{recording}.rbxlx"));
-            fs::write(
-                &file,
-                place(&source, &read(&format!("{recording}.txt")), *ran),
-            )
-            .unwrap();
+            fs::write(&file, place(&source, &recorded(script, recording), *ran)).unwrap();
             let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
                 .args(["--timeout", "300"])
                 .args(if *ran == Client {
@@ -250,16 +271,16 @@ fn scripts_answer_as_they_did_in_studio() {
                 .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
-            (*recording, *ran, child)
+            (*script, *recording, *ran, child)
         })
         .collect();
     let mut wrong = String::new();
-    for (recording, ran, child) in runs {
+    for (script, recording, ran, child) in runs {
         let out = child.wait_with_output().unwrap();
         let ours = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(out.status.success(), "{recording}: {ours}");
         let ours = answers(&ours);
-        let recorded = answers(&read(&format!("{recording}.txt")));
+        let recorded = answers(&recorded(script, recording));
         // The deferred recordings hold only the cases that deferring signals changes, and
         // `arguments` covers the methods that `operators` calls.
         let whole = !recording.ends_with("-deferred") && recording != "operators";
@@ -270,6 +291,12 @@ fn scripts_answer_as_they_did_in_studio() {
             wrong += &format!("{recording}: {name} is answered here but was not recorded\n");
         }
         for (name, theirs) in recorded {
+            // What a server script is known to answer another way, a LocalScript may too.
+            if recording.ends_with("-client")
+                && differs.contains_key(&(script.into(), name.clone()))
+            {
+                continue;
+            }
             let mine = ours.get(&name).cloned().unwrap_or_else(|| theirs.clone());
             let known = differs.get_mut(&(recording.into(), name.clone()));
             let agree = theirs.len() == mine.len()

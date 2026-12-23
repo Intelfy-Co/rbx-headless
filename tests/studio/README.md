@@ -4,6 +4,7 @@
 
 - `head.luau` starts every script: `T(name, fn)` runs a case and records what it returns or raises, `V` is `Vector3.new` and `part` makes a part.
 - `<name>.luau` holds cases, `<name>.txt` Studio's answers and `<name>-deferred.txt` its answers with `Workspace.SignalBehavior` set to Deferred.
+- `<name>-client.txt` holds what a LocalScript with the same cases answers another way than the server script, with `(not run)` for cases that recording lacks.
 - `layouts`, `interfaces` and `texts` run as the only LocalScript of a place, in a window of 1529 × 814. Their positions and sizes are recorded to five digits. `layouts` and `interfaces` make random trees of GUI objects, so a case is named by its kind and seed; `texts` leaves out wrapping to less than the width of a character or two.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 

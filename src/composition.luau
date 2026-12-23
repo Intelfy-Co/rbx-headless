@@ -1,19 +1,19 @@
 -- SceneAnalysisService's counts of a DataModel's instances by class, in the groups
 -- Studio 0.751 sorts every creatable class into (probed on 2026-12-22). Services
--- and network replicators are not counted. Nothing is drawn, so no triangles are, which is also what a
+-- and network replicators are not counted, nor is GuiService's ScreenshotHud. Nothing is drawn, so no triangles are, which is also what a
 -- Studio server answers.
 return function(host)
 	local GROUPS = {
-		{ "3D Objects", "Part Terrain Camera Actor CornerWedgePart Flag FlagStand HopperBin IntersectOperation MeshPart Model NegateOperation PartOperation ProceduralModel Seat SkateboardPlatform SpawnLocation Tool TrussPart UnionOperation VehicleSeat ViewportCamera WedgePart WorldModel" },
+		{ "3D Objects", "Part Terrain Camera Actor CornerWedgePart Flag FlagStand HopperBin IntersectOperation MeshPart Model NegateOperation PartOperation ProceduralModel Seat SkateboardPlatform SpawnLocation Tool TrussPart UnionOperation VehicleSeat ViewportCamera WedgePart WorldModel Status" },
 		{ "Physics", "AirController AlignOrientation AlignPosition AngularVelocity AnimationConstraint AtmosphereSensor Attachment BallSocketConstraint BodyAngularVelocity BodyForce BodyGyro BodyPosition BodyThrust BodyVelocity BuoyancySensor ClimbController ControllerManager ControllerPartSensor CylindricalConstraint TouchTransmitter FluidForceSensor Glue GroundController HingeConstraint LineForce LinearVelocity ManualGlue ManualWeld Motor Motor6D NoCollisionConstraint PhysicsActivitySensor Plane PlaneConstraint PrismaticConstraint RigidConstraint RocketPropulsion RodConstraint RopeConstraint Rotate RotateP RotateV Snap SpringConstraint SwimController Torque TorsionSpringConstraint UniversalConstraint VectorForce VelocityMotor Weld WeldConstraint" },
 		{ "UI", "AdGui ArcHandles BillboardGui BoxHandleAdornment CanvasGroup ClickDetector ConeHandleAdornment CylinderHandleAdornment Dialog DialogChoice DragDetector FloorWire Frame GuiMain Handles ImageButton ImageHandleAdornment ImageLabel InputActionLabel LineHandleAdornment Path2D PlayerGui ProximityPrompt PyramidHandleAdornment ScreenGui ScrollingFrame SelectionBox SelectionPartLasso SelectionPointLasso SelectionSphere SphereHandleAdornment SurfaceGui SurfaceSelection TextBox TextButton TextChannel TextChannelWindow TextChatCommand TextLabel UIAspectRatioConstraint UIBlur UICorner UIDragDetector UIFlexItem UIGradient UIGridLayout UIListLayout UIPadding UIPageLayout UIScale UIShadow UISizeConstraint UIStroke UITableLayout UITextSizeConstraint VideoDisplay VideoFrame ViewportFrame WireframeHandleAdornment ChatWindowConfiguration ChatInputBarConfiguration BubbleChatConfiguration ChannelTabsConfiguration" },
 		{ "Lights", "PointLight SpotLight SurfaceLight" },
 		{ "PostProcessing", "Atmosphere BloomEffect BlurEffect Clouds ColorCorrectionEffect ColorGradingEffect DepthOfFieldEffect Highlight Sky SunRaysEffect" },
 		{ "Scripts", "BindableEvent BindableFunction LocalScript ModuleScript RemoteEvent RemoteFunction Script" },
 		{ "Audio", "AudioCompressor AudioDeviceOutput AudioEmitter AudioEqualizer AudioFader AudioListener AudioPlayer ChorusSoundEffect CompressorSoundEffect DistortionSoundEffect EchoSoundEffect EqualizerSoundEffect FlangeSoundEffect PitchShiftSoundEffect ReverbSoundEffect Sound SoundGroup TremoloSoundEffect Wire" },
-		{ "Animation", "Animation AnimationController IKControl KeyframeSequence" },
+		{ "Animation", "Animation AnimationController IKControl KeyframeSequence Animator" },
 		{ "Values", "BinaryStringValue BoolValue BrickColorValue CFrameValue Color3Value DoubleConstrainedValue IntConstrainedValue IntValue NumberValue ObjectValue RayValue StringValue Vector3Value" },
-		{ "Character", "Accessory AccessoryDescription Accoutrement BodyColors BodyPartDescription CharacterMesh FaceControls Hat Humanoid HumanoidDescription Pants Shirt ShirtGraphic Skin" },
+		{ "Character", "Accessory AccessoryDescription Accoutrement BodyColors BodyPartDescription CharacterMesh FaceControls Hat Humanoid HumanoidDescription Pants Shirt ShirtGraphic Skin WrapTarget" },
 		{ "Textures", "Decal MaterialVariant SurfaceAppearance Texture" },
 		{ "Meshes", "BlockMesh CylinderMesh FileMesh SpecialMesh" },
 		{ "Particles", "Beam Explosion Fire ParticleEmitter Smoke Sparkles Trail" },
@@ -31,7 +31,7 @@ return function(host)
 		for _, o in (service:FindFirstAncestorOfClass("DataModel") or game):GetDescendants() do
 			local class = o.ClassName
 			local _, isService = host.classInfo(class)
-			if not isService and not o:IsA("NetworkReplicator") then
+			if not isService and class ~= "ScreenshotHud" and not o:IsA("NetworkReplicator") then
 				local i = groupOf[class] or #GROUPS + 1
 				counts[i] = counts[i] or {}
 				counts[i][class] = (counts[i][class] or 0) + 1

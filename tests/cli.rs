@@ -508,10 +508,10 @@ fn server_lifecycle_events_restarts_memory_services_and_graphics_requests() {
         -- Services created on first use fire ServiceAdded once.
         local added = {}
         game.ServiceAdded:Connect(function(service) table.insert(added, service.ClassName) end)
-        assert(game:FindService("VRService") == nil)
-        local vr = game:GetService("VRService")
-        assert(game:GetService("VRService") == vr and game:GetService("Workspace") == workspace)
-        assert(table.concat(added, ",") == "VRService", table.concat(added, ","))
+        assert(game:FindService("HapticService") == nil)
+        local haptics = game:GetService("HapticService")
+        assert(game:GetService("HapticService") == haptics and game:GetService("Workspace") == workspace)
+        assert(table.concat(added, ",") == "HapticService", table.concat(added, ","))
         assert(not pcall(game.GetService, game, "NotAService"))
         -- F10 asks a client for better graphics, Shift+F10 for worse.
         headless.client(p, [[
@@ -5775,8 +5775,8 @@ fn datamodel_place_properties_have_defaults() {
 
 #[test]
 fn places_start_with_the_services_studio_creates() {
-    // A new place has Studio's services, Teams included, and clients hold the
-    // replicated ones.
+    // A new place has Studio's services, Teams included, and so do clients, whose
+    // ServerStorage and ServerScriptService are empty.
     run(
         &[
             "--empty",
@@ -5802,7 +5802,7 @@ fn places_start_with_the_services_studio_creates() {
             end
             return table.concat(seen, " ")
         ]])
-        assert(seen == "true true true true true true false false", seen)
+        assert(seen == "true true true true true true true true", seen)
     "#,
         ],
         0,
@@ -23147,5 +23147,157 @@ fn platforms_moved_by_a_script_push_loose_parts_without_giving_them_speed() {
         task.wait(0.7)
         near(box.Position.X, 0, "left behind")
     "#,
+    );
+}
+
+#[test]
+fn core_settings_answer_as_studios_core_scripts_do() {
+    // Asked in Studio's playtest on 2026-12-22.
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local seen = headless.client(p, [==[
+            local gui = game:GetService("StarterGui")
+            local out = {}
+            local function get(name)
+                local ok, value = pcall(gui.GetCore, gui, name)
+                table.insert(out, tostring(value))
+            end
+            local function set(name, value)
+                local ok, err = pcall(gui.SetCore, gui, name, value)
+                if not ok then table.insert(out, err) end
+            end
+            get("ResetButtonCallback") set("ResetButtonCallback", false) get("ResetButtonCallback")
+            set("ResetButtonCallback", Instance.new("BindableEvent")) get("ResetButtonCallback")
+            set("ResetButtonCallback", 5) get("ResetButtonCallback")
+            set("TopbarEnabled", 5) get("TopbarEnabled") set("TopbarEnabled", false) get("TopbarEnabled")
+            set("SendNotification", { Title = "a", Text = "b" }) get("SendNotification")
+            set("ChatWindowSize", UDim2.fromOffset(9000, 200)) get("ChatWindowSize")
+            set("AvatarContextMenuEnabled", 5) get("AvatarContextMenuEnabled")
+            get("PlayerBlockedEvent") set("nope", 1) set({}, 1)
+            local log = {}
+            for _, entry in game:GetService("LogService"):GetLogHistory() do table.insert(log, entry.messageType.Name) end
+            table.insert(out, table.concat(log, " "))
+            return table.concat(out, "\n")
+        ]==])
+        local want = table.concat({ "true", "false", "true", "true", "true", "false",
+            "GetCore: SendNotification has not been registered by the CoreScripts", "{1, 0}, {0, 200}", "true", "Event",
+            "SetCore: nope has not been registered by the CoreScripts", "SetCore: {} has not been registered by the CoreScripts",
+            "MessageWarning MessageError" }, "\n")
+        assert(seen == want, seen)
+        -- On the server SetCore does nothing and GetCore never returns.
+        local gui, done = game:GetService("StarterGui"), false
+        gui:SetCore("nope", 1)
+        local waiting = task.spawn(function() gui:GetCore("TopbarEnabled") done = true end)
+        task.wait(1)
+        assert(not done)
+        task.cancel(waiting)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn a_clients_cameras_and_guis_take_the_screens_size_when_studio_gives_it() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        headless.viewport = Vector2.new(1529, 814)
+        local p = game.Players:GetPlayers()[1]
+        local seen = headless.client(p, [==[
+            local out, RunService = {}, game:GetService("RunService")
+            local first, camera = workspace.CurrentCamera, Instance.new("Camera")
+            local function see(c) table.insert(out, `{c.ViewportSize.X}x{c.ViewportSize.Y} {string.format("%.1f", c.NearPlaneZ)}`) end
+            see(first) see(camera)
+            table.insert(out, string.format("%.3f %.0f", camera.DiagonalFieldOfView, camera.MaxAxisFieldOfView))
+            camera.Parent = workspace see(camera)
+            camera:GetPropertyChangedSignal("ViewportSize"):Connect(function() table.insert(out, "changed") end)
+            -- One made current is drawn through at the end of the frame, and keeps its size.
+            workspace.CurrentCamera = camera see(camera)
+            RunService.RenderStepped:Wait() see(camera)
+            RunService.Heartbeat:Wait() see(camera)
+            workspace.CurrentCamera = first see(camera) see(first)
+            local gui, frame = Instance.new("ScreenGui"), Instance.new("Frame")
+            frame.Size = UDim2.fromScale(0.5, 0.5) frame.Parent = gui
+            local function size() table.insert(out, `{gui.AbsoluteSize.X}x{gui.AbsoluteSize.Y} {frame.AbsoluteSize.X}x{frame.AbsoluteSize.Y}`) end
+            size() gui.Parent = game.ReplicatedStorage size() gui.Parent = nil size()
+            return table.concat(out, "\n")
+        ]==])
+        local want = table.concat({ "1529x814 -0.1", "1x1 -0.5", "88.877 70", "1x1 -0.5", "1x1 -0.5", "1x1 -0.5",
+            "changed", "1529x814 -0.1", "1529x814 -0.1", "1529x814 -0.1", "800x600 400x300", "1529x756 764.5x378", "1529x756 764.5x378" }, "\n")
+        assert(seen == want, seen)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn services_stand_under_the_names_studio_gives_them() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local code = [==[
+            assert(game.Debris:IsA("Debris") and game.CollectionService and game.HttpService and game.RunService)
+            assert(game.RunService.Name == "Run Service" and game["Teleport Service"].ClassName == "TeleportService")
+            assert(game:FindFirstChild("RunService") == nil and game:FindService("RunService") == game["Run Service"])
+            assert(not pcall(function() return game.TeleportService end))
+            assert(not pcall(function() return game.DataStoreService end))
+            local stores = game:GetService("DataStoreService")
+            assert(game.DataStoreService == stores)
+            return true
+        ]==]
+        assert(loadstring(code)() and headless.client(game.Players:GetPlayers()[1], code))
+        assert(game:FindFirstChild("HapticService") == nil)
+        headless.client(game.Players:GetPlayers()[1], [==[
+            assert(game.HapticService and #game.ServerStorage:GetChildren() == 0)
+            local physics, http = game:GetService("PhysicsService"), game:GetService("HttpService")
+            for _, name in { "RegisterCollisionGroup", "UnregisterCollisionGroup" } do
+                local _, err = pcall(physics[name], physics, "a")
+                assert(err == "This API can only be used on the server!", err)
+            end
+            local _, err = pcall(http.GetSecret, http, "a")
+            assert(string.find(err, "Can't find secret with given key", 1, true), err)
+            assert(game.Players.PreferredPlayers == 1)
+        ]==])
+        -- Studio's old dragger keeps to its order and moves nothing.
+        local dragger, part = Instance.new("Dragger"), Instance.new("Part", workspace)
+        local function fails(want, fn, ...)
+            local ok, err = pcall(fn, ...)
+            assert(not ok and err == want, tostring(err))
+        end
+        fails("Call to LuaDragger::mouseUp without mouseDown", dragger.MouseUp, dragger)
+        fails("Mouse part needs to be in the list of drag parts when you call Dragger::MouseDown", dragger.MouseDown, dragger, part, Vector3.zero, {})
+        dragger:MouseDown(part, Vector3.zero, { part })
+        fails("Call to LuaDragger::mouseDown when already dragging", dragger.MouseDown, dragger, part, Vector3.zero, { part })
+        dragger:MouseUp()
+        fails("The Parent property of Dragger is locked, current parent: NULL, new parent Workspace", function() dragger.Parent = workspace end)
+        local board = Instance.new("SkateboardPlatform")
+        board.Position = Vector3.new(0, 100, 0) board.Parent = workspace
+        task.wait(0.1)
+        board.AssemblyLinearVelocity = Vector3.zero
+        board:ApplySpecificImpulse(Vector3.new(10, 0, 0))
+        task.wait()
+        assert(math.abs(board.AssemblyLinearVelocity.X - 10) < 0.01, tostring(board.AssemblyLinearVelocity))
+        -- Removing nothing later is no error.
+        game.Debris:AddItem(nil, 0)
+        task.wait(0.1)
+    "#,
+        ],
+        0,
     );
 }

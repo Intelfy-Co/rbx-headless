@@ -380,6 +380,7 @@ return function(host, env, heartbeat)
 		end
 		return Vector2.new(half(s.X.Scale * stud + s.X.Offset), half(s.Y.Scale * stud + s.Y.Offset))
 	end
+	local shown = {}
 	function layout(obj, size)
 		if obj:IsA("SurfaceGui") then
 			return if size then surface(obj) else Vector2.zero
@@ -390,6 +391,12 @@ return function(host, env, heartbeat)
 			return if size and obj:IsA("ScreenGui") then Vector2.new(800, 600) else Vector2.zero
 		end
 		if obj:IsA("ScreenGui") then
+			-- One that has never had a parent is 800 by 600.
+			if obj.Parent then
+				shown[obj] = true
+			elseif not shown[obj] then
+				return if size then Vector2.new(800, 600) else Vector2.zero
+			end
 			local a = host.insetArea(obj.ScreenInsets)
 			return if size then a.Max - a.Min else a.Min
 		end

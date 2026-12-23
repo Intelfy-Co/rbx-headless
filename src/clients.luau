@@ -380,6 +380,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			-- A new client starts with each service's own properties as the server
 			-- has them; later writes replicate one by one.
 			if not c.forward[source] then
+				if name == "Players" then
+					host.rawSet(dest, "PreferredPlayers", source.PreferredPlayers)
+				end
 				for _, field in host.writableProperties(source.ClassName) do
 					if field ~= "Name" and field ~= "Parent" and not OWN[field] then
 						local ok, value = pcall(function()
@@ -543,6 +546,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return c.forward[original]
 		end
 		clients[p], byGame[world] = c, c
+		host.standingServices(world)
+		host.firstCamera(world:GetService("Workspace"))
 		views += 1
 		c.view, host.anyClient = views, true
 		watchIdle(c)
@@ -3665,8 +3670,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 	end
 	remoteMethod("FireAllClients", function(self, ...)
-		local _, there = sender(self, "FireAllClients", "server")
 		remoteArgs(nil, ...)
+		local _, there = sender(self, "FireAllClients", "server")
 		for _, player in players:GetPlayers() do
 			fireClient(self, there, player, ...)
 		end

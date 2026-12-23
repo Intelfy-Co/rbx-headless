@@ -200,11 +200,16 @@ return function(host, env, heartbeat, signal)
 		end
 	end
 	local function server(service, name)
-		if service.ClassName ~= "WorldModel" and service.Parent ~= game then
+		if service.ClassName == "PhysicsService" and service.Parent ~= game then
+			error("This API can only be used on the server!", 0)
+		elseif service.ClassName ~= "WorldModel" and service.Parent ~= game then
 			error(name .. " cannot be called from a client", 3)
 		end
 	end
 	local function register(service, name)
+		if service.ClassName == "PhysicsService" then
+			server(service, "RegisterCollisionGroup")
+		end
 		host.checkGroup(name)
 		local groups = host.groupsOf(service)
 		if groups[name] then
@@ -2851,8 +2856,7 @@ return function(host, env, heartbeat, signal)
 			return Vector3.zero
 		end
 		if k == "ViewportSize" and obj.ClassName == "Camera" then
-			-- The server's camera draws nothing and stays 1 by 1.
-			return headless.viewport or if host.contextOf(obj) then Vector2.new(1280, 720) else Vector2.one
+			return host.screenOf(obj)
 		end
 		if (k == "AbsoluteSize" or k == "AbsolutePosition") and obj:IsA("GuiBase2d") then
 			host.limit("approximateLayout")
@@ -4849,8 +4853,12 @@ return function(host, env, heartbeat, signal)
 		if not host.contextOf(s) then
 			return nil
 		end
-		env.task.wait()
 		local action = actions[s] and actions[s][tostring(name)]
+		if not (action and action.touch) then
+			return nil
+		end
+		env.task.wait()
+		action = actions[s] and actions[s][tostring(name)]
 		local button = action and action.button
 		return if button and button.Parent then button else nil
 	end)
@@ -6090,14 +6098,7 @@ return function(host, env, heartbeat, signal)
 			end
 		end)
 	end
-	local ui = {}
-	method("StarterGui", "SetCore", function(s, key, data)
-		ui[s] = ui[s] or {}
-		ui[s][key] = data
-	end)
-	method("StarterGui", "GetCore", function(s, key)
-		return (ui[s] or {})[key]
-	end)
+	host.coreSettings(host, env)
 	-- Text is measured by src/fonts.rs, with the widths of Studio's own fonts.
 	host.textEngine(host, method, env)
 	-- The offset for the player's PreferredTextSize, which is Medium (no offset) unless
@@ -8275,7 +8276,7 @@ return function(host, env, heartbeat, signal)
 			error(`Unable to cast {typeof(angle)} to float`, 2)
 		end
 		if cam.CameraType ~= Enum.CameraType.Scriptable then
-			env.warn("SetRoll requires CameraType Scriptable")
+			host.warn("SetRoll requires CameraType Scriptable")
 			return
 		end
 		rolls[cam] = angle
@@ -8306,6 +8307,49 @@ return function(host, env, heartbeat, signal)
 		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
 		local function screen()
 			return headless.viewport or Vector2.new(1280, 720)
+		end
+		-- A client's camera is 1 by 1, as the server's always is, until a frame is drawn
+		-- through it as the CurrentCamera. It keeps that size after another replaces it.
+		local drawn, fresh, latest = {}, {}, {}
+		local function current(cam)
+			local c = host.contextOf(cam)
+			return c ~= nil and not fresh[cam] and c.game:GetService("Workspace").CurrentCamera == cam
+		end
+		function host.screenOf(cam)
+			if current(cam) then
+				drawn[cam] = screen()
+			elseif not drawn[cam] and not host.contextOf(cam) and not host.running() then
+				return headless.viewport or Vector2.one
+			end
+			return drawn[cam] or Vector2.one
+		end
+		-- The camera a client starts with is drawn through from the first.
+		function host.firstCamera(ws)
+			latest[ws] = ws.CurrentCamera
+		end
+		local afterCurrent = host.afterWrite.CurrentCamera
+		host.afterWrite.CurrentCamera = function(o, v, ...)
+			if afterCurrent then
+				afterCurrent(o, v, ...)
+			end
+			if o.ClassName ~= "Workspace" or not host.contextOf(o) then
+				return
+			end
+			local before = latest[o]
+			latest[o] = v
+			if before and before ~= v and not fresh[before] then
+				drawn[before] = drawn[before] or screen()
+			end
+			if v and before ~= v and not drawn[v] and not fresh[v] then
+				fresh[v] = true
+				heartbeat:Once(function()
+					fresh[v] = nil
+					if o.CurrentCamera == v then
+						drawn[v] = screen()
+						host.announce(v, "ViewportSize", drawn[v], Vector2.one)
+					end
+				end)
+			end
 		end
 		-- The diagonal and the longer axis's angle for a vertical one, and back. Studio's
 		-- diagonal angle adds the squares of the other tangents and leaves out the root.
@@ -8370,8 +8414,7 @@ return function(host, env, heartbeat, signal)
 			ViewStretch = fixed(1),
 			NearPlaneZ = {
 				function(cam)
-					local c = host.contextOf(cam)
-					return if c and cam.Parent and cam.Parent.ClassName == "Workspace" and cam.Parent.CurrentCamera == cam then -0.1 else -0.5
+					return if drawn[cam] or current(cam) then -0.1 else -0.5
 				end,
 			},
 			FieldOfView = {

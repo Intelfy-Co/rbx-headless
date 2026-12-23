@@ -43,21 +43,15 @@ operators: new DateTime.fromIsoDate: a year past 9999 is read here as no date
 methods: Camera:GetRenderCFrame: the recording cuts a number short
 methods: Camera:ScreenPointToRay: the recording cuts a number short
 methods: Camera:ViewportPointToRay: the recording cuts a number short
-methods: Dragger:AxisRotate: Dragger is Studio's own tool and not implemented
-methods: Dragger:MouseDown: Dragger is Studio's own tool and not implemented
-methods: Dragger:MouseMove: Dragger is Studio's own tool and not implemented
-methods: Dragger:MouseUp: Dragger is Studio's own tool and not implemented
-methods: SkateboardPlatform:ApplySpecificImpulse: skateboards are not implemented
-methods: TestService:ScopeTime: a method that Studio lists but does not have
 methods: WorldModel:GetPartsInPart: Studio checks the part before the OverlapParams
-methods: WrapDeformer:SetCageMeshContent: Studio checks the content before the CFrame
+methods-client: AudioPlayer:Stop: Studio's mixer clock ran below zero, so 5 was no time it could give
+methods-client: ContextActionService:GetAllBoundActionInfo: Studio's camera and menu scripts bind actions of their own
+methods-client: Workspace:GetNumAwakeParts: the recording had parts of earlier probes still falling
 states: SeatWeld destroyed, then Jump: in other runs in Studio it jumps, as here
 writes: CharacterMesh.BaseTextureId: a negative ID is kept as 0 here
 writes: CharacterMesh.MeshId: a negative ID is kept as 0 here
 writes: CharacterMesh.OverlayTextureId: a negative ID is kept as 0 here
 writes: LinearVelocity.LineVelocity: Studio reads a speed of 0 as -0
-reports: Camera: VRTiltAndRollEnabled, below
-reports: Camera.VRTiltAndRollEnabled: the first write also re-reports an unset CFrame in Studio
 reports: tangents 2 SecondaryTangentAxis: Studio reports an axis it refused
 layouts: auto 10: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 17: an automatic size in a nested layout settles at another value in Studio

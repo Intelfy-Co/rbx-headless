@@ -873,8 +873,8 @@ return function(host, env, now)
 			if found then
 				return found
 			end
-			local _, service = host.classInfo(tostring(class))
-			if not service then
+			-- Any class's name passes.
+			if not host.classInfo(tostring(class)) then
 				error(`'{class}' is not a valid Service name`, 2)
 			end
 			return nil
@@ -897,11 +897,16 @@ return function(host, env, now)
 			end
 		end
 	end
+	-- Services whose names are not their classes'.
+	local NAMED = { RunService = "Run Service", ScriptContext = "Script Context", TeleportService = "Teleport Service" }
 	-- A DataModel's GetService fires ServiceAdded when it creates the service.
 	local nativeGet, nativeFind
 	local function getService(root, class)
 		local ok, before = pcall(nativeFind, root, class)
 		local service = nativeGet(root, class)
+		if NAMED[class] and service and (ok and before == nil or host.nativeGet(service, "Name") == class) then
+			host.rawSet(service, "Name", NAMED[class])
+		end
 		if ok and before == nil and service ~= nil and host.event then
 			host.event(root, "ServiceAdded"):fire(service)
 		end
@@ -910,6 +915,33 @@ return function(host, env, now)
 		end
 		return service
 	end
+	-- The services that Studio's servers and clients both hold before any script asks
+	-- for them, so that game.Debris is there at once. Its own tools' are left out.
+	local STANDING = "RunService GuiService Stats TimerService CollectionService SoundService VideoCaptureService"
+		.. " LogService ContentProvider KeyframeSequenceProvider AnimationClipProvider Chat ScriptContext"
+		.. " MarketplaceService PointsService NotificationService ReplicatedFirst TweenService MaterialService"
+		.. " TextChatService TextService PermissionsService SharedTableRegistry StarterPlayer StarterPack StarterGui"
+		.. " LocalizationService PolicyService TeleportService JointsService PhysicsService BadgeService FriendService"
+		.. " InsertService GamePassService Debris UserInputService VRService ContextActionService AssetService"
+		.. " TouchInputService BrowserService CaptureService AnalyticsService ReplicatedStorage ServerScriptService"
+		.. " ServerStorage PathfindingService HttpService Lighting SerializationService TestService VideoService"
+		.. " VoiceChatService CommerceService RecommendationService AdService SocialService ProximityPromptService"
+		.. " AvatarCreationService AvatarEditorService GenerationService ModerationService GroupService StylingService"
+		.. " EncodingService UserService ReflectionService"
+	function host.standingServices(root)
+		for class in string.gmatch(STANDING, "%a+") do
+			getService(root, class)
+		end
+		if root ~= game then
+			getService(root, "HapticService")
+		end
+	end
+	host.property("DataModel", "RunService", function(o)
+		return getService(o, "RunService")
+	end)
+	host.property("DataModel", "lighting", function(o)
+		return getService(o, "Lighting")
+	end)
 	host.wrapIndex(game, function(index)
 		return function(o, key)
 			if key == "GetService" or key == "FindService" then
