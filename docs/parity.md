@@ -610,12 +610,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 522. [x] **Explosions as Studio sets them off.** (#94) Which joints break, in what way, and who dies match Studio in 80 of 81 cases.
 523. [x] **Track events in order.** (#94) Markers, keyframes, loops and stops come in Studio's order, forward and backward, in 122 of 127 cases.
 524. [x] **Joints and movers replayed.** (#94) 289 setups on every constraint and mover are compared with Studio; 242 of them follow it, among them 41 of 60 with random settings.
-525. [x] **Characters load in Studio's order.** CharacterRemoving, the Backpack, CharacterAdded, the appearance, the PlayerGui, the Workspace and the spawn come in the order Studio recorded, with either signal behavior, when a script loads, sets, destroys or kills a character. All 32 recorded cases match, and so do the same cases with deferred signals, which were recorded only to check the result.
-526. [x] **Where characters start.** On the middle or a random place of a spawn by its size, on top of what stands there, facing its way, or 100 studs up without one.
-527. [x] **StarterCharacter and StarterHumanoid.** A model in StarterPlayer stands in for the avatar, and a Humanoid there gives its properties and children. 29 of 30 recorded cases match; in the other the body is still settling, at another height in each recording.
-528. [x] **Tools changing hands.** Every way to equip, drop, unequip and destroy a tool, from inside its own Equipped handler too, and while characters load, die and go, in Studio's order: 71 cases, and the same with deferred signals.
-529. [x] **Falling out of the world.** Models, tools and accessories go with their last part, models with a Humanoid stay and die, and old characters are destroyed a second after they leave.
-530. [x] **A PrimaryPart that leaves its model.** The model keeps its pivot as WorldPivot and loses its PrimaryPart, in Studio's order of signals.
+525. [x] **Characters load in Studio's order.** (#95) CharacterRemoving, the Backpack, CharacterAdded, the appearance, the PlayerGui, the Workspace and the spawn come in the order Studio recorded, with either signal behavior, when a script loads, sets, destroys or kills a character. All 32 recorded cases match, and so do the same cases with deferred signals, which were recorded only to check the result.
+526. [x] **Where characters start.** (#95) On the middle or a random place of a spawn by its size, on top of what stands there, facing its way, or 100 studs up without one.
+527. [x] **StarterCharacter and StarterHumanoid.** (#95) A model in StarterPlayer stands in for the avatar, and a Humanoid there gives its properties and children. 29 of 30 recorded cases match; in the other the body is still settling, at another height in each recording.
+528. [x] **Tools changing hands.** (#95) Every way to equip, drop, unequip and destroy a tool, from inside its own Equipped handler too, and while characters load, die and go, in Studio's order: 71 cases, and the same with deferred signals.
+529. [x] **Falling out of the world.** (#95) Models, tools and accessories go with their last part, models with a Humanoid stay and die, and old characters are destroyed a second after they leave.
+530. [x] **A PrimaryPart that leaves its model.** (#95) The model keeps its pivot as WorldPivot and loses its PrimaryPart, in Studio's order of signals.
 
 ## Keeping it current
 
