@@ -9,7 +9,7 @@ return function(host, env, heartbeat)
 	local measuring, extending = {}, {}
 	-- One reading of the layout keeps what it works out, since the tree does not
 	-- change during it.
-	local memo = { depth = 0, ctx = 0, cache = {} }
+	local memo = { depth = 0, ctx = 0, cache = {}, changes = 0 }
 	local function memoized(kind, fn)
 		return function(obj, a, b, c)
 			local slot = memo.cache[memo.ctx]
@@ -32,29 +32,93 @@ return function(host, env, heartbeat)
 			return table.unpack(r, 1, r.n)
 		end
 	end
-	-- Outermost calls start with an empty memo, since the tree may have changed.
+	-- What was worked out holds until something changes: an object, the screen, or for
+	-- what follows the camera or turns pages the time.
+	local seen = {}
+	local function forget()
+		memo.changes += 1
+		if memo.depth == 0 and next(memo.cache) then
+			table.clear(memo.cache)
+			memo.timed, memo.placed = false, false
+		end
+	end
+	-- Parts, cameras and what is on them only count for GUIs in the world.
+	local worldly = {}
+	function host.apart(o)
+		local class = o.ClassName
+		local apart = worldly[class]
+		if apart == nil then
+			apart = o:IsA("PVInstance") or o:IsA("Camera") or o:IsA("Attachment") or o:IsA("Humanoid")
+			worldly[class] = apart
+		end
+		return apart
+	end
+	local function noted(o, key)
+		if key == "Parent" or memo.placed or not host.apart(o) then
+			forget()
+		end
+	end
+	-- A style's transition started, or moves what is being laid out.
+	function host.relayout(moving)
+		if moving then
+			memo.timed = true
+		else
+			forget()
+		end
+	end
+	local function refresh()
+		local insets = headless.guiInsets
+		local now = {
+			headless.viewport,
+			insets and insets.Topbar,
+			insets and insets.Controls,
+			insets and insets.Device,
+			memo.timed and env.time(),
+		}
+		for i = 1, 5 do
+			if now[i] ~= seen[i] then
+				forget()
+				seen = now
+				return
+			end
+		end
+	end
 	local function reading(fn)
 		return function(...)
 			if memo.depth > 0 then
 				return fn(...)
 			end
+			refresh()
 			memo.depth = 1
-			table.clear(memo.cache)
 			local r = table.pack(pcall(fn, ...))
 			memo.depth = 0
-			table.clear(memo.cache)
 			if not r[1] then
+				forget()
 				error(r[2], 0)
 			end
 			return table.unpack(r, 2, r.n)
 		end
+	end
+	-- The first child of a class, looked for once among many.
+	local function firstOf(obj, class)
+		local firsts = memo.cache[class]
+		if not firsts then
+			firsts = {}
+			memo.cache[class] = firsts
+		end
+		local first = firsts[obj]
+		if first == nil then
+			first = obj:FindFirstChildWhichIsA(class) or false
+			firsts[obj] = first
+		end
+		return first or nil
 	end
 	-- A UIScale scales its parent GuiObject and what it holds, or what a
 	-- LayerCollector holds, about the object's AnchorPoint. An area's factor is the
 	-- product of the scales of its object and the GUI objects above it; offsets in
 	-- the area scale by it.
 	local function uiScale(obj)
-		local s = obj:FindFirstChildOfClass("UIScale")
+		local s = firstOf(obj, "UIScale")
 		return if s then math.max(s.Scale, 0) else 1
 	end
 	local function factorOf(obj)
@@ -80,7 +144,7 @@ return function(host, env, heartbeat)
 	end
 	-- A UIPadding's top-left and bottom-right insets, relative to the padded size.
 	local function padding(obj, size, f)
-		local p = obj:FindFirstChildOfClass("UIPadding")
+		local p = firstOf(obj, "UIPadding")
 		if not p then
 			return Vector2.zero, Vector2.zero
 		end
@@ -113,14 +177,14 @@ return function(host, env, heartbeat)
 	end
 	-- UISizeConstraint's limits, in unscaled pixels.
 	local function limited(obj, d)
-		local limit = obj:FindFirstChildOfClass("UISizeConstraint")
+		local limit = firstOf(obj, "UISizeConstraint")
 		return if limit then d:Max(limit.MinSize):Min(limit.MaxSize) else d
 	end
 	-- The size an aspect ratio makes of a size. FitWithinMaxSize takes the largest size
 	-- of the ratio within it. ScaleWithParentSize keeps the DominantAxis and sets the
 	-- other axis by the ratio, fitting within the parent when that would pass it.
 	local function proportioned(obj, d, parent)
-		local ratio = obj:FindFirstChildOfClass("UIAspectRatioConstraint")
+		local ratio = firstOf(obj, "UIAspectRatioConstraint")
 		if ratio and ratio.AspectRatio > 0 then
 			local r = ratio.AspectRatio
 			local function fit(within)
@@ -151,7 +215,7 @@ return function(host, env, heartbeat)
 	end
 	local TEXT = { TextLabel = true, TextButton = true, TextBox = true }
 	local function holding(obj)
-		return obj:FindFirstChildWhichIsA("GuiObject") ~= nil or obj:FindFirstChildWhichIsA("UIGridStyleLayout") ~= nil
+		return firstOf(obj, "GuiObject") ~= nil or firstOf(obj, "UIGridStyleLayout") ~= nil
 	end
 	-- Whether an object has anything to measure: text, a child or a layout.
 	local function filled(obj)
@@ -166,7 +230,7 @@ return function(host, env, heartbeat)
 		local tl, br = padding(obj, box, f)
 		local room = box - tl - br
 		local extent = Vector2.zero
-		local l = obj:FindFirstChildWhichIsA("UIGridStyleLayout")
+		local l = firstOf(obj, "UIGridStyleLayout")
 		if l then
 			extent = arrangeIn(l, Vector2.zero, room, f, nil, avail and avail - tl - br).content
 		else
@@ -185,23 +249,27 @@ return function(host, env, heartbeat)
 	-- A layout's members take their scales from that length, and other children from the
 	-- size it has now. Children count from where their offsets place them, and with
 	-- what they hold in turn, but a layout counts that only across its line.
-	local function measured(obj, d, avail, f, wide)
+	-- An automatic canvas, `canvas` large by its own size, is measured alike, but places
+	-- children in that size, and takes those with nothing in them at the frame's.
+	local function measured(obj, d, avail, f, wide, canvas)
 		local tl, br = padding(obj, d, f)
 		local insets = tl + br
 		local room = avail - insets
 		local extent = Vector2.zero
-		local l = obj:FindFirstChildWhichIsA("UIGridStyleLayout")
+		local l = firstOf(obj, "UIGridStyleLayout")
 		if l then
-			extent = arrangeIn(l, Vector2.zero, room, f, d - insets).content
+			extent = arrangeIn(l, Vector2.zero, room, f, if canvas then Vector2.zero else d - insets).content
 		else
 			for _, child in obj:GetChildren() do
 				if child:IsA("GuiObject") and child.Visible then
 					local offset = child:GetStyled("Position")
-					local at = f * Vector2.new(offset.X.Offset, offset.Y.Offset)
+					local at = if canvas
+						then scaled(offset, canvas, f)
+						else f * Vector2.new(offset.X.Offset, offset.Y.Offset)
 					-- One that sizes itself counts before it grows the second time.
 					local s, laid
 					if filled(child) then
-						s, laid = sizeIn(child, d - insets, f, nil, room)
+						s, laid = sizeIn(child, if canvas then Vector2.zero else d - insets, f, nil, room)
 						s = (laid or s):Max(holds(child, room - at, f))
 					else
 						s = bare(child, d - insets, f)
@@ -224,7 +292,7 @@ return function(host, env, heartbeat)
 				)
 			)
 		end
-		local p = obj:FindFirstChildOfClass("UIPadding")
+		local p = firstOf(obj, "UIPadding")
 		if p then
 			extent += f
 				* Vector2.new(
@@ -236,7 +304,7 @@ return function(host, env, heartbeat)
 	end
 	-- What a child being measured holds, however large it is itself.
 	function holds(child, room, f)
-		if child:IsA("ScrollingFrame") or not child:FindFirstChildWhichIsA("GuiObject") then
+		if child:IsA("ScrollingFrame") or not firstOf(child, "GuiObject") then
 			return Vector2.zero
 		end
 		-- One that does not size itself takes its scales twice over.
@@ -280,14 +348,14 @@ return function(host, env, heartbeat)
 			if least then
 				content = content:Max(least)
 			end
-			local fitted = obj:FindFirstChildOfClass("UIAspectRatioConstraint")
+			local fitted = firstOf(obj, "UIAspectRatioConstraint")
 			if auto == Enum.AutomaticSize.XY and fitted and fitted.AspectRatio > 0 and fitted.AspectType == Enum.AspectType.FitWithinMaxSize then
 				content = Vector2.zero
 			end
 			local box = constrain(obj, d:Max(content), parent)
 			-- An axis that does not size itself still follows an aspect ratio down, and
 			-- either way when ScaleWithParentSize sets it from the other.
-			local ratio = obj:FindFirstChildOfClass("UIAspectRatioConstraint")
+			local ratio = firstOf(obj, "UIAspectRatioConstraint")
 			local kept = d:Min(box)
 			if ratio and ratio.AspectType == Enum.AspectType.ScaleWithParentSize then
 				kept = if ratio.DominantAxis == Enum.DominantAxis.Height
@@ -347,14 +415,14 @@ return function(host, env, heartbeat)
 		if not obj.Visible then
 			return nil
 		end
-		local l = obj.Parent:FindFirstChildWhichIsA("UIGridStyleLayout")
+		local l = firstOf(obj.Parent, "UIGridStyleLayout")
 		if l then
 			return l
 		end
 		-- A table's cells are the children of its rows.
 		local row = obj.Parent
 		if row:IsA("GuiObject") and row.Visible and row.Parent then
-			local t = row.Parent:FindFirstChildWhichIsA("UITableLayout")
+			local t = firstOf(row.Parent, "UITableLayout")
 			if t then
 				return t
 			end
@@ -363,6 +431,7 @@ return function(host, env, heartbeat)
 	end
 	-- The size of the face a SurfaceGui draws on, in pixels.
 	local function surface(gui)
+		memo.placed = true
 		local part = gui.Adornee or gui.Parent
 		if gui.SizingMode ~= Enum.SurfaceGuiSizingMode.PixelsPerStud or not (part and part:IsA("BasePart")) then
 			return gui.CanvasSize
@@ -375,6 +444,7 @@ return function(host, env, heartbeat)
 	-- A BillboardGui's Size counts studs as seen from its distance plus pixels, to
 	-- the half pixel, and is nothing behind the camera or past MaxDistance.
 	local function billboard(gui)
+		memo.timed, memo.placed = true, true
 		local at = gui.Adornee or gui.Parent
 		if at and at:IsA("Model") then
 			at = at:GetPivot().Position
@@ -436,19 +506,19 @@ return function(host, env, heartbeat)
 			return if size then placed.size else placed.pos
 		end
 		-- Outside a GUI only offsets count.
-		local origin, box, f, avail = Vector2.zero, Vector2.zero, 1, nil
+		local origin, box, f, avail, whole = Vector2.zero, Vector2.zero, 1, nil, nil
 		if obj.Parent then
-			origin, box, f, avail = area(obj.Parent)
+			origin, box, f, avail, whole = area(obj.Parent)
 		end
 		-- Styled values, and explicitly set ones, place the object.
 		-- What a layout hides keeps its cell's size, or a table's all.
-		local by = if obj.Visible or not obj.Parent then nil else obj.Parent:FindFirstChildWhichIsA("UIGridStyleLayout")
+		local by = if obj.Visible or not obj.Parent then nil else firstOf(obj.Parent, "UIGridStyleLayout")
 		if by and by:IsA("UIListLayout") and flexes(by) then
 			return if size then Vector2.zero else origin
 		end
 		local s = sizeIn(
 			obj,
-			box,
+			whole or box,
 			f,
 			if by and by:IsA("UIGridLayout")
 				then scaled(by.CellSize, box, f)
@@ -460,7 +530,7 @@ return function(host, env, heartbeat)
 			return s
 		end
 		local rows = obj.Parent and obj.Parent.Parent
-		if by or (rows and obj.Parent:IsA("GuiObject") and rows:FindFirstChildWhichIsA("UITableLayout")) then
+		if by or (rows and obj.Parent:IsA("GuiObject") and firstOf(rows, "UITableLayout")) then
 			-- A layout keeps the objects it hides at the start of its area.
 			return origin
 		end
@@ -495,7 +565,17 @@ return function(host, env, heartbeat)
 		if obj:IsA("ScrollingFrame") then
 			local canvas, f = canvasOf(obj), factorOf(obj)
 			local origin, box = inner(obj, layout(obj, false) - obj.CanvasPosition:Min(canvas.limit), canvas.box, f)
-			return origin, box, f
+			-- Along an axis its canvas grows on, scales count the whole frame. Without a
+			-- layout sizes count that on both axes.
+			local whole = canvas.whole
+			if not whole then
+				return origin, box, f
+			end
+			box = Vector2.new(
+				if canvas.grows.X > 0 then whole.X else box.X,
+				if canvas.grows.Y > 0 then whole.Y else box.Y
+			)
+			return origin, box, f, nil, if firstOf(obj, "UIGridStyleLayout") then nil else whole
 		elseif obj:IsA("LayerCollector") then
 			return layout(obj, false), layout(obj, true) * uiScale(obj), factorOf(obj)
 		elseif obj:IsA("GuiBase2d") then
@@ -557,7 +637,7 @@ return function(host, env, heartbeat)
 	-- cross axis's flex Fill stretches members across the parent, or across their
 	-- line with Wraps. Size constraints apply after flexing.
 	local function flexOf(e, mainFlex)
-		local item = e.obj:FindFirstChildOfClass("UIFlexItem")
+		local item = firstOf(e.obj, "UIFlexItem")
 		if item then
 			local mode = item.FlexMode.Name
 			if mode == "Grow" then
@@ -699,7 +779,7 @@ return function(host, env, heartbeat)
 			end
 			local own = uiScale(e.obj)
 			if flexing and not now and own > 0 then
-				local ratio = e.obj:FindFirstChildOfClass("UIAspectRatioConstraint")
+				local ratio = firstOf(e.obj, "UIAspectRatioConstraint")
 				if ratio and ratio.AspectRatio > 0 then
 					e.ratio = if vertical then 1 / ratio.AspectRatio else ratio.AspectRatio
 					local stretches = lineOf(e) == "Stretch"
@@ -822,7 +902,7 @@ return function(host, env, heartbeat)
 		for _, ln in lines do
 			for _, e in ln.members do
 				local within = lineOf(e)
-				if within == "Stretch" and not e.obj:FindFirstChildOfClass("UIAspectRatioConstraint") then
+				if within == "Stretch" and not firstOf(e.obj, "UIAspectRatioConstraint") then
 					e.size = vector(main, e.size[main], limited(e.obj, vector(main, 0, ln.length) / f)[cross] * f)
 				end
 				local free = ln.length - e.size[cross]
@@ -872,13 +952,13 @@ return function(host, env, heartbeat)
 			e.size = sizeIn(e.obj, box, f, cell, if avail then scaled(l.CellSize, avail, f):Max(Vector2.one * f) else cell)
 			local own = uiScale(e.obj)
 			local bare = constrain(e.obj, cell / f, box / f) * f
-			local limit = e.obj:FindFirstChildOfClass("UISizeConstraint")
+			local limit = firstOf(e.obj, "UISizeConstraint")
 			if limit then
 				-- With size limits only MinSize takes more cells, and without a ratio a
 				-- member it makes larger than the cell on one axis is that size on both.
 				bare = proportioned(e.obj, limit.MinSize, box / f) * f
 				if
-					not e.obj:FindFirstChildOfClass("UIAspectRatioConstraint")
+					not firstOf(e.obj, "UIAspectRatioConstraint")
 					and (bare.X > cell.X + 1e-6 or bare.Y > cell.Y + 1e-6)
 					and e.obj.AutomaticSize == Enum.AutomaticSize.None
 				then
@@ -952,6 +1032,9 @@ return function(host, env, heartbeat)
 		end
 		if weights ~= 0 then
 			for _, t in tracks do
+				if sum <= 0 and left < 0 then
+					continue
+				end
 				t.size += left * t.weight / weights
 			end
 		end
@@ -979,19 +1062,19 @@ return function(host, env, heartbeat)
 		end
 		-- The size limits of an object, in screen pixels.
 		local function limits(t, obj, axis)
-			local c = obj:FindFirstChildOfClass("UISizeConstraint")
+			local c = firstOf(obj, "UISizeConstraint")
 			if c then
 				t.min, t.max = math.max(t.min, c.MinSize[axis] * f), math.min(t.max, c.MaxSize[axis] * f)
 			end
 		end
-		local rows, columns, cells, ratios, byHeight = {}, {}, {}, {}, false
+		local rows, columns, cells, ratios = {}, {}, {}, {}
 		if f <= 0 then
 			f = 1e-9
 		end
 		for r, e in list do
 			local row = {}
 			-- A row with a layout of its own has no cells of the table's.
-			for i, child in if e.obj:FindFirstChildWhichIsA("UIGridStyleLayout") then {} else e.obj:GetChildren() do
+			for i, child in if firstOf(e.obj, "UIGridStyleLayout") then {} else e.obj:GetChildren() do
 				if child:IsA("GuiObject") and child.Visible then
 					table.insert(row, { obj = child, i = i })
 				end
@@ -1001,10 +1084,14 @@ return function(host, env, heartbeat)
 			limits(rows[r], e.obj, major)
 			-- Cells measure against the table's area, or the row's own size if longer.
 			local reach = sized(e.obj, box, f)
-			local within = limited(e.obj, vector(major, math.max(box[major], reach[major]), box[minor]) / f) * f
+			local within = constrain(e.obj, vector(major, math.max(box[major], reach[major]), box[minor]) / f, box / f) * f
+			local tl, br = padding(e.obj, within, f)
+			within = vector(major, math.max(within[major], reach[major]), within[minor]) - tl - br
+			local own = e.obj:GetStyled("Size")[major].Offset * f
+			within = vector(major, math.max(within[major], own), within[minor])
 			for j, cell in row do
 				columns[j] = columns[j] or track()
-				local own = sized(cell.obj, within, f)
+				local own = constrain(cell.obj, sized(cell.obj, within, f) / f, within / f) * f
 				if cell.obj.AutomaticSize ~= Enum.AutomaticSize.None then
 					own = automatic(cell.obj, own / f, f, within / f, own / f) * f
 				end
@@ -1012,52 +1099,47 @@ return function(host, env, heartbeat)
 				rows[r].size = math.max(rows[r].size, own[major])
 				limits(columns[j], cell.obj, minor)
 				limits(rows[r], cell.obj, major)
-				local ratio = cell.obj:FindFirstChildOfClass("UIAspectRatioConstraint")
+				local ratio = firstOf(cell.obj, "UIAspectRatioConstraint")
 				if ratio and ratio.AspectRatio > 0 then
 					local tall = ratio.DominantAxis == Enum.DominantAxis.Height
-					byHeight = byHeight or tall
 					table.insert(ratios, { row = r, column = j, tall = tall, ratio = ratio.AspectRatio })
 				end
 			end
 		end
 		local pad = scaled(l.Padding, box, f)
-		local total = Vector2.zero
-		local function settle(tracks, axis)
-			for _, ratio in ratios do
-				if ratio.tall == (axis == "X") then
-					local column = if turned then rows[ratio.row] else columns[ratio.column]
-					local row = if turned then columns[ratio.column] else rows[ratio.row]
-					if axis == "X" and not column.fixed then
-						column.size, column.fixed = row.size * ratio.ratio, true
-					elseif axis == "Y" and not row.fixed then
-						row.size, row.fixed = column.size / ratio.ratio, true
-					end
-				end
-			end
-			local length, held = if tracks[1] then -pad[axis] else 0, 0
+		-- Each axis is first settled with nothing fixed. A ratio then fixes a column at its
+		-- row's first length times the ratio, or a row at its column's first length over it.
+		local function settle(tracks, axis, fill)
+			local length = if tracks[1] then -pad[axis] else 0
 			for _, t in tracks do
-				held += t.size
+				-- A ratio's track passes its upper limit, but not its lower.
+				t.size = math.max(if t.fixed then t.size else math.min(t.size, t.max), t.min)
+				length += t.size + pad[axis]
 			end
-			for _, t in tracks do
-				if held > 0 then
-					t.size = math.max(math.min(t.size, t.max), t.min)
-				end
-				length += math.max(math.min(t.size, t.max), t.min) + pad[axis]
-			end
-			local fill = if axis == minor then l.FillEmptySpaceColumns else l.FillEmptySpaceRows
 			if fill then
 				share(tracks, box[axis] - math.max(#tracks - 1, 0) * pad[axis])
-				length = box[axis]
-			else
-				for _, t in tracks do
-					t.size = math.max(math.min(t.size, t.max), t.min)
-				end
+				return box[axis]
 			end
-			total = if axis == "X" then Vector2.new(length, total.Y) else Vector2.new(total.X, length)
+			return length
 		end
-		for _, axis in if byHeight then { "Y", "X" } else { "X", "Y" } do
-			settle(if axis == minor then columns else rows, axis)
+		local wide, tall = l.FillEmptySpaceColumns, l.FillEmptySpaceRows
+		local first = { rows = {}, columns = {} }
+		for i, t in rows do
+			first.rows[i] = table.clone(t)
 		end
+		for i, t in columns do
+			first.columns[i] = table.clone(t)
+		end
+		settle(first.rows, major, tall)
+		settle(first.columns, minor, wide)
+		for _, ratio in ratios do
+			local t, size = columns[ratio.column], first.rows[ratio.row].size * ratio.ratio
+			if ratio.tall == turned then
+				t, size = rows[ratio.row], first.columns[ratio.column].size / ratio.ratio
+			end
+			t.size, t.fixed = if t.fixed then math.max(t.size, size) else size, true
+		end
+		local total = vector(major, settle(rows, major, tall), settle(columns, minor, wide))
 		local start = origin
 			+ Vector2.new(align(l.HorizontalAlignment, box.X - total.X), align(l.VerticalAlignment, box.Y - total.Y))
 		local items = {}
@@ -1067,13 +1149,14 @@ return function(host, env, heartbeat)
 			local size = sizeIn(e.obj, box, f, vector(major, rows[r].size, total[minor]))
 			items[e.obj] = { pos = pos, size = size }
 			local k = uiScale(e.obj)
-			local corner = inner(e.obj, pos + size:Min(Vector2.zero), size:Abs(), f * k)
+			local corner, area = inner(e.obj, pos + size:Min(Vector2.zero), size:Abs(), f * k)
+			area = area:Abs()
 			local across = 0
 			for j, cell in cells[r] do
-				local slot = vector(major, rows[r].size, columns[j].size)
+				local slot = vector(major, rows[r].size, columns[j].size) * k
 				items[cell.obj] = {
 					pos = corner + vector(major, 0, across) * k,
-					size = sizeIn(cell.obj, box, f * k, slot * k),
+					size = sizeIn(cell.obj, area, f * k, slot),
 				}
 				across += columns[j].size + pad[minor]
 			end
@@ -1122,6 +1205,7 @@ return function(host, env, heartbeat)
 		local st = pageState(l)
 		local a = st.anim
 		if a then
+			memo.timed = true
 			local alpha = math.clamp((env.time() - a.t0) / a.time, 0, 1)
 			local eased = game:GetService("TweenService"):GetValue(alpha, a.style, a.direction)
 			return a.from + (a.to - a.from) * eased
@@ -1216,6 +1300,7 @@ return function(host, env, heartbeat)
 			if done then
 				st.anim = nil
 				animating[l] = nil
+				forget()
 			end
 			announce(l)
 			if done then
@@ -1238,6 +1323,7 @@ return function(host, env, heartbeat)
 		if parent and parent:IsA("GuiBase2d") then
 			_, box, f = area(parent)
 		end
+		forget()
 		local _, ring = pageRun(l, box, list, f)
 		for _, e in list do
 			if e.obj == target.obj then
@@ -1264,12 +1350,14 @@ return function(host, env, heartbeat)
 				style = l.EasingStyle,
 				direction = l.EasingDirection,
 			}
+			forget()
 			animating[l] = true
 			if not ticking then
 				ticking = heartbeat:Connect(tick)
 			end
 		else
 			st.anim = nil
+			forget()
 			animating[l] = nil
 			announce(l)
 		end
@@ -1359,58 +1447,86 @@ return function(host, env, heartbeat)
 			local _, padded = area(parent)
 			place = layout(parent, true):Abs()
 			canvas = canvasIn(sf.CanvasSize, padded * own, f)
-			if parent:IsA("ScrollingFrame") or parent:IsA("LayerCollector") then
+			if parent:IsA("LayerCollector")
+				or (parent:IsA("ScrollingFrame") and firstOf(parent, "UIGridStyleLayout"))
+			then
 				place = padded
 			end
 		else
 			canvas = canvasIn(sf.CanvasSize, place, f)
 		end
 		local kids = canvasIn(sf.CanvasSize, place * own, f)
-		local edge = f * (sf.ScrollBarThickness + sf.BorderSizePixel)
+		-- A shown bar takes its thickness and the border off the window. An inset keeps
+		-- the same off the canvas's least size, and an automatic canvas adds the
+		-- thickness alone to what it holds.
+		local thick = f * sf.ScrollBarThickness
+		local edge = thick + f * sf.BorderSizePixel
 		local dir, auto = sf.ScrollingDirection.Name, sf.AutomaticCanvasSize.Name
 		local Inset = Enum.ScrollBarInset
 		local down, across = sf.VerticalScrollBarInset, sf.HorizontalScrollBarInset
 		local grows = Vector2.new(if auto:find("X") then 1 else 0, if auto:find("Y") then 1 else 0)
-		local v, h = false, false
+		local offset = Vector2.new(sf.CanvasSize.X.Offset, sf.CanvasSize.Y.Offset)
+		local function kept(inset, other)
+			return inset == Inset.Always
+				or (inset == Inset.ScrollBar and (grows[other] > 0 or offset[other] > 0))
+		end
+		local bars = grows * Vector2.new(if kept(down, "Y") then thick else 0, if kept(across, "X") then thick else 0)
+		local showV, showH, v, h = false, false, false, false
 		local room, full, box
 		for _ = 1, 3 do
 			room = frame
 				- Vector2.new(
-					if down == Inset.Always or (down == Inset.ScrollBar and v) then edge else 0,
-					if across == Inset.Always or (across == Inset.ScrollBar and h) then edge else 0
+					if down == Inset.Always or (down == Inset.ScrollBar and showV) then edge else 0,
+					if across == Inset.Always or (across == Inset.ScrollBar and showH) then edge else 0
 				)
-			full, box = canvas:Max(room), kids:Max(room)
+			full, box = canvas, kids:Max(room):Abs()
 			if grows ~= Vector2.zero then
-				box = box * (Vector2.one - grows) + frame * grows
 				if not extending[sf] then
-					local bars = Vector2.new(
-						if down == Inset.Always or (down == Inset.ScrollBar and grows.Y > 0) then edge else 0,
-						if across == Inset.Always or (across == Inset.ScrollBar and grows.X > 0) then edge else 0
-					) * grows
 					extending[sf] = true
-					local ok, extent = pcall(extentIn, sf, box - bars, f)
+					local ok, extent = pcall(measured, sf, frame - bars, frame - bars, f, nil, canvas)
 					extending[sf] = nil
 					if not ok then
 						error(extent, 0)
 					end
-					full = full:Max((extent + bars) * grows)
+					extent = extent:Max(Vector2.zero) + bars
+					full = Vector2.new(
+						if grows.X > 0 then math.max(full.X, extent.X) else full.X,
+						if grows.Y > 0 then math.max(full.Y, extent.Y) else full.Y
+					)
 				end
 			end
-			local showV = dir ~= "X" and full.Y > room.Y + 1e-3
-			local showH = dir ~= "Y" and full.X > room.X + 1e-3
-			if (showV or v) == v and (showH or h) == h then
+			-- A bar is needed for a canvas past the frame, or past what the other bar
+			-- leaves of it, whether or not the frame scrolls that way.
+			v, h = full.Y > frame.Y + 1e-3, full.X > frame.X + 1e-3
+			h = h or (v and full.X > frame.X - edge + 1e-3)
+			v = v or (h and full.Y > frame.Y - edge + 1e-3)
+			local wasV, wasH = showV, showH
+			showV, showH = v and dir ~= "X", h and dir ~= "Y"
+			if showV == wasV and showH == wasH then
 				break
 			end
-			v, h = v or showV, h or showH
 		end
-		local window = frame - Vector2.new(if v then edge else 0, if h then edge else 0)
+		room = frame
+			- Vector2.new(
+				if down == Inset.Always or (down == Inset.ScrollBar and showV) then edge else 0,
+				if across == Inset.Always or (across == Inset.ScrollBar and showH) then edge else 0
+			)
+		local window = frame - Vector2.new(if showV then edge else 0, if showH then edge else 0)
+		local least = full:Max(room)
+		if dir == "Y" then
+			h = least.X > frame.X + 1e-3
+		elseif dir == "X" then
+			v = least.Y > frame.Y + 1e-3
+		end
 		return {
-			canvas = full,
+			canvas = least:Abs(),
 			window = window:Abs(),
 			box = box,
+			grows = grows,
+			whole = if grows ~= Vector2.zero then frame else nil,
 			limit = Vector2.new(
-				if full.X > room.X + 1e-3 then math.max(full.X - window.X, 0) else 0,
-				if full.Y > room.Y + 1e-3 then math.max(full.Y - window.Y, 0) else 0
+				if h then math.max(least.X - window.X, 0) else 0,
+				if v then math.max(least.Y - window.Y, 0) else 0
 			),
 		}
 	end
@@ -1500,13 +1616,19 @@ return function(host, env, heartbeat)
 	-- client holds a layout, so other runs keep skipping idle frames.
 	do
 		local watched, conn = {}, nil
+		local last
 		local function step()
-			for l, last in watched do
+			refresh()
+			if last == memo.changes and next(watched) then
+				return
+			end
+			last = memo.changes
+			for l, was in watched do
 				if host.isDestroyed(l) or not l:FindFirstAncestorOfClass("DataModel") then
 					watched[l] = nil
 				elseif l.Parent and l.Parent:IsA("GuiBase2d") then
 					local now = arrange(l).content
-					if now ~= last then
+					if now ~= was then
 						host.event(l, "AbsoluteContentSize"):fire()
 						host.event(l, "Changed"):fire("AbsoluteContentSize")
 					end
@@ -1522,11 +1644,12 @@ return function(host, env, heartbeat)
 		local function watch(l)
 			local root = l:FindFirstAncestorOfClass("DataModel")
 			if root and root ~= game and watched[l] == nil then
-				watched[l] = Vector2.zero
+				watched[l], last = Vector2.zero, nil
 				conn = conn or heartbeat:Connect(step)
 			end
 		end
 		host.watchChanges(function(o, key)
+			noted(o, key)
 			if key ~= "Parent" then
 				return
 			end
