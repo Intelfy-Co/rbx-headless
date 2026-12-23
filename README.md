@@ -135,7 +135,7 @@ In [five paired launches with v0.2.0](benchmarks/README.md) on an Apple M4 Pro, 
 | --- | --- |
 | Module logic, server rules, save retries | Live service quotas, real purchases and persistence |
 | Player joins, remote calls, client-specific state | Full replication, streaming and network timing |
-| Scheduled tasks, movement, obstacle queries and route tests | Exact physics, terrain, native rendering and device input |
+| Scheduled tasks, movement, obstacle queries and route tests | Exact physics, native rendering and device input |
 
 Use `--play` for the player lifecycle, `--boot` for the older server-only startup order or start scripts explicitly. Clients share a virtual clock and run cooperatively inside a test worker. Separate workers run in parallel. Test projects and agent commands must be trusted. [Read the runtime limits](docs/guide.md#runtime-behavior).
 
