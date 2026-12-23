@@ -1002,4 +1002,57 @@ return function(host, env, heartbeat)
 			end
 		end
 	end
+
+	-- Velocity is a part's own at its center, which a spin about the assembly's center
+	-- of mass adds to, and RotVelocity the assembly's. Turning keeps the first. In the
+	-- world a new velocity reports what it changes.
+	do
+		local function spinOf(p)
+			local spin = p.AssemblyAngularVelocity
+			local arm = if p:FindFirstAncestorWhichIsA("WorldRoot") then p.Position - p.AssemblyCenterOfMass else Vector3.zero
+			return spin:Cross(arm)
+		end
+		local function velocity(p)
+			return p.AssemblyLinearVelocity + spinOf(p)
+		end
+		-- What the assembly's velocities report is left out when one of these sets them.
+		local quiet = false
+		local function set(p, key, value)
+			quiet = true
+			local ok, err = pcall(function()
+				p[key] = value
+			end)
+			quiet = false
+			if not ok then
+				error(err, 0)
+			end
+		end
+		local function push(p, v)
+			set(p, "AssemblyLinearVelocity", v - spinOf(p))
+		end
+		host.derive("BasePart", {
+			Velocity = { velocity, push },
+			RotVelocity = {
+				function(p)
+					return p.AssemblyAngularVelocity
+				end,
+				function(p, w)
+					local v = velocity(p)
+					set(p, "AssemblyAngularVelocity", w)
+					push(p, v)
+				end,
+			},
+		})
+		for key, names in {
+			AssemblyLinearVelocity = { "AssemblyLinearVelocity", "Velocity" },
+			AssemblyAngularVelocity = { "AssemblyAngularVelocity", "Velocity", "RotVelocity" },
+		} do
+			host.beforeReport[key] = function(p)
+				return if not quiet and p:FindFirstAncestorWhichIsA("WorldRoot") then names else {}
+			end
+		end
+		for _, key in { "Velocity", "RotVelocity", "AssemblyLinearVelocity" } do
+			host.keptKeys[key] = "BasePart"
+		end
+	end
 end

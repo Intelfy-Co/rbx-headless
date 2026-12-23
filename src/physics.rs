@@ -22,6 +22,12 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
             .set_name("@physics")
             .eval::<Function>()?,
     )?;
+    host.set(
+        "clientWorlds",
+        lua.load(include_str!("clientworlds.luau"))
+            .set_name("@clientworlds")
+            .eval::<Function>()?,
+    )?;
     bind(lua, host)?;
     crate::solid::bind(lua, host)?;
     crate::dynamics::bind(lua, host)
@@ -142,6 +148,11 @@ struct World {
     // Parts a path search treats as open, from PassThrough modifiers. Empty
     // outside a search, so character movement still collides with them.
     ignore: RefCell<HashSet<u32>>,
+    // A client sees the server's parts, but for those whose copies it changed, and
+    // its own, which nobody else sees. Views are numbered from 1; 0 is the server's.
+    view: std::cell::Cell<u32>,
+    owners: HashMap<u32, u32>,
+    hidden: HashSet<(u32, u32)>,
 }
 // What one path search weighs: material costs by part, labeled modifier
 // regions, and PathfindingLinks as (from, to, cost, link number).
@@ -198,6 +209,13 @@ impl World {
             self.parts.insert(id, o);
         }
     }
+    fn seen(&self, id: u32) -> bool {
+        let view = self.view.get();
+        match self.owners.get(&id) {
+            Some(owner) => *owner == view,
+            None => view == 0 || !self.hidden.contains(&(view, id)),
+        }
+    }
     fn nearby(&self, bounds: &Aabb) -> Vec<u32> {
         let mut ids = Vec::new();
         if let Some(((x, z), (u, w))) = span(bounds) {
@@ -211,6 +229,9 @@ impl World {
             }
         } else {
             ids.extend(self.parts.keys().copied())
+        }
+        if !self.owners.is_empty() || !self.hidden.is_empty() {
+            ids.retain(|id| self.seen(*id));
         }
         ids.sort_unstable();
         ids.dedup();
@@ -496,10 +517,48 @@ fn sweep(b: &Body, s: &dyn Shape, p: V, d: V) -> Option<(f32, V)> {
 fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let w = Rc::new(RefCell::new(World::default()));
     let scene = w.clone();
-    host.set("upsert",lua.create_function(move |_,(id,cf,size,kind,solid):(u32,Ref<CFrame>,Ref<Vector3>,String,bool)|{
-    let b=Body::new(&cf,&size,&kind,solid)?;
-    scene.borrow_mut().change(id,Some(b)); Ok(())
- })?)?;
+    host.set(
+        "upsert",
+        lua.create_function(
+            move |_,
+                  (id, cf, size, kind, solid, view): (
+                u32,
+                Ref<CFrame>,
+                Ref<Vector3>,
+                String,
+                bool,
+                Option<u32>,
+            )| {
+                let b = Body::new(&cf, &size, &kind, solid)?;
+                let mut world = scene.borrow_mut();
+                if let Some(view) = view {
+                    world.owners.insert(id, view);
+                }
+                world.change(id, Some(b));
+                Ok(())
+            },
+        )?,
+    )?;
+    // look(n) sets whose parts queries see and returns whose they saw.
+    let scene = w.clone();
+    host.set(
+        "look",
+        lua.create_function(move |_, view: u32| Ok(scene.borrow().view.replace(view)))?,
+    )?;
+    // hide(view, id, hidden) hides one of the server's parts from a client.
+    let scene = w.clone();
+    host.set(
+        "hide",
+        lua.create_function(move |_, (view, id, hidden): (u32, u32, bool)| {
+            let mut world = scene.borrow_mut();
+            if hidden {
+                world.hidden.insert((view, id));
+            } else {
+                world.hidden.remove(&(view, id));
+            }
+            Ok(())
+        })?,
+    )?;
     // The point on a part's shape nearest to a position; a position inside is kept.
     host.set(
         "closestPoint",
@@ -535,7 +594,9 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "remove",
         lua.create_function(move |_, id: u32| {
-            scene.borrow_mut().change(id, None);
+            let mut world = scene.borrow_mut();
+            world.change(id, None);
+            world.owners.remove(&id);
             Ok(())
         })?,
     )?;

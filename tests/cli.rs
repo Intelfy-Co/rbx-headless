@@ -10192,7 +10192,11 @@ fn play_impulses_mass_and_touching_parts() {
         end
         -- Knockback: the whole character assembly takes the impulse and moves.
         local start = root.Position
+        -- Its player's client moves it, so only an impulse given there counts.
         character.UpperTorso:ApplyImpulse(Vector3.new(mass * 60, 0, 0))
+        task.wait(0.1)
+        assert(root.AssemblyLinearVelocity.X == 0, tostring(root.AssemblyLinearVelocity))
+        headless.client(p, `game.Players.LocalPlayer.Character.UpperTorso:ApplyImpulse(Vector3.new({mass * 60}, 0, 0))`)
         -- It shows once physics steps, less the frame's own friction.
         task.wait()
         assert(math.abs(root.AssemblyLinearVelocity.X - 60) < 0.01, tostring(root.AssemblyLinearVelocity))
@@ -22626,5 +22630,522 @@ fn world_guis_measure_as_studio_recorded() {
         "#,
         ],
         0,
+    );
+}
+
+// Measured in Studio playtests, from LocalScripts, on 2026-12-22.
+const GROUND: &str = r#"
+        local V = Vector3.new
+        local player = game:GetService("Players"):GetPlayers()[1]
+        local function part(name, size, at, anchored)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position, p.Anchored, p.Parent = name, size, at, anchored == true, workspace
+            return p
+        end
+        local floor = part("Floor", V(400, 4, 400), V(0, -2, 0), true)
+        local function near(a, b, what, by) assert(math.abs(a - b) <= (by or 0.05), `{what}: {a}, not {b}`) end
+        local function on(code, ...) return headless.client(player, code, ...) end
+        local character, humanoid, root
+        local function spawn()
+            player:LoadCharacter()
+            character = player.Character
+            humanoid, root = character.Humanoid, character.HumanoidRootPart
+            headless.sync()
+            task.wait(0.5)
+        end
+"#;
+
+fn grounded(flags: &[&str], script: &str) {
+    let script = format!("{GROUND}{script}");
+    let mut args = vec!["--empty"];
+    args.extend_from_slice(flags);
+    args.extend_from_slice(&["-e", &script]);
+    run(&args, 0);
+}
+
+#[test]
+fn client_made_parts_fall_collide_and_touch_on_that_client_only() {
+    grounded(
+        &["--clients", "2"],
+        r#"
+        local other = game:GetService("Players"):GetPlayers()[2]
+        local at, touched, spin = on([[
+            local V = Vector3.new
+            local touched = {}
+            local a = Instance.new("Part") a.Name = "Mine" a.Size = V(2, 2, 2) a.Position = V(20, 10, 20)
+            a.Touched:Connect(function(o) touched[o.Name] = true end) a.Parent = workspace
+            local b = a:Clone() b.Name = "Rider" b.Position = V(20, 14, 20) b.Parent = workspace
+            local w = Instance.new("Part") w.Name = "Turner" w.Size = V(2, 2, 2) w.Position = V(60, 900, 60) w.Parent = workspace
+            local v = Instance.new("BodyAngularVelocity") v.AngularVelocity = V(0, 5, 0) v.MaxTorque = Vector3.one * 1e6 v.P = 20000 v.Parent = w
+            task.wait(2)
+            return a.Position.Y .. " " .. b.Position.Y, (touched.Floor and "floor " or "") .. (touched.Rider and "rider" or ""), w.AssemblyAngularVelocity.Y
+        ]])
+        local low, high = string.match(at, "(%S+) (%S+)")
+        near(tonumber(low), 1, "rests on the server's floor") near(tonumber(high), 3, "rests on the client's part")
+        assert(touched == "floor rider", touched)
+        near(spin, 5, "a client's mover turns it")
+        -- Nobody else has it.
+        local count = "return #workspace:GetPartBoundsInBox(CFrame.new(20, 1, 20), Vector3.new(1, 1, 1))"
+        assert(workspace:FindFirstChild("Mine") == nil and #workspace:GetPartBoundsInBox(CFrame.new(20, 1, 20), V(1, 1, 1)) == 0)
+        assert(on(count) == 1 and headless.client(other, count) == 0)
+    "#,
+    );
+}
+
+#[test]
+fn client_queries_meet_what_the_client_changed() {
+    grounded(
+        &["--players", "1"],
+        r#"
+        local door = part("Door", V(10, 10, 1), V(0, 5, -20), true)
+        local moved = part("Moved", V(4, 4, 4), V(40, 2, 0), true)
+        local gone = part("Gone", V(4, 4, 4), V(60, 2, 0), true)
+        headless.sync()
+        local seen = on([[
+            local V = Vector3.new
+            workspace.Moved.Position += V(0, 0, 30)
+            workspace.Gone:Destroy()
+            local function hit(at) local r = workspace:Raycast(at + V(0, 20, 0), V(0, -40, 0)) return r and r.Instance.Name or "none" end
+            local solid = OverlapParams.new() solid.RespectCanCollide = true
+            local before = #workspace:GetPartBoundsInBox(workspace.Door.CFrame, V(1, 1, 1), solid)
+            workspace.Door.CanCollide = false
+            local after = #workspace:GetPartBoundsInBox(workspace.Door.CFrame, V(1, 1, 1), solid)
+            return table.concat({ hit(V(40, 0, 0)), hit(V(40, 0, 30)), hit(V(60, 0, 0)), before, after }, " ")
+        ]])
+        assert(seen == "Floor Moved Floor 1 0", seen)
+        local function hit(at) return workspace:Raycast(at + V(0, 20, 0), V(0, -40, 0)).Instance.Name end
+        assert(hit(V(40, 0, 0)) == "Moved" and hit(V(40, 0, 30)) == "Floor" and hit(V(60, 0, 0)) == "Gone")
+        -- It stays so until the server gives the property another value.
+        door.Color, moved.Color = Color3.new(1, 0, 0), Color3.new(1, 0, 0)
+        door.CanCollide = true
+        task.wait(0.1)
+        assert(on("return not workspace.Door.CanCollide and workspace.Moved.Position.Z == 30 and not workspace:FindFirstChild('Gone')"))
+        door.CanCollide = false door.CanCollide = true
+        moved.Position = V(40, 2, 5)
+        task.wait(0.1)
+        assert(on("return workspace.Door.CanCollide and workspace.Moved.Position.Z == 5"))
+    "#,
+    );
+}
+
+#[test]
+fn characters_walk_through_doors_and_on_platforms_their_client_changed() {
+    grounded(
+        &["--players", "1"],
+        r#"
+        part("Door", V(20, 20, 1), V(0, 10, -10), true)
+        local trap = part("Trap", V(20, 2, 20), V(60, 30, 0), true)
+        local gone = part("Gone", V(20, 2, 20), V(100, 30, 0), true)
+        spawn()
+        root.CFrame = CFrame.new(0, 3.2, 0)
+        humanoid:MoveTo(V(0, 3, -40))
+        task.wait(1.5)
+        assert(root.Position.Z > -9.5, tostring(root.Position))
+        on("workspace.Door.CanCollide = false")
+        task.wait(1)
+        assert(root.Position.Z < -12 and workspace.Door.CanCollide, tostring(root.Position))
+        humanoid:Move(Vector3.zero)
+        for name, code in { Trap = "workspace.Trap.CanCollide = false", Gone = "workspace.Gone:Destroy()" } do
+            character:PivotTo(CFrame.new(workspace[name].Position + V(0, 4.5, 0)))
+            task.wait(0.5)
+            near(root.Position.Y, 34.2, name, 0.2)
+            on(code)
+            task.wait(1.5)
+            near(root.Position.Y, 3.2, name, 0.2)
+        end
+        -- A platform and a gravity that only its client has.
+        on([[
+            local p = Instance.new("Part") p.Name = "Up" p.Anchored = true p.Material = Enum.Material.Ice
+            p.Size = Vector3.new(20, 2, 20) p.Position = Vector3.new(0, 60, 60) p.Parent = workspace
+            game.Players.LocalPlayer.Character:PivotTo(CFrame.new(0, 64.5, 60))
+        ]])
+        task.wait(1)
+        near(root.Position.Y, 64.2, "a client's platform", 0.2)
+        assert(humanoid.FloorMaterial == Enum.Material.Ice)
+        on("workspace.Gravity = 20 workspace.Up:Destroy()")
+        task.wait(1)
+        near(root.Position.Y, 54.2, "a client's gravity", 1)
+        near(workspace.Gravity, 196.2, "the server's gravity")
+    "#,
+    );
+}
+
+#[test]
+fn local_scripts_move_their_own_character_on_the_server_too() {
+    grounded(
+        &["--players", "1"],
+        r#"
+        spawn()
+        local ME = "local c = game.Players.LocalPlayer.Character local h, r = c.Humanoid, c.HumanoidRootPart "
+        for i, code in {
+            "r.CFrame = CFrame.new(10, 3.2, 0)",
+            "c:PivotTo(CFrame.new(20, 3.2, 0))",
+            "r.Position = Vector3.new(30, 3.2, 0)",
+            "c:MoveTo(Vector3.new(40, 3.2, 0))",
+            "c.Head.CFrame += Vector3.new(10, 0, 0)",
+        } do
+            on(ME .. code)
+            task.wait(0.4)
+            near(root.Position.X, i * 10, code, 0.2) near(root.Position.Y, 3.2, code, 0.1)
+            near(on(ME .. "return r.Position.X"), i * 10, code, 0.2)
+        end
+        for _, code in {
+            "r.AssemblyLinearVelocity = Vector3.new(0, 60, 0)",
+            "r.Velocity = Vector3.new(0, 60, 0)",
+            "r:ApplyImpulse(Vector3.new(0, 60 * r.AssemblyMass, 0))",
+        } do
+            on(ME .. code)
+            task.wait(0.25)
+            near(root.Position.Y, 12, code, 0.8)
+            task.wait(0.6)
+        end
+        local states = Enum.HumanoidStateType
+        for key, want in { PlatformStand = states.PlatformStanding, Sit = states.Seated } do
+            on(`{ME} h.{key} = true`)
+            task.wait(0.3)
+            assert(humanoid:GetState() == want and humanoid.FloorMaterial == Enum.Material.Air, key)
+            -- Sitting shows on the server's Humanoid, and PlatformStand does not.
+            assert(humanoid[key] == (key == "Sit"), key)
+            on(`{ME} h.{key} = false`)
+            task.wait(1)
+            assert(humanoid:GetState() == states.Running, key)
+        end
+        on(ME .. "h.HipHeight += 2")
+        task.wait(0.8)
+        near(root.Position.Y, 5.2, "HipHeight", 0.1)
+        on(ME .. "h.HipHeight -= 2")
+        -- Its health stays its own, but for its death.
+        local died = 0
+        humanoid.Died:Connect(function() died += 1 end)
+        on(ME .. "h.Health = 40")
+        task.wait(0.2)
+        assert(humanoid.Health == 100)
+        on(ME .. "h.Health = 0")
+        task.wait(0.2)
+        assert(humanoid.Health == 0 and humanoid:GetState() == states.Dead and died == 1)
+    "#,
+    );
+}
+
+#[test]
+fn what_a_client_holds_still_waits_on_the_server() {
+    grounded(
+        &["--players", "1"],
+        r#"
+        spawn()
+        root.CFrame = CFrame.new(0, 3.2, 0)
+        task.wait(0.3)
+        local ME = "local c = game.Players.LocalPlayer.Character local r = c.HumanoidRootPart "
+        on(ME .. "r.CFrame = CFrame.new(0, 40, 0) r.Anchored = true")
+        task.wait(0.5)
+        near(root.Position.Y, 3.2, "held on the client", 0.1)
+        near(on(ME .. "return r.Position.Y"), 40, "where the client holds it")
+        assert(not root.Anchored and on(ME .. "return c.Humanoid:GetState()") == Enum.HumanoidStateType.Freefall)
+        on(ME .. "r.Anchored = false")
+        task.wait(0.1)
+        assert(root.Position.Y > 35, "let go, it falls from there")
+        task.wait(1.5)
+        near(root.Position.Y, 3.2, "and lands", 0.1)
+        -- A loose part its client joins to an anchored part of its own waits too.
+        local box = part("Box", V(4, 4, 4), V(20, 2, 0))
+        box:SetNetworkOwner(player)
+        task.wait(0.5)
+        on([[
+            local a = Instance.new("Part") a.Name = "Hook" a.Anchored = true a.Position = Vector3.new(20, 30, 0) a.Parent = workspace
+            local w = Instance.new("Weld") w.Part0 = a w.Part1 = workspace.Box w.Parent = a
+        ]])
+        task.wait(0.3)
+        near(box.Position.Y, 2, "hooked") near(on("return workspace.Box.Position.Y"), 30, "hooked on the client")
+        -- One its client destroyed has nobody to move it.
+        on("workspace.Hook:Destroy() workspace.Box:Destroy()")
+        box.Position = V(20, 12, 0)
+        task.wait(1)
+    "#,
+    );
+}
+
+#[test]
+fn loose_parts_belong_to_the_nearest_player_until_given() {
+    grounded(
+        &["--clients", "2"],
+        r#"
+        local other = game:GetService("Players"):GetPlayers()[2]
+        spawn()
+        other:LoadCharacter()
+        character:PivotTo(CFrame.new(0, 3.2, 0)) other.Character:PivotTo(CFrame.new(150, 3.2, 0))
+        assert(root:GetNetworkOwner() == player and other.Character.Head:GetNetworkOwner() == other and root:GetNetworkOwnershipAuto())
+        local a, b, c = part("A", V(4, 4, 4), V(20, 2, 0)), part("B", V(4, 4, 4), V(120, 2, 0)), part("C", V(4, 4, 4), V(20, 2, 20))
+        c:SetNetworkOwner(nil)
+        assert(a:GetNetworkOwner() == nil)
+        task.wait(1)
+        assert(a:GetNetworkOwner() == player and b:GetNetworkOwner() == other and c:GetNetworkOwner() == nil)
+        -- Its owner throws it, and nobody else.
+        on([[ for _, n in { "A", "B", "C" } do workspace[n].AssemblyLinearVelocity = Vector3.new(0, 60, 0) end ]])
+        task.wait(0.25)
+        near(a.Position.Y, 11, "its owner's", 0.8) near(b.Position.Y, 2, "another's") near(c.Position.Y, 2, "the server's")
+        task.wait(1)
+        on("workspace.A.CFrame += Vector3.new(0, 0, 40)")
+        task.wait(0.2)
+        near(a.Position.Z, 40, "placed by its owner", 0.2)
+        c:SetNetworkOwnershipAuto()
+        character:PivotTo(CFrame.new(140, 3.2, 20)) other.Character:PivotTo(CFrame.new(0, 3.2, 20))
+        a.Position = V(20, 6, 0) c.Position = V(20, 6, 20)
+        task.wait(1)
+        assert(a:GetNetworkOwner() == other and c:GetNetworkOwner() == other)
+        local ok, err = pcall(on, "workspace.A:SetNetworkOwner(nil)")
+        assert(not ok and string.find(err, "Network Ownership API can only be called from the Server.", 1, true), err)
+    "#,
+    );
+}
+
+#[test]
+fn the_server_cannot_push_what_a_running_client_owns() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"owned","tree":{"$className":"DataModel",
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,4,400],"Position":[0,-2,0]}}}}}"#,
+    )
+    .unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(1)
+        local player = game.Players:GetPlayers()[1]
+        local h, root = player.Character.Humanoid, player.Character.HumanoidRootPart
+        local base = root.Position.Y
+        local function rise() local most = 0 for _ = 1, 30 do task.wait() most = math.max(most, root.Position.Y - base) end task.wait(0.5) return most end
+        root:ApplyImpulse(Vector3.new(0, 60 * root.AssemblyMass, 0))
+        assert(rise() < 0.1, "ApplyImpulse")
+        h:ChangeState(Enum.HumanoidStateType.Jumping)
+        assert(rise() < 0.1, "ChangeState")
+        local x = root.Position.X
+        h:Move(Vector3.new(1, 0, 0))
+        task.wait(0.5)
+        assert(math.abs(root.Position.X - x) < 0.1, "Move")
+        -- Its properties and movers do.
+        root.AssemblyLinearVelocity = Vector3.new(0, 60, 0)
+        assert(math.abs(rise() - 9) < 0.8, "AssemblyLinearVelocity")
+        h.Jump = true
+        assert(math.abs(rise() - 7) < 0.8, "Jump")
+        h:MoveTo(root.Position + Vector3.new(10, 0, 0))
+        task.wait(1)
+        assert(root.Position.X - x > 8, "MoveTo")
+        -- The default controls set the direction and Jump over a LocalScript's.
+        x = root.Position.X
+        headless.client(player, [[
+            local h = game.Players.LocalPlayer.Character.Humanoid
+            h:Move(Vector3.new(1, 0, 0)) h.Jump = true
+        ]])
+        assert(rise() < 0.1 and math.abs(root.Position.X - x) < 0.3)
+        headless.client(player, "game.Players.LocalPlayer.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)")
+        assert(math.abs(rise() - 7) < 0.8, "the client's ChangeState")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn velocity_is_a_parts_own_and_rot_velocity_its_assemblys() {
+    grounded(
+        &[],
+        r#"
+        local a, b = part("A", V(2, 2, 2), V(0, 500, 0)), part("B", V(2, 2, 2), V(6, 500, 0))
+        local w = Instance.new("WeldConstraint") w.Part0, w.Part1, w.Parent = a, b, a
+        local function is(v, x, y, z) assert((v - V(x, y, z)).Magnitude < 1e-4, `{v}, not {V(x, y, z)}`) end
+        a.AssemblyAngularVelocity = V(0, 2, 0)
+        is(a.Velocity, 0, 0, 6) is(b.Velocity, 0, 0, -6) is(a.AssemblyLinearVelocity, 0, 0, 0)
+        b.Velocity = V(0, 5, 0)
+        is(a.Velocity, 0, 5, 12) is(b.Velocity, 0, 5, 0) is(a.AssemblyLinearVelocity, 0, 5, 6) is(a.RotVelocity, 0, 2, 0)
+        b.RotVelocity = V(0, 0, 1)
+        is(a.Velocity, 0, -1, 0) is(b.Velocity, 0, 5, 0) is(b.AssemblyLinearVelocity, 0, 2, 0) is(a.AssemblyAngularVelocity, 0, 0, 1)
+        local names = {}
+        local p = part("P", V(2, 2, 2), V(50, 500, 0))
+        p.Changed:Connect(function(k) table.insert(names, k) end)
+        p.Velocity = V(1, 2, 3) p.RotVelocity = V(1, 1, 1) p.AssemblyLinearVelocity = V(3, 3, 3) p.AssemblyAngularVelocity = V(3, 3, 3)
+        task.wait()
+        names = table.concat(names, ",")
+        assert(names == "Velocity,RotVelocity,AssemblyLinearVelocity,Velocity,AssemblyAngularVelocity,Velocity,RotVelocity", names)
+        -- A conveyor built with Velocity carries what lies on it.
+        local belt, box = part("Belt", V(40, 1, 6), V(0, 20, 60), true), part("Box", V(2, 2, 2), V(-10, 21.5, 60))
+        belt.Velocity = V(10, 0, 0)
+        task.wait(1.5)
+        assert(box.Position.X > -2, tostring(box.Position))
+    "#,
+    );
+}
+
+#[test]
+fn floor_material_is_air_unless_a_humanoid_holds_itself_up() {
+    grounded(
+        &["--players", "1"],
+        r#"
+        spawn()
+        local S, Air, Plastic = Enum.HumanoidStateType, Enum.Material.Air, Enum.Material.Plastic
+        assert(humanoid.FloorMaterial == Plastic)
+        for _, state in { S.Physics, S.FallingDown, S.GettingUp, S.Ragdoll } do
+            humanoid:ChangeState(state)
+            task.wait()
+            assert(humanoid:GetState() == state and humanoid.FloorMaterial == Air, tostring(state))
+            humanoid:ChangeState(S.Running)
+            task.wait(0.1)
+            assert(humanoid.FloorMaterial == Plastic, tostring(state))
+        end
+        -- One held by an anchored root still tells the floor from the air.
+        root.Anchored = true
+        task.wait(0.3)
+        assert(humanoid:GetState() == S.Running and humanoid.FloorMaterial == Plastic)
+        root.CFrame += V(0, 40, 0)
+        task.wait(0.5)
+        assert(humanoid:GetState() == S.Freefall and humanoid.FloorMaterial == Air)
+        -- Position takes a jointed character along by its root and by no other part.
+        root.Anchored = false
+        root.Position = V(20, 3.2, 0)
+        near(character.Head.Position.X, 20, "the head follows the root")
+        character.Head.Position += V(5, 0, 0)
+        near(character.Head.Position.X, 20, "the head alone stays")
+        humanoid.Health = 0
+        task.wait(0.1)
+        assert(humanoid.FloorMaterial == Air)
+    "#,
+    );
+}
+
+// Values here come from the same places built in Studio on 2026-12-22.
+#[test]
+fn belts_and_turntables_carry_loose_parts_and_characters() {
+    grounded(
+        &["--players", "1"],
+        r#"
+        spawn()
+        local function belt(z, v, spin)
+            local p = part("Belt", V(300, 1, 20), V(0, 20, z), true)
+            p.AssemblyLinearVelocity, p.AssemblyAngularVelocity = v, spin or Vector3.zero
+            return p
+        end
+        local plain, slow = belt(0, V(10, 0, 0)), belt(40, V(10, 0, 0))
+        slow.CustomPhysicalProperties = PhysicalProperties.new(1, 0.05, 0, 100, 1)
+        local table_ = part("Table", V(30, 1, 30), V(0, 20, 100), true)
+        table_.AssemblyAngularVelocity = V(0, 1, 0)
+        local a, b, c = part("A", V(2, 2, 2), V(0, 21.5, 5)), part("B", V(2, 2, 2), V(0, 21.5, 40)), part("C", V(2, 2, 2), V(8, 21.5, 100))
+        root.CFrame = CFrame.new(-50, 24, 0)
+        task.wait(0.3)
+        near(a.AssemblyLinearVelocity.X, 10, "the box moves with the belt")
+        near(b.AssemblyLinearVelocity.X, 3.1, "a slick belt speeds it up slowly", 0.4)
+        near(c.AssemblyAngularVelocity.Y, 1, "a turntable turns it")
+        near((c.Position - V(0, 21.5, 100)).Magnitude, 8, "it circles the table", 0.3)
+        assert(c.Position.Z < 98.5 and table_.Orientation == Vector3.zero and plain.Position.X == 0)
+        -- A character rides too: its walk adds to the belt's velocity, and a jump
+        -- leaves the belt's velocity behind.
+        near(root.AssemblyLinearVelocity.X, 10, "it rides")
+        assert(humanoid.MoveDirection == Vector3.zero and humanoid:GetState() == Enum.HumanoidStateType.Running)
+        local speeds = {}
+        humanoid.Running:Connect(function(speed) table.insert(speeds, speed) end)
+        humanoid:Move(V(1, 0, 0))
+        task.wait(0.3)
+        near(root.AssemblyLinearVelocity.X, 26, "with the belt")
+        near(speeds[#speeds], 16, "Running tells the speed over the floor")
+        humanoid:Move(V(-1, 0, 0))
+        task.wait(0.3)
+        near(root.AssemblyLinearVelocity.X, -6, "against it")
+        humanoid:Move(V(0, 0, 0))
+        task.wait(0.2)
+        humanoid.Jump = true
+        task.wait(0.2)
+        near(root.AssemblyLinearVelocity.X, 0, "in the air")
+        task.wait(0.8)
+        near(root.AssemblyLinearVelocity.X, 10, "back on it")
+        plain.AssemblyLinearVelocity = Vector3.zero
+        task.wait(0.5)
+        near(root.AssemblyLinearVelocity.X, 0, "the belt stopped")
+        near(a.AssemblyLinearVelocity.X, 0, "the box stopped")
+        root.CFrame = CFrame.new(8, 24, 100)
+        task.wait(0.1)
+        local from = root.Orientation.Y
+        task.wait(0.5)
+        near(root.AssemblyAngularVelocity.Y, 1, "the table turns the character")
+        near(root.Orientation.Y - from, 28.6, "by its own turn", 3)
+        -- A belt that is welded to an anchored part works alike.
+        local post, welded = part("Post", V(2, 2, 2), V(-60, 20, 200), true), part("Welded", V(300, 1, 20), V(100, 20, 200))
+        local w = Instance.new("WeldConstraint") w.Part0, w.Part1, w.Parent = post, welded, post
+        local d = part("D", V(2, 2, 2), V(0, 21.5, 200))
+        welded.AssemblyLinearVelocity = V(10, 0, 0)
+        task.wait(0.5)
+        near(d.AssemblyLinearVelocity.X, 10, "a welded belt")
+        -- A part anchored while it moves keeps its velocity but carries nothing until
+        -- the velocity is written again.
+        local slab = part("Slab", V(60, 1, 20), V(0, 60, 300))
+        slab.AssemblyLinearVelocity = V(30, 0, 0)
+        task.wait(0.1)
+        slab.Anchored = true
+        near(slab.AssemblyLinearVelocity.X, 30, "it keeps its velocity", 0.1)
+        local e = part("E", V(2, 2, 2), slab.Position + V(0, 1.5, 0))
+        task.wait(0.3)
+        near(e.AssemblyLinearVelocity.X, 0, "it carries nothing")
+        slab.AssemblyLinearVelocity = V(10, 0, 0)
+        task.wait(0.4)
+        near(e.AssemblyLinearVelocity.X, 10, "until written")
+    "#,
+    );
+}
+
+#[test]
+fn floors_whose_velocity_points_up_throw_what_lands_on_them() {
+    grounded(
+        &["--players", "1"],
+        r#"
+        spawn()
+        local pad = part("Pad", V(30, 1, 20), V(0, 20, 0), true)
+        local box = part("Box", V(2, 2, 2), V(0, 21.5, 0))
+        root.CFrame = CFrame.new(10, 23.7, 0)
+        task.wait(0.5)
+        local function highest(p) local most = 0 for _ = 1, 24 do task.wait() most = math.max(most, p.Position.Y) end return most end
+        pad.AssemblyLinearVelocity = V(0, 50, 0)
+        local up = {}
+        task.spawn(function() up.box = highest(box) end)
+        up.rig = highest(root)
+        task.wait()
+        near(up.box, 36, "the box, 16 studs in Studio", 1.5)
+        near(up.rig, 26.6, "the character, 3.4 studs in Studio", 0.5)
+    "#,
+    );
+}
+
+#[test]
+fn platforms_moved_by_a_script_push_loose_parts_without_giving_them_speed() {
+    grounded(
+        &["--players", "1"],
+        r#"
+        for i, speed in { 2, 10, 40 } do
+            local lift, box = part("Lift", V(30, 1, 10), V(0, 20, i * 40), true), part("Box", V(2, 2, 2), V(0, 21.5, i * 40))
+            local wall, crate = part("Wall", V(1, 10, 10), V(-2, 5, i * 40), true), part("Crate", V(2, 2, 2), V(0, 1, i * 40))
+            task.wait(0.3)
+            for _ = 1, 30 do
+                local dt = task.wait()
+                lift.CFrame += V(0, speed * dt, 0)
+                wall.CFrame += V(speed * dt, 0, 0)
+            end
+            -- The platform is in the box by a twentieth of a stud and the frame's own move.
+            near(box.Position.Y - lift.Position.Y, 1.45 - speed / 60, "lifted", 0.03)
+            if speed > 2 then
+                near(crate.Position.X - wall.Position.X, 1.45 - speed / 60, "pushed", 0.03)
+            end
+            near(box.AssemblyLinearVelocity.Magnitude + crate.AssemblyLinearVelocity.Magnitude, 0, "their speed", 0.3)
+            task.wait(0.3)
+            near(box.Position.Y - lift.Position.Y, 1.475, "at rest", 0.03)
+        end
+        -- One that slides sideways leaves what lies on it behind.
+        local tray, box = part("Tray", V(30, 1, 10), V(0, 20, 0), true), part("Box", V(2, 2, 2), V(0, 21.5, 0))
+        task.wait(0.3)
+        game:GetService("TweenService"):Create(tray, TweenInfo.new(0.5), { Position = V(10, 20, 0) }):Play()
+        task.wait(0.7)
+        near(box.Position.X, 0, "left behind")
+    "#,
     );
 }

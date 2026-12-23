@@ -1,0 +1,335 @@
+-- What each client has of its own in the world. A client sees the server's parts by
+-- its copies of them. Parts its scripts made, and copies whose place, shape or
+-- collision they changed, are its own: they have entries of their own in the spatial
+-- index, which only that client's view shows, and the server's part under a changed
+-- copy is hidden from it. A client's view is what its queries, its touches, its loose
+-- parts and its own character meet.
+return function(host, world, ids, parts, isPart, newId, stats, mark)
+	local own = { ids = {}, parts = {}, views = {} }
+	-- Looked up like the server's, but not listed with them.
+	setmetatable(ids, { __index = own.ids })
+	setmetatable(parts, { __index = own.parts })
+	host.own = own
+	local get = host.rawGet
+	-- [copy] = the server's instance, for every client.
+	local copies = {}
+	host.copies = copies
+	-- [copy] = {[key] = true} for what a client's script changed, until the server's
+	-- next change to it, and [original] = the copies changed so.
+	local overrides, changedCopies = {}, {}
+	local KEYS = { CFrame = true, Size = true, Shape = true, CanCollide = true, CanQuery = true, CollisionFidelity = true, Anchored = true }
+	-- The server's id each changed copy hides.
+	local hiding = {}
+	-- Copies a client's script took out of its Workspace, and the client of each copy.
+	local absent = {}
+	host.holders = setmetatable({}, { __mode = "k" })
+	-- [instance] = the client whose script made it, while it is in that Workspace.
+	local home = {}
+	own.home = home
+
+	function host.viewOf(ws)
+		local c = ws ~= world and host.contextOf and host.contextOf(ws)
+		return if c then c.view else 0
+	end
+	-- Runs an index query as the holder of a Workspace sees the world.
+	function host.viewed(ws, fn, ...)
+		if not host.anyClient then
+			return fn(...)
+		end
+		local was = host.look(host.viewOf(ws))
+		local found = table.pack(pcall(fn, ...))
+		host.look(was)
+		if not found[1] then
+			error(found[2], 0)
+		end
+		return table.unpack(found, 2, found.n)
+	end
+	-- The client in whose Workspace, and no WorldModel in it, an instance is.
+	local function clientAround(o)
+		local ws = o.Parent and o:FindFirstAncestorWhichIsA("WorldRoot")
+		if not ws or ws == world or ws.ClassName ~= "Workspace" or not host.contextOf then
+			return nil
+		end
+		return host.contextOf(ws)
+	end
+
+	function host.overridden(p, key)
+		local original = copies[p]
+		if not original or not KEYS[key] or not isPart(p) then
+			return
+		end
+		local keys = overrides[p]
+		if not host.replicating and get(p, key) ~= get(original, key) then
+			if not keys then
+				keys = {}
+				overrides[p] = keys
+				changedCopies[original] = changedCopies[original] or {}
+				table.insert(changedCopies[original], p)
+			end
+			keys[key] = true
+		elseif keys and keys[key] then
+			keys[key] = nil
+			if not next(keys) then
+				overrides[p] = nil
+				local list = changedCopies[original]
+				table.remove(list, table.find(list, p))
+				if #list == 0 then
+					changedCopies[original] = nil
+				end
+			end
+		else
+			return
+		end
+		mark(p)
+	end
+	function host.keeps(p, key)
+		local keys = overrides[p]
+		return keys ~= nil and keys[key] == true
+	end
+	-- A client simulates what it owns: its character, and the loose parts that are its
+	-- player's. Where its scripts put those, and how fast, holds on the server too,
+	-- unless on the client they are held still, by an anchored part it joined them to or
+	-- by Anchored itself. Then they stay where they are on the server until let go.
+	-- Returns the server's part for a copy so moved.
+	function host.carries(p)
+		if not isPart(p) then
+			return nil
+		end
+		local original = host.owned(p)
+		if original == nil or original == p or not copies[p] or get(original, "Anchored") or p:IsGrounded() then
+			return nil
+		end
+		return original
+	end
+	-- Whether the client's own placing of a part stands against the server's older one.
+	function host.leads(p, key)
+		return key == "CFrame" and host.keeps(p, key) and host.carries(p) ~= nil
+	end
+	-- [root] = true for the server's assemblies held so.
+	local withheld = {}
+	function host.withheld(part)
+		return next(withheld) ~= nil and withheld[host.assembly(part)] == true
+	end
+	-- Hands over what was let go since, and notes what is held. Runs before each step.
+	function host.settleOwned()
+		if not next(overrides) and not next(withheld) and not next(absent) then
+			return
+		end
+		local now, moved = {}, {}
+		-- One given to a player whose client destroyed it moves for nobody.
+		for p in absent do
+			local original = copies[p]
+			if not original or host.isDestroyed(original) then
+				absent[p] = nil
+			elseif host.away(original) then
+				now[host.assembly(original)] = true
+			end
+		end
+		for p, keys in overrides do
+			if host.isDestroyed(p) or not p.Parent or not (keys.CFrame or keys.Anchored) then
+				continue
+			end
+			local original = host.owned(p)
+			if original and original ~= p and not get(original, "Anchored") then
+				if p:IsGrounded() then
+					now[host.assembly(original)] = true
+				elseif keys.CFrame then
+					table.insert(moved, { p, original })
+				end
+			end
+		end
+		for _, m in moved do
+			host.place(m[2], get(m[1], "CFrame"), true)
+			host.replicating = true
+			host.overridden(m[1], "CFrame")
+			host.replicating = nil
+		end
+		local differ = false
+		for root in now do
+			differ = differ or not withheld[root]
+		end
+		for root in withheld do
+			differ = differ or not now[root]
+		end
+		if differ then
+			withheld = now
+			host.loosen()
+		end
+	end
+
+	local function unhide(p)
+		local hidden = hiding[p]
+		if hidden then
+			host.hide(hidden[1], hidden[2], false)
+			hiding[p] = nil
+		end
+	end
+	local function forget(p)
+		local id = own.ids[p]
+		if id then
+			host.remove(id)
+			own.ids[p], own.parts[id], own.views[id] = nil, nil, nil
+			stats.parts -= 1
+		end
+	end
+	function host.disown(p)
+		forget(p)
+		if not absent[p] then
+			unhide(p)
+		end
+	end
+	-- Brings a client's own part, or its changed copy, up to date in the index, and
+	-- returns whether the part is one.
+	local function update(p)
+		local original = copies[p]
+		local keys = overrides[p]
+		if original and not keys then
+			if not absent[p] then
+				unhide(p)
+			end
+			return false
+		end
+		local c = clientAround(p)
+		if not c then
+			return false
+		end
+		if original then
+			local id = rawget(ids, original)
+			local hidden = hiding[p]
+			if hidden and hidden[2] ~= id then
+				unhide(p)
+			end
+			if id and not hiding[p] then
+				host.hide(c.view, id, true)
+				hiding[p] = { c.view, id }
+			end
+		end
+		if not (host.brute or p.CanQuery or p.CanCollide) then
+			forget(p)
+			return true
+		end
+		local id = own.ids[p]
+		if not id then
+			id = newId()
+			own.ids[p], own.parts[id], own.views[id] = id, p, c.view
+			stats.parts += 1
+		end
+		-- What the client left alone is where the server has it.
+		local cf = if original and not keys.CFrame then original.CFrame else p.CFrame
+		local size = if original and not keys.Size then original.Size else p.Size
+		host.upsert(id, cf, size, host.shapeKind(p), p.CanCollide and not host.embodied(original or p), c.view)
+		return true
+	end
+	host.updateOwn = update
+	-- A part the server moved takes the copies that clients changed with it.
+	function host.updateCopies(original)
+		for _, copy in changedCopies[original] or {} do
+			update(copy)
+		end
+	end
+	function host.markOwn()
+		for _, list in changedCopies do
+			for _, p in list do
+				mark(p)
+			end
+		end
+		for o in home do
+			if isPart(o) then
+				mark(o)
+			end
+		end
+	end
+
+	-- The instances a client made that its physics needs, in the order they came.
+	local function interesting(o)
+		return isPart(o)
+			or o:IsA("JointInstance")
+			or o:IsA("Constraint")
+			or o:IsA("BodyMover")
+			or o.ClassName == "WeldConstraint"
+			or o.ClassName == "NoCollisionConstraint"
+			or o.ClassName == "Attachment"
+			or o.ClassName == "Humanoid"
+	end
+	local function leave(o)
+		local c = home[o]
+		home[o] = nil
+		c.holds[o] = nil
+		host.simulationOf(c).regroup()
+	end
+	function host.adopt(o, before)
+		if not host.anyClient then
+			return
+		end
+		local parent = o.Parent
+		local ws = parent and (if parent.ClassName == "Workspace" then parent else parent:FindFirstAncestorOfClass("Workspace"))
+		local c = ws and ws ~= world and host.contextOf(ws)
+		if not c and not (before and host.contextOf(before)) and not home[o] then
+			return
+		end
+		local function each(d)
+			if copies[d] then
+				local holder = isPart(d) and host.holders[d]
+				if holder and not host.replicating then
+					local id = rawget(ids, copies[d])
+					absent[d] = if c == holder then nil else true
+					if absent[d] and id and not hiding[d] then
+						host.hide(holder.view, id, true)
+						hiding[d] = { holder.view, id }
+					elseif not absent[d] and not overrides[d] then
+						unhide(d)
+					end
+				end
+				return
+			end
+			if home[d] and home[d] ~= c then
+				leave(d)
+			end
+			if c and not home[d] and interesting(d) then
+				home[d] = c
+				c.held = (c.held or 0) + 1
+				c.holds = c.holds or {}
+				c.holds[d] = c.held
+				host.simulationOf(c).regroup()
+				if d.ClassName == "Humanoid" or d.Name == "HumanoidRootPart" then
+					host.arrive(d)
+				end
+			end
+		end
+		each(o)
+		for _, d in o:GetDescendants() do
+			each(d)
+		end
+	end
+	-- A client's own instances, oldest first.
+	function host.held(c)
+		local list = {}
+		for o in c.holds or {} do
+			table.insert(list, o)
+		end
+		table.sort(list, function(a, b)
+			return c.holds[a] < c.holds[b]
+		end)
+		return list
+	end
+	-- Each client's rigid bodies, from its first instance of its own.
+	function host.simulationOf(c)
+		if not c.simulation then
+			c.simulation = host.simulate(c.game:GetService("Workspace"), host.newDynamics(), c)
+		end
+		return c.simulation
+	end
+	-- The index ids of a client's own parts within its copy of a character, which the
+	-- character passes through as it does its other parts.
+	function host.ownWithin(c, model, given)
+		local out = given
+		local copy = c.forward[model]
+		for id, p in own.parts do
+			if own.views[id] == c.view and p.CanCollide and copy and p:IsDescendantOf(copy) then
+				out = if out == given then table.clone(given or {}) else out
+				table.insert(out, id)
+			end
+		end
+		return out
+	end
+end

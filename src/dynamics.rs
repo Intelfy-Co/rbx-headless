@@ -105,6 +105,11 @@ struct Dynamics {
     apart: BTreeSet<(u32, u32)>,
     // Character capsules' bodies.
     capsules: HashSet<RigidBodyHandle>,
+    // Fixed parts with a velocity, as conveyor belts have: bodies that move by it for
+    // contacts and stay at their places.
+    belts: BTreeMap<u32, (RigidBodyHandle, Pose)>,
+    // Fixed parts that moved since the last step.
+    shifted: BTreeSet<u32>,
 }
 // A collider carries its part's id and the weights its friction and elasticity have
 // against another part's.
@@ -260,6 +265,9 @@ fn joint_of(kind: &str, a: Pose, b: Pose, spec: &Table) -> Result<GenericJoint> 
 }
 impl Dynamics {
     fn drop_static(&mut self, key: u32) {
+        if let Some((h, _)) = self.belts.remove(&key) {
+            self.world.remove_body(h);
+        }
         if let Some(h) = self.statics.remove(&key) {
             self.world.remove_collider(h);
         }
@@ -268,6 +276,79 @@ impl Dynamics {
         if let Some(h) = self.bodies.remove(&key) {
             self.capsules.remove(&h);
             self.world.remove_body(h);
+        }
+    }
+    fn fixed(&self, key: u32) -> Option<&Collider> {
+        let h = match self.belts.get(&key) {
+            Some((body, _)) => *self.world.bodies.get(*body)?.colliders().first()?,
+            None => *self.statics.get(&key)?,
+        };
+        self.world.colliders.get(h)
+    }
+    // Roblox pushes a loose body out of a fixed part that moved into it within the
+    // frame, all but a twentieth of a stud and without giving it speed.
+    fn push_out(&mut self) {
+        const REST: f32 = 0.05;
+        let mut keys = std::mem::take(&mut self.shifted);
+        keys.extend(self.belts.keys());
+        if keys.is_empty() {
+            return;
+        }
+        let mut boxes: Vec<_> = (self.bodies.values())
+            .filter(|h| self.world.bodies[**h].is_dynamic() && !self.capsules.contains(h))
+            .flat_map(|h| self.world.bodies[*h].colliders().iter().map(|c| (*h, *c)))
+            .map(|(h, c)| (h, c, self.world.colliders[c].compute_aabb()))
+            .collect();
+        for key in keys {
+            let Some(part) = self.fixed(key) else {
+                continue;
+            };
+            let bounds = part.compute_aabb();
+            let mut deepest: Vec<(RigidBodyHandle, f32, Vector)> = vec![];
+            for (h, c, aabb) in &boxes {
+                let other = &self.world.colliders[*c];
+                let ids = (part.user_data as u32, other.user_data as u32);
+                if !bounds.intersects(aabb)
+                    || !part.collision_groups().test(other.collision_groups())
+                    || self.apart.contains(&(ids.0.min(ids.1), ids.0.max(ids.1)))
+                {
+                    continue;
+                }
+                let hit = parry3d::query::contact(
+                    part.position(),
+                    part.shape(),
+                    other.position(),
+                    other.shape(),
+                    0.,
+                );
+                let Ok(Some(hit)) = hit else {
+                    continue;
+                };
+                let depth = -hit.dist - REST;
+                if depth > 1e-3 && hit.normal1.is_finite() {
+                    match deepest.last_mut() {
+                        Some(last) if last.0 == *h => {
+                            if depth > last.1 {
+                                (last.1, last.2) = (depth, hit.normal1);
+                            }
+                        }
+                        _ => deepest.push((*h, depth, hit.normal1)),
+                    }
+                }
+            }
+            for (h, depth, normal) in deepest {
+                let by = normal * depth;
+                let to = self.world.bodies[h].translation() + by;
+                self.world.bodies[h].set_translation(to, true);
+                for (_, c, aabb) in boxes.iter_mut().filter(|(o, ..)| *o == h) {
+                    if let Some(parent) = self.world.colliders[*c].position_wrt_parent().copied() {
+                        let at = *self.world.bodies[h].position() * parent;
+                        self.world.colliders[*c].set_position(at);
+                    }
+                    aabb.mins += by;
+                    aabb.maxs += by;
+                }
+            }
         }
     }
     fn touching(&self, b: &RigidBody) -> bool {
@@ -321,7 +402,13 @@ impl Dynamics {
     }
 }
 
+// The server's world, and newDynamics() for one of a client's own.
 pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
+    host.set("dynamics", world(lua)?)?;
+    host.set("newDynamics", lua.create_function(|lua, ()| world(lua))?)
+}
+
+fn world(lua: &Lua) -> Result<Table> {
     let d = Rc::new(RefCell::new(Dynamics::default()));
     let api = lua.create_table()?;
     // static(key, part) adds or replaces a fixed collider; static(key) removes it.
@@ -330,11 +417,30 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         "static",
         lua.create_function(move |_, (key, part): (u32, Option<Table>)| {
             let mut d = s.borrow_mut();
+            let was = d.fixed(key).map(|c| *c.position());
             d.drop_static(key);
             if let Some(part) = part {
-                let c = collider(&part, None)?;
-                let h = d.world.insert_collider(c, None);
-                d.statics.insert(key, h);
+                if let Some(v) = part.get::<Option<Ref<Vector3>>>("velocity")? {
+                    let spin: Ref<Vector3> = part.get("spin")?;
+                    let center: Ref<Vector3> = part.get("center")?;
+                    let pose = Pose::from_translation(vec(&center));
+                    let body = RigidBodyBuilder::kinematic_velocity_based()
+                        .pose(pose)
+                        .linvel(vec(&v))
+                        .angvel(vec(&spin))
+                        .build();
+                    let h = d.world.insert_body(body);
+                    let c = collider(&part, Some(&pose))?;
+                    d.world.insert_collider(c, Some(h));
+                    d.belts.insert(key, (h, pose));
+                } else {
+                    let c = collider(&part, None)?;
+                    let h = d.world.insert_collider(c, None);
+                    d.statics.insert(key, h);
+                }
+                if was.is_some() && was != d.fixed(key).map(|c| *c.position()) {
+                    d.shifted.insert(key);
+                }
             }
             Ok(())
         })?,
@@ -690,6 +796,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 let n = substeps.clamp(1, 16);
                 d.world.gravity = Vector::new(0., -gravity, 0.);
                 d.world.integration_parameters.dt = dt / n as f32;
+                d.push_out();
                 // A motor holds its speed under load only once its rows have converged.
                 d.world.integration_parameters.num_internal_pgs_iterations =
                     if std::mem::take(&mut d.driven) || !d.drives.is_empty() {
@@ -721,6 +828,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     world,
                     apart,
                     capsules,
+                    belts,
                     ..
                 } = &mut *d;
                 // Roblox slows every loose body's spin by a twentieth a second, before
@@ -737,6 +845,11 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     }
                     let hits = drives::closing(world, bouncy.iter().copied(), step);
                     world.step_with_events(&Apart(apart, capsules), &());
+                    for (h, pose) in belts.values() {
+                        if let Some(b) = world.bodies.get_mut(*h) {
+                            b.set_position(*pose, false);
+                        }
+                    }
                     drives::rebound(world, hits);
                 }
                 d.fall(free, dt, n);
@@ -768,5 +881,5 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
-    host.set("dynamics", api)
+    Ok(api)
 }

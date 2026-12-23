@@ -283,8 +283,21 @@ return function(host, env)
 		scan(root)
 		if not on[part] then
 			return false
-		elseif not alone then
+		end
+		-- Attachments fix the offset of the joints between them, so the root of an
+		-- assembly takes it along, and another part stays.
+		local fixed = false
+		for j in if alone then on[part] else {} do
+			local e = endsOf[j]
+			if holds(j, root) and not (e[1].Anchored and e[2].Anchored) and byAttachments(j) then
+				fixed = true
+			end
+		end
+		if not alone or fixed then
 			local list, top = assembly(part)
+			if fixed and part ~= top then
+				return true
+			end
 			if not list[2] then
 				return false
 			end
@@ -298,10 +311,6 @@ return function(host, env)
 		for j in on[part] do
 			local e = endsOf[j]
 			if holds(j, root) and not (e[1].Anchored and e[2].Anchored) then
-				-- Attachments fix the offset of the joints between them.
-				if byAttachments(j) then
-					return true
-				end
 				table.insert(joints, j)
 			end
 		end

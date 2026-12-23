@@ -2750,8 +2750,16 @@ return function(host, env, heartbeat, signal)
 		end
 		if k == "AssemblyAngularVelocity" and o:IsA("BasePart") then
 			assert(typeof(v) == "Vector3", "Expected angular velocity")
-			overrides[o] = overrides[o] or {}
-			overrides[o][k] = v
+			-- It is the whole assembly's, and the server's too on what a client owns.
+			local original = host.copies[o] and not host.replicating and host.carries(o)
+			if original then
+				original.AssemblyAngularVelocity = v
+			end
+			for _, p in host.assemblyParts(o) do
+				host.setSpin(p, v)
+			end
+			host.setSpin(o, v)
+			host.surfaced(o)
 			if host.replicate then
 				host.replicate(o, k)
 			end

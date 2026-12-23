@@ -262,6 +262,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local function mirror(c, original, replica)
 		c.forward[original] = replica
 		c.reverse[replica] = original
+		host.copies[replica], host.holders[replica] = original, c
 		remapRefs(c, original, replica)
 		c.attributes[original] = original:GetAttributes()
 		for key, value in c.attributes[original] do
@@ -283,22 +284,25 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	end
 	local function syncNode(c, original, replica, visited)
 		visited[original] = true
+		-- What the client's scripts changed stays until the server changes it again.
 		if original:IsA("BasePart") then
-			if original.CFrame ~= replica.CFrame then
+			host.replicating = true
+			if original.CFrame ~= replica.CFrame and not host.keeps(replica, "CFrame") then
 				replica.CFrame = original.CFrame
 			end
-			if original.Size ~= replica.Size then
+			if original.Size ~= replica.Size and not host.keeps(replica, "Size") then
 				replica.Size = original.Size
 			end
-			if original.CanCollide ~= replica.CanCollide then
+			if original.CanCollide ~= replica.CanCollide and not host.keeps(replica, "CanCollide") then
 				replica.CanCollide = original.CanCollide
 			end
-			if original.CanQuery ~= replica.CanQuery then
+			if original.CanQuery ~= replica.CanQuery and not host.keeps(replica, "CanQuery") then
 				replica.CanQuery = original.CanQuery
 			end
 			if original.AssemblyAngularVelocity ~= Vector3.zero then
 				replica.AssemblyAngularVelocity = original.AssemblyAngularVelocity
 			end
+			host.replicating = nil
 		elseif original:IsA("Humanoid") then
 			if original.MaxHealth ~= replica.MaxHealth then
 				replica.MaxHealth = original.MaxHealth
@@ -341,12 +345,22 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			local clone = c.forward[child]
 			if not clone then
 				clone = child:Clone()
-				clone.Parent = replica
 				mirror(c, child, clone)
-			end
-			if clone.Parent ~= replica then
 				clone.Parent = replica
 			end
+			if host.isDestroyed(clone) then
+				-- A client's script destroyed it, and there it stays gone.
+				visited[child] = true
+				for _, item in child:GetDescendants() do
+					visited[item] = true
+				end
+				continue
+			end
+			-- So does where a client's script put it, until the server moves it.
+			if clone.Parent ~= replica and c.under[child] ~= original then
+				clone.Parent = replica
+			end
+			c.under[child] = original
 			if clone.Name ~= child.Name then
 				clone.Name = child.Name
 			end
@@ -382,6 +396,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 			c.forward[source], c.reverse[dest] = dest, source
+			host.copies[dest] = source
 			syncNode(c, source, dest, visited)
 		end
 		for _, player in players:GetPlayers() do
@@ -424,9 +439,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		for original, replica in c.forward do
 			if not visited[original] and not kept[replica] then
+				host.replicating = true
 				replica.Parent = nil
+				host.replicating = nil
 				c.forward[original], c.reverse[replica] = nil, nil
-				c.attributes[original], c.values[original] = nil, nil
+				host.copies[replica] = nil
+				c.attributes[original], c.values[original], c.under[original] = nil, nil, nil
 			end
 		end
 	end
@@ -489,6 +507,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			c.lastInput = host.clock()
 		end
 	end
+	-- Numbers each client's view of the world. The server's is 0.
+	local views = 0
 	local function ensureClient(p)
 		assert(p and p.Parent == players, "Player must be connected")
 		local c = clients[p]
@@ -514,6 +534,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			unresolved = {},
 			attributes = {},
 			values = {},
+			-- The parent each original had when it last replicated.
+			under = {},
 			cache = {},
 			loading = {},
 		}
@@ -521,6 +543,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return c.forward[original]
 		end
 		clients[p], byGame[world] = c, c
+		views += 1
+		c.view, host.anyClient = views, true
 		watchIdle(c)
 		if host.clientStarted then
 			host.clientStarted(p)
@@ -1927,9 +1951,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- the adapter is enabled and DevComputerMovementMode is not Scriptable or
 	-- ClickToMove: W or Up walks forward, S or Down back, A left and D right,
 	-- relative to the camera's heading, and Space or a gamepad's ButtonA jumps. Keys
-	-- typed into a focused TextBox do nothing. The character is moved only while a
-	-- key is held and stopped when the last one is released, so server Move and
-	-- MoveTo calls on it still work; Roblox's control script moves it every frame.
+	-- typed into a focused TextBox do nothing. They set the move direction and Jump
+	-- every frame, as Roblox's control script does, so what another LocalScript set
+	-- lasts until the next.
 	function host.defaultControls(c)
 		local K, moving = Enum.KeyCode, false
 		local input = c.game:GetService("UserInputService")
@@ -2073,8 +2097,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			-- Jump follows the control: letting go of it in the air asks for no other jump.
 			jump = jump or touchJump
-			if humanoid and (jump or jumped) then
+			-- They set it every frame, over a script's own write since the last.
+			local leapt = c.leapt
+			c.leapt = nil
+			if humanoid and (jump or jumped or leapt) then
 				humanoid.Jump = jump == true
+				c.leapt = nil
 				local target = not jump and host.drives(humanoid)
 				if target then
 					target.Jump = false
@@ -2110,6 +2138,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				if humanoid then
 					player:Move(Vector3.zero, false)
 				end
+			elseif active then
+				-- With no key held they stop what a script's Move started, not a MoveTo.
+				host.halt(humanoid)
 			end
 		end)
 	end
@@ -2806,6 +2837,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end)
 	end
+	function host.clientRuns(player)
+		local c = clients[player]
+		return c ~= nil and c.started ~= nil and not c.gone
+	end
 	function host.launchClient(player)
 		local fresh = clients[player] == nil
 		local c = ensureClient(player)
@@ -2880,14 +2915,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			local original = c.reverse[item]
 			if original then
 				c.reverse[item], c.forward[original] = nil, nil
-				c.attributes[original], c.values[original] = nil, nil
+				host.copies[item] = nil
+				c.attributes[original], c.values[original], c.under[original] = nil, nil, nil
 			end
 		end
 		for _, child in copy:GetDescendants() do
 			clear(child)
 		end
 		clear(copy)
+		host.replicating = true
 		copy.Parent = nil
+		host.replicating = nil
 	end
 	local function move(c, obj)
 		local dest = c.forward[obj.Parent]
@@ -2907,7 +2945,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return false
 		end
 		if copy then
-			copy.Parent = dest
+			c.under[obj] = obj.Parent
+			if not host.isDestroyed(copy) then
+				copy.Parent = dest
+			end
 			return false
 		end
 		copy = obj:Clone()
@@ -3122,7 +3163,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				local copy = c.forward[unit]
 				if copy then
 					c.parked[unit] = copy
+					host.replicating = true
 					copy.Parent = nil
+					host.replicating = nil
 				end
 			end
 		end
@@ -3286,8 +3329,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						else
 							if typeof(v) == "Instance" then
 								pointAt(c, copy, k, v)
+							elseif copy[k] ~= v and host.leads(copy, k) then
+								-- The client placed it since, and moves it.
+								continue
 							elseif copy[k] ~= v then
+								host.replicating = true
 								copy[k] = v
+								host.replicating = nil
+							elseif host.copies[copy] then
+								host.replicating = true
+								host.overridden(copy, k)
+								host.replicating = nil
 							end
 						end
 					end
