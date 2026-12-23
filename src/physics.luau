@@ -6696,7 +6696,7 @@ return function(host, env, world, heartbeat, signal)
 			if c.ClassName == "AlignPosition" then
 				react = c.ReactionForceEnabled and c.Mode == Enum.PositionAlignmentMode.TwoAttachment
 			elseif c.ClassName == "AlignOrientation" then
-				react = c.ReactionTorqueEnabled and not c.RigidityEnabled and c.Mode == Enum.OrientationAlignmentMode.TwoAttachment
+				react = c.ReactionTorqueEnabled and c.Mode == Enum.OrientationAlignmentMode.TwoAttachment
 			elseif c.RelativeTo == Enum.ActuatorRelativeTo.Attachment1 then
 				react = if c.ClassName == "LinearVelocity" then c.ReactionForceEnabled else c.ReactionTorqueEnabled
 			end
@@ -6785,7 +6785,7 @@ return function(host, env, world, heartbeat, signal)
 				for axis = first, if linear then 2 else 5 do
 					locked += 2 ^ axis
 				end
-				return { locked = locked }
+				return { locked = locked, snap = not linear or c.ReactionForceEnabled }
 			end
 			-- Motors, driven toward the target each frame.
 			for axis = first, if linear then 2 else 5 do
@@ -6799,7 +6799,10 @@ return function(host, env, world, heartbeat, signal)
 		local function steer(j, goal)
 			local c = j.c
 			if c.ClassName == "AlignPosition" then
-				if c.RigidityEnabled then
+				if c.RigidityEnabled and j.on then
+					-- It holds the two as a ball socket would.
+					return
+				elseif c.RigidityEnabled then
 					local at = if j.on then placeOf(j.on):PointToObjectSpace(goal.Position) else goal.Position
 					D.drive(j.key, 0, 3, "creep", at, zero, nil, 72, nil, nil, j.on ~= nil)
 					return

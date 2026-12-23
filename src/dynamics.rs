@@ -1471,6 +1471,7 @@ fn world(lua: &Lua) -> Result<Table> {
                 for i in 0..n {
                     let mut snapped = vec![];
                     let mut leaning = vec![];
+                    let mut parted = vec![];
                     for (key, joint, tries) in &mut snaps {
                         let least = match d_bends.get(key) {
                             Some(Bend::Least(least)) => *least,
@@ -1484,8 +1485,13 @@ fn world(lua: &Lua) -> Result<Table> {
                         if let Some(real) = drives::level(world, *joint, square, &mut tries[1]) {
                             leaning.push((*joint, real));
                         }
-                        if drives::snap(world, *joint, least, &mut tries[0]) {
+                        let (limited, apart) =
+                            drives::snap(world, *joint, least, &mut tries[0]);
+                        if limited {
                             snapped.push(*joint);
+                        }
+                        if let Some(real) = apart {
+                            parted.push((*joint, real));
                         }
                     }
                     let mut pushes = vec![];
@@ -1568,6 +1574,9 @@ fn world(lua: &Lua) -> Result<Table> {
                         }
                     }
                     drives::rebound(world, hits);
+                    for (joint, real) in parted {
+                        drives::rejoin(world, joint, real);
+                    }
                     for (joint, real) in leaning {
                         drives::settle_frame(world, joint, real);
                     }
