@@ -6,7 +6,7 @@
 -- reached with a little lag, and in the air by at most 8 radians a second.
 return function(host, parts, terrainParts)
 	local V, zero, flat = Vector3.new, Vector3.zero, Vector3.new(1, 0, 1)
-	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, sense = 2, land = 1 }
+	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, sense = 2, land = 1, throw = 0.71 }
 	-- The mean and the last velocity of a frame that goes from one velocity to another.
 	function WALK.toward(from, to, most, dt)
 		local piece = dt / WALK.pieces
@@ -31,16 +31,36 @@ return function(host, parts, terrainParts)
 			else 0
 		return 196.2 * friction * host.keptMass(r.root)
 	end
+	-- The horizontal velocity of a floor at a point, its turn about the vertical, and
+	-- its upward velocity.
+	function WALK.drift(part, at)
+		local v, spin = host.surfaceOf(part)
+		if spin ~= zero then
+			v += spin:Cross(at - part.AssemblyCenterOfMass)
+		end
+		return v * flat, spin.Y, v.Y
+	end
 	-- The ground at most `reach` below the feet.
 	function WALK.below(h, p, stand, reach)
-		local list = host.cast(p, V(0, -stand - reach, 0), 0)
+		local list, own = host.cast(p, V(0, -stand - reach, 0), 0), host.mover(h).Parent
 		for i = 1, #list, 3 do
 			local part = parts[list[i]]
-			if part and (part.CanCollide or terrainParts[list[i]]) and not part:IsDescendantOf(h.Parent) then
+			if part and (part.CanCollide or terrainParts[list[i]]) and not part:IsDescendantOf(h.Parent) and not (own and part:IsDescendantOf(own)) then
 				return part, terrainParts[list[i]] or part.Material
 			end
 		end
 		return nil
+	end
+	-- One held by an anchored part still tells the floor from the air.
+	function WALK.held(h, r, p, stand, dt)
+		local S = Enum.HumanoidStateType
+		local ground, material = WALK.below(h, p, stand, WALK.sense)
+		r.floor = if ground then material else Enum.Material.Air
+		r.lost = if ground then 0 else (r.lost or 0) + dt
+		if ground then
+			return if r.state == S.Freefall then S.Running else nil
+		end
+		return if r.lost > 0.1 - 1e-6 and (r.state == S.Running or r.state == S.RunningNoPhysics) then S.Freefall else nil
 	end
 	-- A frame's turn toward a heading, as the new rotation about the vertical axis.
 	function WALK.face(r, root, dir, dt, airborne)
