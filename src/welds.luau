@@ -207,7 +207,8 @@ return function(host, env)
 			return
 		end
 		local want = a.CFrame * link(j)
-		if want:FuzzyEq(b.CFrame, 1e-4) then
+		-- From there, since FuzzyEq allows for more the further out things are.
+		if want:ToObjectSpace(b.CFrame):FuzzyEq(CFrame.identity, 1e-4) then
 			return
 		end
 		scan(root)

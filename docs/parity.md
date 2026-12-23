@@ -561,6 +561,10 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 474. [x] **Welded cargo.** Solid parts welded to a character collide with walls, ceilings, floors and loose parts at their own shape, and turn it when they catch on something.
 475. [x] **Bouncing off ceilings.** A jump into a low ceiling bounces off it with both parts' elasticity, frame by frame as in Studio, and a jump without headroom drops for two frames.
 476. [x] **Landing.** The legs give as much as Studio's in the frame a fall ends.
+477. [x] **Overlapping parts.** Parts that overlap leave each other at once wherever they are, also in the air: the way, the share of each by its mass, and whole stacks as in Studio.
+478. [x] **The weight of the dead.** A humanoid's death makes its root weigh 10. A massless part's `Mass` is 0 unless it is its assembly's root, and `AssemblyMass` follows a change at once.
+479. [x] **Falling apart.** Limbs keep their character's speed when it breaks, what joins a dead body's parts later breaks at the next step, and bodies that never had a head and a torso stay whole.
+480. [x] **Bodies that keep their joints.** With `BreakJointsOnDeath` off an R15 body stands or topples as in Studio, its root pushed out of it. Bodies high above the origin take their pose exactly.
 
 ## Keeping it current
 

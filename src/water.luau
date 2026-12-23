@@ -43,7 +43,7 @@ return function(host, env, surface)
 		end
 		-- Round parts are drawn with flat faces, and a mesh or union with its box, so
 		-- the part's own volume scales them.
-		local whole = part.Mass / part.CurrentPhysicalProperties.Density
+		local whole = host.ownMass(part) / part.CurrentPhysicalProperties.Density
 		local scale = (whole / volume) ^ (2 / 3)
 		if part:IsA("Part") and part.Shape == Enum.PartType.Wedge or part.ClassName == "WedgePart" then
 			scale /= 2

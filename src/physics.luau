@@ -3499,7 +3499,15 @@ return function(host, env, world, heartbeat, signal)
 			end)
 		end
 	end
+	local fallen, again = setmetatable({}, { __mode = "k" }), {}
+	host.again = again
 	function host.settleDead()
+		for h in again do
+			again[h] = nil
+			if h.Parent and h.BreakJointsOnDeath and rigs[h] and rigs[h].state == Enum.HumanoidStateType.Dead then
+				host.die(h)
+			end
+		end
 		for h, by in host.whole do
 			local model = h.Parent
 			if not model or h.Health > 0 then
@@ -3521,11 +3529,22 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	-- Only a body that has, or once had, a head and a torso falls apart.
+	local bodied = setmetatable({}, { __mode = "k" })
+	function host.bodied(h)
+		local model = h.Parent
+		if model and not bodied[h] then
+			bodied[h] = model:FindFirstChild("Head") ~= nil
+				and (model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")) ~= nil
+		end
+		return bodied[h]
+	end
 	function host.die(h)
 		local model = h.Parent
 		local held = model:FindFirstChild("HumanoidRootPart")
 		if h.BreakJointsOnDeath and held and isPart(held) then
 			held.CanCollide = true
+			host.weigh(held, 10)
 		end
 		local by = keptWhole(h, held)
 		if by then
@@ -3544,9 +3563,32 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		if h.BreakJointsOnDeath then
-			host.breakJoints(model, true)
+			fallen[h] = true
+			if host.bodied(h) then
+				host.breakJoints(model, true)
+			end
 		end
 	end
+	-- What joins a dead character's parts later breaks at the next step.
+	host.watchChanges(function(o, key)
+		if key == "BreakJointsOnDeath" then
+			if o.BreakJointsOnDeath and rigs[o] and rigs[o].state == Enum.HumanoidStateType.Dead then
+				again[o] = true
+			end
+		elseif
+			next(fallen)
+			and (key == "Part0" or key == "Part1" or key == "Enabled" or key == "Parent")
+			and (o:IsA("JointInstance") or o.ClassName == "WeldConstraint")
+		then
+			for _, p in { o.Part0 or false, o.Part1 or false } do
+				local model = p and p:FindFirstAncestorOfClass("Model")
+				local h = model and model:FindFirstChildOfClass("Humanoid")
+				if h and fallen[h] then
+					again[h] = true
+				end
+			end
+		end
+	end)
 	method("Model", "BreakJoints", function(model)
 		if not model:FindFirstAncestorOfClass("Workspace") then
 			return
@@ -4267,8 +4309,12 @@ return function(host, env, world, heartbeat, signal)
 			local entry = root and cache[root]
 			local mine = root and stamps[root] or 0
 			if root and not (entry and entry.stamp == stamp and entry.own == mine) then
+				local was = entry and entry.of
 				entry = { stamp = stamp, own = mine, of = group(root) }
 				cache[root] = entry
+				if was and root == world and host.parted then
+					host.parted(was, entry.of)
+				end
 			end
 			local g = entry and entry.of[p]
 			if g then
@@ -4284,9 +4330,9 @@ return function(host, env, world, heartbeat, signal)
 		return list
 	end
 	-- An assembly's mass, infinite with an anchored part, and its center, that part's
-	-- own. Massless parts count only as the root. Outside the game a part is alone.
+	-- own. Massless parts count only as the root. Outside a world a part is alone.
 	function host.assemblyMass(p)
-		local alone = not p:FindFirstAncestorOfClass("DataModel")
+		local alone = not p:FindFirstAncestorWhichIsA("WorldRoot")
 		local root, list = assembly(p)
 		if alone then
 			root, list = p, { p }
@@ -4306,9 +4352,28 @@ return function(host, env, world, heartbeat, signal)
 	do
 		local MASS = { Size = true, Shape = true, Material = true, CustomPhysicalProperties = true, Massless = true, Anchored = true }
 		local kept, changes = setmetatable({}, { __mode = "k" }), 0
-		host.watchChanges(function(_, key)
+		-- A humanoid's death makes its root weigh 10, whatever it weighed, until its own
+		-- mass changes or it leaves the Workspace.
+		local set, own = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+		function host.weigh(p, mass)
+			set[p], own[p] = mass, host.ownMass(p)
+			changes += 1
+		end
+		function host.setMass(p)
+			return set[p]
+		end
+		host.watchChanges(function(o, key)
 			if MASS[key] then
 				changes += 1
+				if set[o] and host.ownMass(o) ~= own[o] then
+					set[o] = nil
+				end
+			elseif key == "Parent" then
+				for p in set do
+					if not p:IsDescendantOf(world) then
+						set[p] = nil
+					end
+				end
 			end
 		end)
 		function host.keptMass(p)
@@ -6257,6 +6322,7 @@ return function(host, env, world, heartbeat, signal)
 			table.insert(humans, h)
 		end
 		rigs[h] = r
+		host.bodied(h)
 		if not driver then
 			driver = heartbeat:Connect(function(dt)
 				flush()
@@ -6776,13 +6842,14 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local function collider(p, massless)
 			local props = p.CurrentPhysicalProperties
+			local set = host.setMass(p)
 			local bit, mask = host.groupBits(host.groupOf(p))
 			return {
 				id = ids[p],
 				cf = p.CFrame,
 				size = p.Size,
 				kind = shape(p),
-				density = if massless then 0 else props.Density,
+				density = if massless then 0 elseif set then props.Density * set / host.ownMass(p) else props.Density,
 				friction = props.Friction,
 				elasticity = props.Elasticity,
 				frictionWeight = props.FrictionWeight,
@@ -6988,6 +7055,7 @@ return function(host, env, world, heartbeat, signal)
 				all = all and p.Massless
 			end
 			local list = {}
+			flush()
 			for _, p in body.parts do
 				table.insert(list, collider(p, p.Massless and not all))
 			end
@@ -7149,7 +7217,13 @@ return function(host, env, world, heartbeat, signal)
 					table.insert(spec.bounds, { 5, -a, a })
 				end
 				if c.TwistLimitsEnabled then
-					table.insert(spec.bounds, { 3, math.rad(c.TwistLowerAngle), math.rad(c.TwistUpperAngle) })
+					local lo, hi = math.rad(c.TwistLowerAngle) - TILT, math.rad(c.TwistUpperAngle) + TILT
+					-- One a little outside is not flung in: Studio turns it without speed.
+					local turn = c.Attachment0.WorldCFrame:ToObjectSpace(c.Attachment1.WorldCFrame):ToEulerAnglesXYZ()
+					if math.abs(turn - math.clamp(turn, lo, hi)) < 0.15 then
+						lo, hi = math.min(lo, turn), math.max(hi, turn)
+					end
+					table.insert(spec.bounds, { 3, lo, hi })
 				end
 				if c.MaxFrictionTorque > 0 then
 					spec.motors = {}
@@ -8070,6 +8144,20 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end)
+		-- What comes off a character goes on at the velocity it moved at.
+		function host.parted(was, now)
+			for _, r in rigs do
+				local g = was[r.root]
+				local v = g and vel[r.root]
+				if v and #g.parts > 1 then
+					for _, p in g.parts do
+						if now[p] and now[p] ~= now[r.root] and not bodyOf[p] and not p.Anchored then
+							vel[p] = v
+						end
+					end
+				end
+			end
+		end
 		-- The parts of a character take on the velocity it moves at.
 		function host.carryOn(h)
 			local root = rigs[h] and rigs[h].root
@@ -8121,7 +8209,7 @@ return function(host, env, world, heartbeat, signal)
 			return function(o, k)
 				local body = bodyOf[o]
 				if body and k == "AssemblyMass" then
-					return body.mass
+					return host.keptMass(o)
 				elseif body and k == "AssemblyCenterOfMass" then
 					return body.parts[1].CFrame * body.offsets[body.parts[1]]:Inverse() * body.com
 				end
@@ -8817,7 +8905,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			host.assignOwners(npcs)
 		end
-		if next(host.whole) then
+		if next(host.whole) or next(host.again) then
 			host.settleDead()
 		end
 		for h in host.broken do
@@ -10305,6 +10393,33 @@ return function(host, env, world, heartbeat, signal)
 			return zero
 		end
 		host.centerOfMass = centerOfMass
+		-- A part's density times its volume: exact for unions, whose balls and
+		-- cylinders are faceted, as in Studio.
+		function host.ownMass(p)
+			-- No side counts as thinner than 0.05 studs.
+			local s, shapeType = p.Size:Max(Vector3.one * 0.05), shapeOf(p)
+			local volume = s.X * s.Y * s.Z
+			local id = host.solidOf(p)
+			if id then
+				local own, made = host.solidInfo(id)
+				volume *= made / (own.X * own.Y * own.Z)
+			elseif shapeType == Enum.PartType.Ball then
+				volume = math.pi / 6 * math.min(s.X, s.Y, s.Z) ^ 3
+			elseif shapeType == Enum.PartType.Cylinder then
+				volume = math.pi / 4 * math.min(s.Y, s.Z) ^ 2 * s.X
+			elseif shapeType == Enum.PartType.Wedge then
+				volume /= 2
+			elseif p.ClassName == "MeshPart" and host.isDefaultHead(p) then
+				-- The default head is round.
+				volume *= 0.6944
+			elseif shapeType == Enum.PartType.CornerWedge then
+				volume /= 3
+			elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
+				host.limit("estimatedMass")
+			end
+			-- A 32-bit number, as every number of a part is.
+			return Vector3.new(volume * p.CurrentPhysicalProperties.Density).X
+		end
 		local FACES = {
 			{ "X", Enum.NormalId.Right, Enum.NormalId.Left },
 			{ "Y", Enum.NormalId.Top, Enum.NormalId.Bottom },
@@ -10349,33 +10464,13 @@ return function(host, env, world, heartbeat, signal)
 				end,
 			},
 			CenterOfMass = { centerOfMass },
-			-- A part's density times its volume: exact for unions, whose balls and
-			-- cylinders are faceted, as in Studio.
 			Mass = {
 				function(p)
-					-- No side counts as thinner than 0.05 studs.
-					local s, shapeType = p.Size:Max(Vector3.one * 0.05), shapeOf(p)
-					local volume = s.X * s.Y * s.Z
-					local id = host.solidOf(p)
-					if id then
-						local own, made = host.solidInfo(id)
-						volume *= made / (own.X * own.Y * own.Z)
-					elseif shapeType == Enum.PartType.Ball then
-						volume = math.pi / 6 * math.min(s.X, s.Y, s.Z) ^ 3
-					elseif shapeType == Enum.PartType.Cylinder then
-						volume = math.pi / 4 * math.min(s.Y, s.Z) ^ 2 * s.X
-					elseif shapeType == Enum.PartType.Wedge then
-						volume /= 2
-					elseif p.ClassName == "MeshPart" and host.isDefaultHead(p) then
-						-- The default head is round.
-						volume *= 0.6944
-					elseif shapeType == Enum.PartType.CornerWedge then
-						volume /= 3
-					elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
-						host.limit("estimatedMass")
+					-- A massless part weighs something only where it is the root.
+					if p.Massless and not p.Anchored and p:FindFirstAncestorOfClass("DataModel") and assembly(p) ~= p then
+						return 0
 					end
-					-- A 32-bit number, as every number of a part is.
-					return Vector3.new(volume * p.CurrentPhysicalProperties.Density).X
+					return host.setMass(p) or host.ownMass(p)
 				end,
 			},
 			CurrentPhysicalProperties = {
