@@ -1,7 +1,8 @@
 // How Studio's constraints move bodies, as measured there on 2026-12-22: servos and
 // align constraints pull like critically damped springs, movers share one force limit
-// among their axes, limits bounce by their Restitution, and a body swinging from an
-// anchored part loses the speed that a step of a whole frame costs it.
+// among their axes, limits bounce by their Restitution, a hinge under load rubs, and a
+// swinging body loses the speed that a step of a whole frame costs it. Where nothing
+// drives a joint, it holds only as each step of its bodies begins.
 use rapier3d::prelude::*;
 
 pub const AXES: [JointAxis; 6] = [
@@ -650,6 +651,167 @@ fn reach(world: &PhysicsWorld, handle: ImpulseJointHandle) -> Option<(Vector, f3
     let speed = (two.velocity_at_point(at) - one.velocity_at_point(at)).dot(line);
     Some((line, gap.dot(line), [limits.min, limits.max], speed))
 }
+// How far past its own ends what limits a joint starts, in studs and radians.
+const GIVE: [f32; 2] = [0.05, 0.0152];
+// A limit in a long step of `dt`, as Roblox takes it: it holds only what is past it as the
+// step begins, and lets that go no farther. That bounces with the share `restitution` of its speed, whatever pulls on it
+// meanwhile, and seven tenths of how far it went are taken back. `None` for a joint that
+// has no such limit; else what bounces, if anything does. The caller puts the joint's
+// limits back afterwards.
+pub fn catch(
+    world: &mut PhysicsWorld,
+    joint: ImpulseJointHandle,
+    restitution: f32,
+) -> Option<Option<Hit>> {
+    let (turning, (line, at, [lo, hi], speed)) = match reach(world, joint) {
+        Some(line) => (false, line),
+        None => {
+            let cone = (world.impulse_joints.get(joint)?.data).limits(JointAxis::AngY);
+            (true, cone.and_then(|_| bent(world, joint))?)
+        }
+    };
+    if lo == hi {
+        // A rod is as long as it is again as each long step begins.
+        if !turning && (at - lo).abs() < STRIDE {
+            shift(world, joint, line * (at - lo));
+        }
+        return None;
+    }
+    let give = GIVE[usize::from(turning)];
+    let over = if at > hi - give {
+        at - (hi - give)
+    } else {
+        (at - (lo + give)).min(0.)
+    };
+    let axes = if turning {
+        JointAxesMask::ANG_Y | JointAxesMask::ANG_Z
+    } else {
+        JointAxesMask::LIN_X
+    };
+    let j = world.impulse_joints.get_mut(joint, false)?;
+    if over == 0. {
+        j.data.limit_axes.remove(axes);
+        return Some(None);
+    }
+    j.data.limit_axes.insert(axes);
+    let stay = at - over.signum() * (0.7 * (over.abs() - give)).max(0.);
+    let row = usize::from(turning) * 4;
+    if over > 0. {
+        j.data.limits[row].max = stay;
+    } else {
+        j.data.limits[row].min = stay;
+    }
+    if !turning && over.abs() > give {
+        shift(world, joint, line * (at - stay));
+    }
+    if speed * over <= 0. || speed.abs() < 0.5 || restitution == 0. {
+        return Some(None);
+    }
+    Some(Some(Hit {
+        joint,
+        restitution,
+        outward: speed,
+        turning,
+    }))
+}
+// Brings a joint's second body nearer to its first by `back`, the lighter one more.
+fn shift(world: &mut PhysicsWorld, joint: ImpulseJointHandle, back: Vector) {
+    let Some(j) = world.impulse_joints.get(joint) else {
+        return;
+    };
+    let bodies = [j.body1(), j.body2()];
+    let shares = bodies.map(|h| yields(&world.bodies[h]));
+    for (h, share) in bodies.into_iter().zip([shares[0], -shares[1]]) {
+        if share != 0. {
+            let b = &mut world.bodies[h];
+            b.set_translation(
+                b.translation() + back * (share / (shares[0] + shares[1])),
+                true,
+            );
+        }
+    }
+}
+// How badly conditioned what a joint holds is: how much more easily its two bodies give
+// way to it in one direction than in another, as far away from a joint they turn easily.
+pub fn strain(world: &PhysicsWorld, joint: ImpulseJointHandle) -> f32 {
+    let Some(j) = world.impulse_joints.get(joint) else {
+        return 1.;
+    };
+    let ends = [
+        (j.body1(), j.data.local_frame1),
+        (j.body2(), j.data.local_frame2),
+    ];
+    let axes = (*world.bodies[ends[0].0].position() * ends[0].1).rotation;
+    let units = [Vector::X, Vector::Y, Vector::Z].map(|v| axes * v);
+    let held: Vec<_> = (0..6)
+        .filter(|i| j.data.locked_axes.bits() & (1 << i) != 0)
+        .collect();
+    if held.len() < 2 {
+        return 1.;
+    }
+    let mut all = [[0f64; 6]; 6];
+    for (h, frame) in ends {
+        let b = &world.bodies[h];
+        if !b.is_dynamic() {
+            continue;
+        }
+        let m = b.mass_properties();
+        let arm = (*b.position() * frame).translation - m.world_com;
+        let rows = held.iter().map(|i| {
+            let unit = units[i % 3];
+            if *i < 3 {
+                (unit, arm.cross(unit))
+            } else {
+                (Vector::ZERO, unit)
+            }
+        });
+        let rows: Vec<_> = rows.collect();
+        for (r, (push, turn)) in rows.iter().enumerate() {
+            let gives = m.effective_world_inv_inertia * *turn;
+            for (c, (p, t)) in rows.iter().enumerate() {
+                all[r][c] += f64::from(push.dot(*p) * weight(b) + gives.dot(*t));
+            }
+        }
+    }
+    let (least, most) = spread(all, held.len());
+    if least > 0. {
+        (most / least) as f32
+    } else {
+        f32::MAX
+    }
+}
+// The least and greatest eigenvalue of a symmetric matrix, by Jacobi's rotations.
+fn spread(mut a: [[f64; 6]; 6], n: usize) -> (f64, f64) {
+    for _ in 0..12 {
+        let mut off = 0.;
+        for p in 0..n {
+            for q in p + 1..n {
+                off += a[p][q] * a[p][q];
+                if a[p][q].abs() < 1e-14 {
+                    continue;
+                }
+                let half = (a[q][q] - a[p][p]) / (2. * a[p][q]);
+                let t = half.signum() / (half.abs() + (half * half + 1.).sqrt());
+                let c = 1. / (t * t + 1.).sqrt();
+                let s = t * c;
+                for row in a.iter_mut().take(n) {
+                    let (x, y) = (row[p], row[q]);
+                    (row[p], row[q]) = (c * x - s * y, s * x + c * y);
+                }
+                for k in 0..n {
+                    let (x, y) = (a[p][k], a[q][k]);
+                    (a[p][k], a[q][k]) = (c * x - s * y, s * x + c * y);
+                }
+            }
+        }
+        if off < 1e-12 {
+            break;
+        }
+    }
+    (0..n).fold((f64::MAX, f64::MIN), |(l, h), i| {
+        (l.min(a[i][i]), h.max(a[i][i]))
+    })
+}
 pub fn closing(
     world: &PhysicsWorld,
     bouncy: impl Iterator<Item = (ImpulseJointHandle, f32)>,
@@ -750,7 +912,10 @@ pub fn rub(world: &mut PhysicsWorld, handle: ImpulseJointHandle) {
         let ease = axis.dot(b.mass_properties().effective_world_inv_inertia * axis);
         (b.is_dynamic() && ease > 0.).then(|| {
             let out = b.center_of_mass() - pivot;
-            (ease, b.mass() * (out - axis * out.dot(axis)).length_squared())
+            (
+                ease,
+                b.mass() * (out - axis * out.dot(axis)).length_squared(),
+            )
         })
     });
     let give = match ends {
@@ -993,10 +1158,7 @@ pub fn bend(world: &mut PhysicsWorld, handle: ImpulseJointHandle, kind: Bend, dt
             }
         }
         Bend::Square(y) => {
-            let (y0, y1) = (
-                frames[0].rotation * Vector::Y,
-                frames[1].rotation * y,
-            );
+            let (y0, y1) = (frames[0].rotation * Vector::Y, frames[1].rotation * y);
             let across = y0.cross(y1);
             let angle = across.length().atan2(y0.dot(y1));
             let left = std::f32::consts::FRAC_PI_2 - angle;
@@ -1093,8 +1255,15 @@ pub fn swinging(
 // Roblox steps such bodies once a frame: one moves in a straight line, is pulled back
 // onto its circle, and keeps only the speed along the circle there. That is the
 // cosine of the angle it went, of which shorter steps have cost a share already.
-// Hinges take a quarter of the frame at a time and lose a quarter as much.
-pub fn settle(world: &mut PhysicsWorld, swings: Vec<Swing>, pieces: u32) {
+// Hinges take a quarter of the frame at a time and lose a quarter as much. `long` has
+// how many steps a frame joints take that hold only as each begins, which the solver
+// makes them lose two thirds of by itself.
+pub fn settle(
+    world: &mut PhysicsWorld,
+    swings: Vec<Swing>,
+    pieces: u32,
+    long: &std::collections::HashMap<ImpulseJointHandle, u32>,
+) {
     for s in swings {
         let Some((.., now)) = arm(world, s.joint) else {
             continue;
@@ -1102,7 +1271,11 @@ pub fn settle(world: &mut PhysicsWorld, swings: Vec<Swing>, pieces: u32) {
         let Some(kind) = (world.impulse_joints.get(s.joint)).and_then(|j| link(&j.data)) else {
             continue;
         };
-        let share = if kind == Link::Hinge { 0.25 } else { 1. } - 1. / pieces as f32;
+        let share = match long.get(&s.joint) {
+            Some(steps) => 1. / (3 * steps) as f32,
+            None if kind == Link::Hinge => 0.25 - 1. / pieces as f32,
+            None => 1. - 1. / pieces as f32,
+        };
         let cosine = (now.dot(s.arm) / (now.length() * s.arm.length())).clamp(0.1, 1.);
         let kept = cosine.powf(share.max(0.));
         if world.bodies[s.post].is_dynamic() {

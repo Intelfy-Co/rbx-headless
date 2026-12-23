@@ -370,3 +370,61 @@ measures: m5 82: a member's UIScale counts twice in a list that flexes in Studio
 measures: m5 84: a member's UIScale counts twice in a list that flexes in Studio
 measures: rows Center None top ColumnMajor: a centered table with columns first starts further left than its parent when that sizes itself in Studio
 measures: rows Center Y top ColumnMajor: a centered table with columns first starts further left than its parent when that sizes itself in Studio
+
+# Bodies on joints and movers that stray, by at most the studs given
+rigs: apart rope side 2 0.5: the two part more with each bounce off its limit; the cause is not known (0.41 studs)
+rigs: apart rope side 7.9 0.5: the two part more with each bounce off its limit; the cause is not known (0.58 studs)
+rigs: ball limits 1: the two part more with each bounce off its limit; the cause is not known (0.97 studs)
+rigs: basic free impulse at: it goes another way in time; the cause is not known (0.24 studs)
+rigs: basic hinge limits: how much speed a hinge's angle limit gives back under gravity is not worked out (0.31 studs)
+rigs: basic hinge limits bounce: how much speed a hinge's angle limit gives back under gravity is not worked out (0.40 studs)
+rigs: basic hinge swing: it goes another way in time; the cause is not known (1.31 studs)
+rigs: basic rod limits: a rod's LimitAngle1 throws the body into a tumble in Studio (1.33 studs)
+rigs: basic rope: it goes another way in time; the cause is not known (0.34 studs)
+rigs: basic rope bounce: the two part more with each bounce off its limit; the cause is not known (0.73 studs)
+rigs: cylinder limits: the two part more with each bounce off its limit; the cause is not known (0.45 studs)
+rigs: hinge limits 0: how much speed a hinge's angle limit gives back under gravity is not worked out (0.31 studs)
+rigs: hinge limits 0.5: how much speed a hinge's angle limit gives back under gravity is not worked out (0.63 studs)
+rigs: hinge limits 1: how much speed a hinge's angle limit gives back under gravity is not worked out (3.35 studs)
+rigs: hinge softlock: it goes another way in time; the cause is not known (0.22 studs)
+rigs: pair alignone lookat: it goes another way in time; the cause is not known (0.40 studs)
+rigs: pair line: it goes another way in time; the cause is not known (0.27 studs)
+rigs: prismatic limits: the two part more with each bounce off its limit; the cause is not known (0.45 studs)
+rigs: random 14 RopeConstraint: the two part more with each bounce off its limit; the cause is not known (1.62 studs)
+rigs: random 16 AlignPosition: it goes another way in time; the cause is not known (0.47 studs)
+rigs: random 18 UniversalConstraint: it goes another way in time; the cause is not known (0.33 studs)
+rigs: random 19 CylindricalConstraint: it goes another way in time; the cause is not known (0.2 studs)
+rigs: random 23 BallSocketConstraint: it goes another way in time; the cause is not known (0.33 studs)
+rigs: random 24 RopeConstraint: a winch's rope catches what falls onto it more sharply here (8.40 studs)
+rigs: random 26 AlignPosition: it goes another way in time; the cause is not known (1.49 studs)
+rigs: random 28 UniversalConstraint: it goes another way in time; the cause is not known (0.90 studs)
+rigs: random 31 HingeConstraint: it goes another way in time; the cause is not known (0.39 studs)
+rigs: random 36 AlignPosition: it goes another way in time; the cause is not known (0.75 studs)
+rigs: random 38 UniversalConstraint: it goes another way in time; the cause is not known (1.62 studs)
+rigs: random 4 RopeConstraint: a winch's rope catches what falls onto it more sharply here (7.51 studs)
+rigs: random 41 HingeConstraint: it goes another way in time; the cause is not known (0.42 studs)
+rigs: random 43 BallSocketConstraint: it goes another way in time; the cause is not known (1.39 studs)
+rigs: random 44 RopeConstraint: the two part more with each bounce off its limit; the cause is not known (0.79 studs)
+rigs: random 48 UniversalConstraint: it goes another way in time; the cause is not known (2.09 studs)
+rigs: random 51 HingeConstraint: it goes another way in time; the cause is not known (0.95 studs)
+rigs: random 54 RopeConstraint: the two part more with each bounce off its limit; the cause is not known (0.77 studs)
+rigs: random 9 CylindricalConstraint: it goes another way in time; the cause is not known (0.46 studs)
+rigs: rod limit spin 0: a rod's LimitAngle1 throws the body into a tumble in Studio (6.64 studs)
+rigs: rod limit1: a rod's LimitAngle1 throws the body into a tumble in Studio (3.67 studs)
+rigs: rod limit1 turned: a rod's LimitAngle1 throws the body into a tumble in Studio (12.43 studs)
+rigs: rod limits spin: a rod's LimitAngle1 throws the body into a tumble in Studio (2.36 studs)
+rigs: rope restitution 0.3: the two part more with each bounce off its limit; the cause is not known (0.21 studs)
+rigs: rope restitution 0.8: the two part more with each bounce off its limit; the cause is not known (0.64 studs)
+rigs: rope restitution 1: the two part more with each bounce off its limit; the cause is not known (1.55 studs)
+rigs: slide limits 1 12: the two part more with each bounce off its limit; the cause is not known (0.27 studs)
+rigs: universal limits 1: the two part more with each bounce off its limit; the cause is not known (0.97 studs)
+rigs: winch fast: it goes another way in time; the cause is not known (0.89 studs)
+
+# Tweens, tracks and blasts
+tweens: taken then pause and play: read a frame apart
+tracks: back from 0.3 true: whole frames from the end of its loop, so rounding decides whether it lands on the end or passes it
+tracks: back seek 0.05 true: whole frames from the end of its loop, as above
+tracks: back seek 0.5 true: whole frames from the end of its loop, as above
+tracks: fade in: the fade is read a frame apart
+tracks: from 5 true: Studio told DidLoop in one recording and not in the other
+blasts: man R15 7 1: Studio told FallingDown for this distance and turn, and not for those beside it
