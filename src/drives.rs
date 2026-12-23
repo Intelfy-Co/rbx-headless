@@ -60,6 +60,20 @@ fn weight(b: &RigidBody) -> f32 {
     }
 }
 
+// How readily a body gives way when Roblox closes a joint's gap: not by its mass, but by
+// its mass to the power of 0.3.
+fn yields(b: &RigidBody) -> f32 {
+    if b.is_dynamic() {
+        b.mass().max(1e-9).powf(-0.3)
+    } else {
+        0.
+    }
+}
+// The same for a turn, by the shape of its inertia.
+fn bends(b: &RigidBody, by: Vector) -> Vector {
+    b.mass_properties().effective_world_inv_inertia * by * (b.mass() * yields(b))
+}
+
 fn turn(from: &Pose, to: &Pose) -> Rot3 {
     let q = from.rotation.inverse() * to.rotation;
     if q.w < 0. { -q } else { q }
@@ -303,25 +317,28 @@ impl Drive {
     }
 }
 
-// Put two bodies whose joint is far apart back together, each in the measure of the
-// other's mass, without giving them any speed: at once where a limit is overrun, and
-// where a point or a rod is held by at most `STRIDE` a step. A joint that others keep
-// apart gives up after a while.
-const STRIDE: f32 = 1.2;
+// Put two bodies whose joint is far apart back together, as each of them yields, without
+// giving them any speed: at once where a limit is overrun, and where a point or a rod is
+// held by at most `STRIDE` a step, 72 studs a second. A joint that others keep apart gives
+// up after a while.
+const STRIDE: f32 = 0.3;
 const FAR: f32 = 0.25;
-// Returns whether it did for a limit, which may then bounce.
+// Returns whether it did for a limit, which may then bounce, and the joint's own point on
+// its first body when they have further to go: until `rejoin` puts that back once the
+// step is solved, the joint takes the bodies as they are.
 pub fn snap(
     world: &mut PhysicsWorld,
     handle: ImpulseJointHandle,
     least: f32,
     tries: &mut u8,
-) -> bool {
+) -> (bool, Option<Vector>) {
+    let none = (false, None);
     let Some(j) = world
         .impulse_joints
         .get(handle)
         .filter(|j| j.data.is_enabled())
     else {
-        return false;
+        return none;
     };
     let bodies = [j.body1(), j.body2()];
     let (one, two) = (&world.bodies[bodies[0]], &world.bodies[bodies[1]]);
@@ -340,38 +357,34 @@ pub fn snap(
             off += line * gap.dot(line);
         }
     }
+    let mut rest = off;
     off = off.clamp_length_max(STRIDE);
+    rest -= off;
     if let Some((line, at, [lo, hi], _)) = reach(world, handle) {
         let lo = if least > 0. { lo.max(least) } else { lo };
         let over = at - at.clamp(lo, hi.max(lo));
         limited = over != 0.;
-        off += line
-            * if lo == hi {
-                over.clamp(-STRIDE, STRIDE)
-            } else {
-                over
-            };
+        let now = if lo == hi {
+            over.clamp(-STRIDE, STRIDE)
+        } else {
+            over
+        };
+        off += line * now;
+        rest += line * (over - now);
     }
     if off.length() < FAR && *tries == 0 || !off.is_finite() {
-        return false;
+        return none;
     } else if off.length() < 1e-3 {
         *tries = 0;
-        return false;
-    } else if *tries > 60 {
-        return false;
+        return none;
+    } else if *tries == u8::MAX {
+        return none;
     }
     *tries += 1;
-    let ease = |b: &RigidBody| {
-        if b.is_dynamic() {
-            1. / b.mass().max(1e-9)
-        } else {
-            0.
-        }
-    };
-    let shares = [ease(one), -ease(two)];
+    let shares = [yields(one), -yields(two)];
     let all = shares[0] - shares[1];
     if all <= 0. {
-        return false;
+        return none;
     }
     for (h, share) in bodies.into_iter().zip(shares) {
         if share != 0. {
@@ -379,7 +392,57 @@ pub fn snap(
             b.set_translation(b.translation() + off * (share / all), true);
         }
     }
-    limited
+    if rest.length() < 1e-4 {
+        return (limited, None);
+    }
+    let into = world.bodies[bodies[0]].rotation().inverse();
+    let Some(j) = world.impulse_joints.get_mut(handle, false) else {
+        return none;
+    };
+    let real = j.data.local_frame1.translation;
+    j.data.local_frame1.translation += into * rest;
+    (limited, Some(real))
+}
+pub fn rejoin(world: &mut PhysicsWorld, handle: ImpulseJointHandle, real: Vector) {
+    if let Some(j) = world.impulse_joints.get_mut(handle, false) {
+        j.data.local_frame1.translation = real;
+    }
+}
+// How two bodies pinned together at `at` turn when each gets the same twist about `axis`,
+// the first one's to be taken the other way round.
+// Studio's turn as if they weighed a twentieth of what they do (fitted to four universal
+// joints with their attachments 0.6 to 3.1 studs from the middle).
+const LIGHT: f32 = 20.;
+fn twist(bodies: [&RigidBody; 2], at: Vector, axis: Vector) -> [Vector; 2] {
+    let units = [Vector::X, Vector::Y, Vector::Z];
+    let arms = bodies.map(|b| at - b.center_of_mass());
+    let turned = |i: usize, by: Vector| {
+        if bodies[i].is_dynamic() {
+            bends(bodies[i], by)
+        } else {
+            Vector::ZERO
+        }
+    };
+    // How far the ends come apart for a push on them, and for the twist.
+    let slack = |push: Vector| {
+        (0..2).fold(Vector::ZERO, |sum, i| {
+            let moved = push * yields(bodies[i]) * LIGHT;
+            sum + moved + turned(i, arms[i].cross(push)).cross(arms[i])
+        })
+    };
+    let [x, y, z] = units.map(slack);
+    let apart = turned(1, axis).cross(arms[1]) + turned(0, axis).cross(arms[0]);
+    let all = x.dot(y.cross(z));
+    let push = if all.abs() > 1e-20 {
+        -Vector::new(
+            apart.dot(y.cross(z)),
+            x.dot(apart.cross(z)),
+            x.dot(y.cross(apart)),
+        ) / all
+    } else {
+        Vector::ZERO
+    };
+    [0, 1].map(|i| turned(i, axis + arms[i].cross(push)))
 }
 // Turn two bodies whose joint holds them at another angle into place, each in the
 // measure of how easily it turns, without giving them any spin: 3 degrees a step, or at
@@ -387,6 +450,8 @@ pub fn snap(
 // turn on its body and whether it is the second's, for `settle_frame` once the step is
 // solved: meanwhile the joint takes the bodies as they are, so that it does not add
 // speed to close the rest. A hinge's bodies spin on about the second's axis.
+// A universal joint's bodies turn as a twist about its axis would turn them with their
+// ends held together, and their spin turns with them.
 const LEAN: f32 = std::f32::consts::PI / 60.;
 pub fn level(
     world: &mut PhysicsWorld,
@@ -441,23 +506,31 @@ pub fn level(
         return None;
     }
     *tries += 1;
-    let give = bodies.map(|h| {
-        let b = &world.bodies[h];
-        if b.is_dynamic() {
-            axis.dot(b.mass_properties().effective_world_inv_inertia * axis)
-        } else {
-            0.
-        }
-    });
-    let all = give[0] + give[1];
+    let now = left.clamp(-most, most);
+    let turns = if square.is_some() {
+        twist(bodies.map(|h| &world.bodies[h]), frame2.translation, axis)
+    } else {
+        bodies.map(|h| {
+            let b = &world.bodies[h];
+            if b.is_dynamic() {
+                axis * axis.dot(bends(b, axis))
+            } else {
+                Vector::ZERO
+            }
+        })
+    };
+    let turns = [-turns[0], turns[1]];
+    let all = axis.dot(turns[1] - turns[0]);
     if all <= 0. {
         return None;
     }
-    let now = left.clamp(-most, most);
-    for (h, turn) in [(bodies[0], -give[0] / all), (bodies[1], give[1] / all)] {
-        if turn != 0. {
+    for (h, turn) in bodies.into_iter().zip(turns) {
+        if turn != Vector::ZERO {
             let b = &mut world.bodies[h];
-            let q = Rot3::from_axis_angle(axis, now * turn);
+            let q = Rot3::from_scaled_axis(turn * (now / all));
+            if square.is_some() {
+                b.set_angvel(q * b.angvel(), true);
+            }
             let middle = b.center_of_mass();
             let place = Pose::from_parts(
                 middle + q * (b.translation() - middle),
@@ -484,13 +557,7 @@ pub fn level(
             off += line * gap.dot(line);
         }
     }
-    let ease = [one, two].map(|b| {
-        if b.is_dynamic() {
-            1. / b.mass().max(1e-9)
-        } else {
-            0.
-        }
-    });
+    let ease = [one, two].map(yields);
     for (h, share) in [(bodies[0], ease[0]), (bodies[1], -ease[1])] {
         if share != 0. {
             let b = &mut world.bodies[h];
