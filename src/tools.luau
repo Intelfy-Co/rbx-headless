@@ -145,6 +145,10 @@ return function(host, env)
 	end
 	host.afterWrite.Parent = function(tool, parent, old)
 		if not tool:IsA("Tool") then
+			local class = tool.ClassName
+			if class == "Path" or class == "Tween" then
+				host.pinned[tool] = parent and true or nil
+			end
 			return
 		end
 		-- ContextActionService reports Tool children added to or removed from the

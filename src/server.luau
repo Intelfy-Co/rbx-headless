@@ -48,7 +48,7 @@ do
 end
 local method, property = host.method, host.property
 local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke, phases, beatTime =
-	scheduler()
+	scheduler(host.tidy)
 host.heartbeatTime = beatTime
 -- Every DataModel starts with the services Studio creates for a place, with the
 -- Workspace's Camera and Terrain and StarterPlayer's script containers, so
