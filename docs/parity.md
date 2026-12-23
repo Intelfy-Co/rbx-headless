@@ -540,12 +540,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 453. [x] **Joint parts and mesh sizes.** (#84) AnimationConstraint `Part0` and `Part1` give the parts its attachments are on, and a cloned MeshPart keeps its MeshSize and FluidFidelity.
 454. [x] **Studio's climbing rule.** (#84) Humanoids climb what they face by Studio's fan of rays, so beams in the air are rungs, thin bars count only where a ray passes, and a jump goes back at 45 degrees.
 455. [x] **Ground reach.** (#84) Legs catch and hold the ground at Studio's distances, so Freefall, Landed, Running and FloorMaterial change on Studio's frames, and legs that start inside a part no longer lift a character.
-456. [x] **Characters against characters.** Characters stand on, push and climb each other by their colliding parts, and an anchored character is solid.
-457. [x] **Walls and edges.** A humanoid that walks into a wall turns, rubs and slips round its edge as Studio's rigid bodies do.
-458. [x] **Live body scales.** Writing BodyHeightScale and the other scale values resizes an R15 body, its attachments, hip height and accessories as in Studio, compared in 251 recorded cases.
-459. [x] **Studio's accessory joints.** Accessories join by AccessoryRigidConstraint, AccessoryWeld or HeadWeld when they are parented to a character, scale with it, come off at Studio's place, and are picked up by touch.
-460. [x] **First frames of a humanoid.** GetState, FloorMaterial, StateChanged and death of new, anchored, cloned and already dead humanoids, and of ones that do not evaluate their states, follow Studio in 202 recorded cases.
-461. [x] **Jump frames.** Jumping lasts a whole frame, and FloorMaterial and Landed change on Studio's frames.
+456. [x] **Characters against characters.** (#85) Characters stand on, push and climb each other by their colliding parts, and an anchored character is solid.
+457. [x] **Walls and edges.** (#85) A humanoid that walks into a wall turns, rubs and slips round its edge as Studio's rigid bodies do.
+458. [x] **Live body scales.** (#85) Writing BodyHeightScale and the other scale values resizes an R15 body, its attachments, hip height and accessories as in Studio, compared in 251 recorded cases.
+459. [x] **Studio's accessory joints.** (#85) Accessories join by AccessoryRigidConstraint, AccessoryWeld or HeadWeld when they are parented to a character, scale with it, come off at Studio's place, and are picked up by touch.
+460. [x] **First frames of a humanoid.** (#85) GetState, FloorMaterial, StateChanged and death of new, anchored, cloned and already dead humanoids, and of ones that do not evaluate their states, follow Studio in 202 recorded cases.
+461. [x] **Jump frames.** (#85) Jumping lasts a whole frame, and FloorMaterial and Landed change on Studio's frames.
 
 ## Keeping it current
 
