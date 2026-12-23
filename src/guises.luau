@@ -55,6 +55,12 @@ return function(host, phases)
 		end
 		return nil
 	end
+	Result.__tostring = function(r)
+		local function list(v)
+			return string.format("%.9g, %.9g, %.9g", v.X, v.Y, v.Z)
+		end
+		return `RaycastResult\{{r.Instance.Name} @ {list(r.Position)}; normal = {list(r.Normal)}; material = {r.Material.Name}}`
+	end
 	Result.__metatable = nil
 	phases.RaycastResult = Result
 	function host.raycastResult(fields)

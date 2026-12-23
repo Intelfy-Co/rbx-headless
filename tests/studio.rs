@@ -11,7 +11,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Server};
 
-const FILES: [(&str, &str, Ran); 31] = [
+const FILES: [(&str, &str, Ran); 34] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -28,6 +28,9 @@ const FILES: [(&str, &str, Ran); 31] = [
     ("defaults", "defaults", Server),
     ("methods", "methods", Server),
     ("states", "states", Server),
+    ("libraries", "libraries", Server),
+    ("members", "members", Server),
+    ("crossings", "crossings", Server),
     ("writes", "writes", Server),
     ("reports", "reports", Server),
     ("layouts", "layouts", Client),

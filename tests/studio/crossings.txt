@@ -1,0 +1,453 @@
+bf nil = 1|nil:nil
+be nil = 1|'1|nil:nil'
+bf bools = 1|{[1]=boolean:true,[2]=boolean:false}#2
+be bools = 1|'1|{[1]=boolean:true,[2]=boolean:false}#2'
+bf int = 1|5
+be int = 1|'1|5'
+bf big = 1|1.152921504606847e+18
+be big = 1|'1|1.152921504606847e+18'
+bf frac = 1|0.10000000000000001
+be frac = 1|'1|0.10000000000000001'
+bf nan = 1|nan
+be nan = 1|'1|nan'
+bf inf = 1|inf
+be inf = 1|'1|inf'
+bf ninf = 1|-inf
+be ninf = 1|'1|-inf'
+bf negzero = 1|-0
+be negzero = 1|'1|-0'
+bf str = 1|'a\x00b\xff'
+be str = 1|'1|'a\x00b\xff''
+bf utf8 = 1|'\xc3\xa9\xe2\x9c\x93'
+be utf8 = 1|'1|'\xc3\xa9\xe2\x9c\x93''
+bf empty = 1|''
+be empty = 1|'1|'''
+bf emptytable = 1|{}#0
+be emptytable = 1|'1|{}#0'
+bf array = 1|{[1]=1,[2]=2,[3]=3}#3
+be array = 1|'1|{[1]=1,[2]=2,[3]=3}#3'
+bf holes = 1|{[1]=1,[3]=3}#3
+be holes = 1|'1|{[1]=1,[3]=3}#3'
+bf holes2 = 1|{[1]=1,[2]=2,[4]=4}#4
+be holes2 = 1|'1|{[1]=1,[2]=2,[4]=4}#4'
+bf sparse = 1|{['100']=2,['5']=1}#0
+be sparse = 1|'1|{['100']=2,['5']=1}#0'
+bf zerokey = 1|{[1]='a'}#1
+be zerokey = 1|'1|{[1]='a'}#1'
+bf negkey = 1|{['-1']=1}#0
+be negkey = 1|'1|{['-1']=1}#0'
+bf fraction = 1|{['1']=1}#0
+be fraction = 1|'1|{['1']=1}#0'
+bf mixed = 1|{[1]=1,[2]=2}#2
+be mixed = 1|'1|{[1]=1,[2]=2}#2'
+bf dict = 1|{['a']=1,['b']={['c']=2}#0}#0
+be dict = 1|'1|{['a']=1,['b']={['c']=2}#0}#0'
+bf boolkey = ERR Invalid table key type used
+be boolkey = ERR Invalid table key type used
+bf vectorkey = 1|{['<Vector3> (1, 2, 3)']=1}#0
+be vectorkey = 1|'1|{['<Vector3> (1, 2, 3)']=1}#0'
+bf enumkey = 1|{['<token> (Enum.Material.Wood)']=1}#0
+be enumkey = 1|'1|{['<token> (Enum.Material.Wood)']=1}#0'
+bf instkey = 1|{['<Instance> (Workspace)']=1}#0
+be instkey = 1|'1|{['<Instance> (Workspace)']=1}#0'
+bf tablekey = 1|{['<Table> (table: 0x50c7aa591b544341)']=1}#0
+be tablekey = 1|'1|{['<Table> (table: 0x50c7aa591b544341)']=1}#0'
+bf nankeyvalue = 1|{['a']=nan}#0
+be nankeyvalue = 1|'1|{['a']=nan}#0'
+bf instarr = 1|{[1]=Instance:Workspace:Workspace,[2]=Instance:Folder:Loose,[3]=Instance:SpawnLocation:Baseplate}#3
+be instarr = 1|'1|{[1]=Instance:Workspace:Workspace,[2]=Instance:Folder:Loose,[3]=Instance:SpawnLocation:Baseplate}#3'
+bf loose = 1|Instance:Folder:Loose
+be loose = 1|'1|Instance:Folder:Loose'
+bf cycle = ERR tables cannot be cyclic
+be cycle = ERR tables cannot be cyclic
+bf deep = 1|{['x']={['x']={['x']={['x']={['x']={}#0}#0}#0}#0}#0}#0
+be deep = 1|'1|{['x']={['x']={['x']={['x']={['x']={}#0}#0}#0}#0}#0}#0'
+bf shared = 1|{[1]={[1]=1}#1,[2]={[1]=1}#1}#2
+be shared = 1|'1|{[1]={[1]=1}#1,[2]={[1]=1}#1}#2'
+bf meta = 1|{['a']=1}#0
+be meta = 1|'1|{['a']=1}#0'
+bf frozen = 1|{[1]=1,[2]={[1]=2}#1}#2
+be frozen = 1|'1|{[1]=1,[2]={[1]=2}#1}#2'
+bf func = 1|function
+be func = 1|'1|function'
+bf funcin = 1|{['a']=function,['b']=1}#0
+be funcin = 1|'1|{['a']=function,['b']=1}#0'
+bf funcarr = 1|{[1]=1,[2]=function,[3]=3}#3
+be funcarr = 1|'1|{[1]=1,[2]=function,[3]=3}#3'
+bf thread = 1|nil:nil
+be thread = 1|'1|nil:nil'
+bf threadin = 1|{}#0
+be threadin = 1|'1|{}#0'
+bf buffer = 1|buffer:hi\x00
+be buffer = 1|'1|buffer:hi\x00'
+bf bufferin = 1|{['b']=buffer:x}#0
+be bufferin = 1|'1|{['b']=buffer:x}#0'
+bf newproxy = 1|nil:nil
+be newproxy = 1|'1|nil:nil'
+bf Vector3 = 1|Vector3:0.10000000149011612, 2, -3
+be Vector3 = 1|'1|Vector3:0.10000000149011612, 2, -3'
+bf Vector2 = 1|Vector2:0.100000001, 1e+10
+be Vector2 = 1|'1|Vector2:0.100000001, 1e+10'
+bf V3int16 = 1|Vector3int16:1, -2, 3
+be V3int16 = 1|'1|Vector3int16:1, -2, 3'
+bf V2int16 = 1|Vector2int16:1, -2
+be V2int16 = 1|'1|Vector2int16:1, -2'
+bf CFrame = 1|CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+be CFrame = 1|'1|CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1'
+bf CFrameRot = 1|CFrame:1, 2, 3, 0.975170374, -0.0978434011, 0.198669329, 0.153792009, 0.944702566, -0.289629489, -0.159345075, 0.312991828, 0.936293423
+be CFrameRot = 1|'1|CFrame:1, 2, 3, 0.975170374, -0.0978434011, 0.198669329, 0.153792009, 0.944702566, -0.289629489, -0.159345075, 0.312991828, 0.936293423'
+bf CFrame90 = 1|CFrame:0, 0, 0, -4.37113883e-08, 0, 1, 0, 1, 0, -1, 0, -4.37113883e-08
+be CFrame90 = 1|'1|CFrame:0, 0, 0, -4.37113883e-08, 0, 1, 0, 1, 0, -1, 0, -4.37113883e-08'
+bf CFrameScaled = 1|CFrame:0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2
+be CFrameScaled = 1|'1|CFrame:0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2'
+bf Color3 = 1|Color3:0.1, 0.5, 2
+be Color3 = 1|'1|Color3:0.1, 0.5, 2'
+bf BrickColor = 1|BrickColor:Bright red
+be BrickColor = 1|'1|BrickColor:Bright red'
+bf UDim = 1|UDim:0.100000001, 5
+be UDim = 1|'1|UDim:0.100000001, 5'
+bf UDim2 = 1|UDim2:{0.100000001, 5}, {0.300000012, -2}
+be UDim2 = 1|'1|UDim2:{0.100000001, 5}, {0.300000012, -2}'
+bf Rect = 1|Rect:1, 2, 3.5, 4
+be Rect = 1|'1|Rect:1, 2, 3.5, 4'
+bf Ray = 1|Ray:{1, 1, 1}, {0, 1, 0}
+be Ray = 1|'1|Ray:{1, 1, 1}, {0, 1, 0}'
+bf NumberRange = 1|NumberRange:1 2.5 
+be NumberRange = 1|'1|NumberRange:1 2.5 '
+bf NumberSequence = 1|NumberSequence:0 1 0.5 0.3 2 0 1 0 0 
+be NumberSequence = 1|'1|NumberSequence:0 1 0.5 0.3 2 0 1 0 0 '
+bf NSK = 1|NumberSequenceKeypoint:0 1 0.5 
+be NSK = 1|'1|NumberSequenceKeypoint:0 1 0.5 '
+bf ColorSequence = 1|ColorSequence:0 1 0 0.3 0 1 0 1 0 0 
+be ColorSequence = 1|'1|ColorSequence:0 1 0 0.3 0 1 0 1 0 0 '
+bf CSK = 1|ColorSequenceKeypoint:0.5 1 0 0 0 
+be CSK = 1|'1|ColorSequenceKeypoint:0.5 1 0 0 0 '
+bf Enum = 1|EnumItem:Enum.Material.Wood
+be Enum = 1|'1|EnumItem:Enum.Material.Wood'
+bf EnumType = 1|nil:nil
+be EnumType = 1|'1|nil:nil'
+bf Enums = 1|nil:nil
+be Enums = 1|'1|nil:nil'
+bf TweenInfo = 1|TweenInfo:Time:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Bounce
+be TweenInfo = 1|'1|TweenInfo:Time:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Bounce'
+bf Font = 1|Font:Font { Family = rbxasset://fonts/families/Roboto.json, Weight = Bold, Style = Normal }
+be Font = 1|'1|Font:Font { Family = rbxasset://fonts/families/Roboto.json, Weight = Bold, Style = Normal }'
+bf DateTime = 1|DateTime:1234567
+be DateTime = 1|'1|DateTime:1234567'
+bf Faces = 1|Faces:Top
+be Faces = 1|'1|Faces:Top'
+bf Axes = 1|Axes:X
+be Axes = 1|'1|Axes:X'
+bf PhysicalProperties = 1|PhysicalProperties:1, 0.300000012, 0.5, 1, 1, 1
+be PhysicalProperties = 1|'1|PhysicalProperties:1, 0.300000012, 0.5, 1, 1, 1'
+bf Region3 = 1|Region3:0.5, 0.5, 0.5, 1, 0, 0, 0, 1, 0, 0, 0, 1; 1, 1, 1
+be Region3 = 1|'1|Region3:0.5, 0.5, 0.5, 1, 0, 0, 0, 1, 0, 0, 0, 1; 1, 1, 1'
+bf Region3int16 = 1|Region3int16:0, 0, 0; 1, 1, 1
+be Region3int16 = 1|'1|Region3int16:0, 0, 0; 1, 1, 1'
+bf PathWaypoint = 1|PathWaypoint:{1, 1, 1}, Jump, x
+be PathWaypoint = 1|'1|PathWaypoint:{1, 1, 1}, Jump, x'
+bf RaycastParams = 1|RaycastParams:RaycastParams{IgnoreWater=false, Margin=0, SizeGradient=0, BruteForceAllSlow=false, RespectCanCollide=false, CollisionGroup=Default, FilterDescendantsInstances={}}
+be RaycastParams = 1|'1|RaycastParams:RaycastParams{IgnoreWater=false, Margin=0, SizeGradient=0, BruteForceAllSlow=false, RespectCanCollide=false, CollisionGroup=Default, FilterDescendantsInstances={}}'
+bf OverlapParams = 1|OverlapParams:OverlapParams{MaxParts=0, Tolerance=0, BruteForceAllSlow=false, RespectCanCollide=false, CollisionGroup=Default, FilterDescendantsInstances={}}
+be OverlapParams = 1|'1|OverlapParams:OverlapParams{MaxParts=0, Tolerance=0, BruteForceAllSlow=false, RespectCanCollide=false, CollisionGroup=Default, FilterDescendantsInstances={}}'
+bf Random = 1|Random:Random
+be Random = 1|'1|Random:Random'
+bf signal = 1|RBXScriptSignal:Signal ChildAdded
+be signal = 1|'1|RBXScriptSignal:Signal ChildAdded'
+bf connection = 1|RBXScriptConnection:Connection
+be connection = 1|'1|RBXScriptConnection:Connection'
+bf RaycastResult = 1|RaycastResult:RaycastResult{Baseplate @ -600, 22, 0; normal = 0, 1, 0; material = Plastic}
+be RaycastResult = 1|'1|RaycastResult:RaycastResult{Baseplate @ -600, 22, 0; normal = 0, 1, 0; material = Plastic}'
+bf SharedTable = 1|SharedTable:SharedTable: 0x1ececeb29b3a9bab
+be SharedTable = 1|'1|SharedTable:SharedTable: 0x4cf1e866533130b9'
+bf Content = 1|Content:Content{SourceType=Uri, Uri=rbxassetid://5}
+be Content = 1|'1|Content:Content{SourceType=Uri, Uri=rbxassetid://5}'
+bf Secret = 1|nil:nil
+be Secret = 1|'1|nil:nil'
+bf CatalogSearchParams = 1|CatalogSearchParams:CatalogSearchParams{SearchKeyword=, CategoryFilter=None, SortType=Relevance, SortAggregation=AllTime, SalesTypeFilter=All, CreatorName=, Limit=30, CreatorType=All, BundleTypes=, AssetTypes=, IncludeOffSale=false}
+be CatalogSearchParams = 1|'1|CatalogSearchParams:CatalogSearchParams{SearchKeyword=, CategoryFilter=None, SortType=Relevance, SortAggregation=AllTime, SalesTypeFilter=All, CreatorName=, Limit=30, CreatorType=All, BundleTypes=, AssetTypes=, IncludeOffSale=false}'
+bf DockWidget = 1|nil:nil
+be DockWidget = 1|'1|nil:nil'
+bf nested = 1|{[1]={[1]={['a']={[1]=1,[2]={['b']=Vector3:1, 1, 1}#0}#2}#0}#1}#1
+be nested = 1|'1|{[1]={[1]={['a']={[1]=1,[2]={['b']=Vector3:1, 1, 1}#0}#2}#0}#1}#1'
+bf numstrkeys = 1|{[1]='n'}#1
+be numstrkeys = 1|'1|{[1]='n'}#1'
+bf longarr = 1|{[1]=7,[10]=7,[100]=7,[101]=7,[102]=7,[103]=7,[104]=7,[105]=7,[106]=7,[107]=7,[108]=7,[109]=7,[11]=7,[110]=7,[111]=7,[112]=7,[113]=7,[114]=7,[115]=7,[116]=7,[117]=7,[118]=7,[119]=7,[12]=7,[120]=7,[121]=7,[122]=7,[123]=7,[124]=7,[125]=7,[126]=7,[127]=7,[128]=7,[129]=7,[13]=7,[130]=7,[131]=7,[132]=7,[133]=7,[134]=7,[135]=7,[136]=7,[137]=7,[138]=7,[139]=7,[14]=7,[140]=7,[141]=7,[142]=7,[143]=7,[144]=7,[145]=7,[146]=7,[147]=7,[148]=7,[149]=7,[15]=7,[150]=7,[151]=7,[152]=7,[153]=7,[154]=7,[155]=7,[156]=7,[157]=7,[158]=7,[159]=7,[16]=7,[160]=7,[161]=7,[162]=7,[163]=7,[164]=7,[165]=7,[166]=7,[167]=7,[168]=7,[169]=7,[17]=7,[170]=7,[171]=7,[172]=7,[173]=7,[174]=7,[175]=7,[176]=7,[177]=7,[178]=7,[179]=7,[18]=7,[180]=7,[181]=7,[182]=7,[183]=7,[184]=7,[185]=7,[186]=7,[187]=7,[188]=7,[189]=7,[19]=7,[190]=7,[191]=7,[192]=7,[193]=7,[194]=7,[195]=7,[196]=7,[197]=7,[198]=7,[199]=7,[2]=7,[20]=7,[200]=7,[201]=7,[202]=7,[203]=7,[204]=7,[205]=7,[206]=7,[207]=7,[208]=7,[209]=7,[21]=7,[210]=7,[211]=7,[212]=7,[213]=7,[214]=7,[215]=7,[216]=7,[217]=7,[218]=7,[219]=7,[22]=7,[220]=7,[221]=7,[222]=7,[223]=7,[224]=7,[225]=7,[226]=7,[227]=7,[228]=7,[229]=7,[23]=7,[230]=7,[231]=7,[232]=7,[233]=7,[234]=7,[235]=7,[236]=7,[237]=7,[238]=7,[239]=7,[24]=7,[240]=7,[241]=7,[242]=7,[243]=7,[244]=7,[245]=7,[246]=7,[247]=7,[248]=7,[249]=7,[25]=7,[250]=7,[251]=7,[252]=7,[253]=7,[254]=7,[255]=7,[256]=7,[257]=7,[258]=7,[259]=7,[26]=7,[260]=7,[261]=7,[262]=7,[263]=7,[264]=7,[265]=7,[266]=7,[267]=7,[268]=7,[269]=7,[27]=7,[270]=7,[271]=7,[272]=7,[273]=7,[274]=7,[275]=7,[276]=7,[277]=7,[278]=7,[279]=7,[28]=7,[280]=7,[281]=7,[282]=7,[283]=7,[284]=7,[285]=7,[286]=7,[287]=7,[288]=7,[289]=7,[29]=7,[290]=7,[291]=7,[292]=7,[293]=7,[294]=7,[295]=7,[296]=7,[297]=7,[298]=7,[299]=7,[3]=7,[30]=7,[300]=7,[31]=7,[32]=7,[33]=7,[34]=7,[35]=7,[36]=7,[37]=7,[38]=7,[39]=7,[4]=7,[40]=7,[41]=7,[42]=7,[43]=7,[44]=7,[45]=7,[46]=7,[47]=7,[48]=7,[49]=7,[5]=7,[50]=7,[51]=7,[52]=7,[53]=7,[54]=7,[55]=7,[56]=7,[57]=7,[58]=7,[59]=7,[6]=7,[60]=7,[61]=7,[62]=7,[63]=7,[64]=7,[65]=7,[66]=7,[67]=7,[68]=7,[69]=7,[7]=7,[70]=7,[71]=7,[72]=7,[73]=7,[74]=7,[75]=7,[76]=7,[77]=7,[78]=7,[79]=7,[8]=7,[80]=7,[81]=7,[82]=7,[83]=7,[84]=7,[85]=7,[86]=7,[87]=7,[88]=7,[89]=7,[9]=7,[90]=7,[91]=7,[92]=7,[93]=7,[94]=7,[95]=7,[96]=7,[97]=7,[98]=7,[99]=7}#300
+be longarr = 1|'1|{[1]=7,[10]=7,[100]=7,[101]=7,[102]=7,[103]=7,[104]=7,[105]=7,[106]=7,[107]=7,[108]=7,[109]=7,[11]=7,[110]=7,[111]=7,[112]=7,[113]=7,[114]=7,[115]=7,[116]=7,[117]=7,[118]=7,[119]=7,[12]=7,[120]=7,[121]=7,[122]=7,[123]=7,[124]=7,[125]=7,[126]=7,[127]=7,[128]=7,[129]=7,[13]=7,[130]=7,[131]=7,[132]=7,[133]=7,[134]=7,[135]=7,[136]=7,[137]=7,[138]=7,[139]=7,[14]=7,[140]=7,[141]=7,[142]=7,[143]=7,[144]=7,[145]=7,[146]=7,[147]=7,[148]=7,[149]=7,[15]=7,[150]=7,[151]=7,[152]=7,[153]=7,[154]=7,[155]=7,[156]=7,[157]=7,[158]=7,[159]=7,[16]=7,[160]=7,[161]=7,[162]=7,[163]=7,[164]=7,[165]=7,[166]=7,[167]=7,[168]=7,[169]=7,[17]=7,[170]=7,[171]=7,[172]=7,[173]=7,[174]=7,[175]=7,[176]=7,[177]=7,[178]=7,[179]=7,[18]=7,[180]=7,[181]=7,[182]=7,[183]=7,[184]=7,[185]=7,[186]=7,[187]=7,[188]=7,[189]=7,[19]=7,[190]=7,[191]=7,[192]=7,[193]=7,[194]=7,[195]=7,[196]=7,[197]=7,[198]=7,[199]=7,[2]=7,[20]=7,[200]=7,[201]=7,[202]=7,[203]=7,[204]=7,[205]=7,[206]=7,[207]=7,[208]=7,[209]=7,[21]=7,[210]=7,[211]=7,[212]=7,[213]=7,[214]=7,[215]=7,[216]=7,[217]=7,[218]=7,[219]=7,[22]=7,[220]=7,[221]=7,[222]=7,[223]=7,[224]=7,[225]=7,[226]=7,[227]=7,[228]=7,[229]=7,[23]=7,[230]=7,[231]=7,[232]=7,[233]=7,[234]=7,[235]=7,[236]=7,[237]=7,[238]=7,[239]=7,[24]=7,[240]=7,[241]=7,[242]=7,[243]=7,[244]=7,[245]=7,[246]=7,[247]=7,[248]=7,[249]=7,[25]=7,[250]=7,[251]=7,[252]=7,[253]=7,[254]=7,[255]=7,[256]=7,[257]=7,[258]=7,[259]=7,[26]=7,[260]=7,[261]=7,[262]=7,[263]=7,[264]=7,[265]=7,[266]=7,[267]=7,[268]=7,[269]=7,[27]=7,[270]=7,[271]=7,[272]=7,[273]=7,[274]=7,[275]=7,[276]=7,[277]=7,[278]=7,[279]=7,[28]=7,[280]=7,[281]=7,[282]=7,[283]=7,[284]=7,[285]=7,[286]=7,[287]=7,[288]=7,[289]=7,[29]=7,[290]=7,[291]=7,[292]=7,[293]=7,[294]=7,[295]=7,[296]=7,[297]=7,[298]=7,[299]=7,[3]=7,[30]=7,[300]=7,[31]=7,[32]=7,[33]=7,[34]=7,[35]=7,[36]=7,[37]=7,[38]=7,[39]=7,[4]=7,[40]=7,[41]=7,[42]=7,[43]=7,[44]=7,[45]=7,[46]=7,[47]=7,[48]=7,[49]=7,[5]=7,[50]=7,[51]=7,[52]=7,[53]=7,[54]=7,[55]=7,[56]=7,[57]=7,[58]=7,[59]=7,[6]=7,[60]=7,[61]=7,[62]=7,[63]=7,[64]=7,[65]=7,[66]=7,[67]=7,[68]=7,[69]=7,[7]=7,[70]=7,[71]=7,[72]=7,[73]=7,[74]=7,[75]=7,[76]=7,[77]=7,[78]=7,[79]=7,[8]=7,[80]=7,[81]=7,[82]=7,[83]=7,[84]=7,[85]=7,[86]=7,[87]=7,[88]=7,[89]=7,[9]=7,[90]=7,[91]=7,[92]=7,[93]=7,[94]=7,[95]=7,[96]=7,[97]=7,[98]=7,[99]=7}#300'
+bf falsearr = 1|{[1]=boolean:false,[3]=boolean:false}#3
+be falsearr = 1|'1|{[1]=boolean:false,[3]=boolean:false}#3'
+bf many = 4|1 nil:nil 3 nil:nil
+bf trailing = 2|nil:nil nil:nil
+bf none = 0|
+bf same table = 1|boolean:false
+bf two shared = 1|boolean:false
+bf shared inside = 1|boolean:false
+bf frozen stays = 1|boolean:false
+bf buffer same = 1|boolean:false
+json nil = 1|'null'
+json bools = 1|'[true,false]'
+json int = 1|'5'
+json big = 1|'1152921504606847000'
+json frac = 1|'0.1'
+json nan = 1|'{"m":null,"t":"numeric","v":"nan"}'
+json inf = 1|'{"m":null,"t":"numeric","v":"inf"}'
+json ninf = 1|'{"m":null,"t":"numeric","v":"-inf"}'
+json negzero = 1|'-0'
+json str = ERR Can't convert to JSON
+json utf8 = 1|'"\xc3\xa9\xe2\x9c\x93"'
+json empty = 1|'""'
+json emptytable = 1|'[]'
+json array = 1|'[1,2,3]'
+json holes = 1|'[1,null,3]'
+json holes2 = 1|'[1,2,null,4]'
+json sparse = 1|'{"5":1,"100":2}'
+json zerokey = 1|'["a"]'
+json negkey = 1|'{"-1":1}'
+json fraction = 1|'{"1":1}'
+json mixed = 1|'[1,2]'
+json dict = 1|'{"a":1,"b":{"c":2}}'
+json boolkey = ERR Invalid table key type used
+json vectorkey = 1|'{"<Vector3> (1, 2, 3)":1}'
+json enumkey = 1|'{"<token> (Enum.Material.Wood)":1}'
+json instkey = 1|'{"<Instance> (Workspace)":1}'
+json tablekey = 1|'{"<Table> (table: 0x50c7aa591b544341)":1}'
+json nankeyvalue = 1|'{"a":{"m":null,"t":"numeric","v":"nan"}}'
+json instarr = 1|'[null,null,null]'
+json loose = 1|'null'
+json cycle = ERR tables cannot be cyclic
+json deep = 1|'{"x":{"x":{"x":{"x":{"x":[]}}}}}'
+json shared = 1|'[[1],[1]]'
+json meta = 1|'{"a":1}'
+json frozen = 1|'[1,[2]]'
+json func = 1|'null'
+json funcin = 1|'{"a":null,"b":1}'
+json funcarr = 1|'[1,null,3]'
+json thread = 1|'null'
+json threadin = 1|'{"a":null}'
+json buffer = 1|'{"m":null,"t":"buffer","base64":"aGkA"}'
+json bufferin = 1|'{"b":{"m":null,"t":"buffer","base64":"eA=="}}'
+json newproxy = 1|'null'
+json Vector3 = 1|'null'
+json Vector2 = 1|'null'
+json V3int16 = 1|'null'
+json V2int16 = 1|'null'
+json CFrame = 1|'null'
+json CFrameRot = 1|'null'
+json CFrame90 = 1|'null'
+json CFrameScaled = 1|'null'
+json Color3 = 1|'null'
+json BrickColor = 1|'null'
+json UDim = 1|'null'
+json UDim2 = 1|'null'
+json Rect = 1|'null'
+json Ray = 1|'null'
+json NumberRange = 1|'null'
+json NumberSequence = 1|'null'
+json NSK = 1|'null'
+json ColorSequence = 1|'null'
+json CSK = 1|'null'
+json Enum = 1|'null'
+json EnumType = 1|'null'
+json Enums = 1|'null'
+json TweenInfo = 1|'null'
+json Font = 1|'null'
+json DateTime = 1|'null'
+json Faces = 1|'null'
+json Axes = 1|'null'
+json PhysicalProperties = 1|'null'
+json Region3 = 1|'null'
+json Region3int16 = 1|'null'
+json PathWaypoint = 1|'null'
+json RaycastParams = 1|'null'
+json OverlapParams = 1|'null'
+json Random = 1|'null'
+json signal = 1|'null'
+json connection = 1|'null'
+json RaycastResult = 1|'null'
+json SharedTable = 1|'null'
+json Content = 1|'null'
+json Secret = 1|'null'
+json CatalogSearchParams = 1|'null'
+json DockWidget = 1|'null'
+json nested = 1|'[[{"a":[1,{"b":null}]}]]'
+json numstrkeys = 1|'["n"]'
+json longarr = 1|'[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]'
+json falsearr = 1|'[false,null,false]'
+decode 1 = ERR Can't parse JSON
+decode 2 = ERR Can't parse JSON
+decode 3 = 1|nil:nil
+decode 4 = 1|boolean:true
+decode 5 = 1|1
+decode 6 = 1|0
+decode 7 = 1|1000
+decode 8 = ERR Can't parse JSON
+decode 9 = ERR Can't parse JSON
+decode 10 = ERR Can't parse JSON
+decode 11 = ERR Can't parse JSON
+decode 12 = ERR Can't parse JSON
+decode 13 = 1|'a'
+decode 14 = ERR Can't parse JSON
+decode 15 = ERR Can't parse JSON
+decode 16 = ERR Can't parse JSON
+decode 17 = 1|{[1]=1,[3]=3}#3
+decode 18 = 1|{}#0
+decode 19 = 1|{['a']=2}#0
+decode 20 = ERR Can't parse JSON
+decode 21 = 1|{['1']=2}#0
+decode 22 = ERR Can't parse JSON
+decode 23 = ERR Can't parse JSON
+decode 24 = ERR Can't parse JSON
+decode 25 = 1|'\xc3\xa9\x0a/'
+decode 26 = 1|'\xf0\x9f\x98\x80'
+decode 27 = ERR Can't parse JSON
+decode 28 = ERR Can't parse JSON
+decode 29 = ERR Can't parse JSON
+decode 30 = ERR Can't parse JSON
+decode 31 = ERR Can't parse JSON
+decode 32 = ERR Can't parse JSON
+decode 33 = ERR Can't parse JSON
+decode 34 = ERR Can't parse JSON
+decode 35 = ERR Can't parse JSON
+decode 36 = ERR Can't parse JSON
+decode 37 = ERR Can't parse JSON
+decode 38 = ERR Can't parse JSON
+decode 39 = ERR Can't parse JSON
+decode 40 = ERR Can't parse JSON
+decode 41 = ERR Can't parse JSON
+decode 42 = 1|1.2345678901234567e+19
+decode 43 = 1|0.10000000000000001
+decode 44 = 1|9007199254740992
+decode 45 = 1|{[1]={[1]={[1]={}#0}#1}#1}#1
+decode 46 = 1|{}#0
+decode 47 = 1|{}#0
+decode 48 = 1|'\x00'
+decode 49 = 1|1
+decode 50 = 1|{['']=1}#0
+json arrays = 1|'[1,2,3]{"a":1}[[],"x/y","\xc3\xa9\n\t\"\\\x7f\u0001"]'
+json nums = 1|'[0.1,1e100,1000000000000000,10000000000000000,100000000000000000,123456789012,0.3333333333333333,-0,1e-7,100,1.5e300,0,9007199254740992]'
+json noargs = ERR Argument 1 missing or nil
+jsondecode num = 1|5
+jsondecode nil = ERR Argument 1 missing or nil
+urlencode = 1|'a%20b%26c%2F%C3%A9%7E%2D%5F%2E%21%2A%27%28%29'
+guid = 3|38 36 boolean:false
+attr nil = 1|nil:nil
+attr bools = ERR Array is not a supported attribute type
+attr int = 1|5
+attr big = 1|1.152921504606847e+18
+attr frac = 1|0.10000000000000001
+attr nan = 1|nan
+attr inf = 1|inf
+attr ninf = 1|-inf
+attr negzero = 1|-0
+attr str = 1|'a\x00b\xff'
+attr utf8 = 1|'\xc3\xa9\xe2\x9c\x93'
+attr empty = 1|''
+attr emptytable = ERR Array is not a supported attribute type
+attr array = ERR Array is not a supported attribute type
+attr holes = ERR Array is not a supported attribute type
+attr holes2 = ERR Array is not a supported attribute type
+attr sparse = ERR Dictionary is not a supported attribute type
+attr zerokey = ERR Array is not a supported attribute type
+attr negkey = ERR Dictionary is not a supported attribute type
+attr fraction = ERR Dictionary is not a supported attribute type
+attr mixed = ERR Array is not a supported attribute type
+attr dict = ERR Dictionary is not a supported attribute type
+attr boolkey = ERR Invalid table key type used
+attr vectorkey = ERR Dictionary is not a supported attribute type
+attr enumkey = ERR Dictionary is not a supported attribute type
+attr instkey = ERR Dictionary is not a supported attribute type
+attr tablekey = ERR Dictionary is not a supported attribute type
+attr nankeyvalue = ERR Dictionary is not a supported attribute type
+attr instarr = ERR Array is not a supported attribute type
+attr loose = 1|InstanceHandle:Loose
+attr cycle = ERR tables cannot be cyclic
+attr deep = ERR Dictionary is not a supported attribute type
+attr shared = ERR Array is not a supported attribute type
+attr meta = ERR Dictionary is not a supported attribute type
+attr frozen = ERR Array is not a supported attribute type
+attr func = ERR Function is not a supported attribute type
+attr funcin = ERR Dictionary is not a supported attribute type
+attr funcarr = ERR Array is not a supported attribute type
+attr thread = 1|nil:nil
+attr threadin = ERR Dictionary is not a supported attribute type
+attr buffer = ERR buffer is not a supported attribute type
+attr bufferin = ERR Dictionary is not a supported attribute type
+attr newproxy = 1|nil:nil
+attr Vector3 = 1|Vector3:0.10000000149011612, 2, -3
+attr Vector2 = 1|Vector2:0.100000001, 1e+10
+attr V3int16 = ERR Vector3int16 is not a supported attribute type
+attr V2int16 = ERR Vector2int16 is not a supported attribute type
+attr CFrame = 1|CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+attr CFrameRot = 1|CFrame:1, 2, 3, 0.975170374, -0.0978434011, 0.198669329, 0.153792009, 0.944702566, -0.289629489, -0.159345075, 0.312991828, 0.936293423
+attr CFrame90 = 1|CFrame:0, 0, 0, -4.37113883e-08, 0, 1, 0, 1, 0, -1, 0, -4.37113883e-08
+attr CFrameScaled = 1|CFrame:0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2
+attr Color3 = 1|Color3:0.1, 0.5, 2
+attr BrickColor = 1|BrickColor:Bright red
+attr UDim = 1|UDim:0.100000001, 5
+attr UDim2 = 1|UDim2:{0.100000001, 5}, {0.300000012, -2}
+attr Rect = 1|Rect:1, 2, 3.5, 4
+attr Ray = ERR Ray is not a supported attribute type
+attr NumberRange = 1|NumberRange:1 2.5 
+attr NumberSequence = 1|NumberSequence:0 1 0.5 0.3 2 0 1 0 0 
+attr NSK = ERR NumberSequenceKeypoint is not a supported attribute type
+attr ColorSequence = 1|ColorSequence:0 1 0 0.3 0 1 0 1 0 0 
+attr CSK = ERR ColorSequenceKeypoint is not a supported attribute type
+attr Enum = 1|EnumItem:Enum.Material.Wood
+attr EnumType = 1|nil:nil
+attr Enums = 1|nil:nil
+attr TweenInfo = 1|TweenInfo:Time:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Bounce
+attr Font = 1|Font:Font { Family = rbxasset://fonts/families/Roboto.json, Weight = Bold, Style = Normal }
+attr DateTime = ERR DateTime is not a supported attribute type
+attr Faces = ERR Faces is not a supported attribute type
+attr Axes = ERR Axes is not a supported attribute type
+attr PhysicalProperties = ERR PhysicalProperties is not a supported attribute type
+attr Region3 = ERR Region3 is not a supported attribute type
+attr Region3int16 = ERR Region3int16 is not a supported attribute type
+attr PathWaypoint = ERR PathWaypoint is not a supported attribute type
+attr RaycastParams = ERR RaycastParams is not a supported attribute type
+attr OverlapParams = ERR OverlapParams is not a supported attribute type
+attr Random = ERR Random is not a supported attribute type
+attr signal = ERR EventInstance is not a supported attribute type
+attr connection = ERR Connection is not a supported attribute type
+attr RaycastResult = ERR RaycastResult is not a supported attribute type
+attr SharedTable = ERR SharedTable is not a supported attribute type
+attr Content = ERR Content is not a supported attribute type
+attr Secret = 1|nil:nil
+attr CatalogSearchParams = ERR CatalogSearchParams is not a supported attribute type
+attr DockWidget = 1|nil:nil
+attr nested = ERR Array is not a supported attribute type
+attr numstrkeys = ERR Array is not a supported attribute type
+attr longarr = ERR Array is not a supported attribute type
+attr falsearr = ERR Array is not a supported attribute type
+attrname 1 = ERR Attribute name cannot be empty ("")
+attrname 2 = ERR Attribute name contains illegal character ' ' ("a b")
+attrname 3 = 1|1
+attrname 4 = 1|1
+attrname 5 = 1|1
+attrname 6 = 1|1
+attrname 7 = ERR Attribute name contains illegal character '\xc3' ("\xc3\xa9")
+attrname 8 = 1|1
+attrname 9 = ERR Attribute name exceeds 100 character limit ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+attrname 10 = ERR Attempt to assign attribute RBXa. CoreScript permission required
+attrname 11 = 1|1
+attrname 12 = 1|1
+attrname 13 = ERR Attribute name contains illegal character ' ' (" a")
+buf write = 1|buffer:B\x00
+buf ret = 1|buffer:A\x00
+be buf = 3|buffer:B\x00 buffer:C\x00 boolean:false
+be buf same twice = 2|boolean:false boolean:false
+be fn same = 2|boolean:true function
+dec -0.0 = 3|-0 -0 {[1]=0}#1
+enc sub = 1|'[0,-0,2.2250738585072014e-308,1e-300,1e21,1.5e21,123456789012345680000,0.00001,0.000001,1.5e-7,123.456,1e22,1.1805916207174114e21,-1152921504606847000]'
+enc str = 1|'"a\u0000b"'
+enc badkey = ERR Can't convert to JSON
+enc ctl = 1|'"\x7f\u0001\b\f\u001B\n\r</script>/\xe2\x80\xa8"'
+enc keys order = 2|'{"a":2,"z":1,"m":3,"200":3,"30":2,"7":1}' '{"7":1,"200":1,"30":1}'
+enc proxies = 1|'{"a":null,"d":null,"c":null,"b":null}'
+attr tween = 2|TweenInfo:Time:2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad {['t']=TweenInfo:Time:2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad}#0
+attr set nil via enum = 1|nil:nil
+attr bigs = 1|{[1]=9007199254740994,[2]=9.2233720368547758e+18,[3]=1.8446744073709552e+19,[4]=-9.2233720368547758e+18,[5]=1.0000000000000001e+300,[6]=2147483648,[7]=4294967297,[8]=0.30000000000000004}#8
+attr v2 = 2|0.10000000149011612 0.3333333432674408
+result = 2|'RaycastResult{Baseplate @ -599.876526, 22, 0.100000001; normal = 0, 1, 0; material = Plastic}' boolean:true
+catalog = 1|'CatalogSearchParams{SearchKeyword=hat, MinPrice=5, MaxPrice=10, CategoryFilter=None, SortType=Relevance, SortAggregation=AllTime, SalesTypeFilter=All, CreatorName=, Limit=30, CreatorId=7, CreatorType=All, BundleTypes=2,1, AssetTypes=8, IncludeOffSale=false}'
+urlencode bytes = 1|'%FF%00%20a'

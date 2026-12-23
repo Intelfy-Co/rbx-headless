@@ -4200,6 +4200,9 @@ return function(host, env, heartbeat, signal)
 		end
 	end
 	method("Player", "GetMouse", function(p)
+		if p:FindFirstAncestorOfClass("DataModel") == game then
+			return nil
+		end
 		local mouse = p:FindFirstChildOfClass("PlayerMouse")
 		if mouse then
 			return mouse

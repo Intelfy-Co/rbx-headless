@@ -1,0 +1,1234 @@
+Vector3 metatable = The metatable is locked | Vector3 | vector
+Vector3 setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Vector3)
+Vector3[1 number] ERR = S: invalid argument #2 (string expected, got number)
+Vector3[1 number]= ERR = 1 cannot be assigned to
+Vector3[1 string] ERR = 1 is not a valid member of Vector3
+Vector3[1 string]= ERR = 1 cannot be assigned to
+Vector3[{}] ERR = S: invalid argument #2 (string expected, got table)
+Vector3[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Vector3[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Vector3[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Vector3[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Vector3[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Vector3[Foo string] ERR = Foo is not a valid member of Vector3
+Vector3[Foo string]= ERR = Foo cannot be assigned to
+Vector3[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Vector3[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Vector2 metatable = The metatable is locked | Vector2 | userdata
+Vector2 setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Vector2)
+Vector2[1 number] ERR = S: invalid argument #2 (string expected, got number)
+Vector2[1 number]= ERR = 1 is not a valid member of Vector2
+Vector2[1 string] ERR = 1 is not a valid member of Vector2
+Vector2[1 string]= ERR = 1 is not a valid member of Vector2
+Vector2[{}] ERR = S: invalid argument #2 (string expected, got table)
+Vector2[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Vector2[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Vector2[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Vector2[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Vector2[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Vector2[Foo string] ERR = Foo is not a valid member of Vector2
+Vector2[Foo string]= ERR = Foo is not a valid member of Vector2
+Vector2[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Vector2[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+CFrame metatable = The metatable is locked | CFrame | userdata
+CFrame setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got CFrame)
+CFrame[1 number] ERR = S: invalid argument #2 (string expected, got number)
+CFrame[1 number]= ERR = 1 is not a valid member of CFrame
+CFrame[1 string] ERR = 1 is not a valid member of CFrame
+CFrame[1 string]= ERR = 1 is not a valid member of CFrame
+CFrame[{}] ERR = S: invalid argument #2 (string expected, got table)
+CFrame[{}]= ERR = S: invalid argument #2 (string expected, got table)
+CFrame[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+CFrame[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+CFrame[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+CFrame[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+CFrame[Foo string] ERR = Foo is not a valid member of CFrame
+CFrame[Foo string]= ERR = Foo is not a valid member of CFrame
+CFrame[nil] ERR = S: invalid argument #2 (string expected, got nil)
+CFrame[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Color3 metatable = The metatable is locked | Color3 | userdata
+Color3 setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Color3)
+Color3[1 number] ERR = S: invalid argument #2 (string expected, got number)
+Color3[1 number]= ERR = 1 is not a valid member of Color3
+Color3[1 string] ERR = 1 is not a valid member of Color3
+Color3[1 string]= ERR = 1 is not a valid member of Color3
+Color3[{}] ERR = S: invalid argument #2 (string expected, got table)
+Color3[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Color3[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Color3[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Color3[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Color3[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Color3[Foo string] ERR = Foo is not a valid member of Color3
+Color3[Foo string]= ERR = Foo is not a valid member of Color3
+Color3[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Color3[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+UDim2 metatable = The metatable is locked | UDim2 | userdata
+UDim2 setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got UDim2)
+UDim2[1 number] ERR = S: invalid argument #2 (string expected, got number)
+UDim2[1 number]= ERR = 1 is not a valid member of UDim2
+UDim2[1 string] ERR = 1 is not a valid member of UDim2
+UDim2[1 string]= ERR = 1 is not a valid member of UDim2
+UDim2[{}] ERR = S: invalid argument #2 (string expected, got table)
+UDim2[{}]= ERR = S: invalid argument #2 (string expected, got table)
+UDim2[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+UDim2[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+UDim2[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+UDim2[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+UDim2[Foo string] ERR = Foo is not a valid member of UDim2
+UDim2[Foo string]= ERR = Foo is not a valid member of UDim2
+UDim2[nil] ERR = S: invalid argument #2 (string expected, got nil)
+UDim2[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+UDim metatable = The metatable is locked | UDim | userdata
+UDim setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got UDim)
+UDim[1 number] ERR = '1' is not a valid member of UDim
+UDim[1 number]= ERR = 1 is not a valid member of UDim
+UDim[1 string] ERR = '1' is not a valid member of UDim
+UDim[1 string]= ERR = 1 is not a valid member of UDim
+UDim[{}] ERR = S: invalid argument #2 (string expected, got table)
+UDim[{}]= ERR = S: invalid argument #2 (string expected, got table)
+UDim[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+UDim[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+UDim[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+UDim[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+UDim[Foo string] ERR = 'Foo' is not a valid member of UDim
+UDim[Foo string]= ERR = Foo is not a valid member of UDim
+UDim[nil] ERR = S: invalid argument #2 (string expected, got nil)
+UDim[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Ray metatable = The metatable is locked | Ray | userdata
+Ray setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Ray)
+Ray[1 number] ERR = S: invalid argument #2 (string expected, got number)
+Ray[1 number]= ERR = 1 is not a valid member of Ray
+Ray[1 string] ERR = 1 is not a valid member of Ray
+Ray[1 string]= ERR = 1 is not a valid member of Ray
+Ray[{}] ERR = S: invalid argument #2 (string expected, got table)
+Ray[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Ray[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Ray[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Ray[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Ray[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Ray[Foo string] ERR = Foo is not a valid member of Ray
+Ray[Foo string]= ERR = Foo is not a valid member of Ray
+Ray[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Ray[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Region3 metatable = The metatable is locked | Region3 | userdata
+Region3 setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Region3)
+Region3[1 number] ERR = S: invalid argument #2 (string expected, got number)
+Region3[1 number]= ERR = 1 is not a valid member of Region3
+Region3[1 string] ERR = 1 is not a valid member of Region3
+Region3[1 string]= ERR = 1 is not a valid member of Region3
+Region3[{}] ERR = S: invalid argument #2 (string expected, got table)
+Region3[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Region3[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Region3[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Region3[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Region3[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Region3[Foo string] ERR = Foo is not a valid member of Region3
+Region3[Foo string]= ERR = Foo is not a valid member of Region3
+Region3[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Region3[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+DateTime metatable = The metatable is locked | DateTime | userdata
+DateTime setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got DateTime)
+DateTime[1 number] ERR = S: invalid argument #2 (string expected, got number)
+DateTime[1 number]= ERR = 1 is not a valid member of DateTime
+DateTime[1 string] ERR = 1 is not a valid member of DateTime
+DateTime[1 string]= ERR = 1 is not a valid member of DateTime
+DateTime[{}] ERR = S: invalid argument #2 (string expected, got table)
+DateTime[{}]= ERR = S: invalid argument #2 (string expected, got table)
+DateTime[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+DateTime[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+DateTime[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+DateTime[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+DateTime[Foo string] ERR = Foo is not a valid member of DateTime
+DateTime[Foo string]= ERR = Foo is not a valid member of DateTime
+DateTime[nil] ERR = S: invalid argument #2 (string expected, got nil)
+DateTime[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+TweenInfo metatable = The metatable is locked | TweenInfo | userdata
+TweenInfo setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got TweenInfo)
+TweenInfo[1 number] ERR = '1' is not a valid member of TweenInfo
+TweenInfo[1 number]= ERR = 1 is not a valid member of TweenInfo
+TweenInfo[1 string] ERR = '1' is not a valid member of TweenInfo
+TweenInfo[1 string]= ERR = 1 is not a valid member of TweenInfo
+TweenInfo[{}] ERR = S: invalid argument #2 (string expected, got table)
+TweenInfo[{}]= ERR = S: invalid argument #2 (string expected, got table)
+TweenInfo[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+TweenInfo[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+TweenInfo[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+TweenInfo[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+TweenInfo[Foo string] ERR = 'Foo' is not a valid member of TweenInfo
+TweenInfo[Foo string]= ERR = Foo is not a valid member of TweenInfo
+TweenInfo[nil] ERR = S: invalid argument #2 (string expected, got nil)
+TweenInfo[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+PathWaypoint metatable = The metatable is locked | PathWaypoint | userdata
+PathWaypoint setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got PathWaypoint)
+PathWaypoint[1 number] ERR = '1' is not a valid member of PathWaypoint
+PathWaypoint[1 number]= ERR = 1 is not a valid member of PathWaypoint
+PathWaypoint[1 string] ERR = '1' is not a valid member of PathWaypoint
+PathWaypoint[1 string]= ERR = 1 is not a valid member of PathWaypoint
+PathWaypoint[{}] ERR = S: invalid argument #2 (string expected, got table)
+PathWaypoint[{}]= ERR = S: invalid argument #2 (string expected, got table)
+PathWaypoint[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+PathWaypoint[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+PathWaypoint[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+PathWaypoint[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+PathWaypoint[Foo string] ERR = 'Foo' is not a valid member of PathWaypoint
+PathWaypoint[Foo string]= ERR = Foo is not a valid member of PathWaypoint
+PathWaypoint[nil] ERR = S: invalid argument #2 (string expected, got nil)
+PathWaypoint[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+RaycastParams metatable = The metatable is locked | RaycastParams | userdata
+RaycastParams setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got RaycastParams)
+RaycastParams[1 number] ERR = S: invalid argument #2 (string expected, got number)
+RaycastParams[1 number]= ERR = 1 is not a valid member of RaycastParams
+RaycastParams[1 string] ERR = 1 is not a valid member of RaycastParams
+RaycastParams[1 string]= ERR = 1 is not a valid member of RaycastParams
+RaycastParams[{}] ERR = S: invalid argument #2 (string expected, got table)
+RaycastParams[{}]= ERR = S: invalid argument #2 (string expected, got table)
+RaycastParams[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+RaycastParams[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+RaycastParams[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+RaycastParams[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+RaycastParams[Foo string] ERR = Foo is not a valid member of RaycastParams
+RaycastParams[Foo string]= ERR = Foo is not a valid member of RaycastParams
+RaycastParams[nil] ERR = S: invalid argument #2 (string expected, got nil)
+RaycastParams[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+OverlapParams metatable = The metatable is locked | OverlapParams | userdata
+OverlapParams setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got OverlapParams)
+OverlapParams[1 number] ERR = S: invalid argument #2 (string expected, got number)
+OverlapParams[1 number]= ERR = 1 is not a valid member of OverlapParams
+OverlapParams[1 string] ERR = 1 is not a valid member of OverlapParams
+OverlapParams[1 string]= ERR = 1 is not a valid member of OverlapParams
+OverlapParams[{}] ERR = S: invalid argument #2 (string expected, got table)
+OverlapParams[{}]= ERR = S: invalid argument #2 (string expected, got table)
+OverlapParams[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+OverlapParams[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+OverlapParams[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+OverlapParams[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+OverlapParams[Foo string] ERR = Foo is not a valid member of OverlapParams
+OverlapParams[Foo string]= ERR = Foo is not a valid member of OverlapParams
+OverlapParams[nil] ERR = S: invalid argument #2 (string expected, got nil)
+OverlapParams[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Enum metatable = The metatable is locked | Enum | userdata
+Enum setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Enum)
+Enum[1 number] ERR = 1 is not a valid member of "Enum.Material"
+Enum[1 number]= ERR = 1 is not a valid member of Enum
+Enum[1 string] ERR = 1 is not a valid member of "Enum.Material"
+Enum[1 string]= ERR = 1 is not a valid member of Enum
+Enum[{}] ERR = S: invalid argument #2 (string expected, got table)
+Enum[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Enum[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Enum[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Enum[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Enum[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Enum[Foo string] ERR = Foo is not a valid member of "Enum.Material"
+Enum[Foo string]= ERR = Foo is not a valid member of Enum
+Enum[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Enum[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Enums metatable = The metatable is locked | Enums | userdata
+Enums setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Enums)
+Enums[1 number] ERR = 1 is not a valid member of "Enum"
+Enums[1 number]= ERR = 1 is not a valid member of Enums
+Enums[1 string] ERR = 1 is not a valid member of "Enum"
+Enums[1 string]= ERR = 1 is not a valid member of Enums
+Enums[{}] ERR = S: invalid argument #2 (string expected, got table)
+Enums[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Enums[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Enums[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Enums[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Enums[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Enums[Foo string] ERR = Foo is not a valid member of "Enum"
+Enums[Foo string]= ERR = Foo is not a valid member of Enums
+Enums[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Enums[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+EnumItem metatable = The metatable is locked | EnumItem | userdata
+EnumItem setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got EnumItem)
+EnumItem[1 number] ERR = 1 is not a valid member of "Enum.Material.Wood"
+EnumItem[1 number]= ERR = 1 is not a valid member of EnumItem
+EnumItem[1 string] ERR = 1 is not a valid member of "Enum.Material.Wood"
+EnumItem[1 string]= ERR = 1 is not a valid member of EnumItem
+EnumItem[{}] ERR = S: invalid argument #2 (string expected, got table)
+EnumItem[{}]= ERR = S: invalid argument #2 (string expected, got table)
+EnumItem[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+EnumItem[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+EnumItem[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+EnumItem[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+EnumItem[Foo string] ERR = Foo is not a valid member of "Enum.Material.Wood"
+EnumItem[Foo string]= ERR = Foo is not a valid member of EnumItem
+EnumItem[nil] ERR = S: invalid argument #2 (string expected, got nil)
+EnumItem[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+SecurityCapabilities metatable = The metatable is locked | SecurityCapabilities | userdata
+SecurityCapabilities setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got SecurityCapabilities)
+SecurityCapabilities[1 number] ERR = S: invalid argument #2 (string expected, got number)
+SecurityCapabilities[1 number]= ERR = 1 is not a valid member of SecurityCapabilities
+SecurityCapabilities[1 string] ERR = 1 is not a valid member of SecurityCapabilities
+SecurityCapabilities[1 string]= ERR = 1 is not a valid member of SecurityCapabilities
+SecurityCapabilities[{}] ERR = S: invalid argument #2 (string expected, got table)
+SecurityCapabilities[{}]= ERR = S: invalid argument #2 (string expected, got table)
+SecurityCapabilities[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+SecurityCapabilities[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+SecurityCapabilities[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+SecurityCapabilities[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+SecurityCapabilities[Foo string] ERR = Foo is not a valid member of SecurityCapabilities
+SecurityCapabilities[Foo string]= ERR = Foo is not a valid member of SecurityCapabilities
+SecurityCapabilities[nil] ERR = S: invalid argument #2 (string expected, got nil)
+SecurityCapabilities[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+User metatable = The metatable is locked | User | userdata
+User setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got User)
+User[1 number] ERR = S: invalid argument #2 (string expected, got number)
+User[1 number]= ERR = 1 is not a valid member of User
+User[1 string] ERR = 1 is not a valid member of User
+User[1 string]= ERR = 1 is not a valid member of User
+User[{}] ERR = S: invalid argument #2 (string expected, got table)
+User[{}]= ERR = S: invalid argument #2 (string expected, got table)
+User[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+User[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+User[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+User[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+User[Foo string] ERR = Foo is not a valid member of User
+User[Foo string]= ERR = Foo is not a valid member of User
+User[nil] ERR = S: invalid argument #2 (string expected, got nil)
+User[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Font metatable = The metatable is locked | Font | userdata
+Font setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Font)
+Font[1 number] ERR = '1' is not a valid member of Font
+Font[1 number]= ERR = 1 is not a valid member of Font
+Font[1 string] ERR = '1' is not a valid member of Font
+Font[1 string]= ERR = 1 is not a valid member of Font
+Font[{}] ERR = S: invalid argument #2 (string expected, got table)
+Font[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Font[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Font[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Font[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Font[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Font[Foo string] ERR = 'Foo' is not a valid member of Font
+Font[Foo string]= ERR = Foo is not a valid member of Font
+Font[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Font[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Random metatable = The metatable is locked | Random | userdata
+Random setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Random)
+Random[1 number] ERR = S: invalid argument #2 (string expected, got number)
+Random[1 number]= ERR = 1 is not a valid member of Random
+Random[1 string] ERR = 1 is not a valid member of Random
+Random[1 string]= ERR = 1 is not a valid member of Random
+Random[{}] ERR = S: invalid argument #2 (string expected, got table)
+Random[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Random[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Random[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Random[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Random[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Random[Foo string] ERR = Foo is not a valid member of Random
+Random[Foo string]= ERR = Foo is not a valid member of Random
+Random[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Random[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Signal metatable = The metatable is locked | RBXScriptSignal | userdata
+Signal setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got RBXScriptSignal)
+Signal[1 number] ERR = 1 is not a valid member of RBXScriptSignal
+Signal[1 number]= ERR = 1 is not a valid member of RBXScriptSignal
+Signal[1 string] ERR = 1 is not a valid member of RBXScriptSignal
+Signal[1 string]= ERR = 1 is not a valid member of RBXScriptSignal
+Signal[{}] ERR = S: invalid argument #2 (string expected, got table)
+Signal[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Signal[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Signal[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Signal[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Signal[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Signal[Foo string] ERR = Foo is not a valid member of RBXScriptSignal
+Signal[Foo string]= ERR = Foo is not a valid member of RBXScriptSignal
+Signal[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Signal[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+BrickColor metatable = The metatable is locked | BrickColor | userdata
+BrickColor setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got BrickColor)
+BrickColor[1 number] ERR = '1' is not a valid member of BrickColor
+BrickColor[1 number]= ERR = 1 is not a valid member of BrickColor
+BrickColor[1 string] ERR = '1' is not a valid member of BrickColor
+BrickColor[1 string]= ERR = 1 is not a valid member of BrickColor
+BrickColor[{}] ERR = S: invalid argument #2 (string expected, got table)
+BrickColor[{}]= ERR = S: invalid argument #2 (string expected, got table)
+BrickColor[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+BrickColor[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+BrickColor[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+BrickColor[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+BrickColor[Foo string] ERR = 'Foo' is not a valid member of BrickColor
+BrickColor[Foo string]= ERR = Foo is not a valid member of BrickColor
+BrickColor[nil] ERR = S: invalid argument #2 (string expected, got nil)
+BrickColor[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+NumberRange metatable = The metatable is locked | NumberRange | userdata
+NumberRange setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got NumberRange)
+NumberRange[1 number] ERR = '1' is not a valid member of NumberRange
+NumberRange[1 number]= ERR = 1 is not a valid member of NumberRange
+NumberRange[1 string] ERR = '1' is not a valid member of NumberRange
+NumberRange[1 string]= ERR = 1 is not a valid member of NumberRange
+NumberRange[{}] ERR = S: invalid argument #2 (string expected, got table)
+NumberRange[{}]= ERR = S: invalid argument #2 (string expected, got table)
+NumberRange[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+NumberRange[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+NumberRange[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+NumberRange[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+NumberRange[Foo string] ERR = 'Foo' is not a valid member of NumberRange
+NumberRange[Foo string]= ERR = Foo is not a valid member of NumberRange
+NumberRange[nil] ERR = S: invalid argument #2 (string expected, got nil)
+NumberRange[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+NumberSequence metatable = The metatable is locked | NumberSequence | userdata
+NumberSequence setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got NumberSequence)
+NumberSequence[1 number] ERR = '1' is not a valid member of NumberSequence
+NumberSequence[1 number]= ERR = 1 is not a valid member of NumberSequence
+NumberSequence[1 string] ERR = '1' is not a valid member of NumberSequence
+NumberSequence[1 string]= ERR = 1 is not a valid member of NumberSequence
+NumberSequence[{}] ERR = S: invalid argument #2 (string expected, got table)
+NumberSequence[{}]= ERR = S: invalid argument #2 (string expected, got table)
+NumberSequence[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+NumberSequence[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+NumberSequence[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+NumberSequence[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+NumberSequence[Foo string] ERR = 'Foo' is not a valid member of NumberSequence
+NumberSequence[Foo string]= ERR = Foo is not a valid member of NumberSequence
+NumberSequence[nil] ERR = S: invalid argument #2 (string expected, got nil)
+NumberSequence[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+ColorSequence metatable = The metatable is locked | ColorSequence | userdata
+ColorSequence setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got ColorSequence)
+ColorSequence[1 number] ERR = '1' is not a valid member of ColorSequence
+ColorSequence[1 number]= ERR = 1 is not a valid member of ColorSequence
+ColorSequence[1 string] ERR = '1' is not a valid member of ColorSequence
+ColorSequence[1 string]= ERR = 1 is not a valid member of ColorSequence
+ColorSequence[{}] ERR = S: invalid argument #2 (string expected, got table)
+ColorSequence[{}]= ERR = S: invalid argument #2 (string expected, got table)
+ColorSequence[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+ColorSequence[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+ColorSequence[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+ColorSequence[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+ColorSequence[Foo string] ERR = 'Foo' is not a valid member of ColorSequence
+ColorSequence[Foo string]= ERR = Foo is not a valid member of ColorSequence
+ColorSequence[nil] ERR = S: invalid argument #2 (string expected, got nil)
+ColorSequence[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+PhysicalProperties metatable = The metatable is locked | PhysicalProperties | userdata
+PhysicalProperties setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got PhysicalProperties)
+PhysicalProperties[1 number] ERR = '1' is not a valid member of PhysicalProperties
+PhysicalProperties[1 number]= ERR = 1 is not a valid member of PhysicalProperties
+PhysicalProperties[1 string] ERR = '1' is not a valid member of PhysicalProperties
+PhysicalProperties[1 string]= ERR = 1 is not a valid member of PhysicalProperties
+PhysicalProperties[{}] ERR = S: invalid argument #2 (string expected, got table)
+PhysicalProperties[{}]= ERR = S: invalid argument #2 (string expected, got table)
+PhysicalProperties[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+PhysicalProperties[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+PhysicalProperties[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+PhysicalProperties[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+PhysicalProperties[Foo string] ERR = 'Foo' is not a valid member of PhysicalProperties
+PhysicalProperties[Foo string]= ERR = Foo is not a valid member of PhysicalProperties
+PhysicalProperties[nil] ERR = S: invalid argument #2 (string expected, got nil)
+PhysicalProperties[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Rect metatable = The metatable is locked | Rect | userdata
+Rect setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Rect)
+Rect[1 number] ERR = '1' is not a valid member of Rect
+Rect[1 number]= ERR = 1 is not a valid member of Rect
+Rect[1 string] ERR = '1' is not a valid member of Rect
+Rect[1 string]= ERR = 1 is not a valid member of Rect
+Rect[{}] ERR = S: invalid argument #2 (string expected, got table)
+Rect[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Rect[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Rect[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Rect[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Rect[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Rect[Foo string] ERR = 'Foo' is not a valid member of Rect
+Rect[Foo string]= ERR = Foo is not a valid member of Rect
+Rect[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Rect[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Axes metatable = The metatable is locked | Axes | userdata
+Axes setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Axes)
+Axes[1 number] ERR = '1' is not a valid member of Axes
+Axes[1 number]= ERR = 1 is not a valid member of Axes
+Axes[1 string] ERR = '1' is not a valid member of Axes
+Axes[1 string]= ERR = 1 is not a valid member of Axes
+Axes[{}] ERR = S: invalid argument #2 (string expected, got table)
+Axes[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Axes[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Axes[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Axes[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Axes[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Axes[Foo string] ERR = 'Foo' is not a valid member of Axes
+Axes[Foo string]= ERR = Foo is not a valid member of Axes
+Axes[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Axes[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Faces metatable = The metatable is locked | Faces | userdata
+Faces setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Faces)
+Faces[1 number] ERR = '1' is not a valid member of Faces
+Faces[1 number]= ERR = 1 is not a valid member of Faces
+Faces[1 string] ERR = '1' is not a valid member of Faces
+Faces[1 string]= ERR = 1 is not a valid member of Faces
+Faces[{}] ERR = S: invalid argument #2 (string expected, got table)
+Faces[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Faces[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Faces[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Faces[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Faces[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Faces[Foo string] ERR = 'Foo' is not a valid member of Faces
+Faces[Foo string]= ERR = Foo is not a valid member of Faces
+Faces[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Faces[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Content metatable = The metatable is locked | Content | userdata
+Content setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Content)
+Content[1 number] ERR = S: invalid argument #2 (string expected, got number)
+Content[1 number]= ERR = 1 is not a valid member of Content
+Content[1 string] ERR = 1 is not a valid member of Content
+Content[1 string]= ERR = 1 is not a valid member of Content
+Content[{}] ERR = S: invalid argument #2 (string expected, got table)
+Content[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Content[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Content[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Content[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Content[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Content[Foo string] ERR = Foo is not a valid member of Content
+Content[Foo string]= ERR = Foo is not a valid member of Content
+Content[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Content[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+FloatCurveKey metatable = The metatable is locked | FloatCurveKey | userdata
+FloatCurveKey setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got FloatCurveKey)
+FloatCurveKey[1 number] ERR = '1' is not a valid member of FloatCurveKey
+FloatCurveKey[1 number]= ERR = 1 is not a valid member of FloatCurveKey
+FloatCurveKey[1 string] ERR = '1' is not a valid member of FloatCurveKey
+FloatCurveKey[1 string]= ERR = 1 is not a valid member of FloatCurveKey
+FloatCurveKey[{}] ERR = S: invalid argument #2 (string expected, got table)
+FloatCurveKey[{}]= ERR = S: invalid argument #2 (string expected, got table)
+FloatCurveKey[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+FloatCurveKey[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+FloatCurveKey[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+FloatCurveKey[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+FloatCurveKey[Foo string] ERR = 'Foo' is not a valid member of FloatCurveKey
+FloatCurveKey[Foo string]= ERR = Foo is not a valid member of FloatCurveKey
+FloatCurveKey[nil] ERR = S: invalid argument #2 (string expected, got nil)
+FloatCurveKey[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+RotationCurveKey metatable = The metatable is locked | RotationCurveKey | userdata
+RotationCurveKey setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got RotationCurveKey)
+RotationCurveKey[1 number] ERR = '1' is not a valid member of RotationCurveKey
+RotationCurveKey[1 number]= ERR = 1 is not a valid member of RotationCurveKey
+RotationCurveKey[1 string] ERR = '1' is not a valid member of RotationCurveKey
+RotationCurveKey[1 string]= ERR = 1 is not a valid member of RotationCurveKey
+RotationCurveKey[{}] ERR = S: invalid argument #2 (string expected, got table)
+RotationCurveKey[{}]= ERR = S: invalid argument #2 (string expected, got table)
+RotationCurveKey[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+RotationCurveKey[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+RotationCurveKey[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+RotationCurveKey[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+RotationCurveKey[Foo string] ERR = 'Foo' is not a valid member of RotationCurveKey
+RotationCurveKey[Foo string]= ERR = Foo is not a valid member of RotationCurveKey
+RotationCurveKey[nil] ERR = S: invalid argument #2 (string expected, got nil)
+RotationCurveKey[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+ValueCurveKey metatable = The metatable is locked | ValueCurveKey | userdata
+ValueCurveKey setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got ValueCurveKey)
+ValueCurveKey[1 number] ERR = '1' is not a valid member of ValueCurveKey
+ValueCurveKey[1 number]= ERR = 1 is not a valid member of ValueCurveKey
+ValueCurveKey[1 string] ERR = '1' is not a valid member of ValueCurveKey
+ValueCurveKey[1 string]= ERR = 1 is not a valid member of ValueCurveKey
+ValueCurveKey[{}] ERR = S: invalid argument #2 (string expected, got table)
+ValueCurveKey[{}]= ERR = S: invalid argument #2 (string expected, got table)
+ValueCurveKey[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+ValueCurveKey[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+ValueCurveKey[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+ValueCurveKey[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+ValueCurveKey[Foo string] ERR = 'Foo' is not a valid member of ValueCurveKey
+ValueCurveKey[Foo string]= ERR = Foo is not a valid member of ValueCurveKey
+ValueCurveKey[nil] ERR = S: invalid argument #2 (string expected, got nil)
+ValueCurveKey[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Path2DControlPoint metatable = The metatable is locked | Path2DControlPoint | userdata
+Path2DControlPoint setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Path2DControlPoint)
+Path2DControlPoint[1 number] ERR = '1' is not a valid member of Path2DControlPoint
+Path2DControlPoint[1 number]= ERR = 1 is not a valid member of Path2DControlPoint
+Path2DControlPoint[1 string] ERR = '1' is not a valid member of Path2DControlPoint
+Path2DControlPoint[1 string]= ERR = 1 is not a valid member of Path2DControlPoint
+Path2DControlPoint[{}] ERR = S: invalid argument #2 (string expected, got table)
+Path2DControlPoint[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Path2DControlPoint[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Path2DControlPoint[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Path2DControlPoint[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Path2DControlPoint[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Path2DControlPoint[Foo string] ERR = 'Foo' is not a valid member of Path2DControlPoint
+Path2DControlPoint[Foo string]= ERR = Foo is not a valid member of Path2DControlPoint
+Path2DControlPoint[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Path2DControlPoint[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+CellId metatable = The metatable is locked | CellId | userdata
+CellId setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got CellId)
+CellId[1 number] ERR = '1' is not a valid member of CellId
+CellId[1 number]= ERR = 1 is not a valid member of CellId
+CellId[1 string] ERR = '1' is not a valid member of CellId
+CellId[1 string]= ERR = 1 is not a valid member of CellId
+CellId[{}] ERR = S: invalid argument #2 (string expected, got table)
+CellId[{}]= ERR = S: invalid argument #2 (string expected, got table)
+CellId[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+CellId[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+CellId[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+CellId[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+CellId[Foo string] ERR = 'Foo' is not a valid member of CellId
+CellId[Foo string]= ERR = Foo is not a valid member of CellId
+CellId[nil] ERR = S: invalid argument #2 (string expected, got nil)
+CellId[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+DockWidgetPluginGuiInfo metatable = The metatable is locked | DockWidgetPluginGuiInfo | userdata
+DockWidgetPluginGuiInfo setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got DockWidgetPluginGuiInfo)
+DockWidgetPluginGuiInfo[1 number] ERR = '1' is not a valid member of DockWidgetPluginGuiInfo
+DockWidgetPluginGuiInfo[1 number]= ERR = 1 is not a valid member of DockWidgetPluginGuiInfo
+DockWidgetPluginGuiInfo[1 string] ERR = '1' is not a valid member of DockWidgetPluginGuiInfo
+DockWidgetPluginGuiInfo[1 string]= ERR = 1 is not a valid member of DockWidgetPluginGuiInfo
+DockWidgetPluginGuiInfo[{}] ERR = S: invalid argument #2 (string expected, got table)
+DockWidgetPluginGuiInfo[{}]= ERR = S: invalid argument #2 (string expected, got table)
+DockWidgetPluginGuiInfo[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+DockWidgetPluginGuiInfo[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+DockWidgetPluginGuiInfo[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+DockWidgetPluginGuiInfo[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+DockWidgetPluginGuiInfo[Foo string] ERR = 'Foo' is not a valid member of DockWidgetPluginGuiInfo
+DockWidgetPluginGuiInfo[Foo string]= ERR = Foo is not a valid member of DockWidgetPluginGuiInfo
+DockWidgetPluginGuiInfo[nil] ERR = S: invalid argument #2 (string expected, got nil)
+DockWidgetPluginGuiInfo[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+Instance metatable = The metatable is locked | Instance | userdata
+Instance setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got Instance)
+Instance[1 number] ERR = 1 is not a valid member of Workspace "Workspace"
+Instance[1 number]= ERR = S: invalid argument #2 (string expected, got number)
+Instance[1 string] ERR = 1 is not a valid member of Workspace "Workspace"
+Instance[1 string]= ERR = 1 is not a valid member of Workspace "Workspace"
+Instance[{}] ERR = S: invalid argument #2 (string expected, got table)
+Instance[{}]= ERR = S: invalid argument #2 (string expected, got table)
+Instance[true boolean] ERR = S: invalid argument #2 (string expected, got boolean)
+Instance[true boolean]= ERR = S: invalid argument #2 (string expected, got boolean)
+Instance[1, 2, 3 vector] ERR = S: invalid argument #2 (string expected, got Vector3)
+Instance[1, 2, 3 vector]= ERR = S: invalid argument #2 (string expected, got Vector3)
+Instance[Foo string] ERR = Foo is not a valid member of Workspace "Workspace"
+Instance[Foo string]= ERR = Foo is not a valid member of Workspace "Workspace"
+Instance[nil] ERR = S: invalid argument #2 (string expected, got nil)
+Instance[nil]= ERR = S: invalid argument #2 (string expected, got nil)
+SharedTable metatable = The metatable is locked | SharedTable | userdata
+SharedTable setmetatable ERR = S: invalid argument #1 to 'setmetatable' (table expected, got SharedTable)
+SharedTable[1 number] = nil
+SharedTable[1 string] = nil
+SharedTable[{}] ERR = S: SharedTable keys can only be strings or numbers.
+SharedTable[true boolean] ERR = S: SharedTable keys can only be strings or numbers.
+SharedTable[1, 2, 3 vector] ERR = S: SharedTable keys can only be strings or numbers.
+SharedTable[Foo string] = nil
+SharedTable[nil] ERR = S: SharedTable keys can only be strings or numbers.
+FloatCurveKey.Time Linear=none = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=nil = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=str = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=digit = 2 | {Linear, 2, 1, nil, nil}
+FloatCurveKey.Time Linear=num = 1.5 | {Linear, 1.5, 1, nil, nil}
+FloatCurveKey.Time Linear=neg = -1 | {Linear, -1, 1, nil, nil}
+FloatCurveKey.Time Linear=tbl = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=bool = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=fn = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=inst = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=v3 = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=v2 = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=cf = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=enum = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Linear=inf = inf | {Linear, INF, 1, nil, nil}
+FloatCurveKey.Time Linear=nan = nil:nil | {Linear, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=none = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=nil = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=str = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=digit = 2 | {Cubic, 2, 1, nil, nil}
+FloatCurveKey.Time Cubic=num = 1.5 | {Cubic, 1.5, 1, nil, nil}
+FloatCurveKey.Time Cubic=neg = -1 | {Cubic, -1, 1, nil, nil}
+FloatCurveKey.Time Cubic=tbl = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=bool = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=fn = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=inst = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=v3 = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=v2 = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=cf = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=enum = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Time Cubic=inf = inf | {Cubic, INF, 1, nil, nil}
+FloatCurveKey.Time Cubic=nan = nil:nil | {Cubic, NAN, 1, nil, nil}
+FloatCurveKey.Value Linear=none = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=nil = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=str = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=digit = 2 | {Linear, 1, 2, nil, nil}
+FloatCurveKey.Value Linear=num = 1.5 | {Linear, 1, 1.5, nil, nil}
+FloatCurveKey.Value Linear=neg = -1 | {Linear, 1, -1, nil, nil}
+FloatCurveKey.Value Linear=tbl = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=bool = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=fn = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=inst = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=v3 = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=v2 = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=cf = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=enum = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Linear=inf = inf | {Linear, 1, INF, nil, nil}
+FloatCurveKey.Value Linear=nan = nil:nil | {Linear, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=none = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=nil = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=str = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=digit = 2 | {Cubic, 1, 2, nil, nil}
+FloatCurveKey.Value Cubic=num = 1.5 | {Cubic, 1, 1.5, nil, nil}
+FloatCurveKey.Value Cubic=neg = -1 | {Cubic, 1, -1, nil, nil}
+FloatCurveKey.Value Cubic=tbl = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=bool = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=fn = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=inst = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=v3 = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=v2 = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=cf = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=enum = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Value Cubic=inf = inf | {Cubic, 1, INF, nil, nil}
+FloatCurveKey.Value Cubic=nan = nil:nil | {Cubic, 1, NAN, nil, nil}
+FloatCurveKey.Interpolation Linear=none ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=nil ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=str ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=digit ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=num ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=neg ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=tbl ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=bool ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=fn ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=inst ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=v3 ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=v2 ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=cf ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=enum ERR = Invalid type 'Material' for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=inf ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Linear=nan ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=none ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=nil ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=str ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=digit ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=num ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=neg ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=tbl ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=bool ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=fn ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=inst ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=v3 ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=v2 ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=cf ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=enum ERR = Invalid type 'Material' for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=inf ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.Interpolation Cubic=nan ERR = Invalid value for enum 'KeyInterpolationMode'
+FloatCurveKey.LeftTangent Linear=none = nil:nil | {Linear, 1, 1, nil, nil}
+FloatCurveKey.LeftTangent Linear=nil = nil:nil | {Linear, 1, 1, nil, nil}
+FloatCurveKey.LeftTangent Linear=str = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=digit = 2 | {Linear, 1, 1, 2, nil}
+FloatCurveKey.LeftTangent Linear=num = 1.5 | {Linear, 1, 1, 1.5, nil}
+FloatCurveKey.LeftTangent Linear=neg = -1 | {Linear, 1, 1, -1, nil}
+FloatCurveKey.LeftTangent Linear=tbl = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=bool = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=fn = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=inst = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=v3 = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=v2 = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=cf = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=enum = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Linear=inf = inf | {Linear, 1, 1, INF, nil}
+FloatCurveKey.LeftTangent Linear=nan = nan | {Linear, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=none = nil:nil | {Cubic, 1, 1, nil, nil}
+FloatCurveKey.LeftTangent Cubic=nil = nil:nil | {Cubic, 1, 1, nil, nil}
+FloatCurveKey.LeftTangent Cubic=str = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=digit = 2 | {Cubic, 1, 1, 2, nil}
+FloatCurveKey.LeftTangent Cubic=num = 1.5 | {Cubic, 1, 1, 1.5, nil}
+FloatCurveKey.LeftTangent Cubic=neg = -1 | {Cubic, 1, 1, -1, nil}
+FloatCurveKey.LeftTangent Cubic=tbl = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=bool = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=fn = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=inst = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=v3 = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=v2 = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=cf = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=enum = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.LeftTangent Cubic=inf = inf | {Cubic, 1, 1, INF, nil}
+FloatCurveKey.LeftTangent Cubic=nan = nan | {Cubic, 1, 1, NAN, nil}
+FloatCurveKey.RightTangent Linear=none = nil:nil | {Linear, 1, 1, nil, nil}
+FloatCurveKey.RightTangent Linear=nil = nil:nil | {Linear, 1, 1, nil, nil}
+FloatCurveKey.RightTangent Linear=str ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=digit ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=num ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=neg ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=tbl ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=bool ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=fn ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=inst ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=v3 ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=v2 ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=cf ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=enum ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=inf ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Linear=nan ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+FloatCurveKey.RightTangent Cubic=none = nil:nil | {Cubic, 1, 1, nil, nil}
+FloatCurveKey.RightTangent Cubic=nil = nil:nil | {Cubic, 1, 1, nil, nil}
+FloatCurveKey.RightTangent Cubic=str = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=digit = 2 | {Cubic, 1, 1, nil, 2}
+FloatCurveKey.RightTangent Cubic=num = 1.5 | {Cubic, 1, 1, nil, 1.5}
+FloatCurveKey.RightTangent Cubic=neg = -1 | {Cubic, 1, 1, nil, -1}
+FloatCurveKey.RightTangent Cubic=tbl = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=bool = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=fn = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=inst = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=v3 = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=v2 = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=cf = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=enum = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey.RightTangent Cubic=inf = inf | {Cubic, 1, 1, nil, INF}
+FloatCurveKey.RightTangent Cubic=nan = nan | {Cubic, 1, 1, nil, NAN}
+FloatCurveKey clears = nil | 3 | {Linear, 1, 1, 3, nil}
+FloatCurveKey eq = true | false
+RotationCurveKey.Time Linear=none = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=nil = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=str = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=digit = 2 | {Linear, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=num = 1.5 | {Linear, 1.5, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=neg = -1 | {Linear, -1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=tbl = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=bool = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=fn = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=inst = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=v3 = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=v2 = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=cf = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=enum = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=inf = inf | {Linear, INF, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Linear=nan = nil:nil | {Linear, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=none = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=nil = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=str = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=digit = 2 | {Cubic, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=num = 1.5 | {Cubic, 1.5, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=neg = -1 | {Cubic, -1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=tbl = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=bool = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=fn = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=inst = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=v3 = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=v2 = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=cf = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=enum = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=inf = inf | {Cubic, INF, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Time Cubic=nan = nil:nil | {Cubic, NAN, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=none = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=nil = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=str = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=digit = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=num = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=neg = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=tbl = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=bool = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=fn = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=inst = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=v3 = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=v2 = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=cf = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=enum = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=inf = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Linear=nan = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=none = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=nil = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=str = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=digit = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=num = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=neg = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=tbl = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=bool = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=fn = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=inst = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=v3 = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=v2 = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=cf = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=enum = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=inf = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Value Cubic=nan = CFrame:0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}
+RotationCurveKey.Interpolation Linear=none ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=nil ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=str ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=digit ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=num ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=neg ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=tbl ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=bool ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=fn ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=inst ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=v3 ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=v2 ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=cf ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=enum ERR = Invalid type 'Material' for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=inf ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Linear=nan ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=none ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=nil ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=str ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=digit ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=num ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=neg ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=tbl ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=bool ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=fn ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=inst ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=v3 ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=v2 ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=cf ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=enum ERR = Invalid type 'Material' for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=inf ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.Interpolation Cubic=nan ERR = Invalid value for enum 'KeyInterpolationMode'
+RotationCurveKey.LeftTangent Linear=none = nil:nil | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, nil, 0}
+RotationCurveKey.LeftTangent Linear=nil = nil:nil | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, nil, 0}
+RotationCurveKey.LeftTangent Linear=str = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=digit = 2 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0}
+RotationCurveKey.LeftTangent Linear=num = 1.5 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0}
+RotationCurveKey.LeftTangent Linear=neg = -1 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 0}
+RotationCurveKey.LeftTangent Linear=tbl = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=bool = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=fn = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=inst = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=v3 = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=v2 = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=cf = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=enum = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Linear=inf = inf | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, INF, 0}
+RotationCurveKey.LeftTangent Linear=nan = nan | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=none = nil:nil | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, nil, 0}
+RotationCurveKey.LeftTangent Cubic=nil = nil:nil | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, nil, 0}
+RotationCurveKey.LeftTangent Cubic=str = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=digit = 2 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0}
+RotationCurveKey.LeftTangent Cubic=num = 1.5 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0}
+RotationCurveKey.LeftTangent Cubic=neg = -1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 0}
+RotationCurveKey.LeftTangent Cubic=tbl = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=bool = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=fn = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=inst = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=v3 = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=v2 = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=cf = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=enum = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.LeftTangent Cubic=inf = inf | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, INF, 0}
+RotationCurveKey.LeftTangent Cubic=nan = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, NAN, 0}
+RotationCurveKey.RightTangent Linear=none = nil:nil | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, nil}
+RotationCurveKey.RightTangent Linear=nil = nil:nil | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, nil}
+RotationCurveKey.RightTangent Linear=str ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=digit ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=num ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=neg ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=tbl ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=bool ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=fn ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=inst ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=v3 ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=v2 ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=cf ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=enum ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=inf ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Linear=nan ERR = Attempting to set a right tangent value on a curve key but the interpolation mode is not Cubic
+RotationCurveKey.RightTangent Cubic=none = nil:nil | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, nil}
+RotationCurveKey.RightTangent Cubic=nil = nil:nil | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, nil}
+RotationCurveKey.RightTangent Cubic=str = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=digit = 2 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2}
+RotationCurveKey.RightTangent Cubic=num = 1.5 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5}
+RotationCurveKey.RightTangent Cubic=neg = -1 | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1}
+RotationCurveKey.RightTangent Cubic=tbl = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=bool = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=fn = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=inst = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=v3 = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=v2 = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=cf = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=enum = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey.RightTangent Cubic=inf = inf | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, INF}
+RotationCurveKey.RightTangent Cubic=nan = nan | {Cubic, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, NAN}
+RotationCurveKey clears = nil | 3 | {Linear, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 3, nil}
+RotationCurveKey eq = true | false
+ValueCurveKey.Time Linear=none = nil:nil | 
+ValueCurveKey.Time Linear=nil = nil:nil | 
+ValueCurveKey.Time Linear=str = nil:nil | 
+ValueCurveKey.Time Linear=digit = 2 | 
+ValueCurveKey.Time Linear=num = 1.5 | 
+ValueCurveKey.Time Linear=neg = -1 | 
+ValueCurveKey.Time Linear=tbl = nil:nil | 
+ValueCurveKey.Time Linear=bool = nil:nil | 
+ValueCurveKey.Time Linear=fn = nil:nil | 
+ValueCurveKey.Time Linear=inst = nil:nil | 
+ValueCurveKey.Time Linear=v3 = nil:nil | 
+ValueCurveKey.Time Linear=v2 = nil:nil | 
+ValueCurveKey.Time Linear=cf = nil:nil | 
+ValueCurveKey.Time Linear=enum = nil:nil | 
+ValueCurveKey.Time Linear=inf = inf | 
+ValueCurveKey.Time Linear=nan = nil:nil | 
+ValueCurveKey.Time Cubic=none = nil:nil | 
+ValueCurveKey.Time Cubic=nil = nil:nil | 
+ValueCurveKey.Time Cubic=str = nil:nil | 
+ValueCurveKey.Time Cubic=digit = 2 | 
+ValueCurveKey.Time Cubic=num = 1.5 | 
+ValueCurveKey.Time Cubic=neg = -1 | 
+ValueCurveKey.Time Cubic=tbl = nil:nil | 
+ValueCurveKey.Time Cubic=bool = nil:nil | 
+ValueCurveKey.Time Cubic=fn = nil:nil | 
+ValueCurveKey.Time Cubic=inst = nil:nil | 
+ValueCurveKey.Time Cubic=v3 = nil:nil | 
+ValueCurveKey.Time Cubic=v2 = nil:nil | 
+ValueCurveKey.Time Cubic=cf = nil:nil | 
+ValueCurveKey.Time Cubic=enum = nil:nil | 
+ValueCurveKey.Time Cubic=inf = inf | 
+ValueCurveKey.Time Cubic=nan = nil:nil | 
+ValueCurveKey.Value Linear=none ERR = Failed to get input value for setValue of ValueCurveKey
+ValueCurveKey.Value Linear=nil ERR = Failed to get input value for setValue of ValueCurveKey
+ValueCurveKey.Value Linear=str = string:x | 
+ValueCurveKey.Value Linear=digit = string:2 | 
+ValueCurveKey.Value Linear=num = 1.5 | 
+ValueCurveKey.Value Linear=neg = -1 | 
+ValueCurveKey.Value Linear=tbl = table#0 | 
+ValueCurveKey.Value Linear=bool = boolean:true | 
+ValueCurveKey.Value Linear=fn = function | 
+ValueCurveKey.Value Linear=inst = <Workspace> | 
+ValueCurveKey.Value Linear=v3 = Vector3:1, 2, 3 | 
+ValueCurveKey.Value Linear=v2 = Vector2:3, 4 | 
+ValueCurveKey.Value Linear=cf = CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1 | 
+ValueCurveKey.Value Linear=enum = EnumItem:Enum.Material.Wood | 
+ValueCurveKey.Value Linear=inf = inf | 
+ValueCurveKey.Value Linear=nan = nan | 
+ValueCurveKey.Value Cubic=none ERR = Failed to get input value for setValue of ValueCurveKey
+ValueCurveKey.Value Cubic=nil ERR = Failed to get input value for setValue of ValueCurveKey
+ValueCurveKey.Value Cubic=str = string:x | 
+ValueCurveKey.Value Cubic=digit = string:2 | 
+ValueCurveKey.Value Cubic=num = 1.5 | 
+ValueCurveKey.Value Cubic=neg = -1 | 
+ValueCurveKey.Value Cubic=tbl = table#0 | 
+ValueCurveKey.Value Cubic=bool = boolean:true | 
+ValueCurveKey.Value Cubic=fn = function | 
+ValueCurveKey.Value Cubic=inst = <Workspace> | 
+ValueCurveKey.Value Cubic=v3 = Vector3:1, 2, 3 | 
+ValueCurveKey.Value Cubic=v2 = Vector2:3, 4 | 
+ValueCurveKey.Value Cubic=cf = CFrame:1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1 | 
+ValueCurveKey.Value Cubic=enum = EnumItem:Enum.Material.Wood | 
+ValueCurveKey.Value Cubic=inf = inf | 
+ValueCurveKey.Value Cubic=nan = nan | 
+ValueCurveKey.Interpolation Linear=none ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=nil ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=str ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=digit ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=num ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=neg ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=tbl ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=bool ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=fn ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=inst ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=v3 ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=v2 ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=cf ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=enum ERR = Invalid type 'Material' for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=inf ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Linear=nan ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=none ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=nil ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=str ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=digit ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=num ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=neg ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=tbl ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=bool ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=fn ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=inst ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=v3 ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=v2 ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=cf ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=enum ERR = Invalid type 'Material' for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=inf ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.Interpolation Cubic=nan ERR = Invalid value for enum 'KeyInterpolationMode'
+ValueCurveKey.LeftTangent Linear=none = nil:nil | 
+ValueCurveKey.LeftTangent Linear=nil = nil:nil | 
+ValueCurveKey.LeftTangent Linear=str = nan | 
+ValueCurveKey.LeftTangent Linear=digit = 2 | 
+ValueCurveKey.LeftTangent Linear=num = 1.5 | 
+ValueCurveKey.LeftTangent Linear=neg = -1 | 
+ValueCurveKey.LeftTangent Linear=tbl = nan | 
+ValueCurveKey.LeftTangent Linear=bool = nan | 
+ValueCurveKey.LeftTangent Linear=fn = nan | 
+ValueCurveKey.LeftTangent Linear=inst = nan | 
+ValueCurveKey.LeftTangent Linear=v3 = nan | 
+ValueCurveKey.LeftTangent Linear=v2 = nan | 
+ValueCurveKey.LeftTangent Linear=cf = nan | 
+ValueCurveKey.LeftTangent Linear=enum = nan | 
+ValueCurveKey.LeftTangent Linear=inf = inf | 
+ValueCurveKey.LeftTangent Linear=nan = nan | 
+ValueCurveKey.LeftTangent Cubic=none = nil:nil | 
+ValueCurveKey.LeftTangent Cubic=nil = nil:nil | 
+ValueCurveKey.LeftTangent Cubic=str = nan | 
+ValueCurveKey.LeftTangent Cubic=digit = 2 | 
+ValueCurveKey.LeftTangent Cubic=num = 1.5 | 
+ValueCurveKey.LeftTangent Cubic=neg = -1 | 
+ValueCurveKey.LeftTangent Cubic=tbl = nan | 
+ValueCurveKey.LeftTangent Cubic=bool = nan | 
+ValueCurveKey.LeftTangent Cubic=fn = nan | 
+ValueCurveKey.LeftTangent Cubic=inst = nan | 
+ValueCurveKey.LeftTangent Cubic=v3 = nan | 
+ValueCurveKey.LeftTangent Cubic=v2 = nan | 
+ValueCurveKey.LeftTangent Cubic=cf = nan | 
+ValueCurveKey.LeftTangent Cubic=enum = nan | 
+ValueCurveKey.LeftTangent Cubic=inf = inf | 
+ValueCurveKey.LeftTangent Cubic=nan = nan | 
+ValueCurveKey.RightTangent Linear=none = nil:nil | 
+ValueCurveKey.RightTangent Linear=nil = nil:nil | 
+ValueCurveKey.RightTangent Linear=str ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=digit ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=num ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=neg ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=tbl ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=bool ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=fn ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=inst ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=v3 ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=v2 ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=cf ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=enum ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=inf ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Linear=nan ERR = Attempting to set a right tangent value on a curve key for which the interpolation mode is not Cubic
+ValueCurveKey.RightTangent Cubic=none = nil:nil | 
+ValueCurveKey.RightTangent Cubic=nil = nil:nil | 
+ValueCurveKey.RightTangent Cubic=str = nan | 
+ValueCurveKey.RightTangent Cubic=digit = 2 | 
+ValueCurveKey.RightTangent Cubic=num = 1.5 | 
+ValueCurveKey.RightTangent Cubic=neg = -1 | 
+ValueCurveKey.RightTangent Cubic=tbl = nan | 
+ValueCurveKey.RightTangent Cubic=bool = nan | 
+ValueCurveKey.RightTangent Cubic=fn = nan | 
+ValueCurveKey.RightTangent Cubic=inst = nan | 
+ValueCurveKey.RightTangent Cubic=v3 = nan | 
+ValueCurveKey.RightTangent Cubic=v2 = nan | 
+ValueCurveKey.RightTangent Cubic=cf = nan | 
+ValueCurveKey.RightTangent Cubic=enum = nan | 
+ValueCurveKey.RightTangent Cubic=inf = inf | 
+ValueCurveKey.RightTangent Cubic=nan = nan | 
+ValueCurveKey clears = nil | 3 | 
+ValueCurveKey eq = true | false
+Path2DControlPoint.Position= = none nil !invalid argument #3 (UDim2 expected, got nil) ; str digit digit,num,num str,tbl !invalid argument #3 (UDim2 expected, got string) ; num neg inf nan num,str num,num,str num,tbl !invalid argument #3 (UDim2 expected, got number) ; tbl tbl,str !invalid argument #3 (UDim2 expected, got table) ; bool !invalid argument #3 (UDim2 expected, got boolean) ; fn !invalid argument #3 (UDim2 expected, got function) ; inst !invalid argument #3 (UDim2 expected, got Instance) ; v3 v3,v3 v3,str v3,v3,str !invalid argument #3 (UDim2 expected, got Vector3) ; v2 v2,num !invalid argument #3 (UDim2 expected, got Vector2) ; cf cf,num !invalid argument #3 (UDim2 expected, got CFrame) ; enum enum,num !invalid argument #3 (UDim2 expected, got EnumItem) ; num*4 num,nil,num !invalid argument #3 (UDim2 expected, got it)
+Path2DControlPoint writes = Path2DControlPoint { Position = {0, 1}, {0, 1}, LeftTangent = {1, 2}, {3, 4}, RightTangent = {0, 0}, {0, 0} } | false
+User.fromId 1 = U1.AQAAAAAAAABNAAAAAAdbzRU | 1.235e+08 | Enum.DomainType.Experience | 77 | true
+User.fromId 2 = U1.AwAAAAAAAAAAAAAAAAAAAAU | 5 | Enum.DomainType.OAuth | 0 | true
+User.fromId 3 ERR = Enum.DomainType.Group is not supported yet.
+User.fromId 4 ERR = Enum.DomainType.Global is not supported yet.
+User.fromId 5 ERR = Invalid value for enum 'DomainType'
+User.fromId 6 ERR = Invalid value for enum 'DomainType'
+User.fromId 7 ERR = S: invalid argument #3 to 'fromId' (number expected, got string)
+User.fromId 8 = U1.Af_________-AAAAAAAAAAU | 5 | Enum.DomainType.Experience | -2 | true
+User.fromId 9 = U1.AQAAAAAAAAACAAAAAAAAAAU | 5 | Enum.DomainType.Experience | 2 | true
+User.fromId 10 = U1.AQAAAAAAAAAAAAAAAAAAAAA | 0 | Enum.DomainType.Experience | 0 | true
+User.fromId 11 = U1.AQAAAAAAAAAA__________0 | -3 | Enum.DomainType.Experience | 0 | true
+User.fromId 12 = U1.AQAAAAAAAAABACAAAAAAAAA | 9.007e+15 | Enum.DomainType.Experience | 1 | true
+User.fromId 13 = U1.AQAAAAAAAAABf_________8 | 9.223e+18 | Enum.DomainType.Experience | 1 | true
+User.fromId 14 = U1.AQAAAAAAAAABgAAAAAAAAAA | -9.223e+18 | Enum.DomainType.Experience | 1 | true
+User.fromId 15 ERR = S: invalid argument #1 to 'fromId' (number expected, got string)
+User.fromId 16 = U1.AQAAAAAAAAADAAAAAAAAAAw | 12 | Enum.DomainType.Experience | 3 | true
+User.fromId 17 ERR = Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId).
+User.fromId 18 ERR = Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId).
+User.fromId 19 ERR = Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId).
+User.fromString "U1.AQAAAAAAAABNAAAAAAdbzRU" = U1.AQAAAAAAAABNAAAAAAdbzRU | 1.235e+08 | Enum.DomainType.Experience | 77 | true
+User.fromString "U1.AQAAAAAAAABNAAAAAAdbzRU=" = U1.AQAAAAAAAABNAAAAAAdbzRU | 1.235e+08 | Enum.DomainType.Experience | 77 | true
+User.fromString "U1.AQAAAAAAAABNAAAAAAdbzRUA" ERR = User string has invalid payload length
+User.fromString "U1.AQAAAAAAAABNAAAAAAdbzR" ERR = User string has invalid payload length
+User.fromString "U1." ERR = User string is missing required prefix
+User.fromString "U1.AQ" ERR = User string has invalid payload length
+User.fromString "U2.AQAAAAAAAABNAAAAAAdbzRU" ERR = User string is missing required prefix
+User.fromString "u1.AQAAAAAAAABNAAAAAAdbzRU" ERR = User string is missing required prefix
+User.fromString " U1.AQAAAAAAAABNAAAAAAdbzRU" ERR = User string is missing required prefix
+User.fromString "U1.!!!!" ERR = User string has invalid payload length
+User.fromString "U1.AgAAAAAAAAAAAAAAAAAAAAI" ERR = User string has invalid domain type
+User.fromString "U1.BAAAAAAAAAAAAAAAAAAAAAI" ERR = User string has invalid domain type
+User.fromString "U1.AAAAAAAAAAAAAAAAAAAAAAI" ERR = User string has invalid domain type
+User.fromString "U1.AQAAAAAAAAAAAAAAAAAAAAJ" = U1.AQAAAAAAAAAAAAAAAAAAAAI | 2 | Enum.DomainType.Experience | 0 | true
+User.fromString "U1.AQAAAAAAAAAA//////////8" = U1.AQAAAAAAAAAA__________8 | -1 | Enum.DomainType.Experience | 0 | true
+User.fromString "U1.Af_________-AAAAAAAAAAU" = U1.Af_________-AAAAAAAAAAU | 5 | Enum.DomainType.Experience | -2 | true
+User.fromString "" ERR = User string is missing required prefix
+Vector3.Dot() ERR = S: missing argument #1 to 'Dot' (Vector3 expected)
+Vector3.Dot(5) ERR = S: invalid argument #1 to 'Dot' (Vector3 expected, got number)
+Vector3.Angle() ERR = Invalid number of arguments: 0, Vector3.Angle expect 2 or 3
+Vector3.Angle(5) ERR = Invalid number of arguments: 1, Vector3.Angle expect 2 or 3
+Vector3.FuzzyEq() ERR = S: missing argument #1 to 'FuzzyEq' (Vector3 expected)
+Vector3.FuzzyEq(5) ERR = S: invalid argument #1 to 'FuzzyEq' (Vector3 expected, got number)
+Vector3.Max() ERR = S: missing argument #1 to 'Max' (Vector3 expected)
+Vector3.Max(5) ERR = S: invalid argument #1 to 'Max' (Vector3 expected, got number)
+Vector3.Abs() ERR = S: missing argument #1 to 'Abs' (Vector3 expected)
+Vector3.Abs(5) ERR = S: invalid argument #1 to 'Abs' (Vector3 expected, got number)
+Vector2.Dot() ERR = Argument 1 missing or nil
+Vector2.Dot(5) ERR = Unable to cast double to Vector2
+Vector2.Angle() ERR = Invalid number of arguments: 0, Vector2.Angle expects 2 or 3.
+Vector2.Angle(5) ERR = Invalid number of arguments: 1, Vector2.Angle expects 2 or 3.
+Vector2.FuzzyEq() ERR = Invalid number of arguments: 0, Vector2.FuzzyEq expects 2 or 3.
+Vector2.FuzzyEq(5) ERR = Invalid number of arguments: 1, Vector2.FuzzyEq expects 2 or 3.
+Vector2.Max() ERR = S: missing argument #1 to 'Max' (Vector2 expected)
+Vector2.Max(5) ERR = S: invalid argument #1 to 'Max' (Vector2 expected, got number)
+Vector2.Abs() ERR = S: missing argument #1 to 'Abs' (Vector2 expected)
+Vector2.Abs(5) ERR = S: invalid argument #1 to 'Abs' (Vector2 expected, got number)
+CFrame.Inverse() ERR = Argument 1 missing or nil
+CFrame.Inverse(5) ERR = Unable to cast double to CoordinateFrame
+CFrame.Lerp() ERR = Argument 1 missing or nil
+CFrame.Lerp(5) ERR = Unable to cast double to CoordinateFrame
+CFrame.FuzzyEq() ERR = Invalid number of arguments: 0, CFrame.FuzzyEq expects 2 or 3.
+CFrame.FuzzyEq(5) ERR = Invalid number of arguments: 1, CFrame.FuzzyEq expects 2 or 3.
+CFrame.AngleBetween() ERR = Invalid number of arguments. CFrame:AngleBetween expected 2, got 0.
+CFrame.AngleBetween(5) ERR = Invalid number of arguments. CFrame:AngleBetween expected 2, got 1.
+CFrame.ToWorldSpace() ERR = S: missing argument #1 to 'ToWorldSpace' (CFrame expected)
+CFrame.ToWorldSpace(5) ERR = S: invalid argument #1 to 'ToWorldSpace' (CFrame expected, got number)
+CFrame.GetComponents() ERR = S: missing argument #1 to 'GetComponents' (CFrame expected)
+CFrame.GetComponents(5) ERR = S: invalid argument #1 to 'GetComponents' (CFrame expected, got number)
+Color3.Lerp() ERR = Argument 1 missing or nil
+Color3.Lerp(5) ERR = Unable to cast double to Color3
+Color3.ToHSV() ERR = S: missing argument #1 to 'ToHSV' (Color3 expected)
+Color3.ToHSV(5) ERR = S: invalid argument #1 to 'ToHSV' (Color3 expected, got number)
+Color3.ToHex() ERR = S: missing argument #1 to 'ToHex' (Color3 expected)
+Color3.ToHex(5) ERR = S: invalid argument #1 to 'ToHex' (Color3 expected, got number)
+UDim2.Lerp() ERR = Argument 1 missing or nil
+UDim2.Lerp(5) ERR = Unable to cast double to UDim2
+Ray.ClosestPoint() ERR = S: missing argument #1 to 'ClosestPoint' (Ray expected)
+Ray.ClosestPoint(5) ERR = S: invalid argument #1 to 'ClosestPoint' (Ray expected, got number)
+Region3.ExpandToGrid() ERR = Argument 1 missing or nil
+Region3.ExpandToGrid(5) ERR = Unable to cast double to Region3
+DateTime.ToIsoDate() ERR = Argument 1 missing or nil
+DateTime.ToIsoDate(5) ERR = Unable to cast double to DateTime
+DateTime.ToUniversalTime() ERR = Argument 1 missing or nil
+DateTime.ToUniversalTime(5) ERR = Unable to cast double to DateTime
+DateTime.FormatUniversalTime() ERR = S: missing argument #1 to 'FormatUniversalTime' (DateTime expected)
+DateTime.FormatUniversalTime(5) ERR = S: invalid argument #1 to 'FormatUniversalTime' (DateTime expected, got number)
+DateTime.FormatLocalTime() ERR = S: missing argument #1 to 'FormatLocalTime' (DateTime expected)
+DateTime.FormatLocalTime(5) ERR = S: invalid argument #1 to 'FormatLocalTime' (DateTime expected, got number)
+RaycastParams.AddToFilter() ERR = S: missing argument #1 to 'AddToFilter' (RaycastParams expected)
+RaycastParams.AddToFilter(5) ERR = S: invalid argument #1 to 'AddToFilter' (RaycastParams expected, got number)
+OverlapParams.AddToFilter() ERR = S: missing argument #1 to 'AddToFilter' (OverlapParams expected)
+OverlapParams.AddToFilter(5) ERR = S: invalid argument #1 to 'AddToFilter' (OverlapParams expected, got number)
+Enum.GetEnumItems() ERR = S: missing argument #1 to 'GetEnumItems' (Enum expected)
+Enum.GetEnumItems(5) ERR = S: invalid argument #1 to 'GetEnumItems' (Enum expected, got number)
+Enum.FromName() ERR = S: missing argument #1 to 'FromName' (Enum expected)
+Enum.FromName(5) ERR = S: invalid argument #1 to 'FromName' (Enum expected, got number)
+Enum.FromValue() ERR = S: missing argument #1 to 'FromValue' (Enum expected)
+Enum.FromValue(5) ERR = S: invalid argument #1 to 'FromValue' (Enum expected, got number)
+Enums.GetEnums() ERR = S: missing argument #1 to 'GetEnums' (Enums expected)
+Enums.GetEnums(5) ERR = S: invalid argument #1 to 'GetEnums' (Enums expected, got number)
+EnumItem.IsA() ERR = S: missing argument #1 to 'IsA' (EnumItem expected)
+EnumItem.IsA(5) ERR = S: invalid argument #1 to 'IsA' (EnumItem expected, got number)
+SecurityCapabilities.Add() ERR = S: missing argument #1 to 'Add' (SecurityCapabilities expected)
+SecurityCapabilities.Add(5) ERR = S: invalid argument #1 to 'Add' (SecurityCapabilities expected, got number)
+SecurityCapabilities.Remove() ERR = S: missing argument #1 to 'Remove' (SecurityCapabilities expected)
+SecurityCapabilities.Remove(5) ERR = S: invalid argument #1 to 'Remove' (SecurityCapabilities expected, got number)
+SecurityCapabilities.Contains() ERR = S: missing argument #1 to 'Contains' (SecurityCapabilities expected)
+SecurityCapabilities.Contains(5) ERR = S: invalid argument #1 to 'Contains' (SecurityCapabilities expected, got number)
+User.ToString() ERR = S: missing argument #1 to 'ToString' (User expected)
+User.ToString(5) ERR = S: invalid argument #1 to 'ToString' (User expected, got number)
+Random.NextNumber() ERR = S: missing argument #1 to 'NextNumber' (Random expected)
+Random.NextNumber(5) ERR = S: invalid argument #1 to 'NextNumber' (Random expected, got number)
+Random.NextInteger() ERR = S: missing argument #1 to 'NextInteger' (Random expected)
+Random.NextInteger(5) ERR = S: invalid argument #1 to 'NextInteger' (Random expected, got number)
+Random.NextUnitVector() ERR = S: missing argument #1 to 'NextUnitVector' (Random expected)
+Random.NextUnitVector(5) ERR = S: invalid argument #1 to 'NextUnitVector' (Random expected, got number)
+Random.Shuffle() ERR = S: missing argument #1 to 'Shuffle' (Random expected)
+Random.Shuffle(5) ERR = S: invalid argument #1 to 'Shuffle' (Random expected, got number)
+Random.Clone() ERR = S: missing argument #1 to 'Clone' (Random expected)
+Random.Clone(5) ERR = S: invalid argument #1 to 'Clone' (Random expected, got number)
+Signal.Connect() ERR = S: missing argument #1 to 'Connect' (RBXScriptSignal expected)
+Signal.Connect(5) ERR = S: invalid argument #1 to 'Connect' (RBXScriptSignal expected, got number)
+Signal.Once() ERR = S: missing argument #1 to 'Once' (RBXScriptSignal expected)
+Signal.Once(5) ERR = S: invalid argument #1 to 'Once' (RBXScriptSignal expected, got number)
+Signal.Wait() ERR = S: missing argument #1 to 'Wait' (RBXScriptSignal expected)
+Signal.Wait(5) ERR = S: invalid argument #1 to 'Wait' (RBXScriptSignal expected, got number)
+Vector2:FuzzyEq(v2, x) = none nil !invalid argument #3 (number expected, got nil) ; str str,tbl !invalid argument #3 (number expected, got string) ; digit num neg inf num,str num,num,str digit,num,num num*4 num,nil,num num,tbl !The eps value provided to FuzzyEq should be a small positive value <= 0.1 ; tbl tbl,str !invalid argument #3 (number expected, got table) ; bool !invalid argument #3 (number expected, got boolean) ; fn !invalid argument #3 (number expected, got function) ; inst !invalid argument #3 (number expected, got Instance) ; v3 v3,v3 v3,str v3,v3,str !invalid argument #3 (number expected, got Vector3) ; v2 v2,num !invalid argument #3 (number expected, got Vector2) ; cf cf,num !invalid argument #3 (number expected, got CFrame) ; enum enum,num !invalid argument #3 (number expected, got EnumItem) ; nan =boolean:true
+CFrame:FuzzyEq(cf, x) = none nil !invalid argument #3 (number expected, got nil) ; str str,tbl !invalid argument #3 (number expected, got string) ; digit num neg inf num,str num,num,str digit,num,num num*4 num,nil,num num,tbl !The eps value provided to FuzzyEq should be a small positive value <= 0.1 ; tbl tbl,str !invalid argument #3 (number expected, got table) ; bool !invalid argument #3 (number expected, got boolean) ; fn !invalid argument #3 (number expected, got function) ; inst !invalid argument #3 (number expected, got Instance) ; v3 v3,v3 v3,str v3,v3,str !invalid argument #3 (number expected, got Vector3) ; v2 v2,num !invalid argument #3 (number expected, got Vector2) ; cf cf,num !invalid argument #3 (number expected, got CFrame) ; enum enum,num !invalid argument #3 (number expected, got EnumItem) ; nan =boolean:false
+Region3:ExpandToGrid = none nil !Argument 2 missing or nil ; str str,tbl !Unable to cast string to float ; digit =Region3:1, 3, 4, 1, 0, 0, 0, 1, 0, 0, 0, 1; 2, 2, 4 ; num =Region3:1.5, 3, 4.5, 1, 0, 0, 0, 1, 0, 0, 0, 1; 3, 3, 3 ; neg inf nan !Resolution has to be a positive number ; tbl tbl,str !Unable to cast Array to float ; bool num*4 num,nil,num =Region3:1.5, 3, 4.5, 1, 0, 0, 0, 1, 0, 0, 0, 1; 1, 2, 3 ; fn !Unable to cast Function to float ; inst !Unable to cast Instance to float ; v3 v3,v3 v3,str v3,v3,str !Unable to cast Vector3 to float ; v2 v2,num !Unable to cast Vector2 to float ; cf cf,num !Unable to cast CoordinateFrame to float ; enum enum,num !Unable to cast Material to float ; num,str num,num,str num,tbl =Region3:2.5, 2.5, 5, 1, 0, 0, 0, 1, 0, 0, 0, 1; 5, 5, 10 ; digit,num,num =Region3:3.5, 3.5, 3.5, 1, 0, 0, 0, 1, 0, 0, 0, 1; 7, 7, 7
+SecurityCapabilities:Add = none =SecurityCapabilities: ; nil str digit num neg tbl bool fn inst v3 v2 cf inf nan num,str num,num,str digit,num,num num*4 v3,v3 v3,str v3,v3,str num,nil,num num,tbl str,tbl tbl,str v2,num cf,num !Invalid value for enum 'SecurityCapability' ; enum enum,num !Invalid type 'Material' for enum 'SecurityCapability'
+hsv -1.00 = 0, 0, 0
+hsv -0.45 = 0, 0, 0
+hsv 0.10 = 0.9, 0.648, 0.27
+hsv 0.65 = 0.27, 0.333, 0.9
+hsv 1.20 = 0.9, 0.27, -0.486
+hsv 1.75 = 0.9, 0.27, -2.565
+hsv 2.30 = 0.9, 0.27, -4.644
+hsv 2.85 = 0.9, 0.27, -6.723
+hsv 3.40 = 0.9, 0.27, -8.802
+hsv 3.95 = 0.9, 0.27, -10.881
+finally order = body,b,a2finished
+finally error = error/boo | false | boo
+finally cancel = 1
+finally dead ERR = cannot register a finalizer on dead coroutine
+memory category = true | abc

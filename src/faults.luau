@@ -155,6 +155,28 @@ return function(host, env, phases)
 		return if kind == "table" and KINDS[getmetatable(v)] then "userdata" else kind
 	end
 
+	-- Roblox locks the metatables of its own types and of strings.
+	function env.getmetatable(...)
+		if select("#", ...) == 0 then
+			error("missing argument #1", 2)
+		end
+		local v = ...
+		local meta = getmetatable(v)
+		if type(v) == "string" or KINDS[meta] or meta ~= nil and type(meta) ~= "table" and rawtypeof(v) ~= "userdata" and type(v) ~= "table" then
+			return "The metatable is locked"
+		end
+		return meta
+	end
+	function env.setmetatable(...)
+		local v = ...
+		if select("#", ...) == 0 then
+			error("missing argument #1 to 'setmetatable' (table expected)", 2)
+		elseif type(v) ~= "table" or KINDS[getmetatable(v)] then
+			error(`invalid argument #1 to 'setmetatable' (table expected, got {host.typeName(v)})`, 2)
+		end
+		return setmetatable(...)
+	end
+
 	---- Instances
 	local function is(o, class)
 		return raw(o, "IsA")(o, class)
@@ -169,6 +191,18 @@ return function(host, env, phases)
 		return name
 	end
 	local function missing(o, k)
+		if rawtype(k) ~= "string" and rawtype(k) ~= "number" then
+			-- Blames the script, past the simulator's own functions.
+			local level = 2
+			while true do
+				local source = debug.info(level, "s")
+				if not source or source ~= "[C]" and not string.match(source, "^%l+$") then
+					break
+				end
+				level += 1
+			end
+			error(`invalid argument #2 (string expected, got {host.typeName(k)})`, level)
+		end
 		if OBJECTS[raw(o, "ClassName")] or (k == "ScopeTime" and raw(o, "ClassName") == "TestService") then
 			error(`{tostring(k)} is not a valid member of {raw(o, "ClassName")}`, 0)
 		end
@@ -1497,8 +1531,6 @@ return function(host, env, phases)
 			error("missing argument #1 to 'new' (string expected)", 2)
 		elseif rawtype(class) ~= "string" and rawtype(class) ~= "number" then
 			error(`invalid argument #1 to 'new' (string expected, got {env.typeof(class)})`, 2)
-		elseif parent ~= nil and rawtypeof(parent) ~= "Instance" then
-			error(`invalid argument #2 to 'new' (Instance expected, got {env.typeof(parent)})`, 2)
 		end
 		class = tostring(class)
 		local allowed, lacking = host.creatable(class)
@@ -1506,6 +1538,8 @@ return function(host, env, phases)
 			error(`The current thread cannot create '{class}' (lacking capability {lacking})`, 0)
 		elseif not allowed then
 			error(`Unable to create an Instance of type "{class}"`, 0)
+		elseif parent ~= nil and rawtypeof(parent) ~= "Instance" then
+			error(`invalid argument #2 to 'new' (Instance expected, got {env.typeof(parent)})`, 2)
 		end
 		local name = host.startNames[class]
 		if not name then
@@ -1520,7 +1554,7 @@ return function(host, env, phases)
 	end
 	local members = table.clone(env.Instance)
 	members.new = new
-	env.Instance = table.freeze(setmetatable(members, getmetatable(env.Instance)))
+	env.Instance = table.freeze(setmetatable(members, nil))
 	-- For tests: any class, such as the PlayerGui Roblox makes for a player.
 	host.create = create
 	function env.headless.create(class, parent)

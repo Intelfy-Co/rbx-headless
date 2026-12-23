@@ -1,8 +1,7 @@
 // Lookups in src/reflection.txt, the engine's own list of classes and members, for the
 // rules a failed or unusual property access needs, and Roblox's JSON forms.
 use crate::encoding;
-use lune_roblox::instance::Instance;
-use mlua::{Error, Lua, MultiValue, Result, Table, Value};
+use mlua::{Error, Function, Lua, MultiValue, Result, Table, Value};
 use std::{collections::HashMap, ffi::c_void, fmt::Write, sync::OnceLock};
 
 struct Member {
@@ -111,12 +110,67 @@ fn owner(
     None
 }
 
+// A number in its shortest form, laid out as JavaScript does but with no plus sign.
+// Numbers below the smallest normal one are zero.
+fn number(out: &mut String, n: f64) -> Result<()> {
+    let sign = if n.is_sign_negative() { "-" } else { "" };
+    if !n.is_normal() {
+        return write!(out, "{sign}0").map_err(Error::external);
+    }
+    let short = format!("{:e}", n.abs());
+    let (digits, exponent) = short.split_once('e').unwrap_or((&short, "0"));
+    let exponent: i32 = exponent.parse().map_err(Error::external)?;
+    if !(-6..21).contains(&exponent) {
+        return write!(out, "{sign}{digits}e{exponent}").map_err(Error::external);
+    }
+    let digits = digits.replace('.', "");
+    out.push_str(sign);
+    if exponent < 0 {
+        out.push_str("0.");
+        out.push_str(&"0".repeat(exponent.unsigned_abs() as usize - 1));
+        out.push_str(&digits);
+    } else {
+        let whole = exponent as usize + 1;
+        if digits.len() > whole {
+            write!(out, "{}.{}", &digits[..whole], &digits[whole..]).map_err(Error::external)?;
+        } else {
+            write!(out, "{digits:0<whole$}").map_err(Error::external)?;
+        }
+    }
+    Ok(())
+}
+
+fn text(out: &mut String, bytes: &[u8]) -> Result<()> {
+    let s = std::str::from_utf8(bytes).map_err(|_| Error::runtime("Can't convert to JSON"))?;
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if c < ' ' => write!(out, "\\u{:04X}", c as u32).map_err(Error::external)?,
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    Ok(())
+}
+
 // A table with a value at 1 is an array up to its length, an empty one too, and any
 // other is an object. Values JSON cannot hold are null.
-fn encode(out: &mut String, value: &Value, open: &mut Vec<*const c_void>) -> Result<()> {
+fn encode(
+    out: &mut String,
+    value: &Value,
+    open: &mut Vec<*const c_void>,
+    host: &Table,
+) -> Result<()> {
     match value {
         Value::Boolean(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Integer(n) => write!(out, "{n}").map_err(Error::external)?,
+        Value::Integer(n) => number(out, *n as f64)?,
         Value::Number(n) if n.is_nan() => {
             out.push_str(r#"{"m":null,"t":"numeric","v":"nan"}"#);
         }
@@ -124,17 +178,19 @@ fn encode(out: &mut String, value: &Value, open: &mut Vec<*const c_void>) -> Res
             let v = if *n > 0.0 { "inf" } else { "-inf" };
             write!(out, r#"{{"m":null,"t":"numeric","v":"{v}"}}"#).map_err(Error::external)?;
         }
-        Value::Number(n) if n.fract() == 0.0 && n.abs() < 1e21 => {
-            write!(out, "{n:.0}").map_err(Error::external)?;
-        }
-        Value::Number(n) => out.push_str(&serde_json::json!(n).to_string()),
-        Value::String(s) => {
-            out.push_str(&serde_json::Value::from(s.to_string_lossy()).to_string());
-        }
+        Value::Number(n) => number(out, *n)?,
+        Value::String(s) => text(out, &s.as_bytes())?,
         Value::Buffer(b) => {
             let text = encoding::base64(&b.to_vec());
             write!(out, r#"{{"m":null,"t":"buffer","base64":"{text}"}}"#)
                 .map_err(Error::external)?;
+        }
+        // Signals and a few other Roblox values are tables here.
+        Value::Table(t)
+            if t.metatable().is_some()
+                && host.get::<Function>("typeName")?.call::<String>(t)? != "table" =>
+        {
+            out.push_str("null");
         }
         Value::Table(t) => {
             let id = t.to_pointer();
@@ -148,7 +204,7 @@ fn encode(out: &mut String, value: &Value, open: &mut Vec<*const c_void>) -> Res
                     if i > 1 {
                         out.push(',');
                     }
-                    encode(out, &t.raw_get::<Value>(i)?, open)?;
+                    encode(out, &t.raw_get::<Value>(i)?, open, host)?;
                 }
                 out.push(']');
             } else {
@@ -156,37 +212,56 @@ fn encode(out: &mut String, value: &Value, open: &mut Vec<*const c_void>) -> Res
                 for pair in t.pairs::<Value, Value>() {
                     let (key, value) = pair?;
                     let key = match key {
-                        Value::String(s) => s.to_string_lossy(),
-                        Value::Integer(n) => n.to_string(),
-                        Value::Number(n) => format!("{:.0}", n.trunc()),
-                        Value::UserData(ud) if ud.is::<Instance>() => {
-                            format!("<Instance> ({})", ud.borrow::<Instance>()?.get_name())
-                        }
-                        _ => return Err(Error::runtime("Invalid table key type used")),
+                        Value::String(s) => s,
+                        key => host.get::<Function>("keyName")?.call(key)?,
                     };
-                    entries.push((key, value));
+                    entries.push((key.as_bytes().to_vec(), value));
                 }
-                // Roblox leaves the order open; sorting keeps runs the same.
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
                 out.push('{');
                 for (i, (key, value)) in entries.iter().enumerate() {
                     if i > 0 {
                         out.push(',');
                     }
-                    out.push_str(&serde_json::Value::from(key.as_str()).to_string());
+                    text(out, key)?;
                     out.push(':');
-                    encode(out, value, open)?;
+                    encode(out, value, open, host)?;
                 }
                 out.push('}');
             }
             open.pop();
         }
-        Value::UserData(ud) if ud.type_name()? == "Secret" => {
+        Value::UserData(ud) if ud.type_name().is_ok_and(|name| name == "Secret") => {
             return Err(Error::runtime("A Secret cannot be encoded as JSON"));
         }
         _ => out.push_str("null"),
     }
     Ok(())
+}
+
+// Roblox reads -0 as 0, but not -0.0, and skips a byte order mark.
+fn parse(bytes: &[u8]) -> serde_json::Result<serde_json::Value> {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    if !bytes.windows(2).any(|pair| pair == b"-0") {
+        return serde_json::from_slice(bytes);
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let (mut quoted, mut escaped) = (false, false);
+    for (i, &b) in bytes.iter().enumerate() {
+        if quoted {
+            quoted = escaped || b != b'"';
+            escaped = !escaped && b == b'\\';
+        } else if b == b'"' {
+            quoted = true;
+        } else if b == b'-'
+            && bytes.get(i + 1) == Some(&b'0')
+            && !matches!(bytes.get(i + 2), Some(b'.' | b'e' | b'E' | b'0'..=b'9'))
+            && !(i > 0 && matches!(bytes[i - 1], b'e' | b'E' | b'-'))
+        {
+            continue;
+        }
+        out.push(b);
+    }
+    serde_json::from_slice(&out)
 }
 
 fn decode(lua: &Lua, value: serde_json::Value) -> Result<Value> {
@@ -415,22 +490,21 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             })
         })?,
     )?;
+    let names = host.clone();
     host.set(
         "toJSON",
-        lua.create_function(|_, value: MultiValue| {
+        lua.create_function(move |_, value: MultiValue| {
             let mut out = String::new();
             let value = value.into_iter().next().unwrap_or(Value::Nil);
-            encode(&mut out, &value, &mut Vec::new())?;
+            encode(&mut out, &value, &mut Vec::new(), &names)?;
             Ok(out)
         })?,
     )?;
     host.set(
         "fromJSON",
-        lua.create_function(|lua, text: mlua::LuaString| {
-            match serde_json::from_slice(&text.as_bytes()) {
-                Ok(value) => decode(lua, value),
-                Err(_) => Err(Error::runtime("Can't parse JSON")),
-            }
+        lua.create_function(|lua, text: mlua::LuaString| match parse(&text.as_bytes()) {
+            Ok(value) => decode(lua, value),
+            Err(_) => Err(Error::runtime("Can't parse JSON")),
         })?,
     )
 }

@@ -69,6 +69,11 @@ return function(host, env)
 		writerOf(dm)[if kind == MessageType.MessageWarning then 2 else 1](text)
 		record(dm, kind, text)
 	end
+	-- An engine message, logged where the running script is.
+	function host.say(text)
+		local c = host.running()
+		host.logEntry(if c and c.game then c.game else game, MessageType.MessageOutput, text)
+	end
 	-- An engine warning, logged where the running script is.
 	function host.warn(text)
 		local c = host.running()

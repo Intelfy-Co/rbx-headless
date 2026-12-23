@@ -744,17 +744,27 @@ return function(host, env, heartbeat)
 			end
 		end)
 		-- Contents are a JSON array with a key and values for each entry, and its
-		-- source, context and example when it has them.
+		-- source, context and example when it has them. Studio writes an example as
+		-- "examples", though it reads "example".
 		method("LocalizationTable", "GetContents", function(t)
 			local out = {}
 			for i, e in t:GetEntries() do
-				local saved = { key = e.Key, values = e.Values }
-				for name, value in { source = e.Source, context = e.Context, example = e.Example } do
-					if value ~= "" then
-						saved[name] = value
+				local fields = {}
+				for _, field in { { "key", e.Key }, { "context", e.Context }, { "examples", e.Example }, { "source", e.Source } } do
+					if field[2] ~= "" then
+						table.insert(fields, `"{field[1]}":{host.toJSON(field[2])}`)
 					end
 				end
-				out[i] = host.toJSON(saved)
+				local locales, values = {}, {}
+				for locale in e.Values do
+					table.insert(locales, locale)
+				end
+				table.sort(locales)
+				for n, locale in locales do
+					values[n] = `{host.toJSON(locale)}:{host.toJSON(e.Values[locale])}`
+				end
+				table.insert(fields, `"values":\{{table.concat(values, ",")}}`)
+				out[i] = `\{{table.concat(fields, ",")}}`
 			end
 			return `[{table.concat(out, ",")}]`
 		end)
@@ -782,6 +792,18 @@ return function(host, env, heartbeat)
 			for _, e in list do
 				if type(e) ~= "table" then
 					error("Entry is not an object", 0)
+				elseif e.values == nil then
+					error('Entry does not have "values"', 0)
+				elseif type(e.values) ~= "table" or #e.values > 0 then
+					error('Entry "values" is not an object', 0)
+				end
+				for _, value in e.values do
+					if type(value) ~= "string" then
+						error("Entry values value is not a string", 0)
+					end
+				end
+				if (e.key or "") == "" and (e.source or "") == "" then
+					error("Cannot create entry with empty source text and no key.", 0)
 				end
 			end
 			local entries = {}
@@ -791,7 +813,7 @@ return function(host, env, heartbeat)
 					Source = e.source or "",
 					Context = e.context or "",
 					Example = e.example or "",
-					Values = e.values or {},
+					Values = e.values,
 				}
 			end
 			t:SetEntries(entries)

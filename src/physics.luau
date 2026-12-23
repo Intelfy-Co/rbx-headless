@@ -187,8 +187,17 @@ return function(host, env, world, heartbeat, signal)
 				return `{name}\{{table.concat(out, ", ")}}`
 			end,
 		})
-		local function addToFilter(value, items)
+		local function addToFilter(...)
+			local value, items = ...
 			local state = get(value)
+			if not state then
+				error(
+					if select("#", ...) == 0
+						then `missing argument #1 to 'AddToFilter' ({name} expected)`
+						else `invalid argument #1 to 'AddToFilter' ({name} expected, got {host.typeName(value)})`,
+					2
+				)
+			end
 			if typeof(items) == "Instance" then
 				items = { items }
 			elseif type(items) ~= "table" or host.typeName(items) ~= "table" then
@@ -214,7 +223,9 @@ return function(host, env, world, heartbeat, signal)
 		end)
 		host.wrapIndex(sample, function()
 			return function(value, key, v)
-				if not members[key] then
+				if type(key) ~= "string" and type(key) ~= "number" then
+					error(`invalid argument #2 (string expected, got {host.typeName(key)})`, 2)
+				elseif not members[key] then
 					error(`{key} is not a valid member of {name}`, 0)
 				end
 				get(value)[key] = SETTERS[key](key, v)
@@ -1643,6 +1654,7 @@ return function(host, env, world, heartbeat, signal)
 				})
 			end
 		end
+		return nil
 	end
 	-- A Margin turns a ray into a sphere cast of that radius. SizeGradient scales a
 	-- sphere's radius and margin together, and has nothing to scale on a ray.
@@ -1896,12 +1908,16 @@ return function(host, env, world, heartbeat, signal)
 			destroy(children[i])
 		end
 	end
-	local SORTS = { ["function"] = "Function", Instance = "Instance", thread = "Thread" }
+	local SORTS = { ["function"] = "Function", RBXScriptSignal = "EventInstance", RBXScriptConnection = "Connection" }
 	local function attr(o, k, v)
 		if k == nil then
 			error("Argument 1 missing or nil", 0)
 		end
 		k = tostring(k)
+		local kind = host.typeName(v)
+		if host.dropped[kind] then
+			v = nil
+		end
 		local odd = string.match(k, "[^%w_%-%./]")
 		if v == nil and (odd or #k > 100) then
 			-- Nothing to clear under a name no attribute can have.
@@ -1917,20 +1933,18 @@ return function(host, env, world, heartbeat, signal)
 			error(`Attempt to assign attribute {k}. CoreScript permission required`, 0)
 		end
 		local old = o:GetAttribute(k)
-		local handle = v ~= nil and host.handleOf(v)
+		-- The instance model has no attributes of these types, so they are kept apart.
+		local handle = v ~= nil and (host.handleOf(v) or kind == "TweenInfo" and v)
 		host.holdHandle(o, k, handle or nil)
 		if handle then
 			v = handle
 			get(o, "SetAttribute")(o, k, nil)
-		elseif not pcall(get(o, "SetAttribute"), o, k, v) then
-			local kind = typeof(v)
+		elseif not host.exactAttribute(o, k, v) and not (kind ~= "table" and pcall(get(o, "SetAttribute"), o, k, v)) then
 			if kind == "table" then
-				kind = if next(v) == nil or #v > 0 then "Array" else "Dictionary"
+				host.copyArgs(v)
+				kind = if next(v) == nil or rawlen(v) > 0 then "Array" else "Dictionary"
 			end
 			error(`{SORTS[kind] or kind} is not a supported attribute type`, 0)
-		end
-		if typeof(v) == "Vector3" or typeof(v) == "CFrame" then
-			host.exactAttribute(o, k, v)
 		end
 		if old ~= v then
 			send(o, "AttributeChanged", k)
@@ -7648,7 +7662,9 @@ return function(host, env, world, heartbeat, signal)
 		if part == nil then
 			error("GetBodyPartR15 must be passed a non-nil part.", 0)
 		end
-		if not bodyPart(h, part) then
+		if part.Parent ~= h.Parent then
+			error("Part does not have the same parent as Humanoid", 0)
+		elseif not bodyPart(h, part) then
 			return Enum.BodyPartR15.Unknown
 		end
 		local name = if part.Name == "HumanoidRootPart" then "RootPart" else part.Name
@@ -10267,7 +10283,9 @@ return function(host, env, world, heartbeat, signal)
 	local sampleInfo = makeInfo({})
 	host.wrapIndex(sampleInfo, function()
 		return function(value, key)
-			if not isInfo[key] then
+			if type(key) ~= "string" and type(key) ~= "number" then
+				error(`invalid argument #2 (string expected, got {host.typeName(key)})`, 2)
+			elseif not isInfo[key] then
 				error(`'{key}' is not a valid member of TweenInfo`, 0)
 			end
 			return getInfo(value)[key]
@@ -10275,6 +10293,9 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	host.wrapIndex(sampleInfo, function()
 		return function(_, key)
+			if type(key) ~= "string" and type(key) ~= "number" then
+				error(`invalid argument #2 (string expected, got {host.typeName(key)})`, 2)
+			end
 			error(
 				if isInfo[key]
 					then `{key} member of TweenInfo is read-only and cannot be assigned to`

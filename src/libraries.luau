@@ -1,11 +1,13 @@
 -- Members Roblox adds to Luau's own libraries: utf8 graphemes and normal forms,
 -- buffer vectors, debug's profiler labels and memory categories, and
--- coroutine.finally.
+-- coroutine.finally. Its vector library works on Vector3, and it has a few globals the
+-- reference does not list. Studio showed them on 2026-12-22.
 return function(host, env, phases)
 	-- Errors name the script that called the library function.
-	local function argument(n, name, want, got)
+	-- count is how many arguments the script gave.
+	local function argument(n, name, want, got, count)
 		error(
-			if got == nil
+			if got == nil and (count or 0) < n
 				then `missing argument #{n} to '{name}' ({want} expected)`
 				else `invalid argument #{n} to '{name}' ({want} expected, got {typeof(got)})`,
 			3
@@ -26,10 +28,10 @@ return function(host, env, phases)
 		return value
 	end
 	local function normalize(name, compose)
-		return function(str)
-			str = text(str)
+		return function(...)
+			local str = text((...))
 			if type(str) ~= "string" then
-				argument(1, name, "string", str)
+				argument(1, name, "string", str, select("#", ...))
 			end
 			return host.normalizeText(str, compose) or error("String contains invalid UTF-8", 2)
 		end
@@ -38,10 +40,11 @@ return function(host, env, phases)
 		nfcnormalize = normalize("nfcnormalize", true),
 		nfdnormalize = normalize("nfdnormalize", false),
 		-- Yields the first and last byte of each grapheme cluster.
-		graphemes = function(str, i, j)
+		graphemes = function(...)
+			local str, i, j = ...
 			str = text(str)
 			if type(str) ~= "string" then
-				argument(1, "graphemes", "string", str)
+				argument(1, "graphemes", "string", str, select("#", ...))
 			end
 			local function place(value, n, default)
 				if value == nil then
@@ -63,11 +66,13 @@ return function(host, env, phases)
 
 	-- Vectors are read and written as two or three 32-bit floats in a row.
 	local function reads(name, count)
-		return function(b, offset)
+		return function(...)
+			local b, given = ...
+			local offset = tonumber(given)
 			if type(b) ~= "buffer" then
-				argument(1, name, "buffer", b)
-			elseif not tonumber(offset) then
-				argument(2, name, "number", offset)
+				argument(1, name, "buffer", b, select("#", ...))
+			elseif not offset then
+				argument(2, name, "number", given, select("#", ...))
 			elseif offset < 0 or offset + count * 4 > buffer.len(b) then
 				error("buffer access out of bounds", 2)
 			end
@@ -79,13 +84,15 @@ return function(host, env, phases)
 		end
 	end
 	local function writes(name, count)
-		return function(b, offset, value)
+		return function(...)
+			local b, given, value = ...
+			local offset = tonumber(given)
 			if type(b) ~= "buffer" then
-				argument(1, name, "buffer", b)
-			elseif not tonumber(offset) then
-				argument(2, name, "number", offset)
+				argument(1, name, "buffer", b, select("#", ...))
+			elseif not offset then
+				argument(2, name, "number", given, select("#", ...))
 			elseif typeof(value) ~= "Vector3" and type(value) ~= "vector" then
-				argument(3, name, "vector", value)
+				argument(3, name, "vector", value, select("#", ...))
 			elseif offset < 0 or offset + count * 4 > buffer.len(b) then
 				error("buffer access out of bounds", 2)
 			end
@@ -114,12 +121,24 @@ return function(host, env, phases)
 		if set then
 			return set
 		end
-		local script = rawget(getfenv(debug.info(3, "f")), "script")
+		-- pcall may stand between a script and this.
+		local level = 3
+		local source = debug.info(level, "s")
+		while (source == "[C]" or source == "faults") and debug.info(level + 1, "s") do
+			level += 1
+			source = debug.info(level, "s")
+		end
+		local script = rawget(getfenv(debug.info(level, "f")), "script")
 		if typeof(script) == "Instance" then
 			return script.Name
 		end
-		local source = debug.info(3, "s") or ""
+		source = source or ""
 		return string.match(string.gsub(source, "%.luau?$", ""), "([^%./\\]+)$") or source
+	end
+	local function off(name)
+		return function()
+			error(`debug.{name} is not enabled.`, 0)
+		end
 	end
 	extend("debug", {
 		profilebegin = function(label)
@@ -135,10 +154,10 @@ return function(host, env, phases)
 		getmemorycategory = function()
 			return category()
 		end,
-		setmemorycategory = function(tag)
-			tag = text(tag)
+		setmemorycategory = function(...)
+			local tag = text((...))
 			if type(tag) ~= "string" then
-				argument(1, "setmemorycategory", "string", tag)
+				argument(1, "setmemorycategory", "string", tag, select("#", ...))
 			end
 			local old = category()
 			categories[coroutine.running()] = tag
@@ -150,7 +169,84 @@ return function(host, env, phases)
 		dumpcodesize = function()
 			error("dumpcodesize can only be called from CommandBar", 0)
 		end,
+		dumpheap = off("dumpheap"),
+		dumprefs = off("dumprefs"),
+		loadmodule = off("loadmodule"),
+		tracerefs = off("tracerefs"),
 	})
+
+	---- vector, whose values are Vector3s
+	do
+		local base = getfenv(0).vector
+		local library = { zero = Vector3.zero, one = Vector3.one }
+		for name, fn in base do
+			if type(fn) ~= "function" then
+				continue
+			end
+			library[name] = function(...)
+				local args = table.pack(...)
+				for i = 1, args.n do
+					if typeof(args[i]) == "Vector3" then
+						args[i] = base.create(args[i].X, args[i].Y, args[i].Z)
+					end
+				end
+				local ok, result = pcall(fn, table.unpack(args, 1, args.n))
+				if not ok then
+					error((string.gsub(string.gsub(result, "^[^:]*:%d+: ", ""), "got vector%)$", "got Vector3)")), 2)
+				end
+				return if type(result) == "vector" then Vector3.new(result.x, result.y, result.z) else result
+			end
+		end
+		env.vector = table.freeze(library)
+	end
+
+	---- Globals
+	env._VERSION = "Luau"
+	function env.version()
+		return "0.751.0.7511598"
+	end
+	function env.Version()
+		return env.version()
+	end
+	for _, name in { "stats", "Stats" } do
+		env[name] = function()
+			local c = host.running()
+			return (if c and c.game then c.game else game):GetService("Stats")
+		end
+	end
+	function env.ypcall(...)
+		if select("#", ...) == 0 then
+			error("missing argument #1", 2)
+		end
+		return env.pcall(...)
+	end
+	-- Prints the last argument in place of its own words.
+	function env.printidentity(...)
+		local n = select("#", ...)
+		local label = "Current identity is"
+		if n > 0 then
+			label = text((select(n, ...)))
+			label = if type(label) == "string" then label else "(null)"
+		end
+		host.say(`{label} 2`)
+	end
+	for _, name in { "PluginManager", "DebuggerManager" } do
+		env[name] = function()
+			error(`The current thread cannot call '{name}' (lacking capability Plugin)`, 0)
+		end
+	end
+	local collect = collectgarbage
+	function env.collectgarbage(...)
+		local option = ...
+		if select("#", ...) == 0 then
+			error("missing argument #1 to 'collectgarbage' (string expected)", 2)
+		elseif type(option) ~= "string" and type(option) ~= "number" then
+			error(`invalid argument #1 to 'collectgarbage' (string expected, got {typeof(option)})`, 2)
+		elseif option ~= "count" then
+			error("collectgarbage must be called with 'count'; use gcinfo() instead", 2)
+		end
+		return collect("count")
+	end
 
 	-- coroutine.finally's callbacks run once, last registered first, when their
 	-- coroutine returns, fails or is closed.
@@ -203,7 +299,7 @@ return function(host, env, phases)
 		finally = function(...)
 			local co, callback = ...
 			if type(co) ~= "thread" then
-				argument(1, "finally", "thread", co)
+				argument(1, "finally", "thread", co, select("#", ...))
 			elseif select("#", ...) < 2 then
 				error("missing argument #2", 2)
 			elseif coroutine.status(co) == "dead" then
@@ -212,10 +308,18 @@ return function(host, env, phases)
 			finals[co] = finals[co] or {}
 			table.insert(finals[co], callback)
 		end,
-		resume = function(co, ...)
-			return resumed(co, table.pack(base.resume(co, ...)))
+		resume = function(...)
+			local co = ...
+			if select("#", ...) == 0 then
+				argument(1, "resume", "thread")
+			end
+			return resumed(co, table.pack(base.resume(...)))
 		end,
-		close = function(co)
+		close = function(...)
+			local co = ...
+			if select("#", ...) == 0 then
+				argument(1, "close", "thread")
+			end
 			local results = table.pack(base.close(co))
 			if finals[co] then
 				return after(co, results, "cancelled")
@@ -245,4 +349,14 @@ return function(host, env, phases)
 			end
 		end,
 	})
+
+	-- Roblox freezes every library. An AdReward comes from AdService: the table of its
+	-- name is empty.
+	env.AdReward = {}
+	for _, name in { "AdReward", "Random", "os", "task" } do
+		local library = rawget(env, name)
+		if not table.isfrozen(library) then
+			table.freeze(library)
+		end
+	end
 end
