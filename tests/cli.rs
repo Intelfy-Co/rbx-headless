@@ -12563,7 +12563,8 @@ fn click_detectors_fire_from_mouse_and_touch_input() {
         click(V(10, 2, 0))
         assert(take() == "")
         detector.MaxActivationDistance = 32
-        task.wait()
+        task.wait(0.1)
+        assert(take() == "box MouseHoverEnter")
 
         -- The deepest detector wins: a part's own, else its model's.
         local model = Instance.new("Model")
@@ -12579,7 +12580,31 @@ fn click_detectors_fire_from_mouse_and_touch_input() {
         task.wait()
         click(V(6, 2, 0))
         click(V(14, 2, 0))
-        assert(take() == "inner MouseHoverEnter,inner MouseClick,inner MouseHoverLeave,model MouseHoverEnter,model MouseClick", take())
+        local got = take()
+        -- Leaving a part tells the detectors of all its ancestors.
+        assert(got == "box MouseHoverLeave,inner MouseHoverEnter,inner MouseClick,inner MouseHoverLeave,model MouseHoverLeave,model MouseHoverEnter,model MouseClick", got)
+        -- Hovering is checked with a mouse that rests, and through parts nearly
+        -- invisible: one in the way takes the pointer, unless its Transparency is 0.95.
+        local cover = button("Cover", 14)
+        cover.Position += V(0, 3, 0)
+        task.wait(0.1)
+        got = take()
+        assert(got == "model MouseHoverLeave", got)
+        cover.Transparency = 0.95
+        task.wait(0.1)
+        got = take()
+        assert(got == "model MouseHoverEnter", got)
+        cover:Destroy()
+        -- A press on one part and a release on another of the same model is no click.
+        own.Parent = nil
+        headless.moveMouse(p, screen(V(6, 2, 0)))
+        headless.key(p, MB1, true)
+        headless.moveMouse(p, screen(V(14, 2, 0)))
+        headless.key(p, MB1, false)
+        task.wait()
+        got = take()
+        assert(not got:find("Click"), got)
+        own.Parent = inner
 
         -- Disabled DragDetectors take no clicks; enabled ones do.
         local drag = Instance.new("DragDetector")
@@ -15437,6 +15462,268 @@ fn text_boxes_capture_and_release_focus_on_clients() {
     );
 }
 
+// The order Studio reported each event in on 2026-12-22.
+#[test]
+fn tree_events_reach_ancestors_in_studios_order() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local out, log = {}, {}
+        local root = Instance.new("Folder")
+        root.Name = "R"
+        local function mk(name, parent)
+            local f = Instance.new("Folder")
+            f.Name, f.Parent = name, parent
+            return f
+        end
+        local a = mk("a", root)
+        local b = mk("b", a)
+        local c = mk("c", b)
+        local d = mk("d", root)
+        local e = mk("e", d)
+        local x = mk("x", c)
+        local y = mk("y", x)
+        local SHORT = { ChildAdded = "CA", ChildRemoved = "CR", DescendantAdded = "DA", DescendantRemoving = "DR", AncestryChanged = "AC" }
+        for _, o in { root, a, b, c, d, e, x, y } do
+            for _, key in { "ChildAdded", "ChildRemoved", "DescendantAdded", "DescendantRemoving", "AncestryChanged" } do
+                o[key]:Connect(function(v, w)
+                    local to = if key == "AncestryChanged" then "," .. tostring(w and w.Name) else ""
+                    table.insert(log, `{o.Name}.{SHORT[key]}({v.Name}{to})`)
+                end)
+            end
+        end
+        local function flush(name)
+            table.insert(out, name .. " | " .. table.concat(log, " "))
+            table.clear(log)
+        end
+        for _, move in {
+            { "c to b", x, b }, { "b to a", x, a }, { "a to root", x, root }, { "root to c", x, c }, { "c to e", x, e },
+            { "e to d", x, d }, { "d to a", x, a }, { "a to nil", x, nil }, { "nil to e", x, e }, { "a to e, a branch", a, e },
+            { "root to workspace", root, workspace }, { "e to b in workspace", x, b },
+        } do
+            move[2].Parent = move[3]
+            flush(move[1])
+        end
+        local want = [[
+            c to b | c.DR(x) c.DR(y) c.CR(x) b.CA(x) y.AC(x,b) x.AC(x,b)
+            b to a | b.DR(x) b.DR(y) b.CR(x) a.CA(x) y.AC(x,a) x.AC(x,a)
+            a to root | a.DR(x) a.DR(y) a.CR(x) R.CA(x) y.AC(x,R) x.AC(x,R)
+            root to c | R.CR(x) c.DA(x) b.DA(x) a.DA(x) c.DA(y) b.DA(y) a.DA(y) c.CA(x) y.AC(x,c) x.AC(x,c)
+            c to e | c.DR(x) b.DR(x) a.DR(x) c.DR(y) b.DR(y) a.DR(y) c.CR(x) e.DA(x) d.DA(x) e.DA(y) d.DA(y) e.CA(x) y.AC(x,e) x.AC(x,e)
+            e to d | e.DR(x) e.DR(y) e.CR(x) d.CA(x) y.AC(x,d) x.AC(x,d)
+            d to a | d.DR(x) d.DR(y) d.CR(x) a.DA(x) a.DA(y) a.CA(x) y.AC(x,a) x.AC(x,a)
+            a to nil | a.DR(x) R.DR(x) a.DR(y) R.DR(y) a.CR(x) y.AC(x,nil) x.AC(x,nil)
+            nil to e | e.DA(x) d.DA(x) R.DA(x) e.DA(y) d.DA(y) R.DA(y) e.CA(x) y.AC(x,e) x.AC(x,e)
+            a to e, a branch | R.CR(a) e.DA(a) d.DA(a) e.DA(b) d.DA(b) e.DA(c) d.DA(c) e.CA(a) c.AC(a,e) b.AC(a,e) a.AC(a,e)
+            root to workspace | y.AC(R,Workspace) x.AC(R,Workspace) c.AC(R,Workspace) b.AC(R,Workspace) a.AC(R,Workspace) e.AC(R,Workspace) d.AC(R,Workspace) R.AC(R,Workspace)
+            e to b in workspace | e.CR(x) b.DA(x) a.DA(x) b.DA(y) a.DA(y) b.CA(x) y.AC(x,b) x.AC(x,b)
+        ]]
+        local i = 0
+        for line in want:gmatch("[^\n]+") do
+            line = line:match("^%s*(.-)%s*$")
+            i += 1
+            assert(line == "" or out[i] == line, `{out[i]}, not {line}`)
+        end
+        assert(i == #out + 1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn prompts_need_the_screen_and_a_clear_view_and_take_their_key() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local p = game.Players:GetPlayers()[1]
+        p.Character:WaitForChild("HumanoidRootPart")
+        local base = p.Character:GetPivot().Position
+        local function client(code, ...) return headless.client(p, code, ...) end
+        local function block(name, offset, size)
+            local part = Instance.new("Part")
+            part.Name, part.Anchored, part.CanCollide = name, true, false
+            part.Size, part.Position, part.Parent = size or V(1, 1, 1), base + offset, workspace
+            return part
+        end
+        local one, two = block("One", V(-3, 0, -6)), block("Two", V(0, 0, -6))
+        for _, part in { one, two } do
+            local prompt = Instance.new("ProximityPrompt")
+            prompt.MaxActivationDistance, prompt.Parent = 10, part
+        end
+        client([[
+            local base = ...
+            local camera = workspace.CurrentCamera
+            camera.CameraType = Enum.CameraType.Scriptable
+            _G.log = {}
+            local function say(text) table.insert(_G.log, text) end
+            local service = game:GetService("ProximityPromptService")
+            service.PromptShown:Connect(function(prompt) say("+" .. prompt.Parent.Name) end)
+            service.PromptHidden:Connect(function(prompt) say("-" .. prompt.Parent.Name) end)
+            service.PromptTriggered:Connect(function(prompt) say("service " .. prompt.Parent.Name) end)
+            for _, name in { "One", "Two" } do
+                workspace:WaitForChild(name).ProximityPrompt.Triggered:Connect(function() say("prompt " .. name) end)
+            end
+            game:GetService("ContextActionService"):BindAction("act", function(_, state) say("action " .. state.Name) end, false, Enum.KeyCode.E)
+            game:GetService("UserInputService").InputBegan:Connect(function(io, processed) say(`{io.KeyCode.Name} {processed}`) end)
+        ]], base)
+        local function look(from, to)
+            client("workspace.CurrentCamera.CFrame = CFrame.lookAt(...)", base + from, base + to)
+            task.wait(0.1)
+        end
+        local function take()
+            return client("local s = table.concat(_G.log, ', ') table.clear(_G.log) return s")
+        end
+        local function press()
+            headless.key(p, Enum.KeyCode.E, true)
+            headless.key(p, Enum.KeyCode.E, false)
+            task.wait(0.1)
+            return take()
+        end
+        local function want(text)
+            local got = take()
+            assert(got == text, `{got}, not {text}`)
+        end
+        -- With one prompt a key, the one nearest the middle of the screen shows.
+        look(V(0, 0, 8), V(0, 0, -6))
+        take()
+        look(V(-3, 0, 8), V(-3, 0, -6))
+        want("-Two, +One")
+        -- Its key triggers it and reaches no action.
+        local got = press()
+        assert(got == "prompt One, service One, E true", got)
+        -- Behind the camera nothing shows, and the key is the action's.
+        look(V(0, 0, 8), V(0, 0, 30))
+        want("-One")
+        got = press()
+        assert(got == "action Begin, E true, action End", got)
+        -- Neither does what a wall hides, unless its RequiresLineOfSight is off.
+        local wall = block("Wall", V(0, 0, 4), V(40, 40, 1))
+        task.wait(0.1)
+        look(V(0, 0, 8), V(0, 0, -6))
+        want("")
+        two.ProximityPrompt.RequiresLineOfSight = false
+        task.wait(0.1)
+        want("+Two")
+        two.ProximityPrompt.RequiresLineOfSight = true
+        task.wait(0.1)
+        want("-Two")
+        wall.Transparency = 1
+        task.wait(0.1)
+        want("+Two")
+    "#,
+        ],
+        0,
+    );
+}
+
+// As Studio reported them on 2026-12-22.
+#[test]
+fn touches_come_in_pairs_and_the_floor_touches_the_root() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local log = {}
+        local function hear(part)
+            part.Touched:Connect(function(o) table.insert(log, `{part.Name}+{o.Name}`) end)
+            part.TouchEnded:Connect(function(o) table.insert(log, `{part.Name}-{o.Name}`) end)
+        end
+        local function take(wait)
+            task.wait(wait or 0.1)
+            local out = table.concat(log, " ")
+            table.clear(log)
+            return out
+        end
+        local function want(text, wait)
+            local got = take(wait)
+            assert(got == text, `{got}, not {text}`)
+        end
+        local soft = PhysicalProperties.new(1, 0.3, 0, 1, 100)
+        local function part(name, size, at, anchored, props)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position, p.Anchored, p.CustomPhysicalProperties = name, size, at, anchored, soft
+            for key, value in props or {} do
+                p[key] = value
+            end
+            hear(p)
+            p.Parent = workspace
+            return p
+        end
+        -- The older part hears first. Parts of one assembly do not touch.
+        local floor = part("F", V(40, 1, 40), V(0, 0, 0), true)
+        task.wait(0.1)
+        local a = part("A", V(2, 2, 2), V(0, 1.5, 0), false)
+        want("F+A A+F", 0.5)
+        -- What CanTouch hides goes on in silence, and between solid parts starts over.
+        a.CanTouch = false
+        want("")
+        a.CanTouch = true
+        want("F-A A-F F+A A+F")
+        -- So do meetings of parts whose CanQuery or assembly changes.
+        a.CanQuery = false
+        want("F-A A-F F+A A+F")
+        a.Anchored = true
+        want("F-A A-F")
+        a:Destroy()
+        take()
+        -- Groups that do not collide touch all the same, also parts without queries.
+        local groups = game:GetService("PhysicsService")
+        groups:RegisterCollisionGroup("Ghost")
+        groups:CollisionGroupSetCollidable("Ghost", "Default", false)
+        local ghost = part("G", V(2, 2, 2), V(0, 3, 0), false, { CollisionGroup = "Ghost" })
+        want("F+G G+F F-G G-F", 1)
+        ghost:Destroy()
+        local zone = part("Z", V(6, 6, 6), V(10, 3.5, 0), true, { CanCollide = false, CanQuery = false })
+        local b = part("B", V(1, 1, 1), V(10, 1.01, 0), false)
+        local got = take(0.5)
+        assert(got:find("Z+B B+Z", 1, true) and not got:find("Z-B", 1, true), got)
+        zone:Destroy()
+        b:Destroy()
+        take()
+        -- Terrain touches what is not anchored.
+        workspace.Terrain:FillBlock(CFrame.new(100, 0, 0), V(40, 8, 40), Enum.Material.Grass)
+        local t = part("T", V(2, 2, 2), V(100, 7, 0), false)
+        got = take(1)
+        assert(got:find("T+Terrain", 1, true), got)
+        t.Anchored = true
+        want("T-Terrain")
+        t:Destroy()
+        -- What a humanoid stands on touches its HumanoidRootPart, until it is 2.5 studs
+        -- up, and a humanoid's Touched comes before its limb's.
+        local m = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R6)
+        local root, h = m.HumanoidRootPart, m.Humanoid
+        root.Touched:Connect(function(o) table.insert(log, "root+" .. o.Name) end)
+        root.TouchEnded:Connect(function(o) table.insert(log, "root-" .. o.Name) end)
+        h.Touched:Connect(function(o, limb)
+            if limb == root then
+                table.insert(log, "humanoid " .. o.Name)
+            end
+        end)
+        m:PivotTo(CFrame.new(0, 3.5, 0))
+        m.Parent = workspace
+        got = take(1)
+        assert(got:find("F+HumanoidRootPart humanoid F root+F", 1, true) and not got:find("root-F", 1, true), got)
+        h.Jump = true
+        got = take(0.2)
+        assert(got:find("F-HumanoidRootPart root-F", 1, true), got)
+        got = take(1)
+        assert(got:find("F+HumanoidRootPart humanoid F root+F", 1, true), got)
+    "#,
+        ],
+        0,
+    );
+}
+
 #[test]
 fn proximity_prompts_hold_trigger_and_show_indicators_by_distance() {
     run(
@@ -15474,6 +15761,12 @@ fn proximity_prompts_hold_trigger_and_show_indicators_by_distance() {
         end
         local root = p.Character:WaitForChild("HumanoidRootPart")
         local base = p.Character:GetPivot().Position
+        -- A prompt shows only where the camera sees it.
+        client([[
+            local camera, at = workspace.CurrentCamera, game.Players.LocalPlayer.Character:GetPivot().Position
+            camera.CameraType = Enum.CameraType.Scriptable
+            camera.CFrame = CFrame.lookAt(at + Vector3.new(0, 40, -40), at + Vector3.new(0, 0, 15))
+        ]])
         local function at(offset, name, hold)
             local part = Instance.new("Part")
             part.Name, part.Anchored, part.CanCollide = name, true, false
@@ -15500,7 +15793,7 @@ fn proximity_prompts_hold_trigger_and_show_indicators_by_distance() {
         far.MaxIndicatorDistance = 40
         task.wait(0.1)
         local l = clientLog()
-        assert(l == "PromptShown Near Keyboard, Far indicator, IndicatorShown Far", l)
+        assert(l == "PromptShown Near Keyboard, IndicatorShown Far, Far indicator", l)
         -- A press without a hold triggers at once and ends on release, on both sides.
         headless.prompt(p, near)
         l = serverLog()
@@ -15509,20 +15802,20 @@ fn proximity_prompts_hold_trigger_and_show_indicators_by_distance() {
         assert(l == "Near triggered true, PromptTriggered Near, PromptTriggerEnded Near", l)
         local ok, err = pcall(headless.prompt, p, far)
         assert(not ok and err:find("Out of range"), err)
-        -- Walking up to Far activates it; Near shares the E key and is farther, so it hides.
+        -- Walking up to Far activates it; Near is out of reach, so it hides.
         p.Character:PivotTo(p.Character:GetPivot() + Vector3.new(0, 0, 27))
         task.wait(0.1)
         l = clientLog()
-        assert(l == "PromptHidden Near, IndicatorHidden Far, PromptShown Far Keyboard", l)
+        assert(l == "PromptHidden Near, PromptShown Far Keyboard, IndicatorHidden Far", l)
         -- A held prompt triggers after HoldDuration and ends when released.
         headless.prompt(p, far, true)
         task.wait(0.5)
         assert(serverLog() == "Far PromptButtonHoldBegan")
         task.wait(0.6)
-        assert(serverLog() == "Far Triggered")
+        assert(serverLog() == "Far PromptButtonHoldEnded, Far Triggered")
         headless.prompt(p, far, false)
         l = serverLog()
-        assert(l == "Far PromptButtonHoldEnded, Far TriggerEnded, ended Far", l)
+        assert(l == "Far TriggerEnded, ended Far", l)
         -- A custom prompt UI on the client holds through InputHoldBegin; releasing early triggers nothing.
         client([[workspace.Far.ProximityPrompt:InputHoldBegin()]])
         task.wait(0.5)
@@ -15543,7 +15836,7 @@ fn proximity_prompts_hold_trigger_and_show_indicators_by_distance() {
         client([[game:GetService("ProximityPromptService").Enabled = false]])
         task.wait(0.1)
         l = clientLog()
-        assert(l == "PromptHidden Far, PromptHidden Near", l)
+        assert(l == "PromptHidden Near, PromptHidden Far", l)
         l = serverLog()
         assert(l == "Far PromptButtonHoldBegan, Far PromptButtonHoldEnded", l)
     "#,
@@ -20054,7 +20347,6 @@ fn custom_events_and_flag_stands_work_in_old_places() {
             task.wait(0.2)
             return captured
         end
-        root.Anchored = true
         player.Neutral, player.TeamColor = false, BrickColor.new("Bright blue")
         assert(visit() == 0)
         local flag = Instance.new("Flag")

@@ -526,6 +526,15 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 439. [x] **Corpses where they are simulated.** (#82) A dead NPC falls apart on its owner's client and stays whole on the server, and an anchored one until it is let go.
 440. [x] **MoveDirection.** (#82) It is a unit vector of what Move was given, vertical part included, with its change signal, and zero during MoveTo.
 441. [x] **Necks.** (#82) `Model:BreakJoints` kills a humanoid that had a neck at the next step, by the torso its RigType names, and an R6 rig's PrimaryPart is its Head.
+442. [x] **Which prompts show.** Proximity prompts need the screen and a clear view, and the one nearest the middle wins its key, as Studio chose them.
+443. [x] **Prompt keys.** `headless.key` presses the shown prompt that has the key, before any bound action, and prompt events fire in Studio's order.
+444. [x] **Events within a tree.** Moving an instance under the same ancestor tells that ancestor's DescendantAdded and DescendantRemoving nothing, and each instance passes all ancestors before the next.
+445. [x] **Hovering.** Click detectors notice a part that moves under a resting mouse, tell all ancestors when it is left, and see through nearly invisible parts.
+446. [x] **Clicks.** A click needs the press and the release on one part, within reach of the HumanoidRootPart, and fires before the Mouse and UserInputService hear of it.
+447. [x] **Meetings.** Touched and TouchEnded come in pairs, in Studio's order, and start over when a part's CanCollide, CanQuery or assembly changes.
+448. [x] **What touches.** Terrain and parts whose groups do not collide are reported, and parts of one assembly are not.
+449. [x] **Floors.** The part a humanoid stands on touches its HumanoidRootPart, as games that check for the root part rely on.
+450. [ ] **Default rigs.** Bodies made from a HumanoidDescription list their children in Studio's order, with its part classes, Body Colors, Animate and every attachment.
 
 ## Keeping it current
 

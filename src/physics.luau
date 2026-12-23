@@ -1443,13 +1443,15 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Only pay for contact tracking when a game subscribes. Contacts are
 	-- sampled each frame, so a fast object may cross a thin trigger in one tick.
+	-- The part an ID stands for on the server or a client.
+	local seenPart
+	do
 	local contacts = {}
-	-- Humanoid.Touched samples each limb, a BasePart child of the humanoid's parent,
-	-- and leaves out parts of the same character: [humanoid] = {[limb] = touching}.
+	-- The humanoids whose Touched is listened to: each BasePart child of its parent
+	-- counts.
 	local bodyContacts = {}
 	local connection
 	-- On a client, touches are between what it sees, and heard by its scripts.
-	local seenPart
 	local function hear(obj, key, ...)
 		if world ~= obj and host.anyClient and host.contextOf(obj) then
 			local args = table.pack(...)
@@ -1460,60 +1462,84 @@ return function(host, env, world, heartbeat, signal)
 			send(obj, key, ...)
 		end
 	end
+	-- What a part touches and its simulator ID: parts, Terrain, and between a standing
+	-- humanoid's HumanoidRootPart and the floor. Parts of two anchored assemblies do not
+	-- touch, nor do parts of one assembly. Parts whose collision groups keep apart do.
+	local floors, stood = {}, {}
 	local function touching(obj)
-		local current = {}
-		local ws = obj.Parent and obj.CanTouch and not host.deaf(obj) and obj:FindFirstAncestorWhichIsA("WorldRoot")
+		local current, stoodOn = {}, {}
+		local ws = obj.Parent and obj:FindFirstAncestorWhichIsA("WorldRoot")
 		if ws and (ws == world or (ws.ClassName == "Workspace" and host.contextOf and host.contextOf(ws))) then
 			local original = ws ~= world and host.original(obj)
 			local at = if original and not host.own.ids[obj] then original.CFrame else obj.CFrame
 			local keys = host.viewed(ws, host.overlap, at, obj.Size + Vector3.one * 0.01, shape(obj))
+			local still = host.isGrounded(obj)
 			for _, id in keys do
 				local other = seenPart(ws, id)
 				if
 					other
 					and other ~= obj
-					and not terrainParts[id]
-					and other.CanTouch
-					and not (obj.Anchored and other.Anchored)
-					and host.collidable(host.groupOf(obj), host.groupOf(other))
+					and not (still and (terrainParts[id] or host.isGrounded(other)))
+					and (terrainParts[id] or host.assembly(obj) ~= host.assembly(other))
 				then
-					current[other] = true
+					current[other] = id
+				end
+			end
+			local me = original or obj
+			for _, item in { floors[me] or false, table.unpack(stood[me] or {}) } do
+				local other = item and if ws == world then item else host.replica(ws, item)
+				if other and not current[other] then
+					current[other] = ids[item] or 0
+					stoodOn[other] = true
 				end
 			end
 		end
-		return current
+		return current, stoodOn
 	end
-	local function sampleBodies()
-		for h, previous in bodyContacts do
-			local events = signals[h]
-			if not (events and events.Touched and events.Touched:active()) then
-				bodyContacts[h] = nil
-				continue
-			end
-			local model, current = h.Parent, {}
-			if model and h:FindFirstAncestorOfClass("Workspace") then
-				for _, limb in model:GetChildren() do
-					if not isPart(limb) then
-						continue
-					end
-					local now, before = {}, previous[limb] or {}
-					for other in touching(limb) do
-						if not other:IsDescendantOf(model) then
-							now[other] = true
-							if not before[other] then
-								hear(h, "Touched", other, limb)
-							end
-						end
-					end
-					current[limb] = now
-				end
-			end
-			bodyContacts[h] = current
-		end
+	-- Parts that touch meet once: the one that entered the Workspace first hears of the
+	-- other, then the other of it. What ends in a frame is heard before what begins. A
+	-- meeting goes on in silence while either part's CanTouch is off, and starts over
+	-- when a part's CanCollide, CanQuery or assembly changes, or, between parts that
+	-- collide, when CanTouch comes back on, as Studio playtests showed on 2026-12-22.
+	-- A listener that is new to a pair that collides starts its meeting over too.
+	local meetings, met, round = {}, {}, 0
+	-- When each part first touched or was listened to, by its ID then, which it keeps
+	-- when it leaves the Workspace and comes back.
+	local ranks = setmetatable({}, { __mode = "k" })
+	-- What a meeting starts over with when it changes.
+	local function standing(a, b)
+		local solid = a.CanCollide and b.CanCollide
+		return {
+			solid and host.listened(a),
+			solid and host.listened(b),
+			a.CanCollide,
+			a.CanQuery,
+			b.CanCollide,
+			b.CanQuery,
+			a:IsA("Terrain") or host.assembly(a),
+			b:IsA("Terrain") or host.assembly(b),
+			a:IsA("Terrain") or host.assemblyCount(a),
+			b:IsA("Terrain") or host.assemblyCount(b),
+		}
 	end
 	local function sampleContacts()
 		flush()
-		for obj, previous in contacts do
+		round += 1
+		floors, stood = host.floors()
+		local limbs = {}
+		for h in bodyContacts do
+			local events = signals[h]
+			if not (events and events.Touched and events.Touched:active()) then
+				bodyContacts[h] = nil
+			elseif h.Parent and h:FindFirstAncestorOfClass("Workspace") then
+				for _, limb in h.Parent:GetChildren() do
+					if isPart(limb) then
+						limbs[limb] = h
+					end
+				end
+			end
+		end
+		for obj in contacts do
 			local events = signals[obj]
 			if
 				not events
@@ -1522,23 +1548,116 @@ return function(host, env, world, heartbeat, signal)
 				)
 			then
 				contacts[obj] = nil
+			end
+		end
+		local heard = table.clone(contacts)
+		for limb in limbs do
+			heard[limb] = true
+		end
+		for obj in heard do
+			local current, stoodOn = touching(obj)
+			for other, otherId in current do
+				local m = met[obj] and met[obj][other]
+				if not m then
+					if not ranks[obj] then
+						ranks[obj] = ids[obj] or host.own.ids[obj] or ids[host.original(obj)] or 0
+					end
+					ranks[other] = ranks[other] or otherId
+					local x, y = ranks[obj], ranks[other]
+					local first = x < y
+					m = {
+						if first then obj else other,
+						if first then other else obj,
+						told = {},
+						order = { math.min(x, y), math.max(x, y) },
+					}
+					table.insert(meetings, m)
+					met[obj] = met[obj] or {}
+					met[other] = met[other] or {}
+					met[obj][other], met[other][obj] = m, m
+				end
+				m.round, m.stood = round, stoodOn[other]
+			end
+		end
+		local ended, begun = {}, {}
+		for i = #meetings, 1, -1 do
+			local m = meetings[i]
+			local a, b = m[1], m[2]
+			local over = m.round ~= round
+			local quiet = not (a.CanTouch and b.CanTouch)
+			if over then
+				table.remove(meetings, i)
+				met[a][b], met[b][a] = nil, nil
+				if next(met[a]) == nil then
+					met[a] = nil
+				end
+				if next(met[b]) == nil then
+					met[b] = nil
+				end
+			elseif not quiet then
+				local now = standing(a, b)
+				if m.quiet and not m.stood and a.CanCollide and b.CanCollide then
+					over = true
+				end
+				for k, v in m.standing or {} do
+					if now[k] ~= v then
+						over = true
+					end
+				end
+				m.standing = now
+			end
+			m.quiet = quiet
+			if quiet then
 				continue
 			end
-			local current = touching(obj)
-			contacts[obj] = current
-			for other in current do
-				if not previous[other] then
-					hear(obj, "Touched", other)
-				end
+			if over and next(m.told) then
+				table.insert(ended, 1, m)
+				m.told = {}
 			end
-			for other in previous do
-				if not current[other] then
-					hear(obj, "TouchEnded", other)
+			if m.round == round then
+				for i, one in { a, b } do
+					if (limbs[one] and not m.told[i * 2 - 1]) or (contacts[one] and not m.told[i * 2]) then
+						table.insert(begun, m)
+						break
+					end
 				end
 			end
 		end
-		sampleBodies()
+		for _, m in ended do
+			for i = 1, 2 do
+				if contacts[m[i]] then
+					hear(m[i], "TouchEnded", m[3 - i])
+				end
+			end
+		end
+		table.sort(begun, function(x, y)
+			if x.order[1] ~= y.order[1] then
+				return x.order[1] < y.order[1]
+			end
+			return x.order[2] < y.order[2]
+		end)
+		-- Of each part, its humanoid hears first. `told` holds who heard: the humanoid
+		-- and the part of the first, then those of the second.
+		for _, m in begun do
+			for i = 1, 2 do
+				local one, other = m[i], m[3 - i]
+				if host.deaf(one) then
+					continue
+				end
+				local h, at = limbs[one], i * 2 - 1
+				if h and not m.told[at] then
+					m.told[at] = true
+					hear(h, "Touched", other, one)
+				end
+				if contacts[one] and not m.told[at + 1] then
+					m.told[at + 1] = true
+					hear(one, "Touched", other)
+				end
+			end
+		end
 		if not next(contacts) and not next(bodyContacts) then
+			table.clear(meetings)
+			table.clear(met)
 			connection:Disconnect()
 			connection = nil
 		end
@@ -1547,8 +1666,10 @@ return function(host, env, world, heartbeat, signal)
 		host.property("BasePart", key, function(obj)
 			local e = event(obj, key)
 			host.countListeners(obj, e)
-			if not contacts[obj] then
-				contacts[obj] = {}
+			contacts[obj] = true
+			-- Parts that neither collide nor allow queries touch too.
+			if not host.brute then
+				host.brute, active = true, false
 			end
 			if not connection then
 				connection = heartbeat:Connect(sampleContacts)
@@ -1572,12 +1693,13 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-		bodyContacts[h] = bodyContacts[h] or {}
+		bodyContacts[h] = true
 		if not connection then
 			connection = heartbeat:Connect(sampleContacts)
 		end
 		return e
 	end)
+	end
 	local function within(p, list)
 		for _, filter in list do
 			if p == filter or p:IsDescendantOf(filter) then
@@ -2259,6 +2381,7 @@ return function(host, env, world, heartbeat, signal)
 				"materials",
 				"changes",
 				"tools",
+				"prompts",
 				"touches",
 				"testing",
 				"unreleased",
@@ -4391,6 +4514,10 @@ return function(host, env, world, heartbeat, signal)
 	function host.assembly(p)
 		return (assembly(p))
 	end
+	function host.assemblyCount(p)
+		local _, list = assembly(p)
+		return #list
+	end
 	-- Whether a player's running client simulates one of the server's parts, so that
 	-- the server's own impulses, moves and state changes do nothing to it. A player
 	-- without one leaves all to the server.
@@ -5545,6 +5672,7 @@ return function(host, env, world, heartbeat, signal)
 			-- Nothing holds these up: they lie on the bottom of the torso.
 			stand = root.Size.Y / 2
 		end
+		r.stand = stand
 		-- Surfaces up to MaxSlopeAngle (0 to 89 degrees) are ground the humanoid walks
 		-- up and stands on; steeper ones slide it down, as Roblox documents.
 		local walkable = math.cos(math.rad(math.clamp(m.MaxSlopeAngle, 0, 89))) - 1e-4
@@ -8189,6 +8317,29 @@ return function(host, env, world, heartbeat, signal)
 		local broken = host.broken[h]
 		host.broken[h] = nil
 		return (lost or broken) and h.RequiresNeck
+	end
+	-- The floor each standing humanoid's HumanoidRootPart is on, and the roots that
+	-- stand on each part.
+	function host.floors()
+		local floors, stood = {}, {}
+		for h, r in rigs do
+			-- One that jumps, falls or bounces still touches what it left while that is
+			-- within 2.5 studs below its feet.
+			local floor
+			local up = r.state == S.Running or r.state == S.RunningNoPhysics or r.state == S.Landed or r.state == S.GettingUp
+			if up and r.floorPart then
+				floor = r.floorPart
+			elseif (up or r.state == S.Freefall) and r.left and r.root and host.walk.below(h, r.root.Position, r.stand or 3, 2.5) == r.left then
+				floor = r.left
+			end
+			r.left = floor
+			if floor and floor.Parent and r.root and r.root:IsDescendantOf(world) then
+				floors[r.root] = floor
+				stood[floor] = stood[floor] or {}
+				table.insert(stood[floor], r.root)
+			end
+		end
+		return floors, stood
 	end
 	-- A humanoid that leaves the Workspace leaves its seat or stops standing on a
 	-- platform at once, and takes its next state when it is back.
