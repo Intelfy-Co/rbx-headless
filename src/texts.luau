@@ -324,6 +324,12 @@ return function(host, method, env)
 		end
 		local box = host.textBox(o)
 		local w, h, fits = extent(o, box.X, box.Y)
+		-- An object that sizes itself keeps what its text did in the room it was measured in.
+		local room = o.AutomaticSize ~= Enum.AutomaticSize.None and host.textRoom(o)
+		if room then
+			local _, tall, fitted = extent(o, room.X, room.Y)
+			fits = fitted and tall <= room.Y + 1e-3
+		end
 		return Vector2.new(w, h), fits
 	end
 	-- How much room the text takes, for AutomaticSize, within what it may use.

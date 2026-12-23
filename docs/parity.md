@@ -501,6 +501,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 414. [x] **Client screens.** Cameras, ScreenGuis, their logs and collision groups answer on a client as in Studio.
 415. [x] **Client recordings.** The replay test compares what LocalScripts answered in Studio, for nine recordings.
 416. [x] **Dragger.** Studio's old part dragger keeps its order of calls, and SkateboardPlatform takes impulses.
+417. [x] **Text that sizes its label.** A label with AutomaticSize measures its text in the room there is, as in Studio, and TextFits answers for that room.
+418. [x] **Ratios with AutomaticSize.** An aspect ratio fits within the parent, not the space left beside the object, and one that sizes both axes counts its content last.
 
 ## Keeping it current
 
