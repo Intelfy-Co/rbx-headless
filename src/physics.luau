@@ -1373,6 +1373,10 @@ return function(host, env, world, heartbeat, signal)
 				s:close()
 			end
 		end
+		local state = host.unguise(o)
+		if type(state) == "table" and rawget(state, "_shut") then
+			state._shut()
+		end
 		host.keep(signals, o, nil)
 		host.keep(host.ownSignals, o, nil)
 		host.pinned[o] = nil
@@ -2558,7 +2562,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("Debris", "AddItem", function(_, o, delay)
 		env.task.delay(delay or 10, function()
-			if o and o.Parent then
+			if o then
 				o:Destroy()
 			end
 		end)
@@ -3209,8 +3213,8 @@ return function(host, env, world, heartbeat, signal)
 	-- fires Hit for every part its BlastRadius reaches, even partly, nearest first,
 	-- with the distance to the part's center, skipping parts with CanCollide and
 	-- CanQuery both off. A server explosion with BlastPressure above 0 breaks the
-	-- joints and WeldConstraints of parts within its DestroyJointRadiusPercent of the
-	-- radius, but not constraints. That breaks the neck, so a Humanoid that requires
+	-- joints, AnimationConstraints and WeldConstraints of parts within its
+	-- DestroyJointRadiusPercent of the radius, but not other constraints. That breaks the neck, so a Humanoid that requires
 	-- it dies when its Head or torso is in range. A ForceField in an ancestor model
 	-- protects its parts. Then every part it hit is pushed away from the blast, or up
 	-- from a part centered on it, at any distance, as measured in Studio: an impulse of
@@ -3268,8 +3272,21 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if next(broken) then
 			for _, o in ws:GetDescendants() do
-				if (o:IsA("JointInstance") or o:IsA("WeldConstraint")) and (broken[o.Part0] or broken[o.Part1]) then
-					o:Destroy()
+				-- A joint leaves the tree, though not destroyed, and a WeldConstraint is
+				-- disabled where it is.
+				if o:IsA("WeldConstraint") then
+					if broken[o.Part0] or broken[o.Part1] then
+						o.Enabled = false
+					end
+				elseif o:IsA("JointInstance") then
+					if o.ClassName ~= "Rotate" and (broken[o.Part0] or broken[o.Part1]) then
+						o.Parent = nil
+					end
+				elseif o:IsA("AnimationConstraint") then
+					local a, b = o.Attachment0, o.Attachment1
+					if a and broken[host.attachmentPart(a)] or b and broken[host.attachmentPart(b)] then
+						o.Parent = nil
+					end
 				end
 			end
 			for p in broken do
@@ -3603,6 +3620,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return of
 		end
+		-- Whether joints or the tree changed since the world's parts were grouped.
+		function host.ungrouped()
+			local entry = cache[world]
+			return not entry or entry.stamp ~= stamp or entry.own ~= (stamps[world] or 0)
+		end
 		return function(p)
 			local root = rootOf(p)
 			local entry = root and cache[root]
@@ -3611,7 +3633,7 @@ return function(host, env, world, heartbeat, signal)
 				local was = entry and entry.of
 				entry = { stamp = stamp, own = mine, of = group(root) }
 				cache[root] = entry
-				if was and root == world and host.parted then
+				if root == world and host.parted then
 					host.parted(was, entry.of)
 				end
 			end
@@ -5926,8 +5948,11 @@ return function(host, env, world, heartbeat, signal)
 	-- tilted X axis. A UniversalConstraint joins the attachments and stops Attachment1
 	-- twisting about Attachment0's X axis, after turning its frame a quarter turn about
 	-- X so that perpendicular secondary axes line up; Rapier keeps the secondary axes
-	-- perpendicular to first order, as a constant-velocity joint. Limits are hard
-	-- stops: the universal's MaxAngle bounds each axis across X, a square cone.
+	-- perpendicular to first order, as a constant-velocity joint. One whose secondary
+	-- axes start far from perpendicular turns until they are, as Studio's do. The
+	-- universal's MaxAngle bounds each axis across X, a square cone.
+	-- Studio lets a limit give by 0.05 studs, or about 0.87 degrees.
+	local GIVE, TILT = 0.05, 0.0152
 	function host.cylinderTilt(c)
 		return CFrame.Angles(0, 0, math.rad(c.InclinationAngle))
 	end
@@ -5940,7 +5965,7 @@ return function(host, env, world, heartbeat, signal)
 		local la, lb = fa:ToObjectSpace(a), fb:ToObjectSpace(b)
 		local key = newKey()
 		if kind == "plane" then
-			D.joint(key, ka, la, kb, lb, "generic", { locked = 1 })
+			D.joint(key, ka, la, kb, lb, "generic", { locked = 1, snap = true })
 			return { key = key, c = c, kind = kind }
 		elseif kind == "torsion" then
 			-- Springs on the swing of each frame's Y axis, turned onto X, toward
@@ -5960,24 +5985,40 @@ return function(host, env, world, heartbeat, signal)
 			local quarter = if b.UpVector:Dot(a.LookVector) <= 0 then -math.pi / 2 else math.pi / 2
 			local bounds = {}
 			if c.LimitsEnabled then
-				local m = math.rad(c.MaxAngle)
+				local m = math.rad(c.MaxAngle) + TILT
 				bounds = { { 4, -m, m }, { 5, -m, m } }
 			end
-			D.joint(key, ka, la, kb, lb * CFrame.Angles(quarter, 0, 0), "generic", { locked = 15, bounds = bounds })
+			local square = math.abs(a.UpVector:Dot(b.UpVector)) > 0.3
+			D.joint(key, ka, la, kb, if square then lb else lb * CFrame.Angles(quarter, 0, 0), "generic", {
+				locked = if square then 7 else 15,
+				snap = true,
+				bounds = bounds,
+				square = square,
+				restitution = if c.LimitsEnabled then c.Restitution else 0,
+			})
 			return { key = key, c = c, kind = kind }
 		end
 		local slide = {}
 		if c.LimitsEnabled then
-			slide = { { 0, c.LowerLimit, c.UpperLimit } }
+			slide = { { 0, c.LowerLimit - GIVE, c.UpperLimit + GIVE } }
 		end
-		D.joint(key, ka, la, kb, lb, "generic", { locked = 6, bounds = slide })
+		D.joint(key, ka, la, kb, lb, "generic", {
+			locked = 6,
+			snap = true,
+			bounds = slide,
+			restitution = if c.LimitsEnabled then c.Restitution else 0,
+		})
 		local turn = {}
 		if c.AngularLimitsEnabled then
-			turn = { { 3, math.rad(c.LowerAngle), math.rad(c.UpperAngle) } }
+			turn = { { 3, math.rad(c.LowerAngle) - TILT, math.rad(c.UpperAngle) + TILT } }
 		end
 		local tilt = host.cylinderTilt(c)
 		local key2 = newKey()
-		D.joint(key2, ka, la * tilt, kb, lb * tilt, "generic", { locked = 48, bounds = turn })
+		D.joint(key2, ka, la * tilt, kb, lb * tilt, "generic", {
+			locked = 48,
+			bounds = turn,
+			restitution = if c.AngularLimitsEnabled then c.AngularRestitution else 0,
+		})
 		return { key = key, key2 = key2, c = c, kind = kind }
 	end
 	-- A LineForce's force on Attachment0's body, toward Attachment1 for a positive
@@ -6025,18 +6066,25 @@ return function(host, env, world, heartbeat, signal)
 			responsiveness / 2
 		)
 	end
+	-- A motor drives its axis to a velocity with at most its force, a turning one
+	-- speeding up by at most its acceleration and a sliding one pushing with at most
+	-- what gives that acceleration to the bodies' mass.
+	function host.engine(key, axis, velocity, most, accel)
+		local max = Vector3.one * math.clamp(most, 0, 3e38)
+		host.dynamics.drive(key, axis, 1, "velocity", Vector3.new(velocity, 0, 0), max, nil, nil, nil, math.clamp(accel, 0, 3e38))
+	end
 	-- Each axis runs its actuator as a hinge's or a prismatic's does.
 	function host.driveCylinder(j)
-		local D, c = host.dynamics, j.c
+		local c = j.c
 		local act = c.ActuatorType
 		if act == Enum.ActuatorType.Motor then
-			D.motor(j.key, 0, c.Velocity, math.min(c.MotorMaxForce, 3e38))
+			host.engine(j.key, 0, c.Velocity, c.MotorMaxForce, c.MotorMaxAcceleration)
 		elseif act == Enum.ActuatorType.Servo then
 			host.servo(j.key, 0, c.TargetPosition, c.ServoMaxForce, c.Speed, c.LinearResponsiveness)
 		end
 		act = c.AngularActuatorType
 		if act == Enum.ActuatorType.Motor then
-			D.motor(j.key2, 3, c.AngularVelocity, math.min(c.MotorMaxTorque, 3e38))
+			host.engine(j.key2, 3, c.AngularVelocity, c.MotorMaxTorque, c.MotorMaxAngularAcceleration)
 		elseif act == Enum.ActuatorType.Servo then
 			host.servo(j.key2, 3, math.rad(c.TargetAngle), c.ServoMaxTorque, c.AngularSpeed, c.AngularResponsiveness)
 		end
@@ -6462,7 +6510,9 @@ return function(host, env, world, heartbeat, signal)
 			TorsionSpringConstraint = "torsion",
 		}
 		local joints, rejoining = {}, true
-		local reels = {}
+		-- The joints' ends on parts that no body carries, by part, or false for a part
+		-- with a joint that must be made anew when it moves.
+		local posts = {}
 		-- A non-kinematic AnimationConstraint drives Attachment1 toward Attachment0's
 		-- frame times Transform with a spring on each axis: Strength is the natural
 		-- frequency over 60 Hz and Damping the damping ratio, so each axis accelerates
@@ -6526,11 +6576,10 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return 0, CFrame.identity
 		end
-		local GIVE, TILT = 0.05, 0.0152
 		local function specOf(c, kind)
-			local spec = { axis = if kind == "prismatic" then "linear" else "angular" }
-			-- Studio lets a limit give by 0.05 studs, or about 0.87 degrees.
+			local spec = { axis = if kind == "prismatic" then "linear" else "angular", snap = true }
 			if kind == "hinge" and c.LimitsEnabled then
+				spec.restitution = c.Restitution
 				spec.limits = { math.rad(c.LowerAngle) - TILT, math.rad(c.UpperAngle) + TILT }
 			elseif kind == "prismatic" and c.LimitsEnabled then
 				spec.limits = { c.LowerLimit - GIVE, c.UpperLimit + GIVE }
@@ -6540,7 +6589,8 @@ return function(host, env, world, heartbeat, signal)
 				-- cone; friction is a motor holding still with at most MaxFrictionTorque.
 				spec.bounds = {}
 				if c.LimitsEnabled then
-					local a = math.rad(c.UpperAngle)
+					local a = math.rad(c.UpperAngle) + TILT
+					spec.restitution = c.Restitution
 					table.insert(spec.bounds, { 4, -a, a })
 					table.insert(spec.bounds, { 5, -a, a })
 				end
@@ -6560,15 +6610,20 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			elseif kind == "rope" then
-				spec.length, spec.restitution = c.Length + GIVE, c.Restitution
+				-- A winch holds its load by its own force alone.
+				spec.length, spec.restitution = if c.WinchEnabled then 1e6 else c.Length + GIVE, c.Restitution
 			elseif kind == "rod" then
 				spec.length = c.Length
+				if c.LimitsEnabled then
+					spec.lean = { math.rad(c.LimitAngle0) + TILT, math.rad(c.LimitAngle1) + TILT }
+				end
 			elseif kind == "spring" then
 				spec.length, spec.stiffness, spec.damping = c.FreeLength, c.Stiffness, c.Damping
 				spec.maxForce = math.min(c.MaxForce, 3e38)
 				spec.axis = "linear"
 				if c.LimitsEnabled then
-					spec.limits = { c.MinLength, c.MaxLength }
+					spec.limits = { 0, c.MaxLength + GIVE }
+					spec.least = if c.MinLength > GIVE then c.MinLength - GIVE else nil
 				end
 			end
 			return spec
@@ -6578,7 +6633,9 @@ return function(host, env, world, heartbeat, signal)
 		-- with velocity motors: at the set velocity for LinearVelocity and
 		-- AngularVelocity, and toward the target for AlignPosition and AlignOrientation,
 		-- which lock their axes instead with RigidityEnabled. Force limits apply on each
-		-- axis of the mover's frame; AlignType and reaction forces are not simulated.
+		-- axis of the mover's frame. With its reaction enabled, a mover between two
+		-- attachments pushes Attachment1's body back; LinearVelocity and AngularVelocity
+		-- do so only relative to Attachment1.
 		local MOVERS = {
 			VectorForce = "force",
 			Torque = "force",
@@ -6613,12 +6670,52 @@ return function(host, env, world, heartbeat, signal)
 			y = if y.Magnitude > 1e-6 then y.Unit else (if math.abs(x.Y) < 0.9 then up else Vector3.xAxis):Cross(x).Unit
 			return CFrame.fromMatrix(zero, x, y)
 		end
+		-- Which ways an AlignOrientation turns its attachment: wholly, or only its X axis,
+		-- to be along the target's, across it, or toward a point.
+		local AIM = Enum.AlignType
+		local function aimed(c)
+			local kind = c.AlignType
+			return kind ~= AIM.AllAxes and (c.PrimaryAxisOnly or kind ~= AIM.Parallel and kind ~= AIM.Perpendicular)
+		end
+		local function heading(c)
+			local one, kind = c.Mode == Enum.OrientationAlignmentMode.OneAttachment, c.AlignType
+			local from = frameOf(c.Attachment0)
+			if kind == AIM.PrimaryAxisLookAt then
+				return (if one then c.LookAtPosition else frameOf(c.Attachment1).Position) - from.Position
+			end
+			local axis = if one then c.PrimaryAxis else frameOf(c.Attachment1).RightVector
+			if kind == AIM.PrimaryAxisPerpendicular then
+				return from.RightVector - axis.Unit * from.RightVector:Dot(axis.Unit)
+			end
+			return axis
+		end
+		-- The body a mover pushes back or moves along with, and how fast that goes.
+		local function other(c)
+			local to = c.Attachment1
+			local react = false
+			if c.ClassName == "AlignPosition" then
+				react = c.ReactionForceEnabled and c.Mode == Enum.PositionAlignmentMode.TwoAttachment
+			elseif c.ClassName == "AlignOrientation" then
+				react = c.ReactionTorqueEnabled and not c.RigidityEnabled and c.Mode == Enum.OrientationAlignmentMode.TwoAttachment
+			elseif c.RelativeTo == Enum.ActuatorRelativeTo.Attachment1 then
+				react = if c.ClassName == "LinearVelocity" then c.ReactionForceEnabled else c.ReactionTorqueEnabled
+			end
+			return if react and to then bodyIn(heldBy(to)) else nil
+		end
 		-- The mover's target frame in the world.
 		local function target(c)
 			local a0 = c.Attachment0
 			local class = c.ClassName
 			if class == "AlignPosition" then
-				return CFrame.new(if c.Mode == Enum.PositionAlignmentMode.OneAttachment then c.Position else frameOf(c.Attachment1).Position)
+				local at = if c.Mode == Enum.PositionAlignmentMode.OneAttachment then c.Position else frameOf(c.Attachment1).Position
+				-- Force limits of their own go along the axes of what they are relative to.
+				local to = if c.ForceLimitMode == Enum.ForceLimitMode.PerAxis then c.ForceRelativeTo.Name else nil
+				local along = if to == "Attachment0" then a0 elseif to == "Attachment1" then c.Attachment1 else nil
+				return CFrame.new(at) * (if along then frameOf(along).Rotation else CFrame.identity)
+			elseif class == "AlignOrientation" and aimed(c) then
+				local way = heading(c)
+				return CFrame.new(frameOf(a0).Position)
+					* basis(if way.Magnitude > 1e-6 then way else frameOf(a0).RightVector, frameOf(a0).UpVector).Rotation
 			elseif class == "AlignOrientation" then
 				local goal = if c.Mode == Enum.OrientationAlignmentMode.OneAttachment
 					then host.math.stored("axes", c.CFrame)
@@ -6678,10 +6775,11 @@ return function(host, env, world, heartbeat, signal)
 				for i, speed in { w.X, w.Y, w.Z } do
 					motor(i + 2, { vel = speed, damping = 1e6, max = math.min(c.MaxTorque, HUGE) })
 				end
-				return { motors = motors }
+				local max = math.min(c.MaxTorque, HUGE)
+				return { motors = motors, drive = { first = 3, count = 3, target = w, max = Vector3.one * max } }
 			end
 			local linear = class == "AlignPosition"
-			local first = if linear then 0 elseif c.PrimaryAxisOnly then 4 else 3
+			local first = if linear then 0 elseif aimed(c) then 4 else 3
 			if c.RigidityEnabled then
 				local locked = 0
 				for axis = first, if linear then 2 else 5 do
@@ -6702,17 +6800,18 @@ return function(host, env, world, heartbeat, signal)
 			local c = j.c
 			if c.ClassName == "AlignPosition" then
 				if c.RigidityEnabled then
-					D.drive(j.key, 0, 3, "creep", goal.Position, zero, nil, 72)
+					local at = if j.on then placeOf(j.on):PointToObjectSpace(goal.Position) else goal.Position
+					D.drive(j.key, 0, 3, "creep", at, zero, nil, 72, nil, nil, j.on ~= nil)
 					return
 				end
 				local each = c.ForceLimitMode == Enum.ForceLimitMode.PerAxis
 				local max = if each then c.MaxAxesForce else Vector3.one * HUGE
 				max = max:Min(Vector3.one * HUGE)
-				D.drive(j.key, 0, 3, "spring", zero, max, if each then nil else c.MaxForce, c.MaxVelocity, c.Responsiveness / 2)
+				D.drive(j.key, 0, 3, "spring", zero, max, if each then nil else c.MaxForce, c.MaxVelocity, c.Responsiveness / 2, nil, j.on ~= nil)
 			elseif not c.RigidityEnabled then
-				local first = if c.PrimaryAxisOnly then 4 else 3
+				local first = if aimed(c) then 4 else 3
 				local max = Vector3.one * math.min(c.MaxTorque, HUGE)
-				D.drive(j.key, first, 6 - first, "spring", zero, max, c.MaxTorque, c.MaxAngularVelocity, c.Responsiveness / 2)
+				D.drive(j.key, first, 6 - first, "spring", zero, max, c.MaxTorque, c.MaxAngularVelocity, c.Responsiveness / 2, nil, j.on ~= nil)
 			end
 		end
 		local PINNED = { BallSocketConstraint = true, HingeConstraint = true, UniversalConstraint = true }
@@ -6727,6 +6826,18 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			joints = {}
+			table.clear(posts)
+			local function post(part, key, j, second)
+				if key == 0 then
+					local list = posts[part]
+					if not j or list == false then
+						posts[part] = false
+					else
+						posts[part] = list or {}
+						table.insert(posts[part], { j = j, second = second })
+					end
+				end
+			end
 			-- Two parts that a ball socket, hinge or universal joint holds together do not
 			-- collide with each other. Other constraints leave them solid.
 			-- Enabled NoCollisionConstraints in the Workspace keep their two parts in it
@@ -6771,12 +6882,19 @@ return function(host, env, world, heartbeat, signal)
 						own = CFrame.new(own.Position) * placeOf(body).Rotation:ToObjectSpace(goal.Rotation)
 					end
 					local spec = moverSpec(c)
-					D.joint(key, 0, goal, body.key, own, "generic", spec)
-					local drive = spec.drive
-					if drive then
-						D.drive(key, 0, drive.count, "velocity", drive.target, drive.max, drive.total)
+					local on = other(c)
+					if on == body then
+						return
+					elseif on then
+						-- Both bodies are pushed, so no motor pulls on the ground.
+						spec.motors = nil
+						if spec.drive then
+							goal = CFrame.new(frameOf(c.Attachment1).Position) * goal.Rotation
+						end
+						goal = placeOf(on):ToObjectSpace(goal)
 					end
-					table.insert(joints, { c = c, body = body, kind = "mover", key = key })
+					D.joint(key, if on then on.key else 0, goal, body.key, own, "generic", spec)
+					table.insert(joints, { c = c, body = body, on = on, kind = "mover", key = key, drive = spec.drive })
 				end
 			end
 			for _, c in all do
@@ -6807,6 +6925,8 @@ return function(host, env, world, heartbeat, signal)
 						local key, frame = newKey(), fa:ToObjectSpace(a.WorldCFrame)
 						D.joint(key, ka, frame * c.Transform, kb, fb:ToObjectSpace(b.WorldCFrame), "generic", animationSpec(c))
 						table.insert(joints, { key = key, c = c, kind = "animation", frame = frame, heldA = ra, heldB = rb })
+						post(host.attachmentPart(a), ka)
+						post(host.attachmentPart(b), kb)
 					end
 				end
 				if kind and host.constraintActive(c) then
@@ -6815,12 +6935,17 @@ return function(host, env, world, heartbeat, signal)
 					local kb, fb, rb = anchorOf(host.attachmentPart(b))
 					if ka and kb and ka ~= kb and host.compoundJoint(nil, kind) then
 						table.insert(joints, host.compoundJoint(c, kind, ka, fa, kb, fb, newKey))
+						post(host.attachmentPart(a), ka)
+						post(host.attachmentPart(b), kb)
 					elseif ka and kb and ka ~= kb then
 						local key = newKey()
 						D.joint(key, ka, fa:ToObjectSpace(a.WorldCFrame), kb, fb:ToObjectSpace(b.WorldCFrame), kind, specOf(c, kind))
-						-- A winch starts at the rope's length, kept across rebuilds.
-						local reel = if kind == "rope" and c.WinchEnabled then (reels[c] or c.Length) else nil
-						table.insert(joints, { key = key, c = c, kind = kind, reel = reel, heldA = ra, heldB = rb })
+						-- A winch starts at the rope's length, which it then sets.
+						local reel = if kind == "rope" and c.WinchEnabled then c.Length else nil
+						local j = { key = key, c = c, kind = kind, reel = reel, heldA = ra, heldB = rb }
+						table.insert(joints, j)
+						post(host.attachmentPart(a), ka, j, false)
+						post(host.attachmentPart(b), kb, j, true)
 					end
 				end
 				-- A LineForce pushes Attachment0's body, and with ReactionForceEnabled
@@ -6835,8 +6960,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- Motors drive toward their velocity with at most their torque or force. A servo
 		-- pulls toward its target as a critically damped spring, at most at its speed, with
-		-- at most its servo torque or force (src/drives.rs). MotorMaxAcceleration and the
-		-- softlock option are ignored.
+		-- at most its servo torque or force (src/drives.rs).
 		function sim.list()
 			return bodies
 		end
@@ -6880,18 +7004,33 @@ return function(host, env, world, heartbeat, signal)
 					continue
 				elseif j.kind == "mover" then
 					local goal = target(c)
-					D.frame(j.key, goal)
-					if c.ClassName == "AlignPosition" or c.ClassName == "AlignOrientation" then
+					if not j.on then
+						D.frame(j.key, goal)
+					elseif c.ClassName == "AlignOrientation" and aimed(c) or c.ClassName == "AlignPosition" and c.ForceRelativeTo.Name ~= "Attachment1" then
+						D.frame(j.key, placeOf(j.on):ToObjectSpace(goal))
+					end
+					local drive = j.drive
+					if drive then
+						-- A velocity relative to Attachment1 adds to that of its part.
+						local v, carrier = drive.target, nil
+						if not j.on and c.RelativeTo == Enum.ActuatorRelativeTo.Attachment1 then
+							carrier = bodyIn(heldBy(c.Attachment1))
+						end
+						if carrier then
+							local part = heldBy(c.Attachment1)
+							v += goal:VectorToObjectSpace(
+								if drive.first then part.AssemblyAngularVelocity
+									else part:GetVelocityAtPosition(frameOf(c.Attachment1).Position)
+							)
+						end
+						D.drive(j.key, drive.first or 0, drive.count, "velocity", v, drive.max, drive.total, nil, nil, nil, j.on ~= nil)
+					else
 						steer(j, goal)
 					end
 					continue
 				elseif j.reel then
-					-- A winch reels the rope's length toward WinchTarget at the gap times
-					-- WinchResponsiveness, at most WinchSpeed. WinchForce is not simulated.
-					local gap = math.max(c.WinchTarget, 0) - j.reel
-					j.reel = math.max(0, j.reel + math.clamp(gap * c.WinchResponsiveness, -c.WinchSpeed, c.WinchSpeed) * FRAME)
-					reels[c] = j.reel
-					D.limits(j.key, 0, 0, j.reel + GIVE)
+					-- The reel winds by itself, at half the responsiveness (src/drives.rs).
+					D.winch(j.key, j.reel, c.WinchTarget, c.WinchSpeed, c.WinchResponsiveness / 2, math.min(c.WinchForce, 3e38))
 					continue
 				elseif j.kind == "cylindrical" then
 					host.driveCylinder(j)
@@ -6917,9 +7056,9 @@ return function(host, env, world, heartbeat, signal)
 				local act = c.ActuatorType
 				if act == Enum.ActuatorType.Motor then
 					if hinge then
-						D.motor(j.key, axis, c.AngularVelocity, math.min(c.MotorMaxTorque, 3e38))
+						host.engine(j.key, axis, c.AngularVelocity, c.MotorMaxTorque, c.MotorMaxAcceleration)
 					else
-						D.motor(j.key, axis, c.Velocity, math.min(c.MotorMaxForce, 3e38))
+						host.engine(j.key, axis, c.Velocity, c.MotorMaxForce, c.MotorMaxAcceleration)
 					end
 				elseif act == Enum.ActuatorType.Servo then
 					if hinge then
@@ -7145,6 +7284,10 @@ return function(host, env, world, heartbeat, signal)
 		end
 		sim.regroup = regroup
 		host.watchChanges(function(o, key)
+			-- A winch's own changes to its rope leave the joint as it is.
+			if host.winding == o then
+				return
+			end
 			-- Each world follows its own instances. What joins or leaves a client's comes
 			-- by host.adopt.
 			if client then
@@ -7182,7 +7325,15 @@ return function(host, env, world, heartbeat, signal)
 				end
 				wake()
 			elseif key == "CFrame" and engaged and ids[o] then
-				rejoining = rejoining or #joints > 0
+				-- What hangs from the part goes with it.
+				local list = posts[o]
+				if list == false then
+					rejoining = true
+				elseif list and not rejoining then
+					for _, e in list do
+						D.frame(e.j.key, (if e.second then e.j.c.Attachment1 else e.j.c.Attachment0).WorldCFrame, e.second)
+					end
+				end
 				wake()
 			elseif key == "AssemblyAngularVelocity" and bodyIn(o) then
 				wake()
@@ -7385,6 +7536,16 @@ return function(host, env, world, heartbeat, signal)
 			local started = os.clock()
 			local out = D.step(FRAME, world.Gravity, 4, world.PhysicsSteppingMethod ~= Enum.PhysicsSteppingMethod.Fixed)
 			host.physicsTime(started)
+			for _, j in joints do
+				local long = j.reel and D.reel(j.key)
+				if long and long ~= j.reel then
+					j.reel = long
+					host.rawSet(j.c, "Length", long)
+					host.winding = j.c
+					host.propertyChanged(j.c, "Length")
+					host.winding = nil
+				end
+			end
 			local fallen, awake = {}, #capsules > 0
 			for i = 1, #out, 5 do
 				-- A character's body that touched another hands on its velocity change.
@@ -7488,8 +7649,19 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end)
-		-- What comes off a character goes on at the velocity it moved at.
+		-- What comes off a character goes on at the velocity it moved at, and what joins
+		-- an assembly takes on that of its root at once, as in Studio.
 		function host.parted(was, now)
+			for p, g in now do
+				local v = p ~= g.root and (vel[g.root] or zero)
+				if v and (vel[p] or zero) ~= v then
+					vel[p] = v
+					host.setSpin(p, g.root.AssemblyAngularVelocity)
+				end
+			end
+			if not was then
+				return
+			end
 			for _, r in rigs do
 				local g = was[r.root]
 				local v = g and vel[r.root]
@@ -9541,6 +9713,9 @@ return function(host, env, world, heartbeat, signal)
 		-- A client's copy of a part reads the server's velocity, unless the client set
 		-- its own, as a client that simulates an assembly does.
 		if k == "AssemblyLinearVelocity" and isPart(o) then
+			if host.ungrouped() then
+				assembly(o)
+			end
 			local v = vel[o]
 			if v then
 				return v
@@ -9999,6 +10174,14 @@ return function(host, env, world, heartbeat, signal)
 			return on(c.Attachment0) and (not needsSecond(c) or on(c.Attachment1))
 		end
 		host.constraintActive = attached
+		-- One that ties an assembly to itself has nothing to do, except to animate it.
+		local function active(c)
+			if not attached(c) then
+				return false
+			end
+			local a, b = host.attachmentPart(c.Attachment0), host.attachmentPart(c.Attachment1)
+			return not (a and b) or c.ClassName == "AnimationConstraint" or c.ClassName == "RigidConstraint" or (assembly(a)) ~= (assembly(b))
+		end
 		local function frames(c)
 			local a, b = c.Attachment0, c.Attachment1
 			if not (a and b and a.Parent and b.Parent) then
@@ -10022,7 +10205,7 @@ return function(host, env, world, heartbeat, signal)
 			local f0, f1 = frames(c)
 			return if f0 then f0.RightVector:Dot(f1.Position - f0.Position) else 0
 		end
-		derive("Constraint", { Active = { attached } })
+		derive("Constraint", { Active = { active } })
 		-- The instance model lists MaxFrictionTorque without Roblox's default of 0.
 		derive("BallSocketConstraint", {
 			MaxFrictionTorque = {
@@ -10394,9 +10577,14 @@ return function(host, env, world, heartbeat, signal)
 		new = function(...)
 			local n = select("#", ...)
 			local t, style, direction, repeatCount, reverses, delay = ...
+			local length = infoArg(t, 1, "number", 1, n)
+			local kind = infoArg(style, 2, Enum.EasingStyle, Enum.EasingStyle.Quad, n)
+			if kind.Name == "Spring" or kind.Name == "Bezier" then
+				error("TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier", 0)
+			end
 			return makeInfo({
-				Time = infoArg(t, 1, "number", 1, n),
-				EasingStyle = infoArg(style, 2, Enum.EasingStyle, Enum.EasingStyle.Quad, n),
+				Time = length,
+				EasingStyle = kind,
 				EasingDirection = infoArg(direction, 3, Enum.EasingDirection, Enum.EasingDirection.Out, n),
 				RepeatCount = infoArg(repeatCount, 4, "number", 0, n) // 1,
 				Reverses = infoArg(reverses, 5, "boolean", false, n),
