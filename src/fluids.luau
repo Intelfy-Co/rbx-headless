@@ -353,7 +353,7 @@ return function(host, env, holder)
 		if not blowing(world) then
 			return Vector3.zero
 		end
-		local volume = part.Mass / part.CurrentPhysicalProperties.Density
+		local volume = host.ownMass(part) / part.CurrentPhysicalProperties.Density
 		local dry = 1 - (host.submerged(part))
 		return Vector3.yAxis * (dry * volume * density(world, part.Position.Y) * world.Gravity)
 	end)

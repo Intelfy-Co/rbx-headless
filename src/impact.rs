@@ -48,10 +48,16 @@ pub const STILL: f32 = 0.0003;
 // A point this close goes with one of its contact that overlaps.
 pub const NEAR: f32 = 0.005;
 // How deep bodies rest in each other, which nothing pushes out.
-const KEPT: f32 = 0.053;
+pub const KEPT: f32 = 0.053;
 // The sweeps end once no push changes by more than a ten-thousandth of itself.
 const SWEEPS: usize = 200;
 const CLOSE: f32 = 1e-4;
+// Two bodies share the way out of each other by this power of what a push gives them.
+const YIELD: f32 = 0.3;
+// Two boxes at least this deep in each other may part along another axis than the solver's.
+pub const DEEP: f32 = 0.1;
+// Rounds in which bodies are pushed out of each other.
+const PARTS: usize = 30;
 // More contacts at once than this are a heap.
 const HEAP: usize = 64;
 // The share of a blow that a contact gives way to.
@@ -142,13 +148,13 @@ fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize]) {
         })
         .collect();
     // A heap needs no such care.
-    let close = if group.len() > HEAP {
-        10. * CLOSE
+    let (close, sweeps) = if group.len() > HEAP {
+        (10. * CLOSE, SWEEPS / 5)
     } else {
-        CLOSE
+        (CLOSE, SWEEPS)
     };
     let mut turned = false;
-    for sweep in 0..SWEEPS {
+    for sweep in 0..sweeps {
         let mut settled = true;
         for (i, eases) in group.iter().zip(&eases) {
             let (a, b, hit, ways) = &mut hits[*i];
@@ -192,7 +198,7 @@ fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize]) {
         }
         if settled && turned {
             break;
-        } else if settled || sweep == SWEEPS / 2 {
+        } else if settled || sweep == sweeps / 2 {
             // One that did not slide is held from the way the blow alone turns it.
             for i in group {
                 let (a, b, hit, ways) = &mut hits[*i];
@@ -208,6 +214,106 @@ fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize]) {
     }
 }
 
+// A loose body, the jointed one it is deep in, and the way out.
+pub type Deep = (RigidBodyHandle, RigidBodyHandle, Vector);
+// Parts them: what the joints hold goes the other way as one, unless something holds it
+// there, when the loose body goes instead.
+pub fn part(world: &mut PhysicsWorld, deep: Vec<Deep>) {
+    let mut done = HashSet::new();
+    for (loose, bound, out) in deep {
+        if !done.insert(loose) {
+            continue;
+        }
+        let mut group = vec![bound];
+        let mut i = 0;
+        while let Some(h) = group.get(i).copied() {
+            i += 1;
+            for (a, b, ..) in world.impulse_joints.attached_joints(h) {
+                for other in [a, b] {
+                    if !group.contains(&other) {
+                        group.push(other);
+                    }
+                }
+            }
+        }
+        let away = -out.normalize_or_zero();
+        let stopped = |h: &RigidBodyHandle| {
+            let body = &world.bodies[*h];
+            !body.is_dynamic()
+                || body.colliders().iter().any(|c| {
+                    world.narrow_phase.contact_pairs_with(*c).any(|pair| {
+                        let first = pair.collider1 == *c;
+                        let other = if first {
+                            pair.collider2
+                        } else {
+                            pair.collider1
+                        };
+                        let other = world.colliders.get(other).and_then(|c| c.parent());
+                        other.is_none_or(|h| h != loose && !group.contains(&h))
+                            && pair.manifolds().iter().any(|m| {
+                                let toward = if first { m.data.normal } else { -m.data.normal };
+                                m.points.iter().any(|p| p.dist < 0.01) && toward.dot(away) > 0.5
+                            })
+                    })
+                })
+        };
+        let (moves, by) = if group.iter().any(stopped) {
+            (vec![loose], out)
+        } else {
+            (group, -out)
+        };
+        for h in moves {
+            if let Some(b) = world.bodies.get_mut(h) {
+                let mut pose = *b.position();
+                pose.translation += by;
+                b.set_position(pose, true);
+            }
+        }
+    }
+}
+// Which way two balls with one middle part, or two boxes when they lie as deep in each other along several of their axes,
+// or their middles meet, and how deep that is: along the last such axis, the one that came
+// first toward its positive end. None when the solver found that way itself; it keeps the
+// one it found before where the two have just been moved.
+pub fn parting(a: &Collider, b: &Collider, normal: Vector) -> Option<(Vector, f32)> {
+    let first = (a.user_data as u32) < (b.user_data as u32);
+    let away = b.translation() - a.translation();
+    if let (Some(one), Some(two)) = (a.shape().as_ball(), b.shape().as_ball()) {
+        let way = if first { Vector::X } else { -Vector::X };
+        return (away.length() < 1e-3).then_some((way, one.radius + two.radius));
+    }
+    let (one, two) = (a.shape().as_cuboid()?, b.shape().as_cuboid()?);
+    let reach = |c: &Collider, half: Vector, axis: Vector| {
+        let r = c.rotation();
+        (r * Vector::X).dot(axis).abs() * half.x
+            + (r * Vector::Y).dot(axis).abs() * half.y
+            + (r * Vector::Z).dot(axis).abs() * half.z
+    };
+    let mut ways: Vec<(Vector, f32)> = vec![];
+    for c in [a, b] {
+        for axis in [Vector::X, Vector::Y, Vector::Z] {
+            let axis = c.rotation() * axis;
+            if ways.iter().all(|(w, _)| w.dot(axis).abs() < 0.999) {
+                let reach = reach(a, one.half_extents, axis) + reach(b, two.half_extents, axis);
+                ways.push((axis, reach - away.dot(axis).abs()));
+            }
+        }
+    }
+    let least = ways.iter().map(|w| w.1).fold(f32::MAX, f32::min);
+    let mut tied = ways.iter().filter(|w| w.1 < least + 1e-3);
+    let (axis, depth) = *tied.next_back()?;
+    let side = away.dot(axis);
+    let met = side.abs() < 1e-3;
+    let sign = if met && first || side < 0. && !met {
+        -1.
+    } else {
+        1.
+    };
+    let way = axis * sign;
+    let lone = !met && tied.next_back().is_none();
+    let known = way.dot(normal);
+    (known < -0.9 || least >= DEEP && !(lone && known > 0.9)).then_some((way, depth))
+}
 fn flat(v: Vector, normal: Vector) -> Vector {
     v - normal * v.dot(normal)
 }
@@ -300,14 +406,24 @@ pub fn strike(
     supports(world, &mut impacts, capsules);
     let falls = world.gravity * rest;
     let mut sides: Vec<Side> = vec![];
+    // Each body's side, by its index in the world.
+    let mut known: Vec<Option<usize>> = vec![];
     let mut find = |body: Meeting| {
-        let known = |s: &Side| body.0.is_some() && s.handle == body.0;
-        sides.iter().position(known).unwrap_or_else(|| {
-            let short = body.0.is_some_and(|h| brisk.contains(&h));
-            let falls = if short { Vector::ZERO } else { falls };
-            sides.push(Side::of(&world.bodies, body, falls));
-            sides.len() - 1
-        })
+        let at = body.0.map(|h| h.into_raw_parts().0 as usize);
+        if let Some(side) = at.and_then(|at| known.get(at).copied().flatten()) {
+            return side;
+        }
+        let short = body.0.is_some_and(|h| brisk.contains(&h));
+        let falls = if short { Vector::ZERO } else { falls };
+        sides.push(Side::of(&world.bodies, body, falls));
+        // What nothing moves may have a side at each contact.
+        if let (Some(at), Some(_)) = (at, sides[sides.len() - 1].handle) {
+            if known.len() <= at {
+                known.resize(at + 1, None);
+            }
+            known[at] = Some(sides.len() - 1);
+        }
+        sides.len() - 1
     };
     let mut hits: Vec<Hit> = (impacts.into_iter())
         .map(|i| {
@@ -339,16 +455,35 @@ pub fn strike(
     for group in groups(&sides, &hits) {
         settle(&mut sides, &mut hits, &group);
     }
-    for (a, b, hit, _) in hits.iter().take(met) {
-        let give = sides[*a].give + sides[*b].give;
-        let out = |p: &Point| (p.depth - kept(p, hit.normal)).max(0.);
-        let out = hit.points.iter().map(out).sum::<f32>() / hit.points.len() as f32;
-        // Contacts that push one way do not add up.
-        for (side, sign) in [(*a, -1.), (*b, 1.)] {
-            let by = hit.normal * sign;
-            let share = out * sides[side].give / give.max(1e-9);
-            let more = share - sides[side].shift.dot(by);
-            sides[side].shift += by * more.max(0.);
+    // What is pushed out of one body does not go into another: a stack rises whole.
+    let gives: Vec<f32> = sides.iter().map(|s| s.give.powf(YIELD)).collect();
+    let ways: Vec<_> = (hits.iter().enumerate())
+        .filter_map(|(k, (a, b, hit, _))| {
+            let deep = |p: &Point| p.depth - kept(p, hit.normal);
+            let deep = hit.points.iter().map(deep).sum::<f32>() / hit.points.len() as f32;
+            // A contact that was not hit bears what it may, and is not pushed out.
+            let out = if k < met { deep.max(0.) } else { 0. };
+            (gives[*a] + gives[*b] > 0.).then_some((*a, *b, hit.normal, out))
+        })
+        .collect();
+    let rounds = if ways.iter().any(|w| w.3 > 0.) {
+        PARTS
+    } else {
+        0
+    };
+    for _ in 0..rounds {
+        let mut most = 0f32;
+        for (a, b, normal, out) in &ways {
+            let left = out - (sides[*b].shift - sides[*a].shift).dot(*normal);
+            if left > 1e-5 {
+                let by = *normal * (left / (gives[*a] + gives[*b]));
+                sides[*a].shift -= by * gives[*a];
+                sides[*b].shift += by * gives[*b];
+                most = most.max(left);
+            }
+        }
+        if most < 1e-3 {
+            break;
         }
     }
     let mut struck = vec![];
@@ -357,7 +492,7 @@ pub fn strike(
         let changed = side.linear - linear;
         let turned = side.angular - angular;
         if let Some(b) = world.bodies.get_mut(h)
-            && (changed != Vector::ZERO || turned != Vector::ZERO)
+            && (changed != Vector::ZERO || turned != Vector::ZERO || side.shift != Vector::ZERO)
         {
             // The step moved it at the speed it came with.
             let com = b.mass_properties().world_com;

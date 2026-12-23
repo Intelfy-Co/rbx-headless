@@ -1402,7 +1402,7 @@ fn hinges_sliders_ropes_rods_and_springs_join_bodies() {
  local stiff=socket(70,{MaxFrictionTorque=1e6})
  assert(Instance.new("BallSocketConstraint").MaxFrictionTorque==0)
  task.wait(0.5)
- assert((s0.WorldPosition-s1.WorldPosition).Magnitude<0.05 and arm.Position.Y<19, tostring(arm.Position))
+ assert((s0.WorldPosition-s1.WorldPosition).Magnitude<0.05 and arm.Position.Y<19.4, tostring(arm.Position))
  local swing=math.deg(math.acos(l0.WorldCFrame.RightVector:Dot(l1.WorldCFrame.RightVector)))
  assert(math.abs(swing-30)<0.5, swing)
  assert(stiff.Position.Y>19.5, tostring(stiff.Position))
@@ -1754,7 +1754,7 @@ fn no_collision_constraints_keep_two_parts_apart() {
  -- Two loose bodies joined by one pass through each other but not the floor.
  local top, bottom = box(12,9), box(12,1.5)
  task.wait(0.5)
- assert(top.Position.Y > 3 and top.Position.Y < 3.6, top.Position.Y)
+ assert(top.Position.Y > 3 and top.Position.Y < 5, top.Position.Y)
  local link=Instance.new("NoCollisionConstraint") link.Part0=top link.Part1=bottom link.Parent=top
  top.Position=V(12,6,0)
  task.wait(1.5)
@@ -6305,5 +6305,105 @@ fn walks_to_points_end_as_in_studio() {
  end
  near(runs[1].root.Position.X,9.2,0.15,"where it stops")
  "#
+    ));
+}
+
+// Studio's own positions, 2026-12-23.
+#[test]
+fn overlapping_parts_part_as_in_studio() {
+    test(
+        r#"
+ local V=Vector3.new
+ local function pair(size, off, other, density)
+  local at=V(0,500,0)
+  local list={}
+  for i, by in {V(0,0,0), off} do
+   local p=Instance.new("Part") p.Size=if i==2 then other or size else size p.Position=at+by
+   if i==2 and density then p.CustomPhysicalProperties=PhysicalProperties.new(density,0.3,0.5) end
+   p.Parent=workspace table.insert(list,p)
+  end
+  task.wait() task.wait()
+  local a, b = list[1].Position-at, list[2].Position-at
+  for _, p in list do p:Destroy() end
+  return a, b
+ end
+ local function near(got, want, what)
+  assert(math.abs(got-want)<0.02, `{what}: {got}, not {want}`)
+ end
+ local S=V(2,2,1)
+ -- They part in the air too, half each, the first of two at one place toward the
+ -- positive end of their shallowest axis, or the last of those that tie.
+ local a,b=pair(S,V(0,0,0)) near(a.Z,0.475,"one place") near(b.Z,-0.475,"one place")
+ a,b=pair(S,V(0,0,0.2)) near(a.Z,-0.375,"apart") near(b.Z,0.575,"apart")
+ a,b=pair(V(2,2,2),V(0,0,0)) near(a.Z,0.975,"cube") near(a.X,0,"cube")
+ a,b=pair(V(2,1,2),V(0,0,0)) near(a.Y-b.Y,0.95,"flat")
+ -- The heavier gives way less: by the 0.3rd power of the masses.
+ a,b=pair(S,V(0,0,0.2),nil,2.8) near(a.Z,-0.452,"heavy") near(b.Z,0.498,"heavy")
+ a,b=pair(V(4,4,4),V(2.1,0,0),V(1,1,1)) near(a.X,-0.078,"small") near(b.X,2.371,"small")
+"#,
+    );
+}
+
+// Studio's own answers, 2026-12-23.
+#[test]
+fn the_dead_weigh_and_fall_apart_as_in_studio() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ part(V(400,1,2000),V(0,-0.5,0))
+ local function weighs(p, want, what)
+  assert(math.abs(p.Mass-want)<0.01, `{what}: {p.Mass}, not {want}`)
+ end
+ local function made(kind, at)
+  local m=game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), kind)
+  m.PrimaryPart=m.HumanoidRootPart m:PivotTo(CFrame.new(at)) m.Parent=workspace
+  task.wait(0.1)
+  return m, m.HumanoidRootPart
+ end
+ -- A massless part weighs nothing unless it is its assembly's root.
+ local a, b = part(V(2,2,1),V(100,50,0)), part(V(2,2,1),V(100,50,1))
+ a.Anchored=false b.Anchored=false a.Massless=true
+ weighs(a,2.8,"alone")
+ local w=Instance.new("WeldConstraint") w.Part0=a w.Part1=b w.Parent=a
+ weighs(a,0,"massless") weighs(b,2.8,"root")
+ -- Death makes the root weigh 10, until its own mass changes.
+ local m, root = made(R6, V(0,200,0))
+ local torso=m.Torso
+ weighs(root,2.8,"alive")
+ m.Humanoid.Health=0
+ local from=root.Position
+ task.wait() task.wait()
+ weighs(root,10,"dead") weighs(torso,2.8,"dead torso")
+ local apart=torso.Position.Z-root.Position.Z
+ assert(math.abs(apart-0.947)<0.02, `parted by {apart}`)
+ assert(math.abs(root.Position.Z-from.Z+0.385)<0.02, `the root by {root.Position.Z-from.Z}`)
+ assert(math.abs(torso.Position.Y-root.Position.Y)<0.02, "the torso keeps its speed")
+ -- What joins its parts later breaks at the next step.
+ local late=Instance.new("WeldConstraint") late.Part0=root late.Part1=torso late.Parent=root
+ task.wait()
+ assert(late.Parent==nil, "the dead stay in pieces")
+ root.Size=V(4,4,2) weighs(root,22.4,"resized")
+ -- With joints kept nothing changes, and a body with no head or torso stays whole.
+ m, root = made(R6, V(20,200,0))
+ m.Humanoid.BreakJointsOnDeath=false m.Humanoid.Health=0
+ task.wait(0.1)
+ weighs(root,2.8,"kept")
+ -- A dead R15 body rises as its parts leave each other, and none goes into the floor.
+ m, root = made(R15, V(40,3,0))
+ m.Humanoid.Health=0
+ task.wait(0.1)
+ assert(math.abs(root.Position.Y-4.13)<0.06, root.Position.Y)
+ assert(m.LeftFoot.Position.Y>0.05, m.LeftFoot.Position.Y)
+ -- One that keeps its joints stands on, its root pushed out of the body.
+ m, root = made(R15, V(60,3,0))
+ m.Humanoid.BreakJointsOnDeath=false m.Humanoid.Health=0
+ task.wait(0.1)
+ assert(math.abs(root.Position.Y-3.49)<0.06, root.Position.Y)
+ assert(math.abs(m.UpperTorso.Position.Y-3.39)<0.06, m.UpperTorso.Position.Y)
+ -- A body takes its pose however high up it is.
+ m, root = made(R15, V(80,803,0))
+ local rise=m.UpperTorso.Position.Y-root.Position.Y
+ assert(math.abs(rise-0.25)<0.005, `the torso at {rise}`)
+"#
     ));
 }

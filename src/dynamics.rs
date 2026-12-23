@@ -194,6 +194,8 @@ struct Apart<'a> {
     steps: u32,
     met: &'a Mutex<HashSet<impact::Pair>>,
     impacts: &'a Mutex<Vec<Impact>>,
+    // Loose bodies deep in jointed ones, and the way out.
+    deep: &'a Mutex<Vec<impact::Deep>>,
     struck: &'a HashSet<impact::Pair>,
     // The points that touched in earlier steps, each with the last such step, those that
     // touch in this one, and its number.
@@ -256,6 +258,20 @@ impl PhysicsHooks for Apart<'_> {
             let points = &mut *m.solver_contacts;
             let n = points.len();
             let normal = *m.normal;
+            // A loose body deep in a jointed one comes out at once.
+            let deep = points.iter().map(|p| -p.dist).fold(0f32, f32::max) - impact::KEPT;
+            if let (Some(a), Some(b)) = (one, two)
+                && bound(one) != bound(two)
+                && deep + impact::KEPT > impact::DEEP
+                && [a, b].iter().all(|h| bodies[*h].is_dynamic())
+            {
+                let out = if bound(two) {
+                    (a, b, -deep * normal)
+                } else {
+                    (b, a, deep * normal)
+                };
+                self.deep.lock().expect("no step panics").push(out);
+            }
             let closing = |at| (velocity(one, at) - velocity(two, at)).dot(normal);
             if n > 1 && bounce > 0. && turn < 0.1 && closing(points[0].anchor1) > 5. {
                 let (low, high) = points.iter().fold((f32::MAX, f32::MIN), |(l, h), p| {
@@ -341,10 +357,22 @@ impl PhysicsHooks for Apart<'_> {
         let long = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.long.contains(&h));
         if first && (hit || long(one) || long(two)) {
             let bounce = if hit { bounce } else { 0. };
-            let points: Vec<_> = (m.solver_contacts.iter())
+            let mut points: Vec<_> = (m.solver_contacts.iter())
                 .map(point)
                 .filter(|p| p.depth >= -impact::NEAR)
                 .collect();
+            let mut normal = normal;
+            if let Some((way, depth)) = impact::parting(a, b, normal) {
+                let at = (a.translation() + b.translation()) / 2.;
+                normal = way;
+                points = vec![Point {
+                    at,
+                    depth,
+                    speed: velocity(two, at) - velocity(one, at),
+                    bore: None,
+                    touch: (pair, (0, 0)),
+                }];
+            }
             m.solver_contacts.clear();
             let center = |h: Option<RigidBodyHandle>| {
                 let at = |h: RigidBodyHandle| bodies[h].mass_properties().world_com;
@@ -620,7 +648,7 @@ impl Dynamics {
             let until = match (free.contains(h), self.dozing.contains(h)) {
                 (true, true) => 0.,
                 (true, false) => f32::MAX,
-                _ => RigidBodyActivation::default_time_until_sleep(),
+                _ => 0.5,
             };
             let differs = |b: &&RigidBody| b.activation().time_until_sleep != until;
             if self.world.bodies.get(*h).filter(differs).is_some()
@@ -1309,6 +1337,7 @@ fn world(lua: &Lua) -> Result<Table> {
                     }
                     let hits = drives::closing(world, bouncy.iter().copied(), step);
                     let (impacts, holds) = (Mutex::new(vec![]), Mutex::new(vec![]));
+                    let deep = Mutex::new(vec![]);
                     *steps += 1;
                     let mut gained = HashMap::new();
                     for (h, every, force, torque) in &free {
@@ -1341,6 +1370,7 @@ fn world(lua: &Lua) -> Result<Table> {
                         steps: n,
                         met: &met,
                         impacts: &impacts,
+                        deep: &deep,
                         struck: &struck,
                         held,
                         holds: &holds,
@@ -1353,6 +1383,7 @@ fn world(lua: &Lua) -> Result<Table> {
                         }
                     }
                     drives::rebound(world, hits);
+                    impact::part(world, deep.into_inner().expect("no step panics"));
                     let holds = holds.into_inner().expect("no step panics");
                     held.extend(holds.into_iter().map(|t| (t, (*steps, Default::default()))));
                     let impacts = impacts.into_inner().expect("no step panics");
