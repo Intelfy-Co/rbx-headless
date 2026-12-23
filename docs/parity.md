@@ -546,16 +546,16 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 459. [x] **Studio's accessory joints.** (#85) Accessories join by AccessoryRigidConstraint, AccessoryWeld or HeadWeld when they are parented to a character, scale with it, come off at Studio's place, and are picked up by touch.
 460. [x] **First frames of a humanoid.** (#85) GetState, FloorMaterial, StateChanged and death of new, anchored, cloned and already dead humanoids, and of ones that do not evaluate their states, follow Studio in 202 recorded cases.
 461. [x] **Jump frames.** (#85) Jumping lasts a whole frame, and FloorMaterial and Landed change on Studio's frames.
-462. [x] **Impacts.** Blocks and balls leave the floor with Studio's speeds and spins, compared in 30 recorded impacts, and drops, slides and resting depths follow Studio's.
-463. [x] **Adaptive stepping.** Loose assemblies take one, two or four steps a frame by their speed and size, and four after a script moves them or when they are part of a character, so falls land on Studio's frames and only very fast parts pass through thin floors.
-464. [x] **Continuing contacts.** Friction holds what lies on a slope, piles stand still, and bodies that touch fall asleep and wake together.
-465. [x] **Limp bodies.** Humanoids that fall, ragdoll, sit without a seat, stand on a platform or enter Physics keep their momentum and tumble as rigid bodies, frame by frame as in Studio.
-466. [x] **Falling over and getting up.** A humanoid that leans past 45 degrees falls, a ragdoll gets up once it lies still, and getting up turns the body as Studio's does.
-467. [x] **Motors on limp bodies.** Motor6Ds go on posing the limbs of dead, ragdolled and Physics characters.
-468. [x] **Steep slopes.** Characters slide down slopes over MaxSlopeAngle at Studio's speeds, on the average of the ground their legs find.
-469. [x] **MoveTo rules.** Writing WalkToPoint or WalkToPart starts a walk, destroyed goals end it, and MoveToFinished comes on Studio's frames, also for seated, anchored and dead humanoids.
-470. [x] **Floors that throw.** A floor whose velocity points up throws what lands or lies on it, with the bounce Studio gives.
-471. [x] **Weight on loose bodies.** What a character stands on or pushes is held and pushed in one step, so crates no longer hop when stepped on.
+462. [x] **Impacts.** (#86) Blocks and balls leave the floor with Studio's speeds and spins, compared in 30 recorded impacts, and drops, slides and resting depths follow Studio's.
+463. [x] **Adaptive stepping.** (#86) Loose assemblies take one, two or four steps a frame by their speed and size, and four after a script moves them or when they are part of a character, so falls land on Studio's frames and only very fast parts pass through thin floors.
+464. [x] **Continuing contacts.** (#86) Friction holds what lies on a slope, piles stand still, and bodies that touch fall asleep and wake together.
+465. [x] **Limp bodies.** (#86) Humanoids that fall, ragdoll, sit without a seat, stand on a platform or enter Physics keep their momentum and tumble as rigid bodies, frame by frame as in Studio.
+466. [x] **Falling over and getting up.** (#86) A humanoid that leans past 45 degrees falls, a ragdoll gets up once it lies still, and getting up turns the body as Studio's does.
+467. [x] **Motors on limp bodies.** (#86) Motor6Ds go on posing the limbs of dead, ragdolled and Physics characters.
+468. [x] **Steep slopes.** (#86) Characters slide down slopes over MaxSlopeAngle at Studio's speeds, on the average of the ground their legs find.
+469. [x] **MoveTo rules.** (#86) Writing WalkToPoint or WalkToPart starts a walk, destroyed goals end it, and MoveToFinished comes on Studio's frames, also for seated, anchored and dead humanoids.
+470. [x] **Floors that throw.** (#86) A floor whose velocity points up throws what lands or lies on it, with the bounce Studio gives.
+471. [x] **Weight on loose bodies.** (#86) What a character stands on or pushes is held and pushed in one step, so crates no longer hop when stepped on.
 
 ## Keeping it current
 
