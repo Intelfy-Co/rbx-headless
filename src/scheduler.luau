@@ -556,11 +556,17 @@ return function()
 			end
 			return coroutine.yield()
 		end
+		local between
 		local function each(fn, ...)
 			for _, c in table.clone(hooks) do
 				if live(c) then
 					fn(call(c, ...))
 				end
+			end
+			if between then
+				local run = between
+				between = nil
+				run()
 			end
 			if #listeners == 0 then
 				return
@@ -584,6 +590,19 @@ return function()
 		local function ignore() end
 		function event:fire(...)
 			each(ignore, give(...))
+		end
+		-- Fires with `fn` run between the simulator's own modules and scripts.
+		function event.staged(fn, ...)
+			between = fn
+			each(ignore, give(...))
+		end
+		-- Fires for the simulator's own modules alone.
+		function event.quietly(...)
+			for _, c in table.clone(hooks) do
+				if live(c) then
+					call(c, ...)
+				end
+			end
 		end
 		-- Fires and returns the handlers' threads, for a caller that waits on them.
 		function event:fireThreads(...)
@@ -747,20 +766,24 @@ return function()
 				if not (queue[1] and queue[1].at <= now) then
 					if phases.deferred then
 						flush()
-					elseif not (due and (beat:active() or next(late))) then
+					elseif not (due and (beat:active() or next(late) or phases.ahead)) then
 						due = false
 						flush()
 					end
 				end
 			elseif due then
 				due = false
+				-- What the engine does between resuming threads and Heartbeat.
+				if phases.ahead and phases.ahead() then
+					flush()
+				end
 				beat:fire(frame)
 				for _, step in phases.steps(false) do
 					step(frame)
 				end
 				flush()
 			elseif
-				(next(phases.stages) or next(late) or phases.animate or heartbeat:active() or beat:active())
+				(next(phases.stages) or next(late) or phases.animate or phases.ahead or heartbeat:active() or beat:active())
 				and (not nextTask or nextTask.at >= (ticks + 1) * frame)
 			then
 				ticks += 1

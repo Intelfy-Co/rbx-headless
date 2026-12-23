@@ -13,6 +13,8 @@ return function(host, env, heartbeat, signal)
 	local headless = env.headless
 	local V, zero = Vector3.new, Vector3.zero
 	local RANGE = 1000
+	-- How far a click reaches.
+	local REACH = 2048
 
 	local function shown(v)
 		return if type(v) == "number" then "double" else typeof(v)
@@ -558,21 +560,20 @@ return function(host, env, heartbeat, signal)
 		move(drag, ray, view)
 	end
 
-	-- The deepest click detector over a part: a ClickDetector or DragDetector child of
-	-- the part or its nearest ancestor that has one, the first among siblings.
-	local function detectorAt(part)
-		local at = part
+	-- The detectors of a part, its own first, then those of its ancestors.
+	local function detectorsOf(part)
+		local list, at = {}, part
 		while at and not at:IsA("Workspace") do
 			for _, child in at:GetChildren() do
 				if child:IsA("ClickDetector") then
-					return child
+					table.insert(list, child)
+					break
 				end
 			end
 			at = at.Parent
 		end
-		return nil
+		return list
 	end
-
 
 	-- UI drag detectors, on clients. A left mouse button or touch over a GuiObject
 	-- holding an enabled UIDragDetector, with no object above it in the estimated
@@ -969,7 +970,7 @@ return function(host, env, heartbeat, signal)
 				end
 				local ray, view = cursor(io)
 				local result = workspace:Raycast(ray.Origin, ray.Direction)
-				local detector = result and detectorAt(result.Instance)
+				local detector = result and detectorsOf(result.Instance)[1]
 				if not (detector and detector.ClassName == "DragDetector") then
 					return
 				end
@@ -1050,13 +1051,13 @@ return function(host, env, heartbeat, signal)
 			end)
 		end)
 	end
-	-- Click detectors, from a client's mouse and touch input. The target is the deepest
-	-- ClickDetector, or enabled DragDetector, of the part under the pointer, while the
-	-- local character is within its MaxActivationDistance of the point hit. A left or
-	-- right button pressed and released on the same detector fires MouseClick or
-	-- RightMouseClick, and so does a tap; moving the mouse onto or off a detector fires
-	-- MouseHoverEnter and MouseHoverLeave. Input a GUI or bound action sinks reaches
-	-- none. Each event fires on the client's copy with its LocalPlayer and on the
+	-- Click detectors, from a client's mouse and touch input, as Studio playtests showed
+	-- on 2026-12-22. A part belongs to the nearest detector, its own or an ancestor's,
+	-- within whose MaxActivationDistance the point hit is from the character's root: a
+	-- ClickDetector or an enabled DragDetector, the first among siblings. A left or
+	-- right button pressed and released on the same part fires MouseClick or
+	-- RightMouseClick, and so does a tap. Input a GUI or bound action sinks clicks
+	-- nothing. Each event fires on the client's copy with its LocalPlayer and on the
 	-- server's detector with the server's Player.
 	local CLICKS = {
 		[Enum.UserInputType.MouseButton1] = "MouseClick",
@@ -1067,22 +1068,41 @@ return function(host, env, heartbeat, signal)
 		local world = headless.clientGame(p)
 		local input = world:GetService("UserInputService")
 		local workspace = world:GetService("Workspace")
-		local pressed, hovered = {}, nil
-		-- The detector at a screen point, or nil.
+		local pressed, pointer = {}, nil
+		-- The part under a screen point and the detector it belongs to. The pointer goes
+		-- through the player's character and parts of Transparency 0.95 and more, unless
+		-- they have detectors.
 		local function target(at)
 			local camera = workspace.CurrentCamera
 			local unit = camera:ScreenPointToRay(at.X, at.Y)
-			local result = workspace:Raycast(unit.Origin, unit.Direction * RANGE)
-			local detector = result and detectorAt(result.Instance)
-			if not detector or (detector:IsA("DragDetector") and not detector.Enabled) then
-				return nil
-			end
 			local me = world:GetService("Players").LocalPlayer
 			local character = me and me.Character
-			if not character or (character:GetPivot().Position - result.Position).Magnitude > detector.MaxActivationDistance then
+			local root = character and (character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart)
+			if not root then
 				return nil
 			end
-			return detector
+			local params = env.RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			while true do
+				local hit = workspace:Raycast(unit.Origin, unit.Direction * REACH, params)
+				if not hit then
+					return nil
+				end
+				local part = hit.Instance
+				local list = detectorsOf(part)
+				if list[1] then
+					local d = (hit.Position - root.Position).Magnitude
+					for _, detector in list do
+						if d <= detector.MaxActivationDistance and (not detector:IsA("DragDetector") or detector.Enabled) then
+							return part, detector
+						end
+					end
+					return nil
+				elseif part:IsA("Terrain") or part.Transparency < 0.949999 and not part:IsDescendantOf(character) then
+					return nil
+				end
+				params:AddToFilter(part)
+			end
 		end
 		local function fire(detector, name)
 			local me = world:GetService("Players").LocalPlayer
@@ -1094,36 +1114,87 @@ return function(host, env, heartbeat, signal)
 				end)
 			end
 		end
-		local function hover(detector)
-			if detector ~= hovered then
-				local old = hovered
-				hovered = detector
-				if old and old.Parent then
-					fire(old, "MouseHoverLeave")
-				end
-				if detector then
-					fire(detector, "MouseHoverEnter")
+		-- Hovering is checked every frame, also with a mouse that rests, and whatever
+		-- GUI is in the way. Leaving a part tells its detector and those of all its
+		-- ancestors; entering tells the one detector the part belongs to, if it did not
+		-- hear so since it was last left.
+		local over, entered = nil, setmetatable({}, { __mode = "k" })
+		local function hover()
+			local part, detector = target(pointer)
+			if over and part ~= over then
+				if over.Parent then
+					for _, d in detectorsOf(over) do
+						entered[d] = nil
+						fire(d, "MouseHoverLeave")
+					end
+				elseif not host.isDestroyed(over) then
+					for _, child in over:GetChildren() do
+						if child:IsA("ClickDetector") then
+							entered[child] = nil
+							fire(child, "MouseHoverLeave")
+							break
+						end
+					end
 				end
 			end
+			over = part
+			if detector and not entered[detector] then
+				entered[detector] = true
+				fire(detector, "MouseHoverEnter")
+			end
+		end
+		local count, key = 0, {}
+		local function follow()
+			host.phases.late(key, if pointer and (count > 0 or over) then function()
+				host.onClient(p, hover)
+			end else nil, true)
 		end
 		host.onClient(p, function()
+			local function added(obj)
+				if obj:IsA("ClickDetector") then
+					count += 1
+					if count == 1 then
+						follow()
+					end
+				end
+			end
+			for _, obj in workspace:GetDescendants() do
+				added(obj)
+			end
+			workspace.DescendantAdded:Connect(function(obj, stays)
+				if not stays then
+					added(obj)
+				end
+			end)
+			workspace.DescendantRemoving:Connect(function(obj, stays)
+				if not stays and obj:IsA("ClickDetector") then
+					count -= 1
+				end
+			end)
 			input.InputBegan:Connect(function(io, processed)
 				local kind = io.UserInputType
 				if CLICKS[kind] then
-					pressed[kind] = if processed then nil else target(Vector2.new(io.Position.X, io.Position.Y))
+					pressed[kind] = if processed then nil else (target(Vector2.new(io.Position.X, io.Position.Y)))
 				end
 			end)
 			input.InputEnded:Connect(function(io, processed)
 				local kind = io.UserInputType
 				local name, down = CLICKS[kind], pressed[kind]
 				pressed[kind] = nil
-				if name and down and not processed and target(Vector2.new(io.Position.X, io.Position.Y)) == down then
-					fire(down, name)
+				if name and down and not processed then
+					local part, detector = target(Vector2.new(io.Position.X, io.Position.Y))
+					if part == down then
+						fire(detector, name)
+					end
 				end
 			end)
-			input.InputChanged:Connect(function(io, processed)
+			input.InputChanged:Connect(function(io)
 				if io.UserInputType == Enum.UserInputType.MouseMovement then
-					hover(if processed then nil else target(Vector2.new(io.Position.X, io.Position.Y)))
+					pointer = Vector2.new(io.Position.X, io.Position.Y)
+					if count > 0 or over then
+						hover()
+					end
+					follow()
 				end
 			end)
 		end)

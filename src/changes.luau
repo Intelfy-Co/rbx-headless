@@ -24,16 +24,37 @@ return function(host, env)
 	function host.heard(key)
 		heard[key] = true
 	end
-	local function toAncestors(from, key, list)
-		local node = from
+	-- Tells the ancestors from `from` up of a branch that enters or leaves them: each
+	-- instance goes past all of them, nearest first, before the next one. Those that
+	-- also hold `other`, where it comes from or goes to, hear nothing, though the
+	-- simulator's own modules do, with true after the instance.
+	local function toAncestors(from, key, o, other)
+		local above = {}
+		while other do
+			above[other] = true
+			other = get(other, "Parent")
+		end
+		local told, quiet, node = {}, {}, from
 		while node do
 			local s = signals[node]
 			if s and s[key] then
-				for _, o in list do
-					s[key]:fire(o)
-				end
+				table.insert(if above[node] then quiet else told, s[key])
 			end
 			node = get(node, "Parent")
+		end
+		if not (told[1] or quiet[1]) then
+			return
+		end
+		local list = branch(o, {})
+		for _, item in list do
+			for _, event in told do
+				event:fire(item)
+			end
+		end
+		for _, event in quiet do
+			for _, item in list do
+				event.quietly(item, true)
+			end
 		end
 	end
 	-- Before `o` leaves its parent for another one, or for none.
@@ -42,7 +63,7 @@ return function(host, env)
 			host.departing(o, to)
 		end
 		if heard.DescendantRemoving then
-			toAncestors(from, "DescendantRemoving", branch(o, {}))
+			toAncestors(from, "DescendantRemoving", o, to)
 		end
 	end
 	-- After `o` went from one parent, or none, to another, or none.
@@ -52,7 +73,7 @@ return function(host, env)
 		end
 		if to then
 			if heard.DescendantAdded then
-				toAncestors(to, "DescendantAdded", branch(o, {}))
+				toAncestors(to, "DescendantAdded", o, from)
 			end
 			send(to, "ChildAdded", o)
 		end
