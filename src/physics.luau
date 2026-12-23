@@ -2382,6 +2382,7 @@ return function(host, env, world, heartbeat, signal)
 				"changes",
 				"tools",
 				"prompts",
+				"bodies",
 				"touches",
 				"testing",
 				"unreleased",
@@ -4020,6 +4021,36 @@ return function(host, env, world, heartbeat, signal)
 	-- Until SetNetworkOwner decides, a character is its player's, and any other loose
 	-- assembly or NPC the nearest character's player's, as looked at four times a second.
 	local autos = setmetatable({}, { __mode = "k" })
+	-- The player whose character a model is. The characters are looked up once a frame,
+	-- and again when one changes.
+	do
+		local characters, at = {}, nil
+		function host.playerOf(model)
+			local now = host.clock()
+			if at ~= now then
+				at = now
+				table.clear(characters)
+				for _, player in game:GetService("Players"):GetPlayers() do
+					local character = player.Character
+					if character then
+						characters[character] = player
+					end
+				end
+			end
+			return characters[model]
+		end
+		for _, key in { "Character", "Parent" } do
+			local previous = after[key]
+			after[key] = function(o, ...)
+				if previous then
+					previous(o, ...)
+				end
+				if o.ClassName == "Player" then
+					at = nil
+				end
+			end
+		end
+	end
 	function host.ownerOf(root, part)
 		if manual[root] then
 			return owners[root]
@@ -4027,7 +4058,7 @@ return function(host, env, world, heartbeat, signal)
 		-- One in a seat is still its player's, whatever the seat is joined to.
 		local model = (part or root):FindFirstAncestorOfClass("Model")
 		while model do
-			local player = game:GetService("Players"):GetPlayerFromCharacter(model)
+			local player = host.playerOf(model)
 			if player then
 				return player
 			end
@@ -4585,7 +4616,7 @@ return function(host, env, world, heartbeat, signal)
 		if not host.clientCopy or not model or game:GetService("Workspace").AuthorityMode == Enum.AuthorityMode.Server then
 			return h
 		end
-		local player = game:GetService("Players"):GetPlayerFromCharacter(model)
+		local player = host.playerOf(model)
 		local root = model:FindFirstChild("HumanoidRootPart")
 		if not player and root and isPart(root) then
 			local owner = host.ownerOf((assembly(root)), root)
@@ -5987,7 +6018,7 @@ return function(host, env, world, heartbeat, signal)
 			and not standing
 			and m.AutoRotate
 			and host.cameraFacing
-			and game:GetService("Players"):GetPlayerFromCharacter(h.Parent)
+			and host.playerOf(h.Parent)
 		local facing = owner and host.cameraFacing(owner)
 		local heading
 		if not hold and not spin and not facing and r.dir.Magnitude > 0.01 and m.AutoRotate and not standing then
@@ -8120,8 +8151,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return fallback == true
 	end)
-	-- An emote plays through the character's Animate script, which Roblox calls
-	-- through its PlayEmote BindableFunction with an Animation.
+	-- An emote plays on the player's own client, through the character's Animate
+	-- script, which Roblox calls through its PlayEmote BindableFunction with an
+	-- Animation. An Animation in headless.assets stands for the emote asset's.
 	method("Humanoid", "PlayEmoteAsync", function(h, name)
 		if type(name) ~= "string" then
 			error(`Unable to cast {typeof(name)} to string`, 2)
@@ -8129,14 +8161,30 @@ return function(host, env, world, heartbeat, signal)
 		local desc = h:FindFirstChildOfClass("HumanoidDescription")
 		local ids = desc and desc:GetEmotes()[name]
 		if not ids or not ids[1] then
-			error(`PlayEmoteAsync failed because the emote {name} is not in the HumanoidDescription`, 2)
+			error(`No emote exists with name {name}`, 0)
+		end
+		local data = h:FindFirstAncestorOfClass("DataModel")
+		if not data then
+			error("Humanoid must be in the DataModel to play Emotes", 0)
+		end
+		local player = data:GetService("Players").LocalPlayer
+		if not player then
+			error("You can only play emotes on the client", 0)
+		elseif player.Character ~= h.Parent then
+			error("You can only play emotes for the LocalPlayer", 0)
 		end
 		env.task.wait()
-		local animation = Instance.new("Animation")
-		animation.Name = name
-		animation.AnimationId = "rbxassetid://" .. tostring(ids[1])
 		local animate = h.Parent and h.Parent:FindFirstChild("Animate")
-		local hook = animate and animate:FindFirstChild("PlayEmote")
+		if not animate then
+			error("Character has no Animate script", 0)
+		end
+		local known = env.headless.assets and env.headless.assets[tonumber(ids[1])]
+		local animation = if known and known:IsA("Animation") then known:Clone() else Instance.new("Animation")
+		if not (known and known:IsA("Animation")) then
+			animation.Name = name
+			animation.AnimationId = "rbxassetid://" .. tostring(ids[1])
+		end
+		local hook = animate:FindFirstChild("PlayEmote")
 		if not hook or not hook:IsA("BindableFunction") then
 			return false
 		end
@@ -8187,7 +8235,7 @@ return function(host, env, world, heartbeat, signal)
 	-- by the same one once it is anchored or welded to something anchored. One that was
 	-- anchored from the start is simulated by nobody, and has fallen down.
 	local function assignSimulator(h, r)
-		if game:GetService("Players"):GetPlayerFromCharacter(h.Parent) then
+		if host.playerOf(h.Parent) then
 			r.by = "player"
 		elseif not host.isGrounded(r.root) then
 			r.by = host.simulator and host.simulator(r.root) or "server"
@@ -8366,7 +8414,7 @@ return function(host, env, world, heartbeat, signal)
 		if frame % 15 == 8 and next(rigs) and #game:GetService("Players"):GetPlayers() > 0 then
 			local npcs = {}
 			for h, r in rigs do
-				if h.Parent and r.root.Parent and h:IsDescendantOf(world) and not game:GetService("Players"):GetPlayerFromCharacter(h.Parent) then
+				if h.Parent and r.root.Parent and h:IsDescendantOf(world) and not host.playerOf(h.Parent) then
 					table.insert(npcs, { parts = { r.root } })
 				end
 			end
@@ -8578,11 +8626,21 @@ return function(host, env, world, heartbeat, signal)
 		}
 		-- A rig built from Studio's default body starts at BodyTypeScale 0 and every
 		-- other scale 1, and the joints place its resized parts from the root.
+		-- In the order Studio adds their values to the Humanoid.
+		local SCALE_ORDER = {
+			{ "BodyTypeScale", "BodyTypeScale" },
+			{ "ProportionScale", "BodyProportionScale" },
+			{ "WidthScale", "BodyWidthScale" },
+			{ "HeightScale", "BodyHeightScale" },
+			{ "DepthScale", "BodyDepthScale" },
+			{ "HeadScale", "HeadScale" },
+		}
 		local function scaleBody(h, desc)
 			local model = h.Parent
 			local root = model:FindFirstChild("HumanoidRootPart")
 			local values, old, new = {}, {}, {}
-			for key, name in host.SCALES do
+			for _, item in SCALE_ORDER do
+				local key, name = item[1], item[2]
 				local v = h:FindFirstChild(name)
 				if not (v and v:IsA("NumberValue")) then
 					v = Instance.new("NumberValue")
@@ -8691,223 +8749,30 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		host.dress = dress
-		-- Roblox's attachment names and places on each rig, for accessories, and the
-		-- grip attachments at the bottom of each hand, turned as Roblox's are.
-		local GRIP = CFrame.new(0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0)
-		local RIG_ATTACHMENTS = {
-			R15 = {
-				HumanoidRootPart = { RootAttachment = zero },
-				Head = { HatAttachment = V(0, 0.6, 0), HairAttachment = V(0, 0.6, 0), FaceFrontAttachment = V(0, 0, -0.6), FaceCenterAttachment = V(0, -0.094, 0) },
-				UpperTorso = {
-					NeckAttachment = V(0, 0.8, 0),
-					BodyFrontAttachment = V(0, -0.2, -0.5),
-					BodyBackAttachment = V(0, -0.2, 0.5),
-					LeftCollarAttachment = V(-1, 0.8, 0),
-					RightCollarAttachment = V(1, 0.8, 0),
-				},
-				LowerTorso = { WaistCenterAttachment = V(0, -0.2, 0), WaistFrontAttachment = V(0, -0.2, -0.5), WaistBackAttachment = V(0, -0.2, 0.5) },
-				LeftUpperArm = { LeftShoulderAttachment = V(0, 0.5843, 0) },
-				RightUpperArm = { RightShoulderAttachment = V(0, 0.5843, 0) },
-				LeftHand = { LeftGripAttachment = CFrame.new(0, -0.15, 0) * GRIP },
-				RightHand = { RightGripAttachment = CFrame.new(0, -0.15, 0) * GRIP },
-				LeftFoot = { LeftFootAttachment = V(0.0183, -0.1535, -0.0503) },
-				RightFoot = { RightFootAttachment = V(-0.0183, -0.1535, -0.0503) },
-			},
-			R6 = {
-				Head = { HatAttachment = V(0, 0.5, 0), HairAttachment = V(0, 0.5, 0), FaceFrontAttachment = V(0, 0, -0.5), FaceCenterAttachment = zero },
-				Torso = {
-					NeckAttachment = V(0, 1, 0),
-					BodyFrontAttachment = V(0, 0, -0.5),
-					BodyBackAttachment = V(0, 0, 0.5),
-					LeftCollarAttachment = V(-1, 1, 0),
-					RightCollarAttachment = V(1, 1, 0),
-					WaistCenterAttachment = V(0, -1, 0),
-					WaistFrontAttachment = V(0, -1, -0.5),
-					WaistBackAttachment = V(0, -1, 0.5),
-				},
-				["Left Arm"] = { LeftShoulderAttachment = V(0, 1, 0), LeftGripAttachment = CFrame.new(0, -1, 0) * GRIP },
-				["Right Arm"] = { RightShoulderAttachment = V(0, 1, 0), RightGripAttachment = CFrame.new(0, -1, 0) * GRIP },
-			},
-		}
-		local function rigAttachments(m, kind)
-			for partName, list in RIG_ATTACHMENTS[kind.Name] do
-				local part = m:FindFirstChild(partName)
-				local names = {}
-				for name in list do
-					table.insert(names, name)
-				end
-				table.sort(names)
-				for _, name in names do
-					local a = Instance.new("Attachment")
-					a.Name = name
-					if typeof(list[name]) == "CFrame" then
-						a.CFrame = list[name]
-					else
-						a.Position = list[name]
-					end
-					a.Parent = part
-				end
-			end
-			local face = Instance.new("Decal")
-			face.Name, face.Texture, face.Face, face.Parent = "face", DEFAULT_FACE, Enum.NormalId.Front, m.Head
-		end
-		host.rigAttachments = rigAttachments
 	end
-	-- Roblox's joints for the generated rigs, named and placed as Studio builds them.
-	-- An R6 rig has six Motor6Ds. An R15 rig has a joint at each pair of rig
-	-- attachments: with StarterPlayer.AvatarJointUpgrade enabled, which its Default
-	-- now means, a kinematic AnimationConstraint, a BallSocketConstraint with Roblox's
-	-- limits and friction for the default body, and NoCollisionConstraints between
-	-- nearby body parts; with it disabled, a Motor6D whose C0 and C1 are the
-	-- attachments' frames.
-	;(function()
-		local function cf(x, y, z, ...)
-			return CFrame.new(x, y, z, ...)
-		end
-		local SIDE, FRONT = { 0, 0, 1, 0, 1, 0, -1, 0, 0 }, { -1, 0, 0, 0, 0, 1, 0, 1, 0 }
-		local LEFT = { 0, 0, -1, 0, 1, 0, 1, 0, 0 }
-		local R6 = {
-			{ "RootJoint", "HumanoidRootPart", "Torso", cf(0, 0, 0, table.unpack(FRONT)), cf(0, 0, 0, table.unpack(FRONT)) },
-			{ "Right Shoulder", "Torso", "Right Arm", cf(1, 0.5, 0, table.unpack(SIDE)), cf(-0.5, 0.5, 0, table.unpack(SIDE)) },
-			{ "Left Shoulder", "Torso", "Left Arm", cf(-1, 0.5, 0, table.unpack(LEFT)), cf(0.5, 0.5, 0, table.unpack(LEFT)) },
-			{ "Right Hip", "Torso", "Right Leg", cf(1, -1, 0, table.unpack(SIDE)), cf(0.5, 1, 0, table.unpack(SIDE)) },
-			{ "Left Hip", "Torso", "Left Leg", cf(-1, -1, 0, table.unpack(LEFT)), cf(-0.5, 1, 0, table.unpack(LEFT)) },
-			{ "Neck", "Torso", "Head", cf(0, 1, 0, table.unpack(FRONT)), cf(0, -0.5, 0, table.unpack(FRONT)) },
-		}
-		-- Joint, Part0, Part1, its rig attachments' places in Part0 and Part1, as
-		-- Studio's default body has them, and its ball socket's UpperAngle, twist
-		-- limits and MaxFrictionTorque.
-		local R15 = {
-			{ "Root", "HumanoidRootPart", "LowerTorso", V(0, -1, 0), V(0, -0.2, 0) },
-			{ "Waist", "LowerTorso", "UpperTorso", V(0, 0.2, 0), V(0, -0.8, 0), 20, -40, 20, 40.5195 },
-			{ "Neck", "UpperTorso", "Head", V(0, 0.8, 0), V(0, -0.586, 0), 45, -40, 40, 37.7048 },
-		}
-		local PLACES = {
-			Left = {
-				{ V(-1, 0.563, 0), V(0.5, 0.3943, 0) },
-				{ V(0.0005, -0.3341, 0), V(0.0005, 0.2587, 0) },
-				{ V(0.0005, -0.5009, 0), V(0.0005, 0.125, 0) },
-				{ V(-0.5, -0.2, 0), V(0, 0.4208, 0) },
-				{ V(0, -0.4011, 0), V(0, 0.379, 0) },
-				{ V(0, -0.5472, 0), V(0, 0.1019, 0) },
-			},
-			Right = {
-				{ V(1, 0.563, 0), V(-0.5, 0.3943, 0) },
-				{ V(0, -0.3342, 0), V(0, 0.2586, 0) },
-				{ V(0, -0.5009, 0), V(0, 0.125, 0) },
-				{ V(0.5, -0.2, 0), V(0, 0.4208, -0.0001) },
-				{ V(0, -0.4009, 0), V(0, 0.3792, 0) },
-				{ V(0, -0.5472, 0.0001), V(0, 0.1019, 0.0001) },
-			},
-		}
-		for _, side in { "Left", "Right" } do
-			for i, j in {
-				{ "Shoulder", "UpperTorso", "UpperArm", 110, -85, 85, 47.937 },
-				{ "Elbow", "UpperArm", "LowerArm", 20, 5, 120, 55.8828 },
-				{ "Wrist", "LowerArm", "Hand", 30, -10, 10, 16.1796 },
-				{ "Hip", "LowerTorso", "UpperLeg", 40, -5, 80, 24.0252 },
-				{ "Knee", "UpperLeg", "LowerLeg", 5, -120, -5, 67.2404 },
-				{ "Ankle", "LowerLeg", "Foot", 10, -10, 10, 25.2531 },
-			} do
-				local p0 = if j[2] == "UpperTorso" or j[2] == "LowerTorso" then j[2] else side .. j[2]
-				local at = PLACES[side][i]
-				table.insert(R15, { side .. j[1], p0, side .. j[3], at[1], at[2], j[4], j[5], j[6], j[7] })
-			end
-		end
-		-- The shoulder sockets turn on JointRotation attachments inside the rig ones.
-		local TURNS = {
-			LeftShoulder = { cf(0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1), cf(0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, -1) },
-			RightShoulder = { CFrame.identity, cf(0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 1) },
-		}
-		-- Part1 and the parts kept from colliding with it, by the part holding each.
-		local APART = {
-			LeftUpperArm = { "LeftHand" },
-			RightUpperArm = { "RightHand" },
-			UpperTorso = {
-				"HumanoidRootPart",
-				"RightUpperLeg",
-				"LeftUpperLeg",
-				"LeftLowerLeg",
-				"RightLowerLeg",
-				"LeftLowerArm",
-				"RightLowerArm",
-			},
-			LeftUpperLeg = { "RightUpperLeg", "LeftFoot" },
-			LowerTorso = { "LeftUpperArm", "RightUpperArm", "LeftLowerLeg", "RightLowerLeg" },
-			RightUpperLeg = { "RightFoot" },
-			Head = { "HumanoidRootPart", "LeftUpperArm", "RightUpperArm" },
-		}
-		local function upgraded()
-			local data = world.Parent
-			local sp = data and data:FindService("StarterPlayer")
-			local ok, v = pcall(get, sp, "AvatarJointUpgrade")
-			return not (ok and v == Enum.RolloutState.Disabled)
-		end
-		host.avatarJointUpgrade = upgraded
-		local function attach(part, name, at)
-			local a = Instance.new("Attachment")
-			a.Name, a.Position, a.Parent = name, at, part
-			return a
-		end
-		function host.rigJoints(m, kind)
-			if kind == Enum.HumanoidRigType.R6 then
-				for _, j in R6 do
-					local motor = Instance.new("Motor6D")
-					motor.Name, motor.Part0, motor.Part1, motor.C0, motor.C1 = j[1], m[j[2]], m[j[3]], j[4], j[5]
-					motor.Parent = m[j[2]]
-				end
-				return
-			end
-			local modern = upgraded()
-			for _, j in R15 do
-				local p0, p1 = m[j[2]], m[j[3]]
-				local name = j[1] .. "RigAttachment"
-				local a0 = attach(p0, name, j[4])
-				local a1 = attach(p1, name, j[5])
-				if not modern then
-					local motor = Instance.new("Motor6D")
-					motor.Name, motor.Part0, motor.Part1, motor.C0, motor.C1 = j[1], p0, p1, a0.CFrame, a1.CFrame
-					motor.Parent = p1
-					continue
-				end
-				local ac = Instance.new("AnimationConstraint")
-				ac.Name, ac.IsKinematic, ac.MaxForce, ac.MaxTorque = j[1], true, 0, 3000
-				ac.Attachment0, ac.Attachment1, ac.Parent = a0, a1, p1
-				if j[6] then
-					local turns = TURNS[j[1]]
-					local b0, b1 = a0, a1
-					if turns then
-						b0, b1 = attach(a0, "JointRotation", zero), attach(a1, "JointRotation", zero)
-						b0.CFrame, b1.CFrame = turns[1], turns[2]
-					end
-					local ball = Instance.new("BallSocketConstraint")
-					ball.Name, ball.LimitsEnabled, ball.UpperAngle = j[1] .. "BallSocket", true, j[6]
-					ball.TwistLimitsEnabled, ball.TwistLowerAngle, ball.TwistUpperAngle = true, j[7], j[8]
-					ball.MaxFrictionTorque, ball.Radius = j[9], 0.15
-					ball.Attachment0, ball.Attachment1, ball.Parent = b0, b1, p1
-				end
-			end
-			if modern then
-				for holder, list in APART do
-					for _, other in list do
-						local c = Instance.new("NoCollisionConstraint")
-						c.Name, c.Part0, c.Part1, c.Parent = other .. "NoCollision", m[holder], m[other], m[holder]
+	-- With StarterPlayer.AvatarJointUpgrade enabled, which its Default now means, an R15
+	-- body's joints are kinematic AnimationConstraints with BallSocketConstraints and
+	-- NoCollisionConstraints; with it disabled, Motor6Ds between the rig attachments.
+	function host.avatarJointUpgrade()
+		local data = world.Parent
+		local sp = data and data:FindService("StarterPlayer")
+		local ok, v = pcall(get, sp, "AvatarJointUpgrade")
+		return not (ok and v == Enum.RolloutState.Disabled)
+	end
+	-- Scaling a body moves its rig attachments, and Motor6Ds follow them.
+	function host.syncRigJoints(m)
+		for _, part in m:GetChildren() do
+			for _, motor in part:GetChildren() do
+				if motor:IsA("Motor6D") and motor.Part0 and motor.Part1 then
+					local name = motor.Name .. "RigAttachment"
+					local a0, a1 = motor.Part0:FindFirstChild(name), motor.Part1:FindFirstChild(name)
+					if a0 and a1 then
+						motor.C0, motor.C1 = a0.CFrame, a1.CFrame
 					end
 				end
 			end
 		end
-		-- Scaling a body moves its rig attachments, and Motor6Ds follow them.
-		function host.syncRigJoints(m)
-			for _, j in R15 do
-				local motor = m:FindFirstChild(j[3]) and m[j[3]]:FindFirstChild(j[1])
-				local a0 = motor and motor:IsA("Motor6D") and motor.Part0 and motor.Part0:FindFirstChild(j[1] .. "RigAttachment")
-				local a1 = a0 and motor.Part1 and motor.Part1:FindFirstChild(j[1] .. "RigAttachment")
-				if a1 then
-					motor.C0, motor.C1 = a0.CFrame, a1.CFrame
-				end
-			end
-		end
-	end)()
+	end
 	-- Body part and animation assets, from headless.assets by ID. A body part asset
 	-- holds its R15 parts, directly or in an R15ArtistIntent or else R15Fixed folder,
 	-- and for R6 a CharacterMesh, as Roblox's packages do. Each part replaces the
@@ -9103,82 +8968,52 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end
 	host.setupBody()
-	-- Both rigs are blocks the humanoid carries. An R6 rig has Roblox's six parts and
+	-- A description's colors go into the body's Body Colors, which colors the limbs.
+	function host.colorBody(model, desc)
+		local colors = model:FindFirstChildOfClass("BodyColors")
+		if not colors then
+			colors = Instance.new("BodyColors")
+			colors.Name = "Body Colors"
+		end
+		for _, part in { "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg", "Torso" } do
+			colors[part .. "Color3"] = desc[part .. "Color"]
+		end
+		if colors.Parent ~= model then
+			colors.Parent = model
+		end
+	end
+	-- Both rigs are Studio's default bodies, which the humanoid carries. An R6 rig has
 	-- a HipHeight of 0, its legs giving its height.
-	local function makeAvatar(_, desc, kind)
+	local function makeAvatar(players, desc, kind)
 		if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.HumanoidRigType then
 			error(`Unable to cast {typeof(kind)} to HumanoidRigType`, 2)
 		end
 		for _, key in { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" } do
 			if not pcall(get, desc, key) then
-				desc[key] = Color3.fromRGB(163, 162, 165)
+				-- A new description's colors are black. A player's character without
+				-- an appearance is gray.
+				desc[key] = if players then Color3.new() else Color3.fromRGB(163, 162, 165)
 			end
 		end
-		local m = Instance.new("Model")
-		local h = Instance.new("Humanoid")
-		h.RigType = kind
-		h.Parent = m
-		h.Jump = false
-		h.WalkSpeed = 16
-		h.MaxHealth = 100
-		h.Health = 100
-		h.JumpPower = 50
-		h.AutoRotate = true
+		local m, h, parts = host.newBody(kind, host.avatarJointUpgrade())
 		local body = {}
-		local function limb(name, size, pos, color)
-			local part = Instance.new("Part")
-			part.Name = name
-			part.Size = size
-			part.CFrame = CFrame.new(pos)
-			part.CanCollide = name == "Head" or name == "Torso" or name == "UpperTorso" or name == "LowerTorso" or (name == "HumanoidRootPart" and kind == Enum.HumanoidRigType.R15)
-			part.CanQuery = true
-			part.Parent = m
-			if color then
-				part.Color = color
-			end
+		for _, part in parts do
 			table.insert(body, part)
-			return part
 		end
-		local root = limb("HumanoidRootPart", V(2, 2, 1), zero)
-		root.Transparency = 1
-		m.PrimaryPart = root
+		host.colorBody(m, desc)
 		if kind == Enum.HumanoidRigType.R6 then
-			h.HipHeight = 0
-			m.PrimaryPart = limb("Head", V(2, 1, 1), V(0, 1.5, 0), desc.HeadColor)
-			limb("Torso", V(2, 2, 1), zero, desc.TorsoColor)
-			for _, side in { "Left", "Right" } do
-				local x = if side == "Left" then -1 else 1
-				limb(side .. " Arm", V(1, 2, 1), V(x * 1.5, 0, 0), desc[side .. "ArmColor"])
-				limb(side .. " Leg", V(1, 2, 1), V(x * 0.5, -2, 0), desc[side .. "LegColor"])
-			end
-			host.rigAttachments(m, kind)
-			host.rigJoints(m, kind)
-			register(h, root, body)
-			host.dress(h, desc, true)
-			return m
+			host.placeJoints(m, true)
+		else
+			-- The description's scales resize Studio's default body, which stands for
+			-- BodyTypeScale 0.
+			host.placeJoints(m, true)
+			host.refit(h)
 		end
-		-- An R15 rig has the parts of Studio's default body, at BodyTypeScale 0, and
-		-- the description's scales then resize them.
-		limb("Head", V(1.1962, 1.2029, 1.1979), V(0, 1.586, 0), desc.HeadColor)
-		limb("UpperTorso", V(2, 1.6, 1), V(0, 0.2, 0), desc.TorsoColor)
-		limb("LowerTorso", V(2, 0.4001, 1), V(0, -0.8, 0), desc.TorsoColor)
-		for _, side in { "Left", "Right" } do
-			local x = if side == "Left" then -1 else 1
-			local arm = desc[side .. "ArmColor"]
-			local leg = desc[side .. "LegColor"]
-			limb(side .. "UpperArm", V(1, 1.1687, 1), V(x * 1.5, 0.3687, 0), arm)
-			limb(side .. "LowerArm", V(1, 1.0519, 1), V(x * 1.5, -0.2241, 0), arm)
-			limb(side .. "Hand", V(1, 0.3001, 1), V(x * 1.5, -0.85, 0), arm)
-			limb(side .. "UpperLeg", V(1, 1.2166, 0.9999), V(x * 0.5, -1.4208, 0), leg)
-			limb(side .. "LowerLeg", V(1, 1.1931, 1), V(x * 0.5, -2.2009, 0), leg)
-			limb(side .. "Foot", V(1, 0.3, 1), V(x * 0.5, -2.85, 0), leg)
-		end
-		host.rigAttachments(m, kind)
-		host.rigJoints(m, kind)
-		host.placeJoints(m, true)
-		host.refit(h)
-		register(h, root, body)
+		register(h, parts.HumanoidRootPart, body)
 		host.dress(h, desc, true)
+		if players then
+			host.restBody(kind, parts)
+		end
 		return m
 	end
 	-- The model's Humanoid caches the description, as in Studio.
@@ -9391,16 +9226,9 @@ return function(host, env, world, heartbeat, signal)
 		set(desc, "AccessoryBlob", host.encode(layered))
 	end)
 
-	-- Applying a description dresses the character (see dress), colors the rig's body
-	-- parts and caches a copy as the Humanoid's HumanoidDescription child.
-	local LIMBS = {
-		HeadColor = { "Head" },
-		TorsoColor = { "UpperTorso", "LowerTorso", "Torso" },
-		LeftArmColor = { "LeftUpperArm", "LeftLowerArm", "LeftHand", "Left Arm" },
-		RightArmColor = { "RightUpperArm", "RightLowerArm", "RightHand", "Right Arm" },
-		LeftLegColor = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "Left Leg" },
-		RightLegColor = { "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Leg" },
-	}
+	-- Applying a description dresses the character (see dress), sets its Body Colors
+	-- and caches a copy as the Humanoid's HumanoidDescription child.
+	local BODY_COLORS = { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" }
 	local function cacheDescription(h, desc)
 		for _, child in h:GetChildren() do
 			if child:IsA("HumanoidDescription") then
@@ -9524,16 +9352,8 @@ return function(host, env, world, heartbeat, signal)
 		local model = h.Parent
 		env.task.wait()
 		host.dress(h, desc, reset)
-		for key, names in LIMBS do
-			local color = desc[key]
-			if model then
-				for _, name in names do
-					local part = model:FindFirstChild(name)
-					if part and part:IsA("BasePart") then
-						part.Color = color
-					end
-				end
-			end
+		if model then
+			host.colorBody(model, desc)
 		end
 		cacheDescription(h, desc)
 		send(h, "ApplyDescriptionFinished", desc)
@@ -9580,7 +9400,7 @@ return function(host, env, world, heartbeat, signal)
 			else
 				desc = Instance.new("HumanoidDescription")
 				-- Every Roblox avatar has body colors; a fixture without them gets medium stone grey.
-				for key in LIMBS do
+				for _, key in BODY_COLORS do
 					desc[key] = Color3.fromRGB(163, 162, 165)
 				end
 			end
@@ -10132,6 +9952,9 @@ return function(host, env, world, heartbeat, signal)
 						volume = math.pi / 4 * math.min(s.Y, s.Z) ^ 2 * s.X
 					elseif shapeType == Enum.PartType.Wedge then
 						volume /= 2
+					elseif p.ClassName == "MeshPart" and host.isDefaultHead(p) then
+						-- The default head is round.
+						volume *= 0.6944
 					elseif shapeType == Enum.PartType.CornerWedge then
 						volume /= 3
 					elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
@@ -11156,6 +10979,10 @@ return function(host, env, world, heartbeat, signal)
 			model.Humanoid.BreakJointsOnDeath = game:GetService("StarterPlayer").CharacterBreakJointsOnDeath
 		end
 		model.Name = player.Name
+		local animate = model:FindFirstChild("Animate")
+		if animate and (not host.playing or game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts") and game:GetService("StarterPlayer").StarterCharacterScripts:FindFirstChild("Animate")) then
+			animate:Destroy()
+		end
 		if host.playing then
 			local folder = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
 			if folder then
@@ -11164,7 +10991,6 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			host.defaultCharacterScripts(model, folder)
-			Instance.new("Animator").Parent = model.Humanoid
 			model.Humanoid.Died:Once(function()
 				local ps = game:GetService("Players")
 				if ps.CharacterAutoLoads then

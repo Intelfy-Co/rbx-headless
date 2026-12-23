@@ -17500,10 +17500,78 @@ fn progression_and_journey_analytics_are_recorded_and_checked() {
 }
 
 #[test]
+fn default_bodies_are_built_as_in_studio() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local Players = game:GetService("Players")
+        local function make(rig)
+            return Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType[rig])
+        end
+        local function names(o)
+            local list = {}
+            for _, c in o:GetChildren() do
+                table.insert(list, c.Name)
+            end
+            return table.concat(list, ",")
+        end
+        local r6, r15 = make("R6"), make("R15")
+        assert(names(r6) == "Head,Torso,Left Arm,Right Arm,Left Leg,Right Leg,Humanoid,HumanoidRootPart,Animate,Body Colors", names(r6))
+        assert(names(r15) == "HumanoidRootPart,LeftHand,RightHand,LeftLowerArm,RightLowerArm,LeftUpperArm,RightUpperArm,LeftFoot,LeftLowerLeg,UpperTorso,LeftUpperLeg,RightFoot,RightLowerLeg,LowerTorso,RightUpperLeg,Humanoid,Head,Animate,Body Colors", names(r15))
+        assert(names(r15.Humanoid) == "Animator,BodyTypeScale,BodyProportionScale,BodyWidthScale,BodyHeightScale,BodyDepthScale,HeadScale,HumanoidDescription", names(r15.Humanoid))
+        assert(r15.Name == "Player" and r15.PrimaryPart == r15.HumanoidRootPart and r6.PrimaryPart == r6.Head)
+        local head = r15.Head
+        assert(head.ClassName == "MeshPart" and head.MeshId ~= "" and head.FaceControls and head:FindFirstChildOfClass("WrapTarget"))
+        assert(not head:FindFirstChild("face") and r6.Head.face:IsA("Decal"))
+        assert(head.OriginalSize.Value == head.MeshSize and head:Clone().MeshSize == head.MeshSize)
+        assert(next(headless.missingAssets) == nil)
+        -- The whole body weighs what Studio's does, its round head less than its box.
+        r15.Parent = workspace
+        assert(math.abs(r15.HumanoidRootPart.AssemblyMass - 14.255) < 1e-3, tostring(r15.HumanoidRootPart.AssemblyMass))
+        -- The joints name the parts they hold, and place them once in the world.
+        local wrist = r15.LeftHand.LeftWrist
+        assert(wrist.Part0 == r15.LeftLowerArm and wrist.Part1 == r15.LeftHand)
+        local ok, err = pcall(function() wrist.Part0 = head end)
+        assert(not ok and err == "Unable to assign property Part0. Property is read only", err)
+        local out = make("R15")
+        local before = out.HumanoidRootPart.CFrame:PointToObjectSpace(out.LeftHand.Position)
+        assert((before - Vector3.new(-1.5, -0.85, 0)).Magnitude < 1e-3, tostring(before))
+        out.HumanoidRootPart.Anchored = true
+        out.Parent = workspace
+        local after = out.HumanoidRootPart.CFrame:PointToObjectSpace(out.LeftHand.Position)
+        assert((after - Vector3.new(-1.4721, -0.8653, 0)).Magnitude < 1e-3, tostring(after))
+        -- Body Colors color every limb as they come in and as any of them changes.
+        local red, blue = Color3.new(1, 0, 0), Color3.new(0, 0, 1)
+        for _, m in { r6, r15 } do
+            local colors = m["Body Colors"]
+            local limb = m:FindFirstChild("Left Arm") or m.LeftHand
+            assert(limb.Color == Color3.new())
+            colors.LeftArmColor3 = red
+            assert(limb.Color == red and m.Head.Color == Color3.new())
+            limb.Color = blue
+            colors.HeadColor = BrickColor.new("Really red")
+            assert(limb.Color == red and m.Head.Color == red)
+            colors.Parent = nil
+            colors.HeadColor3 = blue
+            assert(m.Head.Color == red)
+            colors.Parent = m
+            assert(m.Head.Color == blue)
+        end
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
     run(
         &[
             "--empty",
+            "--players",
+            "1",
             "-e",
             r#"
         local Players = game:GetService("Players")
@@ -17515,22 +17583,41 @@ fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
         local humanoid = model.Humanoid
         humanoid:ApplyDescriptionAsync(desc)
         -- Emotes play through the Animate script's PlayEmote hook.
-        assert(humanoid:PlayEmoteAsync("Wave") == false)
-        local animate = Instance.new("LocalScript")
-        animate.Name = "Animate"
-        animate.Parent = model
-        local hook = Instance.new("BindableFunction")
-        hook.Name = "PlayEmote"
-        hook.Parent = animate
-        local played
-        hook.OnInvoke = function(animation)
-            played = animation.AnimationId
-            return animation.Name == "Wave"
-        end
-        assert(humanoid:PlayEmoteAsync("Wave") == true and played == "rbxassetid://507770239")
-        assert(humanoid:PlayEmoteAsync("Salute") == false and played == "rbxassetid://3360689775")
+        -- They play on their player's own client only, as in Studio.
         local ok, err = pcall(humanoid.PlayEmoteAsync, humanoid, "Dance")
-        assert(not ok and err:find("Dance"), err)
+        assert(not ok and err == "No emote exists with name Dance", err)
+        ok, err = pcall(humanoid.PlayEmoteAsync, humanoid, "Wave")
+        assert(not ok and err == "You can only play emotes on the client", err)
+        local player = Players:GetPlayers()[1]
+        headless.avatars = { [player.UserId] = { Emotes = { Wave = { 507770239 }, Salute = { 3360689775 } } } }
+        player:LoadCharacter()
+        task.wait(0.1)
+        local answers = headless.client(player, [==[
+            local me = game.Players.LocalPlayer.Character
+            local function try(h, name)
+                local ok, answer = pcall(h.PlayEmoteAsync, h, name)
+                return tostring(answer)
+            end
+            local answers = { try(workspace.Player.Humanoid, "Wave"), try(me.Humanoid, "Wave") }
+            local hook = Instance.new("BindableFunction")
+            local animate = Instance.new("LocalScript")
+            animate.Name, animate.Parent = "Animate", me
+            table.insert(answers, try(me.Humanoid, "Wave"))
+            hook.Name, hook.Parent = "PlayEmote", animate
+            local played
+            hook.OnInvoke = function(animation)
+                played = animation.AnimationId
+                return animation.Name == "Wave"
+            end
+            table.insert(answers, try(me.Humanoid, "Wave") .. played)
+            table.insert(answers, try(me.Humanoid, "Salute") .. played)
+            return table.concat(answers, "\n")
+        ]==])
+        assert(answers == [==[You can only play emotes for the LocalPlayer
+Character has no Animate script
+false
+truerbxassetid://507770239
+falserbxassetid://3360689775]==], answers)
         -- Velocity relative to the floor it last stood on.
         local floor = Instance.new("Part")
         floor.Anchored, floor.Size = true, Vector3.new(200, 1, 200)
@@ -17586,8 +17673,9 @@ fn humanoid_emotes_floor_velocity_body_parts_and_rigs() {
         assert(waist and waist.Attachment0 == waist0 and waist.Attachment1 == waist1)
         assert(not model.UpperTorso:FindFirstChild("Neck"))
         humanoid:BuildRigFromAttachments()
-        -- The rig's three waist attachments, the two above and Root.
-        assert(#model.LowerTorso:GetChildren() == 6, #model.LowerTorso:GetChildren())
+        -- The rig's three waist attachments, its cage and original size, the two
+        -- above and Root.
+        assert(#model.LowerTorso:GetChildren() == 8, #model.LowerTorso:GetChildren())
         -- Without an avatar collider, the normal Dead state decides collision.
         assert(humanoid:GetCanCollideOnDeath(model.Head, true) == true)
         assert(humanoid:GetCanCollideOnDeath(model.HumanoidRootPart, false) == false)
@@ -18017,9 +18105,9 @@ fn avatar_body_part_overrides_load_or_restore_parts() {
         assert((neck.Attachment0.WorldPosition - neck.Attachment1.WorldPosition).Magnitude < 1e-3)
         assert(math.abs(c.Head.Position.Y - (c.UpperTorso.Position.Y + 0.8 + 1.5)) < 1e-3, tostring(c.Head.Position))
         h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 0 } } })
-        assert(c.Head.ClassName == "Part" and (c.Head.Size - V(1.1962, 1.2029, 1.1979)).Magnitude < 1e-4)
+        assert(c.Head.MeshId ~= "" and (c.Head.Size - V(1.1962, 1.2029, 1.1979)).Magnitude < 1e-4)
         h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarBodyRules = { HeadOverride = 99 } } })
-        assert(c.Head.ClassName == "Part" and headless.missingAssets["99"])
+        assert(c.Head.MeshId ~= "" and headless.missingAssets["99"])
         -- On an R6 rig the override swaps the CharacterMesh.
         headless.avatarType = Enum.GameAvatarType.R6
         p:LoadCharacterAsync()
@@ -18252,7 +18340,9 @@ fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
         -- The attachments sit where Studio puts them on the default body.
         assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.5896, 0)).Magnitude < 1e-3)
         assert((c.Wings.Handle.Position - c.UpperTorso.Position - V(0, -0.2547, 0.502)).Magnitude < 1e-3)
-        assert(c:FindFirstChildOfClass("Shirt").ShirtTemplate == "rbxassetid://555" and c.Head.face.Texture == "rbxassetid://777")
+        assert(c:FindFirstChildOfClass("Shirt").ShirtTemplate == "rbxassetid://555")
+        -- The default R15 head has its face on its mesh, and no Decal for one.
+        assert(not c.Head:FindFirstChild("face"))
         -- HeightScale makes the rig taller, feet on the ground, with Studio's sizes and
         -- HipHeight.
         assert(math.abs(h.BodyHeightScale.Value - 1.2) < 1e-6 and h.HeadScale.Value == 1 and math.abs(h.HipHeight - 2.6309) < 1e-3)
@@ -18263,14 +18353,14 @@ fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
         assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.5896, 0)).Magnitude < 1e-3)
 
         -- ApplyDescriptionAsync replaces what descriptions added; an ID of 0 removes an
-        -- item or restores the default face, and a missing asset is recorded.
+        -- item, and a missing asset is recorded.
         local extra = accessory("Scarf", "NeckAttachment")
         h:AddAccessory(extra)
         local d = h:GetAppliedDescription()
         d.HatAccessory, d.FaceAccessory, d.Shirt, d.Face, d.HeightScale, d.HeadScale = "", "999", 0, 0, 1, 2
         h:ApplyDescriptionAsync(d)
         assert(not c:FindFirstChild("Cap") and c:FindFirstChild("Wings") and extra.Parent == c)
-        assert(not c:FindFirstChildOfClass("Shirt") and c.Head.face.Texture == "rbxasset://textures/face.png")
+        assert(not c:FindFirstChildOfClass("Shirt"))
         assert(headless.missingAssets["999"] and headless.limits.missingAsset >= 1)
         assert(math.abs(c.Head.Size.Y - 2.364) < 1e-3 and math.abs(c.UpperTorso.Size.Y - 1.698) < 1e-3 and h.HeadScale.Value == 2)
         -- ApplyDescriptionResetAsync replaces every accessory.
@@ -18279,6 +18369,10 @@ fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
         -- Characters built from a description wear it too.
         local built = game.Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R6)
         assert(built:FindFirstChild("Wings") and built.Wings.Handle.AccessoryWeld.Part1 == built.Torso)
+        assert(built.Head.face.Texture == "rbxasset://textures/face.png")
+        d.Face = 301
+        built = game.Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R6)
+        assert(built.Head.face.Texture == "rbxassetid://777")
         "#,
         ],
         0,
@@ -18446,8 +18540,10 @@ fn body_part_and_animation_assets_load_onto_characters() {
         headless.assets = { [101] = legs("Left"), [102] = legs("Right"), [201] = walk, [301] = r6torso }
         local desc = Instance.new("HumanoidDescription")
         desc.LeftLeg, desc.RightLeg, desc.BodyTypeScale = 101, 102, 0
-        -- A new rig takes the parts and places them on its joints.
+        -- A new rig takes the parts and places them on its joints once in the world.
         local model = game.Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+        model.HumanoidRootPart.Anchored = true
+        model.Parent = workspace
         local knee = model.LeftLowerLeg.LeftKnee
         assert(model.LeftUpperLeg:IsA("MeshPart") and model.LeftUpperLeg.Size == V(1, 2, 1))
         assert(knee.Attachment0.Parent == model.LeftUpperLeg and knee.Attachment1.Parent == model.LeftLowerLeg)
@@ -18481,14 +18577,14 @@ fn body_part_and_animation_assets_load_onto_characters() {
         local gone = desc:Clone()
         gone.Head = 555
         c.Humanoid:ApplyDescriptionAsync(gone)
-        assert(headless.missingAssets["555"] and c.Head:IsA("Part"))
+        assert(headless.missingAssets["555"] and c.Head.MeshId ~= "")
         -- An ID of 0 puts the standard parts back.
         local plain = scaled:Clone()
         plain.LeftLeg, plain.RightLeg = 0, 0
         c.Humanoid:ApplyDescriptionAsync(plain)
         task.wait(0.5)
         feet = c.LeftFoot.Position.Y - c.LeftFoot.Size.Y / 2
-        assert(c.LeftUpperLeg.ClassName == "Part" and (c.LeftUpperLeg.Size - V(1, 1.2166, 0.9999)).Magnitude < 1e-4, tostring(c.LeftUpperLeg.Size))
+        assert(c.LeftUpperLeg.MeshId ~= "" and (c.LeftUpperLeg.Size - V(1, 1.2166, 0.9999)).Magnitude < 1e-4, tostring(c.LeftUpperLeg.Size))
         assert(math.abs(feet) < 0.05 and math.abs(c.HumanoidRootPart.Position.Y - 3) < 0.05, tostring(c.HumanoidRootPart.Position))
         assert(c.LeftLowerLeg.LeftKnee.Attachment0.Parent == c.LeftUpperLeg)
         -- An R6 rig takes the package's CharacterMesh.

@@ -636,6 +636,7 @@ host.characterScripts(host)
 host.dataStoreOptions()
 host.services(host, shared, heartbeat, signal)
 host.tools(host, shared)
+host.bodies(host, shared, host.bodiesText)
 host.globals(host, shared, function()
 	return epoch + clock()
 end)
@@ -1082,8 +1083,11 @@ end
 do
 	local native, phases = host.nativeGet, host.phases
 	local classes = setmetatable({}, { __mode = "k" })
-	-- What a Part holds is what it reads, and a class has one function for a method.
-	local PART = { Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Shape = true, Size = true }
+	-- What a part holds is what it reads, and a class has one function for a method.
+	local PLAIN = {
+		Part = { Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Shape = true, Size = true },
+		MeshPart = { Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Size = true },
+	}
 	local methods = {}
 	for _, name in
 		{
@@ -1114,7 +1118,9 @@ do
 			end
 			if k == "ClassName" then
 				return class
-			elseif class == "Part" and PART[k] then
+			end
+			local plain = PLAIN[class]
+			if plain and plain[k] then
 				return native(o, k)
 			end
 			local known = methods[k]

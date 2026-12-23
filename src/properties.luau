@@ -116,7 +116,20 @@ return function(host)
 			end,
 		}
 	end
-	derive("AnimationConstraint", { C0 = attached("Attachment0"), C1 = attached("Attachment1") })
+	local function holder(key)
+		return {
+			function(c)
+				local at = c[key]
+				return at and at:FindFirstAncestorWhichIsA("BasePart")
+			end,
+		}
+	end
+	derive("AnimationConstraint", {
+		C0 = attached("Attachment0"),
+		C1 = attached("Attachment1"),
+		Part0 = holder("Attachment0"),
+		Part1 = holder("Attachment1"),
+	})
 	derive("ExperienceInviteOptions", {
 		InviteMessageId = text("InviteMessageId"),
 		InviteUser = number("InviteUser", 0, nil, nil, true),

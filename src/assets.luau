@@ -4,11 +4,17 @@ return function(host, env)
 	local headless, method = env.headless, host.method
 	-- Properties the instance model gives no value, kept here with Roblox's defaults.
 	local values = {}
-	local function field(key, default, check)
+	-- What a part holds itself goes along with its clones.
+	local function field(key, default, check, held)
 		return {
 			function(o)
-				local own = values[o]
-				local v = own and own[key]
+				local own, v = values[o], nil
+				if held then
+					local ok, got = pcall(host.rawGet, o, key)
+					v = if ok then got else nil
+				else
+					v = own and own[key]
+				end
 				if v == nil then
 					return default
 				end
@@ -18,6 +24,10 @@ return function(host, env)
 				if not check(v) then
 					local kind = if typeof(default) == "EnumItem" then tostring(default.EnumType) else typeof(default)
 					error(`Unable to assign property {key}. {kind} expected, got {typeof(v)}`, 0)
+				end
+				if held then
+					host.rawSet(o, key, v)
+					return true
 				end
 				values[o] = values[o] or {}
 				values[o][key] = if type(default) == "number" then math.floor(v) else v
@@ -61,13 +71,13 @@ return function(host, env)
 	host.derive("PartOperation", {
 		MeshSize = field("MeshSize", Vector3.one, function(v)
 			return typeof(v) == "Vector3"
-		end),
+		end, true),
 	})
 	host.derive("TriangleMeshPart", {
 		MeshSize = field("MeshSize", Vector3.zero, function(v)
 			return typeof(v) == "Vector3"
-		end),
-		FluidFidelity = field("FluidFidelity", Enum.FluidFidelity.Automatic, isEnum(Enum.FluidFidelity)),
+		end, true),
+		FluidFidelity = field("FluidFidelity", Enum.FluidFidelity.Automatic, isEnum(Enum.FluidFidelity), true),
 	})
 
 	-- headless.freeModels and headless.freeDecals list {Name, AssetId,
