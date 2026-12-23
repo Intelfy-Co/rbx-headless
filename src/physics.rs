@@ -39,7 +39,7 @@ use parry3d::{
     bounding_volume::{Aabb, BoundingVolume},
     math::{Pose, Rot3, Vector as V},
     query::{self, Ray, ShapeCastOptions},
-    shape::{Ball, Capsule, Shape, SharedShape},
+    shape::{Ball, Cuboid, Shape, SharedShape},
 };
 use std::{
     cell::RefCell,
@@ -257,7 +257,7 @@ impl World {
                 {
                     hits.push((id, h.time_of_impact, h.normal));
                 }
-            } else if let Some((t, n)) = sweep(b, &Ball::new(r), p, d)
+            } else if let Some((t, n)) = sweep(b, &Ball::new(r), &Pose::from_translation(p), d)
                 && t > 0.
             {
                 hits.push((id, t, n));
@@ -347,69 +347,101 @@ impl World {
         hits.sort_by(|a, b| a.1.total_cmp(&b.1));
         Ok(hits)
     }
-    fn motion(&self, p: V, d: V, r: f32, half: f32) -> Option<(f32, V, u32)> {
-        let ext = V::new(r, half, r);
-        let capsule = Capsule::new_y((half - r).max(0.), r);
+    // Where a humanoid's legs find the ground, and how high it is, as Studio showed on
+    // 2026-12-22: five rays down the middle, 0.4 studs apart from front to back, whose
+    // hits it averages. The middle three hold it up; when all of them miss, rays under
+    // the four corners do. They start at the bottom of the torso and end `reach`
+    // below the feet. `walkable` is the cosine of the steepest slope that holds it.
+    fn footing(&self, p: V, b: &Figure, stand: f32, walkable: f32) -> Option<(f32, V, u32)> {
+        let half = b.torso;
+        let start = p - V::Y * (half.y - 0.05);
+        let length = stand + 2. - half.y + 0.05;
+        if length <= 0. {
+            return None;
+        }
+        let ids = self.nearby(&Aabb::new(
+            start - V::new(half.x + 1., length, half.x + 1.),
+            start + V::new(half.x + 1., 0., half.x + 1.),
+        ));
+        let cast = |side: f32, ahead: f32| {
+            let at = start + b.right * (side * half.x) - b.back * (ahead * half.z);
+            let ray = Ray::new(at, -V::Y);
+            let mut best: Option<(f32, V, u32)> = None;
+            for id in &ids {
+                let part = &self.parts[id];
+                if !self.blocks(*id) {
+                    continue;
+                }
+                let hit = part
+                    .shape
+                    .cast_ray_and_get_normal(&part.pose, &ray, length, false);
+                if let Some(hit) = hit
+                    && hit.normal.y > 0.
+                    && best.is_none_or(|(t, ..)| hit.time_of_impact < t)
+                {
+                    best = Some((hit.time_of_impact, hit.normal, *id));
+                }
+            }
+            best.filter(|(_, n, _)| n.y >= walkable)
+                .map(|(t, n, id)| (at.y - t, n, id))
+        };
+        let middle = [cast(0., 0.), cast(0., 0.8), cast(0., -0.8)];
+        let hits: Vec<_> = if middle.iter().any(Option::is_some) {
+            let ends = [cast(0., 1.6), cast(0., -1.6)];
+            middle.into_iter().chain(ends).flatten().collect()
+        } else {
+            [(0.8, 0.8), (-0.8, 0.8), (0.8, -0.8), (-0.8, -0.8)]
+                .into_iter()
+                .filter_map(|(side, ahead)| cast(side, ahead))
+                .collect()
+        };
+        let &(_, n, id) = hits.first()?;
+        let height = hits.iter().map(|h| h.0).sum::<f32>() / hits.len() as f32;
+        Some((height, n, id))
+    }
+    fn motion(&self, p: V, d: V, b: &Figure) -> Option<(f32, V, u32)> {
         let mut best = None;
-        for id in self.nearby(&Aabb::new(p.min(p + d) - ext, p.max(p + d) + ext)) {
-            let b = &self.parts[&id];
-            if self.blocks(id)
-                && let Some((t, n)) = sweep(b, &capsule, p, d)
-                && n.dot(d) < -0.000001
-                && best.is_none_or(|(prev, _, _)| t < prev)
-            {
-                best = Some((t, n, id))
+        for (at, shape) in &b.boxes {
+            let pose = Pose::from_parts(p + *at, b.turn);
+            let bounds = shape.compute_aabb(&pose);
+            let swept = Aabb::new(
+                bounds.mins.min(bounds.mins + d),
+                bounds.maxs.max(bounds.maxs + d),
+            );
+            for id in self.nearby(&swept) {
+                let part = &self.parts[&id];
+                if self.blocks(id)
+                    && let Some((t, n)) = sweep(part, shape, &pose, d)
+                    && n.dot(d) < -0.000001
+                    && best.is_none_or(|(prev, _, _)| t < prev)
+                {
+                    best = Some((t, n, id))
+                }
             }
         }
         best
     }
-    // `walkable` is the cosine of the steepest slope the character stands on and
-    // walks up. On such a surface it keeps its horizontal velocity, rising or
-    // falling with the slope, and gravity does not slide it; a steeper one
-    // deflects it, so it slides off.
-    // The cosine of the steepest face that can be ground, about 78 degrees, so a
-    // wall tilted a few degrees off vertical stays a wall.
-    const STEEPEST: f32 = 0.2;
-    // The normal of the part's face that a contact at `at` with normal `n` lies on,
-    // where a ray back along the normal meets the surface square on.
-    fn on_face(&self, id: u32, at: V, n: V) -> Option<V> {
-        let b = &self.parts[&id];
-        b.shape
-            .cast_ray_and_get_normal(&b.pose, &Ray::new(at + n * 0.05, -n), 0.1, true)
-            .map(|hit| hit.normal)
-            .filter(|face| face.dot(n) > 0.995)
-    }
-    // The character's capsule runs from its feet, `stand` below the root, to the
-    // top of its head, 2.3 studs above the root at scale 1.
-    fn step(
-        &self,
-        mut p: V,
-        mut v: V,
-        dt: f32,
-        scale: f32,
-        stand: f32,
-        walkable: f32,
-    ) -> (V, V, u32) {
-        let half = ((2.3 * scale + stand) / 2.).max(0.05 * scale);
-        let r = (1.05 * scale).min(half);
-        let offset = V::Y * (2.3 * scale - half);
-        p += offset;
-        // A capsule that starts inside solids, as after a teleport into a floor, is
+    // Moves a character's body, stopping at walls and sliding along them. Returns
+    // where it ends, what is left of its velocity, the part under it, and the wall it
+    // ran into hardest: its id, normal and the speed into it.
+    fn glide(&self, mut p: V, mut v: V, dt: f32, b: &Figure, walkable: f32) -> Glide {
+        // A body that starts inside solids, as after a teleport into a floor, is
         // pushed out the shortest way, deepest overlap first, as Roblox separates
         // overlapping parts; sweeps from inside a part would pass through it.
-        let capsule = Capsule::new_y((half - r).max(0.), r);
         for _ in 0..3 {
-            let pose = Pose::from_translation(p);
             let mut deepest: Option<(f32, V)> = None;
-            for id in self.nearby(&capsule.compute_aabb(&pose)) {
-                let b = &self.parts[&id];
-                if self.blocks(id)
-                    && let Ok(Some(c)) =
-                        query::contact(&b.pose, b.shape.as_ref(), &pose, &capsule, 0.)
-                    && c.dist < -0.02
-                    && deepest.is_none_or(|(d, _)| c.dist < d)
-                {
-                    deepest = Some((c.dist, c.normal1))
+            for (at, shape) in &b.boxes {
+                let pose = Pose::from_parts(p + *at, b.turn);
+                for id in self.nearby(&shape.compute_aabb(&pose)) {
+                    let part = &self.parts[&id];
+                    if self.blocks(id)
+                        && let Ok(Some(c)) =
+                            query::contact(&part.pose, part.shape.as_ref(), &pose, shape, 0.)
+                        && c.dist < -0.02
+                        && deepest.is_none_or(|(d, _)| c.dist < d)
+                    {
+                        deepest = Some((c.dist, c.normal1))
+                    }
                 }
             }
             let Some((depth, n)) = deepest else { break };
@@ -417,100 +449,70 @@ impl World {
         }
         let mut left = dt;
         let mut floor = 0;
+        let mut wall: Option<(u32, V, f32)> = None;
         for _ in 0..4 {
             let d = v * left;
             if d.length_squared() < 1e-12 {
                 break;
             }
-            let Some((t, mut n, id)) = self.motion(p, d, r, half) else {
+            let Some((t, n, id)) = self.motion(p, d, b) else {
                 p += d;
-                // A fast sweep can also graze past the ground it ends in, so what it
-                // sank into is looked for straight down.
-                let down = V::Y * d.y;
-                if d.y < 0.
-                    && -d.y < 0.1 * d.length()
-                    && let Some((t, n, id)) = self.motion(p - down, down, r, half)
-                    && n.y >= walkable.max(Self::STEEPEST)
-                {
-                    p += V::Y * (0.003 / n.y - d.y * (1. - t));
-                    floor = id;
-                    v.y = 0.;
-                }
                 break;
             };
-            // Try stepping onto a low ledge only from a supported stance.
-            // A slope counts only where the capsule rests on a part's face; at an
-            // edge or corner the contact normal tilts between faces, so it keeps
-            // the old ground test and slides over the edge.
-            let exact = if n.y > 0. {
-                self.on_face(id, p + d * t - V::Y * (half - r) - n * r, n)
-            } else {
-                None
-            };
-            // A fast sweep's normal tilts a degree or two off the face's own, which at
-            // 50 studs a second or more would throw the character off the ground.
-            n = exact.unwrap_or(n);
-            let face = exact.is_some();
-            let floor_like = face && n.y >= walkable.max(Self::STEEPEST);
-            if n.y < 0.5
-                && !floor_like
-                && v.y <= 0.
-                && v.y > -12.
-                && (d.x * d.x + d.z * d.z) > 0.00001
-            {
-                let up = V::Y * 1.45 * scale;
-                let flat = d.with_y(0.);
-                if self
-                    .motion(p, -V::Y * 0.12, r, half)
-                    .is_some_and(|(_, n, _)| n.y >= walkable)
-                    && self.motion(p, up, r, half).is_none()
-                    && self.motion(p + up, flat, r, half).is_none()
-                    && let Some((f, support, part)) = self.motion(p + up + flat, -up, r, half)
-                    && support.y >= walkable
-                {
-                    p += flat + up * (1. - f) + V::Y * 0.003;
-                    floor = part;
-                    v.y = 0.;
-                    break;
-                }
-            }
             left *= 1. - t;
-            // An edge under the capsule that it walks into, as after stepping up onto
-            // a ledge, is ridden over like a slope, as a humanoid's legs carry it
-            // onto a step, rather than sliding the capsule back off it.
-            let over = !face && n.y >= Self::STEEPEST && n.x * v.x + n.z * v.z < 0.;
-            if floor_like || over {
-                // Rise off the surface rather than step back along its normal, and
-                // keep the horizontal velocity, rising or falling with the slope.
+            let into = -v.dot(n).min(0.);
+            if n.y >= walkable.max(0.2) {
+                // What lies or walks on its torso keeps its horizontal velocity,
+                // rising or falling with the slope.
                 p += d * t + V::Y * (0.003 / n.y);
                 floor = id;
                 v.y = -(n.x * v.x + n.z * v.z) / n.y;
             } else {
                 p += d * t + n * 0.003;
-                if !face && n.y > 0.65 {
-                    floor = id;
+                if n.y.abs() < 0.5 && wall.is_none_or(|(.., most)| into > most) {
+                    wall = Some((id, n, into));
                 }
-                v -= n * v.dot(n).min(0.);
+                v += n * into;
             }
         }
-        (p - offset, v, floor)
+        (p, v, floor, wall)
     }
 }
-fn sweep(b: &Body, s: &dyn Shape, p: V, d: V) -> Option<(f32, V)> {
+type Glide = (V, V, u32, Option<(u32, V, f32)>);
+// What of a character collides: its torso and head, turned about the vertical. Its
+// limbs pass through everything.
+struct Figure {
+    turn: Rot3,
+    right: V,
+    back: V,
+    torso: V,
+    boxes: Vec<(V, Cuboid)>,
+}
+impl Figure {
+    fn new(right: V, torso: V, head: Option<(V, V)>) -> Self {
+        let back = right.cross(V::Y);
+        let turn = Rot3::from_rotation_y((-right.z).atan2(right.x));
+        // A hair narrower than its parts, so that it fits openings of its own size.
+        let cuboid = |half: V| Cuboid::new((half - V::splat(0.005)).max(V::splat(0.01)));
+        let mut boxes = vec![(V::ZERO, cuboid(torso))];
+        if let Some((at, half)) = head {
+            boxes.push((right * at.x + V::Y * at.y + back * at.z, cuboid(half)));
+        }
+        Self {
+            turn,
+            right,
+            back,
+            torso,
+            boxes,
+        }
+    }
+}
+fn sweep(b: &Body, s: &dyn Shape, at: &Pose, d: V) -> Option<(f32, V)> {
     let opts = ShapeCastOptions {
         stop_at_penetration: false,
         ..ShapeCastOptions::with_max_time_of_impact(1.)
     };
-    let h = query::cast_shapes(
-        &b.pose,
-        V::ZERO,
-        b.shape.as_ref(),
-        &Pose::from_translation(p),
-        d,
-        s,
-        opts,
-    )
-    .ok()??;
+    let h = query::cast_shapes(&b.pose, V::ZERO, b.shape.as_ref(), at, d, s, opts).ok()??;
     Some((h.time_of_impact, b.pose.rotation * h.normal1))
 }
 
@@ -668,31 +670,68 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
-    // `ignore` lists parts the character passes through: its own. `stand` is how
-    // far above its feet the root stands, 3 studs at scale 1 by default.
+    // `ignore` lists parts the character passes through: its own. `right` is the
+    // horizontal direction to its right, `torso` and `head` are half sizes and `at` is
+    // the head's place from the torso's. `stand` is how far the root stands above its
+    // feet. footing returns the ground's height, normal and part.
     let scene = w.clone();
     host.set(
-        "step",
+        "footing",
         lua.create_function(
             move |_,
-                  (p, v, dt, scale, walkable, ignore, stand): (
+                  (p, right, torso, stand, walkable, ignore): (
+                Ref<Vector3>,
                 Ref<Vector3>,
                 Ref<Vector3>,
                 f32,
                 f32,
-                Option<f32>,
                 Option<Vec<u32>>,
-                Option<f32>,
             )| {
-                let walkable = walkable.unwrap_or(0.65);
-                let stand = stand.unwrap_or(3. * scale);
                 let world = scene.borrow();
-                if let Some(ids) = ignore {
-                    world.ignore.replace(ids.into_iter().collect());
-                }
-                let (p, v, id) = world.step(vec(&p), vec(&v), dt, scale, stand, walkable);
+                world
+                    .ignore
+                    .replace(ignore.unwrap_or_default().into_iter().collect());
+                let figure = Figure::new(vec(&right), vec(&torso), None);
+                let found = world.footing(vec(&p), &figure, stand, walkable);
                 world.ignore.borrow_mut().clear();
-                Ok((lua_vec(p), lua_vec(v), id))
+                Ok(match found {
+                    Some((y, n, id)) => (Some(y), Some(lua_vec(n)), Some(id)),
+                    None => (None, None, None),
+                })
+            },
+        )?,
+    )?;
+    // glide returns the new position and velocity, the part below or 0, and the wall
+    // it ran into with its normal and the speed into it.
+    let scene = w.clone();
+    host.set(
+        "glide",
+        lua.create_function(
+            move |_,
+                  (p, v, dt, right, torso, at, head, walkable, ignore): (
+                Ref<Vector3>,
+                Ref<Vector3>,
+                f32,
+                Ref<Vector3>,
+                Ref<Vector3>,
+                Option<Ref<Vector3>>,
+                Option<Ref<Vector3>>,
+                f32,
+                Option<Vec<u32>>,
+            )| {
+                let world = scene.borrow();
+                world
+                    .ignore
+                    .replace(ignore.unwrap_or_default().into_iter().collect());
+                let head = at.zip(head).map(|(a, h)| (vec(&a), vec(&h)));
+                let figure = Figure::new(vec(&right), vec(&torso), head);
+                let (p, v, floor, wall) = world.glide(vec(&p), vec(&v), dt, &figure, walkable);
+                world.ignore.borrow_mut().clear();
+                let (id, n, into) = match wall {
+                    Some((id, n, into)) => (Some(id), Some(lua_vec(n)), Some(into)),
+                    None => (None, None, None),
+                };
+                Ok((lua_vec(p), lua_vec(v), floor, id, n, into))
             },
         )?,
     )?;
