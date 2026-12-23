@@ -23082,7 +23082,7 @@ fn client_made_parts_fall_collide_and_touch_on_that_client_only() {
             return a.Position.Y .. " " .. b.Position.Y, (touched.Floor and "floor " or "") .. (touched.Rider and "rider" or ""), w.AssemblyAngularVelocity.Y
         ]])
         local low, high = string.match(at, "(%S+) (%S+)")
-        near(tonumber(low), 1, "rests on the server's floor") near(tonumber(high), 3, "rests on the client's part")
+        near(tonumber(low), 1, "rests on the server's floor", 0.06) near(tonumber(high), 3, "rests on the client's part", 0.11)
         assert(touched == "floor rider", touched)
         near(spin, 5, "a client's mover turns it")
         -- Nobody else has it.

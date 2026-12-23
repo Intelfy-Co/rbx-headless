@@ -1,7 +1,6 @@
 -- Joint, accessory and alignment properties derived from others. A Motor's
 -- CurrentAngle turns toward its DesiredAngle by at most MaxVelocity each 1/60 s and
--- turns Part1 about C0's Z axis where joints place parts: living characters and
--- rigs whose root is anchored. Bodies under rigid-body dynamics do not follow it.
+-- turns Part1 about C0's Z axis where joints place parts.
 return function(host, env, heartbeat)
 	local method, derive = host.method, host.derive
 	local angles, moving = {}, {}

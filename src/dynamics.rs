@@ -4,14 +4,17 @@
 // A capsule is a dynamic body that only loose bodies touch, so the two exchange
 // momentum by their masses.
 use crate::drives::{self, AXES, Aim, Drive};
+use crate::impact::{self, Impact, Point};
 use crate::physics::Body;
 use lune_roblox::datatypes::types::{CFrame, Vector3};
 use mlua::{Lua, Result, Table, UserDataRef as Ref};
+use rapier3d::geometry::NEW_CONTACT_BIT;
 use rapier3d::prelude::*;
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     rc::Rc,
+    sync::Mutex,
 };
 
 fn vec(v: &Vector3) -> Vector {
@@ -95,6 +98,8 @@ struct Dynamics {
     world: PhysicsWorld,
     statics: BTreeMap<u32, ColliderHandle>,
     bodies: BTreeMap<u32, RigidBodyHandle>,
+    // Bodies that take four short steps a frame, where others take one long one.
+    brisk: HashSet<RigidBodyHandle>,
     joints: BTreeMap<u32, ImpulseJointHandle>,
     drives: BTreeMap<u32, Drive>,
     // Joints whose limits bounce, and their Restitution.
@@ -110,6 +115,19 @@ struct Dynamics {
     belts: BTreeMap<u32, (RigidBodyHandle, Pose)>,
     // Fixed parts that moved since the last step.
     shifted: BTreeSet<u32>,
+    // Bodies that a humanoid turns upright during the coming step: which way is up for
+    // the body, and how hard the turn is pulled and damped.
+    righted: BTreeMap<u32, (Vector, f32, f32)>,
+    // The points at which bodies touched lately, each with the number of the last step
+    // that it did, and the number of steps so far.
+    held: HashMap<impact::Touch, (u64, impact::Load)>,
+    steps: u64,
+    // How long loose bodies have lain still, and those about to sleep.
+    still: HashMap<RigidBodyHandle, f32>,
+    dozing: HashSet<RigidBodyHandle>,
+}
+fn calm(b: &RigidBody) -> bool {
+    b.linvel().length() < 0.05 && b.angvel().length() < 0.05
 }
 // A collider carries its part's id and the weights its friction and elasticity have
 // against another part's.
@@ -127,17 +145,40 @@ fn weighted(a: f32, wa: f32, b: f32, wb: f32) -> f32 {
 }
 // Contacts between the parts of a no-collision pair are dropped, and a capsule
 // touches only loose bodies: the character controller handles the rest.
-struct Apart<'a>(&'a BTreeSet<(u32, u32)>, &'a HashSet<RigidBodyHandle>);
+struct Apart<'a> {
+    apart: &'a BTreeSet<(u32, u32)>,
+    capsules: &'a HashSet<RigidBodyHandle>,
+    // Bodies whose every step finds what they hit; for others the frame's first does, and
+    // `met` is what overlapped then and `struck` what was hit.
+    brisk: &'a HashSet<RigidBodyHandle>,
+    // Bodies that a walker touches, or that touch one that it does.
+    pressed: &'a HashSet<RigidBodyHandle>,
+    // Bodies whose whole frame goes into its first step.
+    long: &'a HashSet<RigidBodyHandle>,
+    // What speed and spin this step added to bodies at its start.
+    gained: &'a HashMap<RigidBodyHandle, (Vector, Vector)>,
+    first: bool,
+    met: &'a Mutex<HashSet<impact::Pair>>,
+    impacts: &'a Mutex<Vec<Impact>>,
+    struck: &'a HashSet<impact::Pair>,
+    // The points that touched in earlier steps, each with the last such step, those that
+    // touch in this one, and its number.
+    held: &'a HashMap<impact::Touch, (u64, impact::Load)>,
+    holds: &'a Mutex<Vec<impact::Touch>>,
+    step: u64,
+    // How many steps ago a point of a long step was last looked at.
+    span: u64,
+}
 impl PhysicsHooks for Apart<'_> {
     fn filter_contact_pair(&self, c: &PairFilterContext) -> Option<SolverFlags> {
         let a = c.colliders[c.collider1].user_data as u32;
         let b = c.colliders[c.collider2].user_data as u32;
-        let capsule = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.1.contains(&h));
+        let capsule = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.capsules.contains(&h));
         let loose = |h: Option<RigidBodyHandle>| {
-            h.is_some_and(|h| !self.1.contains(&h) && c.bodies[h].is_dynamic())
+            h.is_some_and(|h| !self.capsules.contains(&h) && c.bodies[h].is_dynamic())
         };
         let (ca, cb) = (capsule(c.rigid_body1), capsule(c.rigid_body2));
-        if self.0.contains(&(a.min(b), a.max(b)))
+        if self.apart.contains(&(a.min(b), a.max(b)))
             || (ca && !loose(c.rigid_body2))
             || (cb && !loose(c.rigid_body1))
         {
@@ -154,32 +195,105 @@ impl PhysicsHooks for Apart<'_> {
         };
         let friction = mix(a.friction(), b.friction(), 32);
         let bounce = mix(a.restitution(), b.restitution(), 64);
-        let motion = |h: Option<RigidBodyHandle>| {
-            h.map_or((Vector::ZERO, Vector::ZERO), |h| {
-                (c.bodies[h].linvel(), c.bodies[h].angvel())
+        let bodies = c.bodies;
+        let velocity = |h: Option<RigidBodyHandle>, at: Vector| {
+            h.map_or(Vector::ZERO, |h| {
+                let body = &bodies[h];
+                let (speed, spin) = self.gained.get(&h).copied().unwrap_or_default();
+                let arm = at - body.mass_properties().world_com;
+                body.velocity_at_point(at) - speed - spin.cross(arm)
             })
         };
-        let ((v1, w1), (v2, w2)) = (motion(c.rigid_body1), motion(c.rigid_body2));
-        if let Some(m) = c.rigid_mut() {
-            (*m.friction, *m.restitution) = (friction, bounce);
-            // The solver bounces a face's points one after another, which would spin a
-            // body that lands flat. Such a hit acts at the middle of the face instead.
-            let points = &mut *m.solver_contacts;
-            let n = points.len();
-            if n > 1 && bounce > 0. && (v1 - v2).dot(*m.normal) > 5. && (w1 - w2).length() < 0.1 {
-                let (low, high) = points.iter().fold((f32::MAX, f32::MIN), |(l, h), p| {
-                    (l.min(p.dist), h.max(p.dist))
-                });
-                if high - low < 0.02 {
-                    let mean = |f: fn(&SolverContact) -> Vector| {
-                        points.iter().map(f).sum::<Vector>() / n as f32
-                    };
-                    let (a, b) = (mean(|p| p.anchor1), mean(|p| p.anchor2));
-                    let dist = points.iter().map(|p| p.dist).sum::<f32>() / n as f32;
-                    points.truncate(1);
-                    (points[0].anchor1, points[0].anchor2, points[0].dist) = (a, b, dist);
-                }
+        let (one, two) = (c.rigid_body1, c.rigid_body2);
+        let pair = (c.collider1, c.collider2);
+        let capsule = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.capsules.contains(&h));
+        let walker = capsule(one) || capsule(two);
+        let Some(m) = c.rigid_mut() else {
+            return;
+        };
+        (*m.friction, *m.restitution) = (friction, bounce);
+        if walker {
+            return;
+        }
+        *m.restitution = 0.;
+        let brisk = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.brisk.contains(&h));
+        let first = self.first || brisk(one) || brisk(two);
+        if !first && self.struck.contains(&pair) {
+            m.solver_contacts.clear();
+            return;
+        }
+        let normal = *m.normal;
+        let span = if brisk(one) || brisk(two) { 1 } else { self.span };
+        let manifold = m.manifold;
+        let touch = |p: &SolverContact| {
+            let at = (p.contact_id[0] & !NEW_CONTACT_BIT) as usize;
+            let feature = manifold.points.get(at);
+            (pair, feature.map_or((0, 0), |f| (f.fid1.0, f.fid2.0)))
+        };
+        let point = |p: &SolverContact| {
+            let at = (p.anchor1 + p.anchor2) / 2.;
+            Point {
+                at,
+                depth: -p.dist,
+                speed: velocity(two, at) - velocity(one, at),
+                bore: (self.held.get(&touch(p)))
+                    .filter(|(last, _)| last + span >= self.step)
+                    .map(|(_, load)| *load),
+                touch: touch(p),
             }
+        };
+        let met = || self.met.lock().expect("no step panics");
+        if first {
+            // What touched already does until there is a gap.
+            let meets = |p: &&SolverContact| {
+                p.dist <= 0. || p.dist < impact::NEAR && point(p).bore.is_some()
+            };
+            if !m.solver_contacts.iter().any(|p| meets(&p)) {
+                // It passes in until the next frame finds it.
+                m.solver_contacts.clear();
+                return;
+            }
+            met().insert(pair);
+            let now = m.solver_contacts.iter().filter(meets);
+            (self.holds.lock().expect("no step panics")).extend(now.map(touch));
+        } else if !met().contains(&pair) {
+            m.solver_contacts.clear();
+            return;
+        }
+        let closes = |p: &Point| p.depth >= 0. && -p.speed.dot(normal) > impact::LEAST;
+        // What a walker presses down is not hit by what it lies on.
+        let held = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.pressed.contains(&h));
+        let held = held(one) || held(two);
+        let hit = (m.solver_contacts.iter())
+            .map(point)
+            .any(|p| closes(&p) && !(held && p.bore.is_some()));
+        let long = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.long.contains(&h));
+        if first && (hit || long(one) || long(two)) {
+            let bounce = if hit { bounce } else { 0. };
+            let points: Vec<_> = (m.solver_contacts.iter())
+                .map(point)
+                .filter(|p| p.depth >= -impact::NEAR)
+                .collect();
+            m.solver_contacts.clear();
+            let center = |h: Option<RigidBodyHandle>| {
+                let at = |h: RigidBodyHandle| bodies[h].mass_properties().world_com;
+                (h, h.map_or(Vector::ZERO, at))
+            };
+            let impact = Impact {
+                pair,
+                one: center(one),
+                two: center(two),
+                normal,
+                friction,
+                bounce,
+                points,
+            };
+            self.impacts.lock().expect("no step panics").push(impact);
+        }
+        // The solver pushes out only what is deeper than bodies rest.
+        for p in m.solver_contacts.iter_mut().filter(|p| p.dist < 0.) {
+            let kept = impact::kept(&point(p), normal);
+            p.dist = (p.dist + kept).min(p.dist.max(-impact::HOLD));
         }
     }
 }
@@ -275,6 +389,7 @@ impl Dynamics {
     fn drop_body(&mut self, key: u32) {
         if let Some(h) = self.bodies.remove(&key) {
             self.capsules.remove(&h);
+            self.brisk.remove(&h);
             self.world.remove_body(h);
         }
     }
@@ -359,36 +474,111 @@ impl Dynamics {
                 .any(ContactPair::has_any_active_contact)
         })
     }
-    // Moving bodies that touch nothing, hang on no joint and carry no force, with
-    // their velocities.
-    fn unattached(&self) -> Vec<(RigidBodyHandle, Vector)> {
-        let joints = &self.world.impulse_joints;
-        self.bodies
-            .values()
-            .filter_map(|h| {
-                let b = &self.world.bodies[*h];
-                let free = b.is_dynamic()
-                    && !b.is_sleeping()
-                    && !self.capsules.contains(h)
-                    && b.user_force() == Vector::ZERO
-                    && !self.touching(b)
-                    && joints.attached_enabled_joints(*h).next().is_none();
-                free.then(|| (*h, b.linvel()))
-            })
-            .collect()
-    }
-    // Roblox steps such bodies once a frame, moving them by their new velocity, where
-    // substeps move them by the average. This adds the difference.
-    fn fall(&mut self, free: Vec<(RigidBodyHandle, Vector)>, dt: f32, substeps: u32) {
-        let pieces = substeps * self.world.integration_parameters.num_solver_iterations as u32;
-        let share = (pieces - 1) as f32 / (2 * pieces) as f32;
-        for (h, before) in free {
-            let b = &self.world.bodies[h];
-            if !self.touching(b) {
-                let to = b.translation() + (b.linvel() - before) * dt * share;
-                self.world.bodies[h].set_translation(to, true);
+    // Loose bodies that a walker touches, and those that touch them.
+    fn pressed(&self) -> HashSet<RigidBodyHandle> {
+        let mut queue: Vec<_> = self.capsules.iter().copied().collect();
+        let mut found = HashSet::new();
+        while let Some(h) = queue.pop() {
+            let Some(body) = self.world.bodies.get(h) else {
+                continue;
+            };
+            for c in body.colliders() {
+                for pair in self.world.narrow_phase.contact_pairs_with(*c) {
+                    let other = if pair.collider1 == *c { pair.collider2 } else { pair.collider1 };
+                    let owner = self.world.colliders.get(other).and_then(|c| c.parent());
+                    let near = |m: &ContactManifold| m.points.iter().any(|p| p.dist < 0.02);
+                    if let Some(o) = owner
+                        && self.world.bodies.get(o).is_some_and(|b| b.is_dynamic())
+                        && !self.capsules.contains(&o)
+                        && pair.manifolds().iter().any(near)
+                        && found.insert(o)
+                    {
+                        queue.push(o);
+                    }
+                }
             }
         }
+        found
+    }
+    // Rapier does not see what holds loose bodies up, so they sleep when told to.
+    fn rouse(&mut self, free: &[RigidBodyHandle]) {
+        let free: HashSet<_> = free.iter().copied().collect();
+        let bodies = &self.world.bodies;
+        self.dozing.retain(|h| bodies.get(*h).is_some_and(calm));
+        for h in self.bodies.values() {
+            let until = match (free.contains(h), self.dozing.contains(h)) {
+                (true, true) => 0.,
+                (true, false) => f32::MAX,
+                _ => RigidBodyActivation::default_time_until_sleep(),
+            };
+            let differs = |b: &&RigidBody| b.activation().time_until_sleep != until;
+            if self.world.bodies.get(*h).filter(differs).is_some()
+                && let Some(b) = self.world.bodies.get_mut(*h)
+            {
+                b.activation_mut().time_until_sleep = until;
+            }
+        }
+    }
+    // Finds the loose bodies that sleep from the next step on: those that lay still for a
+    // while, with all that they touch.
+    fn doze(&mut self, free: &[RigidBodyHandle], since: u64, dt: f32) {
+        let was = std::mem::take(&mut self.still);
+        let bodies = &self.world.bodies;
+        for h in free {
+            if bodies.get(*h).is_some_and(calm) {
+                let time = was.get(h).copied().unwrap_or(0.) + dt;
+                self.still.insert(*h, time);
+            }
+        }
+        // Each body that touches another points at one of its group, the first at itself.
+        let mut lead: HashMap<RigidBodyHandle, RigidBodyHandle> = HashMap::new();
+        fn first(
+            lead: &mut HashMap<RigidBodyHandle, RigidBodyHandle>,
+            mut h: RigidBodyHandle,
+        ) -> RigidBodyHandle {
+            while let Some(next) = lead.get(&h).copied().filter(|n| *n != h) {
+                let far = lead.get(&next).copied().unwrap_or(next);
+                lead.insert(h, far);
+                h = next;
+            }
+            h
+        }
+        for (((a, b), _), (last, _)) in &self.held {
+            let owner = |c: &ColliderHandle| {
+                let body = self.world.colliders.get(*c).and_then(|c| c.parent());
+                body.filter(|h| bodies.get(*h).is_some_and(|b| b.is_dynamic()))
+            };
+            if *last > since
+                && let (Some(a), Some(b)) = (owner(a), owner(b))
+            {
+                let (a, b) = (first(&mut lead, a), first(&mut lead, b));
+                lead.insert(a, b);
+            }
+        }
+        let wakeful = |h: &RigidBodyHandle| {
+            let still = self.still.get(h).is_some_and(|t| *t >= 0.5);
+            !still && !bodies.get(*h).is_none_or(|b| b.is_sleeping())
+        };
+        let members: Vec<_> = lead.keys().chain(free).copied().collect();
+        let up: HashSet<_> = (members.iter().filter(|h| wakeful(h)))
+            .map(|h| first(&mut lead, *h))
+            .collect();
+        self.dozing = (free.iter().copied())
+            .filter(|h| !up.contains(&first(&mut lead, *h)))
+            .collect();
+    }
+    // The awake loose bodies that hang on no joint.
+    fn free(&self) -> Vec<RigidBodyHandle> {
+        let joints = &self.world.impulse_joints;
+        (self.bodies.values().copied())
+            .filter(|h| {
+                let b = &self.world.bodies[*h];
+                b.is_dynamic()
+                    && !b.is_sleeping()
+                    && !self.capsules.contains(h)
+                    && joints.attached_enabled_joints(*h).next().is_none()
+            })
+            .collect()
     }
     fn body(&mut self, key: u32) -> Result<&mut RigidBody> {
         let h = self
@@ -418,6 +608,7 @@ fn world(lua: &Lua) -> Result<Table> {
         lua.create_function(move |_, (key, part): (u32, Option<Table>)| {
             let mut d = s.borrow_mut();
             let was = d.fixed(key).map(|c| *c.position());
+            d.dozing.clear();
             d.drop_static(key);
             if let Some(part) = part {
                 if let Some(v) = part.get::<Option<Ref<Vector3>>>("velocity")? {
@@ -477,7 +668,7 @@ fn world(lua: &Lua) -> Result<Table> {
                 } else if kind == "kinematic" {
                     RigidBodyBuilder::kinematic_position_based()
                 } else {
-                    RigidBodyBuilder::dynamic().ccd_enabled(true)
+                    RigidBodyBuilder::dynamic()
                 };
                 let body = builder
                     .pose(pose)
@@ -633,6 +824,11 @@ fn world(lua: &Lua) -> Result<Table> {
                     None => b.add_force(vec(&force), wake),
                 }
                 b.add_torque(vec(&torque), wake);
+                if wake && (vec(&force) != Vector::ZERO || vec(&torque) != Vector::ZERO) {
+                    let h = d.bodies[&key];
+                    d.still.remove(&h);
+                    d.dozing.remove(&h);
+                }
                 Ok(())
             },
         )?,
@@ -747,6 +943,62 @@ fn world(lua: &Lua) -> Result<Table> {
             },
         )?,
     )?;
+    // pose(key, places) puts the body's colliders, by their number, elsewhere in its frame
+    // and returns its mass and center of mass.
+    let s = d.clone();
+    api.set(
+        "pose",
+        lua.create_function(move |_, (key, places): (u32, Table)| {
+            let mut d = s.borrow_mut();
+            let h = *d
+                .bodies
+                .get(&key)
+                .ok_or_else(|| mlua::Error::runtime("no such body"))?;
+            let world = &mut d.world;
+            let own = world.bodies[h].colliders().to_vec();
+            for place in places.pairs::<usize, Ref<CFrame>>() {
+                let (i, cf) = place?;
+                let pose = pose_of(&cf);
+                if let Some(c) = own.get(i - 1).and_then(|c| world.colliders.get_mut(*c))
+                    && pose.is_finite()
+                {
+                    // A union's collider lies apart from its part's own frame.
+                    let kept = c.position_wrt_parent().copied().unwrap_or(Pose::IDENTITY);
+                    c.set_position_wrt_parent(pose * kept);
+                }
+            }
+            let b = &mut world.bodies[h];
+            b.recompute_mass_properties_from_colliders(&world.colliders);
+            Ok((b.mass(), lua_vec(b.center_of_mass())))
+        })?,
+    )?;
+    // upright(key, up, pull, damping) turns a body's own up toward the world's.
+    let s = d.clone();
+    api.set(
+        "upright",
+        lua.create_function(
+            move |_, (key, up, pull, damping): (u32, Ref<Vector3>, f32, f32)| {
+                s.borrow_mut()
+                    .righted
+                    .insert(key, (vec(&up), pull, damping));
+                Ok(())
+            },
+        )?,
+    )?;
+    let s = d.clone();
+    api.set(
+        "brisk",
+        lua.create_function(move |_, (key, brisk): (u32, bool)| {
+            let mut d = s.borrow_mut();
+            if let Some(h) = d.bodies.get(&key).copied() {
+                match brisk {
+                    true => d.brisk.insert(h),
+                    false => d.brisk.remove(&h),
+                };
+            }
+            Ok(())
+        })?,
+    )?;
     // kinematic(key, cf) moves a kinematic body there by the next step.
     let s = d.clone();
     api.set(
@@ -796,6 +1048,8 @@ fn world(lua: &Lua) -> Result<Table> {
                 let n = substeps.clamp(1, 16);
                 d.world.gravity = Vector::new(0., -gravity, 0.);
                 d.world.integration_parameters.dt = dt / n as f32;
+                // Roblox does not sweep: what moves fast enough passes through.
+                d.world.integration_parameters.max_ccd_substeps = 0;
                 d.push_out();
                 // A motor holds its speed under load only once its rows have converged.
                 d.world.integration_parameters.num_internal_pgs_iterations =
@@ -804,7 +1058,26 @@ fn world(lua: &Lua) -> Result<Table> {
                     } else {
                         1
                     };
-                let free = if coarse { d.unattached() } else { vec![] };
+                if !coarse {
+                    d.brisk = d.bodies.values().copied().collect();
+                }
+                // Each step begins with the speed that gravity and forces give over it.
+                let mut free = d.free();
+                d.rouse(&free);
+                free.retain(|h| !d.dozing.contains(h));
+                // A walker's push and what holds against it are solved as one.
+                let pressed = d.pressed();
+                let free: Vec<_> = (free.into_iter())
+                    .map(|h| {
+                        let brisk = d.brisk.contains(&h) || pressed.contains(&h);
+                        let b = &mut d.world.bodies[h];
+                        let (force, torque) = (b.user_force(), b.user_torque());
+                        b.set_gravity_scale(0., false);
+                        b.reset_forces(false);
+                        b.reset_torques(false);
+                        (h, brisk, force, torque)
+                    })
+                    .collect();
                 let hung = if coarse {
                     let mut hung = drives::swinging(&d.world, d.joints.values().copied());
                     hung.retain(|s| {
@@ -823,12 +1096,19 @@ fn world(lua: &Lua) -> Result<Table> {
                 let bouncy: Vec<_> = (d.bouncy.iter())
                     .filter_map(|(k, e)| Some((*d.joints.get(k)?, *e)))
                     .collect();
+                let righted: Vec<_> = std::mem::take(&mut d.righted)
+                    .into_iter()
+                    .filter_map(|(k, r)| Some((*d.bodies.get(&k)?, r)))
+                    .collect();
                 let step = dt / n as f32;
                 let Dynamics {
                     world,
                     apart,
                     capsules,
+                    held,
+                    steps,
                     belts,
+                    brisk,
                     ..
                 } = &mut *d;
                 // Roblox slows every loose body's spin by a twentieth a second, before
@@ -839,20 +1119,114 @@ fn world(lua: &Lua) -> Result<Table> {
                         b.set_angvel(spin / (1. + 0.05 * dt), false);
                     }
                 }
-                for _ in 0..n {
+                let mut thrown: Vec<RigidBodyHandle> = vec![];
+                let long: HashSet<_> = (free.iter().map(|f| f.0))
+                    .filter(|h| !pressed.contains(h))
+                    .collect();
+                let mut struck = HashSet::new();
+                let met = Mutex::new(HashSet::new());
+                for i in 0..n {
                     for (joint, drive) in &steered {
                         drive.steer(world, *joint, step);
                     }
+                    // The turn accelerates alike whatever the body weighs, and leaves its
+                    // spin about its own up alone.
+                    for (h, (up, pull, damping)) in &righted {
+                        if let Some(b) = world.bodies.get_mut(*h) {
+                            let up = b.rotation() * *up;
+                            let spin = b.angvel();
+                            let own = up * spin.dot(up);
+                            // Even one on its head topples over at last.
+                            let lean = up.cross(Vector::Y) + b.rotation() * Vector::X * 1e-3;
+                            let turn = spin - own + lean * (pull * step);
+                            b.set_angvel(turn / (1. + damping * step) + own, true);
+                        }
+                    }
                     let hits = drives::closing(world, bouncy.iter().copied(), step);
-                    world.step_with_events(&Apart(apart, capsules), &());
+                    let (impacts, holds) = (Mutex::new(vec![]), Mutex::new(vec![]));
+                    *steps += 1;
+                    let mut gained = HashMap::new();
+                    for (h, brisk, force, torque) in &free {
+                        let span = match (brisk, i) {
+                            (true, _) => step,
+                            (false, 0) => dt,
+                            _ => continue,
+                        };
+                        let falls = world.gravity * span;
+                        if let Some(b) = world.bodies.get_mut(*h) {
+                            let (speed, spin) = (b.linvel(), b.angvel());
+                            let more = falls + *force * (span / b.mass().max(1e-9));
+                            b.set_linvel(speed + more, false);
+                            if *torque != Vector::ZERO {
+                                b.apply_torque_impulse(*torque * span, false);
+                            }
+                            gained.insert(*h, (more, b.angvel() - spin));
+                        }
+                    }
+                    let hooks = Apart {
+                        gained: &gained,
+                        long: &long,
+                        pressed: &pressed,
+                        apart,
+                        capsules,
+                        brisk,
+                        first: i == 0,
+                        met: &met,
+                        impacts: &impacts,
+                        struck: &struck,
+                        held,
+                        holds: &holds,
+                        step: *steps,
+                        span: u64::from(n),
+                    };
+                    world.step_with_events(&hooks, &());
                     for (h, pose) in belts.values() {
                         if let Some(b) = world.bodies.get_mut(*h) {
                             b.set_position(*pose, false);
                         }
                     }
                     drives::rebound(world, hits);
+                    let holds = holds.into_inner().expect("no step panics");
+                    held.extend(holds.into_iter().map(|t| (t, (*steps, Default::default()))));
+                    let impacts = impacts.into_inner().expect("no step panics");
+                    if !impacts.is_empty() {
+                        struck.extend(impacts.iter().map(|i| i.pair));
+                        // What was hit keeps its speed for the rest of a long step.
+                        let rest = if i == 0 { dt - step } else { 0. };
+                        let (hit, loads) =
+                            impact::strike(world, impacts, capsules, brisk, step, rest);
+                        held.extend(loads.into_iter().map(|(t, load)| (t, (*steps, load))));
+                        for h in hit.into_iter().filter(|h| !brisk.contains(h)) {
+                            if let Some(b) = world.bodies.get_mut(h) {
+                                b.set_gravity_scale(0., false);
+                                thrown.push(h);
+                            }
+                        }
+                    }
                 }
-                d.fall(free, dt, n);
+                let loose: Vec<_> = free.iter().map(|f| f.0).collect();
+                let since = d.steps - u64::from(n);
+                d.doze(&loose, since, dt);
+                let old = d.steps.saturating_sub(2 * u64::from(n));
+                let Dynamics {
+                    held, world, steps, ..
+                } = &mut *d;
+                let asleep = |c: &ColliderHandle| {
+                    let body = world.colliders.get(*c).and_then(|c| c.parent());
+                    (body.and_then(|h| world.bodies.get(h))).is_some_and(|b| b.is_sleeping())
+                };
+                held.retain(|((a, b), _), (last, _)| {
+                    // Those of sleeping bodies stay as they were.
+                    if *last < *steps && (asleep(a) || asleep(b)) {
+                        *last = *steps;
+                    }
+                    *last >= old
+                });
+                for h in thrown.into_iter().chain(free.iter().map(|f| f.0)) {
+                    if let Some(b) = d.world.bodies.get_mut(h) {
+                        b.set_gravity_scale(1., false);
+                    }
+                }
                 let pieces = n * d.world.integration_parameters.num_solver_iterations as u32;
                 drives::settle(&mut d.world, hung, pieces);
                 // Forces last one frame.
