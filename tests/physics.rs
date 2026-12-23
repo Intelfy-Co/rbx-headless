@@ -6350,7 +6350,6 @@ fn the_dead_weigh_and_fall_apart_as_in_studio() {
     test(&format!(
         "{RIGS}{}",
         r#"
- part(V(400,1,2000),V(0,-0.5,0))
  local function weighs(p, want, what)
   assert(math.abs(p.Mass-want)<0.01, `{what}: {p.Mass}, not {want}`)
  end
@@ -6404,6 +6403,41 @@ fn the_dead_weigh_and_fall_apart_as_in_studio() {
  m, root = made(R15, V(80,803,0))
  local rise=m.UpperTorso.Position.Y-root.Position.Y
  assert(math.abs(rise-0.25)<0.005, `the torso at {rise}`)
+"#
+    ));
+}
+
+// Studio's own answers, 2026-12-23.
+#[test]
+fn hard_landings_and_ledges_match_studio() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ -- Blocks that hit a thick enough floor bounce as high as Studio's, however fast.
+ for i, case in {{0,2.1,0.1},{-240,37.1,0.3},{-480,92.3,0.6},{-960,208.8,1}} do
+  local b=part(V(2,2,2),V(-130+i*12,if i==1 then 8 else 20,0))
+  b.Anchored=false b.AssemblyLinearVelocity=V(0,case[1],0)
+  case.b=b
+  task.delay(0.5, function()
+   assert(math.abs(b.Position.Y-case[2])<case[3], `{case[1]}: {b.Position.Y}, not {case[2]}`)
+   case.ok=true
+  end)
+  if i==4 then task.wait(0.6) assert(case.ok, "checked") end
+ end
+ -- A body stands with its root up to 0.8 studs past an edge.
+ for k, kind in {R15, R6} do
+  local at={}
+  for i, past in {0.5, 0.79, 0.82, 1.2} do
+   part(V(4,1,4),V(i*12,19.5,k*40))
+   local m=game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),kind)
+   m.PrimaryPart=m.HumanoidRootPart m:PivotTo(CFrame.new(i*12+2+past,23.05,k*40)) m.Parent=workspace
+   at[past]=m.HumanoidRootPart
+  end
+  task.wait(1)
+  for past, root in at do
+   assert((root.Position.Y>21)==(past<0.8), `{kind.Name} {past}: {root.Position.Y}`)
+  end
+ end
 "#
     ));
 }
