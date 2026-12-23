@@ -54,22 +54,15 @@ writes: CharacterMesh.OverlayTextureId: a negative ID is kept as 0 here
 writes: LinearVelocity.LineVelocity: Studio reads a speed of 0 as -0
 reports: tangents 2 SecondaryTangentAxis: Studio reports an axis it refused
 layouts: auto 10: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 17: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 18: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 23: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 24: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 25: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 29: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 31: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 40: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 43: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 52: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 54: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 59: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 7: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 71: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 73: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 79: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 9: an automatic size in a nested layout settles at another value in Studio
 layouts: flex 34: a member that both flexes and is constrained gets another size in Studio
 layouts: flex 41: a member that both flexes and is constrained gets another size in Studio
@@ -97,15 +90,10 @@ layouts: table 42: a table with more or odd rows sizes them another way in Studi
 interfaces: auto 1: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 11: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 12: an automatic size in a nested layout settles at another value in Studio
-interfaces: auto 13: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 14: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 16: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 39: an automatic size in a nested layout settles at another value in Studio
-interfaces: auto 40: an automatic size in a nested layout settles at another value in Studio
-interfaces: auto 43: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 44: an automatic size in a nested layout settles at another value in Studio
-interfaces: auto 45: an automatic size in a nested layout settles at another value in Studio
-interfaces: auto 47: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 59: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 7: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 73: an automatic size in a nested layout settles at another value in Studio
@@ -137,39 +125,25 @@ interfaces: table 60: a table with more or odd rows sizes them another way in St
 interfaces: text 1: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 11: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 13: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 14: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 17: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 19: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 22: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 24: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 25: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 33: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 38: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 39: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 40: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 42: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 44: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 45: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 47: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 5: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 50: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 54: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 58: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 59: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 62: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 63: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 64: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 65: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 66: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 7: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 71: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 73: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 76: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 77: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 78: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 79: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 8: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 80: a nested text object or the layout around it settles at another size in Studio
 texts: 164 TextBox Text:~Tab~bed Font:Kalam TextSize:14 Size:{0, 50}, {0, 20} Scale:2: measured a pixel or a step in size apart
 texts: 174 TextLabel Text:The quick brown fox jumps over the lazy dog, then naps. Font:Legacy TextSize:24 Size:{0, 150}, {0, 80} TextScaled:true Range:20-100: measured a pixel or a step in size apart
 texts: 23 TextLabel Text:The quick brown fox jumps over the lazy dog, then naps. Font:GothamBold TextSize:36 Size:{0, 20}, {0, 20} TextWrapped:true TextTruncate:AtEnd AutomaticSize:None Range:1-20: cut short at another character in Studio
@@ -180,7 +154,6 @@ texts: 288 TextButton Text:Hello World again and again Font:LuckiestGuy TextSize
 texts: 310 TextButton Text:~ Font:Code TextSize:60 Size:{0, 20}, {0, 120} TextScaled:true TextTruncate:SplitWord AutomaticSize:None: cut short at another character in Studio
 texts: 321 TextButton Text:AVATAR To. We're 100% OK! Font:Arial TextSize:18 Size:{0, 150}, {0, 80} TextScaled:true AutomaticSize:X: measured a pixel or a step in size apart
 texts: 328 TextButton Text:~lead and trail  Font:Kalam TextSize:24 Size:{0, 20}, {0, 20} TextWrapped:true LineHeight:1.25 TextTruncate:SplitWord: cut short at another character in Studio
-texts: 421 TextLabel Text:Hello World again and again Font:BuilderSans TextSize:36 Size:{0, 50}, {0, 20} AutomaticSize:XY Pad: measured a pixel or a step in size apart
 texts: 427 TextButton Text:x~y z~~long last line here Font:Code TextSize:24 Size:{0, 150}, {0, 30} TextWrapped:true TextTruncate:AtEnd: cut short at another character in Studio
 texts: 443 TextButton Text:x~y z~~long last line here Font:BuilderSans TextSize:36 Size:{0, 100}, {0, 20} TextTruncate:SplitWord Pad: cut short at another character in Studio
 texts: 444 TextBox Text:one  two   three Font:Code TextSize:36 Size:{0, 150}, {0, 10} TextTruncate:SplitWord: cut short at another character in Studio
@@ -204,3 +177,4 @@ texts: size Legacy 5 60: a line in Studio is a pixel wider or narrower, or break
 texts: size LuckiestGuy 3 60: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size SourceSans 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size SourceSans 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place
+labels: parent X label X scale UIListLayout wrap false: Studio measures the label again after a change of text and then counts it as fitting

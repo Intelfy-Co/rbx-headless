@@ -150,11 +150,12 @@ return function(host, env, heartbeat)
 		return at * anchor + (room - at) * (Vector2.one - anchor)
 	end
 	local TEXT = { TextLabel = true, TextButton = true, TextBox = true }
+	local function holding(obj)
+		return obj:FindFirstChildWhichIsA("GuiObject") ~= nil or obj:FindFirstChildWhichIsA("UIGridStyleLayout") ~= nil
+	end
 	-- Whether an object has anything to measure: text, a child or a layout.
 	local function filled(obj)
-		return TEXT[obj.ClassName]
-			or obj:FindFirstChildWhichIsA("GuiObject") ~= nil
-			or obj:FindFirstChildWhichIsA("UIGridStyleLayout") ~= nil
+		return TEXT[obj.ClassName] or holding(obj)
 	end
 	-- What an object with nothing in it measures: its Size, negative offsets and all.
 	local function bare(obj, box, f)
@@ -184,7 +185,7 @@ return function(host, env, heartbeat)
 	-- A layout's members take their scales from that length, and other children from the
 	-- size it has now. Children count from where their offsets place them, and with
 	-- what they hold in turn, but a layout counts that only across its line.
-	local function measured(obj, d, avail, f)
+	local function measured(obj, d, avail, f, wide)
 		local tl, br = padding(obj, d, f)
 		local insets = tl + br
 		local room = avail - insets
@@ -212,12 +213,14 @@ return function(host, env, heartbeat)
 		if TEXT[obj.ClassName] and host.textExtent then
 			local auto = obj.AutomaticSize
 			-- Text that wraps does so at the room there is, even when it makes its own.
-			local wide = auto == Enum.AutomaticSize.Y or obj.TextWrapped or obj.TextScaled
+			local bound = auto == Enum.AutomaticSize.Y or obj.TextWrapped or obj.TextScaled
+			local space = if wide then wide - insets else room
+			-- No room across measures no text at all.
 			extent = extent:Max(
-				host.textExtent(
+				if bound and space.X < 0 then Vector2.zero else host.textExtent(
 					obj,
-					if wide then math.max(0, room.X) else math.huge,
-					if auto == Enum.AutomaticSize.X then math.max(0, room.Y) else math.huge
+					if bound then math.max(0, space.X) else math.huge,
+					if auto == Enum.AutomaticSize.X then math.max(0, space.Y) else math.huge
 				)
 			)
 		end
@@ -247,7 +250,7 @@ return function(host, env, heartbeat)
 	-- least size. It is measured with its parent's area past its Position to fill,
 	-- within its constraints. Its children are laid out in the size that gives, and it
 	-- then grows once more to hold them.
-	local function automatic(obj, d, f, avail, measure, given)
+	local function automatic(obj, d, f, avail, measure, given, parent, least)
 		local auto = obj.AutomaticSize
 		local grown = measuring[obj]
 		if grown then
@@ -261,11 +264,27 @@ return function(host, env, heartbeat)
 		end
 		measuring[obj] = d
 		local ok, result = pcall(function()
-			local most = along(constrain(obj, avail, avail), d)
+			local most = along(constrain(obj, avail, parent), d)
+			-- Text takes the length the axes that do not size themselves would have in all
+			-- the area.
+			local wide = if TEXT[obj.ClassName] then along(avail / uiScale(obj), if given then d else measure) else nil
+			if wide then
+				wide = limited(obj, wide)
+				if auto ~= Enum.AutomaticSize.XY then
+					wide = proportioned(obj, wide, parent)
+				end
+			end
 			local content = if filled(obj)
-				then measured(obj, measure * f, most * f, f) / f
+				then measured(obj, measure * f, most * f, f, wide and wide * f) / f
 				else measure
-			local box = constrain(obj, d:Max(content), avail)
+			if least then
+				content = content:Max(least)
+			end
+			local fitted = obj:FindFirstChildOfClass("UIAspectRatioConstraint")
+			if auto == Enum.AutomaticSize.XY and fitted and fitted.AspectRatio > 0 and fitted.AspectType == Enum.AspectType.FitWithinMaxSize then
+				content = Vector2.zero
+			end
+			local box = constrain(obj, d:Max(content), parent)
 			-- An axis that does not size itself still follows an aspect ratio down, and
 			-- either way when ScaleWithParentSize sets it from the other.
 			local ratio = obj:FindFirstChildOfClass("UIAspectRatioConstraint")
@@ -278,13 +297,13 @@ return function(host, env, heartbeat)
 			box = along(box, if ratio then kept else d)
 			measuring[obj] = box
 			-- In a grid's cell only the cell and what it holds then count.
-			return { along((if given then constrain(obj, d, avail) else box):Max(extentIn(obj, box * f, f, most * f) / f), box), box, most }
+			return { along((if given then constrain(obj, d, parent) else box):Max(extentIn(obj, box * f, f, most * f) / f), box), box, most, wide }
 		end)
 		measuring[obj] = nil
 		if not ok then
 			error(result, 0)
 		end
-		return result[1], result[2], result[3]
+		return result[1], result[2], result[3], result[4]
 	end
 	-- An object's size in an area of the given size and factor: its Size, or a
 	-- layout's, constrained and grown in unscaled pixels, then scaled by the area's
@@ -315,11 +334,13 @@ return function(host, env, heartbeat)
 		end
 		-- With nothing in it, an object measures as its Size does in all the area.
 		local free = if given then avail else beside(obj, avail, f)
-		local size, room, most = automatic(obj, based(box), f * own, free / f, if filled(obj)
+		local size, room, most, wide = automatic(obj, based(box), f * own, free / f, if filled(obj)
 				then based(free)
 				elseif shared and not given then limited(obj, sized(obj, avail, f) / f)
-				else based(box), given)
-		return size * f * own, room * f * own, most * f * own
+				else based(box), given, box / f, if shared and not given and TEXT[obj.ClassName]
+				then limited(obj, sized(obj, avail, f) / f)
+				else nil)
+		return size * f * own, room * f * own, most * f * own, wide and wide * f * own
 	end
 	-- A visible GuiObject beside a UIListLayout or UIGridLayout is placed by it.
 	local function placer(obj)
@@ -455,12 +476,21 @@ return function(host, env, heartbeat)
 			local slot = memo.cache[memo.ctx]
 			for _, hit in slot and slot.sizes and slot.sizes[obj] or {} do
 				if hit.r == size and hit.room then
-					return hit.room, hit.most
+					return hit.room, hit.most, hit.wide
 				end
 			end
 		end
 		return size
 	end
+	-- The room the text of an object that sizes itself was measured in.
+	host.textRoom = reading(function(obj)
+		local _, _, wide = roomOf(obj)
+		if not wide then
+			return nil
+		end
+		local _, room = inner(obj, Vector2.zero, wide, factorOf(obj))
+		return room
+	end)
 	function area(obj)
 		if obj:IsA("ScrollingFrame") then
 			local canvas, f = canvasOf(obj), factorOf(obj)
@@ -632,9 +662,10 @@ return function(host, env, heartbeat)
 			for _, e in list do
 				-- A member with nothing in it reaches as far as its share of all the
 				-- length there is, and others as far as what they hold.
+				-- Text alone counts as nothing in it.
 				local size, laid
-				if not filled(e.obj) then
-					size = bare(e.obj, box, f)
+				if not holding(e.obj) then
+					size, laid = sizeIn(e.obj, box, f, nil, box, true)
 				elseif e.obj.AutomaticSize ~= Enum.AutomaticSize.None then
 					size, laid = sizeIn(e.obj, now, f, nil, box, true)
 				else
@@ -1410,12 +1441,12 @@ return function(host, env, heartbeat)
 			end
 			for _, hit in known do
 				if hit.box == box and hit.f == f and hit.given == given and hit.avail == avail and hit.shared == shared then
-					return hit.r, hit.room, hit.most
+					return hit.r, hit.room, hit.most, hit.wide
 				end
 			end
-			local r, room, most = rawSize(obj, box, f, given, avail, shared)
-			table.insert(known, { shared = shared, box = box, f = f, given = given, avail = avail, r = r, room = room, most = most })
-			return r, room, most
+			local r, room, most, wide = rawSize(obj, box, f, given, avail, shared)
+			table.insert(known, { shared = shared, box = box, f = f, given = given, avail = avail, r = r, room = room, most = most, wide = wide })
+			return r, room, most, wide
 		end
 	end
 	host.derive("UIGridStyleLayout", {
