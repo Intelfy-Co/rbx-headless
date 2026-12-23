@@ -35,6 +35,8 @@ pub struct Point {
     pub bore: Option<Load>,
     pub touch: Touch,
 }
+// Slower than this, in studs a second, a point does not slide when it is hit.
+const SLIDES: f32 = 0.7;
 // Slower than this, in studs a second, nothing is hit.
 pub const LEAST: f32 = 1.;
 // How far the solver is told that bodies at rest overlap, which keeps them from sinking.
@@ -202,12 +204,10 @@ pub fn strike(
         .collect::<Vec<_>>()
         .into_iter()
         .map(|(a, b, i)| {
-            // What the step's own forces added counts too.
-            let slip = |p: &Point| sides[b].at(p.at) - sides[a].at(p.at);
             let ways: Vec<_> = (i.points.iter())
-                .map(|p| (-flat(slip(p), i.normal), p.bore.unwrap_or_default()))
+                .map(|p| (-flat(p.speed, i.normal), p.bore.unwrap_or_default()))
                 .map(|(way, (out, held))| {
-                    let way = way.try_normalize().filter(|_| way.length() > 1e-3);
+                    let way = way.try_normalize().filter(|_| way.length() > SLIDES);
                     (way, out, flat(held, i.normal))
                 })
                 .collect();
