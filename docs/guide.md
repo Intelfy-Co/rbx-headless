@@ -220,7 +220,7 @@ See [server boot and spatial simulation](simulation.md) for `--boot`, `--plain`,
 - Mouse `KeyDown` and `KeyUp` and a HumanoidController's bound buttons follow `headless.key`.
 - Members Roblox has not turned on, such as QueueService queues, raise the error Studio raised on 2026-12-22, so a game's fallback code runs.
 - SceneAnalysisService `GetInstanceCompositionAsync` counts instances in Studio's groups. `GetTriangleCompositionAsync` is always zero, since nothing is drawn.
-- Terrain water holds up loose parts lighter than it (density 1) and slows what moves through it, as measured in Studio. Parts with `CanCollide` off sink through it. The surface is taken as level across each part.
+- Terrain water holds up loose parts lighter than it (density 1) and slows what moves through it, by the shape and depth of each part, as measured in Studio. Parts with `CanCollide` off sink through it.
 - `MarketplaceService:GetPassOwnershipAsync` reads `headless.ownedGamePasses`, and `AssetService:GetLatestVersionUriAsync` the length of the asset's `headless.assetVersions` list.
 - `Enum:GetEnums()` lists enums by name and `GetEnumItems()` an enum's items by value, as Studio lists them, in a new array each call.
 - ReflectionService's `GetClass`, `GetClasses`, `GetPropertiesOfClass`, `GetMethodsOfClass` and `GetEventsOfClass` answer with the data Studio gave on 2026-12-22 for all 969 classes, with its filters, errors and order. By default a script sees the 666 classes its own capabilities reach. The reference also documents a method's `CanYield`, which Studio does not return.
@@ -230,7 +230,7 @@ See [server boot and spatial simulation](simulation.md) for `--boot`, `--plain`,
 - Old places' CustomEvents hold a value from 0 to 1 that their CustomEventReceivers read and hear of, and a FlagStand fires FlagCaptured for each part of a character that touches it while its player is on the stand's team and holds another team's Flag, as in Studio. The flag stays in hand.
 - HapticEffects play on clients with a device that vibrates: a connected gamepad, or what `headless.haptics` gives. Each `Play` appends `{player, effect, type}` to `headless.hapticEffects`. Custom waveforms (`SetWaveformKeys`, `GetWaveformKeys`) last until their last key and then fire Ended. Roblox does not document how long the built-in effects last, so `headless.hapticLengths` gives that in seconds by type name, as in `{ UIClick = 0.1 }`; without it one never ends, recorded under missingHapticLength.
 - Legacy `[AUTOTEST] FAIL` output fails the run. A driver printing `[AUTOTEST] PASS` must finish with an `[AUTOTEST] SUMMARY` containing `failed=0`.
-- The server shims model selected Roblox APIs for logic tests. Unsupported members can raise errors. Exact physics, terrain simulation, native rendering, real purchases, device input and full network replication require engine testing. No automatic Studio fallback occurs. Run trusted projects and tests only.
+- The server shims model selected Roblox APIs for logic tests. Unsupported members can raise errors. Exact physics, native rendering, real purchases, device input and full network replication require engine testing. No automatic Studio fallback occurs. Run trusted projects and tests only.
 
 
 See [optional scene capture](capture.md) for replay recording and offscreen video.
