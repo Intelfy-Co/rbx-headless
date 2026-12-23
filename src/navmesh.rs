@@ -297,7 +297,7 @@ impl Field {
             .map(|s| {
                 (0..4)
                     .map(|d| u8::from(self.beside(s, d).is_none()) << d)
-                    .sum()
+                    .sum::<u8>()
             })
             .collect();
         for k in around..self.side - around {
