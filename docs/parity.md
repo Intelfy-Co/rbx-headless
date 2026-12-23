@@ -426,7 +426,7 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 342. [ ] **Remaining service members.** The rest of SceneAnalysisService and MicroProfilerService, StudioTestService `EndTest`, AuthService `PromptAccountLinkAsync`, AssetService `CreateTextureAsync` and SocialService `PromptRateExperienceAsync` (split from item 339).
 343. [x] **Floating and sinking.** (#72) Terrain water lifts loose parts and slows them, fitted to 60 cases in Studio playtests: boxes, balls, cylinders, trusses, welded parts and pushed hulls. They fell through it.
 344. [x] **Places saved by current Studios.** (#72) Studio keeps attributes of its own, such as one on Lighting, that stopped every client from starting.
-345. [x] **Rising wedges.** A loose wedge under water turns over as it rises, as in Studio, since item 498. It rose level before (found in item 343).
+345. [x] **Rising wedges.** (#91) A loose wedge under water turns over as it rises, as in Studio, since item 498. It rose level before (found in item 343).
 
 Items 346 to 356 came from running the same scripts in Studio and here and comparing every answer.
 
@@ -580,12 +580,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 493. [x] **Links on the mesh.** (#90) PathfindingLinks join the mesh by Detour's rules, with Studio's limits on where they may end. On random maps kept out of the work 315 of 320 routes match. Links kept outside the Workspace do not count here, and do in Studio.
 494. [x] **Climbs on the mesh.** (#90) Each column of a truss can be climbed by the rules Studio showed: how high, how near to the ground, and which other ground rules it out. On random maps kept out of the work 305 of 320 routes match, 108 of the 118 that climb among them.
 495. [x] **Truss sizes.** (#90) A TrussPart keeps the longest side it is given and is 2 studs across, as in Studio. Any size was taken before.
-496. [x] **Smooth terrain's surface.** Rays, casts, parts and characters meet the surface Studio builds from the voxels, with each material's shape and the material Studio names. All 3,888 heights and 4,096 rays on random mixed ground agree to a hundredth of a stud. Before, terrain was boxes, one to a column.
-497. [x] **Fills as voxels.** Every fill writes the voxels Studio writes, and refuses the materials, sizes and regions it refuses. Before, fills were shapes kept beside the voxels.
-498. [x] **Water by shape.** Water lifts and slows a part as eight blocks, each by its depth, so wedges turn and long parts right themselves as in Studio. 414 of 433 cases agree to within 2%.
-499. [x] **Paths over smooth terrain.** The mesh over terrain is filled, cut and labelled as Studio's. On ten random hill maps kept out of the work 215 of 240 routes match.
-500. [x] **Swimming by strokes.** Swimmers float, stroke, turn and leap out of the water by the forces measured in Studio, and swim once water reaches the torso. Before, they moved at a fixed speed.
-501. [x] **Paths and tweens that end.** Paths and tweens a script lets go of leave memory, and the heap is collected whole as it fills. Before, each one stayed, and some 10,000 filled the default heap.
+496. [x] **Smooth terrain's surface.** (#91) Rays, casts, parts and characters meet the surface Studio builds from the voxels, with each material's shape and the material Studio names. All 3,888 heights and 4,096 rays on random mixed ground agree to a hundredth of a stud. Before, terrain was boxes, one to a column.
+497. [x] **Fills as voxels.** (#91) Every fill writes the voxels Studio writes, and refuses the materials, sizes and regions it refuses. Before, fills were shapes kept beside the voxels.
+498. [x] **Water by shape.** (#91) Water lifts and slows a part as eight blocks, each by its depth, so wedges turn and long parts right themselves as in Studio. 414 of 433 cases agree to within 2%.
+499. [x] **Paths over smooth terrain.** (#91) The mesh over terrain is filled, cut and labelled as Studio's. On ten random hill maps kept out of the work 215 of 240 routes match.
+500. [x] **Swimming by strokes.** (#91) Swimmers float, stroke, turn and leap out of the water by the forces measured in Studio, and swim once water reaches the torso. Before, they moved at a fixed speed.
+501. [x] **Paths and tweens that end.** (#91) Paths and tweens a script lets go of leave memory, and the heap is collected whole as it fills. Before, each one stayed, and some 10,000 filled the default heap.
 502. [ ] **Discarded objects with listeners.** Any other object that a script listened to and let go of without `Destroy` stays in memory, about 3.5 KB each. Roblox frees it.
 
 ## Keeping it current
