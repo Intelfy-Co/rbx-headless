@@ -24247,3 +24247,147 @@ const LISTENED: &str = r"
     kept:SetAttribute('Level', 2)
     assert(heard == 12, heard)
 ";
+
+#[test]
+fn layouts_are_kept_until_something_changes_them() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector2.new
+        local gui = Instance.new("ScreenGui")
+        gui.Parent = game:GetService("StarterGui")
+        local shop = Instance.new("ScrollingFrame")
+        shop.Size, shop.CanvasSize = UDim2.fromOffset(300, 400), UDim2.new()
+        shop.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        shop.Parent = gui
+        local list = Instance.new("UIListLayout")
+        list.SortOrder, list.Parent = Enum.SortOrder.LayoutOrder, shop
+        local labels = {}
+        for i = 1, 25 do
+            local card = Instance.new("Frame")
+            card.Size, card.AutomaticSize = UDim2.new(1, 0, 0, 0), Enum.AutomaticSize.Y
+            Instance.new("UIListLayout").Parent = card
+            for j = 1, 4 do
+                local label = Instance.new("TextLabel")
+                label.Size, label.AutomaticSize = UDim2.new(1, 0, 0, 0), Enum.AutomaticSize.Y
+                label.Text, label.TextSize, label.TextWrapped = `Item {i} costs {j} coins`, 20, true
+                label.Parent = card
+                table.insert(labels, label)
+            end
+            card.Parent = shop
+        end
+        -- Reading every label many times over lays the shop out once.
+        local last = labels[#labels]
+        local first = last.AbsolutePosition.Y
+        for _ = 1, 40 do
+            for _, label in labels do
+                assert(label.AbsoluteSize.Y > 0 and label.AbsolutePosition.X == labels[1].AbsolutePosition.X)
+            end
+        end
+
+        -- A change to anything a place depends on shows at the next read.
+        local function moved(by, why)
+            local now = last.AbsolutePosition.Y
+            assert(math.abs(now - first - by) < 1e-3, `{why}: {now - first}`)
+            first = now
+        end
+        local h = labels[1].AbsoluteSize.Y
+        labels[1].Text = "One\nTwo"
+        moved(h, "text")
+        labels[1].Visible = false
+        moved(-2 * h, "hidden")
+        list.Padding = UDim.new(0, 2)
+        moved(24 * 2, "padding")
+        labels[5].Parent = nil
+        moved(-h, "removed")
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 7)
+        moved(0, "a loose padding")
+        pad.Parent = labels[9].Parent
+        moved(7, "padding added")
+        shop.CanvasPosition = V(0, 30)
+        moved(-30, "scrolled")
+        gui.Parent = nil
+        gui.Parent = game:GetService("StarterGui")
+        moved(0, "the same place again")
+
+        -- A size on its way through a style's transition is another every frame.
+        local sheet = Instance.new("StyleSheet")
+        sheet.Parent = game:GetService("ReplicatedStorage")
+        local rule = Instance.new("StyleRule")
+        rule.Selector = ".Grows"
+        rule:SetProperty("Size", UDim2.fromOffset(10, 100))
+        rule:SetPropertyTransition("Size", TweenInfo.new(1, Enum.EasingStyle.Linear))
+        sheet:SetStyleRules({ rule })
+        local link = Instance.new("StyleLink")
+        link.StyleSheet, link.Parent = sheet, gui
+        local grows = Instance.new("Frame")
+        grows:AddTag("Grows")
+        grows.LayoutOrder = -1
+        grows.Parent = shop
+        task.wait()
+        first = last.AbsolutePosition.Y
+        rule:SetProperty("Size", UDim2.fromOffset(10, 200))
+        task.wait(0.5)
+        local half = last.AbsolutePosition.Y - first
+        assert(half > 40 and half < 60, half)
+        task.wait(0.6)
+        moved(100, "a finished transition")
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn tables_count_what_their_cells_hold() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V, U, A = Vector2.new, UDim2.fromOffset, Enum.AutomaticSize
+        local gui = Instance.new("ScreenGui")
+        gui.Parent = game:GetService("StarterGui")
+        local function frame(parent, size, auto)
+            local f = Instance.new("Frame")
+            f.Size, f.AutomaticSize = size, auto or A.None
+            f.Parent = parent
+            return f
+        end
+        local board = frame(gui, U(300, 200))
+        local t = Instance.new("UITableLayout")
+        t.Parent = board
+        local row = frame(board, UDim2.new(1, 0, 0, 20))
+        local cell, other = frame(row, U(40, 10)), frame(row, U(30, 12))
+        assert(row.AbsoluteSize == V(70, 12))
+
+        -- What a cell holds counts for its row's height, not its column's width.
+        local child = frame(cell, U(60, 50))
+        assert(row.AbsoluteSize == V(70, 50) and other.AbsoluteSize == V(30, 50), tostring(row.AbsoluteSize))
+        -- A cell that sizes itself makes its column wider.
+        cell.AutomaticSize = A.X
+        assert(row.AbsoluteSize == V(90, 50) and other.AbsolutePosition.X == 60, tostring(row.AbsoluteSize))
+        -- A row that sizes itself reads as nothing, though its cells keep their places.
+        row.AutomaticSize = A.Y
+        assert(row.AbsoluteSize == Vector2.zero and other.AbsoluteSize == V(30, 50))
+        row.AutomaticSize = A.None
+
+        -- A parent that sizes itself measures a table without filling it out.
+        board.AutomaticSize, board.Size, t.FillEmptySpaceColumns = A.XY, U(10, 10), true
+        assert(board.AbsoluteSize == V(90, 50), tostring(board.AbsoluteSize))
+        -- With the columns first it counts them end to end along FillDirection as well.
+        t.FillEmptySpaceColumns, t.MajorAxis = false, Enum.TableMajorAxis.ColumnMajor
+        child:Destroy()
+        cell.AutomaticSize = A.None
+        local second = frame(board, U(50, 20))
+        frame(second, U(40, 10))
+        frame(second, U(30, 12))
+        assert(t.AbsoluteContentSize == V(80, 22) and board.AbsoluteSize == V(80, 44), tostring(board.AbsoluteSize))
+        "#,
+        ],
+        0,
+    );
+}

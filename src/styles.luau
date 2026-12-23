@@ -401,6 +401,7 @@ return function(host, env, isDestroyed)
 		end
 		return linking
 	end
+	host.stylesAnything = links
 	local function linkOf(obj)
 		if not links() then
 			return nil

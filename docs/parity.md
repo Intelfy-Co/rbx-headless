@@ -594,6 +594,15 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 506. [x] **Material of level ground.** (#92) Where parts of different materials end at the same height, the path is on the one Studio puts first of all 45. Before, the smaller part won.
 507. [x] **Jumps from slopes.** (#92) Jumps start and land on the mesh's surface and join the ground Studio joins them to. On 80 random maps of slopes that were not used to find the rules, 288 of 320 routes match waypoint for waypoint.
 508. [x] **Paths that start at an edge.** (#92) A path that begins exactly where a jump does goes over without a Jump waypoint, as in Studio.
+509. [x] **Layouts kept until something changes.** Reading an object's position, size or TextBounds no longer lays the interface out again each time. Reading 300 objects of a scrolling shop 20 times took over 100 seconds and now takes 2, start included. A change lays it out afresh, and so does each frame of a style's transition.
+510. [x] **Tables as in Studio.** Columns, rows, limits and ratios in UITableLayout follow 2,400 random tables laid out in Studio. Of 1,200 that were not used to find the rules, 1,167 match.
+511. [x] **What table cells hold.** A cell's contents make its row taller, a row that sizes itself reads as 0 × 0 while its cells keep their places, and a parent that sizes itself measures the table without filling it out. With ColumnMajor it counts the columns end to end, as Studio does.
+512. [x] **Scroll bars and automatic canvases.** A ScrollingFrame with AutomaticCanvasSize leaves room for the bars its insets keep, for its own size and for members that size themselves.
+513. [x] **Members of flexing lists.** A member that sizes itself drops the scale of its Size along that axis, measures again for the length flexing gives it and, in a list that wraps, is measured on one line.
+514. [x] **Text in objects that size themselves.** Wrapped text counts the lines that fit its height, a line gives up one space to fit, text inside a scaled object counts with the scale once more, and text with no room across takes one letter a line inside a layout.
+515. [x] **Padding and least sizes.** A UIPadding goes around a UISizeConstraint's MinSize, and an object that grows to hold its children does not add its padding twice.
+516. [x] **Realistic interfaces.** Interfaces of cards, bars, lists, grids and scrolling frames, as games build them, are compared with Studio beside the random trees. Of 900 small ones that were not used to find any rule, 877 have every object within a pixel, and of 130 larger ones 119. Of the 400 larger ones used to find the rules, 191 were off at first and 53 still are.
+517. [x] **Automatic localization without a Translator.** Reading localized text no longer makes and destroys a Translator, which threw the layout away at every read.
 
 ## Keeping it current
 

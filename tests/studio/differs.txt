@@ -57,8 +57,6 @@ layouts: auto 18: an automatic size in a nested layout settles at another value 
 layouts: auto 29: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 40: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 52: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 54: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 59: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 7: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 71: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 73: an automatic size in a nested layout settles at another value in Studio
@@ -78,12 +76,10 @@ interfaces: auto 1: an automatic size in a nested layout settles at another valu
 interfaces: auto 11: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 12: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 14: an automatic size in a nested layout settles at another value in Studio
-interfaces: auto 16: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 39: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 44: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 59: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 7: an automatic size in a nested layout settles at another value in Studio
-interfaces: auto 73: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 78: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 80: an automatic size in a nested layout settles at another value in Studio
 interfaces: flex 32: a member that both flexes and is constrained gets another size in Studio
@@ -98,15 +94,12 @@ interfaces: table 60: a table with more or odd rows sizes them another way in St
 interfaces: text 1: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 11: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 13: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 17: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 19: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 24: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 25: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 33: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 39: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 40: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 42: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 44: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 45: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 50: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 54: a nested text object or the layout around it settles at another size in Studio
@@ -372,3 +365,8 @@ waters: moving mWedz 0: the part turns or moves a few hundredths faster or slowe
 waters: still cor -0.2: the part turns or moves a few hundredths faster or slower
 waters: still cor -0.6: the part turns or moves a few hundredths faster or slower
 waters: still cor 0.2: the part turns or moves a few hundredths faster or slower
+measures: m5 81: a member's UIScale counts twice in a list that flexes in Studio
+measures: m5 82: a member's UIScale counts twice in a list that flexes in Studio
+measures: m5 84: a member's UIScale counts twice in a list that flexes in Studio
+measures: rows Center None top ColumnMajor: a centered table with columns first starts further left than its parent when that sizes itself in Studio
+measures: rows Center Y top ColumnMajor: a centered table with columns first starts further left than its parent when that sizes itself in Studio

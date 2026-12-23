@@ -312,6 +312,19 @@ return function(host, method, env)
 			fits = false
 			if cut > 0 then
 				w = host.textShortened(runs, width, cut)
+			elseif not rich and string.find(text, " ", 1, true) and not string.find(text, "\n", 1, true) then
+				-- A line too long by no more than a space gives one up.
+				local less = host.textExtentOf(
+					runsOf((string.gsub(text, " ", "", 1)), rich, face, size, factor),
+					math.huge,
+					math.huge,
+					spacing,
+					0,
+					lineOf(face, size)
+				)
+				if less <= math.ceil(width - 1e-3) then
+					w, fits = less, true
+				end
 			end
 		elseif o.AutomaticSize == Enum.AutomaticSize.X and h > height + 1e-3 then
 			fits = false

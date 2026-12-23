@@ -7051,16 +7051,18 @@ return function(host, env, heartbeat, signal)
 		-- Contexts are compared one name at a time from the right, ignoring case;
 		-- the entry sharing the most names wins, and an entry without a context
 		-- wins a tie.
-		local function translate(tr, context, source)
-			local path = if typeof(context) == "Instance" then string.split(lower(context:GetFullName()), ".") else {}
+		local function translate(lists, locale, context, source)
+			local path
 			local best, score
-			for _, list in searches[tr]() do
+			for _, list in lists do
 				for _, e in list do
 					if e.source ~= source then
 						continue
 					end
 					local s = 0
 					if (e.context or "") ~= "" then
+						path = path
+							or if typeof(context) == "Instance" then string.split(lower(context:GetFullName()), ".") else {}
 						local parts = string.split(lower(e.context), ".")
 						while s < #parts and s < #path and parts[#parts - s] == path[#path - s] do
 							s += 1
@@ -7072,10 +7074,10 @@ return function(host, env, heartbeat, signal)
 					end
 				end
 			end
-			return if best then valueFor(best, tr.LocaleId) else source
+			return if best then valueFor(best, locale) else source
 		end
 		method("Translator", "Translate", function(tr, context, source)
-			return translate(tr, context, text(source, "text"))
+			return translate(searches[tr](), tr.LocaleId, context, text(source, "text"))
 		end)
 		local function grouped(n)
 			local s = string.format("%.2f", math.abs(n))
@@ -7151,7 +7153,7 @@ return function(host, env, heartbeat, signal)
 				if spec == "" then
 					return tostring(value)
 				elseif spec == "translate" then
-					return translate(tr, game, tostring(value))
+					return translate(searches[tr](), tr.LocaleId, game, tostring(value))
 				end
 				local format = formats[spec]
 				if not format then
@@ -7187,27 +7189,22 @@ return function(host, env, heartbeat, signal)
 		-- Automatic localization of GUI text, in the player's locale, searching the
 		-- nearest RootLocalizationTable and its LocalizationTable ancestors first.
 		function host.autoLocalize(obj, player, source)
-			local tr = translator(string.lower(player.LocaleId), function()
-				local lists, at = {}, obj
-				while at do
-					local root = at:IsA("GuiBase2d") and at.RootLocalizationTable
-					if root then
-						while root and root:IsA("LocalizationTable") do
-							table.insert(lists, entries(root))
-							root = root.Parent
-						end
-						break
+			local lists, at = {}, obj
+			while at do
+				local root = at:IsA("GuiBase2d") and at.RootLocalizationTable
+				if root then
+					while root and root:IsA("LocalizationTable") do
+						table.insert(lists, entries(root))
+						root = root.Parent
 					end
-					at = at.Parent
+					break
 				end
-				for _, list in serviceTables() do
-					table.insert(lists, list)
-				end
-				return lists
-			end)
-			local out = translate(tr, obj, source)
-			tr:Destroy()
-			return out
+				at = at.Parent
+			end
+			for _, list in serviceTables() do
+				table.insert(lists, list)
+			end
+			return translate(lists, string.lower(player.LocaleId), obj, source)
 		end
 		method("LocalizationService", "GetTranslatorForLocaleAsync", function(_, locale)
 			text(locale, "locale")
