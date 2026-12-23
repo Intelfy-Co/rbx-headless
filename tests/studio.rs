@@ -148,6 +148,34 @@ fn numbers(text: &str) -> (String, Vec<f64>) {
 // minus pi, and some print a NaN's sign.
 const RECORDED_HERE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 
+// What the processor and the C++ compiler decide: what infinity is as a whole number,
+// and which of a function's arguments is checked first.
+const DECIDED_BY_BUILD: [&str; 23] = [
+    "bit32.arshift",
+    "bit32.band",
+    "bit32.bnot",
+    "bit32.bor",
+    "bit32.btest",
+    "bit32.bxor",
+    "bit32.byteswap",
+    "bit32.countlz",
+    "bit32.countrz",
+    "bit32.extract",
+    "bit32.lrotate",
+    "bit32.lshift",
+    "bit32.replace",
+    "bit32.rrotate",
+    "bit32.rshift",
+    "math.atan2",
+    "math.fmod",
+    "math.ldexp",
+    "math.pow",
+    "os.difftime",
+    "string.char",
+    "utf8.char",
+    "utf8.codepoint",
+];
+
 fn plain(text: &str) -> String {
     text.replace("-nan(ind)", "nan").replace("-nan", "nan")
 }
@@ -295,6 +323,12 @@ fn scripts_answer_as_they_did_in_studio() {
             wrong += &format!("{recording}: {name} is answered here but was not recorded\n");
         }
         for (name, theirs) in recorded {
+            if !RECORDED_HERE
+                && recording == "libraries"
+                && DECIDED_BY_BUILD.contains(&name.as_str())
+            {
+                continue;
+            }
             // What a server script is known to answer another way, a LocalScript may too.
             if recording.ends_with("-client")
                 && differs.contains_key(&(script.into(), name.clone()))
