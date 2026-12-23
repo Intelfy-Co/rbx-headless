@@ -5886,3 +5886,296 @@ fn humanoids_pick_up_loose_hats_by_touch() {
 "#
     ));
 }
+/// Measured in Studio on 2026-12-23: the speeds and spins of blocks and balls right after
+/// they hit a floor, in a world without gravity.
+#[test]
+fn impacts_give_the_speeds_and_spins_that_studio_gives() {
+    test(
+        r#"
+ local V=Vector3.new
+ workspace.Gravity=0
+ local floor=Instance.new("Part") floor.Size=V(1200,10,1200) floor.Position=V(3000,195,3000) floor.Anchored=true floor.Parent=workspace
+ local rng=Random.new(7) local runs={}
+ local function add(name,size,cf,v,w,shape)
+  local p=Instance.new("Part") p.Size=size if shape then p.Shape=shape end
+  local i=#runs
+  local turned=if w then CFrame.fromAxisAngle(w.Unit,w.Magnitude/240) else CFrame.identity
+  p.CFrame=CFrame.new(v/240)*CFrame.new(2600+(i%10)*60,204,2700+math.floor(i/10)*60)*turned*cf p.Parent=workspace
+  p.AssemblyLinearVelocity=v p.AssemblyAngularVelocity=w or Vector3.zero
+  table.insert(runs,{name,p,v,w or Vector3.zero})
+ end
+ local A=CFrame.Angles
+ add("flat x",V(2,2,2),A(0,0,0),V(16,-40,0))
+ add("flat xz",V(2,2,2),A(0,0,0),V(16,-40,9))
+ add("flat slow",V(2,2,2),A(0,0,0),V(3,-40,1))
+ add("edge0",V(2,2,2),A(0,0,.3),V(0,-40,0))
+ add("edge+",V(2,2,2),A(0,0,.3),V(16,-40,0))
+ add("edge-",V(2,2,2),A(0,0,.3),V(-16,-40,0))
+ add("edge1",V(2,2,2),A(0,0,.3),V(1,-40,0))
+ add("edge z",V(2,2,2),A(0,0,.3),V(0,-40,5))
+ add("edge xz",V(2,2,2),A(0,0,.3),V(16,-40,5))
+ add("edge -xz",V(2,2,2),A(0,0,.3),V(-6,-40,5))
+ add("ball x",V(2,2,2),A(0,0,0),V(16,-40,0),nil,Enum.PartType.Ball)
+ add("ball spin",V(2,2,2),A(0,0,0),V(16,-40,0),V(0,0,-40),Enum.PartType.Ball)
+ add("ball spin2",V(2,2,2),A(0,0,0),V(4,-40,0),V(10,0,-30),Enum.PartType.Ball)
+ add("ball back",V(2,2,2),A(0,0,0),V(4,-40,0),V(0,0,20),Enum.PartType.Ball)
+ for i=1,16 do add("corner"..i,V(2,2,2),A(rng:NextNumber(-1,1),rng:NextNumber(-1,1),rng:NextNumber(-1,1)),V(rng:NextNumber(-20,20),-rng:NextNumber(20,50),rng:NextNumber(-20,20)),if i>8 then V(rng:NextNumber(-10,10),rng:NextNumber(-10,10),rng:NextNumber(-10,10)) else nil) end
+ -- Its velocity and spin after the blow.
+ local want={
+  ["flat x"]={0.03,19.95,0,0.01,-0.01,-0.02},
+  ["flat xz"]={0.32,19.95,0.18,0.02,0,-0.01},
+  ["flat slow"]={0,19.95,0,0.02,0,0},
+  ["edge0"]={13.89,6.29,-0.01,0.01,-0.01,-20.64},
+  ["edge+"]={16,-3.74,0,0,0,-35.89},
+  ["edge-"]={-2.11,6.3,0,0,0,-20.65},
+  ["edge1"]={1,-3.74,0,0,0,-35.89},
+  ["edge z"]={0,-3.74,1.98,0.01,-2.99,-35.89},
+  ["edge xz"]={16,-3.74,5,0,0,-35.89},
+  ["edge -xz"]={4.03,3.51,-3.36,0.02,-4.78,-24.89},
+  ["ball x"]={9.36,19.94,0,0,0,-12.46},
+  ["ball spin"]={21.75,19.94,0,0,0,-29.01},
+  ["ball spin2"]={11.63,19.94,3.1,4.14,0,-15.53},
+  ["ball back"]={-3.85,19.94,0,0,0,5.17},
+  ["corner1"]={-15.69,5.26,-11.97,5.39,0,21.84},
+  ["corner2"]={-5.62,-14.95,-1.29,-41.62,9.12,-11.19},
+  ["corner3"]={4.17,-7.19,6.91,12.86,11.91,38.6},
+  ["corner4"]={-4.86,0.47,3.81,-11.92,1.22,-8.62},
+  ["corner5"]={9.58,7.68,-4.27,15.8,0.91,-14.41},
+  ["corner6"]={-4.01,-12.93,-8.54,-26.77,0,-5.21},
+  ["corner8"]={-0.18,21.71,1.35,1.36,-0.35,-1.61},
+  ["corner9"]={-2.85,-8.06,-13.51,10.63,-6.9,18.68},
+  ["corner10"]={13.59,-2.33,-12.97,20.76,4.59,-10.06},
+  ["corner11"]={2.33,4.5,-10.74,12.58,8.99,29.99},
+  ["corner12"]={-4.39,20.9,-10.14,-5.32,-4.83,-13.99},
+  ["corner13"]={-14.81,5.48,10.58,22.45,-5.49,15.9},
+  ["corner14"]={9.97,3.12,-5.16,12.25,0.1,10.62},
+  ["corner15"]={3.43,0.13,-9.62,-11.88,8.71,-40.72},
+  ["corner16"]={-0.72,18.39,-0.38,-4.88,-1.88,0.18},
+ }
+ for _=1,14 do
+  task.wait()
+  for _,r in runs do
+   local v,w,to=r[2].AssemblyLinearVelocity,r[2].AssemblyAngularVelocity,want[r[1]]
+   if to and not r[5] and (v-r[3]).Magnitude>0.5 then
+    r[5]=true
+    -- Those with an edge almost flat on the floor hang on the last digits.
+    local by=if r[1]=="corner11" or r[1]=="corner16" then 0.4 else 0.15
+    local got=V(to[1],to[2],to[3])-v
+    local spun=V(to[4],to[5],to[6])-w
+    assert(got.Magnitude<by and spun.Magnitude<by,r[1]..": "..tostring(v).." "..tostring(w))
+   end
+  end
+ end
+ for _,r in runs do assert(r[5] or not want[r[1]],r[1].." hit nothing") end
+ "#,
+    );
+}
+/// Measured in Studio on 2026-12-23: heights frame by frame.
+#[test]
+fn small_drops_and_limp_bodies_bounce_as_in_studio() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local bodies={
+  R15={3.070,2.927,2.729,2.477,2.171,1.810,1.394,0.924,1.167,1.337,1.453,1.515,1.521,1.474,1.372,1.215,1.004,1.030,1.091,1.098},
+  R6={2.877,2.734,2.537,2.285,1.978,1.617,1.202,1.086,1.270,1.399,1.474,1.495,1.461,1.372,1.229,1.031,1.050,1.105,1.105,1.050},
+ }
+ local drops={
+  [0.06]={1.026,0.917,1.004,1.003,0.949,0.977,0.977,0.977,0.977,0.977,0.977,0.977},
+  [0.1]={1.066,0.957,1.011,1.011,0.956,0.984,0.984,0.984,0.984,0.984,0.983,0.983},
+  [0.2]={1.166,1.057,0.893,1.030,1.057,1.030,0.948,0.991,0.991,0.991,0.991,0.991},
+  [0.4]={1.366,1.257,1.093,0.875,1.057,1.111,1.111,1.056,0.947,1.005,1.005,0.950},
+ }
+ local runs={}
+ for kind,ys in bodies do
+  local h,root=rig(V(0,3.2,#runs*20+20),Enum.HumanoidRigType[kind])
+  table.insert(runs,{kind,root,ys,h})
+ end
+ task.wait(1)
+ for i,r in runs do r[4].PlatformStand=true end
+ -- They let go on the frame after.
+ task.wait()
+ for high,ys in drops do
+  local p=part(V(2,2,2),V(0,1+high,-high*100-10)) p.Anchored=false
+  table.insert(runs,{high,p,ys})
+ end
+ for i=1,21 do
+  task.wait()
+  for _,r in runs do
+   local want=r[3][i]
+   if want then near(r[2].Position.Y,want,0.02,r[1].." at frame "..i) end
+  end
+ end
+ "#
+    ));
+}
+/// Measured in Studio on 2026-12-23.
+#[test]
+fn blocks_slide_down_steep_ramps_and_piles_of_them_stand_still() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local function loose(cf,size) local q=part(size or V(2,2,2),V(0,0,0)) q.CFrame=cf q.Anchored=false return q end
+ -- Friction holds a block on 12 degrees, and on 25 it gains 29.6 studs a second each second.
+ local function ramp(z,angle)
+  local r=part(V(60,1,20),V(0,0,0)) r.CFrame=CFrame.new(0,20,z)*CFrame.Angles(0,0,math.rad(angle))
+  return r,loose(r.CFrame*CFrame.new(20,1.5,0))
+ end
+ local _,still=ramp(40,12) local steep,slides=ramp(80,25)
+ local from=still.Position
+ -- One that falls onto the slope tips over, bounces and stops within a few tenths.
+ local short,lands=ramp(120,12) lands.CFrame=CFrame.new(short.CFrame*V(0,1.6,0))
+ local pile={} for i=1,4 do pile[i]=loose(CFrame.new(0,i*2-1,-40)) end
+ for row=0,5 do for c=0,5-row do table.insert(pile,loose(CFrame.new(20+c*2.1+row*1.05,1+row*2,-40))) end end
+ local was={} for i,q in pile do was[i]=q.Position end
+ task.wait(0.4)
+ local v=slides.AssemblyLinearVelocity.Magnitude task.wait(0.4)
+ near(slides.AssemblyLinearVelocity.Magnitude-v,29.57*0.4,0.5,"the steep ramp")
+ near((slides.CFrame.UpVector-steep.CFrame.UpVector).Magnitude,0,0.01,"it lies flat")
+ near((still.Position-from).Magnitude,0,0.02,"the shallow ramp")
+ task.wait(2)
+ near((short.CFrame:PointToObjectSpace(lands.Position)-V(0,1.5,0)).Magnitude,0.45,0.35,"it stops")
+ assert(lands.AssemblyLinearVelocity.Magnitude==0)
+ for i,q in pile do
+  assert((q.Position-was[i]).Magnitude<0.1 and q.AssemblyLinearVelocity.Magnitude==0,i..": "..tostring(q.Position))
+ end
+ -- What they lie on goes, and they wake and fall.
+ pile[1]:Destroy() task.wait(0.3)
+ assert(pile[4].Position.Y<was[4].Y-1.5,tostring(pile[4].Position))
+ "#
+    ));
+}
+/// Measured in Studio on 2026-12-23: a slow loose assembly takes one step of 1/60 second
+/// a frame, except in its first frame, for 16 frames after a script moves it, and always
+/// when it was part of a character. Those take four of 1/240.
+#[test]
+fn loose_parts_take_long_steps_and_moved_ones_short_steps() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local g=workspace.Gravity
+ local long,short=g/3600,10*g/57600
+ local function falls(p,frames)
+  local list={}
+  for i=1,frames do
+   local y,v=p.Position.Y,p.AssemblyLinearVelocity.Y task.wait()
+   list[i]=y+v/60-p.Position.Y
+  end
+  return list
+ end
+ local p=part(V(2,2,2),V(0,900,0)) p.Anchored=false
+ local list=falls(p,4)
+ near(list[1],short,1e-3,"its first frame") near(list[2],long,1e-3,"its second") near(list[4],long,1e-3,"its fourth")
+ p.CFrame+=V(5,0,0)
+ list=falls(p,18)
+ for i=1,16 do near(list[i],short,1.5e-3,"frame "..i.." after it was moved") end
+ near(list[18],long,1.5e-3,"it steps long again")
+ p:ApplyImpulse(V(10,0,0)) near(falls(p,2)[2],long,1.5e-3,"an impulse changes nothing")
+ -- A fast one takes two steps, or four, by how far it goes for its size.
+ for i,q in {{1,40,1},{1,60,2},{1,130,2},{1,160,4},{2,60,1},{2,90,2},{2,250,4},{4,120,1},{4,150,2},{4,450,4}} do
+  local fast=part(V(q[1],q[1],q[1]),V(0,900,i*20)) fast.Anchored=false fast.AssemblyLinearVelocity=V(q[2],0,0)
+  near(falls(fast,2)[2],g/7200*(1+1/q[3]),1.5e-3,q[1].." studs at "..q[2])
+ end
+ -- What moves far enough in a step passes through a floor.
+ workspace.Gravity=0
+ part(V(20,1,20),V(100,499.5,0)) part(V(20,8,20),V(200,496,0))
+ local through={}
+ for i=1,2 do
+  local q=part(V(2,2,2),V(i*100,500+22.5,0)) q.Anchored=false q.AssemblyLinearVelocity=V(0,-1200,0) through[i]=q
+ end
+ task.wait(0.2)
+ assert(through[1].Position.Y<480 and through[2].Position.Y>500,tostring(through[1].Position).." "..tostring(through[2].Position))
+ "#
+    ));
+}
+/// Measured in Studio on 2026-12-23.
+#[test]
+fn limp_humanoids_keep_their_momentum_and_get_up() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ -- How far a walking R6 body got, how high it was and how it leaned.
+ local want={[4]={0.95,3.04,7},[8]={1.82,2.95,24},[12]={2.78,2.51,44},[20]={4.39,0.84,83},[30]={4.54,0.62,88},[150]={4.49,0.5,90}}
+ local h,root=rig(V(0,3.2,0),R6,-90)
+ local lies,back=rig(V(0,3.2,40),R6,-90)
+ task.wait(0.5)
+ h:Move(V(1,0,0)) lies:Move(V(1,0,0))
+ for _=1,20 do task.wait() end
+ local x=root.Position.X
+ h:ChangeState(S.FallingDown) lies.PlatformStand=true
+ local function lean() return math.deg(math.acos(math.clamp(root.CFrame.UpVector.Y,-1,1))) end
+ for i=1,150 do
+  task.wait()
+  local to=want[i]
+  if to then
+   near(root.Position.X-x,to[1],0.15,"its way at "..i) near(root.Position.Y,to[2],0.06,"its height at "..i) near(lean(),to[3],1.5,"its lean at "..i)
+  end
+  if i==8 then near(back.Position.X-x,2.13,0.01,"one on a platform") near(back.Position.Y,1.2,0.03,"it drops") end
+  if i==30 then near(back.Position.X-x,2.74,0.03,"it stops") near(back.Position.Y,1,0.02,"it lies") near(back.CFrame.UpVector.Y,1,1e-3,"flat") end
+ end
+ -- It gets up after 180 frames, and runs again a few later.
+ assert(h:GetState()==S.FallingDown) h:Move(V(0,0,0))
+ for _=1,32 do task.wait() end
+ assert(h:GetState()==S.GettingUp,h:GetState().Name)
+ for _=1,8 do task.wait() end
+ assert(h:GetState()==S.Running,h:GetState().Name)
+ task.wait(1)
+ near(root.CFrame.UpVector.Y,1,1e-3,"it stands") near(root.Position.Y,3,0.02,"on its legs")
+ -- A lean of 45 degrees is one it stands up from, and one of 70 fells it.
+ for i,angle in {45,70} do
+  local body,torso=rig(V(0,4,-40*i),R6) task.wait(0.5)
+  torso.CFrame*=CFrame.Angles(math.rad(angle),0,0) task.wait() task.wait()
+  assert(body:GetState()==(if i==1 then S.Running else S.FallingDown),angle.." "..body:GetState().Name)
+ end
+ -- Its motors still pose a limp body's limbs.
+ local arm=lies.Parent.Torso["Right Shoulder"]
+ lies.Parent.Animate:Destroy()
+ local before=back.AssemblyLinearVelocity
+ local rest=back.CFrame:ToObjectSpace(lies.Parent["Right Arm"].CFrame)
+ for i=1,20 do arm.Transform=CFrame.Angles(0,0,i/20) task.wait() end
+ local posed=back.CFrame:ToObjectSpace(lies.Parent["Right Arm"].CFrame)
+ near(rest.YVector:Dot(posed.YVector),math.cos(1),0.02,"its arm")
+ "#
+    ));
+}
+/// Measured in Studio on 2026-12-23.
+#[test]
+fn walks_to_points_end_as_in_studio() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ local frame=0
+ local function add(name,fn,want,from,to)
+  local h,root=rig(V(0,3.2,#runs*20-100),R6,-90)
+  local r={name=name,h=h,root=root,z=#runs*20-100,want=want,from=from,to=to or from,fn=fn}
+  h.MoveToFinished:Connect(function(reached) r.at=r.at or frame r.reached=reached end)
+  table.insert(runs,r)
+ end
+ local function goal(r,x) local g=part(V(1,1,1),V(x,0,r.z)) g.CanCollide=false return g end
+ add("near",function(r) r.h:MoveTo(V(10,0,r.z)) end,true,34,36)
+ add("here",function(r) r.h:MoveTo(V(0.3,0,r.z)) end,true,1,2)
+ add("the height does not count",function(r) r.h:MoveTo(V(10,30,r.z)) end,true,34,36)
+ -- Writing the property starts a walk too.
+ add("WalkToPoint",function(r) r.h.WalkToPoint=V(12,0,r.z) end,true,42,44)
+ add("WalkToPart",function(r) r.h.WalkToPoint=V(3,0,0) r.h.WalkToPart=goal(r,15) end,true,60,67)
+ add("wall",function(r) part(V(1,10,10),V(6,5,r.z)) r.h:MoveTo(V(20,0,r.z)) end,false,479,481)
+ -- A goal that is destroyed ends the walk as if it had been reached.
+ add("gone",function(r) local g=goal(r,30) r.h:MoveTo(g.Position,g) task.delay(0.3,g.Destroy,g) end,true,18,21)
+ -- One that cannot walk still gives up after eight seconds.
+ add("anchored",function(r) r.root.Anchored=true r.h:MoveTo(V(20,0,r.z)) end,false,479,481)
+ add("dead",function(r) r.h.BreakJointsOnDeath=false r.h.Health=0 r.h:MoveTo(V(20,0,r.z)) end,false,479,481)
+ -- Move ends the walk without a word, unless it gives no direction.
+ add("Move",function(r) r.h:MoveTo(V(30,0,r.z)) task.delay(0.3,r.h.Move,r.h,V(0,0,1)) task.delay(0.4,r.h.Move,r.h,V(0,0,0)) end,nil)
+ add("no direction",function(r) r.h:MoveTo(V(30,0,r.z)) task.delay(0.3,r.h.Move,r.h,V(0,0,0)) end,true,108,112)
+ task.wait(0.5)
+ for _,r in runs do r.fn(r) end
+ for i=1,500 do frame=i task.wait() end
+ for _,r in runs do
+  assert(r.reached==r.want,r.name..": "..tostring(r.reached))
+  if r.at then assert(r.at>=r.from and r.at<=r.to,r.name.." at "..r.at) end
+ end
+ near(runs[1].root.Position.X,9.2,0.15,"where it stops")
+ "#
+    ));
+}

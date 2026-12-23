@@ -5716,13 +5716,13 @@ return function(host, env, world, heartbeat, signal)
 		local gravity = (m:FindFirstAncestorOfClass("Workspace") or here).Gravity
 		local p = root.Position
 		local v = vel[root] or zero
-		-- A platform-standing, fallen or ragdolled humanoid falls but neither walks,
-		-- jumps nor turns.
-		local standing = HELD[r.state] == true
+		-- One in a seat that holds it neither walks, jumps nor turns. Other states that
+		-- leave a humanoid limp leave its parts to rigid-body dynamics.
+		local seated = r.state == S.Seated
 		local scale = host.scaleOf(h.Parent) * host.heightOf(h.Parent)
 		local stand = host.standOf(h, root)
-		if r.state == S.PlatformStanding or r.state == S.Seated then
-			-- Nothing holds these up: they lie on the bottom of the torso.
+		if seated then
+			-- Nothing holds it up: it lies on the bottom of the torso.
 			stand = root.Size.Y / 2
 		end
 		r.stand = stand
@@ -5737,10 +5737,10 @@ return function(host, env, world, heartbeat, signal)
 		local climbing = r.state == S.Climbing
 		-- A humanoid whose root is in terrain water swims, as Roblox documents.
 		ensureGrid(p, p, 4 * scale)
-		local swim = not standing and enabled(h, S.Swimming) and host.inWater(p)
+		local swim = not seated and enabled(h, S.Swimming) and host.inWater(p)
 		local own = host.ownSolids(h, r)
 		local hold, look = false, root.CFrame.LookVector * flat
-		if not swim and not standing and look.Magnitude > 0.01 and enabled(h, S.Climbing) then
+		if not swim and not seated and look.Magnitude > 0.01 and enabled(h, S.Climbing) then
 			look = look.Unit
 			-- It looks every frame while climbing, and every third one otherwise.
 			r.looked = if climbing then 0 else (r.looked or 0) + 1
@@ -5844,13 +5844,10 @@ return function(host, env, world, heartbeat, signal)
 			end
 		else
 			-- Its legs hold it over the ground they find, like a spring.
-			-- A fallen or ragdolled body stays up on them, and a lying one has none.
 			local ground, slope, below
-			local lying = r.state == S.PlatformStanding or r.state == S.Seated
-			if not lying then
+			if not seated then
 				ground, slope, below = host.footing(p, right, torso, stand, own)
 			end
-			r.near = ground ~= nil
 			local goal = ground and ground + stand
 			-- Its legs catch the ground from a third of its height above where they rest,
 			-- and then hold it to two thirds, unless what they stood on is gone. They pull
@@ -5879,14 +5876,14 @@ return function(host, env, world, heartbeat, signal)
 			end
 			-- What movers only offset the walk by is not part of it. WalkSpeed is the speed
 			-- along a slope.
-			local before, target = (v - (r.shove or zero)) * flat - carried, if standing then zero else r.dir * m.WalkSpeed
+			local before, target = (v - (r.shove or zero)) * flat - carried, if seated then zero else r.dir * m.WalkSpeed
 			local steep = on and slope.Y < walkable
 			if ground and slope.Y < 1 and not steep then
 				target /= math.max(1, (r.dir - up * (r.dir:Dot(slope) / slope.Y)).Magnitude)
 			end
 			-- ChangeState(Jumping) jumps even in the air, as Roblox's double jump
 			-- example relies on.
-			local jumped = not standing
+			local jumped = not seated
 				and enabled(h, S.Jumping)
 				and (r.leap or leapt)
 			local pace, lateral = target, target
@@ -5899,7 +5896,7 @@ return function(host, env, world, heartbeat, signal)
 				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt)
 			end
 			-- A push walked off below a hundredth of a stud a second is gone.
-			if lateral.Magnitude < 0.01 and (standing or r.dir == zero) then
+			if lateral.Magnitude < 0.01 and (seated or r.dir == zero) then
 				lateral = zero
 			end
 			pace += carried
@@ -5969,7 +5966,7 @@ return function(host, env, world, heartbeat, signal)
 				if slowed.Magnitude < 1e-3 then last.Z else speed.Z
 			)
 			-- It rubs along a wall that it walks into.
-			if wall and not standing then
+			if wall and not seated then
 				local along = (speed - carried) * flat
 				local lost = math.min(into * WALK.friction(r, parts[wall]), along.Magnitude)
 				if lost > 1e-3 then
@@ -5981,7 +5978,7 @@ return function(host, env, world, heartbeat, signal)
 				-- A lying body bounces.
 				speed = V(speed.X, -last.Y * WALK.bounce(r, parts[floor]), speed.Z)
 			end
-			if wall and not standing and target ~= zero then
+			if wall and not seated and target ~= zero then
 				local contacts = host.brace(q, right, torso, headAt, head, own)
 				local shift, last, turned, turning =
 					WALK.press(r, m.AutoRotate and r.dir, contacts, p, q, before, target, torso, dt)
@@ -6002,7 +5999,7 @@ return function(host, env, world, heartbeat, signal)
 				floor = below
 			end
 			-- A torso that catches on an edge its legs do not reach slips off it.
-			local rest = not standing and floor ~= 0 and not ground and parts[floor]
+			local rest = not seated and floor ~= 0 and not ground and parts[floor]
 			if rest then
 				local at, half = rest.CFrame:PointToObjectSpace(q), rest.Size / 2
 				local away = (q - rest.CFrame * at:Min(half):Max(-half)) * flat
@@ -6020,7 +6017,7 @@ return function(host, env, world, heartbeat, signal)
 			-- A humanoid that rises off its floor senses it for as long as its legs would
 			-- have held on to it.
 			local under = parts[floor] and parts[floor].Material
-			if not under and r.floor ~= Enum.Material.Air and not standing and (y > 0 or v.Y > 0 or r.rising) then
+			if not under and r.floor ~= Enum.Material.Air and not seated and (y > 0 or v.Y > 0 or r.rising) then
 				local _, material = WALK.below(h, p, stand, WALK.hold * stand)
 				under = material
 			end
@@ -6032,7 +6029,7 @@ return function(host, env, world, heartbeat, signal)
 			-- A jump enters Jumping for a frame and then Freefall. A humanoid whose legs
 			-- find no ground for over a tenth of a second enters Freefall too. It enters
 			-- Landed once they do, and Running two frames later.
-			if not standing then
+			if not seated then
 				local now
 				if jumped then
 					-- Jumping lasts for a frame.
@@ -6083,13 +6080,13 @@ return function(host, env, world, heartbeat, signal)
 		-- CameraRelative) faces the camera's heading.
 		local still = hold and not off
 		local owner = not hold
-			and not standing
+			and not seated
 			and m.AutoRotate
 			and host.cameraFacing
 			and host.playerOf(h.Parent)
 		local facing = owner and host.cameraFacing(owner)
 		local heading
-		if not still and not spin and not facing and r.dir.Magnitude > 0.01 and m.AutoRotate and not standing then
+		if not still and not spin and not facing and r.dir.Magnitude > 0.01 and m.AutoRotate and not seated then
 			heading = WALK.face(r, root, r.dir, dt, not r.floorPart and not swim and not off)
 		else
 			r.turning = nil
