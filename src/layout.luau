@@ -1,6 +1,6 @@
 -- Where GUI objects go: sizes and positions, UILayouts, constraints, padding, scale,
 -- automatic sizes and scrolling canvases. Roblox documents little of it; this follows
--- the places Studio gave thousands of objects in random trees on 2026-12-22.
+-- the places Studio gave thousands of objects in random trees and small interfaces.
 return function(host, env, heartbeat)
 	local method, property = host.method, host.property
 	local headless = env.headless
@@ -32,11 +32,34 @@ return function(host, env, heartbeat)
 			return table.unpack(r, 1, r.n)
 		end
 	end
+	-- An object's properties are read once and kept until it changes, or with styles in
+	-- use until anything does.
+	local props = setmetatable({}, { __mode = "k" })
+	local STYLED = { Size = true, Position = true, AnchorPoint = true }
+	function host.stylesAnything() -- until styles.luau loads
+		return false
+	end
+	local function prop(obj, name)
+		local known = props[obj]
+		if not known then
+			known = {}
+			props[obj] = known
+		end
+		local v = known[name]
+		if v == nil or memo.depth == 0 then
+			v = if STYLED[name] and host.stylesAnything() then obj:GetStyled(name) else obj[name]
+			known[name] = v
+		end
+		return v
+	end
 	-- What was worked out holds until something changes: an object, the screen, or for
 	-- what follows the camera or turns pages the time.
 	local seen = {}
 	local function forget()
 		memo.changes += 1
+		if host.stylesAnything() then
+			table.clear(props)
+		end
 		if memo.depth == 0 and next(memo.cache) then
 			table.clear(memo.cache)
 			memo.timed, memo.placed = false, false
@@ -54,6 +77,7 @@ return function(host, env, heartbeat)
 		return apart
 	end
 	local function noted(o, key)
+		props[o] = nil
 		if key == "Parent" or memo.placed or not host.apart(o) then
 			forget()
 		end
@@ -134,13 +158,13 @@ return function(host, env, heartbeat)
 	end
 	-- An object's Size in a box, both of whose scales follow one axis with SizeConstraint.
 	local function sized(obj, box, f)
-		local by = obj.SizeConstraint
+		local by = prop(obj, "SizeConstraint")
 		if by == Enum.SizeConstraint.RelativeXX then
 			box = Vector2.new(box.X, box.X)
 		elseif by == Enum.SizeConstraint.RelativeYY then
 			box = Vector2.new(box.Y, box.Y)
 		end
-		return scaled(obj:GetStyled("Size"), box, f)
+		return scaled(prop(obj, "Size"), box, f)
 	end
 	-- A UIPadding's top-left and bottom-right insets, relative to the padded size.
 	local function padding(obj, size, f)
@@ -210,7 +234,7 @@ return function(host, env, heartbeat)
 	-- The length an object has to grow in from its AnchorPoint, placed in an area. A
 	-- layout's members count their own Position too.
 	local function beside(obj, room, f)
-		local at, anchor = scaled(obj:GetStyled("Position"), room, f), obj:GetStyled("AnchorPoint")
+		local at, anchor = scaled(prop(obj, "Position"), room, f), prop(obj, "AnchorPoint")
 		return at * anchor + (room - at) * (Vector2.one - anchor)
 	end
 	local TEXT = { TextLabel = true, TextButton = true, TextBox = true }
@@ -219,7 +243,27 @@ return function(host, env, heartbeat)
 	end
 	-- Whether an object has anything to measure: text, a child or a layout.
 	local function filled(obj)
-		return TEXT[obj.ClassName] or holding(obj)
+		return TEXT[prop(obj, "ClassName")] or holding(obj)
+	end
+	-- How much room an object's text takes in a width and height, worked out once.
+	local function textIn(obj, width, height)
+		local extents = memo.cache.texts
+		if not extents then
+			extents = {}
+			memo.cache.texts = extents
+		end
+		local known = extents[obj]
+		if not known then
+			known = {}
+			extents[obj] = known
+		end
+		local key = vector.create(width, height, 0)
+		local found = known[key]
+		if not found then
+			found = host.textExtent(obj, width, height)
+			known[key] = found
+		end
+		return found
 	end
 	-- What an object with nothing in it measures: its Size, negative offsets and all.
 	local function bare(obj, box, f)
@@ -232,37 +276,80 @@ return function(host, env, heartbeat)
 		local extent = Vector2.zero
 		local l = firstOf(obj, "UIGridStyleLayout")
 		if l then
-			extent = arrangeIn(l, Vector2.zero, room, f, nil, avail and avail - tl - br).content
+			return arrangeIn(l, Vector2.zero, room, f, nil, avail and avail - tl - br).content
 		else
 			for _, child in obj:GetChildren() do
-				if child:IsA("GuiObject") and child.Visible then
-					local offset = scaled(child:GetStyled("Position"), room, f)
+				if child:IsA("GuiObject") and prop(child, "Visible") then
+					local offset = scaled(prop(child, "Position"), room, f)
 					local s = sizeIn(child, room, f, nil, if avail then avail - tl - br else room)
-					extent = extent:Max(offset - child:GetStyled("AnchorPoint") * s + s)
+					extent = extent:Max(offset - prop(child, "AnchorPoint") * s + s)
 				end
 			end
 		end
-		return extent + tl + br
+		return extent
+	end
+	-- How far a child's own text counts when what holds it is measured: as far as it goes
+	-- in the size its object has in all the room, times the scale once more. Text that
+	-- wraps in a set size counts only its height, and only where it fits on a line.
+	local function written(child, room, f, flexed)
+		local auto = prop(child, "AutomaticSize")
+		if
+			not TEXT[prop(child, "ClassName")]
+			or prop(child, "TextScaled")
+			or holding(child)
+			or (auto ~= Enum.AutomaticSize.None and auto ~= Enum.AutomaticSize.Y)
+		then
+			return Vector2.zero
+		end
+		local own = uiScale(child)
+		local most = sized(child, room, f):Max(Vector2.zero) * own
+		if flexed and most.X == 0 and auto == Enum.AutomaticSize.Y then
+			most = Vector2.new(room.X, most.Y)
+		end
+		local text = textIn(child, most.X, math.huge):Min(most) * f * own
+		if auto == Enum.AutomaticSize.Y then
+			return Vector2.new(text.X, 0)
+		elseif not prop(child, "TextWrapped") then
+			return text
+		end
+		return if textIn(child, math.huge, math.huge).X <= most.X then Vector2.new(0, text.Y) else Vector2.zero
+	end
+	-- Text with a UIPadding is measured no smaller than that and its least size around it.
+	local function cushioned(obj, size, f)
+		if not TEXT[prop(obj, "ClassName")] or prop(obj, "AutomaticSize") == Enum.AutomaticSize.XY then
+			return size
+		end
+		local tl, br = padding(obj, size, f)
+		if tl + br == Vector2.zero then
+			return size
+		end
+		local limit = firstOf(obj, "UISizeConstraint")
+		return size:Max(tl + br + (if limit then limit.MinSize * f else Vector2.zero))
 	end
 	-- What an object holds when it is measured to size it or something above it, given
 	-- its size, the length it may take up on each axis and its padding's fixed part.
+	-- `wide` is the room its own text has, `flexed` the FillDirection of the flexing list
+	-- it is in, and `plain` leaves out what its children's text adds.
 	-- A layout's members take their scales from that length, and other children from the
 	-- size it has now. Children count from where their offsets place them, and with
 	-- what they hold in turn, but a layout counts that only across its line.
 	-- An automatic canvas, `canvas` large by its own size, is measured alike, but places
 	-- children in that size, and takes those with nothing in them at the frame's.
-	local function measured(obj, d, avail, f, wide, canvas)
+	local single -- the wrapping list being measured on one line
+	local function measured(obj, d, avail, f, wide, canvas, flexed, plain)
 		local tl, br = padding(obj, d, f)
 		local insets = tl + br
 		local room = avail - insets
 		local extent = Vector2.zero
 		local l = firstOf(obj, "UIGridStyleLayout")
 		if l then
+			-- A flexing list measures a member that wraps, and sizes itself, on one line.
+			single = if flexed and l:IsA("UIListLayout") and l.Wraps and flexed == l.FillDirection then l else nil
 			extent = arrangeIn(l, Vector2.zero, room, f, if canvas then Vector2.zero else d - insets).content
 		else
 			for _, child in obj:GetChildren() do
-				if child:IsA("GuiObject") and child.Visible then
-					local offset = child:GetStyled("Position")
+				if child:IsA("GuiObject") and prop(child, "Visible") then
+					local offset = prop(child, "Position")
 					local at = if canvas
 						then scaled(offset, canvas, f)
 						else f * Vector2.new(offset.X.Offset, offset.Y.Offset)
@@ -274,26 +361,49 @@ return function(host, env, heartbeat)
 					else
 						s = bare(child, d - insets, f)
 					end
-					extent = extent:Max(at - child:GetStyled("AnchorPoint") * s + s)
+					if not canvas then
+						if not plain then
+							s = s:Max(written(child, room, f, flexed))
+						end
+						if prop(child, "AutomaticSize") ~= Enum.AutomaticSize.Y then
+							s = cushioned(child, s, f)
+						end
+					end
+					extent = extent:Max(at - prop(child, "AnchorPoint") * s + s)
 				end
 			end
 		end
-		if TEXT[obj.ClassName] and host.textExtent then
-			local auto = obj.AutomaticSize
+		if TEXT[prop(obj, "ClassName")] and host.textExtent then
+			local auto = prop(obj, "AutomaticSize")
 			-- Text that wraps does so at the room there is, even when it makes its own.
-			local bound = auto == Enum.AutomaticSize.Y or obj.TextWrapped or obj.TextScaled
+			local bound = auto == Enum.AutomaticSize.Y or prop(obj, "TextWrapped") or prop(obj, "TextScaled")
 			local space = if wide then wide - insets else room
-			-- No room across measures no text at all.
-			extent = extent:Max(
-				if bound and space.X < 0 then Vector2.zero else host.textExtent(
-					obj,
-					if bound then math.max(0, space.X) else math.huge,
-					if auto == Enum.AutomaticSize.X then math.max(0, space.Y) else math.huge
-				)
-			)
+			-- Text that makes both its lengths with no room across measures nothing, except
+			-- in a layout, where it breaks at every letter.
+			local none = bound
+				and space.X < 0
+				and auto ~= Enum.AutomaticSize.Y
+				and not (auto == Enum.AutomaticSize.XY and obj.Parent and firstOf(obj.Parent, "UIGridStyleLayout"))
+			if not none then
+				-- Lines past the height there is do not count. Text on one line may give up a
+				-- space to fit the room, unless it is cut short.
+				local width = if bound
+					then math.max(0, space.X)
+					elseif obj.TextTruncate == Enum.TextTruncate.None then math.max(0, (wide or avail).X)
+					else math.huge
+				local height = if auto == Enum.AutomaticSize.X or prop(obj, "TextWrapped")
+					then math.max(0, space.Y)
+					else math.huge
+				extent = extent:Max(textIn(obj, width, height))
+			end
 		end
 		local p = firstOf(obj, "UIPadding")
 		if p then
+			-- Padding goes around the least size a constraint asks for.
+			local limit = not canvas and firstOf(obj, "UISizeConstraint")
+			if limit then
+				extent = extent:Max(limit.MinSize * f)
+			end
 			extent += f
 				* Vector2.new(
 					p.PaddingLeft.Offset + p.PaddingRight.Offset,
@@ -309,17 +419,19 @@ return function(host, env, heartbeat)
 		end
 		-- One that does not size itself takes its scales twice over.
 		local size = sizeIn(child, room, f)
-		if child.AutomaticSize == Enum.AutomaticSize.None then
+		if prop(child, "AutomaticSize") == Enum.AutomaticSize.None then
 			size = sizeIn(child, size, f)
 		end
-		return measured(child, size, size, f * uiScale(child))
+		return measured(child, size, size, f * uiScale(child), nil, nil, nil, true)
 	end
 	-- AutomaticSize grows an object on its axes to hold its content, with Size as the
 	-- least size. It is measured with its parent's area past its Position to fill,
 	-- within its constraints. Its children are laid out in the size that gives, and it
-	-- then grows once more to hold them.
-	local function automatic(obj, d, f, avail, measure, given, parent, least)
-		local auto = obj.AutomaticSize
+	-- then grows once more to hold them, without its padding. `given` is a size its
+	-- layout sets, `least` one it is at least measured at, and `reach` its Size in all
+	-- the area.
+	local function automatic(obj, d, f, avail, measure, given, parent, least, flexed, shared, reach)
+		local auto = prop(obj, "AutomaticSize")
 		local grown = measuring[obj]
 		if grown then
 			return grown, grown, avail
@@ -332,18 +444,22 @@ return function(host, env, heartbeat)
 		end
 		measuring[obj] = d
 		local ok, result = pcall(function()
-			local most = along(constrain(obj, avail, parent), d)
+			-- An axis that does not size itself takes no more than it would of all the area.
+			local most = along(constrain(obj, avail, parent), if given or shared or not reach then d else d:Min(reach))
 			-- Text takes the length the axes that do not size themselves would have in all
 			-- the area.
-			local wide = if TEXT[obj.ClassName] then along(avail / uiScale(obj), if given then d else measure) else nil
+			local wide = if TEXT[prop(obj, "ClassName")] then along(avail / uiScale(obj), if given then d else measure) else nil
 			if wide then
+				if auto == Enum.AutomaticSize.Y and avail.X < 0 then
+					wide = Vector2.new(0, wide.Y)
+				end
 				wide = limited(obj, wide)
 				if auto ~= Enum.AutomaticSize.XY then
 					wide = proportioned(obj, wide, parent)
 				end
 			end
 			local content = if filled(obj)
-				then measured(obj, measure * f, most * f, f, wide and wide * f) / f
+				then measured(obj, measure * f, most * f, f, wide and wide * f, nil, flexed) / f
 				else measure
 			if least then
 				content = content:Max(least)
@@ -363,9 +479,17 @@ return function(host, env, heartbeat)
 					else Vector2.new(kept.X, box.Y)
 			end
 			box = along(box, if ratio then kept else d)
+			local limit, shown = firstOf(obj, "UISizeConstraint"), box
+			if limit and not given and firstOf(obj, "UIGridStyleLayout") then
+				local tl, br = padding(obj, d * f, f)
+				local insets = (tl + br) / f
+				if insets ~= Vector2.zero then
+					box = along((content - insets):Min(limit.MaxSize):Max(box - insets) + insets, box)
+				end
+			end
 			measuring[obj] = box
 			-- In a grid's cell only the cell and what it holds then count.
-			return { along((if given then constrain(obj, d, parent) else box):Max(extentIn(obj, box * f, f, most * f) / f), box), box, most, wide }
+			return { along((if given then constrain(obj, d, parent) else shown):Max(extentIn(obj, box * f, f, most * f) / f), shown), box, most, wide }
 		end)
 		measuring[obj] = nil
 		if not ok then
@@ -381,7 +505,7 @@ return function(host, env, heartbeat)
 			return Vector2.zero
 		end
 		local own = uiScale(obj)
-		local auto = obj.AutomaticSize
+		local auto = prop(obj, "AutomaticSize")
 		if auto == Enum.AutomaticSize.None then
 			return constrain(obj, (given or sized(obj, box, f)) / f, box / f) * f * own
 		end
@@ -392,7 +516,7 @@ return function(host, env, heartbeat)
 				return limited(obj, d / f)
 			end
 			-- A negative offset does not shrink an axis that sizes itself.
-			local offset = obj:GetStyled("Size")
+			local offset = prop(obj, "Size")
 			d -= f
 				* Vector2.new(
 					if auto ~= Enum.AutomaticSize.Y then math.min(offset.X.Offset, 0) else 0,
@@ -401,18 +525,43 @@ return function(host, env, heartbeat)
 			return limited(obj, d / f)
 		end
 		-- With nothing in it, an object measures as its Size does in all the area.
+		local flexed = shared ~= nil and shared ~= true and not given and holding(obj) and shared
 		local free = if given then avail else beside(obj, avail, f)
-		local size, room, most, wide = automatic(obj, based(box), f * own, free / f, if filled(obj)
-				then based(free)
+		local function widened(area)
+			local size = if flexed then limited(obj, sized(obj, area, f) / f) else based(area)
+			local tl, br = padding(obj, size * f, f)
+			local insets = tl + br
+			if auto == Enum.AutomaticSize.Y or insets == Vector2.zero or firstOf(obj, "UIGridStyleLayout") then
+				return size
+			end
+			local grown = limited(obj, sized(obj, area - insets, f) / f) + insets / f
+			return Vector2.new(grown.X, if auto == Enum.AutomaticSize.X then size.Y else grown.Y)
+		end
+		local d = based(box)
+		-- A flexing list drops the scales of the axes a member sizes itself on.
+		if flexed then
+			local offset = prop(obj, "Size")
+			d = limited(
+				obj,
+				Vector2.new(
+					if auto ~= Enum.AutomaticSize.Y then math.max(offset.X.Offset, 0) else d.X,
+					if auto ~= Enum.AutomaticSize.X then math.max(offset.Y.Offset, 0) else d.Y
+				)
+			)
+		end
+		local size, room, most, wide = automatic(obj, d, f * own, free / f, if flexed
+				then widened(free)
+				elseif filled(obj)
+				then widened(free)
 				elseif shared and not given then limited(obj, sized(obj, avail, f) / f)
-				else based(box), given, box / f, if shared and not given and TEXT[obj.ClassName]
+				else based(box), given, box / f, if shared and not given and TEXT[prop(obj, "ClassName")]
 				then limited(obj, sized(obj, avail, f) / f)
-				else nil)
+				else nil, flexed, flexed, limited(obj, sized(obj, avail, f) / f))
 		return size * f * own, room * f * own, most * f * own, wide and wide * f * own
 	end
 	-- A visible GuiObject beside a UIListLayout or UIGridLayout is placed by it.
 	local function placer(obj)
-		if not obj.Visible then
+		if not prop(obj, "Visible") then
 			return nil
 		end
 		local l = firstOf(obj.Parent, "UIGridStyleLayout")
@@ -421,7 +570,7 @@ return function(host, env, heartbeat)
 		end
 		-- A table's cells are the children of its rows.
 		local row = obj.Parent
-		if row:IsA("GuiObject") and row.Visible and row.Parent then
+		if row:IsA("GuiObject") and prop(row, "Visible") and row.Parent then
 			local t = firstOf(row.Parent, "UITableLayout")
 			if t then
 				return t
@@ -512,7 +661,7 @@ return function(host, env, heartbeat)
 		end
 		-- Styled values, and explicitly set ones, place the object.
 		-- What a layout hides keeps its cell's size, or a table's all.
-		local by = if obj.Visible or not obj.Parent then nil else firstOf(obj.Parent, "UIGridStyleLayout")
+		local by = if prop(obj, "Visible") or not obj.Parent then nil else firstOf(obj.Parent, "UIGridStyleLayout")
 		if by and by:IsA("UIListLayout") and flexes(by) then
 			return if size then Vector2.zero else origin
 		end
@@ -524,7 +673,7 @@ return function(host, env, heartbeat)
 				then scaled(by.CellSize, box, f)
 				elseif by and by:IsA("UITableLayout") then box
 				else nil,
-			if obj.Visible then avail else nil
+			if prop(obj, "Visible") then avail else nil
 		)
 		if size then
 			return s
@@ -534,7 +683,7 @@ return function(host, env, heartbeat)
 			-- A layout keeps the objects it hides at the start of its area.
 			return origin
 		end
-		return origin + scaled(obj:GetStyled("Position"), box, f) - obj:GetStyled("AnchorPoint") * s
+		return origin + scaled(prop(obj, "Position"), box, f) - prop(obj, "AnchorPoint") * s
 	end
 	-- Where an object's children go: a ScrollingFrame's canvas starts CanvasPosition
 	-- above and left of the frame.
@@ -542,10 +691,16 @@ return function(host, env, heartbeat)
 	-- hold them, and what they hold is measured with the length it was.
 	function roomOf(obj)
 		local size = layout(obj, true)
-		if obj:IsA("GuiObject") and obj.AutomaticSize ~= Enum.AutomaticSize.None then
+		if obj:IsA("GuiObject") and prop(obj, "AutomaticSize") ~= Enum.AutomaticSize.None then
 			local slot = memo.cache[memo.ctx]
 			for _, hit in slot and slot.sizes and slot.sizes[obj] or {} do
-				if hit.r == size and hit.room then
+				if hit.r == size and hit.room and hit.shared ~= nil and hit.shared ~= true and holding(obj) then
+					-- Along a flexing list its length is settled before its children's.
+					local l = firstOf(obj.Parent, "UIListLayout")
+					return if l and l.FillDirection == Enum.FillDirection.Vertical then Vector2.new(hit.room.X, size.Y) else Vector2.new(size.X, hit.room.Y), if l and l.FillDirection == Enum.FillDirection.Vertical
+						then Vector2.new(hit.most.X, size.Y)
+						else Vector2.new(size.X, hit.most.Y)
+				elseif hit.r == size and hit.room then
 					return hit.room, hit.most, hit.wide
 				end
 			end
@@ -575,7 +730,12 @@ return function(host, env, heartbeat)
 				if canvas.grows.X > 0 then whole.X else box.X,
 				if canvas.grows.Y > 0 then whole.Y else box.Y
 			)
-			return origin, box, f, nil, if firstOf(obj, "UIGridStyleLayout") then nil else whole
+			local tl, br = padding(obj, whole, f)
+			return origin,
+				box,
+				f,
+				if canvas.keeps == Vector2.zero then nil else whole - canvas.keeps - tl - br,
+				if firstOf(obj, "UIGridStyleLayout") then nil else whole
 		elseif obj:IsA("LayerCollector") then
 			return layout(obj, false), layout(obj, true) * uiScale(obj), factorOf(obj)
 		elseif obj:IsA("GuiBase2d") then
@@ -583,7 +743,10 @@ return function(host, env, heartbeat)
 			local size, most = roomOf(obj)
 			if most then
 				local _
-				_, most = inner(obj, origin, most, f)
+				local _, held = inner(obj, origin, most, f)
+				local tl, br = padding(obj, most, f)
+				local signed = most - tl - br
+				most = Vector2.new(if signed.X < 0 then signed.X else held.X, if signed.Y < 0 then signed.Y else held.Y)
 			end
 			-- An object of negative size holds its children in the box it covers.
 			origin, size = inner(obj, origin + size:Min(Vector2.zero), size:Abs(), f)
@@ -606,7 +769,7 @@ return function(host, env, heartbeat)
 			return list
 		end
 		for i, child in l.Parent:GetChildren() do
-			if child:IsA("GuiObject") and child.Visible then
+			if child:IsA("GuiObject") and prop(child, "Visible") then
 				table.insert(list, { obj = child, i = i })
 			end
 		end
@@ -616,8 +779,8 @@ return function(host, env, heartbeat)
 				if a.obj.Name ~= b.obj.Name then
 					return a.obj.Name < b.obj.Name
 				end
-			elseif a.obj.LayoutOrder ~= b.obj.LayoutOrder then
-				return a.obj.LayoutOrder < b.obj.LayoutOrder
+			elseif prop(a.obj, "LayoutOrder") ~= prop(b.obj, "LayoutOrder") then
+				return prop(a.obj, "LayoutOrder") < prop(b.obj, "LayoutOrder")
 			end
 			return a.i < b.i
 		end)
@@ -734,35 +897,50 @@ return function(host, env, heartbeat)
 		end
 		local pad, between = padding(main), padding(cross)
 		local lines, line = {}, nil
+		local wraps = l.Wraps
+		if single == l and now then
+			local auto = prop(l.Parent, "AutomaticSize")
+			wraps = auto ~= Enum.AutomaticSize.XY and auto ~= Enum.AutomaticSize[main]
+			single = nil
+		end
 		-- Measuring finds how far members reach across the line first, and their lengths
 		-- along it with that.
 		local room = box
+		local flexing, bends = flexes(l), false
+		for _, e in list do
+			e.grow, e.shrink, e.item = flexOf(e, mainFlex)
+			flexing = flexing or e.item ~= nil
+			bends = bends or e.grow > 0 or e.shrink > 0
+		end
+		local shares = if flexing then l.FillDirection else true
 		if now then
-			local reach = now[cross]
+			local reach = 0
 			for _, e in list do
 				-- A member with nothing in it reaches as far as its share of all the
 				-- length there is, and others as far as what they hold.
 				-- Text alone counts as nothing in it.
 				local size, laid
 				if not holding(e.obj) then
-					size, laid = sizeIn(e.obj, box, f, nil, box, true)
-				elseif e.obj.AutomaticSize ~= Enum.AutomaticSize.None then
-					size, laid = sizeIn(e.obj, now, f, nil, box, true)
+					size, laid = sizeIn(e.obj, box, f, nil, box, shares)
+				elseif prop(e.obj, "AutomaticSize") ~= Enum.AutomaticSize.None then
+					size, laid = sizeIn(e.obj, now, f, nil, box, shares)
 				else
 					size = sizeIn(e.obj, vector(main, box[main], now[cross]), f)
 				end
-				e.reach = math.max((laid or size)[cross], holds(e.obj, box, f)[cross])
+				if prop(e.obj, "AutomaticSize") == Enum.AutomaticSize.None then
+					size = cushioned(e.obj, size, f)
+				end
+				-- What members hold past their own size counts only where nothing flexes.
+				e.reach = (laid or size)[cross]
+				if not flexing then
+					e.reach = math.max(e.reach, holds(e.obj, box, f)[cross])
+				end
 				reach = math.max(reach, e.reach)
 			end
-			room = vector(main, box[main], math.min(reach, box[cross]))
+			room = vector(main, box[main], reach)
 		end
 		-- With any flexing in it, a list scales its members only along the line, and one
 		-- with a ratio that stretches takes its size from the parent's across it.
-		local flexing = flexes(l)
-		for _, e in list do
-			e.grow, e.shrink, e.item = flexOf(e, mainFlex)
-			flexing = flexing or e.item ~= nil
-		end
 		local function lineOf(e)
 			local within = l.ItemLineAlignment.Name
 			if e.item and e.item.ItemLineAlignment ~= Enum.ItemLineAlignment.Automatic then
@@ -775,7 +953,7 @@ return function(host, env, heartbeat)
 			if now and not filled(e.obj) then
 				size = bare(e.obj, room, f)
 			else
-				size, laid = sizeIn(e.obj, room, f, nil, avail or box, true)
+				size, laid = sizeIn(e.obj, room, f, nil, avail or box, shares)
 			end
 			local own = uiScale(e.obj)
 			if flexing and not now and own > 0 then
@@ -799,7 +977,7 @@ return function(host, env, heartbeat)
 							size = vector(main, if stretches then size[main] else most * e.ratio, most)
 						end
 					end
-				elseif e.obj.AutomaticSize == Enum.AutomaticSize.None then
+				elseif prop(e.obj, "AutomaticSize") == Enum.AutomaticSize.None then
 					local d = limited(e.obj, sized(e.obj, box, f) / f)
 					size = limited(e.obj, vector(main, d[main] * own, d[cross])) * f
 				else
@@ -808,7 +986,7 @@ return function(host, env, heartbeat)
 				size = vector(main, math.max(size[main], 0), size[cross])
 			end
 			e.size = if now then vector(main, (laid or size)[main], e.reach) else size
-			if not line or (l.Wraps and line.main + pad + e.size[main] > box[main] + 1e-6) then
+			if not line or (wraps and line.main + pad + e.size[main] > box[main] + 1e-6) then
 				line = { members = {}, main = -pad, base = 0, grow = 1, shrink = 1 }
 				table.insert(lines, line)
 			end
@@ -820,6 +998,10 @@ return function(host, env, heartbeat)
 		-- do not count its UIScale.
 		local function hold(e, length, across)
 			return proportioned(e.obj, limited(e.obj, vector(main, math.min(length, e.along or length), across) / f), box / f) * f
+		end
+		local function regrows(obj)
+			local auto = prop(obj, "AutomaticSize")
+			return (auto == Enum.AutomaticSize.XY or auto == Enum.AutomaticSize[cross]) and uiScale(obj) > 0
 		end
 		-- A line shrinks no further than the members on it that do not stretch, or the
 		-- limits of those that do.
@@ -857,6 +1039,19 @@ return function(host, env, heartbeat)
 					if e.grow > 0 or e.shrink > 0 then
 						if math.abs(e.length - e.base) > 1e-6 then
 							e.size = hold(e, e.length, e.across or e.size[cross])
+							-- One that sizes itself across the line does so again for its new length.
+							if not e.ratio and regrows(e.obj) then
+								local own = uiScale(e.obj)
+								local fresh, first = sizeIn(
+									e.obj,
+									box,
+									f,
+									vector(main, e.size[main], sized(e.obj, box, f)[cross]),
+									vector(main, e.size[main], (avail or box)[cross]),
+									true
+								)
+								e.size = vector(main, e.size[main], math.max(fresh[cross], first[cross]) / own)
+							end
 						end
 					end
 					ln.main += pad + e.size[main]
@@ -894,6 +1089,16 @@ return function(host, env, heartbeat)
 			total += ln.length
 		end
 		local content = vector(main, longest, total + between * math.max(#lines - 1, 0))
+		if now and flexing and lines[1] then
+			-- Flexing decides how far members reach across the line.
+			local auto = prop(l.Parent, "AutomaticSize")
+			local length = if l.Wraps and not wraps
+				then math.max(longest, now[main])
+				elseif auto == Enum.AutomaticSize.XY or auto == Enum.AutomaticSize[main] then box[main]
+				else now[main]
+			local flexed = arrangeIn(l, origin, vector(main, length, box[cross]), f, nil, box).content
+			content = vector(main, content[main], flexed[cross])
+		end
 		if now or not lines[1] then
 			return { items = {}, content = content }
 		end
@@ -960,7 +1165,7 @@ return function(host, env, heartbeat)
 				if
 					not firstOf(e.obj, "UIAspectRatioConstraint")
 					and (bare.X > cell.X + 1e-6 or bare.Y > cell.Y + 1e-6)
-					and e.obj.AutomaticSize == Enum.AutomaticSize.None
+					and prop(e.obj, "AutomaticSize") == Enum.AutomaticSize.None
 				then
 					e.size = bare * own
 				end
@@ -1042,15 +1247,15 @@ return function(host, env, heartbeat)
 	-- A table lays its visible GuiObject siblings out as rows, or as columns when just
 	-- one of FillDirection Horizontal and MajorAxis ColumnMajor turns it, and their
 	-- visible GuiObject children as cells, always by LayoutOrder. A column is as wide as its
-	-- widest cell, within its cells' size limits, and a row as tall as its tallest,
-	-- within its cells' limits and its own. FillEmptySpaceColumns and FillEmptySpaceRows
+	-- widest cell, within its cells' size limits, and a row as tall as its tallest or what
+	-- that holds, within its cells' limits and its own. FillEmptySpaceColumns and FillEmptySpaceRows
 	-- fit them to the parent. A cell's aspect ratio sets its row from its column, or its
 	-- column from its row with DominantAxis Height. Constraints apply to a cell again in
 	-- its place, at whose top left it stays, and UIScale does last.
-	local function arrangeTable(l, origin, box, list, f)
+	local function arrangeTable(l, origin, box, list, f, now)
 		local function before(a, b)
-			if a.obj.LayoutOrder ~= b.obj.LayoutOrder then
-				return a.obj.LayoutOrder < b.obj.LayoutOrder
+			if prop(a.obj, "LayoutOrder") ~= prop(b.obj, "LayoutOrder") then
+				return prop(a.obj, "LayoutOrder") < prop(b.obj, "LayoutOrder")
 			end
 			return a.i < b.i
 		end
@@ -1068,6 +1273,8 @@ return function(host, env, heartbeat)
 			end
 		end
 		local rows, columns, cells, ratios = {}, {}, {}, {}
+		local pad = scaled(l.Padding, box, f)
+		local stacked = -pad[minor]
 		if f <= 0 then
 			f = 1e-9
 		end
@@ -1075,7 +1282,7 @@ return function(host, env, heartbeat)
 			local row = {}
 			-- A row with a layout of its own has no cells of the table's.
 			for i, child in if firstOf(e.obj, "UIGridStyleLayout") then {} else e.obj:GetChildren() do
-				if child:IsA("GuiObject") and child.Visible then
+				if child:IsA("GuiObject") and prop(child, "Visible") then
 					table.insert(row, { obj = child, i = i })
 				end
 			end
@@ -1087,16 +1294,17 @@ return function(host, env, heartbeat)
 			local within = constrain(e.obj, vector(major, math.max(box[major], reach[major]), box[minor]) / f, box / f) * f
 			local tl, br = padding(e.obj, within, f)
 			within = vector(major, math.max(within[major], reach[major]), within[minor]) - tl - br
-			local own = e.obj:GetStyled("Size")[major].Offset * f
+			local own = prop(e.obj, "Size")[major].Offset * f
 			within = vector(major, math.max(within[major], own), within[minor])
 			for j, cell in row do
 				columns[j] = columns[j] or track()
 				local own = constrain(cell.obj, sized(cell.obj, within, f) / f, within / f) * f
-				if cell.obj.AutomaticSize ~= Enum.AutomaticSize.None then
+				if prop(cell.obj, "AutomaticSize") ~= Enum.AutomaticSize.None then
 					own = automatic(cell.obj, own / f, f, within / f, own / f) * f
 				end
 				columns[j].size = math.max(columns[j].size, own[minor])
-				rows[r].size = math.max(rows[r].size, own[major])
+				stacked += own[minor] + pad[minor]
+				rows[r].size = math.max(rows[r].size, own[major], holds(cell.obj, within, f)[major])
 				limits(columns[j], cell.obj, minor)
 				limits(rows[r], cell.obj, major)
 				local ratio = firstOf(cell.obj, "UIAspectRatioConstraint")
@@ -1106,14 +1314,19 @@ return function(host, env, heartbeat)
 				end
 			end
 		end
-		local pad = scaled(l.Padding, box, f)
 		-- Each axis is first settled with nothing fixed. A ratio then fixes a column at its
 		-- row's first length times the ratio, or a row at its column's first length over it.
 		local function settle(tracks, axis, fill)
-			local length = if tracks[1] then -pad[axis] else 0
+			local length, held = if tracks[1] then -pad[axis] else 0, 0
 			for _, t in tracks do
-				-- A ratio's track passes its upper limit, but not its lower.
-				t.size = math.max(if t.fixed then t.size else math.min(t.size, t.max), t.min)
+				held += t.size
+			end
+			for _, t in tracks do
+				-- A ratio's track passes its upper limit, but not its lower. Tracks to fill
+				-- with nothing in any share the length by their limits alone.
+				if held > 0 or not fill then
+					t.size = math.max(if t.fixed then t.size else math.min(t.size, t.max), t.min)
+				end
 				length += t.size + pad[axis]
 			end
 			if fill then
@@ -1122,7 +1335,8 @@ return function(host, env, heartbeat)
 			end
 			return length
 		end
-		local wide, tall = l.FillEmptySpaceColumns, l.FillEmptySpaceRows
+		-- A parent sizing itself measures the table without filling anything.
+		local wide, tall = l.FillEmptySpaceColumns and not now, l.FillEmptySpaceRows and not now
 		local first = { rows = {}, columns = {} }
 		for i, t in rows do
 			first.rows[i] = table.clone(t)
@@ -1140,6 +1354,11 @@ return function(host, env, heartbeat)
 			t.size, t.fixed = if t.fixed then math.max(t.size, size) else size, true
 		end
 		local total = vector(major, settle(rows, major, tall), settle(columns, minor, wide))
+		-- With MajorAxis ColumnMajor the rows run across FillDirection, yet a parent sizing
+		-- itself counts them end to end along it too.
+		if now and l.MajorAxis == Enum.TableMajorAxis.ColumnMajor then
+			return { items = {}, content = vector(major, total[major], math.max(total[minor], stacked)) }
+		end
 		local start = origin
 			+ Vector2.new(align(l.HorizontalAlignment, box.X - total.X), align(l.VerticalAlignment, box.Y - total.Y))
 		local items = {}
@@ -1151,6 +1370,10 @@ return function(host, env, heartbeat)
 			local k = uiScale(e.obj)
 			local corner, area = inner(e.obj, pos + size:Min(Vector2.zero), size:Abs(), f * k)
 			area = area:Abs()
+			-- A row that sizes itself reads as nothing, though its cells keep their places.
+			if prop(e.obj, "AutomaticSize") ~= Enum.AutomaticSize.None then
+				items[e.obj].size = Vector2.zero
+			end
 			local across = 0
 			for j, cell in cells[r] do
 				local slot = vector(major, rows[r].size, columns[j].size) * k
@@ -1256,7 +1479,7 @@ return function(host, env, heartbeat)
 		elseif l:IsA("UIPageLayout") then
 			return arrangePages(l, origin, box, list, f)
 		elseif l:IsA("UITableLayout") then
-			return arrangeTable(l, origin, box, list, f)
+			return arrangeTable(l, origin, box, list, f, now)
 		end
 		return arrangeList(l, origin, box, list, f, now, avail)
 	end
@@ -1523,6 +1746,7 @@ return function(host, env, heartbeat)
 			window = window:Abs(),
 			box = box,
 			grows = grows,
+			keeps = Vector2.new(if kept(down, "Y") then thick else 0, if kept(across, "X") then thick else 0),
 			whole = if grows ~= Vector2.zero then frame else nil,
 			limit = Vector2.new(
 				if h then math.max(least.X - window.X, 0) else 0,
