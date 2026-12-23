@@ -222,6 +222,64 @@ fn heights(b: &Body, x: i32, z: i32) -> Vec<(i32, i32)> {
         _ => Vec::from_iter(filled(b.shape.as_ref(), &b.pose, &b.bounds, x, z)),
     }
 }
+/// What a span of terrain has for its part: this and the material.
+pub(super) const GROUND: u32 = 1 << 31;
+// The heights that terrain fills in the column of a cell, each with its material. Where the
+// surface goes on in the chunk below or above, it fills this one to its end.
+fn ground(id: u32, x: i32, z: i32) -> Vec<(i32, i32, u32)> {
+    let Some(surface) = crate::terrain::numbered(id) else {
+        return vec![];
+    };
+    let (x, z) = (x as f32, z as f32);
+    let low = surface.shape.compute_local_aabb();
+    let column = Aabb::new(V::new(x, low.mins.y, z), V::new(x + 1., low.maxs.y, z + 1.));
+    // The sides that face up and those that face down: how low and high each is here.
+    let mut sides: [Vec<(f32, f32, u8)>; 2] = [vec![], vec![]];
+    for (i, t, n) in crate::terrain::within(surface.mesh(), &column) {
+        if n.y.abs() < 1e-3 {
+            continue;
+        }
+        let ring = crate::terrain::cut(&t, x + EDGE, x + 1. - EDGE, z + EDGE, z + 1. - EDGE);
+        let Some(top) = ring.iter().copied().max_by(|a, b| a.y.total_cmp(&b.y)) else {
+            continue;
+        };
+        let lo = ring.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+        sides[usize::from(n.y < 0.)].push((lo, top.y, surface.material(i, top)));
+    }
+    // Sides that meet are one.
+    let [tops, bottoms] = sides.map(|mut list| {
+        list.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut all: Vec<(f32, f32, u8)> = vec![];
+        for s in list {
+            match all.last_mut() {
+                Some(last) if s.0 <= last.1 + EDGE => {
+                    if s.1 > last.1 {
+                        (last.1, last.2) = (s.1, s.2);
+                    }
+                }
+                _ => all.push(s),
+            }
+        }
+        all
+    });
+    let (start, end) = surface.span();
+    let mut spans = vec![];
+    let mut from = start.min(tops.first().map_or(start, |t| t.0 - 1.));
+    let mut below = bottoms.iter().peekable();
+    for (_, top, mat) in tops {
+        while let Some(b) = below.next_if(|b| b.0 < top) {
+            from = b.0;
+        }
+        let area = GROUND + u32::from(mat);
+        spans.push(((from + EDGE).floor() as i32, (top - EDGE).ceil() as i32, area));
+        from = top;
+    }
+    if let Some(b) = below.next() {
+        let mat = GROUND + u32::from(b.2);
+        spans.push(((b.0 + EDGE).floor() as i32, end as i32, mat));
+    }
+    spans
+}
 // The heights a piece of a union or a mesh fills in the column of a cell: of all it has
 // there, its top reaching into the stud above when it ends right at a whole one.
 fn clipped(hull: &ConvexPolyhedron, pose: &Pose, x: i32, z: i32) -> Option<(i32, i32)> {
@@ -403,6 +461,10 @@ impl<'a> Search<'a> {
         for id in self.world.nearby(&cell) {
             if self.blocks(id) {
                 let b = &self.world.parts[&id];
+                if b.shape.as_trimesh().is_some() {
+                    spans.extend(ground(id, x, z));
+                    continue;
+                }
                 spans.extend(heights(b, x, z).into_iter().map(|(lo, hi)| (lo, hi, id)));
             }
         }
@@ -419,7 +481,8 @@ impl<'a> Search<'a> {
         }
         spans.sort_unstable_by_key(|s| {
             // Of two tops as high a small one shows, such as a rug's in a floor.
-            let size = self.world.parts[&s.2].bounds.extents();
+            let part = self.world.parts.get(&s.2);
+            let size = part.map_or(V::splat(1e6), |b| b.bounds.extents());
             (Reverse((s.1, s.0)), (size.x * size.z) as i64, s.2)
         });
         let mut floors: Vec<Floor> = vec![];

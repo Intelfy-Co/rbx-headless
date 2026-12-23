@@ -59,6 +59,9 @@ pub fn ray(shape: &dyn Shape, pose: &Pose, p: V, d: V, limit: f32) -> Option<(f3
         )?;
         return (t <= limit.into()).then(|| (t as f32, pose.rotation * narrow(n)));
     }
+    if let Some(mesh) = shape.as_trimesh() {
+        return crate::terrain::ray(mesh, p, d, limit);
+    }
     let hit = shape.cast_ray_and_get_normal(pose, &parry3d::query::Ray::new(p, d), limit, false)?;
     Some((hit.time_of_impact, hit.normal))
 }
@@ -191,6 +194,8 @@ impl Body {
             (vec![V::ZERO], b.radius)
         } else if let Some(b) = shape.as_convex_polyhedron() {
             (b.points().to_vec(), 0.)
+        } else if let Some(t) = shape.as_triangle() {
+            (vec![t.a, t.b, t.c], 0.)
         } else {
             let b = shape.as_round_convex_polyhedron()?;
             (b.inner_shape.points().to_vec(), b.border_radius)

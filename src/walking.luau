@@ -303,7 +303,8 @@ return function(host, parts, terrainParts)
 		for i = 1, #list, 3 do
 			local part = parts[list[i]]
 			if part and (part.CanCollide or terrainParts[list[i]]) and not part:IsDescendantOf(h.Parent) and not (own and part:IsDescendantOf(own)) then
-				return part, terrainParts[list[i]] or part.Material
+				local at = p - V(0, (stand + reach) * list[i + 1], 0)
+				return part, host.terrainMaterial(list[i], at) or part.Material
 			end
 		end
 		return nil

@@ -30,6 +30,7 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     )?;
     bind(lua, host)?;
     crate::solid::bind(lua, host)?;
+    crate::terrain::bind(lua, host)?;
     crate::dynamics::bind(lua, host)
 }
 
@@ -39,7 +40,7 @@ use parry3d::{
     bounding_volume::{Aabb, BoundingVolume},
     math::{Pose, Rot3, Vector as V},
     query::{self, ContactManifold, PersistentQueryDispatcher, ShapeCastOptions},
-    shape::{Ball, Cuboid, Shape, SharedShape},
+    shape::{Ball, Cuboid, Shape, SharedShape, TriMesh, Triangle},
 };
 use std::{
     cell::RefCell,
@@ -87,6 +88,15 @@ impl Body {
             V::from_array(cf.0.w_axis.truncate().to_array()),
             Rot3::from_array(rot.to_array()),
         );
+        if let Some(surface) = crate::terrain::surface(kind) {
+            return Ok(Self {
+                pose: Pose::IDENTITY,
+                shape: surface.shape.clone(),
+                bounds: surface.shape.compute_local_aabb(),
+                solid,
+                carved: false,
+            });
+        }
         let half = vec(size).abs() * 0.5 * scale;
         if !pose.is_finite() || !half.is_finite() || !border.is_finite() {
             return Err(Error::runtime("nonfinite collision geometry"));
@@ -376,6 +386,11 @@ impl World {
                 {
                     hits.push((id, t, n));
                 }
+            } else if let Some(mesh) = b.shape.as_trimesh() {
+                let ball = (&Ball::new(r) as &dyn Shape, Pose::from_translation(p));
+                if let Some((t, n, _)) = over(mesh, ball, ball.0, d, 0.) {
+                    hits.push((id, t, n));
+                }
             } else if let Some((t, n)) = sweep(b, &Ball::new(r), &Pose::from_translation(p), d)
                 && t > 0.
             {
@@ -414,6 +429,12 @@ impl World {
         let speed = d.length() + gradient.abs() * (vec(size).abs() * 0.5).length();
         for id in self.nearby(&probe.bounds.merged(&end.bounds)) {
             let b = &self.parts[&id];
+            if let Some(mesh) = b.shape.as_trimesh() {
+                let from = (probe.shape.as_ref(), probe.pose);
+                let hit = over(mesh, from, end.shape.as_ref(), d, gradient);
+                hits.extend(hit.map(|(t, n, at)| (id, t, n, at)));
+                continue;
+            }
             let inside = query::intersection_test(
                 &probe.pose,
                 probe.shape.as_ref(),
@@ -645,17 +666,11 @@ impl World {
                 for id in self.nearby(&shape.compute_aabb(&pose)) {
                     let part = &self.parts[&id];
                     if self.blocks(id)
-                        && let Ok(Some(c)) = query::contact(
-                            &part.pose,
-                            part.shape.as_ref(),
-                            &pose,
-                            shape.as_ref(),
-                            0.,
-                        )
-                        && c.dist < -0.02
-                        && deepest.is_none_or(|(d, _)| c.dist < d)
+                        && let Some((dist, n)) = depth(part, shape.as_ref(), &pose)
+                        && dist < -0.02
+                        && deepest.is_none_or(|(d, _)| dist < d)
                     {
-                        deepest = Some((c.dist, c.normal1))
+                        deepest = Some((dist, n))
                     }
                 }
             }
@@ -781,7 +796,97 @@ impl Figure {
         self
     }
 }
+// Where a shape that moves by `d`, and grows by `gradient` into `end`, first touches the
+// front of a surface. The triangles that it starts on do not count.
+fn over(
+    mesh: &TriMesh,
+    (shape, at): (&dyn Shape, Pose),
+    end: &dyn Shape,
+    d: V,
+    gradient: f32,
+) -> Option<(f32, V, V)> {
+    let last = Pose::from_parts(at.translation + d, at.rotation);
+    let bounds = shape.compute_aabb(&at).merged(&end.compute_aabb(&last));
+    let mut best: Option<(f32, V, V)> = None;
+    for (_, t, n) in crate::terrain::within(mesh, &bounds) {
+        if n.dot(d) >= 0. && gradient <= 0. {
+            continue;
+        }
+        let (side, place) = piece(&t);
+        if query::intersection_test(&place, &side, &at, shape).is_ok_and(|h| h.intersecting) {
+            continue;
+        }
+        let hit = exact::solid((&side, &place), (shape, &at), end, d, gradient).unwrap_or_else(|| {
+            let opts = ShapeCastOptions {
+                stop_at_penetration: false,
+                ..ShapeCastOptions::with_max_time_of_impact(1.)
+            };
+            let h = query::cast_shapes(&place, V::ZERO, &side, &at, d, shape, opts).ok()??;
+            Some((h.time_of_impact, h.normal1, place * h.witness1))
+        });
+        if let Some(hit) = hit
+            && hit.1.dot(n) > 0.
+            && best.is_none_or(|b| hit.0 < b.0)
+        {
+            best = Some(hit);
+        }
+    }
+    best
+}
+// A triangle about its own middle, whose corners keep their last digits.
+fn piece(t: &Triangle) -> (Triangle, Pose) {
+    let m = (t.a + t.b + t.c) / 3.;
+    (Triangle::new(t.a - m, t.b - m, t.c - m), Pose::from_translation(m))
+}
+// How deep a shape is in a part and which way is out, as contact does. The sides of a
+// surface push out only the way they face.
+fn depth(part: &Body, shape: &dyn Shape, pose: &Pose) -> Option<(f32, V)> {
+    let Some(mesh) = part.shape.as_trimesh() else {
+        let c = query::contact(&part.pose, part.shape.as_ref(), pose, shape, 0.).ok()??;
+        return Some((c.dist, c.normal1));
+    };
+    let mut deepest: Option<(f32, V)> = None;
+    for (_, t, n) in crate::terrain::within(mesh, &shape.compute_aabb(pose)) {
+        let (side, place) = piece(&t);
+        let Ok(Some(c)) = query::contact(&place, &side, pose, shape, 0.) else {
+            continue;
+        };
+        // The nearest way out may lead along the side; the way it faces is the one.
+        let far = if c.normal1.dot(n) > 0.99 {
+            c.dist
+        } else {
+            let low = shape.as_support_map().map(|s| s.support_point(pose, -n));
+            low.map_or(c.dist, |p| (p - t.a).dot(n)).max(-2.)
+        };
+        if deepest.is_none_or(|(least, _)| far < least) {
+            deepest = Some((far, n));
+        }
+    }
+    deepest
+}
 fn sweep(b: &Body, s: &dyn Shape, at: &Pose, d: V) -> Option<(f32, V)> {
+    if let Some(mesh) = b.shape.as_trimesh() {
+        let mut best: Option<(f32, V)> = None;
+        let from = s.compute_aabb(at);
+        let bounds = Aabb::new(from.mins.min(from.mins + d), from.maxs.max(from.maxs + d));
+        for (_, t, n) in crate::terrain::within(mesh, &bounds) {
+            if n.dot(d) >= 0. {
+                continue;
+            }
+            let (side, place) = piece(&t);
+            let opts = ShapeCastOptions {
+                stop_at_penetration: false,
+                ..ShapeCastOptions::with_max_time_of_impact(1.)
+            };
+            if let Ok(Some(h)) = query::cast_shapes(&place, V::ZERO, &side, at, d, s, opts)
+                && h.normal1.dot(n) > 0.
+                && best.is_none_or(|b| h.time_of_impact < b.0)
+            {
+                best = Some((h.time_of_impact, h.normal1));
+            }
+        }
+        return best;
+    }
     let opts = ShapeCastOptions {
         stop_at_penetration: false,
         ..ShapeCastOptions::with_max_time_of_impact(1.)
