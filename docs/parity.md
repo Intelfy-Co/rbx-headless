@@ -487,15 +487,15 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 400. [x] **Conveyor belts and turntables.** (#78) A fixed part's velocity carries and turns the loose parts and characters on it.
 401. [x] **Throwing floors.** (#78) A fixed part whose velocity points up throws what lands on it.
 402. [x] **Moving platforms.** (#78) Fixed parts that scripts or tweens move push loose parts out at any speed, where raised ones used to pass through them.
-403. [x] **Character bodies.** Only a character's torso and head collide, as a box that turns with it, so doorways, ceilings and walls stop it where they do in Studio.
-404. [x] **Springy legs.** A humanoid's legs hold it over the ground as Studio's do, frame by frame: steps up to its torso, landings, rising floors.
-405. [x] **Edges and gaps.** A humanoid stands as far past an edge as in Studio, crosses narrow gaps, and stands between two levels.
-406. [x] **Walk speed on slopes.** WalkSpeed runs along a slope, not across it, and a humanoid stands as high over a slope as over flat ground.
-407. [x] **Walking into walls.** A wall turns a humanoid flat against it, and rubs.
-408. [x] **Low crates.** A character steps over a loose part lower than its torso without moving it, and pushes taller ones.
-409. [x] **Jump details.** A jump needs headroom, keeps its pace on its first frame, and rises as high as in Studio on R15 and R6 rigs and off seats.
-410. [x] **Climbing reach.** Climbers catch trusses and ladders from as far as in Studio, hang where they caught hold, and step over the top.
-411. [x] **Fallen bodies.** Fallen and ragdolled humanoids stay up on their legs, and platform-standing and seated ones drop onto their torso and bounce.
+403. [x] **Character bodies.** (#79) Only a character's torso and head collide, as a box that turns with it, so doorways, ceilings and walls stop it where they do in Studio.
+404. [x] **Springy legs.** (#79) A humanoid's legs hold it over the ground as Studio's do, frame by frame: steps up to its torso, landings, rising floors.
+405. [x] **Edges and gaps.** (#79) A humanoid stands as far past an edge as in Studio, crosses narrow gaps, and stands between two levels.
+406. [x] **Walk speed on slopes.** (#79) WalkSpeed runs along a slope, not across it, and a humanoid stands as high over a slope as over flat ground.
+407. [x] **Walking into walls.** (#79) A wall turns a humanoid flat against it, and rubs.
+408. [x] **Low crates.** (#79) A character steps over a loose part lower than its torso without moving it, and pushes taller ones.
+409. [x] **Jump details.** (#79) A jump needs headroom, keeps its pace on its first frame, and rises as high as in Studio on R15 and R6 rigs and off seats.
+410. [x] **Climbing reach.** (#79) Climbers catch trusses and ladders from as far as in Studio, hang where they caught hold, and step over the top.
+411. [x] **Fallen bodies.** (#79) Fallen and ragdolled humanoids stay up on their legs, and platform-standing and seated ones drop onto their torso and bounce.
 
 ## Keeping it current
 
