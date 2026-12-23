@@ -5028,30 +5028,42 @@ return function(host, env, world, heartbeat, signal)
 		return stand
 	end
 	-- A humanoid holds a climbable surface in front of it: a TrussPart, or a ladder of
-	-- parts. Eleven probes from its feet to the top of its head look ahead; a ladder
-	-- needs two rungs with a gap between them to catch, and some rung with a gap above
-	-- or below it to keep holding. Roblox does not document its ladder test. Returns
-	-- the surface's normal, flattened.
+	-- parts. Probes from a stud above its feet, or half a stud once it holds on, to the
+	-- top of its head look ahead; a ladder needs two rungs with a gap between them to
+	-- catch, and some rung with a gap above or below it to keep holding. How far they
+	-- reach and where they start is as Studio showed on 2026-12-22. Returns the
+	-- surface's normal, flattened, and how far to back off to hang at arm's length.
 	local function ladder(h, p, toward, scale, holding, stand)
-		local reach = 1.65 * scale
+		local r15 = h.RigType == Enum.HumanoidRigType.R15
+		local reach, rungs = (if r15 then 1.55 else 0.53) * scale, (if r15 then 0.8 else 0.53) * scale
 		local feet = p.Y - stand
 		local model = h.Parent
 		local runs, hits, misses, normal, last = 0, 0, 0, nil, false
-		for i = 0, 10 do
+		local away, back = 0, 0
+		for i = if holding then 1 else 2, 10 do
 			local at = V(p.X, feet + (0.05 + i * 0.5) * scale, p.Z)
-			local list = host.cast(at, toward * reach, 0)
+			local thick, list = 0, host.cast(at, toward * reach, 0)
+			if holding and #list == 0 then
+				-- Its hands are thicker than a ray, so it keeps hold between rungs.
+				thick = 0.08
+				list = host.cast(at, toward * reach, thick)
+			end
 			local found, n
 			for k = 1, #list, 3 do
 				local part = parts[list[k]]
 				if part and not terrainParts[list[k]] and part.CanCollide and not host.embodied(part) and not part:IsDescendantOf(model) then
-					found, n = part, list[k + 2]
+					local far = list[k + 1] * reach + thick
+					if part.ClassName == "TrussPart" or far <= rungs then
+						found, n, away = part, if thick > 0 then -toward else list[k + 2], far
+					end
 					break
 				end
 			end
 			if found and math.abs(n.Y) < 0.3 then
 				if found.ClassName == "TrussPart" then
-					return (n * flat).Unit
+					return (n * flat).Unit, math.max(reach - 0.01 - away, 0)
 				end
+				back = math.max(back, rungs - 0.01 - away)
 				hits += 1
 				normal = normal or (n * flat).Unit
 				if not last then
@@ -5064,7 +5076,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		if normal and (runs >= 2 or (holding and misses > 0)) then
-			return normal
+			return normal, back
 		end
 		return nil
 	end
@@ -5264,7 +5276,7 @@ return function(host, env, world, heartbeat, signal)
 		return { ride = ride, unseat = unseat, held = held, touch = touchSeats }
 	end)()
 	-- The ids of the collidable parts in a character's own model, such as a held
-	-- tool's, which its capsule passes through: in Roblox a character's own parts
+	-- tool's, which its body passes through: in Roblox a character's own parts
 	-- never block it. The model's parts are listed again when its descendants
 	-- change; nil when none collides.
 	function host.ownSolids(h, r)
@@ -5387,13 +5399,15 @@ return function(host, env, world, heartbeat, signal)
 		-- A humanoid whose root is in terrain water swims, as Roblox documents.
 		ensureGrid(p, p, 4 * scale)
 		local swim = not standing and enabled(h, S.Swimming) and host.inWater(p)
-		local hold
+		local hold, back
 		if not swim and not standing and enabled(h, S.Climbing) then
 			local toward = if climbing and r.ladder
 				then -r.ladder
 				elseif (r.dir * flat).Magnitude > 0.01 then (r.dir * flat).Unit
 				else nil
-			hold = toward and ladder(h, p, toward, scale, climbing, stand)
+			if toward then
+				hold, back = ladder(h, p, toward, scale, climbing, stand)
+			end
 			if hold and not climbing and r.dir:Dot(-hold) < 0.3 then
 				hold = nil
 			end
@@ -5401,8 +5415,13 @@ return function(host, env, world, heartbeat, signal)
 		if hold and (h.Jump or r.leap) and enabled(h, S.Jumping) then
 			hold = nil
 		end
+		local own = host.ownSolids(h, r)
+		local right, torso, headAt, head = WALK.body(h, r)
+		local function glide(u)
+			return host.glide(p, u, dt, right, torso, headAt, head, walkable, own)
+		end
 		local q, speed, floor, spin
-		local carried, turn = zero, 0
+		local carried, turn, press = zero, 0, nil
 		-- A jump leaves the ground 6% faster than JumpPower, or at the speed that reaches
 		-- JumpHeight.
 		local function takeoff()
@@ -5439,7 +5458,7 @@ return function(host, env, world, heartbeat, signal)
 			ensureGrid(p, p + (lateral + up * y) * dt, 4 * scale)
 			local u
 			u, r.shove, spin = host.moveCharacter(m.Parent, root, lateral + up * y, dt, false)
-			q, speed, floor = host.step(p, u, dt, scale, walkable, host.ownSolids(h, r), stand)
+			q, speed, floor = glide(u)
 			r.push, r.floorPart = u * flat, nil
 			stats.steps += 1
 			vel[root] = speed
@@ -5463,7 +5482,14 @@ return function(host, env, world, heartbeat, signal)
 			local side = (r.dir - into * along) * 0.7 * m.WalkSpeed
 			h.Jump = false
 			ensureGrid(p, p + (side + up * climb) * dt, 4 * scale)
-			q, speed, floor = host.step(p, side + into * 2 + up * climb, dt, scale, walkable, host.ownSolids(h, r), stand)
+			-- It hangs where it caught hold, as far out as it can reach.
+			local out = if climbing then zero else hold * (back / dt)
+			q, speed, floor = glide(side + out + up * climb)
+			if floor == 0 then
+				local ground, _, below = host.footing(p, right, torso, stand, walkable, own)
+				-- Climbing down, it steps off within a stud of the ground.
+				floor = if ground and q.Y <= ground + stand + (if climb < 0 then 1 else 0) then below else 0
+			end
 			speed = side + up * climb
 			r.push, r.floorPart = side, nil
 			stats.steps += 1
@@ -5477,22 +5503,45 @@ return function(host, env, world, heartbeat, signal)
 				state(h, S.Running)
 			end
 		else
-			-- What movers only offset the walk by is not part of it.
+			-- Its legs hold it over the ground they find, like a spring.
+			-- A fallen or ragdolled body stays up on them, and a lying one has none.
+			local ground, slope, below
+			local lying = r.state == S.PlatformStanding or r.state == S.Seated
+			if not lying then
+				ground, slope, below = host.footing(p, right, torso, stand, walkable, own)
+			end
+			r.near = ground ~= nil
+			local goal = ground and ground + stand
+			local on = goal and p.Y - goal <= WALK.over and v.Y <= WALK.over / dt
+			r.floorPart = if on then parts[below] else nil
 			-- The floor's own velocity where it stands carries it.
 			local rise = 0
-			local under = r.floorPart or (r.state == S.Running and r.floor ~= Enum.Material.Air and r.lastFloor)
+			local under = r.floorPart
 			-- One light enough to be shoved along carries nobody.
 			local loose = under and host.dyn.key(under)
 			if loose and loose.mass < host.keptMass(root) then
 				under = nil
 			end
-			if under and under.Parent and not standing then
+			if under and under.Parent then
 				carried, turn, rise = WALK.drift(under, p - up * stand)
 			end
-			local own, target = (v - (r.shove or zero)) * flat - carried, if standing then zero else r.dir * m.WalkSpeed
+			-- What movers only offset the walk by is not part of it. WalkSpeed is the speed
+			-- along a slope.
+			local before, target = (v - (r.shove or zero)) * flat - carried, if standing then zero else r.dir * m.WalkSpeed
+			if ground and slope.Y < 1 then
+				target /= math.max(1, (r.dir - up * (r.dir:Dot(slope) / slope.Y)).Magnitude)
+			end
+			-- ChangeState(Jumping) jumps even in the air, as Roblox's double jump
+			-- example relies on.
+			local jumped = not standing
+				and enabled(h, S.Jumping)
+				and (r.leap or (h.Jump and climbing))
 			local pace, lateral = target, target
-			if (own - target).Magnitude > 1e-3 then
-				pace, lateral = WALK.toward(own, target, if r.floorPart then WALK.grip(r) else WALK.air, dt)
+			if jumped then
+				-- It keeps its pace on the frame it jumps.
+				pace, lateral = before, before
+			elseif (before - target).Magnitude > 1e-3 then
+				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt)
 			end
 			-- A push walked off below a hundredth of a stud a second is gone.
 			if lateral.Magnitude < 0.01 and (standing or r.dir == zero) then
@@ -5501,51 +5550,90 @@ return function(host, env, world, heartbeat, signal)
 			pace += carried
 			lateral += carried
 			local y = v.Y
-			-- ChangeState(Jumping) jumps even in the air, as Roblox's double jump
-			-- example relies on.
-			local jumped = not standing
-				and enabled(h, S.Jumping)
-				and (r.leap or (h.Jump and climbing))
-			if jumped then
+			if jumped and WALK.headroom(h, r, parts) then
 				y = takeoff()
 			end
+			local seat = r.leap == "seat"
 			r.leap = nil
 			if jumped and h.Jump then
 				h.Jump = false
 			end
-			-- A floor whose velocity points up throws it.
-			if not jumped and r.floorPart and not host.dyn.key(r.floorPart) and rise > carried.Magnitude then
+			-- A fixed floor whose velocity points up throws it.
+			local thrown = not jumped and on and p.Y <= goal + 0.02 and not loose and rise > carried.Magnitude
+			if thrown then
 				y = math.max(y, WALK.throw * rise)
 			end
-			-- A fast character's step can miss the floor for a frame, which still counts.
-			r.aloft = if jumped then 9 elseif r.floor ~= Enum.Material.Air then 0 else (r.aloft or 9) + 1
-			local grounded = not standing and r.aloft <= 3
-			-- Gravity also acts in pieces, and a jump's own piece has none of it.
-			local g, skip = gravity * dt / WALK.pieces, if jumped then 1 else 0
-			local last = lateral + up * (y - g * (WALK.pieces - skip))
-			local mean = pace + up * (y - g * ((WALK.pieces + 1) / 2 - skip))
+			-- Gravity acts in pieces, and a jump's own have none of it: two for an R6 rig,
+			-- and none off a seat. The legs do not hold back a jump on its way up.
+			local lift
+			local free = if not jumped or seat then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
+			local flying = jumped or (r.state == S.Freefall and v.Y > 0)
+			local start = y
+			lift, y = WALK.hover(p.Y, start, if flying then nil else goal, slope, pace, gravity, dt, free)
+			if thrown then
+				-- The legs may push it off faster, but do not hold it back.
+				local thrust, off = WALK.hover(p.Y, start, nil, nil, pace, gravity, dt, free)
+				if off > y then
+					lift, y = thrust, off
+				end
+			end
+			local last = lateral + up * y
+			local mean = pace + up * lift
 			local u
-			u, r.shove, spin = host.moveCharacter(m.Parent, root, last, dt, grounded)
+			u, r.shove, spin = host.moveCharacter(m.Parent, root, last, dt, on and not jumped)
 			if u == last then
 				u = mean
 			else
 				last, mean = u, u
 			end
 			ensureGrid(p, p + u * flat * dt, 4 * scale)
-			q, speed, floor = host.step(p, u, dt, scale, walkable, host.ownSolids(h, r), stand)
+			local wall, normal, into
+			q, speed, floor, wall, normal, into = glide(u)
 			-- What was not deflected goes on at the frame's last velocity.
 			local slowed = (speed - mean) * flat
 			speed = V(
 				if slowed.Magnitude < 1e-3 then last.X else speed.X,
-				if floor == 0 and math.abs(speed.Y - mean.Y) < 1e-3 then last.Y else speed.Y,
+				if math.abs(speed.Y - mean.Y) < 1e-3 then last.Y else speed.Y,
 				if slowed.Magnitude < 1e-3 then last.Z else speed.Z
 			)
-			r.push, r.floorPart = u * flat, if floor ~= 0 then parts[floor] else nil
+			-- It rubs along a wall that it walks into.
+			if wall and not standing then
+				local along = (speed - carried) * flat
+				local lost = math.min(into * WALK.friction(r, parts[wall]), along.Magnitude)
+				if lost > 1e-3 then
+					speed -= along.Unit * lost
+					q -= along.Unit * (lost * dt)
+				end
+			end
+			if lying and floor ~= 0 and last.Y < -4 then
+				-- A lying body bounces.
+				speed = V(speed.X, -last.Y * WALK.bounce(r, parts[floor]), speed.Z)
+			end
+			if wall and not standing then
+				press = WALK.press(m.AutoRotate and r.dir, root, right, torso, normal, target, dt)
+			end
+			if floor == 0 and goal and not flying and q.Y - goal <= WALK.over then
+				floor = below
+			end
+			-- A torso that catches on an edge its legs do not reach slips off it.
+			local rest = not standing and floor ~= 0 and not ground and parts[floor]
+			if rest then
+				local at, half = rest.CFrame:PointToObjectSpace(q), rest.Size / 2
+				local away = (q - rest.CFrame * at:Min(half):Max(-half)) * flat
+				if away.Magnitude > 0.01 then
+					r.slip = (r.slip or WALK.start) + WALK.slip * dt
+					speed = V(speed.X, last.Y, speed.Z)
+					q += away.Unit * (r.slip * dt)
+				end
+			else
+				r.slip = nil
+			end
+			r.push = u * flat
 			stats.steps += 1
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
 			if floor ~= 0 and parts[floor] then
-				r.floorVelocity, r.lastFloor = parts[floor].AssemblyLinearVelocity, parts[floor]
+				r.floorVelocity = parts[floor].AssemblyLinearVelocity
 			end
 			-- A jump enters Jumping for a frame and then Freefall. A humanoid with no ground
 			-- within 2 studs of its feet for a tenth of a second enters Freefall too, and
@@ -5605,6 +5693,9 @@ return function(host, env, world, heartbeat, signal)
 			heading = WALK.face(r, root, r.dir, dt, not r.floorPart and not swim)
 		else
 			r.turning = nil
+		end
+		if press and not (hold or spin or facing) then
+			heading, r.turning = press, nil
 		end
 		if not (hold or spin or facing or heading) and turn ~= 0 then
 			spin = turn
@@ -5858,7 +5949,7 @@ return function(host, env, world, heartbeat, signal)
 									local p = c.root.Position
 									ensureGrid(p, p + shift, 4 * c.scale)
 									local own = rigs[c.h] and host.ownSolids(c.h, rigs[c.h])
-									local q = host.step(p, shift / dt, dt, c.scale, nil, own, c.stand)
+									local q = host.glide(p, shift / dt, dt, c.right, c.half, nil, nil, 0.65, own)
 									moveBy(c.h, c.root, (q - p) * flat)
 								end
 							end
@@ -5997,11 +6088,11 @@ return function(host, env, world, heartbeat, signal)
 	-- rest. Mass, friction and elasticity come from CurrentPhysicalProperties, friction
 	-- and elasticity averaging over a contact without their weights. Massless parts
 	-- add no mass unless every part is massless. Parts inside a model with a Humanoid
-	-- move with the character, which is a capsule of the character's mass. Each
-	-- frame the capsule starts at the character, moving at the velocity the
+	-- move with the character, which is a body of the character's mass. Each
+	-- frame the body starts at the character, moving at the velocity the
 	-- controller meant it to walk at, and touches only loose bodies: they push each
 	-- other by their masses, and the character's velocity becomes that velocity
-	-- with the contacts' change, which the controller then walks off. The capsule
+	-- with the contacts' change, which the controller then walks off. The body
 	-- neither falls nor turns and has no friction; a character standing on a body
 	-- weighs on it instead, and characters push each other in the character
 	-- controller (host.crowd). A dead
@@ -6611,7 +6702,7 @@ return function(host, env, world, heartbeat, signal)
 			-- Two parts that a ball socket, hinge or universal joint holds together do not
 			-- collide with each other. Other constraints leave them solid.
 			-- Enabled NoCollisionConstraints in the Workspace keep their two parts in it
-			-- from colliding; a character's capsule stands for its HumanoidRootPart.
+			-- from colliding; a character's body stands for its HumanoidRootPart.
 			local apart = {}
 			local all = items()
 			for _, c in all do
@@ -6624,7 +6715,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
-			-- A character's capsule never touches its own loose limbs.
+			-- A character's body never touches its own loose limbs.
 			for p, h in limbs do
 				local root = h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
 				if root and ids[root] and ids[p] then
@@ -7098,14 +7189,15 @@ return function(host, env, world, heartbeat, signal)
 			if rejoining then
 				rejoin()
 			end
-			-- Each character's capsule follows its root, and goes with it.
+			-- Each character's body follows its root, and goes with it.
 			local seen = {}
 			for _, h in humans do
 				local r = rigs[h]
 				local root = r and r.root
 				if root and root.Parent and (root:IsDescendantOf(world) or (client and client.forward[root])) and not host.loose(h) then
 					local scale = host.scaleOf(h.Parent) * host.heightOf(h.Parent)
-					local cf = CFrame.new(root.Position + up * (-0.35 * scale))
+					local right, torso, headAt, head = host.walk.body(h, r)
+					local cf = CFrame.fromMatrix(root.Position, right, up)
 					local sent = (r.push or vel[root] or zero) * flat
 					local k = capsules[h]
 					if not k then
@@ -7120,19 +7212,24 @@ return function(host, env, world, heartbeat, signal)
 								mass += part.Mass
 							end
 						end
-						D.body(k, cf, "character", {
-							{
+						local function box(at, half)
+							return {
 								id = ids[root],
-								cf = cf,
-								size = V(2.1, 5.3, 2.1) * scale,
-								kind = "Capsule",
+								cf = at,
+								size = half * 2,
+								kind = "Block",
 								friction = 0,
 								elasticity = root.CurrentPhysicalProperties.Elasticity,
 								collide = true,
 								group = bit,
 								mask = mask,
-							},
-						}, sent, nil, math.max(mass, root.Mass))
+							}
+						end
+						local list = { box(cf, torso) }
+						if head then
+							table.insert(list, box(cf * CFrame.new(headAt), head))
+						end
+						D.body(k, cf, "character", list, sent, nil, math.max(mass, root.Mass))
 						massOf[h] = math.max(mass, root.Mass)
 					else
 						D.place(k, cf, sent)
@@ -7187,14 +7284,21 @@ return function(host, env, world, heartbeat, signal)
 			host.physicsTime(started)
 			local fallen, awake = {}, #capsules > 0
 			for i = 1, #out, 5 do
-				-- A capsule that touched a body hands its velocity change to the character.
+				-- A character's body that touched another hands on its velocity change.
 				local h = capsuleOf[out[i]]
 				local r = h and rigs[h]
 				if r and sentOf[h] and (not client or r.root:IsDescendantOf(world) or host.mover(h) == client.forward[h]) then
 					local change = out[i + 2] - sentOf[h]
 					if change.Magnitude > 1e-3 then
 						local v = vel[r.root] or zero
-						vel[r.root] = sentOf[h] + change + up * v.Y
+						-- One that walks into a body stops there and does not spring back.
+						local sent = sentOf[h]
+						local pace = sent.Magnitude
+						local along = if pace > 1e-3 then change:Dot(sent) / pace else 0
+						if along < -pace and along >= -2 * pace then
+							change -= sent * ((along + pace) / pace)
+						end
+						vel[r.root] = sent + change + up * v.Y
 					end
 				end
 				local body = byKey[out[i]]
@@ -7786,7 +7890,7 @@ return function(host, env, world, heartbeat, signal)
 				local seat = h.SeatPart
 				host.seats.unseat(h, r)
 				h.Jump = false
-				r.leap = seat ~= nil or nil
+				r.leap = if seat ~= nil then "seat" else nil
 				return if seat then S.Jumping else S.Running
 			end
 			return if h.Sit then nil else S.Running
@@ -7807,7 +7911,7 @@ return function(host, env, world, heartbeat, signal)
 		elseif now == S.FallingDown then
 			return if r.age >= 180 then S.GettingUp else nil
 		elseif now == S.Ragdoll then
-			return if r.floor ~= Enum.Material.Air then S.GettingUp else nil
+			return if r.near then S.GettingUp else nil
 		elseif now == S.Swimming and not host.inWater(r.root.Position) then
 			return S.GettingUp
 		end
@@ -10543,7 +10647,7 @@ return function(host, env, world, heartbeat, signal)
 				}
 			end
 		end
-		-- The character controller's capsule, a hundredth of a stud wider.
+		-- A capsule around the whole character, a hundredth of a stud wider.
 		function host.touchTools(h, root, scale)
 			if not next(handles) then
 				return

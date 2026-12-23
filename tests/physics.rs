@@ -208,9 +208,9 @@ fn humanoids_climb_slopes_up_to_their_max_slope_angle() {
   task.wait(0.5)
  end
  -- The default MaxSlopeAngle of 89 degrees climbs a 50-degree slope at the walk speed
- -- across, and the humanoid stands still on it.
+ -- along it, as in Studio, and the humanoid stands still on it.
  assert(h.MaxSlopeAngle==89)
- walk(0,0.75)
+ walk(0,1.1)
  local at=root.Position
  assert(at.Y>10 and at.X>14,tostring(at))
  task.wait(1.5)
@@ -987,7 +987,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  task.wait(1)
  assert(h:GetState()==S.Climbing and states[1]==S.Climbing and speeds[1]==0.7*16, tostring(h:GetState()))
  assert(math.abs(root.AssemblyLinearVelocity.Y-11.2)<1e-3 and root.Position.Y>6, tostring(root.Position))
- assert(math.abs(root.Position.X-7.95)<0.1 and root.CFrame.LookVector:Dot(V(1,0,0))>0.99)
+ assert(math.abs(root.Position.X-7.36)<0.03 and root.CFrame.LookVector:Dot(V(1,0,0))>0.99)
  -- With no input it hangs still.
  h:Move(V(0,0,0))
  task.wait(0.1)
@@ -1044,7 +1044,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  assert(h:GetState()==S.Climbing and root.Position.Y>6, tostring(root.Position))
  root.CFrame=CFrame.new(-3,3,-30)
  task.wait(1)
- assert(h:GetState()==S.Running and root.Position.Y<3.3 and root.Position.X<-0.9, tostring(root.Position))
+ assert(h:GetState()==S.Running and root.Position.Y<3.3 and root.Position.X<-0.45, tostring(root.Position))
  h:Move(V(0,0,0))
 
  -- AgentCanClimb lets a path climb a truss up a tower's side, at the Climb cost.
@@ -1181,8 +1181,17 @@ fn characters_and_loose_bodies_push_each_other() {
  root.CFrame=CFrame.new(0,3,0)
  task.wait(0.5)
 
- -- Walking into a light crate pushes it along.
- local crate=part(V(6,1,0),V(2,2,2))
+ -- A low crate is stepped over and stays where it is, as in Studio.
+ local low=part(V(6,1,0),V(2,2,2))
+ task.wait(0.5)
+ h:Move(V(1,0,0))
+ task.wait(1)
+ assert((low.Position-V(6,1,0)).Magnitude<0.05 and root.Position.X>12, tostring(low.Position).." "..tostring(root.Position))
+ low:Destroy()
+ h:Move(V(0,0,0))
+ root.CFrame=CFrame.new(0,3.2,0)
+ -- Walking into a light crate too tall to step over pushes it along.
+ local crate=part(V(6,2,0),V(4,4,4))
  task.wait(0.5)
  h:Move(V(1,0,0))
  task.wait(2)
@@ -1208,12 +1217,12 @@ fn characters_and_loose_bodies_push_each_other() {
  assert(root.AssemblyLinearVelocity.Z>20 and ball.AssemblyLinearVelocity.Z<55, tostring(root.AssemblyLinearVelocity).." "..tostring(ball.AssemblyLinearVelocity))
  task.wait(1)
  assert(root.Position.Z>65, tostring(root.Position))
- -- A small, light part barely moves it, and bounces off.
+ -- A small, light part that hits its chest barely moves it, and bounces off.
  ball:Destroy()
  root.CFrame=CFrame.new(40,3,0)
  task.wait(1)
  local before=root.Position
- local pebble=part(V(40,3,-3),V(1,1,1),0.1)
+ local pebble=part(V(40,3.7,-3),V(1,1,1),0.1)
  task.wait()
  pebble.AssemblyLinearVelocity=V(0,0,30)
  task.wait(0.1)
@@ -5358,4 +5367,276 @@ fn animated_limbs_and_welds_keep_unit_frames() {
         "#,
         true,
     );
+}
+// What Studio's playtest server gave on 2026-12-22 for the default R15 and R6 rigs.
+const RIGS: &str = r#"
+ local V=Vector3.new
+ local S=Enum.HumanoidStateType
+ local R15,R6=Enum.HumanoidRigType.R15,Enum.HumanoidRigType.R6
+ local function part(size,at,class)
+  local q=Instance.new(class or "Part") q.Anchored=true q.Size=size q.Position=at q.Parent=workspace
+  return q
+ end
+ local function rig(at,kind,yaw)
+  local m=game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),kind or R15)
+  m:PivotTo(CFrame.new(at)*CFrame.Angles(0,math.rad(yaw or 0),0)) m.Parent=workspace
+  return m.Humanoid,m.PrimaryPart
+ end
+ local function near(got,want,by,what)
+  assert(math.abs(got-want)<=by,what..": "..got.." should be "..want)
+ end
+ part(V(400,1,2000),V(0,-0.5,0))
+"#;
+#[test]
+fn only_a_characters_torso_and_head_collide() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ -- Doorways 2.1 studs wide let it through and 1.5 do not; it fits under 5.6 studs.
+ for i,kind in {R15,R6} do
+  for j,wide in {1.5,2.1} do
+   local z=(i*2+j)*40
+   part(V(2,20,10),V(10,10,z-wide/2-5)) part(V(2,20,10),V(10,10,z+wide/2+5))
+   local h,root=rig(V(2,3.2,z),kind)
+   table.insert(runs,{h,root,function() if j==1 then near(root.Position.X,8.5,0.05,"doorway") else assert(root.Position.X>15,"door "..root.Position.X) end end})
+  end
+  for j,high in {4.8,5.6} do
+   local z=-(i*2+j)*40
+   part(V(20,10,20),V(18,high+5,z))
+   local h,root=rig(V(2,3.2,z),kind)
+   table.insert(runs,{h,root,function() assert((root.Position.X>15)==(j==2),"ceiling "..high.." "..root.Position.X) end})
+  end
+ end
+ -- Its box turns with it: half a stud deep, and a stud to its side.
+ part(V(2,20,20),V(4,10,0))
+ local side,flank=rig(V(1,3.2,-5)) side.AutoRotate=false
+ table.insert(runs,{side,flank,function() near(flank.Position.X,2,0.02,"side") end})
+ local front,chest=rig(V(1,3.2,5),R6,-90)
+ table.insert(runs,{front,chest,function() near(chest.Position.X,2.5,0.02,"front") end})
+ task.wait(0.5)
+ for _,r in runs do r[1]:Move(V(1,0,0)) end
+ task.wait(1.2)
+ for _,r in runs do r[3]() end
+ "#
+    ));
+}
+#[test]
+fn a_humanoids_legs_hold_it_up_like_a_spring() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local stand=3.192
+ -- A stud too low, it rises as Studio's does, frame by frame.
+ local h,root=rig(V(0,3.2,0))
+ task.wait(0.5)
+ near(root.Position.Y,stand,0.002,"stand")
+ root.CFrame=CFrame.new(0,stand-1,0) root.AssemblyLinearVelocity=V(0,0,0)
+ for i,y in {2.535,2.819,2.986,3.080,3.131,3.159,3.174,3.182} do
+  task.wait() near(root.Position.Y,y,0.01,"frame "..i)
+ end
+ -- It gives under a hard landing, and recovers.
+ root.CFrame=CFrame.new(0,stand+60,0) root.AssemblyLinearVelocity=V(0,0,0)
+ local low=9
+ for i=1,70 do task.wait() low=math.min(low,root.Position.Y) end
+ assert(low>2 and low<2.5,"lowest "..low)
+ near(root.Position.Y,stand,0.002,"recovered")
+ -- It steps onto anything lower than its torso without slowing, and nothing higher.
+ local runs={}
+ for i,case in {{R15,2.2,true},{R15,2.4,false},{R6,2,true},{R6,2.2,false}} do
+  part(V(20,case[2],10),V(18,case[2]/2,i*30))
+  local h,root=rig(V(2,3.2,i*30),case[1])
+  table.insert(runs,{h,root,case})
+ end
+ task.wait(0.5)
+ for _,r in runs do r[1]:Move(V(1,0,0)) end
+ task.wait(1)
+ for _,r in runs do
+  if r[3][3] then
+   assert(r[2].Position.X>17,r[3][2].." "..r[2].Position.X)
+   near(r[2].Position.Y,(if r[3][1]==R15 then stand else 3)+r[3][2],0.02,"on the step")
+  else
+   near(r[2].Position.X,7.5,0.1,"blocked")
+  end
+ end
+ -- Riding a rising floor it lags behind, as its legs give.
+ local lift=part(V(12,1,12),V(100,0.5,0))
+ local _,rider=rig(V(100,4.2,0))
+ task.wait(0.4)
+ for i=1,60 do lift.Position+=V(0,10/60,0) lift.AssemblyLinearVelocity=V(0,10,0) task.wait() end
+ assert(rider.Position.Y-lift.Position.Y-0.5<3.15 and rider.Position.Y-lift.Position.Y-0.5>2.6,tostring(rider.Position.Y-lift.Position.Y-0.5))
+ "#
+    ));
+}
+#[test]
+fn a_humanoid_stands_where_its_legs_reach_the_ground() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ workspace.Part:Destroy()
+ local runs={}
+ -- 0.8 studs past an edge at its side, but not a whole one; 0.3 in front, but not 0.55.
+ for i,case in {{0.8,0,true},{1,0,false},{0.3,-90,true},{0.55,-90,false}} do
+  for j,kind in {R15,R6} do
+   local z=(i*2+j)*30
+   part(V(20,1,20),V(-10,-0.5,z))
+   local h,root=rig(V(case[1],3.2,z),kind,case[2])
+   table.insert(runs,{h,root,case,if kind==R15 then 3.192 else 3})
+  end
+ end
+ -- Over two levels it stands on the average of what its legs find front to back.
+ part(V(20,1,20),V(-10,-0.5,-60)) part(V(20,1,20),V(10,0.5,-60))
+ local _,both=rig(V(-0.3,4,-60),R15,-90)
+ -- It crosses a gap of a stud and a half without falling in.
+ part(V(20,1,20),V(-10,-0.5,-120)) part(V(20,1,20),V(11.5,-0.5,-120))
+ local walker,feet=rig(V(-6,3.2,-120))
+ task.wait(0.8)
+ for _,r in runs do
+  if r[3][3] then near(r[2].Position.Y,r[4],0.01,"held "..r[3][1]) assert(r[1]:GetState()==S.Running)
+  else assert(r[2].Position.Y<-10 and r[1]:GetState()==S.Freefall,r[3][1].." "..r[2].Position.Y) end
+ end
+ near(both.Position.Y,3.59,0.01,"two levels")
+ walker:Move(V(1,0,0))
+ local low=9
+ for i=1,50 do task.wait() low=math.min(low,feet.Position.Y) end
+ near(low,3.07,0.02,"over the gap")
+ "#
+    ));
+}
+#[test]
+fn walk_speed_runs_along_slopes() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ for i,case in {{20,2.99},{45,2.74},{60,2.62}} do
+  local a=math.rad(case[1])
+  local q=part(V(80,1,10),V(0,0,0))
+  q.CFrame=CFrame.new(0,60,i*30)*CFrame.Angles(0,0,a)
+  local h,root=rig(V(-10,60-10*math.tan(a)+0.5/math.cos(a)+3.2,i*30))
+  table.insert(runs,{h,root,a,case[2]})
+ end
+ local function gap(r) local p=r[2].Position return p.Y-(60+p.X*math.tan(r[3])+0.5/math.cos(r[3])) end
+ task.wait(0.6)
+ -- It stands as high above the slope under it as over flat ground, and does not slide.
+ for _,r in runs do near(gap(r),3.192,0.01,"standing") r[1]:Move(V(1,0,0)) end
+ task.wait(0.5)
+ for _,r in runs do
+  near(r[2].AssemblyLinearVelocity.X,16*math.cos(r[3]),0.05,"across")
+  near(gap(r),r[4],0.1,"walking up")
+ end
+ "#
+    ));
+}
+#[test]
+fn walls_turn_a_humanoid_flat_and_rub() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ part(V(2,20,200),V(4,10,0))
+ local runs={}
+ for i,case in {{30,0},{45,0},{80,90}} do
+  local h,root=rig(V(1,3.2,i*20),R6,-90+case[1]) h.AutoRotate=false
+  table.insert(runs,{h,root,V(1,0,0),case[2]})
+ end
+ local slider,shoulder=rig(V(1,3.2,-40),R6)
+ task.wait(0.5)
+ for _,r in runs do r[1]:Move(r[3]) end
+ slider:Move(V(1,0,1).Unit)
+ task.wait(0.7)
+ for _,r in runs do
+  local _,yaw=r[2].CFrame:ToOrientation()
+  near(math.deg(yaw)+90,r[4],1,"turned")
+ end
+ -- Walking into the wall at 45 degrees, friction takes 3.4 studs a second.
+ near(shoulder.Position.X,2.5,0.02,"beside the wall")
+ near(shoulder.AssemblyLinearVelocity.Z,7.9,0.1,"rubbing")
+ "#
+    ));
+}
+#[test]
+fn jumps_need_headroom_and_keep_their_pace() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ for i,case in {{R15,6.5,3.19},{R15,8.5,6.24},{R6,6.1,3},{R6,8.5,6.5}} do
+  part(V(20,10,20),V(0,case[2]+5,i*30))
+  local h,root=rig(V(0,3.2,i*30),case[1])
+  local r={h,root,case[3],0,{}}
+  h.StateChanged:Connect(function(_,s) table.insert(r[5],s.Name) end)
+  table.insert(runs,r)
+ end
+ task.wait(0.5)
+ for _,r in runs do table.clear(r[5]) r[1].Jump=true end
+ for i=1,40 do task.wait() for _,r in runs do r[4]=math.max(r[4],r[2].Position.Y) end end
+ for _,r in runs do
+  near(r[4],r[3],0.05,"top")
+  assert(r[5][1]=="Jumping" and r[5][2]=="Freefall",table.concat(r[5]," "))
+ end
+ -- A standing jump gathers speed as in the air from its second frame.
+ for i,case in {{R15,47.3,10.46},{R6,48.1,10.48}} do
+  local h,root=rig(V(60,3.2,i*30),case[1])
+  task.wait(0.5)
+  h.Jump=true h:Move(V(1,0,0))
+  task.wait() task.wait()
+  near(root.AssemblyLinearVelocity.Y,case[2],0.1,"rising")
+  near(root.Position.X,60.02,0.01,"first frames")
+  local top=0
+  for i=3,16 do task.wait() top=math.max(top,root.Position.Y) if i==8 then near(root.Position.X,61,0.01,"eighth frame") end end
+  near(top,case[3],0.02,"peak")
+ end
+ "#
+    ));
+}
+#[test]
+fn climbers_hang_at_arms_length_and_step_over_the_top() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ for i,case in {{R15,7.36},{R6,8.48}} do
+  part(V(2,6,2),V(10,3,i*30),"TrussPart") part(V(10,1,10),V(16,5.5,i*30))
+  local h,root=rig(V(6,3.2,i*30),case[1],-90)
+  table.insert(runs,{h,root,case[2],if i==1 then 9.192 else 9})
+ end
+ for i=0,11 do part(V(0.4,0.4,4),V(10,0.8+i*1.5,-60)) end
+ local h,hands=rig(V(6,3.2,-60),R15,-90)
+ task.wait(0.5)
+ for _,r in runs do r[1]:Move(V(1,0,0)) end
+ h:Move(V(1,0,0))
+ task.wait(0.4)
+ for _,r in runs do assert(r[1]:GetState()==S.Climbing) near(r[2].Position.X,r[3],0.02,"truss") end
+ assert(h:GetState()==S.Climbing) near(hands.Position.X,8.96,0.02,"ladder")
+ task.wait(1)
+ for _,r in runs do assert(r[2].Position.X>14 and r[1]:GetState()==S.Running) near(r[2].Position.Y,r[4],0.01,"on top") end
+ -- It keeps hold all the way up, and steps off within a stud of the ground.
+ assert(h:GetState()==S.Climbing) near(hands.AssemblyLinearVelocity.Y,11.2,0.01,"climbing")
+ h:Move(V(-1,0,0))
+ repeat task.wait() until h:GetState()~=S.Climbing
+ assert(hands.Position.Y>3.7 and hands.Position.Y<4.4,tostring(hands.Position))
+ "#
+    ));
+}
+#[test]
+fn fallen_bodies_stay_up_and_lying_ones_bounce() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ for i,state in {S.FallingDown,S.Ragdoll} do
+  local h,root=rig(V(0,3.2,i*20)) h:SetStateEnabled(S.GettingUp,false)
+  table.insert(runs,{h,root,state})
+ end
+ local lying,back=rig(V(0,3.2,-20))
+ task.wait(0.5)
+ for _,r in runs do r[1]:ChangeState(r[3]) end
+ lying.PlatformStand=true
+ local ys={}
+ for i=1,60 do task.wait() ys[i]=back.Position.Y end
+ for _,r in runs do assert(r[1]:GetState()==r[3]) near(r[2].Position.Y,3.192,0.01,r[3].Name) end
+ local again=math.max(ys[11],ys[12],ys[13],ys[14])
+ near(again,1.5,0.05,"bounce") near(ys[60],1,0.01,"at rest")
+ "#
+    ));
 }
