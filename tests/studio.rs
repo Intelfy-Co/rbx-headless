@@ -2,16 +2,19 @@
 //! the one Studio gave. See tests/studio/README.md.
 use std::{collections::BTreeMap, fs, process::Command};
 
-// How a recording ran: as a server script, one with deferred signals, or a LocalScript.
+// How a recording ran: as a server script, one with deferred signals, a LocalScript, or
+// a server script with a player in the game.
 #[derive(Clone, Copy, PartialEq)]
 enum Ran {
     Server,
     Deferred,
     Client,
+    Joined,
+    JoinedDeferred,
 }
-use Ran::{Client, Deferred, Server};
+use Ran::{Client, Deferred, Joined, JoinedDeferred, Server};
 
-const FILES: [(&str, &str, Ran); 52] = [
+const FILES: [(&str, &str, Ran); 59] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -50,6 +53,13 @@ const FILES: [(&str, &str, Ran); 52] = [
     ("births", "births", Server),
     ("writes", "writes", Server),
     ("reports", "reports", Server),
+    ("spawns", "spawns", Joined),
+    ("spawns", "spawns-deferred", JoinedDeferred),
+    ("starters", "starters", Joined),
+    ("gear", "gear", Joined),
+    ("gear", "gear-deferred", JoinedDeferred),
+    ("leavings", "leavings", Joined),
+    ("leavings", "leavings-deferred", JoinedDeferred),
     ("layouts", "layouts", Client),
     ("interfaces", "interfaces", Client),
     ("measures", "measures", Client),
@@ -69,7 +79,7 @@ const FILES: [(&str, &str, Ran); 52] = [
 // A place whose only script is the recorded one, as it was in Studio. The test holds
 // Studio's answers, so it can print the cases that are not the same to the letter.
 fn place(source: &str, answers: &str, ran: Ran) -> String {
-    let behavior = if ran == Deferred {
+    let behavior = if matches!(ran, Deferred | JoinedDeferred) {
         "<token name=\"SignalBehavior\">2</token>"
     } else {
         ""
@@ -313,10 +323,9 @@ fn scripts_answer_as_they_did_in_studio() {
             fs::write(&file, place(&source, &recorded(script, recording), *ran)).unwrap();
             let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
                 .args(["--timeout", "300"])
-                .args(if *ran == Client {
-                    ["--play", "--players", "1"].as_slice()
-                } else {
-                    ["--players", "0"].as_slice()
+                .args(match ran {
+                    Client | Joined | JoinedDeferred => ["--play", "--players", "1"].as_slice(),
+                    _ => ["--players", "0"].as_slice(),
                 })
                 .arg("-p")
                 .arg(&file)

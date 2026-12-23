@@ -77,7 +77,7 @@ return function(host, env)
 		grip.Parent = hand
 		host.placeJoints(state.character)
 	end
-	local function equip(tool, from)
+	local function equip(tool, from, moved)
 		local character = tool.Parent
 		if
 			held[tool]
@@ -101,7 +101,13 @@ return function(host, env)
 			handle.CanCollide = false
 		end
 		state.mouse = host.toolMouse(if me and me == player then player else nil)
+		-- Its parent is still being set while an Equipped handler runs, so no handler can
+		-- set it again.
+		host.moving[tool] = moved or host.moving[tool]
 		tool.Equipped:fire(state.mouse)
+		if moved then
+			host.moving[tool] = nil
+		end
 		if from and from:IsA("Backpack") and not me and player and headless.clientGame(player) then
 			env.task.delay(0.045, weld, tool, state)
 		else
@@ -185,7 +191,19 @@ return function(host, env)
 			dropped[tool] = nil
 		end
 		if parent ~= old then
-			equip(tool, old)
+			equip(tool, old, true)
+		end
+	end
+	-- A character that leaves its Workspace lets go of its tools first.
+	function host.letGo(o, to)
+		if not next(held) then
+			return
+		end
+		for tool, state in table.clone(held) do
+			local character = state.character
+			if (character == o or character:IsDescendantOf(o)) and not (to and (to.ClassName == "Workspace" or to:FindFirstAncestorOfClass("Workspace"))) then
+				release(tool)
+			end
 		end
 	end
 	method("ContextActionService", "GetCurrentLocalToolIcon", function(cas)

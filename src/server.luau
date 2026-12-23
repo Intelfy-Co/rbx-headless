@@ -316,6 +316,7 @@ function host.refillBackpack(player)
 		end
 	end
 	local backpack = Instance.new("Backpack")
+	backpack.Parent = player
 	for _, from in { game:GetService("StarterPack"), gear } do
 		for _, o in from:GetChildren() do
 			local copy = o:Clone()
@@ -324,12 +325,10 @@ function host.refillBackpack(player)
 			end
 		end
 	end
-	backpack.Parent = player
 end
 -- Each spawn empties the PlayerGui, on the server and of what the client made itself,
 -- and copies StarterGui into it again. LayerCollectors whose ResetOnSpawn is false stay,
--- and are copied on the first spawn alone. Roblox does this after CharacterAdded, whose
--- deferred handlers find it done; here handlers run at once, so it is done before.
+-- and are copied on the first spawn alone.
 local dressed = {}
 local function resets(o)
 	return not o:IsA("LayerCollector") or o.ResetOnSpawn
@@ -399,7 +398,7 @@ function headless.join(id, name)
 	end
 	if host.playing and player.Parent == players then
 		if players.CharacterAutoLoads and not player.Character then
-			player:LoadCharacter()
+			host.loadCharacter(player)
 		end
 		if not host.noClients and not host.joining then
 			host.launchClient(player)

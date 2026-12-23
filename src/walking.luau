@@ -310,7 +310,7 @@ return function(host, parts, terrainParts)
 	end
 	-- One held by an anchored part still tells the floor from the air.
 	function WALK.held(h, r, p, stand, dt)
-		local S = Enum.HumanoidStateType
+		local S = host.enumItems(Enum.HumanoidStateType)
 		local ground, material = WALK.below(h, p, stand, WALK.over * stand)
 		r.floor = if ground then material else Enum.Material.Air
 		r.lost = if ground then 0 else (r.lost or 0) + dt

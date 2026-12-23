@@ -641,7 +641,8 @@ fn characters_spawn_on_their_teams_spawn_locations() {
         assert(seen[100] and seen[0] and not seen[-100])
         -- Disabled spawns take no one.
         neutral.Enabled, blueSpawn.Enabled = false, false
-        assert(spawnX() == 0 and p.Character.HumanoidRootPart.Position.Y == 5)
+        local x, y = spawnX(), p.Character.HumanoidRootPart.Position.Y
+        assert(x == 0 and math.abs(y - 103.2) < 0.01, y)
         neutral.Enabled, blueSpawn.Enabled = true, true
         -- RespawnLocation wins when it is open to the player, and is ignored otherwise.
         p.RespawnLocation = neutral
@@ -3639,7 +3640,7 @@ fn the_default_camera_follows_the_local_character() {
     let root = tempfile::tempdir().unwrap();
     let project = r#"{"name":"camera","tree":{"$className":"DataModel",
         "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
-        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#;
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}},"Pad":{"$className":"SpawnLocation","$properties":{"Anchored":true,"Duration":0,"Size":[4,1,4],"Position":[0,-0.5,0]}}}}}"#;
     fs::write(root.path().join("default.project.json"), project).unwrap();
     fs::write(
         root.path().join("Server.server.luau"),
@@ -4232,7 +4233,7 @@ fn the_default_camera_keeps_parts_from_hiding_the_character() {
         root.path().join("default.project.json"),
         r#"{"name":"camera","tree":{"$className":"DataModel",
         "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
-        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#,
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}},"Pad":{"$className":"SpawnLocation","$properties":{"Anchored":true,"Duration":0,"Size":[4,1,4],"Position":[0,-0.5,0]}}}}}"#,
     )
     .unwrap();
     fs::write(root.path().join("Server.server.luau"), "").unwrap();
@@ -4340,7 +4341,7 @@ fn mouse_lock_puts_the_camera_over_the_shoulder() {
         root.path().join("default.project.json"),
         r#"{"name":"camera","tree":{"$className":"DataModel",
         "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
-        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#,
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}},"Pad":{"$className":"SpawnLocation","$properties":{"Anchored":true,"Duration":0,"Size":[4,1,4],"Position":[0,-0.5,0]}}}}}"#,
     )
     .unwrap();
     fs::write(root.path().join("Server.server.luau"), "").unwrap();
@@ -4442,7 +4443,7 @@ fn other_camera_types_follow_roblox_camera_scripts() {
         root.path().join("default.project.json"),
         r#"{"name":"camera","tree":{"$className":"DataModel",
         "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
-        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,1,400],"Position":[0,-0.5,0]}}}}}"#,
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,1,400],"Position":[0,-0.5,0]}},"Pad":{"$className":"SpawnLocation","$properties":{"Anchored":true,"Duration":0,"Size":[4,1,4],"Position":[0,-0.5,0]}}}}}"#,
     )
     .unwrap();
     fs::write(root.path().join("Server.server.luau"), "").unwrap();
@@ -4664,7 +4665,7 @@ fn camera_toggle_mode_locks_rotation_with_a_right_click() {
         root.path().join("default.project.json"),
         r#"{"name":"camera","tree":{"$className":"DataModel",
         "ServerScriptService":{"Server":{"$path":"Server.server.luau"}},
-        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}}}}}"#,
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[200,1,200],"Position":[0,-0.5,0]}},"Pad":{"$className":"SpawnLocation","$properties":{"Anchored":true,"Duration":0,"Size":[4,1,4],"Position":[0,-0.5,0]}}}}}"#,
     )
     .unwrap();
     fs::write(root.path().join("Server.server.luau"), "").unwrap();
@@ -9651,7 +9652,7 @@ fn equipped_tools_are_welded_to_the_right_hand() {
         local floor = Instance.new("Part")
         floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 2, 200), V(0, -1, 0), workspace
         local p = game.Players:GetPlayers()[1]
-        p:LoadCharacter()
+        p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
         local c, h = p.Character, p.Character.Humanoid
         local hand = c.RightHand
         -- The rig has Roblox's grip attachments at the bottom of each hand, where
@@ -10582,7 +10583,7 @@ fn low_memory_streams_out_content_beyond_the_minimum_radius() {
         end
         part("Floor", V(0, -0.5, 0)).Size = V(1000, 1, 1000)
         local p = game.Players:GetPlayers()[1]
-        p:LoadCharacter()
+        p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
         task.wait(0.5)
         part("Near", V(30, 1, 0))
         part("Far", V(150, 1, 0))
@@ -10896,7 +10897,7 @@ fn humanoid_events_and_velocity_reach_clients() {
         local floor = Instance.new("Part")
         floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(200, 2, 200), Vector3.new(0, -1, 0), workspace
         local a, b = game.Players.Player1, game.Players.Player2
-        a:LoadCharacter()
+        a:LoadCharacter() a.Character:PivotTo(CFrame.new(0, 5, 0))
         task.wait(0.5)
         local listen = [[
             local h = workspace:WaitForChild("Player1"):WaitForChild("Humanoid")
@@ -10951,7 +10952,7 @@ fn jumps_pass_through_jumping_and_landed_and_double_jumps_work() {
         local ledge = Instance.new("Part")
         ledge.Anchored, ledge.Size, ledge.Position, ledge.Parent = true, Vector3.new(10, 4, 10), Vector3.new(40, 2, 0), workspace
         local p = game.Players:GetPlayers()[1]
-        p:LoadCharacter()
+        p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
         task.wait(0.5)
         local h, root = p.Character.Humanoid, p.Character.HumanoidRootPart
         local states, jumping = {}, {}
@@ -12013,8 +12014,8 @@ fn dialogs_follow_the_choices_a_test_makes() {
         local floor = Instance.new("Part")
         floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 1, 200), V(0, -0.5, 0), workspace
         local a, b = game.Players:GetPlayers()[1], game.Players:GetPlayers()[2]
-        a:LoadCharacter()
-        b:LoadCharacter()
+        a:LoadCharacter() a.Character:PivotTo(CFrame.new(0, 5, 0))
+        b:LoadCharacter() b.Character:PivotTo(CFrame.new(0, 5, 0))
         task.wait(0.5)
         local head = Instance.new("Part")
         head.Name, head.Anchored, head.Position, head.Parent = "NPCHead", true, V(5, 3, 0), workspace
@@ -12173,7 +12174,7 @@ fn drag_detectors_move_parts_from_mouse_and_touch_drags() {
         local floor = Instance.new("Part")
         floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 1, 200), V(0, -0.5, 0), workspace
         local p = game.Players:GetPlayers()[1]
-        p:LoadCharacter()
+        p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
         task.wait(0.5)
         headless.client(p, [[
             local cam = workspace.CurrentCamera
@@ -12487,7 +12488,7 @@ fn click_detectors_fire_from_mouse_and_touch_input() {
         local floor = Instance.new("Part")
         floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 1, 200), V(0, -0.5, 0), workspace
         local p = game.Players:GetPlayers()[1]
-        p:LoadCharacter()
+        p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
         task.wait(0.5)
         headless.client(p, [[
             local cam = workspace.CurrentCamera
@@ -18331,7 +18332,7 @@ fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
         headless.assets = { [101] = cap, [102] = accessory("Wings", "BodyBackAttachment"), [201] = shirt, [301] = face }
         headless.avatars = { [1] = { HatAccessory = "101", BackAccessory = "102", Shirt = 201, Face = 301, HeightScale = 1.2 } }
         local p = game.Players:GetPlayers()[1]
-        p:LoadCharacter()
+        p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
         local c = p.Character
         local h = c.Humanoid
         task.wait(0.3)
@@ -18556,7 +18557,7 @@ fn body_part_and_animation_assets_load_onto_characters() {
         local floor = Instance.new("Part")
         floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(100, 1, 100), V(0, -0.5, 0), workspace
         local p = game.Players:GetPlayers()[1]
-        p:LoadCharacter()
+        p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
         local c = p.Character
         local animate = Instance.new("LocalScript")
         animate.Name, animate.Parent = "Animate", c
@@ -21163,7 +21164,7 @@ fn spawning_refills_the_backpack() {
         task.wait()
         assert(player.Backpack ~= old and old.Parent == nil)
         log = table.concat(log, "; ")
-        assert(log == "removing Extra; old; new Sword,Gear; added Sword,Gear", log)
+        assert(log == "removing Extra; old; new ; added Sword,Gear", log)
         assert(#player.StarterGear:GetChildren() == 1)
 
         -- A destroyed character's humanoid has no state, and one without a root runs.
@@ -21464,6 +21465,8 @@ fn spawning_resets_the_player_gui() {
         local seen
         player.CharacterAdded:Connect(function() seen = names() end)
         player:LoadCharacter()
+        assert(seen == "", "CharacterAdded comes before the reset")
+        seen = names()
         task.wait(0.1)
         assert(seen == "Folder,Keep,Reset" and headless.client(player, NAMES) == seen, seen)
         assert(headless.client(player, "table.sort(_G.runs) return table.concat(_G.runs, ',')") == "Keep,Reset")
@@ -21485,6 +21488,8 @@ fn spawning_resets_the_player_gui() {
             end
         ]])
         player:LoadCharacter()
+        assert(seen == "Folder,Keep,Reset,Server,ServerKeep", seen)
+        seen = names()
         task.wait(0.1)
         assert(seen == "Folder,Keep,Reset,ServerKeep", seen)
         assert(gui.Keep == kept and gui.Reset ~= reset and reset.Parent == nil)
@@ -23050,6 +23055,7 @@ const GROUND: &str = r#"
         local function spawn()
             player:LoadCharacter()
             character = player.Character
+            character:PivotTo(CFrame.new(0, 5, 0))
             humanoid, root = character.Humanoid, character.HumanoidRootPart
             headless.sync()
             task.wait(0.5)
@@ -23307,7 +23313,7 @@ fn the_server_cannot_push_what_a_running_client_owns() {
     fs::write(
         root.path().join("default.project.json"),
         r#"{"name":"owned","tree":{"$className":"DataModel",
-        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,4,400],"Position":[0,-2,0]}}}}}"#,
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[400,4,400],"Position":[0,-2,0]}},"Pad":{"$className":"SpawnLocation","$properties":{"Anchored":true,"Duration":0,"Size":[4,1,4],"Position":[0,-0.5,0]}}}}}"#,
     )
     .unwrap();
     invoke(

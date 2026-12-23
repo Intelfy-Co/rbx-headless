@@ -11,6 +11,7 @@
 - `bodies` resizes R15 bodies by their scale values and puts accessories on and off, with numbers to three digits, and `births` lists the states of new humanoids frame by frame.
 - `rigs` lets bodies move on every constraint and mover, 60 of them with settings chosen at random, and records where they are ten times, every 0.15 seconds. They may be 0.2 studs off, and as far as they move in two frames, which is how far apart the two clocks may be.
 - `tweens`, `tracks` and `blasts` record what tweens, animation tracks and explosions do, in order: states, events, markers, and which joints and characters break.
+- `spawns`, `starters`, `gear` and `leavings` run in Play with one player. They list the events of loading, setting and losing characters, characters made from StarterPlayer, tools changing hands, and what falls out of the world, in order. Times are rounded, and what depends on the player's own avatar is left out.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.

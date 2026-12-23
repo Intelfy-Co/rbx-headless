@@ -12,6 +12,15 @@ return function(host, env, world, heartbeat, signal)
 			end, field)
 		end
 	end
+	-- An enum's items by name, for the simulator's own use: reading them off the enum goes
+	-- through the checks that scripts get.
+	function host.enumItems(enum)
+		local items = {}
+		for _, item in enum:GetEnumItems() do
+			items[item.Name] = item
+		end
+		return items
+	end
 	local mt = host.instanceMeta
 	local native, set = mt.__index, mt.__newindex
 	-- A place and the instances outside it are separate trees to the instance library,
@@ -1347,6 +1356,18 @@ return function(host, env, world, heartbeat, signal)
 		elseif host.locked(o) and not host.unguise(o) then
 			error(`The Parent property of {o.Name} is locked`, 0)
 		elseif host.interrupts(o, nil) then
+			-- It stays where it is, emptied and with nobody listening.
+			dying[o] = true
+			send(o, "Destroying")
+			for _, child in get(o, "GetChildren")(o) do
+				destroy(child, true)
+			end
+			dying[o] = nil
+			for _, list in { signals[o] or {}, host.ownSignals[o] or {} } do
+				for _, s in list do
+					s:close()
+				end
+			end
 			return
 		end
 		local pivot = if o:IsA("Model") then o:GetPivot() else nil
@@ -1943,6 +1964,9 @@ return function(host, env, world, heartbeat, signal)
 			if oldParent then
 				host.leaving(obj, oldParent, v)
 			end
+		end
+		if k == "Character" and host.assignCharacter and host.assignCharacter(obj, v) then
+			return
 		end
 		-- A write of the value a property already has tells nobody.
 		local known, prior = false, nil
@@ -2681,6 +2705,24 @@ return function(host, env, world, heartbeat, signal)
 					highest = y
 				end
 			end
+		end
+		return highest
+	end
+	-- How high a part has to go to stand on what it is in, if it is in anything but its model.
+	function host.clearTop(model, part)
+		local own = {}
+		for _, p in host.modelParts(model) do
+			own[p] = true
+		end
+		flush()
+		local rise, highest = 0, nil
+		for _ = 1, 100 do
+			local now = obstruction({ part }, own, Vector3.yAxis * rise)
+			if not now then
+				break
+			end
+			highest = if highest then math.max(now, highest + 0.01) else now
+			rise = highest + part.Size.Y / 2 - part.Position.Y
 		end
 		return highest
 	end
@@ -4634,7 +4676,7 @@ return function(host, env, world, heartbeat, signal)
 	-- PlatformStanding, Ragdoll and Seated neither walk, jump nor turn. In Physics it
 	-- applies no force at all, and its parts move as loose assemblies, as a dead
 	-- humanoid's do.
-	local S = Enum.HumanoidStateType
+	local S = host.enumItems(Enum.HumanoidStateType)
 	local ACTIVE = {
 		[S.Jumping] = "Jumping",
 		[S.Freefall] = "FreeFalling",
@@ -4892,10 +4934,10 @@ return function(host, env, world, heartbeat, signal)
 			local simulated = host.dyn.simulated
 			for _, part in h.Parent:GetDescendants() do
 				if part ~= root and isPart(part) and not (simulated and simulated(part)) then
-					host.place(part, move * part.CFrame)
+					host.place(part, move * part.CFrame, true)
 				end
 			end
-			host.place(root, cf)
+			host.place(root, cf, true)
 			vel[root] = r.seat.AssemblyLinearVelocity
 		end
 		-- Host writes replicate only when announced.
@@ -5604,10 +5646,10 @@ return function(host, env, world, heartbeat, signal)
 					and not part.Anchored
 					and not (simulated and simulated(part) and host.assembly(part) ~= host.assembly(root))
 				then
-					host.place(part, move * part.CFrame)
+					host.place(part, move * part.CFrame, true)
 				end
 			end
-			host.place(root, cf)
+			host.place(root, cf, true)
 		end
 		-- Three quarters through each frame it finds whether it is in the water.
 		if host.hasWater and not seated and not r.forced and r.state ~= S.Jumping and enabled(h, S.Swimming) then
@@ -5623,11 +5665,31 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		if q.Y < here.FallenPartsDestroyHeight then
-			h.Health = 0
+			host.fallOut(host.assemblyParts(root))
+			return
 		end
 		host.seats.touch(h, r, scale)
 		if host.touchTools then
 			host.touchTools(h, root, scale)
+		end
+	end
+	-- Parts that fall too far leave the Workspace, with the models and accessories they
+	-- empty. A model with a Humanoid stays.
+	function host.fallOut(list)
+		for _, p in list do
+			local model = p.Parent
+			p.Parent = nil
+			while
+				model
+				and model ~= world
+				and (model:IsA("Model") or model:IsA("Accoutrement"))
+				and not model:FindFirstChildOfClass("Humanoid")
+				and not model:FindFirstChildWhichIsA("BasePart", true)
+			do
+				local above = model.Parent
+				model.Parent = nil
+				model = above
+			end
 		end
 	end
 	-- A character moves in the world its owner's client sees, and one that a client
@@ -5772,10 +5834,10 @@ return function(host, env, world, heartbeat, signal)
 			local simulated = host.dyn.simulated
 			for _, part in host.partsIn(h.Parent) do
 				if part ~= root and not part.Anchored and not (simulated and simulated(part)) then
-					host.place(part, move * part.CFrame)
+					host.place(part, move * part.CFrame, true)
 				end
 			end
-			host.place(root, move * root.CFrame)
+			host.place(root, move * root.CFrame, true)
 		end
 		-- A character's inverse mass, by its parts' boxes and densities.
 		local function weight(c)
@@ -7589,17 +7651,8 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
-			-- Parts that fall too far leave the Workspace, with models they empty.
 			for _, body in fallen do
-				for _, p in body.parts do
-					local model = p.Parent
-					p.Parent = nil
-					while model and model ~= world and model:IsA("Model") and not model:FindFirstChildWhichIsA("BasePart", true) do
-						local above = model.Parent
-						model.Parent = nil
-						model = above
-					end
-				end
+				host.fallOut(body.parts)
 			end
 			if not awake and not topology and not rejoining and not next(dirty) then
 				idle()
@@ -8238,7 +8291,7 @@ return function(host, env, world, heartbeat, signal)
 		TIPS[Enum.HumanoidStateType[s]] = true
 	end
 	local function transition(h, r)
-		local S = Enum.HumanoidStateType
+		local S = host.enumItems(Enum.HumanoidStateType)
 		local now, want = r.state, r.want
 		local still = now ~= S.Dead and host.isGrounded(r.root)
 		-- The server cannot change the state of one that a client simulates.
@@ -8247,6 +8300,10 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if h.Health > 0 then
 			host.lived[h] = true
+		end
+		-- An anchored one falls down as it comes.
+		if still and now == S.RunningNoPhysics and r.by == "player" and enabled(h, S.FallingDown) then
+			return S.FallingDown
 		end
 		if still and not host.deceased(h) and host.frozen(r) then
 			r.want = nil
@@ -8463,6 +8520,11 @@ return function(host, env, world, heartbeat, signal)
 					r.changed = true
 					moved = true
 				end
+			elseif r.state ~= S.Dead and not r.root.Parent and h.Parent and h:IsDescendantOf(world) and beheaded(h, r) then
+				-- All of it is gone, such as out of the world.
+				h.Health = 0
+				host.lived[h] = true
+				state(h, S.Dead)
 			end
 		end
 		return moved
@@ -10823,8 +10885,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	-- A character spawns on the player's RespawnLocation, or else on a random enabled
 	-- SpawnLocation in the Workspace that is Neutral or has the player's TeamColor,
-	-- as Roblox documents. Roblox spreads players over a spawn's top; here they
-	-- spawn at its center.
+	-- as Roblox documents.
 	function host.pickSpawn(player)
 		local function open(spawn)
 			return spawn:IsA("SpawnLocation")
@@ -10996,108 +11057,311 @@ return function(host, env, world, heartbeat, signal)
 		end
 		world.DescendantAdded:Connect(added)
 	end)()
-	local function load(player, description, rig)
-		appeared[player] = nil
-		local old = player.Character
-		if old then
-			player.CharacterRemoving:fire(old)
-			old:Destroy()
-		end
-		host.refillBackpack(player)
-		-- The appearance is CharacterAppearanceId's avatar, unless the player may
-		-- not load one.
-		if description == nil then
-			local id = player.CharacterAppearanceId
-			if player.CanLoadCharacterAppearance then
-				local cached = avatars[player]
-				if not cached or cached.id ~= id then
-					cached = { id = id, description = describe((headless.avatars or {})[id]) }
-					avatars[player] = cached
+	;(function()
+		-- Where a character starts: its pivot over the middle of a spawn, or anywhere on one
+		-- with room for it, a stud from the edges, and its lowest point just above. One with a
+		-- PrimaryPart also faces the spawn's way. Then its root part rises onto what it is in.
+		-- Without a spawn it starts 100 studs up.
+		local function place(model, spawn)
+			local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+			if not (root and isPart(root)) then
+				return
+			end
+			local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
+			for _, p in host.modelParts(model) do
+				local at = p.CFrame.Position
+				local x, y, z = p.CFrame.XVector * p.Size.X / 2, p.CFrame.YVector * p.Size.Y / 2, p.CFrame.ZVector * p.Size.Z / 2
+				local half = x:Abs() + y:Abs() + z:Abs()
+				low, high = low:Min(at - half), high:Max(at + half)
+			end
+			local room = high - low
+			local primary = model.PrimaryPart
+			local from = if primary then model:GetPivot().Position else (low + high) / 2
+			local up = Vector3.yAxis * (from.Y - low.Y + 0.01)
+			local spot, turn = Vector3.yAxis * 100 + up, CFrame.identity
+			if spawn then
+				local at, size = spawn.CFrame, spawn.Size
+				spot = at.Position + up
+				if math.min(size.X, size.Z) > 2 and (size.X - 2) * (size.Z - 2) >= 2 * room.X * room.Y then
+					host.spawnRandom = host.spawnRandom or env.Random.new(host.seed + 4099)
+					local r = host.spawnRandom
+					local aside = at.Rotation * Vector3.new(r:NextNumber(-1, 1) * (size.X / 2 - 1), 0, r:NextNumber(-1, 1) * (size.Z / 2 - 1))
+					spot += Vector3.new(aside.X, size.Y / 2, aside.Z)
 				end
-				description = cached.description
-			else
-				description = Instance.new("HumanoidDescription")
+				local look = at.LookVector * Vector3.new(1, 0, 1)
+				turn = if look.Magnitude > 1e-3 then CFrame.lookAlong(Vector3.zero, look) else turn
+			end
+			model:PivotTo(if primary then turn + spot else model:GetPivot() + (spot - from))
+			local top = spawn and host.clearTop(model, root)
+			if top then
+				model:PivotTo(model:GetPivot() + Vector3.yAxis * (top + root.Size.Y / 2 - root.Position.Y))
 			end
 		end
-		-- The game's avatar type picks the rig: headless.avatarType, or else
-		-- StarterPlayer's GameSettingsAvatar, with PlayerChoice taking the
-		-- appearance's avatar.
-		local choice = rig or headless.avatarType
-		if typeof(choice) ~= "EnumItem" or choice.EnumType ~= Enum.GameAvatarType then
-			local ok, setting = pcall(function()
-				return game:GetService("StarterPlayer").GameSettingsAvatar
-			end)
-			choice = if ok then setting else Enum.GameAvatarType.R15
-		end
-		local kind = if choice == Enum.GameAvatarType.R6
-			then Enum.HumanoidRigType.R6
-			elseif choice == Enum.GameAvatarType.PlayerChoice then host.avatarRig((headless.avatars or {})[player.CharacterAppearanceId])
-			else Enum.HumanoidRigType.R15
-		local model = makeAvatar(nil, description, kind)
-		cacheDescription(model.Humanoid, description)
-		-- StarterPlayer's character settings and the player's AutoJumpEnabled start
-		-- the Humanoid, as Roblox documents.
-		do
-			local starter, h = game:GetService("StarterPlayer"), model.Humanoid
-			h.WalkSpeed, h.JumpPower = starter.CharacterWalkSpeed, starter.CharacterJumpPower
-			h.JumpHeight, h.UseJumpPower = starter.CharacterJumpHeight, starter.CharacterUseJumpPower
-			h.MaxSlopeAngle, h.AutoJumpEnabled = starter.CharacterMaxSlopeAngle, player.AutoJumpEnabled
-		end
-		-- StarterPlayer gives a character's BreakJointsOnDeath under the joint upgrade.
-		if host.avatarJointUpgrade() then
-			model.Humanoid.BreakJointsOnDeath = game:GetService("StarterPlayer").CharacterBreakJointsOnDeath
-		end
-		model.Name = player.Name
-		local animate = model:FindFirstChild("Animate")
-		if animate and (not host.playing or game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts") and game:GetService("StarterPlayer").StarterCharacterScripts:FindFirstChild("Animate")) then
-			animate:Destroy()
-		end
-		if host.playing then
-			local folder = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
-			if folder then
-				for _, obj in folder:GetChildren() do
-					obj:Clone().Parent = model
+		-- StarterPlayer's StarterCharacter stands in for a player's avatar.
+		local function starter(player)
+			local from = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacter")
+			local model = if from and from:IsA("Model") and from.Archivable and from:FindFirstChildWhichIsA("BasePart", true) then from:Clone() else nil
+			if model then
+				local h = model:FindFirstChildOfClass("Humanoid")
+				if h and h.DisplayName == "" then
+					h.DisplayName = player.DisplayName
 				end
 			end
-			host.defaultCharacterScripts(model, folder)
-			model.Humanoid.Died:Once(function()
-				local ps = game:GetService("Players")
-				if ps.CharacterAutoLoads then
-					env.task.delay(ps.RespawnTime, function()
-						if player.Parent == ps and player.Character == model and ps.CharacterAutoLoads then
-							player:LoadCharacter()
+			return model
+		end
+		-- And a Humanoid in StarterPlayer gives characters its properties and children. The
+		-- avatar's own body still decides its rig and hips.
+		local function liken(model, own)
+			local from = game:GetService("StarterPlayer"):FindFirstChildOfClass("Humanoid")
+			if not from then
+				return
+			end
+			local h = model:FindFirstChildOfClass("Humanoid")
+			if not h then
+				h = from:Clone()
+				h.Name = "Humanoid"
+				h.Parent = model
+				return
+			end
+			for _, key in host.writableProperties("Humanoid") do
+				if key ~= "Name" and key ~= "Parent" and key ~= "Health" and not (own and (key == "RigType" or key == "HipHeight")) then
+					pcall(function()
+						if h[key] ~= from[key] and not (key == "DisplayName" and from[key] == "") then
+							h[key] = from[key]
 						end
 					end)
 				end
+			end
+			h.Health = from.Health
+			for key, value in from:GetAttributes() do
+				h:SetAttribute(key, value)
+			end
+			for _, tag in from:GetTags() do
+				h:AddTag(tag)
+			end
+			for _, o in from:GetChildren() do
+				local copy = o:Clone()
+				if copy then
+					copy.Parent = h
+				end
+			end
+		end
+		local function isServer(player)
+			return player.ClassName == "Player" and player:IsDescendantOf(game)
+		end
+		-- Who has a new character hears of it before Character says it changed, though it reads
+		-- as the new one already. The one before leaves the tree first, and is destroyed a
+		-- second later.
+		local function take(player, old)
+			player.CharacterRemoving:fire(old)
+			old.Parent = nil
+			env.task.delay(1.01, function()
+				old:Destroy()
 			end)
 		end
-		model.Parent = world
-		local spawn = host.pickSpawn(player)
-		local stand = host.standOf(model.Humanoid, model.HumanoidRootPart)
-		model:PivotTo(if spawn then spawn.CFrame * CFrame.new(0, spawn.Size.Y / 2 + stand, 0) else CFrame.new(0, 5, 0))
-		-- A spawn gives the character a ForceField for its Duration.
-		if spawn and spawn.Duration > 0 then
-			local field = Instance.new("ForceField")
-			field.Parent = model
-			env.task.delay(spawn.Duration, function()
-				if field.Parent == model then
-					field:Destroy()
+		local function give(player, model)
+			set(player, "Character", model)
+			if host.replicate then
+				host.replicate(player, "Character")
+			end
+			after.Character(player, model)
+			if model then
+				player.CharacterAdded:fire(model)
+			end
+			host.propertyChanged(player, "Character")
+		end
+		function host.assignCharacter(player, model)
+			if not isServer(player) or model ~= nil and typeof(model) ~= "Instance" then
+				return false
+			end
+			local old = get(player, "Character")
+			if old ~= model then
+				appeared[player] = nil
+				if old then
+					take(player, old)
+				end
+				if model and player:FindFirstChildOfClass("Backpack") then
+					host.refillBackpack(player)
+				end
+				give(player, model)
+			end
+			return true
+		end
+		-- Who dies comes back after RespawnTime as it was at the death, whatever became of the
+		-- body, which Studio takes about 0.2 seconds longer over.
+		function host.respawn(player, model)
+			local ps = game:GetService("Players")
+			if not ps.CharacterAutoLoads then
+				return
+			end
+			env.task.delay(ps.RespawnTime + 0.2, function()
+				local now = player.Character
+				if player.Parent == ps and (now == model or now == nil) and ps.CharacterAutoLoads then
+					host.loadCharacter(player)
 				end
 			end)
 		end
-		host.resetGui(player)
-		player.Character = model
-		player.CharacterAdded:fire(model)
-		appeared[player] = model
-		player.CharacterAppearanceLoaded:fire(model)
-	end
-	method("Player", "LoadCharacter", function(player)
-		load(player)
-	end)
-	method("Player", "LoadCharacterAsync", function(player)
-		load(player)
-	end)
-	method("Player", "LoadCharacterWithHumanoidDescription", load)
+		local function load(player, description, rig)
+			appeared[player] = nil
+			local old = player.Character
+			if old then
+				take(player, old)
+			end
+			host.refillBackpack(player)
+			local model = starter(player)
+			local own = model == nil
+			if own then
+				-- The appearance is CharacterAppearanceId's avatar, unless the player may
+				-- not load one.
+				if description == nil then
+					local id = player.CharacterAppearanceId
+					if player.CanLoadCharacterAppearance then
+						local cached = avatars[player]
+						if not cached or cached.id ~= id then
+							cached = { id = id, description = describe((headless.avatars or {})[id]) }
+							avatars[player] = cached
+						end
+						description = cached.description
+					else
+						description = Instance.new("HumanoidDescription")
+					end
+				end
+				-- The game's avatar type picks the rig: headless.avatarType, or else
+				-- StarterPlayer's GameSettingsAvatar, with PlayerChoice taking the
+				-- appearance's avatar.
+				local choice = rig or headless.avatarType
+				if typeof(choice) ~= "EnumItem" or choice.EnumType ~= Enum.GameAvatarType then
+					local ok, setting = pcall(function()
+						return game:GetService("StarterPlayer").GameSettingsAvatar
+					end)
+					choice = if ok then setting else Enum.GameAvatarType.R15
+				end
+				local kind = if choice == Enum.GameAvatarType.R6
+					then Enum.HumanoidRigType.R6
+					elseif choice == Enum.GameAvatarType.PlayerChoice then host.avatarRig((headless.avatars or {})[player.CharacterAppearanceId])
+					else Enum.HumanoidRigType.R15
+				model = makeAvatar(nil, description, kind)
+				cacheDescription(model.Humanoid, description)
+				-- StarterPlayer's character settings and the player's AutoJumpEnabled start
+				-- the Humanoid, as Roblox documents.
+				do
+					local starter, h = game:GetService("StarterPlayer"), model.Humanoid
+					h.WalkSpeed, h.JumpPower = starter.CharacterWalkSpeed, starter.CharacterJumpPower
+					h.JumpHeight, h.UseJumpPower = starter.CharacterJumpHeight, starter.CharacterUseJumpPower
+					h.MaxSlopeAngle, h.AutoJumpEnabled = starter.CharacterMaxSlopeAngle, player.AutoJumpEnabled
+				end
+				-- StarterPlayer gives a character's BreakJointsOnDeath under the joint upgrade.
+				if host.avatarJointUpgrade() then
+					model.Humanoid.BreakJointsOnDeath = game:GetService("StarterPlayer").CharacterBreakJointsOnDeath
+				end
+				local h = model.Humanoid
+				h.DisplayName = player.DisplayName
+			end
+			liken(model, own)
+			local h = model:FindFirstChildOfClass("Humanoid")
+			if h and not h:FindFirstChildOfClass("Animator") then
+				Instance.new("Animator").Parent = h
+			end
+			local shown = own and game:GetService("StarterPlayer").LoadCharacterAppearance
+			if own and not shown then
+				local colors = model:FindFirstChildOfClass("BodyColors")
+				if colors then
+					colors:Destroy()
+				end
+			end
+			model.Name = player.Name
+			local scripts = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
+			local animate = own and model:FindFirstChild("Animate")
+			if animate and (not host.playing or scripts and scripts:FindFirstChild("Animate")) then
+				animate:Destroy()
+			end
+			if host.playing then
+				if scripts then
+					for _, obj in scripts:GetChildren() do
+						obj:Clone().Parent = model
+					end
+				end
+				host.defaultCharacterScripts(model, scripts)
+				local h = model:FindFirstChildOfClass("Humanoid")
+				if h then
+					h.Died:Once(function()
+						host.respawn(player, model)
+					end)
+				end
+			end
+			if not shown then
+				appeared[player] = model
+			end
+			-- It is made with its root at the origin.
+			local root = own and model:FindFirstChild("HumanoidRootPart")
+			if root then
+				model:PivotTo(model:GetPivot() - root.Position)
+			end
+			give(player, model)
+			if shown then
+				appeared[player] = model
+				player.CharacterAppearanceLoaded:fire(model)
+				if not model:FindFirstChild("HumanoidRootPart") then
+					error("Humanoid::ApplyDescription() Humanoid has no HumanoidRootPart", 0)
+				end
+			end
+			host.resetGui(player)
+			model.Parent = world
+			local spawn = host.pickSpawn(player)
+			place(model, spawn)
+			-- A spawn gives the character a ForceField for its Duration.
+			if spawn and spawn.Duration > 0 then
+				local field = Instance.new("ForceField")
+				field.Parent = model
+				env.task.delay(spawn.Duration, function()
+					if field.Parent == model then
+						field:Destroy()
+					end
+				end)
+			end
+		end
+		host.loadCharacter = load
+		-- A script's calls wait for the next frame's waiting threads, all of that frame's
+		-- characters load, and then the calls return, the last one first.
+		local queue = {}
+		local function run()
+			local jobs = queue
+			queue = {}
+			for _, job in jobs do
+				if job.player.Parent then
+					job.ok, job.err = pcall(load, job.player, table.unpack(job, 1, job.n))
+				else
+					job.ok = true
+				end
+			end
+			for i = #jobs, 1, -1 do
+				env.task.spawn(jobs[i].thread, jobs[i].ok, jobs[i].err)
+			end
+		end
+		local function queued(player, ...)
+			if not coroutine.isyieldable() then
+				load(player, ...)
+				return
+			end
+			local job = table.pack(...) :: any
+			job.player, job.thread = player, coroutine.running()
+			table.insert(queue, job)
+			if #queue == 1 then
+				env.task.delay(0, run)
+			end
+			local ok, err = coroutine.yield()
+			if not ok then
+				error(err, 0)
+			end
+		end
+		method("Player", "LoadCharacter", function(player)
+			queued(player)
+		end)
+		method("Player", "LoadCharacterAsync", function(player)
+			queued(player)
+		end)
+		method("Player", "LoadCharacterWithHumanoidDescription", queued)
+	end)()
 	local function serverOnly(player, name)
 		if host.original(player) then
 			error(`{name} can only be called from the server`, 3)
@@ -11113,7 +11377,7 @@ return function(host, env, world, heartbeat, signal)
 			checkRules(rules, 2)
 		end
 		env.task.wait()
-		load(player, description)
+		host.loadCharacter(player, description)
 		host.loadedWithRules(player, if description.UseAvatarSettings then rules else nil)
 	end)
 	method("Player", "LoadCharacterWithAvatarRulesAsync", function(player, rules)
@@ -11123,7 +11387,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		checkRules(rules, 2)
 		env.task.wait()
-		load(player, nil, host.avatarRulesRig(rules))
+		host.loadCharacter(player, nil, host.avatarRulesRig(rules))
 		host.loadedWithRules(player, rules)
 	end)
 	-- Rules reach a spawned character unless it loads no appearance or the game has

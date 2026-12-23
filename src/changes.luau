@@ -24,11 +24,39 @@ return function(host, env)
 	function host.heard(key)
 		heard[key] = true
 	end
+	local isA = get(game, "IsA")
+	-- A model whose PrimaryPart leaves it has none any more, and keeps that part's pivot.
+	local function unprime(model, part)
+		if get(model, "PrimaryPart") == part then
+			local cf = part.CFrame * part.PivotOffset
+			local ok, was = pcall(get, model, "WorldPivot")
+			model.WorldPivot = cf
+			if ok and was == cf then
+				host.propertyChanged(model, "WorldPivot")
+			end
+			model.PrimaryPart = nil
+		end
+	end
+	-- The models that `o` takes the PrimaryPart from on its way to `to`.
+	local function primes(o, from, to)
+		local found, node = nil, from
+		while node do
+			if isA(node, "Model") then
+				local ok, part = pcall(get, node, "PrimaryPart")
+				if ok and part and (part == o or part:IsDescendantOf(o)) and not (to and (to == node or to:IsDescendantOf(node))) then
+					found = found or {}
+					found[node] = part
+				end
+			end
+			node = get(node, "Parent")
+		end
+		return found
+	end
 	-- Tells the ancestors from `from` up of a branch that enters or leaves them: each
 	-- instance goes past all of them, nearest first, before the next one. Those that
 	-- also hold `other`, where it comes from or goes to, hear nothing, though the
 	-- simulator's own modules do, with true after the instance.
-	local function toAncestors(from, key, o, other)
+	local function toAncestors(from, key, o, other, primed)
 		local above = {}
 		while other do
 			above[other] = true
@@ -37,8 +65,12 @@ return function(host, env)
 		local told, quiet, node = {}, {}, from
 		while node do
 			local s = signals[node]
-			if s and s[key] then
-				table.insert(if above[node] then quiet else told, s[key])
+			if above[node] then
+				if s and s[key] then
+					table.insert(quiet, s[key])
+				end
+			elseif s and s[key] or primed and primed[node] then
+				table.insert(told, { s and s[key], node })
 			end
 			node = get(node, "Parent")
 		end
@@ -47,8 +79,13 @@ return function(host, env)
 		end
 		local list = branch(o, {})
 		for _, item in list do
-			for _, event in told do
-				event:fire(item)
+			for _, entry in told do
+				if entry[1] then
+					entry[1]:fire(item)
+				end
+				if primed and primed[entry[2]] == item then
+					unprime(entry[2], item)
+				end
 			end
 		end
 		for _, event in quiet do
@@ -62,8 +99,16 @@ return function(host, env)
 		if host.departing then
 			host.departing(o, to)
 		end
+		if host.letGo then
+			host.letGo(o, to)
+		end
+		local primed = primes(o, from, to)
 		if heard.DescendantRemoving then
-			toAncestors(from, "DescendantRemoving", o, to)
+			toAncestors(from, "DescendantRemoving", o, to, primed)
+		elseif primed then
+			for model, part in primed do
+				unprime(model, part)
+			end
 		end
 	end
 	-- After `o` went from one parent, or none, to another, or none.
@@ -200,7 +245,6 @@ return function(host, env)
 	end
 	-- What to do before a property reports, which may return the names to report.
 	host.beforeReport = {}
-	local isA = get(game, "IsA")
 	-- An attachment names only the parts of its frame that changed.
 	local function attachmentNames(old, new)
 		local names = {}
