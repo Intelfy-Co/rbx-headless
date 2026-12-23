@@ -254,6 +254,15 @@ return function(host, env)
 		local ratio = n / old
 		local center = m:GetPivot()
 		local function scale(o)
+			if o.ClassName == "Humanoid" then
+				-- A body's scale values keep the size it now has.
+				for _, key in { "WidthScale", "HeightScale", "DepthScale", "HeadScale" } do
+					local v = o:FindFirstChild(host.SCALES[key])
+					if v and v:IsA("NumberValue") then
+						v.Value *= ratio
+					end
+				end
+			end
 			if o:IsA("BasePart") then
 				if o.ClassName == "Terrain" then
 					return
@@ -277,12 +286,14 @@ return function(host, env)
 		end
 		-- The pivot is read first, since parts move as they scale, and joints place
 		-- nothing until all have.
+		host.scalingModel = true
 		host.whileWeldsRest(m, function()
 			scale(m)
 			for _, o in m:GetDescendants() do
 				scale(o)
 			end
 		end)
+		host.scalingModel = false
 		m.Scale = n
 	end)
 end

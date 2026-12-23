@@ -73,7 +73,9 @@ return function(host, env)
 		end
 		if to then
 			if heard.DescendantAdded then
+				host.cameFrom = from
 				toAncestors(to, "DescendantAdded", o, from)
+				host.cameFrom = nil
 			end
 			send(to, "ChildAdded", o)
 		end
@@ -86,6 +88,9 @@ return function(host, env)
 			and (class == "Tool" or from and get(from, "ClassName") == "Tool" or to and get(to, "ClassName") == "Tool")
 		then
 			host.toolMoved(o, class, from, to)
+		end
+		if host.accessoryMoved then
+			host.accessoryMoved(o, class, from, to)
 		end
 		if heard.AncestryChanged then
 			local function tell(node)

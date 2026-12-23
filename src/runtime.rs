@@ -972,6 +972,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "accessories",
+        lua.load(include_str!("accessories.luau"))
+            .set_name("@accessories")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "avatarRules",
         lua.load(include_str!("avatarrules.luau"))
             .set_name("@avatarrules")
