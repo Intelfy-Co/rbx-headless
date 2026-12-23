@@ -66,6 +66,8 @@ pub(crate) struct Body {
     pub(crate) shape: SharedShape,
     bounds: Aabb,
     solid: bool,
+    // Of a union or a mesh.
+    carved: bool,
 }
 impl Body {
     pub(crate) fn new(cf: &CFrame, size: &Vector3, kind: &str, solid: bool) -> Result<Self> {
@@ -97,6 +99,7 @@ impl Body {
                 shape,
                 bounds,
                 solid,
+                carved: true,
             });
         }
         let round = border > 0.;
@@ -141,6 +144,7 @@ impl Body {
             shape,
             bounds,
             solid,
+            carved: false,
         })
     }
 }
@@ -152,8 +156,7 @@ struct World {
     flesh: HashSet<u32>,
     grid: HashMap<Cell, Vec<u32>>,
     large: Vec<u32>,
-    // Parts a path search treats as open, from PassThrough modifiers. Empty
-    // outside a search, so character movement still collides with them.
+    // Parts a character passes through while it moves: its own.
     ignore: RefCell<HashSet<u32>>,
     // Solid parts welded to the character that moves now, from its root's middle.
     worn: RefCell<Vec<Boxed>>,
@@ -162,17 +165,45 @@ struct World {
     view: std::cell::Cell<u32>,
     owners: HashMap<u32, u32>,
     hidden: HashSet<(u32, u32)>,
+    // What parts are made of, but for the first material.
+    areas: HashMap<u32, u32>,
     // The ground as path searches found it, while it stays the same.
     ground: RefCell<paths::Ground>,
 }
-// What one path search weighs: material costs by part, labeled modifier
-// regions, and PathfindingLinks as (from, to, cost, link number).
-#[derive(Default)]
+// What a PathfindingModifier marks: a shape, what it was made from, and its label's area.
+struct Region {
+    body: Body,
+    from: (String, V),
+    area: u32,
+    // Whether solids are open where it is.
+    pass: bool,
+}
+impl PartialEq for Region {
+    fn eq(&self, other: &Self) -> bool {
+        let key = |r: &Self| (r.area, r.pass, r.body.pose);
+        key(self) == key(other) && self.from == other.from
+    }
+}
+// A PathfindingLink's ends and what a stud of it costs.
+struct Link {
+    from: V,
+    to: V,
+    cost: f32,
+    // Whether it goes back as well.
+    both: bool,
+}
+// What one path search weighs: the cost of a stud of each area that has one, labeled
+// modifier regions, and links.
 struct Costs {
-    parts: HashMap<u32, f32>,
-    regions: Vec<(Body, f32)>,
-    links: Vec<(V, V, f32, u32)>,
+    areas: HashMap<u32, f32>,
+    regions: Rc<Vec<Region>>,
+    links: Vec<Link>,
+    // The trusses an agent may climb, and what a stud of that costs.
+    trusses: Vec<u32>,
+    climb: f32,
     water: HashSet<u32>,
+    // What a stud of a jump costs.
+    jump: f32,
     least: f32,
 }
 fn span(a: &Aabb) -> Option<(Cell, Cell)> {
@@ -187,6 +218,81 @@ fn span(a: &Aabb) -> Option<(Cell, Cell)> {
         None
     } else {
         Some(((x, z), (u, w)))
+    }
+}
+impl Default for Costs {
+    fn default() -> Self {
+        Self {
+            areas: HashMap::new(),
+            regions: Rc::default(),
+            links: vec![],
+            trusses: vec![],
+            climb: 1.,
+            water: HashSet::new(),
+            jump: 4.,
+            least: 1.,
+        }
+    }
+}
+impl Costs {
+    fn from(opts: &Table) -> Result<Self> {
+        let mut costs = Self::default();
+        if let Some(c) = opts.get::<Option<f32>>("jump")? {
+            costs.jump = c;
+        }
+        if let Some(areas) = opts.get::<Option<Table>>("areas")? {
+            for pair in areas.pairs::<u32, f32>() {
+                let (area, c) = pair?;
+                costs.areas.insert(area, c);
+            }
+        }
+        if let Some(regions) = opts.get::<Option<Table>>("regions")? {
+            let mut marked = vec![];
+            for region in regions.sequence_values::<Table>() {
+                let region = region?;
+                let cf: Ref<CFrame> = region.get("cf")?;
+                let size: Ref<Vector3> = region.get("size")?;
+                let kind: String = region.get("kind")?;
+                marked.push(Region {
+                    body: Body::new(&cf, &size, &kind, false)?,
+                    from: (kind, vec(&size)),
+                    area: region.get("area")?,
+                    pass: region.get("pass")?,
+                });
+            }
+            costs.regions = Rc::new(marked);
+        }
+        if let Some(ids) = opts.get::<Option<Vec<u32>>>("water")? {
+            costs.water.extend(ids);
+        }
+        if let Some(links) = opts.get::<Option<Table>>("links")? {
+            for link in links.sequence_values::<Table>() {
+                let link = link?;
+                let a: Ref<Vector3> = link.get("a")?;
+                let b: Ref<Vector3> = link.get("b")?;
+                costs.links.push(Link {
+                    from: vec(&a),
+                    to: vec(&b),
+                    cost: link.get::<f32>("cost")?.max(0.),
+                    both: link.get("both")?,
+                });
+            }
+        }
+        if let Some(ids) = opts.get::<Option<Vec<u32>>>("trusses")? {
+            costs.trusses = ids;
+            costs.climb = opts.get("climb")?;
+        }
+        let climb = costs.climb;
+        for c in (costs.areas.values())
+            .chain(costs.links.iter().map(|l| &l.cost))
+            .chain([&climb])
+        {
+            costs.least = costs.least.min(*c);
+        }
+        Ok(costs)
+    }
+    fn of(&self, area: u32) -> f32 {
+        self.areas.get(&area).copied().unwrap_or(1.)
     }
 }
 impl World {
@@ -1041,22 +1147,32 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "pathStands",
         lua.create_function(
-            move |_, (at, r, h, ignore, water): (Ref<Vector3>, f32, f32, Vec<u32>, Vec<u32>)| {
+            move |_, (at, r, h, opts): (Ref<Vector3>, f32, f32, Table)| {
                 let world = scene.borrow();
-                world.ignore.replace(ignore.into_iter().collect());
-                let costs = Costs {
-                    water: water.into_iter().collect(),
-                    ..Costs::default()
-                };
+                let costs = Costs::from(&opts)?;
                 let stands = paths::Search::new(&world, &costs, r, h, false).stands(vec(&at));
-                world.ignore.borrow_mut().clear();
                 Ok(stands)
             },
         )?,
     )?;
-    // opts holds the search's weights: parts = {[id] = cost} by material,
-    // regions = {{cf, size, cost}}, ignore = {id} for PassThrough modifiers and
-    // links = {{a, b, cost}}, one per direction.
+    // Tells what a part is made of, as a number.
+    let scene = w.clone();
+    host.set(
+        "paint",
+        lua.create_function(move |_, (id, area): (u32, u32)| {
+            let world = &mut *scene.borrow_mut();
+            if world.areas.insert(id, area).unwrap_or(0) != area
+                && let Some(b) = world.parts.get(&id)
+            {
+                world.ground.get_mut().changed(id, b);
+            }
+            Ok(())
+        })?,
+    )?;
+    // opts holds the search's weights: areas = {[area] = cost},
+    // regions = {{cf, size, kind, area, pass}}, pass for PassThrough modifiers, and
+    // links = {{a, b, cost, both}}, both for those that go back as well, trusses = {id} for
+    // those that may be climbed and climb = what a stud of that costs.
     host.set(
         "path",
         lua.create_function(
@@ -1073,63 +1189,18 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 if !(r > 0. && h > 0. && h <= 100. && r <= 100.) || spacing.is_nan() {
                     return Err(Error::runtime("Invalid agent parameters"));
                 }
-                let mut costs = Costs {
-                    least: 1.,
-                    ..Costs::default()
-                };
-                let mut ignore = HashSet::new();
+                let costs = opts
+                    .as_ref()
+                    .map_or_else(|| Ok(Costs::default()), Costs::from)?;
                 let world = w.borrow();
-                if let Some(opts) = opts {
-                    if let Some(parts) = opts.get::<Option<Table>>("parts")? {
-                        for pair in parts.pairs::<u32, f32>() {
-                            let (id, c) = pair?;
-                            costs.parts.insert(id, c.max(0.));
-                        }
-                    }
-                    if let Some(regions) = opts.get::<Option<Table>>("regions")? {
-                        for region in regions.sequence_values::<Table>() {
-                            let region = region?;
-                            let cf: Ref<CFrame> = region.get("cf")?;
-                            let size: Ref<Vector3> = region.get("size")?;
-                            let body = Body::probe(&cf, &size, "Block", false, 0., 1.)?;
-                            costs
-                                .regions
-                                .push((body, region.get::<f32>("cost")?.max(0.)));
-                        }
-                    }
-                    if let Some(ids) = opts.get::<Option<Vec<u32>>>("water")? {
-                        costs.water.extend(ids);
-                    }
-                    if let Some(ids) = opts.get::<Option<Vec<u32>>>("ignore")? {
-                        ignore.extend(ids);
-                    }
-                    world.ignore.replace(ignore);
-                    if let Some(links) = opts.get::<Option<Table>>("links")? {
-                        for (n, link) in links.sequence_values::<Table>().enumerate() {
-                            let link = link?;
-                            let a: Ref<Vector3> = link.get("a")?;
-                            let b: Ref<Vector3> = link.get("b")?;
-                            let c = link.get::<f32>("cost")?.max(0.);
-                            costs.links.push((vec(&a), vec(&b), c, n as u32));
-                        }
-                    }
-                }
-                let all = costs
-                    .parts
-                    .values()
-                    .chain(costs.regions.iter().map(|r| &r.1));
-                for c in all.chain(costs.links.iter().map(|l| &l.2)) {
-                    costs.least = costs.least.min(*c);
-                }
                 let route =
                     paths::Search::new(&world, &costs, r, h, jump).path(vec(&p), vec(&q), spacing);
-                world.ignore.borrow_mut().clear();
                 let out = lua.create_table()?;
-                for (i, paths::Way { at, kind, part }) in route.into_iter().enumerate() {
+                for (i, paths::Way { at, kind, area }) in route.into_iter().enumerate() {
                     let wp = lua.create_table()?;
                     wp.set("Position", lua_vec(at))?;
                     wp.set("jump", kind == 1)?;
-                    wp.set("part", part)?;
+                    wp.set("area", area)?;
                     if kind >= 2 {
                         wp.set("link", kind - 1)?;
                     }

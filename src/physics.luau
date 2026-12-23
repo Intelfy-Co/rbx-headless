@@ -626,6 +626,7 @@ return function(host, env, world, heartbeat, signal)
 	function host.inWorld(p)
 		return p.Parent ~= nil and p:FindFirstAncestorWhichIsA("WorldRoot") == world
 	end
+	function host.paintPart() end
 	local function update(p)
 		if p.ClassName ~= "Terrain" and (host.brute or p.CanQuery or p.CanCollide) and host.inWorld(p) then
 			local id = ids[p]
@@ -638,6 +639,7 @@ return function(host, env, world, heartbeat, signal)
 			-- Living characters meet through host.crowd, not by their parts.
 			local body = host.embodied and p.CanCollide and host.embodied(p)
 			host.upsert(id, p.CFrame, p.Size, shape(p), p.CanCollide and not body, nil, body)
+			host.paintPart(id, p)
 			host.updateCopies(p)
 		elseif not host.updateOwn(p) then
 			drop(p)
@@ -682,6 +684,7 @@ return function(host, env, world, heartbeat, signal)
 		terrainShapes[id] = { cf = cf, size = size, kind = kind, fill = fill, order = order or id }
 		parts[id] = terrain
 		host.upsert(id, cf, size, kind, mat ~= Enum.Material.Water)
+		host.paintPart(id)
 		stats.parts += 1
 		return id
 	end
@@ -1249,6 +1252,7 @@ return function(host, env, world, heartbeat, signal)
 				else
 					terrainParts[id] = to
 					host.upsert(id, shape.cf, shape.size, shape.kind, to ~= water)
+					host.paintPart(id)
 				end
 			end
 		end
@@ -2768,111 +2772,112 @@ return function(host, env, world, heartbeat, signal)
 		end)
 	end
 	do
-		-- A search weighs the floor's material by Costs, and PathfindingModifiers on a
-		-- part (or the parts of a model) by their Label: the region inside the part or
-		-- on top of it. A PassThrough modifier opens the parts whose centers lie in its
-		-- volume. PathfindingLinks join their attachments, both ways when
-		-- IsBidirectional, at the cost of their Label (1 by default).
-		local function inBox(cf, size, p)
-			local l = cf:PointToObjectSpace(p)
-			return math.abs(l.X) <= size.X / 2 and math.abs(l.Y) <= size.Y / 2 and math.abs(l.Z) <= size.Z / 2
-		end
+		-- A search weighs ground by what it is made of, or by the label of the
+		-- PathfindingModifier on a part that lies there. A PassThrough modifier opens
+		-- what is solid inside its part. PathfindingLinks join their attachments, both
+		-- ways when IsBidirectional, at the cost of their Label (1 by default).
 		local function costOf(costs, key)
 			local c = costs and costs[key]
-			return if type(c) == "number" then c else nil
+			-- One below zero, or no number, does not count.
+			return if type(c) == "number" and c >= 0 then c else nil
 		end
-		-- With AgentCanClimb, each upright TrussPart taller than a step joins the ground
-		-- before each side face to its top, at the cost of the Climb label (1 by default).
-		-- Climbs go up only, from 2 studs before the face to half a stud past it, and end
-		-- in a Custom waypoint labeled Climb, as in Studio.
-		local SIDES = { Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis, Vector3.yAxis, -Vector3.yAxis }
-		local function climbLinks(opts, costs)
-			local c = costOf(costs, "Climb") or 1
-			if c >= math.huge then
-				return
+		-- Ground is told apart by its material and by the labels of modifiers, which share
+		-- their names. Materials are told to the search from the first path on.
+		local areas, areaNames, painted = { Plastic = 0 }, { [0] = "Plastic" }, false
+		local function areaOf(name)
+			local area = areas[name]
+			if not area then
+				area = #areaNames + 1
+				areas[name], areaNames[area] = area, name
 			end
-			for _, truss in parts do
-				if truss.ClassName ~= "TrussPart" or not truss.CanCollide then
-					continue
+			return area
+		end
+		function host.paintPart(id, p)
+			if painted then
+				host.paint(id, areaOf((terrainParts[id] or p.Material).Name))
+			end
+		end
+		host.watchChanges(function(o, key)
+			if key == "Material" and painted and o:IsA("BasePart") then
+				local id = ids[o] or host.own.ids[o]
+				if id then
+					host.paintPart(id, o)
 				end
-				local cf, size = truss.CFrame, truss.Size
-				local bottom, high = cf.Y - halfHeight(cf, size), top(cf, size)
-				if high - bottom < 4 then
-					continue
-				end
-				for _, axis in SIDES do
-					local n = cf:VectorToWorldSpace(axis)
-					if math.abs(n.Y) > 0.01 then
-						continue
+			end
+		end)
+		-- Every path keeps the zones it was made with, so those that find the same ones
+		-- share a list of them.
+		local zones = {}
+		local function sameZones(now)
+			if #now ~= #zones then
+				return false
+			end
+			for i, zone in now do
+				local was = zones[i]
+				for key, value in zone do
+					if was[key] ~= value then
+						return false
 					end
-					local face = cf:PointToWorldSpace(axis * size / 2)
-					-- Along the face, the middle of the 1-stud column nearest its own.
-					local side = Vector3.yAxis:Cross(n)
-					local slide = side * (math.floor(face:Dot(side:Abs())) + 0.5 - face:Dot(side:Abs())) * (side.X + side.Z)
-					local a = Vector3.new(face.X, bottom + 0.1, face.Z) + n * 2 + slide
-					local b = Vector3.new(face.X, high + 0.1, face.Z) - n * 0.5 + slide
-					table.insert(opts.links, { a = a, b = b, cost = c, label = "Climb" })
 				end
 			end
+			return true
 		end
 		local function pathOptions(costs, climb)
-			local opts, labels = { parts = {}, regions = {}, ignore = {}, links = {}, water = {} }, {}
+			if not painted then
+				painted = true
+				for _, all in { parts, host.own.parts } do
+					for id, p in all do
+						host.paintPart(id, p)
+					end
+				end
+			end
+			local opts = { areas = {}, regions = {}, links = {}, water = {} }
 			for id, mat in terrainParts do
 				if mat == Enum.Material.Water then
 					table.insert(opts.water, id)
 				end
 			end
 			if climb then
-				climbLinks(opts, costs)
-			end
-			if costs then
-				for id, p in parts do
-					opts.parts[id] = costOf(costs, p.Material.Name)
+				opts.trusses, opts.climb = {}, costOf(costs, "Climb") or 1
+				for _, p in parts do
+					if p.ClassName == "TrussPart" and p.CanCollide then
+						table.insert(opts.trusses, ids[p])
+					end
 				end
-				for id, mat in terrainParts do
-					opts.parts[id] = costOf(costs, mat.Name)
+			end
+			opts.jump = costOf(costs, "Jump")
+			for key in costs or {} do
+				if type(key) == "string" then
+					opts.areas[areaOf(key)] = costOf(costs, key)
 				end
 			end
 			for _, d in world:GetDescendants() do
 				if d.ClassName == "PathfindingModifier" then
-					local holder, volumes = d.Parent, {}
-					if holder and holder:IsA("BasePart") then
-						volumes = { holder }
-					elseif holder and holder:IsA("Model") then
-						for _, v in holder:GetDescendants() do
-							if v:IsA("BasePart") then
-								table.insert(volumes, v)
-							end
-						end
-					end
-					for _, v in volumes do
-						local c = costOf(costs, d.Label)
-						if c then
-							table.insert(opts.regions, { cf = v.CFrame, size = v.Size, cost = c })
-						end
-						if d.Label ~= "" then
-							table.insert(labels, { v.CFrame, v.Size, d.Label })
-						end
-						if d.PassThrough then
-							for id, p in parts do
-								if p == v or inBox(v.CFrame, v.Size, p.Position) then
-									table.insert(opts.ignore, id)
-								end
-							end
-						end
+					-- As in Studio, one on a model or a folder does nothing.
+					local p = d.Parent
+					if p and p:IsA("BasePart") then
+						table.insert(
+							opts.regions,
+							{ cf = p.CFrame, size = p.Size, kind = shape(p), area = areaOf(d.Label), pass = d.PassThrough }
+						)
 					end
 				elseif d.ClassName == "PathfindingLink" and d.Attachment0 and d.Attachment1 then
 					local c = costOf(costs, d.Label) or 1
 					if c < math.huge then
 						local a, b = d.Attachment0.WorldPosition, d.Attachment1.WorldPosition
-						table.insert(opts.links, { a = a, b = b, cost = c, label = d.Label })
-						if d.IsBidirectional then
-							table.insert(opts.links, { a = b, b = a, cost = c, label = d.Label })
-						end
+						table.insert(
+							opts.links,
+							{ a = a, b = b, cost = c, label = d.Label, both = d.IsBidirectional }
+						)
 					end
 				end
 			end
-			return opts, labels
+			if sameZones(opts.regions) then
+				opts.regions = zones
+			else
+				zones = opts.regions
+			end
+			return opts
 		end
 		-- CreatePath returns a Path instance; its state lives in host.paths.
 		host.paths = {}
@@ -2911,8 +2916,7 @@ return function(host, env, world, heartbeat, signal)
 				Unblocked = event(),
 				waypoints = {},
 				blocked = {},
-				open = {},
-				water = {},
+				opts = {},
 				radius = radius,
 				height = height,
 				jump = o.AgentCanJump ~= false,
@@ -2924,7 +2928,7 @@ return function(host, env, world, heartbeat, signal)
 			function st.isBlocked(j)
 				local at = st.waypoints[j].Position
 				ensureGrid(at, at, 8)
-				return not host.pathStands(at, st.radius, st.height, st.open, st.water)
+				return not host.pathStands(at, st.radius, st.height, st.opts)
 			end
 			-- Blocked and Unblocked count waypoints from 0 but name the one after, so a
 			-- blocked waypoint 6 fires 7 and the last one never fires.
@@ -2963,8 +2967,8 @@ return function(host, env, world, heartbeat, signal)
 			flush()
 			ensureGrid(a, b, 64)
 			stats.paths += 1
-			local opts, labels = pathOptions(st.costs, st.climb)
-			st.open, st.water = opts.ignore, opts.water
+			local opts = pathOptions(st.costs, st.climb)
+			st.opts = opts
 			local spacing = o.WaypointSpacing or 4
 			local waypoints = host.path(a, b, st.radius, st.height, st.jump, spacing, opts)
 			st.waypoints = waypoints
@@ -2981,20 +2985,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 			for _, pt in waypoints do
 				if pt.link then
-					pt.Action, pt.Label = Enum.PathWaypointAction.Custom, opts.links[pt.link].label
+					local l = opts.links[pt.link]
+					pt.Action, pt.Label = Enum.PathWaypointAction.Custom, if l then l.label else "Climb"
 				elseif pt.jump then
 					pt.Action, pt.Label = Enum.PathWaypointAction.Jump, "Jump"
 				else
-					-- A walk is labeled with the modifier it stands in, or its floor's material.
-					local floor = parts[pt.part]
-					local mat = if floor then floor.Material else terrainParts[pt.part]
-					pt.Action, pt.Label = Enum.PathWaypointAction.Walk, if mat then mat.Name else ""
-					local feet = pt.Position + Vector3.yAxis * 0.1
-					for _, region in labels do
-						if inBox(region[1], region[2] + Vector3.one * 0.4, feet) then
-							pt.Label = region[3]
-						end
-					end
+					pt.Action, pt.Label = Enum.PathWaypointAction.Walk, areaNames[pt.area]
 				end
 			end
 		end)
