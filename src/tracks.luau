@@ -68,12 +68,12 @@ return function(host, env, headless, signal)
 	local NEAR = 1e-6
 	-- Fire the cues passed between two playback times, in playback order. A pass that
 	-- starts at an end of the clip includes a cue at that end.
-	local function sweep(t, a, b, fresh)
+	local function sweep(t, a, b, fresh, wraps)
 		local cues = t._cues
 		if not t.IsPlaying then
 			return
 		end
-		local function hit(c)
+		local function tell(c)
 			if c.marker then
 				local s = t._markers[c.marker]
 				if s then
@@ -83,27 +83,79 @@ return function(host, env, headless, signal)
 				t.KeyframeReached:fire(c.keyframe)
 			end
 		end
+		-- The keyframe that a pass starts on is told after the markers up to the next one.
+		local held = t._over or {}
+		t._over = nil
+		local function flush()
+			for _, c in held do
+				tell(c)
+			end
+			held = {}
+		end
+		local function hit(c)
+			if c.keyframe and wraps and math.abs(c.time - b) <= NEAR then
+				flush()
+				t._over = { c }
+				return
+			elseif c.keyframe and fresh and math.abs(c.time - a) <= NEAR then
+				table.insert(held, c)
+				return
+			elseif c.keyframe then
+				flush()
+			end
+			tell(c)
+		end
 		if b >= a then
 			for _, c in cues do
-				if (c.time > a + NEAR or (fresh and c.time >= a)) and c.time <= b + NEAR then
+				if (c.time > a + NEAR or (fresh and c.time >= a - NEAR)) and c.time <= b + NEAR then
 					hit(c)
 				end
 			end
 		else
-			for i = #cues, 1, -1 do
-				local c = cues[i]
-				if (c.time < a - NEAR or (fresh and c.time <= a)) and c.time >= b - NEAR then
-					hit(c)
+			-- Backward too, markers come before the keyframe they are at.
+			local i = #cues
+			while i > 0 do
+				local first = i
+				while first > 1 and cues[first - 1].time == cues[i].time do
+					first -= 1
 				end
+				local at = cues[i].time
+				if (at < a - NEAR or (fresh and at <= a + NEAR)) and at >= b - NEAR then
+					for k = first, i do
+						hit(cues[k])
+					end
+				end
+				i = first - 1
 			end
 		end
+		flush()
 	end
 	local function advance(t, dt)
 		local length, speed = t.Length, t.Speed
 		if length <= 0 then
 			return
 		end
-		local from = math.clamp(t.TimePosition, 0, length)
+		local set = t.TimePosition
+		-- A position set before the clip loaded may lie outside it. One before the start of
+		-- a clip that does not loop begins it once more, and one after its end passes it all.
+		if t._fresh and speed > 0 and not t.Looped and (set < 0 or set > length) then
+			t._fresh = false
+			if set < 0 then
+				t.TimePosition = 0
+				t.DidLoop:fire()
+				sweep(t, 0, 0, true)
+			else
+				t.TimePosition = length
+				sweep(t, 0, length, true)
+				if t.IsPlaying then
+					halt(t, 0.3)
+					t.DidLoop:fire()
+				end
+			end
+			return
+		end
+		local from = if t.Looped and speed > 0 and set ~= length then set % length else math.clamp(set, 0, length)
+		local outside = from ~= set
 		if speed == 0 then
 			t.TimePosition = from
 			if from >= length and t.IsPlaying and not t.Looped then
@@ -114,23 +166,43 @@ return function(host, env, headless, signal)
 		local fresh = t._fresh
 		t._fresh = false
 		local to = from + dt * speed
+		if fresh and outside and speed > 0 then
+			-- One that loops goes on from what is left of it after whole turns, having
+			-- passed all before that.
+			sweep(t, 0, math.min(to, length), true)
+			t.TimePosition = math.min(to, length)
+			if t.IsPlaying then
+				t.DidLoop:fire()
+			end
+			return
+		end
 		if to > (if speed < 0 then NEAR else -NEAR) and to < length - (if speed > 0 then NEAR else 0) then
 			sweep(t, from, to, fresh)
 			t.TimePosition = to
 			return
 		end
 		local edge = if speed > 0 then length else 0
-		sweep(t, from, edge, fresh)
 		if t.Looped then
 			local wrapped = if speed > 0 then math.max(to - length, 0) % length else length - math.max(-to, 0) % length
 			t.TimePosition = wrapped
+			if math.abs(to - from) > length and (wrapped - from) * speed >= 0 then
+				-- A step longer than the clip passes only what lies between.
+				sweep(t, from, wrapped, fresh)
+			else
+				sweep(t, from, edge, fresh, true)
+				sweep(t, length - edge, wrapped, true)
+			end
 			if t.IsPlaying then
 				t.DidLoop:fire()
 			end
-			sweep(t, length - edge, wrapped, true)
 		else
+			-- Studio reports the end of a clip that does not loop as a loop too.
+			sweep(t, from, edge, fresh)
 			t.TimePosition = edge
-			halt(t, 0.3)
+			if t.IsPlaying then
+				halt(t, 0.3)
+				t.DidLoop:fire()
+			end
 		end
 	end
 	-- A frame's step for one track: its weight, then its time.
@@ -245,9 +317,6 @@ return function(host, env, headless, signal)
 			if not t._looped then
 				t.Looped = data.looped == true
 			end
-			if t.IsPlaying and t.Speed < 0 and t._fresh then
-				t.TimePosition = t.Length
-			end
 			if t.IsPlaying then
 				wake(t)
 			end
@@ -297,7 +366,7 @@ return function(host, env, headless, signal)
 			if type(name) ~= "string" then
 				error(`Unable to cast {typeof(name)} to string`, 2)
 			elseif self.Length <= 0 then
-				error("GetTimeOfKeyframe: the animation has not loaded", 2)
+				error("Invalid operation for this animation format.", 0)
 			end
 			local first
 			for _, k in data.keyframes or {} do
@@ -306,7 +375,7 @@ return function(host, env, headless, signal)
 				end
 			end
 			if first == nil then
-				error("Could not find a keyframe by that name!", 2)
+				error("Could not find a keyframe by that name!", 0)
 			end
 			return first
 		end
@@ -338,6 +407,15 @@ return function(host, env, headless, signal)
 			end
 			parameters[k] = value
 		end
+		-- A destroyed track plays on, but tells nobody.
+		function t._shut()
+			for _, s in { t.Stopped, t.Ended, t.DidLoop, t.KeyframeReached } do
+				s:close()
+			end
+			for _, s in t._markers do
+				s:close()
+			end
+		end
 		t._face = host.guise(t, "AnimationTrack", if typeof(animation) == "Instance" then animation.Name else nil, {
 			Looped = function(self, value)
 				self.Looped, self._looped = value, true
@@ -345,8 +423,15 @@ return function(host, env, headless, signal)
 			Priority = function(self, value)
 				self.Priority = value
 			end,
+			-- Once the clip has loaded, one that loops takes what is left after whole turns,
+			-- and the next step reports what is at the new position.
 			TimePosition = function(self, value)
-				self.TimePosition = if self.Length > 0 then math.clamp(value, 0, self.Length) else value
+				local length = self.Length
+				self.TimePosition = if length <= 0
+					then value
+					elseif self.Looped then value % length
+					else math.clamp(value, 0, length)
+				self._fresh = true
 			end,
 		})
 		return t._face

@@ -51,19 +51,31 @@ return function(host, eased)
 		return a:Lerp(b, alpha)
 	end
 	-- A tween takes its properties over from older ones in its first frame, even when
-	-- it only waits then, and before any of them steps.
+	-- it only waits then, and before any of them steps. An older one, paused or not,
+	-- goes on with the properties it has left until it is played afresh, and is
+	-- cancelled when it has none.
 	local fresh = {}
 	local function takeOver(tween, t)
 		for other in table.clone(moving[t.obj or t] or {}) do
 			local o = tweens[other]
 			if other ~= tween and o and active(o) and o.serial < t.serial then
+				local lost = false
 				for k in t.goals do
-					if o.goals[k] ~= nil then
-						halt(other, o, P.Cancelled)
-						break
+					if o.live[k] ~= nil then
+						o.live[k], lost = nil, true
 					end
 				end
+				if lost and next(o.live) == nil then
+					halt(other, o, P.Cancelled)
+				end
 			end
+		end
+	end
+	-- Where a playback starts from: read when it is played, or when its first delay ends.
+	local function begin(t)
+		t.initial = {}
+		for k in t.goals do
+			t.initial[k] = t.obj[k]
 		end
 	end
 	local function frame(tween, t, dt)
@@ -76,13 +88,16 @@ return function(host, eased)
 			-- What the delay ran over is lost, and this step only sets the start.
 			t.waited, dt = nil, 0
 		end
+		if not t.initial then
+			begin(t)
+		end
 		t.elapsed += dt
 		setState(tween, t, P.Playing)
 		local legs = if info.Reverses then 2 else 1
 		local x = if info.Time <= 0 then legs else math.min(legs, t.elapsed / info.Time + 1e-7)
 		local p = if x <= 1 then x else 2 - x
 		local alpha = eased(p, info.EasingStyle, info.EasingDirection)
-		for k, goal in t.goals do
+		for k, goal in t.live do
 			local a = t.initial[k]
 			local v = if p >= 1 then goal elseif p <= 0 then a else mix(a, goal, alpha)
 			obj[k] = if t.whole[k] and p < 1 then math.round(v) else v
@@ -107,16 +122,19 @@ return function(host, eased)
 	local serial = 0
 	method("TweenBase", "Play", function(tween)
 		local t = tweens[tween]
-		if not t or t.state == P.Playing or t.state == P.Delayed then
+		if not t then
+			-- One made with Instance.new plays the default TweenInfo on nothing.
+			t = { info = tween.TweenInfo, goals = {}, whole = {}, state = P.Begin, serial = 0 }
+			tweens[tween] = t
+		elseif t.state == P.Playing or t.state == P.Delayed then
 			return
 		end
 		if t.state ~= P.Paused then
-			t.initial = {}
-			for k in t.goals do
-				t.initial[k] = t.obj[k]
-			end
-			t.elapsed, t.played = 0, 0
+			t.elapsed, t.played, t.live, t.initial = 0, 0, table.clone(t.goals), nil
 			t.waited = if t.info.DelayTime > 0 then 0 else nil
+			if not t.waited then
+				begin(t)
+			end
 		end
 		serial += 1
 		t.serial = serial
@@ -146,7 +164,7 @@ return function(host, eased)
 	end)
 	method("TweenBase", "Cancel", function(tween)
 		local t = tweens[tween]
-		if t and active(t) then
+		if t and (active(t) or t.state == P.Completed) then
 			halt(tween, t, P.Cancelled)
 		end
 	end)
@@ -182,6 +200,14 @@ return function(host, eased)
 		elseif type(goals) ~= "table" then
 			error("Unable to cast value to Dictionary", 0)
 		end
+		if #goals > 0 then
+			error("Unable to cast Array to Dictionary", 0)
+		end
+		for key in goals do
+			if type(key) == "boolean" then
+				error("Invalid table key type used", 0)
+			end
+		end
 		local ends, whole = {}, {}
 		for key, goal in if obj then goals else {} do
 			local function fail(text)
@@ -194,8 +220,9 @@ return function(host, eased)
 			local found, now = pcall(function()
 				return obj[key]
 			end)
+			local named = if typeof(key) == "Instance" then `<Instance> ({key.Name})` else key
 			if member ~= "P" and (member or not found or typeof(now) == "RBXScriptSignal" or type(now) == "function") then
-				fail(`no property named '{key}' for object '{obj.Name}'`)
+				fail(`no property named '{named}' for object '{obj.Name}'`)
 			elseif member and not writable and not (key == "Scale" and obj:IsA("Model")) then
 				fail(`property named '{key}' on object '{obj.Name}' is read only`)
 			end

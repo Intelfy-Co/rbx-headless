@@ -8976,7 +8976,7 @@ fn animation_tracks_report_keyframe_times_and_graph_parameters() {
         assert(not ok and err:find("Could not find a keyframe"), err)
         local unloaded = load("rbxassetid://99")
         ok, err = pcall(unloaded.GetTimeOfKeyframe, unloaded, "Swing")
-        assert(not ok and err:find("not loaded"), err)
+        assert(not ok and err == "Invalid operation for this animation format.", err)
         -- Parameters of an animation graph.
         assert(next(track:GetParameterDefaults()) == nil)
         local graph = load("rbxassetid://12")
@@ -22824,11 +22824,11 @@ fn animation_tracks_fade_and_blend_as_in_studio() {
         t = track(2)
         t:Play(0)
         frames(12)
-        assert(not t.IsPlaying and t.TimePosition == t.Length and table.concat(log) == "Stopped")
+        assert(not t.IsPlaying and t.TimePosition == t.Length and table.concat(log, " ") == "Stopped DidLoop")
         frames(9)
         near(t.WeightCurrent, 0.5)
         frames(10)
-        assert(table.concat(log, " ") == "Stopped Ended")
+        assert(table.concat(log, " ") == "Stopped DidLoop Ended")
         -- A fading track loops without events.
         t = track(3)
         t:Play(0)

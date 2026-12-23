@@ -3,12 +3,12 @@
 // per part, and characters capsules that the character controller places each frame.
 // A capsule is a dynamic body that only loose bodies touch, so the two exchange
 // momentum by their masses.
-use crate::drives::{self, AXES, Aim, Drive};
+use crate::drives::{self, AXES, Aim, Bend, Drive, Winch};
 use crate::impact::{self, Impact, Point};
 use crate::physics::Body;
 use crate::terrain::Surface;
 use lune_roblox::datatypes::types::{CFrame, Vector3};
-use mlua::{Lua, Result, Table, UserDataRef as Ref};
+use mlua::{Lua, Result, Table, UserDataRef as Ref, Value, Variadic};
 use rapier3d::geometry::NEW_CONTACT_BIT;
 use rapier3d::prelude::*;
 use std::{
@@ -108,6 +108,12 @@ struct Dynamics {
     rates: HashMap<RigidBodyHandle, u32>,
     joints: BTreeMap<u32, ImpulseJointHandle>,
     drives: BTreeMap<u32, Drive>,
+    winches: BTreeMap<u32, Winch>,
+    // Joints with limits of their own on how they bend.
+    bends: BTreeMap<u32, Bend>,
+    // Joints that pull their bodies together at once when far apart, each with the
+    // number of steps on end that it did.
+    snaps: BTreeMap<u32, u8>,
     // Joints whose limits bounce, and their Restitution.
     bouncy: BTreeMap<u32, f32>,
     // A fixed body at the origin that holds the grounded end of a constraint.
@@ -132,6 +138,9 @@ struct Dynamics {
     // that it did, and the number of steps so far.
     held: HashMap<impact::Touch, (u64, impact::Load)>,
     steps: u64,
+    // Those of bodies that were taken apart since, by the ids of the parts, which the
+    // bodies made of their parts go on with.
+    former: Vec<((u32, u32), (u32, u32))>,
     // How long loose bodies have lain still, and those about to sleep.
     still: HashMap<RigidBodyHandle, f32>,
     dozing: HashSet<RigidBodyHandle>,
@@ -360,7 +369,7 @@ impl PhysicsHooks for Apart<'_> {
         if first {
             // What touched already does until there is a gap.
             let meets = |p: &&SolverContact| {
-                p.dist <= 0. || p.dist < impact::STILL && point(p).bore.is_some()
+                p.dist <= impact::LIFTS || p.dist < impact::STILL && point(p).bore.is_some()
             };
             if !m.solver_contacts.iter().any(|p| meets(&p)) {
                 // It passes in until the next step finds it.
@@ -375,7 +384,7 @@ impl PhysicsHooks for Apart<'_> {
             m.solver_contacts.clear();
             return;
         }
-        let closes = |p: &Point| p.depth >= 0. && -p.speed.dot(normal) > impact::LEAST;
+        let closes = |p: &Point| p.depth >= -impact::LIFTS && -p.speed.dot(normal) > impact::LEAST;
         // What a walker presses down is not hit by what it lies on.
         let held = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.pressed.contains(&h));
         let held = held(one) || held(two);
@@ -493,9 +502,10 @@ fn joint_of(kind: &str, a: Pose, b: Pose, spec: &Table) -> Result<GenericJoint> 
             );
         }
     }
-    if kind == "spring" {
-        let stiffness = spec.get::<Option<f32>>("stiffness")?.unwrap_or(0.).max(0.);
-        let damping = spec.get::<Option<f32>>("damping")?.unwrap_or(0.).max(0.);
+    let stiffness = spec.get::<Option<f32>>("stiffness")?.unwrap_or(0.).max(0.);
+    let damping = spec.get::<Option<f32>>("damping")?.unwrap_or(0.).max(0.);
+    // Rapier takes a spring with neither for a rigid one.
+    if kind == "spring" && (stiffness > 0. || damping > 0.) {
         joint.set_motor_model(JointAxis::LinX, MotorModel::ForceBased);
         joint.set_motor_position(JointAxis::LinX, length, stiffness, damping);
         if let Some(f) = spec.get::<Option<f32>>("maxForce")? {
@@ -552,8 +562,37 @@ impl Dynamics {
             let colliders = self.world.bodies.get(h).map(|b| b.colliders().to_vec());
             for c in colliders.into_iter().flatten() {
                 self.wake_on(c);
+                let id = |c: ColliderHandle| Some(self.world.colliders.get(c)?.user_data as u32);
+                let since = self.steps.saturating_sub(4);
+                for ((pair, at), (last, _)) in &self.held {
+                    if (pair.0 == c || pair.1 == c)
+                        && *last >= since
+                        && let (Some(a), Some(b)) = (id(pair.0), id(pair.1))
+                    {
+                        self.former.push(((a, b), *at));
+                    }
+                }
             }
             self.world.remove_body(h);
+        }
+    }
+    // Hands the points at which taken apart bodies touched to those that have their parts.
+    fn hand_on(&mut self) {
+        let former = std::mem::take(&mut self.former);
+        if former.is_empty() {
+            return;
+        }
+        let ids: HashSet<u32> = former.iter().flat_map(|((a, b), _)| [*a, *b]).collect();
+        let now: HashMap<u32, ColliderHandle> = (self.world.colliders.iter())
+            .map(|(h, c)| (c.user_data as u32, h))
+            .filter(|(id, _)| ids.contains(id))
+            .collect();
+        for ((a, b), (x, y)) in former {
+            if let (Some(a), Some(b)) = (now.get(&a), now.get(&b)) {
+                let touch = (self.steps, Default::default());
+                self.held.entry(((*a, *b), (x, y))).or_insert(touch);
+                self.held.entry(((*b, *a), (y, x))).or_insert(touch);
+            }
         }
     }
     fn fixed(&self, key: u32) -> Option<&Collider> {
@@ -911,6 +950,9 @@ fn world(lua: &Lua) -> Result<Table> {
                 let mut d = s.borrow_mut();
                 d.drives.remove(&key);
                 d.bouncy.remove(&key);
+                d.winches.remove(&key);
+                d.bends.remove(&key);
+                d.snaps.remove(&key);
                 if let Some(h) = d.joints.remove(&key) {
                     d.world.impulse_joints.remove(h, true);
                 }
@@ -943,6 +985,16 @@ fn world(lua: &Lua) -> Result<Table> {
                     return Err(mlua::Error::runtime("nonfinite constraint frame"));
                 }
                 let joint = joint_of(&kind, pa, pb, &spec)?;
+                if let Some(most) = spec.get::<Option<[f32; 2]>>("lean")? {
+                    d.bends.insert(key, Bend::Rod(most));
+                } else if let Some(least) = spec.get::<Option<f32>>("least")? {
+                    d.bends.insert(key, Bend::Least(least));
+                } else if spec.get::<Option<bool>>("square")?.unwrap_or(false) {
+                    d.bends.insert(key, Bend::Square);
+                }
+                if spec.get::<Option<bool>>("snap")?.unwrap_or(false) {
+                    d.snaps.insert(key, 0);
+                }
                 let bounce = spec.get::<Option<f32>>("restitution")?.unwrap_or(0.);
                 if bounce > 0. {
                     d.bouncy.insert(key, bounce.min(1.));
@@ -1060,15 +1112,43 @@ fn world(lua: &Lua) -> Result<Table> {
             },
         )?,
     )?;
-    // drive(key, first, count, aim, target, max, total, cap, rate) drives a joint's
+    // winch(key, reel, target, speed, rate, maxForce) winds a rope joint's reel, from
+    // `reel` when it has none yet, and returns how long it is.
+    let s = d.clone();
+    api.set(
+        "winch",
+        lua.create_function(
+            move |_, (key, reel, target, speed, rate, max): (u32, f32, f32, f32, f32, f32)| {
+                let mut d = s.borrow_mut();
+                d.driven = true;
+                if d.joints.contains_key(&key) {
+                    let w = d.winches.entry(key).or_insert_with(|| Winch::new(reel));
+                    w.target = target.max(0.);
+                    w.speed = speed.max(0.);
+                    w.rate = rate.clamp(0., 1e4);
+                    w.max = max.max(0.);
+                    return Ok(w.reel);
+                }
+                Ok(reel)
+            },
+        )?,
+    )?;
+    // reel(key) returns how long a winch's reel is.
+    let s = d.clone();
+    api.set(
+        "reel",
+        lua.create_function(move |_, key: u32| Ok(s.borrow().winches.get(&key).map(|w| w.reel)))?,
+    )?;
+    // drive(key, first, count, aim, target, max, total, cap, rate, accel, react) drives a joint's
     // axes from the first, as motor names them. aim is "velocity", "spring" or "creep";
-    // max is each axis's most force and total the most for all, nil for no such limit.
+    // max is each axis's most force and total the most for all, nil for no such limit;
+    // accel is a motor's most acceleration, and react pushes the first body back.
     let s = d.clone();
     api.set(
         "drive",
         lua.create_function(
             move |_,
-                  (key, first, count, aim, target, max, total, cap, rate): (
+                  (key, first, count, aim, target, max, total, cap, rate, rest): (
                 u32,
                 usize,
                 usize,
@@ -1078,9 +1158,16 @@ fn world(lua: &Lua) -> Result<Table> {
                 Option<f32>,
                 Option<f32>,
                 Option<f32>,
+                Variadic<Value>,
             )| {
                 let mut d = s.borrow_mut();
                 d.driven = true;
+                let accel = match rest.first() {
+                    Some(Value::Integer(n)) => Some(*n as f32),
+                    Some(Value::Number(n)) => Some(*n as f32),
+                    _ => None,
+                };
+                let react = rest.get(1).and_then(Value::as_boolean).unwrap_or(false);
                 let first = first.min(5);
                 let drive = Drive {
                     aim: match aim.as_str() {
@@ -1094,6 +1181,9 @@ fn world(lua: &Lua) -> Result<Table> {
                     cap: cap.unwrap_or(f32::MAX).max(0.),
                     max: max.0.to_array().map(|m| m.max(0.)),
                     total: total.map(|t| t.max(0.)),
+                    accel: accel.map(|a| a.max(0.)),
+                    react,
+                    going: d.drives.get(&key).and_then(|was| was.going),
                 };
                 if drive.target.iter().all(|t| t.is_finite()) {
                     d.drives.insert(key, drive);
@@ -1257,10 +1347,14 @@ fn world(lua: &Lua) -> Result<Table> {
                 d.world
                     .integration_parameters
                     .normalized_max_linear_velocity = f32::MAX;
+                d.hand_on();
                 d.push_out();
                 // A motor holds its speed under load only once its rows have converged.
                 d.world.integration_parameters.num_internal_pgs_iterations =
-                    if std::mem::take(&mut d.driven) || !d.drives.is_empty() {
+                    if std::mem::take(&mut d.driven)
+                        || !d.drives.is_empty()
+                        || !d.winches.is_empty()
+                    {
                         8
                     } else {
                         1
@@ -1320,8 +1414,17 @@ fn world(lua: &Lua) -> Result<Table> {
                     vec![]
                 };
                 // Bodies that a drive or a bouncing limit moves.
-                let steered: Vec<_> = (d.drives.iter())
-                    .filter_map(|(k, drive)| Some((*d.joints.get(k)?, drive.clone())))
+                let mut steered: Vec<_> = (d.drives.iter())
+                    .filter_map(|(k, drive)| Some((*d.joints.get(k)?, drive.clone(), *k)))
+                    .collect();
+                let reels: Vec<_> = (d.winches.keys())
+                    .filter_map(|k| Some((*k, *d.joints.get(k)?)))
+                    .collect();
+                let bends: Vec<_> = (d.bends.iter())
+                    .filter_map(|(k, bend)| Some((*d.joints.get(k)?, *bend)))
+                    .collect();
+                let mut snaps: Vec<_> = (d.snaps.iter())
+                    .filter_map(|(k, tries)| Some((*k, *d.joints.get(k)?, *tries)))
                     .collect();
                 let bouncy: Vec<_> = (d.bouncy.iter())
                     .filter_map(|(k, e)| Some((*d.joints.get(k)?, *e)))
@@ -1341,6 +1444,8 @@ fn world(lua: &Lua) -> Result<Table> {
                     steps,
                     belts,
                     brisk,
+                    winches,
+                    bends: d_bends,
                     ..
                 } = &mut *d;
                 // Roblox slows every loose body's spin by a twentieth a second, before
@@ -1363,8 +1468,26 @@ fn world(lua: &Lua) -> Result<Table> {
                 let mut struck = HashSet::new();
                 let met = Mutex::new(HashSet::new());
                 for i in 0..n {
-                    for (joint, drive) in &steered {
-                        drive.steer(world, *joint, step);
+                    let mut snapped = vec![];
+                    for (key, joint, tries) in &mut snaps {
+                        let least = match d_bends.get(key) {
+                            Some(Bend::Least(least)) => *least,
+                            _ => 0.,
+                        };
+                        if drives::snap(world, *joint, least, tries) {
+                            snapped.push(*joint);
+                        }
+                    }
+                    let mut pushes = vec![];
+                    for (joint, drive, _) in &mut steered {
+                        if let Some(want) = drive.steer(world, *joint, step) {
+                            pushes.push((*joint, drive.clone(), want));
+                        }
+                    }
+                    for (key, joint) in &reels {
+                        if let Some(w) = winches.get_mut(key) {
+                            w.wind(world, *joint, step);
+                        }
                     }
                     // The turn accelerates alike whatever the body weighs, and leaves its
                     // spin about its own up alone.
@@ -1379,7 +1502,7 @@ fn world(lua: &Lua) -> Result<Table> {
                             b.set_angvel(turn / (1. + damping * step) + own, true);
                         }
                     }
-                    let hits = drives::closing(world, bouncy.iter().copied(), step);
+                    let hits = drives::closing(world, bouncy.iter().copied(), &snapped, step);
                     let (impacts, holds) = (Mutex::new(vec![]), Mutex::new(vec![]));
                     let deep = Mutex::new(vec![]);
                     *steps += 1;
@@ -1399,6 +1522,12 @@ fn world(lua: &Lua) -> Result<Table> {
                             }
                             gained.insert(*h, (more, b.angvel() - spin));
                         }
+                    }
+                    for (joint, drive, want) in pushes {
+                        drive.push(world, joint, want, step);
+                    }
+                    for (joint, bend) in &bends {
+                        drives::bend(world, *joint, *bend, step);
                     }
                     let hooks = Apart {
                         gained: &gained,
@@ -1446,6 +1575,14 @@ fn world(lua: &Lua) -> Result<Table> {
                                 thrown.push(h);
                             }
                         }
+                    }
+                }
+                for (key, _, tries) in snaps {
+                    d.snaps.insert(key, tries);
+                }
+                for (_, drive, key) in steered {
+                    if let Some(d) = d.drives.get_mut(&key) {
+                        d.going = drive.going;
                     }
                 }
                 let since = d.steps - u64::from(n);

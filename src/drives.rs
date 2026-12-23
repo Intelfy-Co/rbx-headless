@@ -38,6 +38,23 @@ pub struct Drive {
     // The most force or torque, per axis or for all axes together.
     pub max: [f32; 3],
     pub total: Option<f32>,
+    // How fast a motor may change speed: a turning one speeds up at this rate whatever
+    // it carries, and a sliding one pushes with at most the force that gives it to the
+    // two bodies' mass.
+    pub accel: Option<f32>,
+    // Whether the first body is pushed back as hard as the second is pushed.
+    pub react: bool,
+    // The speed a motor that speeds up slowly has got to.
+    pub going: Option<f32>,
+}
+
+// One over a body's mass: nothing for one that does not move.
+fn weight(b: &RigidBody) -> f32 {
+    if b.is_dynamic() {
+        1. / b.mass().max(1e-9)
+    } else {
+        0.
+    }
 }
 
 fn turn(from: &Pose, to: &Pose) -> Rot3 {
@@ -79,12 +96,16 @@ impl Drive {
         }
     }
 
-    // Set the joint's motors for one step.
-    pub fn steer(&self, world: &mut PhysicsWorld, handle: ImpulseJointHandle, dt: f32) {
+    // Set the joint's motors for one step, or give the speed to reach for one that
+    // pushes both bodies.
+    pub fn steer(
+        &mut self,
+        world: &mut PhysicsWorld,
+        handle: ImpulseJointHandle,
+        dt: f32,
+    ) -> Option<Vector> {
         let gravity = world.gravity;
-        let Some(joint) = world.impulse_joints.get(handle) else {
-            return;
-        };
+        let joint = world.impulse_joints.get(handle)?;
         let (one, two) = (&world.bodies[joint.body1()], &world.bodies[joint.body2()]);
         let frame1 = *one.position() * joint.data.local_frame1;
         let frame2 = *two.position() * joint.data.local_frame2;
@@ -101,26 +122,46 @@ impl Drive {
                 }
             };
             let at = frame2.translation;
-            let now = two.velocity_at_point(at) - one.velocity_at_point(at);
+            // One that pushes both bodies does so at each one's own attachment.
+            let from = if self.react { frame1.translation } else { at };
+            let now = two.velocity_at_point(at) - one.velocity_at_point(from);
             (into * now, into * (now + push(two) - push(one)))
         } else {
             let now = into * (two.angvel() - one.angvel());
             (now, now)
         };
         let mut want = match self.aim {
-            Aim::Velocity => Vector::from_array(self.target),
+            Aim::Velocity => {
+                let mut want = Vector::from_array(self.target);
+                if let Some(a) = self.accel
+                    && !linear
+                {
+                    // It goes on from the speed it was to have, unless its load kept it
+                    // well away from that.
+                    let most = a * dt;
+                    let i = self.first % 3;
+                    let was = self.going.unwrap_or(now[i]).clamp(now[i] - 1., now[i] + 1.);
+                    want[i] = was + (want[i] - was).clamp(-most, most);
+                    self.going = Some(want[i]);
+                }
+                want
+            }
             Aim::Spring(rate) => {
                 (now + error * (dt * rate * rate)) / (1. + 2. * rate * dt + (rate * dt).powi(2))
             }
             Aim::Creep => {
-                let to = Vector::from_array(self.target) - frame2.translation;
+                let mut goal = Vector::from_array(self.target);
+                if self.react {
+                    goal = *one.position() * goal;
+                }
+                let to = goal - frame2.translation;
                 let step = to.clamp_length_max(self.cap * dt);
                 let place = frame2.translation + step;
                 let local = one.position().inverse() * Pose::from_parts(place, frame1.rotation);
                 if let Some(j) = world.impulse_joints.get_mut(handle, true) {
                     j.data.set_local_frame1(local);
                 }
-                return;
+                return None;
             }
         };
         // Axes the drive leaves alone have no say in its speed.
@@ -133,6 +174,9 @@ impl Drive {
         if self.aim != Aim::Velocity {
             want = want.clamp_length_max(self.cap);
         }
+        if self.react {
+            return Some(want);
+        }
         let mut need = want - free;
         for i in 0..3 {
             if i < base || i >= base + self.count {
@@ -140,9 +184,11 @@ impl Drive {
             }
         }
         let size = need.length().max(1e-9);
-        let Some(j) = world.impulse_joints.get_mut(handle, true) else {
-            return;
+        let haul = match self.accel {
+            Some(a) if linear => a / (weight(one) + weight(two)).max(1e-9),
+            _ => f32::MAX,
         };
+        let j = world.impulse_joints.get_mut(handle, true)?;
         for i in 0..self.count {
             let k = base + i;
             let axis = AXES[self.first + i];
@@ -153,20 +199,173 @@ impl Drive {
                 }
                 Some(total) => self.max[i].min(total),
                 None => self.max[i],
-            };
+            }
+            .min(haul);
             j.data.set_motor_model(axis, MotorModel::ForceBased);
             j.data.set_motor(axis, 0., want[k], 0., 1e9);
             j.data.set_motor_max_force(axis, max.clamp(0., 3e38));
         }
+        None
+    }
+
+    // Push both bodies to the speed `want` at their own attachments.
+    pub fn push(
+        &self,
+        world: &mut PhysicsWorld,
+        handle: ImpulseJointHandle,
+        want: Vector,
+        dt: f32,
+    ) {
+        let Some(j) = world.impulse_joints.get(handle) else {
+            return;
+        };
+        let bodies = [j.body1(), j.body2()];
+        let frames = [
+            *world.bodies[bodies[0]].position() * j.data.local_frame1,
+            *world.bodies[bodies[1]].position() * j.data.local_frame2,
+        ];
+        let rows: Vec<_> = (0..self.count)
+            .map(|i| {
+                let k = self.first % 3 + i;
+                let axis = frames[0].rotation
+                    * Vector::from_array(std::array::from_fn(|n| if n == k { 1. } else { 0. }));
+                let linear = self.first < 3;
+                let row = Row {
+                    bodies,
+                    at: [frames[0].translation, frames[1].translation],
+                    push: if linear { axis } else { Vector::ZERO },
+                    twist: if linear {
+                        [Vector::ZERO; 2]
+                    } else {
+                        [-axis, axis]
+                    },
+                };
+                let (speed, give) = row.measure(world);
+                let most = self.max[i] * dt;
+                let size = if give > 0. {
+                    (want[k] - speed) / give
+                } else {
+                    0.
+                };
+                (row, size.clamp(-most, most))
+            })
+            .collect();
+        let size = rows.iter().map(|r| r.1 * r.1).sum::<f32>().sqrt();
+        let share = match self.total {
+            Some(total) if size > total * dt => total * dt / size,
+            _ => 1.,
+        };
+        for (row, size) in rows {
+            row.apply(world, size * share);
+        }
     }
 }
 
+// Put two bodies whose joint is far apart back together, each in the measure of the
+// other's mass, without giving them any speed: at once where a limit is overrun, and
+// where a point or a rod is held by at most `STRIDE` a step. A joint that others keep
+// apart gives up after a while.
+const STRIDE: f32 = 1.2;
+const FAR: f32 = 0.25;
+// Returns whether it did for a limit, which may then bounce.
+pub fn snap(
+    world: &mut PhysicsWorld,
+    handle: ImpulseJointHandle,
+    least: f32,
+    tries: &mut u8,
+) -> bool {
+    let Some(j) = world
+        .impulse_joints
+        .get(handle)
+        .filter(|j| j.data.is_enabled())
+    else {
+        return false;
+    };
+    let bodies = [j.body1(), j.body2()];
+    let (one, two) = (&world.bodies[bodies[0]], &world.bodies[bodies[1]]);
+    let frame1 = *one.position() * j.data.local_frame1;
+    let frame2 = *two.position() * j.data.local_frame2;
+    let gap = frame2.translation - frame1.translation;
+    let mut limited = false;
+    let mut off = Vector::ZERO;
+    for (axis, bit) in [
+        (Vector::X, JointAxesMask::LIN_X),
+        (Vector::Y, JointAxesMask::LIN_Y),
+        (Vector::Z, JointAxesMask::LIN_Z),
+    ] {
+        if j.data.locked_axes.contains(bit) {
+            let line = frame1.rotation * axis;
+            off += line * gap.dot(line);
+        }
+    }
+    off = off.clamp_length_max(STRIDE);
+    if let Some((line, at, [lo, hi], _)) = reach(world, handle) {
+        let lo = if least > 0. { lo.max(least) } else { lo };
+        let over = at - at.clamp(lo, hi.max(lo));
+        limited = over != 0.;
+        off += line
+            * if lo == hi {
+                over.clamp(-STRIDE, STRIDE)
+            } else {
+                over
+            };
+    }
+    if off.length() < FAR && *tries == 0 || !off.is_finite() {
+        return false;
+    } else if off.length() < 1e-3 {
+        *tries = 0;
+        return false;
+    } else if *tries > 60 {
+        return false;
+    }
+    *tries += 1;
+    let ease = |b: &RigidBody| {
+        if b.is_dynamic() {
+            1. / b.mass().max(1e-9)
+        } else {
+            0.
+        }
+    };
+    let shares = [ease(one), -ease(two)];
+    let all = shares[0] - shares[1];
+    if all <= 0. {
+        return false;
+    }
+    for (h, share) in bodies.into_iter().zip(shares) {
+        if share != 0. {
+            let b = &mut world.bodies[h];
+            b.set_translation(b.translation() + off * (share / all), true);
+        }
+    }
+    limited
+}
 // A joint whose limit is about to stop its bodies: how fast they close in on it.
 pub struct Hit {
     joint: ImpulseJointHandle,
     restitution: f32,
     // Away from the limit's far side.
     outward: f32,
+    // Whether it turns or slides.
+    turning: bool,
+}
+// The axis a joint's limited turn goes about, the angle, its limits and the speed.
+fn bent(world: &PhysicsWorld, handle: ImpulseJointHandle) -> Option<(Vector, f32, [f32; 2], f32)> {
+    let j = world.impulse_joints.get(handle)?;
+    let (one, two) = (&world.bodies[j.body1()], &world.bodies[j.body2()]);
+    let frame1 = *one.position() * j.data.local_frame1;
+    let frame2 = *two.position() * j.data.local_frame2;
+    let spin = two.angvel() - one.angvel();
+    if let Some(l) = j.data.limits(JointAxis::AngY) {
+        let (x0, x1) = (frame1.rotation * Vector::X, frame2.rotation * Vector::X);
+        let across = x0.cross(x1);
+        let axis = across.try_normalize()?;
+        let angle = across.length().atan2(x0.dot(x1));
+        return Some((axis, angle, [f32::MIN, l.max], spin.dot(axis)));
+    }
+    let l = j.data.limits(JointAxis::AngX)?;
+    let q = turn(&frame1, &frame2);
+    let axis = frame1.rotation * Vector::X;
+    Some((axis, 2. * q.x.atan2(q.w), [l.min, l.max], spin.dot(axis)))
 }
 // The line a joint's length is measured along, the length, and the limit range.
 fn reach(world: &PhysicsWorld, handle: ImpulseJointHandle) -> Option<(Vector, f32, [f32; 2], f32)> {
@@ -188,24 +387,67 @@ fn reach(world: &PhysicsWorld, handle: ImpulseJointHandle) -> Option<(Vector, f3
 pub fn closing(
     world: &PhysicsWorld,
     bouncy: impl Iterator<Item = (ImpulseJointHandle, f32)>,
+    snapped: &[ImpulseJointHandle],
     dt: f32,
 ) -> Vec<Hit> {
     bouncy
         .filter_map(|(joint, restitution)| {
-            let (_, at, [lo, hi], speed) = reach(world, joint)?;
+            let (turning, (_, at, [lo, hi], speed)) = match reach(world, joint) {
+                Some(line) => (false, line),
+                None => (true, bent(world, joint)?),
+            };
             let next = at + speed * dt;
-            let meets =
-                (speed > 0.5 && at < hi && next >= hi) || (speed < -0.5 && at > lo && next <= lo);
+            let meets = (speed > 0.5 && (at < hi || snapped.contains(&joint)) && next >= hi)
+                || (speed < -0.5 && at > lo && next <= lo);
             meets.then_some(Hit {
                 joint,
                 restitution,
                 outward: speed,
+                turning,
             })
         })
         .collect()
 }
+// Bring the speed two jointed bodies turn at about an axis to `want`: one that hangs
+// from what does not move turns about the joint, and two loose ones against each other.
+fn whirl(world: &mut PhysicsWorld, handle: ImpulseJointHandle, axis: Vector, want: f32) {
+    let Some(j) = world.impulse_joints.get(handle) else {
+        return;
+    };
+    let bodies = [j.body1(), j.body2()];
+    let loose = bodies.map(|h| world.bodies[h].is_dynamic());
+    if loose == [true, true] {
+        let row = Row {
+            bodies,
+            at: [Vector::ZERO; 2],
+            push: Vector::ZERO,
+            twist: [-axis, axis],
+        };
+        row.solve(world, want);
+        return;
+    }
+    let held = j.data.locked_axes.contains(JointAxesMask::LIN_AXES);
+    let pivot = (*world.bodies[bodies[0]].position() * j.data.local_frame1).translation;
+    let speed = (world.bodies[bodies[1]].angvel() - world.bodies[bodies[0]].angvel()).dot(axis);
+    let end = usize::from(loose[1]);
+    let spin = axis * if end == 1 { want - speed } else { speed - want };
+    let b = &mut world.bodies[bodies[end]];
+    if b.is_dynamic() {
+        b.set_angvel(b.angvel() + spin, true);
+        if held {
+            let arm = b.center_of_mass() - pivot;
+            b.set_linvel(b.linvel() + spin.cross(arm), true);
+        }
+    }
+}
 pub fn rebound(world: &mut PhysicsWorld, hits: Vec<Hit>) {
     for hit in hits {
+        if hit.turning {
+            if let Some((axis, ..)) = bent(world, hit.joint) {
+                whirl(world, hit.joint, axis, -hit.restitution * hit.outward);
+            }
+            continue;
+        }
         let Some((line, _, _, speed)) = reach(world, hit.joint) else {
             continue;
         };
@@ -231,6 +473,220 @@ pub fn rebound(world: &mut PhysicsWorld, hits: Vec<Hit>) {
                     world.bodies[h].apply_impulse_at_point(push, at, true);
                 }
             }
+        }
+    }
+}
+
+// A rope's winch. Its reel winds toward the target by itself, as a critically damped
+// spring of this rate started anew each step, at most at its speed, and pays out four
+// times as fast. What hangs from it comes along while the rope is taut, or faster where
+// that spring lifts it, with at most the winch's force: a load too heavy for it takes
+// the rope along.
+#[derive(Clone)]
+pub struct Winch {
+    pub reel: f32,
+    pub target: f32,
+    pub speed: f32,
+    pub rate: f32,
+    pub max: f32,
+    hauling: bool,
+}
+impl Winch {
+    pub fn new(reel: f32) -> Self {
+        Winch {
+            reel,
+            target: 0.,
+            speed: 0.,
+            rate: 0.,
+            max: 0.,
+            hauling: false,
+        }
+    }
+    pub fn wind(&mut self, world: &mut PhysicsWorld, handle: ImpulseJointHandle, dt: f32) {
+        let Some(j) = world.impulse_joints.get(handle) else {
+            return;
+        };
+        let (one, two) = (&world.bodies[j.body1()], &world.bodies[j.body2()]);
+        let a = (*one.position() * j.data.local_frame1).translation;
+        let b = (*two.position() * j.data.local_frame2).translation;
+        let gap = b - a;
+        let long = gap.length();
+        let line = gap.try_normalize().unwrap_or(Vector::ZERO);
+        let inward = (one.velocity_at_point(a) - two.velocity_at_point(b)).dot(line);
+        let drop = |b: &RigidBody| {
+            if b.is_dynamic() {
+                world.gravity
+            } else {
+                Vector::ZERO
+            }
+        };
+        let falls = (drop(one) - drop(two)).dot(line) * dt;
+        let w = self.rate * dt;
+        let pull = |x: f32, v: f32| (v + w * self.rate * x) / (1. + 2. * w + w * w);
+        let left = self.reel - self.target;
+        let taut = long >= self.reel - 1e-3;
+        let want = if left < 0. {
+            let out = (-4. * pull(left, 0.)).min(self.speed).min(-left / dt);
+            self.reel += out * dt;
+            taut.then_some((long - self.reel) / dt)
+        } else {
+            let wound = pull(left, 0.).min(self.speed);
+            self.reel -= wound * dt;
+            let sprung = pull(long - self.target, inward + falls);
+            let on = taut || self.hauling;
+            self.hauling = on && sprung < self.speed && sprung > inward.max(wound);
+            // It holds the load at the reel's length against gravity.
+            let hold = wound + 40. * (long - self.reel).max(0.);
+            on.then_some(sprung.max(hold).min(self.speed))
+        };
+        let Some(j) = world.impulse_joints.get_mut(handle, true) else {
+            return;
+        };
+        // A rope does not push.
+        let want = want.filter(|w| *w + 1e-3 >= inward);
+        j.data
+            .set_motor_model(JointAxis::LinX, MotorModel::ForceBased);
+        j.data
+            .set_motor(JointAxis::LinX, 0., -want.unwrap_or(0.), 0., 1e9);
+        let max = if want.is_some() { self.max } else { 0. };
+        j.data
+            .set_motor_max_force(JointAxis::LinX, max.clamp(0., 3e38));
+    }
+}
+
+// Something that turns two bodies against each other and pushes them apart: per unit,
+// `push` on the second at its attachment, the reverse on the first, and `twist` on
+// each.
+struct Row {
+    bodies: [RigidBodyHandle; 2],
+    at: [Vector; 2],
+    push: Vector,
+    twist: [Vector; 2],
+}
+impl Row {
+    fn each(&self) -> [(RigidBodyHandle, Vector, Vector, Vector); 2] {
+        [
+            (self.bodies[0], self.at[0], -self.push, self.twist[0]),
+            (self.bodies[1], self.at[1], self.push, self.twist[1]),
+        ]
+    }
+    // Its speed, and how much a unit of it changes that.
+    fn measure(&self, world: &PhysicsWorld) -> (f32, f32) {
+        let (mut speed, mut give) = (0., 0.);
+        for (h, at, push, twist) in self.each() {
+            let b = &world.bodies[h];
+            speed += push.dot(b.velocity_at_point(at)) + twist.dot(b.angvel());
+            if b.is_dynamic() {
+                let m = b.mass_properties();
+                let turn = (at - m.world_com).cross(push) + twist;
+                give += push.length_squared() / b.mass().max(1e-9)
+                    + turn.dot(m.effective_world_inv_inertia * turn);
+            }
+        }
+        (speed, give)
+    }
+    // Bring its speed to `want`.
+    fn solve(&self, world: &mut PhysicsWorld, want: f32) {
+        let (speed, give) = self.measure(world);
+        if give > 0. {
+            self.apply(world, (want - speed) / give);
+        }
+    }
+    fn apply(&self, world: &mut PhysicsWorld, size: f32) {
+        for (h, at, push, twist) in self.each() {
+            let b = &mut world.bodies[h];
+            if b.is_dynamic() {
+                b.apply_impulse_at_point(push * size, at, true);
+                b.apply_torque_impulse(twist * size, true);
+            }
+        }
+    }
+}
+// Limits Rapier's joints lack.
+#[derive(Clone, Copy)]
+pub enum Bend {
+    // The most angle between each attachment's X axis and the rod to the other.
+    Rod([f32; 2]),
+    // The least length of a spring.
+    Least(f32),
+    // The attachments' Y axes turn until they are at right angles, and stay so.
+    Square,
+}
+pub fn bend(world: &mut PhysicsWorld, handle: ImpulseJointHandle, kind: Bend, dt: f32) {
+    let Some(j) = world.impulse_joints.get(handle) else {
+        return;
+    };
+    let bodies = [j.body1(), j.body2()];
+    let frames = [
+        *world.bodies[bodies[0]].position() * j.data.local_frame1,
+        *world.bodies[bodies[1]].position() * j.data.local_frame2,
+    ];
+    let at = [frames[0].translation, frames[1].translation];
+    match kind {
+        Bend::Rod(most) => {
+            let rod = at[1] - at[0];
+            let long = rod.length();
+            if long < 1e-3 {
+                return;
+            }
+            for end in 0..2 {
+                let line = rod / if end == 0 { long } else { -long };
+                let x = frames[end].rotation * Vector::X;
+                let angle = x.dot(line).clamp(-1., 1.).acos();
+                let Some(axis) = x.cross(line).try_normalize() else {
+                    continue;
+                };
+                // How fast the angle opens: the far end across the rod, less the near
+                // one's turn.
+                let across = axis.cross(line) / long;
+                let mut twist = [Vector::ZERO; 2];
+                twist[end] = -axis;
+                let row = Row {
+                    bodies,
+                    at,
+                    push: if end == 0 { across } else { -across },
+                    twist,
+                };
+                let over = angle - most[end];
+                let want = if over > 0. { -10. * over } else { -over / dt };
+                if row.measure(world).0 > want {
+                    row.solve(world, want);
+                }
+            }
+        }
+        Bend::Least(least) => {
+            let gap = at[1] - at[0];
+            let short = least - gap.length();
+            let Some(line) = gap.try_normalize() else {
+                return;
+            };
+            let row = Row {
+                bodies,
+                at,
+                push: line,
+                twist: [Vector::ZERO; 2],
+            };
+            let want = if short > 0. { 10. * short } else { short / dt };
+            if row.measure(world).0 < want {
+                row.solve(world, want);
+            }
+        }
+        Bend::Square => {
+            let (y0, y1) = (
+                frames[0].rotation * Vector::Y,
+                frames[1].rotation * Vector::Y,
+            );
+            let across = y0.cross(y1);
+            let angle = across.length().atan2(y0.dot(y1));
+            let left = std::f32::consts::FRAC_PI_2 - angle;
+            let axis = across.try_normalize().or_else(|| {
+                let spin = world.bodies[bodies[1]].angvel() - world.bodies[bodies[0]].angvel();
+                (spin - y0 * spin.dot(y0)).try_normalize()
+            });
+            let Some(axis) = axis else {
+                return;
+            };
+            whirl(world, handle, axis, (left * 30.).clamp(-12.6, 12.6));
         }
     }
 }

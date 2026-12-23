@@ -5,7 +5,7 @@
 // Friction only works against the way a point slid when it was hit, or, if it hardly did,
 // against the way the blow alone turns it, so that a block that lands flat while it slides
 // stops without tipping over. A point that touched a step before is held whichever way it
-// is pulled, and starts from what held it then. The overlap is pushed out, all but some of
+// is pulled, does not bounce, and starts from what held it then. The overlap is pushed out, all but some of
 // the last twentieth of a stud, without giving speed.
 use rapier3d::prelude::*;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -43,6 +43,8 @@ const SLIDES: f32 = 0.7;
 pub const LEAST: f32 = 1.;
 // How far the solver is told that bodies at rest overlap, which keeps them from sinking.
 pub const HOLD: f32 = 0.0008;
+// Rounding lifts what stands on something by up to this.
+pub const LIFTS: f32 = 1e-4;
 // Those that touched still do across a gap this wide.
 pub const STILL: f32 = 0.0003;
 // A point this close goes with one of its contact that overlaps.
@@ -133,8 +135,25 @@ fn groups(sides: &[Side], hits: &[Hit]) -> Vec<Vec<usize>> {
     }
     of.into_values().collect()
 }
+// How much energy the pushes at a group's contacts gave its bodies, less a thousandth of
+// what they moved.
+fn gained(sides: &[Side], before: &[(Vector, Vector)], hits: &[Hit], group: &[usize]) -> f32 {
+    let was = |i: usize, at: Vector| before[i].0 + before[i].1.cross(at - sides[i].center);
+    (group.iter())
+        .flat_map(|i| {
+            let (a, b, hit, ways) = &hits[*i];
+            hit.points.iter().zip(ways).map(move |(p, (_, out, held))| {
+                let first = was(*b, p.at) - was(*a, p.at);
+                let last = sides[*b].at(p.at) - sides[*a].at(p.at);
+                let work = (hit.normal * *out + *held).dot(first + last) / 2.;
+                work - 1e-3 * work.abs()
+            })
+        })
+        .sum::<f32>()
+}
 // Pushes at each point of a group's contacts in turn until none of the pushes changes.
-fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize]) {
+// `ease` is how much of its bounce each keeps.
+fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize], ease: f32) {
     // How each point gives way along its normal.
     let gives = |sides: &[Side], a: usize, b: usize, at: Vector, along: Vector| {
         sides[a].gives(at, along) + sides[b].gives(at, along)
@@ -168,7 +187,11 @@ fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize]) {
                     sides[b].push(p.at, by);
                 };
                 let past = sides[b].at(p.at) - sides[a].at(p.at);
-                let bounce = if p.depth < 0. { 0. } else { hit.bounce };
+                let bounce = if p.depth < 0. || p.bore.is_some() {
+                    0.
+                } else {
+                    hit.bounce * ease
+                };
                 let goal = (bounce - SOFT * (1. + bounce)) * (-p.speed.dot(n)).max(0.);
                 let was = *normal;
                 *normal = (was + (goal - past.dot(n)) / give).max(0.);
@@ -453,7 +476,29 @@ pub fn strike(
         }
     }
     for group in groups(&sides, &hits) {
-        settle(&mut sides, &mut hits, &group);
+        // Bounces of bodies in a row can add up to more than what hit them, as when a foot
+        // between the floor and a leg throws up all above it. They then bounce less.
+        let members: HashSet<usize> = group
+            .iter()
+            .flat_map(|i| [hits[*i].0, hits[*i].1])
+            .collect();
+        let bounces = group.len() > 1 && group.iter().any(|i| hits[*i].2.bounce > 0.);
+        let start: Vec<_> = (members.iter())
+            .map(|i| (*i, sides[*i].linear, sides[*i].angular))
+            .collect();
+        let ways: Vec<_> = group.iter().map(|i| hits[*i].3.clone()).collect();
+        for ease in [1., 0.] {
+            settle(&mut sides, &mut hits, &group, ease);
+            if !bounces || ease == 0. || gained(&sides, &before, &hits, &group) <= 0. {
+                break;
+            }
+            for (i, linear, angular) in &start {
+                (sides[*i].linear, sides[*i].angular) = (*linear, *angular);
+            }
+            for (i, way) in group.iter().zip(&ways) {
+                hits[*i].3.clone_from(way);
+            }
+        }
     }
     // What is pushed out of one body does not go into another: a stack rises whole.
     let gives: Vec<f32> = sides.iter().map(|s| s.give.powf(YIELD)).collect();
