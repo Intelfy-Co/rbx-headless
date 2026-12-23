@@ -260,11 +260,11 @@ return function(host, env, world, heartbeat, signal)
 	local rayParams, overlapParams = paramState.RaycastParams, paramState.OverlapParams
 	-- Lune keeps one userdata per instance only while Lua references it, so a
 	-- weak key here could drop a live instance's listeners after a collection.
-	-- Paths and tweens are made by the thousand and seldom destroyed. Theirs go with
-	-- them, unless `host.pinned` holds them: one in the tree, or a path listened to.
-	local loose = setmetatable({}, { __mode = "k" })
-	local signals = setmetatable({}, { __index = loose })
-	host.signals, host.pinned = signals, {}
+	-- One without a parent is gone once Lua drops it, so its listeners go with it: a
+	-- script may make them by the thousand and never destroy one. As in Roblox, one
+	-- whose listeners refer to it stays. `host.pinned` holds paths that are listened to.
+	local signals = host.signals
+	host.pinned = {}
 	host.changes(host, env)
 	-- Set once collections.luau loads; told of every change a query can see.
 	local onQuery
@@ -281,9 +281,7 @@ return function(host, env, world, heartbeat, signal)
 		local s = signals[obj]
 		if not s then
 			s = {}
-			local class = obj.ClassName
-			local all = if class == "Path" or class == "Tween" then loose else signals
-			all[obj] = s
+			host.keep(signals, obj, s)
 		end
 		if not s[key] then
 			s[key] = signal()
@@ -709,7 +707,11 @@ return function(host, env, world, heartbeat, signal)
 	-- The part an ID stands for on the server or a client.
 	local seenPart
 	do
-	local contacts = {}
+	-- Parts whose touches are listened to. Sampling goes on while one is in a tree.
+	local sampled
+	local contacts = host.byObject(function()
+		sampled()
+	end)
 	-- The humanoids whose Touched is listened to: each BasePart child of its parent
 	-- counts.
 	local bodyContacts = {}
@@ -810,7 +812,7 @@ return function(host, env, world, heartbeat, signal)
 					(events.Touched and events.Touched:active()) or (events.TouchEnded and events.TouchEnded:active())
 				)
 			then
-				contacts[obj] = nil
+				host.keep(contacts, obj, nil)
 			end
 		end
 		local heard = table.clone(contacts)
@@ -925,18 +927,23 @@ return function(host, env, world, heartbeat, signal)
 			connection = nil
 		end
 	end
+	function sampled()
+		if not connection then
+			connection = heartbeat:Connect(sampleContacts)
+		end
+	end
 	for _, key in { "Touched", "TouchEnded" } do
 		host.property("BasePart", key, function(obj)
 			local e = event(obj, key)
 			host.countListeners(obj, e)
-			contacts[obj] = true
+			if not contacts[obj] then
+				host.keep(contacts, obj, true)
+			end
 			-- Parts that neither collide nor allow queries touch too.
 			if not host.brute then
 				host.brute, active = true, false
 			end
-			if not connection then
-				connection = heartbeat:Connect(sampleContacts)
-			end
+			sampled()
 			return e
 		end)
 	end
@@ -1352,6 +1359,7 @@ return function(host, env, world, heartbeat, signal)
 			host.moving[o] = true
 			host.leaving(o, parent)
 			set(o, "Parent", nil)
+			host.rehome(o, nil)
 			host.moved(o, parent, nil)
 			host.moving[o] = nil
 		end
@@ -1365,7 +1373,9 @@ return function(host, env, world, heartbeat, signal)
 				s:close()
 			end
 		end
-		signals[o], loose[o], host.pinned[o], host.ownSignals[o] = nil, nil, nil, nil
+		host.keep(signals, o, nil)
+		host.keep(host.ownSignals, o, nil)
+		host.pinned[o] = nil
 		drop(o)
 	end
 	-- Change listeners: collections here, styles once services have loaded.
@@ -1955,6 +1965,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			reparent(obj)
+			host.rehome(obj, v)
 			host.moved(obj, oldParent, v)
 			host.moving[obj] = nil
 			host.adopt(obj, oldParent)
@@ -2022,16 +2033,6 @@ return function(host, env, world, heartbeat, signal)
 				elseif st.Blocked:active() or st.Unblocked:active() then
 					any = true
 					st.check()
-				end
-			end
-			for path in host.pinned do
-				local st = host.paths[path]
-				if st and not path.Parent then
-					if st.Blocked:active() or st.Unblocked:active() then
-						any = true
-					else
-						host.pinned[path] = nil
-					end
 				end
 			end
 			if not any then
@@ -2170,6 +2171,14 @@ return function(host, env, world, heartbeat, signal)
 					local c = connect(self, fn)
 					if mine[1] then
 						host.pinned[mine[1]] = true
+					end
+					local cut = c.Disconnect
+					function c:Disconnect()
+						cut(self)
+						local path = mine[1]
+						if path and not (st.Blocked:active() or st.Unblocked:active() or path.Parent) then
+							host.pinned[path] = nil
+						end
 					end
 					watch()
 					return c

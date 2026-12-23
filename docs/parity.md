@@ -586,7 +586,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 499. [x] **Paths over smooth terrain.** (#91) The mesh over terrain is filled, cut and labelled as Studio's. On ten random hill maps kept out of the work 215 of 240 routes match.
 500. [x] **Swimming by strokes.** (#91) Swimmers float, stroke, turn and leap out of the water by the forces measured in Studio, and swim once water reaches the torso. Before, they moved at a fixed speed.
 501. [x] **Paths and tweens that end.** (#91) Paths and tweens a script lets go of leave memory, and the heap is collected whole as it fills. Before, each one stayed, and some 10,000 filled the default heap.
-502. [ ] **Discarded objects with listeners.** Any other object that a script listened to and let go of without `Destroy` stays in memory, about 3.5 KB each. Roblox frees it.
+502. [x] **Discarded objects with listeners.** (#91) An object without a parent that a script lets go of leaves memory with its listeners, unless they refer to it. Before, it stayed until `Destroy`, about 3.5 KB each.
 
 ## Keeping it current
 

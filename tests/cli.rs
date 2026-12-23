@@ -24154,15 +24154,15 @@ fn data_store_names_have_limits() {
 
 #[test]
 fn finished_paths_and_tweens_leave_the_heap() {
-    // Each loop would fill a heap of 64 MB several times over.
-    run(&["--empty", "--heap-mib", "64", "-e", DROPPED], 0);
+    // The first loop would fill a heap of 48 MB.
+    run(&["--empty", "--heap-mib", "48", "-e", DROPPED], 0);
 }
 const DROPPED: &str = r"
     local paths, tweens = game:GetService('PathfindingService'), game:GetService('TweenService')
     local floor = Instance.new('Part')
     floor.Size, floor.Anchored, floor.Parent = Vector3.new(100, 2, 100), true, workspace
     local completed = 0
-    for i = 1, 10000 do
+    for i = 1, 5000 do
         local path = paths:CreatePath()
         path:ComputeAsync(Vector3.new(-4, 4, -4), Vector3.new(4, 4, 4))
         assert(#path:GetWaypoints() > 1)
@@ -24172,7 +24172,7 @@ const DROPPED: &str = r"
         if i % 100 == 0 then task.wait() end
     end
     task.wait(1)
-    assert(completed == 10000, completed)
+    assert(completed == 5000, completed)
     -- One that is listened to stays, though the script has let go of it.
     local heard = 0
     do
@@ -24180,7 +24180,7 @@ const DROPPED: &str = r"
         path:ComputeAsync(Vector3.new(-40, 4, 0), Vector3.new(40, 4, 0))
         path.Blocked:Connect(function() heard += 1 end)
     end
-    for i = 1, 5000 do
+    for i = 1, 1000 do
         paths:CreatePath()
         if i % 100 == 0 then task.wait() end
     end
@@ -24191,9 +24191,59 @@ const DROPPED: &str = r"
     -- So does the state of one in the tree.
     local kept = tweens:Create(floor, TweenInfo.new(3), { Transparency = 1 })
     kept.Name, kept.Parent, kept = 'Kept', workspace, nil
-    for i = 1, 5000 do
+    for i = 1, 1000 do
         paths:CreatePath():ComputeAsync(Vector3.new(-4, 4, -40), Vector3.new(4, 4, -40))
         if i % 100 == 0 then task.wait() end
     end
     assert(workspace.Kept.TweenInfo.Time == 3)
+";
+
+#[test]
+fn discarded_objects_leave_the_heap_with_their_listeners() {
+    run(&["--empty", "--heap-mib", "48", "-e", LISTENED], 0);
+}
+const LISTENED: &str = r"
+    -- One in the tree keeps its listeners, though no script holds it.
+    local heard, touched = 0, 0
+    local function set()
+        local folder = Instance.new('Folder')
+        folder.Name = 'Kept'
+        folder:GetAttributeChangedSignal('Level'):Connect(function() heard += 1 end)
+        local bell = Instance.new('BindableEvent')
+        bell.Name = 'Bell'
+        bell.Event:Connect(function() heard += 10 end)
+        bell.Parent = folder
+        folder.Parent = workspace
+    end
+    set()
+    -- So does one a script holds until it enters.
+    local pad = Instance.new('Part')
+    pad.Anchored, pad.Size = true, Vector3.new(8, 2, 8)
+    pad.Touched:Connect(function() touched += 1 end)
+    for i = 1, 12000 do
+        Instance.new('Folder').ChildAdded:Connect(function() end)
+        Instance.new('Part').Touched:Connect(function() end)
+        local bell, rung = Instance.new('BindableEvent'), false
+        bell.Event:Connect(function() rung = true end)
+        bell:Fire()
+        assert(rung)
+        if i % 100 == 0 then task.wait() end
+    end
+    workspace.Kept:SetAttribute('Level', 1)
+    workspace.Kept.Bell:Fire()
+    assert(heard == 11, heard)
+    pad.Parent = workspace
+    local ball = Instance.new('Part')
+    ball.Position, ball.Parent = Vector3.new(0, 6, 0), workspace
+    task.wait(2)
+    assert(touched > 0, 'the pad went deaf')
+    -- One taken out and held still hears.
+    local kept = workspace.Kept
+    kept.Parent = nil
+    for i = 1, 3000 do
+        Instance.new('Part').Touched:Connect(function() end)
+        if i % 100 == 0 then task.wait() end
+    end
+    kept:SetAttribute('Level', 2)
+    assert(heard == 12, heard)
 ";

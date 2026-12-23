@@ -37,8 +37,12 @@ return function(host, env)
 	-- Counts the connections of a part's Touched or TouchEnded.
 	function host.countListeners(part, event)
 		if not rawget(event, "counted") then
+			-- Held weakly, or the part would never leave memory.
+			local of = setmetatable({ part }, { __mode = "v" })
 			event.counted = function(by)
-				host.listen(part, by)
+				if of[1] then
+					host.listen(of[1], by)
+				end
 			end
 		end
 	end
