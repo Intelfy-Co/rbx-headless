@@ -2200,11 +2200,14 @@ fn edge_approach_requires_clear_line_and_room_to_stand() {
  local wall=Instance.new("Part")
  wall.Anchored=true wall.Position=V(0,6,0) wall.Size=V(.1,12,60) wall.Parent=workspace
  local path=game:GetService("PathfindingService"):CreatePath({AgentRadius=2,AgentHeight=6})
- path:ComputeAsync(V(-16,3,0),V(-1,3,0))
+ path:ComputeAsync(V(-16,3,0),V(-1,2,0))
  assert(path.Status==Enum.PathStatus.Success)
  local points=path:GetWaypoints()
  local last=points[#points].Position
  assert(last==V(-1,0,0), tostring(last))
+ -- From a stud higher the wall's top is nearer, as seen in Studio on 2026-12-23.
+ path:ComputeAsync(V(-16,3,0),V(-1,3,0))
+ assert(path.Status==Enum.PathStatus.NoPath)
  path:ComputeAsync(V(-16,3,0),V(.1,3,0))
  assert(path.Status==Enum.PathStatus.NoPath)
  "#,
@@ -3160,10 +3163,13 @@ fn bridge_requires_revisiting_a_cell_on_another_floor() {
  local outside=false
  for _,p in w do if math.abs(p.Position.X)>12 or math.abs(p.Position.Z)>6 then outside=true end end
  assert(outside,"drop passed through bridge")
- -- A jump 5 up crosses 3 studs, not 4.
- local step=part(V(22,2,0),V(12,4,12))
+ -- A jump 5 up crosses 3 studs, not 4, and with ground between only from the side that
+ -- comes first along x, as seen in Studio on 2026-12-23.
+ local step=part(V(-22,2,0),V(12,4,12))
  plan(a,b,true,false)
  step.Position=V(21,2,0)
+ plan(a,b,true,false)
+ step.Position=V(-21,2,0)
  plan(a,b,false,false)
  local steps=plan(a,b,true,true)
  local jumped=false
@@ -6584,6 +6590,85 @@ fn hard_landings_and_ledges_match_studio() {
    assert((root.Position.Y>21)==(past<0.8), `{kind.Name} {past}: {root.Position.Y}`)
   end
  end
+"#
+    ));
+}
+#[test]
+fn a_jump_is_looked_for_from_one_side_as_in_studio() {
+    test(&format!(
+        "{TILE}{}",
+        r#"
+-- Two blocks 3 studs apart, 14 and 11 high, over a floor. The drop first meets the floor
+-- between them; the climb does not, but it is only looked for if the low block comes first
+-- on the way over the tile, row by row.
+local function cross(first,second,shift)
+    local parts={block(V(56,1,56),V(0,-.5,0)),block(V(12,first+6,16),V(-6,first/2-3,0)),block(V(12,second+6,16),V(9,second/2-3,shift))}
+    local a,b=V(-6,first-2,0),V(9,second-2,shift)
+    local there,back=go(a,b,{AgentRadius=1}),go(b,a,{AgentRadius=1})
+    for _,p in parts do p:Destroy() end
+    assert((there=="")==(back==""),there.." and "..back)
+    return there~=""
+end
+assert(not cross(14,11,0) and not cross(14,11,1),"down over the floor")
+assert(cross(14,11,-1) and cross(14,11,-12),"up from the block that begins sooner")
+assert(cross(11,14,0) and cross(11,14,12),"up from the first")
+assert(not cross(11,14,-1),"up from the second")
+"#
+    ));
+}
+#[test]
+fn walls_jumped_one_way_are_not_jumped_back_as_in_studio() {
+    // A wall 7 high beside a slab: from the slab it is 6, from the floor too high.
+    test(&format!(
+        "{TILE}{}",
+        r#"
+block(V(80,1,80),V(0,-.5,0))
+for _,b in {{-7,15,21,3,5},{12,-12,19,19,1},{-15,22,11,15,9},{2,-23,3,24,4},{-11,-12,24,5,1},{1,-13,15,2,7}} do
+    block(V(b[3],b[5],b[4]),V(b[1]+b[3]/2,b[5]/2,b[2]+b[4]/2))
+end
+local way=go(V(-4,0,-21),V(22,0,21),{})
+assert(way=="-4.00,0.00,-21.00 0.70,0.09,1.75 22.00,0.06,21.00",way)
+"#
+    ));
+}
+#[test]
+fn ground_of_a_few_studs_is_left_out_as_in_studio() {
+    test(&format!(
+        "{TILE}{}",
+        r#"
+block(V(40,1,40),V(0,-.5,0))
+local function up(size)
+    local wall=block(size,V(size.X/2,size.Y/2,0))
+    local way=go(V(-15,0,0),V(.5,4,0),{AgentRadius=1})
+    wall:Destroy()
+    assert(way~="")
+    return way:find("J")~=nil
+end
+assert(up(V(1,4,8)) and up(V(2,4,4)) and up(V(4,4,2)),"8 square studs")
+assert(not up(V(1,4,6)) and not up(V(2,4,2)) and not up(V(3,4,2)),"fewer")
+"#
+    ));
+}
+#[test]
+fn corners_passed_straight_are_kept_clear_of_as_in_studio() {
+    test(&format!(
+        "{TILE}{}",
+        r#"
+block(V(64,1,64),V(0,-.5,0))
+local function past(x,z,from)
+    local corner=block(V(10,20,10),V(-5*x,10,-5*z))
+    local way=go(from,-from,{AgentRadius=1,AgentCanJump=false})
+    corner:Destroy()
+    return way:split(" ")[2]
+end
+-- The corner moves along the wall, unless that is over the block's own columns.
+local function check(got,want) assert(got==want,got.." not "..want) end
+check(past(1,1,V(20,0,-10)),"0.00,0.00,-0.67")
+check(past(1,1,V(10,0,-20)),"-0.67,0.00,0.00")
+check(past(1,-1,V(-20,0,-10)),"0.00,0.00,0.67")
+check(past(1,-1,V(-10,0,-20)),"0.00,0.00,0.00")
+check(past(-1,1,V(10,0,20)),"0.67,0.00,0.00")
+check(past(-1,1,V(20,0,10)),"0.00,0.00,0.00")
 "#
     ));
 }

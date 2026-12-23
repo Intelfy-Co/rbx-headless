@@ -9,7 +9,7 @@
 mod routes;
 
 use super::{Aabb, Body, Costs, Pose, V, World, query};
-use parry3d::shape::{Capsule, Cuboid, Shape, TypedShape};
+use parry3d::shape::{Cuboid, Cylinder, Shape, TypedShape};
 use std::{
     cell::RefCell,
     cmp::Reverse,
@@ -73,8 +73,6 @@ struct Edge {
     to: Spot,
     from: V,
     at: V,
-    // Half a stud past the edges it crosses, at either end.
-    ends: (V, V),
     kind: u32,
 }
 // Whose eyes a search saw the ground with, how tall the agent is, and the parts it took
@@ -206,12 +204,22 @@ fn filled(shape: &dyn Shape, pose: &Pose, bounds: &Aabb, x: i32, z: i32) -> Opti
         (bounds.maxs.y - EDGE).ceil() as i32,
     );
     let (cx, cz) = (x as f32 + 0.5, z as f32 + 0.5);
-    // Whether a ball a stud wide touches the shape on its way through these studs.
+    // Whether the shape is in the cell between these heights. A block that stands upright
+    // sees the cell turned as it is itself, any other shape sees it as a disc.
+    let turned = shape.as_cuboid().is_some() && (pose.rotation * V::Y).y.abs() > 0.999_999;
     let hits = |from: i32, to: i32| {
-        let half = (to - from - 1) as f32 * 0.5;
-        let at = Pose::from_translation(V::new(cx, (from + to) as f32 * 0.5, cz));
-        let ball = Capsule::new_y(half, 0.5 - EDGE);
-        query::intersection_test(&at, &ball, pose, shape).is_ok_and(|s| s.intersecting)
+        let half = (to - from) as f32 * 0.5 - EDGE;
+        let at = V::new(cx, (from + to) as f32 * 0.5, cz);
+        let touches = |at: Pose, cell: &dyn Shape| {
+            query::intersection_test(&at, cell, pose, shape).is_ok_and(|s| s.intersecting)
+        };
+        if turned {
+            let cell = Cuboid::new(V::new(0.5 - EDGE, half, 0.5 - EDGE));
+            touches(Pose::from_parts(at, pose.rotation), &cell)
+        } else {
+            let cell = Cylinder::new(half, 0.5 - EDGE);
+            touches(Pose::from_translation(at), &cell)
+        }
     };
     if hi <= lo || !hits(lo, hi) {
         return None;
@@ -439,7 +447,7 @@ impl<'a> Search<'a> {
     // higher it leaves 2 studs before the edge and lands 1 past the far one, up to 6
     // studs across, and fewer the higher it lands; to land lower it leaves 1 stud
     // before and lands 2 past.
-    fn jumps(&self, spot: Spot, (dx, dz): (i32, i32), mesh: bool, out: &mut Vec<Edge>) {
+    fn jumps(&self, spot: Spot, (dx, dz): (i32, i32), out: &mut Vec<Edge>) {
         let (x, z, y) = spot;
         let Some(here) = self.floor(spot) else { return };
         if self.step(y, x + dx, z + dz).is_some() {
@@ -484,12 +492,7 @@ impl<'a> Search<'a> {
                 };
                 // Onto the near edge of a surface, not farther along it.
                 let along_it = last.is_some_and(|l: i32| rise > 1 && (l - rise).abs() <= 1);
-                if k <= across
-                    && !(rise < 0 && lower)
-                    && !along_it
-                    && room
-                    && (mesh || self.walkable(to))
-                {
+                if k <= across && !(rise < 0 && lower) && !along_it && room && self.walkable(to) {
                     let (from, at) = if rise < 0 {
                         (face - along, back(far, along, to, 2))
                     } else {
@@ -499,7 +502,6 @@ impl<'a> Search<'a> {
                         to,
                         from,
                         at: at.with_y(f.y as f32),
-                        ends: (face - along * 0.5, (far + along * 0.5).with_y(f.y as f32)),
                         kind: 1,
                     });
                 }
@@ -532,11 +534,10 @@ impl<'a> Search<'a> {
     // The place to stand nearest a point, as Studio picks it: a floor within 8 studs
     // above or below, else one that near within 2 studs around, else whichever takes
     // less, going up or down beyond those 8 studs or sideways.
-    fn nearest(&self, at: V, mesh: bool) -> Option<(Spot, V)> {
+    fn nearest(&self, at: V) -> Option<(Spot, V)> {
         const NEAR: f32 = 8.;
         let (x, z) = (cell(at.x), cell(at.z));
-        // The polygons reach up to the walls, whatever the agent's size.
-        let fit = |s: Spot, f: &Floor| f.room >= self.agent.height && (mesh || self.walkable(s));
+        let fit = |s: Spot, f: &Floor| f.room >= self.agent.height && self.walkable(s);
         let mut best: Option<(f32, Spot, V)> = None;
         for f in self.column(x, z).iter() {
             let off = (f.y as f32 - at.y).abs();
@@ -848,32 +849,33 @@ impl<'a> Search<'a> {
         if !from.is_finite() || !to.is_finite() || from.distance(to) > 3000. {
             return vec![];
         }
-        let asked = to;
         let mesh = self.costs.regions.is_empty()
             && self.costs.parts.is_empty()
             && self.costs.links.is_empty();
-        let (Some((start, from)), Some((goal, to))) =
-            (self.nearest(from, mesh), self.nearest(to, mesh))
-        else {
+        if mesh {
+            return match (self.snap(from), self.snap(to)) {
+                (Some(a), Some(b)) if a.distance(b) >= 1e-3 => {
+                    self.route(a, b, spacing).unwrap_or_default()
+                }
+                _ => vec![],
+            };
+        }
+        let (Some((start, from)), Some((goal, to))) = (self.nearest(from), self.nearest(to)) else {
             return vec![];
         };
         if from.distance(to) < 1e-3 {
             return vec![];
         }
-        if mesh {
-            return self.route(from, to, asked, spacing).unwrap_or_default();
-        }
         let center = |s: Spot| V::new(s.0 as f32 + 0.5, s.2 as f32, s.1 as f32 + 0.5);
         let mut links: HashMap<Spot, Vec<Edge>> = HashMap::default();
         for &(a, b, cost, n) in &self.costs.links {
-            if let (Some((s, a)), Some((e, b))) = (self.nearest(a, false), self.nearest(b, false))
+            if let (Some((s, a)), Some((e, b))) = (self.nearest(a), self.nearest(b))
                 && cost.is_finite()
             {
                 links.entry(s).or_default().push(Edge {
                     to: e,
                     from: a,
                     at: b,
-                    ends: (a, b),
                     kind: n + 2,
                 });
             }
@@ -928,7 +930,7 @@ impl<'a> Search<'a> {
             if self.agent.jump {
                 edges.clear();
                 for side in SIDES {
-                    self.jumps(here, side, false, &mut edges);
+                    self.jumps(here, side, &mut edges);
                 }
                 for e in &edges {
                     let long = (e.to.0 - here.0).abs() + (e.to.1 - here.1).abs();
