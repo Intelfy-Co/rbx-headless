@@ -4,7 +4,8 @@
     "$className": "DataModel",
     "Workspace": {
       "$className": "Workspace",
-      "Floor": {"$className": "Part", "$properties": {"Anchored": true, "Size": [80, 2, 80]}}
+      "Floor": {"$className": "Part", "$properties": {"Anchored": true, "Size": [80, 2, 80]}},
+      "Spawn": {"$className": "SpawnLocation", "$properties": {"Anchored": true, "Size": [4, 1, 4], "Position": [0, 0.5, 0], "Duration": 0}}
     },
     "ServerScriptService": {
       "$className": "ServerScriptService",

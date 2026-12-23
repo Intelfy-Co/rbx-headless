@@ -2953,6 +2953,15 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if c.parked[obj] and dest and not hidden(c, obj) then
 			c.parked[obj] = nil
 			copy.Parent = dest
+			-- A model it is the PrimaryPart of has it back.
+			local node = obj.Parent
+			while node and node ~= serverWorkspace do
+				local primary = node:IsA("Model") and node.PrimaryPart
+				if primary and (primary == obj or primary:IsDescendantOf(obj)) and c.forward[node] then
+					pointAt(c, c.forward[node], "PrimaryPart", primary)
+				end
+				node = node.Parent
+			end
 			syncNode(c, obj, copy, {})
 			return false
 		elseif c.parked[obj] then
@@ -3282,6 +3291,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if OWN[k] then
 				return
 			elseif k == "Parent" then
+				-- Clients learn whose character it is once it is in the tree.
+				if obj.ClassName == "Model" and host.playerOf(obj) then
+					structure = true
+				end
 				for _, c in clients do
 					if c.forward[obj] or c.forward[obj.Parent] or moved[obj.Parent] then
 						if not moved[obj] then

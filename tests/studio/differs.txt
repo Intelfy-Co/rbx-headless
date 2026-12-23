@@ -428,3 +428,4 @@ tracks: back seek 0.5 true: whole frames from the end of its loop, as above
 tracks: fade in: the fade is read a frame apart
 tracks: from 5 true: Studio told DidLoop in one recording and not in the other
 blasts: man R15 7 1: Studio told FallingDown for this distance and turn, and not for those beside it
+starters: humanoid and body: the body is still settling when it is measured, at another height in each recording

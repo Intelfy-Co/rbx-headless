@@ -60,7 +60,10 @@ return function(host)
 	-- does. Changed values apply from the next animation it picks.
 	local ANIMATE = [==[
 local Character = script.Parent
-local Humanoid = Character:WaitForChild("Humanoid")
+local Humanoid = Character:FindFirstChild("Humanoid")
+if not Humanoid then
+	return
+end
 local animator = Humanoid:WaitForChild("Animator")
 local S = Enum.HumanoidStateType
 local EMOTES = { wave = false, point = false, dance = true, dance2 = true, dance3 = true, laugh = false, cheer = false }
@@ -289,10 +292,13 @@ end
 	-- Regenerates the Humanoid by 1% of its MaxHealth a second, in one-second steps,
 	-- as Roblox's default Health script does.
 	local HEALTH = [==[
-local Humanoid = script.Parent:WaitForChild("Humanoid")
+local Humanoid = script.Parent:FindFirstChild("Humanoid")
+if not Humanoid then
+	return
+end
 while true do
 	while Humanoid.Health < Humanoid.MaxHealth do
-		local dt = task.wait(1)
+		local dt = wait(1)
 		Humanoid.Health = math.min(Humanoid.Health + dt * 0.01 * Humanoid.MaxHealth, Humanoid.MaxHealth)
 	end
 	Humanoid.HealthChanged:Wait()
@@ -343,11 +349,8 @@ end
 	-- Adds the defaults StarterCharacterScripts does not replace to a character.
 	function host.defaultCharacterScripts(model, starter)
 		local h = model:FindFirstChildOfClass("Humanoid")
-		if not h then
-			return
-		end
 		if not (starter and starter:FindFirstChild("Animate")) and not model:FindFirstChild("Animate") then
-			animate(h.RigType).Parent = model
+			animate(if h then h.RigType else Enum.HumanoidRigType.R15).Parent = model
 		end
 		if not (starter and starter:FindFirstChild("Health")) and not model:FindFirstChild("Health") then
 			local health = Instance.new("Script")

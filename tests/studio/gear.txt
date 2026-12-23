@@ -1,0 +1,71 @@
+to pack = baA A>pack
+equip = baA A>pack |eq brA caA A>char A+char |char
+equip at once = baA A>pack brA caA A>char A+char |char
+equip from nil = caA A>char A+char |char
+equip from ws = waA A>ws wrA caA A>char A+char |char
+equip second = baA A>pack baB B>pack brA caA A>char A+char |2 crA baA A-pack A>pack brB caB B>char B+char |packchar
+equip two at once = baA A>pack baB B>pack brA caA A>char A+char crA baA A-pack A>pack brB caB B>char B+char |packchar
+equip again = baA A>pack brA caA A>char A+char |2 crA baA A-pack A>pack brA caA A>char A+char |char
+unequip = baA A>pack brA caA A>char A+char |un crA baA A-pack A>pack |pack
+unequip at once = baA A>pack brA caA A>char A+char crA baA A-pack A>pack |pack
+unequip none = 
+to char = caA A>char A+char
+two to char = caA A>char A+char caB B>char B+char
+two to char apart = caA A>char A+char |2 caB B>char B+char
+two then unequip = caA A>char A+char caB B>char B+char |un crA baA A-pack A>pack crB baB B-pack B>pack
+two then equip third = caA A>char A+char caB B>char B+char baC C>pack |3 crA baA A-pack A>pack crB baB B-pack B>pack brC caC C>char C+char
+char to pack = caA A>char A+char |b crA baA A-pack A>pack
+char to ws = caA A>char A+char |w crA waA A-ws A>ws
+char to nil = caA A>char A+char |n crA A-nil A>nil
+destroy held = caA A>char A+char |d crA A-nil A>nil
+destroy in pack = baA A>pack |d brA A>nil
+no handle = baA A>pack |eq brA caA A>char |char
+no handle needed = baA A>pack |eq brA caA A>char A+char |char
+handle unneeded = caA A>char A+char
+handle later = caA A>char |h A+char
+handle removed = caA A>char A+char |h A-char
+handle renamed = caA A>char A+char |h
+handle anchored = caA A>char A+char |truetrue crA A-nil A>nil
+disabled = baA A>pack brA caA A>char A+char
+activate = |held caA A>char A+char act deact deact
+activate in pack = baA A>pack
+reparent in equipped = caA A>char |in A+char
+destroy in equipped = caA A>char |in A-char
+equip other in equipped = baB B>pack caA A>char |in brB caB B>char B+char A+char
+grip changes = caA A>char A+char |1, 2, 3 |1, 2, 3
+grip parts = caA A>char A+char |RightHandRightHandHandletrueWeld
+grip destroyed = caA A>char A+char |true
+hopper of folder = A>F A>pack |F caA A>char A+char
+nested in char = A>F A>char A>nil A>nil
+equip clone = caA A>char A+char |k caK
+sit then equip = baA A>pack brA caA A>char A+char
+massless = caA A>char A+char |falsefalse
+npc equip = waA A>ws waB B>ws wrA maA A>oldchar A+oldchar |2 mrA A-nil A>nil wrB maB B>oldchar B+oldchar |un mrB B-nil B>nil |nilnil
+in equipped: to pack = baB B>pack caA A>char |in |char A+char |char |char1 crA A-nil A>nil
+in equipped: to nil = baB B>pack caA A>char |in |char A+char |char |char1 crA A-nil A>nil
+in equipped: destroy = baB B>pack caA A>char |in destroying A-char |char |char |char0 crA
+in equipped: remove = baB B>pack caA A>char |in A-char |char A+char |char |char0 crA A>nil
+in equipped: unequip = baB B>pack caA A>char |in |char A+char |char |char1 crA A-nil A>nil
+in equipped: equip other = baB B>pack caA A>char |in brB caB B>char B+char |char A+char |char |char1 crA A-nil A>nil
+in equipped: no handle = baB B>pack caA A>char |in A-char |char A+char |char |char0 crA A>nil
+in equipped: handle renamed = baB B>pack caA A>char |in |char A+char |char |char1 crA A-nil A>nil
+load = removing:char:ws:char char>nil p-Backpack p+Backpack added:char:niltruetrue Character=char looks:char:nil |done
+load with pack tool = baA A>pack removing:char:ws:char char>nil p-Backpack A>nil brA A>nil p+Backpack added:char:niltruetrue Character=char looks:char:nil |done
+load with held tool = caA A>char A+char removing:char:ws:char A-char A>nil char>nil p-Backpack p+Backpack added:char:niltruetrue Character=char looks:char:nil |done
+load with starters = S>StarterPack G>StarterGear removing:char:ws:char char>nil p-Backpack p+Backpack naS naG added:char:niltruetrue Character=char looks:char:nil |done |S,G
+starter added late = S>StarterPack G>StarterGear |0
+die = |set died:ws
+die holding = caA A>char A+char baB B>pack |die |set died:ws
+die holding undroppable = caA A>char A+char |die died:ws
+equip dead = baA A>pack died:ws |eq brA caA A>char A+char |char
+destroy character = baA A>pack char>nil |char
+character out of tree = char>nil |char
+character nil = removing:char:ws:char char>nil Character=nil |nil
+other character = removing:char:ws:char char>nil p-Backpack p+Backpack added:char:wstruetrue Character=char |nil A>oldpack A>char A+char |load removing:char:ws:char A-char A>nil p-Backpack p+Backpack added:char:niltruetrue Character=char looks:char:nil
+load twice = removing:char:ws:char char>nil p-Backpack p+Backpack added:char:niltruetrue Character=char looks:char:nil |1 removing:char:ws:char p-Backpack p+Backpack added:char:niltruetrue Character=char looks:char:nil |2
+load spawned twice = |m removing:char:ws:char char>nil p-Backpack p+Backpack added:char:niltruetrue Character=char looks:char:nil removing:char:ws:char p-Backpack p+Backpack added:char:niltruetrue Character=char looks:char:nil |2 |1
+head gone = |100 died:ws
+root gone = |100
+humanoid gone = |true
+respawn by itself = died:ws removing:char:ws:char char>nil p-Backpack p+Backpack |1 added:char:niltruetrue Character=char looks:char:nil
+die then load = died:ws removing:char:ws:char char>nil p-Backpack p+Backpack added:char:niltruetrue Character=char looks:char:nil |loaded

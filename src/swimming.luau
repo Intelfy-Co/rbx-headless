@@ -8,7 +8,7 @@
 -- toward where it goes, and its front down.
 return function(host)
 	local V = Vector3.new
-	local S = Enum.HumanoidStateType
+	local S = host.enumItems(Enum.HumanoidStateType)
 	local up, zero, flat = Vector3.yAxis, Vector3.zero, V(1, 0, 1)
 	local PIECE = 1 / 240
 	local PULL, MOST, LIFT, LEAP = 35, 10000, 1000, 500

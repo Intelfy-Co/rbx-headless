@@ -1,0 +1,13 @@
+primary: out = |nilnil 6, 6, 7
+primary: out and back = |nilnil 6, 6, 7
+primary: up = |nilA 6, 6, 7
+primary: deeper = |AA 6, 6, 7
+primary: destroyed = |nilnil 6, 6, 7
+primary: cleared = |nilnil 6, 6, 7
+primary: model out = |Anil 6, 6, 7
+primary: model destroyed = |nilnil 6, 6, 7
+primary: set nil = |nilA 10, 6, 7
+primary: set another = |BA 15, 6, 7
+primary: set an outsider = |GroundA 0, -1, 0
+primary: folder out = |nilnil 6, 6, 7
+primary: clone = true; nil; |nilnil 6, 6, 7

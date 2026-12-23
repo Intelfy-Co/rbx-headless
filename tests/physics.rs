@@ -110,7 +110,7 @@ fn character_replication_and_events() {
  local floor=Instance.new("Part")
  floor.Name="Floor" floor.Anchored=true floor.Size=Vector3.new(80,1,80)
  floor.Position=Vector3.new(0,-0.5,0) floor.Parent=workspace
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  local model=p.Character
  local root=model.HumanoidRootPart
  local h=model.Humanoid
@@ -139,7 +139,7 @@ fn character_replication_and_events() {
  assert(hits==0 and h.Health<0)
  task.wait(0.05)
  assert(hits==1 and h.Health==0)
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  assert(not model.Parent and count==2)
  "#,
     );
@@ -152,7 +152,7 @@ fn humanoids_jump_to_their_jump_height() {
  local p=game.Players:GetPlayers()[1]
  local floor=Instance.new("Part")
  floor.Anchored=true floor.Size=V(100,1,100) floor.Position=V(0,-0.5,0) floor.Parent=workspace
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  task.wait(1)
  local h,root=p.Character.Humanoid,p.Character.HumanoidRootPart
  local function jump()
@@ -238,7 +238,7 @@ fn characters_walk_up_onto_low_ledges_at_any_speed() {
  local V=Vector3.new
  local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
  local p=game.Players:GetPlayers()[1]
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  task.wait(0.5)
  local h,root=p.Character.Humanoid,p.Character.HumanoidRootPart
  local stand=root.Position.Y
@@ -312,7 +312,7 @@ fn r15_rigs_stand_on_the_hip_height_roblox_presets() {
  -- floor, and a game that sets HipHeight raises or lowers it.
  local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
  local p=P:GetPlayers()[1]
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  task.wait(0.5)
  local c=p.Character
  local h,root=c.Humanoid,c.HumanoidRootPart
@@ -332,7 +332,7 @@ fn r15_rigs_stand_on_the_hip_height_roblox_presets() {
  assert(near(root.Position.Y,6.3848,0.02), tostring(root.Position))
  -- An R6 rig's HipHeight is an offset on top of its Left Leg.
  headless.avatarType=Enum.GameAvatarType.R6
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  task.wait(0.5)
  c=p.Character
  h,root=c.Humanoid,c.HumanoidRootPart
@@ -601,7 +601,7 @@ fn humanoid_control_properties() {
  local p=game.Players:GetPlayers()[1]
  local floor=Instance.new("Part")
  floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  local h=p.Character.Humanoid
  local root=p.Character.HumanoidRootPart
  assert(h.PlatformStand==false and h.WalkToPoint==V(0,0,0) and h.WalkToPart==nil)
@@ -742,7 +742,7 @@ fn characters_pass_through_their_own_parts() {
  local V=Vector3.new
  local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,1,400) floor.Position=V(0,-0.5,0) floor.Parent=workspace
  local p=game.Players:GetPlayers()[1]
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  local c=p.Character
  local h,root=c.Humanoid,c.HumanoidRootPart
  task.wait(0.3)
@@ -980,7 +980,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  part("Part",V(0,-0.5,0),V(400,1,400))
  part("TrussPart",V(10,10,0),V(2,20,2))
  local p=game.Players:GetPlayers()[1]
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  local h=p.Character.Humanoid
  local root=p.Character.HumanoidRootPart
  task.wait(0.3)
@@ -1831,7 +1831,7 @@ fn character_joints_break_on_death_and_ragdoll() {
  sp.AvatarJointUpgrade=Enum.RolloutState.Default
  -- Dying breaks the joints: body parts collide and fall apart onto the floor.
  local p=Players:GetPlayers()[1]
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  local c=p.Character
  local h=c.Humanoid
  assert(h.BreakJointsOnDeath)
@@ -1853,7 +1853,7 @@ fn character_joints_break_on_death_and_ragdoll() {
  assert(headless.client(p,[=[return game.Players.LocalPlayer.Character.Head.Position.Y<1.5]=]))
  -- Without it, a character ragdolls on its ball sockets.
  sp.CharacterBreakJointsOnDeath=false
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  c=p.Character h=c.Humanoid
  assert(not h.BreakJointsOnDeath)
  task.wait(0.5)
@@ -1870,7 +1870,7 @@ fn character_joints_break_on_death_and_ragdoll() {
  assert(c.Head.AssemblyRootPart==c.Head and c.Head.Position.Y<5.5, tostring(c.Head.Position))
  -- A legacy rig that keeps its joints falls as one body.
  sp.AvatarJointUpgrade=Enum.RolloutState.Disabled
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  c=p.Character h=c.Humanoid
  h.BreakJointsOnDeath=false
  task.wait(0.5)
@@ -1883,7 +1883,7 @@ fn character_joints_break_on_death_and_ragdoll() {
  assert(c.UpperTorso.Position.Y<standing+0.5 and c.UpperTorso.Position.Y>0, tostring(c.UpperTorso.Position))
  sp.AvatarJointUpgrade=Enum.RolloutState.Default
  -- In the Physics state the humanoid applies no force; its parts fall as a body.
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  c=p.Character h=c.Humanoid
  local root=c.HumanoidRootPart
  task.wait(0.5)
@@ -1975,7 +1975,7 @@ fn ragdolls_get_up_and_joints_pass_on_velocity() {
  local p=game.Players:GetPlayers()[1]
  local floor=Instance.new("Part")
  floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
- p:LoadCharacter()
+ p:LoadCharacter() p.Character:PivotTo(CFrame.new(0, 5, 0))
  local h=p.Character.Humanoid
  local root=p.Character.HumanoidRootPart
  task.wait(0.5)
