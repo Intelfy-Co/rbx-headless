@@ -429,3 +429,5 @@ tracks: fade in: the fade is read a frame apart
 tracks: from 5 true: Studio told DidLoop in one recording and not in the other
 blasts: man R15 7 1: Studio told FallingDown for this distance and turn, and not for those beside it
 starters: humanoid and body: the body is still settling when it is measured, at another height in each recording
+remotes-deferred: first spawn: Studio's client had not taken the whole model yet, whose head came after the handlers ran
+remotes-deferred: respawn: Studio's client had not taken the whole model yet, whose head came after the handlers ran

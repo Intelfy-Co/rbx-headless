@@ -226,7 +226,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			table.insert(c.unresolved[target], { copy, key })
 		end
 	end
-	local function remapRefs(c, original, replica)
+	local assume
+	local function refsOut(c, original, replica)
 		local keys = refCache[original.ClassName]
 		if not keys then
 			keys = host.refProperties(original.ClassName)
@@ -243,13 +244,19 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				pointAt(c, replica, key, target)
 			end
 		end
+	end
+	local function refsIn(c, original, replica)
 		local waiting = c.unresolved[original]
 		if waiting then
 			c.unresolved[original] = nil
 			for _, entry in waiting do
 				local copy, key = entry[1], entry[2]
 				local source = c.reverse[copy]
-				if source and source[key] == original then
+				if key == "Character" and source and source.ClassName == "Player" then
+					if source.Character == original then
+						assume(c, source, original)
+					end
+				elseif source and source[key] == original then
 					pcall(function()
 						copy[key] = replica
 					end)
@@ -263,7 +270,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		c.forward[original] = replica
 		c.reverse[replica] = original
 		host.copies[replica], host.holders[replica] = original, c
-		remapRefs(c, original, replica)
+		refsOut(c, original, replica)
+		refsIn(c, original, replica)
 		c.attributes[original] = original:GetAttributes()
 		for key, value in c.attributes[original] do
 			local own = host.clientHandle(value, c.copyOf)
@@ -371,6 +379,49 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- Keys each side keeps for itself. A client's copy of a part reads the server's
 	-- AssemblyLinearVelocity unless the client sets its own.
 	local OWN = { DistributedGameTime = true, CurrentCamera = true, AssemblyLinearVelocity = true }
+	-- The engine points the camera at each new local character's Humanoid.
+	local function watch(c)
+		local me = c.forward[c.player]
+		local current = me and me.Character
+		if current and c.watched ~= current then
+			local humanoid = current:FindFirstChildOfClass("Humanoid")
+			if humanoid then
+				c.watched = current
+				c.game:GetService("Workspace").CurrentCamera.CameraSubject = humanoid
+				c.resetCamera = true
+			end
+		end
+	end
+	-- A player's character changes on a client: once the model has come, whose parts
+	-- follow one by one. The client clears its own player's interfaces in between.
+	function assume(c, player, original)
+		local target, current = c.forward[player], c.forward[original]
+		if original and not current then
+			c.unresolved[original] = c.unresolved[original] or {}
+			table.insert(c.unresolved[original], { target, "Character" })
+			return
+		elseif target.Character == current then
+			return
+		end
+		if target.Character then
+			target.CharacterRemoving:fire(target.Character)
+		end
+		local gui = current and player == c.player and target:FindFirstChildOfClass("PlayerGui")
+		for _, item in if gui then gui:GetChildren() else {} do
+			local source = c.reverse[item]
+			if source and item:IsA("LayerCollector") and item.ResetOnSpawn and source.Parent ~= c.reverse[gui] then
+				item.Parent = nil
+			end
+		end
+		host.rawSet(target, "Character", current)
+		if host.afterWrite.Character then
+			host.afterWrite.Character(target, current)
+		end
+		if current then
+			target.CharacterAdded:fire(current)
+		end
+		host.propertyChanged(target, "Character")
+	end
 	local function sync(c)
 		local visited = {}
 		for _, name in services do
@@ -403,7 +454,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		for _, player in players:GetPlayers() do
 			local target = c.forward[player]
-			local current = c.forward[player.Character]
 			if target then
 				local team = player.Team and c.forward[player.Team]
 				if target.Team ~= team then
@@ -415,23 +465,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					end
 				end
 			end
-			-- The engine points the camera at each new local character's Humanoid.
-			local humanoid = current and player == c.player and current:FindFirstChildOfClass("Humanoid")
-			if humanoid and c.watched ~= current then
-				c.watched = current
-				c.game:GetService("Workspace").CurrentCamera.CameraSubject = humanoid
-				c.resetCamera = true
-			end
-			if target and target.Character ~= current then
-				if target.Character then
-					target.CharacterRemoving:fire(target.Character)
-				end
-				target.Character = current
-				if current then
-					target.CharacterAdded:fire(current)
-				end
+			if target then
+				assume(c, player, player.Character)
 			end
 		end
+		watch(c)
 		local kept = {}
 		for _, copy in c.parked do
 			kept[copy] = true
@@ -451,6 +489,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 	end
 	function headless.sync(player)
+		if host.receive and latency() == 0 then
+			host.receive()
+		end
+		host.syncClients(player)
+	end
+	function host.syncClients(player)
 		for p, c in clients do
 			if not player or p == player then
 				if host.streamClient then
@@ -538,6 +582,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			values = {},
 			-- The parent each original had when it last replicated.
 			under = {},
+			-- Copies of what left the client's tree, by original, and the way back.
+			past = host.byObject(),
+			was = setmetatable({}, { __mode = "kv" }),
+			-- What it has to tell the server, and what may be lost on the way.
+			out = {},
+			outLoose = {},
+			from = host.journaled and host.journaled() or 0,
 			cache = {},
 			loading = {},
 		}
@@ -764,11 +815,22 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return compile(source, "client-" .. c.player.UserId, nil, nil, false, c)
 	end
+	-- A test that looks at a client finds the messages sent so far delivered, with the
+	-- changes made around them.
+	local function exchange()
+		if host.messages and host.messages() and latency() == 0 then
+			host.receive()
+		end
+	end
 	function headless.client(player, source, ...)
 		local c = ensureClient(player)
-		return sendArgs(c.reverse, call(c, chunk(c, source), sendArgs(c.forward, ...)))
+		exchange()
+		local result = table.pack(sendArgs(c.reverse, call(c, chunk(c, source), sendArgs(c.forward, ...))))
+		exchange()
+		return table.unpack(result, 1, result.n)
 	end
 	function headless.runClients(source, ...)
+		exchange()
 		for _, player in players:GetPlayers() do
 			local c = ensureClient(player)
 			within(c, testTask.spawn, chunk(c, source), sendArgs(c.forward, ...))
@@ -776,6 +838,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	end
 	function headless.startClient(player, source, ...)
 		local c = ensureClient(player)
+		exchange()
 		return within(c, task.spawn, chunk(c, source), sendArgs(c.forward, ...))
 	end
 
@@ -3268,147 +3331,455 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			stream(c)
 		end
 	end
-	-- Changes queue until the next heartbeat. The flush connects only while
-	-- something is queued, so an idle test can still stall.
+	-- What the server changes and says goes to the clients as one stream, in the order
+	-- each thing was first done, as Studio sends it: a property's value is the one it has
+	-- when the frame's stream leaves, an instance arrives without its children, which
+	-- follow, and a remote's message arrives between the changes made before and after
+	-- it. Both sides receive once a frame, after PreRender. Messages of an
+	-- UnreliableRemoteEvent come after the rest.
+	local journal, unreliables, serial = {}, {}, 0
+	local changed, listed, outside, away = {}, {}, {}, false
+	-- Streams on their way, each with the time it left.
+	local transit = {}
+	function host.journaled()
+		return serial
+	end
+	local function note(entry)
+		serial += 1
+		entry.n = serial
+		table.insert(journal, entry)
+		host.phases.mail = true
+	end
+	-- To run on a client's side, or on the server's for a client.
+	local function tell(c, fn, loose)
+		if loose then
+			table.insert(unreliables, { c = c, run = fn })
+			host.phases.mail = true
+		else
+			note({ c = c, run = fn })
+		end
+	end
+	host.tell = tell
+	local function report(c, fn, loose)
+		table.insert(if loose then c.outLoose else c.out, fn)
+		host.phases.mail = true
+	end
+	-- Runs fn and keeps what it does off the stream, until the function returned.
+	function host.aside(fn)
+		local before = journal
+		journal = {}
+		fn()
+		local held = journal
+		journal = before
+		return function()
+			table.move(held, 1, #held, #journal + 1, journal)
+		end
+	end
+	-- Whether a client has it, or is about to.
+	local function public(obj)
+		if listed[obj] then
+			return true
+		end
+		for _, c in clients do
+			if c.forward[obj] then
+				return true
+			end
+		end
+		return false
+	end
+	local function place(obj, parent)
+		listed[obj] = true
+		note({ obj = obj, parent = parent, place = true })
+	end
+	local function parented(obj)
+		local parent = obj.Parent
+		if parent and public(parent) then
+			local new = outside[obj] or not public(obj)
+			outside[obj] = nil
+			place(obj, parent)
+			if new then
+				for _, item in obj:GetDescendants() do
+					outside[item] = nil
+					place(item, item.Parent)
+				end
+			end
+		elseif public(obj) then
+			outside[obj], away = true, true
+			listed[obj] = nil
+			note({ obj = obj, place = true })
+		end
+	end
+	-- Client copies of what is new, made whole so that they keep what the simulator
+	-- knows of them, and then taken apart.
+	local function copyNew(c, entry, made)
+		local obj = entry.obj
+		if made[obj] or c.forward[obj] or c.past[obj] or not entry.parent or hidden(c, obj) then
+			return
+		end
+		local ok, clone = pcall(host.cloneWhole, obj)
+		if not ok or not clone then
+			return
+		end
+		host.sendFrames(clone)
+		local function apart(original, copy)
+			made[original] = copy
+			local children, copies = original:GetChildren(), copy:GetChildren()
+			for i, child in children do
+				local other = copies[i]
+				if other then
+					apart(child, other)
+					host.rawSet(other, "Parent", nil)
+				end
+			end
+		end
+		apart(obj, clone)
+	end
+	-- A copy that comes back gets the server's state again. What the client put in it stays.
+	local function refresh(c, obj, copy)
+		host.replicating = true
+		if copy.Name ~= obj.Name then
+			copy.Name = obj.Name
+		end
+		for _, key in host.writableProperties(obj.ClassName) do
+			if key ~= "Parent" and not OWN[key] then
+				pcall(function()
+					local v = obj[key]
+					if typeof(v) == "Instance" then
+						pointAt(c, copy, key, v)
+					else
+						v = if typeof(v) == "CFrame" then host.sentFrame(v) else v
+						if copy[key] ~= v then
+							copy[key] = v
+						end
+					end
+				end)
+			end
+		end
+		local attributes = obj:GetAttributes()
+		for key in copy:GetAttributes() do
+			if attributes[key] == nil then
+				copy:SetAttribute(key, nil)
+			end
+		end
+		for key, v in attributes do
+			pcall(copy.SetAttribute, copy, key, host.clientHandle(v, c.copyOf))
+		end
+		for _, tag in copy:GetTags() do
+			if not obj:HasTag(tag) then
+				copy:RemoveTag(tag)
+			end
+		end
+		for _, tag in obj:GetTags() do
+			copy:AddTag(tag)
+		end
+		for _, child in copy:GetChildren() do
+			local original = c.was[child] or c.reverse[child]
+			if original and original.Parent ~= obj then
+				host.rawSet(child, "Parent", nil)
+			end
+		end
+		host.replicating = nil
+	end
+	-- It leaves the client's tree, its descendants with it.
+	local function leave(c, obj, copy, gone)
+		local list = copy:GetDescendants()
+		table.insert(list, copy)
+		for _, item in list do
+			local original = c.reverse[item]
+			if original then
+				c.reverse[item], c.forward[original] = nil, nil
+				host.copies[item] = nil
+				c.attributes[original], c.values[original], c.under[original] = nil, nil, nil
+				host.keep(c.past, original, item)
+				c.was[item] = original
+			end
+		end
+		host.replicating = true
+		if gone and not host.isDestroyed(copy) then
+			-- What the client's scripts put in it is not destroyed with it.
+			host.told = c.was
+			pcall(copy.Destroy, copy)
+			host.told = nil
+		elseif not gone then
+			copy.Parent = nil
+		end
+		host.replicating = nil
+	end
+	-- Returns whether a script may have come.
+	local function arrive(c, entry)
+		local obj, parent = entry.obj, entry.parent
+		local copy, dest = c.forward[obj], parent and c.forward[parent]
+		if c.parked[obj] or (streaming() and (not copy or not dest) and obj:IsDescendantOf(serverWorkspace)) then
+			return move(c, obj)
+		elseif not dest or (hidden(c, obj) and obj.Parent) then
+			if copy then
+				leave(c, obj, copy, entry.gone)
+			end
+			return false
+		end
+		if copy then
+			c.under[obj] = parent
+			if not host.isDestroyed(copy) and copy.Parent ~= dest then
+				host.placed = copy
+				copy.Parent = dest
+				host.placed = nil
+			end
+			return false
+		end
+		local old = c.past[obj]
+		copy = old or (entry.made and entry.made[c])
+		if not copy then
+			return false
+		end
+		c.forward[obj], c.reverse[copy], c.under[obj] = copy, obj, parent
+		host.copies[copy], host.holders[copy] = obj, c
+		if old then
+			host.keep(c.past, obj, nil)
+			c.was[copy] = nil
+		end
+		refsOut(c, obj, copy)
+		c.attributes[obj] = obj:GetAttributes()
+		if obj:IsA("ValueBase") and obj.ClassName ~= "ObjectValue" then
+			c.values[obj] = obj.Value
+		end
+		if old then
+			refresh(c, obj, copy)
+		else
+			for key, value in c.attributes[obj] do
+				local own = host.clientHandle(value, c.copyOf)
+				if own ~= value then
+					host.holdHandle(copy, key, own)
+				end
+			end
+		end
+		if not host.isDestroyed(copy) then
+			copy.Parent = dest
+		end
+		refsIn(c, obj, copy)
+		return obj:IsA("BaseScript")
+	end
+	local function assign(c, obj, k, v)
+		local copy = c.forward[obj]
+		if not copy then
+			return
+		end
+		if k:sub(1, 1) == "#" then
+			local tag = k:sub(2)
+			if v then
+				copy:AddTag(tag)
+			else
+				copy:RemoveTag(tag)
+			end
+		elseif k:sub(1, 1) == "@" then
+			local attr = k:sub(2)
+			copy:SetAttribute(attr, host.clientHandle(v, c.copyOf))
+			if c.attributes[obj] then
+				c.attributes[obj][attr] = v
+			end
+		elseif k == "Character" and obj.ClassName == "Player" then
+			assume(c, obj, v)
+		elseif typeof(v) == "Instance" then
+			pointAt(c, copy, k, v)
+		elseif copy[k] ~= v and host.leads(copy, k) then
+			-- The client placed it since, and moves it.
+			return
+		elseif copy[k] ~= v then
+			host.replicating = true
+			copy[k] = v
+			host.replicating = nil
+		elseif host.copies[copy] then
+			host.replicating = true
+			host.overridden(copy, k)
+			host.replicating = nil
+		end
+	end
+	-- Whether a client simulates a part itself and has put it elsewhere: how it moves on
+	-- the server then tells the client nothing.
+	local function holds(c, obj)
+		local copy = c.forward[obj]
+		return copy ~= nil and host.keeps(copy, "CFrame") and host.owned(copy) ~= nil
+	end
+	-- The frame's stream leaves, with the values things have now.
+	local function depart()
+		if #journal == 0 and #unreliables == 0 then
+			return
+		end
+		local batch, loose, left = journal, unreliables, away
+		journal, unreliables = {}, {}
+		changed, listed, outside, away = {}, {}, {}, false
+		local still = {}
+		local function within(obj)
+			if still[obj] == nil then
+				still[obj] = obj:IsDescendantOf(game)
+			end
+			return still[obj]
+		end
+		local made, bytes = {}, {}
+		for _, c in clients do
+			made[c] = {}
+		end
+		for _, entry in batch do
+			local obj, k = entry.obj, entry.key
+			if entry.place then
+				entry.gone = not entry.parent and host.isDestroyed(obj)
+				entry.made = {}
+				for _, c in clients do
+					copyNew(c, entry, made[c])
+					entry.made[c] = made[c][obj]
+				end
+			elseif k and (not left or within(obj)) then
+				local ok, v = pcall(function()
+					if k:sub(1, 1) == "#" then
+						return obj:HasTag(k:sub(2))
+					elseif k:sub(1, 1) == "@" then
+						return obj:GetAttribute(k:sub(2))
+					end
+					return obj[k]
+				end)
+				if ok and typeof(v) == "CFrame" and k:sub(1, 1) ~= "@" then
+					v = host.sentFrame(v)
+				end
+				entry.sent, entry.value = true, if ok then v else nil
+				bytes[obj] = bytes[obj] or {}
+				bytes[obj][k] = entry.value
+			end
+		end
+		if host.meterValues then
+			for _, c in clients do
+				host.meterValues(c, bytes)
+			end
+		end
+		table.insert(transit, { sent = host.clock(), batch = batch, loose = loose })
+	end
+	local function land(load)
+		for _, c in clients do
+			stream(c)
+		end
+		local rescan = {}
+		for _, entry in load.batch do
+			if entry.run then
+				if not entry.c.gone then
+					entry.run()
+				end
+				continue
+			end
+			for _, c in clients do
+				if entry.n <= c.from then
+					continue
+				elseif entry.place then
+					rescan[c] = arrive(c, entry) or rescan[c]
+				elseif entry.sent and not (entry.stepped and holds(c, entry.obj)) then
+					assign(c, entry.obj, entry.key, entry.value)
+					rescan[c] = rescan[c] or entry.key == "Disabled"
+				end
+			end
+		end
+		for _, item in load.loose do
+			if not item.c.gone then
+				item.run()
+			end
+		end
+		for _, c in clients do
+			watch(c)
+			if rescan[c] and c.started then
+				startCopies(c)
+			end
+		end
+	end
+	-- Whether a message waits to leave.
+	function host.messages()
+		if #unreliables > 0 then
+			return true
+		end
+		for _, entry in journal do
+			if entry.run then
+				return true
+			end
+		end
+		for _, c in clients do
+			if #c.out > 0 or #c.outLoose > 0 then
+				return true
+			end
+		end
+		return false
+	end
+	-- Both sides take what has come. Runs once a frame.
+	local receiving = false
+	function host.receive()
+		if receiving then
+			return
+		end
+		receiving = true
+		depart()
+		for _, c in clients do
+			if #c.out > 0 or #c.outLoose > 0 then
+				table.insert(transit, { sent = host.clock(), c = c, list = c.out, loose = c.outLoose })
+				c.out, c.outLoose = {}, {}
+			end
+		end
+		while transit[1] and transit[1].sent + latency() <= host.clock() + 1e-6 do
+			local load = table.remove(transit, 1)
+			if load.batch then
+				land(load)
+			elseif not load.c.gone then
+				for _, list in { load.list, load.loose } do
+					for _, fn in list do
+						fn()
+					end
+				end
+			end
+		end
+		receiving = false
+		local more = #journal > 0 or #unreliables > 0 or #transit > 0
+		for _, c in clients do
+			more = more or #c.out > 0 or #c.outLoose > 0
+		end
+		host.phases.mail = more
+	end
+	host.phases.receive = function()
+		task.spawn(host.receive)
+	end
 	function host.autoSync(heartbeat)
 		if host.replicate then
 			return
 		end
 		beat = heartbeat
-		-- Moves are sent in the order the server made them, as Roblox sends them.
-		local changed, moved, order, structure = {}, {}, {}, false
-		local connection, flush
-		local function arm()
-			if not connection then
-				connection = heartbeat:Connect(function()
-					connection:Disconnect()
-					connection = nil
-					flush()
-				end)
-			end
-		end
-		host.replicate = function(obj, k)
-			if OWN[k] then
+		-- `stepped` tells a move the simulation made from one a script made.
+		host.replicate = function(obj, k, stepped)
+			if OWN[k] or not next(clients) then
 				return
 			elseif k == "Parent" then
-				-- Clients learn whose character it is once it is in the tree.
-				if obj.ClassName == "Model" and host.playerOf(obj) then
-					structure = true
-				end
-				for _, c in clients do
-					if c.forward[obj] or c.forward[obj.Parent] or moved[obj.Parent] then
-						if not moved[obj] then
-							moved[obj] = true
-							table.insert(order, obj)
-						end
-						arm()
-						break
-					end
-				end
+				parented(obj)
 				return
 			end
-			for _, c in clients do
-				if c.forward[obj] then
-					if k == "Character" or k == "Disabled" then
-						structure = true
-					end
-					-- A callback stays where it was set.
-					if host.isCallback[k] then
-						return
-					end
-					changed[obj] = changed[obj] or {}
-					changed[obj][k] = true
-					arm()
-					break
-				end
-			end
-		end
-		-- Values are read when the heartbeat sends them and applied a latency later.
-		local function apply(full, batch, parents, sequence, values)
-			for _, c in clients do
-				local rescan = full
-				if host.meterValues then
-					host.meterValues(c, values)
-				end
-				stream(c)
-				if full then
-					sync(c)
-				else
-					for _, obj in sequence do
-						if not parents[obj.Parent] and move(c, obj) then
-							rescan = true
-						end
-					end
-				end
-				for obj, keys in batch do
-					local copy = c.forward[obj]
-					if not copy then
-						continue
-					end
-					for k in keys do
-						local v = values[obj][k]
-						if k:sub(1, 1) == "#" then
-							local tag = k:sub(2)
-							if v then
-								copy:AddTag(tag)
-							else
-								copy:RemoveTag(tag)
-							end
-						elseif k:sub(1, 1) == "@" then
-							local attr = k:sub(2)
-							copy:SetAttribute(attr, host.clientHandle(v, c.copyOf))
-							if c.attributes[obj] then
-								c.attributes[obj][attr] = v
-							end
-						else
-							if typeof(v) == "Instance" then
-								pointAt(c, copy, k, v)
-							elseif copy[k] ~= v and host.leads(copy, k) then
-								-- The client placed it since, and moves it.
-								continue
-							elseif copy[k] ~= v then
-								host.replicating = true
-								copy[k] = v
-								host.replicating = nil
-							elseif host.copies[copy] then
-								host.replicating = true
-								host.overridden(copy, k)
-								host.replicating = nil
-							end
-						end
-					end
-				end
-				if rescan and c.started then
-					startCopies(c)
-				end
-			end
-		end
-		flush = function()
-			if not structure and not next(changed) and not next(moved) then
+			local keys = changed[obj]
+			if keys and keys[k] then
+				keys[k].stepped = keys[k].stepped and stepped
+				return
+			elseif listed[obj] then
 				return
 			end
-			local full, batch, parents, sequence = structure, changed, moved, order
-			structure, changed, moved, order = false, {}, {}, {}
-			local values = {}
-			for obj, keys in batch do
-				values[obj] = {}
-				for k in keys do
-					local ok, v = pcall(function()
-						if k:sub(1, 1) == "#" then
-							return obj:HasTag(k:sub(2))
-						elseif k:sub(1, 1) == "@" then
-							return obj:GetAttribute(k:sub(2))
-						end
-						return obj[k]
-					end)
-					if ok and typeof(v) == "CFrame" and k:sub(1, 1) ~= "@" then
-						v = host.sentFrame(v)
-					end
-					values[obj][k] = if ok then v else nil
-				end
+			-- A callback stays where it was set.
+			if not public(obj) or host.isCallback[k] then
+				return
 			end
-			later(apply, full, batch, parents, sequence, values)
+			if not keys then
+				keys = {}
+				changed[obj] = keys
+			end
+			keys[k] = { obj = obj, key = k, stepped = stepped }
+			note(keys[k])
 		end
+	end
+	-- The other side's instances for what a message carries, those that left its tree too.
+	local function theirs(c)
+		c.toClient = c.toClient or setmetatable({}, { __index = function(_, o)
+			return c.forward[o] or c.past[o]
+		end })
+		c.toServer = c.toServer or setmetatable({}, { __index = function(_, o)
+			return c.reverse[o] or c.was[o]
+		end })
+		return c.toClient, c.toServer
 	end
 
 	-- A server can send a newly parented instance in the same turn. Map the
@@ -3636,7 +4007,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local c, there = sender(self, "FireServer", "client")
 		-- One the server does not have, such as the client's own, reaches nobody.
 		local remote = there and c.reverse[self]
-		local args = table.pack(remoteArgs(if c then c.reverse else nil, ...))
+		local back
+		if c then
+			back = select(2, theirs(c))
+		end
+		local args = table.pack(remoteArgs(back, ...))
 		if not remote then
 			return
 		end
@@ -3648,7 +4023,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		args = table.pack(c.player, table.unpack(args, 1, args.n))
 		if b.tokens >= 1 and #b.waiting == 0 then
 			b.tokens -= 1
-			later(receive, remote, "OnServerEvent", c.player, table.unpack(args, 1, args.n))
+			report(c, function()
+				receive(remote, "OnServerEvent", c.player, table.unpack(args, 1, args.n))
+			end, unreliable(remote))
 		elseif unreliable(remote) then
 			drop(remote, c.player, "Throttled")
 		else
@@ -3661,7 +4038,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						while b.tokens >= 1 and #b.waiting > 0 do
 							b.tokens -= 1
 							local item = table.remove(b.waiting, 1)
-							later(deliver, item[1], "OnServerEvent", table.unpack(item[2], 1, item[2].n))
+							report(c, function()
+								deliver(item[1], "OnServerEvent", table.unpack(item[2], 1, item[2].n))
+							end)
 						end
 					end
 				end)
@@ -3692,9 +4071,16 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return
 		end
 		local c = clients[player]
-		if c and c.forward[self] then
+		if c then
 			meter(game, c.game, payload(...))
-			later(receive, c.forward[self], "OnClientEvent", player, clientArgs(c, ...))
+			tell(c, function()
+				local copy = c.forward[self]
+				if copy then
+					receive(copy, "OnClientEvent", player, remoteArgs(theirs(c), table.unpack(args, 1, args.n)))
+				elseif unreliable(self) then
+					drop(self, player, "NoListener")
+				end
+			end, unreliable(self))
 		elseif unreliable(self) then
 			drop(self, player, "NoListener")
 		elseif not c and not host.noClients then
@@ -3741,6 +4127,24 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		waiting[remote][name] -= 1
 		return fn
 	end
+	-- Sends a question and waits for its answer: what the callback gave, or its error.
+	local function ask(send)
+		local co, waiting, result = coroutine.running(), false, nil
+		send(function(got)
+			result = got
+			if waiting then
+				task.spawn(co)
+			end
+		end)
+		if not result then
+			waiting = true
+			coroutine.yield()
+		end
+		if not result[1] then
+			error(if result[2] == nil or type(result[2]) == "table" then "" else result[2], 0)
+		end
+		return result
+	end
 	host.method("RemoteFunction", "InvokeServer", function(self, ...)
 		local c, there = sender(self, "InvokeServer", "client")
 		local remote = there and c.reverse[self]
@@ -3750,21 +4154,21 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			coroutine.yield()
 		end
 		meter(c.game, game, payload(...))
-		local args = table.pack(remoteArgs(c.reverse, ...))
-		local d = latency()
-		if d > 0 then
-			task.wait(d)
-		end
-		local fn = callback(remote, "OnServerInvoke")
-		local result = table.pack(pcall(call, nil, fn, c.player, table.unpack(args, 1, args.n)))
-		if d > 0 then
-			task.wait(d)
-		end
-		if not result[1] then
-			error(if type(result[2]) == "table" then "" else result[2], 0)
-		end
-		meter(game, c.game, payload(table.unpack(result, 2, result.n)))
-		return clientArgs(c, table.unpack(result, 2, result.n))
+		local toClient, toServer = theirs(c)
+		local args = table.pack(remoteArgs(toServer, ...))
+		local result = ask(function(answer)
+			report(c, function()
+				task.spawn(function()
+					local fn = callback(remote, "OnServerInvoke")
+					local got = table.pack(pcall(call, nil, fn, c.player, table.unpack(args, 1, args.n)))
+					meter(game, c.game, if got[1] then payload(table.unpack(got, 2, got.n)) else 0)
+					tell(c, function()
+						answer(got)
+					end)
+				end)
+			end)
+		end)
+		return remoteArgs(toClient, table.unpack(result, 2, result.n))
 	end)
 	host.method("RemoteFunction", "InvokeClient", function(self, player, ...)
 		if player == nil then
@@ -3775,25 +4179,26 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			error("Argument 1 is invalid: expected 'Player' instance type", 0)
 		end
 		local c = ensureClient(player)
-		local remote = c.forward[self]
-		if not remote then
-			coroutine.yield()
-		end
 		meter(game, c.game, payload(...))
-		local args = table.pack(clientArgs(c, ...))
-		local d = latency()
-		if d > 0 then
-			task.wait(d)
-		end
-		local fn = callback(remote, "OnClientInvoke")
-		local result = table.pack(pcall(call, c, fn, table.unpack(args, 1, args.n)))
-		if d > 0 then
-			task.wait(d)
-		end
-		if not result[1] then
-			error(if type(result[2]) == "table" then "" else result[2], 0)
-		end
-		meter(c.game, game, payload(table.unpack(result, 2, result.n)))
-		return remoteArgs(c.reverse, table.unpack(result, 2, result.n))
+		local toClient, toServer = theirs(c)
+		local args = table.pack(remoteArgs(nil, ...))
+		local result = ask(function(answer)
+			tell(c, function()
+				local remote = c.forward[self]
+				if not remote then
+					return
+				end
+				local given = table.pack(remoteArgs(toClient, table.unpack(args, 1, args.n)))
+				task.spawn(function()
+					local fn = callback(remote, "OnClientInvoke")
+					local got = table.pack(pcall(call, c, fn, table.unpack(given, 1, given.n)))
+					meter(c.game, game, if got[1] then payload(table.unpack(got, 2, got.n)) else 0)
+					report(c, function()
+						answer(got)
+					end)
+				end)
+			end)
+		end)
+		return remoteArgs(toServer, table.unpack(result, 2, result.n))
 	end)
 end

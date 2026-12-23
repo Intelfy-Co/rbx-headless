@@ -1,0 +1,31 @@
+fire then set =  # E 1 2 W K nil(nil); =1; @A2; +K[]; Name=W
+sent then parented =  # E 0 nil V K nil(nil); +K[]
+sent then destroyed =  # +K[]; E 0 nil V  Folder:K(loose); -K
+child by child =  # +A in Box[B,C]; +B in A[]; +C in A[]; +G in Box[]
+built then parented =  # +A in Box[B,H]; +B in A[C]; +C in B[]; +H in A[]
+made and destroyed =  # -A
+made, moved and fired =  # +A in D[]; E 1:1; E 1:2
+destroy with children =  # +A in Box[B,C]; +B in A[]; +C in A[]; -A; -B; -C
+child then parent goes =  # +A in Box[B]; +B in A[]; -A
+renamed parented =  # +C in D[]
+taken out tree =  # B:A>nil; A:A>nil; nilABtruetrue; renamed; B:Z>Box; Z:Z>Box; Z-B; B:B>Box
+back changed =  # -V; -Mine; V>nil; E true0; V=8; +V true Box 8 [Mine,K] nil 2; +Mine false V false [] nil nil; V>Box; +K false V false [] nil nil
+back changed at once =  # -V; -Mine; V>nil; V=7; +V true Box 7 [Mine,K] nil nil; +Mine false V false [] nil nil; V>Box; +K false V false [] nil nil
+back in another =  # -V; -Mine; V>nil; +A false Box false [V] nil nil; +V true A 0 [Mine] nil nil; +Mine false V false [] nil nil; V>A
+back in another later =  # -V; -Mine; V>nil; +A false Box false [V] nil nil; +V true A 0 [Mine] nil nil; +Mine false V false [] nil nil; V>A
+reference to a loose one =  # +K; R=K
+reference before it comes =  # +K; R=K
+reference after it comes =  # +K; R=K
+new model =  # +M PrimaryPart:B; +A Transparency:0.5; +W Part0:A Part1:nil; +B Transparency:0
+tags on the server = |; |; |; |; DescendantAdded N; tagged N; DescendantAdded K; tagged K; ChildAdded N; anc N; ChildRemoved N; anc N; DescendantRemoving N; untagged N; DescendantRemoving K; untagged K; anc N; DescendantAdded N; tagged N; DescendantAdded K; tagged K; ChildAdded N; anc N; DescendantRemoving N; untagged N; DescendantRemoving K; untagged K; ChildRemoved N; anc N # 
+known into new =  # +A in Box[V]
+known into new outside =  # -V; +A in Box[V]; +V in A[]
+first spawn =  # p-Backpack; p+Backpack; ws+mine in Workspace root true humanoid true head false; added mine in Workspace root true humanoid true head false; Character=mine in Workspace root true humanoid true head false
+respawn =  # ws-other; p-Backpack; p+Backpack; ws+mine in Workspace root true humanoid true head false; removing other in nil root true humanoid true head true; added mine in Workspace root true humanoid true head false; Character=mine in Workspace root true humanoid true head false; gui+G
+character nil =  # p-Backpack; p+Backpack; ws+mine in Workspace root true humanoid true head true; removing other in nil root false humanoid false head false; added mine in Workspace root true humanoid true head true; Character=mine in Workspace root true humanoid true head true; ws-other; removing other in nil root true humanoid true head true; Character=nil
+stopped late and another =  # E 1:4
+late moment =  # connected; deferred before; a 1:1; a 1:2; a 1:3; deferred; waited; a 1:4
+late moment of Once =  # connected; a 1:1; deferred
+stop inside late =  # a 1:1; E 1:4
+late yielding =  # connected; in 1; in 2; in 3; out 1; out 2; out 3; in 4; out 4
+stop inside =  # a 1:1

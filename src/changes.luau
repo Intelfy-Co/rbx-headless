@@ -55,8 +55,9 @@ return function(host, env)
 	-- Tells the ancestors from `from` up of a branch that enters or leaves them: each
 	-- instance goes past all of them, nearest first, before the next one. Those that
 	-- also hold `other`, where it comes from or goes to, hear nothing, though the
-	-- simulator's own modules do, with true after the instance.
-	local function toAncestors(from, key, o, other, primed)
+	-- simulator's own modules do, with true after the instance. `tag` tells the tag
+	-- signals of each right after its ancestors.
+	local function toAncestors(from, key, o, other, primed, tag)
 		local above = {}
 		while other do
 			above[other] = true
@@ -74,7 +75,7 @@ return function(host, env)
 			end
 			node = get(node, "Parent")
 		end
-		if not (told[1] or quiet[1]) then
+		if not (told[1] or quiet[1] or tag) then
 			return
 		end
 		local list = branch(o, {})
@@ -87,6 +88,9 @@ return function(host, env)
 					unprime(entry[2], item)
 				end
 			end
+			if tag then
+				tag(item)
+			end
 		end
 		for _, event in quiet do
 			for _, item in list do
@@ -95,7 +99,7 @@ return function(host, env)
 		end
 	end
 	-- Before `o` leaves its parent for another one, or for none.
-	function host.leaving(o, from, to)
+	function host.leaving(o, from, to, tag)
 		if host.departing then
 			host.departing(o, to)
 		end
@@ -103,8 +107,8 @@ return function(host, env)
 			host.letGo(o, to)
 		end
 		local primed = primes(o, from, to)
-		if heard.DescendantRemoving then
-			toAncestors(from, "DescendantRemoving", o, to, primed)
+		if heard.DescendantRemoving or tag then
+			toAncestors(from, "DescendantRemoving", o, to, primed, tag)
 		elseif primed then
 			for model, part in primed do
 				unprime(model, part)
@@ -112,14 +116,14 @@ return function(host, env)
 		end
 	end
 	-- After `o` went from one parent, or none, to another, or none.
-	function host.moved(o, from, to)
+	function host.moved(o, from, to, tag)
 		if from then
 			send(from, "ChildRemoved", o)
 		end
 		if to then
-			if heard.DescendantAdded then
+			if heard.DescendantAdded or tag then
 				host.cameFrom = from
-				toAncestors(to, "DescendantAdded", o, from)
+				toAncestors(to, "DescendantAdded", o, from, nil, tag)
 				host.cameFrom = nil
 			end
 			send(to, "ChildAdded", o)

@@ -388,11 +388,15 @@ function headless.join(id, name)
 	if host.assignTeam then
 		host.assignTeam(player)
 	end
-	if headless.sync then
-		headless.sync()
+	if host.syncClients then
+		host.syncClients()
 		headless.playerEvent("PlayerAdded", player)
 	end
 	players.PlayerAdded:fire(player)
+	-- What a deferred handler sets, such as CharacterAutoLoads, counts already.
+	if host.playing and host.phases.deferred then
+		host.phases.flush()
+	end
 	if host.retryReceipts then
 		host.retryReceipts(player)
 	end
@@ -419,7 +423,7 @@ function headless.leave(player)
 	headless.disconnect(player)
 	host.disconnected(player)
 	player.Parent = nil
-	headless.sync()
+	host.syncClients()
 end
 for i = 1, if host.play then 0 else host.players do
 	headless.join(i)

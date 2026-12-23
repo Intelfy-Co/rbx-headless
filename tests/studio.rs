@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, fs, process::Command};
 
 // How a recording ran: as a server script, one with deferred signals, a LocalScript, or
-// a server script with a player in the game.
+// a server script with a player in the game, which may have a LocalScript of its own.
 #[derive(Clone, Copy, PartialEq)]
 enum Ran {
     Server,
@@ -11,10 +11,12 @@ enum Ran {
     Client,
     Joined,
     JoinedDeferred,
+    Paired,
+    PairedDeferred,
 }
-use Ran::{Client, Deferred, Joined, JoinedDeferred, Server};
+use Ran::{Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server};
 
-const FILES: [(&str, &str, Ran); 59] = [
+const FILES: [(&str, &str, Ran); 61] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -60,6 +62,8 @@ const FILES: [(&str, &str, Ran); 59] = [
     ("gear", "gear-deferred", JoinedDeferred),
     ("leavings", "leavings", Joined),
     ("leavings", "leavings-deferred", JoinedDeferred),
+    ("remotes", "remotes", Paired),
+    ("remotes", "remotes-deferred", PairedDeferred),
     ("layouts", "layouts", Client),
     ("interfaces", "interfaces", Client),
     ("measures", "measures", Client),
@@ -78,8 +82,8 @@ const FILES: [(&str, &str, Ran); 59] = [
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds
 // Studio's answers, so it can print the cases that are not the same to the letter.
-fn place(source: &str, answers: &str, ran: Ran) -> String {
-    let behavior = if matches!(ran, Deferred | JoinedDeferred) {
+fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
+    let behavior = if matches!(ran, Deferred | JoinedDeferred | PairedDeferred) {
         "<token name=\"SignalBehavior\">2</token>"
     } else {
         ""
@@ -90,6 +94,15 @@ fn place(source: &str, answers: &str, ran: Ran) -> String {
     } else {
         ("ServerScriptService", "Script", "", "")
     };
+    let paired = if matches!(ran, Paired | PairedDeferred) {
+        format!(
+            r#"<Item class="StarterPlayer" referent="7"><Properties><string name="Name">StarterPlayer</string></Properties>
+<Item class="StarterPlayerScripts" referent="8"><Properties><string name="Name">StarterPlayerScripts</string></Properties>
+<Item class="LocalScript" referent="9"><Properties><string name="Name">probeclient</string><ProtectedString name="Source"><![CDATA[{client}]]></ProtectedString></Properties></Item></Item></Item>"#
+        )
+    } else {
+        String::new()
+    };
     format!(
         r#"<roblox version="4">
 <Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}</Properties>
@@ -98,6 +111,7 @@ fn place(source: &str, answers: &str, ran: Ran) -> String {
 <Item class="StringValue" referent="5"><Properties><string name="Name">Studio</string><string name="Value"><![CDATA[{answers}]]></string></Properties></Item></Item>
 <Item class="{service}" referent="2"><Properties><string name="Name">{service}</string></Properties>
 {open}<Item class="{class}" referent="3"><Properties><string name="Name">probe</string><ProtectedString name="Source"><![CDATA[{source}]]></ProtectedString></Properties></Item>{close}</Item>
+{paired}
 </roblox>"#
     )
 }
@@ -319,13 +333,19 @@ fn scripts_answer_as_they_did_in_studio() {
                 "{head}{}\nprobeValue:SetAttribute(\"Answers\", table.concat(out, \"\\n\"))\n",
                 read(&format!("{script}.luau"))
             );
+            let client = if matches!(ran, Paired | PairedDeferred) {
+                read(&format!("{script}.client.luau"))
+            } else {
+                String::new()
+            };
             let file = dir.join(format!("{recording}.rbxlx"));
-            fs::write(&file, place(&source, &recorded(script, recording), *ran)).unwrap();
+            let answers = recorded(script, recording);
+            fs::write(&file, place(&source, &client, &answers, *ran)).unwrap();
             let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
                 .args(["--timeout", "300"])
                 .args(match ran {
-                    Client | Joined | JoinedDeferred => ["--play", "--players", "1"].as_slice(),
-                    _ => ["--players", "0"].as_slice(),
+                    Server | Deferred => ["--players", "0"].as_slice(),
+                    _ => ["--play", "--players", "1"].as_slice(),
                 })
                 .arg("-p")
                 .arg(&file)

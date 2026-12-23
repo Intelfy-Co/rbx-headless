@@ -1,0 +1,169 @@
+order of remotes =  # E 1:1; E2 1:2; E 1:3; E2 1:4; E 1:5
+order with unreliable =  # E 1:2; E 1:4; U 1:1; U 1:3
+set then fire =  # =1; @A2; +K[]; Name=W; E 1 2 W K nil(nil)
+fire then set =  # E 0 nil V  nil(nil); =1; @A2; +K[]; Name=W
+set fire set fire =  # =3; E 3 nil V  nil(nil); E 3 nil V  nil(nil)
+set thrice =  # =3
+set and back =  # 
+set over frames =  # =1; =2; =3; =4
+order of properties =  # @Z1; Name=W; =1; @A1
+order of properties rewritten =  # =2; @A1; Name=W
+tag and attribute =  # @A1
+new sent =  # +K[]; E 0 nil V K Folder:K
+sent then parented =  # E 0 nil V  nil(nil); +K[]
+loose sent =  # E 0 nil V  nil(nil)
+sent then destroyed =  # +K[]; E 0 nil V K Folder:K; -K
+destroyed then sent =  # +K[]; -K; E 0 nil V  Folder:K(loose)
+hidden sent =  # E 0 nil V  nil(nil)
+services sent =  # E 7:nil(nil) Workspace:Workspace nil(nil) nil(nil) Player:ME nil(nil) ReplicatedStorage:ReplicatedStorage
+fire then destroy the remote =  # E 1:1
+destroy the remote then fire =  # E2 1:2
+fire loose =  # 
+rename then fire =  # E 1:1
+move then fire =  # E 1:1
+child by child =  # +A in Box[]; +B in A[]; +C in A[]; +G in Box[]
+built then parented =  # +A in Box[]; +B in A[]; +C in B[]; +H in A[]
+made and destroyed =  # +A in Box[]; -A
+made, moved and fired =  # +A in Box[]; E 1:1; E 1:2
+moved =  # E 0:
+moved and back =  # 
+hidden and back =  # -V; +V in Box[]
+hidden and back later =  # -V; +V in Box[]
+swapped =  # +V in Box[]
+destroy with children =  # +A in Box[]; +B in A[]; +C in A[]; -A; -B; -C
+child then parent goes =  # +A in Box[]; +B in A[]; -A
+clear =  # +A in Box[]; -E; -D; -V
+destroyed there =  # destroying; V>nil
+taken out there =  # V>nil
+renamed parented =  # +C in Box[]
+destroyed long ago then sent =  # +K[]; -K; E 0 nil V  Folder:K(loose)
+taken out long ago then sent =  # +K[]; -K; E 0 nil V  Folder:K(loose)
+taken out, sent and back =  # +K[]; -K; +K[]; E 0 nil V K Folder:K
+destroyed tree =  # A destroying; B:A>nil; A:A>nil; B destroying; B:B>nil; nilnilfalsefalse; renamed
+taken out tree =  # B:A>nil; A:A>nil; B:A>Box; A:A>Box; A-B; B:B>Box; nilABtruetrue; renamed
+back at once =  # -V; -Mine; V>nil; +V true Box 0 [Mine] nil nil; +Mine false V false [] nil nil; V>Box
+back later =  # -V; -Mine; V>nil; +V true Box 0 [Mine] nil nil; +Mine false V false [] nil nil; V>Box
+back changed =  # -V; -Mine; V>nil; E true0; V=8; +V true Box 8 [Mine] nil 2; +Mine false V false [] nil nil; V>Box; +K false V false [] nil nil
+back changed at once =  # -V; -Mine; V>nil; V=7; +V true Box 7 [Mine] nil nil; +Mine false V false [] nil nil; V>Box; +K false V false [] nil nil
+back in another =  # -V; -Mine; V>nil; +A false Box false [] nil nil; +V true A 0 [Mine] nil nil; +Mine false V false [] nil nil; V>A
+back in another later =  # -V; -Mine; V>nil; +A false Box false [] nil nil; +V true A 0 [Mine] nil nil; +Mine false V false [] nil nil; V>A
+back without a child =  # +K false V false [] nil nil; -V; -Mine; -K; V>nil; +V true Box 0 [Mine] nil nil; +Mine false V false [] nil nil; V>Box
+destroyed once out =  # -V; -Mine; V>nil
+changed once out =  # -V; -Mine; V>nil
+new then set =  # +N Value:5 @A1
+set then new =  # +N Value:5 @A1; tagged N
+new then tagged =  # +N Value:0; tagged N; tagged V
+reference to a loose one =  # +K; K.Parent; R=K
+reference before it comes =  # +K; K.Parent; R=K
+reference after it comes =  # +K; K.Parent; R=K
+reference to one that goes =  # R=V
+new model =  # +M PrimaryPart:nil; M.Parent; +A Transparency:0.5; A.Parent; +W Part0:A Part1:nil; W.Parent; +B Transparency:0; B.Parent; M.PrimaryPart
+tags on the server = DescendantAdded N; tagged N; DescendantAdded K; tagged K; ChildAdded N; anc N; |; ChildRemoved N; anc N; |; DescendantRemoving N; untagged N; DescendantRemoving K; untagged K; anc N; |; DescendantAdded N; tagged N; DescendantAdded K; tagged K; ChildAdded N; anc N; |; DescendantRemoving N; untagged N; DescendantRemoving K; untagged K; ChildRemoved N; anc N # 
+known into new =  # +A in Box[]
+known into new outside =  # -V; +A in Box[]; +V in A[]
+order of children =  # +Z in Box[]; +Y in Box[]; -V; E,E2,U,F,Z,Y
+first spawn =  # p-Backpack; p+Backpack; ws+other in Workspace root false humanoid false head false; added mine in Workspace root false humanoid false head false; Character=mine in Workspace root false humanoid false head false
+respawn =  # ws-mine; p-Backpack; p+Backpack; ws+other in Workspace root false humanoid false head false; removing mine in nil root true humanoid true head true; added mine in Workspace root false humanoid false head false; Character=mine in Workspace root false humanoid false head false; gui+G
+old character =  # >nil
+killed =  # ws-mine
+character nil =  # p-Backpack; p+Backpack; ws+other in Workspace root false humanoid false head false; removing mine in nil root false humanoid false head false; added mine in Workspace root false humanoid false head false; Character=mine in Workspace root false humanoid false head false; ws-mine; removing mine in nil root true humanoid true head true; Character=nil
+value: nils =  # E 2:nil(nil) nil(nil)
+value: holes =  # E 4:1 nil(nil) 3 nil(nil)
+value: none =  # E 0:
+value: booleans =  # E 2:boolean(true) boolean(false)
+value: numbers =  # E 8:0 -0 1.5 1.0000000000000001e+300 0.10000000000000001 9007199254740992 16777217 0.33333333333333331
+value: odd numbers =  # E 3:nan inf -inf
+value: strings =  # E 5:"" "a b" "\195\169" "\0\1\255" "xxxxxxxxxxxxxxxxxxxx"
+value: functions =  # E 3:nil(nil) nil(nil) nil(nil)
+value: proxy =  # E 1:nil(nil)
+value: array =  # E 1:{[1]=1,[2]=2,[3]=3}
+value: array with a hole =  # E 1:{[1]=1,[3]=3}
+value: array from 2 =  # E 1:{2="a",3="b"}
+value: mixed =  # E 1:{[1]=1,[2]=2}
+value: empty =  # E 1:{}
+value: nested =  # E 1:{a={b={[1]=1}}}
+value: number keys =  # E 1:{-1=2,1=1,100=3}
+value: boolean keys = E:Invalid table key type used # 
+value: vector keys =  # E 1:{<Vector3> (1, 1, 1)=1}
+value: instance keys =  # E 1:{<Instance> (Workspace)=1}
+value: enum keys =  # E 1:{<token> (Enum.Material.Wood)=1}
+value: functions in it =  # E 1:{b=1}
+value: functions in an array =  # E 1:{[1]=1,[3]=3}
+value: nan in it =  # E 1:{[1]=nan}
+value: metatable =  # E 1:{a=1}
+value: frozen =  # E 1:{[1]=1}
+value: the same twice =  # E 3:{[1]=1} {[1]=1} {[1]={[1]=1},[2]={[1]=1}}
+value: loop = E:tables cannot be cyclic # 
+value: buffers =  # E 3:bufferhey bufferhey {[1]=bufferhey}
+value: vectors =  # E 4:Vector3(0.10000000149011612, 10000000000, -5) Vector2(0.100000001, 2) Vector3int16(1, 2, 3) Vector2int16(4, 5)
+value: frames =  # E 3:CFrame(0.100000001, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1) CFrame(0, 0, 0, 0.936295092, -0.289630145, 0.19866018, 0.312984675, 0.944708884, -0.0978043526, -0.15934895, 0.153751329, 0.975176096) CFrame(0, 0, 0, 0, 0, 1, 0, 1, -0, -1, 0, 0)
+value: colors =  # E 4:Color3(0.1, 0.2, 0.3) Color3(0.00392157, 0.00784314, 0.0117647) Color3(2, -1, 0) BrickColor(Bright red)
+value: dims =  # E 4:UDim(0.100000001, 5) UDim2({0.100000001, 2}, {0.300000012, 4}) Rect(1, 2, 3, 4) NumberRange(1 2 )
+value: sequences =  # E 3:NumberSequence(0 0 0 1 1 0 ) NumberSequence(0 1 0.5 1 0 0 ) ColorSequence(0 1 0 0 0 1 1 0 0 0 )
+value: keypoints =  # E 3:NumberSequenceKeypoint(0 1 0.5 ) ColorSequenceKeypoint(0 1 0 0 0 ) PathWaypoint({1, 1, 1}, Jump, x)
+value: spaces =  # E 5:Ray({0, 0, 0}, {1, 1, 1}) Region3(0.5, 0.5, 0.5, 1, 0, 0, 0, 1, 0, 0, 0, 1; 1, 1, 1) Region3int16(1, 2, 3; 4, 5, 6) Faces(Top) Axes(X)
+value: infos =  # E 3:PhysicalProperties(1, 0.5, 0.5, 1, 1, 1) DateTime(5000) Font(Font { Family = rbxasset://fonts/families/Arial.json, Weight = Regular, Style = Normal })
+value: tween info =  # E 1:TweenInfo(Time:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad)
+value: random =  # E 1:Random(Random)
+value: ray params =  # E 1:nil(nil)
+value: enums =  # E 2:EnumItem(Enum.Material.Wood) nil(nil)
+value: signals =  # E 1:nil(nil)
+value: all enums =  # E 1:nil(nil)
+listen late =  # E 1:1; E 1:2; E 1:3; E2 1:4
+two listeners late =  # a 1:1; a 1:2; a 1:3
+once late and another =  # once 1:1; E 1:4
+another and once late =  # E 1:1; E 1:2; E 1:3; once 1:4; E 1:4
+two late =  # a 1:1; a 1:2; a 1:3; E 1:4; a 1:4
+wait late and another =  # got 1:1; E 1:2; E 1:3; E 1:4
+stopped late and another =  # a 1:1; a 1:2; a 1:3; E 1:4
+late moment =  # a 1:1; a 1:2; a 1:3; connected; deferred before; deferred; waited; a 1:4
+late moment of Once =  # a 1:1; connected; deferred
+stop inside late =  # a 1:1; a 1:2; a 1:3; E 1:4; a 1:4
+late yielding =  # in 1; in 2; in 3; connected; out 1; out 2; out 3; in 4; out 4
+once late =  # once 1:1
+wait late =  # got 1:1; got 1:2
+listen then stop =  # a 1:1; E 1:2
+wait late then listen =  # got 1:1; E 1:2; E 1:3
+stop inside =  # a 1:1; E 1:2; E 1:3
+yielding listener =  # in 1; in 2; in 3; out 1; out 2; out 3
+error in listener =  # b; a; b; a
+send all = E 2:Player:ME 1; E2 2:Player:ME 2; E 1:Player:ME; E 3:Player:ME nil(nil) nil(nil); E 4:Player:ME nil(nil) 5 nil(nil); U 2:Player:ME 3 # 
+send early = E 2:Player:ME 1; E 1:Player:ME; E 3:Player:ME nil(nil) nil(nil); E 4:Player:ME nil(nil) 5 nil(nil); E2 2:Player:ME 2 # 
+send values = E 6:Player:ME nil(nil) {[1]=1,[3]=3} nil(nil) Vector3(1, 2, 3) bufferab # 
+send local instances = E 5:Player:ME nil(nil) {} IntValue:V {[1]=IntValue:V} # 
+edits stay here = V00 # 
+local then server =  # =6; =5
+destroyed here =  # -V
+moved here =  # -W; +W in D[]
+child of mine =  # -V; -Mine; V>nil
+same name =  # +N in Box[]; E 1:Folder:N
+invoke values = 6:boolean(true) 1 nil(nil) {[1]=1} nil(nil) nil(nil) # 5:1 nil(nil) {[1]=1} nil(nil) nil(nil)
+invoke error = 2:boolean(false) "Players.ME.PlayerScripts.probeclient:119: oops" # 
+invoke error 0 = 2:boolean(false) "oops" # 
+invoke error table = 2:boolean(false) "" # 
+invoke error nil = 2:boolean(false) "" # 
+invoke late = 2:boolean(true) "late" # late 1:1
+invoke replaced = 2:boolean(true) "first" # 
+invoke taken away = 2:boolean(true) "second" # 
+invoke odd results = 7:boolean(true) nil(nil) {<Vector3> (0, 0, 0)=1} nil(nil) nil(nil) nil(nil) nil(nil) # 
+invoke yields = sent; 1:2; 1:1 # in 1; in 2; out 2; out 1
+invoke without an answer = still # 
+ask values = 2:Player:ME "x" # 3:boolean(true) Player:ME "x"
+ask error =  # 2:boolean(false) "ServerScriptService.probe:233: oops"
+ask error table =  # 2:boolean(false) ""
+ask yields =  # 3:boolean(true) 1 nil(nil)
+ask late =  # 2:boolean(true) "late"
+ask none =  # 
+ask twice = in1; in2; in3 # sent; 3 2:boolean(true) 3; 2 2:boolean(true) 2; 1 2:boolean(true) 1
+round trip =  # up to 3
+ask then send = asked; E 2:Player:ME "e" # 1:1
+phase of a remote =  # E after PreRender; V after PreRender; C after PreRender
+phase on the server = Heartbeat # 
+bind order =  # d; b; a; c; f; e; RenderStepped; PreRender; PreAnimation; |; d; b; a; c; f; e; RenderStepped; PreRender; PreAnimation; |
+bind same name =  # a2; b; a; |; b; |; 1:boolean(true); b; |
+bind inside =  # a; after; |; before; a; same; after; |
+unbind inside =  # a; c; |; c; |
+bind error =  # a; b; |; a; b; |
+bind yields =  # in1; b; out1; |; in2; b; out2; |
+bind odd =  # 2:boolean(false) "Argument 2 missing or nil"; 2:boolean(false) "Argument 3 missing or nil"; 1:boolean(true); 1:boolean(true); 2:boolean(false) "Unable to cast string to int"; 1:boolean(true); 2:boolean(false) "Unable to cast double to Function"; 2:boolean(false) "Argument 1 missing or nil"; 1:boolean(true); 1:boolean(true); 2:boolean(false) "Argument 1 missing or nil"
+frame order =  # defer; bound; RenderStepped; PreRender; PreAnimation; Stepped; PreSimulation; PostSimulation; delay; task.wait; Heartbeat; bound; RenderStepped; PreRender; spawn; PreAnimation; Stepped; PreSimulation; PostSimulation; |
