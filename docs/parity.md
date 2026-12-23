@@ -569,6 +569,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 482. [x] **Ways too narrow.** (#88) An agent needs twice its radius between two walls, and passes any plank whose side falls away.
 483. [x] **Jumps in a route.** (#88) Jumps cost 4 times a walk, begin and end by the agent's radius, land on islands a stud wide, and are chosen as in Studio where several cost the same.
 484. [x] **Paths kept between searches.** (#88) What a search finds out about the ground serves the next one until a part there changes: 40 long routes take 0.3 s in place of 0.7 s.
+485. [x] **Which jumps there are.** Jumps between two pieces of ground are looked for from the edge Studio starts at, over the same gaps, heights and walls, and listed in its order, so two equal ones are told apart as it does.
+486. [x] **Ground too small to walk on.** Tops of fewer than 8 square studs are left out of the navigation mesh, and no jump lands there.
+487. [x] **Outlines to the digit.** Outlines are simplified and polygons joined with Recast's own arithmetic, turned blocks fill the columns Studio gives them, and start and goal move onto the mesh as Detour moves them.
+488. [x] **Routes on maps not seen before.** On 160 random maps kept out of the work, 624 of 640 routes come out as Studio's: 475 of 480 among upright blocks and 149 of 160 among turned ones. The version before the navigation mesh had 410. `tests/studio/maps.luau` replays them, with 160 maps more.
+489. [x] **Corners passed straight.** A route that touches a corner without turning keeps clear of it on the side Studio picks, and the first bend after a jump turns from where the jump began.
 
 ## Keeping it current
 

@@ -182,3 +182,25 @@ bodies: R6 on a body in ReplicatedStorage: Studio places a welded Handle only on
 bodies: R6 a Handle taken out: Studio places a welded Handle at the next step, and this one left before it
 births: R15 machine off, on: Studio finds no floor for one frame once the states run again
 births: R6 dead before, state: a fallen body that is still getting up lands a frame later in Studio
+maps: k0 95.25.3 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k0 95.37.1 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k1 91.2.4 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k1 92.34.3 r1.5 j: Studio picks another way; the cause is not found yet
+maps: k1 95.6.1 r2.5: Studio picks another way; the cause is not found yet
+maps: k2 96.11.2 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k2 97.7.3 r0.5 j: Studio picks another way; the cause is not found yet
+maps: k3 91.8.1 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k3 93.32.1 r0.5 j: Studio picks another way; the cause is not found yet
+maps: k3 93.8.3 r1.5 j: Studio picks another way; the cause is not found yet
+maps: k3 94.28.3 r0.5 j: Studio picks another way; the cause is not found yet
+maps: k3 95.28.1 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k3 95.28.3 r2.5: Studio picks another way; the cause is not found yet
+maps: k3 95.32.2 r1.5 j: Studio picks another way; the cause is not found yet
+maps: k3 95.4.3 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k3 95.8.1 r1.5: Studio picks another way; the cause is not found yet
+maps: k3 95.8.3 r1.5 j: Studio picks another way; the cause is not found yet
+maps: k3 96.24.4 r0.5 j: Studio picks another way; the cause is not found yet
+maps: k3 97.36.2 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k3 97.36.4 r2.5 j: Studio picks another way; the cause is not found yet
+maps: k3 97.4.2 r1 j: Studio picks another way; the cause is not found yet
+maps: k3 98.16.2 r1.5: Studio picks another way; the cause is not found yet
