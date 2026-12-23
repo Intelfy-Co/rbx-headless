@@ -11,7 +11,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Server};
 
-const FILES: [(&str, &str, Ran); 48] = [
+const FILES: [(&str, &str, Ran); 52] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -43,6 +43,10 @@ const FILES: [(&str, &str, Ran); 48] = [
     ("crossings", "crossings", Server),
     ("queries", "queries", Server),
     ("bodies", "bodies", Server),
+    ("rigs", "rigs", Server),
+    ("tweens", "tweens", Server),
+    ("tracks", "tracks", Server),
+    ("blasts", "blasts", Server),
     ("births", "births", Server),
     ("writes", "writes", Server),
     ("reports", "reports", Server),
@@ -208,6 +212,23 @@ fn same(a: &str, b: &str, slack: f64) -> bool {
     a == b && x.len() == y.len() && x.iter().zip(&y).all(|(&x, &y)| near(x, y, slack))
 }
 
+// Whether moving bodies keep to the places Studio had them at, every 0.15 seconds. The
+// two clocks are up to two frames apart, so what moves fast may be further off.
+const CLOSE: f64 = 0.2;
+fn follows(theirs: &str, mine: &str) -> bool {
+    let ((a, x), (b, y)) = (numbers(theirs), numbers(mine));
+    let samples = theirs.split(' ').count();
+    if a != b || x.len() != y.len() || x.len() % samples != 0 {
+        return false;
+    }
+    let each = x.len() / samples;
+    (0..x.len()).all(|i| {
+        let before = i.checked_sub(each).map_or(0., |j| (x[i] - x[j]).abs());
+        let after = x.get(i + each).map_or(0., |v| (v - x[i]).abs());
+        (x[i] - y[i]).abs() <= CLOSE + before.max(after) * (2. / 60. / 0.15)
+    })
+}
+
 // Two answers from shortly before they part, since some are long lists.
 fn parting(a: &str, b: &str) -> (String, String) {
     let same = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
@@ -338,6 +359,8 @@ fn scripts_answer_as_they_did_in_studio() {
             ("hills" | "terrain", _) => 1.05e-2,
             // Speeds and turns after a frame, which come close but not to the digit.
             ("waters", _) => 2e-2,
+            // Clocks of tracks, up to two frames apart.
+            ("tracks", _) => 3.4e-2,
             (_, Client) => 1e-4,
             _ => 1e-6,
         };
@@ -364,7 +387,13 @@ fn scripts_answer_as_they_did_in_studio() {
             let mine = ours.get(&name).cloned().unwrap_or_else(|| theirs.clone());
             let known = differs.get_mut(&(recording.into(), name.clone()));
             let agree = theirs.len() == mine.len()
-                && theirs.iter().zip(&mine).all(|(a, b)| same(a, b, slack));
+                && theirs.iter().zip(&mine).all(|(a, b)| {
+                    if recording == "rigs" {
+                        follows(a, b)
+                    } else {
+                        same(a, b, slack)
+                    }
+                });
             match (agree, known) {
                 (false, None) => {
                     let all = |t: &[String]| numbers(&plain(&t.join("\n"))).1;

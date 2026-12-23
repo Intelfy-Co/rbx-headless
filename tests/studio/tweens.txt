@@ -1,0 +1,137 @@
+again after cancel in delay = play =Delayed =Cancelled Cancelled@0.1 play =Playing =Completed Completed@0.6
+again after cancel in play = play =Delayed =Playing =Cancelled Cancelled@0.5 play =Playing =Completed Completed@0.6
+again after end = play =Delayed =Playing =Completed Completed@0.6 play =Playing =Completed Completed@0.6
+again pause while waiting = play =Delayed =Playing =Completed Completed@0.6 play =Playing =Paused =Playing =Completed Completed@0.6 =Playing =Completed Completed@1.3
+again play while waiting = play =Delayed =Playing =Completed Completed@0.6 play =Playing =Completed Completed@0.6
+again start read = play =Delayed =Playing =Completed Completed@0.6 play =Playing =Completed Completed@0.6
+between repeats = 10.0 10.0
+cancel = =Playing =Cancelled Cancelled true Cancelled
+cancel done = =Playing =Completed Completed =Cancelled Cancelled Cancelled10.0
+cancel done twice = =Playing =Completed Completed =Cancelled Cancelled 10.0
+cancel idle = Begin
+cancel in completed = =Playing =Completed =Cancelled Cancelled Cancelled
+cancel in delay = =Delayed =Cancelled Cancelled 0.0
+cancel paused = =Playing =Paused =Cancelled Cancelled Cancelled true
+cancel then play = =Playing =Cancelled Cancelled =Playing =Completed Completed 10.0
+cancel then value back = true
+cancel twice = =Playing =Cancelled Cancelled
+cancelled value = Cancelled after call
+cframe and position = =Playing =Completed Completed 0, 800, 0
+completed value = 10 Completed
+delay = =Delayed Delayed Delayed0 =Playing true =Completed Completed 10.0
+delay start read late = true 10.0
+destroy during = =Playing =Completed Completed 10.0 Completed
+destroy object paused = =Playing =Paused =Playing =Completed Completed 10.0
+destroy tween during = =Playing 10.0 false Completed
+ease Back In = true
+ease Back InOut = true
+ease Bezier In ERR = TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+ease Bezier InOut ERR = TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+ease Bounce In = true
+ease Bounce InOut = true
+ease Circular In = true
+ease Circular InOut = true
+ease Cubic In = true
+ease Cubic InOut = true
+ease Elastic In = true
+ease Elastic InOut = true
+ease Exponential In = true
+ease Exponential InOut = true
+ease Linear In = true
+ease Linear InOut = true
+ease Quad In = true
+ease Quad InOut = true
+ease Quart In = true
+ease Quart InOut = true
+ease Quint In = true
+ease Quint InOut = true
+ease Sine In = true
+ease Sine InOut = true
+ease Spring In ERR = TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+ease Spring InOut ERR = TweenInfo.new does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+forever = =Playing Playing =Cancelled Cancelled Cancelled
+goal is value = =Playing =Completed Completed 0
+goals attribute = TweenService:Create no property named '@x' for object 'Part'
+goals bool key = Invalid table key type used
+goals holes = TweenService:Create no property named '2' for object 'Part'
+goals inf = true
+goals mixed table = Unable to cast Array to Dictionary
+goals nan = true
+goals object key = TweenService:Create no property named '<Instance> (Part)' for object 'Part'
+goals one item = Unable to cast Array to Dictionary
+mid CFrame = as lerped
+mid Color3 = as lerped
+mid Rect = as lerped
+mid UDim = as lerped
+mid UDim2 = as lerped
+mid Vector2 = as lerped
+mid Vector3 = as lerped
+mid bool = as lerped
+mid int = as lerped
+negative delay = =Playing =Completed Completed 10.0
+no goals = =Playing =Completed Completed Completed
+object leaves = =Playing =Completed Completed 10.0
+older taken back = =Playing u=Playing =Cancelled Cancelled =Playing u=Cancelled uCancelled =Completed Completed 0.0/1.0
+overlap of properties = =Playing =Completed Completed 1.0 0.5
+part position = 0, 700, 0 90.0
+pause and play = =Playing =Paused true Paused =Playing true =Completed Completed 10.0
+pause done = =Playing =Completed Completed Completed
+pause idle = Begin =Playing =Completed Completed 10.0
+pause in delay = =Delayed =Playing =Completed Completed Completed =Playing Playing10.0 =Completed Completed 10.0
+pause twice = =Playing =Paused Paused
+plain = Begin =Playing Playing =Completed Completed 10.0 Completed
+play again after end = =Playing =Completed Completed =Playing =Completed Completed 10.0
+play in completed = Completed Completed Completed 10.0
+play twice = =Playing =Completed Completed 10.0
+properties = true Time:0.2 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Linear TweenTweennil
+refuse a brickcolor = TweenService:Create property named 'BrickColor' on object 'Part' is not a data type that can be tweened
+refuse a string = TweenService:Create property named 'Name' on object 'Part' is not a data type that can be tweened
+refuse an enum = TweenService:Create property named 'Material' cannot be tweened due to type mismatch (property is a 'int', but given type is 'token')
+refuse array = Unable to cast Array to Dictionary
+refuse bad name = TweenService:Create no property named 'Nope' for object 'Part'
+refuse bad type = TweenService:Create property named 'Transparency' cannot be tweened due to type mismatch (property is a 'float', but given type is 'Vector3')
+refuse font = TweenService:Create property named 'FontFace' on object 'TextLabel' is not a data type that can be tweened
+refuse new Tween = true
+refuse nil part = true
+refuse no goals table = Argument 3 missing or nil
+refuse no info = Argument 2 missing or nil
+refuse number for vector = TweenService:Create property named 'Size' cannot be tweened due to type mismatch (property is a 'Vector3', but given type is 'double')
+refuse object = TweenService:Create property named 'Value' cannot be tweened due to type mismatch (property is a 'DescribedBase', but given type is 'Instance')
+refuse range = TweenService:Create property named 'Speed' on object 'ParticleEmitter' is not a data type that can be tweened
+refuse ray = TweenService:Create property named 'Value' on object 'Value' is not a data type that can be tweened
+refuse read only = TweenService:Create property named 'Mass' on object 'Part' is read only
+refuse sequence = TweenService:Create property named 'Size' on object 'ParticleEmitter' is not a data type that can be tweened
+refuse set instance = Unable to assign property Instance. Property is read only
+refuse string number = TweenService:Create property named 'Transparency' cannot be tweened due to type mismatch (property is a 'float', but given type is 'string')
+repeat -5 = =Playing Playing =Cancelled Cancelled
+repeat 2 = =Playing =Completed Completed 2 10.0
+repeat delay = =Delayed =Playing =Delayed =Playing =Delayed =Playing =Completed true
+repeat delay start = =Delayed =Playing =Delayed =Playing false =Completed Completed 10.0
+repeat reverse value = 2 0.0
+repeat start kept = true 10.0
+reverse = =Playing =Completed Completed 0.0
+reverse repeat delay = =Delayed =Playing =Delayed =Playing =Completed 0.6 0.0
+same tween twice made = =Playing =Playing =Cancelled Cancelled =Completed Completed 10.0
+set during = =Playing true =Completed Completed 10.0
+start read at play = =Playing true
+taken by a delayed one = =Playing u=Delayed =Cancelled Cancelled false u=Playing u=Completed uCompleted 0.0/0.3
+taken by repeats = =Playing =Completed Completed 1.0/0.3
+taken one by one = =Playing =Cancelled Cancelled 0.4/0.3
+taken then pause and play = =Playing =Paused 0.7/0.3 =Playing =Completed Completed 1.0/0.3
+taken then played again = =Playing =Completed Completed 1.0/0.3 =Playing =Completed Completed 1.0/1.0
+taken while paused = =Playing =Paused 0.3 =Playing =Completed Completed 1.0/0.3
+taken whole while paused = =Playing =Paused =Cancelled Cancelled Cancelled =Playing =Completed Completed 0.0/1.0
+time -1 = =Playing =Completed Completed 10.0Completed
+time 0 = =Playing 0.0Playing =Completed Completed 10.0
+tween Clone = true Tweennil
+tween Instance = false Unable to assign property Instance. Property is read only
+tween Parent = true Workspace
+tween PlaybackState = false Unable to assign property PlaybackState. Property is read only
+tween TweenInfo = false Unable to assign property TweenInfo. Property is read only
+tween new = true nilBeginTime:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad
+tween new play = true Playing
+tween nil create = true Playing
+two on one property = =Playing =Cancelled Cancelled Cancelled uCompleted -10.0
+two on two properties = =Playing =Completed Completed 1 1
+unparented object = =Playing =Completed Completed 10.0
+whole number = 3

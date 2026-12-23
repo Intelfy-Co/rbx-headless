@@ -125,8 +125,8 @@ return function(host, env, heartbeat)
 	-- PrimaryAxis levels the frame about it. A new SecondaryAxis leaves a Z axis along
 	-- the primary one, as Studio does, so solvers read only X and Y. An axis without a
 	-- direction changes nothing.
-	-- LookAtPosition is the frame's position, for AlignType PrimaryAxisLookAt, which is
-	-- not simulated. PrimaryAxisOnly takes AlignType from AllAxes to Parallel. PrimaryAxis
+	-- LookAtPosition is the frame's position, for AlignType PrimaryAxisLookAt.
+	-- PrimaryAxisOnly takes AlignType from AllAxes to Parallel. PrimaryAxis
 	-- reports on going between the two types of whole parallel axes and the others.
 	local WHOLE = { [Enum.AlignType.Parallel] = true, [Enum.AlignType.Perpendicular] = true }
 	host.beforeReport.AlignType = function(c, v, prior)

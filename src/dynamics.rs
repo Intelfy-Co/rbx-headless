@@ -804,6 +804,63 @@ impl Dynamics {
             })
             .collect()
     }
+    // Bodies that joints hold together, with those joints and whether anything drives or
+    // carries them.
+    fn mechanisms(&self) -> Vec<(Vec<RigidBodyHandle>, Vec<ImpulseJointHandle>, bool)> {
+        let bodies = &self.world.bodies;
+        let loose = |h: &RigidBodyHandle| bodies.get(*h).is_some_and(RigidBody::is_dynamic);
+        let mut lead: HashMap<RigidBodyHandle, RigidBodyHandle> = HashMap::new();
+        fn first(
+            lead: &HashMap<RigidBodyHandle, RigidBodyHandle>,
+            h: RigidBodyHandle,
+        ) -> RigidBodyHandle {
+            let mut at = h;
+            while let Some(next) = lead.get(&at).filter(|n| **n != at) {
+                at = *next;
+            }
+            at
+        }
+        let joined: Vec<_> = (self.joints.iter())
+            .filter_map(|(key, h)| {
+                let j = self.world.impulse_joints.get(*h)?;
+                let ends = [j.body1(), j.body2()];
+                let driven = self.drives.contains_key(key)
+                    || self.winches.contains_key(key)
+                    || j.data.motor_axes != JointAxesMask::empty();
+                (j.data.is_enabled() && ends.iter().any(loose)).then_some((*h, ends, driven))
+            })
+            .collect();
+        for (_, ends, _) in &joined {
+            let ends: Vec<_> = ends.iter().copied().filter(loose).collect();
+            for h in &ends {
+                lead.entry(*h).or_insert(*h);
+            }
+            if let [a, b] = ends[..] {
+                let (a, b) = (first(&lead, a), first(&lead, b));
+                lead.insert(b, a);
+            }
+        }
+        let mut found: Vec<(Vec<RigidBodyHandle>, Vec<ImpulseJointHandle>, bool)> = vec![];
+        let mut place = HashMap::new();
+        for h in self.bodies.values().filter(|h| lead.contains_key(h)) {
+            let at = *place.entry(first(&lead, *h)).or_insert_with(|| {
+                found.push(Default::default());
+                found.len() - 1
+            });
+            found[at].0.push(*h);
+            found[at].2 |= self.capsules.contains(h);
+        }
+        for (joint, ends, driven) in joined {
+            for h in ends.iter().filter(|h| loose(h)).take(1) {
+                if let Some(at) = place.get(&first(&lead, *h)) {
+                    found[*at].1.push(joint);
+                    found[*at].2 |= driven;
+                }
+            }
+        }
+        found.retain(|(bodies, ..)| bodies.iter().any(|h| !self.world.bodies[*h].is_sleeping()));
+        found
+    }
     fn body(&mut self, key: u32) -> Result<&mut RigidBody> {
         let h = self
             .bodies
@@ -1391,8 +1448,39 @@ fn world(lua: &Lua) -> Result<Table> {
                         rates.insert(*h, steps);
                     }
                 }
+                // What is joined moves in the same steps, long ones only if nothing drives it.
+                let mut catching = vec![];
+                let mut hinged = vec![];
+                if coarse && n == 4 {
+                    for (bodies, joints, driven) in d.mechanisms() {
+                        let strain = (joints.iter())
+                            .map(|j| drives::strain(&d.world, *j))
+                            .fold(1., f32::max);
+                        let least = match strain {
+                            _ if driven => n,
+                            s if s > 100. => 4,
+                            s if s > 52. => 2,
+                            _ => 1,
+                        };
+                        let most = (bodies.iter())
+                            .map(|h| rates.get(h).copied().unwrap_or(1))
+                            .fold(least, u32::max);
+                        for h in &bodies {
+                            if most > 1 {
+                                rates.insert(*h, most);
+                            }
+                        }
+                        if !driven {
+                            hinged.extend(bodies);
+                        }
+                        if most < n {
+                            catching.extend(joints.into_iter().map(|j| (j, n / most)));
+                        }
+                    }
+                }
                 let before = std::mem::replace(&mut d.rates, rates.clone());
                 let free: Vec<_> = free
+                    .chain(hinged.iter().copied())
                     .map(|h| {
                         let every = n / rates.get(&h).copied().unwrap_or(1);
                         let b = &mut d.world.bodies[h];
@@ -1403,6 +1491,7 @@ fn world(lua: &Lua) -> Result<Table> {
                         (h, every, force, torque)
                     })
                     .collect();
+                let paces: HashMap<_, _> = catching.iter().map(|c| (c.0, n / c.1)).collect();
                 let hung = if coarse {
                     let mut hung = drives::swinging(&d.world, d.joints.values().copied());
                     hung.retain(|s| {
@@ -1430,6 +1519,14 @@ fn world(lua: &Lua) -> Result<Table> {
                 let bouncy: Vec<_> = (d.bouncy.iter())
                     .filter_map(|(k, e)| Some((*d.joints.get(k)?, *e)))
                     .collect();
+                let catching: Vec<_> = (catching.into_iter())
+                    .map(|(j, every)| {
+                        let e = bouncy.iter().find(|(b, _)| *b == j).map_or(0., |b| b.1);
+                        (j, every, e)
+                    })
+                    .collect();
+                let mut caught: HashMap<_, (JointAxesMask, _)> = HashMap::new();
+                let strides: HashMap<_, _> = catching.iter().map(|c| (c.0, c.1)).collect();
                 let righted: Vec<_> = std::mem::take(&mut d.righted)
                     .into_iter()
                     .filter_map(|(k, r)| Some((*d.bodies.get(&k)?, r)))
@@ -1481,12 +1578,15 @@ fn world(lua: &Lua) -> Result<Table> {
                             Some(Bend::Square(y)) => Some(*y),
                             _ => None,
                         };
-                        drives::rub(world, *joint);
+                        // What coasted since had no load.
+                        let every = strides.get(joint).copied().unwrap_or(1);
+                        if every == 1 || i % every == 1 {
+                            drives::rub(world, *joint);
+                        }
                         if let Some(real) = drives::level(world, *joint, square, &mut tries[1]) {
                             leaning.push((*joint, real));
                         }
-                        let (limited, apart) =
-                            drives::snap(world, *joint, least, &mut tries[0]);
+                        let (limited, apart) = drives::snap(world, *joint, least, &mut tries[0]);
                         if limited {
                             snapped.push(*joint);
                         }
@@ -1518,7 +1618,27 @@ fn world(lua: &Lua) -> Result<Table> {
                             b.set_angvel(turn / (1. + damping * step) + own, true);
                         }
                     }
-                    let hits = drives::closing(world, bouncy.iter().copied(), &snapped, step);
+                    let mut hits = vec![];
+                    for (joint, every, e) in &catching {
+                        if !i.is_multiple_of(*every) {
+                            continue;
+                        }
+                        let Some(j) = world.impulse_joints.get_mut(*joint, false) else {
+                            continue;
+                        };
+                        let ends = (j.data.limit_axes, j.data.limits);
+                        let limits = *caught.get(joint).unwrap_or(&ends);
+                        (j.data.limit_axes, j.data.limits) = limits;
+                        if let Some(hit) = drives::catch(world, *joint, *e) {
+                            caught.insert(*joint, limits);
+                            hits.extend(hit);
+                        }
+                    }
+                    let fine = bouncy
+                        .iter()
+                        .copied()
+                        .filter(|b| !caught.contains_key(&b.0));
+                    let later = drives::closing(world, fine, &snapped, step);
                     let (impacts, holds) = (Mutex::new(vec![]), Mutex::new(vec![]));
                     let deep = Mutex::new(vec![]);
                     *steps += 1;
@@ -1539,6 +1659,7 @@ fn world(lua: &Lua) -> Result<Table> {
                             gained.insert(*h, (more, b.angvel() - spin));
                         }
                     }
+                    drives::rebound(world, hits);
                     for (joint, drive, want) in pushes {
                         drive.push(world, joint, want, step);
                     }
@@ -1567,13 +1688,31 @@ fn world(lua: &Lua) -> Result<Table> {
                         holds: &holds,
                         step: *steps,
                     };
+                    // Joints hold as a long step begins, and what they join then moves on
+                    // straight until the next.
+                    let mut coasting = vec![];
+                    for (joint, every, _) in &catching {
+                        if !i.is_multiple_of(*every)
+                            && let Some(j) = world.impulse_joints.get_mut(*joint, false)
+                        {
+                            let none = JointAxesMask::empty();
+                            let locks = std::mem::replace(&mut j.data.locked_axes, none);
+                            let limits = std::mem::replace(&mut j.data.limit_axes, none);
+                            coasting.push((*joint, locks, limits));
+                        }
+                    }
                     world.step_with_events(&hooks, &());
+                    for (joint, locks, limits) in coasting {
+                        if let Some(j) = world.impulse_joints.get_mut(joint, false) {
+                            (j.data.locked_axes, j.data.limit_axes) = (locks, limits);
+                        }
+                    }
                     for (h, pose) in belts.values() {
                         if let Some(b) = world.bodies.get_mut(*h) {
                             b.set_position(*pose, false);
                         }
                     }
-                    drives::rebound(world, hits);
+                    drives::rebound(world, later);
                     for (joint, real) in parted {
                         drives::rejoin(world, joint, real);
                     }
@@ -1597,6 +1736,12 @@ fn world(lua: &Lua) -> Result<Table> {
                                 thrown.push(h);
                             }
                         }
+                    }
+                }
+                // Every limit holds again.
+                for (joint, limits) in caught {
+                    if let Some(j) = world.impulse_joints.get_mut(joint, false) {
+                        (j.data.limit_axes, j.data.limits) = limits;
                     }
                 }
                 for (key, _, tries) in snaps {
@@ -1631,13 +1776,13 @@ fn world(lua: &Lua) -> Result<Table> {
                     }
                     *last >= old
                 });
-                for h in thrown.into_iter().chain(loose) {
+                for h in thrown.into_iter().chain(loose).chain(hinged) {
                     if let Some(b) = d.world.bodies.get_mut(h) {
                         b.set_gravity_scale(1., false);
                     }
                 }
                 let pieces = n * d.world.integration_parameters.num_solver_iterations as u32;
-                drives::settle(&mut d.world, hung, pieces);
+                drives::settle(&mut d.world, hung, pieces, &paces);
                 // Forces last one frame.
                 let handles: Vec<_> = d.bodies.values().copied().collect();
                 for h in handles {

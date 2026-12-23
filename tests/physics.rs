@@ -1591,7 +1591,8 @@ fn cylindrical_and_universal_constraints_join_bodies() {
  task.wait(0.25)
  local y0, y1 = u.Attachment0.WorldCFrame.UpVector, u.Attachment1.WorldCFrame.UpVector
  assert(math.abs(y0:Dot(y1))<0.02 and shaft.Position.Y<19.5, tostring(shaft.Position))
- assert((u.Attachment0.WorldPosition-u.Attachment1.WorldPosition).Magnitude<0.01)
+ -- Roblox lets it move off a little within each step: up to 0.045 studs on such an arm.
+ assert((u.Attachment0.WorldPosition-u.Attachment1.WorldPosition).Magnitude<0.05)
  local twist=shaft.AssemblyAngularVelocity:Dot(y0:Cross(y1))
  assert(math.abs(twist)<0.05, twist)
  -- With limits on, the shaft stops within MaxAngle of the hub's X axis.
@@ -1865,7 +1866,8 @@ fn character_joints_break_on_death_and_ragdoll() {
    assert(near(ball.Attachment0.WorldPosition,ball.Attachment1.WorldPosition,0.1),ball.Name)
   end
  end
- assert(c.Head.AssemblyRootPart==c.Head and c.Head.Position.Y<2, tostring(c.Head.Position))
+ -- Some stay on their feet for a while: 9 of 24 did in Studio.
+ assert(c.Head.AssemblyRootPart==c.Head and c.Head.Position.Y<5.5, tostring(c.Head.Position))
  -- A legacy rig that keeps its joints falls as one body.
  sp.AvatarJointUpgrade=Enum.RolloutState.Disabled
  p:LoadCharacter()
@@ -5522,6 +5524,57 @@ fn constraints_move_bodies_as_studio_recorded() {
             at,speed=p,v
         end
         assert(i==#want+1)
+        "#,
+    );
+}
+
+// What swings from a joint loses as much height as in Studio, whose steps are a whole frame
+// long where a joint holds well, and strays from the joint within each as far.
+#[test]
+fn swings_lose_height_as_studio_recorded() {
+    test(
+        r#"
+        local V=Vector3.new
+        local RS=game:GetService("RunService")
+        local function part(at,size,anchored)
+            local p=Instance.new("Part")
+            p.Size=V(1,1,1)*size p.CanCollide=false p.Anchored=anchored p.Position=at p.Parent=workspace
+            return p
+        end
+        -- Class, length, arm on the body, the first tops of the swing, and the widest gap.
+        for _,case in {
+            {"RopeConstraint",12,0,{-1.705,-2.986,-3.981},0.122},
+            {"RopeConstraint",6,0,{-1.141,-1.921,-2.481},0.120},
+            {"RodConstraint",12,0,{-1.693,-2.973,-3.966},0.051},
+            {"RodConstraint",6,0,{-1.127,-1.902,-2.462},0.050},
+            {"BallSocketConstraint",0,2,{-0.490,-0.786,-0.988},0.042},
+            {"BallSocketConstraint",0,5,{-0.983,-1.648,-2.123},0.048},
+            {"HingeConstraint",0,3,{-0.213,-0.397,-0.568},0.003},
+        } do
+            local class,length,arm,want,widest=table.unpack(case)
+            local a,b=part(V(0,1000,0),1,true),part(V(length,1000,-arm),2,true)
+            local x,y=Instance.new("Attachment",a),Instance.new("Attachment",b)
+            y.Position=V(0,0,arm)
+            local c=Instance.new(class)
+            c.Attachment0,c.Attachment1=x,y
+            if length>0 then c.Length=length end
+            c.Parent=a
+            task.wait(0.3)
+            b.Anchored=false
+            local tops,last,before,gap={},0,0,0
+            for _=1,240 do
+                RS.PostSimulation:Wait()
+                local h=b.Position.Y-1000
+                gap=math.max(gap,(x.WorldPosition-y.WorldPosition).Magnitude-length)
+                if last>before and last>h then table.insert(tops,last) end
+                last,before=h,last
+            end
+            for i,top in want do
+                assert(tops[i] and math.abs(tops[i]-top)<0.03,`{class} {length} {arm}: {tops[i]}, Studio's {top}`)
+            end
+            assert(gap<widest+0.005,`{class}: {gap} apart, Studio's {widest}`)
+            a:Destroy() b:Destroy()
+        end
         "#,
     );
 }
