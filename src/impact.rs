@@ -1,12 +1,14 @@
-// Impacts, as Studio showed on 2026-12-23. A step begins by finding what overlaps, and
-// only that is hit: what comes near later passes in until the next step. All of the
-// blow, the step's gravity included, then acts at once at every point of the contact,
-// halfway into the overlap. The bounce follows from how fast a point closed, and friction
-// only works against the way it slid at first, so that a block that lands flat while it
-// slides stops without tipping over. The overlap is pushed out, all but some of the last
-// twentieth of a stud, without giving speed.
+// Impacts of loose bodies, as Studio showed on 2026-12-23. A step begins by finding what
+// overlaps, and only that is hit: what comes near later passes in until the next step. All
+// of the blow, the step's gravity included, then acts at once at every point of the
+// contact, halfway into the overlap. The bounce follows from how fast a point closed.
+// Friction only works against the way a point slid when it was hit, or, if it hardly did,
+// against the way the blow alone turns it, so that a block that lands flat while it slides
+// stops without tipping over. A point that touched a step before is held whichever way it
+// is pulled, and starts from what held it then. The overlap is pushed out, all but some of
+// the last twentieth of a stud, without giving speed.
 use rapier3d::prelude::*;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 pub type Pair = (ColliderHandle, ColliderHandle);
 // A point where two colliders touch, by the features that meet there.
@@ -41,6 +43,8 @@ const SLIDES: f32 = 0.7;
 pub const LEAST: f32 = 1.;
 // How far the solver is told that bodies at rest overlap, which keeps them from sinking.
 pub const HOLD: f32 = 0.0008;
+// Those that touched still do across a gap this wide.
+pub const STILL: f32 = 0.0003;
 // A point this close goes with one of its contact that overlaps.
 pub const NEAR: f32 = 0.005;
 // How deep bodies rest in each other, which nothing pushes out.
@@ -48,6 +52,8 @@ const KEPT: f32 = 0.053;
 // The sweeps end once no push changes by more than a ten-thousandth of itself.
 const SWEEPS: usize = 200;
 const CLOSE: f32 = 1e-4;
+// More contacts at once than this are a heap.
+const HEAP: usize = 64;
 // The share of a blow that a contact gives way to.
 const SOFT: f32 = 0.00075;
 // How many bodies that rest on each other share a blow.
@@ -90,6 +96,115 @@ impl Side {
     fn push(&mut self, point: Vector, push: Vector) {
         self.linear += push * self.give;
         self.angular += self.turn * (point - self.center).cross(push);
+    }
+}
+
+// Which way friction pushes at a point, if it is known, and how much the point was pushed
+// out and held.
+type Way = (Option<Vector>, f32, Vector);
+// A contact between two of the sides.
+type Hit = (usize, usize, Impact, Vec<Way>);
+// The contacts of each lot of bodies that touch, which no other lot moves.
+fn groups(sides: &[Side], hits: &[Hit]) -> Vec<Vec<usize>> {
+    let mut lead: Vec<usize> = (0..sides.len()).collect();
+    fn first(lead: &mut [usize], mut i: usize) -> usize {
+        while lead[i] != i {
+            lead[i] = lead[lead[i]];
+            i = lead[i];
+        }
+        i
+    }
+    for (a, b, ..) in hits {
+        if sides[*a].give > 0. && sides[*b].give > 0. {
+            let (a, b) = (first(&mut lead, *a), first(&mut lead, *b));
+            lead[a.max(b)] = a.min(b);
+        }
+    }
+    let mut of: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (i, (a, b, ..)) in hits.iter().enumerate() {
+        let moves = if sides[*a].give > 0. { *a } else { *b };
+        of.entry(first(&mut lead, moves)).or_default().push(i);
+    }
+    of.into_values().collect()
+}
+// Pushes at each point of a group's contacts in turn until none of the pushes changes.
+fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize]) {
+    // How each point gives way along its normal.
+    let gives = |sides: &[Side], a: usize, b: usize, at: Vector, along: Vector| {
+        sides[a].gives(at, along) + sides[b].gives(at, along)
+    };
+    let eases: Vec<Vec<f32>> = (group.iter())
+        .map(|i| {
+            let (a, b, hit, _) = &hits[*i];
+            (hit.points.iter())
+                .map(|p| gives(sides, *a, *b, p.at, hit.normal))
+                .collect()
+        })
+        .collect();
+    // A heap needs no such care.
+    let close = if group.len() > HEAP {
+        10. * CLOSE
+    } else {
+        CLOSE
+    };
+    let mut turned = false;
+    for sweep in 0..SWEEPS {
+        let mut settled = true;
+        for (i, eases) in group.iter().zip(&eases) {
+            let (a, b, hit, ways) = &mut hits[*i];
+            let (a, b, n) = (*a, *b, hit.normal);
+            for ((p, (way, normal, held)), give) in hit.points.iter().zip(ways).zip(eases) {
+                if *give <= 0. {
+                    continue;
+                }
+                let push = |sides: &mut [Side], by: Vector| {
+                    sides[a].push(p.at, -by);
+                    sides[b].push(p.at, by);
+                };
+                let past = sides[b].at(p.at) - sides[a].at(p.at);
+                let bounce = if p.depth < 0. { 0. } else { hit.bounce };
+                let goal = (bounce - SOFT * (1. + bounce)) * (-p.speed.dot(n)).max(0.);
+                let was = *normal;
+                *normal = (was + (goal - past.dot(n)) / give).max(0.);
+                if *normal != was {
+                    push(sides, n * (*normal - was));
+                }
+                settled &= (*normal - was).abs() <= close * *normal;
+                let most = hit.friction * *normal;
+                let was = *held;
+                if most == 0. && was == Vector::ZERO {
+                    continue;
+                }
+                let past = flat(sides[b].at(p.at) - sides[a].at(p.at), n);
+                if p.bore.is_some() {
+                    // One that touched before is held whichever way it goes.
+                    if let Some(way) = past.try_normalize() {
+                        let more = -past / gives(sides, a, b, p.at, way).max(1e-9);
+                        *held = (was + more).clamp_length_max(most);
+                    }
+                } else if let Some(way) = *way {
+                    let more = -past.dot(way) / gives(sides, a, b, p.at, way).max(1e-9);
+                    *held = way * (was.dot(way) + more).clamp(0., most);
+                }
+                push(sides, *held - was);
+                settled &= (*held - was).length() <= close * *normal;
+            }
+        }
+        if settled && turned {
+            break;
+        } else if settled || sweep == SWEEPS / 2 {
+            // One that did not slide is held from the way the blow alone turns it.
+            for i in group {
+                let (a, b, hit, ways) = &mut hits[*i];
+                for (p, (way, ..)) in hit.points.iter().zip(ways) {
+                    let past = flat(sides[*b].at(p.at) - sides[*a].at(p.at), hit.normal);
+                    if way.is_none() && past.length() > 1e-3 {
+                        *way = (-past).try_normalize();
+                    }
+                }
+            }
+            turned = true;
+        }
     }
 }
 
@@ -194,9 +309,7 @@ pub fn strike(
             sides.len() - 1
         })
     };
-    // Each contact with its bodies, and each point with the way that friction pushes and
-    // how much it was pushed out and held.
-    let mut hits: Vec<_> = (impacts.into_iter())
+    let mut hits: Vec<Hit> = (impacts.into_iter())
         .map(|i| {
             let (a, b) = (find(i.one), find(i.two));
             (a, b, i)
@@ -223,60 +336,8 @@ pub fn strike(
             sides[*b].push(p.at, by);
         }
     }
-    let mut turned = false;
-    for sweep in 0..SWEEPS {
-        let mut settled = true;
-        for (a, b, hit, ways) in &mut hits {
-            let (a, b, n) = (*a, *b, hit.normal);
-            for (p, (way, normal, held)) in hit.points.iter().zip(ways) {
-                let gives =
-                    |sides: &[Side], n: Vector| sides[a].gives(p.at, n) + sides[b].gives(p.at, n);
-                let push = |sides: &mut [Side], by: Vector| {
-                    sides[a].push(p.at, -by);
-                    sides[b].push(p.at, by);
-                };
-                let give = gives(&sides, n);
-                if give <= 0. {
-                    continue;
-                }
-                let past = sides[b].at(p.at) - sides[a].at(p.at);
-                let bounce = if p.depth < 0. { 0. } else { hit.bounce };
-                let goal = (bounce - SOFT * (1. + bounce)) * (-p.speed.dot(n)).max(0.);
-                let was = *normal;
-                *normal = (was + (goal - past.dot(n)) / give).max(0.);
-                push(&mut sides, n * (*normal - was));
-                settled &= (*normal - was).abs() <= CLOSE * *normal;
-                let past = flat(sides[b].at(p.at) - sides[a].at(p.at), n);
-                let most = hit.friction * *normal;
-                let was = *held;
-                if p.bore.is_some() {
-                    // One that touched before is held whichever way it goes.
-                    if let Some(way) = past.try_normalize() {
-                        let more = -past / gives(&sides, way).max(1e-9);
-                        *held = (was + more).clamp_length_max(most);
-                    }
-                } else if let Some(way) = *way {
-                    let more = -past.dot(way) / gives(&sides, way).max(1e-9);
-                    *held = way * (was.dot(way) + more).clamp(0., most);
-                }
-                push(&mut sides, *held - was);
-                settled &= (*held - was).length() <= CLOSE * *normal;
-            }
-        }
-        if settled && turned {
-            break;
-        } else if settled || sweep == SWEEPS / 2 {
-            // One that did not slide is held from the way the blow alone turns it.
-            for (a, b, hit, ways) in &mut hits {
-                for (p, (way, ..)) in hit.points.iter().zip(ways) {
-                    let past = flat(sides[*b].at(p.at) - sides[*a].at(p.at), hit.normal);
-                    if way.is_none() && past.length() > 1e-3 {
-                        *way = (-past).try_normalize();
-                    }
-                }
-            }
-            turned = true;
-        }
+    for group in groups(&sides, &hits) {
+        settle(&mut sides, &mut hits, &group);
     }
     for (a, b, hit, _) in hits.iter().take(met) {
         let give = sides[*a].give + sides[*b].give;

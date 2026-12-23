@@ -13,10 +13,10 @@ trees: order4: Studio's first frame after start resumes a waiting thread before 
 trees-deferred: order4: the same
 
 # Contacts, which a different physics engine resolves
-trees: bounce trace: bounces are lower, since contacts are met earlier in a frame
+trees: bounce trace: each bounce depends on where in a frame the last one ended
 trees: hinge2: a motorless hinge swings a little slower
-values: rest gap: Studio's parts rest up to 0.024 studs inside the floor
-values: slides: sliding parts stop within 0.15 studs of Studio's
+values: rest gap: parts rest within 0.001 studs of Studio's, and a client's within 0.03
+values: slides: sliding parts stop within 0.1 studs of Studio's
 
 # Joints
 joints: j c0 anchored part1: Studio places a new joint's parts only when something reads them, so a side anchored in between stays where it was
