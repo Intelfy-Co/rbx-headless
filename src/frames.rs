@@ -442,7 +442,101 @@ type V2 = UserDataRef<Vector2>;
 
 // Puts the functions into `host.math`, one table for each type's methods and one for the
 // constructors of CFrame.
+// A rotation as Roblox sends it between server and client. One whose X and Y axes each
+// lie exactly along a world axis is sent as those two. Any other is a quaternion without
+// its largest part, the rest rounded to 14 bits and a sign.
+fn sent(m: &Rows) -> Rows {
+    let along = |i: usize| {
+        let axis = column(m, i);
+        let at = axis.iter().position(|n| n.abs() == 1.0)?;
+        let mut unit = [0.0; 3];
+        unit[at] = axis[at];
+        Some(Vec3::from_array(unit))
+    };
+    if let (Some(x), Some(y)) = (along(0), along(1)) {
+        let z = cross(x, y);
+        return [0, 1, 2].map(|i| [x[i], y[i], z[i]]);
+    }
+    let mut q = [0.0f32; 4];
+    let trace = m[0][0] + m[1][1] + m[2][2];
+    if trace > 0.0 {
+        let root = (trace + 1.0).sqrt();
+        let part = 0.5 / root;
+        q = [
+            (m[2][1] - m[1][2]) * part,
+            (m[0][2] - m[2][0]) * part,
+            (m[1][0] - m[0][1]) * part,
+            root * 0.5,
+        ];
+    } else {
+        let i = if m[0][0] > m[1][1] && m[0][0] > m[2][2] {
+            0
+        } else if m[1][1] > m[2][2] {
+            1
+        } else {
+            2
+        };
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let root = (m[i][i] - m[j][j] - m[k][k] + 1.0).max(0.0).sqrt();
+        let part = 0.5 / root;
+        q[i] = root * 0.5;
+        q[j] = (m[j][i] + m[i][j]) * part;
+        q[k] = (m[k][i] + m[i][k]) * part;
+        q[3] = (m[k][j] - m[j][k]) * part;
+    }
+    let length = q.iter().map(|n| n * n).sum::<f32>().sqrt();
+    let mut large = 0;
+    for i in 1..4 {
+        if q[i].abs() > q[large].abs() {
+            large = i;
+        }
+    }
+    let flip = if q[large] < 0.0 { -1.0 } else { 1.0 };
+    const STEPS: f64 = 16383.0;
+    let mut rest = 0.0f32;
+    for (i, n) in q.iter_mut().enumerate() {
+        if i != large {
+            let part = f64::from(*n / length * flip) * std::f64::consts::SQRT_2;
+            let whole = (part.abs() * STEPS + 0.5).floor().min(STEPS);
+            *n = (whole.copysign(part) / STEPS) as f32 * std::f32::consts::FRAC_1_SQRT_2;
+            rest += *n * *n;
+        }
+    }
+    q[large] = (1.0 - rest).max(0.0).sqrt();
+    let part = 1.0 / ((q[0] * q[0] + q[1] * q[1]) + (q[2] * q[2] + q[3] * q[3])).sqrt();
+    let [x, y, z, w] = q.map(|n| n * part);
+    [
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - w * z),
+            2.0 * (x * z + w * y),
+        ],
+        [
+            2.0 * (x * y + w * z),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - w * x),
+        ],
+        [
+            2.0 * (x * z - w * y),
+            2.0 * (y * z + w * x),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
+    ]
+}
+// The same for a CFrame as the instance model holds it.
+pub fn sent_dom(c: &rbx_types::CFrame) -> rbx_types::CFrame {
+    let list = |v: &rbx_types::Vector3| [v.x, v.y, v.z];
+    let o = &c.orientation;
+    let [x, y, z] = sent(&[list(&o.x), list(&o.y), list(&o.z)])
+        .map(|row| rbx_types::Vector3::new(row[0], row[1], row[2]));
+    rbx_types::CFrame::new(c.position, rbx_types::Matrix3::new(x, y, z))
+}
+
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
+    host.set(
+        "sentFrame",
+        lua.create_function(|_, this: Frame| Ok(frame(sent(&rows(&this.0)), position(&this.0))))?,
+    )?;
     let cf = lua.create_table()?;
     macro_rules! each {
         ($name:literal, $arg:ty, $run:expr) => {

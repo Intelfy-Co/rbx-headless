@@ -138,10 +138,24 @@ kinds!(
     User,
     CollectionHandle,
     AdReward,
-    InstanceHandle
+    InstanceHandle,
+    CellId,
+    DockWidgetPluginGuiInfo
 );
 
-// A Vector3 or CFrame as stored in the instance model, unrounded.
+// A number, text, Vector3 or CFrame as stored in the instance model, unrounded.
+fn plain(value: &Value) -> Option<Variant> {
+    Some(match value {
+        Value::Integer(n) => Variant::Float64(*n as f64),
+        Value::Number(n) => Variant::Float64(*n),
+        Value::String(s) => match s.to_str() {
+            Ok(text) => Variant::String(text.to_string()),
+            Err(_) => Variant::BinaryString(s.as_bytes().to_vec().into()),
+        },
+        Value::UserData(value) => return exact(value),
+        _ => return None,
+    })
+}
 fn exact(value: &AnyUserData) -> Option<Variant> {
     if let Ok(v) = value.borrow::<Vector3>() {
         return Some(Variant::Vector3(v.0.to_array().into_dom()));
@@ -262,16 +276,18 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             Ok(())
         })?,
     )?;
+    // The library also stores whole numbers in 32 bits and only text that is UTF-8.
+    // Gives whether it could store the value.
     host.set(
         "exactAttribute",
-        lua.create_function(
-            |_, (inst, name, value): (AnyUserData, String, AnyUserData)| {
-                if let Some(value) = exact(&value) {
-                    inst.borrow::<Instance>()?.set_attribute(name, value);
-                }
-                Ok(())
-            },
-        )?,
+        lua.create_function(|_, (inst, name, value): (AnyUserData, String, Value)| {
+            let value = plain(&value);
+            let stored = value.is_some();
+            if let Some(value) = value {
+                inst.borrow::<Instance>()?.set_attribute(name, value);
+            }
+            Ok(stored)
+        })?,
     )?;
     host.set(
         "datatype",
@@ -294,6 +310,36 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 copy.set_property(name.as_str(), value);
             }
             instance_to_lua(lua, copy)
+        })?,
+    )?;
+    // Turns the rotations in every CFrame property of a client's fresh copy into what the
+    // network leaves of them.
+    host.set(
+        "sendFrames",
+        lua.create_function(|_, value: AnyUserData| {
+            for inst in subtree(&*value.borrow::<Instance>()?) {
+                let frames: Vec<_> = inst.with_dom(|dom| {
+                    let properties = dom.get_by_ref(inst.dom_ref).map(|i| &i.properties);
+                    properties
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|(name, value)| {
+                            let sent = match value {
+                                Variant::CFrame(c) => Variant::CFrame(crate::frames::sent_dom(c)),
+                                Variant::OptionalCFrame(Some(c)) => {
+                                    Variant::OptionalCFrame(Some(crate::frames::sent_dom(c)))
+                                }
+                                _ => return None,
+                            };
+                            Some((*name, sent))
+                        })
+                        .collect()
+                });
+                for (name, value) in frames {
+                    inst.set_property(name, value);
+                }
+            }
+            Ok(())
         })?,
     )?;
     // The instance a stored Ref property points at, or nil. lune-roblox answers

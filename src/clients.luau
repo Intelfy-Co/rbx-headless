@@ -287,8 +287,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		-- What the client's scripts changed stays until the server changes it again.
 		if original:IsA("BasePart") then
 			host.replicating = true
-			if original.CFrame ~= replica.CFrame and not host.keeps(replica, "CFrame") then
-				replica.CFrame = original.CFrame
+			local frame = host.sentFrame(original.CFrame)
+			if frame ~= replica.CFrame and not host.keeps(replica, "CFrame") then
+				replica.CFrame = frame
 			end
 			if original.Size ~= replica.Size and not host.keeps(replica, "Size") then
 				replica.Size = original.Size
@@ -320,10 +321,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		for key, value in attrs do
 			if value ~= last[key] then
-				if type(value) == "string" and not utf8.len(value) then
-					-- Lune sets UTF-8 strings only. Reached for a service's own attribute.
-					host.limit("binaryAttribute")
-				elseif string.sub(key, 1, 3) == "RBX" then
+				if string.sub(key, 1, 3) == "RBX" then
 					-- Studio's own, which scripts cannot set and the model may refuse.
 					pcall(host.rawGet(replica, "SetAttribute"), replica, key, value)
 				else
@@ -345,6 +343,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			local clone = c.forward[child]
 			if not clone then
 				clone = child:Clone()
+				host.sendFrames(clone)
 				mirror(c, child, clone)
 				clone.Parent = replica
 			end
@@ -595,9 +594,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end,
 			},
 			task = table.clone(task),
-			wait = task.wait,
-			delay = task.delay,
-			spawn = task.defer,
+			wait = shared.wait,
+			delay = shared.delay,
+			spawn = shared.spawn,
 			DateTime = shared.DateTime,
 			PathWaypoint = shared.PathWaypoint,
 			FloatCurveKey = shared.FloatCurveKey,
@@ -2957,6 +2956,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return false
 		end
 		copy = obj:Clone()
+		host.sendFrames(copy)
 		mirror(c, obj, copy)
 		copy.Parent = dest
 		syncNode(c, obj, copy, {})
@@ -3372,6 +3372,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 						end
 						return obj[k]
 					end)
+					if ok and typeof(v) == "CFrame" and k:sub(1, 1) ~= "@" then
+						v = host.sentFrame(v)
+					end
 					values[obj][k] = if ok then v else nil
 				end
 			end
@@ -3402,7 +3405,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		local seen = {}
 		local function visit(v)
-			if type(v) == "table" then
+			if host.typeName(v) == "table" then
 				if seen[v] then
 					error("tables cannot be cyclic", 0)
 				end
@@ -3466,7 +3469,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		DateTime = 8,
 	}
 	local function size(value)
-		local kind = typeof(value)
+		local kind = host.typeName(value)
 		if kind == "nil" then
 			return 1
 		elseif kind == "string" then
@@ -3475,7 +3478,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return 3 + buffer.len(value)
 		elseif kind == "table" then
 			local total = 2
-			for k, v in value do
+			for k, v in next, value do
 				total += size(k) + size(v)
 			end
 			return total

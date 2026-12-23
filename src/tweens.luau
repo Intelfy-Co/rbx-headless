@@ -1,6 +1,6 @@
 -- Tweens, as Studio plays them (playtests of 2026-12-22). A Tween steps after
 -- Heartbeat's handlers with the frame's time, starting with the frame it is played
--- in. Its PlaybackState goes from Begin to Delayed while DelayTime runs, then
+-- in; a client's steps after PreRender's. Its PlaybackState goes from Begin to Delayed while DelayTime runs, then
 -- Playing, and ends Completed or Cancelled; Pause holds its progress. One playback
 -- runs to the goals and, when Reverses is set, back again; RepeatCount more follow,
 -- forever when negative, each after DelayTime. The instance need not be in the tree,
@@ -124,7 +124,7 @@ return function(host, eased)
 			if t.state == P.Playing or t.state == P.Delayed then
 				frame(tween, t, dt)
 			end
-		end)
+		end, host.running() ~= nil)
 	end)
 	-- Only a playing tween pauses; a delayed one keeps waiting.
 	method("TweenBase", "Pause", function(tween)

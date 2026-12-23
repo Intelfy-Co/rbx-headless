@@ -37,7 +37,6 @@ tolerances: denormal: Studio keeps numbers under 1e-38 as they are and this flus
 tolerances: lerp x2: where Lerp stops turning between frames 2 degrees apart
 rotations: part setrotation: a turn the wrong way round
 rotations: attachment set: axes that differ by a few millionths
-arguments: nc V2:FuzzyEq: a NaN eps
 arguments: pos dotf: Vector3.Dot(v, 5) names the method
 operators: new DateTime.fromIsoDate: a year past 9999 is read here as no date
 methods: Camera:GetRenderCFrame: the recording cuts a number short

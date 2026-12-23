@@ -1171,7 +1171,7 @@ fn user_values_identify_players_and_stand_in_for_user_ids() {
         assert(not pcall(User.fromString, "nope") and not pcall(User.fromString, 5))
         local made = User.fromId(42)
         assert(made.Id == 42 and made.DomainType == Enum.DomainType.Experience and made.DomainId == 777)
-        assert(not pcall(User.fromId, -1) and not pcall(User.fromId, 1.5))
+        assert(User.fromId(1.5).Id == 1 and not pcall(User.fromId, "x") and not pcall(User.fromId))
         assert(not pcall(function() return user.Name end) and not pcall(function() user.Id = 1 end))
         -- A fixture can give the domain user ID.
         headless.domainUserIds = { [2] = 9007199254 }
@@ -6111,16 +6111,19 @@ fn curve_keys_and_path_control_points_are_values() {
         assert(k.RightTangent == 2 and k.Time == 3 and k.Value == 4)
         k.Interpolation = Mode.Constant
         assert(k.RightTangent == nil, "a non-cubic key drops its right tangent")
-        assert(not pcall(function() k.Value = "x" end) and not pcall(function() k.Interpolation = 1 end) and not pcall(function() return k.Foo end))
-        assert(not pcall(FloatCurveKey.new, "a", 1) and not pcall(FloatCurveKey.new, 0, CFrame.new()) and not pcall(FloatCurveKey.new, 0, 1, Enum.Material.Air))
+        k.Value = "x"
+        assert(k.Value == nil, "a value that is no number reads nil")
+        assert(not pcall(function() k.Interpolation = 1 end) and not pcall(function() return k.Foo end))
+        assert(FloatCurveKey.new("a", 1).Time == 0 and FloatCurveKey.new(0, CFrame.new()).Value == 0, "what is no number counts as 0")
+        assert(not pcall(FloatCurveKey.new, 0) and not pcall(FloatCurveKey.new, 0, 1, Enum.Material.Air))
         local turn = CFrame.Angles(0, math.rad(90), 0)
         local r = RotationCurveKey.new(1, turn, Mode.Linear)
         assert(typeof(r) == "RotationCurveKey" and r.Value == turn and RotationCurveKey.new(0, turn).Interpolation == Mode.Cubic)
-        assert(not pcall(RotationCurveKey.new, 0, 1))
+        assert(RotationCurveKey.new(0, 1).Value == CFrame.identity and RotationCurveKey.new(0, turn + Vector3.one).Value == turn)
         local v = ValueCurveKey.new(0, "label")
         assert(typeof(v) == "ValueCurveKey" and v.Value == "label" and v.Interpolation == Mode.Constant)
         v.Value = Vector3.one
-        assert(v.Value == Vector3.one and ValueCurveKey.new(0, nil).Value == nil)
+        assert(v.Value == Vector3.one and not pcall(ValueCurveKey.new, 0, nil))
         local empty = Path2DControlPoint.new()
         assert(typeof(empty) == "Path2DControlPoint" and empty.Position == UDim2.new() and empty.RightTangent == UDim2.new())
         local p = Path2DControlPoint.new(UDim2.fromScale(0.5, 0.5))
@@ -6128,7 +6131,9 @@ fn curve_keys_and_path_control_points_are_values() {
         local q = Path2DControlPoint.new(UDim2.new(), UDim2.fromOffset(-10, 0), UDim2.fromOffset(10, 0))
         assert(q.LeftTangent == UDim2.fromOffset(-10, 0) and q.RightTangent.X.Offset == 10)
         assert(q == Path2DControlPoint.new(UDim2.new(), UDim2.fromOffset(-10, 0), UDim2.fromOffset(10, 0)) and q ~= p)
-        assert(not pcall(function() p.Position = UDim2.new() end) and not pcall(Path2DControlPoint.new, Vector2.one))
+        p.Position = UDim2.fromOffset(1, 2)
+        assert(p.Position == UDim2.fromOffset(1, 2) and not pcall(function() p.Position = Vector2.one end))
+        assert(not pcall(Path2DControlPoint.new, Vector2.one))
         assert(headless.client(game.Players.Player1, "return FloatCurveKey.new(0, 1).Value + Path2DControlPoint.new().Position.X.Scale") == 1)
     "#,
         ],
@@ -8806,7 +8811,7 @@ fn play_copies_binary_attribute_strings_to_clients() {
     fs::write(path.join("Blob.rbxmx"), format!(r#"<roblox version="4"><Item class="Folder" referent="RBX1"><Properties><string name="Name">Blob</string><BinaryString name="AttributesSerialize">{blob}</BinaryString></Properties></Item></roblox>"#)).unwrap();
     fs::write(path.join("Server.server.luau"), "").unwrap();
     fs::write(path.join("default.project.json"), format!(r#"{{"name":"Attr","tree":{{"$className":"DataModel","Lighting":{{"$className":"Lighting","$properties":{{"AttributesSerialize":{{"BinaryString":"{blob}"}}}}}},"ReplicatedStorage":{{"$className":"ReplicatedStorage","Blob":{{"$path":"Blob.rbxmx"}}}},"ServerScriptService":{{"$className":"ServerScriptService","Server":{{"$path":"Server.server.luau"}}}}}}}}"#)).unwrap();
-    let r = invoke(
+    invoke(
         path,
         &[
             "--play",
@@ -8831,17 +8836,13 @@ fn play_copies_binary_attribute_strings_to_clients() {
         task.wait()
         headless.sync()
         assert(bytes("workspace.Copy")=="255,0,16")
-        assert(headless.client(p,[[return game.Lighting:GetAttribute("Data")]])==nil)
+        assert(bytes("game.Lighting")=="255,0,16")
         blob:SetAttribute("Data",nil)
         task.wait()
         assert(headless.client(p,[[return game.ReplicatedStorage.Blob:GetAttribute("Data")]])==nil)
     "#,
         ],
         0,
-    );
-    assert_eq!(
-        r["results"][0]["simulation"]["limits"]["binaryAttribute"],
-        1
     );
 }
 
@@ -17325,7 +17326,8 @@ fn character_accessories_limbs_moves_and_touches() {
         local h = c.Humanoid
         assert(h:GetBodyPartR15(c.LeftFoot) == Enum.BodyPartR15.LeftFoot)
         assert(h:GetBodyPartR15(c.HumanoidRootPart) == Enum.BodyPartR15.RootPart)
-        assert(h:GetBodyPartR15(workspace) == Enum.BodyPartR15.Unknown)
+        local other, why = pcall(h.GetBodyPartR15, h, workspace)
+        assert(not other and string.find(why, "Part does not have the same parent as Humanoid", 1, true))
         assert(h:GetLimb(c.LeftLowerArm) == Enum.Limb.LeftArm)
         assert(h:GetLimb(c.UpperTorso) == Enum.Limb.Torso)
         assert(h:GetLimb(c.HumanoidRootPart) == Enum.Limb.Unknown)
@@ -21277,8 +21279,14 @@ fn localization_tables_edit_by_key() {
         t:SetContents([=[[{"key":"a","values":{"en-us":"A","es":"B"}}]]=])
         assert(#t:GetEntries() == 1 and t:GetEntries()[1].Source == "" and t:GetString("es", "a") == "B")
         assert(t:GetContents() == [=[[{"key":"a","values":{"en-us":"A","es":"B"}}]]=])
-        t:RemoveKey("a")
-        t:RemoveKey("a")
+        t:SetContents([=[[{"key":"z","source":"S","example":"e","context":"c","values":{"fr":"1","de":"2"}}]]=])
+        assert(t:GetContents() == [=[[{"key":"z","context":"c","examples":"e","source":"S","values":{"de":"2","fr":"1"}}]]=], t:GetContents())
+        for text, why in { ['[{"key":"a"}]'] = 'Entry does not have "values"', ['[{"values":{"a":"b"}}]'] = "Cannot create entry with empty source text and no key.", ['[{"key":"a","values":{"a":5}}]'] = "Entry values value is not a string" } do
+            local ok, err = pcall(t.SetContents, t, text)
+            assert(not ok and err == why, err)
+        end
+        t:RemoveKey("z")
+        t:RemoveKey("z")
         assert(#t:GetEntries() == 0)
         ok, err = pcall(t.SetContents, t, "zzz")
         assert(not ok and err == "JSON parse error: Invalid value.", err)
@@ -23296,6 +23304,113 @@ fn services_stand_under_the_names_studio_gives_them() {
         -- Removing nothing later is no error.
         game.Debris:AddItem(nil, 0)
         task.wait(0.1)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn remotes_copy_tables_and_round_frames_as_studio_does() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local RS = game:GetService("ReplicatedStorage")
+        local echo, frames = Instance.new("RemoteFunction"), Instance.new("RemoteFunction")
+        echo.Name, frames.Name, echo.Parent, frames.Parent = "Echo", "Frames", RS, RS
+        local got
+        echo.OnServerInvoke = function(_, v) got = v return v end
+        frames.OnServerInvoke = function(_, list) return list end
+        local p = game.Players.Player1
+        -- Studio's answers on 2026-12-22, as the server got each table.
+        for _, case in {
+            { "{ 1, nil, 3 }", "1=1,3=3" },
+            { "{ 1, 2, a = 3 }", "1=1,2=2" },
+            { "{ [0] = 'z', 'a' }", "1=a" },
+            { "{ ['1'] = 's', [1] = 'n' }", "1=n" },
+            { "{ [5] = 1, [100] = 2 }", "'100'=2,'5'=1" },
+            { "{ [-1] = 1 }", "'-1'=1" },
+            { "{ [1.5] = 1 }", "'1'=1" },
+            { "{ [Vector3.new(1, 2, 3)] = 1 }", "'<Vector3> (1, 2, 3)'=1" },
+            { "{ [Enum.Material.Wood] = 1 }", "'<token> (Enum.Material.Wood)'=1" },
+            { "{ [workspace] = 1 }", "'<Instance> (Workspace)'=1" },
+            { "{ 1, print, 3 }", "1=1,3=3" },
+            { "{ a = workspace.ChildAdded, b = 1 }", "'b'=1" },
+            { "{ 1, Instance.new('Folder'), 3 }", "1=1,3=3" },
+            { "{ [true] = 1 }", "Invalid table key type used" },
+            { "(function() local t = {} t.me = t return t end)()", "tables cannot be cyclic" },
+        } do
+            got = nil
+            local ok, err = pcall(headless.client, p, `game.ReplicatedStorage.Echo:InvokeServer({case[1]})`)
+            local s = {}
+            for k, v in got or {} do
+                table.insert(s, `{if type(k) == "string" then `'{k}'` else k}={v}`)
+            end
+            table.sort(s)
+            local answer = if ok then table.concat(s, ",") else string.gsub(tostring(err), "^.-:%d+: ", "")
+            assert(answer == case[2], `{case[1]}: {answer}`)
+        end
+        assert(headless.client(p, "return game.ReplicatedStorage.Echo:InvokeServer('a\\0b\\255') == 'a\\0b\\255'"), "bytes arrive as they were sent")
+        -- A rotation is sent in a few bytes, so it comes back slightly turned.
+        local rows = {
+            { {-0.0157990456,0.0320403874,0.999361515,-0.57946825,0.814231396,-0.0352658927,-0.814841509,-0.579655528,0.00570237637}, {-0.015819788,0.0320414305,0.999361277,-0.579453409,0.814241409,-0.035278827,-0.814851761,-0.579641461,0.00568544865} },
+            { {-0.817426324,-0.542945266,-0.192417949,0.538380265,-0.838898063,0.0799798667,-0.20484373,-0.0382163748,0.978048325}, {-0.817418218,-0.542960048,-0.192410573,0.538391113,-0.838889241,0.0799988881,-0.204847351,-0.0381995887,0.978048205} },
+            { {0.415892303,0.688581944,-0.594044328,0.816452265,0.00499540567,0.577391624,0.400548995,-0.725141525,-0.560116768}, {0.415870428,0.688565314,-0.594078779,0.816466868,0.00502365828,0.577370405,0.400541723,-0.725156903,-0.560101509} },
+        }
+        for _, row in rows do
+            local sent = CFrame.new(0, 0, 0, table.unpack(row[1]))
+            local back = headless.client(p, "return game.ReplicatedStorage.Frames:InvokeServer(...)", sent)
+            local parts = { back:GetComponents() }
+            for i, want in row[2] do
+                assert(math.abs(parts[i + 3] - want) < 2e-7, `{i}: {parts[i + 3]} for {want}`)
+            end
+        end
+        local quarter = CFrame.Angles(0, math.pi / 2, 0)
+        local x, _, _, a, b, c = headless.client(p, "return game.ReplicatedStorage.Frames:InvokeServer(...)", quarter + Vector3.new(0.1, 0, 0)):GetComponents()
+        assert(math.abs(x - 0.1) < 1e-8 and a == 0 and b == 0 and c == 1, "a quarter turn is sent exactly")
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn wait_spawn_and_delay_resume_every_other_frame() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local RS = game:GetService("RunService")
+        local beats = 0
+        RS.Heartbeat:Connect(function() beats += 1 end)
+        local function took(fn, ...)
+            local a = beats
+            fn(...)
+            return beats - a
+        end
+        -- Heartbeats each took in Studio on 2026-12-22, one after another.
+        wait()
+        for _, case in { { nil, 2 }, { 0.01, 2 }, { 0.03, 2 }, { 0.04, 3 }, { 0.06, 4 }, { 0.07, 5 } } do
+            assert(took(wait, case[1]) == case[2], `wait({case[1]}) took {took(wait, case[1])}`)
+        end
+        local function until_run(start)
+            return function()
+                local me = coroutine.running()
+                start(function() task.spawn(me) end)
+                coroutine.yield()
+            end
+        end
+        assert(took(until_run(spawn)) == 2 and took(until_run(function(fn) delay(0.05, fn) end)) == 3)
+        assert(took(until_run(Spawn)) == 2 and took(Wait) == 2, "the capitalised spellings")
+        task.wait()
+        assert(took(task.wait) == 1, "task.wait takes one")
+        local elapsed, now = wait(0.05)
+        assert(elapsed > 0.0499 and elapsed < 0.07 and now > elapsed, `{elapsed} {now}`)
     "#,
         ],
         0,

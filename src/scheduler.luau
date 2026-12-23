@@ -73,17 +73,27 @@ return function()
 	-- Sums of frames round to either side of a frame's own time, so a time that close
 	-- to one is that one.
 	local SLACK = 1e-7
-	local function schedule(co, at, args, asked)
+	-- Whether an entry already queued goes before a new one.
+	local function sooner(entry, at, early, asked)
+		if entry.at ~= at then
+			return entry.at < at
+		elseif entry.early ~= early then
+			return entry.early
+		end
+		return entry.asked <= asked
+	end
+	local function schedule(co, at, args, asked, early)
+		early = early or false
 		asked = asked or at
 		local nearest = math.round(at / frame) * frame
 		if math.abs(at - nearest) < SLACK then
 			at = nearest
 		end
 		local i = #queue + 1
-		while i > 1 and (queue[i - 1].at > at or queue[i - 1].at == at and queue[i - 1].asked > asked) do
+		while i > 1 and not sooner(queue[i - 1], at, early, asked) do
 			i -= 1
 		end
-		table.insert(queue, i, { co = co, at = at, asked = asked, args = args })
+		table.insert(queue, i, { co = co, at = at, asked = asked, args = args, early = early })
 		return co
 	end
 	-- A thread that waits before the frame's threads resume goes on in the same frame.
@@ -207,15 +217,18 @@ return function()
 		inActor = function()
 			return false
 		end,
-		-- late(key, fn) runs fn(dt) after each Heartbeat until late(key).
-		late = function(key, fn)
+		-- late(key, fn) runs fn(dt) after each Heartbeat until late(key), or with
+		-- drawn, for a client's own, after each PreRender.
+		late = function(key, fn, drawn)
 			order += 1
-			late[key] = if fn then { fn = fn, order = order } else nil
+			late[key] = if fn then { fn = fn, order = order, drawn = drawn or false } else nil
 		end,
-		steps = function()
+		steps = function(drawn)
 			local list, out = {}, {}
 			for _, entry in late do
-				table.insert(list, entry)
+				if entry.drawn == drawn then
+					table.insert(list, entry)
+				end
 			end
 			table.sort(list, function(a, b)
 				return a.order < b.order
@@ -228,7 +241,7 @@ return function()
 	}
 	for _, name in { "desynchronize", "synchronize" } do
 		task[name] = function()
-			error(`task.{name} can only be called from a script that is a descendant of an Actor`, 2)
+			error(`task.{name}() may only be called from a script that is a descendant of an Actor`, 2)
 		end
 	end
 	local function sleep(seconds, minimum)
@@ -242,6 +255,49 @@ return function()
 		return sleep(tonumber(seconds) or 0, shortest())
 	end
 
+	-- The older wait, spawn and delay resume at the start of a frame, before its other
+	-- threads and at least two frames on, with the time that passed and the time it is.
+	-- Studio measured on 2026-12-22.
+	local function legacy(co, seconds, args)
+		seconds = tonumber(seconds) or 0
+		seconds = if seconds > 0 then seconds else 0
+		local at = math.ceil((now + math.max(seconds, 2 * frame) - SLACK) / frame) * frame
+		return schedule(co, at, args, now + seconds, true)
+	end
+	local old = {}
+	function old.wait(seconds)
+		local start = now
+		legacy(coroutine.running(), seconds, table.pack())
+		coroutine.yield()
+		return now - start, now
+	end
+	local function start(fn, seconds)
+		local from = now
+		-- Not a thread, which cannot be called.
+		local co = threadOf(function()
+			fn(now - from, now)
+		end)
+		legacy(co, seconds, table.pack())
+		return co
+	end
+	function old.spawn(...)
+		if select("#", ...) == 0 then
+			error("Spawn function requires 1 argument", 0)
+		end
+		return start((...), 0)
+	end
+	function old.delay(...)
+		if select("#", ...) < 2 then
+			error("delay function requires 2 arguments", 0)
+		end
+		return start((select(2, ...)), (...))
+	end
+
+	local function member(k)
+		if type(k) ~= "string" and type(k) ~= "number" then
+			error(`invalid argument #2 (string expected, got {(phases.typeName or typeof)(k)})`, 3)
+		end
+	end
 	-- A limit lets post hold that many events until a listener connects. Held
 	-- events go to the earliest connected listener only, as in Roblox. An
 	-- event posted while held ones still wait reaches every listener, after them.
@@ -256,6 +312,7 @@ return function()
 			elseif k == "name" then
 				return nil
 			end
+			member(k)
 			error(`{tostring(k)} is not a valid member of RBXScriptSignal`, 0)
 		end,
 	}
@@ -271,18 +328,42 @@ return function()
 			elseif k == "owner" then
 				return nil
 			end
+			member(k)
 			error(`{tostring(k)} is not a valid member of RBXScriptConnection`, 0)
 		end,
 	}
 	phases.Signal, phases.Connection = Signal, Connection
+	-- A method taken off its value needs to be given one.
+	local function own(meta, kind, name, v)
+		if type(v) ~= "table" or getmetatable(v) ~= meta then
+			error(
+				if v == nil
+					then `missing argument #1 to '{name}' ({kind} expected)`
+					else `invalid argument #1 to '{name}' ({kind} expected, got {(phases.typeName or typeof)(v)})`,
+				3
+			)
+		end
+	end
 	-- Tables that stand for Roblox's own values refuse what those refuse, by their type.
+	local VERBS = { mul = "multiply", div = "divide", idiv = "floor divide" }
 	function phases.opaque(meta, kind)
+		for _, order in { "__lt", "__le" } do
+			meta[order] = function()
+				error(`attempt to compare {kind} {if order == "__lt" then "<" else "<="} {kind}`, 2)
+			end
+		end
 		local function named(v)
 			return if type(v) == "table" and getmetatable(v) == meta then kind else (phases.typeName or typeof)(v)
 		end
 		for _, op in { "add", "sub", "mul", "div", "idiv", "mod", "pow" } do
 			meta["__" .. op] = function(x, y)
 				x, y = named(x), named(y)
+				-- A Vector2 or CFrame on the right answers for the pair.
+				if y == "Vector2" and VERBS[op] then
+					error(`attempt to {VERBS[op]} a Vector2 with an incompatible value type or nil`, 0)
+				elseif y == "Vector2" and (op == "add" or op == "sub") or y == "CFrame" and (op == "add" or op == "sub" or op == "mul") then
+					error(`invalid argument #1 ({y} expected, got {x})`, 2)
+				end
 				error(`attempt to perform arithmetic ({op}) on {x}{if x == y then "" else ` and {y}`}`, 2)
 			end
 		end
@@ -317,6 +398,7 @@ return function()
 	for meta, kind in { [Signal] = "RBXScriptSignal", [Connection] = "RBXScriptConnection" } do
 		meta.__newindex = function(v, k, to)
 			if not isHost(2) then
+				member(k)
 				error(`{tostring(k)} is not a valid member of {kind}`, 0)
 			end
 			rawset(v, k, to)
@@ -401,6 +483,7 @@ return function()
 			local list = if host then hooks else listeners
 			local c = setmetatable({ Connected = true, callback = fn, owner = current, once = once, closed = false }, Connection)
 			function c:Disconnect()
+				own(Connection, "RBXScriptConnection", "Disconnect", self)
 				self.Connected, self.closed = false, false
 				local index = table.find(list, self)
 				if index then
@@ -422,6 +505,7 @@ return function()
 			end
 		end
 		function event:Connect(fn)
+			own(Signal, "RBXScriptSignal", "Connect", self)
 			if type(fn) ~= "function" then
 				return refused()
 			end
@@ -430,6 +514,7 @@ return function()
 		end
 		-- The callback runs desynchronized, as after task.desynchronize.
 		function event:ConnectParallel(fn)
+			own(Signal, "RBXScriptSignal", "ConnectParallel", self)
 			if type(fn) ~= "function" then
 				return refused()
 			end
@@ -443,6 +528,7 @@ return function()
 			end, false, isHost(2))
 		end
 		function event:Once(fn)
+			own(Signal, "RBXScriptSignal", "Once", self)
 			if type(fn) ~= "function" then
 				return refused()
 			end
@@ -450,6 +536,7 @@ return function()
 			return connect(fn, true, isHost(2))
 		end
 		function event:Wait()
+			own(Signal, "RBXScriptSignal", "Wait", self)
 			open("wait")
 			local co = coroutine.running()
 			if isHost(2) then
@@ -546,6 +633,20 @@ return function()
 		end
 	end
 	phases.task = checked
+	phases.wait = old.wait
+	function phases.spawn(...)
+		old.spawn(...)
+	end
+	function phases.delay(...)
+		old.delay(...)
+	end
+	-- The same for a test, which lasts until what it started has ended.
+	phases.test = {}
+	for _, name in { "spawn", "delay" } do
+		phases.test[name] = function(...)
+			foreground[old[name](...)] = true
+		end
+	end
 	local testTask = table.clone(checked)
 	for _, name in { "spawn", "defer", "delay" } do
 		testTask[name] = function(...)
@@ -579,6 +680,17 @@ return function()
 	local AFTER = { { "PostSimulation" } }
 	-- Animation tracks play and pose between PreAnimation and PreSimulation, through
 	-- phases.animate while any track needs a frame.
+	local function early()
+		local ran = false
+		while not failure and queue[1] and queue[1].early and queue[1].at <= now do
+			local entry = table.remove(queue, 1)
+			resume(entry.co, table.unpack(entry.args, 1, entry.args.n))
+			ran = true
+		end
+		if ran then
+			flush()
+		end
+	end
 	local function stage(lists)
 		for _, names in lists do
 			for _, name in names do
@@ -587,6 +699,13 @@ return function()
 				end
 			end
 			flush()
+			if names[1] == "RenderStepped" then
+				for _, step in phases.steps(true) do
+					step(frame)
+				end
+				flush()
+				early()
+			end
 			if names[1] == "PreAnimation" and phases.humanoids and phases.humanoids() then
 				flush()
 			end
@@ -609,7 +728,11 @@ return function()
 			if not hasWork() and not ready then
 				break
 			end
-			if ready then
+			if ready and nextTask.early then
+				stepping = true
+				early()
+				stepping = false
+			elseif ready then
 				table.remove(queue, 1)
 				resume(nextTask.co, table.unpack(nextTask.args, 1, nextTask.args.n))
 				-- With immediate signals, threads deferred here run after Heartbeat.
@@ -624,7 +747,7 @@ return function()
 			elseif due then
 				due = false
 				beat:fire(frame)
-				for _, step in phases.steps() do
+				for _, step in phases.steps(false) do
 					step(frame)
 				end
 				flush()

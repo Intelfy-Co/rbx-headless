@@ -10,7 +10,7 @@ return function(host, typeof)
 		["function"] = "Function",
 		table = "Table",
 	}
-	local function name(key)
+	local function called(key)
 		local kind = typeof(key)
 		if kind == "number" then
 			return string.format("%d", if key < 0 then math.ceil(key) else math.floor(key))
@@ -22,18 +22,35 @@ return function(host, typeof)
 		return `<{NAMES[kind] or kind}> ({tostring(key)})`
 	end
 
+	-- What the network has no form for.
+	local UNSENT = {
+		["function"] = true,
+		RaycastParams = true,
+		OverlapParams = true,
+		RaycastResult = true,
+		RBXScriptSignal = true,
+		RBXScriptConnection = true,
+		SharedTable = true,
+		CatalogSearchParams = true,
+	}
 	-- Copies a value for its receiver. A table with a length is a list, and only its
 	-- numbered items go along; any other table gets string keys. Metatables, frozen
-	-- state and shared subtables are lost, and threads are dropped. A bindable passes
-	-- functions and buffers on as they are. A remote drops functions, copies buffers
-	-- and maps instances to the receiver's own, with nil for one it does not have.
+	-- state and shared subtables are lost. Threads, proxies and enums themselves are
+	-- dropped and buffers are copied. A bindable passes functions on as they are; a
+	-- remote drops them, rounds rotations and maps instances to the receiver's own, with
+	-- nil for one it does not have.
+	local DROPPED = { thread = true, userdata = true, Enum = true, Enums = true }
 	local function copy(value, remote, map, open)
-		local kind = typeof(value)
+		local kind = host.typeName(value)
 		if kind == "Instance" or kind == "Object" then
 			return if map then map[value] else value
-		elseif kind == "thread" or kind == "function" and remote then
+		elseif DROPPED[kind] or remote and UNSENT[kind] then
 			return nil
-		elseif kind == "buffer" and remote then
+		elseif kind == "CFrame" and remote then
+			return host.sentFrame(value)
+		elseif kind == "Random" and remote then
+			return value:Clone()
+		elseif kind == "buffer" then
 			local bytes = buffer.create(buffer.len(value))
 			buffer.copy(bytes, 0, value)
 			return bytes
@@ -54,13 +71,14 @@ return function(host, typeof)
 		else
 			result = {}
 			for key, item in next, value do
-				key = name(key)
+				key = called(key)
 				result[key] = copy(item, remote, map, open)
 			end
 		end
 		open[value] = nil
 		return result
 	end
+	host.keyName, host.dropped = called, DROPPED
 	local function each(remote, map, ...)
 		local args = table.pack(...)
 		for i = 1, args.n do

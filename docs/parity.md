@@ -503,6 +503,17 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 416. [x] **Dragger.** (#80) Studio's old part dragger keeps its order of calls, and SkateboardPlatform takes impulses.
 417. [x] **Text that sizes its label.** (#80) A label with AutomaticSize measures its text in the room there is, as in Studio, and TextFits answers for that room.
 418. [x] **Ratios with AutomaticSize.** (#80) An aspect ratio fits within the parent, not the space left beside the object, and one that sizes both axes counts its content last.
+419. [x] **Values passed on.** Bindables, remotes and attributes copy, drop and rename what they carry as Studio does, for every type of value.
+420. [x] **Packed CFrames.** A CFrame sent over the network loses the digits it loses in Roblox, and quarter turns none.
+421. [x] **JSON to the letter.** HttpService writes numbers, escapes and the order of keys as Studio does, and accepts and refuses the same texts.
+422. [x] **The old scheduler.** `wait`, `spawn` and `delay` resume on every other frame, and their capitalised spellings exist.
+423. [x] **Globals beyond the reference.** `version`, `stats`, `ypcall`, `printidentity`, `CellId`, `DockWidgetPluginGuiInfo`, `PluginManager` and debug's heap functions answer as they do for a script in Studio, libraries are frozen and metatables locked. The reference omits most of these, so the coverage below does not count them.
+424. [x] **Library arguments.** Every function of Luau's libraries answers 30 kinds of arguments as in Studio, errors included.
+425. [x] **Datatype arguments.** So do the constructors, methods and operators of every datatype.
+426. [x] **Keys and writes.** Reading or setting any key of a value gives Studio's answer, and curve keys and Path2DControlPoint can be written field by field.
+427. [x] **User text.** `User.fromString` and `ToString` use Roblox's own form, and `User.fromId` takes a domain.
+428. [x] **Localization contents.** `GetContents` writes the fields Studio writes in its order, and `SetContents` refuses what it refuses.
+429. [x] **Replayed values.** `cargo test --test studio` also replays the libraries, members and crossings recordings, 2,067 more cases.
 
 ## Keeping it current
 

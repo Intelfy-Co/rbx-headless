@@ -299,27 +299,34 @@ return function(host, env, now)
 		local t = parts(own(value).ms)
 		return string.format("%04d-%02d-%02dT%02d:%02d:%02dZ", t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second)
 	end
-	function dateMethods.FormatUniversalTime(value, ...)
+	local function formats(value, ...)
 		local s, n = own(value), select("#", ...)
 		for i = 1, 2 do
 			local v = select(i, ...)
 			if i > n then
-				error(`missing argument #{i + 1} (string expected)`, 2)
+				error(`missing argument #{i + 1} (string expected)`, 3)
 			elseif type(v) ~= "string" and type(v) ~= "number" then
-				error(`invalid argument #{i + 1} (string expected, got {host.typeName(v)})`, 2)
+				error(`invalid argument #{i + 1} (string expected, got {host.typeName(v)})`, 3)
 			end
 		end
 		return format(s.ms, tostring((...)))
 	end
-	dateMethods.FormatLocalTime = dateMethods.FormatUniversalTime
+	for _, name in { "FormatUniversalTime", "FormatLocalTime" } do
+		dateMethods[name] = function(...)
+			if typeof((...)) ~= "DateTime" then
+				if select("#", ...) == 0 then
+					error(`missing argument #1 to '{name}' (DateTime expected)`, 2)
+				end
+				argument((...), 1, name, "DateTime", 2)
+			end
+			return (formats(...))
+		end
+	end
 	local function dateIndex(s, key)
 		if key == "UnixTimestampMillis" then
 			return s.ms
 		elseif key == "UnixTimestamp" then
 			return truncate(s.ms / 1000)
-		end
-		if type(key) ~= "string" then
-			error(`invalid argument #2 (string expected, got {host.typeName(key)})`, 2)
 		end
 		return dateMethods[key] or error(`{key} is not a valid member of DateTime`, 0)
 	end
@@ -406,14 +413,22 @@ return function(host, env, now)
 
 	-- Member lookups and writes run in Luau, so their errors reach pcall as plain
 	-- text, as Roblox's do.
-	local function luauMembers(name, sample, get, index)
+	-- A member's name, which is no other value. Some types take a number for one.
+	local function named(key, strict, level)
+		if type(key) ~= "string" and (strict or type(key) ~= "number") then
+			error(`invalid argument #2 (string expected, got {host.typeName(key)})`, (level or 2) + 1)
+		end
+	end
+	local function luauMembers(name, sample, get, index, strict)
 		host.wrapIndex(sample, function()
 			return function(value, key)
+				named(key, strict)
 				return index(get(value), key)
 			end
 		end)
 		host.wrapIndex(sample, function()
 			return function(value, key)
+				named(key)
 				if not pcall(index, get(value), key) then
 					error(`{tostring(key)} is not a valid member of {name}`, 0)
 				end
@@ -421,25 +436,25 @@ return function(host, env, now)
 			end
 		end, "__newindex")
 	end
-	luauMembers("DateTime", makeDate({ ms = 0 }), getDate, dateIndex)
+	luauMembers("DateTime", makeDate({ ms = 0 }), getDate, dateIndex, true)
 	luauMembers("PathWaypoint", env.PathWaypoint.new(), getWaypoint, waypointIndex)
 
 	-- Curve keys are mutable values. Setting Interpolation to anything but Cubic
 	-- clears RightTangent, which only a Cubic key may set. Unset tangents read nil.
 	local Cubic = Enum.KeyInterpolationMode.Cubic
-	local function mode(value, n, fname, level)
-		if value ~= nil and (typeof(value) ~= "EnumItem" or value.EnumType ~= Enum.KeyInterpolationMode) then
-			argument(value, n, fname, "KeyInterpolationMode", level + 1)
+	local Mode = Enum.KeyInterpolationMode
+	local function count(name, ...)
+		local n = select("#", ...)
+		if n < 2 or n > 3 then
+			error(`{name}.new expects 2 or 3 input arguments`, 0)
 		end
-		return value
+		return n
+	end
+	-- A time or value a script gave, in 32 bits. What is no number is 0 to a new key.
+	local function single(v)
+		return Vector3.new(tonumber(v) or 0 / 0, 0, 0).X
 	end
 	local function curveKey(name, valueType, defaultMode)
-		local function checkValue(v, n, fname, level)
-			if valueType and typeof(v) ~= valueType then
-				argument(v, n, fname, valueType, level + 1)
-			end
-			return v
-		end
 		local members = { Time = true, Value = true, Interpolation = true, LeftTangent = true, RightTangent = true }
 		local make, get = host.datatype(name, {
 			index = function() end,
@@ -457,61 +472,88 @@ return function(host, env, now)
 					return ""
 				end
 				local left, right = s.LeftTangent, s.RightTangent
-				if valueType == "CFrame" then
-					left, right = left or 0, right or 0
+				local function shown(v)
+					if type(v) ~= "number" then
+						return tostring(v)
+					end
+					local text = string.format("%.9g", v)
+					return if v ~= v then "NAN" elseif math.abs(v) == math.huge then string.upper(text) else text
 				end
-				return `\{{s.Interpolation.Name}, {s.Time}, {tostring(s.Value)}, {left}, {right}}`
+				return `\{{s.Interpolation.Name}, {shown(s.Time)}, {shown(s.Value)}, {shown(left)}, {shown(right)}}`
 			end,
 		})
-		local function new(time, value, interpolation)
-			if type(time) ~= "number" then
-				argument(time, 1, "new", "number", 2)
-			end
-			return make({
-				Time = time,
-				Value = checkValue(value, 2, "new", 2),
-				Interpolation = mode(interpolation, 3, "new", 2) or defaultMode,
-			})
-		end
-		local sample = new(0, if valueType == "number" then 0 elseif valueType == "CFrame" then CFrame.identity else nil)
-		host.wrapIndex(sample, function()
-			return function(value, key)
-				if members[key] then
-					return get(value)[key]
-				end
-				error(`{key} is not a valid member of {name}`, 0)
-			end
-		end)
-		local function assign(key, v, want)
-			if typeof(v) ~= want then
-				error(`Unable to assign property {key}. {want} expected, got {typeof(v)}`, 0)
+		-- A value of another type counts as none.
+		local function valueOf(v, none)
+			if valueType == "number" then
+				v = tonumber(v)
+				return if v then single(v) else none
+			elseif valueType == "CFrame" then
+				return if typeof(v) == "CFrame" then v.Rotation else CFrame.identity
 			end
 			return v
 		end
+		local function new(...)
+			local n, time, value, interpolation = count(name, ...), ...
+			if valueType == nil and value == nil then
+				error("Failed to get value for second argument in ValueCurveKey", 0)
+			end
+			if n == 3 then
+				host.itemOf(Mode, interpolation)
+			end
+			local tangent = if valueType == "CFrame" then 0 else nil
+			return make({
+				Time = single(tonumber(time) or 0),
+				Value = valueOf(value, 0),
+				Interpolation = interpolation or defaultMode,
+				LeftTangent = tangent,
+				RightTangent = tangent,
+			})
+		end
+		if valueType == nil then
+			-- What a curve gives for a key it does not have, which no script can make.
+			function host.noValueKey()
+				return make({ Time = 0, Interpolation = defaultMode })
+			end
+		end
+		local sample = new(0, 0)
+		host.wrapIndex(sample, function()
+			return function(value, key)
+				if members[key] then
+					local v = get(value)[key]
+					-- A time or value that is not a number reads as nil.
+					return if v ~= v and (key == "Time" or key == "Value" and valueType) then nil else v
+				end
+				named(key)
+				error(`'{key}' is not a valid member of {name}`, 0)
+			end
+		end)
 		host.wrapIndex(sample, function()
 			return function(value, key, v)
 				local s = get(value)
 				if key == "Time" then
-					s.Time = assign(key, v, "number")
+					s.Time = single(v)
 				elseif key == "Value" then
-					s.Value = if valueType then assign(key, v, valueType) else v
-				elseif key == "Interpolation" then
-					if typeof(v) ~= "EnumItem" or v.EnumType ~= Enum.KeyInterpolationMode then
-						assign(key, v, "KeyInterpolationMode")
+					if valueType == nil and v == nil then
+						error("Failed to get input value for setValue of ValueCurveKey", 0)
 					end
-					s.Interpolation = v
+					s.Value = valueOf(v, 0 / 0)
+				elseif key == "Interpolation" then
+					s.Interpolation = host.itemOf(Mode, v)
 					if v ~= Cubic then
 						s.RightTangent = nil
 					end
-				elseif key == "LeftTangent" or key == "RightTangent" then
-					if v ~= nil then
-						assign(key, v, "number")
+				elseif key == "LeftTangent" then
+					s.LeftTangent = if v == nil then nil else single(v)
+				elseif key == "RightTangent" then
+					if v ~= nil and s.Interpolation ~= Cubic then
+						error(
+							`Attempting to set a right tangent value on a curve key {if valueType == "CFrame" then "but" else "for which"} the interpolation mode is not Cubic`,
+							0
+						)
 					end
-					if key == "RightTangent" and s.Interpolation ~= Cubic then
-						error(`RightTangent can only be set on a key with Cubic interpolation`, 0)
-					end
-					s[key] = v
+					s.RightTangent = if v == nil then nil else single(v)
 				else
+					named(key)
 					error(`{key} is not a valid member of {name}`, 0)
 				end
 			end
@@ -522,13 +564,13 @@ return function(host, env, now)
 	curveKey("RotationCurveKey", "CFrame", Cubic)
 	curveKey("ValueCurveKey", nil, Enum.KeyInterpolationMode.Constant)
 
-	-- A Path2D control point is a read-only value with a position and two tangents.
+	-- A Path2D control point has a position and two tangents, which a script can set.
 	local pointMembers = { Position = true, LeftTangent = true, RightTangent = true }
 	local function pointIndex(s, key)
 		if pointMembers[key] then
 			return s[key]
 		end
-		error(`{key} is not a valid member of Path2DControlPoint`, 0)
+		error(`'{key}' is not a valid member of Path2DControlPoint`, 0)
 	end
 	local makePoint, getPoint = host.datatype("Path2DControlPoint", {
 		index = pointIndex,
@@ -536,13 +578,18 @@ return function(host, env, now)
 			return a.Position == b.Position and a.LeftTangent == b.LeftTangent and a.RightTangent == b.RightTangent
 		end,
 		tostring = function(s)
-			return `{s.Position}, {s.LeftTangent}, {s.RightTangent}`
+			return `Path2DControlPoint \{ Position = {s.Position}, LeftTangent = {s.LeftTangent}, RightTangent = {s.RightTangent} }`
 		end,
 	})
 	env.Path2DControlPoint = table.freeze({
-		new = function(position, left, right)
-			for n, v in { position, left, right } do
-				if v ~= nil and typeof(v) ~= "UDim2" then
+		new = function(...)
+			local count, position, left, right = select("#", ...), ...
+			if count > 3 or count == 2 then
+				error("Trying to create a Path2DControlPoint with wrong number of arguments", 0)
+			end
+			for n = 1, count do
+				local v = select(n, ...)
+				if typeof(v) ~= "UDim2" then
 					argument(v, n, "new", "UDim2", 2)
 				end
 			end
@@ -553,7 +600,19 @@ return function(host, env, now)
 			})
 		end,
 	})
-	luauMembers("Path2DControlPoint", env.Path2DControlPoint.new(), getPoint, pointIndex)
+	local samplePoint = env.Path2DControlPoint.new()
+	luauMembers("Path2DControlPoint", samplePoint, getPoint, pointIndex)
+	host.wrapIndex(samplePoint, function()
+		return function(value, key, v)
+			named(key)
+			if not pointMembers[key] then
+				error(`{key} is not a valid member of Path2DControlPoint`, 0)
+			elseif typeof(v) ~= "UDim2" then
+				error(`invalid argument #3 (UDim2 expected, got {host.typeName(v)})`, 2)
+			end
+			getPoint(value)[key] = v
+		end
+	end, "__newindex")
 
 	-- SecurityCapabilities is an immutable set of SecurityCapability items. Scripts
 	-- here run outside any sandbox, so fromCurrent holds the capabilities Studio gives
@@ -610,7 +669,7 @@ return function(host, env, now)
 		end,
 	})
 	-- The items given as SecurityCapability values, or as one SecurityCapabilities.
-	local function capabilityArgs(fname, ...)
+	local function capabilityArgs(...)
 		local first = ...
 		local caps = getCaps(first)
 		if caps and select("#", ...) == 1 then
@@ -619,33 +678,37 @@ return function(host, env, now)
 		local set = {}
 		for i = 1, select("#", ...) do
 			local item = select(i, ...)
-			if typeof(item) ~= "EnumItem" or item.EnumType ~= Enum.SecurityCapability then
-				argument(item, i, fname, "SecurityCapability", 3)
-			end
+			host.itemOf(Enum.SecurityCapability, item)
 			set[SAME[item] or item] = true
 		end
 		return set
 	end
 	local function capsOf(value, fname)
-		return getCaps(value) or error(`Expected ':' not '.' calling member function {fname}`, 3)
+		return getCaps(value)
+			or error(
+				if value == nil
+					then `missing argument #1 to '{fname}' (SecurityCapabilities expected)`
+					else `invalid argument #1 to '{fname}' (SecurityCapabilities expected, got {host.typeName(value)})`,
+				3
+			)
 	end
 	function capsMethods.Add(value, ...)
 		local set = table.clone(capsOf(value, "Add").set)
-		for item in capabilityArgs("Add", ...) do
+		for item in capabilityArgs(...) do
 			set[item] = true
 		end
 		return makeCaps({ set = set })
 	end
 	function capsMethods.Remove(value, ...)
 		local set = table.clone(capsOf(value, "Remove").set)
-		for item in capabilityArgs("Remove", ...) do
+		for item in capabilityArgs(...) do
 			set[item] = nil
 		end
 		return makeCaps({ set = set })
 	end
 	function capsMethods.Contains(value, ...)
 		local set = capsOf(value, "Contains").set
-		for item in capabilityArgs("Contains", ...) do
+		for item in capabilityArgs(...) do
 			if not set[item] then
 				return false
 			end
@@ -654,7 +717,7 @@ return function(host, env, now)
 	end
 	env.SecurityCapabilities = table.freeze({
 		new = function(...)
-			return makeCaps({ set = capabilityArgs("new", ...) })
+			return makeCaps({ set = capabilityArgs(...) })
 		end,
 		fromCurrent = function()
 			local set = {}
@@ -664,7 +727,7 @@ return function(host, env, now)
 			return makeCaps({ set = set })
 		end,
 	})
-	luauMembers("SecurityCapabilities", env.SecurityCapabilities.new(), getCaps, capsIndex)
+	luauMembers("SecurityCapabilities", env.SecurityCapabilities.new(), getCaps, capsIndex, true)
 	-- The instance model cannot hold this datatype, so Instance.Capabilities is
 	-- kept here. Nothing is sandboxed: capabilities restrict no script.
 	local capabilities = {}
@@ -707,8 +770,27 @@ return function(host, env, now)
 	local makeSearch, getSearch = host.datatype("CatalogSearchParams", {
 		index = function() end,
 		eq = rawequal,
-		tostring = function()
-			return "CatalogSearchParams"
+		tostring = function(s)
+			local parts = {}
+			for _, key in string.split("SearchKeyword MinPrice MaxPrice CategoryFilter SortType SortAggregation SalesTypeFilter CreatorName Limit CreatorId CreatorType BundleTypes AssetTypes IncludeOffSale", " ") do
+				local v, usual = s[key], catalogFields[key][2]
+				if type(v) == "table" then
+					local values = {}
+					for i, item in v do
+						values[i] = item.Value
+					end
+					v = table.concat(values, ",")
+				elseif typeof(v) == "EnumItem" then
+					v = v.Name
+				elseif key == "CreatorId" or string.find(key, "Price") then
+					-- Listed once set.
+					v = if v ~= usual then v else nil
+				end
+				if v ~= nil then
+					table.insert(parts, `{key}={v}`)
+				end
+			end
+			return `CatalogSearchParams\{{table.concat(parts, ", ")}}`
 		end,
 	})
 	local function search()
@@ -811,8 +893,11 @@ return function(host, env, now)
 	-- A copy of the instance's class, name and properties, attributes and tags
 	-- included, without its children and even when it is not Archivable. The source
 	-- is not touched, and references keep pointing where the source's do.
-	local function fromExisting(existing)
-		if typeof(existing) ~= "Instance" then
+	local function fromExisting(...)
+		local existing = ...
+		if select("#", ...) == 0 then
+			error("missing argument #1 to 'fromExisting' (Instance expected)", 2)
+		elseif typeof(existing) ~= "Instance" then
 			argument(existing, 1, "fromExisting", "Instance", 2)
 		end
 		if existing == game or existing.Parent == game then
@@ -1063,7 +1148,7 @@ return function(host, env, now)
 			if type(k) == "string" or (type(k) == "number" and k >= 0 and k < 2 ^ 32 and k % 1 == 0) then
 				return k
 			end
-			error(`invalid SharedTable key: {typeof(k)}`, level + 1)
+			error("SharedTable keys can only be strings or numbers.", level + 1)
 		end
 		local function checkValue(v, level)
 			local kind = typeof(v)
@@ -1072,8 +1157,23 @@ return function(host, env, now)
 			end
 			error(`invalid SharedTable value: {kind}`, level + 1)
 		end
-		local function state(st, n, fname)
-			return getShared(st) or argument(st, n, fname, "SharedTable", 2)
+		local function state(fname, ...)
+			local st = ...
+			if select("#", ...) == 0 then
+				error(`missing argument #1 to '{fname}' (SharedTable expected)`, 3)
+			end
+			return getShared(st) or argument(st, 1, fname, "SharedTable", 3)
+		end
+		-- The deep argument of a copy, which is a boolean once given.
+		local function whole(fname, ...)
+			if select("#", ...) < 2 then
+				return false
+			end
+			local deep = select(2, ...)
+			if type(deep) ~= "boolean" then
+				argument(deep, 2, fname, "boolean", 3)
+			end
+			return deep
 		end
 		local function writable(s, level)
 			if s.frozen then
@@ -1092,8 +1192,8 @@ return function(host, env, now)
 				return s.data[checkKey(k, 1)]
 			end,
 			eq = rawequal,
-			tostring = function()
-				return "SharedTable"
+			tostring = function(s)
+				return "Shared" .. string.gsub(tostring(s.data), "^t", "T")
 			end,
 		})
 		local sample = makeShared({ data = {}, frozen = false })
@@ -1122,52 +1222,61 @@ return function(host, env, now)
 			return makeShared({ data = data, frozen = false })
 		end
 		env.SharedTable = table.freeze({
-			new = function(t)
-				if t == nil then
+			new = function(...)
+				local t = ...
+				if select("#", ...) == 0 then
 					return makeShared({ data = {}, frozen = false })
 				elseif type(t) ~= "table" then
-					argument(t, 1, "new", "table", 1)
+					argument(t, 1, "new", "table", 2)
 				end
 				return convert(t, {})
 			end,
-			clear = function(st)
-				local s = state(st, 1, "clear")
+			clear = function(...)
+				local s = state("clear", ...)
 				writable(s, 2)
 				table.clear(s.data)
 			end,
-			clone = function(st, deep)
-				return copy(state(st, 1, "clone"), deep == true, false)
+			clone = function(...)
+				local deep = whole("clone", ...)
+				return copy(state("clone", ...), deep, false)
 			end,
-			cloneAndFreeze = function(st, deep)
-				return copy(state(st, 1, "cloneAndFreeze"), deep == true, true)
+			cloneAndFreeze = function(...)
+				local deep = whole("cloneAndFreeze", ...)
+				return copy(state("cloneAndFreeze", ...), deep, true)
 			end,
-			increment = function(st, k, delta)
-				local s = state(st, 1, "increment")
+			increment = function(...)
+				local s = state("increment", ...)
+				local _, k, delta = ...
 				writable(s, 2)
 				k = checkKey(k, 2)
 				local old = s.data[k]
-				if type(old) ~= "number" then
-					error(`SharedTable element {k} is not a number`, 2)
+				if delta == nil then
+					error("Failed to get value for insertion into SharedTable", 0)
+				elseif old == nil then
+					error(`Unable to increment the value for key "{k}" because it does not exist in the SharedTable.`, 0)
+				elseif type(old) ~= "number" or type(delta) ~= "number" then
+					error("Variant cast failed", 0)
 				end
-				s.data[k] = old + number(delta, 3, "increment", nil, 1)
+				s.data[k] = old + delta
 				return old
 			end,
-			isFrozen = function(st)
-				return state(st, 1, "isFrozen").frozen
+			isFrozen = function(...)
+				return state("isFrozen", ...).frozen
 			end,
-			size = function(st)
+			size = function(...)
 				local n = 0
-				for _ in state(st, 1, "size").data do
+				for _ in state("size", ...).data do
 					n += 1
 				end
 				return n
 			end,
-			update = function(st, k, f)
-				local s = state(st, 1, "update")
+			update = function(...)
+				local s = state("update", ...)
+				local _, k, f = ...
 				writable(s, 2)
 				k = checkKey(k, 2)
 				if type(f) ~= "function" then
-					argument(f, 3, "update", "function", 1)
+					error("Third argument to SharedTable::Update should be a function.", 0)
 				end
 				local v = f(s.data[k])
 				s.data[k] = if v == nil then nil else checkValue(v, 2)
@@ -1176,69 +1285,227 @@ return function(host, env, now)
 		host.sharedTable = getShared
 	end
 
-	-- User: a domain-scoped user ID. Roblox documents neither its string form nor how
-	-- a player's domain user ID relates to their UserId. Here a player's domain user
-	-- ID is headless.domainUserIds[userId] or userId + 2^52, outside the range of
-	-- global user IDs, and ToString gives "<DomainType value>.<DomainId>.<Id>".
+	-- CellId and DockWidgetPluginGuiInfo, which a script can make though nothing takes
+	-- them outside a plugin. Studio's answers on 2026-12-22.
+	do
+		local function guarded(sample, name, readonly)
+			host.wrapIndex(sample, function()
+				return function(_, key)
+					named(key)
+					if readonly[key] then
+						error(`{key} member of {name} is read-only and cannot be assigned to`, 0)
+					end
+					error(`{key} is not a valid member of {name}`, 0)
+				end
+			end, "__newindex")
+		end
+		local FIELDS = { IsNil = "isNil", Location = "location", TerrainPart = "part" }
+		local makeCell, getCell
+		makeCell, getCell = host.datatype("CellId", {
+			index = function(s, key)
+				named(key, false, 3)
+				return if FIELDS[key] then s[FIELDS[key]] else error(`'{key}' is not a valid member of CellId`, 0)
+			end,
+			eq = function(a, b)
+				return a.isNil == b.isNil and a.location == b.location and a.part == b.part
+			end,
+			tostring = function(s)
+				return `\{{s.isNil}}, \{{string.format("%g, %g, %g", s.location.X, s.location.Y, s.location.Z)}}`
+			end,
+		})
+		env.CellId = table.freeze({
+			new = function(...)
+				local isNil, x, y, z, part = ...
+				if isNil ~= nil and type(isNil) ~= "boolean" then
+					argument(isNil, 1, "new", "boolean", 2)
+				end
+				return makeCell({
+					isNil = isNil or false,
+					location = Vector3.new(number(x, 2, "new", 0, 1), number(y, 3, "new", 0, 1), number(z, 4, "new", 0, 1)),
+					part = part,
+				})
+			end,
+		})
+		guarded(env.CellId.new(), "CellId", FIELDS)
+		local ORDER = { "InitialEnabled", "InitialEnabledShouldOverrideRestore", "FloatingXSize", "FloatingYSize", "MinWidth", "MinHeight" }
+		local PLACES = { "second arg", "third arg", "fourth argument", "fifth argument", "sixth argument", "seventh argument" }
+		local makeInfo
+		makeInfo = host.datatype("DockWidgetPluginGuiInfo", {
+			index = function(_, key)
+				named(key, false, 3)
+				error(`'{key}' is not a valid member of DockWidgetPluginGuiInfo`, 0)
+			end,
+			eq = function(a, b)
+				return a.text == b.text
+			end,
+			tostring = function(s)
+				return s.text
+			end,
+		})
+		env.DockWidgetPluginGuiInfo = table.freeze({
+			new = function(...)
+				local dock = ...
+				if type(dock) == "number" then
+					dock = Enum.InitialDockState:FromValue(if dock ~= dock then 0 else truncate(dock))
+				end
+				if select("#", ...) == 0 then
+					dock = Enum.InitialDockState.Right
+				elseif typeof(dock) ~= "EnumItem" or dock.EnumType ~= Enum.InitialDockState then
+					error("DockWidgetPluginGuiInfo.new first argument expects InitialDockState input", 0)
+				end
+				local parts = { `InitialDockState:{dock.Name}` }
+				for i, name in ORDER do
+					local v = select(i + 1, ...)
+					local given = i < select("#", ...)
+					if i <= 2 then
+						if given and type(v) ~= "boolean" then
+							error(`DockWidgetPluginGuiInfo.new {PLACES[i]} should be a boolean for {name}.`, 0)
+						end
+						v = if v then 1 else 0
+					elseif given and type(v) ~= "number" then
+						error(`DockWidgetPluginGuiInfo.new {PLACES[i]} expects an int for {name}.`, 0)
+					end
+					table.insert(parts, `{name}:{truncate(v or 0)}`)
+				end
+				return makeInfo({ text = table.concat(parts, " ") })
+			end,
+		})
+		guarded(env.DockWidgetPluginGuiInfo.new(), "DockWidgetPluginGuiInfo", {})
+	end
+
+	-- User: a domain-scoped user ID. Roblox does not document how a player's domain user
+	-- ID relates to their UserId. Here it is headless.domainUserIds[userId] or userId +
+	-- 2^52, outside the range of global user IDs. Its text is Studio's: "U1." and then,
+	-- in base64 for URLs, one byte for the DomainType and eight each for the DomainId
+	-- and the Id, highest byte first.
 	do
 		local DomainType = Enum.DomainType
 		local offset = 2 ^ 52
 		local makeUser, getUser
-		local function integer(v, n, fname)
-			local x = tonumber(v)
-			if x == nil or x % 1 ~= 0 or x <= 0 then
-				argument(v, n, fname, "positive int64", 2)
+		local DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+		-- A whole number as eight bytes, and back.
+		local function wide(n)
+			if n >= 2 ^ 63 then
+				return string.pack(">I4I4", 0x7fffffff, 0xffffffff)
 			end
-			return x
+			return string.pack(">I4I4", (n // 2 ^ 32) % 2 ^ 32, n % 2 ^ 32)
+		end
+		local function narrow(bytes, at)
+			local high, low = string.unpack(">i4I4", bytes, at)
+			return high * 2 ^ 32 + low
+		end
+		local function encode(bytes)
+			local out, bits, held = {}, 0, 0
+			for i = 1, #bytes do
+				held = held * 256 + string.byte(bytes, i)
+				bits += 8
+				while bits >= 6 do
+					bits -= 6
+					local digit = held // 2 ^ bits
+					held -= digit * 2 ^ bits
+					table.insert(out, string.sub(DIGITS, digit + 1, digit + 1))
+				end
+			end
+			local digit = held * 2 ^ (6 - bits)
+			return table.concat(out) .. string.sub(DIGITS, digit + 1, digit + 1)
+		end
+		local function decode(text)
+			local out, bits, held = {}, 0, 0
+			text = string.gsub(string.gsub(string.gsub(text, "=+$", ""), "%+", "-"), "/", "_")
+			for i = 1, #text do
+				local digit = string.find(DIGITS, string.sub(text, i, i), 1, true)
+				if not digit then
+					return ""
+				end
+				held = held * 64 + digit - 1
+				bits += 6
+				if bits >= 8 then
+					bits -= 8
+					local byte = held // 2 ^ bits
+					held -= byte * 2 ^ bits
+					table.insert(out, string.char(byte))
+				end
+			end
+			return table.concat(out)
+		end
+		local function user(id, domainType, domainId)
+			local bytes = string.char(domainType.Value) .. wide(domainId) .. wide(id)
+			return makeUser({ id = id, domainType = domainType, domainId = domainId, text = `U1.{encode(bytes)}` })
+		end
+		-- An ID a script gave: whole, within 64 bits.
+		local function integer(v, n)
+			local x = if type(v) == "boolean" then nil else tonumber(v)
+			if not x then
+				argument(v, n, "fromId", "number", 3)
+			end
+			return if x ~= x then 0 else math.clamp(truncate(x), -2 ^ 63, 2 ^ 63)
 		end
 		local methods = {
-			ToString = function(u)
-				local s = getUser(u) or argument(u, 1, "ToString", "User", 1)
-				return `{s.domainType.Value}.{string.format("%d", s.domainId)}.{string.format("%d", s.id)}`
+			ToString = function(...)
+				local u = ...
+				if select("#", ...) == 0 then
+					error("missing argument #1 to 'ToString' (User expected)", 2)
+				end
+				return (getUser(u) or argument(u, 1, "ToString", "User", 2)).text
 			end,
 		}
+		local FIELDS = { Id = "id", DomainType = "domainType", DomainId = "domainId" }
+		local function userIndex(s, key)
+			return if FIELDS[key]
+				then s[FIELDS[key]]
+				else methods[key] or error(`{key} is not a valid member of User`, 0)
+		end
 		makeUser, getUser = host.datatype("User", {
-			index = function(s, key)
-				if key == "Id" then
-					return s.id
-				elseif key == "DomainType" then
-					return s.domainType
-				elseif key == "DomainId" then
-					return s.domainId
-				end
-				return methods[key] or error(`{key} is not a valid member of User`, 0)
-			end,
+			index = userIndex,
 			eq = function(a, b)
-				return a.id == b.id and a.domainType == b.domainType and a.domainId == b.domainId
+				return a.text == b.text
 			end,
 			tostring = function(s)
-				return `{s.domainType.Value}.{string.format("%d", s.domainId)}.{string.format("%d", s.id)}`
+				return s.text
 			end,
 		})
 		local function experience(id)
-			return makeUser({ id = id, domainType = DomainType.Experience, domainId = game.GameId })
+			return user(id, DomainType.Experience, game.GameId)
 		end
 		-- The user no one is, as reflected default values hold it.
-		host.nullUser = makeUser({ id = 0, domainType = DomainType.Experience, domainId = 0 })
+		host.nullUser = user(0, DomainType.Experience, 0)
+		luauMembers("User", host.nullUser, getUser, userIndex, true)
 		env.User = table.freeze({
-			fromId = function(id)
-				return experience(integer(id, 1, "fromId"))
+			fromId = function(...)
+				local n, id, domainType, domainId = select("#", ...), ...
+				if n ~= 1 and n ~= 3 then
+					error(
+						"Invalid number of arguments. Expected either (domainUserId) or (domainUserId, domainType, domainId).",
+						0
+					)
+				end
+				id = integer(id, 1)
+				if n == 1 then
+					return experience(id)
+				end
+				host.itemOf(DomainType, domainType)
+				if domainType ~= DomainType.Experience and domainType ~= DomainType.OAuth then
+					error(`{domainType} is not supported yet.`, 0)
+				end
+				return user(id, domainType, integer(domainId, 3))
 			end,
 			fromString = function(text)
-				if type(text) ~= "string" then
-					argument(text, 1, "fromString", "string", 1)
+				if text ~= nil and type(text) ~= "string" and type(text) ~= "number" then
+					argument(text, 1, "fromString", "string", 2)
 				end
-				local kind, domain, id = string.match(text, "^(%d+)%.(%d+)%.(%d+)$")
-				local item
-				for _, candidate in DomainType:GetEnumItems() do
-					if candidate.Value == tonumber(kind) then
-						item = candidate
-					end
+				local payload = string.match(tostring(text), "^U1%.(.+)$")
+				if not payload then
+					error("User string is missing required prefix", 0)
 				end
-				if not item or tonumber(id) == 0 then
-					error(`Unable to parse User from "{text}"`, 2)
+				local bytes = decode(payload)
+				if #bytes ~= 17 then
+					error("User string has invalid payload length", 0)
 				end
-				return makeUser({ id = tonumber(id), domainType = item, domainId = tonumber(domain) })
+				local domainType = DomainType:FromValue(string.byte(bytes))
+				if domainType ~= DomainType.Experience and domainType ~= DomainType.OAuth then
+					error("User string has invalid domain type", 0)
+				end
+				return user(narrow(bytes, 10), domainType, narrow(bytes, 2))
 			end,
 		})
 		-- The User of a player's UserId in this experience.

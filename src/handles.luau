@@ -145,7 +145,7 @@ return function(host, env)
 		for o, copy in map do
 			for name, handle in held[o] or {} do
 				local s = state(handle)
-				local to = s.instance and map[s.instance]
+				local to = s and s.instance and map[s.instance]
 				host.holdHandle(copy, name, if to then make({ instance = to }) else handle)
 			end
 		end

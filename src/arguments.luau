@@ -93,18 +93,23 @@ return function(host, env, methods)
 			return native(self, cast(2, kind, other), cast(3, "number", alpha))
 		end
 	end
-	-- Two or three arguments, counting the value itself.
-	local function pair(kind, name, native, wording, third)
-		return function(self, ...)
-			own(kind, name, self)
-			local n, other, extra = select("#", ...), ...
-			if n < 1 or n > 2 then
+	-- Two or three arguments, counting the value itself. More do no harm.
+	local function pair(kind, name, native, wording, third, limit)
+		return function(...)
+			local self, other, extra = ...
+			local n = select("#", ...) - 1
+			if n < 1 then
 				error(`Invalid number of arguments: {n + 1}, {kind}.{name} {wording}`, 0)
-			elseif typeof(other) ~= kind then
+			end
+			own(kind, name, self)
+			if typeof(other) ~= kind then
 				bad(2, kind, n + 1, other)
 			elseif third == "number" then
-				if n == 2 then
+				if n >= 2 then
 					extra = number(extra) or bad(3, third, n + 1, extra)
+					if limit and (extra < 0 or extra > limit) then
+						error("The eps value provided to FuzzyEq should be a small positive value <= 0.1", 0)
+					end
 				end
 			elseif extra ~= nil and typeof(extra) ~= third then
 				bad(3, third, n + 1, extra)
@@ -172,7 +177,7 @@ return function(host, env, methods)
 	v2("Max", many, "Vector2")
 	v2("Min", many, "Vector2")
 	v2("Angle", pair, "expects 2 or 3.", "boolean")
-	v2("FuzzyEq", pair, "expects 2 or 3.", "number")
+	v2("FuzzyEq", pair, "expects 2 or 3.", "number", 0.1)
 
 	local cf = install("CFrame", CFrame.identity)
 	cf("Lerp", lerps)
@@ -193,24 +198,15 @@ return function(host, env, methods)
 			return zero
 		end)
 	end
-	cf("FuzzyEq", function(kind, name, native)
-		local checked = pair(kind, name, native, "expects 2 or 3.", "number")
-		return function(self, ...)
-			local _, near = ...
-			near = number(near)
-			if typeof((...)) == "CFrame" and near and not (near > 0 and near <= 0.1) then
-				error("The eps value provided to FuzzyEq should be a small positive value <= 0.1", 0)
-			end
-			return checked(self, ...)
-		end
-	end)
+	cf("FuzzyEq", pair, "expects 2 or 3.", "number", 0.1)
 	cf("AngleBetween", function(kind, name, native)
-		return function(self, ...)
+		return function(...)
+			local n, self, other = select("#", ...), ...
+			if n ~= 2 then
+				error(`Invalid number of arguments. CFrame:AngleBetween expected 2, got {n}.`, 0)
+			end
 			own(kind, name, self)
-			local n, other = select("#", ...), ...
-			if n ~= 1 then
-				error(`Invalid number of arguments. CFrame:AngleBetween expected 2, got {n + 1}.`, 0)
-			elseif typeof(other) ~= "CFrame" then
+			if typeof(other) ~= "CFrame" then
 				bad(2, "CFrame", 2, other)
 			end
 			return native(self, other)
@@ -269,5 +265,14 @@ return function(host, env, methods)
 	local ray = install("Ray", Ray.new(zero, zero))
 	ray("ClosestPoint", one, "Vector3")
 	ray("Distance", one, "Vector3")
-	install("Region3", Region3.new(zero, zero))("ExpandToGrid", casts, "number")
+	install("Region3", Region3.new(zero, zero))("ExpandToGrid", function(kind, _, native)
+		return function(self, size)
+			mine(kind, self)
+			size = cast(2, "number", size)
+			if not (size > 0 and size < math.huge) then
+				error("Resolution has to be a positive number", 0)
+			end
+			return native(self, size)
+		end
+	end)
 end

@@ -454,6 +454,9 @@ local RandomMeta = {
 		return rolls[key] or error(`{key} is not a valid member of Random`, 0)
 	end,
 	__newindex = function(_, key)
+		if type(key) ~= "string" and type(key) ~= "number" then
+			error(`invalid argument #2 (string expected, got {host.typeName(key)})`, 2)
+		end
 		error(`{tostring(key)} is not a valid member of Random`, 0)
 	end,
 }
@@ -464,8 +467,14 @@ local function fromStream(draw)
 	streams[rng] = draw
 	return rng
 end
-local function streamOf(rng)
-	return streams[rng] or error(`invalid argument #1 (Random expected, got {host.typeName(rng)})`, 3)
+local function streamOf(rng, name)
+	return streams[rng]
+		or error(
+			if rng == nil
+				then `missing argument #1 to '{name}' (Random expected)`
+				else `invalid argument #1 to '{name}' (Random expected, got {host.typeName(rng)})`,
+			3
+		)
 end
 -- The two bounds a script gave.
 local function bounds(...)
@@ -482,10 +491,10 @@ local function bounds(...)
 end
 -- The copy continues the same sequence and advances on its own.
 function rolls.Clone(rng)
-	return fromStream(streamOf(rng):copy())
+	return fromStream(streamOf(rng, "Clone"):copy())
 end
 function rolls.NextNumber(rng, ...)
-	local draw = streamOf(rng)
+	local draw = streamOf(rng, "NextNumber")
 	local n = select("#", ...)
 	if n == 0 then
 		return draw()
@@ -497,10 +506,10 @@ function rolls.NextNumber(rng, ...)
 	return math.min(a, b) * (1 - r) + math.max(a, b) * r
 end
 function rolls.NextInteger(rng, ...)
-	return streamOf(rng):integer(bounds(...))
+	return streamOf(rng, "NextInteger"):integer(bounds(...))
 end
 function rolls.Shuffle(rng, ...)
-	local draw, items = streamOf(rng), ...
+	local draw, items = streamOf(rng, "Shuffle"), ...
 	if select("#", ...) == 0 then
 		error("missing argument #2 (table expected)", 2)
 	elseif type(items) ~= "table" then
@@ -522,7 +531,7 @@ function rolls.Shuffle(rng, ...)
 	end
 end
 function rolls.NextUnitVector(rng)
-	return Vector3.new(streamOf(rng):direction())
+	return Vector3.new(streamOf(rng, "NextUnitVector"):direction())
 end
 function Random.new(...)
 	local seed = ...
@@ -543,9 +552,9 @@ osLib.time = function(date)
 end
 local shared = {
 	task = phases.task,
-	wait = task.wait,
-	spawn = task.defer,
-	delay = task.delay,
+	wait = phases.wait,
+	spawn = phases.spawn,
+	delay = phases.delay,
 	workspace = workspace,
 	headless = headless,
 	Random = Random,
@@ -698,6 +707,19 @@ shared.tick = function()
 	return epoch + clock()
 end
 shared.elapsedTime = clock
+-- The capitalized ones are functions of their own.
+function shared.Wait(...)
+	return phases.wait(...)
+end
+function shared.Spawn(...)
+	phases.spawn(...)
+end
+function shared.Delay(...)
+	phases.delay(...)
+end
+function shared.ElapsedTime()
+	return clock()
+end
 shared.Workspace = workspace
 shared.Game = game
 if host.plain then
@@ -763,7 +785,7 @@ local function compile(src, name, script, path, isTest, context)
 		return host.loadstring(tostring(text), if name ~= nil then tostring(name) else tostring(text), env)
 	end
 	if isTest then
-		env.task, env.spawn, env.delay = testTask, testTask.defer, testTask.delay
+		env.task, env.spawn, env.delay = testTask, phases.test.spawn, phases.test.delay
 	end
 	function env.require(target)
 		local key, source, label, module, file

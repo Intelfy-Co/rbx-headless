@@ -64,6 +64,12 @@ return function(host, env)
 		Region3 = true,
 		DateTime = true,
 	}
+	-- What a script indexes a value with is a name, for which a number will do.
+	local function member(k, level)
+		if type(k) ~= "string" and type(k) ~= "number" then
+			error(`invalid argument #2 (string expected, got {got(k)})`, level)
+		end
+	end
 	local methods = {}
 	-- An item of an enum as datatypes take one: never by name or value.
 	function host.itemOf(enum, v)
@@ -99,7 +105,7 @@ return function(host, env)
 				local r = checked[k]
 				if r then
 					return r
-				elseif named and type(k) ~= "string" then
+				elseif type(k) ~= "string" and (named or type(k) ~= "number") then
 					error(`invalid argument #2 (string expected, got {got(k)})`, 2)
 				elseif lookup then
 					r = index[k]
@@ -120,6 +126,7 @@ return function(host, env)
 		end)
 		host.wrapIndex(sample, function()
 			return function(v, k)
+				member(k, 3)
 				if kind == "Vector3" then
 					error(`{tostring(k)} cannot be assigned to`, 0)
 				elseif
@@ -207,6 +214,7 @@ return function(host, env)
 	-- The one datatype whose fields can be set.
 	host.wrapIndex(sampleFont, function()
 		return function(v, k, to)
+			member(k, 3)
 			local make = {
 				Family = function()
 					if type(to) ~= "string" and type(to) ~= "number" then
@@ -232,6 +240,29 @@ return function(host, env)
 	end, "__newindex")
 	guard(Faces.new(), "Faces", true)
 	guard(Axes.new(), "Axes", true)
+	host.wrapIndex(Content.none, function(index)
+		return function(v, k)
+			if type(k) ~= "string" then
+				error(`invalid argument #2 (string expected, got {got(k)})`, 2)
+			end
+			local ok, r = pcall(index, v, k)
+			return if ok then r else error(`{k} is not a valid member of Content`, 0)
+		end
+	end)
+	host.wrapIndex(Content.none, function()
+		return function(v, k)
+			member(k, 3)
+			local known = type(k) == "string" and pcall(function()
+				return v[k]
+			end)
+			error(
+				if known
+					then `{k} member of Content is read-only and cannot be assigned to`
+					else `{k} is not a valid member of Content`,
+				0
+			)
+		end
+	end, "__newindex")
 	host.wrapIndex(Content.none, function()
 		return function(v)
 			local uri = v.Uri
@@ -249,10 +280,25 @@ return function(host, env)
 		end
 	end, "__tostring")
 	-- Whether an item is of the enum with a name.
-	local function isA(item, ...)
+	local function isItem(item, ...)
 		need("string", 2, "IsA", count(...) + 1, (...))
 		return host.castName(item) == tostring((...))
 	end
+	local function isA(...)
+		need("EnumItem", 1, "IsA", count(...), (...))
+		return isItem(...)
+	end
+	host.wrapIndex(Enum, function(index)
+		local native = Enum.GetEnums
+		local function getEnums(...)
+			need("Enums", 1, "GetEnums", count(...), (...))
+			return native(...)
+		end
+		return function(e, k)
+			member(k, 3)
+			return if k == "GetEnums" then getEnums else index(e, k)
+		end
+	end)
 	host.wrapIndex(Enum.Material.Wood, function(index)
 		return function(v, k)
 			local ok, r = pcall(index, v, k)
@@ -261,43 +307,63 @@ return function(host, env)
 			elseif k == "IsA" then
 				return isA
 			end
+			member(k, 3)
 			error(`{tostring(k)} is not a valid member of "{tostring(v)}"`, 0)
 		end
 	end)
 	host.wrapIndex(Enum.Material.Wood, function()
 		return function(_, k)
+			member(k, 3)
 			error(`{tostring(k)} is not a valid member of EnumItem`, 0)
 		end
 	end, "__newindex")
 	host.wrapIndex(Enum, function()
 		return function(_, k)
+			member(k, 3)
 			error(`{tostring(k)} is not a valid member of Enums`, 0)
 		end
 	end, "__newindex")
 	host.wrapIndex(Enum.Material, function()
 		return function(_, k)
+			member(k, 3)
 			error(`{tostring(k)} is not a valid member of Enum`, 0)
 		end
 	end, "__newindex")
 	host.wrapIndex(Enum.Material, function(index)
-		local function fromName(e, ...)
+		local function byName(e, ...)
 			if type((...)) == "number" then
 				error("invalid argument #2 to 'FromName' (string expected, got number)", 2)
 			end
 			need("string", 2, "FromName", count(...) + 1, (...))
 			return index(e, "FromName")(e, ...)
 		end
-		local function fromValue(e, ...)
+		local function byValue(e, ...)
 			need("number", 2, "FromValue", count(...) + 1, (...))
 			local value = (...)
 			return if value >= 0 and value < 2 ^ 31 then index(e, "FromValue")(e, math.floor(value)) else nil
+		end
+		local items = index(Enum.Material, "GetEnumItems")
+		local function getItems(...)
+			need("Enum", 1, "GetEnumItems", count(...), (...))
+			return items(...)
+		end
+		local function fromName(...)
+			need("Enum", 1, "FromName", count(...), (...))
+			return byName(...)
+		end
+		local function fromValue(...)
+			need("Enum", 1, "FromValue", count(...), (...))
+			return byValue(...)
 		end
 		return function(e, k)
 			if k == "FromName" then
 				return fromName
 			elseif k == "FromValue" then
 				return fromValue
+			elseif k == "GetEnumItems" then
+				return getItems
 			end
+			member(k, 3)
 			return index(e, k)
 		end
 	end)
@@ -529,7 +595,9 @@ return function(host, env)
 		end
 	end
 	local fromAxis = direction(Enum.Axis, Vector3.fromAxis)
-	local fromNormalId = direction(Enum.NormalId, Vector3.fromNormalId)
+	local fromNormalId = direction(Enum.NormalId, function(side)
+		return Vector3.fromNormalId(side) + Vector3.zero
+	end)
 	extend("Vector3", {
 		new = function(x, y, z)
 			return Vector3.new(num(x), num(y), num(z))
@@ -578,8 +646,15 @@ return function(host, env)
 			if count(...) < 3 then
 				error("Color3.fromHSV requires three arguments", 0)
 			end
-			local h, s, v = ...
-			return Color3.fromHSV(num(h), num(s), num(v))
+			local h, s, v = num((...)), num((select(2, ...))), num((select(3, ...)))
+			if h < 0 then
+				return Color3.new()
+			elseif h > 1 then
+				-- Past the last of its six parts, the wheel's own arithmetic goes on.
+				local past = Vector3.new(h * 6, 0, 0).X - 5
+				return Color3.new(v, v * (1 - s), v * (1 - s * past))
+			end
+			return Color3.fromHSV(h, s, v)
 		end,
 		fromHex = function(...)
 			if count(...) == 0 then
@@ -658,10 +733,49 @@ return function(host, env)
 			for i = 1, n do
 				need("Vector3", i, name, count(...), (select(i, ...)))
 			end
+			if n == 2 and count(...) > 2 and name ~= "fromRotationBetweenVectors" then
+				need("Vector3", 3, name, count(...), (select(3, ...)))
+			end
 			return make(...)
 		end
 	end
 	extend("CFrame", turns)
+	-- Content takes one argument, checked by its type.
+	local function sole(...)
+		if count(...) ~= 1 then
+			error("Invalid number of arguments.", 0)
+		end
+		return ...
+	end
+	extend("Content", {
+		fromUri = function(...)
+			local uri = sole(...)
+			need("string", 1, "fromUri", 1, uri)
+			return if uri == "" then Content.none else Content.fromUri(tostring(uri))
+		end,
+		fromAssetId = function(...)
+			local given = sole(...)
+			local id = host.strictNumber(given) or need("number", 1, "fromAssetId", 1, given)
+			if id ~= id or math.abs(id) == math.huge then
+				error("Invalid id. Expected a finite value.", 0)
+			end
+			id = math.round(id)
+			return Content.fromUri(
+				`rbxassetid://{if id >= 2 ^ 63
+					then "9223372036854775807"
+					elseif id <= -2 ^ 63 then "-9223372036854775808"
+					else string.format("%d", id)}`
+			)
+		end,
+		fromObject = function(...)
+			local object = sole(...)
+			if object == nil then
+				error("Expected Object, got nil.", 0)
+			end
+			local ok, content = pcall(Content.fromObject, object)
+			return if ok then content else error(`invalid argument #1 to 'fromObject' (Object expected, got {got(object)})`, 2)
+		end,
+	})
 	extend("NumberRange", {
 		new = function(...)
 			local min, max = ...
