@@ -496,13 +496,13 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 409. [x] **Jump details.** (#79) A jump needs headroom, keeps its pace on its first frame, and rises as high as in Studio on R15 and R6 rigs and off seats.
 410. [x] **Climbing reach.** (#79) Climbers catch trusses and ladders from as far as in Studio, hang where they caught hold, and step over the top.
 411. [x] **Fallen bodies.** (#79) Fallen and ragdolled humanoids stay up on their legs, and platform-standing and seated ones drop onto their torso and bounce.
-412. [x] **Services from the start.** The services Studio starts with exist on the server and on clients before anything asks for them, under Studio's names.
-413. [x] **Core settings.** SetCore and GetCore keep, refuse and log what Roblox's CoreScripts do.
-414. [x] **Client screens.** Cameras, ScreenGuis, their logs and collision groups answer on a client as in Studio.
-415. [x] **Client recordings.** The replay test compares what LocalScripts answered in Studio, for nine recordings.
-416. [x] **Dragger.** Studio's old part dragger keeps its order of calls, and SkateboardPlatform takes impulses.
-417. [x] **Text that sizes its label.** A label with AutomaticSize measures its text in the room there is, as in Studio, and TextFits answers for that room.
-418. [x] **Ratios with AutomaticSize.** An aspect ratio fits within the parent, not the space left beside the object, and one that sizes both axes counts its content last.
+412. [x] **Services from the start.** (#80) The services Studio starts with exist on the server and on clients before anything asks for them, under Studio's names.
+413. [x] **Core settings.** (#80) SetCore and GetCore keep, refuse and log what Roblox's CoreScripts do.
+414. [x] **Client screens.** (#80) Cameras, ScreenGuis, their logs and collision groups answer on a client as in Studio.
+415. [x] **Client recordings.** (#80) The replay test compares what LocalScripts answered in Studio, for nine recordings.
+416. [x] **Dragger.** (#80) Studio's old part dragger keeps its order of calls, and SkateboardPlatform takes impulses.
+417. [x] **Text that sizes its label.** (#80) A label with AutomaticSize measures its text in the room there is, as in Studio, and TextFits answers for that room.
+418. [x] **Ratios with AutomaticSize.** (#80) An aspect ratio fits within the parent, not the space left beside the object, and one that sizes both axes counts its content last.
 
 ## Keeping it current
 
