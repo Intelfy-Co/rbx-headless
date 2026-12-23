@@ -2,18 +2,18 @@
 
 use super::super::navmesh::{self, Corner, TILE, Tile};
 use super::{HashMap, LEAP, Rc, RefCell, SIDES, Search, Spot, V, Way, cross, flat, sub};
-
-// What a stud of a jump costs, next to a stud of walking.
-const JUMP: f32 = 4.;
+use parry3d::bounding_volume::BoundingVolume;
 
 // A tile and one of its polygons.
-type Polygon = ((i32, i32), usize);
+pub(super) type Polygon = ((i32, i32), usize);
 // A polygon, or a jump: the tile it was found from and its place there.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Place {
     // A polygon counts apart for each side of a tile it is entered from.
     On(Polygon, u8),
     Jump((i32, i32), usize),
+    // A PathfindingLink or a climb, by its number.
+    Link(usize),
 }
 #[derive(Clone, Copy)]
 struct Jump {
@@ -26,6 +26,12 @@ struct Jump {
     forth: bool,
     back: bool,
 }
+// A link or a climb that joins the mesh, what a stud of it costs and its kind of waypoint.
+pub(super) struct Tie {
+    way: Jump,
+    cost: f32,
+    kind: u32,
+}
 // A landing: how many columns lie between, its height, and which ways the jump goes.
 struct Leap {
     gap: i32,
@@ -33,6 +39,8 @@ struct Leap {
     forth: bool,
     back: bool,
 }
+// The kind of a place a route goes through without telling.
+const UNTOLD: u32 = u32::MAX;
 // What was made so far.
 type Made<K, T> = RefCell<HashMap<K, Rc<T>>>;
 #[derive(Default)]
@@ -186,11 +194,20 @@ fn pull(from: V, to: V, mut sides: Vec<(V, V)>) -> Vec<(V, usize)> {
 }
 
 impl Search<'_> {
+    fn floors(&self, x: i32, z: i32) -> Vec<navmesh::Floor> {
+        let column = self.column(x, z);
+        column.iter().map(|f| (f.y, f.room, f.area)).collect()
+    }
+    // What a stud over a polygon costs, or nothing where the agent may not go.
+    fn price(&self, (at, i): Polygon) -> Option<f32> {
+        let cost = self.costs.of(self.tile(at).areas[i]);
+        cost.is_finite().then_some(cost)
+    }
     fn tile(&self, at: (i32, i32)) -> Rc<Tile> {
         if let Some(t) = self.mesh.tiles.borrow().get(&at) {
             return t.clone();
         }
-        let floors = |x: i32, z: i32| self.column(x, z).iter().map(|f| (f.y, f.room)).collect();
+        let floors = |x: i32, z: i32| self.floors(x, z);
         let tile = Tile::new(at.0 * TILE, at.1 * TILE, self.agent.height, floors);
         let tile = Rc::new(tile);
         self.mesh.tiles.borrow_mut().insert(at, tile.clone());
@@ -285,7 +302,7 @@ impl Search<'_> {
     }
     // The place on the mesh nearest a point, as the Detour library tells: a floor over or
     // under it counts from some way up or down only, one beside it from where it is.
-    pub(super) fn snap(&self, at: V) -> Option<V> {
+    pub(super) fn snap(&self, at: V) -> Option<(V, Polygon)> {
         const SIDE: f32 = 60.;
         const NEAR: f32 = 7.;
         let tile = |v: f32| (v / TILE as f32).floor() as i32;
@@ -301,7 +318,7 @@ impl Search<'_> {
             }
         }
         tiles.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut best: Option<(f32, V)> = None;
+        let mut best: Option<(f32, V, Polygon)> = None;
         for (off, t) in tiles {
             if off > SIDE || best.is_some_and(|b| off >= b.0) {
                 break;
@@ -319,12 +336,13 @@ impl Search<'_> {
                 } else {
                     off.hypot(up)
                 };
-                if off <= SIDE && up < 100. && best.is_none_or(|b| d < b.0) {
-                    best = Some((d, V::new(on.0, on.1, on.2)));
+                let near = off <= SIDE && up < 100. && best.is_none_or(|b| d < b.0);
+                if near && self.price((t, i)).is_some() {
+                    best = Some((d, V::new(on.0, on.1, on.2), (t, i)));
                 }
             }
         }
-        best.map(|b| b.1)
+        best.map(|b| (b.1, b.2))
     }
     fn height(&self, at: V) -> f32 {
         (self.polygon(at)).map_or(at.y, |(t, i)| self.tile(t).over(i, at.x, at.z).1)
@@ -553,7 +571,7 @@ impl Search<'_> {
             return j.clone();
         }
         let mut out = vec![];
-        let floors = |x: i32, z: i32| self.column(x, z).iter().map(|f| (f.y, f.room)).collect();
+        let floors = |x: i32, z: i32| self.floors(x, z);
         let (x, z) = (tile.0 * TILE, tile.1 * TILE);
         let edges = navmesh::edges(x, z, LEAP + 1, self.agent.height, floors);
         let place: HashMap<_, _> = edges.iter().enumerate().map(|(i, e)| (*e, i)).collect();
@@ -623,18 +641,158 @@ impl Search<'_> {
         self.mesh.links.borrow_mut().insert(tile, out.clone());
         out
     }
+    // The links whose ends both lie on the mesh. As in Studio the first end has to be within
+    // a stud of the ground, the second within two whole studs, and neither past an edge.
+    fn ties(&self) -> &[Tie] {
+        self.ties.get_or_init(|| {
+            let mut out = vec![];
+            let mut tie = |from: V, to: V, back: bool, cost: f32, kind: usize| {
+                let first = self.under(from, |up| up.abs() <= 1.);
+                let second = self.under(to, |up| (-2. ..3.).contains(&up));
+                if let (Some((a, start)), Some((b, end))) = (first, second)
+                    && cost.is_finite()
+                {
+                    let way = Jump {
+                        leaves: a,
+                        lands: b,
+                        start,
+                        end,
+                        forth: true,
+                        back,
+                    };
+                    let kind = kind as u32 + 2;
+                    out.push(Tie { way, cost, kind });
+                }
+            };
+            for (n, l) in self.costs.links.iter().enumerate() {
+                tie(l.from, l.to, l.both, l.cost, n);
+            }
+            for (from, to) in self.climbs() {
+                tie(from, to, false, self.costs.climb, self.costs.links.len());
+            }
+            out
+        })
+    }
+    // Where trusses can be climbed: at each column of one, from 2 studs before it up to its
+    // middle. It has to go up at least 7 studs and begin no more than 2 over the ground.
+    // Other ground from 2 studs above its foot to 1 above its top rules it out, when it
+    // lies 2 to 4 columns before the truss and no more than 2 to the side.
+    fn climbs(&self) -> Vec<(V, V)> {
+        let mut runs: std::collections::BTreeMap<(i32, i32), Vec<(i32, i32)>> = Default::default();
+        // Whether a line through the middle of a column hits a truss, along x and along z.
+        let mut met: HashMap<(i32, i32), (bool, bool)> = HashMap::default();
+        for body in (self.costs.trusses.iter()).filter_map(|id| self.world.parts.get(id)) {
+            let (a, b) = super::around(body);
+            for x in a.0..=b.0 {
+                for z in a.1..=b.1 {
+                    if body.bounds.intersects(&super::column_at(x, z)) {
+                        let fills = super::heights(body, x, z);
+                        runs.entry((x, z)).or_default().extend(fills);
+                        let (lo, hi) = (body.bounds.mins, body.bounds.maxs);
+                        let in_it = |v: i32, lo: f32, hi: f32| {
+                            (lo + super::EDGE..hi - super::EDGE).contains(&(v as f32 + 0.5))
+                        };
+                        let met = met.entry((x, z)).or_insert((false, false));
+                        met.0 |= in_it(z, lo.z, hi.z);
+                        met.1 |= in_it(x, lo.x, hi.x);
+                    }
+                }
+            }
+        }
+        for all in runs.values_mut() {
+            all.sort_unstable();
+            // Trusses on top of each other are one.
+            all.dedup_by(|b, a| {
+                let on = b.0 <= a.1;
+                if on {
+                    a.1 = a.1.max(b.1);
+                }
+                on
+            });
+        }
+        let mut out = vec![];
+        for ((x, z), all) in &runs {
+            for &(lo, hi) in all {
+                for (dx, dz) in SIDES {
+                    let met = met[&(*x, *z)];
+                    if !(if dx != 0 { met.0 } else { met.1 }) {
+                        continue;
+                    }
+                    let (a, b) = (x + dx, z + dz);
+                    let foot = (self.column(a, b).iter())
+                        .find(|f| (0..=2).contains(&(lo - f.y)) && f.room > hi - f.y)
+                        .map(|f| f.y);
+                    let Some(y) = foot.filter(|y| hi - y > LEAP) else {
+                        continue;
+                    };
+                    let taken = (2..=4).any(|k| {
+                        (-2..=2).any(|s| {
+                            let (a, b) = (x + dx * k + dz * s, z + dz * k + dx * s);
+                            let between = (y + 2) as f32 - 0.5..(hi + 1) as f32 + 0.5;
+                            self.lies(a, b, between)
+                        })
+                    });
+                    if !taken {
+                        let at = |k: f32, y: i32| {
+                            let (dx, dz) = (dx as f32 * k, dz as f32 * k);
+                            V::new(*x as f32 + 0.5 + dx, y as f32, *z as f32 + 0.5 + dz)
+                        };
+                        out.push((at(2.5, y), at(0., hi)));
+                    }
+                }
+            }
+        }
+        out
+    }
+    // Whether the mesh covers the middle of a column between two heights.
+    fn lies(&self, x: i32, z: i32, between: std::ops::Range<f32>) -> bool {
+        let tile = self.tile((x.div_euclid(TILE), z.div_euclid(TILE)));
+        let at = (x as f32 + 0.5, z as f32 + 0.5);
+        (0..tile.polygons.len()).any(|i| {
+            let (off, y) = tile.over(i, at.0, at.1);
+            off < 1e-3 && between.contains(&y)
+        })
+    }
+    // The polygon right under a point that is far enough up or down, and the place on it.
+    fn under(&self, at: V, near: impl Fn(f32) -> bool) -> Option<(V, Polygon)> {
+        let t = |v: f32| (v / TILE as f32).floor() as i32;
+        let t = (t(at.x), t(at.z));
+        let tile = self.tile(t);
+        let over = (tile.order.iter().copied())
+            .map(|i| (i, tile.over(i, at.x, at.z)))
+            .filter(|(_, (off, _))| *off < 1e-3)
+            .map(|(i, (_, y))| (i, y))
+            .filter(|(i, y)| near(at.y - y) && self.price((t, *i)).is_some());
+        let up = |y: f32| (at.y - y).abs();
+        let best = over.min_by(|a, b| up(a.1).total_cmp(&up(b.1)))?;
+        Some((at.with_y(best.1), (t, best.0)))
+    }
+    // A jump or link, by its place.
+    fn leap(&self, place: Place) -> Option<Jump> {
+        match place {
+            Place::On(..) => None,
+            Place::Jump(tile, i) => Some(self.jumps_of(tile)[i]),
+            Place::Link(n) => Some(self.ties()[n].way),
+        }
+    }
     // The shortest way over the polygons: costs run from the middle of one side to the
     // middle of the next, so what it picks is not always the shortest there is.
-    fn over_polygons(&self, from: V, to: V) -> Option<Vec<(Place, (V, V))>> {
-        let (start, goal) = (self.polygon(from)?, self.polygon(to)?);
+    fn over_polygons(
+        &self,
+        (from, start): (V, Polygon),
+        (to, goal): (V, Polygon),
+    ) -> Option<Vec<(Place, (V, V))>> {
         let first = Place::On(start, 0);
         // The polygon of a place, unless it is a jump.
         let on = |p: Place| match p {
             Place::On(p, _) => Some(p),
-            Place::Jump(..) => None,
+            _ => None,
         };
         let there = |p: Place| on(p) == Some(goal);
-        let guess = |at: V| at.distance(to) * 0.999;
+        // Scaled by the least cost there is a guess is never more than what is left, but as
+        // in Studio nothing is scaled by a cost of zero.
+        let least = Some(self.costs.least).filter(|c| *c > 0.).unwrap_or(1.);
+        let guess = |at: V| at.distance(to) * 0.999 * least;
         let mut nodes: HashMap<Place, Node> = HashMap::default();
         nodes.insert(
             first,
@@ -661,7 +819,7 @@ impl Search<'_> {
             next.clear();
             match here {
                 Place::On(p, _) => {
-                    if self.agent.jump {
+                    if self.agent.jump && self.costs.jump.is_finite() {
                         let links = self.links_of(p.0);
                         for link in links.get(&p.1).into_iter().flatten() {
                             if let Place::Jump(tile, i) = *link {
@@ -671,13 +829,25 @@ impl Search<'_> {
                             }
                         }
                     }
+                    // The last link made comes first.
+                    for (n, l) in self.ties().iter().enumerate().rev() {
+                        let l = l.way;
+                        if l.back && l.end == p {
+                            next.push((Place::Link(n), l.lands, l.lands));
+                        }
+                        if l.start == p {
+                            next.push((Place::Link(n), l.leaves, l.leaves));
+                        }
+                    }
                     // The side it came in over.
                     let came = (back.and_then(on))
                         .filter(|_| over.0 != over.1)
                         .and_then(|_| self.edge(p, over));
                     // A jump counts as coming and going over the side nearest it.
                     let came = match back {
-                        Some(Place::Jump(..)) => Some(self.side_nearest(p, over.0)),
+                        Some(Place::Jump(..) | Place::Link(_)) => {
+                            Some(self.side_nearest(p, over.0))
+                        }
                         _ => came,
                     };
                     let narrow = |goes: usize| {
@@ -692,8 +862,8 @@ impl Search<'_> {
                         }
                     }
                 }
-                Place::Jump(tile, i) => {
-                    let j = self.jumps_of(tile)[i];
+                Place::Jump(..) | Place::Link(_) => {
+                    let j = self.leap(here)?;
                     // It goes on to the end it was not entered at.
                     next.push((Place::On(j.end, 0), j.lands, j.lands));
                     next.push((Place::On(j.start, 0), j.leaves, j.leaves));
@@ -705,10 +875,17 @@ impl Search<'_> {
                 }
                 // It keeps the place it was first entered at.
                 let place = nodes.get(&n).map_or((a + b) * 0.5, |n| n.at);
-                let price = if let Place::Jump(..) = here { JUMP } else { 1. };
-                let step = cost + at.distance(place) * price;
+                let price = |p: Place| match p {
+                    Place::On(p, _) => self.price(p),
+                    Place::Jump(..) => Some(self.costs.jump),
+                    Place::Link(n) => Some(self.ties()[n].cost),
+                };
+                let (Some(mine), Some(its)) = (price(here), price(n)) else {
+                    continue;
+                };
+                let step = cost + at.distance(place) * mine;
                 let (cost, rest) = if there(n) {
-                    (step + place.distance(to), 0.)
+                    (step + place.distance(to) * its, 0.)
                 } else {
                     (step, guess(place))
                 };
@@ -740,33 +917,42 @@ impl Search<'_> {
         Some(out)
     }
     // A route as waypoints, its bends pushed off the corners.
-    pub(super) fn route(&self, from: V, to: V, spacing: f32) -> Option<Vec<Way>> {
-        let places = self.over_polygons(from, to)?;
-        let mut out = vec![];
-        let mut add = |p: V, kind: u32| {
+    pub(super) fn route(
+        &self,
+        (from, start): (V, Polygon),
+        (to, goal): (V, Polygon),
+        spacing: f32,
+    ) -> Option<Vec<Way>> {
+        let places = self.over_polygons((from, start), (to, goal))?;
+        let out = RefCell::new(vec![]);
+        let add = |p: V, kind: u32, area: u32| {
             let at = p.with_y(self.height(p));
-            // One on the far edge of a floor is over the next column.
-            let over = |x: f32, z: f32| self.spot_at(at - V::new(x, 0., z));
-            let spot = [(0., 0.), (0.1, 0.), (0., 0.1), (0.1, 0.1)];
-            let spot = spot.into_iter().find_map(|(x, z)| over(x, z));
-            let part = spot.map_or(0, |s| self.part(s));
-            out.push(Way { at, kind, part });
+            out.borrow_mut().push(Way { at, kind, area });
             at
         };
         // The way between two places, and the points it is listed to begin and end at.
-        let mut walk = |way: (V, V),
-                        ends: (V, V),
-                        sides: Vec<(V, V)>,
-                        over: Vec<Polygon>,
-                        leapt: Option<V>| {
+        let walk = |way: (V, V),
+                    ends: (V, V),
+                    sides: Vec<(V, V)>,
+                    on: Vec<Polygon>,
+                    (leapt, kind): (Option<V>, u32)| {
             let pulled = pull(way.0, way.1, sides);
             let mut line: Vec<V> = pulled.iter().map(|p| p.0).collect();
             // The first bend after a jump turns from where the jump began.
             line[0] = leapt.unwrap_or(line[0]);
-            let kind = u32::from(leapt.is_some());
-            let mut at = add(ends.0, kind);
+            // The area of the polygon entered over a side, counted from 1.
+            let area = |i: usize| {
+                let (tile, p) = on[i.min(on.len() - 1)];
+                self.tile(tile).areas[p]
+            };
+            let entered = |i: usize| if i == 0 { 0 } else { pulled[i].1 + 1 };
+            let told = kind != UNTOLD;
+            let mut at = ends.0;
+            if told {
+                at = add(at, kind, area(0));
+            }
             for i in 1..line.len() {
-                let polygon = over.get(pulled[i].1).copied();
+                let polygon = on.get(entered(i)).copied();
                 let mut bends = vec![ends.1];
                 if i + 1 < line.len() {
                     let way = |a: V, b: V| (b - a).with_y(0.).normalize_or_zero();
@@ -796,21 +982,44 @@ impl Search<'_> {
                 }
                 for bend in bends {
                     let bend = bend.with_y(self.height(bend));
-                    while at.distance(bend) > spacing.max(0.1) {
-                        at = add(at + (bend - at).normalize() * spacing.max(0.1), 0);
+                    while (told || i > 1) && at.distance(bend) > spacing.max(0.1) {
+                        at += (bend - at).normalize() * spacing.max(0.1);
+                        // One on the way is of the ground it is on, a bend of what comes next.
+                        let area = self.polygon(at).map_or(0, |(t, p)| self.tile(t).areas[p]);
+                        at = add(at, 0, area);
                     }
-                    at = add(bend, 0);
+                    at = add(bend, 0, area(entered(i)));
                 }
             }
         };
-        let (mut begin, mut first, mut leapt) = (from, from, None);
-        let (mut sides, mut over) = (vec![], vec![]);
+        let (mut begin, mut first, mut leapt) = (from, from, (None, 0));
+        let (mut sides, mut over) = (vec![], vec![start]);
         for (place, side) in places {
-            if let Place::Jump(tile, i) = place {
-                let mut j = self.jumps_of(tile)[i];
+            if let Some(mut j) = self.leap(place) {
                 if side.0 == j.lands {
                     (j.leaves, j.lands) = (j.lands, j.leaves);
                     (j.start, j.end) = (j.end, j.start);
+                }
+                if let Place::Link(n) = place {
+                    let over = std::mem::replace(&mut over, vec![j.end]);
+                    let sides = std::mem::take(&mut sides);
+                    // As in Studio, one that starts on a link is not told to take it.
+                    let here = begin == from && from.distance(j.leaves) < 1e-3;
+                    if here {
+                        out.borrow_mut().push(Way {
+                            at: j.leaves,
+                            kind: 0,
+                            area: self.tile(start.0).areas[start.1],
+                        });
+                    } else {
+                        walk((begin, j.leaves), (first, j.leaves), sides, over, leapt);
+                    }
+                    (begin, first) = (j.lands, j.lands);
+                    leapt = (
+                        Some(j.leaves),
+                        if here { UNTOLD } else { self.ties()[n].kind },
+                    );
+                    continue;
                 }
                 // The lower end lies back from the edge by the agent's radius as well.
                 let way = (j.lands - j.leaves).with_y(0.).normalize_or_zero();
@@ -821,10 +1030,11 @@ impl Search<'_> {
                     (far, near)
                 };
                 let from = self.pushed(Some(j.start), j.leaves, way * -back);
-                let (sides, over) = (std::mem::take(&mut sides), std::mem::take(&mut over));
+                let over = std::mem::replace(&mut over, vec![j.end]);
+                let sides = std::mem::take(&mut sides);
                 walk((begin, j.leaves), (first, from), sides, over, leapt);
                 first = self.pushed(Some(j.end), j.lands, way * on);
-                (begin, leapt) = (j.lands, Some(j.leaves));
+                (begin, leapt) = (j.lands, (Some(j.leaves), 1));
             } else if let Place::On(p, _) = place
                 && side.0 != side.1
             {
@@ -833,6 +1043,6 @@ impl Search<'_> {
             }
         }
         walk((begin, to), (first, to), sides, over, leapt);
-        Some(out)
+        Some(out.into_inner())
     }
 }

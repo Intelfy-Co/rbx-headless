@@ -204,3 +204,104 @@ maps: k3 97.36.2 r2.5 j: Studio picks another way; the cause is not found yet
 maps: k3 97.36.4 r2.5 j: Studio picks another way; the cause is not found yet
 maps: k3 97.4.2 r1 j: Studio picks another way; the cause is not found yet
 maps: k3 98.16.2 r1.5: Studio picks another way; the cause is not found yet
+costs: maps 103.38.3 k2: Studio's way or its heights differ; the cause is not found yet
+costs: maps 104.14.4 k2: Studio's way or its heights differ; the cause is not found yet
+costs: maps 104.17.3 k1: Studio's way or its heights differ; the cause is not found yet
+costs: maps 104.18.3 k2: Studio's way or its heights differ; the cause is not found yet
+costs: maps 104.2.1 k2: Studio's way or its heights differ; the cause is not found yet
+costs: maps 104.26.4 k2: Studio's way or its heights differ; the cause is not found yet
+costs: maps 104.33.3 k1: Studio's way or its heights differ; the cause is not found yet
+costs: maps 104.34.4 k2: Studio's way or its heights differ; the cause is not found yet
+costs: maps 104.40.2 k0: Studio's way or its heights differ; the cause is not found yet
+costs: several two zones c: of two zones in one place Studio takes either
+slopes: heights w9/8/5 r0 y0 d-100 whole -1: a stud right at the edge of the slope, where rounding decides
+slopes: heights w9/8/5 r0 y0 d-100 whole -2: a stud right at the edge of the slope, where rounding decides
+slopes: heights w9/8/5 r0 y0 d-100 whole 0: a stud right at the edge of the slope, where rounding decides
+slopes: heights w9/8/5 r0 y0 d-100 whole 1: a stud right at the edge of the slope, where rounding decides
+slopes: heights w9/8/5 r0 y0 d-100 whole 2: a stud right at the edge of the slope, where rounding decides
+slopes: heights w9/8/5 r0 y0 d-100 whole 3: a stud right at the edge of the slope, where rounding decides
+slopes: heights w9/8/5 r0 y0 d-100 whole 4: a stud right at the edge of the slope, where rounding decides
+slopes: heights w9/8/5 r0 y0 d-100 whole 5: a stud right at the edge of the slope, where rounding decides
+slopes: maps 107.1.2 k1: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.1.4 k1: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.11.1 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.11.2 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.11.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.12.4 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.16.2 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.18.4 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.2.4 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.22.3 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.23.1 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.24.4 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.26.1 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.26.2 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.27.1 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.27.2 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.27.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.31.2 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.31.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.35.2 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.35.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.37.4 k1: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.39.2 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.40.4 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.5.2 k1: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.7.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.8.4 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.10.2 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.10.4 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.11.1 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.13.4 k1: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.14.2 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.14.4 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.15.1 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.15.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.15.4 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.17.4 k1: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.21.4 k1: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.24.4 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.26.4 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.27.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.27.4 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.3.2 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.30.4 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.31.4 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.34.4 k2: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.35.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.35.4 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.36.2 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.36.4 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.39.1 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.39.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.39.4 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.7.2 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.7.3 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.7.4 k3: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 108.8.1 k0: Studio's way or its heights differ; the cause is not found yet
+links: ends in storage: Studio uses a link kept in ReplicatedStorage; here only links in the Workspace count
+links: maps 201.23.3 k2: Studio's way differs; the cause is not found yet
+links: maps 201.23.4 k3: Studio's way differs; the cause is not found yet
+links: maps 201.40.2 k1: Studio's way differs; the cause is not found yet
+links: maps 201.9.3 k2: Studio's way differs; the cause is not found yet
+links: maps 202.33.3 k2: Studio's way differs; the cause is not found yet
+climbs: climb alone: the goal is the top of a lone truss, and Studio starts and ends the way elsewhere
+climbs: climb alone thin: the goal is the top of a lone truss, and Studio starts and ends the way elsewhere
+climbs: corner past 0: Studio's way takes another climb; the cause is not found yet
+climbs: facing +x wall 4 off: Studio lists a point of the bend three times
+climbs: map 303.14.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 303.15.2 k1: Studio's way differs; the cause is not found yet
+climbs: map 303.3.2 k1: Studio's way differs; the cause is not found yet
+climbs: map 303.31.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 303.33.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 303.35.2 k1: Studio's way differs; the cause is not found yet
+climbs: map 303.36.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 303.37.3 k2: Studio's way differs; the cause is not found yet
+climbs: map 303.38.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 303.7.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 304.13.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 304.21.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 304.28.2 k1: Studio's way differs; the cause is not found yet
+climbs: map 304.37.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 304.4.4 k3: Studio's way differs; the cause is not found yet
+climbs: map 304.6.4 k3: Studio's way differs; the cause is not found yet

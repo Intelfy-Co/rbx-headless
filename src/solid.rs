@@ -624,7 +624,12 @@ impl Solid {
             }
             list.iter().map(at).collect::<Vec<V>>()
         };
+        let middle = (self.lo + self.hi).abs().max_element();
         let shape = match fidelity {
+            'B' if border == 0. && middle < EPS => {
+                let half = at(&self.hi);
+                SharedShape::cuboid(half.x, half.y, half.z)
+            }
             'B' => {
                 let box_points = (0..8)
                     .map(|i| {

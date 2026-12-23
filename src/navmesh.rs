@@ -18,6 +18,10 @@ const LEAST: u32 = 8;
 const OUTSIDE: u32 = 0x8000;
 const REGION: u32 = 0xffff;
 const BORDER: u32 = 0x10000;
+// The ground goes on past a side, as another area or too low to stand on.
+const CHANGE: u32 = 0x20000;
+// A floor of a column: its height, the room above it and its area.
+pub type Floor = (i32, i32, u32);
 pub const AROUND: [(i32, i32); 4] = [(-1, 0), (0, 1), (1, 0), (0, -1)];
 
 // A floor with room above it, and the floor beside it on each of the four sides.
@@ -25,8 +29,12 @@ pub const AROUND: [(i32, i32); 4] = [(-1, 0), (0, 1), (1, 0), (0, -1)];
 struct Span {
     y: i32,
     room: i32,
+    // What it is made of or marked as: regions do not go over from one to another.
+    area: u32,
     region: u32,
     next: [u32; 4],
+    // The sides past which the ground goes on too low to stand on, a bit for each.
+    low: u8,
 }
 const NONE: u32 = u32::MAX;
 
@@ -46,6 +54,8 @@ pub struct Tile {
     // In world studs.
     pub corners: Vec<Corner>,
     pub polygons: Vec<Vec<usize>>,
+    // The area of each.
+    pub areas: Vec<u32>,
     // The least and the greatest x and z of each.
     boxes: Vec<[f32; 4]>,
     // The polygons as they are looked through: of two as near, the first one counts.
@@ -214,7 +224,7 @@ pub fn edges(
     z: i32,
     around: i32,
     height: i32,
-    floors: impl FnMut(i32, i32) -> Vec<(i32, i32)>,
+    floors: impl FnMut(i32, i32) -> Vec<Floor>,
 ) -> Vec<Edge> {
     let mut edges = Field::new(x, z, around, height, floors).edges(around);
     for e in &mut edges {
@@ -230,28 +240,33 @@ struct Field {
     spans: Vec<Span>,
 }
 impl Field {
-    // `floors` gives the floors of a column, highest first, as (height, room).
+    // `floors` gives the floors of a column, highest first.
     fn new(
         x: i32,
         z: i32,
         around: i32,
         height: i32,
-        mut floors: impl FnMut(i32, i32) -> Vec<(i32, i32)>,
+        mut floors: impl FnMut(i32, i32) -> Vec<Floor>,
     ) -> Self {
         let mut spans = vec![];
+        let mut lows: HashMap<(i32, i32), Vec<i32>> = HashMap::new();
         let side = TILE + 2 * around;
         let mut cells = Vec::with_capacity((side * side) as usize);
         for k in 0..side {
             for i in 0..side {
                 let first = spans.len() as u32;
-                for (y, room) in floors(x + i - around, z + k - around).into_iter().rev() {
+                for (y, room, area) in floors(x + i - around, z + k - around).into_iter().rev() {
                     if room >= height {
                         spans.push(Span {
                             y,
                             room,
+                            area,
                             region: 0,
                             next: [NONE; 4],
+                            low: 0,
                         });
+                    } else {
+                        lows.entry((i, k)).or_default().push(y);
                     }
                 }
                 cells.push((first, spans.len() as u32));
@@ -269,6 +284,10 @@ impl Field {
                             top(here).min(top(there)) - here.y.max(there.y) >= height
                                 && (here.y - there.y).abs() <= CLIMB
                         });
+                        let low = lows.get(&(i + dx, k + dz)).filter(|_| near.is_none());
+                        if low.is_some_and(|l| l.iter().any(|y| (here.y - y).abs() <= CLIMB)) {
+                            field.spans[s].low |= 1 << dir;
+                        }
                         field.spans[s].next[dir] = near.map_or(NONE, |n| n as u32);
                     }
                 }
@@ -369,17 +388,17 @@ impl Field {
             let mut of: HashMap<usize, usize> = HashMap::new();
             for i in 1..end {
                 for s in self.at(i, k) {
-                    let run = (self.beside(s, 0).and_then(|n| of.get(&n).copied())).unwrap_or_else(
-                        || {
-                            runs.push(Run {
-                                behind: None,
-                                several: false,
-                                count: 0,
-                            });
-                            runs.len() - 1
-                        },
-                    );
-                    if let Some(n) = self.beside(s, 3) {
+                    let like = |n: &usize| self.spans[*n].area == self.spans[s].area;
+                    let before = self.beside(s, 0).filter(like);
+                    let run = (before.and_then(|n| of.get(&n).copied())).unwrap_or_else(|| {
+                        runs.push(Run {
+                            behind: None,
+                            several: false,
+                            count: 0,
+                        });
+                        runs.len() - 1
+                    });
+                    if let Some(n) = self.beside(s, 3).filter(like) {
                         let region = self.spans[n].region;
                         if region != 0 && region & OUTSIDE == 0 {
                             let r = &mut runs[run];
@@ -444,6 +463,7 @@ impl Field {
         struct Region {
             size: u32,
             id: u32,
+            area: u32,
             // The regions around it, in order.
             ring: Vec<u32>,
             // The regions over and under it.
@@ -465,6 +485,7 @@ impl Field {
                     continue;
                 }
                 all[id as usize].size += 1;
+                all[id as usize].area = self.spans[s].area;
                 for other in (a as usize..b as usize).filter(|o| *o != s) {
                     let other = self.spans[other].region;
                     let r = &mut all[id as usize];
@@ -506,7 +527,9 @@ impl Field {
             }
         }
         let may = |a: &Region, b: &Region| {
-            a.ring.iter().filter(|r| **r == b.id).count() <= 1 && !a.floors.contains(&b.id)
+            a.area == b.area
+                && a.ring.iter().filter(|r| **r == b.id).count() <= 1
+                && !a.floors.contains(&b.id)
         };
         loop {
             let mut joined = false;
@@ -585,23 +608,25 @@ impl Field {
     fn corner(&self, s: usize, dir: usize) -> (i32, bool) {
         let turn = (dir + 1) & 3;
         let mut y = self.spans[s].y;
-        let mut regions = [self.spans[s].region, 0, 0, 0];
+        let of = |s: usize| (self.spans[s].region, self.spans[s].area);
+        let mut regions = [of(s), (0, 0), (0, 0), (0, 0)];
         for (one, two, slot) in [(dir, turn, 1), (turn, dir, 3)] {
             if let Some(n) = self.beside(s, one) {
                 y = y.max(self.spans[n].y);
-                regions[slot] = self.spans[n].region;
+                regions[slot] = of(n);
                 if let Some(f) = self.beside(n, two) {
                     y = y.max(self.spans[f].y);
-                    regions[2] = self.spans[f].region;
+                    regions[2] = of(f);
                 }
             }
         }
         let edge = (0..4).any(|j| {
             let r = |k: usize| regions[(j + k) & 3];
-            r(0) & r(1) & OUTSIDE != 0
+            r(0).0 & r(1).0 & OUTSIDE != 0
                 && r(0) == r(1)
-                && (r(2) | r(3)) & OUTSIDE == 0
-                && regions.iter().all(|r| *r != 0)
+                && (r(2).0 | r(3).0) & OUTSIDE == 0
+                && r(2).1 == r(3).1
+                && regions.iter().all(|r| r.0 != 0)
         });
         (y, edge)
     }
@@ -614,7 +639,15 @@ impl Field {
             if open[s] & (1 << dir) != 0 {
                 let (y, edge) = self.corner(s, dir);
                 let (dx, dz) = [(0, 1), (1, 1), (1, 0), (0, 0)][dir];
-                let region = self.beside(s, dir).map_or(0, |n| self.spans[n].region);
+                let end = if self.spans[s].low & (1 << dir) != 0 {
+                    CHANGE
+                } else {
+                    0
+                };
+                let region = self.beside(s, dir).map_or(end, |n| {
+                    let other = self.spans[n].area != self.spans[s].area;
+                    self.spans[n].region | if other { CHANGE } else { 0 }
+                });
                 out.push(Bend {
                     at: Corner {
                         x: i + dx,
@@ -644,13 +677,14 @@ impl Field {
 // An outline with only the corners it needs to stay near the cells' own.
 fn simple(points: &[Bend]) -> Vec<Bend> {
     let n = points.len();
-    let region = |i: usize| points[i % n].flags & REGION;
+    let region = |i: usize| points[i % n].flags & (REGION | CHANGE);
+    let loose = |i: usize| region(i) & REGION == 0 || region(i) & CHANGE != 0;
     let pick = |i: usize| Bend {
         index: i,
         ..points[i]
     };
     let mut out: Vec<Bend> = vec![];
-    if (0..n).any(|i| region(i) != 0) {
+    if (0..n).any(|i| region(i) & REGION != 0) {
         out.extend((0..n).filter(|i| region(*i) != region(*i + 1)).map(pick));
     }
     if out.is_empty() {
@@ -667,7 +701,7 @@ fn simple(points: &[Bend]) -> Vec<Bend> {
         let (a, b, step) = if forward { (a, b, 1) } else { (b, a, n - 1) };
         let mut c = (a.index + step) % n;
         let mut far = (0f32, None);
-        if region(c) == 0 {
+        if loose(c) {
             while c != b.index {
                 let p = points[c].at;
                 let (dx, dz) = ((b.at.x - a.at.x) as f32, (b.at.z - a.at.z) as f32);
@@ -729,6 +763,7 @@ fn drop_corner(tile: &mut Tile, gone: usize) -> bool {
     if ends.values().filter(|n| **n < 2).count() > 2 {
         return false;
     }
+    // The sides around the hole, and the area each was a side of.
     let mut sides = vec![];
     let mut i = 0;
     while i < tile.polygons.len() {
@@ -737,17 +772,18 @@ fn drop_corner(tile: &mut Tile, gone: usize) -> bool {
             continue;
         }
         let p = tile.polygons.swap_remove(i);
+        let area = tile.areas.swap_remove(i);
         for j in 0..p.len() {
             let (a, b) = (p[(j + p.len() - 1) % p.len()], p[j]);
             if a != gone && b != gone {
-                sides.push((a, b));
+                sides.push((a, b, area));
             }
         }
     }
     tile.corners.remove(gone);
     let shift = |v: &mut usize| *v -= usize::from(*v > gone);
     tile.polygons.iter_mut().flatten().for_each(shift);
-    for (a, b) in &mut sides {
+    for (a, b, _) in &mut sides {
         shift(a);
         shift(b);
     }
@@ -755,15 +791,18 @@ fn drop_corner(tile: &mut Tile, gone: usize) -> bool {
         return true;
     };
     let mut hole = vec![first.0];
+    let mut areas = vec![first.2];
     while !sides.is_empty() {
         let mut found = false;
         let mut i = 0;
         while i < sides.len() {
-            let (a, b) = sides[i];
+            let (a, b, area) = sides[i];
             if hole[0] == b {
                 hole.insert(0, a);
+                areas.insert(0, area);
             } else if hole[hole.len() - 1] == a {
                 hole.push(b);
+                areas.push(area);
             } else {
                 i += 1;
                 continue;
@@ -781,6 +820,9 @@ fn drop_corner(tile: &mut Tile, gone: usize) -> bool {
     if hole.len() >= 3 {
         let cut = triangles(&tile.corners, &hole);
         let filled = merge(&tile.corners, cut.into_iter().map(|t| t.to_vec()).collect());
+        // Each is of the area at its first corner.
+        let area = |p: &Vec<usize>| hole.iter().position(|v| *v == p[0]).map_or(0, |i| areas[i]);
+        tile.areas.extend(filled.iter().map(area));
         tile.polygons.extend(filled);
     }
     true
@@ -867,12 +909,7 @@ impl Tile {
         best
     }
     // The tile whose first column is (x, z).
-    pub fn new(
-        x: i32,
-        z: i32,
-        height: i32,
-        floors: impl FnMut(i32, i32) -> Vec<(i32, i32)>,
-    ) -> Self {
+    pub fn new(x: i32, z: i32, height: i32, floors: impl FnMut(i32, i32) -> Vec<Floor>) -> Self {
         let mut field = Field::new(x, z, 1, height, floors);
         field.regions();
         field.join();
@@ -890,6 +927,7 @@ impl Tile {
         let mut tile = Self {
             corners: vec![],
             polygons: vec![],
+            areas: vec![],
             boxes: vec![],
             order: vec![],
         };
@@ -930,6 +968,8 @@ impl Tile {
                         .map(|t| t.to_vec())
                         .collect();
                     let merged = merge(&tile.corners, cut);
+                    let area = field.spans[s].area;
+                    tile.areas.extend(merged.iter().map(|_| area));
                     tile.polygons.extend(merged);
                 }
             }
@@ -981,7 +1021,7 @@ mod tests {
     fn around(ox: i32, oz: i32, top: impl Fn(i32, i32) -> i32) -> Vec<Vec<(i32, i32)>> {
         let floor = |x: i32, z: i32| {
             if (-40..40).contains(&x) && (-40..40).contains(&z) {
-                vec![(top(x, z), i32::MAX)]
+                vec![(top(x, z), i32::MAX, 0)]
             } else {
                 vec![]
             }
@@ -1263,7 +1303,7 @@ mod tests {
                     return vec![];
                 }
                 let top = blocks.iter().filter(over).map(|b| b[4]).max();
-                vec![(top.unwrap_or(0), i32::MAX)]
+                vec![(top.unwrap_or(0), i32::MAX, 0)]
             });
             let mut lines: Vec<Line> = vec![];
             for p in &tile.polygons {

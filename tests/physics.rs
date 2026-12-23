@@ -2158,14 +2158,14 @@ fn path_costs_modifiers_and_links_shape_routes() {
  ok=route({Costs={Mud=math.huge,Danger=math.huge}})
  assert(ok==Enum.PathStatus.NoPath)
 
- -- A link crosses the forbidden mud from the pads beside it, ending in a Custom waypoint with its label.
- local a0=Instance.new("Attachment",mud) a0.WorldPosition=V(6,.5,0)
- local a1=Instance.new("Attachment",mud) a1.WorldPosition=V(34,.5,0)
+ -- A link crosses the forbidden mud from pad to pad, ending in a Custom waypoint with its label.
+ local a0=Instance.new("Attachment",mud) a0.WorldPosition=V(2,.5,0)
+ local a1=Instance.new("Attachment",mud) a1.WorldPosition=V(38,.5,0)
  local link=Instance.new("PathfindingLink")
  link.Attachment0=a0 link.Attachment1=a1 link.Label="Boat" link.Parent=workspace
  ok,far,labels=route({Costs={Mud=math.huge,Danger=math.huge}})
  assert(ok==Enum.PathStatus.Success and far<1)
- assert(labels.Boat.Action==Enum.PathWaypointAction.Custom and math.abs(labels.Boat.Position.X-36)<.5)
+ assert(labels.Boat.Action==Enum.PathWaypointAction.Custom and labels.Boat.Position==V(38,0,0))
  link.IsBidirectional=false
  local back=svc:CreatePath({Costs={Mud=math.huge,Danger=math.huge}})
  back:ComputeAsync(V(40,3,0),V(0,3,0))
@@ -6669,6 +6669,140 @@ check(past(1,-1,V(-20,0,-10)),"0.00,0.00,0.67")
 check(past(1,-1,V(-10,0,-20)),"0.00,0.00,0.00")
 check(past(-1,1,V(10,0,20)),"0.67,0.00,0.00")
 check(past(-1,1,V(20,0,10)),"0.00,0.00,0.00")
+"#
+    ));
+}
+// Doors, areas, links and slopes as Studio had them on 2026-12-23.
+const AREAS: &str = r#"
+-- Off the borders between the tiles of the mesh.
+local V,O=Vector3.new,Vector3.new(32,0,32)
+local PS=game:GetService("PathfindingService")
+local function block(size,at,material)
+ local p=Instance.new("Part") p.Anchored=true p.Size=size p.Position=O+at p.Material=material or Enum.Material.Plastic p.Parent=workspace return p
+end
+local function zone(size,at,label,pass)
+ local p=block(size,at) p.CanCollide=false
+ local m=Instance.new("PathfindingModifier") m.Label=label or "" m.PassThrough=pass==true m.Parent=p return p,m
+end
+local function link(from,to,label)
+ local l=Instance.new("PathfindingLink") l.Label=label or ""
+ for i,at in {from,to} do local a=Instance.new("Attachment",workspace.Terrain) a.WorldPosition=O+at l["Attachment"..(i-1)]=a end
+ l.Parent=workspace return l
+end
+local function go(from,to,options)
+ options=options or {} options.WaypointSpacing=options.WaypointSpacing or 1000
+ if options.AgentCanJump==nil then options.AgentCanJump=false end
+ local path=PS:CreatePath(options) path:ComputeAsync(O+from,O+to)
+ local s={}
+ for _,w in path:GetWaypoints() do local at=w.Position-O s[#s+1]=string.format("%.4g,%.4g,%.4g",at.X,at.Y,at.Z)..(if w.Label=="Plastic" then "" else " "..w.Label) end
+ return table.concat(s,"; ")
+end
+local function is(a,b) if a~=b then error(`{a}, not {b}`,2) end end
+"#;
+#[test]
+fn a_pass_through_zone_opens_what_stands_in_it() {
+    test(&format!(
+        "{AREAS}{}",
+        r#"
+block(V(40,1,20),V(0,-.5,0))
+local wall=block(V(4,8,20),V(0,4,0))
+local from,to=V(-15,2,3),V(15,2,3)
+is(go(from,to),"")
+-- A door that reaches into the floor leaves the floor.
+local door=zone(V(8,16,22),V(0,2,0),"Door",true)
+is(go(from,to),"-15,0,3; 15,0,3")
+is(go(from,V(0.5,2,3)),"-15,0,3; 0.5,0,3 Door")
+-- What is higher than the door stays shut, unless the door only reaches down to its foot.
+wall.Size=V(4,12,20) wall.Position=O+V(0,6,0)
+is(go(from,to),"")
+door.Size=V(8,10,22) door.Position=O+V(0,5,0)
+is(go(from,to),"-15,0,3; 15,0,3")
+-- A floor of 2 studs is opened down to its bottom, too deep to walk through.
+wall:Destroy() door.Size=V(8,16,22) door.Position=O+V(0,2,0)
+block(V(40,1,20),V(0,-1.5,0))
+is(go(from,to),"")
+"#
+    ));
+}
+#[test]
+fn a_path_goes_by_the_areas_of_the_ground() {
+    test(&format!(
+        "{AREAS}{}",
+        r#"
+block(V(80,1,40),V(0,-.5,0))
+block(V(10,1,20),V(0,-.5,0),Enum.Material.Grass)
+local part,modifier=zone(V(10,6,40),V(20,3,0),"Mud")
+local from,to=V(-30,2,0),V(30,2,0)
+-- A point on the way tells the ground it is on, a bend what comes next.
+is(go(from,to,{WaypointSpacing=30}),"-30,0,0; 0,0,0 Grass; 30,0,0")
+is(go(from,V(20,2,0),{}),"-30,0,0; 20,0,0 Mud")
+-- Neither cost nor label counts for a modifier on a model.
+local model=Instance.new("Model",workspace) part.Parent=model modifier.Parent=model
+is(go(from,V(20,2,0),{}),"-30,0,0; 20,0,0")
+is(go(from,to,{Costs={Mud=math.huge}}),"-30,0,0; 30,0,0")
+modifier.Parent=part
+is(go(from,to,{Costs={Mud=math.huge}}),"")
+-- It keeps off ground that costs infinitely, also where it should end.
+is(go(from,V(20,2,0),{Costs={Mud=math.huge}}),"-30,0,0; 15,0,0")
+-- A moved modifier moves its ground.
+part.Position=O+V(20,3,30)
+is(go(from,to,{Costs={Mud=math.huge}}),"-30,0,0; 30,0,0")
+"#
+    ));
+}
+#[test]
+fn a_jump_costs_what_the_path_says() {
+    test(&format!(
+        "{AREAS}{}",
+        r#"
+-- Two banks with 4 studs between them, joined at one end.
+block(V(20,1,60),V(-12,-.5,0)) block(V(20,1,60),V(12,-.5,0)) block(V(4,1,8),V(0,-.5,26))
+local function jumps(cost)
+ return go(V(-10,2,0),V(10,2,0),{AgentCanJump=true,Costs={Jump=cost}}):find("Jump",1,true)~=nil
+end
+assert(jumps(nil) and jumps(1) and not jumps(40) and not jumps(math.huge))
+"#
+    ));
+}
+#[test]
+fn links_join_the_ground_right_under_their_ends() {
+    test(&format!(
+        "{AREAS}{}",
+        r#"
+block(V(20,1,20),V(-20,-.5,0)) block(V(20,1,20),V(20,-.5,0))
+local from,to=V(-20,3,0),V(20,3,0)
+local way="-20,0,0; -12,0,2; 12,0,2 Boat; 20,0,0"
+for _,q in {
+ -- The first end no more than a stud over or under the ground, the second a little more.
+ {V(-12,1,2),V(12,0,2),true},{V(-12,1.1,2),V(12,0,2),false},{V(-12,-.9,2),V(12,0,2),true},
+ {V(-12,0,2),V(12,2.9,2),true},{V(-12,0,2),V(12,3.1,2),false},{V(-12,0,2),V(12,-1.9,2),true},{V(-12,0,2),V(12,-2.1,2),false},
+ -- And not past the edge.
+ {V(-9.9,0,2),V(12,0,2),false},{V(-12,0,2),V(12,0,10.1),false},
+} do
+ local l=link(q[1],q[2],"Boat")
+ is(go(from,to),if q[3] then way else "")
+ l:Destroy()
+end
+local one=link(V(-12,0,2),V(12,0,2),"Boat")
+is(go(to,from),"20,0,0; 12,0,2; -12,0,2 Boat; -20,0,0")
+one.IsBidirectional=false is(go(to,from),"")
+-- Of two that cost the same the last one made is taken.
+link(V(-12,0,-2),V(12,0,-2),"Raft")
+is(go(from,to),"-20,0,0; -12,0,-2; 12,0,-2 Raft; 20,0,0")
+is(go(from,to,{Costs={Raft=2}}),way)
+is(go(from,to,{Costs={Raft=math.huge,Boat=math.huge}}),"")
+"#
+    ));
+}
+#[test]
+fn many_zones_do_not_fill_the_memory() {
+    test(&format!(
+        "{AREAS}{}",
+        r#"
+block(V(400,1,400),V(0,-.5,0))
+for i=0,399 do zone(V(4,4,4),V(i%20*18-171,2,i//20*18-171),"zone"..i%7) end
+local paths={}
+for i=1,300 do paths[i]=PS:CreatePath({Costs={zone1=3}}) paths[i]:ComputeAsync(V(-190,2,i-150),V(190,2,150-i)) assert(paths[i].Status==Enum.PathStatus.Success) end
 "#
     ));
 }

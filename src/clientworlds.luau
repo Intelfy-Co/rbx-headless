@@ -279,6 +279,7 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 		local size = if original and not keys.Size then original.Size else p.Size
 		local body = p.CanCollide and host.embodied(original or p)
 		host.upsert(id, cf, size, host.shapeKind(p), p.CanCollide and not body, c.view, body)
+		host.paintPart(id, p)
 		return true
 	end
 	host.updateOwn = update
