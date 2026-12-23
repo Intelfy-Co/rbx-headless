@@ -223,6 +223,7 @@ return function(host, env)
 			for _, p in far do
 				host.place(p, if p == b then want else move * p.CFrame, true)
 			end
+			host.dyn.posed(far)
 		else
 			shift(near, nil, (b.CFrame * link(j):Inverse()) * a.CFrame:Inverse())
 		end

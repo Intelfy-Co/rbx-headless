@@ -4096,7 +4096,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end
 	-- The dynamics world, filled in once characters are defined.
-	host.dyn = { ownerChanged = function() end, stir = function() end }
+	host.dyn = { ownerChanged = function() end, stir = function() end, posed = function() end }
 	local function grounded(list)
 		for _, part in list do
 			if part.Anchored then
@@ -5128,9 +5128,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local h = model:FindFirstChildOfClass("Humanoid")
 			local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-			if h and host.loose(h) then
-				return
-			elseif not (root and isPart(root)) or (not h and not root.Anchored and not force) then
+			if not (root and isPart(root)) or (not h and not root.Anchored and not force) then
 				if not force then
 					host.settleMotors(model)
 				end
@@ -5160,7 +5158,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			local old, done, queue = {}, { [root] = true }, { root }
-			local i = 1
+			local i, posed = 1, {}
 			while queue[i] do
 				local a = queue[i]
 				i += 1
@@ -5195,11 +5193,15 @@ return function(host, env, world, heartbeat, signal)
 					if old[b] ~= cf then
 						set(b, "CFrame", cf)
 						mark(b)
+						table.insert(posed, b)
 						if host.replicate then
 							host.replicate(b, "CFrame")
 						end
 					end
 				end
+			end
+			if posed[1] then
+				host.dyn.posed(posed)
 			end
 		end
 	end)()
@@ -5255,14 +5257,15 @@ return function(host, env, world, heartbeat, signal)
 		[S.Physics] = true,
 		[S.Seated] = true,
 	}
-	-- Dead and Physics humanoids leave their parts to rigid-body dynamics.
-	host.looseStates = { [S.Dead] = true, [S.Physics] = true }
-	-- A Humanoid that does not evaluate its state machine leaves its character to
-	-- physics, as a ControllerManager character's does.
+	-- A humanoid in one of the states above, or a dead one, leaves its parts to
+	-- rigid-body dynamics, unless it is seated in a seat. One that does not evaluate its
+	-- state machine does too, as a ControllerManager character's does.
 	function host.loose(h)
 		local r = rigs[h]
 		if r then
-			return host.looseStates[r.state] == true or not h.EvaluateStateMachine
+			return r.state == S.Dead
+				or (HELD[r.state] == true and not (r.state == S.Seated and h.SeatPart))
+				or not h.EvaluateStateMachine
 		end
 		return h.Health <= 0 or not h.EvaluateStateMachine
 	end
@@ -5299,7 +5302,7 @@ return function(host, env, world, heartbeat, signal)
 	local function state(h, s)
 		local r = rigs[h]
 		if r and r.state ~= s then
-			local prev = r.state
+			local prev, loose = r.state, host.loose(h)
 			-- What a state stood for ends with it.
 			if prev == S.PlatformStanding and host.mover(h).PlatformStand then
 				host.mover(h).PlatformStand = false
@@ -5339,10 +5342,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 			host.humanoidEvent(h, "StateChanged", prev, s)
 			if s == S.Dead and h.Parent then
+				if not loose then
+					host.carryOn(h)
+				end
 				host.die(h)
 			end
-			local loose = host.looseStates
-			if (loose[prev] or loose[s]) and host.loosen then
+			if (loose or host.loose(h)) and host.loosen then
 				host.loosen(h, s)
 				-- Loose parts block walkers, while a living character's do not.
 				for _, part in if h.Parent then host.partsIn(h.Parent) else {} do
@@ -5699,12 +5704,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return
 		end
-		if
-			host.deceased(h)
-			or r.state == S.Physics
-			or not h.EvaluateStateMachine
-			or not root:IsDescendantOf(here)
-		then
+		if host.deceased(h) or host.loose(h) or not root:IsDescendantOf(here) then
 			return
 		end
 		-- A streaming pause holds the character still.
@@ -6110,6 +6110,9 @@ return function(host, env, world, heartbeat, signal)
 			elseif facing then CFrame.lookAt(q, q + facing)
 			elseif heading then CFrame.new(q) * heading
 			else CFrame.new(q) * root.CFrame.Rotation
+		if cf.UpVector.Y < 1 - 1e-7 or r.sway then
+			cf = WALK.straighten(cf, r, dt)
+		end
 		-- Every part in the character, its accessories and tools included, moves with
 		-- the root, except loose limbs, which rigid-body dynamics moves.
 		local move = cf * root.CFrame:Inverse()
@@ -6373,7 +6376,6 @@ return function(host, env, world, heartbeat, signal)
 					and h.Parent
 					and root.Parent
 					and not host.deceased(h)
-					and r.state ~= S.Physics
 					and root:IsDescendantOf(world)
 					and not host.loose(h)
 				then
@@ -6598,6 +6600,30 @@ return function(host, env, world, heartbeat, signal)
 			return zero, zero
 		end
 		return p.AssemblyLinearVelocity, p.AssemblyAngularVelocity
+	end
+	-- As Studio showed on 2026-12-23, an assembly takes four short steps a frame while it
+	-- is a character's, or was, in the first frame of its parts, and for sixteen frames
+	-- after a script moved it, set its velocity, or joined, split or reparented it. Any
+	-- other takes one long step, which is when it finds what it hits.
+	local rigged, stepped = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+	local BRISK = 16
+	local function brisk(list)
+		local lasts = 1
+		for _, p in list do
+			local model = p.Parent
+			while not rigged[p] and model and model.ClassName ~= "Workspace" do
+				if model:FindFirstChildOfClass("Humanoid") and model:FindFirstChild("HumanoidRootPart") then
+					rigged[p] = true
+				end
+				model = model.Parent
+			end
+			if rigged[p] then
+				return math.huge
+			elseif stepped[p] then
+				lasts = BRISK
+			end
+		end
+		return lasts
 	end
 	function host.simulate(world, D, client)
 		local sim = { D = D, client = client, world = world }
@@ -6907,7 +6933,45 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local mass, com = D.body(body.key, cf, "dynamic", list, vel[ref] or zero, ref.AssemblyAngularVelocity)
 			body.mass, body.com = mass, cf:PointToObjectSpace(com)
-			body.asleep = false
+			body.asleep, body.quick = false, false
+		end
+		-- Where a body is: its parts hold their offsets from there.
+		local function placeOf(body)
+			local ref = body.parts[1]
+			return ref.CFrame * body.offsets[ref]:Inverse()
+		end
+		-- Motors moved these parts of a body, which keeps its place and speed.
+		function host.dyn.posed(list)
+			local turned = {}
+			for _, p in list do
+				local body = bodyOf[p]
+				if body and body.offsets then
+					turned[body] = turned[body] or {}
+					turned[body][p] = true
+				end
+			end
+			for body, set in turned do
+				local cf
+				for _, p in body.parts do
+					if not set[p] then
+						cf = p.CFrame * body.offsets[p]:Inverse()
+						break
+					end
+				end
+				if cf then
+					local places = {}
+					for i, p in body.parts do
+						if set[p] then
+							local old = body.offsets[p]
+							body.offsets[p] = cf:ToObjectSpace(p.CFrame)
+							places[i] = body.offsets[p] * old:Inverse()
+						end
+					end
+					local mass, com = body.sim.D.pose(body.key, places)
+					body.mass, body.com = mass, cf:PointToObjectSpace(com)
+					body.sim.rejoin()
+				end
+			end
 		end
 		local function release(body)
 			D.remove(body.key)
@@ -6976,7 +7040,7 @@ return function(host, env, world, heartbeat, signal)
 		local function anchorOf(part)
 			local body = bodyIn(part)
 			if body then
-				return body.key, body.parts[1].CFrame
+				return body.key, placeOf(body)
 			elseif inCharacter(part) then
 				local h = livingOwner(part)
 				local root = h.Parent.HumanoidRootPart
@@ -7232,11 +7296,11 @@ return function(host, env, world, heartbeat, signal)
 					local goal = target(c)
 					local at = frameOf(c.Attachment0)
 					if c.ClassName == "AlignPosition" and c.ApplyAtCenterOfMass then
-						at = CFrame.new(body.parts[1].CFrame * body.com)
+						at = CFrame.new(placeOf(body) * body.com)
 					end
-					local own = body.parts[1].CFrame:ToObjectSpace(at)
+					local own = placeOf(body):ToObjectSpace(at)
 					if c.ClassName ~= "AlignOrientation" then
-						own = CFrame.new(own.Position) * body.parts[1].CFrame.Rotation:ToObjectSpace(goal.Rotation)
+						own = CFrame.new(own.Position) * placeOf(body).Rotation:ToObjectSpace(goal.Rotation)
 					end
 					local spec = moverSpec(c)
 					D.joint(key, 0, goal, body.key, own, "generic", spec)
@@ -7309,6 +7373,10 @@ return function(host, env, world, heartbeat, signal)
 			return bodies
 		end
 		sim.wake = wake
+		function sim.rejoin()
+			rejoining = rejoining or #joints > 0
+			wake()
+		end
 		function sim.rejoin()
 			rejoining = true
 			if engaged then
@@ -7467,7 +7535,9 @@ return function(host, env, world, heartbeat, signal)
 			for _, r in order do
 				local members, ok = groups[r], not held[r] and not (not client and host.withheld(groups[r][1]))
 				for _, p in members do
-					if p.Anchored or inCharacter(p) then
+					local held = inCharacter(p)
+					rigged[p] = rigged[p] or held or nil
+					if p.Anchored or held then
 						ok = false
 						break
 					end
@@ -7496,6 +7566,11 @@ return function(host, env, world, heartbeat, signal)
 					kept[old] = true
 				else
 					local body = { key = newKey(), parts = members, sim = sim }
+					if same then
+						body.lasts, body.til = old.lasts, old.til
+					else
+						body.lasts = brisk(members)
+					end
 					kept[body] = true
 					table.insert(moved, body)
 				end
@@ -7512,6 +7587,16 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			for _, body in moved do
+				for _, p in body.parts do
+					-- A character that goes limp keeps the speed it walked or fell at.
+					if p.Name == "HumanoidRootPart" and not bodyOf[p] and vel[p] and vel[p] ~= zero then
+						local spin = p.AssemblyAngularVelocity
+						for _, q in body.parts do
+							vel[q] = vel[p]
+							host.setSpin(q, spin)
+						end
+					end
+				end
 				for _, p in body.parts do
 					bodyOf[p] = body
 				end
@@ -7624,6 +7709,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			elseif RESHAPE[key] and bodyIn(o) then
 				dirty[bodyIn(o)] = true
+				if key == "CFrame" and stepped[o] then
+					bodyIn(o).lasts = math.max(bodyIn(o).lasts or 0, BRISK)
+				end
 				wake()
 			elseif key == "CFrame" and engaged and ids[o] then
 				rejoining = rejoining or #joints > 0
@@ -7633,6 +7721,9 @@ return function(host, env, world, heartbeat, signal)
 				local body = bodyIn(o)
 				for _, p in body.parts do
 					host.setSpin(p, o.AssemblyAngularVelocity)
+				end
+				if stepped[o] then
+					body.lasts = math.max(body.lasts or 0, BRISK)
 				end
 				D.velocity(body.key, vel[o] or zero, o.AssemblyAngularVelocity)
 			elseif engaged and (key == "CollisionGroup" or key == "CollisionGroupId" or key == "Material" or key == "CustomPhysicalProperties") then
@@ -7775,6 +7866,22 @@ return function(host, env, world, heartbeat, signal)
 			end
 			actuate()
 			host.settleImpulses()
+			for _, body in bodies do
+				if body.lasts then
+					body.til, body.lasts = math.max(body.til or 0, frames + body.lasts - 1), nil
+				end
+				local quick = (body.til or 0) >= frames
+				if quick ~= (body.quick or false) then
+					body.quick = quick
+					D.brisk(body.key, quick)
+				end
+				if not body.stepped then
+					body.stepped = true
+					for _, p in body.parts do
+						stepped[p] = true
+					end
+				end
+			end
 			local started = os.clock()
 			local out = D.step(FRAME, world.Gravity, 4, world.PhysicsSteppingMethod ~= Enum.PhysicsSteppingMethod.Fixed)
 			host.physicsTime(started)
@@ -7871,6 +7978,26 @@ return function(host, env, world, heartbeat, signal)
 			end
 			body.sim.D.velocity(body.key, linear, angular)
 		end
+		-- A humanoid that gets up turns its body upright, at a pull and a damping fitted to
+		-- what Studio showed on 2026-12-23.
+		table.insert(host.dyn.actuators, function()
+			for h, r in rigs do
+				local body = r.state == S.GettingUp and r.root and bodyOf[r.root]
+				if body and body.sim == host.dyn.current and h.EvaluateStateMachine then
+					body.sim.D.upright(body.key, body.offsets[r.root].UpVector, 2836, 63)
+				end
+			end
+		end)
+		-- The parts of a character take on the velocity it moves at.
+		function host.carryOn(h)
+			local root = rigs[h] and rigs[h].root
+			local v = root and vel[root]
+			if v and not host.isGrounded(root) then
+				for _, p in host.assemblyParts(root) do
+					vel[p] = v
+				end
+			end
+		end
 		-- A force on a body for the coming step, at its center of mass or a world point.
 		function host.dyn.push(p, force, at)
 			local body = bodyOf[p]
@@ -7914,13 +8041,17 @@ return function(host, env, world, heartbeat, signal)
 				if body and k == "AssemblyMass" then
 					return body.mass
 				elseif body and k == "AssemblyCenterOfMass" then
-					return body.parts[1].CFrame * body.com
+					return body.parts[1].CFrame * body.offsets[body.parts[1]]:Inverse() * body.com
 				end
 				return baseRead(o, k)
 			end, function(o, k, v)
+				local was = vel[o]
 				local done = baseWrite(o, k, v)
 				local body = done and k == "AssemblyLinearVelocity" and bodyOf[o]
 				if body then
+					if stepped[o] and v ~= was then
+						body.lasts = math.max(body.lasts or 0, BRISK)
+					end
 					for _, p in body.parts do
 						vel[p] = v
 					end
@@ -8412,6 +8543,11 @@ return function(host, env, world, heartbeat, signal)
 	function host.frozen(r)
 		return r.by ~= "player" and r.by ~= "server" and host.isGrounded(r.root)
 	end
+	-- One that leans more than 45 degrees falls over from these, though not from Freefall.
+	local TIPS = {}
+	for _, s in { "Running", "RunningNoPhysics" } do
+		TIPS[Enum.HumanoidStateType[s]] = true
+	end
 	local function transition(h, r)
 		local S = Enum.HumanoidStateType
 		local now, want = r.state, r.want
@@ -8437,6 +8573,11 @@ return function(host, env, world, heartbeat, signal)
 		local m = host.mover(h)
 		r.want = nil
 		r.age = (r.age or 0) + 1
+		-- A ragdoll lies still once it moves and turns at less than one a second, which it
+		-- notices a frame late.
+		local calm = r.calm
+		r.calm = r.root.AssemblyLinearVelocity.Magnitude < 1 and r.root.AssemblyAngularVelocity.Magnitude < 1
+		local tilt = r.root.CFrame.UpVector.Y
 		if want == S.Dead or (now ~= S.Dead and host.deceased(h) and enabled(h, S.Dead)) then
 			if h.Jump and now ~= S.Dead then
 				h.Jump = false
@@ -8482,7 +8623,9 @@ return function(host, env, world, heartbeat, signal)
 		elseif m.PlatformStand and enabled(h, S.PlatformStanding) then
 			return S.PlatformStanding
 		elseif now == S.GettingUp then
-			return S.Running
+			return if tilt > 0.9 or still then S.Running else nil
+		elseif tilt < 0.7 and not still and TIPS[now] and enabled(h, S.FallingDown) then
+			return S.FallingDown
 		elseif still and h.Jump and now ~= S.Seated and (r.by == "player" or r.root.Anchored) then
 			-- A held root does not jump.
 			if r.by == "player" then
@@ -8493,7 +8636,7 @@ return function(host, env, world, heartbeat, signal)
 		elseif now == S.FallingDown then
 			return if r.age >= 180 then S.GettingUp else nil
 		elseif now == S.Ragdoll then
-			return if r.near then S.GettingUp else nil
+			return if calm then S.GettingUp else nil
 		elseif now == S.Swimming and not host.inWater(r.root.Position) then
 			return S.GettingUp
 		end

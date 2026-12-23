@@ -87,6 +87,30 @@ return function(host, parts, terrainParts)
 			r.dir = r.root.CFrame.LookVector * flat
 		end
 	end
+	-- A humanoid that leans, as after getting up or once a script tilts it, straightens
+	-- within a few frames and sways a little past, as Studio showed on 2026-12-23. In
+	-- water it takes its time. `r.sway` is how fast it turns.
+	function WALK.straighten(cf, r, dt)
+		local swims = r.state == Enum.HumanoidStateType.Swimming
+		local pull, damping = if swims then 640 else 8800, if swims then 64 else 120
+		local axis = cf.UpVector:Cross(up)
+		local lean, w = math.atan2(axis.Magnitude, cf.UpVector.Y), r.sway or 0
+		axis = if axis.Magnitude > 1e-6 then axis.Unit else cf.RightVector
+		if r.about and r.about:Dot(axis) < 0 then
+			w = -w
+		end
+		local piece, turned = dt / 4, 0
+		for _ = 1, 4 do
+			w = (w + pull * math.sin(lean - turned) * piece) / (1 + damping * piece)
+			turned += w * piece
+		end
+		if math.abs(lean - turned) < 1e-3 and math.abs(w) < 0.02 then
+			r.sway, r.about = nil, nil
+			return CFrame.new(cf.Position) * CFrame.fromAxisAngle(axis, lean) * cf.Rotation
+		end
+		r.sway, r.about = w, axis
+		return CFrame.new(cf.Position) * CFrame.fromAxisAngle(axis, turned) * cf.Rotation
+	end
 	function WALK.grip(r)
 		local part = r.floorPart
 		if not (part and part.Parent) then

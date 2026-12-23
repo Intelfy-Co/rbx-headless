@@ -6,6 +6,7 @@ mod encoding;
 mod fonts;
 mod frames;
 mod hulls;
+mod impact;
 mod mcp;
 mod native;
 mod physics;
