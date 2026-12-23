@@ -720,6 +720,18 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "touches",
+        lua.load(include_str!("touches.luau"))
+            .set_name("@touches")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "tools",
+        lua.load(include_str!("tools.luau"))
+            .set_name("@tools")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "sensors",
         lua.load(include_str!("sensors.luau"))
             .set_name("@sensors")

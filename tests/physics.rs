@@ -2581,18 +2581,23 @@ fn query_params_are_typed_values_with_margins_gradients_and_filters() {
         assert(not ok and err:find("Margin must be finite"),err)
         ok,err=pcall(function() q.SizeGradient=-2 end)
         assert(not ok and err:find("SizeGradient"),err)
-        ok,err=pcall(function() q.IgnoreWater=1 end)
-        assert(not ok and err:find("bool expected, got number"),err)
+        q.IgnoreWater=1
+        assert(q.IgnoreWater==true,"any value turns a switch on")
+        q.IgnoreWater=nil
+        assert(q.IgnoreWater==false)
+        ok,err=pcall(function() q.CollisionGroup=nil end)
+        assert(not ok and err:find("invalid argument #3 (string expected, got nil)",1,true),err)
         ok,err=pcall(function() return q.MaxParts end)
         assert(not ok and err:find("MaxParts is not a valid member of RaycastParams"),err)
         ok,err=pcall(function() return workspace:Raycast(Vector3.zero,Vector3.one,{}) end)
         assert(not ok and err:find("Unable to cast Array to RaycastParams"),err)
-        q.FilterType="Include"
-        assert(q.FilterType==Enum.RaycastFilterType.Include)
-        -- Overlap queries: tolerance is clamped and brute force ignores CanQuery.
+        assert(not pcall(function() q.FilterType="Include" end))
+        q.FilterType=Enum.RaycastFilterType.Include
+        -- Overlap queries: tolerance has bounds and brute force ignores CanQuery.
         local o=OverlapParams.new()
-        o.Tolerance=1
-        assert(o.Tolerance==0.05 and o.MaxParts==0)
+        ok,err=pcall(function() o.Tolerance=1 end)
+        assert(not ok and err=="Tolerance outside bounds: Expected 0 - 0.050000, got 1.000000",err)
+        assert(o.Tolerance==0 and o.MaxParts==0)
         o.Tolerance=0
         assert(#workspace:GetPartBoundsInBox(CFrame.new(0,0,-7.47),V(1,1,1),o)==0)
         o.Tolerance=0.05
@@ -3140,7 +3145,13 @@ fn models_move_up_past_obstructions_translate_and_break_joints() {
  model:BreakJoints()
  assert(not weld.Parent and not motor.Parent and not constraint.Parent and not external.Parent)
  assert(unrelated.Parent==outside and nocollide.Parent==model)
- assert(h.Health==0 and died)
+ -- A humanoid that had a neck dies at the next step, and this one had none.
+ task.wait(0.1) assert(h.Health==100 and not died)
+ local body=Instance.new("Model") local head=part(V(2,1,1),CFrame.new(200,1.5,0),body) head.Name="Head"
+ local torso=part(V(2,2,1),CFrame.new(200,0,0),body) torso.Name="Torso" head.Anchored=false
+ local neck=Instance.new("Motor6D") neck.Part0=torso neck.Part1=head neck.C0=CFrame.new(0,1.5,0) neck.Parent=torso
+ h=Instance.new("Humanoid") h.Parent=body body.Parent=workspace
+ body:BreakJoints() assert(h.Health==100) task.wait(0.1) assert(h.Health==0)
  local kept=Instance.new("Model") local k0=part(V(1,1,1),CFrame.new(),kept) local k1=part(V(1,1,1),CFrame.new(),kept)
  local keep=Instance.new("Weld") keep.Part0=k0 keep.Part1=k1 keep.Parent=k0
  kept:BreakJoints() assert(keep.Parent==k0)
@@ -5193,7 +5204,7 @@ fn characters_move_as_they_do_in_studio() {
  local function rig(at)
   local m=game.Players:CreateHumanoidModelFromDescriptionAsync(Instance.new("HumanoidDescription"),Enum.HumanoidRigType.R15)
   m:PivotTo(CFrame.new(at)) m.Parent=workspace
-  return m, m:FindFirstChildOfClass("Humanoid"), m.PrimaryPart
+  return m, m:FindFirstChildOfClass("Humanoid"), m:FindFirstChild("HumanoidRootPart")
  end
  local function near(got, want, by) assert(math.abs(got-want)<=by, `{got}, not {want}`) end
  -- An NPC no script touches still falls to its feet and rests 3.192 studs up.
@@ -5379,6 +5390,7 @@ const RIGS: &str = r#"
  end
  local function rig(at,kind,yaw)
   local m=game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),kind or R15)
+  m.PrimaryPart=m:FindFirstChild("HumanoidRootPart")
   m:PivotTo(CFrame.new(at)*CFrame.Angles(0,math.rad(yaw or 0),0)) m.Parent=workspace
   return m.Humanoid,m.PrimaryPart
  end

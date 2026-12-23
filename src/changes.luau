@@ -56,6 +56,16 @@ return function(host, env)
 			end
 			send(to, "ChildAdded", o)
 		end
+		local class = get(o, "ClassName")
+		if class == "TouchTransmitter" and from and not to then
+			host.transmitterGone(o, from)
+		end
+		if
+			host.toolMoved
+			and (class == "Tool" or from and get(from, "ClassName") == "Tool" or to and get(to, "ClassName") == "Tool")
+		then
+			host.toolMoved(o, class, from, to)
+		end
 		if heard.AncestryChanged then
 			local function tell(node)
 				for _, child in get(node, "GetChildren")(node) do

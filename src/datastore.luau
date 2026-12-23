@@ -892,7 +892,16 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		return host.guise(store, if name == nil then "GlobalDataStore" else "DataStore")
 	end
+	-- Names and scopes hold 1 to 50 bytes.
+	local function checkName(what, text)
+		if text ~= nil and tostring(text) == "" then
+			error(`DataStore {what} can't be empty string`, 0)
+		elseif text ~= nil and #tostring(text) > 50 then
+			error(`DataStore {what} is too long`, 0)
+		end
+	end
 	host.method("DataStoreService", "GetDataStore", function(self, name, scope, options)
+		checkName("name", name)
 		assert(self.Parent == game, "DataStores are server-only")
 		assert(
 			options == nil or (typeof(options) == "Instance" and options:IsA("DataStoreOptions")),
@@ -905,6 +914,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			allScopes[name] = allScopes[name] or standardStore(tostring(name), nil)
 			return allScopes[name]
 		end
+		checkName("scope", scope)
 		scope = scope or "global"
 		stores[scope] = stores[scope] or {}
 		if not stores[scope][name] then
@@ -964,6 +974,8 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end
 	host.method("DataStoreService", "GetOrderedDataStore", function(self, name, scope)
 		assert(self.Parent == game, "DataStores are server-only")
+		checkName("name", name)
+		checkName("scope", scope)
 		scope = scope or "global"
 		orderedStores[scope] = orderedStores[scope] or {}
 		if orderedStores[scope][name] then
