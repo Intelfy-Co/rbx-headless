@@ -7,6 +7,7 @@
 - `<name>-client.txt` holds what a LocalScript with the same cases answers another way than the server script, with `(not run)` for cases that recording lacks.
 - `layouts`, `interfaces`, `texts` and `labels` run as the only LocalScript of a place, in a window of 1529 × 814. Their positions and sizes are recorded to five digits. `layouts` and `interfaces` make random trees of GUI objects, so a case is named by its kind and seed; `texts` leaves out wrapping to less than the width of a character or two.
 - `libraries` and `members` call, index and write to everything with every kind of argument and list answers that are the same together. `crossings` escapes bytes that are not plain text. `queries` casts rays and shapes at random blocks, wedges and balls and gives every query odd arguments; its numbers may differ by 0.0015.
+- `bodies` resizes R15 bodies by their scale values and puts accessories on and off, with numbers to three digits, and `births` lists the states of new humanoids frame by frame.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.

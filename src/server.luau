@@ -631,6 +631,7 @@ do
 		host.rawSet(players, "PreferredPlayers", 1)
 	end
 end
+host.accessories(host, shared)
 host.avatarRules(host)
 host.characterScripts(host)
 host.dataStoreOptions()

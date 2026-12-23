@@ -6,7 +6,7 @@
 -- reached with a little lag, and in the air by at most 8 radians a second.
 return function(host, parts, terrainParts)
 	local V, zero, up, flat = Vector3.new, Vector3.zero, Vector3.yAxis, Vector3.new(1, 0, 1)
-	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, leverage = 5.4, resist = 3.1, yield = 2.2 }
+	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9 }
 	-- The mean and the last velocity of a frame that goes from one velocity to another.
 	function WALK.toward(from, to, most, dt)
 		local piece = dt / WALK.pieces
@@ -50,40 +50,76 @@ return function(host, parts, terrainParts)
 		end
 		return true
 	end
-	-- A wall that a humanoid walks into turns it until its nearest side lies flat, faster
-	-- the further its corner is from its middle along the wall. AutoRotate holds it back.
-	-- Returns its new rotation, or nil when AutoRotate wins.
-	function WALK.press(auto, root, right, torso, normal, target, dt)
-		local into = -target:Dot(normal * flat)
-		if into <= 0.1 then
+	-- What a humanoid walks into turns it. It is a rigid body that its walk pushes on at
+	-- its middle, which touches the wall somewhere else: at a corner of its own until its
+	-- nearest side lies flat, or at the wall's edge, which it turns about until it slips
+	-- past. Friction holds it at up to about 17 degrees, and AutoRotate turns it back.
+	-- `from` and `to` are its middle before and after the frame, `v` its velocity and
+	-- `target` the one it walks at. Returns how far it moves, its velocity, how far it
+	-- turns and its speed of turning, or nil when nothing holds it.
+	function WALK.press(r, auto, contacts, from, to, v, target, torso, dt)
+		local list = {}
+		for i = 1, #contacts, 4 do
+			local part, n = parts[contacts[i]], (contacts[i + 2] * flat).Unit
+			if target:Dot(n) < -0.1 then
+				table.insert(list, {
+					arm = (contacts[i + 1] - to) * flat,
+					n = n,
+					t = n:Cross(up),
+					gap = math.max(0, contacts[i + 3]) + (from - to):Dot(n),
+					rub = if part then WALK.friction(r, part) else 0.3,
+					push = 0,
+					drag = 0,
+				})
+			end
+		end
+		if #list == 0 then
 			return nil
 		end
-		-- How far the body's front is turned from the wall, to the nearest side.
-		local back = right:Cross(up)
-		local across, ahead = right:Dot(normal), back:Dot(normal)
-		local s, c = math.abs(across), math.abs(ahead)
-		local arm = torso.X * c - torso.Z * s
-		local force = into * math.abs(arm)
-		if auto and force < WALK.yield then
-			return nil
-		elseif auto and force < WALK.resist then
-			return root.CFrame.Rotation
-		end
-		-- The turn that lays the front or back flat, or a side when the arm is negative.
-		local flatten = if arm >= 0 then math.asin(math.clamp(s, 0, 1)) else math.asin(math.clamp(c, 0, 1))
-		local sign = if across * ahead > 0 then 1 else -1
-		if arm < 0 then
-			sign = -sign
-		end
-		local rate = WALK.leverage * math.abs(arm)
+		local look = r.root.CFrame.LookVector
+		local left = 0
 		if auto then
-			-- AutoRotate helps when it turns the same way.
-			local look = root.CFrame.LookVector
-			local left = math.atan2(-auto.X, -auto.Z) - math.atan2(-look.X, -look.Z)
+			left = math.atan2(-auto.X, -auto.Z) - math.atan2(-look.X, -look.Z)
 			left = (left + math.pi) % (2 * math.pi) - math.pi
-			rate += WALK.turn * math.max(0, left * sign)
 		end
-		return CFrame.Angles(0, sign * math.min(flatten, rate * dt), 0) * root.CFrame.Rotation
+		-- Its inertia for turning, by its mass.
+		local inertia = WALK.inertia * (torso.X * torso.X + torso.Z * torso.Z)
+		local piece = dt / WALK.pieces
+		local share, cap = math.min(1, WALK.gain * piece), WALK.drive * piece
+		local spin, turned, moved = r.turning or 0, 0, zero
+		v *= flat
+		for _ = 1, WALK.pieces do
+			local change = (target - v) * share
+			v += if change.Magnitude > cap then change.Unit * cap else change
+			spin += (if auto then WALK.upright * (left - turned) else 0) * piece
+			spin /= 1 + WALK.steady * piece
+			for _, c in list do
+				c.push, c.drag = 0, 0
+			end
+			for _ = 1, 8 do
+				for _, c in list do
+					local lever = up:Cross(c.arm)
+					local speed = -(v + lever * spin):Dot(c.n) - math.max(0, c.gap) / piece
+					local most = lever:Dot(c.n)
+					local push = math.max(0, c.push + speed / (1 + most * most / inertia))
+					v += c.n * (push - c.push)
+					spin += most * (push - c.push) / inertia
+					c.push = push
+					local hold = lever:Dot(c.t)
+					local slide = -(v + lever * spin):Dot(c.t)
+					local drag = math.clamp(c.drag + slide / (1 + hold * hold / inertia), -c.rub * push, c.rub * push)
+					v += c.t * (drag - c.drag)
+					spin += hold * (drag - c.drag) / inertia
+					c.drag = drag
+				end
+			end
+			for _, c in list do
+				c.gap += (v + up:Cross(c.arm) * spin):Dot(c.n) * piece
+			end
+			turned += spin * piece
+			moved += v * piece
+		end
+		return moved, v, turned, spin
 	end
 	function WALK.bounce(r, part)
 		local own = r.root.CurrentPhysicalProperties

@@ -292,6 +292,7 @@ fn r15_rigs_stand_on_the_hip_height_roblox_presets() {
  mix.HumanoidRootPart.Anchored=true mix.Parent=workspace
  local at=mix.HumanoidRootPart.CFrame:PointToObjectSpace(mix.RightFoot.Position)
  assert((at-V(0.5546,-3.161,0)).Magnitude<1e-3 and (mix.Head.HatAttachment.Position-V(0,0.6949,0)).Magnitude<1e-3, tostring(at))
+ mix:Destroy()
  -- A part tagged as made for Rthro normal proportions keeps its size on an Rthro
  -- body and grows 60% on a classic one, as Roblox's scaling specification gives.
  local function head(kind)
@@ -5742,6 +5743,99 @@ fn legs_catch_and_hold_the_ground_as_in_studio() {
  task.wait(0.8)
  assert(inside.Position.Y<3.3,"in a block "..inside.Position.Y)
  for _,r in heights do near(r[1].Position.Y,r[2],0.005,"step "..r[3]) end
+"#
+    ));
+}
+/// Measured in Studio on 2026-12-22 and 2026-12-23: characters stand on, block and climb
+/// each other, and slip round the edge of a wall.
+#[test]
+fn characters_stand_on_and_block_each_other_as_in_studio() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local function add(kind,at,yaw) local h,root=rig(at,kind,yaw or -math.pi/2) return {h=h,root=root} end
+ local tops,walls,pushes,edges={},{},{},{}
+ for i,kind in {R6,R15} do
+  local z,stand=i*30,if kind==R6 then 3 else 3.192
+  -- One stands on the head of another.
+  local below=add(kind,V(0,stand,z))
+  local above=add(kind,V(0,stand+(if kind==R6 then 5.1 else 5.6),z))
+  table.insert(tops,{kind,above,below,if kind==R6 then 8 else 8.65})
+  -- An anchored one is a wall.
+  local held=add(kind,V(60,stand,z)) held.root.Anchored=true
+  table.insert(walls,{kind,add(kind,V(55,stand,z)),held})
+  -- A free one is pushed along, at less than walking speed.
+  table.insert(pushes,{kind,add(kind,V(115,stand,z)),add(kind,V(120,stand,z))})
+  -- One that walks at a wall with its middle 0.4 studs past the edge turns and slips round it.
+  part(V(1,12,20),V(180.5,6,z-10))
+  table.insert(edges,{kind,add(kind,V(177,stand,z+0.4))})
+ end
+ task.wait(0.3)
+ for _,list in {walls,pushes,edges} do for _,c in list do c[2].h:Move(V(1,0,0)) end end
+ task.wait(1)
+ for _,c in tops do near(c[2].root.Position.Y,c[4],0.03,"on a head") assert(c[2].h.FloorMaterial==Enum.Material.Plastic) end
+ for _,c in walls do
+  assert(c[2].root.Position.X<c[3].root.Position.X and c[3].root.Position.X==60,"walked through "..tostring(c[2].root.Position))
+ end
+ for _,c in pushes do
+  local moved=c[3].root.Position.X-120
+  assert(moved>3 and moved<14,"pushed "..moved)
+  assert(c[2].root.Position.X<c[3].root.Position.X)
+ end
+ for _,c in edges do assert(c[2].root.Position.X>181,"held by the edge "..tostring(c[2].root.Position)) end
+"#
+    ));
+}
+/// Measured in Studio on 2026-12-23: a jump shows Jumping for a whole frame, and
+/// FloorMaterial lasts while the floor is within the legs' reach.
+#[test]
+fn jumps_leave_the_floor_frame_by_frame_as_in_studio() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ for _,c in {{R6,50,"J1P F2P F4A L33P R35P"},{R6,20,"J1P F2P L8P R10P"},{R6,80,"J1P F2P F3A L53P R55P"},{R15,20,"J1P F2P L8P R10P"},{R15,5,"J1P F2P L3P R5P"},{R15,80,"J1P F2P F3A L53P R55P"}} do
+  local h,root=rig(V(#runs*12,if c[1]==R6 then 3 else 3.192,0),c[1])
+  h.UseJumpPower=true h.JumpPower=c[2]
+  table.insert(runs,{h=h,root=root,name=c[1].Name.." "..c[2],want=c[3],log={}})
+ end
+ task.wait(0.4)
+ for _,r in runs do r.y=r.root.Position.Y r.h.Jump=true end
+ for i=1,58 do
+  task.wait()
+  for _,r in runs do
+   local s,f=r.h:GetState().Name:sub(1,1),r.h.FloorMaterial.Name:sub(1,1)
+   if s..f~=r.last then r.last=s..f table.insert(r.log,s..i..f) end
+   if i==3 and r.name=="R6 50" then near(r.root.Position.Y-r.y,2.46,0.02,"rise") end
+  end
+ end
+ for _,r in runs do assert(table.concat(r.log," ")==r.want,`{r.name}: {table.concat(r.log," ")}`) end
+"#
+    ));
+}
+/// Measured in Studio on 2026-12-22: a loose hat is worn by the first living humanoid
+/// without one that touches it.
+#[test]
+fn humanoids_pick_up_loose_hats_by_touch() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local function hat(at,class)
+  local a,h=Instance.new(class or "Accessory"),Instance.new("Part")
+  h.Name,h.Size,h.Position,h.Anchored,h.CanCollide="Handle",V(1,1,1),at,true,false
+  local t=Instance.new("Attachment") t.Name="HatAttachment" t.Parent=h
+  h.Parent=a a.Parent=workspace
+  return a
+ end
+ local h,root=rig(V(0,3.192,0),R15,-math.pi/2)
+ local first,second,shut=hat(V(6,3,0)),hat(V(10,3,0),"Hat"),hat(V(3,3,0))
+ shut.Handle.CanTouch=false
+ task.wait(0.2)
+ h:Move(V(1,0,0))
+ task.wait(1.2)
+ assert(root.Position.X>12,tostring(root.Position))
+ assert(first.Parent==h.Parent and second.Parent==workspace and shut.Parent==workspace)
+ assert(first.Handle:FindFirstChild("AccessoryRigidConstraint"))
 "#
     ));
 }

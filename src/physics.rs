@@ -38,7 +38,7 @@ use mlua::{Error, Result, UserDataRef as Ref};
 use parry3d::{
     bounding_volume::{Aabb, BoundingVolume},
     math::{Pose, Rot3, Vector as V},
-    query::{self, ShapeCastOptions},
+    query::{self, ContactManifold, PersistentQueryDispatcher, ShapeCastOptions},
     shape::{Ball, Cuboid, Shape, SharedShape},
 };
 use std::{
@@ -372,7 +372,28 @@ impl World {
     // below the feet. `walkable` is the cosine of the steepest slope that holds it.
     // What a climber's eyes find: the nearest part each of a fan of level rays hits, with
     // its distance and normal. The rays leave a line up from `from`, `step` apart.
-    fn rungs(&self, from: V, step: f32, count: usize, d: V) -> Vec<Option<(u32, f32, V)>> {
+    // Only parts that reach into a box around the rays count, up to the height ceiling.
+    fn rungs(
+        &self,
+        from: V,
+        step: f32,
+        count: usize,
+        d: V,
+        ceiling: f32,
+    ) -> Vec<Option<(u32, f32, V)>> {
+        let half = V::new(
+            d.length() / 2.,
+            (ceiling - from.y) / 2. - 0.005,
+            d.length() / 2.,
+        );
+        if half.y <= 0. {
+            return vec![];
+        }
+        let space = Cuboid::new(half);
+        let at = Pose::new(
+            from + d / 2. + V::Y * (half.y + 0.005),
+            V::Y * (-d.z).atan2(d.x),
+        );
         let top = from + V::Y * (step * count as f32);
         let ids: Vec<u32> = self
             .nearby(&Aabb::new(
@@ -381,8 +402,11 @@ impl World {
             ))
             .into_iter()
             .filter(|id| {
-                (self.parts[id].solid || self.flesh.contains(id))
+                let part = &self.parts[id];
+                (part.solid || self.flesh.contains(id))
                     && !self.ignore.borrow().contains(id)
+                    && query::intersection_test(&at, &space, &part.pose, part.shape.as_ref())
+                        .is_ok_and(|h| h.intersecting)
             })
             .collect();
         if ids.is_empty() {
@@ -412,8 +436,8 @@ impl World {
     }
     fn footing(&self, p: V, b: &Figure, stand: f32, walkable: f32) -> Option<(f32, V, u32)> {
         let half = b.torso;
-        let start = p - V::Y * (half.y - 0.05);
-        let length = stand * 1.7 - half.y + 0.05;
+        let start = p - V::Y * (half.y * 0.8 + 0.001);
+        let length = stand * 1.7 - half.y * 0.8;
         if length <= 0. {
             return None;
         }
@@ -537,6 +561,57 @@ impl World {
     }
 }
 type Glide = (V, V, u32, Option<(u32, V, f32)>);
+impl World {
+    // The upright surfaces that a body touches: for each way they face, the part, the
+    // place, the normal and the gap at both ends of the stretch where it touches them.
+    fn brace(&self, p: V, b: &Figure) -> Vec<(u32, V, V, f32)> {
+        let mut found: Vec<(u32, V, V, f32)> = vec![];
+        for (at, shape) in &b.boxes {
+            let pose = Pose::from_parts(p + *at, b.turn);
+            for id in self.nearby(&shape.compute_aabb(&pose).loosened(0.05)) {
+                if !self.blocks(id) {
+                    continue;
+                }
+                let part = &self.parts[&id];
+                let mut manifolds: Vec<ContactManifold<(), ()>> = vec![];
+                let _ = query::DefaultQueryDispatcher.contact_manifolds(
+                    &part.pose.inv_mul(&pose),
+                    part.shape.as_ref(),
+                    shape,
+                    0.05,
+                    &mut manifolds,
+                    &mut None,
+                );
+                for m in &manifolds {
+                    let n = part.pose.rotation * m.local_n1;
+                    if n.y.abs() < 0.5 {
+                        found.extend(
+                            m.points
+                                .iter()
+                                .filter(|c| c.dist < 0.05)
+                                .map(|c| (id, part.pose * c.local_p1, n, c.dist)),
+                        );
+                    }
+                }
+            }
+        }
+        let mut ends: Vec<(u32, V, V, f32)> = vec![];
+        while let Some(&(.., n, _)) = found.first() {
+            let (group, rest): (Vec<_>, Vec<_>) =
+                found.into_iter().partition(|c| c.2.dot(n) > 0.98);
+            found = rest;
+            let least = group.iter().map(|c| c.3).fold(f32::MAX, f32::min);
+            let along = n.cross(V::Y);
+            let mut near: Vec<_> = group.into_iter().filter(|c| c.3 < least + 0.01).collect();
+            near.sort_by(|a, b| along.dot(a.1).total_cmp(&along.dot(b.1)));
+            ends.push(near[0]);
+            if near.len() > 1 {
+                ends.push(near[near.len() - 1]);
+            }
+        }
+        ends
+    }
+}
 // What of a character collides: its torso and head, turned about the vertical. Its
 // limbs pass through everything.
 struct Figure {
@@ -663,6 +738,7 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             let mut world = scene.borrow_mut();
             world.change(id, None);
             world.owners.remove(&id);
+            world.flesh.remove(&id);
             Ok(())
         })?,
     )?;
@@ -772,18 +848,19 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
         "rungs",
         lua.create_function(
             move |lua,
-                  (from, step, count, d, ignore): (
+                  (from, step, count, d, ceiling, ignore): (
                 Ref<Vector3>,
                 f32,
                 usize,
                 Ref<Vector3>,
+                f32,
                 Option<Vec<u32>>,
             )| {
                 let world = scene.borrow();
                 world
                     .ignore
                     .replace(ignore.unwrap_or_default().into_iter().collect());
-                let found = world.rungs(vec(&from), step, count, vec(&d));
+                let found = world.rungs(vec(&from), step, count, vec(&d), ceiling);
                 world.ignore.borrow_mut().clear();
                 if found.iter().all(Option::is_none) {
                     return Ok(None);
@@ -830,6 +907,39 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     None => (None, None, None),
                 };
                 Ok((lua_vec(p), lua_vec(v), floor, id, n, into))
+            },
+        )?,
+    )?;
+    // brace lists the ends of what a body touches, five values each.
+    let scene = w.clone();
+    host.set(
+        "brace",
+        lua.create_function(
+            move |lua,
+                  (p, right, torso, at, head, ignore): (
+                Ref<Vector3>,
+                Ref<Vector3>,
+                Ref<Vector3>,
+                Option<Ref<Vector3>>,
+                Option<Ref<Vector3>>,
+                Option<Vec<u32>>,
+            )| {
+                let world = scene.borrow();
+                world
+                    .ignore
+                    .replace(ignore.unwrap_or_default().into_iter().collect());
+                let head = at.zip(head).map(|(a, h)| (vec(&a), vec(&h)));
+                let figure = Figure::new(vec(&right), vec(&torso), head);
+                let found = world.brace(vec(&p), &figure);
+                world.ignore.borrow_mut().clear();
+                let out = lua.create_table()?;
+                for (i, (id, at, n, gap)) in found.into_iter().enumerate() {
+                    out.raw_set(4 * i + 1, id)?;
+                    out.raw_set(4 * i + 2, lua_vec(at))?;
+                    out.raw_set(4 * i + 3, lua_vec(n))?;
+                    out.raw_set(4 * i + 4, gap)?;
+                }
+                Ok(out)
             },
         )?,
     )?;

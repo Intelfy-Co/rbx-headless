@@ -177,3 +177,8 @@ texts: size LuckiestGuy 3 60: a line in Studio is a pixel wider or narrower, or 
 texts: size SourceSans 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size SourceSans 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place
 labels: parent X label X scale UIListLayout wrap false: Studio measures the label again after a change of text and then counts it as fitting
+bodies: R15 on a body in ReplicatedStorage: Studio leaves the Handle of a body outside the Workspace a little below its place
+bodies: R6 on a body in ReplicatedStorage: Studio places a welded Handle only once the body is in the Workspace
+bodies: R6 a Handle taken out: Studio places a welded Handle at the next step, and this one left before it
+births: R15 machine off, on: Studio finds no floor for one frame once the states run again
+births: R6 dead before, state: a fallen body that is still getting up lands a frame later in Studio

@@ -17716,7 +17716,7 @@ fn character_accessories_limbs_moves_and_touches() {
         assert(h:GetLimb(c.UpperTorso) == Enum.Limb.Torso)
         assert(h:GetLimb(c.HumanoidRootPart) == Enum.Limb.Unknown)
         assert(not pcall(h.GetLimb, h, workspace.Terrain))
-        -- An accessory welds its Handle to the body part with a matching attachment.
+        -- A constraint joins an accessory's Handle to the body part with a matching attachment.
         assert(#h:GetAccessories() == 0)
         local hat, handle = Instance.new("Accessory"), Instance.new("Part")
         handle.Name, handle.Parent = "Handle", hat
@@ -17724,10 +17724,9 @@ fn character_accessories_limbs_moves_and_touches() {
         a.Name, a.CFrame, a.Parent = "HatAttachment", CFrame.new(0, -0.5, 0), handle
         b.CFrame = CFrame.new(0, 0.6, 0)
         h:AddAccessory(hat)
-        local weld = handle:FindFirstChild("AccessoryWeld")
-        assert(hat.Parent == c and weld and weld.Part0 == handle and weld.Part1 == c.Head)
-        assert(weld.C0 == a.CFrame and weld.C1 == b.CFrame)
-        assert((handle.Position - c.Head.Position - Vector3.new(0, 1.1, 0)).Magnitude < 1e-4)
+        local link = handle:FindFirstChild("AccessoryRigidConstraint")
+        assert(hat.Parent == c and link and link.Attachment0 == a and link.Attachment1 == b)
+        assert((handle.Position - c.Head.Position - b.Position + a.Position).Magnitude < 1e-4)
         -- Without a matching attachment it stays loose on the character.
         local loose = Instance.new("Accessory")
         h:AddAccessory(loose)
@@ -17945,6 +17944,8 @@ fn avatar_collision_rules_add_a_single_collider_and_hitbox() {
         local handle = Instance.new("Part")
         handle.Name, handle.Size, handle.CanCollide, handle.Parent = "Handle", Vector3.one, true, hat
         hat.Parent = c
+        assert(not handle.CanCollide)
+        handle.CanCollide = true
         c.Humanoid:ApplyAvatarRulesAsync({ AvatarRules = { AvatarCollisionRules = {
             CollisionMode = Enum.AvatarSettingsCollisionMode.SingleCollider,
             TouchAndQueryDetectionMode = "UseHitbox",
@@ -18033,7 +18034,7 @@ fn avatar_accessory_and_clothing_rules_override_strip_and_limit() {
         for _, d in names.Crown.Handle:GetChildren() do
             kinds[d.ClassName] = true
         end
-        assert(kinds.ModuleScript and kinds.Beam and kinds.Weld and not kinds.Sound and not kinds.Script and not kinds.LocalScript)
+        assert(kinds.ModuleScript and kinds.Beam and kinds.RigidConstraint and not kinds.Sound and not kinds.Script and not kinds.LocalScript)
         assert(not kinds.ParticleEmitter and not kinds.PointLight and not kinds.Fire)
         assert(names.Crown.Handle.SurfaceAppearance.EmissiveStrength == 0 and names.Hair.Handle.SurfaceAppearance.EmissiveStrength == 0)
         h:ApplyAvatarRulesAsync({ AvatarRules = { AvatarAccessoryRules = { HairAccessoryOverride = 0 } } })
@@ -18336,7 +18337,7 @@ fn descriptions_load_accessories_clothing_faces_and_scales_from_assets() {
         task.wait(0.3)
 
         -- The avatar's accessories attach to the rig's attachments and move with it.
-        assert(#h:GetAccessories() == 2 and c.Cap.Handle.AccessoryWeld.Part1 == c.Head)
+        assert(#h:GetAccessories() == 2 and c.Cap.Handle.AccessoryRigidConstraint.Attachment1 == c.Head.HatAttachment)
         -- The attachments sit where Studio puts them on the default body.
         assert((c.Cap.Handle.Position - c.Head.Position - V(0, 0.5896, 0)).Magnitude < 1e-3)
         assert((c.Wings.Handle.Position - c.UpperTorso.Position - V(0, -0.2547, 0.502)).Magnitude < 1e-3)
@@ -18550,6 +18551,7 @@ fn body_part_and_animation_assets_load_onto_characters() {
         assert((knee.Attachment0.WorldPosition - knee.Attachment1.WorldPosition).Magnitude < 1e-3)
         assert(model.LeftLowerLeg.LeftKneeBallSocket.Attachment0 == knee.Attachment0)
         assert(math.abs(model.LeftFoot.Position.Y - (model.HumanoidRootPart.Position.Y - 4.7)) < 1e-3, tostring(model.LeftFoot.Position))
+        model:Destroy()
         -- A character stands on its new legs, and an Animate script takes the animations.
         local floor = Instance.new("Part")
         floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(100, 1, 100), V(0, -0.5, 0), workspace
