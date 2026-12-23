@@ -36,6 +36,10 @@ type HashMap<K, T> = std::collections::HashMap<K, T, BuildHasherDefault<Mix>>;
 const EDGE: f32 = 5e-4;
 // How far terrain gets into the next stud before it counts there.
 const SKIN: f32 = 0.01035;
+// How many materials there are, and how many Studio numbers lower than plastic, whose area
+// is 0 here.
+const MATERIALS: u32 = 45;
+const PLASTIC: u32 = 20;
 const LEAP: i32 = 6;
 const SIDES: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
@@ -222,7 +226,7 @@ fn heights(b: &Body, x: i32, z: i32) -> Vec<(i32, i32)> {
         TypedShape::ConvexPolyhedron(hull) if b.carved => {
             Vec::from_iter(clipped(hull, &b.pose, x, z))
         }
-        _ => Vec::from_iter(filled(b.shape.as_ref(), &b.pose, &b.bounds, x, z)),
+        _ => Vec::from_iter(filled(b, x, z)),
     }
 }
 /// What a span of terrain has for its part: this and the material.
@@ -339,56 +343,94 @@ fn wedge(shape: &dyn Shape) -> Option<(V, Vec<V>)> {
     let own = hull.points().iter().all(|p| cornered(p) && fits(p));
     own.then_some((half, slopes))
 }
+// Where the middle of the lowest cell in a column is as a block sees it, and the heights the
+// block may fill there: only cells its bounds reach into. Studio goes there cell by cell from
+// the first corner of the bounds, in single precision, and what that rounds decides where a
+// slope passes right through a middle.
+fn stepped(b: &Body, half: V, x: i32, z: i32) -> Option<(V, i32, i32)> {
+    let [right, up, back] = b.sides;
+    let reach =
+        |k: usize| (right[k].abs() * half.x + up[k].abs() * half.y) + back[k].abs() * half.z;
+    let first: [i32; 3] =
+        std::array::from_fn(|k| (b.pose.translation[k] - reach(k)).floor() as i32);
+    let end = |k: usize| (b.pose.translation[k] + reach(k)).ceil() as i32;
+    if x < first[0] || x >= end(0) || z < first[2] || z >= end(2) {
+        return None;
+    }
+    let from = V::from_array(std::array::from_fn(|k| {
+        first[k] as f32 + 0.5 - b.pose.translation[k]
+    }));
+    let seen = |side: V| {
+        let y = from.y.mul_add(side.y, from.x * side.x);
+        from.z.mul_add(side.z, y)
+    };
+    let mut at = V::new(seen(right), seen(up), seen(back));
+    for (k, to) in [(0, x), (2, z)] {
+        let step = V::new(right[k], up[k], back[k]);
+        for _ in first[k]..to {
+            at += step;
+        }
+    }
+    Some((at, first[1], end(1)))
+}
 // The heights a convex shape fills in the column of a cell, in whole studs: those whose
 // middle is within half a stud of it. For a block that is along its own sides, and so it is
 // for a wedge, whose slopes reach half a stud further level with its base, not upwards.
-fn filled(shape: &dyn Shape, pose: &Pose, bounds: &Aabb, x: i32, z: i32) -> Option<(i32, i32)> {
-    const NEAR: f32 = 0.5 - EDGE;
-    let (cx, cz) = (x as f32 + 0.5, z as f32 + 0.5);
-    let (below, above) = (bounds.mins.y - 1., bounds.maxs.y + 1.);
+fn filled(b: &Body, x: i32, z: i32) -> Option<(i32, i32)> {
+    let (shape, pose, bounds) = (b.shape.as_ref(), &b.pose, &b.bounds);
     let block = (shape.as_cuboid().map(|b| (b.half_extents, vec![]))).or_else(|| wedge(shape));
-    let (from, to) = if let Some((half, slopes)) = block {
-        let at = pose.inverse_transform_point(V::new(cx, below, cz));
-        let up = pose.rotation.inverse() * V::Y;
-        let half = half + V::splat(NEAR);
-        let (mut from, mut to) = (0f32, above - below);
-        for k in 0..3 {
-            if up[k].abs() < 1e-6 {
-                if at[k].abs() > half[k] {
-                    return None;
-                }
-                continue;
+    if let Some((half, slopes)) = block {
+        let (at, first, end) = stepped(b, half, x, z)?;
+        let [right, up, back] = b.sides;
+        let up = V::new(right.y, up.y, back.y);
+        // How many cells up from the first it starts and ends.
+        let (mut from, mut to) = (f64::MIN, f64::MAX);
+        let dot = |a: V, b: V| {
+            (0..3)
+                .map(|k| f64::from(a[k]) * f64::from(b[k]))
+                .sum::<f64>()
+        };
+        let mut within = |rise: f64, room: f64| {
+            if rise.abs() < 1e-6 {
+                return room > 0.;
             }
-            let (a, b) = ((-half[k] - at[k]) / up[k], (half[k] - at[k]) / up[k]);
-            (from, to) = (from.max(a.min(b)), to.min(a.max(b)));
-        }
-        for n in slopes {
-            // Half a stud sideways, or up where the slope is steep.
-            let wide = (n.x.abs() + n.z.abs()).min(n.y.abs());
-            let (rise, room) = (n.dot(up), NEAR * wide - n.dot(at));
-            if rise > 1e-6 {
+            if rise > 0. {
                 to = to.min(room / rise);
-            } else if rise < -1e-6 {
+            } else {
                 from = from.max(room / rise);
-            } else if room < 0. {
+            }
+            from < to
+        };
+        for k in 0..3 {
+            let (at, rise) = (f64::from(at[k]), f64::from(up[k]));
+            let room = f64::from(half[k]) + 0.5;
+            if !within(rise, room - at) || !within(-rise, room + at) {
                 return None;
             }
         }
-        if from > to {
-            return None;
+        for n in slopes {
+            // Half a stud sideways, or up where the slope is steep.
+            let wide = f64::from((n.x.abs() + n.z.abs()).min(n.y.abs())) / 2.;
+            if !within(dot(n, up), wide - dot(n, at)) {
+                return None;
+            }
         }
-        (below + from, below + to)
-    } else {
-        // A ball let through the column from below and from above.
-        let ball = Ball::new(NEAR);
-        let meet = |y: f32, way: f32| {
-            let at = Pose::from_translation(V::new(cx, y, cz));
-            let options = query::ShapeCastOptions::with_max_time_of_impact(above - below);
-            let hit = query::cast_shapes(&at, V::Y * way, &ball, pose, V::ZERO, shape, options);
-            Some(y + way * hit.ok()??.time_of_impact)
-        };
-        (meet(below, 1.)?, meet(above, -1.)?)
+        let lo = (from.floor() as i32).saturating_add(1).max(0);
+        let hi = (to.ceil() as i32).min(end - first);
+        return (lo < hi).then_some((first + lo, first + hi));
+    }
+    // A ball let through the column from below and from above.
+    const NEAR: f32 = 0.5 - EDGE;
+    let (cx, cz) = (x as f32 + 0.5, z as f32 + 0.5);
+    let (below, above) = (bounds.mins.y - 1., bounds.maxs.y + 1.);
+    let ball = Ball::new(NEAR);
+    let meet = |y: f32, way: f32| {
+        let at = Pose::from_translation(V::new(cx, y, cz));
+        let options = query::ShapeCastOptions::with_max_time_of_impact(above - below);
+        let hit = query::cast_shapes(&at, V::Y * way, &ball, pose, V::ZERO, shape, options);
+        Some(y + way * hit.ok()??.time_of_impact)
     };
+    let (from, to) = (meet(below, 1.)?, meet(above, -1.)?);
     let (lo, hi) = ((from - 0.5).ceil() as i32, (to - 0.5).floor() as i32 + 1);
     (lo < hi).then_some((lo, hi))
 }
@@ -475,12 +517,9 @@ impl<'a> Search<'a> {
         for (lo, hi, ..) in marks.iter().filter(|m| m.3) {
             opened(&mut spans, *lo, *hi);
         }
-        spans.sort_unstable_by_key(|s| {
-            // Of two tops as high a small one shows, such as a rug's in a floor.
-            let part = self.world.parts.get(&s.2);
-            let size = part.map_or(V::splat(1e6), |b| b.bounds.extents());
-            (Reverse((s.1, s.0)), (size.x * size.z) as i64, s.2)
-        });
+        // Of what ends at the same height the material counts that Studio numbers highest.
+        let area = |id: u32| self.world.areas.get(&id).copied().unwrap_or(0);
+        spans.sort_unstable_by_key(|s| (Reverse((s.1, (area(s.2) + PLASTIC) % MATERIALS)), s.2));
         let mut floors: Vec<Floor> = vec![];
         // The bottom of what is above.
         let mut above = i32::MAX;
@@ -488,7 +527,7 @@ impl<'a> Search<'a> {
             let terrain = part >= GROUND;
             if hi < above && !(terrain && part & BELOW != 0) {
                 let room = if above == i32::MAX { above } else { above - hi };
-                let area = self.world.areas.get(&part).copied().unwrap_or(0);
+                let area = area(part);
                 floors.push(Floor {
                     y: hi,
                     room,

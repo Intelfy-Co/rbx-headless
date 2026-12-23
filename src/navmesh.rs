@@ -18,7 +18,7 @@ const LEAST: u32 = 8;
 const OUTSIDE: u32 = 0x8000;
 const REGION: u32 = 0xffff;
 const BORDER: u32 = 0x10000;
-// The ground goes on past a side, as another area or too low to stand on.
+// The ground goes on past a side, as another area.
 const CHANGE: u32 = 0x20000;
 // A floor of a column: its height, the room above it and its area.
 pub type Floor = (i32, i32, u32);
@@ -33,10 +33,11 @@ struct Span {
     area: u32,
     region: u32,
     next: [u32; 4],
-    // The sides past which the ground goes on too low to stand on, a bit for each.
-    low: u8,
 }
 const NONE: u32 = u32::MAX;
+// The area of ground too low to stand on. It is a region of its own while the mesh is made,
+// and is left out of it at the end.
+const LOW: u32 = u32::MAX;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Corner {
@@ -224,9 +225,14 @@ pub fn edges(
     z: i32,
     around: i32,
     height: i32,
-    floors: impl FnMut(i32, i32) -> Vec<Floor>,
+    mut floors: impl FnMut(i32, i32) -> Vec<Floor>,
 ) -> Vec<Edge> {
-    let mut edges = Field::new(x, z, around, height, floors).edges(around);
+    let high = |i, k| {
+        let mut all = floors(i, k);
+        all.retain(|f| f.1 >= height);
+        all
+    };
+    let mut edges = Field::new(x, z, around, height, high).edges(around);
     for e in &mut edges {
         (e.0, e.1) = (e.0 + x - around, e.1 + z - around);
     }
@@ -249,24 +255,21 @@ impl Field {
         mut floors: impl FnMut(i32, i32) -> Vec<Floor>,
     ) -> Self {
         let mut spans = vec![];
-        let mut lows: HashMap<(i32, i32), Vec<i32>> = HashMap::new();
         let side = TILE + 2 * around;
         let mut cells = Vec::with_capacity((side * side) as usize);
         for k in 0..side {
             for i in 0..side {
                 let first = spans.len() as u32;
                 for (y, room, area) in floors(x + i - around, z + k - around).into_iter().rev() {
-                    if room >= height {
+                    let area = if room >= height { area } else { LOW };
+                    if room >= 1 {
                         spans.push(Span {
                             y,
                             room,
                             area,
                             region: 0,
                             next: [NONE; 4],
-                            low: 0,
                         });
-                    } else {
-                        lows.entry((i, k)).or_default().push(y);
                     }
                 }
                 cells.push((first, spans.len() as u32));
@@ -281,13 +284,11 @@ impl Field {
                         let near = field.at(i + dx, k + dz).find(|n| {
                             let there = field.spans[*n];
                             let top = |s: Span| s.y.saturating_add(s.room);
-                            top(here).min(top(there)) - here.y.max(there.y) >= height
+                            let low = here.area == LOW || there.area == LOW;
+                            let least = if low { 0 } else { height };
+                            top(here).min(top(there)) - here.y.max(there.y) >= least
                                 && (here.y - there.y).abs() <= CLIMB
                         });
-                        let low = lows.get(&(i + dx, k + dz)).filter(|_| near.is_none());
-                        if low.is_some_and(|l| l.iter().any(|y| (here.y - y).abs() <= CLIMB)) {
-                            field.spans[s].low |= 1 << dir;
-                        }
                         field.spans[s].next[dir] = near.map_or(NONE, |n| n as u32);
                     }
                 }
@@ -640,12 +641,7 @@ impl Field {
             if open[s] & (1 << dir) != 0 {
                 let (y, edge) = self.corner(s, dir);
                 let (dx, dz) = [(0, 1), (1, 1), (1, 0), (0, 0)][dir];
-                let end = if self.spans[s].low & (1 << dir) != 0 {
-                    CHANGE
-                } else {
-                    0
-                };
-                let region = self.beside(s, dir).map_or(end, |n| {
+                let region = self.beside(s, dir).map_or(0, |n| {
                     let other = self.spans[n].area != self.spans[s].area;
                     self.spans[n].region | if other { CHANGE } else { 0 }
                 });
@@ -855,6 +851,13 @@ impl Tile {
         let (off, at) = self.nearest(polygon, x, z);
         (off, at.1)
     }
+    // The least and the greatest height of a polygon's corners.
+    pub fn heights(&self, polygon: usize) -> (i32, i32) {
+        let y = |i: &usize| self.corners[*i].y;
+        let p = &self.polygons[polygon];
+        let least = p.iter().map(y).min().unwrap_or(0);
+        (least, p.iter().map(y).max().unwrap_or(0))
+    }
     // No polygon is nearer than its box, which is quicker to tell.
     pub fn beyond(&self, polygon: usize, x: f32, z: f32) -> f32 {
         let b = self.boxes[polygon];
@@ -983,6 +986,9 @@ impl Tile {
                 v += 1;
             }
         }
+        let mut kept = tile.areas.iter().map(|a| *a != LOW);
+        tile.polygons.retain(|_| kept.next().unwrap_or(true));
+        tile.areas.retain(|a| *a != LOW);
         for c in &mut tile.corners {
             c.x += x - 1;
             c.z += z - 1;
