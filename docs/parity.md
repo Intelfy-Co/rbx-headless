@@ -616,14 +616,14 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 528. [x] **Tools changing hands.** (#95) Every way to equip, drop, unequip and destroy a tool, from inside its own Equipped handler too, and while characters load, die and go, in Studio's order: 71 cases, and the same with deferred signals.
 529. [x] **Falling out of the world.** (#95) Models, tools and accessories go with their last part, models with a Humanoid stay and die, and old characters are destroyed a second after they leave.
 530. [x] **A PrimaryPart that leaves its model.** (#95) The model keeps its pivot as WorldPivot and loses its PrimaryPart, in Studio's order of signals.
-531. [x] **One stream from the server.** Remote messages and changes to properties, names, attributes, tags and the tree reach a client in the order the server first made them, after PreRender in the next frame, with the values they have when it is sent. 169 recorded cases of a server script and a LocalScript cover this and the next six items: all match, and so do 167 with deferred signals.
-532. [x] **Instances arrive one by one.** Each comes without its children, which follow it, and references to what has not come are set once it does. One that left and comes back is the same instance, with what the client put in it.
-533. [x] **What the server destroys.** A client's copy is destroyed with it, children by themselves and in turn, while what the client's scripts put there stays whole. What only left its parent is not destroyed, and can still be sent through a remote.
-534. [x] **Characters reach a client in Studio's order.** The Backpack, then the empty model, CharacterRemoving, the old interfaces, CharacterAdded, Character and the new interfaces.
-535. [x] **Messages that waited for a listener.** The first connection gets them before Connect returns, Once takes one and loses the rest, and Wait leaves them.
-536. [x] **BindToRenderStep twice and inside.** A name bound twice runs twice and goes with one unbind, and what is bound during the step still runs if its priority is to come.
-537. [x] **Tag signals in order.** CollectionService tells of each instance right after its DescendantAdded or DescendantRemoving, not after the whole branch.
-538. [x] **Corpses a client simulates.** The HumanoidRootPart of a dead R15 body meets its own limbs there as on the server, so the body stays standing, as 23 of 24 did in Studio.
+531. [x] **One stream from the server.** (#96) Remote messages and changes to properties, names, attributes, tags and the tree reach a client in the order the server first made them, after PreRender in the next frame, with the values they have when it is sent. 169 recorded cases of a server script and a LocalScript cover this and the next six items: all match, and so do 167 with deferred signals.
+532. [x] **Instances arrive one by one.** (#96) Each comes without its children, which follow it, and references to what has not come are set once it does. One that left and comes back is the same instance, with what the client put in it.
+533. [x] **What the server destroys.** (#96) A client's copy is destroyed with it, children by themselves and in turn, while what the client's scripts put there stays whole. What only left its parent is not destroyed, and can still be sent through a remote.
+534. [x] **Characters reach a client in Studio's order.** (#96) The Backpack, then the empty model, CharacterRemoving, the old interfaces, CharacterAdded, Character and the new interfaces.
+535. [x] **Messages that waited for a listener.** (#96) The first connection gets them before Connect returns, Once takes one and loses the rest, and Wait leaves them.
+536. [x] **BindToRenderStep twice and inside.** (#96) A name bound twice runs twice and goes with one unbind, and what is bound during the step still runs if its priority is to come.
+537. [x] **Tag signals in order.** (#96) CollectionService tells of each instance right after its DescendantAdded or DescendantRemoving, not after the whole branch.
+538. [x] **Corpses a client simulates.** (#96) The HumanoidRootPart of a dead R15 body meets its own limbs there as on the server, so the body stays standing, as 23 of 24 did in Studio.
 
 ## Keeping it current
 
