@@ -6,6 +6,7 @@
 use crate::drives::{self, AXES, Aim, Drive};
 use crate::impact::{self, Impact, Point};
 use crate::physics::Body;
+use crate::terrain::Surface;
 use lune_roblox::datatypes::types::{CFrame, Vector3};
 use mlua::{Lua, Result, Table, UserDataRef as Ref};
 use rapier3d::geometry::NEW_CONTACT_BIT;
@@ -14,7 +15,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     rc::Rc,
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 fn vec(v: &Vector3) -> Vector {
@@ -113,6 +114,10 @@ struct Dynamics {
     ground: Option<RigidBodyHandle>,
     // Pairs of part ids that never collide, lower id first.
     apart: BTreeSet<(u32, u32)>,
+    // Terrain's surfaces by their numbers, and the friction and elasticity of each
+    // material with their weights.
+    grounds: HashMap<u32, Arc<Surface>>,
+    earth: Vec<[f32; 4]>,
     // Character capsules' bodies.
     capsules: HashSet<RigidBodyHandle>,
     // Fixed parts with a velocity, as conveyor belts have: bodies that move by it for
@@ -173,6 +178,9 @@ fn weighted(a: f32, wa: f32, b: f32, wb: f32) -> f32 {
 // touches only loose bodies: the character controller handles the rest.
 struct Apart<'a> {
     apart: &'a BTreeSet<(u32, u32)>,
+    // Terrain's surfaces by their numbers, and what each material is like.
+    grounds: &'a HashMap<u32, Arc<Surface>>,
+    earth: &'a [[f32; 4]],
     capsules: &'a HashSet<RigidBodyHandle>,
     // How many steps bodies take in this frame, one unless it says more, and in the last.
     // Only the first of those of a long step finds what is hit: `met` is what overlapped
@@ -227,8 +235,8 @@ impl PhysicsHooks for Apart<'_> {
         let mix = |x: f32, y: f32, at: u32| {
             weighted(x, weight(a.user_data, at), y, weight(b.user_data, at))
         };
-        let friction = mix(a.friction(), b.friction(), 32);
-        let bounce = mix(a.restitution(), b.restitution(), 64);
+        let mut friction = mix(a.friction(), b.friction(), 32);
+        let mut bounce = mix(a.restitution(), b.restitution(), 64);
         let bodies = c.bodies;
         let velocity = |h: Option<RigidBodyHandle>, at: Vector| {
             h.map_or(Vector::ZERO, |h| {
@@ -245,6 +253,21 @@ impl PhysicsHooks for Apart<'_> {
         let Some(m) = c.rigid_mut() else {
             return;
         };
+        // Terrain is of the material it has where it is touched.
+        if let Some(at) = m.solver_contacts.first() {
+            let sides = [
+                (a, b, m.manifold.subshape1, at.anchor1),
+                (b, a, m.manifold.subshape2, at.anchor2),
+            ];
+            for (ground, part, triangle, at) in sides {
+                let Some(s) = self.grounds.get(&(ground.user_data as u32)) else {
+                    continue;
+                };
+                let own = self.earth[usize::from(s.material(triangle, at))];
+                friction = weighted(part.friction(), weight(part.user_data, 32), own[0], own[2]);
+                bounce = weighted(part.restitution(), weight(part.user_data, 64), own[1], own[3]);
+            }
+        }
         (*m.friction, *m.restitution) = (friction, bounce);
         if walker {
             return;
@@ -783,6 +806,11 @@ fn world(lua: &Lua) -> Result<Table> {
                     d.belts.insert(key, (h, pose));
                 } else {
                     let c = collider(&part, None)?;
+                    let kind: String = part.get("kind")?;
+                    if let Some(s) = crate::terrain::surface(&kind) {
+                        d.grounds.retain(|_, s| Arc::strong_count(s) > 1);
+                        d.grounds.insert(c.user_data as u32, s);
+                    }
                     let h = d.world.insert_collider(c, None);
                     d.statics.insert(key, h);
                 }
@@ -790,6 +818,15 @@ fn world(lua: &Lua) -> Result<Table> {
                     d.shifted.insert(key);
                 }
             }
+            Ok(())
+        })?,
+    )?;
+    // earth(list) tells the friction, elasticity and their weights of terrain's materials.
+    let s = d.clone();
+    api.set(
+        "earth",
+        lua.create_function(move |_, list: Vec<[f32; 4]>| {
+            s.borrow_mut().earth = list;
             Ok(())
         })?,
     )?;
@@ -1292,6 +1329,8 @@ fn world(lua: &Lua) -> Result<Table> {
                 let Dynamics {
                     world,
                     apart,
+                    grounds,
+                    earth,
                     capsules,
                     held,
                     steps,
@@ -1363,6 +1402,8 @@ fn world(lua: &Lua) -> Result<Table> {
                         bound: &bound,
                         pressed: &pressed,
                         apart,
+                        grounds,
+                        earth,
                         capsules,
                         rates: &rates,
                         before: &before,

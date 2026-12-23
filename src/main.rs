@@ -16,6 +16,7 @@ mod runtime;
 mod smoothgrid;
 mod solid;
 mod supervisor;
+mod terrain;
 mod text;
 
 use anyhow::{Context, Result, ensure};

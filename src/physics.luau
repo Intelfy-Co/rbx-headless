@@ -645,7 +645,8 @@ return function(host, env, world, heartbeat, signal)
 			drop(p)
 		end
 	end
-	local terrainParts, terrainTops, terrainShapes = {}, {}, {}
+	-- Terrain's surfaces: Water for those of water and true for others, and their shapes.
+	local terrainParts, terrainShapes = {}, {}
 	-- Half the height of the world-aligned box around a box with this CFrame and size.
 	local function halfHeight(cf, size)
 		return (math.abs(cf.RightVector.Y) * size.X + math.abs(cf.UpVector.Y) * size.Y + math.abs(cf.LookVector.Y) * size.Z)
@@ -654,775 +655,24 @@ return function(host, env, world, heartbeat, signal)
 	local function top(cf, size)
 		return cf.Y + halfHeight(cf, size)
 	end
-	-- Fill methods pass fill: their shapes are Fill primitives. The voxel grid's
-	-- collision proxies for cells come through here without it.
-	local function terrainShape(terrain, cf, size, kind, mat, fill)
-		assert(terrain.Parent == world, "Terrain edits require the server")
-		if mat == Enum.Material.Air then
-			host.eraseTerrain(terrain, { cf = cf, size = size, kind = kind })
-			host.stirWater()
-			return
-		end
-		host.limit("terrainPrimitive")
-		if fill then
-			host.stirWater()
-			host.overwriteTerrain(terrain, { cf = cf, size = size, kind = kind }, mat)
-			return host.addFill(terrain, cf, size, kind, mat)
-		end
-		return host.addTerrainShape(terrain, cf, size, kind, mat, fill)
-	end
-	-- Adds a terrain shape as it stands, without overwriting what lies inside it. A
-	-- Fill primitive's order is when it was filled, which the pieces cut from it keep.
-	function host.addTerrainShape(terrain, cf, size, kind, mat, fill, order)
-		if mat == Enum.Material.Water then
-			host.hasWater = true
-		end
-		nextId += 1
-		local id = nextId
-		terrainParts[id] = mat
-		terrainTops[id] = top(cf, size)
-		terrainShapes[id] = { cf = cf, size = size, kind = kind, fill = fill, order = order or id }
-		parts[id] = terrain
-		host.upsert(id, cf, size, kind, mat ~= Enum.Material.Water)
-		host.paintPart(id)
-		stats.parts += 1
-		return id
-	end
-	-- Whether a point lies in terrain water: a Water Fill primitive or water cells
-	-- whose shapes the grid has built around it, outside solid terrain, since water
-	-- never fills a solid's space whichever was filled first.
-	function host.inWater(at)
-		if not host.hasWater then
-			return false
-		end
-		local wet = false
-		for _, id in host.overlap(CFrame.new(at), Vector3.one * 0.02, "Block") do
-			local mat = terrainParts[id]
-			if mat == Enum.Material.Water then
-				wet = true
-			elseif mat then
-				return false
-			end
-		end
-		return wet
-	end
-	-- The top of the highest water a box touches, or nil.
-	function host.waterLevel(cf, size)
-		local level
-		for _, id in host.overlap(cf, size, "Block") do
-			if terrainParts[id] == Enum.Material.Water and (not level or terrainTops[id] > level) then
-				level = terrainTops[id]
-			end
-		end
-		return level
-	end
-	local clearGrid, ensureGrid = host.voxels(host, world, terrainShape, function(id)
-		if terrainParts[id] then
+	local _, ensureGrid = host.voxels(host, world, {
+		nextId = function()
+			nextId += 1
+			return nextId
+		end,
+		solid = function(id, wet)
+			local shape = { cf = CFrame.identity, size = Vector3.one, kind = `terrain:{id}` }
+			terrainParts[id], terrainShapes[id] = if wet then Enum.Material.Water else true, shape
+			parts[id] = world:FindFirstChildOfClass("Terrain")
+			host.upsert(id, shape.cf, shape.size, shape.kind, not wet)
+			stats.parts += 1
+		end,
+		gone = function(id)
 			host.remove(id)
-			terrainParts[id], terrainTops[id], terrainShapes[id], parts[id] = nil, nil, nil, nil
+			terrainParts[id], terrainShapes[id], parts[id] = nil, nil, nil
 			stats.parts -= 1
-		end
-	end)
-	-- Terrain edits that reach Fill primitives, in a function of their own to keep
-	-- this one's locals under Luau's limit.
-	;(function()
-		-- Whether a world point lies in a terrain shape: a Ball fills the sphere in its
-		-- box, a Cylinder runs along its X axis and a Wedge is shaped like a WedgePart.
-		local function inShape(shape, at)
-			local l, h = shape.cf:PointToObjectSpace(at), shape.size / 2
-			if shape.kind == "Ball" then
-				return l.Magnitude <= math.min(h.X, h.Y, h.Z)
-			elseif math.abs(l.X) > h.X or math.abs(l.Y) > h.Y or math.abs(l.Z) > h.Z then
-				return false
-			elseif shape.kind == "Cylinder" then
-				local r = math.min(h.Y, h.Z)
-				return l.Y * l.Y + l.Z * l.Z <= r * r
-			elseif shape.kind == "Wedge" then
-				return (l.Y + h.Y) * h.Z <= (l.Z + h.Z) * h.Y
-			end
-			return true
-		end
-		local CORNERS = {}
-		for _, x in { -1, 1 } do
-			for _, y in { -1, 1 } do
-				for _, z in { -1, 1 } do
-					table.insert(CORNERS, Vector3.new(x, y, z))
-				end
-			end
-		end
-		-- The world box around a shape.
-		local function bounds(shape)
-			local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
-			for _, c in CORNERS do
-				local p = shape.cf:PointToWorldSpace(shape.size / 2 * c)
-				lo, hi = lo:Min(p), hi:Max(p)
-			end
-			return lo, hi
-		end
-		-- The inclusive cell corners of the box around a shape.
-		local function cellBox(shape)
-			local lo, hi = bounds(shape)
-			return (lo / 4):Floor(), (hi / 4):Ceil() - Vector3.one
-		end
-		-- The world box of a Block whose faces are world-aligned, which is the block
-		-- itself, or nil for any other shape.
-		local function aligned(shape)
-			if shape.box == nil then
-				shape.box = false
-				if shape.kind == "Block" then
-					local straight = true
-					for _, v in { shape.cf.RightVector, shape.cf.UpVector, shape.cf.LookVector } do
-						local a = v:Abs()
-						straight = straight and math.max(a.X, a.Y, a.Z) >= 1 - 1e-6
-					end
-					if straight then
-						shape.box = { bounds(shape) }
-					end
-				end
-			end
-			if shape.box then
-				return shape.box[1], shape.box[2]
-			end
-			return nil
-		end
-		-- The share of a cell's volume inside a shape: exact for a world-aligned block,
-		-- 1 when its corners all are, since shapes are convex, or else the share of
-		-- 4 × 4 × 4 points in it.
-		local function share(shape, x, y, z)
-			local base, n = Vector3.new(x, y, z) * 4, 0
-			local lo, hi = aligned(shape)
-			if lo then
-				local d = (hi:Min(base + Vector3.one * 4) - lo:Max(base)):Max(Vector3.zero)
-				return d.X * d.Y * d.Z / 64
-			end
-			for _, c in CORNERS do
-				if inShape(shape, base + (c + Vector3.one) * 2) then
-					n += 1
-				end
-			end
-			if n == 8 then
-				return 1
-			end
-			n = 0
-			for i = 0.5, 3.5 do
-				for j = 0.5, 3.5 do
-					for k = 0.5, 3.5 do
-						if inShape(shape, base + Vector3.new(i, j, k)) then
-							n += 1
-						end
-					end
-				end
-			end
-			return n / 64
-		end
-		-- Whether a shape lies wholly inside the region a test gives for each corner of
-		-- its box.
-		local function wholly(shape, inside)
-			for _, c in CORNERS do
-				if not inside(shape.cf:PointToWorldSpace(shape.size / 2 * c)) then
-					return false
-				end
-			end
-			return true
-		end
-		local function dropShape(id)
-			host.remove(id)
-			terrainParts[id], terrainTops[id], terrainShapes[id], parts[id] = nil, nil, nil, nil
-			stats.parts -= 1
-		end
-		local cells = host.terrainCells
-		local air, water = Enum.Material.Air, Enum.Material.Water
-		-- How a fill of a material changes a cell when its shape covers share occ of
-		-- the cell, as Studio's fills do. Roblox documents only that fills overwrite
-		-- the terrain inside them. The cell holds a solid m (Air for none) with
-		-- occupancy o and water w. Its own occupancy is its solid's, or its water's if
-		-- it has no solid. A solid or Air fill takes the cell when occ is at least
-		-- that: a solid keeps the water beside an old solid and clears water alone,
-		-- and Air empties the cell. Air below it leaves at most 1 - occ of the solid,
-		-- or of water alone. Water rises to occ unless the cell is wholly solid.
-		-- Returns the new solid, occupancy and water, and whether the solid stayed.
-		local function apply(m, o, w, mat, occ)
-			local solid = m ~= air and o > 0
-			local own = if solid then o else w
-			if mat == water then
-				if occ > w and not (solid and o >= 1) then
-					return m, o, occ, true
-				end
-			elseif mat ~= air then
-				if occ >= own and occ > 0 then
-					return mat, occ, if solid and occ < 1 then w else 0, false
-				end
-			elseif own > 0 and occ >= own then
-				return air, 0, 0, false
-			elseif own > 1 - occ then
-				if solid then
-					return m, 1 - occ, w, true
-				end
-				return air, 0, 1 - occ, true
-			end
-			return m, o, w, true
-		end
-		local function rule(t, x, y, z, mat, occ)
-			local m, o, slot, w = cells.raw(x, y, z)
-			local nm, no, nw, kept = apply(m, o, w, mat, occ)
-			if nm ~= m or no ~= o or nw ~= w or not kept then
-				cells.set(t, x, y, z, nm, no, if kept then slot else nil, nw)
-			end
-		end
-		-- Applies a fill's rule to the cells an edit has written that its shape
-		-- reaches. The cells no edit has written show the fill as a Fill primitive.
-		local function ruleCells(t, shape, mat)
-			local lo, hi = cellBox(shape)
-			local edits = {}
-			cells.each(lo, hi, function(x, y, z)
-				local occ = share(shape, x, y, z)
-				if occ > 0 then
-					table.insert(edits, { x, y, z, occ })
-				end
-			end, true)
-			for _, e in edits do
-				rule(t, e[1], e[2], e[3], mat, e[4])
-			end
-		end
-		-- The Fill primitives a box or sphere test reaches, in the order they were
-		-- filled, so the cells they share fold the same way on every run.
-		local function before(a, b)
-			local sa, sb = terrainShapes[a], terrainShapes[b]
-			if sa.order ~= sb.order then
-				return sa.order < sb.order
-			end
-			return a < b
-		end
-		local function fillsNear(cf, size, kind)
-			local found = {}
-			for _, id in host.overlap(cf, size, kind) do
-				if terrainShapes[id] and terrainShapes[id].fill then
-					table.insert(found, id)
-				end
-			end
-			table.sort(found, before)
-			return found
-		end
-		local function empty(lo, hi)
-			return lo.X > hi.X or lo.Y > hi.Y or lo.Z > hi.Z
-		end
-		local function within(lo, hi, x, y, z)
-			return x >= lo.X and x <= hi.X and y >= lo.Y and y <= hi.Y and z >= lo.Z and z <= hi.Z
-		end
-		-- The Fill primitives that reach the inclusive cell box, in fill order, each
-		-- with the part of its cell box inside the box.
-		local function reaching(lo, hi)
-			local list = {}
-			if empty(lo, hi) then
-				return list
-			end
-			local a, b = lo * 4, (hi + Vector3.one) * 4
-			for _, id in fillsNear(CFrame.new((a + b) / 2), b - a, "Block") do
-				local shape = terrainShapes[id]
-				local clo, chi = cellBox(shape)
-				clo, chi = clo:Max(lo), chi:Min(hi)
-				if not empty(clo, chi) then
-					table.insert(list, { id = id, shape = shape, mat = terrainParts[id], lo = clo, hi = chi })
-				end
-			end
-			return list
-		end
-		-- Calls fn(x, y, z, solid, occupancy, water) for each cell in the inclusive box
-		-- that no edit has written and that Fill primitives reach, with what they
-		-- leave in it when each fills it in turn by the rule above, as Roblox stores
-		-- fills. Studio's occupancies match the shares, rounded to 1/255.
-		local function overlay(lo, hi, fn, list)
-			list = list or reaching(lo, hi)
-			for i, p in list do
-				for x = p.lo.X, p.hi.X do
-					for y = p.lo.Y, p.hi.Y do
-						for z = p.lo.Z, p.hi.Z do
-							local occ = share(p.shape, x, y, z)
-							if occ <= 0 or select(5, cells.raw(x, y, z)) then
-								continue
-							end
-							local first = true
-							for j = 1, i - 1 do
-								local q = list[j]
-								if within(q.lo, q.hi, x, y, z) and share(q.shape, x, y, z) > 0 then
-									first = false
-									break
-								end
-							end
-							if first then
-								local m, o, w = apply(air, 0, 0, p.mat, occ)
-								for j = i + 1, #list do
-									local q = list[j]
-									if within(q.lo, q.hi, x, y, z) then
-										local s = share(q.shape, x, y, z)
-										if s > 0 then
-											m, o, w = apply(m, o, w, q.mat, s)
-										end
-									end
-								end
-								fn(x, y, z, m, o, w)
-							end
-						end
-					end
-				end
-			end
-		end
-		host.terrainOverlay = overlay
-		-- Cuts the part of a world-aligned block primitive inside a world box out of it,
-		-- keeping the rest as up to six exact blocks.
-		local function cutOut(id, lo, hi)
-			local shape = terrainShapes[id]
-			local plo, phi = aligned(shape)
-			lo, hi = lo:Max(plo), hi:Min(phi)
-			if lo.X >= hi.X or lo.Y >= hi.Y or lo.Z >= hi.Z then
-				return
-			end
-			local t, mat = parts[id], terrainParts[id]
-			dropShape(id)
-			local function keep(a, b)
-				if a.X < b.X and a.Y < b.Y and a.Z < b.Z then
-					host.addTerrainShape(t, CFrame.new((a + b) / 2), b - a, "Block", mat, true, shape.order)
-				end
-			end
-			keep(plo, Vector3.new(lo.X, phi.Y, phi.Z))
-			keep(Vector3.new(hi.X, plo.Y, plo.Z), phi)
-			keep(Vector3.new(lo.X, plo.Y, plo.Z), Vector3.new(hi.X, lo.Y, phi.Z))
-			keep(Vector3.new(lo.X, hi.Y, plo.Z), Vector3.new(hi.X, phi.Y, phi.Z))
-			keep(Vector3.new(lo.X, lo.Y, plo.Z), Vector3.new(hi.X, hi.Y, lo.Z))
-			keep(Vector3.new(lo.X, lo.Y, hi.Z), Vector3.new(hi.X, hi.Y, phi.Z))
-		end
-		-- Turns the part of some Fill primitives inside an inclusive cell box into the
-		-- cells Roblox would store, so an edit can change them: a world-aligned block
-		-- keeps the rest as exact blocks, and any other shape becomes cells whole.
-		-- Each new cell takes what every primitive reaching it leaves there, so the
-		-- primitives that stay are folded in as well. Cells inside the skip box, which
-		-- the caller overwrites whole, are left out.
-		local function materialize(t, selected, lo, hi, skipLo, skipHi)
-			local writes, seen = {}, {}
-			for _, id in selected do
-				local shape = terrainShapes[id]
-				local blo, bhi = cellBox(shape)
-				if aligned(shape) then
-					blo, bhi = blo:Max(lo), bhi:Min(hi)
-				end
-				overlay(blo, bhi, function(x, y, z, m, o, w)
-					local key = ((x + 32768) * 65536 + y + 32768) * 65536 + z + 32768
-					if seen[key] or (skipLo and within(skipLo, skipHi, x, y, z)) then
-						return
-					end
-					seen[key] = true
-					table.insert(writes, { x, y, z, m, o, w })
-				end)
-			end
-			for _, id in selected do
-				if aligned(terrainShapes[id]) then
-					cutOut(id, lo * 4, (hi + Vector3.one) * 4)
-				else
-					dropShape(id)
-				end
-			end
-			for _, c in writes do
-				cells.set(t, c[1], c[2], c[3], c[4], c[5], nil, c[6])
-			end
-		end
-		-- The cells a world-aligned block fills whole, or nil for any other shape.
-		local function inner(shape)
-			local a, b = aligned(shape)
-			if a then
-				return (a / 4):Ceil(), (b / 4):Floor() - Vector3.one
-			end
-			return nil
-		end
-		-- Makes way for a fill: Fill primitives wholly inside it go, and those that
-		-- cross its edge turn into cells in its cell box, all but the cells a
-		-- world-aligned block fill covers whole, whose part of them simply goes.
-		-- Water never takes a solid's place, so a Water fill leaves solids alone, and a
-		-- solid fill leaves water primitives and solids of its own material whole,
-		-- since water yields to solids where they overlap and the same material looks
-		-- the same. A primitive inside the fill that shares cells with one it leaves
-		-- turns into cells as well, since what it left in them decides the fill rule.
-		local function makeWay(t, shape, mat)
-			local lo, hi = cellBox(shape)
-			local ilo, ihi = inner(shape)
-			local crossing, inside, kept = {}, {}, {}
-			for _, id in fillsNear(shape.cf, shape.size, shape.kind) do
-				local own = terrainParts[id]
-				if mat == water and own ~= water then
-					table.insert(kept, id)
-				elseif
-					wholly(terrainShapes[id], function(p)
-						return inShape(shape, p)
-					end)
-				then
-					table.insert(inside, id)
-				elseif mat == air or (own ~= mat and own ~= water) then
-					table.insert(crossing, id)
-				else
-					table.insert(kept, id)
-				end
-			end
-			local gone = {}
-			for _, id in inside do
-				local alo, ahi = cellBox(terrainShapes[id])
-				local shared = false
-				for _, k in kept do
-					local blo, bhi = cellBox(terrainShapes[k])
-					shared = shared or not empty(alo:Max(blo), ahi:Min(bhi))
-				end
-				table.insert(if shared then crossing else gone, id)
-			end
-			for _, id in crossing do
-				materialize(t, { id }, lo, hi, ilo, ihi)
-			end
-			for _, id in gone do
-				dropShape(id)
-			end
-		end
-		-- A solid or Water fill overwrites the terrain inside it, as Roblox documents:
-		-- Fill primitives make way, and the cells it reaches follow the fill rule.
-		function host.overwriteTerrain(t, shape, mat)
-			makeWay(t, shape, mat)
-			ruleCells(t, shape, mat)
-		end
-		-- An Air fill empties the terrain inside it the same way.
-		function host.eraseTerrain(t, shape)
-			makeWay(t, shape, air)
-			ruleCells(t, shape, air)
-		end
-		-- Adds a solid or Water fill as a Fill primitive. A world-aligned block whose
-		-- edge cells hold written cells, where the fill rule may have kept what was
-		-- there, turns those edge cells into cells and keeps only the cells it fills
-		-- whole as a shape, so its shape never stands where the cells say otherwise.
-		function host.addFill(t, cf, size, kind, mat)
-			local id = host.addTerrainShape(t, cf, size, kind, mat, true)
-			local shape = terrainShapes[id]
-			local ilo, ihi = inner(shape)
-			local lo, hi = cellBox(shape)
-			if not ilo or (ilo == lo and ihi == hi) then
-				return id
-			end
-			local edge = false
-			cells.each(lo, hi, function(x, y, z)
-				edge = edge or not within(ilo, ihi, x, y, z)
-			end, true)
-			if not edge then
-				return id
-			end
-			materialize(t, { id }, lo, hi, ilo, ihi)
-			if not empty(ilo, ihi) then
-				local a, b = ilo * 4, (ihi + Vector3.one) * 4
-				return host.addTerrainShape(t, CFrame.new((a + b) / 2), b - a, "Block", mat, true, shape.order)
-			end
-			return nil
-		end
-		-- Edits that write cells directly turn the Fill primitives in their cell box
-		-- into cells first, so they overwrite them. With whole, the edit writes every
-		-- cell of the box, so the primitives' part inside it simply goes.
-		function host.terrainToCells(t, lo, hi, whole)
-			local selected = {}
-			for _, p in reaching(lo, hi) do
-				table.insert(selected, p.id)
-			end
-			if #selected > 0 then
-				materialize(t, selected, lo, hi, if whole then lo else nil, if whole then hi else nil)
-			end
-		end
-		-- A cell as ReadVoxels shows it, with its slot and water, Fill primitives
-		-- included.
-		function host.terrainAt(x, y, z)
-			local m, o, slot, w, written = cells.raw(x, y, z)
-			if not written then
-				local c = Vector3.new(x, y, z)
-				overlay(c, c, function(_, _, _, a, b, d)
-					m, o, w = a, b, d
-				end)
-			end
-			if m ~= air and o > 0 then
-				return m, o, slot, w
-			elseif w > 0 then
-				return water, w, nil, w
-			end
-			return air, 0, nil, 0
-		end
-		-- Calls fn(x, y, z, material, occupancy, slot, water) for each non-empty cell in
-		-- the inclusive box, as ReadVoxels shows it, Fill primitives included.
-		function host.terrainEach(lo, hi, fn)
-			cells.each(lo, hi, fn)
-			overlay(lo, hi, function(x, y, z, m, o, w)
-				if m ~= air and o > 0 then
-					fn(x, y, z, m, o, nil, w)
-				else
-					fn(x, y, z, water, w, nil, w)
-				end
-			end)
-		end
-		-- The number of non-empty cells: written ones, and those Fill primitives reach
-		-- that no edit has written, each counted by the first primitive to reach it. A
-		-- world-aligned block counts its cell box less the cells it shares with
-		-- written ones and older primitives, so a large baseplate counts without
-		-- visiting its cells.
-		function host.terrainCount()
-			local n = 0
-			local huge = Vector3.one * math.huge
-			cells.each(-huge, huge, function()
-				n += 1
-			end)
-			local all = {}
-			for id, shape in terrainShapes do
-				if shape.fill then
-					table.insert(all, id)
-				end
-			end
-			table.sort(all, before)
-			for _, id in all do
-				local shape = terrainShapes[id]
-				local lo, hi = cellBox(shape)
-				local older = {}
-				for _, p in reaching(lo, hi) do
-					if p.id == id then
-						break
-					end
-					table.insert(older, p)
-				end
-				if aligned(shape) then
-					if shape.size.X > 0 and shape.size.Y > 0 and shape.size.Z > 0 then
-						local d = hi - lo + Vector3.one
-						local shared, gone = {}, 0
-						local function take(x, y, z)
-							local key = ((x + 32768) * 65536 + y + 32768) * 65536 + z + 32768
-							if not shared[key] then
-								shared[key] = true
-								gone += 1
-							end
-						end
-						cells.each(lo, hi, take, true)
-						for _, q in older do
-							for x = q.lo.X, q.hi.X do
-								for y = q.lo.Y, q.hi.Y do
-									for z = q.lo.Z, q.hi.Z do
-										if share(q.shape, x, y, z) > 0 then
-											take(x, y, z)
-										end
-									end
-								end
-							end
-						end
-						n += d.X * d.Y * d.Z - gone
-					end
-					continue
-				end
-				for x = lo.X, hi.X do
-					for y = lo.Y, hi.Y do
-						for z = lo.Z, hi.Z do
-							if share(shape, x, y, z) <= 0 or select(5, cells.raw(x, y, z)) then
-								continue
-							end
-							local first = true
-							for _, q in older do
-								if within(q.lo, q.hi, x, y, z) and share(q.shape, x, y, z) > 0 then
-									first = false
-									break
-								end
-							end
-							if first then
-								n += 1
-							end
-						end
-					end
-				end
-			end
-			return n
-		end
-		-- ReplaceMaterial changes Fill primitives of the material that lie wholly inside
-		-- the region; one that crosses its edge turns into cells inside it, so it
-		-- changes with the region's cells.
-		function host.replaceTerrainPrimitives(t, lo, hi, from, to)
-			local center, size = (lo + hi) / 2, hi - lo
-			for _, id in fillsNear(CFrame.new(center), size, "Block") do
-				if terrainParts[id] ~= from then
-					continue
-				end
-				local shape = terrainShapes[id]
-				if not wholly(shape, function(p)
-					return p.X >= lo.X and p.Y >= lo.Y and p.Z >= lo.Z and p.X <= hi.X and p.Y <= hi.Y and p.Z <= hi.Z
-				end) then
-					materialize(t, { id }, lo / 4, hi / 4 - Vector3.one)
-				elseif to == air then
-					dropShape(id)
-				else
-					terrainParts[id] = to
-					host.upsert(id, shape.cf, shape.size, shape.kind, to ~= water)
-					host.paintPart(id)
-				end
-			end
-		end
-		-- A crater empties the terrain within the blast radius, water aside: the 4-stud
-		-- cells whose centers it reaches, and Fill primitives that lie wholly inside it.
-		-- A primitive crossing its edge turns into cells near the crater first, so the
-		-- crater cuts into it.
-		function host.crater(ws, at, radius)
-			local t = ws:FindFirstChildOfClass("Terrain")
-			if not t or radius <= 0 then
-				return
-			end
-			local reach = Vector3.one * radius
-			for _, id in fillsNear(CFrame.new(at), reach * 2, "Ball") do
-				local shape = terrainShapes[id]
-				if terrainParts[id] == Enum.Material.Water then
-					continue
-				end
-				local inside
-				if shape.kind == "Ball" then
-					inside = (shape.cf.Position - at).Magnitude + shape.size.X / 2 <= radius
-				else
-					inside = wholly(shape, function(p)
-						return (p - at).Magnitude <= radius
-					end)
-				end
-				if inside then
-					dropShape(id)
-				else
-					materialize(t, { id }, ((at - reach) / 4):Floor(), ((at + reach) / 4):Ceil() - Vector3.one)
-				end
-			end
-			local lo, hi = ((at - reach) / 4):Floor(), ((at + reach) / 4):Floor()
-			local carve = {}
-			cells.each(lo, hi, function(x, y, z, mat, _, _, water)
-				if mat ~= Enum.Material.Water and (Vector3.new(x, y, z) * 4 + Vector3.one * 2 - at).Magnitude <= radius then
-					table.insert(carve, { Vector3.new(x, y, z), water })
-				end
-			end)
-			-- The water that shares a cell with a solid stays.
-			for _, c in carve do
-				cells.set(t, c[1].X, c[1].Y, c[1].Z, Enum.Material.Air, 0, nil, c[2])
-			end
-		end
-	end)()
-	method("Terrain", "FillBall", function(t, pos, r, mat)
-		terrainShape(t, CFrame.new(pos), Vector3.one * (2 * r), "Ball", mat, true)
-	end)
-	method("Terrain", "FillBlock", function(t, cf, size, mat)
-		terrainShape(t, cf, size, "Block", mat, true)
-	end)
-	method("Terrain", "FillCylinder", function(t, cf, h, r, mat)
-		terrainShape(t, cf * CFrame.Angles(0, 0, math.pi / 2), Vector3.new(h, 2 * r, 2 * r), "Cylinder", mat, true)
-	end)
-	-- Shaped like a WedgePart with the same CFrame and size.
-	method("Terrain", "FillWedge", function(t, cf, size, mat)
-		terrainShape(t, cf, size, "Wedge", mat, true)
-	end)
-	-- Terrain cells are 4 studs; cell (0, 0, 0) spans the origin to (4, 4, 4).
-	method("Terrain", "WorldToCell", function(_, position)
-		return (position / 4):Floor()
-	end)
-	-- A point on a cell boundary lies in two to eight cells. These prefer an empty or a
-	-- solid one, trying the cell WorldToCell returns first, then the lower neighbours.
-	-- Cells are the voxels WriteVoxels and the region methods edit, as for ReadVoxels.
-	do
-		local cells = host.terrainCells
-		local function prefer(solid)
-			return function(_, position)
-				if typeof(position) ~= "Vector3" then
-					error(`Unable to cast {typeof(position)} to Vector3`, 2)
-				end
-				local base = (position / 4):Floor()
-				local steps = {}
-				for _, axis in { "X", "Y", "Z" } do
-					steps[axis] = if position[axis] / 4 == base[axis] then { 0, -1 } else { 0 }
-				end
-				for _, dx in steps.X do
-					for _, dy in steps.Y do
-						for _, dz in steps.Z do
-							local cell = base + Vector3.new(dx, dy, dz)
-							local mat, fill = host.terrainAt(cell.X, cell.Y, cell.Z)
-							if (mat ~= Enum.Material.Air and fill > 0) == solid then
-								return cell
-							end
-						end
-					end
-				end
-				return base
-			end
-		end
-		method("Terrain", "WorldToCellPreferEmpty", prefer(false))
-		method("Terrain", "WorldToCellPreferSolid", prefer(true))
-		-- Fill primitives count as the cells Roblox would store for them.
-		method("Terrain", "CountCells", function()
-			return host.terrainCount()
-		end)
-		-- A TerrainRegion keeps the non-empty cells of the inclusive cell box it copied,
-		-- relative to its lower corner. It belongs to the side that made it.
-		local regions = {}
-		host.terrainRegions = regions
-		local function box(region)
-			local lo, hi = region.Min, region.Max
-			return Vector3.new(lo.X, lo.Y, lo.Z), Vector3.new(hi.X, hi.Y, hi.Z)
-		end
-		method("Terrain", "CopyRegion", function(_, region)
-			if typeof(region) ~= "Region3int16" then
-				error(`Unable to cast {typeof(region)} to Region3int16`, 2)
-			end
-			local lo, hi = box(region)
-			local copied = { size = (hi - lo + Vector3.one):Max(Vector3.zero), cells = {} }
-			host.terrainEach(lo, hi, function(x, y, z, mat, fill, slot, water)
-				table.insert(copied.cells, { Vector3.new(x, y, z) - lo, mat, fill, slot, water })
-			end)
-			local tr = Instance.new("TerrainRegion")
-			regions[tr] = copied
-			return tr
-		end)
-		method("Terrain", "PasteRegion", function(t, tr, corner, pasteEmpty)
-			host.stirWater()
-			if typeof(tr) ~= "Instance" or tr.ClassName ~= "TerrainRegion" then
-				error(`Unable to cast {typeof(tr)} to TerrainRegion`, 2)
-			elseif typeof(corner) ~= "Vector3int16" then
-				error(`Unable to cast {typeof(corner)} to Vector3int16`, 2)
-			elseif type(pasteEmpty) ~= "boolean" then
-				error(`Unable to cast {typeof(pasteEmpty)} to bool`, 2)
-			end
-			if t.Parent ~= world then
-				error("Terrain edits require the server", 2)
-			end
-			local copied = regions[tr] or { size = Vector3.zero, cells = {} }
-			local at = Vector3.new(corner.X, corner.Y, corner.Z)
-			-- Fill primitives the paste reaches become cells, which it overwrites.
-			if copied.size.Magnitude > 0 then
-				host.terrainToCells(t, at, at + copied.size - Vector3.one, pasteEmpty)
-			end
-			if pasteEmpty and copied.size.Magnitude > 0 then
-				local clear = {}
-				cells.each(at, at + copied.size - Vector3.one, function(x, y, z)
-					table.insert(clear, Vector3.new(x, y, z))
-				end)
-				for _, cell in clear do
-					cells.set(t, cell.X, cell.Y, cell.Z, Enum.Material.Air, 0)
-				end
-			end
-			for _, c in copied.cells do
-				local cell = at + c[1]
-				cells.set(t, cell.X, cell.Y, cell.Z, c[2], c[3], c[4], c[5])
-			end
-		end)
-	end
-	method("Terrain", "CellCornerToWorld", function(_, x, y, z)
-		return Vector3.new(x, y, z) * 4
-	end)
-	method("Terrain", "CellCenterToWorld", function(_, x, y, z)
-		return Vector3.new(x, y, z) * 4 + Vector3.one * 2
-	end)
-	method("Terrain", "Clear", function(t)
-		host.stirWater()
-		assert(t.Parent == world, "Terrain edits require the server")
-		for id in terrainParts do
-			host.remove(id)
-			parts[id] = nil
-			stats.parts -= 1
-		end
-		table.clear(terrainParts)
-		table.clear(terrainTops)
-		table.clear(terrainShapes)
-		clearGrid()
-	end)
+		end,
+	})
 	local function flush(params)
 		-- Parts that neither collide nor allow queries are left out until a query asks
 		-- for them by brute force.
@@ -1810,7 +1060,7 @@ return function(host, env, world, heartbeat, signal)
 						Normal = n,
 						Distance = single(d.Magnitude * t),
 						Position = p + d * t - n * r,
-						Material = terrainParts[hits[i]] or part.Material,
+						Material = host.terrainMaterial(hits[i], p + d * t - n * r) or part.Material,
 					})
 				end
 			end
@@ -1917,7 +1167,7 @@ return function(host, env, world, heartbeat, signal)
 						Normal = hits[i + 2],
 						Distance = single(d.Magnitude * hits[i + 1]),
 						Position = hits[i + 3],
-						Material = terrainParts[hits[i]] or part.Material,
+						Material = host.terrainMaterial(hits[i], hits[i + 3]) or part.Material,
 					})
 				end
 			end
@@ -2793,8 +2043,8 @@ return function(host, env, world, heartbeat, signal)
 			return area
 		end
 		function host.paintPart(id, p)
-			if painted then
-				host.paint(id, areaOf((terrainParts[id] or p.Material).Name))
+			if painted and not terrainParts[id] then
+				host.paint(id, areaOf(p.Material.Name))
 			end
 		end
 		host.watchChanges(function(o, key)
@@ -2825,6 +2075,10 @@ return function(host, env, world, heartbeat, signal)
 		local function pathOptions(costs, climb)
 			if not painted then
 				painted = true
+				-- Terrain has the number of its material, from 2^31.
+				for i, name in host.terrain.materials do
+					host.paint(2147483647 + i, areaOf(name))
+				end
 				for _, all in { parts, host.own.parts } do
 					for id, p in all do
 						host.paintPart(id, p)
@@ -3366,7 +2620,7 @@ return function(host, env, world, heartbeat, signal)
 				local other, mat = parts[id], terrainParts[id]
 				local y
 				if mat then
-					y = terrainTops[id]
+					y = if mat == Enum.Material.Water then nil else host.terrainTop(id, cf, size)
 				elseif other and not own[other] and other.Parent then
 					y = top(other.CFrame, other.Size)
 				end
@@ -4808,8 +4062,16 @@ return function(host, env, world, heartbeat, signal)
 		params.RespectCanCollide, params.CollisionGroup = true, host.groupOf(p)
 		local _, own = assembly(p)
 		params.FilterDescendantsInstances = own
-		local size = p.Size - Vector3.one * 0.002
-		return overlap(ws, p.CFrame, size:Max(Vector3.zero), shape(p), params, p)
+		local size = (p.Size - Vector3.one * 0.002):Max(Vector3.zero)
+		local found = overlap(ws, p.CFrame, size, shape(p), params, p)
+		-- It touches Terrain where it crosses the surface.
+		for _, id in host.viewed(ws, host.overlap, p.CFrame, size, shape(p)) do
+			if terrainParts[id] == true then
+				table.insert(found, visible(ws, id))
+				break
+			end
+		end
+		return found
 	end)
 	-- Collision summaries: once a frame, after the step, each subscribed part gets
 	-- one summary per colliding part in the server's Workspace. There are no
@@ -4880,7 +4142,10 @@ return function(host, env, world, heartbeat, signal)
 					local point = (a + b) / 2
 					local normal = outward(p, point)
 					local lo0, hi0 = box(p.CFrame, p.Size)
-					local lo1, hi1 = box(cf, size)
+					local lo1, hi1 = lo0, hi0
+					if not terrain then
+						lo1, hi1 = box(cf, size)
+					end
 					local extent = (hi0:Min(hi1) - lo0:Max(lo1)):Max(Vector3.zero)
 					local n = Vector3.new(math.abs(normal.X), math.abs(normal.Y), math.abs(normal.Z))
 					local area = if n.X >= n.Y and n.X >= n.Z
@@ -6864,7 +6129,21 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return spec
 		end
-		-- A fixed collider for a solid part or terrain shape outside every body.
+		-- A fixed collider for one of terrain's surfaces, whose materials D knows.
+		do
+			local list = {}
+			for i, name in host.terrain.materials do
+				local p = PhysicalProperties.new(Enum.Material[name])
+				list[i] = { p.Friction, p.Elasticity, p.FrictionWeight, p.ElasticityWeight }
+			end
+			D.earth(list)
+		end
+		local function ground(id)
+			local s = terrainShapes[id]
+			local bit, mask = host.groupBits("Default")
+			return { id = id, cf = s.cf, size = s.size, kind = s.kind, collide = true, group = bit, mask = mask }
+		end
+		-- A fixed collider for a solid part or terrain surface outside every body.
 		local function syncStatic(id, solid)
 			local p = parts[id]
 			local keep = engaged and solid and p ~= nil
@@ -6884,21 +6163,7 @@ return function(host, env, world, heartbeat, signal)
 			statics[id] = k
 			wake()
 			if terrainParts[id] then
-				local s = terrainShapes[id]
-				local props = PhysicalProperties.new(terrainParts[id])
-				local bit, mask = host.groupBits("Default")
-				D.static(k, {
-					cf = s.cf,
-					size = s.size,
-					kind = s.kind,
-					friction = props.Friction,
-					elasticity = props.Elasticity,
-					frictionWeight = props.FrictionWeight,
-					elasticityWeight = props.ElasticityWeight,
-					collide = true,
-					group = bit,
-					mask = mask,
-				})
+				D.static(k, ground(id))
 			else
 				D.static(k, fixed(p))
 			end
@@ -6982,20 +6247,7 @@ return function(host, env, world, heartbeat, signal)
 				if not s then
 					return fixed(parts[id])
 				end
-				local props = PhysicalProperties.new(terrainParts[id])
-				local bit, mask = host.groupBits("Default")
-				return {
-					cf = s.cf,
-					size = s.size,
-					kind = s.kind,
-					friction = props.Friction,
-					elasticity = props.Elasticity,
-					frictionWeight = props.FrictionWeight,
-					elasticityWeight = props.ElasticityWeight,
-					collide = true,
-					group = bit,
-					mask = mask,
-				}
+				return ground(id)
 			end
 			local function drop(id)
 				local n = near[id]
@@ -8015,6 +7267,22 @@ return function(host, env, world, heartbeat, signal)
 			end
 			if client then
 				surround()
+			elseif host.terrainWaits() then
+				-- The ground that loose bodies come near is made before they do.
+				for _, body in bodies do
+					if body.asleep then
+						continue
+					end
+					local root = body.parts[1]
+					local at = root.Position
+					if not body.reach then
+						body.reach = 0
+						for _, p in body.parts do
+							body.reach = math.max(body.reach, (p.Position - at).Magnitude + p.Size.Magnitude / 2)
+						end
+					end
+					ensureGrid(at, at + (vel[root] or zero) * FRAME, body.reach + 4)
+				end
 			end
 			actuate()
 			host.settleImpulses()

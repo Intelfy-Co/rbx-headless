@@ -215,49 +215,6 @@ fn saved_terrain(game: &Instance) -> Option<Vec<u8>> {
     }
 }
 
-// Saved cells laid out as voxels.luau keeps them: per 16 × 16 column page and
-// cell layer, 9 bytes a cell of the material's id in `ids`, then the solid's and
-// the water's occupancy as little-endian f32s. A full solid holds no water.
-fn terrain_layers(lua: &Lua, blob: &[u8], ids: &Table) -> mlua::Result<Option<Table>> {
-    use crate::smoothgrid::{MATERIALS, decode};
-    let mut id = [0u8; MATERIALS.len()];
-    for (slot, name) in id.iter_mut().zip(MATERIALS) {
-        *slot = ids.get(name)?;
-    }
-    let mut layers = std::collections::BTreeMap::<(i32, i32, i32), Vec<u8>>::new();
-    let result = decode(blob, |x, y, z, cell| {
-        let (material, solid, water) = match cell.material {
-            0 => (id[0], 0., cell.water),
-            1 => (id[0], 0., cell.solid),
-            m if cell.solid >= 1. => (id[usize::from(m)], 1., 0.),
-            m => (id[usize::from(m)], cell.solid, cell.water),
-        };
-        let layer = layers
-            .entry((x.div_euclid(16), z.div_euclid(16), y))
-            .or_insert_with(|| vec![0; 16 * 16 * 9]);
-        let at = ((x.rem_euclid(16) * 16 + z.rem_euclid(16)) * 9) as usize;
-        layer[at] = material;
-        layer[at + 1..at + 5].copy_from_slice(&f32::to_le_bytes(solid));
-        layer[at + 5..at + 9].copy_from_slice(&f32::to_le_bytes(water));
-    });
-    if let Err(e) = result {
-        eprintln!(
-            "Warning: the place's terrain could not be read ({e}). It loads without terrain."
-        );
-        return Ok(None);
-    }
-    let out = lua.create_table_with_capacity(layers.len(), 0)?;
-    for ((px, pz, y), bytes) in layers {
-        out.raw_push(lua.create_sequence_from([
-            Value::Integer(px.into()),
-            Value::Integer(pz.into()),
-            Value::Integer(y.into()),
-            Value::Buffer(lua.create_buffer(bytes)?),
-        ])?)?;
-    }
-    Ok(Some(out))
-}
-
 fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Function, Table)> {
     let globals = lua.globals();
     let plain = if args.plain {
@@ -325,10 +282,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         })?,
     )?;
     if let Some(blob) = terrain {
-        host.set(
-            "savedTerrain",
-            lua.create_function(move |lua, ids: Table| terrain_layers(lua, &blob, &ids))?,
-        )?;
+        host.set("savedTerrain", lua.create_string(blob)?)?;
     }
     host.set("plain", plain)?;
     host.set("newPlace", args.project.is_none())?;
