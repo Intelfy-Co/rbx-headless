@@ -603,13 +603,13 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 515. [x] **Padding and least sizes.** (#93) A UIPadding goes around a UISizeConstraint's MinSize, and an object that grows to hold its children does not add its padding twice.
 516. [x] **Realistic interfaces.** (#93) Interfaces of cards, bars, lists, grids and scrolling frames, as games build them, are compared with Studio beside the random trees. Of 900 small ones that were not used to find any rule, 877 have every object within a pixel, and of 130 larger ones 119. Of the 400 larger ones used to find the rules, 191 were off at first and 53 still are.
 517. [x] **Automatic localization without a Translator.** (#93) Reading localized text no longer makes and destroys a Translator, which threw the layout away at every read.
-518. [x] **Joints in Studio's steps.** Jointed bodies take one, two or four steps a frame by the rule measured in Studio, a joint holds and a limit acts only as each begins, and swings on ropes, rods, ball sockets and hinges lose height within 0.03 studs of Studio's.
-519. [x] **Joints that start apart.** Attachments made apart come together at Studio's pace, shared by the bodies' mass, misaligned ones turn into place, and a universal joint keeps its axes perpendicular.
-520. [x] **Motors, winches and friction.** MotorMaxAcceleration, WinchForce, rod angle limits, AlignType and reaction forces act, a hinge under load rubs, and align movers keep only the speed toward their target.
-521. [x] **Tweens as Studio plays them.** Replaying, pausing, taking over each other's properties and delays give the states Studio recorded in 136 of 137 cases.
-522. [x] **Explosions as Studio sets them off.** Which joints break, in what way, and who dies match Studio in 80 of 81 cases.
-523. [x] **Track events in order.** Markers, keyframes, loops and stops come in Studio's order, forward and backward, in 122 of 127 cases.
-524. [x] **Joints and movers replayed.** 289 setups on every constraint and mover are compared with Studio; 242 of them follow it, among them 41 of 60 with random settings.
+518. [x] **Joints in Studio's steps.** (#94) Jointed bodies take one, two or four steps a frame by the rule measured in Studio, a joint holds and a limit acts only as each begins, and swings on ropes, rods, ball sockets and hinges lose height within 0.03 studs of Studio's.
+519. [x] **Joints that start apart.** (#94) Attachments made apart come together at Studio's pace, shared by the bodies' mass, misaligned ones turn into place, and a universal joint keeps its axes perpendicular.
+520. [x] **Motors, winches and friction.** (#94) MotorMaxAcceleration, WinchForce, rod angle limits, AlignType and reaction forces act, a hinge under load rubs, and align movers keep only the speed toward their target.
+521. [x] **Tweens as Studio plays them.** (#94) Replaying, pausing, taking over each other's properties and delays give the states Studio recorded in 136 of 137 cases.
+522. [x] **Explosions as Studio sets them off.** (#94) Which joints break, in what way, and who dies match Studio in 80 of 81 cases.
+523. [x] **Track events in order.** (#94) Markers, keyframes, loops and stops come in Studio's order, forward and backward, in 122 of 127 cases.
+524. [x] **Joints and movers replayed.** (#94) 289 setups on every constraint and mover are compared with Studio; 242 of them follow it, among them 41 of 60 with random settings.
 
 ## Keeping it current
 
