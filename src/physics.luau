@@ -512,19 +512,13 @@ return function(host, env, world, heartbeat, signal)
 	local function removeTag(obj, name)
 		editTag(obj, name, false)
 	end
-	local function tagTree(root, obj, key)
-		if not root or not watching then
-			return
-		end
+	-- Tells the tag signals of each instance that enters or leaves a DataModel.
+	local function tagger(root, adding)
 		local cs = root:GetService("CollectionService")
-		local function notify(o)
+		return function(o)
 			for _, name in get(o, "GetTags")(o) do
-				notifyTag(cs, o, name, key == "+")
+				notifyTag(cs, o, name, adding)
 			end
-		end
-		notify(obj)
-		for _, child in obj:GetDescendants() do
-			notify(child)
 		end
 	end
 	local stats = { rays = 0, spheres = 0, hits = 0, paths = 0, routes = 0, steps = 0, parts = 0 }
@@ -1384,16 +1378,26 @@ return function(host, env, world, heartbeat, signal)
 			host.moved(o, parent, nil)
 			host.moving[o] = nil
 		end
+		-- A client hears of each instance the server destroyed by itself, in turn.
+		local told = host.told
+		local function close()
+			for _, list in { signals[o] or {}, host.ownSignals[o] or {} } do
+				for _, s in list do
+					s:close()
+				end
+			end
+		end
+		if told then
+			close()
+		end
 		for _, child in get(o, "GetChildren")(o) do
-			destroy(child, true)
+			if not told or told[child] then
+				destroy(child, true)
+			end
 		end
 		dying[o] = nil
 		removed[o] = { WorldPivot = pivot }
-		for _, list in { signals[o] or {}, host.ownSignals[o] or {} } do
-			for _, s in list do
-				s:close()
-			end
-		end
+		close()
 		local state = host.unguise(o)
 		if type(state) == "table" and rawget(state, "_shut") then
 			state._shut()
@@ -1951,18 +1955,24 @@ return function(host, env, world, heartbeat, signal)
 				return
 			end
 		end
-		local oldParent, before
+		local oldParent, tagged
 		if k == "Parent" then
-			if watching then
-				before = obj:FindFirstAncestorOfClass("DataModel")
-			end
 			oldParent = obj.Parent
 			if oldParent == v or host.interrupts(obj, v) then
 				return
 			end
 			host.moving[obj] = true
+			local untagged
+			if watching then
+				local before = obj:FindFirstAncestorOfClass("DataModel")
+				local after = v and (if v.ClassName == "DataModel" then v else v:FindFirstAncestorOfClass("DataModel"))
+				if before ~= after then
+					untagged = before and tagger(before, false)
+					tagged = after and tagger(after, true)
+				end
+			end
 			if oldParent then
-				host.leaving(obj, oldParent, v)
+				host.leaving(obj, oldParent, v, untagged)
 			end
 		end
 		if k == "Character" and host.assignCharacter and host.assignCharacter(obj, v) then
@@ -1985,16 +1995,9 @@ return function(host, env, world, heartbeat, signal)
 			host.replicate(obj, k)
 		end
 		if k == "Parent" then
-			if watching then
-				local after = obj:FindFirstAncestorOfClass("DataModel")
-				if before ~= after then
-					tagTree(before, obj, "-")
-					tagTree(after, obj, "+")
-				end
-			end
 			reparent(obj)
 			host.rehome(obj, v)
-			host.moved(obj, oldParent, v)
+			host.moved(obj, oldParent, v, tagged)
 			host.moving[obj] = nil
 			host.adopt(obj, oldParent)
 		elseif active and tracked[k] and not old and isPart(obj) then
@@ -2836,13 +2839,17 @@ return function(host, env, world, heartbeat, signal)
 		if type(by) ~= "table" then
 			return
 		end
-		local copy = by.forward[h.Parent]
-		if copy then
-			host.stray(by, h.Parent)
-			host.onCopy(copy, function()
-				host.breakJoints(copy, true)
-			end)
-		end
+		-- It hears of the death, and of what else that changed, with the next frame.
+		local model = h.Parent
+		host.tell(by, function()
+			local copy = by.forward[model]
+			if copy then
+				host.stray(by, model)
+				host.onCopy(copy, function()
+					host.breakJoints(copy, true)
+				end)
+			end
+		end)
 	end
 	local fallen, again = setmetatable({}, { __mode = "k" }), {}
 	host.again = again
@@ -7643,7 +7650,7 @@ return function(host, env, world, heartbeat, signal)
 						host.setSpin(p, ang)
 						mark(p)
 						if host.replicate then
-							host.replicate(p, "CFrame")
+							host.replicate(p, "CFrame", true)
 						end
 					end
 					if cf.Y < world.FallenPartsDestroyHeight then
@@ -11305,8 +11312,14 @@ return function(host, env, world, heartbeat, signal)
 					error("Humanoid::ApplyDescription() Humanoid has no HumanoidRootPart", 0)
 				end
 			end
-			host.resetGui(player)
+			-- Clients hear of the new interfaces after the character.
+			local told = if host.aside then host.aside(function()
+				host.resetGui(player)
+			end) else host.resetGui(player)
 			model.Parent = world
+			if told then
+				told()
+			end
 			local spawn = host.pickSpawn(player)
 			place(model, spawn)
 			-- A spawn gives the character a ForceField for its Duration.

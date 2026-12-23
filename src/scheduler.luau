@@ -199,6 +199,7 @@ return function(tidy)
 	-- Tweens step after Heartbeat's handlers, oldest first.
 	local late, order = {}, 0
 	phases = {
+		flush = flush,
 		-- The client whose script is running, or nil on the server.
 		running = function()
 			return current
@@ -419,7 +420,7 @@ return function(tidy)
 		-- Game code's connections, which run newest first, as in Roblox, and the
 		-- simulator's own, which run before them, at once and oldest first.
 		local listeners, hooks = {}, {}
-		local pending, held, draining, nested = {}, 0, false, 0
+		local pending, nested = {}, 0
 		local event = {}
 		-- Each handler of an event with a `copy` rule gets tables of its own.
 		local function give(...)
@@ -453,31 +454,27 @@ return function(tidy)
 				end
 			end
 		end
-		local function drain()
-			while pending[1] do
-				local item = pending[1]
-				local args = item.args
-				if item.held then
-					local to
-					for _, list in { hooks, listeners } do
-						for _, c in list do
-							if not to and live(c) then
-								to = c
-							end
-						end
+		-- The first connection takes all that waited: before Connect returns, or, with
+		-- deferred signals, at the next resumption point. One that goes meanwhile loses
+		-- the rest.
+		local function take(c)
+			local queue = pending
+			pending = {}
+			for _, args in queue do
+				if not phases.deferred then
+					if live(c) then
+						call(c, table.unpack(args, 1, args.n))
 					end
-					if not to then
-						break
-					end
-					table.remove(pending, 1)
-					held -= 1
-					call(to, table.unpack(args, 1, args.n))
 				else
-					table.remove(pending, 1)
-					event:fire(table.unpack(args, 1, args.n))
+					later({
+						deliver = function()
+							if live(c) then
+								call(c, table.unpack(args, 1, args.n))
+							end
+						end,
+					})
 				end
 			end
-			draining = false
 		end
 		local function connect(fn, once, host)
 			local list = if host then hooks else listeners
@@ -499,9 +496,8 @@ return function(tidy)
 			if counted then
 				counted(1)
 			end
-			if pending[1] and not draining then
-				draining = true
-				task.defer(drain)
+			if pending[1] then
+				take(c)
 			end
 			return c
 		end
@@ -546,6 +542,11 @@ return function(tidy)
 		function event:Wait()
 			own(Signal, "RBXScriptSignal", "Wait", self)
 			open("wait")
+			-- Wait takes the first of what waited and leaves the rest.
+			if pending[1] then
+				local args = table.remove(pending, 1)
+				return table.unpack(args, 1, args.n)
+			end
 			local co = coroutine.running()
 			if isHost(2) then
 				connect(function(...)
@@ -621,18 +622,9 @@ return function(tidy)
 		-- Returns false when the queue is full and the event is dropped.
 		function event:post(...)
 			if event:active() then
-				if not pending[1] then
-					self:fire(...)
-				else
-					table.insert(pending, { held = false, args = table.pack(...) })
-					if not draining then
-						draining = true
-						task.defer(drain)
-					end
-				end
-			elseif held < limit then
-				held += 1
-				table.insert(pending, { held = true, args = table.pack(...) })
+				self:fire(...)
+			elseif #pending < limit then
+				table.insert(pending, table.pack(...))
 			else
 				return false
 			end
@@ -736,6 +728,11 @@ return function(tidy)
 				end
 				flush()
 				early()
+				-- Each side takes what the other sent.
+				if phases.mail then
+					phases.receive()
+					flush()
+				end
 			end
 			if names[1] == "PreAnimation" and phases.humanoids and phases.humanoids() then
 				flush()
@@ -788,7 +785,7 @@ return function(tidy)
 				end
 				flush()
 			elseif
-				(next(phases.stages) or next(late) or phases.animate or phases.ahead or heartbeat:active() or beat:active())
+				(phases.mail or next(phases.stages) or next(late) or phases.animate or phases.ahead or heartbeat:active() or beat:active())
 				and (not nextTask or nextTask.at >= (ticks + 1) * frame)
 			then
 				ticks += 1

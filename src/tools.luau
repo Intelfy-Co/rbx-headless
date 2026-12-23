@@ -175,7 +175,7 @@ return function(host, env)
 		-- an equipped tool whose CanBeDropped is true into the Workspace, and the
 		-- server takes each move, as Roblox's default backpack relies on. Other
 		-- client writes to a tool's Parent stay on that client.
-		local original = me and parent ~= old and host.original(tool)
+		local original = me and parent ~= old and host.placed ~= tool and host.original(tool)
 		if original then
 			local function own(o)
 				return o ~= nil and (o == character or (o:IsA("Backpack") and o.Parent == me))

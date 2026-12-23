@@ -135,11 +135,23 @@ return function(host, env, heartbeat, signal)
 				table.insert(stages[name], function(dt)
 					local list = name == "RenderStepped" and binds[service]
 					if list then
-						for _, bound in table.clone(list) do
-							if bound.live then
-								bound.event:fire(dt)
+						-- One bound meanwhile runs too if its priority is still to come.
+						local after = -math.huge
+						repeat
+							local due, at = {}, nil
+							for _, bound in list do
+								if bound.priority > after and (at == nil or bound.priority == at) then
+									at = bound.priority
+									table.insert(due, bound)
+								end
 							end
-						end
+							for _, bound in due do
+								if bound.live then
+									bound.event:fire(dt)
+								end
+							end
+							after = at
+						until at == nil
 					end
 					if name == "Stepped" then
 						s:fire(env.time(), dt)
@@ -156,17 +168,16 @@ return function(host, env, heartbeat, signal)
 		return headless.studio == true and headless.runMode == true
 	end)
 	method("RunService", "UnbindFromRenderStep", function(service, key)
-		for i, bound in binds[service] or {} do
-			if bound.key == key then
-				bound.live = false
-				table.remove(binds[service], i)
-				return
+		local list = binds[service] or {}
+		for i = #list, 1, -1 do
+			if list[i].key == key then
+				list[i].live = false
+				table.remove(list, i)
 			end
 		end
 	end)
 	method("RunService", "BindToRenderStep", function(service, key, priority, fn)
 		assert(service:IsClient(), "BindToRenderStep requires a client")
-		service:UnbindFromRenderStep(key)
 		local _ = service.RenderStepped
 		local list = binds[service] or {}
 		binds[service] = list
