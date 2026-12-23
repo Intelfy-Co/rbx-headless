@@ -182,28 +182,20 @@ bodies: R6 on a body in ReplicatedStorage: Studio places a welded Handle only on
 bodies: R6 a Handle taken out: Studio places a welded Handle at the next step, and this one left before it
 births: R15 machine off, on: Studio finds no floor for one frame once the states run again
 births: R6 dead before, state: a fallen body that is still getting up lands a frame later in Studio
-maps: k0 95.25.3 r2.5 j: Studio picks another way; the cause is not found yet
-maps: k0 95.37.1 r2.5 j: Studio picks another way; the cause is not found yet
 maps: k1 91.2.4 r2.5 j: Studio picks another way; the cause is not found yet
-maps: k1 92.34.3 r1.5 j: Studio picks another way; the cause is not found yet
 maps: k1 95.6.1 r2.5: Studio picks another way; the cause is not found yet
 maps: k2 96.11.2 r2.5 j: Studio picks another way; the cause is not found yet
-maps: k2 97.7.3 r0.5 j: Studio picks another way; the cause is not found yet
 maps: k3 91.8.1 r2.5 j: Studio picks another way; the cause is not found yet
-maps: k3 93.32.1 r0.5 j: Studio picks another way; the cause is not found yet
 maps: k3 93.8.3 r1.5 j: Studio picks another way; the cause is not found yet
 maps: k3 94.28.3 r0.5 j: Studio picks another way; the cause is not found yet
 maps: k3 95.28.1 r2.5 j: Studio picks another way; the cause is not found yet
 maps: k3 95.28.3 r2.5: Studio picks another way; the cause is not found yet
 maps: k3 95.32.2 r1.5 j: Studio picks another way; the cause is not found yet
 maps: k3 95.4.3 r2.5 j: Studio picks another way; the cause is not found yet
-maps: k3 95.8.1 r1.5: Studio picks another way; the cause is not found yet
-maps: k3 95.8.3 r1.5 j: Studio picks another way; the cause is not found yet
 maps: k3 96.24.4 r0.5 j: Studio picks another way; the cause is not found yet
 maps: k3 97.36.2 r2.5 j: Studio picks another way; the cause is not found yet
 maps: k3 97.36.4 r2.5 j: Studio picks another way; the cause is not found yet
 maps: k3 97.4.2 r1 j: Studio picks another way; the cause is not found yet
-maps: k3 98.16.2 r1.5: Studio picks another way; the cause is not found yet
 costs: maps 103.38.3 k2: Studio's way or its heights differ; the cause is not found yet
 costs: maps 104.14.4 k2: Studio's way or its heights differ; the cause is not found yet
 costs: maps 104.17.3 k1: Studio's way or its heights differ; the cause is not found yet
@@ -211,78 +203,59 @@ costs: maps 104.18.3 k2: Studio's way or its heights differ; the cause is not fo
 costs: maps 104.2.1 k2: Studio's way or its heights differ; the cause is not found yet
 costs: maps 104.26.4 k2: Studio's way or its heights differ; the cause is not found yet
 costs: maps 104.33.3 k1: Studio's way or its heights differ; the cause is not found yet
-costs: maps 104.34.4 k2: Studio's way or its heights differ; the cause is not found yet
 costs: maps 104.40.2 k0: Studio's way or its heights differ; the cause is not found yet
 costs: several two zones c: of two zones in one place Studio takes either
-slopes: heights w9/8/5 r0 y0 d-100 whole -1: a stud right at the edge of the slope, where rounding decides
-slopes: heights w9/8/5 r0 y0 d-100 whole -2: a stud right at the edge of the slope, where rounding decides
-slopes: heights w9/8/5 r0 y0 d-100 whole 0: a stud right at the edge of the slope, where rounding decides
-slopes: heights w9/8/5 r0 y0 d-100 whole 1: a stud right at the edge of the slope, where rounding decides
-slopes: heights w9/8/5 r0 y0 d-100 whole 2: a stud right at the edge of the slope, where rounding decides
-slopes: heights w9/8/5 r0 y0 d-100 whole 3: a stud right at the edge of the slope, where rounding decides
-slopes: heights w9/8/5 r0 y0 d-100 whole 4: a stud right at the edge of the slope, where rounding decides
-slopes: heights w9/8/5 r0 y0 d-100 whole 5: a stud right at the edge of the slope, where rounding decides
-slopes: maps 107.1.2 k1: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.1.4 k1: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 107.11.1 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.11.2 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.11.3 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.12.4 k0: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.16.2 k0: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 107.18.4 k2: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 107.2.4 k2: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 107.22.3 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.23.1 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.24.4 k0: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.26.1 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.26.2 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.27.1 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.27.2 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.27.3 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.31.2 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.31.3 k3: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 107.35.2 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.35.3 k3: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 107.37.4 k1: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.39.2 k3: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 107.40.4 k0: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 107.5.2 k1: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.7.3 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 107.8.4 k0: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.10.2 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.10.4 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.11.1 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.13.4 k1: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.14.2 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.14.4 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.15.1 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.15.3 k3: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 108.15.4 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.17.4 k1: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.21.4 k1: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.24.4 k0: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.26.4 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.27.3 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.27.4 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.3.2 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.30.4 k2: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 108.31.4 k3: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 108.34.4 k2: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.35.3 k3: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 108.35.4 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.36.2 k0: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.36.4 k0: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.39.1 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.39.3 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.39.4 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.7.2 k3: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 108.7.3 k3: Studio's way or its heights differ; the cause is not found yet
-slopes: maps 108.7.4 k3: Studio's way or its heights differ; the cause is not found yet
 slopes: maps 108.8.1 k0: Studio's way or its heights differ; the cause is not found yet
+slopes: maps 107.10.4 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+slopes: maps 107.18.2 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.13.3 k1: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.13.4 k1: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.14.2 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.16.3 k0: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.18.3 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.2.4 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.20.1 k0: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.20.2 k0: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.20.3 k0: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.20.4 k0: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.23.2 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.27.4 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.3.4 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.35.2 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.38.4 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.39.2 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.5.2 k1: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.6.1 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 109.6.2 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.1.1 k1: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.11.2 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.15.1 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.19.3 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.23.3 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.25.3 k1: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.26.2 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.3.3 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.31.3 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.31.4 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.34.4 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.6.3 k2: a waypoint, bend, height or label along the way is another one; the cause is not known
+grounds: maps 110.7.3 k3: a waypoint, bend, height or label along the way is another one; the cause is not known
 links: ends in storage: Studio uses a link kept in ReplicatedStorage; here only links in the Workspace count
 links: maps 201.23.3 k2: Studio's way differs; the cause is not found yet
 links: maps 201.23.4 k3: Studio's way differs; the cause is not found yet
-links: maps 201.40.2 k1: Studio's way differs; the cause is not found yet
 links: maps 201.9.3 k2: Studio's way differs; the cause is not found yet
 links: maps 202.33.3 k2: Studio's way differs; the cause is not found yet
 climbs: climb alone: the goal is the top of a lone truss, and Studio starts and ends the way elsewhere
@@ -299,13 +272,11 @@ climbs: map 303.36.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 303.37.3 k2: Studio's way differs; the cause is not found yet
 climbs: map 303.38.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 303.7.4 k3: Studio's way differs; the cause is not found yet
-climbs: map 304.13.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 304.21.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 304.28.2 k1: Studio's way differs; the cause is not found yet
 climbs: map 304.37.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 304.4.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 304.6.4 k3: Studio's way differs; the cause is not found yet
-hills: held 4 16: a waypoint, bend or label along the way is another one; the cause is not known
 hills: held 5 17: a waypoint, bend or label along the way is another one; the cause is not known
 hills: held 6 10: a waypoint, bend or label along the way is another one; the cause is not known
 hills: held 6 13: a waypoint, bend or label along the way is another one; the cause is not known
@@ -352,8 +323,6 @@ hills: pocket 1.7 52: a waypoint, bend or label along the way is another one; th
 hills: route 4 12: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 4 15: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 4 16: a waypoint, bend or label along the way is another one; the cause is not known
-hills: route 4 2: a waypoint, bend or label along the way is another one; the cause is not known
-hills: route 4 4: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 4 8: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 5 11: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 5 16: a waypoint, bend or label along the way is another one; the cause is not known
@@ -369,10 +338,7 @@ hills: route 6 22: a waypoint, bend or label along the way is another one; the c
 hills: route 6 24: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 6 3: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 7 10: a waypoint, bend or label along the way is another one; the cause is not known
-hills: route 7 12: a waypoint, bend or label along the way is another one; the cause is not known
-hills: route 7 14: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 7 15: a waypoint, bend or label along the way is another one; the cause is not known
-hills: route 7 18: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 7 19: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 7 1: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 7 21: a waypoint, bend or label along the way is another one; the cause is not known
@@ -381,10 +347,8 @@ hills: route 7 5: a waypoint, bend or label along the way is another one; the ca
 hills: route 7 6: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 7 8: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 7 9: a waypoint, bend or label along the way is another one; the cause is not known
-hills: unseen 5 14: a waypoint, bend or label along the way is another one; the cause is not known
 hills: unseen 5 24: a waypoint, bend or label along the way is another one; the cause is not known
 hills: unseen 6 14: a waypoint, bend or label along the way is another one; the cause is not known
-hills: unseen 6 16: a waypoint, bend or label along the way is another one; the cause is not known
 hills: unseen 6 20: a waypoint, bend or label along the way is another one; the cause is not known
 hills: unseen 6 22: a waypoint, bend or label along the way is another one; the cause is not known
 hills: unseen 6 7: a waypoint, bend or label along the way is another one; the cause is not known
@@ -402,6 +366,7 @@ hills: unseen 9 12: a waypoint, bend or label along the way is another one; the 
 hills: unseen 9 3: a waypoint, bend or label along the way is another one; the cause is not known
 hills: unseen 9 6: a waypoint, bend or label along the way is another one; the cause is not known
 hills: unseen 9 8: a waypoint, bend or label along the way is another one; the cause is not known
+hills: route 7 24: a waypoint, bend, height or label along the way is another one; the cause is not known
 terrain: ground map1 -1: the ray meets the ground equally far from two corners and names the other one's material
 terrain: ground map1 3: the ray meets the ground equally far from two corners and names the other one's material
 terrain: ground map1 6: the ray meets the ground equally far from two corners and names the other one's material

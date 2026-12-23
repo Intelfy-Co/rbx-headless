@@ -2053,7 +2053,23 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- Ground is told apart by its material and by the labels of modifiers, which share
 		-- their names. Materials are told to the search from the first path on.
-		local areas, areaNames, painted = { Plastic = 0 }, { [0] = "Plastic" }, false
+		-- Of materials that end at the same height the later one here is the ground, in a
+		-- ring that starts anew after Ice, as measured in Studio.
+		local areas, areaNames, painted = {}, {}, false
+		for name in
+			string.gmatch(
+				[[
+				Plastic Glacier Mud Grass Slate WoodPlanks Foil Granite Sandstone Water Rubber
+				Cobblestone Brick Sand Ground Snow ClayRoofTiles ForceField Metal Leather Fabric
+				Rock CrackedLava Wood Ice Limestone CorrodedMetal LeafyGrass CeramicTiles
+				Cardboard RoofShingles Concrete Plaster SmoothPlastic Carpet DiamondPlate Salt
+				Air Neon Marble Asphalt Glass Basalt Pebble Pavement]],
+				"%a+"
+			)
+		do
+			areas[name] = if areaNames[0] then #areaNames + 1 else 0
+			areaNames[areas[name]] = name
+		end
 		local function areaOf(name)
 			local area = areas[name]
 			if not area then

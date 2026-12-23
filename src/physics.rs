@@ -64,6 +64,8 @@ fn lua_vec(v: V) -> Vector3 {
 type Cell = (i32, i32);
 pub(crate) struct Body {
     pub(crate) pose: Pose,
+    // The way its sides point, exactly as its CFrame has it.
+    sides: [V; 3],
     pub(crate) shape: SharedShape,
     bounds: Aabb,
     solid: bool,
@@ -88,9 +90,12 @@ impl Body {
             V::from_array(cf.0.w_axis.truncate().to_array()),
             Rot3::from_array(rot.to_array()),
         );
+        let sides =
+            [cf.0.x_axis, cf.0.y_axis, cf.0.z_axis].map(|v| V::from_array(v.truncate().to_array()));
         if let Some(surface) = crate::terrain::surface(kind) {
             return Ok(Self {
                 pose: Pose::IDENTITY,
+                sides,
                 shape: surface.shape.clone(),
                 bounds: surface.shape.compute_local_aabb(),
                 solid,
@@ -106,6 +111,7 @@ impl Body {
             let bounds = shape.compute_aabb(&pose);
             return Ok(Self {
                 pose,
+                sides,
                 shape,
                 bounds,
                 solid,
@@ -151,6 +157,7 @@ impl Body {
         let bounds = shape.compute_aabb(&pose);
         Ok(Self {
             pose,
+            sides,
             shape,
             bounds,
             solid,

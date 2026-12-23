@@ -53,6 +53,24 @@ pub(super) struct Mesh {
     links: Made<(i32, i32), HashMap<usize, Vec<Place>>>,
     beside: Made<Polygon, Vec<Beside>>,
 }
+// Detour rounds the boxes it looks for polygons with outwards to even and odd steps, counted
+// from its lowest height. Studio's answers fit an odd one.
+const BASE: i32 = 1;
+// Whether such a box around a height reaches a polygon between two heights.
+fn meets(y: f32, reach: f32, lo: i32, hi: i32) -> bool {
+    let from = ((y - reach).floor() as i32 + BASE) & !1;
+    let to = ((y + reach).floor() as i32 + BASE + 1) | 1;
+    from <= hi + BASE && to >= lo + BASE
+}
+// How far a place is from a polygon as Detour counts it, squared: over one, a climb up or
+// down is nothing.
+fn far_from(over: bool, off: f32, up: f32) -> f32 {
+    if over {
+        (up.abs() - 1.).max(0.).powi(2)
+    } else {
+        off * off + up * up
+    }
+}
 impl Mesh {
     // Drops what was made of the ground between two columns, and what leads there.
     pub(super) fn forget(&mut self, from: (i32, i32), to: (i32, i32)) {
@@ -591,12 +609,27 @@ impl Search<'_> {
             let leaves = V::new(x as f32 + 0.5, y as f32, z as f32 + 0.5);
             // Ground too small to be on the mesh has no polygon.
             let on = |at: V| {
-                self.polygon(at).filter(|&(t, i)| {
-                    let y = self.tile(t).over(i, at.x, at.z).1;
-                    (y - at.y).abs() <= 1.
-                })
+                let t = (
+                    (at.x / TILE as f32).floor() as i32,
+                    (at.z / TILE as f32).floor() as i32,
+                );
+                let tile = self.tile(t);
+                let mut best: Option<(f32, V, usize)> = None;
+                for &i in &tile.order {
+                    let (off, y) = tile.over(i, at.x, at.z);
+                    let (lo, hi) = tile.heights(i);
+                    if off >= 1e-3 || !meets(at.y, 1., lo, hi) {
+                        continue;
+                    }
+                    let d = far_from(tile.holds(i, at.x, at.z), off, y - at.y);
+                    if best.is_none_or(|b| d < b.0) {
+                        best = Some((d, at.with_y(y), i));
+                    }
+                }
+                best.map(|b| (b.1, (t, b.2)))
             };
-            let Some(start) = on(leaves).filter(|p| p.0 == tile) else {
+            // As in Detour its ends are on the mesh, not on the ground it was made for.
+            let Some((leaves, start)) = on(leaves).filter(|p| p.1.0 == tile) else {
                 continue;
             };
             for l in self.leaps((x, z, y), (dx, dz)) {
@@ -608,7 +641,7 @@ impl Search<'_> {
                     continue;
                 }
                 let lands = (leaves + along * far as f32).with_y(l.y as f32);
-                let Some(end) = on(lands) else {
+                let Some((lands, end)) = on(lands) else {
                     continue;
                 };
                 out.push(Jump {
@@ -751,6 +784,18 @@ impl Search<'_> {
         }
         out
     }
+    // Whether the mesh has a polygon over or under a place, by the heights of its corners.
+    fn near(&self, at: V) -> bool {
+        let t = (
+            (at.x / TILE as f32).floor() as i32,
+            (at.z / TILE as f32).floor() as i32,
+        );
+        let tile = self.tile(t);
+        (0..tile.polygons.len()).any(|i| {
+            let (lo, hi) = tile.heights(i);
+            tile.over(i, at.x, at.z).0 < 1e-3 && meets(at.y, 1., lo, hi)
+        })
+    }
     // Whether the mesh covers the middle of a column between two heights.
     fn lies(&self, x: i32, z: i32, between: std::ops::Range<f32>) -> bool {
         let tile = self.tile((x.div_euclid(TILE), z.div_euclid(TILE)));
@@ -768,11 +813,12 @@ impl Search<'_> {
         let over = (tile.order.iter().copied())
             .map(|i| (i, tile.over(i, at.x, at.z)))
             .filter(|(_, (off, _))| *off < 1e-3)
-            .map(|(i, (_, y))| (i, y))
-            .filter(|(i, y)| near(at.y - y) && self.price((t, *i)).is_some());
-        let up = |y: f32| (at.y - y).abs();
-        let best = over.min_by(|a, b| up(a.1).total_cmp(&up(b.1)))?;
-        Some((at.with_y(best.1), (t, best.0)))
+            .filter(|(i, (_, y))| near(at.y - y) && self.price((t, *i)).is_some());
+        let far = |&(i, (off, y)): &(usize, (f32, f32))| {
+            far_from(tile.holds(i, at.x, at.z), off, y - at.y)
+        };
+        let best = over.min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        Some((at.with_y(best.1.1), (t, best.0)))
     }
     // A jump or link, by its place.
     fn leap(&self, place: Place) -> Option<Jump> {
@@ -1000,6 +1046,9 @@ impl Search<'_> {
                     while (told || i > 1) && far > step && left(at) < close {
                         close = left(at);
                         at += (bend - at).normalize() * step;
+                        if !self.near(at) {
+                            break;
+                        }
                         // One on the way is of the ground it is on, a bend of what comes next.
                         let area = self.polygon(at).map_or(0, |(t, p)| self.tile(t).areas[p]);
                         at = add(at, 0, area);
@@ -1017,11 +1066,11 @@ impl Search<'_> {
                     (j.leaves, j.lands) = (j.lands, j.leaves);
                     (j.start, j.end) = (j.end, j.start);
                 }
-                if let Place::Link(n) = place {
+                // As in Studio, one that starts where a link or a jump does is not told to take it.
+                let here = begin == from && from.distance(j.leaves) < 1e-3;
+                if here || matches!(place, Place::Link(_)) {
                     let over = std::mem::replace(&mut over, vec![j.end]);
                     let sides = std::mem::take(&mut sides);
-                    // As in Studio, one that starts on a link is not told to take it.
-                    let here = begin == from && from.distance(j.leaves) < 1e-3;
                     if here {
                         out.borrow_mut().push(Way {
                             at: j.leaves,
@@ -1034,7 +1083,10 @@ impl Search<'_> {
                     (begin, first) = (j.lands, j.lands);
                     leapt = (
                         Some(j.leaves),
-                        if here { UNTOLD } else { self.ties()[n].kind },
+                        match place {
+                            Place::Link(n) if !here => self.ties()[n].kind,
+                            _ => UNTOLD,
+                        },
                     );
                     continue;
                 }

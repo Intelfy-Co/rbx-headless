@@ -783,7 +783,6 @@ Workspace:CalculateJumpPower = all !The current thread cannot call 'CalculateJum
 Workspace:ExperimentalSolverIsEnabled = all !The current thread cannot call 'ExperimentalSolverIsEnabled' (lacking capability LocalUser)
 Workspace:GetNumAwakeParts = all =0
 Workspace:GetPhysicsThrottling = all =100
-Workspace:GetServerTimeNow = all =1.798e+09
 Workspace:JoinToOutsiders = none !Argument 1 missing or nil ; nil !Expected table argument, got nil ; num,numnum !Expected table argument, got number ; str,strstr,strnum !Expected table argument, got string ; tbl !Argument 2 missing or nil ; inst,instnum !Expected table argument, got userdata ; v3 !Expected table argument, got vector ; bool !Expected table argument, got boolean
 Workspace:MakeJoints = all !The current thread cannot call 'MakeJoints' (lacking capability Plugin)
 Workspace:PGSIsEnabled = all =boolean:true

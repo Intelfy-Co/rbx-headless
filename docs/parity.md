@@ -446,7 +446,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 359. [x] **Studio's paths.** (#74) Waypoints, corners, jumps, climbs, doors, costs and the snapping of the start and goal match 60 paths recorded in Studio.
 360. [x] **Blocked waypoints.** (#74) Blocked, Unblocked and `CheckOcclusionAsync` name the waypoints Studio names.
 361. [x] **GUI sizes without a screen.** (#74) ScreenGuis, SurfaceGuis, BillboardGuis and the Camera measure on the server as in Studio, and world GUIs on clients from the camera.
-362. [ ] **Paths over uneven ground.** Slopes, bumps and turned walls follow Studio's mesh since item 481. Paths with costs, links and climbs do since items 490 to 495. Smooth terrain does since item 499. Open: the routes `tests/studio/differs.txt` lists.
+362. [ ] **Paths over uneven ground.** Slopes, bumps and turned walls follow Studio's mesh since item 481. Paths with costs, links and climbs do since items 490 to 495. Smooth terrain does since item 499, and jumps from slopes since item 507. Open: the ground beside some edges at multiples of 64 studs, and the other routes `tests/studio/differs.txt` lists.
 363. [x] **Studio's random numbers.** (#75) `Random` and `math.random` draw Studio's numbers for a seed in every form of range, and shuffle as it does.
 364. [x] **Exact arithmetic.** (#75) Vector and CFrame products, inverses, rotations, `Lerp`, `lookAt` and the rest give Studio's 32-bit results to the last bit in all but a few odd cases. Limbs and welded parts no longer stretch over a long run.
 365. [x] **Operators and arguments of datatypes.** (#75) Every operator between every pair of datatypes, and every method with wrong arguments, answers or fails in Studio's words.
@@ -589,6 +589,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 502. [x] **Discarded objects with listeners.** (#91) An object without a parent that a script lets go of leaves memory with its listeners, unless they refer to it. Before, it stayed until `Destroy`, about 3.5 KB each.
 503. [x] **Narrow ways over terrain.** Agents wider than a stud are kept out of narrow passages between edges that do not join, and no route turns back over the side it came in by. Before, 65 of 600 trips through three tight places found a way where Studio has none, or the other way round; now one does. On ten new hill maps 216 of 240 routes match.
 504. [x] **Steps between waypoints on slopes.** The first step of a stretch goes by the distance in space, later ones by the distance seen from above, and crossings between tiles are rounded as in Studio. Before, waypoints near some bends were missing or 0.2 studs off.
+
+505. [x] **Ground on turned slopes.** Studs whose middle a slope goes right through go to the side Studio gives them, a part fills only studs its bounds reach, and ground too low to stand on ends the ground beside it. On 25 random maps measured stud by stud, 20 match everywhere; each of the others is off around one spot.
+506. [x] **Material of level ground.** Where parts of different materials end at the same height, the path is on the one Studio puts first of all 45. Before, the smaller part won.
+507. [x] **Jumps from slopes.** Jumps start and land on the mesh's surface and join the ground Studio joins them to. On 80 random maps of slopes that were not used to find the rules, 288 of 320 routes match waypoint for waypoint.
+508. [x] **Paths that start at an edge.** A path that begins exactly where a jump does goes over without a Jump waypoint, as in Studio.
 
 ## Keeping it current
 
