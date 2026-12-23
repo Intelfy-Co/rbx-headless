@@ -150,7 +150,7 @@ const RECORDED_HERE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64
 
 // What the processor and the C++ compiler decide: what infinity is as a whole number,
 // and which of a function's arguments is checked first.
-const DECIDED_BY_BUILD: [&str; 23] = [
+const DECIDED_BY_BUILD: [&str; 24] = [
     "bit32.arshift",
     "bit32.band",
     "bit32.bnot",
@@ -168,6 +168,7 @@ const DECIDED_BY_BUILD: [&str; 23] = [
     "bit32.rshift",
     "math.atan2",
     "math.fmod",
+    "math.frexp",
     "math.ldexp",
     "math.pow",
     "os.difftime",
