@@ -107,7 +107,7 @@ return function(host, env, headless, signal)
 		end
 		if b >= a then
 			for _, c in cues do
-				if (c.time > a + NEAR or (fresh and c.time >= a - NEAR)) and c.time <= b + NEAR then
+				if (c.time > a + NEAR or (fresh and c.time >= a)) and c.time <= b + NEAR then
 					hit(c)
 				end
 			end
@@ -120,7 +120,7 @@ return function(host, env, headless, signal)
 					first -= 1
 				end
 				local at = cues[i].time
-				if (at < a - NEAR or (fresh and at <= a + NEAR)) and at >= b - NEAR then
+				if (at < a - NEAR or (fresh and at <= a)) and at >= b - NEAR then
 					for k = first, i do
 						hit(cues[k])
 					end
@@ -281,10 +281,10 @@ return function(host, env, headless, signal)
 		local cues = {}
 		-- At one time, markers come before the keyframe.
 		for _, m in if data then data.markers or {} else {} do
-			table.insert(cues, { time = m.time, marker = m.name, value = m.value, order = #cues })
+			table.insert(cues, { time = float(m.time), marker = m.name, value = m.value, order = #cues })
 		end
 		for _, k in if data then data.keyframes or {} else {} do
-			table.insert(cues, { time = k.time, keyframe = k.name, order = #cues })
+			table.insert(cues, { time = float(k.time), keyframe = k.name, order = #cues })
 		end
 		table.sort(cues, function(a, b)
 			return if a.time ~= b.time then a.time < b.time else a.order < b.order
@@ -313,7 +313,7 @@ return function(host, env, headless, signal)
 		}
 		function t._load()
 			ready[id] = true
-			t.Length = data.length or 0
+			t.Length = float(data.length or 0)
 			if not t._looped then
 				t.Looped = data.looped == true
 			end
@@ -426,10 +426,11 @@ return function(host, env, headless, signal)
 			-- Once the clip has loaded, one that loops takes what is left after whole turns,
 			-- and the next step reports what is at the new position.
 			TimePosition = function(self, value)
-				local length = self.Length
+				local length = float(self.Length)
+				value = float(value)
 				self.TimePosition = if length <= 0
 					then value
-					elseif self.Looped then value % length
+					elseif self.Looped then float(value % length)
 					else math.clamp(value, 0, length)
 				self._fresh = true
 			end,

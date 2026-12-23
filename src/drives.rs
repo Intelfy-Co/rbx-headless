@@ -44,6 +44,9 @@ pub struct Drive {
     pub accel: Option<f32>,
     // Whether the first body is pushed back as hard as the second is pushed.
     pub react: bool,
+    // Which way the second body faced when the frame began, and the joint's own point
+    // on it.
+    pub held: Option<(Rot3, Vector)>,
     // The speed a motor that speeds up slowly has got to.
     pub going: Option<f32>,
 }
@@ -108,9 +111,24 @@ impl Drive {
         let joint = world.impulse_joints.get(handle)?;
         let (one, two) = (&world.bodies[joint.body1()], &world.bodies[joint.body2()]);
         let frame1 = *one.position() * joint.data.local_frame1;
-        let frame2 = *two.position() * joint.data.local_frame2;
+        let mut frame2 = *two.position() * joint.data.local_frame2;
         let linear = self.first < 3;
         let into = frame1.rotation.inverse();
+        // An align mover pulls all frame long at the arm its attachment had from the
+        // body's center of mass when the frame began.
+        let mut local = None;
+        if linear && matches!(self.aim, Aim::Spring(_)) && !self.react {
+            let middle = two.center_of_mass();
+            let point = joint.data.local_frame2.translation;
+            let (was, point) = *self.held.get_or_insert((*two.rotation(), point));
+            let own = two.position().inverse() * middle;
+            let arm = was * (point - own);
+            let turned = *two.rotation() * was.inverse();
+            let turned = if turned.w < 0. { -turned } else { turned };
+            let by = Vector::new(turned.x, turned.y, turned.z) * 2.;
+            frame2.translation = middle + arm + by.cross(arm);
+            local = Some((middle + arm, own + two.rotation().inverse() * arm));
+        }
         let error = self.error(&frame1, &frame2);
         let (now, free) = if linear {
             // The velocity the bodies would have with no help from the drive.
@@ -121,7 +139,7 @@ impl Drive {
                     Vector::ZERO
                 }
             };
-            let at = frame2.translation;
+            let at = local.map_or(frame2.translation, |l| l.0);
             // One that pushes both bodies does so at each one's own attachment.
             let from = if self.react { frame1.translation } else { at };
             let now = two.velocity_at_point(at) - one.velocity_at_point(from);
@@ -147,7 +165,28 @@ impl Drive {
                 want
             }
             Aim::Spring(rate) => {
-                (now + error * (dt * rate * rate)) / (1. + 2. * rate * dt + (rate * dt).powi(2))
+                // Only the speed toward the target counts. What goes across it is gone at
+                // once, and so is what goes away from it, but for a turn. The last of the
+                // way is closed in one step. With a force limit for each axis, every axis
+                // is a spring of its own.
+                let mut error = error;
+                let mut now = now;
+                for i in 0..3 {
+                    if i < self.first % 3 || i >= self.first % 3 + self.count {
+                        (error[i], now[i]) = (0., 0.);
+                    }
+                }
+                let left = error.length();
+                if linear && self.total.is_none() {
+                    now + dt * (rate * rate * error - 2. * rate * now)
+                } else if left < if linear { LANDED } else { TURNED } {
+                    error * if linear { 1. / dt } else { 0. }
+                } else {
+                    let way = error / left;
+                    let speed = now.dot(way);
+                    let speed = speed + dt * (rate * rate * left - 2. * rate * speed);
+                    way * if linear { speed.max(0.) } else { speed }
+                }
             }
             Aim::Creep => {
                 let mut goal = Vector::from_array(self.target);
@@ -189,6 +228,9 @@ impl Drive {
             _ => f32::MAX,
         };
         let j = world.impulse_joints.get_mut(handle, true)?;
+        if let Some((_, at)) = local {
+            j.data.local_frame2.translation = at;
+        }
         for i in 0..self.count {
             let k = base + i;
             let axis = AXES[self.first + i];
@@ -339,6 +381,163 @@ pub fn snap(
     }
     limited
 }
+// Turn two bodies whose joint holds them at another angle into place, each in the
+// measure of how easily it turns, without giving them any spin: 3 degrees a step, or at
+// once where they are past a limit. When they have further to go it returns a frame's
+// turn on its body and whether it is the second's, for `settle_frame` once the step is
+// solved: meanwhile the joint takes the bodies as they are, so that it does not add
+// speed to close the rest. A hinge's bodies spin on about the second's axis.
+const LEAN: f32 = std::f32::consts::PI / 60.;
+pub fn level(
+    world: &mut PhysicsWorld,
+    handle: ImpulseJointHandle,
+    square: Option<Vector>,
+    tries: &mut u8,
+) -> Option<(bool, Rot3)> {
+    let j = world
+        .impulse_joints
+        .get(handle)
+        .filter(|j| j.data.is_enabled())?;
+    let bodies = [j.body1(), j.body2()];
+    let locks = j.data.locked_axes;
+    let frame1 = *world.bodies[bodies[0]].position() * j.data.local_frame1;
+    let frame2 = *world.bodies[bodies[1]].position() * j.data.local_frame2;
+    let across = JointAxesMask::ANG_Y | JointAxesMask::ANG_Z;
+    // The axis and angle the second body turns by, and how much of it now.
+    let (axis, left, most) = if let Some(y) = square {
+        let (y0, y1) = (frame1.rotation * Vector::Y, frame2.rotation * y);
+        let cross = y0.cross(y1);
+        let angle = cross.length().atan2(y0.dot(y1));
+        let axis = cross
+            .try_normalize()
+            .filter(|_| cross.length() > 1e-4)
+            .unwrap_or_else(|| beside(y0));
+        (axis, std::f32::consts::FRAC_PI_2 - angle, LEAN)
+    } else if locks.contains(JointAxesMask::ANG_AXES) {
+        let q = frame1.rotation * frame2.rotation.inverse();
+        let q = if q.w < 0. { -q } else { q };
+        let v = Vector::new(q.x, q.y, q.z);
+        let angle = 2. * v.length().atan2(q.w);
+        (v.try_normalize()?, angle, LEAN)
+    } else if locks.contains(across) {
+        let (x0, x1) = (frame1.rotation * Vector::X, frame2.rotation * Vector::X);
+        let cross = x1.cross(x0);
+        let angle = cross.length().atan2(x1.dot(x0));
+        let axis = cross.try_normalize().unwrap_or_else(|| beside(x0));
+        (axis, angle, LEAN)
+    } else {
+        (Vector::X, 0., LEAN)
+    };
+    let (axis, left, most) = match bent(world, handle) {
+        Some((axis, at, [lo, hi], _)) if left.abs() < 1e-3 && (at < lo || at > hi) => {
+            (axis, at.clamp(lo, hi) - at, f32::MAX)
+        }
+        _ => (axis, left, most),
+    };
+    if !left.is_finite() || left.abs() < 0.05 && *tries == 0 || *tries > 120 {
+        return None;
+    } else if left.abs() < 1e-4 {
+        *tries = 0;
+        return None;
+    }
+    *tries += 1;
+    let give = bodies.map(|h| {
+        let b = &world.bodies[h];
+        if b.is_dynamic() {
+            axis.dot(b.mass_properties().effective_world_inv_inertia * axis)
+        } else {
+            0.
+        }
+    });
+    let all = give[0] + give[1];
+    if all <= 0. {
+        return None;
+    }
+    let now = left.clamp(-most, most);
+    for (h, turn) in [(bodies[0], -give[0] / all), (bodies[1], give[1] / all)] {
+        if turn != 0. {
+            let b = &mut world.bodies[h];
+            let q = Rot3::from_axis_angle(axis, now * turn);
+            let middle = b.center_of_mass();
+            let place = Pose::from_parts(
+                middle + q * (b.translation() - middle),
+                (q * *b.rotation()).normalize(),
+            );
+            b.set_position(place, true);
+        }
+    }
+    // The bodies turned about their middles: bring the joint's ends back together.
+    let j = &world.impulse_joints.get(handle)?.data;
+    let (one, two) = (&world.bodies[bodies[0]], &world.bodies[bodies[1]]);
+    let was = frame2.translation - frame1.translation;
+    let gap = (*two.position() * j.local_frame2).translation
+        - (*one.position() * j.local_frame1).translation
+        - was;
+    let mut off = Vector::ZERO;
+    for (line, bit) in [
+        (Vector::X, JointAxesMask::LIN_X),
+        (Vector::Y, JointAxesMask::LIN_Y),
+        (Vector::Z, JointAxesMask::LIN_Z),
+    ] {
+        if locks.contains(bit) {
+            let line = frame1.rotation * line;
+            off += line * gap.dot(line);
+        }
+    }
+    let ease = [one, two].map(|b| {
+        if b.is_dynamic() {
+            1. / b.mass().max(1e-9)
+        } else {
+            0.
+        }
+    });
+    for (h, share) in [(bodies[0], ease[0]), (bodies[1], -ease[1])] {
+        if share != 0. {
+            let b = &mut world.bodies[h];
+            b.set_translation(b.translation() + off * (share / (ease[0] + ease[1])), true);
+        }
+    }
+    let rest = left - now;
+    if rest.abs() < 1e-4 || square.is_some() || most != LEAN {
+        return None;
+    }
+    let second = locks.contains(JointAxesMask::ANG_AXES);
+    let body = *world.bodies[bodies[usize::from(second)]].rotation();
+    let j = world.impulse_joints.get_mut(handle, false)?;
+    let frame = if second {
+        &mut j.data.local_frame2
+    } else {
+        &mut j.data.local_frame1
+    };
+    let real = frame.rotation;
+    let turn = Rot3::from_axis_angle(axis, if second { rest } else { -rest });
+    frame.rotation = (body.inverse() * turn * body * real).normalize();
+    Some((second, real))
+}
+pub fn settle_frame(
+    world: &mut PhysicsWorld,
+    handle: ImpulseJointHandle,
+    (second, real): (bool, Rot3),
+) {
+    if let Some(j) = world.impulse_joints.get_mut(handle, false) {
+        if second {
+            j.data.local_frame2.rotation = real;
+        } else {
+            j.data.local_frame1.rotation = real;
+        }
+    }
+}
+// The axis Studio turns a body about when any at right angles to `line` would do.
+fn beside(line: Vector) -> Vector {
+    let [x, y, z] = line.to_array();
+    let largest = x.abs() >= y.abs() && x.abs() >= z.abs();
+    if largest {
+        Vector::new(-y, x, 0.)
+    } else {
+        Vector::new(0., z, -y)
+    }
+    .normalize()
+}
 // A joint whose limit is about to stop its bodies: how fast they close in on it.
 pub struct Hit {
     joint: ImpulseJointHandle,
@@ -439,6 +638,61 @@ fn whirl(world: &mut PhysicsWorld, handle: ImpulseJointHandle, axis: Vector, wan
             b.set_linvel(b.linvel() + spin.cross(arm), true);
         }
     }
+}
+// How near its target an align mover closes the rest at once, and how small an angle it
+// takes for none.
+const LANDED: f32 = 0.008;
+const TURNED: f32 = 1e-3;
+// A hinge or cylinder rubs as it turns, by this share of the moment that bends it: what
+// keeps its bodies from turning about any other axis. A motor has that to overcome.
+const RUB: f32 = 0.02;
+pub fn rub(world: &mut PhysicsWorld, handle: ImpulseJointHandle) {
+    let Some(j) = world.impulse_joints.get(handle) else {
+        return;
+    };
+    let locks = j.data.locked_axes;
+    if !locks.contains(JointAxesMask::ANG_Y | JointAxesMask::ANG_Z)
+        || locks.contains(JointAxesMask::ANG_X)
+    {
+        return;
+    }
+    let handles = [j.body1(), j.body2()];
+    let bodies = handles.map(|h| &world.bodies[h]);
+    let axis = *bodies[0].rotation() * (j.data.local_frame1.rotation * Vector::X);
+    // The force that holds a body at the joint bends it where its middle lies along the
+    // axis from there, or across it. Rapier's own angular impulses are not that moment:
+    // it solves the rows in another basis.
+    let end = usize::from(bodies[1].is_dynamic());
+    let middle = bodies[end].center_of_mass();
+    let mut twist = Vector::ZERO;
+    for (_, j) in (world.impulse_joints).joints_between(handles[0], handles[1]) {
+        let frame = *world.bodies[j.body1()].position() * j.data.local_frame1;
+        let limits = j.data.limits;
+        let force = Vector::from_array(std::array::from_fn(|i| j.impulses[i] + limits[i].impulse));
+        let at = *world.bodies[j.body2()].position() * j.data.local_frame2;
+        twist += (at.translation - middle).cross(frame.rotation * force);
+    }
+    let bend = (twist - axis * twist.dot(axis)).length()
+        * world.integration_parameters.num_solver_iterations as f32;
+    let speed = (bodies[1].angvel() - bodies[0].angvel()).dot(axis);
+    if bend <= 0. || speed == 0. {
+        return;
+    }
+    let pivot = (*bodies[0].position() * j.data.local_frame1).translation;
+    let ends = bodies.map(|b| {
+        let ease = axis.dot(b.mass_properties().effective_world_inv_inertia * axis);
+        (b.is_dynamic() && ease > 0.).then(|| {
+            let out = b.center_of_mass() - pivot;
+            (ease, b.mass() * (out - axis * out.dot(axis)).length_squared())
+        })
+    });
+    let give = match ends {
+        [Some((one, _)), Some((two, _))] => one + two,
+        [Some((ease, orbit)), None] | [None, Some((ease, orbit))] => 1. / (1. / ease + orbit),
+        _ => return,
+    };
+    let lost = (RUB * bend * give).min(speed.abs());
+    whirl(world, handle, axis, speed - lost * speed.signum());
 }
 pub fn rebound(world: &mut PhysicsWorld, hits: Vec<Hit>) {
     for hit in hits {
@@ -609,8 +863,8 @@ pub enum Bend {
     Rod([f32; 2]),
     // The least length of a spring.
     Least(f32),
-    // The attachments' Y axes turn until they are at right angles, and stay so.
-    Square,
+    // The first frame's Y axis and this one of the second stay at right angles.
+    Square(Vector),
 }
 pub fn bend(world: &mut PhysicsWorld, handle: ImpulseJointHandle, kind: Bend, dt: f32) {
     let Some(j) = world.impulse_joints.get(handle) else {
@@ -671,22 +925,18 @@ pub fn bend(world: &mut PhysicsWorld, handle: ImpulseJointHandle, kind: Bend, dt
                 row.solve(world, want);
             }
         }
-        Bend::Square => {
+        Bend::Square(y) => {
             let (y0, y1) = (
                 frames[0].rotation * Vector::Y,
-                frames[1].rotation * Vector::Y,
+                frames[1].rotation * y,
             );
             let across = y0.cross(y1);
             let angle = across.length().atan2(y0.dot(y1));
             let left = std::f32::consts::FRAC_PI_2 - angle;
-            let axis = across.try_normalize().or_else(|| {
-                let spin = world.bodies[bodies[1]].angvel() - world.bodies[bodies[0]].angvel();
-                (spin - y0 * spin.dot(y0)).try_normalize()
-            });
-            let Some(axis) = axis else {
-                return;
-            };
-            whirl(world, handle, axis, (left * 30.).clamp(-12.6, 12.6));
+            let axis = across.try_normalize().unwrap_or_else(|| beside(y0));
+            // A small slip closes like any joint's. `level` turns a larger one.
+            let close = if left.abs() < 0.05 { left * 30. } else { 0. };
+            whirl(world, handle, axis, close);
         }
     }
 }

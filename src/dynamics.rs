@@ -113,7 +113,7 @@ struct Dynamics {
     bends: BTreeMap<u32, Bend>,
     // Joints that pull their bodies together at once when far apart, each with the
     // number of steps on end that it did.
-    snaps: BTreeMap<u32, u8>,
+    snaps: BTreeMap<u32, [u8; 2]>,
     // Joints whose limits bounce, and their Restitution.
     bouncy: BTreeMap<u32, f32>,
     // A fixed body at the origin that holds the grounded end of a constraint.
@@ -989,11 +989,11 @@ fn world(lua: &Lua) -> Result<Table> {
                     d.bends.insert(key, Bend::Rod(most));
                 } else if let Some(least) = spec.get::<Option<f32>>("least")? {
                     d.bends.insert(key, Bend::Least(least));
-                } else if spec.get::<Option<bool>>("square")?.unwrap_or(false) {
-                    d.bends.insert(key, Bend::Square);
+                } else if let Some([x, y, z]) = spec.get::<Option<[f32; 3]>>("square")? {
+                    d.bends.insert(key, Bend::Square(Vector::new(x, y, z)));
                 }
                 if spec.get::<Option<bool>>("snap")?.unwrap_or(false) {
-                    d.snaps.insert(key, 0);
+                    d.snaps.insert(key, [0; 2]);
                 }
                 let bounce = spec.get::<Option<f32>>("restitution")?.unwrap_or(0.);
                 if bounce > 0. {
@@ -1184,6 +1184,7 @@ fn world(lua: &Lua) -> Result<Table> {
                     accel: accel.map(|a| a.max(0.)),
                     react,
                     going: d.drives.get(&key).and_then(|was| was.going),
+                    held: None,
                 };
                 if drive.target.iter().all(|t| t.is_finite()) {
                     d.drives.insert(key, drive);
@@ -1469,12 +1470,21 @@ fn world(lua: &Lua) -> Result<Table> {
                 let met = Mutex::new(HashSet::new());
                 for i in 0..n {
                     let mut snapped = vec![];
+                    let mut leaning = vec![];
                     for (key, joint, tries) in &mut snaps {
                         let least = match d_bends.get(key) {
                             Some(Bend::Least(least)) => *least,
                             _ => 0.,
                         };
-                        if drives::snap(world, *joint, least, tries) {
+                        let square = match d_bends.get(key) {
+                            Some(Bend::Square(y)) => Some(*y),
+                            _ => None,
+                        };
+                        drives::rub(world, *joint);
+                        if let Some(real) = drives::level(world, *joint, square, &mut tries[1]) {
+                            leaning.push((*joint, real));
+                        }
+                        if drives::snap(world, *joint, least, &mut tries[0]) {
                             snapped.push(*joint);
                         }
                     }
@@ -1558,6 +1568,9 @@ fn world(lua: &Lua) -> Result<Table> {
                         }
                     }
                     drives::rebound(world, hits);
+                    for (joint, real) in leaning {
+                        drives::settle_frame(world, joint, real);
+                    }
                     impact::part(world, deep.into_inner().expect("no step panics"));
                     let holds = holds.into_inner().expect("no step panics");
                     held.extend(holds.into_iter().map(|t| (t, (*steps, Default::default()))));
@@ -1580,7 +1593,12 @@ fn world(lua: &Lua) -> Result<Table> {
                 for (key, _, tries) in snaps {
                     d.snaps.insert(key, tries);
                 }
-                for (_, drive, key) in steered {
+                for (joint, drive, key) in steered {
+                    if let Some((_, point)) = drive.held
+                        && let Some(j) = d.world.impulse_joints.get_mut(joint, false)
+                    {
+                        j.data.local_frame2.translation = point;
+                    }
                     if let Some(d) = d.drives.get_mut(&key) {
                         d.going = drive.going;
                     }

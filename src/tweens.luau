@@ -1,15 +1,26 @@
 -- Tweens, as Studio plays them (playtests of 2026-12-22). A Tween steps after
 -- Heartbeat's handlers with the frame's time, starting with the frame it is played
 -- in; a client's steps after PreRender's. Its PlaybackState goes from Begin to Delayed while DelayTime runs, then
--- Playing, and ends Completed or Cancelled; Pause holds its progress. One playback
+-- Playing, and ends Completed or Cancelled; Pause holds its progress. Played again, it
+-- waits as long as the first time but says Playing while it does. One playback
 -- runs to the goals and, when Reverses is set, back again; RepeatCount more follow,
 -- forever when negative, each after DelayTime. The instance need not be in the tree,
 -- or still exist.
 return function(host, eased)
 	local tweens, method, late = host.tweenStates, host.method, host.phases.late
 	local P = Enum.PlaybackState
-	local function send(tween, ...)
-		host.event(tween, "Completed"):fire(...)
+	-- Each handler gets the state the tween has when it is called, which another one may
+	-- have changed.
+	local function send(tween, state)
+		local event = host.event(tween, "Completed")
+		if not rawget(event, "latest") then
+			local box = setmetatable({ tween }, { __mode = "v" })
+			rawset(event, "latest", function()
+				local t = tweens[box[1]]
+				return if t then t.state else state
+			end)
+		end
+		event:fire(state)
 	end
 	local function active(t)
 		return t.state == P.Playing or t.state == P.Delayed or t.state == P.Paused
@@ -23,7 +34,9 @@ return function(host, eased)
 	-- The tweens under way, by what they move.
 	local moving = setmetatable({}, { __mode = "k" })
 	local function halt(tween, t, state)
-		late(t)
+		if state ~= P.Paused or not t.waited then
+			late(t)
+		end
 		if state ~= P.Paused and moving[t.obj or t] then
 			moving[t.obj or t][tween] = nil
 			if not next(moving[t.obj or t]) then
@@ -85,8 +98,9 @@ return function(host, eased)
 				t.waited += dt
 				return
 			end
-			-- What the delay ran over is lost, and this step only sets the start.
-			t.waited, dt = nil, 0
+			-- What the delay ran over is lost, and this step only sets the start, unless
+			-- the tween said it was playing already.
+			t.waited, dt = nil, if t.state == P.Playing then dt else 0
 		end
 		if not t.initial then
 			begin(t)
@@ -94,7 +108,7 @@ return function(host, eased)
 		t.elapsed += dt
 		setState(tween, t, P.Playing)
 		local legs = if info.Reverses then 2 else 1
-		local x = if info.Time <= 0 then legs else math.min(legs, t.elapsed / info.Time + 1e-7)
+		local x = if info.Time <= 0 then legs else math.min(legs, if t.elapsed > 0 then t.elapsed / info.Time + 1e-7 else 0)
 		local p = if x <= 1 then x else 2 - x
 		local alpha = eased(p, info.EasingStyle, info.EasingDirection)
 		for k, goal in t.live do
@@ -141,7 +155,8 @@ return function(host, eased)
 		moving[t.obj or t] = moving[t.obj or t] or setmetatable({}, { __mode = "k" })
 		moving[t.obj or t][tween] = true
 		table.insert(fresh, tween)
-		setState(tween, t, if t.waited then P.Delayed else P.Playing)
+		setState(tween, t, if t.waited and not t.again then P.Delayed else P.Playing)
+		t.again = true
 		late(t, function(dt)
 			while fresh[1] do
 				local new = table.remove(fresh, 1)
@@ -150,12 +165,13 @@ return function(host, eased)
 				end
 			end
 			-- Another tween may have ended it.
-			if t.state == P.Playing or t.state == P.Delayed then
+			if t.state == P.Playing or t.state == P.Delayed or t.state == P.Paused and t.waited then
 				frame(tween, t, dt)
 			end
 		end, host.running() ~= nil)
 	end)
-	-- Only a playing tween pauses; a delayed one keeps waiting.
+	-- Only a tween that says Playing pauses, and one that is waiting plays all the same
+	-- when its delay is over.
 	method("TweenBase", "Pause", function(tween)
 		local t = tweens[tween]
 		if t and t.state == P.Playing then
