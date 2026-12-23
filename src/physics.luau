@@ -5299,10 +5299,33 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	-- How fast a humanoid goes over its floor, or up what it climbs, for its events: as
+	-- Studio showed on 2026-12-23, less than half a stud a second counts as none.
+	function host.paceOf(r, climbs)
+		local v = r.root.AssemblyLinearVelocity
+		local pace = if climbs then v.Y else ((v - (r.carry or Vector3.zero)) * Vector3.new(1, 0, 1)).Magnitude
+		return if math.abs(pace) < 0.5 then 0 else pace
+	end
+	-- Running and Climbing fire at the start of a frame when the speed that the last one
+	-- ended with is over a twentieth off the one they told last.
+	function host.tellPace(h, r)
+		local climbs = r.state == S.Climbing
+		if climbs or r.state == S.Running then
+			local pace = host.paceOf(r, climbs)
+			if pace ~= r.speed and (pace == 0 or math.abs(pace - r.speed) > 0.05 * math.abs(r.speed)) then
+				r.speed = pace
+				host.humanoidEvent(h, if climbs then "Climbing" else "Running", pace)
+			end
+		end
+	end
 	local function state(h, s)
 		local r = rigs[h]
 		if r and r.state ~= s then
 			local prev, loose = r.state, host.loose(h)
+			local pace, climb = host.paceOf(r), host.paceOf(r, true)
+			if pace ~= 0 and not r.gone and (s == S.Running or s == S.Climbing or s == S.Landed) then
+				host.humanoidEvent(h, "Running", pace)
+			end
 			-- What a state stood for ends with it.
 			if prev == S.PlatformStanding and host.mover(h).PlatformStand then
 				host.mover(h).PlatformStand = false
@@ -5325,6 +5348,12 @@ return function(host, env, world, heartbeat, signal)
 			if r.gone then
 				-- It left the Workspace in the state it had, which ended there.
 				r.gone = nil
+			elseif prev == S.Running then
+				host.humanoidEvent(h, "Running", pace)
+			elseif prev == S.Climbing then
+				if climb ~= 0 or pace ~= 0 then
+					host.humanoidEvent(h, "Climbing", climb)
+				end
 			elseif ACTIVE[prev] then
 				host.humanoidEvent(h, ACTIVE[prev], false)
 			elseif prev == S.Seated then
@@ -5339,6 +5368,14 @@ return function(host, env, world, heartbeat, signal)
 			end
 			if s == S.Seated then
 				h.Seated:fire(true, h.SeatPart)
+			elseif s == S.Running then
+				r.speed = pace
+				host.humanoidEvent(h, "Running", pace)
+			elseif s == S.Climbing then
+				r.speed = climb
+				if climb ~= 0 or pace ~= 0 then
+					host.humanoidEvent(h, "Climbing", climb)
+				end
 			end
 			host.humanoidEvent(h, "StateChanged", prev, s)
 			if s == S.Dead and h.Parent then
@@ -5630,11 +5667,12 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return { ride = ride, unseat = unseat, held = held, touch = touchSeats }
 	end)()
-	-- The ids of the collidable parts in a character's own model, such as a held
-	-- tool's, which its body passes through: in Roblox a character's own parts
-	-- never block it. The model's parts are listed again when its descendants
-	-- change; nil when none collides.
-	function host.ownSolids(h, r)
+	-- The ids of the collidable parts in a character's own model that its body passes
+	-- through, such as a held tool's: those joined to it and its own
+	-- limbs, or for what it climbs `all`.
+	-- Others in its model block it like any part, as Studio showed on 2026-12-23. The
+	-- model's parts are listed again when its descendants change; nil when none collides.
+	function host.ownSolids(h, r, all)
 		local model = h.Parent
 		if not model then
 			return nil
@@ -5660,18 +5698,39 @@ return function(host, env, world, heartbeat, signal)
 			end
 			r.ownParts = list
 		end
-		local out
+		local out, worn
+		local body = not all and host.assembly(r.root)
 		for _, part in r.ownParts do
 			local id = ids[part]
-			if id and part.CanCollide then
+			if id and part.CanCollide and (all or host.BODY[part.Name] or host.assembly(part) == body) then
 				out = out or {}
 				table.insert(out, id)
+				if not all and not host.BODY[part.Name] then
+					worn = worn or {}
+					table.insert(worn, part)
+				end
 			end
+		end
+		if not all then
+			r.worn = worn
 		end
 		if r.client and next(host.own.parts) then
 			out = host.ownWithin(r.client, model, out)
 		end
 		return out
+	end
+	-- What a script welded to a character collides with the world at its own shape, as
+	-- Studio showed on 2026-12-23. The character that moves next wears it.
+	function host.bearing(r)
+		if host.bears then
+			host.burden()
+		end
+		host.bears = r ~= nil and r.worn ~= nil
+		if host.bears then
+			for _, part in r.worn do
+				host.burden(part.CFrame - r.root.Position, part.Size - Vector3.one * 0.01, shape(part))
+			end
+		end
 	end
 	host.walking(host, parts, terrainParts)
 	local function step(h, r, dt)
@@ -5726,6 +5785,7 @@ return function(host, env, world, heartbeat, signal)
 			stand = root.Size.Y / 2
 		end
 		r.stand = stand
+		host.tellPace(h, r)
 		-- Surfaces up to MaxSlopeAngle (0 to 89 degrees) are ground the humanoid walks
 		-- up and stands on; steeper ones slide it down, as Roblox documents.
 		local walkable = math.cos(math.rad(math.clamp(m.MaxSlopeAngle, 0, 89))) - 1e-4
@@ -5745,7 +5805,7 @@ return function(host, env, world, heartbeat, signal)
 			-- It looks every frame while climbing, and every third one otherwise.
 			r.looked = if climbing then 0 else (r.looked or 0) + 1
 			if r.looked % 3 == 0 then
-				hold = ladder(h, p, look, scale, stand, own)
+				hold = ladder(h, p, look, scale, stand, host.ownSolids(h, r, true))
 			end
 		end
 		local leapt = climbing and (h.Jump or r.leap) and enabled(h, S.Jumping)
@@ -5753,8 +5813,9 @@ return function(host, env, world, heartbeat, signal)
 			hold = false
 		end
 		local right, torso, headAt, head = WALK.body(h, r)
-		local function glide(u)
-			return host.glide(p, u, dt, right, torso, headAt, head, walkable, own)
+		host.bearing(r)
+		local function glide(u, solid)
+			return host.glide(p, u, dt, right, torso, headAt, head, walkable, solid or own)
 		end
 		local q, speed, floor, spin
 		local off = false
@@ -5811,7 +5872,6 @@ return function(host, env, world, heartbeat, signal)
 		elseif hold then
 			if not climbing then
 				state(h, S.Climbing)
-				r.climb = nil
 			end
 			local pace = 0.7 * m.WalkSpeed * r.dir.Magnitude
 			local climb = if r.dir:Dot(look) >= -1e-3 then pace else -pace
@@ -5838,10 +5898,6 @@ return function(host, env, world, heartbeat, signal)
 			stats.steps += 1
 			vel[root] = speed
 			r.floor = if parts[floor] then parts[floor].Material else Enum.Material.Air
-			if math.abs(climb - (r.climb or 1e9)) > 0.1 then
-				host.humanoidEvent(h, "Climbing", climb)
-				r.climb = climb
-			end
 		else
 			-- Its legs hold it over the ground they find, like a spring.
 			local ground, slope, below
@@ -5902,7 +5958,8 @@ return function(host, env, world, heartbeat, signal)
 			pace += carried
 			lateral += carried
 			local y = v.Y
-			if jumped and WALK.headroom(h, r, parts) then
+			local cramped = jumped and not WALK.headroom(h, r, parts)
+			if jumped and not cramped then
 				y = takeoff()
 				if leapt then
 					y *= math.sqrt(0.5)
@@ -5927,15 +5984,30 @@ return function(host, env, world, heartbeat, signal)
 			-- Gravity acts in pieces, and a jump's own have none of it: two for an R6 rig,
 			-- and none off a seat. The legs do not hold back a jump on its way up.
 			local lift
-			local free = if not jumped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
-			local flying = jumped or ((r.state == S.Freefall or r.state == S.Jumping) and v.Y > 0 and not on)
+			local free = if not jumped or cramped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
+			local flying = jumped
+				or (r.state == S.Jumping and r.cramped)
+				or ((r.state == S.Freefall or r.state == S.Jumping) and v.Y > 0 and not on)
+			r.cramped = cramped
 			local start = y
-			lift, y = WALK.hover(p.Y, start, if flying then nil else goal, slope, pace, gravity, dt, free, tug)
+			local drops = (r.state == S.Freefall or r.state == S.Landed) and v.Y < -4
+			lift, y = WALK.hover(p.Y, start, if flying then nil else goal, slope, pace, gravity, dt, free, tug, drops)
 			if thrown then
 				-- The legs may push it off faster, but do not hold it back.
 				local thrust, off = WALK.hover(p.Y, start, nil, nil, pace, gravity, dt, free)
 				if off > y then
 					lift, y = thrust, off
+				end
+			end
+			local solid = own
+			if (flying or not on) and not seated and (lift > 0 or r.inside) then
+				local room, over = host.above(p, math.max(lift, 0) * dt, right, torso, headAt, head, own)
+				r.inside = nil
+				if room then
+					local bounce = WALK.bounce(r, parts[over], headAt and r.head)
+					lift, y, r.inside = WALK.knock(p.Y, start, p.Y + room, bounce, gravity, dt, free)
+					solid = if own then table.clone(own) else {}
+					table.insert(solid, over)
 				end
 			end
 			local last = lateral + up * y
@@ -5949,7 +6021,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			ensureGrid(p, p + u * flat * dt, 4 * scale)
 			local wall, normal, into, face
-			q, speed, floor, wall, normal, into, face = glide(u)
+			q, speed, floor, wall, normal, into, face = glide(u, solid)
 			local rubs = floor ~= 0 and on and not steep and not jumped and face.Y < 0.97 and carried == zero
 			if rubs then
 				q, last, floor = WALK.scrape(r, parts[floor], slope, p, v, target, goal, gravity, dt, function(at, w, time)
@@ -6071,11 +6143,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-		local speedXZ = ((speed - carried) * flat).Magnitude
-		if r.state ~= S.Climbing and r.state ~= S.Swimming and math.abs(speedXZ - r.speed) > 0.1 then
-			host.humanoidEvent(h, "Running", speedXZ)
-			r.speed = speedXZ
-		end
+		r.carry = carried
 		-- A player whose client turns the character with the camera (RotationType
 		-- CameraRelative) faces the camera's heading.
 		local still = hold and not off
@@ -6111,7 +6179,7 @@ return function(host, env, world, heartbeat, signal)
 			cf = WALK.straighten(cf, r, dt)
 		end
 		-- Every part in the character, its accessories and tools included, moves with
-		-- the root, except loose limbs, which rigid-body dynamics moves.
+		-- the root, except anchored ones, and loose ones, which rigid-body dynamics moves.
 		local move = cf * root.CFrame:Inverse()
 		local simulated = host.dyn.simulated
 		-- A handler that ran during this step may have removed the character.
@@ -6120,7 +6188,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if cf ~= root.CFrame then
 			for _, part in host.partsIn(h.Parent) do
-				if part ~= root and not (simulated and simulated(part)) then
+				if part ~= root and not part.Anchored and not (simulated and simulated(part)) then
 					host.place(part, move * part.CFrame)
 				end
 			end
@@ -6274,7 +6342,7 @@ return function(host, env, world, heartbeat, signal)
 			local move = CFrame.new(delta)
 			local simulated = host.dyn.simulated
 			for _, part in host.partsIn(h.Parent) do
-				if part ~= root and not (simulated and simulated(part)) then
+				if part ~= root and not part.Anchored and not (simulated and simulated(part)) then
 					host.place(part, move * part.CFrame)
 				end
 			end
@@ -6285,7 +6353,7 @@ return function(host, env, world, heartbeat, signal)
 			if c.w == nil then
 				local mass = 0
 				for _, part in host.partsIn(c.h.Parent) do
-					if not part.Massless then
+					if not part.Massless and not part.Anchored and not host.dyn.simulated(part) then
 						local size = part.Size
 						mass += size.X * size.Y * size.Z * part.CurrentPhysicalProperties.Density
 					end
@@ -6434,6 +6502,7 @@ return function(host, env, world, heartbeat, signal)
 									local p = c.root.Position
 									ensureGrid(p, p + shift, 4 * c.scale)
 									local own = rigs[c.h] and host.ownSolids(c.h, rigs[c.h])
+									host.bearing(rigs[c.h])
 									local q = host.glide(p, shift / dt, dt, c.right, c.half, nil, nil, 0.65, own)
 									moveBy(c.h, c.root, (q - p) * flat)
 								end
@@ -6638,7 +6707,7 @@ return function(host, env, world, heartbeat, signal)
 			return if client then host.held(client) else world:GetDescendants()
 		end
 		local statics, capsules, dirty = {}, {}, {}
-		local capsuleOf, sentOf, massOf = {}, {}, {}
+		local capsuleOf, sentOf, massOf, wornOf = {}, {}, {}, {}
 		local nextKey = 0
 		local FRAME = 1 / 60
 		-- Stepping runs while there is work: a regroup, an awake body, or bodies with
@@ -7275,7 +7344,7 @@ return function(host, env, world, heartbeat, signal)
 			-- A character's body never touches its own loose limbs.
 			for p, h in limbs do
 				local root = h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
-				if root and ids[root] and ids[p] then
+				if root and ids[root] and ids[p] and host.BODY[p.Name] then
 					table.insert(apart, { ids[root], ids[p] })
 				end
 			end
@@ -7784,7 +7853,18 @@ return function(host, env, world, heartbeat, signal)
 					local cf = CFrame.fromMatrix(root.Position, right, up)
 					local sent = (r.push or vel[root] or zero) * flat
 					local k = capsules[h]
+					-- What it wears is part of its body, which is made anew when that changes.
+					local worn = ""
+					for _, part in r.worn or {} do
+						worn ..= " " .. ids[part]
+					end
+					if k and wornOf[h] ~= worn then
+						D.remove(k)
+						capsuleOf[k], capsules[h], k = nil, nil, nil
+						table.remove(capsules, table.find(capsules, h))
+					end
 					if not k then
+						wornOf[h] = worn
 						k = newKey()
 						capsules[h] = k
 						capsuleOf[k] = h
@@ -7812,6 +7892,11 @@ return function(host, env, world, heartbeat, signal)
 						local list = { box(cf, torso) }
 						if head then
 							table.insert(list, box(cf * CFrame.new(headAt), head))
+						end
+						for _, part in r.worn or {} do
+							local spec = box(part.CFrame, part.Size / 2)
+							spec.kind = shape(part)
+							table.insert(list, spec)
 						end
 						D.body(k, cf, "character", list, sent, nil, math.max(mass, root.Mass))
 						massOf[h] = math.max(mass, root.Mass)
@@ -7851,7 +7936,7 @@ return function(host, env, world, heartbeat, signal)
 				if not seen[h] then
 					D.remove(capsules[h])
 					capsuleOf[capsules[h]] = nil
-					capsules[h], sentOf[h], massOf[h] = nil, nil, nil
+					capsules[h], sentOf[h], massOf[h], wornOf[h] = nil, nil, nil, nil
 					table.remove(capsules, i)
 				end
 			end

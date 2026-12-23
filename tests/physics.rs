@@ -990,7 +990,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  -- Walking into a truss catches it and climbs at 70% of WalkSpeed, facing it.
  h:Move(V(1,0,0))
  task.wait(1)
- assert(h:GetState()==S.Climbing and states[1]==S.Climbing and speeds[1]==0.7*16, tostring(h:GetState()))
+ assert(h:GetState()==S.Climbing and states[1]==S.Climbing and speeds[1]==0 and math.abs(speeds[#speeds]-0.7*16)<0.6, tostring(h:GetState()))
  assert(math.abs(root.AssemblyLinearVelocity.Y-11.2)<1e-3 and root.Position.Y>6, tostring(root.Position))
  assert(root.Position.X>7.2 and root.Position.X<8.2 and root.CFrame.LookVector:Dot(V(1,0,0))>0.99)
  -- With no input it hangs still.
@@ -1002,7 +1002,7 @@ fn humanoids_climb_trusses_and_ladders_and_paths_climb_trusses() {
  -- Moving away climbs down, back to the ground.
  h:Move(V(-1,0,0))
  task.wait(0.2)
- assert(root.Position.Y<y and speeds[#speeds]==-11.2, tostring(speeds[#speeds]))
+ assert(root.Position.Y<y and math.abs(speeds[#speeds]+11.2)<0.6, tostring(speeds[#speeds]))
  task.wait(1)
  assert(h:GetState()==S.Running and math.abs(root.Position.Y-3.1924)<0.1, tostring(root.Position))
  h:Move(V(0,0,0))
@@ -5574,12 +5574,140 @@ fn walls_turn_a_humanoid_flat_and_rub() {
     ));
 }
 #[test]
+fn heads_bounce_off_low_ceilings_as_in_studio() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ -- The kind, the ceiling, its elasticity, and the height and speed at the end of each frame.
+ local runs={}
+ for i,case in {
+  {R6,6,nil,{{2.966,-3.3},{2.877,-6.5},{2.890,2.5},{2.933,2.3}}},
+  {R6,7,nil,{{3.873,51.4},{4.695,48.1},{4.864,-24.0},{4.429,-27.3},{3.940,-30.6}}},
+  {R6,7,0,{{3.873,51.4},{4.695,48.1},{5.049,-1.0},{4.997,-4.3}}},
+  {R6,7,1,{{3.873,51.4},{4.695,48.1},{4.672,-47.0},{3.854,-50.3}}},
+  {R6,8,nil,{{3.873,51.4},{4.695,48.1},{5.463,44.8},{5.914,-21.2},{5.527,-24.5}}},
+  {R15,6.5,nil,{{3.158,-3.3},{3.070,-6.5},{3.082,2.5},{3.126,2.3}}},
+  {R15,7,nil,{{4.055,50.5},{4.864,47.3},{4.394,-26.1},{3.925,-29.4}}},
+  {R15,9,nil,{{4.055,50.5},{4.864,47.3},{5.618,44.0},{6.317,40.7},{6.711,-19.2},{6.358,-22.4}}},
+ } do
+  local roof=part(V(20,1,8),V(0,case[2]+0.5,i*30))
+  if case[3] then roof.CustomPhysicalProperties=PhysicalProperties.new(1,0.3,case[3],1,100) end
+  local h,root=rig(V(0,3.2,i*30),case[1])
+  table.insert(runs,{h,root,case})
+ end
+ task.wait(1)
+ for _,r in runs do r[1].Jump=true end
+ for i=1,6 do
+  task.wait()
+  for n,r in runs do
+   local want=r[3][4][i]
+   if want then
+    near(r[2].Position.Y,want[1],0.01,"height "..n.." at "..i)
+    near(r[2].AssemblyLinearVelocity.Y,want[2],0.35,"speed "..n.." at "..i)
+   end
+  end
+ end
+ "#
+    ));
+}
+#[test]
+fn movement_events_tell_the_speed_at_the_start_of_a_frame() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local function told(kind,at,go)
+  local h,root=rig(at,kind,-90)
+  task.wait(0.5)
+  local list,frame={},0
+  for _,name in {"Running","Climbing"} do h[name]:Connect(function(v) table.insert(list,string.format("%s %.2f@%d",name,v,frame)) end) end
+  for _,name in {"Jumping","FreeFalling"} do h[name]:Connect(function(v) table.insert(list,name.." "..tostring(v).."@"..frame) end) end
+  h.StateChanged:Connect(function(_,s) table.insert(list,">"..s.Name.."@"..frame) end)
+  local tick=game:GetService("RunService").Heartbeat:Connect(function() frame+=1 end)
+  go(h,root)
+  tick:Disconnect()
+  return table.concat(list," ")
+ end
+ local function frames(n) for _=1,n do task.wait() end end
+ local function same(got,want) assert(got==want,got.." should be "..want) end
+ -- A walk tells its speed as it grows by over a twentieth, and its end.
+ local function walk(h) h:Move(V(1,0,0)) frames(30) h:Move(V(0,0,0)) frames(10) end
+ local a=told(R6,V(0,3.2,0),walk)
+ same(a:gsub("@%d+",""),"Running 12.36 Running 15.93 Running 3.64 Running 0.00")
+ local b=told(R15,V(0,3.2,30),walk)
+ same(b:gsub("@%d+",""),"Running 13.93 Running 15.96 Running 2.07 Running 0.00")
+ -- Below half a stud a second it stands.
+ same(told(R6,V(0,3.2,60),function(h) h.WalkSpeed=0.3 walk(h) end),"")
+ -- It tells its speed as it leaves Running and as it comes back.
+ local c=told(R6,V(0,3.2,90),function(h) h.Jump=true frames(70) end):gsub("@%d+","")
+ same(c,"Running 0.00 Jumping true >Jumping Jumping false FreeFalling true >Freefall FreeFalling false FreeFalling true >Landed FreeFalling false Running 0.00 >Running")
+ -- Being put into Climbing where it stands tells nothing.
+ local d=told(R6,V(0,3.2,120),function(h) h:ChangeState(S.Climbing) frames(5) end)
+ assert(not d:find("Climbing %-?%d"),d)
+ "#
+    ));
+}
+#[test]
+fn what_a_model_holds_collides_as_in_studio() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local function weld(root,size,off,solid)
+  local c=Instance.new("Part") c.Size=size c.CanCollide=solid~=false c.CFrame=root.CFrame*CFrame.new(off)
+  local w=Instance.new("WeldConstraint") w.Part0=root w.Part1=c w.Parent=c
+  c.Parent=root.Parent
+  return c
+ end
+ local function inside(root,size,at) local c=part(size,at) c.Parent=root.Parent return c end
+ -- What each case does, and where Studio's character ends after a second and a half.
+ local runs={}
+ for i,case in {
+  {"own wall",R6,5.01,3,function(root,z) inside(root,V(1,10,8),V(6,5,z)) end},
+  {"own wall",R15,4.97,3.19,function(root,z) inside(root,V(1,10,8),V(6,5,z)) end},
+  {"own floor",R6,nil,10.5,function(root,z) inside(root,V(80,1,8),V(0,7,z)) root.CFrame+=V(0,8,0) end},
+  {"own truss",R6,nil,3,function(root,z) local t=part(V(2,20,2),V(6,10,z),"TrussPart") t.Parent=root.Parent end},
+  {"welded",R6,5.51,3,function(root,z) weld(root,V(2,2,2),V(0,0,-2)) part(V(1,10,20),V(9,5,z)) end},
+  {"welded",R15,5.51,3.19,function(root,z) weld(root,V(2,2,2),V(0,0,-2)) part(V(1,10,20),V(9,5,z)) end},
+  {"welded, open",R6,8.01,3,function(root,z) weld(root,V(2,2,2),V(0,0,-2),false) part(V(1,10,20),V(9,5,z)) end},
+  {"under its feet",R6,nil,3.49,function(root) weld(root,V(2,1,2),V(0,-3,0)) end},
+ } do
+  local z=i*40
+  local h,root=rig(V(0,3.2,z),case[2],-90)
+  case[5](root,z)
+  table.insert(runs,{h,root,case})
+ end
+ task.wait(1)
+ for _,r in runs do r[1]:Move(V(1,0,0)) end
+ task.wait(1.5)
+ for _,r in runs do
+  local c=r[3]
+  if c[3] then near(r[2].Position.X,c[3],0.03,c[1]) end
+  near(r[2].Position.Y,c[4],0.03,c[1].." height")
+  assert(r[1]:GetState()==S.Running,c[1].." "..tostring(r[1]:GetState()))
+ end
+ -- What is fixed stays where it is as its character walks, and what is loose is pushed.
+ local h,root=rig(V(0,3.2,-60),R6,-90)
+ local post,crate=inside(root,V(1,1,1),V(0,1,-50)),inside(root,V(3,3,3),V(6,1.5,-60))
+ crate.Anchored=false
+ h:Move(V(1,0,0))
+ task.wait(1)
+ assert(post.Position==V(0,1,-50),tostring(post.Position))
+ assert(crate.Position.X>10 and root.Position.X>8 and crate.Position.X-root.Position.X>1.9,tostring(crate.Position))
+ -- A limb that came off does not hold up the body it came from.
+ local h,root=rig(V(0,3.2,-120),R6)
+ task.wait(0.3)
+ h.RequiresNeck=false
+ h.Parent.Torso.Neck:Destroy()
+ for _=1,40 do task.wait() near(root.Position.Y,3,0.02,"over its head") end
+ "#
+    ));
+}
+#[test]
 fn jumps_need_headroom_and_keep_their_pace() {
     test(&format!(
         "{RIGS}{}",
         r#"
  local runs={}
- for i,case in {{R15,6.5,3.19},{R15,8.5,6.24},{R6,6.1,3},{R6,8.5,6.5}} do
+ for i,case in {{R15,6.5,3.19},{R15,8.5,6.317},{R6,6.1,3},{R6,8.5,6.342}} do
   part(V(20,10,20),V(0,case[2]+5,i*30))
   local h,root=rig(V(0,3.2,i*30),case[1])
   local r={h,root,case[3],0,{}}
