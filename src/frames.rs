@@ -2,6 +2,7 @@
 // worked out. Each formula was fitted to values Studio gave in full precision: the order
 // of the additions, which of them round once together with a multiplication (`mul_add`),
 // and the points where Roblox changes method.
+use crate::trig;
 use glam::{Mat4, Vec3};
 use lune_roblox::datatypes::types::{CFrame, Vector2, Vector3};
 use mlua::{Lua, Result, Table, UserDataRef, Variadic};
@@ -84,7 +85,7 @@ fn inverse(a: &Mat4) -> CFrame {
 // one axis take no part, which shows in the sign of a zero result.
 type Sparse = [[Option<f32>; 3]; 3];
 fn about(axis: usize, angle: f32) -> Sparse {
-    let (s, c) = (angle.sin(), angle.cos());
+    let (s, c) = (trig::sin(angle), trig::cos(angle));
     let (one, none) = (Some(1.0), None);
     match axis {
         0 => [
@@ -148,14 +149,14 @@ fn to_angles(m: &Mat4, order: &str) -> Result<(f32, f32, f32)> {
         angles[j] = std::f32::consts::FRAC_PI_2.copysign(middle);
         let side = 1f32.copysign(middle);
         angles[i] = if order == "ZYX" {
-            (-r[0][1]).atan2(r[0][2] * side)
+            trig::atan2(-r[0][1], r[0][2] * side)
         } else {
-            (r[j][i] * side).atan2(r[j][j])
+            trig::atan2(r[j][i] * side, r[j][j])
         };
     } else {
-        angles[j] = middle.asin();
-        angles[i] = (-sign * r[j][k]).atan2(r[k][k]);
-        angles[k] = (-sign * r[i][j]).atan2(r[i][i]);
+        angles[j] = trig::asin(middle);
+        angles[i] = trig::atan2(-sign * r[j][k], r[k][k]);
+        angles[k] = trig::atan2(-sign * r[i][j], r[i][i]);
     }
     Ok((angles[0], angles[1], angles[2]))
 }
@@ -216,11 +217,11 @@ impl Quat {
         let (from, to, straight) = if near > 0.999_815 {
             (1.0 - t, t, true)
         } else {
-            let angle = near.min(1.0).acos();
+            let angle = trig::acos(near.min(1.0));
             let scale = 1.0 / (1.0 - near * near).sqrt();
             (
-                ((1.0 - t) * angle).sin() * scale,
-                (t * angle).sin() * scale,
+                trig::sin((1.0 - t) * angle) * scale,
+                trig::sin(t * angle) * scale,
                 false,
             )
         };
@@ -300,7 +301,7 @@ fn from_matrix(at: Vec3, x: Vec3, y: Vec3) -> CFrame {
 fn axis_angle(m: &Mat4) -> (Vec3, f32) {
     let r = rows(m);
     let cos = (r[0][0] + r[1][1] + r[2][2] - 1.0) * 0.5;
-    let angle = f64::from(cos.clamp(-1.0, 1.0)).acos() as f32;
+    let angle = libm::acos(f64::from(cos.clamp(-1.0, 1.0))) as f32;
     // A turn of nothing, or of no number, is about X.
     if angle.is_nan() || angle <= 0.0 {
         return (Vec3::X, angle);
@@ -687,7 +688,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
         "Angle",
         lua.create_function(|_, (a, b, axis): (V3, V3, Option<V3>)| {
             let across = cross(a.0, b.0);
-            let angle = flush(dot(across, across)).sqrt().atan2(dot(a.0, b.0));
+            let angle = trig::atan2(flush(dot(across, across)).sqrt(), dot(a.0, b.0));
             Ok(match axis {
                 Some(axis) if dot(across, axis.0) < 0.0 => -angle,
                 _ => angle,
@@ -718,12 +719,12 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
         lua.create_function(|_, (a, b, signed): (V2, V2, Option<bool>)| {
             let across = a.0.x * b.0.y - a.0.y * b.0.x;
             let along = a.0.x * b.0.x + a.0.y * b.0.y;
-            Ok(if signed == Some(true) {
+            let across = if signed == Some(true) {
                 across
             } else {
                 across.abs()
-            }
-            .atan2(along))
+            };
+            Ok(trig::atan2(across, along))
         })?,
     )?;
 

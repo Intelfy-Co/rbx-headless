@@ -18,6 +18,7 @@ mod solid;
 mod supervisor;
 mod terrain;
 mod text;
+mod trig;
 
 use anyhow::{Context, Result, ensure};
 use clap::Parser;

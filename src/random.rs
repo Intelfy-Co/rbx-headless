@@ -52,8 +52,8 @@ impl UserData for Stream {
             let turn = std::f32::consts::TAU * (low as f64 / 4294967296.0) as f32;
             let radius = (1.0 - z * z).max(0.0).sqrt();
             Ok((
-                (radius * turn.cos()) as f64,
-                (radius * turn.sin()) as f64,
+                (radius * crate::trig::cos(turn)) as f64,
+                (radius * crate::trig::sin(turn)) as f64,
                 z as f64,
             ))
         });
