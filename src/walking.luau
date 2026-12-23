@@ -6,7 +6,7 @@
 -- reached with a little lag, and in the air by at most 8 radians a second.
 return function(host, parts, terrainParts)
 	local V, zero, up, flat = Vector3.new, Vector3.zero, Vector3.yAxis, Vector3.new(1, 0, 1)
-	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9 }
+	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9, sink = Vector3.one * 0.03, late = 1.4 }
 	-- The mean and the last velocity of a frame that goes from one velocity to another.
 	function WALK.toward(from, to, most, dt)
 		local piece = dt / WALK.pieces
@@ -18,6 +18,74 @@ return function(host, parts, terrainParts)
 			sum += v
 		end
 		return sum / WALK.pieces, v
+	end
+	-- On ground steeper than MaxSlopeAngle it slides down with gravity. Its walk still
+	-- brakes a way up, and drives it sideways and down but does not hold it back there.
+	function WALK.slide(from, to, most, dt, slope, gravity)
+		local piece = dt / WALK.pieces
+		local share, cap = math.min(1, WALK.gain * piece), most * piece
+		local down = (slope * flat).Unit
+		local pull = down * (gravity * piece * slope.Y * (slope * flat).Magnitude)
+		local least = math.max(0, to:Dot(down))
+		local across = to - down * to:Dot(down)
+		local v, sum = from, zero
+		for _ = 1, WALK.pieces do
+			local change = (across + down * math.max(least, v:Dot(down)) - v) * share
+			v += (if change.Magnitude > cap then change.Unit * cap else change) + pull
+			sum += v
+		end
+		return sum / WALK.pieces, v
+	end
+	-- A torso that rubs on a slope while the legs push: what presses it into the slope
+	-- is lost, and as much of its way along it as the friction takes. Moves in pieces
+	-- with `glide(at, velocity, time)`.
+	function WALK.scrape(r, part, slope, p, from, target, goal, gravity, dt, glide)
+		local piece = dt / WALK.pieces
+		local share, cap = math.min(1, WALK.gain * piece), WALK.grip(r) * piece
+		local rough = WALK.friction(r, part)
+		local climb = -(slope.X * target.X + slope.Z * target.Z) * slope.Y
+		local at, v, floor = p, from, 0
+		for i = 1, WALK.pieces do
+			local change = (target - v * flat) * share
+			change = if change.Magnitude > cap then change.Unit * cap else change
+			local gap = goal + climb * (i - WALK.late) * piece - at.Y
+			local y = if gap > 2e-3
+				then (v.Y + WALK.stiffness * piece * gap) / (1 + WALK.damping * piece + WALK.stiffness * piece * piece)
+				else v.Y - gravity * piece
+			v = V(v.X + change.X, y, v.Z + change.Z)
+			local next, _, hit, _, _, _, face = glide(at, v, piece)
+			at = next
+			if hit ~= 0 then
+				floor = hit
+				local into = -v:Dot(face)
+				if into > 0 then
+					v += face * into
+					local pace = v.Magnitude
+					v *= if pace > 1e-6 then math.max(0, 1 - rough * into / pace) else 0
+				end
+			end
+		end
+		return at, v, floor
+	end
+	-- A walk to `r.goal`, in the space of `r.part` if it has one. It ends a stud from
+	-- there, or farther at over 16 studs a second, once the part leaves the world, or
+	-- after eight seconds, whether the humanoid can walk or not.
+	function WALK.toGoal(h, r, m, world, now)
+		local part, goal = r.part, r.goal
+		local gone = part and not part:IsDescendantOf(world)
+		if part and not gone then
+			goal = part.CFrame:PointToWorldSpace(goal)
+		end
+		local delta = (goal - r.root.Position) * flat
+		local arrived = gone or delta.Magnitude <= math.max(1, m.WalkSpeed / 16)
+		if arrived or now - r.sent > 8 - 1e-4 then
+			r.goal, r.part, r.dir = nil, nil, zero
+			h.MoveToFinished:fire(arrived)
+		elseif delta == delta then
+			r.dir = delta.Unit
+		else
+			r.dir = r.root.CFrame.LookVector * flat
+		end
 	end
 	function WALK.grip(r)
 		local part = r.floorPart
@@ -155,9 +223,9 @@ return function(host, parts, terrainParts)
 	-- the slope under a walk. Returns the mean and the last vertical velocity.
 	function WALK.hover(from, speed, goal, slope, pace, gravity, dt, free, most)
 		local piece, y = dt / WALK.pieces, from
-		local climb = if goal then -(slope.X * pace.X + slope.Z * pace.Z) / slope.Y else 0
+		local climb = if goal then -(slope.X * pace.X + slope.Z * pace.Z) * slope.Y else 0
 		for i = 1, WALK.pieces do
-			local at = goal and goal + climb * (i - 1) * piece
+			local at = goal and goal + climb * (i - WALK.late) * piece
 			local gap = if at then at - y else -1
 			local falling = if i <= free then speed else speed - gravity * piece
 			if math.abs(gap) <= 2e-3 and math.abs(speed) <= 1 then

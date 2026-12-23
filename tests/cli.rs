@@ -23145,7 +23145,9 @@ fn characters_walk_through_doors_and_on_platforms_their_client_changed() {
         on("workspace.Door.CanCollide = false")
         task.wait(1)
         assert(root.Position.Z < -12 and workspace.Door.CanCollide, tostring(root.Position))
-        humanoid:Move(Vector3.zero)
+        -- A zero Move would not end the walk.
+        humanoid:MoveTo(root.Position)
+        humanoid.MoveToFinished:Wait()
         for name, code in { Trap = "workspace.Trap.CanCollide = false", Gone = "workspace.Gone:Destroy()" } do
             character:PivotTo(CFrame.new(workspace[name].Position + V(0, 4.5, 0)))
             task.wait(0.5)
