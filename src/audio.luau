@@ -140,7 +140,8 @@ return function(host, env, heartbeat)
 			clock = nil
 		end
 	end
-	local function schedule(a, atTime, play, name)
+	local schedule
+	function schedule(a, atTime, play, name)
 		if atTime == nil then
 			if play then
 				start(a)
@@ -150,8 +151,12 @@ return function(host, env, heartbeat)
 			return nil
 		elseif type(atTime) ~= "number" then
 			error(`invalid argument #1 to '{name}' (number expected, got {typeof(atTime)})`, 3)
-		elseif not host.contextOf(a) then
+		elseif not (host.contextOf(a) or (not a:FindFirstAncestorOfClass("DataModel") and host.running())) then
 			error(`AudioPlayer:{name}(atTime) cannot be used on the server`, 0)
+		elseif atTime == math.huge then
+			error(`AudioPlayer:{name}(atTime) can only use times based on SoundService:GetMixerTime()`, 0)
+		elseif atTime < env.time() then
+			return schedule(a, nil, play, name)
 		end
 		nextId += 1
 		scheduled[nextId] = { at = atTime, play = play, player = a }

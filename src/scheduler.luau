@@ -189,6 +189,10 @@ return function()
 	-- Tweens step after Heartbeat's handlers, oldest first.
 	local late, order = {}, 0
 	phases = {
+		-- The client whose script is running, or nil on the server.
+		running = function()
+			return current
+		end,
 		-- The coroutines in a parallel phase.
 		desynced = parallel,
 		desynchronize = function()

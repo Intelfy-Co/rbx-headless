@@ -1,0 +1,15 @@
+AudioPlayer:Stop = none,nil =nil:nil ; num,bool,numnum !AudioPlayer:Stop(atTime) can only use times based on SoundService:GetMixerTime() ; str,strstr,strnum !Unable to cast string to double ; tbl !Unable to cast Array to double ; inst,instnum !Unable to cast Instance to double ; v3 !Unable to cast Vector3 to double
+PhysicsService:CreateCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !This API can only be used on the server!
+PhysicsService:GetCollisionGroupId = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !Collision group not found.
+PhysicsService:GetCollisionGroupName = none,nil !Argument 1 missing or nil ; num,bool,numnum ="" ; str,strstr,strnum !Unable to cast string to int ; tbl !Unable to cast Array to int ; inst,instnum !Unable to cast Instance to int ; v3 !Unable to cast Vector3 to int
+PhysicsService:GetCollisionGroups = all =table#1
+PhysicsService:GetRegisteredCollisionGroups = all =table#1
+PhysicsService:IsCollisionGroupRegistered = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum =boolean:false
+PhysicsService:RegisterCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !This API can only be used on the server!
+PhysicsService:RemoveCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !This API can only be used on the server!
+PhysicsService:RenameCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool !Argument 2 missing or nil ; numnum,strstr,strnum,instnum !This API can only be used on the server!
+PhysicsService:UnregisterCollisionGroup = none,nil !Argument 1 missing or nil ; num,str,tbl,inst,v3,bool,numnum,strstr,strnum,instnum !This API can only be used on the server!
+Workspace:GetNumAwakeParts = all =19
+ContextActionService:GetAllBoundActionInfo = all =table#13
+StarterGui:SetCore = none,nil !Argument 1 missing or nil ; num,numnum !SetCore: 5 has not been registered by the CoreScripts ; str,strstr,strnum !SetCore: x has not been registered by the CoreScripts ; tbl !SetCore: {} has not been registered by the CoreScripts ; inst,instnum !SetCore: Instance has not been registered by the CoreScripts ; v3 !SetCore: 1, 1, 1 has not been registered by the CoreScripts ; bool !SetCore: true has not been registered by the CoreScripts
+GuiService:GetGuiInset = all =Vector2:0, 58,Vector2:0, 0

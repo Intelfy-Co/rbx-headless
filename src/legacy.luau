@@ -1055,4 +1055,35 @@ return function(host, env, heartbeat)
 			host.keptKeys[key] = "BasePart"
 		end
 	end
+
+	---- Studio's old part dragger
+	-- It keeps track of a drag and refuses calls out of order, but moves nothing in a
+	-- running place, as in Studio. faults.luau keeps it out of the tree.
+	do
+		local dragging = {}
+		method("Dragger", "MouseDown", function(d, part, _, parts)
+			if dragging[d] then
+				error("Call to LuaDragger::mouseDown when already dragging", 0)
+			elseif not table.find(parts, part) then
+				error("Mouse part needs to be in the list of drag parts when you call Dragger::MouseDown", 0)
+			end
+			dragging[d] = true
+		end)
+		method("Dragger", "MouseMove", function(d)
+			if not dragging[d] then
+				error("Call to LuaDragger::mouseMove without mouseDown", 0)
+			end
+		end)
+		method("Dragger", "MouseUp", function(d)
+			if not dragging[d] then
+				error("Call to LuaDragger::mouseUp without mouseDown", 0)
+			end
+			dragging[d] = nil
+		end)
+		method("Dragger", "AxisRotate", function() end)
+	end
+	-- An impulse for each unit of the platform's own mass.
+	method("SkateboardPlatform", "ApplySpecificImpulse", function(board, j)
+		board:ApplyImpulse(j * board.Mass)
+	end)
 end

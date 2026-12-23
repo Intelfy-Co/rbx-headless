@@ -111,6 +111,7 @@ return function(host, env)
 		Camera = {
 			CFrame = { "CFrame", "CoordinateFrame" },
 			FieldOfView = { "FieldOfView", "DiagonalFieldOfView", "MaxAxisFieldOfView" },
+			VRTiltAndRollEnabled = { "CFrame", "CoordinateFrame", "VRTiltAndRollEnabled" },
 		},
 		BaseScript = { Disabled = { "Enabled", "Disabled" } },
 	}

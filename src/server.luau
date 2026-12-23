@@ -92,6 +92,7 @@ local workspace = game:GetService("Workspace")
 local players = game:GetService("Players")
 local headless = { seed = host.seed, messages = {} }
 host.clock, host.setSampler, host.invoke, host.phases = clock, setSampler, invoke, phases
+host.running = phases.running
 host.view = function()
 	return headless.camera, #players:GetPlayers(), #headless.messages, headless.datastore.stats()
 end
@@ -935,6 +936,7 @@ host.rigs(host, shared)
 host.drawings(host, shared)
 host.retired(host)
 host.groupIds(host)
+host.standingServices(game)
 host.legacy(host, shared, heartbeat)
 host.haptics(host, shared)
 local started = {}

@@ -69,6 +69,11 @@ return function(host, env)
 		writerOf(dm)[if kind == MessageType.MessageWarning then 2 else 1](text)
 		record(dm, kind, text)
 	end
+	-- An engine warning, logged where the running script is.
+	function host.warn(text)
+		local c = host.running()
+		host.logEntry(if c and c.game then c.game else game, MessageType.MessageWarning, text)
+	end
 	-- An engine error message, such as a failed asset load: logged, not raised.
 	function host.logError(dm, text)
 		writerOf(dm)[1](text)

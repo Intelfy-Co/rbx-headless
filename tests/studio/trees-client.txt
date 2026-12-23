@@ -1,0 +1,26 @@
+order4 = anim,s2,s1,pre,post,W,h3,h2,h1,anim,s2,s1,pre,post,W,h3,h2,h1,defer,anim,s2,s1,pre,post,delay0,W
+copy thr = string:b=buffer:buffer: 0x199a9af8216c1003 | 0 | false | false | nil
+copy tkey = string:<Table> (table: 0xb2d1cdcf116684f6)=number:1 | 0 | false | false | nil
+copy fn = string:a=number:1;string:f=function:function: 0x43c49960eb3f60e0 | 0 | false | false | nil
+copy fn = true | false
+impulse2 ERR = Network Ownership API can only be called from the Server.
+fall frames ERR = Network Ownership API can only be called from the Server.
+hinge2 ERR = Network Ownership API can only be called from the Server.
+bounce trace ERR = Network Ownership API can only be called from the Server.
+rm FireServer rs = (nothing)
+rm FireClient nil rs ERR = FireClient can only be called from the server
+rm FireClient part rs ERR = FireClient can only be called from the server
+rm fn rs ERR = FireAllClients can only be called from the server
+rm Invoke rs = NEVER RETURNED
+rm OnClient rs = ok
+rm set rs = ok
+pl LocalPlayer = Player1
+bounce trace = (not run)
+fall frames = (not run)
+hinge2 = (not run)
+impulse2 = (not run)
+rm FireServer rs ERR = (not run)
+rm Invoke rs ERR = (not run)
+rm OnClient rs ERR = (not run)
+rm fn rs = (not run)
+rm set rs ERR = (not run)

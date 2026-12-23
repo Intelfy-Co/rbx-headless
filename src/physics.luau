@@ -1820,7 +1820,7 @@ return function(host, env, world, heartbeat, signal)
 			return false
 		end
 		local at = get(o, "Parent")
-		env.warn(
+		host.warn(
 			`Something unexpectedly tried to set the parent of {o.Name} to {if to then to.Name else "NULL"} while trying to set the parent of {o.Name}. Current parent is {if at then at.Name else "NULL"}.`
 		)
 		return true
@@ -2137,6 +2137,7 @@ return function(host, env, world, heartbeat, signal)
 			{
 				"agent",
 				"clientworlds",
+				"coresettings",
 				"assets",
 				"composition",
 				"libraries",
@@ -2855,12 +2856,11 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Secrets come from headless.secrets, keyed by name, on the server only.
 	method("HttpService", "GetSecret", function(service, key)
-		if service.Parent ~= game then
-			error("GetSecret can only be called from the server", 2)
-		elseif type(key) ~= "string" then
+		if type(key) ~= "string" then
 			error(`Unable to cast {typeof(key)} to string`, 2)
 		end
-		local value = (headless.secrets or {})[key]
+		-- A client finds none.
+		local value = if service.Parent == game then (headless.secrets or {})[key] else nil
 		if type(value) ~= "string" then
 			error("Can't find secret with given key", 2)
 		end
@@ -3017,7 +3017,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("Debris", "AddItem", function(_, o, delay)
 		env.task.delay(delay or 10, function()
-			if o.Parent then
+			if o and o.Parent then
 				o:Destroy()
 			end
 		end)
@@ -7554,7 +7554,7 @@ return function(host, env, world, heartbeat, signal)
 		local character = player.Character
 		local h = character and character:FindFirstChildOfClass("Humanoid")
 		if not h then
-			env.warn("Player:Move called, but player currently has no humanoid.")
+			host.warn("Player:Move called, but player currently has no humanoid.")
 			return
 		end
 		move(h, dir, relativeToCamera)

@@ -120,6 +120,8 @@ return function(host, env)
 		end, part
 	end
 
+	host.ownArguments = host.ownArguments or {}
+	host.ownArguments["WrapDeformer.SetCageMeshContent"] = true
 	method("WrapDeformer", "SetCageMeshContent", function(d, content, origin)
 		if type(content) == "number" or type(content) == "string" then
 			content = env.Content.fromUri(tostring(content))
@@ -129,7 +131,7 @@ return function(host, env)
 		elseif typeof(content) ~= "Content" then
 			error(`Unable to cast {host.castName(content)} to Content`, 2)
 		elseif origin ~= nil and typeof(origin) ~= "CFrame" then
-			error(`Unable to cast {typeof(origin)} to CoordinateFrame`, 2)
+			error(`Unable to cast {host.castName(origin)} to CoordinateFrame`, 2)
 		end
 		d.CageMeshContent = content
 		if origin then

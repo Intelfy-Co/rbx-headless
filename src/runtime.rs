@@ -863,6 +863,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "coreSettings",
+        lua.load(include_str!("coresettings.luau"))
+            .set_name("@coresettings")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "legacy",
         lua.load(include_str!("legacy.luau"))
             .set_name("@legacy")
