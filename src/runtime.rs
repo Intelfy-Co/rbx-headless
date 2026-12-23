@@ -284,6 +284,21 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     if let Some(blob) = terrain {
         host.set("savedTerrain", lua.create_string(blob)?)?;
     }
+    // Luau collects in steps that can fall behind, and an allocation past the limit fails
+    // even when most of the heap is garbage. So a heap past half the limit is collected
+    // whole whenever it has grown by an eighth of the limit since.
+    let limit = args.heap_mib as usize * 1024 * 1024;
+    let kept = std::cell::Cell::new(0);
+    host.set(
+        "tidy",
+        lua.create_function(move |lua, ()| {
+            if lua.used_memory() > (limit / 2).max(kept.get() + limit / 8) {
+                lua.gc_collect()?;
+                kept.set(lua.used_memory());
+            }
+            Ok(())
+        })?,
+    )?;
     host.set("plain", plain)?;
     host.set("newPlace", args.project.is_none())?;
     host.set("boot", args.boot)?;

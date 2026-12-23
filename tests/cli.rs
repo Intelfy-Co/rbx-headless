@@ -24151,3 +24151,49 @@ fn data_store_names_have_limits() {
         0,
     );
 }
+
+#[test]
+fn finished_paths_and_tweens_leave_the_heap() {
+    // Each loop would fill a heap of 64 MB several times over.
+    run(&["--empty", "--heap-mib", "64", "-e", DROPPED], 0);
+}
+const DROPPED: &str = r"
+    local paths, tweens = game:GetService('PathfindingService'), game:GetService('TweenService')
+    local floor = Instance.new('Part')
+    floor.Size, floor.Anchored, floor.Parent = Vector3.new(100, 2, 100), true, workspace
+    local completed = 0
+    for i = 1, 10000 do
+        local path = paths:CreatePath()
+        path:ComputeAsync(Vector3.new(-4, 4, -4), Vector3.new(4, 4, 4))
+        assert(#path:GetWaypoints() > 1)
+        local tween = tweens:Create(Instance.new('Part'), TweenInfo.new(0.1), { Transparency = 1 })
+        tween.Completed:Connect(function() completed += 1 end)
+        tween:Play()
+        if i % 100 == 0 then task.wait() end
+    end
+    task.wait(1)
+    assert(completed == 10000, completed)
+    -- One that is listened to stays, though the script has let go of it.
+    local heard = 0
+    do
+        local path = paths:CreatePath()
+        path:ComputeAsync(Vector3.new(-40, 4, 0), Vector3.new(40, 4, 0))
+        path.Blocked:Connect(function() heard += 1 end)
+    end
+    for i = 1, 5000 do
+        paths:CreatePath()
+        if i % 100 == 0 then task.wait() end
+    end
+    local wall = Instance.new('Part')
+    wall.Size, wall.Position, wall.Anchored, wall.Parent = Vector3.new(4, 20, 90), Vector3.new(0, 10, 0), true, workspace
+    task.wait(1)
+    assert(heard > 0, 'the path was dropped')
+    -- So does the state of one in the tree.
+    local kept = tweens:Create(floor, TweenInfo.new(3), { Transparency = 1 })
+    kept.Name, kept.Parent, kept = 'Kept', workspace, nil
+    for i = 1, 5000 do
+        paths:CreatePath():ComputeAsync(Vector3.new(-4, 4, -40), Vector3.new(4, 4, -40))
+        if i % 100 == 0 then task.wait() end
+    end
+    assert(workspace.Kept.TweenInfo.Time == 3)
+";

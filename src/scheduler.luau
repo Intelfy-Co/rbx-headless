@@ -1,6 +1,6 @@
 -- Wait for tasks started by the test itself. Background loops started by game
 -- modules (such as autosave) run only while the test is alive.
-return function()
+return function(tidy)
 	local now, frame = 0, 1 / 60
 	local task, queue, cancelled = {}, {}, setmetatable({}, { __mode = "k" })
 	-- What waits for the next resumption point: threads from task.defer and, with
@@ -750,6 +750,7 @@ return function()
 		testTask.spawn(fn)
 		flush()
 		while not failure do
+			tidy()
 			local nextTask = queue[1]
 			local ready = nextTask ~= nil and nextTask.at <= now
 			if not hasWork() and not ready then
