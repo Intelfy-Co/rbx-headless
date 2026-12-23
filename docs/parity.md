@@ -534,12 +534,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 447. [x] **Meetings.** (#83) Touched and TouchEnded come in pairs, in Studio's order, and start over when a part's CanCollide, CanQuery or assembly changes.
 448. [x] **What touches.** (#83) Terrain and parts whose groups do not collide are reported, and parts of one assembly are not.
 449. [x] **Floors.** (#83) The part a humanoid stands on touches its HumanoidRootPart, as games that check for the root part rely on.
-450. [x] **Default rigs.** Bodies made from a HumanoidDescription list their children in Studio's order, with its part classes, Body Colors, Animate and every attachment, value and joint.
-451. [x] **Body Colors.** A BodyColors colors its model's limbs when it enters the model and when any of its colors changes, on both rigs.
-452. [x] **Emotes on clients.** `PlayEmoteAsync` plays for a client's own character and refuses the server and other characters in Studio's words.
-453. [x] **Joint parts and mesh sizes.** AnimationConstraint `Part0` and `Part1` give the parts its attachments are on, and a cloned MeshPart keeps its MeshSize and FluidFidelity.
-454. [x] **Studio's climbing rule.** Humanoids climb what they face by Studio's fan of rays, so beams in the air are rungs, thin bars count only where a ray passes, and a jump goes back at 45 degrees.
-455. [x] **Ground reach.** Legs catch and hold the ground at Studio's distances, so Freefall, Landed, Running and FloorMaterial change on Studio's frames, and legs that start inside a part no longer lift a character.
+450. [x] **Default rigs.** (#84) Bodies made from a HumanoidDescription list their children in Studio's order, with its part classes, Body Colors, Animate and every attachment, value and joint.
+451. [x] **Body Colors.** (#84) A BodyColors colors its model's limbs when it enters the model and when any of its colors changes, on both rigs.
+452. [x] **Emotes on clients.** (#84) `PlayEmoteAsync` plays for a client's own character and refuses the server and other characters in Studio's words.
+453. [x] **Joint parts and mesh sizes.** (#84) AnimationConstraint `Part0` and `Part1` give the parts its attachments are on, and a cloned MeshPart keeps its MeshSize and FluidFidelity.
+454. [x] **Studio's climbing rule.** (#84) Humanoids climb what they face by Studio's fan of rays, so beams in the air are rungs, thin bars count only where a ray passes, and a jump goes back at 45 degrees.
+455. [x] **Ground reach.** (#84) Legs catch and hold the ground at Studio's distances, so Freefall, Landed, Running and FloorMaterial change on Studio's frames, and legs that start inside a part no longer lift a character.
 
 ## Keeping it current
 
