@@ -393,7 +393,18 @@ return function(host, env, isDestroyed)
 		end
 		return nil
 	end
+	-- Without a StyleLink anywhere nothing is styled and no change matters.
+	local linking = nil
+	local function links()
+		if linking == nil then
+			linking = game:FindFirstChildWhichIsA("StyleLink", true) ~= nil
+		end
+		return linking
+	end
 	local function linkOf(obj)
+		if not links() then
+			return nil
+		end
 		local node = obj
 		while node do
 			for _, child in node:GetChildren() do
@@ -641,10 +652,11 @@ return function(host, env, isDestroyed)
 	end)
 	-- Objects whose styled values are watched, with the values and the rules that
 	-- set them, so a change can start the new rule's transition.
-	local watched, sources, linked = {}, {}, {}
+	local watched = host.byObject()
 	local function watch(obj)
 		if not watched[obj] then
-			watched[obj], sources[obj], linked[obj] = styled(obj, nil)
+			local values, sources, sheet = styled(obj, nil)
+			host.keep(watched, obj, { values = values, sources = sources, sheet = sheet, moving = {} })
 		end
 	end
 	host.watchStyled = watch
@@ -652,7 +664,6 @@ return function(host, env, isDestroyed)
 	-- rule that set it before: its TweenInfo for the property, or its default. A
 	-- styled value then moves from where it was to its new value on the virtual clock,
 	-- after the TweenInfo's DelayTime, eased by its style and direction.
-	local moving = {}
 	local function lerp(a, b, t)
 		if type(a) == "number" and type(b) == "number" then
 			return a + (b - a) * t
@@ -668,14 +679,16 @@ return function(host, env, isDestroyed)
 		return if t >= 1 then b else a
 	end
 	function host.easeStyled(obj, name, v)
-		local m = moving[obj] and moving[obj][name]
+		local st = watched[obj]
+		local m = st and st.moving[name]
 		if not m then
 			return v
 		end
+		host.relayout(true)
 		local info = m.info
 		local elapsed = env.time() - m.start - info.DelayTime
 		if elapsed >= info.Time then
-			moving[obj][name] = nil
+			st.moving[name] = nil
 			return v
 		elseif elapsed <= 0 then
 			return m.from
@@ -704,8 +717,8 @@ return function(host, env, isDestroyed)
 		if from == nil or to == nil then
 			return
 		end
-		moving[obj] = moving[obj] or {}
-		moving[obj][name] = { from = from, to = to, start = env.time(), info = info }
+		watched[obj].moving[name] = { from = from, to = to, start = env.time(), info = info }
+		host.relayout()
 	end
 	property("Instance", "StyledPropertiesChanged", function(obj)
 		watch(obj)
@@ -724,16 +737,16 @@ return function(host, env, isDestroyed)
 	local pending = false
 	local function refresh()
 		pending = false
-		for obj, before in watched do
+		for obj, st in host.eachKept(watched) do
 			if isDestroyed(obj) then
-				watched[obj], sources[obj], moving[obj], linked[obj] = nil, nil, nil, nil
+				host.keep(watched, obj, nil)
 				continue
 			end
 			local after, from, sheet = styled(obj, nil)
-			local was = sources[obj] or {}
+			local before, was = st.values, st.sources
 			-- A style's first application, or a new sheet's, does not animate.
-			local animate = sheet ~= nil and linked[obj] == sheet
-			watched[obj], sources[obj], linked[obj] = after, from, sheet
+			local animate = sheet ~= nil and st.sheet == sheet
+			st.values, st.sources, st.sheet = after, from, sheet
 			local any = false
 			for name, v in after do
 				if before[name] ~= v then
@@ -759,7 +772,7 @@ return function(host, env, isDestroyed)
 		end
 	end
 	function touch()
-		if not pending and next(watched) then
+		if not pending and links() then
 			pending = true
 			task.defer(refresh)
 		end
@@ -773,6 +786,12 @@ return function(host, env, isDestroyed)
 				rulesChanged(before)
 				rulesChanged(obj.Parent)
 			end
+		elseif key == "Parent" then
+			if not links() and (obj:IsA("StyleLink") or obj:FindFirstChildWhichIsA("StyleLink", true)) then
+				linking = true
+			end
+		elseif host.apart(obj) and not string.match(key, "^#") and key ~= "Name" then
+			return
 		end
 		touch()
 	end

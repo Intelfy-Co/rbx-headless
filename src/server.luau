@@ -235,6 +235,15 @@ do
 		rawset(kept, o, if treed then state else nil)
 		all[kept][o] = if treed then nil else state
 	end
+	-- Everything kept, as a new table, so the objects may change meanwhile.
+	function host.eachKept(kept)
+		local out = table.clone(all[kept])
+		setmetatable(out, nil)
+		for o, state in next, kept do
+			out[o] = state
+		end
+		return out
+	end
 	function host.rehome(o, parent)
 		for kept, loose in all do
 			local state = kept[o]

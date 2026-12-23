@@ -69,23 +69,11 @@ layouts: flex 72: a member that both flexes and is constrained gets another size
 layouts: scroll 13: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 14: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 17: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 19: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 3: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 31: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 35: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 38: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 39: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 40: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 44: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 48: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 49: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 54: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 57: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: table 2: a table with more or odd rows sizes them another way in Studio
 layouts: table 28: a table with more or odd rows sizes them another way in Studio
-layouts: table 30: a table with more or odd rows sizes them another way in Studio
-layouts: table 41: a table with more or odd rows sizes them another way in Studio
-layouts: table 42: a table with more or odd rows sizes them another way in Studio
 interfaces: auto 1: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 11: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 12: an automatic size in a nested layout settles at another value in Studio
@@ -100,26 +88,12 @@ interfaces: auto 78: an automatic size in a nested layout settles at another val
 interfaces: auto 80: an automatic size in a nested layout settles at another value in Studio
 interfaces: flex 32: a member that both flexes and is constrained gets another size in Studio
 interfaces: flex 54: a member that both flexes and is constrained gets another size in Studio
-interfaces: scroll 1: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-interfaces: scroll 10: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 15: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-interfaces: scroll 21: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-interfaces: scroll 28: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 30: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 34: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 4: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-interfaces: scroll 49: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 51: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 54: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-interfaces: scroll 55: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-interfaces: scroll 58: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-interfaces: scroll 9: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-interfaces: table 16: a table with more or odd rows sizes them another way in Studio
-interfaces: table 2: a table with more or odd rows sizes them another way in Studio
-interfaces: table 26: a table with more or odd rows sizes them another way in Studio
-interfaces: table 27: a table with more or odd rows sizes them another way in Studio
-interfaces: table 33: a table with more or odd rows sizes them another way in Studio
-interfaces: table 56: a table with more or odd rows sizes them another way in Studio
 interfaces: table 60: a table with more or odd rows sizes them another way in Studio
 interfaces: text 1: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 11: a nested text object or the layout around it settles at another size in Studio
