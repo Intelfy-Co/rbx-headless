@@ -13,9 +13,8 @@ use lune_roblox::datatypes::types::{CFrame, Vector3};
 use mlua::{Buffer, Error, Lua, Result, Table, UserData, UserDataRef as Ref};
 use parry3d::{
     bounding_volume::Aabb,
-    math::{Pose, Vector as V},
-    query,
-    shape::{Cuboid, SharedShape, TriMesh, TriMeshFlags, Triangle},
+    math::Vector as V,
+    shape::{SharedShape, TriMesh, TriMeshFlags, Triangle},
 };
 use std::{
     cell::RefCell,
@@ -672,6 +671,173 @@ impl Terrain {
         }
     }
 }
+/// A place in the world: a middle and three axes.
+struct Place {
+    at: D,
+    axes: [D; 3],
+}
+fn place(cf: &CFrame, moved: Option<D>) -> Place {
+    let axis = |v: glam::Vec4| v.truncate().as_dvec3();
+    Place {
+        at: axis(cf.0.w_axis) + moved.unwrap_or(D::ZERO),
+        axes: [axis(cf.0.x_axis), axis(cf.0.y_axis), axis(cf.0.z_axis)],
+    }
+}
+impl Terrain {
+    /// The top of the highest water that a box reaches.
+    fn over(&self, place: &Place, size: D) -> Option<f64> {
+        let reach = (0..3).fold(D::ZERO, |sum, i| sum + place.axes[i].abs() * size[i] / 2.);
+        let cell = |v: D| (v / 4.).floor().as_ivec3().to_array();
+        let (lo, hi) = (cell(place.at - reach), cell(place.at + reach));
+        let upright = place.axes.iter().all(|a| a.abs().max_element() > 1. - 1e-9);
+        let mut top: Option<f64> = None;
+        for x in lo[0]..=hi[0] {
+            for z in lo[2]..=hi[2] {
+                for y in (lo[1]..=hi[1]).rev() {
+                    let part = self.wet([x, y, z]);
+                    if part <= 0. || 4. * (f64::from(y) + part) < place.at.y - reach.y {
+                        continue;
+                    }
+                    let half = D::new(2., 2. * part, 2.);
+                    let middle = D::new(x.into(), y.into(), z.into()) * 4. + half;
+                    if upright || meet(place, size / 2., middle, half) {
+                        let here = self.level([x, y, z]);
+                        top = if here > top { here } else { top };
+                        break;
+                    }
+                }
+            }
+        }
+        top
+    }
+}
+/// Whether a turned box and an upright one meet.
+fn meet(place: &Place, half: D, middle: D, other: D) -> bool {
+    let apart = middle - place.at;
+    let clear = |axis: D| {
+        let reach = (0..3).map(|i| place.axes[i].dot(axis).abs() * half[i]);
+        apart.dot(axis).abs() > reach.sum::<f64>() + other.dot(axis.abs()) + 1e-9
+    };
+    !(D::AXES.into_iter().chain(place.axes).any(clear)
+        || (D::AXES.iter()).any(|a| place.axes.iter().any(|b| clear(a.cross(*b)))))
+}
+
+/// Terrain water holding up and slowing bodies, as Studio 0.751 playtests showed on
+/// 2026-12-22 and 2026-12-23. The first frame of 190 still parts of every shape, at all
+/// heights and several angles, comes out within 0.03 studs a second.
+///
+/// A part counts as eight blocks, the eighths of its box, each with its share of the
+/// part's volume. The share of a block under water is how far the surface is up between
+/// its lowest and its highest corner. Water has a density of 1 and lifts each block at its
+/// middle by the weight it displaces, so a wedge under water turns over as it rises.
+///
+/// Drag along each of the part's axes is 11.4 times the area it shows that way times the
+/// part's speed along it, shared among the four blocks that go ahead by their volume and
+/// how far they are under. A box that rises out of the water so stops dragging once its
+/// upper half is out. It acts at the blocks' middles by the speed of the part's own
+/// middle, so water does not slow a part's spin. A ball counts as one piece, and a ball or
+/// a cylinder drags at its middle by its whole share.
+const DRAG: f64 = 11.4;
+struct Wet {
+    share: f64,
+    middle: D,
+    drag: D,
+    ends: [D; 3],
+}
+/// The shares of volume in the eighths of a shape by the signs of x, y and z, with z
+/// changing first, and the share of its box's area that it shows along each axis.
+const EIGHTHS: [([f64; 8], D); 5] = {
+    const E: f64 = 1. / 8.;
+    const S: f64 = 3. / 16.;
+    const ROUND: f64 = std::f64::consts::FRAC_PI_4;
+    [
+        ([E; 8], D::ONE),
+        ([E; 8], D::new(ROUND, ROUND, ROUND)),
+        ([E; 8], D::new(ROUND, 1., 1.)),
+        // A wedge is full at its back and slopes to nothing at its lower front edge.
+        (
+            [E, 2. * E, 0., E, E, 2. * E, 0., E],
+            D::new(0.5, 1., 1.),
+        ),
+        // A corner wedge's tip is over its right front corner.
+        ([S, E, 0., 0., 3. * E, S, E, 0.], D::new(0.5, 1., 0.5)),
+    ]
+};
+const BALL: usize = 1;
+const CYLINDER: usize = 2;
+/// How much of a quarter disc lies within that share of its radius from its flat side.
+fn quarter(up: f64) -> f64 {
+    std::f64::consts::FRAC_2_PI * (up.asin() + up * (1. - up * up).sqrt())
+}
+fn soaked(place: &Place, mut size: D, kind: usize, level: f64, v: D) -> Option<Wet> {
+    let (shares, area) = &EIGHTHS[kind];
+    if kind == BALL {
+        let width = size.min_element();
+        let up = ((level - place.at.y) / width + 0.5).clamp(0., 1.);
+        let share = up * up * (3. - 2. * up);
+        return (share > 0.).then(|| Wet {
+            share,
+            middle: place.at,
+            drag: *area * (width * width * DRAG * share),
+            ends: [place.at; 3],
+        });
+    }
+    let round = kind == CYLINDER;
+    if round {
+        size = D::new(size.x, size.y.min(size.z), size.y.min(size.z));
+    }
+    let arms = [0, 1, 2].map(|i| place.axes[i] * (size[i] / 4.));
+    let reach: f64 = arms.iter().map(|a| a.y.abs()).sum::<f64>();
+    let stands = place.axes[0].y.abs();
+    let ahead = place.axes.map(|a| a.dot(v) >= 0.);
+    let (mut share, mut middle) = (0., D::ZERO);
+    let (mut leads, mut ends) = ([0.; 3], [D::ZERO; 3]);
+    for (i, own) in shares.iter().enumerate() {
+        let side = [i & 4 != 0, i & 2 != 0, i & 1 != 0];
+        let [a, b, c] = [0, 1, 2].map(|k| if side[k] { arms[k] } else { -arms[k] });
+        let center = a + b + c;
+        let mut up = ((level - place.at.y - center.y) / (2. * reach) + 0.5).clamp(0., 1.);
+        if up <= 0. || *own <= 0. {
+            continue;
+        }
+        if round && up < 1. {
+            // One that lies flat counts as the disc it is, one that stands as a box.
+            let lies = if (b + c).y > 0. {
+                quarter(up)
+            } else {
+                1. - quarter(1. - up)
+            };
+            up = lies + (up - lies) * stands;
+        }
+        let part = up * own;
+        share += part;
+        middle += part * if round { a + (b + c) * stands } else { center };
+        for k in 0..3 {
+            if side[k] == ahead[k] {
+                leads[k] += part;
+                ends[k] += part * center;
+            }
+        }
+    }
+    if share <= 0. {
+        return None;
+    }
+    let sides = D::new(size.y * size.z, size.x * size.z, size.x * size.y) * *area * DRAG;
+    let whole = |k: usize| if round { share } else { 2. * leads[k] };
+    Some(Wet {
+        share: if share > 1. - 1e-9 { 1. } else { share },
+        middle: place.at + middle / share,
+        drag: sides * D::from([0, 1, 2].map(whole)),
+        ends: [0, 1, 2].map(|k| {
+            let off = if round || leads[k] <= 0. {
+                D::ZERO
+            } else {
+                ends[k] / leads[k]
+            };
+            place.at + off
+        }),
+    })
+}
 /// How full of water a voxel counts as for the water's surface. One with any solid does
 /// not go by its own water: it is full under water, and else as full as the wettest of
 /// the eight beside it.
@@ -1274,34 +1440,93 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
     t.set(
         "level",
         lua.create_function(move |_, (cf, size): (Ref<CFrame>, Ref<Vector3>)| {
-            let own = own_.borrow();
-            let body = super::physics::Body::new(&cf, &size, "Block", false)?;
-            let bounds = body.shape.compute_aabb(&body.pose);
-            let cell = |v: V| (v / 4.).floor().to_array().map(|v| v as i32);
-            let (lo, hi) = (cell(bounds.mins), cell(bounds.maxs));
-            let mut top: Option<f64> = None;
-            for x in lo[0]..=hi[0] {
-                for z in lo[2]..=hi[2] {
-                    for y in (lo[1]..=hi[1]).rev() {
-                        let part = own.wet([x, y, z]) as f32;
-                        if part <= 0. {
-                            continue;
-                        }
-                        let water = Cuboid::new(V::new(2., 2. * part, 2.));
-                        let at = V::new(x as f32, y as f32, z as f32) * 4.;
-                        let at = Pose::from_translation(at + V::new(2., 2. * part, 2.));
-                        if query::intersection_test(&body.pose, &*body.shape, &at, &water)
-                            .is_ok_and(|h| h.intersecting)
-                        {
-                            let here = own.level([x, y, z]);
-                            top = if here > top { here } else { top };
-                            break;
+            let place = place(&cf, None);
+            Ok(own_.borrow().over(&place, size.0.as_dvec3()))
+        })?,
+    )?;
+    // How a part lies in water, by its place, size and shape, how far to move it and its
+    // speed: its share under water, the middle of that, its drag along each of its axes
+    // and where those act. Nothing out of the water.
+    let own_ = own.clone();
+    type Lying = (
+        Ref<CFrame>,
+        Ref<Vector3>,
+        usize,
+        Option<Ref<Vector3>>,
+        Option<Ref<Vector3>>,
+    );
+    t.set(
+        "soak",
+        lua.create_function(move |_, (cf, size, kind, moved, v): Lying| {
+            let place = place(&cf, moved.map(|m| m.0.as_dvec3()));
+            let v = v.map_or(D::ZERO, |v| v.0.as_dvec3());
+            let wet = own_
+                .borrow()
+                .over(&place, size.0.as_dvec3())
+                .and_then(|level| soaked(&place, size.0.as_dvec3(), kind, level, v));
+            let give = |v: D| Vector3(v.as_vec3());
+            let of = |f: fn(&Wet) -> D| wet.as_ref().map(|w| give(f(w)));
+            Ok((
+                wet.as_ref().map(|w| w.share),
+                of(|w| w.middle),
+                of(|w| w.drag),
+                of(|w| w.ends[0]),
+                of(|w| w.ends[1]),
+                of(|w| w.ends[2]),
+            ))
+        })?,
+    )?;
+    // The same for a whole body, by the frame it is asked in and its middle there: what
+    // it displaces, how much a speed and a turn of the body slow it, each as the columns
+    // of a matrix in that frame, and whether part of it is out of the water.
+    let own_ = own.clone();
+    type Body = (
+        Ref<CFrame>,
+        Ref<Vector3>,
+        Vec<Ref<CFrame>>,
+        Vec<Ref<Vector3>>,
+        Vec<usize>,
+        Vec<f64>,
+        Ref<Vector3>,
+        Ref<Vector3>,
+    );
+    t.set(
+        "float",
+        lua.create_function(
+            move |_, (frame, middle, places, sizes, kinds, volumes, moved, v): Body| {
+                let own = own_.borrow();
+                let (frame, middle) = (place(&frame, None), middle.0.as_dvec3());
+                let (moved, v) = (moved.0.as_dvec3(), v.0.as_dvec3());
+                let (mut lift, mut partly) = (0., false);
+                let (mut slow, mut spin) = ([D::ZERO; 3], [D::ZERO; 3]);
+                for (i, cf) in places.iter().enumerate() {
+                    let (at, size) = (place(cf, Some(moved)), sizes[i].0.as_dvec3());
+                    let Some(level) = own.over(&at, size) else {
+                        partly = true;
+                        continue;
+                    };
+                    let Some(wet) = soaked(&at, size, kinds[i], level, v) else {
+                        partly = true;
+                        continue;
+                    };
+                    lift += wet.share * volumes[i];
+                    partly |= wet.share < 1.;
+                    let turned = |a: D| D::from(frame.axes.map(|b| b.dot(a)));
+                    let arm = turned(at.at - moved - frame.at) - middle;
+                    for (axis, k) in at.axes.map(turned).iter().zip(wet.drag.to_array()) {
+                        for j in 0..3 {
+                            slow[j] += *axis * (axis[j] * k);
+                            // The speed that a turn about axis j gives the part's middle.
+                            let sweep = D::AXES[j].cross(arm);
+                            spin[j] += *axis * (axis.dot(sweep) * k);
                         }
                     }
                 }
-            }
-            Ok(top)
-        })?,
+                let give = |v: D| Vector3(v.as_vec3());
+                let ([a, b, c], [d, e, f]) = (slow.map(give), spin.map(give));
+                Ok((lift, a, b, c, d, e, f, partly))
+            },
+        )?,
     )?;
     // How high a surface reaches in an upright box that it crosses.
     t.set(

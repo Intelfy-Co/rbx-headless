@@ -796,6 +796,16 @@ impl Figure {
         self
     }
 }
+// The boxes of a swimmer, which turns every way: their middles and half sizes in turn.
+fn lying(turn: Rot3, boxes: &[V]) -> Vec<Boxed> {
+    boxes
+        .chunks_exact(2)
+        .map(|b| {
+            let h = (b[1] - V::splat(0.005)).max(V::splat(0.01));
+            (turn * b[0], turn, SharedShape::cuboid(h.x, h.y, h.z))
+        })
+        .collect()
+}
 // Where a shape that moves by `d`, and grows by `gradient` into `end`, first touches the
 // front of a surface. The triangles that it starts on do not count.
 fn over(
@@ -1186,7 +1196,7 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
         "glide",
         lua.create_function(
             move |_,
-                  (p, v, dt, right, torso, at, head, walkable, ignore): (
+                  (p, v, dt, right, torso, at, head, walkable, ignore, turn, boxes): (
                 Ref<Vector3>,
                 Ref<Vector3>,
                 f32,
@@ -1196,13 +1206,21 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 Option<Ref<Vector3>>,
                 f32,
                 Option<Vec<u32>>,
+                Option<Ref<CFrame>>,
+                Option<Vec<Ref<Vector3>>>,
             )| {
                 let world = scene.borrow();
                 world
                     .ignore
                     .replace(ignore.unwrap_or_default().into_iter().collect());
                 let head = at.zip(head).map(|(a, h)| (vec(&a), vec(&h)));
-                let figure = Figure::new(vec(&right), vec(&torso), head).wearing(&world.worn);
+                let mut figure = Figure::new(vec(&right), vec(&torso), head);
+                if let Some((turn, boxes)) = turn.zip(boxes) {
+                    let list: Vec<_> = boxes.iter().map(|v| vec(v)).collect();
+                    let turn = Rot3::from_array(glam::Quat::from_mat4(&turn.0).normalize().to_array());
+                    figure.boxes = lying(turn, &list);
+                }
+                let figure = figure.wearing(&world.worn);
                 let (p, v, floor, face, wall) =
                     world.glide(vec(&p), vec(&v), dt, &figure, walkable);
                 world.ignore.borrow_mut().clear();
