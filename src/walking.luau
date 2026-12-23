@@ -88,11 +88,10 @@ return function(host, parts, terrainParts)
 		end
 	end
 	-- A humanoid that leans, as after getting up or once a script tilts it, straightens
-	-- within a few frames and sways a little past, as Studio showed on 2026-12-23. In
-	-- water it takes its time. `r.sway` is how fast it turns.
+	-- within a few frames and sways a little past, as Studio showed on 2026-12-23.
+	-- `r.sway` is how fast it turns.
 	function WALK.straighten(cf, r, dt)
-		local swims = r.state == Enum.HumanoidStateType.Swimming
-		local pull, damping = if swims then 640 else 8800, if swims then 64 else 120
+		local pull, damping = 8800, 120
 		local axis = cf.UpVector:Cross(up)
 		local lean, w = math.atan2(axis.Magnitude, cf.UpVector.Y), r.sway or 0
 		axis = if axis.Magnitude > 1e-6 then axis.Unit else cf.RightVector

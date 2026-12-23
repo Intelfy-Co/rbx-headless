@@ -141,7 +141,8 @@ impl Fill {
         let [x, y, z] = self.axes.map(D::abs);
         if self.kind == Kind::Cylinder {
             let round = (D::ONE - y * y).max(D::ZERO);
-            return y * self.half.y + D::new(round.x.sqrt(), round.y.sqrt(), round.z.sqrt()) * self.half.x;
+            return y * self.half.y
+                + D::new(round.x.sqrt(), round.y.sqrt(), round.z.sqrt()) * self.half.x;
         }
         x * self.half.x + y * self.half.y + z * self.half.z
     }
@@ -199,13 +200,14 @@ impl Surface {
     pub fn material(&self, triangle: u32, at: V) -> u8 {
         let t = self.mesh().triangle(triangle);
         let far = [t.a, t.b, t.c].map(|c| c.distance_squared(at));
-        let near = (0..3).min_by(|a, b| far[*a].total_cmp(&far[*b])).unwrap_or(0);
+        let near = (0..3)
+            .min_by(|a, b| far[*a].total_cmp(&far[*b]))
+            .unwrap_or(0);
         self.corners[triangle as usize][near]
     }
-    /// How high the chunk begins and ends.
-    pub fn span(&self) -> (f32, f32) {
-        let low = (self.at[1] * SIDE * 4) as f32;
-        (low, low + (SIDE * 4) as f32)
+    /// The material a path sees on a triangle: that of its first corner.
+    pub fn first(&self, triangle: u32) -> u8 {
+        self.corners[triangle as usize][0]
     }
 }
 thread_local! {
@@ -286,7 +288,10 @@ pub fn ray(mesh: &TriMesh, p: V, d: V, limit: f32) -> Option<(f32, V)> {
     // The box of the ray and the ray itself both have to reach a box.
     let leaves = mesh.bvh().leaves(|node| {
         let b = node.aabb();
-        let (c, h) = (wide(b.center()) - centre, wide(b.half_extents()) + D::splat(1e-3));
+        let (c, h) = (
+            wide(b.center()) - centre,
+            wide(b.half_extents()) + D::splat(1e-3),
+        );
         if (c.abs() - h - half).max_element() > 0. {
             return false;
         }
@@ -520,7 +525,11 @@ impl Terrain {
         };
         let Some(first) = one(key) else { return false };
         (0..27).all(|i| {
-            one([key[0] + i % 3 - 1, key[1] + i / 3 % 3 - 1, key[2] + i / 9 - 1]) == Some(first)
+            one([
+                key[0] + i % 3 - 1,
+                key[1] + i / 3 % 3 - 1,
+                key[2] + i / 9 - 1,
+            ]) == Some(first)
         })
     }
     /// The solid surface and the water's of a chunk.
@@ -563,11 +572,8 @@ impl Terrain {
             let points = points
                 .iter()
                 .map(|p| V::new(p.x as f32, p.y as f32, p.z as f32));
-            let mesh = TriMesh::with_flags(
-                points.collect(),
-                faces,
-                TriMeshFlags::FIX_INTERNAL_EDGES,
-            );
+            let mesh =
+                TriMesh::with_flags(points.collect(), faces, TriMeshFlags::FIX_INTERNAL_EDGES);
             Some(Surface {
                 shape: SharedShape::new(mesh.ok()?),
                 corners,
@@ -602,7 +608,7 @@ impl Terrain {
         };
         let cell = |v: V| -> Option<Spot> {
             let v = v.floor();
-            (v.abs().max_element() < 1e8).then(|| [v.x as i32, v.y as i32, v.z as i32])
+            (v.abs().max_element() < 1e8).then_some([v.x as i32, v.y as i32, v.z as i32])
         };
         let count = cell(lo).zip(cell(hi)).map(|(a, b)| {
             let count = (0..3).map(|i| i64::from(b[i] - a[i]) + 1).product::<i64>();
@@ -755,10 +761,7 @@ const EIGHTHS: [([f64; 8], D); 5] = {
         ([E; 8], D::new(ROUND, ROUND, ROUND)),
         ([E; 8], D::new(ROUND, 1., 1.)),
         // A wedge is full at its back and slopes to nothing at its lower front edge.
-        (
-            [E, 2. * E, 0., E, E, 2. * E, 0., E],
-            D::new(0.5, 1., 1.),
-        ),
+        ([E, 2. * E, 0., E, E, 2. * E, 0., E], D::new(0.5, 1., 1.)),
         // A corner wedge's tip is over its right front corner.
         ([S, E, 0., 0., 3. * E, S, E, 0.], D::new(0.5, 1., 0.5)),
     ]
@@ -993,7 +996,10 @@ fn vertex(field: &Field, c: Spot) -> (D, u8) {
     }
     let mat = blend(field, c);
     let r = shaped(sum / n, mat, c);
-    ((D::from_array(c.map(f64::from)) + r) * 4. + D::splat(2.), mat)
+    (
+        (D::from_array(c.map(f64::from)) + r) * 4. + D::splat(2.),
+        mat,
+    )
 }
 type Mesh = (Vec<D>, Vec<[u32; 3]>, Vec<[u8; 3]>);
 /// The sides between voxels, for those whose lower voxel is between two corners.
@@ -1015,11 +1021,7 @@ fn mesh(field: &Field, lo: Spot, hi: Spot, shown: impl Fn(Spot) -> bool) -> Mesh
                     if full == (field.at(next).0 > 0) {
                         continue;
                     }
-                    let (u, v) = match axis {
-                        0 => (1, 2),
-                        1 => (0, 2),
-                        _ => (0, 1),
-                    };
+                    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
                     let p = [(-1, -1), (0, -1), (0, 0), (-1, 0)].map(|(i, j)| {
                         let mut c = at;
                         c[u] += i;
@@ -1033,16 +1035,16 @@ fn mesh(field: &Field, lo: Spot, hi: Spot, shown: impl Fn(Spot) -> bool) -> Mesh
                     });
                     let m = p.map(|i| mats[i as usize]);
                     // It is cut from the second corner to the fourth where those are of
-                    // one material that another shares, and else the other way.
-                    let cut = if m[1] == m[3] && (m[0] == m[1] || m[2] == m[1]) {
-                        [[1, 2, 3], [1, 3, 0]]
-                    } else {
-                        [[0, 1, 2], [0, 2, 3]]
+                    // one material that another shares, and else the other way. The first
+                    // corner of each half is the one a path measures and names it by.
+                    let cut = usize::from(m[1] == m[3] && (m[0] == m[1] || m[2] == m[1]));
+                    let halves = match (full, cut, axis) {
+                        (true, 0, 1) | (true, 1, _) => [[1, 2, 0], [0, 2, 3]],
+                        (true, ..) => [[2, 0, 1], [3, 0, 2]],
+                        (false, 0, _) => [[0, 2, 1], [3, 2, 0]],
+                        (false, ..) => [[1, 0, 2], [2, 0, 3]],
                     };
-                    for mut t in cut {
-                        if (axis == 1) == full {
-                            t.swap(1, 2);
-                        }
+                    for t in halves.map(|t| t.map(|i| (i + cut) % 4)) {
                         faces.push(t.map(|i: usize| p[i]));
                         corners.push(t.map(|i| m[i]));
                     }
@@ -1111,7 +1113,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             move |_, (lo, size, data): (Ref<Vector3>, Ref<Vector3>, Buffer)| {
                 let bounds = range(&lo, &size);
                 let data = data.to_vec();
-                let mut cells = data.chunks_exact(BYTES).map(|b| Cell {
+                let mut cells = data.as_chunks::<BYTES>().0.iter().map(|b| Cell {
                     mat: b[0],
                     slot: b[1],
                     solid: u16::from_le_bytes([b[2], b[3]]),
@@ -1338,7 +1340,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let own_ = own.clone();
     t.set(
         "load",
-        lua.create_function(move |_, blob: mlua::String| {
+        lua.create_function(move |_, blob: mlua::LuaString| {
             let mut own = own_.borrow_mut();
             let mut chunks: HashMap<Spot, Box<[Cell; CELLS]>> = HashMap::new();
             let part = |v: f32| (v * f32::from(FULL)).round() as u16;
@@ -1385,20 +1387,18 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let own_ = own.clone();
     t.set(
         "build",
-        lua.create_function(
-            move |_, (a, b, pad): (Ref<Vector3>, Ref<Vector3>, f32)| {
-                let mut own = own_.borrow_mut();
-                let gone = own.build(vec(&a), vec(&b), pad);
-                let wet: Vec<bool> = (own.fresh.iter())
-                    .map(|s| s.corners[0][0] == WATER)
-                    .collect();
-                let left = !own.stale.is_empty();
-                Ok(match gone.is_empty() && wet.is_empty() {
-                    true => (None, None, left),
-                    false => (Some(gone), Some(wet), left),
-                })
-            },
-        )?,
+        lua.create_function(move |_, (a, b, pad): (Ref<Vector3>, Ref<Vector3>, f32)| {
+            let mut own = own_.borrow_mut();
+            let gone = own.build(vec(&a), vec(&b), pad);
+            let wet: Vec<bool> = (own.fresh.iter())
+                .map(|s| s.corners[0][0] == WATER)
+                .collect();
+            let left = !own.stale.is_empty();
+            Ok(match gone.is_empty() && wet.is_empty() {
+                true => (None, None, left),
+                false => (Some(gone), Some(wet), left),
+            })
+        })?,
     )?;
     let own_ = own.clone();
     t.set(
@@ -1531,24 +1531,22 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
     // How high a surface reaches in an upright box that it crosses.
     t.set(
         "top",
-        lua.create_function(
-            |_, (id, lo, hi): (u32, Ref<Vector3>, Ref<Vector3>)| {
-                let (lo, hi) = (vec(&lo), vec(&hi));
-                SURFACES.with_borrow(|all| {
-                    let mesh = all.get(&id).map(|s| s.mesh());
-                    let found = mesh.map_or(vec![], |m| within(m, &Aabb::new(lo, hi)));
-                    Ok((found.iter())
-                        .flat_map(|(_, t, _)| cut(t, lo.x, hi.x, lo.z, hi.z))
-                        .map(|p| p.y)
-                        .reduce(f32::max))
-                })
-            },
-        )?,
+        lua.create_function(|_, (id, lo, hi): (u32, Ref<Vector3>, Ref<Vector3>)| {
+            let (lo, hi) = (vec(&lo), vec(&hi));
+            SURFACES.with_borrow(|all| {
+                let mesh = all.get(&id).map(|s| s.mesh());
+                let found = mesh.map_or(vec![], |m| within(m, &Aabb::new(lo, hi)));
+                Ok((found.iter())
+                    .flat_map(|(_, t, _)| cut(t, lo.x, hi.x, lo.z, hi.z))
+                    .map(|p| p.y)
+                    .reduce(f32::max))
+            })
+        })?,
     )?;
     host.set("terrain", t)
 }
 /// The corners of what of a triangle is in an upright column.
-pub fn cut(t: &Triangle, x0: f32, x1: f32, z0: f32, z1: f32) -> Vec<V> {
+fn cut(t: &Triangle, x0: f32, x1: f32, z0: f32, z1: f32) -> Vec<V> {
     let mut ring = vec![t.a, t.b, t.c];
     for (n, d) in [(V::X, x0), (-V::X, -x1), (V::Z, z0), (-V::Z, -z1)] {
         let mut kept = vec![];

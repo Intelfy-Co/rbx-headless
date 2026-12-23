@@ -265,7 +265,12 @@ impl PhysicsHooks for Apart<'_> {
                 };
                 let own = self.earth[usize::from(s.material(triangle, at))];
                 friction = weighted(part.friction(), weight(part.user_data, 32), own[0], own[2]);
-                bounce = weighted(part.restitution(), weight(part.user_data, 64), own[1], own[3]);
+                bounce = weighted(
+                    part.restitution(),
+                    weight(part.user_data, 64),
+                    own[1],
+                    own[3],
+                );
             }
         }
         (*m.friction, *m.restitution) = (friction, bounce);

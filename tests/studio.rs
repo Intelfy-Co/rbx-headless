@@ -11,7 +11,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Server};
 
-const FILES: [(&str, &str, Ran); 43] = [
+const FILES: [(&str, &str, Ran); 46] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -26,6 +26,9 @@ const FILES: [(&str, &str, Ran); 43] = [
     ("slopes", "slopes", Server),
     ("links", "links", Server),
     ("climbs", "climbs", Server),
+    ("hills", "hills", Server),
+    ("terrain", "terrain", Server),
+    ("waters", "waters", Server),
     ("operators", "operators", Server),
     ("arguments", "arguments", Server),
     ("rotations", "rotations", Server),
@@ -329,6 +332,10 @@ fn scripts_answer_as_they_did_in_studio() {
             ("queries", _) => 1.5e-3,
             // Written to three digits.
             ("bodies", _) => 2.5e-3,
+            // Heights and places written with two decimals.
+            ("hills" | "terrain", _) => 1.05e-2,
+            // Speeds and turns after a frame, which come close but not to the digit.
+            ("waters", _) => 2e-2,
             (_, Client) => 1e-4,
             _ => 1e-6,
         };

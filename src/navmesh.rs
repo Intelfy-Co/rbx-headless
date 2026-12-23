@@ -626,6 +626,7 @@ impl Field {
                 && r(0) == r(1)
                 && (r(2).0 | r(3).0) & OUTSIDE == 0
                 && r(2).1 == r(3).1
+                && r(0).1 == r(2).1
                 && regions.iter().all(|r| r.0 != 0)
         });
         (y, edge)

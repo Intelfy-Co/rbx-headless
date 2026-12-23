@@ -34,6 +34,8 @@ impl Hasher for Mix {
 type HashMap<K, T> = std::collections::HashMap<K, T, BuildHasherDefault<Mix>>;
 
 const EDGE: f32 = 5e-4;
+// How far terrain gets into the next stud before it counts there.
+const SKIN: f32 = 0.01035;
 const LEAP: i32 = 6;
 const SIDES: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
@@ -44,6 +46,7 @@ struct Floor {
     room: i32,
     // What it is made of, or the label of the modifier it lies in.
     area: u32,
+    terrain: bool,
 }
 // A column's floors, highest first.
 type Column = Rc<[Floor]>;
@@ -224,59 +227,52 @@ fn heights(b: &Body, x: i32, z: i32) -> Vec<(i32, i32)> {
 }
 /// What a span of terrain has for its part: this and the material.
 pub(super) const GROUND: u32 = 1 << 31;
-// The heights that terrain fills in the column of a cell, each with its material. Where the
-// surface goes on in the chunk below or above, it fills this one to its end.
+// And this where the surface faces down, which is no floor.
+const BELOW: u32 = 1 << 8;
+// Whether a triangle seen from above has a point in it. One right on a side is in the
+// triangle that goes on from there to a greater x, or else to a greater z.
+fn under(corners: [V; 3], x: f32, z: f32) -> bool {
+    let side = |i: usize| {
+        let (a, b) = (corners[i], corners[(i + 1) % 3]);
+        let (dx, dz) = (b.x - a.x, b.z - a.z);
+        let on = dx * (z - a.z) - dz * (x - a.x);
+        [on, -dz, dx].into_iter().find(|v| *v != 0.).unwrap_or(0.)
+    };
+    let sides = [side(0), side(1), side(2)];
+    sides.iter().all(|s| *s > 0.) || sides.iter().all(|s| *s < 0.)
+}
+// The heights that terrain fills in the column of a cell, each with its material. Its surface
+// is a thin shell, measured at the triangles below the middle of the cell: as high as their
+// planes get at the cell's corners, but no higher than the triangle itself. The corners of
+// the triangles are moved to whole sixteenths of a stud for this, as in Studio.
 fn ground(id: u32, x: i32, z: i32) -> Vec<(i32, i32, u32)> {
     let Some(surface) = crate::terrain::numbered(id) else {
         return vec![];
     };
-    let (x, z) = (x as f32, z as f32);
-    let low = surface.shape.compute_local_aabb();
-    let column = Aabb::new(V::new(x, low.mins.y, z), V::new(x + 1., low.maxs.y, z + 1.));
-    // The sides that face up and those that face down: how low and high each is here.
-    let mut sides: [Vec<(f32, f32, u8)>; 2] = [vec![], vec![]];
+    let (x, z) = (x as f32 + 0.5, z as f32 + 0.5);
+    let ends = surface.shape.compute_local_aabb();
+    let column = Aabb::new(V::new(x, ends.mins.y, z), V::new(x, ends.maxs.y, z)).loosened(0.1);
+    let range = |v: [f32; 3]| {
+        let least = v.iter().copied().fold(f32::MAX, f32::min);
+        (least, v.iter().copied().fold(f32::MIN, f32::max))
+    };
+    let whole = |v: f32| (v * 16. + 0.5).floor() / 16.;
+    let mut spans: Vec<(i32, i32, u32)> = vec![];
     for (i, t, n) in crate::terrain::within(surface.mesh(), &column) {
-        if n.y.abs() < 1e-3 {
+        let corners = [t.a, t.b, t.c].map(|c| V::new(whole(c.x), c.y, whole(c.z)));
+        if !under(corners, x, z) {
             continue;
         }
-        let ring = crate::terrain::cut(&t, x + EDGE, x + 1. - EDGE, z + EDGE, z + 1. - EDGE);
-        let Some(top) = ring.iter().copied().max_by(|a, b| a.y.total_cmp(&b.y)) else {
-            continue;
-        };
-        let lo = ring.iter().map(|p| p.y).fold(f32::MAX, f32::min);
-        sides[usize::from(n.y < 0.)].push((lo, top.y, surface.material(i, top)));
-    }
-    // Sides that meet are one.
-    let [tops, bottoms] = sides.map(|mut list| {
-        list.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut all: Vec<(f32, f32, u8)> = vec![];
-        for s in list {
-            match all.last_mut() {
-                Some(last) if s.0 <= last.1 + EDGE => {
-                    if s.1 > last.1 {
-                        (last.1, last.2) = (s.1, s.2);
-                    }
-                }
-                _ => all.push(s),
-            }
-        }
-        all
-    });
-    let (start, end) = surface.span();
-    let mut spans = vec![];
-    let mut from = start.min(tops.first().map_or(start, |t| t.0 - 1.));
-    let mut below = bottoms.iter().peekable();
-    for (_, top, mat) in tops {
-        while let Some(b) = below.next_if(|b| b.0 < top) {
-            from = b.0;
-        }
-        let area = GROUND + u32::from(mat);
-        spans.push(((from + EDGE).floor() as i32, (top - EDGE).ceil() as i32, area));
-        from = top;
-    }
-    if let Some(b) = below.next() {
-        let mat = GROUND + u32::from(b.2);
-        spans.push(((b.0 + EDGE).floor() as i32, end as i32, mat));
+        // The height is told from the first corner.
+        let c = corners[0];
+        let y = c.y - (n.x * (x - c.x) + n.z * (z - c.z)) / n.y;
+        let rise = (n.x.abs() + n.z.abs()) / n.y.abs() / 2.;
+        let (low, high) = range(corners.map(|c| c.y));
+        let (lo, hi) = ((y - rise).max(low), (y + rise).min(high));
+        let lo = (lo + 1e-4).floor() as i32;
+        let hi = ((hi - SKIN).ceil() as i32).max(lo + 1);
+        let side = if n.y < 0. { BELOW } else { 0 };
+        spans.push((lo, hi, GROUND + side + u32::from(surface.first(i))));
     }
     spans
 }
@@ -489,15 +485,22 @@ impl<'a> Search<'a> {
         // The bottom of what is above.
         let mut above = i32::MAX;
         for (lo, hi, part) in spans {
-            if hi < above {
+            let terrain = part >= GROUND;
+            if hi < above && !(terrain && part & BELOW != 0) {
                 let room = if above == i32::MAX { above } else { above - hi };
                 let area = self.world.areas.get(&part).copied().unwrap_or(0);
-                floors.push(Floor { y: hi, room, area });
+                floors.push(Floor {
+                    y: hi,
+                    room,
+                    area,
+                    terrain,
+                });
             }
             above = above.min(lo);
         }
-        // Of two modifiers in one place Studio takes either; here it is the first made.
-        for f in &mut floors {
+        // Of two modifiers in one place Studio takes either; here it is the first made. None
+        // changes terrain.
+        for f in floors.iter_mut().filter(|f| !f.terrain) {
             if let Some(m) = marks.iter().find(|m| (m.0..m.1).contains(&f.y)) {
                 f.area = m.2;
             }

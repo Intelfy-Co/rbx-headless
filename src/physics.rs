@@ -826,14 +826,15 @@ fn over(
         if query::intersection_test(&place, &side, &at, shape).is_ok_and(|h| h.intersecting) {
             continue;
         }
-        let hit = exact::solid((&side, &place), (shape, &at), end, d, gradient).unwrap_or_else(|| {
-            let opts = ShapeCastOptions {
-                stop_at_penetration: false,
-                ..ShapeCastOptions::with_max_time_of_impact(1.)
-            };
-            let h = query::cast_shapes(&place, V::ZERO, &side, &at, d, shape, opts).ok()??;
-            Some((h.time_of_impact, h.normal1, place * h.witness1))
-        });
+        let hit =
+            exact::solid((&side, &place), (shape, &at), end, d, gradient).unwrap_or_else(|| {
+                let opts = ShapeCastOptions {
+                    stop_at_penetration: false,
+                    ..ShapeCastOptions::with_max_time_of_impact(1.)
+                };
+                let h = query::cast_shapes(&place, V::ZERO, &side, &at, d, shape, opts).ok()??;
+                Some((h.time_of_impact, h.normal1, place * h.witness1))
+            });
         if let Some(hit) = hit
             && hit.1.dot(n) > 0.
             && best.is_none_or(|b| hit.0 < b.0)
@@ -846,7 +847,10 @@ fn over(
 // A triangle about its own middle, whose corners keep their last digits.
 fn piece(t: &Triangle) -> (Triangle, Pose) {
     let m = (t.a + t.b + t.c) / 3.;
-    (Triangle::new(t.a - m, t.b - m, t.c - m), Pose::from_translation(m))
+    (
+        Triangle::new(t.a - m, t.b - m, t.c - m),
+        Pose::from_translation(m),
+    )
 }
 // How deep a shape is in a part and which way is out, as contact does. The sides of a
 // surface push out only the way they face.
@@ -939,10 +943,10 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
             } else {
                 world.flesh.remove(&id);
             }
-            if let Some(view) = view {
-                if world.owners.insert(id, view) != Some(view) {
-                    world.ground.take();
-                }
+            if let Some(view) = view
+                && world.owners.insert(id, view) != Some(view)
+            {
+                world.ground.take();
             }
             world.change(id, Some(b));
             Ok(())
@@ -1217,7 +1221,8 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 let mut figure = Figure::new(vec(&right), vec(&torso), head);
                 if let Some((turn, boxes)) = turn.zip(boxes) {
                     let list: Vec<_> = boxes.iter().map(|v| vec(v)).collect();
-                    let turn = Rot3::from_array(glam::Quat::from_mat4(&turn.0).normalize().to_array());
+                    let turn =
+                        Rot3::from_array(glam::Quat::from_mat4(&turn.0).normalize().to_array());
                     figure.boxes = lying(turn, &list);
                 }
                 let figure = figure.wearing(&world.worn);
