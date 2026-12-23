@@ -574,12 +574,16 @@ return function(tidy)
 				return later({ deliver = deliver, to = table.clone(listeners), args = table.pack(...) })
 			end
 			nested += 1
+			-- What each handler gets, when that is read as it is called.
+			local latest = rawget(event, "latest")
 			local to = table.clone(listeners)
 			for i = #to, 1, -1 do
 				local c = to[i]
 				if live(c) then
 					if nested > NESTED then
 						tooDeep(event, c.callback)
+					elseif latest then
+						fn(call(c, latest()))
 					else
 						fn(call(c, give(...)))
 					end

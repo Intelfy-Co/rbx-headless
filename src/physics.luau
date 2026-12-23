@@ -5946,11 +5946,10 @@ return function(host, env, world, heartbeat, signal)
 	-- Attachment1 on Attachment0's X axis, sliding, and one keeps both attachments'
 	-- frames, tilted by InclinationAngle about their Z axes, turning only about the
 	-- tilted X axis. A UniversalConstraint joins the attachments and stops Attachment1
-	-- twisting about Attachment0's X axis, after turning its frame a quarter turn about
-	-- X so that perpendicular secondary axes line up; Rapier keeps the secondary axes
-	-- perpendicular to first order, as a constant-velocity joint. One whose secondary
-	-- axes start far from perpendicular turns until they are, as Studio's do. The
-	-- universal's MaxAngle bounds each axis across X, a square cone.
+	-- twisting about Attachment0's X axis by keeping their secondary axes perpendicular
+	-- (src/drives.rs), which they turn to be first. For MaxAngle, which bounds each axis
+	-- across X, a square cone, Attachment1's frame has a quarter turn about X, so that
+	-- the secondary axes line up.
 	-- Studio lets a limit give by 0.05 studs, or about 0.87 degrees.
 	local GIVE, TILT = 0.05, 0.0152
 	function host.cylinderTilt(c)
@@ -5988,12 +5987,12 @@ return function(host, env, world, heartbeat, signal)
 				local m = math.rad(c.MaxAngle) + TILT
 				bounds = { { 4, -m, m }, { 5, -m, m } }
 			end
-			local square = math.abs(a.UpVector:Dot(b.UpVector)) > 0.3
-			D.joint(key, ka, la, kb, if square then lb else lb * CFrame.Angles(quarter, 0, 0), "generic", {
-				locked = if square then 7 else 15,
+			D.joint(key, ka, la, kb, lb * CFrame.Angles(quarter, 0, 0), "generic", {
+				locked = 7,
 				snap = true,
 				bounds = bounds,
-				square = square,
+				-- Attachment1's own Y axis in the turned frame.
+				square = { 0, 0, if quarter > 0 then -1 else 1 },
 				restitution = if c.LimitsEnabled then c.Restitution else 0,
 			})
 			return { key = key, c = c, kind = kind }
@@ -6016,6 +6015,7 @@ return function(host, env, world, heartbeat, signal)
 		local key2 = newKey()
 		D.joint(key2, ka, la * tilt, kb, lb * tilt, "generic", {
 			locked = 48,
+			snap = true,
 			bounds = turn,
 			restitution = if c.AngularLimitsEnabled then c.AngularRestitution else 0,
 		})

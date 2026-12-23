@@ -162,8 +162,20 @@ return function(host, env)
 		return list, top
 	end
 	-- A joint is active while it holds: both its distinct parts are in its world, they
-	-- are not both kept by anchors, and no newer joint holds the same two.
+	-- are not both kept by anchors, and no newer joint holds the same two. One that
+	-- lets its parts turn is active while they are apart from each other otherwise.
 	function host.jointActive(j)
+		if j:IsA("Rotate") or j:IsA("DynamicRotate") then
+			local a, b, root = j.Part0, j.Part1, worldOf(j)
+			return j.Enabled
+				and root ~= nil
+				and a ~= nil
+				and b ~= nil
+				and worldOf(a) == root
+				and worldOf(b) == root
+				and host.assembly(a) ~= host.assembly(b)
+				and not (host.isGrounded(a) and host.isGrounded(b))
+		end
 		index(j)
 		local e, root = endsOf[j], worldOf(j)
 		scan(root)
