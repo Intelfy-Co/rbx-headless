@@ -9529,8 +9529,8 @@ fn play_tools_equip_unequip_and_activate() {
         humanoid:EquipTool(magic)
         assert(sword.Parent == p.Backpack and magic.Parent == character)
         task.wait(0.1)
-        assert(headless.client(p, "return _G.mouse") == "PlayerMouse")
-        -- The client sees its own equip with the mouse, and its activation reaches the server.
+        assert(headless.client(p, "return _G.mouse") == "Mouse")
+        -- The client sees its own equip with a mouse of the tool's, and its activation reaches the server.
         assert(headless.client(p, [[
             local tool = game.Players.LocalPlayer.Character.Magic
             tool.Activated:Connect(function() _G.activated = true end)
@@ -9545,14 +9545,14 @@ fn play_tools_equip_unequip_and_activate() {
         broken.Parent = p.Backpack
         local expected = "Sword.Equipped Sword.Activated Sword.Deactivated Sword.Unequipped Magic.Equipped Magic.Activated Magic.Unequipped"
         assert(table.concat(log, " ") == expected, table.concat(log, " "))
-        -- An NPC has no backpack, so equipping drops its other tool.
+        -- An NPC has no backpack, so putting a tool away takes it out of the game.
         local npc = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
         npc.Parent = workspace
         humanoid = npc.Humanoid
         humanoid:EquipTool(sword)
         humanoid:EquipTool(magic)
         humanoid:UnequipTools()
-        assert(sword.Parent == nil and magic.Parent == npc)
+        assert(sword.Parent == nil and magic.Parent == nil)
     "#,
         ],
         0,
@@ -9600,13 +9600,13 @@ fn characters_pick_up_tools_they_touch() {
         h.MoveToFinished:Wait()
         task.wait()
         assert(bow.Parent == c and table.concat(log, " ") == "Bow", table.concat(log, " "))
-        -- With a tool in hand, the next one goes to the backpack. A collectible tool
-        -- may be anchored, as the tools guide allows.
+        -- With a tool in hand, the next one takes its place and the first goes to the
+        -- backpack. A collectible tool may be anchored, as the tools guide allows.
         local sword = tool("Sword", 20, nil, true)
         visit(20)
-        assert(sword.Parent == p.Backpack and bow.Parent == c and #log == 1)
+        assert(bow.Parent == p.Backpack and sword.Parent == c and #log == 2)
         task.wait(0.1)
-        assert(headless.client(p, "return game.Players.LocalPlayer.Backpack:FindFirstChild('Sword') ~= nil"))
+        assert(headless.client(p, "return game.Players.LocalPlayer.Backpack:FindFirstChild('Bow') ~= nil"))
         -- A tool without a handle has nothing to touch.
         local staff = Instance.new("Tool")
         staff.RequiresHandle, staff.Parent = false, workspace
@@ -9671,9 +9671,9 @@ fn equipped_tools_are_welded_to_the_right_hand() {
         local seen
         sword.Equipped:Connect(function() seen = hand:FindFirstChild("RightGrip") end)
         h:EquipTool(sword)
-        -- Equipping welds the Handle to the hand, in place before Equipped fires.
+        -- Equipping welds the Handle to the hand, once Equipped has fired.
         local grip = hand:FindFirstChild("RightGrip")
-        assert(grip and grip.ClassName == "Weld" and seen == grip)
+        assert(grip and grip.ClassName == "Weld" and seen == nil and not handle.CanCollide)
         assert(grip.Part0 == hand and grip.Part1 == handle and grip.C0 == att.CFrame and grip.C1 == sword.Grip)
         assert(near(handle.CFrame, hand.CFrame * grip.C0 * grip.C1:Inverse()))
         assert((guard.Position - handle.Position).Magnitude < 1.5)
@@ -9845,6 +9845,9 @@ fn play_backpack_hotkeys_equip_and_drop_tools() {
             t.Name, t.CanBeDropped = name, droppable
             local handle = Instance.new("Part")
             handle.Name, handle.Anchored, handle.Parent = "Handle", true, t
+            -- An anchored handle brings the character to it, so it starts in the hand.
+            local hand = character.RightHand
+            handle.CFrame = hand.CFrame * hand.RightGripAttachment.CFrame
             t.Equipped:Connect(function() table.insert(log, "+" .. name) end)
             t.Unequipped:Connect(function() table.insert(log, "-" .. name) end)
             t.Parent = p.Backpack
@@ -23411,6 +23414,346 @@ fn wait_spawn_and_delay_resume_every_other_frame() {
         assert(took(task.wait) == 1, "task.wait takes one")
         local elapsed, now = wait(0.05)
         assert(elapsed > 0.0499 and elapsed < 0.07 and now > elapsed, `{elapsed} {now}`)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn tools_equip_in_studios_order() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        -- Every line below is what a Studio playtest logged for the same steps.
+        local p = game.Players:GetPlayers()[1]
+        local c = p.Character or p.CharacterAdded:Wait()
+        local h, bag = c:WaitForChild("Humanoid"), p:WaitForChild("Backpack")
+        task.wait(0.5)
+        local log = {}
+        local function say(text) table.insert(log, text) end
+        local function name(o) return if o == c then "Char" elseif o then o.Name else "nil" end
+        local function said(expected)
+            local got = table.concat(log, ", ")
+            assert(got == expected, got)
+            table.clear(log)
+        end
+        c.ChildAdded:Connect(function(o) say("char+" .. o.Name) end)
+        c.ChildRemoved:Connect(function(o) say("char-" .. o.Name) end)
+        bag.ChildAdded:Connect(function(o) say("bag+" .. o.Name) end)
+        bag.ChildRemoved:Connect(function(o) say("bag-" .. o.Name) end)
+        c.RightHand.ChildAdded:Connect(function(o) say("+" .. o.Name) end)
+        c.RightHand.ChildRemoved:Connect(function(o) say("-" .. o.Name) end)
+        local mouse
+        local function tool(name_, handled, parent)
+            local t = Instance.new("Tool")
+            t.Name = name_
+            if handled then
+                local handle = Instance.new("Part")
+                handle.Name, handle.Parent = "Handle", t
+            end
+            t.Parent = parent
+            t.AncestryChanged:Connect(function(_, to) say(name_ .. " in " .. name(to)) end)
+            t.Equipped:Connect(function(...) mouse = ... say(name_ .. " equipped") end)
+            t.Unequipped:Connect(function(...) assert(table.pack(...).n == 0) say(name_ .. " unequipped") end)
+            t.Activated:Connect(function() say(name_ .. " activated") end)
+            return t
+        end
+        local a = tool("A", true, bag)
+        local b = tool("B", true, bag)
+        table.clear(log)
+        h:EquipTool(a)
+        said("bag-A, char+A, A in Char, A equipped")
+        -- Out of the Backpack the grip comes from the player's client.
+        assert(not c.RightHand:FindFirstChild("RightGrip") and not a.Handle.CanCollide)
+        task.wait(0.1)
+        said("+RightGrip")
+        -- The mouse works on the player's client alone.
+        assert(mouse.ClassName == "Mouse" and mouse.Name == "Instance" and mouse.Parent == nil)
+        local ok, err = pcall(function() return mouse.X end)
+        assert(not ok and err:find("This Mouse is no longer active", 1, true), err)
+        -- The tool in the hand is put away and taken out again.
+        h:EquipTool(a)
+        said("char-A, bag+A, -RightGrip, A unequipped, A in Backpack, bag-A, char+A, A in Char, A equipped")
+        task.wait(0.1)
+        h:EquipTool(b)
+        said("+RightGrip, char-A, bag+A, -RightGrip, A unequipped, A in Backpack, bag-B, char+B, B in Char, B equipped")
+        assert(a.Handle.CanCollide)
+        task.wait(0.1)
+        b:Activate()
+        b:Activate()
+        a:Activate()
+        b.Enabled = false
+        b:Activate()
+        said("+RightGrip, B activated, B activated")
+        -- Losing the handle ends it, though the tool stays, and a new one starts it.
+        b.Handle:Destroy()
+        said("-RightGrip, B unequipped")
+        local handle = Instance.new("Part")
+        handle.Name, handle.Parent = "Handle", b
+        said("B equipped, +RightGrip")
+        -- Without the handle it requires, a tool is only a child of the character.
+        local r = tool("R", false, workspace)
+        h:EquipTool(r)
+        said("char-B, bag+B, -RightGrip, B unequipped, B in Backpack, char+R, R in Char")
+        r:Activate()
+        h:UnequipTools()
+        said("char-R, bag+R, R in Backpack")
+        -- On the client the mouse works until the tool is put away.
+        headless.client(p, [[
+            game.Players.LocalPlayer.Backpack.A.Equipped:Connect(function(m)
+                _G.mouse = m
+                _G.x = m.X
+                _G.own = m == game.Players.LocalPlayer:GetMouse()
+            end)
+        ]])
+        h:EquipTool(a)
+        task.wait(0.1)
+        assert(headless.client(p, "return type(_G.x) == 'number' and _G.own == false and _G.mouse.ClassName == 'Mouse'"))
+        h:UnequipTools()
+        task.wait(0.1)
+        assert(headless.client(p, "return pcall(function() return _G.mouse.X end) == false"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn listened_parts_hold_a_touch_interest() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local part = Instance.new("Part")
+        part.Anchored, part.Size, part.Position, part.Name = true, Vector3.new(20, 1, 20), Vector3.new(0, 300, 0), "Pad"
+        part.Parent = workspace
+        local hits = 0
+        local first = part.Touched:Connect(function() hits += 1 end)
+        local second = part.TouchEnded:Connect(function() end)
+        local interest = part:FindFirstChild("TouchInterest")
+        assert(interest and interest.ClassName == "TouchTransmitter" and #part:GetChildren() == 1)
+        assert(#part:Clone():GetChildren() == 0 and interest:Clone() == nil)
+        local ok, err = pcall(function() interest.Parent = workspace end)
+        assert(not ok and err:find("Cannot change Parent of type TouchTransmitter", 1, true), err)
+        assert(not pcall(Instance.new, "TouchTransmitter"))
+        -- The client has a copy of the server's, and one of its own while it listens too.
+        task.wait(0.1)
+        assert(headless.client(p, [[
+            local pad = workspace.Pad
+            local before = #pad:GetChildren()
+            local c = pad.Touched:Connect(function() end)
+            local during = #pad:GetChildren()
+            c:Disconnect()
+            return before == 1 and during == 2 and #pad:GetChildren() == 1
+        ]]))
+        local function drop()
+            hits = 0
+            local block = Instance.new("Part")
+            block.Position, block.Parent = Vector3.new(0, 303, 0), workspace
+            task.wait(1)
+            block:Destroy()
+            return hits
+        end
+        assert(drop() > 0)
+        -- Destroying it silences the part until all have disconnected or CanTouch was off.
+        interest:Destroy()
+        local third = part.Touched:Connect(function() end)
+        assert(drop() == 0 and #part:GetChildren() == 0)
+        part.CanTouch = false
+        part.CanTouch = true
+        assert(part:FindFirstChild("TouchInterest") and drop() > 0)
+        for _, c in { first, second, third } do
+            assert(#part:GetChildren() == 1)
+            c:Disconnect()
+        end
+        assert(#part:GetChildren() == 0)
+        -- Reading the event is not listening. Loose tools and team spawns listen by
+        -- themselves.
+        local _ = part.Touched
+        assert(#part:GetChildren() == 0)
+        local tool, handle = Instance.new("Tool"), Instance.new("Part")
+        handle.Name, handle.Anchored, handle.Position, handle.Parent = "Handle", true, Vector3.new(0, 400, 0), tool
+        tool.Parent = workspace
+        assert(handle:FindFirstChild("TouchInterest"))
+        tool.Parent = game.ServerStorage
+        assert(not handle:FindFirstChild("TouchInterest"))
+        -- Humanoid.Touched has every limb listen.
+        local c = p.Character
+        c.Humanoid.Touched:Connect(function() end)
+        assert(c.LeftFoot:FindFirstChild("TouchInterest") and c.Head:FindFirstChild("TouchInterest"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn npcs_belong_to_who_simulates_them() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        -- As recorded in a Studio playtest with one player.
+        local S = Enum.HumanoidStateType
+        local p = game.Players:GetPlayers()[1]
+        local _ = p.Character or p.CharacterAdded:Wait()
+        local function npc(x, how)
+            local floor = Instance.new("Part")
+            floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(40, 1, 40), Vector3.new(x, 100, 0), workspace
+            local m = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+            m:PivotTo(CFrame.new(x, 103.7, 0))
+            if how == "born" then
+                m.HumanoidRootPart.Anchored = true
+            end
+            m.Parent = workspace
+            if how == "server" then
+                m.HumanoidRootPart:SetNetworkOwner(nil)
+            end
+            return m, m.Humanoid, m.HumanoidRootPart
+        end
+        local function joints(m)
+            local n = 0
+            for _, d in m:GetDescendants() do
+                n += if d:IsA("AnimationConstraint") then 1 else 0
+            end
+            return n
+        end
+        local near, nearH, nearRoot = npc(300)
+        local far, farH, farRoot = npc(1500)
+        local ours, oursH, oursRoot = npc(400, "server")
+        local born, bornH = npc(500, "born")
+        task.wait(0.6)
+        -- The player owns an NPC within 1,000 studs.
+        assert(nearRoot:GetNetworkOwner() == p and farRoot:GetNetworkOwner() == nil and oursRoot:GetNetworkOwner() == nil)
+        -- The server changes the state only of what it simulates, anchored or not.
+        for _, h in { nearH, farH, oursH } do h:ChangeState(S.Physics) end
+        task.wait(0.1)
+        assert(nearH:GetState() == S.Running and farH:GetState() == S.Physics and oursH:GetState() == S.Physics)
+        for _, h in { farH, oursH } do h:ChangeState(S.GettingUp) end
+        task.wait(0.1)
+        for _, root in { nearRoot, oursRoot } do root.Anchored = true end
+        for _, h in { nearH, oursH, bornH } do h.Sit = true end
+        task.wait(0.1)
+        for _, h in { nearH, oursH, bornH } do assert(h:GetState() == S.Seated) h.Sit = false end
+        task.wait(0.1)
+        assert(nearH:GetState() == S.Seated and bornH:GetState() == S.Seated and oursH:GetState() == S.Running)
+        -- A dead NPC falls apart where it is simulated, and an anchored one once let go.
+        local loose, looseH, looseRoot = npc(600)
+        task.wait(0.6)
+        for _, h in { nearH, farH, oursH, bornH, looseH } do h.Health = 0 end
+        task.wait(0.5)
+        assert(joints(near) == 15 and joints(far) == 0 and joints(ours) == 0 and joints(born) == 15 and joints(loose) == 15)
+        assert((loose.Head.Position - looseRoot.Position - Vector3.new(0, 1.674, 0)).Magnitude < 0.01 and looseRoot.Position.Y > 103.5)
+        loose.Name = "Loose"
+        task.wait(0.5)
+        assert(headless.client(p, [[
+            local m = workspace.Loose
+            for _, d in m:GetDescendants() do
+                if d:IsA("AnimationConstraint") then return false end
+            end
+            return m.HumanoidRootPart.Position.Y < 102.5 and m.Humanoid:GetState() == Enum.HumanoidStateType.Dead
+        ]]))
+        nearRoot.Anchored = false
+        looseRoot:SetNetworkOwner(nil)
+        task.wait(0.2)
+        assert(joints(near) == 0 and joints(loose) == 0)
+        for _, m in { near, far, ours, born, loose } do
+            m:Destroy()
+        end
+        task.wait(0.1)
+        assert(headless.client(p, "return workspace:FindFirstChild('Loose') == nil"))
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn move_direction_is_what_move_was_given() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local V = Vector3.new
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, V(200, 1, 200), V(0, -0.5, 0), workspace
+        local m = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        m:PivotTo(CFrame.new(0, 3.2, 0))
+        m.Parent = workspace
+        local h, root = m.Humanoid, m.HumanoidRootPart
+        task.wait(0.3)
+        local events = 0
+        h:GetPropertyChangedSignal("MoveDirection"):Connect(function() events += 1 end)
+        local function near(a, b) assert((a - b).Magnitude < 0.02, `{a} should be {b}`) end
+        -- Given, MoveDirection, GetMoveVelocity, speed and change events in Studio.
+        for _, case in {
+            { V(0, 0, 0.5), V(0, 0, 1), V(0, 0, 8), 8, 1 },
+            { V(0, 0, 0.1), V(0, 0, 1), V(0, 0, 1.6), 1.6, 0 },
+            { V(0.3, 0, 0), V(1, 0, 0), V(4.8, 0, 0), 4.8, 1 },
+            { V(0, 0, 3), V(0, 0, 1), V(0, 0, 16), 16, 1 },
+            { V(0, 5, 1), V(0, 0.98, 0.2), V(0, 15.69, 3.14), 16, 1 },
+            { V(0, 5, 0), V(0, 1, 0), V(0, 16, 0), 0, 1 },
+            { V(0, 0, 0), V(0, 0, 0), V(0, 0, 0), 0, 1 },
+        } do
+            events = 0
+            h:Move(case[1])
+            near(h.MoveDirection, case[2])
+            near(h:GetMoveVelocity(), case[3])
+            task.wait(0.4)
+            local from = root.Position
+            task.wait(0.25)
+            assert(math.abs((root.Position - from).Magnitude * 4 - case[4]) < 0.1, tostring((root.Position - from).Magnitude * 4))
+            assert(events == case[5])
+        end
+        -- MoveTo leaves both at zero.
+        h:MoveTo(root.Position + V(20, 0, 0))
+        task.wait(0.3)
+        assert(root.AssemblyLinearVelocity.X > 10 and h.MoveDirection == Vector3.zero and h:GetMoveVelocity() == Vector3.zero)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn data_store_names_have_limits() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local service = game:GetService("DataStoreService")
+        for _, case in {
+            { { "" }, "DataStore name can't be empty string" },
+            { { "a", "" }, "DataStore scope can't be empty string" },
+            { { string.rep("a", 51) }, "DataStore name is too long" },
+            { { "a", string.rep("b", 51) }, "DataStore scope is too long" },
+        } do
+            for _, method in { "GetDataStore", "GetOrderedDataStore" } do
+                local ok, err = pcall(function() return service[method](service, table.unpack(case[1])) end)
+                assert(not ok and err:find(case[2], 1, true), err)
+            end
+        end
+        assert(service:GetDataStore(string.rep("a", 50), string.rep("b", 50)))
     "#,
         ],
         0,

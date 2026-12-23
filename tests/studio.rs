@@ -11,7 +11,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Server};
 
-const FILES: [(&str, &str, Ran); 34] = [
+const FILES: [(&str, &str, Ran); 35] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -31,6 +31,7 @@ const FILES: [(&str, &str, Ran); 34] = [
     ("libraries", "libraries", Server),
     ("members", "members", Server),
     ("crossings", "crossings", Server),
+    ("queries", "queries", Server),
     ("writes", "writes", Server),
     ("reports", "reports", Server),
     ("layouts", "layouts", Client),
@@ -183,16 +184,15 @@ fn plain(text: &str) -> String {
 
 // Studio computes in 32 bits, so the last digits of a number may differ. Places on the
 // screen are recorded to five digits.
-fn near(x: f64, y: f64, ran: Ran) -> bool {
-    let slack = if ran == Client { 1e-4 } else { 1e-6 };
+fn near(x: f64, y: f64, slack: f64) -> bool {
     let close = |x: f64, y: f64| (x - y).abs() <= slack * x.abs().max(1.0);
     let half_turn = |x: f64| close(x.abs(), std::f64::consts::PI);
     x == y || close(x, y) || (!RECORDED_HERE && half_turn(x) && half_turn(y))
 }
 
-fn same(a: &str, b: &str, ran: Ran) -> bool {
+fn same(a: &str, b: &str, slack: f64) -> bool {
     let ((a, x), (b, y)) = (numbers(&plain(a)), numbers(&plain(b)));
-    a == b && x.len() == y.len() && x.iter().zip(&y).all(|(&x, &y)| near(x, y, ran))
+    a == b && x.len() == y.len() && x.iter().zip(&y).all(|(&x, &y)| near(x, y, slack))
 }
 
 // Two answers from shortly before they part, since some are long lists.
@@ -316,6 +316,12 @@ fn scripts_answer_as_they_did_in_studio() {
         let recorded = answers(&recorded(script, recording));
         // The deferred recordings hold only the cases that deferring signals changes, and
         // `arguments` covers the methods that `operators` calls.
+        // Hits are written with three decimals.
+        let slack = match (recording, ran) {
+            ("queries", _) => 1.5e-3,
+            (_, Client) => 1e-4,
+            _ => 1e-6,
+        };
         let whole = !recording.ends_with("-deferred") && recording != "operators";
         for name in ours
             .keys()
@@ -339,14 +345,14 @@ fn scripts_answer_as_they_did_in_studio() {
             let mine = ours.get(&name).cloned().unwrap_or_else(|| theirs.clone());
             let known = differs.get_mut(&(recording.into(), name.clone()));
             let agree = theirs.len() == mine.len()
-                && theirs.iter().zip(&mine).all(|(a, b)| same(a, b, ran));
+                && theirs.iter().zip(&mine).all(|(a, b)| same(a, b, slack));
             match (agree, known) {
                 (false, None) => {
                     let all = |t: &[String]| numbers(&plain(&t.join("\n"))).1;
                     let apart = all(&theirs)
                         .into_iter()
                         .zip(all(&mine))
-                        .find(|&(x, y)| !near(x, y, ran));
+                        .find(|&(x, y)| !near(x, y, slack));
                     let (theirs, mine) = parting(&theirs.join("\n"), &mine.join("\n"));
                     wrong +=
                         &format!("{recording}: {name}\n  Studio {theirs:?}\n  here   {mine:?}\n");

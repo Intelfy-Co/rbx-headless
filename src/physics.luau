@@ -61,10 +61,7 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- RaycastParams and OverlapParams are mutable values of their own types. Filter
 	-- arrays are copied on the way in and out, as in Roblox, so a script extends one
-	-- with AddToFilter. Wrong types raise the message an instance property gives.
-	local function refuse(key, expected, value)
-		error(`Unable to assign property {key}. {expected} expected, got {typeof(value)}`, 0)
-	end
+	-- with AddToFilter. Any value but nil and false turns a switch on.
 	local function instances(key, list, optional)
 		if list == nil and optional then
 			return nil
@@ -73,12 +70,14 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local out = {}
 		local function add(items)
-			for _, item in items do
+			-- Only an array's values count, without its gaps.
+			for i = 1, #items do
+				local item = items[i]
 				if typeof(item) == "Instance" then
 					table.insert(out, item)
 				elseif type(item) == "table" then
 					add(item)
-				else
+				elseif item ~= nil then
 					error("Invalid value type; table must only contain Instances and other tables", 0)
 				end
 			end
@@ -86,16 +85,21 @@ return function(host, env, world, heartbeat, signal)
 		add(list)
 		return out
 	end
-	local function boolean(key, value)
-		return if type(value) == "boolean" then value else refuse(key, "bool", value)
+	local function switch(_, value)
+		return value ~= nil and value ~= false
 	end
-	local function finite(key, value, least)
-		if type(value) ~= "number" then
-			refuse(key, "number", value)
-		elseif value ~= value or value == math.huge or value < least then
-			error(`{key} must be finite and at least {least}`, 0)
+	-- Called from a setter that __newindex calls, so level 4 is the script.
+	local function real(value)
+		local n = if type(value) == "boolean" then nil else tonumber(value)
+		if not n then
+			error(`invalid argument #3 (number expected, got {host.typeName(value)})`, 4)
 		end
-		return value
+		return Vector3.new(n, 0, 0).X, n
+	end
+	local function finite(key, n, least)
+		if n ~= n or n == math.huge or n < least then
+			error(`{key} must be finite and greater than or equal to {least}, got {string.format("%.6f", n)}`, 0)
+		end
 	end
 	local SETTERS = {
 		FilterDescendantsInstances = instances,
@@ -105,31 +109,39 @@ return function(host, env, world, heartbeat, signal)
 		IncludeInstances = function(key, list)
 			return instances(key, list, true)
 		end,
-		FilterType = function(key, value)
-			for _, item in Enum.RaycastFilterType:GetEnumItems() do
-				if value == item or value == item.Name or value == item.Value then
-					return item
-				end
-			end
-			error("Invalid value for enum 'RaycastFilterType'", 0)
+		FilterType = function(_, value)
+			return host.itemOf(Enum.RaycastFilterType, value)
 		end,
-		IgnoreWater = boolean,
-		RespectCanCollide = boolean,
-		BruteForceAllSlow = boolean,
-		CollisionGroup = function(key, value)
-			return if type(value) == "string" then value else refuse(key, "string", value)
+		IgnoreWater = switch,
+		RespectCanCollide = switch,
+		BruteForceAllSlow = switch,
+		CollisionGroup = function(_, value)
+			if type(value) ~= "string" and type(value) ~= "number" then
+				error(`invalid argument #3 (string expected, got {host.typeName(value)})`, 3)
+			end
+			return tostring(value)
 		end,
 		Margin = function(key, value)
-			return finite(key, value, 0)
+			local n = real(value)
+			finite(key, n, 0)
+			return n
 		end,
 		SizeGradient = function(key, value)
-			return finite(key, value, -1)
+			local n = real(value)
+			finite(key, n, -1)
+			return n
 		end,
-		MaxParts = function(key, value)
-			return finite(key, value, 0) // 1
+		-- Below 1 there is no limit.
+		MaxParts = function(_, value)
+			local n = if type(value) == "boolean" then 0 else tonumber(value) or 0
+			return if n ~= n then 0 else math.clamp(math.modf(n), -2147483648, 2147483647)
 		end,
-		Tolerance = function(key, value)
-			return math.clamp(finite(key, value, -math.huge), 0, 0.05)
+		Tolerance = function(_, value)
+			local n, given = real(value)
+			if not (given >= 0 and given <= 0.05) then
+				error(`Tolerance outside bounds: Expected 0 - 0.050000, got {string.format("%.6f", n)}`, 0)
+			end
+			return n
 		end,
 	}
 	local MEMBERS = {
@@ -1450,7 +1462,7 @@ return function(host, env, world, heartbeat, signal)
 	end
 	local function touching(obj)
 		local current = {}
-		local ws = obj.Parent and obj.CanTouch and obj:FindFirstAncestorWhichIsA("WorldRoot")
+		local ws = obj.Parent and obj.CanTouch and not host.deaf(obj) and obj:FindFirstAncestorWhichIsA("WorldRoot")
 		if ws and (ws == world or (ws.ClassName == "Workspace" and host.contextOf and host.contextOf(ws))) then
 			local original = ws ~= world and host.original(obj)
 			local at = if original and not host.own.ids[obj] then original.CFrame else obj.CFrame
@@ -1534,6 +1546,7 @@ return function(host, env, world, heartbeat, signal)
 	for _, key in { "Touched", "TouchEnded" } do
 		host.property("BasePart", key, function(obj)
 			local e = event(obj, key)
+			host.countListeners(obj, e)
 			if not contacts[obj] then
 				contacts[obj] = {}
 			end
@@ -1545,6 +1558,20 @@ return function(host, env, world, heartbeat, signal)
 	end
 	host.property("Humanoid", "Touched", function(h)
 		local e = event(h, "Touched")
+		-- Its limbs hold a TouchInterest each from the first connection on.
+		if not rawget(e, "counted") then
+			local listened = false
+			e.counted = function()
+				if not listened and h.Parent then
+					listened = true
+					for _, limb in h.Parent:GetChildren() do
+						if isPart(limb) then
+							host.listen(limb, 1)
+						end
+					end
+				end
+			end
+		end
 		bodyContacts[h] = bodyContacts[h] or {}
 		if not connection then
 			connection = heartbeat:Connect(sampleContacts)
@@ -1633,108 +1660,180 @@ return function(host, env, world, heartbeat, signal)
 			end)
 		end
 	end
-	local function cast(ws, p, r, d, params)
-		flush(params)
-		ensureGrid(p, p + d, r + 0.01)
-		local hits = host.viewed(ws, host.cast, p, d, r)
-		for i = 1, #hits, 3 do
-			local part = visible(ws, hits[i])
-			if
-				match(part, params)
-				and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
-			then
-				stats.hits += 1
-				local t, n = hits[i + 1], hits[i + 2]
-				return host.raycastResult({
-					Instance = part,
-					Normal = n,
-					Distance = d.Magnitude * t,
-					Position = p + d * t - n * r,
-					Material = terrainParts[hits[i]] or part.Material,
-				})
-			end
+	local cast, overlap
+	do
+		-- Distances are 32-bit numbers there.
+		local function single(v)
+			return Vector3.new(v, 0, 0).X
 		end
-		return nil
-	end
-	-- A Margin turns a ray into a sphere cast of that radius. SizeGradient scales a
-	-- sphere's radius and margin together, and has nothing to scale on a ray.
-	local sweep
-	host.query("Raycast", function(ws, p, d, params)
-		params = rayParams(params, 3, "Raycast")
-		stats.rays += 1
-		return cast(ws, p, if params then params.Margin else 0, d, params)
-	end)
-	host.query("Spherecast", function(ws, p, r, d, params)
-		assert(r > 0, "Expected positive radius")
-		params = rayParams(params, 4, "Spherecast")
-		stats.spheres += 1
-		if params and params.SizeGradient ~= 0 then
-			local size = Vector3.one * (2 * (r + params.Margin))
-			return sweep(ws, CFrame.new(p), size, "Ball", d, params, 0)
-		end
-		return cast(ws, p, r + (if params then params.Margin else 0), d, params)
-	end)
-	-- Block and part-shaped casts skip parts the shape starts inside, as in Roblox.
-	local function finite(v)
-		return v == v and math.abs(v) ~= math.huge
-	end
-	-- The size limit applies to the shape grown by the margin.
-	function sweep(ws, cf, size, kind, d, params, margin)
-		margin = margin or (if params then params.Margin else 0)
-		local gradient = if params then params.SizeGradient else 0
-		assert(typeof(cf) == "CFrame" and finite(cf.X) and finite(cf.Y) and finite(cf.Z), "Invalid CFrame")
-		assert(typeof(size) == "Vector3", "Invalid size")
-		for _, v in { size.X, size.Y, size.Z } do
-			assert(finite(v) and v >= 0 and v + 2 * margin <= 512, "Invalid size")
-		end
-		assert(typeof(d) == "Vector3" and finite(d.Magnitude) and d.Magnitude <= 1024, "Invalid direction")
-		flush(params)
-		local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
-		ensureGrid(cf.Position, cf.Position + d, reach + 0.01)
-		local hits = host.shapecast(cf, size, kind, d, margin, gradient)
-		for i = 1, #hits, 4 do
-			local part = visible(ws, hits[i])
-			if
-				match(part, params)
-				and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
-			then
-				stats.hits += 1
-				return host.raycastResult({
-					Instance = part,
-					Normal = hits[i + 2],
-					Distance = d.Magnitude * hits[i + 1],
-					Position = hits[i + 3],
-					Material = terrainParts[hits[i]] or part.Material,
-				})
-			end
-		end
-		return nil
-	end
-	host.query("Blockcast", function(ws, cf, size, d, params)
-		return sweep(ws, cf, size, "Block", d, rayParams(params, 4, "Blockcast"))
-	end)
-	host.query("Shapecast", function(ws, part, d, params, cf, size)
-		assert(typeof(part) == "Instance" and part:IsA("BasePart"), "Shapecast expects a BasePart")
-		assert(part.ClassName ~= "Terrain", "Shapecast cannot cast Terrain")
-		params = rayParams(params, 3, "Shapecast")
-		return sweep(ws, cf or part.CFrame, size or part.Size, shape(part), d, params)
-	end)
-	-- Tolerance grows the queried shape by up to 0.05 studs.
-	local function overlap(ws, cf, size, kind, params, ignore)
-		flush(params)
-		local tolerance = if params then params.Tolerance or 0 else 0
-		ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance)
-		local out = {}
-		for _, i in host.viewed(ws, host.overlap, cf, size, kind, tolerance) do
-			local p = visible(ws, i)
-			if p ~= ignore and not terrainParts[i] and match(p, params) then
-				table.insert(out, p)
-				if params and #out == params.MaxParts then
-					break
+		function cast(ws, p, r, d, params)
+			flush(params)
+			ensureGrid(p, p + d, r + 0.01)
+			local hits = host.viewed(ws, host.cast, p, d, r)
+			for i = 1, #hits, 3 do
+				local part = visible(ws, hits[i])
+				if
+					match(part, params)
+					and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
+				then
+					stats.hits += 1
+					local t, n = hits[i + 1], hits[i + 2]
+					return host.raycastResult({
+						Instance = part,
+						Normal = n,
+						Distance = single(d.Magnitude * t),
+						Position = p + d * t - n * r,
+						Material = terrainParts[hits[i]] or part.Material,
+					})
 				end
 			end
+			return nil
 		end
-		return out
+		-- A Margin turns a ray into a sphere cast of that radius. SizeGradient scales a
+		-- sphere's radius and margin together, and has nothing to scale on a ray.
+		local sweep
+		-- What Studio checks before it casts a shape. False for a cast that goes nowhere.
+		local function finite(...)
+			for i = 1, select("#", ...) do
+				local v = select(i, ...)
+				if v ~= v or math.abs(v) == math.huge then
+					return false
+				end
+			end
+			return true
+		end
+		local function goes(d)
+			return d.Magnitude > 0
+		end
+		local function reaches(d)
+			if not finite(d.X, d.Y, d.Z) then
+				error("Invalid direction. Must contain finite values.", 0)
+			elseif d.Magnitude > 1024 then
+				error(
+					`Attempt to shapecast with distance {string.format("%.6f", d.Magnitude)}. The maximum distance is 1024.`,
+					0
+				)
+			end
+		end
+		-- The limit applies to a ball grown by its margin, and to a ray that has one.
+		local function ball(p, r)
+			if not finite(p.X, p.Y, p.Z) then
+				error("Invalid position. Must contain finite values.", 0)
+			elseif not finite(r) then
+				error("Invalid Radius. Must contain finite values.", 0)
+			elseif r < 0 then
+				error(`Invalid Radius. Must be greater than or equal to 0, got {string.format("%.6f", r)}.`, 0)
+			elseif r > 256 then
+				error(
+					`Attempt to spherecast with radius {string.format("%.6f", r)}. The maximum radius is 256.000000.`,
+					0
+				)
+			end
+		end
+		host.query("Raycast", function(ws, p, d, params)
+			params = rayParams(params, 3, "Raycast")
+			stats.rays += 1
+			if params and params.Margin > 0 then
+				ball(p, params.Margin)
+			end
+			return cast(ws, p, if params then params.Margin else 0, d, params)
+		end)
+		host.query("Spherecast", function(ws, p, r, d, params)
+			params = rayParams(params, 4, "Spherecast")
+			if not goes(d) then
+				return nil
+			end
+			ball(p, r + (if params then params.Margin else 0))
+			reaches(d)
+			stats.spheres += 1
+			if params and params.SizeGradient ~= 0 then
+				local size = Vector3.one * (2 * (r + params.Margin))
+				return sweep(ws, CFrame.new(p), size, "Ball", d, params, 0)
+			end
+			return cast(ws, p, r + (if params then params.Margin else 0), d, params)
+		end)
+		-- Block and part-shaped casts skip parts the shape starts inside, as in Roblox.
+		-- The size limit applies to the shape grown by the margin.
+		function sweep(ws, cf, size, kind, d, params, margin)
+			margin = margin or (if params then params.Margin else 0)
+			local gradient = if params then params.SizeGradient else 0
+			if not goes(d) then
+				return nil
+			elseif not finite(cf:GetComponents()) then
+				error("Invalid CFrame. Must contain finite values.", 0)
+			elseif not finite(size.X, size.Y, size.Z) then
+				error("Invalid size. Must contain finite values.", 0)
+			end
+			for _, v in { size.X, size.Y, size.Z } do
+				if v + 2 * margin > 512 then
+					error(
+						`Attempt to shapecast with side length {string.format("%.6f", v + 2 * margin)}. The maximum side length is 512.000000.`,
+						0
+					)
+				end
+			end
+			reaches(d)
+			size = size:Abs()
+			flush(params)
+			local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
+			ensureGrid(cf.Position, cf.Position + d, reach + 0.01)
+			local hits = host.shapecast(cf, size, kind, d, margin, gradient)
+			for i = 1, #hits, 4 do
+				local part = visible(ws, hits[i])
+				if
+					match(part, params)
+					and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
+				then
+					stats.hits += 1
+					return host.raycastResult({
+						Instance = part,
+						Normal = hits[i + 2],
+						Distance = single(d.Magnitude * hits[i + 1]),
+						Position = hits[i + 3],
+						Material = terrainParts[hits[i]] or part.Material,
+					})
+				end
+			end
+			return nil
+		end
+		host.query("Blockcast", function(ws, cf, size, d, params)
+			return sweep(ws, cf, size, "Block", d, rayParams(params, 4, "Blockcast"))
+		end)
+		host.query("Shapecast", function(ws, part, d, params, cf, size)
+			if typeof(part) ~= "Instance" or not part:IsA("BasePart") then
+				error("Shapecast argument #1 expects a BasePart", 0)
+			end
+			if part.ClassName == "Terrain" then
+				error("Shapecasted part cannot be Terrain.", 0)
+			end
+			params = rayParams(params, 3, "Shapecast")
+			return sweep(ws, cf or part.CFrame, size or part.Size, shape(part), d, params)
+		end)
+		-- Tolerance grows the queried shape by up to 0.05 studs.
+		function overlap(ws, cf, size, kind, params, ignore)
+			flush(params)
+			local tolerance = if params then params.Tolerance or 0 else 0
+			-- A place that is no number overlaps nothing, and such a size counts as none.
+			if not finite(cf:GetComponents()) then
+				return {}
+			end
+			local function side(v)
+				return if v ~= v then 0 else math.min(math.abs(v), 1e6)
+			end
+			size = Vector3.new(side(size.X), side(size.Y), side(size.Z))
+			ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance)
+			local out = {}
+			for _, i in host.viewed(ws, host.overlap, cf, size, kind, tolerance) do
+				local p = visible(ws, i)
+				if p ~= ignore and not terrainParts[i] and match(p, params) then
+					table.insert(out, p)
+					if params and #out == params.MaxParts then
+						break
+					end
+				end
+			end
+			return out
+		end
 	end
 	host.query("GetPartBoundsInBox", function(ws, cf, size, params)
 		return overlap(ws, cf, size, "Block", overlapParams(params, 3, "GetPartBoundsInBox"))
@@ -1824,6 +1923,7 @@ return function(host, env, world, heartbeat, signal)
 	-- Each instance fires Destroying, leaves its parent, and then destroys its children
 	-- in turn, still connected; its own connections end last.
 	local dying = {}
+	host.dying = dying
 	-- While an instance's parent changes, nothing else can change it again: Roblox logs a
 	-- warning and leaves the instance where it is.
 	host.moving = {}
@@ -2158,6 +2258,8 @@ return function(host, env, world, heartbeat, signal)
 				"links",
 				"materials",
 				"changes",
+				"tools",
+				"touches",
 				"testing",
 				"unreleased",
 				"audio",
@@ -3191,7 +3293,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end)
 	-- Destroys every joint and WeldConstraint attached to the model's parts, wherever it
-	-- is kept. A Humanoid in the model that requires its neck dies. Only models in a
+	-- is kept. A Humanoid in the model that requires its neck dies at the next step. Only models in a
 	-- Workspace have active joints, so elsewhere nothing changes, as in Roblox.
 	-- With rig, the character's own AnimationConstraints and BallSocketConstraints
 	-- between its parts break too.
@@ -3241,8 +3343,70 @@ return function(host, env, world, heartbeat, signal)
 	-- With BreakJointsOnDeath, every joint on a dead character's parts breaks, and they
 	-- fall apart, all colliding. The ball sockets of its body stay, disabled. Without it,
 	-- the AnimationConstraints are disabled instead and the ball sockets hold the body.
+	-- Joints break where the body is simulated. One that is anchored stays whole until it
+	-- is let go, and one a client simulates falls apart there alone, until the server
+	-- has it back.
+	host.whole, host.broken = {}, {}
+	local function keptWhole(h, root)
+		local r = rigs[h]
+		if not (h.BreakJointsOnDeath and root and isPart(root)) or not r or r.by == "player" then
+			return nil
+		elseif r.by == "server" and not host.whole[h] then
+			return nil
+		end
+		if host.isGrounded(root) then
+			-- What is let go again is the server's at first.
+			host.forgetOwner(host.assembly(root))
+			return "held"
+		end
+		return host.simulator and host.simulator(root)
+	end
+	local function fall(h, by)
+		if type(by) ~= "table" then
+			return
+		end
+		local copy = by.forward[h.Parent]
+		if copy then
+			host.stray(by, h.Parent)
+			host.onCopy(copy, function()
+				host.breakJoints(copy, true)
+			end)
+		end
+	end
+	function host.settleDead()
+		for h, by in host.whole do
+			local model = h.Parent
+			if not model or h.Health > 0 then
+				host.whole[h] = nil
+				continue
+			end
+			local now = keptWhole(h, model:FindFirstChild("HumanoidRootPart"))
+			if now == by then
+				continue
+			end
+			if type(by) == "table" then
+				host.unstray(by, model)
+			end
+			host.whole[h] = now or nil
+			if now then
+				fall(h, now)
+			else
+				host.die(h)
+			end
+		end
+	end
 	function host.die(h)
 		local model = h.Parent
+		local held = model:FindFirstChild("HumanoidRootPart")
+		if h.BreakJointsOnDeath and held and isPart(held) then
+			held.CanCollide = true
+		end
+		local by = keptWhole(h, held)
+		if by then
+			host.whole[h] = by
+			fall(h, by)
+			return
+		end
 		local class = if h.BreakJointsOnDeath then "BallSocketConstraint" else "AnimationConstraint"
 		for _, part in model:GetChildren() do
 			if host.BODY[part.Name] and isPart(part) then
@@ -3250,9 +3414,6 @@ return function(host, env, world, heartbeat, signal)
 					if o.ClassName == class and o.Enabled then
 						o.Enabled = false
 					end
-				end
-				if part.Name == "HumanoidRootPart" then
-					part.CanCollide = true
 				end
 			end
 		end
@@ -3264,12 +3425,12 @@ return function(host, env, world, heartbeat, signal)
 		if not model:FindFirstAncestorOfClass("Workspace") then
 			return
 		end
-		host.breakJoints(model)
 		for _, h in model:GetChildren() do
-			if h:IsA("Humanoid") and h.RequiresNeck and h.Health > 0 then
-				h.Health = 0
+			if h:IsA("Humanoid") and host.neck(h) then
+				host.broken[h] = true
 			end
 		end
+		host.breakJoints(model)
 	end)
 	-- Surface joints. A face of one of the given parts that lies flat on a face of a part
 	-- outside them, in the same WorldRoot and with an overlapping area, joins the two:
@@ -3726,6 +3887,7 @@ return function(host, env, world, heartbeat, signal)
 		host.ownable(o)
 		o = host.assembly(o)
 		owners[o], manual[o] = nil, nil
+		host.forgetOwner(o)
 		host.dyn.ownerChanged()
 	end)
 	method("BasePart", "GetNetworkOwnershipAuto", function(o)
@@ -3733,7 +3895,7 @@ return function(host, env, world, heartbeat, signal)
 		return not manual[host.assembly(o)]
 	end)
 	-- Until SetNetworkOwner decides, a character is its player's, and any other loose
-	-- assembly the nearest character's player's, as looked at four times a second.
+	-- assembly or NPC the nearest character's player's, as looked at four times a second.
 	local autos = setmetatable({}, { __mode = "k" })
 	function host.ownerOf(root, part)
 		if manual[root] then
@@ -3771,7 +3933,10 @@ return function(host, env, world, heartbeat, signal)
 					best, distance = n.player, d
 				end
 			end
-			autos[host.assembly(part)] = best
+			-- A player takes on what is within 1,000 studs, and keeps it farther away.
+			if not best or distance <= 1000 or best ~= autos[host.assembly(part)] then
+				autos[host.assembly(part)] = if best and distance <= 1000 then best else nil
+			end
 		end
 	end
 	-- The dynamics world, filled in once characters are defined.
@@ -3788,17 +3953,11 @@ return function(host, env, world, heartbeat, signal)
 	-- the same WorldRoot, and they are enabled. Rigid joints connect parts into
 	-- GetConnectedParts' assemblies.
 	local RIGID = { Weld = true, Snap = true, ManualWeld = true, Motor = true, Motor6D = true, WeldConstraint = true, RigidConstraint = true }
-	-- Enabled kinematic AnimationConstraints join parts as Motor6Ds do, except in a
-	-- dead humanoid's model, where they stop holding and leave the ball sockets to it.
+	-- Enabled kinematic AnimationConstraints join parts as Motor6Ds do.
 	-- Non-kinematic ones drive bodies with forces instead (see the dynamics below).
 	function host.rigidJoint(o)
 		if o.ClassName == "AnimationConstraint" then
-			if not (o.Enabled and o.IsKinematic) then
-				return false
-			end
-			local model = o:FindFirstAncestorWhichIsA("Model")
-			local h = model and model:FindFirstChildOfClass("Humanoid")
-			return not (h and h.Health <= 0)
+			return o.Enabled and o.IsKinematic
 		end
 		return RIGID[o.ClassName] == true and o.Enabled
 	end
@@ -4360,9 +4519,9 @@ return function(host, env, world, heartbeat, signal)
 			root.AssemblyAngularVelocity += cf:VectorToWorldSpace(w * (12 / m))
 		end
 	end
+	-- An assembly's root is its anchored part, if it has one.
 	function host.isGrounded(p)
-		local _, list = assembly(p)
-		return grounded(list)
+		return p.Anchored or assembly(p).Anchored
 	end
 	-- Euler's rotation equation on the assembly's inertia, which, as for impulses, is
 	-- the root part's box carrying the assembly's whole mass.
@@ -4420,7 +4579,7 @@ return function(host, env, world, heartbeat, signal)
 	-- only share a face are not touching.
 	method("BasePart", "GetTouchingParts", function(p)
 		local ws = p:FindFirstAncestorOfClass("Workspace")
-		local touchable = p.CanCollide or (signals[p] ~= nil and signals[p].Touched ~= nil)
+		local touchable = p.CanCollide or host.listened(p)
 		if not ws or not touchable then
 			return {}
 		end
@@ -5350,11 +5509,11 @@ return function(host, env, world, heartbeat, signal)
 			rigs[h] = nil
 			return
 		end
-		if root.Anchored or host.withheld(root) then
+		if host.isGrounded(root) or host.withheld(root) then
 			if h.Health > 0 and h.EvaluateStateMachine and root:IsDescendantOf(here) then
 				local own = m ~= h and m.Parent and m.Parent:FindFirstChild("HumanoidRootPart")
 				local now = WALK.held(h, r, (own or root).Position, host.standOf(h, root), dt)
-				if now and enabled(h, now) then
+				if now and enabled(h, now) and not host.frozen(r) then
 					state(h, now)
 				end
 			end
@@ -6176,7 +6335,7 @@ return function(host, env, world, heartbeat, signal)
 		-- to the HumanoidRootPart, such as a limb whose joint a script disabled, are
 		-- loose bodies instead, found when the assemblies regroup.
 		local function inCharacter(p)
-			return not limbs[p] and livingOwner(p) ~= nil
+			return not limbs[p] and not host.astray(p) and livingOwner(p) ~= nil
 		end
 		-- A living character's own body does not block walkers. What else a script put in
 		-- its model does.
@@ -7508,6 +7667,7 @@ return function(host, env, world, heartbeat, signal)
 		h.WalkToPoint = if part then part.CFrame:PointToObjectSpace(target) else target
 		r.assigning = nil
 		r.goal, r.part, r.offset = target, part, h.WalkToPoint
+		host.steer(h, r, zero)
 		r.sent = env.time()
 	end)
 	for _, key in { "WalkToPoint", "WalkToPart" } do
@@ -7516,6 +7676,20 @@ return function(host, env, world, heartbeat, signal)
 			if r and not r.assigning and r.goal then
 				r.goal, r.part = nil, nil
 				r.dir = zero
+			end
+		end
+	end
+	-- MoveDirection is the direction Move was given, a stud long, and GetMoveVelocity
+	-- follows its length up to that. Both keep its vertical part, which moves nothing.
+	function host.steer(h, r, dir)
+		local length = dir.Magnitude
+		local unit = if length > 0.01 then dir.Unit else zero
+		r.asked = if length > 1 then unit else dir
+		if unit ~= (r.move or zero) then
+			r.move = unit
+			host.propertyChanged(h, "MoveDirection")
+			for _, copy in if host.replicas and host.anyClient then host.replicas(h) else {} do
+				host.propertyChanged(copy, "MoveDirection")
 			end
 		end
 	end
@@ -7538,14 +7712,16 @@ return function(host, env, world, heartbeat, signal)
 		end
 		h = driven
 		local r = rig(h)
-		dir *= flat
 		r.goal = nil
-		r.dir = if dir.Magnitude > 1 then dir.Unit else dir
+		local along = dir * flat
+		r.dir = if along.Magnitude > 0.01 then along.Unit * math.min(1, dir.Magnitude) else zero
+		host.steer(h, r, dir)
 	end
 	function host.halt(h)
 		local r = rigs[host.drives(h)]
 		if r and not r.goal then
 			r.dir = zero
+			host.steer(host.drives(h), r, zero)
 		end
 	end
 	method("Humanoid", "Move", function(h, dir, relativeToCamera)
@@ -7553,7 +7729,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("Humanoid", "GetMoveVelocity", function(h)
 		local r = rigs[h]
-		return if r then r.dir * h.WalkSpeed else zero
+		return if r then (r.asked or zero) * h.WalkSpeed else zero
 	end)
 	-- The floor's velocity is the last one seen while grounded.
 	method("Humanoid", "GetRelativeVelocityAtFloor", function(h)
@@ -7856,6 +8032,9 @@ return function(host, env, world, heartbeat, signal)
 		-- Outside a model, as when destroyed, there is no state, and a model without a
 		-- root part leaves it Running.
 		if not rigs[h] and not (h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")) then
+			if h.Parent and h.Health <= 0 then
+				return Enum.HumanoidStateType.Dead
+			end
 			return if h.Parent then Enum.HumanoidStateType.Running else Enum.HumanoidStateType.None
 		end
 		return rig(h).state
@@ -7876,9 +8055,43 @@ return function(host, env, world, heartbeat, signal)
 	-- Once a frame, before the physics, each humanoid dies if its health is gone, or
 	-- takes the state a script last asked for, or moves on from the one it is in. A
 	-- humanoid that a script changed from Dead dies again on the next frame.
+	-- An NPC is simulated by the server, or by the client of the player who owns it, and
+	-- by the same one once it is anchored or welded to something anchored. One that was
+	-- anchored from the start is simulated by nobody, and has fallen down.
+	local function assignSimulator(h, r)
+		if game:GetService("Players"):GetPlayerFromCharacter(h.Parent) then
+			r.by = "player"
+		elseif not host.isGrounded(r.root) then
+			r.by = host.simulator and host.simulator(r.root) or "server"
+		elseif r.by == "player" or type(r.by) == "table" and r.by.gone then
+			r.by = "server"
+		end
+	end
+	-- Whether the server sees an anchored NPC keep its state but for sitting, platform
+	-- standing and dying, as another simulates it.
+	function host.frozen(r)
+		return r.by ~= "player" and r.by ~= "server" and host.isGrounded(r.root)
+	end
 	local function transition(h, r)
 		local S = Enum.HumanoidStateType
 		local now, want = r.state, r.want
+		local still = now ~= S.Dead and host.isGrounded(r.root)
+		-- The server cannot change the state of one that a client simulates.
+		if type(r.by) == "table" and want ~= S.Dead then
+			want = nil
+		end
+		if still and h.Health > 0 and host.frozen(r) then
+			r.want = nil
+			if h.PlatformStand and now ~= S.PlatformStanding and enabled(h, S.PlatformStanding) then
+				return S.PlatformStanding
+			elseif h.Sit and now ~= S.Seated and not h.PlatformStand and enabled(h, S.Seated) then
+				return S.Seated
+			elseif now == S.RunningNoPhysics then
+				r.state = S.Running
+				return S.FallingDown
+			end
+			return nil
+		end
 		local m = host.mover(h)
 		r.want = nil
 		r.age = (r.age or 0) + 1
@@ -7918,6 +8131,11 @@ return function(host, env, world, heartbeat, signal)
 			return S.PlatformStanding
 		elseif now == S.GettingUp then
 			return S.Running
+		elseif still and h.Jump and now ~= S.Seated and (r.by == "player" or r.root.Anchored) then
+			-- A held root does not jump.
+			if r.by == "player" then
+				h.Jump = false
+			end
 		elseif h.Jump and (now == S.Running or now == S.RunningNoPhysics) and r.floor ~= Enum.Material.Air and enabled(h, S.Jumping) then
 			h.Jump = false
 			r.leap = true
@@ -7936,9 +8154,10 @@ return function(host, env, world, heartbeat, signal)
 	-- A humanoid that RequiresNeck dies once its head comes off its torso: the head or
 	-- torso leaves the model or is renamed, or what joined them goes. An R15 rig's
 	-- AnimationConstraint counts while it is there, disabled or not.
-	local function neck(model, r)
+	local function neck(h, r)
+		local model = h.Parent
 		local head = model:FindFirstChild("Head")
-		local torso = head and (model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso"))
+		local torso = head and model:FindFirstChild(if h.RigType == Enum.HumanoidRigType.R15 then "UpperTorso" else "Torso")
 		if not (torso and isPart(head) and isPart(torso)) then
 			return false
 		end
@@ -7960,11 +8179,16 @@ return function(host, env, world, heartbeat, signal)
 		-- One that lost its constraint is not held by a weld instead.
 		return r.neck ~= "constraint" and assembly(head) == assembly(torso)
 	end
+	function host.neck(h)
+		return neck(h, rigs[h] or {})
+	end
 	local function beheaded(h, r)
-		local held = neck(h.Parent, r)
+		local held = neck(h, r)
 		local lost = r.neck and not held
 		r.neck = if not held then nil elseif r.neckJoint then "constraint" else "joint"
-		return lost and h.RequiresNeck
+		local broken = host.broken[h]
+		host.broken[h] = nil
+		return (lost or broken) and h.RequiresNeck
 	end
 	-- A humanoid that leaves the Workspace leaves its seat or stops standing on a
 	-- platform at once, and takes its next state when it is back.
@@ -7981,16 +8205,39 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	local frame = 0
 	function host.phases.humanoids()
 		local moved = false
 		if host.anyClient then
 			host.settleOwned()
+		end
+		frame = frame + 1
+		if frame % 15 == 8 and next(rigs) and #game:GetService("Players"):GetPlayers() > 0 then
+			local npcs = {}
+			for h, r in rigs do
+				if h.Parent and r.root.Parent and h:IsDescendantOf(world) and not game:GetService("Players"):GetPlayerFromCharacter(h.Parent) then
+					table.insert(npcs, { parts = { r.root } })
+				end
+			end
+			host.assignOwners(npcs)
+		end
+		if next(host.whole) then
+			host.settleDead()
+		end
+		for h in host.broken do
+			if not rigs[h] then
+				host.broken[h] = nil
+				if h.RequiresNeck and h.Parent then
+					h.Health = 0
+				end
+			end
 		end
 		for h, r in rigs do
 			if h.EvaluateStateMachine and h.Parent and h:IsDescendantOf(world) and r.root.Parent then
 				if r.state ~= S.Dead and beheaded(h, r) then
 					h.Health = 0
 				end
+				assignSimulator(h, r)
 				local s = transition(h, r)
 				if s and s ~= r.state then
 					state(h, s)
@@ -8295,7 +8542,7 @@ return function(host, env, world, heartbeat, signal)
 		host.dress = dress
 		-- Roblox's attachment names and places on each rig, for accessories, and the
 		-- grip attachments at the bottom of each hand, turned as Roblox's are.
-		local GRIP = CFrame.Angles(-math.pi / 2, 0, 0)
+		local GRIP = CFrame.new(0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0)
 		local RIG_ATTACHMENTS = {
 			R15 = {
 				HumanoidRootPart = { RootAttachment = zero },
@@ -8746,7 +8993,7 @@ return function(host, env, world, heartbeat, signal)
 		m.PrimaryPart = root
 		if kind == Enum.HumanoidRigType.R6 then
 			h.HipHeight = 0
-			limb("Head", V(2, 1, 1), V(0, 1.5, 0), desc.HeadColor)
+			m.PrimaryPart = limb("Head", V(2, 1, 1), V(0, 1.5, 0), desc.HeadColor)
 			limb("Torso", V(2, 2, 1), zero, desc.TorsoColor)
 			for _, side in { "Left", "Right" } do
 				local x = if side == "Left" then -1 else 1
@@ -9499,7 +9746,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		if k == "MoveDirection" and rigs[o] then
-			return rigs[o].dir
+			-- What Move was given. MoveTo leaves it at zero.
+			return rigs[o].move or zero
 		end
 		if k == "FloorMaterial" and rigs[o] then
 			-- One that does not hold itself up senses no floor.
@@ -10593,9 +10841,11 @@ return function(host, env, world, heartbeat, signal)
 				watched[spawn] = spawn.Touched:Connect(function(part)
 					team(spawn, part)
 				end)
+				host.listen(spawn, 1)
 			elseif not spawn.AllowTeamChangeOnTouch and watched[spawn] then
 				watched[spawn]:Disconnect()
 				watched[spawn] = nil
+				host.listen(spawn, -1)
 			end
 		end
 		local function added(d)
@@ -10613,8 +10863,7 @@ return function(host, env, world, heartbeat, signal)
 	end)()
 	-- A Tool lying in the Workspace is picked up when a living player character
 	-- touches its Handle, as Roblox's tools guide documents: the character equips
-	-- it, or, when it already holds a tool, the new one goes to its Backpack. Roblox
-	-- does not document the second case. A limb's touch counts, and so does the
+	-- it and puts the tool it held in its Backpack. A limb's touch counts, and so does the
 	-- capsule the character collides by, which pushes loose handles away before a
 	-- limb reaches them. A character that held a tool, such as one that dropped it,
 	-- picks it up again only after the two have stopped touching. Only loose tools
@@ -10632,17 +10881,7 @@ return function(host, env, world, heartbeat, signal)
 			if not player or h.Health <= 0 or not loose(tool) or parting[tool] == model then
 				return
 			end
-			if not model:FindFirstChildOfClass("Tool") then
-				tool.Parent = model
-				return
-			end
-			-- Outside Play a player may have no Backpack yet, as for UnequipTools.
-			local backpack = player:FindFirstChildOfClass("Backpack")
-			if not backpack then
-				backpack = Instance.new("Backpack")
-				backpack.Parent = player
-			end
-			tool.Parent = backpack
+			h:EquipTool(tool)
 		end
 		local function check(tool)
 			local parent = tool.Parent
@@ -10654,6 +10893,7 @@ return function(host, env, world, heartbeat, signal)
 			local current = watched[tool]
 			if current and current.handle ~= want then
 				current.connection:Disconnect()
+				host.listen(current.handle, -1)
 				handles[current.handle] = nil
 				watched[tool], current, parting[tool] = nil, nil, nil
 			end
@@ -10666,6 +10906,7 @@ return function(host, env, world, heartbeat, signal)
 						pickUp(tool, part)
 					end),
 				}
+				host.listen(want, 1)
 			end
 		end
 		-- A capsule around the whole character, a hundredth of a stud wider.

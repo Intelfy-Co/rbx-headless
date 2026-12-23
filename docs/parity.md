@@ -514,6 +514,18 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 427. [x] **User text.** (#81) `User.fromString` and `ToString` use Roblox's own form, and `User.fromId` takes a domain.
 428. [x] **Localization contents.** (#81) `GetContents` writes the fields Studio writes in its order, and `SetContents` refuses what it refuses.
 429. [x] **Replayed values.** (#81) `cargo test --test studio` also replays the libraries, members and crossings recordings, 2,067 more cases.
+430. [x] **Query parameters.** RaycastParams and OverlapParams take, convert and refuse values as Studio does.
+431. [x] **Exact casts.** Rays, and casts between blocks, wedges, corner wedges and balls, are solved exactly instead of by iteration, and match 245 cases recorded in Studio (`tests/studio/queries.luau`).
+432. [x] **Query limits and errors.** Every spatial query checks its arguments in Studio's order and words, a sphere's radius limit included.
+433. [x] **DataStore names.** Empty names and scopes, and ones over 50 characters, are refused.
+434. [x] **Equipping in order.** Tools fire Equipped and Unequipped, move and gain their grip in the order Studio logged, with the rules for missing handles and limbs, two tools at once and NPCs.
+435. [x] **Tool mice.** Equipped passes a Mouse that works on the player's client until the tool is put away.
+436. [x] **Swapping tools.** Touching a loose tool puts the held one in the Backpack.
+437. [x] **TouchInterest.** Parts that are listened to hold a TouchTransmitter, and destroying it silences them.
+438. [x] **NPC owners.** The nearest player within 1,000 studs owns an NPC, and in Play the server cannot change the state of one it does not simulate.
+439. [x] **Corpses where they are simulated.** A dead NPC falls apart on its owner's client and stays whole on the server, and an anchored one until it is let go.
+440. [x] **MoveDirection.** It is a unit vector of what Move was given, vertical part included, with its change signal, and zero during MoveTo.
+441. [x] **Necks.** `Model:BreakJoints` kills a humanoid that had a neck at the next step, by the torso its RigType names, and an R6 rig's PrimaryPart is its Head.
 
 ## Keeping it current
 

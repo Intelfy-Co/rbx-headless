@@ -38,7 +38,7 @@ use mlua::{Error, Result, UserDataRef as Ref};
 use parry3d::{
     bounding_volume::{Aabb, BoundingVolume},
     math::{Pose, Rot3, Vector as V},
-    query::{self, Ray, ShapeCastOptions},
+    query::{self, ShapeCastOptions},
     shape::{Ball, Cuboid, Shape, SharedShape},
 };
 use std::{
@@ -47,6 +47,8 @@ use std::{
     rc::Rc,
 };
 
+#[path = "exact.rs"]
+mod exact;
 #[path = "paths.rs"]
 mod paths;
 
@@ -251,16 +253,19 @@ impl World {
                 if b.shape.contains_point(&b.pose, p) {
                     continue;
                 }
-                if let Some(h) =
-                    b.shape
-                        .cast_ray_and_get_normal(&b.pose, &Ray::new(p, d), 1., false)
+                // One that ends on a part's surface does not reach it either.
+                if let Some((t, n)) = exact::ray(b.shape.as_ref(), &b.pose, p, d, 1.)
+                    && t < 1.
                 {
-                    hits.push((id, h.time_of_impact, h.normal));
+                    hits.push((id, t, n));
                 }
             } else if let Some((t, n)) = sweep(b, &Ball::new(r), &Pose::from_translation(p), d)
                 && t > 0.
             {
-                hits.push((id, t, n));
+                let (t, n) = exact::ball(b.shape.as_ref(), &b.pose, p, r, d, t).unwrap_or((t, n));
+                if t > 0. && t < 1. {
+                    hits.push((id, t, n));
+                }
             }
         }
         hits.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -287,10 +292,10 @@ impl World {
             b.bounds = b.shape.compute_aabb(&b.pose);
             Ok(b)
         };
-        let probe = at(0.)?;
+        let (probe, end) = (at(0.)?, at(1.)?);
         // Every point of the unscaled shape moves at most this fast.
         let speed = d.length() + gradient.abs() * (vec(size).abs() * 0.5).length();
-        for id in self.nearby(&probe.bounds.merged(&at(1.)?.bounds)) {
+        for id in self.nearby(&probe.bounds.merged(&end.bounds)) {
             let b = &self.parts[&id];
             let inside = query::intersection_test(
                 &probe.pose,
@@ -300,6 +305,16 @@ impl World {
             )
             .is_ok_and(|h| h.intersecting);
             if inside {
+                continue;
+            }
+            if let Some(hit) = exact::solid(
+                (b.shape.as_ref(), &b.pose),
+                (probe.shape.as_ref(), &probe.pose),
+                end.shape.as_ref(),
+                d,
+                gradient,
+            ) {
+                hits.extend(hit.map(|(t, n, at)| (id, t, n, at)));
                 continue;
             }
             if gradient == 0. {
@@ -365,21 +380,17 @@ impl World {
         ));
         let cast = |side: f32, ahead: f32| {
             let at = start + b.right * (side * half.x) - b.back * (ahead * half.z);
-            let ray = Ray::new(at, -V::Y);
             let mut best: Option<(f32, V, u32)> = None;
             for id in &ids {
                 let part = &self.parts[id];
                 if !self.blocks(*id) {
                     continue;
                 }
-                let hit = part
-                    .shape
-                    .cast_ray_and_get_normal(&part.pose, &ray, length, false);
-                if let Some(hit) = hit
-                    && hit.normal.y > 0.
-                    && best.is_none_or(|(t, ..)| hit.time_of_impact < t)
+                if let Some((t, n)) = exact::ray(part.shape.as_ref(), &part.pose, at, -V::Y, length)
+                    && n.y > 0.
+                    && best.is_none_or(|(least, ..)| t < least)
                 {
-                    best = Some((hit.time_of_impact, hit.normal, *id));
+                    best = Some((t, n, *id));
                 }
             }
             best.filter(|(_, n, _)| n.y >= walkable)

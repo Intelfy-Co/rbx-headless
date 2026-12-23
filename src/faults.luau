@@ -929,7 +929,7 @@ return function(host, env, phases)
 		if kind == "EnumItem" then
 			return (string.gsub(tostring(v.EnumType), "^Enum%.", ""))
 		elseif kind == "table" then
-			return if next(v) ~= nil and v[1] == nil then "Dictionary" else "Array"
+			return if next(v) ~= nil and rawlen(v) == 0 then "Dictionary" else "Array"
 		end
 		return CASTS[kind] or kind
 	end
@@ -1413,6 +1413,9 @@ return function(host, env, phases)
 				end
 			end
 			if k == "Parent" then
+				if raw(o, "ClassName") == "TouchTransmitter" and raw(o, "Parent") and not host.dying[o] and not host.replicating and (v == nil or rawtypeof(v) == "Instance") then
+					error("Cannot change Parent of type TouchTransmitter", 0)
+				end
 				if (v == nil or rawtypeof(v) == "Instance") and (host.locked(o) or raw(o, "ClassName") == "Dragger") and v ~= raw(o, "Parent") then
 					error(
 						`The Parent property of {o.Name} is locked, current parent: {if o.Parent then o.Parent.Name else "NULL"}, new parent {if v then v.Name else "NULL"}`,

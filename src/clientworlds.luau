@@ -82,7 +82,63 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 		end
 		mark(p)
 	end
+	-- A body falls apart on the client that simulates it, while the server keeps it
+	-- whole. The client's copies of its parts are then loose parts of the client's own,
+	-- until the server has them back.
+	local strays = setmetatable({}, { __mode = "k" })
+	function host.astray(p)
+		return strays[p] ~= nil
+	end
+	function host.stray(c, model)
+		local copy = c.forward[model]
+		if not copy then
+			return
+		end
+		for _, p in copy:GetDescendants() do
+			local original = isPart(p) and copies[p]
+			if original and not get(original, "Anchored") then
+				host.replicating = true
+				host.place(p, original.CFrame)
+				host.replicating = nil
+				if overrides[p] then
+					overrides[p] = nil
+					local list = changedCopies[original]
+					table.remove(list, table.find(list, p))
+				end
+				strays[p], copies[p] = original, nil
+				local id = rawget(ids, original)
+				if id and not hiding[p] then
+					host.hide(c.view, id, true)
+					hiding[p] = { c.view, id }
+				end
+				home[p] = c
+				c.held = (c.held or 0) + 1
+				c.holds = c.holds or {}
+				c.holds[p] = c.held
+				host.simulationOf(c).regroup()
+				mark(p)
+			end
+		end
+	end
+	function host.unstray(c, model)
+		local copy = c.forward[model]
+		for _, p in if copy then copy:GetDescendants() else {} do
+			local original = strays[p]
+			if original then
+				strays[p], copies[p] = nil, original
+				own.leave(p)
+				own.forget(p)
+				host.replicating = true
+				host.place(p, original.CFrame)
+				host.replicating = nil
+				mark(p)
+			end
+		end
+	end
 	function host.keeps(p, key)
+		if strays[p] then
+			return true
+		end
 		local keys = overrides[p]
 		return keys ~= nil and keys[key] == true
 	end
@@ -103,6 +159,9 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 	end
 	-- Whether the client's own placing of a part stands against the server's older one.
 	function host.leads(p, key)
+		if strays[p] then
+			return key == "CFrame" or key == "AssemblyLinearVelocity" or key == "AssemblyAngularVelocity"
+		end
 		return key == "CFrame" and host.keeps(p, key) and host.carries(p) ~= nil
 	end
 	-- [root] = true for the server's assemblies held so.
@@ -172,6 +231,7 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 			stats.parts -= 1
 		end
 	end
+	own.forget = forget
 	function host.disown(p)
 		forget(p)
 		if not absent[p] then
@@ -256,6 +316,11 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 		home[o] = nil
 		c.holds[o] = nil
 		host.simulationOf(c).regroup()
+	end
+	function own.leave(o)
+		if home[o] then
+			leave(o)
+		end
 	end
 	function host.adopt(o, before)
 		if not host.anyClient then

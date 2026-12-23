@@ -1166,161 +1166,6 @@ return function(host, env, heartbeat, signal)
 			error("No pages to advance to", 2)
 		end)
 	end
-	-- A tool is equipped while its parent is a character: a model with a Humanoid.
-	-- Moving it in or out fires Equipped or Unequipped on that side, unless it
-	-- requires a handle and has none.
-	local function holder(tool)
-		local m = tool.Parent
-		return if m and m:IsA("Model") then m:FindFirstChildOfClass("Humanoid") else nil
-	end
-	local function usable(tool)
-		return not tool.RequiresHandle or tool:FindFirstChild("Handle") ~= nil
-	end
-	local function playerOf(character)
-		local root = character:FindFirstAncestorOfClass("DataModel")
-		return if root then root:GetService("Players"):GetPlayerFromCharacter(character) else nil
-	end
-	-- Equipping a tool with a Handle welds it to the character's right hand, as
-	-- Roblox does: a Weld named RightGrip in the RightHand, or an R6 rig's Right
-	-- Arm, with Part0 the hand, Part1 the Handle, C0 the hand's RightGripAttachment
-	-- and C1 the tool's Grip, which it follows. Unequipping removes it. The side
-	-- that owns the tool makes the weld, so a client's copy of a server tool gets
-	-- the server's weld by replication.
-	do
-		local grips = {}
-		function host.toolGrip(tool, character)
-			local weld = grips[tool]
-			if weld then
-				grips[tool] = nil
-				weld:Destroy()
-			end
-			if not character or host.original(tool) then
-				return
-			end
-			local hand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
-			local handle = tool:FindFirstChild("Handle")
-			if not (hand and hand:IsA("BasePart") and handle and handle:IsA("BasePart")) then
-				return
-			end
-			local attachment = hand:FindFirstChild("RightGripAttachment")
-			weld = Instance.new("Weld")
-			weld.Name = "RightGrip"
-			weld.C0 = if attachment and attachment:IsA("Attachment")
-				then attachment.CFrame
-				else CFrame.new(0, -hand.Size.Y / 2, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
-			weld.C1 = tool.Grip
-			weld.Part0, weld.Part1 = hand, handle
-			weld.Parent = hand
-			grips[tool] = weld
-			host.placeJoints(character)
-		end
-		host.afterWrite.Grip = function(tool)
-			local weld = grips[tool]
-			if weld and weld.Parent and weld.C1 ~= tool.Grip then
-				weld.C1 = tool.Grip
-				host.placeJoints(weld.Parent.Parent)
-			end
-		end
-	end
-	host.afterWrite.Parent = function(tool, parent, old)
-		if not tool:IsA("Tool") then
-			return
-		end
-		-- ContextActionService reports Tool children added to or removed from the
-		-- local player's character.
-		local world = tool:FindFirstAncestorOfClass("DataModel") or (old and old:FindFirstAncestorOfClass("DataModel"))
-		local me = world and world:GetService("Players").LocalPlayer
-		local character = me and me.Character
-		if character and parent ~= old and (parent == character or old == character) then
-			local cas = world:GetService("ContextActionService")
-			if old == character then
-				cas.LocalToolUnequipped:fire(tool)
-			end
-			if parent == character then
-				cas.LocalToolEquipped:fire(tool)
-			end
-		end
-		-- A client moves its own tools between its Backpack and character, and drops
-		-- an equipped tool whose CanBeDropped is true into the Workspace, and the
-		-- server takes each move, as Roblox's default backpack relies on. Other
-		-- client writes to a tool's Parent stay on that client.
-		local original = me and parent ~= old and host.original(tool)
-		if original then
-			local function own(o)
-				return o ~= nil and (o == character or (o:IsA("Backpack") and o.Parent == me))
-			end
-			local drop = old == character and parent == world:GetService("Workspace") and tool.CanBeDropped
-			local target = (own(old) and (own(parent) or drop)) and host.original(parent)
-			if target and original.Parent ~= target then
-				original.Parent = target
-			end
-		end
-		if not usable(tool) then
-			return
-		end
-		local was = old and old:IsA("Model") and old:FindFirstChildOfClass("Humanoid")
-		local now = holder(tool)
-		if was and parent ~= old then
-			host.toolGrip(tool, nil)
-			tool.Unequipped:fire()
-		end
-		if now and parent ~= old then
-			host.toolGrip(tool, parent)
-			local player = playerOf(parent)
-			local mine = player and host.original(tool) and player == player.Parent.LocalPlayer
-			tool.Equipped:fire(if mine then player:GetMouse() else nil)
-		end
-	end
-	method("ContextActionService", "GetCurrentLocalToolIcon", function(cas)
-		local me = cas.Parent and cas.Parent:GetService("Players").LocalPlayer
-		local character = me and me.Character
-		local tool = character and character:FindFirstChildOfClass("Tool")
-		return if tool then tool.TextureId else ""
-	end)
-	method("Humanoid", "UnequipTools", function(h)
-		local character = h.Parent
-		local player = character and playerOf(character)
-		if not player then
-			return
-		end
-		for _, tool in character:GetChildren() do
-			if tool:IsA("Tool") then
-				local backpack = player:FindFirstChildOfClass("Backpack")
-				if not backpack then
-					backpack = Instance.new("Backpack")
-					backpack.Parent = player
-				end
-				tool.Parent = backpack
-			end
-		end
-	end)
-	-- A character with no player has no backpack, so its other tools are removed.
-	method("Humanoid", "EquipTool", function(h, tool)
-		local character = h.Parent
-		if typeof(tool) ~= "Instance" or not tool:IsA("Tool") or not character or tool.Parent == character then
-			return
-		end
-		h:UnequipTools()
-		for _, other in character:GetChildren() do
-			if other:IsA("Tool") then
-				other.Parent = nil
-			end
-		end
-		tool.Parent = character
-	end)
-	-- Activation fires on the side that calls it. A client's activation also reaches the server.
-	for name, key in { Activate = "Activated", Deactivate = "Deactivated" } do
-		method("Tool", name, function(tool)
-			if not tool.Enabled or not holder(tool) or not usable(tool) then
-				return
-			end
-			tool[key]:fire()
-			local original = host.original(tool)
-			if original and original.Enabled and holder(original) then
-				original[key]:fire()
-			end
-		end)
-	end
 	-- Users are the players in the session and headless.users, keyed by user ID:
 	-- {Name, DisplayName}. Friendships come from headless.friends, a list
 	-- of friend IDs per user ID or an older ["userId:friendId"] = true entry, and
@@ -4041,8 +3886,14 @@ return function(host, env, heartbeat, signal)
 	local mouseEvent, mouseKey
 	do
 	local mouseBusy = {}
+	-- The mouse a tool's Equipped event passes is a Mouse of its own, which works until
+	-- the tool is put away. toolMice holds the world of each that works.
+	local toolMice = {}
+	local function worldOf(mouse)
+		return toolMice[mouse] or mouse:FindFirstAncestorOfClass("DataModel")
+	end
 	local function mouseRay(mouse)
-		local world = mouse:FindFirstAncestorOfClass("DataModel")
+		local world = worldOf(mouse)
 		local camera = world and world:GetService("Workspace").CurrentCamera
 		if not camera then
 			return Ray.new(Vector3.zero, -Vector3.zAxis), nil
@@ -4075,12 +3926,12 @@ return function(host, env, heartbeat, signal)
 		{ -Vector3.zAxis, Enum.NormalId.Front },
 	}
 	local function viewport(mouse)
-		local world = mouse:FindFirstAncestorOfClass("DataModel")
+		local world = worldOf(mouse)
 		local camera = world and world:GetService("Workspace").CurrentCamera
 		local size = if camera then camera.ViewportSize else Vector2.zero
 		return size - Vector2.new(0, host.guiInset().Y)
 	end
-	host.derivedProps.derive("PlayerMouse", {
+	local MOUSE = {
 		X = {
 			function()
 				return (headless.mouseLocation or Vector2.zero).X // 1
@@ -4161,7 +4012,59 @@ return function(host, env, heartbeat, signal)
 				return true
 			end,
 		},
-	})
+	}
+	host.derivedProps.derive("PlayerMouse", MOUSE)
+	local WHILE_HELD = {}
+	for key, access in MOUSE do
+		local function checked(f)
+			return f
+				and function(mouse, ...)
+					if not toolMice[mouse] and mouse.ClassName == "Mouse" then
+						error("This Mouse is no longer active", 0)
+					end
+					return f(mouse, ...)
+				end
+		end
+		WHILE_HELD[key] = { checked(access[1]), checked(access[2]) }
+	end
+	host.derivedProps.derive("Mouse", WHILE_HELD)
+	local function miceOf(world)
+		local me = world and world:GetService("Players").LocalPlayer
+		local mice = { me and me:FindFirstChildOfClass("PlayerMouse") }
+		for mouse, of in toolMice do
+			if of == world then
+				table.insert(mice, mouse)
+			end
+		end
+		return mice
+	end
+	local function idles(world, mouse, works)
+		local idle
+		idle = world:GetService("RunService").Heartbeat:Connect(function()
+			if not works() then
+				idle:Disconnect()
+			elseif mouseBusy[mouse] then
+				mouseBusy[mouse] = nil
+			else
+				mouse.Idle:fire()
+			end
+		end)
+	end
+	function host.toolMouse(player)
+		local mouse = Instance.new("Mouse")
+		mouse.Name = "Instance"
+		local world = player and player:FindFirstAncestorOfClass("DataModel")
+		if world then
+			toolMice[mouse] = world
+			idles(world, mouse, function()
+				return toolMice[mouse] ~= nil
+			end)
+		end
+		return mouse
+	end
+	function host.dropToolMouse(mouse)
+		toolMice[mouse] = nil
+	end
 	-- A client's mouse fires Button1Down and the rest as its buttons, wheel and
 	-- position change, after UserInputService, and Idle each frame that no other
 	-- mouse event fired. The middle button has no Mouse events.
@@ -4173,30 +4076,29 @@ return function(host, env, heartbeat, signal)
 		if typeof(name) == "EnumItem" then
 			name = BUTTONS[name] and BUTTONS[name] .. (if down then "Down" else "Up")
 		end
-		local world = headless.clientGame(player)
-		local me = world and world:GetService("Players").LocalPlayer
-		local mouse = me and me:FindFirstChildOfClass("PlayerMouse")
-		if mouse and name then
-			mouseBusy[mouse] = true
-			mouse[name]:fire()
+		if name then
+			for _, mouse in miceOf(headless.clientGame(player)) do
+				mouseBusy[mouse] = true
+				mouse[name]:fire()
+			end
 		end
 	end
 	-- KeyDown and KeyUp pass a key as one character, the low byte of its KeyCode, so
 	-- LeftShift is "0". They fire before InputBegan and InputEnded. Tab, which the
 	-- player list takes, fires only KeyUp, and keys typed into a TextBox fire neither.
 	function mouseKey(world, key, down)
-		local me = world:GetService("Players").LocalPlayer
-		local mouse = me and me:FindFirstChildOfClass("PlayerMouse")
-		if not mouse or typeof(key) ~= "EnumItem" or key.EnumType ~= Enum.KeyCode then
+		if typeof(key) ~= "EnumItem" or key.EnumType ~= Enum.KeyCode then
 			return
 		end
 		local code = key.Value % 256
 		local text = if code == 0 then "" else string.char(code)
-		if not down then
-			mouse.KeyUp:fire(text)
-		elseif key ~= Enum.KeyCode.Tab then
-			mouse.KeyDown:fire(text)
-			mouse.keyDown:fire(text)
+		for _, mouse in miceOf(world) do
+			if not down then
+				mouse.KeyUp:fire(text)
+			elseif key ~= Enum.KeyCode.Tab then
+				mouse.KeyDown:fire(text)
+				mouse.keyDown:fire(text)
+			end
 		end
 	end
 	method("Player", "GetMouse", function(p)
@@ -4211,15 +4113,8 @@ return function(host, env, heartbeat, signal)
 		mouse.Parent = p
 		local world = p:FindFirstAncestorOfClass("DataModel")
 		if world and world ~= game then
-			local idle
-			idle = world:GetService("RunService").Heartbeat:Connect(function()
-				if mouse.Parent ~= p then
-					idle:Disconnect()
-				elseif mouseBusy[mouse] then
-					mouseBusy[mouse] = nil
-				else
-					mouse.Idle:fire()
-				end
+			idles(world, mouse, function()
+				return mouse.Parent == p
 			end)
 		end
 		return mouse

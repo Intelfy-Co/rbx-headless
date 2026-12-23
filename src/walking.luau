@@ -161,6 +161,16 @@ return function(host, parts, terrainParts)
 		local ground, material = WALK.below(h, p, stand, WALK.sense)
 		r.floor = if ground then material else Enum.Material.Air
 		r.lost = if ground then 0 else (r.lost or 0) + dt
+		if r.state == S.Jumping then
+			-- One held by another part jumps in place.
+			r.hop = true
+			return if r.age > 12 then S.Freefall else nil
+		elseif r.hop and ground and r.state == S.Freefall then
+			return S.Landed
+		elseif r.state == S.Landed then
+			r.hop = nil
+			return S.Running
+		end
 		if ground then
 			return if r.state == S.Freefall then S.Running else nil
 		end

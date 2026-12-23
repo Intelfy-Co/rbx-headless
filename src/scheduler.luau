@@ -488,9 +488,17 @@ return function()
 				local index = table.find(list, self)
 				if index then
 					table.remove(list, index)
+					local counted = not host and rawget(event, "counted")
+					if counted then
+						counted(-1)
+					end
 				end
 			end
 			table.insert(list, c)
+			local counted = not host and rawget(event, "counted")
+			if counted then
+				counted(1)
+			end
 			if pending[1] and not draining then
 				draining = true
 				task.defer(drain)

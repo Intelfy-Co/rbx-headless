@@ -342,7 +342,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			local clone = c.forward[child]
 			if not clone then
-				clone = child:Clone()
+				clone = host.cloneWhole(child)
 				host.sendFrames(clone)
 				mirror(c, child, clone)
 				clone.Parent = replica
@@ -652,6 +652,22 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return (clientArgs(c, obj))
 		end
 		return nil
+	end
+	-- The client that simulates a loose part which is not in a player's character.
+	function host.simulator(part)
+		local player = not host.isGrounded(part) and host.ownerOf(host.assembly(part), part)
+		local c = player and clients[player]
+		if not c or c.started == nil or c.gone then
+			return nil
+		end
+		local model = part:FindFirstAncestorOfClass("Model")
+		while model do
+			if game:GetService("Players"):GetPlayerFromCharacter(model) then
+				return nil
+			end
+			model = model:FindFirstAncestorOfClass("Model")
+		end
+		return c
 	end
 	function host.onServer(fn)
 		return within(nil, task.spawn, fn)
@@ -2955,7 +2971,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			return false
 		end
-		copy = obj:Clone()
+		copy = host.cloneWhole(obj)
 		host.sendFrames(copy)
 		mirror(c, obj, copy)
 		copy.Parent = dest
