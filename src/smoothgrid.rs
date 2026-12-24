@@ -12,7 +12,7 @@
 //! whether a count byte follows: the count of extra cells in the run, or 0 for a
 //! single cell with a water occupancy byte, as shorelines save water beside a solid.
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 
 /// Terrain materials by their index in the blob.
 pub const MATERIALS: [&str; 23] = [
@@ -45,13 +45,47 @@ const CELLS: i32 = SIDE * SIDE * SIDE;
 // Studio refuses chunks past 2^23 studs.
 const MAX_CHUNK: i32 = (1 << 23) / (SIDE * 4);
 
-/// A saved cell: its material's index in `MATERIALS`, and its solid and water
+/// A saved cell: its material's index in `MATERIALS`, or its slot, and its solid and water
 /// occupancies from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell {
     pub material: u8,
     pub solid: f32,
     pub water: f32,
+}
+
+/// A saved slot: its number, color, `Enum.Material` value and the name of its variant.
+pub type Slot = (u32, [u8; 3], u32, String);
+/// The slots of terrain saved in a place, `Terrain.Materials`: a version of 1, how many
+/// there are, and for each its number, color and material and the length and letters of
+/// its variant's name. All numbers have four bytes, the color three.
+pub fn slots(blob: &[u8]) -> Result<Vec<Slot>> {
+    let mut left = blob;
+    let mut take = |n: usize| {
+        let (some, rest) = (left.split_at_checked(n)).context("the material slots end early")?;
+        left = rest;
+        Ok::<_, anyhow::Error>(some)
+    };
+    let number = |b: &[u8]| b.iter().rev().fold(0u32, |n, b| n << 8 | u32::from(*b));
+    let version = number(take(4)?);
+    if version != 1 {
+        bail!("unknown version {version} of material slots")
+    }
+    let count = number(take(4)?);
+    let mut out = vec![];
+    for _ in 0..count {
+        let slot = number(take(4)?);
+        let color = take(3)?;
+        let color = [color[0], color[1], color[2]];
+        let base = number(take(4)?);
+        let length = number(take(4)?) as usize;
+        let name = String::from_utf8_lossy(take(length)?).into_owned();
+        if slot > 63 {
+            bail!("unknown material slot {slot}")
+        }
+        out.push((slot, color, base, name));
+    }
+    Ok(out)
 }
 
 // An occupancy byte b means (b + 1) / 256: Studio saves 0.25, 0.5 and 0.75 as 63,
@@ -97,9 +131,6 @@ pub fn decode(blob: &[u8], mut each: impl FnMut(i32, i32, i32, Cell)) -> Result<
         while index < CELLS {
             let flag = next()?;
             let material = flag & 0x3f;
-            if usize::from(material) >= MATERIALS.len() {
-                bail!("unknown terrain material {material}")
-            }
             let solid = if flag & 0x40 != 0 { level(next()?) } else { 1. };
             let (mut run, mut water) = (1, 0.);
             if flag & 0x80 != 0 {
@@ -208,16 +239,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_headers_materials_and_short_blobs() {
+    fn rejects_unknown_headers_and_short_blobs() {
         assert!(cells(&[2, 5]).is_err());
-        let mut blob = confirmed();
-        blob[14] = 0x3f;
-        assert!(
-            cells(&blob)
-                .unwrap_err()
-                .to_string()
-                .contains("material 63")
-        );
+        assert!(slots(&[1, 0, 0, 0, 1, 0, 0, 0, 9]).is_err());
         let blob = confirmed();
         assert!(cells(&blob[..blob.len() - 1]).is_err());
     }

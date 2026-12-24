@@ -1235,6 +1235,8 @@ return function(host, env, phases)
 	end
 	-- An object outside the tree has nothing above its topmost parent, though the library's own
 	-- root of a document answers these lookups.
+	-- What takes the place of the library's own methods.
+	local INSTEAD = host.instead or {}
 	local UPWARD = { FindFirstAncestor = true, FindFirstAncestorOfClass = true, FindFirstAncestorWhichIsA = true }
 	local function upward(native)
 		return function(o, what)
@@ -1303,6 +1305,7 @@ return function(host, env, phases)
 			local ok, v = rawpcall(index, o, k)
 			if ok then
 				if type(v) == "function" then
+					v = INSTEAD[k] or v
 					local up = UPWARD[k]
 					if up then
 						if up == true then

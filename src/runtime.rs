@@ -252,6 +252,21 @@ fn saved_terrain(game: &Instance) -> Option<Vec<u8>> {
     }
 }
 
+// The material slots of the place's Terrain, if it has any saved.
+fn saved_slots(game: &Instance) -> Vec<crate::smoothgrid::Slot> {
+    use rbx_types::Variant;
+    let terrain = (game.find_child(|c| c.class == "Workspace"))
+        .and_then(|w| w.find_child(|c| c.class == "Terrain"));
+    let blob = match terrain.and_then(|t| t.get_property("Materials")) {
+        Some(Variant::SharedString(blob)) if !blob.data().is_empty() => blob,
+        _ => return vec![],
+    };
+    crate::smoothgrid::slots(blob.data()).unwrap_or_else(|e| {
+        eprintln!("Warning: the materials of this place's terrain could not be read: {e}");
+        vec![]
+    })
+}
+
 fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Function, Table)> {
     let globals = lua.globals();
     let plain = if args.plain {
@@ -275,6 +290,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     let physical: mlua::Table = exact.call(globals.get::<mlua::Table>("PhysicalProperties")?)?;
     globals.set("PhysicalProperties", physical)?;
     let terrain = saved_terrain(&game);
+    let slots = saved_slots(&game);
     globals.set("game", instance_to_lua(lua, game)?)?;
     globals.set("require", Value::Nil)?;
     globals.set(
@@ -337,6 +353,15 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     if let Some(blob) = terrain {
         host.set("savedTerrain", lua.create_string(blob)?)?;
     }
+    // Four values each: the slot, the color, the material and the variant.
+    let saved = lua.create_table()?;
+    for (slot, color, base, variant) in slots {
+        saved.raw_push(slot)?;
+        saved.raw_push(color.to_vec())?;
+        saved.raw_push(base)?;
+        saved.raw_push(variant)?;
+    }
+    host.set("savedSlots", saved)?;
     // Luau collects in steps that can fall behind, and an allocation past the limit fails
     // even when most of the heap is garbage. So a heap past half the limit is collected
     // whole whenever it has grown by an eighth of the limit since.
@@ -759,6 +784,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         lua.load(include_str!("boards.luau"))
             .set_name("@boards")
             .eval::<Function>()?,
+    )?;
+    host.set(
+        "looks",
+        lua.load(include_str!("looks.luau"))
+            .set_name("@looks")
+            .eval::<Table>()?,
     )?;
     host.set(
         "views",

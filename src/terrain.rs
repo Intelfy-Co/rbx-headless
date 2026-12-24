@@ -18,12 +18,27 @@ use parry3d::{
 };
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     rc::Rc,
     sync::Arc,
 };
 
 type Spot = [i32; 3];
+/// The material of each slot, by its index in `smoothgrid::MATERIALS`.
+#[derive(Clone, Copy, PartialEq)]
+struct Slots([u8; 64]);
+impl Default for Slots {
+    /// Each material has a slot of its own at first. The others are Grass until they are set.
+    fn default() -> Self {
+        let last = smoothgrid::MATERIALS.len();
+        Self(std::array::from_fn(|i| if i < last { i as u8 } else { 2 }))
+    }
+}
+impl Slots {
+    fn of(&self, slot: u8) -> u8 {
+        self.0[usize::from(slot & 63)]
+    }
+}
 /// The side of a chunk, in voxels.
 const SIDE: i32 = 16;
 const CELLS: usize = (SIDE * SIDE * SIDE) as usize;
@@ -33,12 +48,11 @@ const FULL: u16 = 256;
 const FAR: i32 = 32000;
 const WATER: u8 = 1;
 
-/// A voxel: its solid, by its index in `smoothgrid::MATERIALS` or by slot from 2 on, and
+/// A voxel: its solid, by its slot, which up to 22 is its index in `smoothgrid::MATERIALS`, and
 /// how full of that and of water it is, in 256ths.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Cell {
     mat: u8,
-    slot: u8,
     solid: u16,
     liquid: u16,
 }
@@ -47,8 +61,8 @@ impl Cell {
         self.solid == 0 && self.liquid == 0
     }
     fn tidy(mut self) -> Self {
-        if self.solid == 0 || (self.mat == 0 && self.slot == 0) {
-            (self.mat, self.slot, self.solid) = (0, 0, 0);
+        if self.solid == 0 || self.mat == 0 {
+            (self.mat, self.solid) = (0, 0);
         } else if self.solid >= FULL {
             self.liquid = 0;
         }
@@ -72,7 +86,6 @@ impl Cell {
                 let liquid = if solid && k < FULL { self.liquid } else { 0 };
                 to = Self {
                     mat,
-                    slot: 0,
                     solid: k,
                     liquid,
                 };
@@ -116,6 +129,21 @@ struct Made {
     of: Vec<Option<Chunk>>,
     all: [Option<Arc<Surface>>; 2],
 }
+/// What pictures show of a chunk: its solids and its water.
+struct Pictured {
+    of: Vec<Option<Chunk>>,
+    base: Slots,
+    all: [Option<Arc<Vec<f32>>>; 2],
+}
+/// The triangles of a chunk's surface for a picture: three corners of 7 numbers each, its
+/// place from the chunk's corner, the way it faces and its material.
+pub struct Picture {
+    pub at: Spot,
+    pub water: bool,
+    pub list: Arc<Vec<f32>>,
+}
+pub struct Pictures(pub Vec<Picture>);
+impl UserData for Pictures {}
 /// What an edit did, for the clients: a box that it wrote, in one chunk, which now holds
 /// this, or a clear of blocks. A block is eight chunks, 128 studs a side: an edit goes to
 /// the clients with all it wrote in the blocks where it changed anything, as in Studio.
@@ -371,8 +399,8 @@ pub fn ray(mesh: &TriMesh, p: V, d: V, limit: f32) -> Option<(f32, V)> {
 #[derive(Default)]
 struct Terrain {
     chunks: HashMap<Spot, Chunk>,
-    /// The materials of slots 2 to 63.
-    base: Vec<u8>,
+    /// The materials of the slots.
+    base: Slots,
     /// Chunks whose surfaces edits changed, and the numbers of those that are made.
     stale: HashSet<Spot>,
     built: HashMap<Spot, Vec<u32>>,
@@ -384,6 +412,7 @@ struct Terrain {
     waiting: HashSet<Spot>,
     /// The surfaces made last, for the server and its clients.
     made: Rc<RefCell<HashMap<Spot, Made>>>,
+    pictured: Rc<RefCell<HashMap<Spot, Pictured>>>,
     /// The blocks that anything was written in since they were cleared.
     blocks: HashSet<Spot>,
     /// What changed, if anyone wants to know, and the blocks that this edit changed.
@@ -395,6 +424,7 @@ struct Near {
     lo: Spot,
     size: Spot,
     cells: Vec<Cell>,
+    base: Slots,
 }
 impl Near {
     fn at(&self, at: Spot) -> Cell {
@@ -509,12 +539,6 @@ impl Terrain {
             }
         }
         Ok(())
-    }
-    fn mat(&self, c: Cell) -> u8 {
-        match c.slot {
-            0 => c.mat,
-            slot => self.base.get(usize::from(slot)).copied().unwrap_or(0),
-        }
     }
     /// Marks the surfaces that voxels between two corners have a part in.
     fn touch(&mut self, lo: Spot, hi: Spot) {
@@ -664,14 +688,6 @@ impl Terrain {
                                     Chunk::Same(c) => *c,
                                     Chunk::Mixed(cells) => cells[index([x, y, z])],
                                 };
-                                let c = match c.slot {
-                                    0 => c,
-                                    _ => Cell {
-                                        mat: self.mat(c),
-                                        slot: 0,
-                                        ..c
-                                    },
-                                };
                                 let at = ((x - lo[0]) * size[1] + y - lo[1]) * size[2] + z - lo[2];
                                 cells[at as usize] = c;
                             }
@@ -680,7 +696,13 @@ impl Terrain {
                 }
             }
         }
-        Near { lo, size, cells }
+        let base = self.base;
+        Near {
+            lo,
+            size,
+            cells,
+            base,
+        }
     }
     /// Whether every voxel in and around a chunk is the same.
     fn plain(&self, key: Spot) -> bool {
@@ -692,6 +714,85 @@ impl Terrain {
         let Some(first) = one(key) else { return false };
         around(key).all(|k| one(k) == Some(first))
     }
+    /// What a picture shows of all the surfaces, with the voxels as they are now. Those that
+    /// nothing changed around since the last are kept.
+    fn pictures(&self) -> Vec<Picture> {
+        let keys: BTreeSet<Spot> = (self.chunks.keys())
+            .flat_map(|k| {
+                (0..8).map(move |i| [k[0] - (i & 1), k[1] - (i >> 1 & 1), k[2] - (i >> 2)])
+            })
+            .collect();
+        let mut kept = self.pictured.borrow_mut();
+        let mut out = vec![];
+        let mut left = vec![];
+        for key in keys {
+            let of = || around(key).map(|k| self.chunks.get(&k));
+            if let Some(last) = kept.get(&key)
+                && last.base == self.base
+                && of()
+                    .zip(&last.of)
+                    .all(|(now, was)| alike(now, was.as_ref()))
+            {
+                out.push((key, last.all.clone()));
+                continue;
+            }
+            let first = self.chunks.get(&key);
+            if matches!(first, None | Some(Chunk::Same(_))) && of().all(|c| alike(c, first)) {
+                kept.remove(&key);
+                continue;
+            }
+            left.push(key);
+        }
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        for some in left.chunks(threads * 8) {
+            let near = some.iter().map(|key| {
+                let lo = key.map(|v| v * SIDE);
+                (
+                    lo,
+                    self.near(lo.map(|v| v - 3), lo.map(|v| v + SIDE + 3), true),
+                )
+            });
+            let near: Vec<(Spot, Near)> = near.collect();
+            let made: Vec<[Option<Arc<Vec<f32>>>; 2]> = std::thread::scope(|s| {
+                let part = near.len().div_ceil(threads);
+                let work = near.chunks(part).map(|near| {
+                    s.spawn(|| {
+                        let both = |(lo, near): &(Spot, Near)| {
+                            [false, true].map(|water| drawn(near, *lo, water).map(Arc::new))
+                        };
+                        near.iter().map(both).collect::<Vec<_>>()
+                    })
+                });
+                let work: Vec<_> = work.collect();
+                work.into_iter()
+                    .flat_map(|w| w.join().unwrap_or_default())
+                    .collect()
+            });
+            for (key, all) in some.iter().zip(made) {
+                let last = Pictured {
+                    of: around(*key).map(|k| self.chunks.get(&k).cloned()).collect(),
+                    base: self.base,
+                    all: all.clone(),
+                };
+                kept.insert(*key, last);
+                out.push((*key, all));
+            }
+        }
+        out.sort_unstable_by_key(|(key, _)| *key);
+        let one = |(at, all): (Spot, [Option<Arc<Vec<f32>>>; 2])| {
+            let [solid, wet] = all;
+            [(solid, false), (wet, true)]
+                .into_iter()
+                .filter_map(move |(list, water)| {
+                    Some(Picture {
+                        at,
+                        water,
+                        list: list?,
+                    })
+                })
+        };
+        out.into_iter().flat_map(one).collect()
+    }
     /// The solid surface and the water's of a chunk.
     fn surfaces(&self, key: Spot) -> [Option<Surface>; 2] {
         if self.plain(key) {
@@ -700,28 +801,8 @@ impl Terrain {
         let lo = key.map(|v| v * SIDE);
         let hi = lo.map(|v| v + SIDE - 1);
         let near = self.near(lo.map(|v| v - 2), hi.map(|v| v + 3), false);
-        // Studio makes the water in blocks of eight voxels a side, but none in one that has
-        // no voxel of water alone in it or within two of it.
-        const BLOCK: i32 = 8;
-        let wet: Vec<bool> = (0..8)
-            .map(|i| {
-                let from: Spot = std::array::from_fn(|a| lo[a] + (i >> a & 1) * BLOCK - 2);
-                let reach = BLOCK + 4;
-                (0..reach * reach * reach).any(|i| {
-                    let o = [i / reach / reach, i / reach % reach, i % reach];
-                    let c = near.at(std::array::from_fn(|a| from[a] + o[a]));
-                    c.liquid > 0 && c.solid == 0
-                })
-            })
-            .collect();
-        let block = |at: Spot| {
-            let far = |a: usize| usize::from(at[a] - lo[a] >= BLOCK);
-            wet[far(0) + 2 * far(1) + 4 * far(2)]
-        };
-        let fields = [
-            Some(solids(&near)),
-            wet.contains(&true).then(|| wets(&near)),
-        ];
+        let (some, block) = blocks(&near, lo);
+        let fields = [Some(solids(&near)), some.then(|| wets(&near))];
         let mut water = false;
         fields.map(|field| {
             let of = std::mem::replace(&mut water, true);
@@ -734,9 +815,10 @@ impl Terrain {
                 .map(|p| V::new(p.x as f32, p.y as f32, p.z as f32));
             let mesh =
                 TriMesh::with_flags(points.collect(), faces, TriMeshFlags::FIX_INTERNAL_EDGES);
+            let made = |of: [u8; 3]| of.map(|m| self.base.of(m));
             Some(Surface {
                 shape: SharedShape::new(mesh.ok()?),
-                corners,
+                corners: corners.into_iter().map(made).collect(),
                 at: key,
             })
         })
@@ -1044,6 +1126,7 @@ struct Field {
     lo: Spot,
     size: Spot,
     cells: Vec<(u16, u8)>,
+    base: Slots,
 }
 impl Field {
     fn at(&self, at: Spot) -> (u16, u8) {
@@ -1056,6 +1139,7 @@ fn solids(near: &Near) -> Field {
         lo: near.lo,
         size: near.size,
         cells: near.cells.iter().map(|c| (c.solid, c.mat)).collect(),
+        base: near.base,
     }
 }
 fn wets(near: &Near) -> Field {
@@ -1069,7 +1153,13 @@ fn wets(near: &Near) -> Field {
             }
         }
     }
-    Field { lo, size, cells }
+    let base = near.base;
+    Field {
+        lo,
+        size,
+        cells,
+        base,
+    }
 }
 
 /// The corners of a cell between eight voxels in the order that decides its material.
@@ -1175,11 +1265,77 @@ fn vertex(field: &Field, c: Spot) -> (D, u8) {
         }
     }
     let mat = blend(field, c);
-    let r = shaped(sum / n, mat, c);
+    let r = shaped(sum / n, field.base.of(mat), c);
     (
         (D::from_array(c.map(f64::from)) + r) * 4. + D::splat(2.),
         mat,
     )
+}
+/// Studio makes the water of a chunk in blocks of eight voxels a side, but none in one that
+/// has no voxel of water alone in it or within two of it: whether any has, and which do.
+fn blocks(near: &Near, lo: Spot) -> (bool, impl Fn(Spot) -> bool) {
+    const BLOCK: i32 = 8;
+    let wet: Vec<bool> = (0..8)
+        .map(|i| {
+            let from: Spot = std::array::from_fn(|a| lo[a] + (i >> a & 1) * BLOCK - 2);
+            let reach = BLOCK + 4;
+            (0..reach * reach * reach).any(|i| {
+                let o = [i / reach / reach, i / reach % reach, i % reach];
+                let c = near.at(std::array::from_fn(|a| from[a] + o[a]));
+                c.liquid > 0 && c.solid == 0
+            })
+        })
+        .collect();
+    let any = wet.contains(&true);
+    let block = move |at: Spot| {
+        let far = |a: usize| usize::from(at[a] - lo[a] >= BLOCK);
+        wet[far(0) + 2 * far(1) + 4 * far(2)]
+    };
+    (any, block)
+}
+/// The triangles of a chunk's solids or water, for a picture.
+fn drawn(near: &Near, lo: Spot, water: bool) -> Option<Vec<f32>> {
+    let hi = lo.map(|v| v + SIDE - 1);
+    let (some, block) = blocks(near, lo);
+    if water && !some || !water && near.cells.iter().all(|c| c.solid == 0) {
+        return None;
+    }
+    let field = if water { wets(near) } else { solids(near) };
+    let (points, faces, corners) = mesh(&field, lo, hi, |at| !water || block(at));
+    if faces.is_empty() {
+        return None;
+    }
+    // The way a vertex faces goes by all the triangles around it, those of the chunks
+    // beside this one too.
+    let bits = |p: &D| p.to_array().map(f64::to_bits);
+    let mut ways: HashMap<[u64; 3], D> = points.iter().map(|p| (bits(p), D::ZERO)).collect();
+    let (all, around, _) = mesh(&field, lo.map(|v| v - 1), hi.map(|v| v + 1), |_| true);
+    let out = |p: [D; 3]| (p[1] - p[0]).cross(p[2] - p[0]);
+    for f in around {
+        let p = f.map(|i| all[i as usize]);
+        let n = out(p);
+        for p in p {
+            if let Some(way) = ways.get_mut(&bits(&p)) {
+                *way += n;
+            }
+        }
+    }
+    let corner = D::from_array(lo.map(|v| f64::from(v) * 4.));
+    let mut list = Vec::with_capacity(faces.len() * 21);
+    for (f, mats) in faces.iter().zip(&corners) {
+        let p = f.map(|i| points[i as usize]);
+        let flat = out(p).normalize_or_zero();
+        for (p, mat) in p.iter().zip(mats) {
+            let n = match smoothgrid::MATERIALS[usize::from(near.base.of(*mat))] {
+                "Brick" | "WoodPlanks" | "Concrete" | "Basalt" => flat,
+                _ => ways[&bits(p)].normalize_or(flat),
+            };
+            let at = *p - corner;
+            list.extend([at.x, at.y, at.z, n.x, n.y, n.z].map(|v| v as f32));
+            list.push(f32::from(*mat));
+        }
+    }
+    Some(list)
 }
 type Mesh = (Vec<D>, Vec<[u32; 3]>, Vec<[u8; 3]>);
 /// The sides between voxels, for those whose lower voxel is between two corners.
@@ -1254,7 +1410,7 @@ const BYTES: usize = 6;
 
 pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let own = Terrain {
-        base: vec![0; 64],
+        base: Slots::default(),
         ..Terrain::default()
     };
     host.set("terrain", methods(lua, Rc::new(RefCell::new(own)))?)
@@ -1266,7 +1422,7 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
         "materials",
         lua.create_sequence_from(smoothgrid::MATERIALS)?,
     )?;
-    // read gives the voxels of a box, six bytes each: the material, the slot, and how
+    // read gives the voxels of a box, six bytes each: the slot, nothing, and how
     // full of solid and of water it is, in 256ths. write takes the same.
     let own_ = own.clone();
     t.set(
@@ -1276,12 +1432,11 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
             let (lo, hi) = range(&lo, &size);
             let near = own.near(lo, hi, true);
             let mut out = Vec::with_capacity(near.cells.len() * BYTES);
-            // A slot's material goes with the slot.
             for x in lo[0]..=hi[0] {
                 for y in lo[1]..=hi[1] {
                     for z in lo[2]..=hi[2] {
                         let c = near.at([x, y, z]);
-                        out.extend([c.mat, own.get([x, y, z]).slot]);
+                        out.extend([c.mat, 0]);
                         out.extend(c.solid.to_le_bytes());
                         out.extend(c.liquid.to_le_bytes());
                     }
@@ -1299,7 +1454,6 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
                 let data = data.to_vec();
                 let mut cells = data.as_chunks::<BYTES>().0.iter().map(|b| Cell {
                     mat: b[0],
-                    slot: b[1],
                     solid: u16::from_le_bytes([b[2], b[3]]),
                     liquid: u16::from_le_bytes([b[4], b[5]]),
                 });
@@ -1327,7 +1481,6 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
             move |_, (lo, size, mat): (Ref<Vector3>, Ref<Vector3>, u8)| {
                 let solid = Cell {
                     mat,
-                    slot: 0,
                     solid: FULL,
                     liquid: 0,
                 };
@@ -1395,12 +1548,26 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
         lua.create_function(
             move |_, (lo, size, from, to): (Ref<Vector3>, Ref<Vector3>, u8, u8)| {
                 let mut own = own_.borrow_mut();
-                let base = own.base.clone();
-                let whole = |c: Cell| match c.slot {
-                    0 => c.mat,
-                    slot => base[usize::from(slot)],
-                };
                 let bounds = range(&lo, &size);
+                if from == 0 && to != 0 {
+                    // Water rises over whatever leaves it room; a solid only takes what is
+                    // wholly empty.
+                    own.edit(
+                        bounds,
+                        |_, _| None,
+                        |_, c| match (c.solid, c.liquid) {
+                            (0, 0) if to != WATER => Cell {
+                                mat: to,
+                                solid: FULL,
+                                ..c
+                            },
+                            (0, 0) | (1.., _) if to == WATER => Cell { liquid: FULL, ..c }.tidy(),
+                            _ => c,
+                        },
+                    )?;
+                    own.note(bounds);
+                    return Ok(());
+                }
                 own.sweep(bounds, |_, mut c| {
                     if from == to {
                         return c;
@@ -1411,19 +1578,18 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
                         } else if c.liquid > 0 && c.solid == 0 {
                             c = Cell {
                                 mat: to,
-                                slot: 0,
                                 solid: c.liquid,
                                 liquid: 0,
                             };
                         }
-                    } else if c.solid > 0 && whole(c) == from {
+                    } else if c.solid > 0 && c.mat == from {
                         if to == WATER {
                             c = Cell {
                                 liquid: c.solid,
                                 ..Cell::default()
                             };
                         } else {
-                            (c.mat, c.slot) = (to, 0);
+                            c.mat = to;
                         }
                     }
                     c.tidy()
@@ -1477,8 +1643,8 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
         "slot",
         lua.create_function(move |_, (slot, mat): (usize, u8)| {
             let mut own = own_.borrow_mut();
-            if own.base[slot] != mat {
-                own.base[slot] = mat;
+            if own.base.0[slot] != mat {
+                own.base.0[slot] = mat;
                 let keys: Vec<Spot> = own.chunks.keys().copied().collect();
                 own.waiting.extend(keys);
                 own.made.borrow_mut().clear();
@@ -1560,7 +1726,6 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
                 };
                 let c = Cell {
                     mat: c.0,
-                    slot: 0,
                     solid: c.1,
                     liquid: part(c.2),
                 };
@@ -1763,9 +1928,10 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
             };
             let mut fork = Terrain {
                 chunks,
-                base: own.base.clone(),
+                base: own.base,
                 blocks: own.blocks.clone(),
                 made: own.made.clone(),
+                pictured: own.pictured.clone(),
                 ..Terrain::default()
             };
             // Its surfaces come with its first step.
@@ -1842,6 +2008,17 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
             let mut keys: Vec<Spot> = own_.borrow().chunks.keys().copied().collect();
             keys.sort_unstable();
             Ok(keys.into_iter().flatten().collect::<Vec<i32>>())
+        })?,
+    )?;
+    // pictures() gives the surfaces as a picture shows them, whether there are any and
+    // whether any is water's.
+    let own_ = own.clone();
+    t.set(
+        "pictures",
+        lua.create_function(move |_, ()| {
+            let all = own_.borrow().pictures();
+            let (some, wet) = (!all.is_empty(), all.iter().any(|p| p.water));
+            Ok((Pictures(all), some, wet))
         })?,
     )?;
     // step() lets surfaces show the edits so far. It returns the numbers of those gone and

@@ -2,8 +2,9 @@
 // own captures; nothing here comes from its shaders.
 use crate::lens;
 use crate::painter::Image;
+use crate::terrain::{Picture, Pictures};
 use glam::{Mat3, Vec3, vec3};
-use mlua::{Lua, Result, Table, UserData, UserDataMethods};
+use mlua::{Lua, Result, Table, UserData, UserDataMethods, UserDataRef};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -16,6 +17,10 @@ const SAMPLES: [(f32, f32); 4] = [
     (0.625, 0.875),
 ];
 const NEAR: f32 = 0.05;
+// How far water's ripples turn what it mirrors, and how far they turn the glitter on them,
+// how wide that is and how strong.
+const RIPPLE: f32 = 0.3;
+const GLITTER: (f32, f32, f32) = (0.7, 0.08, 0.02);
 
 #[derive(Clone)]
 struct Look {
@@ -42,6 +47,41 @@ struct Look {
     slope: u8,
     board: Option<Board>,
     flame: Option<Flame>,
+    soils: Option<Arc<Vec<Soil>>>,
+    water: Option<Water>,
+}
+
+// Terrain's water. What lies behind it shows as the ripples on it bend it.
+#[derive(Clone)]
+struct Water {
+    // WaterTransparency and WaterReflectance.
+    clear: f32,
+    mirror: f32,
+    // A picture of the ways its ripples face.
+    ripples: Image,
+}
+
+// A picture of all that is not see-through: the light at every pixel, and one over its depth.
+struct Behind {
+    colors: Vec<Vec3>,
+    near: Vec<f32>,
+}
+
+// Rows of a picture while they are drawn: the light of every sample, one over its depth, and
+// the triangle it shows.
+struct Rows {
+    colors: Vec<[Vec3; 4]>,
+    depth: Vec<[f32; 4]>,
+    first: Vec<[u32; 4]>,
+}
+
+// A material of terrain: its color on top, on its sides and underneath, as a light would add
+// up, and how rough and shiny it is.
+struct Soil {
+    colors: [Vec3; 3],
+    glows: Vec3,
+    rough: f32,
+    shine: f32,
 }
 
 // What a Beam, a Trail or a particle shines with. Its corners have a color each, in place of
@@ -85,6 +125,19 @@ struct Paper {
     clear: f32,
     // The studs that each repeat takes, and those before the first.
     tile: Option<([f32; 2], [f32; 2])>,
+}
+
+impl Soil {
+    // Its color where it faces some way.
+    fn over(&self, way: Vec3) -> Vec3 {
+        let [top, side, under] = self.colors;
+        let part = |a: f32, b: f32, v: f32| {
+            let v = ((v - a) / (b - a)).clamp(0.0, 1.0);
+            v * v * (3.0 - 2.0 * v)
+        };
+        side.lerp(top, part(0.36, 0.5, way.y))
+            .lerp(under, part(0.6, 0.78, -way.y))
+    }
 }
 
 struct Triangle {
@@ -733,17 +786,31 @@ impl Tree {
             return false;
         }
         let over = way.recip();
-        let mut stack = vec![0u32];
-        while let Some(i) = stack.pop() {
-            let (low, high, start, count) = self.nodes[i as usize];
+        // Where a ray enters the box of a node, if it does.
+        let enters = |i: u32| {
+            let (low, high, ..) = self.nodes[i as usize];
             let (a, b) = ((low - from) * over, (high - from) * over);
             let enter = a.min(b).max_element().max(0.0);
-            if enter > a.max(b).min_element().min(most) {
-                continue;
-            }
+            (enter <= a.max(b).min_element().min(most)).then_some(enter)
+        };
+        // Halving never goes this deep.
+        let mut stack = [0u32; 64];
+        let mut high = usize::from(enters(0).is_some());
+        while high > 0 {
+            high -= 1;
+            let i = stack[high];
+            let (.., start, count) = self.nodes[i as usize];
             if count == 0 {
-                stack.push(start);
-                stack.push(i + 1);
+                // The half it enters first is next.
+                let (a, b) = (enters(i + 1), enters(start));
+                let (last, next) = match (a, b) {
+                    (Some(x), Some(y)) if x > y => (Some(i + 1), Some(start)),
+                    (a, b) => (b.map(|_| start), a.map(|_| i + 1)),
+                };
+                for node in [last, next].into_iter().flatten() {
+                    stack[high] = node;
+                    high += 1;
+                }
                 continue;
             }
             for k in start..start + count {
@@ -1243,8 +1310,9 @@ impl Scene {
         // The light of lamps gets into corners.
         let lamps = lights[near..].iter().map(|l| l.0).sum::<Vec3>();
         let open = match &self.open {
-            Some(open) => open.at(self.view * (p + n * 6.0) + self.eye),
-            None => 1.0,
+            // Without shadows nothing keeps the sky out.
+            Some(open) if light.shadows => open.at(self.view * (p + n * 6.0) + self.eye),
+            _ => 1.0,
         };
         sum += (light.indoor - light.ambient) * (1.0 - open);
         if light.diffuse > 0.0 {
@@ -1266,8 +1334,14 @@ impl Scene {
             if light.specular > 0.0 {
                 let level = n.dot(eye).clamp(0.0, 1.0);
                 let sky = self.heaven(self.sky.blurred(rough, back), back);
+                // Terrain mirrors more of it the rougher it is.
+                let ground = match look.soils {
+                    Some(_) => 1.3 + 1.6 * (rough - 0.5),
+                    None => 1.0,
+                };
                 more += self.room.blurred(rough, back).lerp(sky, open)
                     * mirrored(shows, rough, level)
+                    * ground
                     * light.specular;
             }
             let color = if mirror > 0.0 {
@@ -1282,6 +1356,32 @@ impl Scene {
         let at = |ray: Vec3| t.on(ray);
         let root = |c: Vec3| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt());
         let mut color = look.color;
+        let (mut rough, mut shine) = (look.rough, look.shine);
+        let mut glows = Vec3::ZERO;
+        if let Some(soils) = &look.soils {
+            (color, rough, shine) = (Vec3::ZERO, 0.0, 0.0);
+            let up = self.view * n;
+            // The corners' materials meet at a narrow seam halfway between them.
+            let near = [1.0 - v - w, v, w];
+            let parts: [f32; 3] = std::array::from_fn(|k| {
+                (0..3)
+                    .filter(|i| t.lay[*i].x == t.lay[k].x)
+                    .map(|i| near[i])
+                    .sum::<f32>()
+                    .powi(5)
+                    / (0..3).filter(|i| t.lay[*i].x == t.lay[k].x).count() as f32
+            });
+            let all: f32 = parts.iter().sum();
+            for (k, part) in parts.map(|p| p / all).into_iter().enumerate() {
+                let Some(soil) = soils.get(t.lay[k].x as usize) else {
+                    continue;
+                };
+                color += soil.over(up) * part;
+                glows += soil.glows * part;
+                rough += soil.rough * part;
+                shine += soil.shine * part;
+            }
+        }
         let mut hides = 1.0 - look.clear;
         if look.papers.iter().any(|p| p.skin) {
             // It takes the place of the color. Its own clear places show only on what is
@@ -1295,7 +1395,7 @@ impl Scene {
         let mut c = if look.bright {
             color * color * 13.0
         } else {
-            sent(color, [look.rough, look.shine, look.metal, look.mirror])
+            sent(color, [rough, shine, look.metal, look.mirror]) + glows
         };
         // Papers are drawn over it, and are no part of what it's made of.
         if look.papers.iter().any(|p| !p.skin) {
@@ -1309,6 +1409,169 @@ impl Scene {
             }
         }
         (self.faded(c, ray, p.length()), hides)
+    }
+
+    // What a ray from a place meets of what the picture shows, and how much of that counts:
+    // less toward the picture's edges.
+    fn found(&self, behind: &Behind, from: Vec3, way: Vec3) -> (Vec3, f32) {
+        let none = (Vec3::ZERO, 0.0);
+        let on = |far: f32| {
+            let p = from + way * far;
+            if p.z > -NEAR {
+                return None;
+            }
+            let s = self.scale as f32 / -p.z;
+            let (x, y) = (self.w as f32 / 2.0 + p.x * s, self.h as f32 / 2.0 - p.y * s);
+            if x < 0.0 || y < 0.0 || x >= self.w as f32 || y >= self.h as f32 {
+                return None;
+            }
+            let i = y as usize * self.w + x as usize;
+            // How far it is behind what the picture shows there.
+            let past = match behind.near[i] {
+                0.0 => f32::MIN,
+                d => -p.z - 1.0 / d,
+            };
+            Some((past, i, x / self.w as f32, y / self.h as f32))
+        };
+        let (mut last, mut far) = (0.0, 0.25);
+        for _ in 0..56 {
+            let Some((past, ..)) = on(far) else {
+                return none;
+            };
+            if past > 0.0 {
+                let long = far - last;
+                let (mut a, mut b) = (last, far);
+                for _ in 0..6 {
+                    let half = (a + b) / 2.0;
+                    match on(half) {
+                        Some((past, ..)) if past <= 0.0 => a = half,
+                        _ => b = half,
+                    }
+                }
+                if let Some((past, i, x, y)) = on(b)
+                    && past < 0.3 + long * 0.25
+                {
+                    let edge = x.min(1.0 - x).min(y).min(1.0 - y);
+                    return (behind.colors[i], (edge * 10.0).min(1.0));
+                }
+            }
+            (last, far) = (far, far * 1.12 + 0.1);
+        }
+        none
+    }
+
+    // Water at a pixel, as the picture keeps it.
+    fn water(&self, tree: &Tree, water: &Water, t: &Triangle, behind: &Behind, i: usize) -> Vec3 {
+        const TILE: f32 = 20.0;
+        let (x, y) = (i % self.w, i / self.w);
+        let ray = self.ray(x as f32 + 0.5, y as f32 + 0.5);
+        let look = &self.looks[t.look as usize];
+        let (e, f) = (t.at[1] - t.at[0], t.at[2] - t.at[0]);
+        let out = e.cross(f);
+        let p = ray * (out.dot(t.at[0]) / out.dot(ray));
+        let r = p - t.at[0];
+        let area = out.length_squared();
+        let v = (r.cross(f).dot(out) / area).clamp(0.0, 1.0);
+        let w = (e.cross(r).dot(out) / area).clamp(0.0, 1.0 - v);
+        let n = t.normal[0] * (1.0 - v - w) + t.normal[1] * v + t.normal[2] * w;
+        let mut n = n.normalize_or(out.normalize_or_zero());
+        if out.dot(ray) > 0.0 {
+            n = -n;
+        }
+        let eye = -ray.normalize();
+        let level = n.dot(eye).clamp(0.0, 1.0);
+        // The way its ripples face here, along the two axes it lies on most.
+        let up = self.view * n;
+        let at = self.view * p + self.eye;
+        let far = up.abs();
+        let (place, across, down) = if far.y >= far.x && far.y >= far.z {
+            ((at.x, at.z), Vec3::X, Vec3::Z)
+        } else if far.x > far.z {
+            ((at.z, -at.y), Vec3::Z, -Vec3::Y)
+        } else {
+            ((at.x, -at.y), Vec3::X, -Vec3::Y)
+        };
+        let size = water.ripples.size().0 as f64;
+        let much = size / TILE as f64;
+        let wide = p.length() as f64 / self.scale / (level as f64).max(0.2) * much;
+        let c = water.ripples.sample(
+            place.0 as f64 * much,
+            place.1 as f64 * much,
+            wide.max(1.0),
+            false,
+            true,
+        );
+        let (a, b) = (c[3] as f32 / 127.5 - 1.0, c[1] as f32 / 127.5 - 1.0);
+        // They move what is behind by a part of the picture, however far that is.
+        let near = 1.0 / -p.z;
+        let side = |v: f32, part: f32, most: usize| {
+            ((v + part * most as f32) as usize).min(most.saturating_sub(1))
+        };
+        let moved = side(y as f32 + 0.5, b * 0.037, self.h) * self.w
+            + side(x as f32 + 0.5, a * 0.033, self.w);
+        let i = if behind.near[moved] > near { i } else { moved };
+        // The further behind, up to 500 studs away, the less of it shows, and through water
+        // that far away nothing does.
+        let deep = (1.0 / behind.near[i]).min(500.0) - 1.0 / near;
+        let away = ((1.0 / near - 250.0) / 250.0).max(0.0);
+        let clear = (water.clear - 0.0005 * deep.max(0.0) - away).clamp(0.0, 1.0);
+
+        let light = &self.light;
+        let own = (t.look, look.whole);
+        let flat = out.normalize_or_zero();
+        let open = match &self.open {
+            Some(open) if light.shadows => open.at(self.view * (p + n * 6.0) + self.eye),
+            _ => 1.0,
+        };
+        let mut sum = light.ambient + (light.indoor - light.ambient) * (1.0 - open);
+        if light.diffuse > 0.0 {
+            let sky = round(&light.waves, up);
+            sum += round(&light.inside, up).lerp(sky, open) * light.diffuse;
+        }
+        // The sun lights every side of it alike.
+        let lit = if light.shadows {
+            let to = (light.toward, light.soft, f32::MAX, (0, 0));
+            self.lit(tree, own, p, flat, flat.dot(light.toward).abs(), to)
+        } else {
+            1.0
+        };
+        let mut lights = vec![(
+            light.sun * lit * 0.972,
+            (eye + light.toward).normalize_or_zero(),
+        )];
+        if !self.lamps.is_empty() {
+            self.lamps(tree, own, p, (n, flat), &mut lights);
+        }
+        sum += lights.iter().map(|l| l.0).sum::<Vec3>();
+        // What it mirrors, and the glitter of what lights it.
+        let back = self.view.transpose();
+        let bent = |much: f32| back * (up + (across * a + down * b) * much).normalize_or_zero();
+        let turned = bent(RIPPLE);
+        let way = self.view * (turned * (2.0 * turned.dot(eye)) - eye);
+        let sky = self.heaven(self.sky.at(way), way);
+        let sky = self.room.blurred(0.1, way).lerp(sky, open);
+        let to = turned * (2.0 * turned.dot(eye)) - eye;
+        let (seen, mut seen_part) = self.found(behind, p, to);
+        // The picture doesn't show the sides of things that would be mirrored back at it.
+        seen_part *= (0.5 - 2.0 * to.dot(eye)).clamp(0.0, 1.0);
+        let mirror = (1.063 - 2.32 * level).clamp(0.316, 1.0) * water.mirror.clamp(0.0, 1.0);
+        let (much, wide, strong) = GLITTER;
+        let sharp = bent(much);
+        let glitter = lights
+            .iter()
+            .map(|(light, half)| *light * strong * glint(wide, sharp.dot(*half), eye.dot(*half)))
+            .sum::<Vec3>();
+        // What else is on the picture shows in it in place of the sky.
+        let there = mirror * seen_part;
+        let shows = clear * (1.0 - mirror);
+        let own =
+            look.color * sum * (1.0 - clear) * (1.0 - mirror) + sky * (mirror - there) + glitter;
+        let part = (1.0 - shows - there).max(1e-3);
+        // From inside it doesn't show what is outside.
+        let past = if out.dot(ray) > 0.0 { 0.0 } else { shows };
+        behind.colors[i] * past
+            + seen * there
+            + self.held(self.faded(own / part, ray, p.length())) * part
     }
 
     // A flat interface in the world. It sends back light as a dull part would, but less of
@@ -1543,10 +1806,52 @@ impl Scene {
         } else {
             self.corners(&patches)
         };
+        let done = if through.iter().any(|p| self.looks[look(p)].water.is_some()) {
+            // Water bends what is anywhere around it, so that is drawn first.
+            let solid =
+                self.bands(|y0, y1| Mutex::new(self.solid(&tree, &corners, &patches, y0, y1)));
+            let mut behind = Behind {
+                colors: Vec::with_capacity(self.w * self.h),
+                near: Vec::with_capacity(self.w * self.h),
+            };
+            for rows in &solid {
+                let Ok(rows) = rows.lock() else { continue };
+                let mean = |c: &[Vec3; 4]| (c[0] + c[1] + c[2] + c[3]) / 4.0;
+                behind.colors.extend(rows.colors.iter().map(mean));
+                let least = |d: &[f32; 4]| d.iter().fold(f32::MAX, |a, b| a.min(*b));
+                behind.near.extend(rows.depth.iter().map(least));
+            }
+            self.bands(|y0, y1| {
+                let empty = Rows {
+                    colors: Vec::new(),
+                    depth: Vec::new(),
+                    first: Vec::new(),
+                };
+                let rows = match solid[y0 / BAND].lock() {
+                    Ok(mut rows) => std::mem::replace(&mut *rows, empty),
+                    Err(_) => empty,
+                };
+                self.over(&tree, rows, &through, Some(&behind), y0, y1)
+            })
+        } else {
+            self.bands(|y0, y1| {
+                let rows = self.solid(&tree, &corners, &patches, y0, y1);
+                self.over(&tree, rows, &through, None, y0, y1)
+            })
+        };
+        let (mut colors, mut deep) = (Vec::new(), Vec::new());
+        for band in done {
+            colors.extend(band.0);
+            deep.extend(band.1);
+        }
+        (colors, deep)
+    }
+
+    // Does something for every few rows of the picture, on as many threads as there are.
+    fn bands<T: Send>(&self, one: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
         let bands = self.h.div_ceil(BAND);
         let next = AtomicUsize::new(0);
-        type Band = (Vec<Vec3>, Vec<lens::Deep>);
-        let done: Mutex<Vec<(usize, Band)>> = Mutex::new(Vec::new());
+        let done: Mutex<Vec<(usize, T)>> = Mutex::new(Vec::new());
         std::thread::scope(|s| {
             for _ in 0..workers().min(bands) {
                 s.spawn(|| {
@@ -1555,8 +1860,7 @@ impl Scene {
                         if band >= bands {
                             break;
                         }
-                        let (y0, y1) = (band * BAND, ((band + 1) * BAND).min(self.h));
-                        let out = self.band(&tree, &corners, &patches, &through, y0, y1);
+                        let out = one(band * BAND, ((band + 1) * BAND).min(self.h));
                         if let Ok(mut done) = done.lock() {
                             done.push((band, out));
                         }
@@ -1566,23 +1870,11 @@ impl Scene {
         });
         let mut done = done.into_inner().unwrap_or_default();
         done.sort_by_key(|d| d.0);
-        let (mut colors, mut deep) = (Vec::new(), Vec::new());
-        for (_, band) in done {
-            colors.extend(band.0);
-            deep.extend(band.1);
-        }
-        (colors, deep)
+        done.into_iter().map(|d| d.1).collect()
     }
 
-    fn band(
-        &self,
-        tree: &Tree,
-        corners: &[f32],
-        solid: &[Patch],
-        through: &[Patch],
-        y0: usize,
-        y1: usize,
-    ) -> (Vec<Vec3>, Vec<lens::Deep>) {
+    // Draws what is not see-through on some rows.
+    fn solid(&self, tree: &Tree, corners: &[f32], solid: &[Patch], y0: usize, y1: usize) -> Rows {
         let w = self.w;
         let mut depth = vec![[0f32; 4]; w * (y1 - y0)];
         let mut first = vec![[u32::MAX; 4]; w * (y1 - y0)];
@@ -1613,6 +1905,33 @@ impl Scene {
             }
             out.push(colors);
         }
+        Rows {
+            colors: out,
+            depth,
+            first,
+        }
+    }
+
+    // Draws what is see-through over that.
+    fn over(
+        &self,
+        tree: &Tree,
+        rows: Rows,
+        through: &[Patch],
+        behind: Option<&Behind>,
+        y0: usize,
+        y1: usize,
+    ) -> (Vec<Vec3>, Vec<lens::Deep>) {
+        let w = self.w;
+        let Rows {
+            colors: mut out,
+            depth,
+            first,
+        } = rows;
+        // How near the nearest water is: it takes the place of all behind it.
+        let mut wet = behind
+            .map(|_| vec![[0f32; 4]; out.len()])
+            .unwrap_or_default();
         // What is see-through is in or out of focus by itself, but hides no sun.
         let mut near: Vec<f32> = depth
             .iter()
@@ -1628,6 +1947,20 @@ impl Scene {
             let adds = flame.as_ref().map_or(0.0, |f| f.adds.clamp(0.0, 1.0));
             let soft = flame.as_ref().map_or(0.0, |f| f.soft);
             let mut last = (usize::MAX, Vec3::ZERO, 0.0);
+            if let (Some(water), Some(behind)) = (&self.looks[t.look as usize].water, behind) {
+                self.cover(p, y0, y1, &SAMPLES, |i, k, at| {
+                    if at * 1.00001 > depth[i][k] && at > wet[i][k] {
+                        wet[i][k] = at;
+                        near[i] = near[i].max(at);
+                        if last.0 != i {
+                            last = (i, self.water(tree, water, t, behind, y0 * w + i), 1.0);
+                        }
+                        out[i][k] = last.1;
+                        hides[i][k] = 1.0;
+                    }
+                });
+                continue;
+            }
             self.cover(p, y0, y1, &SAMPLES, |i, k, at| {
                 // What lies right on a face still shows.
                 if at * 1.00001 > depth[i][k] {
@@ -1966,7 +2299,7 @@ fn laid(face: usize, slope: u8, p: Vec3) -> (f32, f32) {
         (0, _) => (-p.z, -p.y),
         (1, 2) => (p.x, p.z),
         // The slope of a wedge has the top's picture as the front would.
-        (1, 0) => (-p.x, -p.z),
+        (1, _) => (-p.x, -p.z),
         (2, _) => (p.x, -p.y),
         (3, _) => (p.z, -p.y),
         // Round shapes have it turned half around.
@@ -2202,6 +2535,8 @@ impl Scene {
             slope: 0,
             board: None,
             flame: None,
+            soils: None,
+            water: None,
         });
         Ok(self.looks.len() as u32 - 1)
     }
@@ -2270,7 +2605,10 @@ impl Scene {
             (p[2] - eye[2]) as f32,
         );
         let back = self.view.transpose();
-        self.far.push(off.length());
+        // One for each look, which the chunks of terrain share.
+        if self.far.len() < self.looks.len() {
+            self.far.push(off.length());
+        }
         let bent = size.recip();
         for (at, normal, lay, faces) in list {
             let at = at.map(|v| back * (turn * (v * size) + off));
@@ -2293,6 +2631,25 @@ impl UserData for Sky {}
 // The places of a triangle's corners, which way each faces, where each lies on the box
 // or the picture of its shape, and which faces of the box it covers.
 type Corners = ([Vec3; 3], [Vec3; 3], [Vec3; 3], u8);
+
+// The triangles of a chunk of terrain, and where its corner is.
+fn triangles(list: &[f32]) -> Vec<Corners> {
+    let one = |t: &[f32; 21]| {
+        let v = |i: usize| vec3(t[i], t[i + 1], t[i + 2]);
+        (
+            [v(0), v(7), v(14)],
+            [v(3), v(10), v(17)],
+            [6, 13, 20].map(|i| vec3(t[i], 0.0, 0.0)),
+            0,
+        )
+    };
+    list.as_chunks::<21>().0.iter().map(one).collect()
+}
+
+fn corner(one: &Picture) -> [f64; 12] {
+    let [x, y, z] = one.at.map(|v| v as f64 * 64.0);
+    [x, y, z, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+}
 
 type MeshArguments = (mlua::Buffer, Vec<f32>, Vec<f64>, Table, Option<bool>);
 
@@ -2374,6 +2731,69 @@ impl UserData for World {
                 }
                 w.scene.shell(&list, size, &at, look);
                 w.scene.put(list.into_iter(), size, &at, look, w.eye);
+                Ok(())
+            },
+        );
+        // Terrain: its materials in order, 14 numbers each, then the surfaces of its chunks
+        // with their places.
+        type Chunks = (Vec<f32>, UserDataRef<Pictures>, Table);
+        methods.add_method_mut("terrain", |_, w, (soils, list, look): Chunks| {
+            let look = w.scene.look(&look)?;
+            let soils = soils
+                .chunks_exact(14)
+                .map(|s| Soil {
+                    colors: [0, 3, 6].map(|k| vec3(s[k], s[k + 1], s[k + 2])),
+                    glows: vec3(s[9], s[10], s[11]),
+                    rough: s[12],
+                    shine: s[13],
+                })
+                .collect();
+            w.scene.looks[look as usize].soils = Some(Arc::new(soils));
+            for one in list.0.iter().filter(|p| !p.water) {
+                let at = corner(one);
+                let list = triangles(&one.list);
+                // The sky's light goes by what is this near.
+                if (0..3).all(|k| (at[k] + 32.0 - w.eye[k]).abs() < 420.0) {
+                    w.scene.shell(&list, Vec3::ONE, &at, look);
+                }
+                w.scene.put(list.into_iter(), Vec3::ONE, &at, look, w.eye);
+            }
+            Ok(())
+        });
+        // Terrain's water: buffers of triangles as above, with their places, its look, the
+        // ways of its ripples, how high its waves are and how far they have moved.
+        type Waves = (UserDataRef<Pictures>, Table, UserDataRef<Image>, f64, f64);
+        methods.add_method_mut(
+            "water",
+            |_, w, (list, look, ripples, high, moved): Waves| {
+                let water = Water {
+                    clear: look.get("through")?,
+                    mirror: look.get("mirrors")?,
+                    ripples: ripples.clone(),
+                };
+                let look = w.scene.look(&look)?;
+                w.scene.looks[look as usize].water = Some(water);
+                // Two waves across each other, one of them standing. Lower ones are shorter.
+                let (much, k) = (1.527 * high, 0.073_92 / high.max(1e-6).sqrt());
+                for one in list.0.iter().filter(|p| p.water) {
+                    let at = corner(one);
+                    let wave = |v: Vec3, n: Vec3| {
+                        if high <= 0.0 {
+                            return (v, n);
+                        }
+                        let (x, z) = (at[0] + v.x as f64 + moved, at[2] + v.z as f64);
+                        let ((a, da), (b, db)) = ((x * k).sin_cos(), (z * k).sin_cos());
+                        let tilt =
+                            vec3((da * b * much * k) as f32, 0.0, (a * db * much * k) as f32);
+                        let up = vec3(0.0, (a * b * much) as f32, 0.0);
+                        (v + up, (n - tilt * n.y).normalize_or_zero())
+                    };
+                    let list = triangles(&one.list).into_iter().map(|(p, n, lay, faces)| {
+                        let v = [0, 1, 2].map(|i| wave(p[i], n[i]));
+                        (v.map(|v| v.0), v.map(|v| v.1), lay, faces)
+                    });
+                    w.scene.put(list, Vec3::ONE, &at, look, w.eye);
+                }
                 Ok(())
             },
         );
@@ -2564,6 +2984,36 @@ impl UserData for World {
     }
 }
 
+fn ripples(at: usize) -> Image {
+    const SIDE: usize = 256;
+    const TURN: f32 = std::f32::consts::TAU;
+    let waves: Vec<(f32, f32, f32, f32)> = (0..40)
+        .map(|i| {
+            // Whole waves on the picture, so that it repeats, mostly along one way.
+            let long = 2.0 + i as f32 * 0.7;
+            let turn = 1.2 + (i as f32 * 2.4).sin() * 0.7;
+            let (x, y) = ((long * turn.cos()).round(), (long * turn.sin()).round());
+            let start = i as f32 * 1.7 + at as f32 / 25.0 * TURN * (1 + i % 3) as f32;
+            (x, y, start, 1.0 / (long + 3.0))
+        })
+        .collect();
+    let all = waves.iter().map(|w| w.3 * w.3 / 2.0).sum::<f32>().sqrt();
+    let mut data = Vec::with_capacity(SIDE * SIDE * 4);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let (mut a, mut b) = (0.0, 0.0);
+            for (kx, ky, start, much) in &waves {
+                let at = (kx * x as f32 + ky * y as f32) / SIDE as f32 * TURN + start;
+                a += at.sin() * much / all;
+                b += (at + 0.9).sin() * much / all;
+            }
+            let byte = |v: f32| ((v.clamp(-1.0, 1.0) + 1.0) * 127.5).round() as u8;
+            data.extend([0, byte(b * 0.21), 0, byte(a * 0.33)]);
+        }
+    }
+    Image::new(SIDE, SIDE, data, true)
+}
+
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     // The sky that Studio brings, read once. Without Studio, one much like it with no clouds.
     host.set(
@@ -2594,6 +3044,21 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 Arc::new(Heaven::new(read().unwrap_or_else(other)))
             });
             Ok(Sky(sky.clone()))
+        })?,
+    )?;
+    // The ways that water's ripples face, x in its alpha and y in its green: one of Studio's
+    // 25 pictures of them, or without Studio one much like them.
+    host.set(
+        "ripples",
+        lua.create_function(|_, i: usize| {
+            let read = || {
+                let name = format!(
+                    "../PlatformContent/pc/textures/water/normal_{:02}.dds",
+                    i % 25 + 1
+                );
+                crate::painter::open(&crate::native::content()?.join(name)).ok()
+            };
+            Ok(read().unwrap_or_else(|| ripples(i)))
         })?,
     )?;
     // What is mirrored where there is no sky.

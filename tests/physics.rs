@@ -2733,35 +2733,45 @@ fn terrain_voxel_channels_and_material_slots() {
  local t = workspace.Terrain
  local M = Enum.Material
  local function near(a, b) return math.abs(a - b) < 0.006 end
- assert(t:GetMaterialSlot(2) == nil and t:GetMaterialSlot(0) == nil)
- assert(not pcall(t.GetMaterialSlot, t, 64) and not pcall(t.GetMaterialSlot, t, -1))
+ local function fails(message, fn, ...)
+  local ok, err = pcall(fn, t, ...)
+  assert(not ok and err == message, `{message} / {ok} {err}`)
+ end
+ -- The first slots are the materials' own, in the order terrain keeps them.
+ local own, _, green = t:GetMaterialSlot(2)
+ assert(own == M.Grass and green == t:GetMaterialColor(M.Grass) and t:GetMaterialSlot(0) == M.Air)
+ assert(t:GetMaterialSlot(1) == M.Water and t:GetMaterialSlot(22) == M.Pavement and table.pack(t:GetMaterialSlot(23)).n == 0)
+ fails("slotIndex is out of range", t.GetMaterialSlot, 64)
+ fails("slotIndex is out of range", t.ResetMaterialSlot, -1)
  local variant = Instance.new("MaterialVariant")
  variant.Name, variant.BaseMaterial, variant.Parent = "Swamp", M.Grass, game:GetService("MaterialService")
  local tint = Color3.fromRGB(50, 60, 30)
- t:SetMaterialSlot(2, M.Grass, "Swamp", tint)
- t:SetMaterialSlot(3, M.Rock, "", Color3.new(1, 1, 1))
- local base, name, color = t:GetMaterialSlot(2)
+ t:SetMaterialSlot(32, M.Grass, "Swamp", tint)
+ t:SetMaterialSlot(33, M.Rock, "", Color3.new(1, 1, 1))
+ local base, name, color = t:GetMaterialSlot(32)
  assert(base == M.Grass and name == "Swamp" and color == tint)
- assert(select(2, t:GetMaterialSlot(3)) == "")
- assert(not pcall(t.SetMaterialSlot, t, 1, M.Rock, "", tint), "reserved for Water")
- assert(not pcall(t.SetMaterialSlot, t, 64, M.Rock, "", tint))
- assert(not pcall(t.SetMaterialSlot, t, 4, M.Water, "", tint))
- assert(not pcall(t.SetMaterialSlot, t, 4, M.Plastic, "", tint), "not a terrain material")
- assert(not pcall(t.SetMaterialSlot, t, 4, M.Rock, "Swamp", tint), "the variant is for Grass")
+ assert(select(2, t:GetMaterialSlot(33)) == "")
+ fails("Air and water slots cannot be set", t.SetMaterialSlot, 1, M.Rock, "", tint)
+ fails("Air and water slots cannot be reset", t.ResetMaterialSlot, 0)
+ fails("slotIndex is out of range", t.SetMaterialSlot, 64, M.Rock, "", tint)
+ fails("Custom air and water slots cannot be set", t.SetMaterialSlot, 4, M.Water, "", tint)
+ fails("baseMaterial is not a terrain material", t.SetMaterialSlot, 4, M.Plastic, "", tint)
+ fails("MaterialVariant 'Swamp' not found for the specified base material", t.SetMaterialSlot, 4, M.Rock, "Swamp", tint)
  assert(not pcall(t.SetMaterialSlot, t, 4, M.Rock, "", "red"))
  -- Paint by slot, by material and with water, then read back by channel.
  local region = Region3.new(Vector3.zero, Vector3.new(12, 4, 4))
  t:WriteVoxelChannels(region, 4, {
-  SolidMaterialIndex = { { { 2 } }, { { 3 } }, { { 0 } } },
+  SolidMaterialIndex = { { { 32 } }, { { 33 } }, { { 0 } } },
   SolidOccupancy = { { { 1 } }, { { 0.5 } }, { { 0 } } },
   LiquidOccupancy = { { { 0 } }, { { 0 } }, { { 0.75 } } },
  })
  local c = t:ReadVoxelChannels(region, 4, { "SolidMaterial", "SolidMaterialIndex", "SolidOccupancy", "LiquidOccupancy" })
  assert(c.Size == Vector3.new(3, 1, 1))
- assert(c.SolidMaterial[1][1][1] == M.Grass and c.SolidMaterialIndex[1][1][1] == 2 and c.SolidOccupancy[1][1][1] == 1)
- assert(c.SolidMaterial[2][1][1] == M.Rock and c.SolidMaterialIndex[2][1][1] == 3 and near(c.SolidOccupancy[2][1][1], 0.5))
+ assert(c.SolidMaterial[1][1][1] == M.Grass and c.SolidMaterialIndex[1][1][1] == 32 and c.SolidOccupancy[1][1][1] == 1)
+ -- Whatever a slot past the materials' is made of, it reads as Grass.
+ assert(c.SolidMaterial[2][1][1] == M.Grass and c.SolidMaterialIndex[2][1][1] == 33 and near(c.SolidOccupancy[2][1][1], 0.5))
  assert(c.SolidMaterial[3][1][1] == M.Air and c.SolidOccupancy[3][1][1] == 0 and near(c.LiquidOccupancy[3][1][1], 0.75))
- assert(c.SolidMaterialIndex[3][1][1] == 1 and c.LiquidOccupancy[1][1][1] == 0)
+ assert(c.SolidMaterialIndex[3][1][1] == 0 and c.LiquidOccupancy[1][1][1] == 0)
  local only = t:ReadVoxelChannels(region, 4, { "LiquidOccupancy" })
  assert(only.SolidMaterial == nil and only.LiquidOccupancy.Size == only.Size)
  local mats = t:ReadVoxels(region, 4)
@@ -2769,17 +2779,18 @@ fn terrain_voxel_channels_and_material_slots() {
  -- Writing one channel keeps the others; a material write drops the slot.
  t:WriteVoxelChannels(region, 4, { SolidOccupancy = { { { 0.25 } }, { { 0.5 } }, { { 0 } } } })
  c = t:ReadVoxelChannels(region, 4, { "SolidMaterialIndex", "SolidOccupancy", "LiquidOccupancy" })
- assert(c.SolidMaterialIndex[1][1][1] == 2 and near(c.SolidOccupancy[1][1][1], 0.25) and near(c.LiquidOccupancy[3][1][1], 0.75))
+ assert(c.SolidMaterialIndex[1][1][1] == 32 and near(c.SolidOccupancy[1][1][1], 0.25) and near(c.LiquidOccupancy[3][1][1], 0.75))
  t:WriteVoxelChannels(region, 4, { SolidMaterial = { { { M.Sand } }, { { M.Rock } }, { { M.Air } } } })
  c = t:ReadVoxelChannels(region, 4, { "SolidMaterial", "SolidMaterialIndex" })
- assert(c.SolidMaterial[1][1][1] == M.Sand and c.SolidMaterialIndex[1][1][1] == 0)
+ assert(c.SolidMaterial[1][1][1] == M.Sand and c.SolidMaterialIndex[1][1][1] == 6)
  task.wait()
  assert(workspace:Raycast(Vector3.new(2, 10, 2), Vector3.new(0, -20, 0)).Material == M.Sand)
  -- Errors: both material channels, unset or out-of-range slots, unknown channels, missing cells.
  local one = Region3.new(Vector3.zero, Vector3.new(4, 4, 4))
- assert(not pcall(t.WriteVoxelChannels, t, one, 4, { SolidMaterial = { { { M.Rock } } }, SolidMaterialIndex = { { { 2 } } } }))
- assert(not pcall(t.WriteVoxelChannels, t, one, 4, { SolidMaterialIndex = { { { 9 } } } }))
- assert(not pcall(t.WriteVoxelChannels, t, one, 4, { SolidMaterialIndex = { { { 64 } } } }))
+ fails("Cannot specify both SolidMaterial and SolidMaterialIndex in the same write", t.WriteVoxelChannels, one, 4, { SolidMaterial = { { { M.Rock } } }, SolidMaterialIndex = { { { 2 } } } })
+ fails("Empty slot can not be written", t.WriteVoxelChannels, one, 4, { SolidMaterialIndex = { { { 39 } } } })
+ fails("Out-of-bounds slot index can not be written", t.WriteVoxelChannels, one, 4, { SolidMaterialIndex = { { { 64 } } } })
+ fails("SolidMaterialIndex value -1 out of range [0, 255]", t.WriteVoxelChannels, one, 4, { SolidMaterialIndex = { { { -1 } } } })
  assert(not pcall(t.WriteVoxelChannels, t, one, 4, { Heat = { { { 1 } } } }))
  assert(not pcall(t.WriteVoxelChannels, t, one, 4, { SolidOccupancy = {} }))
  local two = Region3.new(Vector3.new(40, 0, 0), Vector3.new(48, 4, 4))
@@ -2790,20 +2801,43 @@ fn terrain_voxel_channels_and_material_slots() {
  assert(t:ReadVoxels(two, 4)[2][1][1] == M.Water)
  assert(not pcall(t.ReadVoxelChannels, t, one, 4, { "Heat" }))
  assert(not pcall(t.ReadVoxelChannels, t, one, 2, { "SolidOccupancy" }))
- -- A reset slot reads nil, and its cells keep their base material; changing a slot moves them.
- t:WriteVoxelChannels(one, 4, { SolidMaterialIndex = { { { 3 } } }, SolidOccupancy = { { { 1 } } } })
- t:SetMaterialSlot(3, M.Snow, "", tint)
- task.wait()
- assert(workspace:Raycast(Vector3.new(2, 10, 2), Vector3.new(0, -20, 0)).Material == M.Snow)
- t:ResetMaterialSlot(3)
- assert(t:GetMaterialSlot(3) == nil and t:ReadVoxels(one, 4)[1][1][1] == M.Snow)
- assert(not pcall(t.ResetMaterialSlot, t, 0) and not pcall(t.ResetMaterialSlot, t, 64))
- assert(not pcall(t.WriteVoxelChannels, t, one, 4, { SolidMaterialIndex = { { { 3 } } } }))
+ -- What a slot is made of changes its voxels, and its number is what they are.
+ local function hit()
+  task.wait()
+  return workspace:Raycast(Vector3.new(2, 10, 2), Vector3.new(0, -20, 0)).Material
+ end
+ local function slotted(i)
+  t:WriteVoxelChannels(one, 4, { SolidMaterialIndex = { { { i } } }, SolidOccupancy = { { { 1 } } } })
+ end
+ slotted(33)
+ assert(hit() == M.Rock)
+ t:SetMaterialSlot(33, M.Snow, "", tint)
+ assert(hit() == M.Snow and t:ReadVoxels(one, 4)[1][1][1] == M.Grass)
+ t:ReplaceMaterial(one, 4, M.Snow, M.Sand)
+ t:ReplaceMaterial(one, 4, M.Grass, M.Sand)
+ assert(hit() == M.Snow)
+ -- A slot that was reset is empty, and what is of it is Grass. It can still be written.
+ t:ResetMaterialSlot(33)
+ assert(table.pack(t:GetMaterialSlot(33)).n == 0 and hit() == M.Grass)
+ slotted(33)
+ -- The same goes for the materials' own slots: Grass made of Snow is still Grass.
+ slotted(2.6)
+ t:SetMaterialSlot(2, M.Snow, "", tint)
+ assert(hit() == M.Snow and t:ReadVoxels(one, 4)[1][1][1] == M.Grass)
+ t:SetMaterialColor(M.Grass, Color3.new(1, 0, 0))
+ assert(select(3, t:GetMaterialSlot(2)) == tint and t:GetMaterialColor(M.Grass) == Color3.new(1, 0, 0))
+ t:ReplaceMaterial(one, 4, M.Grass, M.Sand)
+ assert(hit() == M.Sand)
+ t:SetMaterialSlot(6, M.Sand, "", tint)
+ t:SetMaterialColor(M.Sand, Color3.new(0, 1, 0))
+ assert(select(3, t:GetMaterialSlot(6)) == Color3.new(0, 1, 0))
+ t:SetMaterialSlot(33, M.Snow, "", tint)
+ slotted(33)
  -- Copies keep the slot.
  local copy = t:CopyRegion(Region3int16.new(Vector3int16.new(0, 0, 0), Vector3int16.new(0, 0, 0)))
  t:PasteRegion(copy, Vector3int16.new(5, 0, 0), true)
  task.wait()
- assert(t:ReadVoxelChannels(Region3.new(Vector3.new(20, 0, 0), Vector3.new(24, 4, 4)), 4, { "SolidMaterialIndex" }).SolidMaterialIndex[1][1][1] == 3)
+ assert(t:ReadVoxelChannels(Region3.new(Vector3.new(20, 0, 0), Vector3.new(24, 4, 4)), 4, { "SolidMaterialIndex" }).SolidMaterialIndex[1][1][1] == 33)
  "#,
     );
 }
@@ -2828,7 +2862,7 @@ fn terrain_cells_hold_water_beside_a_solid() {
  shore()
  local c = t:ReadVoxelChannels(region, 4, all)
  assert(c.SolidMaterial[1][1][1] == M.Sand and near(c.SolidOccupancy[1][1][1], 0.5) and near(c.LiquidOccupancy[1][1][1], 0.75))
- assert(c.SolidMaterialIndex[1][1][1] == 0 and c.SolidMaterialIndex[3][1][1] == 1)
+ assert(c.SolidMaterialIndex[1][1][1] == 6 and c.SolidMaterialIndex[3][1][1] == 0)
  assert(c.SolidMaterial[2][1][1] == M.Rock and c.SolidOccupancy[2][1][1] == 1 and c.LiquidOccupancy[2][1][1] == 0)
  assert(c.SolidMaterial[3][1][1] == M.Air and c.LiquidOccupancy[3][1][1] == 1)
  assert(t:CountCells() == 3)
@@ -2863,6 +2897,25 @@ fn terrain_cells_hold_water_beside_a_solid() {
  t:ReplaceMaterial(region, 4, M.Water, M.Air)
  c = t:ReadVoxelChannels(region, 4, all)
  assert(c.SolidMaterial[1][1][1] == M.Sand and c.LiquidOccupancy[1][1][1] == 0 and t:CountCells() == 3)
+ -- Air turned to Water fills what is empty and the rest of what is partly solid; Air turned
+ -- to a solid takes only cells that hold nothing.
+ local cells = Region3.new(Vector3.new(400, 0, 0), Vector3.new(420, 4, 4))
+ local function mixed(to)
+  t:WriteVoxelChannels(cells, 4, {
+   SolidMaterial = { { { M.Air } }, { { M.Grass } }, { { M.Grass } }, { { M.Air } }, { { M.Grass } } },
+   SolidOccupancy = { { { 0 } }, { { 0.5 } }, { { 1 } }, { { 0 } }, { { 0.5 } } },
+   LiquidOccupancy = { { { 0 } }, { { 0 } }, { { 0 } }, { { 0.5 } }, { { 0.25 } } },
+  })
+  t:ReplaceMaterial(cells, 4, M.Air, to)
+  local c, out = t:ReadVoxelChannels(cells, 4, all), {}
+  for i = 1, 5 do
+   table.insert(out, `{c.SolidMaterial[i][1][1].Name} {math.round(c.SolidOccupancy[i][1][1] * 4)} {math.round(c.LiquidOccupancy[i][1][1] * 4)}`)
+  end
+  t:FillRegion(cells, 4, M.Air)
+  return table.concat(out, ", ")
+ end
+ assert(mixed(M.Water) == "Air 0 4, Grass 2 4, Grass 4 0, Air 0 2, Grass 2 4")
+ assert(mixed(M.Sand) == "Sand 4 0, Grass 2 0, Grass 4 0, Air 0 2, Grass 2 1")
  -- WriteVoxels and FillRegion set a whole cell to one material.
  shore()
  t:WriteVoxels(region, 4, { { { M.Grass } }, { { M.Water } }, { { M.Air } } }, { { { 0.5 } }, { { 0.25 } }, { { 0 } } })
@@ -4095,10 +4148,10 @@ fn terrain_saved_in_the_place_loads_its_cells() {
         let out = run(&["-p", &place], empty, true);
         assert!(out.contains("Expanded Terrain"), "{out}");
     }
-    blob[14] = 0x3f;
+    blob[0] = 9;
     for place in place_with_terrain(root.path(), &blob, false) {
         let out = run(&["-p", &place], empty, true);
-        assert!(out.contains("unknown terrain material 63"), "{out}");
+        assert!(out.contains("Warning"), "{out}");
     }
 }
 #[test]

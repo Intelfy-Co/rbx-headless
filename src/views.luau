@@ -214,52 +214,20 @@ return function(host, env)
 		trusses[key] = packed(list, true)
 		return trusses[key]
 	end
-	-- Each material's share of a part's color, averaged over its texture, which only
-	-- Roblox's servers have; how rough it is; how strongly it mirrors next to
-	-- plastic; and how much of that takes on its own color.
-	local MATERIALS = {
-		Plastic = { 1, 1, 1, 0.38, 1 },
-		SmoothPlastic = { 1, 1, 1, 0.2, 1 },
-		Wood = { 0.75, 0.75, 0.75, 0.32, 1.58 },
-		WoodPlanks = { 0.64, 0.61, 0.58, 0.46, 2.01 },
-		Marble = { 0.56, 0.56, 0.56, 0.28, 1 },
-		Basalt = { 0.37, 0.37, 0.37, 0.5, 1 },
-		Slate = { 0.52, 0.52, 0.52, 0.58, 1 },
-		CrackedLava = { 0.1, 0.11, 0.13, 0.5, 1 },
-		Concrete = { 0.6, 0.61, 0.6, 0.3, 1 },
-		Limestone = { 0.87, 0.86, 0.83, 0.5, 1 },
-		Granite = { 0.14, 0.14, 0.14, 0.5, 1 },
-		Pavement = { 0.29, 0.29, 0.29, 0.52, 1 },
-		Brick = { 0.67, 0.65, 0.64, 0.5, 1 },
-		Pebble = { 0.62, 0.62, 0.62, 0.46, 1 },
-		Cobblestone = { 0.64, 0.57, 0.5, 0.42, 1 },
-		Rock = { 0.3, 0.31, 0.3, 0.5, 1.36 },
-		Sandstone = { 0.49, 0.47, 0.45, 0.5, 1 },
-		CorrodedMetal = { 0.51, 0.27, 0.16, 0.5, 1, 0.7 },
-		DiamondPlate = { 0.39, 0.39, 0.39, 0.28, 1, 0.75 },
-		Foil = { 0.99, 0.99, 0.99, 0.5, 1, 1 },
-		Metal = { 0.56, 0.56, 0.56, 0.16, 1, 1 },
-		Grass = { 0.35, 0.34, 0.31, 0.5, 1 },
-		LeafyGrass = { 0.23, 0.2, 0.18, 0.5, 1 },
-		Sand = { 0.69, 0.7, 0.69, 0.3, 1 },
-		Fabric = { 0.15, 0.14, 0.14, 0.5, 1 },
-		Snow = { 0.68, 0.69, 0.68, 0.56, 1 },
-		Mud = { 0.22, 0.22, 0.22, 0.54, 1 },
-		Ground = { 0.19, 0.19, 0.18, 0.5, 1 },
-		Asphalt = { 0.24, 0.23, 0.24, 0.5, 1 },
-		Salt = { 0.7, 0.7, 0.7, 0.5, 1 },
-		Ice = { 0.99, 0.99, 0.99, 0.1, 1.32 },
-		Glacier = { 0.84, 0.86, 0.87, 0.5, 1 },
-		Glass = { 0.97, 0.98, 0.98, 0.08, 1.92 },
-		Cardboard = { 0.39, 0.39, 0.39, 0.6, 1 },
-		Carpet = { 0.76, 0.77, 0.76, 0.5, 1 },
-		CeramicTiles = { 0.88, 0.88, 0.88, 0.16, 1 },
-		ClayRoofTiles = { 0.42, 0.41, 0.41, 0.5, 1 },
-		RoofShingles = { 0.61, 0.61, 0.58, 0.5, 1 },
-		Leather = { 0.73, 0.74, 0.73, 0.28, 1 },
-		Plaster = { 0.69, 0.7, 0.69, 0.5, 1 },
-		Rubber = { 0.62, 0.62, 0.62, 0.44, 2.1 },
-	}
+	local LOOKS = host.looks
+	-- Whether the place shows the materials of 2022. Its file says so under another name.
+	local function renewed()
+		local ok, on = pcall(host.rawGet, env.game:GetService("MaterialService"), "Use2022MaterialsXml")
+		return ok and on == true
+	end
+	-- What shows of a color with a material on it.
+	local function under(color, high, low)
+		return {
+			(low[1] + (high[1] - low[1]) * color.R) * 255,
+			(low[2] + (high[2] - low[2]) * color.G) * 255,
+			(low[3] + (high[3] - low[3]) * color.B) * 255,
+		}
+	end
 	local surfaces = {}
 	local function build(scene, o, look, seen)
 		local at, size = o.CFrame, o.Size
@@ -281,8 +249,9 @@ return function(host, env)
 				else nil
 			-- What it's made of no longer shows.
 			if skin then
-				look.part = MATERIALS.SmoothPlastic
-				look.rough, look.shine, look.metal = look.part[4], look.part[5], look.part[6]
+				local plain = LOOKS.parts.SmoothPlastic
+				look.color = rgb(o.Color)
+				look.rough, look.shine, look.metal = plain[3], plain[4], plain[5]
 				look.bright, look.mirror = false, 0
 			end
 			return skin, covers
@@ -418,9 +387,11 @@ return function(host, env)
 	end
 
 	-- How much of the sky a haze covers, by Haze, at the heights in src/scene.rs. Below
-	-- the horizon it covers all of it.
+	-- the horizon the least of it covers all.
 	local HAZE = {
 		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+		{ 1e-6, 1, 0.294, 0.203, 0.137, 0.112, 0.082, 0.067, 0.053, 0.038, 0.029, 0.026, 0.021, 0.018, 0.016, 0.015 },
+		{ 0.1, 1, 0.355, 0.241, 0.16, 0.124, 0.091, 0.074, 0.061, 0.042, 0.033, 0.027, 0.021, 0.018, 0.016, 0.015 },
 		{ 0.25, 1, 0.457, 0.312, 0.203, 0.155, 0.11, 0.088, 0.068, 0.049, 0.035, 0.027, 0.021, 0.018, 0.016, 0.015 },
 		{ 0.5, 1, 0.661, 0.458, 0.29, 0.217, 0.147, 0.112, 0.085, 0.057, 0.039, 0.029, 0.022, 0.018, 0.017, 0.015 },
 		{ 1, 1, 0.964, 0.8, 0.541, 0.397, 0.252, 0.182, 0.128, 0.079, 0.049, 0.035, 0.023, 0.021, 0.017, 0.015 },
@@ -567,6 +538,112 @@ return function(host, env)
 		end
 	end
 
+	-- How a color of terrain changes for a material's color: its hue turns as far, and it is
+	-- up to twice as strong and as bright.
+	local function dyed(c, from, to)
+		local h0, s0, v0 = from:ToHSV()
+		local h1, s1, v1 = to:ToHSV()
+		local turn, much = (h1 - h0) * 2 * math.pi, if s0 > 0 then math.min(2, s1 / s0) else 0
+		local bright = if v0 > 0 then math.min(2, v1 / v0) else 0
+		local y = 0.25 * c[1] + 0.5 * c[2] + 0.25 * c[3]
+		local o, g = 0.5 * (c[1] - c[3]), 0.5 * c[2] - 0.25 * (c[1] + c[3])
+		o, g = (o * math.cos(turn) - g * math.sin(turn)) * much, (o * math.sin(turn) + g * math.cos(turn)) * much
+		local out = { y + o - g, y + g, y - o - g }
+		for k, v in out do
+			out[k] = math.max(0, v * bright) ^ 2
+		end
+		return out
+	end
+	-- How far the waves of a Terrain's water have moved: WaterWaveSpeed studs a second, by
+	-- the speeds it has had.
+	local drifts = {}
+	local function drift(voxels, speed)
+		local now = host.clock()
+		local d = drifts[voxels]
+		if not d then
+			-- Until something changes it, it has had the one it has now.
+			d = { at = now, speed = speed, far = now * speed }
+			drifts[voxels] = d
+		end
+		d.far += (now - d.at) * d.speed
+		d.at, d.speed = now, speed
+		return d.far
+	end
+	host.watchChanges(function(o, key)
+		if key == "WaterWaveSpeed" and o.Parent then
+			drift(host.voxelsOf(o.Parent), o.WaterWaveSpeed)
+		end
+	end)
+	local function swell(terrain)
+		return drift(host.voxelsOf(terrain.Parent), terrain.WaterWaveSpeed)
+	end
+	local function ground(scene, terrain)
+		local T = host.voxelsOf(terrain.Parent)
+		local surfaces, some, wet = T.pictures()
+		if not some then
+			return
+		end
+		local first, new = Instance.new("Terrain"), renewed()
+		local SOILS = if new then LOOKS.terrain2022 else LOOKS.terrain
+		local soils = {}
+		for i = 0, 63 do
+			local slot = if i > 1 then host.slotOf(terrain, i) else nil
+			local name = if slot then slot.base.Name else nil
+			local soil = SOILS[name]
+			if slot == false or slot and slot.variant ~= "" and host.variantOf(terrain, slot.base, slot.variant) then
+				-- A variant shows its color, here without the textures it may have, and a slot
+				-- that was reset shows magenta.
+				local color = if slot then slot.color else Color3.fromRGB(255, 0, 254)
+				local c = { (color.R * 0.863) ^ 2, (color.G * 0.852) ^ 2, (color.B * 0.834) ^ 2 }
+				for _ = 1, 3 do
+					table.move(c, 1, 3, #soils + 1, soils)
+				end
+				for _, v in { 0, 0, 0, 0.8, 1 } do
+					table.insert(soils, v)
+				end
+			elseif soil and new then
+				for face = 1, 3 do
+					for _, v in under(slot.color, soil[face][1], soil[face][2]) do
+						table.insert(soils, (v / 255) ^ 2)
+					end
+				end
+				for _, v in { 0, 0, 0, soil[4], soil[5] } do
+					table.insert(soils, v)
+				end
+			elseif soil then
+				local from, to = first:GetMaterialColor(slot.base), slot.color
+				-- Three quarters of what lava shows under the light it was measured in is its own.
+				local lava = name == "CrackedLava"
+				for i = 1, 3 do
+					for _, v in dyed(soil[i], from, to) do
+						table.insert(soils, if lava then v / 4 else v)
+					end
+				end
+				for _, v in dyed(soil[2], from, to) do
+					table.insert(soils, if lava then v * 0.19 else 0)
+				end
+				table.insert(soils, soil[4])
+				table.insert(soils, soil[5])
+			else
+				for _ = 1, 14 do
+					table.insert(soils, 0)
+				end
+			end
+		end
+		scene:terrain(soils, surfaces, { color = { 0, 0, 0 }, part = { 1, 1, 1 }, shadow = terrain.CastShadow })
+		if wet then
+			local c, moved = terrain.WaterColor, swell(terrain)
+			scene:water(surfaces, {
+				color = { c.R * 255, c.G * 255, c.B * 255 },
+				part = { 1, 1, 1 },
+				clear = 0.5,
+				double = true,
+				through = terrain.WaterTransparency,
+				mirrors = terrain.WaterReflectance,
+			}, host.ripples(moved // 1 % 25), terrain.WaterWaveSize, moved)
+		end
+	end
+
 	-- What makes light of the settings of a Lighting.
 	local function lit(lighting)
 		local inside, outside = lighting.Ambient, lighting.OutdoorAmbient
@@ -621,7 +698,8 @@ return function(host, env)
 				density = air.Density,
 				offset = air.Offset,
 				color = { air.Color.R, air.Color.G, air.Color.B },
-				glare = air.Glare,
+				-- Without any haze there is nothing for the sun to shine on.
+				glare = if air.Haze > 0 then air.Glare else 0,
 				decay = { air.Decay.R, air.Decay.G, air.Decay.B },
 				much = hourly(HAZE, air.Haze),
 				hides = hourly(if air.Haze > 2 then HIDDEN else HAZE, air.Haze),
@@ -633,6 +711,7 @@ return function(host, env)
 	-- Adds the parts among some objects to a scene. It gives the lights among them, and
 	-- the looks each part has there.
 	local function put(scene, list)
+		local PARTS = if renewed() then LOOKS.parts2022 else LOOKS.parts
 		table.clear(found)
 		local seen, lamps, looks = {}, {}, {}
 		-- The Decals and Textures of a part, the last on top.
@@ -687,13 +766,13 @@ return function(host, env)
 			if material == "ForceField" then
 				continue
 			end
-			local surface = MATERIALS[material] or MATERIALS.Plastic
+			local surface = PARTS[material] or PARTS.Plastic
 			local look = {
-				color = rgb(o.Color),
-				part = surface,
-				rough = surface[4],
-				shine = surface[5],
-				metal = surface[6],
+				color = if material == "Neon" then rgb(o.Color) else under(o.Color, surface[1], surface[2]),
+				part = { 1, 1, 1 },
+				rough = surface[3],
+				shine = surface[4],
+				metal = surface[5],
 				clear = math.clamp(clear, 0, 1),
 				papers = covers,
 				bright = material == "Neon",
@@ -724,6 +803,10 @@ return function(host, env)
 		local lamps, looks = put(scene, world:GetDescendants())
 		for _, o in lamps do
 			lamp(scene, o, looks)
+		end
+		local terrain = world:FindFirstChildOfClass("Terrain")
+		if terrain then
+			ground(scene, terrain)
 		end
 		plumes(scene, world, camera)
 		for _, b in boards do

@@ -23,6 +23,10 @@ return function(host, world, scene)
 	local function number(mat)
 		return numbers[mat] or GRASS
 	end
+	-- What the voxels of a slot read as: those past the materials' own are Grass.
+	local function named(slot)
+		return materials[slot] or grass
+	end
 
 	-- A terrain: its voxels, its bodies, whether any surface waits to be made and whether
 	-- edits wait for the step. Those of the clients are by their views, the server's is 0.
@@ -47,6 +51,9 @@ return function(host, world, scene)
 		end
 		local c = host.contextOf(ws)
 		return c and c.ground or server
+	end
+	function host.voxelsOf(ws)
+		return within(ws).T
 	end
 	-- What a Terrain's methods work on.
 	local function of(t)
@@ -307,7 +314,7 @@ return function(host, world, scene)
 		end
 	end
 
-	-- Voxels pass as six bytes each: the material, the slot, and how full of solid and of
+	-- Voxels pass as six bytes each: the slot, nothing, and how full of solid and of
 	-- water they are, in 256ths.
 	local BYTES = 6
 	-- Checks a three-dimensional array as Studio does and calls each(value, i, j, k).
@@ -391,7 +398,7 @@ return function(host, world, scene)
 				for k = 1, size.Z do
 					local solid, liquid = buffer.readu16(data, at + 2), buffer.readu16(data, at + 4)
 					if solid > 0 then
-						m[k], o[k] = materials[buffer.readu8(data, at)], solid / 256
+						m[k], o[k] = named(buffer.readu8(data, at)), solid / 256
 					elseif liquid > 0 then
 						m[k], o[k] = water, liquid / 256
 					end
@@ -402,80 +409,128 @@ return function(host, world, scene)
 		return mats, occs
 	end)
 
-	-- The server's material colors go to the clients all together.
-	host.method("Terrain", "SetMaterialColor", function(t, mat, color)
-		host.rawGet(t, "SetMaterialColor")(t, mat, color)
-		if t.Parent ~= world then
+	-- The materials share 64 slots with what SetMaterialSlot makes. Air and Water have the
+	-- first two, and each of the others has one of its own until that is set to another.
+	-- What a slot is made of: nil where it was never set, false once it was reset.
+	local function slotOf(store, t, i)
+		local slot = store.slots[i]
+		if slot == nil and materials[i] then
+			local color = if i < 2 then Color3.new() else t:GetMaterialColor(materials[i])
+			return { base = materials[i], variant = "", color = color }
+		end
+		return slot
+	end
+	function host.slotOf(t, i)
+		return slotOf(of(t), t, i)
+	end
+	local rawColor
+	local function paint(t, mat, color)
+		rawColor = rawColor or host.rawGet(t, "SetMaterialColor")
+		rawColor(t, mat, color)
+	end
+	local function fillSlot(store, i, slot)
+		store.slots[i] = slot
+		store.T.slot(i, if slot then numbers[slot.base] else GRASS)
+		touched(store)
+	end
+	-- The server's slots and material colors go to the clients all together.
+	local function share(t)
+		if t.Parent ~= world or not host.tell then
 			return
 		end
-		local colors = {}
-		for m in numbers do
-			local ok, now = pcall(t.GetMaterialColor, t, m)
-			colors[m] = if ok then now else nil
+		local colors, slots = {}, table.clone(server.slots)
+		for i = 2, #materials do
+			colors[materials[i]] = t:GetMaterialColor(materials[i])
 		end
 		for _, store in stores do
-			if store.client and host.tell then
+			if store.client then
 				host.tell(store.client, function()
-					for m, now in colors do
-						host.rawGet(store.terrain, "SetMaterialColor")(store.terrain, m, now)
+					for mat, color in colors do
+						paint(store.terrain, mat, color)
+					end
+					for i = 2, 63 do
+						if store.slots[i] ~= slots[i] then
+							fillSlot(store, i, slots[i])
+						end
 					end
 				end)
 			end
 		end
-	end)
-
-	-- Material slots 2 to 63, set with SetMaterialSlot. Roblox draws the voxels of a reset
-	-- slot with an invalid material; here they keep the base they last had.
-	local function slotIndex(i, lowest)
-		if type(i) ~= "number" or i % 1 ~= 0 then
+	end
+	host.instead = host.instead or {}
+	function host.instead.SetMaterialColor(t, mat, color)
+		paint(t, mat, color)
+		if t.Parent then
+			local store, i = of(t), numbers[mat]
+			local slot = store.slots[i]
+			if slot and slot.base == mat then
+				store.slots[i] = { base = mat, variant = slot.variant, color = color }
+			end
+			share(t)
+		end
+	end
+	local function slotIndex(i, change)
+		if type(i) ~= "number" then
 			error(`Unable to cast {typeof(i)} to int`, 3)
-		elseif i < lowest or i > 63 then
-			error(`Material slot {i} is out of range; slots run from {lowest} to 63`, 3)
+		end
+		i = math.floor(i + 0.5)
+		if i < 0 or i > 63 then
+			error("slotIndex is out of range", 3)
+		elseif change and i < 2 then
+			error(`Air and water slots cannot be {change}`, 3)
 		end
 		return i
 	end
 	host.method("Terrain", "GetMaterialSlot", function(t, i)
-		local slot = of(t).slots[slotIndex(i, 0)]
+		local slot = slotOf(of(t), t, slotIndex(i))
 		if slot then
 			return slot.base, slot.variant, slot.color
 		end
-		return nil
+		return
 	end)
 	host.method("Terrain", "SetMaterialSlot", function(t, i, base, variant, color)
-		slotIndex(i, 2)
-		if typeof(base) ~= "EnumItem" or not numbers[base] or base == air or base == water then
-			error("SetMaterialSlot needs a terrain material other than Air and Water", 2)
+		i = slotIndex(i, "set")
+		variant = if type(variant) == "number" then tostring(variant) else variant
+		if typeof(base) == "string" then
+			local ok, item = pcall(function()
+				return Enum.Material[base]
+			end)
+			base = if ok then item else base
+		end
+		if typeof(base) ~= "EnumItem" then
+			error(`Unable to cast {typeof(base)} to token`, 2)
 		elseif type(variant) ~= "string" then
 			error(`Unable to cast {typeof(variant)} to string`, 2)
 		elseif typeof(color) ~= "Color3" then
 			error(`Unable to cast {typeof(color)} to Color3`, 2)
+		elseif base == air or base == water then
+			error("Custom air and water slots cannot be set", 2)
+		elseif not numbers[base] then
+			error("baseMaterial is not a terrain material", 2)
+		elseif variant ~= "" and not host.variantOf(t, base, variant) then
+			error(`MaterialVariant '{variant}' not found for the specified base material`, 2)
 		end
-		if variant ~= "" then
-			local found = false
-			for _, o in t:FindFirstAncestorOfClass("DataModel"):GetService("MaterialService"):GetDescendants() do
-				if o:IsA("MaterialVariant") and o.Name == variant and o.BaseMaterial == base then
-					found = true
-					break
-				end
-			end
-			if not found then
-				error(`No MaterialVariant named {variant} for {base.Name} in MaterialService`, 2)
-			end
-		end
-		local store = of(t)
-		for _, other in if store == server then stores else { store } do
-			other.slots[i] = { base = base, variant = variant, color = color }
-			other.T.slot(i, numbers[base])
-			touched(other)
-		end
+		fillSlot(of(t), i, { base = base, variant = variant, color = color })
+		share(t)
 	end)
 	host.method("Terrain", "ResetMaterialSlot", function(t, i)
-		slotIndex(i, 2)
+		i = slotIndex(i, "reset")
 		local store = of(t)
-		for _, other in if store == server then stores else { store } do
-			other.slots[i] = nil
+		if slotOf(store, t, i) then
+			fillSlot(store, i, false)
+			share(t)
 		end
 	end)
+	-- The MaterialVariant of a name for a material, where a Terrain is.
+	function host.variantOf(t, base, name)
+		local game = t:FindFirstAncestorOfClass("DataModel")
+		for _, o in if game then game:GetService("MaterialService"):GetDescendants() else {} do
+			if o.Name == name and o:IsA("MaterialVariant") and o.BaseMaterial == base then
+				return o
+			end
+		end
+		return nil
+	end
 
 	-- Channels: a voxel's solid, by material or slot, how full of it it is, and its water.
 	-- A full solid holds no water, so writing water with one keeps only the solid.
@@ -516,14 +571,10 @@ return function(host, world, scene)
 			end
 		end
 		fill(out.SolidMaterial, function(at)
-			return materials[buffer.readu8(data, at)]
+			return named(buffer.readu8(data, at))
 		end)
 		fill(out.SolidMaterialIndex, function(at)
-			local slot = buffer.readu8(data, at + 1)
-			if slot > 0 then
-				return slot
-			end
-			return if buffer.readu16(data, at + 2) == 0 and buffer.readu16(data, at + 4) > 0 then 1 else 0
+			return buffer.readu8(data, at)
 		end)
 		fill(out.SolidOccupancy, function(at)
 			return told(buffer.readu16(data, at + 2))
@@ -547,7 +598,7 @@ return function(host, world, scene)
 		local mats, indices = channels.SolidMaterial, channels.SolidMaterialIndex
 		local solids, liquids = channels.SolidOccupancy, channels.LiquidOccupancy
 		if mats and indices then
-			error("SolidMaterial and SolidMaterialIndex cannot be written together", 2)
+			error("Cannot specify both SolidMaterial and SolidMaterialIndex in the same write", 2)
 		end
 		local data = of(t).T.read(lo, size)
 		local function each(grid, fn)
@@ -589,16 +640,21 @@ return function(host, world, scene)
 			end
 			wet[at] = if mat == water then true else nil
 			buffer.writeu8(data, at, number(mat))
-			buffer.writeu8(data, at + 1, 0)
 		end)
 		each(indices, function(at, index)
-			if type(index) ~= "number" or index % 1 ~= 0 or index < 0 or index > 63 then
-				error(`Material slot {tostring(index)} is out of range`, 0)
-			elseif index > 1 and not slots[index] then
-				error(`Material slot {index} is not set`, 0)
+			if type(index) ~= "number" then
+				error("SolidMaterialIndex values must be numbers", 0)
+			elseif index < 0 or index > 255 then
+				error(`SolidMaterialIndex value {index} out of range [0, 255]`, 0)
 			end
-			buffer.writeu8(data, at, if index > 1 then numbers[slots[index].base] else AIR)
-			buffer.writeu8(data, at + 1, if index > 1 then index else 0)
+			index //= 1
+			if index > 63 then
+				error("Out-of-bounds slot index can not be written", 0)
+			elseif slots[index] == nil and not materials[index] then
+				error("Empty slot can not be written", 0)
+			end
+			wet[at] = if index == WATER then true else nil
+			buffer.writeu8(data, at, index)
 		end)
 		each(solids, function(at, v)
 			buffer.writeu16(data, at + 2, part(v))
@@ -694,6 +750,20 @@ return function(host, world, scene)
 	end)
 
 	-- Terrain saved in the place file.
+	local terrain = world:FindFirstChildOfClass("Terrain")
+	for i = 1, if terrain then #host.savedSlots else 0, 4 do
+		local slot, c, base, variant = table.unpack(host.savedSlots, i, i + 3)
+		local color, own = Color3.fromRGB(c[1], c[2], c[3]), materials[slot]
+		if own and slot > 1 then
+			paint(terrain, own, color)
+		end
+		base = Enum.Material:FromValue(base)
+		if variant == "__RBX_InvalidMaterialVariant__" then
+			fillSlot(server, slot, false)
+		elseif numbers[base] and slot > 1 and (base ~= own or variant ~= "") then
+			fillSlot(server, slot, { base = base, variant = variant, color = color })
+		end
+	end
 	if host.savedTerrain and world:FindFirstChildOfClass("Terrain") then
 		if T.load(host.savedTerrain) then
 			host.hasWater = true
