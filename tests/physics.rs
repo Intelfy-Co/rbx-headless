@@ -1424,6 +1424,17 @@ fn hinges_sliders_ropes_rods_and_springs_join_bodies() {
  task.wait(3)
  local stretch=weight.AssemblyMass*workspace.Gravity/200
  assert(math.abs(spring.CurrentLength-5-stretch)<0.02, spring.CurrentLength)
+
+ -- One whose ends all but meet pushes nothing, and its parts fall together.
+ for i,gap in {0,0.05,0.2} do
+  local a,b=part(V(60,60,i*10),V(1,1,1),false),part(V(60+gap,60,i*10),V(1,1,1),false)
+  a.CanCollide,b.CanCollide=false,false
+  join("SpringConstraint",attach(a),attach(b),{FreeLength=4,Stiffness=100,Damping=1})
+  task.wait(0.3)
+  assert(a.Position.Y<55 and math.abs(a.Position.Y-b.Position.Y)<0.01, a.Position.Y)
+  local apart=b.Position.X-a.Position.X
+  assert(if gap<0.1 then math.abs(apart-gap)<0.001 else apart>1, apart)
+ end
  "#,
     );
 }

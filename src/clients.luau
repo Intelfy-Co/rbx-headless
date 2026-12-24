@@ -126,74 +126,55 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		return nil
 	end
 	-- Instance streaming, while the server's Workspace has StreamingEnabled. A client
-	-- holds the Workspace's other instances from the start, and each streaming unit
-	-- once it streams in: a part with its descendants (an unanchored assembly as a
-	-- whole), an Atomic or PersistentPerPlayer model as a whole, and with the Improved
-	-- ModelStreamingBehavior a model with parts, which arrives with its first part
-	-- and leaves with its last. Persistent models, and PersistentPerPlayer models for
-	-- their players, are always held, and so are characters. A unit streams in when a
-	-- part of it lies within StreamingTargetRadius of one of the player's foci: the
-	-- ReplicationFocus or else the character's PrimaryPart, the parts added with
-	-- AddReplicationFocus, and the places asked for with RequestStreamAroundAsync,
-	-- measured to the nearest point of the part's box. With the Opportunistic
-	-- StreamOutBehavior it streams out once every part lies beyond StreamingTargetRadius
-	-- of every focus. While headless.lowMemoryClients[userId] is true (set it with
-	-- headless.setMemoryLow), the client is low on memory: whatever the behavior, units
-	-- beyond StreamingMinRadius stream out and stay out, as Roblox's LowMemory
-	-- behavior frees memory; with no measure of how much to free, all of them go.
-	-- Units stream in and out when
-	-- replication runs, at once or, with headless.streamingRate, nearest first at that
-	-- many parts a second per client, and a unit that streams out keeps its copy,
-	-- parented to nil, for when it streams back in.
+	-- holds the Workspace's other instances from the start, and each part and Atomic
+	-- model once src/regions.luau has it come. With the Improved ModelStreamingBehavior a
+	-- model with parts comes with its first part and leaves with its last. What the
+	-- server puts into the Workspace streams in after the frame's messages. While
+	-- headless.lowMemoryClients[userId] is true (set it with headless.setMemoryLow), the
+	-- client is low on memory: whatever the behavior, what lies outside StreamingMinRadius
+	-- streams out and stays out, as Roblox's LowMemory behavior frees memory; with no
+	-- measure of how much to free, all of it goes.
 	local serverWorkspace = game:GetService("Workspace")
-	local ATOMIC = { Atomic = true, PersistentPerPlayer = true, Persistent = true }
-	local function streaming()
-		return serverWorkspace.StreamingEnabled == true
-	end
 	local function persistsFor(c, model)
 		local mode = model.ModelStreamingMode.Name
 		return mode == "Persistent"
 			or (mode == "PersistentPerPlayer" and table.find(model:GetPersistentPlayers(), c.player) ~= nil)
-			or (model:FindFirstChildOfClass("Humanoid") ~= nil and players:GetPlayerFromCharacter(model) ~= nil)
 	end
-	-- Whether a Workspace descendant is a streaming unit of its own: nil when it always
-	-- replicates or streams with an ancestor.
-	local function unitOf(obj)
-		local node = obj.Parent
-		while node and node ~= serverWorkspace do
-			if node:IsA("BasePart") or (node:IsA("Model") and ATOMIC[node.ModelStreamingMode.Name]) then
-				return nil
-			end
-			node = node.Parent
-		end
-		if node ~= serverWorkspace then
-			return nil
-		end
-		if obj:IsA("BasePart") then
-			return obj.ClassName ~= "Terrain"
-		elseif obj:IsA("Model") then
-			local mode = obj.ModelStreamingMode.Name
-			if ATOMIC[mode] then
+	-- A player's character is always held, whatever it carries.
+	local function ofCharacter(o)
+		while o and o ~= serverWorkspace do
+			if o:IsA("Model") and players:GetPlayerFromCharacter(o) then
 				return true
 			end
-			return serverWorkspace.ModelStreamingBehavior == Enum.ModelStreamingBehavior.Improved
-				and obj:FindFirstChildWhichIsA("BasePart", true) ~= nil
+			o = o.Parent
 		end
-		return nil
+		return false
 	end
+	local regions = host.regions(host, game, headless, persistsFor, ofCharacter)
+	local function improved()
+		return serverWorkspace.ModelStreamingBehavior == Enum.ModelStreamingBehavior.Improved
+	end
+	-- Whether a Workspace descendant waits for its region.
 	local function streamedOut(c, child)
-		if not streaming() or not child:IsDescendantOf(serverWorkspace) or c.streamed[child] then
+		local model = child:IsA("Model")
+		if
+			not (model or child:IsA("BasePart") or regions.owned(child))
+			or child == serverWorkspace
+			or child.ClassName == "Terrain"
+			or c.streamed[child]
+			or not regions.active()
+			or not child:IsDescendantOf(serverWorkspace)
+			or ofCharacter(child)
+		then
 			return false
+		elseif model then
+			local top = regions.outermost(child)
+			if top then
+				return not c.streamed[top]
+			end
+			return improved() and child:FindFirstChildWhichIsA("BasePart", true) ~= nil
 		end
-		if child:IsA("Model") and persistsFor(c, child) then
-			return false
-		end
-		-- A character's parts come with the character, though its model is not atomic.
-		local model = child:IsA("BasePart") and child:FindFirstAncestorWhichIsA("Model")
-		if model and persistsFor(c, model) then
-			return false
-		end
-		return unitOf(child) == true
+		return true
 	end
 	local function hidden(c, child)
 		-- Cameras do not replicate: each client has its own.
@@ -470,15 +451,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		watch(c)
-		local kept = {}
-		for _, copy in c.parked do
-			kept[copy] = true
-			for _, item in copy:GetDescendants() do
-				kept[item] = true
-			end
-		end
 		for original, replica in c.forward do
-			if not visited[original] and not kept[replica] then
+			if not visited[original] then
 				host.replicating = true
 				replica.Parent = nil
 				host.replicating = nil
@@ -573,8 +547,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			TweenInfo = shared.TweenInfo,
 			player = p,
 			streamed = {},
-			parked = {},
-			requests = {},
+			-- The parts it holds only for what is in them, and what waits to come.
+			carried = {},
+			waiting = {},
+			pending = {},
 			forward = {},
 			reverse = {},
 			unresolved = {},
@@ -585,6 +561,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			-- Copies of what left the client's tree, by original, and the way back.
 			past = host.byObject(),
 			was = setmetatable({}, { __mode = "kv" }),
+			-- What streamed out, which the server still tells the end of.
+			far = setmetatable({}, { __mode = "k" }),
 			-- What it has to tell the server, and what may be lost on the way.
 			out = {},
 			outLoose = {},
@@ -607,7 +585,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		-- A client's camera starts Custom, for the camera scripts to move.
 		world:GetService("Workspace").CurrentCamera.CameraType = Enum.CameraType.Custom
 		sync(c)
-		host.streamClient(c)
+		-- In Play what streams in comes once the client runs, as in Studio.
+		if not host.playing then
+			host.streamClient(c)
+		end
 		world:GetService("Players").LocalPlayer = c.forward[p]
 		host.clientConnected(world, c.forward[p])
 		local rng = shared.Random.new(host.seed + p.UserId)
@@ -742,6 +723,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			c.game.Close:fire()
 			c.gone = true
 			clients[player], byGame[c.game] = nil, nil
+			regions.forget(c)
 		end
 	end
 	-- What tests hand to a client's chunk and get back, translated into the recipient's
@@ -2979,8 +2961,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		camera.Parent = world
 		world.CurrentCamera = camera
 		startCopies(c)
-		-- Every instance is streamed in, so persistent models arrive with the rest:
-		-- PersistentLoaded follows loading, on the server and on the player's client.
+		-- PersistentLoaded follows loading, on the server and on the player's client, and
+		-- with StreamingEnabled the persistent models, which come after the rest.
+		if regions.active() then
+			c.announce = true
+			host.phases.mail = true
+			return
+		end
 		task.defer(function()
 			if player.Parent == players and clients[player] == c then
 				host.event(game:GetService("Workspace"), "PersistentLoaded"):fire(player)
@@ -3013,23 +3000,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local function move(c, obj)
 		local dest = c.forward[obj.Parent]
 		local copy = c.forward[obj]
-		if c.parked[obj] and dest and not hidden(c, obj) then
-			c.parked[obj] = nil
-			copy.Parent = dest
-			-- A model it is the PrimaryPart of has it back.
-			local node = obj.Parent
-			while node and node ~= serverWorkspace do
-				local primary = node:IsA("Model") and node.PrimaryPart
-				if primary and (primary == obj or primary:IsDescendantOf(obj)) and c.forward[node] then
-					pointAt(c, c.forward[node], "PrimaryPart", primary)
-				end
-				node = node.Parent
-			end
-			syncNode(c, obj, copy, {})
-			return false
-		elseif c.parked[obj] then
-			return false
-		end
 		if not dest or hidden(c, obj) then
 			if copy then
 				forget(c, copy)
@@ -3050,27 +3020,23 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		syncNode(c, obj, copy, {})
 		return obj:IsA("BaseScript") or obj:FindFirstChildWhichIsA("BaseScript", true) ~= nil
 	end
-	-- Decide what each client holds and stream units in and out.
+	-- The main focus of a client's streaming, and the others.
 	local function foci(c)
-		local list = {}
-		local p = c.player
+		local p, extras = c.player, {}
 		local focus = p.ReplicationFocus
 		local character = p.Character
 		local primary = character and (character.PrimaryPart or character:FindFirstChild("HumanoidRootPart"))
-		if focus and focus:IsA("BasePart") then
-			table.insert(list, focus.Position)
-		elseif primary then
-			table.insert(list, primary.Position)
-		end
 		for _, part in (headless.replicationFoci or {})[p] or {} do
 			if part.Parent then
-				table.insert(list, part.Position)
+				table.insert(extras, part.Position)
 			end
 		end
-		for _, q in c.requests do
-			table.insert(list, q.at)
+		if focus and focus:IsA("BasePart") then
+			return focus.Position, extras
+		elseif primary and primary:IsDescendantOf(serverWorkspace) then
+			return primary.Position, extras
 		end
-		return list
+		return nil, extras
 	end
 	-- The distance from a point to the nearest point of a part's box.
 	local function gap(part, at)
@@ -3078,26 +3044,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local p = part.CFrame:PointToObjectSpace(at)
 		return (p - p:Max(-half):Min(half)).Magnitude
 	end
-	local function nearest(parts, list)
+	local function nearest(parts, at)
 		local best = math.huge
 		for _, part in parts do
-			for _, focus in list do
-				best = math.min(best, gap(part, focus))
-			end
+			best = math.min(best, gap(part, at))
 		end
 		return best
-	end
-	local function partsOf(unit)
-		if unit:IsA("BasePart") then
-			return if unit.Anchored then { unit } else unit:GetConnectedParts(true)
-		end
-		local list = {}
-		for _, d in unit:GetDescendants() do
-			if d:IsA("BasePart") then
-				table.insert(list, d)
-			end
-		end
-		return list
 	end
 	-- headless.streamingRate: the parts a second each client streams in, or nil to
 	-- stream at once. Roblox does not document how fast content streams.
@@ -3171,7 +3123,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if mode == Enum.StreamingIntegrityMode.MinimumRadiusPause then
 				local radius, at = serverWorkspace.StreamingMinRadius, cf.Position
 				for _, parts in c.pending do
-					if nearest(parts, { at }) <= radius then
+					if nearest(parts, at) <= radius then
 						paused = true
 						break
 					end
@@ -3202,115 +3154,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local state = p and host.gameplayPaused[p]
 		return state ~= nil and state.hold
 	end
-	local beat, draining
-	local stream
-	-- While a client has units waiting to stream in, stream each frame.
-	local function drain()
-		if draining or not beat then
-			return
-		end
-		draining = beat:Connect(function()
-			local busy = false
-			for _, c in clients do
-				if next(c.pending) or host.gameplayPaused[c.player] then
-					stream(c)
-					busy = busy or next(c.pending) ~= nil
-				end
-			end
-			if not busy then
-				draining:Disconnect()
-				draining = nil
-			end
-		end)
-	end
-	function stream(c)
-		c.pending = c.pending or {}
-		if not streaming() then
-			table.clear(c.pending)
-			table.clear(c.requests)
-			setPaused(c, false)
-			return
-		end
-		local list = foci(c)
-		local radius = serverWorkspace.StreamingTargetRadius
-		local opportunistic = serverWorkspace.StreamOutBehavior == Enum.StreamOutBehavior.Opportunistic
-		local low = (headless.lowMemoryClients or {})[c.player.UserId] == true
-		local least = serverWorkspace.StreamingMinRadius
-		local due = {}
-		for _, unit in serverWorkspace:GetDescendants() do
-			if not unitOf(unit) or (unit:IsA("Model") and persistsFor(c, unit)) then
-				continue
-			end
-			-- A character's parts are held with the character.
-			local model = unit:IsA("BasePart") and unit:FindFirstAncestorWhichIsA("Model")
-			if model and persistsFor(c, model) then
-				continue
-			end
-			local parts = partsOf(unit)
-			local distance = nearest(parts, list)
-			local near = distance <= radius and not (low and distance > least)
-			if near and not c.streamed[unit] then
-				table.insert(due, { unit = unit, parts = parts, distance = distance })
-			elseif not near and c.streamed[unit] and (opportunistic or low) then
-				c.streamed[unit] = nil
-				local copy = c.forward[unit]
-				if copy then
-					c.parked[unit] = copy
-					host.replicating = true
-					copy.Parent = nil
-					host.replicating = nil
-				end
-			end
-		end
-		local r = rate()
-		if r then
-			local now = host.clock()
-			c.budget = math.min((c.budget or 0) + (now - (c.budgetAt or now)) * r, r)
-			c.budgetAt = now
-			table.sort(due, function(a, b)
-				return a.distance < b.distance
-			end)
-		end
-		table.clear(c.pending)
-		local blocked = false
-		for _, d in due do
-			-- A unit larger than a second's budget streams once the budget is full.
-			local cost = math.max(1, #d.parts)
-			if r and (blocked or c.budget < math.min(cost, r)) then
-				blocked = true
-				c.pending[d.unit] = d.parts
-				continue
-			end
-			if r then
-				c.budget -= cost
-			end
-			c.streamed[d.unit] = true
-			move(c, d.unit)
-		end
-		-- A request stays a focus until its area has streamed in or its timeout passes.
-		local now = host.clock()
-		for i = #c.requests, 1, -1 do
-			local q = c.requests[i]
-			local waiting = q.deadline == nil or now < q.deadline
-			if waiting then
-				waiting = false
-				for _, parts in c.pending do
-					if nearest(parts, { q.at }) <= radius then
-						waiting = true
-						break
-					end
-				end
-			end
-			if not waiting then
-				table.remove(c.requests, i)
-			end
-		end
-		integrity(c)
-		if next(c.pending) then
-			drain()
-		end
-	end
-	host.streamClient = stream
 	-- Marks a player's client low on memory, or not, and streams it at once.
 	function headless.setMemoryLow(player, low)
 		assert(typeof(player) == "Instance" and player:IsA("Player"), "Expected a Player")
@@ -3318,17 +3161,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		headless.lowMemoryClients[player.UserId] = if low then true else nil
 		local c = clients[player]
 		if c then
-			stream(c)
+			host.streamClient(c)
 		end
 	end
-	function host.streamAround(player, at, timeOut)
+	function host.streamAround(player, at)
 		local c = clients[player]
-		if c and streaming() then
-			table.insert(c.requests, {
-				at = at,
-				deadline = if timeOut and timeOut > 0 then host.clock() + timeOut else nil,
-			})
-			stream(c)
+		if c and regions.active() then
+			regions.request(c, at)
 		end
 	end
 	-- What the server changes and says goes to the clients as one stream, in the order
@@ -3381,7 +3220,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return true
 		end
 		for _, c in clients do
-			if c.forward[obj] then
+			if c.forward[obj] or c.far[obj] then
 				return true
 			end
 		end
@@ -3390,6 +3229,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local function place(obj, parent)
 		listed[obj] = true
 		note({ obj = obj, parent = parent, place = true })
+	end
+	local function streams(obj)
+		return obj:IsA("BasePart") or obj:FindFirstChildWhichIsA("BasePart", true) ~= nil
 	end
 	local function parented(obj)
 		local parent = obj.Parent
@@ -3403,6 +3245,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					place(item, item.Parent)
 				end
 			end
+		elseif parent and regions.active() and streams(obj) and obj:IsDescendantOf(serverWorkspace) then
+			-- What it went into streams in with it.
+			return
 		elseif public(obj) then
 			outside[obj], away = true, true
 			listed[obj] = nil
@@ -3440,8 +3285,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if copy.Name ~= obj.Name then
 			copy.Name = obj.Name
 		end
+		-- A part's Velocity is its AssemblyLinearVelocity.
+		local same = if obj:IsA("BasePart") then "Velocity" else nil
 		for _, key in host.writableProperties(obj.ClassName) do
-			if key ~= "Parent" and not OWN[key] then
+			if key ~= "Parent" and key ~= same and not OWN[key] then
 				pcall(function()
 					local v = obj[key]
 					if typeof(v) == "Instance" then
@@ -3490,6 +3337,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				c.reverse[item], c.forward[original] = nil, nil
 				host.copies[item] = nil
 				c.attributes[original], c.values[original], c.under[original] = nil, nil, nil
+				c.streamed[original], c.carried[original] = nil, nil
 				host.keep(c.past, original, item)
 				c.was[item] = original
 			end
@@ -3509,11 +3357,18 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local function arrive(c, entry)
 		local obj, parent = entry.obj, entry.parent
 		local copy, dest = c.forward[obj], parent and c.forward[parent]
-		if c.parked[obj] or (streaming() and (not copy or not dest) and obj:IsDescendantOf(serverWorkspace)) then
-			return move(c, obj)
-		elseif not dest or (hidden(c, obj) and obj.Parent) then
-			if copy then
+		if not dest or (hidden(c, obj) and obj.Parent) then
+			if copy and not (parent and c.streamed[obj] and obj:IsDescendantOf(serverWorkspace)) then
 				leave(c, obj, copy, entry.gone)
+			elseif copy then
+				-- What it went into streams in with it.
+				return false
+			elseif entry.gone and c.far[obj] then
+				-- It streamed out before the server destroyed it.
+				c.far[obj] = nil
+				host.told = c.was
+				pcall(c.past[obj].Destroy, c.past[obj])
+				host.told = nil
 			end
 			return false
 		end
@@ -3533,6 +3388,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		c.forward[obj], c.reverse[copy], c.under[obj] = copy, obj, parent
 		host.copies[copy], host.holders[copy] = obj, c
+		c.far[obj] = nil
 		if old then
 			host.keep(c.past, obj, nil)
 			c.was[copy] = nil
@@ -3552,11 +3408,293 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 		end
-		if not host.isDestroyed(copy) then
+		if not host.isDestroyed(copy) and not entry.apart then
 			copy.Parent = dest
 		end
 		refsIn(c, obj, copy)
 		return obj:IsA("BaseScript")
+	end
+	-- What streams in. A part comes alone and what is in it follows, but an Atomic model,
+	-- and with the Improved ModelStreamingBehavior anything, comes whole. Returns whether
+	-- a script may have come.
+	local function bring(c, obj, made, whole, inside)
+		if hidden(c, obj) then
+			return false
+		end
+		local parent, copy = obj.Parent, c.forward[obj]
+		local dest = c.forward[parent]
+		if not dest then
+			return false
+		elseif copy then
+			if inside then
+				-- It moves over once what it is in has arrived.
+				table.insert(inside, { copy = copy, dest = dest })
+			elseif copy.Parent ~= dest and copy:IsDescendantOf(c.game) then
+				host.placed = copy
+				copy.Parent = dest
+				host.placed = nil
+			end
+			return false
+		end
+		whole = whole or regions.isAtomic(obj)
+		local entry = { obj = obj, parent = parent, made = made, apart = whole and not inside }
+		local movers = if whole then inside or {} else nil
+		copyNew(c, entry, made[c])
+		entry.made = { [c] = made[c][obj] }
+		local old = c.past[obj]
+		if old and not whole then
+			for _, child in old:GetChildren() do
+				if c.was[child] then
+					host.rawSet(child, "Parent", nil)
+				end
+			end
+		end
+		local scripts = arrive(c, entry)
+		-- A model it is the PrimaryPart of has it back.
+		if old and obj:IsA("BasePart") then
+			local model = parent
+			while model ~= serverWorkspace do
+				if model:IsA("Model") and model.PrimaryPart == obj and c.forward[model] then
+					pointAt(c, c.forward[model], "PrimaryPart", obj)
+				end
+				model = model.Parent
+			end
+		end
+		for _, child in obj:GetChildren() do
+			scripts = bring(c, child, made, whole, movers) or scripts
+		end
+		copy = c.forward[obj]
+		if entry.apart and copy and not host.isDestroyed(copy) then
+			copy.Parent = dest
+			for _, m in movers do
+				if m.copy.Parent ~= m.dest and m.copy:IsDescendantOf(c.game) then
+					host.placed = m.copy
+					m.copy.Parent = m.dest
+					host.placed = nil
+				end
+			end
+		end
+		return scripts
+	end
+	local function streamIn(c, list)
+		local whole = improved()
+		local here = {}
+		for _, obj in list do
+			if obj:IsDescendantOf(serverWorkspace) then
+				table.insert(here, obj)
+				c.streamed[obj] = true
+				c.carried[obj] = nil
+				local above = obj.Parent
+				while above ~= serverWorkspace do
+					if above:IsA("BasePart") then
+						if not regions.wanted(c, above) then
+							c.carried[above] = true
+						end
+						c.streamed[above] = true
+					elseif above:IsA("Model") then
+						c.streamed[above] = true
+					end
+					above = above.Parent
+				end
+			end
+		end
+		local made, scripts = { [c] = {} }, false
+		for _, obj in here do
+			local top, above = obj, obj.Parent
+			while above ~= serverWorkspace do
+				if not c.forward[above] then
+					top = above
+				end
+				above = above.Parent
+			end
+			local carries = top:IsA("BasePart") and not regions.wanted(c, top)
+			scripts = bring(c, top, made, whole and not carries) or scripts
+		end
+		return scripts
+	end
+	-- What streams out, unless a script of the client's took it from the world. A model
+	-- goes after its parts.
+	local function holdsPart(c, obj)
+		for _, d in obj:GetDescendants() do
+			if c.streamed[d] and c.forward[d] and (d:IsA("BasePart") or (regions.owned(d) and regions.wanted(c, d))) then
+				return true
+			end
+		end
+		return false
+	end
+	-- What only held a part that went elsewhere stays until regions next change.
+	local function streamOut(c, list, turned)
+		local theirWorld = c.game:GetService("Workspace")
+		local function away(obj, copy)
+			local all = copy:GetDescendants()
+			table.insert(all, copy)
+			for _, item in all do
+				if c.reverse[item] then
+					c.far[c.reverse[item]] = true
+				end
+			end
+			leave(c, obj, copy)
+		end
+		for _, obj in list do
+			local copy = c.forward[obj]
+			local above = obj.Parent
+			if not copy then
+				c.streamed[obj] = nil
+			elseif obj:IsA("BasePart") and holdsPart(c, obj) then
+				c.carried[obj] = true
+				continue
+			elseif copy:IsDescendantOf(theirWorld) then
+				away(obj, copy)
+			end
+			while above and above ~= serverWorkspace do
+				local over = above.Parent
+				copy = c.forward[above]
+				local goes = if above:IsA("BasePart")
+					then c.carried[above] and (turned or not obj:IsDescendantOf(above))
+					else above:IsA("Model") and c.streamed[above] and improved() and not regions.outermost(above)
+				if goes and copy and not holdsPart(c, above) then
+					away(above, copy)
+				end
+				above = over
+			end
+		end
+	end
+	-- A client's share of the frame: what to do on its side, or nil. With
+	-- headless.streamingRate, what comes nearest comes first, that many parts a second.
+	local function flow(c)
+		if not regions.active() then
+			if c.flowed then
+				c.flowed = nil
+				regions.forget(c)
+				table.clear(c.waiting)
+				table.clear(c.pending)
+				table.clear(c.streamed)
+				table.clear(c.carried)
+				setPaused(c, false)
+				return function()
+					return streamIn(c, serverWorkspace:GetDescendants())
+				end
+			end
+			return nil
+		end
+		local first = not c.flowed
+		if first then
+			c.flowed = true
+			for obj in c.forward do
+				if
+					(obj:IsA("BasePart") or obj:IsA("Model"))
+					and obj.ClassName ~= "Terrain"
+					and obj ~= serverWorkspace
+					and obj:IsDescendantOf(serverWorkspace)
+				then
+					c.streamed[obj] = true
+				end
+			end
+		end
+		local main, extras = foci(c)
+		local low = (headless.lowMemoryClients or {})[c.player.UserId] == true
+		local ins, outs, shifted, turned = regions.plan(c, main, extras, low, function(o)
+			local above = o.Parent
+			while above and above ~= serverWorkspace do
+				if not c.forward[above] then
+					return true
+				end
+				above = above.Parent
+			end
+			return false
+		end)
+		if shifted then
+			-- What a part it held has moved out of.
+			for obj in c.carried do
+				if not regions.wanted(c, obj) and not holdsPart(c, obj) then
+					c.carried[obj] = nil
+					if c.forward[obj] then
+						table.insert(outs, obj)
+					end
+				end
+			end
+		end
+		if first then
+			-- What it already had and is not to have.
+			local held = {}
+			for obj in c.streamed do
+				if obj:IsA("BasePart") and not regions.wanted(c, obj) and not ofCharacter(obj) then
+					table.insert(held, obj)
+				end
+			end
+			if serverWorkspace.StreamOutBehavior == Enum.StreamOutBehavior.Opportunistic then
+				table.move(held, 1, #held, #outs + 1, outs)
+			end
+		end
+		local r = rate()
+		if r or #c.waiting > 0 then
+			for _, obj in ins do
+				table.insert(c.waiting, obj)
+			end
+			ins = {}
+			local now, due = host.clock(), {}
+			c.budget = if r then math.min((c.budget or 0) + (now - (c.budgetAt or now)) * r, r) else math.huge
+			c.budgetAt = now
+			local units = {}
+			for i, obj in c.waiting do
+				if regions.wanted(c, obj) and obj:IsDescendantOf(serverWorkspace) then
+					local unit = regions.outermost(obj) or obj
+					local d = units[unit]
+					if not d then
+						d = { i = i, objs = {}, parts = {}, gap = math.huge }
+						units[unit] = d
+						table.insert(due, d)
+					end
+					table.insert(d.objs, obj)
+					if obj:IsA("BasePart") then
+						table.insert(d.parts, obj)
+						d.gap = math.min(d.gap, if main then gap(obj, main) else 0)
+					end
+				end
+			end
+			table.sort(due, function(a, b)
+				return if a.gap == b.gap then a.i < b.i else a.gap < b.gap
+			end)
+			table.clear(c.waiting)
+			table.clear(c.pending)
+			local blocked = false
+			for _, d in due do
+				-- One larger than a second's budget streams once the budget is full.
+				local cost = math.max(1, #d.parts)
+				if blocked or c.budget < math.min(cost, r or cost) then
+					blocked = true
+					table.move(d.objs, 1, #d.objs, #c.waiting + 1, c.waiting)
+					c.pending[d.objs[1]] = d.parts
+				else
+					c.budget -= cost
+					table.move(d.objs, 1, #d.objs, #ins + 1, ins)
+				end
+			end
+		end
+		integrity(c)
+		local announce = c.announce
+		if announce then
+			c.announce = nil
+			host.event(serverWorkspace, "PersistentLoaded"):fire(c.player)
+		end
+		if #ins == 0 and #outs == 0 and not announce then
+			return nil
+		end
+		return function()
+			streamOut(c, outs, turned)
+			local scripts = streamIn(c, ins)
+			if announce and c.forward[c.player] then
+				host.event(c.game:GetService("Workspace"), "PersistentLoaded"):fire(c.forward[c.player])
+			end
+			return scripts
+		end
+	end
+	-- Streams a client at once, for a test's own helpers.
+	function host.streamClient(c)
+		local run = flow(c)
+		if run and run() and c.started then
+			startCopies(c)
+		end
 	end
 	local function assign(c, obj, k, v)
 		local copy = c.forward[obj]
@@ -3601,7 +3739,14 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	end
 	-- The frame's stream leaves, with the values things have now.
 	local function depart()
-		if #journal == 0 and #unreliables == 0 then
+		local flows = {}
+		for _, c in clients do
+			local run = flow(c)
+			if run then
+				table.insert(flows, { c = c, run = run, flow = true, n = serial + 1 })
+			end
+		end
+		if #journal == 0 and #unreliables == 0 and #flows == 0 then
 			return
 		end
 		local batch, loose, left = journal, unreliables, away
@@ -3649,17 +3794,19 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				host.meterValues(c, bytes)
 			end
 		end
+		-- What streams in and out does after the rest.
+		table.move(flows, 1, #flows, #batch + 1, batch)
 		table.insert(transit, { sent = host.clock(), batch = batch, loose = loose })
 	end
 	local function land(load)
-		for _, c in clients do
-			stream(c)
-		end
 		local rescan = {}
 		for _, entry in load.batch do
 			if entry.run then
 				if not entry.c.gone then
-					entry.run()
+					local scripts = entry.run()
+					if entry.flow and scripts then
+						rescan[entry.c] = true
+					end
 				end
 				continue
 			end
@@ -3730,7 +3877,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		receiving = false
-		local more = #journal > 0 or #unreliables > 0 or #transit > 0
+		local more = #journal > 0 or #unreliables > 0 or #transit > 0 or (next(clients) ~= nil and regions.active())
 		for _, c in clients do
 			more = more or #c.out > 0 or #c.outLoose > 0
 		end
@@ -3743,9 +3890,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if host.replicate then
 			return
 		end
-		beat = heartbeat
 		-- `stepped` tells a move the simulation made from one a script made.
 		host.replicate = function(obj, k, stepped)
+			if serverWorkspace.StreamingEnabled and not host.holders[obj] and regions.active() then
+				regions.wake(obj, k)
+				host.phases.mail = true
+			end
 			if OWN[k] or not next(clients) then
 				return
 			elseif k == "Parent" then

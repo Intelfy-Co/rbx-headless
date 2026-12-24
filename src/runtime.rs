@@ -412,8 +412,9 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             let db = lune_roblox::reflection::Database::new();
             let mut names = Vec::new();
             let mut found = db.get_class(&class);
+            // The class itself lists the defaults of what it inherits.
+            let defaults = found.as_ref().map(|c| c.get_defaults()).unwrap_or_default();
             while let Some(c) = found {
-                let defaults = c.get_defaults();
                 for (name, property) in c.get_properties() {
                     if defaults.contains_key(&name)
                         && property.get_scriptability_str() == "ReadWrite"
@@ -1008,6 +1009,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "links",
         lua.load(include_str!("links.luau"))
             .set_name("@links")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "regions",
+        lua.load(include_str!("regions.luau"))
+            .set_name("@regions")
             .eval::<Function>()?,
     )?;
     host.set(

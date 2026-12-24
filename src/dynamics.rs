@@ -124,6 +124,8 @@ struct Dynamics {
     turns: Vec<Turn>,
     // Joints with limits of their own on how they bend.
     bends: BTreeMap<u32, Bend>,
+    // Springs, which rest while their ends all but meet.
+    springs: BTreeSet<u32>,
     // Joints that pull their bodies together at once when far apart, each with the
     // number of steps on end that it did.
     snaps: BTreeMap<u32, [u8; 2]>,
@@ -494,7 +496,8 @@ fn joint_of(kind: &str, a: Pose, b: Pose, spec: &Table) -> Result<GenericJoint> 
                 match kind {
                     "rope" => [0., length],
                     "rod" => [length, length],
-                    _ => [0., f32::MAX],
+                    // No limit. A larger number overflows where the two ends meet.
+                    _ => [0., 1e6],
                 },
             ),
         _ => return Err(mlua::Error::runtime("unknown constraint")),
@@ -1045,6 +1048,7 @@ fn world(lua: &Lua) -> Result<Table> {
                 d.bouncy.remove(&key);
                 d.winches.remove(&key);
                 d.bends.remove(&key);
+                d.springs.remove(&key);
                 d.snaps.remove(&key);
                 if let Some(h) = d.joints.remove(&key) {
                     d.world.impulse_joints.remove(h, true);
@@ -1078,6 +1082,9 @@ fn world(lua: &Lua) -> Result<Table> {
                     return Err(mlua::Error::runtime("nonfinite constraint frame"));
                 }
                 let joint = joint_of(&kind, pa, pb, &spec)?;
+                if kind == "spring" && !joint.motor_axes.is_empty() {
+                    d.springs.insert(key);
+                }
                 if let Some(most) = spec.get::<Option<[f32; 2]>>("lean")? {
                     d.bends.insert(key, Bend::Rod(most));
                 } else if let Some(least) = spec.get::<Option<f32>>("least")? {
@@ -1602,6 +1609,9 @@ fn world(lua: &Lua) -> Result<Table> {
                 let reels: Vec<_> = (d.winches.keys())
                     .filter_map(|k| Some((*k, *d.joints.get(k)?)))
                     .collect();
+                let springs: Vec<_> = (d.springs.iter())
+                    .filter_map(|k| d.joints.get(k).copied())
+                    .collect();
                 let bends: Vec<_> = (d.bends.iter())
                     .filter_map(|(k, bend)| Some((*d.joints.get(k)?, *bend)))
                     .collect();
@@ -1775,6 +1785,9 @@ fn world(lua: &Lua) -> Result<Table> {
                     drives::rebound(world, hits);
                     for (joint, drive, want) in pushes {
                         drive.push(world, joint, want, step);
+                    }
+                    for joint in &springs {
+                        drives::rest(world, *joint);
                     }
                     for (joint, bend) in &bends {
                         drives::bend(world, *joint, *bend, step);

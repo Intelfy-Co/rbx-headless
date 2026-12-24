@@ -9730,7 +9730,8 @@ return function(host, env, world, heartbeat, signal)
 		-- A client's copy of a part reads the server's velocity, unless the client set
 		-- its own, as a client that simulates an assembly does.
 		if k == "AssemblyLinearVelocity" and isPart(o) then
-			if host.ungrouped() then
+			-- An anchored part is the root of its assembly, whatever joins it.
+			if not o.Anchored and host.ungrouped() then
 				assembly(o)
 			end
 			local v = vel[o]
