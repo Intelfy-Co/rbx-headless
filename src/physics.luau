@@ -1773,6 +1773,7 @@ return function(host, env, world, heartbeat, signal)
 				"texts",
 				"pictures",
 				"views",
+				"looks",
 				"boards",
 				"viewports",
 				"embers",

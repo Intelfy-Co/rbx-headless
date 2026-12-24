@@ -25100,6 +25100,11 @@ fn pictures_on_parts_are_drawn() {
     want(look(at + V(0, 0, 7), at), { { 55, 28, "red" } })
     decal.Transparency = 1
     want(look(at + V(0, 0, 7), at), { { 55, 28, "gray" } })
+    -- on top of a round shape too
+    decal.Transparency, decal.Face, box.Shape, box.Size = 0, Enum.NormalId.Top, Enum.PartType.Cylinder, V(4, 4, 4)
+    local above = look(at + V(0, 8, 0.1), at)
+    want(above, { { 90, 53, "red" }, { 70, 53, "green" }, { 90, 45, "gray" } })
+    box.Shape, box.Size = Enum.PartType.Block, V(4, 4, 1)
     decal.Parent = nil
     -- a Texture repeats, and a part that can't be seen still shows it
     local tile = new("Texture", box, { Texture = "rbxassetid://5", Face = Enum.NormalId.Front, StudsPerTileU = 2, StudsPerTileV = 2 })
@@ -25208,6 +25213,164 @@ fn air_and_fog_hide_what_is_far() {
     local plain = all(look(at, at + toward), 100)
     air.Glare = 10
     less(plain, all(look(at, at + toward), 100), "glare")
+    -- the least haze covers all below the horizon, and without any nothing glares
+    air.Color, air.Glare, air.Haze = Color3.new(), 0, 0
+    local under = all(look(at, at + V(-10, -4, 0)), 100)
+    air.Glare = 10
+    assert(all(look(at, at + V(-10, -4, 0)), 100) == under)
+    air.Glare, air.Haze = 0, 0.01
+    less(all(look(at, at + V(-10, -4, 0)), 100), under / 10, "a little haze")
+    "#,
+    );
+}
+
+#[test]
+fn terrain_and_water_are_drawn() {
+    pictures(
+        r#"
+    local T, M = workspace.Terrain, Enum.Material
+    local LIGHT = Color3.fromRGB(128, 128, 128)
+    light.Ambient, light.OutdoorAmbient = LIGHT, LIGHT
+    -- Its top, sides and underneath are of the material's color, which
+    -- SetMaterialColor changes.
+    T:FillBlock(CFrame.new(0, 0, 0), V(40, 40, 40), M.Grass)
+    local at = look(V(0, 60, 1), V(0, 0, 0))
+    local r, g, b = at(80, 50)
+    assert(g > r and r > b * 2 and g > 15, `grass {r} {g} {b}`)
+    T:SetMaterialColor(M.Grass, Color3.fromRGB(230, 40, 40))
+    r, g, b = look(V(0, 60, 1), V(0, 0, 0))(80, 50)
+    assert(r > g * 2 and r > b * 2, `red grass {r} {g} {b}`)
+    -- Edits show at once, and what is behind a hole does too.
+    T:FillBlock(CFrame.new(0, 0, 0), V(12, 48, 12), M.Air)
+    local wall = part(V(100, 1, 100), C(0, -40, 0), Color3.new(0, 0, 1))
+    r, g, b = look(V(0, 60, 1), V(0, 0, 0))(80, 50)
+    assert(b > 80 and r < 10, `hole {r} {g} {b}`)
+    T:Clear()
+    wall:Destroy()
+    -- It keeps the sun from what is under it.
+    light.Ambient, light.OutdoorAmbient, light.Brightness = Color3.new(), Color3.new(), 2
+    local floor = part(V(200, 1, 200), C(0, -20, 0), WHITE)
+    T:FillBlock(CFrame.new(-40, 0, 0), V(40, 8, 40), M.Sand)
+    at = look(V(0, 0, 60), V(0, -20, 0))
+    local dark, bright = select(4, at(35, 50)), select(4, at(125, 50))
+    assert(bright > 500 and dark < 60, `shade {dark} {bright}`)
+    T:Clear()
+    -- Water shows what is in it as far as WaterTransparency goes, in its color, and
+    -- mirrors the sky.
+    light.Ambient, light.OutdoorAmbient, light.Brightness = LIGHT, LIGHT, 0
+    T.WaterWaveSize, T.WaterWaveSpeed, T.WaterReflectance, T.WaterTransparency = 0, 0, 0, 1
+    T.WaterColor = Color3.new(0, 1, 0)
+    T:FillBlock(CFrame.new(0, -6, 0), V(200, 24, 200), M.Water)
+    local down = V(0, 60, 1)
+    local function water(more)
+        for k, v in more do
+            T[k] = v
+        end
+        local r, g, b = look(down, V(0, 0, 0))(80, 50)
+        return r, g, b
+    end
+    r, g, b = water({})
+    assert(math.abs(r - 132) < 6 and math.abs(g - r) < 4 and math.abs(b - r) < 4, `clear water {r} {g} {b}`)
+    r, g, b = water({ WaterTransparency = 0.25 })
+    assert(r > 40 and r < 80 and math.abs(g - 132) < 6, `green water {r} {g} {b}`)
+    r, g, b = water({ WaterTransparency = 0 })
+    assert(r < 6 and math.abs(g - 132) < 6 and b < 6, `thick water {r} {g} {b}`)
+    r, g, b = water({ WaterReflectance = 1 })
+    assert(b > 60 and g < 170, `mirror {r} {g} {b}`)
+    -- From far away nothing shows through.
+    T.WaterReflectance, T.WaterTransparency = 0, 1
+    r, g, b = look(V(0, 700, 1), V(0, 0, 0))(80, 50)
+    assert(r < 6 and math.abs(g - 132) < 8, `far water {r} {g} {b}`)
+    -- What stands in it is mirrored, and its waves go up and down.
+    T.WaterReflectance, T.WaterTransparency, T.WaterColor = 1, 0, Color3.new()
+    local post = part(V(20, 40, 4), C(0, 20, -40), Color3.new(1, 0, 0))
+    at = look(V(0, 14, 60), V(0, 6, 0))
+    local red = 0
+    for x = 70, 90 do
+        for y = 55, 85 do
+            local r, g, b = at(x, y)
+            red += if r > 60 and r > g * 1.5 then 1 else 0
+        end
+    end
+    assert(red > 60, `mirrored {red}`)
+    post:Destroy()
+    floor:Destroy()
+    T.WaterReflectance, T.WaterColor = 0, WHITE
+    T:Clear()
+    T:FillBlock(CFrame.new(0, -6, 20), V(200, 24, 16), M.Water)
+    local function edge()
+        local at = look(V(0, 6, 90), V(0, 6, 0))
+        local out = {}
+        for x = 30, 130, 10 do
+            for y = 0, 99 do
+                local r, g, b = at(x, y)
+                if math.abs(r - 132) < 8 and math.abs(b - r) < 8 then
+                    table.insert(out, y)
+                    break
+                end
+            end
+        end
+        return math.max(table.unpack(out)) - math.min(table.unpack(out))
+    end
+    assert(edge() <= 1, `still {edge()}`)
+    T.WaterWaveSize, T.WaterWaveSpeed = 1, 10
+    task.wait(2)
+    local most = 0
+    for _ = 1, 4 do
+        task.wait(1.1)
+        most = math.max(most, edge())
+    end
+    assert(most >= 2, `waves {most}`)
+    "#,
+    );
+}
+
+#[test]
+fn materials_show_as_in_either_set() {
+    pictures(
+        r#"
+    local T, M = workspace.Terrain, Enum.Material
+    local LIGHT = Color3.fromRGB(128, 128, 128)
+    light.Ambient, light.OutdoorAmbient = LIGHT, LIGHT
+    local down = V(0, 60, 1)
+    local function seen()
+        return look(down, V(0, 0, 0))(80, 50)
+    end
+    -- the materials of 2022 take a part's color and a terrain's in their own way
+    local box = part(V(40, 40, 40), C(0, 0, 0), WHITE, { Material = M.Slate })
+    local before = seen()
+    box.Color = Color3.new()
+    assert(seen() < 4, `black slate {seen()}`)
+    box.Color = WHITE
+    game:GetService("MaterialService").Use2022MaterialsXml = true
+    local after = seen()
+    assert(after - before > 15, `slate {before} {after}`)
+    box:Destroy()
+    T:SetMaterialColor(M.Slate, WHITE)
+    T:FillBlock(CFrame.new(0, 0, 0), V(40, 40, 40), M.Slate)
+    local new22 = seen()
+    game:GetService("MaterialService").Use2022MaterialsXml = false
+    local new, old = new22, seen()
+    assert(new - old > 15, `slate ground {old} {new}`)
+    T:Clear()
+    -- a slot has a color of its own, and shows bright pink once it's reset
+    game:GetService("MaterialService").Use2022MaterialsXml = true
+    T:SetMaterialSlot(30, M.Concrete, "", Color3.new(0, 0, 1))
+    local region = Region3.new(V(-20, -20, -20), V(20, 20, 20))
+    local cells = T:ReadVoxelChannels(region, 4, { "SolidMaterialIndex", "SolidOccupancy" })
+    for x = 1, 10 do
+        for y = 1, 10 do
+            for z = 1, 10 do
+                cells.SolidMaterialIndex[x][y][z], cells.SolidOccupancy[x][y][z] = 30, 1
+            end
+        end
+    end
+    T:WriteVoxelChannels(region, 4, cells)
+    local r, g, b = seen()
+    assert(b > 60 and r < 25 and g < 25, `slot {r} {g} {b}`)
+    T:ResetMaterialSlot(30)
+    r, g, b = seen()
+    assert(r > 100 and b > 100 and g < 10, `reset slot {r} {g} {b}`)
     "#,
     );
 }
