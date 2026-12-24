@@ -549,8 +549,10 @@ impl Light {
     // What the sky's color some way is multiplied with.
     fn tint(&self, way: Vec3) -> Vec3 {
         let up = way.y / way.abs().max_element();
-        let c = self.high.lerp(self.low, (0.73 - 0.78 * up).clamp(0.0, 1.0));
-        c * c
+        let part = (0.73 - 0.78 * up).clamp(0.0, 1.0);
+        let c = self.high.lerp(self.low, part);
+        let glow = self.glow_high.lerp(self.glow_low, part);
+        c * c + glow * glow
     }
 }
 
@@ -589,6 +591,9 @@ struct Light {
     // What the sky's colors are multiplied with, below the horizon and overhead.
     low: Vec3,
     high: Vec3,
+    // The faint glow it has outside the day, in the same way.
+    glow_low: Vec3,
+    glow_high: Vec3,
     // The sky's light on a face, as nine smooth waves over directions.
     waves: [Vec3; 9],
     // The same where the sky can't reach.
@@ -605,6 +610,8 @@ struct Light {
     fog: Option<(f32, f32, Vec3)>,
     air: Option<Air>,
     clouds: Option<Clouds>,
+    // The light of the sky on them, as waves.
+    dusk: [Vec3; 9],
 }
 
 // The sun or the moon: where it is, half its size at a distance of one, and its picture.
@@ -1737,7 +1744,12 @@ impl Scene {
         let sky = self.heaven(self.sky.mirrored(way), way);
         let sky = self.room.blurred(0.1, way).lerp(sky, open);
         let to = turned * (2.0 * turned.dot(eye)) - eye;
-        let (seen, mut seen_part) = self.found(behind, p, to);
+        // Far away, some ripples would send it down through the water.
+        let (seen, mut seen_part) = if to.dot(n) > 0.03 {
+            self.found(behind, p, to)
+        } else {
+            (Vec3::ZERO, 0.0)
+        };
         // The picture doesn't show the sides of things that would be mirrored back at it.
         seen_part *= (0.5 - 2.0 * to.dot(eye)).clamp(0.0, 1.0);
         let mirror = (1.063 - 2.32 * level).clamp(0.316, 1.0) * water.mirror.clamp(0.0, 1.0);
@@ -2452,9 +2464,25 @@ impl Scene {
         }
         let light = &self.light;
         let clouds = light.clouds.as_ref().and_then(|c| {
-            // Of the light of the sky they show what comes from beyond them.
-            let sky = round(&light.waves, self.view.transpose() * way) * light.diffuse;
-            c.over(way, self.view * light.toward, light.ambient + sky * 0.59)
+            // Of the light of the sky they show what comes from beyond them, more of it when
+            // the sun is low. The brighter of that and what is all around counts.
+            let toward = self.view * light.toward;
+            let up = toward.y.clamp(0.0, 1.0);
+            let more = 0.97 - 0.517 * up + 0.12 * up * up;
+            let sky = round(&light.dusk, way).max(Vec3::ZERO) * light.diffuse * more;
+            let (covered, own) = c.over(way, toward, (light.ambient * 0.976).max(sky))?;
+            // Fog and haze take from their light, and then from how much they cover.
+            let (thick, fog, offset) = match (&light.air, light.fog) {
+                (Some(air), _) => (1.445 * air.thick, sum, air.offset),
+                (None, Some((start, end, color))) => {
+                    (1.0 / (end - start.max(0.0)).max(1e-3), color, 0.0)
+                }
+                _ => return Some((covered, own)),
+            };
+            let lost = (1.0 - (-thick / (way.y * way.y + 0.0014)).exp()).min(0.68);
+            let left = 1.0 - lost * (1.0 - offset);
+            let own = own * (1.0 - lost) + fog * lost * covered.sqrt();
+            Some((covered * left * left, own))
         });
         if add == Vec3::ZERO && clouds.is_none() {
             return sum;
@@ -3770,7 +3798,10 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                     specular: t.get("specular")?,
                     low: vector(&t, "low")?,
                     high: vector(&t, "high")?,
+                    glow_low: vector(&t, "glowLow")?,
+                    glow_high: vector(&t, "glowHigh")?,
                     waves: [Vec3::ZERO; 9],
+                    dusk: [Vec3::ZERO; 9],
                     inside: [Vec3::ZERO; 9],
                     bodies: t
                         .get::<Vec<Table>>("bodies")?
@@ -3898,20 +3929,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 scene.light.sun *= clouds.get::<f32>("left")?;
             }
             scene.light.waves = scene.sky.light(|way| scene.light.tint(way));
-            let faint = |from: usize| -> mlua::Result<Vec3> {
-                let list: Vec<f32> = t.get("faint")?;
-                Ok(Vec3::from_slice(&list[from..from + 3]) / 1000.0)
-            };
-            let (up, aside) = (faint(0)?, faint(3)?);
-            let down = up * 0.35;
-            // The three as waves: a part all around, one that grows with height and one
-            // with its square.
-            let square = (up + down) / 2.0 - aside;
-            let waves = &mut scene.light.waves;
-            waves[0] += (aside + square / 3.0) / 0.282_095;
-            waves[1] += (up - down) / 2.0 / 0.488_603;
-            waves[6] -= square * 0.528_443;
-            waves[8] -= square * 0.915_304;
+            scene.light.dusk = scene.sky.light(|way| scene.light.tint(way).powf(2.0));
             scene.light.inside = scene.room.light(|_| Vec3::ONE);
             Ok(World { scene, eye })
         })?,
