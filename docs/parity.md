@@ -714,16 +714,16 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 625. [x] **ReplaceMaterial from Air.** (#106) It fills the empty voxels of the region, as in Studio.
 626. [x] **Thin haze.** (#106) The least Haze covers all below the horizon, and without any the Glare of an Atmosphere does nothing.
 627. [x] **Decals on round tops.** (#106) Pictures on the Top of cylinders and balls are drawn, the way round they have in Studio.
-628. [x] **Custom skies in pictures.** The six sides of a Sky, their clear pixels and SkyboxOrientation, and the light and the mirroring they give. A Sky with a side that can't be loaded is the default sky.
-629. [x] **Sun and moon pictures.** SunTextureId, MoonTextureId and their angular sizes, JPEG files among them, and how the moon fades in the morning.
-630. [x] **Stars in pictures.** StarCount and CelestialBodiesShown: as many and as bright as in Studio by the hour, each at a place of its own here.
-631. [x] **Highlights in pictures.** Fill and outline with their colors and transparency, DepthMode, an Adornee, and which one counts when there are several.
-632. [x] **Selection boxes in pictures.** SelectionBox, SurfaceSelection and SelectionSphere around parts and models, with LineThickness and SurfaceTransparency.
-633. [x] **Handle adornments in pictures.** Boxes, spheres, cylinders with InnerRadius and Angle, cones, pyramids, lines, images and wireframes, with their Shading, in their own colors whatever the light.
-634. [x] **Adornments on top.** AlwaysOnTop adornments are drawn over the finished picture by ZIndex.
-635. [x] **Handles in pictures.** Handles of both styles and ArcHandles, as large on the screen wherever they are, as in Studio.
-636. [x] **Captures without the interface.** What CaptureService takes with UICaptureMode None shows the world, and was black before. `Interface = false` does the same for `headless.screenshot`.
-637. [x] **Changes on what just moved.** A property that a script sets on an instance in the same step as it gives it another Parent reaches the clients. They kept the old value before.
+628. [x] **Custom skies in pictures.** (#107) The six sides of a Sky, their clear pixels and SkyboxOrientation, and the light and the mirroring they give. A Sky with a side that can't be loaded is the default sky.
+629. [x] **Sun and moon pictures.** (#107) SunTextureId, MoonTextureId and their angular sizes, JPEG files among them, and how the moon fades in the morning.
+630. [x] **Stars in pictures.** (#107) StarCount and CelestialBodiesShown: as many and as bright as in Studio by the hour, each at a place of its own here.
+631. [x] **Highlights in pictures.** (#107) Fill and outline with their colors and transparency, DepthMode, an Adornee, and which one counts when there are several.
+632. [x] **Selection boxes in pictures.** (#107) SelectionBox, SurfaceSelection and SelectionSphere around parts and models, with LineThickness and SurfaceTransparency.
+633. [x] **Handle adornments in pictures.** (#107) Boxes, spheres, cylinders with InnerRadius and Angle, cones, pyramids, lines, images and wireframes, with their Shading, in their own colors whatever the light.
+634. [x] **Adornments on top.** (#107) AlwaysOnTop adornments are drawn over the finished picture by ZIndex.
+635. [x] **Handles in pictures.** (#107) Handles of both styles and ArcHandles, as large on the screen wherever they are, as in Studio.
+636. [x] **Captures without the interface.** (#107) What CaptureService takes with UICaptureMode None shows the world, and was black before. `Interface = false` does the same for `headless.screenshot`.
+637. [x] **Changes on what just moved.** (#107) A property that a script sets on an instance in the same step as it gives it another Parent reaches the clients. They kept the old value before.
 
 ## Keeping it current
 
