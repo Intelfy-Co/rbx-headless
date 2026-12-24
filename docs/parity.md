@@ -634,6 +634,15 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 546. [x] **Round wheels.** (#97) The side of a cylinder touches straight below its axis, so one that lies still does not start to roll.
 547. [x] **Movers on heavy bodies.** (#97) LinearVelocity and AngularVelocity with an infinite force reach their speed at once however heavy the body is.
 548. [x] **JoinToOutsiders welds.** (#97) It makes Welds whatever the surfaces, as in Studio, where only MakeJoints makes hinges and motors, and a Motor surface's joint there is a RotateV.
+549. [x] **The order in which a player leaves.** The character goes first, then the PlayerGui, then `Team.PlayerRemoved` and `PlayerRemoving`, then the player, with immediate and with deferred signals. `PlayerRemoving` used to fire first, and `CharacterRemoving` twice.
+550. [x] **PlayerExitReason.** `PlayerRemoving` passes CreatorKick for a kick, Unknown for a script that removes the player, and whatever `headless.leave(player, reason)` is given.
+551. [x] **Scripts that remove a player.** `player:Destroy()` and `player.Parent = nil` make it leave, with every event. They used to take it out of the tree and nothing more.
+552. [x] **Who is still listed.** In `PlayerRemoving` the player is still in Players and on its team, but `GetPlayers`, `GetPlayerByUserId`, `GetPlayerFromCharacter`, `NumPlayers` and `Team:GetPlayers` leave it out, and it owns no parts.
+553. [x] **Characters of players who left.** They leave the tree and are destroyed about a second later, still holding their tool. They used to be destroyed at once.
+554. [x] **Players who left stay out.** Their Parent is locked, Team refuses with Studio's message and becomes nil, `Character` stays nil, and `LoadCharacter` and `InvokeClient` raise Studio's errors.
+555. [x] **Seats and tools when a character leaves the Workspace.** The seat is freed and the tool unequipped after `Workspace.ChildRemoved` and before `AncestryChanged`, not ahead of both.
+556. [x] **`Player:Clone()` returns nil.**
+557. [x] **HasAppearanceLoaded.** It stays true once an appearance has loaded, whatever Character is set to, and is false only while `LoadCharacter` makes a new one.
 
 ## Keeping it current
 

@@ -57,7 +57,7 @@ return function(host, env)
 	-- also hold `other`, where it comes from or goes to, hear nothing, though the
 	-- simulator's own modules do, with true after the instance. `tag` tells the tag
 	-- signals of each right after its ancestors.
-	local function toAncestors(from, key, o, other, primed, tag)
+	local function toAncestors(from, key, o, other, primed, tag, first)
 		local above = {}
 		while other do
 			above[other] = true
@@ -75,11 +75,13 @@ return function(host, env)
 			end
 			node = get(node, "Parent")
 		end
-		if not (told[1] or quiet[1] or tag) then
+		if not (told[1] or quiet[1] or tag or first) then
 			return
 		end
 		local list = branch(o, {})
-		for _, item in list do
+		local i = 1
+		while list[i] do
+			local item = list[i]
 			for _, entry in told do
 				if entry[1] then
 					entry[1]:fire(item)
@@ -88,9 +90,14 @@ return function(host, env)
 					unprime(entry[2], item)
 				end
 			end
+			if i == 1 and first then
+				first()
+				list = branch(o, {})
+			end
 			if tag then
 				tag(item)
 			end
+			i += 1
 		end
 		for _, event in quiet do
 			for _, item in list do
@@ -100,25 +107,36 @@ return function(host, env)
 	end
 	-- Before `o` leaves its parent for another one, or for none.
 	function host.leaving(o, from, to, tag)
-		if host.departing then
-			host.departing(o, to)
-		end
-		if host.letGo then
-			host.letGo(o, to)
-		end
 		local primed = primes(o, from, to)
-		if heard.DescendantRemoving or tag then
-			toAncestors(from, "DescendantRemoving", o, to, primed, tag)
+		local first, last
+		if host.quits and get(o, "ClassName") == "Player" then
+			first, last = host.quits(o, from, to)
+		end
+		if heard.DescendantRemoving or tag or first then
+			toAncestors(from, "DescendantRemoving", o, to, primed, tag, first)
 		elseif primed then
 			for model, part in primed do
 				unprime(model, part)
 			end
 		end
+		if last then
+			last()
+		end
 	end
 	-- After `o` went from one parent, or none, to another, or none.
 	function host.moved(o, from, to, tag)
+		if host.quit and from and get(o, "ClassName") == "Player" then
+			host.quit(o)
+		end
 		if from then
 			send(from, "ChildRemoved", o)
+			-- A character out of its Workspace gets up and lets go of its tools.
+			if host.departing then
+				host.departing(o, from, to)
+			end
+			if host.letGo then
+				host.letGo(o, to)
+			end
 		end
 		if to then
 			if heard.DescendantAdded or tag then

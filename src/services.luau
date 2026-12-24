@@ -1032,7 +1032,7 @@ return function(host, env, heartbeat, signal)
 		env.task.defer(function()
 			kicking[p] = nil
 			if p.Parent == players then
-				headless.leave(p)
+				headless.leave(p, Enum.PlayerExitReason.CreatorKick)
 			end
 		end)
 	end)

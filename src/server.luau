@@ -285,7 +285,7 @@ eventProperty("Players", "PlayerRemoving")
 method("Players", "GetPlayers", function(self)
 	local list = {}
 	for _, p in self:GetChildren() do
-		if p:IsA("Player") then
+		if p:IsA("Player") and not (host.hasLeft and host.hasLeft(p)) then
 			table.insert(list, p)
 		end
 	end
@@ -409,21 +409,6 @@ function headless.join(id, name)
 		end
 	end
 	return player
-end
-function headless.leave(player)
-	assert(player.Parent == players, "Player already left")
-	players.PlayerRemoving:fire(player)
-	if player.Character then
-		player.CharacterRemoving:fire(player.Character)
-		player.Character:Destroy()
-		player.Character = nil
-	end
-	headless.playerEvent("PlayerRemoving", player)
-	host.leaveTeam(player)
-	headless.disconnect(player)
-	host.disconnected(player)
-	player.Parent = nil
-	host.syncClients()
 end
 for i = 1, if host.play then 0 else host.players do
 	headless.join(i)
@@ -740,6 +725,7 @@ do
 	host.afterWrite.SignalBehavior = read
 end
 host.links(host, shared)
+host.leavers(host, shared, players)
 host.testing(host, shared, phases)
 host.engineErrors(host, shared, phases)
 host.libraries(host, shared, phases)

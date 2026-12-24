@@ -1680,6 +1680,7 @@ return function(host, env, world, heartbeat, signal)
 				"composition",
 				"libraries",
 				"links",
+				"quits",
 				"materials",
 				"changes",
 				"tools",
@@ -1904,6 +1905,12 @@ return function(host, env, world, heartbeat, signal)
 			error(`Property {obj.ClassName}.{k} is not safe to write in parallel`, 2)
 		end
 		local old = removed[obj]
+		if k == "Parent" and v and not old and host.hasLeft and host.hasLeft(obj) and get(obj, k) == nil then
+			error(`The Parent property of {obj.Name} is locked, current parent: NULL, new parent {v.Name}`, 0)
+		end
+		if k == "Team" and v and host.hasLeft(obj) and get(obj, "Parent") == nil then
+			error(`Failed to set {obj.Name}'s team because the player left the game`, 0)
+		end
 		if old then
 			if k == "Parent" then
 				if v == nil then
@@ -3454,7 +3461,8 @@ return function(host, env, world, heartbeat, signal)
 	end
 	function host.ownerOf(root, part)
 		if manual[root] then
-			return owners[root]
+			local owner = owners[root]
+			return if owner and host.hasLeft(owner) then nil else owner
 		end
 		-- One in a seat is still its player's, whatever the seat is joined to.
 		local model = (part or root):FindFirstAncestorOfClass("Model")
@@ -8502,10 +8510,13 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- A humanoid that leaves the Workspace leaves its seat or stops standing on a
 	-- platform at once, and takes its next state when it is back.
-	function host.departing(o, to)
+	function host.departing(o, from, to)
+		if from ~= world and not from:IsDescendantOf(world) then
+			return
+		end
 		for h, r in rigs do
 			local held = (r.state == S.Seated and (h.Sit or h.SeatPart)) or (r.state == S.PlatformStanding and h.PlatformStand)
-			if held and (h == o or h:IsDescendantOf(o)) and h:IsDescendantOf(world) and not (to and (to == world or to:IsDescendantOf(world))) then
+			if held and (h == o or h:IsDescendantOf(o)) and not (to and (to == world or to:IsDescendantOf(world))) then
 				if r.state == S.Seated then
 					host.seats.unseat(h, r)
 				else
@@ -10916,11 +10927,11 @@ return function(host, env, world, heartbeat, signal)
 			return event(o, key)
 		end)
 	end
-	-- The character whose appearance has loaded, per player.
+	-- Whether the last character loaded has its appearance, whatever Character is now.
 	local appeared, avatars = {}, {}
 	method("Player", "HasAppearanceLoaded", function(player)
 		player = host.original(player) or player
-		return appeared[player] ~= nil and appeared[player] == player.Character
+		return appeared[player] == true
 	end)
 	-- A character spawns on the player's RespawnLocation, or else on a random enabled
 	-- SpawnLocation in the Workspace that is Neutral or has the player's TeamColor,
@@ -11210,12 +11221,14 @@ return function(host, env, world, heartbeat, signal)
 			host.propertyChanged(player, "Character")
 		end
 		function host.assignCharacter(player, model)
+			if host.hasLeft(player) and model then
+				return true
+			end
 			if not isServer(player) or model ~= nil and typeof(model) ~= "Instance" then
 				return false
 			end
 			local old = get(player, "Character")
 			if old ~= model then
-				appeared[player] = nil
 				if old then
 					take(player, old)
 				end
@@ -11329,7 +11342,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			if not shown then
-				appeared[player] = model
+				appeared[player] = true
 			end
 			-- It is made with its root at the origin.
 			local root = own and model:FindFirstChild("HumanoidRootPart")
@@ -11338,7 +11351,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			give(player, model)
 			if shown then
-				appeared[player] = model
+				appeared[player] = true
 				player.CharacterAppearanceLoaded:fire(model)
 				if not model:FindFirstChild("HumanoidRootPart") then
 					error("Humanoid::ApplyDescription() Humanoid has no HumanoidRootPart", 0)
@@ -11384,6 +11397,9 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		local function queued(player, ...)
+			if host.hasLeft(player) then
+				error("LoadCharacter can only be called when Player is in the world", 0)
+			end
 			if not coroutine.isyieldable() then
 				load(player, ...)
 				return

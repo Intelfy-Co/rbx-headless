@@ -194,7 +194,7 @@ return function(host, env)
 			equip(tool, old, true)
 		end
 	end
-	-- A character that leaves its Workspace lets go of its tools first.
+	-- A character that leaves its Workspace lets go of its tools before AncestryChanged.
 	function host.letGo(o, to)
 		if not next(held) then
 			return

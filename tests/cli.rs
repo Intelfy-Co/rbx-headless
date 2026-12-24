@@ -6824,7 +6824,8 @@ fn play_clients_load_after_replicated_first_and_frames_step() {
             assert(p:HasAppearanceLoaded())
             p.Character:Destroy()
             p.Character = nil
-            assert(not p:HasAppearanceLoaded())
+            assert(p:HasAppearanceLoaded())
+            p.CharacterAdded:Once(function() assert(not p:HasAppearanceLoaded()) end)
             p:LoadCharacter()
             assert(seen == true and p:HasAppearanceLoaded())
             assert(headless.client(p, "return game.Players.LocalPlayer:HasAppearanceLoaded()"))
@@ -24442,6 +24443,65 @@ fn a_player_drives_a_car() {
         task.wait(1.5)
         assert(seat.AssemblyLinearVelocity.Magnitude < speed / 3, "it brakes once W is let go")
 "#,
+        ],
+        0,
+    );
+}
+
+// The order of the events is held by the recordings `quits` and `ousts`.
+#[test]
+fn players_leave_the_same_way_however_they_go() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"leaving","tree":{"$className":"DataModel","Workspace":{
+            "Pad":{"$className":"SpawnLocation","$properties":{"Anchored":true,"Size":[60,2,60]}}}}}"#,
+    )
+    .unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "4",
+            "-e",
+            r#"
+            local Players = game:GetService("Players")
+            task.wait(0.5)
+            local list = Players:GetPlayers()
+            local a, b, c, d = table.unpack(list)
+            local log, saved = {}, {}
+            for i, p in list do
+                local stats = Instance.new("IntValue")
+                stats.Name, stats.Value, stats.Parent = "Coins", i * 10, p
+                p.CharacterRemoving:Connect(function(model)
+                    table.insert(log, `{i}: character {model.Parent == workspace}`)
+                end)
+            end
+            Players.PlayerRemoving:Connect(function(p, reason)
+                saved[p] = p.Coins.Value
+                table.insert(log, `{table.find(list, p)}: {reason.Name} {p.Character} {#Players:GetPlayers()}`)
+            end)
+            local body = a.Character
+            a.Parent = nil
+            b:Destroy()
+            headless.leave(c)
+            headless.leave(d, Enum.PlayerExitReason.PlatformKick)
+            local want = {
+                "1: character true", "1: Unknown nil 3", "2: character true", "2: Unknown nil 2",
+                "3: character true", "3: Unknown nil 1", "4: character true", "4: PlatformKick nil 0",
+            }
+            assert(table.concat(log, ";") == table.concat(want, ";"), table.concat(log, ";"))
+            assert(saved[a] == 10 and saved[b] == 20 and saved[c] == 30 and saved[d] == 40)
+            assert(body.Parent == nil and #body:GetChildren() > 0)
+            task.wait(1.2)
+            assert(#body:GetChildren() == 0)
+            assert(not pcall(function() a.Parent = Players end) and not pcall(headless.leave, a))
+            assert(not pcall(a.LoadCharacter, a) and #workspace:GetChildren() > 0)
+            -- Another may join as the same user.
+            local again = headless.join(a.UserId, "Back")
+            assert(again ~= a and #Players:GetPlayers() == 1 and Players:GetPlayerByUserId(a.UserId) == again)
+        "#,
         ],
         0,
     );
