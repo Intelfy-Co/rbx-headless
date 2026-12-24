@@ -3205,6 +3205,23 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 	end
 	host.tell = tell
+	-- Does to every client's copy of one of the server's instances what was done to it, in
+	-- turn with what else the server sends.
+	function host.echo(obj, fn)
+		if clientOf(obj) then
+			return
+		end
+		for _, c in clients do
+			tell(c, function()
+				local copy = c.forward[obj]
+				if copy then
+					host.onCopy(copy, function()
+						fn(copy)
+					end)
+				end
+			end)
+		end
+	end
 	local function report(c, fn, loose)
 		table.insert(if loose then c.outLoose else c.out, fn)
 		host.phases.mail = true

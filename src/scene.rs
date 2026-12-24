@@ -4,6 +4,7 @@ use crate::lens;
 use crate::painter::Image;
 use glam::{Mat3, Vec3, vec3};
 use mlua::{Lua, Result, Table, UserData, UserDataMethods};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -40,6 +41,27 @@ struct Look {
     // How it is covered: 1 as a wedge, 2 as a corner wedge, 3 as what is round.
     slope: u8,
     board: Option<Board>,
+    flame: Option<Flame>,
+}
+
+// What a Beam, a Trail or a particle shines with. Its corners have a color each, in place of
+// the way they face, and how much of it shows, after their place on its picture.
+#[derive(Clone)]
+struct Flame {
+    influence: f32,
+    // Its Brightness, which LightInfluence takes the place of.
+    bright: f32,
+    // How much it adds to what is behind it instead of covering that: LightEmission.
+    adds: f32,
+    picture: Option<Image>,
+    // Whether its picture repeats.
+    wraps: bool,
+    // How near to what is behind it it starts to fade.
+    soft: f32,
+    // How far on the picture the next one of a flipbook is, and how much of it shows.
+    next: ([f32; 2], f32),
+    // Whether the middle of its picture is white and its color is not its picture's.
+    star: bool,
 }
 
 // What a SurfaceGui or BillboardGui shows: its LightInfluence, its Brightness, and the look
@@ -86,6 +108,17 @@ impl Triangle {
         let w = e.cross(r).dot(out) / area;
         self.lay[0] * (1.0 - v - w) + self.lay[1] * v + self.lay[2] * w
     }
+    // What its corners have there, for a flame: its color, and its place and how much shows.
+    fn burns(&self, ray: Vec3) -> (Vec3, Vec3) {
+        let (e, f) = (self.at[1] - self.at[0], self.at[2] - self.at[0]);
+        let out = e.cross(f);
+        let r = ray * (out.dot(self.at[0]) / out.dot(ray)) - self.at[0];
+        let area = out.length_squared();
+        let v = (r.cross(f).dot(out) / area).clamp(0.0, 1.0);
+        let w = (e.cross(r).dot(out) / area).clamp(0.0, 1.0 - v);
+        let mix = |c: &[Vec3; 3]| c[0] * (1.0 - v - w) + c[1] * v + c[2] * w;
+        (mix(&self.normal), mix(&self.lay))
+    }
 }
 
 // A PointLight, SpotLight or SurfaceLight.
@@ -100,6 +133,38 @@ struct Lamp {
     shadows: bool,
     // The looks of the part it is in, which it shines through.
     own: (u32, u32),
+}
+
+impl Lamp {
+    // Which way it is from a place, and how much of its light gets there.
+    fn reach(&self, p: Vec3, range: f32) -> (Vec3, f32) {
+        let mut from = self.at;
+        if let Some((a, b)) = self.sheet {
+            let off = p - from;
+            from += a * (off.dot(a) / a.length_squared()).clamp(-1.0, 1.0);
+            from += b * (off.dot(b) / b.length_squared()).clamp(-1.0, 1.0);
+        }
+        let to = from - p;
+        let far = to.length().max(1e-4);
+        let x = far / range;
+        let toward = to / far;
+        if x >= 1.0 {
+            return (toward, 0.0);
+        }
+        // Full light over most of its range.
+        let y = 5.78 * (1.0 - x * x).powi(2);
+        let mut much = y / (1.0 + y.powi(7)).powf(1.0 / 7.0);
+        if let Some((way, least)) = self.cone {
+            let u = (-toward.dot(way) - least) / (1.0 - least).max(1e-4);
+            much *= u.clamp(0.0, 1.0).powi(2);
+            if self.sheet.is_some() && much > 0.0 {
+                // The further from its middle, the wider it shines.
+                let level = -toward.dot(way);
+                much *= level.powf(-0.26 * (from - self.at).length().min(8.0));
+            }
+        }
+        (toward, much)
+    }
 }
 
 // What an Atmosphere does.
@@ -406,6 +471,9 @@ struct Light {
     air: Option<Air>,
 }
 
+// How much of each lamp's light the middles of cells get.
+type Glows = HashMap<(usize, [i32; 3]), f32>;
+
 struct Scene {
     // Drawn for a ViewportFrame: without a sky behind it, in the colors shown.
     bare: bool,
@@ -429,6 +497,8 @@ struct Scene {
     shells: Vec<(Vec3, f32)>,
     open: Option<Open>,
     lamps: Vec<Lamp>,
+    // The lamps' light in the cells that beams and particles are in.
+    glows: OnceLock<HashMap<[i32; 3], Vec3>>,
     bloom: lens::Bloom,
     blur: f32,
     grade: Option<lens::Grade>,
@@ -684,8 +754,10 @@ impl Tree {
                 let [p, q, r] = t.at;
                 let (e, f) = (q - p, r - p);
                 let c = way.cross(f);
+                // Shade comes from the sides that face the light, so what lies low over a
+                // place still shades it.
                 let det = e.dot(c);
-                if det < 1e-12 {
+                if det > -1e-12 {
                     continue;
                 }
                 let s = (from - p) / det;
@@ -912,33 +984,9 @@ impl Scene {
     ) {
         let eye = -p.normalize_or_zero();
         for lamp in &self.lamps {
-            let mut from = lamp.at;
-            if let Some((a, b)) = lamp.sheet {
-                let off = p - from;
-                from += a * (off.dot(a) / a.length_squared()).clamp(-1.0, 1.0);
-                from += b * (off.dot(b) / b.length_squared()).clamp(-1.0, 1.0);
-            }
-            let to = from - p;
-            let far = to.length().max(1e-4);
-            let x = far / (lamp.range + 0.12);
-            let toward = to / far;
+            let (toward, mut much) = lamp.reach(p, lamp.range + 0.12);
             let facing = n.dot(toward);
-            if x >= 1.0 || facing <= 0.0 {
-                continue;
-            }
-            // Full light over most of its range.
-            let y = 5.78 * (1.0 - x * x).powi(2);
-            let mut much = y / (1.0 + y.powi(7)).powf(1.0 / 7.0);
-            if let Some((way, least)) = lamp.cone {
-                let u = (-toward.dot(way) - least) / (1.0 - least).max(1e-4);
-                much *= u.clamp(0.0, 1.0).powi(2);
-                if lamp.sheet.is_some() && much > 0.0 {
-                    // The further from its middle, the wider it shines.
-                    let level = -toward.dot(way);
-                    much *= level.powf(-0.26 * (from - lamp.at).length().min(8.0));
-                }
-            }
-            if much <= 0.0 {
+            if much <= 0.0 || facing <= 0.0 {
                 continue;
             }
             if lamp.shadows {
@@ -952,6 +1000,191 @@ impl Scene {
             let light = lamp.color * much * facing;
             out.push((light, (eye + toward).normalize_or_zero()));
         }
+    }
+
+    // The lamps' light in the air, which beams and particles have. It is known for cells of
+    // 4 studs, each the mean of 27 around it, and mixed between their middles.
+    fn glow(&self, tree: &Tree, p: Vec3) -> Vec3 {
+        let (low, t) = self.within(p);
+        let mut sum = Vec3::ZERO;
+        for i in 0..8 {
+            let d = [i & 1, i >> 1 & 1, i >> 2];
+            let part = |k: usize| if d[k] == 1 { t[k] } else { 1.0 - t[k] };
+            let cell = [0, 1, 2].map(|k| low[k] + d[k]);
+            let light = match self.glows.get().and_then(|g| g.get(&cell)) {
+                Some(light) => *light,
+                None => self.mean(tree, cell, &mut HashMap::new()),
+            };
+            sum += light * part(0) * part(1) * part(2);
+        }
+        sum
+    }
+    // The lowest of the 8 cells whose middles are around a place, and how far it is from that.
+    fn within(&self, p: Vec3) -> ([i32; 3], Vec3) {
+        let p = (self.view * p + self.eye) / CELL - 0.5;
+        let f = p.floor();
+        ([f.x as i32, f.y as i32, f.z as i32], p - f)
+    }
+    // The light of all the cells that something drawn is in.
+    fn glows(&self, tree: &Tree) -> HashMap<[i32; 3], Vec3> {
+        let (mut out, mut own) = (HashMap::new(), HashMap::new());
+        for t in &self.triangles {
+            let flame = self.looks[t.look as usize].flame.as_ref();
+            if !flame.is_some_and(|f| f.influence > 0.0) {
+                continue;
+            }
+            let (e, f) = (t.at[1] - t.at[0], t.at[2] - t.at[0]);
+            let steps = |v: Vec3| (v.length() / 2.0).ceil().clamp(1.0, 512.0) as usize;
+            let (n, m) = (steps(e).max(steps(f)), steps(f - e).max(1));
+            for i in 0..=n {
+                for j in 0..=m {
+                    let (a, b) = (i as f32 / n as f32, j as f32 / m as f32);
+                    let (low, _) = self.within(t.at[0] + (e * (1.0 - b) + f * b) * a);
+                    for k in 0..8 {
+                        let cell = [low[0] + (k & 1), low[1] + (k >> 1 & 1), low[2] + (k >> 2)];
+                        out.entry(cell)
+                            .or_insert_with(|| self.mean(tree, cell, &mut own));
+                    }
+                }
+            }
+        }
+        out
+    }
+    fn mean(&self, tree: &Tree, cell: [i32; 3], own: &mut Glows) -> Vec3 {
+        let middle = (Vec3::from_array(cell.map(|v| v as f32)) + 0.5) * CELL - self.eye;
+        let mut all = Vec3::ZERO;
+        for (n, lamp) in self.lamps.iter().enumerate() {
+            // A lamp lights the cells that a box around its range touches.
+            let half = lamp.sheet.map_or(Vec3::ZERO, |(a, b)| {
+                (self.view * a).abs() + (self.view * b).abs()
+            });
+            let off = (middle - self.view * lamp.at).abs() - half;
+            if off.max_element() > lamp.range + CELL / 2.0 {
+                continue;
+            }
+            let mut sum = 0.0;
+            for i in 0..27 {
+                let d = [i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1];
+                let cell = [0, 1, 2].map(|k| cell[k] + d[k]);
+                sum += *own
+                    .entry((n, cell))
+                    .or_insert_with(|| self.cell(tree, lamp, cell));
+            }
+            all += lamp.color * (sum / 27.0);
+        }
+        all
+    }
+    fn cell(&self, tree: &Tree, lamp: &Lamp, cell: [i32; 3]) -> f32 {
+        let back = self.view.transpose();
+        let middle = (Vec3::from_array(cell.map(|v| v as f32)) + 0.5) * CELL - self.eye;
+        // The light of long ranges ends a little sooner than on parts.
+        let range = lamp.range - 0.042 * (lamp.range - 8.0).max(0.0);
+        let (_, much) = lamp.reach(back * middle, range);
+        if much <= 0.0 || !lamp.shadows {
+            return much;
+        }
+        let open = (0..8).filter(|i| {
+            let off = [i & 1, i >> 1 & 1, i >> 2].map(|v| v as f32 - 0.5);
+            let p = back * (middle + Vec3::from_array(off) * CELL);
+            let to = lamp.at - p;
+            let far = to.length().max(1e-4);
+            let own = (u32::MAX, true);
+            !tree.blocked(
+                &self.triangles,
+                own,
+                p,
+                to / far,
+                (0.02, far - 0.05),
+                lamp.own,
+            )
+        });
+        much * open.count() as f32 / 8.0
+    }
+
+    // A place on a beam, a trail or a particle. The light on it is the same whichever way
+    // it faces: all of the sun's, and the mean of the sky's.
+    fn flame(&self, flame: &Flame, tree: &Tree, t: &Triangle, ray: Vec3, p: Vec3) -> (Vec3, f32) {
+        let (mut c, lay) = t.burns(ray);
+        let mut part = lay.z;
+        if let Some(picture) = &flame.picture {
+            let (wide, high) = (picture.size().0 as f32, picture.size().1 as f32);
+            let step = 1.0 / self.scale as f32;
+            let on = |d: Vec3| {
+                let at = t.on(ray + d);
+                (at.x * wide, at.y * high)
+            };
+            let (at, right, down) = (on(Vec3::ZERO), on(Vec3::X * step), on(Vec3::Y * -step));
+            let long = |q: (f32, f32)| {
+                let (x, y) = (q.0 - at.0, q.1 - at.1);
+                (x * x + y * y).sqrt()
+            };
+            // Unlike a part's, its picture is as blurred both ways where it is seen aslant.
+            let small = long(right).max(long(down)).max(1.0) as f64;
+            let mut sum = [0.0f32; 4];
+            let ([du, dv], mix) = flame.next;
+            for (much, off) in [(1.0 - mix, (0.0, 0.0)), (mix, (du * wide, dv * high))] {
+                if much <= 0.0 {
+                    continue;
+                }
+                let (u, v) = (at.0 + off.0, at.1 + off.1);
+                let c = picture.sample(u as f64, v as f64, small, false, flame.wraps);
+                for (to, c) in sum.iter_mut().zip(c) {
+                    *to += c as f32 * much / 255.0;
+                }
+            }
+            if flame.star {
+                let white = (2.4 * (sum[3] - 0.46)).clamp(0.0, 1.0);
+                c = c.lerp(Vec3::splat(c.max_element().max(1.0)), white);
+            } else {
+                c *= vec3(sum[0], sum[1], sum[2]);
+            }
+            part *= sum[3];
+        }
+        if part <= 0.0 {
+            return (Vec3::ZERO, 0.0);
+        }
+        let mix = flame.influence.clamp(0.0, 1.0).sqrt();
+        let mut sum = Vec3::splat(flame.bright * (1.0 - mix));
+        if mix > 0.0 {
+            let light = &self.light;
+            let toward = light.toward;
+            let lit = if light.shadows {
+                let to = (toward, light.soft, f32::MAX, (0, 0));
+                self.lit(tree, (u32::MAX, true), p, toward, 1.0, to)
+            } else {
+                1.0
+            };
+            let mut on = light.ambient + light.sun * lit;
+            if !self.lamps.is_empty() {
+                on += self.glow(tree, p);
+            }
+            let open = match &self.open {
+                Some(open) => open.at(self.view * p + self.eye),
+                None => 1.0,
+            };
+            on += (light.indoor - light.ambient) * (1.0 - open);
+            if light.diffuse > 0.0 {
+                let mean = |waves: &[Vec3; 9]| waves[0] * 0.282_095;
+                on += mean(&light.inside).lerp(mean(&light.waves), open) * light.diffuse;
+            }
+            sum += on * mix;
+        }
+        let mut c = c * c * sum * 0.97;
+        // What it adds to the light behind it gets no color from fog or haze.
+        let covers = 1.0 - flame.adds.clamp(0.0, 1.0);
+        let far = p.length();
+        if self.light.air.is_some() {
+            let haze = self.faded(Vec3::ZERO, ray, far);
+            c = c * (self.faded(Vec3::ONE, ray, far) - haze) + haze * covers;
+        } else if let Some((start, end, color)) = self.light.fog {
+            let t = 0.855 * ((far - start) / (end - start).max(1e-3)).clamp(0.0, 1.0);
+            let root = |c: Vec3| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt());
+            let mix = root(c) * (1.0 - t) + root(color) * (t * covers);
+            c = mix * mix;
+        }
+        // What only adds may add more than all of its color.
+        let most = if flame.adds >= 1.0 { f32::MAX } else { 1.0 };
+        (c, part.min(most))
     }
 
     // The light a triangle sends along a ray, and how much it hides of what is behind.
@@ -971,6 +1204,9 @@ impl Scene {
         }
         let light = &self.light;
         let facing = n.dot(light.toward);
+        if let Some(flame) = &look.flame {
+            return self.flame(flame, tree, t, ray, p);
+        }
         if let Some(board) = &look.board {
             return self.board(board, tree, t, ray, p, n);
         }
@@ -1299,6 +1535,9 @@ impl Scene {
         } else {
             Tree::new(&[], &[])
         };
+        if !self.lamps.is_empty() {
+            let _ = self.glows.set(self.glows(&tree));
+        }
         let corners = if self.bare {
             vec![1.0; self.w * self.h]
         } else {
@@ -1385,6 +1624,9 @@ impl Scene {
             .collect();
         for p in through {
             let t = &self.triangles[p.of as usize];
+            let flame = &self.looks[t.look as usize].flame;
+            let adds = flame.as_ref().map_or(0.0, |f| f.adds.clamp(0.0, 1.0));
+            let soft = flame.as_ref().map_or(0.0, |f| f.soft);
             let mut last = (usize::MAX, Vec3::ZERO, 0.0);
             self.cover(p, y0, y1, &SAMPLES, |i, k, at| {
                 // What lies right on a face still shows.
@@ -1397,9 +1639,14 @@ impl Scene {
                     }
                     // Colors mix, not the light of them.
                     let root = |c: Vec3| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt());
-                    let c = root(out[i][k]).lerp(root(last.1), last.2);
+                    let mut shows = last.2;
+                    if soft > 0.0 && depth[i][k] > 0.0 {
+                        shows *= ((1.0 / depth[i][k] - 1.0 / at) / soft).clamp(0.0, 1.0);
+                    }
+                    let part = shows * (1.0 - adds);
+                    let c = root(out[i][k]) * (1.0 - part) + root(last.1) * shows;
                     out[i][k] = c * c;
-                    hides[i][k] += (1.0 - hides[i][k]) * last.2;
+                    hides[i][k] += (1.0 - hides[i][k]) * part;
                 }
             });
         }
@@ -1954,6 +2201,7 @@ impl Scene {
             half: Vec3::ONE,
             slope: 0,
             board: None,
+            flame: None,
         });
         Ok(self.looks.len() as u32 - 1)
     }
@@ -2158,6 +2406,66 @@ impl UserData for World {
                 w.scene.put(list.into_iter(), size, &at, look, w.eye);
                 if let Some(far) = w.scene.far.last_mut() {
                     *far = order;
+                }
+                Ok(())
+            },
+        );
+        // Beams and particles: four corners for each piece of them, each with its place in the
+        // world, its color, how much of it shows, and its place on the picture. Particles
+        // have a distance, a softness and the next picture of a flipbook each.
+        type Own = Option<Vec<f32>>;
+        methods.add_method_mut(
+            "flame",
+            |_, w, (list, look, own): (Vec<f64>, Table, Own)| {
+                let s = &mut w.scene;
+                let papers = papers(&look)?;
+                let flame = Flame {
+                    influence: look.get("influence")?,
+                    bright: look.get("glow")?,
+                    adds: look.get("adds")?,
+                    picture: papers.into_iter().next().map(|p| p.picture),
+                    wraps: look.get("wraps")?,
+                    soft: 0.0,
+                    next: ([0.0; 2], 0.0),
+                    star: look.get::<Option<bool>>("star")?.unwrap_or(false),
+                };
+                let far: Option<f32> = look.get("far")?;
+                let mut look = s.look(&look)?;
+                s.looks[look as usize].flame = Some(flame.clone());
+                s.looks[look as usize].papers.clear();
+                s.far.push(far.unwrap_or(0.0));
+                let back = s.view.transpose();
+                for (i, four) in list.chunks_exact(36).enumerate() {
+                    if let Some(own) = own.as_ref().and_then(|o| o.get(i * 5..i * 5 + 5)) {
+                        let mut mine = s.looks[look as usize].clone();
+                        mine.flame = Some(Flame {
+                            soft: own[1],
+                            next: ([own[2], own[3]], own[4]),
+                            ..flame.clone()
+                        });
+                        s.looks.push(mine);
+                        s.far.push(own[0]);
+                        look = s.looks.len() as u32 - 1;
+                    }
+                    let corner = |i: usize| {
+                        let c = &four[i * 9..i * 9 + 9];
+                        let off = [0, 1, 2].map(|k| (c[k] - w.eye[k]) as f32);
+                        (
+                            back * Vec3::from_array(off),
+                            vec3(c[3] as f32, c[4] as f32, c[5] as f32),
+                            vec3(c[7] as f32, c[8] as f32, c[6] as f32),
+                        )
+                    };
+                    for list in [[0, 1, 2], [0, 2, 3]] {
+                        let list = list.map(corner);
+                        s.triangles.push(Triangle {
+                            at: list.map(|c| c.0),
+                            normal: list.map(|c| c.1),
+                            look,
+                            lay: list.map(|c| c.2),
+                            faces: 0,
+                        });
+                    }
                 }
                 Ok(())
             },
@@ -2374,6 +2682,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 shells: Vec::new(),
                 open: None,
                 lamps: Vec::new(),
+                glows: Default::default(),
                 bloom: lens::Bloom {
                     intensity: 1.0,
                     size: 24.0,

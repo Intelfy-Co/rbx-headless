@@ -24636,6 +24636,16 @@ fn the_world_is_drawn_from_the_camera() {
             roof.CastShadow = false
             local lit = shade()
             assert(dark < lit * 0.8, `{dark} {lit}`)
+            -- a see-through box on the ground shades what is right under it
+            local low = part("Part", V(8, 3, 8), C(far + V(485, -2.99, 0)), Color3.new(1, 1, 1))
+            low.Transparency = 0.5
+            local function under()
+                return (look(far + V(485, 20, 0.1), far + V(485, -5, 0))(100, 60))
+            end
+            local shaded = under()
+            low.CastShadow = false
+            assert(shaded < under() - 8, `{shaded} {under()}`)
+            low.Parent = nil
             roof.CastShadow, light.GlobalShadows = true, false
             assert(shade() == lit)
             -- interface over the world, or by itself
@@ -25199,6 +25209,209 @@ fn air_and_fog_hide_what_is_far() {
     air.Glare = 10
     less(plain, all(look(at, at + toward), 100), "glare")
     "#,
+    );
+}
+
+#[test]
+fn beams_particles_trails_and_explosions_are_drawn() {
+    pictures(
+        r##"
+    local flat = "rbxassetid://77"
+    headless.images = { [77] = { Color = WHITE } }
+    light.Ambient = WHITE
+    local far = V(0, 0, 10)
+    local function anchor(at, more)
+        return part(V(0.2, 0.2, 0.2), C(at), WHITE, { Transparency = 1, CanCollide = false })
+    end
+    -- A beam has the width, the colors and the see-through of its settings, faces the camera
+    -- and bends by its curves.
+    local wall = part(V(60, 60, 1), C(0, 0, -5), Color3.new())
+    local a, b = anchor(V(-4, 0, 0)), anchor(V(4, 0, 0))
+    local a0, a1 = new("Attachment", a), new("Attachment", b)
+    local beam = new("Beam", workspace, {
+        Attachment0 = a0, Attachment1 = a1, Width0 = 2, Width1 = 2, LightInfluence = 0, FaceCamera = true,
+        Color = ColorSequence.new(Color3.new(1, 0, 0), Color3.new(0, 0, 1)), Transparency = NumberSequence.new(0),
+    })
+    local at = look(far, V(0, 0, 0))
+    local r1, _, b1 = at(50, 50)
+    local r2, _, b2 = at(110, 50)
+    assert(r1 > 150 and b1 < 130 and b2 > 150 and r2 < 130, `ends {r1} {b1} {r2} {b2}`)
+    assert(all(at, 80, 25) == all(at, 5, 5) and all(at) > 200, "as wide as it says")
+    beam.CurveSize0, beam.CurveSize1 = 6, 6
+    a0.CFrame, a1.CFrame = CFrame.Angles(0, 0, math.pi / 2), CFrame.Angles(0, 0, -math.pi / 2)
+    at = look(far, V(0, 0, 0))
+    assert(all(at) == all(at, 5, 5) and all(at, 80, 11) > 200, "bent up")
+    beam.CurveSize0, beam.CurveSize1, beam.Enabled = 0, 0, false
+    assert(all(look(far, V(0, 0, 0))) == all(at, 5, 5), "off")
+    -- With LightEmission it adds to what is behind it.
+    wall.Color = Color3.new(0, 0.5, 0)
+    beam.Color, beam.Enabled = ColorSequence.new(Color3.new(0.5, 0, 0)), true
+    local r, g = look(far, V(0, 0, 0))(80, 50)
+    assert(r > 80 and g < 10, `covers {r} {g}`)
+    beam.LightEmission = 1
+    r, g = look(far, V(0, 0, 0))(80, 50)
+    assert(r > 80 and g > 80, `adds {r} {g}`)
+    beam:Destroy()
+    wall.Color = Color3.new()
+
+    -- Particles: where they go, how big they are and how they look as they age.
+    local source = anchor(V(0, 0, 0))
+    local e = new("ParticleEmitter", source, {
+        Rate = 0, Texture = flat, Lifetime = NumberRange.new(4), Speed = NumberRange.new(2), LightInfluence = 0,
+        Size = NumberSequence.new(1, 3), Color = ColorSequence.new(WHITE, Color3.new(1, 0, 0)),
+        Rotation = NumberRange.new(0), SpreadAngle = Vector2.zero,
+    })
+    task.wait(0.1)
+    e:Emit(1)
+    at = look(far, V(0, 0, 0))
+    local _, _, blue = at(80, 48)
+    assert(blue > 200, `white {blue}`)
+    task.wait(1.9)
+    e.TimeScale = 0
+    at = look(far, V(0, 0, 0))
+    local red, _, less_blue = at(80, 17)
+    assert(red > 200 and less_blue < 160, `up and reddened {red} {less_blue}`)
+    assert(all(at, 80, 48) < 200, "gone from its start")
+    assert(at(95, 17) > 200, "wider")
+    e:Clear()
+    -- The newest of those as near is on top, and a nearer emitter covers one behind.
+    e.TimeScale, e.Speed, e.Size = 1, NumberRange.new(0), NumberSequence.new(3)
+    local front = new("ParticleEmitter", anchor(V(0, 0, 2)), {
+        Rate = 0, Texture = flat, Lifetime = NumberRange.new(9), Speed = NumberRange.new(0), LightInfluence = 0,
+        Size = NumberSequence.new(3), Color = ColorSequence.new(Color3.new(0, 0, 1)), Rotation = NumberRange.new(0),
+    })
+    task.wait(0.1)
+    e.Color = ColorSequence.new(Color3.new(1, 0, 0))
+    front:Emit(1)
+    e:Emit(1)
+    r, _, b1 = look(far, V(0, 0, 0))(80, 50)
+    assert(b1 > 200 and r < 30, `the nearer one {r} {b1}`)
+    e.ZOffset = 4
+    r, _, b1 = look(far, V(0, 0, 0))(80, 50)
+    assert(r > 200 and b1 < 30, `moved nearer {r} {b1}`)
+    e:Destroy()
+    front:Destroy()
+
+    -- A trail lies where its attachments were.
+    local mover = anchor(V(-3, 0, 0))
+    new("Trail", mover, {
+        Attachment0 = new("Attachment", mover, { Position = V(0, 1, 0) }),
+        Attachment1 = new("Attachment", mover, { Position = V(0, -1, 0) }),
+        Lifetime = 5, LightInfluence = 0, Color = ColorSequence.new(Color3.new(0, 0, 1)), Transparency = NumberSequence.new(0),
+    })
+    task.wait(0.2)
+    for i = 1, 6 do
+        mover.CFrame = C(-3 + i, 0, 0)
+        task.wait(0.05)
+    end
+    at = look(far, V(0, 0, 0))
+    local _, _, on = at(75, 50)
+    local _, _, off = at(130, 50)
+    assert(on > 200 and off < 60, `trail {on} {off}`)
+    mover:Destroy()
+
+    -- An explosion glows white, dims in its middle, and is over after two seconds.
+    wall.Color = Color3.new(0, 0.3, 0)
+    local dark = all(look(V(0, 0, 40), V(0, 0, 0)), 80, 32)
+    local boom = new("Explosion", workspace, { Position = V(0, 0, 0), BlastPressure = 0 })
+    local first = look(V(0, 0, 40), V(0, 0, 0))
+    assert(all(first, 80, 38) > 700 and all(first) > 600, "a flash")
+    task.wait(0.5)
+    local late = look(V(0, 0, 40), V(0, 0, 0))
+    less(all(late), 330, "burnt out")
+    task.wait(1.6)
+    assert(all(look(V(0, 0, 40), V(0, 0, 0)), 80, 32) == dark, "over")
+"##,
+    );
+}
+
+// How often the particles of a Fire, a Smoke and Sparkles start and how long they last, for
+// which only clients count.
+#[test]
+fn fire_smoke_and_sparkles_burn_on_clients() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local world = headless.clientGame(p).Workspace
+        local part = Instance.new("Part")
+        part.Anchored = true
+        for _, class in { "Fire", "Smoke", "Sparkles" } do
+            Instance.new(class).Parent = part
+        end
+        part.Parent = workspace
+        task.wait(6)
+        local copy = world.Part
+        local function count(class, low, high)
+            local n = headless.embers(copy[class])
+            assert(n >= low and n <= high, `{class} {n}`)
+        end
+        -- 60 flames a second for 1.385 seconds, and 45 of its second color for 2.2.
+        count("Fire", 180, 183)
+        count("Smoke", 29, 31)
+        count("Sparkles", 41, 43)
+        assert(headless.embers(part.Fire) == 0, "the server has none")
+        part.Fire.Enabled = false
+        part.Smoke.TimeScale = 0
+        task.wait(2.5)
+        count("Fire", 0, 0)
+        count("Smoke", 29, 31)
+        part.Smoke.TimeScale, part.Smoke.Enabled = 1, false
+        part.Sparkles.Enabled = false
+        task.wait(2)
+        count("Sparkles", 0, 0)
+        count("Smoke", 16, 19)
+        part.Parent = nil
+    "#,
+        ],
+        0,
+    );
+}
+
+// The server's Emit and Clear reach every client's copy.
+#[test]
+fn a_servers_emit_reaches_clients() {
+    run(
+        &[
+            "--empty",
+            "--clients",
+            "2",
+            "-e",
+            r#"
+        local function made(name)
+            local part = Instance.new("Part")
+            part.Name, part.Anchored = name, true
+            local e = Instance.new("ParticleEmitter")
+            e.Rate, e.Lifetime = 0, NumberRange.new(60)
+            e.Parent, part.Parent = part, workspace
+            return e
+        end
+        for _, p in game.Players:GetPlayers() do
+            headless.clientGame(p)
+        end
+        local early, late = made("Early"), made("Late")
+        early:Emit(3)
+        task.wait(0.5)
+        late:Emit(5)
+        task.wait(0.2)
+        for _, p in game.Players:GetPlayers() do
+            local world = headless.clientGame(p).Workspace
+            assert(headless.particles(world.Late.ParticleEmitter) == 5)
+            assert(headless.particles(world.Early.ParticleEmitter) == 3, "with the copy")
+        end
+        late:Clear()
+        task.wait(0.2)
+        for _, p in game.Players:GetPlayers() do
+            assert(headless.particles(headless.clientGame(p).Workspace.Late.ParticleEmitter) == 0)
+        end
+        assert(headless.emitted == 8, "each counts once")
+    "#,
+        ],
+        0,
     );
 }
 
