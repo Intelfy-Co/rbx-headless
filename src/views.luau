@@ -518,8 +518,9 @@ return function(host, env)
 		return out
 	end
 
-	-- How much of the sun is left under Clouds, by Cover.
-	local DIMMED = { { 0.6, 1 }, { 0.75, 0.72 }, { 1, 0.587 } }
+	-- How thick Clouds are for the ground, by Cover: times their Density, all the sun is left
+	-- under 0 and the least of it under 1 and more.
+	local THICK = { { 0, 0 }, { 0.4, 0 }, { 0.5, 0.133 }, { 0.55, 0.163 }, { 0.6, 0.309 }, { 0.65, 0.479 }, { 0.7, 0.731 }, { 0.75, 1.31 }, { 1, 4.34 } }
 	-- How much of the sky a haze covers, by Haze, at the heights in src/scene.rs. Below
 	-- the horizon the least of it covers all.
 	local HAZE = {
@@ -731,7 +732,10 @@ return function(host, env)
 			return nil
 		end
 		local far = blow(world)
+		-- Under many clouds there is less sun everywhere, not only in their shade.
+		local thick = math.min(hourly(THICK, clouds.Cover)[1] * clouds.Density, 1)
 		return {
+			left = 1 - 0.514 * thick * thick * (3 - 2 * thick),
 			cover = math.clamp(clouds.Cover, 0, 1),
 			density = math.clamp(clouds.Density, 0, 1),
 			color = { clouds.Color.R, clouds.Color.G, clouds.Color.B },
@@ -1082,10 +1086,6 @@ return function(host, env)
 		set.w, set.h, set.fov, set.camera = w, h, camera.FieldOfView, parts(camera.CFrame)
 		set.sky, set.room = heavens(lighting:FindFirstChildOfClass("Sky")), host.studioSky(true)
 		set.clouds = clouded(world)
-		if set.clouds then
-			-- Under many clouds there is less sun everywhere, not only in their shade.
-			set.brightness *= hourly(DIMMED, set.clouds.cover)[1]
-		end
 		local scene = host.scene(set)
 		local list = world:GetDescendants()
 		local lamps, looks = put(scene, list, marked(game, scene, list))
