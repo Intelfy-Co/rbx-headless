@@ -56,7 +56,9 @@ fn soften(from: &[Vec3], w: usize, h: usize, wide: f32, dark: bool) -> Vec<Vec3>
 pub fn glow(colors: &mut [Vec3], w: usize, h: usize, bloom: &Bloom) {
     let over = |c: Vec3| {
         let most = c.max_element().max(1e-6);
-        c / most * (most.min(4.0) - bloom.threshold).max(0.0) * bloom.intensity
+        // It starts a little before the threshold.
+        let past = (most.min(3.97) - bloom.threshold + 0.03).clamp(0.0, most);
+        c / most * past * bloom.intensity
     };
     if colors.iter().all(|c| over(*c) == Vec3::ZERO) {
         return;
@@ -65,7 +67,7 @@ pub fn glow(colors: &mut [Vec3], w: usize, h: usize, bloom: &Bloom) {
     let (a, b) = (SPREAD[i - 1], SPREAD[i]);
     let t = ((bloom.size - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
     let parts: [f32; 4] = std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * t);
-    let stays = 4.5 - parts.iter().sum::<f32>();
+    let stays = 4.25 - parts.iter().sum::<f32>();
     let mut all: Vec<Vec3> = colors.iter().map(|c| over(*c) * stays).collect();
     // What spreads is the mean of squares of 10 pixels: a thin line glows less for its
     // size than something wide.

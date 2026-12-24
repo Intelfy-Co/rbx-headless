@@ -1,4 +1,5 @@
 mod capture;
+mod clothes;
 mod datatypes;
 mod drives;
 mod dynamics;

@@ -483,6 +483,9 @@ return function(host, env)
 	end)
 	method("AssetService", "CreateSurfaceAppearanceAsync", function(_, content)
 		local maps = images(content, { "ColorMap", "MetalnessMap", "NormalMap", "RoughnessMap", "EmissiveMask" }, "CreateSurfaceAppearanceAsync", false)
+		if next(maps) == nil then
+			error("AssetService:CreateSurfaceAppearance: No Content Maps provided", 2)
+		end
 		env.task.wait()
 		local appearance = Instance.new("SurfaceAppearance")
 		for key, value in maps do

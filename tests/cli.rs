@@ -26126,3 +26126,250 @@ fn a_players_screen_is_drawn_saved_and_captured() {
         0,
     );
 }
+
+#[test]
+fn characters_wear_their_clothes_in_pictures() {
+    pictures(
+        r#"
+        -- The six sides of a shirt's torso and of its arms, each of its own color.
+        local data = buffer.create(585 * 559 * 4)
+        local function block(l, t, w, h, r, g, b)
+            for y = t, t + h - 1 do
+                for x = l, l + w - 1 do
+                    buffer.writeu32(data, (y * 585 + x) * 4, 0xff000000 + b * 65536 + g * 256 + r)
+                end
+            end
+        end
+        block(231, 74, 128, 64, 255, 0, 0) -- the upper half of the front
+        block(231, 138, 128, 64, 0, 0, 255) -- and the lower one
+        block(427, 74, 128, 128, 0, 255, 0) -- the back
+        block(217, 355, 64, 128, 255, 255, 0) -- the front of the right arm
+        headless.images = {
+            ["rbxassetid://1"] = { Size = Vector2.new(585, 559), Pixels = data },
+            ["rbxassetid://2"] = { Size = Vector2.new(1, 1), Color = Color3.new(0, 1, 1) },
+        }
+        light.Ambient = Color3.new(1, 1, 1)
+        local function is(name, r, g, b, x, y, z)
+            assert((r > 90) == x and (g > 90) == y and (b > 90) == z, `{name}: {r} {g} {b}`)
+        end
+        local function body(names, six)
+            local m = new("Model", workspace)
+            new("Humanoid", m, { EvaluateStateMachine = false, RigType = if six then Enum.HumanoidRigType.R6 else Enum.HumanoidRigType.R15 })
+            for name, at in names do
+                local q = part(at[2], C(at[1]), Color3.new(1, 0, 1), { Name = name, Material = Enum.Material.Metal })
+                q.Parent = m
+            end
+            return m
+        end
+        local at = V(0, 0, 0)
+        local m = body({ Torso = { at, V(2, 2, 1) }, ["Right Arm"] = { V(2, 0, 0), V(1, 2, 1) }, ["Left Leg"] = { V(0, -3, 0), V(1, 2, 1) } }, true)
+        local shirt = new("Shirt", m, { ShirtTemplate = "rbxassetid://1" })
+        -- Seen from the front, which is toward -Z: the right arm is on the left.
+        local see = look(V(0, 0, -8), at)
+        local r, g, b = see(80, 40)
+        is("upper front", r, g, b, true, false, false)
+        r, g, b = see(80, 60)
+        is("lower front", r, g, b, false, false, true)
+        r, g, b = see(80 - 22, 50)
+        is("right arm", r, g, b, true, true, false)
+        -- A T-shirt is over it, on the front alone.
+        local graphic = new("ShirtGraphic", m, { Graphic = "rbxassetid://2" })
+        see = look(V(0, 0, -8), at)
+        r, g, b = see(80, 40)
+        is("T-shirt", r, g, b, false, true, true)
+        r, g, b = look(V(0, 0, 8), at)(80, 50)
+        is("back", r, g, b, false, true, false)
+        -- Where the shirt is clear the part's own color shows, as plain plastic, and in the color
+        -- of the clothes elsewhere. Nothing without a Humanoid.
+        r, g, b = look(V(8, 0, 0), V(2, 0, 0))(80, 50)
+        is("outer side", r, g, b, true, false, true)
+        graphic:Destroy()
+        shirt.Color3 = Color3.new(0, 1, 1)
+        r, g, b = look(V(0, 0, -8), at)(80, 60)
+        is("tinted", r, g, b, false, false, true)
+        r, g, b = look(V(0, 0, -8), at)(80, 40)
+        is("tinted red", r, g, b, false, false, false)
+        shirt.Color3 = Color3.new(1, 1, 1)
+        m.Humanoid:Destroy()
+        r, g, b = look(V(0, 0, -8), at)(80, 60)
+        assert(r > 90 and b > 90 and g < 90, "no Humanoid")
+        m:Destroy()
+        -- Bodies of fifteen parts, as boxes when their meshes aren't known.
+        m = body({ UpperTorso = { V(0, 0.4, 0), V(2, 1.6, 1) }, LowerTorso = { V(0, -0.8, 0), V(2, 0.4, 1) }, RightLowerArm = { V(2, 0, 0), V(1, 1, 1) } }, false)
+        new("Shirt", m, { ShirtTemplate = "rbxassetid://1" })
+        see = look(V(0, 0, -8), at)
+        r, g, b = see(80, 40)
+        is("upper", r, g, b, true, false, false)
+        r, g, b = see(80, 59)
+        is("lower", r, g, b, false, false, true)
+        r, g, b = see(80 - 22, 50)
+        is("lower arm", r, g, b, true, true, false)
+    "#,
+    );
+}
+
+#[test]
+fn surface_appearances_are_drawn() {
+    pictures(
+        r#"
+        -- A SurfaceAppearance takes the place of a mesh's material: its maps, by AlphaMode.
+        local AS = game:GetService("AssetService")
+        local function picture(w, h, f)
+            local image = AS:CreateEditableImage({ Size = Vector2.new(w, h) })
+            local b = buffer.create(w * h * 4)
+            for y = 0, h - 1 do
+                for x = 0, w - 1 do
+                    local c = f(x, y)
+                    for k = 1, 4 do
+                        buffer.writeu8(b, (y * w + x) * 4 + k - 1, c[k] or 255)
+                    end
+                end
+            end
+            image:WritePixelsBuffer(Vector2.zero, Vector2.new(w, h), b)
+            return Content.fromObject(image)
+        end
+        local function flat(r, g, b, a)
+            return picture(4, 4, function()
+                return { r, g, b, a }
+            end)
+        end
+        local mesh = AS:CreateEditableMesh()
+        local corners, normal = {}, mesh:AddNormal(V(0, 0, 1))
+        local places = {}
+        for i, p in { V(-0.5, -0.5, 0), V(0.5, -0.5, 0), V(0.5, 0.5, 0), V(-0.5, 0.5, 0) } do
+            corners[i] = mesh:AddVertex(p)
+            places[i] = mesh:AddUV(Vector2.new(p.X + 0.5, 0.5 - p.Y))
+        end
+        for _, t in { { 1, 2, 3 }, { 1, 3, 4 } } do
+            local face = mesh:AddTriangle(corners[t[1]], corners[t[2]], corners[t[3]])
+            mesh:SetFaceNormals(face, { normal, normal, normal })
+            mesh:SetFaceUVs(face, { places[t[1]], places[t[2]], places[t[3]] })
+        end
+        local whole = AS:CreateMeshPartAsync(Content.fromObject(mesh))
+        whole.Anchored, whole.Size, whole.Color = true, V(8, 8, 1), Color3.fromRGB(0, 200, 0)
+        local plate
+        local function dress(maps, more, part)
+            if plate then
+                plate:Destroy()
+            end
+            plate = whole:Clone()
+            plate.Position = V(0, 0, -20)
+            for k, v in part or {} do
+                plate[k] = v
+            end
+            local s = AS:CreateSurfaceAppearanceAsync(maps)
+            for k, v in more or {} do
+                s[k] = v
+            end
+            s.Parent = plate
+            plate.Parent = workspace
+            return look(V(0, 0, 0), V(0, 0, -20))
+        end
+        local Mode = Enum.AlphaMode
+        local red = Color3.new(1, 0, 0)
+        for k, v in { Ambient = Color3.new(1, 1, 1), OutdoorAmbient = Color3.new(1, 1, 1), Brightness = 0 } do
+            (light :: any)[k] = v
+        end
+        part(V(60, 60, 1), C(0, 0, -30), Color3.new(0, 0, 1))
+
+        local ok, why = pcall(AS.CreateSurfaceAppearanceAsync, AS, {})
+        assert(not ok and string.find(tostring(why), "No Content Maps provided"), why)
+
+        -- Half of it hides nothing: what shows there is the part, what is behind it, or its tint.
+        local half = picture(64, 64, function(x)
+            return { 255, 255, 255, if x < 32 then 255 else 0 }
+        end)
+        local at = dress({ ColorMap = half })
+        local r, g, b = at(70, 50)
+        assert(r > 200 and g > 200 and b > 200, `Overlay {r} {g} {b}`)
+        r, g, b = at(90, 50)
+        assert(r < 30 and g > 130 and b < 30, `Overlay, clear {r} {g} {b}`)
+        at = dress({ ColorMap = half }, { AlphaMode = Mode.Transparency })
+        r, g, b = at(90, 50)
+        assert(r < 30 and g < 30 and b > 180, `Transparency, clear {r} {g} {b}`)
+        at = dress({ ColorMap = half }, { AlphaMode = Mode.TintMask, Color = red })
+        r, g, b = at(70, 50)
+        assert(r > 200 and g < 30 and b < 30, `TintMask {r} {g} {b}`)
+        r, g, b = at(90, 50)
+        assert(r > 200 and g > 200 and b > 200, `TintMask, clear {r} {g} {b}`)
+
+        -- It takes the place of the material, and a map that's missing is white but in Overlay.
+        at = dress({ RoughnessMap = flat(255, 255, 255) }, { Color = red }, { Material = Enum.Material.Neon })
+        r, g, b = at(80, 50)
+        assert(r < 30 and g > 130 and g < 215, `no ColorMap {r} {g} {b}`)
+        at = dress({ RoughnessMap = flat(255, 255, 255) }, { Color = red, AlphaMode = Mode.Transparency })
+        r, g, b = at(80, 50)
+        assert(r > 200 and g < 30 and b < 30, `no ColorMap, Transparency {r} {g} {b}`)
+
+        -- What glows does so without any light, in the color it has.
+        for k, v in { Ambient = Color3.new(), OutdoorAmbient = Color3.new() } do
+            (light :: any)[k] = v
+        end
+        at = dress({ RoughnessMap = flat(255, 255, 255) })
+        r, g, b = at(80, 50)
+        assert(r + g + b == 0, `dark {r} {g} {b}`)
+        at = dress({ EmissiveMask = flat(255, 255, 255) })
+        r, g, b = at(80, 50)
+        assert(g > 130 and r < 30, `glow {r} {g} {b}`)
+
+        -- Bumps turn it away from the sun, and a DoubleSided mesh shows from behind.
+        for k, v in { Brightness = 3, ClockTime = 10.5, GeographicLatitude = 80 } do
+            (light :: any)[k] = v
+        end
+        at = dress({ NormalMap = picture(64, 64, function(x)
+            return { if x < 32 then 40 else 215, 128, 210 }
+        end) })
+        local left, right = select(2, at(70, 50)), select(2, at(90, 50))
+        assert(right > left + 20, `bumps {left} {right}`)
+        for k, v in { Ambient = Color3.new(1, 1, 1), OutdoorAmbient = Color3.new(1, 1, 1), Brightness = 0 } do
+            (light :: any)[k] = v
+        end
+        local back = { CFrame = C(0, 0, -20) * CFrame.Angles(0, math.pi, 0) }
+        at = dress({ ColorMap = flat(255, 0, 0) }, nil, back)
+        r, g, b = at(80, 50)
+        assert(b > 180 and r < 30, `from behind {r} {g} {b}`)
+        back.DoubleSided = true
+        at = dress({ ColorMap = flat(255, 0, 0) }, nil, back)
+        r, g, b = at(80, 50)
+        assert(r > 200 and b < 30, `both sides {r} {g} {b}`)
+    "#,
+    );
+}
+
+#[test]
+fn low_suns_and_far_floors_shine_as_in_studio() {
+    pictures(
+        r#"
+        -- A low sun shines off a dark floor far more than off one seen from above, on rough
+        -- floors over a wider place, and what a floor mirrors gets less with the distance.
+        local floor = part(V(400, 1, 400), C(0, -0.5, 0), Color3.new())
+        light.GlobalShadows, light.Brightness, light.ClockTime = false, 1, 17
+        local sun = light:GetSunDirection()
+        local flat = V(sun.X, 0, sun.Z).Unit
+        local up = math.asin(sun.Y)
+        -- Looks where the sun is mirrored `turn` degrees higher or lower.
+        local function toward(turn)
+            local down = up + math.rad(turn or 0)
+            return all(look(V(0, 8, 0), V(0, 8, 0) + flat * math.cos(down) - V(0, math.sin(down), 0)))
+        end
+        local low = toward()
+        light.ClockTime = 12
+        local high = all(look(V(0, 8, 0), V(0.01, 0, 0)))
+        light.ClockTime = 17
+        less(high, low - 60, "high and low sun")
+        local away = toward(35)
+        floor.Material = Enum.Material.Plastic
+        local rough = toward()
+        less(rough, low - 20, "rougher")
+        less(away, toward(35), "wider")
+
+        light.Brightness, light.EnvironmentSpecularScale = 0, 1
+        floor.Material = Enum.Material.SmoothPlastic
+        floor.Size = V(2000, 1, 2000)
+        local function from(high)
+            return all(look(V(0, high, 0), V(high * 6, 0, 0)))
+        end
+        less(from(100), from(2) - 10, "distance")
+    "#,
+    );
+}
