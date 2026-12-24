@@ -9029,7 +9029,7 @@ fn animation_poses_move_limbs_through_joints() {
             [5] = {
                 length = 1,
                 keyframes = {
-                    { name = "Hold", time = 0, poses = { LeftUpperArm = { CFrame = up, EasingStyle = Enum.PoseEasingStyle.Constant } } },
+                    { name = "Hold", time = 0, poses = { LeftUpperArm = { CFrame = up, EasingStyle = Enum.PoseEasingStyle.Constant, EasingDirection = Enum.PoseEasingDirection.Out } } },
                     { name = "Drop", time = 0.5, poses = { LeftUpperArm = CFrame.identity } },
                 },
             },
@@ -9090,12 +9090,12 @@ fn animation_poses_move_limbs_through_joints() {
         b:Play(0, 3)
         task.wait(0.1)
         local neck = c.Head.Neck
-        assert(math.abs(angle(neck.Transform) - 60) < 0.1, angle(neck.Transform))
+        assert(math.abs(angle(neck.Transform) - 60.63) < 0.01, angle(neck.Transform))
         b:AdjustWeight(0)
         task.wait(0.2)
         assert(angle(neck.Transform) < 0.1)
         a:Stop() b:Stop()
-        -- Constant holds a pose until the next keyframe.
+        -- Constant holds a pose until the next keyframe, with Out.
         local hold = animator:LoadAnimation(animation(5))
         hold:Play()
         task.wait(0.4)
@@ -9324,7 +9324,7 @@ fn keyframe_sequences_list_register_and_load() {
         seq:AddKeyframe(nil)
         assert(k.Parent == seq and #seq:GetKeyframes() == 1 and seq:GetKeyframes()[1] == k)
         local root, arm, face, marker = Instance.new("Pose"), Instance.new("Pose"), Instance.new("NumberPose"), Instance.new("KeyframeMarker")
-        root.Name, arm.Name = "HumanoidRootPart", "Arm"
+        root.Name, arm.Name = "Base", "Arm"
         k:AddPose(root)
         k:AddPose(face)
         root:AddSubPose(arm)
@@ -9346,8 +9346,9 @@ fn keyframe_sequences_list_register_and_load() {
         k.Time, k.Name = 0, "Start"
         local hit = Instance.new("Keyframe")
         hit.Name, hit.Time = "Hit", 0.5
-        local hitArm = Instance.new("Pose")
-        hitArm.Name, hitArm.CFrame, hitArm.Parent = "Arm", CFrame.Angles(0, 0, math.rad(90)), hit
+        local hitRoot, hitArm = Instance.new("Pose"), Instance.new("Pose")
+        hitRoot.Name, hitRoot.Parent = "Base", hit
+        hitArm.Name, hitArm.CFrame, hitArm.Parent = "Arm", CFrame.Angles(0, 0, math.rad(90)), hitRoot
         marker.Name, marker.Value = "Spark", "big"
         marker.Parent = hit
         hit.Parent = seq

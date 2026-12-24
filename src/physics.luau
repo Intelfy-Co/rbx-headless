@@ -1681,6 +1681,7 @@ return function(host, env, world, heartbeat, signal)
 				"libraries",
 				"links",
 				"quits",
+				"poses",
 				"materials",
 				"changes",
 				"tools",
@@ -4347,74 +4348,16 @@ return function(host, env, world, heartbeat, signal)
 	host.tracks(host, env, headless, signal)
 	host.welds(host, env)
 	host.legacyHinges(host)
+	host.poses(host)
 	-- Poses. A fixture keyframe's poses map part names to the Transform of the joint
 	-- whose Part1 has that name, a CFrame or { CFrame =, EasingStyle =,
 	-- EasingDirection = } with Enum.PoseEasingStyle and Enum.PoseEasingDirection
-	-- items; a pose eases into the next keyframe that has one for the same part, by
-	-- its own style. Linear interpolates and Constant holds; Roblox does not document
-	-- its other curves, which follow TweenService's for the direction of the same
-	-- name. Each frame an animator sets each joint in its model to the weighted
-	-- average of its highest-priority playing tracks that pose it, by WeightCurrent,
-	-- and back to identity once none does. A client's tracks on its own character
-	-- pose the server's copy, as Roblox replicates them. Set up through a host field,
-	-- so that the compiler keeps its locals out of this function's.
+	-- items. Each frame an animator sets each joint in its model to what its playing
+	-- tracks make of it (src/poses.luau), and back to identity once none poses it. A
+	-- client's tracks on its own character pose the server's copy, as Roblox replicates
+	-- them. Set up through a host field, so that the compiler keeps its locals out of
+	-- this function's.
 	function host.setupPoses()
-		local STYLE = {
-			[Enum.PoseEasingStyle.Cubic] = Enum.EasingStyle.Cubic,
-			[Enum.PoseEasingStyle.CubicV2] = Enum.EasingStyle.Cubic,
-			[Enum.PoseEasingStyle.Elastic] = Enum.EasingStyle.Elastic,
-			[Enum.PoseEasingStyle.Bounce] = Enum.EasingStyle.Bounce,
-		}
-		local DIRECTION = {
-			[Enum.PoseEasingDirection.In] = Enum.EasingDirection.In,
-			[Enum.PoseEasingDirection.Out] = Enum.EasingDirection.Out,
-			[Enum.PoseEasingDirection.InOut] = Enum.EasingDirection.InOut,
-		}
-		function host.posesOf(data)
-			local byPart, any = {}, false
-			for _, k in data.keyframes or {} do
-				for name, pose in k.poses or {} do
-					local entry = if typeof(pose) == "CFrame" then { CFrame = pose } else pose
-					if type(entry) ~= "table" or typeof(entry.CFrame) ~= "CFrame" then
-						error(`headless.animations: the {name} pose at {k.time} needs a CFrame`, 0)
-					end
-					byPart[name] = byPart[name] or {}
-					table.insert(byPart[name], {
-						time = k.time,
-						cf = entry.CFrame,
-						style = entry.EasingStyle or Enum.PoseEasingStyle.Linear,
-						direction = entry.EasingDirection or Enum.PoseEasingDirection.In,
-					})
-					any = true
-				end
-			end
-			for _, list in byPart do
-				table.sort(list, function(a, b)
-					return a.time < b.time
-				end)
-			end
-			return if any then byPart else nil
-		end
-		local function sample(list, time)
-			if time <= list[1].time then
-				return list[1].cf
-			end
-			for i = 1, #list - 1 do
-				local a, b = list[i], list[i + 1]
-				if time < b.time then
-					if a.style == Enum.PoseEasingStyle.Constant then
-						return a.cf
-					end
-					local alpha = (time - a.time) / (b.time - a.time)
-					local style = STYLE[a.style]
-					if style then
-						alpha = host.eased(alpha, style, DIRECTION[a.direction] or Enum.EasingDirection.In)
-					end
-					return a.cf:Lerp(b.cf, alpha)
-				end
-			end
-			return list[#list].cf
-		end
 		local function partOf(a)
 			return host.attachmentPart(a)
 		end
@@ -4425,14 +4368,16 @@ return function(host, env, world, heartbeat, signal)
 			for _, j in model:GetDescendants() do
 				local class = j.ClassName
 				local p1 = if class == "Motor6D" then j.Part1 elseif class == "AnimationConstraint" then partOf(j.Attachment1) else nil
-				if p1 and not out[p1.Name] then
-					out[p1.Name] = j
+				if p1 then
+					out[p1.Name] = out[p1.Name] or {}
+					table.insert(out[p1.Name], j)
 				elseif class == "Bone" then
 					table.insert(bones, j)
 				end
 			end
 			for _, b in bones do
-				out[b.Name] = out[b.Name] or b
+				out[b.Name] = out[b.Name] or {}
+				table.insert(out[b.Name], b)
 			end
 			return out
 		end
@@ -4464,50 +4409,7 @@ return function(host, env, world, heartbeat, signal)
 					continue
 				end
 				local joints = jointsOf(model)
-				local levels = {}
-				for _, t in host.playingTracks[animator] or {} do
-					if not t._poses then
-						continue
-					end
-					local w = math.max(t.WeightCurrent, 0)
-					-- Core is the lowest priority, though its value is the highest.
-					local rank = if t.Priority == Enum.AnimationPriority.Core then -1 else t.Priority.Value
-					for name, list in t._poses do
-						local joint = joints[name]
-						if joint then
-							local cf = sample(list, t.TimePosition)
-							levels[joint] = levels[joint] or {}
-							local level = levels[joint][rank]
-							if not level then
-								levels[joint][rank] = { rank = rank, cf = cf, total = w }
-							elseif w > 0 then
-								level.total += w
-								level.cf = level.cf:Lerp(cf, w / level.total)
-							end
-						end
-					end
-				end
-				-- The highest priority takes its weight, up to 1, and each one below it
-				-- what is left; the rest is the joint's rest pose.
-				local best = {}
-				for joint, byRank in levels do
-					local order = {}
-					for _, level in byRank do
-						table.insert(order, level)
-					end
-					table.sort(order, function(x, y)
-						return x.rank > y.rank
-					end)
-					local cf, total = CFrame.identity, 0
-					for _, level in order do
-						local share = math.min(level.total, 1 - total)
-						if share > 0 then
-							total += share
-							cf = if total == share then level.cf else cf:Lerp(level.cf, share / total)
-						end
-					end
-					best[joint] = if total >= 1 then cf else CFrame.identity:Lerp(cf, total)
-				end
+				local best = host.mixPoses(host.playingTracks[animator] or {}, joints)
 				-- A scaled model scales the joint offsets of its animations.
 				local scale = host.scaleOf(model)
 				for joint, cf in best do
