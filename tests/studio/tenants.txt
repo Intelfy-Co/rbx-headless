@@ -1,0 +1,5 @@
+owners = 2 2 2 | falls 2 2 | -8 2 2 | falls 2 2 | 2 falls falls | 7 2 2 | 2 falls falls | falls 10 10 | 10 falls falls |
+in old ground = 2/0: 11 | 2/0.5: 11 | 2/1: 9 | 2/1.5: falls | 2/2: falls | 2/4: falls | 2/8: falls | 4/1: 12 | 4/3: falls | 4/6: falls | 6/2: 13 | 6/5: falls
+in new ground = 2/0: 11 | 2/0.5: 11 | 2/1: 9 | 2/1.5: falls | 2/2: falls | 2/4: falls | 2/8: falls | 4/1: 12 | 4/3: falls | 4/6: falls | 6/2: 13 | 6/5: falls
+in new thin ground = 2/0: 11 | 2/0.5: 11 | 2/1: 9 | 2/1.5: falls | 2/2: falls | 2/4: falls | 2/8: falls | 4/1: 12 | 4/3: falls | 4/6: falls | 6/2: 13 | 6/5: falls
+in a new block = 2/0: 11 | 2/0.5: 11 | 2/1: 11 | 2/1.5: 11 | 2/2: 11 | 2/4: 11 | 2/8: 11 | 4/1: 12 | 4/3: 12 | 4/6: 12 | 6/2: 13 | 6/5: 13

@@ -1433,26 +1433,22 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
             },
         )?,
     )?;
-    // A crater takes the solids whose middles are within reach and leaves the water.
+    // A crater is a ball filled with Air that leaves the water.
     let own_ = own.clone();
     t.set(
         "crater",
         lua.create_function(move |_, (at, r): (Ref<Vector3>, f64)| {
-            let at = at.0.as_dvec3();
-            let cell = |v: D| (v / 4.).floor().as_ivec3().to_array();
-            let bounds = (cell(at - D::splat(r)), cell(at + D::splat(r)));
+            let cf = CFrame(glam::Mat4::from_translation(at.0));
+            let fill = Fill::new(Kind::Ball, &cf, D::splat(r));
             let mut own = own_.borrow_mut();
-            own.sweep(bounds, |c, was| {
-                let middle = D::from_array(c.map(|v| f64::from(v) * 4. + 2.));
-                match middle.distance(at) <= r {
-                    true => Cell {
-                        liquid: was.liquid,
-                        ..Cell::default()
-                    },
-                    false => was,
-                }
+            own.sweep(fill.bounds(), |c, was| match fill.cover(c) {
+                Some(b) if was.solid > 0 => Cell {
+                    liquid: was.liquid,
+                    ..Cell { liquid: 0, ..was }.filled(0, b)
+                },
+                _ => was,
             })?;
-            own.note(bounds);
+            own.note(fill.tight());
             Ok(())
         })?,
     )?;

@@ -650,6 +650,9 @@ return function(host, game, headless, persistsFor, ofCharacter)
 			if was and not near(was, x, y, z, target) then
 				table.insert(s.holds, { x = s.stood.x, y = s.stood.y, z = s.stood.z, till = now + HOLD })
 			end
+			if not was or was.x ~= x or was.y ~= y or was.z ~= z then
+				s.moves = (s.moves or 0) + 1
+			end
 			s.main = { x = x, y = y, z = z }
 			-- Where it was, for a jump to come, stays through a step into the region next
 			-- to it.
@@ -697,7 +700,7 @@ return function(host, game, headless, persistsFor, ofCharacter)
 		end
 		s.low = low
 		s.turns += 1
-		snap.turn, snap.grows = s.turns, s.grows
+		snap.turn, snap.grows, snap.moves = s.turns, s.grows, s.moves or 0
 		table.insert(s.snaps, snap)
 		if #s.snaps > (if s.grows then 1024 else 64) then
 			table.remove(s.snaps, 1)
@@ -748,11 +751,11 @@ return function(host, game, headless, persistsFor, ofCharacter)
 					end
 					keep = keep or near(f, x, y, z, by.keep)
 					-- What came only with the cube outlasts the next move by a region.
-					far = far or (at.came == snap.turn - 1 and near(f, x, y, z, by.keep + 1))
+					far = far or (at.came == snap.moves - 1 and near(f, x, y, z, by.keep + 1))
 				end
 				if load then
 					came = came or (not at.held and snap.turn > g.turn)
-					at.came = if at.held then at.came else snap.turn
+					at.came = if at.held then at.came else snap.moves
 					at.held, at.own = true, own or (at.held and at.own)
 				elseif at.held and not (keep or (far and not at.own)) then
 					at.held, at.own = false, nil

@@ -23297,9 +23297,14 @@ fn loose_parts_belong_to_the_nearest_player_until_given() {
         assert(root:GetNetworkOwner() == player and other.Character.Head:GetNetworkOwner() == other and root:GetNetworkOwnershipAuto())
         local a, b, c = part("A", V(4, 4, 4), V(20, 2, 0)), part("B", V(4, 4, 4), V(120, 2, 0)), part("C", V(4, 4, 4), V(20, 2, 20))
         c:SetNetworkOwner(nil)
+        -- A player takes on what is near first, and farther parts as time goes by.
+        local far = part("D", V(4, 4, 4), V(-70, 2, 0))
         assert(a:GetNetworkOwner() == nil)
-        task.wait(1)
+        task.wait(5.5)
         assert(a:GetNetworkOwner() == player and b:GetNetworkOwner() == other and c:GetNetworkOwner() == nil)
+        assert(far:GetNetworkOwner() == nil)
+        task.wait(17)
+        assert(far:GetNetworkOwner() == player)
         -- Its owner throws it, and nobody else.
         on([[ for _, n in { "A", "B", "C" } do workspace[n].AssemblyLinearVelocity = Vector3.new(0, 60, 0) end ]])
         task.wait(0.25)
@@ -24046,12 +24051,17 @@ fn npcs_belong_to_who_simulates_them() {
             end
             return n
         end
+        -- After ten seconds a player takes on what is within 39 studs.
+        local stand = Instance.new("Part")
+        stand.Anchored, stand.Size, stand.Position, stand.Parent = true, Vector3.new(8, 1, 8), Vector3.new(325, 100, 27), workspace
+        p.Character:PivotTo(CFrame.new(325, 103.7, 27))
+        task.wait(10)
         local near, nearH, nearRoot = npc(300)
         local far, farH, farRoot = npc(1500)
         local ours, oursH, oursRoot = npc(400, "server")
         local born, bornH = npc(500, "born")
         task.wait(0.6)
-        -- The player owns an NPC within 1,000 studs.
+        -- The player owns an NPC near it.
         assert(nearRoot:GetNetworkOwner() == p and farRoot:GetNetworkOwner() == nil and oursRoot:GetNetworkOwner() == nil)
         -- The server changes the state only of what it simulates, anchored or not.
         for _, h in { nearH, farH, oursH } do h:ChangeState(S.Physics) end
@@ -24066,7 +24076,7 @@ fn npcs_belong_to_who_simulates_them() {
         task.wait(0.1)
         assert(nearH:GetState() == S.Seated and bornH:GetState() == S.Seated and oursH:GetState() == S.Running)
         -- A dead NPC falls apart where it is simulated, and an anchored one once let go.
-        local loose, looseH, looseRoot = npc(600)
+        local loose, looseH, looseRoot = npc(350)
         task.wait(0.6)
         for _, h in { nearH, farH, oursH, bornH, looseH } do h.Health = 0 end
         task.wait(0.5)

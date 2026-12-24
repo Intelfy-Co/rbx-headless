@@ -3446,6 +3446,8 @@ return function(host, env, world, heartbeat, signal)
 	-- Until SetNetworkOwner decides, a character is its player's, and any other loose
 	-- assembly or NPC the nearest character's player's, as looked at four times a second.
 	local autos = setmetatable({}, { __mode = "k" })
+	-- When each player joined.
+	local since = setmetatable({}, { __mode = "k" })
 	-- The player whose character a model is. The characters are looked up once a frame,
 	-- and again when one changes.
 	do
@@ -3472,6 +3474,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 				if o.ClassName == "Player" then
 					at = nil
+					since[o] = since[o] or host.clock()
 				end
 			end
 		end
@@ -3496,12 +3499,22 @@ return function(host, env, world, heartbeat, signal)
 	function host.forgetOwner(root)
 		autos[root] = nil
 	end
+	-- How far a player takes on loose parts, as a Studio playtest showed on 2026-12-23: a
+	-- few studs from two seconds after joining, and a twentieth more each second from the
+	-- fifth on, up to 1,000 studs after some 75 seconds.
+	local FARTHEST = 1000
+	local STEPS = { 0, 0, 13.5, 22, 26 }
+	local function range(player)
+		since[player] = since[player] or host.clock()
+		local t = host.clock() - since[player]
+		return STEPS[math.floor(t) + 1] or math.min(31 * 1.05 ^ (t - 5), FARTHEST)
+	end
 	function host.assignOwners(bodies)
 		local near = {}
 		for _, player in game:GetService("Players"):GetPlayers() do
 			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 			if root and isPart(root) then
-				table.insert(near, { player = player, at = root.Position })
+				table.insert(near, { player = player, at = root.Position, range = range(player) })
 			end
 		end
 		for _, body in bodies do
@@ -3509,14 +3522,11 @@ return function(host, env, world, heartbeat, signal)
 			local best, distance
 			for _, n in near do
 				local d = (n.at - part.Position).Magnitude
-				if not best or d < distance then
+				if d <= n.range and (not best or d < distance) then
 					best, distance = n.player, d
 				end
 			end
-			-- A player takes on what is within 1,000 studs, and keeps it farther away.
-			if not best or distance <= 1000 or best ~= autos[host.assembly(part)] then
-				autos[host.assembly(part)] = if best and distance <= 1000 then best else nil
-			end
+			autos[host.assembly(part)] = best
 		end
 	end
 	-- The dynamics world, filled in once characters are defined.

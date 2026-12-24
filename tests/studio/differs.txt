@@ -442,3 +442,10 @@ arrivals-improved: new model: what a model holds arrives in an order that change
 strolls-wide: 18 puts p38: the 5 seconds that the regions around a jump stay end just before this look in Studio and just after it here
 hops: 35 extra moves: when an extra focus moves, Studio sent the new regions before it took the old ones away
 strolls: 25 destroys l25: the 5 seconds that a requested place stays end just before this look in Studio and just after it here
+soils: same frame on the client: about one first edit in eight could be hit at once in Studio; here none can before the next step
+edits: server before the client: one of its six edits could be hit at once, as about one in eight can in Studio
+edits: server after the client: one of its six edits could be hit at once, as about one in eight can in Studio
+edits: client: one of its six edits could be hit at once, as about one in eight can in Studio
+tenants: in old ground: a part whose top lies exactly in the surface hangs there in Studio and falls here
+tenants: in new ground: a part whose top lies exactly in the surface hangs there in Studio and falls here
+tenants: in new thin ground: a part whose top lies exactly in the surface hangs there in Studio and falls here
