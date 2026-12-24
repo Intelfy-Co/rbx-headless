@@ -662,14 +662,14 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 573. [x] **Returning instances.** (#99) What streams back in is the same instance with the server's state, and a model's PrimaryPart is nil while it is away.
 574. [x] **Springs whose ends meet.** (#99) A SpringConstraint under a tenth of a stud long pushes nothing, as in Studio. Before, two parts at the same place froze there for good.
 575. [x] **Streaming large places.** (#99) 8,000 parts that stream around a moving focus take a tenth of the time they took.
-576. [x] **Terrain of each client's own.** A LocalScript's fills, writes and blasts change only its client's terrain, which its queries, character and parts meet. What the server writes replaces it.
-577. [x] **How terrain edits travel.** The server sends the whole box that an edit wrote, by blocks of 128 studs where anything changed, and a Clear empties the blocks that it ever wrote in.
-578. [x] **Terrain streaming.** With StreamingEnabled, each client holds the terrain around its foci by the regions Studio loads, and loses its own edits where terrain streams out.
-579. [x] **Terrain edits take a step.** Queries and collisions meet an edit from the next physics step on, as in Studio, while ReadVoxels sees it at once.
-580. [x] **Parts in their owner's world.** A loose part that a player owns rests on what that player's client has: its terrain, the parts its scripts made or moved, and nothing where they took one away.
-581. [x] **Parts inside the ground.** A part is pushed out of terrain for as long as any of it is through the surface, and falls when all of it is under.
-582. [x] **Craters with soft edges.** An Explosion carves a ball of Air, whose edge leaves voxels partly full, on a client in its own terrain. Water stays.
-583. [x] **Ownership that grows.** A player takes on loose parts within some 13 studs two seconds after joining and farther ones as time goes by, up to 1,000 studs after 75 seconds.
+576. [x] **Terrain of each client's own.** (#100) A LocalScript's fills, writes and blasts change only its client's terrain, which its queries, character and parts meet. What the server writes replaces it.
+577. [x] **How terrain edits travel.** (#100) The server sends the whole box that an edit wrote, by blocks of 128 studs where anything changed, and a Clear empties the blocks that it ever wrote in.
+578. [x] **Terrain streaming.** (#100) With StreamingEnabled, each client holds the terrain around its foci by the regions Studio loads, and loses its own edits where terrain streams out.
+579. [x] **Terrain edits take a step.** (#100) Queries and collisions meet an edit from the next physics step on, as in Studio, while ReadVoxels sees it at once.
+580. [x] **Parts in their owner's world.** (#100) A loose part that a player owns rests on what that player's client has: its terrain, the parts its scripts made or moved, and nothing where they took one away.
+581. [x] **Parts inside the ground.** (#100) A part is pushed out of terrain for as long as any of it is through the surface, and falls when all of it is under.
+582. [x] **Craters with soft edges.** (#100) An Explosion carves a ball of Air, whose edge leaves voxels partly full, on a client in its own terrain. Water stays.
+583. [x] **Ownership that grows.** (#100) A player takes on loose parts within some 13 studs two seconds after joining and farther ones as time goes by, up to 1,000 studs after 75 seconds.
 584. [ ] **Pictures of the interface.** A client's ScreenGuis, SurfaceGuis and BillboardGuis drawn to an image without Studio: frames, text, images, gradients, strokes and corners, compared with Studio's captures.
 585. [ ] **Pictures of the world.** Parts, meshes, unions, terrain and characters drawn from a camera, with materials, colors, transparency, decals and textures.
 586. [ ] **Light and effects.** Sun, shadows, lights, sky, atmosphere, particles, beams, trails and post effects in those pictures.
