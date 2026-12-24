@@ -161,11 +161,12 @@ return function(host, env)
 		return seen[uri] or nil, parts[uri]
 	end
 
+	local views = host.views(host, env)
 	-- Whether edges run across pixels.
 	local function slanted(look)
 		return math.abs(look.turn[1] * look.turn[2]) > 1e-6
 	end
-	local function draw(canvas, gui, dense, offset)
+	local function draw(canvas, gui, dense, offset, size)
 		local paint, within
 		local seen = {}
 		local parts = {}
@@ -530,6 +531,29 @@ return function(host, env)
 			entry.clear = entry.clear or o.TextTransparency
 			canvas:text(entry)
 		end
+		-- An old border: what is left of the rectangle within it, and the border itself.
+		local function edged(o, look, radius, gradient)
+			local rect = look.rect
+			local edge = o.BorderSizePixel * dense
+			if edge <= 0 or radius or o:FindFirstChildOfClass("UICorner") then
+				return rect, nil
+			end
+			local mode = o.BorderMode.Name
+			local out = if mode == "Outline" then edge elseif mode == "Middle" then edge / 2 else 0
+			local into = edge - out
+			local box = { rect[1] + round(into), rect[2] + round(into), rect[3] - round(into), rect[4] - round(into) }
+			return box,
+				{
+					rect = { rect[1] - round(out), rect[2] - round(out), rect[3] + round(out), rect[4] + round(out) },
+					hole = box,
+					soft = slanted(look),
+					turn = look.turn,
+					clip = look.clip,
+					color = rgb(o.BorderColor3),
+					clear = o.BackgroundTransparency,
+					gradient = gradient,
+				}
+		end
 		-- One object, without what it holds.
 		local function own(o, look, f)
 			local rect = look.rect
@@ -544,25 +568,7 @@ return function(host, env)
 					styled(o, look, gradient)
 				end
 			elseif clear < 1 and w > 0 and h > 0 and o.ClassName ~= "CanvasGroup" then
-				local box, ring = rect, nil
-				local edge = o.BorderSizePixel * dense
-				if edge > 0 and not radius and not o:FindFirstChildOfClass("UICorner") then
-					local mode = o.BorderMode.Name
-					local out = if mode == "Outline" then edge elseif mode == "Middle" then edge / 2 else 0
-					local into = edge - out
-					local outer = { rect[1] - round(out), rect[2] - round(out), rect[3] + round(out), rect[4] + round(out) }
-					box = { rect[1] + round(into), rect[2] + round(into), rect[3] - round(into), rect[4] - round(into) }
-					ring = {
-						rect = outer,
-						hole = box,
-						soft = slanted(look),
-						turn = look.turn,
-						clip = look.clip,
-						color = rgb(o.BorderColor3),
-						clear = clear,
-						gradient = gradient,
-					}
-				end
+				local box, ring = edged(o, look, radius, gradient)
 				canvas:fill({
 					rect = box,
 					radius = radius,
@@ -669,6 +675,57 @@ return function(host, env)
 			})
 			strokes(o, rect, radius, look, f)
 		end
+		-- A ViewportFrame's image has its background in it.
+		local function framed(o, look, f)
+			local rect = look.rect
+			local w, h = rect[3] - rect[1], rect[4] - rect[2]
+			local radius = radiusOf(o, w, h, f)
+			local fine = canvas:zoom()
+			local wide, high = round(w * fine), round(h * fine)
+			-- Only what is in a PlayerGui has one.
+			local shown = o:FindFirstAncestorOfClass("PlayerGui") ~= nil
+			local seen = shown and wide > 0 and high > 0 and wide * high < 2 ^ 25
+			local picture = seen and views.frame(o, wide, high)
+			shadows(o, rect, look, f, false)
+			canvas:push()
+			if shown and not picture and o.BackgroundTransparency < 1 then
+				canvas:fill({
+					rect = rect,
+					turn = look.turn,
+					clip = look.clip,
+					color = rgb(o.BackgroundColor3),
+					clear = o.BackgroundTransparency,
+				})
+			end
+			if picture then
+				canvas:image({
+					image = picture,
+					rect = rect,
+					from = { 0, 0, picture:size() },
+					turn = look.turn,
+					clip = look.clip,
+					color = { 255, 255, 255 },
+					clear = 0,
+				})
+			end
+			canvas:pop({
+				rect = rect,
+				radius = radius,
+				turn = look.turn,
+				clip = look.clip,
+				color = rgb(o.ImageColor3),
+				clear = o.ImageTransparency,
+				gradient = gradientOf(o, rect),
+			})
+			if o.BackgroundTransparency < 1 then
+				local _, ring = edged(o, look, radius)
+				if ring then
+					canvas:fill(ring)
+				end
+			end
+			shadows(o, rect, look, f, true)
+			strokes(o, rect, radius, look, f)
+		end
 		function paint(o, look)
 			local f = host.guiScale(o) * dense
 			look = lookOf(o, look)
@@ -680,12 +737,19 @@ return function(host, env)
 			end
 			if o.ClassName == "CanvasGroup" then
 				grouped(o, look, f, inside.clip, children)
+			elseif o.ClassName == "ViewportFrame" then
+				framed(o, look, f)
+				children()
 			else
 				own(o, look, f)
 				children()
 			end
 		end
 		local look = { turn = { 1, 0, 0, 0 }, spun = false }
+		if size and gui.ClipsDescendants then
+			local x, y = round(offset.X * dense), round(offset.Y * dense)
+			look.clip = { x, y, x + round(size.X * dense), y + round(size.Y * dense) }
+		end
 		if gui.ZIndexBehavior == Enum.ZIndexBehavior.Sibling then
 			for _, child in ordered(gui) do
 				paint(child.o, look)
@@ -716,6 +780,8 @@ return function(host, env)
 			local o, look, f = entry.o, entry.look, host.guiScale(entry.o) * dense
 			if o.ClassName == "CanvasGroup" then
 				grouped(o, look, f, look.clip)
+			elseif o.ClassName == "ViewportFrame" then
+				framed(o, look, f)
 			else
 				own(o, look, f)
 			end
@@ -724,7 +790,8 @@ return function(host, env)
 
 	-- Draws a player's screen, `dense` pixels for each unit of the interface.
 	host.pictureOf = pictureOf
-	local views = host.views(host, env)
+	host.paintGui = draw
+	local boardsOf = host.boards(host)
 	local function shoot(player, dense, back, world)
 		if typeof(player) ~= "Instance" or not player:IsA("Player") then
 			error("Pass the Player whose screen to draw", 3)
@@ -738,7 +805,25 @@ return function(host, env)
 		local w, h = math.max(1, round(view.X * dense)), math.max(1, round(view.Y * dense))
 		local canvas = host.canvas(w, h, { round(back.R * 255), round(back.G * 255), round(back.B * 255), 255 })
 		if world ~= false then
-			views.draw(canvas, place, w, h)
+			local boards, top, eye = boardsOf(place, w, h, dense)
+			views.draw(canvas, place, w, h, boards)
+			for _, b in top do
+				if b.canvas then
+					local corner = eye.eye:ToObjectSpace(b.at) * CFrame.new(-b.size[1] / 2, b.size[2] / 2, 0)
+					local function three(v)
+						return { v.X, v.Y, v.Z }
+					end
+					canvas:lay({
+						at = three(corner.Position),
+						across = three(corner.XVector * b.size[1]),
+						down = three(corner.YVector * -b.size[2]),
+						scale = eye.scale,
+						image = host.picture(b.w, b.h, b.canvas:pixels(), false),
+					})
+				else
+					draw(canvas, b.gui, dense, Vector2.new(b.x, b.y), b.size)
+				end
+			end
 		end
 		local offset = -host.insetArea(Enum.ScreenInsets.None).Min
 		local guis = {}

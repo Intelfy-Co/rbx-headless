@@ -260,12 +260,15 @@ The world is drawn as Studio does at its highest quality, by rules measured from
 - A MeshPart whose mesh the simulator doesn't have is drawn as the box around it. Give its Vertices and Faces in [`headless.meshes`](simulation.md).
 - Sun rays are least exact when the sun is at the edge of the screen or past it, where they can be a quarter too bright or too dark, and so is what is far away under an Atmosphere with an Offset, which shows the clouds here and one color in Studio.
 - Shadows more than about 130 studs away are sharper here than in Studio, and `LightingStyle` Soft is drawn with less certainty than Realistic.
+- SurfaceGuis lie on the box around a part, whatever its shape, and a ForceField material draws nothing.
+
+SurfaceGuis and BillboardGuis stand in the world: parts hide them, fog and effects reach them, LightInfluence and Brightness light them, and their MaxDistance ends them, for a BillboardGui measured along the way the camera looks. With AlwaysOnTop they are drawn over the finished picture in their exact colors. A ViewportFrame draws the parts, meshes, Decals and WorldModels in it by its own Ambient, LightColor, LightDirection and Sky, with no shadows, and only under a PlayerGui, as in Studio. Its view follows its CurrentCamera; the view is copied by Clone and sent to clients, but the CurrentCamera isn't, and without one the view is from the origin, 70 degrees high. A scene of 26 parts with interfaces of all three kinds, drawn before anything was adjusted to it, had 1.2% to 4.8% of its pixels off by more than 8 of 255 in a color in eight views. It showed that text on SurfaceGuis is as fine as the screen's, and with that it has 1.2% to 3.1%.
 
 The interface follows Studio's captures too: frames with borders, corners, gradients, strokes and shadows, rotation and clipping, CanvasGroups, scrolling frames with their scroll bars, text with its fonts, rich text, strokes and truncation, images with every ScaleType, and the old frame and button styles. Two screens of 88 random objects each, which were drawn here before anything was adjusted to them, had 0.74% and 0.81% of the drawn pixels off by more than 8 of 255 in a color. Glyphs that sit a pixel to the side are among what remains.
 
 - Fonts and `rbxasset://` images are read from the Roblox Studio installed on the computer, or from the fonts folder that the environment variable `RBX_HEADLESS_FONTS` names. None of them come with rbx-headless. Without Studio, text is drawn in Arial, Liberation Sans or DejaVu Sans, whichever the computer has, at the places Studio's own font would put it, and is left out if there is none.
 - Uploaded images are not downloaded. Give them as `<asset id>.png` in the `--assets` directory, or in `headless.images`. The rest draw nothing and are listed under missingAssets. EditableImages show their pixels.
-- SurfaceGuis, BillboardGuis, ViewportFrames, videos, the text cursor and the core interface, such as the top bar, are not drawn yet.
+- Videos, the text cursor and the core interface, such as the top bar, are not drawn yet.
 
 ## Troubleshooting
 

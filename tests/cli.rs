@@ -24853,6 +24853,210 @@ fn lamps_light_what_is_drawn() {
 }
 
 #[test]
+fn surface_guis_are_drawn() {
+    pictures(
+        r#"
+    local at = V(0, 500, 0)
+    local box = part(V(4, 4, 1), C(at), WHITE)
+    local gui = new("SurfaceGui", box, { Face = Enum.NormalId.Front, LightInfluence = 0, SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud, PixelsPerStud = 50 })
+    -- the left half as seen from in front
+    local half = new("Frame", gui, { Size = UDim2.fromScale(0.5, 1), BackgroundColor3 = Color3.new(1, 0, 0), BorderSizePixel = 0 })
+    local eye = at + V(0, 0, -7)
+    local seen = look(eye, at)
+    local r, g, b = seen(70, 50)
+    assert(r > 200 and g < 5 and b < 5, `{r} {g} {b}`)
+    assert(all(seen, 90) == 0, "only the half")
+    assert(all(look(at + V(0, 0, 7), at), 90) == 0, "not from behind")
+    gui.Face = Enum.NormalId.Back
+    assert(all(look(eye, at), 70) == 0)
+    assert(look(at + V(0, 0, 7), at)(70, 50) > 200)
+    gui.Face = Enum.NormalId.Front
+    -- as bright as the light on it, by LightInfluence
+    gui.LightInfluence = 1
+    assert(all(look(eye, at), 70) == 0, "dark")
+    light.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+    local lit = look(eye, at)(70, 50)
+    assert(lit > 90 and lit < 160, lit)
+    gui.LightInfluence, gui.Brightness = 0, 0.25
+    local dim = look(eye, at)(70, 50)
+    assert(dim > 90 and dim < 160, dim)
+    gui.Brightness, light.OutdoorAmbient = 1, Color3.new()
+    -- hidden behind a part, unless it is always on top
+    local lid = part(V(6, 6, 0.2), C(at + V(0, 0, -2)), WHITE)
+    assert(all(look(eye, at), 70) == 0, "behind a part")
+    gui.AlwaysOnTop = true
+    assert(look(eye, at)(70, 50) == 255, "on top")
+    lid:Destroy()
+    gui.MaxDistance = 5
+    assert(all(look(eye, at), 70) == 0, "too far")
+    gui.MaxDistance = 10
+    assert(all(look(eye, at), 70) == 255)
+    gui.Enabled = false
+    assert(all(look(eye, at), 70) == 0)
+"#,
+    );
+}
+
+#[test]
+fn billboard_guis_are_drawn() {
+    pictures(
+        r#"
+    local at = V(0, 500, 0)
+    part(V(200, 200, 1), C(at + V(0, 0, 60)), Color3.new())
+    part(V(200, 200, 1), C(at + V(0, 0, -60)), Color3.new())
+    local post = part(V(1, 1, 1), C(at), WHITE, { Transparency = 1 })
+    local gui = new("BillboardGui", post, { Size = UDim2.fromOffset(40, 20), LightInfluence = 0 })
+    new("Frame", gui, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 1, 0), BorderSizePixel = 0 })
+    local function eye(z)
+        return at + V(0, 0, -z)
+    end
+    -- which columns and rows of the middle are green
+    local function span(seen)
+        local x0, x1, y0, y1
+        for x = 0, 159 do
+            if select(2, seen(x, 50)) > 150 then
+                x0, x1 = x0 or x, x
+            end
+        end
+        for y = 0, 99 do
+            if select(2, seen(80, y)) > 150 then
+                y0, y1 = y0 or y, y
+            end
+        end
+        return x0 and x1 - x0 + 1 or 0, y0 and y1 - y0 + 1 or 0
+    end
+    local function near(seen, w, h, what)
+        local a, b = span(seen)
+        assert(math.abs(a - w) <= 1 and math.abs(b - h) <= 1, `{what}: {a}, {b} for {w}, {h}`)
+    end
+    -- pixels stay as large, studs don't
+    near(look(eye(8), at), 40, 20, "near")
+    near(look(eye(30), at), 40, 20, "far")
+    gui.Size = UDim2.fromScale(4, 2)
+    local stud = 100 / (2 * math.tan(math.rad(30)))
+    near(look(eye(16), at), 4 * stud / 16, 2 * stud / 16, "studs")
+    near(look(eye(32), at), 4 * stud / 32, 2 * stud / 32, "studs, farther")
+    -- moved as the camera sees it, from any side
+    gui.StudsOffset = V(0, 4, 0)
+    for _, from in { eye(16), at + V(0, 0, 16) } do
+        local seen = look(from, at)
+        assert(select(2, seen(80, 50)) < 50 and select(2, seen(80, 50 - 4 * stud // 16)) > 150)
+    end
+    gui.StudsOffset = V(0, 0, 0)
+    -- how far is measured along the way the camera looks
+    gui.MaxDistance = 17
+    near(look(eye(16), at), 4 * stud / 16, 2 * stud / 16, "within")
+    near(look(eye(18), at), 0, 0, "too far")
+    gui.MaxDistance = 1000
+    part(V(20, 20, 0.2), C(at + V(0, 0, -4)), Color3.new())
+    near(look(eye(16), at), 0, 0, "behind a part")
+    gui.AlwaysOnTop = true
+    near(look(eye(16), at), 4 * stud / 16, 2 * stud / 16, "on top")
+"#,
+    );
+}
+
+#[test]
+fn viewport_frames_are_drawn() {
+    pictures(
+        r#"
+    local gui = headless.create("PlayerGui")
+    gui.Parent = p
+    local screen = new("ScreenGui", gui, { ScreenInsets = Enum.ScreenInsets.None })
+    local frame = new("ViewportFrame", screen, {
+        Size = UDim2.fromOffset(100, 100), Position = UDim2.fromOffset(30, 0), BorderSizePixel = 0,
+        BackgroundColor3 = Color3.fromRGB(0, 0, 200), Ambient = Color3.new(), LightColor = WHITE, LightDirection = V(0, 0, -1),
+    })
+    local ball = part(V(2, 2, 2), C(), Color3.fromRGB(200, 100, 50))
+    ball.Parent = frame
+    local at = V(0, 500, 0)
+    local function draw()
+        return look(at, at + V(0, 0, 1))
+    end
+    local function want(what, r, g, b, x)
+        local a, c, d = draw()(x or 80, 50)
+        assert(math.abs(a - r) <= 6 and math.abs(c - g) <= 6 and math.abs(d - b) <= 6, `{what}: {a} {c} {d} for {r} {g} {b}`)
+    end
+    -- without a camera it is seen from its middle: this block is around that
+    want("no camera", 0, 0, 200)
+    -- the view goes to clients, and the camera itself doesn't
+    local camera = new("Camera", frame, { FieldOfView = 60, CFrame = CFrame.lookAt(V(0, 0, 6), V(0, 0, 0)) })
+    frame.CurrentCamera = camera
+    want("beside it", 0, 0, 200, 40)
+    -- its own light, whatever the world's: this side faces it
+    local a = draw()(80, 50)
+    assert(a > 190, a)
+    camera.CFrame = CFrame.lookAt(V(0, 0, -6), V(0, 0, 0))
+    want("the dark side", 0, 0, 0)
+    frame.Ambient = Color3.new(0.5, 0.5, 0.5)
+    want("by Ambient", 100, 50, 25)
+    local mine = headless.clientGame(p).Players:GetPlayers()[1].PlayerGui.ScreenGui.ViewportFrame
+    assert(mine.CurrentCamera == nil and mine:FindFirstChildOfClass("Camera") == nil)
+    -- a clone has the view, but not the camera
+    local clone = frame:Clone()
+    assert(clone.CurrentCamera == nil and frame.CurrentCamera == camera)
+    clone.Parent, frame.Parent = screen, nil
+    camera.CFrame = CFrame.lookAt(V(0, 0, 60), V(0, 0, 0))
+    want("a clone", 100, 50, 25)
+    clone:Destroy()
+    frame.Parent = screen
+    want("moved away", 0, 0, 200, 90)
+    -- from the origin again, 70 degrees high
+    frame.CurrentCamera, ball.CFrame, frame.LightDirection = nil, C(0, 0, -4), V(0, 0, 1)
+    want("from the origin", 100, 50, 25)
+    want("from the origin, its edge", 100, 50, 25, 102)
+    want("from the origin, beside it", 0, 0, 200, 106)
+    -- the image's color and transparency take the background with them
+    frame.ImageColor3 = Color3.new(1, 0.5, 0.5)
+    want("tinted", 100, 25, 13)
+    want("tinted beside it", 0, 0, 100, 40)
+    frame.ImageColor3, frame.ImageTransparency = WHITE, 0.5
+    part(V(400, 400, 1), C(at + V(0, 0, 30)), Color3.new())
+    want("half clear", 50, 25, 13)
+    frame.ImageTransparency = 0
+    -- parts in a WorldModel show too
+    ball.Parent = new("WorldModel", frame)
+    want("in a WorldModel", 100, 50, 25)
+    -- in the Workspace, only its border is drawn
+    local wall = part(V(8, 8, 1), C(at + V(0, 0, 10)), Color3.new())
+    local board = new("SurfaceGui", wall, { LightInfluence = 0, Face = Enum.NormalId.Front })
+    frame.Size, frame.Position = UDim2.fromScale(1, 1), UDim2.new()
+    frame.Parent = board
+    want("in the Workspace", 0, 0, 0)
+    -- a player's own SurfaceGui draws it
+    board.Adornee = wall
+    board.Parent = gui
+    local _, _, blue = draw()(80, 22)
+    assert(blue > 150, blue)
+"#,
+    );
+}
+
+#[test]
+fn a_roof_keeps_the_outdoor_ambient_light_out() {
+    pictures(
+        r#"
+    light.Ambient, light.OutdoorAmbient = Color3.fromRGB(120, 0, 0), Color3.fromRGB(0, 0, 120)
+    local at = V(0, 500, 0)
+    local floor = part(V(60, 1, 60), C(at), WHITE)
+    local eye = at + V(0, 3, 0)
+    local r, g, b = look(eye, at + V(0.1, 0, 0))(80, 50)
+    assert(math.abs(r - 120) < 8 and math.abs(b - 120) < 8 and g == 0, `{r} {g} {b}`)
+    part(V(60, 1, 60), C(at + V(0, 12, 0)), WHITE)
+    for _, d in { V(-30, 6, 0), V(30, 6, 0), V(0, 6, -30), V(0, 6, 30) } do
+        part(if d.X ~= 0 then V(1, 12, 60) else V(60, 12, 1), C(at + d), WHITE)
+    end
+    r, g, b = look(eye, at + V(0.1, 0, 0))(80, 50)
+    assert(math.abs(r - 120) < 8 and b < 30 and g == 0, `{r} {g} {b}`)
+    -- without shadows nothing keeps it out
+    light.GlobalShadows = false
+    r, g, b = look(eye, at + V(0.1, 0, 0))(80, 50)
+    assert(math.abs(r - 120) < 8 and math.abs(b - 120) < 8 and g == 0, `{r} {g} {b}`)
+"#,
+    );
+}
+
+#[test]
 fn pictures_on_parts_are_drawn() {
     pictures(
         r#"

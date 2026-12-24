@@ -3308,6 +3308,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end)
 			end
 		end
+		if obj.ClassName == "ViewportFrame" then
+			host.sameView(obj, copy)
+		end
 		local attributes = obj:GetAttributes()
 		for key in copy:GetAttributes() do
 			if attributes[key] == nil then
