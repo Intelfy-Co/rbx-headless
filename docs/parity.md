@@ -741,6 +741,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 652. [x] **Sounds without a Sound.** (#110) `PlayLocalSound` and PlayOnRemove play what no script sees, and a Sound outside the place waits.
 653. [x] **Audibility defaults.** (#110) An AudioEmitter without a curve fades as 4 studs over the distance, and Inverse is silent past its bounds, as in Studio.
 654. [x] **Sound for agents and tests.** (#110) `headless.record` with levels, tones and WAV files, and the `record_sound` tool for MCP clients.
+655. [x] **How bright pictures are.** The curve from light to a picture's levels, refitted to 512 grays under two lights, and the sky a little dimmer than what it lights with, as in Studio: in 56 pictures of random scenes the median offset is under 1 of 255 levels, except for the very brightest sky (2).
 
 ## Keeping it current
 

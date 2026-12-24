@@ -24949,6 +24949,24 @@ fn stars_come_out_at_night() {
 }
 
 #[test]
+fn grays_are_as_bright_as_in_studio() {
+    pictures(
+        r#"
+    part(V(40, 40, 1), C(0, 0, -10.5), WHITE)
+    local plate = workspace:FindFirstChildWhichIsA("Part")
+    -- By how gray a part is and how gray the light: what Studio's pictures show.
+    for _, want in { { 24, 255, 8 }, { 64, 255, 47.2 }, { 96, 255, 90.9 }, { 128, 255, 132 }, { 160, 255, 166 }, { 200, 255, 198 }, { 232, 255, 215 }, { 64, 128, 13.6 }, { 128, 128, 48 }, { 200, 128, 96.6 }, { 232, 128, 117.9 } } do
+        plate.Color = Color3.fromRGB(want[1], want[1], want[1])
+        light.Ambient = Color3.fromRGB(want[2], want[2], want[2])
+        light.OutdoorAmbient = light.Ambient
+        local r, g, b = look(V(0, 0, 0), V(0, 0, -10))(80, 50)
+        assert(r == g and g == b and math.abs(g - want[3]) < 1.1, `{want[1]} under {want[2]}: {r} {g} {b}, not {want[3]}`)
+    end
+    "#,
+    );
+}
+
+#[test]
 fn clouds_are_drawn() {
     pictures(
         r#"
