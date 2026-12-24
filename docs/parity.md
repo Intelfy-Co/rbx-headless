@@ -674,13 +674,13 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 585. [ ] **Pictures of the world.** Parts, meshes, unions, terrain and characters drawn from a camera, with materials, colors, transparency, decals and textures.
 586. [ ] **Light and effects.** Sun, shadows, lights, sky, atmosphere, particles, beams, trails and post effects in those pictures.
 587. [ ] **Sound output.** What a client hears, mixed to an audio file: Sounds and the Audio API with volume, speed, distance and effects.
-588. [x] **Pictures of the interface.** `headless.screenshot` draws a player's ScreenGuis without Studio: frames, borders, corners, gradients, strokes, shadows, groups, clipping, rotation and scroll bars, compared with Studio's captures pixel by pixel.
-589. [x] **Text in pictures.** Glyphs are drawn from the outlines of Studio's fonts, fitted to the pixels and placed as Studio does, with rich text, strokes, right-to-left scripts and emoji.
-590. [x] **Images in pictures.** Every ScaleType, ImageRect, tint and resampling, from Studio's own textures, `<id>.png` files in `--assets`, `headless.images` and EditableImages.
-591. [x] **Screenshots for agents and games.** `take_screenshot` returns a player's screen to an MCP client, and `--screenshots` keeps what a game's CaptureService takes and shows it in the game's images.
-592. [x] **Old frame and button styles.** Children and text of a Frame or button with a Style such as RobloxRound are laid out inside its edge.
-593. [x] **Truncation within a word.** AtEnd cuts a line within a word when the piece it would drop is wider than the words it would keep.
-594. [x] **Images of an object.** `Content.fromObject` keeps its EditableImage on ImageContent and the other content properties, through clones too.
+588. [x] **Pictures of the interface.** (#101) `headless.screenshot` draws a player's ScreenGuis without Studio: frames, borders, corners, gradients, strokes, shadows, groups, clipping, rotation and scroll bars, compared with Studio's captures pixel by pixel.
+589. [x] **Text in pictures.** (#101) Glyphs are drawn from the outlines of Studio's fonts, fitted to the pixels and placed as Studio does, with rich text, strokes, right-to-left scripts and emoji.
+590. [x] **Images in pictures.** (#101) Every ScaleType, ImageRect, tint and resampling, from Studio's own textures, `<id>.png` files in `--assets`, `headless.images` and EditableImages.
+591. [x] **Screenshots for agents and games.** (#101) `take_screenshot` returns a player's screen to an MCP client, and `--screenshots` keeps what a game's CaptureService takes and shows it in the game's images.
+592. [x] **Old frame and button styles.** (#101) Children and text of a Frame or button with a Style such as RobloxRound are laid out inside its edge.
+593. [x] **Truncation within a word.** (#101) AtEnd cuts a line within a word when the piece it would drop is wider than the words it would keep.
+594. [x] **Images of an object.** (#101) `Content.fromObject` keeps its EditableImage on ImageContent and the other content properties, through clones too.
 
 ## Keeping it current
 
