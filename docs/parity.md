@@ -730,7 +730,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 641. [x] **Low suns.** (#108) The sun and lamps shine far more off what they graze, and on rough surfaces over a wider place. They were too faint there before.
 642. [x] **Glow of bright surfaces.** (#108) It starts where Studio's does, a little before a BloomEffect's Threshold.
 643. [x] **Shade on round meshes.** (#108) A mesh that bulges out all over casts none on itself, and a mesh made while running casts none at all.
-644. [ ] **Clouds in more scenes.** Their light with other sun and moon brightness, haze and heights, what they take from the ground by Density, and a scene they weren't adjusted to, all against Studio.
+644. [x] **Clouds in more scenes.** Their light by the hour, Brightness, ambient light and the sky's, how fog and haze take them away, how they end between 6,000 and 7,000 studs up, and what they take from the ground, all against Studio, also in twelve scenes they weren't adjusted to.
 645. [x] **Sound files.** (#110) MP3, OGG, WAV and FLAC files in the assets directory, samples from `headless.sounds` and the sounds Studio brings, with their lengths, which Sounds and AudioPlayers take.
 646. [x] **Sounds in the world.** (#110) What each ear hears of a Sound in a Part or Attachment, by its RollOffMode and distances, from the camera or another listener, as measured in Studio.
 647. [x] **SoundGroups and SoundEffects.** (#110) Volumes through nested groups, and the eight older effects in order of Priority, with the tails groups keep.
@@ -742,6 +742,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 653. [x] **Audibility defaults.** (#110) An AudioEmitter without a curve fades as 4 studs over the distance, and Inverse is silent past its bounds, as in Studio.
 654. [x] **Sound for agents and tests.** (#110) `headless.record` with levels, tones and WAV files, and the `record_sound` tool for MCP clients.
 655. [x] **How bright pictures are.** The curve from light to a picture's levels, refitted to 512 grays under two lights, and the sky a little dimmer than what it lights with, as in Studio: in 56 pictures of random scenes the median offset is under 1 of 255 levels, except for the very brightest sky (2).
+656. [x] **Nights by EnvironmentDiffuseScale.** The sky's own faint glow outside the day, in the colors it has in Studio by the hour, and the least light the moon and a low sun have, both by the square of the scale.
 
 ## Keeping it current
 

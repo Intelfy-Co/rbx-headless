@@ -25031,6 +25031,72 @@ fn clouds_are_drawn() {
 }
 
 #[test]
+fn clouds_fade_with_distance_and_height() {
+    pictures(
+        r#"
+    light.OutdoorAmbient, light.Ambient, light.Brightness = WHITE, WHITE, 0
+    light.FogColor = Color3.new(1, 0, 0)
+    local clouds = new("Clouds", workspace.Terrain, { Cover = 1, Density = 1 })
+    -- Studio's fog turns white clouds red toward the horizon, and barely touches them overhead.
+    local function at(degrees, high)
+        local a = math.rad(degrees)
+        local eye = V(0, high or 510, 0)
+        return look(eye, eye + V(0, math.sin(a), -math.cos(a)) * 10)(80, 50)
+    end
+    local r, g = at(45)
+    light.FogEnd = 500
+    local r2, g2 = at(45)
+    assert(math.abs(g - g2) <= 3, `{g} became {g2} overhead`)
+    local _, low = at(3)
+    less(low + 20, g, "in the fog")
+    light.FogStart, light.FogEnd = 1000, 1500
+    local _, same = at(3)
+    assert(math.abs(low - same) <= 1, `{low} became {same} with another start and the same way to go`)
+    light.FogStart, light.FogEnd = 0, 100000
+    -- From 6,000 studs up they thin out, and from 7,000 on there are none.
+    clouds.Density, clouds.Color = 0.2, Color3.new()
+    local shown = {}
+    for i, high in { 510, 5900, 6800, 7100 } do
+        local _, _, b = at(80, high)
+        shown[i] = b
+    end
+    assert(math.abs(shown[1] - shown[2]) <= 2, table.concat(shown, " "))
+    less(shown[2] + 10, shown[3], "at 6,800 studs")
+    less(shown[3] + 10, shown[4], "at 7,100 studs")
+"#,
+    );
+}
+
+#[test]
+fn the_night_glows_by_its_environment() {
+    pictures(
+        r#"
+    light.OutdoorAmbient, light.Ambient, light.Brightness = Color3.new(), Color3.new(), 3
+    light.EnvironmentSpecularScale, light.ClockTime, light.GeographicLatitude = 0, 0, 0
+    part(V(400, 2, 400), C(0, 499, 0), Color3.fromRGB(200, 200, 200))
+    local eye = V(0, 510, 0)
+    local function both(scale)
+        light.EnvironmentDiffuseScale = scale
+        local _, _, b = look(eye, eye + V(-3, 4, -3))(80, 50)
+        return b, (look(eye, eye + V(0, -8, -10))(80, 50))
+    end
+    local dark, floor = both(0)
+    local some, floorHalf = both(0.5)
+    local full, floorFull = both(1)
+    less(dark + 5, some, "sky at half")
+    less(some + 5, full, "sky at full")
+    -- Up to half the moon itself is brighter than the least light there is.
+    assert(math.abs(floorHalf - floor) <= 2, `{floor} {floorHalf}`)
+    less(floor + 40, floorFull, "floor at full")
+    -- By day it changes nothing of the sky.
+    light.ClockTime = 12
+    local a, b = both(0), both(1)
+    assert(a == b, `{a} {b}`)
+"#,
+    );
+}
+
+#[test]
 fn highlights_are_drawn() {
     pictures(
         r#"

@@ -17,6 +17,8 @@ const FADE: f32 = 1_000.0;
 // At how many heights it's looked into, and how often from each of them toward the sun.
 const STEPS: usize = 16;
 const UP: usize = 5;
+// They are a little fuller where it's worked out what they take from the ground.
+const SHADE: f32 = 0.035;
 
 // A noise in a box that repeats, `side` wide and `deep` high.
 struct Noise {
@@ -181,6 +183,8 @@ pub struct Clouds {
     x: f32,
     z: f32,
     below: f32,
+    // Where it's looked up what they take from the light on the ground.
+    aside: f32,
     // The light of the sun above them.
     sun: Vec3,
     // How far the detail and what bends it have moved.
@@ -213,6 +217,7 @@ impl Clouds {
             x: tile(eye.x, moved[0]),
             z: tile(eye.z, moved[1]),
             below: (LOW - eye.y) / TILE,
+            aside: (0.85 - clock * 0.00141).rem_euclid(1.0) as f32,
             drift: (clock * 0.004875).fract() as f32,
             roll: (clock * 0.0175).fract() as f32,
         })
@@ -220,11 +225,16 @@ impl Clouds {
 
     // How dense it is somewhere, `high` from the bottom of the layer at 0 to its top at 1.
     fn dense(&self, x: f32, z: f32, high: f32) -> f32 {
+        self.thick(x, z, high, 0.0)
+    }
+
+    // The same with `more` to them all over.
+    fn thick(&self, x: f32, z: f32, high: f32, more: f32) -> f32 {
         let all = self.noises;
         let (u, v) = (x * 4.0, z * 4.0 - self.roll);
         let bend = |k: usize| 0.06 * (all.bend[k].at(u, v, 0.5) - 0.5);
         let (x, z) = (x + bend(0), z + bend(1));
-        let left = self.limit - all.shape.at(x, z, high - 0.027);
+        let left = self.limit + more - all.shape.at(x, z, high - 0.027);
         if left <= 0.0 {
             return 0.0;
         }
@@ -234,6 +244,23 @@ impl Clouds {
             return 0.0;
         }
         (left - 0.085 * all.detail.at(u * 4.0, h * 4.0, v * 4.0)).max(0.0) * self.density
+    }
+
+    // What part of the light from the sun or the moon they leave for all there is below. In
+    // Studio too that's by the clouds in another place than those between it and the
+    // camera, one that moves along with time.
+    pub fn shade(&self, toward: Vec3) -> f32 {
+        let part = THICK / TILE;
+        let up = toward.y.max(0.2);
+        let slope = (toward.x / up, toward.z / up);
+        let mut all = 0.0;
+        for i in 0..STEPS {
+            let high = (i as f32 + 0.5) / STEPS as f32;
+            let far = self.below + part * (1.0 + high);
+            let (x, z) = (self.x + self.aside + slope.0 * far, self.z + slope.1 * far);
+            all += self.thick(x, z, high, SHADE) / STEPS as f32;
+        }
+        1.0 - 0.512 * (all / 1.1).min(1.0).powi(2)
     }
 
     // How much of the sky they cover some way, and their light there. The light of the sun
