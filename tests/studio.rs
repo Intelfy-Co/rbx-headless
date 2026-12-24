@@ -1,6 +1,12 @@
 //! Replays scripts that were run in Roblox Studio and compares each answer with
 //! the one Studio gave. See tests/studio/README.md.
-use std::{collections::BTreeMap, fs, process::Command};
+use std::{
+    collections::BTreeMap,
+    fs,
+    process::Command,
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    thread,
+};
 
 // How a recording ran: as a server script, one with deferred signals, a LocalScript, or
 // a server script with a player in the game, which may have a LocalScript of its own.
@@ -328,9 +334,12 @@ fn scripts_answer_as_they_did_in_studio() {
                         end
                     end"
     .replace("EXACT", if RECORDED_HERE { "true" } else { "false" });
-    let runs: Vec<_> = FILES
-        .iter()
-        .map(|(script, recording, ran)| {
+    // One process per worker slot: with all of them started at once, the last ones could
+    // wait for a slot longer than the five minutes the simulator allows.
+    let next = AtomicUsize::new(0);
+    let worker = || {
+        let mut done = Vec::new();
+        while let Some((script, recording, ran)) = FILES.get(next.fetch_add(1, Relaxed)) {
             let source = format!(
                 "{head}{}\nprobeValue:SetAttribute(\"Answers\", table.concat(out, \"\\n\"))\n",
                 read(&format!("{script}.luau"))
@@ -343,7 +352,7 @@ fn scripts_answer_as_they_did_in_studio() {
             let file = dir.join(format!("{recording}.rbxlx"));
             let answers = recorded(script, recording);
             fs::write(&file, place(&source, &client, &answers, *ran)).unwrap();
-            let child = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
+            let out = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
                 .args(["--timeout", "300"])
                 .args(match ran {
                     Server | Deferred => ["--players", "0"].as_slice(),
@@ -366,15 +375,21 @@ fn scripts_answer_as_they_did_in_studio() {
                             .replace("ANSWERS", "loadstring(read)()")
                     }),
                 ])
-                .stdout(std::process::Stdio::piped())
-                .spawn()
+                .output()
                 .unwrap();
-            (*script, *recording, *ran, child)
-        })
-        .collect();
+            done.push((*script, *recording, *ran, out));
+        }
+        done
+    };
+    let runs: Vec<_> = thread::scope(|s| {
+        let workers: Vec<_> = (0..8).map(|_| s.spawn(worker)).collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect()
+    });
     let mut wrong = String::new();
-    for (script, recording, ran, child) in runs {
-        let out = child.wait_with_output().unwrap();
+    for (script, recording, ran, out) in runs {
         let ours = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(out.status.success(), "{recording}: {ours}");
         let ours = answers(&ours);
