@@ -1710,6 +1710,7 @@ return function(host, env, world, heartbeat, signal)
 				"gamepadcursor",
 				"globals",
 				"handles",
+				"hinges",
 				"haptics",
 				"images",
 				"inputactions",
@@ -2954,9 +2955,9 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	-- Surface joints. A face of one of the given parts that lies flat on a face of a part
 	-- outside them, in the same WorldRoot and with an overlapping area, joins the two:
-	-- Hinge makes a Rotate and Motor a RotateP, and when both faces are Glue, Studs, Inlet,
-	-- Universal, Weld or Smooth, a Weld. Balls never weld, cylinders weld by their ends,
-	-- and wedges by their bottom and back. The joint goes in the given part, its C0 and
+	-- a Weld whatever their surfaces, as Studio showed on 2026-12-23, where MakeJoints goes
+	-- by them. Balls never weld, cylinders weld by their ends, and wedges by their bottom
+	-- and back. The joint goes in the given part, its C0 and
 	-- C1 at the face's center with Z along the face's normal.
 	do
 		local FACES = {
@@ -2967,7 +2968,6 @@ return function(host, env, world, heartbeat, signal)
 			{ Vector3.xAxis, "RightSurface" },
 			{ -Vector3.xAxis, "LeftSurface" },
 		}
-		local WELDS = { Glue = true, Studs = true, Inlet = true, Universal = true, Weld = true, Smooth = true }
 		local function along(axis, half)
 			return math.abs(axis.X) * half.X + math.abs(axis.Y) * half.Y + math.abs(axis.Z) * half.Z
 		end
@@ -3015,15 +3015,7 @@ return function(host, env, world, heartbeat, signal)
 			return true
 		end
 		local function jointClass(a, b)
-			local T = Enum.SurfaceType
-			if a.surface == T.Hinge or b.surface == T.Hinge then
-				return "Rotate"
-			elseif a.surface == T.Motor or b.surface == T.Motor then
-				return "RotateP"
-			elseif a.weldable and b.weldable and WELDS[a.surface.Name] and WELDS[b.surface.Name] then
-				return "Weld"
-			end
-			return nil
+			return if a.weldable and b.weldable then "Weld" else nil
 		end
 		local function partSet(objects, name)
 			if type(objects) ~= "table" then
@@ -3048,7 +3040,7 @@ return function(host, env, world, heartbeat, signal)
 		-- either side, and studs snap to inlets. Smooth faces do not join.
 		local SNAPS = { Studs = { Inlet = true, Universal = true }, Inlet = { Studs = true, Universal = true } }
 		SNAPS.Universal = { Studs = true, Inlet = true, Universal = true }
-		local MOVING = { Hinge = "Rotate", Motor = "RotateV" }
+		local MOVING = { Hinge = "Rotate", Motor = "RotateV", SteppingMotor = "RotateP" }
 		local function madeJoint(a, b)
 			local x, y = a.surface.Name, b.surface.Name
 			if MOVING[x] then
@@ -4346,6 +4338,7 @@ return function(host, env, world, heartbeat, signal)
 	end
 	host.tracks(host, env, headless, signal)
 	host.welds(host, env)
+	host.legacyHinges(host)
 	-- Poses. A fixture keyframe's poses map part names to the Transform of the joint
 	-- whose Part1 has that name, a CFrame or { CFrame =, EasingStyle =,
 	-- EasingDirection = } with Enum.PoseEasingStyle and Enum.PoseEasingDirection
@@ -6926,6 +6919,19 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
+			-- Nor do the two parts of a legacy hinge.
+			sim.turning, sim.seats = {}, {}
+			for _, c in all do
+				if host.hinges.kinds[c.ClassName] and host.jointActive(c) and ids[c.Part0] and ids[c.Part1] then
+					table.insert(sim.turning, c)
+					table.insert(apart, { ids[c.Part0], ids[c.Part1] })
+				end
+			end
+			for _, c in if sim.turning[1] then all else {} do
+				if c.ClassName == "VehicleSeat" and bodyIn(c) then
+					sim.seats[c] = host.hinges.of(c)
+				end
+			end
 			-- A character's body never touches its own loose limbs.
 			for p, h in limbs do
 				local root = h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
@@ -6934,6 +6940,17 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			D.apart(apart)
+			for _, c in sim.turning do
+				local ka, fa, ra = anchorOf(c.Part0)
+				local kb, fb, rb = anchorOf(c.Part1)
+				if ka and kb and ka ~= kb then
+					local own = host.hinges.join(D, newKey(), c, ka, fa, kb, fb)
+					own.rootA, own.rootB = ra, rb
+					table.insert(joints, own)
+					post(c.Part0, ka)
+					post(c.Part1, kb)
+				end
+			end
 			local function actuator(c)
 				if host.isDestroyed(c) then
 					return
@@ -7053,8 +7070,15 @@ return function(host, env, world, heartbeat, signal)
 				fn(FRAME)
 			end
 			host.dyn.current = nil
+			for seat, list in sim.seats or {} do
+				host.hinges.steer(D, seat, list, bodyIn)
+			end
 			for _, j in joints do
 				local c = j.c
+				if j.kind == "legacy" then
+					host.hinges.drive(D, j)
+					continue
+				end
 				-- An end on a living character keeps its attachment's place on the
 				-- character as it animates.
 				if j.heldA and j.kind ~= "animation" then
@@ -7385,6 +7409,14 @@ return function(host, env, world, heartbeat, signal)
 				if engaged then
 					wake()
 				end
+			end
+			if host.hinges.kinds[o.ClassName] and key ~= "BaseAngle" then
+				rejoining = true
+				if engaged then
+					wake()
+				end
+			elseif host.hinges.reads[key] and engaged then
+				wake()
 			end
 			if REGROUP[key] then
 				if regroups(o, key) then

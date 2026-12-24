@@ -24399,3 +24399,50 @@ fn tables_count_what_their_cells_hold() {
         0,
     );
 }
+#[test]
+fn a_player_drives_a_car() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join("default.project.json"),
+        r#"{"name":"car","tree":{"$className":"DataModel",
+        "Workspace":{"Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[600,2,600]}},
+        "Pad":{"$className":"SpawnLocation","$properties":{"Anchored":true,"Size":[8,3,8]}}}}}"#,
+    )
+    .unwrap();
+    invoke(
+        root.path(),
+        &[
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        task.wait(0.5)
+        local p = game.Players:GetPlayers()[1]
+        local seat = Instance.new("VehicleSeat")
+        seat.Size, seat.CFrame, seat.Torque, seat.MaxSpeed = Vector3.new(4, 1, 8), CFrame.new(30, 2.5, 0), 2, 16
+        for _, w in { { 1, 3 }, { -1, 3 }, { 1, -3 }, { -1, -3 } } do
+            local at, wheel = CFrame.new(w[1] * 2.6, 0, w[2]), Instance.new("Part")
+            wheel.Shape, wheel.Size, wheel.CFrame = Enum.PartType.Cylinder, Vector3.new(1, 3, 3), seat.CFrame * at
+            wheel.Parent = workspace
+            local out = CFrame.fromMatrix(Vector3.zero, -w[1] * Vector3.zAxis, Vector3.yAxis, w[1] * Vector3.xAxis)
+            local hinge = Instance.new("Rotate")
+            hinge.Part0, hinge.Part1, hinge.C0, hinge.C1, hinge.Parent = seat, wheel, at * out, out, seat
+        end
+        seat.Parent = workspace
+        seat:Sit(p.Character.Humanoid)
+        task.wait(0.3)
+        assert((seat.Position - Vector3.new(30, 2.5, 0)).Magnitude < 0.3, tostring(seat.Position))
+        headless.key(p, Enum.KeyCode.W, true)
+        task.wait(1.5)
+        local speed = Vector3.new(seat.AssemblyLinearVelocity.X, 0, seat.AssemblyLinearVelocity.Z).Magnitude
+        assert(speed > 10 and seat.Occupant == p.Character.Humanoid, `{speed}`)
+        assert((p.Character.HumanoidRootPart.Position - seat.Position).Magnitude < 4, "the driver rides along")
+        headless.key(p, Enum.KeyCode.W, false)
+        task.wait(1.5)
+        assert(seat.AssemblyLinearVelocity.Magnitude < speed / 3, "it brakes once W is let go")
+"#,
+        ],
+        0,
+    );
+}

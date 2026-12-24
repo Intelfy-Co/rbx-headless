@@ -17,6 +17,8 @@ trees: bounce trace: each bounce depends on where in a frame the last one ended
 trees: hinge2: a motorless hinge swings a little slower
 values: rest gap: parts rest within 0.001 studs of Studio's, and a client's within 0.03
 values: slides: sliding parts stop within 0.1 studs of Studio's
+hinges: Motor surface constant 1 20: at 620 radians a second, how far a wheel seems to turn in a frame depends on how each step's turn is rounded
+vehicles: random 102: with a TurnSpeed of 0 and hardly any turn, the last digit of the car's turn decides whether its wheels brake
 
 # Joints
 joints: j c0 anchored part1: Studio places a new joint's parts only when something reads them, so a side anchored in between stays where it was

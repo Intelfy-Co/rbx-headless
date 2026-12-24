@@ -242,6 +242,17 @@ impl Drive {
             Some(a) if linear => a / (weight(one) + weight(two)).max(1e-9),
             _ => f32::MAX,
         };
+        // Firm against the heaviest.
+        let heft = |b: &RigidBody| {
+            if !b.is_dynamic() {
+                0.
+            } else if linear {
+                b.mass()
+            } else {
+                (b.mass_properties().local_mprops.principal_inertia()).max_element()
+            }
+        };
+        let stiff = (1e5 * heft(one).max(heft(two))).max(1e9);
         let j = world.impulse_joints.get_mut(handle, true)?;
         if let Some((_, at)) = local {
             j.data.local_frame2.translation = at;
@@ -259,7 +270,7 @@ impl Drive {
             }
             .min(haul);
             j.data.set_motor_model(axis, MotorModel::ForceBased);
-            j.data.set_motor(axis, 0., want[k], 0., 1e9);
+            j.data.set_motor(axis, 0., want[k], 0., stiff);
             j.data.set_motor_max_force(axis, max.clamp(0., 3e38));
         }
         None

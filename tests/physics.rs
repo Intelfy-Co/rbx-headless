@@ -4090,8 +4090,10 @@ fn surface_joints_join_touching_outsiders() {
  workspace:JoinToOutsiders(all, Enum.JointCreationMode.Surface)
  assert(joints(block) == "Weld:Base", joints(block))
  assert(joints(stacked) == "", "parts in the list are not joined to each other")
- assert(joints(floating) == "" and joints(edge) == "" and joints(ball) == "" and joints(plain) == "")
- assert(joints(hinge) == "Rotate:Base" and joints(motor) == "RotateP:Base", joints(motor))
+ assert(joints(floating) == "" and joints(edge) == "" and joints(ball) == "")
+ for _, p in { hinge, motor, plain } do
+  assert(joints(p) == "Weld:Base", "whatever the surface")
+ end
  assert(joints(roller) == "", "a cylinder's side does not weld")
  assert(joints(standing) == "Weld:Base", "its end does")
  local weld = block:FindFirstChildOfClass("Weld")
@@ -4107,7 +4109,7 @@ fn surface_joints_join_touching_outsiders() {
  constraint.Part0, constraint.Part1, constraint.Parent = base, hinge, base
  workspace:UnjoinFromOutsiders({ block, stacked, hinge })
  assert(joints(block) == "Weld:Stacked" and joints(hinge) == "" and constraint.Parent == nil)
- assert(joints(motor) == "RotateP:Base", "other parts keep their joints")
+ assert(joints(motor) == "Weld:Base", "other parts keep their joints")
  assert(not pcall(workspace.JoinToOutsiders, workspace, { block }, Enum.KeyCode.A))
  assert(not pcall(workspace.JoinToOutsiders, workspace, "x", Enum.JointCreationMode.All))
  assert(not pcall(workspace.UnjoinFromOutsiders, workspace, { 1 }))
@@ -4163,12 +4165,14 @@ fn motors_turn_toward_their_desired_angle_and_joint_properties_derive() {
  assert((align.CFrame.RightVector-V(0,0,1)).Magnitude<1e-6 and align.SecondaryAxis==V(0,1,0))
  align.LookAtPosition=V(5,0,0)
  assert(align.LookAtPosition==V(5,0,0))
- -- A VehicleSeat counts the legacy hinges on its parts; a controller is Active only while its
+ -- A VehicleSeat counts the Rotate hinges it can drive; a controller is Active only while its
  -- manager drives a RootPart with it, so one set on a manager without a root is not.
  local seat=Instance.new("VehicleSeat") seat.Parent=workspace
  local wheel=Instance.new("Part") wheel.Parent=workspace
- local hinge=Instance.new("RotateV") hinge.Part0=seat hinge.Part1=wheel hinge.Parent=seat
+ local hinge=Instance.new("Rotate") hinge.Part0=seat hinge.Part1=wheel hinge.C0=CFrame.Angles(0,math.pi/2,0) hinge.C1=hinge.C0 hinge.Parent=seat
  assert(seat.AreHingesDetected==1)
+ hinge.Enabled=false assert(seat.AreHingesDetected==0) hinge.Enabled=true
+ seat.Anchored=true assert(seat.AreHingesDetected==0)
  local manager=Instance.new("ControllerManager")
  local ground=Instance.new("GroundController") ground.Parent=manager
  assert(not ground.Active)
@@ -6871,4 +6875,51 @@ local paths={}
 for i=1,300 do paths[i]=PS:CreatePath({Costs={zone1=3}}) paths[i]:ComputeAsync(V(-190,2,i-150),V(190,2,150-i)) assert(paths[i].Status==Enum.PathStatus.Success) end
 "#
     ));
+}
+#[test]
+fn cars_on_legacy_hinges_drive_from_their_seat() {
+    test(
+        r#"
+local floor=Instance.new("Part") floor.Anchored=true floor.Size=Vector3.new(400,2,400) floor.Position=Vector3.new(0,-1,0) floor.Parent=workspace
+local function car(x,class,values)
+ local seat=Instance.new("VehicleSeat") seat.Size=Vector3.new(4,1,8) seat.CFrame=CFrame.new(x,1.5,0)
+ for k,v in values or {} do seat[k]=v end
+ local wheels={}
+ for i,w in {{1,3},{-1,3},{1,-3},{-1,-3}} do
+  local at=CFrame.new(w[1]*2.6,0,w[2])
+  local p=Instance.new("Part") p.Shape=Enum.PartType.Cylinder p.Size=Vector3.new(1,3,3) p.CFrame=seat.CFrame*at p.Parent=workspace wheels[i]=p
+  if class=="HingeConstraint" then
+   local a,b=Instance.new("Attachment"),Instance.new("Attachment") a.CFrame=at a.Parent=seat b.Parent=p
+   local h=Instance.new(class) h.Attachment0,h.Attachment1=a,b h.Parent=seat
+  else
+   local out=CFrame.fromMatrix(Vector3.zero,-w[1]*Vector3.zAxis,Vector3.yAxis,w[1]*Vector3.xAxis)
+   local j=Instance.new(class) j.Part0,j.Part1,j.C0,j.C1=seat,p,at*out,out j.Parent=seat
+  end
+ end
+ seat.Parent=workspace
+ return seat,wheels
+end
+-- Left alone they stand still, and round wheels do not start to roll.
+local parked=car(-60,"Rotate")
+local plain=car(-40,"HingeConstraint")
+local gentle=car(0,"Rotate",{Torque=1,MaxSpeed=12})
+local turner=car(40,"Rotate",{Torque=1,TurnSpeed=1})
+task.wait(.5)
+for _,s in {parked,plain} do assert(math.abs(s.Position.Y-1.5)<.1 and math.abs(s.Position.Z)<.01,tostring(s.Position)) end
+assert(gentle.AreHingesDetected==4 and plain.AreHingesDetected==0)
+-- Throttle pushes it on to nearly its MaxSpeed, straight ahead.
+gentle.ThrottleFloat=1 turner.SteerFloat=1
+task.wait(2)
+local v=gentle.AssemblyLinearVelocity
+assert(math.abs(v.Magnitude-11.5)<.3,tostring(v))
+assert(math.abs(gentle.Position.X)<.5 and gentle.Position.Y<1.7,tostring(gentle.Position))
+-- Steering alone turns it where it stands.
+assert(math.abs(turner.AssemblyAngularVelocity.Y)>.5 and math.abs(turner.Position.X-40)<3 and math.abs(turner.Position.Z)<3,tostring(turner.Position))
+-- Without throttle the seat brakes the wheels.
+gentle.ThrottleFloat=0
+task.wait(1.5)
+assert(gentle.AssemblyLinearVelocity.Magnitude<1,tostring(gentle.AssemblyLinearVelocity))
+assert(math.abs(parked.Position.Z)<.01 and math.abs(plain.Position.Z)<.01)
+"#,
+    );
 }
