@@ -3682,7 +3682,7 @@ fn explosions_carve_craters_in_terrain_but_not_water() {
  blast(V(0,6,0), 12, Enum.ExplosionType.NoCraters)
  blast(V(0,6,0), 12, nil, 0)
  assert(count(Enum.Material.Sand)==800)
- -- A crater empties the cells whose centers lie within BlastRadius, but not water.
+ -- A crater is a ball of Air, whose edge leaves voxels partly full. Water stays.
  blast(V(0,6,0), 12)
  local left=count(Enum.Material.Sand)
  assert(left<800 and left>700 and count(Enum.Material.Water)==16, left)
@@ -3691,19 +3691,19 @@ fn explosions_carve_craters_in_terrain_but_not_water() {
  hit=workspace:Raycast(V(0,7,0), V(0,-60,0))
  -- The crater cuts into the block below too, whose surface lies 2 studs above its
  -- voxels.
- assert(hit and hit.Material==Enum.Material.Grass and math.abs(hit.Position.Y+2)<0.01, tostring(hit and hit.Position))
+ assert(hit and hit.Material==Enum.Material.Grass and math.abs(hit.Position.Y+3.672)<0.01, tostring(hit and hit.Position))
  local below=Region3.new(V(-40,-20,-40), V(40,0,40))
  local n, mats=0, t:ReadVoxels(below, 4)
  for i=1,#mats do for j=1,#mats[i] do for k=1,#mats[i][j] do
   if mats[i][j][k]==Enum.Material.Grass then n+=1 end
  end end end
- assert(n==20*5*20-16, n)
+ assert(n==20*5*20-4, n)
  assert(workspace:Raycast(V(-60,30,-60), V(0,-60,0)).Position.Y==2, "the block outside stays")
  assert(workspace:Raycast(V(30,30,30), V(0,-60,0)).Position.Y==10, "sand beyond the crater stays")
  assert(workspace:Raycast(V(60,20,0), V(0,-30,0)).Material==Enum.Material.Rock)
  blast(V(60,2,0), 6, Enum.ExplosionType.Craters)
- -- The rock goes, and so do the Grass cells below whose centers it reaches.
- assert(math.abs(workspace:Raycast(V(60,20,0), V(0,-30,0)).Position.Y+2)<0.01)
+ -- The rock goes, and so does some of the Grass below.
+ assert(math.abs(workspace:Raycast(V(60,20,0), V(0,-30,0)).Position.Y+1.094)<0.01)
  "#,
     );
 }

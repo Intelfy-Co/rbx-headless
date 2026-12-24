@@ -1,0 +1,16 @@
+same frame on the client = 9.57 Rock | 9.57 Rock
+same frame on the server = none
+next frame = 9.33 Rock
+client changed = GGGGGGGG | GGRRRRGG
+server fills alike = GGGGGGGG | GGRRRRGG
+server fills otherwise = SSSSSSSS | SSSSSSSS
+server writes back with one changed = IGGGGGGG | IGGGGGGG
+server replaces = SSSSSSSS | SSSSSSSS
+server there and back = GGGGGGGG | GGGGGGGG
+order = event after AAAAAAAA none; part after AAAAAAAA
+order 2 = event before AAAAAAAA none; part before AAAAAAAA
+parts = own on theirs 11, server's on theirs falls, own over a hole falls, server's over their hole 11
+singles = x -12:12, y -12:12, z -12:12
+left = x -12:-1 8:12, y -12:-1 8:12, z -12:-1 8:12
+left where one was emptied = x -12:-1 8:12, y -12:-1 8:12, z -12:-1 8:12
+left after an empty clear = x -12:-1 1:12, y -12:-1 1:12, z -12:-1 1:12

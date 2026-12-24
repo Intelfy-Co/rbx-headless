@@ -26,7 +26,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed};
 
-const FILES: [(&str, &str, Ran); 80] = [
+const FILES: [(&str, &str, Ran); 88] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -125,6 +125,18 @@ const FILES: [(&str, &str, Ran); 80] = [
         "strolls-kept",
         Streamed("streams", [140, 64, 0, 2], 203),
     ),
+    ("soils", "soils", Paired),
+    ("edits", "edits", Paired),
+    ("tenants", "tenants", Paired),
+    ("craters", "craters", Joined),
+    ("treads", "treads", Streamed("treads", [200, 64, 2, 0], 0)),
+    (
+        "treads",
+        "treads-near",
+        Streamed("treads", [130, 64, 2, 0], 0),
+    ),
+    ("treks", "treks", Streamed("treks", [100, 64, 2, 0], 0)),
+    ("treks", "treks-far", Streamed("treks", [260, 64, 2, 0], 0)),
     ("layouts", "layouts", Client),
     ("interfaces", "interfaces", Client),
     ("measures", "measures", Client),
@@ -479,7 +491,9 @@ fn scripts_answer_as_they_did_in_studio() {
             (_, Client) => 1e-4,
             _ => 1e-6,
         };
-        let whole = !recording.ends_with("-deferred") && recording != "operators";
+        // `treads-near` was taken without the looks right after each move.
+        let whole =
+            !recording.ends_with("-deferred") && !["operators", "treads-near"].contains(&recording);
         for name in ours
             .keys()
             .filter(|name| whole && !recorded.contains_key(*name))
