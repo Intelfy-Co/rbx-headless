@@ -7,6 +7,7 @@ mod fonts;
 mod frames;
 mod hulls;
 mod impact;
+mod lens;
 mod mcp;
 mod native;
 mod painter;

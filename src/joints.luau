@@ -122,6 +122,26 @@ return function(host, env, heartbeat)
 		end),
 	})
 	-- PrimaryAxis and SecondaryAxis are the X and Y axes of the goal CFrame. A new
+	-- A SpecialMesh that is given a mesh or a texture becomes a FileMesh first.
+	for _, key in { "MeshId", "MeshContent", "TextureId", "TextureContent" } do
+		local before, after = host.beforeReport[key], host.afterWrite[key]
+		local function filed(o)
+			if o.ClassName == "SpecialMesh" and o.MeshType ~= Enum.MeshType.FileMesh then
+				o.MeshType = Enum.MeshType.FileMesh
+			end
+		end
+		host.compared[key] = true
+		host.beforeReport[key] = function(o, ...)
+			filed(o)
+			return before and before(o, ...)
+		end
+		host.afterWrite[key] = function(o, value, parent, same)
+			if not same then
+				filed(o)
+			end
+			return after and after(o, value, parent, same)
+		end
+	end
 	-- PrimaryAxis levels the frame about it. A new SecondaryAxis leaves a Z axis along
 	-- the primary one, as Studio does, so solvers read only X and Y. An axis without a
 	-- direction changes nothing.

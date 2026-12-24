@@ -60,6 +60,8 @@ return function(host, env, world, heartbeat, signal)
 	-- Raw access skips the hooks below. after[key](obj, value, oldParent) runs once a write lands.
 	local after = {}
 	host.rawGet, host.rawSet, host.afterWrite = get, set, after
+	-- Hooks of these keys are also told whether the property had that value already.
+	host.compared = {}
 	-- A derived property's reader returns this for a nil value, which would otherwise
 	-- fall through to the instance model.
 	host.derivedNil = table.freeze({})
@@ -2014,7 +2016,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- A write of the value a property already has tells nobody.
 		local known, prior = false, nil
-		if signals[obj] and k ~= "Parent" then
+		if (signals[obj] or host.compared[k]) and k ~= "Parent" then
 			known, prior = pcall(get, obj, k)
 		end
 		-- Nor does it replicate, so a client keeps what it changed.
@@ -2049,7 +2051,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local hook = after[k]
 		if hook then
-			hook(obj, v, oldParent)
+			hook(obj, v, oldParent, known and prior == get(obj, k))
 		end
 	end
 	-- Places one part and nothing joined to it. Quietly, its signals stay silent.

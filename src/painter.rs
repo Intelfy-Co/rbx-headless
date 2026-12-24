@@ -612,8 +612,9 @@ impl Canvas {
 }
 
 // The pixels of an image, and of ever smaller copies of one that comes from a file.
+#[derive(Clone)]
 pub struct Image {
-    levels: Vec<(usize, usize, Vec<u8>)>,
+    levels: std::sync::Arc<Vec<(usize, usize, Vec<u8>)>>,
 }
 
 impl Image {
@@ -637,7 +638,9 @@ impl Image {
             }
             levels.push((nw, nh, out));
         }
-        Image { levels }
+        Image {
+            levels: std::sync::Arc::new(levels),
+        }
     }
 
     // Reads a PNG file.
@@ -661,6 +664,10 @@ impl Image {
             }
         }
         Ok(Image::new(w, h, out, true))
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        (self.levels[0].0, self.levels[0].1)
     }
 
     // The color at a place in the image's own pixels, in 255ths.
@@ -698,7 +705,7 @@ impl Image {
     }
 
     // The same between the two copies nearest in size.
-    fn sample(&self, u: f64, v: f64, small: f64, nearest: bool, wrap: bool) -> [f64; 4] {
+    pub fn sample(&self, u: f64, v: f64, small: f64, nearest: bool, wrap: bool) -> [f64; 4] {
         let last = self.levels.len() - 1;
         let level = small.log2().clamp(0.0, last as f64);
         let (one, part) = (level.floor(), level.fract());
@@ -713,9 +720,7 @@ impl Image {
 
 impl UserData for Image {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method("size", |_, image, ()| {
-            Ok((image.levels[0].0, image.levels[0].1))
-        });
+        methods.add_method("size", |_, image, ()| Ok(image.size()));
     }
 }
 
@@ -1139,15 +1144,17 @@ pub fn open(path: &std::path::Path) -> Result<Image> {
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "picture",
-        lua.create_function(|_, (w, h, data): (usize, usize, mlua::Buffer)| {
-            if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(data.len()) {
-                return Err(mlua::Error::runtime(format!(
-                    "An image of {w} by {h} has 4 bytes for each pixel, not {} in all",
-                    data.len()
-                )));
-            }
-            Ok(Image::new(w, h, data.to_vec(), false))
-        })?,
+        lua.create_function(
+            |_, (w, h, data, small): (usize, usize, mlua::Buffer, Option<bool>)| {
+                if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(data.len()) {
+                    return Err(mlua::Error::runtime(format!(
+                        "An image of {w} by {h} has 4 bytes for each pixel, not {} in all",
+                        data.len()
+                    )));
+                }
+                Ok(Image::new(w, h, data.to_vec(), small == Some(true)))
+            },
+        )?,
     )?;
     // An image that Studio brings, named as after rbxasset://, or nil, and how many of
     // its pixels make one of the size it is known by. A dense screen gets the @2x or @3x

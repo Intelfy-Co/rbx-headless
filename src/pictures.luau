@@ -112,10 +112,10 @@ return function(host, env)
 
 	-- The pixels a Content names, or nil: an EditableImage's own, those of a fixture in
 	-- headless.images, a file in the assets folder, or one that Studio brings.
-	local function pictureOf(content, seen, parts, dense)
+	local function pictureOf(content, seen, parts, dense, small)
 		if content.SourceType == Enum.ContentSourceType.Object then
 			local fixture = host.imageFixture(content.Object)
-			return fixture and host.picture(fixture.Size.X, fixture.Size.Y, fixture.Pixels)
+			return fixture and host.picture(fixture.Size.X, fixture.Size.Y, fixture.Pixels, small)
 		end
 		local uri = content.Uri
 		if not uri or uri == "" then
@@ -145,7 +145,7 @@ return function(host, env)
 						buffer.writeu32(data, i * 4, one)
 					end
 				end
-				found = host.picture(size.X, size.Y, data)
+				found = host.picture(size.X, size.Y, data, small)
 			elseif own then
 				local part
 				found, part = host.studioPicture((string.gsub(own, "\\", "/")), dense)
@@ -723,6 +723,7 @@ return function(host, env)
 	end
 
 	-- Draws a player's screen, `dense` pixels for each unit of the interface.
+	host.pictureOf = pictureOf
 	local views = host.views(host, env)
 	local function shoot(player, dense, back, world)
 		if typeof(player) ~= "Instance" or not player:IsA("Player") then
