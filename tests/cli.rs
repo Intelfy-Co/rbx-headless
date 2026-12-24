@@ -24933,6 +24933,60 @@ fn stars_come_out_at_night() {
 }
 
 #[test]
+fn clouds_are_drawn() {
+    pictures(
+        r#"
+    light.OutdoorAmbient, light.Ambient, light.Brightness = Color3.fromRGB(128, 128, 128), Color3.fromRGB(128, 128, 128), 2
+    part(V(2000, 2, 2000), C(0, -1, 0), Color3.new(0.5, 0.5, 0.5))
+    local UP, AT = V(0, 10, 0), V(0, 16, -10)
+    -- How far two pictures of the sky are from each other.
+    local function apart(a, b)
+        local sum = 0
+        for y = 2, 97, 5 do
+            for x = 2, 157, 5 do
+                local r, g, bl = a(x, y)
+                local r2, g2, b2 = b(x, y)
+                sum += math.abs(r - r2) + math.abs(g - g2) + math.abs(bl - b2)
+            end
+        end
+        return sum / 640
+    end
+    local clear, plain = look(UP, AT), look(UP, V(0, 0, -10))
+    local clouds = new("Clouds", workspace.Terrain, { Cover = 0.6, Density = 0.7 })
+    local some = look(UP, AT)
+    less(20, apart(clear, some), "clouds")
+    clouds.Cover = 0.8
+    less(apart(clear, some), apart(clear, look(UP, AT)), "more cover")
+    clouds.Cover = 1
+    local r, g, b = look(UP, AT)(80, 30)
+    assert(r == g and g == b, `{r} {g} {b} is no gray`)
+    local full = apart(clear, look(UP, AT))
+    -- Many clouds take light from the ground.
+    less(look(UP, V(0, 0, -10))(80, 80), plain(80, 80) - 5, "dimmed floor")
+    clouds.Color = Color3.new(1, 0, 0)
+    r, g, b = look(UP, AT)(80, 30)
+    assert(r > 100 and g < 10 and b < 10, `{r} {g} {b} is not red`)
+    clouds.Color, clouds.Density = WHITE, 0.02
+    less(apart(clear, look(UP, AT)), full * 0.7, "less density")
+    -- The wind takes them along.
+    clouds.Density, clouds.Cover = 0.7, 0.6
+    local before = look(UP, AT)
+    local still = apart(some, before)
+    workspace.GlobalWind = V(4000, 0, 0)
+    task.wait(1)
+    workspace.GlobalWind = Vector3.zero
+    less(still * 3, apart(before, look(UP, AT)), "wind")
+    clouds.Enabled = false
+    assert(apart(clear, look(UP, AT)) == 0)
+    -- None show from as high as they are.
+    local high = look(V(0, 9500, 0), V(0, 9510, -10))
+    clouds.Enabled = true
+    assert(apart(high, look(V(0, 9500, 0), V(0, 9510, -10))) == 0)
+"#,
+    );
+}
+
+#[test]
 fn highlights_are_drawn() {
     pictures(
         r#"
