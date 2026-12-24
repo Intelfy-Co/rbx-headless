@@ -24967,6 +24967,168 @@ fn grays_are_as_bright_as_in_studio() {
 }
 
 #[test]
+fn old_surfaces_show_on_plastic() {
+    pictures(
+        r#"
+    light.Ambient, light.OutdoorAmbient = Color3.fromRGB(60, 60, 60), Color3.fromRGB(60, 60, 60)
+    light.Brightness, light.ClockTime = 2, 14.5
+    local SMOOTH, S = Enum.SurfaceType.Smooth, Enum.SurfaceType
+    local function block(kind, more)
+        local o = part(V(8, 8, 8), C(0, 0, 0), Color3.new(0.6, 0.6, 0.6), { Material = Enum.Material.Plastic })
+        for _, side in Enum.NormalId:GetEnumItems() do
+            (o :: any)[side.Name .. "Surface"] = kind
+        end
+        for k, v in more or {} do
+            (o :: any)[k] = v
+        end
+        return o
+    end
+    -- From 5 studs over its top, where a stud is about 17 pixels and one's corner is in the
+    -- middle: the light on stud number i, j and a step beside its middle.
+    local function over(o, up)
+        local at = look(up or V(0, 9, 0.001), V(0, 0, 0))
+        o:Destroy()
+        return at, function(i, j, x, y)
+            return all(at, math.round(79.5 + (i + 0.5 + (x or 0)) * 17.32), math.round(49.5 + (j + 0.5 + (y or 0)) * 17.32))
+        end
+    end
+    local _, plain = over(block(SMOOTH))
+    local _, studs = over(block(S.Studs))
+    local _, inlets = over(block(S.Inlet))
+    local _, both = over(block(S.Universal))
+    local _, weld = over(block(S.Weld))
+    local _, glue = over(block(S.Glue))
+    -- The sun is on the left: a stud is bright there and dark on the right, an inlet not.
+    for i = -2, 1 do
+        less(studs(i, 0, 0.23), studs(i, 0, -0.23) - 60, "a stud's sides")
+        less(inlets(i, 0, -0.23), inlets(i, 0, 0.23) - 60, "an inlet's sides")
+        less(inlets(i, 0), plain(i, 0) - 60, "an inlet's floor")
+        less(plain(i, 0) - 5, studs(i, 0), "a stud's top")
+        less(math.abs(studs(i, 0, 0.48) - plain(i, 0, 0.48)), 25, "between studs")
+        local even = (i + 0) % 2 == 0
+        less(math.abs(both(i, 0) - (if even then studs else inlets)(i, 0)), 6, `both by turns {i}`)
+        less(math.abs(both(i, 1) - (if even then inlets else studs)(i, 1)), 6, `both by turns {i}, 1`)
+        less(weld(i, 0), plain(i, 0) - 60, "a cross")
+        less(math.abs(weld(i, 0) - glue(i, 0)), 12, "Glue is as Weld")
+    end
+    -- Only plastic has them, and nothing that is a mesh.
+    local _, slick = over(block(S.Studs, { Material = Enum.Material.SmoothPlastic }))
+    less(math.abs(slick(0, 0, 0.23) - slick(0, 0, -0.23)), 12, "smooth plastic")
+    local o = block(S.Studs)
+    new("BlockMesh", o)
+    local _, mesh = over(o)
+    less(math.abs(mesh(0, 0, 0.23) - mesh(0, 0, -0.23)), 25, "a block mesh")
+    -- A picture lies flat over them.
+    o = block(S.Studs)
+    local id = "rbxassetid://77"
+    headless.images = { [id] = { Size = Vector2.new(2, 2), Pixels = buffer.fromstring(string.rep("\255\255\255\255", 4)) } }
+    new("Decal", o, { Texture = id, Face = Enum.NormalId.Top })
+    local _, paper = over(o)
+    less(math.abs(paper(0, 0, 0.23) - paper(0, 0, -0.23)), 12, "a decal")
+    -- A slope has those of its front, and not of its top.
+    local wedge = new("WedgePart", workspace, { Anchored = true, Size = V(8, 8, 8), Color = Color3.new(0.6, 0.6, 0.6), Material = Enum.Material.Plastic, TopSurface = SMOOTH, FrontSurface = S.Inlet })
+    local function spread(at)
+        local low, high = math.huge, 0
+        for y = 40, 60, 2 do
+            for x = 60, 100, 2 do
+                low, high = math.min(low, all(at, x, y)), math.max(high, all(at, x, y))
+            end
+        end
+        return high - low
+    end
+    less(60, spread((look(V(0, 5, -5), V(0, 0, 0)))), "the slope with its front's")
+    wedge.TopSurface, wedge.FrontSurface = S.Inlet, SMOOTH
+    less(spread((look(V(0, 5, -5), V(0, 0, 0)))), 30, "the slope without")
+    "#,
+    );
+}
+
+#[test]
+fn hinges_and_motors_have_axles() {
+    pictures(
+        r#"
+    light.Ambient, light.OutdoorAmbient = Color3.fromRGB(60, 60, 60), Color3.fromRGB(60, 60, 60)
+    light.Brightness = 2
+    local o = part(V(4, 4, 4), C(0, 0, 0), WHITE)
+    -- From 2 studs over the end of the axle, and at how high it is from the side.
+    local function above()
+        return look(V(0, 4.5, 0.001), V(0, 0, 0))
+    end
+    local at = above()
+    local r, g, b = at(80, 50)
+    assert(r > 200 and b > 200, "a smooth top")
+    o.TopSurface = Enum.SurfaceType.Hinge
+    at = above()
+    r, g, b = at(80, 50)
+    assert(r > 200 and r == g and b < 60, `the axle: {r} {g} {b}`)
+    r, g, b = at(94, 50)
+    assert(b > 200, `beside a hinge: {r} {g} {b}`)
+    o.TopSurface = Enum.SurfaceType.Motor
+    at = above()
+    r, g, b = at(94, 50)
+    assert(r < 215 and math.abs(r - b) < 3, `the disc of a motor: {r} {g} {b}`)
+    r, g, b = at(106, 50)
+    assert(b > 215, `beside the disc: {r} {g} {b}`)
+    -- See-through parts still show them, but not ones that can't be seen.
+    o.Transparency = 0.9
+    r, g, b = above()(80, 50)
+    assert(r > 200 and b < 60, `on a see-through part: {r} {g} {b}`)
+    o.Transparency = 1
+    r, g, b = above()(80, 50)
+    assert(b > 60, `on one that is not there: {r} {g} {b}`)
+    -- Nothing shades them and lamps don't light them.
+    o.Transparency = 0
+    local open = above()
+    part(V(20, 1, 20), C(0, 9, 0), WHITE)
+    local under = above()
+    assert(all(open) == all(under), "a roof shades the axle")
+    less(all(under, 20, 50), all(open, 20, 50) - 100, "the part it is on")
+    "#,
+    );
+}
+
+#[test]
+fn plastic_has_fine_bumps_with_studio() {
+    let studio = std::fs::metadata("/Applications/RobloxStudio.app/Contents/Resources").is_ok();
+    pictures(&format!(
+        "local STUDIO = {studio}\n{}",
+        r#"
+    light.Ambient, light.OutdoorAmbient = Color3.fromRGB(60, 60, 60), Color3.fromRGB(60, 60, 60)
+    light.Brightness, light.ClockTime = 3, 15.5
+    local SMOOTH = Enum.SurfaceType.Smooth
+    local o = part(V(8, 8, 8), C(0, 0, 0), Color3.new(0.6, 0.6, 0.6), { TopSurface = SMOOTH, Material = Enum.Material.Plastic })
+    local function rough()
+        local at, sum = look(V(0, 5, 0.001), V(0, 0, 0)), 0
+        for y = 20, 80, 4 do
+            for x = 40, 120 do
+                sum += math.abs(all(at, x, y) - all(at, x + 1, y))
+            end
+        end
+        return sum / 16 / 81, at
+    end
+    local full, first = rough()
+    if STUDIO then
+        less(6, full, "plastic")
+        -- They stay where they are.
+        local _, again = rough()
+        for x = 40, 120, 10 do
+            assert(all(first, x, 50) == all(again, x, 50), "the bumps moved")
+        end
+        o.Reflectance = 0.25
+        less(rough(), full * 0.75, "a mirror's bumps")
+        o.Reflectance, o.Transparency = 0, 0.5
+        less(rough(), full * 0.4, "see-through plastic")
+        o.Transparency = 0
+    else
+        less(full, 2, "plastic without Studio")
+    end
+    o.Material = Enum.Material.SmoothPlastic
+    less(rough(), 2, "smooth plastic")
+    "#
+    ));
+}
+
+#[test]
 fn clouds_are_drawn() {
     pictures(
         r#"

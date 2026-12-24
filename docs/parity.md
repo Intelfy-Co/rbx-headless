@@ -671,7 +671,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 582. [x] **Craters with soft edges.** (#100) An Explosion carves a ball of Air, whose edge leaves voxels partly full, on a client in its own terrain. Water stays.
 583. [x] **Ownership that grows.** (#100) A player takes on loose parts within some 13 studs two seconds after joining and farther ones as time goes by, up to 1,000 studs after 75 seconds.
 584. [x] **Pictures of GUIs in the world.** (#104) SurfaceGuis and BillboardGuis in those pictures, behind and in front of parts, lit by LightInfluence and Brightness, within MaxDistance, or over everything with AlwaysOnTop. ScreenGuis are item 588.
-585. [ ] **The rest of the world in pictures.** The grass on terrain and the bumps of Plastic. Parts are item 595, their pictures item 601, terrain items 618 to 622, highlights and adornments items 631 to 635, and clothing and SurfaceAppearances items 638 and 639.
+585. [ ] **The rest of the world in pictures.** The grass on terrain. Parts are item 595, their pictures item 601, terrain items 618 to 622, highlights and adornments items 631 to 635, and clothing and SurfaceAppearances items 638 and 639.
 586. [x] **Clouds in pictures.** (#109) The Clouds under Terrain, by Cover, Density and Color, lit by the sun, moved by GlobalWind and taking light from the ground, in Studio's shapes where it's installed. Skies are items 628 to 630, lights, air and post effects items 600 to 604, and particles items 611 to 616. What is left to measure is item 644.
 587. [x] **Sound output.** (#110) What a client hears, mixed to an audio file: Sounds and the Audio API with volume, speed, distance and effects, items 645 to 654.
 588. [x] **Pictures of the interface.** (#101) `headless.screenshot` draws a player's ScreenGuis without Studio: frames, borders, corners, gradients, strokes, shadows, groups, clipping, rotation and scroll bars, compared with Studio's captures pixel by pixel.
@@ -743,6 +743,10 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 654. [x] **Sound for agents and tests.** (#110) `headless.record` with levels, tones and WAV files, and the `record_sound` tool for MCP clients.
 655. [x] **How bright pictures are.** (#111) The curve from light to a picture's levels, refitted to 512 grays under two lights, and the sky a little dimmer than what it lights with, as in Studio: in 56 pictures of random scenes the median offset is under 1 of 255 levels, except for the very brightest sky (2).
 656. [x] **Nights by EnvironmentDiffuseScale.** (#111) The sky's own faint glow outside the day, in the colors it has in Studio by the hour, and the least light the moon and a low sun have, both by the square of the scale.
+657. [x] **Studs, inlets and welds.** What each of a part's six surfaces covers it with on Plastic, on blocks, wedges, corner wedges, balls and cylinders. In 12 random scenes that nothing was fitted to, pictures are 1.2 of 255 levels from Studio's on average.
+658. [x] **Axles of hinges and motors.** The yellow axle and gray disc in the middle of a side, lit as Studio lights them, with no shadow and through see-through parts.
+659. [x] **Fine bumps of Plastic.** Read from the installed Studio and laid out as there on parts, slopes, unions, meshes and trusses: close up, light and dark lie where Studio has them (correlation 0.99) once a part starts at the same place, which Studio draws at random.
+660. [x] **Pictures over bumps.** Decals and Textures lie flat over the studs and bumps of the part they are on.
 
 ## Keeping it current
 
