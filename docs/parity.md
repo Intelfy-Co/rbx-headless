@@ -648,20 +648,20 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 560. [x] **Poses and their joints.** (#98) A Pose needs its parent Pose to name the joint's Part0, so parts that share a name are posed apart, and Poses directly under a Keyframe pose nothing.
 561. [x] **Missing poses.** (#98) A Pose with no weight counts as missing, and a part that joins in after the first keyframe is not posed before.
 562. [x] **Mixing rotations.** (#98) Tracks' rotations add up in Studio's order and by its weights. 200 random mixes recorded after the rules were set all match.
-563. [x] **Curve animation timing.** CurveAnimations are read 30 times a second, and their length counts what is inside Folders, as in Studio.
-564. [x] **RotationCurve tangents.** Cubic keys follow their tangents, and saved places, clones and clients keep them.
-565. [x] **Curve animations' joints.** Folders find their joints as in Studio, parts that share a name included, and one without a Rotation curve leaves the rotation to other tracks. 240 random clips and mixes recorded after the rules were set all match.
-566. [x] **Curve animations that do not load.** What a Folder may not hold raises Studio's errors, and `RegisterActiveAnimationClip` is refused in Play.
-567. [x] **Curve animation events.** Markers fire where Studio fires them, `KeyframeReached` fires with End, and `GetTimeOfKeyframe` refuses.
-568. [x] **Curve animations as KeyframeSequences.** `GetKeyframeSequenceAsync` nests Poses as Studio does, with NumberPoses and markers.
+563. [x] **Curve animation timing.** (#99) CurveAnimations are read 30 times a second, and their length counts what is inside Folders, as in Studio.
+564. [x] **RotationCurve tangents.** (#99) Cubic keys follow their tangents, and saved places, clones and clients keep them.
+565. [x] **Curve animations' joints.** (#99) Folders find their joints as in Studio, parts that share a name included, and one without a Rotation curve leaves the rotation to other tracks. 240 random clips and mixes recorded after the rules were set all match.
+566. [x] **Curve animations that do not load.** (#99) What a Folder may not hold raises Studio's errors, and `RegisterActiveAnimationClip` is refused in Play.
+567. [x] **Curve animation events.** (#99) Markers fire where Studio fires them, `KeyframeReached` fires with End, and `GetTimeOfKeyframe` refuses.
+568. [x] **Curve animations as KeyframeSequences.** (#99) `GetKeyframeSequenceAsync` nests Poses as Studio does, with NumberPoses and markers.
 
-569. [x] **Streaming by regions.** Clients load 64-stud regions around their foci as Studio does, height included, and drop them by its distances, instead of measuring studs from the focus. Ten recordings of streamed places replay: 434 cases, of which nine differ, each listed with the reason.
-570. [x] **What comes together under streaming.** Assemblies, constrained mechanisms and Atomic models are measured by Studio's spheres and boxes, and anchored parts they are joined to come along. In a random world recorded after the rules were set, 48 of 49 looks match.
-571. [x] **Regions kept after a jump or a request.** What is next to the place a player jumped from, and what `RequestStreamAroundAsync` loaded, stays for 5 seconds.
-572. [x] **Joints and containers under streaming.** A joint inside a part comes and goes with the parts it joins, a far part arrives to hold a near one, and a part moved into one that a client lacks waits for it.
-573. [x] **Returning instances.** What streams back in is the same instance with the server's state, and a model's PrimaryPart is nil while it is away.
-574. [x] **Springs whose ends meet.** A SpringConstraint under a tenth of a stud long pushes nothing, as in Studio. Before, two parts at the same place froze there for good.
-575. [x] **Streaming large places.** 8,000 parts that stream around a moving focus take a tenth of the time they took.
+569. [x] **Streaming by regions.** (#99) Clients load 64-stud regions around their foci as Studio does, height included, and drop them by its distances, instead of measuring studs from the focus. Ten recordings of streamed places replay: 434 cases, of which nine differ, each listed with the reason.
+570. [x] **What comes together under streaming.** (#99) Assemblies, constrained mechanisms and Atomic models are measured by Studio's spheres and boxes, and anchored parts they are joined to come along. In a random world recorded after the rules were set, 48 of 49 looks match.
+571. [x] **Regions kept after a jump or a request.** (#99) What is next to the place a player jumped from, and what `RequestStreamAroundAsync` loaded, stays for 5 seconds.
+572. [x] **Joints and containers under streaming.** (#99) A joint inside a part comes and goes with the parts it joins, a far part arrives to hold a near one, and a part moved into one that a client lacks waits for it.
+573. [x] **Returning instances.** (#99) What streams back in is the same instance with the server's state, and a model's PrimaryPart is nil while it is away.
+574. [x] **Springs whose ends meet.** (#99) A SpringConstraint under a tenth of a stud long pushes nothing, as in Studio. Before, two parts at the same place froze there for good.
+575. [x] **Streaming large places.** (#99) 8,000 parts that stream around a moving focus take a tenth of the time they took.
 
 ## Keeping it current
 
