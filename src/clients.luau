@@ -585,6 +585,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		-- A client's camera starts Custom, for the camera scripts to move.
 		world:GetService("Workspace").CurrentCamera.CameraType = Enum.CameraType.Custom
 		sync(c)
+		host.forkTerrain(c, not serverWorkspace.StreamingEnabled)
 		-- In Play what streams in comes once the client runs, as in Studio.
 		if not host.playing then
 			host.streamClient(c)
@@ -678,6 +679,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	end
 	-- The copy of a server instance on a player's active client, mapped now if
 	-- needed, or nil when the player has no client or the instance is private.
+	function host.clientView(player)
+		local c = clients[player]
+		return c and not c.gone and c.view or nil
+	end
 	function host.clientCopy(player, obj)
 		local c = clients[player]
 		if c then
@@ -724,6 +729,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			c.gone = true
 			clients[player], byGame[c.game] = nil, nil
 			regions.forget(c)
+			host.dropTerrain(c)
 		end
 	end
 	-- What tests hand to a client's chunk and get back, translated into the recipient's
@@ -3689,11 +3695,35 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return scripts
 		end
 	end
+	-- What a client's terrain takes from the server's now, or nil: the regions that
+	-- stream in and out, and what edits changed in those it has.
+	local function terrain(c, changes)
+		local ins, outs, held
+		if regions.active() then
+			c.ground.streams = true
+			ins, outs, held = regions.ground(c, host.terrainKeys(c))
+		elseif c.ground.streams then
+			c.ground.streams = nil
+			ins = host.terrainKeys(c)[1]
+		end
+		if not (changes or ins or outs) then
+			return nil
+		end
+		local cut = ins and host.cutTerrain(ins)
+		return function()
+			host.layTerrain(c, changes, held, cut, outs)
+		end
+	end
 	-- Streams a client at once, for a test's own helpers.
 	function host.streamClient(c)
 		local run = flow(c)
 		if run and run() and c.started then
 			startCopies(c)
+		end
+		local lay = terrain(c, nil)
+		if lay then
+			lay()
+			host.settleTerrain()
 		end
 	end
 	local function assign(c, obj, k, v)
@@ -3746,7 +3776,14 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				table.insert(flows, { c = c, run = run, flow = true, n = serial + 1 })
 			end
 		end
-		if #journal == 0 and #unreliables == 0 and #flows == 0 then
+		local changes, grounds = host.terrainChanges(), {}
+		for _, c in clients do
+			local lay = terrain(c, changes)
+			if lay then
+				table.insert(grounds, { c = c, run = lay })
+			end
+		end
+		if #journal == 0 and #unreliables == 0 and #flows == 0 and #grounds == 0 then
 			return
 		end
 		local batch, loose, left = journal, unreliables, away
@@ -3796,6 +3833,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		-- What streams in and out does after the rest.
 		table.move(flows, 1, #flows, #batch + 1, batch)
+		table.move(grounds, 1, #grounds, #batch + 1, batch)
 		table.insert(transit, { sent = host.clock(), batch = batch, loose = loose })
 	end
 	local function land(load)
@@ -3877,7 +3915,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		receiving = false
-		local more = #journal > 0 or #unreliables > 0 or #transit > 0 or (next(clients) ~= nil and regions.active())
+		local more = host.terrainNews == true or #journal > 0 or #unreliables > 0 or #transit > 0
+		more = more or (next(clients) ~= nil and regions.active())
 		for _, c in clients do
 			more = more or #c.out > 0 or #c.outLoose > 0
 		end

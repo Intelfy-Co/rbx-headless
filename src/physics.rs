@@ -23,6 +23,12 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
             .eval::<Function>()?,
     )?;
     host.set(
+        "sides",
+        lua.load(include_str!("sides.luau"))
+            .set_name("@sides")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "clientWorlds",
         lua.load(include_str!("clientworlds.luau"))
             .set_name("@clientworlds")

@@ -38,7 +38,7 @@ return function(host)
 	-- columns of a matrix in the root's own frame, and those for its turning, since each
 	-- part drags by the speed of its own middle, then whether some of it is dry.
 	local function water(h, v, moved)
-		return host.terrain.float(h.frame, h.center, h.places, h.sizes, h.kinds, h.volumes, moved, v)
+		return host.ground().float(h.frame, h.center, h.places, h.sizes, h.kinds, h.volumes, moved, v)
 	end
 	local function torso(r)
 		local model = r.root.Parent

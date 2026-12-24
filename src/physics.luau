@@ -644,6 +644,7 @@ return function(host, env, world, heartbeat, signal)
 				id = nextId
 				ids[p], parts[id] = id, p
 				stats.parts += 1
+				host.listed(p, id)
 			end
 			-- Living characters meet through host.crowd, not by their parts.
 			local body = host.embodied and p.CanCollide and host.embodied(p)
@@ -664,22 +665,34 @@ return function(host, env, world, heartbeat, signal)
 	local function top(cf, size)
 		return cf.Y + halfHeight(cf, size)
 	end
-	local _, ensureGrid = host.voxels(host, world, {
+	local ensureGrid = host.voxels(host, world, {
 		nextId = function()
 			nextId += 1
 			return nextId
 		end,
-		solid = function(id, wet)
+		isGround = function(id)
+			return terrainParts[id] ~= nil
+		end,
+		solid = function(id, wet, store)
 			local shape = { cf = CFrame.identity, size = Vector3.one, kind = `terrain:{id}` }
 			terrainParts[id], terrainShapes[id] = if wet then Enum.Material.Water else true, shape
-			parts[id] = world:FindFirstChildOfClass("Terrain")
-			host.upsert(id, shape.cf, shape.size, shape.kind, not wet)
-			stats.parts += 1
+			if store.view == 0 then
+				parts[id] = world:FindFirstChildOfClass("Terrain")
+				stats.parts += 1
+			else
+				host.own.parts[id], host.own.views[id] = store.terrain, store.view
+			end
+			host.upsert(id, shape.cf, shape.size, shape.kind, not wet, if store.view == 0 then nil else store.view)
 		end,
 		gone = function(id)
 			host.remove(id)
-			terrainParts[id], terrainShapes[id], parts[id] = nil, nil, nil
-			stats.parts -= 1
+			terrainParts[id], terrainShapes[id] = nil, nil
+			if rawget(parts, id) then
+				parts[id] = nil
+				stats.parts -= 1
+			else
+				host.own.parts[id], host.own.views[id] = nil, nil
+			end
 		end,
 	})
 	local function flush(params)
@@ -1063,7 +1076,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		function cast(ws, p, r, d, params)
 			flush(params)
-			ensureGrid(p, p + d, r + 0.01)
+			ensureGrid(p, p + d, r + 0.01, ws)
 			local hits = host.viewed(ws, host.cast, p, d, r)
 			for i = 1, #hits, 3 do
 				local part = visible(ws, hits[i])
@@ -1171,8 +1184,8 @@ return function(host, env, world, heartbeat, signal)
 			size = size:Abs()
 			flush(params)
 			local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
-			ensureGrid(cf.Position, cf.Position + d, reach + 0.01)
-			local hits = host.shapecast(cf, size, kind, d, margin, gradient)
+			ensureGrid(cf.Position, cf.Position + d, reach + 0.01, ws)
+			local hits = host.viewed(ws, host.shapecast, cf, size, kind, d, margin, gradient)
 			for i = 1, #hits, 4 do
 				local part = visible(ws, hits[i])
 				if
@@ -1216,7 +1229,7 @@ return function(host, env, world, heartbeat, signal)
 				return if v ~= v then 0 else math.min(math.abs(v), 1e6)
 			end
 			size = Vector3.new(side(size.X), side(size.Y), side(size.Z))
-			ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance)
+			ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance, ws)
 			local out = {}
 			for _, i in host.viewed(ws, host.overlap, cf, size, kind, tolerance) do
 				local p = visible(ws, i)
@@ -1675,6 +1688,7 @@ return function(host, env, world, heartbeat, signal)
 			{
 				"agent",
 				"clientworlds",
+				"sides",
 				"coresettings",
 				"assets",
 				"composition",
@@ -2308,6 +2322,8 @@ return function(host, env, world, heartbeat, signal)
 			local st = stateOf(path)
 			local o = st.o
 			flush()
+			-- It takes a while in Studio, so it finds what was filled just before.
+			host.settleTerrain()
 			ensureGrid(a, b, 64)
 			stats.paths += 1
 			local opts = pathOptions(st.costs, st.climb)
@@ -3313,11 +3329,11 @@ return function(host, env, world, heartbeat, signal)
 		for _, h in hits do
 			hit:fire(h.part, h.distance)
 		end
+		if e.BlastPressure > 0 and e.ExplosionType ~= Enum.ExplosionType.NoCraters then
+			host.crater(ws, at, radius)
+		end
 		if not server or e.BlastPressure <= 0 then
 			return
-		end
-		if e.ExplosionType ~= Enum.ExplosionType.NoCraters then
-			host.crater(ws, at, radius)
 		end
 		if next(broken) then
 			for _, o in ws:GetDescendants() do
@@ -6296,11 +6312,20 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		if not client then
+			sim.sides = host.sides(host, D, parts, terrainParts, {
+				static = syncStatic,
+				free = function(p)
+					return not bodyIn(p) and not inCharacter(p)
+				end,
+			})
 			local upsert, remove = host.upsert, host.remove
 			host.upsert = function(id, cf, size, kind, solid, view, flesh)
 				upsert(id, cf, size, kind, solid, view, flesh)
 				if not view then
 					sim.placed(id, solid)
+				end
+				if view then
+					sim.sides.touch(view, id)
 				end
 				for i = 2, #simulations do
 					local other = simulations[i]
@@ -6313,6 +6338,9 @@ return function(host, env, world, heartbeat, signal)
 			end
 			host.remove = function(id)
 				remove(id)
+				if host.own.views[id] then
+					sim.sides.touch(host.own.views[id], id)
+				end
 				for _, other in simulations do
 					other.gone(id)
 					other.moved(id)
@@ -6326,7 +6354,7 @@ return function(host, env, world, heartbeat, signal)
 					body.near = {}
 					for _, p in body.parts do
 						local reach = p.Size + Vector3.one * (1 + 4 * FRAME * (vel[p] or zero).Magnitude)
-						ensureGrid(p.Position, p.Position, reach.Magnitude / 2)
+						ensureGrid(p.Position, p.Position, reach.Magnitude / 2, world)
 						for _, id in host.viewed(world, host.overlap, p.CFrame, reach, "Block") do
 							if not host.own.parts[id] then
 								body.near[id] = true
@@ -6415,7 +6443,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local mass, com = D.body(body.key, cf, "dynamic", list, vel[ref] or zero, ref.AssemblyAngularVelocity)
 			body.mass, body.com = mass, cf:PointToObjectSpace(com)
-			body.asleep, body.quick = false, false
+			body.asleep, body.quick, body.view = false, false, if client then client.view else 0
 		end
 		-- Where a body is: its parts hold their offsets from there.
 		local function placeOf(body)
@@ -6965,10 +6993,6 @@ return function(host, env, world, heartbeat, signal)
 		end
 		sim.wake = wake
 		function sim.rejoin()
-			rejoining = rejoining or #joints > 0
-			wake()
-		end
-		function sim.rejoin()
 			rejoining = true
 			if engaged then
 				wake()
@@ -7406,8 +7430,14 @@ return function(host, env, world, heartbeat, signal)
 				rejoining = true
 				flush()
 			end
+			if not client and (rejoining or sim.sides.fresh or frames % 15 == 1) then
+				sim.sides.share(bodies)
+			end
 			if rejoining then
 				rejoin()
+			end
+			if not client then
+				sim.sides.settle()
 			end
 			-- Each character's body follows its root, and goes with it.
 			local seen = {}
@@ -7520,6 +7550,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 					local root = body.parts[1]
 					local at = root.Position
+					host.look(body.view or 0)
 					if not body.reach then
 						body.reach = 0
 						for _, p in body.parts do
@@ -7528,6 +7559,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 					ensureGrid(at, at + (vel[root] or zero) * FRAME, body.reach + 4)
 				end
+				host.look(0)
 			end
 			actuate()
 			host.settleImpulses()

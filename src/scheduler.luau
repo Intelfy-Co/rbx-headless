@@ -785,7 +785,7 @@ return function(tidy)
 				end
 				flush()
 			elseif
-				(phases.mail or next(phases.stages) or next(late) or phases.animate or phases.ahead or heartbeat:active() or beat:active())
+				(phases.mail or phases.ground or next(phases.stages) or next(late) or phases.animate or phases.ahead or heartbeat:active() or beat:active())
 				and (not nextTask or nextTask.at >= (ticks + 1) * frame)
 			then
 				ticks += 1
@@ -795,8 +795,16 @@ return function(tidy)
 				local started = os.clock()
 				stepping = true
 				stage(BEFORE)
+				-- Terrain's surface takes in the edits so far, and again after
+				-- PostSimulation.
+				if phases.ground then
+					phases.ground()
+				end
 				heartbeat:fire(frame)
 				stage(AFTER)
+				if phases.ground then
+					phases.ground()
+				end
 				stepping = false
 				beatTime = os.clock() - started
 			elseif nextTask then

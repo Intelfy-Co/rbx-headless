@@ -135,6 +135,11 @@ struct Dynamics {
     ground: Option<RigidBodyHandle>,
     // Pairs of part ids that never collide, lower id first.
     apart: BTreeSet<(u32, u32)>,
+    // Fixed colliders that only the bodies of one player meet, by part id, and the ids of
+    // what those of a player go through. A body's user data says whose it is, 0 for the
+    // server's.
+    only: HashMap<u32, u32>,
+    without: HashSet<(u32, u32)>,
     // Terrain's surfaces by their numbers, and the friction and elasticity of each
     // material with their weights.
     grounds: HashMap<u32, Arc<Surface>>,
@@ -202,6 +207,8 @@ fn weighted(a: f32, wa: f32, b: f32, wb: f32) -> f32 {
 // touches only loose bodies: the character controller handles the rest.
 struct Apart<'a> {
     apart: &'a BTreeSet<(u32, u32)>,
+    only: &'a HashMap<u32, u32>,
+    without: &'a HashSet<(u32, u32)>,
     // Terrain's surfaces by their numbers, and what each material is like.
     grounds: &'a HashMap<u32, Arc<Surface>>,
     earth: &'a [[f32; 4]],
@@ -244,6 +251,16 @@ impl PhysicsHooks for Apart<'_> {
             h.is_some_and(|h| !self.capsules.contains(&h) && c.bodies[h].is_dynamic())
         };
         let (ca, cb) = (capsule(c.rigid_body1), capsule(c.rigid_body2));
+        // Whether what one is of is not there for the player that has the other.
+        let absent = |id: u32, other: Option<RigidBodyHandle>| {
+            let view = other.map_or(0, |h| c.bodies[h].user_data as u32);
+            self.only.get(&id).is_some_and(|v| *v != view) || self.without.contains(&(id, view))
+        };
+        if (!self.only.is_empty() || !self.without.is_empty())
+            && (absent(a, c.rigid_body2) || absent(b, c.rigid_body1))
+        {
+            return None;
+        }
         if self.apart.contains(&(a.min(b), a.max(b)))
             || (ca && !loose(c.rigid_body2))
             || (cb && !loose(c.rigid_body1))
@@ -634,6 +651,11 @@ impl Dynamics {
             }
         }
     }
+    // Whether something is there for the player that has a body.
+    fn meets(&self, id: u32, body: RigidBodyHandle) -> bool {
+        let view = self.world.bodies[body].user_data as u32;
+        self.only.get(&id).is_none_or(|v| *v == view) && !self.without.contains(&(id, view))
+    }
     fn fixed(&self, key: u32) -> Option<&Collider> {
         let h = match self.belts.get(&key) {
             Some((body, _)) => *self.world.bodies.get(*body)?.colliders().first()?,
@@ -667,6 +689,7 @@ impl Dynamics {
                 if !bounds.intersects(aabb)
                     || !part.collision_groups().test(other.collision_groups())
                     || self.apart.contains(&(ids.0.min(ids.1), ids.0.max(ids.1)))
+                    || !self.meets(ids.0, *h)
                 {
                     continue;
                 }
@@ -705,6 +728,83 @@ impl Dynamics {
                     aabb.maxs += by;
                 }
             }
+        }
+    }
+    // Terrain has no inside, but Studio pushes a part out of it for as long as any of the
+    // part is still through the surface, as measured on 2026-12-23. The solver does so
+    // while the part's middle is outside; this is for one whose middle is under it.
+    fn surface_out(&mut self) {
+        const REST: f32 = 0.05;
+        if self.grounds.is_empty() {
+            return;
+        }
+        let world = &self.world;
+        let mut out: Vec<(RigidBodyHandle, Vector)> = vec![];
+        for h in self.bodies.values() {
+            let body = &world.bodies[*h];
+            if !body.is_dynamic() || body.is_sleeping() || self.capsules.contains(h) {
+                continue;
+            }
+            let mut way: Option<(f32, Vector)> = None;
+            for c in body.colliders() {
+                let part = &world.colliders[*c];
+                for pair in world.narrow_phase.contact_pairs_with(*c) {
+                    let other = if pair.collider1 == *c {
+                        pair.collider2
+                    } else {
+                        pair.collider1
+                    };
+                    let Some(ground) = world.colliders.get(other) else {
+                        continue;
+                    };
+                    let id = ground.user_data as u32;
+                    let Some(s) = self.grounds.get(&id) else {
+                        continue;
+                    };
+                    if !self.meets(id, *h)
+                        || !part.collision_groups().test(ground.collision_groups())
+                    {
+                        continue;
+                    }
+                    // Terrain's surfaces lie at the origin.
+                    for t in s.mesh().bvh().intersect_aabb(&part.compute_aabb()) {
+                        let t = s.mesh().triangle(t);
+                        let Some(up) = t.normal() else { continue };
+                        let above = (part.translation() - t.a).dot(up);
+                        let meets = parry3d::query::intersection_test(
+                            &Pose::IDENTITY,
+                            &t,
+                            part.position(),
+                            part.shape(),
+                        );
+                        if !meets.is_ok_and(|m| m.intersecting) {
+                            continue;
+                        }
+                        // One face that it comes through from outside holds it already.
+                        if above >= 0. {
+                            way = Some((0., Vector::ZERO));
+                            break;
+                        }
+                        let reach = part.shape().compute_aabb(&Pose::from_parts(
+                            Vector::ZERO,
+                            Rot3::from_rotation_arc(up, Vector::Y) * part.rotation(),
+                        ));
+                        let by = -reach.mins.y - above - REST;
+                        if way.is_none_or(|(least, _)| by < least) {
+                            way = Some((by, up));
+                        }
+                    }
+                }
+            }
+            if let Some((by, up)) = way
+                && by > 0.
+            {
+                out.push((*h, up * by));
+            }
+        }
+        for (h, by) in out {
+            let to = self.world.bodies[h].translation() + by;
+            self.world.bodies[h].set_translation(to, true);
         }
     }
     fn touching(&self, b: &RigidBody) -> bool {
@@ -1119,6 +1219,54 @@ fn world(lua: &Lua) -> Result<Table> {
             Ok(())
         })?,
     )?;
+    // sides(only, without) says whose fixed colliders are, {[id] = view} with 0 for all,
+    // and what the bodies of a view go through, a list of {id, view, 1 or 0}.
+    let s = d.clone();
+    api.set(
+        "sides",
+        lua.create_function(move |_, (only, without): (Table, Table)| {
+            let mut d = s.borrow_mut();
+            let mut ids = HashSet::new();
+            for pair in only.pairs::<u32, u32>() {
+                let (id, view) = pair?;
+                if view == 0 {
+                    d.only.remove(&id);
+                } else {
+                    d.only.insert(id, view);
+                }
+            }
+            for entry in without.sequence_values::<[u32; 3]>() {
+                let [id, view, on] = entry?;
+                if on == 0 {
+                    d.without.remove(&(id, view));
+                } else {
+                    d.without.insert((id, view));
+                }
+                ids.insert(id);
+            }
+            let changed: Vec<ColliderHandle> = (d.world.colliders.iter())
+                .filter(|(_, c)| ids.contains(&(c.user_data as u32)))
+                .map(|(h, _)| h)
+                .collect();
+            for c in changed {
+                d.wake_on(c);
+            }
+            Ok(())
+        })?,
+    )?;
+    // owner(key, view) says whose a body is.
+    let s = d.clone();
+    api.set(
+        "owner",
+        lua.create_function(move |_, (key, view): (u32, u32)| {
+            let mut d = s.borrow_mut();
+            d.dozing.clear();
+            let body = d.body(key)?;
+            body.user_data = u128::from(view);
+            body.wake_up(true);
+            Ok(())
+        })?,
+    )?;
     // limits(key, axis, lo, hi) changes a joint's limits on an axis, by index.
     let s = d.clone();
     api.set(
@@ -1486,6 +1634,7 @@ fn world(lua: &Lua) -> Result<Table> {
                     .normalized_max_linear_velocity = f32::MAX;
                 d.hand_on();
                 d.push_out();
+                d.surface_out();
                 // A motor holds its speed under load only once its rows have converged.
                 d.world.integration_parameters.num_internal_pgs_iterations =
                     if std::mem::take(&mut d.driven)
@@ -1637,6 +1786,8 @@ fn world(lua: &Lua) -> Result<Table> {
                 let Dynamics {
                     world,
                     apart,
+                    only,
+                    without,
                     grounds,
                     earth,
                     capsules,
@@ -1799,6 +1950,8 @@ fn world(lua: &Lua) -> Result<Table> {
                         bound: &bound,
                         pressed: &pressed,
                         apart,
+                        only,
+                        without,
                         grounds,
                         earth,
                         capsules,

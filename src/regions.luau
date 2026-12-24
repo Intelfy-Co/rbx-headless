@@ -3,9 +3,10 @@
 -- A client loads the regions within StreamingTargetRadius of a focus, counted in whole
 -- regions along each axis, and holds a part while it touches a loaded region. With the
 -- Opportunistic StreamOutBehavior a region unloads once it is farther from the main
--- focus than half as far again, and than one region more; otherwise regions stay. When the main focus jumps out of what it loaded, the regions
--- next to where it was stay another 5 seconds, and so do those that
--- RequestStreamAroundAsync asks for. Without a focus nothing changes.
+-- focus than half as far again, and than one region more; otherwise regions stay. When
+-- the main focus jumps out of what it loaded, the regions next to where it was stay
+-- another 5 seconds, and so do those that RequestStreamAroundAsync asks for. Without a
+-- focus nothing changes.
 --
 -- An anchored part touches the regions of its world-aligned box, a loose one those of
 -- the cube around its bounding sphere. Loose parts joined by joints and constraints come
@@ -144,7 +145,7 @@ return function(host, game, headless, persistsFor, ofCharacter)
 	local function loaded(s, x, y, z)
 		for i = #s.snaps, 1, -1 do
 			local kept = s.grows
-			for _, focus in s.snaps[i] do
+			for _, focus in ipairs(s.snaps[i]) do
 				if near(focus, x, y, z, focus.load) then
 					return true
 				elseif not kept then
@@ -169,7 +170,7 @@ return function(host, game, headless, persistsFor, ofCharacter)
 				and box[6] >= focus.z - r
 		end
 		local latest = s.snaps[#s.snaps] or {}
-		for _, focus in latest do
+		for _, focus in ipairs(latest) do
 			if overlap(focus, focus.load) then
 				return true
 			end
@@ -178,7 +179,7 @@ return function(host, game, headless, persistsFor, ofCharacter)
 			return false
 		elseif s.grows then
 			for i = #s.snaps - 1, 1, -1 do
-				for _, focus in s.snaps[i] do
+				for _, focus in ipairs(s.snaps[i]) do
 					if overlap(focus, focus.load) then
 						return true
 					end
@@ -186,7 +187,7 @@ return function(host, game, headless, persistsFor, ofCharacter)
 			end
 			return was == true
 		end
-		for _, focus in latest do
+		for _, focus in ipairs(latest) do
 			local r = focus.keep
 			if overlap(focus, r) then
 				for x = math.max(box[1], focus.x - r), math.min(box[4], focus.x + r) do
@@ -627,6 +628,18 @@ return function(host, game, headless, persistsFor, ofCharacter)
 	local function spread(radius)
 		return math.max(0, math.floor(radius / SIZE))
 	end
+	-- How terrain loads and unloads around a focus: by the same regions as parts from a
+	-- radius of 256 studs on, and else as with one of 192 studs, with the cube of eight
+	-- regions a side about the nearest corner of blocks of two besides.
+	local function grounds(f, load, keep)
+		if load > 3 then
+			return { load = load, keep = keep }
+		end
+		local function low(v)
+			return (v + 1) // 2 * 2 - 4
+		end
+		return { load = 3, keep = 4, x = low(f.x), y = low(f.y), z = low(f.z) }
+	end
 	-- Notes where the foci are now. Returns whether anything may load or unload.
 	local function watch(s, main, extras, low)
 		local target, least = spread(world.StreamingTargetRadius), spread(world.StreamingMinRadius)
@@ -651,17 +664,19 @@ return function(host, game, headless, persistsFor, ofCharacter)
 			end
 		end
 		local snap, sign = {}, { tostring(low), tostring(world.StreamOutBehavior) }
-		local function add(f, load, keep)
-			table.insert(snap, { x = f.x, y = f.y, z = f.z, load = load, keep = keep })
+		local function add(f, load, keep, ground)
+			ground = ground or { load = load, keep = keep }
+			table.insert(snap, { x = f.x, y = f.y, z = f.z, load = load, keep = keep, ground = ground })
 			table.insert(sign, `{f.x},{f.y},{f.z},{load},{keep}`)
 		end
 		local wide, kept = if low then least else target, if low then least else math.max(target + 1, target * 3 // 2)
 		if s.main then
-			add(s.main, wide, kept)
+			add(s.main, wide, kept, not low and grounds(s.main, wide, kept) or nil)
 		end
 		for _, at in extras do
 			local x, y, z = region(at)
-			add({ x = x, y = y, z = z }, wide, if low then least else target + 1)
+			local f = { x = x, y = y, z = z }
+			add(f, wide, if low then least else target + 1, not low and grounds(f, wide, target + 1) or nil)
 		end
 		if not low then
 			for _, h in s.holds do
@@ -681,11 +696,96 @@ return function(host, game, headless, persistsFor, ofCharacter)
 			table.clear(s.snaps)
 		end
 		s.low = low
+		s.turns += 1
+		snap.turn, snap.grows = s.turns, s.grows
 		table.insert(s.snaps, snap)
 		if #s.snaps > (if s.grows then 1024 else 64) then
 			table.remove(s.snaps, 1)
 		end
 		return true
+	end
+
+	-- Which chunks of terrain, a region each, a client gains and loses, and all it holds,
+	-- as lists of three numbers a chunk. `keys` are those with anything in them and `sign`
+	-- changes with them.
+	function regions.ground(c, keys, sign)
+		local s = states[c]
+		if not s then
+			return nil
+		end
+		local g = s.ground
+		if not g then
+			g = { at = {}, turn = 0, list = {} }
+			s.ground = g
+		elseif g.turn == s.turns and g.sign == sign then
+			return nil, nil, g.list
+		end
+		local first = g.sign == nil
+		local ins, outs = {}, {}
+		local function visit(x, y, z)
+			local k = key(x, y, z)
+			local at = g.at[k]
+			local known = at ~= nil
+			if not at then
+				at = { x = x, y = y, z = z, turn = 0, held = first and c.ground.whole }
+				g.at[k] = at
+			elseif at.turn == s.turns then
+				return
+			end
+			-- `came`: whether it loads just now.
+			local was, came = at.held, false
+			for _, snap in s.snaps do
+				if snap.turn <= at.turn then
+					continue
+				end
+				local load, own, keep, far = false, false, snap.grows, snap.grows
+				for _, f in ipairs(snap) do
+					local by = f.ground
+					if near(f, x, y, z, by.load) then
+						load, own = true, true
+					elseif by.x and x >= by.x and x < by.x + 8 and y >= by.y and y < by.y + 8 and z >= by.z and z < by.z + 8 then
+						load = true
+					end
+					keep = keep or near(f, x, y, z, by.keep)
+					-- What came only with the cube outlasts the next move by a region.
+					far = far or (at.came == snap.turn - 1 and near(f, x, y, z, by.keep + 1))
+				end
+				if load then
+					came = came or (not at.held and snap.turn > g.turn)
+					at.came = if at.held then at.came else snap.turn
+					at.held, at.own = true, own or (at.held and at.own)
+				elseif at.held and not (keep or (far and not at.own)) then
+					at.held, at.own = false, nil
+				end
+			end
+			at.turn = s.turns
+			-- What an edit put into a region that was there already comes with the edit.
+			if at.held and not was and (known or first or came) then
+				table.move({ x, y, z }, 1, 3, #ins + 1, ins)
+			elseif was and not at.held then
+				table.move({ x, y, z }, 1, 3, #outs + 1, outs)
+			end
+		end
+		for _, list in keys do
+			for i = 1, #list, 3 do
+				visit(list[i], list[i + 1], list[i + 2])
+			end
+		end
+		for _, at in g.at do
+			visit(at.x, at.y, at.z)
+		end
+		g.turn, g.sign = s.turns, sign
+		if #ins == 0 and #outs == 0 and not first then
+			-- New regions may be held all the same.
+			ins, outs = nil, nil
+		end
+		g.list = {}
+		for _, at in g.at do
+			if at.held then
+				table.move({ at.x, at.y, at.z }, 1, 3, #g.list + 1, g.list)
+			end
+		end
+		return ins, outs, g.list
 	end
 
 	-- What a client should be sent and what it should let go, as lists of parts and
@@ -704,6 +804,7 @@ return function(host, game, headless, persistsFor, ofCharacter)
 				why = {},
 				freed = {},
 				grows = true,
+				turns = 0,
 			}
 			states[c] = s
 			for _, p in ipairs(parts) do
