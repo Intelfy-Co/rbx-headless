@@ -673,7 +673,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 584. [x] **Pictures of GUIs in the world.** (#104) SurfaceGuis and BillboardGuis in those pictures, behind and in front of parts, lit by LightInfluence and Brightness, within MaxDistance, or over everything with AlwaysOnTop. ScreenGuis are item 588.
 585. [ ] **The rest of the world in pictures.** The grass on terrain and the bumps of Plastic. Parts are item 595, their pictures item 601, terrain items 618 to 622, highlights and adornments items 631 to 635, and clothing and SurfaceAppearances items 638 and 639.
 586. [x] **Clouds in pictures.** (#109) The Clouds under Terrain, by Cover, Density and Color, lit by the sun, moved by GlobalWind and taking light from the ground, in Studio's shapes where it's installed. Skies are items 628 to 630, lights, air and post effects items 600 to 604, and particles items 611 to 616. What is left to measure is item 644.
-587. [x] **Sound output.** What a client hears, mixed to an audio file: Sounds and the Audio API with volume, speed, distance and effects, items 645 to 654.
+587. [x] **Sound output.** (#110) What a client hears, mixed to an audio file: Sounds and the Audio API with volume, speed, distance and effects, items 645 to 654.
 588. [x] **Pictures of the interface.** (#101) `headless.screenshot` draws a player's ScreenGuis without Studio: frames, borders, corners, gradients, strokes, shadows, groups, clipping, rotation and scroll bars, compared with Studio's captures pixel by pixel.
 589. [x] **Text in pictures.** (#101) Glyphs are drawn from the outlines of Studio's fonts, fitted to the pixels and placed as Studio does, with rich text, strokes, right-to-left scripts and emoji.
 590. [x] **Images in pictures.** (#101) Every ScaleType, ImageRect, tint and resampling, from Studio's own textures, `<id>.png` files in `--assets`, `headless.images` and EditableImages.
@@ -731,16 +731,16 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 642. [x] **Glow of bright surfaces.** (#108) It starts where Studio's does, a little before a BloomEffect's Threshold.
 643. [x] **Shade on round meshes.** (#108) A mesh that bulges out all over casts none on itself, and a mesh made while running casts none at all.
 644. [ ] **Clouds in more scenes.** Their light with other sun and moon brightness, haze and heights, what they take from the ground by Density, and a scene they weren't adjusted to, all against Studio.
-645. [x] **Sound files.** MP3, OGG, WAV and FLAC files in the assets directory, samples from `headless.sounds` and the sounds Studio brings, with their lengths, which Sounds and AudioPlayers take.
-646. [x] **Sounds in the world.** What each ear hears of a Sound in a Part or Attachment, by its RollOffMode and distances, from the camera or another listener, as measured in Studio.
-647. [x] **SoundGroups and SoundEffects.** Volumes through nested groups, and the eight older effects in order of Priority, with the tails groups keep.
-648. [x] **Audio API output.** AudioPlayers, speech and microphones through wires, emitters and listeners, mixers and splitters to AudioDeviceOutputs, with one or two channels.
-649. [x] **Audio effects.** Studio's compressor, limiter, gate, distortion, tremolo, chorus, flanger, echo, equalizer and filters, compared with its analyzers.
-650. [x] **Reverb and pitch.** AudioReverb with the reflections and decay measured from single clicks, and AudioPitchShifter in its three window sizes.
-651. [x] **Sounds on every side.** The server's Play, Stop, Pause, Resume and TimePosition reach clients, and a client's reach the server unless RespectFilteringEnabled is set, with the events in Studio's order.
-652. [x] **Sounds without a Sound.** `PlayLocalSound` and PlayOnRemove play what no script sees, and a Sound outside the place waits.
-653. [x] **Audibility defaults.** An AudioEmitter without a curve fades as 4 studs over the distance, and Inverse is silent past its bounds, as in Studio.
-654. [x] **Sound for agents and tests.** `headless.record` with levels, tones and WAV files, and the `record_sound` tool for MCP clients.
+645. [x] **Sound files.** (#110) MP3, OGG, WAV and FLAC files in the assets directory, samples from `headless.sounds` and the sounds Studio brings, with their lengths, which Sounds and AudioPlayers take.
+646. [x] **Sounds in the world.** (#110) What each ear hears of a Sound in a Part or Attachment, by its RollOffMode and distances, from the camera or another listener, as measured in Studio.
+647. [x] **SoundGroups and SoundEffects.** (#110) Volumes through nested groups, and the eight older effects in order of Priority, with the tails groups keep.
+648. [x] **Audio API output.** (#110) AudioPlayers, speech and microphones through wires, emitters and listeners, mixers and splitters to AudioDeviceOutputs, with one or two channels.
+649. [x] **Audio effects.** (#110) Studio's compressor, limiter, gate, distortion, tremolo, chorus, flanger, echo, equalizer and filters, compared with its analyzers.
+650. [x] **Reverb and pitch.** (#110) AudioReverb with the reflections and decay measured from single clicks, and AudioPitchShifter in its three window sizes.
+651. [x] **Sounds on every side.** (#110) The server's Play, Stop, Pause, Resume and TimePosition reach clients, and a client's reach the server unless RespectFilteringEnabled is set, with the events in Studio's order.
+652. [x] **Sounds without a Sound.** (#110) `PlayLocalSound` and PlayOnRemove play what no script sees, and a Sound outside the place waits.
+653. [x] **Audibility defaults.** (#110) An AudioEmitter without a curve fades as 4 studs over the distance, and Inverse is silent past its bounds, as in Studio.
+654. [x] **Sound for agents and tests.** (#110) `headless.record` with levels, tones and WAV files, and the `record_sound` tool for MCP clients.
 
 ## Keeping it current
 
