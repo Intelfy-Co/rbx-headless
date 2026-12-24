@@ -743,10 +743,10 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 654. [x] **Sound for agents and tests.** (#110) `headless.record` with levels, tones and WAV files, and the `record_sound` tool for MCP clients.
 655. [x] **How bright pictures are.** (#111) The curve from light to a picture's levels, refitted to 512 grays under two lights, and the sky a little dimmer than what it lights with, as in Studio: in 56 pictures of random scenes the median offset is under 1 of 255 levels, except for the very brightest sky (2).
 656. [x] **Nights by EnvironmentDiffuseScale.** (#111) The sky's own faint glow outside the day, in the colors it has in Studio by the hour, and the least light the moon and a low sun have, both by the square of the scale.
-657. [x] **Studs, inlets and welds.** What each of a part's six surfaces covers it with on Plastic, on blocks, wedges, corner wedges, balls and cylinders. In 12 random scenes that nothing was fitted to, pictures are 1.2 of 255 levels from Studio's on average.
-658. [x] **Axles of hinges and motors.** The yellow axle and gray disc in the middle of a side, lit as Studio lights them, with no shadow and through see-through parts.
-659. [x] **Fine bumps of Plastic.** Read from the installed Studio and laid out as there on parts, slopes, unions, meshes and trusses: close up, light and dark lie where Studio has them (correlation 0.99) once a part starts at the same place, which Studio draws at random.
-660. [x] **Pictures over bumps.** Decals and Textures lie flat over the studs and bumps of the part they are on.
+657. [x] **Studs, inlets and welds.** (#112) What each of a part's six surfaces covers it with on Plastic, on blocks, wedges, corner wedges, balls and cylinders. In 12 random scenes that nothing was fitted to, pictures are 1.2 of 255 levels from Studio's on average.
+658. [x] **Axles of hinges and motors.** (#112) The yellow axle and gray disc in the middle of a side, lit as Studio lights them, with no shadow and through see-through parts.
+659. [x] **Fine bumps of Plastic.** (#112) Read from the installed Studio and laid out as there on parts, slopes, unions, meshes and trusses: close up, light and dark lie where Studio has them (correlation 0.99) once a part starts at the same place, which Studio draws at random.
+660. [x] **Pictures over bumps.** (#112) Decals and Textures lie flat over the studs and bumps of the part they are on.
 
 ## Keeping it current
 
