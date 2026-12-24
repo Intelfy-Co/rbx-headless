@@ -704,16 +704,16 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 615. [x] **Explosions in pictures.** (#105) The flash, the ring, the cloud, sparks and smoke, by their ages in Studio.
 616. [x] **Emit and Clear from the server.** (#105) They reach the copy every client has, as in Studio.
 617. [x] **Shade under low parts.** (#105) The sun and lamps are kept off by the sides of a part that face them, so a part that stands on the ground shades what is right under it.
-618. [x] **Terrain in pictures.** The surface in the colors of its materials on top, on the sides and underneath, with how they blend, shine and take SetMaterialColor, compared with Studio's captures pixel by pixel.
-619. [x] **Water in pictures.** WaterColor, WaterTransparency and WaterReflectance, how it hides what is deep or far away, what it mirrors, and its ripples.
-620. [x] **Waves in pictures.** The water's surface goes up and down by WaterWaveSize and WaterWaveSpeed, with Studio's heights and lengths.
-621. [x] **The materials of 2022.** Parts and terrain have the colors and the shine of the set of materials the place uses.
-622. [x] **Material slots in pictures.** A slot's own color, and the bright pink of one that was reset.
-623. [x] **Slots of the materials.** Slots 0 to 22 are the materials themselves, cells of the others read as Grass, and the errors are Studio's. They were empty before, and cells written by material read as slot 0.
-624. [x] **Slots saved in the place.** The material slots and colors of a place file are loaded, and SetMaterialColor and SetMaterialSlot on the server reach its clients.
-625. [x] **ReplaceMaterial from Air.** It fills the empty voxels of the region, as in Studio.
-626. [x] **Thin haze.** The least Haze covers all below the horizon, and without any the Glare of an Atmosphere does nothing.
-627. [x] **Decals on round tops.** Pictures on the Top of cylinders and balls are drawn, the way round they have in Studio.
+618. [x] **Terrain in pictures.** (#106) The surface in the colors of its materials on top, on the sides and underneath, with how they blend, shine and take SetMaterialColor, compared with Studio's captures pixel by pixel.
+619. [x] **Water in pictures.** (#106) WaterColor, WaterTransparency and WaterReflectance, how it hides what is deep or far away, what it mirrors, and its ripples.
+620. [x] **Waves in pictures.** (#106) The water's surface goes up and down by WaterWaveSize and WaterWaveSpeed, with Studio's heights and lengths.
+621. [x] **The materials of 2022.** (#106) Parts and terrain have the colors and the shine of the set of materials the place uses.
+622. [x] **Material slots in pictures.** (#106) A slot's own color, and the bright pink of one that was reset.
+623. [x] **Slots of the materials.** (#106) Slots 0 to 22 are the materials themselves, cells of the others read as Grass, and the errors are Studio's. They were empty before, and cells written by material read as slot 0.
+624. [x] **Slots saved in the place.** (#106) The material slots and colors of a place file are loaded, and SetMaterialColor and SetMaterialSlot on the server reach its clients.
+625. [x] **ReplaceMaterial from Air.** (#106) It fills the empty voxels of the region, as in Studio.
+626. [x] **Thin haze.** (#106) The least Haze covers all below the horizon, and without any the Glare of an Atmosphere does nothing.
+627. [x] **Decals on round tops.** (#106) Pictures on the Top of cylinders and balls are drawn, the way round they have in Studio.
 
 ## Keeping it current
 
