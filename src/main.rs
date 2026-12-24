@@ -7,6 +7,7 @@ mod dynamics;
 mod encoding;
 mod fonts;
 mod frames;
+mod grass;
 mod hulls;
 mod impact;
 mod lens;

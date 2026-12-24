@@ -786,11 +786,14 @@ return function(host, env)
 		end
 		local first, new = Instance.new("Terrain"), renewed()
 		local SOILS = if new then LOOKS.terrain2022 else LOOKS.terrain
-		local soils = {}
+		local soils, grown = {}, {}
 		for i = 0, 63 do
 			local slot = if i > 1 then host.slotOf(terrain, i) else nil
 			local name = if slot then slot.base.Name else nil
 			local soil = SOILS[name]
+			if name == "Grass" then
+				table.insert(grown, i)
+			end
 			if slot == false or slot and slot.variant ~= "" and host.variantOf(terrain, slot.base, slot.variant) then
 				-- A variant shows its color, here without the textures it may have, and a slot
 				-- that was reset shows magenta.
@@ -831,7 +834,17 @@ return function(host, env)
 				end
 			end
 		end
-		scene:terrain(soils, surfaces, { color = { 0, 0, 0 }, part = { 1, 1, 1 }, shadow = terrain.CastShadow })
+		local wind = terrain.Parent.GlobalWind
+		local grass = if host.rawGet(terrain, "Decoration") and grown[1]
+			then {
+				length = host.rawGet(terrain, "GrassLength") or 0.1,
+				wind = { wind.X, wind.Z },
+				clock = host.clock(),
+				on = grown,
+			}
+			else nil
+		local look = { color = { 0, 0, 0 }, part = { 1, 1, 1 }, shadow = terrain.CastShadow }
+		scene:terrain(soils, surfaces, look, grass)
 		if wet then
 			local c, moved = terrain.WaterColor, swell(terrain)
 			scene:water(surfaces, {

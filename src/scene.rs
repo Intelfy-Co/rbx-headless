@@ -1,6 +1,7 @@
 // Draws the 3D world a camera sees. Shapes, light and colors were measured on Studio's
 // own captures; nothing here comes from its shaders.
 use crate::clouds::Clouds;
+use crate::grass::{Growth, Shade, grow};
 use crate::lens;
 use crate::painter::Image;
 use crate::surfaces::{grain, tiles};
@@ -74,6 +75,8 @@ struct Look {
     handle: bool,
     // The axle of a hinge or a motor, lit in its own way.
     axle: bool,
+    // Blades of grass, which let light through.
+    grass: bool,
     // Its front only shows where it turns this far away from the camera, and its back
     // where its front doesn't.
     rim: Option<f32>,
@@ -122,6 +125,8 @@ struct Soil {
     glows: Vec3,
     rough: f32,
     bumps: f32,
+    // Whether grass grows on it, which leaves it without a shine.
+    grown: bool,
 }
 
 // What a Beam, a Trail or a particle shines with. Its corners have a color each, in place of
@@ -693,6 +698,8 @@ struct Scene {
     lamps: Vec<Lamp>,
     // The lamps' light in the cells that beams and particles are in.
     glows: OnceLock<HashMap<[i32; 3], Vec3>>,
+    // What the grass near the camera shades.
+    shade: OnceLock<Shade>,
     bloom: lens::Bloom,
     blur: f32,
     grade: Option<lens::Grade>,
@@ -1559,11 +1566,28 @@ impl Scene {
             let far = if look.bright { 0.0 } else { p.length() };
             return (self.faded(color, ray, far), hides);
         }
+        // On a blade of grass: how far up it is, and how much of the sun it scatters by which
+        // side faces it, how high the sun is and how far the camera looks toward it.
+        let blade = look.grass.then(|| {
+            let far = 1.0 - (t.lay[0].y * (1.0 - v - w) + t.lay[1].y * v + t.lay[2].y * w);
+            let up = vec3(t.lay[0].z, t.lay[1].z, t.lay[2].z);
+            let high = up.dot(self.view * light.toward).max(0.0);
+            let deep = 1.0 - 0.9 * far * (1.0 - 0.6 * high);
+            let through = ray.normalize().dot(light.toward).max(0.0);
+            let (front, back) = (facing.max(0.0), (-facing).max(0.0));
+            let all = 0.410 + 0.568 * front + 0.540 * back + through * (0.188 + 0.740 * back);
+            (all * deep, far, up, high)
+        });
         let mut sum = Vec3::ZERO;
+        let mut gleam = Vec3::ZERO;
         // Every light that reaches it, and the way halfway between that and the camera.
         let mut lights: Vec<(Vec3, Vec3)> = Vec::new();
         let eye = -ray.normalize();
-        if facing > 0.0 {
+        if facing > 0.0 || blade.is_some() {
+            let (out, facing) = match blade {
+                Some((_, _, ground, high)) => (self.view.transpose() * ground, high),
+                None => (out, facing),
+            };
             let lit = if light.shadows {
                 self.lit(
                     tree,
@@ -1576,9 +1600,29 @@ impl Scene {
             } else {
                 1.0
             };
+            let lit = match self.shade.get() {
+                Some(shade) if lit > 0.0 => {
+                    // Blades shade each other less than the ground.
+                    let clear = if blade.is_some() { 1.0 } else { 0.1 };
+                    lit * shade.left(p, out.normalize_or_zero(), light.soft, clear)
+                }
+                _ => lit,
+            };
             if lit > 0.0 {
                 let half = (eye + light.toward).normalize_or_zero();
-                lights.push((light.sun * facing * lit, half));
+                if let Some((much, far, ground, high)) = blade {
+                    sum += light.sun * (much * lit);
+                    // It shines as if it faced further up than it does.
+                    let up = self.view * n;
+                    let up = if up.dot(ground) < 0.0 { -up } else { up };
+                    let up = (up + ground * (0.9 * up.dot(ground))).normalize_or_zero();
+                    let near = up.dot(self.view * half).max(0.0);
+                    let wide = 0.0915;
+                    let d = wide / (near * near * (wide - 1.0) + 1.0).powi(2);
+                    gleam += light.sun * (0.0094 * d * (1.56 - 0.7 * far) * high * lit);
+                } else {
+                    lights.push((light.sun * facing * lit, half));
+                }
             }
         } else {
             sum += light.sun * (-facing * light.fill);
@@ -1597,11 +1641,19 @@ impl Scene {
             _ => 1.0,
         };
         let always = light.ambient.lerp(light.indoor, 1.0 - open);
+        let mut skies = Vec3::ZERO;
         if light.diffuse > 0.0 {
             let way = self.view * n;
             let sky = round(&light.waves, way);
-            sum += round(&light.inside, way).lerp(sky, open) * light.diffuse;
+            skies = round(&light.inside, way).lerp(sky, open) * light.diffuse;
         }
+        // The sun doesn't shine off the ground under grass.
+        let nearest = (0..3).fold(0, |k, i| {
+            let near = [1.0 - v - w, v, w];
+            if near[i] > near[k] { i } else { k }
+        });
+        let soil = |k: usize| look.soils.as_ref().and_then(|s| s.get(t.lay[k].x as usize));
+        let dull = blade.is_none() && soil(nearest).is_some_and(|s| s.grown);
         // What a face of some color, roughness, bumps, metal and mirror sends back.
         let sent = |color: Vec3, [rough, bumps, metal, mirror]: [f32; 4]| {
             // It's a metal only as far as it mirrors the sky.
@@ -1612,10 +1664,11 @@ impl Scene {
                     |(light, half): &(Vec3, Vec3)| *light * shine(shows, rough, (n, eye, *half));
                 list.iter().map(one).sum::<Vec3>()
             };
-            let mut more = bright(&lights[..near]);
+            let shine = if dull { near } else { 0 };
+            let mut more = Vec3::ZERO;
             let rough = (rough * rough).max(0.002);
             let back = self.view * (n * (2.0 * n.dot(eye)) - eye);
-            if light.specular > 0.0 {
+            if light.specular > 0.0 && blade.is_none() {
                 let level = n.dot(eye).clamp(0.0, 1.0);
                 let sky = self.heaven(self.sky.blurred(rough, back), back);
                 more += self.room.blurred(rough, back).lerp(sky, open)
@@ -1630,7 +1683,11 @@ impl Scene {
             // What a face mirrors of the sun and the sky it can't scatter, and a metal
             // scatters none of it. Light from everywhere is all scattered.
             let own = color * (1.0 - metal) * (Vec3::ONE - shows * light.specular);
-            (color * always + own * sum + more) * ao + own * lamps + bright(&lights[near..])
+            // What is around it only keeps off the light from everywhere.
+            (color * always + own * skies + more) * ao
+                + own * (sum + lamps)
+                + bright(&lights[shine..])
+                + gleam
         };
         if let Some(color) = paper {
             return (sent(color, [0.1, 1.0, 0.0, 0.0]), 1.0);
@@ -1663,6 +1720,12 @@ impl Scene {
                 rough += soil.rough * part;
                 bumps += soil.bumps * part;
             }
+        }
+        if blade.is_some()
+            && let Some(soil) = soil(0)
+        {
+            // Its color is the material's own, not the mean of what the ground shows.
+            (color, rough, bumps) = (soil.colors[0] * vec3(1.078, 1.055, 0.93), 0.5, 0.0);
         }
         let mut hides = 1.0 - look.clear;
         let mut metal = look.metal;
@@ -2128,6 +2191,12 @@ impl Scene {
         };
         if !self.lamps.is_empty() {
             let _ = self.glows.set(self.glows(&tree));
+        }
+        if self.light.shadows && self.looks.iter().any(|l| l.grass) {
+            let blades = self.triangles.iter();
+            let blades = blades.filter(|t| self.looks[t.look as usize].grass);
+            let shade = Shade::new(self.light.toward, blades.map(|t| t.at));
+            let _ = self.shade.set(shade);
         }
         let corners = if self.bare {
             vec![1.0; self.w * self.h]
@@ -3297,6 +3366,7 @@ impl Scene {
             loose: t.get::<Option<bool>>("loose")?.unwrap_or(false),
             handle: t.get::<Option<bool>>("handle")?.unwrap_or(false),
             axle: t.get::<Option<bool>>("axle")?.unwrap_or(false),
+            grass: false,
             rim: t.get("rim")?,
             ghost: t.get::<Option<bool>>("ghost")?.unwrap_or(false),
             over: t.get("over")?,
@@ -3507,19 +3577,40 @@ impl UserData for World {
         );
         // Terrain: its materials in order, 14 numbers each, then the surfaces of its chunks
         // with their places.
-        type Chunks = (Vec<f32>, UserDataRef<Pictures>, Table);
-        methods.add_method_mut("terrain", |_, w, (soils, list, look): Chunks| {
+        type Chunks = (Vec<f32>, UserDataRef<Pictures>, Table, Option<Table>);
+        methods.add_method_mut("terrain", |_, w, (soils, list, look, grass): Chunks| {
+            let grass = grass
+                .map(|t| {
+                    let on: Vec<u32> = t.get("on")?;
+                    Ok::<_, mlua::Error>(Growth {
+                        length: t.get("length")?,
+                        wind: t.get("wind")?,
+                        clock: t.get("clock")?,
+                        on: on.iter().fold(0, |all, i| all | 1 << i),
+                    })
+                })
+                .transpose()?;
+            let on = grass.as_ref().map_or(0, |g| g.on);
+            let blades = grass.is_some().then(|| w.scene.look(&look)).transpose()?;
             let look = w.scene.look(&look)?;
-            let soils = soils
+            let soils: Vec<Soil> = soils
                 .chunks_exact(14)
-                .map(|s| Soil {
+                .enumerate()
+                .map(|(i, s)| Soil {
                     colors: [0, 3, 6].map(|k| vec3(s[k], s[k + 1], s[k + 2])),
                     glows: vec3(s[9], s[10], s[11]),
                     rough: s[12],
                     bumps: s[13],
+                    grown: on >> i & 1 == 1,
                 })
                 .collect();
-            w.scene.looks[look as usize].soils = Some(Arc::new(soils));
+            let soils = Arc::new(soils);
+            if let Some(blades) = blades {
+                let own = &mut w.scene.looks[blades as usize];
+                (own.soils, own.grass) = (Some(soils.clone()), true);
+                (own.double, own.shadow) = (true, false);
+            }
+            w.scene.looks[look as usize].soils = Some(soils);
             for one in list.0.iter().filter(|p| !p.water) {
                 let at = corner(one);
                 let list = triangles(&one.list);
@@ -3528,6 +3619,22 @@ impl UserData for World {
                     w.scene.shell(&list, Vec3::ONE, &at, look);
                 }
                 w.scene.put(list.into_iter(), Vec3::ONE, &at, look, w.eye);
+                if let (Some(grass), Some(blades)) = (&grass, blades) {
+                    let middle =
+                        Vec3::from_array([0, 1, 2].map(|k| (at[k] + 32.0 - w.eye[k]) as f32));
+                    let list = grow(&one.list, middle.length(), grass);
+                    let list = list.into_iter().map(|one| {
+                        // Its slot, how far up it is, and which way the ground faces.
+                        let up = one.ground;
+                        let lay = [
+                            vec3(one.slot, 0.0, up.x),
+                            vec3(one.slot, 0.0, up.y),
+                            vec3(one.slot, 1.0, up.z),
+                        ];
+                        (one.at, [one.faces; 3], lay, 0)
+                    });
+                    w.scene.put(list, Vec3::ONE, &at, blades, w.eye);
+                }
             }
             Ok(())
         });
@@ -4003,6 +4110,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 open: None,
                 lamps: Vec::new(),
                 glows: Default::default(),
+                shade: Default::default(),
                 bloom: lens::Bloom {
                     intensity: 1.0,
                     size: 24.0,
