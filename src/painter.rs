@@ -277,7 +277,7 @@ impl Paint {
     }
 }
 
-struct Canvas {
+pub struct Canvas {
     w: usize,
     h: usize,
     // The picture, and above it the groups that are being drawn, each clear at first.
@@ -339,6 +339,13 @@ impl Canvas {
                 (color, alpha * part)
             })
         });
+    }
+
+    // Fills all of it with colors, row by row.
+    pub fn cover(&mut self, colors: impl Iterator<Item = [u8; 3]>) {
+        for (to, c) in self.layers[0].iter_mut().zip(colors) {
+            *to = [c[0], c[1], c[2], 255];
+        }
     }
 
     fn over(

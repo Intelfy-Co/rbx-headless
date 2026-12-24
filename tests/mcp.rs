@@ -325,7 +325,7 @@ fn a_session_draws_its_players_screen() {
         )["result"]
             .clone()
     };
-    let r = shot(&mut a, json!({"session":s,"scale":0.5}));
+    let r = shot(&mut a, json!({"session":s,"scale":0.5,"world":false}));
     assert_eq!(r["content"][0]["type"], "image");
     assert_eq!(r["content"][0]["mimeType"], "image/png");
     assert!(

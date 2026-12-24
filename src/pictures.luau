@@ -723,17 +723,22 @@ return function(host, env)
 	end
 
 	-- Draws a player's screen, `dense` pixels for each unit of the interface.
-	local function shoot(player, dense, back)
+	local views = host.views(host, env)
+	local function shoot(player, dense, back, world)
 		if typeof(player) ~= "Instance" or not player:IsA("Player") then
 			error("Pass the Player whose screen to draw", 3)
 		end
 		if type(dense) ~= "number" or not (dense > 0 and dense <= 4) then
 			error("Scale is a number above 0, up to 4", 3)
 		end
-		local me = headless.clientGame(player):GetService("Players").LocalPlayer
+		local place = headless.clientGame(player)
+		local me = place:GetService("Players").LocalPlayer
 		local view = headless.viewport or Vector2.new(1280, 720)
 		local w, h = math.max(1, round(view.X * dense)), math.max(1, round(view.Y * dense))
 		local canvas = host.canvas(w, h, { round(back.R * 255), round(back.G * 255), round(back.B * 255), 255 })
+		if world ~= false then
+			views.draw(canvas, place, w, h)
+		end
 		local offset = -host.insetArea(Enum.ScreenInsets.None).Min
 		local guis = {}
 		local screen = me:FindFirstChildOfClass("PlayerGui")
@@ -756,18 +761,18 @@ return function(host, env)
 	function headless.screenshot(player, options)
 		options = options or {}
 		local file = options.Path and host.screenshotFile(options.Path)
-		local canvas, w, h = shoot(player, options.Scale or 1, options.Background or Color3.new())
+		local canvas, w, h = shoot(player, options.Scale or 1, options.Background or Color3.new(), options.World)
 		if file then
 			canvas:save(file)
 		end
 		return { Size = Vector2.new(w, h), Pixels = canvas:pixels(), Path = file }
 	end
 	-- For MCP's take_screenshot.
-	function host.shootTo(id, dense, file)
+	function host.shootTo(id, dense, file, world)
 		local players = env.game:GetService("Players")
 		local player = if id then players:GetPlayerByUserId(id) else players:GetPlayers()[1]
 		assert(player, "No such player")
-		local canvas, w, h = shoot(player, dense, Color3.new())
+		local canvas, w, h = shoot(player, dense, Color3.new(), world)
 		canvas:save(file)
 		return w, h
 	end

@@ -17,6 +17,10 @@ return function(host, env)
 	local UNKNOWN = "CSG: One of the primitives was of unknown type (error -4)"
 	-- What an operand is made of: a solid an operation left, or a primitive's kind. A
 	-- saved union is the operations saved in it, or else its collision hulls.
+	local function paint(p)
+		local c = p.Color
+		return 0x1000000 + math.round(c.R * 255) * 65536 + math.round(c.G * 255) * 256 + math.round(c.B * 255)
+	end
 	local function operand(frame, p)
 		local solid = host.savedOperations(p) or host.solidOf(p)
 		local kind = "Block"
@@ -25,7 +29,7 @@ return function(host, env)
 		elseif p:IsA("WedgePart") or p:IsA("CornerWedgePart") then
 			kind = p.ClassName
 		end
-		return { cf = frame:ToObjectSpace(p.CFrame), size = p.Size, kind = kind, solid = solid }
+		return { cf = frame:ToObjectSpace(p.CFrame), size = p.Size, kind = kind, solid = solid, paint = paint(p), over = p:IsA("PartOperation") and p.UsePartColor }
 	end
 	-- A part operation saves its operands as a model in ChildData2, or ChildData in
 	-- older places, in its own space at its InitialSize: the parts it joins, or with an
@@ -58,7 +62,7 @@ return function(host, env)
 			end
 			table.insert(
 				if class == "NegateOperation" then cut else kept,
-				{ cf = child.CFrame, size = child.Size, kind = if class == "Part" then child.Shape.Name elseif class == "WedgePart" or class == "CornerWedgePart" then class else "Block", solid = solid }
+				{ cf = child.CFrame, size = child.Size, kind = if class == "Part" then child.Shape.Name elseif class == "WedgePart" or class == "CornerWedgePart" then class else "Block", solid = solid, paint = paint(child), over = class ~= "NegateOperation" and child:IsA("PartOperation") and child.UsePartColor }
 			)
 		end
 		if #kept == 0 then

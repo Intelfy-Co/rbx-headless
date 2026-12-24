@@ -238,14 +238,14 @@ See [optional scene capture](capture.md) for replay recording and offscreen vide
 
 ## Screenshots
 
-`headless.screenshot(player, options)` draws a player's interface, the ScreenGuis in its PlayerGui, without Studio:
+`headless.screenshot(player, options)` draws what a player sees without Studio: the world from their camera, and the ScreenGuis in their PlayerGui over it.
 
 ```luau
 local shot = headless.screenshot(player, { Scale = 2, Path = "shop" })
 print(shot.Size, buffer.readu8(shot.Pixels, 0), shot.Path)
 ```
 
-`Pixels` is a buffer of red, green, blue and opacity bytes, row by row, for assertions on what is visible. `Scale` is the number of pixels per unit of the interface, 1 by default and up to 4: phones and Mac screens use 2 or 3. `Background` is the Color3 behind it all, black by default, as the 3D world is not drawn yet. `headless.viewport` sets the size of the screen. With `Path` the picture is saved as a PNG file too, inside the directory given with `--screenshots DIR` and nowhere else.
+`Pixels` is a buffer of red, green, blue and opacity bytes, row by row, for assertions on what is visible. `Scale` is the number of pixels per unit of the interface, 1 by default and up to 4: phones and Mac screens use 2 or 3. `World = false` leaves the world out, and `Background` is then the Color3 behind the interface, black by default. `headless.viewport` sets the size of the screen. With `Path` the picture is saved as a PNG file too, inside the directory given with `--screenshots DIR` and nowhere else.
 
 ```sh
 rbx-headless --play --screenshots shots tests/headless/shop.test.luau
@@ -253,7 +253,14 @@ rbx-headless --play --screenshots shots tests/headless/shop.test.luau
 
 With `--screenshots`, what a game's own CaptureService takes is saved there as well, as capture-1.png and so on, and its `rbxtemp://` content shows in the game's images. An agent can look at a session with the [take_screenshot](mcp.md#tool-reference) tool.
 
-What is drawn follows Studio's captures: frames with borders, corners, gradients, strokes and shadows, rotation and clipping, CanvasGroups, scrolling frames with their scroll bars, text with its fonts, rich text, strokes and truncation, images with every ScaleType, and the old frame and button styles. Two screens of 88 random objects each, which were drawn here before anything was adjusted to them, had 0.74% and 0.81% of the drawn pixels off by more than 8 of 255 in a color. Glyphs that sit a pixel to the side are among what remains.
+The world is drawn as Studio does at its highest quality, by rules measured from Studio's own captures: parts of every shape, trusses, unions with the colors of what they were made of, meshes, special meshes and the rounded bodies of six-part characters, with their colors, transparency, reflectance and materials, the sky by the hour with its sun and moon, sunlight with soft shadows, ambient light, the light of the sky and how little of it reaches indoors, darker corners, highlights and the glow of Neon. Three scenes of about 60 random objects each, seen from four places, were drawn here before anything was adjusted to them. The last one has meshes, trusses, unions and characters, and had 2.8%, 2.8%, 6.4% and 5.8% of its pixels off by more than 8 of 255 in a color. A picture takes from a tenth of a second to a few seconds, by its size and how much is in shadow.
+
+- Materials are a flat color, the mean of their texture, which only Roblox's servers have. The small bumps of Plastic aren't drawn, and neither are decals, textures, terrain, fog, lights other than the sun, particles, beams, post effects, custom skies, stars and clouds.
+- The sky and the meshes of six-part bodies are read from the Roblox Studio installed on the computer. Without it the sky is plain, and bodies have flat sides.
+- A MeshPart whose mesh the simulator doesn't have is drawn as the box around it. Give its Vertices and Faces in [`headless.meshes`](simulation.md).
+- Shadows more than about 130 studs away are sharper here than in Studio, and `LightingStyle` Soft is drawn with less certainty than Realistic.
+
+The interface follows Studio's captures too: frames with borders, corners, gradients, strokes and shadows, rotation and clipping, CanvasGroups, scrolling frames with their scroll bars, text with its fonts, rich text, strokes and truncation, images with every ScaleType, and the old frame and button styles. Two screens of 88 random objects each, which were drawn here before anything was adjusted to them, had 0.74% and 0.81% of the drawn pixels off by more than 8 of 255 in a color. Glyphs that sit a pixel to the side are among what remains.
 
 - Fonts and `rbxasset://` images are read from the Roblox Studio installed on the computer, or from the fonts folder that the environment variable `RBX_HEADLESS_FONTS` names. None of them come with rbx-headless. Without Studio, text is drawn in Arial, Liberation Sans or DejaVu Sans, whichever the computer has, at the places Studio's own font would put it, and is left out if there is none.
 - Uploaded images are not downloaded. Give them as `<asset id>.png` in the `--assets` directory, or in `headless.images`. The rest draw nothing and are listed under missingAssets. EditableImages show their pixels.

@@ -24527,6 +24527,232 @@ fn players_leave_the_same_way_however_they_go() {
 }
 
 #[test]
+fn the_world_is_drawn_from_the_camera() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+            local p = game.Players:GetPlayers()[1]
+            headless.viewport = Vector2.new(200, 120)
+            local light = game:GetService("Lighting")
+            light.Ambient, light.OutdoorAmbient = Color3.fromRGB(100, 100, 100), Color3.fromRGB(100, 100, 100)
+            light.EnvironmentDiffuseScale, light.EnvironmentSpecularScale, light.ClockTime = 0, 0, 14
+            light.LightingStyle, light.PrioritizeLightingQuality, light.Brightness, light.GlobalShadows = Enum.LightingStyle.Realistic, true, 2, true
+            local function part(class, size, at, color, more)
+                local o = Instance.new(class)
+                o.Anchored, o.Size, o.CFrame, o.Color, o.Material = true, size, at, color, Enum.Material.SmoothPlastic
+                for k, v in more or {} do
+                    o[k] = v
+                end
+                o.Parent = workspace
+                return o
+            end
+            local RED, GREEN, BLUE = Color3.new(1, 0, 0), Color3.new(0, 1, 0), Color3.new(0, 0, 1)
+            local V, C = Vector3.new, CFrame.new
+            local function look(from, to)
+                task.wait(0.1)
+                local camera = headless.clientGame(p).Workspace.CurrentCamera
+                camera.CameraType, camera.FieldOfView = Enum.CameraType.Scriptable, 60
+                camera.CFrame = CFrame.lookAt(from, to)
+                local shot = headless.screenshot(p)
+                return function(x, y)
+                    local i = (y * 200 + x) * 4
+                    return buffer.readu8(shot.Pixels, i), buffer.readu8(shot.Pixels, i + 1), buffer.readu8(shot.Pixels, i + 2)
+                end
+            end
+            -- What a pixel is: the strongest color, or the sky.
+            local function name(at, x, y)
+                local r, g, b = at(x, y)
+                if r > 40 and r > g * 2 and r > b * 2 then
+                    return "red"
+                elseif g > 40 and g > r * 2 and g > b * 2 then
+                    return "green"
+                elseif b > 40 and b > r * 3 and b > g * 3 then
+                    return "blue"
+                end
+                return "sky"
+            end
+            local function want(at, list)
+                for _, q in list do
+                    local got = name(at, q[1], q[2])
+                    assert(got == q[3], `{q[1]}, {q[2]}: {got} for {q[3]}, {table.concat({ at(q[1], q[2]) }, " ")}`)
+                end
+            end
+            local far = V(0, 500, 0)
+            -- the nearer part hides the farther, a see-through one mixes with it, a hidden one isn't there
+            part("Part", V(4, 4, 1), C(far), RED)
+            part("Part", V(2, 2, 1), C(far + V(0, 0, 2)), GREEN)
+            part("Part", V(20, 20, 1), C(far + V(0, 0, 4)), BLUE, { Transparency = 1 })
+            local at = look(far + V(0, 0, 10), far)
+            want(at, { { 100, 60, "green" }, { 100, 45, "red" }, { 85, 60, "red" }, { 5, 60, "sky" }, { 100, 5, "sky" } })
+            -- shapes
+            part("Part", V(1, 4, 4), C(far + V(100, 0, 0)) * CFrame.Angles(0, math.pi / 2, 0), RED, { Shape = Enum.PartType.Cylinder })
+            at = look(far + V(100, 0, 10), far + V(100, 0, 0))
+            want(at, { { 100, 60, "red" }, { 100, 42, "red" }, { 82, 42, "sky" } })
+            -- a truss is open between its bars
+            part("TrussPart", V(2, 6, 2), C(far + V(200, 0, 0)), GREEN, { Style = Enum.Style.NoSupports })
+            at = look(far + V(200, 0, 8), far + V(200, 0, 0))
+            want(at, { { 100, 60, "sky" }, { 100, 45, "green" }, { 87, 60, "green" } })
+            -- a hole cut through a part keeps the color of what cut it, until UsePartColor
+            local a = part("Part", V(6, 6, 2), C(far + V(300, 0, 0)), RED)
+            local b = part("Part", V(3, 3, 6), C(far + V(300, 0, 0)), GREEN)
+            local cut = a:SubtractAsync({ b })
+            cut.Parent, a.Parent, b.Parent = workspace, nil, nil
+            at = look(far + V(300, 0, 8), far + V(300, 0, 0))
+            want(at, { { 100, 60, "sky" }, { 100, 30, "red" }, { 80, 60, "green" } })
+            cut.UsePartColor = true
+            at = look(far + V(300, 0, 8), far + V(300, 0, 0))
+            want(at, { { 100, 60, "sky" }, { 80, 60, "red" } })
+            -- a mesh of a game's own, a special mesh's shape, scale and offset
+            part("Part", V(2, 2, 2), C(far + V(400, 0, 0)), BLUE)
+            local special = Instance.new("SpecialMesh")
+            special.MeshType, special.Scale, special.Offset = Enum.MeshType.Sphere, V(1, 2, 1), V(3, 0, 0)
+            special.Parent = part("Part", V(2, 2, 2), C(far + V(400, 0, 0)), RED)
+            workspace:FindFirstChildWhichIsA("SpecialMesh", true).Parent.Name = "Ball"
+            at = look(far + V(402, 0, 10), far + V(402, 0, 0))
+            want(at, { { 110, 45, "red" }, { 118, 44, "sky" } })
+            -- a mesh given by its corners is drawn as it is, others as the box around them
+            local side = { V(-1, -1, 0), V(1, -1, 0), V(-1, 1, 0), V(-1, -1, -1) }
+            headless.meshes = { [77] = { MeshSize = V(2, 2, 1), Vertices = side, Faces = { { 1, 2, 3 }, { 1, 3, 4 }, { 1, 4, 2 }, { 2, 4, 3 } } }, [78] = { MeshSize = V(2, 2, 1) } }
+            for i, id in { 77, 78 } do
+                local mesh = game:GetService("AssetService"):CreateMeshPartAsync(Content.fromAssetId(id))
+                mesh.Anchored, mesh.Color, mesh.Material = true, RED, Enum.Material.SmoothPlastic
+                mesh.CFrame, mesh.Size, mesh.Parent = C(far + V(450 + i * 10, 0, 0)), V(4, 4, 2), workspace
+                at = look(far + V(450 + i * 10, 0, 10), far + V(450 + i * 10, 0, 0))
+                want(at, { { 90, 70, "red" }, { 110, 50, i == 1 and "sky" or "red" } })
+            end
+            -- a part's shade on the ground, and none when it casts none or there are no shadows
+            part("Part", V(60, 1, 60), C(far + V(500, -5, 0)), Color3.new(1, 1, 1))
+            local roof = part("Part", V(8, 1, 8), C(far + V(500, 5, 0)), RED)
+            local toward = light:GetSunDirection()
+            local spot = far + V(500, 5, 0) - toward * (9.5 / toward.Y)
+            local function shade()
+                return (look(spot + V(0, 3, 0.1), spot)(100, 60))
+            end
+            local dark = shade()
+            roof.CastShadow = false
+            local lit = shade()
+            assert(dark < lit * 0.8, `{dark} {lit}`)
+            roof.CastShadow, light.GlobalShadows = true, false
+            assert(shade() == lit)
+            -- interface over the world, or by itself
+            local g = Instance.new("ScreenGui") g.IgnoreGuiInset = true
+            local f = Instance.new("Frame") f.Size, f.BackgroundColor3, f.BorderSizePixel, f.Parent, g.Parent = UDim2.fromOffset(20, 20), BLUE, 0, g, headless.create("PlayerGui")
+            g.Parent.Parent = p
+            at = look(far + V(0, 0, 10), far)
+            want(at, { { 10, 10, "blue" }, { 100, 60, "green" } })
+            local shot = headless.screenshot(p, { World = false })
+            assert(buffer.readu32(shot.Pixels, (60 * 200 + 100) * 4) == 0xff000000 and buffer.readu8(shot.Pixels, (10 * 200 + 10) * 4 + 2) == 255)
+            print("drawn")
+            "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn the_sky_lights_what_is_drawn() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+            local p = game.Players:GetPlayers()[1]
+            headless.viewport = Vector2.new(160, 100)
+            local light = game:GetService("Lighting")
+            light.LightingStyle, light.PrioritizeLightingQuality, light.Brightness, light.GlobalShadows = Enum.LightingStyle.Realistic, true, 0, true
+            light.Ambient, light.OutdoorAmbient, light.EnvironmentDiffuseScale, light.EnvironmentSpecularScale = Color3.new(), Color3.new(), 1, 0
+            local V, C = Vector3.new, CFrame.new
+            local function part(size, at, color, more)
+                local o = Instance.new("Part")
+                o.Anchored, o.Size, o.CFrame, o.Color, o.Material = true, size, at, color, Enum.Material.SmoothPlastic
+                for k, v in more or {} do
+                    o[k] = v
+                end
+                o.Parent = workspace
+                return o
+            end
+            local function look(from, to, x, y)
+                task.wait(0.1)
+                local camera = headless.clientGame(p).Workspace.CurrentCamera
+                camera.CameraType, camera.FieldOfView = Enum.CameraType.Scriptable, 60
+                camera.CFrame = CFrame.lookAt(from, to)
+                local shot = headless.screenshot(p)
+                local i = ((y or 50) * 160 + (x or 80)) * 4
+                return buffer.readu8(shot.Pixels, i) + buffer.readu8(shot.Pixels, i + 1) + buffer.readu8(shot.Pixels, i + 2)
+            end
+            local function less(a, b, what)
+                assert(a < b, `{what}: {a} {b}`)
+            end
+            -- the sky by the hour, and the light it gives with and without a roof
+            local WHITE = Color3.new(1, 1, 1)
+            local at = V(0, 200, 0)
+            part(V(40, 1, 40), C(at), WHITE)
+            light.ClockTime = 12
+            local day, floor = look(at + V(0, 8, 0), at + V(0, 9, -9)), look(at + V(0, 4, 0.1), at)
+            light.ClockTime = 0
+            local night, dark = look(at + V(0, 8, 0), at + V(0, 9, -9)), look(at + V(0, 4, 0.1), at)
+            less(night, day / 3, "sky")
+            less(dark, floor / 3, "floor")
+            light.ClockTime = 12
+            local roof = part(V(40, 1, 40), C(at + V(0, 10, 0)), WHITE)
+            local under = look(at + V(0, 4, 0.1), at)
+            less(under, floor * 0.8, "under a roof")
+            roof.Transparency = 0.5
+            local half = look(at + V(0, 4, 0.1), at)
+            less(under, half, "under half a roof")
+            less(half, floor, "without")
+            -- ambient light, brighter and dimmer pictures
+            light.EnvironmentDiffuseScale, light.OutdoorAmbient = 0, Color3.fromRGB(100, 100, 100)
+            at += V(0, 200, 0)
+            part(V(4, 4, 4), C(at), Color3.fromRGB(150, 150, 150))
+            local plain = look(at + V(0, 0, 10), at)
+            light.ExposureCompensation = 1
+            less(plain, look(at + V(0, 0, 10), at), "exposure")
+            light.ExposureCompensation, light.Ambient = 0, Color3.fromRGB(200, 200, 200)
+            less(plain, look(at + V(0, 0, 10), at), "ambient")
+            light.Ambient = Color3.new()
+            -- neon shines without any light, and a corner is darker than a wall by itself
+            light.OutdoorAmbient = Color3.new()
+            assert(look(at + V(0, 0, 10), at) == 0)
+            workspace:GetChildren()[#workspace:GetChildren()].Material = Enum.Material.Neon
+            less(300, look(at + V(0, 0, 10), at), "neon")
+            light.OutdoorAmbient = Color3.fromRGB(150, 150, 150)
+            at += V(0, 200, 0)
+            part(V(20, 1, 20), C(at), WHITE)
+            part(V(20, 10, 1), C(at + V(0, 5, -3)), WHITE)
+            less(look(at + V(0, 8, 8), at + V(0, 0.6, -2.2)), look(at + V(0, 8, 8), at + V(0, 0.5, 5)), "corner")
+            -- a body of six parts gets rounded edges from Studio's meshes, and stays in place without them
+            at += V(0, 200, 0)
+            light.EnvironmentDiffuseScale = 1
+            local body = Instance.new("Model")
+            local torso = part(V(2, 2, 1), C(at), WHITE, { Name = "Torso" })
+            local head = part(V(2, 1, 1), C(at + V(0, 1.5, 0)), WHITE, { Name = "Head" })
+            local mesh = Instance.new("SpecialMesh")
+            mesh.MeshType, mesh.Scale, mesh.Parent = Enum.MeshType.Head, Vector3.one * 1.25, head
+            torso.Parent, head.Parent = body, body
+            Instance.new("Humanoid").Parent = body
+            body.Parent = workspace
+            light.OutdoorAmbient, light.EnvironmentDiffuseScale = Color3.new(1, 1, 1), 0
+            light.ClockTime = 0
+            local shown = look(at + V(0, 0, 8), at)
+            less(400, shown, "torso")
+            less(400, look(at + V(0, 0, 8), at + V(0, 1.5, 0)), "head")
+            -- the head is narrower than the part that holds it
+            less(look(at + V(0, 0, 8), at + V(0.8, 1.6, 0)), 200, "beside the head")
+            print("drawn")
+            "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn a_players_screen_is_drawn_saved_and_captured() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("shots");
@@ -24593,7 +24819,7 @@ fn a_players_screen_is_drawn_saved_and_captured() {
                 add("UIShadow", 0, 0, 0, 0, { BlurRadius = UDim.new(0, 8), Color = Color3.new(1, 1, 1) }, add("Frame", 330, 100, 40, 40))
                 gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
             ]==])
-            local shot = headless.screenshot(p)
+            local shot = headless.screenshot(p, { World = false })
             local function at(x, y)
                 local i = (y * shot.Size.X + x) * 4
                 return `{buffer.readu8(shot.Pixels, i)},{buffer.readu8(shot.Pixels, i + 1)},{buffer.readu8(shot.Pixels, i + 2)}`
@@ -24602,13 +24828,13 @@ fn a_players_screen_is_drawn_saved_and_captured() {
                 assert(at(w[1], w[2]) == w[3], `{w[1]}, {w[2]}: {at(w[1], w[2])} for {w[3]}`)
             end
             -- What is saved goes in the directory given, and nowhere else.
-            local saved = headless.screenshot(p, { Path = "shop", Scale = 2, Background = Color3.new(1, 1, 1) })
+            local saved = headless.screenshot(p, { World = false, Path = "shop", Scale = 2, Background = Color3.new(1, 1, 1) })
             assert(saved.Size == Vector2.new(800, 600) and saved.Path and buffer.readu8(saved.Pixels, 0) == 255)
             for _, path in { "../out", "/out", "" } do
                 assert(not pcall(headless.screenshot, p, { Path = path }))
             end
             assert(not pcall(headless.screenshot, nil) and not pcall(headless.screenshot, p, { Scale = 0 }))
-            -- A capture a game takes shows in its own images.
+            -- A capture a game takes shows in its own images, with the sky behind.
             headless.client(p, [==[
                 local gui = game.Players.LocalPlayer.PlayerGui.ScreenGui
                 game:GetService("CaptureService"):CaptureScreenshot(function(id)
@@ -24618,8 +24844,8 @@ fn a_players_screen_is_drawn_saved_and_captured() {
                 end)
                 task.wait(0.2)
             ]==])
-            shot = headless.screenshot(p)
-            assert(at(15, 165) == "200,100,50" and at(140, 165) == "255,0,0" and at(2, 160) == "0,0,0", at(2, 160))
+            shot = headless.screenshot(p, { World = false })
+            assert(at(15, 165) == "200,100,50" and at(140, 165) == "255,0,0" and at(2, 160) ~= "0,0,0", at(2, 160))
             -- An old frame style keeps its children off its edge.
             assert(headless.client(p, [==[
                 local gui = game.Players.LocalPlayer.PlayerGui.ScreenGui

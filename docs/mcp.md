@@ -87,7 +87,7 @@ Expect the first remote call to return 24. The attempted save returns false and 
 | `advance_time` | `seconds` of virtual time. Background tasks stay paused between commands. |
 | `configure_datastore` | Optional `errorRate`, `latencyMs`, `outage`, `budget`. See [fault testing](guide.md#datastore-fault-testing). |
 | `set_capture` | `mode` is `off`, `replay` or `render`. [Record a session](#record-a-session). |
-| `take_screenshot` | Draws a player's interface and returns it as a PNG image, without the 3D world. Optional `userId`, `scale` and `path`, a file name in the directory given with `mcp --screenshots DIR`. [What is drawn](guide.md#screenshots). |
+| `take_screenshot` | Draws what a player sees, the world with their interface over it, and returns it as a PNG image. Optional `userId`, `scale`, `world`, which is false for the interface alone, and `path`, a file name in the directory given with `mcp --screenshots DIR`. [What is drawn](guide.md#screenshots). |
 | `get_errors` | Up to 32 recent failed simulation actions. |
 | `snapshot_state` | A new snapshot `name`. |
 | `restore_state` | Existing snapshot `name`. Replays that branch. |
