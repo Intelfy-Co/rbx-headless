@@ -634,20 +634,20 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 546. [x] **Round wheels.** (#97) The side of a cylinder touches straight below its axis, so one that lies still does not start to roll.
 547. [x] **Movers on heavy bodies.** (#97) LinearVelocity and AngularVelocity with an infinite force reach their speed at once however heavy the body is.
 548. [x] **JoinToOutsiders welds.** (#97) It makes Welds whatever the surfaces, as in Studio, where only MakeJoints makes hinges and motors, and a Motor surface's joint there is a RotateV.
-549. [x] **The order in which a player leaves.** The character goes first, then the PlayerGui, then `Team.PlayerRemoved` and `PlayerRemoving`, then the player, with immediate and with deferred signals. `PlayerRemoving` used to fire first, and `CharacterRemoving` twice.
-550. [x] **PlayerExitReason.** `PlayerRemoving` passes CreatorKick for a kick, Unknown for a script that removes the player, and whatever `headless.leave(player, reason)` is given.
-551. [x] **Scripts that remove a player.** `player:Destroy()` and `player.Parent = nil` make it leave, with every event. They used to take it out of the tree and nothing more.
-552. [x] **Who is still listed.** In `PlayerRemoving` the player is still in Players and on its team, but `GetPlayers`, `GetPlayerByUserId`, `GetPlayerFromCharacter`, `NumPlayers` and `Team:GetPlayers` leave it out, and it owns no parts.
-553. [x] **Characters of players who left.** They leave the tree and are destroyed about a second later, still holding their tool. They used to be destroyed at once.
-554. [x] **Players who left stay out.** Their Parent is locked, Team refuses with Studio's message and becomes nil, `Character` stays nil, and `LoadCharacter` and `InvokeClient` raise Studio's errors.
-555. [x] **Seats and tools when a character leaves the Workspace.** The seat is freed and the tool unequipped after `Workspace.ChildRemoved` and before `AncestryChanged`, not ahead of both.
-556. [x] **`Player:Clone()` returns nil.**
-557. [x] **HasAppearanceLoaded.** It stays true once an appearance has loaded, whatever Character is set to, and is false only while `LoadCharacter` makes a new one.
-558. [x] **Pose easing.** Poses ease as Studio's do: Cubic with In and Out the wrong way around and CubicV2 the right way, Constant by its direction, and Bounce and Elastic with Studio's InOut halves.
-559. [x] **Rotations between keyframes.** They blend as rotation vectors, and clips of even Linear steps are read as evenly spread keyframes, as in Studio.
-560. [x] **Poses and their joints.** A Pose needs its parent Pose to name the joint's Part0, so parts that share a name are posed apart, and Poses directly under a Keyframe pose nothing.
-561. [x] **Missing poses.** A Pose with no weight counts as missing, and a part that joins in after the first keyframe is not posed before.
-562. [x] **Mixing rotations.** Tracks' rotations add up in Studio's order and by its weights. 200 random mixes recorded after the rules were set all match.
+549. [x] **The order in which a player leaves.** (#98) The character goes first, then the PlayerGui, then `Team.PlayerRemoved` and `PlayerRemoving`, then the player, with immediate and with deferred signals. `PlayerRemoving` used to fire first, and `CharacterRemoving` twice.
+550. [x] **PlayerExitReason.** (#98) `PlayerRemoving` passes CreatorKick for a kick, Unknown for a script that removes the player, and whatever `headless.leave(player, reason)` is given.
+551. [x] **Scripts that remove a player.** (#98) `player:Destroy()` and `player.Parent = nil` make it leave, with every event. They used to take it out of the tree and nothing more.
+552. [x] **Who is still listed.** (#98) In `PlayerRemoving` the player is still in Players and on its team, but `GetPlayers`, `GetPlayerByUserId`, `GetPlayerFromCharacter`, `NumPlayers` and `Team:GetPlayers` leave it out, and it owns no parts.
+553. [x] **Characters of players who left.** (#98) They leave the tree and are destroyed about a second later, still holding their tool. They used to be destroyed at once.
+554. [x] **Players who left stay out.** (#98) Their Parent is locked, Team refuses with Studio's message and becomes nil, `Character` stays nil, and `LoadCharacter` and `InvokeClient` raise Studio's errors.
+555. [x] **Seats and tools when a character leaves the Workspace.** (#98) The seat is freed and the tool unequipped after `Workspace.ChildRemoved` and before `AncestryChanged`, not ahead of both.
+556. [x] **`Player:Clone()` returns nil.** (#98)
+557. [x] **HasAppearanceLoaded.** (#98) It stays true once an appearance has loaded, whatever Character is set to, and is false only while `LoadCharacter` makes a new one.
+558. [x] **Pose easing.** (#98) Poses ease as Studio's do: Cubic with In and Out the wrong way around and CubicV2 the right way, Constant by its direction, and Bounce and Elastic with Studio's InOut halves.
+559. [x] **Rotations between keyframes.** (#98) They blend as rotation vectors, and clips of even Linear steps are read as evenly spread keyframes, as in Studio.
+560. [x] **Poses and their joints.** (#98) A Pose needs its parent Pose to name the joint's Part0, so parts that share a name are posed apart, and Poses directly under a Keyframe pose nothing.
+561. [x] **Missing poses.** (#98) A Pose with no weight counts as missing, and a part that joins in after the first keyframe is not posed before.
+562. [x] **Mixing rotations.** (#98) Tracks' rotations add up in Studio's order and by its weights. 200 random mixes recorded after the rules were set all match.
 
 ## Keeping it current
 
