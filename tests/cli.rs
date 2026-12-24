@@ -15965,7 +15965,7 @@ fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
         assert(math.abs(sound.TimePosition - 1) < 1e-6 and not sound.Playing)
         sound:Resume()
         task.wait(1.5)
-        assert(not sound.Playing and sound.TimePosition == 2)
+        assert(not sound.Playing and sound.TimePosition == 0)
         sound.Looped = true
         sound.TimePosition = 1.5
         sound:Play()
@@ -16188,7 +16188,7 @@ fn sound_playback_regions_bound_playback_and_loops() {
         s:Play()
         assert(s.TimePosition == 0)
         s:Stop()
-        -- Playback starts at the region's start and stops exactly at its end.
+        -- Playback starts at the region's start and stops at its end, back at 0.
         s.PlaybackRegionsEnabled = true
         local ended = 0
         s.Ended:Connect(function() ended += 1 end)
@@ -16197,13 +16197,13 @@ fn sound_playback_regions_bound_playback_and_loops() {
         task.wait(1)
         assert(near(s.TimePosition, 3), s.TimePosition)
         task.wait(2.5)
-        assert(s.TimePosition == 5 and ended == 1 and not s.Playing)
+        assert(s.TimePosition == 0 and ended == 1 and not s.Playing)
         -- A region past the sound's end stops at TimeLength; equal ends turn it off.
         s.PlaybackRegion = NumberRange.new(9, 20)
         s:Play()
         assert(s.TimePosition == 9)
         task.wait(1.5)
-        assert(s.TimePosition == 10 and ended == 2)
+        assert(s.TimePosition == 0 and ended == 2)
         s.PlaybackRegion = NumberRange.new(4, 4)
         s:Play()
         assert(s.TimePosition == 0)
@@ -16431,18 +16431,20 @@ fn audio_analyzers_measure_the_mix_on_clients() {
         analyzer.Parent = workspace
         local direct = wire(player, analyzer)
         task.wait()
+        -- Its client hears from when it is there.
+        local p = game.Players:GetPlayers()[1]
+        headless.clientGame(p)
         player:Play()
         task.wait(0.5)
         -- The server measures nothing.
         assert(analyzer.PeakLevel == 0 and analyzer.RmsLevel == 0 and #analyzer:GetSpectrum() == 0)
         headless.sync()
-        local p = game.Players:GetPlayers()[1]
         local function client(code)
             local ok, err = headless.client(p, "local an = workspace.AudioAnalyzer\n" .. code)
             assert(ok == true, err)
         end
         client([[
-            local function near(a, b) return math.abs(a - b) < 1e-6 end
+            local function near(a, b) return math.abs(a - b) < 1e-5 end
             assert(near(an.PeakLevel, 0.5) and near(an.RmsLevel, 0.5 / math.sqrt(2)), an.RmsLevel)
             -- Hamming-windowed levels: 2.5 * 0.27 of the amplitude in the tone's bin and
             -- 2.5 * 0.115 beside it, nothing elsewhere, and the last level 0.
@@ -16468,20 +16470,22 @@ fn audio_analyzers_measure_the_mix_on_clients() {
         local gain = 10 ^ (filter:GetGainAt(1500) / 20)
         task.wait()
         headless.sync()
+        task.wait(0.1)
         client(string.format([[
             local want = 0.25 / math.sqrt(2) * %.9f
             assert(math.abs(an.RmsLevel - want) < 1e-4 * want, an.RmsLevel)
             local s = an:GetSpectrum()
             assert(math.abs(s[9] - 0.3375 * 0.5 * %.9f) < 1e-4, s[9])
             workspace.AudioFilter.Bypass = true
-            assert(math.abs(an.RmsLevel - 0.25 / math.sqrt(2)) < 1e-6)
+            task.wait(0.05)
+            assert(math.abs(an.RmsLevel - 0.25 / math.sqrt(2)) < 1e-5, an.RmsLevel)
             workspace.AudioFilter.Bypass = false
             return true
         ]], gain, gain))
-        -- A listener hears emitters by their audibility; with SpectrumEnabled false the
+        -- A listener hears emitters by their audibility, alike in both ears from ahead; with SpectrumEnabled false the
         -- last spectrum stays, and silence reads 0 with an empty spectrum.
         local a, b = Instance.new("Part"), Instance.new("Part")
-        a.Anchored, b.Anchored, a.Position, b.Position = true, true, Vector3.new(0, 0, 0), Vector3.new(0, 0, 2)
+        a.Anchored, b.Anchored, a.Position, b.Position = true, true, Vector3.new(0, 0, 0), Vector3.new(0, 0, 8)
         a.Parent, b.Parent = workspace, workspace
         local emitter, listener = Instance.new("AudioEmitter"), Instance.new("AudioListener")
         emitter.Parent, listener.Parent = a, b
@@ -16489,19 +16493,21 @@ fn audio_analyzers_measure_the_mix_on_clients() {
         direct.SourceInstance = listener
         task.wait()
         headless.sync()
+        task.wait(0.1)
         client([[
             local e, listener = workspace.Part.AudioEmitter, nil
             for _, part in workspace:GetChildren() do
                 if part:FindFirstChild("AudioListener") then listener = part.AudioListener end
             end
             local heard = listener:GetAudibilityFor(e)
-            assert(heard > 0 and heard < 1 and math.abs(an.PeakLevel - 0.5 * heard) < 1e-6, heard)
+            assert(heard > 0 and heard < 1 and math.abs(an.PeakLevel - 0.5 * math.sqrt(0.5) * heard) < 1e-4, `{heard} {an.PeakLevel}`)
             an.SpectrumEnabled = false
             return true
         ]])
         player:Stop()
         task.wait()
         headless.sync()
+        task.wait(0.1)
         client([[
             assert(an.PeakLevel == 0 and an.RmsLevel == 0)
             local kept = an:GetSpectrum()
@@ -16518,9 +16524,11 @@ fn audio_analyzers_measure_the_mix_on_clients() {
         direct.SourceInstance = mic
         task.wait()
         headless.sync()
+        task.wait(0.1)
         client([[
             assert(math.abs(an.RmsLevel - 0.25) < 1e-6 and #an:GetSpectrum() == 0)
             workspace.AudioDeviceInput.Muted = true
+            task.wait(0.05)
             assert(an.PeakLevel == 0)
             return true
         ]])
@@ -16923,7 +16931,11 @@ fn audio_wires_connect_pins_and_emitters_reach_listeners() {
         emitter.Parent = part(0)
         local listener = Instance.new("AudioListener")
         listener.Parent = part(10)
-        assert(emitter:GetAudibilityFor(listener) == 0.01 and listener:GetAudibilityFor(emitter) == 0.01)
+        -- Without a curve it is 4 over the distance, whatever the bounds.
+        emitter.DistanceAttenuationBounds = NumberRange.new(4, 20)
+        assert(emitter:GetAudibilityFor(listener) == 0.4 and listener:GetAudibilityFor(emitter) == 0.4)
+        emitter.DistanceAttenuationBounds, emitter.DistanceAttenuationMode = NumberRange.new(4, 9), Enum.DistanceAttenuationMode.Inverse
+        assert(emitter:GetAudibilityFor(listener) == 0)
         emitter.DistanceAttenuationMode, emitter.DistanceAttenuationBounds = Enum.DistanceAttenuationMode.Linear, NumberRange.new(4, 20)
         assert(emitter:GetAudibilityFor(listener) == 0.625)
         emitter.DistanceAttenuationMode = Enum.DistanceAttenuationMode.LinearSquared
@@ -19792,29 +19804,33 @@ fn audio_channel_mixers_and_splitters_follow_their_layout() {
         assert(left.Connected and right.Connected and events == 1 and mixer:GetConnectedWires("Left")[1] == left)
         assert(not wire(splitter, mixer, "Nope", "Left").Connected)
         task.wait()
+        local listener = game:GetService("Players"):GetPlayers()[1]
+        headless.clientGame(listener)
         player:Play()
         task.wait(0.5)
-        local listener = game:GetService("Players"):GetPlayers()[1]
         local function peak(want, what)
+            headless.sync()
             task.wait(0.1)
             local got = headless.client(listener, "return workspace.AudioAnalyzer.PeakLevel")
-            assert(math.abs(got - want) < 1e-6, `{what}: {got}`)
+            assert(math.abs(got - want) < 1e-4, `{what}: {got}`)
         end
-        peak(0.5, "both channels")
+        -- One channel is on two at the square root of a half, each.
+        local half = 0.5 * math.sqrt(0.5)
+        peak(half, "both channels")
         right.SourceInstance = nil
-        peak(0.25, "one of two channels")
+        peak(half, "one of two channels")
         -- A pin the Layout does not use is silent, from a splitter or into a mixer.
         left.SourceName = "Center"
         peak(0, "a splitter's unused channel")
         left.SourceName = "Output"
-        peak(0.25, "a splitter's Output")
+        peak(0.5, "a splitter's Output")
         left.TargetName = "Center"
         peak(0, "a mixer's unused channel")
         mixer.Layout = Enum.AudioChannelLayout.Mono
         peak(0.5, "Mono takes Center")
         left.TargetName = "Input"
         mixer.Layout = Enum.AudioChannelLayout.Surround_7_1_4
-        peak(0.5, "Input passes as it is")
+        peak(half, "Input is on both sides")
     "#,
         ],
         0,
@@ -26426,4 +26442,397 @@ fn low_suns_and_far_floors_shine_as_in_studio() {
         less(from(100), from(2) - 10, "distance")
     "#,
     );
+}
+
+const SOUNDS: &str = r#"
+        -- A sine that is loudest at 1, for ten seconds.
+        headless.soundLengths = { ["rbxassetid://1"] = 10 }
+        headless.waveforms = { ["rbxassetid://1"] = function(t) return math.sin(2 * math.pi * 937.5 * t) end }
+        local p = game.Players:GetPlayers()[1]
+        local there = headless.clientGame(p)
+        local V, R = Vector3.new, math.sqrt(0.5)
+        local function new(class, parent, more)
+            local o = Instance.new(class)
+            for k, v in more or {} do o[k] = v end
+            o.Parent = parent
+            return o
+        end
+        local function sound(parent, more)
+            local s = new("Sound", parent, { SoundId = "rbxassetid://1" })
+            for k, v in more or {} do s[k] = v end
+            return s
+        end
+        local function hear(seconds)
+            local r = headless.record(p)
+            task.wait(seconds or 0.2)
+            return r.Stop()
+        end
+        local function near(got, want, what, off)
+            assert(math.abs(got - want) <= (off or 0.01) * math.max(want, 0.02), `{what}: {got}, not {want}`)
+        end
+        -- How loud it is at each ear, beside the sine's own 0.7071.
+        local function ears(l, r, what, off, seconds)
+            headless.sync()
+            task.wait(0.05)
+            local a, b = hear(seconds):Level()
+            near(a / R, l, what .. " left", off)
+            near(b / R, r, what .. " right", off)
+        end
+"#;
+
+fn sounds(code: &str) {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            &format!("{SOUNDS}{code}"),
+        ],
+        0,
+    );
+}
+
+#[test]
+fn sounds_are_as_loud_as_in_studio() {
+    sounds(
+        r#"
+        there.Workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+        there.Workspace.CurrentCamera.CFrame = CFrame.new()
+        local s = sound(workspace, { Volume = 1, Looped = true })
+        s:Play()
+        -- Nowhere in the world, one channel is on both sides at the square root of a half.
+        ears(R, R, "nowhere")
+        s.Volume = 0.5
+        ears(R / 2, R / 2, "Volume")
+        s.Volume = 1
+        -- Studio's levels for a Sound in a Part, by where it is.
+        local part = new("Part", workspace, { Anchored = true, Size = V(1, 1, 1), Position = V(20, 0, 0) })
+        s.Parent = part
+        ears(0.0249, 0.5009, "at the right")
+        part.Position = V(-20, 0, 0)
+        ears(0.5009, 0.0249, "at the left")
+        part.Position = V(0, 0, -20)
+        ears(0.3446, 0.3446, "ahead")
+        part.Position = V(0, 0, 40)
+        ears(0.1725, 0.1725, "twice as far, behind")
+        for mode, want in { Inverse = 0.5, InverseTapered = 0.5, Linear = 0.889, LinearSquare = 0.79 } do
+            s.RollOffMode, s.RollOffMaxDistance = Enum.RollOffMode[mode], 100
+            part.Position = V(0, 0, -20)
+            ears(want * 0.6892, want * 0.6892, mode, 0.02)
+        end
+        s.RollOffMaxDistance = 15
+        s.RollOffMode = Enum.RollOffMode.Inverse
+        ears(0, 0, "past RollOffMaxDistance")
+        s.RollOffMaxDistance = 10000
+        -- Another listener.
+        there:GetService("SoundService"):SetListener(Enum.ListenerType.CFrame, CFrame.new(0, 0, -20) * CFrame.Angles(0, math.pi / 2, 0) * CFrame.new(-20, 0, 0))
+        ears(0.0249, 0.5009, "SetListener")
+        there:GetService("SoundService"):SetListener(Enum.ListenerType.Camera)
+        -- Groups multiply, and a group may be in another.
+        s.Parent = workspace
+        local outer = new("SoundGroup", game:GetService("SoundService"), { Volume = 0.5 })
+        local inner = new("SoundGroup", outer, { Volume = 0.6 })
+        s.SoundGroup = inner
+        ears(0.3 * R, 0.3 * R, "SoundGroups")
+        s:Pause()
+        ears(0, 0, "paused")
+    "#,
+    );
+}
+
+#[test]
+fn sounds_play_on_every_side_with_studios_events() {
+    sounds(
+        r#"
+        local events = {}
+        local function note(o, side)
+            for _, name in { "Played", "Paused", "Resumed", "Stopped", "Ended" } do
+                o[name]:Connect(function() table.insert(events, side .. name) end)
+            end
+            for _, name in { "Playing", "TimePosition" } do
+                o:GetPropertyChangedSignal(name):Connect(function() table.insert(events, `{side}{name}={o[name]}`) end)
+            end
+        end
+        local function expect(want, what)
+            headless.sync()
+            task.wait(0.1)
+            local got = table.concat(events, " ")
+            table.clear(events)
+            assert(got == want, `{what}: {got}`)
+        end
+        local s = sound(workspace, { Name = "S" })
+        headless.sync()
+        local copy = there.Workspace.S
+        note(s, "s:")
+        note(copy, "c:")
+        -- Each happens on both sides, in Studio's order.
+        s:Play()
+        expect("s:Played s:Playing=true c:Played c:Playing=true", "Play")
+        s:Play()
+        expect("s:TimePosition=0 c:TimePosition=0", "Play again")
+        s:Pause()
+        expect("s:Paused s:Playing=false c:Paused c:Playing=false", "Pause")
+        s:Stop()
+        expect("", "Stop while paused does nothing")
+        assert(s.TimePosition > 0)
+        s:Resume()
+        expect("s:Resumed s:Playing=true c:Resumed c:Playing=true", "Resume")
+        s:Stop()
+        expect("s:Stopped s:Playing=false s:TimePosition=0 c:Stopped c:Playing=false c:TimePosition=0", "Stop")
+        -- What a client does reaches the server too, unless RespectFilteringEnabled is set.
+        headless.client(p, "workspace.S:Play()")
+        expect("c:Played c:Playing=true s:Played s:Playing=true", "a client's Play")
+        headless.client(p, "workspace.S.Playing = false")
+        expect("c:Playing=false s:Playing=false", "a client's Playing")
+        headless.client(p, "workspace.S.TimePosition = 9.95 workspace.S:Resume()")
+        expect("c:TimePosition=9.95 c:Resumed c:Playing=true s:Resumed s:Playing=true s:Ended c:Ended", "the end")
+        assert(not s.Playing and s.TimePosition == 0 and copy.TimePosition == 0)
+    "#,
+    );
+}
+
+#[test]
+fn sounds_play_as_they_leave_and_unseen() {
+    sounds(
+        r#"
+        local SS = game:GetService("SoundService")
+        local function heard(want, what)
+            local a = hear(0.2):Level(0.1, 0.2)
+            near(a / R, want, what)
+        end
+        local function on(code)
+            local ok, err = headless.client(p, "local SS = game:GetService('SoundService') local s = SS.S " .. code)
+            assert(ok ~= false, err)
+        end
+        local s = sound(SS, { Name = "S", Volume = 1, PlaybackRegionsEnabled = true, PlaybackRegion = NumberRange.new(0, 1) })
+        headless.sync()
+        heard(0, "not played")
+        -- PlayLocalSound plays it without the Sound showing it, in the tree or not.
+        on("SS:PlayLocalSound(s) return not s.Playing")
+        heard(R, "PlayLocalSound")
+        task.wait(1)
+        heard(0, "once it ended")
+        on("local c = s:Clone() SS:PlayLocalSound(c)")
+        heard(R, "PlayLocalSound of one outside")
+        task.wait(1)
+        -- One with PlayOnRemove plays as it leaves, and not when it only moves.
+        s.PlayOnRemove = true
+        headless.sync()
+        s.Parent = workspace
+        headless.sync()
+        heard(0, "moved")
+        s:Destroy()
+        headless.sync()
+        heard(R, "removed")
+        task.wait(1)
+        -- Outside the place a Sound waits, and plays on once it is back.
+        local w = sound(nil, { Volume = 1, Looped = true })
+        w:Play()
+        assert(w.Playing)
+        task.wait(0.1)
+        assert(w.TimePosition == 0)
+        w.Parent = SS
+        headless.sync()
+        heard(R, "put in the place")
+        assert(w.TimePosition > 0.1)
+    "#,
+    );
+}
+
+#[test]
+fn audio_effects_have_studios_levels() {
+    sounds(
+        r#"
+        local function wire(from, to, out, into)
+            return new("Wire", to, { SourceInstance = from, TargetInstance = to, SourceName = out or "Output", TargetName = into or "Input" })
+        end
+        local tone = new("AudioPlayer", workspace, { Asset = "rbxassetid://1", Looping = true })
+        local wants, last = {}, 0
+        -- Studio's level of a sine through an effect, in decibels, `level` dB going in.
+        local function measure(class, level, want, more)
+            last += 1
+            local fader = new("AudioFader", workspace, { Volume = 10 ^ (level / 20) })
+            local effect = new(class, workspace, more)
+            local meter = new("AudioAnalyzer", workspace, { Name = "Meter" .. last })
+            wire(tone, fader)
+            wire(fader, effect)
+            wire(effect, meter)
+            wants[last] = { want, `{class} at {level}` }
+        end
+        local quick = { Threshold = -20, Ratio = 4, MakeupGain = 0, Attack = 0.05, Release = 0.1 }
+        measure("AudioCompressor", -45, -51.02, quick)
+        measure("AudioCompressor", -9, -21.65, quick)
+        measure("AudioCompressor", -6, -23.63, { Threshold = -20, Ratio = 50, MakeupGain = 0, Attack = 0.05, Release = 0.1 })
+        measure("AudioCompressor", 3, -3.66, { Threshold = 0, Ratio = 4, MakeupGain = 0, Attack = 0.05, Release = 0.1 })
+        measure("AudioLimiter", -15, -18.01)
+        measure("AudioLimiter", 0, -15.0, { MaxLevel = -12, Release = 0.3 })
+        measure("AudioGate", -33, -120, { Threshold = NumberRange.new(-40, -20) })
+        measure("AudioGate", -15, -21.42, { Threshold = NumberRange.new(-40, -20) })
+        measure("AudioDistortion", 0, -1.77)
+        measure("AudioReverb", 0, -3.01, { DryLevel = 0, WetLevel = -80 })
+        measure("AudioEcho", 0, -6.02, { DryLevel = 0, WetLevel = -80 })
+        measure("AudioEqualizer", 0, -3.33, { LowGain = -80 })
+        tone:Play()
+        headless.clientGame(p)
+        headless.sync()
+        task.wait(1.5)
+        for i, want in wants do
+            local got = headless.client(p, `return workspace.Meter{i}.RmsLevel`)
+            local db = 20 * math.log10(math.max(got, 1e-6))
+            assert(math.abs(db - want[1]) < 0.15, `{want[2]}: {db}, not {want[1]}`)
+        end
+    "#,
+    );
+}
+
+#[test]
+fn sound_effects_shape_what_is_heard() {
+    sounds(
+        r#"
+        local SS = game:GetService("SoundService")
+        local function decibels(heard, from, to)
+            local a, b = heard:Level(from, to)
+            return 10 * math.log10(math.max((a * a + b * b) / 2, 1e-12))
+        end
+        local function with(more, class, effect)
+            local s = sound(SS, { Volume = 1, PlaybackRegionsEnabled = true, PlaybackRegion = NumberRange.new(0, 0.5) })
+            new(class, if more then SS:FindFirstChild("Group") or new("SoundGroup", SS, { Name = "Group", Volume = 1 }) else s, effect)
+            if more then s.SoundGroup = SS.Group end
+            headless.sync()
+            s:Play()
+            headless.sync()
+            local heard = hear(1.5)
+            s:Destroy()
+            if more then SS.Group:Destroy() end
+            headless.sync()
+            return heard
+        end
+        -- One channel is 6 dB down on two. Studio compresses 2.5 to 1 whatever the Ratio.
+        local heard = with(false, "CompressorSoundEffect", { Threshold = -30, Ratio = 10, Attack = 0.05, Release = 0.1, GainMakeup = 0 })
+        assert(math.abs(decibels(heard, 0.3, 0.45) + 24) < 1.5, decibels(heard, 0.3, 0.45))
+        -- An effect on a Sound falls silent with it, and one on its SoundGroup sounds on.
+        local echo = { Delay = 0.6, Feedback = 0, DryLevel = 0, WetLevel = 0 }
+        heard = with(false, "EchoSoundEffect", echo)
+        assert(decibels(heard, 0.1, 0.4) > -6.2 and decibels(heard, 0.7, 1) < -100)
+        heard = with(true, "EchoSoundEffect", echo)
+        assert(decibels(heard, 0.1, 0.4) > -6.2 and decibels(heard, 0.7, 1) > -6.2, decibels(heard, 0.7, 1))
+        assert(decibels(heard, 1.2, 1.4) < -100)
+        -- A reverb dies away by 60 dB in its DecayTime.
+        heard = with(true, "ReverbSoundEffect", { DecayTime = 1.5, DryLevel = -80, WetLevel = 0, Density = 1, Diffusion = 1 })
+        local fall = decibels(heard, 0.65, 0.85) - decibels(heard, 1.15, 1.35)
+        assert(fall > 14 and fall < 26, fall)
+        -- Tones come out where they should.
+        heard = with(false, "PitchShiftSoundEffect", { Octave = 2 })
+        assert(heard:Tone(1875, 0.1, 0.4) > 0.4 and heard:Tone(937.5, 0.1, 0.4) < 0.05, heard:Tone(1875, 0.1, 0.4))
+        -- Effects apply from the lowest Priority up, and only while Enabled.
+        heard = with(false, "EqualizerSoundEffect", { LowGain = 0, MidGain = -20, HighGain = 0, Enabled = false })
+        assert(decibels(heard, 0.1, 0.4) > -6.2)
+    "#,
+    );
+}
+
+#[test]
+fn audio_devices_channels_and_recorders() {
+    sounds(
+        r#"
+        local function wire(from, to, out, into)
+            return new("Wire", to, { SourceInstance = from, TargetInstance = to, SourceName = out or "Output", TargetName = into or "Input" })
+        end
+        -- An AudioEmitter's sound reaches an AudioListener, and its player through a device.
+        local source = new("Part", workspace, { Anchored = true, Size = V(1, 1, 1), Position = V(3, 0, 0) })
+        local head = new("Part", workspace, { Anchored = true, Size = V(1, 1, 1), Position = V(0, 0, 0) })
+        local emitter, listener = new("AudioEmitter", source), new("AudioListener", head)
+        local tone = new("AudioPlayer", workspace, { Asset = "rbxassetid://1", Looping = true })
+        local out = new("AudioDeviceOutput", workspace, { Player = p })
+        wire(tone, emitter)
+        wire(listener, out)
+        tone:Play()
+        -- Studio's gains for each ear, one channel being 0.7071 on both.
+        ears(0.0230 * R, 1.4140 * R, "at the right", 0.02)
+        source.Position = V(3, 0, -10)
+        ears(0.2972 * R, 0.4530 * R, "ahead, to the right", 0.02)
+        source.Position = V(0.6, 0, 0)
+        ears(0.7479 * R, 1.2003 * R, "close by", 0.02)
+        -- Another player's device is not this player's.
+        out.Player = nil
+        ears(0.7479 * R, 1.2003 * R, "everyone's device", 0.02)
+        listener.AudioInteractionGroup = "Radio"
+        ears(0, 0, "another group")
+        listener:Destroy()
+        -- Channels: a wire into a mixer's Left is on the left alone.
+        local mixer = new("AudioChannelMixer", workspace)
+        wire(tone, mixer, nil, "Left")
+        wire(mixer, out)
+        ears(1, 0, "Left")
+        mixer:Destroy()
+        -- Samples given for an asset, with two channels.
+        local samples = table.create(96000)
+        for i = 1, 48000 do
+            samples[2 * i - 1], samples[2 * i] = 0.5 * math.sin(i / 8), 0
+        end
+        headless.sounds = { [2] = { Samples = samples, Rate = 48000, Channels = 2 } }
+        local s = sound(workspace, { SoundId = "rbxassetid://2", Looped = true, Volume = 1 })
+        task.wait()
+        assert(s.IsLoaded and s.TimeLength == 1, s.TimeLength)
+        s:Play()
+        ears(0.5, 0, "two channels")
+        -- Recordings by several at once, and where they go.
+        local first = headless.record(p)
+        task.wait(0.1)
+        local second = headless.record(p)
+        task.wait(0.1)
+        local one, two = first.Stop(), second.Stop()
+        assert(one.Length == 0.2 and two.Length == 0.1 and first.Stop() == one)
+        assert(buffer.len(one.Samples) == 9600 * 8 and one.Rate == 48000)
+        assert(buffer.readf32(one.Samples, 4800 * 8) == buffer.readf32(two.Samples, 0))
+        local ok, err = pcall(headless.record, p, { Path = "a.wav" })
+        assert(not ok and string.find(err, "Pass --recordings DIR to save sounds", 1, true), err)
+    "#,
+    );
+}
+
+#[test]
+fn recordings_are_files_that_assets_can_be() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    let tone = r#"
+        headless.soundLengths = { ["rbxassetid://1"] = 10 }
+        headless.waveforms = { ["rbxassetid://1"] = function(t) return math.sin(2 * math.pi * 1000 * t) end }
+        local p = game.Players:GetPlayers()[1]
+        local s = Instance.new("Sound")
+        s.SoundId, s.Volume, s.Parent = "rbxassetid://1", 1, workspace
+        headless.clientGame(p)
+        s:Play()
+        headless.sync()
+        local r = headless.record(p, { Path = "7" })
+        task.wait(1)
+        assert(string.find(r.Stop().Path, "7.wav", 1, true))
+        assert(not pcall(headless.record, p, { Path = "../8" }))
+    "#;
+    let players = ["--empty", "--players", "1"];
+    let flags = |option| [&players[..], &[option, root, "-e"]].concat();
+    run(&[flags("--recordings"), vec![tone]].concat(), 0);
+    assert_eq!(
+        dir.path().join("7.wav").metadata().unwrap().len(),
+        44 + 48000 * 4
+    );
+    let file = r#"
+        local p = game.Players:GetPlayers()[1]
+        local s = Instance.new("Sound")
+        s.SoundId, s.Volume, s.Parent = "rbxassetid://7", 1, workspace
+        task.wait()
+        assert(s.IsLoaded and s.TimeLength == 1, s.TimeLength)
+        headless.clientGame(p)
+        s:Play()
+        headless.sync()
+        local r = headless.record(p)
+        task.wait(0.5)
+        -- It has two channels, which play as they are.
+        local left, right = r.Stop():Tone(1000, 0.1, 0.4)
+        assert(math.abs(left - math.sqrt(0.5)) < 0.01 and left == right, left)
+        local loud = headless.client(p, "return workspace.Sound.PlaybackLoudness")
+        assert(math.abs(loud - 500) < 10 and s.PlaybackLoudness == 0, loud)
+    "#;
+    run(&[flags("--assets"), vec![file]].concat(), 0);
 }

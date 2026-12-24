@@ -16,18 +16,24 @@ pub fn local_models(root: &Path) -> Result<std::collections::BTreeMap<u64, std::
     local_files(root, &["rbxm", "rbxmx"])
 }
 
-// Where a named picture goes: under the directory given, and nowhere else.
-pub fn screenshot_file(root: Option<&Path>, name: &str) -> Result<String> {
-    let root = root.context("Pass --screenshots DIR to save pictures")?;
+// Where a named picture (a png) or recording (a wav) goes: under the directory given, and
+// nowhere else.
+pub fn output_file(root: Option<&Path>, name: &str, kind: &str) -> Result<String> {
+    let (option, what, one) = if kind == "png" {
+        ("--screenshots", "pictures", "picture")
+    } else {
+        ("--recordings", "sounds", "recording")
+    };
+    let root = root.with_context(|| format!("Pass {option} DIR to save {what}"))?;
     let name = Path::new(name);
     ensure!(
         name.file_name().is_some()
             && name
                 .components()
                 .all(|c| matches!(c, std::path::Component::Normal(_))),
-        "A picture's Path is a file name inside the --screenshots directory"
+        "A {one}'s Path is a file name inside the {option} directory"
     );
-    let file = root.join(name).with_extension("png");
+    let file = root.join(name).with_extension(kind);
     std::fs::create_dir_all(file.parent().unwrap_or(root))?;
     Ok(file.to_string_lossy().into_owned())
 }
@@ -307,7 +313,14 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     host.set(
         "screenshotFile",
         lua.create_function(move |_, name: String| {
-            screenshot_file(shots.as_deref(), &name).map_err(Error::external)
+            output_file(shots.as_deref(), &name, "png").map_err(Error::external)
+        })?,
+    )?;
+    let recordings = args.recordings.clone();
+    host.set(
+        "recordingFile",
+        lua.create_function(move |_, name: String| {
+            output_file(recordings.as_deref(), &name, "wav").map_err(Error::external)
         })?,
     )?;
     if let Some(root) = &args.assets {
@@ -641,6 +654,11 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     crate::painter::install(lua, &host)?;
     crate::scene::install(lua, &host)?;
     crate::clothes::install(lua, &host)?;
+    let sounds = match &args.assets {
+        Some(root) => local_files(root, &crate::sound::KINDS).map_err(Error::external)?,
+        None => Default::default(),
+    };
+    crate::sound::install(lua, &host, sounds)?;
     crate::physics::install(lua, &host)?;
     crate::reflect::install(lua, &host)?;
     host.set(
@@ -1043,6 +1061,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "joints",
         lua.load(include_str!("joints.luau"))
             .set_name("@joints")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "hearing",
+        lua.load(include_str!("hearing.luau"))
+            .set_name("@hearing")
             .eval::<Function>()?,
     )?;
     host.set(

@@ -3226,6 +3226,33 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		table.insert(if loose then c.outLoose else c.out, fn)
 		host.phases.mail = true
 	end
+	-- Does to the server's instance what a client did to its copy, and to those of the
+	-- other clients.
+	function host.relay(copy, fn)
+		local c = clientOf(copy)
+		local obj = c and c.reverse[copy]
+		if not obj then
+			return
+		end
+		report(c, function()
+			if host.isDestroyed(obj) then
+				return
+			end
+			fn(obj)
+			for _, other in clients do
+				if other ~= c then
+					tell(other, function()
+						local theirs = other.forward[obj]
+						if theirs then
+							host.onCopy(theirs, function()
+								fn(theirs)
+							end)
+						end
+					end)
+				end
+			end
+		end)
+	end
 	-- Runs fn and keeps what it does off the stream, until the function returned.
 	function host.aside(fn)
 		local before = journal
@@ -3956,7 +3983,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				regions.wake(obj, k)
 				host.phases.mail = true
 			end
-			if OWN[k] or not next(clients) then
+			if OWN[k] or k == "TimePosition" and obj.ClassName == "Sound" or not next(clients) then
 				return
 			elseif k == "Parent" then
 				parented(obj)

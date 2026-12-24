@@ -790,6 +790,7 @@ return function(tidy)
 			then
 				ticks += 1
 				if sample then sample(ticks * frame) end
+				if phases.hear then phases.hear(ticks * frame) end
 				now = ticks * frame
 				due = true
 				local started = os.clock()
@@ -809,6 +810,7 @@ return function(tidy)
 				beatTime = os.clock() - started
 			elseif nextTask then
 				if sample then sample(nextTask.at) end
+				if phases.hear then phases.hear(nextTask.at) end
 				now = nextTask.at
 				ticks = math.max(ticks, math.floor((now + SLACK) / frame))
 			else

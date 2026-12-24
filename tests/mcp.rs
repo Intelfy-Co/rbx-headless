@@ -78,7 +78,7 @@ fn tools_session_isolation_remote_actions_and_restore() {
             .as_array()
             .unwrap()
             .len(),
-        18
+        19
     );
     let bad = a.request(
         "tools/call",
@@ -359,4 +359,54 @@ fn a_session_draws_its_players_screen() {
     // It is no step of the session.
     let r = a.call("snapshot_state", json!({"session":s,"name":"after"}));
     assert_eq!(r["steps"], before["steps"]);
+}
+
+#[test]
+fn a_session_records_what_its_players_hear() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Agent::with_options(&["--recordings", dir.path().to_str().unwrap()]);
+    let s = a.call("start_server", json!({}))["session"].clone();
+    let code = "headless.soundLengths = { ['rbxassetid://1'] = 1 } headless.waveforms = { ['rbxassetid://1'] = function(t) return math.sin(2 * math.pi * 440 * t) end } local s = Instance.new('Sound') s.SoundId, s.Name, s.Volume, s.Parent = 'rbxassetid://1', 'Tone', 1, workspace";
+    a.call("execute_luau", json!({"session":s,"code":code}));
+    let record = |a: &mut Agent, args: Value| {
+        a.request(
+            "tools/call",
+            json!({"name":"record_sound","arguments":args}),
+        )["result"]
+            .clone()
+    };
+    let r = record(&mut a, json!({"session":s,"seconds":1}));
+    assert_eq!(r["structuredContent"]["value"]["loudness"], -120.0, "{r}");
+    assert_eq!(r["content"].as_array().unwrap().len(), 1);
+    a.call(
+        "execute_luau",
+        json!({"session":s,"code":"workspace.Tone:Play()"}),
+    );
+    let r = record(
+        &mut a,
+        json!({"session":s,"seconds":2,"path":"tone","audio":true}),
+    );
+    let heard = &r["structuredContent"];
+    assert_eq!(heard["value"]["seconds"], 2.0, "{r}");
+    let each: Vec<f64> = (0..2)
+        .map(|i| heard["value"]["perSecond"][i].as_f64().unwrap())
+        .collect();
+    // A full sine is 3 dB below the loudest, and one channel 3 dB less on two. It ends after
+    // the first second.
+    assert!((each[0] + 6.0).abs() < 0.2 && each[1] == -120.0, "{each:?}");
+    assert_eq!(r["content"][1]["type"], "audio");
+    assert_eq!(r["content"][1]["mimeType"], "audio/wav");
+    assert!(
+        r["content"][1]["data"]
+            .as_str()
+            .unwrap()
+            .starts_with("UklGR")
+    );
+    assert!(heard["sound"].is_null());
+    let size = dir.path().join("tone.wav").metadata().unwrap().len();
+    assert_eq!(size, 44 + 2 * 48000 * 4);
+    assert_eq!(
+        record(&mut a, json!({"session":s,"seconds":1,"path":"../tone"}))["isError"],
+        true
+    );
 }

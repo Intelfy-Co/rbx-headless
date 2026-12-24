@@ -14,12 +14,15 @@ mod mcp;
 mod native;
 mod painter;
 mod physics;
+mod pitch;
 mod random;
 mod reflect;
+mod reverb;
 mod runtime;
 mod scene;
 mod smoothgrid;
 mod solid;
+mod sound;
 mod supervisor;
 mod terrain;
 mod text;
@@ -52,6 +55,9 @@ struct Args {
     /// Directory for the pictures headless.screenshot and CaptureService save
     #[arg(long, global = true)]
     screenshots: Option<PathBuf>,
+    /// Directory for the sounds headless.record saves
+    #[arg(long, global = true)]
+    recordings: Option<PathBuf>,
     /// Maximum Luau heap per worker, in MiB (native allocations are separate)
     #[arg(long,global=true,default_value_t=256,value_parser=clap::value_parser!(u32).range(32..=2048))]
     heap_mib: u32,
@@ -356,6 +362,9 @@ fn run(args: &Args) -> Result<bool> {
             }
             if let Some(root) = &args.screenshots {
                 command.arg("--screenshots").arg(root);
+            }
+            if let Some(root) = &args.recordings {
+                command.arg("--recordings").arg(root);
             }
             let report = temp.path().join(format!("simulation-{i}.json"));
             if args.play {

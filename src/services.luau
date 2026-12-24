@@ -2020,15 +2020,18 @@ return function(host, env, heartbeat, signal)
 		end
 		return table.clone(ids)
 	end)
-	-- Sounds play on the virtual clock once headless.soundLengths gives their length:
-	-- TimePosition advances by PlaybackSpeed, a looped sound wraps and fires DidLoop,
-	-- and any other sound stops at its end and fires Ended. No audio is produced. Play
-	-- starts from the TimePosition a script last set, or 0. With
-	-- PlaybackRegionsEnabled, PlaybackRegion (unless its ends are equal) bounds where
+	-- Sounds play on the virtual clock once their length is known, from their file or
+	-- headless.soundLengths: TimePosition advances by PlaybackSpeed, a looped sound wraps
+	-- and fires DidLoop, and any other sound stops at its end and fires Ended. Play starts
+	-- from the TimePosition a script last set, or 0, and Playing plays on from where it is.
+	-- With PlaybackRegionsEnabled, PlaybackRegion (unless its ends are equal) bounds where
 	-- playback starts and stops, within 0 and TimeLength, and LoopRegion (unless its
-	-- ends are equal) where a looped sound wraps, within the playback region.
+	-- ends are equal) where a looped sound wraps, within the playback region. Every client
+	-- plays its own copy of what the server plays.
 	do
-		local sounds = {}
+		local sounds = host.byObject()
+		-- Sounds that play on by themselves, seen by no script.
+		local unseen, met = {}, 0
 		local soundClock
 		local function regions(sound, length)
 			local start, stop = 0, length
@@ -2044,48 +2047,146 @@ return function(host, env, heartbeat, signal)
 			end
 			return start, stop, start, stop
 		end
+		host.soundRegions = regions
+		-- How often it has been started, for src/hearing.luau.
+		function host.soundTakes(sound)
+			local state = sounds[sound]
+			return state and state.takes or 0
+		end
+		-- Playback moves it on each side by itself, and tells nobody.
+		local function put(sound, at)
+			host.rawSet(sound, "TimePosition", at)
+		end
 		local function soundFrame(dt)
-			for sound, state in sounds do
-				local length = (headless.soundLengths or {})[sound.SoundId]
-				if not sound.Parent then
-					sounds[sound] = nil
+			local list = {}
+			for sound in next, sounds do
+				if sound.Playing and (unseen[sound] or sound:FindFirstAncestorOfClass("DataModel")) then
+					table.insert(list, sound)
+				end
+			end
+			-- In the order they came, so that a run repeats.
+			table.sort(list, function(a, b)
+				return sounds[a].n < sounds[b].n
+			end)
+			for _, sound in list do
+				local state = sounds[sound]
+				if not state or not sound.Playing then
 					continue
-				elseif not sound.Playing or not length or length <= 0 then
+				end
+				local length = host.soundLength(sound.SoundId)
+				if not length or length <= 0 then
 					continue
 				end
 				local _, stop, from, to = regions(sound, length)
 				local at = sound.TimePosition + dt * sound.PlaybackSpeed
 				if at >= to and sound.Looped and to > from then
-					at = from + (at - to) % (to - from)
 					state.loops += 1
-					sound.TimePosition, state.at = at, at
+					put(sound, from + (at - to) % (to - from))
 					sound.DidLoop:fire(sound.SoundId, state.loops)
 				elseif at >= stop then
-					sound.Playing = false
-					sound.TimePosition, state.at = stop, stop
-					sound.Ended:fire(sound.SoundId)
+					-- It is back at the start without a word, but for Ended.
+					host.rawSet(sound, "Playing", false)
+					put(sound, 0)
+					if unseen[sound] then
+						unseen[sound]()
+						unseen[sound], sounds[sound] = nil, nil
+					else
+						sound.Ended:fire(sound.SoundId)
+					end
 				else
-					sound.TimePosition, state.at = at, at
+					put(sound, at)
 				end
 			end
 		end
 		local function soundState(sound)
 			local state = sounds[sound]
 			if not state then
-				state = { loops = 0, start = sound.TimePosition }
-				sounds[sound] = state
+				met += 1
+				state = { loops = 0, takes = 0, start = sound.TimePosition, n = met }
+				host.keep(sounds, sound, state)
 				soundClock = soundClock or heartbeat:Connect(soundFrame)
 			end
 			return state
 		end
+		-- One that is Playing moves on, however it came to.
+		function host.meetSound(sound)
+			if sound.Playing then
+				soundState(sound)
+			end
+		end
+		-- Plays a copy no script sees, until it ends; done is told then.
+		function host.playUnseen(copy, done)
+			unseen[copy] = done
+			local state = soundState(copy)
+			rawset(sounds, copy, state)
+			local length = host.soundLength(copy.SoundId)
+			put(copy, if length and length > 0 then (regions(copy, length)) else 0)
+			host.rawSet(copy, "Playing", true)
+		end
+		-- Its own changes, which it takes to the other copies itself.
+		local own
+		local function changed(sound, key)
+			own = sound
+			host.propertyChanged(sound, key)
+			own = nil
+		end
+		local function playing(sound, value)
+			if sound.Playing ~= value then
+				soundState(sound)
+				host.rawSet(sound, "Playing", value)
+				changed(sound, "Playing")
+			end
+		end
+		local function move(sound, at, quiet)
+			local moved = sound.TimePosition ~= at
+			put(sound, at)
+			if moved and not quiet then
+				changed(sound, "TimePosition")
+			end
+		end
+		-- Does it to the other copies: the server's to those of all clients, and a client's
+		-- to the server's and theirs, unless RespectFilteringEnabled is set.
+		local function elsewhere(sound, fn)
+			if not host.contextOf(sound) then
+				host.echo(sound, fn)
+			elseif not host.rawGet(game:GetService("SoundService"), "RespectFilteringEnabled") then
+				host.relay(sound, function(copy)
+					fn(copy, true)
+				end)
+			end
+		end
+		local function everywhere(sound, fn)
+			fn(sound)
+			elsewhere(sound, fn)
+		end
+		host.watchChanges(function(o, key)
+			if not (key == "Playing" or key == "Parent" or key == "TimePosition") or o.ClassName ~= "Sound" then
+				return
+			elseif own == o then
+				own = nil
+				return
+			end
+			host.meetSound(o)
+			if key == "TimePosition" then
+				local at = o.TimePosition
+				soundState(o).start = at
+				if not host.replicating then
+					elsewhere(o, function(copy, quiet)
+						soundState(copy).start = at
+						move(copy, at, quiet)
+					end)
+				end
+			elseif key == "Playing" and host.contextOf(o) and not host.replicating then
+				local value = o.Playing
+				elsewhere(o, function(copy)
+					playing(copy, value)
+				end)
+			end
+		end)
 		method("Sound", "Play", function(s)
 			local state = soundState(s)
-			-- A TimePosition playback did not write is one a script set.
-			if state.at == nil or s.TimePosition ~= state.at then
-				state.start = s.TimePosition
-			end
 			-- A start outside the playback region starts at the region's start.
-			local length = (headless.soundLengths or {})[s.SoundId]
+			local length = host.soundLength(s.SoundId)
 			local begin = state.start
 			if length and length > 0 then
 				local from, stop = regions(s, length)
@@ -2093,27 +2194,47 @@ return function(host, env, heartbeat, signal)
 					begin = from
 				end
 			end
-			s.TimePosition, state.at = begin, begin
-			s.Playing = true
-			s.Played:fire(s.SoundId)
+			everywhere(s, function(copy, quiet)
+				soundState(copy).takes += 1
+				if not copy.Playing then
+					copy.Played:fire(copy.SoundId)
+				end
+				move(copy, begin, quiet)
+				playing(copy, true)
+			end)
 		end)
 		method("Sound", "Stop", function(s)
-			local state = soundState(s)
-			s.Playing = false
-			s.TimePosition, state.at, state.start, state.loops = 0, 0, 0, 0
-			s.Stopped:fire(s.SoundId)
+			if s.Playing then
+				everywhere(s, function(copy, quiet)
+					if not copy.Playing then
+						return
+					end
+					local state = soundState(copy)
+					copy.Stopped:fire(copy.SoundId)
+					playing(copy, false)
+					state.start, state.loops = 0, 0
+					move(copy, 0, quiet)
+				end)
+			end
 		end)
 		method("Sound", "Pause", function(s)
 			if s.Playing then
-				s.Playing = false
-				s.Paused:fire(s.SoundId)
+				everywhere(s, function(copy)
+					if copy.Playing then
+						copy.Paused:fire(copy.SoundId)
+						playing(copy, false)
+					end
+				end)
 			end
 		end)
 		method("Sound", "Resume", function(s)
-			soundState(s)
 			if not s.Playing then
-				s.Playing = true
-				s.Resumed:fire(s.SoundId)
+				everywhere(s, function(copy)
+					if not copy.Playing then
+						copy.Resumed:fire(copy.SoundId)
+						playing(copy, true)
+					end
+				end)
 			end
 		end)
 	end
@@ -2208,11 +2329,12 @@ return function(host, env, heartbeat, signal)
 	-- A sound loads when headless.soundLengths gives its SoundId's length. A SoundId set
 	-- during the session loads on the next frame and fires Loaded; sounds already in
 	-- the place have loaded. IsPaused is whether the sound is not playing, and
-	-- PlaybackLoudness is 0, since no audio is produced.
+	-- PlaybackLoudness how loud its samples are where it is on a client, whatever its
+	-- Volume.
 	do
 		local pending = {}
 		local function known(id)
-			return id ~= "" and (headless.soundLengths or {})[id] ~= nil
+			return host.soundLength(id) ~= nil
 		end
 		host.afterWrite.SoundId = function(sound, id)
 			if not sound:IsA("Sound") then
@@ -2242,8 +2364,8 @@ return function(host, env, heartbeat, signal)
 				end,
 			},
 			PlaybackLoudness = {
-				function()
-					return 0
+				function(sound)
+					return host.playbackLoudness(sound)
 				end,
 			},
 		})
@@ -2482,8 +2604,9 @@ return function(host, env, heartbeat, signal)
 	method("StarterGui", "GetCoreGuiEnabled", function(s, key)
 		return not core[s] or core[s][key] ~= false
 	end)
-	method("SoundService", "PlayLocalSound", function(_, s)
-		s:Play()
+	-- The sound itself stays as it is.
+	method("SoundService", "PlayLocalSound", function(service, s)
+		host.hearUnseen(service.Parent, s, s.Parent)
 	end)
 	-- The listener, kept per SoundService so each client has its own: the current
 	-- camera by default, a CFrame, or a BasePart. No audio is mixed, so it changes
@@ -2691,7 +2814,7 @@ return function(host, env, heartbeat, signal)
 			return Enum.Material.Air
 		end
 		if k == "TimeLength" and obj.ClassName == "Sound" then
-			local seconds = (headless.soundLengths or {})[obj.SoundId]
+			local seconds = host.soundLength(obj.SoundId)
 			if not seconds then
 				host.limit("missingSoundLength")
 			end
