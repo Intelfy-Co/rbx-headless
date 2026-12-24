@@ -1011,6 +1011,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "leavers",
+        lua.load(include_str!("quits.luau"))
+            .set_name("@quits")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "composition",
         lua.load(include_str!("composition.luau"))
             .set_name("@composition")

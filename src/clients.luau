@@ -4177,6 +4177,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		sender(self, "InvokeClient", "server")
 		if typeof(player) ~= "Instance" or not player:IsA("Player") then
 			error("Argument 1 is invalid: expected 'Player' instance type", 0)
+		elseif player.Parent ~= players then
+			error(`InvokeClient: player {player.Name} must be a child of game.Players`, 0)
 		end
 		local c = ensureClient(player)
 		meter(game, c.game, payload(...))

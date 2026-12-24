@@ -61,6 +61,10 @@ return function(host, env)
 	local clone = host.clone
 	host.cloneWhole = clone
 	function host.clone(o, ...)
+		-- Studio does not copy players.
+		if o and o.ClassName == "Player" then
+			return nil
+		end
 		if o and o.ClassName == "TouchTransmitter" then
 			return nil
 		end

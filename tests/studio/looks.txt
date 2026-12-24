@@ -1,0 +1,15 @@
+in play = true
+character destroyed = true
+character nil = true
+half a second later = true
+in CharacterAdded = false
+in CharacterAppearanceLoaded = true
+LoadCharacter returned = true
+loaded = true
+nil again = true
+the old one back = true
+the old one later = true
+a bare model = true
+a bare model later = true
+nil after the model = true
+cleared = true
