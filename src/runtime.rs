@@ -640,6 +640,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     crate::fonts::install(lua, &host)?;
     crate::painter::install(lua, &host)?;
     crate::scene::install(lua, &host)?;
+    crate::clothes::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
     crate::reflect::install(lua, &host)?;
     host.set(
@@ -778,6 +779,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "rigging",
         lua.load(include_str!("rigging.luau"))
             .set_name("@rigging")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "clothes",
+        lua.load(include_str!("clothes.luau"))
+            .set_name("@clothes")
             .eval::<Function>()?,
     )?;
     host.set(

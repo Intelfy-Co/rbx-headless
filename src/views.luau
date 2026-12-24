@@ -96,7 +96,7 @@ return function(host, env)
 	}
 	-- A list of triangles as src/scene.rs takes them, centered and one across unless
 	-- it's drawn at the size it was made.
-	local function packed(list, own)
+	local function packed(list, own, stay)
 		local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
 		if own then
 			lo, hi = -Vector3.one / 2, Vector3.one / 2
@@ -108,11 +108,13 @@ return function(host, env)
 			end
 		end
 		local size = (hi - lo):Max(Vector3.one * 1e-6)
+		-- A mesh made while running keeps its middle, wherever its corners are.
+		local middle = if stay then Vector3.zero else (lo + hi) / 2
 		local data = buffer.create(#list * 96)
 		for i, t in list do
 			local flat = (t.p[2] - t.p[1]):Cross(t.p[3] - t.p[1])
 			for k = 1, 3 do
-				local p, n = (t.p[k] - (lo + hi) / 2) / size, (t.n and t.n[k] or flat) * size
+				local p, n = (t.p[k] - middle) / size, (t.n and t.n[k] or flat) * size
 				local at = (i - 1) * 96 + (k - 1) * 12
 				buffer.writef32(data, at, p.X)
 				buffer.writef32(data, at + 4, p.Y)
@@ -136,6 +138,14 @@ return function(host, env)
 		end
 		return studio[name]
 	end
+	-- Whether a mesh bulges out all over, and so casts no shade on itself.
+	local bulges = {}
+	local function bulging(data)
+		if bulges[data] == nil then
+			bulges[data] = host.bulges(data)
+		end
+		return bulges[data]
+	end
 	-- What a mesh ID or Content names, or nil when the simulator hasn't got it.
 	-- What was found is kept for the rest of a picture.
 	local found = {}
@@ -150,18 +160,35 @@ return function(host, env)
 		end
 		local name = uri and string.match(uri, "^rbxasset://(.+)$")
 		local data = name and studioMesh(name)
-		if data then
+		if data and own then
+			return data
+		elseif data then
+			local list = {}
+			for at = 0, buffer.len(data) - 96, 96 do
+				local t = { p = {}, n = {}, uv = {} }
+				for k = 0, 2 do
+					local function read(from)
+						return buffer.readf32(data, at + from)
+					end
+					t.p[k + 1] = Vector3.new(read(k * 12), read(k * 12 + 4), read(k * 12 + 8))
+					t.n[k + 1] = Vector3.new(read(k * 12 + 36), read(k * 12 + 40), read(k * 12 + 44))
+					t.uv[k + 1] = Vector2.new(read(k * 8 + 72), read(k * 8 + 76))
+				end
+				table.insert(list, t)
+			end
+			data = packed(list, false)
+			found[key] = data
 			return data
 		end
 		local list = host.contentSurface(content)
-		data = if list and #list > 0 then packed(list, own) else nil
+		data = if list and #list > 0 then packed(list, own, uri == nil) else nil
 		if key then
 			found[key] = data or false
 		end
 		return data
 	end
 	-- The bodies of characters with six parts have rounded edges, once they have a
-	-- Humanoid.
+	-- Humanoid. What wears nothing has them only when it's of plain plastic.
 	local LIMBS = {
 		Torso = { "torso", Vector3.new(2, 2, 1) },
 		["Left Arm"] = { "leftarm", Vector3.new(1, 2, 1) },
@@ -254,8 +281,11 @@ return function(host, env)
 			(low[3] + (high[3] - low[3]) * color.B) * 255,
 		}
 	end
+	-- What the clear places of a ColorMap do.
+	local COATS = { Overlay = 0, Transparency = 1, TintMask = 2 }
 	local surfaces = {}
-	local function build(scene, o, look, seen)
+	local clothes = host.clothes(host)
+	local function build(scene, o, look, seen, kept)
 		local at, size = o.CFrame, o.Size
 		local function shape(kind, big, cf)
 			scene:shape(kind, parts3(big), parts(cf), look)
@@ -265,6 +295,14 @@ return function(host, env)
 			shape("Cylinder", Vector3.new(big.X, across, across), cf)
 		end
 		local upright = CFrame.Angles(0, 0, math.pi / 2)
+		-- What it's made of doesn't show under a texture or clothes, nor on heads and
+		-- meshes, which still mirror.
+		local function plain(mirror)
+			local smooth = LOOKS.parts.SmoothPlastic
+			look.color = rgb(o.Color)
+			look.rough, look.bumps, look.metal, look.shine = smooth[3], 0, 0, 1
+			look.bright, look.mirror = false, mirror or 0
+		end
 		-- A texture goes by a mesh's own places on it, in place of its color and of any
 		-- pictures on its sides.
 		local function wear(content)
@@ -273,14 +311,72 @@ return function(host, env)
 			look.papers = if skin
 				then { { picture = skin, faces = 63, tint = { 1, 1, 1 }, clear = 0, skin = true } }
 				else nil
-			-- What it's made of no longer shows.
 			if skin then
-				local plain = LOOKS.parts.SmoothPlastic
-				look.color = rgb(o.Color)
-				look.rough, look.shine, look.metal = plain[3], plain[4], plain[5]
-				look.bright, look.mirror = false, 0
+				plain()
+				look.rough = 0.26
 			end
 			return skin, covers
+		end
+		-- A SurfaceAppearance takes the place of what a mesh is made of and its texture.
+		local function coat()
+			-- The last one counts.
+			local s
+			for _, child in o:GetChildren() do
+				s = if child:IsA("SurfaceAppearance") then child else s
+			end
+			if not s then
+				return
+			end
+			local function picture(key)
+				return host.pictureOf((s :: any)[key .. "MapContent"], seen, {}, 1, true) or nil
+			end
+			local out = {
+				color = picture("Color"),
+				bumps = picture("Normal"),
+				rough = picture("Roughness"),
+				metal = picture("Metalness"),
+				glow = host.pictureOf(s.EmissiveMaskContent, seen, {}, 1, true) or nil,
+				mode = COATS[s.AlphaMode.Name] or 0,
+				tint = { s.Color.R, s.Color.G, s.Color.B },
+			}
+			local much = s.EmissiveStrength
+			out.glows = { s.EmissiveTint.R * much, s.EmissiveTint.G * much, s.EmissiveTint.B * much }
+			plain()
+			local skin = look.papers and look.papers[1]
+			if out.color then
+				skin = nil
+			elseif skin and skin.skin then
+				-- Without a ColorMap a texture stays, in the part's color and without holes.
+				out.color, out.mode, out.tint = skin.picture, 3, { o.Color.R, o.Color.G, o.Color.B }
+			elseif out.mode ~= 0 then
+				-- A missing ColorMap is a white one, and in Overlay a clear one.
+				look.color = rgb(s.Color)
+			end
+			-- What a roughness of half looks like.
+			look.rough, look.bumps = 0.5, 0
+			look.coat, look.papers = out, nil
+		end
+		-- Pictures on the sides of a mesh are as on a box around it.
+		local function boxed(covers, data, big)
+			if covers then
+				local over = table.clone(look)
+				over.papers, over.clear, over.shadow, over.boxed, over.coat = covers, 1, false, true, nil
+				scene:mesh(data, parts3(big), parts(at), over)
+			end
+		end
+		-- The clothes of a character go over the colors of its parts, and under pictures.
+		local function dress(rounded)
+			local worn = clothes(o, seen, kept, rounded)
+			if worn then
+				for _, paper in look.papers or {} do
+					if not paper.skin then
+						table.insert(worn, paper)
+					end
+				end
+				look.papers = worn
+				plain()
+			end
+			return worn
 		end
 		local mesh = o:FindFirstChildWhichIsA("DataModelMesh")
 		if mesh then
@@ -300,8 +396,9 @@ return function(host, env)
 			elseif kind == "Head" then
 				local across = math.min(big.X, big.Z)
 				local data = studioMesh("avatar/heads/head.mesh")
+				plain(math.clamp(o.Reflectance, 0, 1))
 				if data then
-					look.whole = false
+					look.whole = bulging(data)
 					scene:mesh(data, { across / 1.25, big.Y / 1.25, across / 1.25 }, parts(at), look)
 				else
 					round(Vector3.new(big.Y, across, across), at * upright)
@@ -309,9 +406,10 @@ return function(host, env)
 			elseif kind == "FileMesh" then
 				local data = contents(mesh.MeshId, true)
 				if data then
-					look.whole = false
+					look.whole = bulging(data)
 					local skin, covers = wear(mesh.TextureContent)
 					if not skin then
+						plain(math.clamp(o.Reflectance, 0, 1))
 						look.papers = covers
 					end
 					scene:mesh(data, parts3(mesh.Scale), parts(at), look)
@@ -339,17 +437,19 @@ return function(host, env)
 		if o:IsA("MeshPart") then
 			local data = contents(o.MeshContent)
 			if data then
-				look.whole = false
-				-- Pictures on its sides are as on a box around it.
+				look.whole = bulging(data)
+				look.double = o.DoubleSided
+				-- Studio shows no shadow of a mesh that was made while running.
+				if o.MeshContent.SourceType == Enum.ContentSourceType.Object then
+					look.shadow = false
+				end
 				local _, covers = wear(o.TextureContent)
+				dress(true)
+				coat()
 				if look.clear < 1 then
 					scene:mesh(data, parts3(size), parts(at), look)
 				end
-				if covers then
-					look = table.clone(look)
-					look.papers, look.clear, look.shadow, look.boxed = covers, 1, false, true
-					scene:mesh(data, parts3(size), parts(at), look)
-				end
+				boxed(covers, data, size)
 				return
 			end
 		end
@@ -364,12 +464,18 @@ return function(host, env)
 		local limb = LIMBS[o.Name]
 		if limb and o.ClassName == "Part" and o.Parent and o.Parent:FindFirstChildOfClass("Humanoid") then
 			local data = studioMesh(`avatar/meshes/{limb[1]}.mesh`)
-			if data then
-				look.whole = false
+			local covers = look.papers
+			look.papers = nil
+			local made = o.Material.Name
+			if data and (dress(true) or (string.find(made, "Plastic") and o.Reflectance <= 0)) then
+				look.whole = bulging(data)
 				scene:mesh(data, parts3(size / limb[2]), parts(at), look)
+				boxed(covers, data, size / limb[2])
 				return
 			end
+			look.papers = covers
 		end
+		dress(false)
 		local kind = SHAPES[o.ClassName] or (o:IsA("Part") and o.Shape.Name) or "Block"
 		if kind == "Ball" then
 			shape(kind, Vector3.one * math.min(size.X, size.Y, size.Z), at)
@@ -624,7 +730,7 @@ return function(host, env)
 				for _ = 1, 3 do
 					table.move(c, 1, 3, #soils + 1, soils)
 				end
-				for _, v in { 0, 0, 0, 0.8, 1 } do
+				for _, v in { 0, 0, 0, 0.82, 0 } do
 					table.insert(soils, v)
 				end
 			elseif soil and new then
@@ -633,7 +739,7 @@ return function(host, env)
 						table.insert(soils, (v / 255) ^ 2)
 					end
 				end
-				for _, v in { 0, 0, 0, soil[4], soil[5] } do
+				for _, v in { 0, 0, 0, soil[4], soil[5] or 0 } do
 					table.insert(soils, v)
 				end
 			elseif soil then
@@ -649,7 +755,7 @@ return function(host, env)
 					table.insert(soils, if lava then v * 0.19 else 0)
 				end
 				table.insert(soils, soil[4])
-				table.insert(soils, soil[5])
+				table.insert(soils, soil[5] or 0)
 			else
 				for _ = 1, 14 do
 					table.insert(soils, 0)
@@ -833,7 +939,7 @@ return function(host, env)
 	local function put(scene, list, marks)
 		local PARTS = if renewed() then LOOKS.parts2022 else LOOKS.parts
 		table.clear(found)
-		local seen, lamps, looks = {}, {}, {}
+		local seen, kept, lamps, looks = {}, {}, {}, {}
 		-- The Decals and Textures of a part, the last on top.
 		local function papers(o)
 			local out
@@ -895,8 +1001,9 @@ return function(host, env)
 				color = if material == "Neon" then rgb(o.Color) else under(o.Color, surface[1], surface[2]),
 				part = { 1, 1, 1 },
 				rough = surface[3],
-				shine = surface[4],
+				bumps = surface[4],
 				metal = surface[5],
+				shine = surface[6],
 				clear = math.clamp(clear, 0, 1),
 				papers = covers,
 				bright = material == "Neon",
@@ -906,7 +1013,7 @@ return function(host, env)
 				mirror = if material == "Glass" or string.find(material, "Plastic") then math.clamp(o.Reflectance, 0, 1) else 0,
 			}
 			local first = scene:next()
-			build(scene, o, look, seen)
+			build(scene, o, look, seen, kept)
 			looks[o] = { first, scene:next() }
 		end
 		return lamps, looks
