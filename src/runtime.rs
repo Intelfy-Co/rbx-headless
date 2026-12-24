@@ -120,6 +120,7 @@ pub fn run(args: &super::Args) -> Result<()> {
                     id,
                     request["scale"].as_f64().unwrap_or(1.0),
                     request["file"].as_str(),
+                    request["world"].as_bool(),
                 )) {
                     Ok((w, h)) => json!({"result":{"width":w,"height":h}}),
                     Err(e) => json!({"error":format!("{e:#}")}),
@@ -612,6 +613,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     crate::text::install(lua, &host)?;
     crate::fonts::install(lua, &host)?;
     crate::painter::install(lua, &host)?;
+    crate::scene::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
     crate::reflect::install(lua, &host)?;
     host.set(
@@ -726,6 +728,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "pictures",
         lua.load(include_str!("pictures.luau"))
             .set_name("@pictures")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "views",
+        lua.load(include_str!("views.luau"))
+            .set_name("@views")
             .eval::<Function>()?,
     )?;
     host.set(

@@ -14,6 +14,7 @@ mod physics;
 mod random;
 mod reflect;
 mod runtime;
+mod scene;
 mod smoothgrid;
 mod solid;
 mod supervisor;

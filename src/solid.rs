@@ -21,6 +21,10 @@ const MOST_PIECES: usize = 6000;
 struct Plane {
     n: DVec3,
     d: f64,
+    // The color of the part this side came from, with a bit above it, or 0.
+    paint: u32,
+    // Which of the CURVES this side is a flat piece of, or 0.
+    curve: u32,
 }
 impl Plane {
     fn side(&self, p: DVec3) -> f64 {
@@ -30,6 +34,7 @@ impl Plane {
         Self {
             n: -self.n,
             d: -self.d,
+            ..self
         }
     }
 }
@@ -101,12 +106,22 @@ impl Piece {
                     plane: Plane {
                         n,
                         d: n.dot(points[0]),
+                        paint: 0,
+                        curve: 0,
                     },
                     points,
                 }
             })
             .collect();
         Self::new(faces)
+    }
+    // Marks its first sides as flat pieces of something round.
+    fn round(mut self, sides: usize, ball: bool, at: DAffine3) -> Self {
+        let curve = Curve { ball, at }.keep();
+        for f in self.faces.iter_mut().take(sides) {
+            f.plane.curve = curve;
+        }
+        self
     }
     fn primitive(kind: &str, size: DVec3, at: &DAffine3) -> Self {
         let h = size / 2.;
@@ -170,7 +185,7 @@ impl Piece {
                     faces = next;
                 }
                 let faces: Vec<Vec<usize>> = faces.iter().map(|f| f.to_vec()).collect();
-                Self::build(&points, &faces, at)
+                Self::build(&points, &faces, at).round(faces.len(), true, *at)
             }
             "Cylinder" => {
                 const SIDES: usize = 24;
@@ -193,7 +208,7 @@ impl Piece {
                     .collect();
                 faces.push((0..SIDES).map(|i| i * 2).collect());
                 faces.push((0..SIDES).map(|i| i * 2 + 1).collect());
-                Self::build(&points, &faces, at)
+                Self::build(&points, &faces, at).round(SIDES, false, *at)
             }
             "Wedge" | "WedgePart" => Self::build(
                 &[
@@ -280,7 +295,12 @@ impl Piece {
             {
                 continue;
             }
-            let plane = Plane { n, d: n.dot(t[0]) };
+            let plane = Plane {
+                n,
+                d: n.dot(t[0]),
+                paint: 0,
+                curve: 0,
+            };
             let mut rim: Vec<DVec3> = vec![];
             for p in &corners {
                 if plane.side(*p).abs() <= flat && !rim.iter().any(|q| q.distance(*p) < EPS) {
@@ -396,6 +416,47 @@ impl Piece {
                 None => return,
             }
         }
+    }
+    // Takes from what is left of another piece's face all this one lies against.
+    fn uncover(&self, face: &Face, left: &mut Vec<Vec<DVec3>>) {
+        if !self.near(face) {
+            return;
+        }
+        for b in &self.faces {
+            if face.plane.n.dot(b.plane.n) > -1. + 1e-7
+                || b.points
+                    .iter()
+                    .any(|p| face.plane.side(*p).abs() > EPS * 4.)
+            {
+                continue;
+            }
+            let mut next = vec![];
+            for mut points in left.drain(..) {
+                let mut kept = vec![];
+                for f in &self.faces {
+                    if f.plane.n.dot(b.plane.n) < 1. - 1e-7 {
+                        let off = trim(&points, &f.plane.flip());
+                        if off.len() >= 3 && area_vector(&off).length() > 1e-9 {
+                            kept.push(off);
+                        }
+                        points = trim(&points, &f.plane);
+                        if points.len() < 3 {
+                            break;
+                        }
+                    }
+                }
+                next.append(&mut kept);
+            }
+            *left = next;
+        }
+    }
+    // Whether a face's box meets this piece's.
+    fn near(&self, face: &Face) -> bool {
+        let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        for p in &face.points {
+            (lo, hi) = (lo.min(*p), hi.max(*p));
+        }
+        !(lo.cmpgt(self.hi + EPS).any() || hi.cmplt(self.lo - EPS).any())
     }
     // Whether two pieces share part of a face.
     fn joins(&self, other: &Self) -> bool {
@@ -523,6 +584,8 @@ fn fragment(solid: &[Piece], groups: &[Vec<DVec3>]) -> Vec<Vec<Piece>> {
                 left = cell.clip(&Plane {
                     n,
                     d: n.dot((*other + site) / 2.),
+                    paint: 0,
+                    curve: 0,
                 });
             }
             out[group].extend(left);
@@ -669,7 +732,40 @@ impl Solid {
     }
 }
 
+// A ball around the origin or a cylinder along X, and where it was put.
+#[derive(Clone, Copy)]
+struct Curve {
+    ball: bool,
+    at: DAffine3,
+}
+impl Curve {
+    fn keep(self) -> u32 {
+        CURVES.with_borrow_mut(|list| {
+            list.push(self);
+            list.len() as u32
+        })
+    }
+    fn of(id: u32) -> Self {
+        CURVES.with_borrow(|list| list[id as usize - 1])
+    }
+    fn moved(self, by: &DAffine3) -> Self {
+        Self {
+            at: *by * self.at,
+            ..self
+        }
+    }
+    // Which way the round side faces at a place on it.
+    fn normal(&self, p: DVec3) -> DVec3 {
+        let mut q = self.at.inverse().transform_point3(p);
+        if !self.ball {
+            q.x = 0.;
+        }
+        (self.at.matrix3.inverse().transpose() * q).normalize_or_zero()
+    }
+}
+
 thread_local! {
+    static CURVES: RefCell<Vec<Curve>> = const { RefCell::new(Vec::new()) };
     // Every solid this worker made. Parts name one by its number, so clones share it.
     static SOLIDS: RefCell<Vec<Rc<Solid>>> = const { RefCell::new(Vec::new()) };
 }
@@ -728,6 +824,10 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         if !at.is_finite() || !size.is_finite() {
             return Err(Error::runtime("nonfinite geometry"));
         }
+        // The part's color, and whether it covers those of what the part was made of.
+        let paint = part.get::<Option<u32>>("paint")?.unwrap_or(0);
+        let over = part.get::<Option<bool>>("over")?.unwrap_or(false);
+        let mut moved: HashMap<u32, u32> = HashMap::new();
         if let Some(solid) = part.get::<Option<usize>>("solid")?.and_then(find) {
             let at = at * DAffine3::from_scale(size / (solid.hi - solid.lo));
             let pieces: Vec<Piece> = solid
@@ -741,10 +841,23 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                             let points: Vec<DVec3> =
                                 f.points.iter().map(|&p| at.transform_point3(p)).collect();
                             let n = area_vector(&points).normalize();
+                            let paint = match f.plane.paint {
+                                0 => paint,
+                                _ if over => paint,
+                                own => own,
+                            };
+                            let curve = match f.plane.curve {
+                                0 => 0,
+                                old => *moved
+                                    .entry(old)
+                                    .or_insert_with(|| Curve::of(old).moved(&at).keep()),
+                            };
                             Face {
                                 plane: Plane {
                                     n,
                                     d: n.dot(points[0]),
+                                    paint,
+                                    curve,
                                 },
                                 points,
                             }
@@ -761,7 +874,11 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 .try_fold(vec![], |all, piece| union(all, vec![piece]));
         }
         let kind: String = part.get("kind")?;
-        Ok(vec![Piece::primitive(&kind, size, &at)])
+        let mut piece = Piece::primitive(&kind, size, &at);
+        for f in &mut piece.faces {
+            f.plane.paint = paint;
+        }
+        Ok(vec![piece])
     }
     // Runs an operation. Each result is { solid, size, offset }, the box's center in
     // the first operand's frame; with `center` the solid is moved onto that center.
@@ -792,9 +909,17 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 for mut solid in ordered(solids) {
                     let middle = (solid.lo + solid.hi) / 2.;
                     if center {
+                        let by = DAffine3::from_translation(-middle);
+                        let mut moved: HashMap<u32, u32> = HashMap::new();
                         for f in solid.pieces.iter_mut().flat_map(|p| &mut p.faces) {
                             f.points.iter_mut().for_each(|p| *p -= middle);
                             f.plane.d -= f.plane.n.dot(middle);
+                            if f.plane.curve != 0 {
+                                let old = f.plane.curve;
+                                f.plane.curve = *moved
+                                    .entry(old)
+                                    .or_insert_with(|| Curve::of(old).moved(&by).keep());
+                            }
                         }
                         for p in &mut solid.pieces {
                             p.lo -= middle;
@@ -942,6 +1067,59 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             let row = store(lua, solid)?;
             row.set("offset", Vector3(middle.as_vec3()))?;
             Ok(Some(row))
+        })?,
+    )?;
+    // The triangles of a solid's outside, by color: a list of { paint, corners }, the
+    // corners as 18 numbers for each triangle, its three places and then its normals.
+    host.set(
+        "solidSurface",
+        lua.create_function(|lua, id: usize| {
+            let s = find(id).ok_or_else(|| Error::runtime("unknown solid"))?;
+            let mut groups: Vec<(u32, Vec<u8>)> = vec![];
+            for (i, piece) in s.pieces.iter().enumerate() {
+                for f in &piece.faces {
+                    let mut left = vec![f.points.clone()];
+                    if !s.overlap {
+                        for (j, other) in s.pieces.iter().enumerate() {
+                            if i != j && !left.is_empty() {
+                                other.uncover(f, &mut left);
+                            }
+                        }
+                    }
+                    if left.is_empty() {
+                        continue;
+                    }
+                    let at = match groups.iter().position(|g| g.0 == f.plane.paint) {
+                        Some(at) => at,
+                        None => {
+                            groups.push((f.plane.paint, vec![]));
+                            groups.len() - 1
+                        }
+                    };
+                    let curve = (f.plane.curve != 0).then(|| Curve::of(f.plane.curve));
+                    let faces = |p: DVec3| {
+                        let n = curve.map_or(f.plane.n, |c| c.normal(p));
+                        if n.dot(f.plane.n) < 0. { -n } else { n }
+                    };
+                    for p in &left {
+                        for w in p.windows(2).skip(1) {
+                            let t = [p[0], w[0], w[1]];
+                            for v in t.into_iter().chain(t.map(faces)) {
+                                let v = v.as_vec3().to_array();
+                                groups[at].1.extend(v.iter().flat_map(|n| n.to_le_bytes()));
+                            }
+                        }
+                    }
+                }
+            }
+            let out = lua.create_table()?;
+            for (paint, data) in groups {
+                let row = lua.create_table()?;
+                row.set("paint", paint)?;
+                row.set("corners", lua.create_buffer(data)?)?;
+                out.push(row)?;
+            }
+            Ok(out)
         })?,
     )?;
     // A solid's size, volume, box center and center of mass as it was made.

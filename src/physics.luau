@@ -1770,6 +1770,7 @@ return function(host, env, world, heartbeat, signal)
 				"layout",
 				"texts",
 				"pictures",
+				"views",
 			}
 		do
 			INTERNAL[name] = true
