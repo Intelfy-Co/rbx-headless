@@ -624,16 +624,16 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 536. [x] **BindToRenderStep twice and inside.** (#96) A name bound twice runs twice and goes with one unbind, and what is bound during the step still runs if its priority is to come.
 537. [x] **Tag signals in order.** (#96) CollectionService tells of each instance right after its DescendantAdded or DescendantRemoving, not after the whole branch.
 538. [x] **Corpses a client simulates.** (#96) The HumanoidRootPart of a dead R15 body meets its own limbs there as on the server, so the body stays standing, as 23 of 24 did in Studio.
-539. [x] **Legacy hinges.** Rotate, RotateV and RotateP hold their two parts and turn them: freely, at the speed or to the angle that the inputs of Part0's surface ask for, constant or as a sine. Studio's answers in 64 of 65 cases are matched by the new `hinges` recording.
-540. [x] **Seats that drive.** A VehicleSeat's Throttle pushes the wheels on its Rotate hinges with 1,000 times its Torque up to its MaxSpeed, and brakes above it.
-541. [x] **Seats that steer.** Steer turns the wheels of either side against each other or brakes the inner ones, by the car's turn and its TurnSpeed, and a car that drives straight is kept from turning. The new `vehicles` recording holds 188 cars, 120 of them with settings chosen at random after the law was found: 187 match, and 119 of those 120.
-542. [x] **Coasting.** Without Throttle and Steer a seat brakes its wheels, less so below 10 radians a second.
-543. [x] **Hinges a seat sees.** `AreHingesDetected` counts only what the seat can drive: active Rotate hinges on its unanchored assembly whose axis is within 36.87 degrees of its right.
-544. [x] **Fast spins.** Bodies may spin faster than 188 radians a second, as wheels and blown-up parts do in Studio.
-545. [x] **Cars at rest.** Hinged bodies that touch something step finely, so a car stands still on its wheels instead of hopping.
-546. [x] **Round wheels.** The side of a cylinder touches straight below its axis, so one that lies still does not start to roll.
-547. [x] **Movers on heavy bodies.** LinearVelocity and AngularVelocity with an infinite force reach their speed at once however heavy the body is.
-548. [x] **JoinToOutsiders welds.** It makes Welds whatever the surfaces, as in Studio, where only MakeJoints makes hinges and motors, and a Motor surface's joint there is a RotateV.
+539. [x] **Legacy hinges.** (#97) Rotate, RotateV and RotateP hold their two parts and turn them: freely, at the speed or to the angle that the inputs of Part0's surface ask for, constant or as a sine. Studio's answers in 64 of 65 cases are matched by the new `hinges` recording.
+540. [x] **Seats that drive.** (#97) A VehicleSeat's Throttle pushes the wheels on its Rotate hinges with 1,000 times its Torque up to its MaxSpeed, and brakes above it.
+541. [x] **Seats that steer.** (#97) Steer turns the wheels of either side against each other or brakes the inner ones, by the car's turn and its TurnSpeed, and a car that drives straight is kept from turning. The new `vehicles` recording holds 188 cars, 120 of them with settings chosen at random after the law was found: 187 match, and 119 of those 120.
+542. [x] **Coasting.** (#97) Without Throttle and Steer a seat brakes its wheels, less so below 10 radians a second.
+543. [x] **Hinges a seat sees.** (#97) `AreHingesDetected` counts only what the seat can drive: active Rotate hinges on its unanchored assembly whose axis is within 36.87 degrees of its right.
+544. [x] **Fast spins.** (#97) Bodies may spin faster than 188 radians a second, as wheels and blown-up parts do in Studio.
+545. [x] **Cars at rest.** (#97) Hinged bodies that touch something step finely, so a car stands still on its wheels instead of hopping.
+546. [x] **Round wheels.** (#97) The side of a cylinder touches straight below its axis, so one that lies still does not start to roll.
+547. [x] **Movers on heavy bodies.** (#97) LinearVelocity and AngularVelocity with an infinite force reach their speed at once however heavy the body is.
+548. [x] **JoinToOutsiders welds.** (#97) It makes Welds whatever the surfaces, as in Studio, where only MakeJoints makes hinges and motors, and a Motor surface's joint there is a RotateV.
 
 ## Keeping it current
 
