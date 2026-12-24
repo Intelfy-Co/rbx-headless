@@ -686,13 +686,13 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 597. [x] **The sky in pictures.** (#102) Studio's sky with its sun and moon, the light it gives each side of a part, its reflections, and how little of both reaches under a roof.
 598. [x] **Meshes and unions in pictures.** (#102) Game meshes, special meshes, trusses of each Style, and unions, which keep the colors and round sides of the parts they were made of unless UsePartColor.
 599. [x] **Bodies in pictures.** (#102) Six-part characters with rounded limbs and heads from Studio's own meshes.
-600. [x] **Lights in pictures.** PointLights, SpotLights and SurfaceLights light the world by their range, brightness, angle and side, with soft shadows when Shadows is on, compared with Studio's captures pixel by pixel.
-601. [x] **Decals and Textures in pictures.** On every side of every shape, with their color, transparency, ZIndex, tile size and offset, and on parts that are otherwise clear.
-602. [x] **Air in pictures.** Fog, and an Atmosphere's density, offset, haze, glare, color and decay over the sky and what is far away.
-603. [x] **Bloom, blur and color correction in pictures.** Under Lighting or the camera, several at once as Studio combines them.
-604. [x] **Sun rays and depth of field in pictures.** Rays spread from the sun and are cut off by what is in front of it, and what is nearer or farther than the focus blurs.
-605. [x] **Textures of meshes in pictures.** MeshPart.TextureID and SpecialMesh.TextureId go by the mesh's own texture coordinates, in place of its color.
-606. [x] **SpecialMeshes given a mesh.** Setting MeshId or TextureId turns MeshType to FileMesh first, with its signals, as in Studio.
+600. [x] **Lights in pictures.** (#103) PointLights, SpotLights and SurfaceLights light the world by their range, brightness, angle and side, with soft shadows when Shadows is on, compared with Studio's captures pixel by pixel.
+601. [x] **Decals and Textures in pictures.** (#103) On every side of every shape, with their color, transparency, ZIndex, tile size and offset, and on parts that are otherwise clear.
+602. [x] **Air in pictures.** (#103) Fog, and an Atmosphere's density, offset, haze, glare, color and decay over the sky and what is far away.
+603. [x] **Bloom, blur and color correction in pictures.** (#103) Under Lighting or the camera, several at once as Studio combines them.
+604. [x] **Sun rays and depth of field in pictures.** (#103) Rays spread from the sun and are cut off by what is in front of it, and what is nearer or farther than the focus blurs.
+605. [x] **Textures of meshes in pictures.** (#103) MeshPart.TextureID and SpecialMesh.TextureId go by the mesh's own texture coordinates, in place of its color.
+606. [x] **SpecialMeshes given a mesh.** (#103) Setting MeshId or TextureId turns MeshType to FileMesh first, with its signals, as in Studio.
 
 ## Keeping it current
 
