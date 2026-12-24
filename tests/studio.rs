@@ -16,7 +16,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server};
 
-const FILES: [(&str, &str, Ran); 61] = [
+const FILES: [(&str, &str, Ran); 63] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -49,6 +49,8 @@ const FILES: [(&str, &str, Ran); 61] = [
     ("queries", "queries", Server),
     ("bodies", "bodies", Server),
     ("rigs", "rigs", Server),
+    ("hinges", "hinges", Server),
+    ("vehicles", "vehicles", Server),
     ("tweens", "tweens", Server),
     ("tracks", "tracks", Server),
     ("blasts", "blasts", Server),
@@ -388,6 +390,10 @@ fn scripts_answer_as_they_did_in_studio() {
             ("hills" | "terrain", _) => 1.05e-2,
             // Speeds and turns after a frame, which come close but not to the digit.
             ("waters", _) => 2e-2,
+            // Angles after a second, up to two frames apart.
+            ("hinges", _) => 5e-2,
+            // By how much a wheel's turn grows in a frame.
+            ("vehicles", _) => 8.5e-2,
             // Clocks of tracks, up to two frames apart.
             ("tracks", _) => 3.4e-2,
             (_, Client) => 1e-4,

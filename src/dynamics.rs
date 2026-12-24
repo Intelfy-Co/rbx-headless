@@ -92,6 +92,18 @@ fn collider(part: &Table, body: Option<&Pose>) -> Result<Collider> {
         .build())
 }
 
+// A torque on one body against another through a frame, which lets go while the body
+// turns at `cap` radians a second or more. One with a `brake` pushes against the way the
+// body turns, in full from that many radians a second on. Which it does is settled once a
+// frame, or once a step for a brisk body and while one on the same other turns by more
+// than half a turn a frame.
+struct Turn {
+    keys: (u32, u32),
+    torque: Vector,
+    cap: f32,
+    brake: Option<f32>,
+}
+
 #[derive(Default)]
 struct Dynamics {
     // Whether a motor was set since the last step.
@@ -109,6 +121,7 @@ struct Dynamics {
     joints: BTreeMap<u32, ImpulseJointHandle>,
     drives: BTreeMap<u32, Drive>,
     winches: BTreeMap<u32, Winch>,
+    turns: Vec<Turn>,
     // Joints with limits of their own on how they bend.
     bends: BTreeMap<u32, Bend>,
     // Joints that pull their bodies together at once when far apart, each with the
@@ -285,6 +298,29 @@ impl PhysicsHooks for Apart<'_> {
         (*m.friction, *m.restitution) = (friction, bounce);
         if walker {
             return;
+        }
+        // The round side of a cylinder touches straight out from its axis. Points found a
+        // little to one side would set it rolling.
+        for (c, first) in [(a, true), (b, false)] {
+            let shape = c.shape();
+            let radius = (shape.as_cylinder().map(|s| s.radius))
+                .or_else(|| shape.as_round_cylinder().map(|s| s.inner_shape.radius));
+            let Some(radius) = radius else {
+                continue;
+            };
+            let axis = c.rotation() * Vector::Y;
+            if axis.dot(*m.normal).abs() > 0.02 {
+                continue;
+            }
+            let across = axis.cross(*m.normal).normalize_or_zero();
+            for p in m.solver_contacts.iter_mut() {
+                let at = if first { p.anchor1 } else { p.anchor2 };
+                let off = (at - c.translation()).dot(across);
+                if off.abs() < radius / 10. {
+                    p.anchor1 -= across * off;
+                    p.anchor2 -= across * off;
+                }
+            }
         }
         let bound = |h: Option<RigidBodyHandle>| h.is_some_and(|h| self.bound.contains(&h));
         if bound(one) || bound(two) {
@@ -963,7 +999,7 @@ fn world(lua: &Lua) -> Result<Table> {
                 } else if kind == "kinematic" {
                     RigidBodyBuilder::kinematic_position_based()
                 } else {
-                    RigidBodyBuilder::dynamic()
+                    RigidBodyBuilder::dynamic().allow_fast_rotation(true)
                 };
                 let body = builder
                     .pose(pose)
@@ -1190,6 +1226,42 @@ fn world(lua: &Lua) -> Result<Table> {
             },
         )?,
     )?;
+    // turn(key, other, torque, cap, brake) turns a body against another through the next
+    // step while it turns at less than cap radians a second. With brake it slows its turn
+    // about that axis instead, in full from brake radians a second on, or speeds it up
+    // where brake is below zero.
+    let s = d.clone();
+    api.set(
+        "turn",
+        lua.create_function(
+            move |_,
+                  (key, other, torque, cap, brake): (
+                u32,
+                u32,
+                Ref<Vector3>,
+                f32,
+                Option<f32>,
+            )| {
+                let mut d = s.borrow_mut();
+                for k in [key, other] {
+                    if let Some(h) = d.bodies.get(&k).copied() {
+                        d.still.remove(&h);
+                        d.dozing.remove(&h);
+                        if let Some(b) = d.world.bodies.get_mut(h) {
+                            b.wake_up(true);
+                        }
+                    }
+                }
+                d.turns.push(Turn {
+                    keys: (key, other),
+                    torque: vec(&torque),
+                    cap,
+                    brake,
+                });
+                Ok(())
+            },
+        )?,
+    )?;
     // reel(key) returns how long a winch's reel is.
     let s = d.clone();
     api.set(
@@ -1412,6 +1484,7 @@ fn world(lua: &Lua) -> Result<Table> {
                     if std::mem::take(&mut d.driven)
                         || !d.drives.is_empty()
                         || !d.winches.is_empty()
+                        || !d.turns.is_empty()
                     {
                         8
                     } else {
@@ -1453,6 +1526,10 @@ fn world(lua: &Lua) -> Result<Table> {
                 let mut hinged = vec![];
                 if coarse && n == 4 {
                     for (bodies, joints, driven) in d.mechanisms() {
+                        // Long steps would bounce what rests on something.
+                        let driven = driven
+                            || (bodies.iter())
+                                .any(|h| pressed.contains(h) || d.touching(&d.world.bodies[*h]));
                         let strain = (joints.iter())
                             .map(|j| drives::strain(&d.world, *j))
                             .fold(1., f32::max);
@@ -1506,6 +1583,21 @@ fn world(lua: &Lua) -> Result<Table> {
                 // Bodies that a drive or a bouncing limit moves.
                 let mut steered: Vec<_> = (d.drives.iter())
                     .filter_map(|(k, drive)| Some((*d.joints.get(k)?, drive.clone(), *k)))
+                    .collect();
+                let mut turns: Vec<_> = (std::mem::take(&mut d.turns).into_iter())
+                    .filter_map(|t| {
+                        let wheel = *d.bodies.get(&t.keys.0)?;
+                        Some((wheel, d.bodies.get(&t.keys.1).copied(), t, Vector::ZERO))
+                    })
+                    .collect();
+                let whirling: HashSet<u32> = (turns.iter())
+                    .filter(|(wheel, car, ..)| {
+                        let b = &d.world.bodies[*wheel];
+                        d.brisk.contains(wheel)
+                            || car.is_some_and(|c| d.brisk.contains(&c))
+                            || b.angvel().length() * dt > std::f32::consts::PI
+                    })
+                    .map(|(_, _, t, _)| t.keys.1)
                     .collect();
                 let reels: Vec<_> = (d.winches.keys())
                     .filter_map(|k| Some((*k, *d.joints.get(k)?)))
@@ -1598,6 +1690,27 @@ fn world(lua: &Lua) -> Result<Table> {
                     for (joint, drive, _) in &mut steered {
                         if let Some(want) = drive.steer(world, *joint, step) {
                             pushes.push((*joint, drive.clone(), want));
+                        }
+                    }
+                    for (wheel, car, t, by) in &mut turns {
+                        if i == 0 || whirling.contains(&t.keys.1) {
+                            let spin = |h: RigidBodyHandle| {
+                                (world.bodies.get(h)).map_or(Vector::ZERO, |b| b.angvel())
+                            };
+                            let way = t.torque.normalize_or_zero();
+                            let now = (spin(*wheel) - car.map_or(Vector::ZERO, spin)).dot(way);
+                            *by = match t.brake {
+                                _ if now.abs() >= t.cap => Vector::ZERO,
+                                None => t.torque,
+                                Some(0.) if now > 0. => -t.torque,
+                                Some(0.) => t.torque,
+                                Some(b) => -t.torque * (now / b).clamp(-1., 1.),
+                            };
+                        }
+                        for (h, by) in [(Some(*wheel), *by), (*car, -*by)] {
+                            if let Some(b) = h.and_then(|h| world.bodies.get_mut(h)) {
+                                b.apply_torque_impulse(by * step, true);
+                            }
                         }
                     }
                     for (key, joint) in &reels {

@@ -187,30 +187,11 @@ return function(host, env, heartbeat)
 			end,
 		},
 	})
-	-- The legacy hinges a VehicleSeat drives: Rotate, RotateP and RotateV joints on
-	-- the parts joined to it.
-	local HINGES = { Rotate = true, RotateP = true, RotateV = true }
+	-- The legacy hinges a VehicleSeat drives (src/hinges.luau).
 	derive("VehicleSeat", {
 		AreHingesDetected = {
 			function(seat)
-				local ok, parts = pcall(seat.GetConnectedParts, seat, true)
-				if not ok then
-					return 0
-				end
-				local set, seen, n = {}, {}, 0
-				for _, p in parts do
-					set[p] = true
-				end
-				set[seat] = true
-				for p in set do
-					for _, j in p:GetJoints() do
-						if HINGES[j.ClassName] and not seen[j] then
-							seen[j] = true
-							n += 1
-						end
-					end
-				end
-				return n
+				return #host.hinges.of(seat)
 			end,
 		},
 	})
