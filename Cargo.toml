@@ -37,6 +37,7 @@ jpeg-decoder = { version = "0.3.2", default-features = false }
 skrifa = "0.50.0"
 harfrust = "0.16.2"
 unicode-bidi = "0.3"
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "ogg", "vorbis", "wav", "pcm", "flac"] }
 
 [profile.release]
 strip = false

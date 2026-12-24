@@ -3,8 +3,8 @@
 -- Playback runs on the virtual clock, which is SoundService:GetMixerTime(): the
 -- TimePosition advances by PlaybackSpeed within PlaybackRegion, wraps at LoopRegion
 -- while Looping and fires Looped, and otherwise stops at the end and fires Ended.
--- Play and Stop with a time are scheduled against the mixer clock. No audio is
--- produced. A client's copy of a server AudioPlayer reads the server's playback.
+-- Play and Stop with a time are scheduled against the mixer clock. A client's copy of a
+-- server AudioPlayer reads the server's playback. src/hearing.luau mixes what is heard.
 return function(host, env, heartbeat)
 	local method, event, headless = host.method, host.event, env.headless
 	local players, pending, scheduled, nextId = {}, {}, {}, 0
@@ -18,7 +18,7 @@ return function(host, env, heartbeat)
 	end
 	local function lengthOf(a)
 		local id = assetOf(a)
-		return if id ~= "" then (headless.soundLengths or {})[id] else nil
+		return host.soundLength(id)
 	end
 	local function source(a)
 		return host.original and host.original(a) or a
@@ -80,6 +80,7 @@ return function(host, env, heartbeat)
 	end
 	local function start(a)
 		local s = stateOf(a)
+		s.takes = (s.takes or 0) + 1
 		s.loaded = s.loaded or lengthOf(a) ~= nil
 		local length = lengthOf(a)
 		if length and length > 0 then
@@ -341,7 +342,32 @@ return function(host, env, heartbeat)
 		local entry = typeof(o) == "Instance" and PINS[o.ClassName]
 		return if entry then entry[side] else {}
 	end
-	local wires, links = {}, {}
+	-- Wires by when they came, so that a run repeats.
+	local wires, links, came = {}, {}, 0
+	local function number(w)
+		if not wires[w] then
+			came += 1
+			wires[w] = came
+		end
+	end
+	-- The connected wires out of each instance, and all that a wire has named.
+	local outs, ends = {}, {}
+	local function connect(w, new)
+		local old = links[w]
+		if old and old.connected then
+			local list = outs[old.source]
+			table.remove(list, table.find(list, old))
+			if #list == 0 then
+				outs[old.source] = nil
+			end
+		end
+		links[w] = new
+		if new and new.connected then
+			new.wire = w
+			outs[new.source] = outs[new.source] or {}
+			table.insert(outs[new.source], new)
+		end
+	end
 	local function linked(w)
 		local link = links[w]
 		return link ~= nil and link.connected
@@ -354,9 +380,8 @@ return function(host, env, heartbeat)
 			if node == to then
 				return true
 			end
-			for w in wires do
-				local link = links[w]
-				if w ~= skip and link and link.connected and link.source == node and not seen[link.target] then
+			for _, link in outs[node] or {} do
+				if link.wire ~= skip and not seen[link.target] then
 					seen[link.target] = true
 					table.insert(queue, link.target)
 				end
@@ -369,9 +394,8 @@ return function(host, env, heartbeat)
 	end
 	-- Whether another wire already joins these pins.
 	local function joined(src, srcPin, dst, dstPin, skip)
-		for w in wires do
-			local l = links[w]
-			if w ~= skip and l and l.connected and l.source == src and l.target == dst and l.sourcePin == srcPin and l.targetPin == dstPin then
+		for _, l in outs[src] or {} do
+			if l.wire ~= skip and l.target == dst and l.sourcePin == srcPin and l.targetPin == dstPin then
 				return true
 			end
 		end
@@ -386,6 +410,7 @@ return function(host, env, heartbeat)
 		local gone = host.isDestroyed(w)
 		local src, dst = if gone then nil else w.SourceInstance, if gone then nil else w.TargetInstance
 		local srcPin, dstPin = if gone then nil else w.SourceName, if gone then nil else w.TargetName
+		ends[src or w], ends[dst or w] = true, true
 		local ok = src ~= nil
 			and inPlace(w)
 			and inPlace(src)
@@ -399,15 +424,16 @@ return function(host, env, heartbeat)
 			and not joined(src, srcPin, dst, dstPin, w)
 		local new = { connected = ok, source = src, target = dst, sourcePin = srcPin, targetPin = dstPin }
 		if old.connected and (not ok or old.source ~= src or old.target ~= dst or old.sourcePin ~= new.sourcePin or old.targetPin ~= new.targetPin) then
-			links[w] = { connected = false }
+			connect(w, { connected = false })
 			wiring(old.source, false, old.sourcePin, w, old.target)
 			wiring(old.target, false, old.targetPin, w, old.source)
 			old = links[w]
 		end
-		links[w] = new
+		connect(w, new)
 		if ok and not old.connected then
 			wiring(src, true, new.sourcePin, w, dst)
 			wiring(dst, true, new.targetPin, w, src)
+			host.wiredIn(dst)
 		end
 	end
 	local WIRE_KEYS = { SourceInstance = true, TargetInstance = true, SourceName = true, TargetName = true, Parent = true }
@@ -415,7 +441,8 @@ return function(host, env, heartbeat)
 		for w in wires do
 			evaluate(w)
 			if host.isDestroyed(w) then
-				wires[w], links[w] = nil, nil
+				connect(w, nil)
+				wires[w] = nil
 			end
 		end
 	end
@@ -431,11 +458,12 @@ return function(host, env, heartbeat)
 	end
 	local told = setmetatable({}, { __mode = "k" })
 	host.watchChanges(function(o, key)
-		if key == "Parent" and next(wires) and not o:IsA("Wire") then
+		-- Only what a wire names, or has something in it, can bring one in or out.
+		if key == "Parent" and next(wires) and not o:IsA("Wire") and (ends[o] or #o:GetChildren() > 0) then
 			evaluateAll()
 		end
 		if WIRE_KEYS[key] and o:IsA("Wire") then
-			wires[o] = true
+			number(o)
 			local seen = told[o] or { SourceName = "Output", TargetName = "Input" }
 			told[o] = seen
 			local now = o[key]
@@ -457,7 +485,7 @@ return function(host, env, heartbeat)
 		Connected = {
 			function(w)
 				if links[w] == nil and not host.isDestroyed(w) and (w.SourceInstance or w.TargetInstance) then
-					wires[w] = true
+					number(w)
 					evaluate(w)
 				end
 				return linked(w)
@@ -492,8 +520,7 @@ return function(host, env, heartbeat)
 	-- Attenuation curves map an angle (0 to 180) or a distance (0 or more) to a volume
 	-- from 0 to 1, at most 400 points, read by straight lines between points and flat
 	-- beyond the ends. An empty curve is the default: a constant 1, except an emitter's
-	-- distance curve, the inverse-square law, which here is min(1, 1 / d^2) with d in
-	-- studs, as Roblox does not document its reference distance.
+	-- distance curve, which is 4 studs over the distance, tapered to 0 at 10,000 studs.
 	local curves = {}
 	local function curveOf(o, kind)
 		curves[o] = curves[o] or {}
@@ -541,9 +568,6 @@ return function(host, env, heartbeat)
 	local function one()
 		return 1
 	end
-	local function inverseSquare(d)
-		return if d <= 1 then 1 else 1 / (d * d)
-	end
 	for _, class in { "AudioEmitter", "AudioListener" } do
 		method(class, "SetAngleAttenuation", function(o, curve)
 			setCurve(o, "angle", curve, "SetAngleAttenuation", 180)
@@ -583,23 +607,30 @@ return function(host, env, heartbeat)
 		end
 		return math.deg(math.acos(math.clamp(cf.LookVector:Dot(dir.Unit), -1, 1)))
 	end
-	local function emitterVolume(e, d)
-		local mode = e.DistanceAttenuationMode.Name
-		if mode == "Custom" then
-			return sample(curveOf(e, "distance"), d, inverseSquare)
+	local function faded(mode, d, lo, hi)
+		if d >= hi then
+			return 0
 		end
-		local bounds = e.DistanceAttenuationBounds
-		local lo, hi = bounds.Min, bounds.Max
-		local linear = if d <= lo then 1 elseif d >= hi then 0 else (hi - d) / (hi - lo)
-		local inverse = if d <= lo then 1 else lo / d
+		local linear = if d <= lo then 1 else (hi - d) / (hi - lo)
 		if mode == "Linear" then
 			return linear
 		elseif mode == "LinearSquared" then
 			return linear * linear
-		elseif mode == "Inverse" then
-			return inverse
 		end
-		return math.min(inverse, linear * linear)
+		local inverse = if d <= lo then 1 else lo / d
+		return if mode == "Inverse" then inverse else math.min(inverse, linear * linear)
+	end
+	-- What an emitter without a curve does, whatever its DistanceAttenuationBounds.
+	local function plain(d)
+		return faded("InverseTapered", d, 4, 10000)
+	end
+	local function emitterVolume(e, d)
+		local mode = e.DistanceAttenuationMode.Name
+		if mode == "Custom" then
+			return sample(curveOf(e, "distance"), d, plain)
+		end
+		local bounds = e.DistanceAttenuationBounds
+		return faded(mode, d, bounds.Min, bounds.Max)
 	end
 	local function audibility(e, l)
 		if e.AudioInteractionGroup ~= l.AudioInteractionGroup then
@@ -1073,6 +1104,18 @@ return function(host, env, heartbeat)
 			local m = math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di))
 			return count * 20 * math.log10(math.max(m, FLOOR))
 		end)
+		-- The same designs for src/sound.rs, as b0, b1, b2, a1 and a2 of each biquad.
+		function host.biquads(f)
+			local w0 = 2 * math.pi * f.Frequency / RATE
+			local kind = f.FilterType.Name
+			if kind == "Lowpass6dB" then
+				local a = 1 - math.exp(-w0)
+				return { { a, 0, 0, a - 1, 0 } }
+			end
+			local stage = STAGES[kind]
+			local b0, b1, b2, a0, a1, a2 = coefficients(stage[1], w0, f.Q ^ (1 / stage[2]), 10 ^ (f.Gain / 40))
+			return table.create(stage[2], { b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0 })
+		end
 		-- Runs samples through the filter with the same designs, from rest.
 		function host.filterSamples(f, x)
 			local w0 = 2 * math.pi * f.Frequency / RATE
@@ -1102,16 +1145,11 @@ return function(host, env, heartbeat)
 			return out
 		end
 	end)()
-	-- Audio analysis, from the signals test fixtures give: headless.waveforms[asset]
-	-- for an AudioPlayer and headless.waveforms[text] for an AudioTextToSpeech, as
-	-- GetWaveformAsync reads them, and headless.microphones[userId] for the
-	-- AudioDeviceInput of that player, each a function of the time in seconds that
-	-- returns a sample from -1 to 1. Signals are mixed at 48 kHz on the virtual clock
-	-- along connected wires: players and speech while playing, by Volume, from where
-	-- they started; device inputs unless Muted, by Volume; a listener hears the
-	-- emitters that share its group, by GetAudibilityFor; a fader scales by Volume
-	-- and a filter filters with GetGainAt's designs, unless bypassed. Other effects
-	-- pass their input through, as Roblox does not document how they process it.
+	-- What the wires carry, for src/hearing.luau to mix at 48 kHz on the virtual clock:
+	-- players and speech while playing, by Volume, from where they are; device inputs,
+	-- from headless.microphones, unless Muted; a listener hears the emitters that share
+	-- its group, by GetAudibilityFor and by where they are; and every effect does what
+	-- Studio's does, unless bypassed.
 	-- An AudioAnalyzer measures the mix at its Input pin on clients, as Studio does:
 	-- PeakLevel and RmsLevel over the last 512 samples, whatever the WindowSize, and
 	-- GetSpectrum over the last 256, 1024 or 4096 samples for Small, Medium and
@@ -1120,232 +1158,306 @@ return function(host, env, heartbeat)
 	-- input upstream, the spectrum is empty. While SpectrumEnabled is false it keeps
 	-- the spectrum it had when disabled. The server measures nothing.
 	;(function()
-		local RATE, BUFFER, WARMUP = 48000, 512, 2048
 		local SIZES = { Small = 256, Medium = 1024, Large = 4096 }
-		local PASS = {}
-		for _, name in {
-			"AudioChorus",
-			"AudioCompressor",
-			"AudioDistortion",
-			"AudioEcho",
-			"AudioEqualizer",
-			"AudioFlanger",
-			"AudioGate",
-			"AudioLimiter",
-			"AudioPitchShifter",
-			"AudioChannelSplitter",
-			"AudioReverb",
-			"AudioTremolo",
-		} do
-			PASS[name] = true
+		-- What each effect is in src/sound.rs.
+		local EFFECTS = {
+			AudioFader = function(o)
+				return { kind = "gain", left = o.Volume, right = o.Volume }
+			end,
+			AudioFilter = function(o)
+				return { kind = "biquads", list = host.biquads(o) }
+			end,
+			AudioEqualizer = function(o)
+				local range = o.MidRange
+				return { kind = "bands", above = range.Min, below = range.Max, low = o.LowGain, mid = o.MidGain, high = o.HighGain }
+			end,
+			AudioDistortion = function(o)
+				return { kind = "distortion", level = o.Level }
+			end,
+			AudioTremolo = function(o)
+				return {
+					kind = "tremolo",
+					rate = o.Frequency,
+					depth = o.Depth,
+					duty = o.Duty,
+					shape = o.Shape,
+					skew = o.Skew,
+					square = o.Square,
+				}
+			end,
+			AudioChorus = function(o)
+				return { kind = "sweep", mix = o.Mix, rate = o.Rate, longest = 0.1 * o.Depth ^ 2, chorus = true }
+			end,
+			AudioFlanger = function(o)
+				return { kind = "sweep", mix = o.Mix, rate = o.Rate, longest = 0.01 * o.Depth, chorus = false }
+			end,
+			AudioEcho = function(o)
+				return {
+					kind = "echo",
+					dry = o.DryLevel,
+					wet = o.WetLevel,
+					feedback = o.Feedback,
+					delay = o.DelayTime,
+					ramp = o.RampTime,
+				}
+			end,
+			AudioCompressor = function(o)
+				return {
+					kind = "compressor",
+					threshold = o.Threshold,
+					ratio = o.Ratio,
+					attack = o.Attack,
+					release = o.Release,
+					makeup = o.MakeupGain,
+				}
+			end,
+			AudioLimiter = function(o)
+				return { kind = "limiter", most = o.MaxLevel, release = o.Release }
+			end,
+			AudioGate = function(o)
+				local range = o.Threshold
+				return { kind = "gate", low = range.Min, high = range.Max, attack = o.Attack, release = o.Release }
+			end,
+			AudioPitchShifter = function(o)
+				return { kind = "pitch", ratio = o.Pitch, size = SIZES[o.WindowSize.Name] }
+			end,
+			AudioReverb = function(o)
+				return {
+					kind = "reverb",
+					dry = o.DryLevel,
+					wet = o.WetLevel,
+					decay = o.DecayTime,
+					ratio = o.DecayRatio,
+					density = o.Density,
+					diffusion = o.Diffusion,
+					early = o.EarlyDelayTime,
+					late = o.LateDelayTime,
+					cut = o.HighCutFrequency,
+					low = o.LowShelfGain,
+					deep = o.LowShelfFrequency,
+					reference = o.ReferenceFrequency,
+				}
+			end,
+		}
+		-- Those that sound on after what goes into them.
+		local TAILS = { AudioEcho = true, AudioReverb = true, AudioChorus = true, AudioFlanger = true, AudioPitchShifter = true }
+		-- Where the channels of a layout end up among left and right, and how loud: the
+		-- top ones and the Sub nowhere.
+		local HALF = math.sqrt(0.5)
+		local SIDES = {
+			Left = { 0, 1 },
+			Right = { 1, 1 },
+			BackLeft = { 0, HALF },
+			BackRight = { 1, HALF },
+			SurroundLeft = { 0, HALF },
+			SurroundRight = { 1, HALF },
+		}
+		-- What each ear hears of an emitter, by its direction from the listener's side. Near
+		-- the head it comes from everywhere.
+		local function toward(cf, at)
+			local own = cf:PointToObjectSpace(at)
+			local far = own.X * own.X + own.Z * own.Z
+			local part = math.pi / (1 + far)
+			local s = if far < 1e-12 then 0 else math.sin(part) / part * own.X / math.sqrt(far)
+			return host.ears(s)
 		end
-		local signal
-		local function add(mix, x)
-			if not mix then
-				return x
-			end
-			for i, v in x do
-				mix[i] += v
-			end
-			return mix
-		end
-		-- The sum of the signals wired into a pin, or nil when none sounds.
-		local function into(node, pin, n, seen)
-			local mix
+		-- The connected wires into each instance.
+		function host.audioWires()
+			local into = {}
 			for w in wires do
 				local link = links[w]
-				if link and link.connected and link.target == node and link.targetPin == pin and not silent(link) then
-					local x = signal(link.source, n, seen)
-					if x then
-						mix = add(mix, x)
+				if link and link.connected then
+					local list = into[link.target]
+					if not list then
+						list = {}
+						into[link.target] = list
 					end
+					table.insert(list, link)
 				end
 			end
-			return mix
-		end
-		-- n samples of a function of each sample's age in seconds, oldest first.
-		local function sampled(n, fn)
-			local out = table.create(n, 0)
-			for i = 1, n do
-				out[i] = fn((n - i) / RATE)
-			end
-			return out
-		end
-		local function played(n, o, s, wave, from, to)
-			local now = env.time()
-			local since, at, speed, volume = now - (s.since or now), o.TimePosition, o.PlaybackSpeed, o.Volume
-			local looping = o.Looping and to > from
-			return sampled(n, function(age)
-				if age > since then
-					return 0
-				end
-				local t = at - age * speed
-				if looping and t < from then
-					t = to - (from - t) % (to - from)
-				end
-				return math.clamp(wave(t), -1, 1) * volume
-			end)
-		end
-		function signal(o, n, seen)
-			local class = o.ClassName
-			if class == "AudioPlayer" then
-				local src = source(o)
-				local s, wave, length = stateOf(src), (headless.waveforms or {})[assetOf(o)], lengthOf(o)
-				if not (s.playing and ready(o) and type(wave) == "function") then
-					return nil
-				end
-				local _, _, from, to = regions(src, length)
-				return played(n, src, s, wave, from, to)
-			elseif class == "AudioTextToSpeech" then
-				local s, wave = host.speechState(o), (headless.waveforms or {})[o.Text]
-				if not (s.playing and s.loaded and type(wave) == "function") then
-					return nil
-				end
-				return played(n, o, s, wave, 0, s.length)
-			elseif class == "AudioDeviceInput" then
-				seen.device = true
-				local mic = o.Player and (headless.microphones or {})[o.Player.UserId]
-				if o.Muted or type(mic) ~= "function" then
-					return nil
-				end
-				local now, volume = env.time(), o.Volume
-				return sampled(n, function(age)
-					return math.clamp(mic(now - age), -1, 1) * volume
+			for _, list in into do
+				table.sort(list, function(a, b)
+					return wires[a.wire] < wires[b.wire]
 				end)
-			elseif class == "AudioListener" then
-				local mix
-				for _, e in sharing(o, "AudioEmitter") do
-					local gain = audibility(e, o)
-					local x = gain > 0 and into(e, "Input", n, seen)
-					if x then
-						for i, v in x do
-							x[i] = v * gain
-						end
-						mix = add(mix, x)
-					end
-				end
-				return mix
-			elseif class == "AudioFader" then
-				local x = into(o, "Input", n, seen)
-				if x and not o.Bypass then
-					local volume = o.Volume
-					for i, v in x do
-						x[i] = v * volume
-					end
-				end
-				return x
-			elseif class == "AudioFilter" then
-				if o.Bypass then
-					return into(o, "Input", n, seen)
-				end
-				-- Filtered from rest a while earlier, so the window holds no start-up.
-				local x = into(o, "Input", n + WARMUP, seen)
-				return x and table.move(host.filterSamples(o, x), WARMUP + 1, WARMUP + n, 1, table.create(n, 0))
-			elseif class == "AudioChannelMixer" then
-				-- Signals here have one channel, so the channels count by their mean.
-				local mix, layout = into(o, "Input", n, seen), LAYOUTS[o.Layout.Name]
-				for _, pin in layout do
-					local x = into(o, pin, n, seen)
-					if x then
-						for i, v in x do
-							x[i] = v / #layout
-						end
-						mix = add(mix, x)
-					end
-				end
-				return mix
-			elseif PASS[class] then
-				return into(o, "Input", n, seen)
 			end
-			return nil
+			return into
 		end
-		local function onClient(o)
+		-- The nodes of src/sound.rs for what is wired into a pin, for src/hearing.luau: their
+		-- places in its list. `r` is what listens: `r.nodeOf` keeps those of what is in the
+		-- list already, `r.wired` is what host.audioWires
+		-- gave, `r.tails` the effects that have had sound, `r.found.AudioEmitter`
+		-- are the client's emitters, and `add` puts a node there.
+		function host.audioNodes(r, add, target, pin)
+			local nodeOf, carry = r.nodeOf, nil
+			local function wired(o, name)
+				local list = {}
+				for _, link in r.wired[o] or {} do
+					if link.targetPin == name and not silent(link) then
+						local at = carry(link.source, link.sourcePin)
+						if at then
+							table.insert(list, at)
+						end
+					end
+				end
+				return list
+			end
+			local function make(o)
+				local class = o.ClassName
+				if class == "AudioPlayer" or class == "AudioTextToSpeech" then
+					local clip, src, s, at
+					if class == "AudioPlayer" then
+						src = source(o)
+						s = stateOf(src)
+						local length = lengthOf(o)
+						clip = s.playing and ready(o) and length > 0 and host.clipOf(assetOf(o))
+						if not clip then
+							return nil
+						end
+						local _, stop, from, to = regions(src, length)
+						at = { stop = stop, loopFrom = from, loopTo = to }
+					else
+						src, s = o, host.speechState(o)
+						clip = s.playing and s.loaded and host.clipOf(o.Text, s.length)
+						if not clip then
+							return nil
+						end
+						at = { stop = s.length, loopFrom = 0, loopTo = s.length }
+					end
+					at.kind, at.clip, at.at, at.speed = "clip", clip, src.TimePosition, src.PlaybackSpeed
+					at.loops, at.take = src.Looping, s.takes or 0
+					return add(o, "gain", { kind = "gain", from = { add(o, nil, at) }, left = src.Volume, right = src.Volume })
+				elseif class == "AudioDeviceInput" then
+					local mic = o.Player and (headless.microphones or {})[o.Player.UserId]
+					if o.Muted or type(mic) ~= "function" then
+						return nil
+					end
+					local wave = add(o, nil, { kind = "wave", wave = mic })
+					return add(o, "gain", { kind = "gain", from = { wave }, left = o.Volume, right = o.Volume })
+				elseif class == "AudioListener" then
+					local list, cf = {}, frameOf(o)
+					for _, e in host.inOrder(r.found.AudioEmitter) do
+						local gain = audibility(e, o)
+						local from = if gain > 0 then wired(e, "Input") else {}
+						if #from > 0 then
+							local left, right = toward(cf, frameOf(e).Position)
+							table.insert(
+								list,
+								add(e, o, { kind = "gain", from = from, left = left * gain, right = right * gain, place = true })
+							)
+						end
+					end
+					return if #list > 0 then add(o, nil, { kind = "mix", from = list }) else nil
+				elseif class == "AudioChannelMixer" then
+					local layout = LAYOUTS[o.Layout.Name]
+					local list = wired(o, "Input")
+					for _, name in layout do
+						local side = SIDES[name]
+						if side and #layout > 6 and string.find(name, "Back") then
+							side = { side[1], 0.596 }
+						end
+						local from = if side or name == "Center" then wired(o, name) else {}
+						if #from > 0 then
+							table.insert(
+								list,
+								add(o, name, { kind = "place", from = from, side = side and side[1], much = side and side[2] })
+							)
+						end
+					end
+					return if #list > 0
+						then add(o, nil, { kind = if #layout == 1 then "join" else "split", from = list })
+						else nil
+				end
+				local from = wired(o, "Input")
+				if #from > 0 and TAILS[class] then
+					r.met += 1
+					r.tails[o] = r.tails[o] or r.met
+				elseif #from == 0 and not r.tails[o] then
+					return nil
+				end
+				local effect = EFFECTS[class]
+				local node = if effect and not o.Bypass then effect(o) else { kind = "mix" }
+				node.from = from
+				if class == "AudioCompressor" then
+					node.side = wired(o, "Sidechain")
+				end
+				return add(o, nil, node)
+			end
+			function carry(o, name)
+				local at = nodeOf[o]
+				if at == nil then
+					at = make(o) or false
+					nodeOf[o] = at
+				end
+				if at and o.ClassName == "AudioChannelSplitter" and name ~= "Output" then
+					if #LAYOUTS[o.Layout.Name] == 1 then
+						return add(o, name, { kind = "join", from = { at } })
+					elseif name ~= "Left" and name ~= "Right" then
+						-- A sound has two channels at most: the others are silent.
+						return nil
+					end
+					return add(o, name, { kind = "side", from = { at }, side = SIDES[name][1] })
+				end
+				return at or nil
+			end
+			return wired(target, pin)
+		end
+		local function clientOf(o)
 			local dm = o:FindFirstAncestorOfClass("DataModel")
-			local service = dm and dm:FindFirstChildOfClass("Players")
-			return service ~= nil and service.LocalPlayer ~= nil
+			return if dm ~= nil and dm ~= env.game then dm else nil
 		end
-		local function measure(a, n)
-			local seen = {}
-			if not onClient(a) then
-				return nil, seen
+		-- A client listens from when something is wired into one of its analyzers.
+		function host.wiredIn(o)
+			local game = o.ClassName == "AudioAnalyzer" and clientOf(o)
+			if game then
+				host.listening(game)
 			end
-			return into(a, "Input", n, seen), seen
 		end
-		-- Radix-2 transforms of n samples, with the bit reversal, twiddles and
-		-- Hamming window kept for each size.
-		local plans = {}
-		local function plan(n)
-			local p = plans[n]
-			if p then
-				return p
+		-- Whether a microphone is upstream, which leaves an analyzer without a spectrum.
+		local function fromDevice(o, seen)
+			if seen[o] then
+				return false
 			end
-			p = { rev = table.create(n, 0), cos = {}, sin = {}, win = table.create(n, 0) }
-			local bits = math.round(math.log(n, 2))
-			for i = 0, n - 1 do
-				local r, v = 0, i
-				for _ = 1, bits do
-					r, v = r * 2 + v % 2, v // 2
-				end
-				p.rev[i + 1] = r + 1
-				p.win[i + 1] = 0.54 - 0.46 * math.cos(2 * math.pi * i / n)
-			end
-			for m = 0, n / 2 - 1 do
-				p.cos[m + 1], p.sin[m + 1] = math.cos(2 * math.pi * m / n), math.sin(2 * math.pi * m / n)
-			end
-			plans[n] = p
-			return p
-		end
-		local function levels(x)
-			local n = #x
-			local p = plan(n)
-			local re, im = table.create(n, 0), table.create(n, 0)
-			for i, v in x do
-				re[p.rev[i]] = v * p.win[i]
-			end
-			local size = 2
-			while size <= n do
-				local half, step = size // 2, n // size
-				for start = 1, n, size do
-					for k = 0, half - 1 do
-						local wr, wi = p.cos[k * step + 1], p.sin[k * step + 1]
-						local a, b = start + k, start + k + half
-						local tr, ti = re[b] * wr + im[b] * wi, im[b] * wr - re[b] * wi
-						re[b], im[b] = re[a] - tr, im[a] - ti
-						re[a], im[a] = re[a] + tr, im[a] + ti
+			seen[o] = true
+			for w in wires do
+				local link = links[w]
+				if link and link.connected and link.target == o and not silent(link) then
+					local up = link.source
+					if up.ClassName == "AudioDeviceInput" or fromDevice(up, seen) then
+						return true
+					elseif up.ClassName == "AudioListener" then
+						for _, e in sharing(up, "AudioEmitter") do
+							if audibility(e, up) > 0 and fromDevice(e, seen) then
+								return true
+							end
+						end
 					end
 				end
-				size *= 2
 			end
-			local out = table.create(n // 2, 0)
-			for k = 1, n // 2 - 1 do
-				out[k] = 2.5 * math.sqrt(re[k] * re[k] + im[k] * im[k]) / n
+			return false
+		end
+		local function heard(a)
+			local game = clientOf(a)
+			if not game then
+				return 0, 0
 			end
-			return out
+			return host.analyzed(game, a, 512)
 		end
 		local function spectrum(a)
-			local x, seen = measure(a, SIZES[a.WindowSize.Name])
-			if not x or seen.device then
+			local game = clientOf(a)
+			if not game or fromDevice(a, {}) then
 				return {}
 			end
-			return levels(x)
+			return host.spectrumOf(game, a, SIZES[a.WindowSize.Name]) or {}
 		end
 		host.derive("AudioAnalyzer", {
 			PeakLevel = {
 				function(a)
-					local peak = 0
-					for _, v in measure(a, BUFFER) or {} do
-						peak = math.max(peak, math.abs(v))
-					end
-					return peak
+					return (heard(a))
 				end,
 			},
 			RmsLevel = {
 				function(a)
-					local sum = 0
-					for _, v in measure(a, BUFFER) or {} do
-						sum += v * v
-					end
-					return math.sqrt(sum / BUFFER)
+					return (select(2, heard(a)))
 				end,
 			},
 		})

@@ -87,6 +87,22 @@ return function(host, headless, compile, run, sleep, clock)
 			headless.datastore.configure(a)
 			return true
 		end
+		if op == "record_sound" then
+			local who = assert(player or players:GetPlayers()[1], "No player to hear it")
+			local recorder = host.record(who, a.file)
+			sleep(a.seconds)
+			local heard = recorder.Stop()
+			local function loudness(from, to)
+				local left, right = heard:Level(from, to)
+				local power = (left * left + right * right) / 2
+				return if power < 1e-12 then -120 else math.round(100 * math.log10(power)) / 10
+			end
+			local each = {}
+			for i = 1, math.ceil(heard.Length - 1e-6) do
+				each[i] = loudness(i - 1, math.min(i, heard.Length))
+			end
+			return { seconds = heard.Length, loudness = loudness(0, heard.Length), perSecond = each }
+		end
 		if op == "advance_time" then
 			sleep(a.seconds)
 			return true

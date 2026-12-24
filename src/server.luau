@@ -683,6 +683,7 @@ host.meshes(host, shared)
 host.calls(host, shared)
 host.logs(host, shared)
 host.inputActions(host, shared)
+host.hearing(host, shared)
 host.audio(host, shared, heartbeat)
 host.effects(host, shared, heartbeat)
 host.captures(host, shared)
@@ -986,6 +987,10 @@ function host.compileModule(module, o)
 	return compile(module.Source, module:GetFullName(), module, nil, false, host.contextOf(o))
 end
 host.procedural(host, shared)
+-- The sounds saved as Playing.
+for _, sound in game:QueryDescendants("Sound") do
+	host.meetSound(sound)
+end
 host.videos(host, shared, heartbeat)
 host.gamepadCursorSetup(host, shared)
 host.serialization(host, shared)

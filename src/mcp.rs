@@ -114,6 +114,12 @@ fn tools() -> Vec<Value> {
         &[],
     );
     add(
+        "record_sound",
+        "Advance virtual time and record what a player hears meanwhile. Returns how loud it was in dB, 0 being the loudest and -120 silence, as a whole and second by second. With audio:true it returns the sound too, as a WAV file. With path it is kept in the directory given to mcp --recordings.",
+        json!({"userId":id,"seconds":{"type":"number","minimum":0.1,"maximum":60},"audio":{"type":"boolean"},"path":text}),
+        &["seconds"],
+    );
+    add(
         "get_errors",
         "Show up to 32 recent failed actions for this session.",
         json!({}),
@@ -256,6 +262,17 @@ impl Server {
                         let image = std::fs::read(data["path"].as_str().unwrap_or(""));
                         let image = crate::encoding::base64(&image.unwrap_or_default());
                         json!({"content":[{"type":"image","data":image,"mimeType":"image/png"},{"type":"text","text":data.to_string()}],"structuredContent":data,"isError":false})
+                    }
+                    Ok(mut data) if name == "record_sound" => {
+                        let file = data.as_object_mut().and_then(|d| d.remove("sound"));
+                        let mut content = vec![json!({"type":"text","text":data.to_string()})];
+                        if let Some(file) = file {
+                            let sound = std::fs::read(file.as_str().unwrap_or(""));
+                            let sound = crate::encoding::base64(&sound.unwrap_or_default());
+                            content
+                                .push(json!({"type":"audio","data":sound,"mimeType":"audio/wav"}));
+                        }
+                        json!({"content":content,"structuredContent":data,"isError":false})
                     }
                     Ok(data) => {
                         json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data,"isError":false})

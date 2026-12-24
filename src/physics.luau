@@ -1717,6 +1717,7 @@ return function(host, env, world, heartbeat, signal)
 				"testing",
 				"unreleased",
 				"audio",
+				"hearing",
 				"calls",
 				"capture",
 				"clients",

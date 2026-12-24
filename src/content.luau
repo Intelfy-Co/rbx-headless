@@ -89,7 +89,7 @@ return function(host, env, signal)
 		local fixture = (headless.preloaded or {})[id]
 		if typeof(fixture) == "EnumItem" and fixture.EnumType == Status then
 			return fixture
-		elseif fixture == true or (headless.soundLengths or {})[id] ~= nil then
+		elseif fixture == true or host.soundLength(id) ~= nil then
 			return Status.Success
 		end
 		host.limit("unavailableContent")
