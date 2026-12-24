@@ -20,7 +20,11 @@ return function(host, env, headless, signal)
 		end
 		local all = headless.animations or {}
 		local data = all[id] or all[tonumber(string.match(id, "%d+$") or "")]
-		return if typeof(data) == "Instance" then host.clipData(data) else data
+		if typeof(data) == "Instance" then
+			host.checkClip(data)
+			return host.clipData(data)
+		end
+		return data
 	end
 	-- Fade times count down in single precision, as Studio's do, which decides
 	-- whether a fade of a whole number of frames takes one more.
@@ -365,7 +369,7 @@ return function(host, env, headless, signal)
 		function t:GetTimeOfKeyframe(name)
 			if type(name) ~= "string" then
 				error(`Unable to cast {typeof(name)} to string`, 2)
-			elseif self.Length <= 0 then
+			elseif self.Length <= 0 or data.samples then
 				error("Invalid operation for this animation format.", 0)
 			end
 			local first

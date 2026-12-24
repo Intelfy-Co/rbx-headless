@@ -648,6 +648,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 560. [x] **Poses and their joints.** (#98) A Pose needs its parent Pose to name the joint's Part0, so parts that share a name are posed apart, and Poses directly under a Keyframe pose nothing.
 561. [x] **Missing poses.** (#98) A Pose with no weight counts as missing, and a part that joins in after the first keyframe is not posed before.
 562. [x] **Mixing rotations.** (#98) Tracks' rotations add up in Studio's order and by its weights. 200 random mixes recorded after the rules were set all match.
+563. [x] **Curve animation timing.** CurveAnimations are read 30 times a second, and their length counts what is inside Folders, as in Studio.
+564. [x] **RotationCurve tangents.** Cubic keys follow their tangents, and saved places, clones and clients keep them.
+565. [x] **Curve animations' joints.** Folders find their joints as in Studio, parts that share a name included, and one without a Rotation curve leaves the rotation to other tracks. 240 random clips and mixes recorded after the rules were set all match.
+566. [x] **Curve animations that do not load.** What a Folder may not hold raises Studio's errors, and `RegisterActiveAnimationClip` is refused in Play.
+567. [x] **Curve animation events.** Markers fire where Studio fires them, `KeyframeReached` fires with End, and `GetTimeOfKeyframe` refuses.
+568. [x] **Curve animations as KeyframeSequences.** `GetKeyframeSequenceAsync` nests Poses as Studio does, with NumberPoses and markers.
 
 ## Keeping it current
 

@@ -22,7 +22,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server};
 
-const FILES: [(&str, &str, Ran); 68] = [
+const FILES: [(&str, &str, Ran); 70] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -60,6 +60,8 @@ const FILES: [(&str, &str, Ran); 68] = [
     ("tweens", "tweens", Server),
     ("tracks", "tracks", Server),
     ("poses", "poses", Server),
+    ("bends", "bends", Server),
+    ("clips", "clips", Server),
     ("blasts", "blasts", Server),
     ("births", "births", Server),
     ("writes", "writes", Server),
@@ -404,7 +406,8 @@ fn scripts_answer_as_they_did_in_studio() {
         // Hits are written with three decimals.
         let slack = match (recording, ran) {
             ("queries", _) => 1.5e-3,
-            ("poses", _) => 1.6e-3,
+            ("poses" | "bends", _) => 1.6e-3,
+            ("clips", _) => 1.1e-4,
             // Written to three digits.
             ("bodies", _) => 2.5e-3,
             // Heights and places written with two decimals.
