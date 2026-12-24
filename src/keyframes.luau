@@ -71,7 +71,15 @@ return function(host, env)
 			local function walk(parent)
 				for _, p in parent:GetChildren() do
 					if p:IsA("Pose") then
-						poses[p.Name] = { CFrame = p.CFrame, EasingStyle = p.EasingStyle, EasingDirection = p.EasingDirection }
+						-- One counts for the joint to a part of its name from its parent's.
+						poses[if p.Parent == k then p.Name else `{p.Name}\0{p.Parent.Name}`] = {
+							part = p.Name,
+							CFrame = p.CFrame,
+							EasingStyle = p.EasingStyle,
+							EasingDirection = p.EasingDirection,
+							Weight = if p.Parent == k then 0 else p.Weight,
+							under = p.Parent.Name,
+						}
 						walk(p)
 					end
 				end

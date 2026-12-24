@@ -643,6 +643,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 555. [x] **Seats and tools when a character leaves the Workspace.** The seat is freed and the tool unequipped after `Workspace.ChildRemoved` and before `AncestryChanged`, not ahead of both.
 556. [x] **`Player:Clone()` returns nil.**
 557. [x] **HasAppearanceLoaded.** It stays true once an appearance has loaded, whatever Character is set to, and is false only while `LoadCharacter` makes a new one.
+558. [x] **Pose easing.** Poses ease as Studio's do: Cubic with In and Out the wrong way around and CubicV2 the right way, Constant by its direction, and Bounce and Elastic with Studio's InOut halves.
+559. [x] **Rotations between keyframes.** They blend as rotation vectors, and clips of even Linear steps are read as evenly spread keyframes, as in Studio.
+560. [x] **Poses and their joints.** A Pose needs its parent Pose to name the joint's Part0, so parts that share a name are posed apart, and Poses directly under a Keyframe pose nothing.
+561. [x] **Missing poses.** A Pose with no weight counts as missing, and a part that joins in after the first keyframe is not posed before.
+562. [x] **Mixing rotations.** Tracks' rotations add up in Studio's order and by its weights. 200 random mixes recorded after the rules were set all match.
 
 ## Keeping it current
 
