@@ -347,6 +347,15 @@ fn a_session_draws_its_players_screen() {
         shot(&mut a, json!({"session":s,"userId":99}))["isError"],
         true
     );
+    // Without the interface nothing of it shows.
+    let bare = json!({"session":s,"scale":0.1,"world":false,"interface":false});
+    let empty = shot(&mut a, bare.clone())["content"][0]["data"].clone();
+    let gui = "local p = headless.create('PlayerGui') p.Parent = game.Players:GetPlayers()[1] local g = Instance.new('ScreenGui') local f = Instance.new('Frame') f.Size = UDim2.fromScale(1, 1) f.Parent = g g.Parent = p";
+    a.call("execute_luau", json!({"session":s,"code":gui}));
+    let all = json!({"session":s,"scale":0.1,"world":false});
+    assert_ne!(shot(&mut a, all)["content"][0]["data"], empty);
+    assert_eq!(shot(&mut a, bare)["content"][0]["data"], empty);
+    a.call("restore_state", json!({"session":s,"name":"before"}));
     // It is no step of the session.
     let r = a.call("snapshot_state", json!({"session":s,"name":"after"}));
     assert_eq!(r["steps"], before["steps"]);

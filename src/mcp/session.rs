@@ -246,7 +246,7 @@ impl Session {
             Some(worker) => worker,
             None => self.replay(&self.journal, deadline)?,
         };
-        let request = json!({"tool":"take_screenshot","userId":args["userId"],"scale":args["scale"],"world":args["world"],"file":file});
+        let request = json!({"tool":"take_screenshot","userId":args["userId"],"scale":args["scale"],"world":args["world"],"interface":args["interface"],"file":file});
         let reply = worker.send(&request, deadline);
         self.worker = Some(worker);
         let mut result = reply?;

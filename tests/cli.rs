@@ -24816,6 +24816,352 @@ fn pictures(code: &str) {
 }
 
 #[test]
+fn a_games_own_sky_is_drawn() {
+    pictures(
+        r#"
+    local function picture(id, r, g, b, a)
+        local pixels = buffer.create(16)
+        for i = 0, 3 do
+            buffer.writeu32(pixels, i * 4, a * 2 ^ 24 + b * 2 ^ 16 + g * 256 + r)
+        end
+        headless.images[id] = { Pixels = pixels, Size = Vector2.new(2, 2) }
+        return `rbxassetid://{id}`
+    end
+    headless.images = {}
+    local sky = Instance.new("Sky")
+    sky.CelestialBodiesShown = false
+    sky.SkyboxFt, sky.SkyboxBk = picture(1, 255, 0, 0, 255), picture(2, 0, 255, 0, 255)
+    sky.SkyboxLf, sky.SkyboxRt = picture(3, 0, 0, 255, 255), picture(4, 255, 255, 0, 255)
+    sky.SkyboxUp, sky.SkyboxDn = picture(5, 255, 0, 255, 255), picture(6, 0, 255, 255, 255)
+    sky.Parent = light
+    local at = V(0, 500, 0)
+    local function seen(way)
+        local r, g, b = look(at, at + way)(80, 50)
+        return (if r > 200 then "r" else "") .. (if g > 200 then "g" else "") .. (if b > 200 then "b" else "")
+    end
+    local WAYS = { -Vector3.zAxis, Vector3.zAxis, -Vector3.xAxis, Vector3.xAxis, V(0.001, 1, 0), V(0.001, -1, 0) }
+    local function around()
+        local list = {}
+        for i, way in WAYS do
+            list[i] = seen(way)
+        end
+        return table.concat(list, " ")
+    end
+    assert(around() == "r g rg b rb gb", around())
+    -- Turned a quarter around the way up, and then toward the side.
+    sky.SkyboxOrientation = V(0, 90, 0)
+    assert(around() == "b rg r g rb gb", around())
+    sky.SkyboxOrientation = V(0, 0, 90)
+    assert(around() == "r g rb gb b rg", around())
+    sky.SkyboxOrientation = Vector3.zero
+    -- What is half clear is darker, and mirrors and light have less of it.
+    local plain = look(at, at + Vector3.zAxis)
+    sky.SkyboxBk = picture(7, 0, 255, 0, 128)
+    local half = look(at, at + Vector3.zAxis)
+    less(all(half), all(plain) * 0.8, "a clear sky")
+    less(all(plain) * 0.3, all(half), "but not dark")
+    -- One without all its sides is the sky there is without it.
+    sky.SkyboxBk = ""
+    local r, g, b = look(at, at - V(0, -0.5, 1))(80, 50)
+    assert(b > r and b > 100, `{r} {g} {b}`)
+    -- The sun is a square picture, twice as large when its angle is, and none is nothing.
+    sky.SkyboxBk, sky.CelestialBodiesShown = sky.SkyboxDn, true
+    for _, key in { "SkyboxFt", "SkyboxBk", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SkyboxDn" } do
+        sky[key] = picture(8, 0, 0, 0, 255)
+    end
+    local sun = light:GetSunDirection()
+    local function wide()
+        local up = look(at, at + sun + V(0.0001, 0, 0))
+        local n = 0
+        for x = 0, 159 do
+            n += if all(up, x, 50) > 300 then 1 else 0
+        end
+        return n, all(up, 80 + n // 2 - 2, 50 + n // 2 - 2)
+    end
+    sky.SunTextureId, sky.SunAngularSize = picture(9, 255, 255, 255, 255), 10
+    local small, corner = wide()
+    sky.SunAngularSize = 20
+    local large = wide()
+    assert(math.abs(small - 15) <= 1 and math.abs(large - 30) <= 1 and corner > 300, `{small} {large} {corner}`)
+    sky.SunTextureId = ""
+    assert(wide() == 0)
+"#,
+    );
+}
+
+#[test]
+fn stars_come_out_at_night() {
+    pictures(
+        r#"
+    headless.images = { [1] = { Pixels = buffer.fromstring("\0\0\0\255"), Size = Vector2.one } }
+    local sky = Instance.new("Sky")
+    for _, key in { "SkyboxFt", "SkyboxBk", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SkyboxDn" } do
+        sky[key] = "rbxassetid://1"
+    end
+    sky.MoonTextureId, sky.SunTextureId, sky.Parent = "", "", light
+    local at = V(0, 500, 0)
+    headless.viewport = Vector2.new(480, 300)
+    local function stars(hour)
+        light.ClockTime = hour
+        task.wait(0.1)
+        local camera = headless.clientGame(p).Workspace.CurrentCamera
+        camera.CameraType, camera.FieldOfView, camera.CFrame = Enum.CameraType.Scriptable, 70, CFrame.lookAt(at, at + V(0.3, 1, 0))
+        local shot = headless.screenshot(p)
+        local n, sum = 0, 0
+        for i = 0, buffer.len(shot.Pixels) - 4, 4 do
+            local v = buffer.readu8(shot.Pixels, i)
+            n += if v > 0 then 1 else 0
+            sum += v
+        end
+        return n, sum
+    end
+    local night, bright = stars(0)
+    assert(night > 100, night)
+    local dawn, faint = stars(5.5)
+    less(faint, bright * 0.7, "dawn")
+    local late = stars(6.5)
+    less(late, dawn, "stars after dawn")
+    less(0, late, "some stars after dawn")
+    assert(stars(12) == 0 and stars(8) == 0)
+    -- They are where they were the next night, and half as many are fewer.
+    sky.StarCount = 1000
+    less(stars(0), night * 0.6, "fewer stars")
+    sky.CelestialBodiesShown = false
+    assert(stars(0) == 0)
+"#,
+    );
+}
+
+#[test]
+fn highlights_are_drawn() {
+    pictures(
+        r#"
+    light.OutdoorAmbient = Color3.fromRGB(120, 120, 120)
+    local at = V(0, 500, 0)
+    local eye = at + V(0, 0, 10)
+    local box = part(V(4, 4, 1), C(at), WHITE)
+    local h = new("Highlight", box, { FillColor = Color3.new(1, 0, 0), OutlineColor = Color3.new(0, 1, 0), FillTransparency = 0 })
+    local function colors(seen, x, y)
+        local r, g, b = seen(x, y)
+        return `{r},{g},{b}`
+    end
+    -- Two pixels of outline, one inside and one outside: the box's edge is here.
+    local edge = 80 + math.round(2 / 9.5 * 50 / math.tan(math.rad(30)))
+    local seen = look(eye, at)
+    assert(colors(seen, 80, 50) == "255,0,0", colors(seen, 80, 50))
+    local green = 0
+    for x = edge - 4, edge + 4 do
+        green += if colors(seen, x, 50) == "0,255,0" then 1 else 0
+    end
+    assert(green == 2, green)
+    -- Half of a fill mixes in what is shown.
+    h.FillTransparency, h.OutlineTransparency = 0.5, 1
+    local r, g = look(eye, at)(80, 50)
+    h.Enabled = false
+    local r0, g0 = look(eye, at)(80, 50)
+    assert(math.abs(r - (r0 + 255) / 2) <= 1 and math.abs(g - g0 / 2) <= 1, `{r} {g} {r0} {g0}`)
+    h.Enabled, h.FillTransparency = true, 0
+    -- It shows through what is in front, unless it is Occluded.
+    local wall = part(V(10, 10, 1), C(at + V(0, 0, 3)), WHITE)
+    seen = look(eye, at)
+    assert(colors(seen, 80, 50) == "255,0,0", colors(seen, 80, 50))
+    h.DepthMode = Enum.HighlightDepthMode.Occluded
+    seen = look(eye, at)
+    assert(colors(seen, 80, 50) ~= "255,0,0", colors(seen, 80, 50))
+    wall:Destroy()
+    seen = look(eye, at)
+    assert(colors(seen, 80, 50) == "255,0,0", colors(seen, 80, 50))
+    -- A Model's marks its parts, but the nearest one to a part wins, and what is
+    -- see-through has none.
+    local model = new("Model", workspace)
+    local other = part(V(2, 2, 1), C(at + V(4, 0, 0)), WHITE)
+    box.Parent, other.Parent = model, model
+    new("Highlight", model, { FillColor = Color3.new(0, 0, 1), FillTransparency = 0, OutlineTransparency = 1 })
+    seen = look(eye, at)
+    assert(colors(seen, 80, 50) == "255,0,0" and colors(seen, 80 + 36, 50) == "0,0,255", colors(seen, 116, 50))
+    other.Transparency = 0.5
+    assert(colors(look(eye, at), 116, 50) ~= "0,0,255")
+    -- One elsewhere has an Adornee.
+    h.Parent, h.Adornee = game:GetService("ReplicatedStorage"), box
+    seen = look(eye, at)
+    assert(colors(seen, 80, 50) == "255,0,0", colors(seen, 80, 50))
+"#,
+    );
+}
+
+#[test]
+fn adornments_are_drawn() {
+    pictures(
+        r#"
+    light.OutdoorAmbient = Color3.fromRGB(100, 100, 100)
+    local at = V(0, 500, 0)
+    local eye = at + V(0, 0, 10)
+    local RED = Color3.new(1, 0, 0)
+    local box = part(V(4, 4, 1), C(at), WHITE)
+    local function colors(seen, x, y)
+        local r, g, b = seen(x, y)
+        return if r > 150 and g < 40 and b < 40 then "red" elseif math.max(r, g, b) < 20 then "none" else "other"
+    end
+    -- How many pixels are red along a line through the middle.
+    local function across(seen, y)
+        local n = 0
+        for x = 0, 159 do
+            n += if colors(seen, x, y or 50) == "red" then 1 else 0
+        end
+        return n
+    end
+    local function shown(class, more, on)
+        local o = new(class, workspace, { Adornee = on or box, Color3 = RED })
+        for k, v in more or {} do
+            o[k] = v
+        end
+        return o
+    end
+    -- A stud is about nine pixels here. Bars go half inside and half outside of the box.
+    local sel = shown("SelectionBox", { LineThickness = 0.5 })
+    local n = across(look(eye, at))
+    assert(math.abs(n - 18) <= 2, n)
+    -- One too thin to see is a line, and SurfaceTransparency covers its sides.
+    sel.LineThickness = 0.005
+    local function thin(seen)
+        local n = 0
+        for x = 0, 159 do
+            local r, g = seen(x, 50)
+            n += if r > g + 40 then 1 else 0
+        end
+        return n
+    end
+    n = thin(look(eye, at))
+    assert(n >= 2 and n <= 6, n)
+    sel.SurfaceTransparency, sel.SurfaceColor3 = 0, RED
+    assert(colors(look(eye, at), 80, 50) == "red")
+    sel.Visible = false
+    assert(across(look(eye, at)) == 0)
+    sel:Destroy()
+    -- Its color is its own whatever the light, and as large as it says.
+    local function wide(class, more, x, y)
+        local o = shown(class, more)
+        local seen = look(eye, at)
+        o:Destroy()
+        return across(seen, y), if x then colors(seen, x, y or 50) else nil
+    end
+    local front = C(0, 0, 2)
+    n = wide("BoxHandleAdornment", { Size = V(2, 2, 1), CFrame = front })
+    assert(math.abs(n - 23) <= 1, n)
+    n = wide("SphereHandleAdornment", { Radius = 1, CFrame = front })
+    assert(math.abs(n - 21) <= 1, n)
+    n = wide("CylinderHandleAdornment", { Radius = 1, Height = 1, CFrame = front })
+    assert(math.abs(n - 23) <= 1, n)
+    -- A tube, and the part of one that starts to the right and goes up.
+    local ring, middle = wide("CylinderHandleAdornment", { Radius = 1, InnerRadius = 0.5, Height = 1, CFrame = front }, 80)
+    assert(math.abs(ring - 11) <= 2 and middle ~= "red", ring)
+    assert(select(2, wide("CylinderHandleAdornment", { Radius = 2, Height = 1, Angle = 90, CFrame = front }, 90, 40)) == "red")
+    assert(select(2, wide("CylinderHandleAdornment", { Radius = 2, Height = 1, Angle = 90, CFrame = front }, 70, 40)) ~= "red")
+    assert(select(2, wide("CylinderHandleAdornment", { Radius = 2, Height = 1, Angle = 90, CFrame = front }, 90, 60)) ~= "red")
+    -- Cones and pyramids point along -Z, so from here they have a flat base.
+    n = wide("ConeHandleAdornment", { Radius = 1, Height = 1, CFrame = front })
+    assert(math.abs(n - 21) <= 1, n)
+    n = wide("PyramidHandleAdornment", { Size = 2, Height = 1, Sides = 4, CFrame = front })
+    assert(math.abs(n - 21) <= 1, n)
+    -- A line's thickness is of the screen, wherever it is.
+    local up = CFrame.Angles(math.pi / 2, 0, 0)
+    local near = wide("LineHandleAdornment", { Length = 3, Thickness = 10, CFrame = C(0, 0, 4) * up }, nil, 45)
+    local far = wide("LineHandleAdornment", { Length = 3, Thickness = 10, CFrame = C(0, 0, 1) * up }, nil, 45)
+    assert(near == far and math.abs(near - 6) <= 1, `{near} {far}`)
+    -- AlwaysOnTop is drawn over what hides it, by ZIndex and with its plain color, but
+    -- not on a capture without the interface.
+    local a = shown("BoxHandleAdornment", { Size = V(1, 1, 1), AlwaysOnTop = true, ZIndex = 1 })
+    local b = shown("BoxHandleAdornment", { Size = V(2, 2, 0.5), AlwaysOnTop = true, ZIndex = 0, Color3 = Color3.new(0, 1, 0) })
+    local r = look(eye, at)(80, 50)
+    assert(r == 255, r)
+    b.ZIndex = 2
+    local _, g = look(eye, at)(80, 50)
+    assert(g == 255, g)
+    assert(buffer.readu8(headless.screenshot(p, { Interface = false }).Pixels, (50 * 160 + 80) * 4 + 1) < 200)
+    b:Destroy()
+    a:Destroy()
+    -- XRay shows through, by half.
+    a = shown("BoxHandleAdornment", { Size = V(1, 1, 0.5), Shading = Enum.AdornShading.XRay })
+    local mixed = { look(eye, at)(80, 50) }
+    a:Destroy()
+    local none = { look(eye, at)(80, 50) }
+    assert(mixed[1] > none[1] + 30 and mixed[2] < none[2] - 20 and mixed[2] > 0, table.concat(mixed, ","))
+    -- Those of a wireframe are a pixel wide.
+    local wire = shown("WireframeHandleAdornment")
+    headless.client(p, [==[
+        local w = workspace:WaitForChild("WireframeHandleAdornment")
+        w:AddLine(Vector3.new(-1, -1, 1), Vector3.new(1, 1, 1))
+    ]==])
+    n = thin(look(eye, at))
+    assert(n >= 1 and n <= 3, n)
+    wire:Destroy()
+    -- Handles stand two studs off each face, see-through, and only where the player's
+    -- PlayerGui has them.
+    headless.create("PlayerGui").Parent = p
+    local h = new("Handles", p.PlayerGui, { Adornee = box, Color3 = RED })
+    local side = 80 + math.round(4 / 10 * 50 / math.tan(math.rad(30)))
+    local hr, hg = look(eye, at)(side + 2, 50)
+    assert(hr > hg + 60, `{hr} {hg}`)
+    h.Style = Enum.HandlesStyle.Movement
+    hr, hg = look(eye, at)(side, 50)
+    assert(hr > hg, `{hr} {hg}`)
+    h:Destroy()
+    new("ArcHandles", p.PlayerGui, { Adornee = box })
+    local reach = 80 + math.round((V(4, 4, 1).Magnitude / 2 + 2) / 10 * 50 / math.tan(math.rad(30)))
+    local ar, ag, ab = look(eye, at)(reach + 2, 50)
+    assert(ag > ab + 60, `{ar} {ag} {ab}`)
+"#,
+    );
+}
+
+#[test]
+fn what_moves_still_sends_its_changes() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+            local p = game.Players:GetPlayers()[1]
+            local theirs = headless.clientGame(p)
+            local RS = game:GetService("ReplicatedStorage")
+            local function try(name, class, change)
+                local from = Instance.new("Folder")
+                from.Parent = workspace
+                local o = Instance.new(class)
+                o.Name, o.Parent = name, from
+                task.wait(0.1)
+                change(o, from)
+                task.wait(0.2)
+                return (theirs.ReplicatedStorage:FindFirstChild(name) or theirs.Workspace:FindFirstChild(name, true)).Value
+            end
+            -- In the same step, after it moved and before.
+            assert(try("after", "NumberValue", function(o)
+                o.Parent = RS
+                o.Value = 5
+            end) == 5)
+            assert(try("before", "NumberValue", function(o)
+                o.Value = 5
+                o.Parent = RS
+            end) == 5)
+            -- What it points at too, and what is made and moved at once.
+            assert(try("points", "ObjectValue", function(o, from)
+                o.Parent = RS
+                o.Value = from
+            end).ClassName == "Folder")
+            local n = Instance.new("NumberValue")
+            n.Name, n.Parent = "fresh", workspace
+            n.Parent, n.Value = RS, 7
+            task.wait(0.2)
+            assert(theirs.ReplicatedStorage.fresh.Value == 7)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn lamps_light_what_is_drawn() {
     pictures(
         r#"

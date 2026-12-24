@@ -52,6 +52,30 @@ return function(host, env)
 		{ 18 + 1 / 3, 0, 0, 0 },
 		{ 24, 0, 0, 0 },
 	}
+	-- How bright the stars are and what part of them shows, from what hour on.
+	local STARS = {
+		{ 0, 1, 1 },
+		{ 5.25, 0.37, 1 },
+		{ 6.25, 0.37, 0.66 },
+		{ 7.25, 0, 0 },
+		{ 16.75, 0.37, 0.66 },
+		{ 17.75, 0.37, 1 },
+		{ 18.75, 1, 1 },
+	}
+	-- How bright the moon is.
+	local PALE = {
+		{ 0, 1 },
+		{ 5, 1 },
+		{ 5.5, 0.96 },
+		{ 6, 0.96 },
+		{ 6.2, 0.52 },
+		{ 6.5, 0.1 },
+		{ 17.5, 0.1 },
+		{ 18, 0.91 },
+		{ 18 + 1 / 3, 1 },
+		{ 24, 1 },
+	}
+	local MOON = "rbxasset://sky/moon.jpg"
 	-- The rest of the light a white face gets from the sky outside the day, in
 	-- thousandths: one facing up, and one facing sideways.
 	local FAINT = {
@@ -215,6 +239,8 @@ return function(host, env)
 		return trusses[key]
 	end
 	local LOOKS = host.looks
+	-- Where Highlights and adornments may be apart from the Workspace.
+	local ELSEWHERE = { "Players", "CoreGui", "Lighting", "ReplicatedStorage", "ReplicatedFirst" }
 	-- Whether the place shows the materials of 2022. Its file says so under another name.
 	local function renewed()
 		local ok, on = pcall(host.rawGet, env.game:GetService("MaterialService"), "Use2022MaterialsXml")
@@ -644,11 +670,72 @@ return function(host, env)
 		end
 	end
 
+	-- The sun and the moon as a Sky shows them, or as they are without one.
+	local function bodies(lighting, sky)
+		local out = {}
+		if sky and not sky.CelestialBodiesShown then
+			return out
+		end
+		local seen = {}
+		local function add(at, size, content, own)
+			local uri = if content then content.Uri else own
+			local picture = host.pictureOf(content or Content.fromUri(own), seen, {}, 1, true)
+			-- One that can't be loaded is not shown, but without Studio its own look much the
+			-- same.
+			if picture or uri == own then
+				table.insert(out, { at = parts3(at), size = size, picture = picture, bright = if own == MOON then hourly(PALE, lighting.ClockTime)[1] else 0.8, moon = own == MOON })
+			end
+		end
+		add(lighting:GetSunDirection(), if sky then sky.SunAngularSize else 21, sky and sky.SunTextureContent, "rbxasset://sky/sun.jpg")
+		add(lighting:GetMoonDirection(), if sky then sky.MoonAngularSize else 11, sky and sky.MoonTextureContent, MOON)
+		return out
+	end
+	-- The sky as a Sky paints it, or Studio's own where one of its pictures can't be loaded.
+	local painted = {}
+	local SIDES = { "SkyboxFrontContent", "SkyboxBackContent", "SkyboxLeftContent", "SkyboxRightContent", "SkyboxUpContent", "SkyboxDownContent" }
+	local function heavens(sky)
+		if not sky then
+			return host.studioSky(false)
+		end
+		local uris, own = {}, true
+		for i, key in SIDES do
+			uris[i] = sky[key].Uri or ""
+			own = own and string.match(uris[i], "^rbxasset://textures/sky/sky512_%w%w%.tex$") ~= nil
+		end
+		local out
+		if not own then
+			local seen, list, parts = {}, {}, {}
+			for i, key in SIDES do
+				local picture = if uris[i] ~= "" then host.pictureOf(sky[key], seen, {}, 1, true) else nil
+				if not picture then
+					break
+				end
+				list[i], parts[i] = picture, picture:key()
+			end
+			if #parts == 6 then
+				local key = table.concat(parts, " ")
+				out = painted[key] or host.paintedSky(list)
+				-- One at a time is enough, and most places have just one.
+				painted = { [key] = out }
+			end
+		end
+		out = out or host.studioSky(false)
+		local turn = sky.SkyboxOrientation
+		if turn ~= Vector3.zero then
+			out = host.turnedSky(out, parts(CFrame.fromEulerAngles(math.rad(turn.X), math.rad(turn.Y), math.rad(turn.Z), Enum.RotationOrder.ZXY)))
+		end
+		return out
+	end
+
 	-- What makes light of the settings of a Lighting.
 	local function lit(lighting)
 		local inside, outside = lighting.Ambient, lighting.OutdoorAmbient
 		local hour = lighting.ClockTime
 		local sky = lighting:FindFirstChildOfClass("Sky")
+		local stars = STARS[1]
+		for _, step in STARS do
+			stars = if hour >= step[1] then step else stars
+		end
 		local sun = lighting:GetSunDirection()
 		if hour < 5 or hour > 19 then
 			sun = lighting:GetMoonDirection()
@@ -686,11 +773,13 @@ return function(host, env)
 			low = hourly(LOW, hour),
 			high = hourly(HIGH, hour),
 			faint = hourly(FAINT, hour),
-			bodies = not sky or sky.CelestialBodiesShown,
+			bodies = bodies(lighting, sky),
 			sunAt = parts3(lighting:GetSunDirection()),
-			sunSize = if sky then sky.SunAngularSize else 21,
-			moonAt = parts3(lighting:GetMoonDirection()),
-			moonSize = if sky then sky.MoonAngularSize else 11,
+			-- Without a Sky they are as a new one's.
+			stars = if not sky then 3000 elseif sky.CelestialBodiesShown then sky.StarCount else 0,
+			night = stars[2],
+			share = stars[3],
+			clock = host.clock(),
 			realistic = realistic,
 			fog = not air and { lighting.FogStart, lighting.FogEnd } or nil,
 			fogColor = rgb(lighting.FogColor),
@@ -710,7 +799,38 @@ return function(host, env)
 
 	-- Adds the parts among some objects to a scene. It gives the lights among them, and
 	-- the looks each part has there.
-	local function put(scene, list)
+	-- The Highlights that show, wherever they are, by the part or Model they are on. The
+	-- last one wins.
+	local function marked(game, scene, list)
+		local out
+		local function add(all)
+			for _, o in all do
+				if o.ClassName ~= "Highlight" or not o.Enabled then
+					continue
+				end
+				local on = o.Adornee or o.Parent
+				if on and (on:IsA("BasePart") or on:IsA("Model")) and not on:IsA("Terrain") then
+					out = out or {}
+					out[on] = scene:mark({
+						fill = parts3(Vector3.new(o.FillColor.R, o.FillColor.G, o.FillColor.B)),
+						fillPart = 1 - o.FillTransparency,
+						edge = parts3(Vector3.new(o.OutlineColor.R, o.OutlineColor.G, o.OutlineColor.B)),
+						edgePart = 1 - o.OutlineTransparency,
+						over = o.DepthMode == Enum.HighlightDepthMode.AlwaysOnTop,
+					})
+				end
+			end
+		end
+		add(list)
+		for _, name in ELSEWHERE do
+			local from = game:FindService(name)
+			if from then
+				add(from:GetDescendants())
+			end
+		end
+		return out
+	end
+	local function put(scene, list, marks)
 		local PARTS = if renewed() then LOOKS.parts2022 else LOOKS.parts
 		table.clear(found)
 		local seen, lamps, looks = {}, {}, {}
@@ -767,6 +887,10 @@ return function(host, env)
 				continue
 			end
 			local surface = PARTS[material] or PARTS.Plastic
+			local mark, at = nil, marks and o
+			while at and not mark do
+				mark, at = marks[at], at.Parent
+			end
 			local look = {
 				color = if material == "Neon" then rgb(o.Color) else under(o.Color, surface[1], surface[2]),
 				part = { 1, 1, 1 },
@@ -778,6 +902,7 @@ return function(host, env)
 				bright = material == "Neon",
 				shadow = o.CastShadow and clear <= 0.75,
 				whole = true,
+				mark = mark,
 				mirror = if material == "Glass" or string.find(material, "Plastic") then math.clamp(o.Reflectance, 0, 1) else 0,
 			}
 			local first = scene:next()
@@ -788,7 +913,25 @@ return function(host, env)
 	end
 
 	local plumes = host.plumes(host, env)
-	function views.draw(canvas, game, w, h, boards)
+	local rigging = host.rigging(host)
+	-- The adornments of the Workspace and of what else may hold them.
+	local HOLDERS = { "Players", "CoreGui" }
+	local function rigs(game, list)
+		local out = {}
+		local function add(from)
+			for _, o in from do
+				if o:IsA("GuiBase3d") then
+					table.insert(out, o)
+				end
+			end
+		end
+		add(list)
+		for _, name in HOLDERS do
+			add(game:GetService(name):GetDescendants())
+		end
+		return out
+	end
+	function views.draw(canvas, game, w, h, boards, dense)
 		local world = game:GetService("Workspace")
 		local camera = world.CurrentCamera
 		if not camera then
@@ -798,9 +941,10 @@ return function(host, env)
 		local set = lit(lighting)
 		effects(set, lighting, camera)
 		set.w, set.h, set.fov, set.camera = w, h, camera.FieldOfView, parts(camera.CFrame)
-		set.sky, set.room = host.studioSky(false), host.studioSky(true)
+		set.sky, set.room = heavens(lighting:FindFirstChildOfClass("Sky")), host.studioSky(true)
 		local scene = host.scene(set)
-		local lamps, looks = put(scene, world:GetDescendants())
+		local list = world:GetDescendants()
+		local lamps, looks = put(scene, list, marked(game, scene, list))
 		for _, o in lamps do
 			lamp(scene, o, looks)
 		end
@@ -809,6 +953,7 @@ return function(host, env)
 			ground(scene, terrain)
 		end
 		plumes(scene, world, camera)
+		rigging(scene, rigs(game, list), world, camera, { high = h, dense = h / camera.ViewportSize.Y, shown = dense ~= nil }, packed, {})
 		for _, b in boards do
 			local own = looks[b.on]
 			scene:board(b.size, parts(b.at), {
@@ -860,14 +1005,14 @@ return function(host, env)
 			low = if sky then hourly(LOW, 12) else { 1, 1, 1 },
 			high = if sky then hourly(HIGH, 12) else { 1, 1, 1 },
 			faint = hourly(FAINT, 12),
-			bodies = false,
-			sunAt = { 0, 1, 0 },
-			sunSize = 0,
-			moonAt = { 0, -1, 0 },
-			moonSize = 0,
+			bodies = {},
+			stars = 0,
+			night = 0,
+			share = 0,
+			clock = 0,
 			realistic = true,
 			blur = 0,
-			sky = if sky then host.studioSky(false) else host.flatSky(),
+			sky = if sky then heavens(sky) else host.flatSky(),
 			room = host.studioSky(true),
 		})
 		put(scene, frame:GetDescendants())

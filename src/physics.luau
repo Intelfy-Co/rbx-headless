@@ -1778,6 +1778,7 @@ return function(host, env, world, heartbeat, signal)
 				"viewports",
 				"embers",
 				"plumes",
+				"rigging",
 				"sparks",
 			}
 		do
