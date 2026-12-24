@@ -19356,6 +19356,8 @@ fn animation_clip_provider_registers_and_loads_clips() {
         assert(#id == 32 and ksp:RegisterKeyframeSequence(seq) == id)
         local copy = acp:GetAnimationClipAsync(id)
         assert(copy ~= seq and copy.Name == "Wave" and copy:IsA("KeyframeSequence"))
+        fails("can only be used in Solo mode", "RegisterActiveAnimationClip", seq)
+        headless.runMode = true
         local active = acp:RegisterActiveAnimationClip(seq)
         assert(active == "active://0" and acp:GetAnimationClipAsync(active) == seq)
         -- A CurveAnimation keeps its curves and plays on a rig.

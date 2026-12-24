@@ -112,7 +112,7 @@ return function(host)
 	-- good as missing, and other weights change nothing.
 	function host.posesOf(data)
 		local lists, byKey, times = {}, {}, {}
-		for _, k in data.keyframes or {} do
+		for _, k in data.samples or data.keyframes or {} do
 			table.insert(times, k.time)
 			for name, pose in k.poses or {} do
 				local entry = if typeof(pose) == "CFrame" then { CFrame = pose } else pose
@@ -127,7 +127,8 @@ return function(host)
 				local key = if under then `{name}\0{under}` else name
 				local list = byKey[key]
 				if not list then
-					list = { name = name, under = under }
+					-- A curve clip without a Rotation channel says nothing of the rotation.
+					list = { name = name, under = under, turns = not entry.still }
 					byKey[key] = list
 					table.insert(lists, list)
 				end
@@ -142,7 +143,16 @@ return function(host)
 		end
 		table.sort(times)
 		local last = if isEven(lists, times) then times[#times] else nil
-		for _, list in lists do
+		-- A curve clip's joints choose among its Folders of their name.
+		if data.folders then
+			local byName = {}
+			for _, f in data.folders do
+				byName[f.name] = byName[f.name] or {}
+				table.insert(byName[f.name], { under = f.under, list = f.key and byKey[f.key] })
+			end
+			lists.byName = byName
+		end
+		for _, list in ipairs(lists) do
 			table.sort(list, function(a, b)
 				return a.time < b.time
 			end)
@@ -214,9 +224,32 @@ return function(host)
 	-- What tracks make of each joint's Transform. Those of the highest priority count by
 	-- their weights, up to 1 in all, each lower priority for what is left, and the rest is
 	-- the joint's own rest. Weights in one priority that add up to more than 1 count for
-	-- more in the rotation, though not in the position.
+	-- more in the rotation, though not in the position. A clip that does not turn a joint
+	-- takes up its share without pulling the rotation back.
 	function host.mixPoses(tracks, joints)
 		local mixed = {}
+		local function add(t, rank, w, joint, list)
+			local levels = mixed[joint]
+			if not levels then
+				levels = {}
+				mixed[joint] = levels
+			end
+			local at = w > 0 and sample(list, t.TimePosition)
+			if at then
+				local level
+				for _, l in levels do
+					if l.rank == rank then
+						level = l
+					end
+				end
+				if not level then
+					level = { rank = rank, total = 0 }
+					table.insert(levels, level)
+				end
+				level.total += w
+				table.insert(level, { at, w, list.turns })
+			end
+		end
 		for _, t in tracks do
 			local w = max(t.WeightCurrent, 0)
 			if not t._poses then
@@ -224,36 +257,28 @@ return function(host)
 			end
 			-- Core is the lowest priority, though its value is the highest.
 			local rank = if t.Priority == Enum.AnimationPriority.Core then -1 else t.Priority.Value
-			for _, list in t._poses do
-				local joint
-				for _, j in joints[list.name] or {} do
-					if not list.under or list.under == above(j) then
-						joint = j
-						break
-					end
-				end
-				if not joint then
-					continue
-				end
-				local levels = mixed[joint]
-				if not levels then
-					levels = {}
-					mixed[joint] = levels
-				end
-				local at = w > 0 and sample(list, t.TimePosition)
-				if at then
-					local level
-					for _, l in levels do
-						if l.rank == rank then
-							level = l
+			-- In a curve clip a joint follows the Folder of its part's name in one of its
+			-- parent's, even an empty one, or else the first of its name.
+			for name, folders in t._poses.byName or {} do
+				for _, joint in joints[name] or {} do
+					local from, chosen = above(joint), folders[1]
+					for _, f in folders do
+						if f.under == from then
+							chosen = f
+							break
 						end
 					end
-					if not level then
-						level = { rank = rank, total = 0 }
-						table.insert(levels, level)
+					if chosen.list then
+						add(t, rank, w, joint, chosen.list)
 					end
-					level.total += w
-					table.insert(level, { at, w })
+				end
+			end
+			for _, list in ipairs(if t._poses.byName then {} else t._poses) do
+				for _, j in joints[list.name] or {} do
+					if not list.under or list.under == above(j) then
+						add(t, rank, w, j, list)
+						break
+					end
 				end
 			end
 		end
@@ -273,6 +298,9 @@ return function(host)
 				for _, one in ipairs(level) do
 					local at, w = one[1], one[2] / level.total * share
 					x, y, z = x + at[1] * w, y + at[2] * w, z + at[3] * w
+					if not one[3] then
+						continue
+					end
 					w *= max(level.total, 1)
 					if a * at[4] + b * at[5] + c * at[6] + d * at[7] < 0 then
 						w = -w

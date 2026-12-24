@@ -9,8 +9,8 @@ return function(host, env)
 	-- places, clones and clients' copies carry them: a version, a count and the keys,
 	-- then a version, a count and the times in ticks of 1/2400 second. A FloatCurve key
 	-- is its interpolation, which tangents it sets (1 left, 2 right), its value and both
-	-- tangents; a RotationCurve key is its interpolation plus 12, a quaternion and two
-	-- unused floats; a marker is a zero-terminated string.
+	-- tangents; a RotationCurve key is its interpolation plus 12, a quaternion and both
+	-- tangents; a marker is a zero-terminated string.
 	local TICKS = 2400
 	local curves = {}
 	local function snap(time)
@@ -41,13 +41,18 @@ return function(host, env)
 		RotationCurve = {
 			version = 1,
 			read = function(blob, at)
-				local mode, x, y, z, w, _, _, after = string.unpack("<Bffffff", blob, at)
-				return env.RotationCurveKey.new(0, CFrame.new(0, 0, 0, x, y, z, w), MODES[mode % 4]), after
+				local mode, x, y, z, w, left, right, after = string.unpack("<Bffffff", blob, at)
+				local k = env.RotationCurveKey.new(0, CFrame.new(0, 0, 0, x, y, z, w), MODES[mode % 4])
+				k.LeftTangent = left
+				if mode % 4 == 2 then
+					k.RightTangent = right
+				end
+				return k, after
 			end,
 			write = function(k)
 				local axis, angle = host.axisAngle(k.Value)
 				local v = axis * math.sin(angle / 2)
-				return string.pack("<Bffffff", 12 + BYTES[k.Interpolation], v.X, v.Y, v.Z, math.cos(angle / 2), 0, 0)
+				return string.pack("<Bffffff", 12 + BYTES[k.Interpolation], v.X, v.Y, v.Z, math.cos(angle / 2), k.LeftTangent or 0, k.RightTangent or 0)
 			end,
 		},
 		MarkerCurve = {
@@ -305,7 +310,8 @@ return function(host, env)
 	method("FloatCurve", "GetValueAtTime", function(c, time)
 		return sample(c, number(time, 2))
 	end)
-	-- Rotations turn along the shortest arc, eased at both ends of a cubic segment.
+	-- Rotations turn along the shortest arc. A cubic segment's tangents are in shares of
+	-- that turn a second, 0 unless set, and may take it past either end.
 	-- An empty curve reads nil, as in Studio, though the reference says identity.
 	method("RotationCurve", "GetValueAtTime", function(c, time)
 		number(time, 2)
@@ -320,7 +326,12 @@ return function(host, env)
 		end
 		local t = (time - a.Time) / (b.Time - a.Time)
 		if a.Interpolation == Mode.Cubic then
-			t = t * t * (3 - 2 * t)
+			local h, t2, t3 = b.Time - a.Time, t * t, t * t * t
+			t = 3 * t2 - 2 * t3 + (a.RightTangent or 0) * h * (t3 - 2 * t2 + t) + (b.LeftTangent or 0) * h * (t3 - t2)
+			if t < 0 or t > 1 then
+				local axis, angle = host.axisAngle(a.Value:Inverse() * b.Value)
+				return if angle == 0 then a.Value else a.Value * CFrame.fromAxisAngle(axis, angle * t)
+			end
 		end
 		return a.Value:Lerp(b.Value, t)
 	end)

@@ -99,11 +99,30 @@ return function(host, env)
 		return { length = length, looped = seq.Loop, priority = seq.Priority, keyframes = keyframes, markers = markers }
 	end
 	-- A CurveAnimation as an animation fixture. Each Folder is a joint, wherever it is
-	-- nested, whose Position and Rotation curves pose it, sampled on every 60 Hz frame
-	-- and at the last key; MarkerCurves fire under their names. Curves for other
+	-- nested, whose Position and Rotation curves pose it. As in Studio they are sampled 30
+	-- times a second, up to the first sample at or past the last key, and only channels in
+	-- a Folder count for the length. MarkerCurves in a Folder or right under the clip fire
+	-- under their names, and a keyframe called End is reached at the end. Curves for other
 	-- channels, such as FaceControls, pose nothing here.
+	local function poseAt(position, rotation, time)
+		local cf = CFrame.identity
+		if rotation then
+			cf = if rotation:IsA("RotationCurve") then rotation:GetValueAtTime(time) or cf else rotation:GetRotationAtTime(time)
+		end
+		if position then
+			local v = position:GetValueAtTime(time)
+			cf += Vector3.new(v[1] or 0, v[2] or 0, v[3] or 0)
+		end
+		return cf
+	end
+	local CURVES = { FloatCurve = true, Vector3Curve = true, EulerRotationCurve = true, RotationCurve = true, MarkerCurve = true }
+	local function channelsOf(folder)
+		local position, rotation = folder:FindFirstChild("Position"), folder:FindFirstChild("Rotation")
+		return if position and position:IsA("Vector3Curve") then position else nil,
+			if rotation and (rotation:IsA("RotationCurve") or rotation:IsA("EulerRotationCurve")) then rotation else nil
+	end
 	local function curveClip(anim)
-		local joints, markers, length = {}, {}, 0
+		local joints, folders, markers, length = {}, {}, {}, 0
 		local function last(curve)
 			if curve:IsA("FloatCurve") or curve:IsA("RotationCurve") then
 				for _, k in curve:GetKeys() do
@@ -112,43 +131,76 @@ return function(host, env)
 			end
 		end
 		for _, d in anim:GetDescendants() do
-			if d:IsA("MarkerCurve") then
+			if d:IsA("MarkerCurve") and (d.Parent == anim or d.Parent:IsA("Folder")) then
 				for _, m in d:GetMarkers() do
 					table.insert(markers, { name = d.Name, time = m.Time, value = m.Value })
-					length = math.max(length, m.Time)
+					if d.Parent ~= anim then
+						length = math.max(length, m.Time)
+					end
 				end
 			elseif d:IsA("Folder") then
-				local position, rotation = d:FindFirstChild("Position"), d:FindFirstChild("Rotation")
-				position = position and position:IsA("Vector3Curve") and position or nil
-				rotation = rotation and (rotation:IsA("RotationCurve") or rotation:IsA("EulerRotationCurve")) and rotation or nil
-				if position or rotation then
+				local position, rotation = channelsOf(d)
+				local key = if position or rotation then #joints + 1 else nil
+				if key then
 					table.insert(joints, { name = d.Name, position = position, rotation = rotation })
 				end
+				table.insert(folders, { name = d.Name, under = d.Parent.Name, key = key })
 			end
-			-- A curve right under the clip is no channel of a joint.
-			if d.Parent ~= anim then
+			-- A curve right under the clip is no channel of a joint, nor are its own curves.
+			local over = d.Parent
+			if over ~= anim and (over.Parent ~= anim or over:IsA("Folder")) then
 				last(d)
 			end
 		end
-		local keyframes = {}
-		for i = 0, if joints[1] then math.ceil(length * 60 - 1e-6) else -1 do
-			local time, poses = math.min(i / 60, length), {}
-			for _, j in joints do
-				local cf = CFrame.identity
-				if j.rotation then
-					cf = if j.rotation:IsA("RotationCurve")
-						then j.rotation:GetValueAtTime(time) or cf
-						else j.rotation:GetRotationAtTime(time)
-				end
-				if j.position then
-					local v = j.position:GetValueAtTime(time)
-					cf += Vector3.new(v[1] or 0, v[2] or 0, v[3] or 0)
-				end
-				poses[j.name] = cf
+		local samples = {}
+		for i = 0, if joints[1] then math.ceil(length * 30 - 1e-6) else -1 do
+			local time, poses = i / 30, {}
+			for key, j in joints do
+				poses[key] = { CFrame = poseAt(j.position, j.rotation, time), still = j.rotation == nil }
 			end
-			table.insert(keyframes, { name = "Keyframe", time = time, poses = poses })
+			table.insert(samples, { time = time, poses = poses })
 		end
-		return { length = length, looped = anim.Loop, priority = anim.Priority, keyframes = keyframes, markers = markers }
+		return {
+			length = length,
+			looped = anim.Loop,
+			priority = anim.Priority,
+			keyframes = { { name = "End", time = length } },
+			samples = samples,
+			folders = folders,
+			markers = markers,
+		}
+	end
+	-- What a Folder of a CurveAnimation may not hold stops the clip from loading.
+	function host.checkClip(clip)
+		if not clip:IsA("CurveAnimation") then
+			return
+		end
+		local function check(folder)
+			for _, child in folder:GetChildren() do
+				if child:IsA("Folder") then
+					check(child)
+					continue
+				end
+				local class, wrong = child.ClassName, nil
+				if child.Name == "Position" then
+					wrong = if class == "Vector3Curve" then nil else "Position channel. Only Vector3Curve is supported"
+				elseif child.Name == "Rotation" then
+					wrong = if class == "EulerRotationCurve" or class == "RotationCurve"
+						then nil
+						else "Rotation channel. Only EulerRotationCurve or RotationCurve is supported"
+				elseif not CURVES[class] then
+					wrong = "miscellaneous channel: Only Curve types are supported"
+				end
+				if wrong then
+					error(`CurveAnimation ({clip.Name})'s descendant ({folder.Name}) has an invalid {wrong}`, 0)
+				end
+			end
+		end
+		for _, child in clip:GetChildren() do
+			if child:IsA("Folder") then
+				check(child)
+			end
+		end
 	end
 	-- Registered IDs: a hash holds a copy of the clip, active://N the clip.
 	local registered, active = {}, 0
@@ -157,6 +209,9 @@ return function(host, env)
 	end
 	function host.registeredClip(id)
 		local seq = registered[id]
+		if seq then
+			host.checkClip(seq)
+		end
 		return seq and host.clipData(seq)
 	end
 	local function serialize(seq)
@@ -228,7 +283,11 @@ return function(host, env)
 		return register(clipArg(clip))
 	end)
 	method("AnimationClipProvider", "RegisterActiveAnimationClip", function(_, clip)
-		return registerActive(clipArg(clip))
+		clip = clipArg(clip)
+		if headless.runMode ~= true then
+			error("Usage error: RegisterActiveKeyframeSequence can only be used in Solo mode.", 0)
+		end
+		return registerActive(clip)
 	end)
 
 	-- A fixture as a KeyframeSequence: a Keyframe for each keyframe, with a Pose for
@@ -270,9 +329,56 @@ return function(host, env)
 		end
 		return seq
 	end
-	-- KeyframeSequenceProvider gives a CurveAnimation as a KeyframeSequence, as in Studio.
+	-- KeyframeSequenceProvider gives a CurveAnimation as a KeyframeSequence, as in Studio: a
+	-- Keyframe every 30th of a second and at the end, with the Folders that hold a curve as
+	-- nested Poses and their FloatCurves as NumberPoses. Loop and Priority do not come along.
+	local function sampled(clip)
+		local seq, data = Instance.new("KeyframeSequence"), curveClip(clip)
+		local at = {}
+		local function keyframe(time)
+			local k = Instance.new("Keyframe")
+			k.Time, k.Parent = time, seq
+			at[math.round(time * 2400)] = k
+			return k
+		end
+		local function build(folder, parent, time)
+			local position, rotation = channelsOf(folder)
+			local pose = Instance.new("Pose")
+			pose.Name, pose.CFrame = folder.Name, poseAt(position, rotation, time)
+			local own, any = position ~= nil or rotation ~= nil, false
+			for _, child in folder:GetChildren() do
+				if child:IsA("Folder") then
+					any = build(child, pose, time) or any
+				elseif child:IsA("FloatCurve") then
+					local number = Instance.new("NumberPose")
+					number.Name, number.Value, number.Parent = child.Name, child:GetValueAtTime(time) or 0, pose
+					own = true
+				end
+			end
+			pose.Weight = if own then 1 else 0
+			if own or any then
+				pose.Parent = parent
+			end
+			return own or any
+		end
+		for i = 0, math.ceil(data.length * 30 - 1e-6) do
+			local time = math.min(i / 30, data.length)
+			local k = keyframe(time)
+			for _, child in clip:GetChildren() do
+				if child:IsA("Folder") then
+					build(child, k, time)
+				end
+			end
+		end
+		for _, entry in data.markers do
+			local m = Instance.new("KeyframeMarker")
+			m.Name, m.Value = entry.name, tostring(entry.value)
+			m.Parent = at[math.round(entry.time * 2400)] or keyframe(entry.time)
+		end
+		return seq
+	end
 	local function asSequence(clip)
-		return if clip:IsA("CurveAnimation") then sequenceOf(curveClip(clip)) else clip:Clone()
+		return if clip:IsA("CurveAnimation") then sampled(clip) else clip:Clone()
 	end
 	local function fixtureOf(id)
 		local all = headless.animations or {}
