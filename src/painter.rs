@@ -2,6 +2,7 @@
 // screenshots: whole device pixels for upright edges, coverage by distance along
 // slanted and round ones, 8-bit blending, and gradients mixed in squared color.
 use crate::fonts;
+use anyhow::Context as _;
 use mlua::{Lua, Result, Table, UserData, UserDataMethods};
 
 type Px = [u8; 4];
@@ -664,8 +665,83 @@ impl Image {
         }
     }
 
-    // Reads a PNG file.
+    // Reads a DDS file of one of the three old kinds of blocks, with the smaller copies in it.
+    fn blocks(b: &[u8]) -> Option<Image> {
+        let word = |at: usize| Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?));
+        let (mut h, mut w) = (word(12)? as usize, word(16)? as usize);
+        let kind = b.get(84..88)?;
+        let long = match kind {
+            b"DXT1" => 8,
+            b"DXT3" | b"DXT5" => 16,
+            _ => return None,
+        };
+        if w == 0 || h == 0 || w > 8192 || h > 8192 {
+            return None;
+        }
+        let mut at = 128;
+        let mut levels = Vec::new();
+        for _ in 0..word(28)?.clamp(1, 14) {
+            let mut out = vec![0; w * h * 4];
+            for i in 0..w.div_ceil(4) * h.div_ceil(4) {
+                let one = b.get(at..at + long)?;
+                at += long;
+                let c = &one[long - 8..];
+                let part = |k: usize| u16::from_le_bytes([c[k], c[k + 1]]);
+                let full = |v: u16| {
+                    let (r, g, b) = (v >> 11, v >> 5 & 63, v & 31);
+                    [r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2].map(|v| v as u32)
+                };
+                let (p, q) = (full(part(0)), full(part(2)));
+                let four = long == 16 || part(0) > part(2);
+                let mix = |a: u32, b: u32| [0, 1, 2].map(|k| (p[k] * a + q[k] * b) / (a + b));
+                let colors = match four {
+                    true => [p, q, mix(2, 1), mix(1, 2)],
+                    false => [p, q, mix(1, 1), [0; 3]],
+                };
+                let picks = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
+                let bits = u64::from_le_bytes(one[..8].try_into().ok()?);
+                let (a, z) = (one[0] as u64, one[1] as u64);
+                for k in 0..16 {
+                    let (x, y) = (i % w.div_ceil(4) * 4 + k % 4, i / w.div_ceil(4) * 4 + k / 4);
+                    if x >= w || y >= h {
+                        continue;
+                    }
+                    let pick = (picks >> (2 * k) & 3) as usize;
+                    let shows = match kind {
+                        b"DXT1" => 255 * (four || pick < 3) as u64,
+                        b"DXT3" => (bits >> (4 * k) & 15) * 17,
+                        _ => match bits >> (16 + 3 * k) & 7 {
+                            0 => a,
+                            1 => z,
+                            v if a > z => ((8 - v) * a + (v - 1) * z) / 7,
+                            6 => 0,
+                            7 => 255,
+                            v => ((6 - v) * a + (v - 1) * z) / 5,
+                        },
+                    };
+                    let to = (y * w + x) * 4;
+                    for (j, v) in colors[pick].iter().enumerate() {
+                        out[to + j] = *v as u8;
+                    }
+                    out[to + 3] = shows as u8;
+                }
+            }
+            levels.push((w, h, out));
+            if w == 1 && h == 1 {
+                break;
+            }
+            (w, h) = ((w / 2).max(1), (h / 2).max(1));
+        }
+        Some(Image {
+            levels: std::sync::Arc::new(levels),
+        })
+    }
+
+    // Reads a PNG or a DDS file.
     fn open(path: &std::path::Path) -> anyhow::Result<Image> {
+        if path.extension().is_some_and(|e| e == "dds") {
+            return Image::blocks(&std::fs::read(path)?).context("Not a DDS file it can read");
+        }
         let file = std::io::BufReader::new(std::fs::File::open(path)?);
         let mut decoder = png::Decoder::new(file);
         decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -1254,12 +1330,14 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             let inside = std::path::Path::new(&name)
                 .components()
                 .all(|c| matches!(c, std::path::Component::Normal(_)));
-            let (Some(dir), Some(stem)) = (crate::native::content(), name.strip_suffix(".png"))
-            else {
+            let Some(dir) = crate::native::content().filter(|_| inside) else {
                 return Ok((None, 1.0));
             };
+            let Some(stem) = name.strip_suffix(".png") else {
+                return Ok((Image::open(&dir.join(name)).ok(), 1.0));
+            };
             let most = dense.ceil().clamp(1.0, 3.0) as u32;
-            let found = (1..=most).rev().filter(|_| inside).find_map(|part| {
+            let found = (1..=most).rev().find_map(|part| {
                 let name = match part {
                     1 => name.clone(),
                     _ => format!("{stem}@{part}x.png"),
@@ -1287,4 +1365,39 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             })
         })?,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Image;
+
+    // A picture of one block: half see-through on the left and full on the right, red but
+    // for a last row of blue.
+    #[test]
+    fn dds_blocks_are_read() {
+        let mut file = vec![0u8; 128];
+        file[12..16].copy_from_slice(&4u32.to_le_bytes());
+        file[16..20].copy_from_slice(&4u32.to_le_bytes());
+        file[28..32].copy_from_slice(&1u32.to_le_bytes());
+        file[84..88].copy_from_slice(b"DXT5");
+        let row: u64 = 1 | 1 << 3;
+        let picks = row | row << 12 | row << 24 | row << 36;
+        file.extend([255, 128]);
+        file.extend(&picks.to_le_bytes()[..6]);
+        file.extend(0xf800u16.to_le_bytes());
+        file.extend(0x001fu16.to_le_bytes());
+        file.extend([0, 0, 0, 0b0101_0101]);
+        let image = Image::blocks(&file).unwrap();
+        assert_eq!(image.size(), (4, 4));
+        let at = |x: f64, y: f64| {
+            image
+                .sample(x, y, 1.0, false, false)
+                .map(|v| v.round() as i32)
+        };
+        assert_eq!(at(3.5, 0.5), [255, 0, 0, 255]);
+        assert_eq!(at(0.5, 0.5)[3], 128);
+        assert_eq!(at(3.5, 3.5), [0, 0, 255, 255]);
+        file[84..88].copy_from_slice(b"DXT2");
+        assert!(Image::blocks(&file).is_none());
+    }
 }

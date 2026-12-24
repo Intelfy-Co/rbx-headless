@@ -1775,6 +1775,9 @@ return function(host, env, world, heartbeat, signal)
 				"views",
 				"boards",
 				"viewports",
+				"embers",
+				"plumes",
+				"sparks",
 			}
 		do
 			INTERNAL[name] = true

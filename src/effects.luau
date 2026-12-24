@@ -1,5 +1,5 @@
--- Particle emitters' live particles and billboards' camera distances. Nothing is
--- rendered: these keep the state scripts and tests can observe. Change listeners
+-- Particle emitters' live particles and billboards' camera distances, as scripts and tests
+-- can observe them; plumes.luau draws them. Change listeners
 -- read raw properties, since they run inside whatever code made the change.
 return function(host, env, heartbeat)
 	local method, headless = host.method, env.headless
@@ -24,7 +24,10 @@ return function(host, env, heartbeat)
 	-- Each emitter keeps its live particles as expiry times on its own clock, which
 	-- runs at its TimeScale. Between changes the clock, Rate's emission and expiry are
 	-- worked out from the settings the emitter had, so nothing steps each frame.
-	local emitters = {}
+	local emitters, flowing, flowTick = {}, {}, nil
+	local sparks = host.sparks(host, env)
+	host.sparks = sparks
+	host.embers = host.embers(host, env, heartbeat)
 	local rng = env.Random.new(host.seed + 5851)
 	local function inWorld(e)
 		local parent = raw(e, "Parent")
@@ -39,19 +42,49 @@ return function(host, env, heartbeat)
 			and (call(parent, "IsA", "BasePart") or call(parent, "IsA", "Attachment"))
 			and call(parent, "FindFirstAncestorOfClass", "Workspace") ~= nil
 	end
+	local advance
 	local function settings(e, state)
 		state.enabled, state.rate = raw(e, "Enabled") == true, math.max(raw(e, "Rate"), 0)
 		state.scale, state.life = math.clamp(raw(e, "TimeScale"), 0, 1), raw(e, "Lifetime")
 		state.inWorld = inWorld(e)
+		if state.seen then
+			state.forces = sparks.forces(e)
+			-- Particles start where the emitter is at the time.
+			flowing[e] = if state.inWorld and state.enabled and state.rate > 0 then state else nil
+			if flowing[e] and not flowTick then
+				flowTick = heartbeat:Connect(function()
+					for e, state in flowing do
+						if host.isDestroyed(e) then
+							flowing[e] = nil
+						elseif state.pose and sparks.pose(e) ~= state.pose then
+							advance(e, state)
+						end
+					end
+					if not next(flowing) then
+						flowTick:Disconnect()
+						flowTick = nil
+					end
+				end)
+			end
+		end
 	end
 	local function lifetime(life)
 		return life.Min + rng:NextNumber() * (life.Max - life.Min)
 	end
+	-- A particle that starts at a time on its emitter's clock.
+	local function begin(e, state, born, at, size, moves)
+		local p = { dies = born + lifetime(state.life) }
+		if at then
+			sparks.start(e, p, born, at, size, moves)
+		end
+		return p
+	end
 	-- Moves an emitter's state to now with the settings it had, then reads them again.
-	local function advance(e, state)
+	function advance(e, state)
 		-- A destroyed emitter has left its DataModel and holds nothing.
 		if host.isDestroyed(e) then
 			emitters[e] = nil
+			flowing[e] = nil
 			table.clear(state.particles)
 			state.inWorld = false
 			return
@@ -65,20 +98,35 @@ return function(host, env, heartbeat)
 			local n = math.floor(amount)
 			-- Particle j leaves at c0 + (j - carry) / rate; ones already gone are skipped.
 			local first = math.max(1, math.ceil(state.carry + rate * (c1 - life.Max - c0)))
+			local at, size, moves
+			if state.seen and n >= first then
+				at, size, moves = sparks.pose(e)
+			end
 			for j = first, n do
 				local born = c0 + (j - state.carry) / rate
-				table.insert(state.particles, born + lifetime(life))
+				local there = at
+				if at and state.pose and state.pose ~= at then
+					there = state.pose:Lerp(at, (born - c0) / step)
+				end
+				table.insert(state.particles, begin(e, state, born, there, size, moves))
 			end
 			state.carry = amount - n
 		end
 		state.clock, state.at = c1, now
 		local kept = {}
-		for _, expiry in state.particles do
-			if expiry > c1 then
-				table.insert(kept, expiry)
+		for _, p in state.particles do
+			if p.dies > c1 then
+				table.insert(kept, p)
 			end
 		end
 		state.particles = kept
+		if state.seen and state.inWorld then
+			state.pose = sparks.pose(e)
+			if state.moved then
+				state.moved = nil
+				sparks.settle(kept, state.forces, c1, state.pose)
+			end
+		end
 		settings(e, state)
 		if not state.inWorld then
 			table.clear(state.particles)
@@ -87,7 +135,7 @@ return function(host, env, heartbeat)
 	-- An emitter is seen when it or an ancestor gets a parent, or when a script uses
 	-- it. One already in a Workspace when first seen has emitted since its DataModel
 	-- started.
-	local function emitter(e)
+	local function emitter(e, new)
 		local state = emitters[e]
 		if state then
 			advance(e, state)
@@ -98,16 +146,20 @@ return function(host, env, heartbeat)
 			state.inWorld = false
 			return state
 		end
+		-- Only clients show them.
+		state.seen = raw(e, "ClassName") == "ParticleEmitter" and host.contextOf ~= nil and host.contextOf(e) ~= nil
 		settings(e, state)
 		if state.inWorld then
 			local dm = call(e, "FindFirstAncestorOfClass", "DataModel")
-			state.at = (host.connectedAt and dm and host.connectedAt[dm]) or 0
+			state.at = if new then host.clock() else (host.connectedAt and dm and host.connectedAt[dm]) or 0
 			advance(e, state)
 		end
 		emitters[e] = state
 		return state
 	end
 	local WATCHED = { Enabled = true, Rate = true, TimeScale = true, Lifetime = true, Parent = true }
+	-- What pushes the particles there are, from now on.
+	local PUSHES = { Drag = true, Acceleration = true, WindAffectsDrag = true }
 
 	-- A billboard's CurrentDistance signals fire on clients when it moves to another
 	-- DistanceStep. Heartbeat is watched only while such a billboard exists.
@@ -145,9 +197,9 @@ return function(host, env, heartbeat)
 		end
 	end
 
-	local function see(obj)
+	local function see(obj, new)
 		if call(obj, "IsA", "ParticleEmitter") or call(obj, "IsA", "ParticleEmitter2D") then
-			emitter(obj)
+			emitter(obj, new)
 		elseif call(obj, "IsA", "BillboardGui") and not billboards[obj] and stored("DistanceStep")(obj) > 0 then
 			watchBillboard(obj, nil)
 		elseif call(obj, "IsA", "Trail") then
@@ -156,7 +208,17 @@ return function(host, env, heartbeat)
 	end
 	host.watchChanges(function(o, key)
 		local state = emitters[o]
-		if state and WATCHED[key] then
+		if state and state.seen and PUSHES[key] then
+			state.moved = true
+			advance(o, state)
+		elseif key == "GlobalWind" then
+			for e, s in emitters do
+				if s.seen and raw(e, "WindAffectsDrag") then
+					s.moved = true
+					advance(e, s)
+				end
+			end
+		elseif state and WATCHED[key] then
 			advance(o, state)
 		end
 		if key ~= "Parent" then
@@ -174,7 +236,7 @@ return function(host, env, heartbeat)
 			return
 		end
 		if not state then
-			see(o)
+			see(o, true)
 		end
 		if
 			call(o, "FindFirstChildWhichIsA", "ParticleEmitter", true)
@@ -184,7 +246,7 @@ return function(host, env, heartbeat)
 		then
 			for _, d in call(o, "GetDescendants") do
 				if not emitters[d] then
-					see(d)
+					see(d, true)
 				end
 			end
 		end
@@ -192,7 +254,19 @@ return function(host, env, heartbeat)
 
 	-- Emit adds particles, 16 by default, to an emitter in the Workspace, each living
 	-- a random time in its Lifetime range on the emitter's clock. headless.emitted
-	-- counts them all.
+	-- counts them all. The server's Emit and Clear reach every client's copy as well.
+	local function emit(e, n)
+		local state = emitter(e)
+		if state.inWorld then
+			local at, size, moves
+			if state.seen then
+				at, size, moves = sparks.pose(e)
+			end
+			for _ = 1, n do
+				table.insert(state.particles, begin(e, state, state.clock, at, size, moves))
+			end
+		end
+	end
 	for _, class in { "ParticleEmitter", "ParticleEmitter2D" } do
 		method(class, "Emit", function(e, n)
 			n = if n == nil then 16 else n
@@ -201,16 +275,29 @@ return function(host, env, heartbeat)
 			end
 			n = math.max(0, math.floor(n))
 			headless.emitted = (headless.emitted or 0) + n
-			local state = emitter(e)
-			if state.inWorld then
-				for _ = 1, n do
-					table.insert(state.particles, state.clock + lifetime(state.life))
-				end
+			emit(e, n)
+			if host.echo then
+				host.echo(e, function(copy)
+					emit(copy, n)
+				end)
 			end
 		end)
 		method(class, "Clear", function(e)
 			table.clear(emitter(e).particles)
+			if host.echo then
+				host.echo(e, function(copy)
+					table.clear(emitter(copy).particles)
+				end)
+			end
 		end)
+	end
+	-- What a camera sees of an emitter's particles.
+	function host.particlesOf(e, camera)
+		local state = emitter(e)
+		if not state.seen or not state.inWorld then
+			return {}, {}
+		end
+		return sparks.quads(e, state.particles, state.forces, state.clock, camera)
 	end
 	-- How many particles an emitter has alive.
 	function headless.particles(e)
@@ -275,7 +362,7 @@ return function(host, env, heartbeat)
 		},
 	})
 
-	-- Beam texture cycles and trail segments. Nothing is drawn.
+	-- Beam texture cycles and trail segments; src/plumes.luau draws them.
 	do
 		-- A beam's texture offset starts at 0 when the beam is first seen and runs
 		-- back TextureSpeed cycles a second, the inverse of the offset Roblox
@@ -315,7 +402,8 @@ return function(host, env, heartbeat)
 		-- Workspace. Each frame in which either attachment has moved at least
 		-- MinLength since the last segment's end adds a segment, as long as the
 		-- further of the two moved; segments expire after Lifetime, read live, the
-		-- oldest are erased past MaxLength when that is above 0, and changing an
+		-- oldest are erased past MaxLength when that is above 0, counting the piece from
+		-- the last segment's end to where the attachments are now, and changing an
 		-- attachment removes them all. Trails step each frame only while one draws or
 		-- has segments.
 		local trails, ticking = {}, nil
@@ -341,7 +429,7 @@ return function(host, env, heartbeat)
 			local a0, a1 = raw(t, "Attachment0"), raw(t, "Attachment1")
 			if a0 ~= s.a0 or a1 ~= s.a1 then
 				table.clear(s.segments)
-				s.a0, s.a1, s.last = a0, a1, nil
+				s.a0, s.a1, s.last, s.live = a0, a1, nil, 0
 			end
 			local life, kept = raw(t, "Lifetime"), {}
 			for _, seg in s.segments do
@@ -355,18 +443,20 @@ return function(host, env, heartbeat)
 				if s.last then
 					local d = math.max((p0 - s.last[1]).Magnitude, (p1 - s.last[2]).Magnitude)
 					if d > 0 and d >= raw(t, "MinLength") then
-						table.insert(s.segments, { born = now, length = d })
-						s.last = { p0, p1 }
+						local new = { p0, p1, born = now, far = s.last.far + d }
+						table.insert(s.segments, { born = now, length = d, from = s.last, to = new })
+						s.last, d = new, 0
 					end
+					s.live = d
 				else
-					s.last = { p0, p1 }
+					s.last, s.live = { p0, p1, born = now, far = 0 }, 0
 				end
 			else
-				s.last = nil
+				s.last, s.live = nil, 0
 			end
 			local maxLength = raw(t, "MaxLength")
 			if maxLength > 0 then
-				local total = 0
+				local total = s.live
 				for _, seg in s.segments do
 					total += seg.length
 				end
@@ -410,9 +500,33 @@ return function(host, env, heartbeat)
 			table.clear(s.segments)
 			if drawing(t) then
 				local p0, p1 = ends(t)
-				s.last = { p0, p1 }
+				s.last, s.live = { p0, p1, born = host.clock(), far = 0 }, 0
 			end
 		end)
+		-- What a trail is drawn from: lists of places, oldest first, each the two ends, when
+		-- it was laid (`born`) and how far the trail had come by then (`far`).
+		function host.trailOf(t)
+			local s, lists = trail(t), {}
+			local before
+			for _, seg in s.segments do
+				if seg.from ~= before then
+					table.insert(lists, { seg.from })
+				end
+				table.insert(lists[#lists], seg.to)
+				before = seg.to
+			end
+			if s.last and drawing(t) then
+				local p0, p1 = ends(t)
+				local d = math.max((p0 - s.last[1]).Magnitude, (p1 - s.last[2]).Magnitude)
+				if d > 0 then
+					if s.last ~= before then
+						table.insert(lists, { s.last })
+					end
+					table.insert(lists[#lists], { p0, p1, born = host.clock(), far = s.last.far + d })
+				end
+			end
+			return lists
+		end
 		-- How many segments a trail has, and their length in studs.
 		function headless.trailSegments(t)
 			assert(typeof(t) == "Instance" and t:IsA("Trail"), "Expected a Trail")

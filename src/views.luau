@@ -708,6 +708,7 @@ return function(host, env)
 		return lamps, looks
 	end
 
+	local plumes = host.plumes(host, env)
 	function views.draw(canvas, game, w, h, boards)
 		local world = game:GetService("Workspace")
 		local camera = world.CurrentCamera
@@ -724,6 +725,7 @@ return function(host, env)
 		for _, o in lamps do
 			lamp(scene, o, looks)
 		end
+		plumes(scene, world, camera)
 		for _, b in boards do
 			local own = looks[b.on]
 			scene:board(b.size, parts(b.at), {
