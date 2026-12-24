@@ -228,6 +228,12 @@ return function(host, env)
 		CFrame.fromMatrix(Vector3.zero, Vector3.yAxis, Vector3.zAxis, Vector3.xAxis),
 		CFrame.fromMatrix(Vector3.zero, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis),
 	}
+	-- What the bumps on one that is long that way go by.
+	local ALONG = {
+		CFrame.fromMatrix(Vector3.zero, -Vector3.yAxis, Vector3.xAxis, Vector3.zAxis),
+		CFrame.identity,
+		CFrame.fromMatrix(Vector3.zero, Vector3.xAxis, Vector3.zAxis, -Vector3.yAxis),
+	}
 	local function truss(long, axis, style)
 		local key = `{long}:{axis}:{style}`
 		if trusses[key] then
@@ -325,7 +331,7 @@ return function(host, env)
 			local smooth = LOOKS.parts.SmoothPlastic
 			look.color = rgb(o.Color)
 			look.rough, look.bumps, look.metal, look.shine = smooth[3], 0, 0, 1
-			look.bright, look.mirror = false, mirror or 0
+			look.bright, look.mirror, look.grain, look.tiles = false, mirror or 0, nil, nil
 		end
 		-- A texture goes by a mesh's own places on it, in place of its color and of any
 		-- pictures on its sides.
@@ -407,6 +413,9 @@ return function(host, env)
 			at *= CFrame.new(mesh.Offset)
 			local big = size * mesh.Scale
 			local kind = if mesh:IsA("SpecialMesh") then mesh.MeshType.Name elseif mesh:IsA("CylinderMesh") then "Upright" else "Brick"
+			if not mesh:IsA("SpecialMesh") then
+				look.tiles = nil
+			end
 			if kind == "Brick" or kind == "Torso" then
 				shape("Block", big, at)
 			elseif kind == "Upright" then
@@ -482,6 +491,12 @@ return function(host, env)
 			local axis = if size.X == long then 1 elseif size.Y == long then 2 else 3
 			look.whole = false
 			look.papers = nil
+			local grain = look.grain
+			if grain then
+				-- They go along it, upside down.
+				look.grain = { grain[1], grain[2], -1 }
+				look.own = parts(at * ALONG[axis])
+			end
 			scene:mesh(truss(long, axis, o.Style.Name), { 1, 1, 1 }, parts(at * TURNED[axis]), look)
 			return
 		end
@@ -998,6 +1013,55 @@ return function(host, env)
 		end
 		return out
 	end
+	-- Where on the bumps of plastic a part's faces start: one of 25 places for each part, kept
+	-- for as long as it's there. Studio draws lots.
+	local starts, begun = host.byObject(), 0
+	local function start(o)
+		local at = starts[o]
+		if not at then
+			begun += 1
+			at = { begun * 2 % 5 / 5, begun * 7 // 5 % 5 / 5, 1 }
+			host.keep(starts, o, at)
+		end
+		return at
+	end
+	-- What a part's sides are covered with, or nil when they are all smooth.
+	local COVERS = { Studs = 1, Weld = 2, Glue = 2, Inlet = 3, Universal = 4 }
+	-- The axles of hinges and motors stick out of the middle of a side, half a stud either way.
+	local AXLES = { Hinge = 1, Motor = 2, SteppingMotor = 2 }
+	local SIDES = {
+		Right = Vector3.xAxis,
+		Top = Vector3.yAxis,
+		Back = Vector3.zAxis,
+		Left = -Vector3.xAxis,
+		Bottom = -Vector3.yAxis,
+		Front = -Vector3.zAxis,
+	}
+	local function axles(scene, o, mark)
+		for side, way in SIDES do
+			local kind = AXLES[(o :: any)[side .. "Surface"].Name]
+			if kind then
+				local at = o.CFrame * CFrame.new(o.Size / 2 * way)
+				local across = if way.X ~= 0 then Vector3.yAxis else Vector3.xAxis
+				local turned = parts(at * CFrame.fromMatrix(Vector3.zero, way, across))
+				local look = { part = { 1, 1, 1 }, axle = true, loose = true, mark = mark }
+				look.color = { 255, 255, 0 }
+				scene:shape("Cylinder", { 1, 0.4, 0.4 }, turned, look)
+				if kind == 2 then
+					look.color = { 128, 128, 128 }
+					scene:shape("Cylinder", { 0.2, 0.8, 0.8 }, turned, look)
+				end
+			end
+		end
+	end
+	local function tiles(o)
+		local out, any = {}, false
+		for i, side in { "Right", "Top", "Back", "Left", "Bottom", "Front" } do
+			out[i] = COVERS[(o :: any)[side .. "Surface"].Name] or 0
+			any = any or out[i] > 0
+		end
+		return if any then out else nil
+	end
 	local function put(scene, list, marks)
 		local PARTS = if renewed() then LOOKS.parts2022 else LOOKS.parts
 		table.clear(found)
@@ -1060,6 +1124,8 @@ return function(host, env)
 				mark, at = marks[at], at.Parent
 			end
 			local look = {
+				grain = if material == "Plastic" then start(o) else nil,
+				tiles = if material == "Plastic" then tiles(o) else nil,
 				color = if material == "Neon" then rgb(o.Color) else under(o.Color, surface[1], surface[2]),
 				part = { 1, 1, 1 },
 				rough = surface[3],
@@ -1076,6 +1142,9 @@ return function(host, env)
 			}
 			local first = scene:next()
 			build(scene, o, look, seen, kept)
+			if clear < 1 then
+				axles(scene, o, mark)
+			end
 			looks[o] = { first, scene:next() }
 		end
 		return lamps, looks

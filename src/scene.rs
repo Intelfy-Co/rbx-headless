@@ -3,8 +3,9 @@
 use crate::clouds::Clouds;
 use crate::lens;
 use crate::painter::Image;
+use crate::surfaces::{grain, tiles};
 use crate::terrain::{Picture, Pictures};
-use glam::{Mat3, Vec3, vec3};
+use glam::{Mat3, Vec2, Vec3, vec2, vec3};
 use mlua::{Lua, Result, Table, UserData, UserDataMethods, UserDataRef};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,6 +22,10 @@ const NEAR: f32 = 0.05;
 // How far water's ripples turn what it mirrors, and how far they turn the glitter on them,
 // how wide that is and how strong.
 const RIPPLE: f32 = 0.3;
+// How high the bumps of plastic are next to those on Studio's picture of them, and how much
+// the sun lights the axles of hinges.
+const GRAIN: f32 = 0.48;
+const AXLE: f32 = 0.99;
 const GLITTER: (f32, f32, f32) = (0.7, 0.08, 0.02);
 
 #[derive(Clone)]
@@ -46,6 +51,12 @@ struct Look {
     // Pictures on its faces, the last on top, and half its size for those that repeat.
     papers: Vec<Paper>,
     coat: Option<Arc<Coat>>,
+    // Where on the fine bumps of plastic its faces start, and -1 when they lie upside down.
+    grain: Option<[f32; 3]>,
+    // What each side is covered with: studs, crosses, inlets or both, from 1, or nothing.
+    tiles: Option<[u8; 6]>,
+    // Where a mesh's middle is, and how the camera's ways turn to its own.
+    middle: Option<(Vec3, Mat3)>,
     half: Vec3,
     // How it is covered: 1 as a wedge, 2 as a corner wedge, 3 as what is round.
     slope: u8,
@@ -61,6 +72,8 @@ struct Look {
     loose: bool,
     // A see-through handle, lit from where the camera is.
     handle: bool,
+    // The axle of a hinge or a motor, lit in its own way.
+    axle: bool,
     // Its front only shows where it turns this far away from the camera, and its back
     // where its front doesn't.
     rim: Option<f32>,
@@ -198,18 +211,47 @@ struct Triangle {
 impl Triangle {
     // Where a ray from the camera meets its plane, as its corners are laid out.
     fn on(&self, ray: Vec3) -> Vec3 {
+        self.among(self.lay, ray)
+    }
+
+    // The same for other places of its corners.
+    fn among(&self, on: [Vec3; 3], ray: Vec3) -> Vec3 {
         let (e, f) = (self.at[1] - self.at[0], self.at[2] - self.at[0]);
         let out = e.cross(f);
         let r = ray * (out.dot(self.at[0]) / out.dot(ray)) - self.at[0];
         let area = out.length_squared();
         let v = r.cross(f).dot(out) / area;
         let w = e.cross(r).dot(out) / area;
-        self.lay[0] * (1.0 - v - w) + self.lay[1] * v + self.lay[2] * w
+        on[0] * (1.0 - v - w) + on[1] * v + on[2] * w
     }
+    // How far across and down its corners are from where the bumps of plastic start, in
+    // studs. On a mesh that is its middle, and they lie as on the side of a box that it
+    // faces most.
+    fn grained(&self, look: &Look) -> [Vec3; 3] {
+        let on = |(u, v): (f32, f32)| vec3(u, v, 0.0);
+        let Some((at, turn)) = look.middle else {
+            return self.lay.map(|p| on(grained(self.faces, look.half, p)));
+        };
+        let way = turn * (self.at[1] - self.at[0]).cross(self.at[2] - self.at[0]);
+        let far = way.abs();
+        let (face, side) = if far.y >= far.x && far.y >= far.z {
+            (1, way.y)
+        } else if far.x > far.z {
+            (0, way.x)
+        } else {
+            (2, way.z)
+        };
+        let face = if side < 0.0 { face + 3 } else { face };
+        self.at.map(|p| {
+            let (u, v) = laid(face, 3, turn * (p - at));
+            on((u * 2.0 - 1.0, v * 2.0 - 1.0))
+        })
+    }
+
     // The ways across and up its picture, or none where it has no place on it.
-    fn along(&self) -> Option<(Vec3, Vec3)> {
+    fn along(&self, on: [Vec3; 3]) -> Option<(Vec3, Vec3)> {
         let (e, f) = (self.at[1] - self.at[0], self.at[2] - self.at[0]);
-        let (a, b) = (self.lay[1] - self.lay[0], self.lay[2] - self.lay[0]);
+        let (a, b) = (on[1] - on[0], on[2] - on[0]);
         let all = a.x * b.y - b.x * a.y;
         let across = (e * b.y - f * a.y) / all;
         let down = (f * a.x - e * b.x) / all;
@@ -1389,6 +1431,18 @@ impl Scene {
 
     // The light a triangle sends along a ray, and how much it hides of what is behind.
     fn shade(&self, tree: &Tree, t: &Triangle, ray: Vec3, ao: f32) -> (Vec3, f32) {
+        self.lit_as(tree, t, ray, ao, None)
+    }
+
+    // The same, or what a paper of some color on it sends, which lies flat over its bumps.
+    fn lit_as(
+        &self,
+        tree: &Tree,
+        t: &Triangle,
+        ray: Vec3,
+        ao: f32,
+        paper: Option<Vec3>,
+    ) -> (Vec3, f32) {
         let look = &self.looks[t.look as usize];
         let (e, f) = (t.at[1] - t.at[0], t.at[2] - t.at[0]);
         let out = e.cross(f);
@@ -1409,12 +1463,55 @@ impl Scene {
             taken(picture, on.map(|p| (p.x, p.y)), true)
         };
         if let Some(bumps) = coat.and_then(|c| c.bumps.as_ref())
-            && let Some((across, up)) = t.along()
+            && let Some((across, up)) = t.along(t.lay)
         {
             let c = place(bumps).map(|v| v * 2.0 - 1.0);
             let across = (across - n * n.dot(across)).normalize_or_zero();
             let up = (up - n * n.dot(up)).normalize_or_zero();
             n = (across * c[0] + up * c[1] + n * c[2]).normalize_or(n);
+        }
+        let mut shaded = 1.0;
+        let tiles = match look.tiles {
+            Some(kinds) if look.middle.is_none() => {
+                // A slope has those of the side it faces, and not the top's.
+                let side = if t.faces == 2 {
+                    1
+                } else {
+                    (t.faces & !2).trailing_zeros()
+                };
+                (kinds[side as usize] as usize)
+                    .checked_sub(1)
+                    .and_then(tiles)
+            }
+            _ => None,
+        };
+        let bumpy = look.grain.is_some() || tiles.is_some();
+        if bumpy
+            && paper.is_none()
+            && let on = t.grained(look)
+            && let Some((across, up)) = t.along(on)
+        {
+            let step = 1.0 / self.scale as f32;
+            let places =
+                [Vec3::ZERO, Vec3::X * step, Vec3::Y * -step].map(|d| t.among(on, ray + d));
+            let mut lean = Vec2::ZERO;
+            let ways = |c: [f32; 4]| vec2(c[3], c[1]) * 2.0 - 1.0;
+            // They sink as it mirrors or lets light through, and are gone halfway.
+            let sunk = |v: f32| (1.0 - 2.0 * v).max(0.0);
+            let high = sunk(look.mirror) * sunk(look.clear);
+            if let (Some(start), Some(bumps)) = (look.grain, grain()) {
+                let at = |p: Vec3| (p.x * 1.3 + start[0], p.y * 1.3 * start[2] + start[1]);
+                lean += ways(taken(bumps, places.map(at), true)) * GRAIN * high;
+            }
+            if let Some(tiles) = tiles {
+                let on = places.map(|p| (p.x / 2.0, p.y / 2.0));
+                lean += ways(taken(&tiles.ways, on, true));
+                shaded = (taken(&tiles.shades, on, true)[1] * 2.0).powi(2);
+            }
+            let across = (across - n * n.dot(across)).normalize_or_zero();
+            let up = (up - n * n.dot(up)).normalize_or_zero();
+            let out = (1.0 - lean.length_squared()).max(0.0).sqrt();
+            n = (across * lean.x + up * lean.y + n * out).normalize_or(n);
         }
         let light = &self.light;
         let facing = n.dot(light.toward);
@@ -1434,6 +1531,18 @@ impl Scene {
             let shine = 0.8 * level.max(0.0).powi(39);
             let c = look.color.map(f32::sqrt) * (0.6 + 0.4 * level.max(0.0)) + shine;
             return (self.faded(c * c, ray, p.length()), 1.0 - look.clear);
+        }
+        if look.axle {
+            // The light adds up as it's shown, some of it comes from behind when the sky
+            // gives none, and nothing shades it.
+            let from = if facing > 0.0 {
+                1.0
+            } else {
+                0.384 * (1.0 - light.diffuse)
+            };
+            let sum = light.ambient + light.sun * (AXLE * from * facing.abs());
+            let sum = sum + Vec3::splat(0.035 * light.diffuse);
+            return (self.faded(look.color * sum * sum, ray, p.length()), 1.0);
         }
         if look.flat {
             let (mut color, mut hides) = (look.color, 1.0 - look.clear);
@@ -1521,9 +1630,12 @@ impl Scene {
             let own = color * (1.0 - metal) * (Vec3::ONE - shows * light.specular);
             (color * always + own * sum + more) * ao + own * lamps + bright(&lights[near..])
         };
+        if let Some(color) = paper {
+            return (sent(color, [0.1, 1.0, 0.0, 0.0]), 1.0);
+        }
         let at = |ray: Vec3| t.on(ray);
         let root = |c: Vec3| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt());
-        let mut color = look.color;
+        let mut color = look.color * shaded;
         let (mut rough, mut bumps) = (look.rough, look.bumps);
         let mut glows = Vec3::ZERO;
         if let Some(soils) = &look.soils {
@@ -1594,7 +1706,11 @@ impl Scene {
         if look.papers.iter().any(|p| !p.skin) {
             let (paper, part) = self.covered(look, t, at, ray, false);
             if part > 0.0 {
-                let over = sent(paper * paper, [0.1, 1.0, 0.0, 0.0]);
+                let over = if bumpy {
+                    self.lit_as(tree, t, ray, ao, Some(paper * paper)).0
+                } else {
+                    sent(paper * paper, [0.1, 1.0, 0.0, 0.0])
+                };
                 let all = 1.0 - (1.0 - hides) * (1.0 - part);
                 let under = root(c.min(Vec3::splat(4.0 / light.exposure))) * hides * (1.0 - part);
                 let mix = (under + root(over) * part) / all;
@@ -2898,6 +3014,30 @@ fn laid(face: usize, slope: u8, p: Vec3) -> (f32, f32) {
     ((u + 1.0) / 2.0, (v + 1.0) / 2.0)
 }
 
+// How far a place on a shape's box is from where its bumps start, in studs: the corner of
+// each face, or the top edge of a slope, where they go by how far down and how far out it is.
+fn grained(faces: u8, half: Vec3, p: Vec3) -> (f32, f32) {
+    if faces.count_ones() == 2 {
+        let side = (faces & !2).trailing_zeros() as usize;
+        let (u, down) = laid(side, 0, p);
+        let (wide, out) = match side {
+            3 => (half.z, (1.0 - p.x) * half.x),
+            2 => (half.x, (1.0 + p.z) * half.z),
+            _ => (half.x, (1.0 - p.z) * half.z),
+        };
+        (u * 2.0 * wide, 0.99 * (down * 2.0 * half.y + out))
+    } else {
+        let side = faces.trailing_zeros() as usize;
+        let (u, v) = laid(side, 3, p);
+        let (wide, high) = match side {
+            0 | 3 => (half.z, half.y),
+            1 | 4 => (half.x, half.z),
+            _ => (half.x, half.y),
+        };
+        (u * 2.0 * wide, v * 2.0 * high)
+    }
+}
+
 // The faces of a shape's box that a triangle covers, as a bit for each NormalId: the
 // side it lies in, or the two sides a slope is between.
 fn sides(lay: &[Vec3; 3], normal: Vec3) -> u8 {
@@ -3141,6 +3281,9 @@ impl Scene {
             bumps: t.get::<Option<f32>>("bumps")?.unwrap_or(0.0),
             papers: papers(t)?,
             coat: t.get::<Option<Table>>("coat")?.map(coat).transpose()?,
+            grain: t.get("grain")?,
+            tiles: t.get("tiles")?,
+            middle: None,
             half: Vec3::ONE,
             slope: 0,
             board: None,
@@ -3151,6 +3294,7 @@ impl Scene {
             flat: t.get::<Option<bool>>("flat")?.unwrap_or(false),
             loose: t.get::<Option<bool>>("loose")?.unwrap_or(false),
             handle: t.get::<Option<bool>>("handle")?.unwrap_or(false),
+            axle: t.get::<Option<bool>>("axle")?.unwrap_or(false),
             rim: t.get("rim")?,
             ghost: t.get::<Option<bool>>("ghost")?.unwrap_or(false),
             over: t.get("over")?,
@@ -3303,6 +3447,8 @@ impl UserData for World {
         methods.add_method_mut(
             "mesh",
             |_, w, (data, size, at, look, bare): MeshArguments| {
+                // Another frame that its bumps go by.
+                let own = look.get::<Option<Vec<f64>>>("own")?;
                 let boxed = bare == Some(true) || look.get::<Option<bool>>("boxed")? == Some(true);
                 let look = w.scene.look(&look)?;
                 let size = vec3(size[0], size[1], size[2]);
@@ -3347,6 +3493,11 @@ impl UserData for World {
                         *faces = 1 << if n[axis] > 0.0 { axis } else { axis + 3 };
                     }
                 }
+                let (p, turn) = frame(own.as_ref().unwrap_or(&at));
+                let p: [f32; 3] = std::array::from_fn(|k| (p[k] - w.eye[k]) as f32);
+                let back = w.scene.view.transpose();
+                w.scene.looks[look as usize].middle =
+                    Some((back * Vec3::from_array(p), turn.transpose() * w.scene.view));
                 w.scene.shell(&list, size, &at, look);
                 w.scene.put(list.into_iter(), size, &at, look, w.eye);
                 Ok(())

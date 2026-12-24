@@ -791,6 +791,16 @@ impl Image {
             .collect()
     }
 
+    // A rectangle of it, given by its corner and size.
+    pub fn part(&self, [x, y, w, h]: [usize; 4]) -> Option<Image> {
+        let (wide, _, data) = &self.levels[0];
+        let mut out = Vec::with_capacity(w * h * 4);
+        for y in y..y + h {
+            out.extend(data.get((y * wide + x) * 4..(y * wide + x + w) * 4)?);
+        }
+        Some(Image::new(w, h, out, true))
+    }
+
     pub fn size(&self) -> (usize, usize) {
         (self.levels[0].0, self.levels[0].1)
     }

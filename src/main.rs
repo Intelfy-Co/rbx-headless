@@ -24,6 +24,7 @@ mod smoothgrid;
 mod solid;
 mod sound;
 mod supervisor;
+mod surfaces;
 mod terrain;
 mod text;
 mod trig;
