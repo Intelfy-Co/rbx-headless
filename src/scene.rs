@@ -1494,7 +1494,7 @@ impl Scene {
             let step = 1.0 / self.scale as f32;
             let places =
                 [Vec3::ZERO, Vec3::X * step, Vec3::Y * -step].map(|d| t.among(on, ray + d));
-            let mut lean = Vec2::ZERO;
+            let (mut lean, mut out) = (Vec2::ZERO, 1.0);
             let ways = |c: [f32; 4]| vec2(c[3], c[1]) * 2.0 - 1.0;
             // They sink as it mirrors or lets light through, and are gone halfway.
             let sunk = |v: f32| (1.0 - 2.0 * v).max(0.0);
@@ -1505,12 +1505,14 @@ impl Scene {
             }
             if let Some(tiles) = tiles {
                 let on = places.map(|p| (p.x / 2.0, p.y / 2.0));
-                lean += ways(taken(&tiles.ways, on, true));
+                let tilt = ways(taken(&tiles.ways, on, true));
+                lean += tilt;
+                // The fine bumps don't make its edges any steeper.
+                out = (1.0 - tilt.length_squared()).max(0.0).sqrt();
                 shaded = (taken(&tiles.shades, on, true)[1] * 2.0).powi(2);
             }
             let across = (across - n * n.dot(across)).normalize_or_zero();
             let up = (up - n * n.dot(up)).normalize_or_zero();
-            let out = (1.0 - lean.length_squared()).max(0.0).sqrt();
             n = (across * lean.x + up * lean.y + n * out).normalize_or(n);
         }
         let light = &self.light;
