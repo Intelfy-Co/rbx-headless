@@ -76,24 +76,48 @@ return function(host, env)
 		{ 24, 1 },
 	}
 	local MOON = "rbxasset://sky/moon.jpg"
-	-- The rest of the light a white face gets from the sky outside the day, in
-	-- thousandths: one facing up, and one facing sideways.
-	local FAINT = {
-		{ 0, 6.5, 16.5, 28.2, 6.5, 13.5, 19.6 },
-		{ 2, 3.7, 10.1, 16.5, 6.5, 13.5, 19.6 },
-		{ 4, 1.2, 3.6, 3.8, 0, 0.5, 1.5 },
-		{ 5, 2.5, 6.5, 17.2, 0, 1.9, 5.1 },
-		{ 5.5, 4.4, 15.1, 5.8, 0, 4.7, 0 },
-		{ 6, 7.3, 16.7, 5.8, 3.4, 9.1, 0 },
-		{ 6.5, 0, 0, 0, 0, 0, 0 },
-		{ 17.5, 0, 0, 0, 0, 0, 0 },
-		{ 18, 17.3, 18.1, 12.8, 8.4, 9.1, 5.9 },
-		{ 18.5, 1.2, 3.6, 4.4, 0, 0.9, 0 },
-		{ 19, 2.6, 5.2, 5.8, 0, 1.8, 0.8 },
-		{ 20, 2.6, 7.1, 8.2, 0, 3.8, 3.2 },
-		{ 22, 5.3, 11, 18.6, 6.8, 14.5, 22.5 },
-		{ 24, 6.5, 16.5, 28.2, 6.5, 13.5, 19.6 },
+	-- The sky glows a little outside the day, by EnvironmentDiffuseScale: what its colors
+	-- are multiplied with for that, at the horizon and below, and overhead.
+	local GLOW_LOW = {
+		{ 0, 0.1, 0.1, 0.1 },
+		{ 2, 0.156, 0.165, 0.165 },
+		{ 3.5, 0.179, 0.186, 0.208 },
+		{ 4.5, 0.119, 0.111, 0.115 },
+		{ 5, 0.133, 0.106, 0.107 },
+		{ 5.5, 0.122, 0.103, 0.134 },
+		{ 6, 0.096, 0.079, 0.134 },
+		{ 6.2, 0.095, 0.095, 0.108 },
+		{ 6.5, 0, 0, 0 },
+		{ 17.5, 0, 0, 0 },
+		{ 17.8, 0.105, 0.102, 0.098 },
+		{ 18, 0.103, 0.095, 0.095 },
+		{ 18.2, 0.107, 0.097, 0.117 },
+		{ 18.5, 0.141, 0.105, 0.137 },
+		{ 20, 0.148, 0.116, 0.147 },
+		{ 22, 0.165, 0.175, 0.175 },
+		{ 24, 0.1, 0.1, 0.1 },
 	}
+	local GLOW_HIGH = {
+		{ 0, 0.195, 0.195, 0.198 },
+		{ 2, 0.15, 0.15, 0.15 },
+		{ 3.5, 0.115, 0.113, 0.114 },
+		{ 4.5, 0.134, 0.137, 0.149 },
+		{ 5, 0.155, 0.16, 0.179 },
+		{ 5.5, 0.228, 0.202, 0.119 },
+		{ 6, 0.23, 0.201, 0.119 },
+		{ 6.2, 0.255, 0.249, 0.23 },
+		{ 6.5, 0, 0, 0 },
+		{ 17.5, 0, 0, 0 },
+		{ 17.8, 0.287, 0.257, 0.237 },
+		{ 18, 0.302, 0.225, 0.145 },
+		{ 18.2, 0.213, 0.165, 0.126 },
+		{ 18.5, 0.106, 0.11, 0.115 },
+		{ 20, 0.137, 0.134, 0.142 },
+		{ 22, 0.16, 0.16, 0.16 },
+		{ 24, 0.195, 0.195, 0.198 },
+	}
+	-- The least light there is from the sun or the moon, as a color, by the same scale.
+	local LEAST = 0.35
 	-- A list of triangles as src/scene.rs takes them, centered and one across unless
 	-- it's drawn at the size it was made.
 	local function packed(list, own, stay)
@@ -869,6 +893,13 @@ return function(host, env)
 		return out
 	end
 
+	local function scaled(list, by)
+		for k, v in list do
+			list[k] = v * by
+		end
+		return list
+	end
+
 	-- What makes light of the settings of a Lighting.
 	local function lit(lighting)
 		local inside, outside = lighting.Ambient, lighting.OutdoorAmbient
@@ -885,7 +916,7 @@ return function(host, env)
 		local realistic = lighting.LightingStyle == Enum.LightingStyle.Realistic
 		local color = hourly(SUN, hour)
 		for k = 1, 3 do
-			color[k] = 0.907 * color[k] ^ 2
+			color[k] = 0.907 * math.max(color[k], LEAST * lighting.EnvironmentDiffuseScale) ^ 2
 		end
 		-- A shift of gray changes nothing; any other keeps the mean of the three.
 		local shift = lighting.ColorShift_Top
@@ -914,7 +945,8 @@ return function(host, env)
 			specular = lighting.EnvironmentSpecularScale,
 			low = hourly(LOW, hour),
 			high = hourly(HIGH, hour),
-			faint = hourly(FAINT, hour),
+			glowLow = scaled(hourly(GLOW_LOW, hour), lighting.EnvironmentDiffuseScale),
+			glowHigh = scaled(hourly(GLOW_HIGH, hour), lighting.EnvironmentDiffuseScale),
 			bodies = bodies(lighting, sky),
 			sunAt = parts3(lighting:GetSunDirection()),
 			-- Without a Sky they are as a new one's.
@@ -1148,7 +1180,8 @@ return function(host, env)
 			specular = if sky then 1 else 0,
 			low = if sky then hourly(LOW, 12) else { 1, 1, 1 },
 			high = if sky then hourly(HIGH, 12) else { 1, 1, 1 },
-			faint = hourly(FAINT, 12),
+			glowLow = { 0, 0, 0 },
+			glowHigh = { 0, 0, 0 },
 			bodies = {},
 			stars = 0,
 			night = 0,

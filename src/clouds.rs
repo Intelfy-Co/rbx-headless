@@ -11,8 +11,9 @@ const LOW: f32 = 12_770.0;
 const THICK: f32 = TILE / 32.0;
 // It bends down toward the horizon, as if around a ball with this radius, in tiles.
 const ROUND: f64 = 50.0;
-// From up here none are drawn. Studio stops somewhere between 6,000 and 9,000 studs.
-const HIGHEST: f32 = 6_500.0;
+// From up here none are drawn, and for so many studs below they get thinner.
+const HIGHEST: f32 = 7_000.0;
+const FADE: f32 = 1_000.0;
 // At how many heights it's looked into, and how often from each of them toward the sun.
 const STEPS: usize = 16;
 const UP: usize = 5;
@@ -206,8 +207,8 @@ impl Clouds {
         Some(Clouds {
             noises: Noises::get(),
             limit,
-            density: density * 10.25,
-            color: color * color,
+            density: density * 10.25 * ((HIGHEST - eye.y) / FADE).min(1.0),
+            color,
             sun,
             x: tile(eye.x, moved[0]),
             z: tile(eye.z, moved[1]),
