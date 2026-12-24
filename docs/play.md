@@ -57,7 +57,7 @@ If the project supplies no PlayerModule, a small local adapter supports GetContr
 
 ## Local dependencies
 
-- Use `--assets models` to supply local InsertService models named by asset ID, for example models/42.rbxm or models/42.rbxmx. Only direct numeric filenames are loaded. Missing assets raise an error and record the ID even if game code catches it. No downloads occur. MCP snapshots the models at session creation.
+- Use `--assets models` to supply local InsertService models named by asset ID, for example models/42.rbxm or models/42.rbxmx. A picture such as models/43.png is what images of that asset ID show in [screenshots](guide.md#screenshots). Only direct numeric filenames are loaded. Missing assets raise an error and record the ID even if game code catches it. No downloads occur. MCP snapshots the models at session creation.
 - For custom fixtures, run a test with `--players 0` and a project, without `--play`. Set headless.http, headless.joinData, headless.assets or headless.policies in the test before calling `headless.play(2, false)`. Policies are keyed by user ID. Asset fixtures are cloneable containers keyed by asset ID. See [simulation](simulation.md).
 - To isolate a client failure, add `--server-only` to Play. The server still receives new players and characters. Use zero players for bot-only scripts. Report the narrower test scope.
 - For large maps lower the job count before raising `--heap-mib`. The default is 256 MiB of Luau heap per worker. Engine data and spatial indexes use separate native memory.

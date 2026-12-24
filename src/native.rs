@@ -22,6 +22,17 @@ pub struct Options {
     studio: Option<PathBuf>,
 }
 
+/// The content folder of an installed Studio, which holds its fonts and textures.
+pub fn content() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let dir = PathBuf::from("/Applications/RobloxStudio.app/Contents/Resources/content");
+    #[cfg(windows)]
+    let dir = platform::installed()?.parent()?.join("content");
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let dir = PathBuf::new();
+    dir.is_dir().then_some(dir)
+}
+
 pub fn run(args: &Args, opts: &Options) -> Result<()> {
     ensure!(
         !args.empty && !args.check && args.eval.is_none() && args.paths.is_empty(),
@@ -70,7 +81,7 @@ mod platform {
         Some("/Applications/RobloxStudio.app/Contents/MacOS/RobloxStudio".into())
     }
     #[cfg(windows)]
-    fn installed() -> Option<PathBuf> {
+    pub(super) fn installed() -> Option<PathBuf> {
         let mut candidates = Vec::new();
         for base in ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"]
             .iter()

@@ -5723,6 +5723,7 @@ return function(host, env, heartbeat, signal)
 	host.coreSettings(host, env)
 	-- Text is measured by src/fonts.rs, with the widths of Studio's own fonts.
 	host.textEngine(host, method, env)
+	host.pictures(host, env)
 	-- The offset for the player's PreferredTextSize, which is Medium (no offset) unless
 	-- a test sets headless.textSizeOffset.
 	method("TextService", "GetTextSizeOffsetAsync", function()

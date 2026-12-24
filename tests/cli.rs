@@ -24525,3 +24525,138 @@ fn players_leave_the_same_way_however_they_go() {
         0,
     );
 }
+
+#[test]
+fn a_players_screen_is_drawn_saved_and_captured() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("shots");
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "--screenshots",
+            dir.to_str().unwrap(),
+            "-e",
+            r#"
+            local Players = game:GetService("Players")
+            headless.viewport = Vector2.new(400, 300)
+            local p = Players:GetPlayers()[1]
+            headless.create("PlayerGui").Parent = p
+            headless.client(p, [==[
+                local gui = Instance.new("ScreenGui")
+                gui.IgnoreGuiInset = true
+                local function add(class, x, y, w, h, props, parent)
+                    local o = Instance.new(class)
+                    if o:IsA("GuiObject") then
+                        o.Position, o.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(w, h)
+                        o.BorderSizePixel, o.BackgroundColor3 = 0, Color3.fromRGB(200, 100, 50)
+                    end
+                    for k, v in props or {} do (o :: any)[k] = v end
+                    o.Parent = parent or gui
+                    return o
+                end
+                -- A row of shapes, 50 apart.
+                add("UICorner", 0, 0, 0, 0, { CornerRadius = UDim.new(0, 10) }, add("Frame", 10, 10, 40, 40))
+                add("Frame", 60, 10, 40, 40, { BackgroundTransparency = 0.5 })
+                add("UIStroke", 0, 0, 0, 0, { Thickness = 4, Color = Color3.new(0, 1, 0) }, add("Frame", 115, 15, 30, 30))
+                add("Frame", 160, 10, 40, 40, { BorderSizePixel = 3, BorderColor3 = Color3.new(1, 1, 1) })
+                local clip = add("Frame", 210, 10, 40, 40, { ClipsDescendants = true })
+                add("Frame", 20, 20, 40, 40, { BackgroundColor3 = Color3.new(0, 0, 1) }, clip)
+                add("Frame", 260, 10, 40, 40, { ZIndex = 2, BackgroundColor3 = Color3.new(1, 0, 0) })
+                add("Frame", 260, 10, 40, 40)
+                add("UIGradient", 0, 0, 0, 0, { Color = ColorSequence.new(Color3.new(), Color3.new(1, 1, 1)) },
+                    add("Frame", 310, 10, 40, 40, { BackgroundColor3 = Color3.new(1, 1, 1) }))
+                add("Frame", 360, 10, 40, 40, { Visible = false })
+                -- Images, whole and in parts.
+                local image = game:GetService("AssetService"):CreateEditableImage({ Size = Vector2.new(2, 2) })
+                local pixels = buffer.create(16)
+                buffer.writeu32(pixels, 0, 0xFF0000FF)
+                buffer.writeu32(pixels, 4, 0xFF00FF00)
+                buffer.writeu32(pixels, 8, 0xFFFF0000)
+                buffer.writeu32(pixels, 12, 0)
+                image:WritePixelsBuffer(Vector2.zero, Vector2.new(2, 2), pixels)
+                local content = Content.fromObject(image)
+                local first = add("ImageLabel", 10, 100, 40, 40, { ImageContent = content, ResampleMode = Enum.ResamplerMode.Pixelated })
+                assert(first.ImageContent.Object == image and first:Clone().ImageContent.Object == image)
+                add("ImageLabel", 60, 100, 40, 40, {
+                    ImageContent = content, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(20, 20),
+                    ResampleMode = Enum.ResamplerMode.Pixelated,
+                })
+                add("ImageLabel", 110, 100, 40, 40, { ImageContent = content, ImageRectOffset = Vector2.new(1, 0), ImageRectSize = Vector2.one })
+                add("ImageLabel", 160, 100, 40, 40, {
+                    ImageContent = content, ImageColor3 = Color3.new(0.5, 0.5, 0.5), ImageTransparency = 0.5,
+                    ResampleMode = Enum.ResamplerMode.Pixelated, BackgroundTransparency = 1,
+                })
+                add("CanvasGroup", 210, 100, 40, 40, { GroupTransparency = 0.5 })
+                add("Frame", 260, 100, 40, 40, { Rotation = 45 })
+                add("UIShadow", 0, 0, 0, 0, { BlurRadius = UDim.new(0, 8), Color = Color3.new(1, 1, 1) }, add("Frame", 330, 100, 40, 40))
+                gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            ]==])
+            local shot = headless.screenshot(p)
+            local function at(x, y)
+                local i = (y * shot.Size.X + x) * 4
+                return `{buffer.readu8(shot.Pixels, i)},{buffer.readu8(shot.Pixels, i + 1)},{buffer.readu8(shot.Pixels, i + 2)}`
+            end
+            for _, w in { { 10, 10, "0,0,0" }, { 13, 12, "115,58,29" }, { 30, 30, "200,100,50" }, { 80, 30, "100,50,25" }, { 112, 30, "0,255,0" }, { 110, 30, "0,0,0" }, { 158, 30, "255,255,255" }, { 156, 30, "0,0,0" }, { 215, 15, "200,100,50" }, { 235, 35, "0,0,255" }, { 252, 35, "0,0,0" }, { 280, 30, "255,0,0" }, { 310, 30, "28,28,28" }, { 330, 30, "183,183,183" }, { 349, 30, "253,253,253" }, { 380, 30, "0,0,0" }, { 15, 105, "255,0,0" }, { 45, 105, "0,255,0" }, { 15, 135, "0,0,255" }, { 45, 135, "200,100,50" }, { 75, 105, "0,255,0" }, { 85, 105, "255,0,0" }, { 165, 105, "64,0,0" }, { 195, 105, "0,64,0" }, { 195, 135, "0,0,0" }, { 230, 120, "100,50,25" }, { 262, 102, "0,0,0" }, { 280, 95, "200,100,50" }, { 328, 120, "90,90,90" }, { 325, 120, "33,33,33" }, { 350, 120, "200,100,50" } } do
+                assert(at(w[1], w[2]) == w[3], `{w[1]}, {w[2]}: {at(w[1], w[2])} for {w[3]}`)
+            end
+            -- What is saved goes in the directory given, and nowhere else.
+            local saved = headless.screenshot(p, { Path = "shop", Scale = 2, Background = Color3.new(1, 1, 1) })
+            assert(saved.Size == Vector2.new(800, 600) and saved.Path and buffer.readu8(saved.Pixels, 0) == 255)
+            for _, path in { "../out", "/out", "" } do
+                assert(not pcall(headless.screenshot, p, { Path = path }))
+            end
+            assert(not pcall(headless.screenshot, nil) and not pcall(headless.screenshot, p, { Scale = 0 }))
+            -- A capture a game takes shows in its own images.
+            headless.client(p, [==[
+                local gui = game.Players.LocalPlayer.PlayerGui.ScreenGui
+                game:GetService("CaptureService"):CaptureScreenshot(function(id)
+                    local o = Instance.new("ImageLabel")
+                    o.Position, o.Size, o.Image, o.BorderSizePixel = UDim2.fromOffset(0, 150), UDim2.fromOffset(200, 150), id, 0
+                    o.Parent = gui
+                end)
+                task.wait(0.2)
+            ]==])
+            shot = headless.screenshot(p)
+            assert(at(15, 165) == "200,100,50" and at(140, 165) == "255,0,0" and at(2, 160) == "0,0,0", at(2, 160))
+            -- An old frame style keeps its children off its edge.
+            assert(headless.client(p, [==[
+                local gui = game.Players.LocalPlayer.PlayerGui.ScreenGui
+                local f = Instance.new("Frame")
+                f.Size, f.Style, f.Parent = UDim2.fromOffset(200, 150), Enum.FrameStyle.RobloxRound, gui
+                local kid = Instance.new("Frame")
+                kid.Size, kid.Parent = UDim2.fromScale(1, 1), f
+                task.wait()
+                return kid.AbsolutePosition - f.AbsolutePosition == Vector2.new(8, 8) and kid.AbsoluteSize == Vector2.new(184, 134)
+            ]==]))
+        "#,
+        ],
+        0,
+    );
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["capture-1.png", "shop.png"]);
+    assert!(
+        std::fs::read(dir.join("shop.png"))
+            .unwrap()
+            .starts_with(b"\x89PNG")
+    );
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+            local p = game:GetService("Players"):GetPlayers()[1]
+            local ok, err = pcall(headless.screenshot, p, { Path = "shop" })
+            assert(not ok and string.find(err, "Pass --screenshots DIR", 1, true), err)
+            local shot = headless.screenshot(p)
+            assert(buffer.len(shot.Pixels) == shot.Size.X * shot.Size.Y * 4 and shot.Path == nil)
+        "#,
+        ],
+        0,
+    );
+}

@@ -9,6 +9,7 @@ mod hulls;
 mod impact;
 mod mcp;
 mod native;
+mod painter;
 mod physics;
 mod random;
 mod reflect;
@@ -19,6 +20,7 @@ mod supervisor;
 mod terrain;
 mod text;
 mod trig;
+mod typefaces;
 
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
@@ -43,6 +45,9 @@ struct Args {
     /// Trusted offline models for InsertService, named by asset ID (.rbxm or .rbxmx)
     #[arg(long, global = true)]
     assets: Option<PathBuf>,
+    /// Directory for the pictures headless.screenshot and CaptureService save
+    #[arg(long, global = true)]
+    screenshots: Option<PathBuf>,
     /// Maximum Luau heap per worker, in MiB (native allocations are separate)
     #[arg(long,global=true,default_value_t=256,value_parser=clap::value_parser!(u32).range(32..=2048))]
     heap_mib: u32,
@@ -344,6 +349,9 @@ fn run(args: &Args) -> Result<bool> {
             command.arg("--heap-mib").arg(args.heap_mib.to_string());
             if let Some(root) = &args.assets {
                 command.arg("--assets").arg(root);
+            }
+            if let Some(root) = &args.screenshots {
+                command.arg("--screenshots").arg(root);
             }
             let report = temp.path().join(format!("simulation-{i}.json"));
             if args.play {

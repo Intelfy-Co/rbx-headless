@@ -178,6 +178,29 @@ return function(host, env, heartbeat)
 		return Vector2.new(px(p.PaddingLeft, size.X), px(p.PaddingTop, size.Y)),
 			Vector2.new(px(p.PaddingRight, size.X), px(p.PaddingBottom, size.Y))
 	end
+	-- How far in a frame or button drawn in one of the older styles holds what is in it.
+	-- One too small for that scales it down with its shorter side.
+	local STYLES = {
+		ChatBlue = { 17, 60 },
+		ChatGreen = { 17, 60 },
+		ChatRed = { 17, 60 },
+		RobloxSquare = { 8, 21 },
+		RobloxRound = { 8, 21 },
+		DropShadow = { 8, 21 },
+		RobloxButton = { 12, 36 },
+		RobloxButtonDefault = { 12, 36 },
+		RobloxRoundButton = { 12, 26 },
+		RobloxRoundDefaultButton = { 12, 26 },
+		RobloxRoundDropdownButton = { 12, 26 },
+	}
+	local function styleInset(obj, size, f)
+		local class = prop(obj, "ClassName")
+		local style = (class == "Frame" or class == "TextButton" or class == "ImageButton") and STYLES[obj.Style.Name]
+		if not style then
+			return 0
+		end
+		return style[1] * math.min(f, math.min(math.abs(size.X), math.abs(size.Y)) / style[2])
+	end
 	-- What an object's border and UIPadding leave of its box. An Inset border lies in
 	-- the box and a Middle one half in it. Insets wider than the box leave the box they
 	-- cover past the other side.
@@ -185,6 +208,7 @@ return function(host, env, heartbeat)
 		local edge = if obj:IsA("GuiObject") and obj.BorderMode ~= Enum.BorderMode.Outline
 			then f * obj.BorderSizePixel * (if obj.BorderMode == Enum.BorderMode.Middle then 0.5 else 1)
 			else 0
+		edge += styleInset(obj, size, f)
 		if edge > 0 then
 			origin += Vector2.one * edge
 			size -= Vector2.one * edge * 2
@@ -195,6 +219,9 @@ return function(host, env, heartbeat)
 	end
 	host.guiScale = factorOf
 	-- The box an object's text has, inside its border and padding.
+	function host.textPlace(obj)
+		return inner(obj, obj.AbsolutePosition, obj.AbsoluteSize, factorOf(obj))
+	end
 	function host.textBox(obj)
 		local _, room = inner(obj, Vector2.zero, obj.AbsoluteSize, factorOf(obj))
 		return room
@@ -1744,6 +1771,10 @@ return function(host, env, heartbeat)
 		return {
 			canvas = least:Abs(),
 			window = window:Abs(),
+			down = showV,
+			across = showH,
+			thick = thick,
+			edge = edge,
 			box = box,
 			grows = grows,
 			keeps = Vector2.new(if kept(down, "Y") then thick else 0, if kept(across, "X") then thick else 0),
@@ -1829,6 +1860,8 @@ return function(host, env, heartbeat)
 			end,
 		},
 	})
+	-- Which bars a ScrollingFrame shows, their thickness and what it scrolls over.
+	host.scrollBars = canvasOf
 	-- The most a ScrollingFrame's CanvasPosition can be.
 	function host.canvasLimit(sf)
 		return canvasOf(sf).limit

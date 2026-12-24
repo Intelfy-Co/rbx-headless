@@ -123,7 +123,7 @@ The [rbx-headless skill](skills/rbx-headless/SKILL.md) keeps capture off unless 
 
 For persistent sessions, [set_capture](docs/mcp.md#record-a-session) can switch between off, replay and render.
 
-Run `rbx-headless mcp --empty` through an MCP client, or replace `--empty` with `--project /absolute/path/to/default.project.json`. The local stdio server exposes 16 tools. An agent can join players, run Luau as one client, simulate a remote call, then restore a snapshot and try a different outcome. [Configure an agent and try a session](docs/mcp.md).
+Run `rbx-headless mcp --empty` through an MCP client, or replace `--empty` with `--project /absolute/path/to/default.project.json`. The local stdio server exposes 18 tools. An agent can join players, run Luau as one client, look at a player's interface, simulate a remote call, then restore a snapshot and try a different outcome. [Configure an agent and try a session](docs/mcp.md).
 
 ## Performance
 

@@ -26,10 +26,16 @@ return function(host, env, world, heartbeat, signal)
 	-- A place and the instances outside it are separate trees to the instance library,
 	-- which reads a reference from one to the other as nil.
 	local farRef, noteTrees = host.farRef, host.noteTrees
+	-- Nor does it know which object a stored Content holds. These are the properties
+	-- that have been given one.
+	local contents = {}
 	local function get(o, k)
 		local v = native(o, k)
 		if v == nil and k ~= "Parent" then
 			return farRef(o, k)
+		elseif contents[k] and typeof(v) == "Content" and v.SourceType == Enum.ContentSourceType.Object then
+			local object = farRef(o, k)
+			return if object then Content.fromObject(object) else v
 		end
 		return v
 	end
@@ -45,6 +51,9 @@ return function(host, env, world, heartbeat, signal)
 				exact(o, k, v)
 			elseif kind == "Instance" then
 				noteTrees(o, v)
+			elseif kind == "Content" and v.Object then
+				contents[k] = true
+				noteTrees(o, v.Object)
 			end
 		end
 	end
@@ -1760,6 +1769,7 @@ return function(host, env, world, heartbeat, signal)
 				"wraps",
 				"layout",
 				"texts",
+				"pictures",
 			}
 		do
 			INTERNAL[name] = true

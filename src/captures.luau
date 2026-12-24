@@ -119,6 +119,7 @@ return function(host, env)
 				i.place = entry.SourcePlaceId or i.place
 				i.universe = entry.SourceUniverseId or i.universe
 				i.localId = tempId()
+				host.takenPictures[i.localId] = i.picture
 				if entry.Eligible == false then
 					ineligible[c] = true
 				end
@@ -150,6 +151,7 @@ return function(host, env)
 		fire(svc, "CaptureBegan", Enum.CaptureType.Screenshot)
 		local id = tempId()
 		log({ kind = "screenshot", player = playerOf(player), contentId = id })
+		host.takePicture(playerOf(player), id, true)
 		task.delay(0, function()
 			fire(svc, "CaptureEnded", Enum.CaptureType.Screenshot)
 			onReady(id)
@@ -172,6 +174,9 @@ return function(host, env)
 			then newCapture("ScreenshotCapture", Enum.CaptureType.Screenshot)
 			else nil
 		log({ kind = "screenshot", player = playerOf(player), capture = capture, uiCaptureMode = mode or Enum.UICaptureMode.None })
+		if capture then
+			infoOf(capture).picture = host.takePicture(playerOf(player), nil, mode == Enum.UICaptureMode.All)
+		end
 		task.delay(0, function()
 			fire(svc, "CaptureEnded", Enum.CaptureType.Screenshot)
 			onReady(result, capture)
@@ -248,7 +253,9 @@ return function(host, env)
 				results[item] = saved
 				-- Saved Capture objects join the gallery; temporary screenshots do not.
 				if saved and typeof(item) == "Instance" and not inGallery(player, item) then
-					infoOf(item).localId = tempId()
+					local i = infoOf(item)
+					i.localId = tempId()
+					host.takenPictures[i.localId] = i.picture
 					table.insert(galleryOf(player), item)
 				end
 			end

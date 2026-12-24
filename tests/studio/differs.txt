@@ -129,8 +129,6 @@ texts: 486 TextBox Text:~lead and trail  Font:Legacy TextSize:24 Size:{0, 50}, {
 texts: 514 TextButton Text:Café naïve – “quoted”… Font:BuilderSans TextSize:24 Size:{0, 300}, {0, 50} TextWrapped:true TextScaled:true TextTruncate:SplitWord Range:20-30: cut short at another character in Studio
 texts: <B>cap</B>: a pixel narrower in Studio
 texts: <font size:"0">zero</font>: text of size 0 is a pixel wider here
-texts: <uc>upper</uc> <sc>Small</sc>: small capitals are drawn larger in Studio
-texts: <uppercase>u</uppercase><smallcaps>Sm all</smallcaps>: small capitals are drawn larger in Studio
 texts: size BuilderSans 11 14: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size BuilderSans 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size BuilderSans 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place

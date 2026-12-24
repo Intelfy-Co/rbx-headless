@@ -46,6 +46,9 @@ impl Worker {
         if let Some(root) = &session.assets {
             cmd.arg("--assets").arg(root);
         }
+        if let Some(root) = &session.screenshots {
+            cmd.arg("--screenshots").arg(root);
+        }
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -105,6 +108,8 @@ pub struct Session {
     timeout: Duration,
     heap_mib: u32,
     assets: Option<PathBuf>,
+    screenshots: Option<PathBuf>,
+    shots: u32,
     journal: Journal,
     snapshots: HashMap<String, Journal>,
     errors: VecDeque<String>,
@@ -124,7 +129,11 @@ impl Session {
         let assets = if let Some(root) = &args.assets {
             let snapshot = temp.path().join("assets");
             fs::create_dir(&snapshot)?;
-            for file in crate::runtime::local_models(root)?.into_values() {
+            let pictures = crate::runtime::local_files(root, &["png"])?.into_values();
+            for file in crate::runtime::local_models(root)?
+                .into_values()
+                .chain(pictures)
+            {
                 fs::copy(&file, snapshot.join(file.file_name().unwrap()))?;
             }
             Some(snapshot)
@@ -133,6 +142,8 @@ impl Session {
         };
         Ok(Self {
             assets,
+            screenshots: args.screenshots.clone(),
+            shots: 0,
             heap_mib: args.heap_mib,
             worker: None,
             fps: args.fps,
@@ -221,6 +232,27 @@ impl Session {
         }
         Ok(result)
     }
+    // Draws a player's screen. Like a capture it is never part of the journal.
+    fn shoot(&mut self, args: &Value, deadline: Instant) -> Result<Value> {
+        let file = match args["path"].as_str() {
+            Some(name) => crate::runtime::screenshot_file(self.screenshots.as_deref(), name)?,
+            None => {
+                self.shots += 1;
+                let file = self._temp.path().join(format!("shot-{}.png", self.shots));
+                file.to_string_lossy().into_owned()
+            }
+        };
+        let mut worker = match self.worker.take() {
+            Some(worker) => worker,
+            None => self.replay(&self.journal, deadline)?,
+        };
+        let request = json!({"tool":"take_screenshot","userId":args["userId"],"scale":args["scale"],"file":file});
+        let reply = worker.send(&request, deadline);
+        self.worker = Some(worker);
+        let mut result = reply?;
+        result["path"] = json!(file);
+        Ok(result)
+    }
     fn apply(&mut self, tool: &str, args: Value) -> Result<Value> {
         if tool == "get_errors" {
             return Ok(json!({"errors":self.errors}));
@@ -239,6 +271,9 @@ impl Session {
         let deadline = Instant::now() + self.timeout;
         if tool == "set_capture" {
             return self.switch(serde_json::from_value(args["mode"].clone())?, deadline);
+        }
+        if tool == "take_screenshot" {
+            return self.shoot(&args, deadline);
         }
         if tool == "restore_state" {
             ensure!(
