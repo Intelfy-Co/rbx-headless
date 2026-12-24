@@ -3926,7 +3926,9 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                     clouds.get("moved")?,
                     scene.light.clock,
                 );
-                scene.light.sun *= clouds.get::<f32>("left")?;
+                if let Some(clouds) = &scene.light.clouds {
+                    scene.light.sun *= clouds.shade(scene.view * scene.light.toward);
+                }
             }
             scene.light.waves = scene.sky.light(|way| scene.light.tint(way));
             scene.light.dusk = scene.sky.light(|way| scene.light.tint(way).powf(2.0));
