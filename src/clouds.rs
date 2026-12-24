@@ -12,7 +12,7 @@ const THICK: f32 = TILE / 32.0;
 // It bends down toward the horizon, as if around a ball with this radius, in tiles.
 const ROUND: f64 = 50.0;
 // From up here none are drawn. Studio stops somewhere between 6,000 and 9,000 studs.
-const HIGHEST: f32 = 7_500.0;
+const HIGHEST: f32 = 6_500.0;
 // At how many heights it's looked into, and how often from each of them toward the sun.
 const STEPS: usize = 16;
 const UP: usize = 5;
@@ -180,6 +180,8 @@ pub struct Clouds {
     x: f32,
     z: f32,
     below: f32,
+    // The light of the sun above them.
+    sun: Vec3,
     // How far the detail and what bends it have moved.
     drift: f32,
     roll: f32,
@@ -191,6 +193,7 @@ impl Clouds {
         cover: f32,
         density: f32,
         color: Vec3,
+        sun: Vec3,
         eye: Vec3,
         moved: [f64; 2],
         clock: f64,
@@ -205,6 +208,7 @@ impl Clouds {
             limit,
             density: density * 10.25,
             color: color * color,
+            sun,
             x: tile(eye.x, moved[0]),
             z: tile(eye.z, moved[1]),
             below: (LOW - eye.y) / TILE,
@@ -233,7 +237,7 @@ impl Clouds {
 
     // How much of the sky they cover some way, and their light there. The light of the sun
     // comes from `toward`.
-    pub fn over(&self, way: Vec3, toward: Vec3, sun: Vec3, ambient: Vec3) -> Option<(f32, Vec3)> {
+    pub fn over(&self, way: Vec3, toward: Vec3, ambient: Vec3) -> Option<(f32, Vec3)> {
         if way.y <= 0.0 {
             return None;
         }
@@ -243,7 +247,8 @@ impl Clouds {
         let part = THICK / TILE;
         let up = toward.y.max(0.2);
         let lean = (toward.x / up * part, toward.z / up * part);
-        let (mut all, mut left, mut lit, mut weight) = (0.0, 1f32, 0.0, 0.0);
+        let (mut all, mut left, mut weight) = (0.0, 1f32, 0.0);
+        let (mut straight, mut spread) = (0.0, 0.0);
         for i in 0..STEPS {
             let high = (i as f32 + 0.5) / STEPS as f32;
             // How far away it is there, along a way that rises by one.
@@ -273,7 +278,8 @@ impl Clouds {
                 above += self.dense(x + lean.0 * more, z + lean.1 * more, high + more);
             }
             let above = above / UP as f32;
-            lit += shows * (-2.608 * above).exp();
+            straight += shows * (-3.15 * above).exp();
+            spread += shows * (-1.243 * above).exp();
             weight += shows;
         }
         if weight <= 0.0 {
@@ -281,12 +287,14 @@ impl Clouds {
         }
         let much = 1.0 - (-4.93 * all).exp();
         // More of it goes on ahead than back.
-        const AHEAD: f32 = 0.637;
+        const AHEAD: f32 = 0.642;
         let square = AHEAD * AHEAD;
         let round = 1.0 + square - 2.0 * AHEAD * way.dot(toward);
-        let ahead = 0.113 + (1.0 - square) / (round * round.sqrt());
-        let thin = 1.0 - 0.785 * (-6.2 * all).exp();
-        let light = ambient + sun * (0.866 * thin * (ahead * lit / weight + 0.212));
+        let ahead = (1.0 - square) / (round * round.sqrt());
+        let (straight, spread) = (straight / weight, spread / weight);
+        let thin = 1.0 + 1.64 * (-2.59 * all).exp();
+        let sun = thin * (0.28 * ahead * straight + 0.094 * spread + 0.096);
+        let light = (ambient + self.sun * sun) * much;
         Some((much * much, light * self.color))
     }
 }

@@ -24984,6 +24984,16 @@ fn clouds_are_drawn() {
     assert(r > 100 and g < 10 and b < 10, `{r} {g} {b} is not red`)
     clouds.Color, clouds.Density = WHITE, 0.02
     less(apart(clear, look(UP, AT)), full * 0.7, "less density")
+    -- Thin ones leave the ground its light.
+    local down = V(0, 0, -10)
+    less(plain(80, 80) - 5, look(UP, down)(80, 80), "floor under thin clouds")
+    -- They show the light of the sky beyond them.
+    clouds.Density, light.Brightness, light.EnvironmentDiffuseScale = 1, 0, 1
+    light.OutdoorAmbient, light.Ambient = Color3.new(), Color3.new()
+    r, g, b = look(UP, AT)(80, 30)
+    assert(g > r and b > 100, `{r} {g} {b} is not blue`)
+    light.Brightness, light.EnvironmentDiffuseScale = 2, 0
+    light.OutdoorAmbient, light.Ambient = Color3.fromRGB(128, 128, 128), Color3.fromRGB(128, 128, 128)
     -- The wind takes them along.
     clouds.Density, clouds.Cover = 0.7, 0.6
     local before = look(UP, AT)

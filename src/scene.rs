@@ -2447,10 +2447,11 @@ impl Scene {
             }
         }
         let light = &self.light;
-        let clouds = light
-            .clouds
-            .as_ref()
-            .and_then(|c| c.over(way, self.view * light.toward, light.sun, light.ambient));
+        let clouds = light.clouds.as_ref().and_then(|c| {
+            // Of the light of the sky they show what comes from beyond them.
+            let sky = round(&light.waves, self.view.transpose() * way) * light.diffuse;
+            c.over(way, self.view * light.toward, light.ambient + sky * 0.59)
+        });
         if add == Vec3::ZERO && clouds.is_none() {
             return sum;
         }
@@ -3885,10 +3886,12 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                     clouds.get("cover")?,
                     clouds.get("density")?,
                     vector(&clouds, "color")?,
+                    scene.light.sun,
                     scene.eye,
                     clouds.get("moved")?,
                     scene.light.clock,
                 );
+                scene.light.sun *= clouds.get::<f32>("left")?;
             }
             scene.light.waves = scene.sky.light(|way| scene.light.tint(way));
             let faint = |from: usize| -> mlua::Result<Vec3> {
