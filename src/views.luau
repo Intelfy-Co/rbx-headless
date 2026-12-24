@@ -595,6 +595,8 @@ return function(host, env)
 				math.max(inside.G, outside.G) * 255,
 				math.max(inside.B, outside.B) * 255,
 			},
+			-- Only this much is left where the sky can't reach.
+			indoor = lighting.GlobalShadows and rgb(inside) or nil,
 			sun = { sun.X, sun.Y, sun.Z },
 			brightness = lighting.Brightness,
 			color = color,
@@ -628,18 +630,9 @@ return function(host, env)
 		}
 	end
 
-	function views.draw(canvas, game, w, h)
-		local world = game:GetService("Workspace")
-		local camera = world.CurrentCamera
-		if not camera then
-			return
-		end
-		local lighting = game:GetService("Lighting")
-		local set = lit(lighting)
-		effects(set, lighting, camera)
-		set.w, set.h, set.fov, set.camera = w, h, camera.FieldOfView, parts(camera.CFrame)
-		set.sky, set.room = host.studioSky(false), host.studioSky(true)
-		local scene = host.scene(set)
+	-- Adds the parts among some objects to a scene. It gives the lights among them, and
+	-- the looks each part has there.
+	local function put(scene, list)
 		table.clear(found)
 		local seen, lamps, looks = {}, {}, {}
 		-- The Decals and Textures of a part, the last on top.
@@ -675,7 +668,7 @@ return function(host, env)
 			end
 			return out
 		end
-		for _, o in world:GetDescendants() do
+		for _, o in list do
 			if o:IsA("Light") then
 				if o.Enabled and o.Brightness > 0 and o.Range > 0 then
 					table.insert(lamps, o)
@@ -712,10 +705,88 @@ return function(host, env)
 			build(scene, o, look, seen)
 			looks[o] = { first, scene:next() }
 		end
+		return lamps, looks
+	end
+
+	function views.draw(canvas, game, w, h, boards)
+		local world = game:GetService("Workspace")
+		local camera = world.CurrentCamera
+		if not camera then
+			return
+		end
+		local lighting = game:GetService("Lighting")
+		local set = lit(lighting)
+		effects(set, lighting, camera)
+		set.w, set.h, set.fov, set.camera = w, h, camera.FieldOfView, parts(camera.CFrame)
+		set.sky, set.room = host.studioSky(false), host.studioSky(true)
+		local scene = host.scene(set)
+		local lamps, looks = put(scene, world:GetDescendants())
 		for _, o in lamps do
 			lamp(scene, o, looks)
 		end
+		for _, b in boards do
+			local own = looks[b.on]
+			scene:board(b.size, parts(b.at), {
+				color = { 255, 255, 255 },
+				part = { 1, 1, 1 },
+				-- Drawn with what is seen through.
+				clear = 0.001,
+				influence = b.gui.LightInfluence,
+				glow = b.gui.Brightness,
+				on = own and own[1],
+				far = b.depth or b.far - b.gui.ZOffset,
+				papers = {
+					{
+						picture = host.picture(b.w, b.h, b.canvas:pixels(), false),
+						faces = 1,
+						tint = { 1, 1, 1 },
+						clear = 0,
+						skin = true,
+					},
+				},
+			})
+		end
 		scene:draw(canvas)
+	end
+
+	-- What a ViewportFrame's own camera sees, over its background. Its light is its own,
+	-- and casts no shadows.
+	function views.frame(frame, w, h)
+		local at, high = host.frameView(frame)
+		local inside, light, toward = rgb(frame.Ambient), frame.LightColor, frame.LightDirection
+		toward = if toward.Magnitude > 0 then -toward.Unit else Vector3.zero
+		local sky = frame:FindFirstChildOfClass("Sky")
+		local scene = host.scene({
+			bare = true,
+			w = w,
+			h = h,
+			fov = high,
+			camera = parts(at),
+			ambient = inside,
+			sun = parts3(toward),
+			brightness = 1,
+			color = { light.R ^ 2, light.G ^ 2, light.B ^ 2 },
+			fill = 0,
+			shadows = false,
+			soft = 0,
+			exposure = 1,
+			diffuse = if sky then 1 else 0,
+			specular = if sky then 1 else 0,
+			low = if sky then hourly(LOW, 12) else { 1, 1, 1 },
+			high = if sky then hourly(HIGH, 12) else { 1, 1, 1 },
+			faint = hourly(FAINT, 12),
+			bodies = false,
+			sunAt = { 0, 1, 0 },
+			sunSize = 0,
+			moonAt = { 0, -1, 0 },
+			moonSize = 0,
+			realistic = true,
+			blur = 0,
+			sky = if sky then host.studioSky(false) else host.flatSky(),
+			room = host.studioSky(true),
+		})
+		put(scene, frame:GetDescendants())
+		return scene:picture(rgb(frame.BackgroundColor3), 1 - frame.BackgroundTransparency)
 	end
 	return views
 end

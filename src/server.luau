@@ -998,6 +998,7 @@ host.groupIds(host)
 host.standingServices(game)
 host.legacy(host, shared, heartbeat)
 host.haptics(host, shared)
+host.viewports(host)
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")

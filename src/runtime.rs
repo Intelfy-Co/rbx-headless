@@ -731,6 +731,18 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "viewports",
+        lua.load(include_str!("viewports.luau"))
+            .set_name("@viewports")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "boards",
+        lua.load(include_str!("boards.luau"))
+            .set_name("@boards")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "views",
         lua.load(include_str!("views.luau"))
             .set_name("@views")

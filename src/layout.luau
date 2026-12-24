@@ -637,7 +637,7 @@ return function(host, env, heartbeat)
 			return Vector2.zero
 		end
 		local depth = -camera.CFrame:PointToObjectSpace(at + gui.StudsOffsetWorldSpace).Z - gui.StudsOffset.Z
-		if depth <= 0 or (camera.CFrame.Position - at).Magnitude > gui.MaxDistance then
+		if depth <= 0 or depth + gui.StudsOffset.Z > gui.MaxDistance then
 			return Vector2.zero
 		end
 		local stud = camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * depth)

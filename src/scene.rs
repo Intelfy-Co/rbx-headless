@@ -39,6 +39,16 @@ struct Look {
     half: Vec3,
     // How it is covered: 1 as a wedge, 2 as a corner wedge, 3 as what is round.
     slope: u8,
+    board: Option<Board>,
+}
+
+// What a SurfaceGui or BillboardGui shows: its LightInfluence, its Brightness, and the look
+// of the part it is on, whose shade it never gets.
+#[derive(Clone)]
+struct Board {
+    influence: f32,
+    bright: f32,
+    on: u32,
 }
 
 // A Decal, a Texture, or what a mesh is covered with.
@@ -63,6 +73,19 @@ struct Triangle {
     // the box it covers. On a mesh, where they lie on its picture.
     lay: [Vec3; 3],
     faces: u8,
+}
+
+impl Triangle {
+    // Where a ray from the camera meets its plane, as its corners are laid out.
+    fn on(&self, ray: Vec3) -> Vec3 {
+        let (e, f) = (self.at[1] - self.at[0], self.at[2] - self.at[0]);
+        let out = e.cross(f);
+        let r = ray * (out.dot(self.at[0]) / out.dot(ray)) - self.at[0];
+        let area = out.length_squared();
+        let v = r.cross(f).dot(out) / area;
+        let w = e.cross(r).dot(out) / area;
+        self.lay[0] * (1.0 - v - w) + self.lay[1] * v + self.lay[2] * w
+    }
 }
 
 // A PointLight, SpotLight or SurfaceLight.
@@ -351,6 +374,8 @@ struct Patch {
 
 struct Light {
     ambient: Vec3,
+    // The same where the sky can't reach.
+    indoor: Vec3,
     sun: Vec3,
     toward: Vec3,
     // How much of the sun's light comes back from the other side.
@@ -382,6 +407,8 @@ struct Light {
 }
 
 struct Scene {
+    // Drawn for a ViewportFrame: without a sky behind it, in the colors shown.
+    bare: bool,
     w: usize,
     h: usize,
     // Pixels for a slope of one.
@@ -851,7 +878,7 @@ impl Scene {
                 for i in 0..n as usize {
                     let k = (i as f32 + 0.5) / n - 0.5;
                     let (u, v) = (on[0].0 + more.1.0 * k, on[0].1 + more.1.1 * k);
-                    let wrap = paper.tile.is_some() || paper.skin;
+                    let wrap = paper.tile.is_some() || (paper.skin && look.board.is_none());
                     let c = paper.picture.sample(u as f64, v as f64, small, false, wrap);
                     for (to, c) in sum.iter_mut().zip(c) {
                         *to += c as f32 / n / 255.0;
@@ -944,6 +971,9 @@ impl Scene {
         }
         let light = &self.light;
         let facing = n.dot(light.toward);
+        if let Some(board) = &look.board {
+            return self.board(board, tree, t, ray, p, n);
+        }
         let mut sum = light.ambient;
         // Every light that reaches it, and the way halfway between that and the camera.
         let mut lights: Vec<(Vec3, Vec3)> = Vec::new();
@@ -980,6 +1010,7 @@ impl Scene {
             Some(open) => open.at(self.view * (p + n * 6.0) + self.eye),
             None => 1.0,
         };
+        sum += (light.indoor - light.ambient) * (1.0 - open);
         if light.diffuse > 0.0 {
             let way = self.view * n;
             let sky = round(&light.waves, way);
@@ -1012,12 +1043,7 @@ impl Scene {
             let color = color * (1.0 - 0.75 * metal * light.specular);
             (color * sum + more) * ao + color * lamps + bright(&lights[near..])
         };
-        let at = |ray: Vec3| {
-            let r = ray * (out.dot(t.at[0]) / out.dot(ray)) - t.at[0];
-            let v = r.cross(f).dot(out) / area;
-            let w = e.cross(r).dot(out) / area;
-            t.lay[0] * (1.0 - v - w) + t.lay[1] * v + t.lay[2] * w
-        };
+        let at = |ray: Vec3| t.on(ray);
         let root = |c: Vec3| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt());
         let mut color = look.color;
         let mut hides = 1.0 - look.clear;
@@ -1047,6 +1073,68 @@ impl Scene {
             }
         }
         (self.faded(c, ray, p.length()), hides)
+    }
+
+    // A flat interface in the world. It sends back light as a dull part would, but less of
+    // the sky's, and without that some of the sun's from behind. LightInfluence mixes that
+    // with its own light.
+    fn board(
+        &self,
+        board: &Board,
+        tree: &Tree,
+        t: &Triangle,
+        ray: Vec3,
+        p: Vec3,
+        n: Vec3,
+    ) -> (Vec3, f32) {
+        const SKY: Vec3 = vec3(0.874, 0.936, 0.974);
+        let look = &self.looks[t.look as usize];
+        let (c, hides) = self.covered(look, t, |ray| t.on(ray), ray, true);
+        if hides <= 0.0 {
+            return (Vec3::ZERO, 0.0);
+        }
+        let c = c / hides;
+        let light = &self.light;
+        let part = board.influence.clamp(0.0, 1.0).sqrt();
+        let mut sum = Vec3::splat(board.bright * (1.0 - part));
+        if part > 0.0 {
+            let own = (board.on, true);
+            let mut on = light.ambient;
+            let facing = n.dot(light.toward);
+            // Shadows take a little of what comes through, too.
+            let behind = (1.0 - light.diffuse).max(0.0) * if light.shadows { 0.33 } else { 0.41 };
+            let through = if facing > 0.0 {
+                facing
+            } else {
+                -behind * facing
+            };
+            if through > 0.0 {
+                let to = (light.toward, light.soft, f32::MAX, (0, 0));
+                let lit = if light.shadows {
+                    self.lit(tree, own, p, n, facing.abs(), to)
+                } else {
+                    1.0
+                };
+                on += light.sun * through * lit;
+            }
+            if !self.lamps.is_empty() {
+                let mut lights = Vec::new();
+                self.lamps(tree, own, p, (n, n), &mut lights);
+                on += lights.iter().map(|l| l.0).sum::<Vec3>();
+            }
+            let open = match &self.open {
+                Some(open) => open.at(self.view * (p + n * 6.0) + self.eye),
+                None => 1.0,
+            };
+            on += (light.indoor - light.ambient) * (1.0 - open);
+            if light.diffuse > 0.0 {
+                let way = self.view * n;
+                let sky = round(&light.waves, way);
+                on += round(&light.inside, way).lerp(sky, open) * light.diffuse * SKY;
+            }
+            sum += on * part;
+        }
+        (self.faded(c * c * sum * 0.97, ray, p.length()), hides)
     }
 
     // How much of the sun reaches a place: the mean around it, less the further away, all
@@ -1190,7 +1278,7 @@ impl Scene {
 
     // What a picture keeps of a light, before it's seen: no more than so much of a color.
     fn held(&self, c: Vec3) -> Vec3 {
-        (c * self.light.exposure).min(Vec3::splat(4.0))
+        (c * self.light.exposure).min(Vec3::splat(if self.bare { 1.0 } else { 4.0 }))
     }
 
     fn draw(&self) -> (Vec<Vec3>, Vec<lens::Deep>) {
@@ -1211,7 +1299,11 @@ impl Scene {
         } else {
             Tree::new(&[], &[])
         };
-        let corners = self.corners(&patches);
+        let corners = if self.bare {
+            vec![1.0; self.w * self.h]
+        } else {
+            self.corners(&patches)
+        };
         let bands = self.h.div_ceil(BAND);
         let next = AtomicUsize::new(0);
         type Band = (Vec<Vec3>, Vec<lens::Deep>);
@@ -1271,6 +1363,7 @@ impl Scene {
             for k in 0..4 {
                 colors[k] = match (0..k).find(|j| of[*j] == of[k]) {
                     Some(j) => colors[j],
+                    None if of[k] == u32::MAX && self.bare => Vec3::ZERO,
                     None if of[k] == u32::MAX => self.held(self.behind(ray)),
                     None => {
                         let ao = corners[y0 * w + i];
@@ -1285,6 +1378,10 @@ impl Scene {
         let mut near: Vec<f32> = depth
             .iter()
             .map(|d| d.iter().fold(0.0, |a: f32, b| a.max(*b)))
+            .collect();
+        let mut hides: Vec<[f32; 4]> = first
+            .iter()
+            .map(|of| of.map(|of| if of == u32::MAX { 0.0 } else { 1.0 }))
             .collect();
         for p in through {
             let t = &self.triangles[p.of as usize];
@@ -1302,14 +1399,31 @@ impl Scene {
                     let root = |c: Vec3| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt());
                     let c = root(out[i][k]).lerp(root(last.1), last.2);
                     out[i][k] = c * c;
+                    hides[i][k] += (1.0 - hides[i][k]) * last.2;
                 }
             });
         }
-        let deep = depth.iter().zip(near).map(|(d, near)| lens::Deep {
-            near,
-            open: d.iter().filter(|d| **d <= 0.0).count() as f32 / 4.0,
+        let deep = depth
+            .iter()
+            .zip(near)
+            .zip(&hides)
+            .map(|((d, near), hides)| lens::Deep {
+                near,
+                hides: hides.iter().sum::<f32>() / 4.0,
+                open: d.iter().filter(|d| **d <= 0.0).count() as f32 / 4.0,
+            });
+        let colors = out.iter().map(|c| {
+            if self.bare {
+                // The colors themselves are mixed, each as much as there is of it.
+                let c = c
+                    .iter()
+                    .map(|c| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt()))
+                    .sum::<Vec3>()
+                    / 4.0;
+                return c;
+            }
+            (c[0] + c[1] + c[2] + c[3]) / 4.0
         });
-        let colors = out.iter().map(|c| (c[0] + c[1] + c[2] + c[3]) / 4.0);
         (colors.collect(), deep.collect())
     }
 
@@ -1839,6 +1953,7 @@ impl Scene {
             papers: papers(t)?,
             half: Vec3::ONE,
             slope: 0,
+            board: None,
         });
         Ok(self.looks.len() as u32 - 1)
     }
@@ -2014,6 +2129,39 @@ impl UserData for World {
                 Ok(())
             },
         );
+        // A flat interface: its size, CFrame, facing its back, and picture.
+        methods.add_method_mut(
+            "board",
+            |_, w, (size, at, look): (Vec<f32>, Vec<f64>, Table)| {
+                let board = Board {
+                    influence: look.get("influence")?,
+                    bright: look.get("glow")?,
+                    on: look.get::<Option<u32>>("on")?.unwrap_or(u32::MAX),
+                };
+                // Those further away are drawn first.
+                let order: f32 = look.get("far")?;
+                let look = w.scene.look(&look)?;
+                w.scene.looks[look as usize].board = Some(board);
+                let v = |x: f32, y: f32| vec3(x, y, 0.0);
+                let to = |x: f32, y: f32| vec3(x + 0.5, 0.5 - y, 0.0);
+                let turn = [Vec3::Z; 3];
+                let (a, b, c, d) = ((-0.5, 0.5), (-0.5, -0.5), (0.5, -0.5), (0.5, 0.5));
+                let list = [[a, b, c], [a, c, d]].map(|t| {
+                    (
+                        t.map(|p| v(p.0, p.1)),
+                        turn,
+                        t.map(|p| to(p.0, p.1)),
+                        u8::MAX,
+                    )
+                });
+                let size = vec3(size[0], size[1], 1.0);
+                w.scene.put(list.into_iter(), size, &at, look, w.eye);
+                if let Some(far) = w.scene.far.last_mut() {
+                    *far = order;
+                }
+                Ok(())
+            },
+        );
         // A light: its place, range and color, and what else it has.
         methods.add_method_mut("lamp", |_, w, t: Table| {
             let s = &mut w.scene;
@@ -2047,10 +2195,28 @@ impl UserData for World {
         });
         // How many looks there are: the next thing added has this one.
         methods.add_method("next", |_, w, ()| Ok(w.scene.looks.len()));
+        // Draws a bare scene as a picture, over a color of some opacity. Where that is
+        // clear, what hides only a part of it comes out darker, and clearer, than it is.
+        methods.add_method_mut("picture", |_, w, (back, part): ([f32; 3], f32)| {
+            let (colors, deep) = w.scene.draw();
+            let back = if part > 0.0 {
+                Vec3::from_array(back) / 255.0
+            } else {
+                Vec3::ZERO
+            };
+            let data = colors.iter().zip(&deep).flat_map(|(c, d)| {
+                let c = ((*c + back * (1.0 - d.hides)) * 255.0).to_array();
+                let [r, g, b] = c.map(|v| v.round().clamp(0.0, 255.0) as u8);
+                let all = part + (1.0 - part) * d.hides.powf(1.5);
+                [r, g, b, (all * 255.0).round() as u8]
+            });
+            Ok(Image::new(w.scene.w, w.scene.h, data.collect(), false))
+        });
         // Draws all of it under what a canvas holds.
         methods.add_method_mut("draw", |_, w, canvas: mlua::AnyUserData| {
             let s = &mut w.scene;
-            if s.light.diffuse > 0.0 || s.light.specular > 0.0 {
+            if s.light.diffuse > 0.0 || s.light.specular > 0.0 || s.light.indoor != s.light.ambient
+            {
                 let eye = s.eye;
                 s.open = Some(Open::new(&s.solids, &s.shells, eye));
             }
@@ -2122,6 +2288,20 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             Ok(Sky(sky.clone()))
         })?,
     )?;
+    // What is mirrored where there is no sky.
+    host.set(
+        "flatSky",
+        lua.create_function(|_, ()| {
+            static SKY: OnceLock<Arc<Heaven>> = OnceLock::new();
+            let side = || Side {
+                w: 1,
+                h: 1,
+                colors: vec![[250.0; 3]],
+            };
+            let sky = SKY.get_or_init(|| Arc::new(Heaven::new((0..6).map(|_| side()).collect())));
+            Ok(Sky(sky.clone()))
+        })?,
+    )?;
     host.set(
         "studioMesh",
         lua.create_function(|lua, name: String| {
@@ -2139,12 +2319,17 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             let fov: f64 = t.get("fov")?;
             let sun: f32 = t.get("brightness")?;
             let mut scene = Scene {
+                bare: t.get::<Option<bool>>("bare")?.unwrap_or(false),
                 w,
                 h,
                 scale: h as f64 / 2.0 / (fov.to_radians() / 2.0).tan(),
                 view,
                 light: Light {
                     ambient: squared(vector(&t, "ambient")?.to_array()),
+                    indoor: match t.get::<Option<Table>>("indoor")? {
+                        Some(_) => squared(vector(&t, "indoor")?.to_array()),
+                        None => squared(vector(&t, "ambient")?.to_array()),
+                    },
                     sun: vector(&t, "color")? * sun,
                     toward: view.transpose() * vector(&t, "sun")?,
                     shadows: t.get("shadows")?,

@@ -110,6 +110,8 @@ pub fn glow(colors: &mut [Vec3], w: usize, h: usize, bloom: &Bloom) {
 pub struct Deep {
     pub near: f32,
     pub open: f32,
+    // How much of what is behind everything is hidden.
+    pub hides: f32,
 }
 
 // A DepthOfFieldEffect.

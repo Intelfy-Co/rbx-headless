@@ -282,6 +282,10 @@ pub struct Canvas {
     h: usize,
     // The picture, and above it the groups that are being drawn, each clear at first.
     layers: Vec<Vec<Px>>,
+    // Pixels for each unit drawn, and where the first unit starts. Shapes stay sharp when
+    // they are drawn larger, and text does not.
+    zoom: f64,
+    shift: (f64, f64),
 }
 
 // What a draw is limited to, in whole pixels.
@@ -306,8 +310,23 @@ fn blend(to: &mut Px, color: [f64; 3], alpha: f64) {
 }
 
 impl Canvas {
+    // Where a point lands on the pixels, and the point that the middle of a pixel shows.
+    fn to(&self, x: f64, y: f64) -> (f64, f64) {
+        (x * self.zoom + self.shift.0, y * self.zoom + self.shift.1)
+    }
+
+    fn from(&self, x: i64, y: i64) -> (f64, f64) {
+        (
+            (x as f64 + 0.5 - self.shift.0) / self.zoom,
+            (y as f64 + 0.5 - self.shift.1) / self.zoom,
+        )
+    }
+
     fn clip(&self, t: &Table) -> Result<Clip> {
-        let r = Rect::read(t, "clip")?;
+        let r = Rect::read(t, "clip")?.map(|r| {
+            let ((x0, y0), (x1, y1)) = (self.to(r.x0, r.y0), self.to(r.x1, r.y1));
+            Rect { x0, y0, x1, y1 }
+        });
         let all = Clip {
             x0: 0,
             y0: 0,
@@ -360,18 +379,20 @@ impl Canvas {
             turn.on(around.x1, around.y0),
             turn.on(around.x0, around.y1),
             turn.on(around.x1, around.y1),
-        ];
+        ]
+        .map(|(x, y)| self.to(x, y));
         let least = |f: fn(&(f64, f64)) -> f64| corners.iter().map(f).fold(f64::MAX, f64::min);
         let most = |f: fn(&(f64, f64)) -> f64| corners.iter().map(f).fold(f64::MIN, f64::max);
         let x0 = clip.x0.max(least(|c| c.0).floor() as i64);
         let y0 = clip.y0.max(least(|c| c.1).floor() as i64);
         let x1 = clip.x1.min(most(|c| c.0).ceil() as i64);
         let y1 = clip.y1.min(most(|c| c.1).ceil() as i64);
-        let layer = self.layers.last_mut().expect("there is a picture");
         for y in y0..y1 {
             for x in x0..x1 {
-                let (u, v) = turn.back(x as f64 + 0.5, y as f64 + 0.5);
+                let (u, v) = self.from(x, y);
+                let (u, v) = turn.back(u, v);
                 if let Some((color, alpha)) = inside(u, v) {
+                    let layer = self.layers.last_mut().expect("there is a picture");
                     blend(&mut layer[y as usize * self.w + x as usize], color, alpha);
                 }
             }
@@ -618,7 +639,7 @@ pub struct Image {
 }
 
 impl Image {
-    fn new(w: usize, h: usize, data: Vec<u8>, smaller: bool) -> Image {
+    pub fn new(w: usize, h: usize, data: Vec<u8>, smaller: bool) -> Image {
         let mut levels = vec![(w, h, data)];
         while smaller && let Some((w, h, data)) = levels.last().filter(|l| l.0 > 1 || l.1 > 1) {
             let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
@@ -826,8 +847,9 @@ impl Canvas {
             x1: g.x + g.wide,
             y1: (y + h).round(),
         };
+        let z = self.zoom;
         self.cast(turn, r.grown(0.5), clip, paint, |x, y| {
-            cover(depth(&r, &Round([0.0; 4]), Join::Miter, x, y))
+            cover(depth(&r, &Round([0.0; 4]), Join::Miter, x, y) * z)
         });
     }
 }
@@ -858,6 +880,7 @@ impl UserData for Canvas {
             let end: Option<f64> = t.get("ends")?;
             // One around an object without round corners fades smoothly, and not inwards.
             let plain = end == Some(0.0);
+            let z = canvas.zoom;
             let (turn, clip) = (turn(&t)?, canvas.clip(&t)?);
             canvas.cast(&turn, rect.grown(0.5 + soft), clip, &paint, |x, y| {
                 if let Some(by) = end {
@@ -873,10 +896,10 @@ impl UserData for Canvas {
                 let whole = if join != Join::Round {
                     hard(whole + end.unwrap_or(0.0))
                 } else if plain {
-                    let k = cover(whole);
+                    let k = cover(whole * z);
                     k * k * (3.0 - 2.0 * k)
                 } else {
-                    cover(whole + soft)
+                    cover((whole + soft) * z)
                 };
                 match &hole {
                     Some(hole) if hole.x1 > hole.x0 && hole.y1 > hole.y0 => {
@@ -887,7 +910,7 @@ impl UserData for Canvas {
                                 - if sharp {
                                     hard(within)
                                 } else {
-                                    cover(within - soft)
+                                    cover((within - soft) * z)
                                 })
                     }
                     _ => whole,
@@ -985,8 +1008,9 @@ impl UserData for Canvas {
             let (w, h) = (rect.x1 - rect.x0, rect.y1 - rect.y0);
             let (turn, clip) = (turn(&t)?, canvas.clip(&t)?);
             let around = shape.grown(0.5 + soft);
+            let z = canvas.zoom;
             canvas.over(&turn, around, clip, |x, y| {
-                let part = cover(depth(&shape, &radius, Join::Round, x, y) + soft);
+                let part = cover((depth(&shape, &radius, Join::Round, x, y) + soft) * z);
                 if part <= 0.0 {
                     return None;
                 }
@@ -1000,7 +1024,7 @@ impl UserData for Canvas {
                 let (u, v) = place(x, y);
                 let small = if image.levels.len() > 1 {
                     let (u1, v1) = (place(x + 0.01, y).0, place(x, y + 0.01).1);
-                    ((u1 - u).abs().max((v1 - v).abs()) * 100.0).max(1e-6)
+                    ((u1 - u).abs().max((v1 - v).abs()) * 100.0 / z).max(1e-6)
                 } else {
                     1.0
                 };
@@ -1030,15 +1054,16 @@ impl UserData for Canvas {
                 Some(within) => within.grown(0.5),
                 None => rect.grown(3.0 * sigma + 1.0),
             };
+            let z = canvas.zoom;
             canvas.cast(&turn, around, clip, &paint, |x, y| {
                 let part = if sigma > 0.0 {
                     blurred(&rect, &radius, sigma, x, y)
                 } else {
-                    cover(depth(&rect, &radius, Join::Round, x, y) + soft)
+                    cover((depth(&rect, &radius, Join::Round, x, y) + soft) * z)
                 };
                 match (&within, &without) {
-                    (Some(r), _) => (1.0 - part) * cover(depth(r, &edge, Join::Round, x, y)),
-                    (_, Some(r)) => part * (1.0 - cover(depth(r, &edge, Join::Round, x, y))),
+                    (Some(r), _) => (1.0 - part) * cover(depth(r, &edge, Join::Round, x, y) * z),
+                    (_, Some(r)) => part * (1.0 - cover(depth(r, &edge, Join::Round, x, y) * z)),
                     _ => part,
                 }
             });
@@ -1046,6 +1071,7 @@ impl UserData for Canvas {
         });
         // Blurs all that was drawn since the last push.
         methods.add_method_mut("blur", |_, canvas, sigma: f64| {
+            let sigma = sigma * canvas.zoom;
             let (w, h) = (canvas.w, canvas.h);
             let layer = canvas.layers.last_mut().expect("there is a picture");
             let reach = (3.0 * sigma).ceil() as isize;
@@ -1088,7 +1114,6 @@ impl UserData for Canvas {
             let radius = Round::read(&t, "radius")?;
             let (turn, clip) = (turn(&t)?, canvas.clip(&t)?);
             let group = canvas.layers.pop().expect("a group was pushed");
-            let under = canvas.layers.last_mut().expect("there is a picture");
             for y in clip.y0..clip.y1 {
                 for x in clip.x0..clip.x1 {
                     let i = y as usize * canvas.w + x as usize;
@@ -1096,10 +1121,12 @@ impl UserData for Canvas {
                     if from[3] == 0 {
                         continue;
                     }
-                    let (u, v) = turn.back(x as f64 + 0.5, y as f64 + 0.5);
-                    let part = cover(depth(&rect, &radius, Join::Round, u, v));
+                    let (u, v) = canvas.from(x, y);
+                    let (u, v) = turn.back(u, v);
+                    let part = cover(depth(&rect, &radius, Join::Round, u, v) * canvas.zoom);
                     let (color, alpha) = paint.at(u, v);
                     let alpha = alpha * part;
+                    let under = canvas.layers.last_mut().expect("there is a picture");
                     let to = &mut under[i];
                     for k in 0..3 {
                         let v = from[k] as f64 * color[k] / 255.0 * alpha
@@ -1113,6 +1140,65 @@ impl UserData for Canvas {
             }
             Ok(())
         });
+        // Lays a finished picture over a flat piece of the world: its top left corner, its
+        // sides across and down as the camera has them, and the pixels for a slope of one.
+        // What is drawn like this is on top of everything.
+        methods.add_method_mut("lay", |_, canvas, t: Table| {
+            let three = |key: &str| -> Result<glam::DVec3> {
+                let v: Vec<f64> = t.get(key)?;
+                Ok(glam::dvec3(v[0], v[1], v[2]))
+            };
+            let (at, across, down) = (three("at")?, three("across")?, three("down")?);
+            let scale: f64 = t.get("scale")?;
+            let image = t.get::<mlua::AnyUserData>("image")?;
+            let image = image.borrow::<Image>()?;
+            let out = across.cross(down);
+            let level = out.dot(at);
+            // Only from the front.
+            if level <= 0.0 {
+                return Ok(());
+            }
+            let (w, h) = (canvas.w as f64, canvas.h as f64);
+            let (wide, high) = (image.size().0 as f64, image.size().1 as f64);
+            let place = |x: f64, y: f64| {
+                let ray = glam::dvec3((x - w / 2.0) / scale, (h / 2.0 - y) / scale, -1.0);
+                let far = level / out.dot(ray);
+                let p = ray * far - at;
+                (
+                    p.dot(across) / across.length_squared(),
+                    p.dot(down) / down.length_squared(),
+                    far,
+                )
+            };
+            for y in 0..canvas.h {
+                for x in 0..canvas.w {
+                    let mut sum = [0.0; 4];
+                    for (dx, dy) in [
+                        (0.375, 0.125),
+                        (0.875, 0.375),
+                        (0.125, 0.625),
+                        (0.625, 0.875),
+                    ] {
+                        let (u, v, far) = place(x as f64 + dx, y as f64 + dy);
+                        if far > 0.05 && (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
+                            let c = image.sample(u * wide, v * high, 1.0, false, false);
+                            for k in 0..4 {
+                                sum[k] += c[k] / 4.0;
+                            }
+                        }
+                    }
+                    if sum[3] > 0.0 {
+                        let to = &mut canvas.layers[0][y * canvas.w + x];
+                        for k in 0..4 {
+                            let v = sum[k] + to[k] as f64 * (1.0 - sum[3] / 255.0);
+                            to[k] = v.round().clamp(0.0, 255.0) as u8;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        });
+        methods.add_method("zoom", |_, canvas, ()| Ok(canvas.zoom));
         methods.add_method("pixels", |lua, canvas, ()| {
             lua.create_buffer(canvas.layers[0].concat())
         });
@@ -1140,6 +1226,9 @@ fn save(path: &str, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()> {
 pub fn open(path: &std::path::Path) -> Result<Image> {
     Image::open(path).map_err(|e| mlua::Error::runtime(format!("{}: {e}", path.display())))
 }
+
+// Its size, color, zoom and shift.
+type CanvasArguments = (usize, usize, Vec<u8>, Option<f64>, Option<f64>, Option<f64>);
 
 pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
@@ -1185,7 +1274,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     )?;
     host.set(
         "canvas",
-        lua.create_function(|_, (w, h, back): (usize, usize, Vec<u8>)| {
+        lua.create_function(|_, (w, h, back, zoom, x, y): CanvasArguments| {
             if w == 0 || h == 0 || w * h > 1 << 26 {
                 return Err(mlua::Error::runtime("A picture has 1 to 67108864 pixels"));
             }
@@ -1193,6 +1282,8 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 w,
                 h,
                 layers: vec![vec![[back[0], back[1], back[2], back[3]]; w * h]],
+                zoom: zoom.unwrap_or(1.0),
+                shift: (x.unwrap_or(0.0), y.unwrap_or(0.0)),
             })
         })?,
     )
