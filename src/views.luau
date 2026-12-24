@@ -84,18 +84,22 @@ return function(host, env)
 			end
 		end
 		local size = (hi - lo):Max(Vector3.one * 1e-6)
-		local data = buffer.create(#list * 72)
+		local data = buffer.create(#list * 96)
 		for i, t in list do
 			local flat = (t.p[2] - t.p[1]):Cross(t.p[3] - t.p[1])
 			for k = 1, 3 do
 				local p, n = (t.p[k] - (lo + hi) / 2) / size, (t.n and t.n[k] or flat) * size
-				local at = (i - 1) * 72 + (k - 1) * 12
+				local at = (i - 1) * 96 + (k - 1) * 12
 				buffer.writef32(data, at, p.X)
 				buffer.writef32(data, at + 4, p.Y)
 				buffer.writef32(data, at + 8, p.Z)
 				buffer.writef32(data, at + 36, n.X)
 				buffer.writef32(data, at + 40, n.Y)
 				buffer.writef32(data, at + 44, n.Z)
+				local uv = t.uv and t.uv[k] or Vector2.zero
+				at = (i - 1) * 96 + 72 + (k - 1) * 8
+				buffer.writef32(data, at, uv.X)
+				buffer.writef32(data, at + 4, uv.Y)
 			end
 		end
 		return data
@@ -210,115 +214,6 @@ return function(host, env)
 		trusses[key] = packed(list, true)
 		return trusses[key]
 	end
-	local surfaces = {}
-	local function build(scene, o, look)
-		local at, size = o.CFrame, o.Size
-		local function shape(kind, big, cf)
-			scene:shape(kind, parts3(big), parts(cf), look)
-		end
-		local function round(big, cf)
-			local across = math.min(big.Y, big.Z)
-			shape("Cylinder", Vector3.new(big.X, across, across), cf)
-		end
-		local upright = CFrame.Angles(0, 0, math.pi / 2)
-		local mesh = o:FindFirstChildWhichIsA("DataModelMesh")
-		if mesh then
-			at *= CFrame.new(mesh.Offset)
-			local big = size * mesh.Scale
-			local kind = if mesh:IsA("SpecialMesh") then mesh.MeshType.Name elseif mesh:IsA("CylinderMesh") then "Upright" else "Brick"
-			if kind == "Brick" or kind == "Torso" then
-				shape("Block", big, at)
-			elseif kind == "Upright" then
-				round(Vector3.new(big.Y, big.X, big.Z), at * upright)
-			elseif kind == "Cylinder" then
-				round(big, at)
-			elseif kind == "Sphere" then
-				shape("Ball", big, at)
-			elseif kind == "Wedge" or kind == "CornerWedge" then
-				shape(kind, big, at)
-			elseif kind == "Head" then
-				local across = math.min(big.X, big.Z)
-				local data = studioMesh("avatar/heads/head.mesh")
-				if data then
-					look.whole = false
-					scene:mesh(data, { across / 1.25, big.Y / 1.25, across / 1.25 }, parts(at), look)
-				else
-					round(Vector3.new(big.Y, across, across), at * upright)
-				end
-			elseif kind == "FileMesh" then
-				local data = contents(mesh.MeshId, true)
-				if data then
-					look.whole = false
-					scene:mesh(data, parts3(mesh.Scale), parts(at), look)
-				end
-			end
-			return
-		end
-		local solid = host.solidOf(o)
-		if solid then
-			surfaces[solid] = surfaces[solid] or host.solidSurface(solid)
-			local own = host.solidInfo(solid)
-			look.whole = false
-			local colors = o:IsA("PartOperation") and not o.UsePartColor
-			for _, group in surfaces[solid] do
-				local painted = look
-				if colors and group.paint ~= 0 then
-					local c = group.paint % 0x1000000
-					painted = table.clone(look)
-					painted.color = { c // 65536, c // 256 % 256, c % 256 }
-				end
-				scene:mesh(group.corners, parts3(size / own), parts(at), painted)
-			end
-			return
-		end
-		if o:IsA("MeshPart") then
-			local data = contents(o.MeshContent)
-			if data then
-				look.whole = false
-				scene:mesh(data, parts3(size), parts(at), look)
-				return
-			end
-		end
-		if o:IsA("TrussPart") then
-			local long = math.max(size.X, size.Y, size.Z)
-			local axis = if size.X == long then 1 elseif size.Y == long then 2 else 3
-			look.whole = false
-			scene:mesh(truss(long, axis, o.Style.Name), { 1, 1, 1 }, parts(at * TURNED[axis]), look)
-			return
-		end
-		local limb = LIMBS[o.Name]
-		if limb and o.ClassName == "Part" and o.Parent and o.Parent:FindFirstChildOfClass("Humanoid") then
-			local data = studioMesh(`avatar/meshes/{limb[1]}.mesh`)
-			if data then
-				look.whole = false
-				scene:mesh(data, parts3(size / limb[2]), parts(at), look)
-				return
-			end
-		end
-		local kind = SHAPES[o.ClassName] or (o:IsA("Part") and o.Shape.Name) or "Block"
-		if kind == "Ball" then
-			shape(kind, Vector3.one * math.min(size.X, size.Y, size.Z), at)
-		elseif kind == "Cylinder" then
-			round(size, at)
-		else
-			shape(kind, size, at)
-		end
-	end
-
-	local function hourly(list, hour)
-		local i = 2
-		while i < #list and list[i][1] < hour do
-			i += 1
-		end
-		local a, b = list[i - 1], list[i]
-		local t = math.clamp((hour - a[1]) / (b[1] - a[1]), 0, 1)
-		local out = {}
-		for k = 1, #a - 1 do
-			out[k] = a[k + 1] + (b[k + 1] - a[k + 1]) * t
-		end
-		return out
-	end
-
 	-- Each material's share of a part's color, averaged over its texture, which only
 	-- Roblox's servers have; how rough it is; how strongly it mirrors next to
 	-- plastic; and how much of that takes on its own color.
@@ -365,6 +260,312 @@ return function(host, env)
 		Plaster = { 0.69, 0.7, 0.69, 0.5, 1 },
 		Rubber = { 0.62, 0.62, 0.62, 0.44, 2.1 },
 	}
+	local surfaces = {}
+	local function build(scene, o, look, seen)
+		local at, size = o.CFrame, o.Size
+		local function shape(kind, big, cf)
+			scene:shape(kind, parts3(big), parts(cf), look)
+		end
+		local function round(big, cf)
+			local across = math.min(big.Y, big.Z)
+			shape("Cylinder", Vector3.new(big.X, across, across), cf)
+		end
+		local upright = CFrame.Angles(0, 0, math.pi / 2)
+		-- A texture goes by a mesh's own places on it, in place of its color and of any
+		-- pictures on its sides.
+		local function wear(content)
+			local skin = host.pictureOf(content, seen, {}, 1, true)
+			local covers = look.papers
+			look.papers = if skin
+				then { { picture = skin, faces = 63, tint = { 1, 1, 1 }, clear = 0, skin = true } }
+				else nil
+			-- What it's made of no longer shows.
+			if skin then
+				look.part = MATERIALS.SmoothPlastic
+				look.rough, look.shine, look.metal = look.part[4], look.part[5], look.part[6]
+				look.bright, look.mirror = false, 0
+			end
+			return skin, covers
+		end
+		local mesh = o:FindFirstChildWhichIsA("DataModelMesh")
+		if mesh then
+			at *= CFrame.new(mesh.Offset)
+			local big = size * mesh.Scale
+			local kind = if mesh:IsA("SpecialMesh") then mesh.MeshType.Name elseif mesh:IsA("CylinderMesh") then "Upright" else "Brick"
+			if kind == "Brick" or kind == "Torso" then
+				shape("Block", big, at)
+			elseif kind == "Upright" then
+				round(Vector3.new(big.Y, big.X, big.Z), at * upright)
+			elseif kind == "Cylinder" then
+				round(big, at)
+			elseif kind == "Sphere" then
+				shape("Ball", big, at)
+			elseif kind == "Wedge" or kind == "CornerWedge" then
+				shape(kind, big, at)
+			elseif kind == "Head" then
+				local across = math.min(big.X, big.Z)
+				local data = studioMesh("avatar/heads/head.mesh")
+				if data then
+					look.whole = false
+					scene:mesh(data, { across / 1.25, big.Y / 1.25, across / 1.25 }, parts(at), look)
+				else
+					round(Vector3.new(big.Y, across, across), at * upright)
+				end
+			elseif kind == "FileMesh" then
+				local data = contents(mesh.MeshId, true)
+				if data then
+					look.whole = false
+					local skin, covers = wear(mesh.TextureContent)
+					if not skin then
+						look.papers = covers
+					end
+					scene:mesh(data, parts3(mesh.Scale), parts(at), look)
+				end
+			end
+			return
+		end
+		local solid = host.solidOf(o)
+		if solid then
+			surfaces[solid] = surfaces[solid] or host.solidSurface(solid)
+			local own = host.solidInfo(solid)
+			look.whole = false
+			local colors = o:IsA("PartOperation") and not o.UsePartColor
+			for _, group in surfaces[solid] do
+				local painted = look
+				if colors and group.paint ~= 0 then
+					local c = group.paint % 0x1000000
+					painted = table.clone(look)
+					painted.color = { c // 65536, c // 256 % 256, c % 256 }
+				end
+				scene:mesh(group.corners, parts3(size / own), parts(at), painted, true)
+			end
+			return
+		end
+		if o:IsA("MeshPart") then
+			local data = contents(o.MeshContent)
+			if data then
+				look.whole = false
+				-- Pictures on its sides are as on a box around it.
+				local _, covers = wear(o.TextureContent)
+				if look.clear < 1 then
+					scene:mesh(data, parts3(size), parts(at), look)
+				end
+				if covers then
+					look = table.clone(look)
+					look.papers, look.clear, look.shadow, look.boxed = covers, 1, false, true
+					scene:mesh(data, parts3(size), parts(at), look)
+				end
+				return
+			end
+		end
+		if o:IsA("TrussPart") then
+			local long = math.max(size.X, size.Y, size.Z)
+			local axis = if size.X == long then 1 elseif size.Y == long then 2 else 3
+			look.whole = false
+			look.papers = nil
+			scene:mesh(truss(long, axis, o.Style.Name), { 1, 1, 1 }, parts(at * TURNED[axis]), look)
+			return
+		end
+		local limb = LIMBS[o.Name]
+		if limb and o.ClassName == "Part" and o.Parent and o.Parent:FindFirstChildOfClass("Humanoid") then
+			local data = studioMesh(`avatar/meshes/{limb[1]}.mesh`)
+			if data then
+				look.whole = false
+				scene:mesh(data, parts3(size / limb[2]), parts(at), look)
+				return
+			end
+		end
+		local kind = SHAPES[o.ClassName] or (o:IsA("Part") and o.Shape.Name) or "Block"
+		if kind == "Ball" then
+			shape(kind, Vector3.one * math.min(size.X, size.Y, size.Z), at)
+		elseif kind == "Cylinder" then
+			round(size, at)
+		else
+			local covers = look.papers
+			if kind == "Wedge" and covers then
+				-- A picture on top of a wedge has light of its own.
+				local top, rest = {}, {}
+				for _, paper in covers do
+					table.insert(if paper.faces == 2 then top else rest, paper)
+				end
+				look.papers = if rest[1] then rest else nil
+				if look.clear < 1 or rest[1] then
+					shape(kind, size, at)
+				end
+				if top[1] then
+					look = table.clone(look)
+					look.papers, look.clear, look.shadow = top, 1, false
+					shape("Slope", size, at)
+				end
+				return
+			end
+			shape(kind, size, at)
+		end
+	end
+
+	local function hourly(list, hour)
+		local i = 2
+		while i < #list and list[i][1] < hour do
+			i += 1
+		end
+		local a, b = list[i - 1], list[i]
+		local t = math.clamp((hour - a[1]) / (b[1] - a[1]), 0, 1)
+		local out = {}
+		for k = 1, #a - 1 do
+			out[k] = a[k + 1] + (b[k + 1] - a[k + 1]) * t
+		end
+		return out
+	end
+
+	-- How much of the sky a haze covers, by Haze, at the heights in src/scene.rs. Below
+	-- the horizon it covers all of it.
+	local HAZE = {
+		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+		{ 0.25, 1, 0.457, 0.312, 0.203, 0.155, 0.11, 0.088, 0.068, 0.049, 0.035, 0.027, 0.021, 0.018, 0.016, 0.015 },
+		{ 0.5, 1, 0.661, 0.458, 0.29, 0.217, 0.147, 0.112, 0.085, 0.057, 0.039, 0.029, 0.022, 0.018, 0.017, 0.015 },
+		{ 1, 1, 0.964, 0.8, 0.541, 0.397, 0.252, 0.182, 0.128, 0.079, 0.049, 0.035, 0.023, 0.021, 0.017, 0.015 },
+		{ 1.5, 1, 1, 1, 0.82, 0.641, 0.41, 0.287, 0.189, 0.106, 0.06, 0.039, 0.024, 0.021, 0.017, 0.015 },
+		{ 1.75, 1, 1, 1, 0.921, 0.764, 0.51, 0.353, 0.231, 0.124, 0.066, 0.041, 0.025, 0.021, 0.017, 0.015 },
+		{ 2, 1, 1, 1, 1, 0.872, 0.613, 0.434, 0.276, 0.144, 0.073, 0.044, 0.027, 0.021, 0.017, 0.015 },
+		{ 2.05, 1, 1, 1, 1, 1, 1, 0.879, 0.696, 0.43, 0.239, 0.151, 0.093, 0.073, 0.062, 0.057 },
+		{ 2.1, 1, 1, 1, 1, 1, 1, 1, 0.883, 0.628, 0.38, 0.245, 0.152, 0.125, 0.105, 0.095 },
+		{ 2.2, 1, 1, 1, 1, 1, 1, 1, 1, 0.857, 0.598, 0.41, 0.266, 0.215, 0.184, 0.165 },
+		{ 2.35, 1, 1, 1, 1, 1, 1, 1, 1, 0.963, 0.798, 0.597, 0.405, 0.332, 0.286, 0.256 },
+		{ 2.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.896, 0.723, 0.518, 0.432, 0.376, 0.338 },
+		{ 2.75, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.954, 0.852, 0.661, 0.563, 0.496, 0.451 },
+		{ 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.972, 0.906, 0.741, 0.65, 0.582, 0.527 },
+		{ 3.25, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.914, 0.758, 0.656, 0.582, 0.527 },
+		{ 3.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.918, 0.767, 0.665, 0.583, 0.527 },
+		{ 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.949, 0.837, 0.718, 0.607, 0.527 },
+	}
+	-- How much of the sky itself is gone then. Up to 2 it's as much as there is haze.
+	local HIDDEN = {
+		{ 2, 1, 1, 1, 1, 0.872, 0.613, 0.434, 0.276, 0.144, 0.073, 0.044, 0.027, 0.021, 0.017, 0.015 },
+		{ 2.05, 1, 1, 1, 1, 1, 0.972, 0.881, 0.695, 0.432, 0.246, 0.16, 0.102, 0.086, 0.075, 0.069 },
+		{ 2.1, 1, 1, 1, 1, 1, 1, 0.98, 0.882, 0.633, 0.391, 0.26, 0.171, 0.141, 0.127, 0.103 },
+		{ 2.2, 1, 1, 1, 1, 1, 1, 1, 0.987, 0.858, 0.613, 0.432, 0.293, 0.246, 0.218, 0.198 },
+		{ 2.35, 1, 1, 1, 1, 1, 1, 1, 1, 0.974, 0.818, 0.63, 0.449, 0.378, 0.34, 0.302 },
+		{ 2.5, 1, 1, 1, 1, 1, 1, 1, 1, 0.997, 0.923, 0.766, 0.575, 0.493, 0.442, 0.404 },
+		{ 2.75, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.986, 0.902, 0.73, 0.641, 0.582, 0.536 },
+		{ 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.961, 0.828, 0.743, 0.683, 0.635 },
+		{ 3.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.976, 0.847, 0.755, 0.688, 0.635 },
+		{ 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.929, 0.814, 0.716, 0.638 },
+		{ 10, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.99, 0.898, 0.763, 0.632 },
+	}
+	-- The color of the sun's rays by the hour, the same before noon as after.
+	local RAYS = {
+		{ 0, 0, 0, 0 },
+		{ 6, 0, 0, 0 },
+		{ 6.1, 0.258, 0.098, 0 },
+		{ 6.25, 0.651, 0.249, 0 },
+		{ 6.4, 1, 0.383, 0 },
+		{ 6.75, 1, 0.383, 0 },
+		{ 7, 0.979, 0.394, 0.002 },
+		{ 7.5, 0.618, 0.608, 0.745 },
+		{ 8, 0.568, 0.643, 1 },
+		{ 9, 0.568, 0.643, 1 },
+	}
+	-- And how much of the sun's glare there is in it, from a Haze of 2.5 on. Up to 2 it's
+	-- the square of what covers the sky.
+	local GLARE = {
+		{ 2.5, 1, 1, 1, 1, 1, 1, 1, 1, 0.95, 0.855, 0.603, 0.325, 0.241, 0.19, 0.158 },
+		{ 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.996, 0.927, 0.68, 0.55, 0.474, 0.413 },
+		{ 3.5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.953, 0.716, 0.571, 0.47, 0.408 },
+		{ 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.999, 0.857, 0.663, 0.528, 0.44 },
+	}
+	local function glaring(haze, much)
+		if haze >= 2.5 then
+			return hourly(GLARE, haze)
+		end
+		local out, power = {}, 2 - 0.6 * math.max(haze - 2, 0)
+		for i, c in much do
+			out[i] = c ^ power
+		end
+		return out
+	end
+	-- What a lamp in the world shines with, for src/scene.rs.
+	local FACES = {
+		[Enum.NormalId.Right] = { Vector3.xAxis, Vector3.zAxis, Vector3.yAxis },
+		[Enum.NormalId.Top] = { Vector3.yAxis, Vector3.xAxis, Vector3.zAxis },
+		[Enum.NormalId.Back] = { Vector3.zAxis, Vector3.xAxis, Vector3.yAxis },
+		[Enum.NormalId.Left] = { -Vector3.xAxis, Vector3.zAxis, Vector3.yAxis },
+		[Enum.NormalId.Bottom] = { -Vector3.yAxis, Vector3.xAxis, Vector3.zAxis },
+		[Enum.NormalId.Front] = { -Vector3.zAxis, Vector3.xAxis, Vector3.yAxis },
+	}
+	local function lamp(scene, o, looks)
+		local holder = o.Parent
+		local cf, size, part
+		if holder and holder:IsA("Attachment") then
+			cf, size, part = holder.WorldCFrame, Vector3.zero, holder.Parent
+		elseif holder and holder:IsA("BasePart") then
+			cf, size, part = holder.CFrame, holder.Size, holder
+		else
+			return
+		end
+		local c = o.Color
+		local out = {
+			at = parts3(cf.Position),
+			range = o.Range,
+			color = { c.R ^ 2 * o.Brightness, c.G ^ 2 * o.Brightness, c.B ^ 2 * o.Brightness },
+			shadows = o.Shadows,
+			own = looks[part],
+		}
+		if not o:IsA("PointLight") then
+			local face = FACES[o.Face]
+			out.way = parts3(cf:VectorToWorldSpace(face[1]))
+			out.angle = o.Angle
+			if o:IsA("SurfaceLight") and size ~= Vector3.zero then
+				out.at = parts3(cf * (face[1] * size / 2))
+				out.right = parts3(cf:VectorToWorldSpace(face[2] * size / 2))
+				out.up = parts3(cf:VectorToWorldSpace(face[3] * size / 2))
+			end
+		end
+		scene:lamp(out)
+	end
+
+	-- The effects under a Lighting and a camera, for src/lens.rs: color corrections add
+	-- up.
+	local function effects(set, lighting, camera)
+		local grade, tint = { 0, 0, 0 }, Color3.new(1, 1, 1)
+		local graded = false
+		set.blur = 0
+		for _, place in { lighting, camera } do
+			for _, o in place:GetChildren() do
+				if not o:IsA("PostEffect") or not o.Enabled then
+					continue
+				end
+				if o:IsA("ColorCorrectionEffect") then
+					graded = true
+					grade[1] += o.Brightness
+					grade[2] += o.Contrast
+					grade[3] += o.Saturation
+					local c = o.TintColor
+					tint = Color3.new(tint.R * c.R, tint.G * c.G, tint.B * c.B)
+				elseif o:IsA("BlurEffect") then
+					set.blur = math.max(set.blur, o.Size)
+				elseif o:IsA("SunRaysEffect") then
+					local r = set.rays or { 0, 0 }
+					set.rays = { r[1] + o.Intensity, math.max(r[2], o.Spread) }
+					local hour = lighting.ClockTime
+					set.raysColor = hourly(RAYS, math.min(hour, 24 - hour))
+				elseif o:IsA("DepthOfFieldEffect") then
+					local f = set.focus or { 0, 0, 0, 0 }
+					set.focus = {
+						math.min(f[1] + o.FarIntensity, 1),
+						math.max(f[2], o.FocusDistance),
+						math.max(f[3], o.InFocusRadius),
+						math.min(f[4] + o.NearIntensity, 1),
+					}
+				elseif o:IsA("BloomEffect") then
+					local b = set.bloom or { 0, 0, math.huge }
+					set.bloom = { b[1] + o.Intensity, math.max(b[2], o.Size), math.min(b[3], o.Threshold) }
+				end
+			end
+		end
+		if graded then
+			set.grade, set.gradeTint = grade, { tint.R, tint.G, tint.B }
+		end
+	end
 
 	-- What makes light of the settings of a Lighting.
 	local function lit(lighting)
@@ -380,6 +581,14 @@ return function(host, env)
 		for k = 1, 3 do
 			color[k] = 0.907 * color[k] ^ 2
 		end
+		-- A shift of gray changes nothing; any other keeps the mean of the three.
+		local shift = lighting.ColorShift_Top
+		local more = { math.exp(1.625 * shift.R ^ 2), math.exp(1.625 * shift.G ^ 2), math.exp(1.625 * shift.B ^ 2) }
+		for k = 1, 3 do
+			color[k] *= more[k] * 3 / (more[1] + more[2] + more[3])
+		end
+		-- An Atmosphere needs a Sky, and takes the place of fog.
+		local air = sky and lighting:FindFirstChildOfClass("Atmosphere")
 		return {
 			ambient = {
 				math.max(inside.R, outside.R) * 255,
@@ -404,6 +613,18 @@ return function(host, env)
 			moonAt = parts3(lighting:GetMoonDirection()),
 			moonSize = if sky then sky.MoonAngularSize else 11,
 			realistic = realistic,
+			fog = not air and { lighting.FogStart, lighting.FogEnd } or nil,
+			fogColor = rgb(lighting.FogColor),
+			air = air and {
+				density = air.Density,
+				offset = air.Offset,
+				color = { air.Color.R, air.Color.G, air.Color.B },
+				glare = air.Glare,
+				decay = { air.Decay.R, air.Decay.G, air.Decay.B },
+				much = hourly(HAZE, air.Haze),
+				hides = hourly(if air.Haze > 2 then HIDDEN else HAZE, air.Haze),
+				shine = glaring(air.Haze, hourly(HAZE, air.Haze)),
+			} or nil,
 		}
 	end
 
@@ -413,17 +634,60 @@ return function(host, env)
 		if not camera then
 			return
 		end
-		local set = lit(game:GetService("Lighting"))
+		local lighting = game:GetService("Lighting")
+		local set = lit(lighting)
+		effects(set, lighting, camera)
 		set.w, set.h, set.fov, set.camera = w, h, camera.FieldOfView, parts(camera.CFrame)
 		set.sky, set.room = host.studioSky(false), host.studioSky(true)
 		local scene = host.scene(set)
 		table.clear(found)
+		local seen, lamps, looks = {}, {}, {}
+		-- The Decals and Textures of a part, the last on top.
+		local function papers(o)
+			local out
+			for _, d in o:GetChildren() do
+				if not d:IsA("Decal") then
+					continue
+				end
+				local clear = 1 - (1 - d.Transparency) * (1 - math.clamp(d.LocalTransparencyModifier, 0, 1))
+				local picture = clear < 1 and host.pictureOf(d.TextureContent, seen, {}, 1, true)
+				if picture then
+					out = out or {}
+					local paper = {
+						picture = picture,
+						faces = bit32.lshift(1, d.Face.Value),
+						tint = { d.Color3.R, d.Color3.G, d.Color3.B },
+						clear = clear,
+						z = d.ZIndex,
+						i = #out,
+					}
+					if d:IsA("Texture") then
+						paper.every = { math.max(d.StudsPerTileU, 1e-3), math.max(d.StudsPerTileV, 1e-3) }
+						paper.off = { d.OffsetStudsU, d.OffsetStudsV }
+					end
+					table.insert(out, paper)
+				end
+			end
+			if out then
+				table.sort(out, function(a, b)
+					return if a.z ~= b.z then a.z < b.z else a.i < b.i
+				end)
+			end
+			return out
+		end
 		for _, o in world:GetDescendants() do
+			if o:IsA("Light") then
+				if o.Enabled and o.Brightness > 0 and o.Range > 0 then
+					table.insert(lamps, o)
+				end
+				continue
+			end
 			if not o:IsA("BasePart") or o:IsA("Terrain") then
 				continue
 			end
 			local clear = 1 - (1 - o.Transparency) * (1 - math.clamp(o.LocalTransparencyModifier, 0, 1))
-			if clear >= 1 then
+			local covers = papers(o)
+			if clear >= 1 and not covers then
 				continue
 			end
 			local material = o.Material.Name
@@ -437,13 +701,19 @@ return function(host, env)
 				rough = surface[4],
 				shine = surface[5],
 				metal = surface[6],
-				clear = math.max(clear, 0),
+				clear = math.clamp(clear, 0, 1),
+				papers = covers,
 				bright = material == "Neon",
 				shadow = o.CastShadow and clear <= 0.75,
 				whole = true,
 				mirror = if material == "Glass" or string.find(material, "Plastic") then math.clamp(o.Reflectance, 0, 1) else 0,
 			}
-			build(scene, o, look)
+			local first = scene:next()
+			build(scene, o, look, seen)
+			looks[o] = { first, scene:next() }
+		end
+		for _, o in lamps do
+			lamp(scene, o, looks)
 		end
 		scene:draw(canvas)
 	end

@@ -24752,6 +24752,320 @@ fn the_sky_lights_what_is_drawn() {
     );
 }
 
+// A world far from everything else, a camera and the color it sees.
+const PICTURES: &str = r#"
+    local p = game.Players:GetPlayers()[1]
+    headless.viewport = Vector2.new(160, 100)
+    local light = game:GetService("Lighting")
+    light.LightingStyle, light.PrioritizeLightingQuality, light.Brightness, light.GlobalShadows = Enum.LightingStyle.Realistic, true, 0, true
+    light.Ambient, light.OutdoorAmbient, light.EnvironmentDiffuseScale, light.EnvironmentSpecularScale = Color3.new(), Color3.new(), 0, 0
+    light.ClockTime, light.GeographicLatitude = 12, 0
+    local V, C, WHITE = Vector3.new, CFrame.new, Color3.new(1, 1, 1)
+    local function new(class, parent, more)
+        local o = Instance.new(class)
+        for k, v in more or {} do
+            o[k] = v
+        end
+        o.Parent = parent
+        return o
+    end
+    local function part(size, at, color, more)
+        local o = Instance.new("Part")
+        o.Anchored, o.Size, o.CFrame, o.Color, o.Material = true, size, at, color, Enum.Material.SmoothPlastic
+        for k, v in more or {} do
+            o[k] = v
+        end
+        o.Parent = workspace
+        return o
+    end
+    -- Draws what is seen from one place to another. What it gives has a pixel's red, green
+    -- and blue, and their sum last.
+    local function look(from, to)
+        task.wait(0.1)
+        local camera = headless.clientGame(p).Workspace.CurrentCamera
+        camera.CameraType, camera.FieldOfView = Enum.CameraType.Scriptable, 60
+        camera.CFrame = CFrame.lookAt(from, to)
+        local shot = headless.screenshot(p)
+        return function(x, y)
+            local i = (y * 160 + x) * 4
+            local r, g, b = buffer.readu8(shot.Pixels, i), buffer.readu8(shot.Pixels, i + 1), buffer.readu8(shot.Pixels, i + 2)
+            return r, g, b, r + g + b
+        end
+    end
+    local function all(at, x, y)
+        return (select(4, at(x or 80, y or 50)))
+    end
+    local function less(a, b, what)
+        assert(a < b, `{what}: {a} {b}`)
+    end
+"#;
+
+fn pictures(code: &str) {
+    let code = format!("{PICTURES}\n{code}\nprint(\"drawn\")");
+    run(&["--empty", "--players", "1", "-e", &code], 0);
+}
+
+#[test]
+fn lamps_light_what_is_drawn() {
+    pictures(
+        r#"
+    local at = V(0, 500, 0)
+    part(V(40, 1, 40), C(at), WHITE)
+    local holder = part(V(1, 1, 1), C(at + V(0, 6, 0)), WHITE, { Transparency = 1, CastShadow = false })
+    local eye = at + V(0, 24, 0.1)
+    assert(all(look(eye, at)) == 0)
+    -- one color, thinning out to nothing at its range
+    local lamp = new("PointLight", holder, { Range = 16, Brightness = 2, Color = Color3.new(1, 0, 0) })
+    local seen = look(eye, at)
+    local r, g, b = seen(80, 50)
+    assert(r > 60 and g < 5 and b < 5, `{r} {g} {b}`)
+    less(all(seen, 110), r, "farther")
+    less(0, all(seen, 110), "within its range")
+    less(all(seen, 147), 4, "past its range")
+    lamp.Brightness = 0.5
+    less(all(look(eye, at)), r, "dimmer")
+    lamp.Enabled = false
+    assert(all(look(eye, at)) == 0)
+    lamp.Enabled, lamp.Brightness = true, 2
+    -- something between them casts a shadow only when the lamp has Shadows
+    local lid = part(V(2, 0.2, 2), C(at + V(3, 3, 0)), WHITE)
+    local open = all(look(eye, at), 102)
+    lamp.Shadows = true
+    less(all(look(eye, at), 102), open / 2, "a lamp's shadow")
+    lid.CanCollide, lid.CastShadow = false, false
+    assert(all(look(eye, at), 102) == open)
+    lid.Parent, lamp.Parent = nil, nil
+    -- a cone lights only the way it faces
+    local spot = new("SpotLight", holder, { Range = 30, Brightness = 2, Angle = 60, Face = Enum.NormalId.Bottom })
+    seen = look(eye, at)
+    less(100, all(seen), "in the cone")
+    less(all(seen, 130), 4, "beside the cone")
+    spot.Face = Enum.NormalId.Top
+    assert(all(look(eye, at)) == 0)
+    spot.Parent = nil
+    -- a side lights all that is before it
+    holder.Size = V(8, 1, 1)
+    local sheet = new("SurfaceLight", holder, { Range = 16, Brightness = 2, Angle = 90, Face = Enum.NormalId.Bottom })
+    less(100, all(look(eye, at)), "under a side")
+    sheet.Parent = nil
+    "#,
+    );
+}
+
+#[test]
+fn pictures_on_parts_are_drawn() {
+    pictures(
+        r#"
+    -- red on the left, green on the right, and a clear lower half
+    local pixels = buffer.create(16)
+    buffer.writeu32(pixels, 0, 0xff0000ff)
+    buffer.writeu32(pixels, 4, 0xff00ff00)
+    headless.images = { [5] = { Pixels = pixels, Size = Vector2.new(2, 2) } }
+    light.OutdoorAmbient = Color3.fromRGB(150, 150, 150)
+    local at = V(0, 500, 0)
+    local eye = at + V(0, 0, -7)
+    local function name(seen, x, y)
+        local r, g, b = seen(x, y)
+        return if r > g * 2 and r > b * 2 then "red" elseif g > r * 2 and g > b * 2 then "green" elseif b > r * 2 and b > g * 2 then "blue" else "gray"
+    end
+    local function want(seen, list)
+        for _, q in list do
+            local got = name(seen, q[1], q[2])
+            assert(got == q[3], `{q[1]}, {q[2]}: {got} for {q[3]}, {table.concat({ seen(q[1], q[2]) }, " ")}`)
+        end
+    end
+    local box = part(V(4, 4, 1), C(at), Color3.new(0.6, 0.6, 0.6))
+    local decal = new("Decal", box, { Texture = "rbxassetid://5", Face = Enum.NormalId.Front })
+    want(look(eye, at), { { 55, 28, "red" }, { 105, 28, "green" }, { 55, 72, "gray" } })
+    -- tinted, on another side, see-through
+    decal.Color3 = Color3.new(1, 0, 0)
+    local r, g = look(eye, at)(105, 28)
+    assert(r < 40 and g < 40, `{r} {g}`)
+    decal.Color3, decal.Face = WHITE, Enum.NormalId.Back
+    want(look(eye, at), { { 55, 28, "gray" } })
+    want(look(at + V(0, 0, 7), at), { { 55, 28, "red" } })
+    decal.Transparency = 1
+    want(look(at + V(0, 0, 7), at), { { 55, 28, "gray" } })
+    decal.Parent = nil
+    -- a Texture repeats, and a part that can't be seen still shows it
+    local tile = new("Texture", box, { Texture = "rbxassetid://5", Face = Enum.NormalId.Front, StudsPerTileU = 2, StudsPerTileV = 2 })
+    local seen = look(eye, at)
+    want(seen, { { 60, 29, "red" }, { 73, 29, "green" }, { 87, 29, "red" }, { 100, 29, "green" } })
+    box.Transparency = 1
+    want(look(eye, at), { { 60, 29, "red" }, { 73, 29, "green" } })
+    tile.Parent, box.Parent = nil, nil
+    -- a mesh's own texture takes the place of its color, by the places of its corners on it
+    local side = { V(-1, -1, 0), V(1, -1, 0), V(-1, 1, 0), V(-1, -1, -1) }
+    headless.meshes = { [77] = { MeshSize = V(2, 2, 1), Vertices = side, Faces = { { 1, 2, 3 }, { 1, 3, 4 }, { 1, 4, 2 }, { 2, 4, 3 } } } }
+    local blue = buffer.create(4)
+    buffer.writeu32(blue, 0, 0xffff0000)
+    headless.images[6] = { Pixels = blue, Size = Vector2.new(1, 1) }
+    local mesh = game:GetService("AssetService"):CreateMeshPartAsync(Content.fromAssetId(77))
+    mesh.Anchored, mesh.Color, mesh.Material = true, Color3.new(1, 0, 0), Enum.Material.SmoothPlastic
+    mesh.CFrame, mesh.Size, mesh.Parent = C(at), V(4, 4, 2), workspace
+    want(look(at + V(0, 0, 7), at), { { 60, 65, "red" } })
+    mesh.TextureID = "rbxassetid://6"
+    want(look(at + V(0, 0, 7), at), { { 60, 65, "blue" } })
+    mesh.Parent = nil
+    local special = new("SpecialMesh", part(V(1, 1, 1), C(at), Color3.new(1, 0, 0)), { MeshId = "rbxassetid://77", Scale = V(2, 2, 2) })
+    want(look(at + V(0, 0, 7), at), { { 60, 65, "red" } })
+    special.TextureId = "rbxassetid://6"
+    want(look(at + V(0, 0, 7), at), { { 60, 65, "blue" } })
+    "#,
+    );
+}
+
+#[test]
+fn a_special_mesh_given_a_mesh_becomes_a_file_mesh() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+            local T = Enum.MeshType
+            local tex, mesh = "rbxasset://textures/face.png", "rbxasset://avatar/heads/head.mesh"
+            local function try(want, f)
+                for _, listen in { true, false } do
+                    local m, names = Instance.new("SpecialMesh"), {}
+                    if listen then
+                        m.Changed:Connect(function(name)
+                            table.insert(names, name)
+                        end)
+                    end
+                    f(m)
+                    task.wait()
+                    local got = m.MeshType.Name .. (if listen then " " .. table.concat(names, " ") else "")
+                    assert(got == if listen then want else string.match(want, "^%S+"), got)
+                end
+            end
+            try("FileMesh MeshType TextureContent TextureId", function(m) m.TextureId = tex end)
+            try("FileMesh MeshType MeshType MeshContent MeshId", function(m) m.MeshType = T.Brick m.MeshId = mesh end)
+            try("Brick MeshType MeshContent MeshId MeshType", function(m) m.MeshId = mesh m.MeshType = T.Brick end)
+            -- the same value again changes nothing
+            try("Brick MeshType TextureContent TextureId MeshType", function(m) m.TextureId = tex m.MeshType = T.Brick m.TextureId = tex end)
+            try("Brick MeshType", function(m) m.MeshType = T.Brick m.MeshId = "" end)
+            print("filed")
+            "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn air_and_fog_hide_what_is_far() {
+    pictures(
+        r#"
+    light.OutdoorAmbient = WHITE
+    local at = V(0, 500, 0)
+    local RED = Color3.new(1, 0, 0)
+    part(V(4, 4, 1), C(at + V(0, 0, -20)), RED)
+    part(V(60, 60, 1), C(at + V(80, 0, -300)), RED)
+    local function both()
+        local seen = look(at, at + V(20, 0, -80))
+        local _, g, b = seen(58, 50)
+        local _, h, c = seen(82, 50)
+        return g + b, h + c
+    end
+    local near, far = both()
+    assert(near < 40 and far < 40, `{near} {far}`)
+    -- fog from one distance to another, of its color
+    light.FogStart, light.FogEnd, light.FogColor = 50, 200, Color3.new(0, 0, 1)
+    near, far = both()
+    assert(near < 40 and far > 200, `{near} {far}`)
+    -- an Atmosphere takes its place, but only with a Sky
+    local air = new("Atmosphere", light, { Density = 0.6, Haze = 0 })
+    assert(select(2, both()) == far)
+    new("Sky", light, { StarCount = 0 })
+    near, far = both()
+    assert(near < far / 2 and far > 200, `{near} {far}`)
+    air.Density = 0
+    assert(select(2, both()) < 40)
+    -- its haze covers the sky from the horizon up, and glares around the sun
+    local function sky(up)
+        return look(at, at + V(-10, up, 1))
+    end
+    local r, g, b = sky(3)(80, 50)
+    less(r + 60, b, "a blue sky")
+    air.Haze, air.Color = 3, RED
+    r, g, b = sky(3)(80, 50)
+    less(b, r, "red haze")
+    air.Haze, air.Color, light.ClockTime, light.Brightness = 2, WHITE, 8, 3
+    local toward = light:GetSunDirection()
+    local plain = all(look(at, at + toward), 100)
+    air.Glare = 10
+    less(plain, all(look(at, at + toward), 100), "glare")
+    "#,
+    );
+}
+
+#[test]
+fn effects_change_the_picture() {
+    pictures(
+        r#"
+    light.OutdoorAmbient = Color3.fromRGB(150, 150, 150)
+    new("Sky", light, { StarCount = 0, CelestialBodiesShown = false })
+    local at = V(0, 500, 0)
+    local eye = at + V(0, 0, 10)
+    part(V(400, 400, 1), C(at + V(0, 0, -30)), Color3.new())
+    part(V(4, 4, 1), C(at), WHITE)
+    local plain = look(eye, at)
+    -- blur runs over an edge
+    local function edge(seen)
+        return all(seen, 64) - all(seen, 60)
+    end
+    assert(all(plain, 40) < 30 and edge(plain) > 200, `{edge(plain)}`)
+    local blur = new("BlurEffect", light, { Size = 56 })
+    less(edge(look(eye, at)), edge(plain) * 0.7, "blurred")
+    blur.Enabled = false
+    assert(edge(look(eye, at)) == edge(plain))
+    blur.Parent = nil
+    -- under a camera too; several add up
+    local tint = new("ColorCorrectionEffect", headless.clientGame(p).Workspace.CurrentCamera, { TintColor = Color3.new(1, 0, 0) })
+    local r, g, b = look(eye, at)(80, 50)
+    assert(r > 60 and g == 0 and b == 0, `{r} {g} {b}`)
+    tint.TintColor, tint.Brightness = WHITE, 0.1
+    local once = all(look(eye, at))
+    new("ColorCorrectionEffect", light, { Brightness = 0.1 })
+    less(all(plain), once, "brighter")
+    less(once, all(look(eye, at)), "brighter still")
+    tint.Parent = nil
+    light:FindFirstChildOfClass("ColorCorrectionEffect").Parent = nil
+    -- what is brighter than the threshold glows past its edges
+    local bloom = new("BloomEffect", light, { Intensity = 1, Size = 24, Threshold = 4 })
+    local dark = all(look(eye, at), 58)
+    bloom.Threshold, bloom.Intensity = 0, 3
+    less(dark + 30, all(look(eye, at), 58), "bloom")
+    bloom.Parent = nil
+    -- what is out of focus blurs, in front of it and behind
+    local focus = new("DepthOfFieldEffect", light, { FarIntensity = 1, FocusDistance = 10, InFocusRadius = 5, NearIntensity = 0 })
+    local sharp = edge(look(eye, at))
+    focus.FocusDistance, focus.InFocusRadius = 1, 0
+    local soft = edge(look(eye, at))
+    less(soft, sharp * 0.95, "too far")
+    focus.FocusDistance = 100
+    less(edge(plain) * 0.95, edge(look(eye, at)), "nearer")
+    focus.NearIntensity = 1
+    less(edge(look(eye, at)), sharp * 0.95, "too near")
+    focus.Parent = nil
+    -- the sun's rays brighten the sky around it, and things in front of it cast shade in them
+    light.ClockTime = 9
+    local toward = light:GetSunDirection()
+    eye = at + V(0, 300, 0)
+    local sky = look(eye, eye + toward)
+    local rays = new("SunRaysEffect", light, { Intensity = 0.1, Spread = 0.5 })
+    local shone = look(eye, eye + toward)
+    less(all(sky, 100), all(shone, 100), "rays")
+    less(all(shone, 150) - all(sky, 150), all(shone, 100) - all(sky, 100), "farther from the sun")
+    part(V(4, 4, 0.2), CFrame.lookAt(eye + toward * 20, eye), Color3.new())
+    less(all(look(eye, eye + toward), 104), all(shone, 104), "in the shade")
+    rays.Enabled = false
+    local away = look(eye, eye - toward)
+    rays.Enabled = true
+    assert(all(look(eye, eye - toward)) == all(away))
+    "#,
+    );
+}
+
 #[test]
 fn a_players_screen_is_drawn_saved_and_captured() {
     let root = tempfile::tempdir().unwrap();
