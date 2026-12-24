@@ -518,6 +518,8 @@ return function(host, env)
 		return out
 	end
 
+	-- How much of the sun is left under Clouds, by Cover.
+	local DIMMED = { { 0.6, 1 }, { 0.75, 0.72 }, { 1, 0.587 } }
 	-- How much of the sky a haze covers, by Haze, at the heights in src/scene.rs. Below
 	-- the horizon the least of it covers all.
 	local HAZE = {
@@ -701,11 +703,41 @@ return function(host, env)
 		d.at, d.speed = now, speed
 		return d.far
 	end
+	-- How far the wind has moved a Workspace's Clouds, the same way: three times GlobalWind.
+	local blown = host.byObject()
+	local function blow(world)
+		local now, wind = host.clock(), world.GlobalWind * 3
+		local d = blown[world]
+		if not d then
+			d = { at = now, wind = wind, far = wind * now }
+			host.keep(blown, world, d)
+		end
+		d.far += d.wind * (now - d.at)
+		d.at, d.wind = now, wind
+		return d.far
+	end
 	host.watchChanges(function(o, key)
 		if key == "WaterWaveSpeed" and o.Parent then
 			drift(host.voxelsOf(o.Parent), o.WaterWaveSpeed)
+		elseif key == "GlobalWind" then
+			blow(o)
 		end
 	end)
+	-- The Clouds that show, for src/clouds.rs.
+	local function clouded(world)
+		local terrain = world:FindFirstChildOfClass("Terrain")
+		local clouds = terrain and terrain:FindFirstChildOfClass("Clouds")
+		if not clouds or not clouds.Enabled then
+			return nil
+		end
+		local far = blow(world)
+		return {
+			cover = math.clamp(clouds.Cover, 0, 1),
+			density = math.clamp(clouds.Density, 0, 1),
+			color = { clouds.Color.R, clouds.Color.G, clouds.Color.B },
+			moved = { far.X, far.Z },
+		}
+	end
 	local function swell(terrain)
 		return drift(host.voxelsOf(terrain.Parent), terrain.WaterWaveSpeed)
 	end
@@ -1049,6 +1081,11 @@ return function(host, env)
 		effects(set, lighting, camera)
 		set.w, set.h, set.fov, set.camera = w, h, camera.FieldOfView, parts(camera.CFrame)
 		set.sky, set.room = heavens(lighting:FindFirstChildOfClass("Sky")), host.studioSky(true)
+		set.clouds = clouded(world)
+		if set.clouds then
+			-- Under many clouds there is less sun everywhere, not only in their shade.
+			set.brightness *= hourly(DIMMED, set.clouds.cover)[1]
+		end
 		local scene = host.scene(set)
 		local list = world:GetDescendants()
 		local lamps, looks = put(scene, list, marked(game, scene, list))

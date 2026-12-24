@@ -1,5 +1,6 @@
 // Draws the 3D world a camera sees. Shapes, light and colors were measured on Studio's
 // own captures; nothing here comes from its shaders.
+use crate::clouds::Clouds;
 use crate::lens;
 use crate::painter::Image;
 use crate::terrain::{Picture, Pictures};
@@ -603,6 +604,7 @@ struct Light {
     // Where fog starts and ends, and its color.
     fog: Option<(f32, f32, Vec3)>,
     air: Option<Air>,
+    clouds: Option<Clouds>,
 }
 
 // The sun or the moon: where it is, half its size at a distance of one, and its picture.
@@ -765,44 +767,14 @@ impl Side {
         Side { w, h, colors }
     }
 
-    // The blocks of a DDS file with DXT1 compression, as Studio's sky has.
+    // One of Studio's sky.
     fn blocks(data: &[u8]) -> Option<Side> {
         let word = |at: usize| Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?));
         let (h, w) = (word(12)? as usize, word(16)? as usize);
-        if data.get(..4)? != b"DDS " || data.get(84..88)? != b"DXT1" || w * h > 1 << 26 {
-            return None;
-        }
-        let mut colors = vec![[0.0; 3]; w * h];
-        let mut at = 128;
-        for y in (0..h).step_by(4) {
-            for x in (0..w).step_by(4) {
-                let (ends, bits) = (word(at)?, word(at + 4)?);
-                at += 8;
-                let (a, b) = (ends & 0xFFFF, ends >> 16);
-                let open = |c: u32| {
-                    [
-                        (c >> 11) as f32 * 255.0 / 31.0,
-                        (c >> 5 & 63) as f32 * 255.0 / 63.0,
-                        (c & 31) as f32 * 255.0 / 31.0,
-                    ]
-                };
-                let (p, q) = (open(a), open(b));
-                let mix = |t: f32| std::array::from_fn(|k| p[k] + (q[k] - p[k]) * t);
-                let four = if a > b {
-                    [p, q, mix(1.0 / 3.0), mix(2.0 / 3.0)]
-                } else {
-                    [p, q, mix(0.5), [0.0; 3]]
-                };
-                for i in 0..16 {
-                    let (px, py) = (x + i % 4, y + i / 4);
-                    if px < w && py < h {
-                        colors[py * w + px] = four[(bits >> (2 * i) & 3) as usize];
-                    }
-                }
-            }
-        }
+        let colors = blocks(data)?;
         Some(Side { w, h, colors })
     }
+
     // The color at a place from 0 to 1, between its four nearest.
     fn at(&self, u: f32, v: f32) -> Vec3 {
         let (x, y) = (u * self.w as f32 - 0.5, v * self.h as f32 - 0.5);
@@ -817,6 +789,45 @@ impl Side {
         let c = above.lerp(below, fy) / 255.0;
         c * c
     }
+}
+
+// The colors in the blocks of a DDS file with DXT1 compression, as Studio's sky has.
+pub fn blocks(data: &[u8]) -> Option<Vec<[f32; 3]>> {
+    let word = |at: usize| Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?));
+    let (h, w) = (word(12)? as usize, word(16)? as usize);
+    if data.get(..4)? != b"DDS " || data.get(84..88)? != b"DXT1" || w * h > 1 << 26 {
+        return None;
+    }
+    let mut colors = vec![[0.0; 3]; w * h];
+    let mut at = 128;
+    for y in (0..h).step_by(4) {
+        for x in (0..w).step_by(4) {
+            let (ends, bits) = (word(at)?, word(at + 4)?);
+            at += 8;
+            let (a, b) = (ends & 0xFFFF, ends >> 16);
+            let open = |c: u32| {
+                [
+                    (c >> 11) as f32 * 255.0 / 31.0,
+                    (c >> 5 & 63) as f32 * 255.0 / 63.0,
+                    (c & 31) as f32 * 255.0 / 31.0,
+                ]
+            };
+            let (p, q) = (open(a), open(b));
+            let mix = |t: f32| std::array::from_fn(|k| p[k] + (q[k] - p[k]) * t);
+            let four = if a > b {
+                [p, q, mix(1.0 / 3.0), mix(2.0 / 3.0)]
+            } else {
+                [p, q, mix(0.5), [0.0; 3]]
+            };
+            for i in 0..16 {
+                let (px, py) = (x + i % 4, y + i / 4);
+                if px < w && py < h {
+                    colors[py * w + px] = four[(bits >> (2 * i) & 3) as usize];
+                }
+            }
+        }
+    }
+    Some(colors)
 }
 
 // Boxes around boxes of triangles, to find what a ray meets.
@@ -2435,11 +2446,21 @@ impl Scene {
                 }
             }
         }
-        if add == Vec3::ZERO {
+        let light = &self.light;
+        let clouds = light
+            .clouds
+            .as_ref()
+            .and_then(|c| c.over(way, self.view * light.toward, light.sun, light.ambient));
+        if add == Vec3::ZERO && clouds.is_none() {
             return sum;
         }
-        // They add to the color itself, not to its square as light does.
-        let c = vec3(sum.x.sqrt(), sum.y.sqrt(), sum.z.sqrt()) + add;
+        // They add to the color itself, not to its square as light does, and clouds cover both
+        // the same way.
+        let root = |c: Vec3| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt());
+        let mut c = root(sum) + add;
+        if let Some((covered, own)) = clouds {
+            c = c.lerp(root(own), covered);
+        }
         c * c
     }
 
@@ -2526,7 +2547,7 @@ impl Scene {
 }
 
 // A number that looks random, always the same for the same one.
-fn mixed(i: u64) -> u64 {
+pub fn mixed(i: u64) -> u64 {
     let i = i.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let i = (i ^ i >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     let i = (i ^ i >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -3772,6 +3793,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                         None => None,
                     },
                     air: None,
+                    clouds: None,
                 },
                 looks: Vec::new(),
                 far: Vec::new(),
@@ -3857,6 +3879,16 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                         + air.haze * by_height(&air.much, way.y)
                 });
                 scene.light.air = Some(air);
+            }
+            if let Some(clouds) = t.get::<Option<Table>>("clouds")? {
+                scene.light.clouds = Clouds::new(
+                    clouds.get("cover")?,
+                    clouds.get("density")?,
+                    vector(&clouds, "color")?,
+                    scene.eye,
+                    clouds.get("moved")?,
+                    scene.light.clock,
+                );
             }
             scene.light.waves = scene.sky.light(|way| scene.light.tint(way));
             let faint = |from: usize| -> mlua::Result<Vec3> {
