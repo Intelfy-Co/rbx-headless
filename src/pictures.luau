@@ -792,7 +792,7 @@ return function(host, env)
 	host.pictureOf = pictureOf
 	host.paintGui = draw
 	local boardsOf = host.boards(host)
-	local function shoot(player, dense, back, world)
+	local function shoot(player, dense, back, world, interface)
 		if typeof(player) ~= "Instance" or not player:IsA("Player") then
 			error("Pass the Player whose screen to draw", 3)
 		end
@@ -806,8 +806,8 @@ return function(host, env)
 		local canvas = host.canvas(w, h, { round(back.R * 255), round(back.G * 255), round(back.B * 255), 255 })
 		if world ~= false then
 			local boards, top, eye = boardsOf(place, w, h, dense)
-			views.draw(canvas, place, w, h, boards)
-			for _, b in top do
+			views.draw(canvas, place, w, h, boards, if interface == false then nil else dense)
+			for _, b in if interface == false then {} else top do
 				if b.canvas then
 					local corner = eye.eye:ToObjectSpace(b.at) * CFrame.new(-b.size[1] / 2, b.size[2] / 2, 0)
 					local function three(v)
@@ -828,7 +828,7 @@ return function(host, env)
 		local offset = -host.insetArea(Enum.ScreenInsets.None).Min
 		local guis = {}
 		local screen = me:FindFirstChildOfClass("PlayerGui")
-		for i, gui in if screen then screen:GetChildren() else {} do
+		for i, gui in if screen and interface ~= false then screen:GetChildren() else {} do
 			if gui:IsA("ScreenGui") and gui.Enabled then
 				table.insert(guis, { gui = gui, z = gui.DisplayOrder, i = i })
 			end
@@ -847,18 +847,18 @@ return function(host, env)
 	function headless.screenshot(player, options)
 		options = options or {}
 		local file = options.Path and host.screenshotFile(options.Path)
-		local canvas, w, h = shoot(player, options.Scale or 1, options.Background or Color3.new(), options.World)
+		local canvas, w, h = shoot(player, options.Scale or 1, options.Background or Color3.new(), options.World, options.Interface)
 		if file then
 			canvas:save(file)
 		end
 		return { Size = Vector2.new(w, h), Pixels = canvas:pixels(), Path = file }
 	end
 	-- For MCP's take_screenshot.
-	function host.shootTo(id, dense, file, world)
+	function host.shootTo(id, dense, file, world, interface)
 		local players = env.game:GetService("Players")
 		local player = if id then players:GetPlayerByUserId(id) else players:GetPlayers()[1]
 		assert(player, "No such player")
-		local canvas, w, h = shoot(player, dense, Color3.new(), world)
+		local canvas, w, h = shoot(player, dense, Color3.new(), world, interface)
 		canvas:save(file)
 		return w, h
 	end
@@ -875,10 +875,7 @@ return function(host, env)
 			return
 		end
 		count += 1
-		local canvas, w, h = shoot(player, 1, Color3.new())
-		if not shown then
-			canvas = host.canvas(w, h, { 0, 0, 0, 255 })
-		end
+		local canvas, w, h = shoot(player, 1, Color3.new(), true, shown)
 		canvas:save(host.screenshotFile(`capture-{count}.png`))
 		local picture = host.picture(w, h, canvas:pixels())
 		if uri then

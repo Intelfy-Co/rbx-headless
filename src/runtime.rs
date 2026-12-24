@@ -121,6 +121,7 @@ pub fn run(args: &super::Args) -> Result<()> {
                     request["scale"].as_f64().unwrap_or(1.0),
                     request["file"].as_str(),
                     request["world"].as_bool(),
+                    request["interface"].as_bool(),
                 )) {
                     Ok((w, h)) => json!({"result":{"width":w,"height":h}}),
                     Err(e) => json!({"error":format!("{e:#}")}),
@@ -771,6 +772,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "plumes",
         lua.load(include_str!("plumes.luau"))
             .set_name("@plumes")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "rigging",
+        lua.load(include_str!("rigging.luau"))
+            .set_name("@rigging")
             .eval::<Function>()?,
     )?;
     host.set(

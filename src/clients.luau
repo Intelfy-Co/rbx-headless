@@ -3249,8 +3249,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		return false
 	end
-	local function place(obj, parent)
-		listed[obj] = true
+	-- What only moves still sends what changes on it.
+	local function place(obj, parent, new)
+		listed[obj] = if new or listed[obj] == "whole" then "whole" else "moved"
 		note({ obj = obj, parent = parent, place = true })
 	end
 	local function streams(obj)
@@ -3261,11 +3262,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if parent and public(parent) then
 			local new = outside[obj] or not public(obj)
 			outside[obj] = nil
-			place(obj, parent)
+			place(obj, parent, new)
 			if new then
 				for _, item in obj:GetDescendants() do
 					outside[item] = nil
-					place(item, item.Parent)
+					place(item, item.Parent, true)
 				end
 			end
 		elseif parent and regions.active() and streams(obj) and obj:IsDescendantOf(serverWorkspace) then
@@ -3965,7 +3966,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if keys and keys[k] then
 				keys[k].stepped = keys[k].stepped and stepped
 				return
-			elseif listed[obj] then
+			elseif listed[obj] == "whole" then
 				return
 			end
 			-- A callback stays where it was set.

@@ -1,4 +1,5 @@
--- What scripts draw into WireframeHandleAdornments, and ad units. Nothing is shown.
+-- What scripts draw into WireframeHandleAdornments, and ad units.
+-- src/rigging.luau shows the lines.
 return function(host, env)
 	local method, headless = host.method, env.headless
 	local function shown(v)
@@ -66,6 +67,9 @@ return function(host, env)
 	method(CLASS, "Clear", function(o)
 		drawn[o] = nil
 	end)
+	function host.wires(o)
+		return drawn[o] or { Lines = {}, Texts = {} }
+	end
 	-- The Lines and Texts an adornment holds, in the order drawn.
 	function headless.wireframe(o)
 		assert(typeof(o) == "Instance" and o.ClassName == CLASS, "Expected a WireframeHandleAdornment")

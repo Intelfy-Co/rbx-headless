@@ -49,6 +49,29 @@ struct Look {
     flame: Option<Flame>,
     soils: Option<Arc<Vec<Soil>>>,
     water: Option<Water>,
+    // Which Highlight it has, from 1.
+    mark: u32,
+    // Shows its own color whatever the light, as adornments do.
+    flat: bool,
+    // An adornment: no light finds it, or is kept by it, in the corners of the world.
+    loose: bool,
+    // A see-through handle, lit from where the camera is.
+    handle: bool,
+    // Its front only shows where it turns this far away from the camera, and its back
+    // where its front doesn't.
+    rim: Option<f32>,
+    // Half of it shows through what hides it.
+    ghost: bool,
+    // Drawn over the finished picture, the lowest first.
+    over: Option<i32>,
+}
+
+// A Highlight: its colors, how much of each shows, and whether it shows through what is in
+// front of it.
+struct Mark {
+    fill: (Vec3, f32),
+    edge: (Vec3, f32),
+    over: bool,
 }
 
 // Terrain's water. What lies behind it shows as the ripples on it bend it.
@@ -512,16 +535,26 @@ struct Light {
     waves: [Vec3; 9],
     // The same where the sky can't reach.
     inside: [Vec3; 9],
-    // The sun and the moon in the sky, by where they are and their angular sizes.
-    bodies: bool,
-    sun_at: Vec3,
-    sun_size: f32,
-    moon_at: Vec3,
-    moon_size: f32,
+    // The sun and the moon in the sky, and how many stars, of which `share` shows, each as
+    // bright as `night`.
+    bodies: Vec<Body>,
+    stars: usize,
+    night: f32,
+    share: f32,
+    clock: f64,
     realistic: bool,
     // Where fog starts and ends, and its color.
     fog: Option<(f32, f32, Vec3)>,
     air: Option<Air>,
+}
+
+// The sun or the moon: where it is, half its size at a distance of one, and its picture.
+struct Body {
+    at: Vec3,
+    half: f32,
+    picture: Option<Side>,
+    bright: f32,
+    moon: bool,
 }
 
 // How much of each lamp's light the middles of cells get.
@@ -541,9 +574,9 @@ struct Scene {
     far: Vec<f32>,
     triangles: Vec<Triangle>,
     // Front, back, left, right, up and down.
-    sky: Arc<Heaven>,
+    sky: Heaven,
     // What stands in for the sky where it can't reach.
-    room: Arc<Heaven>,
+    room: Heaven,
     eye: Vec3,
     solids: Vec<Solid>,
     // Places on the triangles of meshes, and how much of a cell each fills.
@@ -557,6 +590,7 @@ struct Scene {
     grade: Option<lens::Grade>,
     focus: Option<lens::Focus>,
     rays: Option<lens::Rays>,
+    marks: Vec<Mark>,
 }
 
 fn squared(c: [f32; 3]) -> Vec3 {
@@ -660,6 +694,20 @@ struct Side {
 }
 
 impl Side {
+    // A picture, darker the clearer it is.
+    fn of(image: &Image) -> Side {
+        let (w, h) = image.size();
+        let colors = image.colors(|part| part);
+        Side { w, h, colors }
+    }
+
+    // The same as a light, of which only so much gets through.
+    fn lit(image: &Image) -> Side {
+        let (w, h) = image.size();
+        let colors = image.colors(f32::sqrt);
+        Side { w, h, colors }
+    }
+
     // The blocks of a DDS file with DXT1 compression, as Studio's sky has.
     fn blocks(data: &[u8]) -> Option<Side> {
         let word = |at: usize| Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?));
@@ -1277,6 +1325,30 @@ impl Scene {
         if let Some(board) = &look.board {
             return self.board(board, tree, t, ray, p, n);
         }
+        let ao = if look.loose { 1.0 } else { ao };
+        let level = n.dot(-ray.normalize());
+        let front = out.dot(t.at[0]) < 0.0;
+        if look.rim.is_some_and(|rim| (level >= rim) == front) {
+            return (Vec3::ZERO, 0.0);
+        }
+        if look.handle {
+            let shine = 0.8 * level.max(0.0).powi(39);
+            let c = look.color.map(f32::sqrt) * (0.6 + 0.4 * level.max(0.0)) + shine;
+            return (self.faded(c * c, ray, p.length()), 1.0 - look.clear);
+        }
+        if look.flat {
+            let (mut color, mut hides) = (look.color, 1.0 - look.clear);
+            if !look.papers.is_empty() {
+                let (c, part) = self.covered(look, t, |ray| t.on(ray), ray, true);
+                if part <= 0.0 {
+                    return (Vec3::ZERO, 0.0);
+                }
+                (color, hides) = (c * c, hides * part);
+            }
+            // What glows does so through fog.
+            let far = if look.bright { 0.0 } else { p.length() };
+            return (self.faded(color, ray, far), hides);
+        }
         let mut sum = light.ambient;
         // Every light that reaches it, and the way halfway between that and the camera.
         let mut lights: Vec<(Vec3, Vec3)> = Vec::new();
@@ -1345,7 +1417,7 @@ impl Scene {
                     * light.specular;
             }
             let color = if mirror > 0.0 {
-                color.lerp(self.heaven(self.sky.at(back), back), mirror)
+                color.lerp(self.heaven(self.sky.mirrored(back), back), mirror)
             } else {
                 color
             };
@@ -1548,7 +1620,7 @@ impl Scene {
         let bent = |much: f32| back * (up + (across * a + down * b) * much).normalize_or_zero();
         let turned = bent(RIPPLE);
         let way = self.view * (turned * (2.0 * turned.dot(eye)) - eye);
-        let sky = self.heaven(self.sky.at(way), way);
+        let sky = self.heaven(self.sky.mirrored(way), way);
         let sky = self.room.blurred(0.1, way).lerp(sky, open);
         let to = turned * (2.0 * turned.dot(eye)) - eye;
         let (seen, mut seen_part) = self.found(behind, p, to);
@@ -1697,6 +1769,9 @@ impl Scene {
         rows(self.w, &mut near, |y0, near| {
             let y1 = y0 + near.len() / self.w;
             for p in solid {
+                if self.looks[self.triangles[p.of as usize].look as usize].loose {
+                    continue;
+                }
                 self.cover(p, y0, y1, &[(0.5, 0.5)], |i, _, d| {
                     if d > near[i].0 {
                         near[i] = (d, p.of);
@@ -1785,11 +1860,14 @@ impl Scene {
             .filter_map(|i| self.place(i, &self.triangles[i as usize]))
             .collect();
         let look = |p: &Patch| self.triangles[p.of as usize].look as usize;
+        patches.retain(|p| self.looks[look(p)].over.is_none());
         let through: Vec<Patch> = {
             let (a, mut b): (Vec<Patch>, Vec<Patch>) = patches
                 .into_iter()
                 .partition(|p| self.looks[look(p)].clear <= 0.0);
             patches = a;
+            let ghosts = patches.iter().filter(|p| self.looks[look(p)].ghost);
+            b.extend(ghosts.filter_map(|p| self.place(p.of, &self.triangles[p.of as usize])));
             b.sort_by(|p, q| self.far[look(q)].total_cmp(&self.far[look(p)]));
             b
         };
@@ -1806,10 +1884,16 @@ impl Scene {
         } else {
             self.corners(&patches)
         };
+        let stars = if self.bare {
+            HashMap::new()
+        } else {
+            self.stars()
+        };
         let done = if through.iter().any(|p| self.looks[look(p)].water.is_some()) {
             // Water bends what is anywhere around it, so that is drawn first.
-            let solid =
-                self.bands(|y0, y1| Mutex::new(self.solid(&tree, &corners, &patches, y0, y1)));
+            let solid = self.bands(|y0, y1| {
+                Mutex::new(self.solid(&tree, (&corners, &stars), &patches, y0, y1))
+            });
             let mut behind = Behind {
                 colors: Vec::with_capacity(self.w * self.h),
                 near: Vec::with_capacity(self.w * self.h),
@@ -1835,7 +1919,7 @@ impl Scene {
             })
         } else {
             self.bands(|y0, y1| {
-                let rows = self.solid(&tree, &corners, &patches, y0, y1);
+                let rows = self.solid(&tree, (&corners, &stars), &patches, y0, y1);
                 self.over(&tree, rows, &through, None, y0, y1)
             })
         };
@@ -1874,7 +1958,14 @@ impl Scene {
     }
 
     // Draws what is not see-through on some rows.
-    fn solid(&self, tree: &Tree, corners: &[f32], solid: &[Patch], y0: usize, y1: usize) -> Rows {
+    fn solid(
+        &self,
+        tree: &Tree,
+        (corners, stars): (&[f32], &HashMap<usize, Vec3>),
+        solid: &[Patch],
+        y0: usize,
+        y1: usize,
+    ) -> Rows {
         let w = self.w;
         let mut depth = vec![[0f32; 4]; w * (y1 - y0)];
         let mut first = vec![[u32::MAX; 4]; w * (y1 - y0)];
@@ -1895,7 +1986,9 @@ impl Scene {
                 colors[k] = match (0..k).find(|j| of[*j] == of[k]) {
                     Some(j) => colors[j],
                     None if of[k] == u32::MAX && self.bare => Vec3::ZERO,
-                    None if of[k] == u32::MAX => self.held(self.behind(ray)),
+                    None if of[k] == u32::MAX => self.held(
+                        self.behind(ray, stars.get(&(y0 * w + i)).copied().unwrap_or_default()),
+                    ),
                     None => {
                         let ao = corners[y0 * w + i];
                         let t = &self.triangles[of[k] as usize];
@@ -1943,7 +2036,8 @@ impl Scene {
             .collect();
         for p in through {
             let t = &self.triangles[p.of as usize];
-            let flame = &self.looks[t.look as usize].flame;
+            let own = &self.looks[t.look as usize];
+            let flame = &own.flame;
             let adds = flame.as_ref().map_or(0.0, |f| f.adds.clamp(0.0, 1.0));
             let soft = flame.as_ref().map_or(0.0, |f| f.soft);
             let mut last = (usize::MAX, Vec3::ZERO, 0.0);
@@ -1963,7 +2057,8 @@ impl Scene {
             }
             self.cover(p, y0, y1, &SAMPLES, |i, k, at| {
                 // What lies right on a face still shows.
-                if at * 1.00001 > depth[i][k] {
+                let front = at * 1.00001 > depth[i][k];
+                if front && !(own.ghost && own.clear <= 0.0) || !front && own.ghost {
                     near[i] = near[i].max(at);
                     if last.0 != i {
                         let ray = self.ray((i % w) as f32 + 0.5, (y0 + i / w) as f32 + 0.5);
@@ -1972,7 +2067,7 @@ impl Scene {
                     }
                     // Colors mix, not the light of them.
                     let root = |c: Vec3| vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt());
-                    let mut shows = last.2;
+                    let mut shows = if front { last.2 } else { last.2 * 0.5 };
                     if soft > 0.0 && depth[i][k] > 0.0 {
                         shows *= ((1.0 / depth[i][k] - 1.0 / at) / soft).clamp(0.0, 1.0);
                     }
@@ -2052,42 +2147,247 @@ impl Scene {
         }
     }
 
-    fn behind(&self, ray: Vec3) -> Vec3 {
-        let way = (self.view * ray).normalize();
-        let mut sum = self.heaven(self.sky.at(way), way);
-        let up = &self.light;
-        if up.bodies {
-            // Off the middle of the sun and the moon, in halves of their pictures.
-            let off = |to: Vec3, size: f32| {
-                let level = way.dot(to);
-                let flat = (way - to * level).length() / level.max(1e-6);
-                if level > 0.0 {
-                    flat / (size * 0.008_363)
-                } else {
-                    f32::MAX
+    // Draws what is always on top over a finished picture, in its own plain colors.
+    fn top(&self, colors: &mut [Vec3]) {
+        let mut order: Vec<(i32, u32)> = (0..self.looks.len() as u32)
+            .filter_map(|i| Some((self.looks[i as usize].over?, i)))
+            .collect();
+        let far = |i: u32| self.far.get(i as usize).copied().unwrap_or(0.0);
+        order.sort_by(|a, b| a.0.cmp(&b.0).then(far(b.1).total_cmp(&far(a.1))));
+        for (_, own) in order {
+            let look = &self.looks[own as usize];
+            let patches: Vec<Patch> = (self.triangles.iter().enumerate())
+                .filter(|(_, t)| t.look == own)
+                .filter_map(|(i, t)| self.place(i as u32, t))
+                .collect();
+            let w = self.w;
+            rows(w, colors, |y0, colors| {
+                let y1 = y0 + colors.len() / w;
+                let mut near: HashMap<usize, [(f32, u32); 4]> = HashMap::new();
+                for p in &patches {
+                    self.cover(p, y0, y1, &SAMPLES, |i, k, at| {
+                        let one = &mut near.entry(i).or_insert([(0.0, 0); 4])[k];
+                        if at > one.0 {
+                            *one = (at, p.of);
+                        }
+                    });
                 }
-            };
-            let mut add = 0.0;
-            const FADE: [f32; 13] = [
-                1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.718, 0.407, 0.207, 0.11, 0.055, 0.032, 0.0,
-            ];
-            let at = off(up.sun_at, up.sun_size) * 64.0 / 5.0;
-            if at < 12.0 {
-                let (i, t) = (at as usize, at.fract());
-                add += FADE[i] + (FADE[i + 1] - FADE[i]) * t;
-            }
-            let at = off(up.moon_at, up.moon_size);
-            if at < 0.875 {
-                // Its picture is Studio's; this is a disc as bright as that is on average.
-                let day = self.light.high.y;
-                add += 0.62 * (1.0 - 0.88 * day) * ((0.875 - at) * 40.0).min(1.0);
-            }
-            // They add to the color itself, not to its square as light does.
-            let c = vec3(sum.x.sqrt(), sum.y.sqrt(), sum.z.sqrt()) + add;
-            sum = c * c;
+                for (i, places) in near {
+                    let ray = self.ray((i % w) as f32 + 0.5, (y0 + i / w) as f32 + 0.5);
+                    let (mut sum, mut all) = (Vec3::ZERO, 0.0);
+                    for (_, of) in places.iter().filter(|p| p.0 > 0.0) {
+                        let (mut c, mut part) = (look.color.map(f32::sqrt), 1.0 - look.clear);
+                        if !look.papers.is_empty() {
+                            let t = &self.triangles[*of as usize];
+                            let (paper, shows) = self.covered(look, t, |ray| t.on(ray), ray, true);
+                            (c, part) = (paper, part * shows);
+                        }
+                        sum += c * part / 4.0;
+                        all += part / 4.0;
+                    }
+                    colors[i] = colors[i] * (1.0 - all) + sum;
+                }
+            });
         }
-        sum
     }
+
+    // Draws the Highlights over a finished picture.
+    fn highlight(&self, colors: &mut [Vec3]) {
+        // Hard edges, by the first of the places in a pixel.
+        let one = &SAMPLES[..1];
+        let mark = |t: &Triangle| self.looks[t.look as usize].mark;
+        let shown = |t: &Triangle| {
+            let look = &self.looks[t.look as usize];
+            look.clear <= 0.02 && look.over.is_none()
+        };
+        let every = self.triangles.iter().enumerate().filter(|(_, t)| shown(t));
+        let patches: Vec<Patch> = every.filter_map(|(i, t)| self.place(i as u32, t)).collect();
+        // The nearest highlighted thing in every pixel that shows there.
+        let bands = self.bands(|y0, y1| {
+            let mut all = vec![0f32; self.w * (y1 - y0)];
+            let mut near = vec![(0u32, 0f32); self.w * (y1 - y0)];
+            for p in &patches {
+                self.cover(p, y0, y1, one, |i, _, at| all[i] = all[i].max(at));
+            }
+            for p in &patches {
+                let m = mark(&self.triangles[p.of as usize]);
+                let Some(own) = (m as usize).checked_sub(1).map(|i| &self.marks[i]) else {
+                    continue;
+                };
+                self.cover(p, y0, y1, one, |i, _, at| {
+                    if at > near[i].1 && (own.over || at * 1.00001 >= all[i]) {
+                        near[i] = (m, at);
+                    }
+                });
+            }
+            near
+        });
+        let near: Vec<(u32, f32)> = bands.into_iter().flatten().collect();
+        let w = self.w;
+        rows(w, colors, |y0, colors| {
+            for (i, c) in colors.iter_mut().enumerate() {
+                let (x, y, i) = (i % w, y0 + i / w, y0 * w + i);
+                let own = near[i];
+                if own.0 > 0 {
+                    let (fill, part) = self.marks[own.0 as usize - 1].fill;
+                    *c = c.lerp(fill, part);
+                }
+                let around = [
+                    (x > 0).then(|| near[i - 1]),
+                    (x + 1 < w).then(|| near[i + 1]),
+                    (y > 0).then(|| near[i - w]),
+                    (y + 1 < self.h).then(|| near[i + w]),
+                ];
+                let around = around.into_iter().flatten();
+                if around.clone().all(|o| o.0 == own.0) {
+                    continue;
+                }
+                // Each side of an edge has its own color, and nothing that of what is near it.
+                let edge = |o: &(u32, f32)| Some(self.marks[(o.0 as usize).checked_sub(1)?].edge);
+                let seen = |o: &(u32, f32)| edge(o).is_some_and(|e| e.1 > 0.0);
+                let front = around
+                    .filter(seen)
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .filter(|_| !seen(&own))
+                    .unwrap_or(own);
+                if let Some((edge, part)) = edge(&front) {
+                    *c = c.lerp(edge, part);
+                }
+            }
+        });
+    }
+
+    fn behind(&self, ray: Vec3, star: Vec3) -> Vec3 {
+        let way = (self.view * ray).normalize();
+        let sum = self.heaven(self.sky.at(way), way);
+        let mut add = star;
+        for body in &self.light.bodies {
+            // Off its middle, in halves of its picture.
+            let level = way.dot(body.at);
+            if level <= 0.0 {
+                continue;
+            }
+            let off = (way / level - body.at) / body.half;
+            let far = off.length();
+            if let Some(picture) = &body.picture {
+                // As seen from outside, so mirrored.
+                let right = body.at.cross(Vec3::Y).normalize_or(Vec3::X);
+                let (x, y) = (-off.dot(right), -off.dot(right.cross(body.at)));
+                if x.abs() < 1.0 && y.abs() < 1.0 {
+                    let c = picture.at((x + 1.0) / 2.0, (y + 1.0) / 2.0);
+                    add += vec3(c.x.sqrt(), c.y.sqrt(), c.z.sqrt()) * body.bright;
+                }
+            } else if body.moon {
+                // Without Studio's pictures, a disc as bright as that is on average, and a
+                // sun that is much the same.
+                add += 0.68 * body.bright * ((0.836 - far) * 40.0).clamp(0.0, 1.0);
+            } else {
+                const FADE: [f32; 13] = [
+                    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.718, 0.407, 0.207, 0.11, 0.055, 0.032, 0.0,
+                ];
+                let at = far * 64.0 / 4.78;
+                if at < 12.0 {
+                    let (i, t) = (at as usize, at.fract());
+                    add += FADE[i] + (FADE[i + 1] - FADE[i]) * t;
+                }
+            }
+        }
+        if add == Vec3::ZERO {
+            return sum;
+        }
+        // They add to the color itself, not to its square as light does.
+        let c = vec3(sum.x.sqrt(), sum.y.sqrt(), sum.z.sqrt()) + add;
+        c * c
+    }
+
+    // What the stars add to the pixels of the picture. Where they are and how they flicker is
+    // not as in Studio, only how many there are, how bright and in which colors.
+    fn stars(&self) -> HashMap<usize, Vec3> {
+        // How bright each tenth of them is in all, and the colors they have.
+        const BRIGHT: [f32; 11] = [
+            0.51, 0.98, 1.2, 1.39, 1.68, 2.01, 2.29, 2.74, 3.19, 3.82, 5.5,
+        ];
+        const COLORS: [([f32; 3], u32); 4] = [
+            ([1.0, 1.0, 1.0], 38),
+            ([0.688, 0.791, 1.0], 25),
+            ([0.738, 0.477, 1.0], 22),
+            ([1.0, 0.789, 0.686], 15),
+        ];
+        // How bright one is so many halves of a pixel from its middle.
+        const SPOT: [f32; 6] = [0.192, 0.172, 0.118, 0.052, 0.011, 0.0];
+        let mut out = HashMap::new();
+        let light = &self.light;
+        if light.night <= 0.0 {
+            return out;
+        }
+        let back = self.view.transpose();
+        let (w, h, scale) = (self.w as f32, self.h as f32, self.scale as f32);
+        let second = light.clock.floor() as u64;
+        for i in 0..light.stars as u64 {
+            let part = |k: u64| (mixed(i << 8 | k) >> 40) as f32 / (1u64 << 24) as f32;
+            if part(4) >= light.share {
+                continue;
+            }
+            // A few more of them are up than down.
+            const MORE: f32 = 0.27;
+            let up = (((1.0 - MORE).powi(2) + 4.0 * MORE * part(0)).sqrt() - 1.0) / MORE;
+            let (sin, cos) = (part(1) * std::f32::consts::TAU).sin_cos();
+            let flat = (1.0 - up * up).max(0.0).sqrt();
+            let way = vec3(flat * cos, up, flat * sin);
+            let at = back * way;
+            if at.z >= 0.0 {
+                continue;
+            }
+            let (x, y) = (w / 2.0 - at.x / at.z * scale, h / 2.0 + at.y / at.z * scale);
+            if x < -3.0 || y < -3.0 || x > w + 3.0 || y > h + 3.0 {
+                continue;
+            }
+            let tenth = part(2) * 10.0;
+            let j = tenth as usize;
+            let mut bright = BRIGHT[j] + (BRIGHT[j + 1] - BRIGHT[j]) * tenth.fract();
+            // Three in ten are brighter or dimmer for a second.
+            let now = mixed(second << 32 | i);
+            if now % 10 < 3 {
+                bright *= (now >> 40) as f32 / (1u64 << 24) as f32 * 1.6 + 0.2;
+            }
+            // They are fainter near the horizon.
+            bright *= 0.43 + 0.57 * (up.abs() * 1.7).min(1.0);
+            let mut share = (part(3) * 100.0) as u32;
+            let color = COLORS
+                .iter()
+                .find(|(_, part)| match share.checked_sub(*part) {
+                    Some(left) => {
+                        share = left;
+                        false
+                    }
+                    None => true,
+                });
+            let color = Vec3::from_array(color.unwrap_or(&COLORS[0]).0);
+            let mut color = color * bright * light.night;
+            if let Some(air) = &light.air {
+                color *= 1.0 - by_height(&air.hides, up);
+            }
+            for py in (y - 3.0).floor().max(0.0) as usize..((y + 3.0) as usize).min(self.h) {
+                for px in (x - 3.0).floor().max(0.0) as usize..((x + 3.0) as usize).min(self.w) {
+                    let far = (px as f32 + 0.5 - x).hypot(py as f32 + 0.5 - y) * 2.0;
+                    let k = far as usize;
+                    if k < 5 {
+                        let c = color * (SPOT[k] + (SPOT[k + 1] - SPOT[k]) * far.fract());
+                        *out.entry(py * self.w + px).or_insert(Vec3::ZERO) += c;
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+// A number that looks random, always the same for the same one.
+fn mixed(i: u64) -> u64 {
+    let i = i.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let i = (i ^ i >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let i = (i ^ i >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
+    i ^ i >> 31
 }
 
 // A highlight of the sun, for how near a face comes to mirroring it.
@@ -2112,8 +2412,18 @@ fn mirrored(shows: Vec3, rough: f32, level: f32) -> Vec3 {
 const DULL: [f32; 4] = [0.1, 0.21, 0.35, 0.5];
 
 // The sky all around, and how it lights things.
+#[derive(Clone)]
 struct Heaven {
+    own: Arc<Six>,
+    // How SkyboxOrientation turns it, and back.
+    turn: Mat3,
+    back: Mat3,
+}
+
+struct Six {
     sides: Vec<Side>,
+    // What it lights things with and shows in mirrors, where that is not the same.
+    lights: Option<Vec<Side>>,
     // Its color in 24 squares by 24 a side, each with its share of the sphere.
     parts: Vec<(Vec3, f32, Vec3)>,
     // What mirrors as rough as each of DULL show of it, 16 squares by 16 a side.
@@ -2183,12 +2493,12 @@ fn plain() -> Vec<Side> {
         .collect()
 }
 
-impl Heaven {
-    fn new(sides: Vec<Side>) -> Heaven {
+impl Six {
+    fn new(sides: Vec<Side>, lights: Option<Vec<Side>>) -> Six {
         const N: usize = 16;
         const M: usize = 24;
         let mut parts: Vec<(Vec3, f32, Vec3)> = Vec::new();
-        for (i, side) in sides.iter().enumerate() {
+        for (i, side) in lights.as_ref().unwrap_or(&sides).iter().enumerate() {
             for y in 0..M {
                 for x in 0..M {
                     let at = |k: usize, d: f32| (k as f32 + d) / M as f32;
@@ -2226,15 +2536,31 @@ impl Heaven {
             };
             (0..6).map(side).collect()
         });
-        Heaven { sides, parts, dull }
+        Six {
+            sides,
+            lights,
+            parts,
+            dull,
+        }
+    }
+}
+
+impl Heaven {
+    fn new(own: Arc<Six>, turn: Mat3) -> Heaven {
+        Heaven {
+            own,
+            turn,
+            back: turn.transpose(),
+        }
     }
 
     // The light of it all on a face, each part multiplied with a tint.
     fn light(&self, tint: impl Fn(Vec3) -> Vec3) -> [Vec3; 9] {
         let mut sum = [Vec3::ZERO; 9];
-        for (d, share, c) in &self.parts {
-            let c = *c * tint(*d) * *share;
-            for (to, w) in sum.iter_mut().zip(waves(*d)) {
+        for (d, share, c) in &self.own.parts {
+            let d = self.turn * *d;
+            let c = *c * tint(d) * *share;
+            for (to, w) in sum.iter_mut().zip(waves(d)) {
                 *to += c * w;
             }
         }
@@ -2246,16 +2572,22 @@ impl Heaven {
 
     // The mean of all of it, each part changed some way.
     fn mean(&self, change: impl Fn(Vec3, Vec3) -> Vec3) -> Vec3 {
-        let sum: Vec3 = self
-            .parts
+        let parts = &self.own.parts;
+        let sum: Vec3 = parts
             .iter()
-            .map(|(d, share, c)| change(*d, *c) * *share)
+            .map(|(d, share, c)| change(self.turn * *d, *c) * *share)
             .sum();
-        sum / self.parts.iter().map(|p| p.1).sum::<f32>()
+        sum / parts.iter().map(|p| p.1).sum::<f32>()
     }
 
     fn at(&self, d: Vec3) -> Vec3 {
-        Heaven::pick(&self.sides, d)
+        Heaven::pick(&self.own.sides, self.back * d)
+    }
+
+    // The same in a mirror.
+    fn mirrored(&self, d: Vec3) -> Vec3 {
+        let own = &self.own;
+        Heaven::pick(own.lights.as_ref().unwrap_or(&own.sides), self.back * d)
     }
 
     fn blurred(&self, rough: f32, d: Vec3) -> Vec3 {
@@ -2265,7 +2597,7 @@ impl Heaven {
         } else {
             i
         };
-        Heaven::pick(&self.dull[i], d)
+        Heaven::pick(&self.own.dull[i], self.back * d)
     }
 
     fn pick(sides: &[Side], d: Vec3) -> Vec3 {
@@ -2537,6 +2869,13 @@ impl Scene {
             flame: None,
             soils: None,
             water: None,
+            mark: t.get::<Option<u32>>("mark")?.unwrap_or(0),
+            flat: t.get::<Option<bool>>("flat")?.unwrap_or(false),
+            loose: t.get::<Option<bool>>("loose")?.unwrap_or(false),
+            handle: t.get::<Option<bool>>("handle")?.unwrap_or(false),
+            rim: t.get("rim")?,
+            ghost: t.get::<Option<bool>>("ghost")?.unwrap_or(false),
+            over: t.get("over")?,
         });
         Ok(self.looks.len() as u32 - 1)
     }
@@ -2624,7 +2963,8 @@ impl Scene {
     }
 }
 
-struct Sky(Arc<Heaven>);
+#[derive(Clone)]
+struct Sky(Heaven);
 
 impl UserData for Sky {}
 
@@ -2921,6 +3261,19 @@ impl UserData for World {
             });
             Ok(())
         });
+        // A Highlight. The looks that have it name it by its number.
+        methods.add_method_mut("mark", |_, w, t: Table| {
+            let color = |key: &str, part: &str| -> Result<(Vec3, f32)> {
+                Ok((vector(&t, key)?, t.get::<f32>(part)?.clamp(0.0, 1.0)))
+            };
+            let mark = Mark {
+                fill: color("fill", "fillPart")?,
+                edge: color("edge", "edgePart")?,
+                over: t.get("over")?,
+            };
+            w.scene.marks.push(mark);
+            Ok(w.scene.marks.len())
+        });
         // How many looks there are: the next thing added has this one.
         methods.add_method("next", |_, w, ()| Ok(w.scene.looks.len()));
         // Draws a bare scene as a picture, over a color of some opacity. Where that is
@@ -2971,11 +3324,16 @@ impl UserData for World {
                 }
             });
             lens::blur(&mut colors, wide, high, w.scene.blur);
+            if let Some(grade) = &w.scene.grade {
+                for c in &mut colors {
+                    *c = grade.on(*c);
+                }
+            }
+            if !w.scene.marks.is_empty() {
+                w.scene.highlight(&mut colors);
+            }
+            w.scene.top(&mut colors);
             canvas.cover(colors.iter().map(|c| {
-                let c = match &w.scene.grade {
-                    Some(grade) => grade.on(*c),
-                    None => *c,
-                };
                 c.to_array()
                     .map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
             }));
@@ -3019,7 +3377,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "studioSky",
         lua.create_function(|_, inside: bool| {
-            static SKIES: [OnceLock<Arc<Heaven>>; 2] = [OnceLock::new(), OnceLock::new()];
+            static SKIES: [OnceLock<Arc<Six>>; 2] = [OnceLock::new(), OnceLock::new()];
             let read = || {
                 let dir = crate::native::content()?.join("../PlatformContent/pc/textures/sky");
                 let name = if inside { "indoor512" } else { "sky512" };
@@ -3041,9 +3399,29 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                         plain()
                     }
                 };
-                Arc::new(Heaven::new(read().unwrap_or_else(other)))
+                Arc::new(Six::new(read().unwrap_or_else(other), None))
             });
-            Ok(Sky(sky.clone()))
+            Ok(Sky(Heaven::new(sky.clone(), Mat3::IDENTITY)))
+        })?,
+    )?;
+    // A sky with pictures of its own: front, back, left, right, up and down.
+    host.set(
+        "paintedSky",
+        lua.create_function(|_, list: Vec<mlua::UserDataRef<Image>>| {
+            if list.len() != 6 {
+                return Err(mlua::Error::runtime("A sky has six sides"));
+            }
+            let sides = list.iter().map(|i| Side::of(i)).collect();
+            let lights = list.iter().map(|i| Side::lit(i)).collect();
+            let six = Arc::new(Six::new(sides, Some(lights)));
+            Ok(Sky(Heaven::new(six, Mat3::IDENTITY)))
+        })?,
+    )?;
+    // The same sky, turned as a CFrame is.
+    host.set(
+        "turnedSky",
+        lua.create_function(|_, (sky, at): (mlua::UserDataRef<Sky>, Vec<f64>)| {
+            Ok(Sky(Heaven::new(sky.0.own.clone(), frame(&at).1)))
         })?,
     )?;
     // The ways that water's ripples face, x in its alpha and y in its green: one of Studio's
@@ -3065,14 +3443,15 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     host.set(
         "flatSky",
         lua.create_function(|_, ()| {
-            static SKY: OnceLock<Arc<Heaven>> = OnceLock::new();
+            static SKY: OnceLock<Arc<Six>> = OnceLock::new();
             let side = || Side {
                 w: 1,
                 h: 1,
                 colors: vec![[250.0; 3]],
             };
-            let sky = SKY.get_or_init(|| Arc::new(Heaven::new((0..6).map(|_| side()).collect())));
-            Ok(Sky(sky.clone()))
+            let sky =
+                SKY.get_or_init(|| Arc::new(Six::new((0..6).map(|_| side()).collect(), None)));
+            Ok(Sky(Heaven::new(sky.clone(), Mat3::IDENTITY)))
         })?,
     )?;
     host.set(
@@ -3115,11 +3494,24 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                     high: vector(&t, "high")?,
                     waves: [Vec3::ZERO; 9],
                     inside: [Vec3::ZERO; 9],
-                    bodies: t.get("bodies")?,
-                    sun_at: vector(&t, "sunAt")?,
-                    sun_size: t.get("sunSize")?,
-                    moon_at: vector(&t, "moonAt")?,
-                    moon_size: t.get("moonSize")?,
+                    bodies: t
+                        .get::<Vec<Table>>("bodies")?
+                        .iter()
+                        .map(|b| {
+                            let picture = b.get::<Option<mlua::UserDataRef<Image>>>("picture")?;
+                            Ok(Body {
+                                at: vector(b, "at")?,
+                                half: (b.get::<f32>("size")? / 2.0).to_radians().tan(),
+                                picture: picture.map(|p| Side::of(&p)),
+                                bright: b.get("bright")?,
+                                moon: b.get("moon")?,
+                            })
+                        })
+                        .collect::<Result<_>>()?,
+                    stars: t.get("stars")?,
+                    night: t.get("night")?,
+                    share: t.get("share")?,
+                    clock: t.get("clock")?,
                     realistic: t.get("realistic")?,
                     fog: match t.get::<Option<[f32; 2]>>("fog")? {
                         Some([start, end]) => {
@@ -3157,6 +3549,7 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 grade: None,
                 focus: None,
                 rays: None,
+                marks: Vec::new(),
             };
             if let Some([far, at, around, near]) = t.get::<Option<[f32; 4]>>("focus")? {
                 scene.focus = Some(lens::Focus {

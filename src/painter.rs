@@ -737,13 +737,16 @@ impl Image {
         })
     }
 
-    // Reads a PNG or a DDS file.
+    // Reads a PNG, JPEG or DDS file.
     fn open(path: &std::path::Path) -> anyhow::Result<Image> {
         if path.extension().is_some_and(|e| e == "dds") {
             return Image::blocks(&std::fs::read(path)?).context("Not a DDS file it can read");
         }
-        let file = std::io::BufReader::new(std::fs::File::open(path)?);
-        let mut decoder = png::Decoder::new(file);
+        let data = std::fs::read(path)?;
+        if data.starts_with(&[0xFF, 0xD8]) {
+            return Image::jpeg(&data);
+        }
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
         decoder.set_transformations(png::Transformations::normalize_to_color8());
         let mut reader = decoder.read_info()?;
         let mut data = vec![0; reader.output_buffer_size().unwrap_or(0)];
@@ -761,6 +764,31 @@ impl Image {
             }
         }
         Ok(Image::new(w, h, out, true))
+    }
+
+    fn jpeg(data: &[u8]) -> anyhow::Result<Image> {
+        use jpeg_decoder::PixelFormat;
+        let mut decoder = jpeg_decoder::Decoder::new(data);
+        let data = decoder.decode()?;
+        let info = decoder.info().context("Not a JPEG file it can read")?;
+        let parts = match info.pixel_format {
+            PixelFormat::L8 => 1,
+            PixelFormat::RGB24 => 3,
+            other => anyhow::bail!("A JPEG file with {other:?} pixels"),
+        };
+        let colors = data
+            .chunks_exact(parts)
+            .flat_map(|p| [p[0], p[parts / 2], p[parts - 1], 255]);
+        let (w, h) = (info.width as usize, info.height as usize);
+        Ok(Image::new(w, h, colors.collect(), true))
+    }
+
+    // Its colors, each changed by how much of it shows.
+    pub fn colors(&self, change: impl Fn(f32) -> f32) -> Vec<[f32; 3]> {
+        let data = &self.levels[0].2;
+        data.chunks_exact(4)
+            .map(|p| [p[0], p[1], p[2]].map(|c| c as f32 * change(p[3] as f32 / 255.0)))
+            .collect()
     }
 
     pub fn size(&self) -> (usize, usize) {
@@ -818,6 +846,11 @@ impl Image {
 impl UserData for Image {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("size", |_, image, ()| Ok(image.size()));
+        // The same for images that are alike.
+        methods.add_method("key", |_, image, ()| {
+            let (w, h, data) = &image.levels[0];
+            Ok(format!("{w}x{h}:{}", blake3::hash(data).to_hex()))
+        });
     }
 }
 

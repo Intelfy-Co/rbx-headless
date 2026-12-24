@@ -33,6 +33,7 @@ unicode-normalization = "0.1"
 unicode-segmentation = "1"
 zstd = "0.13"
 png = "0.18"
+jpeg-decoder = { version = "0.3.2", default-features = false }
 skrifa = "0.50.0"
 harfrust = "0.16.2"
 unicode-bidi = "0.3"
