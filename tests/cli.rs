@@ -10545,12 +10545,16 @@ fn streaming_sends_parts_and_models_around_each_focus() {
             _G.atomic, _G.removed = workspace.Atomic, 0
             workspace.ChildRemoved:Connect(function(c) if c == _G.atomic then _G.removed += 1 end end)
         ]])
+        p.Character.HumanoidRootPart.Anchored = true
         p.Character:PivotTo(CFrame.new(2000, 5, 0))
         task.wait(0.3)
         assert(headless.client(p, [[return workspace:FindFirstChild("Atomic") == _G.atomic]]))
         workspace.StreamOutBehavior = Enum.StreamOutBehavior.Opportunistic
-        p.Character:PivotTo(CFrame.new(2000, 5, 1))
+        p.Character:PivotTo(CFrame.new(2000, 5, 100))
+        -- Where a player jumped from stays another 5 seconds.
         task.wait(0.3)
+        assert(headless.client(p, [[return workspace:FindFirstChild("Atomic") == _G.atomic]]))
+        task.wait(5)
         assert(headless.client(p, [[return workspace:FindFirstChild("Atomic") == nil and _G.removed == 1 and _G.atomic.Parent == nil]]))
         p.Character:PivotTo(CFrame.new(0, 5, 0))
         task.wait(0.3)
@@ -10611,7 +10615,7 @@ fn low_memory_streams_out_content_beyond_the_minimum_radius() {
         assert(headless.lowMemoryClients[p.UserId] == true)
         assert(headless.client(p, held) == "Near,Keep", headless.client(p, held))
         -- While low, content beyond StreamingMinRadius stays out.
-        part("Later", V(100, 1, 0))
+        part("Later", V(140, 1, 0))
         task.wait(0.1)
         assert(headless.client(p, held) == "Near,Keep")
         headless.setMemoryLow(p, false)
@@ -10736,7 +10740,7 @@ fn streaming_takes_time_at_a_rate_and_integrity_pauses_gameplay() {
         task.wait(4)
         assert(not p.GameplayPaused)
 
-        -- A request stays a focus until its area has streamed in, or its timeout passes.
+        -- What a request asked for keeps coming, nearest first, after the call returns.
         local outposts = [[
             local n = 0
             for _, c in workspace:GetChildren() do
@@ -10750,13 +10754,15 @@ fn streaming_takes_time_at_a_rate_and_integrity_pauses_gameplay() {
         p:RequestStreamAroundAsync(V(0, 1, 2000))
         task.wait(3.5)
         assert(headless.client(p, outposts) == 30)
-        for i = 1, 30 do
-            part("Outpost", V(2 * i, 1, 3000))
+        for i = 1, 90 do
+            part("Outpost", V(i / 2, 1, 3000))
         end
         p:RequestStreamAroundAsync(V(0, 1, 3000), 0.5)
-        task.wait(3.5)
+        task.wait(4)
         n = headless.client(p, outposts)
-        assert(n > 30 and n < 50, n)
+        assert(n > 60 and n < 90, n)
+        task.wait(6)
+        assert(headless.client(p, outposts) == 120)
 
         -- Turning streaming off ends a pause.
         for i = 1, 40 do

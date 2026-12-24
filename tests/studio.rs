@@ -10,6 +10,9 @@ use std::{
 
 // How a recording ran: as a server script, one with deferred signals, a LocalScript, or
 // a server script with a player in the game, which may have a LocalScript of its own.
+// `Streamed` has one, in a place with StreamingEnabled: whose client script it uses, the
+// place's StreamingTargetRadius, StreamingMinRadius, StreamOutBehavior and
+// ModelStreamingBehavior, and what SEED stands for.
 #[derive(Clone, Copy, PartialEq)]
 enum Ran {
     Server,
@@ -19,10 +22,11 @@ enum Ran {
     JoinedDeferred,
     Paired,
     PairedDeferred,
+    Streamed(&'static str, [u32; 4], u32),
 }
-use Ran::{Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server};
+use Ran::{Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed};
 
-const FILES: [(&str, &str, Ran); 70] = [
+const FILES: [(&str, &str, Ran); 80] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -79,6 +83,48 @@ const FILES: [(&str, &str, Ran); 70] = [
     ("looks", "looks", Joined),
     ("remotes", "remotes", Paired),
     ("remotes", "remotes-deferred", PairedDeferred),
+    (
+        "arrivals",
+        "arrivals",
+        Streamed("streams", [200, 64, 2, 0], 0),
+    ),
+    (
+        "arrivals",
+        "arrivals-improved",
+        Streamed("streams", [200, 64, 0, 2], 0),
+    ),
+    (
+        "returns",
+        "returns",
+        Streamed("returns", [200, 64, 2, 0], 0),
+    ),
+    (
+        "returns",
+        "returns-improved",
+        Streamed("returns", [200, 64, 2, 2], 0),
+    ),
+    ("hops", "hops", Streamed("hops", [200, 64, 2, 0], 0)),
+    (
+        "tethers",
+        "tethers",
+        Streamed("streams", [200, 64, 2, 0], 0),
+    ),
+    ("bounds", "bounds", Streamed("streams", [200, 64, 2, 0], 0)),
+    (
+        "strolls",
+        "strolls",
+        Streamed("streams", [200, 64, 2, 2], 311),
+    ),
+    (
+        "strolls",
+        "strolls-wide",
+        Streamed("streams", [330, 128, 2, 0], 312),
+    ),
+    (
+        "strolls",
+        "strolls-kept",
+        Streamed("streams", [140, 64, 0, 2], 203),
+    ),
     ("layouts", "layouts", Client),
     ("interfaces", "interfaces", Client),
     ("measures", "measures", Client),
@@ -103,13 +149,20 @@ fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
     } else {
         ""
     };
+    let streaming = if let Streamed(_, [target, least, out, model], _) = ran {
+        format!(
+            r#"<bool name="StreamingEnabled">true</bool><int name="StreamingTargetRadius">{target}</int><int name="StreamingMinRadius">{least}</int><token name="StreamOutBehavior">{out}</token><token name="ModelStreamingBehavior">{model}</token>"#
+        )
+    } else {
+        String::new()
+    };
     let (service, class, open, close) = if ran == Client {
         let open = r#"<Item class="StarterPlayerScripts" referent="6"><Properties><string name="Name">StarterPlayerScripts</string></Properties>"#;
         ("StarterPlayer", "LocalScript", open, "</Item>")
     } else {
         ("ServerScriptService", "Script", "", "")
     };
-    let paired = if matches!(ran, Paired | PairedDeferred) {
+    let paired = if matches!(ran, Paired | PairedDeferred | Streamed(..)) {
         format!(
             r#"<Item class="StarterPlayer" referent="7"><Properties><string name="Name">StarterPlayer</string></Properties>
 <Item class="StarterPlayerScripts" referent="8"><Properties><string name="Name">StarterPlayerScripts</string></Properties>
@@ -120,7 +173,7 @@ fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
     };
     format!(
         r#"<roblox version="4">
-<Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}</Properties>
+<Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}{streaming}</Properties>
 <Item class="SpawnLocation" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>60</X><Y>4</Y><Z>60</Z></Vector3><CoordinateFrame name="CFrame"><X>-600</X><Y>20</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item></Item>
 <Item class="ServerStorage" referent="4"><Properties><string name="Name">ServerStorage</string></Properties>
 <Item class="StringValue" referent="5"><Properties><string name="Name">Studio</string><string name="Value"><![CDATA[{answers}]]></string></Properties></Item></Item>
@@ -351,10 +404,13 @@ fn scripts_answer_as_they_did_in_studio() {
                 "{head}{}\nprobeValue:SetAttribute(\"Answers\", table.concat(out, \"\\n\"))\n",
                 read(&format!("{script}.luau"))
             );
-            let client = if matches!(ran, Paired | PairedDeferred) {
-                read(&format!("{script}.client.luau"))
-            } else {
-                String::new()
+            let (source, client) = match ran {
+                Paired | PairedDeferred => (source, read(&format!("{script}.client.luau"))),
+                Streamed(client, _, seed) => (
+                    source.replace("SEED", &seed.to_string()),
+                    read(&format!("{client}.client.luau")),
+                ),
+                _ => (source, String::new()),
             };
             let file = dir.join(format!("{recording}.rbxlx"));
             let answers = recorded(script, recording);

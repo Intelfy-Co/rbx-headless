@@ -433,3 +433,12 @@ blasts: man R15 7 1: Studio told FallingDown for this distance and turn, and not
 starters: humanoid and body: the body is still settling when it is measured, at another height in each recording
 remotes-deferred: first spawn: Studio's client had not taken the whole model yet, whose head came after the handlers ran
 remotes-deferred: respawn: Studio's client had not taken the whole model yet, whose head came after the handlers ran
+arrivals: links: a loose part welded between two anchored ones brings only one of them here, the one that holds it; Studio brought the other
+arrivals-improved: links: a loose part welded between two anchored ones brings only one of them here, the one that holds it; Studio brought the other
+arrivals: new atomic: what a model holds arrives in an order that changes from run to run in Studio
+arrivals: built atomic: what a model holds arrives in an order that changes from run to run in Studio
+arrivals-improved: new atomic: what a model holds arrives in an order that changes from run to run in Studio
+arrivals-improved: new model: what a model holds arrives in an order that changes from run to run in Studio
+strolls-wide: 18 puts p38: the 5 seconds that the regions around a jump stay end just before this look in Studio and just after it here
+hops: 35 extra moves: when an extra focus moves, Studio sent the new regions before it took the old ones away
+strolls: 25 destroys l25: the 5 seconds that a requested place stays end just before this look in Studio and just after it here

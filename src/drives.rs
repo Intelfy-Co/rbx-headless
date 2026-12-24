@@ -1109,6 +1109,21 @@ pub enum Bend {
     // The first frame's Y axis and this one of the second stay at right angles.
     Square(Vector),
 }
+// A spring under a tenth of a stud long has no direction to push in, and rests. Studio's
+// did at 0.07 studs and pushed at 0.1.
+pub fn rest(world: &mut PhysicsWorld, handle: ImpulseJointHandle) {
+    let Some(j) = world.impulse_joints.get(handle) else {
+        return;
+    };
+    let end = |b: RigidBodyHandle, frame: Pose| (*world.bodies[b].position() * frame).translation;
+    let gap = end(j.body2(), j.data.local_frame2) - end(j.body1(), j.data.local_frame1);
+    let pulls = gap.length() >= 0.0999;
+    if j.data.motor_axes.contains(JointAxesMask::LIN_X) != pulls
+        && let Some(j) = world.impulse_joints.get_mut(handle, false)
+    {
+        j.data.motor_axes.set(JointAxesMask::LIN_X, pulls);
+    }
+}
 pub fn bend(world: &mut PhysicsWorld, handle: ImpulseJointHandle, kind: Bend, dt: f32) {
     let Some(j) = world.impulse_joints.get(handle) else {
         return;
