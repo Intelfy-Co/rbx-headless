@@ -670,7 +670,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 581. [x] **Parts inside the ground.** (#100) A part is pushed out of terrain for as long as any of it is through the surface, and falls when all of it is under.
 582. [x] **Craters with soft edges.** (#100) An Explosion carves a ball of Air, whose edge leaves voxels partly full, on a client in its own terrain. Water stays.
 583. [x] **Ownership that grows.** (#100) A player takes on loose parts within some 13 studs two seconds after joining and farther ones as time goes by, up to 1,000 studs after 75 seconds.
-584. [x] **Pictures of GUIs in the world.** SurfaceGuis and BillboardGuis in those pictures, behind and in front of parts, lit by LightInfluence and Brightness, within MaxDistance, or over everything with AlwaysOnTop. ScreenGuis are item 588.
+584. [x] **Pictures of GUIs in the world.** (#104) SurfaceGuis and BillboardGuis in those pictures, behind and in front of parts, lit by LightInfluence and Brightness, within MaxDistance, or over everything with AlwaysOnTop. ScreenGuis are item 588.
 585. [ ] **The rest of the world in pictures.** Terrain, the look of materials, SurfaceAppearance, clothing, selection boxes and highlights. Parts are item 595, and their pictures item 601.
 586. [ ] **Skies and particles in pictures.** Custom skies, stars, clouds, particles, beams, trails, fire and smoke. Lights, air and post effects are items 600 to 604.
 587. [ ] **Sound output.** What a client hears, mixed to an audio file: Sounds and the Audio API with volume, speed, distance and effects.
@@ -693,10 +693,10 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 604. [x] **Sun rays and depth of field in pictures.** (#103) Rays spread from the sun and are cut off by what is in front of it, and what is nearer or farther than the focus blurs.
 605. [x] **Textures of meshes in pictures.** (#103) MeshPart.TextureID and SpecialMesh.TextureId go by the mesh's own texture coordinates, in place of its color.
 606. [x] **SpecialMeshes given a mesh.** (#103) Setting MeshId or TextureId turns MeshType to FileMesh first, with its signals, as in Studio.
-607. [x] **Pictures of ViewportFrames.** What is in one, by its own light, Sky and camera, tinted and faded with its background, and only under a PlayerGui.
-608. [x] **The view a ViewportFrame keeps.** It follows CurrentCamera, is copied by Clone and sent to clients, which the CurrentCamera isn't, and starts at the origin, 70 degrees high.
-609. [x] **Outdoor ambient light under a roof.** With GlobalShadows, OutdoorAmbient reaches as far in as the sky's light, and Ambient is what is left further in.
-610. [x] **BillboardGui.MaxDistance by depth.** It is compared with the distance along the way the camera looks.
+607. [x] **Pictures of ViewportFrames.** (#104) What is in one, by its own light, Sky and camera, tinted and faded with its background, and only under a PlayerGui.
+608. [x] **The view a ViewportFrame keeps.** (#104) It follows CurrentCamera, is copied by Clone and sent to clients, which the CurrentCamera isn't, and starts at the origin, 70 degrees high.
+609. [x] **Outdoor ambient light under a roof.** (#104) With GlobalShadows, OutdoorAmbient reaches as far in as the sky's light, and Ambient is what is left further in.
+610. [x] **BillboardGui.MaxDistance by depth.** (#104) It is compared with the distance along the way the camera looks.
 
 ## Keeping it current
 
