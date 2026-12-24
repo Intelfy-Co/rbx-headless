@@ -22,6 +22,8 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 	local hiding = {}
 	-- Copies a client's script took out of its Workspace, and the client of each copy.
 	local absent = {}
+	-- [original] = {[copy] = true} for those the index had no entry for yet.
+	local unlisted = {}
 	host.holders = setmetatable({}, { __mode = "k" })
 	-- [instance] = the client whose script made it, while it is in that Workspace.
 	local home = {}
@@ -283,6 +285,17 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 		return true
 	end
 	host.updateOwn = update
+	-- One of the server's parts got its entry: clients that took it out do not meet it.
+	function host.listed(original, id)
+		local list = unlisted[original]
+		unlisted[original] = nil
+		for copy, view in list or {} do
+			if absent[copy] and not hiding[copy] then
+				host.hide(view, id, true)
+				hiding[copy] = { view, id }
+			end
+		end
+	end
 	-- A part the server moved takes the copies that clients changed with it.
 	function host.updateCopies(original)
 		for _, copy in changedCopies[original] or {} do
@@ -340,9 +353,14 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 				if holder and not host.replicating then
 					local id = rawget(ids, copies[d])
 					absent[d] = if c == holder then nil else true
-					if absent[d] and id and not hiding[d] then
-						host.hide(holder.view, id, true)
-						hiding[d] = { holder.view, id }
+					if absent[d] and not hiding[d] then
+						if id then
+							host.hide(holder.view, id, true)
+							hiding[d] = { holder.view, id }
+						else
+							unlisted[copies[d]] = unlisted[copies[d]] or {}
+							unlisted[copies[d]][d] = holder.view
+						end
 					elseif not absent[d] and not overrides[d] then
 						unhide(d)
 					end

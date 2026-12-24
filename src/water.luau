@@ -35,7 +35,7 @@ return function(host, env)
 		if not host.hasWater then
 			return 0
 		end
-		local share, at, drag, ax, ay, az = host.terrain.soak(part.CFrame, part.Size, host.soakShape(part), moved, v)
+		local share, at, drag, ax, ay, az = host.ground().soak(part.CFrame, part.Size, host.soakShape(part), moved, v)
 		return share or 0, at, drag, ax, ay, az
 	end
 
@@ -60,6 +60,8 @@ return function(host, env)
 			if body.asleep and quiet then
 				continue
 			end
+			-- It floats in the water that its owner has.
+			host.look(body.view or 0)
 			local mass, v, w = host.dyn.body(root)
 			local center = root.CFrame * body.com
 			local force, torque = Vector3.zero, Vector3.zero

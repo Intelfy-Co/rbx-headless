@@ -18,7 +18,7 @@ use parry3d::{
 };
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
     sync::Arc,
 };
@@ -86,16 +86,58 @@ impl Cell {
     }
 }
 
+/// Copies of a chunk share its voxels until one changes them.
+#[derive(Clone)]
 enum Chunk {
     Same(Cell),
-    Mixed(Box<[Cell; CELLS]>),
+    Mixed(Rc<[Cell; CELLS]>),
 }
+/// Whether two chunks are known to hold the same.
+fn alike(a: Option<&Chunk>, b: Option<&Chunk>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(Chunk::Same(a)), Some(Chunk::Same(b))) => a == b,
+        (Some(Chunk::Mixed(a)), Some(Chunk::Mixed(b))) => Rc::ptr_eq(a, b),
+        _ => false,
+    }
+}
+/// The chunks around one, itself included.
+fn around(key: Spot) -> impl Iterator<Item = Spot> {
+    (0..27).map(move |i| {
+        [
+            key[0] + i % 3 - 1,
+            key[1] + i / 3 % 3 - 1,
+            key[2] + i / 9 - 1,
+        ]
+    })
+}
+/// The surfaces of a chunk, and what it and those around it held when they were made.
+struct Made {
+    of: Vec<Option<Chunk>>,
+    all: [Option<Arc<Surface>>; 2],
+}
+/// What an edit did, for the clients: a box that it wrote, in one chunk, which now holds
+/// this, or a clear of blocks. A block is eight chunks, 128 studs a side: an edit goes to
+/// the clients with all it wrote in the blocks where it changed anything, as in Studio.
+enum Change {
+    Box(Spot, Spot, Option<Chunk>),
+    Clear(HashSet<Spot>),
+}
+/// The changes since the last ones were taken.
+struct Changes(Vec<Change>);
+impl mlua::UserData for Changes {}
+/// Chunks for a client.
+struct Cut(Vec<(Spot, Option<Chunk>)>);
+impl mlua::UserData for Cut {}
 fn index(at: Spot) -> usize {
     let [x, y, z] = at.map(|v| v.rem_euclid(SIDE));
     ((x * SIDE + y) * SIDE + z) as usize
 }
 fn chunk_of(at: Spot) -> Spot {
     at.map(|v| v.div_euclid(SIDE))
+}
+fn block_of(chunk: Spot) -> Spot {
+    chunk.map(|v| v.div_euclid(2))
 }
 
 /// A filled shape, about its middle in its own frame.
@@ -151,6 +193,14 @@ impl Fill {
         let reach = self.reach() + D::splat(2.);
         let cell = |v: D| (v / 4.).floor().as_ivec3().to_array();
         (cell(self.at - reach), cell(self.at + reach))
+    }
+    /// The voxels that its box crosses.
+    fn tight(&self) -> (Spot, Spot) {
+        let (lo, hi) = (self.at - self.reach(), self.at + self.reach());
+        // A side on the edge of a voxel may miss it by a bit.
+        let first = ((lo + 1e-4) / 4.).floor().as_ivec3().to_array();
+        let last = ((hi - 1e-4) / 4.).floor().as_ivec3().to_array();
+        (first, last)
     }
     /// How much of the voxel it covers, in 255ths, if any.
     fn cover(&self, cell: Spot) -> Option<u16> {
@@ -328,6 +378,17 @@ struct Terrain {
     built: HashMap<Spot, Vec<u32>>,
     /// Surfaces made that have no numbers yet.
     fresh: Vec<Arc<Surface>>,
+    /// What chunks held before the edits since the last step, which surfaces go by until
+    /// the next, and the surfaces those edits will change.
+    settled: HashMap<Spot, Option<Chunk>>,
+    waiting: HashSet<Spot>,
+    /// The surfaces made last, for the server and its clients.
+    made: Rc<RefCell<HashMap<Spot, Made>>>,
+    /// The blocks that anything was written in since they were cleared.
+    blocks: HashSet<Spot>,
+    /// What changed, if anyone wants to know, and the blocks that this edit changed.
+    log: Option<Vec<Change>>,
+    wrote: HashSet<Spot>,
 }
 /// The voxels around a surface, a few to every side.
 struct Near {
@@ -349,14 +410,105 @@ impl Terrain {
             Some(Chunk::Mixed(cells)) => cells[index(at)],
         }
     }
-    fn put(&mut self, at: Spot, to: Cell) {
-        let chunk = (self.chunks.entry(chunk_of(at))).or_insert(Chunk::Same(Cell::default()));
-        if let Chunk::Same(c) = chunk {
-            *chunk = Chunk::Mixed(Box::new([*c; CELLS]));
+    /// What a chunk held at the last step.
+    fn before(&self, key: Spot) -> Option<&Chunk> {
+        match self.settled.get(&key) {
+            Some(was) => was.as_ref(),
+            None => self.chunks.get(&key),
         }
-        if let Chunk::Mixed(cells) = chunk {
-            cells[index(at)] = to;
+    }
+    /// Sets what a chunk holds. `lo` and `hi` are the corners of what changed.
+    fn set(&mut self, key: Spot, to: Option<Chunk>, lo: Spot, hi: Spot) {
+        let was = match to {
+            Some(to) => self.chunks.insert(key, to),
+            None => self.chunks.remove(&key),
+        };
+        self.settled.entry(key).or_insert(was);
+        self.blocks.insert(block_of(key));
+        self.touch(lo, hi);
+        if self.log.is_some() {
+            self.wrote.insert(block_of(key));
         }
+    }
+    /// Notes the box that an edit wrote, for the clients.
+    fn note(&mut self, (lo, hi): (Spot, Spot)) {
+        let mut blocks: Vec<Spot> = std::mem::take(&mut self.wrote).into_iter().collect();
+        blocks.sort_unstable();
+        let Some(log) = &mut self.log else { return };
+        for block in blocks {
+            for i in 0..8 {
+                let key: Spot = std::array::from_fn(|a| block[a] * 2 + (i >> a & 1));
+                let from: Spot = std::array::from_fn(|i| lo[i].max(key[i] * SIDE));
+                let to: Spot = std::array::from_fn(|i| hi[i].min(key[i] * SIDE + SIDE - 1));
+                if (0..3).all(|i| from[i] <= to[i]) {
+                    log.push(Change::Box(from, to, None));
+                }
+            }
+        }
+    }
+    /// The step takes in the edits before it. Returns the numbers of surfaces that are
+    /// gone for certain.
+    fn step(&mut self) -> Vec<u32> {
+        self.settled.clear();
+        let mut gone = vec![];
+        for key in std::mem::take(&mut self.waiting) {
+            if self.built.contains_key(&key) && self.plain(key) {
+                gone.extend(self.built.remove(&key).unwrap_or_default());
+            } else {
+                self.stale.insert(key);
+            }
+        }
+        gone.sort_unstable();
+        gone
+    }
+    fn clear(&mut self) {
+        let log = self.log.take();
+        let keys: Vec<Spot> = self.chunks.keys().copied().collect();
+        for key in keys {
+            let lo = key.map(|v| v * SIDE);
+            self.set(key, None, lo, lo.map(|v| v + SIDE - 1));
+        }
+        let blocks = std::mem::take(&mut self.blocks);
+        self.wrote.clear();
+        self.log = log.map(|mut log| {
+            log.push(Change::Clear(blocks));
+            log
+        });
+    }
+    /// Makes the changes of another terrain here, but only to these chunks if any are
+    /// given.
+    fn follow(&mut self, changes: &[Change], held: Option<&HashSet<Spot>>) -> Result<()> {
+        for change in changes {
+            match change {
+                Change::Box(lo, hi, to) => {
+                    let key = chunk_of(*lo);
+                    if held.is_some_and(|h| !h.contains(&key)) {
+                        continue;
+                    }
+                    if (0..3).all(|i| hi[i] - lo[i] == SIDE - 1) {
+                        self.set(key, to.clone(), *lo, *hi);
+                        continue;
+                    }
+                    let cell = |at: Spot| match to {
+                        None => Cell::default(),
+                        Some(Chunk::Same(c)) => *c,
+                        Some(Chunk::Mixed(cells)) => cells[index(at)],
+                    };
+                    self.edit((*lo, *hi), |_, _| None, |at, _| cell(at))?;
+                }
+                Change::Clear(blocks) => {
+                    let keys: Vec<Spot> = (self.chunks.keys())
+                        .filter(|k| blocks.contains(&block_of(**k)))
+                        .copied()
+                        .collect();
+                    for key in keys {
+                        let lo = key.map(|v| v * SIDE);
+                        self.set(key, None, lo, lo.map(|v| v + SIDE - 1));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
     fn mat(&self, c: Cell) -> u8 {
         match c.slot {
@@ -370,7 +522,7 @@ impl Terrain {
         for x in a[0]..=b[0] {
             for y in a[1]..=b[1] {
                 for z in a[2]..=b[2] {
-                    self.stale.insert([x, y, z]);
+                    self.waiting.insert([x, y, z]);
                 }
             }
         }
@@ -392,14 +544,13 @@ impl Terrain {
         if (0..3).map(|i| i64::from(b[i] - a[i]) + 1).product::<i64>() > MOST {
             return Err(Error::runtime("The terrain region is too large"));
         }
-        self.touch(lo, hi);
         for x in a[0]..=b[0] {
             for y in a[1]..=b[1] {
                 for z in a[2]..=b[2] {
                     let key = [x, y, z];
                     let from: Spot = std::array::from_fn(|i| lo[i].max(key[i] * SIDE));
-                    let to: Spot = std::array::from_fn(|i| hi[i].min(key[i] * SIDE + SIDE - 1));
-                    let all = (0..3).all(|i| to[i] - from[i] == SIDE - 1);
+                    let end: Spot = std::array::from_fn(|i| hi[i].min(key[i] * SIDE + SIDE - 1));
+                    let all = (0..3).all(|i| end[i] - from[i] == SIDE - 1);
                     let was = match self.chunks.get(&key) {
                         None => Some(Cell::default()),
                         Some(Chunk::Same(c)) => Some(*c),
@@ -409,30 +560,39 @@ impl Terrain {
                         && let Some(was) = was
                         && let Some(to) = whole(from, was)
                     {
-                        match to.is_empty() {
-                            true => self.chunks.remove(&key),
-                            false => self.chunks.insert(key, Chunk::Same(to)),
-                        };
+                        if to != was {
+                            let now = (!to.is_empty()).then_some(Chunk::Same(to));
+                            self.set(key, now, from, end);
+                        }
                         continue;
                     }
-                    let mut cells = match self.chunks.remove(&key) {
-                        Some(Chunk::Mixed(cells)) => cells,
-                        _ => Box::new([was.unwrap_or_default(); CELLS]),
+                    let mut cells = match self.chunks.get(&key) {
+                        Some(Chunk::Mixed(cells)) => cells.clone(),
+                        _ => Rc::new([was.unwrap_or_default(); CELLS]),
                     };
-                    for x in from[0]..=to[0] {
-                        for y in from[1]..=to[1] {
-                            for z in from[2]..=to[2] {
-                                let c = &mut cells[index([x, y, z])];
-                                *c = each([x, y, z], *c);
+                    let mut changed = false;
+                    for x in from[0]..=end[0] {
+                        for y in from[1]..=end[1] {
+                            for z in from[2]..=end[2] {
+                                let i = index([x, y, z]);
+                                let to = each([x, y, z], cells[i]);
+                                if to != cells[i] {
+                                    Rc::make_mut(&mut cells)[i] = to;
+                                    changed = true;
+                                }
                             }
                         }
                     }
-                    let first = cells[0];
-                    if cells.iter().any(|c| *c != first) {
-                        self.chunks.insert(key, Chunk::Mixed(cells));
-                    } else if !first.is_empty() {
-                        self.chunks.insert(key, Chunk::Same(first));
+                    if !changed {
+                        continue;
                     }
+                    let first = cells[0];
+                    let now = if cells.iter().any(|c| *c != first) {
+                        Some(Chunk::Mixed(cells))
+                    } else {
+                        (!first.is_empty()).then_some(Chunk::Same(first))
+                    };
+                    self.set(key, now, from, end);
                 }
             }
         }
@@ -478,7 +638,8 @@ impl Terrain {
             }
         }
     }
-    fn near(&self, lo: Spot, hi: Spot) -> Near {
+    /// The voxels between two corners, now or as of the last step.
+    fn near(&self, lo: Spot, hi: Spot, now: bool) -> Near {
         let size: Spot = std::array::from_fn(|i| hi[i] - lo[i] + 1);
         let mut cells = vec![Cell::default(); size.iter().product::<i32>() as usize];
         let (a, b) = (chunk_of(lo), chunk_of(hi));
@@ -486,7 +647,12 @@ impl Terrain {
             for y in a[1]..=b[1] {
                 for z in a[2]..=b[2] {
                     let key = [x, y, z];
-                    let Some(chunk) = self.chunks.get(&key) else {
+                    let found = if now {
+                        self.chunks.get(&key)
+                    } else {
+                        self.before(key)
+                    };
+                    let Some(chunk) = found else {
                         continue;
                     };
                     let from: Spot = std::array::from_fn(|i| lo[i].max(key[i] * SIDE));
@@ -518,19 +684,13 @@ impl Terrain {
     }
     /// Whether every voxel in and around a chunk is the same.
     fn plain(&self, key: Spot) -> bool {
-        let one = |k: Spot| match self.chunks.get(&k) {
+        let one = |k: Spot| match self.before(k) {
             None => Some(Cell::default()),
             Some(Chunk::Same(c)) => Some(*c),
             Some(Chunk::Mixed(_)) => None,
         };
         let Some(first) = one(key) else { return false };
-        (0..27).all(|i| {
-            one([
-                key[0] + i % 3 - 1,
-                key[1] + i / 3 % 3 - 1,
-                key[2] + i / 9 - 1,
-            ]) == Some(first)
-        })
+        around(key).all(|k| one(k) == Some(first))
     }
     /// The solid surface and the water's of a chunk.
     fn surfaces(&self, key: Spot) -> [Option<Surface>; 2] {
@@ -539,7 +699,7 @@ impl Terrain {
         }
         let lo = key.map(|v| v * SIDE);
         let hi = lo.map(|v| v + SIDE - 1);
-        let near = self.near(lo.map(|v| v - 2), hi.map(|v| v + 3));
+        let near = self.near(lo.map(|v| v - 2), hi.map(|v| v + 3), false);
         // Studio makes the water in blocks of eight voxels a side, but none in one that has
         // no voxel of water alone in it or within two of it.
         const BLOCK: i32 = 8;
@@ -632,16 +792,36 @@ impl Terrain {
         for key in keys {
             self.stale.remove(&key);
             gone.extend(self.built.remove(&key).unwrap_or_default());
-            let made = self.surfaces(key);
-            self.fresh.extend(made.into_iter().flatten().map(Arc::new));
+            let all = self.shared(key);
+            self.fresh.extend(all.into_iter().flatten());
         }
         gone
+    }
+    /// The surfaces of a chunk, made now unless those made last are the same.
+    fn shared(&self, key: Spot) -> [Option<Arc<Surface>>; 2] {
+        let mut made = self.made.borrow_mut();
+        if let Some(last) = made.get(&key)
+            && around(key)
+                .zip(&last.of)
+                .all(|(k, was)| alike(self.before(k), was.as_ref()))
+        {
+            return last.all.clone();
+        }
+        let all = self.surfaces(key).map(|s| s.map(Arc::new));
+        if all.iter().all(Option::is_none) {
+            made.remove(&key);
+        } else {
+            let of = around(key).map(|k| self.before(k).cloned()).collect();
+            let all = all.clone();
+            made.insert(key, Made { of, all });
+        }
+        all
     }
     /// Whether a point is under the solid surface: a line to the middle of its voxel
     /// crosses the surface once if just one of them is.
     fn inside(&self, at: D) -> bool {
         let cell = (at / 4.).floor().as_ivec3().to_array();
-        let near = self.near(cell.map(|v| v - 4), cell.map(|v| v + 5));
+        let near = self.near(cell.map(|v| v - 4), cell.map(|v| v + 5), true);
         let field = solids(&near);
         let solid = near.at(cell).solid > 0;
         let (points, faces, _) = mesh(&field, cell.map(|v| v - 2), cell.map(|v| v + 1), |_| true);
@@ -658,7 +838,7 @@ impl Terrain {
     }
     /// How full of water a voxel counts as, from 0 to 1.
     fn wet(&self, at: Spot) -> f64 {
-        let near = self.near(at.map(|v| v - 1), at.map(|v| v + 1));
+        let near = self.near(at.map(|v| v - 1), at.map(|v| v + 1), true);
         f64::from(wetness(&near, at)) / f64::from(FULL)
     }
     /// How high the water over a voxel reaches, when it has any.
@@ -1073,10 +1253,14 @@ fn range(lo: &Vector3, size: &Vector3) -> (Spot, Spot) {
 const BYTES: usize = 6;
 
 pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
-    let own = Rc::new(RefCell::new(Terrain {
+    let own = Terrain {
         base: vec![0; 64],
         ..Terrain::default()
-    }));
+    };
+    host.set("terrain", methods(lua, Rc::new(RefCell::new(own)))?)
+}
+/// What Luau does with a terrain.
+fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
     let t = lua.create_table()?;
     t.set(
         "materials",
@@ -1090,7 +1274,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         lua.create_function(move |lua, (lo, size): (Ref<Vector3>, Ref<Vector3>)| {
             let own = own_.borrow();
             let (lo, hi) = range(&lo, &size);
-            let near = own.near(lo, hi);
+            let near = own.near(lo, hi, true);
             let mut out = Vec::with_capacity(near.cells.len() * BYTES);
             // A slot's material goes with the slot.
             for x in lo[0]..=hi[0] {
@@ -1121,7 +1305,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 });
                 let n: Spot = std::array::from_fn(|i| bounds.1[i] - bounds.0[i] + 1);
                 let cells: Vec<Cell> = cells.by_ref().map(Cell::tidy).collect();
-                own_.borrow_mut().edit(
+                let mut own = own_.borrow_mut();
+                own.edit(
                     bounds,
                     |_, _| None,
                     |at, was| {
@@ -1129,7 +1314,9 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                         let i = (x * n[1] + y) * n[2] + z;
                         cells.get(i as usize).copied().unwrap_or(was)
                     },
-                )
+                )?;
+                own.note(bounds);
+                Ok(())
             },
         )?,
     )?;
@@ -1152,7 +1339,10 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     },
                     _ => solid,
                 };
-                own_.borrow_mut().change(range(&lo, &size), |_| to)
+                let mut own = own_.borrow_mut();
+                own.change(range(&lo, &size), |_| to)?;
+                own.note(range(&lo, &size));
+                Ok(())
             },
         )?,
     )?;
@@ -1174,7 +1364,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 let fill = Fill::new(kind, &cf, half);
                 // The shapes are convex, so one that covers a chunk's corners whole
                 // covers all of it.
-                own_.borrow_mut().edit(
+                let mut own = own_.borrow_mut();
+                own.edit(
                     fill.bounds(),
                     |at, was| {
                         let far = SIDE - 1;
@@ -1190,7 +1381,9 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                         Some(b) => was.filled(mat, b),
                         None => was,
                     },
-                )
+                )?;
+                own.note(fill.tight());
+                Ok(())
             },
         )?,
     )?;
@@ -1234,7 +1427,9 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                         }
                     }
                     c.tidy()
-                })
+                })?;
+                own.note(bounds);
+                Ok(())
             },
         )?,
     )?;
@@ -1246,7 +1441,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             let at = at.0.as_dvec3();
             let cell = |v: D| (v / 4.).floor().as_ivec3().to_array();
             let bounds = (cell(at - D::splat(r)), cell(at + D::splat(r)));
-            own_.borrow_mut().sweep(bounds, |c, was| {
+            let mut own = own_.borrow_mut();
+            own.sweep(bounds, |c, was| {
                 let middle = D::from_array(c.map(|v| f64::from(v) * 4. + 2.));
                 match middle.distance(at) <= r {
                     true => Cell {
@@ -1255,20 +1451,16 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     },
                     false => was,
                 }
-            })
+            })?;
+            own.note(bounds);
+            Ok(())
         })?,
     )?;
     let own_ = own.clone();
     t.set(
         "clear",
         lua.create_function(move |_, ()| {
-            // The bodies go with the voxels.
-            let mut own = own_.borrow_mut();
-            let base = std::mem::take(&mut own.base);
-            *own = Terrain {
-                base,
-                ..Terrain::default()
-            };
+            own_.borrow_mut().clear();
             Ok(())
         })?,
     )?;
@@ -1292,7 +1484,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             if own.base[slot] != mat {
                 own.base[slot] = mat;
                 let keys: Vec<Spot> = own.chunks.keys().copied().collect();
-                own.stale.extend(keys);
+                own.waiting.extend(keys);
+                own.made.borrow_mut().clear();
             }
             Ok(())
         })?,
@@ -1317,20 +1510,39 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         lua.create_function(
             move |_, (copied, lo, size): (Ref<Copied>, Ref<Vector3>, Option<Ref<Vector3>>)| {
                 let mut own = own_.borrow_mut();
-                if let Some(size) = size {
-                    own.sweep(range(&lo, &size), |_, _| Cell::default())?;
+                let mut all = size.map(|size| range(&lo, &size));
+                if let Some(all) = all {
+                    own.sweep(all, |_, _| Cell::default())?;
                 }
+                // Chunk by chunk, each with the box it takes in.
                 let lo = spot(&lo);
-                let mut last = None;
+                let mut parts: BTreeMap<Spot, HashMap<Spot, Cell>> = BTreeMap::new();
                 for (at, c) in &copied.0 {
                     let at: Spot = std::array::from_fn(|i| at[i] + lo[i]);
-                    let key = chunk_of(at);
-                    if last != Some(key) {
-                        last = Some(key);
-                        let lo = key.map(|v| v * SIDE);
-                        own.touch(lo, lo.map(|v| v + SIDE - 1));
-                    }
-                    own.put(at, *c);
+                    parts.entry(chunk_of(at)).or_default().insert(at, *c);
+                }
+                for cells in parts.values() {
+                    let edge = |f: fn(i32, i32) -> i32| -> Spot {
+                        std::array::from_fn(|i| {
+                            cells.keys().map(|at| at[i]).reduce(f).unwrap_or_default()
+                        })
+                    };
+                    let bounds = (edge(i32::min), edge(i32::max));
+                    own.edit(
+                        bounds,
+                        |_, _| None,
+                        |at, was| cells.get(&at).copied().unwrap_or(was),
+                    )?;
+                    all = Some(match all {
+                        None => bounds,
+                        Some((a, b)) => (
+                            std::array::from_fn(|i| a[i].min(bounds.0[i])),
+                            std::array::from_fn(|i| b[i].max(bounds.1[i])),
+                        ),
+                    });
+                }
+                if let Some(all) = all {
+                    own.note(all);
                 }
                 Ok(())
             },
@@ -1370,13 +1582,12 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             }
             for (key, cells) in chunks {
                 let lo = key.map(|v| v * SIDE);
-                own.touch(lo, lo.map(|v| v + SIDE - 1));
                 let first = cells[0];
                 let chunk = match cells.iter().all(|c| *c == first) {
                     true => Chunk::Same(first),
-                    false => Chunk::Mixed(cells),
+                    false => Chunk::Mixed(Rc::from(cells)),
                 };
-                own.chunks.insert(key, chunk);
+                own.set(key, Some(chunk), lo, lo.map(|v| v + SIDE - 1));
             }
             Ok(true)
         })?,
@@ -1543,7 +1754,112 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             })
         })?,
     )?;
-    host.set("terrain", t)
+    // fork(whole) makes a client's terrain, with the same voxels or none.
+    let own_ = own.clone();
+    t.set(
+        "fork",
+        lua.create_function(move |lua, whole: bool| {
+            let mut own = own_.borrow_mut();
+            own.log.get_or_insert_default();
+            let chunks = match whole {
+                true => own.chunks.clone(),
+                false => HashMap::new(),
+            };
+            let mut fork = Terrain {
+                chunks,
+                base: own.base.clone(),
+                blocks: own.blocks.clone(),
+                made: own.made.clone(),
+                ..Terrain::default()
+            };
+            // Its surfaces come with its first step.
+            for key in own.chunks.keys().filter(|_| whole) {
+                let lo = key.map(|v| v * SIDE);
+                fork.settled.insert(*key, None);
+                fork.touch(lo, lo.map(|v| v + SIDE - 1));
+            }
+            methods(lua, Rc::new(RefCell::new(fork)))
+        })?,
+    )?;
+    // changes() takes what changed since the last time, with the voxels as they are now,
+    // and follow(changes, held) makes it so in a fork: only in the chunks held, if given.
+    let own_ = own.clone();
+    t.set(
+        "changes",
+        lua.create_function(move |_, ()| {
+            let mut own = own_.borrow_mut();
+            let Some(log) = own.log.as_mut().filter(|log| !log.is_empty()) else {
+                return Ok(None);
+            };
+            let log = std::mem::take(log);
+            let now = log.into_iter().map(|change| match change {
+                Change::Box(lo, hi, _) => {
+                    Change::Box(lo, hi, own.chunks.get(&chunk_of(lo)).cloned())
+                }
+                clear => clear,
+            });
+            Ok(Some(Changes(now.collect())))
+        })?,
+    )?;
+    let own_ = own.clone();
+    t.set(
+        "follow",
+        lua.create_function(
+            move |_, (changes, held): (Ref<Changes>, Option<Vec<i32>>)| {
+                let held: Option<HashSet<Spot>> =
+                    held.map(|h| h.as_chunks::<3>().0.iter().copied().collect());
+                own_.borrow_mut().follow(&changes.0, held.as_ref())
+            },
+        )?,
+    )?;
+    // cut(keys) keeps what chunks hold, and lay(cut) puts it in a fork.
+    let own_ = own.clone();
+    t.set(
+        "cut",
+        lua.create_function(move |_, keys: Vec<i32>| {
+            let own = own_.borrow();
+            let keys = keys.as_chunks::<3>().0.iter();
+            Ok(Cut(keys
+                .map(|k| (*k, own.chunks.get(k).cloned()))
+                .collect()))
+        })?,
+    )?;
+    let own_ = own.clone();
+    t.set(
+        "lay",
+        lua.create_function(move |_, cut: Ref<Cut>| {
+            let mut own = own_.borrow_mut();
+            for (key, to) in &cut.0 {
+                if !alike(own.chunks.get(key), to.as_ref()) {
+                    let lo = key.map(|v| v * SIDE);
+                    own.set(*key, to.clone(), lo, lo.map(|v| v + SIDE - 1));
+                }
+            }
+            Ok(())
+        })?,
+    )?;
+    // The chunks that hold anything, three numbers each.
+    let own_ = own.clone();
+    t.set(
+        "keys",
+        lua.create_function(move |_, ()| {
+            let mut keys: Vec<Spot> = own_.borrow().chunks.keys().copied().collect();
+            keys.sort_unstable();
+            Ok(keys.into_iter().flatten().collect::<Vec<i32>>())
+        })?,
+    )?;
+    // step() lets surfaces show the edits so far. It returns the numbers of those gone and
+    // whether any wait to be made.
+    let own_ = own.clone();
+    t.set(
+        "step",
+        lua.create_function(move |_, ()| {
+            let mut own = own_.borrow_mut();
+            let gone = own.step();
+            Ok((gone, !own.stale.is_empty()))
+        })?,
+    )?;
+    Ok(t)
 }
 /// The corners of what of a triangle is in an upright column.
 fn cut(t: &Triangle, x0: f32, x1: f32, z0: f32, z1: f32) -> Vec<V> {

@@ -39,7 +39,7 @@ See [simulation](simulation.md), [Play](play.md) and the [guide](guide.md) for d
 
 Features are added in this order, up to ten per run, in runs that repeat until parity is complete. The order puts first what real games call most: APIs that game code uses at startup or in its main loop, where a missing member stops the script; then online services that a test can stand in for with local fixtures; then rarely used or cosmetic APIs. When a feature lands, its box is checked and the pull request is linked. When fewer than ten remain, the next gaps from the coverage lists below are ranked the same way and added.
 
-After the API gaps, the work moves to behavior: each "Missing" entry in the system table above becomes a roadmap item, ranked the same way. Rendering and audio output stay out of scope; [native recording](native.md) covers them.
+After the API gaps, the work moves to behavior: each "Missing" entry in the system table above becomes a roadmap item, ranked the same way. Rendering and audio output are part of it since 2026-12-23. Until they work here, [native recording](native.md) covers them.
 
 1. [x] **Teams.** (#21) `Teams:GetTeams`, `Team:GetPlayers`, `Team.PlayerAdded` and `Team.PlayerRemoved`, kept in step with `Player.Team`. Team games sort players at startup.
 2. [x] **Kicking players.** (#21) `Player:Kick` removes the player the way a leave does and records the reason. Anti-cheat and shutdown code call it.

@@ -1,9 +1,14 @@
 -- Terrain. src/terrain.rs keeps the four-stud voxels, changes them as Studio does and
--- makes the surface between them; this gives scripts Terrain's methods. A chunk's surface
--- is made when something first looks near it after an edit, so a large island costs
--- little until then. Its solids and its water are bodies of their own.
+-- makes the surface between them; this gives scripts Terrain's methods. The surface takes
+-- in edits when the simulation steps, as in Studio, so a query in the same frame finds what
+-- was there before. A chunk's surface is made when something first looks near it, so a
+-- large island costs little until then. Its solids and its water are bodies of their own.
 --
--- `scene.solid(id, wet)` adds a body for a surface and `scene.gone(id)` takes one away.
+-- Each client has a terrain of its own, a fork of the server's: its scripts change only
+-- that, and what the server writes comes to it at the end of a frame.
+--
+-- `scene.solid(id, wet, store)` adds a body for a surface and `scene.gone(id)` takes one
+-- away.
 return function(host, world, scene)
 	local T = host.terrain
 	local V = Vector3.new
@@ -19,61 +24,214 @@ return function(host, world, scene)
 		return numbers[mat] or GRASS
 	end
 
-	-- Whether any surface waits to be made, and the bodies there are.
-	local stale, bodies = false, {}
+	-- A terrain: its voxels, its bodies, whether any surface waits to be made and whether
+	-- edits wait for the step. Those of the clients are by their views, the server's is 0.
+	local server = { T = T, bodies = {}, stale = false, pending = false, view = 0, slots = {}, version = 0 }
+	local stores = { [0] = server }
+	-- The one in the view that is looked at.
+	local current = server
 	local nextId = scene.nextId
+	local look = host.look
+	function host.look(view)
+		current = stores[view] or server
+		return look(view)
+	end
+	-- The voxels where the simulation is looking.
+	function host.ground()
+		return current.T
+	end
+	-- A Workspace's terrain.
+	local function within(ws)
+		if ws == world or not host.contextOf then
+			return server
+		end
+		local c = host.contextOf(ws)
+		return c and c.ground or server
+	end
+	-- What a Terrain's methods work on.
+	local function of(t)
+		return within(t.Parent)
+	end
+	local function lose(store, id)
+		store.bodies[id] = nil
+		if store == server then
+			for view in stores do
+				if view ~= 0 then
+					host.hide(view, id, false)
+				end
+			end
+		end
+		scene.gone(id)
+		T.drop(id)
+	end
 	-- Makes the surfaces near a line that edits changed.
-	local function ensure(a, b, pad)
-		if not stale then
+	local function ensure(a, b, pad, ws)
+		local store = if ws then within(ws) else current
+		if not store.stale then
 			return
 		end
-		local gone, made, left = T.build(a, b, pad)
-		stale = left
+		local gone, made, left = store.T.build(a, b, pad)
+		store.stale = left
 		if not gone then
 			return
 		end
 		for _, id in gone do
-			bodies[id] = nil
-			scene.gone(id)
-			T.drop(id)
+			lose(store, id)
 		end
 		local ids = {}
 		for i in made do
 			ids[i] = nextId()
 		end
-		T.keep(ids)
+		store.T.keep(ids)
 		for i, wet in made do
-			bodies[ids[i]] = true
-			scene.solid(ids[i], wet)
+			store.bodies[ids[i]] = true
+			scene.solid(ids[i], wet, store)
+			if store == server then
+				for view in stores do
+					if view ~= 0 then
+						host.hide(view, ids[i], true)
+					end
+				end
+			end
 		end
 	end
 	function host.terrainWaits()
-		return stale
-	end
-	local function clear()
-		for id in bodies do
-			scene.gone(id)
-			T.drop(id)
+		if server.stale then
+			return true
 		end
-		table.clear(bodies)
-		T.clear()
-		stale = false
+		for _, store in stores do
+			if store.own and store.stale then
+				return true
+			end
+		end
+		return false
+	end
+	-- Whether a client's scripts wrote in its terrain.
+	function host.ownTerrain(view)
+		local store = stores[view]
+		return store ~= nil and store.own == true
+	end
+	local function settle(store)
+		store.pending = false
+		local gone, left = store.T.step()
+		store.stale = left
+		for _, id in gone do
+			lose(store, id)
+		end
+	end
+	-- The simulation's step takes in the edits before it.
+	local function step()
+		host.phases.ground = nil
+		for _, store in stores do
+			if store.pending then
+				settle(store)
+			end
+		end
+		host.stirWater()
+	end
+	host.settleTerrain = step
+	local function touched(store)
+		store.pending = true
+		store.version += 1
+		host.phases.ground = step
 	end
 	local function edited(t)
-		assert(t.Parent == world, "Terrain edits require the server")
-		stale = true
-		host.stirWater()
+		assert(t.Parent, "This Terrain is not in a Workspace")
+		local store = of(t)
+		touched(store)
+		if store ~= server and not store.own then
+			store.own = true
+			host.dyn.ownerChanged()
+		end
+		if store == server and server.told then
+			host.terrainNews, host.phases.mail = true, true
+		end
+		return store.T
+	end
+
+	-- Gives a client its terrain: with all of the server's voxels, or, where they stream
+	-- in, none yet. It cannot be stood on before the client's first step in Play.
+	function host.forkTerrain(c, whole)
+		local store = {
+			T = T.fork(whole),
+			bodies = {},
+			stale = false,
+			view = c.view,
+			client = c,
+			slots = table.clone(server.slots),
+			version = 0,
+			whole = whole,
+		}
+		store.terrain = c.game:GetService("Workspace"):FindFirstChildOfClass("Terrain")
+		c.ground, stores[c.view], server.told = store, store, true
+		for id in server.bodies do
+			host.hide(c.view, id, true)
+		end
+		if host.playing then
+			touched(store)
+		else
+			settle(store)
+		end
+	end
+	function host.dropTerrain(c)
+		local store = c.ground
+		if store then
+			stores[c.view], c.ground = nil, nil
+			for id in store.bodies do
+				lose(store, id)
+			end
+			for id in server.bodies do
+				host.hide(c.view, id, false)
+			end
+		end
+	end
+	-- What changed in the server's terrain since the last time, or nil.
+	function host.terrainChanges()
+		host.terrainNews = nil
+		return T.changes()
+	end
+	-- The chunks that a client may gain or lose, three numbers each, and a sign of when
+	-- they last changed.
+	function host.terrainKeys(c)
+		local store = c.ground
+		local sign = `{server.version},{store.version}`
+		if store.sign ~= sign then
+			store.sign, store.keys = sign, { T.keys(), store.T.keys() }
+		end
+		return store.keys, sign
+	end
+	-- Takes chunks as the server has them, and as nothing holds them.
+	function host.cutTerrain(keys)
+		return T.cut(keys)
+	end
+	local nothing
+	function host.layTerrain(c, changes, held, ins, outs)
+		local store = c.ground
+		if not store then
+			return
+		end
+		if outs and #outs > 0 then
+			nothing = nothing or T.fork(false)
+			store.T.lay(nothing.cut(outs))
+		end
+		if ins then
+			store.T.lay(ins)
+		end
+		if changes then
+			store.T.follow(changes, held)
+		end
+		touched(store)
 	end
 	-- The material of a surface at a place on it, or nil for other bodies.
 	function host.terrainMaterial(id, at)
-		return if bodies[id] then materials[T.material(id, at) - 1] else nil
+		return if scene.isGround(id) then materials[T.material(id, at) - 1] else nil
 	end
 	function host.inWater(at)
-		return host.hasWater == true and T.wet(at)
+		return host.hasWater == true and current.T.wet(at)
 	end
 	-- The top of the highest water a box touches, or nil.
 	function host.waterLevel(cf, size)
-		return T.level(cf, size)
+		return current.T.level(cf, size)
 	end
 	-- How high the ground that a part would be in reaches there.
 	function host.terrainTop(id, cf, size)
@@ -111,8 +269,7 @@ return function(host, world, scene)
 			error("Extents cannot be empty", 0)
 		end
 		wets(mat)
-		edited(t)
-		T.fill("Ball", CFrame.new(at), Vector3.one * (2 * r), number(mat))
+		edited(t).fill("Ball", CFrame.new(at), Vector3.one * (2 * r), number(mat))
 	end)
 	local function shaped(kind)
 		return function(t, cf, size, mat)
@@ -120,8 +277,7 @@ return function(host, world, scene)
 				error("Extents cannot be empty", 0)
 			end
 			wets(mat)
-			edited(t)
-			T.fill(kind, cf, size, number(mat))
+			edited(t).fill(kind, cf, size, number(mat))
 		end
 	end
 	host.method("Terrain", "FillBlock", shaped("Block"))
@@ -134,23 +290,20 @@ return function(host, world, scene)
 	host.method("Terrain", "FillRegion", function(t, region, res, mat)
 		local lo, size = grid(region, res, true)
 		wets(mat)
-		edited(t)
-		T.fillRegion(lo, size, number(mat))
+		edited(t).fillRegion(lo, size, number(mat))
 	end)
 	-- Replacing Water changes a voxel's water, which becomes the new material only where
 	-- no solid shares the voxel; a solid replaced with Water takes the place of its water.
 	host.method("Terrain", "ReplaceMaterial", function(t, region, res, from, to)
 		local lo, size = grid(region, res)
 		wets(to)
-		edited(t)
-		T.replace(lo, size, number(from), number(to))
+		edited(t).replace(lo, size, number(from), number(to))
 	end)
 	-- A crater empties the terrain within the blast radius, water aside.
 	function host.crater(ws, at, radius)
 		local t = ws:FindFirstChildOfClass("Terrain")
 		if t and radius > 0 then
-			edited(t)
-			T.crater(at, radius)
+			edited(t).crater(at, radius)
 		end
 	end
 
@@ -223,12 +376,11 @@ return function(host, world, scene)
 		if wet then
 			host.hasWater = true
 		end
-		edited(t)
-		T.write(lo, size, data)
+		edited(t).write(lo, size, data)
 	end)
-	host.method("Terrain", "ReadVoxels", function(_, region, res)
+	host.method("Terrain", "ReadVoxels", function(t, region, res)
 		local lo, size = grid(region, res)
-		local data, at = T.read(lo, size), 0
+		local data, at = of(t).T.read(lo, size), 0
 		local mats, occs = { Size = size }, { Size = size }
 		for i = 1, size.X do
 			local mi, oi = {}, {}
@@ -250,9 +402,30 @@ return function(host, world, scene)
 		return mats, occs
 	end)
 
+	-- The server's material colors go to the clients all together.
+	host.method("Terrain", "SetMaterialColor", function(t, mat, color)
+		host.rawGet(t, "SetMaterialColor")(t, mat, color)
+		if t.Parent ~= world then
+			return
+		end
+		local colors = {}
+		for m in numbers do
+			local ok, now = pcall(t.GetMaterialColor, t, m)
+			colors[m] = if ok then now else nil
+		end
+		for _, store in stores do
+			if store.client and host.tell then
+				host.tell(store.client, function()
+					for m, now in colors do
+						host.rawGet(store.terrain, "SetMaterialColor")(store.terrain, m, now)
+					end
+				end)
+			end
+		end
+	end)
+
 	-- Material slots 2 to 63, set with SetMaterialSlot. Roblox draws the voxels of a reset
 	-- slot with an invalid material; here they keep the base they last had.
-	local slots = {}
 	local function slotIndex(i, lowest)
 		if type(i) ~= "number" or i % 1 ~= 0 then
 			error(`Unable to cast {typeof(i)} to int`, 3)
@@ -261,8 +434,8 @@ return function(host, world, scene)
 		end
 		return i
 	end
-	host.method("Terrain", "GetMaterialSlot", function(_, i)
-		local slot = slots[slotIndex(i, 0)]
+	host.method("Terrain", "GetMaterialSlot", function(t, i)
+		local slot = of(t).slots[slotIndex(i, 0)]
 		if slot then
 			return slot.base, slot.variant, slot.color
 		end
@@ -289,12 +462,19 @@ return function(host, world, scene)
 				error(`No MaterialVariant named {variant} for {base.Name} in MaterialService`, 2)
 			end
 		end
-		slots[i] = { base = base, variant = variant, color = color }
-		T.slot(i, numbers[base])
-		stale = true
+		local store = of(t)
+		for _, other in if store == server then stores else { store } do
+			other.slots[i] = { base = base, variant = variant, color = color }
+			other.T.slot(i, numbers[base])
+			touched(other)
+		end
 	end)
-	host.method("Terrain", "ResetMaterialSlot", function(_, i)
-		slots[slotIndex(i, 2)] = nil
+	host.method("Terrain", "ResetMaterialSlot", function(t, i)
+		slotIndex(i, 2)
+		local store = of(t)
+		for _, other in if store == server then stores else { store } do
+			other.slots[i] = nil
+		end
 	end)
 
 	-- Channels: a voxel's solid, by material or slot, how full of it it is, and its water.
@@ -304,7 +484,7 @@ return function(host, world, scene)
 	local function told(part)
 		return if part >= 256 then 1 else part / 255
 	end
-	host.method("Terrain", "ReadVoxelChannels", function(_, region, res, wanted)
+	host.method("Terrain", "ReadVoxelChannels", function(t, region, res, wanted)
 		local lo, size = grid(region, res)
 		if type(wanted) ~= "table" then
 			error(`Unable to cast {typeof(wanted)} to Array`, 2)
@@ -316,7 +496,7 @@ return function(host, world, scene)
 			end
 			out[id] = { Size = size }
 		end
-		local data = T.read(lo, size)
+		local data = of(t).T.read(lo, size)
 		local function fill(grid, value)
 			if not grid then
 				return
@@ -363,12 +543,13 @@ return function(host, world, scene)
 				error(`Unknown channel id '{tostring(id)}'`, 0)
 			end
 		end
+		local slots = of(t).slots
 		local mats, indices = channels.SolidMaterial, channels.SolidMaterialIndex
 		local solids, liquids = channels.SolidOccupancy, channels.LiquidOccupancy
 		if mats and indices then
 			error("SolidMaterial and SolidMaterialIndex cannot be written together", 2)
 		end
-		local data = T.read(lo, size)
+		local data = of(t).T.read(lo, size)
 		local function each(grid, fn)
 			if not grid then
 				return
@@ -434,8 +615,7 @@ return function(host, world, scene)
 		if liquids or next(wet) ~= nil then
 			host.hasWater = true
 		end
-		edited(t)
-		T.write(lo, size, data)
+		edited(t).write(lo, size, data)
 	end)
 
 	-- Terrain cells are 4 studs; cell (0, 0, 0) spans the origin to (4, 4, 4).
@@ -451,7 +631,7 @@ return function(host, world, scene)
 	-- A point on a cell boundary lies in two to eight cells. These prefer an empty or a
 	-- solid one, trying the cell WorldToCell returns first, then the lower neighbours.
 	local function prefer(solid)
-		return function(_, position)
+		return function(t, position)
 			if typeof(position) ~= "Vector3" then
 				error(`Unable to cast {typeof(position)} to Vector3`, 2)
 			end
@@ -464,7 +644,7 @@ return function(host, world, scene)
 				for _, dy in steps.Y do
 					for _, dz in steps.Z do
 						local cell = base + V(dx, dy, dz)
-						local data = T.read(cell, Vector3.one)
+						local data = of(t).T.read(cell, Vector3.one)
 						if (buffer.readu32(data, 2) > 0) == solid then
 							return cell
 						end
@@ -476,22 +656,22 @@ return function(host, world, scene)
 	end
 	host.method("Terrain", "WorldToCellPreferEmpty", prefer(false))
 	host.method("Terrain", "WorldToCellPreferSolid", prefer(true))
-	host.method("Terrain", "CountCells", function()
-		return T.count()
+	host.method("Terrain", "CountCells", function(t)
+		return of(t).T.count()
 	end)
 
 	-- A TerrainRegion keeps the voxels of the inclusive cell box it copied that are not
 	-- empty, from its lower corner. It belongs to the side that made it.
 	local regions = {}
 	host.terrainRegions = regions
-	host.method("Terrain", "CopyRegion", function(_, region)
+	host.method("Terrain", "CopyRegion", function(t, region)
 		if typeof(region) ~= "Region3int16" then
 			error(`Unable to cast {typeof(region)} to Region3int16`, 2)
 		end
 		local lo, hi = region.Min, region.Max
 		lo, hi = V(lo.X, lo.Y, lo.Z), V(hi.X, hi.Y, hi.Z)
 		local tr = Instance.new("TerrainRegion")
-		regions[tr] = { size = (hi - lo + Vector3.one):Max(Vector3.zero), cells = T.copy(lo, hi) }
+		regions[tr] = { size = (hi - lo + Vector3.one):Max(Vector3.zero), cells = of(t).T.copy(lo, hi) }
 		return tr
 	end)
 	host.method("Terrain", "PasteRegion", function(t, tr, corner, pasteEmpty)
@@ -502,23 +682,24 @@ return function(host, world, scene)
 		elseif type(pasteEmpty) ~= "boolean" then
 			error(`Unable to cast {typeof(pasteEmpty)} to bool`, 2)
 		end
-		edited(t)
+		local into = edited(t)
 		local copied = regions[tr]
 		if copied then
-			T.paste(copied.cells, V(corner.X, corner.Y, corner.Z), if pasteEmpty then copied.size else nil)
+			into.paste(copied.cells, V(corner.X, corner.Y, corner.Z), if pasteEmpty then copied.size else nil)
 			host.hasWater = host.hasWater or copied.wet
 		end
 	end)
 	host.method("Terrain", "Clear", function(t)
-		edited(t)
-		clear()
+		edited(t).clear()
 	end)
 
 	-- Terrain saved in the place file.
 	if host.savedTerrain and world:FindFirstChildOfClass("Terrain") then
-		stale = T.load(host.savedTerrain)
-		host.hasWater = stale or nil
+		if T.load(host.savedTerrain) then
+			host.hasWater = true
+			settle(server)
+		end
 		host.savedTerrain = nil
 	end
-	return clear, ensure
+	return ensure
 end

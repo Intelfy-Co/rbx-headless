@@ -2388,9 +2388,11 @@ fn groups_tags_events_and_terrain() {
         local t=workspace:FindFirstChildOfClass("Terrain") or Instance.new("Terrain")
         t.Parent=workspace
         t:FillBlock(CFrame.new(0,-2,0),Vector3.new(40,4,40),Enum.Material.Rock)
+        task.wait()
         local hit=workspace:Raycast(Vector3.yAxis*8,-Vector3.yAxis*12)
         assert(hit.Instance==t and hit.Material==Enum.Material.Rock)
         t:Clear()
+        task.wait()
         assert(not workspace:Raycast(Vector3.yAxis*8,-Vector3.yAxis*12))
     "#,
     );
@@ -2484,6 +2486,7 @@ fn older_ray_and_region_queries_find_parts() {
         a.CanQuery, a.CanCollide = false, false
         assert(workspace:FindPartOnRay(ray) == b)
         workspace.Terrain:FillBlock(CFrame.new(0, 500, 6), Vector3.one * 4, Enum.Material.Water)
+        task.wait()
         assert(workspace:FindPartOnRay(ray) == workspace.Terrain and workspace:FindPartOnRay(ray, nil, false, true) == b)
     "#,
     );
@@ -2655,12 +2658,15 @@ fn terrain_edits_survive_partial_updates_and_clear() {
         local m,f=t:ReadVoxels(first,4)
         assert(m.Size==Vector3.one and m[1][1][1]==Enum.Material.Grass and f[1][1][1]==.5)
         local p=Vector3.new(-2,8,2)
+        task.wait()
         local hit=workspace:Raycast(p,-Vector3.yAxis*16)
         assert(hit.Instance==t and hit.Material==Enum.Material.Grass and math.abs(hit.Position.Y-2)<1)
         t:WriteVoxels(first,4,{{{Enum.Material.Air}}},{{{0}}})
+        task.wait()
         assert(workspace:Raycast(p,-Vector3.yAxis*16).Material==Enum.Material.Rock)
         t:Clear()
         assert(t:ReadVoxels(other,4)[1][1][1]==Enum.Material.Air)
+        task.wait()
         assert(not workspace:Raycast(p,-Vector3.yAxis*16))
     "#,
     )
@@ -2690,14 +2696,17 @@ fn terrain_counts_copies_and_pastes_cells_and_prefers_cells_on_edges() {
  assert(t:WorldToCellPreferEmpty(Vector3.new(5, 1, 5)) == Vector3.new(1, 0, 1), "inside a cell")
  assert(not pcall(t.WorldToCellPreferEmpty, t, 1))
  -- A copy keeps the cells; pasting can keep or overwrite what is there.
+ task.wait()
  local region = t:CopyRegion(Region3int16.new(Vector3int16.new(0, 0, 0), Vector3int16.new(1, 1, 1)))
  assert(region.ClassName == "TerrainRegion" and region.SizeInCells == Vector3.new(2, 2, 2))
  t:WriteVoxels(Region3.new(Vector3.new(44, 4, 4), Vector3.new(48, 8, 8)), 4, { { { Enum.Material.Rock } } }, { { { 1 } } })
  t:PasteRegion(region, Vector3int16.new(10, 0, 0), false)
  assert(t:CountCells() == 11)
+ task.wait()
  local m, o = t:ReadVoxels(Region3.new(Vector3.new(40, 0, 0), Vector3.new(48, 8, 8)), 4)
  assert(m[1][1][1] == Grass and m[1][2][1] == Grass and o[1][2][1] == 0.5 and m[2][2][2] == Enum.Material.Rock, "kept the rock")
  t:PasteRegion(region, Vector3int16.new(10, 0, 0), true)
+ task.wait()
  m, o = t:ReadVoxels(Region3.new(Vector3.new(40, 0, 0), Vector3.new(48, 8, 8)), 4)
  assert(m[2][2][2] == Air and t:CountCells() == 10, "overwrote it")
  assert(workspace:Raycast(Vector3.new(42, 20, 2), Vector3.new(0, -30, 0)).Instance == t, "pasted cells collide")
@@ -2709,6 +2718,7 @@ fn terrain_counts_copies_and_pastes_cells_and_prefers_cells_on_edges() {
  t:PasteRegion(all, t.MaxExtents.Min, true)
  assert(t:CountCells() == 10)
  assert(Instance.new("TerrainRegion").SizeInCells == Vector3.one)
+ task.wait()
  assert(not pcall(t.CopyRegion, t, Region3.new(Vector3.zero, Vector3.one)))
  assert(not pcall(t.PasteRegion, t, region, Vector3.zero, true))
  assert(not pcall(t.PasteRegion, t, workspace, Vector3int16.new(0, 0, 0), true))
@@ -2763,6 +2773,7 @@ fn terrain_voxel_channels_and_material_slots() {
  t:WriteVoxelChannels(region, 4, { SolidMaterial = { { { M.Sand } }, { { M.Rock } }, { { M.Air } } } })
  c = t:ReadVoxelChannels(region, 4, { "SolidMaterial", "SolidMaterialIndex" })
  assert(c.SolidMaterial[1][1][1] == M.Sand and c.SolidMaterialIndex[1][1][1] == 0)
+ task.wait()
  assert(workspace:Raycast(Vector3.new(2, 10, 2), Vector3.new(0, -20, 0)).Material == M.Sand)
  -- Errors: both material channels, unset or out-of-range slots, unknown channels, missing cells.
  local one = Region3.new(Vector3.zero, Vector3.new(4, 4, 4))
@@ -2782,6 +2793,7 @@ fn terrain_voxel_channels_and_material_slots() {
  -- A reset slot reads nil, and its cells keep their base material; changing a slot moves them.
  t:WriteVoxelChannels(one, 4, { SolidMaterialIndex = { { { 3 } } }, SolidOccupancy = { { { 1 } } } })
  t:SetMaterialSlot(3, M.Snow, "", tint)
+ task.wait()
  assert(workspace:Raycast(Vector3.new(2, 10, 2), Vector3.new(0, -20, 0)).Material == M.Snow)
  t:ResetMaterialSlot(3)
  assert(t:GetMaterialSlot(3) == nil and t:ReadVoxels(one, 4)[1][1][1] == M.Snow)
@@ -2790,6 +2802,7 @@ fn terrain_voxel_channels_and_material_slots() {
  -- Copies keep the slot.
  local copy = t:CopyRegion(Region3int16.new(Vector3int16.new(0, 0, 0), Vector3int16.new(0, 0, 0)))
  t:PasteRegion(copy, Vector3int16.new(5, 0, 0), true)
+ task.wait()
  assert(t:ReadVoxelChannels(Region3.new(Vector3.new(20, 0, 0), Vector3.new(24, 4, 4)), 4, { "SolidMaterialIndex" }).SolidMaterialIndex[1][1][1] == 3)
  "#,
     );
@@ -2822,6 +2835,7 @@ fn terrain_cells_hold_water_beside_a_solid() {
  -- ReadVoxels shows the solid, which collides.
  local mats, occs = t:ReadVoxels(region, 4)
  assert(mats[1][1][1] == M.Sand and near(occs[1][1][1], 0.5) and mats[3][1][1] == M.Water and occs[3][1][1] == 1)
+ task.wait()
  assert(workspace:Raycast(Vector3.new(2, 10, 2), Vector3.new(0, -20, 0)).Material == M.Sand)
  -- Removing the solid leaves its water.
  t:WriteVoxelChannels(region, 4, { SolidOccupancy = { { { 0 } }, { { 1 } }, { { 0 } } } })
@@ -2829,8 +2843,10 @@ fn terrain_cells_hold_water_beside_a_solid() {
  assert(c.SolidMaterial[1][1][1] == M.Air and near(c.LiquidOccupancy[1][1][1], 0.75) and t:ReadVoxels(region, 4)[1][1][1] == M.Water)
  -- Copies keep both.
  shore()
+ task.wait()
  local copy = t:CopyRegion(Region3int16.new(Vector3int16.new(0, 0, 0), Vector3int16.new(0, 0, 0)))
  t:PasteRegion(copy, Vector3int16.new(10, 0, 0), true)
+ task.wait()
  local pasted = t:ReadVoxelChannels(Region3.new(Vector3.new(40, 0, 0), Vector3.new(44, 4, 4)), 4, all)
  assert(pasted.SolidMaterial[1][1][1] == M.Sand and near(pasted.SolidOccupancy[1][1][1], 0.5) and near(pasted.LiquidOccupancy[1][1][1], 0.75))
  -- ReplaceMaterial: a solid turned to Water takes the place of the cell's water; Water turns
@@ -2896,27 +2912,34 @@ fn camera_roll_occlusion_and_terrain_cell_helpers() {
         assert(t:CellCenterToWorld(1,2,3)==V(6,10,14) and t:CellCornerToWorld(-1,0,2)==V(-4,0,8))
         -- Terrain between the camera and the parts hides them.
         t:FillBlock(CFrame.new(0,0,15),V(4,4,4),Enum.Material.Rock)
+        task.wait()
         assert(#cam:GetPartsObscuringTarget({V(0,0,0)},{})==0)
         t:Clear()
         t:FillWedge(CFrame.new(0,40,0),V(8,8,16),Enum.Material.Grass)
         local down=V(0,-20,0)
+        task.wait()
         assert(workspace:Raycast(V(0,50,3),down).Position.Y>workspace:Raycast(V(0,50,-3),down).Position.Y+1)
         local region=Region3.new(V(0,-8,0),V(8,0,8))
         t:FillRegion(region,4,Enum.Material.Rock)
         local m,o=t:ReadVoxels(region,4)
         assert(m.Size==V(2,2,2) and m[2][2][2]==Enum.Material.Rock and o[1][1][1]==1)
+        task.wait()
         assert(workspace:Raycast(V(2,10,2),down).Instance==t)
         t:ReplaceMaterial(Region3.new(V(0,-4,0),V(8,0,8)),4,Enum.Material.Rock,Enum.Material.Snow)
         m,o=t:ReadVoxels(region,4)
         assert(m[1][1][1]==Enum.Material.Rock and m[1][2][1]==Enum.Material.Snow and o[1][2][1]==1)
+        task.wait()
         assert(workspace:Raycast(V(2,10,2),down).Material==Enum.Material.Snow)
         t:ReplaceMaterial(Region3.new(V(-8,32,-8),V(8,48,8)),4,Enum.Material.Grass,Enum.Material.Sand)
+        task.wait()
         assert(workspace:Raycast(V(0,50,3),down).Material==Enum.Material.Sand)
         t:ReplaceMaterial(Region3.new(V(-8,32,-8),V(0,48,8)),4,Enum.Material.Sand,Enum.Material.Mud)
         -- Only the voxels inside the region change.
+        task.wait()
         local mud,sand=workspace:Raycast(V(-3,50,5),down),workspace:Raycast(V(3,50,5),down)
         assert(mud.Material==Enum.Material.Mud and sand.Material==Enum.Material.Sand)
         t:FillRegion(region,4,Enum.Material.Air)
+        task.wait()
         assert(t:ReadVoxels(region,4)[1][1][1]==Enum.Material.Air and not workspace:Raycast(V(2,10,2),down))
         assert(not pcall(t.FillRegion,t,Region3.new(V(0,0,0),V(4,4,4)),2,Enum.Material.Rock))
     "#,
@@ -3303,6 +3326,7 @@ fn models_move_up_past_obstructions_translate_and_break_joints() {
  workspace.Terrain:FillBlock(CFrame.new(60,0,0),V(20,8,20),Enum.Material.Grass)
  -- Terrain's surface lies 2 studs above the voxels it fills. It holds up a model that
  -- crosses it, and not one wholly inside.
+ task.wait()
  model:MoveTo(V(60,3,0))
  assert((a.Position-V(60,8,0)).Magnitude<1e-3, tostring(a.Position))
  model:MoveTo(V(60,0,0))
@@ -3697,9 +3721,11 @@ fn terrain_edits_cut_into_fill_primitives() {
  end
  t:FillBlock(CFrame.new(0, -2, 0), V(40, 4, 40), M.Grass)
  t:FillBall(V(30, 0, 30), 6, M.Rock)
+ task.wait()
  local region = Region3.new(V(0, -4, 0), V(20, 0, 20))
  -- Only the Grass changes, and only inside the region.
  t:ReplaceMaterial(region, 4, M.Grass, M.Sand)
+ task.wait()
  assert(at(10, 10).Material == M.Sand and at(10, 10).Position.Y == 2)
  assert(at(-10, -10).Material == M.Grass and at(-10, -10).Position.Y == 2)
  local mats, occs = t:ReadVoxels(Region3.new(V(-4, -4, -4), V(4, 0, 4)), 4)
@@ -3707,22 +3733,28 @@ fn terrain_edits_cut_into_fill_primitives() {
  assert(at(30, 30).Material == M.Rock and math.abs(at(30, 30).Position.Y - 6.607) < 0.001)
  -- An Air fill cuts a hole through a primitive and the cells under it.
  t:FillBlock(CFrame.new(-10, -2, -10), V(8, 4, 8), M.Air)
+ task.wait()
  assert(at(-10, -10) == nil and at(-18, -10).Material == M.Grass)
  t:FillBlock(CFrame.new(10, -2, 10), V(8, 4, 8), M.Air)
+ task.wait()
  assert(at(10, 10) == nil and at(18, 10).Material == M.Sand)
  -- A cell keeps the share of its volume outside the fill, water included.
  t:FillRegion(Region3.new(V(40, 0, 0), V(44, 4, 4)), 4, M.Rock)
  t:FillBlock(CFrame.new(42, 3, 2), V(4, 2, 4), M.Air)
+ task.wait()
  mats, occs = t:ReadVoxels(Region3.new(V(40, 0, 0), V(44, 4, 4)), 4)
  assert(mats[1][1][1] == M.Rock and math.abs(occs[1][1][1] - 0.5) < 0.006 and at(42, 2).Position.Y < 3)
  t:FillBlock(CFrame.new(62, 2, 2), V(12, 4, 4), M.Water)
  t:FillBlock(CFrame.new(62, 2, 2), V(4, 4, 4), M.Air)
+ task.wait()
  assert(at(62, 2) == nil and at(58, 2).Material == M.Water and at(66, 2).Material == M.Water)
  -- A primitive wholly inside an Air fill goes without leaving cells.
  local before = t:CountCells()
  t:FillBlock(CFrame.new(-60, 2, 0), V(4, 4, 4), M.Rock)
+ task.wait()
  assert(at(-60, 0).Material == M.Rock)
  t:FillBlock(CFrame.new(-60, 2, 0), V(12, 12, 12), M.Air)
+ task.wait()
  assert(at(-60, 0) == nil and t:CountCells() == before)
  "#,
     );
@@ -3773,11 +3805,13 @@ fn fills_overwrite_the_terrain_inside_them() {
  t:Clear()
  local down = V(0, -40, 0)
  local function at(x, z)
+  task.wait()
   return workspace:Raycast(V(x, 20, z), down)
  end
  t:FillBlock(CFrame.new(0, -5, 0), V(2048, 10, 2048), M.Rock)
  assert(t:CountCells() == 512 * 3 * 512)
  t:FillBlock(CFrame.new(0, -2, 0), V(8, 4, 400), M.Asphalt)
+ task.wait()
  assert(at(0, 0).Material == M.Asphalt and at(0, 0).Position.Y == 2)
  assert(at(10, 0).Material == M.Rock and math.abs(at(10, 0).Position.Y - 2) < 1)
  assert(workspace:Raycast(V(0, -30, 0), V(0, 40, 0)).Position.Y < -10)
@@ -3785,12 +3819,14 @@ fn fills_overwrite_the_terrain_inside_them() {
  -- A road 2 studs deep covers half of each full cell, so the cells keep the ground,
  -- as Studio's do.
  t:FillBlock(CFrame.new(40, -1, 0), V(8, 2, 400), M.Asphalt)
+ task.wait()
  assert(at(40, 0).Material == M.Rock and math.abs(at(40, 0).Position.Y - 2) < 1)
  -- The cells a ball fills wholly take its material and those at its edge keep the
  -- ground's. Its cells above the ground add to the count.
  t:FillBall(V(100, 0, 100), 10, M.Grass)
  local n = t:CountCells() - 512 * 3 * 512
  assert(n > 0 and n <= 6 * 3 * 6, n)
+ task.wait()
  local mats = t:ReadVoxels(Region3.new(V(88, -4, 88), V(112, 0, 112)), 4)
  assert(mats[3][1][3] == M.Grass and mats[1][1][1] == M.Rock)
  assert(at(100, 100).Material == M.Grass and math.abs(at(150, 150).Position.Y - 2) < 1)
@@ -3809,6 +3845,7 @@ fn fills_overwrite_the_terrain_inside_them() {
  assert(wet(V(0, 5, 0)) and not wet(V(0, -5, 0)))
  t:FillBlock(CFrame.new(2, 6, 2), V(4, 4, 4), M.Rock)
  assert(not wet(V(2, 6, 2)) and wet(V(-4, 6, -4)))
+ task.wait()
  assert(math.abs(at(-6, -6).Position.Y - 10) < 0.05 and at(-6, -6).Material == M.Water, at(-6, -6))
  "#,
     );
@@ -3864,11 +3901,13 @@ fn fill_primitives_read_and_write_as_voxels() {
  t:Clear()
  local down = V(0, -40, 0)
  local function at(x, z)
+  task.wait()
   return workspace:Raycast(V(x, 30, z), down)
  end
  t:FillBlock(CFrame.new(0, -2, 0), V(40, 4, 40), M.Grass)
  t:FillBlock(CFrame.new(2, 1, 2), V(4, 2, 4), M.Rock)
  t:FillBall(V(40, 10, 0), 10, M.Sand)
+ task.wait()
  local m, o = t:ReadVoxels(Region3.new(V(-4, -4, -4), V(4, 4, 4)), 4)
  assert(m[1][1][1] == M.Grass and o[1][1][1] == 1 and m[2][2][2] == M.Rock and near(o[2][2][2], 0.5))
  assert(m[1][2][1] == M.Air and o[1][2][1] == 0)
@@ -3892,11 +3931,13 @@ fn fill_primitives_read_and_write_as_voxels() {
  -- A copy holds the primitives' cells, and a paste lays them down as cells.
  local copy = t:CopyRegion(Region3int16.new(Vector3int16.new(0, -1, 0), Vector3int16.new(1, 0, 1)))
  t:PasteRegion(copy, Vector3int16.new(100, 0, 0), true)
+ task.wait()
  m, o = t:ReadVoxels(Region3.new(V(400, 0, 0), V(408, 8, 8)), 4)
  assert(m[1][1][1] == M.Grass and o[1][1][1] == 1 and m[1][2][1] == M.Rock and near(o[1][2][1], 0.5) and m[2][2][2] == M.Air)
  assert(at(402, 2).Material == M.Rock and at(406, 6).Position.Y == 4)
  -- FillRegion and WriteVoxels overwrite the primitives they reach; the rest stays.
  t:FillRegion(Region3.new(V(-8, -4, -8), V(0, 0, 0)), 4, M.Air)
+ task.wait()
  assert(at(-4, -4) == nil and at(-12, -4).Material == M.Grass and at(-14, -4).Position.Y == 2)
  m = t:ReadVoxels(Region3.new(V(-8, -4, -8), V(0, 0, 0)), 4)
  assert(m[1][1][1] == M.Air and m[2][1][2] == M.Air)
@@ -3906,17 +3947,21 @@ fn fill_primitives_read_and_write_as_voxels() {
   shaft[1][j][1], zeros[1][j][1] = M.Air, 0
  end
  t:WriteVoxels(Region3.new(V(36, 0, -4), V(40, 20, 0)), 4, shaft, zeros)
+ task.wait()
  assert(t:ReadVoxels(Region3.new(V(36, 8, -4), V(40, 12, 0)), 4)[1][1][1] == M.Air, "a shaft through the ball")
  assert(at(46, -2).Material == M.Sand)
  -- Writing one channel keeps the others a primitive left.
  t:WriteVoxelChannels(Region3.new(V(0, 0, 0), V(4, 4, 4)), 4, { LiquidOccupancy = { { { 1 } } } })
+ task.wait()
  r = t:ReadVoxelChannels(Region3.new(V(0, 0, 0), V(4, 4, 4)), 4, { "SolidMaterial", "SolidOccupancy", "LiquidOccupancy" })
  assert(r.SolidMaterial[1][1][1] == M.Rock and near(r.SolidOccupancy[1][1][1], 0.5) and r.LiquidOccupancy[1][1][1] == 1)
  -- A paste that skips the region's empty cells keeps a primitive's cells there.
  local empty = t:CopyRegion(Region3int16.new(Vector3int16.new(20, 0, 0), Vector3int16.new(21, 1, 1)))
  t:PasteRegion(empty, Vector3int16.new(-4, -1, 2), false)
+ task.wait()
  assert(at(-14, 10).Material == M.Grass and at(-14, 10).Position.Y == 2)
  t:PasteRegion(empty, Vector3int16.new(-4, -1, 2), true)
+ task.wait()
  assert(at(-14, 10) == nil and at(-14, 18).Material == M.Grass)
  -- The count is the cells ReadVoxels shows.
  local n = 0
@@ -4038,6 +4083,7 @@ fn terrain_saved_in_the_place_loads_its_cells() {
  hit = workspace:Raycast(V(2, 50, 2), V(0, -100, 0))
  assert(hit and hit.Material == M.Grass and math.abs(hit.Position.Y - 4) < 2)
  t:Clear()
+ task.wait()
  assert(t:CountCells() == 0 and not workspace:Raycast(V(-2, 300, 2), V(0, -100, 0)))
  "#,
             true,
