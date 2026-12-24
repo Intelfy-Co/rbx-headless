@@ -348,8 +348,10 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
     let far = {
         let trees = trees.clone();
         move |inst: Instance, name: &str| -> Option<Instance> {
-            let Some(Variant::Ref(target)) = inst.get_property(name) else {
-                return None;
+            let target = match inst.get_property(name) {
+                Some(Variant::Ref(target)) => target,
+                Some(Variant::Content(content)) => content.as_object()?,
+                _ => return None,
             };
             Instance::new_opt(inst.dom_id, target).or_else(|| {
                 let trees = trees.lock().ok()?;

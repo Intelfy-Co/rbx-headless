@@ -78,7 +78,7 @@ fn tools_session_isolation_remote_actions_and_restore() {
             .as_array()
             .unwrap()
             .len(),
-        17
+        18
     );
     let bad = a.request(
         "tools/call",
@@ -310,4 +310,44 @@ fn project_can_be_played_in_one_agent_call() {
         json!({"session":result["session"],"userId":2,"code":"return _G.score"}),
     );
     assert_eq!(r["value"], 42);
+}
+
+#[test]
+fn a_session_draws_its_players_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Agent::with_options(&["--screenshots", dir.path().to_str().unwrap()]);
+    let s = a.call("start_server", json!({}))["session"].clone();
+    let before = a.call("snapshot_state", json!({"session":s,"name":"before"}));
+    let shot = |a: &mut Agent, args: Value| {
+        a.request(
+            "tools/call",
+            json!({"name":"take_screenshot","arguments":args}),
+        )["result"]
+            .clone()
+    };
+    let r = shot(&mut a, json!({"session":s,"scale":0.5}));
+    assert_eq!(r["content"][0]["type"], "image");
+    assert_eq!(r["content"][0]["mimeType"], "image/png");
+    assert!(
+        r["content"][0]["data"]
+            .as_str()
+            .unwrap()
+            .starts_with("iVBORw0KGgo")
+    );
+    assert_eq!(r["structuredContent"]["width"], 640);
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    let r = shot(&mut a, json!({"session":s,"path":"menu","userId":1}));
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(dir.path().join("menu.png").is_file());
+    assert_eq!(
+        shot(&mut a, json!({"session":s,"path":"../menu"}))["isError"],
+        true
+    );
+    assert_eq!(
+        shot(&mut a, json!({"session":s,"userId":99}))["isError"],
+        true
+    );
+    // It is no step of the session.
+    let r = a.call("snapshot_state", json!({"session":s,"name":"after"}));
+    assert_eq!(r["steps"], before["steps"]);
 }

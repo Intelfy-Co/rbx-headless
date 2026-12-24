@@ -13,6 +13,29 @@ use std::{
 // Only numeric model files in the configured directory are exposed to Luau.
 // No path supplied by game code is ever opened.
 pub fn local_models(root: &Path) -> Result<std::collections::BTreeMap<u64, std::path::PathBuf>> {
+    local_files(root, &["rbxm", "rbxmx"])
+}
+
+// Where a named picture goes: under the directory given, and nowhere else.
+pub fn screenshot_file(root: Option<&Path>, name: &str) -> Result<String> {
+    let root = root.context("Pass --screenshots DIR to save pictures")?;
+    let name = Path::new(name);
+    ensure!(
+        name.file_name().is_some()
+            && name
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_))),
+        "A picture's Path is a file name inside the --screenshots directory"
+    );
+    let file = root.join(name).with_extension("png");
+    std::fs::create_dir_all(file.parent().unwrap_or(root))?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
+pub fn local_files(
+    root: &Path,
+    kinds: &[&str],
+) -> Result<std::collections::BTreeMap<u64, std::path::PathBuf>> {
     let mut files = std::collections::BTreeMap::new();
     for entry in fs::read_dir(root)
         .with_context(|| format!("Reading offline assets at {}", root.display()))?
@@ -20,19 +43,16 @@ pub fn local_models(root: &Path) -> Result<std::collections::BTreeMap<u64, std::
         let entry = entry?;
         let path = entry.path();
         if entry.file_type()?.is_file()
-            && matches!(
-                path.extension().and_then(|e| e.to_str()),
-                Some("rbxm" | "rbxmx")
-            )
+            && path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| kinds.contains(&e))
             && let Some(id) = path
                 .file_stem()
                 .and_then(|v| v.to_str())
                 .and_then(|v| v.parse::<u64>().ok())
         {
-            ensure!(
-                files.insert(id, path).is_none(),
-                "Two models for asset {id}"
-            );
+            ensure!(files.insert(id, path).is_none(), "Two files for asset {id}");
         }
     }
     Ok(files)
@@ -86,6 +106,22 @@ pub fn run(args: &super::Args) -> Result<()> {
                 };
                 let answer = match control() {
                     Ok(v) => json!({"result":v}),
+                    Err(e) => json!({"error":format!("{e:#}")}),
+                };
+                writeln!(stdout, "{answer}")?;
+                stdout.flush()?;
+                continue;
+            }
+            // Taking a picture changes nothing, so it is no step of the session either.
+            if request["tool"] == "take_screenshot" {
+                let shoot: Function = host.get("shootTo").map_err(|e| anyhow::anyhow!("{e}"))?;
+                let id = request["userId"].as_u64();
+                let answer = match shoot.call::<(u32, u32)>((
+                    id,
+                    request["scale"].as_f64().unwrap_or(1.0),
+                    request["file"].as_str(),
+                )) {
+                    Ok((w, h)) => json!({"result":{"width":w,"height":h}}),
                     Err(e) => json!({"error":format!("{e:#}")}),
                 };
                 writeln!(stdout, "{answer}")?;
@@ -248,7 +284,23 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         })?,
     )?;
     let host = lua.create_table()?;
+    host.set("screenshots", args.screenshots.is_some())?;
+    let shots = args.screenshots.clone();
+    host.set(
+        "screenshotFile",
+        lua.create_function(move |_, name: String| {
+            screenshot_file(shots.as_deref(), &name).map_err(Error::external)
+        })?,
+    )?;
     if let Some(root) = &args.assets {
+        let pictures = local_files(root, &["png"]).map_err(Error::external)?;
+        host.set(
+            "localPicture",
+            lua.create_function(move |_, id: u64| match pictures.get(&id) {
+                Some(path) => crate::painter::open(path).map(Some),
+                None => Ok(None),
+            })?,
+        )?;
         let files = local_models(root).map_err(Error::external)?;
         host.set(
             "localModel",
@@ -559,6 +611,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     crate::encoding::install(lua, &host)?;
     crate::text::install(lua, &host)?;
     crate::fonts::install(lua, &host)?;
+    crate::painter::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
     crate::reflect::install(lua, &host)?;
     host.set(
@@ -667,6 +720,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "textEngine",
         lua.load(include_str!("texts.luau"))
             .set_name("@texts")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "pictures",
+        lua.load(include_str!("pictures.luau"))
+            .set_name("@pictures")
             .eval::<Function>()?,
     )?;
     host.set(

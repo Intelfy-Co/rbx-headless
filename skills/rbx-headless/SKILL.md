@@ -56,6 +56,10 @@ A native clip runs the place's own scripts. The headless Luau API and scene JSON
 
 Version 0.3+ supports scene capture. If both a scene and a simulated movie are requested, record once and export the replay. Add `--yaw 65` for a different angle. The renderer shows simplified server Workspace parts. Empty scenes show only the background. No virtual time means one frame. Read each JSON result's `passed`, `test`, `seed`, `log` and optional `capture.path` even on exit code 1. Keep recordings local.
 
+## Look at the interface
+
+`headless.screenshot(player, {Path = "shop"})` draws a player's ScreenGuis, and `--screenshots DIR` says where it is saved. Read the PNG file to check a layout. In an MCP session call `take_screenshot`, which returns the image. The 3D world is not drawn.
+
 ## Active MCP sessions
 
 Launch MCP with `--capture-dir DIR` to allow recording. Call `set_capture` with `{"session":"server-1","mode":"replay"}` or `"render"` only when requested, using the real ID. Run the requested actions and advance virtual time. Switching modes saves the prior file at `saved.path`. Set `"off"` to finish before restoring or disconnecting. Native recording is a separate CLI command.

@@ -108,6 +108,12 @@ fn tools() -> Vec<Value> {
         &["mode"],
     );
     add(
+        "take_screenshot",
+        "Draw a player's user interface and return it as a PNG image. The 3D world is not drawn. With path it is also kept in the directory given to mcp --screenshots.",
+        json!({"userId":id,"scale":{"type":"number","minimum":0.1,"maximum":4},"path":text}),
+        &[],
+    );
+    add(
         "get_errors",
         "Show up to 32 recent failed actions for this session.",
         json!({}),
@@ -246,6 +252,11 @@ impl Server {
                     return Some(error(-32602, &e.to_string()));
                 }
                 match self.call(args, name, input) {
+                    Ok(data) if name == "take_screenshot" => {
+                        let image = std::fs::read(data["path"].as_str().unwrap_or(""));
+                        let image = crate::encoding::base64(&image.unwrap_or_default());
+                        json!({"content":[{"type":"image","data":image,"mimeType":"image/png"},{"type":"text","text":data.to_string()}],"structuredContent":data,"isError":false})
+                    }
                     Ok(data) => {
                         json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data,"isError":false})
                     }

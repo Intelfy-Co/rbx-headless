@@ -35,8 +35,17 @@ return function(host, method, env)
 		end
 		return found
 	end
-	local function run(text, face, size, flat)
-		return { text, face.index, if face.high and not flat then size * 1.5 else size }
+	local function run(text, face, size, flat, style)
+		return { text, face.index, if face.high and not flat then size * 1.5 else size, style }
+	end
+	-- A color as rich text writes it, "#rrggbb" or "rgb(r, g, b)", in 255ths.
+	local function colorOf(s)
+		local r, g, b = string.match(s or "", "^%s*#(%x%x)(%x%x)(%x%x)%s*$")
+		if r then
+			return { tonumber(r, 16), tonumber(g, 16), tonumber(b, 16) }
+		end
+		r, g, b = string.match(s or "", "^%s*rgb%s*%(%s*(%d+)%s*,%s*(%d+)%s*,%s*(%d+)%s*%)%s*$")
+		return r and { tonumber(r), tonumber(g), tonumber(b) } or nil
 	end
 	-- Rich text as runs of {text, bold, italic, face, weight, size, caps}, or nil when
 	-- its tags are not well formed. Tags Roblox does not know are left out.
@@ -108,7 +117,24 @@ return function(host, method, env)
 					local line = table.clone(style)
 					line.text = "\n"
 					table.insert(out, line)
+				elseif name == "u" then
+					new.under = true
+				elseif name == "s" then
+					new.strike = true
+				elseif name == "stroke" then
+					new.stroke = {
+						color = colorOf(values.color) or { 0, 0, 0 },
+						swell = tonumber(values.thickness) or 1,
+						clear = tonumber(values.transparency) or 0,
+					}
+				elseif name == "mark" then
+					new.mark = {
+						color = colorOf(values.color) or { 0, 0, 0 },
+						clear = tonumber(values.transparency) or 0,
+					}
 				elseif name == "font" then
+					new.color = colorOf(values.color) or new.color
+					new.clear = tonumber(values.transparency) or new.clear
 					new.size = tonumber(values.size) or new.size
 					if values.face then
 						local ok, item = pcall(function()
@@ -166,17 +192,12 @@ return function(host, method, env)
 			local own = if r.size then math.max(1, math.floor(r.size * factor)) else size
 			local found = faceOf(f, r.bold, r.italic)
 			if r.caps == "small" then
-				-- Small capitals are capitals at four fifths of the size.
-				for lower, other in string.gmatch(r.text, "(%l*)(%L*)") do
-					if lower ~= "" then
-						table.insert(runs, run(string.upper(lower), found, own * 0.8, flat))
-					end
-					if other ~= "" then
-						table.insert(runs, run(other, found, own, flat))
-					end
-				end
+				-- The font's own small capitals, if it has them.
+				local small = run(r.text, found, own, flat, r)
+				small[5] = true
+				table.insert(runs, small)
 			else
-				table.insert(runs, run(if r.caps then string.upper(r.text) else r.text, found, own, flat))
+				table.insert(runs, run(if r.caps then string.upper(r.text) else r.text, found, own, flat, r))
 			end
 		end
 		return runs
@@ -263,8 +284,9 @@ return function(host, method, env)
 	-- The size of a text object's text within a box, whether it fits, and its lines'
 	-- size. A UIScale scales the text's size, rounded down. TextScaled picks the
 	-- largest whole size up to 100 at which the text fits without breaking a word.
+	local instead
 	local function extent(o, width, height)
-		local text, rich, face = shown(o), o.RichText, o.FontFace
+		local text, rich, face = instead or shown(o), o.RichText, o.FontFace
 		local factor = host.guiScale(o)
 		local lo, hi = sizeRange(o)
 		local spacing = o.LineHeight
@@ -349,6 +371,38 @@ return function(host, method, env)
 	function host.textExtent(o, width, height)
 		local w, h = extent(o, width, height)
 		return Vector2.new(w, h)
+	end
+	-- The size extent() settles on.
+	local function settled(o, text, width, height)
+		local size
+		local real = host.textExtentOf
+		host.textExtentOf = function(runs, a, b, spacing, cut, line)
+			-- The first reading counts, or the last of those that find a size.
+			if not size or o.TextScaled then
+				size = { runs, a, b, spacing, cut, line }
+			end
+			return real(runs, a, b, spacing, cut, line)
+		end
+		instead = text
+		extent(o, width, height)
+		instead = nil
+		host.textExtentOf = real
+		return size
+	end
+	-- What src/fonts.rs needs to place an object's glyphs, or nil without any.
+	function host.textDrawn(o)
+		local text = shown(o)
+		local color, clear
+		if o.ClassName == "TextBox" and (o.Text == "" or o.Text == nil) then
+			text = o.PlaceholderText
+			color = { o.PlaceholderColor3.R * 255, o.PlaceholderColor3.G * 255, o.PlaceholderColor3.B * 255 }
+		end
+		if text == "" then
+			return nil
+		end
+		local box = host.textBox(o)
+		local use = settled(o, text, box.X, box.Y)
+		return { runs = use[1], room = box.X, width = use[2], height = use[3], spacing = use[4], cut = use[5], size = use[6], color = color, clear = clear }
 	end
 	local fonts
 	local function faceKey(face)
