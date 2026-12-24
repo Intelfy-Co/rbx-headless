@@ -27092,3 +27092,115 @@ fn recordings_are_files_that_assets_can_be() {
     "#;
     run(&[flags("--assets"), vec![file]].concat(), 0);
 }
+
+#[test]
+fn grass_grows_on_terrain() {
+    pictures(
+        r#"
+    light.Ambient, light.OutdoorAmbient = WHITE, WHITE
+    light.GlobalShadows = false
+    local M, T = Enum.Material, workspace.Terrain
+    T:FillBlock(C(0, -4, 0), V(64, 8, 64), M.Grass)
+    T:FillBlock(C(200, -4, 0), V(64, 8, 64), M.LeafyGrass)
+    task.wait(0.1)
+    local top = workspace:Raycast(V(0, 50, 0), V(0, -100, 0)).Position.Y
+    -- A wall behind it, to count what stands out against.
+    for _, x in { 0, 200 } do
+        part(V(90, 60, 1), C(x, 0, -20), Color3.new(0, 0, 1), { Material = M.Neon })
+    end
+    -- How much of the wall just over the ground is hidden, and higher up.
+    local function hidden(x)
+        local at = look(V(x, top + 1.2, 0), V(x, top + 1.2, -10))
+        local function row(y)
+            local n = 0
+            for i = 0, 159 do
+                local r, g, b = at(i, y)
+                n += if b > 200 and r < 100 then 0 else 1
+            end
+            return n
+        end
+        return row(46), row(30), at
+    end
+    T.Decoration = false
+    assert(hidden(0) == 0, "no grass without Decoration")
+    T.Decoration = true
+    assert(hidden(200) == 0, `other ground has none: {hidden(200)}`)
+    local low, high, first = hidden(0)
+    assert(low > 40 and high < low, `{low} {high}`)
+    -- It's the same every time but for its sway, and as green as the ground.
+    local green = 0
+    for i = 0, 159 do
+        local r, g, b = first(i, 50)
+        green += if g > r and r > b then 1 else 0
+    end
+    assert(green > 60, `{green} green`)
+    T.GrassLength = 1
+    local _, tall = hidden(0)
+    assert(tall > high + 30, `{high} {tall}`)
+    T.GrassLength = 0.1
+    T:SetMaterialColor(M.Grass, Color3.fromRGB(220, 30, 30))
+    local at, red = look(V(0, top + 1.2, 0), V(0, top + 1.2, -10)), 0
+    for i = 0, 159 do
+        local r, g, b = at(i, 50)
+        red += if r > 2 * g and r > b then 1 else 0
+    end
+    assert(red > 60, `{red} red`)
+    -- The wind lays it over: from above, it hides more of the ground's own color.
+    T:SetMaterialColor(M.Grass, WHITE)
+    light.Ambient, light.OutdoorAmbient, light.Brightness = Color3.new(), Color3.new(), 3
+    local function dark()
+        local at, n = look(V(0, top + 14, 0.01), V(0, 0, 0)), 0
+        local full = 0
+        for y = 0, 99, 2 do
+            for x = 0, 159, 2 do
+                full = math.max(full, all(at, x, y))
+            end
+        end
+        for y = 0, 99, 2 do
+            for x = 0, 159, 2 do
+                n += if all(at, x, y) < full - 30 then 1 else 0
+            end
+        end
+        return n
+    end
+    local calm = dark()
+    workspace.GlobalWind = V(60, 0, 0)
+    local windy = dark()
+    assert(calm > 400 and windy > calm * 1.15, `{calm} {windy}`)
+    -- Far away there is none.
+    workspace.GlobalWind = V(0, 0, 0)
+    T:FillBlock(C(0, 396, 0), V(256, 8, 256), M.Grass)
+    part(V(400, 1, 400), C(0, 300, 0), Color3.new(0, 0, 1), { Material = M.Neon })
+    local at = look(V(0, 740, 0.01), V(0, 400, 0))
+    for x = 60, 100, 5 do
+        less(math.abs(all(at, x, 50) - all(at, 80, 50)), 3, "grass far away")
+    end
+"#,
+    );
+}
+
+#[test]
+fn corners_keep_the_sun() {
+    pictures(
+        r#"
+    light.GlobalShadows = false
+    part(V(40, 1, 40), C(0, -0.5, 0), Color3.new(0.6, 0.6, 0.6))
+    part(V(2, 0.2, 40), C(0, 0.8, 0), Color3.new(0.6, 0.6, 0.6))
+    -- The floor beside a plate, and out in the open.
+    local function pair()
+        local at = look(V(0, 10, 0.01), V(0, 0, 0))
+        local x = 80
+        while all(at, x, 50) == all(at, 80, 50) and x < 120 do
+            x += 1
+        end
+        return all(at, x + 1, 50), all(at, 150, 50)
+    end
+    light.Ambient, light.OutdoorAmbient = WHITE, WHITE
+    local near, open = pair()
+    less(near + 40, open, "the light from everywhere")
+    light.Ambient, light.OutdoorAmbient, light.Brightness = Color3.new(), Color3.new(), 2
+    near, open = pair()
+    assert(open > 200 and near > open - 8, `the sun: {near} {open}`)
+"#,
+    );
+}
