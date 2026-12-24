@@ -724,12 +724,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 635. [x] **Handles in pictures.** (#107) Handles of both styles and ArcHandles, as large on the screen wherever they are, as in Studio.
 636. [x] **Captures without the interface.** (#107) What CaptureService takes with UICaptureMode None shows the world, and was black before. `Interface = false` does the same for `headless.screenshot`.
 637. [x] **Changes on what just moved.** (#107) A property that a script sets on an instance in the same step as it gives it another Parent reaches the clients. They kept the old value before.
-638. [x] **Clothing in pictures.** Shirts, pants and T-shirts on six- and fifteen-part bodies, over the colors of the body.
-639. [x] **SurfaceAppearances in pictures.** Color, normal, roughness, metalness and emissive maps in each AlphaMode, with their tint, in place of the material. `CreateSurfaceAppearanceAsync` refuses to make one without any map, as in Studio.
-640. [x] **What surfaces mirror.** How much of the sky each material shows by the angle it is seen at, its roughness and its distance, measured in Studio for all 41 materials of parts and 21 of terrain.
-641. [x] **Low suns.** The sun and lamps shine far more off what they graze, and on rough surfaces over a wider place. They were too faint there before.
-642. [x] **Glow of bright surfaces.** It starts where Studio's does, a little before a BloomEffect's Threshold.
-643. [x] **Shade on round meshes.** A mesh that bulges out all over casts none on itself, and a mesh made while running casts none at all.
+638. [x] **Clothing in pictures.** (#108) Shirts, pants and T-shirts on six- and fifteen-part bodies, over the colors of the body.
+639. [x] **SurfaceAppearances in pictures.** (#108) Color, normal, roughness, metalness and emissive maps in each AlphaMode, with their tint, in place of the material. `CreateSurfaceAppearanceAsync` refuses to make one without any map, as in Studio.
+640. [x] **What surfaces mirror.** (#108) How much of the sky each material shows by the angle it is seen at, its roughness and its distance, measured in Studio for all 41 materials of parts and 21 of terrain.
+641. [x] **Low suns.** (#108) The sun and lamps shine far more off what they graze, and on rough surfaces over a wider place. They were too faint there before.
+642. [x] **Glow of bright surfaces.** (#108) It starts where Studio's does, a little before a BloomEffect's Threshold.
+643. [x] **Shade on round meshes.** (#108) A mesh that bulges out all over casts none on itself, and a mesh made while running casts none at all.
 
 ## Keeping it current
 
