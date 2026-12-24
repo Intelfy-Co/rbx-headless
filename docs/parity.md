@@ -681,11 +681,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 592. [x] **Old frame and button styles.** (#101) Children and text of a Frame or button with a Style such as RobloxRound are laid out inside its edge.
 593. [x] **Truncation within a word.** (#101) AtEnd cuts a line within a word when the piece it would drop is wider than the words it would keep.
 594. [x] **Images of an object.** (#101) `Content.fromObject` keeps its EditableImage on ImageContent and the other content properties, through clones too.
-595. [x] **Pictures of the world.** `headless.screenshot` draws parts of every shape from the player's camera, with colors, materials' mean colors, transparency, reflectance and Neon's glow, compared with Studio's captures pixel by pixel.
-596. [x] **Sunlight in pictures.** The sun and moon by the hour, ambient light, exposure, soft shadows, highlights, and darker corners.
-597. [x] **The sky in pictures.** Studio's sky with its sun and moon, the light it gives each side of a part, its reflections, and how little of both reaches under a roof.
-598. [x] **Meshes and unions in pictures.** Game meshes, special meshes, trusses of each Style, and unions, which keep the colors and round sides of the parts they were made of unless UsePartColor.
-599. [x] **Bodies in pictures.** Six-part characters with rounded limbs and heads from Studio's own meshes.
+595. [x] **Pictures of the world.** (#102) `headless.screenshot` draws parts of every shape from the player's camera, with colors, materials' mean colors, transparency, reflectance and Neon's glow, compared with Studio's captures pixel by pixel.
+596. [x] **Sunlight in pictures.** (#102) The sun and moon by the hour, ambient light, exposure, soft shadows, highlights, and darker corners.
+597. [x] **The sky in pictures.** (#102) Studio's sky with its sun and moon, the light it gives each side of a part, its reflections, and how little of both reaches under a roof.
+598. [x] **Meshes and unions in pictures.** (#102) Game meshes, special meshes, trusses of each Style, and unions, which keep the colors and round sides of the parts they were made of unless UsePartColor.
+599. [x] **Bodies in pictures.** (#102) Six-part characters with rounded limbs and heads from Studio's own meshes.
 
 ## Keeping it current
 
