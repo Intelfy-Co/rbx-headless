@@ -697,13 +697,13 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 608. [x] **The view a ViewportFrame keeps.** (#104) It follows CurrentCamera, is copied by Clone and sent to clients, which the CurrentCamera isn't, and starts at the origin, 70 degrees high.
 609. [x] **Outdoor ambient light under a roof.** (#104) With GlobalShadows, OutdoorAmbient reaches as far in as the sky's light, and Ambient is what is left further in.
 610. [x] **BillboardGui.MaxDistance by depth.** (#104) It is compared with the distance along the way the camera looks.
-611. [x] **Beams in pictures.** Width, curves, segments, textures and their modes, colors, transparency, LightEmission, LightInfluence, Brightness, ZOffset and FaceCamera, compared with Studio's captures pixel by pixel.
-612. [x] **Particles in pictures.** What an emitter's particles look like and where they are as they age: size, squash, color, transparency, flipbooks, rotation, orientation, shapes, spread, speed, drag, acceleration, wind and locking to the part.
-613. [x] **Trails in pictures.** The strip its attachments leave, with its width, colors, texture and FaceCamera.
-614. [x] **Fire, Smoke and Sparkles.** Their particles by the counts, speeds, sizes and colors measured in Studio, counted by `headless.embers`.
-615. [x] **Explosions in pictures.** The flash, the ring, the cloud, sparks and smoke, by their ages in Studio.
-616. [x] **Emit and Clear from the server.** They reach the copy every client has, as in Studio.
-617. [x] **Shade under low parts.** The sun and lamps are kept off by the sides of a part that face them, so a part that stands on the ground shades what is right under it.
+611. [x] **Beams in pictures.** (#105) Width, curves, segments, textures and their modes, colors, transparency, LightEmission, LightInfluence, Brightness, ZOffset and FaceCamera, compared with Studio's captures pixel by pixel.
+612. [x] **Particles in pictures.** (#105) What an emitter's particles look like and where they are as they age: size, squash, color, transparency, flipbooks, rotation, orientation, shapes, spread, speed, drag, acceleration, wind and locking to the part.
+613. [x] **Trails in pictures.** (#105) The strip its attachments leave, with its width, colors, texture and FaceCamera.
+614. [x] **Fire, Smoke and Sparkles.** (#105) Their particles by the counts, speeds, sizes and colors measured in Studio, counted by `headless.embers`.
+615. [x] **Explosions in pictures.** (#105) The flash, the ring, the cloud, sparks and smoke, by their ages in Studio.
+616. [x] **Emit and Clear from the server.** (#105) They reach the copy every client has, as in Studio.
+617. [x] **Shade under low parts.** (#105) The sun and lamps are kept off by the sides of a part that face them, so a part that stands on the ground shades what is right under it.
 
 ## Keeping it current
 
