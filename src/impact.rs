@@ -316,9 +316,14 @@ pub fn parting(a: &Collider, b: &Collider, normal: Vector) -> Option<(Vector, f3
     for c in [a, b] {
         for axis in [Vector::X, Vector::Y, Vector::Z] {
             let axis = c.rotation() * axis;
-            if ways.iter().all(|(w, _)| w.dot(axis).abs() < 0.999) {
-                let reach = reach(a, one.half_extents, axis) + reach(b, two.half_extents, axis);
-                ways.push((axis, reach - away.dot(axis).abs()));
+            let reach = reach(a, one.half_extents, axis) + reach(b, two.half_extents, axis);
+            let depth = reach - away.dot(axis).abs();
+            // Of two ways that are nearly one, the shorter: on a wide floor a slight tilt
+            // makes the other many studs deep.
+            match ways.iter_mut().find(|(w, _)| w.dot(axis).abs() >= 0.999) {
+                Some(way) if depth < way.1 - 1e-3 => *way = (axis, depth),
+                Some(_) => {}
+                None => ways.push((axis, depth)),
             }
         }
     }
