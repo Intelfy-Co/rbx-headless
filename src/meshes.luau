@@ -1,56 +1,140 @@
 -- EditableMesh: vertices, faces and their per-corner normals, UVs and colors,
--- with stable IDs, bones and FACS poses. Nothing is rendered. An ID is its
--- number among its kind times 8 plus the kind, so batch calls can tell kinds
--- apart, and IDs are never reused.
+-- with stable IDs, bones and FACS poses. Nothing is rendered. An ID is, as Studio's
+-- are, a place among its kind plus 2^32 times the kind, plus 2^35 for every earlier
+-- use of that place. The last thing taken away leaves its place to the next one added,
+-- and the last of a list moves to where the one taken away was.
 return function(host, env)
 	local headless, method = env.headless, host.method
 	local meshes = {}
-	local VERTEX, FACE, NORMAL, UV, COLOR, BONE = 1, 2, 3, 4, 5, 6
-	local LETTER = { "v", "f", "n", "u", "c", "b" }
-	local KIND = { "vertex", "face", "normal", "UV", "color", "bone" }
+	local VERTEX, NORMAL, COLOR, UV, FACE, BONE = 1, 2, 3, 4, 5, 6
+	local LETTER = { "v", "n", "c", "u", "f", "b" }
+	local KIND = { "Vertex", "Normal", "Color", "UV", "Face", "Bone" }
+	local PLACES, AGE = 2 ^ 32, 2 ^ 35
 	local MAX_VERTICES, MAX_TRIANGLES = 60000, 20000
 	local A = Enum.MeshAttribute
-	local function state(mesh, level)
-		if host.isDestroyed(mesh) then
-			error("EditableMesh has been destroyed", level or 3)
-		end
-		return meshes[mesh] or error("Expected ':' not '.' calling member function", level or 3)
-	end
 	local function blank(fixed)
-		return {
+		local s = {
 			fixed = fixed,
-			next = { 0, 0, 0, 0, 0, 0 },
-			[VERTEX] = {},
-			[FACE] = {},
-			[NORMAL] = {},
-			[UV] = {},
-			[COLOR] = {},
-			[BONE] = {},
 			triangles = 0,
-			vertexCount = 0,
 			facs = {},
 			correctives = {},
+			-- By kind: every ID in the order Studio lists them (faces of four corners in a
+			-- list of their own, which comes first), where each is, how many places there
+			-- are, and the IDs that free places will give.
+			order = {},
+			quads = {},
+			at = {},
+			places = { 0, 0, 0, 0, 0, 0 },
+			free = {},
+			-- The face now in each place, and a count that dates when corners were set.
+			faceIn = {},
+			clock = 0,
+			virtual = 0,
 		}
+		for kind = VERTEX, BONE do
+			s[kind], s.order[kind], s.at[kind], s.free[kind] = {}, {}, {}, {}
+		end
+		return s
 	end
-	local function newId(s, kind)
-		s.next[kind] += 1
-		return s.next[kind] * 8 + kind
+	-- A destroyed mesh is an empty one.
+	local function state(mesh)
+		local s = meshes[mesh] or error("Expected ':' not '.' calling member function", 3)
+		if not s.gone and host.isDestroyed(mesh) then
+			s = blank(s.fixed)
+			s.gone = true
+			meshes[mesh] = s
+		end
+		return s
+	end
+	local function refuse(text)
+		error(text, 0)
+	end
+	-- A number as the engine reads one for an ID.
+	local function whole(v)
+		if v == true or v == false then
+			return if v then 1 else 0
+		elseif v ~= v then
+			return 0
+		end
+		return if v < 0 then math.ceil(v - 0.5) else math.floor(v + 0.5)
 	end
 	local function kindOf(id)
-		return if type(id) == "number" and id % 1 == 0 and id > 0 then id % 8 else 0
+		local kind = id // PLACES % 8
+		return if id > 0 and kind <= BONE then kind else 0
 	end
-	-- Looks up an element of a kind, or errors as an invalid argument.
-	local function get(s, kind, id, n, name)
-		local item = kindOf(id) == kind and s[kind][id]
-		if not item then
-			error(`invalid argument #{n} to '{name}' (invalid {KIND[kind]} ID)`, 3)
+	local function wrongKind(id, kind)
+		local is = kindOf(id)
+		refuse(
+			`Unexpected EditableMesh id type. Expected {KIND[kind]} id, received {if is == 0
+				then "value that doesn't appear to be an id"
+				else KIND[is] .. " id"}`
+		)
+	end
+	-- What an ID stands for, or an error. Some methods take 0 for an ID of nothing.
+	local function get(s, kind, id, gone, strict)
+		local item = s[kind][id]
+		if item then
+			return item, id
 		end
-		return item
+		id = whole(id)
+		if kindOf(id) ~= kind and (strict or id ~= 0) then
+			wrongKind(id, kind)
+		end
+		return s[kind][id] or refuse(gone or "Invalid id"), id
 	end
-	local function growable(s, name)
+	local function growable(s)
 		if s.fixed then
-			error(`{name} cannot change a fixed-size EditableMesh`, 3)
+			refuse("EditableMesh is fixed-size, adding or removing elements is not allowed in-experience")
 		end
+	end
+
+	-- Lists that fill the place of what leaves them with their last.
+	local function put(s, kind, list, id)
+		table.insert(list, id)
+		s.at[kind][id] = #list
+	end
+	local function take(s, kind, list, id)
+		local i, last = s.at[kind][id], table.remove(list)
+		if last ~= id then
+			list[i] = last
+			s.at[kind][last] = i
+		end
+		s.at[kind][id] = nil
+	end
+	local function newId(s, kind)
+		local id = table.remove(s.free[kind])
+		if not id then
+			s.places[kind] += 1
+			id = kind * PLACES + s.places[kind]
+		end
+		return id
+	end
+	-- Several IDs at once: new places are made first, so the newest goes first.
+	local function newIds(s, kind, n)
+		local free, ids = s.free[kind], {}
+		for _ = #free + 1, n do
+			s.places[kind] += 1
+			table.insert(free, kind * PLACES + s.places[kind])
+		end
+		for i = 1, n do
+			ids[i] = table.remove(free)
+		end
+		return ids
+	end
+	local function add(s, kind, item)
+		local id = newId(s, kind)
+		s[kind][id] = item
+		put(s, kind, s.order[kind], id)
+		return id
+	end
+	local function drop(s, kind, id)
+		take(s, kind, s.order[kind], id)
+		s[kind][id] = nil
+		table.insert(s.free[kind], id + AGE)
+	end
+	local function listed(s, kind)
+		local ids = table.clone(s.order[kind])
+		return if kind == FACE and #s.quads > 0 then table.move(ids, 1, #ids, #s.quads + 1, table.clone(s.quads)) else ids
 	end
 	local function sorted(t)
 		local ids = {}
@@ -60,59 +144,58 @@ return function(host, env)
 		table.sort(ids)
 		return ids
 	end
+
+	-- Colors, alphas and weights are kept as bytes.
+	local function byte(x)
+		return if x > 0 then math.min(x * 256 // 1, 255) / 255 else 0
+	end
+	local STEP = Color3.new(1 / 255).R
+	local function bytes(c)
+		return Color3.new(byte(c.R) * 255 * STEP, byte(c.G) * 255 * STEP, byte(c.B) * 255 * STEP)
+	end
 	local function addVertex(s, p)
-		if s.vertexCount >= MAX_VERTICES then
-			error("EditableMesh cannot hold more than 60,000 vertices", 3)
+		if #s.order[VERTEX] >= MAX_VERTICES then
+			refuse("EditableMesh cannot hold more than 60,000 vertices")
 		end
-		local id = newId(s, VERTEX)
-		s[VERTEX][id] = { p = p, bones = {}, weights = {} }
-		s.vertexCount += 1
-		return id
+		-- corners: the face corners at this vertex, the latest set last, each as four
+		-- times the face's place plus the corner's number from 0.
+		return add(s, VERTEX, { p = p, bones = {}, weights = {}, corners = {} })
 	end
 	local function addNormal(s, n)
-		local id = newId(s, NORMAL)
-		s[NORMAL][id] = { value = n }
-		return id
+		return add(s, NORMAL, { value = n })
 	end
 	local function addUV(s, uv)
-		local id = newId(s, UV)
-		s[UV][id] = { value = uv }
-		return id
+		return add(s, UV, { value = uv })
 	end
 	local function addColor(s, c, a)
-		local id = newId(s, COLOR)
-		s[COLOR][id] = { value = c, alpha = a }
-		return id
+		return add(s, COLOR, { value = bytes(c), alpha = byte(a) })
 	end
-	-- The faces that use each vertex, oldest first. Whatever changes a face's vertices or
-	-- takes a face away sets `s.users` to nil, and the next to ask finds them again.
-	local function usersOf(s, v)
-		if not s.users then
-			s.users = {}
-			for _, fid in sorted(s[FACE]) do
-				for _, each in s[FACE][fid].v do
-					local list = s.users[each] or {}
-					s.users[each] = list
-					if list[#list] ~= fid then
-						table.insert(list, fid)
-					end
-				end
-			end
-		end
-		return s.users[v] or {}
+
+	-- Corners. A face keeps its vertices, their normals, UVs and colors, and when each
+	-- corner was last set.
+	local function attach(s, fid, f, i)
+		s.clock += 1
+		f.t[i] = s.clock
+		table.insert(s[VERTEX][f.v[i]].corners, fid % PLACES * 4 + i - 1)
 	end
-	-- The oldest face using a vertex lends its corner's attributes.
-	local function cornerOf(s, v, skip)
-		for _, fid in usersOf(s, v) do
-			if fid ~= skip then
-				local f = s[FACE][fid]
-				return f, table.find(f.v, v)
+	local function detach(s, fid, f, i)
+		local corners, key = s[VERTEX][f.v[i]].corners, fid % PLACES * 4 + i - 1
+		for k = #corners, 1, -1 do
+			if corners[k] == key then
+				table.remove(corners, k)
+				return
 			end
 		end
 	end
-	local function fillCorner(s, f, i, skip)
-		local other, j = cornerOf(s, f.v[i], skip)
-		if other then
+	local function cornerAt(s, key)
+		local fid = s.faceIn[key // 4]
+		return s[FACE][fid], key % 4 + 1, fid
+	end
+	-- A new corner has what the vertex's last set one has, or attributes of its own.
+	local function fillCorner(s, f, i)
+		local corners = s[VERTEX][f.v[i]].corners
+		if #corners > 0 then
+			local other, j = cornerAt(s, corners[#corners])
 			f.n[i], f.u[i], f.c[i] = other.n[j], other.u[j], other.c[j]
 		else
 			f.n[i] = addNormal(s, nil)
@@ -120,43 +203,67 @@ return function(host, env)
 			f.c[i] = addColor(s, Color3.new(1, 1, 1), 1)
 		end
 	end
-	local function checkCorners(s, ids, n, name)
-		if #ids ~= 3 and #ids ~= 4 then
-			error(`{name} needs 3 or 4 vertex IDs, got {#ids}`, 3)
-		end
-		for k, v in ids do
-			get(s, VERTEX, v, n + k - 1, name)
-		end
+	local function polygons(s, f)
+		return if #f.v == 4 then s.quads else s.order[FACE]
 	end
-	local function addFace(s, ids, n, name)
-		checkCorners(s, ids, n, name)
-		local tris = #ids - 2
-		if s.triangles + tris > MAX_TRIANGLES then
-			error("EditableMesh cannot hold more than 20,000 triangles", 3)
+	local function room(s, more)
+		if s.triangles + more > MAX_TRIANGLES then
+			refuse("EditableMesh cannot hold more than 20,000 triangles")
 		end
-		local id = newId(s, FACE)
-		local f = { v = table.clone(ids), n = {}, u = {}, c = {} }
+		s.triangles += more
+	end
+	local function addFace(s, ids, id, like)
+		room(s, #ids - 2)
+		id = id or newId(s, FACE)
+		local f = { v = ids, n = {}, u = {}, c = {}, t = {} }
+		s[FACE][id], s.faceIn[id % PLACES] = f, id
 		for i in ids do
-			fillCorner(s, f, i, id)
-		end
-		s[FACE][id] = f
-		s.triangles += tris
-		for _, v in if s.users then f.v else {} do
-			local list = s.users[v] or {}
-			s.users[v] = list
-			if list[#list] ~= id then
-				table.insert(list, id)
+			if like then
+				f.n[i], f.u[i], f.c[i] = like.n[i], like.u[i], like.c[i]
+			else
+				fillCorner(s, f, i)
 			end
+			attach(s, id, f, i)
 		end
+		put(s, FACE, polygons(s, f), id)
 		return id
 	end
+	-- The face that moves to where another was has its corners set again.
+	local function leave(s, f, id)
+		local list = polygons(s, f)
+		local last = list[#list]
+		take(s, FACE, list, id)
+		if last ~= id then
+			local moved = s[FACE][last]
+			for i in moved.v do
+				detach(s, last, moved, i)
+				attach(s, last, moved, i)
+			end
+		end
+	end
 	local function removeFace(s, id)
-		s.triangles -= #s[FACE][id].v - 2
-		s[FACE][id], s.users = nil, nil
+		local f = s[FACE][id]
+		for i in f.v do
+			detach(s, id, f, i)
+		end
+		s.triangles -= #f.v - 2
+		leave(s, f, id)
+		s[FACE][id], s.faceIn[id % PLACES] = nil, nil
+		table.insert(s.free[FACE], id + AGE)
+	end
+	local function newFace(s, ids)
+		for i, v in ids do
+			v = whole(v)
+			if not s[VERTEX][v] then
+				refuse(string.format("Unable to add new triangle, vertex id %d is invalid", v))
+			end
+			ids[i] = v
+		end
+		return addFace(s, ids)
 	end
 
-	-- A face's normal is the area-weighted sum over its triangles (Newell's
-	-- method), so it points out of the front, where corners run counterclockwise.
+	-- A face's own normal, by Newell's method, so it points out of the front, where
+	-- corners run counterclockwise.
 	local function faceNormal(s, f)
 		local sum = Vector3.zero
 		for i = 1, #f.v do
@@ -164,33 +271,33 @@ return function(host, env)
 			local b = s[VERTEX][f.v[i % #f.v + 1]].p
 			sum += Vector3.new((a.Y - b.Y) * (a.Z + b.Z), (a.Z - b.Z) * (a.X + b.X), (a.X - b.X) * (a.Y + b.Y))
 		end
-		return sum
-	end
-	local function normalValue(s, id)
-		local n = s[NORMAL][id]
-		if n.value then
-			return n.value
-		end
-		local sum = Vector3.zero
-		for _, f in s[FACE] do
-			if table.find(f.n, id) then
-				sum += faceNormal(s, f)
-			end
-		end
 		return if sum.Magnitude > 1e-9 then sum.Unit else Vector3.zero
 	end
-	-- What normalValue gives for every normal that a face uses, in one pass over the faces.
-	local function normalValues(s)
+	-- What a corner adds to its normal: the face's, by the square of the sine of the corner's angle.
+	local function share(s, f, i, normal)
+		local n = #f.v
+		local p = s[VERTEX][f.v[i]].p
+		local a, b = s[VERTEX][f.v[(i - 2) % n + 1]].p - p, s[VERTEX][f.v[i % n + 1]].p - p
+		local size = a:Dot(a) * b:Dot(b)
+		local c = a:Cross(b)
+		return if size > 0 then normal * (c:Dot(c) / size) else Vector3.zero
+	end
+	-- The value of every normal that a face uses, in one pass over the faces. With only,
+	-- just that one's.
+	local function normalValues(s, only)
 		local values, sums = {}, {}
-		for _, f in s[FACE] do
-			local own
+		for _, fid in listed(s, FACE) do
+			local f, own = s[FACE][fid], nil
 			for i, id in f.n do
+				if only and id ~= only then
+					continue
+				end
 				local given = s[NORMAL][id].value
 				if given then
 					values[id] = given
-				elseif table.find(f.n, id) == i then
+				else
 					own = own or faceNormal(s, f)
-					sums[id] = (sums[id] or Vector3.zero) + own
+					sums[id] = (sums[id] or Vector3.zero) + share(s, f, i, own)
 				end
 			end
 		end
@@ -198,6 +305,9 @@ return function(host, env)
 			values[id] = if sum.Magnitude > 1e-9 then sum.Unit else Vector3.zero
 		end
 		return values
+	end
+	local function normalValue(s, id)
+		return s[NORMAL][id].value or normalValues(s, id)[id] or Vector3.zero
 	end
 
 	local function new(s)
@@ -209,337 +319,364 @@ return function(host, env)
 		FixedSize = {
 			function(mesh)
 				local s = meshes[mesh]
-				return s ~= nil and s.fixed
+				return s ~= nil and (s.fixed or host.isDestroyed(mesh))
 			end,
 		},
 	})
 
-	local function vec(v, kind, n, name)
-		if typeof(v) ~= kind then
-			error(`invalid argument #{n} to '{name}' ({kind} expected, got {typeof(v)})`, 3)
-		end
-		return v
+	-- The methods here that Studio does not check as it does most, with what they say
+	-- when called with nothing. The value itself counts as their first argument.
+	local BARE = "EditableMesh function: expects 1 argument"
+	host.ownArguments = host.ownArguments or {}
+	local function bare(name, want, fn)
+		host.ownArguments["EditableMesh." .. name] = true
+		method("EditableMesh", name, function(mesh, ...)
+			if select("#", ...) == 0 then
+				refuse(want)
+			end
+			return fn(state(mesh), ...)
+		end)
 	end
-	local function num(v, n, name)
+	-- An ID as those methods take one. The error is on the line of the call.
+	local function idGiven(v, n, name)
 		if type(v) ~= "number" then
-			error(`invalid argument #{n} to '{name}' (number expected, got {typeof(v)})`, 3)
+			error(`invalid argument #{n} to '{name}' (int64 expected, got {host.typeName(v)})`, 4)
 		end
-		return v
-	end
-	local function list(v, n, name)
-		if type(v) ~= "table" then
-			error(`invalid argument #{n} to '{name}' (Array expected, got {typeof(v)})`, 3)
-		end
-		return v
+		return whole(v)
 	end
 
 	-- Adding elements.
 	method("EditableMesh", "AddVertex", function(mesh, p)
 		local s = state(mesh)
-		growable(s, "AddVertex")
-		return addVertex(s, vec(p, "Vector3", 1, "AddVertex"))
+		growable(s)
+		return addVertex(s, p)
 	end)
 	method("EditableMesh", "AddNormal", function(mesh, n)
 		local s = state(mesh)
-		growable(s, "AddNormal")
-		if n ~= nil then
-			vec(n, "Vector3", 1, "AddNormal")
-		end
+		growable(s)
 		return addNormal(s, n)
 	end)
 	method("EditableMesh", "AddUV", function(mesh, uv)
 		local s = state(mesh)
-		growable(s, "AddUV")
-		return addUV(s, vec(uv, "Vector2", 1, "AddUV"))
+		growable(s)
+		return addUV(s, uv)
 	end)
 	method("EditableMesh", "AddColor", function(mesh, c, a)
 		local s = state(mesh)
-		growable(s, "AddColor")
-		return addColor(s, vec(c, "Color3", 1, "AddColor"), math.clamp(num(a, 2, "AddColor"), 0, 1))
-	end)
-	method("EditableMesh", "AddFace", function(mesh, ...)
-		local s = state(mesh)
-		growable(s, "AddFace")
-		return addFace(s, { ... }, 1, "AddFace")
+		growable(s)
+		return addColor(s, c, a)
 	end)
 	method("EditableMesh", "AddTriangle", function(mesh, a, b, c)
 		local s = state(mesh)
-		growable(s, "AddTriangle")
-		return addFace(s, { a, b, c }, 1, "AddTriangle")
+		growable(s)
+		return newFace(s, { a, b, c })
+	end)
+	bare("AddFace", "AddFace called with 0 vertices, currently only supports 3 or 4 vertices", function(s, ...)
+		growable(s)
+		local n, ids = select("#", ...), {}
+		if type((...)) == "table" then
+			refuse("AddFace takes vertex IDs as separate arguments, e.g. AddFace(v0, v1, v2).")
+		elseif n ~= 3 and n ~= 4 then
+			refuse(`AddFace called with {n} vertices, currently only supports 3 or 4 vertices`)
+		end
+		for i = 1, n do
+			ids[i] = idGiven((select(i, ...)), i + 1, "AddFace")
+		end
+		return newFace(s, ids)
 	end)
 
 	-- Reading and writing attribute values.
 	method("EditableMesh", "GetPosition", function(mesh, v)
-		return get(state(mesh), VERTEX, v, 1, "GetPosition").p
+		return get(state(mesh), VERTEX, v).p
 	end)
 	method("EditableMesh", "SetPosition", function(mesh, v, p)
-		get(state(mesh), VERTEX, v, 1, "SetPosition").p = vec(p, "Vector3", 2, "SetPosition")
+		get(state(mesh), VERTEX, v).p = p
 	end)
-	-- The optional getters return nil for an ID the mesh does not hold.
-	local function find(s, kind, id)
-		return kindOf(id) == kind and s[kind][id] or nil
+	-- The optional getters return nil for what the mesh no longer holds.
+	local function find(mesh, kind, id)
+		local s = state(mesh)
+		id = whole(id)
+		if kindOf(id) ~= kind then
+			wrongKind(id, kind)
+		end
+		return s[kind][id], s, id
 	end
 	method("EditableMesh", "GetNormal", function(mesh, id)
-		local s = state(mesh)
-		return if find(s, NORMAL, id) then normalValue(s, id) else nil
+		local n, s, at = find(mesh, NORMAL, id)
+		return if n then normalValue(s, at) else nil
 	end)
 	method("EditableMesh", "SetNormal", function(mesh, id, n)
-		get(state(mesh), NORMAL, id, 1, "SetNormal").value = vec(n, "Vector3", 2, "SetNormal")
+		get(state(mesh), NORMAL, id).value = n
 	end)
 	method("EditableMesh", "ResetNormal", function(mesh, id)
-		get(state(mesh), NORMAL, id, 1, "ResetNormal").value = nil
+		get(state(mesh), NORMAL, id).value = nil
 	end)
 	method("EditableMesh", "GetUV", function(mesh, id)
-		local uv = find(state(mesh), UV, id)
+		local uv = find(mesh, UV, id)
 		return uv and uv.value
 	end)
 	method("EditableMesh", "SetUV", function(mesh, id, uv)
-		get(state(mesh), UV, id, 1, "SetUV").value = vec(uv, "Vector2", 2, "SetUV")
+		get(state(mesh), UV, id).value = uv
 	end)
 	method("EditableMesh", "GetColor", function(mesh, id)
-		local c = find(state(mesh), COLOR, id)
+		local c = find(mesh, COLOR, id)
 		return c and c.value
 	end)
 	method("EditableMesh", "SetColor", function(mesh, id, c)
-		get(state(mesh), COLOR, id, 1, "SetColor").value = vec(c, "Color3", 2, "SetColor")
+		get(state(mesh), COLOR, id).value = bytes(c)
 	end)
 	method("EditableMesh", "GetColorAlpha", function(mesh, id)
-		local c = find(state(mesh), COLOR, id)
+		local c = find(mesh, COLOR, id)
 		return c and c.alpha
 	end)
 	method("EditableMesh", "SetColorAlpha", function(mesh, id, a)
-		get(state(mesh), COLOR, id, 1, "SetColorAlpha").alpha = math.clamp(num(a, 2, "SetColorAlpha"), 0, 1)
+		get(state(mesh), COLOR, id).alpha = byte(a)
 	end)
 
-	-- Listing elements, in ID order.
+	-- Listing elements.
 	for name, kind in { GetVertices = VERTEX, GetFaces = FACE, GetNormals = NORMAL, GetUVs = UV, GetColors = COLOR, GetBones = BONE } do
 		method("EditableMesh", name, function(mesh)
-			return sorted(state(mesh)[kind])
+			return listed(state(mesh), kind)
 		end)
 	end
 
 	-- Faces and their corners.
 	local CORNER = { [NORMAL] = "n", [UV] = "u", [COLOR] = "c" }
-	method("EditableMesh", "GetFaceVertices", function(mesh, fid)
-		return table.clone(get(state(mesh), FACE, fid, 1, "GetFaceVertices").v)
-	end)
-	for name, kind in { GetFaceNormals = NORMAL, GetFaceUVs = UV, GetFaceColors = COLOR } do
-		method("EditableMesh", name, function(mesh, fid)
-			return table.clone(get(state(mesh), FACE, fid, 1, name)[CORNER[kind]])
+	for name, key in { GetFaceVertices = "v", GetFaceNormals = "n", GetFaceUVs = "u", GetFaceColors = "c" } do
+		bare(name, BARE, function(s, fid)
+			return table.clone(get(s, FACE, idGiven(fid, 2, name))[key])
 		end)
 	end
-	local function setCorners(s, fid, kind, ids, name)
-		local f = get(s, FACE, fid, 1, name)
-		list(ids, 2, name)
+	local function setCorner(s, fid, f, i, kind, id)
+		local key = CORNER[kind]
+		if f[key][i] ~= id then
+			detach(s, fid, f, i)
+			f[key][i] = id
+			attach(s, fid, f, i)
+		end
+	end
+	local function setCorners(s, fid, f, kind, ids)
 		if #ids ~= #f.v then
-			error(`{name} needs one ID per corner of the face ({#f.v})`, 3)
+			refuse("Number of attributes provided does not match face")
 		end
-		for k, id in ids do
-			if not find(s, kind, id) then
-				error(`invalid argument #2 to '{name}' (invalid {KIND[kind]} ID at index {k})`, 3)
-			end
+		local list = {}
+		for i, id in ids do
+			list[i] = select(2, get(s, kind, id))
 		end
-		f[CORNER[kind]] = table.clone(ids)
+		for i, id in list do
+			setCorner(s, fid, f, i, kind, id)
+		end
 	end
 	for name, kind in { SetFaceNormals = NORMAL, SetFaceUVs = UV, SetFaceColors = COLOR } do
-		method("EditableMesh", name, function(mesh, fid, ids)
-			setCorners(state(mesh), fid, kind, ids, name)
+		bare(name, "EditableMesh function: expects 2 arguments", function(s, fid, ids)
+			local f, at = get(s, FACE, idGiven(fid, 2, name))
+			if type(ids) ~= "table" then
+				refuse("EditableMesh function: second argument should be a table")
+			end
+			setCorners(s, at, f, kind, ids)
 		end)
 	end
 	-- Corners that stay keep their attributes; new ones are filled as AddFace does.
-	method("EditableMesh", "SetFaceVertices", function(mesh, fid, ids)
-		local s = state(mesh)
-		local f = get(s, FACE, fid, 1, "SetFaceVertices")
-		list(ids, 2, "SetFaceVertices")
-		checkCorners(s, ids, 2, "SetFaceVertices")
-		if #ids ~= #f.v then
-			growable(s, "SetFaceVertices")
-			if s.triangles + #ids - #f.v > MAX_TRIANGLES then
-				error("EditableMesh cannot hold more than 20,000 triangles", 2)
+	local function setVertices(s, fid, f, ids)
+		if #ids ~= 3 and #ids ~= 4 then
+			refuse("SetFaceVertices: only 3 or 4 vertices supported")
+		end
+		local list = {}
+		for i, v in ids do
+			list[i] = select(2, get(s, VERTEX, v))
+		end
+		if #list ~= #f.v then
+			growable(s)
+			room(s, #list - #f.v)
+			leave(s, f, fid)
+		end
+		for i in f.v do
+			detach(s, fid, f, i)
+		end
+		local before = #f.v
+		f.v = list
+		for i in list do
+			if i > before then
+				fillCorner(s, f, i)
 			end
-			s.triangles += #ids - #f.v
+			attach(s, fid, f, i)
 		end
-		local old = f.v
-		f.v, s.users = table.clone(ids), nil
-		for i = 1, #ids do
-			if i > #old then
-				fillCorner(s, f, i, fid)
-			end
+		for i = #list + 1, before do
+			f.n[i], f.u[i], f.c[i], f.t[i] = nil, nil, nil, nil
 		end
-		for i = #ids + 1, #old do
-			f.n[i], f.u[i], f.c[i] = nil, nil, nil
+		if #list ~= before then
+			put(s, FACE, polygons(s, f), fid)
 		end
+	end
+	bare("SetFaceVertices", "SetFaceVertices: expects 3 arguments", function(s, fid, ids)
+		local f, at = get(s, FACE, idGiven(fid, 2, "SetFaceVertices"), "Invalid faceId", true)
+		if type(ids) ~= "table" then
+			refuse("SetFaceVertices: second argument should be an array")
+		end
+		setVertices(s, at, f, ids)
 	end)
-	local function corner(s, v, fid, n, name)
-		get(s, VERTEX, v, n, name)
-		local f = get(s, FACE, fid, n + 1, name)
-		local i = table.find(f.v, v)
-		if not i then
-			error(`{name}: the vertex is not a corner of the face`, 3)
-		end
-		return f, i
+	local function corner(s, v, fid)
+		local f, at = get(s, FACE, fid)
+		return f, table.find(f.v, whole(v)) or refuse("vertexId not found on requested face"), at
 	end
 	for suffix, kind in { Normal = NORMAL, UV = UV, Color = COLOR } do
 		method("EditableMesh", "GetVertexFace" .. suffix, function(mesh, v, fid)
-			local f, i = corner(state(mesh), v, fid, 1, "GetVertexFace" .. suffix)
+			local f, i = corner(state(mesh), v, fid)
 			return f[CORNER[kind]][i]
 		end)
 		method("EditableMesh", "SetVertexFace" .. suffix, function(mesh, v, fid, id)
 			local s = state(mesh)
-			local f, i = corner(s, v, fid, 1, "SetVertexFace" .. suffix)
-			get(s, kind, id, 3, "SetVertexFace" .. suffix)
-			f[CORNER[kind]][i] = id
+			local f, i, at = corner(s, v, fid)
+			local _, given = get(s, kind, id)
+			setCorner(s, at, f, i, kind, given)
 		end)
 	end
-	local function vertexFaces(s, v)
-		return table.clone(usersOf(s, v))
-	end
-	method("EditableMesh", "GetVertexFaces", function(mesh, v)
-		local s = state(mesh)
-		get(s, VERTEX, v, 1, "GetVertexFaces")
-		return vertexFaces(s, v)
-	end)
-	-- The distinct attribute IDs on every corner that uses a vertex.
-	local function vertexAttributes(s, v, kind)
-		local out, seen = {}, {}
-		for _, fid in vertexFaces(s, v) do
-			local f = s[FACE][fid]
-			local id = f[CORNER[kind]][table.find(f.v, v)]
-			if not seen[id] then
-				seen[id] = true
-				table.insert(out, id)
-			end
+	-- The faces of a vertex's corners, or their attributes, the last set first. One that
+	-- two corners have is there twice.
+	local function around(s, vertex, key)
+		local out, corners = {}, vertex.corners
+		for k = #corners, 1, -1 do
+			local f, i, fid = cornerAt(s, corners[k])
+			table.insert(out, if key then f[key][i] else fid)
 		end
 		return out
 	end
-	for suffix, kind in { Normals = NORMAL, UVs = UV, Colors = COLOR } do
-		method("EditableMesh", "GetVertex" .. suffix, function(mesh, v)
-			local s = state(mesh)
-			get(s, VERTEX, v, 1, "GetVertex" .. suffix)
-			return vertexAttributes(s, v, kind)
+	for suffix, key in { Faces = false, Normals = "n", UVs = "u", Colors = "c" } do
+		local name = "GetVertex" .. suffix
+		bare(name, BARE, function(s, v)
+			return around(s, get(s, VERTEX, idGiven(v, 2, name)), key)
 		end)
 	end
-	-- Faces and vertices whose corners use an attribute ID.
+	-- The corners that use an attribute, the last set first, as faces and as vertices.
 	local function users(s, kind, id)
-		local faces, verts, seen = {}, {}, {}
-		for _, fid in sorted(s[FACE]) do
-			local f = s[FACE][fid]
-			local hit = false
-			for i, a in f[CORNER[kind]] do
+		local found, key = {}, CORNER[kind]
+		for fid, f in s[FACE] do
+			for i, a in f[key] do
 				if a == id then
-					hit = true
-					if not seen[f.v[i]] then
-						seen[f.v[i]] = true
-						table.insert(verts, f.v[i])
-					end
+					table.insert(found, { t = f.t[i], face = fid, vertex = f.v[i], i = i })
 				end
 			end
-			if hit then
-				table.insert(faces, fid)
-			end
 		end
-		return faces, verts
+		table.sort(found, function(a, b)
+			return a.t > b.t
+		end)
+		return found
 	end
 	for suffix, kind in { Normal = NORMAL, UV = UV, Color = COLOR } do
-		method("EditableMesh", "GetFacesWith" .. suffix, function(mesh, id)
-			local s = state(mesh)
-			get(s, kind, id, 1, "GetFacesWith" .. suffix)
-			return (users(s, kind, id))
-		end)
-		method("EditableMesh", "GetVerticesWith" .. suffix, function(mesh, id)
-			local s = state(mesh)
-			get(s, kind, id, 1, "GetVerticesWith" .. suffix)
-			local _, verts = users(s, kind, id)
-			return verts
-		end)
+		for prefix, key in { GetFacesWith = "face", GetVerticesWith = "vertex" } do
+			local name = prefix .. suffix
+			bare(name, BARE, function(s, id)
+				local _, at = get(s, kind, idGiven(id, 2, name))
+				local out = {}
+				for i, user in users(s, kind, at) do
+					out[i] = user[key]
+				end
+				return out
+			end)
+		end
 	end
 	-- The older forms, which take any kind of ID: a vertex, normal, UV or color, or for
 	-- the vertices also a face.
-	local function lookUp(mesh, id)
-		local s, kind = state(mesh, 4), kindOf(id)
-		local item = kind >= VERTEX and kind <= COLOR and s[kind][id]
-		if not item then
-			error("Invalid attribute type index used", 0)
+	local function lookUp(mesh, id, last)
+		local s = state(mesh)
+		id = whole(id)
+		local kind = kindOf(id)
+		if kind == 0 or kind > last then
+			refuse("Invalid attribute type index used")
 		end
-		return s, kind, item
+		return s, kind, s[kind][id], id
 	end
+	-- The faces around the vertex that last had the attribute, from that corner on.
 	method("EditableMesh", "GetFacesWithAttribute", function(mesh, id)
-		local s, kind = lookUp(mesh, id)
-		if kind == FACE then
-			error("Invalid attribute type index used", 0)
+		local s, kind, item, at = lookUp(mesh, id, UV)
+		if not item then
+			return {}
 		elseif kind == VERTEX then
-			return mesh:GetVertexFaces(id)
+			return around(s, item)
 		end
-		return (users(s, kind, id))
+		local user = users(s, kind, at)[1]
+		if not user then
+			return {}
+		end
+		local vertex = s[VERTEX][user.vertex]
+		local list, from = around(s, vertex), table.find(vertex.corners, user.face % PLACES * 4 + user.i - 1)
+		from = #list - from
+		local out = {}
+		for i = 1, #list do
+			out[i] = list[(from + i - 1) % #list + 1]
+		end
+		return out
 	end)
 	method("EditableMesh", "GetVerticesWithAttribute", function(mesh, id)
-		local s, kind, item = lookUp(mesh, id)
-		if kind == VERTEX then
-			return { id }
+		local s, kind, item, at = lookUp(mesh, id, FACE)
+		if not item then
+			return {}
+		elseif kind == VERTEX then
+			return { at }
 		elseif kind == FACE then
 			return table.clone(item.v)
 		end
-		local _, verts = users(s, kind, id)
-		return verts
-	end)
-	-- Faces that share an edge, and vertices joined by one.
-	local function edges(f)
 		local out = {}
-		for i = 1, #f.v do
-			local a, b = f.v[i], f.v[i % #f.v + 1]
-			out[math.min(a, b) .. ":" .. math.max(a, b)] = true
+		for _, user in users(s, kind, at) do
+			if not table.find(out, user.vertex) then
+				table.insert(out, user.vertex)
+			end
 		end
 		return out
+	end)
+	-- The face on the other side of the edge from one corner to the next: there is one
+	-- only where the edge has just two faces, which run along it in opposite directions.
+	local function across(s, a, b, fid)
+		local found, n = nil, 0
+		for _, key in s[VERTEX][a].corners do
+			local f, i, other = cornerAt(s, key)
+			local before, after = f.v[(i - 2) % #f.v + 1], f.v[i % #f.v + 1]
+			if before == b then
+				n += 1
+				if other ~= fid then
+					found = other
+				end
+			end
+			if after == b then
+				n += 1
+			end
+		end
+		return if n == 2 then found else nil
 	end
 	method("EditableMesh", "GetAdjacentFaces", function(mesh, fid)
 		local s = state(mesh)
-		local face = get(s, FACE, fid, 1, "GetAdjacentFaces")
-		local mine, near, out = edges(face), {}, {}
-		for _, v in face.v do
-			for _, other in usersOf(s, v) do
-				near[other] = true
-			end
-		end
-		for _, other in sorted(near) do
-			if other ~= fid then
-				for e in edges(s[FACE][other]) do
-					if mine[e] then
-						table.insert(out, other)
-						break
-					end
-				end
-			end
+		local f, at = get(s, FACE, fid, "Invalid faceId", true)
+		local out = {}
+		for i, v in f.v do
+			table.insert(out, across(s, f.v[(i - 2) % #f.v + 1], v, at))
 		end
 		return out
 	end)
 	method("EditableMesh", "GetAdjacentVertices", function(mesh, v)
 		local s = state(mesh)
-		get(s, VERTEX, v, 1, "GetAdjacentVertices")
-		local seen, out = {}, {}
-		for _, fid in vertexFaces(s, v) do
-			local f = s[FACE][fid]
-			local i = table.find(f.v, v)
-			for _, w in { f.v[(i - 2) % #f.v + 1], f.v[i % #f.v + 1] } do
-				if not seen[w] then
-					seen[w] = true
-					table.insert(out, w)
-				end
+		local vertex, at = get(s, VERTEX, v)
+		local out, corners = {}, vertex.corners
+		for k = #corners, 1, -1 do
+			local f, i, fid = cornerAt(s, corners[k])
+			local after = f.v[i % #f.v + 1]
+			table.insert(out, f.v[(i - 2) % #f.v + 1])
+			if not across(s, at, after, fid) then
+				table.insert(out, after)
 			end
 		end
-		table.sort(out)
 		return out
 	end)
 
 	-- Removing elements.
 	method("EditableMesh", "RemoveFace", function(mesh, fid)
 		local s = state(mesh)
-		growable(s, "RemoveFace")
-		get(s, FACE, fid, 1, "RemoveFace")
-		removeFace(s, fid)
+		growable(s)
+		local _, at = get(s, FACE, fid, "Invalid faceId", true)
+		removeFace(s, at)
 	end)
 	method("EditableMesh", "RemoveUnused", function(mesh)
 		local s = state(mesh)
-		growable(s, "RemoveUnused")
+		growable(s)
 		local used = {}
 		for _, f in s[FACE] do
 			for _, key in { "v", "n", "u", "c" } do
@@ -549,38 +686,32 @@ return function(host, env)
 			end
 		end
 		local removed = {}
-		for _, kind in { VERTEX, NORMAL, UV, COLOR } do
-			for _, id in sorted(s[kind]) do
+		for _, kind in { VERTEX, NORMAL, COLOR, UV } do
+			for _, id in listed(s, kind) do
 				if not used[id] then
-					s[kind][id] = nil
+					drop(s, kind, id)
 					table.insert(removed, id)
-					if kind == VERTEX then
-						s.vertexCount -= 1
-					end
 				end
 			end
 		end
 		return removed
 	end)
 	method("EditableMesh", "Clear", function(mesh)
-		local s = state(mesh)
-		growable(s, "Clear")
-		local fresh = blank(false)
-		fresh.next = s.next
-		meshes[mesh] = fresh
+		growable(state(mesh))
+		meshes[mesh] = blank(false)
 	end)
-	-- Vertices within the tolerance of an earlier vertex merge into it, and its
-	-- faces keep their own attribute IDs.
+	-- Faces at a vertex within the tolerance of earlier ones move to the first of them,
+	-- with their own attributes. The vertices stay, unused. What is returned, by the IDs as
+	-- text, only has those of a vertex with several later ones near it, and the last such
+	-- vertex that was not itself merged.
 	method("EditableMesh", "MergeVertices", function(mesh, tolerance)
 		local s = state(mesh)
-		growable(s, "MergeVertices")
-		num(tolerance, 1, "MergeVertices")
-		local ids = sorted(s[VERTEX])
-		local map, out = {}, {}
+		local ids = listed(s, VERTEX)
+		local moved, map = {}, {}
 		-- Vertices by the cube they are in, a little wider than the tolerance, so that only
 		-- those in cubes that touch can be near enough. Two cubes may share a list.
 		local wide = if tolerance > 0 then tolerance * 1.01 else 1
-		local cubes = {}
+		local cubes, rank = {}, {}
 		local function cube(x, y, z)
 			return (x * 2097152 + y) * 2097152 + z
 		end
@@ -589,7 +720,8 @@ return function(host, env)
 			-- One that is nowhere is near nothing.
 			return if math.abs(cube(x, y, z)) < math.huge then x else nil, y, z
 		end
-		for _, id in ids do
+		for i, id in ids do
+			rank[id] = i
 			local x, y, z = placeOf(s[VERTEX][id].p)
 			if x then
 				local key = cube(x, y, z)
@@ -597,61 +729,82 @@ return function(host, env)
 				table.insert(cubes[key], id)
 			end
 		end
-		local function merge(a, list)
-			for _, b in list do
-				if b > a and not map[b] and (s[VERTEX][a].p - s[VERTEX][b].p).Magnitude <= tolerance then
-					map[b] = a
-					out[b] = a
+		for i, a in ids do
+			local p = s[VERTEX][a].p
+			local x, y, z = placeOf(p)
+			local near, seen = {}, {}
+			for k = 0, if x then 26 else -1 do
+				for _, b in cubes[cube(x + k % 3 - 1, y + k // 3 % 3 - 1, z + k // 9 - 1)] or {} do
+					if rank[b] > i and not seen[b] and (p - s[VERTEX][b].p).Magnitude <= tolerance then
+						seen[b] = true
+						table.insert(near, b)
+					end
 				end
 			end
+			for _, b in near do
+				if #near > 1 and not (moved[b] and map[a]) then
+					map[b] = a
+				end
+				moved[b] = moved[b] or a
+			end
 		end
-		for _, a in ids do
-			local x, y, z = placeOf(s[VERTEX][a].p)
-			if x and not map[a] then
-				for i = 0, 26 do
-					local list = cubes[cube(x + i % 3 - 1, y + i // 3 % 3 - 1, z + i // 9 - 1)]
-					if list then
-						merge(a, list)
+		if next(moved) then
+			for _, fid in listed(s, FACE) do
+				local f = s[FACE][fid]
+				for i, v in f.v do
+					if moved[v] then
+						detach(s, fid, f, i)
+						f.v[i] = moved[v]
+						attach(s, fid, f, i)
 					end
 				end
 			end
 		end
-		for _, f in s[FACE] do
-			for i, v in f.v do
-				f.v[i] = map[v] or v
-			end
-		end
-		s.users = nil
-		for old in map do
-			s[VERTEX][old] = nil
-			s.vertexCount -= 1
+		local out = {}
+		for b, a in map do
+			out[string.format("%d", b)] = a
 		end
 		return out
 	end)
-	-- Each quad splits along its shorter diagonal. The face keeps its ID for the
-	-- first triangle and a new face takes the second.
+	-- A quad is two triangles, on the shorter of its diagonals. Triangulate splits it so
+	-- that the corners off the diagonal add up to no more than half a turn.
+	local FIRST, SECOND, WHOLE = { { 1, 2, 3 }, { 3, 4, 1 } }, { { 2, 3, 4 }, { 4, 1, 2 } }, { { 1, 2, 3 } }
+	local function triangles(s, f, round)
+		local v = f.v
+		if #v == 3 then
+			return WHOLE
+		end
+		local at = s[VERTEX]
+		local a, b, c, d = at[v[1]].p, at[v[2]].p, at[v[3]].p, at[v[4]].p
+		if not round then
+			return if (a - c).Magnitude <= (b - d).Magnitude then FIRST else SECOND
+		end
+		local function angle(p)
+			local x, y = a - p, c - p
+			return math.atan2(x:Cross(y).Magnitude, x:Dot(y))
+		end
+		return if angle(b) + angle(d) <= math.pi + 1e-6 then FIRST else SECOND
+	end
 	method("EditableMesh", "Triangulate", function(mesh)
 		local s = state(mesh)
-		growable(s, "Triangulate")
-		for _, fid in sorted(s[FACE]) do
+		local quads, parts = table.clone(s.quads), {}
+		for _, fid in quads do
 			local f = s[FACE][fid]
-			if #f.v == 4 then
-				local p = function(i)
-					return s[VERTEX][f.v[i]].p
-				end
-				local a, b = { 1, 2, 3, 1, 3, 4 }, { 1, 2, 4, 2, 3, 4 }
-				local order = if (p(1) - p(3)).Magnitude <= (p(2) - p(4)).Magnitude then a else b
-				local function pick(key, from, to)
-					local t = {}
-					for k = from, to do
-						table.insert(t, f[key][order[k]])
+			for _, tri in triangles(s, f, true) do
+				local part = { v = {}, n = {}, u = {}, c = {} }
+				for key, list in part do
+					for i, k in tri do
+						list[i] = f[key][k]
 					end
-					return t
 				end
-				local second = { v = pick("v", 4, 6), n = pick("n", 4, 6), u = pick("u", 4, 6), c = pick("c", 4, 6) }
-				f.v, f.n, f.u, f.c = pick("v", 1, 3), pick("n", 1, 3), pick("u", 1, 3), pick("c", 1, 3)
-				s[FACE][newId(s, FACE)], s.users = second, nil
+				table.insert(parts, part)
 			end
+		end
+		for i = #quads, 1, -1 do
+			removeFace(s, quads[i])
+		end
+		for i, id in newIds(s, FACE, #parts) do
+			addFace(s, parts[i].v, id, parts[i])
 		end
 	end)
 
@@ -671,19 +824,20 @@ return function(host, env)
 		end
 	end
 	method("EditableMesh", "GetSize", function(mesh)
-		local lo, hi = bounds(state(mesh))
-		return hi - lo
+		local s = state(mesh)
+		local lo, hi = bounds(s)
+		return if next(s[VERTEX]) then hi - lo else Vector3.one * -math.huge
 	end)
 	method("EditableMesh", "GetCenter", function(mesh)
-		local lo, hi = bounds(state(mesh))
-		return (lo + hi) / 2
+		local s = state(mesh)
+		local lo, hi = bounds(s)
+		return if next(s[VERTEX]) then (lo + hi) / 2 else Vector3.zero
 	end)
 	-- With no vertices, the closest vertex is 0.
 	method("EditableMesh", "FindClosestVertex", function(mesh, point)
 		local s = state(mesh)
-		vec(point, "Vector3", 1, "FindClosestVertex")
 		local best, dist = 0, math.huge
-		for _, id in sorted(s[VERTEX]) do
+		for _, id in s.order[VERTEX] do
 			local d = (s[VERTEX][id].p - point).Magnitude
 			if d < dist then
 				best, dist = id, d
@@ -693,32 +847,21 @@ return function(host, env)
 	end)
 	method("EditableMesh", "FindVerticesWithinSphere", function(mesh, center, radius)
 		local s = state(mesh)
-		vec(center, "Vector3", 1, "FindVerticesWithinSphere")
-		num(radius, 2, "FindVerticesWithinSphere")
 		local out = {}
-		for _, id in sorted(s[VERTEX]) do
+		for _, id in s.order[VERTEX] do
 			if (s[VERTEX][id].p - center).Magnitude <= radius then
 				table.insert(out, id)
 			end
 		end
 		return out
 	end)
-	-- A quad is two triangles, (1, 2, 3) and (1, 3, 4).
-	local function triangles(f)
-		if #f.v == 3 then
-			return { { 1, 2, 3 } }
-		end
-		return { { 1, 2, 3 }, { 1, 3, 4 } }
-	end
 	-- The direction's length is the ray's length; both sides of a face are hit.
 	method("EditableMesh", "RaycastLocal", function(mesh, origin, direction)
 		local s = state(mesh)
-		vec(origin, "Vector3", 1, "RaycastLocal")
-		vec(direction, "Vector3", 2, "RaycastLocal")
 		local best
-		for _, fid in sorted(s[FACE]) do
+		for _, fid in listed(s, FACE) do
 			local f = s[FACE][fid]
-			for _, tri in triangles(f) do
+			for _, tri in triangles(s, f) do
 				local a, b, c = s[VERTEX][f.v[tri[1]]].p, s[VERTEX][f.v[tri[2]]].p, s[VERTEX][f.v[tri[3]]].p
 				local e1, e2 = b - a, c - a
 				local h = direction:Cross(e2)
@@ -736,10 +879,9 @@ return function(host, env)
 				end
 			end
 		end
-		if not best then
-			return nil
+		if best then
+			return best.fid, origin + direction * best.t, best.bary, best.ids[1], best.ids[2], best.ids[3]
 		end
-		return best.fid, origin + direction * best.t, best.bary, best.ids[1], best.ids[2], best.ids[3]
 	end)
 	-- The closest point on a triangle, from Ericson's Real-Time Collision Detection.
 	local function closestOnTriangle(p, a, b, c)
@@ -777,15 +919,30 @@ return function(host, env)
 		local v, w = vb * denom, vc * denom
 		return a + ab * v + ac * w, Vector3.new(1 - v - w, v, w)
 	end
+	-- One without an area has no place in it to give, though it has a closest point.
+	local NOWHERE = Vector3.one * (0 / 0)
 	method("EditableMesh", "FindClosestPointOnSurface", function(mesh, point)
 		local s = state(mesh)
-		vec(point, "Vector3", 1, "FindClosestPointOnSurface")
 		local best
-		for _, fid in sorted(s[FACE]) do
+		for _, fid in listed(s, FACE) do
 			local f = s[FACE][fid]
-			for _, tri in triangles(f) do
+			for _, tri in triangles(s, f) do
 				local ids = { f.v[tri[1]], f.v[tri[2]], f.v[tri[3]] }
-				local q, bary = closestOnTriangle(point, s[VERTEX][ids[1]].p, s[VERTEX][ids[2]].p, s[VERTEX][ids[3]].p)
+				local a, b, c = s[VERTEX][ids[1]].p, s[VERTEX][ids[2]].p, s[VERTEX][ids[3]].p
+				local q, bary
+				if (b - a):Cross(c - a).Magnitude > 0 then
+					q, bary = closestOnTriangle(point, a, b, c)
+				else
+					q, bary = a, NOWHERE
+					for _, side in { { a, b }, { b, c }, { c, a } } do
+						local along = side[2] - side[1]
+						local size = along:Dot(along)
+						local at = side[1] + along * (if size > 0 then math.clamp(along:Dot(point - side[1]) / size, 0, 1) else 0)
+						if (at - point).Magnitude < (q - point).Magnitude then
+							q = at
+						end
+					end
+				end
 				local d = (q - point).Magnitude
 				if not best or d < best.d then
 					best = { d = d, fid = fid, q = q, bary = bary, ids = ids }
@@ -793,379 +950,481 @@ return function(host, env)
 			end
 		end
 		if not best then
-			return nil
+			refuse("EditableMesh Error: Empty Result")
 		end
 		return best.fid, best.q, best.bary, best.ids[1], best.ids[2], best.ids[3]
 	end)
+	-- A letter and the place, and how often the place was used before.
 	method("EditableMesh", "IdDebugString", function(mesh, id)
 		state(mesh)
-		local kind = kindOf(id)
-		if not LETTER[kind] then
-			return "invalid"
+		id = whole(id)
+		if id == 0 then
+			return "Invalid"
 		end
-		return LETTER[kind] .. (id // 8)
+		local kind, age = id // PLACES % 8, id // AGE
+		local text = (LETTER[kind] or (if kind == 0 then "?" else "")) .. string.format("%d", id % PLACES)
+		return if age ~= 0 then `{text},{age + 1}` else text
 	end)
 
-	-- Batches. A setter applies elements in order and stops at the first bad one.
+	-- Batches.
 	local KINDS = { [A.Vertex] = VERTEX, [A.Face] = FACE, [A.Normal] = NORMAL, [A.UV] = UV, [A.Color] = COLOR }
-	local function attr(v, n, name)
-		local kind = typeof(v) == "EnumItem" and KINDS[v]
-		if not kind then
-			error(`invalid argument #{n} to '{name}' (MeshAttribute expected, got {typeof(v)})`, 3)
+	local function attribute(v)
+		if type(v) == "number" then
+			v = if v % 1 == 0 then A:FromValue(v) else nil
+		elseif type(v) == "string" then
+			v = A:FromName(v)
 		end
-		return kind
+		return typeof(v) == "EnumItem" and KINDS[v] or refuse("Invalid value for enum 'MeshAttribute'")
 	end
-	-- The kind every ID shares, which must be one of the allowed kinds.
-	local function sameKind(ids, allowed, n, name)
-		local kind
-		for _, id in ids do
-			local k = kindOf(id)
-			if kind and k ~= kind then
-				error(`{name} needs IDs of one kind`, 3)
-			end
-			kind = k
+	local function array(v, text)
+		if type(v) ~= "table" then
+			refuse(text)
 		end
-		if kind and not table.find(allowed, kind) then
-			error(`{name} does not take {KIND[kind] or "invalid"} IDs`, 3)
-		end
-		return kind
+		return v
 	end
-	method("EditableMesh", "BatchAdd", function(mesh, which, data, extra)
-		local s = state(mesh)
-		local kind = attr(which, 1, "BatchAdd")
-		growable(s, "BatchAdd")
-		list(data, 2, "BatchAdd")
+	local function sameLength(a, b, text)
+		if #a ~= #b then
+			refuse(text .. " must be the same length")
+		end
+	end
+	-- The IDs a list names, each of the kind.
+	local function namedBy(s, kind, ids, gone, strict)
 		local out = {}
-		for i, value in data do
-			if kind == VERTEX then
-				table.insert(out, addVertex(s, vec(value, "Vector3", 2, "BatchAdd")))
-			elseif kind == NORMAL then
-				table.insert(out, addNormal(s, vec(value, "Vector3", 2, "BatchAdd")))
-			elseif kind == UV then
-				table.insert(out, addUV(s, vec(value, "Vector2", 2, "BatchAdd")))
-			elseif kind == COLOR then
-				list(extra, 3, "BatchAdd")
-				if #extra ~= #data then
-					error("BatchAdd needs one alpha per color", 2)
-				end
-				table.insert(out, addColor(s, vec(value, "Color3", 2, "BatchAdd"), math.clamp(num(extra[i], 3, "BatchAdd"), 0, 1)))
-			else
-				table.insert(out, addFace(s, list(value, 2, "BatchAdd"), 2, "BatchAdd"))
-			end
+		for i, id in ids do
+			out[i] = select(2, get(s, kind, id, gone, strict))
 		end
 		return out
-	end)
-	method("EditableMesh", "BatchGetValues", function(mesh, ids)
-		local s = state(mesh)
-		list(ids, 1, "BatchGetValues")
-		local kind = sameKind(ids, { VERTEX, NORMAL, UV, COLOR }, 1, "BatchGetValues")
-		local values, alphas = {}, if kind == COLOR then {} else nil
-		for _, id in ids do
-			local item = get(s, kind, id, 1, "BatchGetValues")
-			if kind == VERTEX then
-				table.insert(values, item.p)
-			elseif kind == NORMAL then
-				table.insert(values, normalValue(s, id))
-			else
-				table.insert(values, item.value)
-				if alphas then
-					table.insert(alphas, item.alpha)
+	end
+	-- A batch method: how many arguments it wants, and what they are.
+	local function batch(name, n, want, fn)
+		host.ownArguments["EditableMesh." .. name] = true
+		method("EditableMesh", name, function(mesh, ...)
+			if select("#", ...) < n then
+				refuse(`{name}: expects {want}`)
+			end
+			return fn(state(mesh), ...)
+		end)
+	end
+	local ADDS = {
+		[VERTEX] = { n = 1, want = "1 argument (positions)", name = "positions" },
+		[NORMAL] = { n = 1, want = "1 argument (normals)", name = "normals" },
+		[UV] = { n = 1, want = "1 argument (uvs)", name = "uvs" },
+		[COLOR] = { n = 2, want = "2 arguments (colors, alphas)", name = "colors" },
+		[FACE] = { n = 1, want = "1 argument (faces)", name = "faces" },
+	}
+	local VALUES = { [VERTEX] = "Vector3", [NORMAL] = "Vector3", [UV] = "Vector2", [COLOR] = "Color3" }
+	batch("BatchAdd", 2, "at least 2 arguments (attr, data)", function(s, which, data, ...)
+		local kind = attribute(which)
+		growable(s)
+		local adds, prefix = ADDS[kind], `BatchAdd(Enum.MeshAttribute.{KIND[kind]}, ...): `
+		if select("#", ...) ~= adds.n - 1 then
+			refuse(`{prefix}expects {adds.want}`)
+		end
+		array(data, `{prefix}{adds.name} must be an array`)
+		local alphas = ...
+		if kind == COLOR then
+			array(alphas, `{prefix}alphas must be an array`)
+			sameLength(data, alphas, `{prefix}colors and alphas arrays`)
+		elseif kind == FACE then
+			local faces, out, count = {}, {}, { [3] = {}, [4] = {} }
+			for i, ids in data do
+				if type(ids) ~= "table" then
+					refuse(`{prefix}element {i} must be an array of 3 or 4 vertex ids`)
+				elseif not count[#ids] then
+					refuse(`{prefix}element {i} must have 3 or 4 vertex ids, got {#ids}`)
+				end
+				faces[i] = namedBy(s, VERTEX, ids)
+				table.insert(count[#ids], i)
+			end
+			for _, list in { count[3], count[4] } do
+				for k, id in newIds(s, FACE, #list) do
+					out[list[k]] = addFace(s, faces[list[k]], id)
 				end
 			end
+			return out
 		end
-		return values, alphas
-	end)
-	method("EditableMesh", "BatchSetValues", function(mesh, ids, values)
-		local s = state(mesh)
-		list(ids, 1, "BatchSetValues")
-		local kind = sameKind(ids, { VERTEX, NORMAL, UV, COLOR }, 1, "BatchSetValues")
-		if values == nil and kind == NORMAL then
-			for _, id in ids do
-				get(s, NORMAL, id, 1, "BatchSetValues").value = nil
+		-- All are added before any is given its value.
+		local ids = {}
+		for i in data do
+			ids[i] = if kind == VERTEX
+				then addVertex(s, Vector3.zero)
+				elseif kind == NORMAL then addNormal(s, Vector3.zero)
+				elseif kind == UV then addUV(s, Vector2.zero)
+				else addColor(s, Color3.new(1, 1, 1), 1)
+		end
+		for i, value in data do
+			if typeof(value) ~= VALUES[kind] then
+				local n = if kind == COLOR then 5 elseif kind == UV then 4 else -1
+				error(`invalid argument #{n} to 'BatchAdd' ({VALUES[kind]} expected, got {host.typeName(value)})`, 3)
 			end
+			local item = s[kind][ids[i]]
+			if kind == VERTEX then
+				item.p = value
+			elseif kind == COLOR then
+				item.value, item.alpha = bytes(value), byte(tonumber(alphas[i]) or 0)
+			else
+				item.value = value
+			end
+		end
+		return ids
+	end)
+	-- The kind of the first ID, which must be one with values.
+	local function valued(ids, name)
+		local kind = if type(ids[1]) == "number" then kindOf(whole(ids[1])) else 0
+		if not VALUES[kind] then
+			refuse(`{name} type {kind}`)
+		end
+		return kind
+	end
+	batch("BatchGetValues", 1, "1 argument (ids)", function(s, ids)
+		array(ids, "BatchGetValues: ids must be an array")
+		if #ids == 0 then
+			return {}, {}
+		end
+		local kind = valued(ids, "BatchGetValues: unsupported ID")
+		ids = namedBy(s, kind, ids)
+		local values, alphas = {}, {}
+		local normals = kind == NORMAL and normalValues(s)
+		for i, id in ids do
+			local item = s[kind][id]
+			if kind == VERTEX then
+				values[i] = item.p
+			elseif normals then
+				values[i] = item.value or normals[id] or Vector3.zero
+			else
+				values[i], alphas[i] = item.value, item.alpha
+			end
+		end
+		if kind == COLOR then
+			return values, alphas
+		end
+		return values
+	end)
+	batch("BatchSetValues", 2, "2 arguments (ids, values)", function(s, ids, values)
+		array(ids, "BatchSetValues: ids must be an array")
+		if values ~= nil then
+			array(values, "BatchSetValues: values must be an array or nil")
+			sameLength(ids, values, "BatchSetValues: ids and values arrays")
+		end
+		if #ids == 0 then
 			return
 		end
-		list(values, 2, "BatchSetValues")
-		if #values ~= #ids then
-			error("BatchSetValues needs one value per ID", 2)
+		local kind = valued(ids, "BatchSetValues: unsupported ID")
+		if values == nil and kind ~= NORMAL then
+			refuse("BatchSetValues: values may only be nil for normals")
 		end
 		local alpha = kind == COLOR and type(values[1]) == "number"
 		for i, id in ids do
-			local item = get(s, kind, id, 1, "BatchSetValues")
-			local v = values[i]
+			local item = get(s, kind, id)
+			local v = values and values[i]
+			if values and typeof(v) ~= (if alpha then "number" else VALUES[kind]) then
+				local where = if kind == UV or kind == COLOR then "#4 to 'BatchSetValues'" else "#-1"
+				error(`invalid argument {where} ({if alpha then "number" else VALUES[kind]} expected, got {host.typeName(v)})`, 3)
+			end
 			if kind == VERTEX then
-				item.p = vec(v, "Vector3", 2, "BatchSetValues")
-			elseif kind == NORMAL then
-				item.value = vec(v, "Vector3", 2, "BatchSetValues")
-			elseif kind == UV then
-				item.value = vec(v, "Vector2", 2, "BatchSetValues")
+				item.p = v
 			elseif alpha then
-				item.alpha = math.clamp(num(v, 2, "BatchSetValues"), 0, 1)
+				item.alpha = byte(v)
 			else
-				item.value = vec(v, "Color3", 2, "BatchSetValues")
+				item.value = if kind == COLOR then bytes(v) else v
 			end
 		end
 	end)
-	method("EditableMesh", "BatchGetFaceAttributes", function(mesh, which, faceIds)
-		local s = state(mesh)
-		local kind = attr(which, 1, "BatchGetFaceAttributes")
+	local function unsupported(name, kind)
+		refuse(`{name}: Enum.MeshAttribute.{KIND[kind]} is not supported`)
+	end
+	batch("BatchGetFaceAttributes", 2, "2 arguments (attr, faceIds)", function(s, which, faceIds)
+		local kind = attribute(which)
+		array(faceIds, "BatchGetFaceAttributes: ids must be an array")
 		if kind == FACE then
-			error("BatchGetFaceAttributes does not take MeshAttribute.Face", 2)
+			unsupported("BatchGetFaceAttributes", kind)
 		end
 		local out = {}
-		for _, fid in list(faceIds, 2, "BatchGetFaceAttributes") do
-			local f = get(s, FACE, fid, 2, "BatchGetFaceAttributes")
-			table.insert(out, table.clone(if kind == VERTEX then f.v else f[CORNER[kind]]))
+		for i, fid in namedBy(s, FACE, faceIds) do
+			out[i] = table.clone(s[FACE][fid][CORNER[kind] or "v"])
 		end
 		return out
 	end)
-	method("EditableMesh", "BatchSetFaceAttributes", function(mesh, faceIds, arrays)
-		local s = state(mesh)
-		list(faceIds, 1, "BatchSetFaceAttributes")
-		list(arrays, 2, "BatchSetFaceAttributes")
-		if #faceIds ~= #arrays then
-			error("BatchSetFaceAttributes needs one array per face", 2)
+	batch("BatchSetFaceAttributes", 2, "2 arguments (faceIds, attributeIdArrays)", function(s, faceIds, arrays)
+		array(faceIds, "BatchSetFaceAttributes: faceIds must be an array")
+		array(arrays, "BatchSetFaceAttributes: attributeIdArrays must be an array of arrays")
+		sameLength(faceIds, arrays, "BatchSetFaceAttributes: faceIds and attributeIdArrays")
+		for i, ids in arrays do
+			array(ids, `BatchSetFaceAttributes: element {i} of attributeIdArrays is not an array`)
 		end
-		local all = {}
-		for _, ids in arrays do
-			for _, id in list(ids, 2, "BatchSetFaceAttributes") do
-				table.insert(all, id)
-			end
-		end
-		local kind = sameKind(all, { VERTEX, NORMAL, UV, COLOR }, 2, "BatchSetFaceAttributes")
-		for i, fid in faceIds do
+		for i, fid in namedBy(s, FACE, faceIds) do
+			local f, ids = s[FACE][fid], arrays[i]
+			local kind = if #ids > 0 then valued(ids, "BatchSetFaceAttributes: unsupported attribute ID") else NORMAL
 			if kind == VERTEX then
-				local f = get(s, FACE, fid, 1, "BatchSetFaceAttributes")
-				if #arrays[i] ~= #f.v then
-					growable(s, "BatchSetFaceAttributes")
-				end
-				mesh:SetFaceVertices(fid, arrays[i])
-			elseif kind then
-				setCorners(s, fid, kind, arrays[i], "BatchSetFaceAttributes")
+				setVertices(s, fid, f, ids)
+			else
+				setCorners(s, fid, f, kind, ids)
 			end
 		end
 	end)
-	method("EditableMesh", "BatchGetVertexAttributes", function(mesh, which, vertexIds)
-		local s = state(mesh)
-		local kind = attr(which, 1, "BatchGetVertexAttributes")
+	batch("BatchGetVertexAttributes", 2, "2 arguments (attr, vertexIds)", function(s, which, vertexIds)
+		local kind = attribute(which)
+		array(vertexIds, "BatchGetVertexAttributes: ids must be an array")
 		if kind == VERTEX then
-			error("BatchGetVertexAttributes does not take MeshAttribute.Vertex; use BatchGetValues for positions", 2)
+			unsupported("BatchGetVertexAttributes", kind)
 		end
 		local out = {}
-		for _, v in list(vertexIds, 2, "BatchGetVertexAttributes") do
-			get(s, VERTEX, v, 2, "BatchGetVertexAttributes")
-			table.insert(out, if kind == FACE then vertexFaces(s, v) else vertexAttributes(s, v, kind))
+		for i, v in namedBy(s, VERTEX, vertexIds) do
+			out[i] = around(s, s[VERTEX][v], CORNER[kind])
 		end
 		return out
 	end)
-	method("EditableMesh", "BatchGetVertexFaceAttributes", function(mesh, which, vertexIds, faceIds)
-		local s = state(mesh)
-		local kind = attr(which, 1, "BatchGetVertexFaceAttributes")
+	batch("BatchGetVertexFaceAttributes", 3, "3 arguments (attr, vertexIds, faceIds)", function(s, which, vertexIds, faceIds)
+		local kind = attribute(which)
+		array(vertexIds, "BatchGetVertexFaceAttributes: vertexIds must be an array")
+		array(faceIds, "BatchGetVertexFaceAttributes: faceIds must be an array")
+		sameLength(vertexIds, faceIds, "BatchGetVertexFaceAttributes: vertexIds and faceIds arrays")
 		if not CORNER[kind] then
-			error("BatchGetVertexFaceAttributes takes only Normal, Color or UV", 2)
-		end
-		list(vertexIds, 2, "BatchGetVertexFaceAttributes")
-		list(faceIds, 3, "BatchGetVertexFaceAttributes")
-		if #vertexIds ~= #faceIds then
-			error("BatchGetVertexFaceAttributes needs one face per vertex", 2)
+			unsupported("BatchGetVertexFaceAttributes", kind)
 		end
 		local out = {}
 		for i, v in vertexIds do
-			local f, k = corner(s, v, faceIds[i], 2, "BatchGetVertexFaceAttributes")
-			table.insert(out, f[CORNER[kind]][k])
+			local _, at = get(s, VERTEX, v)
+			local f = get(s, FACE, faceIds[i])
+			out[i] = f[CORNER[kind]][table.find(f.v, at) or refuse("Invalid id")]
 		end
 		return out
 	end)
-	method("EditableMesh", "BatchSetVertexFaceAttributes", function(mesh, vertexIds, faceIds, attrIds)
-		local s = state(mesh)
-		list(vertexIds, 1, "BatchSetVertexFaceAttributes")
-		list(faceIds, 2, "BatchSetVertexFaceAttributes")
-		list(attrIds, 3, "BatchSetVertexFaceAttributes")
-		if #vertexIds ~= #faceIds or #vertexIds ~= #attrIds then
-			error("BatchSetVertexFaceAttributes needs arrays of the same length", 2)
+	batch("BatchSetVertexFaceAttributes", 3, "3 arguments (vertexIds, faceIds, attributeIds)", function(s, vertexIds, faceIds, given)
+		array(vertexIds, "BatchSetVertexFaceAttributes: vertexIds must be an array")
+		for _, list in { { faceIds, "faceIds" }, { given, "attributeIds" } } do
+			if type(list[1]) ~= "table" or #list[1] ~= #vertexIds then
+				refuse(`BatchSetVertexFaceAttributes: {list[2]} must be an array the same size as vertexIds`)
+			end
 		end
-		local kind = sameKind(attrIds, { NORMAL, UV, COLOR }, 3, "BatchSetVertexFaceAttributes")
 		for i, v in vertexIds do
-			local f, k = corner(s, v, faceIds[i], 1, "BatchSetVertexFaceAttributes")
-			get(s, kind, attrIds[i], 3, "BatchSetVertexFaceAttributes")
-			f[CORNER[kind]][k] = attrIds[i]
+			local _, at = get(s, VERTEX, v)
+			local f, fid = get(s, FACE, faceIds[i])
+			local kind = kindOf(whole(given[i]))
+			if not CORNER[kind] then
+				refuse(`BatchSetVertexFaceAttributes: unsupported attribute ID type {kind}`)
+			end
+			local _, id = get(s, kind, given[i])
+			setCorner(s, fid, f, table.find(f.v, at) or refuse("Invalid id"), kind, id)
 		end
 	end)
-	-- Every ID is checked before any face goes.
-	method("EditableMesh", "BatchRemove", function(mesh, faceIds)
-		local s = state(mesh)
-		growable(s, "BatchRemove")
-		local unique = {}
-		for _, fid in list(faceIds, 1, "BatchRemove") do
-			get(s, FACE, fid, 1, "BatchRemove")
-			unique[fid] = true
-		end
-		for fid in unique do
-			removeFace(s, fid)
+	-- Every ID is checked before any face goes, the last named first.
+	batch("BatchRemove", 1, "1 argument (faceIds)", function(s, faceIds)
+		growable(s)
+		array(faceIds, "BatchRemove: faceIds must be an array")
+		local ids = namedBy(s, FACE, faceIds, "Invalid faceId", true)
+		for i = #ids, 1, -1 do
+			if s[FACE][ids[i]] then
+				removeFace(s, ids[i])
+			end
 		end
 	end)
 
-	-- Bones, in the mesh's bind pose.
-	local function boneName(s, name, except, n, fn)
-		if type(name) ~= "string" then
-			error(`invalid argument #{n} to '{fn}' (string expected, got {typeof(name)})`, 3)
+	-- Bones, in the mesh's bind pose. The virtual ones come first in their list.
+	local function boneName(s, name, except)
+		if name == "" then
+			refuse("EditableMesh Error: Bone name missing")
 		elseif #name > 100 then
-			error(`{fn}: bone names can be at most 100 characters`, 3)
+			refuse("EditableMesh Error: Bone name is longer than 100 characters")
 		end
 		for id, b in s[BONE] do
 			if id ~= except and b.name == name then
-				error(`{fn}: a bone named {name} already exists`, 3)
+				refuse("EditableMesh Error: Bone name already exists in the mesh")
 			end
 		end
 		return name
 	end
-	local function parentOk(s, bone, parent, n, fn)
-		if parent == 0 or parent == nil then
+	local function parentOf(s, bone, parent)
+		if parent == nil or whole(parent) == 0 then
 			return 0
 		end
-		get(s, BONE, parent, n, fn)
-		local at = parent
+		local _, id = get(s, BONE, parent)
+		local at = id
 		while at ~= 0 do
 			if at == bone then
-				error(`{fn}: the parent would make a cycle`, 3)
+				refuse("EditableMesh Error: Invalid bone parent")
 			end
 			at = s[BONE][at].parent
 		end
-		return parent
+		return id
 	end
-	method("EditableMesh", "AddBone", function(mesh, props)
-		local s = state(mesh)
-		growable(s, "AddBone")
-		if type(props) ~= "table" then
-			error(`Unable to cast {typeof(props)} to Dictionary`, 2)
+	local function swap(s, i, j)
+		local list, at = s.order[BONE], s.at[BONE]
+		list[i], list[j] = list[j], list[i]
+		at[list[i]], at[list[j]] = i, j
+	end
+	local function setVirtual(s, id, on)
+		local bone = s[BONE][id]
+		if bone.virtual ~= on then
+			if on then
+				s.virtual += 1
+				swap(s, s.at[BONE][id], s.virtual)
+			else
+				swap(s, s.at[BONE][id], s.virtual)
+				s.virtual -= 1
+			end
+			bone.virtual = on
 		end
-		local name = boneName(s, props.Name, nil, 1, "AddBone")
-		local cf = props.CFrame or CFrame.identity
-		vec(cf, "CFrame", 1, "AddBone")
-		local parent = parentOk(s, nil, props.ParentId, 1, "AddBone")
-		local id = newId(s, BONE)
-		s[BONE][id] = { name = name, parent = parent, cframe = cf, virtual = props.Virtual == true }
+	end
+	method("EditableMesh", "AddBone", function(mesh, options)
+		local s = state(mesh)
+		growable(s)
+		for _, want in { { "Name", "string" }, { "CFrame", "CFrame" }, { "Virtual", "boolean" } } do
+			local v = options[want[1]]
+			if v == nil then
+				refuse(`Missing bone {want[1]} value`)
+			elseif typeof(v) ~= want[2] then
+				refuse("Variant cast failed")
+			end
+		end
+		local name = boneName(s, options.Name)
+		local parent = parentOf(s, nil, options.ParentId)
+		local id = add(s, BONE, { name = name, parent = parent, cframe = options.CFrame, virtual = false })
+		setVirtual(s, id, options.Virtual)
 		return id
 	end)
 	-- Children of a removed bone become roots, and its skinning weights and pose
-	-- entries go with it.
-	method("EditableMesh", "RemoveBone", function(mesh, bone)
+	-- entries go with it, as do the poses left with none.
+	local function forget(poses, bone, key)
+		for at, pose in poses do
+			local bones = if key then pose[key] else pose
+			bones[bone] = nil
+			if not next(bones) then
+				poses[at] = nil
+			end
+		end
+	end
+	method("EditableMesh", "RemoveBone", function(mesh, id)
 		local s = state(mesh)
-		growable(s, "RemoveBone")
-		get(s, BONE, bone, 1, "RemoveBone")
-		s[BONE][bone] = nil
+		growable(s)
+		local _, bone = get(s, BONE, id)
+		setVirtual(s, bone, false)
+		drop(s, BONE, bone)
 		for _, b in s[BONE] do
 			if b.parent == bone then
 				b.parent = 0
 			end
 		end
 		for _, v in s[VERTEX] do
-			local i = table.find(v.bones, bone)
-			if i then
-				table.remove(v.bones, i)
-				table.remove(v.weights, i)
+			for i = #v.bones, 1, -1 do
+				if v.bones[i] == bone then
+					table.remove(v.bones, i)
+					table.remove(v.weights, i)
+				end
 			end
 		end
-		for _, pose in s.facs do
-			pose[bone] = nil
-		end
-		for _, pose in s.correctives do
-			pose.bones[bone] = nil
-		end
+		forget(s.facs, bone)
+		forget(s.correctives, bone, "bones")
 	end)
 	method("EditableMesh", "GetBoneByName", function(mesh, name)
 		local s = state(mesh)
-		for _, id in sorted(s[BONE]) do
-			if s[BONE][id].name == name then
+		for id, b in s[BONE] do
+			if b.name == name then
 				return id
 			end
 		end
-		error(`GetBoneByName: no bone named {tostring(name)}`, 2)
+		refuse(`No bone named "{name}"`)
 	end)
 	method("EditableMesh", "GetBoneName", function(mesh, bone)
-		return get(state(mesh), BONE, bone, 1, "GetBoneName").name
+		return get(state(mesh), BONE, bone).name
 	end)
 	method("EditableMesh", "SetBoneName", function(mesh, bone, name)
 		local s = state(mesh)
-		get(s, BONE, bone, 1, "SetBoneName").name = boneName(s, name, bone, 2, "SetBoneName")
+		local b, id = get(s, BONE, bone)
+		b.name = boneName(s, name, id)
 	end)
 	method("EditableMesh", "GetBoneParent", function(mesh, bone)
-		return get(state(mesh), BONE, bone, 1, "GetBoneParent").parent
+		return get(state(mesh), BONE, bone).parent
 	end)
 	method("EditableMesh", "SetBoneParent", function(mesh, bone, parent)
 		local s = state(mesh)
-		local b = get(s, BONE, bone, 1, "SetBoneParent")
-		b.parent = parentOk(s, bone, parent, 2, "SetBoneParent")
+		local b, id = get(s, BONE, bone)
+		b.parent = parentOf(s, id, parent)
 	end)
 	method("EditableMesh", "GetBoneCFrame", function(mesh, bone)
-		return get(state(mesh), BONE, bone, 1, "GetBoneCFrame").cframe
+		return get(state(mesh), BONE, bone).cframe
 	end)
 	method("EditableMesh", "SetBoneCFrame", function(mesh, bone, cf)
-		get(state(mesh), BONE, bone, 1, "SetBoneCFrame").cframe = vec(cf, "CFrame", 2, "SetBoneCFrame")
+		get(state(mesh), BONE, bone).cframe = cf
 	end)
 	method("EditableMesh", "GetBoneIsVirtual", function(mesh, bone)
-		return get(state(mesh), BONE, bone, 1, "GetBoneIsVirtual").virtual
+		return get(state(mesh), BONE, bone).virtual
 	end)
 	method("EditableMesh", "SetBoneIsVirtual", function(mesh, bone, virtual)
-		if type(virtual) ~= "boolean" then
-			error(`invalid argument #2 to 'SetBoneIsVirtual' (boolean expected, got {typeof(virtual)})`, 2)
-		end
-		get(state(mesh), BONE, bone, 1, "SetBoneIsVirtual").virtual = virtual
+		local s = state(mesh)
+		local _, id = get(s, BONE, bone)
+		setVirtual(s, id, virtual)
 	end)
 	-- Up to 4 bones skin a vertex, with one weight each.
 	method("EditableMesh", "GetVertexBones", function(mesh, v)
-		return table.clone(get(state(mesh), VERTEX, v, 1, "GetVertexBones").bones)
+		return table.clone(get(state(mesh), VERTEX, v).bones)
 	end)
 	method("EditableMesh", "GetVertexBoneWeights", function(mesh, v)
-		return table.clone(get(state(mesh), VERTEX, v, 1, "GetVertexBoneWeights").weights)
+		return table.clone(get(state(mesh), VERTEX, v).weights)
 	end)
 	method("EditableMesh", "SetVertexBones", function(mesh, v, bones)
 		local s = state(mesh)
-		local vert = get(s, VERTEX, v, 1, "SetVertexBones")
-		list(bones, 2, "SetVertexBones")
+		local vertex = get(s, VERTEX, v)
 		if #bones > 4 then
-			error("SetVertexBones takes at most 4 bones", 2)
+			refuse("Too many bone ids provided")
 		end
-		for _, b in bones do
-			get(s, BONE, b, 2, "SetVertexBones")
+		vertex.bones = namedBy(s, BONE, bones)
+		-- Weights stay in their places.
+		for i = 1, math.max(#bones, #vertex.weights) do
+			vertex.weights[i] = if i <= #bones then vertex.weights[i] or 0 else nil
 		end
-		vert.bones = table.clone(bones)
-		vert.weights = table.create(#bones, 0)
 	end)
 	method("EditableMesh", "SetVertexBoneWeights", function(mesh, v, weights)
-		local vert = get(state(mesh), VERTEX, v, 1, "SetVertexBoneWeights")
-		list(weights, 2, "SetVertexBoneWeights")
-		if #weights ~= #vert.bones then
-			error("SetVertexBoneWeights needs one weight per bone set by SetVertexBones", 2)
+		local vertex = get(state(mesh), VERTEX, v)
+		if #weights > 4 then
+			refuse("More skinning elements than allowed")
+		elseif #weights ~= #vertex.bones then
+			refuse("Number of bone weights provided does not match number of bone ids")
 		end
 		local out = {}
 		for i, w in weights do
-			out[i] = math.clamp(num(w, 2, "SetVertexBoneWeights"), 0, 1)
+			if type(w) ~= "number" then
+				refuse("Variant cast failed")
+			elseif w < 0 then
+				refuse(string.format("Invalid bone weight: %f", w))
+			end
+			out[i] = byte(w)
 		end
-		vert.weights = out
+		vertex.weights = out
 	end)
 
-	-- FACS poses hold a CFrame per virtual bone.
-	local function action(v, n, fn)
-		if typeof(v) ~= "EnumItem" or v.EnumType ~= Enum.FacsActionUnit then
-			error(`invalid argument #{n} to '{fn}' (FacsActionUnit expected, got {typeof(v)})`, 3)
+	-- FACS poses hold a CFrame per virtual bone, its turn kept as three angles.
+	local function posed(cf)
+		if typeof(cf) ~= "CFrame" then
+			refuse("Variant cast failed")
 		end
-		return v
+		local x, y, z = cf:ToEulerAngles(Enum.RotationOrder.ZYX)
+		x, y, z = x + 0, y + 0, z + 0
+		local cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
+		return CFrame.new(
+			cf.X, cf.Y, cf.Z,
+			cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx,
+			sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx,
+			-sy, cy * sx, cy * cx
+		)
 	end
-	local function poseBones(s, bones, cframes, n, fn)
-		list(bones, n, fn)
-		list(cframes, n + 1, fn)
+	local function poseBone(s, bone)
+		local b, id = get(s, BONE, bone)
+		if not b.virtual then
+			refuse(string.format('Only virtual bones can be used in Facs Poses, unable to use bone "%s", id %d', b.name, id))
+		end
+		return id
+	end
+	local function poseBones(s, bones, cframes, counted)
 		if #bones ~= #cframes then
-			error(`{fn} needs one CFrame per bone`, 3)
+			refuse("boneIds and cframes size mismatch" .. (if counted then ` ({#bones} and {#cframes})` else ""))
 		end
 		local pose = {}
 		for i, b in bones do
-			if not get(s, BONE, b, n, fn).virtual then
-				error(`{fn}: FACS poses take only virtual bones`, 3)
-			end
-			pose[b] = vec(cframes[i], "CFrame", n + 1, fn)
+			local id = poseBone(s, b)
+			pose[id] = posed(cframes[i])
 		end
-		return pose
+		return if next(pose) then pose else nil
 	end
 	local function unpackPose(pose)
 		local bones, cframes = {}, {}
@@ -1177,26 +1436,20 @@ return function(host, env)
 	end
 	method("EditableMesh", "SetFacsPose", function(mesh, unit, bones, cframes)
 		local s = state(mesh)
-		action(unit, 1, "SetFacsPose")
-		s.facs[unit] = poseBones(s, bones, cframes, 2, "SetFacsPose")
+		s.facs[unit] = poseBones(s, bones, cframes, true)
 	end)
 	method("EditableMesh", "SetFacsBonePose", function(mesh, unit, bone, cf)
 		local s = state(mesh)
-		action(unit, 1, "SetFacsBonePose")
-		if not get(s, BONE, bone, 2, "SetFacsBonePose").virtual then
-			error("SetFacsBonePose: FACS poses take only virtual bones", 2)
-		end
+		local id = poseBone(s, bone)
 		s.facs[unit] = s.facs[unit] or {}
-		s.facs[unit][bone] = vec(cf, "CFrame", 3, "SetFacsBonePose")
+		s.facs[unit][id] = posed(cf)
 	end)
 	method("EditableMesh", "GetFacsPose", function(mesh, unit)
-		local s = state(mesh)
-		return unpackPose(s.facs[action(unit, 1, "GetFacsPose")])
+		return unpackPose(state(mesh).facs[unit])
 	end)
 	method("EditableMesh", "GetFacsPoses", function(mesh)
-		local s = state(mesh)
 		local out = {}
-		for unit in s.facs do
+		for unit in state(mesh).facs do
 			table.insert(out, unit)
 		end
 		table.sort(out, function(a, b)
@@ -1205,42 +1458,39 @@ return function(host, env)
 		return out
 	end)
 	-- A corrective combines 2 or 3 distinct units, not left and right ones together.
-	local function corrective(actions, n, fn)
-		list(actions, n, fn)
+	local function corrective(actions)
 		if #actions ~= 2 and #actions ~= 3 then
-			error(`{fn} needs 2 or 3 FacsActionUnit values`, 3)
+			refuse("Correctives must have 2 or 3 FACS controls")
 		end
-		local sorted_, left, right = {}, false, false
+		local units, left, right = {}, false, false
 		for _, unit in actions do
-			action(unit, n, fn)
-			if table.find(sorted_, unit) then
-				error(`{fn}: a corrective pose needs distinct action units`, 3)
+			if typeof(unit) ~= "EnumItem" or unit.EnumType ~= Enum.FacsActionUnit then
+				refuse("Variant cast failed")
 			end
-			table.insert(sorted_, unit)
 			left = left or string.sub(unit.Name, 1, 4) == "Left"
 			right = right or string.sub(unit.Name, 1, 5) == "Right"
+			if table.find(units, unit) or (left and right) then
+				refuse("Unable to use actions together in a corrective")
+			end
+			table.insert(units, unit)
 		end
-		if left and right then
-			error(`{fn}: a corrective pose cannot combine left and right action units`, 3)
-		end
-		table.sort(sorted_, function(a, b)
+		table.sort(units, function(a, b)
 			return a.Value < b.Value
 		end)
 		local key = {}
-		for _, unit in sorted_ do
+		for _, unit in units do
 			table.insert(key, unit.Value)
 		end
-		return table.concat(key, ","), sorted_
+		return table.concat(key, ","), units
 	end
 	method("EditableMesh", "SetFacsCorrectivePose", function(mesh, actions, bones, cframes)
 		local s = state(mesh)
-		local key, units = corrective(actions, 1, "SetFacsCorrectivePose")
-		s.correctives[key] = { actions = units, bones = poseBones(s, bones, cframes, 2, "SetFacsCorrectivePose") }
+		local key, units = corrective(actions)
+		local pose = poseBones(s, bones, cframes)
+		s.correctives[key] = if pose then { actions = units, bones = pose } else nil
 	end)
 	method("EditableMesh", "GetFacsCorrectivePose", function(mesh, actions)
-		local s = state(mesh)
-		local key = corrective(actions, 1, "GetFacsCorrectivePose")
-		local pose = s.correctives[key]
+		local pose = state(mesh).correctives[corrective(actions)]
 		return unpackPose(pose and pose.bones)
 	end)
 	method("EditableMesh", "GetFacsCorrectivePoses", function(mesh)
@@ -1255,16 +1505,18 @@ return function(host, env)
 	-- A copy keeps every ID, so IDs found on the source work on the copy.
 	local function copy(s, fixed)
 		local c = blank(fixed)
-		c.next, c.triangles, c.vertexCount = table.clone(s.next), s.triangles, s.vertexCount
-		for id, v in s[VERTEX] do
-			c[VERTEX][id] = { p = v.p, bones = table.clone(v.bones), weights = table.clone(v.weights) }
-		end
-		for id, f in s[FACE] do
-			c[FACE][id] = { v = table.clone(f.v), n = table.clone(f.n), u = table.clone(f.u), c = table.clone(f.c) }
-		end
-		for _, kind in { NORMAL, UV, COLOR, BONE } do
+		c.triangles, c.clock, c.virtual = s.triangles, s.clock, s.virtual
+		c.places, c.quads, c.faceIn = table.clone(s.places), table.clone(s.quads), table.clone(s.faceIn)
+		for kind = VERTEX, BONE do
+			c.order[kind], c.at[kind], c.free[kind] = table.clone(s.order[kind]), table.clone(s.at[kind]), table.clone(s.free[kind])
 			for id, item in s[kind] do
-				c[kind][id] = table.clone(item)
+				item = table.clone(item)
+				for key, value in item do
+					if type(value) == "table" then
+						item[key] = table.clone(value)
+					end
+				end
+				c[kind][id] = item
 			end
 		end
 		for unit, pose in s.facs do
@@ -1310,7 +1562,7 @@ return function(host, env)
 			for k, i in corners do
 				vs[k] = ids[i] or error("The mesh fixture's Faces must index its Vertices", 4)
 			end
-			local fid = addFace(s, vs, 1, "CreateEditableMeshAsync")
+			local fid = addFace(s, vs)
 			if fixture.UVs then
 				for k, i in corners do
 					local f = s[FACE][fid]
@@ -1363,9 +1615,9 @@ return function(host, env)
 	-- projecting images onto it.
 	local function surfaceOf(s)
 		local out, normals = {}, normalValues(s)
-		for _, fid in sorted(s[FACE]) do
+		for _, fid in listed(s, FACE) do
 			local f = s[FACE][fid]
-			for _, tri in triangles(f) do
+			for _, tri in triangles(s, f) do
 				local t = { p = {}, uv = {}, n = {} }
 				for k, i in tri do
 					t.p[k] = s[VERTEX][f.v[i]].p
@@ -1427,11 +1679,11 @@ return function(host, env)
 			return nil
 		end
 		local index, points, uvs, faces = {}, {}, {}, {}
-		for _, id in sorted(s[VERTEX]) do
+		for _, id in s.order[VERTEX] do
 			table.insert(points, s[VERTEX][id].p)
 			index[id] = #points
 		end
-		for _, fid in sorted(s[FACE]) do
+		for _, fid in listed(s, FACE) do
 			local f, corners = s[FACE][fid], {}
 			for k, v in f.v do
 				corners[k] = index[v]

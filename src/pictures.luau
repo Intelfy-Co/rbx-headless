@@ -98,6 +98,7 @@ return function(host, env)
 		end
 		return if any then out else nil
 	end
+	host.cornersOf = radiusOf
 	local function widened(radius, by)
 		local out = {}
 		for i, r in radius do
@@ -619,7 +620,7 @@ return function(host, env)
 			end
 		end
 		local function lookOf(o, look)
-			local at, size = (o.AbsolutePosition + offset) * dense, o.AbsoluteSize * dense
+			local at, size = (host.guiLayout(o, false) + offset) * dense, host.guiLayout(o, true) * dense
 			local rect = { round(at.X), round(at.Y), round(at.X + size.X), round(at.Y + size.Y) }
 			-- A negative size reaches back from the position.
 			rect = {

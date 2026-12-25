@@ -774,6 +774,10 @@ return function(tidy, tidied)
 					phases.restyle()
 					flush()
 				end
+				if phases.layout then
+					phases.layout()
+					flush()
+				end
 				-- Each side takes what the other sent.
 				if phases.mail then
 					phases.receive()

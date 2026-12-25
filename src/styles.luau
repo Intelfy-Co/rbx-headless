@@ -16,10 +16,13 @@ return function(host, env, isDestroyed)
 	-- messages are Studio's.
 	local STATES = { idle = "Idle", hover = "Hover", press = "Press", noninteractable = "NonInteractable" }
 	local NOTHING = "Expected a selector part, but found nothing."
+	local BARE = "Selector was invalid, but no error message was generated."
 	local KINDS = { ["."] = "tag", ["#"] = "name", ["@"] = "query" }
 	-- What a component may hold in turn.
 	local WITHIN = { UIStroke = { UIGradient = true } }
-	local components = {}
+	-- The components an object can have several of, by name.
+	local NAMED = { UIStroke = true, UIShadow = true, StyleQuery = true }
+	local components = { StyleQuery = true, UIBase = false, UIComponent = false, UIConstraint = false, UIDragDetector = false, UIGridStyleLayout = false, UILayout = false }
 	local function component(class)
 		if components[class] == nil then
 			local ok, one = pcall(Instance.new, class)
@@ -28,7 +31,7 @@ return function(host, env, isDestroyed)
 		return components[class]
 	end
 	local function parse(text)
-		local list, wrong, pos = {}, nil, 1
+		local list, wrong, weak, pos = {}, nil, nil, 1
 		local function skip()
 			pos = string.match(text, "^%s*()", pos)
 		end
@@ -44,15 +47,10 @@ return function(host, env, isDestroyed)
 		local function complain(message)
 			wrong = wrong or message
 		end
-		local function classNamed(name)
-			local info = host.classInfo(name)
-			if not info then
-				error(`No class named \`{name}\` exists`, 0)
-			end
-			return info
-		end
+		-- What an instance has only one of is what was named first. A class there is none
+		-- of is left out. Returns the parts and whether anything stood there.
 		local function compound()
-			local simples, class = {}, nil
+			local simples, had, class = {}, {}, nil
 			while true do
 				skip()
 				local mark = string.sub(text, pos, pos)
@@ -64,7 +62,12 @@ return function(host, env, isDestroyed)
 					if not name then
 						error(`Expected ident to follow \`{mark}\``, 0)
 					end
-					table.insert(simples, { kind = KINDS[mark], name = name })
+					if mark == "#" and had.name then
+						complain("Matching more than one name on the same element is impossible")
+					else
+						had[KINDS[mark]] = true
+						table.insert(simples, { kind = KINDS[mark], name = name })
+					end
 				elseif mark == ":" then
 					pos += 1
 					local name = word()
@@ -73,25 +76,41 @@ return function(host, env, isDestroyed)
 						if not state then
 							error(`Unknown state \`{name}\``, 0)
 						end
+						had.state = true
 						table.insert(simples, { kind = "state", name = state })
+					else
+						weak = weak or "Expected a state like `hover` after `:`"
 					end
-				elseif mark == "[" and string.find(text, "]", pos, true) then
-					pos = string.find(text, "]", pos, true) + 1
+				elseif mark == "[" then
+					-- Properties are read, and hold for all.
+					pos += 1
+					skip()
+					if not word() then
+						error("Expected ident to follow '['", 0)
+					end
+					skip()
+					local after = string.match(text, "^[~^$*!<>|]?=[^%]]*%]()", pos)
+					if not after then
+						error("Unrecognized property comparator", 0)
+					end
+					pos, had.property = after, true
 				else
 					local name = word()
 					if not name then
 						break
 					end
-					classNamed(name)
+					had.class = true
 					if class then
 						complain("Matching more than one class on the same element is impossible")
+					elseif not host.classInfo(name) then
+						complain(`No class named \`{name}\` exists`)
 					else
 						class = name
 						table.insert(simples, { kind = "class", name = name })
 					end
 				end
 			end
-			return simples
+			return simples, next(had) ~= nil
 		end
 		local function phantom()
 			local out
@@ -99,26 +118,35 @@ return function(host, env, isDestroyed)
 				pos += 2
 				skip()
 				local class = word()
-				if not class then
-					error("Expected ident to follow `::`", 0)
+				local name
+				if class and at("#") then
+					pos += 1
+					name = word()
+					if not NAMED[class] then
+						error(`Class \`{class}\` does not support named pseudo-elements`, 0)
+					end
 				end
-				classNamed(class)
-				if not component(class) then
+				if not class then
+					error(NOTHING, 0)
+				elseif not host.classInfo(class) then
+					error(`No class named \`{class}\` exists`, 0)
+				elseif not component(class) then
 					error(`Class {class} is not allowed as a pseudo-selector`, 0)
 				elseif out and not (WITHIN[out.class] or {})[class] then
 					error(`Pseudo-element \`::{class}\` is not a valid child of \`::{out.class}\`.`, 0)
 				end
-				local name
-				if at("#") then
-					pos += 1
-					name = word()
-					if class == "UICorner" then
-						error(`Class \`{class}\` does not support named pseudo-elements`, 0)
-					end
-				end
 				local key = class .. if name then "#" .. name else ""
-				out = { class = class, within = out and out.key, key = if out then out.key .. "::" .. key else key }
+				out = { class = class, outer = out, within = out and out.key, key = if out then out.key .. "::" .. key else key }
 				skip()
+			end
+			if out then
+				while word() do
+					complain("Matching more than one class on the same element is impossible")
+					skip()
+				end
+				if string.match(text, "^[%.#:@%[]", pos) then
+					error("Expected class to follow `::`", 0)
+				end
 			end
 			return out
 		end
@@ -132,12 +160,15 @@ return function(host, env, isDestroyed)
 				elseif #parts > 0 then
 					break
 				end
-				local simples = compound()
-				if #simples == 0 and not (#parts == 0 and at("::")) then
+				local simples, any = compound()
+				if not any and not (#parts == 0 and not combinator and at("::")) then
 					error(NOTHING, 0)
 				end
 				if #parts == 0 then
 					leading = combinator
+				elseif #simples == 0 then
+					-- What comes before one there is none of stands alone.
+					continue
 				end
 				table.insert(parts, { combinator = combinator or ">>", compound = simples })
 				if at("::") then
@@ -153,12 +184,14 @@ return function(host, env, isDestroyed)
 		local ok, message = pcall(function()
 			skip()
 			if pos > #text then
-				error("Selector was invalid, but no error message was generated.", 0)
+				error(BARE, 0)
 			elseif at(",") then
 				error("Selector groups must start with a selector and be separated by ','", 0)
 			end
 			while true do
-				table.insert(list, complex())
+				local one = complex()
+				one.bare = #one.parts == 1 and #one.parts[1].compound == 0
+				table.insert(list, one)
 				if not at(",") then
 					break
 				end
@@ -172,7 +205,15 @@ return function(host, env, isDestroyed)
 				error(NOTHING, 0)
 			end
 		end)
-		return if ok then list else {}, if ok then wrong or "" else message
+		if not ok then
+			return {}, message, true
+		end
+		local bare = true
+		for _, one in list do
+			bare = bare and one.bare and not one.phantom
+		end
+		-- By itself it finds nothing, though below another rule it goes on from that.
+		return list, wrong or weak or if bare then BARE else "", false, bare
 	end
 
 	-- Built-in queries read the device settings of the instance's DataModel.
@@ -194,6 +235,8 @@ return function(host, env, isDestroyed)
 	-- the client sets something, and a clone what it was cloned from.
 	local NONE = table.freeze({})
 	local conditions, props, transitions = host.byObject(), host.byObject(), host.byObject()
+	-- When each rule was last given its selector.
+	local chosen = host.byObject()
 	local cloned = setmetatable({}, { __mode = "k" })
 	local function given(map, o)
 		local own = map[o]
@@ -251,23 +294,23 @@ return function(host, env, isDestroyed)
 		end
 		return root:GetService("GuiService")[name] == want
 	end
+	-- Unknown names and mismatched types are kept, and count for nothing.
+	local function counts(name, value)
+		local kind = CONDITIONS[name]
+		return if type(kind) == "string"
+			then typeof(value) == kind
+			else kind ~= nil and typeof(value) == "EnumItem" and value.EnumType == kind
+	end
 	local function active(q)
 		for name, want in given(conditions, q) do
-			if not holds(q, name, want) then
+			if counts(name, want) and not holds(q, name, want) then
 				return false
 			end
 		end
 		return true
 	end
 	local function setCondition(q, name, value)
-		local kind = CONDITIONS[name]
-		local ok = if type(kind) == "string"
-			then typeof(value) == kind
-			else kind ~= nil and typeof(value) == "EnumItem" and value.EnumType == kind
-		-- Unknown names and mismatched types fail silently, as Roblox documents.
-		if ok then
-			owned(conditions, q)[name] = value
-		end
+		owned(conditions, q)[name] = value
 	end
 	method("StyleQuery", "SetCondition", function(q, name, value)
 		setCondition(q, name, value)
@@ -276,7 +319,10 @@ return function(host, env, isDestroyed)
 	method("StyleQuery", "SetConditions", function(q, list)
 		if type(list) ~= "table" then
 			error(`Unable to cast {typeof(list)} to Dictionary`, 2)
+		elseif #list > 0 then
+			error("Unable to cast Array to Dictionary", 2)
 		end
+		host.keep(conditions, q, {})
 		for name, value in list do
 			setCondition(q, name, value)
 		end
@@ -366,8 +412,8 @@ return function(host, env, isDestroyed)
 		local text = rule.Selector
 		local cached = parsed[rule]
 		if not cached or cached.text ~= text then
-			local list, err = parse(text)
-			cached = { text = text, list = list, err = err }
+			local list, err, _, bare = parse(text)
+			cached = { text = text, list = list, err = err, bare = bare or #list == 0 }
 			parsed[rule] = cached
 		end
 		return cached
@@ -385,7 +431,7 @@ return function(host, env, isDestroyed)
 	-- then takes the place of the one before, of which an instance has only one.
 	local SINGLE = { class = true, name = true }
 	local function join(outer, inner)
-		local out = {}
+		local out, wrong = {}, nil
 		for _, a in outer do
 			for _, b in inner do
 				if a.phantom then
@@ -403,6 +449,12 @@ return function(host, env, isDestroyed)
 					for _, s in last.compound do
 						if not given[s.kind] then
 							table.insert(both, s)
+							continue
+						end
+						for _, own in first.compound do
+							if own.kind == s.kind and own.name ~= s.name then
+								wrong = wrong or `Merging two incompatible {s.kind} filters`
+							end
 						end
 					end
 					table.move(first.compound, 1, #first.compound, #both + 1, both)
@@ -412,7 +464,7 @@ return function(host, env, isDestroyed)
 				table.insert(out, { leading = a.leading, parts = parts, phantom = b.phantom })
 			end
 		end
-		return out
+		return out, wrong
 	end
 
 	local function rulesIn(base)
@@ -502,16 +554,30 @@ return function(host, env, isDestroyed)
 		return nil
 	end
 	-- Rules in order with their whole selectors, each followed by those nested in it.
+	-- What is wrong with each rule's selector, since a frame last looked at it.
+	local errors = setmetatable({}, { __mode = "k" })
 	local function flatten(base, around, out)
 		for _, rule in rulesIn(base) do
-			local own = selectors(rule).list
-			local list = if around then join(around, own) else own
+			local read = selectors(rule)
+			local list, wrong = {}, nil
+			if around == false then
+				wrong = "Ancestor StyleRule has invalid selector."
+			elseif around then
+				list, wrong = join(around, read.list)
+			else
+				for _, one in read.list do
+					if not one.bare then
+						table.insert(list, one)
+					end
+				end
+			end
+			errors[rule] = if around == false then wrong elseif read.err ~= "" then read.err else wrong or ""
 			local values = {}
 			for name, v in given(props, rule) do
 				values[name] = token(rule, v, 0)
 			end
 			table.insert(out, { rule = rule, list = list, values = values, cast = {} })
-			flatten(rule, list, out)
+			flatten(rule, if around == false or #list == 0 then false else list, out)
 		end
 		return out
 	end
@@ -530,9 +596,10 @@ return function(host, env, isDestroyed)
 	host.stylesAnything = links
 	-- What the latest frame made of the links and sheets: the rules that style each
 	-- linked tree, by its root.
-	local linked = {}
+	local linked, sheeted = {}, {}
 	local function compile()
 		local sheets = {}
+		sheeted = {}
 		linked = {}
 		for link in known do
 			local parent, sheet = link.Parent, link.StyleSheet
@@ -546,6 +613,7 @@ return function(host, env, isDestroyed)
 						if not sheets[sheet] then
 							local rules = {}
 							for _, layer in layers(sheet, {}, {}) do
+								sheeted[layer] = true
 								flatten(layer, nil, rules)
 							end
 							sheets[sheet] = { sheet = sheet, rules = rules, byClass = {} }
@@ -567,6 +635,53 @@ return function(host, env, isDestroyed)
 		end
 		return nil
 	end
+	-- The numbers at the start of a string, at least so many of them.
+	local function numbersIn(text, least)
+		local out = {}
+		for _, piece in string.split(text, ",") do
+			local n = tonumber(string.match(piece, "^%s*([%+%-]?%d*%.?%d*[eE]?[%+%-]?%d*)"))
+			if not n then
+				break
+			end
+			table.insert(out, n)
+		end
+		return if #out >= least then out else nil
+	end
+	-- A colour written as #rrggbb or r, g, b. Its channels are not divided by 255.
+	local function colorIn(text)
+		local hex = string.match(text, "^#(%x%x%x%x%x%x)$")
+		if hex then
+			local n = tonumber(hex, 16)
+			return Color3.new(n // 65536, n // 256 % 256, n % 256)
+		end
+		local list = numbersIn(text, 3)
+		return list and Color3.new(list[1], list[2], list[3])
+	end
+	local function written(v)
+		if type(v) == "number" then
+			if v ~= v then
+				return "NAN"
+			elseif math.abs(v) == math.huge then
+				return if v > 0 then "INF" else "-INF"
+			end
+			return string.format("%.20g", v)
+		elseif typeof(v) == "EnumItem" then
+			return v.Name
+		elseif typeof(v) == "Content" then
+			return v.Uri or ""
+		end
+		return tostring(v)
+	end
+	-- What a property keeps of a value: numbers in its range.
+	local keepers = {}
+	local function kept(class, name, v)
+		keepers[class] = keepers[class] or Instance.new(class)
+		local ok, now = pcall(function()
+			keepers[class][name] = v
+			return keepers[class][name]
+		end)
+		return if ok then now else v
+	end
 	-- A styled value as its property takes it, or nil when it can't.
 	local function cast(class, name, v)
 		local kind, ty = host.member(class, name)
@@ -576,18 +691,59 @@ return function(host, env, isDestroyed)
 		local part = string.split(ty, "/")
 		local engine, is = part[1], typeof(v)
 		if engine == "int" or engine == "int64" or engine == "float" or engine == "double" then
-			local n = if is == "number" or is == "string" then tonumber(v) else nil
-			if n and (engine == "int" or engine == "int64") then
-				return math.round(n)
+			local whole = engine == "int" or engine == "int64"
+			local n
+			if is == "boolean" then
+				n = if v then 1 else 0
+			elseif is == "string" then
+				if whole then
+					n = tonumber(string.match(v, "^%s*[%+%-]?%d+%s*$"))
+				else
+					local list = numbersIn(v, 1)
+					n = list and list[1]
+				end
+			elseif is == "number" then
+				n = v
 			end
-			return n
+			if n and whole then
+				n = if n ~= n then 0 else math.clamp(math.round(n), -2147483648, 2147483647)
+			end
+			-- A text's size alone may be anything.
+			return if n and name ~= "TextSize" then kept(class, name, n) else n
 		elseif engine == "bool" then
-			return if is == "boolean" then v else nil
-		elseif engine == "Enum" then
-			if is == "EnumItem" then
-				return if tostring(v.EnumType) == part[3] then v else nil
+			if is == "number" then
+				return v ~= 0
+			elseif v == "true" or v == "false" then
+				return v == "true"
 			end
-			return if is == "string" then Enum[part[3]]:FromName(v) else nil
+			return if is == "boolean" then v else nil
+		elseif engine == "string" then
+			return if is == "Instance" then nil else written(v)
+		elseif engine == "Enum" then
+			if part[3] == "Font" and is == "Font" then
+				for _, item in Enum.Font:GetEnumItems() do
+					if item ~= Enum.Font.Unknown and Font.fromEnum(item) == v then
+						return item
+					end
+				end
+				return Enum.Font.Unknown
+			end
+			return if is == "EnumItem" and tostring(v.EnumType) == part[3] then v else nil
+		elseif part[2] == "Color3" or part[2] == "BrickColor" then
+			local color = if is == "string" then colorIn(v) elseif is == "BrickColor" then v.Color elseif is == "Color3" then v else nil
+			if not color then
+				return nil
+			elseif part[2] == "BrickColor" then
+				return if is == "BrickColor" then v else BrickColor.new(color)
+			end
+			return if is == "string"
+				then Color3.new(math.clamp(color.R, 0, 1), math.clamp(color.G, 0, 1), math.clamp(color.B, 0, 1))
+				else color
+		elseif part[2] == "Vector2" and (is == "string" or is == "Vector2") then
+			local list = if is == "string" then numbersIn(v, 2) else { v.X, v.Y }
+			return if list then kept(class, name, Vector2.new(list[1], list[2])) else nil
+		elseif part[2] == "Content" and is == "string" then
+			return if v == "" then nil else Content.fromUri(v)
 		end
 		return if is == part[2] then v else nil
 	end
@@ -603,7 +759,7 @@ return function(host, env, isDestroyed)
 					known[name] = value
 					local real = ALIAS[name]
 					if real and host.member(class, real) then
-						known[real] = if name == "Image" then Content.fromUri(value) elseif name == "Font" then Font.fromEnum(value) else value.Color
+						known[real] = if name == "Image" then Content.fromUri(value) elseif name == "Font" then (if value == Enum.Font.Unknown then entry.values.Font else Font.fromEnum(value)) else value.Color
 					end
 				end
 			end
@@ -629,9 +785,35 @@ return function(host, env, isDestroyed)
 		end
 		return list
 	end
+	-- Whether a selector finds a component of a class that a rule made for an instance.
+	local function names(c, class, holder, root)
+		local parts = c.parts
+		local own = parts[#parts].compound
+		if #own ~= 1 or own[1].kind ~= "class" or not component(class) then
+			return false
+		end
+		keepers[class] = keepers[class] or Instance.new(class)
+		if not keepers[class]:IsA(own[1].name) then
+			return false
+		elseif #parts == 1 then
+			return c.leading ~= ">" or holder == root
+		end
+		local target, at = parts[#parts - 1].compound, holder
+		while at do
+			if compound(at, target) and left(at, parts, #parts - 1, c.leading, root) then
+				return true
+			end
+			at = if parts[#parts].combinator == ">" or at == root then nil else at.Parent
+		end
+		return false
+	end
 	-- An instance's styled values, the rules that gave them, and the same for each of
 	-- the components rules make for it.
 	local function styled(obj)
+		-- Only what an interface is made of takes styles, not the ScreenGui that holds it.
+		if not (obj:IsA("GuiObject") or obj:IsA("UIBase")) then
+			return nil
+		end
 		local program, root = linkOf(obj)
 		if not program then
 			return nil
@@ -642,17 +824,46 @@ return function(host, env, isDestroyed)
 			if matches(obj, c, root) then
 				local into, class = out, obj.ClassName
 				if c.phantom then
-					class = c.phantom.class
-					into = out.parts[c.phantom.key]
-					if not into then
-						into = { class = class, within = c.phantom.within, values = {}, sources = {} }
-						out.parts[c.phantom.key] = into
+					local at = c.phantom
+					class, into = at.class, nil
+					while at do
+						local made = out.parts[at.key]
+						if not made then
+							made = { class = at.class, within = at.within, values = {}, sources = {} }
+							out.parts[at.key] = made
+						end
+						into, at = into or made, at.outer
 					end
 				end
 				out.matched[entry.rule] = true
 				for name, v in valuesFor(entry, class) do
 					into.values[name] = v
 					into.sources[name] = entry.rule
+				end
+			end
+		end
+		-- Rules that name a component's class style those that rules make too.
+		if next(out.parts) then
+			local order = {}
+			for i, entry in program.rules do
+				order[entry.rule] = i
+			end
+			for _, part in out.parts do
+				if part.within then
+					continue
+				end
+				for i, entry in program.rules do
+					for _, c in entry.list do
+						if not c.phantom and names(c, part.class, obj, root) then
+							out.matched[entry.rule] = true
+							for name, v in valuesFor(entry, part.class) do
+								local from = part.sources[name]
+								if not from or order[from] <= i then
+									part.values[name], part.sources[name] = v, entry.rule
+								end
+							end
+						end
+					end
 				end
 			end
 		end
@@ -727,7 +938,9 @@ return function(host, env, isDestroyed)
 	host.defaultsFor({ "SelectorError" })
 	function host.default(obj, k)
 		if k == "SelectorError" and obj.ClassName == "StyleRule" then
-			return if obj.Selector == "" and not parsed[obj] then "" else selectors(obj).err
+			-- A sheet's rules are read with the next frame, and a rule in none never is.
+			local top = obj:FindFirstAncestorOfClass("StyleSheet")
+			return errors[obj] or if not top or obj.Selector == "" or sheeted[top] or chosen[obj] == host.clock() then "" else selectors(obj).err
 		end
 		return previous(obj, k)
 	end
@@ -754,10 +967,6 @@ return function(host, env, isDestroyed)
 		end
 		if priority == nil then
 			priority = 0
-			local list = rulesIn(base)
-			if #list > 0 then
-				priority = list[#list].Priority + 1
-			end
 		elseif type(priority) ~= "number" or priority % 1 ~= 0 then
 			error(`Unable to cast {typeof(priority)} to int`, 3)
 		end
@@ -831,7 +1040,7 @@ return function(host, env, isDestroyed)
 			local d = Instance.new("StyleDerive")
 			d.Name = "Derive from " .. item.Name
 			d.StyleSheet = item
-			d.Priority = i
+			d.Priority = i - 1
 			d.Parent = sheet
 		end
 	end)
@@ -902,33 +1111,48 @@ return function(host, env, isDestroyed)
 		local st = worked[obj]
 		if selector ~= nil then
 			local text = tostring(selector)
-			if string.match(text, "^%s*$") then
+			if string.match(text, "^%s*$") or not (obj:IsA("GuiObject") or obj:IsA("UIBase")) then
+				if not host.isProperty(obj.ClassName, name) then
+					error(`GetStyled(): No such property named \`{name}\``, 0)
+				end
 				error(`GetStyled(): Selectors are not supported on class {obj.ClassName}`, 0)
 			end
-			if #parse(text) == 0 and not string.find(text, "::", 1, true) and not host.isProperty(obj.ClassName, name) then
-				error(`GetStyled(): No such property named \`{name}\``, 0)
-			end
-			local key, class, within = nil, nil, st and st.parts
-			local rest = string.match(text, "^%s*(.-)%s*$")
-			if string.sub(rest, 1, 2) ~= "::" then
+			if string.match(text, "^%s*>") then
+				error(`GetStyled: Invalid selector: {NOTHING}`, 0)
+			elseif not string.match(text, "^%s*::") then
 				error("GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')", 0)
 			end
-			for segment in string.gmatch(rest, "::([^:]*)") do
-				class = string.match(segment, "^[%w_]*")
-				if not host.classInfo(class) then
-					error(`GetStyled: Unknown pseudo-instance class '{class}'`, 0)
-				elseif not component(class) then
-					error(`GetStyled: Unsupported pseudo-instance class '{class}'`, 0)
-				end
-				key = if key then key .. "::" .. segment else segment
-				if not (within and within[key]) then
-					error(`GetStyled: Selector segment '{segment}' not found (pseudo-instance does not exist)`, 0)
+			for segment in string.gmatch(text, "::%s*([%w_]+)") do
+				if not host.classInfo(segment) then
+					error(`GetStyled: Unknown pseudo-instance class '{segment}'`, 0)
+				elseif not component(segment) then
+					error(`GetStyled: Unsupported pseudo-instance class '{segment}'`, 0)
 				end
 			end
-			if not host.isProperty(class, name) then
+			local list, wrong = parse(text)
+			if wrong ~= "" then
+				error(`GetStyled: Invalid selector: {wrong}`, 0)
+			elseif #list > 1 then
+				error("GetStyled: Invalid selector: Trailing characters after parsed selector", 0)
+			end
+			local phantom = list[1].phantom
+			local class, within = phantom.class, st and st.parts
+			local missing, at = nil, phantom
+			while at do
+				if not (within and within[at.key]) then
+					missing = at
+				end
+				at = at.outer
+			end
+			if missing then
+				local segment = string.match(missing.key, "[^:]*$")
+				error(`GetStyled: Selector segment '{segment}' not found (pseudo-instance does not exist)`, 0)
+			elseif not host.isProperty(class, name) then
 				error(`GetStyled: Property '{name}' not found on class '{class}'`, 0)
+			elseif name == "Name" or name == "Parent" then
+				error(`GetStyled(): Property {name} does not support styling`, 0)
 			end
-			local v = within[key].values[name]
+			local v = within[phantom.key].values[name]
 			if v ~= nil then
 				return v
 			end
@@ -1039,9 +1263,10 @@ return function(host, env, isDestroyed)
 				st.shown[name] = from
 			elseif from ~= to then
 				changed[name], any = true, true
-				local info = animate and (transitionFor(st.sources[name], name) or transitionFor(was[name], name))
+				local info = animate
+					and (transitionFor(st.sources[name], name) or was[name] and was[name].Parent and transitionFor(was[name], name))
 				if info then
-					st.moves[name] = { from = from, to = to, start = env.time(), info = info, rule = st.sources[name] }
+					st.moves[name] = { from = from, to = to, start = env.time() - 1 / 60, info = info, rule = st.sources[name] }
 					st.shown[name] = from
 				end
 			end
@@ -1181,6 +1406,7 @@ return function(host, env, isDestroyed)
 			end
 		elseif SHEETS[host.classOf(obj)] then
 			if key == "Selector" then
+				chosen[obj] = host.clock()
 				selectors(obj)
 			elseif key == "Priority" and obj:IsA("StyleRule") then
 				rulesChanged(obj.Parent)

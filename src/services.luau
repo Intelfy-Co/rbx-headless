@@ -2877,7 +2877,8 @@ return function(host, env, heartbeat, signal)
 			return host.screenOf(obj)
 		end
 		if (k == "AbsoluteSize" or k == "AbsolutePosition") and obj:IsA("GuiBase2d") then
-			return layout(obj, k == "AbsoluteSize")
+			host.layoutRead()
+			return if k == "AbsoluteSize" then layout(obj, true) else host.guiCorner(obj)
 		end
 		if k == "RequestQueueSize" and obj.ClassName == "ContentProvider" then
 			return if host.contentQueue then host.contentQueue(obj) else 0
@@ -4745,7 +4746,30 @@ return function(host, env, heartbeat, signal)
 	-- GUI hit tests use the estimated layout. The objects at a point come from a
 	-- container's enabled ScreenGuis, top to bottom: higher DisplayOrder first, then
 	-- by ZIndex as the ScreenGui's ZIndexBehavior orders them, later siblings on top.
-	-- Invisible objects and parts clipped by a ClipsDescendants ancestor are skipped.
+	-- Invisible objects and parts clipped by a ClipsDescendants ancestor that is not
+	-- turned are skipped. As in Studio, a turned object is where it is drawn, both edges
+	-- of one count, and a UICorner's corners are not part of it.
+	local function holds(obj, turn, x, y)
+		local at, size = if turn == 0 then layout(obj, false) else host.guiCorner(obj), layout(obj, true)
+		local px, py = x - at.X, y - at.Y
+		if turn % 360 ~= 0 then
+			local a, cx, cy = math.rad(turn), size.X / 2, size.Y / 2
+			local dx, dy, c, s = px - cx, py - cy, math.cos(a), math.sin(a)
+			px, py = cx + dx * c + dy * s, cy + dy * c - dx * s
+		end
+		-- A turn leaves what is on an edge a little to either side of it.
+		if px < -1e-3 or py < -1e-3 or px > size.X + 1e-3 or py > size.Y + 1e-3 then
+			return false
+		end
+		local radii = host.cornersOf(obj, size.X, size.Y, 1)
+		if radii then
+			local left, top = px < size.X / 2, py < size.Y / 2
+			local r = radii[if top then (if left then 1 else 2) else (if left then 4 else 3)]
+			local dx, dy = r - math.min(px, size.X - px), r - math.min(py, size.Y - py)
+			return dx <= 0 or dy <= 0 or dx * dx + dy * dy <= r * r
+		end
+		return true
+	end
 	local function before(a, b)
 		for i = 1, math.min(#a, #b) do
 			if a[i] ~= b[i] then
@@ -4757,8 +4781,8 @@ return function(host, env, heartbeat, signal)
 	-- With alone, the container is the one layer looked in.
 	local function guiObjectsAt(container, x, y, alone)
 		local guis = {}
-		for i, gui in if alone then { container } else container:GetChildren() do
-			if gui:IsA(if alone then "LayerCollector" else "ScreenGui") and gui.Enabled then
+		for i, gui in if alone then { container } else host.screensIn(container) do
+			if gui.Enabled then
 				table.insert(guis, { gui = gui, key = { gui.DisplayOrder, i } })
 			end
 		end
@@ -4770,24 +4794,24 @@ return function(host, env, heartbeat, signal)
 			local gui = entry.gui
 			local sibling = gui.ZIndexBehavior == Enum.ZIndexBehavior.Sibling
 			local hits, order = {}, 0
-			local function walk(parent, path, clipped)
+			local function walk(parent, path, clipped, turn)
 				for i, child in host.guiChildren(parent) do
 					if not child.Visible then
 						continue
 					end
 					order += 1
-					local at, size = layout(child, false), layout(child, true)
-					local inside = x >= at.X and y >= at.Y and x < at.X + size.X and y < at.Y + size.Y
+					local turned = turn + child.Rotation
+					local inside = holds(child, turned, x, y)
 					local key = table.clone(path)
 					table.insert(key, child.ZIndex)
 					table.insert(key, i)
 					if inside and not clipped then
 						table.insert(hits, { obj = child, key = if sibling then key else { child.ZIndex, order } })
 					end
-					walk(child, key, clipped or (child.ClipsDescendants and not inside))
+					walk(child, key, clipped or (turned == 0 and child.ClipsDescendants and not inside), turned)
 				end
 			end
-			walk(gui, {}, false)
+			walk(gui, {}, false, 0)
 			table.sort(hits, function(a, b)
 				return before(b.key, a.key)
 			end)
@@ -4798,13 +4822,13 @@ return function(host, env, heartbeat, signal)
 		return found
 	end
 	method("LayerCollector", "GetGuiObjectsAtPosition", function(gui, x, y)
-		return if gui.Parent then guiObjectsAt(gui, x // 1, y // 1, true) else {}
+		return if gui.Parent then guiObjectsAt(gui, math.floor(x + 0.5), math.floor(y + 0.5), true) else {}
 	end)
 	method("BasePlayerGui", "GetGuiObjectsAtPosition", function(container, x, y)
 		if type(x) ~= "number" or type(y) ~= "number" then
 			error(`Unable to cast {typeof(if type(x) ~= "number" then x else y)} to int`, 2)
 		end
-		return guiObjectsAt(container, x // 1, y // 1)
+		return guiObjectsAt(container, math.floor(x + 0.5), math.floor(y + 0.5))
 	end)
 	-- Mouse input reaches the GUI under the mouse on the player's client. The topmost
 	-- interactable GuiButton receives the buttons, unless an object above it sinks them:
@@ -5001,14 +5025,15 @@ return function(host, env, heartbeat, signal)
 		end
 		derive("GuiBase2d", {
 			AbsoluteRotation = {
-				function(obj)
+				host.asStyled(function(obj)
+					host.layoutRead()
 					local total, at = 0, obj
-					while at and at:IsA("GuiObject") do
-						total += at.Rotation
+					while at and (at:IsA("GuiObject") or at.ClassName == "Folder") do
+						total += if at.ClassName == "Folder" then 0 else at.Rotation
 						at = at.Parent
 					end
-					return total
-				end,
+					return if total ~= 0 and host.guiAdrift(obj) then 0 else total
+				end),
 			},
 		})
 	end
