@@ -230,10 +230,6 @@ return function(host, env)
 	})
 	derive("StarterGear", { Loaded = fixed(false) })
 	derive("Selection", { SelectionThickness = fixed(0.019999999552965164) })
-	-- No chat window is laid out.
-	for _, class in { "ChatWindowConfiguration", "ChatInputBarConfiguration", "ChannelTabsConfiguration" } do
-		derive(class, { AbsolutePosition = fixed(Vector2.zero), AbsoluteSize = fixed(Vector2.zero) })
-	end
 	-- How long a clip lasts, read from its keys.
 	derive("AnimationClip", {
 		Length = {

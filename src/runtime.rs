@@ -497,10 +497,16 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     })?;
     host.set("partsIn", parts)?;
     // The properties a class saves with a default and scripts may write, its
-    // superclasses' included, so a client can start with a service's state.
+    // superclasses' included, so a client can start with a service's state. With
+    // `fixed`, those a script may only read.
     host.set(
         "writableProperties",
-        lua.create_function(|_, class: String| {
+        lua.create_function(|_, (class, fixed): (String, Option<bool>)| {
+            let wanted = if fixed == Some(true) {
+                "Read"
+            } else {
+                "ReadWrite"
+            };
             let db = lune_roblox::reflection::Database::new();
             let mut names = Vec::new();
             let mut found = db.get_class(&class);
@@ -508,9 +514,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             let defaults = found.as_ref().map(|c| c.get_defaults()).unwrap_or_default();
             while let Some(c) = found {
                 for (name, property) in c.get_properties() {
-                    if defaults.contains_key(&name)
-                        && property.get_scriptability_str() == "ReadWrite"
-                    {
+                    if defaults.contains_key(&name) && property.get_scriptability_str() == wanted {
                         names.push(name);
                     }
                 }
@@ -1025,6 +1029,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "groupIds",
         lua.load(include_str!("groupids.luau"))
             .set_name("@groupids")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "chatWindow",
+        lua.load(include_str!("chatwindow.luau"))
+            .set_name("@chatwindow")
             .eval::<Function>()?,
     )?;
     host.set(

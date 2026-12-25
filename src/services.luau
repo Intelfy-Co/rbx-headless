@@ -2600,6 +2600,9 @@ return function(host, env, heartbeat, signal)
 			end
 		end
 		core[s][key] = value
+		if host.chatSwitched then
+			host.chatSwitched(s)
+		end
 	end)
 	method("StarterGui", "GetCoreGuiEnabled", function(s, key)
 		return not core[s] or core[s][key] ~= false

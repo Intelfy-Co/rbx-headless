@@ -411,8 +411,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			-- A new client starts with each service's own properties as the server
 			-- has them; later writes replicate one by one.
 			if not c.forward[source] then
-				if name == "Players" then
-					host.rawSet(dest, "PreferredPlayers", source.PreferredPlayers)
+				for _, field in host.writableProperties(source.ClassName, true) do
+					host.rawSet(dest, field, source[field])
 				end
 				for _, field in host.writableProperties(source.ClassName) do
 					if field ~= "Name" and field ~= "Parent" and not OWN[field] then
