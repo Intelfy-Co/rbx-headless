@@ -1820,6 +1820,7 @@ return function(host, env, world, heartbeat, signal)
 				"tracks",
 				"welds",
 				"virtualinput",
+				"touchscroll",
 				"voxels",
 				"webstreams",
 				"wraps",

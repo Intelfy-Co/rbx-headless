@@ -5453,6 +5453,10 @@ return function(host, env, heartbeat, signal)
 				host.guiDrag.press(input, drags, start[1].X // 1, start[1].Y // 1)
 			end
 			fingers(input, start, Enum.UserInputState.Begin, "TouchStarted", sunk)
+			if #start == 1 and kind ~= "LongPress" then
+				host.touchScroll.down(input, "gesture", start[1], (guiUnderMouse(input, start[1])))
+				host.touchScroll.glide(input, "gesture", finish[1], duration)
+			end
 			if kind ~= "Swipe" and kind ~= "Drag" then
 				fire(Enum.UserInputState.Begin, start)
 			end
@@ -5461,6 +5465,7 @@ return function(host, env, heartbeat, signal)
 		host.onClient(player, function()
 			host.guiDrag.move(input, finish[1].X // 1, finish[1].Y // 1)
 			host.guiDrag.release(input, finish[1].X // 1, finish[1].Y // 1)
+			host.touchScroll.up(input, "gesture", finish[1])
 			local sunk = select(3, guiUnderMouse(input, start[1]))
 			if kind == "LongPress" then
 				fingers(input, finish, Enum.UserInputState.End, "TouchEnded", sunk)

@@ -8,6 +8,8 @@ return function(host, env, phases)
 	local raw = host.rawGet
 	local INT = 2147483647
 	local signal = phases.signal
+	-- The ScrollingFrames a finger has pulled past an end.
+	host.pulled = {}
 
 	---- Translating what the libraries raise
 	local TYPES = { integer = "number", String = "string", bool = "bool", CFrame = "CoordinateFrame" }
@@ -785,6 +787,9 @@ return function(host, env, phases)
 			},
 			CanvasPosition = {
 				ScrollingFrame = function(o, v)
+					if host.pulled[o] then
+						return v
+					end
 					local most = host.canvasLimit(o)
 					local function hold(x, hi)
 						return if x == x then math.clamp(x, 0, hi) else 0

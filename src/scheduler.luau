@@ -770,6 +770,10 @@ return function(tidy, tidied)
 				end
 				flush()
 				early()
+				if phases.scroll then
+					phases.scroll(frame)
+					flush()
+				end
 				if phases.restyle then
 					phases.restyle()
 					flush()

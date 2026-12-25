@@ -204,9 +204,16 @@ return function(host, env)
 				data.UserInputState = state
 				data.Position = Vector3.new(at.X, at.Y, 0)
 				data.Delta = Vector3.new(at.X - from.X, at.Y - from.Y, 0)
-				local _, _, sunk = host.guiUnderMouse(s.input, at)
+				local list, _, sunk = host.guiUnderMouse(s.input, at)
 				local names = TOUCH_EVENTS[state]
 				s.input[names[1]]:fire(data, sunk)
+				if state == Enum.UserInputState.Begin then
+					host.touchScroll.down(s.input, finger, at, list)
+				elseif state == Enum.UserInputState.Change then
+					host.touchScroll.move(s.input, finger, at)
+				else
+					host.touchScroll.up(s.input, finger, at)
+				end
 				if state ~= Enum.UserInputState.Change then
 					host.guiClick(s.input, data, state == Enum.UserInputState.Begin, at)
 				end

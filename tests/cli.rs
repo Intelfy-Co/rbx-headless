@@ -4966,6 +4966,88 @@ fn click_to_move_walks_the_local_character_to_a_clicked_point() {
     );
 }
 
+// Studio's device simulator, 2026-12-25: a canvas follows a finger once it is 12
+// pixels away, is let go at 1.28 times the average speed of its last moves, loses
+// 2.3724 of its speed a second, runs past an end and springs back.
+#[test]
+fn a_finger_scrolls_a_scrolling_frame_and_it_coasts() {
+    run(
+        &[
+            "-p",
+            "examples/play",
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local cg = headless.clientGame(p)
+        cg:GetService("UserInputService").TouchEnabled = true
+        headless.client(p, [==[
+            local gui = Instance.new("ScreenGui", game.Players.LocalPlayer.PlayerGui)
+            gui.Name, gui.ResetOnSpawn = "Touch", false
+            local f = Instance.new("ScrollingFrame", gui)
+            f.Position, f.Size = UDim2.fromOffset(300, 60), UDim2.fromOffset(200, 220)
+            f.CanvasSize, f.CanvasPosition = UDim2.fromOffset(180, 3000), Vector2.new(0, 1000)
+        ]==])
+        local f = cg.Players.LocalPlayer.PlayerGui.Touch.ScrollingFrame
+        local function near(a, b, slack, what)
+            assert(math.abs(a - b) <= slack, `{what}: {a} is not {b}`)
+        end
+        -- 60 pixels in 0.3 seconds, less the slack at the start.
+        headless.gesture(p, "Pan", { position = Vector2.new(400, 200), translation = Vector2.new(0, -60), duration = 0.3 })
+        assert(f.CanvasPosition.Y > 1040 and f.CanvasPosition.Y < 1060, f.CanvasPosition.Y)
+        task.wait(1 / 60)
+        local first = f:GetScrollVelocity()
+        assert(first.X == 0 and first.Y < 0, tostring(first))
+        near(first.Y, -256 * math.exp(-2.3724 / 60), 8, "release")
+        local from = f.CanvasPosition.Y
+        task.wait(0.5)
+        near(f:GetScrollVelocity().Y / first.Y, math.exp(-2.3724 * 0.5), 0.01, "coasting")
+        near(f.CanvasPosition.Y - from, -first.Y * (1 - math.exp(-2.3724 * 0.5)) / 2.3724, 4, "distance")
+        f:ResetScrollVelocity()
+        local still = f.CanvasPosition
+        task.wait(0.2)
+        assert(f:GetScrollVelocity() == Vector2.zero and f.CanvasPosition == still, "reset")
+
+        -- A finger that rests before it lifts does not throw the canvas, and one that
+        -- moves less than 12 pixels does not scroll it.
+        headless.client(p, [==[_G.finger = game:GetService("UserInputService"):CreateVirtualInput()]==])
+        local function finger(state, y)
+            headless.client(p, `_G.finger:SendTouch(1, Enum.UserInputState.{state}, Vector2.new(400, {y}))`)
+            task.wait(1 / 60)
+        end
+        finger("Begin", 200)
+        finger("Change", 190)
+        assert(f.CanvasPosition == still, "slack")
+        finger("Change", 180)
+        finger("Change", 150)
+        task.wait(0.5)
+        near(f.CanvasPosition.Y - still.Y, 30, 0.01, "following")
+        finger("End", 150)
+        task.wait(0.2)
+        near(f.CanvasPosition.Y - still.Y, 30, 0.01, "rested")
+
+        -- Past the start it lags behind the finger, and springs back when let go.
+        f.CanvasPosition = Vector2.new(0, 10)
+        headless.gesture(p, "Pan", { position = Vector2.new(400, 100), translation = Vector2.new(0, 120), duration = 0.4 })
+        assert(f.CanvasPosition.Y < -20 and f.CanvasPosition.Y > -98, f.CanvasPosition.Y)
+        assert(f.CanvasPosition.X == 0, "sideways")
+        task.wait(1)
+        assert(f.CanvasPosition.Y == 0, f.CanvasPosition.Y)
+        -- Never keeps it inside.
+        f.ElasticBehavior, f.CanvasPosition = Enum.ElasticBehavior.Never, Vector2.new(0, 10)
+        headless.gesture(p, "Pan", { position = Vector2.new(400, 100), translation = Vector2.new(0, 120), duration = 0.4 })
+        assert(f.CanvasPosition.Y == 0, f.CanvasPosition.Y)
+        f.ScrollingEnabled, f.CanvasPosition = false, Vector2.new(0, 500)
+        headless.gesture(p, "Pan", { position = Vector2.new(400, 100), translation = Vector2.new(0, 120), duration = 0.4 })
+        assert(f.CanvasPosition.Y == 500, "disabled")
+        "#,
+        ],
+        0,
+    );
+}
+
 #[test]
 fn preferred_input_follows_the_devices_a_client_has() {
     run(
