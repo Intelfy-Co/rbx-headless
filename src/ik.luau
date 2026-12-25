@@ -110,7 +110,7 @@ return function(host, env, heartbeat)
 		if not (owner:FindFirstChildOfClass("Animator") and model and model:IsA("Model")) then
 			return nil
 		end
-		if not model:FindFirstAncestorWhichIsA("WorldRoot") then
+		if not host.worldRootOf(model) then
 			return nil
 		end
 		return owner, model

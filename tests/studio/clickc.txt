@@ -1,0 +1,23 @@
+ShowPath = true false true
+WaypointTexture = rbxasset://textures/ui/traildot.png rbxassetid://5
+WaypointRadius = 1.5 3
+EndWaypointTexture = rbxasset://textures/ui/waypoint.png rbxassetid://6
+WaypointsAlwaysOnTop = false true
+FailureAnimationEnabled = true false
+IgnoredPartsTag = nil Tagged Empty tag string provided to GetInstanceAddedSignal
+UseDirectPath = false true false
+AgentSizeIncreaseFactor = 0 2.0000000000000018 1.4000000000000012
+UnreachableWaypointTimeout = 8 3 8
+UserJumpEnabled = true false true
+click fields = CONTROL_ACTION_PRIORITY=2000 backwardValue=0 enabled=false forwardValue=0 isJumping=false jumpEnabled=true keyboardMoveVector=0, 0, 0 leftValue=0 mouse2DownPos=0, 0 moveVector=0, 0, 0 moveVectorIsCameraRelative=true numUnsunkTouches=0 rightValue=0 running=false wasdEnabled=false
+keyboard fields = CONTROL_ACTION_PRIORITY=2000 backwardValue=0 enabled=true forwardValue=0 isJumping=false jumpEnabled=true jumpRequested=false leftValue=0 moveVector=0, 0, 0 moveVectorIsCameraRelative=true rightValue=0
+vehicle fields = CONTROL_ACTION_PRIORITY=2000 acceleration=0 autoPilot=table decceleration=0 enabled=false steer=0 throttle=0 turningLeft=0 turningRight=0 vehicleMoveVector=0, 0, 0
+autopilot = MaxSpeed=0 MaxSteeringAngle=0
+torso = 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1
+vr = 0, 0, -1
+MoveTo = true | true | true
+Jump on ground = true rtrue hfalseJumping rfalse hfalseFreefall rfalse hfalseFreefall rfalse hfalseFreefall
+Jump on air = true rtrue htrueFreefall rtrue htrueFreefall rtrue htrueFreefall rtrue htrueFreefall
+Jump on sit = true rtrue hfalseRunning rfalse hfalseRunning rfalse hfalseRunning rfalse hfalseRunning
+Jump on no jump = true rtrue htrueRunning rtrue htrueRunning rtrue htrueRunning rtrue htrueRunning
+ran = true | nil

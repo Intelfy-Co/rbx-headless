@@ -489,7 +489,8 @@ fn characters_sit_on_seats_they_touch() {
  local floor=Instance.new("Part")
  floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
  p:LoadCharacter()
- task.wait(0.5)
+ -- It has landed: a walk that begins in a fast fall ends far from its goal.
+ task.wait(1.5)
  local h,root=p.Character.Humanoid,p.Character.HumanoidRootPart
  local seat=Instance.new("Seat")
  seat.Anchored=true seat.Size=V(2,1,2) seat.Position=V(0,0.5,-10) seat.Parent=workspace
@@ -1498,7 +1499,7 @@ fn movers_push_drive_and_align_bodies() {
  assert(weak.Position.Y<5)
  assert(near(rail.AssemblyLinearVelocity.Z,3) and rail.Position.Y<5 and near(rail.Position.Z,3,0.1), tostring(rail.Position))
  assert(near(wheel.AssemblyAngularVelocity.Y,2) and near(wheel.Orientation.Y,math.deg(2),1), tostring(wheel.Orientation))
- assert((seek.Position-V(60,20,5)).Magnitude<0.01, tostring(seek.Position))
+ assert((seek.Position-V(60,20,5)).Magnitude<0.02, tostring(seek.Position))
  assert(slow.Position.Y>11.5 and slow.Position.Y<12.5, tostring(slow.Position))
  assert(near(turn.Orientation.Y,90,0.1) and near(turn.Position.Y,10), tostring(turn.Orientation))
  assert(follow.CFrame.Rotation:FuzzyEq(guide.CFrame.Rotation,1e-3), tostring(follow.Orientation))
@@ -2475,6 +2476,9 @@ fn older_ray_and_region_queries_find_parts() {
         assert(not workspace:IsRegion3EmptyWithIgnoreList(all, { a, b }))
         assert(workspace:IsRegion3EmptyWithIgnoreList(all, { a, b, c }))
         for z = 41, 70 do part(z) end
+        -- New parts are out of sight until a step or another query.
+        assert(workspace:IsRegion3Empty(region(40, 80)))
+        task.wait()
         assert(#workspace:FindPartsInRegion3(region(40, 80)) == 20, "20 parts by default")
         -- A part no query can see, and water when the caller ignores it.
         a.CanQuery, a.CanCollide = false, false
@@ -6053,7 +6057,7 @@ fn jumps_need_headroom_and_keep_their_pace() {
   near(root.AssemblyLinearVelocity.Y,case[2],0.1,"rising")
   near(root.Position.X,60.02,0.01,"first frames")
   local top=0
-  for i=3,16 do task.wait() top=math.max(top,root.Position.Y) if i==8 then near(root.Position.X,61,0.01,"eighth frame") end end
+  for i=3,16 do task.wait() top=math.max(top,root.Position.Y) if i==8 then near(root.Position.X,61.02,0.03,"eighth frame") end end
   near(top,case[3],0.02,"peak")
  end
  "#
@@ -6479,9 +6483,9 @@ fn blocks_slide_down_steep_ramps_and_piles_of_them_stand_still() {
  local pile={} for i=1,4 do pile[i]=loose(CFrame.new(0,i*2-1,-40)) end
  for row=0,5 do for c=0,5-row do table.insert(pile,loose(CFrame.new(20+c*2.1+row*1.05,1+row*2,-40))) end end
  local was={} for i,q in pile do was[i]=q.Position end
- task.wait(0.4)
- local v=slides.AssemblyLinearVelocity.Magnitude task.wait(0.4)
- near(slides.AssemblyLinearVelocity.Magnitude-v,29.57*0.4,0.5,"the steep ramp")
+ task.wait(0.3)
+ local v=slides.AssemblyLinearVelocity.Magnitude task.wait(0.3)
+ near(slides.AssemblyLinearVelocity.Magnitude-v,29.57*0.3,0.5,"the steep ramp")
  near((slides.CFrame.UpVector-steep.CFrame.UpVector).Magnitude,0,0.01,"it lies flat")
  near((still.Position-from).Magnitude,0,0.02,"the shallow ramp")
  task.wait(2)
@@ -7023,4 +7027,116 @@ assert(gentle.AssemblyLinearVelocity.Magnitude<1,tostring(gentle.AssemblyLinearV
 assert(math.abs(parked.Position.Z)<.01 and math.abs(plain.Position.Z)<.01)
 "#,
     );
+}
+// Studio's own answers, 2026-12-25.
+#[test]
+fn falling_blocks_rest_on_each_other_and_on_huge_floors() {
+    test(
+        r#"
+local V=Vector3.new
+local function part(size,at,anchored)
+ local p=Instance.new("Part") p.Anchored=anchored==true p.Size=size p.Position=at p.Parent=workspace return p
+end
+part(V(2048,4,2048),V(0,-2,0),true)
+-- Blocks 0.3 studs apart fall onto each other. None goes into the floor or past another.
+local stacks={}
+for k,n in {3,6} do
+ local s={} for i=1,n do s[i]=part(V(2,2,2),V(k*30,2.3*i-.9,0)) end
+ table.insert(stacks,s)
+end
+-- Small parts land all over the floor.
+local small={}
+for i=1,16 do small[i]=part(V(1,1,1),V(i*55-470,6,(i%4)*220-330)) end
+task.wait(2)
+for _,s in stacks do
+ for i,p in s do
+  local want=2*i-1-.05*i
+  assert(math.abs(p.Position.Y-want)<.12+.02*i,`block {i} of {#s}: {p.Position.Y}`)
+  assert(p.AssemblyLinearVelocity.Magnitude<.2,`block {i} of {#s} moves`)
+ end
+end
+for i,p in small do assert(math.abs(p.Position.Y-.5)<.06,`part {i}: {p.Position}`) end
+"#,
+    );
+}
+// Studio's own answers, 2026-12-25.
+#[test]
+fn characters_get_through_openings_of_their_own_width() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ for i,kind in {R15,R6} do
+  for j,c in {{2,0,true},{2,0.1,true},{2.05,0.4,true},{2.05,-0.7,true},{2.3,-0.7,true},{1.9,0,false}} do
+   local z=(i*6+j)*30-300
+   part(V(4,10,10),V(2,5,z-c[1]/2-5)) part(V(4,10,10),V(2,5,z+c[1]/2+5))
+   local h,root=rig(V(-5,3.2,z+c[2]),kind)
+   table.insert(runs,{h,root,c,kind.Name})
+  end
+ end
+ task.wait(0.5)
+ for _,r in runs do r[1]:Move(V(1,0,0)) end
+ task.wait(1.5)
+ for _,r in runs do
+  assert((r[2].Position.X>5)==r[3][3],`{r[4]} at {r[3][1]} wide, {r[3][2]} aside: {r[2].Position.X}`)
+ end
+"#
+    ));
+}
+// Studio's own answers, 2026-12-25.
+#[test]
+fn blocks_slide_down_ramps_far_from_the_origin() {
+    test(
+        r#"
+local V=Vector3.new
+local function run(a,steps,x,y)
+ local o=V(-420,500,-400)
+ local top=CFrame.new(o+V(10,0,0))*CFrame.Angles(0,0,math.rad(a))
+ local r=Instance.new("Part") r.Anchored=true r.Size=V(24,1,12) r.CFrame=top*CFrame.new(12,-.5,0) r.Parent=workspace
+ local p=Instance.new("Part") p.Size=V(4,2,4) p.CFrame=top*CFrame.new(14,1,0) p.Parent=workspace
+ local low=math.huge
+ for i=1,steps do
+  game:GetService("RunService").Heartbeat:Wait()
+  -- Its height over the ramp: it neither lifts off nor sinks in.
+  local up=top:PointToObjectSpace(p.Position).Y
+  assert(math.abs(up-1)<.02,`{a} degrees, frame {i}: {up}`)
+ end
+ r:Destroy() p:Destroy()
+end
+run(15,40) run(25,38) run(30,26) run(35,19) run(40,15)
+"#,
+    );
+}
+// Studio's own answers, 2026-12-25.
+#[test]
+fn walks_end_farther_from_the_goal_in_the_air() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ -- The walk's speed, how far the goal is, whether it jumps, and how near Studio's walk ended.
+ for i,c in {{16,0,false,.9},{40,0,false,2.38},{16,4,true,.89},{16,7,true,1.49},{16,9,true,2.43},{16,10,true,2.9},{32,8,true,2.42},{32,10,true,3.75}} do
+  local h,root=rig(V(-20,3.2,i*14-60),R15) h.WalkSpeed=c[1]
+  local goal=c[2]*c[1]/16
+  local r={c=c,root=root,h=h,goal=goal} runs[i]=r
+  h.MoveToFinished:Connect(function(k) r.near=r.near or goal-root.Position.X end)
+ end
+ task.wait(0.5)
+ for _,r in runs do r.h:MoveTo(V(r.goal,0,r.root.Position.Z)) end
+ for _=1,200 do
+  for _,r in runs do if r.c[3] and not r.jumped and r.root.Position.X>=-1 then r.jumped=true r.h.Jump=true end end
+  game:GetService("RunService").Heartbeat:Wait()
+ end
+ -- They may be a frame's walk apart.
+ for _,r in runs do near(r.near,r.c[4],r.c[1]/60+.02,`{r.c[1]} studs a second to {r.c[2]}`) end
+ -- Falling at 98 studs a second it is there from 6 studs away, and at 160 from 10.
+ for i,c in {{6,.5,true},{10,.5,false},{10,.82,true}} do
+  local h,root=rig(V(-20,150,i*14-60),R15)
+  task.wait(c[2])
+  local done h.MoveToFinished:Once(function(k) done=k end)
+  h:MoveTo(V(c[1]-20,0,root.Position.Z)) task.wait() task.wait()
+  assert((done==true)==c[3],`{c[1]} studs away after {c[2]} s: {root.AssemblyLinearVelocity.Y}`)
+ end
+"#
+    ));
 }

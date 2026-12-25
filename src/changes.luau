@@ -125,6 +125,9 @@ return function(host, env)
 	end
 	-- After `o` went from one parent, or none, to another, or none.
 	function host.moved(o, from, to, tag)
+		if host.regrouped then
+			host.regrouped(o, from, to)
+		end
 		if host.quit and from and get(o, "ClassName") == "Player" then
 			host.quit(o)
 		end

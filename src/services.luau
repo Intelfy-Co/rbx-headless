@@ -177,7 +177,10 @@ return function(host, env, heartbeat, signal)
 		end
 	end)
 	method("RunService", "BindToRenderStep", function(service, key, priority, fn)
-		assert(service:IsClient(), "BindToRenderStep requires a client")
+		-- Nothing is drawn on the server, so what is bound there never runs.
+		if not service:IsClient() then
+			return
+		end
 		local _ = service.RenderStepped
 		local list = binds[service] or {}
 		binds[service] = list
@@ -208,6 +211,8 @@ return function(host, env, heartbeat, signal)
 			error("Collision group requires a valid name.", 0)
 		elseif name == "Default" then
 			error("Can not use/change the Default collision group.", 0)
+		elseif #name > 100 then
+			error("Collision group name length cannot exceed 100 chars", 0)
 		end
 	end
 	local function server(service, name)
@@ -234,7 +239,9 @@ return function(host, env, heartbeat, signal)
 		while used[free] do
 			free += 1
 		end
-		assert(free < 32, "Collision group limit reached")
+		if free >= 32 then
+			error("Cannot register more than 32 collision groups in this world.", 0)
+		end
 		groups[name] = free
 	end
 	local function registered(service, name)
@@ -332,6 +339,12 @@ return function(host, env, heartbeat, signal)
 	method("BasePart", "CanCollideWith", function(a, b)
 		if typeof(b) ~= "Instance" or not b:IsA("BasePart") then
 			error("CanCollideWith expects a BasePart argument.", 0)
+		end
+		local world = host.worldRootOf(a)
+		if not world or world ~= host.worldRootOf(b) then
+			error("CanCollideWith expects both parts to be descendants of the same WorldRoot.", 0)
+		elseif a == b or host.keptApart(a, b, true) then
+			return false
 		end
 		return a.CanCollide and b.CanCollide and host.collidable(host.groupOf(a), host.groupOf(b))
 	end)
@@ -2182,7 +2195,9 @@ return function(host, env, heartbeat, signal)
 					playing(copy, value)
 				end)
 			end
-		end, { Playing = true, Parent = true, TimePosition = true })
+		end, { Playing = true, Parent = true, TimePosition = true }, function(class)
+			return class == "Sound"
+		end)
 		method("Sound", "Play", function(s)
 			local state = soundState(s)
 			-- A start outside the playback region starts at the region's start.
@@ -4525,18 +4540,7 @@ return function(host, env, heartbeat, signal)
 	end
 	local function bounds(model)
 		local rotation = host.modelTurn(model)
-		local lo, hi
-		for _, part in model:GetDescendants() do
-			if part:IsA("BasePart") then
-				local box, size = host.boxOf(part)
-				local cf = rotation:ToObjectSpace(box)
-				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z)
-					/ 2
-				local a, b = cf.Position - r, cf.Position + r
-				lo = if lo then lo:Min(a) else a
-				hi = if hi then hi:Max(b) else b
-			end
-		end
+		local lo, hi = host.spreadBelow(model, host.boxOf, rotation)
 		if not lo then
 			return model:GetPivot(), Vector3.zero
 		end
@@ -4554,7 +4558,7 @@ return function(host, env, heartbeat, signal)
 				0
 			)
 		end
-		local move = cf * m:GetPivot():Inverse()
+		local move = cf * m.PrimaryPart.CFrame:Inverse()
 		host.moveRoots(host.modelParts(m), function(p)
 			return move * p.CFrame
 		end)
@@ -4702,11 +4706,22 @@ return function(host, env, heartbeat, signal)
 			}))
 		end
 	end
+	-- The keys that Enum.PlayerActions stands for.
+	local MOVING = {
+		[Enum.KeyCode.W] = Enum.PlayerActions.CharacterForward,
+		[Enum.KeyCode.Up] = Enum.PlayerActions.CharacterForward,
+		[Enum.KeyCode.S] = Enum.PlayerActions.CharacterBackward,
+		[Enum.KeyCode.Down] = Enum.PlayerActions.CharacterBackward,
+		[Enum.KeyCode.A] = Enum.PlayerActions.CharacterLeft,
+		[Enum.KeyCode.D] = Enum.PlayerActions.CharacterRight,
+		[Enum.KeyCode.Space] = Enum.PlayerActions.CharacterJump,
+	}
+	host.playerActions = MOVING
 	local function first(s, key)
 		local top
 		for _, action in actions[s] or {} do
 			if
-				table.find(action.keys, key)
+				(table.find(action.keys, key) or MOVING[key] and table.find(action.keys, MOVING[key]))
 				and (
 					not top
 					or action.priority > top.priority
@@ -5458,7 +5473,8 @@ return function(host, env, heartbeat, signal)
 	local function dispatch(cas, data, state)
 		local bound = {}
 		for _, action in actions[cas] or {} do
-			if table.find(action.keys, data.KeyCode) or table.find(action.keys, data.UserInputType) then
+			local moves = host.playerActions[data.KeyCode]
+			if table.find(action.keys, data.KeyCode) or table.find(action.keys, data.UserInputType) or moves and table.find(action.keys, moves) then
 				table.insert(bound, action)
 			end
 		end

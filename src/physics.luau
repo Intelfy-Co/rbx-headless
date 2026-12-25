@@ -22,10 +22,12 @@ return function(host, env, world, heartbeat, signal)
 		return items
 	end
 	local mt = host.instanceMeta
-	local native, set = mt.__index, mt.__newindex
+	local native, set = host.reads(host, mt.__index), mt.__newindex
 	-- A place and the instances outside it are separate trees to the instance library,
 	-- which reads a reference from one to the other as nil.
 	local farRef, noteTrees = host.farRef, host.noteTrees
+	-- One made outside goes on holding what it was given when it enters the place.
+	noteTrees(game, Instance.new("Folder"))
 	-- Nor does it know which object a stored Content holds. These are the properties
 	-- that have been given one.
 	local contents = {}
@@ -60,6 +62,8 @@ return function(host, env, world, heartbeat, signal)
 	-- Raw access skips the hooks below. after[key](obj, value, oldParent) runs once a write lands.
 	local after = {}
 	host.rawGet, host.rawSet, host.afterWrite = get, set, after
+	-- Keys whose writes layouts look at: see layout.luau.
+	host.placing = {}
 	-- Hooks of these keys are also told whether the property had that value already.
 	-- Writing what a part already has starts no touch over.
 	host.compared = { CanCollide = true, CanTouch = true, CollisionGroup = true, Shape = true, Anchored = true }
@@ -442,6 +446,9 @@ return function(host, env, world, heartbeat, signal)
 		return event(cs, prefix .. name)
 	end
 	method("CollectionService", "GetInstanceAddedSignal", function(cs, name)
+		if name == "" then
+			error("Empty tag string provided to GetInstanceAddedSignal", 0)
+		end
 		return tagEvent(cs, name, "+")
 	end)
 	method("CollectionService", "GetInstanceRemovedSignal", function(cs, name)
@@ -522,6 +529,20 @@ return function(host, env, world, heartbeat, signal)
 	method("CollectionService", "GetTags", function(_, obj)
 		return obj:GetTags()
 	end)
+	-- In the order of their bytes, whatever order they came in.
+	host.instead = host.instead or {}
+	function host.instead.GetTags(o, ...)
+		-- CollectionService's method of the name takes the instance.
+		local of = ...
+		if of ~= nil and o.ClassName == "CollectionService" then
+			o = of
+		elseif of == nil and select("#", ...) > 0 and o.ClassName == "CollectionService" then
+			return {}
+		end
+		local list = get(o, "GetTags")(o)
+		table.sort(list)
+		return list
+	end
 	local function editTag(obj, name, add)
 		if name == "" then
 			return
@@ -564,8 +585,16 @@ return function(host, env, world, heartbeat, signal)
 	-- Instance hashes can differ across VMs. Process edits in arrival order
 	-- so coincident hits have stable IDs independent of hash table layout.
 	local pending = {}
+	-- The Region3 queries see only the parts that a step or another query has brought into
+	-- the world: those with an ID up to `id`, unless put in or let go in the present frame.
+	-- `fence` counts the pending ones from before the frame `at`.
+	host.sight = { at = -1, fence = 0, id = 0, time = -1, again = {} }
 	local function mark(p)
 		if not dirty[p] then
+			local sight = host.sight
+			if host.clock and sight.at ~= host.clock() then
+				sight.at, sight.fence = host.clock(), #pending
+			end
 			table.insert(pending, p)
 			dirty[p] = #pending
 		end
@@ -645,7 +674,14 @@ return function(host, env, world, heartbeat, signal)
 		function host.boxOf(p)
 			local id = solidOf(p)
 			if not id then
-				return p.CFrame, p.Size
+				local size, kind = p.Size, if p.ClassName == "Part" then p.Shape.Name else nil
+				if kind == "Ball" then
+					size = Vector3.one * math.min(size.X, size.Y, size.Z)
+				elseif kind == "Cylinder" then
+					local wide = math.min(size.Y, size.Z)
+					size = Vector3.new(size.X, wide, wide)
+				end
+				return p.CFrame, size
 			end
 			local own, _, center = host.solidInfo(id)
 			return p.CFrame * CFrame.new(center * p.Size / own), p.Size
@@ -668,11 +704,12 @@ return function(host, env, world, heartbeat, signal)
 	-- A WorldModel is a world of its own: parts in one, in the Workspace too, are not in
 	-- the Workspace's.
 	function host.inWorld(p)
-		return p.Parent ~= nil and p:FindFirstAncestorWhichIsA("WorldRoot") == world
+		return p.Parent ~= nil and host.worldRootOf(p) == world
 	end
 	function host.paintPart() end
 	local function update(p)
-		if p.ClassName ~= "Terrain" and (host.brute or p.CanQuery or p.CanCollide) and host.inWorld(p) then
+		local solid, cf, size = host.solidPart(p, world, host.brute == true)
+		if solid ~= nil then
 			local id = ids[p]
 			if not id then
 				nextId += 1
@@ -682,8 +719,8 @@ return function(host, env, world, heartbeat, signal)
 				host.listed(p, id)
 			end
 			-- Living characters meet through host.crowd, not by their parts.
-			local body = host.embodied and p.CanCollide and host.embodied(p)
-			host.upsert(id, p.CFrame, p.Size, shape(p), p.CanCollide and not body, nil, body)
+			local body = host.embodied and solid and host.embodied(p)
+			host.upsert(id, cf, size, shape(p), solid and not body, nil, body)
 			host.paintPart(id, p)
 			host.updateCopies(p)
 		elseif not host.updateOwn(p) then
@@ -746,13 +783,31 @@ return function(host, env, world, heartbeat, signal)
 			end
 			host.markOwn()
 		end
+		local sight, now = host.sight, host.clock()
+		if sight.time ~= now then
+			sight.time, sight.id = now, nextId
+			table.clear(sight.again)
+		end
+		local old = if sight.at == now then sight.fence else #pending
 		for i, p in pending do
+			if i == old + 1 and old > 0 then
+				sight.id = nextId
+			end
 			if dirty[p] == i then
 				update(p)
 			end
 		end
+		if old > 0 and old == #pending then
+			sight.id = nextId
+		end
+		sight.fence = 0
 		table.clear(pending)
 		table.clear(dirty)
+	end
+	-- What casts, overlaps and the like do: every part is in the world from then on.
+	function host.sightAll()
+		host.sight.id = nextId
+		table.clear(host.sight.again)
 	end
 	-- Only pay for contact tracking when a game subscribes. Contacts are
 	-- sampled each frame, so a fast object may cross a thin trigger in one tick.
@@ -785,7 +840,7 @@ return function(host, env, world, heartbeat, signal)
 	local floors, stood = {}, {}
 	local function touching(obj)
 		local current, stoodOn = {}, {}
-		local ws = obj.Parent and obj:FindFirstAncestorWhichIsA("WorldRoot")
+		local ws = obj.Parent and host.worldRootOf(obj)
 		if ws and (ws == world or (ws.ClassName == "Workspace" and host.contextOf and host.contextOf(ws))) then
 			local original = ws ~= world and host.original(obj)
 			local at = if original and not host.own.ids[obj] then original.CFrame else obj.CFrame
@@ -1054,6 +1109,9 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		function host.unmeets(o, key, same)
+			if key == "Anchored" and not same then
+				host.sight.again[o] = true
+			end
 			if same or not next(met) then
 				return
 			elseif key == "Parent" then
@@ -1138,7 +1196,7 @@ return function(host, env, world, heartbeat, signal)
 			return false
 		end
 		local brute = params and params.BruteForceAllSlow
-		if not brute and params and not host.collidable(params.CollisionGroup or "Default", host.groupOf(p)) then
+		if not brute and not (params and params.Region) and not host.collidable(params and params.CollisionGroup or "Default", host.groupOf(p)) then
 			return false
 		elseif not brute and params and params.RespectCanCollide then
 			if not p.CanCollide then
@@ -1185,7 +1243,7 @@ return function(host, env, world, heartbeat, signal)
 				if ws:FindFirstAncestorOfClass("DataModel") then
 					local id = MODEL_IDS
 					for _, p in ws:GetDescendants() do
-						if isPart(p) and (p.CanQuery or p.CanCollide) and p:FindFirstAncestorWhichIsA("WorldRoot") == ws then
+						if isPart(p) and (p.CanQuery or p.CanCollide) and host.worldRootOf(p) == ws then
 							id += 1
 							modelled[id] = p
 							host.upsert(id, p.CFrame, p.Size, shape(p), false)
@@ -1212,6 +1270,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		function cast(ws, p, r, d, params)
 			flush(params)
+			host.sightAll()
 			ensureGrid(p, p + d, r + 0.01, ws)
 			local hits = host.viewed(ws, host.cast, p, d, r)
 			for i = 1, #hits, 3 do
@@ -1319,6 +1378,7 @@ return function(host, env, world, heartbeat, signal)
 			reaches(d)
 			size = size:Abs()
 			flush(params)
+			host.sightAll()
 			local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
 			ensureGrid(cf.Position, cf.Position + d, reach + 0.01, ws)
 			local hits = host.viewed(ws, host.shapecast, cf, size, kind, d, margin, gradient)
@@ -1356,6 +1416,10 @@ return function(host, env, world, heartbeat, signal)
 		-- Tolerance grows the queried shape by up to 0.05 studs.
 		function overlap(ws, cf, size, kind, params, ignore)
 			flush(params)
+			local region = params and params.Region
+			if not region then
+				host.sightAll()
+			end
 			local tolerance = if params then params.Tolerance or 0 else 0
 			-- A place that is no number overlaps nothing, and such a size counts as none.
 			if not finite(cf:GetComponents()) then
@@ -1369,7 +1433,12 @@ return function(host, env, world, heartbeat, signal)
 			local out = {}
 			for _, i in host.viewed(ws, host.overlap, cf, size, kind, tolerance) do
 				local p = visible(ws, i)
-				if p ~= ignore and not terrainParts[i] and match(p, params) then
+				if
+					p ~= ignore
+					and not terrainParts[i]
+					and match(p, params)
+					and not (region and (i > host.sight.id or host.sight.again[p]) and i < 1e9)
+				then
 					table.insert(out, p)
 					if params and #out == params.MaxParts then
 						break
@@ -1442,7 +1511,9 @@ return function(host, env, world, heartbeat, signal)
 			params.FilterDescendantsInstances = list
 			params.FilterType = if include then Enum.RaycastFilterType.Include else Enum.RaycastFilterType.Exclude
 			params.MaxParts = math.max(0, max or 20)
-			return overlap(ws, region.CFrame, region.Size, "Block", overlapParams(params))
+			params = overlapParams(params)
+			params.Region = true
+			return overlap(ws, region.CFrame, region.Size, "Block", params)
 		end
 		host.query("FindPartsInRegion3", function(ws, region, ignore, max)
 			return inRegion(ws, region, { ignore }, false, max)
@@ -1561,13 +1632,17 @@ return function(host, env, world, heartbeat, signal)
 	-- Change listeners: collections here, styles once services have loaded.
 	do
 		local listeners = {}
+		function host.isDying(o)
+			return dying[o] ~= nil
+		end
 		function host.isDestroyed(o)
 			return removed[o] ~= nil
 		end
 		-- One that names the keys it wants hears of no others. Each key's list is in the
 		-- order they came, whether they named it or not.
 		local heard = {}
-		-- `wants` says whether it can ever care for a key of a class.
+		-- `wants` says whether it can ever care for a key of a class, or "inside" when it
+		-- cares only for what such an instance holds.
 		function host.watchChanges(fn, keys, wants)
 			table.insert(listeners, { fn = fn, keys = keys, wants = wants })
 			heard = {}
@@ -1588,14 +1663,25 @@ return function(host, env, world, heartbeat, signal)
 			if not list then
 				list = {}
 				for _, each in listeners do
-					if (not each.keys or each.keys[key]) and (not each.wants or each.wants(class, key)) then
+					local cares = (not each.keys or each.keys[key]) and (not each.wants or each.wants(class, key))
+					if cares then
 						table.insert(list, each.fn)
+						if cares == "inside" then
+							list.inside = list.inside or {}
+							list.inside[#list] = true
+						end
 					end
 				end
 				lists[class] = list
 			end
-			for _, fn in list do
-				fn(o, key, same)
+			local inside = list.inside
+			if inside and host.holdsAny(o) then
+				inside = nil
+			end
+			for i = 1, #list do
+				if not (inside and inside[i]) then
+					list[i](o, key, same)
+				end
 			end
 		end
 		host.watchChanges(host.collections(host, env, heartbeat, host.isDestroyed))
@@ -1669,6 +1755,9 @@ return function(host, env, world, heartbeat, signal)
 		if active then
 			if isPart(o) then
 				mark(o)
+			end
+			if not host.holdsAny(o) then
+				return
 			end
 			for _, p in o:GetDescendants() do
 				if isPart(p) then
@@ -1874,7 +1963,13 @@ return function(host, env, world, heartbeat, signal)
 				"prompts",
 				"bodies",
 				"touches",
+				"reads",
+				"status",
+				"descriptions",
+				"archivable",
 				"accessories",
+				"dressing",
+				"bodyrig",
 				"testing",
 				"unreleased",
 				"audio",
@@ -1946,6 +2041,7 @@ return function(host, env, world, heartbeat, signal)
 				"rigging",
 				"clothes",
 				"sparks",
+				"playerscripts",
 			}
 		do
 			INTERNAL[name] = true
@@ -2008,10 +2104,12 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- The properties host.default answers for.
 	local defaultKeys = { PredictionMode = true }
+	host.defaultKeys = defaultKeys
 	function host.defaultsFor(keys)
 		for _, k in keys do
 			defaultKeys[k] = true
 		end
+		table.clear(host.routes)
 	end
 	mt.__index = function(obj, k)
 		if unsafeInParallel[k] and inParallel() then
@@ -2142,7 +2240,12 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		local spun = k == "AssemblyAngularVelocity" and signals[obj] and obj[k]
-		if host.deviceKeys[k] and host.deviceWrite and host.deviceWrite(obj, k, v) then
+		if
+			host.deviceKeys[k]
+			and host.deviceWrite
+			and (k ~= "Parent" or host.classOf(obj) == "AdPortal")
+			and host.deviceWrite(obj, k, v)
+		then
 			if spun then
 				onQuery(obj, k)
 				if spun ~= v then
@@ -2205,7 +2308,7 @@ return function(host, env, world, heartbeat, signal)
 		-- Nor does it replicate, so a client keeps what it changed.
 		local same = false
 		local sent = host.replicate and (k == "Parent" or host.sentOn(obj, k))
-		if sent and k ~= "Parent" and not known then
+		if not known and k ~= "Parent" and (sent or host.placing[k] and host.laidOut(obj)) then
 			same, prior = pcall(get, obj, k)
 		elseif known then
 			same = true
@@ -2813,7 +2916,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("Debris", "AddItem", function(_, o, delay)
 		env.task.delay(delay or 10, function()
-			if o then
+			if o and o.ClassName ~= "Terrain" then
 				o:Destroy()
 			end
 		end)
@@ -2846,35 +2949,23 @@ return function(host, env, world, heartbeat, signal)
 			return fixed
 		end
 		local turn = host.modelTurn(model)
-		local lo, hi
-		for _, p in model:GetDescendants() do
-			if isPart(p) then
-				local box, size = host.boxOf(p)
-				local cf = turn:ToObjectSpace(box)
-				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z) / 2
-				lo = if lo then lo:Min(cf.Position - r) else cf.Position - r
-				hi = if hi then hi:Max(cf.Position + r) else cf.Position + r
-			end
-		end
+		local lo, hi = host.spreadBelow(model, host.boxOf, turn)
 		return if lo then turn * CFrame.new((lo + hi) / 2) else CFrame.identity
 	end
 	-- The way a model's box is turned: with its PrimaryPart, else with the pivot a script
-	-- set, else with its largest part.
+	-- set, else with the part whose world-aligned box covers the most ground, the first of
+	-- equal ones.
 	function host.modelTurn(model)
 		local primary = model.PrimaryPart
 		local fixed = not primary and worldPivot(model)
 		if fixed then
 			return fixed.Rotation
 		end
-		local most = 0
-		if not primary then
-			for _, p in model:GetDescendants() do
-				if isPart(p) and p.Size.Magnitude > most then
-					primary, most = p, p.Size.Magnitude
-				end
-			end
+		if primary then
+			return (primary.CFrame * primary.PivotOffset).Rotation
 		end
-		return if primary then primary.CFrame.Rotation else CFrame.identity
+		local widest = host.widestBelow(model, host.boxOf)
+		return if widest then widest.Rotation else CFrame.identity
 	end
 	function host.modelParts(model)
 		local list = {}
@@ -2892,6 +2983,8 @@ return function(host, env, world, heartbeat, signal)
 		host.moveAssemblies(host.modelParts(model), cf * pivot(model):Inverse())
 		if not model.PrimaryPart then
 			model.WorldPivot = cf
+		else
+			host.propertyChanged(model, "WorldPivot")
 		end
 	end)
 	local function vector(v)
@@ -3170,7 +3263,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-	end, { BreakJointsOnDeath = true, Part0 = true, Part1 = true, Enabled = true, Parent = true })
+	end, { BreakJointsOnDeath = true, Part0 = true, Part1 = true, Enabled = true, Parent = true }, function(class, key)
+		return key == "BreakJointsOnDeath" or class == "WeldConstraint" or host.classIs(class, "JointInstance")
+	end)
 	method("Model", "BreakJoints", function(model)
 		if not model:FindFirstAncestorOfClass("Workspace") then
 			return
@@ -3286,7 +3381,7 @@ return function(host, env, world, heartbeat, signal)
 			return if SNAPS[x] and SNAPS[x][y] then "Snap" else nil, a, b
 		end
 		local function join(part)
-			local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+			local root = host.worldRootOf(part)
 			if not root then
 				return
 			end
@@ -3323,6 +3418,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		method("BasePart", "MakeJoints", function(part)
 			if part.ClassName ~= "Terrain" then
+				host.sightAll()
 				join(part)
 			end
 		end)
@@ -3343,7 +3439,7 @@ return function(host, env, world, heartbeat, signal)
 			return list
 		end
 		method("BasePart", "BreakJoints", function(part)
-			local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+			local root = host.worldRootOf(part)
 			for _, joint in if root then host.jointsOn(root, part) else {} do
 				joint:Destroy()
 			end
@@ -3363,7 +3459,7 @@ return function(host, env, world, heartbeat, signal)
 				return
 			end
 			for part in set do
-				local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+				local root = host.worldRootOf(part)
 				if not root then
 					continue
 				end
@@ -3407,7 +3503,7 @@ return function(host, env, world, heartbeat, signal)
 			local set = partSet(objects, "UnjoinFromOutsiders")
 			local roots = {}
 			for part in set do
-				local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+				local root = host.worldRootOf(part)
 				if root then
 					roots[root] = true
 				end
@@ -3766,7 +3862,7 @@ return function(host, env, world, heartbeat, signal)
 		return RIGID[class] == true and native(o, "Enabled")
 	end
 	local function rootOf(o)
-		return o:FindFirstAncestorWhichIsA("WorldRoot")
+		return host.worldRootOf(o)
 	end
 	local function ends(j)
 		if j:IsA("Constraint") then
@@ -3822,21 +3918,23 @@ return function(host, env, world, heartbeat, signal)
 				end
 				return
 			end
-			local r = o:FindFirstAncestorWhichIsA("WorldRoot")
+			local r = host.worldRootOf(o)
 			if r then
 				stamps[r] = (stamps[r] or 0) + 1
 			end
-		end, KEYS)
+		end, KEYS, function(class, key)
+			return key ~= "Parent" or host.partial(class) or "inside"
+		end)
 		local function kind(p)
-			if p:IsA("Seat") or p:IsA("VehicleSeat") then
+			local class = host.classOf(p)
+			if class == "Seat" or class == "VehicleSeat" then
 				return 3
-			elseif p.Name == "HumanoidRootPart" then
-				return 2
 			end
-			return if p.Name == "Torso" then 1 else 0
+			local name = native(p, "Name")
+			return if name == "HumanoidRootPart" then 2 elseif name == "Torso" then 1 else 0
 		end
 		local function face(p)
-			local s = p.Size
+			local s = native(p, "Size")
 			return math.max(s.X * s.Y, s.Y * s.Z, s.X * s.Z)
 		end
 		local function beats(a, b)
@@ -3858,12 +3956,35 @@ return function(host, env, world, heartbeat, signal)
 		-- The root among an assembly's parts. Equal ones go by their order in the tree.
 		function host.assemblyRoot(list)
 			local best, equals = list[1], nil
+			-- As beats() tells it, with each part looked at once.
+			local held, light, rank, sort, wide
 			for i = 2, #list do
-				if beats(list[i], best) then
-					best, equals = list[i], nil
-				elseif not beats(best, list[i]) then
+				local p = list[i]
+				if i == 2 then
+					held, light, rank = native(best, "Anchored"), native(best, "Massless"), native(best, "RootPriority")
+				end
+				local h, l, r = native(p, "Anchored"), native(p, "Massless"), native(p, "RootPriority")
+				local s, w
+				local wins, loses = false, false
+				if h ~= held then
+					wins, loses = h, held
+				elseif l ~= light then
+					wins, loses = light, l
+				elseif r ~= rank then
+					wins, loses = r > rank, r < rank
+				else
+					sort, wide, s, w = sort or kind(best), wide or face(best), kind(p), face(p)
+					if s ~= sort then
+						wins, loses = s > sort, s < sort
+					else
+						wins, loses = w > wide, wide > w
+					end
+				end
+				if wins then
+					best, equals, held, light, rank, sort, wide = p, nil, h, l, r, s, w
+				elseif not loses then
 					equals = equals or { best }
-					table.insert(equals, list[i])
+					table.insert(equals, p)
 				end
 			end
 			if not equals then
@@ -3896,16 +4017,14 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		local function group(root)
-			local list, index, up, anchored, joined = {}, {}, {}, {}, {}
-			for _, o in root:GetDescendants() do
-				if isPart(o) and native(o, "ClassName") ~= "Terrain" then
-					table.insert(list, o)
-					index[o], up[#list], anchored[#list] = #list, #list, native(o, "Anchored")
-				elseif host.rigidJoint(o) then
-					table.insert(joined, o)
-				end
+			-- One that nothing joins has false for its assembly until it is asked for.
+			local list, _, anchored, joined = host.survey(root, false)
+			local index, up, of = {}, {}, {}
+			for i, p in list do
+				index[p], of[p] = i, false
 			end
 			local function find(i)
+				up[i] = up[i] or i
 				while up[i] ~= i do
 					up[i] = up[up[i]]
 					i = up[i]
@@ -3925,10 +4044,15 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			for _, j in joined do
-				join(ends(j))
+				if host.rigidJoint(j) then
+					join(ends(j))
+				end
 			end
-			local groups, of = {}, {}
+			local groups = {}
 			for i, p in list do
+				if not up[i] then
+					continue
+				end
 				local r = find(i)
 				local g = groups[r] or { parts = {} }
 				groups[r] = g
@@ -3962,6 +4086,10 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			local g = entry and entry.of[p]
+			if g == false then
+				g = { root = p, parts = { p } }
+				entry.of[p] = g
+			end
 			if g then
 				return g.root, g.parts
 			end
@@ -3969,6 +4097,15 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end)()
 	host.assemblyOf = assembly
+	-- Whether an instance of a class can by itself change which parts are one.
+	function host.partial(class)
+		for _, kind in { "BasePart", "JointInstance", "Constraint", "WeldConstraint", "Attachment", "Humanoid" } do
+			if host.classIs(class, kind) then
+				return true
+			end
+		end
+		return false
+	end
 	-- The parts of a part's assembly, regrouped only when joints or the tree change.
 	function host.assemblyParts(p)
 		local _, list = assembly(p)
@@ -3977,7 +4114,7 @@ return function(host, env, world, heartbeat, signal)
 	-- An assembly's mass, infinite with an anchored part, and its center, that part's
 	-- own. Massless parts count only as the root. Outside a world a part is alone.
 	function host.assemblyMass(p)
-		local alone = not p:FindFirstAncestorWhichIsA("WorldRoot")
+		local alone = not host.worldRootOf(p)
 		local root, list = assembly(p)
 		if alone then
 			root, list = p, { p }
@@ -4190,7 +4327,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("BasePart", "GetRootPart", function(p)
 		-- A part outside a world is in no assembly.
-		return if p:FindFirstAncestorWhichIsA("WorldRoot") then host.assembly(p) else nil
+		return if host.worldRootOf(p) then host.assembly(p) else nil
 	end)
 	-- Grounded means rigidly joined to an anchored part, the part itself included.
 	method("BasePart", "IsGrounded", function(p)
@@ -4323,6 +4460,15 @@ return function(host, env, world, heartbeat, signal)
 					target.Jump = true
 					host.contextOf(h).leapt = target
 				end
+			elseif v == false and h.ClassName == "Humanoid" and host.driverCopy and not (host.original and host.original(h)) then
+				-- The client that moves it sees the jump it asked for used up at once.
+				local root = h.RootPart
+				local copy = root and host.driverCopy(h, root)
+				if copy and copy.Jump then
+					host.replicating = true
+					copy.Jump = false
+					host.replicating = nil
+				end
 			end
 		end
 	end)()
@@ -4387,6 +4533,11 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if linear then
 			root.AssemblyLinearVelocity += linear / m
+			-- The walk and gravity act on a humanoid from the middle of that frame on.
+			local h = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+			if h and rigs[h] then
+				rigs[h].knocked = 2
+			end
 		end
 		if angular then
 			local cf, size = root.CFrame, root.Size
@@ -4772,7 +4923,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- With force, a model outside the world is placed too, as a new rig is.
 		function host.placeJoints(model, force)
-			if not force and not model:IsDescendantOf(world) and not model:FindFirstAncestorWhichIsA("WorldRoot") then
+			if not force and not model:IsDescendantOf(world) and not host.worldRootOf(model) then
 				return
 			end
 			local h = model:FindFirstChildOfClass("Humanoid")
@@ -4878,8 +5029,17 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Disabled states per humanoid. Server and client copies keep their own, as in Roblox.
 	local disabled = perInstance()
-	local function enabled(h, s)
+	function host.keepsState(h, s)
 		return not (disabled[h] and disabled[h][s])
+	end
+	-- Whether a humanoid may take a state: what its simulator set counts, which is its
+	-- player's client or the server, and for sitting always the server.
+	local function enabled(h, s)
+		if not host.anyDisabled then
+			return true
+		end
+		local r = s ~= Enum.HumanoidStateType.Seated and host.driverCopy and rigs[h]
+		return host.keepsState(r and host.driverCopy(h, r.root) or h, s)
 	end
 	-- A humanoid takes at most one state a frame, before the physics, in
 	-- host.phases.humanoids, as measured in Studio. FallingDown, GettingUp,
@@ -5073,7 +5233,7 @@ return function(host, env, world, heartbeat, signal)
 		if count < 2 then
 			return false
 		end
-		local rays = host.rungs(V(p.X, p.Y - stand + 0.3 + step, p.Z), step, count, toward * (reach * 1.5), p.Y + 1, own)
+		local rays = host.rungs(V(p.X, p.Y - stand + 0.3 + step, p.Z), step, count, toward * (reach * 1.5), p.Y + 1.02, own)
 		if not rays then
 			return false
 		end
@@ -5353,12 +5513,15 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local root = r.root
 			local box = Vector3.new(2.2, 5.2, 1.2) * scale
-			for _, id in host.overlap(root.CFrame * CFrame.new(0, -0.45 * scale, 0), box, "Block") do
+			-- One that jumps up from a seat sits on it first.
+			local risen = if r.state == S.Jumping then math.max((vel[root] or zero).Y, 0) / 60 else 0
+			for _, id in host.overlap(root.CFrame * CFrame.new(0, -0.45 * scale - risen, 0), box, "Block") do
 				local seat = parts[id]
 				if seat and seats[seat] and not seat.Disabled and not seated[seat] and not seat:IsDescendantOf(h.Parent) then
 					local own = cooled[host.copies[h] and host.original(h) or h]
 					local left = own and own[host.copies[seat] and host.original(seat) or seat]
-					if not left or env.time() - left >= 3 then
+					-- One that stands still on a seat it left sits again once it moves.
+					if not left or env.time() - left >= 3 and (vel[root] or zero).Magnitude > 0.1 then
 						host.sit(seat, h)
 						return
 					end
@@ -5442,7 +5605,7 @@ return function(host, env, world, heartbeat, signal)
 		-- The Workspace it is in: the server's, or its client's for one a client made.
 		local here = root:FindFirstAncestorOfClass("Workspace") or world
 		if r.goal and h.Parent and root.Parent then
-			WALK.toGoal(h, r, m, here, env.time())
+			WALK.toGoal(h, r, here, env.time())
 		end
 		if h.SeatPart and not (h.Parent and h:IsDescendantOf(here)) then
 			host.seats.unseat(h, r)
@@ -5476,6 +5639,7 @@ return function(host, env, world, heartbeat, signal)
 		local gravity = (m:FindFirstAncestorOfClass("Workspace") or here).Gravity
 		local p = root.Position
 		local v = vel[root] or zero
+		local began = v
 		-- One in a seat that holds it neither walks, jumps nor turns. Other states that
 		-- leave a humanoid limp leave its parts to rigid-body dynamics.
 		local seated = r.state == S.Seated
@@ -5617,9 +5781,23 @@ return function(host, env, world, heartbeat, signal)
 			local grasp = (if r.floorPart and r.floorPart.Parent then WALK.hold else WALK.over) * stand
 			-- One that never rose out of their reach lands as soon as it sinks.
 			local lands = r.rising and v.Y <= 0 and goal ~= nil and p.Y - goal <= WALK.hold * stand
+			-- A fast one lands before its legs reach the ground, by how far it falls in a
+			-- little over a frame.
+			if r.state == S.Freefall and not lands and not seated and v.Y * -WALK.ahead > stand * 2 / 3 then
+				lands = WALK.below(h, p, stand, WALK.over * stand - v.Y * WALK.ahead) ~= nil
+			end
 			local on = goal
 				and p.Y - goal <= grasp
 				and not (v.Y > 0 and (r.leaping or p.Y > goal - 0.1) and (r.state == S.Freefall or r.state == S.Jumping))
+			-- Its legs then catch it on the way. They miss one that falls past them within
+			-- a frame it did not land on.
+			local caught = goal
+			if r.state == S.Freefall and not (on or lands) then
+				caught = nil
+			elseif not goal and v.Y < 0 and (lands or r.state == S.Landed) then
+				local part, _, height = WALK.below(h, p, stand, -v.Y * WALK.ahead)
+				caught = part and height + stand
+			end
 			local tug = on
 				and v.Y <= 9.3
 				and (r.state == S.Running or r.state == S.RunningNoPhysics or r.state == S.Climbing)
@@ -5655,7 +5833,7 @@ return function(host, env, world, heartbeat, signal)
 			elseif steep then
 				pace, lateral = WALK.slide(before, target, WALK.grip(r), dt, slope, gravity)
 			elseif (before - target).Magnitude > 1e-3 then
-				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt)
+				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt, r.knocked)
 			end
 			-- A push walked off below a hundredth of a stud a second is gone.
 			if lateral.Magnitude < 0.01 and (seated or r.dir == zero) then
@@ -5694,14 +5872,14 @@ return function(host, env, world, heartbeat, signal)
 			-- Gravity acts in pieces, and a jump's own have none of it: two for an R6 rig,
 			-- and none off a seat. The legs do not hold back a jump on its way up.
 			local lift
-			local free = if not jumped or cramped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
+			local free = if r.knocked then r.knocked elseif not jumped or cramped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
 			local flying = jumped
 				or (r.state == S.Jumping and r.cramped)
 				or ((r.state == S.Freefall or r.state == S.Jumping) and v.Y > 0 and not on)
 			r.cramped = cramped
 			local start = y
 			local drops = (r.state == S.Freefall or r.state == S.Landed) and v.Y < -4
-			lift, y = WALK.hover(p.Y, start, if flying then nil else goal, slope, pace, gravity, dt, free, tug, drops)
+			lift, y = WALK.hover(p.Y, start, if flying then nil else caught, slope or up, pace, gravity, dt, free, tug, drops)
 			if thrown then
 				-- The legs may push it off faster, but do not hold it back.
 				local thrust, off = WALK.hover(p.Y, start, nil, nil, pace, gravity, dt, free)
@@ -5824,6 +6002,9 @@ return function(host, env, world, heartbeat, signal)
 						elseif enabled(h, S.Landed) then S.Landed
 						else S.Running
 					r.landing = 0
+					if now == S.Landed then
+						r.lost = 0
+					end
 				elseif floor ~= 0 or lands then
 					r.lost, r.landing = 0, (r.landing or 1) + 1
 					now = if r.state == S.Landed and r.landing < 2 then S.Landed else S.Running
@@ -5832,7 +6013,9 @@ return function(host, env, world, heartbeat, signal)
 					r.lost = if r.dropped then 1 else (r.lost or -dt) + dt
 					r.landing = (r.landing or 1) + 1
 					now = if r.lost > 0.1 + 1e-6 then S.Freefall else r.state
-					if now ~= S.Freefall and now ~= S.Landed and now ~= S.Flying and now ~= S.Swimming then
+					if now == S.Landed and r.landing > 1 then
+						now = S.Running
+					elseif now ~= S.Freefall and now ~= S.Landed and now ~= S.Flying and now ~= S.Swimming then
 						now = S.Running
 					end
 				end
@@ -5848,8 +6031,14 @@ return function(host, env, world, heartbeat, signal)
 				-- A humanoid takes one state a frame.
 				if r.changed then
 					r.landing = 0
-				else
+				elseif now ~= r.state then
+					-- Its listeners find it as it was before the frame, a landing one still
+					-- falling. What they make its velocity stays.
+					vel[root] = began
 					state(h, now)
+					if vel[root] == began then
+						vel[root] = speed
+					end
 				end
 			end
 		end
@@ -5911,6 +6100,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			host.place(root, cf, true)
+			if host.anyClient then
+				host.movedOwn(host.partsIn(h.Parent), root)
+			end
 		end
 		-- Three quarters through each frame it finds whether it is in the water.
 		if host.hasWater and not seated and not r.forced and r.state ~= S.Jumping and enabled(h, S.Swimming) then
@@ -6013,6 +6205,7 @@ return function(host, env, world, heartbeat, signal)
 			driver = heartbeat:Connect(function(dt)
 				flush()
 				host.settleBodies()
+				host.settleImpulses()
 				local started = os.clock()
 				-- Step each active rig in registration order. Defer newly
 				-- registered characters to the next frame.
@@ -6021,7 +6214,7 @@ return function(host, env, world, heartbeat, signal)
 					local rig = rigs[human]
 					if rig then
 						host.stepRig(human, rig, dt, step)
-						rig.fresh, rig.changed = nil, nil
+						rig.fresh, rig.changed, rig.knocked = nil, nil, nil
 					end
 				end
 				host.crowd(humans, dt)
@@ -6073,6 +6266,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 			if h == o and host.enterBody then
 				host.enterBody(h)
+			end
+			if h == o then
+				host.keepStatus(h)
+			elseif model and o.ClassName == "NumberValue" and model.ClassName == "Humanoid" then
+				host.keepStatus(model)
 			end
 		end
 		host.oncePlaced(function()
@@ -7562,18 +7760,29 @@ return function(host, env, world, heartbeat, signal)
 		local function regrouped()
 			topology = false
 			local list, index, joined, held = {}, {}, {}, {}
-			local nested = client ~= nil
-			for _, o in items() do
-				local class = native(o, "ClassName")
-				nested = nested or class == "WorldModel"
-				if isPart(o) and class ~= "Terrain" and (not nested or o:FindFirstAncestorWhichIsA("WorldRoot") == world) then
-					table.insert(list, o)
-					index[o] = #list
-				elseif host.rigidJoint(o) and not host.seatWeld(o) then
-					table.insert(joined, o)
+			local above, fixed, rigid = {}, {}, nil
+			if client then
+				for _, o in items() do
+					if isPart(o) and native(o, "ClassName") ~= "Terrain" then
+						if host.worldRootOf(o) == world then
+							table.insert(list, o)
+						end
+					elseif host.rigidJoint(o) and not host.seatWeld(o) then
+						table.insert(joined, o)
+					end
+				end
+			else
+				list, above, fixed, rigid = host.survey(world, true)
+				for _, j in rigid do
+					if host.rigidJoint(j) and not host.seatWeld(j) then
+						table.insert(joined, j)
+					end
 				end
 			end
-			local up = {}
+			for i, p in list do
+				index[p] = i
+			end
+			local up, tied = {}, {}
 			local function find(i)
 				while up[i] and up[i] ~= i do
 					i = up[i]
@@ -7584,6 +7793,7 @@ return function(host, env, world, heartbeat, signal)
 				local a, b = ends(j)
 				local x, y = a and index[a], b and index[b]
 				if x and y then
+					tied[x], tied[y] = true, true
 					x, y = find(x), find(y)
 					if x ~= y then
 						up[math.max(x, y)] = math.min(x, y)
@@ -7600,6 +7810,16 @@ return function(host, env, world, heartbeat, signal)
 			held = kept
 			local groups, order = {}, {}
 			for i, p in list do
+				-- An anchored part alone, outside characters, takes no part in this.
+				if fixed[i] and not tied[i] then
+					local owner = ownerIn[above[i]]
+					if owner == nil then
+						owner = livingOwner(p) or false
+					end
+					if not owner then
+						continue
+					end
+				end
 				local r = find(i)
 				if not groups[r] then
 					groups[r] = {}
@@ -7800,7 +8020,7 @@ return function(host, env, world, heartbeat, signal)
 				regroup()
 			end
 		end
-		host.watchChanges(function(o, key)
+		host.watchChanges(function(o, key, same)
 			-- A winch's own changes to its rope leave the joint as it is.
 			if host.winding == o then
 				return
@@ -7844,6 +8064,9 @@ return function(host, env, world, heartbeat, signal)
 				wake()
 			end
 			if REGROUP[key] then
+				if stepped[o] and not same and (key == "Anchored" or key == "Parent") and bodyIn(o) then
+					bodyIn(o).lasts = BRISK
+				end
 				if regroups(o, key) then
 					regroup()
 				end
@@ -7851,7 +8074,7 @@ return function(host, env, world, heartbeat, signal)
 				wake()
 			elseif RESHAPE[key] and bodyIn(o) then
 				dirty[bodyIn(o)] = true
-				if key == "CFrame" and stepped[o] then
+				if key == "CFrame" and stepped[o] and not same then
 					bodyIn(o).lasts = math.max(bodyIn(o).lasts or 0, BRISK)
 				end
 				wake()
@@ -7881,6 +8104,13 @@ return function(host, env, world, heartbeat, signal)
 					mark(o)
 				end
 			end
+		end, nil, function(class, key)
+			if JOINED[class] or RIGID[class] or class == "Attachment" or host.hinges.reads[key] then
+				return true
+			elseif key == "Parent" then
+				return host.partial(class) or "inside"
+			end
+			return REGROUP[key] or RESHAPE[key] or key == "AssemblyAngularVelocity" or key == "EvaluateStateMachine"
 		end)
 		function sim.settle()
 			if topology then
@@ -8086,7 +8316,7 @@ return function(host, env, world, heartbeat, signal)
 					host.winding = nil
 				end
 			end
-			local fallen, awake = {}, #capsules > 0
+			local fallen, awake, bottom = {}, #capsules > 0, world.FallenPartsDestroyHeight
 			for i = 1, #out, 5 do
 				-- A character's body that touched another hands on its velocity change.
 				local h = capsuleOf[out[i]]
@@ -8121,7 +8351,10 @@ return function(host, env, world, heartbeat, signal)
 							host.replicate(p, "CFrame", true)
 						end
 					end
-					if cf.Y < world.FallenPartsDestroyHeight then
+					if host.anyClient and not client and body.parts[1] then
+						host.movedOwn(body.parts)
+					end
+					if cf.Y < bottom then
 						table.insert(fallen, body)
 					end
 				end
@@ -8184,7 +8417,7 @@ return function(host, env, world, heartbeat, signal)
 		-- an assembly takes on that of its root at once, as in Studio.
 		function host.parted(was, now)
 			for p, g in now do
-				local v = p ~= g.root and (vel[g.root] or zero)
+				local v = g and p ~= g.root and (vel[g.root] or zero)
 				if v and (vel[p] or zero) ~= v then
 					vel[p] = v
 					host.setSpin(p, g.root.AssemblyAngularVelocity)
@@ -8198,7 +8431,8 @@ return function(host, env, world, heartbeat, signal)
 				local v = g and vel[r.root]
 				if v and #g.parts > 1 then
 					for _, p in g.parts do
-						if now[p] and now[p] ~= now[r.root] and not bodyOf[p] and not p.Anchored then
+						local other = p ~= r.root and (now[p] == false or now[p] and now[p] ~= now[r.root])
+						if other and not bodyOf[p] and not p.Anchored then
 							vel[p] = v
 						end
 					end
@@ -8220,6 +8454,13 @@ return function(host, env, world, heartbeat, signal)
 			local body = bodyOf[p]
 			if body then
 				body.sim.D.force(body.key, force, zero, at)
+			end
+		end
+		-- Brings the body to a speed with at most this force on each axis.
+		function host.dyn.reach(p, speed, force)
+			local body = bodyOf[p]
+			if body then
+				body.sim.D.reach(body.key, speed, force)
 			end
 		end
 		-- A force and torque about the center of mass that leave a sleeping body asleep.
@@ -8437,80 +8678,13 @@ return function(host, env, world, heartbeat, signal)
 		end
 		move(h, dir, relativeToCamera)
 	end)
-	-- Accessories are the Accessory children of the humanoid's parent.
-	method("Humanoid", "GetAccessories", function(h)
-		local list = {}
-		for _, child in if h.Parent then h.Parent:GetChildren() else {} do
-			if child:IsA("Accessory") then
-				table.insert(list, child)
-			end
-		end
-		return list
-	end)
-	method("Humanoid", "RemoveAccessories", function(h)
-		for _, accessory in h:GetAccessories() do
-			accessory:Destroy()
-		end
-	end)
-	local LIMBS = {
-		Head = "Head",
-		UpperTorso = "Torso",
-		LowerTorso = "Torso",
-		Torso = "Torso",
-		["Left Arm"] = "LeftArm",
-		["Right Arm"] = "RightArm",
-		["Left Leg"] = "LeftLeg",
-		["Right Leg"] = "RightLeg",
-	}
-	for _, side in { "Left", "Right" } do
-		for _, piece in { "UpperArm", "LowerArm", "Hand" } do
-			LIMBS[side .. piece] = side .. "Arm"
-		end
-		for _, piece in { "UpperLeg", "LowerLeg", "Foot" } do
-			LIMBS[side .. piece] = side .. "Leg"
-		end
-	end
-	local function bodyPart(h, part)
-		if typeof(part) ~= "Instance" then
-			error(`Unable to cast {typeof(part)} to Instance`, 3)
-		end
-		return part:IsA("BasePart") and h.Parent ~= nil and part.Parent == h.Parent
-	end
-	method("Humanoid", "GetBodyPartR15", function(h, part)
-		if part == nil then
-			error("GetBodyPartR15 must be passed a non-nil part.", 0)
-		end
-		if part.Parent ~= h.Parent then
-			error("Part does not have the same parent as Humanoid", 0)
-		elseif not bodyPart(h, part) then
-			return Enum.BodyPartR15.Unknown
-		end
-		local name = if part.Name == "HumanoidRootPart" then "RootPart" else part.Name
-		for _, item in Enum.BodyPartR15:GetEnumItems() do
-			if item.Name == name and name ~= "Unknown" then
-				return item
-			end
-		end
-		return Enum.BodyPartR15.Unknown
-	end)
-	-- The new part takes the old one's name, place and joints, and the old part is
-	-- destroyed. Parts are not rescaled, as scales are not simulated.
-	method("Humanoid", "ReplaceBodyPartR15", function(h, which, part)
-		if typeof(which) ~= "EnumItem" or which.EnumType ~= Enum.BodyPartR15 then
-			error(`Unable to cast {typeof(which)} to BodyPartR15`, 2)
-		elseif typeof(part) ~= "Instance" or not part:IsA("BasePart") then
-			error(`Unable to cast {typeof(part)} to BasePart`, 2)
-		end
+	-- `first` takes the old part away before the new one comes.
+	function host.swapPart(h, old, part, first)
 		local character = h.Parent
-		local name = if which == Enum.BodyPartR15.RootPart then "HumanoidRootPart" else which.Name
-		local old = which ~= Enum.BodyPartR15.Unknown and character and character:FindFirstChild(name)
-		if not old or not old:IsA("BasePart") or old == part then
-			return false
-		end
-		part.Name = name
+		part.Name = old.Name
 		part.CFrame = old.CFrame
 		for _, joint in character:GetDescendants() do
-			if joint:IsA("JointInstance") then
+			if joint:IsA("JointInstance") or joint:IsA("NoCollisionConstraint") then
 				if joint.Part0 == old then
 					joint.Part0 = part
 				end
@@ -8522,13 +8696,25 @@ return function(host, env, world, heartbeat, signal)
 		-- Attachments the new part lacks move over, so the rig's constraints still
 		-- hold it; Roblox does not document this.
 		for _, child in old:GetChildren() do
-			if child:IsA("JointInstance") or child:IsA("Constraint") then
+			if child:IsA("JointInstance") or child:IsA("Constraint") or child:IsA("NoCollisionConstraint") then
+				for _, own in part:GetChildren() do
+					if own.Name == child.Name and own.ClassName == child.ClassName then
+						own:Destroy()
+					end
+				end
 				child.Parent = part
 			elseif child:IsA("Attachment") and not part:FindFirstChild(child.Name) then
 				child.Parent = part
 			end
 		end
+		if first then
+			old.Parent = nil
+		end
 		part.Parent = character
+		host.bodyPartSwapped(h, old, part)
+		old:Destroy()
+	end
+	function host.bodyPartSwapped(h, old, part)
 		local r = rigs[h]
 		if r then
 			local i = table.find(r.body, old)
@@ -8539,93 +8725,7 @@ return function(host, env, world, heartbeat, signal)
 				r.root = part
 			end
 		end
-		old:Destroy()
-		return true
-	end)
-	-- Roblox's documented port of BuildRigFromAttachments: each RigAttachment
-	-- joins its part to the part with the matching attachment through an
-	-- AnimationConstraint, walking out from the root part. Scales and body
-	-- colors are left alone.
-	method("Humanoid", "BuildRigFromAttachments", function(h)
-		local character = h.Parent
-		local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-		if not rootPart then
-			error("Humanoid has no HumanoidRootPart.", 2)
-		end
-		local characterParts = {}
-		for _, descendant in character:GetDescendants() do
-			if descendant:IsA("BasePart") then
-				table.insert(characterParts, descendant)
-			end
-		end
-		local function createJoint(jointName, att0, att1)
-			local partForJoint = att1.Parent
-			while partForJoint and not partForJoint:IsA("BasePart") do
-				partForJoint = partForJoint.Parent
-			end
-			local oldJoint = partForJoint:FindFirstChild(jointName)
-			if oldJoint and oldJoint:IsA("AnimationConstraint") then
-				oldJoint.Attachment0 = att0
-				oldJoint.Attachment1 = att1
-				oldJoint.Parent = partForJoint
-			else
-				local ac = Instance.new("AnimationConstraint")
-				ac.Name = jointName
-				ac.IsKinematic = true
-				ac.Attachment0 = att0
-				ac.Attachment1 = att1
-				ac.Parent = partForJoint
-			end
-		end
-		local function collectRigAttachments(part)
-			local rigAttachments = {}
-			for _, child in part:GetChildren() do
-				if child:IsA("Attachment") and child.Name:find("RigAttachment$") then
-					rigAttachments[child.Name] = child
-				end
-			end
-			for _, child in part:GetChildren() do
-				if child:IsA("Bone") then
-					for _, descendant in child:GetDescendants() do
-						if descendant:IsA("Attachment") and descendant.Name:find("RigAttachment$") then
-							rigAttachments[descendant.Name] = descendant
-						end
-					end
-				end
-			end
-			return rigAttachments
-		end
-		local visitedParts = {}
-		local function buildJoints(part)
-			if not part or visitedParts[part] then
-				return
-			end
-			visitedParts[part] = true
-			local rigAttachments = collectRigAttachments(part)
-			local names = {}
-			for attachmentName in rigAttachments do
-				table.insert(names, attachmentName)
-			end
-			table.sort(names)
-			for _, attachmentName in names do
-				local attachment = rigAttachments[attachmentName]
-				local jointName = attachmentName:sub(1, #attachmentName - #"RigAttachment")
-				if not part:FindFirstChild(jointName) then
-					for _, characterPart in characterParts do
-						if not visitedParts[characterPart] then
-							local matchingAttachment = characterPart:FindFirstChild(attachmentName)
-							if matchingAttachment and matchingAttachment:IsA("Attachment") then
-								createJoint(jointName, attachment, matchingAttachment)
-								buildJoints(characterPart)
-								break
-							end
-						end
-					end
-				end
-			end
-		end
-		buildJoints(rootPart)
-	end)
+	end
 	-- No avatar collider or Avatar Settings collision rules are simulated, so the
 	-- normal Dead state decides every part, which is the fallback.
 	method("Humanoid", "GetCanCollideOnDeath", function(_, part, fallback)
@@ -8672,15 +8772,6 @@ return function(host, env, world, heartbeat, signal)
 			return false
 		end
 		return hook:Invoke(animation) == true
-	end)
-	method("Humanoid", "GetLimb", function(h, part)
-		if part == nil then
-			error("GetLimb must be passed a non-nil part.", 0)
-		elseif part:IsA("BasePart") and (h.Parent == nil or part.Parent ~= h.Parent) then
-			error("Part is not a child of Humanoid", 0)
-		end
-		local limb = part:IsA("BasePart") and LIMBS[part.Name]
-		return if limb then Enum.Limb[limb] else Enum.Limb.Unknown
 	end)
 	-- A client's copy of a humanoid is in the state of the server's.
 	method("Humanoid", "GetState", function(h)
@@ -9014,14 +9105,15 @@ return function(host, env, world, heartbeat, signal)
 	method("Humanoid", "SetStateEnabled", function(h, s, on)
 		assert(typeof(s) == "EnumItem" and s.EnumType == Enum.HumanoidStateType, "Expected a HumanoidStateType")
 		on = on == true
-		if enabled(h, s) ~= on then
+		if host.keepsState(h, s) ~= on then
+			host.anyDisabled = true
 			disabled[h] = disabled[h] or {}
 			disabled[h][s] = not on or nil
 			h.StateEnabledChanged:fire(s, on)
 		end
 	end)
 	method("Humanoid", "GetStateEnabled", function(h, s)
-		return enabled(h, s)
+		return host.keepsState(h, s)
 	end)
 	-- A ForceField protects a Humanoid from TakeDamage when it shares the Humanoid's
 	-- parent, is in its RootPart, or is in an ancestor other than the Workspace.
@@ -9047,16 +9139,12 @@ return function(host, env, world, heartbeat, signal)
 	-- the instance itself or a model holding one. Accessories, listed in the rigid
 	-- accessory properties and the layered list, are added with AddAccessory, a Shirt,
 	-- Pants and ShirtGraphic replace the character's own, and the face asset's Decal
-	-- gives the Head's face its Texture. An ID of 0 removes the item, or restores the
-	-- default face. ApplyDescriptionAsync replaces only the accessories descriptions
-	-- added; ApplyDescriptionResetAsync replaces all of them. A missing asset is
+	-- gives the Head's face its Texture (see dressing.luau). A missing asset is
 	-- recorded in headless.missingAssets and under missingAsset, and skipped. On an R15
 	-- rig, WidthScale, HeightScale and DepthScale scale the body parts, HeadScale the
 	-- head, and BodyTypeScale and ProportionScale reshape them, keeping the feet on the
 	-- ground, and every scale is kept in the Humanoid's NumberValues.
 	do
-		local DEFAULT_FACE = "rbxasset://textures/face.png"
-		local dressed = perInstance()
 		-- A fitted rig's stand height, half its RootPart's height plus the HipHeight
 		-- preset for its body, before any ScaleTo, in thirds of the 3 studs a body
 		-- of Studio's default size stands.
@@ -9080,8 +9168,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local low = math.huge
 			for _, side in { "Left", "Right" } do
-				-- A leg that is not whole ends where it stops.
-				local at, cf = zero, CFrame.identity
+				-- A leg that is not whole ends at its lowest joint or part's middle.
+				local at, cf = math.huge, CFrame.identity
 				for i, link in LEG do
 					local p0 = model:FindFirstChild(if i <= 2 then link[1] else side .. link[1])
 					local p1 = model:FindFirstChild(if i == 1 then link[2] else side .. link[2])
@@ -9091,18 +9179,19 @@ return function(host, env, world, heartbeat, signal)
 						break
 					end
 					cf *= a0.CFrame
-					at = cf.Position
+					at = math.min(at, cf.Position.Y)
 					if not (a1 and a1:IsA("Attachment")) then
 						break
 					end
 					cf *= a1.CFrame:Inverse()
-					if i == #LEG and isPart(p1) then
-						at = cf * V(0, -p1.Size.Y / 2, 0)
+					if isPart(p1) then
+						at = math.min(at, if i == #LEG then (cf * V(0, -p1.Size.Y / 2, 0)).Y else cf.Position.Y)
 					end
 				end
-				low = math.min(low, at.Y)
+				low = math.min(low, at)
 			end
-			return -low - root.Size.Y / 2
+			-- A body without rig attachments has no legs.
+			return -(if low == math.huge then 0 else low) - root.Size.Y / 2
 		end
 		-- A rig whose body changed takes the HipHeight preset for it and, given the
 		-- floor it stood on, stands there again.
@@ -9222,7 +9311,7 @@ return function(host, env, world, heartbeat, signal)
 		local function scaleBody(h, desc)
 			local model = h.Parent
 			local root = model:FindFirstChild("HumanoidRootPart")
-			local values, old, new = {}, {}, {}
+			local values, new, odd = {}, {}, false
 			for _, item in SCALE_ORDER do
 				local key, name = item[1], item[2]
 				local v = h:FindFirstChild(name)
@@ -9230,99 +9319,28 @@ return function(host, env, world, heartbeat, signal)
 					v = Instance.new("NumberValue")
 					v.Name, v.Value, v.Parent = name, if key == "BodyTypeScale" then 0 else 1, h
 				end
-				values[key], old[key] = v, v.Value
+				-- The body's reshaping is kept as given, and the rest is a hundredth
+				-- or more.
 				local n = desc[key]
-				new[key] = if key == "BodyTypeScale" or key == "ProportionScale"
-					then (if type(n) == "number" then math.clamp(n, 0, 1) else old[key])
-					elseif type(n) == "number" and n > 0 then n
-					else 1
-			end
-			local changed = false
-			for key in values do
-				changed = changed or old[key] ~= new[key]
+				if key ~= "BodyTypeScale" and key ~= "ProportionScale" then
+					n = if n < 0.01 then 0.01 else n
+				end
+				values[key], new[key] = v, n
+				odd = odd or n ~= n
 			end
 			host.holdScales(function()
-				for key, v in values do
-					v.Value = new[key]
+				for _, item in SCALE_ORDER do
+					values[item[1]].Value = new[item[1]]
 				end
 			end)
-			if root and changed then
+			-- With a scale that is not a number, the body stays as it is.
+			if root and not odd and h.AutomaticScalingEnabled then
 				local ground = host.groundOf(model)
 				host.holdScales(host.sizeBody, h)
 				host.refit(h, ground)
 			end
 		end
 		host.scaleBody = scaleBody
-		local function dress(h, desc, reset)
-			local model = h.Parent
-			if not model then
-				return
-			end
-			host.loadBody(h, desc)
-			if h.RigType == Enum.HumanoidRigType.R15 then
-				scaleBody(h, desc)
-			end
-			for _, acc in if reset then h:GetAccessories() else dressed[model] or {} do
-				if acc.Parent == model then
-					acc:Destroy()
-				end
-			end
-			local added = {}
-			for _, item in host.listedAccessories(desc, true) do
-				local acc = assetOf(item.AssetId, "Accessory")
-				if acc then
-					host.dressWith(h, acc)
-					table.insert(added, acc)
-				end
-			end
-			-- AccessoryDescription children load a clone of their Instance, or else
-			-- their AssetId, and correct IsLayered. The description cached on the
-			-- Humanoid remembers what each applied, for GetAppliedInstance.
-			local applied = {}
-			for _, child in desc:GetChildren() do
-				if not child:IsA("AccessoryDescription") then
-					continue
-				end
-				local acc, source = nil, child.Instance
-				if source then
-					local found = if source:IsA("Accessory") then source else source:FindFirstChildWhichIsA("Accessory", true)
-					acc = found and found:Clone()
-				elseif child.AssetId ~= 0 then
-					acc = assetOf(child.AssetId, "Accessory")
-				end
-				if acc then
-					local handle = acc:FindFirstChild("Handle")
-					child.IsLayered = handle ~= nil and handle:FindFirstChildWhichIsA("WrapLayer") ~= nil
-					host.dressWith(h, acc)
-					table.insert(added, acc)
-				end
-				table.insert(applied, acc or false)
-			end
-			host.pendingApplied[h] = applied
-			dressed[model] = added
-			for key, class in { Shirt = "Shirt", Pants = "Pants", GraphicTShirt = "ShirtGraphic" } do
-				local id = desc[key]
-				local item = id ~= 0 and assetOf(id, class)
-				if id == 0 or item then
-					local old = model:FindFirstChildOfClass(class)
-					if old then
-						old:Destroy()
-					end
-				end
-				if item then
-					item.Parent = model
-				end
-			end
-			host.applyMakeup(model, desc)
-			local face = model:FindFirstChild("Head") and model.Head:FindFirstChild("face")
-			if face and face:IsA("Decal") then
-				local decal = desc.Face ~= 0 and assetOf(desc.Face, "Decal")
-				if desc.Face == 0 or decal then
-					face.Texture = if decal then decal.Texture else DEFAULT_FACE
-				end
-			end
-		end
-		host.dress = dress
 	end
 	-- With StarterPlayer.AvatarJointUpgrade enabled, which its Default now means, an R15
 	-- body's joints are kinematic AnimationConstraints with BallSocketConstraints and
@@ -9360,13 +9378,12 @@ return function(host, env, world, heartbeat, signal)
 	function host.setupBody()
 		local SLOTS = {
 			Head = { "Head" },
-			Torso = { "UpperTorso", "LowerTorso" },
+			Torso = { "LowerTorso", "UpperTorso" },
 			LeftArm = { "LeftUpperArm", "LeftLowerArm", "LeftHand" },
 			RightArm = { "RightUpperArm", "RightLowerArm", "RightHand" },
 			LeftLeg = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" },
 			RightLeg = { "RightUpperLeg", "RightLowerLeg", "RightFoot" },
 		}
-		local ORDER = { "Torso", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
 		local ANIMATIONS = {
 			IdleAnimation = "idle",
 			WalkAnimation = "walk",
@@ -9389,9 +9406,10 @@ return function(host, env, world, heartbeat, signal)
 			return found
 		end
 		-- Constraints on the old part's attachments move to the new part's namesakes.
+		-- Accessories stay on the parts' predecessors, as in Studio.
 		local function relink(model, old, new)
 			for _, c in model:GetDescendants() do
-				if c:IsA("Constraint") then
+				if c:IsA("Constraint") and c.Name ~= "AccessoryRigidConstraint" then
 					for _, key in { "Attachment0", "Attachment1" } do
 						local a = c[key]
 						if a and a.Parent == old then
@@ -9421,7 +9439,7 @@ return function(host, env, world, heartbeat, signal)
 			desc.BodyTypeScale = 0
 			return players:CreateHumanoidModelFromDescription(desc, kind)
 		end
-		local function loadParts(h, slot, id)
+		local function loadParts(h, slot, id, body)
 			local model = h.Parent
 			local r6 = h.RigType == Enum.HumanoidRigType.R6
 			if id == 0 and r6 then
@@ -9432,7 +9450,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 				return true
 			end
-			local asset = if id == 0 then standard(h.RigType) else fixture(id)
+			local asset = body or if typeof(id) == "Instance" then id else fixture(id)
 			if not asset then
 				return false
 			end
@@ -9474,11 +9492,8 @@ return function(host, env, world, heartbeat, signal)
 				end
 				new.Anchored, new.CanCollide, new.Color = false, old.CanCollide, old.Color
 				relink(model, old, new)
-				h:ReplaceBodyPartR15(Enum.BodyPartR15[name], new)
+				host.swapPart(h, old, new, true)
 				any = true
-			end
-			if id == 0 then
-				asset:Destroy()
 			end
 			return any
 		end
@@ -9517,29 +9532,54 @@ return function(host, env, world, heartbeat, signal)
 			local model = h.Parent
 			local mine = loaded[model] or {}
 			loaded[model] = mine
+			if (mine[slot] or 0) == id then
+				return false
+			elseif id == 0 then
+				host.restoreBody(h, { slot })
+				return true
+			end
 			local ground = host.groundOf(model)
-			if (mine[slot] or 0) == id or not loadParts(h, slot, id) then
+			if not loadParts(h, slot, id) then
 				return false
 			end
-			mine[slot] = if id == 0 then nil else id
+			mine[slot] = id
 			if h.RigType == Enum.HumanoidRigType.R15 then
 				settle(h, ground)
 			end
 			return true
 		end
-		function host.loadBody(h, desc)
+		-- Puts new standard parts in these slots, whatever is in them. An R6 head stays,
+		-- and `anew` gives it a new mesh and face.
+		function host.restoreBody(h, slots, anew)
 			local model = h.Parent
-			for _, slot in ORDER do
-				host.loadBodySlot(h, slot, desc[slot])
-			end
-			local mine = loaded[model]
-			for key, kind in ANIMATIONS do
-				local id = desc[key]
-				if id ~= 0 and mine[key] ~= id then
-					mine[key] = id
-					loadAnimation(model, kind, id)
+			local r15 = h.RigType == Enum.HumanoidRigType.R15
+			local ground, body = host.groundOf(model), if r15 then standard(h.RigType) else nil
+			for _, slot in slots do
+				loadParts(h, slot, 0, body)
+				if loaded[model] then
+					loaded[model][slot] = nil
 				end
 			end
+			if body then
+				body:Destroy()
+				settle(h, ground)
+				return
+			end
+			local head = anew and table.find(slots, "Head") and model:FindFirstChild("Head")
+			if head then
+				local new = standard(h.RigType)
+				for _, name in { "Mesh", "face" } do
+					local old, look = head:FindFirstChild(name), new.Head:FindFirstChild(name)
+					if old and look and old.ClassName == look.ClassName then
+						old:Destroy()
+						look.Parent = head
+					end
+				end
+				new:Destroy()
+			end
+		end
+		function host.loadBodyAnimation(model, key, id)
+			loadAnimation(model, ANIMATIONS[key], id)
 		end
 	end
 	host.setupBody()
@@ -9559,23 +9599,21 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Both rigs are Studio's default bodies, which the humanoid carries. An R6 rig has
 	-- a HipHeight of 0, its legs giving its height.
-	local function makeAvatar(players, desc, kind)
+	-- `later` collects what puts its accessories on.
+	local function makeAvatar(players, desc, kind, later)
 		if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.HumanoidRigType then
 			error(`Unable to cast {typeof(kind)} to HumanoidRigType`, 2)
-		end
-		for _, key in { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" } do
-			if not pcall(get, desc, key) then
-				-- A new description's colors are black. A player's character without
-				-- an appearance is gray.
-				desc[key] = if players then Color3.new() else Color3.fromRGB(163, 162, 165)
-			end
 		end
 		local m, h, parts = host.newBody(kind, host.avatarJointUpgrade())
 		local body = {}
 		for _, part in parts do
 			table.insert(body, part)
 		end
-		host.colorBody(m, desc)
+		-- Its Body Colors come after what it wears.
+		local colors = m:FindFirstChildOfClass("BodyColors")
+		if colors then
+			colors:Destroy()
+		end
 		if kind == Enum.HumanoidRigType.R6 then
 			host.placeJoints(m, true)
 		else
@@ -9586,7 +9624,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		register(h, parts.HumanoidRootPart, body)
 		host.lived[h] = players or nil
-		host.dress(h, desc, true)
+		host.dress(h, desc, nil, nil, later)
 		if players then
 			host.restBody(kind, parts)
 		end
@@ -9595,26 +9633,12 @@ return function(host, env, world, heartbeat, signal)
 	-- The model's Humanoid caches the description, as in Studio.
 	for _, name in { "CreateHumanoidModelFromDescription", "CreateHumanoidModelFromDescriptionAsync" } do
 		method("Players", name, function(players, desc, kind)
-			local m = makeAvatar(players, desc, kind)
-			host.cacheDescription(m.Humanoid, desc)
-			return m
+			return makeAvatar(players, desc, kind)
 		end)
 	end
 
 	-- A HumanoidDescription keeps its emotes in EmotesDataInternal and
-	-- EquippedEmotesDataInternal and its layered accessories in AccessoryBlob, all
-	-- as JSON, so Clone copies them. Rigid accessories are the comma-separated
-	-- asset IDs of the accessory properties.
-	local RIGID = {
-		HatAccessory = Enum.AccessoryType.Hat,
-		HairAccessory = Enum.AccessoryType.Hair,
-		FaceAccessory = Enum.AccessoryType.Face,
-		NeckAccessory = Enum.AccessoryType.Neck,
-		ShouldersAccessory = Enum.AccessoryType.Shoulder,
-		FrontAccessory = Enum.AccessoryType.Front,
-		BackAccessory = Enum.AccessoryType.Back,
-		WaistAccessory = Enum.AccessoryType.Waist,
-	}
+	-- EquippedEmotesDataInternal as JSON, so Clone copies them.
 	local function json(desc, key, default)
 		local ok, text = pcall(get, desc, key)
 		if not ok or text == "" then
@@ -9703,145 +9727,6 @@ return function(host, env, world, heartbeat, signal)
 			return event(o, key)
 		end)
 	end
-	-- GetAccessories lists the accessory properties' items, then the
-	-- AccessoryDescription children, rigid ones with includeRigid.
-	method("HumanoidDescription", "GetAccessories", function(desc, includeRigid)
-		local out = host.listedAccessories(desc, includeRigid)
-		for _, child in desc:GetChildren() do
-			if not child:IsA("AccessoryDescription") then
-				continue
-			elseif child.IsLayered then
-				table.insert(out, {
-					AccessoryType = child.AccessoryType,
-					AssetId = child.AssetId,
-					IsLayered = true,
-					Order = child.Order,
-					Puffiness = child.Puffiness,
-				})
-			elseif includeRigid then
-				table.insert(out, {
-					AccessoryType = child.AccessoryType,
-					AssetId = child.AssetId,
-					IsLayered = false,
-					Position = child.Position,
-					Rotation = child.Rotation,
-					Scale = child.Scale,
-				})
-			end
-		end
-		return out
-	end)
-	function host.listedAccessories(desc, includeRigid)
-		local out = {}
-		for _, item in json(desc, "AccessoryBlob", {}) do
-			local ok, kind = pcall(function()
-				return Enum.AccessoryType[item.AccessoryType]
-			end)
-			table.insert(out, {
-				AccessoryType = if ok then kind else Enum.AccessoryType.Unknown,
-				AssetId = item.AssetId,
-				IsLayered = true,
-				Order = item.Order,
-				Puffiness = item.Puffiness,
-			})
-		end
-		if includeRigid then
-			local props = {}
-			for prop in RIGID do
-				table.insert(props, prop)
-			end
-			table.sort(props)
-			for _, prop in props do
-				local ok, ids = pcall(get, desc, prop)
-				for id in (if ok then ids else ""):gmatch("%d+") do
-					table.insert(out, { AccessoryType = RIGID[prop], AssetId = tonumber(id), IsLayered = false })
-				end
-			end
-		end
-		return out
-	end
-	-- With includeRigidAccessories, entries without an Order replace the rigid
-	-- accessory properties; the rest become the layered accessories.
-	method("HumanoidDescription", "SetAccessories", function(desc, list, includeRigid)
-		if type(list) ~= "table" then
-			error("Argument 1 missing or nil", 2)
-		end
-		local layered, rigid = {}, {}
-		for _, item in ipairs(list) do
-			local kind = item.AccessoryType
-			if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.AccessoryType or type(item.AssetId) ~= "number" then
-				error("Each accessory needs an AccessoryType and an AssetId", 2)
-			end
-			if includeRigid and item.Order == nil then
-				local prop
-				for name, k in RIGID do
-					if k == kind then
-						prop = name
-					end
-				end
-				if not prop then
-					error(`{kind.Name} is not a rigid accessory type`, 2)
-				end
-				rigid[prop] = rigid[prop] or {}
-				table.insert(rigid[prop], tostring(item.AssetId))
-			else
-				table.insert(layered, {
-					AccessoryType = kind.Name,
-					AssetId = item.AssetId,
-					Order = item.Order,
-					Puffiness = item.Puffiness,
-					IsLayered = true,
-				})
-			end
-		end
-		if includeRigid then
-			for prop in RIGID do
-				set(desc, prop, table.concat(rigid[prop] or {}, ","))
-			end
-		end
-		set(desc, "AccessoryBlob", host.encode(layered))
-	end)
-
-	-- Applying a description dresses the character (see dress), sets its Body Colors
-	-- and caches a copy as the Humanoid's HumanoidDescription child.
-	local BODY_COLORS = { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" }
-	local function cacheDescription(h, desc)
-		for _, child in h:GetChildren() do
-			if child:IsA("HumanoidDescription") then
-				child:Destroy()
-			end
-		end
-		local copy = desc:Clone()
-		copy.Name = "HumanoidDescription"
-		local applied, i = host.pendingApplied[h], 0
-		host.pendingApplied[h] = nil
-		for _, child in copy:GetChildren() do
-			if child:IsA("AccessoryDescription") then
-				i += 1
-				host.appliedAccessory[child] = applied and applied[i] or nil
-			end
-		end
-		copy.Parent = h
-		return copy
-	end
-	host.cacheDescription = cacheDescription
-	-- The accessory an applied description's AccessoryDescription put on the
-	-- character, kept even after it leaves, with Studio's errors otherwise. Clients'
-	-- copies of a description the server applied have none.
-	host.pendingApplied, host.appliedAccessory = {}, {}
-	method("AccessoryDescription", "GetAppliedInstance", function(item)
-		local desc = item.Parent
-		if not (desc and desc:IsA("HumanoidDescription")) then
-			error("AccessoryDescription is not parented to a HumanoidDescription. Did you call ApplyDescription()?", 2)
-		elseif not (desc.Parent and desc.Parent:IsA("Humanoid")) then
-			error("HumanoidDescription is not parented to a Humanoid. Did you call ApplyDescription()?", 2)
-		end
-		local acc = host.appliedAccessory[item]
-		if not acc then
-			error("Instance not found in the Humanoid. Check if you called ApplyDescription() on the server or client.", 2)
-		end
-		return acc
-	end)
 	-- MakeupDescription children give the Head one Decal named MakeupDecal, as in
 	-- Studio: a clone of their Instance, or else their AssetId. Several are composed
 	-- into one, lowest Order first and then by AssetId; no texture is drawn, so its
@@ -9921,32 +9806,13 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return decal
 	end)
-	local function applyDescription(h, desc, reset)
-		if typeof(desc) ~= "Instance" or not desc:IsA("HumanoidDescription") then
-			error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
-		end
-		local model = h.Parent
-		env.task.wait()
-		host.dress(h, desc, reset)
-		if model then
-			host.colorBody(model, desc)
-		end
-		cacheDescription(h, desc)
+	function host.descriptionApplied(h, desc)
 		send(h, "ApplyDescriptionFinished", desc)
 	end
-	method("Humanoid", "ApplyDescriptionAsync", function(h, desc)
-		applyDescription(h, desc)
-	end)
-	method("Humanoid", "ApplyDescriptionResetAsync", function(h, desc)
-		applyDescription(h, desc, true)
-	end)
 	host.property("Humanoid", "ApplyDescriptionFinished", function(o)
 		return event(o, "ApplyDescriptionFinished")
 	end)
-	method("Humanoid", "GetAppliedDescription", function(h)
-		local cached = h:FindFirstChildOfClass("HumanoidDescription")
-		return if cached then cached:Clone() else Instance.new("HumanoidDescription")
-	end)
+	local BODY_COLORS = { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" }
 	-- Avatars come from headless.avatars[userId]: a HumanoidDescription, or a table of
 	-- its properties with optional Accessories, Emotes and EquippedEmotes lists.
 	-- Users without one get a blank description. A table's Description, if given, is
@@ -10035,9 +9901,7 @@ return function(host, env, world, heartbeat, signal)
 	host.avatarRig = avatarRig
 	method("Players", "CreateHumanoidModelFromUserIdAsync", function(players, userId)
 		local desc, id = lookupAvatar(userId, "CreateHumanoidModelFromUserIdAsync")
-		local model = makeAvatar(players, desc, avatarRig((headless.avatars or {})[id]))
-		cacheDescription(model.Humanoid, desc)
-		return model
+		return makeAvatar(players, desc, avatarRig((headless.avatars or {})[id]))
 	end)
 	-- Appearance info is a copy of headless.appearanceInfo[userId], or is built from
 	-- the user's avatar: its scales, body colors and the IDs of its rigid
@@ -10095,7 +9959,9 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		local function colorId(key)
-			local ok, color = pcall(get, desc, key)
+			local ok, color = pcall(function()
+				return desc[key]
+			end)
 			return host.brickColor(if ok then color else Color3.fromRGB(163, 162, 165)).Number
 		end
 		return {
@@ -10239,6 +10105,17 @@ return function(host, env, world, heartbeat, signal)
 		[Enum.HumanoidStateType.GettingUp] = true,
 		[Enum.HumanoidStateType.Dead] = true,
 	}
+	-- What an instance has for a property. The library raises for one it has nothing for,
+	-- which takes long.
+	function host.storedValue(o, k)
+		local v = host.quick(o, k)
+		if v ~= host.slowRead then
+			return true, v
+		elseif host.isStored(o, k) and not host.isDestroyed(o) then
+			return false
+		end
+		return pcall(get, o, k)
+	end
 	readExtra = function(o, k)
 		if k == "MaxExtents" and o.ClassName == "Terrain" then
 			return Region3int16.new(Vector3int16.new(-32000, -32000, -32000), Vector3int16.new(32000, 32000, 32000))
@@ -10246,10 +10123,6 @@ return function(host, env, world, heartbeat, signal)
 		if k == "SizeInCells" and o.ClassName == "TerrainRegion" then
 			local copied = host.terrainRegions[o]
 			return if copied then copied.size else Vector3.one
-		end
-		if (RIGID[k] or k == "AccessoryBlob") and o.ClassName == "HumanoidDescription" then
-			local ok, v = pcall(get, o, k)
-			return if ok then v elseif k == "AccessoryBlob" then "[]" else ""
 		end
 		local tween = tweens[o]
 		if tween and (k == "PlaybackState" or k == "Instance" or k == "TweenInfo") then
@@ -10275,14 +10148,14 @@ return function(host, env, world, heartbeat, signal)
 			return get(o, "Velocity")
 		end
 		if (k == "Health" or k == "Jump" or k == "WalkSpeed" or k == "JumpPower") and o.ClassName == "Humanoid" then
-			local ok, v = pcall(get, o, k)
+			local ok, v = host.storedValue(o, k)
 			if ok then
 				return v
 			end
 			return if k == "Health" then 100 elseif k == "Jump" then false elseif k == "WalkSpeed" then 16 else 50
 		end
 		if k == "Sit" and o.ClassName == "Humanoid" then
-			local ok, v = pcall(get, o, k)
+			local ok, v = host.storedValue(o, k)
 			return ok and v or false
 		end
 		if
@@ -10371,6 +10244,7 @@ return function(host, env, world, heartbeat, signal)
 				derived[key] = derived[key] or { list = {}, of = {} }
 				table.insert(derived[key].list, { class = class, read = entry[1], write = entry[2] })
 				derived[key].of, extraKeys[key] = {}, true
+				table.clear(host.routes)
 			end
 		end
 		local function entryFor(o, k)
@@ -10393,6 +10267,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return found or nil
 		end
+		host.entryFor = entryFor
 		local function expect(k, kind, v)
 			if typeof(v) ~= kind then
 				local shown = if kind == "boolean" then "bool" else kind
@@ -10488,7 +10363,27 @@ return function(host, env, world, heartbeat, signal)
 		host.centerOfMass = centerOfMass
 		-- A part's density times its volume: exact for unions, whose balls and
 		-- cylinders are faceted, as in Studio.
-		function host.ownMass(p)
+		-- `quiet` reports no estimate.
+		local PLAIN = { Part = true, WedgePart = true, CornerWedgePart = true, TrussPart = true }
+		local weighed = host.byObject()
+		host.watchChanges(function(o)
+			if weighed[o] then
+				host.keep(weighed, o, nil)
+			end
+		end, { Shape = true, Material = true, CustomPhysicalProperties = true })
+		local massOf
+		function host.ownMass(p, quiet)
+			if not PLAIN[host.classOf(p)] then
+				return massOf(p, quiet)
+			end
+			local size, last = get(p, "Size"), weighed[p]
+			if not last or last.size ~= size then
+				last = { size = size, mass = massOf(p, quiet) }
+				host.keep(weighed, p, last)
+			end
+			return last.mass
+		end
+		function massOf(p, quiet)
 			-- No side counts as thinner than 0.05 studs.
 			local s, shapeType = p.Size:Max(Vector3.one * 0.05), shapeOf(p)
 			local volume = s.X * s.Y * s.Z
@@ -10504,10 +10399,10 @@ return function(host, env, world, heartbeat, signal)
 				volume /= 2
 			elseif p.ClassName == "MeshPart" and host.isDefaultHead(p) then
 				-- The default head is round.
-				volume *= 0.6944
+				volume *= 0.694426
 			elseif shapeType == Enum.PartType.CornerWedge then
 				volume /= 3
-			elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
+			elseif shapeType == nil and not quiet and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
 				host.limit("estimatedMass")
 			end
 			-- A 32-bit number, as every number of a part is.
@@ -10518,6 +10413,8 @@ return function(host, env, world, heartbeat, signal)
 			{ "Y", Enum.NormalId.Top, Enum.NormalId.Bottom },
 			{ "Z", Enum.NormalId.Back, Enum.NormalId.Front },
 		}
+		-- What each material has.
+		local usual = {}
 		derive("BasePart", {
 			-- The root of the part's assembly, or nil outside the Workspace.
 			AssemblyRootPart = {
@@ -10568,7 +10465,17 @@ return function(host, env, world, heartbeat, signal)
 			},
 			CurrentPhysicalProperties = {
 				function(p)
-					return p.CustomPhysicalProperties or PhysicalProperties.new(p.Material)
+					local own = p.CustomPhysicalProperties
+					if own then
+						return own
+					end
+					local material = p.Material
+					local v = usual[material]
+					if not v then
+						v = PhysicalProperties.new(material)
+						usual[material] = v
+					end
+					return v
 				end,
 			},
 			LocalTransparencyModifier = {
@@ -10669,27 +10576,8 @@ return function(host, env, world, heartbeat, signal)
 		derivedProps.degrees = degrees
 		host.derivedProps = derivedProps
 	end
-	-- A HumanoidDescription's body part asset IDs start at 0 and its body colors black,
-	-- as in Roblox. Applying it colors the limbs, loads body part assets (see
-	-- host.setupBody) and keeps the IDs in the applied description.
 	do
 		local derive, expect, stored = derivedProps.derive, derivedProps.expect, derivedProps.stored
-		local entries = {}
-		for _, part in { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg" } do
-			entries[part] = {
-				stored(part, 0),
-				function(_, v)
-					expect(part, "number", v)
-				end,
-			}
-			entries[part .. "Color"] = {
-				stored(part .. "Color", Color3.new(0, 0, 0)),
-				function(_, v)
-					expect(part .. "Color", "Color3", v)
-				end,
-			}
-		end
-		derive("HumanoidDescription", entries)
 		derive("WeldConstraint", { Active = { host.jointActive } })
 		-- A constraint is active while it is enabled and it and both its attachments'
 		-- parts are in the same WorldRoot. The current readings measure the attachments'
@@ -11704,6 +11592,10 @@ return function(host, env, world, heartbeat, signal)
 			end)
 		end
 		local function load(player, description, rig)
+			if description and not game:GetService("StarterPlayer"):FindFirstChild("StarterCharacter") then
+				host.checkDescription(description)
+			end
+			local later = {}
 			appeared[player] = nil
 			local old = player.Character
 			if old then
@@ -11742,8 +11634,7 @@ return function(host, env, world, heartbeat, signal)
 					then Enum.HumanoidRigType.R6
 					elseif choice == Enum.GameAvatarType.PlayerChoice then host.avatarRig((headless.avatars or {})[player.CharacterAppearanceId])
 					else Enum.HumanoidRigType.R15
-				model = makeAvatar(nil, description, kind)
-				cacheDescription(model.Humanoid, description)
+				model = makeAvatar(nil, description, kind, later)
 				-- StarterPlayer's character settings and the player's AutoJumpEnabled start
 				-- the Humanoid, as Roblox documents.
 				do
@@ -11772,6 +11663,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			model.Name = player.Name
+			model.Archivable = false
 			local scripts = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
 			local animate = own and model:FindFirstChild("Animate")
 			if animate and (not host.playing or scripts and scripts:FindFirstChild("Animate")) then
@@ -11780,7 +11672,8 @@ return function(host, env, world, heartbeat, signal)
 			if host.playing then
 				if scripts then
 					for _, obj in scripts:GetChildren() do
-						obj:Clone().Parent = model
+						-- These are copied even when they are not archivable.
+						host.cloneAnyway(obj).Parent = model
 					end
 				end
 				host.defaultCharacterScripts(model, scripts)
@@ -11800,6 +11693,10 @@ return function(host, env, world, heartbeat, signal)
 				model:PivotTo(model:GetPivot() - root.Position)
 			end
 			give(player, model)
+			-- Its accessories come on once CharacterAdded has fired.
+			for _, wear in later do
+				wear()
+			end
 			if shown then
 				appeared[player] = true
 				player.CharacterAppearanceLoaded:fire(model)
@@ -11871,7 +11768,14 @@ return function(host, env, world, heartbeat, signal)
 		method("Player", "LoadCharacterAsync", function(player)
 			queued(player)
 		end)
-		method("Player", "LoadCharacterWithHumanoidDescription", queued)
+		method("Player", "LoadCharacterWithHumanoidDescription", function(player, description)
+			if description == nil then
+				error("Argument 1 missing or nil", 0)
+			elseif typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
+				error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
+			end
+			queued(player, description)
+		end)
 	end)()
 	local function serverOnly(player, name)
 		if host.original(player) then
@@ -11880,8 +11784,10 @@ return function(host, env, world, heartbeat, signal)
 	end
 	method("Player", "LoadCharacterWithHumanoidDescriptionAsync", function(player, description)
 		serverOnly(player, "LoadCharacterWithHumanoidDescriptionAsync")
-		if typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
-			error(`invalid argument #1 (HumanoidDescription expected, got {typeof(description)})`, 2)
+		if description == nil then
+			error("Argument 1 missing or nil", 0)
+		elseif typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
+			error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
 		end
 		local rules = description:FindFirstChildOfClass("AvatarRules")
 		if description.UseAvatarSettings and rules then

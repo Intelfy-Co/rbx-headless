@@ -48,7 +48,7 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 	end
 	-- The client in whose Workspace, and no WorldModel in it, an instance is.
 	local function clientAround(o)
-		local ws = o.Parent and o:FindFirstAncestorWhichIsA("WorldRoot")
+		local ws = o.Parent and host.worldRootOf(o)
 		if not ws or ws == world or ws.ClassName ~= "Workspace" or not host.contextOf then
 			return nil
 		end
@@ -439,8 +439,9 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 	function host.ownWithin(c, model, given)
 		local out = given
 		local copy = c.forward[model]
-		for id, p in own.parts do
-			if own.views[id] == c.view and p.CanCollide and copy and p:IsDescendantOf(copy) then
+		for _, p in if copy then host.partsIn(copy) else {} do
+			local id = own.ids[p]
+			if id and own.views[id] == c.view and p.CanCollide then
 				out = if out == given then table.clone(given or {}) else out
 				table.insert(out, id)
 			end

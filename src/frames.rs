@@ -81,6 +81,33 @@ fn inverse(a: &Mat4) -> CFrame {
     frame(back, -turned(&back, position(a)))
 }
 
+// Which of some boxes, each a place and a size, covers the most ground: the first of equals.
+pub fn widest(boxes: &[(Mat4, Vec3)]) -> Option<CFrame> {
+    let (mut most, mut widest) = (0.0, None);
+    for (cf, size) in boxes {
+        let [x, y, z] = [cf.x_axis, cf.y_axis, cf.z_axis].map(|a| a.truncate());
+        let half = (x * size.x).abs() + (y * size.y).abs() + (z * size.z).abs();
+        let ground = f64::from(half.x) * f64::from(half.z);
+        if ground > most {
+            (most, widest) = (ground, Some(CFrame(*cf)));
+        }
+    }
+    widest
+}
+// The corners of the box around them all that is turned so.
+pub fn spread(turn: &Mat4, boxes: &[(Mat4, Vec3)]) -> Option<(Vec3, Vec3)> {
+    let back = inverse(turn).0;
+    let mut corners = None;
+    for (cf, size) in boxes {
+        let cf = multiply(&back, cf).0;
+        let [x, y, z] = [cf.x_axis, cf.y_axis, cf.z_axis].map(|a| a.truncate().abs());
+        let r = (x * size.x + y * size.y + z * size.z) / 2.0;
+        let (a, b) = (position(&cf) - r, position(&cf) + r);
+        corners = Some(corners.map_or((a, b), |(lo, hi): (Vec3, Vec3)| (lo.min(a), hi.max(b))));
+    }
+    corners
+}
+
 // Plain products, for building a turn out of its three angles. The zeros of a turn about
 // one axis take no part, which shows in the sign of a zero result.
 type Sparse = [[Option<f32>; 3]; 3];

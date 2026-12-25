@@ -276,7 +276,7 @@ return function(host, env)
 				if ok and pivot then
 					o.WorldPivot = pivot.Rotation + center * (center:PointToObjectSpace(pivot.Position) * ratio)
 				end
-				o.Scale = host.scaleOf(o) * ratio
+				host.rawSet(o, "Scale", host.scaleOf(o) * ratio)
 			end
 			for k, power in powersOf(o) or {} do
 				scaleProperty(o, k, power, ratio)
@@ -296,6 +296,6 @@ return function(host, env)
 			end
 		end)
 		host.scalingModel = false
-		m.Scale = n
+		host.rawSet(m, "Scale", n)
 	end)
 end

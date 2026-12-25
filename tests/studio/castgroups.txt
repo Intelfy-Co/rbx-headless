@@ -1,0 +1,10 @@
+Raycast = Ghost:none=false Default=false Ghost=true Other=true Default:none=true Default=true Ghost=false Other=true Other:none=true Default=true Ghost=true Other=true
+Blockcast = Ghost:none=false Default=false Ghost=true Other=true Default:none=true Default=true Ghost=false Other=true Other:none=true Default=true Ghost=true Other=true
+Spherecast = Ghost:none=false Default=false Ghost=true Other=true Default:none=true Default=true Ghost=false Other=true Other:none=true Default=true Ghost=true Other=true
+Shapecast = Ghost:none=false Default=false Ghost=true Other=true Default:none=true Default=true Ghost=false Other=true Other:none=true Default=true Ghost=true Other=true
+FindPartOnRay = nil Default
+FindPartOnRayWithIgnoreList = nil Default
+FindPartOnRayWithWhitelist = nil Default
+overlaps = 0 Default=0 Ghost=1 0 Default=0 Ghost=1 0 Default=0 Ghost=1 1 Default=1 Ghost=0 1 Default=1 Ghost=0 1 Default=1 Ghost=0
+regions = 0 true 0 0 true 0
+the older parts by group = 60.0 61.1

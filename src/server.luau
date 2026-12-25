@@ -716,8 +716,11 @@ do
 	end
 end
 host.accessories(host, shared)
+host.dressing(host, shared)
+host.bodyrig(host, shared)
 host.avatarRules(host)
 host.characterScripts(host)
+host.playerScripts(host)
 host.dataStoreOptions()
 -- While the layout, a picture or a click is worked out, an instance's properties read as
 -- styled, through the index below, and it has the components its styles give it.
@@ -787,7 +790,10 @@ host.keyframes(host, shared)
 host.ik(host, shared, heartbeat)
 logPrint, logWarn = host.printers(game, writePrint, writeWarn)
 host.handles(host, shared)
+host.archivable(host)
 host.touches(host, shared)
+host.status(host)
+host.descriptions(host)
 host.unreleased(host, shared)
 host.composition(host)
 -- Events wait for the next resumption point where the place asks for it, as Studio's
@@ -876,8 +882,7 @@ local function compile(src, name, script, path, isTest, context)
 	context = context or server
 	local cache, loading = context.cache, context.loading
 	local env = setmetatable({ script = script }, { __index = context.globals })
-	-- The local input adapter shares its Enable and Disable state with the default
-	-- controls.
+	-- The default PlayerModule answers with the simulator's own controls.
 	if context.controls and script == context.controls then
 		env.__controls = context.controlState
 	end
@@ -914,9 +919,6 @@ local function compile(src, name, script, path, isTest, context)
 				error("Attempted to call require with invalid argument(s).", 0)
 			end
 			key, module, label = target, target, target:GetFullName()
-		end
-		if context.controls and context.controls == key then
-			host.limit("keyboardControls")
 		end
 		if cache[key] ~= nil then
 			return cache[key]
@@ -1174,6 +1176,9 @@ function headless.play(count, serverOnly)
 	if not workspace:FindFirstChildOfClass("Terrain") then
 		Instance.new("Terrain").Parent = workspace
 	end
+	if not serverOnly then
+		host.defaultPlayerScripts()
+	end
 	local names = headless.boot()
 	host.joining = true
 	-- StarterCharacterScripts can contain ordinary server scripts as well.
@@ -1247,6 +1252,7 @@ end
 do
 	local native, phases = host.nativeGet, host.phases
 	local classes = host.classes
+	local routes, readSlot, slow, derivedNil = host.routes, host.readSlot, host.slowRead, host.derivedNil
 	-- What a part holds is what it reads, and a class has one function for a method.
 	local SOLID =
 		{ Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Massless = true, Material = true, Reflectance = true, RootPriority = true, Size = true }
@@ -1258,6 +1264,10 @@ do
 			"FindFirstAncestorOfClass",
 			"FindFirstAncestorWhichIsA",
 			"FindFirstChild",
+			"GetAttribute",
+			"GetAttributeChangedSignal",
+			"GetPropertyChangedSignal",
+			"SetAttribute",
 			"FindFirstChildOfClass",
 			"FindFirstChildWhichIsA",
 			"GetChildren",
@@ -1304,6 +1314,23 @@ do
 					known[class] = fn
 				end
 				return fn
+			end
+			local of = routes[class]
+			local route = of and of[k]
+			if route == nil then
+				route = host.routeOf(o, class, k)
+			end
+			if type(route) == "number" then
+				local v = readSlot(o, route)
+				if v ~= nil and v ~= slow then
+					return v
+				end
+			elseif route then
+				-- What it raises, and nil, are for the functions above to deal with.
+				local ok, v = pcall(route, o)
+				if ok and v ~= nil and type(v) ~= "function" then
+					return if v == derivedNil then nil else v
+				end
 			end
 			return index(o, k)
 		end

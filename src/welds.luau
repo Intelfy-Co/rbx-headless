@@ -75,7 +75,7 @@ return function(host, env)
 		end
 	end
 	local function worldOf(o)
-		return o:FindFirstAncestorWhichIsA("WorldRoot")
+		return host.worldRootOf(o)
 	end
 	-- Joints that loaded with the place are found when one of its parts first moves.
 	local function scan(root)
@@ -609,5 +609,7 @@ return function(host, env)
 				settle(j)
 			end
 		end
-	end, HEARD)
+	end, HEARD, function(class, key)
+		return key ~= "Parent" or host.partial(class) or "inside"
+	end)
 end

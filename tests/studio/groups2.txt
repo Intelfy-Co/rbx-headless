@@ -1,0 +1,8 @@
+one then none false false = Blue/0 1:Blue/1 0:Blue/0 2:Blue/2 0:Blue/0 0:Blue/0 Blue/0
+one then none false true = Blue/0 1:Blue/1 0:Blue/0 2:Blue/2 0:Blue/0 0:Blue/0 Blue/0
+one then none true false = Blue/2 1:Blue/1truetrue 0:Blue/0truetrue 2:Blue/2falsefalse 0:Blue/0truetrue 0:Blue/0truetrue Blue/0
+one then none true true = Blue/2 1:Blue/1truetrue 0:Blue/0truetrue 2:Blue/2falsefalse 0:Blue/0truetrue 0:Blue/0truetrue Blue/0
+none at once = Blue/0truetrue Blue/0truetrue Blue/0 Blue/2falsefalse Blue/2 Blue/2
+in and out = Blue/0 Blue/2 Blue/2 Red/2 Red/1 Blue/2 Blue/2 Blue/2
+an id then in = 0:Default/0>Default/0truetrue 1:Default/1>Default/1truetrue 2:Default/2>Default/2falsefalse 5:Default/5>Default/5truetrue 0:Blue/0>Blue/2falsefalse 1:Blue/1>Blue/2falsefalse 2:Blue/2>Blue/2falsefalse 5:Blue/5>Blue/2falsefalse 0:Unheard/0>Unheard/-1truetrue 1:Unheard/1>Unheard/-1truetrue 2:Unheard/2>Unheard/-1truetrue 5:Unheard/5>Unheard/-1truetrue
+a name after an id = Red/2 Red/2 Default/0 Red/1 Red/2 Default/0

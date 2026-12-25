@@ -6950,6 +6950,28 @@ fn play_delivers_events_sent_from_player_added() {
 }
 
 #[test]
+fn a_repeating_tween_loses_what_each_round_ran_over() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = Instance.new("Part", workspace)
+        local info = TweenInfo.new(0.02, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 19)
+        local t = game:GetService("TweenService"):Create(p, info, { Transparency = 1 })
+        local frames = 0
+        game:GetService("RunService").Heartbeat:Connect(function() frames += 1 end)
+        t:Play()
+        t.Completed:Wait()
+        -- Two frames a round, not the 24 that 0.4 seconds are.
+        assert(frames >= 39 and frames <= 41, frames)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_clients_load_after_replicated_first_and_frames_step() {
     let root = tempfile::tempdir().unwrap();
     for (name, source) in [
@@ -6995,7 +7017,7 @@ fn play_clients_load_after_replicated_first_and_frames_step() {
             local rs = headless.clientGame(p).ReplicatedStorage
             assert(rs:GetAttribute("boot") == "false/true", rs:GetAttribute("boot"))
             assert(rs:GetAttribute("main") == true and rs:GetAttribute("frames") > 30 and rs:GetAttribute("dt") > 0)
-            assert(game:IsLoaded() and steps > 30)
+            assert(not game:IsLoaded() and steps > 30)
             -- A player's appearance loads with each character.
             local seen
             p.CharacterAppearanceLoaded:Connect(function() seen = p:HasAppearanceLoaded() end)
@@ -7023,7 +7045,7 @@ fn play_clients_load_after_replicated_first_and_frames_step() {
             "-e",
             r#"
             local loaded = headless.client(game.Players.Player1, "return game:IsLoaded()")
-            assert(loaded and game:IsLoaded())
+            assert(loaded and not game:IsLoaded())
             local fired = false
             game.Loaded:Connect(function() fired = true end)
             task.wait()
@@ -9061,6 +9083,8 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
         local h,root=m.Humanoid,m.HumanoidRootPart
         local jumping=Enum.HumanoidStateType.Jumping
         local changes={}
+        -- The states the server turns off count while it runs the character itself.
+        root:SetNetworkOwner(nil)
         h.StateEnabledChanged:Connect(function(s,on) table.insert(changes,{s,on}) end)
         task.wait(0.5)
         local y=root.Position.Y
@@ -9777,7 +9801,8 @@ fn characters_pick_up_tools_they_touch() {
         local folder = Instance.new("Folder")
         folder.Parent = workspace
         local bow = tool("Bow", 10, folder, false)
-        task.wait(0.5)
+        -- It has landed: a walk that begins in a fast fall ends far from its goal.
+        task.wait(1.5)
         assert(bow.Parent == folder)
         h:MoveTo(Vector3.new(15, 0, 0))
         h.MoveToFinished:Wait()
@@ -10384,9 +10409,10 @@ fn play_impulses_mass_and_touching_parts() {
         task.wait(0.1)
         assert(root.AssemblyLinearVelocity.X == 0, tostring(root.AssemblyLinearVelocity))
         headless.client(p, `game.Players.LocalPlayer.Character.UpperTorso:ApplyImpulse(Vector3.new({mass * 60}, 0, 0))`)
-        -- It shows once physics steps, less the frame's own friction.
+        -- It shows once physics steps. The walk brakes it from the middle of that frame on:
+        -- Studio showed 53.0 for a push of 60 on 2026-12-25.
         task.wait()
-        assert(math.abs(root.AssemblyLinearVelocity.X - 60) < 0.01, tostring(root.AssemblyLinearVelocity))
+        assert(math.abs(root.AssemblyLinearVelocity.X - 53) < 0.1, tostring(root.AssemblyLinearVelocity))
         task.wait(0.3)
         -- A humanoid soon walks off a push.
         assert(root.Position.X - start.X > 1.5, tostring(root.Position - start))
@@ -11358,7 +11384,7 @@ fn play_control_adapter_tracks_pressed_keys() {
             ctl:Disable()
             return ctl:GetMoveVector()==Vector3.zero
         ]]))
-        assert(headless.status().limits.keyboardControls==1)
+        assert(headless.status().limits.keyboardControls==nil)
     "#,
         ],
         0,
@@ -17928,7 +17954,7 @@ fn default_bodies_are_built_as_in_studio() {
         local r6, r15 = make("R6"), make("R15")
         assert(names(r6) == "Head,Torso,Left Arm,Right Arm,Left Leg,Right Leg,Humanoid,HumanoidRootPart,Animate,Body Colors", names(r6))
         assert(names(r15) == "HumanoidRootPart,LeftHand,RightHand,LeftLowerArm,RightLowerArm,LeftUpperArm,RightUpperArm,LeftFoot,LeftLowerLeg,UpperTorso,LeftUpperLeg,RightFoot,RightLowerLeg,LowerTorso,RightUpperLeg,Humanoid,Head,Animate,Body Colors", names(r15))
-        assert(names(r15.Humanoid) == "Animator,BodyTypeScale,BodyProportionScale,BodyWidthScale,BodyHeightScale,BodyDepthScale,HeadScale,HumanoidDescription", names(r15.Humanoid))
+        assert(names(r15.Humanoid) == "Status,Animator,BodyTypeScale,BodyProportionScale,BodyWidthScale,BodyHeightScale,BodyDepthScale,HeadScale,HumanoidDescription", names(r15.Humanoid))
         assert(r15.Name == "Player" and r15.PrimaryPart == r15.HumanoidRootPart and r6.PrimaryPart == r6.Head)
         local head = r15.Head
         assert(head.ClassName == "MeshPart" and head.MeshId ~= "" and head.FaceControls and head:FindFirstChildOfClass("WrapTarget"))
@@ -18035,15 +18061,13 @@ falserbxassetid://3360689775]==], answers)
         task.wait(0.5)
         local rel = humanoid:GetRelativeVelocityAtFloor()
         assert((rel - (model.HumanoidRootPart.AssemblyLinearVelocity - Vector3.new(0, 0, 4))).Magnitude < 1e-4, tostring(rel))
-        -- Replacing a body part keeps its name, place and joints.
+        -- A new body part keeps its name and is joined by its rig attachment.
         local hand = model.LeftHand
-        local weld = Instance.new("Weld")
-        weld.C0 = model.LeftLowerArm.CFrame:ToObjectSpace(hand.CFrame)
-        weld.Part0, weld.Part1, weld.Parent = model.LeftLowerArm, hand, model.LeftLowerArm
         local newHand = Instance.new("Part")
+        newHand.Name = "LeftHand"
+        Instance.new("Attachment", newHand).Name = "LeftWristRigAttachment"
         assert(humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.LeftHand, newHand))
-        assert(newHand.Name == "LeftHand" and newHand.Parent == model and hand.Parent == nil and weld.Part1 == newHand)
-        assert(newHand.CFrame:FuzzyEq(hand.CFrame, 1e-3))
+        assert(newHand.Parent == model and hand.Parent == nil and newHand:FindFirstChild("LeftWristBallSocket"))
         local wrist = newHand:FindFirstChild("LeftWrist")
         assert(wrist and wrist.Attachment1.Parent == newHand and wrist.Attachment1.Name == "LeftWristRigAttachment")
         assert(humanoid:GetBodyPartR15(newHand) == Enum.BodyPartR15.LeftHand)
@@ -18082,8 +18106,8 @@ falserbxassetid://3360689775]==], answers)
         assert(not model.UpperTorso:FindFirstChild("Neck"))
         humanoid:BuildRigFromAttachments()
         -- The rig's three waist attachments, its cage and original size, the two
-        -- above and Root.
-        assert(#model.LowerTorso:GetChildren() == 8, #model.LowerTorso:GetChildren())
+        -- above, Root, and what keeps it off the upper arms and lower legs.
+        assert(#model.LowerTorso:GetChildren() == 12, #model.LowerTorso:GetChildren())
         -- Without an avatar collider, the normal Dead state decides collision.
         assert(humanoid:GetCanCollideOnDeath(model.Head, true) == true)
         assert(humanoid:GetCanCollideOnDeath(model.HumanoidRootPart, false) == false)
@@ -18405,7 +18429,7 @@ fn avatar_accessory_and_clothing_rules_override_strip_and_limit() {
         local function hat(name, size, kind)
             local a = Instance.new("Accessory")
             a.Name, a.AccessoryType = name, kind or Enum.AccessoryType.Hat
-            local handle = Instance.new("Part")
+            local handle = Instance.new("MeshPart")
             handle.Name, handle.Size, handle.Parent = "Handle", size, a
             Instance.new("Attachment", handle).Name = "HatAttachment"
             for _, class in { "Sound", "Script", "LocalScript", "ModuleScript", "ParticleEmitter", "PointLight", "Beam", "Fire" } do
@@ -18798,7 +18822,7 @@ fn accessory_descriptions_apply_and_report_their_accessories() {
         local function accessory(name, attachment, layered)
             local acc = Instance.new("Accessory")
             acc.Name = name
-            local handle = Instance.new("Part")
+            local handle = Instance.new("MeshPart")
             handle.Name, handle.Size, handle.Parent = "Handle", V(1, 1, 1), acc
             Instance.new("Attachment", handle).Name = attachment
             if layered then
@@ -18825,11 +18849,12 @@ fn accessory_descriptions_apply_and_report_their_accessories() {
         assert(not ok and err:find("not parented to a Humanoid"), err)
         ok, err = pcall(Instance.new("AccessoryDescription").GetAppliedInstance, Instance.new("AccessoryDescription"))
         assert(not ok and err:find("not parented to a HumanoidDescription"), err)
-        -- Applying wears a clone of the Instance and the asset, and corrects IsLayered.
+        -- Applying wears a clone of the Instance and the asset, and corrects IsLayered in
+        -- the copy the Humanoid keeps.
         local model = game.Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R15)
         assert(model:FindFirstChild("Crown") and model.Crown ~= hat.Instance and model:FindFirstChild("Cape"))
-        assert(cape.IsLayered == true and hat.IsLayered == false)
         local cached = model.Humanoid.HumanoidDescription
+        assert(cape.IsLayered == false and cached:GetChildren()[2].IsLayered == true)
         local items = {}
         for _, child in cached:GetChildren() do
             table.insert(items, child)
@@ -19033,20 +19058,23 @@ fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
         desc:SetEquippedEmotes({ { Slot = 5, Name = "Wave" } })
         assert(desc:GetEquippedEmotes()[1].Slot == 5)
 
-        assert(desc.HatAccessory == "" and desc.AccessoryBlob == "[]" and #desc:GetAccessories(true) == 0)
+        assert(desc.HatAccessory == "" and #desc:GetAccessories(true) == 0 and #desc:GetChildren() == 0)
         desc:SetAccessories({
             { AccessoryType = Enum.AccessoryType.Hat, AssetId = 10 },
             { AccessoryType = Enum.AccessoryType.Hat, AssetId = 11 },
             { AccessoryType = Enum.AccessoryType.Jacket, AssetId = 20, Order = 1, Puffiness = 0.5 },
         }, true)
-        assert(desc.HatAccessory == "10,11")
+        -- The strings list the children from the last.
+        assert(desc.HatAccessory == "11,10")
         local layered = desc:GetAccessories(false)
         assert(#layered == 1 and layered[1].AccessoryType == Enum.AccessoryType.Jacket and layered[1].IsLayered)
         assert(layered[1].Order == 1 and layered[1].Puffiness == 0.5)
         local all = desc:GetAccessories(true)
-        assert(#all == 3 and all[2].AccessoryType == Enum.AccessoryType.Hat and all[3].AssetId == 11 and not all[3].IsLayered)
-        local ok, err = pcall(desc.SetAccessories, desc, { { AccessoryType = Enum.AccessoryType.Jacket, AssetId = 1 } }, true)
-        assert(not ok and err:find("not a rigid accessory type"), err)
+        assert(#all == 3 and all[1].AccessoryType == Enum.AccessoryType.Hat and all[2].AssetId == 11 and not all[2].IsLayered)
+        -- Clothes without an Order are left out.
+        local other = Instance.new("HumanoidDescription")
+        other:SetAccessories({ { AccessoryType = Enum.AccessoryType.Jacket, AssetId = 1 } }, true)
+        assert(#other:GetAccessories(true) == 0)
 
         -- Copies keep emotes and accessories.
         local copy = desc:Clone()
@@ -19063,15 +19091,15 @@ fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
         humanoid.ApplyDescriptionFinished:Connect(function(applied) finished = applied end)
         local before = os.clock()
         humanoid:ApplyDescriptionAsync(desc)
-        assert(os.clock() > before and finished == desc)
+        assert(os.clock() > before and finished == humanoid.HumanoidDescription)
         assert(p.Character.Head.Color == Color3.new(1, 0, 0) and p.Character.LeftHand.Color == Color3.new(0, 0, 1))
         local applied = humanoid:GetAppliedDescription()
         assert(applied ~= desc and applied.HeadColor == desc.HeadColor and applied:GetEmotes().Wave[1] == 1)
-        assert(#humanoid:GetChildren() > 0 and humanoid:FindFirstChildOfClass("HumanoidDescription").HatAccessory == "10,11")
+        assert(#humanoid:GetChildren() > 0 and humanoid:FindFirstChildOfClass("HumanoidDescription").HatAccessory == "11,10")
         desc.HeadColor = Color3.new(0, 1, 0)
         humanoid:ApplyDescriptionResetAsync(desc)
         assert(p.Character.Head.Color == Color3.new(0, 1, 0))
-        ok, err = pcall(humanoid.ApplyDescriptionAsync, humanoid, Instance.new("Part"))
+        local ok, err = pcall(humanoid.ApplyDescriptionAsync, humanoid, Instance.new("Part"))
         assert(not ok and err:find("expected 'HumanoidDescription' instance type"), err)
 
         -- User avatars come from fixtures.
@@ -19295,19 +19323,19 @@ fn mobile_action_buttons_and_bound_action_info() {
             assert(button.Position == UDim2.fromScale(0.5, 0.25))
             local info = cas:GetBoundActionInfo("Honk")
             assert(info.title == "Beep" and info.image == "rbxassetid://7" and info.description == "Sound the horn")
-            -- The default camera's three actions sit below them at Medium priority.
-            assert(info.createTouchButton == true and info.priorityLevel == 2000 and info.stackOrder == 5)
+            -- Roblox's own interface and the default camera have eight below them.
+            assert(info.createTouchButton == true and info.priorityLevel == 2000 and info.stackOrder == 10)
             assert(#info.inputTypes == 2 and info.inputTypes[2] == Enum.UserInputType.MouseButton1)
             local low = cas:GetBoundActionInfo("Low")
             assert(low.stackOrder == 1 and low.priorityLevel == 5 and low.createTouchButton == nil and low.title == nil)
             assert(next(cas:GetBoundActionInfo("Missing")) == nil)
             local all = cas:GetAllBoundActionInfo()
-            assert(all.Late.stackOrder == 6 and all.Honk.stackOrder == 5 and all.RbxCameraKeypress.priorityLevel == 2000)
+            assert(all.Late.stackOrder == 11 and all.Honk.stackOrder == 10 and all.RbxCameraKeypress.priorityLevel == 2000)
             assert(not pcall(cas.GetBoundActionInfo, cas))
             -- Rebinding clears the customization and moves the action up the stack.
             cas:BindAction("Honk", function() end, false, Enum.KeyCode.H)
             info = cas:GetBoundActionInfo("Honk")
-            assert(info.title == nil and info.stackOrder == 6 and button.Parent == nil and cas:GetButton("Honk") == nil)
+            assert(info.title == nil and info.stackOrder == 11 and button.Parent == nil and cas:GetButton("Honk") == nil)
             for i = 1, 8 do
                 cas:BindAction("Touch" .. i, function() end, true, Enum.KeyCode.F)
             end
@@ -19531,6 +19559,64 @@ fn animation_curves_sample_as_studio_does() {
         task.wait(0.1)
         assert(math.abs(headless.client(player, read) - c:GetValueAtTime(1.5)) < 1e-6)
         near(headless.client(player, "return game:GetService('ReplicatedStorage').Shake.Length"), 6)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn older_places_open_their_descriptions_and_rollout_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    // The answers are Studio's for this file on 2026-12-25.
+    fs::write(
+        dir.path().join("place.rbxlx"),
+        r#"<roblox version="4">
+	<Item class="StarterPlayer" referent="0">
+		<Properties><string name="Name">StarterPlayer</string><token name="AvatarJointUpgrade_SerializedRollout">1</token></Properties>
+	</Item>
+	<Item class="ReplicatedStorage" referent="1">
+		<Properties><string name="Name">ReplicatedStorage</string></Properties>
+		<Item class="HumanoidDescription" referent="2">
+			<Properties>
+				<string name="Name">Old</string>
+				<string name="HatAccessory">5,6</string>
+				<string name="AccessoryBlob">[{"AssetId":61,"AccessoryType":"Shirt","Order":3,"Puffiness":0.5}]</string>
+				<int64 name="Head">5</int64>
+				<Color3 name="HeadColor"><R>1</R><G>0</G><B>0</B></Color3>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>"#,
+    )
+    .unwrap();
+    invoke(
+        dir.path(),
+        &[
+            "-p",
+            "place.rbxlx",
+            "-e",
+            r#"
+        local old = game:GetService("ReplicatedStorage").Old
+        assert(old.HatAccessory == "5,6" and old.Head == 5 and old.HeadColor == Color3.new(1, 0, 0))
+        local kinds = {}
+        for _, child in old:GetChildren() do
+            table.insert(kinds, if child:IsA("BodyPartDescription") then child.BodyPart.Name else child.AccessoryType.Name .. child.AssetId)
+        end
+        table.sort(kinds)
+        assert(table.concat(kinds, " ") == "Hat5 Hat6 Head Shirt61", table.concat(kinds, " "))
+        assert(old:GetAccessories(false)[1].Order == 3 and old:GetAccessories(false)[1].Puffiness == 0.5)
+        -- With the avatar joint upgrade off, a rig is built of Motor6Ds alone.
+        local model = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        model.LeftHand.LeftWrist:Destroy()
+        model.Humanoid:BuildRigFromAttachments()
+        local count = 0
+        for _, o in model:GetDescendants() do
+            count += if o:IsA("Motor6D") then 1 else 0
+            assert(not o:IsA("Constraint") and not o:IsA("NoCollisionConstraint"))
+        end
+        local wrist = model.LeftHand.LeftWrist
+        assert(count == 15 and wrist.Part0 == model.LeftLowerArm and wrist.C1 == model.LeftHand.LeftWristRigAttachment.CFrame)
     "#,
         ],
         0,
@@ -21325,7 +21411,7 @@ fn older_collision_group_ids_match_studio() {
         assert(physics:CollisionGroupContainsPart("Players", part))
         assert(part:Clone().CollisionGroupId == 1)
         part.CollisionGroupId = 0
-        assert(not hit() and part.CollisionGroupId == 2)
+        assert(hit() and part.CollisionGroupId == 0)
         part.CollisionGroup = "Default"
         assert(part.CollisionGroupId == 0)
         part.CollisionGroupId = 2
@@ -28738,6 +28824,28 @@ fn robloxs_own_interface_is_drawn_over_the_screen() {
             why
         )
         "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn clones_leave_out_what_is_not_archivable() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"local model = Instance.new("Model")
+           local kept, left = Instance.new("Part", model), Instance.new("Part", model)
+           kept.Name, left.Name = "Kept", "Left"
+           left.Archivable = false
+           model.PrimaryPart = left
+           local copy = model:Clone()
+           assert(#copy:GetChildren() == 1 and copy:FindFirstChild("Kept"))
+           model.Archivable = false
+           assert(model:Clone() == nil)
+           assert(Enum.KeyCode.Unknown == Enum.KeyCode.None)
+           assert(Enum.Material.Aluminum == Enum.Material.Foil)"#,
         ],
         0,
     );

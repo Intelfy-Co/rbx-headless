@@ -572,7 +572,9 @@ return function(host, env)
 				end
 			end
 		end
-	end, { Parent = true })
+	end, { Parent = true }, function(class)
+		return class == "InputBinding" or class == "InputAction" or class == "InputContext" or "inside"
+	end)
 	local BINDS = { Type = true, KeyCode = true, PrimaryModifier = true, SecondaryModifier = true, UIButton = true, UIModifier = true }
 	for _, k in { "Up", "Down", "Left", "Right", "Forward", "Backward", "PointerIndex" } do
 		BINDS[k] = true

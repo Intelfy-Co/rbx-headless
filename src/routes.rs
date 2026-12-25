@@ -616,9 +616,12 @@ impl Search<'_> {
                 let tile = self.tile(t);
                 let mut best: Option<(f32, V, usize)> = None;
                 for &i in &tile.order {
-                    let (off, y) = tile.over(i, at.x, at.z);
                     let (lo, hi) = tile.heights(i);
-                    if off >= 1e-3 || !meets(at.y, 1., lo, hi) {
+                    if !tile.may_hold(i, at.x, at.z) || !meets(at.y, 1., lo, hi) {
+                        continue;
+                    }
+                    let (off, y) = tile.over(i, at.x, at.z);
+                    if off >= 1e-3 {
                         continue;
                     }
                     let d = far_from(tile.holds(i, at.x, at.z), off, y - at.y);
@@ -793,14 +796,17 @@ impl Search<'_> {
         let tile = self.tile(t);
         (0..tile.polygons.len()).any(|i| {
             let (lo, hi) = tile.heights(i);
-            tile.over(i, at.x, at.z).0 < 1e-3 && meets(at.y, 1., lo, hi)
+            tile.may_hold(i, at.x, at.z)
+                && meets(at.y, 1., lo, hi)
+                && tile.over(i, at.x, at.z).0 < 1e-3
         })
     }
     // Whether the mesh covers the middle of a column between two heights.
     fn lies(&self, x: i32, z: i32, between: std::ops::Range<f32>) -> bool {
         let tile = self.tile((x.div_euclid(TILE), z.div_euclid(TILE)));
         let at = (x as f32 + 0.5, z as f32 + 0.5);
-        (0..tile.polygons.len()).any(|i| {
+        let mut near = (0..tile.polygons.len()).filter(|i| tile.may_hold(*i, at.0, at.1));
+        near.any(|i| {
             let (off, y) = tile.over(i, at.0, at.1);
             off < 1e-3 && between.contains(&y)
         })
@@ -811,6 +817,7 @@ impl Search<'_> {
         let t = (t(at.x), t(at.z));
         let tile = self.tile(t);
         let over = (tile.order.iter().copied())
+            .filter(|i| tile.may_hold(*i, at.x, at.z))
             .map(|i| (i, tile.over(i, at.x, at.z)))
             .filter(|(_, (off, _))| *off < 1e-3)
             .filter(|(i, (_, y))| near(at.y - y) && self.price((t, *i)).is_some());
