@@ -242,8 +242,9 @@ return function(host, method, env)
 	-- LocalizedText is the Text, translated on a client when AutoLocalize is on for the
 	-- object and its GUI ancestors, and what is shown; ContentText is the Text itself
 	-- without rich text markup, which is also what a translation is looked up for.
-	-- TextBounds and TextFits are what the text comes to for objects under a PlayerGui,
-	-- where Roblox renders them, and are zero and false elsewhere. Font follows
+	-- TextBounds and TextFits are what the text comes to for objects under a PlayerGui
+	-- or an interface in the Workspace, where Studio renders them, and are zero and false
+	-- elsewhere. Font follows
 	-- FontFace. No text is shaped, so OpenTypeFeaturesError stays empty, as on a label
 	-- Roblox has not drawn.
 	local function localized(o)
@@ -374,13 +375,26 @@ return function(host, method, env)
 	local function bounds(o)
 		if not o:FindFirstAncestorOfClass("PlayerGui") then
 			-- A client also draws what stands in its Workspace.
+			-- In Studio the server does too.
 			local root = o:FindFirstAncestorOfClass("DataModel")
-			if not root or root == env.game or not o:FindFirstAncestorOfClass("Workspace") then
+			if not root or not o:FindFirstAncestorOfClass("Workspace") or not o:FindFirstAncestorWhichIsA("LayerCollector") then
 				return Vector2.zero, false
 			end
 		end
 		local box = host.textBox(o)
+		local text = shown(o)
+		if marked(o) and plain(text) == "" then
+			-- Rich text that comes to nothing is as high as its size, or 8 when that is
+			-- to be found.
+			return Vector2.new(0, if o.TextScaled then 8 else math.max(1, math.floor(o.TextSize * host.guiScale(o) + 1e-4))), true
+		end
+		-- An empty TextBox tells of its placeholder.
+		local before = instead
+		if o.ClassName == "TextBox" and text == "" and o.PlaceholderText ~= "" then
+			instead = o.PlaceholderText
+		end
 		local w, h, fits = extent(o, box.X, box.Y)
+		instead = before
 		-- An object that sizes itself keeps what its text did in the room it was measured in.
 		local room = o.AutomaticSize ~= Enum.AutomaticSize.None and host.textRoom(o)
 		if room then
