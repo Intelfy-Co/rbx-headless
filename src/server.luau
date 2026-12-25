@@ -47,8 +47,20 @@ do
 	end
 end
 local method, property = host.method, host.property
+-- A script that builds or clears a place in one go leaves garbage faster than Luau
+-- collects it, so whatever goes over many instances counts them here.
+do
+	local since = 0
+	function host.tidied()
+		since += 1
+		if since == 500 then
+			since = 0
+			host.tidy()
+		end
+	end
+end
 local task, signal, heartbeat, run, clock, testTask, sleep, within, setSampler, invoke, phases, beatTime =
-	scheduler(host.tidy)
+	scheduler(host.tidy, host.tidied)
 host.heartbeatTime = beatTime
 -- Every DataModel starts with the services Studio creates for a place, with the
 -- Workspace's Camera and Terrain and StarterPlayer's script containers, so

@@ -737,6 +737,7 @@ return function(host, env, world, heartbeat, signal)
 			for _, p in world:GetDescendants() do
 				if isPart(p) and p.ClassName ~= "Terrain" and (host.brute or p.CanQuery or p.CanCollide) then
 					update(p)
+					host.tidied()
 				end
 			end
 			host.markOwn()
@@ -1450,6 +1451,7 @@ return function(host, env, world, heartbeat, signal)
 		host.keep(host.ownSignals, o, nil)
 		host.pinned[o] = nil
 		drop(o)
+		host.tidied()
 	end
 	-- Change listeners: collections here, styles once services have loaded.
 	do
@@ -1468,6 +1470,7 @@ return function(host, env, world, heartbeat, signal)
 			onQuery(o, key)
 		end
 		onQuery = function(o, key)
+			host.tidied()
 			local list = heard[key]
 			if not list then
 				list = {}
@@ -2072,13 +2075,14 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- Nor does it replicate, so a client keeps what it changed.
 		local same = false
-		if host.replicate and k ~= "Parent" and not known then
+		local sent = host.replicate and (k == "Parent" or host.sentOn(obj, k))
+		if sent and k ~= "Parent" and not known then
 			same, prior = pcall(get, obj, k)
 		elseif known then
 			same = true
 		end
 		set(obj, k, v)
-		if host.replicate and not (same and prior == get(obj, k)) then
+		if sent and not (same and prior == get(obj, k)) then
 			host.replicate(obj, k)
 		end
 		if k == "Parent" then
@@ -6253,17 +6257,28 @@ return function(host, env, world, heartbeat, signal)
 			return nextKey
 		end
 		-- The living humanoid whose model, with a HumanoidRootPart, holds a part.
+		-- While the assemblies regroup, each parent is asked once for all its parts.
+		local ownerIn
 		local function livingOwner(p)
-			local node = p.Parent
+			local parent = p.Parent
+			local known = ownerIn and parent and ownerIn[parent]
+			if known ~= nil then
+				return known or nil
+			end
+			local node, owner = parent, nil
 			while node and node.ClassName ~= "Workspace" do
 				local h = node:IsA("Model") and node:FindFirstChildOfClass("Humanoid")
 				if h then
 					local root = node:FindFirstChild("HumanoidRootPart")
-					return if host.loose(h) or not (root and isPart(root)) then nil else h
+					owner = if host.loose(h) or not (root and isPart(root)) then nil else h
+					break
 				end
 				node = node.Parent
 			end
-			return nil
+			if ownerIn and parent then
+				ownerIn[parent] = owner or false
+			end
+			return owner
 		end
 		-- Characters, accessories and held tools move with their character, unless
 		-- the humanoid is dead or in the Physics state. Parts that no rigid joint holds
@@ -7191,7 +7206,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- Group the Workspace's parts by enabled rigid joints, in tree order.
 		local ownLimbs = {}
-		local function rebuild()
+		local function regrouped()
 			topology = false
 			local list, index, joined, held = {}, {}, {}, {}
 			local nested = client ~= nil
@@ -7348,6 +7363,11 @@ return function(host, env, world, heartbeat, signal)
 					syncStatic(id, want)
 				end
 			end
+		end
+		local function rebuild()
+			ownerIn = {}
+			regrouped()
+			ownerIn = nil
 		end
 		-- Script edits: a moved or reshaped part rebuilds its body from where its parts
 		-- are now, and joints, anchoring and the tree regroup the assemblies.

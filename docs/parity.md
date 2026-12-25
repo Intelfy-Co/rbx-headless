@@ -771,6 +771,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 682. [x] **Bodies that are rebuilt often keep their shape.** (#117) A loose assembly made anew every frame, such as one whose parts change size, gathered rounding errors that doubled each time, and stopped the run after a few seconds.
 683. [x] **Wedges in `BasePart:UnionAsync`.** (#117) It, `SubtractAsync` and `IntersectAsync` take WedgeParts and CornerWedgeParts, as those of GeometryService did.
 684. [x] **Hover and pressed images.** (#117) ImageButtons show `HoverImage` and `PressedImage` in pictures.
+685. [x] **Memory of places built in one step.** What a script leaves behind is cleared up while it builds, clones or destroys many instances, not only once it waits. A place that builds 168,000 parts, and keeps 16,000, fits in the default heap of 256 MiB. It ran out of memory before.
+686. [x] **Models with many parts.** Putting 16,000 parts into one model takes a third of the time. Each regrouping looked through the whole model once for every part.
 
 ## Keeping it current
 

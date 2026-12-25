@@ -484,8 +484,15 @@ return function(host, game, headless, persistsFor, ofCharacter)
 			stale = true
 		end
 	end
+	-- Whether a change of this property, other than Parent, can matter here.
+	function regions.minds(k)
+		return PLACES[k] or LINKS[k] or k == "Character"
+	end
 	function regions.wake(o, k)
-		if PLACES[k] then
+		-- A part outside the Workspace is looked at when it comes in.
+		if k ~= "Parent" and o:IsA("BasePart") and not o:IsDescendantOf(world) then
+			return
+		elseif PLACES[k] then
 			if o:IsA("BasePart") then
 				put(dirty, o)
 				local g = k == "Size" and groupOf[o]

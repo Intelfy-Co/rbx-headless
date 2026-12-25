@@ -25179,6 +25179,34 @@ fn scripts_keep_their_own_globals_when_compiled() {
 }
 
 #[test]
+fn places_built_in_one_step_clear_up_as_they_go() {
+    run(
+        &[
+            "--empty",
+            "--heap-mib",
+            "40",
+            "-e",
+            r#"
+        local keep = {} for i = 1, 14 * 16 do keep[i] = table.create(4096, i) end
+        -- All in one step, with no wait for the simulator to clear up in.
+        workspace.DescendantAdded:Connect(function() end)
+        for round = 1, 12 do
+        	local m = Instance.new("Model")
+        	for i = 1, 500 do
+        		local p = Instance.new("Part")
+        		p.Anchored, p.Size, p.Position, p.Parent = true, Vector3.one, Vector3.new(i, round, 0), m
+        	end
+        	m.Parent = workspace
+        	assert(workspace:Raycast(Vector3.new(0, round, 0), Vector3.xAxis * 5))
+        	m:Destroy()
+        end
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn wedges_join_and_cut_parts() {
     run(
         &[
