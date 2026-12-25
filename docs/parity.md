@@ -764,6 +764,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 675. [x] **Styles in pictures, layouts and clicks.** (#116) Screenshots show styled colors, text, corners, strokes, gradients and images, the layout takes every styled property and component, and a click finds a styled button where it is drawn. Pictures left styles out before, and the layout took only Size, Position and AnchorPoint.
 676. [x] **Signals of the layout.** (#116) `GetPropertyChangedSignal("AbsoluteSize")` and `Changed` fire on clients when AbsoluteSize, AbsolutePosition, AbsoluteRotation, TextBounds, TextFits or a canvas's size changes. Only AbsoluteContentSize fired before.
 677. [x] **GUI objects in Folders.** (#116) They are laid out, drawn and clicked as if they were in the object around the Folder. They had no size before.
+678. [x] **Style sheets of the server.** (#116) The values, transitions and conditions of StyleRules and StyleQueries reach clients, and clones keep them. A client's copy of a sheet the server made had empty rules before, so its styles did nothing.
 
 ## Keeping it current
 

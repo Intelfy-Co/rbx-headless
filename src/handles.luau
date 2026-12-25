@@ -157,6 +157,15 @@ return function(host, env)
 			pairUp(o, copy, map)
 			carry(map)
 		end
+		if copy and (o:IsA("StyleBase") or o:IsA("StyleQuery") or o:FindFirstChildWhichIsA("StyleBase", true) or o:FindFirstChildWhichIsA("StyleQuery", true)) then
+			local map = {}
+			pairUp(o, copy, map)
+			for from, to in map do
+				if from:IsA("StyleBase") or from:IsA("StyleQuery") then
+					host.carryStyles(from, to)
+				end
+			end
+		end
 		if copy then
 			host.cloneWelds(o, copy)
 		end

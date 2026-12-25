@@ -11847,6 +11847,52 @@ fn styled_interfaces_are_drawn_laid_out_and_clicked_as_if_their_values_were_set(
 }
 
 #[test]
+fn a_servers_style_sheets_reach_clients_and_clones() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local sheet, rule = Instance.new("StyleSheet"), Instance.new("StyleRule")
+        sheet.Name, rule.Name, rule.Selector = "Theme", "Label", "TextLabel"
+        sheet:SetAttribute("Big", 33)
+        rule:SetProperties({ TextSize = "$Big", LayoutOrder = 4 })
+        rule.Parent, sheet.Parent = sheet, game.ReplicatedStorage
+        local gui, link = Instance.new("ScreenGui"), Instance.new("StyleLink")
+        gui.Name = "Menu"
+        Instance.new("TextLabel").Parent = gui
+        link.StyleSheet, link.Parent = sheet, gui
+        gui.Parent = game.StarterGui
+        local p = game.Players:GetPlayers()[1]
+        p:LoadCharacter()
+        local function shown(size, order)
+            task.wait(0.5)
+            local a, b = headless.client(p, [[
+                local label = game.Players.LocalPlayer.PlayerGui.Menu.TextLabel
+                return label:GetStyled("TextSize"), label:GetStyled("LayoutOrder")
+            ]])
+            assert(a == size and b == order, `{a} {b}`)
+        end
+        shown(33, 4)
+        rule:SetProperty("TextSize", 21)
+        shown(21, 4)
+        -- What the client sets stays its own.
+        headless.client(p, [[game.ReplicatedStorage.Theme.Label:SetProperty("TextSize", 12)]])
+        rule:SetProperty("LayoutOrder", 9)
+        shown(12, 4)
+        assert(rule:GetProperty("TextSize") == 21)
+        local copy = sheet:Clone().Label
+        rule:SetProperty("TextSize", 5)
+        assert(copy:GetProperty("TextSize") == 21 and copy:GetProperty("LayoutOrder") == 9)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn what_the_layout_works_out_fires_its_signals() {
     run(
         &[
