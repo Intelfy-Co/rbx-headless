@@ -795,10 +795,10 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 705. [x] **What a finger that scrolls does to the rest.** (#122) Once a canvas follows a finger, the objects under it hear nothing until the lift, frames that cannot go its way hand it to the one around them, so a row of cards in a page lets the page scroll, and second fingers and fingers from outside do not scroll. 59 of 63 recorded cases match; Studio's own frame timing decides the other four.
 706. [x] **The text cursor.** (#122) Screenshots show the cursor, the selection and the scrolled text of a focused TextBox as Studio does (253 of 257 recorded places match), clicks and the arrow keys find their place in long, wrapped and multi-line text (78 of 79 recorded cases), and `MaxVisibleGraphemes` hides characters. Before, no cursor was drawn, a click in more than one line went to the end, and Up and Down did nothing.
 
-707. [x] **Roblox's own interface.** Screenshots show the top bar, the player list with teams and leaderstats, the tools and the backpack, the health bar and the chat window over the game's own, placed and colored from Studio's pictures. `Core = false` leaves them out. Before, the places they cover looked free.
-708. [x] **Text chat against Studio.** `SendAsync` returns at once, messages are trimmed, escaped, colored, limited in length and to ten in 30 seconds, failures and commands answer with Studio's notices, and `ShouldDeliverCallback` is asked for the sender too: 104 of 105 recorded cases match. Before, `SendAsync` waited for the outcome and any number of messages went through.
-709. [x] **What virtual input can't reach.** VirtualInput refuses places over Roblox's own interface and the keys it keeps, with Studio's errors.
-710. [x] **What a capture includes.** `CaptureScreenshot` keeps the game's interface and leaves Roblox's out, and UICaptureMode All shows both, as in Studio.
+707. [x] **Roblox's own interface.** (#123) Screenshots show the top bar, the player list with teams and leaderstats, the tools and the backpack, the health bar and the chat window over the game's own, placed and colored from Studio's pictures. `Core = false` leaves them out. Before, the places they cover looked free.
+708. [x] **Text chat against Studio.** (#123) `SendAsync` returns at once, messages are trimmed, escaped, colored, limited in length and to ten in 30 seconds, failures and commands answer with Studio's notices, and `ShouldDeliverCallback` is asked for the sender too: 104 of 105 recorded cases match. Before, `SendAsync` waited for the outcome and any number of messages went through.
+709. [x] **What virtual input can't reach.** (#123) VirtualInput refuses places over Roblox's own interface and the keys it keeps, with Studio's errors.
+710. [x] **What a capture includes.** (#123) `CaptureScreenshot` keeps the game's interface and leaves Roblox's out, and UICaptureMode All shows both, as in Studio.
 
 ## Keeping it current
 
