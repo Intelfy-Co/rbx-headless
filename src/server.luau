@@ -1249,7 +1249,7 @@ end
 do
 	local native, phases = host.nativeGet, host.phases
 	local classes = host.classes
-	local routes, quick, slow, derivedNil = host.routes, host.quick, host.slowRead, host.derivedNil
+	local routes, readSlot, slow, derivedNil = host.routes, host.readSlot, host.slowRead, host.derivedNil
 	-- What a part holds is what it reads, and a class has one function for a method.
 	local SOLID =
 		{ Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Massless = true, Material = true, Reflectance = true, RootPriority = true, Size = true }
@@ -1317,8 +1317,8 @@ do
 			if route == nil then
 				route = host.routeOf(o, class, k)
 			end
-			if route == true then
-				local v = quick(o, k)
+			if type(route) == "number" then
+				local v = readSlot(o, route)
 				if v ~= nil and v ~= slow then
 					return v
 				end

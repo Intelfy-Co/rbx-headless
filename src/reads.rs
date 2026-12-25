@@ -50,10 +50,18 @@ impl Hasher for Fast {
 }
 type Map<K, V> = HashMap<K, V, BuildHasherDefault<Fast>>;
 
+#[derive(Clone, Copy)]
+struct Stored(
+    Ustr,
+    Option<&'static Variant>,
+    Option<&'static str>,
+    bool,
+);
+
 enum Member {
     // A property the library stores, with its default, its enum and whether it is an
     // instance, which is nil until it is set.
-    Stored(Ustr, Option<&'static Variant>, Option<&'static str>, bool),
+    Stored(Stored),
     Getter(Function),
     Method(Function),
     Other,
@@ -196,6 +204,60 @@ impl Reads {
         }
         Ok(Value::Table(out))
     }
+    fn parent(&self, lua: &Lua, o: &Instance) -> mlua::Result<Value> {
+        if self.alive(o) {
+            self.maybe(lua, o.get_parent())
+        } else {
+            Ok(slow())
+        }
+    }
+    fn name(&self, lua: &Lua, o: &Instance) -> mlua::Result<Value> {
+        if !self.alive(o) {
+            return Ok(slow());
+        }
+        let name = o.with_dom(|d| d.get_by_ref(o.dom_ref).map(|i| lua.create_string(&i.name)));
+        name.map_or_else(|| Ok(slow()), |n| Ok(Value::String(n?)))
+    }
+    // What an instance in a tree has for a property, or the number of an enum's item
+    // that has not been seen yet.
+    fn stored(
+        &self,
+        lua: &Lua,
+        o: &Instance,
+        Stored(name, default, kind, empty): &Stored,
+    ) -> mlua::Result<Result<Value, u32>> {
+        let v = o.with_dom(|d| {
+            d.get_by_ref(o.dom_ref).map_or(Held::Gone, |i| {
+                i.properties.get(name).or(*default).map_or(
+                    if *empty {
+                        Held::Plain(Value::Nil)
+                    } else {
+                        Held::Other
+                    },
+                    held,
+                )
+            })
+        });
+        Ok(Ok(match v {
+            Held::Plain(v) => v,
+            Held::Text(s) => Value::String(lua.create_string(s)?),
+            Held::Instance(at) => self.maybe(lua, Instance::new_opt(o.dom_id, at))?,
+            Held::Vector(v) => Value::UserData(lua.create_userdata(v)?),
+            Held::Frame(v) => Value::UserData(lua.create_userdata(v)?),
+            Held::Color(v) => Value::UserData(lua.create_userdata(v)?),
+            Held::Flat(v) => Value::UserData(lua.create_userdata(v)?),
+            Held::Side(v) => Value::UserData(lua.create_userdata(v)?),
+            Held::Sides(v) => Value::UserData(lua.create_userdata(v)?),
+            Held::Enum(n) => {
+                let at = (kind.map_or(0, |k| k.as_ptr() as usize), n);
+                match self.enums.borrow().get(&at) {
+                    Some(v) => v.clone(),
+                    None => return Ok(Err(n)),
+                }
+            }
+            Held::Gone | Held::Other => slow(),
+        }))
+    }
     fn member(&self, lua: &Lua, o: &Instance, key: &LuaString) -> Rc<Member> {
         let class = o.get_class_name();
         // The library keeps one copy of each class name for good.
@@ -252,8 +314,13 @@ fn find(lua: &Lua, o: &Instance, class: &str, key: &[u8]) -> Member {
     }
     let default = chain().find_map(|c| c.default_properties.get(name));
     match &property.data_type {
-        DataType::Enum(e) => Member::Stored(ustr(name), default, Some(e), false),
-        DataType::Value(t) => Member::Stored(ustr(name), default, None, *t == VariantType::Ref),
+        DataType::Enum(e) => Member::Stored(Stored(ustr(name), default, Some(e), false)),
+        DataType::Value(t) => Member::Stored(Stored(
+            ustr(name),
+            default,
+            None,
+            *t == VariantType::Ref,
+        )),
         _ => Member::Other,
     }
 }
@@ -486,6 +553,45 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
             ))
         })?,
     )?;
+    // The same by a number instead of a name, which takes half as long: `storedPlace` gives the
+    // one of a stored property of an instance's class, and `readSlot` reads it.
+    let slots = Rc::new(RefCell::new(Vec::<Stored>::new()));
+    let (r, known) = (reads.clone(), slots.clone());
+    host.set(
+        "storedPlace",
+        lua.create_function(move |lua, (o, key): (UserDataRef<Instance>, LuaString)| {
+            Ok(match &*key.as_bytes() {
+                b"Parent" => Some(0),
+                b"Name" => Some(1),
+                _ => match &*r.member(lua, &o, &key) {
+                    Member::Stored(stored) => {
+                        known.borrow_mut().push(*stored);
+                        Some(known.borrow().len() + 1)
+                    }
+                    _ => None,
+                },
+            })
+        })?,
+    )?;
+    let r = reads.clone();
+    host.set(
+        "readSlot",
+        lua.create_function(move |lua, (o, slot): (UserDataRef<Instance>, usize)| {
+            match slot {
+                0 => return r.parent(lua, &o),
+                1 => return r.name(lua, &o),
+                _ => {}
+            }
+            if o.dom_id != r.tree.get() && !r.alive(&o) {
+                return Ok(slow());
+            }
+            let stored = slots.borrow().get(slot - 2).copied();
+            Ok(match stored {
+                Some(stored) => r.stored(lua, &o, &stored)?.unwrap_or_else(|_| slow()),
+                None => slow(),
+            })
+        })?,
+    )?;
     let r = reads.clone();
     host.set(
         "quickRead",
@@ -497,59 +603,27 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
                     b"ClassName" => {
                         return Ok(Value::String(lua.create_string(o.get_class_name())?));
                     }
-                    b"Parent" if r.alive(&o) => return r.maybe(lua, o.get_parent()),
-                    b"Name" if r.alive(&o) => {
-                        let name = o.with_dom(|d| {
-                            d.get_by_ref(o.dom_ref).map(|i| lua.create_string(&i.name))
-                        });
-                        return name.map_or_else(|| Ok(slow()), |n| Ok(Value::String(n?)));
-                    }
-                    b"Parent" | b"Name" => return Ok(slow()),
+                    b"Parent" => return r.parent(lua, &o),
+                    b"Name" => return r.name(lua, &o),
                     _ => {}
                 }
                 if o.dom_id != r.tree.get() && !r.alive(&o) {
                     return Ok(slow());
                 }
                 match &*r.member(lua, &o, &key) {
-                    Member::Stored(name, default, kind, empty) => {
-                        let v = o.with_dom(|d| {
-                            d.get_by_ref(o.dom_ref).map_or(Held::Gone, |i| {
-                                i.properties.get(name).or(*default).map_or(
-                                    if *empty {
-                                        Held::Plain(Value::Nil)
-                                    } else {
-                                        Held::Other
-                                    },
-                                    held,
-                                )
-                            })
-                        });
-                        Ok(match v {
-                            Held::Plain(v) => v,
-                            Held::Text(s) => Value::String(lua.create_string(s)?),
-                            Held::Instance(at) => {
-                                return r.maybe(lua, Instance::new_opt(o.dom_id, at));
-                            }
-                            Held::Vector(v) => Value::UserData(lua.create_userdata(v)?),
-                            Held::Frame(v) => Value::UserData(lua.create_userdata(v)?),
-                            Held::Color(v) => Value::UserData(lua.create_userdata(v)?),
-                            Held::Flat(v) => Value::UserData(lua.create_userdata(v)?),
-                            Held::Side(v) => Value::UserData(lua.create_userdata(v)?),
-                            Held::Sides(v) => Value::UserData(lua.create_userdata(v)?),
-                            Held::Enum(n) => {
-                                let Some(kind) = kind else { return Ok(slow()) };
-                                let at = (kind.as_ptr() as usize, n);
-                                if let Some(v) = r.enums.borrow().get(&at) {
-                                    return Ok(v.clone());
-                                }
+                    Member::Stored(stored) => {
+                        match r.stored(lua, &o, stored)? {
+                            Err(n) => {
+                                let Some(kind) = stored.2 else { return Ok(slow()) };
                                 let Ok(v) = library.call::<Value>((&ud, &key)) else {
                                     return Ok(slow());
                                 };
+                                let at = (kind.as_ptr() as usize, n);
                                 r.enums.borrow_mut().insert(at, v.clone());
-                                v
+                                Ok(v)
                             }
-                            Held::Gone | Held::Other => slow(),
-                        })
+                            Ok(v) => Ok(v),
+                        }
                     }
                     Member::Getter(f) => {
                         if r.alive(&o) {

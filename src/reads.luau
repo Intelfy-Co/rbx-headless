@@ -40,7 +40,7 @@ return function(host, library)
 	local quick, slow = host.quickRead(library), host.slowRead
 	local native
 	-- Most properties are read as they are stored or by one function, and nothing on the
-	-- way there adds to that. By class and name: true for the first kind, the function for
+	-- way there adds to that. By class and name: the slot of the first kind, the function for
 	-- the second, false for all others.
 	local routes = {}
 	host.routes = routes
@@ -76,7 +76,7 @@ return function(host, library)
 			return false
 		end
 		local entry = host.entryFor(o, k)
-		return if entry then entry.read else host.isStored(o, k)
+		return if entry then entry.read else host.storedPlace(o, k) or false
 	end
 	function host.routeOf(o, class, k)
 		local of = routes[class]
@@ -95,10 +95,44 @@ return function(host, library)
 		local found = nearest(o)
 		return if found == slow then o:FindFirstAncestorWhichIsA("WorldRoot") else found
 	end
+	-- The numbers of stored properties, by class and name, and false for other members.
+	local placeIn, readSlot, isA = host.storedPlace, host.readSlot, host.finds.IsA
+	local slots, classes, kinds = {}, setmetatable({}, { __mode = "k" }), {}
+	-- An instance's class never changes, nor what that is.
+	function methods.IsA(o, name)
+		local is = kinds[classes[o]]
+		if is then
+			local yes = is[name]
+			if yes == nil and type(name) == "string" then
+				yes = isA(o, name)
+				is[name] = yes
+			end
+			if yes ~= nil then
+				return yes
+			end
+		end
+		return isA(o, name)
+	end
 	function native(o, k)
 		local method = methods[k]
 		if method then
 			return method
+		end
+		local of = classes[o]
+		if of then
+			local slot = of[k]
+			if slot then
+				local v = readSlot(o, slot)
+				if v ~= slow then
+					return v
+				end
+			elseif slot == nil and type(k) == "string" and k ~= "ClassName" then
+				of[k] = placeIn(o, k) or false
+			end
+		elseif typeof(o) == "Instance" then
+			local class = quick(o, "ClassName")
+			of = slots[class] or {}
+			slots[class], classes[o], kinds[of] = of, of, kinds[of] or {}
 		end
 		local v = quick(o, k)
 		if v == slow then
