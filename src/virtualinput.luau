@@ -71,7 +71,9 @@ return function(host, env)
 		host.nextInput(s.player, s.input, fn)
 	end
 	local function moveTo(s, at)
-		if headless.mouseLocation ~= at then
+		if locked(s) then
+			host.mouseDelta(s.player, s.input, Vector2.zero)
+		elseif headless.mouseLocation ~= at then
 			headless.moveMouse(s.player, at)
 		end
 	end

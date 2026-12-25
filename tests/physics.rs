@@ -526,16 +526,10 @@ fn characters_sit_on_seats_they_touch() {
  h:MoveTo(V(10,0,-14))
  task.wait(1.2)
  assert(seat.Occupant==h)
- -- Destroying the SeatWeld frees the seat, but the humanoid stays Seated until
- -- something gets it up. Meanwhile it sits on nothing else.
+ -- Destroying the SeatWeld frees the seat and gets a player's character up.
  seat.SeatWeld:Destroy()
  task.wait(0.1)
- assert(seat.Occupant==nil and h.Sit and h.SeatPart==seat and h:GetState()==Enum.HumanoidStateType.Seated)
- seat:Sit(h)
- assert(seat.Occupant==nil)
- h.Sit=false
- assert(h.SeatPart==nil)
- task.wait(0.1)
+ assert(seat.Occupant==nil and not h.Sit and h.SeatPart==nil)
  assert(h:GetState()==Enum.HumanoidStateType.Running)
  -- Disabling a seat empties it.
  seat:Sit(h)

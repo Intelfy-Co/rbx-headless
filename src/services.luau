@@ -2782,7 +2782,9 @@ return function(host, env, heartbeat, signal)
 		if device[k] ~= nil and o.ClassName == "UserInputService" then
 			overrides[o] = overrides[o] or {}
 			overrides[o][k] = v
-			if host.inputMethods[k] then
+			if k == "MouseBehavior" then
+				host.mouseLocks(o, v)
+			elseif host.inputMethods[k] then
 				host.preferTouch(o)
 			end
 			return true

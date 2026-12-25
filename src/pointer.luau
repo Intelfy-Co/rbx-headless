@@ -421,7 +421,9 @@ return function(host, env, parts)
 	-- Moves the mouse to a position on the player's client, for its GUI and its
 	-- UserInputService. A locked cursor stays where it is and reports the movement as
 	-- its delta, which GetMouseDelta returns for that frame; a free cursor's delta is
-	-- zero, as GetMouseDelta documents.
+	-- zero, as GetMouseDelta documents. Under LockCenter, the movement counts from where
+	-- the mouse was before the lock.
+	local centred = {}
 	function headless.moveMouse(player, position)
 		assert(typeof(position) == "Vector2", "Expected a Vector2 position")
 		local world = headless.clientGame(player)
@@ -433,7 +435,7 @@ return function(host, env, parts)
 		end)
 		host.mouseLeaves(player, world, headless.mouseLocation)
 		if input.MouseBehavior ~= Enum.MouseBehavior.Default then
-			host.mouseDelta(player, input, position - from)
+			host.mouseDelta(player, input, position - (centred[input] or from))
 			return
 		end
 		headless.mouseLocation = position
@@ -449,6 +451,26 @@ return function(host, env, parts)
 			input.InputChanged:fire(data, sunk or host.boundInput(input, data, State.Change))
 			mouseEvent(player, "Move")
 		end)
+	end
+	-- LockCenter takes the mouse to the middle of the screen, with a movement of its own,
+	-- and it is there when the lock ends.
+	function host.mouseLocks(input, mode)
+		local center = mode == Enum.MouseBehavior.LockCenter
+		if center == (centred[input] ~= nil) or not input.MouseEnabled then
+			return
+		end
+		centred[input] = if center then headless.mouseLocation or Vector2.zero else nil
+		local world = input:FindFirstAncestorOfClass("DataModel")
+		local player = world and world ~= game and host.original(world:GetService("Players").LocalPlayer)
+		if player then
+			host.nextInput(player, input, function()
+				if center then
+					local areas = host.screenAreas()
+					headless.mouseLocation = areas[Enum.ScreenInsets.None].Max / 2 - areas[Enum.ScreenInsets.CoreUISafeInsets].Min
+				end
+				host.mouseDelta(player, input, Vector2.zero)
+			end)
+		end
 	end
 	-- A locked cursor's movement.
 	function host.mouseDelta(player, input, delta)

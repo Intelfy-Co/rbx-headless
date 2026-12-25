@@ -306,6 +306,8 @@ return function(host, env, phases)
 	local SHUT = {
 		Debris = { MaxItems = "LocalUser" },
 		Humanoid = { UsesAvatarCollider = "NotAccessible" },
+		Player = { GameplayPaused = "NotAccessible" },
+		UserGameSettings = { VignetteEnabled = "RobloxScript", VRSmoothRotationEnabled = "RobloxScript" },
 		MeshPart = {
 			HasJointOffset = "NotAccessible",
 			HasSkinnedMesh = "NotAccessible",
@@ -314,11 +316,37 @@ return function(host, env, phases)
 			MeshId = "NotAccessible",
 		},
 	}
+	-- What UserGameSettings, which ReflectionService does not list, keeps to itself.
+	local PRIVATE = {
+		AllTutorialsDisabled = true,
+		CameraMode = true,
+		CameraYInverted = true,
+		ChatVisible = true,
+		Fullscreen = true,
+		GraphicsQualityLevel = true,
+		HasEverUsedVR = true,
+		MasterVolume = true,
+		OnboardingsCompleted = true,
+		PreferredTransparency = true,
+		ReducedMotion = true,
+		UsedCoreGuiIsVisibleToggle = true,
+		UsedCustomGuiIsVisibleToggle = true,
+		UsedHideHudShortcut = true,
+		VREnabled = true,
+	}
+	for _, keys in { PRIVATE, SHUT.UserGameSettings } do
+		for k in keys do
+			LOCKED[k] = LOCKED[k] or {}
+		end
+	end
 	local function locked(o, k, write, spelled)
 		local known, class = LOCKED[k], classOf(o)
 		local lock = known[class]
 		if not lock then
 			lock = { host.lacking(class, k) }
+			if class == "UserGameSettings" and PRIVATE[k] then
+				lock = { "RobloxScript", "RobloxScript" }
+			end
 			for owner, keys in SHUT do
 				if keys[k] and is(o, owner) then
 					lock[2] = keys[k]
@@ -724,6 +752,44 @@ return function(host, env, phases)
 					return if v == Enum.InputActionType.CFrame then Enum.InputActionType.Bool else v
 				end,
 			},
+			-- What the engine keeps from a place's scripts of a Player.
+			Name = {
+				Player = function(_, v)
+					if scripted(3) then
+						error("The current thread cannot set 'Player's name' (lacking capability WritePlayer)", 0)
+					end
+					return v
+				end,
+			},
+			DisplayName = {
+				Player = function(o, v)
+					if scripted(3) and v ~= o.DisplayName then
+						error("The current thread cannot set 'Player's display name' (lacking capability WritePlayer)", 0)
+					end
+					return v
+				end,
+			},
+			UserId = {
+				Player = function(o, v)
+					if scripted(3) and v ~= o.UserId then
+						error("The current thread cannot set 'Player's ID' (lacking capability WritePlayer)", 0)
+					end
+					return v
+				end,
+			},
+			HasVerifiedBadge = {
+				Player = function(o, v)
+					if scripted(3) and v ~= o.HasVerifiedBadge then
+						error(
+							if host.copies[o]
+								then "setHasVerifiedBadge can only be called by the backend server"
+								else "The current thread cannot set 'Player's Verified Badge Status' (lacking capability WritePlayer)",
+							0
+						)
+					end
+					return v
+				end,
+			},
 			CameraSubject = {
 				Camera = function(_, v)
 					return if is(v, "Humanoid") or is(v, "PVInstance") or is(v, "Accoutrement") then v else nil
@@ -891,6 +957,10 @@ return function(host, env, phases)
 		RightLeg = "Instance",
 		Torso = "Instance",
 		CameraSubject = "Instance",
+		Name = "string",
+		DisplayName = "string",
+		UserId = "number",
+		HasVerifiedBadge = "boolean",
 		SideChain = "Instance",
 		PlayerToHideFrom = "Instance",
 		SourceInstance = "Instance",
@@ -1376,6 +1446,45 @@ return function(host, env, phases)
 	}
 	-- These end at a zero byte.
 	local ENDED = { Name = true, Value = true }
+	-- A client's scripts cannot write these of its player, which the server's do, nor
+	-- the user's own choices in the menu.
+	for class, keys in
+		{
+			Player = {
+				DevCameraOcclusionMode = "EnumItem",
+				DevComputerCameraMode = "EnumItem",
+				DevComputerMovementMode = "EnumItem",
+				DevEnableMouseLock = "boolean",
+				DevTouchCameraMode = "EnumItem",
+				DevTouchMovementMode = "EnumItem",
+			},
+			UserGameSettings = {
+				ComputerCameraMovementMode = "EnumItem",
+				ComputerMovementMode = "EnumItem",
+				ControlMode = "EnumItem",
+				GamepadCameraSensitivity = "number",
+				MouseSensitivity = "number",
+				SavedQualityLevel = "EnumItem",
+				TouchCameraMovementMode = "EnumItem",
+				TouchMovementMode = "EnumItem",
+			},
+		}
+	do
+		for key, kind in keys do
+			TAKES[key] = kind
+			FILTERS[key] = FILTERS[key] or {}
+			FILTERS[key][class] = function(o, v)
+				if scripted(3) and (class ~= "Player" or host.copies[o]) then
+					if class == "Player" then
+						local named = if key == "DevEnableMouseLock" then "DevEnableMouseLockOption" else key
+						host.logError(host.running() and host.running().game or game, `Insufficent permissions to set {named}`)
+					end
+					error("std::exception", 0)
+				end
+				return v
+			end
+		end
+	end
 	host.wrapIndex(game, function(newindex)
 		return function(o, k, v)
 			local kind, spelled = rawtype(v), k

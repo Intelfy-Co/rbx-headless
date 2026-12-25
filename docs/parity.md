@@ -810,6 +810,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 719. [x] **Actions hear Cancel.** Unbinding, rebinding and covering an action call it with Cancel, actions can be bound to MouseMovement and Touch, and what a GUI takes reaches neither actions nor the Mouse.
 720. [x] **Touch buttons for actions.** `BindAction` makes Studio's buttons in its seven places, and fingers on them run the action.
 721. [x] **Swapping tools quickly.** A client that equips one tool after another in a frame keeps the last one, and connecting to `Equipped` of a held tool calls the listener at once.
+722. [x] **Characters fade in first person.** The local character's parts fade as the default camera nears, by the rates and rules Studio recorded, and Focus follows a Scriptable camera.
+723. [x] **Getting up from seats.** Destroying a seat or its SeatWeld gets a player's character up, and the server and the client hear each change in Studio's order.
+724. [x] **Seats on clients.** `Seated` and `Died` fire on clients, and a VehicleSeat becomes the camera's subject while the local character sits in it.
+725. [x] **Locked mouse.** LockCenter takes the mouse to the middle of the screen, and a locked mouse's movements come as deltas alone.
+726. [x] **What LocalScripts cannot set.** Player's `Dev…` properties and names and UserGameSettings' members refuse a client's scripts with Studio's messages.
 
 ## Keeping it current
 

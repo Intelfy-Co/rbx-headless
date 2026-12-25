@@ -487,3 +487,17 @@ drags: two fingers, the second lifts first: Studio left out a frame between two 
 carets: long right, clicks: the first click counts from some 3.5 units further right in text that is too long and aligned right; why is not known
 chats: flood, 100 signs: the half minute that lets another message through ended a moment before it in Studio and a moment after it here
 touches-tablet: across view: the simulated iPad is held with its other side up; here a screen wider than high counts as LandscapeLeft
+
+# Seats and the camera
+fades: in a vehicle, first person's view: Studio's own sit animation leans the head back, and that clip is not loaded here
+aboard: 15 the seat destroyed: the subject goes back to the Humanoid after SeatPart is cleared, not before Sit is
+aboard: 17 died in it: the same
+seats: the vehicle seat destroyed, client: the same
+seats: Sit off, sat, client: Studio sets the first character's camera subject twice
+seats: a jump: Studio's server sees the state go straight to Freefall; here it hears Jumping, as the client does
+seats: the weld out of the seat: Studio's server keeps SeatPart, which its client has cleared
+seats: the character stored: Studio's enters Seated and leaves it again as it comes back
+seats: the character stored, client: the client's copy hears Sit first
+seats: Health 0: the dead character's root rests a little further from the seat
+seats: Sit without the Seated state, client: the client's own copy still enters Seated in Studio
+seats: and with it again, client: the same

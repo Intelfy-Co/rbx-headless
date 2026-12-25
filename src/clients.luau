@@ -198,6 +198,14 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local function pointAt(c, copy, key, target)
 		local mapped = target and c.forward[target]
 		pcall(function()
+			-- Sit comes before the seat, and goes before it.
+			if key == "SeatPart" and copy[key] ~= mapped then
+				local h = c.reverse[copy]
+				local sits = h.Sit
+				if copy.Sit ~= sits and not (not mapped and host.rises[h]) then
+					copy.Sit = sits
+				end
+			end
 			if copy[key] ~= mapped then
 				copy[key] = mapped
 			end
@@ -360,6 +368,45 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- Keys each side keeps for itself. A client's copy of a part reads the server's
 	-- AssemblyLinearVelocity unless the client sets its own.
 	local OWN = { DistributedGameTime = true, CurrentCamera = true, AssemblyLinearVelocity = true }
+	-- Sitting down or standing up on the clients: Sit, SeatPart and Seated, in that order.
+	-- The engine makes the local character's VehicleSeat the camera's subject, and its
+	-- Humanoid again afterwards, whatever the subject was, with CameraType Custom.
+	function host.seatedOut(h, on)
+		for _, c in clients do
+			local copy = c.forward[h]
+			if copy and not c.gone then
+				local before = host.replicating
+				host.replicating = true
+				pointAt(c, copy, "SeatPart", h.SeatPart)
+				if copy.Sit ~= h.Sit then
+					copy.Sit = h.Sit
+				end
+				host.replicating = before
+				local mine = c.watched ~= nil and copy.Parent == c.watched
+				local cam = c.game:GetService("Workspace").CurrentCamera
+				local seat = copy.SeatPart
+				local function back()
+					if c.aboard and mine and cam then
+						cam.CameraType = Enum.CameraType.Custom
+						cam.CameraSubject = copy
+					end
+					c.aboard = nil
+				end
+				if on and mine and cam and seat and seat:IsA("VehicleSeat") then
+					cam.CameraType = Enum.CameraType.Custom
+					cam.CameraSubject, c.aboard, c.boarding = seat, seat, true
+				elseif not on and c.aboard and not c.aboard:IsDescendantOf(c.game) then
+					back()
+				end
+				within(c, task.spawn, function()
+					copy.Seated:fire(on, if on then seat else nil)
+				end)
+				if not on then
+					back()
+				end
+			end
+		end
+	end
 	-- The engine points the camera at each new local character's Humanoid.
 	local function watch(c)
 		local me = c.forward[c.player]
@@ -1325,7 +1372,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local function turned(look, turn)
 			local pitch = math.asin(math.clamp(look.Y, -1, 1))
 			local y = math.clamp(turn.Y, pitch - LIMIT, pitch + LIMIT)
-			return (CFrame.Angles(0, -turn.X, 0) * CFrame.lookAt(Vector3.zero, look) * CFrame.Angles(-y, 0, 0)).LookVector
+			-- The older constructor, whose up is the X axis for a look close to vertical.
+			return (CFrame.Angles(0, -turn.X, 0) * shared.CFrame.new(Vector3.zero, look) * CFrame.Angles(-y, 0, 0)).LookVector
 		end
 		local function ease(dt, most)
 			local freq = 4.5 * 2 * math.pi
@@ -1877,8 +1925,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			ctl.yaw = { freq = 0, goal = 0, pos = 0, vel = 0 }
 			ctl.lastPan = -math.huge
 			local points = {}
+			-- The camera hears of the seat before the weld that holds its driver.
+			local driver = c.boarding and c.watched
+			c.boarding = nil
 			for _, part in seat:GetConnectedParts(true) do
-				table.insert(points, part.Position)
+				if not (driver and part:IsDescendantOf(driver)) then
+					table.insert(points, part.Position)
+				end
 			end
 			local function farthest(from)
 				local best, most = from, 0
@@ -1952,6 +2005,89 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return focus * CFrame.new(0, 0, zoom), focus
 		end
 		local update = { classic = classic, legacy = legacy, orbital = orbital, vehicle = vehicle }
+		-- The subject's character fades out as the camera comes within 1.25 studs of the
+		-- Focus, to 1 at 0.5 studs: its parts and decals, but not those of a tool it
+		-- holds. The fade moves by at most 2.8 a second, except out of first person. A
+		-- VehicleSeat's is its occupant's.
+		local fader = { parts = {}, links = {} }
+		function fader.drop(o)
+			if fader.parts[o] then
+				fader.parts[o] = nil
+				o.LocalTransparencyModifier = 0
+			end
+		end
+		function fader.add(o)
+			if (o:IsA("BasePart") or o:IsA("Decal")) and not o:FindFirstAncestorOfClass("Tool") then
+				fader.parts[o], fader.dirty = true, true
+			end
+		end
+		function fader.follow(subject)
+			if fader.subject == subject then
+				return
+			end
+			fader.subject = subject
+			for _, link in fader.links do
+				link:Disconnect()
+			end
+			for o in table.clone(fader.parts) do
+				fader.drop(o)
+			end
+			fader.links, fader.last = {}, nil
+			local model = if typeof(subject) ~= "Instance"
+				then nil
+				elseif subject:IsA("VehicleSeat") then subject.Occupant and subject.Occupant.Parent
+				elseif subject:IsA("Humanoid") then subject.Parent
+				elseif subject:IsA("Model") then subject
+				else nil
+			if model then
+				fader.links = { model.DescendantAdded:Connect(fader.add), model.DescendantRemoving:Connect(fader.drop) }
+				for _, o in model:GetDescendants() do
+					fader.add(o)
+				end
+			end
+		end
+		function fader.step(dt, far)
+			local goal = if far < 2 then 1 - (far - 0.5) / 1.5 else 0
+			if goal < 0.5 then
+				goal = 0
+			end
+			local last = fader.last
+			if last and last < 0.95 then
+				goal = last + math.clamp(goal - last, -2.8 * dt, 2.8 * dt)
+			else
+				fader.dirty = true
+			end
+			if fader.dirty or goal ~= last then
+				local shown = math.clamp(math.round(goal * 100) / 100, 0, 1)
+				for o in fader.parts do
+					if o.LocalTransparencyModifier ~= shown then
+						o.LocalTransparencyModifier = shown
+					end
+				end
+				fader.last, fader.dirty = goal, false
+			end
+		end
+		-- The limits count as they are set, one by one.
+		local limited, typed
+		-- Input follows CameraType as it changes, not from the next frame.
+		local function typing(cam)
+			typed = cam
+			cam:GetPropertyChangedSignal("CameraType"):Connect(function()
+				if typed == cam then
+					setInput(cam.CameraType ~= Enum.CameraType.Scriptable)
+				end
+			end)
+		end
+		local function limit(p)
+			limited = p
+			for _, key in { "CameraMode", "CameraMinZoomDistance", "CameraMaxZoomDistance" } do
+				p:GetPropertyChangedSignal(key):Connect(function()
+					if state.ctl then
+						setDistance(state.ctl.zoom)
+					end
+				end)
+			end
+		end
 		world:GetService("RunService"):BindToRenderStep("cameraRenderUpdate", Enum.RenderPriority.Camera.Value, function(dt)
 			local cam = world:GetService("Workspace").CurrentCamera
 			local p = player()
@@ -1959,10 +2095,22 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				return
 			end
 			state.now = (state.now or 0) + dt
+			if limited ~= p then
+				limit(p)
+			end
+			if typed ~= cam then
+				typing(cam)
+			end
 			updateLock(p)
+			fader.follow(cam.CameraSubject)
 			if cam.CameraType == Enum.CameraType.Scriptable then
 				setInput(false)
 				restore(input, "MouseBehavior")
+				-- The Focus stays 20 studs ahead of a camera left to scripts.
+				local focus = CFrame.new(cam.CFrame * Vector3.new(0, 0, -20))
+				if cam.Focus ~= focus then
+					cam.Focus = focus
+				end
 				return
 			end
 			setInput(true)
@@ -1973,13 +2121,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			local ctl, mode = controllerFor(cam, p)
 			ctl.follow = mode == Enum.ComputerCameraMovementMode.Follow
 			ctl.toggle = ctl.kind == "classic" and mode == Enum.ComputerCameraMovementMode.CameraToggle
-			-- A controller clamps its distance again when it starts and when the zoom
-			-- limits or CameraMode change.
-			local limits = `{p.CameraMinZoomDistance} {p.CameraMaxZoomDistance} {p.CameraMode}`
-			local started = state.ctl ~= ctl
-			if started or limits ~= ctl.limits then
-				state.ctl, ctl.limits = ctl, limits
-				if ctl.kind == "vehicle" and started then
+			-- A controller clamps its distance again when it starts.
+			if state.ctl ~= ctl then
+				state.ctl = ctl
+				if ctl.kind == "vehicle" then
 					resetVehicle(ctl, cam.CameraSubject)
 				end
 				ctl.zoom = ctl.zoom or math.clamp(12.5, p.CameraMinZoomDistance, p.CameraMaxZoomDistance)
@@ -2016,6 +2161,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			cam.Focus = focus
 			cam.CFrame = cf
+			fader.step(dt, (cf.Position - focus.Position).Magnitude)
 		end)
 	end
 	-- Roblox's default keyboard controls, bound at the Input render priority while
