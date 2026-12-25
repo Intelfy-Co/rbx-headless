@@ -1028,7 +1028,7 @@ return function(host, env, heartbeat)
 	do
 		local function spinOf(p)
 			local spin = p.AssemblyAngularVelocity
-			local arm = if p:FindFirstAncestorWhichIsA("WorldRoot") then p.Position - p.AssemblyCenterOfMass else Vector3.zero
+			local arm = if host.worldRootOf(p) then p.Position - p.AssemblyCenterOfMass else Vector3.zero
 			return spin:Cross(arm)
 		end
 		local function velocity(p)
@@ -1067,7 +1067,7 @@ return function(host, env, heartbeat)
 			AssemblyAngularVelocity = { "AssemblyAngularVelocity", "Velocity", "RotVelocity" },
 		} do
 			host.beforeReport[key] = function(p)
-				return if not quiet and p:FindFirstAncestorWhichIsA("WorldRoot") then names else {}
+				return if not quiet and host.worldRootOf(p) then names else {}
 			end
 		end
 		for _, key in { "Velocity", "RotVelocity", "AssemblyLinearVelocity" } do

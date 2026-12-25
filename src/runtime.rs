@@ -495,27 +495,6 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             InstanceRegistry::insert_property_setter(lua, &class, &key, f).map_err(Error::external)
         })?,
     )?;
-    // Descendants come depth first, each parent before its children, as in Roblox.
-    let descendants = lua.create_function(|lua, o: mlua::UserDataRef<Instance>| {
-        let list = o.get_descendants_preorder();
-        let out = lua.create_table_with_capacity(list.len(), 0)?;
-        for d in list {
-            out.raw_push(instance_to_lua(lua, d)?)?;
-        }
-        Ok(out)
-    })?;
-    host.set("descendants", descendants)?;
-    // The parts among them, which characters move every frame.
-    let parts = lua.create_function(|lua, o: mlua::UserDataRef<Instance>| {
-        let out = lua.create_table()?;
-        for d in o.get_descendants_preorder() {
-            if d.is_a("BasePart") {
-                out.raw_push(instance_to_lua(lua, d)?)?;
-            }
-        }
-        Ok(out)
-    })?;
-    host.set("partsIn", parts)?;
     // The properties a class saves with a default and scripts may write, its
     // superclasses' included, so a client can start with a service's state. With
     // `fixed`, those a script may only read.
@@ -677,6 +656,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         None => Default::default(),
     };
     crate::sound::install(lua, &host, sounds)?;
+    crate::reads::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
     crate::reflect::install(lua, &host)?;
     host.set(

@@ -21,6 +21,7 @@ mod physics;
 mod pitch;
 mod pixels;
 mod random;
+mod reads;
 mod reflect;
 mod reverb;
 mod runtime;

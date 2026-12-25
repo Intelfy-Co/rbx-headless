@@ -273,7 +273,14 @@ return function(host, env, heartbeat)
 		Acceleration = true,
 		WindAffectsDrag = true,
 		GlobalWind = true,
-	})
+	}, function(class, key)
+		return key == "GlobalWind"
+			or class == "ParticleEmitter"
+			or class == "ParticleEmitter2D"
+			or class == "BillboardGui"
+			or class == "Trail"
+			or key == "Parent" and "inside"
+	end)
 
 	-- Emit adds particles, 16 by default, to an emitter in the Workspace, each living
 	-- a random time in its Lifetime range on the emitter's clock. headless.emitted

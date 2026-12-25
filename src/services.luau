@@ -340,8 +340,8 @@ return function(host, env, heartbeat, signal)
 		if typeof(b) ~= "Instance" or not b:IsA("BasePart") then
 			error("CanCollideWith expects a BasePart argument.", 0)
 		end
-		local world = a:FindFirstAncestorWhichIsA("WorldRoot")
-		if not world or world ~= b:FindFirstAncestorWhichIsA("WorldRoot") then
+		local world = host.worldRootOf(a)
+		if not world or world ~= host.worldRootOf(b) then
 			error("CanCollideWith expects both parts to be descendants of the same WorldRoot.", 0)
 		elseif a == b or host.keptApart(a, b, true) then
 			return false
@@ -2195,7 +2195,9 @@ return function(host, env, heartbeat, signal)
 					playing(copy, value)
 				end)
 			end
-		end, { Playing = true, Parent = true, TimePosition = true })
+		end, { Playing = true, Parent = true, TimePosition = true }, function(class)
+			return class == "Sound"
+		end)
 		method("Sound", "Play", function(s)
 			local state = soundState(s)
 			-- A start outside the playback region starts at the region's start.
@@ -4538,18 +4540,7 @@ return function(host, env, heartbeat, signal)
 	end
 	local function bounds(model)
 		local rotation = host.modelTurn(model)
-		local lo, hi
-		for _, part in model:GetDescendants() do
-			if part:IsA("BasePart") then
-				local box, size = host.boxOf(part)
-				local cf = rotation:ToObjectSpace(box)
-				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z)
-					/ 2
-				local a, b = cf.Position - r, cf.Position + r
-				lo = if lo then lo:Min(a) else a
-				hi = if hi then hi:Max(b) else b
-			end
-		end
+		local lo, hi = host.spreadBelow(model, host.boxOf, rotation)
 		if not lo then
 			return model:GetPivot(), Vector3.zero
 		end

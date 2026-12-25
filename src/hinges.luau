@@ -100,7 +100,7 @@ return function(host)
 	-- within 36.87 degrees of the seat's right. None while the assembly is anchored.
 	function hinges.of(seat)
 		local list, seen, pairs = {}, {}, {}
-		if seat.Parent == nil or not seat:FindFirstAncestorWhichIsA("WorldRoot") or host.isGrounded(seat) then
+		if seat.Parent == nil or not host.worldRootOf(seat) or host.isGrounded(seat) then
 			return list
 		end
 		local set = {}

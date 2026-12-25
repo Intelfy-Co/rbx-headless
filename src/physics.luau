@@ -22,7 +22,7 @@ return function(host, env, world, heartbeat, signal)
 		return items
 	end
 	local mt = host.instanceMeta
-	local native, set = mt.__index, mt.__newindex
+	local native, set = host.reads(host, mt.__index), mt.__newindex
 	-- A place and the instances outside it are separate trees to the instance library,
 	-- which reads a reference from one to the other as nil.
 	local farRef, noteTrees = host.farRef, host.noteTrees
@@ -62,6 +62,8 @@ return function(host, env, world, heartbeat, signal)
 	-- Raw access skips the hooks below. after[key](obj, value, oldParent) runs once a write lands.
 	local after = {}
 	host.rawGet, host.rawSet, host.afterWrite = get, set, after
+	-- Keys whose writes layouts look at: see layout.luau.
+	host.placing = {}
 	-- Hooks of these keys are also told whether the property had that value already.
 	-- Writing what a part already has starts no touch over.
 	host.compared = { CanCollide = true, CanTouch = true, CollisionGroup = true, Shape = true, Anchored = true }
@@ -702,11 +704,12 @@ return function(host, env, world, heartbeat, signal)
 	-- A WorldModel is a world of its own: parts in one, in the Workspace too, are not in
 	-- the Workspace's.
 	function host.inWorld(p)
-		return p.Parent ~= nil and p:FindFirstAncestorWhichIsA("WorldRoot") == world
+		return p.Parent ~= nil and host.worldRootOf(p) == world
 	end
 	function host.paintPart() end
 	local function update(p)
-		if p.ClassName ~= "Terrain" and (host.brute or p.CanQuery or p.CanCollide) and host.inWorld(p) then
+		local solid, cf, size = host.solidPart(p, world, host.brute == true)
+		if solid ~= nil then
 			local id = ids[p]
 			if not id then
 				nextId += 1
@@ -716,8 +719,8 @@ return function(host, env, world, heartbeat, signal)
 				host.listed(p, id)
 			end
 			-- Living characters meet through host.crowd, not by their parts.
-			local body = host.embodied and p.CanCollide and host.embodied(p)
-			host.upsert(id, p.CFrame, p.Size, shape(p), p.CanCollide and not body, nil, body)
+			local body = host.embodied and solid and host.embodied(p)
+			host.upsert(id, cf, size, shape(p), solid and not body, nil, body)
 			host.paintPart(id, p)
 			host.updateCopies(p)
 		elseif not host.updateOwn(p) then
@@ -837,7 +840,7 @@ return function(host, env, world, heartbeat, signal)
 	local floors, stood = {}, {}
 	local function touching(obj)
 		local current, stoodOn = {}, {}
-		local ws = obj.Parent and obj:FindFirstAncestorWhichIsA("WorldRoot")
+		local ws = obj.Parent and host.worldRootOf(obj)
 		if ws and (ws == world or (ws.ClassName == "Workspace" and host.contextOf and host.contextOf(ws))) then
 			local original = ws ~= world and host.original(obj)
 			local at = if original and not host.own.ids[obj] then original.CFrame else obj.CFrame
@@ -1240,7 +1243,7 @@ return function(host, env, world, heartbeat, signal)
 				if ws:FindFirstAncestorOfClass("DataModel") then
 					local id = MODEL_IDS
 					for _, p in ws:GetDescendants() do
-						if isPart(p) and (p.CanQuery or p.CanCollide) and p:FindFirstAncestorWhichIsA("WorldRoot") == ws then
+						if isPart(p) and (p.CanQuery or p.CanCollide) and host.worldRootOf(p) == ws then
 							id += 1
 							modelled[id] = p
 							host.upsert(id, p.CFrame, p.Size, shape(p), false)
@@ -1638,7 +1641,8 @@ return function(host, env, world, heartbeat, signal)
 		-- One that names the keys it wants hears of no others. Each key's list is in the
 		-- order they came, whether they named it or not.
 		local heard = {}
-		-- `wants` says whether it can ever care for a key of a class.
+		-- `wants` says whether it can ever care for a key of a class, or "inside" when it
+		-- cares only for what such an instance holds.
 		function host.watchChanges(fn, keys, wants)
 			table.insert(listeners, { fn = fn, keys = keys, wants = wants })
 			heard = {}
@@ -1659,14 +1663,25 @@ return function(host, env, world, heartbeat, signal)
 			if not list then
 				list = {}
 				for _, each in listeners do
-					if (not each.keys or each.keys[key]) and (not each.wants or each.wants(class, key)) then
+					local cares = (not each.keys or each.keys[key]) and (not each.wants or each.wants(class, key))
+					if cares then
 						table.insert(list, each.fn)
+						if cares == "inside" then
+							list.inside = list.inside or {}
+							list.inside[#list] = true
+						end
 					end
 				end
 				lists[class] = list
 			end
-			for _, fn in list do
-				fn(o, key, same)
+			local inside = list.inside
+			if inside and host.holdsAny(o) then
+				inside = nil
+			end
+			for i = 1, #list do
+				if not (inside and inside[i]) then
+					list[i](o, key, same)
+				end
 			end
 		end
 		host.watchChanges(host.collections(host, env, heartbeat, host.isDestroyed))
@@ -1740,6 +1755,9 @@ return function(host, env, world, heartbeat, signal)
 		if active then
 			if isPart(o) then
 				mark(o)
+			end
+			if not host.holdsAny(o) then
+				return
 			end
 			for _, p in o:GetDescendants() do
 				if isPart(p) then
@@ -1945,6 +1963,7 @@ return function(host, env, world, heartbeat, signal)
 				"prompts",
 				"bodies",
 				"touches",
+				"reads",
 				"status",
 				"descriptions",
 				"archivable",
@@ -2085,10 +2104,12 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- The properties host.default answers for.
 	local defaultKeys = { PredictionMode = true }
+	host.defaultKeys = defaultKeys
 	function host.defaultsFor(keys)
 		for _, k in keys do
 			defaultKeys[k] = true
 		end
+		table.clear(host.routes)
 	end
 	mt.__index = function(obj, k)
 		if unsafeInParallel[k] and inParallel() then
@@ -2219,7 +2240,12 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		local spun = k == "AssemblyAngularVelocity" and signals[obj] and obj[k]
-		if host.deviceKeys[k] and host.deviceWrite and host.deviceWrite(obj, k, v) then
+		if
+			host.deviceKeys[k]
+			and host.deviceWrite
+			and (k ~= "Parent" or host.classOf(obj) == "AdPortal")
+			and host.deviceWrite(obj, k, v)
+		then
 			if spun then
 				onQuery(obj, k)
 				if spun ~= v then
@@ -2282,7 +2308,7 @@ return function(host, env, world, heartbeat, signal)
 		-- Nor does it replicate, so a client keeps what it changed.
 		local same = false
 		local sent = host.replicate and (k == "Parent" or host.sentOn(obj, k))
-		if sent and k ~= "Parent" and not known then
+		if not known and k ~= "Parent" and (sent or host.placing[k] and host.laidOut(obj)) then
 			same, prior = pcall(get, obj, k)
 		elseif known then
 			same = true
@@ -2923,16 +2949,7 @@ return function(host, env, world, heartbeat, signal)
 			return fixed
 		end
 		local turn = host.modelTurn(model)
-		local lo, hi
-		for _, p in model:GetDescendants() do
-			if isPart(p) then
-				local box, size = host.boxOf(p)
-				local cf = turn:ToObjectSpace(box)
-				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z) / 2
-				lo = if lo then lo:Min(cf.Position - r) else cf.Position - r
-				hi = if hi then hi:Max(cf.Position + r) else cf.Position + r
-			end
-		end
+		local lo, hi = host.spreadBelow(model, host.boxOf, turn)
 		return if lo then turn * CFrame.new((lo + hi) / 2) else CFrame.identity
 	end
 	-- The way a model's box is turned: with its PrimaryPart, else with the pivot a script
@@ -2947,16 +2964,7 @@ return function(host, env, world, heartbeat, signal)
 		if primary then
 			return (primary.CFrame * primary.PivotOffset).Rotation
 		end
-		local most, widest = 0, nil
-		for _, p in model:GetDescendants() do
-			if isPart(p) then
-				local cf, size = host.boxOf(p)
-				local half = (cf.XVector * size.X):Abs() + (cf.YVector * size.Y):Abs() + (cf.ZVector * size.Z):Abs()
-				if half.X * half.Z > most then
-					widest, most = cf, half.X * half.Z
-				end
-			end
-		end
+		local widest = host.widestBelow(model, host.boxOf)
 		return if widest then widest.Rotation else CFrame.identity
 	end
 	function host.modelParts(model)
@@ -3255,7 +3263,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-	end, { BreakJointsOnDeath = true, Part0 = true, Part1 = true, Enabled = true, Parent = true })
+	end, { BreakJointsOnDeath = true, Part0 = true, Part1 = true, Enabled = true, Parent = true }, function(class, key)
+		return key == "BreakJointsOnDeath" or class == "WeldConstraint" or host.classIs(class, "JointInstance")
+	end)
 	method("Model", "BreakJoints", function(model)
 		if not model:FindFirstAncestorOfClass("Workspace") then
 			return
@@ -3371,7 +3381,7 @@ return function(host, env, world, heartbeat, signal)
 			return if SNAPS[x] and SNAPS[x][y] then "Snap" else nil, a, b
 		end
 		local function join(part)
-			local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+			local root = host.worldRootOf(part)
 			if not root then
 				return
 			end
@@ -3429,7 +3439,7 @@ return function(host, env, world, heartbeat, signal)
 			return list
 		end
 		method("BasePart", "BreakJoints", function(part)
-			local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+			local root = host.worldRootOf(part)
 			for _, joint in if root then host.jointsOn(root, part) else {} do
 				joint:Destroy()
 			end
@@ -3449,7 +3459,7 @@ return function(host, env, world, heartbeat, signal)
 				return
 			end
 			for part in set do
-				local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+				local root = host.worldRootOf(part)
 				if not root then
 					continue
 				end
@@ -3493,7 +3503,7 @@ return function(host, env, world, heartbeat, signal)
 			local set = partSet(objects, "UnjoinFromOutsiders")
 			local roots = {}
 			for part in set do
-				local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+				local root = host.worldRootOf(part)
 				if root then
 					roots[root] = true
 				end
@@ -3852,7 +3862,7 @@ return function(host, env, world, heartbeat, signal)
 		return RIGID[class] == true and native(o, "Enabled")
 	end
 	local function rootOf(o)
-		return o:FindFirstAncestorWhichIsA("WorldRoot")
+		return host.worldRootOf(o)
 	end
 	local function ends(j)
 		if j:IsA("Constraint") then
@@ -3908,21 +3918,23 @@ return function(host, env, world, heartbeat, signal)
 				end
 				return
 			end
-			local r = o:FindFirstAncestorWhichIsA("WorldRoot")
+			local r = host.worldRootOf(o)
 			if r then
 				stamps[r] = (stamps[r] or 0) + 1
 			end
-		end, KEYS)
+		end, KEYS, function(class, key)
+			return key ~= "Parent" or host.partial(class) or "inside"
+		end)
 		local function kind(p)
-			if p:IsA("Seat") or p:IsA("VehicleSeat") then
+			local class = host.classOf(p)
+			if class == "Seat" or class == "VehicleSeat" then
 				return 3
-			elseif p.Name == "HumanoidRootPart" then
-				return 2
 			end
-			return if p.Name == "Torso" then 1 else 0
+			local name = native(p, "Name")
+			return if name == "HumanoidRootPart" then 2 elseif name == "Torso" then 1 else 0
 		end
 		local function face(p)
-			local s = p.Size
+			local s = native(p, "Size")
 			return math.max(s.X * s.Y, s.Y * s.Z, s.X * s.Z)
 		end
 		local function beats(a, b)
@@ -3944,12 +3956,35 @@ return function(host, env, world, heartbeat, signal)
 		-- The root among an assembly's parts. Equal ones go by their order in the tree.
 		function host.assemblyRoot(list)
 			local best, equals = list[1], nil
+			-- As beats() tells it, with each part looked at once.
+			local held, light, rank, sort, wide
 			for i = 2, #list do
-				if beats(list[i], best) then
-					best, equals = list[i], nil
-				elseif not beats(best, list[i]) then
+				local p = list[i]
+				if i == 2 then
+					held, light, rank = native(best, "Anchored"), native(best, "Massless"), native(best, "RootPriority")
+				end
+				local h, l, r = native(p, "Anchored"), native(p, "Massless"), native(p, "RootPriority")
+				local s, w
+				local wins, loses = false, false
+				if h ~= held then
+					wins, loses = h, held
+				elseif l ~= light then
+					wins, loses = light, l
+				elseif r ~= rank then
+					wins, loses = r > rank, r < rank
+				else
+					sort, wide, s, w = sort or kind(best), wide or face(best), kind(p), face(p)
+					if s ~= sort then
+						wins, loses = s > sort, s < sort
+					else
+						wins, loses = w > wide, wide > w
+					end
+				end
+				if wins then
+					best, equals, held, light, rank, sort, wide = p, nil, h, l, r, s, w
+				elseif not loses then
 					equals = equals or { best }
-					table.insert(equals, list[i])
+					table.insert(equals, p)
 				end
 			end
 			if not equals then
@@ -3982,16 +4017,14 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		local function group(root)
-			local list, index, up, anchored, joined = {}, {}, {}, {}, {}
-			for _, o in root:GetDescendants() do
-				if isPart(o) and native(o, "ClassName") ~= "Terrain" then
-					table.insert(list, o)
-					index[o], up[#list], anchored[#list] = #list, #list, native(o, "Anchored")
-				elseif host.rigidJoint(o) then
-					table.insert(joined, o)
-				end
+			-- One that nothing joins has false for its assembly until it is asked for.
+			local list, _, anchored, joined = host.survey(root, false)
+			local index, up, of = {}, {}, {}
+			for i, p in list do
+				index[p], of[p] = i, false
 			end
 			local function find(i)
+				up[i] = up[i] or i
 				while up[i] ~= i do
 					up[i] = up[up[i]]
 					i = up[i]
@@ -4011,10 +4044,15 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			for _, j in joined do
-				join(ends(j))
+				if host.rigidJoint(j) then
+					join(ends(j))
+				end
 			end
-			local groups, of = {}, {}
+			local groups = {}
 			for i, p in list do
+				if not up[i] then
+					continue
+				end
 				local r = find(i)
 				local g = groups[r] or { parts = {} }
 				groups[r] = g
@@ -4048,6 +4086,10 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			local g = entry and entry.of[p]
+			if g == false then
+				g = { root = p, parts = { p } }
+				entry.of[p] = g
+			end
 			if g then
 				return g.root, g.parts
 			end
@@ -4055,6 +4097,15 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end)()
 	host.assemblyOf = assembly
+	-- Whether an instance of a class can by itself change which parts are one.
+	function host.partial(class)
+		for _, kind in { "BasePart", "JointInstance", "Constraint", "WeldConstraint", "Attachment", "Humanoid" } do
+			if host.classIs(class, kind) then
+				return true
+			end
+		end
+		return false
+	end
 	-- The parts of a part's assembly, regrouped only when joints or the tree change.
 	function host.assemblyParts(p)
 		local _, list = assembly(p)
@@ -4063,7 +4114,7 @@ return function(host, env, world, heartbeat, signal)
 	-- An assembly's mass, infinite with an anchored part, and its center, that part's
 	-- own. Massless parts count only as the root. Outside a world a part is alone.
 	function host.assemblyMass(p)
-		local alone = not p:FindFirstAncestorWhichIsA("WorldRoot")
+		local alone = not host.worldRootOf(p)
 		local root, list = assembly(p)
 		if alone then
 			root, list = p, { p }
@@ -4276,7 +4327,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("BasePart", "GetRootPart", function(p)
 		-- A part outside a world is in no assembly.
-		return if p:FindFirstAncestorWhichIsA("WorldRoot") then host.assembly(p) else nil
+		return if host.worldRootOf(p) then host.assembly(p) else nil
 	end)
 	-- Grounded means rigidly joined to an anchored part, the part itself included.
 	method("BasePart", "IsGrounded", function(p)
@@ -4872,7 +4923,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- With force, a model outside the world is placed too, as a new rig is.
 		function host.placeJoints(model, force)
-			if not force and not model:IsDescendantOf(world) and not model:FindFirstAncestorWhichIsA("WorldRoot") then
+			if not force and not model:IsDescendantOf(world) and not host.worldRootOf(model) then
 				return
 			end
 			local h = model:FindFirstChildOfClass("Humanoid")
@@ -7709,18 +7760,29 @@ return function(host, env, world, heartbeat, signal)
 		local function regrouped()
 			topology = false
 			local list, index, joined, held = {}, {}, {}, {}
-			local nested = client ~= nil
-			for _, o in items() do
-				local class = native(o, "ClassName")
-				nested = nested or class == "WorldModel"
-				if isPart(o) and class ~= "Terrain" and (not nested or o:FindFirstAncestorWhichIsA("WorldRoot") == world) then
-					table.insert(list, o)
-					index[o] = #list
-				elseif host.rigidJoint(o) and not host.seatWeld(o) then
-					table.insert(joined, o)
+			local above, fixed, rigid = {}, {}, nil
+			if client then
+				for _, o in items() do
+					if isPart(o) and native(o, "ClassName") ~= "Terrain" then
+						if host.worldRootOf(o) == world then
+							table.insert(list, o)
+						end
+					elseif host.rigidJoint(o) and not host.seatWeld(o) then
+						table.insert(joined, o)
+					end
+				end
+			else
+				list, above, fixed, rigid = host.survey(world, true)
+				for _, j in rigid do
+					if host.rigidJoint(j) and not host.seatWeld(j) then
+						table.insert(joined, j)
+					end
 				end
 			end
-			local up = {}
+			for i, p in list do
+				index[p] = i
+			end
+			local up, tied = {}, {}
 			local function find(i)
 				while up[i] and up[i] ~= i do
 					i = up[i]
@@ -7731,6 +7793,7 @@ return function(host, env, world, heartbeat, signal)
 				local a, b = ends(j)
 				local x, y = a and index[a], b and index[b]
 				if x and y then
+					tied[x], tied[y] = true, true
 					x, y = find(x), find(y)
 					if x ~= y then
 						up[math.max(x, y)] = math.min(x, y)
@@ -7747,6 +7810,16 @@ return function(host, env, world, heartbeat, signal)
 			held = kept
 			local groups, order = {}, {}
 			for i, p in list do
+				-- An anchored part alone, outside characters, takes no part in this.
+				if fixed[i] and not tied[i] then
+					local owner = ownerIn[above[i]]
+					if owner == nil then
+						owner = livingOwner(p) or false
+					end
+					if not owner then
+						continue
+					end
+				end
 				local r = find(i)
 				if not groups[r] then
 					groups[r] = {}
@@ -8031,6 +8104,13 @@ return function(host, env, world, heartbeat, signal)
 					mark(o)
 				end
 			end
+		end, nil, function(class, key)
+			if JOINED[class] or RIGID[class] or class == "Attachment" or host.hinges.reads[key] then
+				return true
+			elseif key == "Parent" then
+				return host.partial(class) or "inside"
+			end
+			return REGROUP[key] or RESHAPE[key] or key == "AssemblyAngularVelocity" or key == "EvaluateStateMachine"
 		end)
 		function sim.settle()
 			if topology then
@@ -8236,7 +8316,7 @@ return function(host, env, world, heartbeat, signal)
 					host.winding = nil
 				end
 			end
-			local fallen, awake = {}, #capsules > 0
+			local fallen, awake, bottom = {}, #capsules > 0, world.FallenPartsDestroyHeight
 			for i = 1, #out, 5 do
 				-- A character's body that touched another hands on its velocity change.
 				local h = capsuleOf[out[i]]
@@ -8274,7 +8354,7 @@ return function(host, env, world, heartbeat, signal)
 					if host.anyClient and not client and body.parts[1] then
 						host.movedOwn(body.parts)
 					end
-					if cf.Y < world.FallenPartsDestroyHeight then
+					if cf.Y < bottom then
 						table.insert(fallen, body)
 					end
 				end
@@ -8337,7 +8417,7 @@ return function(host, env, world, heartbeat, signal)
 		-- an assembly takes on that of its root at once, as in Studio.
 		function host.parted(was, now)
 			for p, g in now do
-				local v = p ~= g.root and (vel[g.root] or zero)
+				local v = g and p ~= g.root and (vel[g.root] or zero)
 				if v and (vel[p] or zero) ~= v then
 					vel[p] = v
 					host.setSpin(p, g.root.AssemblyAngularVelocity)
@@ -8351,7 +8431,8 @@ return function(host, env, world, heartbeat, signal)
 				local v = g and vel[r.root]
 				if v and #g.parts > 1 then
 					for _, p in g.parts do
-						if now[p] and now[p] ~= now[r.root] and not bodyOf[p] and not p.Anchored then
+						local other = p ~= r.root and (now[p] == false or now[p] and now[p] ~= now[r.root])
+						if other and not bodyOf[p] and not p.Anchored then
 							vel[p] = v
 						end
 					end
@@ -10024,6 +10105,17 @@ return function(host, env, world, heartbeat, signal)
 		[Enum.HumanoidStateType.GettingUp] = true,
 		[Enum.HumanoidStateType.Dead] = true,
 	}
+	-- What an instance has for a property. The library raises for one it has nothing for,
+	-- which takes long.
+	function host.storedValue(o, k)
+		local v = host.quick(o, k)
+		if v ~= host.slowRead then
+			return true, v
+		elseif host.isStored(o, k) and not host.isDestroyed(o) then
+			return false
+		end
+		return pcall(get, o, k)
+	end
 	readExtra = function(o, k)
 		if k == "MaxExtents" and o.ClassName == "Terrain" then
 			return Region3int16.new(Vector3int16.new(-32000, -32000, -32000), Vector3int16.new(32000, 32000, 32000))
@@ -10056,14 +10148,14 @@ return function(host, env, world, heartbeat, signal)
 			return get(o, "Velocity")
 		end
 		if (k == "Health" or k == "Jump" or k == "WalkSpeed" or k == "JumpPower") and o.ClassName == "Humanoid" then
-			local ok, v = pcall(get, o, k)
+			local ok, v = host.storedValue(o, k)
 			if ok then
 				return v
 			end
 			return if k == "Health" then 100 elseif k == "Jump" then false elseif k == "WalkSpeed" then 16 else 50
 		end
 		if k == "Sit" and o.ClassName == "Humanoid" then
-			local ok, v = pcall(get, o, k)
+			local ok, v = host.storedValue(o, k)
 			return ok and v or false
 		end
 		if
@@ -10152,6 +10244,7 @@ return function(host, env, world, heartbeat, signal)
 				derived[key] = derived[key] or { list = {}, of = {} }
 				table.insert(derived[key].list, { class = class, read = entry[1], write = entry[2] })
 				derived[key].of, extraKeys[key] = {}, true
+				table.clear(host.routes)
 			end
 		end
 		local function entryFor(o, k)
@@ -10174,6 +10267,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return found or nil
 		end
+		host.entryFor = entryFor
 		local function expect(k, kind, v)
 			if typeof(v) ~= kind then
 				local shown = if kind == "boolean" then "bool" else kind
@@ -10270,7 +10364,26 @@ return function(host, env, world, heartbeat, signal)
 		-- A part's density times its volume: exact for unions, whose balls and
 		-- cylinders are faceted, as in Studio.
 		-- `quiet` reports no estimate.
+		local PLAIN = { Part = true, WedgePart = true, CornerWedgePart = true, TrussPart = true }
+		local weighed = host.byObject()
+		host.watchChanges(function(o)
+			if weighed[o] then
+				host.keep(weighed, o, nil)
+			end
+		end, { Shape = true, Material = true, CustomPhysicalProperties = true })
+		local massOf
 		function host.ownMass(p, quiet)
+			if not PLAIN[host.classOf(p)] then
+				return massOf(p, quiet)
+			end
+			local size, last = get(p, "Size"), weighed[p]
+			if not last or last.size ~= size then
+				last = { size = size, mass = massOf(p, quiet) }
+				host.keep(weighed, p, last)
+			end
+			return last.mass
+		end
+		function massOf(p, quiet)
 			-- No side counts as thinner than 0.05 studs.
 			local s, shapeType = p.Size:Max(Vector3.one * 0.05), shapeOf(p)
 			local volume = s.X * s.Y * s.Z
@@ -10300,6 +10413,8 @@ return function(host, env, world, heartbeat, signal)
 			{ "Y", Enum.NormalId.Top, Enum.NormalId.Bottom },
 			{ "Z", Enum.NormalId.Back, Enum.NormalId.Front },
 		}
+		-- What each material has.
+		local usual = {}
 		derive("BasePart", {
 			-- The root of the part's assembly, or nil outside the Workspace.
 			AssemblyRootPart = {
@@ -10350,7 +10465,17 @@ return function(host, env, world, heartbeat, signal)
 			},
 			CurrentPhysicalProperties = {
 				function(p)
-					return p.CustomPhysicalProperties or PhysicalProperties.new(p.Material)
+					local own = p.CustomPhysicalProperties
+					if own then
+						return own
+					end
+					local material = p.Material
+					local v = usual[material]
+					if not v then
+						v = PhysicalProperties.new(material)
+						usual[material] = v
+					end
+					return v
 				end,
 			},
 			LocalTransparencyModifier = {
