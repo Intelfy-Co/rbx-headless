@@ -508,7 +508,7 @@ return function(host, env)
 	end
 	for _, sample in { Vector2.zero, Vector3.zero } do
 		local kind = typeof(sample)
-		local make = (getfenv() :: any)[kind].new
+		local make = (host.environment() :: any)[kind].new
 		for _, op in { "div", "idiv" } do
 			-- The library takes no number on the left.
 			host.wrapIndex(sample, function(old)
@@ -560,7 +560,7 @@ return function(host, env)
 
 	---- Constructors
 	local function extend(name, members)
-		local copy = table.clone(env[name] or getfenv()[name])
+		local copy = table.clone(env[name] or host.environment()[name])
 		for key, value in members do
 			copy[key] = value
 		end
@@ -793,7 +793,7 @@ return function(host, env)
 		return function(...)
 			local a, b = ...
 			if typeof(a) == from then
-				return (getfenv()[name] :: any).new(a, if typeof(b) == from then b else a)
+				return (host.environment()[name] :: any).new(a, if typeof(b) == from then b else a)
 			elseif type(a) ~= "table" then
 				error(`{name}.new(): {plain} expected.`, 0)
 			end
@@ -816,7 +816,7 @@ return function(host, env)
 				end
 				last = key.Time
 			end
-			return (getfenv()[name] :: any).new(a)
+			return (host.environment()[name] :: any).new(a)
 		end
 	end
 	local ramp = sequence("NumberSequence", "NumberSequenceKeypoint", "number", "table of NumberSequenceKeypoints", "")
@@ -873,7 +873,7 @@ return function(host, env)
 		end,
 	})
 	for _, name in { "Ray", "Region3" } do
-		local make = getfenv()[name].new
+		local make = host.environment()[name].new
 		extend(name, {
 			new = function(...)
 				local n, a, b = count(...), ...
@@ -923,7 +923,7 @@ return function(host, env)
 	})
 	-- Axes and Faces skip whatever is no enum item.
 	local function sides(name, enums, wording)
-		local make = getfenv()[name].new
+		local make = host.environment()[name].new
 		extend(name, {
 			new = function(...)
 				local items = {}

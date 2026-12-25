@@ -14,7 +14,7 @@ return function(host, env, phases)
 		)
 	end
 	local function extend(name, members)
-		local library = table.clone(rawget(env, name) or getfenv(0)[name])
+		local library = table.clone(rawget(env, name) or host.environment()[name])
 		for key, member in members do
 			library[key] = member
 		end
@@ -128,7 +128,7 @@ return function(host, env, phases)
 			level += 1
 			source = debug.info(level, "s")
 		end
-		local script = rawget(getfenv(debug.info(level, "f")), "script")
+		local script = rawget(host.environment(debug.info(level, "f")), "script")
 		if typeof(script) == "Instance" then
 			return script.Name
 		end
@@ -177,7 +177,7 @@ return function(host, env, phases)
 
 	---- vector, whose values are Vector3s
 	do
-		local base = getfenv(0).vector
+		local base = host.environment().vector
 		local library = { zero = Vector3.zero, one = Vector3.one }
 		for name, fn in base do
 			if type(fn) ~= "function" then

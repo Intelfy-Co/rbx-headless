@@ -573,16 +573,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             Ok(false)
         })?,
     )?;
-    host.set(
-        "compile",
-        lua.create_function(|lua, (src, name, env): (String, String, Table)| {
-            lua.load(src)
-                .set_mode(mlua::chunk::ChunkMode::Text)
-                .set_name(format!("@{name}"))
-                .set_environment(env)
-                .into_function()
-        })?,
-    )?;
+    crate::compile::install(lua, &host)?;
     host.set(
         "resolve",
         lua.create_function(|_, (parent, request): (String, String)| {
@@ -632,6 +623,8 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     if args.session_worker {
         host.set("resolve", Value::Nil)?;
     }
+    lua.set_compiler(crate::compile::compiler());
+    lua.enable_jit(false);
     lua.sandbox(true)?;
     let scheduler: Function = lua
         .load(include_str!("scheduler.luau"))
@@ -673,9 +666,11 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     )?;
     host.set(
         "globals",
-        lua.load(include_str!("globals.luau"))
-            .set_name("@globals")
-            .eval::<Function>()?,
+        crate::compile::native(lua, || {
+            lua.load(include_str!("globals.luau"))
+                .set_name("@globals")
+                .eval::<Function>()
+        })?,
     )?;
     host.set(
         "voxels",
@@ -1232,9 +1227,11 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     host.set("limits", include_str!("limits.txt"))?;
     host.set(
         "engineErrors",
-        lua.load(include_str!("faults.luau"))
-            .set_name("@faults")
-            .eval::<Function>()?,
+        crate::compile::native(lua, || {
+            lua.load(include_str!("faults.luau"))
+                .set_name("@faults")
+                .eval::<Function>()
+        })?,
     )?;
     host.set(
         "argumentRules",
@@ -1244,9 +1241,11 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     )?;
     host.set(
         "datatypeRules",
-        lua.load(include_str!("values.luau"))
-            .set_name("@values")
-            .eval::<Function>()?,
+        crate::compile::native(lua, || {
+            lua.load(include_str!("values.luau"))
+                .set_name("@values")
+                .eval::<Function>()
+        })?,
     )?;
     host.set(
         "handles",
@@ -1254,9 +1253,11 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .set_name("@handles")
             .eval::<Function>()?,
     )?;
-    let init = lua
-        .load(include_str!("server.luau"))
-        .set_name("@server")
-        .call((host.clone(), scheduler, stores, clients, agent))?;
+    let init = crate::compile::native(lua, || {
+        lua.load(include_str!("server.luau"))
+            .set_name("@server")
+            .into_function()
+    })?
+    .call((host.clone(), scheduler, stores, clients, agent))?;
     Ok((init, host))
 }

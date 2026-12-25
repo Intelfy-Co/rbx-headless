@@ -326,7 +326,7 @@ return function(host, env)
 			if f == nil then
 				break
 			end
-			local ok, fenv = pcall(getfenv, f)
+			local ok, fenv = pcall(host.environment, f)
 			if ok and type(fenv) == "table" then
 				if not script and typeof(rawget(fenv, "script")) == "Instance" then
 					script = rawget(fenv, "script")

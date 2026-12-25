@@ -1,6 +1,7 @@
 mod capture;
 mod clothes;
 mod clouds;
+mod compile;
 mod datatypes;
 mod drives;
 mod dynamics;

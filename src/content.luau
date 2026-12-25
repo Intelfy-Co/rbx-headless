@@ -16,7 +16,7 @@ return function(host, env, signal)
 		Sound = { "SoundId" },
 		AudioPlayer = { "Asset" },
 		ImageLabel = { "Image", "ImageContent" },
-		ImageButton = { "Image", "ImageContent", "HoverImage", "PressedImage" },
+		ImageButton = { "Image", "ImageContent", "HoverImage", "HoverImageContent", "PressedImage", "PressedImageContent" },
 		MeshPart = { "MeshId", "TextureID" },
 		SpecialMesh = { "MeshId", "TextureId" },
 		FileMesh = { "MeshId", "TextureId" },

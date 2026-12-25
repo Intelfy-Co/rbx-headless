@@ -759,7 +759,7 @@ return function(host, env)
 		elseif key == "GlobalWind" then
 			blow(o)
 		end
-	end)
+	end, { WaterWaveSpeed = true, GlobalWind = true })
 	-- The Clouds that show, for src/clouds.rs.
 	local function clouded(world)
 		local terrain = world:FindFirstChildOfClass("Terrain")

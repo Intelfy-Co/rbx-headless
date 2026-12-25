@@ -41,10 +41,10 @@ return function(host, env)
 	end
 	-- Change listeners run inside the code that made the change, so they read raw.
 	host.watchChanges(function(o, key)
-		if host.isDestroyed(o) then
+		local class = host.classOf(o)
+		if not (key == "Parent" or BODY[class] or CONSTRAINT[class]) or host.isDestroyed(o) then
 			return
 		end
-		local class = raw(o, "ClassName")
 		if BODY[class] or CONSTRAINT[class] then
 			track(o)
 			if dyn.wake then

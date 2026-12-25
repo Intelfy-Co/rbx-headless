@@ -588,7 +588,7 @@ function Random.new(...)
 	return fromStream(host.stream(tonumber(seed) or math.random(1, 2147483646)))
 end
 
-local base = getfenv()
+local base = host.environment()
 local osLib = table.clone(os)
 osLib.clock = clock
 osLib.time = function(date)
@@ -667,6 +667,12 @@ function shared.warn(...)
 	logWarn(...)
 end
 host.writePrint, host.writeWarn = writePrint, writeWarn
+-- What physics does with the instances a place starts with waits until every module has
+-- given them their events and defaults.
+local placed = {}
+function host.oncePlaced(fn)
+	table.insert(placed, fn)
+end
 host.physics(host, shared, workspace, heartbeat, signal)
 -- What Studio gives a place file that says nothing about them.
 do
@@ -849,6 +855,7 @@ local function compile(src, name, script, path, isTest, context)
 			error("missing argument #1 to 'loadstring' (string expected)", 2)
 		end
 		local text, name = ...
+		host.unsafeEnvironment(env)
 		if not (isTest or path) then
 			local service = game:GetService("ServerScriptService")
 			local ok, allowed = pcall(host.rawGet, service, "LoadStringEnabled")
@@ -894,7 +901,15 @@ local function compile(src, name, script, path, isTest, context)
 		cache[key] = result[2]
 		return result[2]
 	end
-	return host.compile(src, name, env)
+	local thread = coroutine.create(function()
+		setfenv(0, env)
+		return host.compile(src, name, env)
+	end)
+	local ok, result = coroutine.resume(thread)
+	if not ok then
+		error(result, 0)
+	end
+	return result
 end
 setmetatable(shared, { __index = base })
 
@@ -919,7 +934,7 @@ function host.actorContext(actor, base)
 end
 -- The Actor whose context a function was compiled in, or nil.
 local function actorOf(fn)
-	local ok, env = pcall(getfenv, fn)
+	local ok, env = pcall(host.environment, fn)
 	return if ok and type(env) == "table" then env[actorKey] else nil
 end
 function phases.inActor(fn)
@@ -1040,6 +1055,46 @@ host.standingServices(game)
 host.legacy(host, shared, heartbeat)
 host.haptics(host, shared)
 host.viewports(host)
+for _, fn in placed do
+	fn()
+end
+-- Scripts read enums and their items in their innermost loops, so each is looked up once.
+do
+	local enums, items = {}, {}
+	local function named(k)
+		if type(k) ~= "string" and type(k) ~= "number" then
+			error(`invalid argument #2 (string expected, got {host.typeName(k)})`, 3)
+		end
+	end
+	host.wrapIndex(Enum.Material, function(index)
+		return function(e, k)
+			local known = items[e]
+			local item = known and known[k]
+			if item then
+				return item
+			end
+			named(k)
+			item = index(e, k)
+			if known and typeof(item) == "EnumItem" then
+				known[k] = item
+			end
+			return item
+		end
+	end)
+	host.wrapIndex(Enum, function(index)
+		return function(all, k)
+			local enum = enums[k]
+			if not enum then
+				named(k)
+				enum = index(all, k)
+				if typeof(enum) == "Enum" then
+					enums[k], items[enum] = enum, {}
+				end
+			end
+			return enum
+		end
+	end)
+end
 local started = {}
 function headless.start(script)
 	assert(script:IsA("Script"), "Expected a server Script")
@@ -1158,12 +1213,12 @@ end
 -- one skips the checks and computed values above unless a phase guards its members.
 do
 	local native, phases = host.nativeGet, host.phases
-	local classes = setmetatable({}, { __mode = "k" })
+	local classes = host.classes
 	-- What a part holds is what it reads, and a class has one function for a method.
-	local PLAIN = {
-		Part = { Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Shape = true, Size = true },
-		MeshPart = { Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Size = true },
-	}
+	local SOLID =
+		{ Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Massless = true, Material = true, Reflectance = true, RootPriority = true, Size = true }
+	local PLAIN = { MeshPart = SOLID, UnionOperation = SOLID, WedgePart = SOLID, CornerWedgePart = SOLID, TrussPart = SOLID, Part = table.clone(SOLID) }
+	PLAIN.Part.Shape = true
 	local methods = {}
 	for _, name in
 		{

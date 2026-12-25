@@ -206,7 +206,7 @@ return function(host, env, holder)
 				host.dyn.wake()
 			end
 		end
-	end)
+	end, STIRS)
 	table.insert(host.dyn.actuators, function(dt)
 		local world = env.workspace
 		local quiet = not stirred

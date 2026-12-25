@@ -154,7 +154,7 @@ return function(host, env, heartbeat)
 				play(o)
 			end
 		end
-	end)
+	end, { VideoContent = true })
 	-- Settings stay within Roblox's ranges, as Studio clamps them.
 	local function ranged(key, lo, hi)
 		return {

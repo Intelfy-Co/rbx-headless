@@ -732,6 +732,7 @@ return function(host, env, now)
 	-- kept here. Nothing is sandboxed: capabilities restrict no script.
 	local capabilities = {}
 	local readCapabilities, writeCapabilities = host.default, host.deviceWrite
+	host.defaultsFor({ "Capabilities" })
 	function host.default(obj, k)
 		if k == "Capabilities" then
 			return capabilities[obj] or env.SecurityCapabilities.new()

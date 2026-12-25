@@ -154,7 +154,7 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 			return nil
 		end
 		local original = host.owned(p)
-		if original == nil or original == p or not copies[p] or get(original, "Anchored") or p:IsGrounded() then
+		if original == nil or original == p or not copies[p] or get(original, "Anchored") or host.grounded(p) then
 			return nil
 		end
 		return original
@@ -187,12 +187,20 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 			end
 		end
 		for p, keys in overrides do
-			if host.isDestroyed(p) or not p.Parent or not (keys.CFrame or keys.Anchored) then
+			-- Whose a part is takes longer to tell than whether the server's is anchored.
+			local source = copies[p]
+			if
+				not source
+				or not (keys.CFrame or keys.Anchored)
+				or host.isDestroyed(p)
+				or get(source, "Anchored")
+				or not p.Parent
+			then
 				continue
 			end
 			local original = host.owned(p)
 			if original and original ~= p and not get(original, "Anchored") then
-				if p:IsGrounded() then
+				if host.grounded(p) then
 					now[host.assembly(original)] = true
 				elseif keys.CFrame then
 					table.insert(moved, { p, original })

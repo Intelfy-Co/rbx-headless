@@ -511,7 +511,7 @@ return function(host, env, heartbeat)
 	end
 	-- A raw read, so writes in simulation-bound code are not charged with it.
 	host.watchChanges(function(o, key)
-		if rawGet(o, "ClassName") == "IKControl" then
+		if host.classOf(o) == "IKControl" then
 			controls[o] = true
 			if key == "Enabled" or key == "Parent" then
 				states[o] = nil

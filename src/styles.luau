@@ -724,6 +724,7 @@ return function(host, env, isDestroyed)
 		return given(transitions, rule)["*"]
 	end)
 	local previous = host.default
+	host.defaultsFor({ "SelectorError" })
 	function host.default(obj, k)
 		if k == "SelectorError" and obj.ClassName == "StyleRule" then
 			return if obj.Selector == "" and not parsed[obj] then "" else selectors(obj).err
@@ -1153,8 +1154,9 @@ return function(host, env, isDestroyed)
 		asked[node][name] = held
 	end
 
+	local SHEETS = { StyleRule = true, StyleSheet = true, StyleDerive = true, StyleLink = true }
 	return function(obj, key)
-		if key == "Parent" and obj:IsA("StyleRule") then
+		if key == "Parent" and host.classOf(obj) == "StyleRule" then
 			local before = ruleParents[obj]
 			ruleParents[obj] = obj.Parent
 			if before ~= obj.Parent then
@@ -1177,7 +1179,7 @@ return function(host, env, isDestroyed)
 			elseif linking then
 				dirty[obj] = true
 			end
-		elseif obj:IsA("StyleBase") or obj:IsA("StyleDerive") or obj:IsA("StyleLink") then
+		elseif SHEETS[host.classOf(obj)] then
 			if key == "Selector" then
 				selectors(obj)
 			elseif key == "Priority" and obj:IsA("StyleRule") then

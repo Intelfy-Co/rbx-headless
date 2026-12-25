@@ -348,11 +348,28 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 	end
+	-- An instance's class never changes, so it is asked for once.
+	local classes = setmetatable({}, { __mode = "k" })
+	host.classes = classes
+	function host.classOf(obj)
+		local class = classes[obj]
+		if not class then
+			class = get(obj, "ClassName")
+			classes[obj] = class
+		end
+		return class
+	end
 	local isPart
 	do
-		local isA = get(game, "IsA")
+		local isA, partly = get(game, "IsA"), {}
 		function isPart(obj)
-			return isA(obj, "BasePart")
+			local class = host.classOf(obj)
+			local yes = partly[class]
+			if yes == nil then
+				yes = isA(obj, "BasePart")
+				partly[class] = yes
+			end
+			return yes
 		end
 	end
 	local method = host.method
@@ -1440,14 +1457,28 @@ return function(host, env, world, heartbeat, signal)
 		function host.isDestroyed(o)
 			return removed[o] ~= nil
 		end
-		function host.watchChanges(fn)
-			table.insert(listeners, fn)
+		-- One that names the keys it wants hears of no others. Each key's list is in the
+		-- order they came, whether they named it or not.
+		local heard = {}
+		function host.watchChanges(fn, keys)
+			table.insert(listeners, { fn = fn, keys = keys })
+			heard = {}
 		end
 		function host.noteChange(o, key)
 			onQuery(o, key)
 		end
 		onQuery = function(o, key)
-			for _, fn in listeners do
+			local list = heard[key]
+			if not list then
+				list = {}
+				for _, each in listeners do
+					if not each.keys or each.keys[key] then
+						table.insert(list, each.fn)
+					end
+				end
+				heard[key] = list
+			end
+			for _, fn in list do
 				fn(o, key)
 			end
 		end
@@ -1846,6 +1877,13 @@ return function(host, env, world, heartbeat, signal)
 			return nil, true
 		end
 	end
+	-- The properties host.default answers for.
+	local defaultKeys = { PredictionMode = true }
+	function host.defaultsFor(keys)
+		for _, k in keys do
+			defaultKeys[k] = true
+		end
+	end
 	mt.__index = function(obj, k)
 		if unsafeInParallel[k] and inParallel() then
 			return function()
@@ -1930,7 +1968,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return extra
 		end
-		if host.default then
+		if defaultKeys[k] then
 			local default = host.default(obj, k)
 			if default ~= nil then
 				return default
@@ -2170,7 +2208,7 @@ return function(host, env, world, heartbeat, signal)
 					host.paintPart(id, o)
 				end
 			end
-		end)
+		end, { Material = true })
 		-- Every path keeps the zones it was made with, so those that find the same ones
 		-- share a list of them.
 		local zones = {}
@@ -2991,7 +3029,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-	end)
+	end, { BreakJointsOnDeath = true, Part0 = true, Part1 = true, Enabled = true, Parent = true })
 	method("Model", "BreakJoints", function(model)
 		if not model:FindFirstAncestorOfClass("Workspace") then
 			return
@@ -3638,7 +3676,7 @@ return function(host, env, world, heartbeat, signal)
 			if r then
 				stamps[r] = (stamps[r] or 0) + 1
 			end
-		end)
+		end, KEYS)
 		local function kind(p)
 			if p:IsA("Seat") or p:IsA("VehicleSeat") then
 				return 3
@@ -3732,6 +3770,10 @@ return function(host, env, world, heartbeat, signal)
 			local entry = root and cache[root]
 			local mine = root and stamps[root] or 0
 			if root and not (entry and entry.stamp == stamp and entry.own == mine) then
+				-- Most parts are alone, which grouping the whole world is not needed to tell.
+				if host.unjoined and host.unjoined(p, root) then
+					return p, { p }
+				end
 				local was = entry and entry.of
 				entry = { stamp = stamp, own = mine, of = group(root) }
 				cache[root] = entry
@@ -3798,7 +3840,15 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
-		end)
+		end, {
+			Size = true,
+			Shape = true,
+			Material = true,
+			CustomPhysicalProperties = true,
+			Massless = true,
+			Anchored = true,
+			Parent = true,
+		})
 		function host.keptMass(p)
 			local _, list = assembly(p)
 			local entry = kept[list]
@@ -3960,15 +4010,11 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("BasePart", "GetRootPart", function(p)
 		-- A part outside a world is in no assembly.
-		return if p:FindFirstAncestorWhichIsA("WorldRoot") then (assembly(p)) else nil
+		return if p:FindFirstAncestorWhichIsA("WorldRoot") then host.assembly(p) else nil
 	end)
 	-- Grounded means rigidly joined to an anchored part, the part itself included.
 	method("BasePart", "IsGrounded", function(p)
-		if p.Anchored then
-			return true
-		end
-		local list = p:GetConnectedParts(true)
-		return grounded(if #list > 0 then list else { p })
+		return host.grounded(p)
 	end)
 	-- Physics steps once per 60 Hz frame of the virtual clock and is never throttled.
 	-- Awake parts are the unanchored parts of characters, which their Humanoid keeps
@@ -4033,6 +4079,9 @@ return function(host, env, world, heartbeat, signal)
 	end
 	host.owned = simulated
 	function host.assembly(p)
+		if host.rootAlong and host.ungrouped() then
+			return host.rootAlong(p)
+		end
 		return (assembly(p))
 	end
 	function host.assemblyCount(p)
@@ -4509,7 +4558,7 @@ return function(host, env, world, heartbeat, signal)
 					soon()
 				end
 			end
-		end)
+		end, REPOSE)
 	end
 	host.setupPoses()
 	-- Joints place a living character's parts, or a rig's whose root is anchored,
@@ -5776,10 +5825,12 @@ return function(host, env, world, heartbeat, signal)
 				host.enterBody(h)
 			end
 		end
-		for _, o in world:GetDescendants() do
-			arrive(o)
-		end
-		world.DescendantAdded:Connect(arrive)
+		host.oncePlaced(function()
+			for _, o in world:GetDescendants() do
+				arrive(o)
+			end
+			world.DescendantAdded:Connect(arrive)
+		end)
 		host.arrive = arrive
 	end)()
 	-- Living characters collide side by side when their roots' collision groups
@@ -6246,7 +6297,7 @@ return function(host, env, world, heartbeat, signal)
 						end
 					end
 				end
-			end)
+			end, { Anchored = true })
 		end
 		if not client then
 			function host.dyn.simulated(p)
@@ -6475,7 +6526,9 @@ return function(host, env, world, heartbeat, signal)
 			local cf = ref.CFrame
 			body.offsets = {}
 			for _, p in body.parts do
-				body.offsets[p] = cf:ToObjectSpace(p.CFrame)
+				-- Straightened as a part's own frame is: a body built again and again
+				-- would add the rounding of each time to the next, and come apart.
+				body.offsets[p] = host.math.stored("part", cf:ToObjectSpace(p.CFrame))
 			end
 			local mass, com = D.body(body.key, cf, "dynamic", list, vel[ref] or zero, ref.AssemblyAngularVelocity)
 			body.mass, body.com = mass, cf:PointToObjectSpace(com)
@@ -6500,7 +6553,8 @@ return function(host, env, world, heartbeat, signal)
 				local cf
 				for _, p in body.parts do
 					if not set[p] then
-						cf = p.CFrame * body.offsets[p]:Inverse()
+						-- Straightened, or the rounding of each pose grows in the next.
+						cf = host.math.stored("part", p.CFrame * body.offsets[p]:Inverse())
 						break
 					end
 				end
@@ -10045,7 +10099,7 @@ return function(host, env, world, heartbeat, signal)
 			-- The root of the part's assembly, or nil outside the Workspace.
 			AssemblyRootPart = {
 				function(p)
-					return if p:FindFirstAncestorOfClass("Workspace") then (assembly(p)) else nil
+					return if p:FindFirstAncestorOfClass("Workspace") then host.assembly(p) else nil
 				end,
 			},
 			Orientation = {
@@ -11073,10 +11127,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 			check(tool)
 		end
-		for _, d in world:GetDescendants() do
-			added(d)
-		end
-		world.DescendantAdded:Connect(added)
+		host.oncePlaced(function()
+			for _, d in world:GetDescendants() do
+				added(d)
+			end
+			world.DescendantAdded:Connect(added)
+		end)
 	end)()
 	;(function()
 		-- Where a character starts: its pivot over the middle of a spawn, or anywhere on one

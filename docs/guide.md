@@ -286,6 +286,7 @@ The interface follows Studio's captures too: frames with borders, corners, gradi
 
 - Fonts and `rbxasset://` images are read from the Roblox Studio installed on the computer, or from the fonts folder that the environment variable `RBX_HEADLESS_FONTS` names. None of them come with rbx-headless. Without Studio, text is drawn in Arial, Liberation Sans or DejaVu Sans, whichever the computer has, at the places Studio's own font would put it, and is left out if there is none.
 - Uploaded images are not downloaded. Give them as `<asset id>.png` in the `--assets` directory, or in `headless.images`. The rest draw nothing and are listed under missingAssets. EditableImages show their pixels.
+- An ImageButton shows its HoverImage while the mouse is over it and its PressedImage while it is held, and its Image when the one it needs is empty. The shade AutoButtonColor gives a button is not drawn yet.
 - Videos, the text cursor and the core interface, such as the top bar, are not drawn yet.
 
 ## Sound
