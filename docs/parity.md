@@ -752,11 +752,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 663. [x] **Shadows of grass.** (#113) Soft ones near the camera. The share of a view's light that they leave is within 0.09 of Studio's in 20 views, from above and from the side, by four heights of the sun, calm and windy, for the shortest and the longest grass, and within 0.04 on average. How much blades shade each other was fitted to these views, the rest was not.
 664. [x] **Corners leave the sun alone.** (#113) What stands close to a face keeps light from everywhere off it, but not the sun's: Studio's captures of plates over a floor give exactly all of it. It was darkened too before.
 665. [ ] **What still differs in pictures.** Grass in strong wind under a high sun is too bright close up, and grass on a slope of exactly 45° too thin. Lamps in the Soft style shade less behind posts than Studio's do, and the thin sides of a SurfaceSelection that faces away aren't shaded. The guide says what else does.
-666. [x] **ForceField in pictures.** Parts and meshes of the ForceField material show in their own color where they are seen aslant and along what is just behind them. They weren't drawn before.
-667. [x] **Glass in pictures.** Glass tints and bends what is behind it, mirrors the sky by angle and hides other see-through things behind it, by rules measured on panes and balls in Studio. It was drawn as a plain see-through part before.
-668. [x] **The Soft lighting style.** It has the sun, shadows, sky and tones of the Realistic one, and its lamps light the air in cells of 4 studs. It had no shadows and paler tones before.
-669. [x] **The sun sets.** It fades as it goes below the horizon, and is gone about 25 minutes after. It stayed as bright all night before.
-670. [x] **Faster pictures of lit scenes.** Soft shadows look once for all that could shade a place. Eight pictures of 3058 x 1628 pixels with five lamps take 9 seconds instead of 59.
+666. [x] **ForceField in pictures.** (#114) Parts and meshes of the ForceField material show in their own color where they are seen aslant and along what is just behind them. They weren't drawn before.
+667. [x] **Glass in pictures.** (#114) Glass tints and bends what is behind it, mirrors the sky by angle and hides other see-through things behind it, by rules measured on panes and balls in Studio. It was drawn as a plain see-through part before.
+668. [x] **The Soft lighting style.** (#114) It has the sun, shadows, sky and tones of the Realistic one, and its lamps light the air in cells of 4 studs. It had no shadows and paler tones before.
+669. [x] **The sun sets.** (#114) It fades as it goes below the horizon, and is gone about 25 minutes after. It stayed as bright all night before.
+670. [x] **Faster pictures of lit scenes.** (#114) Soft shadows look once for all that could shade a place. Eight pictures of 3058 x 1628 pixels with five lamps take 9 seconds instead of 59.
 
 ## Keeping it current
 
