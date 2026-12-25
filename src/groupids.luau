@@ -21,7 +21,7 @@ return function(host)
 	-- Parts whose ID a script set to 0 over a name.
 	local zeroed, some = host.byObject(), false
 	local function world(o)
-		return o and (if o:IsA("WorldRoot") then o else o:FindFirstAncestorWhichIsA("WorldRoot"))
+		return o and (if o:IsA("WorldRoot") then o else host.worldRootOf(o))
 	end
 	-- Runs from the first time that a script asks for an ID or sets one.
 	local function regrouped(o, from, to)

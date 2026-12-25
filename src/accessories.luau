@@ -46,6 +46,7 @@ return function(host, env)
 		end
 		return s
 	end
+	host.bodyScales = scalesOf
 	local function scaled(h)
 		for name in NAMES do
 			local v = h:FindFirstChild(name)
@@ -89,9 +90,11 @@ return function(host, env)
 			end
 		end
 	end
+	-- [Handle] = the Scale its AccessoryDescription gave it, which OriginalSize leaves out.
+	host.fitted = host.byObject()
 	-- Scales an accessory's Handle as the body part it is on.
 	local function scaleHandle(handle, part, s)
-		local before = original(handle, "OriginalSize", handle.Size)
+		local before = original(handle, "OriginalSize", handle.Size) * (host.fitted[handle] or Vector3.one)
 		local f = host.partScale(handle, s, part)
 		local size = before * f
 		local last = handle.Size / before
@@ -176,14 +179,17 @@ return function(host, env)
 			end
 		end
 		for _, a in model:GetChildren() do
-			local handle = a:IsA("Accessory") and handleOf(a)
-			if handle then
-				local part = joint(a, handle, model) or model:FindFirstChild("Head")
+			local handle = a:IsA("Accoutrement") and handleOf(a)
+			if handle and (a:IsA("Accessory") or host.fitted[handle]) then
+				-- One whose body part was replaced scales as a plain part.
+				local link = handle:FindFirstChild("AccessoryRigidConstraint")
+				local part = joint(a, handle, model) or link and handle or model:FindFirstChild("Head")
 				if part then
 					scaleHandle(handle, part, s)
 				end
 			end
 		end
+		host.rigFriction(model)
 		if changed then
 			host.syncRigJoints(model)
 			if live then
@@ -202,7 +208,7 @@ return function(host, env)
 		return `{s.WidthScale} {s.HeightScale} {s.DepthScale} {s.HeadScale} {s.BodyTypeScale} {s.ProportionScale}`
 	end
 	local busy = false
-	local function rescale(h)
+	local function rescale(h, gone)
 		local model = h.Parent
 		if
 			busy
@@ -211,7 +217,7 @@ return function(host, env)
 			or h.RigType ~= R15
 			or not h.AutomaticScalingEnabled
 			or not model:FindFirstChild("HumanoidRootPart")
-			or not scaled(h)
+			or not (gone or scaled(h))
 		then
 			return
 		end
@@ -231,6 +237,13 @@ return function(host, env)
 		applied[h] = scalesKey(h)
 		busy = false
 	end
+	-- Sizes a body whose parts were replaced, without joining anything on.
+	function host.sizeAgain(h)
+		if h.RigType == R15 and h.AutomaticScalingEnabled and scaled(h) then
+			host.holdScales(host.sizeBody, h, true)
+			host.refit(h)
+		end
+	end
 	-- Runs fn while changes to the scale values size nothing.
 	function host.holdScales(fn, ...)
 		local was = busy
@@ -238,8 +251,13 @@ return function(host, env)
 		fn(...)
 		busy = was
 	end
+	-- A body answers to its scale values once it has been in the Workspace, and from then
+	-- on anywhere.
+	local woken = host.byObject()
 	local function living(h)
-		return get(h, "ClassName") == "Humanoid" and not host.original(h) and h:FindFirstAncestorWhichIsA("Workspace") ~= nil
+		return get(h, "ClassName") == "Humanoid"
+			and not host.original(h)
+			and (woken[h] or h:FindFirstAncestorWhichIsA("Workspace") ~= nil)
 	end
 	local function scaleValue(o, key)
 		if key ~= "Value" and key ~= "Name" then
@@ -292,6 +310,9 @@ return function(host, env)
 		end
 		return nil
 	end
+	host.matchPart = match
+	-- What a description is putting on, of any class of Accoutrement.
+	local described = nil
 	local function wear(accessory, h, built, sized)
 		local model, handle = h.Parent, handleOf(accessory)
 		if not handle then
@@ -300,7 +321,7 @@ return function(host, env)
 		local a, b, part = match(handle, model)
 		handle.CanCollide, handle.Anchored = false, false
 		local r15 = h.RigType == R15
-		if sized and accessory:IsA("Accessory") then
+		if sized and (if accessory == described then part or r15 else accessory:IsA("Accessory")) then
 			original(handle, "OriginalSize", handle.Size)
 			if part and r15 then
 				scaleHandle(handle, part, scalesOf(h))
@@ -392,9 +413,10 @@ return function(host, env)
 				wear(o, h, false, true)
 			end
 		elseif class == "NumberValue" then
+			-- One that leaves counts as 1, or 0 for the body type.
 			local h = to or from
-			if NAMES[get(o, "Name")] and living(h) then
-				rescale(h)
+			if NAMES[get(o, "Name")] and living(h) and not host.isDying(h) then
+				rescale(h, not to)
 			end
 		elseif get(o, "Name") == "Handle" then
 			if from and from:IsA("Accoutrement") and from.Parent and not host.original(from) then
@@ -415,6 +437,9 @@ return function(host, env)
 	-- R15 body without scale values leaves the accessories already there alone.
 	local function enter(h)
 		local from = host.cameFrom
+		if get(h, "ClassName") == "Humanoid" and not host.original(h) then
+			host.keep(woken, h, true)
+		end
 		if
 			get(h, "ClassName") ~= "Humanoid"
 			or not served(h)
@@ -440,10 +465,10 @@ return function(host, env)
 			error("AddAccessory should be passed a valid Accessory object.", 0)
 		end
 		local model = h.Parent
-		if not model then
-			error("Humanoid has no parent", 2)
-		end
-		if accessory.Parent ~= model then
+		-- What another character wears stays there.
+		if not model or accessory.Parent ~= model and wearer(accessory.Parent) then
+			return
+		elseif accessory.Parent ~= model then
 			accessory.Parent = model
 		elseif served(h) then
 			wear(accessory, h)
@@ -451,9 +476,11 @@ return function(host, env)
 	end)
 	-- A description's accessories are welded on before the body is in the game.
 	function host.dressWith(h, accessory)
+		described = accessory
 		h:AddAccessory(accessory)
 		if not h:FindFirstAncestorOfClass("DataModel") then
 			wear(accessory, h, true, true)
 		end
+		described = nil
 	end
 end

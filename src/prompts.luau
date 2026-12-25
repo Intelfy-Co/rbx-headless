@@ -249,10 +249,15 @@ return function(host, env)
 		local service = world:GetService("ProximityPromptService")
 		local camera = host.playing and workspace.CurrentCamera
 		local near = {}
+		-- Every prompt is looked at from the same place.
+		local character = me and service.Enabled and me.Character
+		local from = character and (character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart)
+		from = from and from.Position
 		for prompt, order in view.prompts do
 			local d, at
-			if me then
-				d, at = distance(prompt, me)
+			if from and prompt.Enabled then
+				at = place(prompt)
+				d = if at and prompt:IsDescendantOf(workspace) then (from - at).Magnitude else nil
 			end
 			if not d then
 				continue

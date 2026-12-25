@@ -18060,15 +18060,13 @@ falserbxassetid://3360689775]==], answers)
         task.wait(0.5)
         local rel = humanoid:GetRelativeVelocityAtFloor()
         assert((rel - (model.HumanoidRootPart.AssemblyLinearVelocity - Vector3.new(0, 0, 4))).Magnitude < 1e-4, tostring(rel))
-        -- Replacing a body part keeps its name, place and joints.
+        -- A new body part keeps its name and is joined by its rig attachment.
         local hand = model.LeftHand
-        local weld = Instance.new("Weld")
-        weld.C0 = model.LeftLowerArm.CFrame:ToObjectSpace(hand.CFrame)
-        weld.Part0, weld.Part1, weld.Parent = model.LeftLowerArm, hand, model.LeftLowerArm
         local newHand = Instance.new("Part")
+        newHand.Name = "LeftHand"
+        Instance.new("Attachment", newHand).Name = "LeftWristRigAttachment"
         assert(humanoid:ReplaceBodyPartR15(Enum.BodyPartR15.LeftHand, newHand))
-        assert(newHand.Name == "LeftHand" and newHand.Parent == model and hand.Parent == nil and weld.Part1 == newHand)
-        assert(newHand.CFrame:FuzzyEq(hand.CFrame, 1e-3))
+        assert(newHand.Parent == model and hand.Parent == nil and newHand:FindFirstChild("LeftWristBallSocket"))
         local wrist = newHand:FindFirstChild("LeftWrist")
         assert(wrist and wrist.Attachment1.Parent == newHand and wrist.Attachment1.Name == "LeftWristRigAttachment")
         assert(humanoid:GetBodyPartR15(newHand) == Enum.BodyPartR15.LeftHand)
@@ -18107,8 +18105,8 @@ falserbxassetid://3360689775]==], answers)
         assert(not model.UpperTorso:FindFirstChild("Neck"))
         humanoid:BuildRigFromAttachments()
         -- The rig's three waist attachments, its cage and original size, the two
-        -- above and Root.
-        assert(#model.LowerTorso:GetChildren() == 8, #model.LowerTorso:GetChildren())
+        -- above, Root, and what keeps it off the upper arms and lower legs.
+        assert(#model.LowerTorso:GetChildren() == 12, #model.LowerTorso:GetChildren())
         -- Without an avatar collider, the normal Dead state decides collision.
         assert(humanoid:GetCanCollideOnDeath(model.Head, true) == true)
         assert(humanoid:GetCanCollideOnDeath(model.HumanoidRootPart, false) == false)
@@ -18850,11 +18848,12 @@ fn accessory_descriptions_apply_and_report_their_accessories() {
         assert(not ok and err:find("not parented to a Humanoid"), err)
         ok, err = pcall(Instance.new("AccessoryDescription").GetAppliedInstance, Instance.new("AccessoryDescription"))
         assert(not ok and err:find("not parented to a HumanoidDescription"), err)
-        -- Applying wears a clone of the Instance and the asset, and corrects IsLayered.
+        -- Applying wears a clone of the Instance and the asset, and corrects IsLayered in
+        -- the copy the Humanoid keeps.
         local model = game.Players:CreateHumanoidModelFromDescription(d, Enum.HumanoidRigType.R15)
         assert(model:FindFirstChild("Crown") and model.Crown ~= hat.Instance and model:FindFirstChild("Cape"))
-        assert(cape.IsLayered == true and hat.IsLayered == false)
         local cached = model.Humanoid.HumanoidDescription
+        assert(cape.IsLayered == false and cached:GetChildren()[2].IsLayered == true)
         local items = {}
         for _, child in cached:GetChildren() do
             table.insert(items, child)
@@ -19058,20 +19057,23 @@ fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
         desc:SetEquippedEmotes({ { Slot = 5, Name = "Wave" } })
         assert(desc:GetEquippedEmotes()[1].Slot == 5)
 
-        assert(desc.HatAccessory == "" and desc.AccessoryBlob == "[]" and #desc:GetAccessories(true) == 0)
+        assert(desc.HatAccessory == "" and #desc:GetAccessories(true) == 0 and #desc:GetChildren() == 0)
         desc:SetAccessories({
             { AccessoryType = Enum.AccessoryType.Hat, AssetId = 10 },
             { AccessoryType = Enum.AccessoryType.Hat, AssetId = 11 },
             { AccessoryType = Enum.AccessoryType.Jacket, AssetId = 20, Order = 1, Puffiness = 0.5 },
         }, true)
-        assert(desc.HatAccessory == "10,11")
+        -- The strings list the children from the last.
+        assert(desc.HatAccessory == "11,10")
         local layered = desc:GetAccessories(false)
         assert(#layered == 1 and layered[1].AccessoryType == Enum.AccessoryType.Jacket and layered[1].IsLayered)
         assert(layered[1].Order == 1 and layered[1].Puffiness == 0.5)
         local all = desc:GetAccessories(true)
-        assert(#all == 3 and all[2].AccessoryType == Enum.AccessoryType.Hat and all[3].AssetId == 11 and not all[3].IsLayered)
-        local ok, err = pcall(desc.SetAccessories, desc, { { AccessoryType = Enum.AccessoryType.Jacket, AssetId = 1 } }, true)
-        assert(not ok and err:find("not a rigid accessory type"), err)
+        assert(#all == 3 and all[1].AccessoryType == Enum.AccessoryType.Hat and all[2].AssetId == 11 and not all[2].IsLayered)
+        -- Clothes without an Order are left out.
+        local other = Instance.new("HumanoidDescription")
+        other:SetAccessories({ { AccessoryType = Enum.AccessoryType.Jacket, AssetId = 1 } }, true)
+        assert(#other:GetAccessories(true) == 0)
 
         -- Copies keep emotes and accessories.
         local copy = desc:Clone()
@@ -19088,15 +19090,15 @@ fn humanoid_descriptions_keep_emotes_and_accessories_and_apply_to_characters() {
         humanoid.ApplyDescriptionFinished:Connect(function(applied) finished = applied end)
         local before = os.clock()
         humanoid:ApplyDescriptionAsync(desc)
-        assert(os.clock() > before and finished == desc)
+        assert(os.clock() > before and finished == humanoid.HumanoidDescription)
         assert(p.Character.Head.Color == Color3.new(1, 0, 0) and p.Character.LeftHand.Color == Color3.new(0, 0, 1))
         local applied = humanoid:GetAppliedDescription()
         assert(applied ~= desc and applied.HeadColor == desc.HeadColor and applied:GetEmotes().Wave[1] == 1)
-        assert(#humanoid:GetChildren() > 0 and humanoid:FindFirstChildOfClass("HumanoidDescription").HatAccessory == "10,11")
+        assert(#humanoid:GetChildren() > 0 and humanoid:FindFirstChildOfClass("HumanoidDescription").HatAccessory == "11,10")
         desc.HeadColor = Color3.new(0, 1, 0)
         humanoid:ApplyDescriptionResetAsync(desc)
         assert(p.Character.Head.Color == Color3.new(0, 1, 0))
-        ok, err = pcall(humanoid.ApplyDescriptionAsync, humanoid, Instance.new("Part"))
+        local ok, err = pcall(humanoid.ApplyDescriptionAsync, humanoid, Instance.new("Part"))
         assert(not ok and err:find("expected 'HumanoidDescription' instance type"), err)
 
         -- User avatars come from fixtures.
@@ -19556,6 +19558,64 @@ fn animation_curves_sample_as_studio_does() {
         task.wait(0.1)
         assert(math.abs(headless.client(player, read) - c:GetValueAtTime(1.5)) < 1e-6)
         near(headless.client(player, "return game:GetService('ReplicatedStorage').Shake.Length"), 6)
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn older_places_open_their_descriptions_and_rollout_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    // The answers are Studio's for this file on 2026-12-25.
+    fs::write(
+        dir.path().join("place.rbxlx"),
+        r#"<roblox version="4">
+	<Item class="StarterPlayer" referent="0">
+		<Properties><string name="Name">StarterPlayer</string><token name="AvatarJointUpgrade_SerializedRollout">1</token></Properties>
+	</Item>
+	<Item class="ReplicatedStorage" referent="1">
+		<Properties><string name="Name">ReplicatedStorage</string></Properties>
+		<Item class="HumanoidDescription" referent="2">
+			<Properties>
+				<string name="Name">Old</string>
+				<string name="HatAccessory">5,6</string>
+				<string name="AccessoryBlob">[{"AssetId":61,"AccessoryType":"Shirt","Order":3,"Puffiness":0.5}]</string>
+				<int64 name="Head">5</int64>
+				<Color3 name="HeadColor"><R>1</R><G>0</G><B>0</B></Color3>
+			</Properties>
+		</Item>
+	</Item>
+</roblox>"#,
+    )
+    .unwrap();
+    invoke(
+        dir.path(),
+        &[
+            "-p",
+            "place.rbxlx",
+            "-e",
+            r#"
+        local old = game:GetService("ReplicatedStorage").Old
+        assert(old.HatAccessory == "5,6" and old.Head == 5 and old.HeadColor == Color3.new(1, 0, 0))
+        local kinds = {}
+        for _, child in old:GetChildren() do
+            table.insert(kinds, if child:IsA("BodyPartDescription") then child.BodyPart.Name else child.AccessoryType.Name .. child.AssetId)
+        end
+        table.sort(kinds)
+        assert(table.concat(kinds, " ") == "Hat5 Hat6 Head Shirt61", table.concat(kinds, " "))
+        assert(old:GetAccessories(false)[1].Order == 3 and old:GetAccessories(false)[1].Puffiness == 0.5)
+        -- With the avatar joint upgrade off, a rig is built of Motor6Ds alone.
+        local model = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        model.LeftHand.LeftWrist:Destroy()
+        model.Humanoid:BuildRigFromAttachments()
+        local count = 0
+        for _, o in model:GetDescendants() do
+            count += if o:IsA("Motor6D") then 1 else 0
+            assert(not o:IsA("Constraint") and not o:IsA("NoCollisionConstraint"))
+        end
+        local wrist = model.LeftHand.LeftWrist
+        assert(count == 15 and wrist.Part0 == model.LeftLowerArm and wrist.C1 == model.LeftHand.LeftWristRigAttachment.CFrame)
     "#,
         ],
         0,
@@ -28763,6 +28823,28 @@ fn robloxs_own_interface_is_drawn_over_the_screen() {
             why
         )
         "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn clones_leave_out_what_is_not_archivable() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"local model = Instance.new("Model")
+           local kept, left = Instance.new("Part", model), Instance.new("Part", model)
+           kept.Name, left.Name = "Kept", "Left"
+           left.Archivable = false
+           model.PrimaryPart = left
+           local copy = model:Clone()
+           assert(#copy:GetChildren() == 1 and copy:FindFirstChild("Kept"))
+           model.Archivable = false
+           assert(model:Clone() == nil)
+           assert(Enum.KeyCode.Unknown == Enum.KeyCode.None)
+           assert(Enum.Material.Aluminum == Enum.Material.Foil)"#,
         ],
         0,
     );

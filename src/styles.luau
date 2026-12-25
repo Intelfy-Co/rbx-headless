@@ -1390,7 +1390,8 @@ return function(host, env, isDestroyed)
 			end
 			touch()
 		elseif key == "Parent" then
-			if obj:IsA("StyleLink") or obj:FindFirstChildWhichIsA("StyleLink", true) then
+			local class = host.classOf(obj)
+			if class == "StyleLink" or host.holdsAny(obj) and obj:FindFirstChildWhichIsA("StyleLink", true) then
 				for _, link in obj:QueryDescendants("StyleLink") do
 					known[link] = true
 				end
@@ -1399,7 +1400,7 @@ return function(host, env, isDestroyed)
 				end
 				linking = true
 				touch()
-			elseif obj:IsA("StyleBase") or obj:IsA("StyleDerive") then
+			elseif class == "StyleDerive" or host.classIs(class, "StyleBase") then
 				touch()
 			elseif linking then
 				dirty[obj] = true

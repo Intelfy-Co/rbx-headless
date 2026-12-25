@@ -72,8 +72,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		"MaterialService",
 		"LocalizationService",
 	}
+	local above = host.finds.FindFirstAncestorOfClass
 	local function clientOf(instance)
-		return byGame[instance:FindFirstAncestorOfClass("DataModel")]
+		local place = above(instance, "DataModel")
+		return place and byGame[place]
 	end
 	-- The server never counts as loaded, as in Studio. A client launched for Play loads
 	-- once its ReplicatedFirst scripts have started; other clients load as they start.
@@ -4109,10 +4111,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			assume(c, obj, v)
 		elseif typeof(v) == "Instance" then
 			pointAt(c, copy, k, v)
-		elseif copy[k] ~= v and host.leads(copy, k) then
-			-- The client placed it since, and moves it.
-			return
 		elseif copy[k] ~= v then
+			if host.leads(copy, k) then
+				-- The client placed it since, and moves it.
+				return
+			end
 			host.replicating = true
 			copy[k] = v
 			host.replicating = nil

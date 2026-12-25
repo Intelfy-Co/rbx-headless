@@ -716,6 +716,8 @@ do
 	end
 end
 host.accessories(host, shared)
+host.dressing(host, shared)
+host.bodyrig(host, shared)
 host.avatarRules(host)
 host.characterScripts(host)
 host.playerScripts(host)
@@ -791,6 +793,7 @@ host.handles(host, shared)
 host.archivable(host)
 host.touches(host, shared)
 host.status(host)
+host.descriptions(host)
 host.unreleased(host, shared)
 host.composition(host)
 -- Events wait for the next resumption point where the place asks for it, as Studio's
@@ -1249,6 +1252,7 @@ end
 do
 	local native, phases = host.nativeGet, host.phases
 	local classes = host.classes
+	local routes, readSlot, slow, derivedNil = host.routes, host.readSlot, host.slowRead, host.derivedNil
 	-- What a part holds is what it reads, and a class has one function for a method.
 	local SOLID =
 		{ Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Massless = true, Material = true, Reflectance = true, RootPriority = true, Size = true }
@@ -1260,6 +1264,10 @@ do
 			"FindFirstAncestorOfClass",
 			"FindFirstAncestorWhichIsA",
 			"FindFirstChild",
+			"GetAttribute",
+			"GetAttributeChangedSignal",
+			"GetPropertyChangedSignal",
+			"SetAttribute",
 			"FindFirstChildOfClass",
 			"FindFirstChildWhichIsA",
 			"GetChildren",
@@ -1306,6 +1314,23 @@ do
 					known[class] = fn
 				end
 				return fn
+			end
+			local of = routes[class]
+			local route = of and of[k]
+			if route == nil then
+				route = host.routeOf(o, class, k)
+			end
+			if type(route) == "number" then
+				local v = readSlot(o, route)
+				if v ~= nil and v ~= slow then
+					return v
+				end
+			elseif route then
+				-- What it raises, and nil, are for the functions above to deal with.
+				local ok, v = pcall(route, o)
+				if ok and v ~= nil and type(v) ~= "function" then
+					return if v == derivedNil then nil else v
+				end
 			end
 			return index(o, k)
 		end

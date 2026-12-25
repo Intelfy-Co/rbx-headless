@@ -17,6 +17,12 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     host.set("memberRules", include_str!("members.json"))?;
     host.set("reportList", include_str!("reports.txt"))?;
     host.set(
+        "reads",
+        lua.load(include_str!("reads.luau"))
+            .set_name("@reads")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "physics",
         lua.load(include_str!("physics.luau"))
             .set_name("@physics")
