@@ -26,7 +26,7 @@ enum Ran {
 }
 use Ran::{Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed};
 
-const FILES: [(&str, &str, Ran); 88] = [
+const FILES: [(&str, &str, Ran); 89] = [
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -151,6 +151,7 @@ const FILES: [(&str, &str, Ran); 88] = [
     ("methods", "methods-client", Client),
     ("writes", "writes-client", Client),
     ("defaults", "defaults-client", Client),
+    ("styles", "styles", Client),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds

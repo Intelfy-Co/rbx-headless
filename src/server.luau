@@ -682,6 +682,26 @@ host.accessories(host, shared)
 host.avatarRules(host)
 host.characterScripts(host)
 host.dataStoreOptions()
+-- While the layout, a picture or a click is worked out, an instance's properties read as
+-- styled, through the index below, and it has the components its styles give it.
+host.styling = { on = false, of = {} }
+function host.stylesAnything() -- until styles.luau loads
+	return false
+end
+function host.asStyled(fn)
+	return function(...)
+		if host.styling.on or not host.stylesAnything() then
+			return fn(...)
+		end
+		host.styling.on = true
+		local r = table.pack(pcall(fn, ...))
+		host.styling.on = false
+		if not r[1] then
+			error(r[2], 0)
+		end
+		return table.unpack(r, 2, r.n)
+	end
+end
 host.services(host, shared, heartbeat, signal)
 host.tools(host, shared)
 host.bodies(host, shared, host.bodiesText)
@@ -1160,12 +1180,19 @@ do
 	do
 		methods[name] = {}
 	end
+	local styling = host.styling
 	host.wrapIndex(game, function(index)
 		return function(o, k)
 			if phases.guarded then
 				return index(o, k)
 			elseif k == "Parent" or k == "Name" then
 				return native(o, k)
+			elseif styling.on then
+				local st = styling.of[o]
+				local v = st and st.shown[k]
+				if v ~= nil then
+					return v
+				end
 			end
 			local class = classes[o]
 			if not class then

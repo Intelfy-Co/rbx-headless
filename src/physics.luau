@@ -308,6 +308,9 @@ return function(host, env, world, heartbeat, signal)
 			s[key].name = string.gsub(string.gsub(string.gsub(key, "^@(.*)$", "%1AttributeChanged"), "^%+(.*)$", "%1InstanceAdded"), "^%-(.*)$", "%1InstanceRemoved")
 			s[key].class = if key == "Changed" then "Object" else obj.ClassName
 			host.heard(key)
+			if host.heardLive then
+				host.heardLive(obj, key)
+			end
 		end
 		return s[key]
 	end

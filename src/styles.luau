@@ -1,139 +1,178 @@
--- UI styles. A StyleLink applies its StyleSheet to the tree under the link's
--- parent. A sheet's StyleRules, nested rules and derived sheets give each matching
--- instance styled property values, and tokens ("$Name") resolve through the sheet's
--- attributes and its derived sheets. Styled values never change a property itself:
--- GetStyled and the estimated GUI layout read them, the change signals report them
--- at the next resumption point after a change, and transitions move them on the
--- virtual clock. StyleQuery conditions turn @ selectors on and off. Returns the hook
--- physics.luau calls on changes.
+-- UI styles. A StyleLink applies its StyleSheet to the tree under the link's parent. A
+-- sheet's StyleRules, nested rules and derived sheets give each matching instance styled
+-- property values, and tokens ("$Name") resolve through the rule's attributes and its
+-- sheet's. As in Studio, styles are worked out once a frame, before its physics: until
+-- then GetStyled answers as before the change. Styled values never change a property
+-- itself: GetStyled, the GUI layout and pictures read them, the change signals report
+-- them, and transitions move them on the virtual clock. StyleQuery conditions turn @
+-- selectors on and off. Returns the hook physics.luau calls on changes.
 return function(host, env, isDestroyed)
 	local task = env.task
 	local method, property, event = host.method, host.property, host.event
 	local touch
 
-	-- Selectors: classes, .tags, #names, :states, @queries, the > and >>
-	-- combinators, comma lists and a trailing ::Component phantom.
-	local STATES = { Idle = true, Hover = true, Press = true, NonInteractable = true }
-	local function lex(text)
-		local tokens, i = {}, 1
-		while i <= #text do
-			local c = string.sub(text, i, i)
-			if string.match(c, "%s") then
-				i += 1
-			elseif string.match(c, "[%w_%-]") then
-				local word = string.match(text, "^[%w_%-]+", i)
-				table.insert(tokens, { kind = "ident", value = word })
-				i += #word
-			elseif string.sub(text, i, i + 1) == "::" or string.sub(text, i, i + 1) == ">>" then
-				table.insert(tokens, { kind = string.sub(text, i, i + 1) })
-				i += 2
-			elseif string.match(c, "[%.#:@>,]") then
-				table.insert(tokens, { kind = c })
-				i += 1
-			else
-				return nil, `Unexpected character '{c}' in selector`
-			end
+	-- Selectors: classes, .tags, #names, :states, @queries, the > and >> combinators,
+	-- comma lists and a trailing ::Component. Whitespace is nothing by itself. The
+	-- messages are Studio's.
+	local STATES = { idle = "Idle", hover = "Hover", press = "Press", noninteractable = "NonInteractable" }
+	local NOTHING = "Expected a selector part, but found nothing."
+	local KINDS = { ["."] = "tag", ["#"] = "name", ["@"] = "query" }
+	-- What a component may hold in turn.
+	local WITHIN = { UIStroke = { UIGradient = true } }
+	local components = {}
+	local function component(class)
+		if components[class] == nil then
+			local ok, one = pcall(Instance.new, class)
+			components[class] = ok and one:IsA("UIBase")
 		end
-		return tokens
+		return components[class]
 	end
 	local function parse(text)
-		local tokens, err = lex(text)
-		if not tokens then
-			return nil, err
+		local list, wrong, pos = {}, nil, 1
+		local function skip()
+			pos = string.match(text, "^%s*()", pos)
 		end
-		local pos = 1
-		local function peek()
-			return tokens[pos] and tokens[pos].kind
+		local function at(what)
+			return string.sub(text, pos, pos + #what - 1) == what
 		end
-		local function ident(after)
-			local t = tokens[pos]
-			if not t or t.kind ~= "ident" then
-				error(`Expected a name after '{after}'`, 0)
+		local function word()
+			local found, after = string.match(text, "^([%w_%-]+)()", pos)
+			pos = after or pos
+			return found
+		end
+		-- An error that leaves what was read before it in force.
+		local function complain(message)
+			wrong = wrong or message
+		end
+		local function classNamed(name)
+			local info = host.classInfo(name)
+			if not info then
+				error(`No class named \`{name}\` exists`, 0)
 			end
-			pos += 1
-			return t.value
+			return info
 		end
 		local function compound()
-			local simples = {}
+			local simples, class = {}, nil
 			while true do
-				local kind = peek()
-				if kind == "ident" then
-					local name = ident("")
-					if not host.classInfo(name) then
-						error(`Unknown class '{name}'`, 0)
-					end
-					table.insert(simples, { kind = "class", name = name })
-				elseif kind == "." or kind == "#" or kind == ":" or kind == "@" then
-					pos += 1
-					local name = ident(kind)
-					if kind == ":" and not STATES[name] then
-						error(`Unknown state ':{name}'`, 0)
-					end
-					local KIND = { ["."] = "tag", ["#"] = "name", [":"] = "state", ["@"] = "query" }
-					table.insert(simples, { kind = KIND[kind], name = name })
-				else
+				skip()
+				local mark = string.sub(text, pos, pos)
+				if at("::") then
 					break
+				elseif KINDS[mark] then
+					pos += 1
+					local name = word()
+					if not name then
+						error(`Expected ident to follow \`{mark}\``, 0)
+					end
+					table.insert(simples, { kind = KINDS[mark], name = name })
+				elseif mark == ":" then
+					pos += 1
+					local name = word()
+					if name then
+						local state = STATES[string.lower(name)]
+						if not state then
+							error(`Unknown state \`{name}\``, 0)
+						end
+						table.insert(simples, { kind = "state", name = state })
+					end
+				elseif mark == "[" and string.find(text, "]", pos, true) then
+					pos = string.find(text, "]", pos, true) + 1
+				else
+					local name = word()
+					if not name then
+						break
+					end
+					classNamed(name)
+					if class then
+						complain("Matching more than one class on the same element is impossible")
+					else
+						class = name
+						table.insert(simples, { kind = "class", name = name })
+					end
 				end
 			end
 			return simples
 		end
-		local function complex()
-			local leading = ">>"
-			if peek() == ">" or peek() == ">>" then
-				leading = peek()
-				pos += 1
-			end
-			local parts = {}
-			local first = compound()
-			if #first > 0 then
-				table.insert(parts, { compound = first })
-			end
-			while peek() == ">" or peek() == ">>" do
-				local combinator = peek()
-				pos += 1
-				local nextPart = compound()
-				if #nextPart == 0 then
-					error(`Expected a selector after '{combinator}'`, 0)
+		local function phantom()
+			local out
+			while at("::") do
+				pos += 2
+				skip()
+				local class = word()
+				if not class then
+					error("Expected ident to follow `::`", 0)
 				end
-				table.insert(parts, { combinator = combinator, compound = nextPart })
-			end
-			local phantom
-			if peek() == "::" then
-				pos += 1
-				phantom = { class = ident("::") }
-				if not host.classInfo(phantom.class) then
-					error(`Unknown class '{phantom.class}'`, 0)
+				classNamed(class)
+				if not component(class) then
+					error(`Class {class} is not allowed as a pseudo-selector`, 0)
+				elseif out and not (WITHIN[out.class] or {})[class] then
+					error(`Pseudo-element \`::{class}\` is not a valid child of \`::{out.class}\`.`, 0)
 				end
-				if peek() == "#" then
+				local name
+				if at("#") then
 					pos += 1
-					phantom.name = ident("#")
+					name = word()
+					if class == "UICorner" then
+						error(`Class \`{class}\` does not support named pseudo-elements`, 0)
+					end
 				end
-				phantom.key = phantom.class .. (if phantom.name then "#" .. phantom.name else "")
+				local key = class .. if name then "#" .. name else ""
+				out = { class = class, within = out and out.key, key = if out then out.key .. "::" .. key else key }
+				skip()
 			end
-			if #parts == 0 and not phantom then
-				error("Expected a selector", 0)
-			end
-			return { leading = leading, parts = parts, phantom = phantom }
+			return out
 		end
-		local ok, result = pcall(function()
-			local list = {}
-			if #tokens == 0 then
-				return list
+		local function complex()
+			local parts, leading = {}, nil
+			skip()
+			while true do
+				local combinator = if at(">>") then ">>" elseif at(">") then ">" else nil
+				if combinator then
+					pos += #combinator
+				elseif #parts > 0 then
+					break
+				end
+				local simples = compound()
+				if #simples == 0 and not (#parts == 0 and at("::")) then
+					error(NOTHING, 0)
+				end
+				if #parts == 0 then
+					leading = combinator
+				end
+				table.insert(parts, { combinator = combinator or ">>", compound = simples })
+				if at("::") then
+					break
+				end
 			end
-			table.insert(list, complex())
-			while peek() == "," do
-				pos += 1
+			local found = phantom()
+			if found and at(">") then
+				error(`Pseudo-element \`::{found.class}\` cannot contain children (>).`, 0)
+			end
+			return { leading = leading, parts = parts, phantom = found }
+		end
+		local ok, message = pcall(function()
+			skip()
+			if pos > #text then
+				error("Selector was invalid, but no error message was generated.", 0)
+			elseif at(",") then
+				error("Selector groups must start with a selector and be separated by ','", 0)
+			end
+			while true do
 				table.insert(list, complex())
+				if not at(",") then
+					break
+				end
+				pos += 1
+				skip()
+				if pos > #text or at(",") then
+					error("Selector groups cannot include empty selectors", 0)
+				end
 			end
-			if pos <= #tokens then
-				error("Unexpected trailing characters in selector", 0)
+			if pos <= #text then
+				error(NOTHING, 0)
 			end
-			return list
 		end)
-		if not ok then
-			return nil, result
-		end
-		return result
+		return if ok then list else {}, if ok then wrong or "" else message
 	end
 
 	-- Built-in queries read the device settings of the instance's DataModel.
@@ -256,7 +295,9 @@ return function(host, env, isDestroyed)
 			end)
 			return ok and typeof(state) == "EnumItem" and state.Name == s.name
 		end
-		return query(node, s.name)
+		local held = query(node, s.name)
+		host.asksStyle(node, s.name, held)
+		return held
 	end
 	local function compound(node, simples)
 		for _, s in simples do
@@ -288,33 +329,61 @@ return function(host, env, isDestroyed)
 	end
 	local function matches(node, c, root)
 		local parts = c.parts
-		if #parts == 0 then
-			return true
-		end
 		return compound(node, parts[#parts].compound) and left(node, parts, #parts, c.leading, root)
 	end
 
-	-- A nested rule's selectors merge with its parent's: a state or phantom joins
-	-- the same instance, a leading combinator joins as written, and anything else
-	-- is a descendant.
-	local function merge(outer, inner)
-		local out = {}
-		for a in string.gmatch(outer, "[^,]+") do
-			for b in string.gmatch(inner, "[^,]+") do
-				b = string.match(b, "^%s*(.-)%s*$")
-				local join = if string.sub(b, 1, 1) == ":" then "" elseif string.sub(b, 1, 1) == ">" then " " else " >> "
-				table.insert(out, string.match(a, "^%s*(.-)%s*$") .. join .. b)
+	local parsed = {}
+	local function selectors(rule)
+		local text = rule.Selector
+		local cached = parsed[rule]
+		if not cached or cached.text ~= text then
+			local list, err = parse(text)
+			cached = { text = text, list = list, err = err }
+			parsed[rule] = cached
+		end
+		return cached
+	end
+	local function classOf(simples)
+		for i, s in simples do
+			if s.kind == "class" then
+				return s.name, i
 			end
 		end
-		return table.concat(out, ", ")
+		return nil
 	end
-	local function selectorOf(rule)
-		local text = rule.Selector
-		local parent = rule.Parent
-		if parent and parent:IsA("StyleRule") and text ~= "" then
-			return merge(selectorOf(parent), text)
+	-- A nested rule's selectors go on from its parent's: one that starts with a
+	-- combinator is written after it, any other joins its last instance. A class or name
+	-- then takes the place of the one before, of which an instance has only one.
+	local SINGLE = { class = true, name = true }
+	local function join(outer, inner)
+		local out = {}
+		for _, a in outer do
+			for _, b in inner do
+				if a.phantom then
+					continue
+				end
+				local parts = table.clone(a.parts)
+				local first, last = b.parts[1], parts[#parts]
+				if b.leading then
+					table.insert(parts, first)
+				else
+					local both, given = {}, {}
+					for _, s in first.compound do
+						given[s.kind] = SINGLE[s.kind]
+					end
+					for _, s in last.compound do
+						if not given[s.kind] then
+							table.insert(both, s)
+						end
+					end
+					table.move(first.compound, 1, #first.compound, #both + 1, both)
+					parts[#parts] = { combinator = last.combinator, compound = both }
+				end
+				table.move(b.parts, 2, #b.parts, #parts + 1, parts)
+				table.insert(out, { leading = a.leading, parts = parts, phantom = b.phantom })
+			end
 		end
-		return text
+		return out
 	end
 
 	local props, transitions = {}, {}
@@ -340,12 +409,13 @@ return function(host, env, isDestroyed)
 	local function inModel(o)
 		return o ~= nil and o:FindFirstAncestorOfClass("DataModel") ~= nil
 	end
-	local function derivesOf(sheet)
+	-- A sheet need not be in a DataModel to be listed, only to style.
+	local function derivesOf(sheet, all)
 		local list = {}
 		for i, child in sheet:GetChildren() do
 			if child:IsA("StyleDerive") then
 				local target = child.StyleSheet
-				if target and target ~= sheet and inModel(target) then
+				if target and target ~= sheet and (all or inModel(target)) then
 					table.insert(list, { sheet = target, i = i, priority = child.Priority })
 				end
 			end
@@ -359,7 +429,7 @@ return function(host, env, isDestroyed)
 		return list
 	end
 	-- Sheets from least to most precedence: derived sheets by derive priority,
-	-- then the sheet itself.
+	-- then the sheet itself. One reached in several ways counts each time.
 	local function layers(sheet, out, seen)
 		if seen[sheet] then
 			return out
@@ -368,110 +438,212 @@ return function(host, env, isDestroyed)
 		for _, d in derivesOf(sheet) do
 			layers(d.sheet, out, seen)
 		end
+		seen[sheet] = nil
 		table.insert(out, sheet)
 		return out
 	end
-	local function flatten(base, out)
-		for _, rule in rulesIn(base) do
-			table.insert(out, rule)
-			flatten(rule, out)
-		end
-		return out
-	end
-	local function token(sheet, value, depth)
+	-- A token is an attribute of the rule, of the rules around it, of their sheet or of
+	-- those it derives from.
+	local function token(rule, value, depth)
 		if type(value) ~= "string" or string.sub(value, 1, 1) ~= "$" then
 			return value
 		elseif depth > 16 then
 			return nil
 		end
-		local list = layers(sheet, {}, {})
-		for i = #list, 1, -1 do
-			local found = list[i]:GetAttribute(string.sub(value, 2))
+		local name = string.sub(value, 2)
+		if not string.match(name, "^[%w_]+$") then
+			return nil
+		end
+		local base = rule
+		while base and base:IsA("StyleRule") do
+			local found = base:GetAttribute(name)
 			if found ~= nil then
-				return token(sheet, found, depth + 1)
+				return token(rule, found, depth + 1)
+			end
+			base = base.Parent
+		end
+		if base and base:IsA("StyleSheet") then
+			local list = layers(base, {}, {})
+			for i = #list, 1, -1 do
+				local found = list[i]:GetAttribute(name)
+				if found ~= nil then
+					return token(rule, found, depth + 1)
+				end
 			end
 		end
 		return nil
 	end
+	-- Rules in order with their whole selectors, each followed by those nested in it.
+	local function flatten(base, around, out)
+		for _, rule in rulesIn(base) do
+			local own = selectors(rule).list
+			local list = if around then join(around, own) else own
+			local values = {}
+			for name, v in props[rule] or {} do
+				values[name] = token(rule, v, 0)
+			end
+			table.insert(out, { rule = rule, list = list, values = values, cast = {} })
+			flatten(rule, list, out)
+		end
+		return out
+	end
 	-- Without a StyleLink anywhere nothing is styled and no change matters.
-	local linking = nil
+	local linking, known = nil, {}
 	local function links()
 		if linking == nil then
-			linking = game:FindFirstChildWhichIsA("StyleLink", true) ~= nil
+			linking = false
+			for _, link in game:QueryDescendants("StyleLink") do
+				known[link] = true
+				linking = true
+			end
 		end
 		return linking
 	end
 	host.stylesAnything = links
-	local function linkOf(obj)
-		if not links() then
-			return nil
-		end
-		local node = obj
-		while node do
-			for _, child in node:GetChildren() do
-				if child:IsA("StyleLink") then
-					local sheet = child.StyleSheet
+	-- What the latest frame made of the links and sheets: the rules that style each
+	-- linked tree, by its root.
+	local linked = {}
+	local function compile()
+		local sheets = {}
+		linked = {}
+		for link in known do
+			local parent, sheet = link.Parent, link.StyleSheet
+			if isDestroyed(link) then
+				known[link] = nil
+			elseif parent and not linked[parent] and inModel(parent) then
+				-- The first of several links that holds a sheet counts.
+				for _, child in parent:GetChildren() do
+					sheet = child:IsA("StyleLink") and child.StyleSheet
 					if sheet and inModel(sheet) then
-						return sheet, node
-					end
-				end
-			end
-			node = node.Parent
-		end
-		return nil
-	end
-	local parsed = {}
-	local function selectors(rule)
-		local text = selectorOf(rule)
-		local cached = parsed[rule]
-		if not cached or cached.text ~= text then
-			local list, err = parse(text)
-			cached = { text = text, list = list or {}, err = err or "" }
-			parsed[rule] = cached
-		end
-		return cached
-	end
-	-- The styled values of an instance, or of one of its phantom components.
-	local function styled(obj, phantom)
-		local sheet, root = linkOf(obj)
-		local values, sources = {}, {}
-		if not sheet then
-			return values, sources, nil
-		end
-		local class = if phantom then string.match(phantom, "^[^#]+") else obj.ClassName
-		for _, layer in layers(sheet, {}, {}) do
-			for _, rule in flatten(layer, {}) do
-				for _, c in selectors(rule).list do
-					if (c.phantom and c.phantom.key) == phantom and matches(obj, c, root) then
-						for name, v in props[rule] or {} do
-							local resolved = token(sheet, v, 0)
-							if resolved ~= nil and host.isProperty(class, name) then
-								values[name] = resolved
-								sources[name] = rule
+						if not sheets[sheet] then
+							local rules = {}
+							for _, layer in layers(sheet, {}, {}) do
+								flatten(layer, nil, rules)
 							end
+							sheets[sheet] = { sheet = sheet, rules = rules, byClass = {} }
 						end
+						linked[parent] = sheets[sheet]
 						break
 					end
 				end
 			end
 		end
-		return values, sources, sheet
+	end
+	local function linkOf(obj)
+		local node = obj
+		while node do
+			if linked[node] then
+				return linked[node], node
+			end
+			node = node.Parent
+		end
+		return nil
+	end
+	-- A styled value as its property takes it, or nil when it can't.
+	local function cast(class, name, v)
+		local kind, ty = host.member(class, name)
+		if kind ~= "P" then
+			return nil
+		end
+		local part = string.split(ty, "/")
+		local engine, is = part[1], typeof(v)
+		if engine == "int" or engine == "int64" or engine == "float" or engine == "double" then
+			local n = if is == "number" or is == "string" then tonumber(v) else nil
+			if n and (engine == "int" or engine == "int64") then
+				return math.round(n)
+			end
+			return n
+		elseif engine == "bool" then
+			return if is == "boolean" then v else nil
+		elseif engine == "Enum" then
+			if is == "EnumItem" then
+				return if tostring(v.EnumType) == part[3] then v else nil
+			end
+			return if is == "string" then Enum[part[3]]:FromName(v) else nil
+		end
+		return if is == part[2] then v else nil
+	end
+	-- Older spellings write the property they stand for.
+	local ALIAS = { Image = "ImageContent", Font = "FontFace", BackgroundColor = "BackgroundColor3", BorderColor = "BorderColor3", TextColor = "TextColor3" }
+	local function valuesFor(entry, class)
+		local known = entry.cast[class]
+		if not known then
+			known = {}
+			for name, v in entry.values do
+				local value = cast(class, name, v)
+				if value ~= nil then
+					known[name] = value
+					local real = ALIAS[name]
+					if real and host.member(class, real) then
+						known[real] = if name == "Image" then Content.fromUri(value) elseif name == "Font" then Font.fromEnum(value) else value.Color
+					end
+				end
+			end
+			entry.cast[class] = known
+		end
+		return known
+	end
+	-- The rules that could style a class, by the class their last instance names.
+	local function rulesFor(program, obj)
+		local class = obj.ClassName
+		local list = program.byClass[class]
+		if not list then
+			list = {}
+			for _, entry in program.rules do
+				for _, c in entry.list do
+					local own = classOf(c.parts[#c.parts].compound)
+					if not own or obj:IsA(own) then
+						table.insert(list, { entry = entry, c = c })
+					end
+				end
+			end
+			program.byClass[class] = list
+		end
+		return list
+	end
+	-- An instance's styled values, the rules that gave them, and the same for each of
+	-- the components rules make for it.
+	local function styled(obj)
+		local program, root = linkOf(obj)
+		if not program then
+			return nil
+		end
+		local out = { sheet = program.sheet, values = {}, sources = {}, matched = {}, parts = {} }
+		for _, one in rulesFor(program, obj) do
+			local entry, c = one.entry, one.c
+			if matches(obj, c, root) then
+				local into, class = out, obj.ClassName
+				if c.phantom then
+					class = c.phantom.class
+					into = out.parts[c.phantom.key]
+					if not into then
+						into = { class = class, within = c.phantom.within, values = {}, sources = {} }
+						out.parts[c.phantom.key] = into
+					end
+				end
+				out.matched[entry.rule] = true
+				for name, v in valuesFor(entry, class) do
+					into.values[name] = v
+					into.sources[name] = entry.rule
+				end
+			end
+		end
+		return out
 	end
 
 	-- StyleRule properties and transitions.
-	local function knownProperty(name)
-		return host.isProperty(nil, name) or host.memberNames[name] == true
-	end
 	local function setProperty(rule, name, value)
-		if type(name) ~= "string" then
+		if type(name) ~= "string" and type(name) ~= "number" then
 			error(`Unable to cast {typeof(name)} to string`, 3)
 		end
-		-- Roblox drops names no class has without an error.
-		if knownProperty(name) then
-			props[rule] = props[rule] or {}
-			props[rule][name] = value
-			touch()
+		local kind = typeof(value)
+		-- What no attribute could hold counts as nothing.
+		if kind == "function" or kind == "table" or kind == "Instance" or kind == "thread" then
+			value = nil
 		end
+		props[rule] = props[rule] or {}
+		props[rule][tostring(name)] = value
+		touch(rule)
 	end
 	method("StyleRule", "SetProperty", function(rule, name, value)
 		setProperty(rule, name, value)
@@ -479,13 +651,17 @@ return function(host, env, isDestroyed)
 	method("StyleRule", "SetProperties", function(rule, list)
 		if type(list) ~= "table" then
 			error(`Unable to cast {typeof(list)} to Dictionary`, 2)
+		elseif #list > 0 then
+			error("Unable to cast Array to Dictionary", 2)
 		end
+		props[rule] = {}
+		touch(rule)
 		for name, value in list do
 			setProperty(rule, name, value)
 		end
 	end)
 	method("StyleRule", "GetProperty", function(rule, name)
-		return (props[rule] or {})[name]
+		return (props[rule] or {})[tostring(name)]
 	end)
 	method("StyleRule", "GetProperties", function(rule)
 		return table.clone(props[rule] or {})
@@ -493,7 +669,7 @@ return function(host, env, isDestroyed)
 	local function transition(rule, name, params)
 		if type(name) ~= "string" then
 			error(`Unable to cast {typeof(name)} to string`, 3)
-		elseif typeof(params) ~= "TweenInfo" and type(params) ~= "string" then
+		elseif typeof(params) ~= "TweenInfo" and not (type(params) == "string" and string.sub(params, 1, 1) == "$") then
 			-- Anything else counts as no transition.
 			params = nil
 		end
@@ -524,7 +700,7 @@ return function(host, env, isDestroyed)
 	local previous = host.default
 	function host.default(obj, k)
 		if k == "SelectorError" and obj.ClassName == "StyleRule" then
-			return selectors(obj).err
+			return if obj.Selector == "" and not parsed[obj] then "" else selectors(obj).err
 		end
 		return previous(obj, k)
 	end
@@ -577,16 +753,34 @@ return function(host, env, isDestroyed)
 			elseif not rule:IsA("StyleRule") then
 				error(`Expected StyleRule at index {i - 1}, got {rule.ClassName}`, 0)
 			end
-			insert(base, rule)
+		end
+		for _, rule in rulesIn(base) do
+			if not table.find(list, rule) then
+				rule.Parent = nil
+			end
+		end
+		for i, rule in list do
+			insert(base, rule, i - 1)
 		end
 	end)
 	method("StyleSheet", "GetDerives", function(sheet)
 		local out = {}
-		for _, d in derivesOf(sheet) do
+		for _, d in derivesOf(sheet, true) do
 			table.insert(out, d.sheet)
 		end
 		return out
 	end)
+	local function leadsTo(sheet, target)
+		if sheet == target then
+			return true
+		end
+		for _, d in derivesOf(sheet, true) do
+			if leadsTo(d.sheet, target) then
+				return true
+			end
+		end
+		return false
+	end
 	-- Later sheets in the list take precedence over earlier ones.
 	method("StyleSheet", "SetDerives", function(sheet, list)
 		if type(list) ~= "table" then
@@ -597,6 +791,8 @@ return function(host, env, isDestroyed)
 				error("Unable to cast value to Object", 0)
 			elseif not item:IsA("StyleSheet") then
 				error(`Expected StyleSheet at index {i - 1}, got {item.ClassName}`, 0)
+			elseif leadsTo(item, sheet) then
+				error("Call to SetDerives creates a circular derive loop. Ignoring", 0)
 			end
 		end
 		for _, child in sheet:GetChildren() do
@@ -606,61 +802,120 @@ return function(host, env, isDestroyed)
 		end
 		for i, item in list do
 			local d = Instance.new("StyleDerive")
+			d.Name = "Derive from " .. item.Name
 			d.StyleSheet = item
 			d.Priority = i
 			d.Parent = sheet
 		end
 	end)
 
-	-- Explicit and modified values win over styled ones.
+	-- What the latest frame worked out for each instance of a linked tree. `shown` is
+	-- what its properties count as: styled values, but for those it sets itself, moved
+	-- by their transitions.
+	local worked = host.byObject()
+	local moving = {}
+	local function modified(obj, name)
+		local ok, own = pcall(obj.IsPropertyModified, obj, name)
+		return ok and own
+	end
+	local function show(obj, st, name)
+		local v = st.values[name]
+		if v ~= nil and modified(obj, name) then
+			v = nil
+		end
+		st.shown[name] = v
+	end
+	-- An instance's components as rules make them: real ones, held by nothing.
+	local holders = setmetatable({}, { __mode = "k" })
+	function host.styledHolder(object)
+		return holders[object]
+	end
+	local function partsOf(obj, st)
+		for key, part in st.parts do
+			if not part.object then
+				part.object = Instance.new(part.class)
+				holders[part.object] = obj
+				for name, v in part.values do
+					pcall(function()
+						part.object[name] = v
+					end)
+				end
+			end
+		end
+		for _, part in st.parts do
+			local around = part.within and st.parts[part.within]
+			if around then
+				part.object.Parent = around.object
+			end
+		end
+	end
+	local reading = host.styling
+	reading.of = worked
+	function host.styledParts(obj, class)
+		local st = reading.on and worked[obj]
+		local out = {}
+		if st and next(st.parts) then
+			partsOf(obj, st)
+			for _, part in st.parts do
+				if not part.within and part.object:IsA(class) then
+					table.insert(out, part.object)
+				end
+			end
+		end
+		return out
+	end
+
 	local templates = {}
 	method("Instance", "GetStyled", function(obj, name, selector)
-		if type(name) ~= "string" then
+		if type(name) == "number" then
+			name = tostring(name)
+		elseif type(name) ~= "string" then
 			error(`Unable to cast {typeof(name)} to string`, 2)
 		end
-		if not host.isProperty(obj.ClassName, name) and type(selector) ~= "string" then
-			error(`GetStyled(): No such property named \`{name}\``, 0)
-		end
+		local st = worked[obj]
 		if selector ~= nil then
-			if not string.find(tostring(selector), "::", 1, true) and not host.isProperty(obj.ClassName, name) then
+			local text = tostring(selector)
+			if string.match(text, "^%s*$") then
+				error(`GetStyled(): Selectors are not supported on class {obj.ClassName}`, 0)
+			end
+			if #parse(text) == 0 and not string.find(text, "::", 1, true) and not host.isProperty(obj.ClassName, name) then
 				error(`GetStyled(): No such property named \`{name}\``, 0)
 			end
-			local list, err = parse(if type(selector) == "string" then selector else "")
-			local c = list and #list == 1 and #list[1].parts == 0 and list[1].phantom
-			if not c then
-				error(err or `Expected a component selector such as '::UICorner', got '{tostring(selector)}'`, 2)
+			local key, class, within = nil, nil, st and st.parts
+			local rest = string.match(text, "^%s*(.-)%s*$")
+			if string.sub(rest, 1, 2) ~= "::" then
+				error("GetStyled: Selector must only contain pseudo-instances (e.g. '::UIStroke')", 0)
 			end
-			local v = styled(obj, c.key)[name]
+			for segment in string.gmatch(rest, "::([^:]*)") do
+				class = string.match(segment, "^[%w_]*")
+				if not host.classInfo(class) then
+					error(`GetStyled: Unknown pseudo-instance class '{class}'`, 0)
+				elseif not component(class) then
+					error(`GetStyled: Unsupported pseudo-instance class '{class}'`, 0)
+				end
+				key = if key then key .. "::" .. segment else segment
+				if not (within and within[key]) then
+					error(`GetStyled: Selector segment '{segment}' not found (pseudo-instance does not exist)`, 0)
+				end
+			end
+			if not host.isProperty(class, name) then
+				error(`GetStyled: Property '{name}' not found on class '{class}'`, 0)
+			end
+			local v = within[key].values[name]
 			if v ~= nil then
 				return v
-			elseif not host.isProperty(c.class, name) then
-				error(`{name} is not a valid property of {c.class}`, 2)
 			end
-			templates[c.class] = templates[c.class] or Instance.new(c.class)
-			return templates[c.class][name]
+			templates[class] = templates[class] or Instance.new(class)
+			return templates[class][name]
 		end
 		if not host.isProperty(obj.ClassName, name) then
 			error(`GetStyled(): No such property named \`{name}\``, 0)
+		elseif name == "Parent" then
+			return nil
 		end
-		local current = obj[name]
-		local ok, modified = pcall(obj.IsPropertyModified, obj, name)
-		if ok and modified then
-			return current
-		end
-		host.watchStyled(obj)
-		local v = styled(obj, nil)[name]
-		return host.easeStyled(obj, name, if v ~= nil then v else current)
+		local v = st and st.shown[name]
+		return if v ~= nil then v else obj[name]
 	end)
-	-- Objects whose styled values are watched, with the values and the rules that
-	-- set them, so a change can start the new rule's transition.
-	local watched = host.byObject()
-	local function watch(obj)
-		if not watched[obj] then
-			local values, sources, sheet = styled(obj, nil)
-			host.keep(watched, obj, { values = values, sources = sources, sheet = sheet, moving = {} })
-		end
-	end
-	host.watchStyled = watch
 	-- A property's transition comes from the rule that now sets it, or else from the
 	-- rule that set it before: its TweenInfo for the property, or its default. A
 	-- styled value then moves from where it was to its new value on the virtual clock,
@@ -679,50 +934,30 @@ return function(host, env, isDestroyed)
 		end
 		return if t >= 1 then b else a
 	end
-	function host.easeStyled(obj, name, v)
-		local st = watched[obj]
-		local m = st and st.moving[name]
-		if not m then
-			return v
-		end
-		host.relayout(true)
-		local info = m.info
-		local elapsed = env.time() - m.start - info.DelayTime
-		if elapsed >= info.Time then
-			st.moving[name] = nil
-			return v
-		elseif elapsed <= 0 then
-			return m.from
-		end
-		local tweens = game:GetService("TweenService")
-		return lerp(m.from, m.to, tweens:GetValue(elapsed / info.Time, info.EasingStyle, info.EasingDirection))
-	end
-	local function transitionFor(rule, name, sheet)
+	local function transitionFor(rule, name)
 		local list = rule and transitions[rule]
 		local params = list and (list[name] or list["*"])
-		if type(params) == "string" and sheet then
-			params = token(sheet, params, 0)
+		if params then
+			params = token(rule, params, 0)
 		end
 		return if typeof(params) == "TweenInfo" and params.Time > 0 then params else nil
 	end
-	local function startTransition(obj, name, before, after, oldRule, newRule, sheet)
-		local info = transitionFor(newRule, name, sheet) or transitionFor(oldRule, name, sheet)
-		if not info then
+	local function report(obj, names)
+		if next(names) == nil then
 			return
 		end
-		local ok, base = pcall(function()
-			return obj[name]
-		end)
-		local from = host.easeStyled(obj, name, if before ~= nil then before elseif ok then base else nil)
-		local to = if after ~= nil then after elseif ok then base else nil
-		if from == nil or to == nil then
-			return
+		host.restyled(obj)
+		event(obj, "StyledPropertiesChanged"):fire()
+		local list = {}
+		for name in names do
+			table.insert(list, name)
 		end
-		watched[obj].moving[name] = { from = from, to = to, start = env.time(), info = info }
-		host.relayout()
+		table.sort(list)
+		for _, name in list do
+			event(obj, "Styled " .. name):fire()
+		end
 	end
 	property("Instance", "StyledPropertiesChanged", function(obj)
-		watch(obj)
 		return event(obj, "StyledPropertiesChanged")
 	end)
 	method("Instance", "GetStyledPropertyChangedSignal", function(obj, name)
@@ -732,51 +967,164 @@ return function(host, env, isDestroyed)
 		if not host.isProperty(obj.ClassName, name) then
 			error(`{name} is not a valid property name.`, 0)
 		end
-		watch(obj)
 		return event(obj, "Styled " .. name)
 	end)
-	local pending = false
-	local function refresh()
-		pending = false
-		for obj, st in host.eachKept(watched) do
-			if isDestroyed(obj) then
-				host.keep(watched, obj, nil)
-				continue
+
+	-- What changed since the latest frame: the sheets, links or everything, rules whose
+	-- properties were set, and single instances with what they hold.
+	local all, poked, dirty = true, {}, {}
+	local asked = {}
+	local function work(obj)
+		local old = worked[obj]
+		if isDestroyed(obj) then
+			host.keep(worked, obj, nil)
+			return
+		end
+		local st = styled(obj)
+		if not st and not old then
+			return
+		end
+		local before, was = if old then old.shown else {}, if old then old.sources else {}
+		st = st or { values = {}, sources = {}, matched = {}, parts = {} }
+		st.shown = {}
+		-- A style's first application, or a new sheet's, does not animate.
+		local animate = old and st.sheet and old.sheet == st.sheet
+		local changed, any = {}, false
+		for name in st.values do
+			show(obj, st, name)
+		end
+		st.moves = {}
+		local names = table.clone(before)
+		for name, v in st.shown do
+			names[name] = v
+		end
+		for name in names do
+			local from, to = before[name], st.shown[name]
+			if from == nil then
+				from = obj[name]
 			end
-			local after, from, sheet = styled(obj, nil)
-			local before, was = st.values, st.sources
-			-- A style's first application, or a new sheet's, does not animate.
-			local animate = sheet ~= nil and st.sheet == sheet
-			st.values, st.sources, st.sheet = after, from, sheet
-			local any = false
-			for name, v in after do
-				if before[name] ~= v then
-					any = true
-					if animate then
-						startTransition(obj, name, before[name], v, was[name], from[name], sheet)
-					end
-					event(obj, "Styled " .. name):fire()
+			if to == nil then
+				to = obj[name]
+			end
+			local m = old and old.moves[name]
+			if m and m.to == to and m.rule == st.sources[name] then
+				st.moves[name] = m
+				st.shown[name] = from
+			elseif from ~= to then
+				changed[name], any = true, true
+				local info = animate and (transitionFor(st.sources[name], name) or transitionFor(was[name], name))
+				if info then
+					st.moves[name] = { from = from, to = to, start = env.time(), info = info, rule = st.sources[name] }
+					st.shown[name] = from
 				end
 			end
-			for name in before do
-				if after[name] == nil then
-					any = true
-					if animate then
-						startTransition(obj, name, before[name], nil, was[name], nil, sheet)
-					end
-					event(obj, "Styled " .. name):fire()
-				end
-			end
-			if any then
-				event(obj, "StyledPropertiesChanged"):fire()
-			end
+		end
+		if next(st.moves) then
+			moving[obj] = true
+		end
+		host.keep(worked, obj, if st.sheet or next(st.moves) then st else nil)
+		for rule in st.matched do
+			any = any or poked[rule] ~= nil
+		end
+		-- Setting a rule's property counts as a change even to the value it had.
+		if any and next(changed) == nil then
+			event(obj, "StyledPropertiesChanged"):fire()
+		end
+		if next(st.parts) or (old and next(old.parts)) then
+			host.restyled(obj)
+		end
+		report(obj, changed)
+	end
+	local function under(obj)
+		work(obj)
+		for _, child in obj:GetChildren() do
+			under(child)
 		end
 	end
-	function touch()
-		if not pending and links() then
-			pending = true
-			task.defer(refresh)
+	local function move()
+		local tweens = game:GetService("TweenService")
+		for obj in moving do
+			local st = worked[obj]
+			local changed = {}
+			for name, m in if st then st.moves else {} do
+				local info = m.info
+				local elapsed = env.time() - m.start - info.DelayTime
+				local v = m.to
+				if elapsed < info.Time then
+					v = if elapsed <= 0 then m.from else lerp(m.from, m.to, tweens:GetValue(elapsed / info.Time, info.EasingStyle, info.EasingDirection))
+				else
+					st.moves[name] = nil
+				end
+				if st.shown[name] ~= v then
+					st.shown[name] = v
+					changed[name] = true
+				end
+			end
+			if not st or next(st.moves) == nil then
+				moving[obj] = nil
+			end
+			report(obj, changed)
 		end
+	end
+	-- Whether the next frame has something to do.
+	function host.phases.styling()
+		return linking and (all or next(dirty) or next(moving)) ~= nil
+	end
+	-- Once a frame, or before the next thread resumes when no frame comes first.
+	function host.phases.restyle()
+		if not links() then
+			return
+		end
+		for obj, names in asked do
+			for name, held in names do
+				if isDestroyed(obj) then
+					asked[obj] = nil
+					break
+				elseif query(obj, name) ~= held then
+					dirty[obj] = true
+				end
+			end
+		end
+		if all or next(dirty) then
+			local whole, some = all, dirty
+			all, dirty = false, {}
+			if whole then
+				asked = {}
+				compile()
+				for root in linked do
+					if not (root.Parent and linkOf(root.Parent)) then
+						under(root)
+					end
+				end
+				for obj, st in host.eachKept(worked) do
+					if not linkOf(obj) or isDestroyed(obj) then
+						work(obj)
+					end
+				end
+			else
+				local order = {}
+				for obj in some do
+					if not isDestroyed(obj) then
+						table.insert(order, obj)
+					end
+				end
+				for _, obj in order do
+					under(obj)
+				end
+			end
+			poked = {}
+		end
+		move()
+	end
+	function touch(rule)
+		all = true
+		if rule then
+			poked[rule] = true
+		end
+	end
+	function host.asksStyle(node, name, held)
+		asked[node] = asked[node] or {}
+		asked[node][name] = held
 	end
 
 	return function(obj, key)
@@ -787,13 +1135,38 @@ return function(host, env, isDestroyed)
 				rulesChanged(before)
 				rulesChanged(obj.Parent)
 			end
+			touch()
 		elseif key == "Parent" then
-			if not links() and (obj:IsA("StyleLink") or obj:FindFirstChildWhichIsA("StyleLink", true)) then
+			if obj:IsA("StyleLink") or obj:FindFirstChildWhichIsA("StyleLink", true) then
+				for _, link in obj:QueryDescendants("StyleLink") do
+					known[link] = true
+				end
+				if obj:IsA("StyleLink") then
+					known[obj] = true
+				end
 				linking = true
+				touch()
+			elseif obj:IsA("StyleBase") or obj:IsA("StyleDerive") then
+				touch()
+			elseif linking then
+				dirty[obj] = true
 			end
-		elseif host.apart(obj) and not string.match(key, "^#") and key ~= "Name" then
-			return
+		elseif obj:IsA("StyleBase") or obj:IsA("StyleDerive") or obj:IsA("StyleLink") then
+			if key == "Selector" then
+				selectors(obj)
+			elseif key == "Priority" and obj:IsA("StyleRule") then
+				rulesChanged(obj.Parent)
+			end
+			touch()
+		elseif linking then
+			local st = worked[obj]
+			if key == "Name" or key == "GuiState" or string.match(key, "^#") then
+				dirty[obj] = true
+			elseif st and st.values[key] ~= nil then
+				st.moves[key] = nil
+				show(obj, st, key)
+				host.restyled(obj)
+			end
 		end
-		touch()
 	end
 end

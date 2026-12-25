@@ -41,9 +41,22 @@ return function(host, env)
 	local function round(v)
 		return math.floor(v + 0.5)
 	end
-	local function enabled(o, class)
+	-- What an object holds of a class, those its styles give it included.
+	local function held(o, class)
+		local out = {}
 		for _, child in o:GetChildren() do
-			if child.ClassName == class and child.Enabled then
+			if child.ClassName == class then
+				table.insert(out, child)
+			end
+		end
+		for _, part in host.styledParts(o, class) do
+			table.insert(out, part)
+		end
+		return out
+	end
+	local function enabled(o, class)
+		for _, child in held(o, class) do
+			if child.Enabled then
 				return child
 			end
 		end
@@ -73,7 +86,7 @@ return function(host, env)
 	local CORNERS = { "TopLeftRadius", "TopRightRadius", "BottomRightRadius", "BottomLeftRadius" }
 	-- The four radii, or nil for square corners.
 	local function radiusOf(o, w, h, f)
-		local corner = o:FindFirstChildOfClass("UICorner")
+		local corner = held(o, "UICorner")[1]
 		if not corner then
 			return nil
 		end
@@ -367,8 +380,8 @@ return function(host, env)
 		-- ZIndex, and of two alike the later one first.
 		local function layered(o, class)
 			local out = {}
-			for i, child in o:GetChildren() do
-				if child.ClassName == class and child.Enabled then
+			for i, child in held(o, class) do
+				if child.Enabled then
 					table.insert(out, { o = child, z = child.ZIndex, i = i })
 				end
 			end
@@ -535,7 +548,7 @@ return function(host, env)
 		local function edged(o, look, radius, gradient)
 			local rect = look.rect
 			local edge = o.BorderSizePixel * dense
-			if edge <= 0 or radius or o:FindFirstChildOfClass("UICorner") then
+			if edge <= 0 or radius or held(o, "UICorner")[1] then
 				return rect, nil
 			end
 			local mode = o.BorderMode.Name
@@ -642,8 +655,8 @@ return function(host, env)
 		end
 		local function ordered(parent)
 			local list = {}
-			for i, child in parent:GetChildren() do
-				if child:IsA("GuiObject") and child.Visible then
+			for i, child in host.guiChildren(parent) do
+				if child.Visible then
 					table.insert(list, { o = child, z = child.ZIndex, i = i })
 				end
 			end
@@ -760,8 +773,8 @@ return function(host, env)
 		-- CanvasGroup then holds only its background, and nothing clips what is in it.
 		local all = {}
 		local function gather(parent, around)
-			for _, child in parent:GetChildren() do
-				if child:IsA("GuiObject") and child.Visible then
+			for _, child in host.guiChildren(parent) do
+				if child.Visible then
 					local own = lookOf(child, around)
 					table.insert(all, { o = child, look = own, z = child.ZIndex, i = #all })
 					local inside = within(child, own)
@@ -792,7 +805,7 @@ return function(host, env)
 	host.pictureOf = pictureOf
 	host.paintGui = draw
 	local boardsOf = host.boards(host)
-	local function shoot(player, dense, back, world, interface)
+	local shoot = host.asStyled(function(player, dense, back, world, interface)
 		if typeof(player) ~= "Instance" or not player:IsA("Player") then
 			error("Pass the Player whose screen to draw", 3)
 		end
@@ -840,7 +853,7 @@ return function(host, env)
 			draw(canvas, entry.gui, dense, offset)
 		end
 		return canvas, w, h
-	end
+	end)
 	-- What a player's screen shows, as {Size, Pixels, Path}: the pixels are a buffer of
 	-- red, green, blue and opacity. With a Path it is saved in the --screenshots
 	-- directory too.

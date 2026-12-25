@@ -728,6 +728,10 @@ return function(tidy)
 				end
 				flush()
 				early()
+				if phases.restyle then
+					phases.restyle()
+					flush()
+				end
 				-- Each side takes what the other sent.
 				if phases.mail then
 					phases.receive()
@@ -785,7 +789,7 @@ return function(tidy)
 				end
 				flush()
 			elseif
-				(phases.mail or phases.ground or next(phases.stages) or next(late) or phases.animate or phases.ahead or heartbeat:active() or beat:active())
+				(phases.mail or phases.ground or (phases.styling and phases.styling()) or next(phases.stages) or next(late) or phases.animate or phases.ahead or heartbeat:active() or beat:active())
 				and (not nextTask or nextTask.at >= (ticks + 1) * frame)
 			then
 				ticks += 1
@@ -812,6 +816,10 @@ return function(tidy)
 				if sample then sample(nextTask.at) end
 				if phases.hear then phases.hear(nextTask.at) end
 				now = nextTask.at
+				if phases.restyle then
+					phases.restyle()
+					flush()
+				end
 				ticks = math.max(ticks, math.floor((now + SLACK) / frame))
 			else
 				error("Test stalled with no runnable tasks", 0)

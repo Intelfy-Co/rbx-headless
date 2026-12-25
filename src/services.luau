@@ -4737,8 +4737,8 @@ return function(host, env, heartbeat, signal)
 			local sibling = gui.ZIndexBehavior == Enum.ZIndexBehavior.Sibling
 			local hits, order = {}, 0
 			local function walk(parent, path, clipped)
-				for i, child in parent:GetChildren() do
-					if not child:IsA("GuiObject") or not child.Visible then
+				for i, child in host.guiChildren(parent) do
+					if not child.Visible then
 						continue
 					end
 					order += 1
@@ -4795,6 +4795,7 @@ return function(host, env, heartbeat, signal)
 		end)
 		return not ok or on ~= false
 	end
+	guiObjectsAt = host.asStyled(guiObjectsAt)
 	local function guiUnderMouse(input, at, moving)
 		local player = input.Parent:GetService("Players").LocalPlayer
 		local gui = player and player:FindFirstChildOfClass("PlayerGui")
