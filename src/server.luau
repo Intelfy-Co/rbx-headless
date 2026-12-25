@@ -716,6 +716,8 @@ do
 	end
 end
 host.accessories(host, shared)
+host.dressing(host, shared)
+host.bodyrig(host, shared)
 host.avatarRules(host)
 host.characterScripts(host)
 host.playerScripts(host)
@@ -791,6 +793,7 @@ host.handles(host, shared)
 host.archivable(host)
 host.touches(host, shared)
 host.status(host)
+host.descriptions(host)
 host.unreleased(host, shared)
 host.composition(host)
 -- Events wait for the next resumption point where the place asks for it, as Studio's

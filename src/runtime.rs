@@ -66,7 +66,10 @@ pub fn local_files(
 
 pub fn run(args: &super::Args) -> Result<()> {
     let game = if let Some(path) = &args.project {
-        Document::from_bytes(fs::read(path)?, DocumentKind::Place)?.into_data_model_instance()?
+        let game =
+            Document::from_bytes(fs::read(path)?, DocumentKind::Place)?.into_data_model_instance()?;
+        crate::descriptions::unpack(&game);
+        game
     } else {
         Instance::new_orphaned("DataModel")
     };
@@ -350,6 +353,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
                     .map_err(Error::external)?;
                 let out = lua.create_table()?;
                 for (i, item) in items.into_iter().enumerate() {
+                    crate::descriptions::unpack(&item);
                     out.raw_set(i + 1, instance_to_lua(lua, item)?)?;
                 }
                 Ok(Some(out))
@@ -365,6 +369,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
                 .map_err(Error::external)?;
             let out = lua.create_table()?;
             for (i, item) in items.into_iter().enumerate() {
+                crate::descriptions::unpack(&item);
                 out.raw_set(i + 1, instance_to_lua(lua, item)?)?;
             }
             Ok(out)
@@ -893,6 +898,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "descriptions",
+        lua.load(include_str!("descriptions.luau"))
+            .set_name("@descriptions")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "touches",
         lua.load(include_str!("touches.luau"))
             .set_name("@touches")
@@ -1184,6 +1195,18 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "accessories",
         lua.load(include_str!("accessories.luau"))
             .set_name("@accessories")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "dressing",
+        lua.load(include_str!("dressing.luau"))
+            .set_name("@dressing")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "bodyrig",
+        lua.load(include_str!("bodyrig.luau"))
+            .set_name("@bodyrig")
             .eval::<Function>()?,
     )?;
     host.set(

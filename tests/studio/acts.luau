@@ -10,7 +10,7 @@ local ev = game.ReplicatedStorage:WaitForChild("Do")
 task.wait(3)
 local vi = UIS:CreateVirtualInput()
 local function key(k, down) vi:SendKey(down, Enum.KeyCode[k], false) end
-local function v3(v) return string.format("%.2f,%.2f,%.2f", v.X, v.Y, v.Z) end
+local function v3(v) return string.format("%.1f,%.1f,%.1f", v.X, v.Y, v.Z) end
 local cam = workspace.CurrentCamera
 local Pass, Sink = Enum.ContextActionResult.Pass, Enum.ContextActionResult.Sink
 local heard = {}

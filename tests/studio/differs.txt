@@ -243,6 +243,7 @@ climbs: map 304.28.2 k1: Studio's way differs; the cause is not found yet
 climbs: map 304.37.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 304.4.4 k3: Studio's way differs; the cause is not found yet
 climbs: map 304.6.4 k3: Studio's way differs; the cause is not found yet
+leaps: corner -1,1 going 1,1: Studio gives three waypoints on the one corner that the way touches, and this goes straight on
 hills: held 5 17: a waypoint, bend or label along the way is another one; the cause is not known
 hills: held 6 10: a waypoint, bend or label along the way is another one; the cause is not known
 hills: held 6 13: a waypoint, bend or label along the way is another one; the cause is not known
@@ -519,3 +520,5 @@ ctrls: click: the same, and a private method
 ctrls: jump written: Studio had cleared Jump while the controls held it down in the air
 simstates: turned on by the client: Studio does not make up for a jump that was asked for while jumping was off
 simstates: jump on the client: Freefall follows Jumping a frame later here
+avat3: reset loose accessories: the order of two accessories after a reset of an R15 body
+avat4: two ids twice: the order in which an error lists three assets

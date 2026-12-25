@@ -722,17 +722,6 @@ return function(host, env, phases)
 			return y * (1 / y.Magnitude) + Vector3.zero
 		end
 		-- The IDs of an accessory list, dropping what is no ID.
-		local function ids(_, v)
-			local out = {}
-			for _, item in string.split(v, ",") do
-				local digits = string.match(item, "^%s*%+?0*(%d+)")
-				if digits and digits ~= "0" then
-					local huge = #digits > 19 or (#digits == 19 and digits > "9223372036854775807")
-					table.insert(out, if huge then "9223372036854775807" else digits)
-				end
-			end
-			return table.concat(out, ",")
-		end
 		local function caret(o, v)
 			return if v == -1 or host.typing == o then v else math.clamp(convert("int//", v), 1, #raw(o, "Text") + 1)
 		end
@@ -944,9 +933,6 @@ return function(host, env, phases)
 				end,
 			},
 		}
-		for _, name in { "Back", "Face", "Front", "Hair", "Hat", "Neck", "Shoulders", "Waist" } do
-			FILTERS[`{name}Accessory`] = { HumanoidDescription = ids }
-		end
 		-- These name body parts and take no other.
 		for _, name in { "LeftLeg", "RightLeg", "Torso" } do
 			FILTERS[name] = {
@@ -981,14 +967,6 @@ return function(host, env, phases)
 		TargetInstance = "Instance",
 		CollisionGroup = "string",
 		FlipbookIncompatible = "string",
-		BackAccessory = "string",
-		FaceAccessory = "string",
-		FrontAccessory = "string",
-		HairAccessory = "string",
-		HatAccessory = "string",
-		NeckAccessory = "string",
-		ShouldersAccessory = "string",
-		WaistAccessory = "string",
 		Color = "Color3",
 		IconTint = "Color3",
 		CanvasPosition = "Vector2",
