@@ -12123,6 +12123,7 @@ fn virtual_input_drives_client_input_and_vr_recenters_the_head() {
             "-e",
             r#"
         local p = game.Players:GetPlayers()[1]
+        task.wait() -- A client has its screen once it has drawn a frame.
         local function client(code) return headless.client(p, code) end
         assert(not pcall(function() return game:GetService("UserInputService"):CreateVirtualInput() end))
         client([[
@@ -12532,6 +12533,7 @@ fn mouse_input_reaches_gui_buttons_under_the_mouse() {
             "-e",
             r#"
         local p = game.Players:GetPlayers()[1]
+        task.wait() -- A client has its screen once it has drawn a frame.
         local function client(code) return headless.client(p, code) end
         client([[
             local gui = Instance.new("ScreenGui")
@@ -13601,6 +13603,7 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
         local gs = game:GetService("GuiService")
         local A = Enum.ScreenInsets
         local p = game.Players:GetPlayers()[1]
+        task.wait() -- A client has its screen once it has drawn a frame.
         -- Only a client has an inset; the server answers zeros.
         assert(gs:GetGuiInset() == Vector2.zero)
         local function inset()
@@ -28695,6 +28698,7 @@ fn buttons_shade_under_the_mouse_and_while_held() {
             "-e",
             r#"
         local p = game.Players:GetPlayers()[1]
+        task.wait() -- A client has its screen once it has drawn a frame.
         headless.viewport = Vector2.new(400, 300)
         headless.client(p, [[
             local gui = Instance.new("ScreenGui")

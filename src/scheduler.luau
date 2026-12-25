@@ -802,6 +802,9 @@ return function(tidy, tidied)
 		end
 	end
 	local function stage(lists)
+		if lists == BEFORE and phases.wake then
+			phases.wake()
+		end
 		if lists == BEFORE and (phases.input or phases.settle) then
 			if phases.input then
 				phases.input()

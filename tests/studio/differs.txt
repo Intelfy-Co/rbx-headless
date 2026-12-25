@@ -9,6 +9,9 @@ trees: fall frames: Studio's frames vary in length, and it stepped the first one
 signals: changed misc: read on a line that read Changed from other classes first, a value object's Changed gives the property's name in Studio; on a line of its own it gives the value, as here
 
 # The first frames after a place starts
+starts: Whole AbsoluteSize: Studio gives its ScreenGuis the screen's size one after another, so the next one is still 800 by 600 while the first tells of it; here all have it at once
+starts: Whole half AbsolutePosition: Studio gives its ScreenGuis the screen's size one after another, so the next one is still 800 by 600 while the first tells of it; here all have it at once
+starts: Whole half AbsoluteSize: Studio gives its ScreenGuis the screen's size one after another, so the next one is still 800 by 600 while the first tells of it; here all have it at once
 trees: order4: Studio's first frame after start resumes a waiting thread before any simulation event
 trees-deferred: order4: the same
 

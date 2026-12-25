@@ -880,11 +880,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if not p then
 			return
 		end
-		local function startUnder(root, locals)
-			if not root then
-				return
-			end
+		local function under(root, locals)
 			local scripts = {}
+			if not root then
+				return scripts
+			end
 			for _, s in root:GetDescendants() do
 				if
 					not c.started[s]
@@ -897,7 +897,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			table.sort(scripts, function(a, b)
 				return a:GetFullName() < b:GetFullName()
 			end)
-			for _, s in scripts do
+			return scripts
+		end
+		local function startUnder(root, locals)
+			for _, s in under(root, locals) do
 				if s.Parent and not s.Disabled and not c.started[s] then
 					c.started[s] = true
 					if not host.defaultScript(s) then
@@ -918,9 +921,23 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		startUnder(c.game:GetService("ReplicatedStorage"), false)
 		startUnder(c.game:GetService("Workspace"), false)
 		startUnder(p:FindFirstChild("PlayerScripts"), true)
+		-- What spawns with the character starts once a frame has been drawn.
+		if c.undrawn then
+			for _, root in { p:FindFirstChild("PlayerGui") or false, p:FindFirstChild("Backpack") or false, p.Character or false } do
+				for _, s in under(root, true) do
+					host.scriptsWait = host.scriptsWait or not host.defaultScript(s)
+				end
+			end
+			return
+		end
 		startUnder(p:FindFirstChild("PlayerGui"), true)
 		startUnder(p:FindFirstChild("Backpack"), true)
 		startUnder(p.Character, true)
+	end
+	function host.firstDrawn(c)
+		if c.started then
+			startCopies(c)
+		end
 	end
 	-- Roblox's default camera scripts, in the Classic camera's Custom mode, bound at
 	-- the Camera render priority. The camera follows CameraSubject at the zoom

@@ -1,0 +1,14 @@
+ReplicatedFirst = camera 1,1 mouse 800,600 inset 0,0 loaded false Whole 800,600 at 0,0 half 400,300 at 400,300 Below 800,600 at 0,0 half 400,300 at 400,300
+PlayerScripts = camera 1,1 mouse 800,600 inset 0,0 loaded true Whole 800,600 at 0,0 half 400,300 at 400,300 Below 800,600 at 0,0 half 400,300 at 400,300
+PreRender 1 = camera 1,1 mouse 800,542 inset 0,58 loaded true Whole 800,600 at 0,-58 half 400,300 at 400,242 Below 800,600 at 0,-58 half 400,300 at 400,242
+Whole AbsoluteSize = camera 1,1 mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below 800,600 at 0,-58 half 400,300 at 400,242
+Whole half AbsolutePosition = camera 1,1 mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below 800,600 at 0,-58 half 400,300 at 400,242
+Whole half AbsoluteSize = camera 1,1 mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below 800,600 at 0,-58 half 400,300 at 400,242
+Below AbsolutePosition = camera 1,1 mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below W,H less 58 at 0,0 half W/2,H/2 less 58 at W/2,H/2 less 58
+Below AbsoluteSize = camera 1,1 mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below W,H less 58 at 0,0 half W/2,H/2 less 58 at W/2,H/2 less 58
+Below half AbsolutePosition = camera 1,1 mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below W,H less 58 at 0,0 half W/2,H/2 less 58 at W/2,H/2 less 58
+Below half AbsoluteSize = camera 1,1 mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below W,H less 58 at 0,0 half W/2,H/2 less 58 at W/2,H/2 less 58
+camera ViewportSize = camera W,H mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below W,H less 58 at 0,0 half W/2,H/2 less 58 at W/2,H/2 less 58
+PreRender 2 = camera W,H mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below W,H less 58 at 0,0 half W/2,H/2 less 58 at W/2,H/2 less 58
+PlayerScripts later = camera W,H mouse W,H less 116 inset 0,58 loaded true Whole W,H at 0,-58 half W/2,H/2 at W/2,H/2 less 116 Below W,H less 58 at 0,0 half W/2,H/2 less 58 at W/2,H/2 less 58
+StarterGui = camera W,H screen W,H

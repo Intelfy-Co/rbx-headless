@@ -1063,6 +1063,9 @@ return function(host, env, heartbeat)
 			elseif not shown[obj] then
 				return if size then Vector2.new(800, 600) else Vector2.zero
 			end
+			if host.undrawn(obj) then
+				return if size then Vector2.new(800, 600) else Vector2.zero - host.guiInset(obj)
+			end
 			local a = host.insetArea(obj.ScreenInsets)
 			return if size then a.Max - a.Min else a.Min
 		end
@@ -2551,6 +2554,20 @@ return function(host, env, heartbeat)
 			if not next(watched) and conn then
 				conn:Disconnect()
 				conn, host.phases.layout = nil, nil
+			end
+		end
+		-- The screen is another one now. A client's top bar moves what is there without
+		-- telling of it.
+		function host.sized(c)
+			forget()
+			if c then
+				busy = true
+				for o, was in watched do
+					if was.AbsolutePosition ~= nil and host.contextOf(o) == c then
+						was.AbsolutePosition = o.AbsolutePosition
+					end
+				end
+				busy = false
 			end
 		end
 		-- Before a script hears what a layout worked out.

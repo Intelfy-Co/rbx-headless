@@ -2531,7 +2531,8 @@ return function(host, env, heartbeat, signal)
 		-- what the insets, the mouse's place on the screen and viewport points count
 		-- from, at its top left and bottom right. A server has no top bar.
 		function host.guiInset(o)
-			if o and not host.contextOf(o) then
+			local c = o and host.contextOf(o)
+			if o and (not c or c.undrawn == "all") then
 				return Vector2.zero, Vector2.zero
 			end
 			local all = areas()
@@ -4172,8 +4173,13 @@ return function(host, env, heartbeat, signal)
 		if serverMice[mouse] then
 			return Vector2.new(800, 600)
 		end
-		local camera = world and world:GetService("Workspace").CurrentCamera
-		local size = if camera then camera.ViewportSize else Vector2.zero
+		local ws = world and world:GetService("Workspace")
+		local c = ws and host.contextOf(ws)
+		if c and c.undrawn then
+			return Vector2.new(800, 600) - host.guiInset(ws)
+		end
+		local camera = ws and ws.CurrentCamera
+		local size = if c and c.unsized then host.screenSize() elseif camera then camera.ViewportSize else Vector2.zero
 		return size - host.guiInset() * 2
 	end
 	local MOUSE = {
@@ -7707,17 +7713,71 @@ return function(host, env, heartbeat, signal)
 			end
 			return drawn[cam] or Vector2.one
 		end
-		-- The camera a client starts with is drawn through from the first.
-		function host.firstCamera(ws)
-			latest[ws] = ws.CurrentCamera
+		-- In Play a client's first scripts run before anything is drawn, as in Studio: its
+		-- camera is 1 by 1, its ScreenGuis and mouse have a screen of 800 by 600, and there
+		-- is no top bar. The bar comes with the first PreRender, without a signal. After
+		-- that the ScreenGuis take the screen's size and tell of it, and then the camera.
+		-- Elsewhere the camera a client starts with is drawn through from the first.
+		local waiting = {}
+		local function wake()
+			host.phases.wake = nil
+			for _, one in waiting do
+				one.c.undrawn = "bar"
+				host.sized(one.c)
+			end
 		end
+		local function drawFirst()
+			local list = waiting
+			waiting = {}
+			for _, one in list do
+				if one.c.undrawn == "all" then
+					table.insert(waiting, one)
+				elseif not one.c.gone then
+					one.c.undrawn = nil
+					host.sized()
+					host.layoutRead()
+					one.c.unsized, fresh[one.cam] = nil, nil
+					if one.ws.CurrentCamera == one.cam then
+						drawn[one.cam] = screen()
+						one.c.told = drawn[one.cam]
+						host.announce(one.cam, "ViewportSize", drawn[one.cam], Vector2.one)
+					end
+					host.firstDrawn(one.c)
+				end
+			end
+			if not waiting[1] then
+				host.phases.late("first frame", nil, true)
+			end
+		end
+		function host.firstCamera(ws)
+			local cam, c = ws.CurrentCamera, host.contextOf(ws)
+			latest[ws] = cam
+			if host.playing and cam and c then
+				c.undrawn, c.unsized, fresh[cam] = "all", true, true
+				table.insert(waiting, { c = c, ws = ws, cam = cam })
+				host.phases.wake = wake
+				host.phases.late("first frame", drawFirst, true)
+			end
+		end
+		-- Whether a client has yet to draw its first frame.
+		function host.undrawn(o)
+			local c = host.contextOf(o)
+			return c ~= nil and c.undrawn ~= nil
+		end
+		host.screenSize = screen
 		-- Each client's current camera tells of a new size of the screen.
 		function host.resizedCameras(old)
 			for _, player in game:GetService("Players"):GetPlayers() do
 				local copy = host.clientCopy(player, player)
 				local ws = copy and host.contextOf(copy).game:GetService("Workspace")
 				local cam = ws and ws.CurrentCamera
-				if cam and not fresh[cam] then
+				local c = ws and host.contextOf(ws)
+				-- Its first frame may have told of this size already.
+				local told = c and c.told
+				if c then
+					c.told = nil
+				end
+				if cam and not fresh[cam] and told ~= screen() then
 					-- A script may have read the new size before the camera tells of it.
 					drawn[cam] = screen()
 					host.onClient(player, function()

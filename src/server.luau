@@ -1335,7 +1335,7 @@ function headless.play(count, serverOnly)
 		end
 	end
 	assert(
-		#names > 0 or #host.clientScripts > 0,
+		#names > 0 or #host.clientScripts > 0 or host.scriptsWait,
 		"No enabled scripts started. Check the script locations, client mode and player count."
 	)
 end

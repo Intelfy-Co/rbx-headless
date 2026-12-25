@@ -21,13 +21,15 @@ enum Ran {
     Client,
     Joined,
     JoinedDeferred,
+    // A LocalScript, with its client part in ReplicatedFirst and in StarterGui.
+    First,
     Paired,
     PairedDeferred,
     Touch(&'static str, &'static str),
     Streamed(&'static str, [u32; 4], u32),
 }
 use Ran::{
-    Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed, Touch,
+    Client, Deferred, First, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed, Touch,
 };
 
 // An iPhone 13: the screen's size, and the insets at its left, top, right and bottom,
@@ -38,7 +40,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 211] = [
+const FILES: [(&str, &str, Ran); 212] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -162,6 +164,7 @@ const FILES: [(&str, &str, Ran); 211] = [
     ("gedge", "gedge", Server),
     ("nooks", "nooks", Joined),
     ("errands", "errands", Joined),
+    ("starts", "starts", First),
     ("regions5", "regions5", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),
@@ -319,7 +322,7 @@ fn place(
     } else {
         String::new()
     };
-    let (service, class, open, close) = if ran == Client {
+    let (service, class, open, close) = if matches!(ran, Client | First) {
         let open = r#"<Item class="StarterPlayerScripts" referent="6"><Properties><string name="Name">StarterPlayerScripts</string></Properties>"#;
         ("StarterPlayer", "LocalScript", open, "</Item>")
     } else {
@@ -331,6 +334,15 @@ fn place(
 <Item class="StarterPlayerScripts" referent="8"><Properties><string name="Name">StarterPlayerScripts</string></Properties>
 <Item class="LocalScript" referent="9"><Properties><string name="Name">probeclient</string><ProtectedString name="Source"><![CDATA[{client}]]></ProtectedString></Properties></Item></Item></Item>"#
         )
+    } else if ran == First {
+        ["ReplicatedFirst", "StarterGui"]
+            .map(|at| {
+                format!(
+                    r#"<Item class="{at}" referent="{at}"><Properties><string name="Name">{at}</string></Properties>
+<Item class="LocalScript" referent="{at}1"><Properties><string name="Name">part</string><ProtectedString name="Source"><![CDATA[{client}]]></ProtectedString></Properties></Item></Item>"#
+                )
+            })
+            .concat()
     } else if ran == Client && !client.is_empty() {
         format!(
             r#"<Item class="ServerScriptService" referent="7"><Properties><string name="Name">ServerScriptService</string></Properties>
@@ -616,7 +628,7 @@ fn scripts_answer_as_they_did_in_studio() {
                 read(&format!("{script}.luau"))
             );
             let (source, client) = match ran {
-                Paired | PairedDeferred | Touch(..) => {
+                First | Paired | PairedDeferred | Touch(..) => {
                     (source, read(&format!("{script}.client.luau")))
                 }
                 Streamed(client, _, seed) => (
@@ -670,7 +682,7 @@ fn scripts_answer_as_they_did_in_studio() {
                                 .replace("UPRIGHT", &held(upright)),
                             )
                             .replace("ANSWERS", "loadstring(read)()")
-                    } else if *ran == Client {
+                    } else if matches!(ran, Client | First) {
                         report
                             .replace("VIEWPORT", "headless.viewport = Vector2.new(1529, 814)")
                             .replace(
@@ -705,7 +717,8 @@ fn scripts_answer_as_they_did_in_studio() {
     });
     let mut wrong = String::new();
     for (script, recording, ran, out) in runs {
-        let ours = String::from_utf8_lossy(&out.stdout).into_owned();
+        // Windows may end its lines another way.
+        let ours = String::from_utf8_lossy(&out.stdout).replace('\r', "");
         assert!(out.status.success(), "{recording}: {ours}");
         // Without this a script that never answers would pass.
         if !ours.contains("compared") {
@@ -713,7 +726,7 @@ fn scripts_answer_as_they_did_in_studio() {
             continue;
         }
         // Between what the script printed and the run's own summary.
-        let ours = ours.rsplit("WHAT IT RECORDED\n").next().unwrap();
+        let ours = ours.rsplit("WHAT IT RECORDED").next().unwrap();
         let ours = answers(ours.split("\nSimulation\t").next().unwrap());
         let recorded = answers(&recorded(script, recording));
         // The deferred recordings hold only the cases that deferring signals changes, and
