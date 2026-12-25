@@ -490,7 +490,11 @@ pub fn strike(
     // Those that take more than one step in this frame, and those that a jolt made do so.
     short: &HashSet<RigidBodyHandle>,
     known_jolts: &HashMap<RigidBodyHandle, u32>,
-) -> (Vec<RigidBodyHandle>, Vec<(Touch, Load)>, Vec<RigidBodyHandle>) {
+) -> (
+    Vec<RigidBodyHandle>,
+    Vec<(Touch, Load)>,
+    Vec<RigidBodyHandle>,
+) {
     // The order that threads found them in does not matter.
     let key = |h: ColliderHandle| h.into_raw_parts();
     impacts.sort_by_key(|i| (key(i.pair.0), key(i.pair.1)));

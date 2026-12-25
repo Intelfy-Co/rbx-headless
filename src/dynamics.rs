@@ -953,7 +953,9 @@ impl Dynamics {
     // a light body between heavy ones, as a wheel's hub is, takes many rounds to arrive.
     fn sweeps(&self) -> usize {
         let mass = |h: RigidBodyHandle| {
-            (self.world.bodies.get(h)).filter(|b| b.is_dynamic() && !b.is_sleeping()).map(|b| b.mass())
+            (self.world.bodies.get(h))
+                .filter(|b| b.is_dynamic() && !b.is_sleeping())
+                .map(|b| b.mass())
         };
         // Each body's joints, and the lightest of the bodies that they hold it to.
         let mut seen: HashMap<RigidBodyHandle, (u32, f32)> = HashMap::new();
@@ -1956,13 +1958,11 @@ fn world(lua: &Lua) -> Result<Table> {
                         let every = body.and_then(|h| strode.get(&h)).copied().unwrap_or(1);
                         let mass = body.and_then(|h| Some(world.bodies.get(h)?.mass()));
                         let more = every > 1 || body.is_some_and(|h| strode.contains_key(&h));
-                        let more = (free.iter())
-                            .find(|f| more && Some(f.0) == body)
-                            .map(|f| {
-                                let span = step * every as f32;
-                                let gives = f.2 / mass.unwrap_or(1.).max(1e-9);
-                                (f.0, (world.gravity + gives) * span)
-                            });
+                        let more = (free.iter()).find(|f| more && Some(f.0) == body).map(|f| {
+                            let span = step * every as f32;
+                            let gives = f.2 / mass.unwrap_or(1.).max(1e-9);
+                            (f.0, (world.gravity + gives) * span)
+                        });
                         let more = |h| more.filter(|m| m.0 == h).map(|m| m.1);
                         let coasts = !i.is_multiple_of(every);
                         if let Some(want) = drive.steer(world, *joint, step, every, coasts, more) {
@@ -2140,8 +2140,9 @@ fn world(lua: &Lua) -> Result<Table> {
                         struck.extend(impacts.iter().map(|i| i.pair));
                         // What was hit keeps its speed for the rest of a long step.
                         let rest = if i == 0 { dt - step } else { 0. };
-                        let (hit, loads, jolts) =
-                            impact::strike(world, impacts, capsules, brisk, step, rest, &short, d_jolted);
+                        let (hit, loads, jolts) = impact::strike(
+                            world, impacts, capsules, brisk, step, rest, &short, d_jolted,
+                        );
                         held.extend(loads.into_iter().map(|(t, load)| (t, (*steps, load))));
                         for h in jolts {
                             if !world.bodies.get(h).is_some_and(|b| b.is_dynamic()) {

@@ -736,8 +736,7 @@ impl World {
         if before && found.iter().any(|c| c.3 < -0.02 && c.3 > -SQUEEZE - 0.02) {
             return true;
         }
-        (found.iter().enumerate())
-            .any(|(i, a)| found[..i].iter().any(|c| a.2.dot(c.2) < -0.25))
+        (found.iter().enumerate()).any(|(i, a)| found[..i].iter().any(|c| a.2.dot(c.2) < -0.25))
     }
     // The upright surfaces that a body touches: for each way they face, the part, the
     // place, the normal and the gap at both ends of the stretch where it touches them.
@@ -1271,7 +1270,8 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     let narrow = Figure::narrower(right, torso, head, SQUEEZE).wearing(&world.worn);
                     let through = world.glide(from, by, dt, &narrow, walkable);
                     if world.squeezed(from, &figure, true)
-                        || world.squeezed(through.0, &figure, false) {
+                        || world.squeezed(through.0, &figure, false)
+                    {
                         moved = through;
                     }
                 }

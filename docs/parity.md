@@ -852,7 +852,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 752. [x] **Building rigs.** (#127) `BuildRigFromAttachments` makes ball sockets with their limits and friction, collision filters and the hip height, and `ReplaceBodyPartR15`, `GetLimb`, `GetAccessories` and `RemoveAccessories` answer as in Studio.
 753. [x] **Recordings must answer.** (#127) The replay of Studio's recordings fails when a script gives no answers. Before, three new recordings that waited for a helper script passed without comparing anything, and a difference in a last line was lost.
 
-754. [x] **Whole games in half the time.** Property reads, grouping of assemblies, layouts, change hooks and path searches do less work for the same answers: two whole games take 41.6 and 34.5 seconds of processor time instead of 84.6 and 57.7, and ten others 38 to 70% fewer instructions.
+754. [x] **Whole games in half the time.** (#127) Property reads, grouping of assemblies, layouts, change hooks and path searches do less work for the same answers: two whole games take 41.6 and 34.5 seconds of processor time instead of 84.6 and 57.7, and ten others 38 to 70% fewer instructions.
+
+755. [x] **Where walks end.** (#127) `MoveTo` ends within a stud of its goal or a sixteenth of the root part's speed, falls counted, so jumps along a path arrive as early as in Studio. Characters get through openings of their own width, and a push on one shows in the next frame. 68 measured walks all fit.
+756. [x] **Blocks land without passing through each other.** (#127) Boxes that land deep on a side take short steps, so falling stacks come to rest on each other and a dead character's limbs are not flung away, and small parts stay on floors over 1,000 studs wide.
+757. [x] **Cars steer as hard as Studio's.** (#127) Cars with hinge motors and steered wheels end a turn of 2.4 seconds 1.41 studs from Studio's on average, where it was 2.86.
 
 ## Keeping it current
 
