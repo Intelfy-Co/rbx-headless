@@ -828,24 +828,24 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 
 734. [x] **`os.date` in UTC.** (#126) Local dates are UTC and follow the virtual clock, as on a Roblox server, so a run gives the same answers on every machine.
 
-735. [x] **Boxes, pivots and scaling by Studio's rules.** 285 recorded cases (`scales`) match: which part turns a model's box (the one that covers the most ground), balls and cylinders in boxes, `SetPrimaryPartCFrame` with a moved pivot, the signals of `PivotTo` and `ScaleTo`, and what `ScaleTo` does to 80 classes.
-736. [x] **Instances that refuse a parent.** Animators, Bones, SurfaceAppearances and mesh wraps go only where Studio lets them, with its error, instead of anywhere.
-737. [x] **Tags, JSON gaps and query errors.** 89 recorded cases (`tagging`) match: `CollectionService:GetTags` returned nothing before, tags come sorted, JSON arrays may start with a gap, and `QueryDescendants` takes and refuses the selectors Studio does, with its errors.
-738. [x] **The server never counts as loaded.** `game:IsLoaded()` is false and `game.Loaded` never fires on a server in Studio, so a server script that waits for it waits forever here too. `BindToRenderStep` on the server does nothing instead of raising an error.
+735. [x] **Boxes, pivots and scaling by Studio's rules.** (#127) 285 recorded cases (`scales`) match: which part turns a model's box (the one that covers the most ground), balls and cylinders in boxes, `SetPrimaryPartCFrame` with a moved pivot, the signals of `PivotTo` and `ScaleTo`, and what `ScaleTo` does to 80 classes.
+736. [x] **Instances that refuse a parent.** (#127) Animators, Bones, SurfaceAppearances and mesh wraps go only where Studio lets them, with its error, instead of anywhere.
+737. [x] **Tags, JSON gaps and query errors.** (#127) 89 recorded cases (`tagging`) match: `CollectionService:GetTags` returned nothing before, tags come sorted, JSON arrays may start with a gap, and `QueryDescendants` takes and refuses the selectors Studio does, with its errors.
+738. [x] **The server never counts as loaded.** (#127) `game:IsLoaded()` is false and `game.Loaded` never fires on a server in Studio, so a server script that waits for it waits forever here too. `BindToRenderStep` on the server does nothing instead of raising an error.
 
-739. [x] **Collision groups by ID.** Part of 191 recorded cases (`masses`, `groups`, `tweens3`): `CollisionGroupId` is 0 until a part enters a world and stays what a script set, an empty name changes nothing, names over 100 characters are refused, and `CanCollideWith` is false for jointed parts and refuses parts of different worlds.
-740. [x] **Repeating tweens keep Studio's time.** What each round runs over is lost, so a tween that repeats every 0.02 seconds takes two frames a round.
+739. [x] **Collision groups by ID.** (#127) Part of 191 recorded cases (`masses`, `groups`, `tweens3`): `CollisionGroupId` is 0 until a part enters a world and stays what a script set, an empty name changes nothing, names over 100 characters are refused, and `CanCollideWith` is false for jointed parts and refuses parts of different worlds.
+740. [x] **Repeating tweens keep Studio's time.** (#127) What each round runs over is lost, so a tween that repeats every 0.02 seconds takes two frames a round.
 
-741. [x] **Plain casts go by the Default group.** A cast or overlap query without params passed no groups by before, so `workspace:Raycast` hit parts whose group does not collide with Default. 10 recorded cases (`castgroups`) match.
-742. [x] **What Region3 queries see.** 48 recorded cases (`regions4`, `regions5`) match: `FindPartsInRegion3` and `IsRegion3Empty` go by no collision group, and miss a part made in the same frame until a step, a cast or an overlap query has brought it into the world.
+741. [x] **Plain casts go by the Default group.** (#127) A cast or overlap query without params passed no groups by before, so `workspace:Raycast` hit parts whose group does not collide with Default. 10 recorded cases (`castgroups`) match.
+742. [x] **What Region3 queries see.** (#127) 48 recorded cases (`regions4`, `regions5`) match: `FindPartsInRegion3` and `IsRegion3Empty` go by no collision group, and miss a part made in the same frame until a step, a cast or an overlap query has brought it into the world.
 
-743. [x] **The default player scripts.** `require(PlayerScripts.PlayerModule)` works in a place without one of its own, with the controls, click-to-move and vehicle controllers Roblox's has, written anew. Recorded cases (`ctrls`, `acts`, `binds`, `clickc`, `seatk`) hold what scripts read from them and which keys and actions they take.
-744. [x] **The sounds of a character.** A LocalScript plays the nine sounds of a character as Studio does while it walks, jumps, falls, climbs, swims, sits and dies: 28 recorded cases (`charsounds`).
-745. [x] **What is not archivable stays out of clones.** A player's character clones to nil, a clone leaves out parts, scripts and interfaces that are not archivable, and references to those keep pointing at the originals. 27 recorded cases (`archives`).
-746. [x] **Humanoid states belong to whoever runs the character.** `SetStateEnabled` on the server does not change what a player's own client does with the character, except for Seated. A character that left a seat is seated again only after it moved off. 34 recorded cases (`simstates`, `reseat`).
-747. [x] **Characters and scripts on their own client.** A character that its client teleports takes its head along, so it can jump there, and lands from high falls as in Studio.
-748. [x] **Old names of enum items.** `Enum.KeyCode.Unknown`, `Enum.Material.Aluminum` and the other old names Studio still takes give today's items, and all 682 enums list Studio's items.
-749. [x] **Text sizes on the server.** An interface in the Workspace measures its text on the server too, and empty text has the height Studio gives it.
+743. [x] **The default player scripts.** (#127) `require(PlayerScripts.PlayerModule)` works in a place without one of its own, with the controls, click-to-move and vehicle controllers Roblox's has, written anew. Recorded cases (`ctrls`, `acts`, `binds`, `clickc`, `seatk`) hold what scripts read from them and which keys and actions they take.
+744. [x] **The sounds of a character.** (#127) A LocalScript plays the nine sounds of a character as Studio does while it walks, jumps, falls, climbs, swims, sits and dies: 28 recorded cases (`charsounds`).
+745. [x] **What is not archivable stays out of clones.** (#127) A player's character clones to nil, a clone leaves out parts, scripts and interfaces that are not archivable, and references to those keep pointing at the originals. 27 recorded cases (`archives`).
+746. [x] **Humanoid states belong to whoever runs the character.** (#127) `SetStateEnabled` on the server does not change what a player's own client does with the character, except for Seated. A character that left a seat is seated again only after it moved off. 34 recorded cases (`simstates`, `reseat`).
+747. [x] **Characters and scripts on their own client.** (#127) A character that its client teleports takes its head along, so it can jump there, and lands from high falls as in Studio.
+748. [x] **Old names of enum items.** (#127) `Enum.KeyCode.Unknown`, `Enum.Material.Aluminum` and the other old names Studio still takes give today's items, and all 682 enums list Studio's items.
+749. [x] **Text sizes on the server.** (#127) An interface in the Workspace measures its text on the server too, and empty text has the height Studio gives it.
 
 ## Keeping it current
 
