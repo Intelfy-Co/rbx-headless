@@ -190,8 +190,38 @@ return function(host, env, isDestroyed)
 		ViewportDisplaySizeMedium = { "GuiService", "ViewportDisplaySize", "Medium" },
 		ViewportDisplaySizeLarge = { "GuiService", "ViewportDisplaySize", "Large" },
 	}
-	-- A StyleQuery's conditions, as set; it is active while every one holds.
-	local conditions = {}
+	-- What rules and queries were given. A client's copy has what the server's has until
+	-- the client sets something, and a clone what it was cloned from.
+	local NONE = table.freeze({})
+	local conditions, props, transitions = host.byObject(), host.byObject(), host.byObject()
+	local cloned = setmetatable({}, { __mode = "k" })
+	local function given(map, o)
+		local own = map[o]
+		if not own or cloned[own] then
+			local from = host.original and host.original(o)
+			own = from and map[from] or own
+		end
+		return own or NONE
+	end
+	local function owned(map, o)
+		local own = map[o]
+		if not own or cloned[own] then
+			own = table.clone(given(map, o))
+			host.keep(map, o, own)
+		end
+		return own
+	end
+	function host.carryStyles(o, copy)
+		for _, map in { conditions, props, transitions } do
+			local own = given(map, o)
+			if next(own) ~= nil then
+				own = table.clone(own)
+				cloned[own] = true
+				host.keep(map, copy, own)
+			end
+		end
+	end
+	-- A StyleQuery is active while every condition holds.
 	local CONDITIONS = {
 		AspectRatioRange = "NumberRange",
 		MaxSize = "Vector2",
@@ -222,7 +252,7 @@ return function(host, env, isDestroyed)
 		return root:GetService("GuiService")[name] == want
 	end
 	local function active(q)
-		for name, want in conditions[q] or {} do
+		for name, want in given(conditions, q) do
 			if not holds(q, name, want) then
 				return false
 			end
@@ -236,8 +266,7 @@ return function(host, env, isDestroyed)
 			else kind ~= nil and typeof(value) == "EnumItem" and value.EnumType == kind
 		-- Unknown names and mismatched types fail silently, as Roblox documents.
 		if ok then
-			conditions[q] = conditions[q] or {}
-			conditions[q][name] = value
+			owned(conditions, q)[name] = value
 		end
 	end
 	method("StyleQuery", "SetCondition", function(q, name, value)
@@ -254,10 +283,10 @@ return function(host, env, isDestroyed)
 		touch()
 	end)
 	method("StyleQuery", "GetCondition", function(q, name)
-		return (conditions[q] or {})[name]
+		return (given(conditions, q))[name]
 	end)
 	method("StyleQuery", "GetConditions", function(q)
-		return table.clone(conditions[q] or {})
+		return table.clone(given(conditions, q))
 	end)
 	host.derivedProps.derive("StyleQuery", {
 		IsActive = {
@@ -386,7 +415,6 @@ return function(host, env, isDestroyed)
 		return out
 	end
 
-	local props, transitions = {}, {}
 	local function rulesIn(base)
 		local list = {}
 		for i, child in base:GetChildren() do
@@ -479,7 +507,7 @@ return function(host, env, isDestroyed)
 			local own = selectors(rule).list
 			local list = if around then join(around, own) else own
 			local values = {}
-			for name, v in props[rule] or {} do
+			for name, v in given(props, rule) do
 				values[name] = token(rule, v, 0)
 			end
 			table.insert(out, { rule = rule, list = list, values = values, cast = {} })
@@ -641,8 +669,7 @@ return function(host, env, isDestroyed)
 		if kind == "function" or kind == "table" or kind == "Instance" or kind == "thread" then
 			value = nil
 		end
-		props[rule] = props[rule] or {}
-		props[rule][tostring(name)] = value
+		owned(props, rule)[tostring(name)] = value
 		touch(rule)
 	end
 	method("StyleRule", "SetProperty", function(rule, name, value)
@@ -654,17 +681,17 @@ return function(host, env, isDestroyed)
 		elseif #list > 0 then
 			error("Unable to cast Array to Dictionary", 2)
 		end
-		props[rule] = {}
+		host.keep(props, rule, {})
 		touch(rule)
 		for name, value in list do
 			setProperty(rule, name, value)
 		end
 	end)
 	method("StyleRule", "GetProperty", function(rule, name)
-		return (props[rule] or {})[tostring(name)]
+		return given(props, rule)[tostring(name)]
 	end)
 	method("StyleRule", "GetProperties", function(rule)
-		return table.clone(props[rule] or {})
+		return table.clone(given(props, rule))
 	end)
 	local function transition(rule, name, params)
 		if type(name) ~= "string" then
@@ -673,8 +700,7 @@ return function(host, env, isDestroyed)
 			-- Anything else counts as no transition.
 			params = nil
 		end
-		transitions[rule] = transitions[rule] or {}
-		transitions[rule][name] = params
+		owned(transitions, rule)[name] = params
 	end
 	method("StyleRule", "SetPropertyTransition", function(rule, name, params)
 		transition(rule, name, params)
@@ -683,19 +709,19 @@ return function(host, env, isDestroyed)
 		if type(list) ~= "table" then
 			error(`Unable to cast {typeof(list)} to Dictionary`, 2)
 		end
-		transitions[rule] = {}
+		host.keep(transitions, rule, {})
 		for name, params in list do
 			transition(rule, name, params)
 		end
 	end)
 	method("StyleRule", "GetPropertyTransitions", function(rule)
-		return table.clone(transitions[rule] or {})
+		return table.clone(given(transitions, rule))
 	end)
 	method("StyleRule", "SetDefaultPropertyTransition", function(rule, params)
 		transition(rule, "*", params)
 	end)
 	method("StyleRule", "GetDefaultPropertyTransition", function(rule)
-		return (transitions[rule] or {})["*"]
+		return given(transitions, rule)["*"]
 	end)
 	local previous = host.default
 	function host.default(obj, k)
@@ -935,7 +961,7 @@ return function(host, env, isDestroyed)
 		return if t >= 1 then b else a
 	end
 	local function transitionFor(rule, name)
-		local list = rule and transitions[rule]
+		local list = rule and given(transitions, rule)
 		local params = list and (list[name] or list["*"])
 		if params then
 			params = token(rule, params, 0)
