@@ -156,7 +156,8 @@ return function(host)
 			end
 		end
 		function DRAW.SurfaceSelection(o, at, size)
-			edges(at, size, 0.2, look(o.Color3, o.Transparency), Vector3.fromNormalId(o.TargetSurface))
+			-- Its Transparency changes nothing.
+			edges(at, size, 0.2, look(o.Color3, 0), Vector3.fromNormalId(o.TargetSurface))
 		end
 		function DRAW.SelectionSphere(o, at, size)
 			-- It glows, but for what of it faces the camera.

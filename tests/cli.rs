@@ -27204,3 +27204,127 @@ fn corners_keep_the_sun() {
 "#,
     );
 }
+
+// A ForceField shows where it is seen aslant and where something is close behind it, in its
+// own color whatever the light.
+#[test]
+fn force_fields_glow_at_edges() {
+    pictures(
+        r#"
+        part(V(60, 60, 1), C(0, 10, -30), Color3.new())
+        local ball = part(V(8, 8, 8), C(0, 10, 0), Color3.new(0, 1, 0), { Shape = Enum.PartType.Ball, Material = Enum.Material.ForceField })
+        -- The ball is about 35 pixels wide from here.
+        local at = look(V(0, 10, 20), V(0, 10, 0))
+        local _, middle = at(80, 50)
+        local edge, rim = 0, 0
+        for x = 92, 100 do
+            local _, much = at(x, 50)
+            if much > rim then
+                edge, rim = x, much
+            end
+        end
+        less(middle, 80, "clear in the middle")
+        less(middle + 60, rim, "bright at the rim")
+        local red = at(edge, 50)
+        less(red, 30, "in its own color")
+        light.Brightness = 3
+        local _, lit = look(V(0, 10, 20), V(0, 10, 0))(edge, 50)
+        less(math.abs(lit - rim), 3, "the light changes nothing")
+        ball.Transparency = 1
+        less(all(look(V(0, 10, 20), V(0, 10, 0)), edge, 50), 20, "gone")
+        -- A flat one shows where something is just behind its face.
+        ball:Destroy()
+        part(V(20, 20, 1), C(0, 10, 0), Color3.new(0, 1, 0), { Material = Enum.Material.ForceField })
+        part(V(2, 2, 1), C(0, 10, -0.05), Color3.new())
+        at = look(V(0, 10, 20), V(0, 10, 0))
+        less(all(at, 100, 50) + 60, all(at, 80, 50), "what is close behind glows")
+        "#,
+    );
+}
+
+// Glass tints what is behind it, and mirrors the sky without any light.
+#[test]
+fn glass_tints_what_is_behind() {
+    pictures(
+        r#"
+        light.Ambient, light.OutdoorAmbient = WHITE, WHITE
+        part(V(60, 60, 1), C(0, 10, -30), WHITE)
+        local pane = part(V(6, 6, 1), C(0, 10, 0), Color3.new(1, 0.2, 0.2), { Material = Enum.Material.Glass, Transparency = 0.5 })
+        local from, to = V(0, 10, 20), V(0, 10, 0)
+        local r, g = look(from, to)(80, 50)
+        less(g + 60, r, "red glass before a white wall")
+        pane.Transparency = 0.9
+        local r2, g2 = look(from, to)(80, 50)
+        less(r2 - g2 + 30, r - g, "clearer glass tints less")
+        -- What lies behind an edge seen through a ball is moved.
+        pane:Destroy()
+        part(V(30, 60, 1), C(19, 10, -20), Color3.new())
+        local ball = part(V(8, 8, 8), C(0, 10, 0), WHITE, { Shape = Enum.PartType.Ball, Material = Enum.Material.Glass, Transparency = 0.9 })
+        local function edge(at, y)
+            for x = 60, 110 do
+                if all(at, x, y) < 380 then
+                    return x
+                end
+            end
+        end
+        local at = look(from, V(0, 10, 0))
+        assert(edge(at, 42) ~= edge(at, 10), `bent: {edge(at, 42)} {edge(at, 10)}`)
+        "#,
+    );
+}
+
+// In the soft style lamps light the air in cells of 4 studs, and what is in it on every side.
+#[test]
+fn soft_lamps_light_every_side() {
+    pictures(
+        r#"
+        light.LightingStyle = Enum.LightingStyle.Soft
+        part(V(200, 2, 200), C(0, 99, 0), Color3.fromRGB(128, 128, 128))
+        local holder = part(V(0.2, 0.2, 0.2), C(2, 106, 2), WHITE, { Transparency = 1 })
+        local lamp = new("PointLight", holder, { Range = 40, Brightness = 1, Shadows = false })
+        local from, to = V(20, 150, 2), V(20, 100, 1.9)
+        -- A pixel is about 0.58 studs, and x = 18 is at 76.
+        local function level(at, x)
+            return all(at, 80 + math.round((x - 20) / 0.577), 50)
+        end
+        local at = look(from, to)
+        less(math.abs(level(at, 6) - level(at, 18)), 4, "even near it")
+        less(level(at, 34) + 60, level(at, 18), "it ends")
+        less(20, level(at, 34), "but not at once")
+        less(level(at, 48), 4, "nothing past its range")
+        -- The far side of a block has as much as the near one.
+        local block = part(V(4, 4, 4), C(12, 106, 2), Color3.fromRGB(128, 128, 128))
+        local near, far = all(look(V(4, 106, 2), V(12, 106, 2))), all(look(V(24, 106, 2), V(12, 106, 2)))
+        less(math.abs(near - far), 6, "both sides")
+        light.LightingStyle = Enum.LightingStyle.Realistic
+        less(all(look(V(24, 106, 2), V(12, 106, 2))) + 100, far, "not so in the realistic style")
+        -- A wall keeps it off, and the sun has shadows in both styles.
+        light.LightingStyle, lamp.Shadows = Enum.LightingStyle.Soft, true
+        block.Size, block.CFrame = V(1, 40, 200), C(14, 120, 0)
+        less(all(look(V(24, 106, 2), V(24, 100, 1.9))), 4, "behind a wall")
+        lamp.Enabled, light.Brightness = false, 2
+        block.Size, block.CFrame = V(10, 1, 10), C(0, 110, 0)
+        at = look(V(0, 108, 12), V(0, 100, 0))
+        local shaded = all(at)
+        block.CanCollide, block.CastShadow = false, false
+        less(shaded + 100, all(look(V(0, 108, 12), V(0, 100, 0))), "the sun's shadow")
+        "#,
+    );
+}
+
+// The sun fades as it goes below the horizon.
+#[test]
+fn the_sun_fades_as_it_sets() {
+    pictures(
+        r#"
+        local function sun(hour)
+            light.ClockTime = hour
+            local way = light:GetSunDirection()
+            return all(look(V(0, 1000, 0), V(0, 1000, 0) + way * 10))
+        end
+        local up, half, down = sun(18), sun(18.2), sun(18.6)
+        less(half + 100, up, "half gone")
+        less(down + 100, half, "gone")
+        "#,
+    );
+}

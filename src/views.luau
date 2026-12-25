@@ -471,7 +471,7 @@ return function(host, env)
 			local data = contents(o.MeshContent)
 			if data then
 				look.whole = bulging(data)
-				look.double = o.DoubleSided
+				look.double = look.force or o.DoubleSided
 				-- Studio shows no shadow of a mesh that was made while running.
 				if o.MeshContent.SourceType == Enum.ContentSourceType.Object then
 					look.shadow = false
@@ -871,9 +871,10 @@ return function(host, env)
 			-- One that can't be loaded is not shown, but without Studio its own look much the
 			-- same.
 			if picture or uri == own then
-				table.insert(out, { at = parts3(at), size = size, picture = picture, bright = if own == MOON then hourly(PALE, lighting.ClockTime)[1] else 0.8, moon = own == MOON })
+				table.insert(out, { at = parts3(at), size = size, picture = picture, bright = if own == MOON then hourly(PALE, lighting.ClockTime)[1] else 0.8 * math.clamp(1 + 10 * at.Y, 0, 1), moon = own == MOON })
 			end
 		end
+		-- The sun fades as it goes down.
 		add(lighting:GetSunDirection(), if sky then sky.SunAngularSize else 21, sky and sky.SunTextureContent, "rbxasset://sky/sun.jpg")
 		add(lighting:GetMoonDirection(), if sky then sky.MoonAngularSize else 11, sky and sky.MoonTextureContent, MOON)
 		return out
@@ -935,7 +936,6 @@ return function(host, env)
 		if hour < 5 or hour > 19 then
 			sun = lighting:GetMoonDirection()
 		end
-		local realistic = lighting.LightingStyle == Enum.LightingStyle.Realistic
 		local color = hourly(SUN, hour)
 		for k = 1, 3 do
 			color[k] = 0.907 * math.max(color[k], LEAST * lighting.EnvironmentDiffuseScale) ^ 2
@@ -959,8 +959,7 @@ return function(host, env)
 			sun = { sun.X, sun.Y, sun.Z },
 			brightness = lighting.Brightness,
 			color = color,
-			fill = if realistic then 0 else 0.4,
-			shadows = realistic and lighting.GlobalShadows,
+			shadows = lighting.GlobalShadows,
 			soft = math.sqrt(0.0123 + 0.292 * math.clamp(lighting.ShadowSoftness, 0, 1)),
 			exposure = 2 ^ lighting.ExposureCompensation,
 			diffuse = lighting.EnvironmentDiffuseScale,
@@ -976,7 +975,7 @@ return function(host, env)
 			night = stars[2],
 			share = stars[3],
 			clock = host.clock(),
-			realistic = realistic,
+			airy = lighting.LightingStyle == Enum.LightingStyle.Soft,
 			fog = not air and { lighting.FogStart, lighting.FogEnd } or nil,
 			fogColor = rgb(lighting.FogColor),
 			air = air and {
@@ -1128,9 +1127,6 @@ return function(host, env)
 				continue
 			end
 			local material = o.Material.Name
-			if material == "ForceField" then
-				continue
-			end
 			local surface = PARTS[material] or PARTS.Plastic
 			local mark, at = nil, marks and o
 			while at and not mark do
@@ -1139,7 +1135,7 @@ return function(host, env)
 			local look = {
 				grain = if material == "Plastic" then start(o) else nil,
 				tiles = if material == "Plastic" then tiles(o) else nil,
-				color = if material == "Neon" then rgb(o.Color) else under(o.Color, surface[1], surface[2]),
+				color = if material == "Neon" or material == "ForceField" then rgb(o.Color) else under(o.Color, surface[1], surface[2]),
 				part = { 1, 1, 1 },
 				rough = surface[3],
 				bumps = surface[4],
@@ -1148,6 +1144,9 @@ return function(host, env)
 				clear = math.clamp(clear, 0, 1),
 				papers = covers,
 				bright = material == "Neon",
+				force = material == "ForceField",
+				glass = material == "Glass",
+				double = material == "ForceField",
 				shadow = o.CastShadow and clear <= 0.75,
 				whole = true,
 				mark = mark,
@@ -1248,7 +1247,6 @@ return function(host, env)
 			sun = parts3(toward),
 			brightness = 1,
 			color = { light.R ^ 2, light.G ^ 2, light.B ^ 2 },
-			fill = 0,
 			shadows = false,
 			soft = 0,
 			exposure = 1,
@@ -1263,7 +1261,7 @@ return function(host, env)
 			night = 0,
 			share = 0,
 			clock = 0,
-			realistic = true,
+			airy = false,
 			blur = 0,
 			sky = if sky then heavens(sky) else host.flatSky(),
 			room = host.studioSky(true),

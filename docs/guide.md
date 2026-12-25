@@ -266,8 +266,11 @@ The world is drawn as Studio does at its highest quality, by rules measured from
 - A mesh made while running, with EditableMesh, casts no shadow, as in Studio.
 - A MeshPart whose mesh the simulator doesn't have is drawn as the box around it. Give its Vertices and Faces in [`headless.meshes`](simulation.md).
 - Sun rays are least exact when the sun is at the edge of the screen or past it, where they can be a quarter too bright or too dark, and so is what is far away under an Atmosphere with an Offset, which shows the clouds here and one color in Studio.
-- Shadows more than about 130 studs away are sharper here than in Studio, and `LightingStyle` Soft is drawn with less certainty than Realistic.
-- SurfaceGuis lie on the box around a part, whatever its shape, and a ForceField material draws nothing.
+- Shadows more than about 130 studs away are sharper here than in Studio.
+- A ForceField material shows in its own color, whatever the light, where its surface is seen aslant and where something is less than a third of a stud behind it. Glass tints and bends what is behind it, more the closer that is, mirrors the sky, and hides other see-through things behind it, as in Studio. The fine waves on Studio's glass come from a texture only Roblox's servers have, so it is smooth here.
+- `LightingStyle` Soft differs from Realistic in its lamps alone, as in Studio: they light the air in cells of 4 studs, and what is in it on every side alike, without highlights. How far and how brightly they shine is on average within 5 of 255 of Studio's on the floors it was measured on. The shade of what stands in a lamp's light is less exact: Studio's spreads sideways further behind a post than a shadow would, and here it doesn't.
+- Eight views of 56 random parts, 30 of them of Glass and ForceField, with lamps, pictures and a different light for each, weren't used to find those rules. 4 to 10% of their pixels are more than 8 of 255 away from Studio's in seven views and 23% in one at dusk, in the Soft style 4 to 10% and 34%, and less than 0.7% more than 40. Much of that is the grain of wood and metal, which only Roblox's servers have.
+- SurfaceGuis lie on the box around a part, whatever its shape.
 
 A Sky under Lighting brings its own six sides, turned by SkyboxOrientation, its sun and moon pictures and its stars. If a side can't be loaded the default sky is drawn, where Studio in a running game keeps the last good one. Stars are as many and as bright as Studio's by the hour, but each is at a place of its own here, and stays there. Outside the day the sky glows faintly by the square of `EnvironmentDiffuseScale`, and the moon and a low sun have a least light by the same.
 
