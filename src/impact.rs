@@ -8,7 +8,7 @@
 // is pulled, does not bounce, and starts from what held it then. The overlap is pushed out, all but some of
 // the last twentieth of a stud, without giving speed.
 use rapier3d::prelude::*;
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 pub type Pair = (ColliderHandle, ColliderHandle);
 // A point where two colliders touch, by the features that meet there.
@@ -38,7 +38,7 @@ pub struct Point {
     pub touch: Touch,
 }
 // Slower than this, in studs a second, a point does not slide when it is hit.
-const SLIDES: f32 = 0.7;
+const SLIDES: f32 = 0.85;
 // Slower than this, in studs a second, nothing is hit.
 pub const LEAST: f32 = 1.;
 // How far the solver is told that bodies at rest overlap, which keeps them from sinking.
@@ -49,6 +49,9 @@ pub const LIFTS: f32 = 1e-4;
 pub const STILL: f32 = 0.0003;
 // A point this close goes with one of its contact that overlaps.
 pub const NEAR: f32 = 0.005;
+const SKIPS: f32 = 20.;
+const CLEAR: f32 = 0.002;
+const CLEARS: f32 = 0.0004;
 // How deep bodies rest in each other, which nothing pushes out.
 pub const KEPT: f32 = 0.053;
 // The sweeps end once no push changes by more than a ten-thousandth of itself.
@@ -56,6 +59,19 @@ const SWEEPS: usize = 200;
 const CLOSE: f32 = 1e-4;
 // Two bodies share the way out of each other by this power of what a push gives them.
 const YIELD: f32 = 0.3;
+// How much of the overlap a jolt pushes out.
+const PIECE: f32 = 0.6;
+// How much of what a push would turn a body by it does while it parts two.
+const TURNS: f32 = 0.03;
+// A side that lies this flat (the cosine of its tilt) and lands this much deeper at one
+// end than at the other, or than that touches, for the box's height too, jolts a box,
+// which then takes short steps for this many frames.
+const FLAT: f32 = 0.94;
+const JOLT: f32 = 0.15;
+// The same where the other end touches too.
+const FULL: f32 = 0.18;
+const SHARE: f32 = 0.0435;
+pub const JOLTED: u32 = 14;
 // Two boxes at least this deep in each other may part along another axis than the solver's.
 pub const DEEP: f32 = 0.1;
 // Rounds in which bodies are pushed out of each other.
@@ -76,6 +92,7 @@ struct Side {
     linear: Vector,
     angular: Vector,
     shift: Vector,
+    lean: Vector,
 }
 impl Side {
     fn of(bodies: &RigidBodySet, (handle, center): Meeting, falls: Vector) -> Self {
@@ -92,6 +109,7 @@ impl Side {
                 + moving.map_or(Vector::ZERO, |b| falls * b.gravity_scale()),
             angular: body.map_or(Vector::ZERO, |b| b.angvel()),
             shift: Vector::ZERO,
+            lean: Vector::ZERO,
         }
     }
     fn at(&self, point: Vector) -> Vector {
@@ -316,9 +334,14 @@ pub fn parting(a: &Collider, b: &Collider, normal: Vector) -> Option<(Vector, f3
     for c in [a, b] {
         for axis in [Vector::X, Vector::Y, Vector::Z] {
             let axis = c.rotation() * axis;
-            if ways.iter().all(|(w, _)| w.dot(axis).abs() < 0.999) {
-                let reach = reach(a, one.half_extents, axis) + reach(b, two.half_extents, axis);
-                ways.push((axis, reach - away.dot(axis).abs()));
+            let reach = reach(a, one.half_extents, axis) + reach(b, two.half_extents, axis);
+            let way = (axis, reach - away.dot(axis).abs());
+            // Of two axes that nearly agree the shorter way out counts: on a wide floor
+            // that is the floor's own.
+            match ways.iter_mut().find(|(w, _)| w.dot(axis).abs() >= 0.999) {
+                Some(known) if way.1 < known.1 - 1e-3 => *known = way,
+                Some(_) => {}
+                None => ways.push(way),
             }
         }
     }
@@ -337,12 +360,48 @@ pub fn parting(a: &Collider, b: &Collider, normal: Vector) -> Option<(Vector, f3
     let known = way.dot(normal);
     (known < -0.9 || least >= DEEP && !(lone && known > 0.9)).then_some((way, depth))
 }
+fn jolts(world: &PhysicsWorld, hit: &Impact) -> bool {
+    let most = hit.points.iter().map(|p| p.depth).fold(0f32, f32::max);
+    let closes = hit.points.iter().any(|p| -p.speed.dot(hit.normal) > LEAST);
+    // For a box that lies nearly flat, how high what moves of it stands, and how much
+    // deeper one end of its side is than the other.
+    let level = |c: ColliderHandle| {
+        let c = world.colliders.get(c)?;
+        let half = c.shape().as_cuboid()?.half_extents;
+        let n = (c.rotation().inverse() * hit.normal).abs();
+        let moves = (c.parent().and_then(|h| world.bodies.get(h))).is_some_and(|b| b.is_dynamic());
+        let height = if moves { 2. * half.dot(n) } else { f32::MAX };
+        let slope = 2. * (half * n).element_sum() - 2. * (half * n)[n.max_position()];
+        (n.max_element() > FLAT).then_some((height, slope))
+    };
+    let (Some(a), Some(b)) = (level(hit.pair.0), level(hit.pair.1)) else {
+        return false;
+    };
+    // Two loose boxes that meet flat are jolted as well.
+    if a.0.max(b.0) < f32::MAX {
+        return closes && most > JOLT;
+    }
+    // One that lands on a corner is not.
+    let slope = a.1.max(b.1);
+    if hit.points.iter().filter(|p| p.depth > most / 2.).count() < 2 {
+        return false;
+    }
+    let uneven = most.min(slope);
+    closes && uneven > if slope < most { FULL } else { JOLT } && uneven > SHARE * a.0.min(b.0)
+}
 fn flat(v: Vector, normal: Vector) -> Vector {
     v - normal * v.dot(normal)
 }
-// A point that slides is pushed out more.
-pub fn kept(p: &Point, normal: Vector) -> f32 {
-    (KEPT - 0.0023 * flat(p.speed, normal).length()).max(0.)
+// A point that slides is pushed out more, and a fast one until it no longer touches: what
+// slides at more than `SKIPS` falls again, and skips along.
+// `long` says that this step is a whole frame.
+pub fn kept(p: &Point, normal: Vector, long: bool) -> f32 {
+    let slides = flat(p.speed, normal).length();
+    if slides > SKIPS {
+        if long { -CLEAR } else { -CLEARS }
+    } else {
+        (KEPT - 0.0023 * slides).max(0.)
+    }
 }
 // What the hit bodies rest on, or carry: it takes its share, and does not bounce.
 fn supports(world: &PhysicsWorld, impacts: &mut Vec<Impact>, skip: &HashSet<RigidBodyHandle>) {
@@ -421,7 +480,10 @@ pub fn strike(
     brisk: &HashSet<RigidBodyHandle>,
     step: f32,
     rest: f32,
-) -> (Vec<RigidBodyHandle>, Vec<(Touch, Load)>) {
+    // Those that take more than one step in this frame, and those that a jolt made do so.
+    short: &HashSet<RigidBodyHandle>,
+    known_jolts: &HashMap<RigidBodyHandle, u32>,
+) -> (Vec<RigidBodyHandle>, Vec<(Touch, Load)>, Vec<RigidBodyHandle>) {
     // The order that threads found them in does not matter.
     let key = |h: ColliderHandle| h.into_raw_parts();
     impacts.sort_by_key(|i| (key(i.pair.0), key(i.pair.1)));
@@ -436,8 +498,8 @@ pub fn strike(
         if let Some(side) = at.and_then(|at| known.get(at).copied().flatten()) {
             return side;
         }
-        let short = body.0.is_some_and(|h| brisk.contains(&h));
-        let falls = if short { Vector::ZERO } else { falls };
+        let quick = body.0.is_some_and(|h| brisk.contains(&h));
+        let falls = if quick { Vector::ZERO } else { falls };
         sides.push(Side::of(&world.bodies, body, falls));
         // What nothing moves may have a side at each contact.
         if let (Some(at), Some(_)) = (at, sides[sides.len() - 1].handle) {
@@ -500,15 +562,53 @@ pub fn strike(
             }
         }
     }
+    // A box that lands deep on a side that lies nearly flat takes short steps from then on.
+    let mut jolted = vec![];
+    for (_, _, hit, _) in hits.iter().take(met) {
+        if jolts(world, hit) {
+            jolted.extend([hit.one.0, hit.two.0].into_iter().flatten());
+        }
+    }
     // What is pushed out of one body does not go into another: a stack rises whole.
     let gives: Vec<f32> = sides.iter().map(|s| s.give.powf(YIELD)).collect();
+    // How a push of one along a way at an arm turns a body.
+    let turn = |s: &Side, arm: Vector, way: Vector| {
+        if s.give > 0. {
+            s.turn * arm.cross(way) * (TURNS / s.give)
+        } else {
+            Vector::ZERO
+        }
+    };
     let ways: Vec<_> = (hits.iter().enumerate())
         .filter_map(|(k, (a, b, hit, _))| {
-            let deep = |p: &Point| p.depth - kept(p, hit.normal);
-            let deep = hit.points.iter().map(deep).sum::<f32>() / hit.points.len() as f32;
+            let both = [hit.one.0, hit.two.0];
+            let quick = |h: &RigidBodyHandle| short.contains(h) || jolted.contains(h);
+            let quick = both.iter().flatten().any(quick);
             // A contact that was not hit bears what it may, and is not pushed out.
-            let out = if k < met { deep.max(0.) } else { 0. };
-            (gives[*a] + gives[*b] > 0.).then_some((*a, *b, hit.normal, out))
+            let (mut deep, mut at, mut sum) = (0f32, Vector::ZERO, 0f32);
+            for p in hit.points.iter().filter(|_| k < met) {
+                let out = p.depth - kept(p, hit.normal, !quick);
+                if out > 0. {
+                    (deep, at, sum) = (deep.max(out), at + p.at * out, sum + out);
+                }
+            }
+            // A contact that nothing is left of has no way out.
+            let at = if sum > 0. { at / sum } else { sides[*a].center };
+            let part = |h: &RigidBodyHandle| known_jolts.contains_key(h) || jolted.contains(h);
+            let part = both.iter().flatten().any(part);
+            let out = if part { deep * PIECE } else { deep };
+            let arms = [at - sides[*a].center, at - sides[*b].center];
+            let n = hit.normal;
+            // Two loose bodies part straight.
+            let turns = if sides[*a].give > 0. && sides[*b].give > 0. {
+                [Vector::ZERO; 2]
+            } else {
+                [turn(&sides[*a], arms[0], n), turn(&sides[*b], arms[1], n)]
+            };
+            let gives = [gives[*a], gives[*b]];
+            let ease = gives[0] * (1. + turns[0].cross(arms[0]).dot(n))
+                + gives[1] * (1. + turns[1].cross(arms[1]).dot(n));
+            (ease > 0.).then_some((*a, *b, n, out, arms, turns, gives, ease))
         })
         .collect();
     let rounds = if ways.iter().any(|w| w.3 > 0.) {
@@ -518,12 +618,15 @@ pub fn strike(
     };
     for _ in 0..rounds {
         let mut most = 0f32;
-        for (a, b, normal, out) in &ways {
-            let left = out - (sides[*b].shift - sides[*a].shift).dot(*normal);
+        for (a, b, n, out, arms, turns, gives, ease) in &ways {
+            let moved = |s: &Side, arm: Vector| (s.shift + s.lean.cross(arm)).dot(*n);
+            let left = out - moved(&sides[*b], arms[1]) + moved(&sides[*a], arms[0]);
             if left > 1e-5 {
-                let by = *normal * (left / (gives[*a] + gives[*b]));
-                sides[*a].shift -= by * gives[*a];
-                sides[*b].shift += by * gives[*b];
+                let by = left / ease;
+                sides[*a].shift -= *n * (by * gives[0]);
+                sides[*a].lean -= turns[0] * (by * gives[0]);
+                sides[*b].shift += *n * (by * gives[1]);
+                sides[*b].lean += turns[1] * (by * gives[1]);
                 most = most.max(left);
             }
         }
@@ -541,7 +644,7 @@ pub fn strike(
         {
             // The step moved it at the speed it came with.
             let com = b.mass_properties().world_com;
-            let turn = Rot3::from_scaled_axis(turned * step);
+            let turn = Rot3::from_scaled_axis(turned * step + side.lean);
             let mut pose = *b.position();
             let center = com + (side.linear - b.linvel()) * step + side.shift;
             pose.translation = center + turn * (pose.translation - com);
@@ -556,5 +659,5 @@ pub fn strike(
         .flat_map(|(.., hit, ways)| hit.points.iter().zip(ways))
         .map(|(p, (_, out, held))| (p.touch, (*out, *held)))
         .collect();
-    (struck, loads)
+    (struck, loads, jolted)
 }

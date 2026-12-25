@@ -14,6 +14,8 @@ pub const AXES: [JointAxis; 6] = [
     JointAxis::AngZ,
 ];
 
+const AXES3: [Vector; 3] = [Vector::X, Vector::Y, Vector::Z];
+
 // What a drive does with its axes.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Aim {
@@ -75,12 +77,23 @@ fn bends(b: &RigidBody, by: Vector) -> Vector {
     b.mass_properties().effective_world_inv_inertia * by * (b.mass() * yields(b))
 }
 
+// Leaves a joint's axis alone for this step.
+fn idle(world: &mut PhysicsWorld, handle: ImpulseJointHandle, axis: JointAxis) {
+    if let Some(j) = world.impulse_joints.get_mut(handle, true) {
+        j.data.set_motor_max_force(axis, 0.);
+    }
+}
+
 fn turn(from: &Pose, to: &Pose) -> Rot3 {
     let q = from.rotation.inverse() * to.rotation;
     if q.w < 0. { -q } else { q }
 }
 
 impl Drive {
+    // Whether it moves a body as LinearVelocity and the align constraints do.
+    pub fn moves(&self) -> bool {
+        self.accel.is_none() && !self.react && self.aim != Aim::Creep
+    }
     // How far the second frame is from its target, in the first frame.
     fn error(&self, one: &Pose, two: &Pose) -> Vector {
         if self.first < 3 {
@@ -115,13 +128,25 @@ impl Drive {
     }
 
     // Set the joint's motors for one step, or give the speed to reach for one that
-    // pushes both bodies.
+    // pushes both bodies. `every` is how many such steps the bodies take as one: the
+    // drive acts in the first of them for all, and `coasts` says it is a later one. `more`
+    // is the speed that gravity and forces are about to give a body for all of them.
     pub fn steer(
         &mut self,
         world: &mut PhysicsWorld,
         handle: ImpulseJointHandle,
         dt: f32,
+        every: u32,
+        coasts: bool,
+        more: impl Fn(RigidBodyHandle) -> Option<Vector>,
     ) -> Option<Vector> {
+        if coasts {
+            for axis in &AXES[self.first..self.first + self.count] {
+                idle(world, handle, *axis);
+            }
+            return None;
+        }
+        let span = dt * every as f32;
         let gravity = world.gravity;
         let joint = world.impulse_joints.get(handle)?;
         let (one, two) = (&world.bodies[joint.body1()], &world.bodies[joint.body2()]);
@@ -147,8 +172,10 @@ impl Drive {
         let error = self.error(&frame1, &frame2);
         let (now, free) = if linear {
             // The velocity the bodies would have with no help from the drive.
-            let push = |b: &RigidBody| {
-                if b.is_dynamic() {
+            let push = |b: &RigidBody, h: RigidBodyHandle| {
+                if let Some(more) = more(h) {
+                    more
+                } else if b.is_dynamic() {
                     (gravity * b.gravity_scale() + b.user_force() / b.mass().max(1e-9)) * dt
                 } else {
                     Vector::ZERO
@@ -158,11 +185,13 @@ impl Drive {
             // One that pushes both bodies does so at each one's own attachment.
             let from = if self.react { frame1.translation } else { at };
             let now = two.velocity_at_point(at) - one.velocity_at_point(from);
-            (into * now, into * (now + push(two) - push(one)))
+            let gains = push(two, joint.body2()) - push(one, joint.body1());
+            (into * now, into * (now + gains))
         } else {
             let now = into * (two.angvel() - one.angvel());
             (now, now)
         };
+        let mut pulled = None;
         let mut want = match self.aim {
             Aim::Velocity => {
                 let mut want = Vector::from_array(self.target);
@@ -171,7 +200,7 @@ impl Drive {
                 {
                     // It goes on from the speed it was to have, unless its load kept it
                     // well away from that.
-                    let most = a * dt;
+                    let most = a * span;
                     let i = self.first % 3;
                     let was = self.going.unwrap_or(now[i]).clamp(now[i] - 1., now[i] + 1.);
                     want[i] = was + (want[i] - was).clamp(-most, most);
@@ -193,13 +222,22 @@ impl Drive {
                 }
                 let left = error.length();
                 if linear && self.total.is_none() {
-                    now + dt * (rate * rate * error - 2. * rate * now)
+                    // A long step moves as four short ones would.
+                    for _ in 0..every {
+                        now += dt * (rate * rate * error - 2. * rate * now);
+                        error -= now * dt;
+                    }
+                    now
                 } else if left < if linear { LANDED } else { TURNED } {
-                    error * if linear { 1. / dt } else { 0. }
+                    error * if linear { 1. / span } else { 0. }
                 } else {
                     let way = error / left;
-                    let speed = now.dot(way);
-                    let speed = speed + dt * (rate * rate * left - 2. * rate * speed);
+                    pulled = Some(way);
+                    let (mut speed, mut left) = (now.dot(way), left);
+                    for _ in 0..every {
+                        speed += dt * (rate * rate * left - 2. * rate * speed);
+                        left -= speed * dt;
+                    }
                     way * if linear { speed.max(0.) } else { speed }
                 }
             }
@@ -209,7 +247,7 @@ impl Drive {
                     goal = *one.position() * goal;
                 }
                 let to = goal - frame2.translation;
-                let step = to.clamp_length_max(self.cap * dt);
+                let step = to.clamp_length_max(self.cap * span);
                 let place = frame2.translation + step;
                 let local = one.position().inverse() * Pose::from_parts(place, frame1.rotation);
                 if let Some(j) = world.impulse_joints.get_mut(handle, true) {
@@ -253,22 +291,96 @@ impl Drive {
             }
         };
         let stiff = (1e5 * heft(one).max(heft(two))).max(1e9);
-        let j = world.impulse_joints.get_mut(handle, true)?;
-        if let Some((_, at)) = local {
-            j.data.local_frame2.translation = at;
+        let whole = linear && !one.is_dynamic();
+        let bodies = [joint.body1(), joint.body2()];
+        let at = [
+            frame1.translation,
+            local.map_or(frame2.translation, |l| l.0),
+        ];
+        // An align mover pulls at most as hard as it may along the way, and as hard again
+        // across it, as Studio showed on 2026-12-25.
+        let mut most = self.max;
+        let mut total = self.total;
+        // The push that gives a body off its center of mass its speed at that point.
+        let mut shove = None;
+        if whole && self.count == 3 && two.is_dynamic() {
+            let arm = at[1] - two.center_of_mass();
+            let turns = two.mass_properties().effective_world_inv_inertia;
+            let gives = |push: Vector| push * weight(two) + (turns * arm.cross(push)).cross(arm);
+            let gives = Mat3::from_cols(gives(Vector::X), gives(Vector::Y), gives(Vector::Z));
+            let push = gives.inverse() * (frame1.rotation * need);
+            if push.is_finite() {
+                shove = Some(into * push / span);
+            }
         }
+        if let (true, Some(limit), Some(way), false) = (linear, self.total, pulled, self.react) {
+            let mass = 1. / (weight(one) + weight(two)).max(1e-9);
+            let force = shove.unwrap_or(need * (mass / span));
+            let along = way * force.dot(way);
+            let held = along.clamp_length_max(limit) + (force - along).clamp_length_max(limit);
+            if (held - force).length() > 1e-3 * force.length() {
+                shove = shove.map(|_| held);
+                for i in base..base + self.count {
+                    want[i] = free[i] + held[i] * span / mass;
+                    most[i - base] = held[i].abs() * 1.02;
+                }
+                total = None;
+            } else {
+                shove = None;
+            }
+        } else {
+            shove = None;
+        }
+        // A pull that its limit holds back is all that the body gets.
+        if let Some(force) = shove {
+            let push = frame1.rotation * force * span;
+            for i in 0..self.count {
+                idle(world, handle, AXES[self.first + i]);
+            }
+            if let Some(b) = world.bodies.get_mut(bodies[1]) {
+                b.apply_impulse_at_point(push, at[1], true);
+            }
+            return None;
+        }
+        let mut motors = vec![];
         for i in 0..self.count {
             let k = base + i;
             let axis = AXES[self.first + i];
             // One limit for every axis is spent along the change it has to make.
-            let max = match self.total {
+            let max = match total {
                 Some(total) if self.count > 1 => {
-                    self.max[i].min(total * (need[k].abs() / size).max(1e-4))
+                    most[i].min(total * (need[k].abs() / size).max(1e-4))
                 }
-                Some(total) => self.max[i].min(total),
-                None => self.max[i],
+                Some(total) => most[i].min(total),
+                None => most[i],
             }
-            .min(haul);
+            .min(haul)
+                * every as f32;
+            // A push against the world acts as the step begins, so that the whole step goes
+            // at the speed it gives. The solver has what is left of the force.
+            let mut left = max;
+            if whole {
+                let row = Row {
+                    bodies,
+                    at,
+                    push: frame1.rotation * AXES3[k],
+                    twist: [Vector::ZERO; 2],
+                };
+                let (speed, give) = row.measure(world);
+                if give > 0. {
+                    let size = (want[k] - speed - (free[k] - now[k])) / give;
+                    let size = size.clamp(-max * dt, max * dt);
+                    row.apply(world, size);
+                    left -= size.abs() / dt;
+                }
+            }
+            motors.push((axis, k, left.max(0.)));
+        }
+        let j = world.impulse_joints.get_mut(handle, true)?;
+        if let Some((_, at)) = local {
+            j.data.local_frame2.translation = at;
+        }
+        for (axis, k, max) in motors {
             j.data.set_motor_model(axis, MotorModel::ForceBased);
             j.data.set_motor(axis, 0., want[k], 0., stiff);
             j.data.set_motor_max_force(axis, max.clamp(0., 3e38));

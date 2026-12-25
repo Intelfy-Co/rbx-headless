@@ -114,6 +114,8 @@ struct Dynamics {
     // Bodies that take four short steps a frame, where others take one long one or as
     // many as their speed calls for.
     brisk: HashSet<RigidBodyHandle>,
+    // Those that a deep landing made brisk, and for how many more frames.
+    jolted: HashMap<RigidBodyHandle, u32>,
     // The size of the box around each body, in its own frame, and how many steps those
     // that move took in the last frame.
     boxes: HashMap<RigidBodyHandle, Vector>,
@@ -154,6 +156,9 @@ struct Dynamics {
     // Bodies that a humanoid turns upright during the coming step: which way is up for
     // the body, and how hard the turn is pulled and damped.
     righted: BTreeMap<u32, (Vector, f32, f32)>,
+    // Speeds that older movers bring bodies to in each of the coming steps, and the most
+    // force along each of the world's axes.
+    reached: Vec<(u32, Vector, Vector)>,
     // The points at which bodies touched lately, each with the number of the last step
     // that it did, and the number of steps so far.
     held: HashMap<impact::Touch, (u64, impact::Load)>,
@@ -483,7 +488,7 @@ impl PhysicsHooks for Apart<'_> {
         }
         // The solver pushes out only what is deeper than bodies rest.
         for p in m.solver_contacts.iter_mut().filter(|p| p.dist < 0.) {
-            let kept = impact::kept(&point(p), normal);
+            let kept = impact::kept(&point(p), normal, now == self.steps);
             p.dist = (p.dist + kept).min(p.dist.max(-impact::HOLD));
         }
     }
@@ -613,6 +618,7 @@ impl Dynamics {
         if let Some(h) = self.bodies.remove(&key) {
             self.capsules.remove(&h);
             self.brisk.remove(&h);
+            self.jolted.remove(&h);
             self.boxes.remove(&h);
             self.rates.remove(&h);
             let colliders = self.world.bodies.get(h).map(|b| b.colliders().to_vec());
@@ -943,6 +949,40 @@ impl Dynamics {
             })
             .collect()
     }
+    // How often the solver goes over the joints when something drives them. A push through
+    // a light body between heavy ones, as a wheel's hub is, takes many rounds to arrive.
+    fn sweeps(&self) -> usize {
+        let mass = |h: RigidBodyHandle| {
+            (self.world.bodies.get(h)).filter(|b| b.is_dynamic() && !b.is_sleeping()).map(|b| b.mass())
+        };
+        // Each body's joints, and the lightest of the bodies that they hold it to.
+        let mut seen: HashMap<RigidBodyHandle, (u32, f32)> = HashMap::new();
+        for (_, j) in self.world.impulse_joints.iter() {
+            let (one, two) = (j.body1(), j.body2());
+            if let (Some(a), Some(b)) = (mass(one), mass(two)) {
+                for (h, other) in [(one, b), (two, a)] {
+                    let known = seen.entry(h).or_insert((0, f32::MAX));
+                    *known = (known.0 + 1, known.1.min(other));
+                }
+            }
+        }
+        let light = |(h, (joints, other)): (&RigidBodyHandle, &(u32, f32))| {
+            *joints > 1 && mass(*h).is_some_and(|m| m * 4. < *other)
+        };
+        if seen.iter().any(light) { 64 } else { 8 }
+    }
+    // Whether nothing but movers that push a body against the world is among these joints.
+    fn moved(&self, joints: &[ImpulseJointHandle]) -> bool {
+        let movers = (self.joints.iter())
+            .filter(|(_, h)| joints.contains(h))
+            .all(|(key, _)| self.drives.get(key).is_some_and(Drive::moves));
+        movers
+            && joints.iter().all(|h| {
+                (self.world.impulse_joints.get(*h))
+                    .and_then(|j| self.world.bodies.get(j.body1()))
+                    .is_some_and(|b| !b.is_dynamic())
+            })
+    }
     // Bodies that joints hold together, with those joints and whether anything drives or
     // carries them.
     fn mechanisms(&self) -> Vec<(Vec<RigidBodyHandle>, Vec<ImpulseJointHandle>, bool)> {
@@ -1019,7 +1059,9 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
 }
 
 fn world(lua: &Lua) -> Result<Table> {
-    let d = Rc::new(RefCell::new(Dynamics::default()));
+    let mut d = Dynamics::default();
+    d.world.narrow_phase = NarrowPhase::with_query_dispatcher(crate::floors::Floors);
+    let d = Rc::new(RefCell::new(d));
     let api = lua.create_table()?;
     // static(key, part) adds or replaces a fixed collider; static(key) removes it.
     let s = d.clone();
@@ -1563,6 +1605,31 @@ fn world(lua: &Lua) -> Result<Table> {
             },
         )?,
     )?;
+    // reach(key, speed, force) brings a body to a speed with at most a force on each axis.
+    let s = d.clone();
+    api.set(
+        "reach",
+        lua.create_function(
+            move |_, (key, speed, force): (u32, Ref<Vector3>, Ref<Vector3>)| {
+                let mut d = s.borrow_mut();
+                let force = vec(&force).clamp(Vector::ZERO, Vector::splat(3e38));
+                let speed = vec(&speed);
+                let falls = d.world.gravity;
+                let b = d.body(key)?;
+                b.wake_up(true);
+                // One that is where it is to be may fall asleep.
+                if force != Vector::ZERO && speed.distance(b.linvel() + falls / 60.) > 1e-4 {
+                    let h = d.bodies[&key];
+                    d.still.remove(&h);
+                    d.dozing.remove(&h);
+                }
+                if speed.is_finite() {
+                    d.reached.push((key, speed, force));
+                }
+                Ok(())
+            },
+        )?,
+    )?;
     let s = d.clone();
     api.set(
         "brisk",
@@ -1642,13 +1709,28 @@ fn world(lua: &Lua) -> Result<Table> {
                         || !d.winches.is_empty()
                         || !d.turns.is_empty()
                     {
-                        8
+                        d.sweeps()
                     } else {
                         1
+                    };
+                // Steering wheels slip lengthwise and sideways at once, each point by itself.
+                d.world.integration_parameters.friction_model =
+                    if d.world.integration_parameters.num_internal_pgs_iterations > 1 {
+                        FrictionModel::Coulomb
+                    } else {
+                        FrictionModel::Simplified
                     };
                 if !coarse {
                     d.brisk = d.bodies.values().copied().collect();
                 }
+                d.jolted.retain(|_, left| {
+                    *left = left.saturating_sub(1);
+                    *left > 0
+                });
+                let jolted: Vec<_> = d.jolted.keys().copied().collect();
+                let mut lent: Vec<_> = (jolted.into_iter())
+                    .filter(|h| d.brisk.insert(*h))
+                    .collect();
                 // Each step begins with the speed that gravity and forces give over it.
                 let loose = d.free();
                 d.rouse(&loose);
@@ -1680,8 +1762,22 @@ fn world(lua: &Lua) -> Result<Table> {
                 // What is joined moves in the same steps, long ones only if nothing drives it.
                 let mut catching = vec![];
                 let mut hinged = vec![];
+                let mut strode: HashMap<RigidBodyHandle, u32> = HashMap::new();
                 if coarse && n == 4 {
                     for (bodies, joints, driven) in d.mechanisms() {
+                        // Movers let a lone body in the air take long steps.
+                        let lone = driven
+                            && bodies.len() == 1
+                            && !d.brisk.contains(&bodies[0])
+                            && !pressed.contains(&bodies[0])
+                            && !d.touching(&d.world.bodies[bodies[0]])
+                            && d.moved(&joints);
+                        if lone {
+                            let steps = rates.get(&bodies[0]).copied().unwrap_or(1);
+                            strode.insert(bodies[0], n / steps);
+                            hinged.push(bodies[0]);
+                            continue;
+                        }
                         // Long steps would bounce what rests on something.
                         let driven = driven
                             || (bodies.iter())
@@ -1797,6 +1893,9 @@ fn world(lua: &Lua) -> Result<Table> {
                     brisk,
                     winches,
                     bends: d_bends,
+                    reached,
+                    bodies,
+                    jolted: d_jolted,
                     ..
                 } = &mut *d;
                 // Roblox slows every loose body's spin by a twentieth a second, before
@@ -1807,6 +1906,10 @@ fn world(lua: &Lua) -> Result<Table> {
                         b.set_angvel(spin / (1. + 0.05 * dt), false);
                     }
                 }
+                let reached: Vec<_> = (std::mem::take(reached).into_iter())
+                    .filter_map(|(key, speed, force)| Some((*bodies.get(&key)?, speed, force)))
+                    .collect();
+                let mut short: HashSet<_> = rates.keys().copied().collect();
                 let mut thrown: Vec<RigidBodyHandle> = vec![];
                 let long: HashSet<_> = (free.iter().map(|f| f.0))
                     .filter(|h| !pressed.contains(h))
@@ -1849,7 +1952,20 @@ fn world(lua: &Lua) -> Result<Table> {
                     }
                     let mut pushes = vec![];
                     for (joint, drive, _) in &mut steered {
-                        if let Some(want) = drive.steer(world, *joint, step) {
+                        let body = world.impulse_joints.get(*joint).map(|j| j.body2());
+                        let every = body.and_then(|h| strode.get(&h)).copied().unwrap_or(1);
+                        let mass = body.and_then(|h| Some(world.bodies.get(h)?.mass()));
+                        let more = every > 1 || body.is_some_and(|h| strode.contains_key(&h));
+                        let more = (free.iter())
+                            .find(|f| more && Some(f.0) == body)
+                            .map(|f| {
+                                let span = step * every as f32;
+                                let gives = f.2 / mass.unwrap_or(1.).max(1e-9);
+                                (f.0, (world.gravity + gives) * span)
+                            });
+                        let more = |h| more.filter(|m| m.0 == h).map(|m| m.1);
+                        let coasts = !i.is_multiple_of(every);
+                        if let Some(want) = drive.steer(world, *joint, step, every, coasts, more) {
                             pushes.push((*joint, drive.clone(), want));
                         }
                     }
@@ -1933,6 +2049,24 @@ fn world(lua: &Lua) -> Result<Table> {
                             gained.insert(*h, (more, b.angvel() - spin));
                         }
                     }
+                    for (h, goal, force) in &reached {
+                        let every = n / rates.get(h).copied().unwrap_or(1);
+                        let Some(b) = world.bodies.get_mut(*h).filter(|b| b.is_dynamic()) else {
+                            continue;
+                        };
+                        // One whose gravity the solver adds takes short steps.
+                        let falls = b.gravity_scale();
+                        if falls == 0. && !i.is_multiple_of(every) {
+                            continue;
+                        }
+                        let span = step * if falls == 0. { every as f32 } else { 1. };
+                        let give = 1. / b.mass().max(1e-9);
+                        let more = (world.gravity * falls + b.user_force() * give) * step;
+                        let most = *force * (span * give);
+                        let by = (*goal - b.linvel() - more).clamp(-most, most);
+                        b.set_linvel(b.linvel() + by, true);
+                        gained.entry(*h).or_default().0 += by;
+                    }
                     drives::rebound(world, hits);
                     for (joint, drive, want) in pushes {
                         drive.push(world, joint, want, step);
@@ -2006,9 +2140,23 @@ fn world(lua: &Lua) -> Result<Table> {
                         struck.extend(impacts.iter().map(|i| i.pair));
                         // What was hit keeps its speed for the rest of a long step.
                         let rest = if i == 0 { dt - step } else { 0. };
-                        let (hit, loads) =
-                            impact::strike(world, impacts, capsules, brisk, step, rest);
+                        let (hit, loads, jolts) =
+                            impact::strike(world, impacts, capsules, brisk, step, rest, &short, d_jolted);
                         held.extend(loads.into_iter().map(|(t, load)| (t, (*steps, load))));
+                        for h in jolts {
+                            if !world.bodies.get(h).is_some_and(|b| b.is_dynamic()) {
+                                continue;
+                            }
+                            d_jolted.insert(h, impact::JOLTED);
+                            if brisk.insert(h) {
+                                lent.push(h);
+                            }
+                            if short.insert(h) {
+                                rates.insert(h, n);
+                                world.bodies[h].set_gravity_scale(1., false);
+                                thrown.push(h);
+                            }
+                        }
                         for h in hit.into_iter().filter(|h| !brisk.contains(h)) {
                             if let Some(b) = world.bodies.get_mut(h) {
                                 b.set_gravity_scale(0., false);
@@ -2035,6 +2183,9 @@ fn world(lua: &Lua) -> Result<Table> {
                     if let Some(d) = d.drives.get_mut(&key) {
                         d.going = drive.going;
                     }
+                }
+                for h in lent {
+                    d.brisk.remove(&h);
                 }
                 let since = d.steps - u64::from(n);
                 d.doze(&loose, since, dt);

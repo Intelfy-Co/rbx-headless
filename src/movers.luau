@@ -238,13 +238,18 @@ return function(host, env)
 				s.v += dv
 				dyn.push(part, dv * (mass / dt), at)
 			end
+			-- Each step brings the body to its speed anew.
+			local function pull(goal)
+				local most = positive(o.MaxForce)
+				s.v += limit(goal - s.v, most * (dt / mass))
+				dyn.reach(part, goal, most)
+			end
 			if class == "BodyVelocity" then
-				push(limit(o.Velocity - s.v, positive(o.MaxForce) * (dt / mass)))
+				pull(o.Velocity)
 			elseif class == "BodyPosition" then
 				local e = o.Position - part.Position
 				reach(o, o.Position, e.Magnitude < 0.1)
-				local goal = chase(e, s.v - s.fall, o.P, o.D, dt)
-				push(limit(goal - s.v, positive(o.MaxForce) * (dt / mass)))
+				pull(chase(e, s.v - s.fall, o.P, o.D, dt))
 			elseif class == "BodyForce" then
 				push(o.Force * (dt / mass))
 			elseif class == "BodyThrust" then

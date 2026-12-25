@@ -4482,6 +4482,11 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if linear then
 			root.AssemblyLinearVelocity += linear / m
+			-- The walk and gravity act on a humanoid from the middle of that frame on.
+			local h = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+			if h and rigs[h] then
+				rigs[h].knocked = 2
+			end
 		end
 		if angular then
 			local cf, size = root.CFrame, root.Size
@@ -5177,7 +5182,7 @@ return function(host, env, world, heartbeat, signal)
 		if count < 2 then
 			return false
 		end
-		local rays = host.rungs(V(p.X, p.Y - stand + 0.3 + step, p.Z), step, count, toward * (reach * 1.5), p.Y + 1, own)
+		local rays = host.rungs(V(p.X, p.Y - stand + 0.3 + step, p.Z), step, count, toward * (reach * 1.5), p.Y + 1.02, own)
 		if not rays then
 			return false
 		end
@@ -5777,7 +5782,7 @@ return function(host, env, world, heartbeat, signal)
 			elseif steep then
 				pace, lateral = WALK.slide(before, target, WALK.grip(r), dt, slope, gravity)
 			elseif (before - target).Magnitude > 1e-3 then
-				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt)
+				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt, r.knocked)
 			end
 			-- A push walked off below a hundredth of a stud a second is gone.
 			if lateral.Magnitude < 0.01 and (seated or r.dir == zero) then
@@ -5816,7 +5821,7 @@ return function(host, env, world, heartbeat, signal)
 			-- Gravity acts in pieces, and a jump's own have none of it: two for an R6 rig,
 			-- and none off a seat. The legs do not hold back a jump on its way up.
 			local lift
-			local free = if not jumped or cramped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
+			local free = if r.knocked then r.knocked elseif not jumped or cramped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
 			local flying = jumped
 				or (r.state == S.Jumping and r.cramped)
 				or ((r.state == S.Freefall or r.state == S.Jumping) and v.Y > 0 and not on)
@@ -6149,6 +6154,7 @@ return function(host, env, world, heartbeat, signal)
 			driver = heartbeat:Connect(function(dt)
 				flush()
 				host.settleBodies()
+				host.settleImpulses()
 				local started = os.clock()
 				-- Step each active rig in registration order. Defer newly
 				-- registered characters to the next frame.
@@ -6157,7 +6163,7 @@ return function(host, env, world, heartbeat, signal)
 					local rig = rigs[human]
 					if rig then
 						host.stepRig(human, rig, dt, step)
-						rig.fresh, rig.changed = nil, nil
+						rig.fresh, rig.changed, rig.knocked = nil, nil, nil
 					end
 				end
 				host.crowd(humans, dt)
@@ -7941,7 +7947,7 @@ return function(host, env, world, heartbeat, signal)
 				regroup()
 			end
 		end
-		host.watchChanges(function(o, key)
+		host.watchChanges(function(o, key, same)
 			-- A winch's own changes to its rope leave the joint as it is.
 			if host.winding == o then
 				return
@@ -7985,6 +7991,9 @@ return function(host, env, world, heartbeat, signal)
 				wake()
 			end
 			if REGROUP[key] then
+				if stepped[o] and not same and (key == "Anchored" or key == "Parent") and bodyIn(o) then
+					bodyIn(o).lasts = BRISK
+				end
 				if regroups(o, key) then
 					regroup()
 				end
@@ -7992,7 +8001,7 @@ return function(host, env, world, heartbeat, signal)
 				wake()
 			elseif RESHAPE[key] and bodyIn(o) then
 				dirty[bodyIn(o)] = true
-				if key == "CFrame" and stepped[o] then
+				if key == "CFrame" and stepped[o] and not same then
 					bodyIn(o).lasts = math.max(bodyIn(o).lasts or 0, BRISK)
 				end
 				wake()
@@ -8364,6 +8373,13 @@ return function(host, env, world, heartbeat, signal)
 			local body = bodyOf[p]
 			if body then
 				body.sim.D.force(body.key, force, zero, at)
+			end
+		end
+		-- Brings the body to a speed with at most this force on each axis.
+		function host.dyn.reach(p, speed, force)
+			local body = bodyOf[p]
+			if body then
+				body.sim.D.reach(body.key, speed, force)
 			end
 		end
 		-- A force and torque about the center of mass that leave a sleeping body asleep.
