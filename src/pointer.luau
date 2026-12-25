@@ -104,6 +104,10 @@ return function(host, env, parts)
 	-- A key's Position is the mouse's or the last finger's, counted from the corner of
 	-- the whole screen.
 	function host.keyPosition(input)
+		-- The mouse is nowhere until it first moves, as in Studio.
+		if host.unpointed() then
+			return Vector3.zero
+		end
 		local at = host.pointed() + host.guiInset(input) + host.safeArea().Min
 		return Vector3.new(at.X, at.Y, 0)
 	end
@@ -539,7 +543,9 @@ return function(host, env, parts)
 		host.active(player)
 		host.onClient(player, function()
 			host.interacted(input, false)
-			input.PointerAction:fire(delta, Vector2.zero, 0, turn(input, delta))
+			local processed = turn(input, delta)
+			host.pointerMoves(input, delta, Vector2.zero, 0)
+			input.PointerAction:fire(delta, Vector2.zero, 0, processed)
 			mouseEvent(player, if delta > 0 then "WheelForward" else "WheelBackward")
 		end)
 	end
@@ -547,17 +553,26 @@ return function(host, env, parts)
 	-- also turns the wheel, by a pan's pixels down over 2.5 or by a pinch's delta, and
 	-- over an Active object PointerAction tells a pan's two directions apart. Touch
 	-- gestures go through headless.gesture instead.
-	function headless.trackpad(player, pan, pinch)
+	function headless.trackpad(player, pan, pinch, wheel)
 		pan, pinch = pan or Vector2.zero, pinch or 0
 		assert(typeof(pan) == "Vector2" and type(pinch) == "number", "Expected a Vector2 pan and a number pinch")
 		local input = headless.clientGame(player):GetService("UserInputService")
 		host.active(player)
 		host.onClient(player, function()
+			-- A VirtualInput's action may hold more than one, which make one event.
+			if wheel and (if wheel ~= 0 then 1 else 0) + (if pan ~= Vector2.zero then 1 else 0) + (if pinch ~= 0 then 1 else 0) > 1 then
+				local all = wheel + pan.Y / 2.5 + pinch
+				local processed = all ~= 0 and turn(input, all)
+				host.pointerMoves(input, wheel, pan, pinch)
+				input.PointerAction:fire(wheel, pan, pinch, processed)
+				return
+			end
 			if pan ~= Vector2.zero then
 				local processed = select(3, host.guiUnderMouse(input, nil, true))
 				if pan.Y ~= 0 then
 					turn(input, pan.Y / 2.5)
 				end
+				host.pointerMoves(input, 0, pan, 0)
 				if processed and pan.X ~= 0 and pan.Y ~= 0 then
 					input.PointerAction:fire(0, Vector2.new(pan.X, 0), 0, false)
 					pan = Vector2.new(0, pan.Y)
@@ -565,7 +580,9 @@ return function(host, env, parts)
 				input.PointerAction:fire(0, pan, 0, processed and pan.Y ~= 0)
 			end
 			if pinch ~= 0 then
-				input.PointerAction:fire(0, Vector2.zero, pinch, turn(input, pinch))
+				local processed = turn(input, pinch)
+				host.pointerMoves(input, 0, Vector2.zero, pinch)
+				input.PointerAction:fire(0, Vector2.zero, pinch, processed)
 			end
 		end)
 	end
@@ -630,6 +647,9 @@ return function(host, env, parts)
 	function host.pointed()
 		local mouse = headless.mouseLocation
 		return if byFinger and mouse == mouseThen then byFinger else mouse or Vector2.zero
+	end
+	function host.unpointed()
+		return headless.mouseLocation == nil and byFinger == nil
 	end
 	local function touchesMouse(finger, at, name)
 		byFinger, mouseThen = at, headless.mouseLocation

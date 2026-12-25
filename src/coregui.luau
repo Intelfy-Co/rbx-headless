@@ -140,7 +140,7 @@ return function(host, env)
 		return false
 	end
 	-- Keys that Roblox's own interface keeps to itself, as Studio's virtual input says.
-	local KEPT = { Escape = 1, Tab = 1, F7 = 1, F9 = 1, ButtonStart = 1, ButtonSelect = 1, ButtonB = 1, DPadUp = 1 }
+	local KEPT = { Escape = 1, Tab = 1, F7 = 1, F9 = 1, ButtonStart = 1, Thumbstick1 = 1, ButtonB = 1, DPadUp = 1 }
 	local NUMBERS = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero" }
 	function host.coreKeeps(player, key)
 		if KEPT[key.Name] then

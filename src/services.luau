@@ -2939,7 +2939,7 @@ return function(host, env, heartbeat, signal)
 	end)
 	-- Screen coordinates, above the inset that mouse input positions are below.
 	method("UserInputService", "GetMouseLocation", function()
-		return host.pointed() + host.guiInset()
+		return if host.unpointed() then Vector2.new(-1, -1) else host.pointed() + host.guiInset()
 	end)
 	local function product(_, id, kind)
 		local products = headless.products or {}
@@ -5527,7 +5527,7 @@ return function(host, env, heartbeat, signal)
 			assert(MOUSE_BUTTONS[key], "Expected a KeyCode or a mouse button UserInputType")
 			data = host.mouseButton(input, key, state)
 			list = own.mouse
-		elseif gamepad ~= nil or table.find(GAMEPAD_KEYS, key) then
+		elseif gamepad or gamepad == nil and table.find(GAMEPAD_KEYS, key) then
 			gamepad = gamepad or Enum.UserInputType.Gamepad1
 			headless.gamepad(player, gamepad, true)
 			data = host.inputObject(input, { KeyCode = key, UserInputType = gamepad, UserInputState = state, Position = Vector3.zero, Delta = Vector3.zero })
@@ -5615,7 +5615,7 @@ return function(host, env, heartbeat, signal)
 			if not sink and not navigated and not pressed then
 				activate(cas, data, down)
 			end
-			if not sink and down and not navigated and (data.KeyCode == Enum.KeyCode.ButtonSelect or data.KeyCode == Enum.KeyCode.BackSlash) then
+			if not sink and down and not navigated and (data.KeyCode == Enum.KeyCode.ButtonSelect and isGamepad(data.UserInputType) or data.KeyCode == Enum.KeyCode.BackSlash) then
 				navigated = host.autoSelect(world, input, data)
 			end
 			if data.UserInputType == Enum.UserInputType.Keyboard then

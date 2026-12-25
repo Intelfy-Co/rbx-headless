@@ -19153,19 +19153,20 @@ fn input_actions_follow_bindings_contexts_and_fire() {
         local function state(name)
         	return headless.client(p, `return game.ReplicatedStorage.Play.{name}:GetState()`)
         end
-        -- A Bool action is pressed while any of its bindings is.
+        -- The binding that changed last says what the action is, whatever else is held.
         headless.key(p, K.LeftShift, true)
         headless.key(p, K.ButtonY, true)
-        headless.key(p, K.LeftShift, false)
         assert(state("Sprint") == true and log() == "Sprint+")
-        headless.key(p, K.ButtonY, false)
+        headless.key(p, K.LeftShift, false)
         assert(state("Sprint") == false and log() == "Sprint-")
-        -- Composite directions are clamped to length 1; the latest nonzero binding wins.
+        headless.key(p, K.ButtonY, false)
+        assert(log() == "")
+        -- Composite directions are clamped to length 1.
         headless.key(p, K.W, true)
         headless.key(p, K.D, true)
         headless.thumbstick(p, K.Thumbstick1, Vector2.new(0.5, 0))
         headless.thumbstick(p, K.Thumbstick1, Vector2.zero)
-        assert(log() == "0, 1 0.707106769, 0.707106769 0.5, 0 0.707106769, 0.707106769", "moves")
+        assert(log() == "0, 1 0.707106769, 0.707106769 0.5, 0 0, 0", "moves")
         assert(headless.client(p, "return game.ReplicatedStorage.Play.Move.PreferredBinding.Name") == "Stick")
         headless.key(p, K.W, false)
         headless.key(p, K.D, false)
@@ -19174,6 +19175,9 @@ fn input_actions_follow_bindings_contexts_and_fire() {
         headless.key(p, K.S, true)
         assert(state("Save") == false and state("Move") == Vector2.new(0, -1))
         headless.key(p, K.LeftControl, true)
+        assert(state("Save") == false)
+        headless.key(p, K.S, false)
+        headless.key(p, K.S, true)
         assert(state("Save") == true)
         headless.key(p, K.S, false)
         headless.key(p, K.LeftControl, false)
@@ -19185,8 +19189,21 @@ fn input_actions_follow_bindings_contexts_and_fire() {
         assert(state("Fly") == Vector3.new(0, 1, -1).Unit)
         headless.key(p, K.I, false)
         headless.key(p, K.E, false)
+        assert(state("Aim") == Vector2.new(-1, -1))
         headless.moveMouse(p, Vector2.new(100, 20))
         assert(state("Aim") == Vector2.new(100, 78))
+        -- A stick's directions are keys, pressed and let go at a binding's thresholds.
+        headless.client(p, [[
+        	local a = Instance.new("InputAction")
+        	a.Name, a.Parent = "Tilt", game.ReplicatedStorage.Play
+        	local b = Instance.new("InputBinding")
+        	b.KeyCode, b.Parent = Enum.KeyCode.Thumbstick2Up, a
+        ]])
+        for _, step in { { 0.4, false }, { 0.6, true }, { 0.3, true }, { 0.1, false }, { -0.9, false } } do
+        	headless.thumbstick(p, K.Thumbstick2, Vector2.new(0, step[1]))
+        	assert(state("Tilt") == step[2], step[1])
+        end
+        headless.thumbstick(p, K.Thumbstick2, Vector2.zero)
         -- A higher Sink context keeps its keys from lower ones; disabling it releases.
         log()
         headless.client(p, "game.ReplicatedStorage.Menu.Enabled = true")

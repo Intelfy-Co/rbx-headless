@@ -389,6 +389,9 @@ return function(tidy, tidied)
 	end
 	-- Tables that stand for Roblox's own values refuse what those refuse, by their type.
 	local VERBS = { mul = "multiply", div = "divide", idiv = "floor divide" }
+	function phases.length()
+		return frame
+	end
 	function phases.opaque(meta, kind)
 		for _, order in { "__lt", "__le" } do
 			meta[order] = function()
@@ -644,13 +647,22 @@ return function(tidy, tidied)
 			nested -= 1
 		end
 		local function ignore() end
+		-- The input actions hear of an input after a place's own listeners.
+		local function after(...)
+			local fn = rawget(event, "after")
+			if fn then
+				fn(...)
+			end
+		end
 		function event:fire(...)
 			each(ignore, give(...))
+			after(...)
 		end
 		-- Fires with `fn` run between the simulator's own modules and scripts.
 		function event.staged(fn, ...)
 			between = fn
 			each(ignore, give(...))
+			after(...)
 		end
 		-- Fires for the simulator's own modules alone.
 		function event.quietly(...)
@@ -766,8 +778,13 @@ return function(tidy, tidied)
 		end
 	end
 	local function stage(lists)
-		if lists == BEFORE and phases.input then
-			phases.input()
+		if lists == BEFORE and (phases.input or phases.settle) then
+			if phases.input then
+				phases.input()
+			end
+			if phases.settle then
+				phases.settle()
+			end
 			flush()
 		end
 		for _, names in lists do

@@ -1474,7 +1474,8 @@ return function(host, env, world, heartbeat, signal)
 		function host.noteChange(o, key)
 			onQuery(o, key)
 		end
-		onQuery = function(o, key)
+		-- `same` says that a write left what was there, for the keys of host.compared.
+		onQuery = function(o, key, same)
 			host.tidied()
 			local class = host.classOf(o)
 			local lists = heard[key]
@@ -1493,7 +1494,7 @@ return function(host, env, world, heartbeat, signal)
 				lists[class] = list
 			end
 			for _, fn in list do
-				fn(o, key)
+				fn(o, key, same)
 			end
 		end
 		host.watchChanges(host.collections(host, env, heartbeat, host.isDestroyed))
@@ -2124,7 +2125,7 @@ return function(host, env, world, heartbeat, signal)
 		if k == "CFrame" then
 			onQuery(obj, "Position")
 		end
-		onQuery(obj, k)
+		onQuery(obj, k, same)
 		if signals[obj] and not (known and (same or prior == get(obj, k))) then
 			host.announce(obj, k, v, prior)
 		end

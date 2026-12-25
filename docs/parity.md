@@ -816,6 +816,10 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 725. [x] **Locked mouse.** (#125) LockCenter takes the mouse to the middle of the screen, and a locked mouse's movements come as deltas alone.
 726. [x] **What LocalScripts cannot set.** (#125) Player's `Dev…` properties and names and UserGameSettings' members refuse a client's scripts with Studio's messages.
 
+727. [x] **Input actions by Studio's rules.** How bindings, modifiers, composite directions and contexts combine is now as recorded in 258 cases (`bindings`, `contexts`, `fingers`): the binding that changed last wins, speeds are per second, the wheel, trackpad and pinches move actions, and what a GUI or a bound action took does not reach them. Of the 188 in the first two, 101 matched before.
+728. [x] **Render steps recorded.** 46 cases of BindToRenderStep and RunService's events (`renders`), all of which matched already.
+729. [x] **A VirtualInput's odd keys and pointer actions.** Gamepad, mouse and touch KeyCodes sent as keys come from the keyboard, ButtonSelect is allowed and Thumbstick1 is not, pointer actions of one frame make one event, and the mouse is at -1, -1 until it first moves (`keycodes`, `padkeys`).
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.
