@@ -1,6 +1,6 @@
 -- Wait for tasks started by the test itself. Background loops started by game
 -- modules (such as autosave) run only while the test is alive.
-return function(tidy)
+return function(tidy, tidied)
 	local now, frame = 0, 1 / 60
 	local task, queue, cancelled = {}, {}, setmetatable({}, { __mode = "k" })
 	-- What waits for the next resumption point: threads from task.defer and, with
@@ -24,6 +24,7 @@ return function(tidy)
 		if type(fn) == "thread" then
 			return fn
 		end
+		tidied()
 		local co = coroutine.create(fn)
 		owners[co] = current
 		if phases.created then

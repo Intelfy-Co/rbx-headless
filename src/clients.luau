@@ -3978,6 +3978,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return
 		end
 		-- `stepped` tells a move the simulation made from one a script made.
+		-- Whether anyone would hear of a change to an object that stays where it is.
+		function host.sentOn(obj, k)
+			return regions.on and regions.minds(k) or next(clients) ~= nil and public(obj)
+		end
 		host.replicate = function(obj, k, stepped)
 			if regions.on and not host.holders[obj] and regions.active() then
 				regions.wake(obj, k)
