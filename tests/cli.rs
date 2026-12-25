@@ -11632,7 +11632,7 @@ fn styles_reach_the_layout_animate_and_follow_style_queries() {
         query.Name = "Narrow"
         query:SetConditions({ MaxSize = Vector2.new(400, math.huge), Size = 3, PreferredInput = "Touch" })
         assert(query:GetCondition("MaxSize") == Vector2.new(400, math.huge))
-        assert(query:GetCondition("Size") == nil and query:GetCondition("PreferredInput") == nil)
+        assert(query:GetCondition("Size") == 3 and query:GetCondition("PreferredInput") == "Touch")
         -- The ScreenGui fills the 1280 by 720 viewport, too wide for this query.
         query.Parent = gui
         assert(not query.IsActive)

@@ -426,11 +426,13 @@ return function(host, method, env)
 		ContentText = { content },
 		TextBounds = {
 			function(o)
+				host.layoutRead()
 				return (bounds(o))
 			end,
 		},
 		TextFits = {
 			function(o)
+				host.layoutRead()
 				return (select(2, bounds(o)))
 			end,
 		},

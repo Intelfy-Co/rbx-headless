@@ -2877,7 +2877,8 @@ return function(host, env, heartbeat, signal)
 			return host.screenOf(obj)
 		end
 		if (k == "AbsoluteSize" or k == "AbsolutePosition") and obj:IsA("GuiBase2d") then
-			return layout(obj, k == "AbsoluteSize")
+			host.layoutRead()
+			return if k == "AbsoluteSize" then layout(obj, true) else host.guiCorner(obj)
 		end
 		if k == "RequestQueueSize" and obj.ClassName == "ContentProvider" then
 			return if host.contentQueue then host.contentQueue(obj) else 0
@@ -4757,8 +4758,8 @@ return function(host, env, heartbeat, signal)
 	-- With alone, the container is the one layer looked in.
 	local function guiObjectsAt(container, x, y, alone)
 		local guis = {}
-		for i, gui in if alone then { container } else container:GetChildren() do
-			if gui:IsA(if alone then "LayerCollector" else "ScreenGui") and gui.Enabled then
+		for i, gui in if alone then { container } else host.screensIn(container) do
+			if gui.Enabled then
 				table.insert(guis, { gui = gui, key = { gui.DisplayOrder, i } })
 			end
 		end
@@ -5001,14 +5002,15 @@ return function(host, env, heartbeat, signal)
 		end
 		derive("GuiBase2d", {
 			AbsoluteRotation = {
-				function(obj)
+				host.asStyled(function(obj)
+					host.layoutRead()
 					local total, at = 0, obj
-					while at and at:IsA("GuiObject") do
-						total += at.Rotation
+					while at and (at:IsA("GuiObject") or at.ClassName == "Folder") do
+						total += if at.ClassName == "Folder" then 0 else at.Rotation
 						at = at.Parent
 					end
-					return total
-				end,
+					return if total ~= 0 and host.guiAdrift(obj) then 0 else total
+				end),
 			},
 		})
 	end

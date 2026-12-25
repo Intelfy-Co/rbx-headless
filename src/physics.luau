@@ -1424,6 +1424,7 @@ return function(host, env, world, heartbeat, signal)
 			set(o, "Parent", nil)
 			host.rehome(o, nil)
 			host.moved(o, parent, nil)
+			host.announce(o, "Parent", nil)
 			host.moving[o] = nil
 		end
 		-- A client hears of each instance the server destroyed by itself, in turn.

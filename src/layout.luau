@@ -120,6 +120,27 @@ return function(host, env, heartbeat)
 			return table.unpack(r, 2, r.n)
 		end
 	end
+	-- What a GUI object goes in, past Folders. Anything else between it and a GUI keeps it
+	-- out: it then has no size, at the corner of the screen.
+	local function around(obj)
+		local at = obj.Parent
+		while at and at.ClassName == "Folder" do
+			at = at.Parent
+		end
+		return at
+	end
+	local adrift = memoized("adrift", function(obj)
+		local at = around(obj)
+		if at == nil or at:IsA("LayerCollector") then
+			return false
+		elseif at:IsA("GuiObject") then
+			return host.guiAdrift(at)
+		end
+		return at:FindFirstAncestorWhichIsA("GuiBase2d") ~= nil
+	end)
+	function host.guiAdrift(obj)
+		return adrift(obj)
+	end
 	-- What a layout lays out: its parent, or what its style gave it to.
 	local function holder(l)
 		return l.Parent or host.styledHolder(l)
@@ -223,24 +244,36 @@ return function(host, env, heartbeat)
 		return origin + tl + size:Min(Vector2.zero), size:Abs()
 	end
 	host.guiScale = factorOf
-	-- The GUI objects right in an instance, or in Folders and the like in it.
+	-- The GUI objects right in an instance, or in Folders in it.
 	function host.guiChildren(parent, out)
 		out = out or {}
 		for _, child in parent:GetChildren() do
 			if child:IsA("GuiObject") then
 				table.insert(out, child)
-			elseif not child:IsA("GuiBase") and not child:IsA("UIBase") then
+			elseif child.ClassName == "Folder" then
 				host.guiChildren(child, out)
+			end
+		end
+		return out
+	end
+	-- The ScreenGuis right in an instance, or in Folders in it.
+	function host.screensIn(container, out)
+		out = out or {}
+		for _, child in container:GetChildren() do
+			if child:IsA("ScreenGui") then
+				table.insert(out, child)
+			elseif child.ClassName == "Folder" then
+				host.screensIn(child, out)
 			end
 		end
 		return out
 	end
 	-- The box an object's text has, inside its border and padding.
 	function host.textPlace(obj)
-		return inner(obj, obj.AbsolutePosition, obj.AbsoluteSize, factorOf(obj))
+		return inner(obj, host.guiLayout(obj, false), host.guiLayout(obj, true), factorOf(obj))
 	end
 	function host.textBox(obj)
-		local _, room = inner(obj, Vector2.zero, obj.AbsoluteSize, factorOf(obj))
+		local _, room = inner(obj, Vector2.zero, host.guiLayout(obj, true), factorOf(obj))
 		return room
 	end
 	-- UISizeConstraint's limits, in unscaled pixels.
@@ -322,7 +355,7 @@ return function(host, env, heartbeat)
 		if l then
 			return arrangeIn(l, Vector2.zero, room, f, nil, avail and avail - tl - br).content
 		else
-			for _, child in obj:GetChildren() do
+			for _, child in host.guiChildren(obj) do
 				if child:IsA("GuiObject") and prop(child, "Visible") then
 					local offset = scaled(prop(child, "Position"), room, f)
 					local s = sizeIn(child, room, f, nil, if avail then avail - tl - br else room)
@@ -391,7 +424,7 @@ return function(host, env, heartbeat)
 			single = if flexed and l:IsA("UIListLayout") and l.Wraps and flexed == l.FillDirection then l else nil
 			extent = arrangeIn(l, Vector2.zero, room, f, if canvas then Vector2.zero else d - insets).content
 		else
-			for _, child in obj:GetChildren() do
+			for _, child in host.guiChildren(obj) do
 				if child:IsA("GuiObject") and prop(child, "Visible") then
 					local offset = prop(child, "Position")
 					local at = if canvas
@@ -712,6 +745,8 @@ return function(host, env, heartbeat)
 		end
 		if not obj:IsA("GuiObject") then
 			return Vector2.zero
+		elseif adrift(obj) then
+			return if size then Vector2.zero else Vector2.zero - host.guiInset(obj)
 		end
 		local l = obj.Parent and placer(obj)
 		local placed = l and arrange(l).items[obj]
@@ -1866,6 +1901,7 @@ return function(host, env, heartbeat)
 	host.derive("UIGridStyleLayout", {
 		AbsoluteContentSize = {
 			function(l)
+				host.layoutRead()
 				return arrange(l).content
 			end,
 		},
@@ -1873,6 +1909,7 @@ return function(host, env, heartbeat)
 	host.derive("UIGridLayout", {
 		AbsoluteCellSize = {
 			function(l)
+				host.layoutRead()
 				local parent = holder(l)
 				if not (parent and parent:IsA("GuiBase2d")) then
 					return Vector2.new(l.CellSize.X.Offset, l.CellSize.Y.Offset)
@@ -1882,6 +1919,7 @@ return function(host, env, heartbeat)
 		},
 		AbsoluteCellCount = {
 			function(l)
+				host.layoutRead()
 				return arrange(l).cellCount
 			end,
 		},
@@ -1889,15 +1927,38 @@ return function(host, env, heartbeat)
 	host.derive("ScrollingFrame", {
 		AbsoluteCanvasSize = {
 			function(sf)
+				host.layoutRead()
 				return canvasOf(sf).canvas
 			end,
 		},
 		AbsoluteWindowSize = {
 			function(sf)
+				host.layoutRead()
 				return canvasOf(sf).window
 			end,
 		},
 	})
+	-- An object's AbsolutePosition: the corner of its box before its own turn, around where
+	-- the turns of what holds it bring its middle.
+	host.guiCorner = reading(function(obj)
+		local at, size = layout(obj, false), nil
+		local mid
+		local holds = around(obj)
+		while holds and holds:IsA("GuiObject") do
+			local turn = prop(holds, "Rotation")
+			if turn ~= 0 then
+				size = size or layout(obj, true)
+				mid = mid or at + size / 2
+				local pivot = layout(holds, false) + layout(holds, true) / 2
+				local d, c, s = mid - pivot, math.cos(math.rad(turn)), math.sin(math.rad(turn))
+				mid = pivot + Vector2.new(d.X * c - d.Y * s, d.X * s + d.Y * c)
+			end
+			holds = around(holds)
+		end
+		return if mid then mid - size / 2 else at
+	end)
+	-- Where an object's box is before any turn, or its size.
+	host.guiLayout = layout
 	-- Which bars a ScrollingFrame shows, their thickness and what it scrolls over.
 	host.scrollBars = canvasOf
 	-- The most a ScrollingFrame's CanvasPosition can be.
@@ -1906,9 +1967,10 @@ return function(host, env, heartbeat)
 	end
 	-- Layouts are laid out every frame, as on each render step, so they apply at once.
 	method("UIGridStyleLayout", "ApplyLayout", function() end)
-	-- On clients, which render, what the layout works out fires its changed signals on the
-	-- frame after it changes, for objects something listens to. Heartbeat is connected
-	-- only while there are any, so other runs keep skipping idle frames.
+	-- On clients, which render, what the layout works out fires its changed signals after
+	-- the next PreRender, or at once when anything reads what a layout worked out, for
+	-- objects something listens to. Heartbeat is connected only while there are any, so
+	-- other runs keep skipping idle frames.
 	do
 		local LIVE = {
 			AbsoluteSize = "GuiBase2d",
@@ -1921,52 +1983,130 @@ return function(host, env, heartbeat)
 			AbsoluteWindowSize = "ScrollingFrame",
 			TextBounds = "TextLabel TextButton TextBox",
 			TextFits = "TextLabel TextButton TextBox",
+			OpenTypeFeaturesError = "TextLabel TextButton TextBox",
 		}
-		local ORDER = {}
-		for name in LIVE do
-			table.insert(ORDER, name)
-		end
-		table.sort(ORDER)
+		-- As they fire. Text that sizes its object is measured before it.
+		local ORDER = {
+			"AbsolutePosition",
+			"AbsoluteSize",
+			"AbsoluteRotation",
+			"AbsoluteContentSize",
+			"AbsoluteCellSize",
+			"AbsoluteCellCount",
+			"AbsoluteCanvasSize",
+			"AbsoluteWindowSize",
+			"TextBounds",
+			"TextFits",
+			"OpenTypeFeaturesError",
+		}
+		local TEXT_FIRST = table.clone(ORDER)
+		table.insert(TEXT_FIRST, 1, table.remove(TEXT_FIRST, 9))
 		-- What each object counted as at the latest frame, by property, and since when
 		-- each has been where it is.
 		local watched, conn, placed = host.byObject(), nil, setmetatable({}, { __mode = "k" })
 		local last
-		local function nothing(name)
-			return if name == "TextFits" then false elseif name == "AbsoluteRotation" or name == "AbsoluteCellCount"
-				then 0
-				else Vector2.zero
-		end
-		local function step()
-			refresh()
-			if last == memo.changes and next(watched) then
-				return
+		local function nothing(o, name)
+			if name == "TextFits" or name == "OpenTypeFeaturesError" then
+				return false
+			elseif name == "AbsoluteRotation" or name == "AbsoluteCellCount" then
+				return 0
 			end
-			last = memo.changes
-			local news = {}
-			for o, was in host.eachKept(watched) do
-				if host.isDestroyed(o) or not o:FindFirstAncestorOfClass("DataModel") then
-					host.keep(watched, o, nil)
-				elseif o:IsA("GuiBase2d") or (o.Parent and o.Parent:IsA("GuiBase2d")) then
-					for _, name in ORDER do
-						if was[name] ~= nil then
-							local now = o[name]
-							if now ~= was[name] then
-								was[name] = now
-								table.insert(news, { o, name })
+			return if name == "AbsolutePosition" then Vector2.zero - host.guiInset(o) else Vector2.zero
+		end
+		-- Puts news in the order of the tree, a layout before what else its parent holds.
+		local function inTree(news)
+			local under, tops = {}, {}
+			for _, one in news do
+				local o = one.o
+				under[o] = under[o] or {}
+				under[o].news = one
+				while o.Parent and not (under[o] and under[o].linked) do
+					under[o] = under[o] or {}
+					under[o].linked = true
+					under[o.Parent] = under[o.Parent] or {}
+					under[o.Parent].holds = true
+					o = o.Parent
+				end
+				if not o.Parent and not table.find(tops, o) then
+					table.insert(tops, o)
+				end
+			end
+			local out = {}
+			local function walk(o)
+				local entry = under[o]
+				if entry.news then
+					table.insert(out, entry.news)
+				end
+				if entry.holds then
+					local children = o:GetChildren()
+					for pass = 1, 2 do
+						for _, child in children do
+							if under[child] and (pass == 1) == child:IsA("UIGridStyleLayout") then
+								walk(child)
 							end
 						end
 					end
 				end
 			end
-			for _, one in news do
-				host.event(one[1], one[2]):fire()
-				if not one[1]:IsA("ValueBase") then
-					host.event(one[1], "Changed"):fire(one[2])
+			for _, top in tops do
+				walk(top)
+			end
+			return out
+		end
+		local busy = false
+		local function step()
+			refresh()
+			if last == memo.changes and next(watched) then
+				return
+			end
+			busy, last = true, memo.changes
+			placed = setmetatable({}, { __mode = "k" })
+			local news = {}
+			for o, was in host.eachKept(watched) do
+				local screen = o:FindFirstAncestorWhichIsA("LayerCollector")
+				if host.isDestroyed(o) or not o:FindFirstAncestorOfClass("DataModel") then
+					host.keep(watched, o, nil)
+				elseif screen and not screen.Enabled then
+					continue
+				elseif o:IsA("GuiBase2d") or (o.Parent and o.Parent:IsA("GuiBase2d")) then
+					local one
+					for _, name in if was.TextBounds ~= nil and o.AutomaticSize ~= Enum.AutomaticSize.None then TEXT_FIRST else ORDER do
+						if was[name] ~= nil then
+							local now = o[name]
+							if now ~= was[name] then
+								was[name] = now
+								if not one then
+									one = { o = o }
+									table.insert(news, one)
+								end
+								table.insert(one, name)
+							end
+						end
+					end
+				end
+			end
+			busy = false
+			for _, one in if news[2] then inTree(news) else news do
+				for _, name in one do
+					if name ~= one.o then
+						host.event(one.o, "Changed"):fire(name)
+						host.event(one.o, name):fire()
+					end
 				end
 			end
 			if not next(watched) and conn then
 				conn:Disconnect()
-				conn = nil
+				conn, host.phases.layout = nil, nil
+			end
+		end
+		-- Before a script hears what a layout worked out.
+		function host.layoutRead()
+			if busy or memo.depth > 0 then
+				return
+			elseif conn then
+				step()
+			elseif next(placed) then
+				placed = setmetatable({}, { __mode = "k" })
 			end
 		end
 		local function watch(o, name)
@@ -1980,8 +2120,16 @@ return function(host, env, heartbeat)
 				last = nil
 			end
 			-- Before its first layout it is empty.
-			st[name] = if placed[o] == env.time() then nothing(name) else o[name]
-			conn = conn or heartbeat:Connect(step)
+			busy = true
+			if placed[o] == env.time() then
+				st[name] = nothing(o, name)
+			else
+				st[name] = o[name]
+			end
+			busy = false
+			if not conn then
+				conn, host.phases.layout = heartbeat:Connect(function() end), step
+			end
 		end
 		local function live(o, name)
 			for class in string.gmatch(LIVE[name], "%a+") do
