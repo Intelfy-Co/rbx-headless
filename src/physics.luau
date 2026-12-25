@@ -8175,7 +8175,8 @@ return function(host, env, world, heartbeat, signal)
 	-- follows its length up to that. Both keep its vertical part, which moves nothing.
 	function host.steer(h, r, dir)
 		local length = dir.Magnitude
-		local unit = if length > 0.01 then dir.Unit else zero
+		-- Studio took a hundred-thousandth of a square stud and less for none.
+		local unit = if length * length > 1e-5 then dir.Unit else zero
 		r.asked = if length > 1 then unit else dir
 		if unit ~= (r.move or zero) then
 			r.move = unit
@@ -8211,7 +8212,7 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		local along = dir * flat
-		r.dir = if along.Magnitude > 0.01 then along.Unit * math.min(1, dir.Magnitude) else zero
+		r.dir = if along.Magnitude ^ 2 > 1e-5 then along.Unit * math.min(1, dir.Magnitude) else zero
 		host.steer(h, r, dir)
 	end
 	function host.halt(h)

@@ -601,6 +601,19 @@ return function(host, env, parts)
 		end
 		return nil
 	end
+	-- Where the player's Mouse is: the mouse, or the last finger since it moved. The
+	-- Mouse hears fingers as button 1, but no press or lift over what takes one.
+	local byFinger, mouseThen
+	function host.pointed()
+		local mouse = headless.mouseLocation
+		return if byFinger and mouse == mouseThen then byFinger else mouse or Vector2.zero
+	end
+	local function touchesMouse(finger, at, name)
+		byFinger, mouseThen = at, headless.mouseLocation
+		if name then
+			mouseEvent(finger.player, name)
+		end
+	end
 	local function touchDown(input, finger, at)
 		local list, x, y = under(input, at), pointOf(input, at)
 		local took = reached(list, true)
@@ -637,6 +650,7 @@ return function(host, env, parts)
 				look(o, Look.Press)
 			end
 		end
+		touchesMouse(finger, at, not sunk(list) and "Button1Down")
 		input.InputBegan:fire(finger.data, processed)
 		input.TouchStarted:fire(finger.data, processed)
 		return list
@@ -659,6 +673,7 @@ return function(host, env, parts)
 		if finger.scrolling then
 			finger.scrolled = true
 			host.touchScroll.move(input, finger, at)
+			touchesMouse(finger, at, "Move")
 			input.InputChanged:fire(data, true)
 			input.TouchMoved:fire(data, true)
 			return
@@ -704,6 +719,7 @@ return function(host, env, parts)
 			end
 		end
 		local processed = held or sunk(list)
+		touchesMouse(finger, at, "Move")
 		input.InputChanged:fire(data, processed)
 		input.TouchMoved:fire(data, processed)
 	end
@@ -745,6 +761,7 @@ return function(host, env, parts)
 			look(o, Look.Idle)
 		end
 		local processed = finger.scrolling or host.touchScroll.swallowed(input, finger) or sunk(list)
+		touchesMouse(finger, at, not sunk(list) and "Button1Up")
 		input.InputEnded:fire(data, processed)
 		input.TouchEnded:fire(data, processed)
 	end
@@ -1044,6 +1061,7 @@ return function(host, env, parts)
 	-- One finger's touch, move or lift.
 	function host.touch(player, input, finger, state, at)
 		if state == State.Begin then
+			finger.player = player
 			touchDown(input, finger, at)
 			began(player, input, finger)
 		elseif state == State.Change then
@@ -1054,6 +1072,10 @@ return function(host, env, parts)
 			touchMove(input, finger, at)
 			movedBy(input, finger, at - from)
 		else
+			-- One that lifts elsewhere moves there first.
+			if at ~= finger.at then
+				host.touch(player, input, finger, State.Change, at)
+			end
 			touchUp(input, finger, at)
 			host.touchScroll.up(input, finger, at)
 			finger.at = at
@@ -1143,7 +1165,7 @@ return function(host, env, parts)
 		host.onClient(player, function()
 			for i, at in start do
 				-- Only one finger scrolls.
-				fingers[i] = { told = #start > 1 or kind == "LongPress" }
+				fingers[i] = { player = player, told = #start > 1 or kind == "LongPress" }
 				touchDown(input, fingers[i], at)
 			end
 			if not fingers[1].told then

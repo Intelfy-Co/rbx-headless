@@ -12,7 +12,8 @@ use std::{
 // a server script with a player in the game, which may have a LocalScript of its own.
 // `Streamed` has one, in a place with StreamingEnabled: whose client script it uses, the
 // place's StreamingTargetRadius, StreamingMinRadius, StreamOutBehavior and
-// ModelStreamingBehavior, and what SEED stands for.
+// ModelStreamingBehavior, and what SEED stands for. `Touch` is paired as well, on a
+// touch screen given as it is held across and upright.
 #[derive(Clone, Copy, PartialEq)]
 enum Ran {
     Server,
@@ -22,11 +23,16 @@ enum Ran {
     JoinedDeferred,
     Paired,
     PairedDeferred,
+    Touch(&'static str, &'static str),
     Streamed(&'static str, [u32; 4], u32),
 }
-use Ran::{Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed};
+use Ran::{
+    Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed, Touch,
+};
 
-const FILES: [(&str, &str, Ran); 102] = [
+const FILES: [(&str, &str, Ran); 105] = [
+    // The longest one goes first.
+    ("chats", "chats", Paired),
     ("trees", "trees", Server),
     ("trees", "trees-deferred", Deferred),
     ("signals", "signals", Server),
@@ -164,7 +170,22 @@ const FILES: [(&str, &str, Ran); 102] = [
     ("scrolls", "scrolls", Client),
     ("drags", "drags", Client),
     ("carets", "carets", Client),
-    ("chats", "chats", Paired),
+    ("mice", "mice", Client),
+    // An iPhone 13 and a tenth generation iPad: the screen's size, and the insets at its
+    // left, top, right and bottom, held across and then upright.
+    (
+        "touches",
+        "touches",
+        Touch(
+            "Vector2.new(843, 388) { Left = 47, Right = 47 }",
+            "Vector2.new(388, 843) { Top = 47, Bottom = 34 }",
+        ),
+    ),
+    (
+        "touches",
+        "touches-tablet",
+        Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}"),
+    ),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds
@@ -188,7 +209,7 @@ fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
     } else {
         ("ServerScriptService", "Script", "", "")
     };
-    let paired = if matches!(ran, Paired | PairedDeferred | Streamed(..)) {
+    let paired = if matches!(ran, Paired | PairedDeferred | Streamed(..) | Touch(..)) {
         format!(
             r#"<Item class="StarterPlayer" referent="7"><Properties><string name="Name">StarterPlayer</string></Properties>
 <Item class="StarterPlayerScripts" referent="8"><Properties><string name="Name">StarterPlayerScripts</string></Properties>
@@ -431,7 +452,9 @@ fn scripts_answer_as_they_did_in_studio() {
                 read(&format!("{script}.luau"))
             );
             let (source, client) = match ran {
-                Paired | PairedDeferred => (source, read(&format!("{script}.client.luau"))),
+                Paired | PairedDeferred | Touch(..) => {
+                    (source, read(&format!("{script}.client.luau")))
+                }
                 Streamed(client, _, seed) => (
                     source.replace("SEED", &seed.to_string()),
                     read(&format!("{client}.client.luau")),
@@ -451,7 +474,29 @@ fn scripts_answer_as_they_did_in_studio() {
                 .arg(&file)
                 .args([
                     "-e",
-                    &(if *ran == Client {
+                    &(if let Touch(across, upright) = ran {
+                        let held = |way: &str| {
+                            let (size, insets) = way.split_once(" {").unwrap();
+                            format!("headless.viewport, headless.guiInsets = {size}, {{ Device = {{{insets} }}")
+                        };
+                        report
+                            .replace("VIEWPORT", &held(across))
+                            .replace(
+                                "headless.boot()",
+                                &r"headless.boot()
+                    local player = game.Players:GetPlayers()[1]
+                    headless.client(player, [[
+                        local input = game:GetService('UserInputService')
+                        input.TouchEnabled, input.KeyboardEnabled, input.MouseEnabled = true, false, false
+                    ]])
+                    headless.clientGame(player).Players.LocalPlayer:WaitForChild('PlayerGui')
+                        :GetPropertyChangedSignal('ScreenOrientation'):Once(function()
+                            UPRIGHT
+                        end)"
+                                .replace("UPRIGHT", &held(upright)),
+                            )
+                            .replace("ANSWERS", "loadstring(read)()")
+                    } else if *ran == Client {
                         report
                             .replace("VIEWPORT", "headless.viewport = Vector2.new(1529, 814)")
                             .replace(
@@ -502,7 +547,7 @@ fn scripts_answer_as_they_did_in_studio() {
             ("vehicles", _) => 8.5e-2,
             // Clocks of tracks, up to two frames apart.
             ("tracks", _) => 3.4e-2,
-            (_, Client) => 1e-4,
+            (_, Client | Touch(..)) => 1e-4,
             _ => 1e-6,
         };
         // `treads-near` was taken without the looks right after each move.

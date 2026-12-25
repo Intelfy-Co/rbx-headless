@@ -31,9 +31,8 @@ return function(host, env, heartbeat)
 		local window = child(service, "ChatWindowConfiguration")
 		local bar = child(service, "ChatInputBarConfiguration")
 		local tabs = child(service, "ChannelTabsConfiguration")
-		local screen = headless.viewport or Vector2.new(1280, 720)
-		local before, after = host.guiInset(service)
-		local width, height = screen.X - before.X - after.X, screen.Y - before.Y - after.Y
+		local screen = host.insetArea(Enum.ScreenInsets.CoreUISafeInsets)
+		local width, height = screen.Width, screen.Height
 		local starter = world:GetService("StarterGui")
 		local open = host.chatActive(starter) and starter:GetCoreGuiEnabled(Enum.CoreGuiType.Chat)
 		local hasWindow = open and window ~= nil and window.Enabled

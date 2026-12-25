@@ -2631,8 +2631,16 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- the frame returns when the finger lifts. With the dynamic thumbstick, the
 	-- classic one or click-to-move, a JumpButton ImageButton at the lower right,
 	-- 120 pixels square (70 on small screens), shows while the Humanoid can jump, and
-	-- holding a finger on it jumps. The thumbsticks' images and fades are not drawn.
+	-- holding a finger on it jumps, until it leaves the button.
+	-- The images' places, sizes and fades are Studio's on an iPhone 13 and a tenth
+	-- generation iPad on 2026-12-25, where everything is twice as large. The dynamic
+	-- thumbstick starts as a ring at home over a frame that darkens and clears; the
+	-- first touch closes the ring. From then on it shows only while a finger drags: a
+	-- knob under the finger and up to seven dots back to where it came down.
 	local TOUCH_SHEET = "rbxasset://textures/ui/Input/TouchControlsSheetV2.png"
+	local CLASSIC_SHEET = "rbxasset://textures/ui/TouchControlsSheet.png"
+	local DOTS = { 0.11, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75 }
+	local KNOB = 0.2
 	local touchGuis = setmetatable({}, { __mode = "k" })
 	local function within(obj, at)
 		local lo = obj.AbsolutePosition
@@ -2683,15 +2691,23 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				self.home = if small
 					then UDim2.new(0, edge / 2 - 10, 1, -edge - 20)
 					else UDim2.new(0, edge / 2, 1, -edge * 1.75)
-				self.classicFrame.Size = UDim2.fromOffset(edge, edge)
-				if not (self.classic and self.moveFinger) then
-					self.classicFrame.Position = self.home
+				self.scale = if small then 1 else 2
+				self.half = edge / 2
+				if self.classicFrame then
+					self.classicSize()
+				end
+				if not self.touched then
+					self.rest()
 				end
 				self.button.Size = UDim2.fromOffset(edge, edge)
 				self.button.Position = if small
 					then UDim2.new(1, -(edge * 1.5 - 10), 1, -edge - 20)
 					else UDim2.new(1, -(edge * 1.5 - 10), 1, -edge * 1.75)
 			end
+		end
+		local tweens = world:GetService("TweenService")
+		local function tween(o, time, style, direction, goal, back)
+			tweens:Create(o, shared.TweenInfo.new(time, style, direction, 0, back == true), goal):Play()
 		end
 		local function create(p)
 			local playerGui = p:FindFirstChildOfClass("PlayerGui")
@@ -2707,23 +2723,124 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			local thumbstick = Instance.new("Frame")
 			thumbstick.Name, thumbstick.BorderSizePixel, thumbstick.Visible = "DynamicThumbstickFrame", 0, false
 			thumbstick.BackgroundTransparency, thumbstick.BackgroundColor3 = 1, Color3.fromRGB(0, 0, 0)
-			thumbstick.Active, thumbstick.Parent = false, frame
-			local classic = Instance.new("Frame")
-			classic.Name, classic.Active, classic.Visible = "ThumbstickFrame", true, false
-			classic.BackgroundTransparency, classic.Parent = 1, frame
-			self.classicFrame = classic
+			thumbstick.Active = false
 			local button = Instance.new("ImageButton")
 			button.Name, button.Visible, button.BackgroundTransparency = "JumpButton", false, 1
 			button.Image, button.ImageRectOffset, button.ImageRectSize = TOUCH_SHEET, Vector2.new(1, 146), Vector2.new(144, 144)
 			button.Parent = frame
+			local function image(name, z, tint, clear)
+				local o = Instance.new("ImageLabel")
+				o.Name, o.ZIndex, o.AnchorPoint, o.BackgroundTransparency = name, z, Vector2.new(0.5, 0.5), 1
+				o.Image, o.ImageRectOffset, o.ImageRectSize = TOUCH_SHEET, Vector2.one, Vector2.new(144, 144)
+				o.ImageColor3, o.ImageTransparency, o.Parent = tint, clear, thumbstick
+				return o
+			end
+			self.ring = image("ThumbstickStart", 10, Color3.new(), 0)
+			self.knob = image("ThumbstickEnd", 10, Color3.new(1, 1, 1), 0)
+			self.dots = {}
+			for i, clear in DOTS do
+				self.dots[i] = image("ThumbstickMiddle", 9, Color3.new(1, 1, 1), clear)
+				self.dots[i].Visible = false
+			end
+			thumbstick.Parent = frame
 			gui.Parent = playerGui
 			self.gui, self.frame, self.thumbstick, self.button = gui, frame, thumbstick, button
 			touchGuis[c] = self
+			tween(thumbstick, 0.25, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, { BackgroundTransparency = 0.65 })
+			task.delay(0.25, function()
+				if not self.touched then
+					tween(thumbstick, 4.75, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, { BackgroundTransparency = 1 })
+				end
+			end)
+		end
+		-- The ring and the knob at home, as large as they start.
+		function self.rest()
+			local s = self.scale
+			local home = UDim2.new(0, 100 + 66 * s, 1, -100 - 56 * s)
+			self.ring.Position, self.ring.Size = home, UDim2.fromOffset(74 * s, 74 * s)
+			self.knob.Position, self.knob.Size = home, UDim2.fromOffset(36 * s, 36 * s)
+		end
+		local function fade(shown)
+			local function to(o, clear)
+				tween(o, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, { ImageTransparency = if shown then clear else 1 })
+			end
+			for i, dot in self.dots do
+				to(dot, DOTS[i])
+			end
+			to(self.knob, KNOB)
+			to(self.ring, 0)
+		end
+		local function touch()
+			if self.touched then
+				return
+			end
+			self.touched = true
+			local s, Quad, Out = self.scale, Enum.EasingStyle.Quad, Enum.EasingDirection.Out
+			self.thumbstick.BackgroundTransparency = 1
+			tween(self.thumbstick, 0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, { BackgroundTransparency = 0.65 }, true)
+			tween(self.knob, 0.5, Quad, Out, { Size = UDim2.fromOffset(45 * s, 45 * s), ImageColor3 = Color3.new() })
+			tween(self.ring, 0.5, Quad, Out, { Size = UDim2.new() })
+		end
+		-- The knob under the finger, and the dots between it and where it came down:
+		-- 14 units apart, or more when seven would not reach.
+		local function follow(at)
+			local s = self.scale
+			local corner = self.thumbstick.AbsolutePosition
+			local from, to = self.start - corner, at - corner
+			if not self.dragged then
+				self.dragged = true
+				self.ring.Position = UDim2.fromOffset(to.X, to.Y)
+				fade(true)
+			end
+			self.knob.Position = UDim2.fromOffset(to.X, to.Y)
+			local length = (to - from).Magnitude
+			local apart = math.max(14 * s, (length - 20 * s) / #DOTS)
+			for i, dot in self.dots do
+				local far = 32.5 * s + (i - 1) * apart
+				local part = (length - far + apart - 20 * s) / apart
+				dot.Visible = part > 0
+				if part > 0 then
+					local at = to:Lerp(from, far / length)
+					local size = math.floor(10 * s * math.min(part, 1))
+					dot.Position, dot.Size = UDim2.fromOffset(at.X // 1, at.Y // 1), UDim2.fromOffset(size, size)
+				end
+			end
+		end
+		function self.classicSize()
+			local edge = self.stickSize
+			local frame = self.classicFrame
+			frame.Size = UDim2.fromOffset(edge, edge)
+			frame.OuterImage.Size = frame.Size
+			frame.StickImage.Size = UDim2.fromOffset(edge / 2, edge / 2)
+			if not (self.classic and self.moveFinger) then
+				frame.Position = self.home
+				frame.StickImage.Position = UDim2.fromOffset(edge // 4, edge // 4)
+			end
+		end
+		local function createClassic()
+			local classic = Instance.new("Frame")
+			classic.Name, classic.Active, classic.Visible = "ThumbstickFrame", true, false
+			classic.BackgroundTransparency = 1
+			local function image(name, z, offset, size)
+				local o = Instance.new("ImageLabel")
+				o.Name, o.ZIndex, o.BackgroundTransparency, o.Image = name, z, 1, CLASSIC_SHEET
+				o.ImageRectOffset, o.ImageRectSize, o.Parent = offset, size, classic
+			end
+			image("OuterImage", 1, Vector2.zero, Vector2.new(220, 220))
+			image("StickImage", 2, Vector2.new(220, 0), Vector2.new(111, 111))
+			classic.Parent = self.frame
+			self.classicFrame = classic
+			if self.home then
+				self.classicSize()
+			end
 		end
 		local function release()
-			self.moveFinger, self.stick = nil, Vector3.zero
+			if self.dynamic and self.moveFinger and self.dragged then
+				fade(false)
+			end
+			self.moveFinger, self.stick, self.dragged = nil, Vector3.zero, false
 			if self.classicFrame and self.home then
-				self.classicFrame.Position = self.home
+				self.classicSize()
 			end
 		end
 		local function unpress()
@@ -2742,6 +2859,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				self.button.ImageRectOffset = Vector2.new(146, 146)
 			elseif self.dynamic and not self.moveFinger and not sunk and within(self.thumbstick, at) then
 				self.moveFinger, self.start = io, at
+				touch()
 			elseif self.classic and not self.moveFinger and within(self.classicFrame, at) then
 				-- The classic frame centers on the finger.
 				local half = self.stickSize / 2
@@ -2751,6 +2869,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end)
 		input.InputChanged:Connect(function(io)
+			if io == self.jumpFinger and not within(self.button, Vector2.new(io.Position.X, io.Position.Y)) then
+				unpress()
+			end
 			if io ~= self.moveFinger or not (self.dynamic or self.classic) then
 				return
 			end
@@ -2758,9 +2879,12 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if self.classic then
 				local v = direction / (self.stickSize / 2)
 				local m = v.Magnitude
+				local quarter = Vector2.one * self.stickSize / 4 + direction / math.max(1, m)
+				self.classicFrame.StickImage.Position = UDim2.fromOffset(quarter.X // 1, quarter.Y // 1)
 				v = if m < 0.05 then Vector2.zero else v.Unit * math.min(1, (m - 0.05) / 0.95)
 				self.stick = Vector3.new(v.X, 0, v.Y)
 			elseif direction.Magnitude > 0 then
+				follow(Vector2.new(io.Position.X, io.Position.Y))
 				if direction.Magnitude < self.deadZone then
 					self.stick = Vector3.zero
 				else
@@ -2794,23 +2918,39 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if self.gui.Enabled ~= show then
 				self.gui.Enabled = show
 			end
+			-- A new character's comes back home, faded as it was.
+			if humanoid and self.humanoid ~= humanoid then
+				if self.humanoid and self.scale then
+					self.rest()
+				end
+				self.humanoid = humanoid
+			end
 			local kind = touchInput and enabled and module(p)
-			local dynamic, classic = kind == "dynamic", kind == "classic"
+			local on = guiService.TouchControlsEnabled
+			local dynamic, classic = on and kind == "dynamic", on and kind == "classic"
 			if dynamic ~= self.dynamic or classic ~= self.classic then
 				self.dynamic, self.thumbstick.Visible = dynamic, dynamic
-				self.classic, self.classicFrame.Visible = classic, classic
+				self.classic = classic
+				if classic and not self.classicFrame then
+					createClassic()
+				end
+				if self.classicFrame then
+					self.classicFrame.Visible = classic
+				end
 				release()
 			end
 			layout()
-			local jump = humanoid ~= nil
-				and (kind == "dynamic" or kind == "classic" or kind == "click")
+			local jump = on
+				and humanoid ~= nil
+				-- Scriptable leaves the button as it was, but it does nothing.
+				and (kind == "dynamic" or kind == "classic" or kind == "click" or (kind == nil and self.jump))
 				and (if humanoid.UseJumpPower then humanoid.JumpPower > 0 else humanoid.JumpHeight > 0)
 				and humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping)
 			if jump ~= self.jump then
 				self.jump, self.button.Visible = jump, jump
 				unpress()
 			end
-			return if (dynamic or classic) and self.moveFinger then self.stick else nil, jump and self.jumping
+			return if (dynamic or classic) and self.moveFinger then self.stick else nil, jump and kind ~= nil and self.jumping
 		end
 		return self
 	end

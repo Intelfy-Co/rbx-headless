@@ -2656,17 +2656,24 @@ return function(host, env, heartbeat, signal)
 	}
 	-- Screen areas, in pixels from the screen's top-left corner, from headless.guiInsets:
 	-- Topbar, the top bar's height (58), Controls, the width the Roblox buttons take at
-	-- its left (164, from Roblox's GetInsetArea example), and Device, a Rect of the
-	-- device's cutout insets (none). GUI positions count from the CoreUISafeInsets
+	-- its left (164, from Roblox's GetInsetArea example), and Device, the device's cutout
+	-- insets (none): a Rect of the left and top by the right and bottom ones, or a table
+	-- of Left, Top, Right and Bottom, as a Rect puts the smaller of two first. GUI positions count from the CoreUISafeInsets
 	-- corner, below the top bar, as AbsolutePosition and InputObject.Position do.
 	do
 		local function areas()
 			local view = headless.viewport or Vector2.new(1280, 720)
 			local insets = headless.guiInsets or {}
 			local topbar, controls = insets.Topbar or 58, insets.Controls or 164
-			local device = insets.Device or Rect.new(0, 0, 0, 0)
-			local left, top = device.Min.X, device.Min.Y
-			local right, bottom = view.X - device.Max.X, view.Y - device.Max.Y
+			local left, top, right, bottom = 0, 0, view.X, view.Y
+			local device = insets.Device
+			if type(device) == "table" then
+				left, top = device.Left or 0, device.Top or 0
+				right, bottom = view.X - (device.Right or 0), view.Y - (device.Bottom or 0)
+			elseif device then
+				left, top = device.Min.X, device.Min.Y
+				right, bottom = view.X - device.Max.X, view.Y - device.Max.Y
+			end
 			local A = Enum.ScreenInsets
 			return {
 				[A.None] = Rect.new(0, 0, view.X, view.Y),
@@ -2681,14 +2688,29 @@ return function(host, env, heartbeat, signal)
 			local area = all[which]
 			return Rect.new(area.Min - origin, area.Max - origin)
 		end
-		-- A server has no top bar.
+		-- How far the core interface's area lies inside the device's safe one, which is
+		-- what the insets, the mouse's place on the screen and viewport points count
+		-- from, at its top left and bottom right. A server has no top bar.
 		function host.guiInset(o)
 			if o and not host.contextOf(o) then
 				return Vector2.zero, Vector2.zero
 			end
 			local all = areas()
-			local core, full = all[Enum.ScreenInsets.CoreUISafeInsets], all[Enum.ScreenInsets.None]
-			return core.Min - full.Min, full.Max - core.Max
+			local core, safe = all[Enum.ScreenInsets.CoreUISafeInsets], all[Enum.ScreenInsets.DeviceSafeInsets]
+			return core.Min - safe.Min, safe.Max - core.Max
+		end
+		-- The device's safe area, on the whole screen.
+		function host.safeArea()
+			return areas()[Enum.ScreenInsets.DeviceSafeInsets]
+		end
+		-- The world is drawn over the whole screen, while a camera's ViewportSize is the
+		-- device's safe area. Gives the whole screen's size and where that area starts.
+		function host.wholeView(cam)
+			local view, safe = cam.ViewportSize, host.safeArea()
+			if view ~= safe.Max - safe.Min then
+				return view, Vector2.zero
+			end
+			return areas()[Enum.ScreenInsets.None].Max, safe.Min
 		end
 		method("GuiService", "GetInsetArea", function(_, which)
 			return host.insetArea(enumArg(which, Enum.ScreenInsets, 1, "ScreenInsets"))
@@ -2814,7 +2836,8 @@ return function(host, env, heartbeat, signal)
 			return host.predictionMode(obj)
 		end
 		if k == "TopbarInset" and obj.ClassName == "GuiService" then
-			return host.screenAreas()[Enum.ScreenInsets.TopbarSafeInsets]
+			local area, corner = host.screenAreas()[Enum.ScreenInsets.TopbarSafeInsets], host.safeArea().Min
+			return Rect.new(area.Min - corner, area.Max - corner)
 		end
 		if (k == "Neutral" or k == "TeamColor") and obj.ClassName == "Player" then
 			local ok, v = pcall(host.rawGet, obj, k)
@@ -2914,7 +2937,7 @@ return function(host, env, heartbeat, signal)
 	end)
 	-- Screen coordinates, above the inset that mouse input positions are below.
 	method("UserInputService", "GetMouseLocation", function()
-		return (headless.mouseLocation or Vector2.zero) + host.guiInset()
+		return host.pointed() + host.guiInset()
 	end)
 	local function product(_, id, kind)
 		local products = headless.products or {}
@@ -4103,11 +4126,14 @@ return function(host, env, heartbeat, signal)
 	end)
 	-- A player's Mouse follows the synthetic mouse (headless.moveMouse) and its
 	-- DataModel's CurrentCamera. X and Y are the mouse's position under the top bar,
-	-- and ViewSizeX and ViewSizeY the viewport below it. UnitRay is the camera's ray
+	-- or the last finger's to come down, move or lift since the mouse moved.
+	-- ViewSizeX and ViewSizeY are the viewport less the bar's height twice, as Studio
+	-- gave it on 2026-12-25 on a desktop and two phones. UnitRay is the camera's ray
 	-- through the mouse, as ScreenPointToRay gives it, and Origin a CFrame at its
 	-- start facing along it. Hit and Target are where that ray meets a part within
-	-- 1000 studs, as Workspace:Raycast finds it, ignoring TargetFilter and its
-	-- descendants; with nothing there Hit is 1000 studs along the ray and Target nil.
+	-- 2048 studs, as Workspace:Raycast finds it, ignoring the player's character, and
+	-- TargetFilter, with their descendants; with nothing there Hit is 10000 studs along
+	-- the ray and Target nil, as Studio had it on 2026-12-25.
 	-- Hit faces along the ray without the camera's roll, and TargetSurface is the
 	-- face the ray meets, Right with no target, as Roblox documents.
 	local mouseEvent, mouseKey
@@ -4125,24 +4151,28 @@ return function(host, env, heartbeat, signal)
 		if not camera then
 			return Ray.new(Vector3.zero, -Vector3.zAxis), nil
 		end
-		local at = headless.mouseLocation or Vector2.zero
+		local at = host.pointed()
 		return camera:ScreenPointToRay(at.X, at.Y), world
 	end
+	-- The last character each Mouse's player had.
+	local own = host.byObject()
 	local function mouseHit(mouse)
 		local ray, world = mouseRay(mouse)
 		if not world then
 			return ray, nil
 		end
 		local params = env.RaycastParams.new()
-		local filter = mouse.TargetFilter
-		if filter then
-			params.FilterDescendantsInstances = { filter }
+		local me = world:GetService("Players").LocalPlayer
+		local character = me and me.Character or own[mouse]
+		if character ~= own[mouse] then
+			host.keep(own, mouse, character)
 		end
-		return ray, world:GetService("Workspace"):Raycast(ray.Origin, ray.Direction * 1000, params)
+		params:AddToFilter(character or {})
+		params:AddToFilter(mouse.TargetFilter or {})
+		return ray, world:GetService("Workspace"):Raycast(ray.Origin, ray.Direction * 2048, params)
 	end
 	local function facing(at, direction)
-		local upward = if math.abs(direction.Unit.Y) > 0.999 then Vector3.zAxis else Vector3.yAxis
-		return CFrame.lookAt(at, at + direction, upward)
+		return CFrame.lookAt(at, at + direction)
 	end
 	local SURFACES = {
 		{ Vector3.xAxis, Enum.NormalId.Right },
@@ -4156,17 +4186,17 @@ return function(host, env, heartbeat, signal)
 		local world = worldOf(mouse)
 		local camera = world and world:GetService("Workspace").CurrentCamera
 		local size = if camera then camera.ViewportSize else Vector2.zero
-		return size - Vector2.new(0, host.guiInset().Y)
+		return size - host.guiInset() * 2
 	end
 	local MOUSE = {
 		X = {
 			function()
-				return (headless.mouseLocation or Vector2.zero).X // 1
+				return host.pointed().X // 1
 			end,
 		},
 		Y = {
 			function()
-				return (headless.mouseLocation or Vector2.zero).Y // 1
+				return host.pointed().Y // 1
 			end,
 		},
 		ViewSizeX = {
@@ -4193,7 +4223,7 @@ return function(host, env, heartbeat, signal)
 		Hit = {
 			function(mouse)
 				local ray, result = mouseHit(mouse)
-				return facing(if result then result.Position else ray.Origin + ray.Direction * 1000, ray.Direction)
+				return facing(if result then result.Position else ray.Origin + ray.Direction * 10000, ray.Direction)
 			end,
 		},
 		Target = {
@@ -7842,16 +7872,17 @@ return function(host, env, heartbeat, signal)
 	end)
 	local function project(cam, point)
 		local view = cam.ViewportSize
+		local whole, corner = host.wholeView(cam)
 		local pos = cam.CFrame:PointToObjectSpace(point)
 		local z = -pos.Z
-		local scale = view.Y / (2 * math.tan(math.rad(cam.FieldOfView / 2)) * z)
-		local x, y = view.X / 2 + pos.X * scale, view.Y / 2 - pos.Y * scale
+		local scale = whole.Y / (2 * math.tan(math.rad(cam.FieldOfView / 2)) * z)
+		local x, y = whole.X / 2 - corner.X + pos.X * scale, whole.Y / 2 - corner.Y - pos.Y * scale
 		return Vector3.new(x, y, z), z > 0 and x >= 0 and y >= 0 and x <= view.X and y <= view.Y
 	end
 	local function unproject(cam, x, y, depth)
-		local v = cam.ViewportSize
+		local v, corner = host.wholeView(cam)
 		local f = v.Y / (2 * math.tan(math.rad(cam.FieldOfView / 2)))
-		local d = cam.CFrame:VectorToWorldSpace(Vector3.new(x - v.X / 2, v.Y / 2 - y, -f)).Unit
+		local d = cam.CFrame:VectorToWorldSpace(Vector3.new(x + corner.X - v.X / 2, v.Y / 2 - y - corner.Y, -f)).Unit
 		-- Depth counts from the near plane.
 		local near = -cam.NearPlaneZ / d:Dot(cam.CFrame.LookVector)
 		return Ray.new(cam.CFrame.Position + d * (near + (depth or 0)), d)
@@ -7905,7 +7936,8 @@ return function(host, env, heartbeat, signal)
 	do
 		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
 		local function screen()
-			return headless.viewport or Vector2.new(1280, 720)
+			local safe = host.safeArea()
+			return safe.Max - safe.Min
 		end
 		-- A client's camera is 1 by 1, as the server's always is, until a frame is drawn
 		-- through it as the CurrentCamera. It keeps that size after another replaces it.
@@ -7970,12 +8002,12 @@ return function(host, env, heartbeat, signal)
 		local function angle(key)
 			return {
 				function(cam)
-					return Vector3.new(widen(key, cam.FieldOfView, cam.ViewportSize), 0, 0).X
+					return Vector3.new(widen(key, cam.FieldOfView, (host.wholeView(cam))), 0, 0).X
 				end,
 				function(cam, v)
 					expect(key, "number", v)
 					if v == v then
-						local fov = vertical(key, v, cam.ViewportSize)
+						local fov = vertical(key, v, (host.wholeView(cam)))
 						-- An angle no view has leaves the camera without one.
 						if fov == fov then
 							local other = if key == "MaxAxisFieldOfView" then "DiagonalFieldOfView" else "MaxAxisFieldOfView"
@@ -8090,9 +8122,9 @@ return function(host, env, heartbeat, signal)
 		return found
 	end)
 	-- ZoomToExtents keeps the camera's rotation and backs it away from the box's center
-	-- until a sphere around the box's world-aligned bounds fits the narrower field of
-	-- view, as Roblox does; the sphere's radius is at least half a stud. Focus moves to
-	-- the center.
+	-- until a sphere around the box's world-aligned bounds fits the screen's width, as
+	-- Studio did on 2026-12-25 whatever the height; the sphere's radius is at least
+	-- half a stud. Focus moves to the center.
 	method("Camera", "ZoomToExtents", function(cam, cf, size)
 		if typeof(cf) ~= "CFrame" then
 			error(`Unable to cast {typeof(cf)} to CoordinateFrame`, 2)
@@ -8102,10 +8134,9 @@ return function(host, env, heartbeat, signal)
 		local h, r, u, l = size:Abs() / 2, cf.RightVector, cf.UpVector, cf.LookVector
 		local bounds = r:Abs() * h.X + u:Abs() * h.Y + l:Abs() * h.Z
 		local radius = math.max(bounds.Magnitude, 0.5)
-		local view = cam.ViewportSize
-		local vertical = math.rad(cam.FieldOfView) / 2
-		local horizontal = math.atan(math.tan(vertical) * view.X / math.max(view.Y, 1))
-		local distance = radius / math.sin(math.min(vertical, horizontal))
+		local view = host.wholeView(cam)
+		local across = math.atan(math.tan(math.rad(cam.FieldOfView) / 2) * view.X / math.max(view.Y, 1))
+		local distance = radius / math.sin(across)
 		local rotation = cam.CFrame.Rotation
 		cam.CFrame = CFrame.new(cf.Position - rotation.LookVector * distance) * rotation
 		cam.Focus = CFrame.new(cf.Position)
