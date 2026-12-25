@@ -1908,16 +1908,16 @@ fn localization_tables_translators_and_country_regions() {
         t:SetEntries({
             { Key = "Prize", Source = "${Cash:fixed} cash and {Gems:int} jewels", Values = { es = "${Cash:num} dinero y {Gems:int} joyas" } },
             { Source = "Screen", Values = { es = "Pantalla" } },
-            { Source = "Screen", Context = "workspace.WindowScreen.SurfaceGui.TextLabel", Values = { es = "Mosquitero" } },
+            { Source = "Screen", Context = "Workspace.WindowScreen.SurfaceGui.TextLabel", Values = { es = "Mosquitero" } },
             { Key = "Place", Source = "I am from {1:translate}.", Values = { es = "Soy de {1:translate}." } },
             { Source = "Brazil", Values = { es = "Brasil", ["es-mx"] = "Brasil!" } },
-            { Key = "Stamp", Source = "{1:datetime}|{1:iso8601}|{1:shorttime}|{1:shortdatetime}|{1:shortdate}|{2:HEX}|{2:hex}|{3:hex}" },
+            { Key = "Stamp", Source = "{1:datetime}|{1:iso8601}|{1:shorttime}|{1:shortdatetime}|{1:shortdate}|{2:HEX}|{2:hex}|{3:hex}", Values = {} },
         })
         assert(#t:GetEntries() == 6 and t:GetEntries()[2].Context == "" and t:GetEntries()[5].Values["es-mx"] == "Brasil!")
-        assert(not pcall(t.SetEntries, t, { { Key = "a" }, { Key = "a" } }), "keys are unique")
+        assert(not pcall(t.SetEntries, t, { { Key = "a", Values = {} }, { Key = "a", Values = {} } }), "keys are unique")
         t.Parent = ls
         local es = ls:GetTranslatorForLocaleAsync("es")
-        assert(es.LocaleId == "es" and es:Translate(game, "Screen") == "Pantalla" and es:Translate(game, "Unknown") == "Unknown")
+        assert(es.LocaleId == "es" and es:Translate(game, "Screen") == "Mosquitero" and es:Translate(game, "Unknown") == "Unknown")
         local screen = Instance.new("Model")
         screen.Name = "WindowScreen"
         local gui = Instance.new("SurfaceGui")
@@ -1926,35 +1926,42 @@ fn localization_tables_translators_and_country_regions() {
         label.Parent = gui
         screen.Parent = workspace
         assert(es:Translate(label, "Screen") == "Mosquitero")
-        -- The closest context from the right wins over one sharing fewer names.
+        -- The context that ends most like the full name wins, letter by letter.
         t:SetEntryValue("", "Screen", "PlayerGui.ScreenGui.TextButton", "es", "Pantalla2")
         local otherLabel = Instance.new("TextLabel")
         otherLabel.Parent = Instance.new("ScreenGui")
         assert(es:Translate(otherLabel, "Screen") == "Mosquitero")
-        assert(es:FormatByKey("Prize", { Cash = 2500.5, Gems = 99.8 }) == "$2,500.50 dinero y 100 joyas")
-        assert(ls:GetTranslatorForLocaleAsync("fr"):FormatByKey("Prize", { Cash = -75.202844, Gems = 3 }) == "$-75.20 cash and 3 jewels")
+        assert(es:FormatByKey("Prize", { Cash = 2500.5, Gems = 99.8 }) == "$2.500,50 dinero y 100 joyas")
+        assert(ls:GetTranslatorForLocaleAsync("en-gb"):FormatByKey("Prize", { Cash = -75.202844, Gems = 3 }) == "$-75.20 cash and 3 jewels")
         assert(es:FormatByKey("Place", { "Brazil" }) == "Soy de Brasil.")
         assert(ls:GetTranslatorForLocaleAsync("es-MX"):Translate(game, "Brazil") == "Brasil!")
         assert(ls:GetTranslatorForLocaleAsync("es-es"):Translate(game, "Brazil") == "Brasil", "falls back to the language")
-        local stamp = es:FormatByKey("Stamp", { 1507642690, 1023, -1 })
-        assert(stamp == "2017-10-10 13:38:10|2017-10-10T13:38:10Z|1:38 PM|10/10/2017 1:38 PM|10/10/2017|3FF|3ff|ffffffffffffffff", stamp)
+        assert(not pcall(function() ls:GetTranslatorForLocaleAsync("fr"):FormatByKey("Prize", { Cash = 1, Gems = 3 }) end), "only the source language uses the source")
+        local stamp = ls:GetTranslatorForLocaleAsync("en-us"):FormatByKey("Stamp", { 1507642690, 1023, -1 })
+        assert(os.date("%Y-%m-%d %H", 1507642690) == "2017-10-10 13" and os.date("*t", 1507642690).hour == 13, "local time is UTC")
+        local at = DateTime.fromUnixTimestamp(1507642690)
+        local short, day = at:FormatLocalTime("LT", "en-us"), at:FormatLocalTime("L", "en-us")
+        assert(stamp == `2017-10-10 13:38:10|2017-10-10T13:38:10Z|{short}|{day} {short}|{day}|3FF|3ff|ffffffffffffffff`, stamp)
         assert(not pcall(es.FormatByKey, es, "Missing") and not pcall(es.FormatByKey, es, "Prize", { Cash = 1 }))
-        assert(not pcall(ls.GetTranslatorForLocaleAsync, ls, "not a locale"))
+        assert(not pcall(ls.GetTranslatorForLocaleAsync, ls, "x"))
+        -- A text is matched with a source's parameters, and its numbers rewritten.
+        assert(es:Translate(game, "I am from Brazil.") == "Soy de Brasil.")
         -- Editing entries by key, or by source and context.
         t:SetEntryValue("Prize", "", "", "ES", "")
-        assert(es:FormatByKey("Prize", { Cash = 1, Gems = 2 }) == "$1.00 cash and 2 jewels")
+        assert(not pcall(es.FormatByKey, es, "Prize", { Cash = 1, Gems = 2 }))
         t:SetEntryKey("", "Brazil", "", "Country")
         assert(not pcall(t.SetEntryKey, t, "Country", "", "", "Prize"))
         t:SetEntrySource("Country", "", "", "Brasil")
         t:SetEntryExample("Country", "", "", "a place")
         t:SetEntryContext("Country", "", "", "Workspace")
-        local e = t:GetEntries()[5]
+        local e = t:GetEntries()[6]
         assert(e.Key == "Country" and e.Source == "Brasil" and e.Example == "a place" and e.Context == "Workspace")
         t:RemoveTargetLocale("es")
         assert(es:Translate(game, "Screen") == "Screen")
         t:RemoveEntry("", "Screen", "")
         t:RemoveEntryValue("Country", "", "", "es-mx")
-        assert(#t:GetEntries() == 6 and next(t:GetEntries()[4].Values) == nil)
+        local list = t:GetEntries()
+        assert(#list == 6 and list[5].Key == "Country" and next(list[5].Values) == nil)
         assert(#t:Clone():GetEntries() == 6, "entries are kept in Contents")
         -- A table's translator searches it, then its ancestor tables.
         local inner = Instance.new("LocalizationTable")
@@ -15687,7 +15694,7 @@ fn text_objects_report_rendered_text_bounds_and_fonts() {
             local l = Instance.new("TextLabel")
             l.Text = "Play"
             l.Parent = screen
-            local translated = l.LocalizedText == "Jugar" and l.ContentText == "Jugar"
+            local translated = l.LocalizedText == "Jugar" and l.ContentText == "Play"
             screen.AutoLocalize = false
             return translated and l.LocalizedText == "Play"
         ]]))

@@ -501,3 +501,13 @@ seats: the character stored, client: the client's copy hears Sit first
 seats: Health 0: the dead character's root rests a little further from the seat
 seats: Sit without the Seated state, client: the client's own copy still enters Seated in Studio
 seats: and with it again, client: the same
+localized: renamed: a label's text is looked up when it is first read or drawn, not when it is first shown
+localized: the service's tables: the same
+localized: where it is: a text that has been shown keeps its TextBounds where nothing shows it
+bumps: falls and rests: the box bounces five times before it rests, not six
+bumps3: touching, joined by RodConstraint: the rod pushes the two apart in the first frame in Studio
+bumps3: heard, joined by CylindricalConstraint: how the joint pushes two overlapping parts apart
+bumps3: heard, joined by PrismaticConstraint: the same
+bumps3: heard, joined by SpringConstraint: the same
+bumps4: R15, dead: how the limbs of the body lie
+bumps4: VelocityMotor holds: how far a loose part has fallen after half a second

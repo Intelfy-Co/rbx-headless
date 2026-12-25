@@ -708,19 +708,17 @@ return function(host, env, heartbeat)
 			end
 			return nil
 		end
-		-- An entry's source is its text in the table's own language.
 		method("LocalizationTable", "SetEntry", function(t, key, locale, text)
 			local list = t:GetEntries()
 			local e = entry(list, key)
 			if not e then
 				e = { Key = key, Source = "", Context = "", Example = "", Values = {} }
 				table.insert(list, e)
+				-- A new entry's first text is its source, in the table's own language.
+				e.Source = if string.lower(locale) == t.SourceLocaleId then text else ""
 			end
 			locale = string.lower(locale)
 			e.Values[locale] = text
-			if locale == string.lower(t.SourceLocaleId) then
-				e.Source = text
-			end
 			t:SetEntries(list)
 		end)
 		method("LocalizationTable", "GetString", function(t, locale, key)
@@ -730,7 +728,7 @@ return function(host, env, heartbeat)
 			end
 			local text = e.Values[string.lower(locale)]
 			if not text then
-				error(`LocalizationTable or parent tables do not contain a translation for key "{key}" and locale "{locale}"`, 0)
+				error(`LocalizationTable entry with key "{key}" does not contain locale "{locale}"`, 0)
 			end
 			return text
 		end)

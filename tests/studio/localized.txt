@@ -1,0 +1,27 @@
+the player's language = en-us | en-us | en-us
+defaults = true nil true nil "" "Label"
+a TextLabel = Hola: Hello~Hola~true ; hola: hola~hola~true ; Hola : Hello ~Hola ~true ; Monedas: 1.234,50: Coins: 1,234.50~Monedas: 1.234,50~true ; Hola Ana: Hello Ana~Hola Ana~true ; Jugar: Play~Jugar~true ; Malo 5: Malo 5~Malo 5~true ; Nada: Nada~Nada~true ; None: None~None~true ; : ~~false ; Label: Label~Label~true ; Button: Button~Button~true
+a TextButton = Hola: Hello~Hola~true ; hola: hola~hola~true ; Hola : Hello ~Hola ~true ; Monedas: 1.234,50: Coins: 1,234.50~Monedas: 1.234,50~true ; Hola Ana: Hello Ana~Hola Ana~true ; Jugar: Play~Jugar~true ; Malo 5: Malo 5~Malo 5~true ; Nada: Nada~Nada~true ; None: None~None~true ; : ~~false ; Label: Label~Label~true ; Button: Button~Button~true
+a TextBox ERR = LocalizedText is not a valid member of TextBox "Players.ME.PlayerGui.ScreenGui.TextBox"
+a box's placeholder ERR = LocalizedText is not a valid member of TextBox "Players.ME.PlayerGui.ScreenGui.TextBox"
+rich text = Rich~Rico~true ; <i>Rich</i>~<b>Rico</b>~true ; Rich~Rico~true ; Rich~Rico~true ; Hello~Hola~true ; <b>Hola</b>~<b>Hola</b>~true
+contexts by name = Play Play a game Play
+renamed = [1 Play~Jugar~true Play~Jugar~true] [2 C:Hola Hello~Hola~true Hello~Hola~true] [3 C:Jugar Play a game~Jugar~true Play a game~Jugar~true]
+its text changes = [1 C:Adiós Goodbye~Adiós~true Goodbye~Adiós~true] [2 C:x x~x~true x~x~true] [3 C:Hello Hello~Hello~true Hello~Hello~true] [4 C:Hola Hello~Hola~true Hello~Hola~true]
+AutoLocalize = [1 Hola~Hola~true Hola~Hola~true] [2 Hello~Hola~true Hello~Hola~true] [3 Hola~Hola~true Hola~Hola~true] [4 Hello~Hola~true Hello~Hola~true] [5 Hola~Hola~true Hola~Hola~true] [6 Hello~Hola~true Hello~Hola~true]
+RootLocalizationTable = [1 A~Hola~true A~Hola~true] [2 A~Hola~true A~Hola~true] [3 B~Hola~true B~Hola~true] [4 B~Hola~true B~Hola~true] [5 A~Hola~true A~Hola~true] [6 B~Hola~true B~Hola~true] [7 A~Hola~true A~Hola~true] [8 Hola~Hola~true Hola~Hola~true]
+the table changes = [1 Hey~Hola~true Hey~Hola~true] [2 Hey~Hola~true Hey~Hola~true] [3 Hola~Hola~true Hola~Hola~true] [4 Hello~Hola~true Hello~Hola~true] [5 Hello~Hola~true Hello~Hola~true] [6 C:Adiós Goodbye~Adiós~true Goodbye~Adiós~true] [7 C:Hola Hello~Hola~true Hello~Hola~true]
+tables in tables = low bye top top bye top
+an inner table lacks it = Hola~Hola~true
+the service's tables = [1 Hola~Hola~true Hola~Hola~true] [2 C:Adiós Goodbye~Adiós~true Goodbye~Adiós~true] [3 C:Hola Hello~Hola~true Hello~Hola~true] [4 Hello~Hola~true Hello~Hola~true] [5 Hello~Hola~true Hello~Hola~true] [6 C:Adiós Adiós~Adiós~true Adiós~Adiós~true]
+a named table and the service's = named Adiós
+where it is = Hola~Hola~false ; Hola~Hola~false ; PlayerGui:Hello~Hola~true ; ReplicatedStorage:Hola~Hola~true ; Workspace:Hello~Hola~true ; StarterGui:Hola~Hola~true ; Hola~Hola~false
+folders and disabled guis = Hello~Hola~true Hello~Hola~true Hello~Hola~true
+a SurfaceGui = Hello~Hola~true
+a BillboardGui = Hello~Hola~true
+a template's error = Malo 5~Malo 5~true
+measured in the player's language = 170
+words in a long text = Hola
+Adiós~Hola
+Adiós~true
+GetTranslatorForPlayer = en-us Hello

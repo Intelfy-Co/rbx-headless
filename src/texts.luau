@@ -240,7 +240,8 @@ return function(host, method, env)
 		return Vector2.new(w, h)
 	end)
 	-- LocalizedText is the Text, translated on a client when AutoLocalize is on for the
-	-- object and its GUI ancestors; ContentText is that text without rich text markup.
+	-- object and its GUI ancestors, and what is shown; ContentText is the Text itself
+	-- without rich text markup, which is also what a translation is looked up for.
 	-- TextBounds and TextFits are what the text comes to for objects under a PlayerGui,
 	-- where Roblox renders them, and are zero and false elsewhere. Font follows
 	-- FontFace. No text is shaped, so OpenTypeFeaturesError stays empty, as on a label
@@ -248,12 +249,15 @@ return function(host, method, env)
 	local function localized(o)
 		local root = o:FindFirstAncestorOfClass("DataModel")
 		local gui = o:FindFirstAncestorOfClass("PlayerGui")
-		local player = gui and gui.Parent
+		-- A client also shows what stands in its Workspace.
+		local player = if gui
+			then gui.Parent
+			else root and root ~= env.game and o:FindFirstAncestorOfClass("Workspace") and root:GetService("Players").LocalPlayer
 		-- A new object's default text is not localized until something shows it.
 		if root == nil and (o.Text == "Label" or o.Text == "Button") then
 			return ""
 		end
-		if root == nil or root == game or not (player and player:IsA("Player")) then
+		if root == nil or root == env.game or not (player and player:IsA("Player")) then
 			return o.Text
 		end
 		local at = o
@@ -263,14 +267,16 @@ return function(host, method, env)
 			end
 			at = at.Parent
 		end
-		return host.autoLocalize(o, player, o.Text)
+		local source = if o.RichText then plain(o.Text) else o.Text
+		local text = host.autoLocalize(o, player, source, root)
+		return if text == source then o.Text else text
 	end
 	local function shown(o)
 		local text = localized(o)
 		return if text == "" then o.Text else text
 	end
 	local function content(o)
-		return if o.RichText then plain(shown(o)) else shown(o)
+		return if o.RichText then plain(o.Text) else o.Text
 	end
 	-- A UITextSizeConstraint keeps the size drawn within MinTextSize and MaxTextSize,
 	-- whatever a UIScale makes of it.
@@ -367,7 +373,11 @@ return function(host, method, env)
 	end
 	local function bounds(o)
 		if not o:FindFirstAncestorOfClass("PlayerGui") then
-			return Vector2.zero, false
+			-- A client also draws what stands in its Workspace.
+			local root = o:FindFirstAncestorOfClass("DataModel")
+			if not root or root == env.game or not o:FindFirstAncestorOfClass("Workspace") then
+				return Vector2.zero, false
+			end
 		end
 		local box = host.textBox(o)
 		local w, h, fits = extent(o, box.X, box.Y)
@@ -487,7 +497,13 @@ return function(host, method, env)
 		},
 	}
 	for _, class in { "TextLabel", "TextButton", "TextBox" } do
-		derive(class, entries)
+		local own = entries
+		if class == "TextBox" then
+			-- A box shows its translation, but does not tell it.
+			own = table.clone(entries)
+			own.LocalizedText = nil
+		end
+		derive(class, own)
 	end
 	local function stored(key, default)
 		return {

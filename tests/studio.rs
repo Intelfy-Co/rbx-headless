@@ -38,7 +38,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 128] = [
+const FILES: [(&str, &str, Ran); 138] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -85,6 +85,11 @@ const FILES: [(&str, &str, Ran); 128] = [
     ("writes", "writes", Server),
     ("reports", "reports", Server),
     ("spawns", "spawns", Joined),
+    ("stands", "stands", Joined),
+    ("bumps", "bumps", Joined),
+    ("bumps2", "bumps2", Joined),
+    ("bumps3", "bumps3", Joined),
+    ("bumps4", "bumps4", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),
     ("gear", "gear", Joined),
@@ -204,6 +209,11 @@ const FILES: [(&str, &str, Ran); 128] = [
     ("buttons", "buttons-tablet", TABLET),
     ("touches", "touches", PHONE),
     ("touches", "touches-tablet", TABLET),
+    ("translations", "translations", Server),
+    ("dialects", "dialects", Server),
+    ("templates", "templates", Server),
+    ("localized", "localized", Client),
+    ("localized2", "localized2", Client),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds

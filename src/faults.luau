@@ -746,6 +746,11 @@ return function(host, env, phases)
 			return if x ~= x then 0 elseif x < 0 then math.max(math.floor(x * 256), -INT) % 256 else math.min(math.floor(x * 256), 255)
 		end
 		FILTERS = {
+			SourceLocaleId = {
+				LocalizationTable = function(_, v)
+					return (string.gsub(string.lower(v), "_", "-"))
+				end,
+			},
 			-- An action's CFrame type is not switched on yet.
 			Type = {
 				InputAction = function(_, v)
@@ -948,6 +953,7 @@ return function(host, env, phases)
 	end
 	FILTERS.SourceInstance, FILTERS.TargetInstance = { Wire = wired }, { Wire = wired }
 	local TAKES = {
+		SourceLocaleId = "string",
 		Type = "EnumItem",
 		ProjectionType = "EnumItem",
 		OrthographicMode = "EnumItem",

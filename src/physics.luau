@@ -61,7 +61,8 @@ return function(host, env, world, heartbeat, signal)
 	local after = {}
 	host.rawGet, host.rawSet, host.afterWrite = get, set, after
 	-- Hooks of these keys are also told whether the property had that value already.
-	host.compared = {}
+	-- Writing what a part already has starts no touch over.
+	host.compared = { CanCollide = true, CanTouch = true, CollisionGroup = true, Shape = true, Anchored = true }
 	-- A derived property's reader returns this for a nil value, which would otherwise
 	-- fall through to the instance model.
 	host.derivedNil = table.freeze({})
@@ -789,15 +790,28 @@ return function(host, env, world, heartbeat, signal)
 			local original = ws ~= world and host.original(obj)
 			local at = if original and not host.own.ids[obj] then original.CFrame else obj.CFrame
 			local keys = host.viewed(ws, host.overlap, at, obj.Size + Vector3.one * 0.01, shape(obj))
-			local still = host.isGrounded(obj)
+			local still, solid = host.isGrounded(obj), obj.CanCollide
+			local tight
 			for _, id in keys do
 				local other = seenPart(ws, id)
 				if
 					other
 					and other ~= obj
 					and not (still and (terrainParts[id] or host.isGrounded(other)))
-					and (terrainParts[id] or host.assembly(obj) ~= host.assembly(other))
+					and (terrainParts[id] or (host.assembly(obj) ~= host.assembly(other) and not host.keptApart(obj, other)))
 				then
+					-- What does not collide touches only where it overlaps.
+					if not terrainParts[id] and not (solid and other.CanCollide) then
+						if not tight then
+							tight = {}
+							for _, k in host.viewed(ws, host.overlap, at, (obj.Size - Vector3.one * 0.001):Max(Vector3.zero), shape(obj)) do
+								tight[k] = true
+							end
+						end
+						if not tight[id] then
+							continue
+						end
+					end
 					current[other] = id
 				end
 			end
@@ -817,17 +831,20 @@ return function(host, env, world, heartbeat, signal)
 	-- meeting goes on in silence while either part's CanTouch is off, and starts over
 	-- when a part's CanCollide, CanQuery or assembly changes, or, between parts that
 	-- collide, when CanTouch comes back on, as Studio playtests showed on 2026-12-22.
-	-- A listener that is new to a pair that collides starts its meeting over too.
+	-- So does a part that had no listener before, one that leaves the Workspace and comes
+	-- back at once, and one that goes so far and back at once that the two shared no cell
+	-- of the grid between, as a playtest showed on 2026-12-25.
 	local meetings, met, round = {}, {}, 0
+	-- What a part that collides was touching already when it was first listened to.
+	local before = setmetatable({}, { __mode = "k" })
 	-- When each part first touched or was listened to, by its ID then, which it keeps
 	-- when it leaves the Workspace and comes back.
 	local ranks = setmetatable({}, { __mode = "k" })
 	-- What a meeting starts over with when it changes.
 	local function standing(a, b)
-		local solid = a.CanCollide and b.CanCollide
 		return {
-			solid and host.listened(a),
-			solid and host.listened(b),
+			host.listened(a),
+			host.listened(b),
 			a.CanCollide,
 			a.CanQuery,
 			b.CanCollide,
@@ -887,6 +904,7 @@ return function(host, env, world, heartbeat, signal)
 						told = {},
 						order = { math.min(x, y), math.max(x, y) },
 					}
+					m.old = (before[obj] and before[obj][other]) or (before[other] and before[other][obj])
 					table.insert(meetings, m)
 					met[obj] = met[obj] or {}
 					met[other] = met[other] or {}
@@ -895,12 +913,15 @@ return function(host, env, world, heartbeat, signal)
 				m.round, m.stood = round, stoodOn[other]
 			end
 		end
+		table.clear(before)
 		local ended, begun = {}, {}
 		for i = #meetings, 1, -1 do
 			local m = meetings[i]
 			local a, b = m[1], m[2]
 			local over = m.round ~= round
 			local quiet = not (a.CanTouch and b.CanTouch)
+			local broken = m.broken
+			m.broken = nil
 			if over then
 				table.remove(meetings, i)
 				met[a][b], met[b][a] = nil, nil
@@ -912,6 +933,13 @@ return function(host, env, world, heartbeat, signal)
 				end
 			elseif not quiet then
 				local now = standing(a, b)
+				over = broken
+				-- One that can touch again hears of what it is in anew.
+				for i in if m.quiet then { 1, 2 } else {} do
+					if m.off[i] then
+						m.told[i * 2 - 1], m.told[i * 2] = nil, nil
+					end
+				end
 				if m.quiet and not m.stood and a.CanCollide and b.CanCollide then
 					over = true
 				end
@@ -924,11 +952,12 @@ return function(host, env, world, heartbeat, signal)
 			end
 			m.quiet = quiet
 			if quiet then
+				m.off = { not a.CanTouch, not b.CanTouch }
 				continue
 			end
-			if over and next(m.told) then
+			if (over and next(m.told)) or m.old then
 				table.insert(ended, 1, m)
-				m.told = {}
+				m.told, m.old = {}, nil
 			end
 			if m.round == round then
 				for i, one in { a, b } do
@@ -941,7 +970,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		for _, m in ended do
 			for i = 1, 2 do
-				if contacts[m[i]] then
+				if contacts[m[i]] and not host.deaf(m[i]) then
 					hear(m[i], "TouchEnded", m[3 - i])
 				end
 			end
@@ -976,6 +1005,78 @@ return function(host, env, world, heartbeat, signal)
 			table.clear(met)
 			connection:Disconnect()
 			connection = nil
+		end
+	end
+	-- What a part that collides touches as its first listener comes, if both were there
+	-- for the last step, had met: it hears that end, and then begin.
+	function host.heardFirst(part)
+		local last, id = host.stepped or 0, ids[part]
+		if not id or id > last or not part.CanCollide or not part.CanTouch then
+			return
+		end
+		local list
+		for other, otherId in touching(part) do
+			if otherId <= last and (terrainParts[otherId] or other.CanCollide) then
+				list = list or {}
+				list[other] = true
+			end
+		end
+		before[part] = list
+	end
+	do
+		-- The grid's cells are 8 studs wide, or twice as wide until they are at least half
+		-- as wide as the larger part.
+		local function parted(a, b)
+			local function half(p)
+				local cf, size = p.CFrame, p.Size
+				return ((cf.XVector * size.X):Abs() + (cf.YVector * size.Y):Abs() + (cf.ZVector * size.Z):Abs()) / 2 + Vector3.one * 0.01
+			end
+			local ha, hb = half(a), half(b)
+			local widest, cell = math.max(ha.X, ha.Y, ha.Z, hb.X, hb.Y, hb.Z), 8
+			while cell < widest do
+				cell *= 2
+			end
+			local pa, pb = a.Position, b.Position
+			local low, high = ((pa - ha) / cell):Floor(), ((pa + ha) / cell):Floor()
+			local low2, high2 = ((pb - hb) / cell):Floor(), ((pb + hb) / cell):Floor()
+			return low.X > high2.X
+				or low2.X > high.X
+				or low.Y > high2.Y
+				or low2.Y > high.Y
+				or low.Z > high2.Z
+				or low2.Z > high.Z
+		end
+		local function broken(p, moved)
+			for other, m in met[p] or {} do
+				if not m.quiet and (not moved or (not other:IsA("Terrain") and parted(p, other))) then
+					m.broken = true
+				end
+			end
+		end
+		function host.unmeets(o, key, same)
+			if same or not next(met) then
+				return
+			elseif key == "Parent" then
+				if met[o] and not o.Parent then
+					broken(o)
+				elseif not o.Parent and not host.isDestroyed(o) and not isPart(o) then
+					for _, d in o:GetDescendants() do
+						if met[d] then
+							broken(d)
+						end
+					end
+				end
+			elseif key ~= "CFrame" then
+				if met[o] then
+					broken(o)
+				end
+			elseif isPart(o) then
+				for _, p in host.assemblyParts(o) do
+					if met[p] then
+						broken(p, true)
+					end
+				end
+			end
 		end
 	end
 	function sampled()
@@ -1498,6 +1599,10 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		host.watchChanges(host.collections(host, env, heartbeat, host.isDestroyed))
+		host.watchChanges(
+			host.unmeets,
+			{ Parent = true, CFrame = true, CanTouch = true, CanCollide = true, CollisionGroup = true, Shape = true, Anchored = true }
+		)
 	end
 	local function clear(o)
 		local children = o:GetChildren()
@@ -1829,6 +1934,7 @@ return function(host, env, world, heartbeat, signal)
 				"wraps",
 				"layout",
 				"texts",
+				"words",
 				"carets",
 				"pictures",
 				"views",
@@ -2808,8 +2914,10 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end)
 	-- The highest top among other parts and terrain that the model's parts
-	-- would overlap after moving by offset, or nil when nothing is in the way.
-	local function obstruction(list, own, offset)
+	-- would overlap after moving by offset, or nil when nothing is in the way. `solid`
+	-- leaves out parts that do not collide, and "both" those that the part would not
+	-- collide with.
+	local function obstruction(list, own, offset, solid)
 		local highest
 		for _, p in list do
 			local cf, size = p.CFrame + offset, (p.Size - Vector3.one * 0.02):Max(Vector3.zero)
@@ -2817,9 +2925,13 @@ return function(host, env, world, heartbeat, signal)
 			for _, id in host.overlap(cf, size, shape(p)) do
 				local other, mat = parts[id], terrainParts[id]
 				local y
+				local free = solid and other and not (mat or other.CanCollide)
+				if solid == "both" and other then
+					free = free or not p.CanCollide or not host.collidable(host.groupOf(p), if mat then "Default" else host.groupOf(other))
+				end
 				if mat then
-					y = if mat == Enum.Material.Water then nil else host.terrainTop(id, cf, size)
-				elseif other and not own[other] and other.Parent then
+					y = if free or mat == Enum.Material.Water then nil else host.terrainTop(id, cf, size)
+				elseif other and not own[other] and other.Parent and not free then
 					y = top(other.CFrame, other.Size)
 				end
 				if y and (not highest or y > highest) then
@@ -2838,7 +2950,7 @@ return function(host, env, world, heartbeat, signal)
 		flush()
 		local rise, highest = 0, nil
 		for _ = 1, 100 do
-			local now = obstruction({ part }, own, Vector3.yAxis * rise)
+			local now = obstruction({ part }, own, Vector3.yAxis * rise, true)
 			if not now then
 				break
 			end
@@ -2866,7 +2978,7 @@ return function(host, env, world, heartbeat, signal)
 		flush()
 		local offset = position - root.Position
 		for _ = 1, 100 do
-			local highest = obstruction(list, own, offset)
+			local highest = obstruction(list, own, offset, "both")
 			if not highest then
 				break
 			end
@@ -3635,7 +3747,7 @@ return function(host, env, world, heartbeat, signal)
 	-- Joints and constraints are active when they and both parts they connect are in
 	-- the same WorldRoot, and they are enabled. Rigid joints connect parts into
 	-- GetConnectedParts' assemblies.
-	local RIGID = { Weld = true, Snap = true, ManualWeld = true, Motor = true, Motor6D = true, WeldConstraint = true, RigidConstraint = true }
+	local RIGID = { Weld = true, Snap = true, Glue = true, ManualWeld = true, ManualGlue = true, Motor = true, Motor6D = true, WeldConstraint = true, RigidConstraint = true }
 	-- Enabled kinematic AnimationConstraints join parts as Motor6Ds do.
 	-- Non-kinematic ones drive bodies with forces instead (see the dynamics below).
 	function host.rigidJoint(o)
@@ -4340,25 +4452,44 @@ return function(host, env, world, heartbeat, signal)
 		local root = assembly(p)
 		impulse(p, j, (position - root.Position):Cross(j), position)
 	end)
-	-- Parts that overlap this one, can collide and are not in its assembly. Parts that
-	-- only share a face are not touching.
+	-- Parts that overlap this one, of its own assembly too, while the two collide or one
+	-- of them holds a TouchInterest and both can touch. Parts that only share a face are
+	-- not touching.
 	method("BasePart", "GetTouchingParts", function(p)
 		local ws = p:FindFirstAncestorOfClass("Workspace")
-		local touchable = p.CanCollide or host.listened(p)
-		if not ws or not touchable then
+		local solid, listened, touchable = p.CanCollide, host.listened(p), p.CanTouch
+		if not ws or not (solid or touchable) then
 			return {}
 		end
 		local params = params()
-		params.RespectCanCollide, params.CollisionGroup = true, host.groupOf(p)
-		local _, own = assembly(p)
-		params.FilterDescendantsInstances = own
-		local size = (p.Size - Vector3.one * 0.002):Max(Vector3.zero)
-		local found = overlap(ws, p.CFrame, size, shape(p), params, p)
+		params.BruteForceAllSlow = host.brute == true
+		params.CollisionGroup = host.groupOf(p)
+		local size = (p.Size - Vector3.one * 0.001):Max(Vector3.zero)
+		local found = {}
+		for _, other in overlap(ws, p.CFrame, size, shape(p), params, p) do
+			if
+				other ~= p
+				and other.ClassName ~= "Terrain"
+				and (
+					(touchable and (listened or host.listened(other)) and other.CanTouch)
+					or (
+						solid
+						and other.CanCollide
+						and host.collidable(host.groupOf(p), host.groupOf(other))
+						and not host.keptApart(p, other, true)
+					)
+				)
+			then
+				table.insert(found, other)
+			end
+		end
 		-- It touches Terrain where it crosses the surface.
-		for _, id in host.viewed(ws, host.overlap, p.CFrame, size, shape(p)) do
-			if terrainParts[id] == true then
-				table.insert(found, visible(ws, id))
-				break
+		if solid or listened then
+			for _, id in host.viewed(ws, host.overlap, p.CFrame, size, shape(p)) do
+				if terrainParts[id] == true then
+					table.insert(found, visible(ws, id))
+					break
+				end
 			end
 		end
 		return found
@@ -7096,6 +7227,20 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
+		local function joined()
+			if not listed then
+				listed = {}
+				for _, o in items() do
+					if JOINED[native(o, "ClassName")] then
+						table.insert(listed, o)
+					end
+				end
+			end
+			return listed
+		end
+		if not client then
+			host.joinList = joined
+		end
 		local function rejoin()
 			rejoining = false
 			table.clear(stale)
@@ -7126,15 +7271,7 @@ return function(host, env, world, heartbeat, signal)
 			-- Enabled NoCollisionConstraints in the Workspace keep their two parts in it
 			-- from colliding; a character's body stands for its HumanoidRootPart.
 			local apart = {}
-			if not listed then
-				listed = {}
-				for _, o in items() do
-					if JOINED[native(o, "ClassName")] then
-						table.insert(listed, o)
-					end
-				end
-			end
-			local all = listed
+			local all = joined()
 			-- The attachments and parts that a joint takes its frames from.
 			local function frames(c)
 				framed.center = framed.center or (c.ClassName == "AlignPosition" and c.ApplyAtCenterOfMass)
@@ -7792,6 +7929,7 @@ return function(host, env, world, heartbeat, signal)
 			if rejoining then
 				rejoin()
 			end
+			host.stepped = nextId
 			if not client then
 				sim.sides.settle()
 			end
@@ -11451,7 +11589,7 @@ return function(host, env, world, heartbeat, signal)
 					spot += Vector3.new(aside.X, size.Y / 2, aside.Z)
 				end
 				local look = at.LookVector * Vector3.new(1, 0, 1)
-				turn = if look.Magnitude > 1e-3 then CFrame.lookAlong(Vector3.zero, look) else turn
+				turn = if look ~= Vector3.zero then CFrame.lookAlong(Vector3.zero, look) else turn
 			end
 			model:PivotTo(if primary then turn + spot else model:GetPivot() + (spot - from))
 			local top = spawn and host.clearTop(model, root)

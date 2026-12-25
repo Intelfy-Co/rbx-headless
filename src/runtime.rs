@@ -785,6 +785,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "translations",
+        lua.load(include_str!("words.luau"))
+            .set_name("@words")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "caretEngine",
         lua.load(include_str!("carets.luau"))
             .set_name("@carets")

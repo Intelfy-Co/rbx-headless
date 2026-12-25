@@ -820,6 +820,14 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 728. [x] **Render steps recorded.** 46 cases of BindToRenderStep and RunService's events (`renders`), all of which matched already.
 729. [x] **A VirtualInput's odd keys and pointer actions.** Gamepad, mouse and touch KeyCodes sent as keys come from the keyboard, ButtonSelect is allowed and Thumbstick1 is not, pointer actions of one frame make one event, and the mouse is at -1, -1 until it first moves (`keycodes`, `padkeys`).
 
+730. [x] **Translation by Studio's rules.** LocalizationTables, Translators and the text of localized interfaces follow 735 recorded cases (`translations`, `dialects`, `templates`, `localized`), all but three: dialects stand in for one another, contexts match by their ending, sources with parameters match whole texts, and numbers and dates are written as each language does. Of the first 292 cases, 97 matched before.
+
+731. [x] **Spawning by Studio's rules.** 44 recorded cases (`stands`) match: where a character starts on spawns of each size and turn, which spawn it takes by team, colour and RespawnLocation, ForceFields and damage, touched team spawns, and what a respawn takes from the PlayerGui and Backpack. A block that does not collide no longer lifts a character off its spawn.
+732. [x] **Touches that start over.** Touched and TouchEnded follow 224 recorded cases (`bumps`), all but seven: a touch ends and begins again when a part gets its first listener, changes how it collides, or leaves and comes back within a frame, zones touch only what overlaps them, and pinned parts do not touch.
+733. [x] **What GetTouchingParts and MoveTo go by.** `GetTouchingParts` lists parts of the same assembly and what a TouchInterest reaches, `Model:MoveTo` rises only over what the model would collide with, and Glue and ManualGlue hold parts together.
+
+734. [x] **`os.date` in UTC.** Local dates are UTC and follow the virtual clock, as on a Roblox server, so a run gives the same answers on every machine.
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.

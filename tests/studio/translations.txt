@@ -1,0 +1,299 @@
+defaults = LocalizationTable | en-us | empty | 0
+SetEntries, nothing = nil | empty
+SetEntries, one = nil | [a|A|||es=Á]
+SetEntries, without Key = nil | [|A|||es=Á]
+SetEntries, without Source = nil | [a||||es=Á]
+SetEntries, without either = !Entry at index 1 had invalid Key/Source/Context: Cannot create entry with empty source text and no key. | [old|Old|||es=o]
+SetEntries, without Values = !Entry at index 1 had was missing "Values". | [old|Old|||es=o]
+SetEntries, no values = nil | [a|A|||]
+SetEntries, upper locale = nil | [a|A|||es-es=x]
+SetEntries, one key twice = !Entry at index 2 has the same (key) or (key,source,context) tuple as another entry. key: "a", source: "B", context: "" | [old|Old|||es=o]
+SetEntries, one source twice = nil | [|A|||es=1]
+SetEntries, a source twice, one key = nil | [|A|||es=1] [k|A|||es=2]
+SetEntries, a source in two contexts = nil | [|A|x||es=1] [|A|y||es=2]
+SetEntries, extra fields = nil | [a|A|||es=x]
+SetEntries, a number key = !Entry at index 1 had invalid Key/Source/Context: Entry at index 1 "Key" was not a string. | [old|Old|||es=o]
+SetEntries, a number source = !Entry at index 1 had invalid Key/Source/Context: Entry at index 1 "Source" was not a string. | [old|Old|||es=o]
+SetEntries, a number value = !Entry at index 1 "es" was not a string. | [old|Old|||es=o]
+SetEntries, Values a string = !Entry at index 1 ["Values"] was not a table. | [old|Old|||es=o]
+SetEntries, an array of values = !Entry at index 1 ["Values"] was not a table. | [old|Old|||es=o]
+SetEntries, an entry a string = !Entry at index 1 was not a table. | [old|Old|||es=o]
+SetEntries, a dictionary = !entries was not an array. | [old|Old|||es=o]
+SetEntries, a hole = nil | [a|A|||]
+SetEntries, an odd locale = nil | [a|A|||es-mx=y,not a locale=x]
+SetEntries, example = nil | [a|A|c.d|ex|es=x]
+SetEntries with string 1 = !entries was not an array. | [old|Old|||es=o]
+SetEntries with number 2 = !entries was not an array. | [old|Old|||es=o]
+SetEntries with boolean 3 = !entries was not an array. | [old|Old|||es=o]
+SetEntries with nil = !Argument 1 missing or nil | [old|Old|||es=o]
+SetEntries with none = !Argument 1 missing or nil | [old|Old|||es=o]
+1 SetEntryValue("k", "", "", "es", "H2") = nil | [k|Hello|a.b|ex|es=H2,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+2 SetEntryValue("k", "Hello", "a.b", "de", "Hallo") = nil | [k|Hello|a.b|ex|de=Hallo,es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+3 SetEntryValue("k", "Other", "zz", "es", "H3") = nil | [k|Hello|a.b|ex|es=H3,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+4 SetEntryValue("", "Bye", "", "es", "A2") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=A2] [|Bye|x.y||es=Chao]
+5 SetEntryValue("", "Bye", "x.y", "es", "A3") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=A3]
+6 SetEntryValue("", "Hello", "a.b", "es", "H4") = nil | [|Hello|a.b||es=H4] [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+7 SetEntryValue("", "Hello", "", "es", "H5") = nil | [|Hello|||es=H5] [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+8 SetEntryValue("new", "New", "", "es", "N") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao] [new|New|||es=N]
+9 SetEntryValue("new", "", "", "es", "N") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao] [new||||es=N]
+10 SetEntryValue("", "", "", "es", "N") = !Cannot create entry with empty source text and no key. | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+11 SetEntryValue("k", "Hello", "a.b", "ES", "U") = nil | [k|Hello|a.b|ex|es=U,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+12 SetEntryValue("k", "Hello", "a.b", "es", "") = nil | [k|Hello|a.b|ex|fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+13 SetEntryValue("k", "Hello", "a.b", "", "x") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+14 SetEntryValue("k", "Hello", "a.b", "en-us", "x") = nil | [k|Hello|a.b|ex|en-us=x,es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+15 SetEntryValue(5, "Hello", "a.b", "es", "x") = nil | [5|Hello|a.b||es=x] [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+16 SetEntryValue("k", "Hello", "a.b", "es") = !Argument 5 missing or nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+17 SetEntryValue("k", "Hello", "a.b", "es", 7) = nil | [k|Hello|a.b|ex|es=7,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+18 SetEntryValue(nil, "Hello", "a.b", "es", "x") = !Argument 1 missing or nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+19 RemoveEntryValue("k", "Hello", "a.b", "es") = nil | [k|Hello|a.b|ex|fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+20 RemoveEntryValue("k", "", "", "es") = nil | [k|Hello|a.b|ex|fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+21 RemoveEntryValue("k", "Hello", "a.b", "zz") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+22 RemoveEntryValue("no", "", "", "es") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+23 RemoveEntryValue("", "Bye", "", "es") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||] [|Bye|x.y||es=Chao]
+24 RemoveEntry("k", "Hello", "a.b") = nil | [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+25 RemoveEntry("k", "", "") = nil | [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+26 RemoveEntry("", "Bye", "") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|x.y||es=Chao]
+27 RemoveEntry("", "Bye", "x.y") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós]
+28 RemoveEntry("no", "", "") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+29 RemoveEntry("", "", "") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+30 RemoveTargetLocale("es") = nil | [k|Hello|a.b|ex|fr=Salut] [|Bye|||] [|Bye|x.y||]
+31 RemoveTargetLocale("ES") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+32 RemoveTargetLocale("zz") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+33 RemoveTargetLocale("") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+34 SetEntryKey("k", "Hello", "a.b", "k2") = nil | [k2|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+35 SetEntryKey("", "Bye", "", "k") = !The modified entry would conflict with an existing entry. | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+36 SetEntryKey("", "Bye", "", "bye") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [bye|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+37 SetEntryKey("k", "", "", "") = nil | [|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+38 SetEntryKey("no", "", "", "z") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao] [z||||]
+39 SetEntryKey("", "None", "", "z") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao] [z|None|||]
+40 SetEntrySource("k", "Hello", "a.b", "Hi") = nil | [k|Hi|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+41 SetEntrySource("k", "", "", "") = nil | [k||a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+42 SetEntrySource("", "Bye", "", "Bye2") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|x.y||es=Chao] [|Bye2|||es=Adiós]
+43 SetEntrySource("", "Bye", "", "") = !Failed to add entry to index after modifying. | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|x.y||es=Chao]
+44 SetEntrySource("no", "", "", "S") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao] [no|S|||]
+45 SetEntryContext("k", "Hello", "a.b", "q") = nil | [k|Hello|q|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+46 SetEntryContext("", "Bye", "", "x.y") = !The modified entry would conflict with an existing entry. | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+47 SetEntryContext("", "Bye", "x.y", "") = !The modified entry would conflict with an existing entry. | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+48 SetEntryContext("no", "", "", "S") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao] [no||S||]
+49 SetEntryExample("k", "Hello", "a.b", "E2") = nil | [k|Hello|a.b|E2|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+50 SetEntryExample("", "Bye", "x.y", "E3") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y|E3|es=Chao]
+51 SetEntryExample("no", "", "", "S") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+52 SetEntry("k", "es", "E") = nil | [k|Hello|a.b|ex|es=E,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+53 SetEntry("k", "en-us", "E") = nil | [k|Hello|a.b|ex|en-us=E,es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+54 SetEntry("n", "es", "E") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao] [n||||es=E]
+55 RemoveKey("k") = nil | [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+56 RemoveKey("no") = nil | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+57 GetString("es", "k") = Hola | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+58 GetString("zz", "k") = !LocalizationTable entry with key "k" does not contain locale "zz" | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+59 GetString("es", "no") = !LocalizationTable does not contain key "no" | [k|Hello|a.b|ex|es=Hola,fr=Salut] [|Bye|||es=Adiós] [|Bye|x.y||es=Chao]
+translate to "es" = Translator ; Instance ; es ; nil ; Hola ; Empty ;  ; Solo ; Soloes ; hello ; Hello  ; None ; hi:Hola ; empty:!Key empty not found for locale es ; nosource:nada ; onlymx:Solo ; only-es-es:Soloes
+translate to "es-mx" = Translator ; Instance ; es-mx ; nil ; Qué onda ; Empty ;  ; Solo ; Soloes ; hello ; Hello  ; None ; hi:Qué onda ; empty:!Key empty not found for locale es-mx ; nosource:nada ; onlymx:Solo ; only-es-es:Soloes
+translate to "es-es" = Translator ; Instance ; es-es ; nil ; Hola ; Empty ;  ; Solo ; Soloes ; hello ; Hello  ; None ; hi:Hola ; empty:!Key empty not found for locale es-es ; nosource:nada ; onlymx:Solo ; only-es-es:Soloes
+translate to "ES" = Translator ; Instance ; es ; nil ; Hola ; Empty ;  ; Solo ; Soloes ; hello ; Hello  ; None ; hi:Hola ; empty:!Key empty not found for locale es ; nosource:nada ; onlymx:Solo ; only-es-es:Soloes
+translate to "es_es" = Translator ; Instance ; es-es ; nil ; Hola ; Empty ;  ; Solo ; Soloes ; hello ; Hello  ; None ; hi:Hola ; empty:!Key empty not found for locale es-es ; nosource:nada ; onlymx:Solo ; only-es-es:Soloes
+translate to "fr" = Translator ; Instance ; fr ; nil ; Salut ; Empty ;  ; Only ; Onlyes ; hello ; Hello  ; None ; hi:Salut ; empty:!Key empty not found for locale fr ; nosource:!Key nosource not found for locale fr ; onlymx:!Key onlymx not found for locale fr ; only-es-es:!Key only-es-es not found for locale fr
+translate to "fr-fr" = Translator ; Instance ; fr-fr ; nil ; Salut ; Empty ;  ; Only ; Onlyes ; hello ; Hello  ; None ; hi:Salut ; empty:!Key empty not found for locale fr-fr ; nosource:!Key nosource not found for locale fr-fr ; onlymx:!Key onlymx not found for locale fr-fr ; only-es-es:!Key only-es-es not found for locale fr-fr
+translate to "de" = Translator ; Instance ; de ; nil ; Hello ; Empty ;  ; Only ; Onlyes ; hello ; Hello  ; None ; hi:!Key hi not found for locale de ; empty:!Key empty not found for locale de ; nosource:!Key nosource not found for locale de ; onlymx:!Key onlymx not found for locale de ; only-es-es:!Key only-es-es not found for locale de
+translate to "en" = Translator ; Instance ; en ; nil ; Howdy ; Empty ;  ; Only ; Onlyes ; hello ; Hello  ; None ; hi:Howdy ; empty:Empty ; nosource:!Key nosource not found for locale en ; onlymx:Only ; only-es-es:Onlyes
+translate to "en-us" = Translator ; Instance ; en-us ; nil ; Howdy ; Empty ;  ; Only ; Onlyes ; hello ; Hello  ; None ; hi:Howdy ; empty:Empty ; nosource:!Key nosource not found for locale en-us ; onlymx:Only ; only-es-es:Onlyes
+translate to "en-gb" = Translator ; Instance ; en-gb ; nil ; Howdy ; Empty ;  ; Only ; Onlyes ; hello ; Hello  ; None ; hi:Howdy ; empty:Empty ; nosource:!Key nosource not found for locale en-gb ; onlymx:Only ; only-es-es:Onlyes
+translate to "" = Translator ; Instance ;  ; nil ; Hello ; Empty ;  ; Only ; Onlyes ; hello ; Hello  ; None ; hi:!Key hi not found for locale  ; empty:!Key empty not found for locale  ; nosource:!Key nosource not found for locale  ; onlymx:!Key onlymx not found for locale  ; only-es-es:!Key only-es-es not found for locale 
+translate to "xx" = Translator ; Instance ; xx ; nil ; Hello ; Empty ;  ; Only ; Onlyes ; hello ; Hello  ; None ; hi:!Key hi not found for locale xx ; empty:!Key empty not found for locale xx ; nosource:!Key nosource not found for locale xx ; onlymx:!Key onlymx not found for locale xx ; only-es-es:!Key only-es-es not found for locale xx
+GetTranslator with number 1 = Instance
+GetTranslator with boolean 2 = Instance
+GetTranslator with table 3 = Instance
+a table in another language ERR = Key hi not found for locale fr
+context "" = ctx | ctx | ctx | ctx
+contexts "" and "Title" = bb | bb | bb
+contexts "" and "Menu.Title" = bb | bb | bb
+contexts "" and "Workspace.Menu.Title" = bb | bb | bb
+contexts "" and "Game.Workspace.Menu.Title" = bb | bb | bb
+contexts "" and "Menu" = bb | bb | bb
+contexts "" and "title" = bb | bb | bb
+contexts "" and "Other.Title" = bb | bb | bb
+contexts "" and "Title.Other" = bb | bb | bb
+contexts "" and "itle" = bb | bb | bb
+contexts "" and "Workspace" = bb | bb | bb
+contexts "" and "Menu." = bb | bb | bb
+contexts "" and ".Title" = bb | bb | bb
+contexts "" and "Workspace.Title" = bb | bb | bb
+context "Title" = ctx | ctx | ctx | ctx
+contexts "Title" and "Menu.Title" = bb | aa | aa
+contexts "Title" and "Workspace.Menu.Title" = bb | bb | bb
+contexts "Title" and "Game.Workspace.Menu.Title" = bb | aa | aa
+contexts "Title" and "Menu" = aa | bb | aa
+contexts "Title" and "title" = aa | bb | bb
+contexts "Title" and "Other.Title" = bb | aa | aa
+contexts "Title" and "Title.Other" = aa | bb | aa
+contexts "Title" and "itle" = aa | bb | bb
+contexts "Title" and "Workspace" = aa | bb | bb
+contexts "Title" and "Menu." = aa | aa | aa
+contexts "Title" and ".Title" = bb | aa | aa
+contexts "Title" and "Workspace.Title" = bb | bb | bb
+context "Menu.Title" = ctx | ctx | ctx | ctx
+contexts "Menu.Title" and "Workspace.Menu.Title" = bb | bb | bb
+contexts "Menu.Title" and "Game.Workspace.Menu.Title" = bb | aa | aa
+contexts "Menu.Title" and "Menu" = aa | bb | aa
+contexts "Menu.Title" and "title" = aa | bb | bb
+contexts "Menu.Title" and "Other.Title" = aa | bb | bb
+contexts "Menu.Title" and "Title.Other" = aa | bb | aa
+contexts "Menu.Title" and "itle" = aa | bb | bb
+contexts "Menu.Title" and "Workspace" = aa | bb | bb
+contexts "Menu.Title" and "Menu." = aa | aa | aa
+contexts "Menu.Title" and ".Title" = aa | aa | aa
+contexts "Menu.Title" and "Workspace.Title" = aa | bb | bb
+context "Workspace.Menu.Title" = ctx | ctx | ctx | ctx
+contexts "Workspace.Menu.Title" and "Game.Workspace.Menu.Title" = aa | aa | aa
+contexts "Workspace.Menu.Title" and "Menu" = aa | bb | aa
+contexts "Workspace.Menu.Title" and "title" = aa | bb | bb
+contexts "Workspace.Menu.Title" and "Other.Title" = aa | aa | aa
+contexts "Workspace.Menu.Title" and "Title.Other" = aa | aa | aa
+contexts "Workspace.Menu.Title" and "itle" = aa | bb | bb
+contexts "Workspace.Menu.Title" and "Workspace" = aa | aa | aa
+contexts "Workspace.Menu.Title" and "Menu." = aa | aa | aa
+contexts "Workspace.Menu.Title" and ".Title" = aa | aa | aa
+contexts "Workspace.Menu.Title" and "Workspace.Title" = aa | bb | bb
+context "Game.Workspace.Menu.Title" = ctx | ctx | ctx | ctx
+contexts "Game.Workspace.Menu.Title" and "Menu" = aa | bb | aa
+contexts "Game.Workspace.Menu.Title" and "title" = aa | bb | bb
+contexts "Game.Workspace.Menu.Title" and "Other.Title" = aa | bb | bb
+contexts "Game.Workspace.Menu.Title" and "Title.Other" = aa | bb | aa
+contexts "Game.Workspace.Menu.Title" and "itle" = aa | bb | bb
+contexts "Game.Workspace.Menu.Title" and "Workspace" = aa | bb | bb
+contexts "Game.Workspace.Menu.Title" and "Menu." = aa | bb | aa
+contexts "Game.Workspace.Menu.Title" and ".Title" = aa | aa | aa
+contexts "Game.Workspace.Menu.Title" and "Workspace.Title" = aa | bb | bb
+context "Menu" = ctx | ctx | ctx | ctx
+contexts "Menu" and "title" = bb | aa | bb
+contexts "Menu" and "Other.Title" = bb | aa | bb
+contexts "Menu" and "Title.Other" = bb | aa | bb
+contexts "Menu" and "itle" = bb | aa | bb
+contexts "Menu" and "Workspace" = bb | aa | bb
+contexts "Menu" and "Menu." = bb | aa | bb
+contexts "Menu" and ".Title" = bb | aa | bb
+contexts "Menu" and "Workspace.Title" = bb | aa | bb
+context "title" = ctx | ctx | ctx | ctx
+contexts "title" and "Other.Title" = bb | aa | aa
+contexts "title" and "Title.Other" = aa | aa | aa
+contexts "title" and "itle" = aa | aa | aa
+contexts "title" and "Workspace" = aa | aa | aa
+contexts "title" and "Menu." = aa | aa | aa
+contexts "title" and ".Title" = bb | aa | aa
+contexts "title" and "Workspace.Title" = bb | aa | aa
+context "Other.Title" = ctx | ctx | ctx | ctx
+contexts "Other.Title" and "Title.Other" = aa | bb | aa
+contexts "Other.Title" and "itle" = aa | bb | bb
+contexts "Other.Title" and "Workspace" = aa | bb | bb
+contexts "Other.Title" and "Menu." = aa | aa | aa
+contexts "Other.Title" and ".Title" = aa | aa | aa
+contexts "Other.Title" and "Workspace.Title" = bb | bb | bb
+context "Title.Other" = ctx | ctx | ctx | ctx
+contexts "Title.Other" and "itle" = bb | bb | bb
+contexts "Title.Other" and "Workspace" = bb | bb | bb
+contexts "Title.Other" and "Menu." = aa | aa | aa
+contexts "Title.Other" and ".Title" = bb | aa | bb
+contexts "Title.Other" and "Workspace.Title" = bb | bb | bb
+context "itle" = ctx | ctx | ctx | ctx
+contexts "itle" and "Workspace" = aa | aa | aa
+contexts "itle" and "Menu." = aa | aa | aa
+contexts "itle" and ".Title" = bb | aa | aa
+contexts "itle" and "Workspace.Title" = bb | aa | aa
+context "Workspace" = ctx | ctx | ctx | ctx
+contexts "Workspace" and "Menu." = aa | aa | aa
+contexts "Workspace" and ".Title" = bb | aa | aa
+contexts "Workspace" and "Workspace.Title" = bb | bb | bb
+context "Menu." = ctx | ctx | ctx | ctx
+contexts "Menu." and ".Title" = bb | aa | bb
+contexts "Menu." and "Workspace.Title" = bb | bb | bb
+context ".Title" = ctx | ctx | ctx | ctx
+contexts ".Title" and "Workspace.Title" = bb | bb | bb
+context "Workspace.Title" = ctx | ctx | ctx | ctx
+Translate with the context string 1 = !Unable to cast value to Object
+Translate with the context number 2 = !Unable to cast value to Object
+Translate with the context table 3 = !Unable to cast value to Object
+Translate with no context = !Context must be an Instance. | !Unable to cast value to Object | !Argument 2 missing or nil | 5 | Hola
+a table's parents = top ; onlytop ; Z ; top ; onlytop ; !Key z not found for locale es ; mid ; onlytop ; Z ; mid ; onlytop ; !Key z not found for locale es ; K ; T ; low ; !Key k not found for locale es ; !Key t not found for locale es ; low
+a nearer table without the locale = top | top
+a changed table = 1 | 2 | 2
+form "{1}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "1" was out of range of empty array ; strings: x ; numbers: 1234567.89 ; small: -0.50 ; whole: !Expected array table, but table contained named arguments. ; other: 1 ; word: Hello
+form "{1} {2}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "1" was out of range of empty array ; strings: x y ; numbers: 1234567.89 2.00 ; small: !Parameter index "2" was out of range [1-1] ; whole: !Expected array table, but table contained named arguments. ; other: !Parameter index "2" was out of range [1-1] ; word: !Parameter index "2" was out of range [1-1]
+form "{2} {1}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "2" was out of range of empty array ; strings: y x ; numbers: 2.00 1234567.89 ; small: !Parameter index "2" was out of range [1-1] ; whole: !Expected array table, but table contained named arguments. ; other: !Parameter index "2" was out of range [1-1] ; word: !Parameter index "2" was out of range [1-1]
+form "{name}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 1500000000.00 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{ name }" = none: !Invalid parameter name " name ". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; empty: !Invalid parameter name " name ". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; strings: !Invalid parameter name " name ". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; numbers: !Invalid parameter name " name ". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; small: !Invalid parameter name " name ". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; whole: !Invalid parameter name " name ". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; other: !Invalid parameter name " name ". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; word: !Invalid parameter name " name ". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_).
+form "{name:int}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 1500000000 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{name:fixed}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 1500000000.00 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{name:num}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 1.500.000.000,00 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{name:hex}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 59682f00 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{name:HEX}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 59682F00 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{name:datetime}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 2017-07-14 02:40:00 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{name:iso8601}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 2017-07-14T02:40:00Z ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{name:translate}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: 1500000000 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{name:zzz}" = none: !Unknown format specifier "zzz" ; empty: !Unknown format specifier "zzz" ; strings: !Unknown format specifier "zzz" ; numbers: !Unknown format specifier "zzz" ; small: !Unknown format specifier "zzz" ; whole: !Unknown format specifier "zzz" ; other: !Unknown format specifier "zzz" ; word: !Unknown format specifier "zzz"
+form "{name:}" = none: !Empty parameter format specifier at [6] ; empty: !Empty parameter format specifier at [6] ; strings: !Empty parameter format specifier at [6] ; numbers: !Empty parameter format specifier at [6] ; small: !Empty parameter format specifier at [6] ; whole: !Empty parameter format specifier at [6] ; other: !Empty parameter format specifier at [6] ; word: !Empty parameter format specifier at [6]
+form "{}" = none:  ; empty:  ; strings:  ; numbers:  ; small:  ; whole:  ; other:  ; word: 
+form "{" = none: !Incomplete parameter or unescaped '{' at end of string. ; empty: !Incomplete parameter or unescaped '{' at end of string. ; strings: !Incomplete parameter or unescaped '{' at end of string. ; numbers: !Incomplete parameter or unescaped '{' at end of string. ; small: !Incomplete parameter or unescaped '{' at end of string. ; whole: !Incomplete parameter or unescaped '{' at end of string. ; other: !Incomplete parameter or unescaped '{' at end of string. ; word: !Incomplete parameter or unescaped '{' at end of string.
+form "}" = none: !Unescaped '}' at end of string, not part of a parameter token. ; empty: !Unescaped '}' at end of string, not part of a parameter token. ; strings: !Unescaped '}' at end of string, not part of a parameter token. ; numbers: !Unescaped '}' at end of string, not part of a parameter token. ; small: !Unescaped '}' at end of string, not part of a parameter token. ; whole: !Unescaped '}' at end of string, not part of a parameter token. ; other: !Unescaped '}' at end of string, not part of a parameter token. ; word: !Unescaped '}' at end of string, not part of a parameter token.
+form "{{name}}" = none: {name} ; empty: {name} ; strings: {name} ; numbers: {name} ; small: {name} ; whole: {name} ; other: {name} ; word: {name}
+form "{name" = none: !Incomplete parameter token at end of string. ; empty: !Incomplete parameter token at end of string. ; strings: !Incomplete parameter token at end of string. ; numbers: !Incomplete parameter token at end of string. ; small: !Incomplete parameter token at end of string. ; whole: !Incomplete parameter token at end of string. ; other: !Incomplete parameter token at end of string. ; word: !Incomplete parameter token at end of string.
+form "name}" = none: !Unescaped '}' at end of string, not part of a parameter token. ; empty: !Unescaped '}' at end of string, not part of a parameter token. ; strings: !Unescaped '}' at end of string, not part of a parameter token. ; numbers: !Unescaped '}' at end of string, not part of a parameter token. ; small: !Unescaped '}' at end of string, not part of a parameter token. ; whole: !Unescaped '}' at end of string, not part of a parameter token. ; other: !Unescaped '}' at end of string, not part of a parameter token. ; word: !Unescaped '}' at end of string, not part of a parameter token.
+form "a{name}b{name}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: a1500000000.00b1500000000.00 ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{Name}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "0" was out of range of empty array ; strings: !Parameter index "0" was out of range [1-2] ; numbers: !Parameter index "0" was out of range [1-2] ; small: !Parameter index "0" was out of range [1-1] ; whole: !Parameter name "Name" not found in table ; other: !Parameter index "0" was out of range [1-1] ; word: !Parameter index "0" was out of range [1-1]
+form "{1:int} {name}" = none: !Found parameter token, but had no parameters ; empty: !Parameter index "1" was out of range of empty array ; strings: !Format type int requires numerical parameter.
+ ; numbers: !Inconsistent parameter types. Found named parameter "name" after numeric parameter. ; small: !Inconsistent parameter types. Found named parameter "name" after numeric parameter. ; whole: !Expected array table, but table contained named arguments. ; other: !Inconsistent parameter types. Found named parameter "name" after numeric parameter. ; word: !Format type int requires numerical parameter.
+
+form "{my name}" = none: !Invalid parameter name "my name". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; empty: !Invalid parameter name "my name". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; strings: !Invalid parameter name "my name". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; numbers: !Invalid parameter name "my name". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; small: !Invalid parameter name "my name". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; whole: !Invalid parameter name "my name". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; other: !Invalid parameter name "my name". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; word: !Invalid parameter name "my name". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_).
+form "{a.b}" = none: !Invalid parameter name "a.b". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; empty: !Invalid parameter name "a.b". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; strings: !Invalid parameter name "a.b". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; numbers: !Invalid parameter name "a.b". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; small: !Invalid parameter name "a.b". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; whole: !Invalid parameter name "a.b". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; other: !Invalid parameter name "a.b". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_). ; word: !Invalid parameter name "a.b". Parameter names can only contain letters (A-Z, a-z), digits (0-9), and underscores (_).
+form "{name:INT}" = none: !Unknown format specifier "INT" ; empty: !Unknown format specifier "INT" ; strings: !Unknown format specifier "INT" ; numbers: !Unknown format specifier "INT" ; small: !Unknown format specifier "INT" ; whole: !Unknown format specifier "INT" ; other: !Unknown format specifier "INT" ; word: !Unknown format specifier "INT"
+form "{name:string}" = none: !Unknown format specifier "string" ; empty: !Unknown format specifier "string" ; strings: !Unknown format specifier "string" ; numbers: !Unknown format specifier "string" ; small: !Unknown format specifier "string" ; whole: !Unknown format specifier "string" ; other: !Unknown format specifier "string" ; word: !Unknown format specifier "string"
+form "{0}" = none: !Parameter index "0" out of range. Parameter indexes must be > 0. ; empty: !Parameter index "0" out of range. Parameter indexes must be > 0. ; strings: !Parameter index "0" out of range. Parameter indexes must be > 0. ; numbers: !Parameter index "0" out of range. Parameter indexes must be > 0. ; small: !Parameter index "0" out of range. Parameter indexes must be > 0. ; whole: !Parameter index "0" out of range. Parameter indexes must be > 0. ; other: !Parameter index "0" out of range. Parameter indexes must be > 0. ; word: !Parameter index "0" out of range. Parameter indexes must be > 0.
+form "{name:FIXED}" = none: !Unknown format specifier "FIXED" ; empty: !Unknown format specifier "FIXED" ; strings: !Unknown format specifier "FIXED" ; numbers: !Unknown format specifier "FIXED" ; small: !Unknown format specifier "FIXED" ; whole: !Unknown format specifier "FIXED" ; other: !Unknown format specifier "FIXED" ; word: !Unknown format specifier "FIXED"
+numbers and times in en-us = 1234568 1234567.89 1,234,567.89 12d687 2017-07-14 02:40:00 2017-07-14T02:40:00Z | -12 -12.35 -12.35 fffffffffffffff4 1970-01-01 00:00:00 1970-01-01T00:00:00Z
+numbers and times in es-es = !Key f not found for locale es-es | !Key f not found for locale es-es
+numbers and times in fr-fr = !Key f not found for locale fr-fr | !Key f not found for locale fr-fr
+numbers and times in de-de = !Key f not found for locale de-de | !Key f not found for locale de-de
+numbers and times in pt-br = !Key f not found for locale pt-br | !Key f not found for locale pt-br
+numbers and times in ru-ru = !Key f not found for locale ru-ru | !Key f not found for locale ru-ru
+numbers and times in ja-jp = !Key f not found for locale ja-jp | !Key f not found for locale ja-jp
+numbers and times in zh-cn = !Key f not found for locale zh-cn | !Key f not found for locale zh-cn
+numbers and times in ko-kr = !Key f not found for locale ko-kr | !Key f not found for locale ko-kr
+numbers and times in it-it = !Key f not found for locale it-it | !Key f not found for locale it-it
+numbers and times in tr-tr = !Key f not found for locale tr-tr | !Key f not found for locale tr-tr
+numbers and times in pl-pl = !Key f not found for locale pl-pl | !Key f not found for locale pl-pl
+numbers and times in es-mx = !Key f not found for locale es-mx | !Key f not found for locale es-mx
+numbers and times in en-gb = 1234568 1234567.89 1,234,567.89 12d687 2017-07-14 02:40:00 2017-07-14T02:40:00Z | -12 -12.35 -12.35 fffffffffffffff4 1970-01-01 00:00:00 1970-01-01T00:00:00Z
+numbers and times in xx = !Key f not found for locale xx | !Key f not found for locale xx
+numbers and times in ar-001 = !Key f not found for locale ar-001 | !Key f not found for locale ar-001
+numbers and times in th-th = !Key f not found for locale th-th | !Key f not found for locale th-th
+numbers and times in vi-vn = !Key f not found for locale vi-vn | !Key f not found for locale vi-vn
+numbers and times in id-id = !Key f not found for locale id-id | !Key f not found for locale id-id
+numbers and times in hi-in = !Key f not found for locale hi-in | !Key f not found for locale hi-in
+the number 0 = 0 ; 0.00 ; 0.00 ; 0 ; 0
+the number 1 = 1 ; 1.00 ; 1.00 ; 1 ; 1
+the number 0.005 = 0 ; 0.01 ; 0.01 ; 0 ; 0
+the number 0.5 = 0 ; 0.50 ; 0.50 ; 0 ; 0
+the number 1.5 = 2 ; 1.50 ; 1.50 ; 1 ; 1
+the number 2.5 = 2 ; 2.50 ; 2.50 ; 2 ; 2
+the number 999.995 = 1000 ; 1000.00 ; 1,000.00 ; 3e7 ; 3E7
+the number 1000 = 1000 ; 1000.00 ; 1,000.00 ; 3e8 ; 3E8
+the number 1000000 = 1000000 ; 1000000.00 ; 1,000,000.00 ; f4240 ; F4240
+the number 1000000000000000 = 1000000000000000 ; 1000000000000000.00 ; 1,000,000,000,000,000.00 ; 38d7ea4c68000 ; 38D7EA4C68000
+the number 100000000000000000000 = 100000000000000000000 ; 100000000000000000000.00 ; 100,000,000,000,000,000,000.00 ; !Number out of range for hex/HEX format (100000000000000000000.000000)
+ ; !Number out of range for hex/HEX format (100000000000000000000.000000)
+
+the number -1000 = -1000 ; -1000.00 ; -1,000.00 ; fffffffffffffc18 ; FFFFFFFFFFFFFC18
+the number nan = nan ; nan ; nan ; !Format type hex/HEX received nan parameter
+ ; !Format type hex/HEX received nan parameter
+
+the number inf = inf ; inf ; inf ; !Number out of range for hex/HEX format (inf)
+ ; !Number out of range for hex/HEX format (inf)
+
+the number -inf = -inf ; -inf ; -inf ; !Number out of range for hex/HEX format (-inf)
+ ; !Number out of range for hex/HEX format (-inf)
+
+the number 255 = 255 ; 255.00 ; 255.00 ; ff ; FF
+the number -255 = -255 ; -255.00 ; -255.00 ; ffffffffffffff01 ; FFFFFFFFFFFFFF01
+the number 4294967296 = 4294967296 ; 4294967296.00 ; 4,294,967,296.00 ; 100000000 ; 100000000
+FormatByKey, a missing key = !Key nope not found for locale es | !Key nope not found for locale es | !Key  not found for locale es | !Argument 1 missing or nil | !Key 5 not found for locale es
+FormatByKey, odd arguments = Hola | Hola | Hola
+the service = en-us | 0 | !Too few characters in locale id!
+the service's translator = es ; a ; sólo ; hondo ; a ; hondo ; !Key no not found for locale es ; K
