@@ -4715,11 +4715,22 @@ return function(host, env, heartbeat, signal)
 			}))
 		end
 	end
+	-- The keys that Enum.PlayerActions stands for.
+	local MOVING = {
+		[Enum.KeyCode.W] = Enum.PlayerActions.CharacterForward,
+		[Enum.KeyCode.Up] = Enum.PlayerActions.CharacterForward,
+		[Enum.KeyCode.S] = Enum.PlayerActions.CharacterBackward,
+		[Enum.KeyCode.Down] = Enum.PlayerActions.CharacterBackward,
+		[Enum.KeyCode.A] = Enum.PlayerActions.CharacterLeft,
+		[Enum.KeyCode.D] = Enum.PlayerActions.CharacterRight,
+		[Enum.KeyCode.Space] = Enum.PlayerActions.CharacterJump,
+	}
+	host.playerActions = MOVING
 	local function first(s, key)
 		local top
 		for _, action in actions[s] or {} do
 			if
-				table.find(action.keys, key)
+				(table.find(action.keys, key) or MOVING[key] and table.find(action.keys, MOVING[key]))
 				and (
 					not top
 					or action.priority > top.priority
@@ -5471,7 +5482,8 @@ return function(host, env, heartbeat, signal)
 	local function dispatch(cas, data, state)
 		local bound = {}
 		for _, action in actions[cas] or {} do
-			if table.find(action.keys, data.KeyCode) or table.find(action.keys, data.UserInputType) then
+			local moves = host.playerActions[data.KeyCode]
+			if table.find(action.keys, data.KeyCode) or table.find(action.keys, data.UserInputType) or moves and table.find(action.keys, moves) then
 				table.insert(bound, action)
 			end
 		end

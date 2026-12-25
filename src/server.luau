@@ -718,6 +718,7 @@ end
 host.accessories(host, shared)
 host.avatarRules(host)
 host.characterScripts(host)
+host.playerScripts(host)
 host.dataStoreOptions()
 -- While the layout, a picture or a click is worked out, an instance's properties read as
 -- styled, through the index below, and it has the components its styles give it.
@@ -876,8 +877,7 @@ local function compile(src, name, script, path, isTest, context)
 	context = context or server
 	local cache, loading = context.cache, context.loading
 	local env = setmetatable({ script = script }, { __index = context.globals })
-	-- The local input adapter shares its Enable and Disable state with the default
-	-- controls.
+	-- The default PlayerModule answers with the simulator's own controls.
 	if context.controls and script == context.controls then
 		env.__controls = context.controlState
 	end
@@ -914,9 +914,6 @@ local function compile(src, name, script, path, isTest, context)
 				error("Attempted to call require with invalid argument(s).", 0)
 			end
 			key, module, label = target, target, target:GetFullName()
-		end
-		if context.controls and context.controls == key then
-			host.limit("keyboardControls")
 		end
 		if cache[key] ~= nil then
 			return cache[key]
@@ -1173,6 +1170,9 @@ function headless.play(count, serverOnly)
 	host.playing, host.noClients = true, serverOnly
 	if not workspace:FindFirstChildOfClass("Terrain") then
 		Instance.new("Terrain").Parent = workspace
+	end
+	if not serverOnly then
+		host.defaultPlayerScripts()
 	end
 	local names = headless.boot()
 	host.joining = true

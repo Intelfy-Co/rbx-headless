@@ -9083,6 +9083,8 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
         local h,root=m.Humanoid,m.HumanoidRootPart
         local jumping=Enum.HumanoidStateType.Jumping
         local changes={}
+        -- The states the server turns off count while it runs the character itself.
+        root:SetNetworkOwner(nil)
         h.StateEnabledChanged:Connect(function(s,on) table.insert(changes,{s,on}) end)
         task.wait(0.5)
         local y=root.Position.Y
@@ -11380,7 +11382,7 @@ fn play_control_adapter_tracks_pressed_keys() {
             ctl:Disable()
             return ctl:GetMoveVector()==Vector3.zero
         ]]))
-        assert(headless.status().limits.keyboardControls==1)
+        assert(headless.status().limits.keyboardControls==nil)
     "#,
         ],
         0,

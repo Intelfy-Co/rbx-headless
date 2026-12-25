@@ -899,7 +899,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			for _, s in scripts do
 				if s.Parent and not s.Disabled and not c.started[s] then
 					c.started[s] = true
-					table.insert(host.clientScripts, tostring(c.player.UserId) .. "/" .. s:GetFullName())
+					if not host.defaultScript(s) then
+						table.insert(host.clientScripts, tostring(c.player.UserId) .. "/" .. s:GetFullName())
+					end
 					headless.startClient(c.player, s)
 				end
 			end
@@ -1076,7 +1078,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			enabled = on
 			clearInput()
 			if not on then
-				for _, name in { "RbxCameraThumbstick", "RbxCameraKeypress", "RbxCameraGamepadZoom" } do
+				for _, name in { "RbxCameraThumbstick", "RbxCameraDirectionalButtons", "RbxCameraKeypress", "RbxCameraGamepadZoom" } do
 					actions:UnbindAction(name)
 				end
 				for _, connection in connections do
@@ -1090,6 +1092,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				state.stick = Vector2.new(curve(io.Position.X), -curve(io.Position.Y))
 				return Enum.ContextActionResult.Pass
 			end, false, medium, Enum.KeyCode.Thumbstick2)
+			-- Bound by Roblox's camera too, where these turn nothing.
+			actions:BindActionAtPriority("RbxCameraDirectionalButtons", function()
+				return Enum.ContextActionResult.Pass
+			end, false, medium, Enum.KeyCode.ButtonLeft, Enum.KeyCode.ButtonRight)
 			-- Returning nothing sinks the key, as Roblox's handler does.
 			actions:BindActionAtPriority("RbxCameraKeypress", function(_, s, io)
 				state.keys[io.KeyCode.Name] = if s == Enum.UserInputState.Begin then 1 else 0
@@ -1101,6 +1107,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 				return nil
 			end, false, Enum.KeyCode.ButtonR3)
+			host.lastCoreActions(c)
 			table.insert(
 				connections,
 				input.InputBegan:Connect(function(io, sunk)
@@ -2161,75 +2168,16 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			fader.step(dt, (cf.Position - focus.Position).Magnitude)
 		end)
 	end
-	-- Roblox's default keyboard controls, bound at the Input render priority while
-	-- the adapter is enabled and DevComputerMovementMode is not Scriptable or
-	-- ClickToMove: W or Up walks forward, S or Down back, A left and D right,
-	-- relative to the camera's heading, and Space or a gamepad's ButtonA jumps. Keys
-	-- typed into a focused TextBox do nothing. They set the move direction and Jump
-	-- every frame, as Roblox's control script does, so what another LocalScript set
-	-- lasts until the next.
+	-- Roblox's default controls, bound at the Input render priority. The controller for
+	-- how the player plays (src/playerscripts.luau) hears the actions it binds: W or Up
+	-- walks forward, S or Down back, A left and D right, relative to the camera's
+	-- heading, and Space jumps, unless DevComputerMovementMode is Scriptable. Roblox's
+	-- gamepad controls take over while that is UserChoice and PreferredInput is Gamepad.
+	-- They set the move direction and Jump every frame, as Roblox's control script does,
+	-- so what another LocalScript set lasts until the next.
 	function host.defaultControls(c)
 		local K, moving = Enum.KeyCode, false
 		local input = c.game:GetService("UserInputService")
-		local function held(...)
-			for _, key in { ... } do
-				if input:IsKeyDown(key) then
-					return true
-				end
-			end
-			return false
-		end
-		-- Roblox's gamepad controls take over while DevComputerMovementMode is
-		-- UserChoice and PreferredInput is Gamepad: moveThumbstick and jumpAction, at
-		-- Medium priority, walk the character from the lowest-numbered connected
-		-- gamepad's left thumbstick past a 0.2 dead zone, at its tilt, and jump it
-		-- while ButtonA is held, sinking both.
-		local actions = c.game:GetService("ContextActionService")
-		local pad = { stick = Vector3.zero, jumping = false }
-		local function lowestPad()
-			local best
-			for _, kind in input:GetConnectedGamepads() do
-				if not best or kind.Value < best.Value then
-					best = kind
-				end
-			end
-			return best
-		end
-		local function usePad()
-			local player = c.forward[c.player]
-			local active = player
-				and c.controlState.enabled
-				and player.DevComputerMovementMode == Enum.DevComputerMovementMode.UserChoice
-				and input.PreferredInput == Enum.PreferredInput.Gamepad
-				and lowestPad()
-			if (active or nil) == pad.active then
-				return active
-			end
-			pad.active, pad.stick, pad.jumping = active or nil, Vector3.zero, false
-			if not active then
-				actions:UnbindAction("moveThumbstick")
-				actions:UnbindAction("jumpAction")
-				return nil
-			end
-			local medium = Enum.ContextActionPriority.Medium.Value
-			actions:BindActionAtPriority("jumpAction", function(_, s)
-				pad.jumping = s == Enum.UserInputState.Begin
-				return Enum.ContextActionResult.Sink
-			end, false, medium, K.ButtonA)
-			actions:BindActionAtPriority("moveThumbstick", function(_, s, io)
-				if s == Enum.UserInputState.Cancel then
-					pad.stick = Vector3.zero
-					return Enum.ContextActionResult.Sink
-				elseif io.UserInputType ~= pad.active then
-					return Enum.ContextActionResult.Pass
-				end
-				local at = io.Position
-				pad.stick = if at.Magnitude > 0.2 then Vector3.new(at.X, 0, -at.Y) else Vector3.zero
-				return Enum.ContextActionResult.Sink
-			end, false, medium, K.Thumbstick1)
-			return active
-		end
-		input:GetPropertyChangedSignal("PreferredInput"):Connect(usePad)
 		-- Roblox's VehicleController: while the local Humanoid sits in a VehicleSeat,
 		-- the move input, before it turns with the camera, sets the seat's
 		-- ThrottleFloat (forward positive) and SteerFloat (right positive) every frame,
@@ -2267,54 +2215,72 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				setSeat(driven, 0, 0)
 			end
 			driven = seat
-			if seat then
+			-- One that drives when the controls go off drives on.
+			if seat and dir then
 				setSeat(seat, math.clamp(0 - dir.Z, -1, 1), math.clamp(dir.X, -1, 1))
 			end
 		end
 		local click = host.clickToMove(c)
 		local touch = host.touchControls(c)
 		local jumped = false
-		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, function(dt)
+		local controls
+		-- The controller for how the player plays, or nil when a script moves the character.
+		local function choose()
+			local player = c.forward[c.player]
+			local mode = player and player.DevComputerMovementMode
+			local preferred = input.PreferredInput
+			if not player then
+				return nil
+			elseif preferred == Enum.PreferredInput.Touch then
+				local kind = touch.module(player)
+				return if kind == nil then nil elseif kind == "click" then "click" else "touch"
+			elseif preferred == Enum.PreferredInput.Gamepad and mode == Enum.DevComputerMovementMode.UserChoice then
+				return "gamepad"
+			elseif mode == Enum.DevComputerMovementMode.Scriptable then
+				return nil
+			end
+			return if click.mode(player) then "click" else "keyboard"
+		end
+		controls = host.controlModule(c, choose, click)
+		c.controlState = controls
+		controls:UpdateMovementMode()
+		local usual = controls.moveFunction
+		local wheel = controls.vehicleController
+		local function update(dt)
 			local player = c.forward[c.player]
 			local humanoid = player and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-			local mode = player and player.DevComputerMovementMode
-			local gamepad = usePad()
+			controls:UpdateMovementMode()
+			if humanoid ~= controls.humanoid then
+				if humanoid then
+					controls:OnCharacterAdded(player.Character)
+				else
+					controls:OnCharacterRemoving()
+				end
+			end
+			local on = controls.controlsEnabled
+			local controller = on and controls.activeController or nil
+			local stick, touchJump = touch.step(player, humanoid, on)
+			if controller and choose() == "touch" then
+				controller.moveVector, controller.isJumping = stick or Vector3.zero, touchJump == true
+			end
 			local clicking, wasd = click.mode(player)
-			local active = humanoid
-				and c.controlState.enabled
-				and not gamepad
-				and mode ~= Enum.DevComputerMovementMode.Scriptable
-				and (mode ~= Enum.DevComputerMovementMode.ClickToMove or clicking)
-				and not input:GetFocusedTextBox()
-			local dir = Vector3.zero
-			local jump = false
-			if gamepad and humanoid then
-				dir = pad.stick
-				jump = pad.jumping
-			elseif active then
-				local function axis(on)
-					return if on then 1 else 0
-				end
+			local dir, jump = Vector3.zero, false
+			if controller and humanoid then
+				-- The developer's click-to-move leaves the keyboard only its jump.
 				if not clicking or wasd then
-					dir = Vector3.new(
-						axis(held(K.D)) - axis(held(K.A)),
-						0,
-						axis(held(K.S, K.Down)) - axis(held(K.W, K.Up))
-					)
+					dir = controller:GetMoveVector()
 				end
-				jump = held(K.Space) or input:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, K.ButtonA)
+				jump = controller:GetIsJumping() or touchJump == true
+				if choose() == "keyboard" then
+					jump = jump or input:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, K.ButtonA)
+				end
 			end
 			click.keyboard = dir.Magnitude
-			local stick, touchJump = touch.step(player, humanoid, c.controlState.enabled)
-			if stick and stick.Magnitude > 0 then
-				dir = stick
-			end
 			-- Jump follows the control: letting go of it in the air asks for no other jump.
-			jump = jump or touchJump
 			-- They set it every frame, over a script's own write since the last.
 			local leapt = c.leapt
 			c.leapt = nil
-			if humanoid and (jump or jumped or leapt) then
+			if humanoid and controller and (jump or jumped or leapt) then
 				humanoid.Jump = jump == true
 				c.leapt = nil
 				local target = not jump and host.drives(humanoid)
@@ -2323,40 +2289,39 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				end
 			end
 			jumped = jump
-			drive(humanoid, dir)
+			if wheel.enabled and controller then
+				dir += Vector3.new(wheel.steer, 0, wheel.throttle)
+			end
+			drive(humanoid, if controller then dir else nil)
 			-- A click-to-move path walks the character in world space while no key does.
-			if click.step(player, humanoid, clicking and active, dt) and dir.Magnitude == 0 then
+			if click.step(player, humanoid, controller ~= nil and (clicking or click.pather ~= nil), dt) and dir.Magnitude == 0 then
 				moving = true
 				return
 			end
-			if dir.Magnitude > 0 then
+			if not (controller and humanoid) then
+				moving = false
+				return
+			end
+			local still = dir.Magnitude == 0
+			if not still and controller:IsMoveVectorCameraRelative() then
+				dir = controls:calculateRawMoveVector(humanoid, dir)
+			end
+			controls.inputMoveVector = dir
+			if not still or controls.moveFunction ~= usual then
 				moving = true
-				-- The camera's heading, from its back vector, as Roblox's controls take it.
-				local cam = c.game:GetService("Workspace").CurrentCamera
-				if cam then
-					local _, _, _, r00, r01, r02, _, _, r12, _, _, r22 = cam.CFrame:GetComponents()
-					local cosine, sine = r22, r02
-					if r12 >= 1 or r12 <= -1 then
-						cosine, sine = r00, -r01 * math.sign(r12)
-					end
-					local norm = math.sqrt(cosine * cosine + sine * sine)
-					dir = Vector3.new(
-						(cosine * dir.X + sine * dir.Z) / norm,
-						0,
-						(cosine * dir.Z - sine * dir.X) / norm
-					)
-				end
-				player:Move(dir, false)
+				controls.moveFunction(player, dir, false)
 			elseif moving then
 				moving = false
-				if humanoid then
-					player:Move(Vector3.zero, false)
-				end
-			elseif active then
+				usual(player, Vector3.zero, false)
+			else
 				-- With no key held they stop what a script's Move started, not a MoveTo.
 				host.halt(humanoid)
 			end
-		end)
+		end
+		getmetatable(controls).OnRenderStepped = function(_, dt)
+			update(dt)
+		end
+		c.game:GetService("RunService"):BindToRenderStep("ControlScriptRenderstep", Enum.RenderPriority.Input.Value, update)
 	end
 	-- Roblox's ClickToMoveController, while the movement mode is ClickToMove: the
 	-- DevComputerMovementMode, or the user's ComputerMovementMode under UserChoice,
@@ -2384,6 +2349,28 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local params = shared.RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		local self = { down = -math.huge, at = Vector2.zero, pather = nil, cleanup = false, jumped = false }
+		-- What scripts set through the controller's methods. The path's look is kept, though
+		-- it is not drawn.
+		local set = {
+			ShowPath = true,
+			WaypointTexture = "rbxasset://textures/ui/traildot.png",
+			WaypointRadius = 1.5,
+			EndWaypointTexture = "rbxasset://textures/ui/waypoint.png",
+			WaypointsAlwaysOnTop = false,
+			FailureAnimationEnabled = true,
+			UseDirectPath = false,
+			AgentSizeIncreaseFactor = 1,
+			UnreachableWaypointTimeout = 8,
+		}
+		self.set = set
+		-- What its rays look past: the character, and what carries IgnoredPartsTag.
+		local function ignored(character)
+			local list = if set.IgnoredPartsTag
+				then world:GetService("CollectionService"):GetTagged(set.IgnoredPartsTag)
+				else {}
+			table.insert(list, character)
+			return list
+		end
 		local function player()
 			return c.forward[c.player]
 		end
@@ -2425,7 +2412,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			self.cleanup = true
 		end
 		self.cancel = cleanupPath
-		local function newPather(target, normal, humanoid, character)
+		local function newPather(target, normal, humanoid, character, direct)
 			local this = {
 				target = target,
 				point = 0,
@@ -2470,13 +2457,13 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			extents = extents or character:GetExtentsSize()
 			this.rise = humanoid.Sit
 			this.path = world:GetService("PathfindingService"):CreatePath({
-				AgentRadius = 0.5 * math.sqrt(extents.X * extents.X + extents.Z * extents.Z),
-				AgentHeight = extents.Y,
+				AgentRadius = 0.5 * math.sqrt(extents.X * extents.X + extents.Z * extents.Z) * set.AgentSizeIncreaseFactor,
+				AgentHeight = extents.Y * set.AgentSizeIncreaseFactor,
 				AgentCanJump = humanoid.JumpPower > 0,
 				AgentCanClimb = true,
 			})
 			-- The ground below the point, in case it is on a wall.
-			params.FilterDescendantsInstances = { character }
+			params.FilterDescendantsInstances = ignored(character)
 			local ground = workspace:Raycast(target + normal * 1.5, -Vector3.yAxis * 50, params)
 			if ground then
 				this.target = ground.Position
@@ -2598,7 +2585,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					return
 				end
 				this.timeout += dt
-				if this.timeout > 8 then
+				if this.timeout > set.UnreachableWaypointTimeout then
 					reachedPoint(false)
 					return
 				elseif this.waiting then
@@ -2614,6 +2601,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					this.direction = if toward.Magnitude > 1e-6 then toward.Unit else Vector3.zero
 					this.nextJump, this.jump = this.jump, false
 				end
+			end
+			if direct or direct == nil and set.UseDirectPath then
+				this.points = { shared.PathWaypoint.new(this.origin), shared.PathWaypoint.new(this.target) }
+				this.valid = true
+				return this
 			end
 			this.path:ComputeAsync(this.origin, this.target)
 			this.points = this.path:GetWaypoints()
@@ -2663,7 +2655,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				return
 			end
 			local ray = cam:ScreenPointToRay(positions[1].X, positions[1].Y)
-			params.FilterDescendantsInstances = { character }
+			params.FilterDescendantsInstances = ignored(character)
 			local result = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
 			if not result then
 				return
@@ -2688,6 +2680,21 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			elseif pather then
 				pather.cleanup()
 			end
+		end
+		function self.moveTo(position, _, direct)
+			local p = player()
+			local humanoid, character = humanoidOf(p)
+			if not humanoid or not character then
+				return false
+			end
+			cleanupPath()
+			local pather = newPather(position, Vector3.yAxis, humanoid, character, direct)
+			if pather and pather.valid then
+				self.cleanup, self.pather = false, pather
+				pather.start()
+				return true
+			end
+			return false
 		end
 		local K = Enum.KeyCode
 		local MOVEMENT = { [K.W] = true, [K.A] = true, [K.S] = true, [K.D] = true, [K.Up] = true, [K.Down] = true }
@@ -2812,6 +2819,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			return "dynamic"
 		end
+		self.module = module
 		local function layout()
 			local cam = world:GetService("Workspace").CurrentCamera
 			local portrait = cam ~= nil and cam.ViewportSize.X < cam.ViewportSize.Y
@@ -3207,7 +3215,30 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local c = clients[player]
 		return c ~= nil and c.started ~= nil and not c.gone
 	end
+	-- What Roblox's own interface binds, which scripts see among the bound actions. The
+	-- keys go on to them.
+	local CORE_ACTIONS = {
+		{ "EnableKeyboardUINavigation", Enum.KeyCode.BackSlash },
+		{ "ScrollSelectedElement", Enum.KeyCode.PageUp, Enum.KeyCode.PageDown, Enum.KeyCode.Home, Enum.KeyCode.End },
+		{ "RBXHotbarEquip", Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1 },
+	}
+	local function coreActions(c, list)
+		c.coreActions = c.coreActions or {}
+		local actions = c.game:GetService("ContextActionService")
+		for _, bind in list do
+			if not c.coreActions[bind[1]] then
+				c.coreActions[bind[1]] = true
+				actions:BindActionAtPriority(bind[1], function()
+					return Enum.ContextActionResult.Pass
+				end, false, Enum.ContextActionPriority.Medium.Value, table.unpack(bind, 2))
+			end
+		end
+	end
+	function host.lastCoreActions(c)
+		coreActions(c, { { "EmotesMenuToggleAction", Enum.KeyCode.Period } })
+	end
 	function host.launchClient(player)
+		host.defaultPlayerScripts()
 		local fresh = clients[player] == nil
 		local c = ensureClient(player)
 		if fresh then
@@ -3217,41 +3248,26 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local p = c.forward[player]
 		local scripts = Instance.new("PlayerScripts")
 		scripts.Parent = p
-		local src = c.game:GetService("StarterPlayer"):FindFirstChild("StarterPlayerScripts")
-		if src then
-			for _, obj in src:GetChildren() do
-				obj:Clone().Parent = scripts
-			end
-		end
-		-- A local input adapter and the default camera, only when the game supplies
-		-- no PlayerModule (or, for the camera, CameraScript) of its own.
-		if not c.followsCamera and not scripts:FindFirstChild("PlayerModule") and not scripts:FindFirstChild("CameraScript") then
-			c.followsCamera = true
-			host.followCamera(c)
-		end
-		if not scripts:FindFirstChild("PlayerModule") then
-			c.controlState = c.controlState or { enabled = true }
+		host.copyPlayerScripts(c.game:GetService("StarterPlayer"):FindFirstChild("StarterPlayerScripts"), scripts)
+		-- The default controls and camera, only when the game supplies no PlayerModule
+		-- (or, for the camera, CameraScript) of its own.
+		local module = scripts:FindFirstChild("PlayerModule")
+		if host.defaultScript(module) then
 			if not c.controlling then
 				c.controlling = true
 				host.defaultControls(c)
 			end
-			local module = Instance.new("ModuleScript")
-			module.Name = "PlayerModule"
-			module.Source = [[
-				local service=game:GetService("UserInputService")
-				local controls=__controls
-				function controls:Enable(value) self.enabled=value~=false end
-				function controls:Disable() self.enabled=false end
-				function controls:GetMoveVector()
-					if not self.enabled then return Vector3.zero end
-					local function axis(k) return if service:IsKeyDown(k) then 1 else 0 end
-					local movement=Vector3.new(axis(Enum.KeyCode.D)-axis(Enum.KeyCode.A),0,axis(Enum.KeyCode.S)-axis(Enum.KeyCode.W))
-					return if movement.Magnitude>1 then movement.Unit else movement
-				end
-				return {GetControls=function() return controls end}
-			]]
-			module.Parent = scripts
-			c.controls = module
+			c.controls = module.ControlModule
+			coreActions(c, CORE_ACTIONS)
+			if not c.followsCamera and not scripts:FindFirstChild("CameraScript") then
+				c.followsCamera = true
+				host.followCamera(c)
+			end
+		else
+			coreActions(c, CORE_ACTIONS)
+		end
+		if not c.followsCamera then
+			host.lastCoreActions(c)
 		end
 		if not c.hotbar then
 			c.hotbar = true
@@ -4122,15 +4138,48 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return
 		end
 		c.led = c.led or host.byObject()
+		local top = c.forward[root]
+		if top and host.keeps(top, "CFrame") then
+			return
+		end
+		local from, own = top and top.CFrame, nil
 		host.replicating = true
 		for _, p in parts do
 			local copy = c.forward[p]
 			if copy and not host.keeps(copy, "CFrame") then
 				copy.CFrame = host.sentFrame(p.CFrame)
 				c.led[p] = serial
+			elseif copy and from then
+				own = own or {}
+				table.insert(own, { p, copy, from:ToObjectSpace(copy.CFrame) })
+			end
+		end
+		-- What the client's scripts placed with the root goes along with it, in the pose
+		-- they gave it: that of the server when they moved the whole.
+		for _, it in own or {} do
+			local p, copy, pose = it[1], it[2], it[3]
+			local theirs = root.CFrame:ToObjectSpace(p.CFrame)
+			if (theirs.Position - pose.Position).Magnitude < 0.01 and theirs.LookVector:Dot(pose.LookVector) > 0.9999 and theirs.UpVector:Dot(pose.UpVector) > 0.9999 then
+				copy.CFrame = host.sentFrame(p.CFrame)
+				host.overridden(copy, "CFrame")
+				c.led[p] = serial
+			else
+				host.replicating = nil
+				host.place(copy, top.CFrame * pose, true)
+				host.replicating = true
 			end
 		end
 		host.replicating = nil
+	end
+	-- A humanoid's copy on the client that simulates it, or nil when the server does.
+	function host.driverCopy(h, root)
+		if next(clients) == nil then
+			return nil
+		end
+		root = host.assembly(root)
+		local player = not host.isGrounded(root) and host.ownerOf(root, root)
+		local c = player and clients[player]
+		return if c and not c.gone then c.forward[h] else nil
 	end
 	-- The frame's stream leaves, with the values things have now.
 	local function depart()
@@ -4218,7 +4267,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					continue
 				elseif entry.place then
 					rescan[c] = arrive(c, entry) or rescan[c]
-				elseif entry.sent and not (entry.stepped and holds(c, entry.obj)) and not (entry.key == "CFrame" and c.led and entry.n <= (c.led[entry.obj] or 0)) then
+				elseif entry.sent and not (entry.stepped and holds(c, entry.obj)) and not (entry.key == "CFrame" and c.led and entry.n <= (c.led[entry.obj] or 0)) and not (entry.key == "Jump" and entry.value == false and c.forward[entry.obj] and host.drives(c.forward[entry.obj])) then
 					assign(c, entry.obj, entry.key, entry.value)
 					rescan[c] = rescan[c] or entry.key == "Disabled"
 				end

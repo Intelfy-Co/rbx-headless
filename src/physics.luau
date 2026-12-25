@@ -2009,6 +2009,7 @@ return function(host, env, world, heartbeat, signal)
 				"rigging",
 				"clothes",
 				"sparks",
+				"playerscripts",
 			}
 		do
 			INTERNAL[name] = true
@@ -4395,6 +4396,15 @@ return function(host, env, world, heartbeat, signal)
 					target.Jump = true
 					host.contextOf(h).leapt = target
 				end
+			elseif v == false and h.ClassName == "Humanoid" and host.driverCopy and not (host.original and host.original(h)) then
+				-- The client that moves it sees the jump it asked for used up at once.
+				local root = h.RootPart
+				local copy = root and host.driverCopy(h, root)
+				if copy and copy.Jump then
+					host.replicating = true
+					copy.Jump = false
+					host.replicating = nil
+				end
 			end
 		end
 	end)()
@@ -4950,8 +4960,17 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Disabled states per humanoid. Server and client copies keep their own, as in Roblox.
 	local disabled = perInstance()
-	local function enabled(h, s)
+	function host.keepsState(h, s)
 		return not (disabled[h] and disabled[h][s])
+	end
+	-- Whether a humanoid may take a state: what its simulator set counts, which is its
+	-- player's client or the server, and for sitting always the server.
+	local function enabled(h, s)
+		if not host.anyDisabled then
+			return true
+		end
+		local r = s ~= Enum.HumanoidStateType.Seated and host.driverCopy and rigs[h]
+		return host.keepsState(r and host.driverCopy(h, r.root) or h, s)
 	end
 	-- A humanoid takes at most one state a frame, before the physics, in
 	-- host.phases.humanoids, as measured in Studio. FallingDown, GettingUp,
@@ -5425,12 +5444,15 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local root = r.root
 			local box = Vector3.new(2.2, 5.2, 1.2) * scale
-			for _, id in host.overlap(root.CFrame * CFrame.new(0, -0.45 * scale, 0), box, "Block") do
+			-- One that jumps up from a seat sits on it first.
+			local risen = if r.state == S.Jumping then math.max((vel[root] or zero).Y, 0) / 60 else 0
+			for _, id in host.overlap(root.CFrame * CFrame.new(0, -0.45 * scale - risen, 0), box, "Block") do
 				local seat = parts[id]
 				if seat and seats[seat] and not seat.Disabled and not seated[seat] and not seat:IsDescendantOf(h.Parent) then
 					local own = cooled[host.copies[h] and host.original(h) or h]
 					local left = own and own[host.copies[seat] and host.original(seat) or seat]
-					if not left or env.time() - left >= 3 then
+					-- One that stands still on a seat it left sits again once it moves.
+					if not left or env.time() - left >= 3 and (vel[root] or zero).Magnitude > 0.1 then
 						host.sit(seat, h)
 						return
 					end
@@ -9118,14 +9140,15 @@ return function(host, env, world, heartbeat, signal)
 	method("Humanoid", "SetStateEnabled", function(h, s, on)
 		assert(typeof(s) == "EnumItem" and s.EnumType == Enum.HumanoidStateType, "Expected a HumanoidStateType")
 		on = on == true
-		if enabled(h, s) ~= on then
+		if host.keepsState(h, s) ~= on then
+			host.anyDisabled = true
 			disabled[h] = disabled[h] or {}
 			disabled[h][s] = not on or nil
 			h.StateEnabledChanged:fire(s, on)
 		end
 	end)
 	method("Humanoid", "GetStateEnabled", function(h, s)
-		return enabled(h, s)
+		return host.keepsState(h, s)
 	end)
 	-- A ForceField protects a Humanoid from TakeDamage when it shares the Humanoid's
 	-- parent, is in its RootPart, or is in an ancestor other than the Workspace.
