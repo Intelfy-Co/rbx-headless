@@ -74,14 +74,58 @@ return function(tidy, tidied)
 	-- Sums of frames round to either side of a frame's own time, so a time that close
 	-- to one is that one.
 	local SLACK = 1e-7
-	-- Whether an entry already queued goes before a new one.
-	local function sooner(entry, at, early, asked)
-		if entry.at ~= at then
-			return entry.at < at
-		elseif entry.early ~= early then
-			return entry.early
+	-- Whether one entry goes before another.
+	local function sooner(a, b)
+		if a.at ~= b.at then
+			return a.at < b.at
+		elseif a.early ~= b.early then
+			return a.early
+		elseif a.asked ~= b.asked then
+			return a.asked < b.asked
 		end
-		return entry.asked <= asked
+		return a.turn < b.turn
+	end
+	-- The queue is a heap: the entry at i goes before those at 2i and 2i + 1, so the first
+	-- is the next, and thousands of waiting threads cost little more than a few.
+	local turn = 0
+	local function put(entry)
+		local i = #queue + 1
+		while i > 1 do
+			local above = queue[i // 2]
+			if sooner(above, entry) then
+				break
+			end
+			queue[i] = above
+			i //= 2
+		end
+		queue[i] = entry
+	end
+	local function take()
+		local entry, n = queue[1], #queue
+		local moved = queue[n]
+		queue[n] = nil
+		n -= 1
+		if n > 0 then
+			local i = 1
+			while true do
+				local k = 2 * i
+				if k > n then
+					break
+				end
+				local below = queue[k]
+				if k < n and sooner(queue[k + 1], below) then
+					k += 1
+					below = queue[k]
+				end
+				if sooner(moved, below) then
+					break
+				end
+				queue[i] = below
+				i = k
+			end
+			queue[i] = moved
+		end
+		return entry
 	end
 	local function schedule(co, at, args, asked, early)
 		early = early or false
@@ -90,11 +134,8 @@ return function(tidy, tidied)
 		if math.abs(at - nearest) < SLACK then
 			at = nearest
 		end
-		local i = #queue + 1
-		while i > 1 and not sooner(queue[i - 1], at, early, asked) do
-			i -= 1
-		end
-		table.insert(queue, i, { co = co, at = at, asked = asked, args = args, early = early })
+		turn += 1
+		put({ co = co, at = at, asked = asked, args = args, early = early, turn = turn })
 		return co
 	end
 	-- A thread that waits before the frame's threads resume goes on in the same frame.
@@ -458,7 +499,7 @@ return function(tidy, tidied)
 		-- The first connection takes all that waited: before Connect returns, or, with
 		-- deferred signals, at the next resumption point. One that goes meanwhile loses
 		-- the rest.
-		local function take(c)
+		local function takeAll(c)
 			local queue = pending
 			pending = {}
 			for _, args in queue do
@@ -498,7 +539,7 @@ return function(tidy, tidied)
 				counted(1)
 			end
 			if pending[1] then
-				take(c)
+				takeAll(c)
 			end
 			return c
 		end
@@ -707,7 +748,7 @@ return function(tidy, tidied)
 	local function early()
 		local ran = false
 		while not failure and queue[1] and queue[1].early and queue[1].at <= now do
-			local entry = table.remove(queue, 1)
+			local entry = take()
 			resume(entry.co, table.unpack(entry.args, 1, entry.args.n))
 			ran = true
 		end
@@ -767,7 +808,7 @@ return function(tidy, tidied)
 				early()
 				stepping = false
 			elseif ready then
-				table.remove(queue, 1)
+				take()
 				resume(nextTask.co, table.unpack(nextTask.args, 1, nextTask.args.n))
 				-- With immediate signals, threads deferred here run after Heartbeat.
 				if not (queue[1] and queue[1].at <= now) then

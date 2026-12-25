@@ -343,15 +343,26 @@ return function(host, env, heartbeat)
 		return if entry then entry[side] else {}
 	end
 	-- Wires by when they came, so that a run repeats.
-	local wires, links, came = {}, {}, 0
+	local wires, links, came, many = {}, {}, 0, 0
 	local function number(w)
 		if not wires[w] then
 			came += 1
+			many += 1
 			wires[w] = came
 		end
 	end
-	-- The connected wires out of each instance, and all that a wire has named.
-	local outs, ends = {}, {}
+	-- The connected wires out of each instance, the wires that name each, and those that
+	-- only a loop or another wire between the same pins keeps from connecting.
+	local outs, ends, refused = {}, {}, {}
+	local function name(w, o, yes)
+		if o then
+			ends[o] = ends[o] or {}
+			ends[o][w] = yes
+			if not next(ends[o]) then
+				ends[o] = nil
+			end
+		end
+	end
 	local function connect(w, new)
 		local old = links[w]
 		if old and old.connected then
@@ -405,13 +416,18 @@ return function(host, env, heartbeat)
 	local function inPlace(o)
 		return typeof(o) == "Instance" and o:FindFirstAncestorOfClass("DataModel") ~= nil
 	end
+	-- Whether a wire let go since this was last false.
+	local cut = false
 	local function evaluate(w)
 		local old = links[w] or { connected = false }
 		local gone = host.isDestroyed(w)
 		local src, dst = if gone then nil else w.SourceInstance, if gone then nil else w.TargetInstance
 		local srcPin, dstPin = if gone then nil else w.SourceName, if gone then nil else w.TargetName
-		ends[src or w], ends[dst or w] = true, true
-		local ok = src ~= nil
+		name(w, old.source, nil)
+		name(w, old.target, nil)
+		name(w, src, true)
+		name(w, dst, true)
+		local fits = src ~= nil
 			and inPlace(w)
 			and inPlace(src)
 			and inPlace(dst)
@@ -420,11 +436,12 @@ return function(host, env, heartbeat)
 			and not host.isDestroyed(dst)
 			and table.find(pins(src, 2), srcPin) ~= nil
 			and table.find(pins(dst, 1), dstPin) ~= nil
-			and not reaches(dst, src, w)
-			and not joined(src, srcPin, dst, dstPin, w)
+		local ok = fits and not reaches(dst, src, w) and not joined(src, srcPin, dst, dstPin, w)
+		refused[w] = if fits and not ok then true else nil
 		local new = { connected = ok, source = src, target = dst, sourcePin = srcPin, targetPin = dstPin }
 		if old.connected and (not ok or old.source ~= src or old.target ~= dst or old.sourcePin ~= new.sourcePin or old.targetPin ~= new.targetPin) then
 			connect(w, { connected = false })
+			cut = true
 			wiring(old.source, false, old.sourcePin, w, old.target)
 			wiring(old.target, false, old.targetPin, w, old.source)
 			old = links[w]
@@ -437,14 +454,58 @@ return function(host, env, heartbeat)
 		end
 	end
 	local WIRE_KEYS = { SourceInstance = true, TargetInstance = true, SourceName = true, TargetName = true, Parent = true }
-	local function evaluateAll()
-		for w in wires do
-			evaluate(w)
-			if host.isDestroyed(w) then
-				connect(w, nil)
-				wires[w] = nil
+	-- Some of the wires, in the order they came.
+	local function inTurn(some)
+		local list = {}
+		for w in some do
+			if wires[w] then
+				table.insert(list, w)
 			end
 		end
+		table.sort(list, function(a, b)
+			return wires[a] < wires[b]
+		end)
+		return list
+	end
+	local since = 0
+	-- Looks at some wires again, in the order they came, and at those that one of them kept
+	-- out if it let go. Every so often all are, which lets go of the destroyed.
+	local function settle(some)
+		since += 1
+		if since > many then
+			since, some = 0, wires
+		end
+		cut = false
+		repeat
+			for _, w in inTurn(some) do
+				evaluate(w)
+				if host.isDestroyed(w) then
+					connect(w, nil)
+					wires[w] = nil
+					many -= 1
+				end
+			end
+			local again = cut and some ~= wires and next(refused) ~= nil
+			some, cut = refused, false
+		until not again
+	end
+	-- The wires in or named by something in a tree, or all when they are few.
+	local function around(o)
+		if many < 16 then
+			return wires
+		end
+		local some = {}
+		local function see(d)
+			some[d] = wires[d]
+			for w in ends[d] or {} do
+				some[w] = true
+			end
+		end
+		see(o)
+		for _, d in o:GetDescendants() do
+			see(d)
+		end
+		return some
 	end
 	-- A wire reports Connected a moment after each write that could change it, changed
 	-- or not: twice for its ends while it is in the place, and on entering it.
@@ -460,7 +521,7 @@ return function(host, env, heartbeat)
 	host.watchChanges(function(o, key)
 		-- Only what a wire names, or has something in it, can bring one in or out.
 		if key == "Parent" and next(wires) and not o:IsA("Wire") and (ends[o] or #o:GetChildren() > 0) then
-			evaluateAll()
+			settle(around(o))
 		end
 		if WIRE_KEYS[key] and o:IsA("Wire") then
 			number(o)
@@ -472,12 +533,12 @@ return function(host, env, heartbeat)
 			end
 			seen[key] = now
 			local was = linked(o)
-			evaluateAll()
+			settle({ [o] = true })
 			local ends = key == "SourceInstance" or key == "TargetInstance" or key == "Parent"
 			report(o, if ends and (now ~= nil or was and key ~= "Parent") and inPlace(o) then 2 else 1)
 			-- A destroyed wire is marked so only after its Parent changes.
 			if key == "Parent" and o.Parent == nil then
-				env.task.defer(evaluateAll)
+				env.task.defer(settle, { [o] = true })
 			end
 		end
 	end, WIRE_KEYS)
@@ -504,7 +565,7 @@ return function(host, env, heartbeat)
 				error(`invalid argument #1 to 'GetConnectedWires' (string expected, got {typeof(pin)})`, 2)
 			end
 			local out = {}
-			for w in wires do
+			for _, w in inTurn(wires) do
 				local link = links[w]
 				if link and link.connected and ((link.source == o and link.sourcePin == pin) or (link.target == o and link.targetPin == pin)) then
 					table.insert(out, w)
@@ -1509,7 +1570,7 @@ return function(host, env, heartbeat)
 		end
 		local spoken
 		local function heard(node, pin, out)
-			for w in wires do
+			for _, w in inTurn(wires) do
 				local link = links[w]
 				if link and link.connected and link.target == node and link.targetPin == pin and not silent(link) then
 					spoken(link.source, out)
