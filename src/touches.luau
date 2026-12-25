@@ -25,6 +25,9 @@ return function(host, env)
 	function host.listen(part, by)
 		local was = counts[part] or 0
 		counts[part] = if was + by > 0 then was + by else nil
+		if was == 0 and by > 0 and host.heardFirst then
+			host.heardFirst(part)
+		end
 		if (was == 0) ~= (counts[part] == nil) then
 			show(part)
 		end
@@ -48,6 +51,45 @@ return function(host, env)
 	end
 	function host.listened(part)
 		return counts[part] ~= nil
+	end
+	-- What a part must not meet, by part, from the joints that keep two apart: ball
+	-- sockets, hinges and universal joints, and NoCollisionConstraints. Read again when
+	-- one of them comes, goes or joins something else.
+	local barred, from = nil, nil
+	local PINS = { BallSocketConstraint = true, HingeConstraint = true, UniversalConstraint = true }
+	host.watchChanges(function(o, key)
+		if barred and (key ~= "Parent" or o.ClassName == "Attachment") then
+			barred = nil
+		end
+	end, { Parent = true, Part0 = true, Part1 = true, Attachment0 = true, Attachment1 = true })
+	-- Whether a pin holds two parts together, or with `any` a NoCollisionConstraint too.
+	function host.keptApart(a, b, any)
+		local list = host.joinList()
+		if not barred or from ~= list then
+			barred, from = {}, list
+			for _, j in list do
+				local class = j.ClassName
+				local x, y
+				if PINS[class] then
+					x, y = host.attachmentPart(j.Attachment0), host.attachmentPart(j.Attachment1)
+				elseif class == "NoCollisionConstraint" or host.hinges.kinds[class] then
+					x, y = j.Part0, j.Part1
+				end
+				if x and y then
+					for one, other in { [x] = y, [y] = x } do
+						barred[one] = barred[one] or {}
+						table.insert(barred[one], { j = j, other = other })
+					end
+				end
+			end
+		end
+		a, b = host.original(a) or a, host.original(b) or b
+		for _, e in barred[a] or {} do
+			if e.other == b and e.j.Enabled and (any or e.j.ClassName ~= "NoCollisionConstraint") then
+				return true
+			end
+		end
+		return false
 	end
 	function host.deaf(part)
 		return transmitters[part] == false

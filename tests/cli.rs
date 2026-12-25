@@ -1908,16 +1908,16 @@ fn localization_tables_translators_and_country_regions() {
         t:SetEntries({
             { Key = "Prize", Source = "${Cash:fixed} cash and {Gems:int} jewels", Values = { es = "${Cash:num} dinero y {Gems:int} joyas" } },
             { Source = "Screen", Values = { es = "Pantalla" } },
-            { Source = "Screen", Context = "workspace.WindowScreen.SurfaceGui.TextLabel", Values = { es = "Mosquitero" } },
+            { Source = "Screen", Context = "Workspace.WindowScreen.SurfaceGui.TextLabel", Values = { es = "Mosquitero" } },
             { Key = "Place", Source = "I am from {1:translate}.", Values = { es = "Soy de {1:translate}." } },
             { Source = "Brazil", Values = { es = "Brasil", ["es-mx"] = "Brasil!" } },
-            { Key = "Stamp", Source = "{1:datetime}|{1:iso8601}|{1:shorttime}|{1:shortdatetime}|{1:shortdate}|{2:HEX}|{2:hex}|{3:hex}" },
+            { Key = "Stamp", Source = "{1:datetime}|{1:iso8601}|{1:shorttime}|{1:shortdatetime}|{1:shortdate}|{2:HEX}|{2:hex}|{3:hex}", Values = {} },
         })
         assert(#t:GetEntries() == 6 and t:GetEntries()[2].Context == "" and t:GetEntries()[5].Values["es-mx"] == "Brasil!")
-        assert(not pcall(t.SetEntries, t, { { Key = "a" }, { Key = "a" } }), "keys are unique")
+        assert(not pcall(t.SetEntries, t, { { Key = "a", Values = {} }, { Key = "a", Values = {} } }), "keys are unique")
         t.Parent = ls
         local es = ls:GetTranslatorForLocaleAsync("es")
-        assert(es.LocaleId == "es" and es:Translate(game, "Screen") == "Pantalla" and es:Translate(game, "Unknown") == "Unknown")
+        assert(es.LocaleId == "es" and es:Translate(game, "Screen") == "Mosquitero" and es:Translate(game, "Unknown") == "Unknown")
         local screen = Instance.new("Model")
         screen.Name = "WindowScreen"
         local gui = Instance.new("SurfaceGui")
@@ -1926,35 +1926,42 @@ fn localization_tables_translators_and_country_regions() {
         label.Parent = gui
         screen.Parent = workspace
         assert(es:Translate(label, "Screen") == "Mosquitero")
-        -- The closest context from the right wins over one sharing fewer names.
+        -- The context that ends most like the full name wins, letter by letter.
         t:SetEntryValue("", "Screen", "PlayerGui.ScreenGui.TextButton", "es", "Pantalla2")
         local otherLabel = Instance.new("TextLabel")
         otherLabel.Parent = Instance.new("ScreenGui")
         assert(es:Translate(otherLabel, "Screen") == "Mosquitero")
-        assert(es:FormatByKey("Prize", { Cash = 2500.5, Gems = 99.8 }) == "$2,500.50 dinero y 100 joyas")
-        assert(ls:GetTranslatorForLocaleAsync("fr"):FormatByKey("Prize", { Cash = -75.202844, Gems = 3 }) == "$-75.20 cash and 3 jewels")
+        assert(es:FormatByKey("Prize", { Cash = 2500.5, Gems = 99.8 }) == "$2.500,50 dinero y 100 joyas")
+        assert(ls:GetTranslatorForLocaleAsync("en-gb"):FormatByKey("Prize", { Cash = -75.202844, Gems = 3 }) == "$-75.20 cash and 3 jewels")
         assert(es:FormatByKey("Place", { "Brazil" }) == "Soy de Brasil.")
         assert(ls:GetTranslatorForLocaleAsync("es-MX"):Translate(game, "Brazil") == "Brasil!")
         assert(ls:GetTranslatorForLocaleAsync("es-es"):Translate(game, "Brazil") == "Brasil", "falls back to the language")
-        local stamp = es:FormatByKey("Stamp", { 1507642690, 1023, -1 })
-        assert(stamp == "2017-10-10 13:38:10|2017-10-10T13:38:10Z|1:38 PM|10/10/2017 1:38 PM|10/10/2017|3FF|3ff|ffffffffffffffff", stamp)
+        assert(not pcall(function() ls:GetTranslatorForLocaleAsync("fr"):FormatByKey("Prize", { Cash = 1, Gems = 3 }) end), "only the source language uses the source")
+        local stamp = ls:GetTranslatorForLocaleAsync("en-us"):FormatByKey("Stamp", { 1507642690, 1023, -1 })
+        assert(os.date("%Y-%m-%d %H", 1507642690) == "2017-10-10 13" and os.date("*t", 1507642690).hour == 13, "local time is UTC")
+        local at = DateTime.fromUnixTimestamp(1507642690)
+        local short, day = at:FormatLocalTime("LT", "en-us"), at:FormatLocalTime("L", "en-us")
+        assert(stamp == `2017-10-10 13:38:10|2017-10-10T13:38:10Z|{short}|{day} {short}|{day}|3FF|3ff|ffffffffffffffff`, stamp)
         assert(not pcall(es.FormatByKey, es, "Missing") and not pcall(es.FormatByKey, es, "Prize", { Cash = 1 }))
-        assert(not pcall(ls.GetTranslatorForLocaleAsync, ls, "not a locale"))
+        assert(not pcall(ls.GetTranslatorForLocaleAsync, ls, "x"))
+        -- A text is matched with a source's parameters, and its numbers rewritten.
+        assert(es:Translate(game, "I am from Brazil.") == "Soy de Brasil.")
         -- Editing entries by key, or by source and context.
         t:SetEntryValue("Prize", "", "", "ES", "")
-        assert(es:FormatByKey("Prize", { Cash = 1, Gems = 2 }) == "$1.00 cash and 2 jewels")
+        assert(not pcall(es.FormatByKey, es, "Prize", { Cash = 1, Gems = 2 }))
         t:SetEntryKey("", "Brazil", "", "Country")
         assert(not pcall(t.SetEntryKey, t, "Country", "", "", "Prize"))
         t:SetEntrySource("Country", "", "", "Brasil")
         t:SetEntryExample("Country", "", "", "a place")
         t:SetEntryContext("Country", "", "", "Workspace")
-        local e = t:GetEntries()[5]
+        local e = t:GetEntries()[6]
         assert(e.Key == "Country" and e.Source == "Brasil" and e.Example == "a place" and e.Context == "Workspace")
         t:RemoveTargetLocale("es")
         assert(es:Translate(game, "Screen") == "Screen")
         t:RemoveEntry("", "Screen", "")
         t:RemoveEntryValue("Country", "", "", "es-mx")
-        assert(#t:GetEntries() == 6 and next(t:GetEntries()[4].Values) == nil)
+        local list = t:GetEntries()
+        assert(#list == 6 and list[5].Key == "Country" and next(list[5].Values) == nil)
         assert(#t:Clone():GetEntries() == 6, "entries are kept in Contents")
         -- A table's translator searches it, then its ancestor tables.
         local inner = Instance.new("LocalizationTable")
@@ -15687,7 +15694,7 @@ fn text_objects_report_rendered_text_bounds_and_fonts() {
             local l = Instance.new("TextLabel")
             l.Text = "Play"
             l.Parent = screen
-            local translated = l.LocalizedText == "Jugar" and l.ContentText == "Jugar"
+            local translated = l.LocalizedText == "Jugar" and l.ContentText == "Play"
             screen.AutoLocalize = false
             return translated and l.LocalizedText == "Play"
         ]]))
@@ -19153,19 +19160,20 @@ fn input_actions_follow_bindings_contexts_and_fire() {
         local function state(name)
         	return headless.client(p, `return game.ReplicatedStorage.Play.{name}:GetState()`)
         end
-        -- A Bool action is pressed while any of its bindings is.
+        -- The binding that changed last says what the action is, whatever else is held.
         headless.key(p, K.LeftShift, true)
         headless.key(p, K.ButtonY, true)
-        headless.key(p, K.LeftShift, false)
         assert(state("Sprint") == true and log() == "Sprint+")
-        headless.key(p, K.ButtonY, false)
+        headless.key(p, K.LeftShift, false)
         assert(state("Sprint") == false and log() == "Sprint-")
-        -- Composite directions are clamped to length 1; the latest nonzero binding wins.
+        headless.key(p, K.ButtonY, false)
+        assert(log() == "")
+        -- Composite directions are clamped to length 1.
         headless.key(p, K.W, true)
         headless.key(p, K.D, true)
         headless.thumbstick(p, K.Thumbstick1, Vector2.new(0.5, 0))
         headless.thumbstick(p, K.Thumbstick1, Vector2.zero)
-        assert(log() == "0, 1 0.707106769, 0.707106769 0.5, 0 0.707106769, 0.707106769", "moves")
+        assert(log() == "0, 1 0.707106769, 0.707106769 0.5, 0 0, 0", "moves")
         assert(headless.client(p, "return game.ReplicatedStorage.Play.Move.PreferredBinding.Name") == "Stick")
         headless.key(p, K.W, false)
         headless.key(p, K.D, false)
@@ -19174,6 +19182,9 @@ fn input_actions_follow_bindings_contexts_and_fire() {
         headless.key(p, K.S, true)
         assert(state("Save") == false and state("Move") == Vector2.new(0, -1))
         headless.key(p, K.LeftControl, true)
+        assert(state("Save") == false)
+        headless.key(p, K.S, false)
+        headless.key(p, K.S, true)
         assert(state("Save") == true)
         headless.key(p, K.S, false)
         headless.key(p, K.LeftControl, false)
@@ -19185,8 +19196,21 @@ fn input_actions_follow_bindings_contexts_and_fire() {
         assert(state("Fly") == Vector3.new(0, 1, -1).Unit)
         headless.key(p, K.I, false)
         headless.key(p, K.E, false)
+        assert(state("Aim") == Vector2.new(-1, -1))
         headless.moveMouse(p, Vector2.new(100, 20))
         assert(state("Aim") == Vector2.new(100, 78))
+        -- A stick's directions are keys, pressed and let go at a binding's thresholds.
+        headless.client(p, [[
+        	local a = Instance.new("InputAction")
+        	a.Name, a.Parent = "Tilt", game.ReplicatedStorage.Play
+        	local b = Instance.new("InputBinding")
+        	b.KeyCode, b.Parent = Enum.KeyCode.Thumbstick2Up, a
+        ]])
+        for _, step in { { 0.4, false }, { 0.6, true }, { 0.3, true }, { 0.1, false }, { -0.9, false } } do
+        	headless.thumbstick(p, K.Thumbstick2, Vector2.new(0, step[1]))
+        	assert(state("Tilt") == step[2], step[1])
+        end
+        headless.thumbstick(p, K.Thumbstick2, Vector2.zero)
         -- A higher Sink context keeps its keys from lower ones; disabling it releases.
         log()
         headless.client(p, "game.ReplicatedStorage.Menu.Enabled = true")

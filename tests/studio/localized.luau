@@ -1,0 +1,46 @@
+-- What a localized interface shows. The player's own language is what a table's `source` is translated to, so tables are in Spanish.
+local LS, me = game:GetService("LocalizationService"), game:GetService("Players").LocalPlayer
+local T0 = T
+local function T(name, fn) T0(name, function() local r = table.pack(pcall(fn)) if not r[1] then error((tostring(r[2]):gsub(me.Name, "ME")), 0) end return table.unpack(r, 2, r.n) end) end
+local pg = me:WaitForChild("PlayerGui")
+task.wait(2)
+local function E(source, english, context, key) return { Key = key or "", Source = source, Values = { ["en-us"] = english }, Context = context or "" } end
+local LIST = { E("Hola", "Hello"), E("Adiós", "Goodbye"), E("Monedas: {1:num}", "Coins: {1:num}"), E("Hola {nombre}", "Hello {nombre}"), E("Jugar", "Play", "Title"), E("Jugar", "Play a game", "Other"), E("<b>Rico</b>", "<i>Rich</i>"), E("Rico", "Rich"), E("Malo {1}", "Bad {2}"), E("Nada", ""), E("Escribe", "Type") }
+local function lt(list, parent, source) local t = Instance.new("LocalizationTable") t.SourceLocaleId = source or "es-es" t:SetEntries(list) t.Parent = parent return t end
+local function gui(props) local g = Instance.new("ScreenGui") g.ResetOnSpawn = false for k, v in props or {} do g[k] = v end return g end
+local function label(parent, text, props, class) local l = Instance.new(class or "TextLabel") l.Size = UDim2.fromOffset(300, 50) l.Text = text for k, v in props or {} do (l :: any)[k] = v end l.Parent = parent return l end
+local function told(l) return `{l.LocalizedText}~{l.ContentText}~{l.TextBounds.X > 0}` end
+local function C(name, fn) T(name, function() local g, made = gui(), {} local r = fn(g, made) for _, o in made do o:Destroy() end g:Destroy() return r end) end
+local function rows(l, steps)
+	local r = {} local function say(x) table.insert(r, x) end
+	l:GetPropertyChangedSignal("LocalizedText"):Connect(function() say("L:" .. l.LocalizedText) end) l:GetPropertyChangedSignal("ContentText"):Connect(function() say("C:" .. l.ContentText) end)
+	for i, f in steps do say(`[{i}`) f() say(told(l)) task.wait(0.15) say(told(l) .. "]") end return table.concat(r, " ")
+end
+T("the player's language", function() return me.LocaleId, LS.RobloxLocaleId, LS.SystemLocaleId end)
+C("defaults", function(g) local l = Instance.new("TextLabel") return `{g.AutoLocalize} {tostring(g.RootLocalizationTable)} {l.AutoLocalize} {tostring(l.RootLocalizationTable)} "{l.LocalizedText}" "{l.ContentText}"` end)
+for _, class in { "TextLabel", "TextButton", "TextBox" } do
+	C(`a {class}`, function(g, made) local t = lt(LIST, g) g.RootLocalizationTable = t g.Parent = pg local r = {} for _, s in { "Hola", "hola", "Hola ", "Monedas: 1.234,50", "Hola Ana", "Jugar", "Malo 5", "Nada", "None", "", "Label", "Button" } do local l = label(g, s, nil, class) task.wait() table.insert(r, s .. ": " .. told(l)) end return table.concat(r, " ; ") end)
+end
+C("a box's placeholder", function(g) g.RootLocalizationTable = lt(LIST, g) g.Parent = pg local l = label(g, "", { PlaceholderText = "Escribe" }, "TextBox") task.wait(0.2) return `{l.PlaceholderText} {told(l)}` end)
+C("rich text", function(g) g.RootLocalizationTable = lt(LIST, g) g.Parent = pg local r = {} for _, s in { "<b>Rico</b>", "Rico", "<b>Hola</b>" } do for _, rich in { true, false } do local l = label(g, s, { RichText = rich }) task.wait() table.insert(r, told(l)) end end return table.concat(r, " ; ") end)
+C("contexts by name", function(g) g.RootLocalizationTable = lt(LIST, g) g.Parent = pg local r = {} for _, n in { "Title", "Other", "TextLabel" } do local l = label(g, "Jugar", { Name = n }) task.wait() table.insert(r, l.LocalizedText) end return table.concat(r, " ") end)
+C("renamed", function(g) g.RootLocalizationTable = lt(LIST, g) g.Parent = pg local l = label(g, "Jugar", { Name = "Title" }) task.wait(0.2) return rows(l, { function() l.Name = "Other" end, function() l.Text = "Hola" end, function() l.Text = "Jugar" end }) end)
+C("its text changes", function(g) g.RootLocalizationTable = lt(LIST, g) g.Parent = pg local l = label(g, "Hola") task.wait(0.2) return rows(l, { function() l.Text = "Adiós" end, function() l.Text = "x" end, function() l.Text = "Hello" end, function() l.Text = "Hola" end }) end)
+C("AutoLocalize", function(g) g.RootLocalizationTable = lt(LIST, g) g.Parent = pg local f = Instance.new("Frame") f.Parent = g local l = label(f, "Hola") task.wait(0.2) return rows(l, { function() l.AutoLocalize = false end, function() l.AutoLocalize = true end, function() f.AutoLocalize = false end, function() f.AutoLocalize = true end, function() g.AutoLocalize = false end, function() g.AutoLocalize = true end }) end)
+C("RootLocalizationTable", function(g, made) local a, b = lt({ E("Hola", "A") }), lt({ E("Hola", "B") }) made[1], made[2] = a, b g.Parent = pg local f = Instance.new("Frame") f.Parent = g local l = label(f, "Hola") task.wait(0.2) return rows(l, { function() g.RootLocalizationTable = a end, function() a.Parent = game.ReplicatedStorage end, function() f.RootLocalizationTable = b end, function() b.Parent = game.ReplicatedStorage end, function() l.RootLocalizationTable = a end, function() l.RootLocalizationTable = nil end, function() f.RootLocalizationTable = nil end, function() g.RootLocalizationTable = nil end }) end)
+C("the table changes", function(g) local t = lt(LIST, g) g.RootLocalizationTable = t g.Parent = pg local l = label(g, "Hola") task.wait(0.2) return rows(l, { function() t:SetEntryValue("", "Hola", "", "en-us", "Hey") end, function() t.SourceLocaleId = "fr-fr" end, function() t:SetEntries({}) end, function() t:SetEntries(LIST) end, function() t.Parent = nil end, function() l.Text = "Adiós" end, function() l.Text = "Hola" end }) end)
+C("tables in tables", function(g) local top = lt({ E("Hola", "top"), E("Adiós", "bye top") }, g) local low = lt({ E("Hola", "low") }, top) g.RootLocalizationTable = low g.Parent = pg local a, b = label(g, "Hola"), label(g, "Adiós") task.wait(0.2) local r = a.LocalizedText .. " " .. b.LocalizedText g.RootLocalizationTable = top task.wait(0.2) return r .. " " .. a.LocalizedText .. " " .. b.LocalizedText end)
+C("an inner table lacks it", function(g, made) local a, b = lt({ E("Hola", "outer") }, g), lt({ E("Adiós", "inner") }, g) g.RootLocalizationTable = a g.Parent = pg local f = Instance.new("Frame") f.RootLocalizationTable = b f.Parent = g local l = label(f, "Hola") task.wait(0.2) return told(l) end)
+C("the service's tables", function(g, made) g.Parent = pg local l = label(g, "Hola") task.wait(0.2) local t return rows(l, { function() t = lt(LIST, LS) made[1] = t end, function() l.Text = "Adiós" end, function() l.Text = "Hola" end, function() t:SetEntryValue("", "Hola", "", "en-us", "Hey") end, function() t.Parent = nil end, function() l.Text = "Adiós" end }) end)
+C("a named table and the service's", function(g, made) made[1] = lt({ E("Hola", "service"), E("Adiós", "bye service") }, LS) g.RootLocalizationTable = lt({ E("Hola", "named") }, g) g.Parent = pg local a, b = label(g, "Hola"), label(g, "Adiós") task.wait(0.2) return a.LocalizedText .. " " .. b.LocalizedText end)
+C("where it is", function(g, made)
+	local t = lt(LIST, game.ReplicatedStorage) made[1] = t g.RootLocalizationTable = t local l = label(g, "Hola") local r = { told(l) } task.wait(0.2) table.insert(r, told(l))
+	for _, at in { pg, game.ReplicatedStorage, workspace, game:GetService("StarterGui") } do g.Parent = at task.wait(0.2) table.insert(r, at.ClassName .. ":" .. told(l)) end
+	g.Parent = nil task.wait(0.2) table.insert(r, told(l)) return table.concat(r, " ; ")
+end)
+C("folders and disabled guis", function(g, made) local t = lt(LIST, g) g.RootLocalizationTable = t local f = Instance.new("Folder") f.Parent = g local a = label(f, "Hola") g.Enabled = false g.Parent = pg task.wait(0.2) local r = told(a) g.Enabled = true task.wait(0.2) r ..= " " .. told(a) local fr = Instance.new("Frame") fr.Visible = false fr.Parent = g local b = label(fr, "Hola") task.wait(0.2) return r .. " " .. told(b) end)
+for _, class in { "SurfaceGui", "BillboardGui" } do C(`a {class}`, function(_, made) local p = Instance.new("Part") p.Anchored = true p.Parent = workspace made[1] = p local s = Instance.new(class) if class == "BillboardGui" then (s :: any).Size = UDim2.fromOffset(100, 50) end (s :: any).RootLocalizationTable = lt(LIST, s) s.Parent = p local l = label(s, "Hola") task.wait(0.3) return told(l) end) end
+C("a template's error", function(g) g.RootLocalizationTable = lt(LIST, g) g.Parent = pg local l = label(g, "Malo 5") task.wait(0.2) return told(l) end)
+C("measured in the player's language", function(g) g.RootLocalizationTable = lt({ E("Hola", "Hello there, everyone") }, g) g.Parent = pg local l = label(g, "Hola", { TextSize = 20, Font = Enum.Font.Arial }) task.wait(0.2) return math.round(l.TextBounds.X) end)
+C("words in a long text", function(g) g.RootLocalizationTable = lt(LIST, g) g.Parent = pg local l = label(g, "Hola\nAdiós") task.wait(0.2) return told(l) end)
+T("GetTranslatorForPlayer", function() local ok, tr = pcall(LS.GetTranslatorForPlayer, LS, me) if not ok then return tostring(tr) end local t = lt(LIST, LS) local r = `{tr.LocaleId} {tr:Translate(game, "Hola")}` t:Destroy() return r end)

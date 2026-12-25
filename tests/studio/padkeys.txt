@@ -1,0 +1,16 @@
+Thumbstick2 = [Begin Keyboard 0,0,0 0,0,0, UIS 0,0,0] | [End Keyboard 0,0,0 0,0,0] | Enum.MouseBehavior.Default | -1,-1,0
+Thumbstick2, the mouse moved = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+Thumbstick1Up = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+Thumbstick1Up, the mouse moved = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+ButtonX = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+ButtonX, the mouse moved = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+ButtonR2 = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+ButtonR2, the mouse moved = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+MouseWheel = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+MouseWheel, the mouse moved = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+MouseLeftButton = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+MouseLeftButton, the mouse moved = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+TouchPosition = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+TouchPosition, the mouse moved = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+E = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0
+E, the mouse moved = [Begin Keyboard 700,400,0 0,0,0, UIS 700,400,0] | [End Keyboard 700,400,0 0,0,0] | Enum.MouseBehavior.LockCurrentPosition | 700,400,0

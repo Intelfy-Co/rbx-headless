@@ -54,7 +54,7 @@ return function(host, env)
 		cast(position, "Vector2", n, name)
 		local areas = host.screenAreas()
 		local screen = position + areas[s.insets].Min
-		if s.lockable and locked(s) then
+		if s.lockable and locked(s) and (name ~= "SendPointerAction" or s.input.MouseBehavior == Enum.MouseBehavior.LockCenter) then
 			screen = areas[A.None].Max / 2
 		end
 		if screen.X ~= screen.X or screen.Y ~= screen.Y or math.abs(screen.X) > 1e6 or math.abs(screen.Y) > 1e6 then
@@ -66,7 +66,7 @@ return function(host, env)
 		return screen - areas[A.CoreUISafeInsets].Min
 	end
 	local function send(s, fn)
-		s.moves = nil
+		s.moves, s.pointer = nil, nil
 		host.active(s.player)
 		host.nextInput(s.player, s.input, fn)
 	end
@@ -105,8 +105,9 @@ return function(host, env)
 		elseif repeated and not TEXT_KEYS[key.Name] then
 			error("Only Backspace, Delete and the arrow keys can repeat", 2)
 		end
+		-- Any KeyCode comes from the keyboard, a gamepad's too.
 		send(s, function()
-			headless.key(s.player, key, down)
+			headless.key(s.player, key, down, false)
 		end)
 	end)
 	method("VirtualInput", "SendMouseButton", function(v, position, button, down)
@@ -170,15 +171,26 @@ return function(host, env)
 		s.lockable = true
 		local at = place(s, position, 1, "SendPointerAction")
 		s.lockable = false
+		-- Those of one frame make one, where the last was sent.
+		local whole = s.pointer
+		if whole then
+			whole.at, whole.wheel, whole.pan, whole.pinch = at, whole.wheel + wheel, whole.pan + pan, whole.pinch + pinch
+			return
+		end
+		whole = { at = at, wheel = wheel, pan = pan, pinch = pinch }
 		send(s, function()
-			moveTo(s, at)
-			if wheel ~= 0 then
-				headless.wheel(s.player, wheel)
+			s.pointer = nil
+			-- It takes the mouse there without a movement.
+			if s.input.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+				headless.mouseLocation = whole.at
 			end
-			if pan ~= Vector2.zero or pinch ~= 0 then
-				headless.trackpad(s.player, pan * 2.5, pinch)
+			if whole.pan ~= Vector2.zero or whole.pinch ~= 0 then
+				headless.trackpad(s.player, whole.pan * 2.5, whole.pinch, whole.wheel)
+			elseif whole.wheel ~= 0 then
+				headless.wheel(s.player, whole.wheel)
 			end
 		end)
+		s.pointer = whole
 	end)
 	-- Text goes into the focused TextBox at its cursor, or nowhere.
 	method("VirtualInput", "SendTextInput", function(v, text)
@@ -202,15 +214,15 @@ return function(host, env)
 			s.fingers[id] = nil
 			s.count -= 1
 		end
-		-- Fingers that move in one frame move from the last sent to the first, as
-		-- recorded in Studio.
+		-- Fingers that move or lift in one frame do so from the last sent to the first,
+		-- as recorded in Studio.
 		local moves = s.moves
-		if state == Enum.UserInputState.Change and moves and not moves[finger] then
+		if state ~= Enum.UserInputState.Begin and moves and moves.state == state and not moves[finger] then
 			moves[finger] = at
 			table.insert(moves, finger)
 			return
 		end
-		moves = { finger, [finger] = at }
+		moves = { finger, [finger] = at, state = state }
 		send(s, function()
 			s.moves = nil
 			host.onClient(s.player, function()
@@ -219,7 +231,7 @@ return function(host, env)
 				end
 			end)
 		end)
-		s.moves = if state == Enum.UserInputState.Change then moves else nil
+		s.moves = if state ~= Enum.UserInputState.Begin then moves else nil
 	end
 	method("VirtualInput", "SendTouch", function(v, id, state, position)
 		local s = stateOf(v)

@@ -12,6 +12,12 @@
 - `rigs` lets bodies move on every constraint and mover, 60 of them with settings chosen at random, and records where they are ten times, every 0.15 seconds. They may be 0.2 studs off, and as far as they move in two frames, which is how far apart the two clocks may be.
 - `hinges` turns wheels on legacy hinges and motors and records their speeds and angles over a second and a half. `vehicles` floats cars whose VehicleSeat drives, steers and brakes them, 120 of them with settings chosen at random, and records by how much each wheel's turn grows in a frame, to 0.09 radians a second.
 - `tweens`, `tracks` and `blasts` record what tweens, animation tracks and explosions do, in order: states, events, markers, and which joints and characters break.
+- `stands`: where a character starts with and without SpawnLocations, on spawns of each
+  size and turn and under blocks, which spawn it takes, ForceFields and damage, team
+  spawns that are touched, and what a respawn takes from the PlayerGui and Backpack.
+- `bumps`, `bumps2`, `bumps3`, `bumps4`: Touched, TouchEnded and GetTouchingParts: how
+  touches begin, end and start over, zones that do not collide, gaps, joints of each class
+  between the two parts, the limbs of R6 and R15 rigs, and how high MoveTo rises.
 - `spawns`, `starters`, `gear` and `leavings` run in Play with one player. They list the events of loading, setting and losing characters, characters made from StarterPlayer, tools changing hands, and what falls out of the world, in order. Times are rounded, and what depends on the player's own avatar is left out.
 - `quits` and `ousts` run in Play and end with the player gone: one is kicked and one destroyed by a script. They list each event with where the player and its character are by then, and `quits` also asks what still works with a player on its way out and afterwards. `looks` asks when a player counts as having its appearance.
 - `remotes` runs in Play with one player, with `remotes.client.luau` as a LocalScript. Its cases list what the client, or the server, hears of remotes, changed properties, new and removed instances and characters, in order, and what the values sent become. Each answer has what the server saw before the `#` and what the client saw after it.
@@ -40,6 +46,18 @@
 - `buttons` and `buttons-tablet` run on the same iPhone and iPad: the touch buttons `ContextActionService:BindAction` makes, all of their properties and places, what an action hears of fingers on them, and what keys bound with `BindActivate` do.
 - `orbits`, `occluders`, `stares`, `fades` and `steering` run in two scripts and ask what Roblox's own camera does: at each zoom limit, camera type and movement mode, with walls of many sizes and transparencies behind the character, turned to look any way including straight down, in first person, which parts fade and how fast, and with the mouse, keys and wheel. `settings` lists what a LocalScript may read and write of UserGameSettings.
 - `seats` runs in two scripts and lists, in order, what the server and the player's client hear when a character sits and gets up in 24 ways; `sitters` does the same for a character that no player owns; and `aboard` follows the camera's subject into a VehicleSeat and out of it.
+- `renders` lists what runs in a frame and in which order: BindToRenderStep at many priorities, what it refuses, and RunService's events.
+- `bindings`, `contexts` and `fingers` ask what InputActions do: how several bindings, modifiers and composite directions make one state, what a change to a held binding does, which context hears first and what sinks, next to bound actions and interfaces, with the wheel, a locked mouse and up to three fingers. A speed is written as how far that is in the frame it was told in.
+- `keycodes` and `padkeys` send every gamepad, mouse and touch KeyCode from a VirtualInput's keyboard, and pointer actions of several kinds in one frame.
+- `translations`: LocalizationTables (SetEntries, each way to change an entry, and
+  their errors), Translators with several languages and contexts, and FormatByKey's
+  parameters. The local time of day is left out.
+- `dialects`: which dialect stands in for another, how each language writes numbers
+  and dates, how odd values and malformed parameters read, and the order of entries.
+- `templates`: texts that Translate matches with a source's parameters, more dialects
+  and regions, and where changed entries go.
+- `localized` and `localized2`: what labels show when their text is translated, as
+  tables, names and places change, with rich text and rarer templates.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.

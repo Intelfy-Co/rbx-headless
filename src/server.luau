@@ -609,6 +609,25 @@ osLib.time = function(date)
 	end
 	return epoch + math.floor(clock())
 end
+-- Local time is UTC, as on a Roblox server, and now is the virtual clock's.
+local date = os.date
+osLib.date = function(...)
+	local form, at = ...
+	if type(form) == "string" and string.sub(form, 1, 1) ~= "!" then
+		form = "!" .. form
+	elseif form == nil then
+		form = "!%c"
+	end
+	-- Local times before 1970 have no date.
+	if type(at) == "number" and at < 0 and string.sub((...) or "%c", 1, 1) ~= "!" then
+		return nil
+	end
+	local ok, answer = pcall(date, form, if at == nil then osLib.time() else at)
+	if not ok then
+		error(string.gsub(answer, "^[^:]*:%d+: ", ""), 2)
+	end
+	return answer
+end
 local shared = {
 	task = phases.task,
 	wait = phases.wait,

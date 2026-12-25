@@ -3366,10 +3366,10 @@ fn models_move_up_past_obstructions_translate_and_break_joints() {
  assert(a.CFrame.LookVector:Dot(turn.LookVector)>0.999)
  model:MoveTo(V(30,10,0))
  assert((a.Position-V(30,10,0)).Magnitude<1e-3 and (b.Position-V(30,13,0)).Magnitude<1e-3)
- -- Every BasePart is an obstruction, including one that cannot collide.
+ -- One that cannot collide is no obstruction, as a Studio playtest showed.
  local ghost=part(V(10,10,10),CFrame.new(45,10,0),workspace) ghost.CanCollide=false
  model:MoveTo(V(45,10,0))
- assert((a.Position-V(45,17,0)).Magnitude<1e-3, tostring(a.Position))
+ assert((a.Position-V(45,10,0)).Magnitude<1e-3, tostring(a.Position))
  workspace.Terrain:FillBlock(CFrame.new(60,0,0),V(20,8,20),Enum.Material.Grass)
  -- Terrain's surface lies 2 studs above the voxels it fills. It holds up a model that
  -- crosses it, and not one wholly inside.
