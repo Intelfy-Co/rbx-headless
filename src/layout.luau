@@ -60,7 +60,7 @@ return function(host, env, heartbeat)
 	-- Parts, cameras and what is on them only count for GUIs in the world.
 	local worldly = {}
 	function host.apart(o)
-		local class = o.ClassName
+		local class = host.classOf(o)
 		local apart = worldly[class]
 		if apart == nil then
 			apart = o:IsA("PVInstance") or o:IsA("Camera") or o:IsA("Attachment") or o:IsA("Humanoid")

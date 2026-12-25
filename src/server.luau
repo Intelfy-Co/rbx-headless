@@ -1272,6 +1272,8 @@ do
 			local plain = PLAIN[class]
 			if plain and plain[k] then
 				return native(o, k)
+			elseif plain and k == "Position" then
+				return native(o, "CFrame").Position
 			end
 			local known = methods[k]
 			if known then

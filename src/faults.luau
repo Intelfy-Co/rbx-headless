@@ -233,6 +233,16 @@ return function(host, env, phases)
 			return host.brickColor(o.BorderColor3)
 		end,
 	}
+	-- An instance's class never changes, so it is asked for once.
+	local classes = setmetatable({}, { __mode = "k" })
+	local function classOf(o)
+		local class = classes[o]
+		if not class then
+			class = raw(o, "ClassName")
+			classes[o] = class
+		end
+		return class
+	end
 	local function twin(o, k)
 		local kind, _, readable = host.member(raw(o, "ClassName"), k)
 		if OLD[k] and kind then
@@ -303,7 +313,7 @@ return function(host, env, phases)
 		},
 	}
 	local function locked(o, k, write, spelled)
-		local known, class = LOCKED[k], raw(o, "ClassName")
+		local known, class = LOCKED[k], classOf(o)
 		local lock = known[class]
 		if not lock then
 			lock = { host.lacking(class, k) }
@@ -326,7 +336,7 @@ return function(host, env, phases)
 		end
 	end
 	local function hidden(o, k, further)
-		local known, class = HIDDEN[k], raw(o, "ClassName")
+		local known, class = HIDDEN[k], classOf(o)
 		local is = known[class]
 		if is == nil then
 			local kind, _, readable = host.member(class, k)
@@ -449,7 +459,7 @@ return function(host, env, phases)
 	end
 	-- What a property takes, by class and name; false when any check is left to the
 	-- write itself.
-	local takes, classes = {}, setmetatable({}, { __mode = "k" })
+	local takes = {}
 	local WANTS = {
 		bool = "boolean",
 		float = "number",
@@ -488,11 +498,7 @@ return function(host, env, phases)
 	-- default, as the items themselves are gone.
 	local GONE = { ["HopperBin.BinType"] = { 5, 7, "Script" } }
 	local function taken(o, k)
-		local class = classes[o]
-		if not class then
-			class = raw(o, "ClassName")
-			classes[o] = class
-		end
+		local class = classOf(o)
 		local list = takes[class]
 		if not list then
 			list = {}
@@ -594,7 +600,7 @@ return function(host, env, phases)
 		end
 	end
 	local function limitOf(o, k)
-		local known, class = LIMITS[k], raw(o, "ClassName")
+		local known, class = LIMITS[k], classOf(o)
 		local rule = known[class]
 		if rule == nil then
 			rule = false
@@ -1368,7 +1374,8 @@ return function(host, env, phases)
 	host.wrapIndex(game, function(newindex)
 		return function(o, k, v)
 			local kind, spelled = rawtype(v), k
-			if rawtype(k) == "string" and string.match(k, "^%l") then
+			local first = rawtype(k) == "string" and string.byte(k)
+			if first and first >= 97 and first <= 122 then
 				-- These older names only read.
 				if (k == "size" and not is(o, "Fire") or k == "value" or k == "shape" or k == "style") and OLD[k] then
 					missing(o, k)

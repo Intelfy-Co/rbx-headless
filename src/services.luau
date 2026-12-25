@@ -2728,6 +2728,11 @@ return function(host, env, heartbeat, signal)
 			o.PreferredInput = want
 		end
 	end
+	for _, keys in { device, { PredictionMode = true, HasRobloxSubscription = true, AssemblyAngularVelocity = true } } do
+		for k in keys :: any do
+			host.deviceKeys[k] = true
+		end
+	end
 	function host.deviceWrite(o, k, v)
 		if k == "PredictionMode" then
 			error("Unable to assign property PredictionMode. Use RunService:SetPredictionMode", 0)

@@ -739,6 +739,7 @@ return function(host, env, now)
 		end
 		return readCapabilities(obj, k)
 	end
+	host.deviceKeys.Capabilities = true
 	function host.deviceWrite(obj, k, v)
 		if k == "Capabilities" then
 			if not getCaps(v) then

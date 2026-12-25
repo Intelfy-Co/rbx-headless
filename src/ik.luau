@@ -520,6 +520,8 @@ return function(host, env, heartbeat)
 				ticking = heartbeat:Connect(tick)
 			end
 		end
+	end, nil, function(class)
+		return class == "IKControl"
 	end)
 
 	local function index(i)
