@@ -477,6 +477,25 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
             r.list(lua, list)
         })?,
     )?;
+    // Whether something is in an instance, and whether a class is another or comes from it.
+    let r = reads.clone();
+    host.set(
+        "holdsAny",
+        lua.create_function(move |_, o: UserDataRef<Instance>| {
+            Ok(r.alive(&o)
+                && o.with_dom(|d| {
+                    d.get_by_ref(o.dom_ref)
+                        .is_some_and(|i| !i.children().is_empty())
+                }))
+        })?,
+    )?;
+    let r = reads.clone();
+    host.set(
+        "classIs",
+        lua.create_function(move |_, (class, wanted): (String, LuaString)| {
+            Ok(r.is_a(ustr(&class), &wanted.as_bytes()))
+        })?,
+    )?;
     let r = reads.clone();
     host.set(
         "nearestWorld",

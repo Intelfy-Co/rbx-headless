@@ -310,7 +310,10 @@ return function(host, env)
 			end
 		end
 	end, nil, function(class, key)
-		return key == "Parent" or class == "ProceduralModel" or class == "ModuleScript"
+		if key == "Parent" then
+			return class == "ProceduralModel" or "inside"
+		end
+		return class == "ProceduralModel" or class == "ModuleScript"
 	end)
 
 	method("ProceduralModel", "ForceGeneration", function(m)

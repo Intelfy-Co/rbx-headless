@@ -2164,9 +2164,8 @@ return function(host, env, heartbeat)
 		end
 		host.watchChanges(function(o, key)
 			noted(o, key)
-			if key ~= "Parent" then
-				return
-			end
+		end)
+		host.watchChanges(function(o)
 			if o:IsA("GuiBase2d") or o:IsA("BasePlayerGui") or o:IsA("UIGridStyleLayout") then
 				if not onClient(o) then
 					return
@@ -2184,6 +2183,8 @@ return function(host, env, heartbeat)
 					came(d)
 				end
 			end
+		end, { Parent = true }, function(class)
+			return host.classIs(class, "GuiBase2d") or host.classIs(class, "BasePlayerGui") or host.classIs(class, "UIGridStyleLayout")
 		end)
 	end
 	return layout

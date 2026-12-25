@@ -609,5 +609,7 @@ return function(host, env)
 				settle(j)
 			end
 		end
-	end, HEARD)
+	end, HEARD, function(class, key)
+		return key ~= "Parent" or host.partial(class) or "inside"
+	end)
 end

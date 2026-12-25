@@ -2195,7 +2195,9 @@ return function(host, env, heartbeat, signal)
 					playing(copy, value)
 				end)
 			end
-		end, { Playing = true, Parent = true, TimePosition = true })
+		end, { Playing = true, Parent = true, TimePosition = true }, function(class)
+			return class == "Sound"
+		end)
 		method("Sound", "Play", function(s)
 			local state = soundState(s)
 			-- A start outside the playback region starts at the region's start.

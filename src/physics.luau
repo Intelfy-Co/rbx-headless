@@ -1630,7 +1630,8 @@ return function(host, env, world, heartbeat, signal)
 		-- One that names the keys it wants hears of no others. Each key's list is in the
 		-- order they came, whether they named it or not.
 		local heard = {}
-		-- `wants` says whether it can ever care for a key of a class.
+		-- `wants` says whether it can ever care for a key of a class, or "inside" when it
+		-- cares only for what such an instance holds.
 		function host.watchChanges(fn, keys, wants)
 			table.insert(listeners, { fn = fn, keys = keys, wants = wants })
 			heard = {}
@@ -1651,14 +1652,25 @@ return function(host, env, world, heartbeat, signal)
 			if not list then
 				list = {}
 				for _, each in listeners do
-					if (not each.keys or each.keys[key]) and (not each.wants or each.wants(class, key)) then
+					local cares = (not each.keys or each.keys[key]) and (not each.wants or each.wants(class, key))
+					if cares then
 						table.insert(list, each.fn)
+						if cares == "inside" then
+							list.inside = list.inside or {}
+							list.inside[#list] = true
+						end
 					end
 				end
 				lists[class] = list
 			end
-			for _, fn in list do
-				fn(o, key, same)
+			local inside = list.inside
+			if inside and host.holdsAny(o) then
+				inside = nil
+			end
+			for i = 1, #list do
+				if not (inside and inside[i]) then
+					list[i](o, key, same)
+				end
 			end
 		end
 		host.watchChanges(host.collections(host, env, heartbeat, host.isDestroyed))
@@ -1732,6 +1744,9 @@ return function(host, env, world, heartbeat, signal)
 		if active then
 			if isPart(o) then
 				mark(o)
+			end
+			if not host.holdsAny(o) then
+				return
 			end
 			for _, p in o:GetDescendants() do
 				if isPart(p) then
@@ -2211,7 +2226,12 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		local spun = k == "AssemblyAngularVelocity" and signals[obj] and obj[k]
-		if host.deviceKeys[k] and host.deviceWrite and host.deviceWrite(obj, k, v) then
+		if
+			host.deviceKeys[k]
+			and host.deviceWrite
+			and (k ~= "Parent" or host.classOf(obj) == "AdPortal")
+			and host.deviceWrite(obj, k, v)
+		then
 			if spun then
 				onQuery(obj, k)
 				if spun ~= v then
@@ -3247,7 +3267,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-	end, { BreakJointsOnDeath = true, Part0 = true, Part1 = true, Enabled = true, Parent = true })
+	end, { BreakJointsOnDeath = true, Part0 = true, Part1 = true, Enabled = true, Parent = true }, function(class, key)
+		return key == "BreakJointsOnDeath" or class == "WeldConstraint" or host.classIs(class, "JointInstance")
+	end)
 	method("Model", "BreakJoints", function(model)
 		if not model:FindFirstAncestorOfClass("Workspace") then
 			return
@@ -3904,7 +3926,9 @@ return function(host, env, world, heartbeat, signal)
 			if r then
 				stamps[r] = (stamps[r] or 0) + 1
 			end
-		end, KEYS)
+		end, KEYS, function(class, key)
+			return key ~= "Parent" or host.partial(class) or "inside"
+		end)
 		local function kind(p)
 			if p:IsA("Seat") or p:IsA("VehicleSeat") then
 				return 3
@@ -4054,6 +4078,15 @@ return function(host, env, world, heartbeat, signal)
 		end
 	end)()
 	host.assemblyOf = assembly
+	-- Whether an instance of a class can by itself change which parts are one.
+	function host.partial(class)
+		for _, kind in { "BasePart", "JointInstance", "Constraint", "WeldConstraint", "Attachment", "Humanoid" } do
+			if host.classIs(class, kind) then
+				return true
+			end
+		end
+		return false
+	end
 	-- The parts of a part's assembly, regrouped only when joints or the tree change.
 	function host.assemblyParts(p)
 		local _, list = assembly(p)
@@ -8043,6 +8076,13 @@ return function(host, env, world, heartbeat, signal)
 					mark(o)
 				end
 			end
+		end, nil, function(class, key)
+			if JOINED[class] or RIGID[class] or class == "Attachment" or host.hinges.reads[key] then
+				return true
+			elseif key == "Parent" then
+				return host.partial(class) or "inside"
+			end
+			return REGROUP[key] or RESHAPE[key] or key == "AssemblyAngularVelocity" or key == "EvaluateStateMachine"
 		end)
 		function sim.settle()
 			if topology then
@@ -8248,7 +8288,7 @@ return function(host, env, world, heartbeat, signal)
 					host.winding = nil
 				end
 			end
-			local fallen, awake = {}, #capsules > 0
+			local fallen, awake, bottom = {}, #capsules > 0, world.FallenPartsDestroyHeight
 			for i = 1, #out, 5 do
 				-- A character's body that touched another hands on its velocity change.
 				local h = capsuleOf[out[i]]
@@ -8286,7 +8326,7 @@ return function(host, env, world, heartbeat, signal)
 					if host.anyClient and not client and body.parts[1] then
 						host.movedOwn(body.parts)
 					end
-					if cf.Y < world.FallenPartsDestroyHeight then
+					if cf.Y < bottom then
 						table.insert(fallen, body)
 					end
 				end

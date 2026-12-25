@@ -67,7 +67,7 @@ return function(host, env)
 			end
 		end
 	end, nil, function(class, key)
-		return key == "Parent" or BODY[class] or CONSTRAINT[class]
+		return BODY[class] or CONSTRAINT[class] or key == "Parent" and "inside"
 	end)
 	-- Studio answers every constraint this way.
 	for _, name in { "GetDebugAppliedForce", "GetDebugAppliedTorque" } do

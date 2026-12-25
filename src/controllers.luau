@@ -58,7 +58,9 @@ return function(host, env)
 				dyn.wake()
 			end
 		end
-	end, INPUTS)
+	end, INPUTS, function(class, key)
+		return class == "ControllerManager" or key == "Parent" and "inside"
+	end)
 	local scanned = false
 
 	local function flat(v, up)
