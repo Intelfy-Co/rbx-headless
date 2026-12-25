@@ -321,7 +321,7 @@ return function(host, env)
 		local a, b, part = match(handle, model)
 		handle.CanCollide, handle.Anchored = false, false
 		local r15 = h.RigType == R15
-		if sized and (accessory:IsA("Accessory") or accessory == described) and (part or r15 or not model:FindFirstChild("Head")) then
+		if sized and (if accessory == described then part or r15 else accessory:IsA("Accessory")) then
 			original(handle, "OriginalSize", handle.Size)
 			if part and r15 then
 				scaleHandle(handle, part, scalesOf(h))

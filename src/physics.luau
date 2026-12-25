@@ -9859,7 +9859,9 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		local function colorId(key)
-			local ok, color = pcall(get, desc, key)
+			local ok, color = pcall(function()
+				return desc[key]
+			end)
 			return host.brickColor(if ok then color else Color3.fromRGB(163, 162, 165)).Number
 		end
 		return {
@@ -10248,7 +10250,8 @@ return function(host, env, world, heartbeat, signal)
 		host.centerOfMass = centerOfMass
 		-- A part's density times its volume: exact for unions, whose balls and
 		-- cylinders are faceted, as in Studio.
-		function host.ownMass(p)
+		-- `quiet` reports no estimate.
+		function host.ownMass(p, quiet)
 			-- No side counts as thinner than 0.05 studs.
 			local s, shapeType = p.Size:Max(Vector3.one * 0.05), shapeOf(p)
 			local volume = s.X * s.Y * s.Z
@@ -10264,10 +10267,10 @@ return function(host, env, world, heartbeat, signal)
 				volume /= 2
 			elseif p.ClassName == "MeshPart" and host.isDefaultHead(p) then
 				-- The default head is round.
-				volume *= 0.6944
+				volume *= 0.694426
 			elseif shapeType == Enum.PartType.CornerWedge then
 				volume /= 3
-			elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
+			elseif shapeType == nil and not quiet and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
 				host.limit("estimatedMass")
 			end
 			-- A 32-bit number, as every number of a part is.

@@ -38,7 +38,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 150] = [
+const FILES: [(&str, &str, Ran); 164] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -101,6 +101,20 @@ const FILES: [(&str, &str, Ran); 150] = [
     ("castgroups", "castgroups", Joined),
     ("regions4", "regions4", Joined),
     ("lands", "lands", Joined),
+    ("desckids", "desckids", Joined),
+    ("desckids2", "desckids2", Joined),
+    ("desckids3", "desckids3", Joined),
+    ("desckids4", "desckids4", Joined),
+    ("desckids5", "desckids5", Joined),
+    ("avat1", "avat1", Joined),
+    ("avat2", "avat2", Joined),
+    ("avat3", "avat3", Joined),
+    ("avat4", "avat4", Joined),
+    ("avat5", "avat5", Joined),
+    ("avat6", "avat6", Joined),
+    ("avat7", "avat7", Joined),
+    ("avat8", "avat8", Joined),
+    ("avat9", "avat9", Joined),
     ("regions5", "regions5", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),

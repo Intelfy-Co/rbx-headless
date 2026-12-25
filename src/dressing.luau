@@ -433,6 +433,13 @@ return function(host, env)
 			end
 			if r15 then
 				host.scaleBody(h, desc)
+				-- Offsets go by the body's axes, whichever way the Handle is turned.
+				for _, item in new do
+					local rec = item.sort == "accessory" and on[item.key]
+					if rec and rec.at then
+						fit(h, rec, item.child)
+					end
+				end
 			end
 			host.colorBody(model, desc)
 		end

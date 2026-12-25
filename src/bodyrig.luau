@@ -72,11 +72,11 @@ return function(host, env)
 		Neck = { 45, -40, 40, 48.78413 },
 		Waist = { 20, -40, 20, 17.472995 },
 		Shoulder = { 110, -85, 85, 54.994474 },
-		Elbow = { 20, 5, 120, 71.2287 },
-		Wrist = { 30, -10, 10, 72.32485 },
+		Elbow = { 20, 5, 120, 71.22866 },
+		Wrist = { 30, -10, 10, 72.32482 },
 		Hip = { 40, -5, 80, 26.075598 },
 		Knee = { 5, -120, -5, 76.465 },
-		Ankle = { 10, -10, 10, 114.49057 },
+		Ankle = { 10, -10, 10, 114.49064 },
 	}
 	for _, name in { "Shoulder", "Elbow", "Wrist", "Hip", "Knee", "Ankle" } do
 		LIMITS["Left" .. name], LIMITS["Right" .. name], LIMITS[name] = LIMITS[name], LIMITS[name], nil
@@ -104,7 +104,7 @@ return function(host, env)
 	}
 	local function friction(ball, name)
 		local part, limit = ball.Parent, LIMITS[name]
-		local most = if limit and not part.Massless then limit[4] * part.Mass else 0
+		local most = if limit and not part.Massless then limit[4] * host.ownMass(part, true) else 0
 		if math.abs(ball.MaxFrictionTorque - most) > 1e-4 then
 			ball.MaxFrictionTorque = most
 		end
