@@ -852,6 +852,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 752. [x] **Building rigs.** (#127) `BuildRigFromAttachments` makes ball sockets with their limits and friction, collision filters and the hip height, and `ReplaceBodyPartR15`, `GetLimb`, `GetAccessories` and `RemoveAccessories` answer as in Studio.
 753. [x] **Recordings must answer.** (#127) The replay of Studio's recordings fails when a script gives no answers. Before, three new recordings that waited for a helper script passed without comparing anything, and a difference in a last line was lost.
 
+754. [x] **Whole games in half the time.** Property reads, grouping of assemblies, layouts, change hooks and path searches do less work for the same answers: two whole games take 41.6 and 34.5 seconds of processor time instead of 84.6 and 57.7, and ten others 38 to 70% fewer instructions.
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.
