@@ -285,8 +285,20 @@ return function(host, method, env)
 	-- size. A UIScale scales the text's size, rounded down. TextScaled picks the
 	-- largest whole size up to 100 at which the text fits without breaking a word.
 	local instead
+	-- A TextBox shows the markup of its rich text while it has the focus.
+	local raw = false
+	local function marked(o)
+		return o.RichText and not raw and not (host.focusedOn and host.focusedOn(o))
+	end
+	-- Calls fn with the markup shown, as it is once the click it is for has landed.
+	function host.rawText(fn, ...)
+		raw = true
+		local out = fn(...)
+		raw = false
+		return out
+	end
 	local function extent(o, width, height)
-		local text, rich, face = instead or shown(o), o.RichText, o.FontFace
+		local text, rich, face = instead or shown(o), marked(o), o.FontFace
 		local factor = host.guiScale(o)
 		local lo, hi = sizeRange(o)
 		local spacing = o.LineHeight
@@ -372,38 +384,6 @@ return function(host, method, env)
 		local w, h = extent(o, width, height)
 		return Vector2.new(w, h)
 	end
-	-- Where a click at x puts the cursor of a TextBox: between the two characters
-	-- nearest to it. Only text of one line is looked at; other text gives its end.
-	function host.caretAt(o, x)
-		local text = o.Text
-		local at, room = host.textPlace(o)
-		if text == "" or string.find(text, "\n", 1, true) or not utf8.len(text) then
-			return #text + 1
-		end
-		local function width(count)
-			instead = string.sub(text, 1, count)
-			local w = if count == 0 then 0 else (extent(o, room.X, room.Y))
-			instead = nil
-			return w
-		end
-		local total = width(#text)
-		if o.TextWrapped and total > room.X then
-			return #text + 1
-		end
-		local left = at.X
-			+ (if o.TextXAlignment == Enum.TextXAlignment.Center then (room.X - total) / 2
-				elseif o.TextXAlignment == Enum.TextXAlignment.Right then room.X - total
-				else 0)
-		local best, away = 1, math.abs(left - x)
-		for i in utf8.codes(text) do
-			local after = (utf8.offset(text, 2, i) or #text + 1)
-			local d = math.abs(left + width(after - 1) - x)
-			if d < away then
-				best, away = after, d
-			end
-		end
-		return best
-	end
 	-- The size extent() settles on.
 	local function settled(o, text, width, height)
 		local size
@@ -422,19 +402,19 @@ return function(host, method, env)
 		return size
 	end
 	-- What src/fonts.rs needs to place an object's glyphs, or nil without any.
-	function host.textDrawn(o)
-		local text = shown(o)
+	function host.textDrawn(o, given)
+		local text = given or shown(o)
 		local color, clear
-		if o.ClassName == "TextBox" and (o.Text == "" or o.Text == nil) then
+		if o.ClassName == "TextBox" and text == "" then
 			text = o.PlaceholderText
 			color = { o.PlaceholderColor3.R * 255, o.PlaceholderColor3.G * 255, o.PlaceholderColor3.B * 255 }
 		end
-		if text == "" then
+		if text == "" and not given then
 			return nil
 		end
 		local box = host.textBox(o)
 		local use = settled(o, text, box.X, box.Y)
-		return { runs = use[1], room = box.X, width = use[2], height = use[3], spacing = use[4], cut = use[5], size = use[6], color = color, clear = clear }
+		return { runs = use[1], room = box.X, width = use[2], height = use[3], spacing = use[4], cut = use[5], size = use[6], color = color, clear = clear, seen = if o.MaxVisibleGraphemes >= 0 then o.MaxVisibleGraphemes else nil }
 	end
 	local fonts
 	local function faceKey(face)

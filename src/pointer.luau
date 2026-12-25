@@ -1016,9 +1016,11 @@ return function(host, env, parts)
 		local queues = waiting
 		waiting, host.phases.input = {}, nil
 		for input, queue in queues do
+			host.arriving = true
 			for _, send in ipairs(queue) do
 				send()
 			end
+			host.arriving = nil
 			if of(input).gestures then
 				host.onClient(queue.player, function()
 					flush(input)

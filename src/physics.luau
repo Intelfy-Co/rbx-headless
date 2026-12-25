@@ -1827,6 +1827,7 @@ return function(host, env, world, heartbeat, signal)
 				"wraps",
 				"layout",
 				"texts",
+				"carets",
 				"pictures",
 				"views",
 				"looks",

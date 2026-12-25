@@ -517,13 +517,31 @@ return function(host, env)
 				})
 			end
 		end
+		-- A bar behind selected text, or the text cursor.
+		local function bar(o, look, entry, at, size, color)
+			local x, y = round(at.X), round(at.Y)
+			canvas:fill({
+				rect = { x, y, round(at.X + size.X), round(at.Y + size.Y) },
+				soft = slanted(look),
+				turn = look.turn,
+				clip = look.clip,
+				color = color,
+				clear = entry.clear,
+				gradient = gradientOf(o, look.rect),
+			})
+		end
 		function text(o, look, f, shade)
-			local list = host.textDrawn(o)
+			local caret = o.ClassName == "TextBox" and not shade and host.caretOf(o) or nil
+			local list = host.textDrawn(o, if caret then o.Text else nil)
 			if not list then
 				return
 			end
 			look = within(o, look)
 			local at, room = host.textPlace(o)
+			local origin = at
+			if caret then
+				at += caret.by
+			end
 			at = (at + offset) * dense
 			room *= dense
 			local box = { at.X, at.Y, at.X + room.X, at.Y + room.Y }
@@ -581,7 +599,19 @@ return function(host, env)
 			entry.widen = f
 			entry.color = entry.color or rgb(o.TextColor3)
 			entry.clear = entry.clear or o.TextTransparency
+			if caret then
+				-- What is selected is white on blue.
+				for _, m in caret.marks do
+					bar(o, look, entry, (origin + m.at + offset) * dense, m.size * dense, { 107, 161, 249 })
+				end
+				if caret.from then
+					entry.picked = { caret.from, caret.to }
+				end
+			end
 			canvas:text(entry)
+			if caret and caret.at then
+				bar(o, look, entry, (origin + caret.at + offset) * dense, Vector2.new(1, caret.high) * dense, entry.color)
+			end
 		end
 		-- An old border: what is left of the rectangle within it, and the border itself.
 		local function edged(o, look, radius, gradient)

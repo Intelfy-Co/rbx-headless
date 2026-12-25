@@ -1055,6 +1055,14 @@ impl UserData for Canvas {
                     });
                 }
             }
+            // Selected text is white, and opaque whatever the rest is.
+            let white = if t.contains_key("picked")? {
+                let mut white = Paint::read(&t)?;
+                (white.color, white.alpha) = ([255.0; 3], 1.0);
+                Some(white)
+            } else {
+                None
+            };
             let glyphs = fonts::place(&t)?;
             let dense: f64 = t.get("dense")?;
             let outlines: Vec<Outline> = glyphs.iter().map(|g| shape(g, &shift)).collect();
@@ -1070,7 +1078,10 @@ impl UserData for Canvas {
                 }
             }
             for (g, outline) in glyphs.iter().zip(&outlines) {
-                let paint = style(g).and_then(|s| s.paint.as_ref()).unwrap_or(&paint);
+                let paint = match (&white, style(g)) {
+                    (Some(white), _) if g.picked => white,
+                    (_, style) => style.and_then(|s| s.paint.as_ref()).unwrap_or(&paint),
+                };
                 match g.color {
                     Some([r, green, b, a]) => {
                         let own = Paint {

@@ -3670,6 +3670,7 @@ return function(host, env, heartbeat, signal)
 	local function release(input, box, submitted, cause)
 		local was = host.keyboardShown(input)
 		focus[input] = nil
+		host.caretEnds(box)
 		box.CursorPosition = -1
 		box.FocusLost:fire(submitted, cause)
 		input.TextBoxFocusReleased:fire(box)
@@ -3692,9 +3693,14 @@ return function(host, env, heartbeat, signal)
 			box.Text = ""
 		end
 		box.CursorPosition = math.min(caret or math.huge, #box.Text + 1)
+		host.caretStarts(box)
 		box.Focused:fire()
 		input.TextBoxFocused:fire(box)
 		host.keyboardMoved(input, was)
+	end
+	function host.focusedOn(box)
+		local input = clientInput(box)
+		return input ~= nil and focusedBox(input) == box
 	end
 	-- A press moves the focus from the focused box to another one or to nothing.
 	function host.focusLeaves(input, to, cause)
@@ -3704,7 +3710,7 @@ return function(host, env, heartbeat, signal)
 		end
 	end
 	function host.focusAt(input, box, at)
-		local caret = host.caretAt(box, at.X)
+		local caret = host.caretAt(box, at)
 		if focusedBox(input) == box then
 			box.CursorPosition = caret
 		else
@@ -3720,6 +3726,7 @@ return function(host, env, heartbeat, signal)
 	end
 	-- Puts text in the focused box at its cursor, over what is selected.
 	local function typed(input, box, text, from, to)
+		host.caretTyped(box)
 		if box.TextEditable then
 			local current, caret, start = box.Text, box.CursorPosition, box.SelectionStart
 			caret = if caret < 1 then #current + 1 else math.min(caret, #current + 1)
@@ -3751,6 +3758,7 @@ return function(host, env, heartbeat, signal)
 	-- Keys that edit the focused box. A step is a whole UTF-8 character.
 	local function editKey(input, box, key)
 		local text, caret = box.Text, box.CursorPosition
+		host.caretTyped(box)
 		caret = if caret < 1 then #text + 1 else math.min(caret, #text + 1)
 		local function step(at, by)
 			at += by
@@ -3767,10 +3775,14 @@ return function(host, env, heartbeat, signal)
 			box.CursorPosition = step(caret, -1)
 		elseif key == Enum.KeyCode.Right then
 			box.CursorPosition = step(caret, 1)
+		elseif key == Enum.KeyCode.Up then
+			box.CursorPosition = host.caretBeside(box, -1)
+		elseif key == Enum.KeyCode.Down then
+			box.CursorPosition = host.caretBeside(box, 1)
 		elseif key == Enum.KeyCode.Home then
-			box.CursorPosition = 1
+			box.CursorPosition = host.caretEdge(box, false)
 		elseif key == Enum.KeyCode.End then
-			box.CursorPosition = #text + 1
+			box.CursorPosition = host.caretEdge(box, true)
 		end
 	end
 	method("TextBox", "CaptureFocus", function(box)
@@ -5476,6 +5488,7 @@ return function(host, env, heartbeat, signal)
 	host.coreSettings(host, env)
 	-- Text is measured by src/fonts.rs, with the widths of Studio's own fonts.
 	host.textEngine(host, method, env)
+	host.caretEngine(host, env)
 	host.pictures(host, env)
 	-- The offset for the player's PreferredTextSize, which is Medium (no offset) unless
 	-- a test sets headless.textSizeOffset.
