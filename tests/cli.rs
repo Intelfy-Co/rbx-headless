@@ -9801,7 +9801,8 @@ fn characters_pick_up_tools_they_touch() {
         local folder = Instance.new("Folder")
         folder.Parent = workspace
         local bow = tool("Bow", 10, folder, false)
-        task.wait(0.5)
+        -- It has landed: a walk that begins in a fast fall ends far from its goal.
+        task.wait(1.5)
         assert(bow.Parent == folder)
         h:MoveTo(Vector3.new(15, 0, 0))
         h.MoveToFinished:Wait()

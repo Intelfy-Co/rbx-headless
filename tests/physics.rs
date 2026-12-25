@@ -489,7 +489,8 @@ fn characters_sit_on_seats_they_touch() {
  local floor=Instance.new("Part")
  floor.Anchored=true floor.Size=V(200,1,200) floor.Position=V(0,-0.5,0) floor.Parent=workspace
  p:LoadCharacter()
- task.wait(0.5)
+ -- It has landed: a walk that begins in a fast fall ends far from its goal.
+ task.wait(1.5)
  local h,root=p.Character.Humanoid,p.Character.HumanoidRootPart
  local seat=Instance.new("Seat")
  seat.Anchored=true seat.Size=V(2,1,2) seat.Position=V(0,0.5,-10) seat.Parent=workspace
@@ -7128,6 +7129,14 @@ fn walks_end_farther_from_the_goal_in_the_air() {
  end
  -- They may be a frame's walk apart.
  for _,r in runs do near(r.near,r.c[4],r.c[1]/60+.02,`{r.c[1]} studs a second to {r.c[2]}`) end
+ -- Falling at 98 studs a second it is there from 6 studs away, and at 160 from 10.
+ for i,c in {{6,.5,true},{10,.5,false},{10,.82,true}} do
+  local h,root=rig(V(-20,150,i*14-60),R15)
+  task.wait(c[2])
+  local done h.MoveToFinished:Once(function(k) done=k end)
+  h:MoveTo(V(c[1]-20,0,root.Position.Z)) task.wait() task.wait()
+  assert((done==true)==c[3],`{c[1]} studs away after {c[2]} s: {root.AssemblyLinearVelocity.Y}`)
+ end
 "#
     ));
 }
