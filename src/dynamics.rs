@@ -1019,7 +1019,9 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
 }
 
 fn world(lua: &Lua) -> Result<Table> {
-    let d = Rc::new(RefCell::new(Dynamics::default()));
+    let mut d = Dynamics::default();
+    d.world.narrow_phase = NarrowPhase::with_query_dispatcher(crate::floors::Floors);
+    let d = Rc::new(RefCell::new(d));
     let api = lua.create_table()?;
     // static(key, part) adds or replaces a fixed collider; static(key) removes it.
     let s = d.clone();
