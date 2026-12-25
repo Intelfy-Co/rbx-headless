@@ -791,6 +791,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 701. [x] **Gestures from fingers.** (#121) Taps, long presses, pans, pinches, rotations and swipes are recognized from raw touches by thresholds measured in Studio, on GuiObjects and UserInputService: all 90 recorded cases match.
 702. [x] **Typing in TextBoxes.** (#121) A click or tap focuses a TextBox with the cursor where it landed, Backspace, Delete, the arrows, Home and End edit it, and CursorPosition, FocusLost's input and TextInput events follow Studio.
 703. [x] **Button shades.** (#121) AutoButtonColor draws a button's background at 0.7 of its color under the mouse and 0.3 of the way to white while held, by mouse or finger, and the Roblox button styles light up, as measured in Studio.
+704. [x] **Touch scrolling against Studio.** ScrollingFrames start, lag past their ends and spring back as Studio's do: 119 of 119 recorded drags match. Before, the canvas followed a finger past an end by another curve, and any direction started it.
+705. [x] **What a finger that scrolls does to the rest.** Once a canvas follows a finger, the objects under it hear nothing until the lift, frames that cannot go its way hand it to the one around them, so a row of cards in a page lets the page scroll, and second fingers and fingers from outside do not scroll. 59 of 63 recorded cases match; Studio's own frame timing decides the other four.
 
 ## Keeping it current
 

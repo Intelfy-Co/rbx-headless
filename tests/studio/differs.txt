@@ -480,3 +480,7 @@ vertices: random 4: the closest point of triangles without an area
 
 # Input
 clicks: drag a button in a scrolling frame: a ScrollingFrame keeps a finger that leaves it, and Studio began to scroll this one only then
+drags: a button, thrown: a swipe near the speed that makes one, by moves that Studio's frames did not space evenly
+drags: a short drag on a button: Studio's frames made the touch long enough for a long press
+drags: a throw on the frame alone: Studio's frames made the touch short enough for a tap in the world
+drags: two fingers, the second lifts first: Studio left out a frame between two moves
