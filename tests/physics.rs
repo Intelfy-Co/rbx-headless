@@ -7082,3 +7082,52 @@ fn characters_get_through_openings_of_their_own_width() {
 "#
     ));
 }
+// Studio's own answers, 2026-12-25.
+#[test]
+fn blocks_slide_down_ramps_far_from_the_origin() {
+    test(
+        r#"
+local V=Vector3.new
+local function run(a,steps,x,y)
+ local o=V(-420,500,-400)
+ local top=CFrame.new(o+V(10,0,0))*CFrame.Angles(0,0,math.rad(a))
+ local r=Instance.new("Part") r.Anchored=true r.Size=V(24,1,12) r.CFrame=top*CFrame.new(12,-.5,0) r.Parent=workspace
+ local p=Instance.new("Part") p.Size=V(4,2,4) p.CFrame=top*CFrame.new(14,1,0) p.Parent=workspace
+ local low=math.huge
+ for i=1,steps do
+  game:GetService("RunService").Heartbeat:Wait()
+  -- Its height over the ramp: it neither lifts off nor sinks in.
+  local up=top:PointToObjectSpace(p.Position).Y
+  assert(math.abs(up-1)<.02,`{a} degrees, frame {i}: {up}`)
+ end
+ r:Destroy() p:Destroy()
+end
+run(15,40) run(25,38) run(30,26) run(35,19) run(40,15)
+"#,
+    );
+}
+// Studio's own answers, 2026-12-25.
+#[test]
+fn walks_end_farther_from_the_goal_in_the_air() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ -- The walk's speed, how far the goal is, whether it jumps, and how near Studio's walk ended.
+ for i,c in {{16,0,false,.9},{40,0,false,2.38},{16,4,true,.89},{16,7,true,1.49},{16,9,true,2.43},{16,10,true,2.9},{32,8,true,2.42},{32,10,true,3.75}} do
+  local h,root=rig(V(-20,3.2,i*14-60),R15) h.WalkSpeed=c[1]
+  local goal=c[2]*c[1]/16
+  local r={c=c,root=root,h=h,goal=goal} runs[i]=r
+  h.MoveToFinished:Connect(function(k) r.near=r.near or goal-root.Position.X end)
+ end
+ task.wait(0.5)
+ for _,r in runs do r.h:MoveTo(V(r.goal,0,r.root.Position.Z)) end
+ for _=1,200 do
+  for _,r in runs do if r.c[3] and not r.jumped and r.root.Position.X>=-1 then r.jumped=true r.h.Jump=true end end
+  game:GetService("RunService").Heartbeat:Wait()
+ end
+ -- They may be a frame's walk apart.
+ for _,r in runs do near(r.near,r.c[4],r.c[1]/60+.02,`{r.c[1]} studs a second to {r.c[2]}`) end
+"#
+    ));
+}

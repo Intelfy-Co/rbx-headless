@@ -49,7 +49,7 @@ pub const LIFTS: f32 = 1e-4;
 pub const STILL: f32 = 0.0003;
 // A point this close goes with one of its contact that overlaps.
 pub const NEAR: f32 = 0.005;
-const SKIPS: f32 = 20.;
+const SKIPS: f32 = 20.15;
 const CLEAR: f32 = 0.002;
 const CLEARS: f32 = 0.0004;
 // How deep bodies rest in each other, which nothing pushes out.
@@ -57,6 +57,8 @@ pub const KEPT: f32 = 0.053;
 // The sweeps end once no push changes by more than a ten-thousandth of itself.
 const SWEEPS: usize = 200;
 const CLOSE: f32 = 1e-4;
+// Frames in a second.
+const FRAMES: f32 = 60.;
 // Two bodies share the way out of each other by this power of what a push gives them.
 const YIELD: f32 = 0.3;
 // How much of the overlap a jolt pushes out.
@@ -210,7 +212,12 @@ fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize], ease: f32) {
                 } else {
                     hit.bounce * ease
                 };
-                let goal = (bounce - SOFT * (1. + bounce)) * (-p.speed.dot(n)).max(0.);
+                let mut goal = (bounce - SOFT * (1. + bounce)) * (-p.speed.dot(n)).max(0.);
+                // Rounding would lift what slides far from the origin a little each frame,
+                // until it no longer touched.
+                if p.bore.is_some() && p.depth < 0. {
+                    goal += p.depth * FRAMES;
+                }
                 let was = *normal;
                 *normal = (was + (goal - past.dot(n)) / give).max(0.);
                 if *normal != was {
