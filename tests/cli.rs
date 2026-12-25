@@ -11620,6 +11620,7 @@ fn styles_reach_the_layout_animate_and_follow_style_queries() {
         -- A styled value moves to a new one by its rule's transition.
         assert(frame:GetStyled("BackgroundTransparency") == 0)
         sized:SetProperty("BackgroundTransparency", 1)
+        assert(frame:GetStyled("BackgroundTransparency") == 0)
         task.wait(0.5)
         local mid = frame:GetStyled("BackgroundTransparency")
         assert(mid > 0.4 and mid < 0.6, mid)
@@ -11637,8 +11638,10 @@ fn styles_reach_the_layout_animate_and_follow_style_queries() {
         assert(not query.IsActive)
         local inner = query:Clone()
         inner.Parent = frame
+        task.wait()
         assert(inner.IsActive and frame:GetStyled("BackgroundColor3") == Color3.new(1, 0, 0))
         inner:SetCondition("MinSize", Vector2.new(100, 0))
+        task.wait()
         assert(not inner.IsActive and frame:GetStyled("BackgroundColor3") ~= Color3.new(1, 0, 0))
         inner:SetConditions({ MinSize = Vector2.zero, AspectRatioRange = NumberRange.new(1, 2) })
         assert(inner.IsActive and inner:GetConditions().AspectRatioRange.Max == 2)
@@ -11673,7 +11676,7 @@ fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
         local frameRule = Instance.new("StyleRule")
         frameRule.Selector = "Frame"
         frameRule:SetProperties({ BackgroundColor3 = "$FrameColor", Size = UDim2.fromOffset(300, 160), AnchorPt = 1 })
-        assert(frameRule:GetProperty("AnchorPt") == nil and frameRule:GetProperty("BackgroundColor3") == "$FrameColor")
+        assert(frameRule:GetProperty("AnchorPt") == 1 and frameRule:GetProperty("BackgroundColor3") == "$FrameColor")
         local cornerRule = Instance.new("StyleRule")
         cornerRule.Selector = "::UICorner"
         cornerRule:SetProperty("CornerRadius", "$Radius")
@@ -11704,10 +11707,13 @@ fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
         local link = Instance.new("StyleLink")
         link.StyleSheet = sheet
         link.Parent = gui
+        -- Styles are worked out once a frame.
+        assert(frame:GetStyled("Size") == UDim2.new())
+        task.wait()
         assert(frame:GetStyled("BackgroundColor3") == Color3.new(1, 0, 0.6))
         assert(frame.BackgroundColor3 ~= Color3.new(1, 0, 0.6))
         assert(frame:GetStyled("CornerRadius", "::UICorner") == UDim.new(0, 20))
-        assert(label:GetStyled("CornerRadius", "::UICorner") == Instance.new("UICorner").CornerRadius)
+        assert(not pcall(label.GetStyled, label, "CornerRadius", "::UICorner"))
         assert(label:GetStyled("TextSize") == label.TextSize)
         frame.Size = UDim2.fromOffset(10, 10)
         assert(frame:GetStyled("Size") == UDim2.fromOffset(10, 10))
@@ -11723,6 +11729,7 @@ fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
         task.wait()
         assert(label:GetStyled("TextSize") == label.TextSize and changes == 2 and sizes == 2)
         tokens:SetAttribute("Magenta", Color3.new(0, 0, 1))
+        task.wait(1.1)
         assert(frame:GetStyled("BackgroundColor3") == Color3.new(0, 0, 1))
 
         local bad = Instance.new("StyleRule")
@@ -11746,10 +11753,147 @@ fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
             gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
             _G.button = button
         ]])
+        task.wait()
         assert(headless.client(p, [[return _G.button:GetStyled("BackgroundTransparency")]]) == 0)
         headless.moveMouse(p, Vector2.new(50, 50))
+        task.wait()
         assert(headless.client(p, [[return _G.button:GetStyled("BackgroundTransparency")]]) == 0.5)
     "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn styled_interfaces_are_drawn_laid_out_and_clicked_as_if_their_values_were_set() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r##"
+        headless.viewport = Vector2.new(300, 200)
+        local p = game.Players:GetPlayers()[1]
+        headless.client(p, [==[
+            local function new(class, parent, more)
+                local o = Instance.new(class)
+                for k, v in more or {} do o[k] = v end
+                o.Parent = parent
+                return o
+            end
+            local STYLE = {
+                { "Frame", { BackgroundColor3 = Color3.fromRGB(30, 60, 90), Size = UDim2.fromOffset(200, 120), Position = UDim2.fromOffset(10, 5) } },
+                { "Frame::UICorner", { CornerRadius = UDim.new(0, 14) } },
+                { "Frame::UIStroke", { Thickness = 3, Color = Color3.fromRGB(250, 200, 0) } },
+                { "Frame::UIPadding", { PaddingLeft = UDim.new(0, 20), PaddingTop = UDim.new(0, 10) } },
+                { "Frame::UIListLayout", { Padding = UDim.new(0, 6) } },
+                { "TextLabel, TextButton", { Size = UDim2.fromOffset(120, 30), TextColor3 = Color3.fromRGB(200, 0, 90), TextSize = 22, Text = "Styled" } },
+                { "TextButton", { BackgroundTransparency = 0.5, Rotation = 5 } },
+                { "TextButton::UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 0, 0), Color3.new(0, 1, 0)) } },
+                { "ImageLabel", { Visible = false } },
+            }
+            _G.gui = {}
+            for _, own in { false, true } do
+                local gui = new("ScreenGui", game.Players.LocalPlayer:WaitForChild("PlayerGui"), { Name = "G" })
+                local all = { new("Frame", gui) }
+                for _, class in { "TextLabel", "ImageLabel", "TextButton" } do
+                    table.insert(all, new(class, all[1], { Name = class }))
+                end
+                if own then
+                    for _, rule in STYLE do
+                        local selector, component = string.match(rule[1], "^([%a, ]+):*(%a*)$")
+                        for _, o in all do
+                            if string.find(selector, o.ClassName, 1, true) then
+                                local to = if component ~= "" then new(component, o) else o
+                                for k, v in rule[2] do to[k] = v end
+                            end
+                        end
+                    end
+                else
+                    local sheet = new("StyleSheet", game.ReplicatedStorage)
+                    for i, rule in STYLE do
+                        new("StyleRule", sheet, { Selector = rule[1] }):SetProperties(rule[2])
+                    end
+                    new("StyleLink", gui, { StyleSheet = sheet })
+                end
+                gui.Enabled = false
+                table.insert(_G.gui, gui)
+            end
+            _G.clicks = 0
+            _G.gui[1].Frame.TextButton.Activated:Connect(function() _G.clicks += 1 end)
+        ]==])
+        task.wait(0.1)
+        local shots = {}
+        for i = 1, 2 do
+            headless.client(p, `for i, g in _G.gui do g.Enabled = i == {i} end`)
+            task.wait(0.1)
+            shots[i] = headless.screenshot(p, { World = false }).Pixels
+        end
+        assert(buffer.tostring(shots[1]) == buffer.tostring(shots[2]), "a styled interface looks different")
+        assert(buffer.readu8(shots[1], (150 * 300 + 25) * 4 + 2) == 90, "the frame is not there")
+        headless.client(p, [[_G.gui[1].Enabled, _G.gui[2].Enabled = true, false]])
+        local at = headless.client(p, [[local b = _G.gui[1].Frame.TextButton return b.AbsolutePosition + b.AbsoluteSize / 2]])
+        headless.moveMouse(p, at)
+        headless.key(p, Enum.UserInputType.MouseButton1, true)
+        headless.key(p, Enum.UserInputType.MouseButton1, false)
+        task.wait()
+        assert(headless.client(p, [[return _G.clicks]]) == 1, "a styled button is not where it was clicked")
+        assert(headless.client(p, [[local t = _G.gui[1].Frame.TextLabel return t.Text == "Label" and t:GetStyled("Text") == "Styled" and t.TextBounds == _G.gui[2].Frame.TextLabel.TextBounds]]))
+    "##,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn what_the_layout_works_out_fires_its_signals() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r##"
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, [==[
+            local gui = Instance.new("ScreenGui")
+            local outer, inner = Instance.new("Frame"), Instance.new("Frame")
+            outer.Size, inner.Size = UDim2.fromOffset(200, 100), UDim2.fromScale(0.5, 0.5)
+            inner.Parent, outer.Parent = outer, gui
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            task.wait(0.1)
+            local out = {}
+            inner:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() table.insert(out, `size {inner.AbsoluteSize}`) end)
+            inner:GetPropertyChangedSignal("AbsolutePosition"):Connect(function() table.insert(out, `at {inner.AbsolutePosition}`) end)
+            outer.Changed:Connect(function(k) table.insert(out, k) end)
+            local function did(want)
+                task.wait() task.wait()
+                table.sort(out)
+                local got = table.concat(out, ", ")
+                assert(got == want, got)
+                table.clear(out)
+            end
+            outer.Size = UDim2.fromOffset(100, 100)
+            did("AbsoluteSize, Size, size 50, 50")
+            outer.Position = UDim2.fromOffset(7, 0)
+            did("AbsolutePosition, Position, at 7, 0")
+            outer.Position = UDim2.new(0, 7, 0, 0)
+            did("")
+            -- A Folder is not there for what it holds.
+            local folder = Instance.new("Folder")
+            folder.Parent = outer
+            inner.Parent = folder
+            did("")
+            local label = Instance.new("TextLabel")
+            label.Text, label.Parent = "Hi", gui
+            task.wait() task.wait()
+            label:GetPropertyChangedSignal("TextBounds"):Connect(function() table.insert(out, "text") end)
+            label.Text = "Hi there"
+            did("text")
+            return true
+        ]==]))
+    "##,
         ],
         0,
     );

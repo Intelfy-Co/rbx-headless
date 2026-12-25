@@ -760,6 +760,10 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 671. [x] **The shade of lamps in the air.** (#115) It spreads from cell to cell of 4 studs as in Studio, by a law found from about 90 views: in the Soft style on everything, in the Realistic one on beams and particles. Both had plain shadows before.
 672. [x] **Chat configurations.** (#115) Every TextChatService holds its window, input bar, bubble and tabs configurations, as Studio gives them, so `TextChatService.ChatInputBarConfiguration` works in a place that never saved one. A new place uses TextChatService, as Studio's templates do.
 673. [x] **Service settings scripts may only read.** (#115) `ChatVersion`, `AllowCustomAnimations` and `MaxPlayers` reach clients as the server has them. Clients had the defaults before.
+674. [x] **UI styles as Studio works them out.** 312 of 315 answers match a recording of Studio, 210 did before. Selectors raise its messages, nested rules join their parent's last instance, tokens come from the rule and its own sheet, values are checked and rounded, and changes show on the next frame.
+675. [x] **Styles in pictures, layouts and clicks.** Screenshots show styled colors, text, corners, strokes, gradients and images, the layout takes every styled property and component, and a click finds a styled button where it is drawn. Pictures left styles out before, and the layout took only Size, Position and AnchorPoint.
+676. [x] **Signals of the layout.** `GetPropertyChangedSignal("AbsoluteSize")` and `Changed` fire on clients when AbsoluteSize, AbsolutePosition, AbsoluteRotation, TextBounds, TextFits or a canvas's size changes. Only AbsoluteContentSize fired before.
+677. [x] **GUI objects in Folders.** They are laid out, drawn and clicked as if they were in the object around the Folder. They had no size before.
 
 ## Keeping it current
 

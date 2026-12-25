@@ -420,6 +420,7 @@ return function(host, method, env)
 		end
 		return fonts[faceKey(face)] or Enum.Font.Unknown
 	end
+	bounds = host.asStyled(bounds)
 	local entries = {
 		LocalizedText = { localized },
 		ContentText = { content },

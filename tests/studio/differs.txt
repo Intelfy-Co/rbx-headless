@@ -447,3 +447,6 @@ edits: client: one of its six edits could be hit at once, as about one in eight 
 tenants: in old ground: a part whose top lies exactly in the surface hangs there in Studio and falls here
 tenants: in new ground: a part whose top lies exactly in the surface hangs there in Studio and falls here
 tenants: in new thin ground: a part whose top lies exactly in the surface hangs there in Studio and falls here
+styles: select Frame: Studio styled nothing yet when the first sheet of the session was asked for
+styles: select TextLabel: Studio styled nothing yet when the first sheets of the session were asked for
+styles: signals: Studio also fires Changed for the AbsolutePosition of a new frame at the origin
