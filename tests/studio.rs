@@ -30,7 +30,15 @@ use Ran::{
     Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed, Touch,
 };
 
-const FILES: [(&str, &str, Ran); 105] = [
+// An iPhone 13: the screen's size, and the insets at its left, top, right and bottom,
+// held across and then upright.
+const PHONE: Ran = Touch(
+    "Vector2.new(843, 388) { Left = 47, Right = 47 }",
+    "Vector2.new(388, 843) { Top = 47, Bottom = 34 }",
+);
+// A tenth generation iPad.
+const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
+const FILES: [(&str, &str, Ran); 122] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -171,21 +179,25 @@ const FILES: [(&str, &str, Ran); 105] = [
     ("drags", "drags", Client),
     ("carets", "carets", Client),
     ("mice", "mice", Client),
-    // An iPhone 13 and a tenth generation iPad: the screen's size, and the insets at its
-    // left, top, right and bottom, held across and then upright.
-    (
-        "touches",
-        "touches",
-        Touch(
-            "Vector2.new(843, 388) { Left = 47, Right = 47 }",
-            "Vector2.new(388, 843) { Top = 47, Bottom = 34 }",
-        ),
-    ),
-    (
-        "touches",
-        "touches-tablet",
-        Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}"),
-    ),
+    ("detectors", "detectors", Paired),
+    ("orbits", "orbits", Paired),
+    ("occluders", "occluders", Paired),
+    ("fades", "fades", Paired),
+    ("stares", "stares", Paired),
+    ("settings", "settings", Paired),
+    ("steering", "steering", Paired),
+    ("aboard", "aboard", Paired),
+    ("seats", "seats", Paired),
+    ("sitters", "sitters", Server),
+    ("covers", "covers", Paired),
+    ("actions", "actions", Paired),
+    ("glasses", "glasses", Paired),
+    ("taps", "taps", PHONE),
+    ("hears", "hears", PHONE),
+    ("buttons", "buttons", PHONE),
+    ("buttons", "buttons-tablet", TABLET),
+    ("touches", "touches", PHONE),
+    ("touches", "touches-tablet", TABLET),
 ];
 
 // A place whose only script is the recorded one, as it was in Studio. The test holds
@@ -505,7 +517,14 @@ fn scripts_answer_as_they_did_in_studio() {
                             )
                     } else {
                         report
-                            .replace("VIEWPORT", "")
+                            .replace(
+                                "VIEWPORT",
+                                if *ran == Paired {
+                                    "headless.viewport = Vector2.new(1529, 814)"
+                                } else {
+                                    ""
+                                },
+                            )
                             .replace("ANSWERS", "loadstring(read)()")
                     }),
                 ])
@@ -536,7 +555,7 @@ fn scripts_answer_as_they_did_in_studio() {
             ("poses" | "bends", _) => 1.6e-3,
             ("clips", _) => 1.1e-4,
             // Written to three digits.
-            ("bodies", _) => 2.5e-3,
+            ("bodies" | "orbits" | "fades" | "steering", _) => 2.5e-3,
             // Heights and places written with two decimals.
             ("hills" | "terrain", _) => 1.05e-2,
             // Speeds and turns after a frame, which come close but not to the digit.

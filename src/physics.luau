@@ -4875,16 +4875,18 @@ return function(host, env, world, heartbeat, signal)
 				host.humanoidEvent(h, ACTIVE[prev], false)
 			elseif prev == S.Seated then
 				h.Seated:fire(false, nil)
+				host.seatedOut(h, false)
 			end
 			-- Died fires on leaving Dead too, which only ChangeState does.
 			if s == S.Dead or prev == S.Dead then
-				h.Died:fire()
+				host.humanoidEvent(h, "Died")
 			end
 			if ACTIVE[s] then
 				host.humanoidEvent(h, ACTIVE[s], true)
 			end
 			if s == S.Seated then
 				h.Seated:fire(true, h.SeatPart)
+				host.seatedOut(h, true)
 			elseif s == S.Running then
 				r.speed = pace
 				host.humanoidEvent(h, "Running", pace)
@@ -4995,9 +4997,10 @@ return function(host, env, world, heartbeat, signal)
 	-- are set, and on the humanoid's next step it enters Seated and Seated fires. While
 	-- seated the character rides the seat and does not walk. A jump, another state or
 	-- the seat's Disabled gets it up, and touching that seat does not sit it again for 3
-	-- seconds. Once the SeatWeld goes, the seat is free, but the humanoid stays Seated
-	-- with its SeatPart until something gets it up. All this was measured in Studio. The
-	-- rider does not add its mass to a vehicle.
+	-- seconds. Once the SeatWeld goes, as when the seat is destroyed, the seat is free: a
+	-- player's character then gets up, but any other humanoid stays Seated with its
+	-- SeatPart until something gets it up. All this was measured in Studio. The rider does
+	-- not add its mass to a vehicle.
 	host.seats = (function()
 		local seated = host.seated or {}
 		host.seated = seated
@@ -5024,6 +5027,8 @@ return function(host, env, world, heartbeat, signal)
 				host.replicate(obj, key)
 			end
 		end
+		-- When each humanoid left each seat.
+		local cooled = host.byObject()
 		-- Frees the seat and forgets its weld.
 		local function vacate(h, r)
 			local seat, weld = r.seat, r.seatWeld
@@ -5031,8 +5036,12 @@ return function(host, env, world, heartbeat, signal)
 				return
 			end
 			r.seat, r.seatWeld = nil, nil
-			r.cooldown = r.cooldown or setmetatable({}, { __mode = "k" })
-			r.cooldown[seat] = env.time()
+			local left = cooled[h]
+			if not left then
+				left = setmetatable({}, { __mode = "k" })
+				host.keep(cooled, h, left)
+			end
+			left[seat] = env.time()
 			r.floor = seat.Material
 			if weld and weld.Parent then
 				weld:Destroy()
@@ -5043,27 +5052,68 @@ return function(host, env, world, heartbeat, signal)
 				announce(seat, "Occupant")
 			end
 		end
-		local function unseat(h, r)
-			-- A character destroyed while seated, as by a respawn, only leaves the seat.
-			if not host.isDestroyed(h) then
-				if h.SeatPart then
+		local leaving = {}
+		host.rises = setmetatable({}, { __mode = "k" })
+		-- The order that Studio's properties change in. A humanoid that gets up by itself,
+		-- dies or leaves the Workspace clears SeatPart, then Sit, then the seat; one whose
+		-- Sit a script clears starts with that; and one that the seat lets go of, like a
+		-- player's character, which its client gets up, clears SeatPart last.
+		local function unseat(h, r, by)
+			if leaving[h] then
+				return
+			end
+			leaving[h] = true
+			local gone = host.isDestroyed(h)
+			local dies = not gone and (h.Health <= 0 or not h:IsDescendantOf(world))
+			local player = not gone and not dies and host.playerOf(h.Parent)
+			-- The player's own client sees SeatPart go first.
+			host.rises[h] = by == nil and not dies or nil
+			local function clear()
+				if not gone and h.SeatPart then
 					h.SeatPart = nil
 					announce(h, "SeatPart")
 				end
-				if h.Sit then
-					h.Sit = false
-				end
+			end
+			if dies or not by and not player then
+				clear()
+			end
+			-- A character destroyed while seated, as by a respawn, only leaves the seat.
+			if not gone and h.Sit then
+				h.Sit = false
+			end
+			if by == "lost" or by == "sit" and not player then
+				clear()
 			end
 			vacate(h, r)
+			clear()
+			leaving[h] = nil
+		end
+		local function lose(h, r)
+			vacate(h, r)
+			if h.Parent and host.playerOf(h.Parent) then
+				unseat(h, r, "seat")
+			end
+		end
+		-- When the weld leaves its seat, with the seat's other children if that is destroyed.
+		local function loosed(seat, weld)
+			local h = seated[seat]
+			local r = h and rigs[h]
+			if r and r.seatWeld == weld then
+				lose(h, r)
+			end
 		end
 		-- Whether the weld still joins the character to its seat. The seat is free once
-		-- the weld has left it.
+		-- the weld has left it, and a player's character stands up, which its client
+		-- simulates. It does so when the seat leaves the Workspace too.
 		local function held(h, r)
 			local seat, weld = r.seat, r.seatWeld
 			if not seat then
 				return false
 			elseif weld.Parent ~= seat then
-				vacate(h, r)
+				lose(h, r)
+				return false
+			elseif not seat:IsDescendantOf(world) and host.playerOf(h.Parent) then
+				unseat(h, r, "lost")
 				return false
 			end
 			return weld.Part0 == seat and weld.Part1 == r.root and weld.Enabled and seat:IsDescendantOf(world)
@@ -5090,7 +5140,7 @@ return function(host, env, world, heartbeat, signal)
 			if h.SeatPart then
 				-- Seated already: asked for another seat, it only loses the one it has.
 				if h.SeatPart ~= seat then
-					vacate(h, r)
+					lose(h, r)
 				end
 				return
 			end
@@ -5134,13 +5184,13 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local r = rigs[h]
 			if not on and r and h.SeatPart then
-				unseat(h, r)
+				unseat(h, r, "sit")
 			end
 		end
 		after.Disabled = function(seat, off)
 			local h = off and seated[seat]
 			if h and rigs[h] then
-				unseat(h, rigs[h])
+				unseat(h, rigs[h], "seat")
 			end
 		end
 		-- Seats in the Workspace, so a frame without any skips the touch test.
@@ -5174,7 +5224,8 @@ return function(host, env, world, heartbeat, signal)
 			for _, id in host.overlap(root.CFrame * CFrame.new(0, -0.45 * scale, 0), box, "Block") do
 				local seat = parts[id]
 				if seat and seats[seat] and not seat.Disabled and not seated[seat] and not seat:IsDescendantOf(h.Parent) then
-					local left = r.cooldown and r.cooldown[seat]
+					local own = cooled[host.copies[h] and host.original(h) or h]
+					local left = own and own[host.copies[seat] and host.original(seat) or seat]
 					if not left or env.time() - left >= 3 then
 						host.sit(seat, h)
 						return
@@ -5182,7 +5233,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 		end
-		return { ride = ride, unseat = unseat, held = held, touch = touchSeats }
+		return { ride = ride, unseat = unseat, held = held, touch = touchSeats, loosed = loosed }
 	end)()
 	-- The ids of the collidable parts in a character's own model that its body passes
 	-- through, such as a held tool's: those joined to it and its own
@@ -8750,6 +8801,9 @@ return function(host, env, world, heartbeat, signal)
 	-- A humanoid that leaves the Workspace leaves its seat or stops standing on a
 	-- platform at once, and takes its next state when it is back.
 	function host.departing(o, from, to)
+		if host.seatWeld(o) then
+			host.seats.loosed(from, o)
+		end
 		if from ~= world and not from:IsDescendantOf(world) then
 			return
 		end
@@ -10159,7 +10213,7 @@ return function(host, env, world, heartbeat, signal)
 				host.announce(o, k, o.Health, old)
 				send(o, "HealthChanged", o.Health)
 			end
-			if old > 0 and v <= 0 and not rigs[o] then
+			if old > 0 and v <= 0 and not rigs[host.copies[o] and host.original(o) or o] then
 				o.Died:fire()
 			end
 			return true

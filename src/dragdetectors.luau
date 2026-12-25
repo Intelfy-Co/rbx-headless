@@ -1056,13 +1056,12 @@ return function(host, env, heartbeat, signal)
 	-- within whose MaxActivationDistance the point hit is from the character's root: a
 	-- ClickDetector or an enabled DragDetector, the first among siblings. A left or
 	-- right button pressed and released on the same part fires MouseClick or
-	-- RightMouseClick, and so does a tap. Input a GUI or bound action sinks clicks
+	-- RightMouseClick, and a tap on the world MouseClick. Input a GUI or bound action sinks clicks
 	-- nothing. Each event fires on the client's copy with its LocalPlayer and on the
 	-- server's detector with the server's Player.
 	local CLICKS = {
 		[Enum.UserInputType.MouseButton1] = "MouseClick",
 		[Enum.UserInputType.MouseButton2] = "RightMouseClick",
-		[Enum.UserInputType.Touch] = "MouseClick",
 	}
 	local function watchClicks(p)
 		local world = headless.clientGame(p)
@@ -1070,8 +1069,8 @@ return function(host, env, heartbeat, signal)
 		local workspace = world:GetService("Workspace")
 		local pressed, pointer = {}, nil
 		-- The part under a screen point and the detector it belongs to. The pointer goes
-		-- through the player's character and parts of Transparency 0.95 and more, unless
-		-- they have detectors.
+		-- through the player's character and parts of Transparency above 0.95 that do
+		-- not collide, unless they have detectors.
 		local function target(at)
 			local camera = workspace.CurrentCamera
 			local unit = camera:ScreenPointToRay(at.X, at.Y)
@@ -1098,7 +1097,7 @@ return function(host, env, heartbeat, signal)
 						end
 					end
 					return nil
-				elseif part:IsA("Terrain") or part.Transparency < 0.949999 and not part:IsDescendantOf(character) then
+				elseif part:IsA("Terrain") or (part.CanCollide or part.Transparency < 0.95) and not part:IsDescendantOf(character) then
 					return nil
 				end
 				params:AddToFilter(part)
@@ -1114,14 +1113,32 @@ return function(host, env, heartbeat, signal)
 				end)
 			end
 		end
-		-- Hovering is checked every frame, also with a mouse that rests, and whatever
-		-- GUI is in the way. Leaving a part tells its detector and those of all its
+		-- Hovering is checked every frame, also with a mouse that rests, where the last
+		-- mouse input that no GUI or bound action took was. Leaving a part tells its detector and those of all its
 		-- ancestors; entering tells the one detector the part belongs to, if it did not
 		-- hear so since it was last left.
 		local over, entered = nil, setmetatable({}, { __mode = "k" })
 		local function hover()
-			local part, detector = target(pointer)
+			-- With a tool in the hand no detector hears anything, nor of having been left.
+			local me = world:GetService("Players").LocalPlayer
+			if me and me.Character and host.toolInHand(me.Character) then
+				over = nil
+				table.clear(pressed)
+				return
+			end
+			-- What the server destroyed is no longer hovered, before the client hears of it.
+			local original = over and host.original(over)
+			if original and host.isDestroyed(original) then
+				over = nil
+				return
+			end
+			local part, detector
+			if pointer then
+				part, detector = target(pointer)
+			end
 			if over and part ~= over then
+				-- A press ends where the mouse leaves the part.
+				table.clear(pressed)
 				if over.Parent then
 					for _, d in detectorsOf(over) do
 						entered[d] = nil
@@ -1141,6 +1158,13 @@ return function(host, env, heartbeat, signal)
 			if detector and not entered[detector] then
 				entered[detector] = true
 				fire(detector, "MouseHoverEnter")
+			end
+		end
+		-- A finger that is gone hovers nowhere.
+		local function away()
+			pointer = nil
+			if over then
+				hover()
 			end
 		end
 		local count, key = 0, {}
@@ -1174,22 +1198,59 @@ return function(host, env, heartbeat, signal)
 			input.InputBegan:Connect(function(io, processed)
 				local kind = io.UserInputType
 				if CLICKS[kind] then
-					pressed[kind] = if processed then nil else (target(Vector2.new(io.Position.X, io.Position.Y)))
+					pressed[kind] = nil
+					local at = Vector2.new(io.Position.X, io.Position.Y)
+					if not processed then
+						-- A button counts where the mouse was before it.
+						pressed[kind] = if over and target(at) == over then over else nil
+						pointer = at
+						follow()
+					end
+				elseif kind == Enum.UserInputType.Touch and not processed then
+					-- A finger hovers where it touched down until one lifts.
+					pointer = Vector2.new(io.Position.X, io.Position.Y)
+					if count > 0 or over then
+						hover()
+					end
+					follow()
 				end
 			end)
 			input.InputEnded:Connect(function(io, processed)
 				local kind = io.UserInputType
 				local name, down = CLICKS[kind], pressed[kind]
 				pressed[kind] = nil
-				if name and down and not processed then
-					local part, detector = target(Vector2.new(io.Position.X, io.Position.Y))
-					if part == down then
-						fire(detector, name)
+				if name and not processed then
+					local at = Vector2.new(io.Position.X, io.Position.Y)
+					if down then
+						local part, detector = target(at)
+						if part == down then
+							fire(detector, name)
+						end
+					end
+					pointer = at
+					follow()
+				elseif kind == Enum.UserInputType.Touch then
+					away()
+				end
+			end)
+			input.TouchTapInWorld:Connect(function(at, processed)
+				if processed then
+					return
+				elseif host.useTool(world, true) then
+					host.useTool(world, false)
+				elseif count > 0 then
+					at -= host.guiInset(input)
+					local _, detector = target(at)
+					if detector then
+						pointer = at
+						hover()
+						fire(detector, "MouseClick")
+						away()
 					end
 				end
 			end)
-			input.InputChanged:Connect(function(io)
-				if io.UserInputType == Enum.UserInputType.MouseMovement then
+			input.InputChanged:Connect(function(io, processed)
+				if io.UserInputType == Enum.UserInputType.MouseMovement and not processed then
 					pointer = Vector2.new(io.Position.X, io.Position.Y)
 					if count > 0 or over then
 						hover()

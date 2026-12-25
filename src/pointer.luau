@@ -101,9 +101,10 @@ return function(host, env, parts)
 		local position = Vector3.new(at.X, at.Y, 0)
 		return host.inputObject(input, { UserInputType = kind, UserInputState = state, Position = position, Delta = position - last })
 	end
-	-- A key's Position is the mouse's, counted from the top of the screen.
+	-- A key's Position is the mouse's or the last finger's, counted from the corner of
+	-- the whole screen.
 	function host.keyPosition(input)
-		local at = (headless.mouseLocation or Vector2.zero) + host.guiInset(input)
+		local at = host.pointed() + host.guiInset(input) + host.safeArea().Min
 		return Vector3.new(at.X, at.Y, 0)
 	end
 
@@ -420,7 +421,9 @@ return function(host, env, parts)
 	-- Moves the mouse to a position on the player's client, for its GUI and its
 	-- UserInputService. A locked cursor stays where it is and reports the movement as
 	-- its delta, which GetMouseDelta returns for that frame; a free cursor's delta is
-	-- zero, as GetMouseDelta documents.
+	-- zero, as GetMouseDelta documents. Under LockCenter, the movement counts from where
+	-- the mouse was before the lock.
+	local centred = {}
 	function headless.moveMouse(player, position)
 		assert(typeof(position) == "Vector2", "Expected a Vector2 position")
 		local world = headless.clientGame(player)
@@ -432,7 +435,7 @@ return function(host, env, parts)
 		end)
 		host.mouseLeaves(player, world, headless.mouseLocation)
 		if input.MouseBehavior ~= Enum.MouseBehavior.Default then
-			host.mouseDelta(player, input, position - from)
+			host.mouseDelta(player, input, position - (centred[input] or from))
 			return
 		end
 		headless.mouseLocation = position
@@ -444,9 +447,30 @@ return function(host, env, parts)
 				Position = Vector3.new(position.X, position.Y, 0),
 				Delta = Vector3.zero,
 			})
-			input.InputChanged:fire(data, hoverAt(input, data, position))
+			local sunk = hoverAt(input, data, position)
+			input.InputChanged:fire(data, sunk or host.boundInput(input, data, State.Change))
 			mouseEvent(player, "Move")
 		end)
+	end
+	-- LockCenter takes the mouse to the middle of the screen, with a movement of its own,
+	-- and it is there when the lock ends.
+	function host.mouseLocks(input, mode)
+		local center = mode == Enum.MouseBehavior.LockCenter
+		if center == (centred[input] ~= nil) or not input.MouseEnabled then
+			return
+		end
+		centred[input] = if center then headless.mouseLocation or Vector2.zero else nil
+		local world = input:FindFirstAncestorOfClass("DataModel")
+		local player = world and world ~= game and host.original(world:GetService("Players").LocalPlayer)
+		if player then
+			host.nextInput(player, input, function()
+				if center then
+					local areas = host.screenAreas()
+					headless.mouseLocation = areas[Enum.ScreenInsets.None].Max / 2 - areas[Enum.ScreenInsets.CoreUISafeInsets].Min
+				end
+				host.mouseDelta(player, input, Vector2.zero)
+			end)
+		end
 	end
 	-- A locked cursor's movement.
 	function host.mouseDelta(player, input, delta)
@@ -548,23 +572,21 @@ return function(host, env, parts)
 
 	---- Fingers
 	-- What a script has read a gesture's event of. A gesture counts as processed when an
-	-- Active object is under it and some GuiObject in that ScreenGui has.
+	-- Active object is under it and some GuiObject in that ScreenGui has heard of any
+	-- gesture; a TouchTap needs the Active object alone.
 	local listened = host.byObject()
 	for _, key in { "TouchTap", "TouchLongPress", "TouchPan", "TouchPinch", "TouchRotate", "TouchSwipe" } do
 		host.property("GuiObject", key, function(o)
-			local keys = listened[o]
-			if not keys then
-				keys = {}
-				host.keep(listened, o, keys)
+			if not listened[o] then
+				host.keep(listened, o, true)
 			end
-			keys[key] = true
 			return host.event(o, key)
 		end)
 	end
-	local function heard(o, key)
+	local function heard(o)
 		local screen = not host.isDestroyed(o) and o:FindFirstAncestorOfClass("ScreenGui")
 		for _, other in if screen then screen:GetDescendants() else {} do
-			if listened[other] and listened[other][key] then
+			if listened[other] then
 				return true
 			end
 		end
@@ -602,7 +624,8 @@ return function(host, env, parts)
 		return nil
 	end
 	-- Where the player's Mouse is: the mouse, or the last finger since it moved. The
-	-- Mouse hears fingers as button 1, but no press or lift over what takes one.
+	-- Mouse hears fingers as button 1, but no press or lift over what takes one. Then
+	-- actions bound to touches hear of what no GUI took.
 	local byFinger, mouseThen
 	function host.pointed()
 		local mouse = headless.mouseLocation
@@ -613,6 +636,11 @@ return function(host, env, parts)
 		if name then
 			mouseEvent(finger.player, name)
 		end
+	end
+	local function bound(input, finger, state, processed)
+		local took = not processed and host.boundInput(input, finger.data, state)
+		finger.bound = finger.bound or took
+		return processed or took
 	end
 	local function touchDown(input, finger, at)
 		local list, x, y = under(input, at), pointOf(input, at)
@@ -634,8 +662,9 @@ return function(host, env, parts)
 		})
 		finger.origin = setOf(list)
 		local held = not finger.told and host.touchScroll.down(input, finger, at, list)
-		finger.kept, finger.second = not held, not held and not sunk(list)
-		local processed = held or sunk(list)
+		-- An inactive button takes a mouse but not a finger.
+		local processed = held or finger.sink ~= nil
+		finger.kept, finger.second = not held, not processed
 		if button then
 			of(input).tapped[button] = true
 			fire(button, "MouseButton1Down", x, y)
@@ -651,6 +680,7 @@ return function(host, env, parts)
 			end
 		end
 		touchesMouse(finger, at, not sunk(list) and "Button1Down")
+		processed = bound(input, finger, State.Begin, processed)
 		input.InputBegan:fire(finger.data, processed)
 		input.TouchStarted:fire(finger.data, processed)
 		return list
@@ -718,8 +748,8 @@ return function(host, env, parts)
 				end
 			end
 		end
-		local processed = held or sunk(list)
 		touchesMouse(finger, at, "Move")
+		local processed = bound(input, finger, State.Change, held or finger.sink ~= nil)
 		input.InputChanged:fire(data, processed)
 		input.TouchMoved:fire(data, processed)
 	end
@@ -760,8 +790,9 @@ return function(host, env, parts)
 			end
 			look(o, Look.Idle)
 		end
-		local processed = finger.scrolling or host.touchScroll.swallowed(input, finger) or sunk(list)
+		local processed = finger.scrolling or host.touchScroll.swallowed(input, finger) or firstActive(list) ~= nil
 		touchesMouse(finger, at, not sunk(list) and "Button1Up")
+		processed = bound(input, finger, State.End, processed)
 		input.InputEnded:fire(data, processed)
 		input.TouchEnded:fire(data, processed)
 	end
@@ -790,14 +821,9 @@ return function(host, env, parts)
 	-- How far fingers go before they pan or pinch, how far they turn before they rotate,
 	-- the speed of a swipe, and what a tap and a long press may be.
 	local START, TURN, SWIPE, TAP, TAP_TIME, WORLD_TIME, HOLD = 11, math.rad(5), 200, 5, 0.2, 0.25, 0.5
-	local TAKES_PAN = { "TouchSwipe", "TouchTap", "TouchLongPress", "TouchPinch", "TouchRotate" }
 	-- Fires a gesture on the Active object under every finger, then on UserInputService.
 	local function gesture(input, key, sink, positions, ...)
-		local processed = sink ~= nil and heard(sink, key)
-		-- One that hears any gesture takes pans from the world, too.
-		for _, other in if sink and key == "TouchPan" and not processed then TAKES_PAN else {} do
-			processed = processed or heard(sink, other)
-		end
+		local processed = sink ~= nil and (key == "TouchTap" or heard(sink))
 		if processed then
 			if positions then
 				local inset, own = host.guiInset(input), {}
@@ -1018,7 +1044,7 @@ return function(host, env, parts)
 		if g.world == finger then
 			g.world = nil
 			if if finger.first then time < HOLD else time < WORLD_TIME and still <= TAP then
-				input.TouchTapInWorld:fire(finger.at + host.guiInset(input), finger.first ~= nil)
+				input.TouchTapInWorld:fire(finger.at + host.guiInset(input), finger.first ~= nil or finger.bound == true)
 			end
 		end
 		pair(g)
