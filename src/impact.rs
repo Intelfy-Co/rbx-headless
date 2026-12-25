@@ -49,6 +49,9 @@ pub const LIFTS: f32 = 1e-4;
 pub const STILL: f32 = 0.0003;
 // A point this close goes with one of its contact that overlaps.
 pub const NEAR: f32 = 0.005;
+const SKIPS: f32 = 20.;
+const CLEAR: f32 = 0.002;
+const CLEARS: f32 = 0.0004;
 // How deep bodies rest in each other, which nothing pushes out.
 pub const KEPT: f32 = 0.053;
 // The sweeps end once no push changes by more than a ten-thousandth of itself.
@@ -345,9 +348,16 @@ pub fn parting(a: &Collider, b: &Collider, normal: Vector) -> Option<(Vector, f3
 fn flat(v: Vector, normal: Vector) -> Vector {
     v - normal * v.dot(normal)
 }
-// A point that slides is pushed out more.
-pub fn kept(p: &Point, normal: Vector) -> f32 {
-    (KEPT - 0.0023 * flat(p.speed, normal).length()).max(0.)
+// A point that slides is pushed out more, and a fast one until it no longer touches: what
+// slides at more than `SKIPS` falls again, and skips along.
+// `long` says that this step is a whole frame.
+pub fn kept(p: &Point, normal: Vector, long: bool) -> f32 {
+    let slides = flat(p.speed, normal).length();
+    if slides > SKIPS {
+        if long { -CLEAR } else { -CLEARS }
+    } else {
+        (KEPT - 0.0023 * slides).max(0.)
+    }
 }
 // What the hit bodies rest on, or carry: it takes its share, and does not bounce.
 fn supports(world: &PhysicsWorld, impacts: &mut Vec<Impact>, skip: &HashSet<RigidBodyHandle>) {
@@ -426,6 +436,8 @@ pub fn strike(
     brisk: &HashSet<RigidBodyHandle>,
     step: f32,
     rest: f32,
+    // Those that take more than one step in this frame.
+    short: &HashSet<RigidBodyHandle>,
 ) -> (Vec<RigidBodyHandle>, Vec<(Touch, Load)>) {
     // The order that threads found them in does not matter.
     let key = |h: ColliderHandle| h.into_raw_parts();
@@ -441,8 +453,8 @@ pub fn strike(
         if let Some(side) = at.and_then(|at| known.get(at).copied().flatten()) {
             return side;
         }
-        let short = body.0.is_some_and(|h| brisk.contains(&h));
-        let falls = if short { Vector::ZERO } else { falls };
+        let quick = body.0.is_some_and(|h| brisk.contains(&h));
+        let falls = if quick { Vector::ZERO } else { falls };
         sides.push(Side::of(&world.bodies, body, falls));
         // What nothing moves may have a side at each contact.
         if let (Some(at), Some(_)) = (at, sides[sides.len() - 1].handle) {
@@ -509,10 +521,16 @@ pub fn strike(
     let gives: Vec<f32> = sides.iter().map(|s| s.give.powf(YIELD)).collect();
     let ways: Vec<_> = (hits.iter().enumerate())
         .filter_map(|(k, (a, b, hit, _))| {
-            let deep = |p: &Point| p.depth - kept(p, hit.normal);
+            let long = [hit.one.0, hit.two.0].iter().flatten().all(|h| !short.contains(h));
+            let deep = |p: &Point| p.depth - kept(p, hit.normal, long);
             let deep = hit.points.iter().map(deep).sum::<f32>() / hit.points.len() as f32;
             // A contact that was not hit bears what it may, and is not pushed out.
-            let out = if k < met { deep.max(0.) } else { 0. };
+            // A contact that nothing is left of has no way out.
+            let out = if k < met && !hit.points.is_empty() {
+                deep.max(0.)
+            } else {
+                0.
+            };
             (gives[*a] + gives[*b] > 0.).then_some((*a, *b, hit.normal, out))
         })
         .collect();

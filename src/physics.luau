@@ -7930,7 +7930,7 @@ return function(host, env, world, heartbeat, signal)
 				regroup()
 			end
 		end
-		host.watchChanges(function(o, key)
+		host.watchChanges(function(o, key, same)
 			-- A winch's own changes to its rope leave the joint as it is.
 			if host.winding == o then
 				return
@@ -7974,6 +7974,9 @@ return function(host, env, world, heartbeat, signal)
 				wake()
 			end
 			if REGROUP[key] then
+				if stepped[o] and not same and (key == "Anchored" or key == "Parent") and bodyIn(o) then
+					bodyIn(o).lasts = BRISK
+				end
 				if regroups(o, key) then
 					regroup()
 				end
@@ -7981,7 +7984,7 @@ return function(host, env, world, heartbeat, signal)
 				wake()
 			elseif RESHAPE[key] and bodyIn(o) then
 				dirty[bodyIn(o)] = true
-				if key == "CFrame" and stepped[o] then
+				if key == "CFrame" and stepped[o] and not same then
 					bodyIn(o).lasts = math.max(bodyIn(o).lasts or 0, BRISK)
 				end
 				wake()
@@ -8353,6 +8356,13 @@ return function(host, env, world, heartbeat, signal)
 			local body = bodyOf[p]
 			if body then
 				body.sim.D.force(body.key, force, zero, at)
+			end
+		end
+		-- Brings the body to a speed with at most this force on each axis.
+		function host.dyn.reach(p, speed, force)
+			local body = bodyOf[p]
+			if body then
+				body.sim.D.reach(body.key, speed, force)
 			end
 		end
 		-- A force and torque about the center of mass that leave a sleeping body asleep.

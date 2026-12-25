@@ -395,7 +395,6 @@ rigs: random 18 UniversalConstraint: it goes another way in time; the cause is n
 rigs: random 19 CylindricalConstraint: it goes another way in time; the cause is not known (0.2 studs)
 rigs: random 23 BallSocketConstraint: it goes another way in time; the cause is not known (0.33 studs)
 rigs: random 24 RopeConstraint: a winch's rope catches what falls onto it more sharply here (8.40 studs)
-rigs: random 26 AlignPosition: it goes another way in time; the cause is not known (1.49 studs)
 rigs: random 28 UniversalConstraint: it goes another way in time; the cause is not known (0.90 studs)
 rigs: random 31 HingeConstraint: it goes another way in time; the cause is not known (0.39 studs)
 rigs: random 36 AlignPosition: it goes another way in time; the cause is not known (0.75 studs)

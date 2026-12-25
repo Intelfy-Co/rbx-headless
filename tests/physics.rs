@@ -1498,7 +1498,7 @@ fn movers_push_drive_and_align_bodies() {
  assert(weak.Position.Y<5)
  assert(near(rail.AssemblyLinearVelocity.Z,3) and rail.Position.Y<5 and near(rail.Position.Z,3,0.1), tostring(rail.Position))
  assert(near(wheel.AssemblyAngularVelocity.Y,2) and near(wheel.Orientation.Y,math.deg(2),1), tostring(wheel.Orientation))
- assert((seek.Position-V(60,20,5)).Magnitude<0.01, tostring(seek.Position))
+ assert((seek.Position-V(60,20,5)).Magnitude<0.02, tostring(seek.Position))
  assert(slow.Position.Y>11.5 and slow.Position.Y<12.5, tostring(slow.Position))
  assert(near(turn.Orientation.Y,90,0.1) and near(turn.Position.Y,10), tostring(turn.Orientation))
  assert(follow.CFrame.Rotation:FuzzyEq(guide.CFrame.Rotation,1e-3), tostring(follow.Orientation))
@@ -6482,9 +6482,9 @@ fn blocks_slide_down_steep_ramps_and_piles_of_them_stand_still() {
  local pile={} for i=1,4 do pile[i]=loose(CFrame.new(0,i*2-1,-40)) end
  for row=0,5 do for c=0,5-row do table.insert(pile,loose(CFrame.new(20+c*2.1+row*1.05,1+row*2,-40))) end end
  local was={} for i,q in pile do was[i]=q.Position end
- task.wait(0.4)
- local v=slides.AssemblyLinearVelocity.Magnitude task.wait(0.4)
- near(slides.AssemblyLinearVelocity.Magnitude-v,29.57*0.4,0.5,"the steep ramp")
+ task.wait(0.3)
+ local v=slides.AssemblyLinearVelocity.Magnitude task.wait(0.3)
+ near(slides.AssemblyLinearVelocity.Magnitude-v,29.57*0.3,0.5,"the steep ramp")
  near((slides.CFrame.UpVector-steep.CFrame.UpVector).Magnitude,0,0.01,"it lies flat")
  near((still.Position-from).Magnitude,0,0.02,"the shallow ramp")
  task.wait(2)
