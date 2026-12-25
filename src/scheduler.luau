@@ -757,6 +757,10 @@ return function(tidy, tidied)
 		end
 	end
 	local function stage(lists)
+		if lists == BEFORE and phases.input then
+			phases.input()
+			flush()
+		end
 		for _, names in lists do
 			for _, name in names do
 				for _, fire in phases.stages[name] or {} do

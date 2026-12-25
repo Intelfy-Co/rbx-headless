@@ -1751,6 +1751,7 @@ return function(host, env, world, heartbeat, signal)
 			{
 				"agent",
 				"clientworlds",
+				"pointer",
 				"sides",
 				"coresettings",
 				"chatwindow",

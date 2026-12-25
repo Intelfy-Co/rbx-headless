@@ -3656,8 +3656,9 @@ return function(host, env, heartbeat, signal)
 	-- client's DataModel and, as a click does, clears its text when ClearTextOnFocus
 	-- is set. A focused box takes keyboard input: InputBegan reports it as processed
 	-- and bound actions do not run, and Return releases it as submitted. FocusLost
-	-- from ReleaseFocus, or from another box taking focus, carries an InputObject of
-	-- UserInputType None, since no input caused it.
+	-- carries the InputObject that caused it, or nil for a script's. As recorded in
+	-- Studio, the cursor goes to the end of the text, or to where the mouse clicked,
+	-- before Focused fires, and is -1 without focus.
 	local focus = {}
 	local function focusedBox(input)
 		local box = focus[input]
@@ -3666,19 +3667,11 @@ return function(host, env, heartbeat, signal)
 		end
 		return box
 	end
-	local function noInput()
-		return host.inputObject(nil, {
-			KeyCode = Enum.KeyCode:FromValue(0),
-			UserInputType = Enum.UserInputType.None,
-			UserInputState = Enum.UserInputState.None,
-			Position = Vector3.zero,
-			Delta = Vector3.zero,
-		})
-	end
 	local function release(input, box, submitted, cause)
 		local was = host.keyboardShown(input)
 		focus[input] = nil
-		box.FocusLost:fire(submitted, cause or noInput())
+		box.CursorPosition = -1
+		box.FocusLost:fire(submitted, cause)
 		input.TextBoxFocusReleased:fire(box)
 		host.keyboardMoved(input, was)
 	end
@@ -3686,22 +3679,105 @@ return function(host, env, heartbeat, signal)
 		local world = box:FindFirstAncestorOfClass("DataModel")
 		return if world and world ~= game then world:GetService("UserInputService") else nil
 	end
-	method("TextBox", "CaptureFocus", function(box)
-		local input = clientInput(box)
-		local current = input and focusedBox(input)
-		if not input or current == box then
+	local function take(input, box, caret)
+		local current = focusedBox(input)
+		if current == box then
 			return
 		elseif current then
 			release(input, current, false)
 		end
 		local was = host.keyboardShown(input)
 		focus[input] = box
-		if box.ClearTextOnFocus then
+		if box.ClearTextOnFocus and box.Text ~= "" then
 			box.Text = ""
 		end
+		box.CursorPosition = math.min(caret or math.huge, #box.Text + 1)
 		box.Focused:fire()
 		input.TextBoxFocused:fire(box)
 		host.keyboardMoved(input, was)
+	end
+	-- A press moves the focus from the focused box to another one or to nothing.
+	function host.focusLeaves(input, to, cause)
+		local box = focusedBox(input)
+		if box and box ~= to then
+			release(input, box, false, cause)
+		end
+	end
+	function host.focusAt(input, box, at)
+		local caret = host.caretAt(box, at.X)
+		if focusedBox(input) == box then
+			box.CursorPosition = caret
+		else
+			take(input, box, caret)
+		end
+	end
+	-- The mouse selects from its press to its lift, which for a click is nothing.
+	function host.focusLifted(input, box)
+		if focusedBox(input) == box then
+			box.SelectionStart = box.CursorPosition
+			box.SelectionStart = -1
+		end
+	end
+	-- Puts text in the focused box at its cursor, over what is selected.
+	local function typed(input, box, text, from, to)
+		if box.TextEditable then
+			local current, caret, start = box.Text, box.CursorPosition, box.SelectionStart
+			caret = if caret < 1 then #current + 1 else math.min(caret, #current + 1)
+			from, to = from or caret, to or caret
+			if start > 0 and start ~= caret then
+				from, to = math.min(start, caret), math.max(start, caret)
+				box.SelectionStart = -1
+			end
+			local after = string.sub(current, 1, from - 1) .. text .. string.sub(current, to)
+			-- The cursor moves before the text it is in changes.
+			host.typing = box
+			box.CursorPosition = from + #text
+			host.typing = nil
+			if after ~= current then
+				box.Text = after
+			end
+		end
+	end
+	function host.typeText(input, text)
+		local box = focusedBox(input)
+		if box then
+			typed(input, box, text)
+			input.InputChanged:fire(host.inputObject(input, {
+				UserInputType = Enum.UserInputType.TextInput,
+				UserInputState = Enum.UserInputState.Change,
+			}), true)
+		end
+	end
+	-- Keys that edit the focused box. A step is a whole UTF-8 character.
+	local function editKey(input, box, key)
+		local text, caret = box.Text, box.CursorPosition
+		caret = if caret < 1 then #text + 1 else math.min(caret, #text + 1)
+		local function step(at, by)
+			at += by
+			while at > 1 and at <= #text and bit32.band(string.byte(text, at), 0xC0) == 0x80 do
+				at += by
+			end
+			return math.clamp(at, 1, #text + 1)
+		end
+		if key == Enum.KeyCode.Backspace then
+			typed(input, box, "", step(caret, -1), caret)
+		elseif key == Enum.KeyCode.Delete then
+			typed(input, box, "", caret, step(caret, 1))
+		elseif key == Enum.KeyCode.Left then
+			box.CursorPosition = step(caret, -1)
+		elseif key == Enum.KeyCode.Right then
+			box.CursorPosition = step(caret, 1)
+		elseif key == Enum.KeyCode.Home then
+			box.CursorPosition = 1
+		elseif key == Enum.KeyCode.End then
+			box.CursorPosition = #text + 1
+		end
+	end
+	method("TextBox", "CaptureFocus", function(box)
+		local input = clientInput(box)
+		if input then
+			take(input, box)
+		end
 	end)
 	method("TextBox", "ReleaseFocus", function(box, submitted)
 		local input = clientInput(box)
@@ -3796,40 +3872,6 @@ return function(host, env, heartbeat, signal)
 			held[s] = state
 		end
 		return state
-	end
-	-- An InputObject, whose IsModifierKeyDown reads the keyboard of its client.
-	do
-		local MODIFIERS = {
-			[Enum.ModifierKey.Shift] = { Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift },
-			[Enum.ModifierKey.Ctrl] = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl },
-			[Enum.ModifierKey.Alt] = { Enum.KeyCode.LeftAlt, Enum.KeyCode.RightAlt },
-			[Enum.ModifierKey.Meta] = { Enum.KeyCode.LeftMeta, Enum.KeyCode.RightMeta, Enum.KeyCode.LeftSuper, Enum.KeyCode.RightSuper },
-		}
-		local metas = {}
-		function host.inputObject(input, data)
-			if not input then
-				input = false
-			end
-			if not metas[input] then
-				metas[input] = {
-					__index = {
-						IsModifierKeyDown = function(_, modifier)
-							if type(modifier) == "string" then
-								modifier = Enum.ModifierKey:FromName(modifier)
-							end
-							local keys = MODIFIERS[modifier] or error(`Unable to cast {typeof(modifier)} to ModifierKey`, 2)
-							for _, held in if input then inputs(input).keys else {} do
-								if table.find(keys, held.KeyCode) then
-									return true
-								end
-							end
-							return false
-						end,
-					},
-				}
-			end
-			return setmetatable(data, metas[input])
-		end
 	end
 	local GAMEPAD_KEYS = {
 		Enum.KeyCode.ButtonX,
@@ -4830,283 +4872,29 @@ return function(host, env, heartbeat, signal)
 		end
 		return guiObjectsAt(container, math.floor(x + 0.5), math.floor(y + 0.5))
 	end)
-	-- Mouse input reaches the GUI under the mouse on the player's client. The topmost
-	-- interactable GuiButton receives the buttons, unless an object above it sinks them:
-	-- an Active object sinks all input, and one whose InputSink is Activate (a button's
-	-- default) or All sinks presses, which then reach UserInputService as processed.
-	-- Movement, the wheel and trackpad gestures pass Activate objects. Every object
-	-- under the mouse gets movement and wheel events.
-	local BUTTON_EVENTS = {
-		[Enum.UserInputType.MouseButton1] = { "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated" },
-		[Enum.UserInputType.MouseButton2] = {
-			"MouseButton2Down",
-			"MouseButton2Up",
-			"MouseButton2Click",
-			"SecondaryActivated",
-		},
-	}
-	BUTTON_EVENTS[Enum.UserInputType.Touch] = BUTTON_EVENTS[Enum.UserInputType.MouseButton1]
-	local pressed, hovered, clicks = {}, {}, {}
-	local function interactable(obj)
-		local ok, on = pcall(function()
-			return obj.Interactable
-		end)
-		return not ok or on ~= false
-	end
 	guiObjectsAt = host.asStyled(guiObjectsAt)
-	local function guiUnderMouse(input, at, moving)
-		local player = input.Parent:GetService("Players").LocalPlayer
-		local gui = player and player:FindFirstChildOfClass("PlayerGui")
-		at = at or headless.mouseLocation or Vector2.zero
-		local list = if gui then guiObjectsAt(gui, at.X // 1, at.Y // 1) else {}
-		local target, sunk = nil, false
-		for _, obj in list do
-			if target == nil and obj:IsA("GuiButton") and interactable(obj) then
-				target = obj
-			end
-			local sink = obj.InputSink
-			if obj.Active or sink == Enum.InputSink.All or (sink == Enum.InputSink.Activate and not moving) then
-				sunk = true
-				break
-			end
-		end
-		return list, target, sunk, at.X // 1, at.Y // 1
-	end
-	host.guiUnderMouse = guiUnderMouse
-	local function guiClick(input, data, down, at)
-		local names = BUTTON_EVENTS[data.UserInputType]
-		local _, target, sunk, x, y = guiUnderMouse(input, at)
-		if not names then
-			return sunk
-		end
-		pressed[input] = pressed[input] or {}
-		local was = pressed[input][data.UserInputType]
-		local primary = names[4] == "Activated"
-		if down then
-			-- A press on a button inside a Draggable object only drags that object.
-			local drags = primary and host.guiDrag.target(input, at)
-			if drags and target and target:IsDescendantOf(drags) then
-				target = nil
-			end
-			pressed[input][data.UserInputType] = target
-			if target then
-				target[names[1]]:fire(x, y)
-			end
-			if drags then
-				host.guiDrag.press(input, drags, x, y)
-			end
-			return sunk
-		end
-		pressed[input][data.UserInputType] = nil
-		if primary and host.guiDrag.release(input, x, y) then
-			was = nil
-		end
-		if target then
-			target[names[2]]:fire(x, y)
-		end
-		if target and was == target then
-			target[names[3]]:fire()
-			if names[4] == "Activated" then
-				local last = clicks[target]
-				local count = if last and env.time() - last.at <= 0.5 then last.count + 1 else 0
-				clicks[target] = { at = env.time(), count = count }
-				target.Activated:fire(data, count)
-			else
-				target.SecondaryActivated:fire(data)
-			end
-		end
-		return sunk
-	end
-	-- GuiState is NonInteractable while Interactable is false, Press while a mouse
-	-- button or finger that went down on the object is held (the GuiButton that takes
-	-- it), Hover while the mouse is over it, and Idle otherwise, with change signals.
-	-- InputSink starts as Activate on GuiButtons and TextBoxes and None elsewhere. AbsoluteRotation
-	-- adds up Rotation through the object's GuiObject ancestors.
-	do
-		local derive, expect = host.derivedProps.derive, host.derivedProps.expect
-		local S = Enum.GuiState
-		local function stateOf(obj)
-			if not interactable(obj) then
-				return S.NonInteractable
-			end
-			local world = obj:FindFirstAncestorOfClass("DataModel")
-			local input = world and world ~= game and world:GetService("UserInputService")
-			if input then
-				for _, held in pressed[input] or {} do
-					if held == obj then
-						return S.Press
-					end
+	host.pointer(host, env, {
+		headless = headless,
+		inputs = inputs,
+		objectsAt = guiObjectsAt,
+		mouseEvent = function(...)
+			mouseEvent(...)
+		end,
+	})
+	-- AbsoluteRotation adds up Rotation through the object's GuiObject ancestors.
+	host.derivedProps.derive("GuiBase2d", {
+		AbsoluteRotation = {
+			host.asStyled(function(obj)
+				host.layoutRead()
+				local total, at = 0, obj
+				while at and (at:IsA("GuiObject") or at.ClassName == "Folder") do
+					total += if at.ClassName == "Folder" then 0 else at.Rotation
+					at = at.Parent
 				end
-				if (hovered[input] or {})[obj] then
-					return S.Hover
-				end
-			end
-			return S.Idle
-		end
-		-- A destroyed object keeps no state, so hover and press lists may still hold one.
-		local function announce(before)
-			for obj, was in before do
-				if not host.isDestroyed(obj) and stateOf(obj) ~= was then
-					host.event(obj, "GuiState"):fire()
-					host.event(obj, "Changed"):fire("GuiState")
-					host.noteChange(obj, "GuiState")
-				end
-			end
-		end
-		local function snapshot(list)
-			local before = {}
-			for _, obj in list do
-				if not host.isDestroyed(obj) then
-					before[obj] = before[obj] or stateOf(obj)
-				end
-			end
-			return before
-		end
-		host.guiStates, host.announceGuiStates = snapshot, announce
-		local inner = guiClick
-		guiClick = function(input, data, down, at)
-			local _, target = guiUnderMouse(input, at)
-			local list = { target }
-			for _, obj in pressed[input] or {} do
-				table.insert(list, obj)
-			end
-			local before = snapshot(list)
-			local sunk = inner(input, data, down, at)
-			announce(before)
-			return sunk
-		end
-		local changing = {}
-		derive("GuiObject", {
-			GuiState = { stateOf },
-			InputSink = {
-				function(obj)
-					local ok, v = pcall(host.rawGet, obj, "InputSink")
-					return if ok then v elseif obj:IsA("GuiButton") or obj:IsA("TextBox") then Enum.InputSink.Activate else Enum.InputSink.None
-				end,
-				function(obj, v)
-					if typeof(v) ~= "EnumItem" or v.EnumType ~= Enum.InputSink then
-						local item = if type(v) == "string" then Enum.InputSink:FromName(v)
-							elseif type(v) == "number" then Enum.InputSink:FromValue(v)
-							else nil
-						if not item then
-							error(`Unable to assign property InputSink. Invalid value {tostring(v)} for enum InputSink`, 0)
-						end
-						obj.InputSink = item
-						return true
-					end
-					return nil
-				end,
-			},
-			Interactable = {
-				host.derivedProps.stored("Interactable", true),
-				function(obj, v)
-					expect("Interactable", "boolean", v)
-					changing[obj] = stateOf(obj)
-				end,
-			},
-		})
-		local afterInteractable = host.afterWrite.Interactable
-		function host.beforeReport.Interactable(o)
-			local was = changing[o]
-			changing[o] = nil
-			if was ~= nil then
-				announce({ [o] = was })
-			end
-		end
-		host.afterWrite.Interactable = function(o, v, ...)
-			if afterInteractable then
-				afterInteractable(o, v, ...)
-			end
-			local was = changing[o]
-			changing[o] = nil
-			if was ~= nil then
-				announce({ [o] = was })
-			end
-		end
-		derive("GuiBase2d", {
-			AbsoluteRotation = {
-				host.asStyled(function(obj)
-					host.layoutRead()
-					local total, at = 0, obj
-					while at and (at:IsA("GuiObject") or at.ClassName == "Folder") do
-						total += if at.ClassName == "Folder" then 0 else at.Rotation
-						at = at.Parent
-					end
-					return if total ~= 0 and host.guiAdrift(obj) then 0 else total
-				end),
-			},
-		})
-	end
-	-- Moves the mouse to a position on the player's client, firing MouseLeave,
-	-- MouseEnter and MouseMoved on GUI objects and InputChanged on UserInputService.
-	-- A locked cursor stays where it is and reports the movement as its delta, which
-	-- GetMouseDelta returns for that frame; a free cursor's delta is zero, as
-	-- GetMouseDelta documents.
-	function headless.moveMouse(player, position)
-		assert(typeof(position) == "Vector2", "Expected a Vector2 position")
-		local world = headless.clientGame(player)
-		local input = world:GetService("UserInputService")
-		local from = headless.mouseLocation or Vector2.zero
-		host.active(player)
-		host.onClient(player, function()
-			host.interacted(input, false)
-		end)
-		if input.MouseBehavior ~= Enum.MouseBehavior.Default then
-			local delta = position - from
-			headless.mouseDelta = delta
-			env.task.delay(0, function()
-				if headless.mouseDelta == delta then
-					headless.mouseDelta = Vector2.zero
-				end
-			end)
-			host.onClient(player, function()
-				input.InputChanged:fire(host.inputObject(input, {
-					KeyCode = Enum.KeyCode:FromValue(0),
-					UserInputType = Enum.UserInputType.MouseMovement,
-					UserInputState = Enum.UserInputState.Change,
-					Position = Vector3.new(from.X, from.Y, 0),
-					Delta = Vector3.new(delta.X, delta.Y, 0),
-				}), false)
-				mouseEvent(player, "Move")
-			end)
-			return
-		end
-		headless.mouseLocation = position
-		host.onClient(player, function()
-			host.guiDrag.move(input, position.X // 1, position.Y // 1)
-			local list, _, sunk, x, y = guiUnderMouse(input, nil, true)
-			local now, old = {}, hovered[input] or {}
-			local touched = table.clone(list)
-			for obj in old do
-				table.insert(touched, obj)
-			end
-			local before = host.guiStates(touched)
-			for _, obj in list do
-				now[obj] = true
-			end
-			for obj in old do
-				if not now[obj] and not host.isDestroyed(obj) then
-					obj.MouseLeave:fire(x, y)
-				end
-			end
-			for _, obj in list do
-				if not old[obj] then
-					obj.MouseEnter:fire(x, y)
-				end
-				obj.MouseMoved:fire(x, y)
-			end
-			hovered[input] = now
-			host.announceGuiStates(before)
-			input.InputChanged:fire(host.inputObject(input, {
-				KeyCode = Enum.KeyCode:FromValue(0),
-				UserInputType = Enum.UserInputType.MouseMovement,
-				UserInputState = Enum.UserInputState.Change,
-				Position = Vector3.new(position.X, position.Y, 0),
-				Delta = Vector3.zero,
-			}), sunk)
-			mouseEvent(player, "Move")
-		end)
-	end
+				return if total ~= 0 and host.guiAdrift(obj) then 0 else total
+			end),
+		},
+	})
 	-- The wheel scrolls the ScrollingFrames under the mouse, as measured in Studio:
 	-- each notch moves the canvas 100 pixels, forward toward its start, and the
 	-- canvas eases there on a critically damped spring of 28.5 radians a second,
@@ -5183,54 +4971,17 @@ return function(host, env, heartbeat, signal)
 			end
 			for _, sf in frames do
 				if can(sf, "Y") and try(sf, "Y") then
-					return
+					return true
 				end
 			end
 			for _, sf in frames do
 				if not can(sf, "Y") and can(sf, "X") and try(sf, "X") then
-					return
+					return true
 				end
 			end
+			return false
 		end
 	end)()
-	-- Turns the mouse wheel on the player's client: a positive delta scrolls forward.
-	function headless.wheel(player, delta)
-		assert(type(delta) == "number" and delta ~= 0, "Expected a nonzero wheel delta")
-		local world = headless.clientGame(player)
-		host.active(player)
-		local input = world:GetService("UserInputService")
-		host.onClient(player, function()
-			host.interacted(input, false)
-			local list, _, sunk, x, y = guiUnderMouse(input, nil, true)
-			for _, obj in list do
-				local e = if delta > 0 then obj.MouseWheelForward else obj.MouseWheelBackward
-				e:fire(x, y)
-			end
-			host.wheelScroll(list, delta)
-			local at = headless.mouseLocation or Vector2.zero
-			input.InputChanged:fire(host.inputObject(input, {
-				KeyCode = Enum.KeyCode:FromValue(0),
-				UserInputType = Enum.UserInputType.MouseWheel,
-				UserInputState = Enum.UserInputState.Change,
-				Position = Vector3.new(at.X, at.Y, delta),
-				Delta = Vector3.zero,
-			}), sunk)
-			input.PointerAction:fire(delta, Vector2.zero, 0, sunk)
-			mouseEvent(player, if delta > 0 then "WheelForward" else "WheelBackward")
-		end)
-	end
-	-- A trackpad gesture on the player's client: a pan in pixels and a pinch delta,
-	-- reported by PointerAction. Touch gestures go through headless.gesture instead.
-	function headless.trackpad(player, pan, pinch)
-		pan, pinch = pan or Vector2.zero, pinch or 0
-		assert(typeof(pan) == "Vector2" and type(pinch) == "number", "Expected a Vector2 pan and a number pinch")
-		local input = headless.clientGame(player):GetService("UserInputService")
-		host.active(player)
-		host.onClient(player, function()
-			local _, _, sunk = guiUnderMouse(input, nil, true)
-			input.PointerAction:fire(0, pan, pinch, sunk)
-		end)
-	end
 	-- Device sensors on a client. headless.motion(player, {acceleration, gravity,
 	-- rotation}) sets the readings it names and fires their Changed events.
 	-- Acceleration needs AccelerometerEnabled and rotation GyroscopeEnabled; Roblox
@@ -5293,200 +5044,6 @@ return function(host, env, heartbeat, signal)
 				end
 			end)
 		end
-	end
-	-- Touch input on a TouchEnabled client. Each finger is an InputObject firing
-	-- TouchStarted, TouchMoved and TouchEnded with InputBegan, InputChanged and
-	-- InputEnded. Gestures fire on UserInputService and on every GuiObject under
-	-- the first finger. A gesture counts as processed when an Active object is under
-	-- it and some GuiObject in that ScreenGui has read the gesture's event.
-	local listened = {}
-	for _, key in { "TouchTap", "TouchLongPress", "TouchPan", "TouchPinch", "TouchRotate", "TouchSwipe" } do
-		property("GuiObject", key, function(o)
-			listened[o] = listened[o] or {}
-			listened[o][key] = true
-			return host.event(o, key)
-		end)
-	end
-	host.guiClick = guiClick
-	local function touchClient(player)
-		local world = headless.clientGame(player)
-		local input = world:GetService("UserInputService")
-		assert(input.TouchEnabled, "Touch input needs a client whose UserInputService.TouchEnabled is true")
-		return world, input
-	end
-	local function sinks(list, key)
-		for _, obj in list do
-			if obj.Active or obj:IsA("GuiButton") then
-				local screen = obj:FindFirstAncestorOfClass("ScreenGui")
-				for _, other in if screen then screen:GetDescendants() else {} do
-					if listened[other] and listened[other][key] then
-						return true
-					end
-				end
-				return false
-			end
-		end
-		return false
-	end
-	local function fingers(input, positions, state, key, sunk, moved)
-		local event = if state == Enum.UserInputState.Begin
-			then input.InputBegan
-			elseif state == Enum.UserInputState.End then input.InputEnded
-			else input.InputChanged
-		for i, at in positions do
-			local from = moved and moved[i] or at
-			input[key]:fire(host.inputObject(input, {
-				KeyCode = Enum.KeyCode:FromValue(0),
-				UserInputType = Enum.UserInputType.Touch,
-				UserInputState = state,
-				Position = Vector3.new(at.X, at.Y, 0),
-				Delta = Vector3.new(at.X - from.X, at.Y - from.Y, 0),
-			}), sunk)
-			event:fire(host.inputObject(input, {
-				KeyCode = Enum.KeyCode:FromValue(0),
-				UserInputType = Enum.UserInputType.Touch,
-				UserInputState = state,
-				Position = Vector3.new(at.X, at.Y, 0),
-				Delta = Vector3.new(at.X - from.X, at.Y - from.Y, 0),
-			}), sunk)
-		end
-	end
-	-- Taps one or more fingers at once: the touches, TouchTap, TouchTapInWorld and
-	-- GuiObject.TouchTap, and a tap on a GuiButton clicks and activates it.
-	function headless.tap(player, ...)
-		local positions = { ... }
-		assert(positions[1] and typeof(positions[1]) == "Vector2", "Expected Vector2 positions")
-		local _, input = touchClient(player)
-		host.active(player)
-		host.onClient(player, function()
-			local list, _, sunk = guiUnderMouse(input, positions[1])
-			local data = { UserInputType = Enum.UserInputType.Touch, KeyCode = Enum.KeyCode:FromValue(0) }
-			fingers(input, positions, Enum.UserInputState.Begin, "TouchStarted", sunk)
-			guiClick(input, data, true, positions[1])
-			fingers(input, positions, Enum.UserInputState.End, "TouchEnded", sunk)
-			guiClick(input, data, false, positions[1])
-			for _, obj in list do
-				obj.TouchTap:fire(table.clone(positions))
-			end
-			input.TouchTap:fire(table.clone(positions), sunk)
-			input.TouchTapInWorld:fire(positions[1], sunk)
-		end)
-	end
-	local GESTURES = { Pan = true, Pinch = true, Rotate = true, LongPress = true, Swipe = true, Drag = true }
-	-- Performs a gesture over options.duration seconds (0.25 by default) from
-	-- options.positions, or options.position for one finger.
-	function headless.gesture(player, kind, options)
-		assert(GESTURES[kind], "Expected a gesture: Pan, Pinch, Rotate, LongPress, Swipe or Drag")
-		options = options or {}
-		local _, input = touchClient(player)
-		host.active(player)
-		local start = options.positions or { options.position or Vector2.zero }
-		local duration = options.duration or 0.25
-		local center = Vector2.zero
-		for _, at in start do
-			center += at / #start
-		end
-		local finish, velocity, amount = {}, nil, nil
-		for i, at in start do
-			local offset = at - center
-			if kind == "Pan" then
-				assert(typeof(options.translation) == "Vector2", "A pan needs a Vector2 translation")
-				finish[i] = at + options.translation
-			elseif kind == "Pinch" then
-				assert(type(options.scale) == "number", "A pinch needs a scale")
-				finish[i] = center + offset * options.scale
-			elseif kind == "Rotate" then
-				assert(type(options.rotation) == "number", "A rotation needs a number of degrees")
-				local r = math.rad(options.rotation)
-				finish[i] = center
-					+ Vector2.new(offset.X * math.cos(r) - offset.Y * math.sin(r), offset.X * math.sin(r) + offset.Y * math.cos(r))
-			elseif kind == "Swipe" or kind == "Drag" then
-				assert(
-					typeof(options.direction) == "EnumItem" and options.direction.EnumType == Enum.SwipeDirection,
-					"A swipe or drag needs a SwipeDirection"
-				)
-				local step = ({ Up = Vector2.new(0, -1), Down = Vector2.new(0, 1), Left = Vector2.new(-1, 0), Right = Vector2.new(1, 0) })[options.direction.Name]
-					or Vector2.zero
-				finish[i] = at + step * 100
-			else
-				finish[i] = at
-			end
-		end
-		if kind == "Pan" then
-			amount, velocity = options.translation, options.translation / duration
-		elseif kind == "Pinch" then
-			amount, velocity = options.scale, (options.scale - 1) / duration
-		elseif kind == "Rotate" then
-			amount, velocity = options.rotation, options.rotation / duration
-		end
-		local key = if kind == "Drag" then nil else "Touch" .. kind
-		local function fire(state, positions)
-			local list, _, sunk = guiUnderMouse(input, start[1])
-			local processed = key ~= nil and sinks(list, key)
-			local args
-			if kind == "Pan" then
-				local moved = if state == Enum.UserInputState.Begin then Vector2.zero else amount
-				args = { table.clone(positions), moved, if state == Enum.UserInputState.Begin then Vector2.zero else velocity, state }
-			elseif kind == "Pinch" or kind == "Rotate" then
-				local begin = state == Enum.UserInputState.Begin
-				args = { table.clone(positions), if begin then (if kind == "Pinch" then 1 else 0) else amount, if begin then 0 else velocity, state }
-			elseif kind == "LongPress" then
-				args = { table.clone(positions), state }
-			else
-				args = { options.direction, #start }
-			end
-			local service = if kind == "Drag" then "TouchDrag" else key
-			local values = table.clone(args)
-			table.insert(values, processed)
-			input[service]:fire(table.unpack(values))
-			if key then
-				for _, obj in list do
-					obj[key]:fire(table.unpack(args))
-				end
-			end
-			return sunk
-		end
-		host.onClient(player, function()
-			local sunk = select(3, guiUnderMouse(input, start[1]))
-			local drags = #start == 1 and host.guiDrag.target(input, start[1])
-			if drags then
-				host.guiDrag.press(input, drags, start[1].X // 1, start[1].Y // 1)
-			end
-			fingers(input, start, Enum.UserInputState.Begin, "TouchStarted", sunk)
-			if #start == 1 and kind ~= "LongPress" then
-				host.touchScroll.down(input, "gesture", start[1], (guiUnderMouse(input, start[1])))
-				host.touchScroll.glide(input, "gesture", finish[1], duration)
-			end
-			if kind ~= "Swipe" and kind ~= "Drag" then
-				fire(Enum.UserInputState.Begin, start)
-			end
-		end)
-		env.task.wait(duration)
-		host.onClient(player, function()
-			host.guiDrag.move(input, finish[1].X // 1, finish[1].Y // 1)
-			host.guiDrag.release(input, finish[1].X // 1, finish[1].Y // 1)
-			host.touchScroll.up(input, "gesture", finish[1])
-			local sunk = select(3, guiUnderMouse(input, start[1]))
-			if kind == "LongPress" then
-				fingers(input, finish, Enum.UserInputState.End, "TouchEnded", sunk)
-				fire(Enum.UserInputState.End, finish)
-				return
-			end
-			fingers(input, finish, Enum.UserInputState.Change, "TouchMoved", sunk, start)
-			if kind == "Drag" then
-				fire(nil, finish)
-			end
-			if kind == "Swipe" or kind == "Drag" then
-				fingers(input, finish, Enum.UserInputState.End, "TouchEnded", sunk)
-				if kind == "Swipe" then
-					fire(nil, finish)
-				end
-				return
-			end
-			fire(Enum.UserInputState.Change, finish)
-			fingers(input, finish, Enum.UserInputState.End, "TouchEnded", sunk)
-			fire(Enum.UserInputState.End, finish)
-		end)
 	end
 	-- Gamepad selection. Setting GuiService.SelectedObject fires SelectionLost and
 	-- SelectionGained, and SelectionChanged up from the old and new selections. A
@@ -5806,26 +5363,26 @@ return function(host, env, heartbeat, signal)
 		local input = world:GetService("UserInputService")
 		host.active(player)
 		local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
-		local data = host.inputObject(input, {
-			KeyCode = key,
-			UserInputType = Enum.UserInputType.Keyboard,
-			UserInputState = state,
-			Position = Vector3.zero,
-			Delta = Vector3.zero,
-		})
-		local own = inputs(input)
+		local own, data = inputs(input), nil
 		local list = own.keys
 		if typeof(key) == "EnumItem" and key.EnumType == Enum.UserInputType then
 			assert(MOUSE_BUTTONS[key], "Expected a KeyCode or a mouse button UserInputType")
-			local at = headless.mouseLocation or Vector2.zero
-			data.KeyCode, data.UserInputType, data.Position = Enum.KeyCode:FromValue(0), key, Vector3.new(at.X, at.Y, 0)
+			data = host.mouseButton(input, key, state)
 			list = own.mouse
 		elseif gamepad ~= nil or table.find(GAMEPAD_KEYS, key) then
 			gamepad = gamepad or Enum.UserInputType.Gamepad1
 			headless.gamepad(player, gamepad, true)
-			data.UserInputType = gamepad
+			data = host.inputObject(input, { KeyCode = key, UserInputType = gamepad, UserInputState = state, Position = Vector3.zero, Delta = Vector3.zero })
 			own.pads[gamepad][key] = data
 			list = nil
+		else
+			data = host.inputObject(input, {
+				KeyCode = key,
+				UserInputType = Enum.UserInputType.Keyboard,
+				UserInputState = state,
+				Position = host.keyPosition(input),
+				Delta = Vector3.zero,
+			})
 		end
 		if list then
 			local i = present(list, if list == own.mouse then data.UserInputType else key)
@@ -5855,12 +5412,25 @@ return function(host, env, heartbeat, signal)
 		end
 		host.onClient(player, function()
 			interacted(input, isGamepad(data.UserInputType))
+			-- The box that Return submitted hears of its release.
+			if not down and key == Enum.KeyCode.Return and own.submitted then
+				local box = own.submitted
+				own.submitted = nil
+				if not host.isDestroyed(box) then
+					box.InputEnded:fire(data)
+				end
+			end
 			if typing then
-				if down and key == Enum.KeyCode.Return then
+				if down and key == Enum.KeyCode.Return and typing.MultiLine then
+					typed(input, typing, "\n")
+				elseif down and key == Enum.KeyCode.Return then
 					if host.keyboardShown(input) then
 						typing.ReturnPressedFromOnScreenKeyboard:fire()
 					end
+					own.submitted = typing
 					release(input, typing, true, data)
+				elseif down then
+					editKey(input, typing, key)
 				end
 				local e = if down then input.InputBegan else input.InputEnded
 				e:fire(data, true)
@@ -5868,17 +5438,10 @@ return function(host, env, heartbeat, signal)
 			end
 			local overGui = data.UserInputType ~= Enum.UserInputType.Keyboard
 				and MOUSE_BUTTONS[data.UserInputType]
-				and guiClick(input, data, down)
+				and host.guiClick(input, data, down)
 			-- ButtonA presses what the gamepad cursor is over.
 			if host.gamepadCursor(input) and data.KeyCode == Enum.KeyCode.ButtonA then
-				local at = headless.mouseLocation or Vector2.zero
-				overGui = guiClick(input, host.inputObject(input, {
-					KeyCode = Enum.KeyCode:FromValue(0),
-					UserInputType = Enum.UserInputType.MouseButton1,
-					UserInputState = state,
-					Position = Vector3.new(at.X, at.Y, 0),
-					Delta = Vector3.zero,
-				}), down)
+				overGui = host.guiClick(input, host.mouseButton(input, Enum.UserInputType.MouseButton1, state), down)
 			end
 			-- Gamepad selection takes a press before context actions do, so a selected
 			-- button's ButtonA does not also jump.

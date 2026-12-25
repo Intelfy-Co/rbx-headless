@@ -11669,7 +11669,7 @@ fn pointer_actions_and_device_sensors_reach_the_client() {
             local io, cf = input:GetDeviceRotation()
             return table.concat(_G.log, "|") .. "|" .. tostring(input:GetDeviceAcceleration().Position) .. "|" .. tostring(input:GetDeviceGravity().Position) .. "|" .. math.round(math.deg(io.Position.Y))
         ]])
-        assert(got == "pointer 1 0,0 0 false|pointer 0 3,-4 0.5 false|accel Accelerometer 0, 1, 0|gravity 0, 0, -1|rotation Gyro 30 30|rotation Gyro 15 45|0, 1, 0|0, 0, -1|45", got)
+        assert(got == "pointer 1 0,0 0 false|pointer 0 3,-4 0 false|pointer 0 0,0 0.5 false|accel Accelerometer 0, 1, 0|gravity 0, 0, -1|rotation Gyro 30 30|rotation Gyro 15 45|0, 1, 0|0, 0, -1|45", got)
     "#,
         ],
         0,
@@ -12081,6 +12081,8 @@ fn virtual_input_drives_client_input_and_vr_recenters_the_head() {
             vi:SendPointerAction(Vector2.new(250, 250), { Wheel = 2 })
             vi:SendPointerAction(Vector2.new(250, 250), {})
             assert(not pcall(vi.SendMouseDelta, vi, Vector2.new(5, 0)))
+            -- Input arrives on the next frame, when the press would take the focus away.
+            task.wait()
             _G.box:CaptureFocus()
             vi:SendTextInput("hi")
             vi:SendTextInput(" there")
@@ -12096,7 +12098,7 @@ fn virtual_input_drives_client_input_and_vr_recenters_the_head() {
             assert(_G.box.Text == "hi there" and _G.wheel == 2)
             return table.concat(_G.log, ",")
         ]])
-        assert(log == "Keyboard W,Keyboard Backspace,MouseButton1 None,activated,touch 250,250,Touch None,activated", log)
+        assert(log == "Keyboard W,Keyboard Backspace,MouseButton1 None,activated,Touch None,touch 250,250,activated", log)
         assert(headless.mouseLocation == Vector2.new(250, 250))
 
         -- VR readings come from headless.vr on a client with VREnabled.
@@ -12273,7 +12275,7 @@ fn gui_state_input_sink_and_rotation_follow_input() {
         -- InputSink starts as Activate on buttons and None elsewhere.
         assert(client([[return _G.button.InputSink == Enum.InputSink.Activate and _G.frame.InputSink == Enum.InputSink.None]]))
         assert(client([[return not pcall(function() _G.frame.InputSink = "Some" end)]]))
-        -- A frame that sinks activation keeps a press from the button below it.
+        -- As in Studio, a frame's InputSink keeps nothing from the button below it.
         client([[
             _G.cover.Position = UDim2.fromOffset(90, 0)
             _G.cover.InputSink = "Activate"
@@ -12282,13 +12284,13 @@ fn gui_state_input_sink_and_rotation_follow_input() {
         headless.moveMouse(p, Vector2.new(113, 13))
         headless.key(p, Enum.UserInputType.MouseButton1, true)
         headless.key(p, Enum.UserInputType.MouseButton1, false)
-        assert(client([[return _G.clicks == 1 and _G.processed[1] == true]]))
-        -- Without Active or InputSink, the cover passes the press through.
-        client([[_G.cover.InputSink = Enum.InputSink.None]])
+        assert(client([[return _G.clicks == 2 and _G.processed[1] == true]]))
+        -- Nor does Active.
+        client([[_G.cover.InputSink, _G.cover.Active = Enum.InputSink.None, true]])
         headless.key(p, Enum.UserInputType.MouseButton1, true)
         headless.key(p, Enum.UserInputType.MouseButton1, false)
-        assert(client([[return _G.clicks == 2]]))
-        -- A button that neither is Active nor sinks takes the press without processing it.
+        assert(client([[return _G.clicks == 3]]))
+        -- A button that is not Active takes the press but is not activated.
         client([[
             _G.cover.Visible = false
             _G.button.Active, _G.button.InputSink = false, Enum.InputSink.None
@@ -12296,7 +12298,7 @@ fn gui_state_input_sink_and_rotation_follow_input() {
         ]])
         headless.key(p, Enum.UserInputType.MouseButton1, true)
         headless.key(p, Enum.UserInputType.MouseButton1, false)
-        assert(client([[return _G.clicks == 3 and _G.processed[1] == false]]))
+        assert(client([[return _G.clicks == 3 and _G.processed[1] == true]]))
     "#,
         ],
         0,
@@ -12503,7 +12505,7 @@ fn mouse_input_reaches_gui_buttons_under_the_mouse() {
         headless.moveMouse(p, Vector2.new(130, 130))
         task.wait()
         local moved = drain()
-        assert(moved == "Button.MouseEnter 130,130 | Button.MouseMoved 130,130 | Panel.MouseEnter 130,130 | Panel.MouseMoved 130,130 | changed MouseMovement 0 true", moved)
+        assert(moved == "Button.MouseMoved 130,188 | Panel.MouseMoved 130,188 | Button.MouseEnter 130,188 | Panel.MouseEnter 130,188 | changed MouseMovement 0 true", moved)
         headless.key(p, Enum.UserInputType.MouseButton2, true)
         headless.key(p, Enum.UserInputType.MouseButton2, false)
         headless.key(p, Enum.UserInputType.MouseButton1, true)
@@ -12512,26 +12514,26 @@ fn mouse_input_reaches_gui_buttons_under_the_mouse() {
         headless.key(p, Enum.UserInputType.MouseButton1, false)
         task.wait()
         local clicks = drain()
-        assert(clicks == "MouseButton2Down 130,130 | began MouseButton2 true | MouseButton2Up 130,130 | MouseButton2Click  | SecondaryActivated MouseButton2"
-            .. " | MouseButton1Down 130,130 | began MouseButton1 true | MouseButton1Up 130,130 | MouseButton1Click  | Activated MouseButton1 0"
-            .. " | MouseButton1Down 130,130 | began MouseButton1 true | MouseButton1Up 130,130 | MouseButton1Click  | Activated MouseButton1 1", clicks)
+        assert(clicks == "MouseButton2Down 130,188 | began MouseButton2 true | MouseButton2Click  | SecondaryActivated MouseButton2 | MouseButton2Up 130,188"
+            .. " | MouseButton1Down 130,188 | began MouseButton1 true | MouseButton1Click  | MouseButton1Up 130,188 | Activated MouseButton1 0"
+            .. " | MouseButton1Down 130,188 | began MouseButton1 true | MouseButton1Click  | MouseButton1Up 130,188 | Activated MouseButton1 1", clicks)
         headless.wheel(p, 1)
         headless.wheel(p, -1)
         task.wait()
         local wheel = drain()
-        assert(wheel:find("Button.MouseWheelForward 130,130") and wheel:find("Panel.MouseWheelBackward 130,130") and wheel:find("changed MouseWheel %-1 true"), wheel)
+        assert(wheel:find("Button.MouseWheelForward 130,188") and wheel:find("Panel.MouseWheelBackward 130,188") and wheel:find("changed MouseWheel %-1 true"), wheel)
         -- Pressing on the button and releasing elsewhere is not a click.
         headless.key(p, Enum.UserInputType.MouseButton1, true)
         headless.moveMouse(p, Vector2.new(400, 350))
         headless.key(p, Enum.UserInputType.MouseButton1, false)
         task.wait()
         local away = drain()
-        assert(away == "MouseButton1Down 130,130 | began MouseButton1 true | Button.MouseLeave 400,350 | Panel.MouseMoved 400,350 | changed MouseMovement 0 false", away)
+        assert(away == "MouseButton1Down 130,188 | began MouseButton1 true | Panel.MouseMoved 400,408 | Button.MouseLeave 400,408 | changed MouseMovement 0 false", away)
         -- Outside the GUI, input is not processed.
         headless.moveMouse(p, Vector2.new(5, 5))
         headless.key(p, Enum.UserInputType.MouseButton1, true)
         task.wait()
-        assert(drain() == "Panel.MouseLeave 5,5 | changed MouseMovement 0 false | began MouseButton1 false")
+        assert(drain() == "Panel.MouseLeave 5,63 | changed MouseMovement 0 false | began MouseButton1 false")
     "#,
         ],
         0,
@@ -14077,12 +14079,12 @@ fn touch_taps_and_gestures_reach_touch_enabled_clients() {
         assert(l == "start Touch 300 false, end 300, tap 1 false, world 300 false", l)
         headless.tap(p, Vector2.new(50, 50))
         l = take()
-        assert(l == "start Touch 50 true, end 50, activated, button tap 1, tap 1 true, world 50 true", l)
+        assert(l == "start Touch 50 true, activated, end 50, button tap 1, tap 1 true, world 50 true", l)
         -- A pan over the button is processed, as the button listens for pans.
         headless.gesture(p, "Pan", { position = Vector2.new(50, 50), translation = Vector2.new(40, 0), duration = 0.5 })
         l = take()
-        assert(l == "start Touch 50 true, pan Begin 0 0 true, button pan Begin 0, move 90 40, pan Change 40 80 true, button pan Change 40, "
-            .. "end 90, pan End 40 80 true, button pan End 40", l)
+        assert(l == "start Touch 50 true, button pan Begin 0, pan Begin 0 0 true, move 90 40, button pan Change 40, pan Change 40 80 true, "
+            .. "activated, end 90, button pan End 40, pan End 40 80 true", l)
         headless.gesture(p, "Pinch", { positions = { Vector2.new(200, 300), Vector2.new(300, 300) }, scale = 2 })
         l = take()
         assert(l:find("pinch Begin 1 300") and l:find("pinch Change 2 350") and l:find("pinch End 2 350"), l)
@@ -15801,7 +15803,7 @@ fn text_boxes_capture_and_release_focus_on_clients() {
                 local box = Instance.new("TextBox")
                 box.Name, box.Text, box.Parent = name, "typed " .. name, gui
                 box.Focused:Connect(function() log("focus " .. name) end)
-                box.FocusLost:Connect(function(enter, io) log(`lost {name} {enter} {io.UserInputType.Name}`) end)
+                box.FocusLost:Connect(function(enter, io) log(`lost {name} {enter} {io and io.UserInputType.Name}`) end)
             end
             gui.b.ClearTextOnFocus = false
             input.TextBoxFocused:Connect(function(box) log("uis+" .. box.Name) end)
@@ -15828,7 +15830,7 @@ fn text_boxes_capture_and_release_focus_on_clients() {
         headless.key(p, Enum.KeyCode.Return, true)
         headless.key(p, Enum.KeyCode.Space, true)
         local log = client([[return table.concat(_G.log, ", ")]])
-        assert(log == "focus a, uis+a, lost a false None, uis-a, focus b, uis+b, lost b true None, uis-b, "
+        assert(log == "focus a, uis+a, lost a false nil, uis-a, focus b, uis+b, lost b true nil, uis-b, "
             .. "focus a, uis+a, key Space true, lost a true Keyboard, uis-a, key Return true, action, key Space true", log)
         -- The server has no focus to give.
         local box = Instance.new("TextBox")
@@ -28320,6 +28322,103 @@ fn thousands_of_threads_tags_and_emitters() {
         	assert(p.AssemblyRootPart == p)
         end
         "##,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn buttons_shade_under_the_mouse_and_while_held() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        headless.viewport = Vector2.new(400, 300)
+        headless.client(p, [[
+            local gui = Instance.new("ScreenGui")
+            gui.IgnoreGuiInset, gui.DisplayOrder, gui.Parent = true, 50, game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            for i, class in { "TextButton", "TextButton", "ImageButton" } do
+                local b = Instance.new(class)
+                b.Size, b.Position = UDim2.fromOffset(80, 60), UDim2.fromOffset(100 * i - 80, 150)
+                b.BackgroundColor3, b.BorderSizePixel, b.AutoButtonColor = Color3.fromRGB(200, 100, 50), 0, i ~= 2
+                if class == "TextButton" then b.Text = "" end
+                b.Parent = gui
+            end
+        ]])
+        local function color(i)
+            local shot = headless.screenshot(p, { World = false })
+            local k = (170 * shot.Size.X + 100 * i - 60) * 4
+            return `{buffer.readu8(shot.Pixels, k)} {buffer.readu8(shot.Pixels, k + 1)} {buffer.readu8(shot.Pixels, k + 2)}`
+        end
+        local button = Enum.UserInputType.MouseButton1
+        for i, want in { "200 100 50,140 70 35,217 147 112,140 70 35", "200 100 50,200 100 50,200 100 50,200 100 50", "200 100 50,140 70 35,217 147 112,140 70 35" } do
+            local got = { color(i) }
+            headless.moveMouse(p, Vector2.new(100 * i - 40, 180 - 58))
+            table.insert(got, color(i))
+            headless.key(p, button, true)
+            table.insert(got, color(i))
+            headless.key(p, button, false)
+            table.insert(got, color(i))
+            headless.moveMouse(p, Vector2.new(5, 200))
+            assert(table.concat(got, ",") == want, table.concat(got, ","))
+            assert(color(i) == got[1])
+        end
+    "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn a_finger_that_scrolls_does_not_click() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local got = headless.client(p, [[
+            local UIS = game:GetService("UserInputService")
+            local gui = Instance.new("ScreenGui")
+            gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+            local vi, State, out = UIS:CreateVirtualInput(), Enum.UserInputState, {}
+            local top = game:GetService("GuiService"):GetGuiInset()
+            local function drag(class, active, by)
+                local frame = Instance.new("ScrollingFrame")
+                frame.Size, frame.CanvasSize = UDim2.fromOffset(200, 200), UDim2.fromOffset(0, 1200)
+                local o = Instance.new(class)
+                o.Size, o.Active, o.Parent = UDim2.fromOffset(180, 1100), active, frame
+                local clicks = 0
+                if class == "TextButton" then o.Activated:Connect(function() clicks += 1 end) end
+                frame.Parent = gui
+                local from = Vector2.new(90, 150) + top
+                vi:SendTouch(1, State.Begin, from)
+                task.wait()
+                for k = 1, 10 do
+                    vi:SendTouch(1, State.Change, from - Vector2.new(0, by * k / 10))
+                    task.wait()
+                end
+                table.insert(out, `{class} {frame.CanvasPosition.Y}`)
+                vi:SendTouch(1, State.End, from - Vector2.new(0, by))
+                task.wait()
+                task.wait()
+                table.insert(out, clicks)
+                frame:Destroy()
+            end
+            drag("TextButton", true, 50)
+            drag("TextButton", true, 8)
+            drag("Frame", false, 50)
+            drag("Frame", true, 50)
+            return table.concat(out, " ")
+        ]])
+        assert(got == "TextButton 35 0 TextButton 0 1 Frame 35 0 Frame 0 0", got)
+    "#,
         ],
         0,
     );

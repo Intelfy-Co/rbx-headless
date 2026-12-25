@@ -705,7 +705,7 @@ return function(host, env, phases)
 			return table.concat(out, ",")
 		end
 		local function caret(o, v)
-			return if v == -1 then v else math.clamp(convert("int//", v), 1, #raw(o, "Text") + 1)
+			return if v == -1 or host.typing == o then v else math.clamp(convert("int//", v), 1, #raw(o, "Text") + 1)
 		end
 		-- A part packs its color into one integer, so a channel out of range spills
 		-- into the ones above it.
@@ -1435,6 +1435,9 @@ return function(host, env, phases)
 				end
 			end
 			if k == "Parent" then
+				if raw(o, "ClassName") == "InputObject" and v ~= nil then
+					error("Cannot change Parent of type InputObject", 0)
+				end
 				if raw(o, "ClassName") == "TouchTransmitter" and raw(o, "Parent") and not host.dying[o] and not host.replicating and (v == nil or rawtypeof(v) == "Instance") then
 					error("Cannot change Parent of type TouchTransmitter", 0)
 				end

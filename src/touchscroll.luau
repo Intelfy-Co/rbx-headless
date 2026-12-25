@@ -215,6 +215,10 @@ return function(host, env, heartbeat)
 	function host.touchScroll.down(input, id, at, list)
 		local best, depth = nil, -1
 		for _, obj in list do
+			-- An Active object other than a button or TextBox keeps the finger.
+			if obj.Active and not (obj:IsA("ScrollingFrame") or obj:IsA("GuiButton") or obj:IsA("TextBox")) then
+				break
+			end
 			local node = obj
 			while node and node:IsA("GuiObject") do
 				if node:IsA("ScrollingFrame") and scrolls(node) then
@@ -259,6 +263,17 @@ return function(host, env, heartbeat)
 		local finger = fingers[input] and fingers[input][id]
 		if finger and time > 0 then
 			finger.glide = { start = finger.at, finish = to, from = env.time(), time = time }
+		end
+	end
+	function host.touchScroll.scrolling(input, id)
+		local finger = fingers[input] and fingers[input][id]
+		return finger ~= nil and finger.scrolling == true
+	end
+	-- Takes the finger from the frame it was to scroll.
+	function host.touchScroll.leave(input, id)
+		local finger = fingers[input] and fingers[input][id]
+		if finger then
+			fingers[input][id], held[finger.frame] = nil, nil
 		end
 	end
 	function host.touchScroll.up(input, id, at)

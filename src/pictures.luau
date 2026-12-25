@@ -18,6 +18,13 @@ return function(host, env)
 		[Enum.ButtonStyle.RobloxRoundDefaultButton] = "ui/btn_newBlue",
 		[Enum.ButtonStyle.RobloxRoundDropdownButton] = "ui/btn_newWhite",
 	}
+	-- What a button of a style shows under the mouse, or held.
+	local GLOWS = {
+		["ui/btn_red"] = "ui/btn_redGlow",
+		["ui/btn_newGrey"] = "ui/btn_newGreyGlow",
+		["ui/btn_newBlue"] = "ui/btn_newBlueGlow",
+		["ui/btn_newWhite"] = "ui/btn_newWhiteGlow",
+	}
 	-- How far in from its edges each style keeps its corners, and what a side is divided by
 	-- for that when it is short.
 	local EDGES = {
@@ -37,6 +44,22 @@ return function(host, env)
 	}
 	local function rgb(c)
 		return { c.R * 255, c.G * 255, c.B * 255 }
+	end
+	-- What an object's background is filled with. AutoButtonColor takes 0.7 of a button's
+	-- color under the mouse and brings it 0.3 of the way to white while it is held, as
+	-- measured in Studio. Its image and border keep theirs.
+	local function backing(o)
+		local color = rgb(o.BackgroundColor3)
+		if o:IsA("GuiButton") and o.AutoButtonColor then
+			local state = o.GuiState
+			local add = if state == Enum.GuiState.Press then 76.5 elseif state == Enum.GuiState.Hover then 0 else nil
+			if add then
+				for i, v in color do
+					color[i] = v * 0.7 + add
+				end
+			end
+		end
+		return color
 	end
 	local function round(v)
 		return math.floor(v + 0.5)
@@ -230,16 +253,18 @@ return function(host, env)
 			if clear >= 1 then
 				return
 			end
-			local content = o.ImageContent
+			local found, part
 			if o:IsA("ImageButton") then
 				-- What a button shows under the mouse, or held, in its image's place.
 				local state = o.GuiState
 				local other = if state == Enum.GuiState.Hover then o.HoverImageContent elseif state == Enum.GuiState.Press then o.PressedImageContent else nil
 				if other and other.SourceType ~= Enum.ContentSourceType.None then
-					content = other
+					found, part = pictureOf(other, seen, parts, dense)
 				end
 			end
-			local found, part = pictureOf(content, seen, parts, dense)
+			if not found then
+				found, part = pictureOf(o.ImageContent, seen, parts, dense)
+			end
 			local rect = look.rect
 			local w, h = rect[3] - rect[1], rect[4] - rect[2]
 			if not found or w <= 0 or h <= 0 then
@@ -306,6 +331,10 @@ return function(host, env)
 		-- The looks FrameStyle and ButtonStyle name are images with their edges kept.
 		local function styled(o, look, gradient)
 			local style = STYLES[o.Style]
+			local glow = GLOWS[style]
+			if glow and (o.GuiState == Enum.GuiState.Hover or o.GuiState == Enum.GuiState.Press) then
+				style = glow
+			end
 			local found, part = pictureOf(Content.fromUri("rbxasset://textures/" .. style .. ".png"), seen, parts, dense)
 			if not found then
 				return
@@ -314,7 +343,7 @@ return function(host, env)
 			local wide, high = found:size()
 			local rect = look.rect
 			local side = math.min(rect[3] - rect[1], rect[4] - rect[2]) / dense
-			local edge = EDGES[style]
+			local edge = EDGES[STYLES[o.Style]]
 			-- Those of the chat's are 7 wide. The others keep a third of the image, on a
 			-- whole number of units of the screen.
 			local keep = if edge then wide / 3 else 7 * part
@@ -598,7 +627,7 @@ return function(host, env)
 					soft = slanted(look) and not radius,
 					turn = look.turn,
 					clip = look.clip,
-					color = rgb(o.BackgroundColor3),
+					color = backing(o),
 					clear = clear,
 					gradient = gradient,
 				})

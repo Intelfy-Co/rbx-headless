@@ -1108,6 +1108,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "pointer",
+        lua.load(include_str!("pointer.luau"))
+            .set_name("@pointer")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "touchScrolling",
         lua.load(include_str!("touchscroll.luau"))
             .set_name("@touchscroll")
