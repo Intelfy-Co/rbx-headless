@@ -241,8 +241,19 @@ return function(host, env)
 		end
 		return nil
 	end
-	-- `load` waits for assets; a new body's come at once.
-	local function apply(h, desc, reset, load)
+	-- What a new character's description is checked for before the old one leaves.
+	function host.checkDescription(desc)
+		local list, byKey = read(desc)
+		checkOnce(list, byKey)
+		for _, item in list do
+			if item.sort == "accessory" and item.child.AccessoryType == UNKNOWN then
+				fail("Unexpected number of assets returned from the back-end")
+			end
+		end
+	end
+	-- `load` waits for assets; a new body's come at once. `later` takes functions that
+	-- put the accessories on.
+	local function apply(h, desc, reset, load, later)
 		local model = h.Parent
 		local r15 = h.RigType == R15
 		local root = model and model:FindFirstChild("HumanoidRootPart")
@@ -293,7 +304,21 @@ return function(host, env)
 		if load and waits then
 			env.task.wait()
 		end
-		local dropped = {}
+		local dropped, twinOf = {}, {}
+		local function note(child)
+			local twin = twinOf[child]
+			local rec = on[child.Instance or `id {child.AssetId}`]
+			if dropped[child] then
+				twin:Destroy()
+			elseif rec then
+				if rec.inst or rec.layered then
+					twin.IsLayered = rec.layered
+				end
+				if rec.inst then
+					host.keep(shownBy, twin, rec.inst)
+				end
+			end
+		end
 		if model:IsA("Model") then
 			if reset then
 				-- Clothes and accessories no description added go first.
@@ -309,8 +334,8 @@ return function(host, env)
 						table.insert(loose, o)
 					end
 				end
-				for _, o in h:GetAccessories() do
-					if not mine[o] then
+				for _, o in model:GetChildren() do
+					if o:IsA("Accessory") and not mine[o] then
 						table.insert(loose, o)
 					end
 				end
@@ -343,6 +368,19 @@ return function(host, env)
 					elseif sort == "animation" then
 						host.loadBodyAnimation(model, item.kind, item.id)
 					else
+						if later then
+							table.insert(later, function()
+								local worn = putOn(h, item)
+								if worn then
+									worn.kind, worn.sort = item.kind, sort
+									on[item.key] = worn
+								else
+									dropped[item.child] = true
+								end
+								note(item.child)
+							end)
+							continue
+						end
 						rec = putOn(h, item)
 						if not rec then
 							dropped[item.child] = true
@@ -403,20 +441,9 @@ return function(host, env)
 		copy.Name = "HumanoidDescription"
 		local twins = copy:GetChildren()
 		for i, child in desc:GetChildren() do
-			if not child:IsA("AccessoryDescription") then
-				continue
-			end
-			local twin = twins[i]
-			local rec = on[child.Instance or `id {child.AssetId}`]
-			if dropped[child] then
-				twin:Destroy()
-			elseif rec then
-				if rec.inst or rec.layered then
-					twin.IsLayered = rec.layered
-				end
-				if rec.inst then
-					host.keep(shownBy, twin, rec.inst)
-				end
+			if child:IsA("AccessoryDescription") then
+				twinOf[child] = twins[i]
+				note(child)
 			end
 		end
 		if cached then

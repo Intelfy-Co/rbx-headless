@@ -135,6 +135,16 @@ return function(host, _, text)
 			end
 			o.Attachment0, o.Attachment1 = a0, a1
 		end
+		-- With Motor6Ds, the parts' original sizes come after the joints.
+		if not joints then
+			for _, part in parts do
+				local size = part:FindFirstChild("OriginalSize")
+				if size then
+					size.Parent = nil
+					size.Parent = part
+				end
+			end
+		end
 		m.PrimaryPart = if kind == Enum.HumanoidRigType.R6 then parts.Head else parts.HumanoidRootPart
 		return m
 	end

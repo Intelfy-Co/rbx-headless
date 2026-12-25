@@ -717,6 +717,7 @@ do
 end
 host.accessories(host, shared)
 host.dressing(host, shared)
+host.bodyrig(host, shared)
 host.avatarRules(host)
 host.characterScripts(host)
 host.playerScripts(host)

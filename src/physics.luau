@@ -1947,6 +1947,7 @@ return function(host, env, world, heartbeat, signal)
 				"archivable",
 				"accessories",
 				"dressing",
+				"bodyrig",
 				"testing",
 				"unreleased",
 				"audio",
@@ -8577,79 +8578,6 @@ return function(host, env, world, heartbeat, signal)
 		end
 		move(h, dir, relativeToCamera)
 	end)
-	-- Accessories are the Accessory children of the humanoid's parent.
-	method("Humanoid", "GetAccessories", function(h)
-		local list = {}
-		for _, child in if h.Parent then h.Parent:GetChildren() else {} do
-			if child:IsA("Accessory") then
-				table.insert(list, child)
-			end
-		end
-		return list
-	end)
-	method("Humanoid", "RemoveAccessories", function(h)
-		for _, accessory in h:GetAccessories() do
-			accessory:Destroy()
-		end
-	end)
-	local LIMBS = {
-		Head = "Head",
-		UpperTorso = "Torso",
-		LowerTorso = "Torso",
-		Torso = "Torso",
-		["Left Arm"] = "LeftArm",
-		["Right Arm"] = "RightArm",
-		["Left Leg"] = "LeftLeg",
-		["Right Leg"] = "RightLeg",
-	}
-	for _, side in { "Left", "Right" } do
-		for _, piece in { "UpperArm", "LowerArm", "Hand" } do
-			LIMBS[side .. piece] = side .. "Arm"
-		end
-		for _, piece in { "UpperLeg", "LowerLeg", "Foot" } do
-			LIMBS[side .. piece] = side .. "Leg"
-		end
-	end
-	local function bodyPart(h, part)
-		if typeof(part) ~= "Instance" then
-			error(`Unable to cast {typeof(part)} to Instance`, 3)
-		end
-		return part:IsA("BasePart") and h.Parent ~= nil and part.Parent == h.Parent
-	end
-	method("Humanoid", "GetBodyPartR15", function(h, part)
-		if part == nil then
-			error("GetBodyPartR15 must be passed a non-nil part.", 0)
-		end
-		if part.Parent ~= h.Parent then
-			error("Part does not have the same parent as Humanoid", 0)
-		elseif not bodyPart(h, part) then
-			return Enum.BodyPartR15.Unknown
-		end
-		local name = if part.Name == "HumanoidRootPart" then "RootPart" else part.Name
-		for _, item in Enum.BodyPartR15:GetEnumItems() do
-			if item.Name == name and name ~= "Unknown" then
-				return item
-			end
-		end
-		return Enum.BodyPartR15.Unknown
-	end)
-	-- The new part takes the old one's name, place and joints, and the old part is
-	-- destroyed. Parts are not rescaled, as scales are not simulated.
-	method("Humanoid", "ReplaceBodyPartR15", function(h, which, part)
-		if typeof(which) ~= "EnumItem" or which.EnumType ~= Enum.BodyPartR15 then
-			error(`Unable to cast {typeof(which)} to BodyPartR15`, 2)
-		elseif typeof(part) ~= "Instance" or not part:IsA("BasePart") then
-			error(`Unable to cast {typeof(part)} to BasePart`, 2)
-		end
-		local character = h.Parent
-		local name = if which == Enum.BodyPartR15.RootPart then "HumanoidRootPart" else which.Name
-		local old = which ~= Enum.BodyPartR15.Unknown and character and character:FindFirstChild(name)
-		if not old or not old:IsA("BasePart") or old == part then
-			return false
-		end
-		host.swapPart(h, old, part)
-		return true
-	end)
 	-- `first` takes the old part away before the new one comes.
 	function host.swapPart(h, old, part, first)
 		local character = h.Parent
@@ -8683,6 +8611,10 @@ return function(host, env, world, heartbeat, signal)
 			old.Parent = nil
 		end
 		part.Parent = character
+		host.bodyPartSwapped(h, old, part)
+		old:Destroy()
+	end
+	function host.bodyPartSwapped(h, old, part)
 		local r = rigs[h]
 		if r then
 			local i = table.find(r.body, old)
@@ -8693,92 +8625,7 @@ return function(host, env, world, heartbeat, signal)
 				r.root = part
 			end
 		end
-		old:Destroy()
 	end
-	-- Roblox's documented port of BuildRigFromAttachments: each RigAttachment
-	-- joins its part to the part with the matching attachment through an
-	-- AnimationConstraint, walking out from the root part. Scales and body
-	-- colors are left alone.
-	method("Humanoid", "BuildRigFromAttachments", function(h)
-		local character = h.Parent
-		local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-		if not rootPart then
-			error("Humanoid has no HumanoidRootPart.", 2)
-		end
-		local characterParts = {}
-		for _, descendant in character:GetDescendants() do
-			if descendant:IsA("BasePart") then
-				table.insert(characterParts, descendant)
-			end
-		end
-		local function createJoint(jointName, att0, att1)
-			local partForJoint = att1.Parent
-			while partForJoint and not partForJoint:IsA("BasePart") do
-				partForJoint = partForJoint.Parent
-			end
-			local oldJoint = partForJoint:FindFirstChild(jointName)
-			if oldJoint and oldJoint:IsA("AnimationConstraint") then
-				oldJoint.Attachment0 = att0
-				oldJoint.Attachment1 = att1
-				oldJoint.Parent = partForJoint
-			else
-				local ac = Instance.new("AnimationConstraint")
-				ac.Name = jointName
-				ac.IsKinematic = true
-				ac.Attachment0 = att0
-				ac.Attachment1 = att1
-				ac.Parent = partForJoint
-			end
-		end
-		local function collectRigAttachments(part)
-			local rigAttachments = {}
-			for _, child in part:GetChildren() do
-				if child:IsA("Attachment") and child.Name:find("RigAttachment$") then
-					rigAttachments[child.Name] = child
-				end
-			end
-			for _, child in part:GetChildren() do
-				if child:IsA("Bone") then
-					for _, descendant in child:GetDescendants() do
-						if descendant:IsA("Attachment") and descendant.Name:find("RigAttachment$") then
-							rigAttachments[descendant.Name] = descendant
-						end
-					end
-				end
-			end
-			return rigAttachments
-		end
-		local visitedParts = {}
-		local function buildJoints(part)
-			if not part or visitedParts[part] then
-				return
-			end
-			visitedParts[part] = true
-			local rigAttachments = collectRigAttachments(part)
-			local names = {}
-			for attachmentName in rigAttachments do
-				table.insert(names, attachmentName)
-			end
-			table.sort(names)
-			for _, attachmentName in names do
-				local attachment = rigAttachments[attachmentName]
-				local jointName = attachmentName:sub(1, #attachmentName - #"RigAttachment")
-				if not part:FindFirstChild(jointName) then
-					for _, characterPart in characterParts do
-						if not visitedParts[characterPart] then
-							local matchingAttachment = characterPart:FindFirstChild(attachmentName)
-							if matchingAttachment and matchingAttachment:IsA("Attachment") then
-								createJoint(jointName, attachment, matchingAttachment)
-								buildJoints(characterPart)
-								break
-							end
-						end
-					end
-				end
-			end
-		end
-		buildJoints(rootPart)
-	end)
 	-- No avatar collider or Avatar Settings collision rules are simulated, so the
 	-- normal Dead state decides every part, which is the fallback.
 	method("Humanoid", "GetCanCollideOnDeath", function(_, part, fallback)
@@ -8825,15 +8672,6 @@ return function(host, env, world, heartbeat, signal)
 			return false
 		end
 		return hook:Invoke(animation) == true
-	end)
-	method("Humanoid", "GetLimb", function(h, part)
-		if part == nil then
-			error("GetLimb must be passed a non-nil part.", 0)
-		elseif part:IsA("BasePart") and (h.Parent == nil or part.Parent ~= h.Parent) then
-			error("Part is not a child of Humanoid", 0)
-		end
-		local limb = part:IsA("BasePart") and LIMBS[part.Name]
-		return if limb then Enum.Limb[limb] else Enum.Limb.Unknown
 	end)
 	-- A client's copy of a humanoid is in the state of the server's.
 	method("Humanoid", "GetState", function(h)
@@ -9230,8 +9068,8 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local low = math.huge
 			for _, side in { "Left", "Right" } do
-				-- A leg that is not whole ends where it stops.
-				local at, cf = zero, CFrame.identity
+				-- A leg that is not whole ends at its lowest joint or part's middle.
+				local at, cf = math.huge, CFrame.identity
 				for i, link in LEG do
 					local p0 = model:FindFirstChild(if i <= 2 then link[1] else side .. link[1])
 					local p1 = model:FindFirstChild(if i == 1 then link[2] else side .. link[2])
@@ -9241,18 +9079,19 @@ return function(host, env, world, heartbeat, signal)
 						break
 					end
 					cf *= a0.CFrame
-					at = cf.Position
+					at = math.min(at, cf.Position.Y)
 					if not (a1 and a1:IsA("Attachment")) then
 						break
 					end
 					cf *= a1.CFrame:Inverse()
-					if i == #LEG and isPart(p1) then
-						at = cf * V(0, -p1.Size.Y / 2, 0)
+					if isPart(p1) then
+						at = math.min(at, if i == #LEG then (cf * V(0, -p1.Size.Y / 2, 0)).Y else cf.Position.Y)
 					end
 				end
-				low = math.min(low, at.Y)
+				low = math.min(low, at)
 			end
-			return -low - root.Size.Y / 2
+			-- A body without rig attachments has no legs.
+			return -(if low == math.huge then 0 else low) - root.Size.Y / 2
 		end
 		-- A rig whose body changed takes the HipHeight preset for it and, given the
 		-- floor it stood on, stands there again.
@@ -9372,7 +9211,7 @@ return function(host, env, world, heartbeat, signal)
 		local function scaleBody(h, desc)
 			local model = h.Parent
 			local root = model:FindFirstChild("HumanoidRootPart")
-			local values, new, changed, odd = {}, {}, false, false
+			local values, new, odd = {}, {}, false
 			for _, item in SCALE_ORDER do
 				local key, name = item[1], item[2]
 				local v = h:FindFirstChild(name)
@@ -9388,7 +9227,6 @@ return function(host, env, world, heartbeat, signal)
 				end
 				values[key], new[key] = v, n
 				odd = odd or n ~= n
-				changed = changed or v.Value ~= n
 			end
 			host.holdScales(function()
 				for _, item in SCALE_ORDER do
@@ -9396,7 +9234,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end)
 			-- With a scale that is not a number, the body stays as it is.
-			if root and changed and not odd and h.AutomaticScalingEnabled then
+			if root and not odd and h.AutomaticScalingEnabled then
 				local ground = host.groundOf(model)
 				host.holdScales(host.sizeBody, h)
 				host.refit(h, ground)
@@ -9468,10 +9306,10 @@ return function(host, env, world, heartbeat, signal)
 			return found
 		end
 		-- Constraints on the old part's attachments move to the new part's namesakes.
-		-- Accessories stay on the standard parts' predecessors, as in Studio.
-		local function relink(model, old, new, bare)
+		-- Accessories stay on the parts' predecessors, as in Studio.
+		local function relink(model, old, new)
 			for _, c in model:GetDescendants() do
-				if c:IsA("Constraint") and not (bare and c.Name == "AccessoryRigidConstraint") then
+				if c:IsA("Constraint") and c.Name ~= "AccessoryRigidConstraint" then
 					for _, key in { "Attachment0", "Attachment1" } do
 						local a = c[key]
 						if a and a.Parent == old then
@@ -9553,7 +9391,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 				new.Anchored, new.CanCollide, new.Color = false, old.CanCollide, old.Color
-				relink(model, old, new, body)
+				relink(model, old, new)
 				host.swapPart(h, old, new, true)
 				any = true
 			end
@@ -9661,7 +9499,8 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- Both rigs are Studio's default bodies, which the humanoid carries. An R6 rig has
 	-- a HipHeight of 0, its legs giving its height.
-	local function makeAvatar(players, desc, kind)
+	-- `later` collects what puts its accessories on.
+	local function makeAvatar(players, desc, kind, later)
 		if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.HumanoidRigType then
 			error(`Unable to cast {typeof(kind)} to HumanoidRigType`, 2)
 		end
@@ -9685,7 +9524,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		register(h, parts.HumanoidRootPart, body)
 		host.lived[h] = players or nil
-		host.dress(h, desc)
+		host.dress(h, desc, nil, nil, later)
 		if players then
 			host.restBody(kind, parts)
 		end
@@ -11606,6 +11445,10 @@ return function(host, env, world, heartbeat, signal)
 			end)
 		end
 		local function load(player, description, rig)
+			if description and not game:GetService("StarterPlayer"):FindFirstChild("StarterCharacter") then
+				host.checkDescription(description)
+			end
+			local later = {}
 			appeared[player] = nil
 			local old = player.Character
 			if old then
@@ -11644,7 +11487,7 @@ return function(host, env, world, heartbeat, signal)
 					then Enum.HumanoidRigType.R6
 					elseif choice == Enum.GameAvatarType.PlayerChoice then host.avatarRig((headless.avatars or {})[player.CharacterAppearanceId])
 					else Enum.HumanoidRigType.R15
-				model = makeAvatar(nil, description, kind)
+				model = makeAvatar(nil, description, kind, later)
 				-- StarterPlayer's character settings and the player's AutoJumpEnabled start
 				-- the Humanoid, as Roblox documents.
 				do
@@ -11703,6 +11546,10 @@ return function(host, env, world, heartbeat, signal)
 				model:PivotTo(model:GetPivot() - root.Position)
 			end
 			give(player, model)
+			-- Its accessories come on once CharacterAdded has fired.
+			for _, wear in later do
+				wear()
+			end
 			if shown then
 				appeared[player] = true
 				player.CharacterAppearanceLoaded:fire(model)
@@ -11774,7 +11621,14 @@ return function(host, env, world, heartbeat, signal)
 		method("Player", "LoadCharacterAsync", function(player)
 			queued(player)
 		end)
-		method("Player", "LoadCharacterWithHumanoidDescription", queued)
+		method("Player", "LoadCharacterWithHumanoidDescription", function(player, description)
+			if description == nil then
+				error("Argument 1 missing or nil", 0)
+			elseif typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
+				error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
+			end
+			queued(player, description)
+		end)
 	end)()
 	local function serverOnly(player, name)
 		if host.original(player) then
@@ -11783,8 +11637,10 @@ return function(host, env, world, heartbeat, signal)
 	end
 	method("Player", "LoadCharacterWithHumanoidDescriptionAsync", function(player, description)
 		serverOnly(player, "LoadCharacterWithHumanoidDescriptionAsync")
-		if typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
-			error(`invalid argument #1 (HumanoidDescription expected, got {typeof(description)})`, 2)
+		if description == nil then
+			error("Argument 1 missing or nil", 0)
+		elseif typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
+			error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
 		end
 		local rules = description:FindFirstChildOfClass("AvatarRules")
 		if description.UseAvatarSettings and rules then

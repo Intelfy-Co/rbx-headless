@@ -181,12 +181,15 @@ return function(host, env)
 		for _, a in model:GetChildren() do
 			local handle = a:IsA("Accoutrement") and handleOf(a)
 			if handle and (a:IsA("Accessory") or host.fitted[handle]) then
-				local part = joint(a, handle, model) or model:FindFirstChild("Head")
+				-- One whose body part was replaced scales as a plain part.
+				local link = handle:FindFirstChild("AccessoryRigidConstraint")
+				local part = joint(a, handle, model) or link and handle or model:FindFirstChild("Head")
 				if part then
 					scaleHandle(handle, part, s)
 				end
 			end
 		end
+		host.rigFriction(model)
 		if changed then
 			host.syncRigJoints(model)
 			if live then
@@ -233,6 +236,13 @@ return function(host, env)
 		host.refit(h)
 		applied[h] = scalesKey(h)
 		busy = false
+	end
+	-- Sizes a body whose parts were replaced, without joining anything on.
+	function host.sizeAgain(h)
+		if h.RigType == R15 and h.AutomaticScalingEnabled and scaled(h) then
+			host.holdScales(host.sizeBody, h, true)
+			host.refit(h)
+		end
 	end
 	-- Runs fn while changes to the scale values size nothing.
 	function host.holdScales(fn, ...)
@@ -311,7 +321,7 @@ return function(host, env)
 		local a, b, part = match(handle, model)
 		handle.CanCollide, handle.Anchored = false, false
 		local r15 = h.RigType == R15
-		if sized and (accessory:IsA("Accessory") or accessory == described) and (part or r15) then
+		if sized and (accessory:IsA("Accessory") or accessory == described) and (part or r15 or not model:FindFirstChild("Head")) then
 			original(handle, "OriginalSize", handle.Size)
 			if part and r15 then
 				scaleHandle(handle, part, scalesOf(h))
@@ -455,10 +465,10 @@ return function(host, env)
 			error("AddAccessory should be passed a valid Accessory object.", 0)
 		end
 		local model = h.Parent
-		if not model then
-			error("Humanoid has no parent", 2)
-		end
-		if accessory.Parent ~= model then
+		-- What another character wears stays there.
+		if not model or accessory.Parent ~= model and wearer(accessory.Parent) then
+			return
+		elseif accessory.Parent ~= model then
 			accessory.Parent = model
 		elseif served(h) then
 			wear(accessory, h)
