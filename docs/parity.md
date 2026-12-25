@@ -833,6 +833,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 737. [x] **Tags, JSON gaps and query errors.** 89 recorded cases (`tagging`) match: `CollectionService:GetTags` returned nothing before, tags come sorted, JSON arrays may start with a gap, and `QueryDescendants` takes and refuses the selectors Studio does, with its errors.
 738. [x] **The server never counts as loaded.** `game:IsLoaded()` is false and `game.Loaded` never fires on a server in Studio, so a server script that waits for it waits forever here too. `BindToRenderStep` on the server does nothing instead of raising an error.
 
+739. [x] **Collision groups by ID.** Part of 191 recorded cases (`masses`, `groups`, `tweens3`): `CollisionGroupId` is 0 until a part enters a world and stays what a script set, an empty name changes nothing, names over 100 characters are refused, and `CanCollideWith` is false for jointed parts and refuses parts of different worlds.
+740. [x] **Repeating tweens keep Studio's time.** What each round runs over is lost, so a tween that repeats every 0.02 seconds takes two frames a round.
+
+741. [x] **Plain casts go by the Default group.** A cast or overlap query without params passed no groups by before, so `workspace:Raycast` hit parts whose group does not collide with Default. 10 recorded cases (`castgroups`) match.
+742. [x] **What Region3 queries see.** 48 recorded cases (`regions4`, `regions5`) match: `FindPartsInRegion3` and `IsRegion3Empty` go by no collision group, and miss a part made in the same frame until a step, a cast or an overlap query has brought it into the world.
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.

@@ -211,6 +211,8 @@ return function(host, env, heartbeat, signal)
 			error("Collision group requires a valid name.", 0)
 		elseif name == "Default" then
 			error("Can not use/change the Default collision group.", 0)
+		elseif #name > 100 then
+			error("Collision group name length cannot exceed 100 chars", 0)
 		end
 	end
 	local function server(service, name)
@@ -237,7 +239,9 @@ return function(host, env, heartbeat, signal)
 		while used[free] do
 			free += 1
 		end
-		assert(free < 32, "Collision group limit reached")
+		if free >= 32 then
+			error("Cannot register more than 32 collision groups in this world.", 0)
+		end
 		groups[name] = free
 	end
 	local function registered(service, name)
@@ -335,6 +339,12 @@ return function(host, env, heartbeat, signal)
 	method("BasePart", "CanCollideWith", function(a, b)
 		if typeof(b) ~= "Instance" or not b:IsA("BasePart") then
 			error("CanCollideWith expects a BasePart argument.", 0)
+		end
+		local world = a:FindFirstAncestorWhichIsA("WorldRoot")
+		if not world or world ~= b:FindFirstAncestorWhichIsA("WorldRoot") then
+			error("CanCollideWith expects both parts to be descendants of the same WorldRoot.", 0)
+		elseif a == b or host.keptApart(a, b, true) then
+			return false
 		end
 		return a.CanCollide and b.CanCollide and host.collidable(host.groupOf(a), host.groupOf(b))
 	end)

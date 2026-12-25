@@ -1,0 +1,81 @@
+goal 1 Part Transparency = 1
+goal 2 Part Transparency = !TweenService:Create property named 'Transparency' cannot be tweened due to type mismatch (property is a 'float', but given type is 'string')
+goal 3 Part Anchored = true
+goal 4 Part Name = !TweenService:Create property named 'Name' on object 'Part' is not a data type that can be tweened
+goal 5 Part Material = !TweenService:Create property named 'Material' cannot be tweened due to type mismatch (property is a 'int', but given type is 'token')
+goal 6 Part BrickColor = !TweenService:Create property named 'BrickColor' on object 'Part' is not a data type that can be tweened
+goal 7 Part Color = 1, 0, 0
+goal 8 Part Color = !TweenService:Create property named 'Color' cannot be tweened due to type mismatch (property is a 'Color3', but given type is 'Vector3')
+goal 9 Part Position = !TweenService:Create property named 'Position' cannot be tweened due to type mismatch (property is a 'Vector3', but given type is 'Vector2')
+goal 10 Part Nope = !TweenService:Create no property named 'Nope' for object 'Part'
+goal 11 Part Mass = !TweenService:Create property named 'Mass' on object 'Part' is read only
+goal 12 Part Position = !TweenService:Create property named 'Position' cannot be tweened due to type mismatch (property is a 'Vector3', but given type is 'double')
+goal 13 Part  = made
+goal 14 Part Parent = !TweenService:Create property named 'Parent' cannot be tweened due to type mismatch (property is a 'DescribedBase', but given type is 'Instance')
+goal 15 Part CFrame = 1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+goal 16 Part PivotOffset = 1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+goal 17 Part CustomPhysicalProperties = !TweenService:Create property named 'CustomPhysicalProperties' on object 'Part' is not a data type that can be tweened
+goal 18 Part Orientation = 0, 90, 0
+goal 19 Part Touched = !TweenService:Create no property named 'Touched' for object 'Part'
+goal 20 Part Destroy = !TweenService:Create no property named 'Destroy' for object 'Part'
+goal 21 Frame Size = {1, 2}, {3, 4}
+goal 22 Frame AnchorPoint = 1, 1
+goal 23 Frame ZIndex = 5
+goal 24 Frame ZIndex = 5
+goal 25 Frame Visible = false
+goal 26 UICorner CornerRadius = 1, 2
+goal 27 ImageLabel SliceCenter = 1, 2, 3, 4
+goal 28 ParticleEmitter Lifetime = !TweenService:Create property named 'Lifetime' on object 'ParticleEmitter' is not a data type that can be tweened
+goal 29 ParticleEmitter Color = !TweenService:Create property named 'Color' on object 'ParticleEmitter' is not a data type that can be tweened
+goal 30 ParticleEmitter Size = !TweenService:Create property named 'Size' on object 'ParticleEmitter' is not a data type that can be tweened
+goal 31 NumberValue Value = 5
+goal 32 IntValue Value = 5
+goal 33 StringValue Value = !TweenService:Create property named 'Value' on object 'Value' is not a data type that can be tweened
+goal 34 BoolValue Value = true
+goal 35 ObjectValue Value = !TweenService:Create property named 'Value' cannot be tweened due to type mismatch (property is a 'DescribedBase', but given type is 'Instance')
+goal 36 TextLabel Text = !TweenService:Create property named 'Text' on object 'TextLabel' is not a data type that can be tweened
+goal 37 TextLabel MaxVisibleGraphemes = 5
+goal 38 Lighting ClockTime = !Unable to create an Instance of type "Lighting"
+goal 39 Vector3Value Value = 1, 2, 3
+goal 40 Color3Value Value = 1, 1, 1
+goal 41 Color3Value Value = !TweenService:Create property named 'Value' cannot be tweened due to type mismatch (property is a 'Color3', but given type is 'int')
+goal 42 NumberValue Value = made
+goal 43 NumberValue Value = !TweenService:Create property named 'Value' cannot be tweened due to type mismatch (property is a 'double', but given type is 'string')
+goal 44 NumberValue Value = !TweenService:Create property named 'Value' cannot be tweened due to type mismatch (property is a 'double', but given type is 'string')
+goal 45 NumberValue Value = nan
+goal 46 NumberValue Value = inf
+goal 47 NumberValue 1 = !Unable to cast Array to Dictionary
+goal 48 NumberValue 1.5 = !TweenService:Create no property named '1' for object 'Value'
+goal 49 Beam TextureSpeed Width0 = 3
+goal 50 UIGradient Offset Rotation = 90
+goal 51 UIGradient Color = !TweenService:Create property named 'Color' on object 'UIGradient' is not a data type that can be tweened
+goal 52 Model WorldPivot = 1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1
+goal 53 Sound Volume = 2
+goal 54 Sound Playing = made
+goal 55 Humanoid WalkSpeed = 3
+goal 56 Attachment WorldPosition = 1, 2, 3
+goal 57 Camera FieldOfView = 120
+Create's arguments = !Argument 1 missing or nil | !Argument 2 missing or nil | !Argument 3 missing or nil | Tween | !Argument 2 missing or nil | !Unable to cast Array to TweenInfo | !Unable to cast value to Object | !Unable to cast double to Dictionary | Tween | Tween | Tween
+TweenInfo.new = !TweenInfo.new first argument expects a number for time.; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new third argument expects Enum.EasingDirection input; !TweenInfo.new first argument expects a number for time.; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new third argument expects Enum.EasingDirection input; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new second argument expects Enum.EasingStyle input; !TweenInfo.new first argument expects a number for time.; !TweenInfo.new first argument expects a number for time.; !TweenInfo.new third argument expects Enum.EasingDirection input
+TweenInfo as a value = Time:1 DelayTime:0 RepeatCount:0 Reverses:False EasingDirection:Out EasingStyle:Quad | true | TweenInfo | !Time member of TweenInfo is read-only and cannot be assigned to | !'time' is not a valid member of TweenInfo
+a tween's parts = Tween | Tween | nil | true | true | Begin | !Unable to assign property Instance. Property is read only | !Unable to assign property TweenInfo. Property is read only | - | Workspace | Tween | 0
+played through = Playing [Playing 0.0] Completed done:Completed@0.5 =Completed 1.0
+paused = Playing Paused [Paused 0.5] [Paused 0.5] Playing [Playing 0.5] Completed done:Completed@1.4 =Completed 1.0
+paused then cancelled = Playing Paused Cancelled done:Cancelled@0.5 [Cancelled 0.5] =Cancelled 0.5
+cancelled before = [Begin 0.0] [Begin 0.0] Playing Completed done:Completed@0.4 =Completed 1.0
+paused before = [Begin 0.0] [Begin 0.0] Playing Completed done:Completed@0.5 =Completed 1.0
+played twice = Playing [Playing 0.5] Completed done:Completed@1.0 =Completed 1.0
+played again after = Playing Completed done:Completed@0.3 Playing [Playing 0.0] Completed done:Completed@0.8 =Completed 1.0
+cancelled after = Playing Completed done:Completed@0.2 Cancelled done:Cancelled@0.4 [Cancelled 1.0] [Cancelled 1.0] =Cancelled 1.0
+no time = Playing [Playing 0.0] Completed done:Completed@0.0 =Completed 1.0
+there and back = Playing [Playing 1.0] [Playing 0.5] Completed done:Completed@0.8 =Completed 0.0
+for ever = Playing Cancelled done:Cancelled@0.9 =Cancelled 0.5
+its part destroyed = Playing Completed done:Completed@0.5 =Completed 1.0
+the tween destroyed = Playing [Playing 0.4] =Completed 1.0
+two on one property = Playing Playing [Playing Playing] Cancelled done:Cancelled@0.4 Completed done:Completed@0.7 0.2
+two on different properties = Playing Playing [Playing Playing] Completed done:Completed@0.5 Completed done:Completed@0.6 1.0 0.2
+position over CFrame = Playing Playing Completed done:Completed@0.5 Completed done:Completed@0.6 5,50,0
+the property written meanwhile = true | 1
+each style = Linear 0.100 0.350 0.800 0.100 0.350 0.800 0.100 0.350 0.800; Sine 0.012 0.147 0.691 0.156 0.522 0.951 0.024 0.273 0.905; Back -0.014 -0.093 0.294 0.409 0.977 1.046 -0.023 0.046 1.050; Quad 0.010 0.122 0.640 0.190 0.578 0.960 0.020 0.245 0.920; Quart 0.000 0.015 0.410 0.344 0.821 0.998 0.001 0.120 0.987; Quint 0.000 0.005 0.328 0.410 0.884 1.000 0.000 0.084 0.995; Bounce 0.012 0.167 0.698 0.076 0.926 0.940 0.030 0.160 0.886; Elastic 0.002 0.008 -0.147 1.227 0.943 1.003 -0.002 0.062 0.993; Exponential 0.002 0.011 0.250 0.500 0.912 0.996 0.002 0.062 0.992; Circular 0.005 0.063 0.400 0.436 0.760 0.980 0.010 0.143 0.958; Cubic 0.001 0.043 0.512 0.271 0.725 0.992 0.004 0.171 0.968; Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier; Spring !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier !TweenService:GetValue does not support Enum.EasingStyle.Spring or Enum.EasingStyle.Bezier
+GetValue's ends = 0.000 0.000 0.000 0.000 1.000 1.000 1.000 1.000 nan nan | !Argument 1 missing or nil | !Argument 2 missing or nil | !Argument 3 missing or nil | 0.75 | !Unable to cast string to EasingStyle
+SmoothDamp = 0.6156 10.7250; 0.4275 3.6197; 0.0906 6.0629 0.2717; 10.0000 0.0000; 10.0000 0.0000; 0.0206 2.4948; !Argument 3 missing or nil; !Argument 1 missing or nil; !Unable to cast Vector3 to float; a Vector2; a CFrame; !Unsupported type (string) for argument #1 in TweenService.SmoothDamp. SmoothDamp supports number, Vector2, Vector3, and CFrame.

@@ -1,0 +1,12 @@
+ids by name = Default/0 | Default/0 | Red/0 | Blue/0 | red/0 | Unheard/0
+ids in the workspace = Default/0 Default/0 Red/1 Red/1 Blue/2 Blue/2 red/-1 red/-1 Unheard/-1 Unheard/-1
+setting ids = 0:-:Default/0 1:-:Default/1 2:-:Default/2 3:-:Default/3 5:-:Default/5 31:-:Default/31 32:-:Default/31 40:-:Default/31 -1:-:Default/-1 -5:-:Default/-1
+setting ids over a name = Red 0:Red/0 Unheard 0:Unheard/0 Red 1:Red/1 Unheard 1:Unheard/1 Red 2:Red/2 Unheard 2:Unheard/2 Red 3:Red/3 Unheard 3:Unheard/3 Red 31:Red/31 Unheard 31:Unheard/31
+setting ids in the workspace = Red 0:Red/0 Unheard 0:Unheard/0 Red 1:Red/1 Unheard 1:Unheard/1 Red 2:Red/2 Unheard 2:Unheard/2 Red 3:Red/3 Unheard 3:Unheard/3 Red 31:Red/31 Unheard 31:Unheard/31
+the empty name = Default/0 Red/0 Unheard/0 100/0
+group signals = CollisionGroup CollisionGroupId CollisionGroup CollisionGroupId CollisionGroupId
+registered after = Later/0 Later/-1 Later/0 Later/3 Later/0 Later/-1 Later/0 Sooner/0 Later/0 Later/-1 Sooner/0 Later/0
+a clone's group = Red/0 Unheard/0 Default/5
+a hit without a group = Default>Default:true Red>Default:false Unheard>Default:true Default>Red:false Red>Red:true Unheard>Red:true Default>Blue:true Red>Blue:true Unheard>Blue:true Default>Unheard:true Red>Unheard:true Unheard>Unheard:true
+colliding by group = Default-Red:false Red-Red:true Unheard-Red:true Unheard-Default:true Unheard-Unheard:true Blue-Red:true
+CanCollideWith = true false false true true true HingeConstraint:false BallSocketConstraint:false RopeConstraint:true RodConstraint:true !CanCollideWith expects both parts to be descendants of the same WorldRoot. !CanCollideWith expects both parts to be descendants of the same WorldRoot. !CanCollideWith expects both parts to be descendants of the same WorldRoot. !CanCollideWith expects both parts to be descendants of the same WorldRoot. !CanCollideWith expects both parts to be descendants of the same WorldRoot. false true

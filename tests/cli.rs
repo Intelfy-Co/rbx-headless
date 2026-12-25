@@ -6950,6 +6950,28 @@ fn play_delivers_events_sent_from_player_added() {
 }
 
 #[test]
+fn a_repeating_tween_loses_what_each_round_ran_over() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local p = Instance.new("Part", workspace)
+        local info = TweenInfo.new(0.02, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 19)
+        local t = game:GetService("TweenService"):Create(p, info, { Transparency = 1 })
+        local frames = 0
+        game:GetService("RunService").Heartbeat:Connect(function() frames += 1 end)
+        t:Play()
+        t.Completed:Wait()
+        -- Two frames a round, not the 24 that 0.4 seconds are.
+        assert(frames >= 39 and frames <= 41, frames)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn play_clients_load_after_replicated_first_and_frames_step() {
     let root = tempfile::tempdir().unwrap();
     for (name, source) in [
@@ -21325,7 +21347,7 @@ fn older_collision_group_ids_match_studio() {
         assert(physics:CollisionGroupContainsPart("Players", part))
         assert(part:Clone().CollisionGroupId == 1)
         part.CollisionGroupId = 0
-        assert(not hit() and part.CollisionGroupId == 2)
+        assert(hit() and part.CollisionGroupId == 0)
         part.CollisionGroup = "Default"
         assert(part.CollisionGroupId == 0)
         part.CollisionGroupId = 2

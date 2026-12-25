@@ -166,6 +166,15 @@ return function(host, env)
 				end
 			end
 		end
+		if copy and host.regrouped then
+			local map = {}
+			pairUp(o, copy, map)
+			for from, to in map do
+				if from:IsA("BasePart") then
+					host.copyGroup(from, to)
+				end
+			end
+		end
 		if copy then
 			host.cloneWelds(o, copy)
 		end

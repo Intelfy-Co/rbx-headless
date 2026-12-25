@@ -23,6 +23,13 @@
   what QueryDescendants answers and refuses.
 - `tagging`: CollectionService's tags, attributes, Debris, JSON both ways, GUIDs, and the
   methods that find instances.
+- `masses`, `groups`, `groups2`: PhysicalProperties of every material and what `new` takes, masses and
+  centres of mass, collision groups by name and by ID, impulses and joints of parts.
+- `castgroups`: which collision groups every kind of cast and overlap query goes by.
+- `regions4`, `regions5`: what the older Region3 queries find, and which calls bring a new
+  part into their view.
+- `tweens3`: what TweenService:Create takes for each kind of property, the states a tween
+  goes through, every easing style, and SmoothDamp.
 - `spawns`, `starters`, `gear` and `leavings` run in Play with one player. They list the events of loading, setting and losing characters, characters made from StarterPlayer, tools changing hands, and what falls out of the world, in order. Times are rounded, and what depends on the player's own avatar is left out.
 - `quits` and `ousts` run in Play and end with the player gone: one is kicked and one destroyed by a script. They list each event with where the player and its character are by then, and `quits` also asks what still works with a player on its way out and afterwards. `looks` asks when a player counts as having its appearance.
 - `remotes` runs in Play with one player, with `remotes.client.luau` as a LocalScript. Its cases list what the client, or the server, hears of remotes, changed properties, new and removed instances and characters, in order, and what the values sent become. Each answer has what the server saw before the `#` and what the client saw after it.

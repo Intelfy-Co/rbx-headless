@@ -2475,6 +2475,9 @@ fn older_ray_and_region_queries_find_parts() {
         assert(not workspace:IsRegion3EmptyWithIgnoreList(all, { a, b }))
         assert(workspace:IsRegion3EmptyWithIgnoreList(all, { a, b, c }))
         for z = 41, 70 do part(z) end
+        -- New parts are out of sight until a step or another query.
+        assert(workspace:IsRegion3Empty(region(40, 80)))
+        task.wait()
         assert(#workspace:FindPartsInRegion3(region(40, 80)) == 20, "20 parts by default")
         -- A part no query can see, and water when the caller ignores it.
         a.CanQuery, a.CanCollide = false, false

@@ -833,8 +833,9 @@ return function(host, env, phases)
 				end,
 			},
 			CollisionGroup = {
+				-- No name changes nothing.
 				BasePart = function(_, v)
-					return if v == "" then "Default" else v
+					return if v == "" then nil else v
 				end,
 			},
 			FlipbookIncompatible = {

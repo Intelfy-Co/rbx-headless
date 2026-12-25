@@ -578,8 +578,16 @@ return function(host, env, world, heartbeat, signal)
 	-- Instance hashes can differ across VMs. Process edits in arrival order
 	-- so coincident hits have stable IDs independent of hash table layout.
 	local pending = {}
+	-- The Region3 queries see only the parts that a step or another query has brought into
+	-- the world: those with an ID up to `id`, unless put in or let go in the present frame.
+	-- `fence` counts the pending ones from before the frame `at`.
+	host.sight = { at = -1, fence = 0, id = 0, time = -1, again = {} }
 	local function mark(p)
 		if not dirty[p] then
+			local sight = host.sight
+			if host.clock and sight.at ~= host.clock() then
+				sight.at, sight.fence = host.clock(), #pending
+			end
 			table.insert(pending, p)
 			dirty[p] = #pending
 		end
@@ -767,13 +775,31 @@ return function(host, env, world, heartbeat, signal)
 			end
 			host.markOwn()
 		end
+		local sight, now = host.sight, host.clock()
+		if sight.time ~= now then
+			sight.time, sight.id = now, nextId
+			table.clear(sight.again)
+		end
+		local old = if sight.at == now then sight.fence else #pending
 		for i, p in pending do
+			if i == old + 1 and old > 0 then
+				sight.id = nextId
+			end
 			if dirty[p] == i then
 				update(p)
 			end
 		end
+		if old > 0 and old == #pending then
+			sight.id = nextId
+		end
+		sight.fence = 0
 		table.clear(pending)
 		table.clear(dirty)
+	end
+	-- What casts, overlaps and the like do: every part is in the world from then on.
+	function host.sightAll()
+		host.sight.id = nextId
+		table.clear(host.sight.again)
 	end
 	-- Only pay for contact tracking when a game subscribes. Contacts are
 	-- sampled each frame, so a fast object may cross a thin trigger in one tick.
@@ -1075,6 +1101,9 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		function host.unmeets(o, key, same)
+			if key == "Anchored" and not same then
+				host.sight.again[o] = true
+			end
 			if same or not next(met) then
 				return
 			elseif key == "Parent" then
@@ -1159,7 +1188,7 @@ return function(host, env, world, heartbeat, signal)
 			return false
 		end
 		local brute = params and params.BruteForceAllSlow
-		if not brute and params and not host.collidable(params.CollisionGroup or "Default", host.groupOf(p)) then
+		if not brute and not (params and params.Region) and not host.collidable(params and params.CollisionGroup or "Default", host.groupOf(p)) then
 			return false
 		elseif not brute and params and params.RespectCanCollide then
 			if not p.CanCollide then
@@ -1233,6 +1262,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		function cast(ws, p, r, d, params)
 			flush(params)
+			host.sightAll()
 			ensureGrid(p, p + d, r + 0.01, ws)
 			local hits = host.viewed(ws, host.cast, p, d, r)
 			for i = 1, #hits, 3 do
@@ -1340,6 +1370,7 @@ return function(host, env, world, heartbeat, signal)
 			reaches(d)
 			size = size:Abs()
 			flush(params)
+			host.sightAll()
 			local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
 			ensureGrid(cf.Position, cf.Position + d, reach + 0.01, ws)
 			local hits = host.viewed(ws, host.shapecast, cf, size, kind, d, margin, gradient)
@@ -1377,6 +1408,10 @@ return function(host, env, world, heartbeat, signal)
 		-- Tolerance grows the queried shape by up to 0.05 studs.
 		function overlap(ws, cf, size, kind, params, ignore)
 			flush(params)
+			local region = params and params.Region
+			if not region then
+				host.sightAll()
+			end
 			local tolerance = if params then params.Tolerance or 0 else 0
 			-- A place that is no number overlaps nothing, and such a size counts as none.
 			if not finite(cf:GetComponents()) then
@@ -1390,7 +1425,12 @@ return function(host, env, world, heartbeat, signal)
 			local out = {}
 			for _, i in host.viewed(ws, host.overlap, cf, size, kind, tolerance) do
 				local p = visible(ws, i)
-				if p ~= ignore and not terrainParts[i] and match(p, params) then
+				if
+					p ~= ignore
+					and not terrainParts[i]
+					and match(p, params)
+					and not (region and (i > host.sight.id or host.sight.again[p]) and i < 1e9)
+				then
 					table.insert(out, p)
 					if params and #out == params.MaxParts then
 						break
@@ -1463,7 +1503,9 @@ return function(host, env, world, heartbeat, signal)
 			params.FilterDescendantsInstances = list
 			params.FilterType = if include then Enum.RaycastFilterType.Include else Enum.RaycastFilterType.Exclude
 			params.MaxParts = math.max(0, max or 20)
-			return overlap(ws, region.CFrame, region.Size, "Block", overlapParams(params))
+			params = overlapParams(params)
+			params.Region = true
+			return overlap(ws, region.CFrame, region.Size, "Block", params)
 		end
 		host.query("FindPartsInRegion3", function(ws, region, ignore, max)
 			return inRegion(ws, region, { ignore }, false, max)
@@ -3352,6 +3394,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		method("BasePart", "MakeJoints", function(part)
 			if part.ClassName ~= "Terrain" then
+				host.sightAll()
 				join(part)
 			end
 		end)

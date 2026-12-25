@@ -38,7 +38,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 142] = [
+const FILES: [(&str, &str, Ran); 149] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -94,6 +94,13 @@ const FILES: [(&str, &str, Ran); 142] = [
     ("scales2", "scales2", Joined),
     ("scales3", "scales3", Joined),
     ("tagging", "tagging", Joined),
+    ("masses", "masses", Joined),
+    ("groups", "groups", Joined),
+    ("tweens3", "tweens3", Joined),
+    ("groups2", "groups2", Joined),
+    ("castgroups", "castgroups", Joined),
+    ("regions4", "regions4", Joined),
+    ("regions5", "regions5", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),
     ("gear", "gear", Joined),
@@ -575,7 +582,10 @@ fn scripts_answer_as_they_did_in_studio() {
             ("poses" | "bends", _) => 1.6e-3,
             ("clips", _) => 1.1e-4,
             // Written to three digits.
-            ("bodies" | "orbits" | "fades" | "steering" | "fingers" | "contexts", _) => 2.5e-3,
+            (
+                "bodies" | "orbits" | "fades" | "steering" | "fingers" | "contexts" | "tweens3",
+                _,
+            ) => 2.5e-3,
             // Heights and places written with two decimals.
             ("hills" | "terrain", _) => 1.05e-2,
             // Speeds and turns after a frame, which come close but not to the digit.
