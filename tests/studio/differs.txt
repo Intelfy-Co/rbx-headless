@@ -511,3 +511,5 @@ bumps3: heard, joined by PrismaticConstraint: the same
 bumps3: heard, joined by SpringConstraint: the same
 bumps4: R15, dead: how the limbs of the body lie
 bumps4: VelocityMotor holds: how far a loose part has fallen after half a second
+lands: R15 from 410.0: how deep the legs give way after a fall at 400 studs a second
+lands: R6 from 410.0: the same

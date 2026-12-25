@@ -5548,6 +5548,7 @@ return function(host, env, world, heartbeat, signal)
 		local gravity = (m:FindFirstAncestorOfClass("Workspace") or here).Gravity
 		local p = root.Position
 		local v = vel[root] or zero
+		local began = v
 		-- One in a seat that holds it neither walks, jumps nor turns. Other states that
 		-- leave a humanoid limp leave its parts to rigid-body dynamics.
 		local seated = r.state == S.Seated
@@ -5689,9 +5690,23 @@ return function(host, env, world, heartbeat, signal)
 			local grasp = (if r.floorPart and r.floorPart.Parent then WALK.hold else WALK.over) * stand
 			-- One that never rose out of their reach lands as soon as it sinks.
 			local lands = r.rising and v.Y <= 0 and goal ~= nil and p.Y - goal <= WALK.hold * stand
+			-- A fast one lands before its legs reach the ground, by how far it falls in a
+			-- little over a frame.
+			if r.state == S.Freefall and not lands and not seated and v.Y * -WALK.ahead > stand * 2 / 3 then
+				lands = WALK.below(h, p, stand, WALK.over * stand - v.Y * WALK.ahead) ~= nil
+			end
 			local on = goal
 				and p.Y - goal <= grasp
 				and not (v.Y > 0 and (r.leaping or p.Y > goal - 0.1) and (r.state == S.Freefall or r.state == S.Jumping))
+			-- Its legs then catch it on the way. They miss one that falls past them within
+			-- a frame it did not land on.
+			local caught = goal
+			if r.state == S.Freefall and not (on or lands) then
+				caught = nil
+			elseif not goal and v.Y < 0 and (lands or r.state == S.Landed) then
+				local part, _, height = WALK.below(h, p, stand, -v.Y * WALK.ahead)
+				caught = part and height + stand
+			end
 			local tug = on
 				and v.Y <= 9.3
 				and (r.state == S.Running or r.state == S.RunningNoPhysics or r.state == S.Climbing)
@@ -5773,7 +5788,7 @@ return function(host, env, world, heartbeat, signal)
 			r.cramped = cramped
 			local start = y
 			local drops = (r.state == S.Freefall or r.state == S.Landed) and v.Y < -4
-			lift, y = WALK.hover(p.Y, start, if flying then nil else goal, slope, pace, gravity, dt, free, tug, drops)
+			lift, y = WALK.hover(p.Y, start, if flying then nil else caught, slope or up, pace, gravity, dt, free, tug, drops)
 			if thrown then
 				-- The legs may push it off faster, but do not hold it back.
 				local thrust, off = WALK.hover(p.Y, start, nil, nil, pace, gravity, dt, free)
@@ -5896,6 +5911,9 @@ return function(host, env, world, heartbeat, signal)
 						elseif enabled(h, S.Landed) then S.Landed
 						else S.Running
 					r.landing = 0
+					if now == S.Landed then
+						r.lost = 0
+					end
 				elseif floor ~= 0 or lands then
 					r.lost, r.landing = 0, (r.landing or 1) + 1
 					now = if r.state == S.Landed and r.landing < 2 then S.Landed else S.Running
@@ -5904,7 +5922,9 @@ return function(host, env, world, heartbeat, signal)
 					r.lost = if r.dropped then 1 else (r.lost or -dt) + dt
 					r.landing = (r.landing or 1) + 1
 					now = if r.lost > 0.1 + 1e-6 then S.Freefall else r.state
-					if now ~= S.Freefall and now ~= S.Landed and now ~= S.Flying and now ~= S.Swimming then
+					if now == S.Landed and r.landing > 1 then
+						now = S.Running
+					elseif now ~= S.Freefall and now ~= S.Landed and now ~= S.Flying and now ~= S.Swimming then
 						now = S.Running
 					end
 				end
@@ -5920,8 +5940,14 @@ return function(host, env, world, heartbeat, signal)
 				-- A humanoid takes one state a frame.
 				if r.changed then
 					r.landing = 0
-				else
+				elseif now ~= r.state then
+					-- Its listeners find it as it was before the frame, a landing one still
+					-- falling. What they make its velocity stays.
+					vel[root] = began
 					state(h, now)
+					if vel[root] == began then
+						vel[root] = speed
+					end
 				end
 			end
 		end
@@ -5983,6 +6009,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			host.place(root, cf, true)
+			if host.anyClient then
+				host.movedOwn(host.partsIn(h.Parent), root)
+			end
 		end
 		-- Three quarters through each frame it finds whether it is in the water.
 		if host.hasWater and not seated and not r.forced and r.state ~= S.Jumping and enabled(h, S.Swimming) then
@@ -8192,6 +8221,9 @@ return function(host, env, world, heartbeat, signal)
 						if host.replicate then
 							host.replicate(p, "CFrame", true)
 						end
+					end
+					if host.anyClient and not client and body.parts[1] then
+						host.movedOwn(body.parts)
 					end
 					if cf.Y < world.FallenPartsDestroyHeight then
 						table.insert(fallen, body)

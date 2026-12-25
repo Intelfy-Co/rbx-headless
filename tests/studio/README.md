@@ -26,6 +26,9 @@
 - `masses`, `groups`, `groups2`: PhysicalProperties of every material and what `new` takes, masses and
   centres of mass, collision groups by name and by ID, impulses and joints of parts.
 - `castgroups`: which collision groups every kind of cast and overlap query goes by.
+- `lands`: how R15 and R6 characters land from 48 heights: the frame, height and speed
+  that `StateChanged` finds them with, and the three frames after. The test takes heights
+  within 0.06 studs and speeds within 2.4 studs a second.
 - `regions4`, `regions5`: what the older Region3 queries find, and which calls bring a new
   part into their view.
 - `tweens3`: what TweenService:Create takes for each kind of property, the states a tween

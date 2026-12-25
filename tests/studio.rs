@@ -38,7 +38,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 149] = [
+const FILES: [(&str, &str, Ran); 150] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -100,6 +100,7 @@ const FILES: [(&str, &str, Ran); 149] = [
     ("groups2", "groups2", Joined),
     ("castgroups", "castgroups", Joined),
     ("regions4", "regions4", Joined),
+    ("lands", "lands", Joined),
     ("regions5", "regions5", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),
@@ -407,6 +408,15 @@ fn follows(theirs: &str, mine: &str) -> bool {
     })
 }
 
+// Whether bodies fall and land alike: pairs of a height and a speed.
+fn falls(theirs: &str, mine: &str) -> bool {
+    let ((a, x), (b, y)) = (numbers(theirs), numbers(mine));
+    a == b
+        && x.len() == y.len()
+        && (x.iter().zip(&y).enumerate())
+            .all(|(i, (x, y))| (x - y).abs() <= if i % 2 == 0 { 0.06 } else { 2.4 })
+}
+
 // Two answers from shortly before they part, since some are long lists.
 fn parting(a: &str, b: &str) -> (String, String) {
     let same = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
@@ -627,6 +637,8 @@ fn scripts_answer_as_they_did_in_studio() {
                 && theirs.iter().zip(&mine).all(|(a, b)| {
                     if recording == "rigs" {
                         follows(a, b)
+                    } else if recording == "lands" {
+                        falls(a, b)
                     } else {
                         same(a, b, slack)
                     }

@@ -181,9 +181,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if child.ClassName == "Camera" then
 			return true
 		end
-		if child.ClassName == "Script" then
-			return child.RunContext ~= Enum.RunContext.Client
-		end
 		if child.ClassName == "PlayerGui" or child.ClassName == "Backpack" or child.ClassName == "StarterGear" then
 			return child.Parent ~= c.player
 		end
@@ -4115,6 +4112,26 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local copy = c.forward[obj]
 		return copy ~= nil and host.keeps(copy, "CFrame") and host.owned(copy) ~= nil
 	end
+	-- A client simulates what is its player's, so it sees that move with the step and
+	-- not when the server's word of it comes.
+	function host.movedOwn(parts, root)
+		root = root or host.assembly(parts[1])
+		local player = host.ownerOf(root, root)
+		local c = player and clients[player]
+		if not c or c.gone then
+			return
+		end
+		c.led = c.led or host.byObject()
+		host.replicating = true
+		for _, p in parts do
+			local copy = c.forward[p]
+			if copy and not host.keeps(copy, "CFrame") then
+				copy.CFrame = host.sentFrame(p.CFrame)
+				c.led[p] = serial
+			end
+		end
+		host.replicating = nil
+	end
 	-- The frame's stream leaves, with the values things have now.
 	local function depart()
 		local flows = {}
@@ -4201,7 +4218,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 					continue
 				elseif entry.place then
 					rescan[c] = arrive(c, entry) or rescan[c]
-				elseif entry.sent and not (entry.stepped and holds(c, entry.obj)) then
+				elseif entry.sent and not (entry.stepped and holds(c, entry.obj)) and not (entry.key == "CFrame" and c.led and entry.n <= (c.led[entry.obj] or 0)) then
 					assign(c, entry.obj, entry.key, entry.value)
 					rescan[c] = rescan[c] or entry.key == "Disabled"
 				end
@@ -4325,7 +4342,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 
 	-- A server can send a newly parented instance in the same turn. Map the
 	-- nearest new public subtree before translating the payload. Never copy
-	-- a private service, another player's GUI or a server script.
+	-- a private service or another player's GUI.
 	function clientArgs(c, ...)
 		local function prepare(value)
 			if typeof(value) == "Instance" then

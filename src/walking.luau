@@ -6,7 +6,7 @@
 -- reached with a little lag, and in the air by at most 8 radians a second.
 return function(host, parts, terrainParts)
 	local V, zero, up, flat = Vector3.new, Vector3.zero, Vector3.yAxis, Vector3.new(1, 0, 1)
-	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9, sink = Vector3.one * 0.03, late = 1.4, out = 0.7, sunk = 0.05, reach = 0.005, falling = { 6020, 184 } }
+	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, ahead = 0.0201, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9, sink = Vector3.one * 0.03, late = 1.4, out = 0.7, sunk = 0.05, reach = 0.005, falling = { 5600, 180 } }
 	-- The mean and the last velocity of a frame that goes from one velocity to another.
 	function WALK.toward(from, to, most, dt)
 		local piece = dt / WALK.pieces
@@ -259,7 +259,7 @@ return function(host, parts, terrainParts)
 			if math.abs(gap) <= 2e-3 and math.abs(speed) <= 1 then
 				speed, y = 0, at
 				continue
-			elseif gap > 2e-3 then
+			elseif gap > (if lands and speed < -40 then -0.004 else 2e-3) then
 				speed = (speed + stiffness * piece * gap) / (1 + damping * piece + stiffness * piece * piece)
 			elseif at and most and gap < -WALK.slack then
 				speed = falling - math.clamp(speed + math.min(WALK.pull, WALK.tug * (-gap - WALK.slack)), 0, most)
@@ -303,7 +303,7 @@ return function(host, parts, terrainParts)
 			local part = parts[list[i]]
 			if part and (part.CanCollide or terrainParts[list[i]]) and not part:IsDescendantOf(h.Parent) and not (own and part:IsDescendantOf(own)) then
 				local at = p - V(0, (stand + reach) * list[i + 1], 0)
-				return part, host.terrainMaterial(list[i], at) or part.Material
+				return part, host.terrainMaterial(list[i], at) or part.Material, at.Y
 			end
 		end
 		return nil
