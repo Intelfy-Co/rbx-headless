@@ -152,6 +152,9 @@ return function(host, env)
 	end
 	function host.clone(...)
 		local o, copy = (...), clone(...)
+		if copy then
+			host.carryFits(o, copy)
+		end
 		if copy and next(held) then
 			local map = {}
 			pairUp(o, copy, map)

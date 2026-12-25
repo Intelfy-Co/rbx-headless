@@ -26,6 +26,8 @@ return function(host, env, world, heartbeat, signal)
 	-- A place and the instances outside it are separate trees to the instance library,
 	-- which reads a reference from one to the other as nil.
 	local farRef, noteTrees = host.farRef, host.noteTrees
+	-- One made outside goes on holding what it was given when it enters the place.
+	noteTrees(game, Instance.new("Folder"))
 	-- Nor does it know which object a stored Content holds. These are the properties
 	-- that have been given one.
 	local contents = {}
@@ -1624,6 +1626,9 @@ return function(host, env, world, heartbeat, signal)
 	-- Change listeners: collections here, styles once services have loaded.
 	do
 		local listeners = {}
+		function host.isDying(o)
+			return dying[o] ~= nil
+		end
 		function host.isDestroyed(o)
 			return removed[o] ~= nil
 		end
@@ -1938,8 +1943,10 @@ return function(host, env, world, heartbeat, signal)
 				"bodies",
 				"touches",
 				"status",
+				"descriptions",
 				"archivable",
 				"accessories",
+				"dressing",
 				"testing",
 				"unreleased",
 				"audio",
@@ -8640,10 +8647,16 @@ return function(host, env, world, heartbeat, signal)
 		if not old or not old:IsA("BasePart") or old == part then
 			return false
 		end
-		part.Name = name
+		host.swapPart(h, old, part)
+		return true
+	end)
+	-- `first` takes the old part away before the new one comes.
+	function host.swapPart(h, old, part, first)
+		local character = h.Parent
+		part.Name = old.Name
 		part.CFrame = old.CFrame
 		for _, joint in character:GetDescendants() do
-			if joint:IsA("JointInstance") then
+			if joint:IsA("JointInstance") or joint:IsA("NoCollisionConstraint") then
 				if joint.Part0 == old then
 					joint.Part0 = part
 				end
@@ -8655,11 +8668,19 @@ return function(host, env, world, heartbeat, signal)
 		-- Attachments the new part lacks move over, so the rig's constraints still
 		-- hold it; Roblox does not document this.
 		for _, child in old:GetChildren() do
-			if child:IsA("JointInstance") or child:IsA("Constraint") then
+			if child:IsA("JointInstance") or child:IsA("Constraint") or child:IsA("NoCollisionConstraint") then
+				for _, own in part:GetChildren() do
+					if own.Name == child.Name and own.ClassName == child.ClassName then
+						own:Destroy()
+					end
+				end
 				child.Parent = part
 			elseif child:IsA("Attachment") and not part:FindFirstChild(child.Name) then
 				child.Parent = part
 			end
+		end
+		if first then
+			old.Parent = nil
 		end
 		part.Parent = character
 		local r = rigs[h]
@@ -8673,8 +8694,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		old:Destroy()
-		return true
-	end)
+	end
 	-- Roblox's documented port of BuildRigFromAttachments: each RigAttachment
 	-- joins its part to the part with the matching attachment through an
 	-- AnimationConstraint, walking out from the root part. Scales and body
@@ -9181,16 +9201,12 @@ return function(host, env, world, heartbeat, signal)
 	-- the instance itself or a model holding one. Accessories, listed in the rigid
 	-- accessory properties and the layered list, are added with AddAccessory, a Shirt,
 	-- Pants and ShirtGraphic replace the character's own, and the face asset's Decal
-	-- gives the Head's face its Texture. An ID of 0 removes the item, or restores the
-	-- default face. ApplyDescriptionAsync replaces only the accessories descriptions
-	-- added; ApplyDescriptionResetAsync replaces all of them. A missing asset is
+	-- gives the Head's face its Texture (see dressing.luau). A missing asset is
 	-- recorded in headless.missingAssets and under missingAsset, and skipped. On an R15
 	-- rig, WidthScale, HeightScale and DepthScale scale the body parts, HeadScale the
 	-- head, and BodyTypeScale and ProportionScale reshape them, keeping the feet on the
 	-- ground, and every scale is kept in the Humanoid's NumberValues.
 	do
-		local DEFAULT_FACE = "rbxasset://textures/face.png"
-		local dressed = perInstance()
 		-- A fitted rig's stand height, half its RootPart's height plus the HipHeight
 		-- preset for its body, before any ScaleTo, in thirds of the 3 studs a body
 		-- of Studio's default size stands.
@@ -9356,7 +9372,7 @@ return function(host, env, world, heartbeat, signal)
 		local function scaleBody(h, desc)
 			local model = h.Parent
 			local root = model:FindFirstChild("HumanoidRootPart")
-			local values, old, new = {}, {}, {}
+			local values, new, changed, odd = {}, {}, false, false
 			for _, item in SCALE_ORDER do
 				local key, name = item[1], item[2]
 				local v = h:FindFirstChild(name)
@@ -9364,99 +9380,29 @@ return function(host, env, world, heartbeat, signal)
 					v = Instance.new("NumberValue")
 					v.Name, v.Value, v.Parent = name, if key == "BodyTypeScale" then 0 else 1, h
 				end
-				values[key], old[key] = v, v.Value
+				-- The body's reshaping is kept as given, and the rest is a hundredth
+				-- or more.
 				local n = desc[key]
-				new[key] = if key == "BodyTypeScale" or key == "ProportionScale"
-					then (if type(n) == "number" then math.clamp(n, 0, 1) else old[key])
-					elseif type(n) == "number" and n > 0 then n
-					else 1
-			end
-			local changed = false
-			for key in values do
-				changed = changed or old[key] ~= new[key]
+				if key ~= "BodyTypeScale" and key ~= "ProportionScale" then
+					n = if n < 0.01 then 0.01 else n
+				end
+				values[key], new[key] = v, n
+				odd = odd or n ~= n
+				changed = changed or v.Value ~= n
 			end
 			host.holdScales(function()
-				for key, v in values do
-					v.Value = new[key]
+				for _, item in SCALE_ORDER do
+					values[item[1]].Value = new[item[1]]
 				end
 			end)
-			if root and changed then
+			-- With a scale that is not a number, the body stays as it is.
+			if root and changed and not odd and h.AutomaticScalingEnabled then
 				local ground = host.groundOf(model)
 				host.holdScales(host.sizeBody, h)
 				host.refit(h, ground)
 			end
 		end
 		host.scaleBody = scaleBody
-		local function dress(h, desc, reset)
-			local model = h.Parent
-			if not model then
-				return
-			end
-			host.loadBody(h, desc)
-			if h.RigType == Enum.HumanoidRigType.R15 then
-				scaleBody(h, desc)
-			end
-			for _, acc in if reset then h:GetAccessories() else dressed[model] or {} do
-				if acc.Parent == model then
-					acc:Destroy()
-				end
-			end
-			local added = {}
-			for _, item in host.listedAccessories(desc, true) do
-				local acc = assetOf(item.AssetId, "Accessory")
-				if acc then
-					host.dressWith(h, acc)
-					table.insert(added, acc)
-				end
-			end
-			-- AccessoryDescription children load a clone of their Instance, or else
-			-- their AssetId, and correct IsLayered. The description cached on the
-			-- Humanoid remembers what each applied, for GetAppliedInstance.
-			local applied = {}
-			for _, child in desc:GetChildren() do
-				if not child:IsA("AccessoryDescription") then
-					continue
-				end
-				local acc, source = nil, child.Instance
-				if source then
-					local found = if source:IsA("Accessory") then source else source:FindFirstChildWhichIsA("Accessory", true)
-					acc = found and found:Clone()
-				elseif child.AssetId ~= 0 then
-					acc = assetOf(child.AssetId, "Accessory")
-				end
-				if acc then
-					local handle = acc:FindFirstChild("Handle")
-					child.IsLayered = handle ~= nil and handle:FindFirstChildWhichIsA("WrapLayer") ~= nil
-					host.dressWith(h, acc)
-					table.insert(added, acc)
-				end
-				table.insert(applied, acc or false)
-			end
-			host.pendingApplied[h] = applied
-			dressed[model] = added
-			for key, class in { Shirt = "Shirt", Pants = "Pants", GraphicTShirt = "ShirtGraphic" } do
-				local id = desc[key]
-				local item = id ~= 0 and assetOf(id, class)
-				if id == 0 or item then
-					local old = model:FindFirstChildOfClass(class)
-					if old then
-						old:Destroy()
-					end
-				end
-				if item then
-					item.Parent = model
-				end
-			end
-			host.applyMakeup(model, desc)
-			local face = model:FindFirstChild("Head") and model.Head:FindFirstChild("face")
-			if face and face:IsA("Decal") then
-				local decal = desc.Face ~= 0 and assetOf(desc.Face, "Decal")
-				if desc.Face == 0 or decal then
-					face.Texture = if decal then decal.Texture else DEFAULT_FACE
-				end
-			end
-		end
-		host.dress = dress
 	end
 	-- With StarterPlayer.AvatarJointUpgrade enabled, which its Default now means, an R15
 	-- body's joints are kinematic AnimationConstraints with BallSocketConstraints and
@@ -9494,13 +9440,12 @@ return function(host, env, world, heartbeat, signal)
 	function host.setupBody()
 		local SLOTS = {
 			Head = { "Head" },
-			Torso = { "UpperTorso", "LowerTorso" },
+			Torso = { "LowerTorso", "UpperTorso" },
 			LeftArm = { "LeftUpperArm", "LeftLowerArm", "LeftHand" },
 			RightArm = { "RightUpperArm", "RightLowerArm", "RightHand" },
 			LeftLeg = { "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" },
 			RightLeg = { "RightUpperLeg", "RightLowerLeg", "RightFoot" },
 		}
-		local ORDER = { "Torso", "Head", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
 		local ANIMATIONS = {
 			IdleAnimation = "idle",
 			WalkAnimation = "walk",
@@ -9523,9 +9468,10 @@ return function(host, env, world, heartbeat, signal)
 			return found
 		end
 		-- Constraints on the old part's attachments move to the new part's namesakes.
-		local function relink(model, old, new)
+		-- Accessories stay on the standard parts' predecessors, as in Studio.
+		local function relink(model, old, new, bare)
 			for _, c in model:GetDescendants() do
-				if c:IsA("Constraint") then
+				if c:IsA("Constraint") and not (bare and c.Name == "AccessoryRigidConstraint") then
 					for _, key in { "Attachment0", "Attachment1" } do
 						local a = c[key]
 						if a and a.Parent == old then
@@ -9555,7 +9501,7 @@ return function(host, env, world, heartbeat, signal)
 			desc.BodyTypeScale = 0
 			return players:CreateHumanoidModelFromDescription(desc, kind)
 		end
-		local function loadParts(h, slot, id)
+		local function loadParts(h, slot, id, body)
 			local model = h.Parent
 			local r6 = h.RigType == Enum.HumanoidRigType.R6
 			if id == 0 and r6 then
@@ -9566,7 +9512,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 				return true
 			end
-			local asset = if id == 0 then standard(h.RigType) else fixture(id)
+			local asset = body or if typeof(id) == "Instance" then id else fixture(id)
 			if not asset then
 				return false
 			end
@@ -9607,12 +9553,9 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 				new.Anchored, new.CanCollide, new.Color = false, old.CanCollide, old.Color
-				relink(model, old, new)
-				h:ReplaceBodyPartR15(Enum.BodyPartR15[name], new)
+				relink(model, old, new, body)
+				host.swapPart(h, old, new, true)
 				any = true
-			end
-			if id == 0 then
-				asset:Destroy()
 			end
 			return any
 		end
@@ -9651,29 +9594,54 @@ return function(host, env, world, heartbeat, signal)
 			local model = h.Parent
 			local mine = loaded[model] or {}
 			loaded[model] = mine
+			if (mine[slot] or 0) == id then
+				return false
+			elseif id == 0 then
+				host.restoreBody(h, { slot })
+				return true
+			end
 			local ground = host.groundOf(model)
-			if (mine[slot] or 0) == id or not loadParts(h, slot, id) then
+			if not loadParts(h, slot, id) then
 				return false
 			end
-			mine[slot] = if id == 0 then nil else id
+			mine[slot] = id
 			if h.RigType == Enum.HumanoidRigType.R15 then
 				settle(h, ground)
 			end
 			return true
 		end
-		function host.loadBody(h, desc)
+		-- Puts new standard parts in these slots, whatever is in them. An R6 head stays,
+		-- and `anew` gives it a new mesh and face.
+		function host.restoreBody(h, slots, anew)
 			local model = h.Parent
-			for _, slot in ORDER do
-				host.loadBodySlot(h, slot, desc[slot])
-			end
-			local mine = loaded[model]
-			for key, kind in ANIMATIONS do
-				local id = desc[key]
-				if id ~= 0 and mine[key] ~= id then
-					mine[key] = id
-					loadAnimation(model, kind, id)
+			local r15 = h.RigType == Enum.HumanoidRigType.R15
+			local ground, body = host.groundOf(model), if r15 then standard(h.RigType) else nil
+			for _, slot in slots do
+				loadParts(h, slot, 0, body)
+				if loaded[model] then
+					loaded[model][slot] = nil
 				end
 			end
+			if body then
+				body:Destroy()
+				settle(h, ground)
+				return
+			end
+			local head = anew and table.find(slots, "Head") and model:FindFirstChild("Head")
+			if head then
+				local new = standard(h.RigType)
+				for _, name in { "Mesh", "face" } do
+					local old, look = head:FindFirstChild(name), new.Head:FindFirstChild(name)
+					if old and look and old.ClassName == look.ClassName then
+						old:Destroy()
+						look.Parent = head
+					end
+				end
+				new:Destroy()
+			end
+		end
+		function host.loadBodyAnimation(model, key, id)
+			loadAnimation(model, ANIMATIONS[key], id)
 		end
 	end
 	host.setupBody()
@@ -9697,19 +9665,16 @@ return function(host, env, world, heartbeat, signal)
 		if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.HumanoidRigType then
 			error(`Unable to cast {typeof(kind)} to HumanoidRigType`, 2)
 		end
-		for _, key in { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" } do
-			if not pcall(get, desc, key) then
-				-- A new description's colors are black. A player's character without
-				-- an appearance is gray.
-				desc[key] = if players then Color3.new() else Color3.fromRGB(163, 162, 165)
-			end
-		end
 		local m, h, parts = host.newBody(kind, host.avatarJointUpgrade())
 		local body = {}
 		for _, part in parts do
 			table.insert(body, part)
 		end
-		host.colorBody(m, desc)
+		-- Its Body Colors come after what it wears.
+		local colors = m:FindFirstChildOfClass("BodyColors")
+		if colors then
+			colors:Destroy()
+		end
 		if kind == Enum.HumanoidRigType.R6 then
 			host.placeJoints(m, true)
 		else
@@ -9720,7 +9685,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		register(h, parts.HumanoidRootPart, body)
 		host.lived[h] = players or nil
-		host.dress(h, desc, true)
+		host.dress(h, desc)
 		if players then
 			host.restBody(kind, parts)
 		end
@@ -9729,26 +9694,12 @@ return function(host, env, world, heartbeat, signal)
 	-- The model's Humanoid caches the description, as in Studio.
 	for _, name in { "CreateHumanoidModelFromDescription", "CreateHumanoidModelFromDescriptionAsync" } do
 		method("Players", name, function(players, desc, kind)
-			local m = makeAvatar(players, desc, kind)
-			host.cacheDescription(m.Humanoid, desc)
-			return m
+			return makeAvatar(players, desc, kind)
 		end)
 	end
 
 	-- A HumanoidDescription keeps its emotes in EmotesDataInternal and
-	-- EquippedEmotesDataInternal and its layered accessories in AccessoryBlob, all
-	-- as JSON, so Clone copies them. Rigid accessories are the comma-separated
-	-- asset IDs of the accessory properties.
-	local RIGID = {
-		HatAccessory = Enum.AccessoryType.Hat,
-		HairAccessory = Enum.AccessoryType.Hair,
-		FaceAccessory = Enum.AccessoryType.Face,
-		NeckAccessory = Enum.AccessoryType.Neck,
-		ShouldersAccessory = Enum.AccessoryType.Shoulder,
-		FrontAccessory = Enum.AccessoryType.Front,
-		BackAccessory = Enum.AccessoryType.Back,
-		WaistAccessory = Enum.AccessoryType.Waist,
-	}
+	-- EquippedEmotesDataInternal as JSON, so Clone copies them.
 	local function json(desc, key, default)
 		local ok, text = pcall(get, desc, key)
 		if not ok or text == "" then
@@ -9837,145 +9788,6 @@ return function(host, env, world, heartbeat, signal)
 			return event(o, key)
 		end)
 	end
-	-- GetAccessories lists the accessory properties' items, then the
-	-- AccessoryDescription children, rigid ones with includeRigid.
-	method("HumanoidDescription", "GetAccessories", function(desc, includeRigid)
-		local out = host.listedAccessories(desc, includeRigid)
-		for _, child in desc:GetChildren() do
-			if not child:IsA("AccessoryDescription") then
-				continue
-			elseif child.IsLayered then
-				table.insert(out, {
-					AccessoryType = child.AccessoryType,
-					AssetId = child.AssetId,
-					IsLayered = true,
-					Order = child.Order,
-					Puffiness = child.Puffiness,
-				})
-			elseif includeRigid then
-				table.insert(out, {
-					AccessoryType = child.AccessoryType,
-					AssetId = child.AssetId,
-					IsLayered = false,
-					Position = child.Position,
-					Rotation = child.Rotation,
-					Scale = child.Scale,
-				})
-			end
-		end
-		return out
-	end)
-	function host.listedAccessories(desc, includeRigid)
-		local out = {}
-		for _, item in json(desc, "AccessoryBlob", {}) do
-			local ok, kind = pcall(function()
-				return Enum.AccessoryType[item.AccessoryType]
-			end)
-			table.insert(out, {
-				AccessoryType = if ok then kind else Enum.AccessoryType.Unknown,
-				AssetId = item.AssetId,
-				IsLayered = true,
-				Order = item.Order,
-				Puffiness = item.Puffiness,
-			})
-		end
-		if includeRigid then
-			local props = {}
-			for prop in RIGID do
-				table.insert(props, prop)
-			end
-			table.sort(props)
-			for _, prop in props do
-				local ok, ids = pcall(get, desc, prop)
-				for id in (if ok then ids else ""):gmatch("%d+") do
-					table.insert(out, { AccessoryType = RIGID[prop], AssetId = tonumber(id), IsLayered = false })
-				end
-			end
-		end
-		return out
-	end
-	-- With includeRigidAccessories, entries without an Order replace the rigid
-	-- accessory properties; the rest become the layered accessories.
-	method("HumanoidDescription", "SetAccessories", function(desc, list, includeRigid)
-		if type(list) ~= "table" then
-			error("Argument 1 missing or nil", 2)
-		end
-		local layered, rigid = {}, {}
-		for _, item in ipairs(list) do
-			local kind = item.AccessoryType
-			if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.AccessoryType or type(item.AssetId) ~= "number" then
-				error("Each accessory needs an AccessoryType and an AssetId", 2)
-			end
-			if includeRigid and item.Order == nil then
-				local prop
-				for name, k in RIGID do
-					if k == kind then
-						prop = name
-					end
-				end
-				if not prop then
-					error(`{kind.Name} is not a rigid accessory type`, 2)
-				end
-				rigid[prop] = rigid[prop] or {}
-				table.insert(rigid[prop], tostring(item.AssetId))
-			else
-				table.insert(layered, {
-					AccessoryType = kind.Name,
-					AssetId = item.AssetId,
-					Order = item.Order,
-					Puffiness = item.Puffiness,
-					IsLayered = true,
-				})
-			end
-		end
-		if includeRigid then
-			for prop in RIGID do
-				set(desc, prop, table.concat(rigid[prop] or {}, ","))
-			end
-		end
-		set(desc, "AccessoryBlob", host.encode(layered))
-	end)
-
-	-- Applying a description dresses the character (see dress), sets its Body Colors
-	-- and caches a copy as the Humanoid's HumanoidDescription child.
-	local BODY_COLORS = { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" }
-	local function cacheDescription(h, desc)
-		for _, child in h:GetChildren() do
-			if child:IsA("HumanoidDescription") then
-				child:Destroy()
-			end
-		end
-		local copy = desc:Clone()
-		copy.Name = "HumanoidDescription"
-		local applied, i = host.pendingApplied[h], 0
-		host.pendingApplied[h] = nil
-		for _, child in copy:GetChildren() do
-			if child:IsA("AccessoryDescription") then
-				i += 1
-				host.appliedAccessory[child] = applied and applied[i] or nil
-			end
-		end
-		copy.Parent = h
-		return copy
-	end
-	host.cacheDescription = cacheDescription
-	-- The accessory an applied description's AccessoryDescription put on the
-	-- character, kept even after it leaves, with Studio's errors otherwise. Clients'
-	-- copies of a description the server applied have none.
-	host.pendingApplied, host.appliedAccessory = {}, {}
-	method("AccessoryDescription", "GetAppliedInstance", function(item)
-		local desc = item.Parent
-		if not (desc and desc:IsA("HumanoidDescription")) then
-			error("AccessoryDescription is not parented to a HumanoidDescription. Did you call ApplyDescription()?", 2)
-		elseif not (desc.Parent and desc.Parent:IsA("Humanoid")) then
-			error("HumanoidDescription is not parented to a Humanoid. Did you call ApplyDescription()?", 2)
-		end
-		local acc = host.appliedAccessory[item]
-		if not acc then
-			error("Instance not found in the Humanoid. Check if you called ApplyDescription() on the server or client.", 2)
-		end
-		return acc
-	end)
 	-- MakeupDescription children give the Head one Decal named MakeupDecal, as in
 	-- Studio: a clone of their Instance, or else their AssetId. Several are composed
 	-- into one, lowest Order first and then by AssetId; no texture is drawn, so its
@@ -10055,32 +9867,13 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return decal
 	end)
-	local function applyDescription(h, desc, reset)
-		if typeof(desc) ~= "Instance" or not desc:IsA("HumanoidDescription") then
-			error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
-		end
-		local model = h.Parent
-		env.task.wait()
-		host.dress(h, desc, reset)
-		if model then
-			host.colorBody(model, desc)
-		end
-		cacheDescription(h, desc)
+	function host.descriptionApplied(h, desc)
 		send(h, "ApplyDescriptionFinished", desc)
 	end
-	method("Humanoid", "ApplyDescriptionAsync", function(h, desc)
-		applyDescription(h, desc)
-	end)
-	method("Humanoid", "ApplyDescriptionResetAsync", function(h, desc)
-		applyDescription(h, desc, true)
-	end)
 	host.property("Humanoid", "ApplyDescriptionFinished", function(o)
 		return event(o, "ApplyDescriptionFinished")
 	end)
-	method("Humanoid", "GetAppliedDescription", function(h)
-		local cached = h:FindFirstChildOfClass("HumanoidDescription")
-		return if cached then cached:Clone() else Instance.new("HumanoidDescription")
-	end)
+	local BODY_COLORS = { "HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" }
 	-- Avatars come from headless.avatars[userId]: a HumanoidDescription, or a table of
 	-- its properties with optional Accessories, Emotes and EquippedEmotes lists.
 	-- Users without one get a blank description. A table's Description, if given, is
@@ -10169,9 +9962,7 @@ return function(host, env, world, heartbeat, signal)
 	host.avatarRig = avatarRig
 	method("Players", "CreateHumanoidModelFromUserIdAsync", function(players, userId)
 		local desc, id = lookupAvatar(userId, "CreateHumanoidModelFromUserIdAsync")
-		local model = makeAvatar(players, desc, avatarRig((headless.avatars or {})[id]))
-		cacheDescription(model.Humanoid, desc)
-		return model
+		return makeAvatar(players, desc, avatarRig((headless.avatars or {})[id]))
 	end)
 	-- Appearance info is a copy of headless.appearanceInfo[userId], or is built from
 	-- the user's avatar: its scales, body colors and the IDs of its rigid
@@ -10380,10 +10171,6 @@ return function(host, env, world, heartbeat, signal)
 		if k == "SizeInCells" and o.ClassName == "TerrainRegion" then
 			local copied = host.terrainRegions[o]
 			return if copied then copied.size else Vector3.one
-		end
-		if (RIGID[k] or k == "AccessoryBlob") and o.ClassName == "HumanoidDescription" then
-			local ok, v = pcall(get, o, k)
-			return if ok then v elseif k == "AccessoryBlob" then "[]" else ""
 		end
 		local tween = tweens[o]
 		if tween and (k == "PlaybackState" or k == "Instance" or k == "TweenInfo") then
@@ -10803,27 +10590,8 @@ return function(host, env, world, heartbeat, signal)
 		derivedProps.degrees = degrees
 		host.derivedProps = derivedProps
 	end
-	-- A HumanoidDescription's body part asset IDs start at 0 and its body colors black,
-	-- as in Roblox. Applying it colors the limbs, loads body part assets (see
-	-- host.setupBody) and keeps the IDs in the applied description.
 	do
 		local derive, expect, stored = derivedProps.derive, derivedProps.expect, derivedProps.stored
-		local entries = {}
-		for _, part in { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg" } do
-			entries[part] = {
-				stored(part, 0),
-				function(_, v)
-					expect(part, "number", v)
-				end,
-			}
-			entries[part .. "Color"] = {
-				stored(part .. "Color", Color3.new(0, 0, 0)),
-				function(_, v)
-					expect(part .. "Color", "Color3", v)
-				end,
-			}
-		end
-		derive("HumanoidDescription", entries)
 		derive("WeldConstraint", { Active = { host.jointActive } })
 		-- A constraint is active while it is enabled and it and both its attachments'
 		-- parts are in the same WorldRoot. The current readings measure the attachments'
@@ -11877,7 +11645,6 @@ return function(host, env, world, heartbeat, signal)
 					elseif choice == Enum.GameAvatarType.PlayerChoice then host.avatarRig((headless.avatars or {})[player.CharacterAppearanceId])
 					else Enum.HumanoidRigType.R15
 				model = makeAvatar(nil, description, kind)
-				cacheDescription(model.Humanoid, description)
 				-- StarterPlayer's character settings and the player's AutoJumpEnabled start
 				-- the Humanoid, as Roblox documents.
 				do
