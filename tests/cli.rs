@@ -10408,9 +10408,10 @@ fn play_impulses_mass_and_touching_parts() {
         task.wait(0.1)
         assert(root.AssemblyLinearVelocity.X == 0, tostring(root.AssemblyLinearVelocity))
         headless.client(p, `game.Players.LocalPlayer.Character.UpperTorso:ApplyImpulse(Vector3.new({mass * 60}, 0, 0))`)
-        -- It shows once physics steps, less the frame's own friction.
+        -- It shows once physics steps. The walk brakes it from the middle of that frame on:
+        -- Studio showed 53.0 for a push of 60 on 2026-12-25.
         task.wait()
-        assert(math.abs(root.AssemblyLinearVelocity.X - 60) < 0.01, tostring(root.AssemblyLinearVelocity))
+        assert(math.abs(root.AssemblyLinearVelocity.X - 53) < 0.1, tostring(root.AssemblyLinearVelocity))
         task.wait(0.3)
         -- A humanoid soon walks off a push.
         assert(root.Position.X - start.X > 1.5, tostring(root.Position - start))
