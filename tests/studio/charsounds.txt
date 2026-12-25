@@ -1,0 +1,192 @@
+sounds = 
+   0.00 Climbing 0.6499999761581421 1 2.4816326530612245
+   0.00 Died 0.6499999761581421 1 0.3322902494331066
+   0.00 GettingUp 0.6499999761581421 1 0.5746938775510204
+   0.00 Swimming 0.6499999761581421 1.600000023841858 4.884897959183673
+   0.00 Jumping 0.6499999761581421 1 0.3395918367346939
+   0.00 Landing 0.6499999761581421 1 0.2612244897959184
+   0.00 Splash 0.6499999761581421 1 2.3771428571428572
+   0.00 FreeFalling 0.6499999761581421 1 10
+   0.00 Running 0.6499999761581421 1.850000023841858 2.4816326530612245
+walk = 
+   0.03 Running.Playing=true v=0.650 t=0.00
+   1.03 Running.Playing=false v=0.650 t=1.83
+slow walk = 
+   0.03 Running.Playing=true v=0.650 t=1.84
+   1.02 Running.Playing=false v=0.650 t=1.17
+crawl = 
+   
+fast walk = 
+   0.04 Running.Playing=true v=0.650 t=1.17
+   0.83 Running.Playing=false v=0.650 t=0.17
+jump = 
+   0.02 -- Running>Jumping v=0
+   0.02 Jumping.Playing=true v=0.650 t=0.00
+   0.03 -- Jumping>Freefall v=50.5
+   0.03 FreeFalling.Volume=0.000 vy=50.5
+   0.03 FreeFalling.Playing=true v=0.000 t=0.00
+   0.37 Jumping Ended
+   0.55 -- Freefall>Landed v=50.8
+   0.55 FreeFalling.Playing=false v=0.000 t=0.51
+   0.58 -- Landed>Running v=3.8
+   0.58 Running.Playing=true v=0.650 t=0.17
+   0.58 Running.Playing=false v=0.650 t=0.17
+jump walking = 
+   0.03 Running.Playing=true v=0.650 t=0.17
+   0.53 -- Running>Jumping v=16
+   0.53 Running.Playing=false v=0.650 t=1.09
+   0.53 Jumping.Playing=true v=0.650 t=0.00
+   0.55 -- Jumping>Freefall v=53.7
+   0.55 FreeFalling.Playing=true v=0.000 t=0.00
+   0.88 Jumping Ended
+   1.05 -- Freefall>Landed v=49.3
+   1.05 FreeFalling.Playing=false v=0.000 t=0.50
+   1.08 -- Landed>Running v=16.4
+   1.08 Running.Playing=true v=0.650 t=1.09
+   1.66 Running.Playing=false v=0.650 t=2.16
+fall 6 = 
+   0.12 -- Running>Freefall v=19.6
+   0.12 FreeFalling.Playing=true v=0.000 t=0.00
+   0.17 -- Freefall>Landed v=28.6
+   0.17 FreeFalling.Playing=false v=0.000 t=0.05
+   0.20 -- Landed>Running v=17.6
+   0.20 Running.Playing=true v=0.650 t=2.16
+   0.20 Running.Playing=false v=0.650 t=2.16
+fall 10 = 
+   0.12 -- Running>Freefall v=19.6
+   0.12 FreeFalling.Playing=true v=0.000 t=0.00
+   0.27 -- Freefall>Landed v=48.2
+   0.27 FreeFalling.Playing=false v=0.000 t=0.15
+   0.30 -- Landed>Running v=3.5
+   0.30 Running.Playing=true v=0.650 t=2.16
+   0.30 Running.Playing=false v=0.650 t=2.16
+fall 20 = 
+   0.11 -- Running>Freefall v=19.6
+   0.11 FreeFalling.Playing=true v=0.000 t=0.00
+   0.43 -- Freefall>Landed v=80.9
+   0.43 FreeFalling.Playing=false v=0.011 t=0.31
+   0.43 Landing.Volume=0.619 vy=-80.9
+   0.43 Landing.Playing=true v=0.619 t=0.00
+   0.47 -- Landed>Running v=9.8
+   0.47 Running.Playing=true v=0.650 t=2.16
+   0.47 Running.Playing=false v=0.650 t=2.16
+   0.71 Landing Ended
+fall 40 = 
+   0.12 -- Running>Freefall v=19.6
+   0.12 FreeFalling.Playing=true v=0.000 t=0.00
+   0.47 FreeFalling.Volume=0.060 vy=-87.5
+   0.57 FreeFalling.Volume=0.150 vy=-107.1
+   0.61 -- Freefall>Landed v=117.7
+   0.61 FreeFalling.Playing=false v=0.180 t=0.50
+   0.61 Landing.Volume=1.000 vy=-117.7
+   0.61 Landing.Playing=true v=1.000 t=0.00
+   0.67 -- Landed>Running v=10.4
+   0.67 Running.Playing=true v=0.650 t=2.16
+   0.67 Running.Playing=false v=0.650 t=2.16
+   0.90 Landing Ended
+fall 90 = 
+   0.12 -- Running>Freefall v=19.6
+   0.12 FreeFalling.Playing=true v=0.000 t=0.00
+   0.43 FreeFalling.Volume=0.041 vy=-82.6
+   0.53 FreeFalling.Volume=0.131 vy=-102.2
+   0.63 FreeFalling.Volume=0.221 vy=-121.0
+   0.73 FreeFalling.Volume=0.311 vy=-141.4
+   0.83 FreeFalling.Volume=0.401 vy=-161.0
+   0.93 -- Freefall>Landed v=180.6
+   0.93 FreeFalling.Playing=false v=0.480 t=0.81
+   0.93 Landing.Playing=true v=1.000 t=0.00
+   0.98 -- Landed>Running v=19.6
+   0.98 Running.Playing=true v=0.650 t=2.16
+   0.98 Running.Playing=false v=0.650 t=2.16
+   1.22 Landing Ended
+climb = 
+   0.35 Running.Playing=true v=0.650 t=2.16
+   0.41 -- Running>Climbing v=16
+   0.41 Running.Playing=false v=0.650 t=2.28
+   0.41 Climbing.Playing=true v=0.650 t=0.00
+   2.35 Climbing.Playing=false v=0.650 t=1.93
+   2.85 Climbing.Playing=true v=0.650 t=1.93
+   3.38 Climbing.Playing=false v=0.650 t=2.46
+climb off = 
+   0.02 -- Climbing>Running v=0
+   0.02 Running.Playing=true v=0.650 t=2.28
+   0.02 Running.Playing=false v=0.650 t=2.28
+dive = 
+   0.12 -- Running>Freefall v=19.6
+   0.12 FreeFalling.Volume=0.000 vy=-19.6
+   0.12 FreeFalling.Playing=true v=0.000 t=0.00
+   0.48 -- Freefall>Landed v=86.5
+   0.48 FreeFalling.Playing=false v=0.075 t=0.36
+   0.48 Landing.Volume=0.730 vy=-86.5
+   0.48 Landing.Playing=true v=0.730 t=0.00
+   0.50 -- Landed>Swimming v=18.1
+   0.50 Splash.Volume=0.044 vy=-18.2
+   0.50 Splash.Playing=true v=0.044 t=0.00
+   0.50 Swimming.Playing=true v=0.650 t=0.00
+   0.76 Landing Ended
+swim = 
+   0.38 Splash Ended
+out = 
+   0.03 -- Swimming>GettingUp v=3.4
+   0.03 Swimming.Playing=false v=0.650 t=2.42
+   0.03 GettingUp.Playing=true v=0.650 t=0.00
+   0.05 -- GettingUp>Running v=6.7
+   0.05 Running.Playing=true v=0.650 t=2.28
+   0.05 Running.Playing=false v=0.650 t=2.28
+   0.62 GettingUp Ended
+sit = 
+   0.02 -- Running>Seated v=0
+stand = 
+   0.02 -- Seated>Running v=0
+   0.02 Running.Playing=true v=0.650 t=2.28
+   0.02 Running.Playing=false v=0.650 t=2.28
+trip = 
+   0.02 -- Running>FallingDown v=0
+ragdoll = 
+   0.01 -- FallingDown>Ragdoll v=0
+   0.03 -- Ragdoll>GettingUp v=0
+   0.03 GettingUp.Playing=true v=0.650 t=0.00
+   0.05 -- GettingUp>Running v=3.2
+   0.05 Running.Playing=true v=0.650 t=2.28
+   0.05 Running.Playing=false v=0.650 t=2.28
+   0.62 GettingUp Ended
+get up = 
+   0.02 -- Running>GettingUp v=0
+   0.02 GettingUp.Playing=true v=0.650 t=0.00
+   0.03 -- GettingUp>Running v=3.2
+   0.03 Running.Playing=true v=0.650 t=2.28
+   0.03 Running.Playing=false v=0.650 t=2.28
+   0.60 GettingUp Ended
+stand frozen = 
+   
+platform = 
+   0.02 -- Running>PlatformStanding v=0
+   0.52 -- PlatformStanding>Running v=0
+   0.52 Running.Playing=true v=0.650 t=2.28
+   0.52 Running.Playing=false v=0.650 t=2.28
+a sound taken out = 
+   0.03 Running.Playing=true v=0.650 t=2.28
+   1.21 Running.Playing=false v=0.650 t=0.62
+a sound destroyed = 
+   0.02 -- Running>Jumping v=0
+   0.03 -- Jumping>Freefall v=49.7
+   0.03 FreeFalling.Volume=0.000 vy=49.7
+   0.03 FreeFalling.Playing=true v=0.000 t=0.00
+   0.55 -- Freefall>Landed v=51.6
+   0.55 FreeFalling.Playing=false v=0.000 t=0.51
+   0.60 -- Landed>Running v=5
+   0.60 Running.Playing=true v=0.650 t=0.62
+   0.60 Running.Playing=false v=0.650 t=0.62
+died = 
+   0.05 -- Running>Dead v=0
+   0.05 Died.Playing=true v=0.650 t=0.00
+   0.40 Died Ended
+new character = 
+   0.00 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+   0.00 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+   0.02 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+   0.03 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+   0.05 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+   0.06 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+   0.08 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running
+   0.10 Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running

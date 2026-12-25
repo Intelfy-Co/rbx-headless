@@ -38,7 +38,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 150] = [
+const FILES: [(&str, &str, Ran); 159] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -101,6 +101,15 @@ const FILES: [(&str, &str, Ran); 150] = [
     ("castgroups", "castgroups", Joined),
     ("regions4", "regions4", Joined),
     ("lands", "lands", Joined),
+    ("archives", "archives", Paired),
+    ("reseat", "reseat", Paired),
+    ("simstates", "simstates", Paired),
+    ("charsounds", "charsounds", Paired),
+    ("clickc", "clickc", Client),
+    ("acts", "acts", Client),
+    ("binds", "binds", Client),
+    ("seatk", "seatk", Client),
+    ("ctrls", "ctrls", Client),
     ("regions5", "regions5", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),
@@ -258,10 +267,16 @@ fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
     } else {
         String::new()
     };
+    // A script that says so ran on a wide floor at the origin, without a SpawnLocation.
+    let ground = if source.contains("-- On a floor.") {
+        r#"<Item class="Part" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>200</X><Y>4</Y><Z>200</Z></Vector3><CoordinateFrame name="CFrame"><X>0</X><Y>-2</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item>"#
+    } else {
+        r#"<Item class="SpawnLocation" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>60</X><Y>4</Y><Z>60</Z></Vector3><CoordinateFrame name="CFrame"><X>-600</X><Y>20</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item>"#
+    };
     format!(
         r#"<roblox version="4">
 <Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}{streaming}</Properties>
-<Item class="SpawnLocation" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>60</X><Y>4</Y><Z>60</Z></Vector3><CoordinateFrame name="CFrame"><X>-600</X><Y>20</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item></Item>
+{ground}</Item>
 <Item class="ServerStorage" referent="4"><Properties><string name="Name">ServerStorage</string></Properties>
 <Item class="StringValue" referent="5"><Properties><string name="Name">Studio</string><string name="Value"><![CDATA[{answers}]]></string></Properties></Item></Item>
 <Item class="{service}" referent="2"><Properties><string name="Name">{service}</string></Properties>
@@ -493,9 +508,15 @@ fn scripts_answer_as_they_did_in_studio() {
     // One process per worker slot: with all of them started at once, the last ones could
     // wait for a slot longer than the five minutes the simulator allows.
     let next = AtomicUsize::new(0);
+    // RECORDINGS=name,name runs only those, while working on them.
+    let only = std::env::var("RECORDINGS").unwrap_or_default();
+    let wanted = |name: &str| only.is_empty() || only.split(',').any(|n| n == name);
     let worker = || {
         let mut done = Vec::new();
         while let Some((script, recording, ran)) = FILES.get(next.fetch_add(1, Relaxed)) {
+            if !wanted(recording) {
+                continue;
+            }
             let source = format!(
                 "{head}{}\nprobeValue:SetAttribute(\"Answers\", table.concat(out, \"\\n\"))\n",
                 read(&format!("{script}.luau"))
@@ -671,7 +692,7 @@ fn scripts_answer_as_they_did_in_studio() {
     }
     let _ = fs::remove_dir_all(&dir);
     for ((recording, name), seen) in differs {
-        if !seen {
+        if !seen && wanted(&recording) {
             wrong += &format!("{recording}: {name} is in differs.txt but was not recorded\n");
         }
     }

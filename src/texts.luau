@@ -383,10 +383,12 @@ return function(host, method, env)
 		end
 		local box = host.textBox(o)
 		local text = shown(o)
+		local room = o.AutomaticSize ~= Enum.AutomaticSize.None and host.textRoom(o)
 		if marked(o) and plain(text) == "" then
 			-- Rich text that comes to nothing is as high as its size, or 8 when that is
 			-- to be found.
-			return Vector2.new(0, if o.TextScaled then 8 else math.max(1, math.floor(o.TextSize * host.guiScale(o) + 1e-4))), true
+			local high = if o.TextScaled then 8 else math.max(1, math.floor(o.TextSize * host.guiScale(o) + 1e-4))
+			return Vector2.new(0, high), high <= (room or box).Y + 1e-3
 		end
 		-- An empty TextBox tells of its placeholder.
 		local before = instead
@@ -396,7 +398,6 @@ return function(host, method, env)
 		local w, h, fits = extent(o, box.X, box.Y)
 		instead = before
 		-- An object that sizes itself keeps what its text did in the room it was measured in.
-		local room = o.AutomaticSize ~= Enum.AutomaticSize.None and host.textRoom(o)
 		if room then
 			local _, tall, fitted = extent(o, room.X, room.Y)
 			fits = fitted and tall <= room.Y + 1e-3

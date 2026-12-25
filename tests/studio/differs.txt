@@ -110,7 +110,7 @@ interfaces: text 65: a nested text object or the layout around it settles at ano
 interfaces: text 76: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 77: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 79: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 8: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 8: whether empty rich text fits, in one of its texts, comes out the other way
 texts: 164 TextBox Text:~Tab~bed Font:Kalam TextSize:14 Size:{0, 50}, {0, 20} Scale:2: measured a pixel or a step in size apart
 texts: 174 TextLabel Text:The quick brown fox jumps over the lazy dog, then naps. Font:Legacy TextSize:24 Size:{0, 150}, {0, 80} TextScaled:true Range:20-100: measured a pixel or a step in size apart
 texts: 23 TextLabel Text:The quick brown fox jumps over the lazy dog, then naps. Font:GothamBold TextSize:36 Size:{0, 20}, {0, 20} TextWrapped:true TextTruncate:AtEnd AutomaticSize:None Range:1-20: cut short at another character in Studio
@@ -512,3 +512,10 @@ bumps4: R15, dead: how the limbs of the body lie
 bumps4: VelocityMotor holds: how far a loose part has fallen after half a second
 lands: R15 from 410.0: how deep the legs give way after a fall at 400 studs a second
 lands: R6 from 410.0: the same
+
+# The default player scripts, written anew
+ctrls: active: a private field of Roblox's own script is not there
+ctrls: click: the same, and a private method
+ctrls: jump written: Studio had cleared Jump while the controls held it down in the air
+simstates: turned on by the client: Studio does not make up for a jump that was asked for while jumping was off
+simstates: jump on the client: Freefall follows Jumping a frame later here

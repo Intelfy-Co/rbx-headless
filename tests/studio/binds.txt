@@ -1,0 +1,78 @@
+start = 14 | 
+   +EmotesMenuToggleAction: 2000 true nil nil nil nil [Enum.KeyCode.Period]
+   +EnableKeyboardUINavigation: 2000 true nil nil nil nil [Enum.KeyCode.BackSlash]
+   +RBXHotbarEquip: 2000 true nil nil nil nil [Enum.KeyCode.ButtonL1,Enum.KeyCode.ButtonR1]
+   +RbxCameraDirectionalButtons: 2000 true nil nil nil nil [Enum.KeyCode.ButtonLeft,Enum.KeyCode.ButtonRight]
+   +RbxCameraGamepadZoom: 2000 true nil nil nil nil [Enum.KeyCode.ButtonR3]
+   +RbxCameraKeypress: 2000 true nil nil nil nil [Enum.KeyCode.Left,Enum.KeyCode.Right,Enum.KeyCode.I,Enum.KeyCode.O]
+   +RbxCameraThumbstick: 2000 true nil nil nil nil [Enum.KeyCode.Thumbstick2]
+   +ScrollSelectedElement: 2000 true nil nil nil nil [Enum.KeyCode.PageUp,Enum.KeyCode.PageDown,Enum.KeyCode.Home,Enum.KeyCode.End]
+   +jumpAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterJump]
+   +moveBackwardAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterBackward]
+   +moveForwardAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterForward]
+   +moveLeftAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterLeft]
+   +moveRightAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterRight]
+stack order = moveForwardAction moveBackwardAction moveLeftAction moveRightAction jumpAction EnableKeyboardUINavigation ScrollSelectedElement RBXHotbarEquip RbxCameraThumbstick RbxCameraDirectionalButtons RbxCameraKeypress RbxCameraGamepadZoom EmotesMenuToggleAction
+disabled = 5 | 
+   -jumpAction
+   -moveBackwardAction
+   -moveForwardAction
+   -moveLeftAction
+   -moveRightAction
+enabled = 5 | 
+   +jumpAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterJump]
+   +moveBackwardAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterBackward]
+   +moveForwardAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterForward]
+   +moveLeftAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterLeft]
+   +moveRightAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterRight]
+Scriptable = 5 | 
+   -jumpAction
+   -moveBackwardAction
+   -moveForwardAction
+   -moveLeftAction
+   -moveRightAction
+active controller = false | true
+ClickToMove = 5 | 
+   +jumpAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterJump]
+   +moveBackwardAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterBackward]
+   +moveForwardAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterForward]
+   +moveLeftAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterLeft]
+   +moveRightAction: 2000 true nil nil nil nil [Enum.PlayerActions.CharacterRight]
+active is click = true
+UserChoice = 0 | 
+   
+no mouse lock = 0 | 
+   
+mouse lock = 0 | 
+   
+Scriptable camera = 4 | 
+   -RbxCameraDirectionalButtons
+   -RbxCameraGamepadZoom
+   -RbxCameraKeypress
+   -RbxCameraThumbstick
+Custom camera = 4 | 
+   +RbxCameraDirectionalButtons: 2000 true nil nil nil nil [Enum.KeyCode.ButtonLeft,Enum.KeyCode.ButtonRight]
+   +RbxCameraGamepadZoom: 2000 true nil nil nil nil [Enum.KeyCode.ButtonR3]
+   +RbxCameraKeypress: 2000 true nil nil nil nil [Enum.KeyCode.Left,Enum.KeyCode.Right,Enum.KeyCode.I,Enum.KeyCode.O]
+   +RbxCameraThumbstick: 2000 true nil nil nil nil [Enum.KeyCode.Thumbstick2]
+in a vehicle seat = 4 | 
+   +arrowSteerLeft: 2000 true nil nil nil nil [Enum.KeyCode.Left]
+   +arrowSteerRight: 2000 true nil nil nil nil [Enum.KeyCode.Right]
+   +throttleAccel: 2000 true nil nil nil nil [Enum.KeyCode.ButtonR2]
+   +throttleDeccel: 2000 true nil nil nil nil [Enum.KeyCode.ButtonL2]
+out of it = 4 | 
+   -arrowSteerLeft
+   -arrowSteerRight
+   -throttleAccel
+   -throttleDeccel
+tool in hand = 0 | 
+   
+tool put away = 0 | 
+   
+first person = 0 | 
+   
+third person = 0 | 
+   
+no touch controls = 0 | 
+   
+ran = true | nil

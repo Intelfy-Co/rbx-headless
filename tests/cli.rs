@@ -28766,3 +28766,25 @@ fn robloxs_own_interface_is_drawn_over_the_screen() {
         0,
     );
 }
+
+#[test]
+fn clones_leave_out_what_is_not_archivable() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"local model = Instance.new("Model")
+           local kept, left = Instance.new("Part", model), Instance.new("Part", model)
+           kept.Name, left.Name = "Kept", "Left"
+           left.Archivable = false
+           model.PrimaryPart = left
+           local copy = model:Clone()
+           assert(#copy:GetChildren() == 1 and copy:FindFirstChild("Kept"))
+           model.Archivable = false
+           assert(model:Clone() == nil)
+           assert(Enum.KeyCode.Unknown == Enum.KeyCode.None)
+           assert(Enum.Material.Aluminum == Enum.Material.Foil)"#,
+        ],
+        0,
+    );
+}

@@ -1,0 +1,12 @@
+jumps by the server = rises
+jumps by the client = rises
+turned off by the client = server true, client false | stays | stays
+turned on by the client = server true, client true | rises
+turned off by the server = server false, client true | rises | rises
+off by the server, on by the client = server false, client true | rises
+sits, off by the server = true | Running
+sits, off by the client = true | Seated
+run by the server, off by the client = server true, client false | rises
+run by the server, off by the server = server false, client false | stays
+clone = true | true
+jump on the client = RenderStepped: S-Ju H-Ju R-Ju S-Fr H-Fr R-Fr S-Fr H-Fr; Stepped: H+Ru R+Ru S-Ju H-Ju R-Ju S-Fr H-Fr; Heartbeat: R+Ru S-Ju H-Ju R-Ju S-Fr H-Fr; wait: R+Ru S-Ju H-Ju R-Ju S-Fr H-Fr

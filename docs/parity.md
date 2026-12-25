@@ -839,6 +839,14 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 741. [x] **Plain casts go by the Default group.** A cast or overlap query without params passed no groups by before, so `workspace:Raycast` hit parts whose group does not collide with Default. 10 recorded cases (`castgroups`) match.
 742. [x] **What Region3 queries see.** 48 recorded cases (`regions4`, `regions5`) match: `FindPartsInRegion3` and `IsRegion3Empty` go by no collision group, and miss a part made in the same frame until a step, a cast or an overlap query has brought it into the world.
 
+743. [x] **The default player scripts.** `require(PlayerScripts.PlayerModule)` works in a place without one of its own, with the controls, click-to-move and vehicle controllers Roblox's has, written anew. Recorded cases (`ctrls`, `acts`, `binds`, `clickc`, `seatk`) hold what scripts read from them and which keys and actions they take.
+744. [x] **The sounds of a character.** A LocalScript plays the nine sounds of a character as Studio does while it walks, jumps, falls, climbs, swims, sits and dies: 28 recorded cases (`charsounds`).
+745. [x] **What is not archivable stays out of clones.** A player's character clones to nil, a clone leaves out parts, scripts and interfaces that are not archivable, and references to those keep pointing at the originals. 27 recorded cases (`archives`).
+746. [x] **Humanoid states belong to whoever runs the character.** `SetStateEnabled` on the server does not change what a player's own client does with the character, except for Seated. A character that left a seat is seated again only after it moved off. 34 recorded cases (`simstates`, `reseat`).
+747. [x] **Characters and scripts on their own client.** A character that its client teleports takes its head along, so it can jump there, and lands from high falls as in Studio.
+748. [x] **Old names of enum items.** `Enum.KeyCode.Unknown`, `Enum.Material.Aluminum` and the other old names Studio still takes give today's items, and all 682 enums list Studio's items.
+749. [x] **Text sizes on the server.** An interface in the Workspace measures its text on the server too, and empty text has the height Studio gives it.
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.

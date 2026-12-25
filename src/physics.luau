@@ -442,6 +442,9 @@ return function(host, env, world, heartbeat, signal)
 		return event(cs, prefix .. name)
 	end
 	method("CollectionService", "GetInstanceAddedSignal", function(cs, name)
+		if name == "" then
+			error("Empty tag string provided to GetInstanceAddedSignal", 0)
+		end
 		return tagEvent(cs, name, "+")
 	end)
 	method("CollectionService", "GetInstanceRemovedSignal", function(cs, name)

@@ -73,6 +73,9 @@
   and regions, and where changed entries go.
 - `localized` and `localized2`: what labels show when their text is translated, as
   tables, names and places change, with rich text and rarer templates.
+- `archives` copies what is not archivable: a player's character clones to nil, a part left out of a model's clone, what pointed at it, starter scripts and interfaces, and lists all that Studio itself makes so.
+- `ctrls`, `acts`, `binds`, `clickc` and `seatk` use the default player scripts from a LocalScript: the methods, fields and answers of the PlayerModule's controls, the actions they and Roblox's interface bind, which keys walk when others are held or sunk, click-to-move's settings and a vehicle seat's controls. `simstates` turns humanoid states off on the server and on the client that runs the character, and reads Jump frame by frame.
+- `charsounds` lists the sounds of a character, and which play when it walks, jumps, falls, climbs, swims and dies. `reseat` sits a character down again after it left a seat.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.
