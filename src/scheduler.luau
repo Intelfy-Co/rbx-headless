@@ -543,6 +543,15 @@ return function(tidy, tidied)
 			end
 			return c
 		end
+		-- What an event tells a listener as it connects, as Tool.Equipped does of a tool
+		-- in the hand.
+		local function told(c)
+			local already = rawget(event, "already")
+			if already then
+				call(c, already())
+			end
+			return c
+		end
 		-- An event that a script cannot listen to refuses it, by what the script tried.
 		local function open(verb)
 			local shut = rawget(event, "shut")
@@ -556,7 +565,7 @@ return function(tidy, tidied)
 				return refused()
 			end
 			open("connect")
-			return connect(fn, false, isHost(2))
+			return told(connect(fn, false, isHost(2)))
 		end
 		-- The callback runs desynchronized, as after task.desynchronize.
 		function event:ConnectParallel(fn)
@@ -579,7 +588,7 @@ return function(tidy, tidied)
 				return refused()
 			end
 			open("connect")
-			return connect(fn, true, isHost(2))
+			return told(connect(fn, true, isHost(2)))
 		end
 		function event:Wait()
 			own(Signal, "RBXScriptSignal", "Wait", self)

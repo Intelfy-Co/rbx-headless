@@ -805,6 +805,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 714. [x] **The Mouse follows fingers.** (#124) Touches move `Mouse.X`, `Y`, `Hit` and `GetMouseLocation`, and fire Move, Button1Down and Button1Up.
 715. [x] **`Camera:ZoomToExtents` by the screen's width.** (#124) It fits the box across the screen whatever the height, as Studio does.
 716. [x] **The smallest move.** (#124) `Humanoid:Move` counts from 0.0032 studs, where it took 0.01 before.
+717. [x] **Clicks use tools.** The left mouse button, a tap on the world and keys bound with `BindActivate` activate the tool in the hand by Studio's rules for interfaces, bound actions, Enabled and ManualActivationOnly.
+718. [x] **What click detectors hear.** Hover stays where the mouse last was outside interfaces, ends out of reach, and is needed for a click; taps enter, click and leave; a held tool silences them; what does not collide and is nearly invisible is looked through.
+719. [x] **Actions hear Cancel.** Unbinding, rebinding and covering an action call it with Cancel, actions can be bound to MouseMovement and Touch, and what a GUI takes reaches neither actions nor the Mouse.
+720. [x] **Touch buttons for actions.** `BindAction` makes Studio's buttons in its seven places, and fingers on them run the action.
+721. [x] **Swapping tools quickly.** A client that equips one tool after another in a frame keeps the last one, and connecting to `Equipped` of a held tool calls the listener at once.
 
 ## Keeping it current
 

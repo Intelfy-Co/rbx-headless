@@ -12965,13 +12965,14 @@ fn click_detectors_fire_from_mouse_and_touch_input() {
         -- Leaving a part tells the detectors of all its ancestors.
         assert(got == "box MouseHoverLeave,inner MouseHoverEnter,inner MouseClick,inner MouseHoverLeave,model MouseHoverLeave,model MouseHoverEnter,model MouseClick", got)
         -- Hovering is checked with a mouse that rests, and through parts nearly
-        -- invisible: one in the way takes the pointer, unless its Transparency is 0.95.
+        -- invisible that do not collide: one in the way takes the pointer until then.
         local cover = button("Cover", 14)
+        cover.CanCollide = false
         cover.Position += V(0, 3, 0)
         task.wait(0.1)
         got = take()
         assert(got == "model MouseHoverLeave", got)
-        cover.Transparency = 0.95
+        cover.Transparency = 0.96
         task.wait(0.1)
         got = take()
         assert(got == "model MouseHoverEnter", got)
@@ -13021,7 +13022,7 @@ fn click_detectors_fire_from_mouse_and_touch_input() {
         headless.clientGame(p):GetService("UserInputService").TouchEnabled = true
         headless.tap(p, screen(V(10, 2, 0)))
         task.wait()
-        assert(take() == "box MouseClick")
+        assert(take() == "box MouseHoverEnter,box MouseHoverLeave,box MouseHoverEnter,box MouseClick,box MouseHoverLeave")
         -- A detector the client made fires only there.
         headless.client(p, [[
             local d = Instance.new("ClickDetector")
@@ -14099,10 +14100,10 @@ fn touch_taps_and_gestures_reach_touch_enabled_clients() {
         assert(take():find("rotate Begin 0.*rotate Change 90.*rotate End 90"))
         headless.gesture(p, "LongPress", { position = Vector2.new(400, 300), duration = 1 })
         assert(take() == "start Touch 400 false, long Begin, end 400, long End")
-        -- A swipe fires once the finger lifts; a drag while it moves. The button does not listen for swipes.
+        -- A swipe fires once the finger lifts; a drag while it moves. The button hears of other gestures, so the swipe is processed.
         headless.gesture(p, "Swipe", { position = Vector2.new(50, 50), direction = Enum.SwipeDirection.Right })
         l = take()
-        assert(l == "start Touch 50 true, move 150 100, end 150, swipe Right 1 false", l)
+        assert(l == "start Touch 50 true, move 150 100, end 150, swipe Right 1 true", l)
         headless.gesture(p, "Drag", { position = Vector2.new(300, 300), direction = Enum.SwipeDirection.Left })
         assert(take() == "start Touch 300 false, move 200 -100, drag Left 1, end 200")
         assert(not pcall(headless.gesture, p, "Pan", {}))

@@ -40,13 +40,14 @@ return function(host, env)
 	-- server it comes about three frames later. The side that owns the tool makes it
 	-- here, and a client's copy of a server tool gets it by replication. A held handle
 	-- does not collide, and always collides once the tool is put away.
-	local held, dropped = {}, {}
+	local held, dropped, count = {}, {}, 0
 	local function release(tool)
 		local state = held[tool]
 		if not state then
 			return
 		end
 		held[tool] = nil
+		rawset(tool.Equipped, "already", nil)
 		if state.weld then
 			if state.client then
 				dropped[tool] = state.weld
@@ -94,7 +95,8 @@ return function(host, env)
 		local player = playerOf(character)
 		local copy = host.original(tool)
 		local me = player and player.Parent.LocalPlayer
-		local state = { character = character, client = me ~= nil, hand = hand }
+		count += 1
+		local state = { character = character, client = me ~= nil, hand = hand, order = count }
 		held[tool] = state
 		if handle and hand and not copy then
 			state.handle = handle
@@ -104,6 +106,10 @@ return function(host, env)
 		-- Its parent is still being set while an Equipped handler runs, so no handler can
 		-- set it again.
 		host.moving[tool] = moved or host.moving[tool]
+		-- A listener that comes while the tool is held hears of it at once.
+		rawset(tool.Equipped, "already", function()
+			return state.mouse
+		end)
 		tool.Equipped:fire(state.mouse)
 		if moved then
 			host.moving[tool] = nil
@@ -183,7 +189,10 @@ return function(host, env)
 			local drop = old == character and parent == world:GetService("Workspace") and tool.CanBeDropped
 			local target = (own(old) and (own(parent) or drop)) and host.original(parent)
 			if target and original.Parent ~= target then
+				local before = host.movedBy
+				host.movedBy = { tool = original, player = host.original(me) or me }
 				original.Parent = target
+				host.movedBy = before
 			end
 		end
 		if dropped[tool] then
@@ -205,6 +214,16 @@ return function(host, env)
 				release(tool)
 			end
 		end
+	end
+	-- The tool a click uses: the one taken in the hand last.
+	function host.toolInHand(character)
+		local last, order = nil, 0
+		for tool, state in held do
+			if state.character == character and state.order > order then
+				last, order = tool, state.order
+			end
+		end
+		return last
 	end
 	method("ContextActionService", "GetCurrentLocalToolIcon", function(cas)
 		local me = cas.Parent and cas.Parent:GetService("Players").LocalPlayer

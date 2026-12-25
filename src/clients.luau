@@ -3431,7 +3431,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	-- What only moves still sends what changes on it.
 	local function place(obj, parent, new)
 		listed[obj] = if new or listed[obj] == "whole" then "whole" else "moved"
-		note({ obj = obj, parent = parent, place = true })
+		local by = host.movedBy
+		note({ obj = obj, parent = parent, place = true, by = if by and by.tool == obj then by.player else nil })
 	end
 	local function streams(obj)
 		return obj:IsA("BasePart") or obj:FindFirstChildWhichIsA("BasePart", true) ~= nil
@@ -3580,7 +3581,8 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		if copy then
 			c.under[obj] = parent
-			if not host.isDestroyed(copy) and copy.Parent ~= dest then
+			-- The client that moved its own tool has it there, or further on, already.
+			if not host.isDestroyed(copy) and copy.Parent ~= dest and entry.by ~= c.player then
 				host.placed = copy
 				copy.Parent = dest
 				host.placed = nil

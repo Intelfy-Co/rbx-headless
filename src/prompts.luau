@@ -226,8 +226,13 @@ return function(host, env)
 		host.onClient(player, function()
 			local service = headless.clientGame(player):GetService("ProximityPromptService")
 			local name = what .. (if shown then "Shown" else "Hidden")
-			service[name]:fire(prompt, kind)
-			prompt[name]:fire(kind)
+			if kind then
+				service[name]:fire(prompt, kind)
+				prompt[name]:fire(kind)
+			else
+				service[name]:fire(prompt)
+				prompt[name]:fire()
+			end
 		end)
 	end
 	-- A client shows the prompts within MaxActivationDistance of its character, and
@@ -277,7 +282,7 @@ return function(host, env)
 			end
 			return a.order < b.order
 		end)
-		local states, order, marks = {}, {}, {}
+		local states, order, marks, cut = {}, {}, {}, {}
 		if near[1] then
 			local kind = kindOf(world:GetService("UserInputService"))
 			local list, buttons, global, keys = {}, {}, nil, {}
@@ -307,13 +312,17 @@ return function(host, env)
 				if most < 0 or i <= most then
 					states[prompt] = kind
 					table.insert(order, prompt)
+				else
+					table.insert(cut, 1, prompt)
 				end
 			end
 		end
 		local oldStates, oldOrder, oldMarks = view.states, view.order, view.marks
 		view.states, view.order, view.marks = states, order, marks
-		for _, prompt in oldOrder do
-			if oldStates[prompt] and states[prompt] ~= oldStates[prompt] then
+		-- Those that MaxPromptsVisible leaves out go first, the last of them before others.
+		table.move(oldOrder, 1, #oldOrder, #cut + 1, cut)
+		for i, prompt in cut do
+			if table.find(cut, prompt) == i and oldStates[prompt] and states[prompt] ~= oldStates[prompt] then
 				release(player, prompt)
 				change(player, prompt, "Prompt", false)
 			end

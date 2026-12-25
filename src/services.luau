@@ -4287,12 +4287,13 @@ return function(host, env, heartbeat, signal)
 	host.derivedProps.derive("Mouse", WHILE_HELD)
 	local function miceOf(world)
 		local me = world and world:GetService("Players").LocalPlayer
-		local mice = { me and me:FindFirstChildOfClass("PlayerMouse") }
+		local mice = {}
 		for mouse, of in toolMice do
 			if of == world then
 				table.insert(mice, mouse)
 			end
 		end
+		table.insert(mice, me and me:FindFirstChildOfClass("PlayerMouse"))
 		return mice
 	end
 	local function idles(world, mouse, works)
@@ -4573,26 +4574,34 @@ return function(host, env, heartbeat, signal)
 	end)
 	local actions = {}
 	local order = 0
-	-- A touch button needs a TouchEnabled client with a PlayerGui. As in Roblox, the
-	-- first one adds ContextActionGui with a ContextButtonFrame, and at most 7 exist.
-	-- Each button is an ImageButton named after its action, with an ActionIcon
-	-- ImageLabel and an ActionTitle TextLabel. Nothing taps it.
-	local function touchButton(s, name)
+	-- A touch button needs a TouchEnabled client with a PlayerGui. As in Studio, the
+	-- first one adds ContextActionGui with a ContextButtonFrame at the lower right, and
+	-- each takes the first of seven places that is free.
+	local PLACES = { { 123, 70 }, { 30, 60 }, { 180, 160 }, { 85, -25 }, { 185, -25 }, { 185, 260 }, { 216, 65 } }
+	local UP, DOWN = "https://www.roblox.com/asset/?id=97166444", "https://www.roblox.com/asset/?id=97166756"
+	local act
+	local function touchButton(s, action)
 		local world = s.Parent
 		local player = world and world:IsA("DataModel") and world:GetService("Players").LocalPlayer
 		local gui = player and player:FindFirstChildOfClass("PlayerGui")
-		if not gui or not world:GetService("UserInputService").TouchEnabled then
+		local input = world and world:GetService("UserInputService")
+		if not gui or not input.TouchEnabled then
 			return nil
 		end
-		local count = 0
-		for _, action in actions[s] do
-			if action.button and action.button.Parent then
-				count += 1
+		local taken = {}
+		for _, other in actions[s] do
+			if other.place then
+				taken[other.place] = true
 			end
 		end
-		if count >= 7 then
+		local slot = 1
+		while taken[slot] do
+			slot += 1
+		end
+		if not PLACES[slot] then
 			return nil
 		end
+		action.place = slot
 		local screen = gui:FindFirstChild("ContextActionGui")
 		if not screen then
 			screen = Instance.new("ScreenGui")
@@ -4605,31 +4614,107 @@ return function(host, env, heartbeat, signal)
 			frame = Instance.new("Frame")
 			frame.Name = "ContextButtonFrame"
 			frame.BackgroundTransparency = 1
-			frame.Size = UDim2.fromScale(1, 1)
+			frame.Position, frame.Size = UDim2.fromScale(0.7, 0.5), UDim2.fromScale(0.3, 0.5)
 			frame.Parent = screen
 		end
 		local button = Instance.new("ImageButton")
-		button.Name = name
+		button.Name = "ContextActionButton"
 		button.BackgroundTransparency = 1
-		button.Size = UDim2.fromOffset(70, 70)
+		button.Position = UDim2.fromOffset(PLACES[slot][1], PLACES[slot][2])
+		button.Size = UDim2.fromOffset(45, 45)
+		button.Image = UP
 		local icon = Instance.new("ImageLabel")
 		icon.Name = "ActionIcon"
 		icon.BackgroundTransparency = 1
-		icon.Size = UDim2.fromScale(1, 1)
+		icon.Position, icon.Size = UDim2.fromScale(0.175, 0.175), UDim2.fromScale(0.65, 0.65)
 		icon.Parent = button
 		local title = Instance.new("TextLabel")
 		title.Name = "ActionTitle"
 		title.BackgroundTransparency = 1
 		title.Size = UDim2.fromScale(1, 1)
+		title.Font = Enum.Font.SourceSansBold
 		title.Text = ""
+		title.TextColor3, title.TextSize = Color3.new(1, 1, 1), 18
+		title.TextStrokeTransparency = 0
+		title.TextWrapped = true
 		title.Parent = button
 		button.Parent = frame
+		-- The finger that touched it last is its own: the action hears that finger touch
+		-- down, move on the button and lift, or Cancel when it lifts elsewhere.
+		local finger
+		local function lift(io, state)
+			if io == finger then
+				finger = nil
+				button.Image = UP
+				act(action, state, io)
+			end
+		end
+		button.InputBegan:Connect(function(io)
+			if io.UserInputType == Enum.UserInputType.Touch and io.UserInputState == Enum.UserInputState.Begin then
+				finger = io
+				button.Image = DOWN
+				act(action, Enum.UserInputState.Begin, io)
+			end
+		end)
+		button.InputChanged:Connect(function(io)
+			if io == finger then
+				act(action, Enum.UserInputState.Change, io)
+			end
+		end)
+		button.InputEnded:Connect(function(io)
+			if io.UserInputState == Enum.UserInputState.End then
+				lift(io, Enum.UserInputState.End)
+			end
+		end)
+		action.lifts = input.InputEnded:Connect(function(io)
+			lift(io, Enum.UserInputState.Cancel)
+		end)
 		return button
 	end
 	local function drop(action)
 		if action and action.button then
+			action.lifts:Disconnect()
+			action.place = nil
 			action.button:Destroy()
 		end
+	end
+	-- Runs an action. One that fails or waits takes the input, as any does that does not
+	-- return Pass.
+	function act(action, state, data)
+		local result
+		env.task.spawn(function()
+			result = action.fn(action.name, state, data)
+		end)
+		return result ~= Enum.ContextActionResult.Pass
+	end
+	-- An action hears Cancel when it is unbound, and when another is bound to a key it
+	-- comes first for, once for each such key, whichever of the two will come first.
+	local function cancel(s, action)
+		local input = s.Parent and s.Parent:GetService("UserInputService")
+		if input and host.contextOf(s) then
+			act(action, Enum.UserInputState.Cancel, host.inputObject(input, {
+				UserInputType = Enum.UserInputType.None,
+				UserInputState = Enum.UserInputState.Cancel,
+				Position = Vector3.zero,
+				Delta = Vector3.zero,
+			}))
+		end
+	end
+	local function first(s, key)
+		local top
+		for _, action in actions[s] or {} do
+			if
+				table.find(action.keys, key)
+				and (
+					not top
+					or action.priority > top.priority
+					or action.priority == top.priority and action.order > top.order
+				)
+			then
+				top = action
+			end
+		end
+		return top
 	end
 	local function bind(s, name, fn, touch, priority, ...)
 		if name == nil then
@@ -4638,13 +4723,25 @@ return function(host, env, heartbeat, signal)
 			error("Argument 2 missing or nil", 3)
 		end
 		name = tostring(name)
+		for i, key in { ... } do
+			local top = table.find({ ... }, key) == i and first(s, key)
+			if top then
+				cancel(s, top)
+			end
+		end
 		actions[s] = actions[s] or {}
-		drop(actions[s][name])
+		local last = actions[s][name]
+		if last then
+			actions[s][name] = nil
+			drop(last)
+			cancel(s, last)
+			actions[s] = actions[s] or {}
+		end
 		order += 1
 		local action = { name = name, fn = fn, keys = { ... }, priority = priority, order = order, touch = touch == true }
 		actions[s][name] = action
 		if action.touch then
-			action.button = touchButton(s, name)
+			action.button = touchButton(s, action)
 		end
 	end
 	method("ContextActionService", "BindActionAtPriority", function(s, name, fn, touch, priority, ...)
@@ -4663,9 +4760,11 @@ return function(host, env, heartbeat, signal)
 			error("Argument 1 missing or nil", 2)
 		end
 		name = tostring(name)
-		if actions[s] then
-			drop(actions[s][name])
+		local action = actions[s] and actions[s][name]
+		if action then
 			actions[s][name] = nil
+			drop(action)
+			cancel(s, action)
 		end
 	end)
 	method("ContextActionService", "UnbindAllActions", function(s)
@@ -4755,8 +4854,10 @@ return function(host, env, heartbeat, signal)
 			end
 		end)
 	end
-	-- Keys bound with BindActivate activate the equipped tool, when no action sinks
-	-- them. Only Keyboard bindings can fire, through headless.key.
+	-- The left mouse button and keys bound with BindActivate activate the tool in the
+	-- hand, when no GUI or action takes them: Activated for a press, unless the tool is
+	-- ManualActivationOnly, and Deactivated for a release, whatever became of the press.
+	-- A finger's tap on the world does both at once.
 	local activators = {}
 	local function inputType(value)
 		if value == nil then
@@ -4794,17 +4895,27 @@ return function(host, env, heartbeat, signal)
 			keys[key] = nil
 		end
 	end)
+	function host.useTool(world, down)
+		local player = world:GetService("Players").LocalPlayer
+		local character = player and player.Character
+		local tool = character and host.toolInHand(character)
+		if not tool then
+			return false
+		elseif not down then
+			tool:Deactivate()
+		elseif not tool.ManualActivationOnly then
+			tool:Activate()
+		end
+		return true
+	end
 	local function activate(cas, data, down)
 		local keys = activators[cas] and activators[cas][data.UserInputType]
-		local player = cas.Parent:GetService("Players").LocalPlayer
-		local character = player and player.Character
-		local tool = character and character:FindFirstChildOfClass("Tool")
-		if keys and keys[data.KeyCode] and tool and not tool.ManualActivationOnly then
-			if down then
-				tool:Activate()
-			else
-				tool:Deactivate()
-			end
+		if data.UserInputType == Enum.UserInputType.MouseButton1 then
+			host.useTool(cas.Parent, down)
+		elseif keys and keys[data.KeyCode] then
+			-- To the Mouse, too, the key is its button.
+			host.useTool(cas.Parent, down)
+			mouseEvent(host.original(cas.Parent:GetService("Players").LocalPlayer), Enum.UserInputType.MouseButton1, down)
 		end
 	end
 	-- Connects or disconnects a gamepad on the player's client.
@@ -5356,11 +5467,14 @@ return function(host, env, heartbeat, signal)
 			return a.order > b.order
 		end)
 		for _, action in bound do
-			if action.fn(action.name, state, data) ~= Enum.ContextActionResult.Pass then
+			if act(action, state, data) then
 				return true
 			end
 		end
 		return false
+	end
+	function host.boundInput(input, data, state)
+		return dispatch(input.Parent:GetService("ContextActionService"), data, state)
 	end
 	-- Moves a gamepad thumbstick on the player's client to a position in the unit
 	-- square, up and right positive, from `gamepad` (Gamepad1 unless given), which
@@ -5488,9 +5602,9 @@ return function(host, env, heartbeat, signal)
 			-- Gamepad selection takes a press before context actions do, so a selected
 			-- button's ButtonA does not also jump.
 			local navigated = down and not overGui and isGamepad(data.UserInputType) and navigate(world, input, data)
-			local pressed = overGui and isGamepad(data.UserInputType)
+			local pressed = overGui == true
 			-- A prompt on the screen takes its key first.
-			if not navigated and not pressed and not overGui and host.promptKey(player, data, down) then
+			if not navigated and not pressed and host.promptKey(player, data, down) then
 				local e = if down then input.InputBegan else input.InputEnded
 				e:fire(data, true)
 				return
@@ -5506,10 +5620,11 @@ return function(host, env, heartbeat, signal)
 				mouseKey(world, key, down)
 				host.controllerKey(world, key, down)
 			end
-			-- Detectors come first, then the Mouse, then UserInputService's listeners.
+			-- Detectors come first, then the Mouse, which hears nothing that a GUI or an
+			-- action took, then UserInputService's listeners.
 			local e = if down then input.InputBegan else input.InputEnded
 			e.staged(function()
-				if data.UserInputType ~= Enum.UserInputType.Keyboard then
+				if data.UserInputType ~= Enum.UserInputType.Keyboard and not sink and not pressed then
 					mouseEvent(player, data.UserInputType, down)
 				end
 			end, data, sink or overGui == true or navigated == true)
