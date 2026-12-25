@@ -816,17 +816,17 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 725. [x] **Locked mouse.** (#125) LockCenter takes the mouse to the middle of the screen, and a locked mouse's movements come as deltas alone.
 726. [x] **What LocalScripts cannot set.** (#125) Player's `Dev…` properties and names and UserGameSettings' members refuse a client's scripts with Studio's messages.
 
-727. [x] **Input actions by Studio's rules.** How bindings, modifiers, composite directions and contexts combine is now as recorded in 258 cases (`bindings`, `contexts`, `fingers`): the binding that changed last wins, speeds are per second, the wheel, trackpad and pinches move actions, and what a GUI or a bound action took does not reach them. Of the 188 in the first two, 101 matched before.
-728. [x] **Render steps recorded.** 46 cases of BindToRenderStep and RunService's events (`renders`), all of which matched already.
-729. [x] **A VirtualInput's odd keys and pointer actions.** Gamepad, mouse and touch KeyCodes sent as keys come from the keyboard, ButtonSelect is allowed and Thumbstick1 is not, pointer actions of one frame make one event, and the mouse is at -1, -1 until it first moves (`keycodes`, `padkeys`).
+727. [x] **Input actions by Studio's rules.** (#126) How bindings, modifiers, composite directions and contexts combine is now as recorded in 258 cases (`bindings`, `contexts`, `fingers`): the binding that changed last wins, speeds are per second, the wheel, trackpad and pinches move actions, and what a GUI or a bound action took does not reach them. Of the 188 in the first two, 101 matched before.
+728. [x] **Render steps recorded.** (#126) 46 cases of BindToRenderStep and RunService's events (`renders`), all of which matched already.
+729. [x] **A VirtualInput's odd keys and pointer actions.** (#126) Gamepad, mouse and touch KeyCodes sent as keys come from the keyboard, ButtonSelect is allowed and Thumbstick1 is not, pointer actions of one frame make one event, and the mouse is at -1, -1 until it first moves (`keycodes`, `padkeys`).
 
-730. [x] **Translation by Studio's rules.** LocalizationTables, Translators and the text of localized interfaces follow 735 recorded cases (`translations`, `dialects`, `templates`, `localized`), all but three: dialects stand in for one another, contexts match by their ending, sources with parameters match whole texts, and numbers and dates are written as each language does. Of the first 292 cases, 97 matched before.
+730. [x] **Translation by Studio's rules.** (#126) LocalizationTables, Translators and the text of localized interfaces follow 735 recorded cases (`translations`, `dialects`, `templates`, `localized`), all but three: dialects stand in for one another, contexts match by their ending, sources with parameters match whole texts, and numbers and dates are written as each language does. Of the first 292 cases, 97 matched before.
 
-731. [x] **Spawning by Studio's rules.** 44 recorded cases (`stands`) match: where a character starts on spawns of each size and turn, which spawn it takes by team, colour and RespawnLocation, ForceFields and damage, touched team spawns, and what a respawn takes from the PlayerGui and Backpack. A block that does not collide no longer lifts a character off its spawn.
-732. [x] **Touches that start over.** Touched and TouchEnded follow 224 recorded cases (`bumps`), all but seven: a touch ends and begins again when a part gets its first listener, changes how it collides, or leaves and comes back within a frame, zones touch only what overlaps them, and pinned parts do not touch.
-733. [x] **What GetTouchingParts and MoveTo go by.** `GetTouchingParts` lists parts of the same assembly and what a TouchInterest reaches, `Model:MoveTo` rises only over what the model would collide with, and Glue and ManualGlue hold parts together.
+731. [x] **Spawning by Studio's rules.** (#126) 44 recorded cases (`stands`) match: where a character starts on spawns of each size and turn, which spawn it takes by team, colour and RespawnLocation, ForceFields and damage, touched team spawns, and what a respawn takes from the PlayerGui and Backpack. A block that does not collide no longer lifts a character off its spawn.
+732. [x] **Touches that start over.** (#126) Touched and TouchEnded follow 224 recorded cases (`bumps`), all but seven: a touch ends and begins again when a part gets its first listener, changes how it collides, or leaves and comes back within a frame, zones touch only what overlaps them, and pinned parts do not touch.
+733. [x] **What GetTouchingParts and MoveTo go by.** (#126) `GetTouchingParts` lists parts of the same assembly and what a TouchInterest reaches, `Model:MoveTo` rises only over what the model would collide with, and Glue and ManualGlue hold parts together.
 
-734. [x] **`os.date` in UTC.** Local dates are UTC and follow the virtual clock, as on a Roblox server, so a run gives the same answers on every machine.
+734. [x] **`os.date` in UTC.** (#126) Local dates are UTC and follow the virtual clock, as on a Roblox server, so a run gives the same answers on every machine.
 
 ## Keeping it current
 
