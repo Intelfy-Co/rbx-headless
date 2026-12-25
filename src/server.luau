@@ -1249,6 +1249,7 @@ end
 do
 	local native, phases = host.nativeGet, host.phases
 	local classes = host.classes
+	local routes, quick, slow, derivedNil = host.routes, host.quick, host.slowRead, host.derivedNil
 	-- What a part holds is what it reads, and a class has one function for a method.
 	local SOLID =
 		{ Anchored = true, CFrame = true, CanCollide = true, CanQuery = true, Massless = true, Material = true, Reflectance = true, RootPriority = true, Size = true }
@@ -1260,6 +1261,10 @@ do
 			"FindFirstAncestorOfClass",
 			"FindFirstAncestorWhichIsA",
 			"FindFirstChild",
+			"GetAttribute",
+			"GetAttributeChangedSignal",
+			"GetPropertyChangedSignal",
+			"SetAttribute",
 			"FindFirstChildOfClass",
 			"FindFirstChildWhichIsA",
 			"GetChildren",
@@ -1306,6 +1311,23 @@ do
 					known[class] = fn
 				end
 				return fn
+			end
+			local of = routes[class]
+			local route = of and of[k]
+			if route == nil then
+				route = host.routeOf(o, class, k)
+			end
+			if route == true then
+				local v = quick(o, k)
+				if v ~= nil and v ~= slow then
+					return v
+				end
+			elseif route then
+				-- What it raises, and nil, are for the functions above to deal with.
+				local ok, v = pcall(route, o)
+				if ok and v ~= nil and type(v) ~= "function" then
+					return if v == derivedNil then nil else v
+				end
 			end
 			return index(o, k)
 		end

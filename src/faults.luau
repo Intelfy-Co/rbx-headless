@@ -1406,6 +1406,19 @@ return function(host, env, phases)
 	for k in CLIENT_EVENTS do
 		SHUT_TO_SCRIPTS[k] = true
 	end
+	-- Whether scripts may read a member of a class as freely as the simulator does.
+	function host.openRead(o, k)
+		local class = classOf(o)
+		if SHUT_TO_SCRIPTS[k] or class == "UserGameSettings" then
+			return false
+		elseif HIDDEN[k] then
+			local kind, _, readable = host.member(class, k)
+			if kind == "P" and not readable then
+				return false
+			end
+		end
+		return not LOCKED[k] or (host.lacking(class, k)) == nil
+	end
 	host.wrapIndex(game, function(index)
 		return function(o, k)
 			if k == "GetDescendants" then

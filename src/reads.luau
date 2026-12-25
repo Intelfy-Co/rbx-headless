@@ -38,7 +38,58 @@ return function(host, library)
 		methods[name] = host.finds[name] or library(game, name)
 	end
 	local quick, slow = host.quickRead(library), host.slowRead
-	return function(o, k)
+	local native
+	-- Most properties are read as they are stored or by one function, and nothing on the
+	-- way there adds to that. By class and name: true for the first kind, the function for
+	-- the second, false for all others.
+	local routes = {}
+	host.routes = routes
+	-- What the reading functions in physics.luau, links.luau and globals.luau look at
+	-- themselves.
+	local own = {
+		AccessoryBlob = true,
+		AssemblyCenterOfMass = true,
+		AssemblyLinearVelocity = true,
+		AssemblyMass = true,
+		ClockTime = true,
+		CurrentCamera = true,
+		FloorMaterial = true,
+		Instance = true,
+		MaxExtents = true,
+		MoveDirection = true,
+		PlaybackState = true,
+		Position = true,
+		RootPart = true,
+		SizeInCells = true,
+		Terrain = true,
+		TweenInfo = true,
+		Workspace = true,
+		workspace = true,
+	}
+	local function decide(o, class, k)
+		if own[k] or methods[k] or host.defaultKeys[k] or class == "HumanoidDescription" then
+			return false
+		elseif k == "Enabled" and native(o, "IsA")(o, "BaseScript") then
+			return false
+		end
+		if not host.openRead(o, k) then
+			return false
+		end
+		local entry = host.entryFor(o, k)
+		return if entry then entry.read else host.isStored(o, k)
+	end
+	function host.routeOf(o, class, k)
+		local of = routes[class]
+		if not of then
+			of = {}
+			routes[class] = of
+		end
+		local route = decide(o, class, k)
+		of[k] = route
+		return route
+	end
+	host.quick = quick
+	function native(o, k)
 		local method = methods[k]
 		if method then
 			return method
@@ -49,4 +100,5 @@ return function(host, library)
 		end
 		return v
 	end
+	return native
 end

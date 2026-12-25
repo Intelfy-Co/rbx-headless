@@ -331,6 +331,14 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
         tree: Cell::new(tree),
     });
     host.set("slowRead", slow())?;
+    // Whether a name is that of a property the library stores.
+    let r = reads.clone();
+    host.set(
+        "isStored",
+        lua.create_function(move |lua, (o, key): (UserDataRef<Instance>, LuaString)| {
+            Ok(matches!(&*r.member(lua, &o, &key), Member::Stored(..)))
+        })?,
+    )?;
     let r = reads.clone();
     host.set(
         "forgetMembers",

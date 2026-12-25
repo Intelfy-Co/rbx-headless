@@ -2075,10 +2075,12 @@ return function(host, env, world, heartbeat, signal)
 	end
 	-- The properties host.default answers for.
 	local defaultKeys = { PredictionMode = true }
+	host.defaultKeys = defaultKeys
 	function host.defaultsFor(keys)
 		for _, k in keys do
 			defaultKeys[k] = true
 		end
+		table.clear(host.routes)
 	end
 	mt.__index = function(obj, k)
 		if unsafeInParallel[k] and inParallel() then
@@ -10374,6 +10376,17 @@ return function(host, env, world, heartbeat, signal)
 		[Enum.HumanoidStateType.GettingUp] = true,
 		[Enum.HumanoidStateType.Dead] = true,
 	}
+	-- What an instance has for a property. The library raises for one it has nothing for,
+	-- which takes long.
+	function host.storedValue(o, k)
+		local v = host.quick(o, k)
+		if v ~= host.slowRead then
+			return true, v
+		elseif host.isStored(o, k) and not host.isDestroyed(o) then
+			return false
+		end
+		return pcall(get, o, k)
+	end
 	readExtra = function(o, k)
 		if k == "MaxExtents" and o.ClassName == "Terrain" then
 			return Region3int16.new(Vector3int16.new(-32000, -32000, -32000), Vector3int16.new(32000, 32000, 32000))
@@ -10410,14 +10423,14 @@ return function(host, env, world, heartbeat, signal)
 			return get(o, "Velocity")
 		end
 		if (k == "Health" or k == "Jump" or k == "WalkSpeed" or k == "JumpPower") and o.ClassName == "Humanoid" then
-			local ok, v = pcall(get, o, k)
+			local ok, v = host.storedValue(o, k)
 			if ok then
 				return v
 			end
 			return if k == "Health" then 100 elseif k == "Jump" then false elseif k == "WalkSpeed" then 16 else 50
 		end
 		if k == "Sit" and o.ClassName == "Humanoid" then
-			local ok, v = pcall(get, o, k)
+			local ok, v = host.storedValue(o, k)
 			return ok and v or false
 		end
 		if
@@ -10506,6 +10519,7 @@ return function(host, env, world, heartbeat, signal)
 				derived[key] = derived[key] or { list = {}, of = {} }
 				table.insert(derived[key].list, { class = class, read = entry[1], write = entry[2] })
 				derived[key].of, extraKeys[key] = {}, true
+				table.clear(host.routes)
 			end
 		end
 		local function entryFor(o, k)
@@ -10528,6 +10542,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return found or nil
 		end
+		host.entryFor = entryFor
 		local function expect(k, kind, v)
 			if typeof(v) ~= kind then
 				local shown = if kind == "boolean" then "bool" else kind
@@ -10623,7 +10638,24 @@ return function(host, env, world, heartbeat, signal)
 		host.centerOfMass = centerOfMass
 		-- A part's density times its volume: exact for unions, whose balls and
 		-- cylinders are faceted, as in Studio.
+		local PLAIN = { Part = true, WedgePart = true, CornerWedgePart = true, TrussPart = true }
+		local weighed = setmetatable({}, { __mode = "k" })
+		host.watchChanges(function(o)
+			weighed[o] = nil
+		end, { Shape = true, Material = true, CustomPhysicalProperties = true })
+		local massOf
 		function host.ownMass(p)
+			if not PLAIN[host.classOf(p)] then
+				return massOf(p)
+			end
+			local size, last = get(p, "Size"), weighed[p]
+			if not last or last.size ~= size then
+				last = { size = size, mass = massOf(p) }
+				weighed[p] = last
+			end
+			return last.mass
+		end
+		function massOf(p)
 			-- No side counts as thinner than 0.05 studs.
 			local s, shapeType = p.Size:Max(Vector3.one * 0.05), shapeOf(p)
 			local volume = s.X * s.Y * s.Z
@@ -10653,6 +10685,8 @@ return function(host, env, world, heartbeat, signal)
 			{ "Y", Enum.NormalId.Top, Enum.NormalId.Bottom },
 			{ "Z", Enum.NormalId.Back, Enum.NormalId.Front },
 		}
+		-- What each material has.
+		local usual = {}
 		derive("BasePart", {
 			-- The root of the part's assembly, or nil outside the Workspace.
 			AssemblyRootPart = {
@@ -10703,7 +10737,17 @@ return function(host, env, world, heartbeat, signal)
 			},
 			CurrentPhysicalProperties = {
 				function(p)
-					return p.CustomPhysicalProperties or PhysicalProperties.new(p.Material)
+					local own = p.CustomPhysicalProperties
+					if own then
+						return own
+					end
+					local material = p.Material
+					local v = usual[material]
+					if not v then
+						v = PhysicalProperties.new(material)
+						usual[material] = v
+					end
+					return v
 				end,
 			},
 			LocalTransparencyModifier = {
