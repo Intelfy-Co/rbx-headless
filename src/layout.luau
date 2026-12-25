@@ -9,7 +9,8 @@ return function(host, env, heartbeat)
 	local measuring, extending = {}, {}
 	-- One reading of the layout keeps what it works out, since the tree does not
 	-- change during it.
-	local memo = { depth = 0, ctx = 0, cache = {}, changes = 0 }
+	-- `world` has the GUIs that parts or the camera place, and `timed` what the time moves.
+	local memo = { depth = 0, ctx = 0, cache = {}, changes = 0, world = {}, timed = {} }
 	local function memoized(kind, fn)
 		return function(obj, a, b, c)
 			local slot = memo.cache[memo.ctx]
@@ -48,55 +49,42 @@ return function(host, env, heartbeat)
 		return v
 	end
 	-- What was worked out holds until something changes: an object, the screen, or for
-	-- what follows the camera or turns pages the time.
-	local seen = {}
+	-- what follows the camera or turns pages the time. A change only clears what it can
+	-- reach, just before the next reading.
+	local seen, dirty, homes = {}, {}, setmetatable({}, { __mode = "k" })
+	local left = {} -- what lost something it held
+	-- Objects whose readings were cleared, for those that listen, and whether all were.
+	local due, allDue = {}, true
+	-- What a layout found in an object goes by that object if it leaves.
+	local function counted(child, parent)
+		homes[child] = parent
+	end
 	local function forget()
 		memo.changes += 1
+		allDue = true
+		table.clear(dirty)
+		table.clear(left)
 		if memo.depth == 0 and next(memo.cache) then
 			table.clear(memo.cache)
-			memo.timed, memo.placed = false, false
+			table.clear(memo.world)
+			table.clear(memo.timed)
 		end
 	end
-	-- Parts, cameras and what is on them only count for GUIs in the world, as does what
-	-- no GUI takes anything from.
+	local function soil(o)
+		memo.changes += 1
+		dirty[o] = true
+	end
+	-- Parts, cameras and what is on them only count for GUIs in the world.
 	local worldly = {}
-	local WORLDLY = {}
-	for name in
-		string.gmatch(
-			"PVInstance Camera Attachment Humanoid JointInstance Constraint WeldConstraint ValueBase Sound SoundEffect Light"
-				.. " ParticleEmitter Beam Trail Fire Smoke Sparkles Explosion Decal BodyMover LuaSourceContainer Animator Animation"
-				.. " RemoteEvent BindableEvent RemoteFunction BindableFunction TouchTransmitter NoCollisionConstraint"
-				.. " Lighting PostEffect Atmosphere Sky Clouds TweenBase BaseWrap SurfaceAppearance",
-			"%a+"
-		)
-	do
-		table.insert(WORLDLY, name)
-	end
-	function host.apart(o)
+	local function apart(o)
 		local class = host.classOf(o)
-		local apart = worldly[class]
-		if apart == nil then
-			apart = false
-			for _, name in WORLDLY do
-				apart = apart or host.classIs(class, name)
-			end
-			worldly[class] = apart
+		local yes = worldly[class]
+		if yes == nil then
+			yes = host.classIs(class, "PVInstance") or host.classIs(class, "Camera") or host.classIs(class, "Attachment") or host.classIs(class, "Humanoid")
+			worldly[class] = yes
 		end
-		return apart
+		return yes
 	end
-	-- How things look, which moves and measures nothing.
-	local LOOKS = {}
-	for name in
-		string.gmatch(
-			"BackgroundColor3 BackgroundTransparency BorderColor3 TextColor3 TextTransparency TextStrokeColor3"
-				.. " TextStrokeTransparency ImageColor3 ImageTransparency GroupColor3 GroupTransparency"
-				.. " ScrollBarImageColor3 ScrollBarImageTransparency Color Transparency ZIndex",
-			"%w+"
-		)
-	do
-		LOOKS[name] = true
-	end
-	local PAINT = { UIGradient = true, UICorner = true }
 	-- What games write over and over with nothing new.
 	for name in
 		string.gmatch(
@@ -117,43 +105,179 @@ return function(host, env, heartbeat)
 		end
 		return yes
 	end
+	-- What a layout sees: 1 for what is in one, 2 for what says where interfaces go, and 3
+	-- for the rest.
+	local kinds = {}
+	local function kindOf(o)
+		local class = host.classOf(o)
+		local kind = kinds[class]
+		if not kind then
+			kind = if o:IsA("GuiBase2d") or o:IsA("UIBase") or class == "Folder"
+				then 1
+				elseif
+					o:IsA("BasePlayerGui")
+					or o:IsA("Player")
+					or class == "GuiService"
+					or class == "UserInputService"
+				then 2
+				else 3
+			kinds[class] = kind
+		end
+		return kind
+	end
 	local function noted(o, key, same)
 		if same and host.placing[key] then
 			return
 		end
 		props[o] = nil
-		if memo.placed then
-			forget()
-		elseif key == "Parent" then
-			-- What holds nothing takes no GUI along.
-			if not host.apart(o) or host.holdsAny(o) then
+		if key == "Parent" then
+			local old = homes[o]
+			homes[o] = nil
+			if old and o:IsA("UIBase") then
+				soil(old)
+			elseif old then
+				memo.changes += 1
+				left[old] = true
+			end
+			if kindOf(o) == 1 then
+				soil(o)
+			elseif host.holdsAny(o) and o:FindFirstChildWhichIsA("GuiBase2d", true) then
 				forget()
 			end
-		elseif not (LOOKS[key] or host.apart(o) or PAINT[host.classOf(o)]) then
+			for gui in memo.world do
+				soil(gui)
+			end
+		elseif kindOf(o) == 1 then
+			soil(o)
+		elseif apart(o) then
+			for gui in memo.world do
+				soil(gui)
+			end
+		elseif kindOf(o) == 2 then
 			forget()
 		end
+	end
+	-- What only changes how an object looks moves nothing.
+	local LOOKS = {}
+	for key in
+		string.gmatch(
+			"SliceScale SliceCenter ScaleType TileSize ResampleMode Image ImageColor3 ImageTransparency ImageRectOffset ImageRectSize BackgroundColor3 BackgroundTransparency BorderColor3 TextColor3 TextTransparency TextStrokeColor3 TextStrokeTransparency TextXAlignment TextYAlignment Color Transparency GroupColor3 GroupTransparency HoverImage PressedImage ScrollBarImageColor3 ScrollBarImageTransparency ZIndex AutoButtonColor Active Interactable Selectable",
+			"%a+%d?"
+		)
+	do
+		LOOKS[key] = true
+	end
+	for class in string.gmatch("UICorner UIStroke UIGradient Script LocalScript ModuleScript Sound StringValue IntValue NumberValue BoolValue ObjectValue CFrameValue Vector3Value Color3Value", "%w+") do
+		LOOKS[class] = true
+	end
+	local function moves(class, key)
+		return not (LOOKS[class] or LOOKS[key] or string.byte(key) == 64)
 	end
 	-- An object's styled values changed.
 	function host.restyled(obj)
 		props[obj] = nil
 		forget()
 	end
-	local function refresh()
-		local insets = headless.guiInsets
-		local now = {
-			headless.viewport,
-			insets and insets.Topbar,
-			insets and insets.Controls,
-			insets and insets.Device,
-			memo.timed and env.time(),
-		}
-		for i = 1, 5 do
-			if now[i] ~= seen[i] then
-				forget()
-				seen = now
-				return
+	-- What a change moves besides `top`, going up from what holds it: what sizes itself by
+	-- what it holds passes the change on.
+	local function above(top, at)
+		while at do
+			if at:IsA("GuiBase2d") then
+				local thing = at:IsA("GuiObject")
+				if
+					at:FindFirstChildWhichIsA("UITableLayout")
+					or (thing and at.AutomaticSize ~= Enum.AutomaticSize.None)
+					or (at.ClassName == "ScrollingFrame" and at.AutomaticCanvasSize ~= Enum.AutomaticSize.None)
+				then
+					top = thing and at.Parent or at
+				end
+			elseif at.ClassName ~= "Folder" then
+				break
+			end
+			at = at.Parent
+		end
+		return top
+	end
+	local function arranges(o)
+		return o ~= nil and o:FindFirstChildWhichIsA("UIGridStyleLayout") ~= nil
+	end
+	-- Everything a change to an object can move: what is in it, and the rest of what a
+	-- layout places it with.
+	local function reached(o)
+		if o:IsA("UIBase") then
+			o = o.Parent
+			if not o then
+				return nil
 			end
 		end
+		local at = o.Parent
+		return above(if arranges(at) and not o:IsA("LayerCollector") then at else o, at)
+	end
+	local function clear(o)
+		for _, by in memo.cache do
+			for _, kept in if by == memo.cache[0] then by else { by } do
+				kept[o] = nil
+			end
+		end
+		if memo.watched and memo.watched[o] then
+			due[o] = true
+		end
+	end
+	-- Clears what the changes since the last reading reach.
+	local function clean()
+		if not next(dirty) and not next(left) then
+			return
+		elseif host.stylesAnything() then
+			forget()
+			return
+		end
+		local tops = {}
+		for o in dirty do
+			local top = reached(o)
+			if top then
+				tops[top] = true
+			end
+			if o.Parent then
+				clear(o.Parent)
+			end
+		end
+		for o in left do
+			local top = above(if arranges(o) then o else nil, o)
+			if top then
+				tops[top] = true
+			end
+			clear(o)
+		end
+		table.clear(dirty)
+		table.clear(left)
+		for top in tops do
+			local at = top.Parent
+			while at and not tops[at] do
+				at = at.Parent
+			end
+			if not at then
+				clear(top)
+				for _, o in top:GetDescendants() do
+					clear(o)
+				end
+			end
+		end
+	end
+	local function refresh()
+		local insets, now = headless.guiInsets, seen
+		local view, time = headless.viewport, env.time()
+		local a, b, c = insets and insets.Topbar, insets and insets.Controls, insets and insets.Device
+		if now[1] ~= view or now[2] ~= a or now[3] ~= b or now[4] ~= c then
+			forget()
+			seen = { view, a, b, c, time }
+		elseif now[5] ~= time then
+			now[5] = time
+			for o in memo.timed do
+				soil(o)
+			end
+			table.clear(memo.timed)
+		end
+		clean()
 	end
 	local function reading(fn)
 		return function(...)
@@ -215,6 +339,9 @@ return function(host, env, heartbeat)
 		if first == nil then
 			first = host.holdsAny(obj) and obj:FindFirstChildWhichIsA(class) or (host.styling.on and host.styledParts(obj, class)[1]) or false
 			firsts[obj] = first
+			if first then
+				counted(first, obj)
+			end
 		end
 		return first or nil
 	end
@@ -224,7 +351,7 @@ return function(host, env, heartbeat)
 	-- the area scale by it.
 	local function uiScale(obj)
 		local s = firstOf(obj, "UIScale")
-		return if s then math.max(s.Scale, 0) else 1
+		return if s then math.max(s.Scale, if obj:IsA("LayerCollector") then 1e-7 else 0) else 1
 	end
 	local function factorOf(obj)
 		local f = 1
@@ -289,7 +416,7 @@ return function(host, env, heartbeat)
 	-- What an object's border and UIPadding leave of its box. An Inset border lies in
 	-- the box and a Middle one half in it. Insets wider than the box leave the box they
 	-- cover past the other side.
-	local function inner(obj, origin, size, f)
+	local function inner(obj, origin, size, f, base)
 		local edge = if obj:IsA("GuiObject") and obj.BorderMode ~= Enum.BorderMode.Outline
 			then f * obj.BorderSizePixel * (if obj.BorderMode == Enum.BorderMode.Middle then 0.5 else 1)
 			else 0
@@ -298,7 +425,7 @@ return function(host, env, heartbeat)
 			origin += Vector2.one * edge
 			size -= Vector2.one * edge * 2
 		end
-		local tl, br = padding(obj, size, f)
+		local tl, br = padding(obj, base or size, f)
 		size -= tl + br
 		return origin + tl + size:Min(Vector2.zero), size:Abs()
 	end
@@ -308,8 +435,10 @@ return function(host, env, heartbeat)
 		out = out or {}
 		for _, child in parent:GetChildren() do
 			if child:IsA("GuiObject") then
+				counted(child, parent)
 				table.insert(out, child)
 			elseif child.ClassName == "Folder" then
+				counted(child, parent)
 				host.guiChildren(child, out)
 			end
 		end
@@ -406,18 +535,22 @@ return function(host, env, heartbeat)
 		return constrain(obj, sized(obj, box, f) / f, box / f) * f * uiScale(obj)
 	end
 	-- How far an object's layout or children reach in a box, with its padding.
-	local function extentIn(obj, box, f, avail)
+	local function extentIn(obj, box, f, avail, base)
 		local tl, br = padding(obj, box, f)
 		local room = box - tl - br
+		if avail then
+			local a, b = padding(obj, base, f)
+			avail -= a + b
+		end
 		local extent = Vector2.zero
 		local l = firstOf(obj, "UIGridStyleLayout")
 		if l then
-			return arrangeIn(l, Vector2.zero, room, f, nil, avail and avail - tl - br).content
+			return arrangeIn(l, Vector2.zero, room, f, nil, avail).content
 		else
 			for _, child in host.guiChildren(obj) do
 				if child:IsA("GuiObject") and prop(child, "Visible") then
 					local offset = scaled(prop(child, "Position"), room, f)
-					local s = sizeIn(child, room, f, nil, if avail then avail - tl - br else room)
+					local s = sizeIn(child, room, f, nil, avail or room)
 					extent = extent:Max(offset - prop(child, "AnchorPoint") * s + s)
 				end
 			end
@@ -433,7 +566,7 @@ return function(host, env, heartbeat)
 			not TEXT[prop(child, "ClassName")]
 			or prop(child, "TextScaled")
 			or holding(child)
-			or (auto ~= Enum.AutomaticSize.None and auto ~= Enum.AutomaticSize.Y)
+			or auto == Enum.AutomaticSize.XY
 		then
 			return Vector2.zero
 		end
@@ -442,9 +575,13 @@ return function(host, env, heartbeat)
 		if flexed and most.X == 0 and auto == Enum.AutomaticSize.Y then
 			most = Vector2.new(room.X, most.Y)
 		end
-		local text = textIn(child, most.X, math.huge):Min(most) * f * own
+		-- Text on one line gives up no space here.
+		local wraps = auto == Enum.AutomaticSize.Y or (auto == Enum.AutomaticSize.None and prop(child, "TextWrapped"))
+		local text = textIn(child, if wraps then most.X else math.huge, math.huge):Min(most) * f * own
 		if auto == Enum.AutomaticSize.Y then
 			return Vector2.new(text.X, 0)
+		elseif auto == Enum.AutomaticSize.X then
+			return Vector2.new(0, text.Y)
 		elseif not prop(child, "TextWrapped") then
 			return text
 		end
@@ -462,6 +599,13 @@ return function(host, env, heartbeat)
 		local limit = firstOf(obj, "UISizeConstraint")
 		return size:Max(tl + br + (if limit then limit.MinSize * f else Vector2.zero))
 	end
+	-- The room an object with a UIPadding has for one with nothing in it that sizes
+	-- itself: all its size along an axis it has no share of its own parent on, and
+	-- what the padding leaves otherwise.
+	local function within(obj, size, inside)
+		local its = prop(obj, "Size")
+		return Vector2.new(if its.X.Scale == 0 then size.X else inside.X, if its.Y.Scale == 0 then size.Y else inside.Y)
+	end
 	-- What an object holds when it is measured to size it or something above it, given
 	-- its size, the length it may take up on each axis and its padding's fixed part.
 	-- `wide` is the room its own text has, `flexed` the FillDirection of the flexing list
@@ -472,16 +616,17 @@ return function(host, env, heartbeat)
 	-- An automatic canvas, `canvas` large by its own size, is measured alike, but places
 	-- children in that size, and takes those with nothing in them at the frame's.
 	local single -- the wrapping list being measured on one line
-	local function measured(obj, d, avail, f, wide, canvas, flexed, plain)
+	local function measured(obj, d, avail, f, wide, canvas, flexed, plain, share)
 		local tl, br = padding(obj, d, f)
 		local insets = tl + br
+		share = share or (if canvas then d - insets else within(obj, d, d - insets))
 		local room = avail - insets
 		local extent = Vector2.zero
 		local l = firstOf(obj, "UIGridStyleLayout")
 		if l then
 			-- A flexing list measures a member that wraps, and sizes itself, on one line.
 			single = if flexed and l:IsA("UIListLayout") and l.Wraps and flexed == l.FillDirection then l else nil
-			extent = arrangeIn(l, Vector2.zero, room, f, if canvas then Vector2.zero else d - insets).content
+			extent = arrangeIn(l, Vector2.zero, room, f, if canvas then Vector2.zero else d - insets, nil, not canvas and share).content
 		else
 			for _, child in host.guiChildren(obj) do
 				if child:IsA("GuiObject") and prop(child, "Visible") then
@@ -492,14 +637,26 @@ return function(host, env, heartbeat)
 					-- One that sizes itself counts before it grows the second time.
 					local s, laid
 					if filled(child) then
-						s, laid = sizeIn(child, if canvas then Vector2.zero else d - insets, f, nil, room)
-						s = (laid or s):Max(holds(child, room - at, f))
+						s, laid = sizeIn(
+							child,
+							if canvas then Vector2.zero elseif holding(child) then d - insets else share,
+							f,
+							nil,
+							room,
+							nil,
+							false
+						)
+						s = (laid or s):Max(holds(child, if canvas then room - at else room - at:Max(Vector2.zero), f))
 					else
-						s = bare(child, d - insets, f)
+						s = bare(child, share, f)
 					end
 					if not canvas then
 						if not plain then
-							s = s:Max(written(child, room, f, flexed))
+							local text = written(child, room, f, flexed)
+							if text ~= Vector2.zero then
+								local tl, br = padding(child, s, f)
+								s = s:Max(text + tl + br)
+							end
 						end
 						if prop(child, "AutomaticSize") ~= Enum.AutomaticSize.Y then
 							s = cushioned(child, s, f)
@@ -522,11 +679,10 @@ return function(host, env, heartbeat)
 				and not (auto == Enum.AutomaticSize.XY and obj.Parent and firstOf(obj.Parent, "UIGridStyleLayout"))
 			if not none then
 				-- Lines past the height there is do not count. Text on one line may give up a
-				-- space to fit the room, unless it is cut short.
+				-- space to fit the room, or is cut short in it.
 				local width = if bound
 					then math.max(0, space.X)
-					elseif obj.TextTruncate == Enum.TextTruncate.None then math.max(0, (wide or avail).X)
-					else math.huge
+					else math.max(0, (wide or avail).X)
 				local height = if auto == Enum.AutomaticSize.X or prop(obj, "TextWrapped")
 					then math.max(0, space.Y)
 					else math.huge
@@ -553,10 +709,23 @@ return function(host, env, heartbeat)
 		if child:IsA("ScrollingFrame") or not firstOf(child, "GuiObject") then
 			return Vector2.zero
 		end
-		-- One that does not size itself takes its scales twice over.
-		local size = sizeIn(child, room, f)
-		if prop(child, "AutomaticSize") == Enum.AutomaticSize.None then
-			size = sizeIn(child, size, f)
+		-- An axis that does not size itself takes its scale twice over, without a layout.
+		local size, auto = sizeIn(child, room, f), prop(child, "AutomaticSize")
+		if auto ~= Enum.AutomaticSize.XY and not firstOf(child, "UIGridStyleLayout") then
+			local again = sizeIn(child, size, f)
+			size = Vector2.new(
+				if auto == Enum.AutomaticSize.X then size.X else again.X,
+				if auto == Enum.AutomaticSize.Y then size.Y else again.Y
+			)
+		end
+		-- A negative offset counts here.
+		if auto ~= Enum.AutomaticSize.None then
+			local offset = prop(child, "Size")
+			size += f
+				* Vector2.new(
+					if auto ~= Enum.AutomaticSize.Y then math.min(offset.X.Offset, 0) else 0,
+					if auto ~= Enum.AutomaticSize.X then math.min(offset.Y.Offset, 0) else 0
+				)
 		end
 		return measured(child, size, size, f * uiScale(child), nil, nil, nil, true)
 	end
@@ -566,7 +735,7 @@ return function(host, env, heartbeat)
 	-- then grows once more to hold them, without its padding. `given` is a size its
 	-- layout sets, `least` one it is at least measured at, and `reach` its Size in all
 	-- the area.
-	local function automatic(obj, d, f, avail, measure, given, parent, least, flexed, shared, reach)
+	local function automatic(obj, d, f, avail, measure, given, parent, least, flexed, shared, reach, share)
 		local auto = prop(obj, "AutomaticSize")
 		local grown = measuring[obj]
 		if grown then
@@ -584,7 +753,7 @@ return function(host, env, heartbeat)
 			local most = along(constrain(obj, avail, parent), if given or shared or not reach then d else d:Min(reach))
 			-- Text takes the length the axes that do not size themselves would have in all
 			-- the area.
-			local wide = if TEXT[prop(obj, "ClassName")] then along(avail / uiScale(obj), if given then d else measure) else nil
+			local wide = if TEXT[prop(obj, "ClassName")] then along(avail / uiScale(obj), if given then d elseif shared or not reach then measure else reach) else nil
 			if wide then
 				if auto == Enum.AutomaticSize.Y and avail.X < 0 then
 					wide = Vector2.new(0, wide.Y)
@@ -595,7 +764,7 @@ return function(host, env, heartbeat)
 				end
 			end
 			local content = if filled(obj)
-				then measured(obj, measure * f, most * f, f, wide and wide * f, nil, flexed) / f
+				then measured(obj, measure * f, most * f, f, wide and wide * f, nil, flexed, nil, share and share * f) / f
 				else measure
 			if least then
 				content = content:Max(least)
@@ -623,9 +792,19 @@ return function(host, env, heartbeat)
 					box = along((content - insets):Min(limit.MaxSize):Max(box - insets) + insets, box)
 				end
 			end
+			-- In a grid's cell what it holds is laid out in the cell, or its Size in that.
+			if given and obj.Parent and firstOf(obj.Parent, "UIGridLayout") then
+				box = constrain(obj, along(d:Max(sized(obj, d * f, f) / f), d), parent)
+			end
 			measuring[obj] = box
 			-- In a grid's cell only the cell and what it holds then count.
-			return { along((if given then constrain(obj, d, parent) else shown):Max(extentIn(obj, box * f, f, most * f) / f), shown), box, most, wide }
+			return {
+				along((if given then constrain(obj, d, parent) else shown):Max(extentIn(obj, box * f, f, most * f, d * f) / f), shown),
+				box,
+				most,
+				-- Whether its text fits counts the length its Size has wherever it is.
+				if wide and reach and not given then along(wide, reach / uiScale(obj)) else wide,
+			}
 		end)
 		measuring[obj] = nil
 		if not ok then
@@ -655,7 +834,7 @@ return function(host, env, heartbeat)
 	-- An object's size in an area of the given size and factor: its Size, or a
 	-- layout's, constrained and grown in unscaled pixels, then scaled by the area's
 	-- factor and its own UIScale.
-	function sizeIn(obj, box, f, given, avail, shared)
+	function sizeIn(obj, box, f, given, avail, shared, whole)
 		if f <= 0 then
 			return Vector2.zero
 		end
@@ -666,17 +845,27 @@ return function(host, env, heartbeat)
 		end
 		uncertain(obj, grows)
 		avail = avail or box
-		local function based(area)
+		local around = obj.Parent
+		local above = if around and around:IsA("GuiObject") then prop(around, "AutomaticSize") else Enum.AutomaticSize.None
+		local nestsX = above == Enum.AutomaticSize.X or above == Enum.AutomaticSize.XY
+		local nestsY = above == Enum.AutomaticSize.Y or above == Enum.AutomaticSize.XY
+		local offset = prop(obj, "Size")
+		local less = Vector2.new(math.min(offset.X.Offset, 0), math.min(offset.Y.Offset, 0))
+		-- Nor with nothing in it in a list that wraps.
+		local lines = shared and not holding(obj) and firstOf(around, "UIListLayout")
+		local wraps = lines and lines.Wraps
+		local function based(area, all)
 			local d = given or sized(obj, area, f)
 			if given then
 				return limited(obj, d / f)
 			end
-			-- A negative offset does not shrink an axis that sizes itself.
-			local offset = prop(obj, "Size")
+			-- A negative offset does not shrink an axis that sizes itself, unless its
+			-- parent sizes itself there too, when that is measured.
+			local counts = all or whole == false
 			d -= f
 				* Vector2.new(
-					if auto ~= Enum.AutomaticSize.Y then math.min(offset.X.Offset, 0) else 0,
-					if auto ~= Enum.AutomaticSize.X then math.min(offset.Y.Offset, 0) else 0
+					if auto ~= Enum.AutomaticSize.Y and not (nestsX and counts) and not wraps then less.X else 0,
+					if auto ~= Enum.AutomaticSize.X and not (nestsY and counts) and not wraps then less.Y else 0
 				)
 			return limited(obj, d / f)
 		end
@@ -684,16 +873,23 @@ return function(host, env, heartbeat)
 		local flexed = shared ~= nil and shared ~= true and not given and holding(obj) and shared
 		local free = if given then avail else beside(obj, avail, f)
 		local function widened(area)
-			local size = if flexed then limited(obj, sized(obj, area, f) / f) else based(area)
-			local tl, br = padding(obj, size * f, f)
-			local insets = tl + br
-			if auto == Enum.AutomaticSize.Y or insets == Vector2.zero or firstOf(obj, "UIGridStyleLayout") then
-				return size
-			end
-			local grown = limited(obj, sized(obj, area - insets, f) / f) + insets / f
-			return Vector2.new(grown.X, if auto == Enum.AutomaticSize.X then size.Y else grown.Y)
+			return if flexed then limited(obj, sized(obj, area, f) / f) else based(area, true)
 		end
 		local d = based(box)
+		-- One that sizes itself shares out what its Size gives in the area its padding
+		-- leaves to those in it with nothing in them.
+		local share
+		if firstOf(obj, "UIPadding") and not given then
+			local unit = f * own
+			local tl, br = padding(obj, d * unit, unit)
+			local first = limited(obj, sized(obj, free - (tl + br) / own, f) / f)
+			local size = d * unit
+			local inside = within(obj, size, size - tl - br) / unit
+			share = Vector2.new(
+				if auto ~= Enum.AutomaticSize.Y then first.X else inside.X,
+				if auto ~= Enum.AutomaticSize.X then first.Y else inside.Y
+			)
+		end
 		-- A flexing list drops the scales of the axes a member sizes itself on.
 		if flexed then
 			local offset = prop(obj, "Size")
@@ -712,8 +908,10 @@ return function(host, env, heartbeat)
 				elseif shared and not given then limited(obj, sized(obj, avail, f) / f)
 				else based(box), given, box / f, if shared and not given and TEXT[prop(obj, "ClassName")]
 				then limited(obj, sized(obj, avail, f) / f)
-				else nil, flexed, flexed, limited(obj, sized(obj, avail, f) / f))
-		return size * f * own, room * f * own, most * f * own, wide and wide * f * own
+				-- With nothing in it, it is at least its share of its parent, padding and all.
+				elseif whole and not given and not holding(obj) then limited(obj, sized(obj, whole, f) / f)
+				else nil, flexed, flexed, limited(obj, sized(obj, avail, f) / f), share)
+		return size * f * own, room * f * own, most * f * own, wide and wide * f * own, d * f * own, share and share * f * own
 	end
 	-- A visible GuiObject beside a UIListLayout or UIGridLayout is placed by it.
 	local function placer(obj)
@@ -736,7 +934,7 @@ return function(host, env, heartbeat)
 	end
 	-- The size of the face a SurfaceGui draws on, in pixels.
 	local function surface(gui)
-		memo.placed = true
+		memo.world[gui] = true
 		local part = gui.Adornee or gui.Parent
 		if gui.SizingMode ~= Enum.SurfaceGuiSizingMode.PixelsPerStud or not (part and part:IsA("BasePart")) then
 			return gui.CanvasSize
@@ -749,7 +947,7 @@ return function(host, env, heartbeat)
 	-- A BillboardGui's Size counts studs as seen from its distance plus pixels, to
 	-- the half pixel, and is nothing behind the camera or past MaxDistance.
 	local function billboard(gui)
-		memo.timed, memo.placed = true, true
+		memo.timed[gui], memo.world[gui] = true, true
 		local at = gui.Adornee or gui.Parent
 		if at and at:IsA("Model") then
 			at = at:GetPivot().Position
@@ -776,14 +974,31 @@ return function(host, env, heartbeat)
 		end
 		return Vector2.new(half(s.X.Scale * stud + s.X.Offset), half(s.Y.Scale * stud + s.Y.Offset))
 	end
+	-- The interface that holds what is right in an instance, or in Folders in it.
+	local function collector(at)
+		while at and not at:IsA("GuiBase2d") do
+			at = at.Parent
+		end
+		return at ~= nil and at:IsA("LayerCollector")
+	end
+	function host.screenless(obj)
+		return not host.contextOf(obj) and (not headless.viewport or host.anyClient == true and obj:IsDescendantOf(game))
+	end
+	-- Whether it is one whose UIScale leaves its children's scales alone.
+	function host.scaledArea(at)
+		while at and not at:IsA("GuiBase2d") do
+			at = at.Parent
+		end
+		return at ~= nil and at:IsA("LayerCollector") and uiScale(at) ~= 1 and not firstOf(at, "UIGridStyleLayout")
+	end
 	local shown = {}
 	function layout(obj, size)
 		if obj:IsA("SurfaceGui") then
 			return if size then surface(obj) else Vector2.zero
 		end
 		-- A server has no screen: its ScreenGuis are 800 by 600 and its BillboardGuis
-		-- empty, unless a test sets headless.viewport.
-		if obj:IsA("LayerCollector") and not headless.viewport and not host.contextOf(obj) then
+		-- empty, unless a test without clients sets headless.viewport.
+		if obj:IsA("LayerCollector") and host.screenless(obj) then
 			return if size and obj:IsA("ScreenGui") then Vector2.new(800, 600) else Vector2.zero
 		end
 		if obj:IsA("ScreenGui") then
@@ -820,8 +1035,28 @@ return function(host, env, heartbeat)
 		-- Styled values, and explicitly set ones, place the object.
 		-- What a layout hides keeps its cell's size, or a table's all.
 		local by = if prop(obj, "Visible") or not obj.Parent then nil else firstOf(obj.Parent, "UIGridStyleLayout")
+		local given
+		if avail and whole and obj.Parent and collector(obj.Parent) then
+			-- A SizeConstraint and an aspect ratio go by the scaled area.
+			local auto = prop(obj, "AutomaticSize") ~= Enum.AutomaticSize.None
+			local free = prop(obj, "SizeConstraint") == Enum.SizeConstraint.RelativeXY
+			given = if auto then nil else sized(obj, if free then whole else avail, f)
+			whole = if auto and free then whole else avail
+		end
 		if by and by:IsA("UIListLayout") and flexes(by) then
 			return if size then Vector2.zero else origin
+		end
+		local padded
+		local around = obj.Parent
+		if
+			around
+			and prop(obj, "AutomaticSize") ~= Enum.AutomaticSize.None
+			and around:IsA("GuiObject")
+			and not around:IsA("ScrollingFrame")
+			and firstOf(around, "UIPadding")
+		then
+			local size, _, _, base, share = roomOf(around)
+			padded = share or within(around, base or size, whole or box)
 		end
 		local s = sizeIn(
 			obj,
@@ -830,8 +1065,10 @@ return function(host, env, heartbeat)
 			if by and by:IsA("UIGridLayout")
 				then scaled(by.CellSize, box, f)
 				elseif by and by:IsA("UITableLayout") then box
-				else nil,
-			if prop(obj, "Visible") then avail else nil
+				else given,
+			if prop(obj, "Visible") then avail else nil,
+			nil,
+			padded
 		)
 		if size then
 			return s
@@ -859,11 +1096,26 @@ return function(host, env, heartbeat)
 						then Vector2.new(hit.most.X, size.Y)
 						else Vector2.new(size.X, hit.most.Y)
 				elseif hit.r == size and hit.room then
-					return hit.room, hit.most, hit.wide
+					return hit.room, hit.most, hit.wide, hit.base, hit.share
 				end
 			end
 		end
 		return size
+	end
+	-- Whether an object is measured to size what holds it, other than by a layout.
+	function host.measuredText(obj)
+		local at = obj.Parent
+		return at ~= nil and at:IsA("GuiObject") and grows(at) and not firstOf(at, "UIGridStyleLayout")
+	end
+	-- And whether a list in one that sizes itself both ways holds text only as high as it needs.
+	function host.linedText(obj)
+		local at = obj.Parent
+		return at ~= nil
+			and at:IsA("GuiObject")
+			and prop(at, "AutomaticSize") == Enum.AutomaticSize.XY
+			and prop(obj, "AutomaticSize") == Enum.AutomaticSize.Y
+			and not obj.TextWrapped
+			and firstOf(at, "UIListLayout") ~= nil
 	end
 	-- The room the text of an object that sizes itself was measured in.
 	host.textRoom = reading(function(obj)
@@ -877,7 +1129,12 @@ return function(host, env, heartbeat)
 	function area(obj)
 		if obj:IsA("ScrollingFrame") then
 			local canvas, f = canvasOf(obj), factorOf(obj)
-			local origin, box = inner(obj, layout(obj, false) - (if host.pulled[obj] then obj.CanvasPosition else obj.CanvasPosition:Min(canvas.limit)), canvas.box, f)
+			local at = if host.pulled[obj] then obj.CanvasPosition else obj.CanvasPosition:Min(canvas.limit)
+			-- One that does not show scrolls nothing.
+			if not prop(obj, "Visible") then
+				at = Vector2.zero
+			end
+			local origin, box = inner(obj, layout(obj, false) - at, canvas.box, f)
 			-- Along an axis its canvas grows on, scales count the whole frame. Without a
 			-- layout sizes count that on both axes.
 			local whole = canvas.whole
@@ -895,14 +1152,23 @@ return function(host, env, heartbeat)
 				if canvas.keeps == Vector2.zero then nil else whole - canvas.keeps - tl - br,
 				if firstOf(obj, "UIGridStyleLayout") then nil else whole
 		elseif obj:IsA("LayerCollector") then
-			return layout(obj, false), layout(obj, true) * uiScale(obj), factorOf(obj)
+			-- Its UIScale scales the area a layout, a canvas or wrapping text has. Else sizes
+			-- count its own size less its padding, and places that less the padding unscaled.
+			local size, f = layout(obj, true), factorOf(obj)
+			local wide = size * f
+			local origin, box = inner(obj, layout(obj, false), wide, f)
+			if firstOf(obj, "UIGridStyleLayout") or f == 1 then
+				return origin, box, f
+			end
+			local tl, br = padding(obj, wide, f)
+			return origin, size - (tl + br) / f, f, box, size - tl - br
 		elseif obj:IsA("GuiBase2d") then
 			local f, origin = factorOf(obj), layout(obj, false)
-			local size, most = roomOf(obj)
+			local size, most, _, base = roomOf(obj)
 			if most then
-				local _
-				local _, held = inner(obj, origin, most, f)
-				local tl, br = padding(obj, most, f)
+				-- Its padding is a share of the size it had, not of all the room.
+				local _, held = inner(obj, origin, most, f, base)
+				local tl, br = padding(obj, base or most, f)
 				local signed = most - tl - br
 				most = Vector2.new(if signed.X < 0 then signed.X else held.X, if signed.Y < 0 then signed.Y else held.Y)
 			end
@@ -933,6 +1199,7 @@ return function(host, env, heartbeat)
 		end
 		for i, child in holder(l):GetChildren() do
 			if child:IsA("GuiObject") and prop(child, "Visible") then
+				counted(child, child.Parent)
 				table.insert(list, { obj = child, i = i })
 			end
 		end
@@ -1048,7 +1315,7 @@ return function(host, env, heartbeat)
 			or l.VerticalFlex ~= Enum.UIFlexAlignment.None
 			or l.ItemLineAlignment ~= Enum.ItemLineAlignment.Automatic
 	end
-	local function arrangeList(l, origin, box, list, f, now, avail)
+	local function arrangeList(l, origin, box, list, f, now, avail, whole)
 		local vertical = l.FillDirection == Enum.FillDirection.Vertical
 		local main, cross = if vertical then "Y" else "X", if vertical then "X" else "Y"
 		local mainAlign = if vertical then l.VerticalAlignment else l.HorizontalAlignment
@@ -1056,7 +1323,7 @@ return function(host, env, heartbeat)
 		local mainFlex = if vertical then l.VerticalFlex else l.HorizontalFlex
 		local crossFlex = if vertical then l.HorizontalFlex else l.VerticalFlex
 		local function padding(axis)
-			return (now or box)[axis] * l.Padding.Scale + f * l.Padding.Offset
+			return (whole or now or box)[axis] * l.Padding.Scale + f * l.Padding.Offset
 		end
 		local pad, between = padding(main), padding(cross)
 		local lines, line = {}, nil
@@ -1084,9 +1351,9 @@ return function(host, env, heartbeat)
 				-- Text alone counts as nothing in it.
 				local size, laid
 				if not holding(e.obj) then
-					size, laid = sizeIn(e.obj, box, f, nil, box, shares)
+					size, laid = sizeIn(e.obj, box, f, nil, box, shares, false)
 				elseif prop(e.obj, "AutomaticSize") ~= Enum.AutomaticSize.None then
-					size, laid = sizeIn(e.obj, now, f, nil, box, shares)
+					size, laid = sizeIn(e.obj, now, f, nil, box, shares, false)
 				else
 					size = sizeIn(e.obj, vector(main, box[main], now[cross]), f)
 				end
@@ -1116,7 +1383,7 @@ return function(host, env, heartbeat)
 			if now and not filled(e.obj) then
 				size = bare(e.obj, room, f)
 			else
-				size, laid = sizeIn(e.obj, room, f, nil, avail or box, shares)
+				size, laid = sizeIn(e.obj, room, f, nil, avail or box, shares, if now then false else nil)
 			end
 			local own = uiScale(e.obj)
 			if flexing and not now and own > 0 then
@@ -1209,7 +1476,14 @@ return function(host, env, heartbeat)
 									e.obj,
 									box,
 									f,
-									vector(main, e.size[main], sized(e.obj, box, f)[cross]),
+									vector(
+										main,
+										e.size[main],
+										math.max(
+											sized(e.obj, box, f)[cross],
+											if holding(e.obj) then 0 else sized(e.obj, avail or box, f)[cross]
+										)
+									),
 									vector(main, e.size[main], (avail or box)[cross]),
 									true
 								)
@@ -1252,6 +1526,16 @@ return function(host, env, heartbeat)
 			total += ln.length
 		end
 		local content = vector(main, longest, total + between * math.max(#lines - 1, 0))
+		if now and lines[1] and not lines[2] and longest > box[main] then
+			-- Members that shrink do so to what room there is.
+			local shrinks = false
+			for _, e in list do
+				shrinks = shrinks or e.shrink > 0
+			end
+			if shrinks then
+				content = vector(main, math.max(box[main], 0), content[cross])
+			end
+		end
 		if now and flexing and lines[1] then
 			-- Flexing decides how far members reach across the line.
 			local auto = prop(holder(l), "AutomaticSize")
@@ -1259,7 +1543,7 @@ return function(host, env, heartbeat)
 				then math.max(longest, now[main])
 				elseif auto == Enum.AutomaticSize.XY or auto == Enum.AutomaticSize[main] then box[main]
 				else now[main]
-			local flexed = arrangeIn(l, origin, vector(main, length, box[cross]), f, nil, box).content
+			local flexed = arrangeIn(l, origin, vector(main, length, if crossFlex == Enum.UIFlexAlignment.Fill then math.max(now[cross], content[cross]) else box[cross]), f, nil, box).content
 			content = vector(main, content[main], flexed[cross])
 		end
 		if now or not lines[1] then
@@ -1276,7 +1560,7 @@ return function(host, env, heartbeat)
 				local free = ln.length - e.size[cross]
 				local c = offset
 					+ (
-						if within == "Start" or within == "Stretch" then 0
+						if within == "Start" or (within == "Stretch" and free <= 0) then 0
 						elseif within == "Center" then free / 2
 						elseif within == "End" then free
 						else align(crossAlign, free)
@@ -1293,7 +1577,11 @@ return function(host, env, heartbeat)
 	-- as hold it, on the next line if this one has too few left, and it sits in the
 	-- middle of them. Members go on from the last one, so cells it skipped stay empty.
 	local function arrangeGrid(l, origin, box, list, f, avail)
-		local cell, gap = scaled(l.CellSize, box, f):Max(Vector2.one * f), scaled(l.CellPadding, box, f)
+		-- Constraints in the layout itself hold for its cells.
+		local function cellIn(room)
+			return constrain(l, scaled(l.CellSize, room, f):Max(Vector2.one * f) / f, room / f) * f
+		end
+		local cell, gap = cellIn(box), scaled(l.CellPadding, box, f)
 		local horizontal = l.FillDirection == Enum.FillDirection.Horizontal
 		local main, cross = if horizontal then "X" else "Y", if horizontal then "Y" else "X"
 		local step = cell + gap
@@ -1317,7 +1605,7 @@ return function(host, env, heartbeat)
 		end
 		local longest, lines, m, c = 0, 0, 0, 0
 		for _, e in list do
-			e.size = sizeIn(e.obj, box, f, cell, if avail then scaled(l.CellSize, avail, f):Max(Vector2.one * f) else cell)
+			e.size = sizeIn(e.obj, box, f, cell, if avail then cellIn(avail) else cell)
 			local own = uiScale(e.obj)
 			local bare = constrain(e.obj, cell / f, box / f) * f
 			local limit = firstOf(e.obj, "UISizeConstraint")
@@ -1328,9 +1616,16 @@ return function(host, env, heartbeat)
 				if
 					not firstOf(e.obj, "UIAspectRatioConstraint")
 					and (bare.X > cell.X + 1e-6 or bare.Y > cell.Y + 1e-6)
-					and prop(e.obj, "AutomaticSize") == Enum.AutomaticSize.None
 				then
+					local auto = prop(e.obj, "AutomaticSize")
+					local grown = e.size
 					e.size = bare * own
+					if auto ~= Enum.AutomaticSize.None then
+						e.size = Vector2.new(
+							if auto ~= Enum.AutomaticSize.Y then math.max(grown.X, e.size.X) else e.size.X,
+							if auto ~= Enum.AutomaticSize.X then math.max(grown.Y, e.size.Y) else e.size.Y
+						)
+					end
 				end
 			end
 			e.along, e.across = span(bare, main), span(bare, cross)
@@ -1591,7 +1886,7 @@ return function(host, env, heartbeat)
 		local st = pageState(l)
 		local a = st.anim
 		if a then
-			memo.timed = true
+			memo.timed[l] = true
 			local alpha = math.clamp((env.time() - a.t0) / a.time, 0, 1)
 			local eased = game:GetService("TweenService"):GetValue(alpha, a.style, a.direction)
 			return a.from + (a.to - a.from) * eased
@@ -1635,7 +1930,7 @@ return function(host, env, heartbeat)
 	-- A layout's members placed in an area. When they are measured to size their
 	-- parent, the area is what they may take up and now is the parent's own. avail is
 	-- what an automatically sized parent's members may take up.
-	function arrangeIn(l, origin, box, f, now, avail)
+	function arrangeIn(l, origin, box, f, now, avail, whole)
 		local list = members(l)
 		if l:IsA("UIGridLayout") then
 			return arrangeGrid(l, origin, box, list, f, avail)
@@ -1644,7 +1939,7 @@ return function(host, env, heartbeat)
 		elseif l:IsA("UITableLayout") then
 			return arrangeTable(l, origin, box, list, f, now)
 		end
-		return arrangeList(l, origin, box, list, f, now, avail)
+		return arrangeList(l, origin, box, list, f, now, avail, whole)
 	end
 	-- The pages crossing the parent's box.
 	local function shownPages(l)
@@ -1832,6 +2127,9 @@ return function(host, env, heartbeat)
 		local place, canvas = Vector2.zero, nil
 		if parent and parent:IsA("GuiBase2d") then
 			local _, padded = area(parent)
+			if parent:IsA("LayerCollector") then
+				padded = layout(parent, true) * uiScale(parent)
+			end
 			place = layout(parent, true):Abs()
 			canvas = canvasIn(sf.CanvasSize, padded * own, f)
 			if parent:IsA("LayerCollector")
@@ -1928,9 +2226,9 @@ return function(host, env, heartbeat)
 		area = reading(memoized("area", rawArea))
 		arrange = reading(memoized("arrange", rawArrange))
 		canvasOf = reading(memoized("canvas", rawCanvas))
-		sizeIn = function(obj, box, f, given, avail, shared)
+		sizeIn = function(obj, box, f, given, avail, shared, whole)
 			if memo.depth == 0 then
-				return rawSize(obj, box, f, given, avail, shared)
+				return rawSize(obj, box, f, given, avail, shared, whole)
 			end
 			local slot = memo.cache[memo.ctx]
 			if not slot then
@@ -1948,13 +2246,26 @@ return function(host, env, heartbeat)
 				sizes[obj] = known
 			end
 			for _, hit in known do
-				if hit.box == box and hit.f == f and hit.given == given and hit.avail == avail and hit.shared == shared then
-					return hit.r, hit.room, hit.most, hit.wide
+				if hit.box == box and hit.f == f and hit.given == given and hit.avail == avail and hit.shared == shared and hit.whole == whole then
+					return hit.r, hit.room, hit.most, hit.wide, hit.base, hit.share
 				end
 			end
-			local r, room, most, wide = rawSize(obj, box, f, given, avail, shared)
-			table.insert(known, { shared = shared, box = box, f = f, given = given, avail = avail, r = r, room = room, most = most, wide = wide })
-			return r, room, most, wide
+			local r, room, most, wide, base, share = rawSize(obj, box, f, given, avail, shared, whole)
+			table.insert(known, {
+				shared = shared,
+				whole = whole,
+				box = box,
+				f = f,
+				given = given,
+				avail = avail,
+				r = r,
+				room = room,
+				most = most,
+				wide = wide,
+				base = base,
+				share = share,
+			})
+			return r, room, most, wide, base, share
 		end
 	end
 	host.derive("UIGridStyleLayout", {
@@ -2053,16 +2364,18 @@ return function(host, env, heartbeat)
 			"AbsoluteCellSize",
 			"AbsoluteCellCount",
 			"AbsoluteCanvasSize",
+			"CanvasPosition",
 			"AbsoluteWindowSize",
 			"TextBounds",
 			"TextFits",
 			"OpenTypeFeaturesError",
 		}
 		local TEXT_FIRST = table.clone(ORDER)
-		table.insert(TEXT_FIRST, 1, table.remove(TEXT_FIRST, 9))
+		table.insert(TEXT_FIRST, 1, table.remove(TEXT_FIRST, 10))
 		-- What each object counted as at the latest frame, by property, and since when
 		-- each has been where it is.
 		local watched, conn, placed = host.byObject(), nil, setmetatable({}, { __mode = "k" })
+		memo.watched = watched
 		local last
 		local function nothing(o, name)
 			if name == "TextFits" or name == "OpenTypeFeaturesError" then
@@ -2121,16 +2434,36 @@ return function(host, env, heartbeat)
 			busy, last = true, memo.changes
 			placed = setmetatable({}, { __mode = "k" })
 			local news = {}
-			for o, was in host.eachKept(watched) do
+			local list
+			if allDue then
+				list = host.eachKept(watched)
+			else
+				list = {}
+				for o in due do
+					list[o] = rawget(watched, o)
+				end
+			end
+			due, allDue = {}, false
+			for o, was in list do
 				local screen = o:FindFirstAncestorWhichIsA("LayerCollector")
 				if host.isDestroyed(o) or not o:FindFirstAncestorOfClass("DataModel") then
 					host.keep(watched, o, nil)
 				elseif screen and not screen.Enabled then
+					due[o] = true
 					continue
 				elseif o:IsA("GuiBase2d") or (o.Parent and o.Parent:IsA("GuiBase2d")) then
 					local one
 					for _, name in if was.TextBounds ~= nil and o.AutomaticSize ~= Enum.AutomaticSize.None then TEXT_FIRST else ORDER do
-						if was[name] ~= nil then
+						if name == "CanvasPosition" and was[name] then
+							-- A canvas that shrank takes its position along.
+							if not host.pulled[o] and o.CanvasPosition ~= o.CanvasPosition:Min(host.canvasLimit(o)) then
+								if not one then
+									one = { o = o }
+									table.insert(news, one)
+								end
+								table.insert(one, name)
+							end
+						elseif was[name] ~= nil then
 							local now = o[name]
 							if now ~= was[name] then
 								was[name] = now
@@ -2147,7 +2480,9 @@ return function(host, env, heartbeat)
 			busy = false
 			for _, one in if news[2] then inTree(news) else news do
 				for _, name in one do
-					if name ~= one.o then
+					if name == "CanvasPosition" then
+						one.o.CanvasPosition = one.o.CanvasPosition:Min(host.canvasLimit(one.o))
+					elseif name ~= one.o then
 						host.event(one.o, "Changed"):fire(name)
 						host.event(one.o, name):fire()
 					end
@@ -2180,8 +2515,11 @@ return function(host, env, heartbeat)
 			end
 			-- Before its first layout it is empty.
 			busy = true
-			if placed[o] == env.time() then
+			if name == "CanvasPosition" then
+				st[name] = true
+			elseif placed[o] == env.time() then
 				st[name] = nothing(o, name)
+				due[o] = true
 			else
 				st[name] = o[name]
 			end
@@ -2190,8 +2528,17 @@ return function(host, env, heartbeat)
 				conn, host.phases.layout = heartbeat:Connect(function() end), step
 			end
 		end
+		local afterCanvas = host.afterWrite.CanvasPosition
+		host.afterWrite.CanvasPosition = function(o, v, ...)
+			if afterCanvas then
+				afterCanvas(o, v, ...)
+			end
+			if v ~= Vector2.zero and host.contextOf(o) then
+				watch(o, "CanvasPosition")
+			end
+		end
 		local function live(o, name)
-			for class in string.gmatch(LIVE[name], "%a+") do
+			for class in string.gmatch(LIVE[name] or "", "%a+") do
 				if o:IsA(class) then
 					return true
 				end
@@ -2223,7 +2570,7 @@ return function(host, env, heartbeat)
 		end
 		host.watchChanges(function(o, key, same)
 			noted(o, key, same)
-		end)
+		end, nil, moves)
 		host.watchChanges(function(o)
 			if o:IsA("GuiBase2d") or o:IsA("BasePlayerGui") or o:IsA("UIGridStyleLayout") then
 				if not onClient(o) then

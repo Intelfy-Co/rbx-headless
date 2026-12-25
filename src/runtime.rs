@@ -10,6 +10,110 @@ use std::{
     path::Path,
 };
 
+// The scripts of the legacy chat, by name: see oldchat.luau.
+const LEGACY_CHAT: [(&str, &str); 37] = [
+    ("BubbleChat", include_str!("legacychat/BubbleChat.luau")),
+    ("ChatChannel", include_str!("legacychat/ChatChannel.luau")),
+    (
+        "ChatCommandsTeller",
+        include_str!("legacychat/ChatCommandsTeller.luau"),
+    ),
+    (
+        "ChatConstants",
+        include_str!("legacychat/ChatConstants.luau"),
+    ),
+    (
+        "ChatFloodDetector",
+        include_str!("legacychat/ChatFloodDetector.luau"),
+    ),
+    (
+        "ChatLocalization",
+        include_str!("legacychat/ChatLocalization.luau"),
+    ),
+    ("ChatMain", include_str!("legacychat/ChatMain.luau")),
+    (
+        "ChatMessageValidator",
+        include_str!("legacychat/ChatMessageValidator.luau"),
+    ),
+    ("ChatScript", include_str!("legacychat/ChatScript.luau")),
+    ("ChatService", include_str!("legacychat/ChatService.luau")),
+    (
+        "ChatServiceRunner",
+        include_str!("legacychat/ChatServiceRunner.luau"),
+    ),
+    ("ChatSettings", include_str!("legacychat/ChatSettings.luau")),
+    (
+        "ClearMessages",
+        include_str!("legacychat/ClearMessages.luau"),
+    ),
+    ("CommandUtil", include_str!("legacychat/CommandUtil.luau")),
+    ("CreatorUtil", include_str!("legacychat/CreatorUtil.luau")),
+    (
+        "DefaultChatMessage",
+        include_str!("legacychat/DefaultChatMessage.luau"),
+    ),
+    (
+        "DeveloperConsole",
+        include_str!("legacychat/DeveloperConsole.luau"),
+    ),
+    (
+        "DisplayNameHelpers",
+        include_str!("legacychat/DisplayNameHelpers.luau"),
+    ),
+    (
+        "ExtraDataInitializer",
+        include_str!("legacychat/ExtraDataInitializer.luau"),
+    ),
+    (
+        "FriendJoinNotifier",
+        include_str!("legacychat/FriendJoinNotifier.luau"),
+    ),
+    ("GetVersion", include_str!("legacychat/GetVersion.luau")),
+    ("InProgress", include_str!("legacychat/InProgress.luau")),
+    ("MeCommand", include_str!("legacychat/MeCommand.luau")),
+    (
+        "MeCommandMessage",
+        include_str!("legacychat/MeCommandMessage.luau"),
+    ),
+    ("MuteSpeaker", include_str!("legacychat/MuteSpeaker.luau")),
+    ("PlayEmote", include_str!("legacychat/PlayEmote.luau")),
+    (
+        "PrivateMessaging",
+        include_str!("legacychat/PrivateMessaging.luau"),
+    ),
+    (
+        "SetCoreMessage",
+        include_str!("legacychat/SetCoreMessage.luau"),
+    ),
+    ("Speaker", include_str!("legacychat/Speaker.luau")),
+    (
+        "SwallowGuestChat",
+        include_str!("legacychat/SwallowGuestChat.luau"),
+    ),
+    (
+        "SwitchChannel",
+        include_str!("legacychat/SwitchChannel.luau"),
+    ),
+    (
+        "SystemMessage",
+        include_str!("legacychat/SystemMessage.luau"),
+    ),
+    ("TeamChat", include_str!("legacychat/TeamChat.luau")),
+    (
+        "UnknownMessage",
+        include_str!("legacychat/UnknownMessage.luau"),
+    ),
+    ("Util", include_str!("legacychat/Util.luau")),
+    (
+        "WelcomeMessage",
+        include_str!("legacychat/WelcomeMessage.luau"),
+    ),
+    (
+        "WhisperMessage",
+        include_str!("legacychat/WhisperMessage.luau"),
+    ),
+];
+
 // Only numeric model files in the configured directory are exposed to Luau.
 // No path supplied by game code is ever opened.
 pub fn local_models(root: &Path) -> Result<std::collections::BTreeMap<u64, std::path::PathBuf>> {
@@ -401,6 +505,24 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     // whole whenever it has grown by an eighth of the limit since.
     let limit = args.heap_mib as usize * 1024 * 1024;
     let kept = std::cell::Cell::new(0);
+    // Memory that a script's own threads take, for SceneAnalysisService.
+    host.set(
+        "setMemoryGroup",
+        lua.create_function(|lua, name: String| lua.set_memory_category(&name))?,
+    )?;
+    host.set(
+        "memoryByGroup",
+        lua.create_function(|lua, ()| {
+            lua.gc_collect()?;
+            let dump = lua.heap_dump()?;
+            let sizes = lua.create_table()?;
+            for (name, size) in dump.size_by_category() {
+                sizes.set(name, size)?;
+            }
+            Ok(sizes)
+        })?,
+    )?;
+    host.set("collect", lua.create_function(|lua, ()| lua.gc_collect())?)?;
     host.set(
         "tidy",
         lua.create_function(move |lua, ()| {
@@ -933,6 +1055,18 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "skateboards",
+        lua.load(include_str!("skateboards.luau"))
+            .set_name("@skateboards")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "bins",
+        lua.load(include_str!("bins.luau"))
+            .set_name("@bins")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "movers",
         lua.load(include_str!("movers.luau"))
             .set_name("@movers")
@@ -1112,6 +1246,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "sounds",
+        lua.load(include_str!("sounds.luau"))
+            .set_name("@sounds")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "audio",
         lua.load(include_str!("audio.luau"))
             .set_name("@audio")
@@ -1205,6 +1345,17 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "playerScripts",
         lua.load(include_str!("playerscripts.luau"))
             .set_name("@playerscripts")
+            .eval::<Function>()?,
+    )?;
+    let chat = lua.create_table()?;
+    for (name, source) in LEGACY_CHAT {
+        chat.set(name, source)?;
+    }
+    host.set("legacyChatSources", chat)?;
+    host.set(
+        "legacyChat",
+        lua.load(include_str!("oldchat.luau"))
+            .set_name("@oldchat")
             .eval::<Function>()?,
     )?;
     host.set(

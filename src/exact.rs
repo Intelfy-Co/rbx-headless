@@ -46,6 +46,62 @@ fn into_cylinder(half: f64, radius: f64, p: D, d: D) -> Option<(f64, D)> {
     (enter <= leave && enter >= 0.).then_some((enter, normal))
 }
 
+/// Where a ray from outside meets a block or a ball, whose middle is `mid` and whose sides
+/// point along `sides`: the distance, the normal and the place. Every step is rounded to
+/// 32 bits in the order that gives Studio's own digits, so do not rearrange it.
+pub fn surface(shape: &dyn Shape, sides: &[V; 3], mid: V, p: V, d: V) -> Option<(f32, V, V)> {
+    let dot = |a: V, b: V| a.x * b.x + a.y * b.y + a.z * b.z;
+    let out = |v: V| {
+        let row = |a: f32, b: f32, c: f32| a * v.x + b * v.y + c * v.z;
+        let [x, y, z] = sides;
+        V::new(row(x.x, y.x, z.x), row(x.y, y.y, z.y), row(x.z, y.z, z.z))
+    };
+    let into = |v: V| V::new(dot(sides[0], v), dot(sides[1], v), dot(sides[2], v));
+    let length = dot(d, d).sqrt();
+    let from = into(p - mid);
+    let along = into(d * (1. / length));
+    let (t, normal) = if let Some(b) = shape.as_cuboid() {
+        let half = b.half_extents;
+        let (mut enter, mut leave, mut normal) = (f32::NEG_INFINITY, f32::INFINITY, V::ZERO);
+        for i in 0..3 {
+            if along[i] == 0. {
+                if from[i].abs() > half[i] {
+                    return None;
+                }
+                continue;
+            }
+            let (way, over) = (along[i].signum(), 1. / along[i]);
+            let near = (-half[i] * way - from[i]) * over;
+            if near > enter {
+                (enter, normal) = (near, sides[i] * -way);
+            }
+            leave = leave.min((half[i] * way - from[i]) * over);
+        }
+        if enter > leave {
+            return None;
+        }
+        (enter, normal)
+    } else {
+        let r = shape.as_ball()?.radius;
+        let b = dot(from, along);
+        let under = b * b - (dot(from, from) - r * r);
+        if under < 0. {
+            return None;
+        }
+        let t = -b - under.sqrt();
+        let at = from + along * t;
+        // Only the length of the normal is found in 64 bits.
+        let long = wide(at).length();
+        (t, out(narrow(wide(at) / long)))
+    };
+    if !(t >= 0. && t < length) {
+        return None;
+    }
+    let at = out(from + along * t) + mid;
+    // A side that points straight along an axis has no negative zeros.
+    Some((t / length, normal + V::ZERO, at))
+}
+
 /// The first hit of a ray from outside the shape, as the part of `d` before it and the
 /// normal.
 pub fn ray(shape: &dyn Shape, pose: &Pose, p: V, d: V, limit: f32) -> Option<(f32, V)> {

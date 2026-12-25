@@ -38,7 +38,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 173] = [
+const FILES: [(&str, &str, Ran); 206] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -101,6 +101,39 @@ const FILES: [(&str, &str, Ran); 173] = [
     ("castgroups", "castgroups", Joined),
     ("regions4", "regions4", Joined),
     ("lands", "lands", Joined),
+    ("gorder", "gorder", Paired),
+    ("grays", "grays", Paired),
+    ("glabels", "glabels", Paired),
+    ("gwide", "gwide", Paired),
+    ("gscale", "gscale", Client),
+    ("gwrap", "gwrap", Client),
+    ("gscripts", "gscripts", Client),
+    ("gchars", "gchars", Client),
+    ("gfresh", "gfresh", Server),
+    ("sides", "sides", Joined),
+    ("sounds", "sounds", Paired),
+    ("soundsb", "soundsb", Paired),
+    ("soundsf", "soundsf", Paired),
+    ("sounds", "sounds-client", Client),
+    ("soundsb", "soundsb-client", Client),
+    ("soundsf", "soundsf-client", Client),
+    ("turns", "turns", Paired),
+    ("slips", "slips", Paired),
+    ("libs", "libs", Paired),
+    ("later", "later", Paired),
+    ("shown", "shown", Paired),
+    ("chores", "chores", Paired),
+    ("extras", "extras", Paired),
+    ("aliases", "aliases", Paired),
+    ("oddments", "oddments", Paired),
+    ("views", "views", Client),
+    ("screens", "screens", Client),
+    ("skates", "skates", Paired),
+    ("odds", "odds", Paired),
+    ("fronts", "fronts", Joined),
+    ("fronts2", "fronts2", Joined),
+    ("fronts4", "fronts4", Joined),
+    ("fronts3", "fronts3", Client),
     ("archives", "archives", Paired),
     ("reseat", "reseat", Paired),
     ("simstates", "simstates", Paired),
@@ -251,9 +284,24 @@ const FILES: [(&str, &str, Ran); 173] = [
     ("localized2", "localized2", Client),
 ];
 
+// These were recorded in a place with a floor around the origin, the new text chat and
+// some ModuleScripts in ReplicatedFirst: plaza.xml.
+const PLAZA: [&str; 14] = [
+    "sounds", "soundsb", "soundsf", "turns", "slips", "libs", "later", "shown", "chores", "extras",
+    "aliases", "oddments", "views", "screens",
+];
+
 // A place whose only script is the recorded one, as it was in Studio. The test holds
 // Studio's answers, so it can print the cases that are not the same to the letter.
-fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
+fn place(
+    source: &str,
+    client: &str,
+    answers: &str,
+    ran: Ran,
+    chat: bool,
+    plaza: Option<&str>,
+) -> String {
+    let version = u8::from(chat);
     let behavior = if matches!(ran, Deferred | JoinedDeferred | PairedDeferred) {
         "<token name=\"SignalBehavior\">2</token>"
     } else {
@@ -292,10 +340,20 @@ fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
     } else {
         r#"<Item class="SpawnLocation" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>60</X><Y>4</Y><Z>60</Z></Vector3><CoordinateFrame name="CFrame"><X>-600</X><Y>20</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item>"#
     };
+    let world = plaza.map_or_else(
+        || {
+            format!(
+                r#"<Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}{streaming}</Properties>
+{ground}</Item>
+<Item class="TextChatService" referent="10"><Properties><string name="Name">TextChatService</string><token name="ChatVersion">{version}</token></Properties></Item>
+<Item class="Chat" referent="11"><Properties><string name="Name">Chat</string><bool name="LoadDefaultChat">{chat}</bool></Properties></Item>"#
+            )
+        },
+        str::to_owned,
+    );
     format!(
         r#"<roblox version="4">
-<Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}{streaming}</Properties>
-{ground}</Item>
+{world}
 <Item class="ServerStorage" referent="4"><Properties><string name="Name">ServerStorage</string></Properties>
 <Item class="StringValue" referent="5"><Properties><string name="Name">Studio</string><string name="Value"><![CDATA[{answers}]]></string></Properties></Item></Item>
 <Item class="{service}" referent="2"><Properties><string name="Name">{service}</string></Properties>
@@ -502,6 +560,8 @@ fn scripts_answer_as_they_did_in_studio() {
                         return out
                     end
                     local ours = cases(answers)
+                    -- What the scripts printed is not of interest.
+                    print('WHAT IT RECORDED')
                     -- On other processors many last digits differ, and one run prints at
                     -- most 64 KB, so only numbers further apart are compared below.
                     local function rough(lines)
@@ -559,7 +619,11 @@ fn scripts_answer_as_they_did_in_studio() {
             };
             let file = dir.join(format!("{recording}.rbxlx"));
             let answers = recorded(script, recording);
-            fs::write(&file, place(&source, &client, &answers, *ran)).unwrap();
+            // The others were taken without a chat window, or where none was in the way.
+            let chat = *recording == "chats";
+            let plaza = PLAZA.contains(script).then(|| read("plaza.xml"));
+            let text = place(&source, &client, &answers, *ran, chat, plaza.as_deref());
+            fs::write(&file, text).unwrap();
             let out = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
                 .args(["--timeout", "300"])
                 .args(match ran {
@@ -634,7 +698,9 @@ fn scripts_answer_as_they_did_in_studio() {
             wrong += &format!("{recording}: gave no answers\n{ours}\n");
             continue;
         }
-        let ours = answers(&ours);
+        // Between what the script printed and the run's own summary.
+        let ours = ours.rsplit("WHAT IT RECORDED\n").next().unwrap();
+        let ours = answers(ours.split("\nSimulation\t").next().unwrap());
         let recorded = answers(&recorded(script, recording));
         // The deferred recordings hold only the cases that deferring signals changes, and
         // `arguments` covers the methods that `operators` calls.
@@ -661,9 +727,11 @@ fn scripts_answer_as_they_did_in_studio() {
             (_, Client | Touch(..)) => 1e-4,
             _ => 1e-6,
         };
-        // `treads-near` was taken without the looks right after each move.
-        let whole =
-            !recording.ends_with("-deferred") && !["operators", "treads-near"].contains(&recording);
+        // `treads-near` was taken without the looks right after each move, and `fronts` tell
+        // what Roblox's servers answered in Studio alone.
+        let whole = !recording.ends_with("-deferred")
+            && !recording.starts_with("fronts")
+            && !["operators", "treads-near"].contains(&recording);
         for name in ours
             .keys()
             .filter(|name| whole && !recorded.contains_key(*name))

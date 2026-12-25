@@ -480,7 +480,8 @@ fn teams_follow_player_team_neutral_and_team_color() {
         assert(#spectators:GetPlayers() == 0)
         local expected = "+Red:A +Blue:B -Red:A +Blue:A -Blue:A +Blue:A -Blue:B +Spectators:B -Spectators:B"
         assert(table.concat(log, " ") == expected, table.concat(log, " "))
-        assert(Instance.new("Team").AutoAssignable and #Instance.new("Team"):GetPlayers() == 0)
+        local _, err = pcall(function() return Instance.new("Team"):GetPlayers() end)
+        assert(Instance.new("Team").AutoAssignable and string.find(err, "team must be a child of the Teams service"), err)
     "#,
         ],
         0,
@@ -1056,7 +1057,7 @@ fn user_service_lookups_come_from_players_and_fixtures() {
         headless.users = { [156] = { Name = "builderman", HasVerifiedBadge = true }, [7] = { Name = "seven", DisplayName = "Seven" } }
         local start = time()
         local infos = UserService:GetUserInfosByUserIdsAsync({ 156, -1, 999, 7, p.UserId, p.User })
-        assert(time() > start and #infos == 4, #infos)
+        assert(time() > start and #infos == 3, #infos)
         local byId = {}
         for _, info in infos do byId[info.Id] = info end
         assert(byId[156].Username == "builderman" and byId[156].DisplayName == "builderman" and byId[156].HasVerifiedBadge)
@@ -1065,10 +1066,19 @@ fn user_service_lookups_come_from_players_and_fixtures() {
         assert(not pcall(UserService.GetUserInfosByUserIdsAsync, UserService, 156))
         -- Results are limited to 250 a minute.
         local many = {}
-        for i = 1, 250 do many[i] = 156 end
-        assert(not pcall(UserService.GetUserInfosByUserIdsAsync, UserService, many))
+        for i = 1, 200 do
+            many[i] = 1000 + i
+            headless.users[1000 + i] = { Name = "user" .. i }
+        end
         task.wait(60)
-        assert(#UserService:GetUserInfosByUserIdsAsync(many) == 250)
+        assert(#UserService:GetUserInfosByUserIdsAsync(many) == 200)
+        local ok, err = pcall(UserService.GetUserInfosByUserIdsAsync, UserService, many)
+        assert(not ok and err:find("429"), err)
+        -- Each user is told once, and one request asks for 200 at most.
+        assert(#UserService:GetUserInfosByUserIdsAsync({ 156, 156 }) == 1)
+        many[201] = 156
+        ok, err = pcall(UserService.GetUserInfosByUserIdsAsync, UserService, many)
+        assert(not ok and err:find("400"), err)
         -- A global user ID resolves to the experience's User, as Player.User does.
         assert(UserService:GetUserFromGlobalUserIdAsync(p.UserId) == p.User)
         assert(UserService:GetUserFromGlobalUserIdAsync(156).DomainType == p.User.DomainType)
@@ -2019,6 +2029,16 @@ fn badges_are_awarded_from_fixtures_on_the_server() {
         -- Already owned, disabled, or not on this server: nothing is awarded.
         assert(not badges:AwardBadgeAsync(1, 100) and not badges:AwardBadgeAsync(2, 100))
         assert(not badges:AwardBadgeAsync(1, 200) and not badges:AwardBadgeAsync(3, 100))
+        -- Studio's own checks.
+        for _, case in {
+            { "Invalid badgeId", "GetBadgeInfoAsync", 0 },
+            { "UserHasBadgeAsync: User is invalid or does not exist.", "UserHasBadgeAsync", 0, 100 },
+            { "CheckUserBadgesAsync: Cannot query more than 10 badges.", "CheckUserBadgesAsync", 1, table.create(11, 100) },
+            { "GetUserBadgesAsync: badgeIds must be numeric.", "GetUserBadgesAsync", 1, { "x" } },
+        } do
+            ok, err = pcall(badges[case[2]], badges, case[3], case[4])
+            assert(not ok and err == case[1], err)
+        end
         assert(badges:GetBadgeInfoAsync(100).AwardCount == 8)
         assert(badges:UserHasBadgeAsync(1, 100) and badges:UserHasBadgeAsync(2, 100) and not badges:UserHasBadgeAsync(1, 200))
         local owned = badges:GetUserBadgesAsync(1, { 200, 100 })
@@ -2030,8 +2050,7 @@ fn badges_are_awarded_from_fixtures_on_the_server() {
         local p = game.Players.Player1
         assert(headless.client(p, "return game:GetService('BadgeService'):UserHasBadgeAsync(1, 100)"))
         assert(not pcall(headless.client, p, "return game:GetService('BadgeService'):UserHasBadgeAsync(2, 100)"))
-        ok, err = pcall(headless.client, p, "return game:GetService('BadgeService'):AwardBadgeAsync(1, 200)")
-        assert(not ok and err:find("server script") and #headless.badgeAwards == 5, err)
+        assert(headless.client(p, "return game:GetService('BadgeService'):AwardBadgeAsync(1, 200)") == false and #headless.badgeAwards == 5)
     "#,
         ],
         0,
@@ -2345,25 +2364,29 @@ fn product_ranking_bulk_premium_and_vip_prompts() {
         local p = Players:GetPlayers()[1]
         headless.products = { [1] = { Name = "Sword", PriceInRobux = 10 }, [2] = { Name = "VIP", PriceInRobux = 99 }, [500] = { PriceInRobux = 25 } }
         local items = { { InfoType = Enum.InfoType.Product, Id = 1 }, { InfoType = Enum.InfoType.GamePass, Id = 2 }, { InfoType = Enum.InfoType.Product, Id = 3 } }
+        -- Only a client may ask.
+        assert(not pcall(market.RankProductsAsync, market, items))
+        market = headless.clientGame(p):GetService("MarketplaceService")
         local ranked = market:RankProductsAsync(items)
         assert(#ranked == 2 and ranked[1].ProductIdentifier.Id == 1 and ranked[2].ProductInfo.Name == "VIP")
         headless.rankProducts = function(player, list)
-            assert(player == nil)
+            assert(player == p)
             return { list[2], list[1] }
         end
         assert(market:RankProductsAsync(items)[1].ProductIdentifier.Id == 2)
         assert(not pcall(market.RankProductsAsync, market, { { InfoType = Enum.InfoType.Asset, Id = 1 } }))
         for _ = 1, 8 do
-            market:RankProductsAsync({})
+            market:RankProductsAsync(items)
         end
-        local ok, err = pcall(market.RankProductsAsync, market, {})
+        local ok, err = pcall(market.RankProductsAsync, market, items)
         assert(not ok and err:find("throttled"), err)
         task.wait(60)
-        market:RankProductsAsync({})
+        market:RankProductsAsync(items)
         assert(#market:RecommendTopProductsAsync({ Enum.InfoType.GamePass, Enum.InfoType.Product }) == 0)
         headless.recommendedProducts = { { InfoType = Enum.InfoType.GamePass, Id = 2 }, { InfoType = Enum.InfoType.Product, Id = 1 } }
         local top = market:RecommendTopProductsAsync({ Enum.InfoType.Product })
         assert(#top == 1 and top[1].ProductIdentifier.Id == 1)
+        market = game:GetService("MarketplaceService")
         -- Bulk purchases of avatar items.
         local finished = {}
         market.PromptBulkPurchaseFinished:Connect(function(player, status, results)
@@ -4988,6 +5011,7 @@ fn a_finger_scrolls_a_scrolling_frame_and_it_coasts() {
             "-e",
             r#"
         local p = game.Players:GetPlayers()[1]
+        headless.client(p, "game.StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)")
         local cg = headless.clientGame(p)
         cg:GetService("UserInputService").TouchEnabled = true
         headless.client(p, [==[
@@ -5678,6 +5702,7 @@ fn content_provider_preloads_assets_and_reports_fetch_status() {
         assert(table.concat(results, " ") == "rbxassetid://1=Success rbxassetid://2=Success rbxassetid://3=TimedOut rbxassetid://4=Failure", table.concat(results, " "))
         assert(table.concat(changes, ",") == "Loading,Success" and table.concat(failed, ",") == "rbxassetid://3,rbxassetid://4")
         assert(ContentProvider:GetAssetFetchStatus("rbxassetid://4") == S.Failure)
+        task.wait()
         local errors = 0
         for _, entry in game:GetService("LogService"):GetLogHistory() do
         	if entry.messageType == Enum.MessageType.MessageError and entry.message:find("rbxassetid://4") then errors += 1 end
@@ -5772,7 +5797,7 @@ fn arriving_teleport_guis_and_experience_details_prompts() {
             r#"
         local a, b, c = game.Players.Player1, game.Players.Player2, game.Players.Player3
         local service = game:GetService("TeleportService")
-        assert(not pcall(service.GetArrivingTeleportGui, service), "client only")
+        assert(service:GetArrivingTeleportGui() == nil, "the server has none")
         local gui = Instance.new("ScreenGui")
         gui.Name = "Loading"
         Instance.new("Frame").Parent = gui
@@ -5845,21 +5870,20 @@ fn teleports_are_recorded_and_teleported_players_leave() {
         local both = Instance.new("TeleportOptions")
         both.ReservedServerId, both.ForcePublicServer = "r", true
         for _, case in {
-            { "Invalid placeId", -1, { a } },
-            { "Players empty", 5, {} },
-            { "List of players instances is incorrect", 5, { workspace } },
+            { "Invalid placeId.", 0, { a } },
+            { "Invalid list of players for teleport.", 5, {} },
+            { "Invalid player for teleport. The invalid instance name is Workspace.", 5, { workspace } },
             { "TeleportOptions not of correct type", 5, { a }, workspace },
-            { "Incompatible Parameters", 5, { a }, both },
+            { "Can only specify one of ForcePublicServer", 5, { a }, both },
         } do
             local ok, err = pcall(tp.TeleportAsync, tp, case[2], case[3], case[4])
             assert(not ok and err:find(case[1], 1, true), err)
         end
         local ok, err = pcall(headless.client, c, "return game:GetService('TeleportService'):TeleportAsync(5, {game.Players.LocalPlayer})")
-        assert(not ok and err:find("TeleportAsync called from Client"), err)
+        assert(not ok and err:find("TeleportUnknown must be called from a Server"), err)
         assert(#headless.teleports == 0)
         -- Client-only data: arrival teleport data and settings.
-        ok, err = pcall(tp.GetLocalPlayerTeleportData, tp)
-        assert(not ok and err:find("client"), err)
+        assert(tp:GetLocalPlayerTeleportData() == nil)
         headless.joinData = { [3] = { TeleportData = { level = 4 } } }
         assert(headless.client(c, "return game:GetService('TeleportService'):GetLocalPlayerTeleportData().level") == 4)
         assert(headless.client(d, "return game:GetService('TeleportService'):GetLocalPlayerTeleportData()") == nil)
@@ -5870,7 +5894,7 @@ fn teleports_are_recorded_and_teleported_players_leave() {
         local options = Instance.new("TeleportOptions")
         options.ReservedServerId = "match-1"
         options:SetTeleportData({ map = "Arena", owner = a })
-        assert(options:GetTeleportData().map == "Arena" and options:GetTeleportData().owner == nil)
+        assert(options:GetTeleportData().map == "Arena" and options:GetTeleportData().owner == a)
         headless.teleport = function(p)
             return if p == b then Enum.TeleportResult.GameFull else true
         end
@@ -5913,7 +5937,10 @@ fn teleports_are_recorded_and_teleported_players_leave() {
         headless.join(5)
         ok, err = pcall(headless.client, c, "game:GetService('TeleportService'):Teleport(9, game.Players.Player5)")
         assert(not ok and err:find("local player"), err)
-        assert(not pcall(tp.Teleport, tp, 9))
+        local before = #headless.teleports
+        tp:Teleport(9)
+        task.wait()
+        assert(#headless.teleports == before, "nobody to teleport")
         headless.teleport = nil
         headless.client(c, "game:GetService('TeleportService'):Teleport(9, nil, {x = 1})")
         task.wait()
@@ -7171,9 +7198,9 @@ fn requires_by_string_inside_a_place() {
         assert(d.up == b and d.mid == b and d.root == b, "../../, ./../ and @game/")
         assert(require(Shared.Pkg) == "child", "@self/")
         local ok, err = pcall(require, Shared.Broken)
-        assert(not ok and err:find('Cannot require "./Nope/C" from ReplicatedStorage.Shared.Broken: ReplicatedStorage.Shared has no child "Nope"', 1, true), err)
+        assert(not ok and err:find('could not resolve child component "Nope"', 1, true), err)
         ok, err = pcall(require, Shared.Plain)
-        assert(not ok and err:find('"B" from ReplicatedStorage.Shared.Plain: expected a path starting with "./"', 1, true), err)
+        assert(not ok and err:find('error requiring "B": require path must start with a valid prefix', 1, true), err)
         headless.start(game:GetService("ServerScriptService").Server)
         assert(workspace:GetAttribute("Booted"), "a Script requires by string")
         assert(headless.client(game:GetService("Players"):GetPlayers()[1], [[
@@ -7224,7 +7251,7 @@ fn loads_place_and_preserves_script_context() {
         r["results"][0]["log"]
             .as_str()
             .unwrap()
-            .contains("Circular require")
+            .contains("Requested module was required recursively")
     );
 }
 
@@ -8396,7 +8423,7 @@ fn messaging_delivers_within_the_worker_and_applies_limits() {
         -- Clients cannot use MessagingService.
         local p = game.Players.Player1
         local ok, err = pcall(headless.client, p, "game:GetService('MessagingService'):PublishAsync('news', 1)")
-        assert(not ok and err:find("from the server"), err)
+        assert(not ok and err:find("only be executed by game server"), err)
     "#,
         ],
         0,
@@ -8667,6 +8694,9 @@ fn script_errors_and_logs_reach_script_context_and_log_service() {
         warn("careful")
         LogService:Info("User {name} has {count} items {{x}} {missing}", { name = "Alice", count = 42 })
         LogService:Output("Touched {part}", { part = workspace, 7 })
+        -- The log hears of them a frame later.
+        assert(#seen == 0 and #LogService:GetLogHistory() == 0)
+        task.wait()
         assert(seen[1][1] == "hello 1 true" and seen[1][2] == Enum.MessageType.MessageOutput and seen[1][3] == nil)
         assert(seen[2][1] == "careful" and seen[2][2] == Enum.MessageType.MessageWarning)
         assert(seen[3][1] == "User Alice has 42 items {x} {missing}" and seen[3][2] == Enum.MessageType.MessageInfo, seen[3][1])
@@ -8676,6 +8706,7 @@ fn script_errors_and_logs_reach_script_context_and_log_service() {
         assert(err.context.reason == "timeout" and tostring(err) == "Failed: timeout" and type(err.stack) == "string")
         assert(not pcall(function() LogService:Log(Enum.MessageType.MessageError, "x") end))
         LogService:Log(Enum.MessageType.MessageWarning, "low {hp}", { hp = 5 })
+        task.wait()
         assert(seen[5][1] == "Failed: timeout" and seen[5][2] == Enum.MessageType.MessageError and seen[7][1] == "low 5")
         local history = LogService:GetLogHistory()
         assert(#history == 7 and history[1].message == "hello 1 true" and history[3].context.count == 42)
@@ -8683,6 +8714,7 @@ fn script_errors_and_logs_reach_script_context_and_log_service() {
         LogService:ClearOutput()
         assert(#LogService:GetLogHistory() == 0)
         for i = 1, 600 do LogService:Output(tostring(i)) end
+        task.wait()
         history = LogService:GetLogHistory()
         assert(#history == 512 and history[1].message == "89")
         assert(not pcall(function() return LogService:GetLogHistoryAsync(User.fromId(0)) end))
@@ -8695,6 +8727,7 @@ fn script_errors_and_logs_reach_script_context_and_log_service() {
         combat.MessageOut:Connect(function(m, kind) table.insert(heard, m) end)
         damage:Error("Hit for {amount}", { amount = 10 })
         damage:Log(Enum.MessageType.MessageError, "again")
+        task.wait()
         assert(table.concat(heard, ",") == "Hit for 10,again" and seen[#seen][1] == "again")
         for _, bad in { "", "a.b", "a\nb" } do
             assert(not pcall(function() LogService:GetLogger(bad) end))
@@ -8706,6 +8739,7 @@ fn script_errors_and_logs_reach_script_context_and_log_service() {
             _G.out = {}
             game:GetService("LogService").MessageOut:Connect(function(m) table.insert(_G.out, m) end)
             print("from client")
+            task.wait()
         ]])
         assert(#seen == before and headless.client(p, "return _G.out[1]") == "from client")
         -- Errors that end a script's thread fire ScriptContext.Error where they ran.
@@ -8718,8 +8752,9 @@ fn script_errors_and_logs_reach_script_context_and_log_service() {
         s.Parent = game:GetService("ServerScriptService")
         headless.start(s)
         assert(#errors == 1 and errors[1][1] == "ServerScriptService.Broken:1: kaboom" and errors[1][3] == s, errors[1] and errors[1][1])
-        assert(errors[1][2]:find("ServerScriptService.Broken:1 function boom", 1, true), errors[1][2])
-        assert(headless.scriptErrors[1].script == s and LogService:GetLogHistory()[#LogService:GetLogHistory()].messageType == Enum.MessageType.MessageError)
+        assert(errors[1][2] == "ServerScriptService.Broken, line 1 - function boom\nServerScriptService.Broken, line 2\n", errors[1][2])
+        task.wait()
+        assert(headless.scriptErrors[1].script == s and LogService:GetLogHistory()[#LogService:GetLogHistory()].message == "Stack End")
         headless.client(p, [[
             game:GetService("ScriptContext").Error:Connect(function(m) _G.clientError = m end)
         ]])
@@ -9103,7 +9138,9 @@ fn play_client_events_humanoid_states_and_playing_tracks() {
         task.wait(0.15)
         assert(root.Position.Y>y+1,tostring(root.Position))
         local animator=h.Animator
-        local a,b=animator:LoadAnimation(Instance.new("Animation")),animator:LoadAnimation(Instance.new("Animation"))
+        local one=Instance.new("Animation")
+        one.AnimationId="rbxassetid://1"
+        local a,b=animator:LoadAnimation(one),animator:LoadAnimation(one:Clone())
         assert(#animator:GetPlayingAnimationTracks()==0 and a.Speed==1)
         a:Play()
         b:Play(0.1,0.5,2)
@@ -11442,7 +11479,7 @@ fn input_queries_report_held_keys_buttons_and_gamepads() {
             local input = game:GetService("UserInputService")
             return #input:GetKeysPressed() == 0 and #input:GetMouseButtonsPressed() == 0
                 and #input:GetConnectedGamepads() == 0 and not input.GamepadEnabled
-                and #input:GetGamepadState(Enum.UserInputType.Gamepad1) == 0
+                and #input:GetGamepadState(Enum.UserInputType.Gamepad1) == 24
         ]]))
         headless.key(p, Enum.KeyCode.W, true)
         headless.key(p, Enum.KeyCode.LeftShift, true)
@@ -11486,7 +11523,7 @@ fn input_queries_report_held_keys_buttons_and_gamepads() {
                 and input:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA)
                 and not input:IsGamepadButtonDown(Enum.UserInputType.Gamepad2, Enum.KeyCode.ButtonX)
                 and not input:IsKeyDown(Enum.KeyCode.ButtonA) and #input:GetKeysPressed() == 1
-                and #input:GetGamepadState(Enum.UserInputType.Gamepad2) == 18
+                and #input:GetGamepadState(Enum.UserInputType.Gamepad2) == 24
                 and state[Enum.KeyCode.ButtonX] == Enum.UserInputState.End
                 and state[Enum.KeyCode.ButtonA] == Enum.UserInputState.None
                 and input:GetStringForKeyCode(Enum.KeyCode.ButtonR1) == "ButtonRB"
@@ -11503,10 +11540,10 @@ fn input_queries_report_held_keys_buttons_and_gamepads() {
             local function str(key, format) return input:GetStringForKeyCode(key, format) end
             local ok, err = pcall(input.IsMouseButtonPressed, input, nil)
             return str(Enum.KeyCode.Q) == "Q" and str(Enum.KeyCode.Equals) == "=" and str(Enum.KeyCode.At) == "2"
-                and str(Enum.KeyCode.Seven) == "7" and str(Enum.KeyCode.LeftControl) == "LeftControl"
+                and str(Enum.KeyCode.Seven) == "7" and str(Enum.KeyCode.LeftControl) == ""
                 and str(Enum.KeyCode.LeftControl, Enum.KeyCodeStringFormat.Abbreviated) == "LCtrl"
                 and str(Enum.KeyCode.Escape, Enum.KeyCodeStringFormat.Abbreviated) == "Esc"
-                and str(Enum.KeyCode.Tab, Enum.KeyCodeStringFormat.Abbreviated) == "Tab"
+                and str(Enum.KeyCode.Tab, Enum.KeyCodeStringFormat.Abbreviated) == ""
                 and not ok and err:find("Argument 1 missing or nil")
         ]]))
     "#,
@@ -11532,13 +11569,13 @@ fn text_bounds_size_offsets_and_font_families() {
         assert(b == TS:GetTextSize("Hello world!", 20, Enum.Font.SourceSans, Vector2.new(1e6, 1e6)), tostring(b))
         p.Width = 50
         local wrapped = TS:GetTextBoundsAsync(p)
-        assert(wrapped == Vector2.new(44, 40), tostring(wrapped))
+        assert(wrapped == Vector2.new(45, 40), tostring(wrapped))
         p.Width, p.RichText, p.Text = 0, true, "<b>Hi</b> &amp;"
         assert(TS:GetTextBoundsAsync(p) == Vector2.new(29, 20), "bold text is wider")
         p.Text = "Hi &amp;"
         assert(TS:GetTextBoundsAsync(p) == TS:GetTextSize("Hi &", 20, Enum.Font.SourceSans, Vector2.new(1e6, 1e6)))
         p.Text = 'Hello <i>wide</i> <font size="30">world</font>'
-        assert(TS:GetTextBoundsAsync(p) == Vector2.new(133, 30))
+        assert(TS:GetTextBoundsAsync(p) == Vector2.new(136, 30))
         assert(select(2, pcall(TS.GetTextBoundsAsync, TS)) == "Argument 1 missing or nil")
         assert(TS:GetTextSizeOffsetAsync(20, p.Font) == 0)
         headless.textSizeOffset = 4
@@ -13712,7 +13749,8 @@ fn ui_sizing_rules_shape_the_estimated_layout() {
         add("UIScale", zoomed, { Scale = 2 })
         local half = frame(zoomed, UDim2.new(0.25, 0, 0, 10), UDim2.fromOffset(5, 0))
         zoomed.Parent = game:GetService("StarterGui")
-        assert(half.AbsoluteSize == V(640, 20) and half.AbsolutePosition == V(10, 0), tostring(half.AbsoluteSize))
+        -- One on an interface leaves what is relative to its size.
+        assert(half.AbsoluteSize == V(320, 20) and half.AbsolutePosition == V(10, 0), tostring(half.AbsoluteSize))
         -- AutomaticSize grows an object to hold its layout's content, or its children,
         -- with its padding, from Size as the least size.
         local auto = frame(gui, UDim2.fromOffset(25, 50), UDim2.fromOffset(0, 500))
@@ -15454,9 +15492,9 @@ fn gamepads_navigate_gui_selection_within_groups() {
         local function client(code) return headless.client(p, code) end
         assert(client([[
             local input = game:GetService("UserInputService")
-            assert(#input:GetNavigationGamepads() == 0 and input:IsNavigationGamepad(Enum.UserInputType.Gamepad1))
+            assert(#input:GetNavigationGamepads() == 8 and input:IsNavigationGamepad(Enum.UserInputType.Gamepad1))
             assert(not input:GamepadSupports(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA))
-            assert(#input:GetSupportedGamepadKeyCodes(Enum.UserInputType.Gamepad1) == 0 and input:GetImageForKeyCode(Enum.KeyCode.ButtonA) == "")
+            assert(#input:GetSupportedGamepadKeyCodes(Enum.UserInputType.Gamepad1) == 0 and input:GetImageForKeyCode(Enum.KeyCode.ButtonA) == "rbxasset://textures/ui/Controls/DefaultController/ButtonA@2x.png")
             assert(not pcall(input.SetNavigationGamepad, input, Enum.UserInputType.Keyboard, true))
             return true
         ]]))
@@ -15466,9 +15504,9 @@ fn gamepads_navigate_gui_selection_within_groups() {
         assert(client([[
             local input = game:GetService("UserInputService")
             local pads = input:GetNavigationGamepads()
-            assert(#pads == 2 and pads[1] == Enum.UserInputType.Gamepad1)
+            assert(#pads == 8 and pads[1] == Enum.UserInputType.Gamepad1)
             input:SetNavigationGamepad(Enum.UserInputType.Gamepad2, false)
-            assert(not input:IsNavigationGamepad(Enum.UserInputType.Gamepad2) and #input:GetNavigationGamepads() == 1)
+            assert(not input:IsNavigationGamepad(Enum.UserInputType.Gamepad2) and #input:GetNavigationGamepads() == 7)
             assert(input:GamepadSupports(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonA) and not input:GamepadSupports(Enum.UserInputType.Gamepad1, Enum.KeyCode.E))
             assert(#input:GetSupportedGamepadKeyCodes(Enum.UserInputType.Gamepad1) == 18)
             assert(input:GetImageForKeyCode(Enum.KeyCode.ButtonA) == "rbxassetid://123")
@@ -15698,11 +15736,11 @@ fn text_objects_report_rendered_text_bounds_and_fonts() {
         end
         is(61, 30, true)
         shown.Text = string.rep("x", 40)
-        is(531, 30, false)
+        is(539, 30, false)
         shown.TextWrapped = true
-        is(199, 30, false)
+        is(189, 30, false)
         shown.TextScaled = true
-        is(200, 11, true)
+        is(191, 10, true)
         shown.TextScaled, shown.TextWrapped = false, false
         shown.Text = "a\nbb"
         is(30, 60, true)
@@ -15871,7 +15909,7 @@ fn text_boxes_capture_and_release_focus_on_clients() {
         headless.key(p, Enum.KeyCode.Return, true)
         headless.key(p, Enum.KeyCode.Space, true)
         local log = client([[return table.concat(_G.log, ", ")]])
-        assert(log == "focus a, uis+a, lost a false nil, uis-a, focus b, uis+b, lost b true nil, uis-b, "
+        assert(log == "focus a, uis+a, lost a false nil, focus b, uis+b, lost b true nil, uis-b, "
             .. "focus a, uis+a, key Space true, lost a true Keyboard, uis-a, key Return true, action, key Space true", log)
         -- The server has no focus to give.
         local box = Instance.new("TextBox")
@@ -16364,6 +16402,7 @@ fn tweens_pause_and_report_playback_state_and_sounds_play_on_the_clock() {
         local sound = Instance.new("Sound")
         sound.SoundId = "rbxassetid://1"
         sound.Parent = workspace
+        task.wait()
         local log = {}
         for _, name in { "Played", "Paused", "Resumed", "Stopped", "Ended", "DidLoop" } do
             sound[name]:Connect(function(...) table.insert(log, name .. ":" .. table.concat({ ... }, ",")) end)
@@ -16593,6 +16632,7 @@ fn sound_playback_regions_bound_playback_and_loops() {
         headless.soundLengths = { ["rbxassetid://1"] = 10 }
         local s = Instance.new("Sound")
         s.SoundId, s.Parent = "rbxassetid://1", workspace
+        task.wait()
         local function near(a, b) return math.abs(a - b) < 1e-6 end
         -- Regions do nothing until PlaybackRegionsEnabled.
         s.PlaybackRegion = NumberRange.new(2, 5)
@@ -17401,8 +17441,13 @@ fn sounds_load_when_their_length_is_known() {
         assert(not sound.IsLoaded)
         task.wait()
         assert(sound.IsLoaded and #loaded == 1 and loaded[1] == "rbxassetid://1")
-        -- A copy of a loaded sound has loaded, as sounds in the place have.
-        assert(sound:Clone().IsLoaded)
+        -- A copy loads for itself, once it is in the place.
+        local copy = sound:Clone()
+        assert(not copy.IsLoaded)
+        copy.Parent = workspace
+        task.wait()
+        assert(copy.IsLoaded)
+        copy:Destroy()
         sound:Play()
         assert(not sound.IsPaused and sound.PlaybackLoudness == 0)
         sound:Pause()
@@ -21586,6 +21631,57 @@ fn older_datastore_updates_and_version_removal() {
 }
 
 #[test]
+fn terrain_edits_take_time_on_os_clock() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local terrain, gap = workspace.Terrain, os.clock() - time()
+        local box = Region3.new(Vector3.zero, Vector3.one * 128)
+        local mats, fills = terrain:ReadVoxels(box, 4)
+        local function takes(name, least, most, edit)
+            local start, now = os.clock(), time()
+            edit()
+            local took = (os.clock() - start) * 1000
+            assert(took >= least and took <= most, `{name} {took}`)
+            assert(time() == now)
+        end
+        takes("nothing", 0, 0, function()
+            for i = 1, 1000 do
+                Instance.new("Part", workspace):Destroy()
+            end
+        end)
+        takes("write", .4, .5, function()
+            terrain:WriteVoxels(box, 4, mats, fills)
+        end)
+        takes("block", .3, .4, function()
+            terrain:FillBlock(CFrame.new(64, 64, 64), Vector3.one * 128, Enum.Material.Grass)
+        end)
+        takes("replace", .2, .3, function()
+            terrain:ReplaceMaterial(box, 4, Enum.Material.Grass, Enum.Material.Sand)
+        end)
+        -- A budget of work runs out, and the clock never runs back.
+        local start, edits = os.clock(), 0
+        while os.clock() - start < .1 do
+            terrain:FillRegion(Region3.new(Vector3.zero, Vector3.one * 256), 4, Enum.Material.Air)
+            edits += 1
+        end
+        assert(edits > 5 and edits < 100, edits)
+        local last = os.clock()
+        for i = 1, 30 do
+            task.wait()
+            assert(os.clock() >= last)
+            last = os.clock()
+        end
+        assert(math.abs(last - time() - gap) < 1e-6)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn older_terrain_cells_stand_for_voxels() {
     run(
         &[
@@ -21947,6 +22043,7 @@ fn spawning_resets_the_player_gui() {
     fs::write(
         root.path().join("default.project.json"),
         r#"{"name":"Gui","tree":{"$className":"DataModel",
+        "TextChatService":{"$className":"TextChatService","$properties":{"ChatVersion":"TextChatService"}},
         "StarterGui":{"$className":"StarterGui",
             "Reset":{"$className":"ScreenGui","Local":{"$path":"Local.client.luau"}},
             "Keep":{"$className":"ScreenGui","$properties":{"ResetOnSpawn":false},"Local":{"$path":"Local.client.luau"}},
@@ -22100,8 +22197,8 @@ fn older_service_methods_reach_their_replacements() {
         local path = paths:ComputeSmoothPathAsync(Vector3.new(0, 3, 0), Vector3.new(10, 3, 0), 100)
         assert(path:IsA("Path") and select(2, pcall(paths.ComputeRawPathAsync, paths, Vector3.zero, Vector3.one, 600)) == "MaxDistance is too large")
         local actions = game:GetService("ContextActionService")
-        actions:BindActionToInputTypes("Go", print, false, Enum.KeyCode.G)
-        assert(actions:GetAllBoundActionInfo().Go.inputTypes[1] == Enum.KeyCode.G)
+        local bound, why = pcall(actions.BindActionToInputTypes, actions, "Go", print, false, Enum.KeyCode.G)
+        assert(not bound and why == "ContextActionService:BindAction can only be called from a local script", why)
         actions:UnbindAction("Go")
         local action, states = Instance.new("InputAction"), {}
         action.StateChanged:Connect(function(v) table.insert(states, tostring(v)) end)
@@ -22137,8 +22234,10 @@ fn older_teleports_record_their_destination() {
             r#"
         local service = game:GetService("TeleportService")
         local a, b, c, d, e = table.unpack(game:GetService("Players"):GetPlayers())
-        local ok, err = pcall(service.TeleportToPlaceInstance, service, 1, "job")
-        assert(not ok and string.find(err, "needs a Player", 1, true), err)
+        -- Without a player the server does no more than warn.
+        service:TeleportToPlaceInstance(1, "job")
+        local ok, err = pcall(service.TeleportToPlaceInstance, service, 0, "job", a)
+        assert(not ok and err == "Invalid placeId.", err)
         service:TeleportToPlaceInstance(10, "job-1", a, "Gate", { level = 2 })
         assert(#headless.teleports == 0, "it does not yield")
         task.wait(0.1)
@@ -22156,7 +22255,7 @@ fn older_teleports_record_their_destination() {
         assert(headless.teleports[3].privateServerId == server and headless.teleports[4].privateServerId == server)
         assert(headless.teleports[4].teleportData == "hi")
         ok, err = pcall(service.TeleportPartyAsync, service, 30, {}, nil)
-        assert(not ok and string.find(err, "Players empty", 1, true), err)
+        assert(not ok and string.find(err, "Invalid list of players for teleport.", 1, true), err)
         -- A client moves its own player, and cannot reserve a server.
         local refused = headless.client(e, [[
             local service = game:GetService("TeleportService")
@@ -22605,6 +22704,7 @@ fn connecting_no_function_logs_an_error_and_goes_on() {
         bindable:Fire()
         dead:Disconnect()
         assert(hits == 1 and not dead.Connected)
+        task.wait()
         local errors = 0
         for _, entry in game:GetService("LogService"):GetLogHistory() do
             if entry.messageType == Enum.MessageType.MessageError then
@@ -22616,6 +22716,7 @@ fn connecting_no_function_logs_an_error_and_goes_on() {
         -- A client's goes to its own log.
         assert(headless.client(game.Players.Player1, [[
             workspace.ChildAdded:Connect(nil)
+            task.wait()
             local log = game:GetService("LogService"):GetLogHistory()
             return log[#log].messageType == Enum.MessageType.MessageError
         ]]))
@@ -23039,8 +23140,10 @@ fn test_service_runs_registered_tests() {
         assert(tests[3].UncaughtError == "boom" and tests[4].SkipReason == "later" and tests[4].Status == Enum.TestCaseStatus.Skipped)
         assert(tests[5].Status == Enum.TestCaseStatus.TimedOut)
         assert(tests[6].UncaughtError == "TestService:RunTestsAsync request dropped: a test run is already in progress.")
+        task.wait()
         assert(table.find(logs, "MessageError     - equal: expected 0.2999999999999999889, got 0.30000000000000004441 -- Values are not equal"))
         assert(table.find(logs, "MessageInfo TestService: [Door/passes] Pass (500ms)"))
+        task.wait()
         assert(table.find(logs, "MessageError TestService:   - Default/times out [TimedOut]: Test timed out: exceeded TimeoutSec (2s)"))
         assert(ts:RunTestsAsync({ Suite = "Door", IncludeTags = { "own" } }).Total == 1)
         assert(ts:RunTestsAsync({ NamePattern = "zzz" }).Status == Enum.TestRunStatus.NoTests)
@@ -23050,6 +23153,7 @@ fn test_service_runs_registered_tests() {
         -- The older counters.
         ts:Check(true, "good") ts:Check(false, "bad") ts:Warn(false, "hm") ts:Fail("x") ts:Message("m")
         assert(ts.TestCount == 4 and ts.WarnCount == 1 and ts.ErrorCount == 2)
+        task.wait()
         assert(table.find(logs, "MessageError TestService: fatal x") and table.find(logs, "MessageWarning TestService: hm"))
         local old = Instance.new("FunctionalTest")
         fails("Can't find TestService", old.Failed, old, "f")
@@ -23488,6 +23592,7 @@ fn materials_and_engine_warnings_match_studio() {
         a.ChildAdded:Connect(function(child) child.Parent = b end)
         part.Parent = a
         assert(part.Parent == a)
+        task.wait()
         local history = game:GetService("LogService"):GetLogHistory()
         local last = history[#history]
         assert(last.messageType == Enum.MessageType.MessageWarning, last.messageType)
@@ -24094,6 +24199,8 @@ fn core_settings_answer_as_studios_core_scripts_do() {
             "1",
             "-e",
             r#"
+        -- The old chat, whose window has a size.
+        game:GetService("TextChatService").ChatVersion = Enum.ChatVersion.LegacyChatService
         local p = game.Players:GetPlayers()[1]
         local seen = headless.client(p, [==[
             local gui = game:GetService("StarterGui")
@@ -24115,6 +24222,7 @@ fn core_settings_answer_as_studios_core_scripts_do() {
             set("AvatarContextMenuEnabled", 5) get("AvatarContextMenuEnabled")
             get("PlayerBlockedEvent") set("nope", 1) set({}, 1)
             local log = {}
+            task.wait()
             for _, entry in game:GetService("LogService"):GetLogHistory() do table.insert(log, entry.messageType.Name) end
             table.insert(out, table.concat(log, " "))
             return table.concat(out, "\n")
@@ -25480,7 +25588,8 @@ fn places_that_hold_every_class_load() {
             r#"{{"$className":"Part","$properties":{{"Size":{size},"CFrame":[{at},1,0,0,0,1,0,0,0,1]}}}}"#
         )
     };
-    let (root, handle) = (part("[2,2,1]", "0,5,0"), part("[1,1,4]", "4,3,0"));
+    // Away from the seats and other parts of the folder, which all stand at the origin.
+    let (root, handle) = (part("[2,2,1]", "-40,5,0"), part("[1,1,4]", "4,3,0"));
     fs::write(
         dir.path().join("default.project.json"),
         format!(
@@ -25505,7 +25614,7 @@ fn places_that_hold_every_class_load() {
         assert(#workspace.All:GetChildren() > 400, "some are missing")
         -- A saved character walks, and a saved tool is picked up.
         local guard, p = workspace.Guard, game.Players:GetPlayers()[1]
-        guard.Humanoid:MoveTo(Vector3.new(0, 0, 30))
+        guard.Humanoid:MoveTo(Vector3.new(-40, 0, 30))
         p.Character:PivotTo(CFrame.new(4, 4, 0))
         task.wait(1)
         assert(guard.HumanoidRootPart.Position.Z > 8, tostring(guard.HumanoidRootPart.Position))
@@ -28575,6 +28684,7 @@ fn a_finger_that_scrolls_does_not_click() {
             "-e",
             r#"
         local p = game.Players:GetPlayers()[1]
+        headless.client(p, "game.StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)")
         local got = headless.client(p, [[
             local UIS = game:GetService("UserInputService")
             local gui = Instance.new("ScreenGui")
@@ -28823,6 +28933,324 @@ fn robloxs_own_interface_is_drawn_over_the_screen() {
                     .. "key is permanently bound to a; key is permanently bound to a; ok",
             why
         )
+        "#,
+        ],
+        0,
+    );
+}
+
+// As Studio had it on 2026-12-25: number keys turn HopperBins on and off, one at a time,
+// and only those of the Script type say so, with a Mouse that works while they are on.
+#[test]
+fn hopper_bins_are_selected_from_the_backpack() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local character = p.Character or p.CharacterAdded:Wait()
+        local log = {}
+        local function bin(name, kind)
+            local b = Instance.new("HopperBin")
+            b.Name, b.BinType = name, kind
+            b.Selected:Connect(function(m) table.insert(log, `server {name} {m.ClassName} {m.X} {m.ViewSizeX}`) end)
+            b.Deselected:Connect(function() table.insert(log, "server off " .. name) end)
+            b.Parent = p.Backpack
+        end
+        bin("A", "Script")
+        local t = Instance.new("Tool")
+        t.Name, t.RequiresHandle, t.Parent = "T", false, p.Backpack
+        t.Equipped:Connect(function() table.insert(log, "tool") end)
+        bin("G", "Grab")
+        task.wait(0.5)
+        local out = headless.client(p, [[
+            local pack = game.Players.LocalPlayer.Backpack
+            _G.log = {}
+            for _, name in { "A", "G" } do
+                local b = pack[name]
+                b.Selected:Connect(function(m)
+                    _G.mouse = m
+                    table.insert(_G.log, `on {name} {m.ClassName} {b.Active}`)
+                end)
+                b.Deselected:Connect(function() table.insert(_G.log, `off {name} {b.Active}`) end)
+                b.Changed:Connect(function(k) table.insert(_G.log, `{name} {k} {b[k]}`) end)
+            end
+            pack.A.Active = true
+            pack.A.Active = false
+        ]])
+        for _, key in { "One", "Three", "One", "Two", "One", "Backspace" } do
+            headless.key(p, Enum.KeyCode[key], true)
+            headless.key(p, Enum.KeyCode[key], false)
+            task.wait(0.2)
+        end
+        local got = headless.client(p, [[
+            local ok, why = pcall(function() return _G.mouse.X end)
+            table.insert(_G.log, tostring(why))
+            return table.concat(_G.log, "; ")
+        ]])
+        local want = "A Active true; A Active false; A Active true; on A Mouse true; off A true; A Active false; "
+            .. "G Active true; G Active false; A Active true; on A Mouse true; off A true; A Active false; "
+            .. "A Active true; on A Mouse true; off A true; A Active false; This Mouse is no longer active"
+        assert(got == want, got)
+        local heard = table.concat(log, "; ")
+        assert(heard == "server A Mouse -1 800; server A Mouse -1 800; tool; server A Mouse -1 800", heard)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn end_test_ends_the_session() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local service = game:GetService("StudioTestService")
+        local log = {}
+        game:BindToClose(function(reason) table.insert(log, reason.Name) end)
+        game.Players.PlayerRemoving:Connect(function(_, reason) table.insert(log, reason.Name) end)
+        for _, bad in { function() end, workspace, { { workspace } } } do
+            local ok, why = pcall(service.EndTest, service, bad)
+            assert(not ok and why == "EndTest: contains unsupported type", tostring(why))
+        end
+        local ok, why = pcall(function() service:EndTest() end)
+        assert(not ok and why == "Argument 1 missing or nil", tostring(why))
+        service:EndTest({ passed = 5 })
+        assert(#log == 0)
+        task.wait(1)
+        assert(table.concat(log, " ") == "Unknown DeveloperShutdown", table.concat(log, " "))
+        assert(headless.testResult.passed == 5 and #game.Players:GetPlayers() == 0)
+        "#,
+        ],
+        0,
+    );
+}
+
+// The board goes where its scripts say, with whoever stands on it.
+#[test]
+fn skateboards_carry_their_riders() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local character = p.Character or p.CharacterAdded:Wait()
+        local floor = Instance.new("Part")
+        floor.Size, floor.Position, floor.Anchored = Vector3.new(500, 4, 500), Vector3.new(0, 98, 0), true
+        floor.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 100, 1)
+        floor.Parent = workspace
+        local model = Instance.new("Model")
+        local board = Instance.new("SkateboardPlatform")
+        board.Size, board.Position = Vector3.new(3, 1, 8), Vector3.new(0, 100.5, 0)
+        board.CustomPhysicalProperties = floor.CustomPhysicalProperties
+        board.Parent = model
+        model.Parent = workspace
+        task.wait(0.3)
+        headless.client(p, [[
+            local board = workspace:WaitForChild("Model").SkateboardPlatform
+            _G.log = {}
+            board.Equipped:Connect(function(_, controller)
+                controller.AxisChanged:Connect(function(axis)
+                    table.insert(_G.log, `{axis} {controller[axis]}`)
+                    board[axis] = controller[axis]
+                end)
+            end)
+        ]])
+        character:PivotTo(CFrame.new(0, 104, 0))
+        task.wait(1.5)
+        assert(board.ControllingHumanoid == character.Humanoid)
+        headless.key(p, Enum.KeyCode.W, true)
+        task.wait(1)
+        headless.key(p, Enum.KeyCode.W, false)
+        local v = board.AssemblyLinearVelocity
+        assert(v.Z < -30 and math.abs(v.X) < 0.5, tostring(v))
+        assert((character.HumanoidRootPart.Position - board.Position).Magnitude < 4)
+        assert(headless.client(p, "return table.concat(_G.log, '; ')") == "Throttle 1; Throttle 0")
+        character.Humanoid.PlatformStand = false
+        task.wait(0.3)
+        assert(board.ControllingHumanoid == nil)
+        "#,
+        ],
+        0,
+    );
+}
+
+// A place that names no chat version has the legacy one.
+fn legacy_chat_place() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("default.project.json"),
+        r#"{"name":"Chat","tree":{"$className":"DataModel","Workspace":{"$className":"Workspace",
+        "Floor":{"$className":"Part","$properties":{"Anchored":true,"Size":[80,2,80]}}}}}"#,
+    )
+    .unwrap();
+    dir
+}
+
+// What the legacy chat puts into a place and says, as Studio's log of the same calls has it.
+#[test]
+fn the_legacy_chat_talks_between_scripts_and_players() {
+    let place = legacy_chat_place();
+    run(
+        &[
+            "--play",
+            "-p",
+            place.path().to_str().unwrap(),
+            "--players",
+            "2",
+            "-e",
+            r#"
+        local Chat = require(game.ServerScriptService.ChatServiceRunner.ChatService)
+        local a, b = game.Players:GetPlayers()[1], game.Players:GetPlayers()[2]
+        local log = {}
+        local function hear(speaker)
+            speaker.MessageDoneFiltering:Connect(function(m, channel)
+                table.insert(log, `{speaker.Name}@{channel}:{m.FromSpeaker}={m.Message}`)
+            end)
+            speaker.ReceivedSystemMessage:Connect(function(m, channel)
+                table.insert(log, `{speaker.Name}@{channel}~{string.match(m.Message, "DEFAULT}([^{]*)") or m.Message}`)
+            end)
+        end
+        local function said(expected)
+            task.wait(0.5)
+            table.sort(log)
+            assert(table.concat(log, " | ") == expected, table.concat(log, " | "))
+            log = {}
+        end
+        for _, player in { a, b } do
+            hear(Chat:GetSpeaker(player.Name))
+        end
+        for _, player in { a, b } do
+            headless.client(player, [[
+                _G.events = game.ReplicatedStorage:WaitForChild("DefaultChatSystemChatEvents")
+                function _G.say(text, channel) _G.events.SayMessageRequest:FireServer(text, channel) end
+            ]])
+        end
+        local function say(player, text, channel)
+            headless.client(player, `_G.say({string.format("%q", text)}, "{channel or "All"}")`)
+        end
+        say(a, "hello")
+        said("Player1@All:Player1=hello | Player2@All:Player1=hello")
+        say(a, "/w player2 psst")
+        said("Player1@To Player2:Player1=psst | Player2@To Player1:Player1=psst")
+        say(b, "/mute Player1")
+        task.wait(0.3)
+        log = {}
+        say(a, "anyone")
+        said("Player1@All:Player1=anyone")
+        say(a, "/t hi")
+        said("Player1@All~You cannot team chat if you are not on a team!")
+        say(a, "hi", "System")
+        said("Player1@System~You are muted and cannot talk in this channel")
+        say(a, string.rep("x", 201))
+        say(a, "nowhere", "Nope")
+        said("")
+        -- What scripts register sees each message, and may change or take it.
+        Chat:RegisterFilterMessageFunction("shout", function(_, m) m.Message = string.upper(m.Message) end)
+        Chat:RegisterProcessCommandsFunction("secret", function(_, text) return text == "secret" end)
+        local bot = Chat:AddSpeaker("Bot")
+        hear(bot)
+        bot:JoinChannel("All")
+        bot:SayMessage("beep", "All")
+        said("Bot@All:Bot=BEEP | Player1@All:Bot=BEEP | Player2@All:Bot=BEEP")
+        assert(bot:SayMessage("secret", "All") == nil)
+        local room = Chat:AddChannel("Room", true)
+        assert(table.concat(room:GetSpeakerList(), "") ~= "" and room:SendSystemMessage("open").MessageType == "System")
+        said("Bot@Room~open | Player1@Room~open | Player2@Room~open")
+        local ok, why = pcall(function() Chat:AddChannel("room") end)
+        assert(not ok and string.find(why, 'Channel "room" alrady exists.', 1, true))
+        Chat:RemoveSpeaker("bot")
+        assert(Chat:GetSpeaker("Bot") == nil and not Chat:GetChannel("To Bot"))
+        -- Eight messages in 15 seconds are one too many.
+        for i = 1, 8 do say(b, "m" .. i) end
+        task.wait(0.5)
+        assert(string.find(table.concat(log, " | "), "Player2@All~You must wait 1%d seconds before sending another message!"))
+        "#,
+        ],
+        0,
+    );
+}
+
+// Typed commands and lines in PlayerGui.Chat: texts and widths are Studio's.
+#[test]
+fn the_legacy_chat_window_shows_what_is_said() {
+    let place = legacy_chat_place();
+    run(
+        &[
+            "--play",
+            "-p",
+            place.path().to_str().unwrap(),
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        task.wait(1)
+        headless.client(p, [[
+            local window = game.Players.LocalPlayer.PlayerGui:WaitForChild("Chat").Frame
+            _G.window = window
+            function _G.lines()
+                local list = {}
+                for _, frame in window.ChatChannelParentFrame.Frame_MessageLogDisplay.Scroller:GetChildren() do
+                    if frame:IsA("Frame") then
+                        local text = string.gsub(frame.TextLabel.Text, "<font.->( +)</font>", function(s) return #s .. ":" end)
+                        for _, o in frame.TextLabel:GetChildren() do text = o.Text .. o.Size.X.Offset .. " " .. text end
+                        table.insert(list, text)
+                    end
+                end
+                return table.concat(list, " | ")
+            end
+        ]])
+        local function typed(text, expected)
+            headless.chat(p, text)
+            task.wait(0.5)
+            local lines = headless.client(p, "return _G.lines()")
+            assert(lines == expected, text .. ": " .. lines)
+        end
+        typed("/clear", "")
+        typed("/version", "This experience is running chat version [0.8.2018.05.16].")
+        typed("/c Nowhere", "This experience is running chat version [0.8.2018.05.16]. | You are not in channel: 'Nowhere'")
+        typed("/cls", "")
+        typed("/e nope", "You can't use that Emote.")
+        typed("/clear", "")
+        typed("a  <b>", "[Player1]:64 23:a &lt;b&gt;")
+        typed("/clear", "")
+        typed("/c System", "")
+        assert(headless.client(p, "return _G.window:FindFirstChild('MessageMode', true).Text") == "[System] ")
+        typed("hi", "{System}58 21:You are muted and cannot talk in this channel")
+        typed("/clear", "")
+        headless.client(p, [[
+            game.StarterGui:SetCore("ChatMakeSystemMessage", { Text = "from core", Color = Color3.new(0, 1, 0) })
+            game.StarterGui:SetCore("ChatWindowPosition", UDim2.fromOffset(5, 6))
+            task.wait()
+            assert(_G.lines() == "from core", _G.lines())
+            assert(_G.window.Position == UDim2.fromOffset(5, 6))
+            game.StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)
+            task.wait()
+            assert(not _G.window.Visible)
+            game.StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true)
+            task.wait()
+            assert(_G.window.Visible)
+        ]])
+        headless.key(p, Enum.KeyCode.Slash, true)
+        task.wait(0.1)
+        assert(headless.client(p, "return _G.window:FindFirstChild('ChatBar', true):IsFocused()"))
         "#,
         ],
         0,

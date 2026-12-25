@@ -81,7 +81,8 @@ return function(host, parts, terrainParts)
 			goal = part.CFrame:PointToWorldSpace(goal)
 		end
 		local delta = (goal - r.root.Position) * flat
-		local arrived = gone or delta.Magnitude <= math.max(1, r.root.AssemblyLinearVelocity.Magnitude / 16)
+		-- The dead never arrive, and give up when their time is over.
+		local arrived = not host.deceased(h) and (gone or delta.Magnitude <= math.max(1, r.root.AssemblyLinearVelocity.Magnitude / 16))
 		if arrived or now - r.sent > 8 - 1e-4 then
 			r.goal, r.part, r.dir = nil, nil, zero
 			h.MoveToFinished:fire(arrived)
@@ -137,7 +138,7 @@ return function(host, parts, terrainParts)
 			return true
 		end
 		local hits = host.cast(head.Position, up * WALK.headway, 0)
-		for i = 1, #hits, 3 do
+		for i = 1, #hits, 4 do
 			local part = parts[hits[i]]
 			if part and part.CanCollide and not part:IsDescendantOf(h.Parent) then
 				return false
@@ -303,10 +304,10 @@ return function(host, parts, terrainParts)
 	-- The ground at most `reach` below the feet.
 	function WALK.below(h, p, stand, reach)
 		local list, own = host.cast(p, V(0, -stand - reach, 0), 0), host.mover(h).Parent
-		for i = 1, #list, 3 do
+		for i = 1, #list, 4 do
 			local part = parts[list[i]]
 			if part and (part.CanCollide or terrainParts[list[i]]) and not part:IsDescendantOf(h.Parent) and not (own and part:IsDescendantOf(own)) then
-				local at = p - V(0, (stand + reach) * list[i + 1], 0)
+				local at = list[i + 3]
 				return part, host.terrainMaterial(list[i], at) or part.Material, at.Y
 			end
 		end

@@ -256,6 +256,9 @@ Players.PlayerAdded:Connect(greet)
 	host.defaultScript = function(o)
 		return o ~= nil and (made[o] == true or host.original(o) ~= nil and made[host.original(o)] == true)
 	end
+	function host.markDefault(o)
+		made[o] = true
+	end
 	-- Gives a container the ones it lacks.
 	function host.givePlayerScripts(container)
 		for _, name in ORDER do

@@ -348,7 +348,7 @@ return function(host, env)
 		local function mix(sound, at)
 			local id = sound.SoundId
 			local source
-			if sound.Playing then
+			if sound.Playing and host.soundLoaded(sound) then
 				local length = host.soundLength(id)
 				local clip = length and length > 0 and host.clipOf(id)
 				if clip then

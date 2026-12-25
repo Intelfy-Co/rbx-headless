@@ -123,8 +123,28 @@ return function(host)
 			twin:Destroy()
 		end
 	end
+	local function still(h)
+		for _, name in { "PlatformStand", "Sit", "Jump" } do
+			if h[name] then
+				h[name] = false
+			end
+		end
+		for _, name in { "TargetPoint", "WalkToPoint" } do
+			if h[name] ~= Vector3.zero then
+				h[name] = Vector3.zero
+			end
+		end
+	end
 	function host.clone(...)
 		local o = ...
+		local class = typeof(o) == "Instance" and o.ClassName
+		if class == "DataModel" then
+			error("Game cannot be cloned", 0)
+		elseif class == "Terrain" then
+			error("Cannot Clone() Terrain", 0)
+		elseif class and select(2, host.classInfo(class)) then
+			error(`{class} cannot be cloned`, 0)
+		end
 		if o ~= nil and typeof(o) == "Instance" and not o.Archivable then
 			return nil
 		end
@@ -139,6 +159,18 @@ return function(host)
 				for _, d in copy:GetDescendants() do
 					if d.ClassName == "Status" then
 						d:Destroy()
+					end
+				end
+			end
+		end
+		-- What a humanoid is doing is not saved, so its copy does nothing.
+		if copy then
+			if o:IsA("Humanoid") then
+				still(copy)
+			elseif o:FindFirstChildWhichIsA("Humanoid", true) then
+				for _, d in copy:GetDescendants() do
+					if d:IsA("Humanoid") then
+						still(d)
 					end
 				end
 			end

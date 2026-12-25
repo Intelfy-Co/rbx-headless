@@ -3,6 +3,8 @@
 return function(tidy, tidied)
 	local now, frame = 0, 1 / 60
 	local task, queue, cancelled = {}, {}, setmetatable({}, { __mode = "k" })
+	-- What the task library holds a thread for: "deferred", "delayed" or "waiting".
+	local held = setmetatable({}, { __mode = "k" })
 	-- What waits for the next resumption point: threads from task.defer and, with
 	-- deferred signals, events. Each knows how many such steps led to it.
 	local deferred, first, last, depth = {}, 1, 0, 0
@@ -38,6 +40,7 @@ return function(tidy, tidied)
 	-- only to the engine. A plain coroutine.resume gets them instead.
 	local finishers = setmetatable({}, { __mode = "k" })
 	local function resume(co, ...)
+		held[co] = nil
 		if cancelled[co] or (owners[co] and owners[co].gone) then
 			return
 		end
@@ -169,20 +172,29 @@ return function(tidy, tidied)
 	local function argument(n, name, want, got, level)
 		error(`invalid argument #{n} to '{name}' ({want} expected{if got then `, got {got}` else ""})`, level or 4)
 	end
-	local function runnable(n, name, fn)
+	local function runnable(n, name, fn, given)
 		if type(fn) ~= "function" and type(fn) ~= "thread" then
 			argument(n, name, "function or thread", nil, 5)
+		elseif type(fn) == "thread" then
+			if held[fn] then
+				error(`Cannot call task.{name} on a thread that is already '{held[fn]}' in the task library`, 0)
+			elseif given > 0 then
+				local status = coroutine.status(fn)
+				if status == "running" or status == "normal" then
+					error(`cannot {name} non-suspended coroutine with arguments`, 0)
+				end
+			end
 		end
 	end
 	local CHECKS = {
-		spawn = function(fn)
-			runnable(1, "spawn", fn)
+		spawn = function(fn, ...)
+			runnable(1, "spawn", fn, if type(fn) == "thread" and coroutine.status(fn) ~= "suspended" then 1 else 0)
 		end,
-		defer = function(fn)
-			runnable(1, "defer", fn)
+		defer = function(fn, ...)
+			runnable(1, "defer", fn, select("#", ...))
 		end,
-		delay = function(seconds, fn)
-			runnable(2, "delay", fn)
+		delay = function(seconds, fn, ...)
+			runnable(2, "delay", fn, select("#", ...))
 			if seconds ~= nil and not tonumber(seconds) then
 				argument(1, "delay", "number", typeof(seconds))
 			end
@@ -210,15 +222,22 @@ return function(tidy, tidied)
 			error(`Maximum re-entrancy depth ({LIMIT}) exceeded calling task.defer`, 0)
 		end
 		local co = threadOf(fn)
+		held[co] = "deferred"
 		later({ co = co, args = table.pack(...) })
 		return co
 	end
 	function task.delay(seconds, fn, ...)
 		seconds = tonumber(seconds) or 0
-		return schedule(threadOf(fn), now + math.max(shortest(), seconds), table.pack(...), now + math.max(0, seconds))
+		local co = threadOf(fn)
+		held[co] = "delayed"
+		return schedule(co, now + math.max(shortest(), seconds), table.pack(...), now + math.max(0, seconds))
 	end
 	function task.cancel(co)
-		cancelled[co] = true
+		local status = coroutine.status(co)
+		if status == "running" or status == "normal" then
+			error("cannot cancel thread", 0)
+		end
+		cancelled[co], held[co] = true, nil
 		coroutine.close(co)
 		if phases.settled then
 			phases.settled(co)
@@ -288,10 +307,14 @@ return function(tidy, tidied)
 		end
 	end
 	local function sleep(seconds, minimum)
-		local start = now
-		schedule(coroutine.running(), now + math.max(minimum or 0, seconds), table.pack(), now + math.max(0, seconds))
+		local start, co = now, coroutine.running()
+		if minimum then
+			held[co] = "waiting"
+		end
+		schedule(co, now + math.max(minimum or 0, seconds), table.pack(), now + math.max(0, seconds))
 		coroutine.yield()
-		return if now > start or not minimum then now - start else frame / 4
+		-- Sums of frames round, and no wait is shorter than what was asked for.
+		return if not minimum then now - start elseif now > start then math.max(now - start, seconds) else frame / 4
 	end
 
 	function task.wait(seconds)
@@ -312,7 +335,8 @@ return function(tidy, tidied)
 		local start = now
 		legacy(coroutine.running(), seconds, table.pack())
 		coroutine.yield()
-		return now - start, now
+		-- Never less than what was asked, which rounding could make it.
+		return math.max(now - start, tonumber(seconds) or 0), now
 	end
 	local function start(fn, seconds)
 		local from = now
@@ -852,7 +876,7 @@ return function(tidy, tidied)
 				if not (queue[1] and queue[1].at <= now) then
 					if phases.deferred then
 						flush()
-					elseif not (due and (beat:active() or next(late) or phases.ahead)) then
+					elseif not (due and (beat:active() or next(late) or phases.ahead or phases.sweep)) then
 						due = false
 						flush()
 					end
@@ -860,6 +884,10 @@ return function(tidy, tidied)
 			elseif due then
 				due = false
 				-- What the engine does between resuming threads and Heartbeat.
+				if phases.sweep then
+					phases.sweep()
+					flush()
+				end
 				if phases.ahead and phases.ahead() then
 					flush()
 				end
@@ -869,13 +897,17 @@ return function(tidy, tidied)
 				end
 				flush()
 			elseif
-				(phases.mail or phases.ground or (phases.styling and phases.styling()) or next(phases.stages) or next(late) or phases.animate or phases.ahead or heartbeat:active() or beat:active())
+				(phases.mail or phases.logged or phases.ground or (phases.styling and phases.styling()) or next(phases.stages) or next(late) or phases.animate or phases.ahead or phases.sweep or heartbeat:active() or beat:active())
 				and (not nextTask or nextTask.at >= (ticks + 1) * frame)
 			then
 				ticks += 1
 				if sample then sample(ticks * frame) end
 				if phases.hear then phases.hear(ticks * frame) end
 				now = ticks * frame
+				if phases.logged then
+					phases.logged()
+					flush()
+				end
 				due = true
 				local started = os.clock()
 				stepping = true

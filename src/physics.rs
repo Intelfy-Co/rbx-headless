@@ -386,7 +386,9 @@ impl World {
         ids.retain(|i| self.parts[i].bounds.intersects(bounds));
         ids
     }
-    fn ray(&self, p: V, d: V, r: f32) -> Vec<(u32, f32, V)> {
+    // What a ray or a moving ball meets, from near to far: the part, how much of `d` comes
+    // before it, the normal and the place.
+    fn ray(&self, p: V, d: V, r: f32) -> Vec<(u32, f32, V, V)> {
         let mut hits = vec![];
         if !p.is_finite() || !d.is_finite() || d.length_squared() < 1e-12 {
             return hits;
@@ -400,22 +402,29 @@ impl World {
                     continue;
                 }
                 // One that ends on a part's surface does not reach it either.
-                if let Some((t, n)) = exact::ray(b.shape.as_ref(), &b.pose, p, d, 1.)
+                if b.shape.as_cuboid().is_some() || b.shape.as_ball().is_some() {
+                    let middle = b.pose.translation;
+                    if let Some((t, n, at)) =
+                        exact::surface(b.shape.as_ref(), &b.sides, middle, p, d)
+                    {
+                        hits.push((id, t, n, at));
+                    }
+                } else if let Some((t, n)) = exact::ray(b.shape.as_ref(), &b.pose, p, d, 1.)
                     && t < 1.
                 {
-                    hits.push((id, t, n));
+                    hits.push((id, t, n, p + d * t));
                 }
             } else if let Some(mesh) = b.shape.as_trimesh() {
                 let ball = (&Ball::new(r) as &dyn Shape, Pose::from_translation(p));
                 if let Some((t, n, _)) = over(mesh, ball, ball.0, d, 0.) {
-                    hits.push((id, t, n));
+                    hits.push((id, t, n, p + d * t - n * r));
                 }
             } else if let Some((t, n)) = sweep(b, &Ball::new(r), &Pose::from_translation(p), d)
                 && t > 0.
             {
                 let (t, n) = exact::ball(b.shape.as_ref(), &b.pose, p, r, d, t).unwrap_or((t, n));
                 if t > 0. && t < 1. {
-                    hits.push((id, t, n));
+                    hits.push((id, t, n, p + d * t - n * r));
                 }
             }
         }
@@ -1056,10 +1065,11 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
         lua.create_function(move |lua, (p, d, r): (Ref<Vector3>, Ref<Vector3>, f32)| {
             let hits = scene.borrow().ray(vec(&p), vec(&d), r);
             let out = lua.create_table()?;
-            for (i, (id, t, n)) in hits.into_iter().enumerate() {
-                out.raw_set(3 * i + 1, id)?;
-                out.raw_set(3 * i + 2, t)?;
-                out.raw_set(3 * i + 3, lua_vec(n))?;
+            for (i, (id, t, n, at)) in hits.into_iter().enumerate() {
+                out.raw_set(4 * i + 1, id)?;
+                out.raw_set(4 * i + 2, t)?;
+                out.raw_set(4 * i + 3, lua_vec(n))?;
+                out.raw_set(4 * i + 4, lua_vec(at))?;
             }
             Ok(out)
         })?,

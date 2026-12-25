@@ -424,7 +424,7 @@ return function(host, env)
 	end
 	function host.clientStarted()
 		if not started then
-			started = true
+			started, host.anyClient = true, true
 			host.watchOrientation()
 			watch()
 		end

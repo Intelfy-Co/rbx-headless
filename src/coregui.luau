@@ -414,7 +414,7 @@ return function(host, env)
 		local open = s.pack and #list > 0
 		local slot = Color3.fromRGB(32, 32, 32)
 		local function draw(parent, tool, x, y, number)
-			local held = tool.Parent == character
+			local held = tool.Parent == character or host.binOn(me) == tool
 			local o = box(parent, x, y, 60, 60, if open then Color3.fromRGB(49, 49, 49) else slot, if open then 0 else 0.5)
 			if tool.TextureId ~= "" then
 				make("ImageLabel", o, 6, 6, 48, 48, { Image = tool.TextureId })

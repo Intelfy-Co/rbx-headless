@@ -358,8 +358,10 @@ return function(host, env)
 			return
 		end
 		local near, far = side.near, side.far
-		-- Their body takes them where they now are: it need not be made anew.
-		host.posing = true
+		-- Their body takes them where they now are: it need not be made anew. What a joint
+		-- that came from the server moves on a client is not the client's own doing.
+		local sent = host.replicating
+		host.posing, host.replicating = true, sent or host.arriving
 		if far then
 			local move = want * b.CFrame:Inverse()
 			for _, p in far do
@@ -368,7 +370,7 @@ return function(host, env)
 		else
 			shift(near, nil, (b.CFrame * link(j):Inverse()) * a.CFrame:Inverse())
 		end
-		host.posing = nil
+		host.posing, host.replicating = nil, sent
 		host.dyn.posed(far or near)
 	end
 	-- Turns the parts of a model's motors where their Transforms put them, for models

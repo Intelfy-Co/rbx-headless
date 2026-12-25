@@ -586,6 +586,38 @@ return function(host, env, phases)
 	method("StudioTestService", "GetTestArgs", function()
 		return nil
 	end)
+	-- EndTest takes what a script may pass on, gives it to whoever ran the playtest, here
+	-- as headless.testResult, and ends the session a moment later: players leave, and the
+	-- server shuts down. Scripts that still run after that are stopped in Studio.
+	local function plain(v, seen)
+		local kind = env.typeof(v)
+		if kind == "table" then
+			if not seen[v] then
+				seen[v] = true
+				for k, item in v do
+					plain(k, seen)
+					plain(item, seen)
+				end
+			end
+		elseif kind == "function" or kind == "thread" or kind == "Instance" then
+			error("EndTest: contains unsupported type", 0)
+		end
+	end
+	method("StudioTestService", "EndTest", function(service, value)
+		if value == nil then
+			error("Argument 1 missing or nil", 0)
+		elseif not env.headless.studio or service:FindFirstAncestorOfClass("DataModel") ~= game then
+			error("EndTest: can only be called from the server DataModel of a running Studio play session", 0)
+		end
+		plain(value, {})
+		env.headless.testResult = value
+		env.task.delay(0.2, function()
+			for _, player in game:GetService("Players"):GetPlayers() do
+				env.headless.leave(player)
+			end
+			env.headless.close()
+		end)
+	end)
 	method("StudioTestService", "AddPlayers", function()
 		error("AddPlayers: can only be called from the server DataModel of a running Studio test session", 0)
 	end)

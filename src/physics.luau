@@ -45,8 +45,11 @@ return function(host, env, world, heartbeat, signal)
 	-- The library's own axis and angle. Scripts get Roblox's, which loses small turns.
 	host.axisAngle = CFrame.identity.ToAxisAngle
 	do
-		local store, exact = set, host.exactProperty
+		local store, exact, leavePlace = set, host.exactProperty, host.leavePlace
 		set = function(o, k, v)
+			if k == "Parent" then
+				leavePlace(o)
+			end
 			store(o, k, v)
 			local kind = typeof(v)
 			if kind == "CFrame" or kind == "Vector3" then
@@ -1052,6 +1055,9 @@ return function(host, env, world, heartbeat, signal)
 				if contacts[one] and not m.told[at + 1] then
 					m.told[at + 1] = true
 					hear(one, "Touched", other)
+					if host.simulatedTouch and host.simulatedTouch[one] then
+						hear(one, "LocalSimulationTouched", other)
+					end
 				end
 			end
 		end
@@ -1157,6 +1163,13 @@ return function(host, env, world, heartbeat, signal)
 			return e
 		end)
 	end
+	-- Comes with Touched, which the game that simulates a part tells of.
+	host.property("BasePart", "LocalSimulationTouched", function(obj)
+		host.simulatedTouch = host.simulatedTouch or host.byObject()
+		host.keep(host.simulatedTouch, obj, true)
+		local _ = obj.Touched
+		return event(obj, "LocalSimulationTouched")
+	end)
 	host.property("Humanoid", "Touched", function(h)
 		local e = event(h, "Touched")
 		-- Its limbs hold a TouchInterest each from the first connection on.
@@ -1271,22 +1284,23 @@ return function(host, env, world, heartbeat, signal)
 		function cast(ws, p, r, d, params)
 			flush(params)
 			host.sightAll()
-			ensureGrid(p, p + d, r + 0.01, ws)
+			ensureGrid(p, p + d, r + 0.01, ws, true)
 			local hits = host.viewed(ws, host.cast, p, d, r)
-			for i = 1, #hits, 3 do
+			for i = 1, #hits, 4 do
 				local part = visible(ws, hits[i])
 				if
 					match(part, params)
 					and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
 				then
 					stats.hits += 1
-					local t, n = hits[i + 1], hits[i + 2]
+					local t, n, at = hits[i + 1], hits[i + 2], hits[i + 3]
 					return host.raycastResult({
 						Instance = part,
 						Normal = n,
-						Distance = single(d.Magnitude * t),
-						Position = p + d * t - n * r,
-						Material = host.terrainMaterial(hits[i], p + d * t - n * r) or part.Material,
+						-- A ray's is measured from the place it found.
+						Distance = if r == 0 then (at - p).Magnitude else single(d.Magnitude * t),
+						Position = at,
+						Material = host.terrainMaterial(hits[i], at) or part.Material,
 					})
 				end
 			end
@@ -1380,7 +1394,7 @@ return function(host, env, world, heartbeat, signal)
 			flush(params)
 			host.sightAll()
 			local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
-			ensureGrid(cf.Position, cf.Position + d, reach + 0.01, ws)
+			ensureGrid(cf.Position, cf.Position + d, reach + 0.01, ws, true)
 			local hits = host.viewed(ws, host.shapecast, cf, size, kind, d, margin, gradient)
 			for i = 1, #hits, 4 do
 				local part = visible(ws, hits[i])
@@ -1429,7 +1443,6 @@ return function(host, env, world, heartbeat, signal)
 				return if v ~= v then 0 else math.min(math.abs(v), 1e6)
 			end
 			size = Vector3.new(side(size.X), side(size.Y), side(size.Z))
-			ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance, ws)
 			local out = {}
 			for _, i in host.viewed(ws, host.overlap, cf, size, kind, tolerance) do
 				local p = visible(ws, i)
@@ -1583,6 +1596,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			return
+		end
+		if not inside and o.ClassName == "Terrain" and get(o, "Parent") then
+			error("Cannot Destroy() Terrain", 0)
 		end
 		local pivot = if o:IsA("Model") then o:GetPivot() else nil
 		dying[o] = true
@@ -1974,6 +1990,7 @@ return function(host, env, world, heartbeat, signal)
 				"unreleased",
 				"audio",
 				"hearing",
+				"sounds",
 				"calls",
 				"capture",
 				"clients",
@@ -2013,6 +2030,8 @@ return function(host, env, world, heartbeat, signal)
 				"retired",
 				"rigs",
 				"scheduler",
+				"skateboards",
+				"bins",
 				"serialization",
 				"server",
 				"services",
@@ -2042,6 +2061,7 @@ return function(host, env, world, heartbeat, signal)
 				"clothes",
 				"sparks",
 				"playerscripts",
+				"oldchat",
 			}
 		do
 			INTERNAL[name] = true
@@ -2219,6 +2239,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if k == "Team" and v and host.hasLeft(obj) and get(obj, "Parent") == nil then
 			error(`Failed to set {obj.Name}'s team because the player left the game`, 0)
+		end
+		if k == "Team" and typeof(v) == "Instance" and v:IsA("Team") and not v:FindFirstAncestorOfClass("Teams") and obj:IsA("Player") then
+			error("Setting Player.Team failed because team must be a child of the Teams service", 0)
 		end
 		if old then
 			if k == "Parent" then
@@ -2777,6 +2800,13 @@ return function(host, env, world, heartbeat, signal)
 			end
 			headers = plain
 		end
+		if url == nil then
+			error("Argument 1 missing or nil", 0)
+		elseif url == "" then
+			error("Empty URL", 0)
+		elseif not headless.http and type(url) == "string" and not string.match(string.lower(url), "^https?://") then
+			error("URL must be http", 0)
+		end
 		if not headless.http then
 			host.limit("missingHttpFixture")
 		end
@@ -2914,13 +2944,38 @@ return function(host, env, world, heartbeat, signal)
 			return string.format("%%%02X", string.byte(c))
 		end))
 	end)
-	method("Debris", "AddItem", function(_, o, delay)
-		env.task.delay(delay or 10, function()
-			if o and o.ClassName ~= "Terrain" then
-				o:Destroy()
+	-- Debris removes what is due once the frame's threads have resumed, before Heartbeat.
+	do
+		local waiting = {}
+		local function sweep()
+			local now, due = host.clock() + 1e-7, {}
+			for i = #waiting, 1, -1 do
+				if waiting[i].at <= now then
+					table.insert(due, 1, table.remove(waiting, i))
+				end
 			end
+			if #waiting == 0 then
+				host.phases.sweep = nil
+			end
+			table.sort(due, function(a, b)
+				return if a.at ~= b.at then a.at < b.at else a.turn < b.turn
+			end)
+			for _, item in due do
+				if item.o.ClassName ~= "Terrain" then
+					item.o:Destroy()
+				end
+			end
+		end
+		local turn = 0
+		method("Debris", "AddItem", function(_, o, delay)
+			if not o then
+				return
+			end
+			turn += 1
+			table.insert(waiting, { o = o, at = host.clock() + (tonumber(delay) or 10), turn = turn })
+			host.phases.sweep = sweep
 		end)
-	end)
+	end
 	-- State for live instances. Keys stay strong: an instance can be reached
 	-- again through the tree after Lua drops every reference to its userdata.
 	local function perInstance()
@@ -5613,6 +5668,9 @@ return function(host, env, world, heartbeat, signal)
 			host.seats.ride(h, r)
 			return
 		end
+		if r.board then
+			host.boards.ride(h, r)
+		end
 		if not h.Parent or not root.Parent then
 			rigs[h] = nil
 			return
@@ -6122,6 +6180,9 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		host.seats.touch(h, r, scale)
+		if r.floorPart or r.lastFloor then
+			host.boards.touch(h, r)
+		end
 		if host.touchTools then
 			host.touchTools(h, root, scale)
 		end
@@ -8359,6 +8420,16 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
+			-- Who sits in a seat that moved is where it is now, not a frame behind.
+			for seat, h in if client then {} else host.seated do
+				local body, r = bodyOf[seat], rigs[h]
+				if body and body.sim == sim and not body.asleep and r and r.seat == seat and r.seatWeld and h.Parent then
+					host.seats.ride(h, r)
+					if host.anyClient then
+						host.movedOwn(host.partsIn(h.Parent), r.root)
+					end
+				end
+			end
 			for _, body in fallen do
 				host.fallOut(body.parts)
 			end
@@ -8454,6 +8525,12 @@ return function(host, env, world, heartbeat, signal)
 			local body = bodyOf[p]
 			if body then
 				body.sim.D.force(body.key, force, zero, at)
+			end
+		end
+		function host.dyn.turn(p, torque)
+			local body = bodyOf[p]
+			if body then
+				body.sim.D.force(body.key, zero, torque)
 			end
 		end
 		-- Brings the body to a speed with at most this force on each axis.
@@ -8575,7 +8652,12 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		h.WalkToPart = part
-		h.WalkToPoint = if part then part.CFrame:PointToObjectSpace(target) else target
+		local point = if part then part.CFrame:PointToObjectSpace(target) else target
+		local same = not part and h.WalkToPoint == point
+		h.WalkToPoint = point
+		if same then
+			host.propertyChanged(h, "WalkToPoint")
+		end
 	end)
 	for _, key in { "WalkToPoint", "WalkToPart" } do
 		local before = after[key]
@@ -9044,6 +9126,9 @@ return function(host, env, world, heartbeat, signal)
 					host.seats.unseat(h, r)
 				else
 					h.PlatformStand = false
+				end
+				if r.board then
+					host.boards.leave(h, r)
 				end
 				r.gone = true
 			end
@@ -10177,14 +10262,17 @@ return function(host, env, world, heartbeat, signal)
 			-- One that does not hold itself up senses no floor.
 			return if host.floorless[rigs[o].state] then Enum.Material.Air else host.floorOf(o, rigs[o])
 		end
-		-- RootPart is the character's HumanoidRootPart, on every copy of it.
+		-- RootPart is the character's HumanoidRootPart, on every copy of it, or the torso
+		-- when there is none.
 		if k == "RootPart" and o.ClassName == "Humanoid" then
-			if rigs[o] then
-				return rigs[o].root
-			end
 			local model = o.Parent
-			local root = model and model:FindFirstChild("HumanoidRootPart")
-			return if root and root:IsA("BasePart") then root else nil
+			for _, name in { "HumanoidRootPart", if o.RigType == Enum.HumanoidRigType.R15 then "UpperTorso" else "Torso" } do
+				local root = model and model:FindFirstChild(name)
+				if root and root:IsA("BasePart") then
+					return root
+				end
+			end
+			return host.derivedNil
 		end
 	end
 	writeExtra = function(o, k, v)
@@ -11762,24 +11850,30 @@ return function(host, env, world, heartbeat, signal)
 				error(err, 0)
 			end
 		end
+		local function spawned(player, ...)
+			if host.original(player) then
+				error("LoadCharacter can only be called by the backend server", 0)
+			end
+			queued(player, ...)
+		end
 		method("Player", "LoadCharacter", function(player)
-			queued(player)
+			spawned(player)
 		end)
 		method("Player", "LoadCharacterAsync", function(player)
-			queued(player)
+			spawned(player)
 		end)
-		method("Player", "LoadCharacterWithHumanoidDescription", function(player, description)
+		method("Player", "LoadCharacterWithHumanoidDescription", function(player, description, ...)
 			if description == nil then
 				error("Argument 1 missing or nil", 0)
 			elseif typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
 				error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
 			end
-			queued(player, description)
+			spawned(player, description, ...)
 		end)
 	end)()
 	local function serverOnly(player, name)
 		if host.original(player) then
-			error(`{name} can only be called from the server`, 3)
+			error("LoadCharacter can only be called by the backend server", 0)
 		end
 	end
 	method("Player", "LoadCharacterWithHumanoidDescriptionAsync", function(player, description)

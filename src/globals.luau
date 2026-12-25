@@ -988,8 +988,44 @@ return function(host, env, now)
 	local NAMED = { RunService = "Run Service", ScriptContext = "Script Context", TeleportService = "Teleport Service" }
 	-- A DataModel's GetService fires ServiceAdded when it creates the service.
 	local nativeGet, nativeFind
+	-- A class that is no service gives nil, its name with a small first letter too.
+	local function classExists(name)
+		name = tostring(name)
+		return host.classInfo(string.upper(string.sub(name, 1, 1)) .. string.sub(name, 2))
+	end
+	-- Services that Studio keeps from a place's scripts, which get nil.
+	local KEPT = {}
+	for name in
+		string.gmatch(
+			"CoreGui CorePackages ExperienceAuthService PlayerEmulatorService PluginGuiService RobloxReplicatedStorage ScriptEditorService StudioService",
+			"%a+"
+		)
+	do
+		KEPT[name] = true
+	end
+	local function findService(root, class)
+		if KEPT[class] and host.scripted and host.scripted(3) then
+			return nil
+		end
+		local ok, service = pcall(nativeFind, root, class)
+		if ok then
+			return service
+		elseif classExists(class) then
+			return nil
+		end
+		error(service, 0)
+	end
 	local known = host.byObject()
 	local function getService(root, class)
+		if class == "Player" and host.scripted and host.scripted(3) then
+			error("The current thread cannot create 'Player' (lacking capability WritePlayer)", 0)
+		end
+		if class == "NetworkClient" and host.scripted and host.scripted(3) then
+			error("The current thread cannot create 'NetworkClient' (lacking capability Plugin)", 0)
+		end
+		if KEPT[class] and host.scripted and host.scripted(3) then
+			return nil
+		end
 		local of = known[root]
 		local last = of and of[class]
 		-- One that has its own name was seen to before.
@@ -997,7 +1033,13 @@ return function(host, env, now)
 			return last
 		end
 		local ok, before = pcall(nativeFind, root, class)
-		local service = nativeGet(root, class)
+		local found, service = pcall(nativeGet, root, class)
+		if not found then
+			if classExists(class) then
+				return nil
+			end
+			error(service, 0)
+		end
 		if NAMED[class] and service and (ok and before == nil or host.nativeGet(service, "Name") == class) then
 			host.rawSet(service, "Name", NAMED[class])
 		end
@@ -1052,6 +1094,9 @@ return function(host, env, now)
 					nativeGet = nativeGet or index(o, "GetService")
 					nativeFind = nativeFind or index(o, "FindService")
 					return getService
+				elseif index(o, "ClassName") == "DataModel" then
+					nativeFind = nativeFind or index(o, "FindService")
+					return findService
 				end
 			end
 			return index(o, key)

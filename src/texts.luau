@@ -135,7 +135,13 @@ return function(host, method, env)
 				elseif name == "font" then
 					new.color = colorOf(values.color) or new.color
 					new.clear = tonumber(values.transparency) or new.clear
-					new.size = tonumber(values.size) or new.size
+					if values.size then
+						-- Only whole numbers will do.
+						if not string.match(values.size, "^%s*[+-]?%d+%s*$") then
+							return nil
+						end
+						new.size = tonumber(values.size)
+					end
 					if values.face then
 						local ok, item = pcall(function()
 							return (Enum.Font :: any)[values.face]
@@ -177,19 +183,28 @@ return function(host, method, env)
 		end
 		return table.concat(parts)
 	end
-	-- The runs of a text at a size, with rich text's own sizes times a factor.
-	local function runsOf(text, rich, face, size, factor, flat)
+	-- How many dots a pixel has where the text is: one on a server, two on a client.
+	local dense = 2
+	local function dotsFor(o)
+		dense = if host.screenless(o) then 1 else 2
+	end
+	-- The runs of a text at a size, with rich text's own sizes times a factor and within
+	-- some limits.
+	local function runsOf(text, rich, face, size, factor, flat, lo, hi)
 		local list = rich and parse(text)
 		if not list then
-			return { run(text, faceOf(face), size, flat) }
+			return { run(text, faceOf(face), size, flat), dense = dense }
 		end
-		local runs = {}
+		local runs = { dense = dense }
 		for _, r in list do
 			local f = r.face or face
 			if r.weight then
 				f = Font.new(f.Family, r.weight, f.Style)
 			end
-			local own = if r.size then math.max(1, math.floor(r.size * factor)) else size
+			local own = if lo
+				then math.clamp((r.size or size) * factor, lo, hi)
+				elseif r.size then math.max(1, math.floor(r.size * factor))
+				else size
 			local found = faceOf(f, r.bold, r.italic)
 			if r.caps == "small" then
 				-- The font's own small capitals, if it has them.
@@ -200,12 +215,19 @@ return function(host, method, env)
 				table.insert(runs, run(if r.caps then string.upper(r.text) else r.text, found, own, flat, r))
 			end
 		end
+		if lo then
+			-- Its letters are drawn at the next half size.
+			for _, r in ipairs(runs) do
+				r[6] = math.ceil(r[3] * 2 - 1e-6) / 2
+			end
+		end
 		return runs
 	end
 	local function lineOf(face, size, flat)
 		return if faceOf(face).high and not flat then size * 1.5 else size
 	end
-	method("TextService", "GetTextSize", function(_, text, size, font, frame)
+	method("TextService", "GetTextSize", function(service, text, size, font, frame)
+		dotsFor(service)
 		size = math.max(0, math.floor(size + 0.5))
 		local face = Font.fromEnum(font)
 		local w, h = host.textExtentOf(
@@ -219,7 +241,8 @@ return function(host, method, env)
 		return Vector2.new(w, h)
 	end)
 	-- A Width of 0 does not wrap, and rich text is measured without its tags.
-	method("TextService", "GetTextBoundsAsync", function(_, params)
+	method("TextService", "GetTextBoundsAsync", function(service, params)
+		dotsFor(service)
 		if params == nil then
 			error("Argument 1 missing or nil", 2)
 		elseif typeof(params) ~= "Instance" or params.ClassName ~= "GetTextBoundsParams" then
@@ -243,7 +266,7 @@ return function(host, method, env)
 	-- object and its GUI ancestors, and what is shown; ContentText is the Text itself
 	-- without rich text markup, which is also what a translation is looked up for.
 	-- TextBounds and TextFits are what the text comes to for objects under a PlayerGui
-	-- or an interface in the Workspace, where Studio renders them, and are zero and false
+	-- or an interface in the Workspace or a server's StarterGui, where Studio renders them, and are zero and false
 	-- elsewhere. Font follows
 	-- FontFace. No text is shaped, so OpenTypeFeaturesError stays empty, as on a label
 	-- Roblox has not drawn.
@@ -290,7 +313,9 @@ return function(host, method, env)
 	end
 	-- The size of a text object's text within a box, whether it fits, and its lines'
 	-- size. A UIScale scales the text's size, rounded down. TextScaled picks the
-	-- largest whole size up to 100 at which the text fits without breaking a word.
+	-- largest whole size up to 100 at which the text fits, without breaking a word
+	-- unless it is rich text.
+	local firm = false
 	local instead
 	-- A TextBox shows the markup of its rich text while it has the focus.
 	local raw = false
@@ -305,16 +330,58 @@ return function(host, method, env)
 		return out
 	end
 	local function extent(o, width, height)
+		dotsFor(o)
 		local text, rich, face = instead or shown(o), marked(o), o.FontFace
 		local factor = host.guiScale(o)
 		local lo, hi = sizeRange(o)
 		local spacing = o.LineHeight
 		if o.TextScaled then
-			local function at(size)
-				return host.textExtentOf(runsOf(text, rich, face, size, factor, true), width, height, spacing, 0, size)
-			end
-			if faceOf(face).high then
+			if faceOf(face).high and not rich then
 				lo, hi = if lo > 1 then lo * 1.5 else lo, hi * 1.5
+			end
+			if rich and parse(text) then
+				-- Rich text grows as a whole, its own sizes with it, by any factor, and words
+				-- may break.
+				if width <= 0 or height <= 0 then
+					return 0, 0, false
+				end
+				local size = math.max(1, o.TextSize)
+				hi = math.max(lo, math.min(100, hi))
+				local function at(by)
+					local runs = runsOf(text, rich, face, size, by, true, lo, hi)
+					return host.textExtentOf(runs, width, height, spacing, 0, math.clamp(size * by, lo, hi))
+				end
+				local least = size
+				for _, r in parse(text) do
+					least = math.min(least, r.size or size)
+				end
+				local a, b = 0, hi / math.max(least, 1)
+				local w, h, fits = at(b)
+				if fits and w <= width + 1 then
+					return w, h, w <= math.ceil(width - 1e-3)
+				end
+				for _ = 1, 14 do
+					local mid = (a + b) / 2
+					w, h, fits = at(mid)
+					if fits and h <= math.max(height, 1) + 1e-3 and w <= width + 1 then
+						a = mid
+					else
+						b = mid
+					end
+				end
+				w, h, fits = at(a)
+				return w, h, fits and w <= math.ceil(width - 1e-3)
+			end
+			local function at(size)
+				local w, h, fits, broken = host.textExtentOf(
+					runsOf(text, false, face, size, 1, true),
+					width,
+					height,
+					spacing,
+					0,
+					size
+				)
+				return w, h, fits, broken
 			end
 			local least = math.ceil(lo)
 			local a, b = least, math.max(least, math.floor(math.min(100, hi)))
@@ -328,7 +395,8 @@ return function(host, method, env)
 				end
 			end
 			-- Roblox never settles on a size of 2.
-			return at(if a == 2 and least < 2 then 1 else a)
+			local w, h, fits = at(if a == 2 and least < 2 then 1 else a)
+			return w, h, fits and w <= math.ceil(width - 1e-3)
 		end
 		local size = math.max(1, math.floor(o.TextSize * factor + 1e-4))
 		size = math.max(lo, math.min(size, hi))
@@ -337,6 +405,14 @@ return function(host, method, env)
 		local cut = if o.TextTruncate == Enum.TextTruncate.AtEnd then 1
 			elseif o.TextTruncate == Enum.TextTruncate.SplitWord then 2
 			else 0
+		if o.ClassName == "TextBox" then
+			-- Its spaces wrap as those of rich text do.
+			for _, r in ipairs(runs) do
+				r[4] = r[4] or {}
+			end
+		end
+		-- Rich text is cut by rules of its own.
+		cut = if rich and cut > 0 then cut + 2 else cut
 		local w, h, fits = host.textExtentOf(
 			runs,
 			if wrapped then width else math.huge,
@@ -345,6 +421,9 @@ return function(host, method, env)
 			cut,
 			lineOf(face, size)
 		)
+		if (rich and not wrapped and h > height + 1e-3) or (wrapped and w > math.ceil(width - 1e-3)) then
+			fits = false
+		end
 		if rich and wrapped and cut == 0 and not fits then
 			-- The lines of rich text that are cut off still count for its height.
 			w, h = host.textExtentOf(runs, width, math.huge, spacing, 0, lineOf(face, size))
@@ -353,7 +432,10 @@ return function(host, method, env)
 			fits = false
 			if cut > 0 then
 				w = host.textShortened(runs, width, cut)
-			elseif not rich and string.find(text, " ", 1, true) and not string.find(text, "\n", 1, true) then
+				if rich then
+					h = math.ceil(h * spacing - 1e-3)
+				end
+			elseif not firm and not rich and string.find(text, " ", 1, true) and not string.find(text, "\n", 1, true) then
 				-- A line too long by no more than a space gives one up.
 				local less = host.textExtentOf(
 					runsOf((string.gsub(text, " ", "", 1)), rich, face, size, factor),
@@ -377,7 +459,7 @@ return function(host, method, env)
 			-- A client also draws what stands in its Workspace.
 			-- In Studio the server does too.
 			local root = o:FindFirstAncestorOfClass("DataModel")
-			if not root or not o:FindFirstAncestorOfClass("Workspace") or not o:FindFirstAncestorWhichIsA("LayerCollector") then
+			if not root or not (o:FindFirstAncestorOfClass("Workspace") or root == env.game and o:FindFirstAncestorOfClass("StarterGui")) or not o:FindFirstAncestorWhichIsA("LayerCollector") then
 				return Vector2.zero, false
 			end
 		end
@@ -385,9 +467,11 @@ return function(host, method, env)
 		local text = shown(o)
 		local room = o.AutomaticSize ~= Enum.AutomaticSize.None and host.textRoom(o)
 		if marked(o) and plain(text) == "" then
-			-- Rich text that comes to nothing is as high as its size, or 8 when that is
-			-- to be found.
-			local high = if o.TextScaled then 8 else math.max(1, math.floor(o.TextSize * host.guiScale(o) + 1e-4))
+			-- Rich text that comes to nothing is as high as its size.
+			if o.TextScaled and (box.X <= 0 or box.Y <= 0) then
+				return Vector2.zero, false
+			end
+			local high = math.max(1, math.floor(o.TextSize * host.guiScale(o) + 1e-4))
 			return Vector2.new(0, high), high <= (room or box).Y + 1e-3
 		end
 		-- An empty TextBox tells of its placeholder.
@@ -395,12 +479,25 @@ return function(host, method, env)
 		if o.ClassName == "TextBox" and text == "" and o.PlaceholderText ~= "" then
 			instead = o.PlaceholderText
 		end
+		-- What was measured to size its parent gives up no space.
+		local measured = not o.TextWrapped and not o.TextScaled and host.measuredText(o)
+		firm = measured
+			and (o.AutomaticSize ~= Enum.AutomaticSize.Y or o.Parent.AutomaticSize ~= Enum.AutomaticSize.Y)
+			or host.linedText(o)
 		local w, h, fits = extent(o, box.X, box.Y)
-		instead = before
+		instead, firm = before, false
 		-- An object that sizes itself keeps what its text did in the room it was measured in.
 		if room then
 			local _, tall, fitted = extent(o, room.X, room.Y)
 			fits = fitted and tall <= room.Y + 1e-3
+			-- One right in a scaled interface breaks its lines there too.
+			if host.scaledArea(o.Parent) then
+				w, h = extent(o, room.X, box.Y)
+			end
+		elseif measured then
+			-- One line fits whatever its height, but not where it was measured to size
+			-- what holds it.
+			fits = fits and h <= box.Y + 1e-3
 		end
 		return Vector2.new(w, h), fits
 	end

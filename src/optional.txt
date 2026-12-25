@@ -48,7 +48,6 @@ Instance.SetAttribute	2
 Instance.WaitForChild	2
 LocalizationService.GetTableEntries	1
 MarketplaceService.BindReceiptHandler	3
-MarketplaceService.PlayerOwnsBundleAsync	1,2
 MemoryStoreHashMap.UpdateAsync	1,2,3
 Model.AddPersistentPlayer	1
 Model.RemovePersistentPlayer	1

@@ -155,7 +155,11 @@ return function(host, env)
 			end
 		end
 	end
-	host.afterWrite.Parent = function(tool, parent, old)
+	local afterParent = host.afterWrite.Parent
+	host.afterWrite.Parent = function(tool, parent, old, ...)
+		if afterParent then
+			afterParent(tool, parent, old, ...)
+		end
 		if not tool:IsA("Tool") then
 			local class = tool.ClassName
 			if class == "Path" or class == "Tween" then

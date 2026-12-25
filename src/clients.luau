@@ -271,7 +271,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local copies = replica:GetChildren()
 		for i, child in children do
 			local clone = copies[i]
-			if hidden(c, child) then
+			if not clone then
+				-- It came since the copy was made: the next sync brings it.
+				break
+			elseif hidden(c, child) then
 				clone:Destroy()
 			else
 				mirror(c, child, clone)
@@ -482,10 +485,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		for _, player in players:GetPlayers() do
 			local target = c.forward[player]
 			if target then
-				local team = player.Team and c.forward[player.Team]
-				if target.Team ~= team then
-					target.Team = team
-				end
 				for _, key in { "TeamColor", "Neutral" } do
 					if target[key] ~= player[key] then
 						target[key] = player[key]
@@ -3126,7 +3125,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return parent ~= nil and (parent == p.Character or (parent:IsA("Backpack") and parent.Parent == p))
 		end
 		local function arrive(tool)
-			if tool:IsA("Tool") and not table.find(slots, tool) then
+			if (tool:IsA("Tool") or tool.ClassName == "HopperBin") and not table.find(slots, tool) then
 				table.insert(slots, tool)
 			end
 		end
@@ -3143,6 +3142,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				table.clear(slots)
 				return nil
 			end
+			host.bins.forget(c, function(parent)
+				return owns(p, parent)
+			end)
 			for i = #slots, 1, -1 do
 				if not owns(p, slots[i].Parent) then
 					table.remove(slots, i)
@@ -3187,6 +3189,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				return
 			end
 			if not index then
+				host.bins.off(c)
 				local tool = character:FindFirstChildOfClass("Tool")
 				if tool and tool.CanBeDropped then
 					tool.Parent = world:GetService("Workspace")
@@ -3197,6 +3200,16 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if not tool or not world:GetService("StarterGui"):GetCoreGuiEnabled(Enum.CoreGuiType.Backpack) then
 				return
 			end
+			if tool.ClassName == "HopperBin" then
+				if c.bin and c.bin.bin == tool then
+					host.bins.off(c)
+				else
+					h:UnequipTools()
+					host.bins.on(c, tool)
+				end
+				return
+			end
+			host.bins.off(c)
 			if tool.Parent == character then
 				h:UnequipTools()
 			else
@@ -3212,6 +3225,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		c.syncHotbar()
 		return c.hotbar
+	end
+	-- The HopperBin that a client's backpack has on.
+	function host.binOn(me)
+		local c = clients[host.original(me)]
+		return c and c.bin and c.bin.bin
 	end
 	function host.clientRuns(player)
 		local c = clients[player]
@@ -3778,7 +3796,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		if not host.isDestroyed(copy) and not entry.apart then
+			host.arriving = true
 			copy.Parent = dest
+			host.arriving = nil
 		end
 		refsIn(c, obj, copy)
 		return obj:IsA("BaseScript")

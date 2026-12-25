@@ -265,6 +265,9 @@ return function(host, eased)
 			ends[key] = if whole[key] then (if goal < 0 then math.ceil(goal) else math.floor(goal)) else goal
 		end
 		local tween = Instance.new("Tween")
+		if host.made then
+			host.made(tween)
+		end
 		tweens[tween] = { obj = obj, info = info, goals = ends, whole = whole, state = P.Begin, serial = 0 }
 		return tween
 	end)

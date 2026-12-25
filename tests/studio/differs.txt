@@ -58,8 +58,6 @@ layouts: auto 18: an automatic size in a nested layout settles at another value 
 layouts: auto 29: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 40: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 52: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 7: an automatic size in a nested layout settles at another value in Studio
-layouts: auto 71: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 73: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 9: an automatic size in a nested layout settles at another value in Studio
 layouts: flex 34: a member that both flexes and is constrained gets another size in Studio
@@ -67,15 +65,16 @@ layouts: flex 41: a member that both flexes and is constrained gets another size
 layouts: flex 72: a member that both flexes and is constrained gets another size in Studio
 layouts: scroll 13: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 14: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
-layouts: scroll 17: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 35: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 38: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: scroll 49: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 layouts: table 2: a table with more or odd rows sizes them another way in Studio
 layouts: table 28: a table with more or odd rows sizes them another way in Studio
+layouts: auto 33: objects that size themselves and flex settle at another size in Studio
+layouts: auto 35: objects that size themselves and flex settle at another size in Studio
+layouts: scroll 58: objects that size themselves and flex settle at another size in Studio
 interfaces: auto 1: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 11: an automatic size in a nested layout settles at another value in Studio
-interfaces: auto 12: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 14: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 39: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 44: an automatic size in a nested layout settles at another value in Studio
@@ -85,63 +84,46 @@ interfaces: auto 78: an automatic size in a nested layout settles at another val
 interfaces: auto 80: an automatic size in a nested layout settles at another value in Studio
 interfaces: flex 32: a member that both flexes and is constrained gets another size in Studio
 interfaces: flex 54: a member that both flexes and is constrained gets another size in Studio
-interfaces: scroll 15: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 30: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 34: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 4: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 51: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: scroll 54: the bars or canvas of a nested ScrollingFrame settle at another size in Studio
 interfaces: table 60: a table with more or odd rows sizes them another way in Studio
-interfaces: text 1: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 11: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 13: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 19: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 24: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 33: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 39: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 40: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 42: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 45: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 50: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 54: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 58: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 59: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 65: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 76: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 77: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 79: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 8: whether empty rich text fits, in one of its texts, comes out the other way
+interfaces: auto 73: a nested text object or the layout around it settles at another size in Studio
+interfaces: auto 8: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 28: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 50: a nested text object or the layout around it settles at another size in Studio
+interfaces: text 7: a nested text object or the layout around it settles at another size in Studio
 texts: 164 TextBox Text:~Tab~bed Font:Kalam TextSize:14 Size:{0, 50}, {0, 20} Scale:2: measured a pixel or a step in size apart
-texts: 174 TextLabel Text:The quick brown fox jumps over the lazy dog, then naps. Font:Legacy TextSize:24 Size:{0, 150}, {0, 80} TextScaled:true Range:20-100: measured a pixel or a step in size apart
-texts: 23 TextLabel Text:The quick brown fox jumps over the lazy dog, then naps. Font:GothamBold TextSize:36 Size:{0, 20}, {0, 20} TextWrapped:true TextTruncate:AtEnd AutomaticSize:None Range:1-20: cut short at another character in Studio
-texts: 26 TextBox Text:Hello World again and again Font:LuckiestGuy TextSize:8 Size:{0, 20}, {0, 10} TextWrapped:true TextTruncate:AtEnd: cut short at another character in Studio
-texts: 281 TextButton Text:The quick brown fox jumps over the lazy dog, then naps. Font:LuckiestGuy TextSize:8 Size:{0, 50}, {0, 30} TextWrapped:true LineHeight:1.1 AutomaticSize:XY: measured a pixel or a step in size apart
 texts: 287 TextButton Text:~Tab~bed Font:LuckiestGuy TextSize:36 Size:{0, 20}, {0, 20} TextTruncate:SplitWord: cut short at another character in Studio
-texts: 288 TextButton Text:Hello World again and again Font:LuckiestGuy TextSize:8 Size:{0, 75}, {0, 30} TextWrapped:true Range:20-30: measured a pixel or a step in size apart
 texts: 310 TextButton Text:~ Font:Code TextSize:60 Size:{0, 20}, {0, 120} TextScaled:true TextTruncate:SplitWord AutomaticSize:None: cut short at another character in Studio
-texts: 321 TextButton Text:AVATAR To. We're 100% OK! Font:Arial TextSize:18 Size:{0, 150}, {0, 80} TextScaled:true AutomaticSize:X: measured a pixel or a step in size apart
-texts: 328 TextButton Text:~lead and trail  Font:Kalam TextSize:24 Size:{0, 20}, {0, 20} TextWrapped:true LineHeight:1.25 TextTruncate:SplitWord: cut short at another character in Studio
 texts: 427 TextButton Text:x~y z~~long last line here Font:Code TextSize:24 Size:{0, 150}, {0, 30} TextWrapped:true TextTruncate:AtEnd: cut short at another character in Studio
 texts: 443 TextButton Text:x~y z~~long last line here Font:BuilderSans TextSize:36 Size:{0, 100}, {0, 20} TextTruncate:SplitWord Pad: cut short at another character in Studio
 texts: 444 TextBox Text:one  two   three Font:Code TextSize:36 Size:{0, 150}, {0, 10} TextTruncate:SplitWord: cut short at another character in Studio
 texts: 486 TextBox Text:~lead and trail  Font:Legacy TextSize:24 Size:{0, 50}, {0, 20} TextScaled:true LineHeight:1.5 TextTruncate:SplitWord: cut short at another character in Studio
-texts: 514 TextButton Text:Café naïve – “quoted”… Font:BuilderSans TextSize:24 Size:{0, 300}, {0, 50} TextWrapped:true TextScaled:true TextTruncate:SplitWord Range:20-30: cut short at another character in Studio
 texts: <B>cap</B>: a pixel narrower in Studio
 texts: <font size:"0">zero</font>: text of size 0 is a pixel wider here
-texts: size BuilderSans 11 14: a line in Studio is a pixel wider or narrower, or breaks at another place
-texts: size BuilderSans 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
-texts: size BuilderSans 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size BuilderSans 3 60: a line in Studio is a pixel wider or narrower, or breaks at another place
-texts: size FredokaOne 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size FredokaOne 3 60: a line in Studio is a pixel wider or narrower, or breaks at another place
-texts: size Legacy 1 60: a line in Studio is a pixel wider or narrower, or breaks at another place
-texts: size Legacy 11 60: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size Legacy 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
-texts: size Legacy 2 7: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size Legacy 5 60: a line in Studio is a pixel wider or narrower, or breaks at another place
 texts: size LuckiestGuy 3 60: a line in Studio is a pixel wider or narrower, or breaks at another place
-texts: size SourceSans 12 60: a line in Studio is a pixel wider or narrower, or breaks at another place
-texts: size SourceSans 2 21.5: a line in Studio is a pixel wider or narrower, or breaks at another place
+texts: 25 TextLabel Text:x~y z~~long last line here Font:SourceSans TextSize:24 Size:{0, 600}, {0, 10} TextWrapped:true LineHeight:2 TextTruncate:SplitWord AutomaticSize:X Range:20-30: cut or scaled text in little room is measured apart
 labels: parent X label X scale UIListLayout wrap false: Studio measures the label again after a change of text and then counts it as fitting
 bodies: R15 on a body in ReplicatedStorage: Studio leaves the Handle of a body outside the Workspace a little below its place
 bodies: R6 on a body in ReplicatedStorage: Studio places a welded Handle only once the body is in the Workspace
@@ -335,8 +317,6 @@ hills: unseen 9 6: a waypoint, bend or label along the way is another one; the c
 hills: unseen 9 8: a waypoint, bend or label along the way is another one; the cause is not known
 hills: route 7 24: a waypoint, bend, height or label along the way is another one; the cause is not known
 terrain: ground map1 -1: the ray meets the ground equally far from two corners and names the other one's material
-terrain: ground map1 3: the ray meets the ground equally far from two corners and names the other one's material
-terrain: ground map1 6: the ray meets the ground equally far from two corners and names the other one's material
 terrain: ground map2 -1: the ray meets the ground equally far from two corners and names the other one's material
 terrain: ground map2 -2: the ray meets the ground equally far from two corners and names the other one's material
 terrain: ground map2 -4: the ray meets the ground equally far from two corners and names the other one's material
@@ -346,6 +326,9 @@ terrain: ground map2 7: the ray meets the ground equally far from two corners an
 terrain: ground map3 -4: the ray meets the ground equally far from two corners and names the other one's material
 terrain: write Grass 0.3: a share of a voxel halfway between two steps rounds the other way
 terrain: write Water 0.3: a share of a voxel halfway between two steps rounds the other way
+terrain: ground map1 5: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map4 -3: the ray meets the ground equally far from two corners and names the other one's material
+terrain: ground map4 -4: the ray meets the ground equally far from two corners and names the other one's material
 waters: moving corz30 -0.2: the part turns or moves a few hundredths faster or slower
 waters: moving corz30 -0.6: the part turns or moves a few hundredths faster or slower
 waters: moving corz30 -1.0: the part turns or moves a few hundredths faster or slower
@@ -450,7 +433,6 @@ styles: select Frame: Studio styled nothing yet when the first sheet of the sess
 styles: select TextLabel: Studio styled nothing yet when the first sheets of the session were asked for
 hits: draw itself turned: an image drawn turned on itself reads what was drawn before in another order
 hits: turned 0: Studio had not laid out the first interface of the session yet
-relayouts: text: one pixel of a text width
 seams: call AddFace: Studio takes a UV ID for a vertex here
 seams: call AddTriangle: Studio takes a UV ID for a vertex here
 seams: call FindClosestPointOnSurface: which of several equally near elements is found
@@ -484,6 +466,9 @@ drags: a short drag on a button: Studio's frames made the touch long enough for 
 drags: a throw on the frame alone: Studio's frames made the touch short enough for a tap in the world
 drags: two fingers, the second lifts first: Studio left out a frame between two moves
 carets: long right, clicks: the first click counts from some 3.5 units further right in text that is too long and aligned right; why is not known
+carets: cut, clicks: a click on cut text counts a place apart
+carets: cut, clicks after end: a click on cut text counts a place apart
+carets: cut, clicks after start: a click on cut text counts a place apart
 chats: flood, 100 signs: the half minute that lets another message through ended a moment before it in Studio and a moment after it here
 touches-tablet: across view: the simulated iPad is held with its other side up; here a screen wider than high counts as LandscapeLeft
 
@@ -513,11 +498,47 @@ bumps4: VelocityMotor holds: how far a loose part has fallen after half a second
 lands: R15 from 410.0: how deep the legs give way after a fall at 400 studs a second
 lands: R6 from 410.0: the same
 
+# Everyday members, errors and sounds
+sounds-client: play pause resume: positions are rounded to a tenth, and one falls on the other side
+sounds-client: speed 2: the same
+soundsb: in an odd place: the same
+soundsb: odd regions: a region that ends before it begins starts over another way
+soundsb: odd ids: a backslash in an id turns into a slash in Studio
+soundsf: in a tool and a character: a character has no TouchTransmitter in Studio until a script listens for touches
+soundsf: errors of methods: a method called on an object of another class fails with the text of what it looks up first
+soundsf-client: order of a new id: a sound's second id loads a frame sooner here
+slips: slip 176: requests fail for want of a fixture, not because the place forbids them
+slips: slip 239: Studio puts the script's place before "table overflow"
+slips: slip 255: Studio's clock was in a zone west of Greenwich, and here it is always Greenwich's
+turns: connection members: a connection's Connected can be written here
+shown: inlined: Studio inlines one function more, which moves its error levels by one
+chores: Debris: a part that is added for no time goes a frame later in Studio
+extras: HttpService: requests fail for want of a fixture, not because the place forbids them
+extras: RootPart: a part that gets the name HumanoidRootPart back is not the root again in Studio
+extras: binary strings: a string that is not UTF-8 cannot be the value of a property here
+extras: legacy names: source is listed for scripts here, and Studio keeps it from them
+extras: lune prefixes: the place before "table overflow", and setfenv on another function is let through
+aliases: BindToClose and game: Studio's first locked service is one of its own
+aliases: lower-case methods and events: Lighting.technology can be read here
+aliases: lower-case names and children: a method read twice is the same function here
+oddments: Players methods: Kick called on the Workspace is refused in Studio
+oddments: animation ids: here a file under rbxasset:// is never missing
+oddments: server cameras: the last new camera signals once more here
+oddments: services: VirtualUser goes by Instance in Studio, and game.CoreGui reads as nil
+views: client calls: what a client may ask of data stores, badges and memory stores in an unpublished place
+views: scroll clamps: a frame taken out of the interface has its last changes told in Studio
+screens: BillboardGui: Studio gives it its size without an Adornee
+screens: camera: a position in the last digit of 32 bits, and how often the camera moves in a while
+
 # The default player scripts, written anew
 ctrls: active: a private field of Roblox's own script is not there
 ctrls: click: the same, and a private method
 ctrls: jump written: Studio had cleared Jump while the controls held it down in the air
 simstates: turned on by the client: Studio does not make up for a jump that was asked for while jumping was off
 simstates: jump on the client: Freefall follows Jumping a frame later here
-avat3: reset loose accessories: the order of two accessories after a reset of an R15 body
 avat4: two ids twice: the order in which an error lists three assets
+gscale: screen 1.25 auto 3: text that sizes itself in a scaled or padded interface settles at another size in Studio
+gscale: surface 0 auto 3: text that sizes itself in a scaled or padded interface settles at another size in Studio
+gscale: surface 0 autofull 1: text that sizes itself in a scaled or padded interface settles at another size in Studio
+gscale: surface 0 autopad 1: text that sizes itself in a scaled or padded interface settles at another size in Studio
+gscale: surface 0 text 1: text that sizes itself in a scaled or padded interface settles at another size in Studio

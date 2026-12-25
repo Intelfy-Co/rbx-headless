@@ -73,6 +73,19 @@
   and regions, and where changed entries go.
 - `localized` and `localized2`: what labels show when their text is translated, as
   tables, names and places change, with rich text and rarer templates.
+- `sounds`, `soundsb` and `soundsf`: a Sound from its first id to its end: when it counts as
+  loaded, its properties and events in order, pausing, looping, regions, speeds, sounds in
+  tools, characters and odd places, `PlayLocalSound`, and the errors of its methods.
+- `turns`, `slips`, `libs`, `extras`, `aliases`: the order of what threads start, wait for,
+  defer and cancel; 280 common mistakes and their messages; the string, table, math, os,
+  utf8, buffer and DateTime libraries at their limits; members read by their old names.
+- `shown` and `later`: what print, warn and error leave in the log: how tables read, the
+  lines of a stack, when LogService and ScriptContext hear, and the warnings of
+  `WaitForChild`, `require` and modules that fail.
+- `chores` and `oddments`: Humanoid:MoveTo's ends, tools and the Backpack, teams, tags,
+  attributes, Debris, value objects, cameras and what services answer.
+- `views` and `screens` run in a LocalScript and ask the camera, `UserInputService`,
+  `StarterGui:GetCore` and `SetCore`, text boxes, scrolling and what a client may not call.
 - `archives` copies what is not archivable: a player's character clones to nil, a part left out of a model's clone, what pointed at it, starter scripts and interfaces, and lists all that Studio itself makes so.
 - `ctrls`, `acts`, `binds`, `clickc` and `seatk` use the default player scripts from a LocalScript: the methods, fields and answers of the PlayerModule's controls, the actions they and Roblox's interface bind, which keys walk when others are held or sunk, click-to-move's settings and a vehicle seat's controls. `simstates` turns humanoid states off on the server and on the client that runs the character, and reads Jump frame by frame.
 - `charsounds` lists the sounds of a character, and which play when it walks, jumps, falls, climbs, swims and dies. `reseat` sits a character down again after it left a seat.

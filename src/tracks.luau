@@ -277,7 +277,30 @@ return function(host, env, headless, signal)
 		end
 		return nil
 	end)
+	-- What Studio says of an ID that cannot name an animation, unless a test gave its own.
+	local function unusable(id)
+		local scheme, rest = string.match(id, "^(%a+)://(.*)$")
+		if scheme == "rbxassetid" then
+			return if rest == "" or string.match(rest, "^%d") then nil else " assetid does not start with a number"
+		elseif scheme == "http" or scheme == "https" then
+			return if string.match(string.lower(string.sub(id, 1, 128)), "[?&]id=")
+				then nil
+				else "id not found in first 128 char for http AssetId"
+		end
+		return if scheme and scheme ~= "rbxgameasset" then nil else "unknown AssetId protocol"
+	end
 	method("Animator", "LoadAnimation", function(animator, animation)
+		if typeof(animation) == "Instance" or animation == nil then
+			if animation == nil or not animation:IsA("Animation") then
+				error("LoadAnimation requires an Animation object", 0)
+			elseif animation.AnimationId == "" then
+				error("LoadAnimation requires the asset id to not be empty", 0)
+			end
+			local why = not clip(animation) and unusable(animation.AnimationId)
+			if why then
+				error(`Invalid animation id '<error: {why}>': `, 0)
+			end
+		end
 		local list = playing[animator] or {}
 		playing[animator] = list
 		local data = clip(animation)

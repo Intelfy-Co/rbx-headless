@@ -46,8 +46,11 @@ return function(host, env)
 			Space = "AudioStreamWriter is not enabled",
 			Write = "AudioStreamWriter is not enabled",
 		},
-		AdGui = { GetLayoutNodeTree = "Internal Permission is required for this feature." },
-		AuthService = { CanPromptAccountLinkAsync = "AuthService:CanPromptAccountLinkAsync: API is not yet enabled." },
+		LayerCollector = { GetLayoutNodeTree = "Internal Permission is required for this feature." },
+		AuthService = {
+			CanPromptAccountLinkAsync = "AuthService:CanPromptAccountLinkAsync: API is not yet enabled.",
+			PromptAccountLinkAsync = "AuthService:PromptAccountLinkAsync: API is not yet enabled.",
+		},
 		ControllerPartSensor = { GetExtents = "ControllerPartSensor:GetExtents is not enabled" },
 		FeatureMatchingService = { CreateTable = "FeatureMatchingService:CreateTable is not yet enabled" },
 		FeatureMatchingTable = { GetSchema = "FeatureMatchingTable:GetSchema is not yet enabled" },
@@ -66,6 +69,8 @@ return function(host, env)
 		MLService = { CreateSessionAsync = "MLService is not enabled" },
 		ModerationService = { BindViolationProcessor = SAFETY, MockViolationCallbackAsync = SAFETY },
 		MemoryStoreService = { GetDistributedCounter = "MemoryStoreDistributedCounter is not enabled." },
+		OpenCloudService = { GetApiV1 = "API is not enabled" },
+		SocialService = { PromptRateExperienceAsync = "SocialService:PromptRateExperienceAsync is not yet enabled." },
 		ScriptService = { ResolveModulePath = "ScriptService:ResolveModulePath is not enabled" },
 		Terrain = {
 			ClearVoxelsAsync_beta = BETA,
@@ -96,6 +101,69 @@ return function(host, env)
 	-- The queue service's errors are tables.
 	method("QueueService", "GetStandardQueue", function()
 		error({ Code = "AccessDenied", Message = "QueueService is not enabled.", Retryable = false }, 0)
+	end)
+
+	-- It can be read, and calling it says that it is not there.
+	method("TestService", "ScopeTime", function()
+		error("ScopeTime is not a valid member of TestService", 0)
+	end)
+	-- No ad ever tells of anything, so what a script sets is not kept.
+	property("AdGui", "OnAdEvent", function()
+		error("OnAdEvent is a callback member of AdGui; you can only set the callback value, get is not available", 0)
+	end)
+	host.isCallback.OnAdEvent = true
+	host.setter("AdGui", "OnAdEvent", function() end)
+	-- No operation is known to it, on the server either.
+	method("OpenCloudService", "InvokeAsync", function(service)
+		local root = service:FindFirstAncestorOfClass("DataModel")
+		error(if root and root ~= game then "InvokeAsync should only be called from the server." else "Unable to find version.", 0)
+	end)
+	derive("VoiceChatInternal", {
+		VoiceChatState = {
+			function()
+				error("VoiceChatInternal API security check failed", 0)
+			end,
+			function()
+				error("Unable to assign property VoiceChatState. Property is read only", 0)
+			end,
+		},
+	})
+
+	---- Points, which Roblox took away in 2018: none are kept
+	method("PointsService", "AwardPoints", function(_, id, amount)
+		return id, 0, amount
+	end)
+	method("PointsService", "GetAwardablePoints", function()
+		return 2147483647
+	end)
+	for _, name in { "GetPointBalance", "GetGamePointBalance" } do
+		method("PointsService", name, function()
+			return 0
+		end)
+	end
+
+	---- The profiler's data
+	-- Nothing records the frames of a run, so every slot is empty, as the unused ones are
+	-- in Studio. Studio answers wrong arguments the way Luau's own libraries do.
+	local function positioned(name, kinds)
+		host.ownArguments[`MicroProfilerService.{name}`] = true
+		method("MicroProfilerService", name, function(_, ...)
+			local given = table.pack(...)
+			for i, kind in kinds do
+				local v = given[i]
+				if i > given.n then
+					error(`missing argument #{i + 1} ({kind} expected)`, 2)
+				elseif env.typeof(v) ~= kind and not (kind == "number" and tonumber(v)) then
+					error(`invalid argument #{i + 1} ({kind} expected, got {env.typeof(v)})`, 2)
+				end
+			end
+			return 0
+		end)
+	end
+	positioned("GetDataInRange", { "number", "number", "number", "buffer", "number" })
+	positioned("ProcessCommand", { "buffer", "number", "number" })
+	method("MicroProfilerService", "GetDataSize", function()
+		return 0
 	end)
 
 	---- Methods that answer without doing anything
@@ -147,6 +215,7 @@ return function(host, env)
 			AnimationPlayer = { "Ended", "Stopped" },
 			NotificationService = { "Roblox17sConnectionChanged", "Roblox17sEventReceived" },
 			PointsService = { "PointsAwarded" },
+			MicroProfilerService = { "DataChanged" },
 			-- Nothing is drawn, and no video has subtitles.
 			RenderingTest = { "TestFramesCountdownAboutToStart" },
 			VideoFrame = { "SubtitlesChanged" },

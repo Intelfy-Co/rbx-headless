@@ -16,50 +16,170 @@ return function(host, env)
 		end
 		return log
 	end
-	-- Appends an entry and fires MessageOut on the DataModel's LogService and on the
-	-- logger and its ancestors. A message logged while MessageOut handlers run, such
-	-- as a print inside one, is kept without firing MessageOut again.
-	local function record(dm, kind, text, context, logger)
-		local log = logOf(dm)
-		table.insert(log.history, { message = text, messageType = kind, timestamp = env.tick(), context = context })
-		if #log.history > LIMIT then
-			table.remove(log.history, 1)
-		end
-		if log.firing then
-			return
-		end
-		log.firing = true
-		local ok, err = pcall(function()
+	-- An entry reaches the history, and MessageOut of the DataModel's LogService and of the
+	-- logger and its ancestors, as the next frame begins. A message logged while MessageOut
+	-- handlers run, such as a print inside one, is kept without firing MessageOut again.
+	local queue = {}
+	local function deliver()
+		local list = queue
+		queue = {}
+		host.phases.logged = nil
+		for _, entry in list do
+			local log = logOf(entry.dm)
+			table.insert(
+				log.history,
+				{ message = entry.text, messageType = entry.kind, timestamp = entry.at, context = entry.context }
+			)
+			if #log.history > LIMIT then
+				table.remove(log.history, 1)
+			end
+			if entry.quiet then
+				continue
+			end
+			log.firing = true
+			local logger = entry.logger
 			while logger do
-				event(logger.instance, "MessageOut"):fire(text, kind, context)
+				event(logger.instance, "MessageOut"):fire(entry.text, entry.kind, entry.context)
 				logger = logger.parent
 			end
-			event(log.service, "MessageOut"):fire(text, kind, context)
-		end)
-		log.firing = false
-		if not ok then
-			error(err, 0)
+			event(log.service, "MessageOut"):fire(entry.text, entry.kind, entry.context)
+			log.firing = false
 		end
 	end
-	local function joined(...)
-		local args = table.pack(...)
-		for i = 1, args.n do
-			args[i] = tostring(args[i])
+	local function record(dm, kind, text, context, logger)
+		table.insert(
+			queue,
+			{ dm = dm, kind = kind, text = text, context = context, logger = logger, at = env.tick(), quiet = logOf(dm).firing }
+		)
+		host.phases.logged = deliver
+	end
+	-- What Studio shows for a table: a list, or sorted keys with their values.
+	local function key(k)
+		if type(k) == "string" then
+			return `["{k}"]`
+		elseif type(k) == "number" then
+			return `[{string.format("%.16g", k)}]`
+		elseif typeof(k) == "Vector3" then
+			return `[Vector3({k})]`
 		end
-		return table.concat(args, " ", 1, args.n)
+		return `[{tostring(k)}]`
+	end
+	local function pictured(v, within)
+		local kind = env.typeof(v)
+		if type(v) == "number" then
+			return if v ~= v then "NaN" else string.format("%.16g", v)
+		elseif kind == "EnumItem" then
+			return v.Name
+		elseif kind == "RBXScriptSignal" then
+			return "EventInstance"
+		elseif kind == "function" then
+			return "function"
+		elseif kind == "thread" or kind == "userdata" then
+			return `{if kind == "thread" then "Thread" else "Userdata"}({string.upper(string.match(tostring(v), "0x(%x+)") or "")})`
+		elseif kind == "buffer" then
+			return `buffer \{ Size = {buffer.len(v)} }`
+		elseif kind ~= "table" then
+			return tostring(v)
+		elseif within[v] then
+			return "*** cycle table reference detected ***"
+		end
+		within[v] = true
+		local n, out, keys = rawlen(v), {}, {}
+		local list = true
+		for k in next, v do
+			table.insert(keys, k)
+			list = list and type(k) == "number" and k >= 1 and k <= n and k % 1 == 0
+		end
+		if list then
+			for i = 1, n do
+				out[i] = pictured(rawget(v, i), within)
+			end
+		else
+			for i, k in keys do
+				out[i] = `{key(k)} = {pictured(rawget(v, k), within)}`
+			end
+			table.sort(out)
+		end
+		within[v] = nil
+		return `\{{table.concat(out, ", ")}}`
+	end
+	local function plain(v)
+		if type(v) ~= "table" or env.typeof(v) ~= "table" then
+			return false
+		end
+		local meta = getmetatable(v)
+		return not (type(meta) == "table" and rawget(meta, "__tostring"))
+	end
+	-- The text of what is printed, and whether a table is in it.
+	local function joined(...)
+		local args, tables = table.pack(...), false
+		for i = 1, args.n do
+			if plain(args[i]) then
+				args[i], tables = pictured(args[i], {}), true
+			else
+				args[i] = tostring(args[i])
+			end
+		end
+		return table.concat(args, " ", 1, args.n), tables
 	end
 	-- print and warn for scripts in a DataModel, writing to the test log through
 	-- write and writeWarn, which the DataModel's structured logs use too.
 	local writers = {}
 	function host.printers(dm, write, writeWarn)
 		writers[dm] = { write, writeWarn }
-		return function(...)
-			write(...)
-			record(dm, MessageType.MessageOutput, joined(...))
-		end, function(...)
-			writeWarn(...)
-			record(dm, MessageType.MessageWarning, joined(...))
+		-- What has a table in it is information, whether it is printed or a warning.
+		local function printer(out, kind)
+			return function(...)
+				local text, tables = joined(...)
+				if tables then
+					out(text)
+				else
+					out(...)
+				end
+				record(dm, if tables then MessageType.MessageInfo else kind, text)
+			end
 		end
+		return printer(write, MessageType.MessageOutput), printer(writeWarn, MessageType.MessageWarning)
+	end
+	-- The lines of a stack that are a script's own, as {chunk, line, function name}.
+	local function frames(trace)
+		local out = {}
+		for line in string.gmatch(trace, "[^\n]+") do
+			-- A module and a function that another script invokes run on their own.
+			if #out > 0 and string.find(line, "^server:") then
+				break
+			end
+			local chunk, at, name = string.match(line, "^(.*):(%d+)%s*(.*)$")
+			-- The simulator's own chunks have no service in their names.
+			if chunk and (string.find(chunk, "[%.<]") or chunk == "") then
+				table.insert(out, { chunk, at, string.match(name, "^function (.+)$") })
+			end
+		end
+		return out
+	end
+	-- After an error, and after some warnings, the log gives the script's stack.
+	local function recordStack(dm, trace)
+		record(dm, MessageType.MessageInfo, "Stack Begin")
+		for _, f in frames(trace) do
+			record(dm, MessageType.MessageInfo, `Script '{f[1]}', Line {f[2]}{if f[3] then " - function " .. f[3] else ""}`)
+		end
+		record(dm, MessageType.MessageInfo, "Stack End")
+	end
+	host.logStack = recordStack
+	-- An error that is no text is logged as the table it is, or as the lack of one.
+	local NO_TEXT = "Error occurred, no output from Luau."
+	local function errorText(err)
+		if type(err) == "string" or type(err) == "number" then
+			return tostring(err), false
+		elseif type(err) == "table" and env.typeof(err) == "table" then
+			return pictured(err, {}), true
+		end
+		return NO_TEXT, false
+	end
+	function host.recordError(dm, err, trace)
+		local text, isTable = errorText(err)
+		record(dm, if isTable then MessageType.MessageInfo else MessageType.MessageError, text)
+		recordStack(dm, trace)
 	end
 	local function writerOf(dm)
 		return writers[dm] or writers[game]
@@ -80,9 +200,12 @@ return function(host, env)
 		host.logEntry(if c and c.game then c.game else game, MessageType.MessageWarning, text)
 	end
 	-- An engine error message, such as a failed asset load: logged, not raised.
-	function host.logError(dm, text)
+	function host.logError(dm, text, trace)
 		writerOf(dm)[1](text)
 		record(dm, MessageType.MessageError, text)
+		if trace then
+			recordStack(dm, trace)
+		end
 	end
 
 	-- Context values are stored as Roblox documents: Instances as their full path,
@@ -208,6 +331,11 @@ return function(host, env)
 	end)
 	method("LogService", "ClearOutput", function(o)
 		table.clear(logOf(o.Parent).history)
+		for i = #queue, 1, -1 do
+			if queue[i].dm == o.Parent then
+				table.remove(queue, i)
+			end
+		end
 	end)
 	-- Only a Team Test participant's client can read the log of another, and the
 	-- simulator never runs a Team Test.
@@ -336,8 +464,17 @@ return function(host, env)
 		end
 		table.insert(headless.scriptErrors, { message = message, stackTrace = trace, script = script })
 		local ok = pcall(function()
-			record(dm, MessageType.MessageError, message)
-			event(dm:GetService("ScriptContext"), "Error"):fire(message, trace, script)
+			-- Those that listen for errors hear before the log does.
+			local lines = {}
+			for i, f in frames(trace) do
+				lines[i] = `{f[1]}, line {f[2]}{if f[3] then " - function " .. f[3] else ""}\n`
+			end
+			event(dm:GetService("ScriptContext"), "Error"):fire(
+				if type(err) == "string" or type(err) == "number" then message else NO_TEXT,
+				table.concat(lines),
+				script
+			)
+			host.recordError(dm, err, trace)
 		end)
 		reporting = false
 		local goesOn = ok and not testThread and headless.allowScriptErrors == true
