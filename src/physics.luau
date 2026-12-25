@@ -22,7 +22,7 @@ return function(host, env, world, heartbeat, signal)
 		return items
 	end
 	local mt = host.instanceMeta
-	local native, set = mt.__index, mt.__newindex
+	local native, set = host.reads(host, mt.__index), mt.__newindex
 	-- A place and the instances outside it are separate trees to the instance library,
 	-- which reads a reference from one to the other as nil.
 	local farRef, noteTrees = host.farRef, host.noteTrees
@@ -1937,6 +1937,7 @@ return function(host, env, world, heartbeat, signal)
 				"prompts",
 				"bodies",
 				"touches",
+				"reads",
 				"status",
 				"archivable",
 				"accessories",
