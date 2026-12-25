@@ -298,8 +298,7 @@ return function(host, env, heartbeat)
 					end
 					up = up.Parent
 				end
-				local sink = o.InputSink
-				if o.Active or sink == Enum.InputSink.All or sink == Enum.InputSink.Activate then
+				if o.Active or o:IsA("GuiButton") or o:IsA("TextBox") then
 					return nil
 				end
 			end

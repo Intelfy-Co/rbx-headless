@@ -26,6 +26,7 @@
 - `brushes` runs in a LocalScript and reads the pixels of small EditableImages after each kind of drawing, in each way of combining colors and alphas.
 - `vertices` and `seams` run in a LocalScript and call an EditableMesh: IDs, lists, corners, bones and poses, random edits, merges and splits, and every method with arguments it does not take.
 - `hits` runs in a LocalScript and maps where `GetGuiObjectsAtPosition` finds turned, rounded, clipped and small objects, with a few drawing calls and selectors.
+- `clicks`, `inputs` and `gestures` run in a LocalScript and send input with a VirtualInput: every event it fires on GuiObjects and UserInputService, in order, for the mouse, keys, text and fingers; the InputObjects, which are the same ones each time; click counts; and which touches are taps, long presses, pans, pinches, rotations and swipes. The speeds that gestures report follow each frame's length, so they are left out.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.

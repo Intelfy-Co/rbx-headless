@@ -372,6 +372,38 @@ return function(host, method, env)
 		local w, h = extent(o, width, height)
 		return Vector2.new(w, h)
 	end
+	-- Where a click at x puts the cursor of a TextBox: between the two characters
+	-- nearest to it. Only text of one line is looked at; other text gives its end.
+	function host.caretAt(o, x)
+		local text = o.Text
+		local at, room = host.textPlace(o)
+		if text == "" or string.find(text, "\n", 1, true) or not utf8.len(text) then
+			return #text + 1
+		end
+		local function width(count)
+			instead = string.sub(text, 1, count)
+			local w = if count == 0 then 0 else (extent(o, room.X, room.Y))
+			instead = nil
+			return w
+		end
+		local total = width(#text)
+		if o.TextWrapped and total > room.X then
+			return #text + 1
+		end
+		local left = at.X
+			+ (if o.TextXAlignment == Enum.TextXAlignment.Center then (room.X - total) / 2
+				elseif o.TextXAlignment == Enum.TextXAlignment.Right then room.X - total
+				else 0)
+		local best, away = 1, math.abs(left - x)
+		for i in utf8.codes(text) do
+			local after = (utf8.offset(text, 2, i) or #text + 1)
+			local d = math.abs(left + width(after - 1) - x)
+			if d < away then
+				best, away = after, d
+			end
+		end
+		return best
+	end
 	-- The size extent() settles on.
 	local function settled(o, text, width, height)
 		local size

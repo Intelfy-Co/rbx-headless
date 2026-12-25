@@ -139,12 +139,6 @@ return function(host, env)
 			return nil
 		end)
 	end
-	-- A ScrollingFrame moves only where a script or the wheel puts it, so it never
-	-- coasts.
-	answers("ScrollingFrame", { "GetScrollVelocity" }, function()
-		return Vector2.zero
-	end)
-	answers("ScrollingFrame", { "ResetScrollVelocity" })
 
 	---- Events nothing fires while the feature is off
 	for class, names in

@@ -68,6 +68,11 @@ return function(host, env)
 		end
 		return screen - core.Min
 	end
+	local function send(s, fn)
+		s.moves = nil
+		host.active(s.player)
+		host.nextInput(s.player, s.input, fn)
+	end
 	local function moveTo(s, at)
 		if headless.mouseLocation ~= at then
 			headless.moveMouse(s.player, at)
@@ -84,7 +89,7 @@ return function(host, env)
 			error("Only the main viewport takes virtual input in the simulator", 2)
 		end
 		local v = Instance.new("VirtualInput")
-		virtuals[v] = { player = player, input = service, insets = A.None, fingers = {}, count = 0 }
+		virtuals[v] = { player = player, input = service, insets = A.None, fingers = {}, sent = {}, count = 0 }
 		return v
 	end)
 	method("VirtualInput", "SendKey", function(v, down, key, repeated)
@@ -96,7 +101,9 @@ return function(host, env)
 		elseif repeated and not TEXT_KEYS[key.Name] then
 			error("Only Backspace, Delete and the arrow keys can repeat", 2)
 		end
-		headless.key(s.player, key, down)
+		send(s, function()
+			headless.key(s.player, key, down)
+		end)
 	end)
 	method("VirtualInput", "SendMouseButton", function(v, position, button, down)
 		local s = stateOf(v)
@@ -107,18 +114,33 @@ return function(host, env)
 		cast(down, "boolean", 3, "SendMouseButton")
 		if not MOUSE[button.Name] then
 			error("Only MouseButton1, MouseButton2 and MouseButton3 can be sent", 2)
-		elseif s.input:IsMouseButtonPressed(button) == down then
+		end
+		-- A button counts as down or up from when that is sent.
+		local sent = s.sent[button]
+		if (if sent then sent.down else s.input:IsMouseButtonPressed(button)) == down then
 			error(`{button.Name} is already {if down then "down" else "up"}`, 2)
 		end
-		moveTo(s, at)
-		headless.key(s.player, button, down)
+		sent = { down = down }
+		s.sent[button] = sent
+		-- The button takes the mouse there without a movement.
+		send(s, function()
+			if not locked(s) then
+				headless.mouseLocation = at
+			end
+			if s.sent[button] == sent then
+				s.sent[button] = nil
+			end
+			headless.key(s.player, button, down)
+		end)
 	end)
 	method("VirtualInput", "SendMousePosition", function(v, position)
 		local s = stateOf(v)
 		s.lockable = true
 		local at = place(s, position, 1, "SendMousePosition")
 		s.lockable = false
-		moveTo(s, at)
+		send(s, function()
+			moveTo(s, at)
+		end)
 	end)
 	-- GetMouseDelta reports the delta for the frame it was sent in.
 	method("VirtualInput", "SendMouseDelta", function(v, delta)
@@ -127,21 +149,8 @@ return function(host, env)
 		if not locked(s) then
 			error("SendMouseDelta needs a locked cursor", 2)
 		end
-		headless.mouseDelta = delta
-		env.task.delay(0, function()
-			if headless.mouseDelta == delta then
-				headless.mouseDelta = Vector2.zero
-			end
-		end)
-		local at = headless.mouseLocation or Vector2.zero
-		host.onClient(s.player, function()
-			s.input.InputChanged:fire(host.inputObject(s.input, {
-				KeyCode = Enum.KeyCode:FromValue(0),
-				UserInputType = Enum.UserInputType.MouseMovement,
-				UserInputState = Enum.UserInputState.Change,
-				Position = Vector3.new(at.X, at.Y, 0),
-				Delta = Vector3.new(delta.X, delta.Y, 0),
-			}), false)
+		send(s, function()
+			host.mouseDelta(s.player, s.input, delta)
 		end)
 	end)
 	method("VirtualInput", "SendPointerAction", function(v, position, action)
@@ -157,62 +166,56 @@ return function(host, env)
 		s.lockable = true
 		local at = place(s, position, 1, "SendPointerAction")
 		s.lockable = false
-		moveTo(s, at)
-		if wheel ~= 0 then
-			headless.wheel(s.player, wheel)
-		end
-		if pan ~= Vector2.zero or pinch ~= 0 then
-			headless.trackpad(s.player, pan, pinch)
-		end
+		send(s, function()
+			moveTo(s, at)
+			if wheel ~= 0 then
+				headless.wheel(s.player, wheel)
+			end
+			if pan ~= Vector2.zero or pinch ~= 0 then
+				headless.trackpad(s.player, pan * 2.5, pinch)
+			end
+		end)
 	end)
 	-- Text goes into the focused TextBox at its cursor, or nowhere.
 	method("VirtualInput", "SendTextInput", function(v, text)
 		local s = stateOf(v)
 		cast(text, "string", 1, "SendTextInput")
-		local box = s.input:GetFocusedTextBox()
-		if box then
-			local current = box.Text
-			local cursor = box.CursorPosition
-			if cursor < 1 or cursor > #current + 1 then
-				cursor = #current + 1
-			end
-			box.Text = string.sub(current, 1, cursor - 1) .. text .. string.sub(current, cursor)
-			box.CursorPosition = cursor + #text
-		end
+		send(s, function()
+			host.onClient(s.player, function()
+				host.typeText(s.input, text)
+			end)
+		end)
 	end)
 	-- Each finger is one InputObject from Begin to End, processed on the next frame.
-	local TOUCH_EVENTS = {
-		[Enum.UserInputState.Begin] = { "TouchStarted", "InputBegan" },
-		[Enum.UserInputState.Change] = { "TouchMoved", "InputChanged" },
-		[Enum.UserInputState.End] = { "TouchEnded", "InputEnded" },
-	}
+	local STATES = { [Enum.UserInputState.Begin] = true, [Enum.UserInputState.Change] = true, [Enum.UserInputState.End] = true }
 	local function touch(s, id, state, at)
 		local finger = s.fingers[id]
 		if state == Enum.UserInputState.Begin then
-			finger = { data = host.inputObject(s.input, { KeyCode = Enum.KeyCode:FromValue(0), UserInputType = Enum.UserInputType.Touch }) }
+			finger = {}
 			s.fingers[id] = finger
 			s.count += 1
 		elseif state == Enum.UserInputState.End then
 			s.fingers[id] = nil
 			s.count -= 1
 		end
-		local from = finger.at or at
-		finger.at = at
-		env.task.delay(0, function()
+		-- Fingers that move in one frame move from the last sent to the first, as
+		-- recorded in Studio.
+		local moves = s.moves
+		if state == Enum.UserInputState.Change and moves and not moves[finger] then
+			moves[finger] = at
+			table.insert(moves, finger)
+			return
+		end
+		moves = { finger, [finger] = at }
+		send(s, function()
+			s.moves = nil
 			host.onClient(s.player, function()
-				local data = finger.data
-				data.UserInputState = state
-				data.Position = Vector3.new(at.X, at.Y, 0)
-				data.Delta = Vector3.new(at.X - from.X, at.Y - from.Y, 0)
-				local _, _, sunk = host.guiUnderMouse(s.input, at)
-				local names = TOUCH_EVENTS[state]
-				s.input[names[1]]:fire(data, sunk)
-				if state ~= Enum.UserInputState.Change then
-					host.guiClick(s.input, data, state == Enum.UserInputState.Begin, at)
+				for i = #moves, 1, -1 do
+					host.touch(s.player, s.input, moves[i], state, moves[moves[i]])
 				end
-				s.input[names[2]]:fire(data, sunk)
 			end)
 		end)
+		s.moves = if state == Enum.UserInputState.Change then moves else nil
 	end
 	method("VirtualInput", "SendTouch", function(v, id, state, position)
 		local s = stateOf(v)
@@ -221,7 +224,7 @@ return function(host, env)
 		id = math.round(id)
 		if id < 1 then
 			error("touchId must be positive", 2)
-		elseif not TOUCH_EVENTS[state] then
+		elseif not STATES[state] then
 			error("state must be Begin, Change or End", 2)
 		elseif state == Enum.UserInputState.Begin and s.fingers[id] then
 			error(`Touch {id} is already down`, 2)

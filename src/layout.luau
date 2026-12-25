@@ -818,7 +818,7 @@ return function(host, env, heartbeat)
 	function area(obj)
 		if obj:IsA("ScrollingFrame") then
 			local canvas, f = canvasOf(obj), factorOf(obj)
-			local origin, box = inner(obj, layout(obj, false) - obj.CanvasPosition:Min(canvas.limit), canvas.box, f)
+			local origin, box = inner(obj, layout(obj, false) - (if host.pulled[obj] then obj.CanvasPosition else obj.CanvasPosition:Min(canvas.limit)), canvas.box, f)
 			-- Along an axis its canvas grows on, scales count the whole frame. Without a
 			-- layout sizes count that on both axes.
 			local whole = canvas.whole

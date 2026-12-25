@@ -65,7 +65,7 @@ return function(host, env)
 		if o and o.ClassName == "Player" then
 			return nil
 		end
-		if o and o.ClassName == "TouchTransmitter" then
+		if o and (o.ClassName == "TouchTransmitter" or o.ClassName == "InputObject") then
 			return nil
 		end
 		local copy = clone(o, ...)
