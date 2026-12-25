@@ -101,7 +101,6 @@ return function(host, env)
 	end
 	-- Transmitters are not cloned, but a client gets a copy of the server's.
 	local clone = host.clone
-	host.cloneWhole = clone
 	function host.clone(o, ...)
 		-- Studio does not copy players.
 		if o and o.ClassName == "Player" then

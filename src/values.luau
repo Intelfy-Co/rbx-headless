@@ -329,12 +329,38 @@ return function(host, env)
 			error(`{tostring(k)} is not a valid member of Enum`, 0)
 		end
 	end, "__newindex")
+	-- The old names of items that Studio still takes: [name] = {[enum] = its name now}.
+	local OLD = {
+		Unknown = { KeyCode = "None" },
+		Touch = { KeyCode = "TouchPosition" },
+		Front = { Axis = "Z" },
+		Back = { Axis = "Z" },
+		Left = { Axis = "X" },
+		Right = { Axis = "X" },
+		Top = { Axis = "Y" },
+		Bottom = { Axis = "Y" },
+		Default = { ContextActionPriority = "Medium" },
+		EXPERIENCE = { DomainType = "Experience" },
+		OAUTH = { DomainType = "OAuth" },
+		Enabled = { FluidForces = "Experimental" },
+		Block = { FormFactor = "Brick" },
+		Action2 = { InputType = "NoInput" },
+		Action3 = { InputType = "NoInput" },
+		Action4 = { InputType = "NoInput" },
+		Aluminum = { Material = "Foil" },
+		Spawn = { SurfaceType = "Smooth" },
+	}
 	host.wrapIndex(Enum.Material, function(index)
 		local function byName(e, ...)
 			if type((...)) == "number" then
 				error("invalid argument #2 to 'FromName' (string expected, got number)", 2)
 			end
 			need("string", 2, "FromName", count(...) + 1, (...))
+			local renamed = OLD[(...)]
+			local now = renamed and renamed[tostring(e)]
+			if now then
+				return index(e, now)
+			end
 			return index(e, "FromName")(e, ...)
 		end
 		local function byValue(e, ...)
@@ -356,7 +382,11 @@ return function(host, env)
 			return byValue(...)
 		end
 		return function(e, k)
-			if k == "FromName" then
+			local renamed = OLD[k]
+			local now = renamed and renamed[tostring(e)]
+			if now then
+				return index(e, now)
+			elseif k == "FromName" then
 				return fromName
 			elseif k == "FromValue" then
 				return fromValue

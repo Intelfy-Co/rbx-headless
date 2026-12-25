@@ -1,0 +1,3 @@
+status by scale = BodyDepthScaleR15-SS BodyDepthScaleR6--- BodyHeightScaleR15-SS BodyHeightScaleR6--- BodyWidthScaleR15-SS BodyWidthScaleR6--- BodyTypeScaleR15-SS BodyTypeScaleR6--- BodyProportionScaleR15-SS BodyProportionScaleR6--- HeadScaleR15-SS HeadScaleR6--- OtherR15--- OtherR6---
+status by scale later = S S S S S
+applied accessories = Head:0, 1, 0 Torso:0, 0, 1 0, 1, 0 0, 1, 0

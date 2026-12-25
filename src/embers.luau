@@ -260,7 +260,9 @@ return function(host, env, heartbeat)
 				end
 			end
 		end
-	end, WATCHED)
+	end, WATCHED, function(class, key)
+		return kinds[class] or key == "Parent" and "inside"
+	end)
 
 	local function reach(p, t)
 		if p.axis then

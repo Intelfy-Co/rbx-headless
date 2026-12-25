@@ -4,6 +4,7 @@
 -- error objects with its own wording; game code only ever sees Roblox's strings.
 -- Messages and conversions follow a Studio probe on 2026-12-22.
 return function(host, env, phases)
+	local FITS = {}
 	local rawpcall, rawtypeof, rawtype = pcall, typeof, type
 	local raw = host.rawGet
 	local INT = 2147483647
@@ -721,17 +722,6 @@ return function(host, env, phases)
 			return y * (1 / y.Magnitude) + Vector3.zero
 		end
 		-- The IDs of an accessory list, dropping what is no ID.
-		local function ids(_, v)
-			local out = {}
-			for _, item in string.split(v, ",") do
-				local digits = string.match(item, "^%s*%+?0*(%d+)")
-				if digits and digits ~= "0" then
-					local huge = #digits > 19 or (#digits == 19 and digits > "9223372036854775807")
-					table.insert(out, if huge then "9223372036854775807" else digits)
-				end
-			end
-			return table.concat(out, ",")
-		end
 		local function caret(o, v)
 			return if v == -1 or host.typing == o then v else math.clamp(convert("int//", v), 1, #raw(o, "Text") + 1)
 		end
@@ -759,6 +749,12 @@ return function(host, env, phases)
 			},
 			-- What the engine keeps from a place's scripts of a Player.
 			Name = {
+				Status = function(_, v)
+					if scripted(3) then
+						error("The current thread cannot set 'Character's name' (lacking capability WritePlayer)", 0)
+					end
+					return v
+				end,
 				Player = function(_, v)
 					if scripted(3) then
 						error("The current thread cannot set 'Player's name' (lacking capability WritePlayer)", 0)
@@ -832,8 +828,9 @@ return function(host, env, phases)
 				end,
 			},
 			CollisionGroup = {
+				-- No name changes nothing.
 				BasePart = function(_, v)
-					return if v == "" then "Default" else v
+					return if v == "" then nil else v
 				end,
 			},
 			FlipbookIncompatible = {
@@ -936,9 +933,6 @@ return function(host, env, phases)
 				end,
 			},
 		}
-		for _, name in { "Back", "Face", "Front", "Hair", "Hat", "Neck", "Shoulders", "Waist" } do
-			FILTERS[`{name}Accessory`] = { HumanoidDescription = ids }
-		end
 		-- These name body parts and take no other.
 		for _, name in { "LeftLeg", "RightLeg", "Torso" } do
 			FILTERS[name] = {
@@ -973,14 +967,6 @@ return function(host, env, phases)
 		TargetInstance = "Instance",
 		CollisionGroup = "string",
 		FlipbookIncompatible = "string",
-		BackAccessory = "string",
-		FaceAccessory = "string",
-		FrontAccessory = "string",
-		HairAccessory = "string",
-		HatAccessory = "string",
-		NeckAccessory = "string",
-		ShouldersAccessory = "string",
-		WaistAccessory = "string",
 		Color = "Color3",
 		IconTint = "Color3",
 		CanvasPosition = "Vector2",
@@ -1252,6 +1238,30 @@ return function(host, env, phases)
 			return checked(o, ...)
 		end
 	end
+	-- Instances that only go in some others.
+	local function meshOnly(p)
+		return raw(p, "ClassName") == "MeshPart"
+	end
+	local wrap = { why = "BaseWrap must be parented to a MeshPart.", fits = meshOnly }
+	FITS.WrapTarget, FITS.WrapLayer, FITS.WrapDeformer = wrap, wrap, wrap
+	FITS.SurfaceAppearance = {
+		why = "SurfaceAppearance can only be parented to MeshParts.",
+		fits = function(p)
+			return meshOnly(p) or not p:IsA("BasePart")
+		end,
+	}
+	FITS.Bone = {
+		why = "Bones must be parented to a BasePart or another Bone.",
+		fits = function(p)
+			return p:IsA("BasePart") or raw(p, "ClassName") == "Bone"
+		end,
+	}
+	FITS.Animator = {
+		why = "Animator has to be placed under Humanoid or AnimationController!",
+		fits = function(p)
+			return raw(p, "ClassName") == "Humanoid" or raw(p, "ClassName") == "AnimationController"
+		end,
+	}
 	-- CollectionService's tag methods are also the ones every Instance has: with no
 	-- Instance first, or with nothing after it, they act on the service's own tags.
 	local OWN_TAGS = {}
@@ -1262,7 +1272,12 @@ return function(host, env, phases)
 				if select("#", ...) == 0 or (a ~= nil and (rawtypeof(a) ~= "Instance" or (tagged and b == nil))) then
 					return own(cs, ...)
 				elseif a == nil and (not tagged or b ~= nil) then
-					return if k == "GetTags" then {} elseif k == "HasTag" then false else nil
+					if k == "GetTags" then
+						return {}
+					elseif k == "HasTag" then
+						return false
+					end
+					return
 				end
 				return method(cs, ...)
 			end
@@ -1298,7 +1313,9 @@ return function(host, env, phases)
 				elseif type(query) ~= "string" then
 					error(`invalid argument #2 to 'QueryDescendants' (string expected, got {env.typeof(query)})`, 0)
 				end
-				return fn(o, query)
+				-- What the library's parser refuses is read by Studio's rules.
+				local ok, found = pcall(fn, o, query)
+				return if ok then found else host.selected(o, query)
 			end
 		elseif class == "CollectionService" and OWN_TAGS[k] then
 			host.plain = host.plain or Instance.new("Folder")
@@ -1366,6 +1383,19 @@ return function(host, env, phases)
 	local SHUT_TO_SCRIPTS = host.restrictedNames()
 	for k in CLIENT_EVENTS do
 		SHUT_TO_SCRIPTS[k] = true
+	end
+	-- Whether scripts may read a member of a class as freely as the simulator does.
+	function host.openRead(o, k)
+		local class = classOf(o)
+		if SHUT_TO_SCRIPTS[k] or class == "UserGameSettings" then
+			return false
+		elseif HIDDEN[k] then
+			local kind, _, readable = host.member(class, k)
+			if kind == "P" and not readable then
+				return false
+			end
+		end
+		return not LOCKED[k] or (host.lacking(class, k)) == nil
 	end
 	host.wrapIndex(game, function(index)
 		return function(o, k)
@@ -1550,13 +1580,21 @@ return function(host, env, phases)
 				end
 			end
 			if k == "Parent" then
-				if raw(o, "ClassName") == "InputObject" and v ~= nil then
+				local class = classOf(o)
+				if class == "InputObject" and v ~= nil then
 					error("Cannot change Parent of type InputObject", 0)
 				end
-				if raw(o, "ClassName") == "TouchTransmitter" and raw(o, "Parent") and not host.dying[o] and not host.replicating and (v == nil or rawtypeof(v) == "Instance") then
+				local fits = v ~= nil and rawtypeof(v) == "Instance" and FITS[class]
+				if fits and not host.dying[o] and not host.replicating and not fits.fits(v) then
+					error(fits.why, 0)
+				end
+				if class == "Status" and raw(o, "Parent") and v ~= raw(o, "Parent") and not host.dying[o] and not host.replicating and (v == nil or rawtypeof(v) == "Instance") then
+					error("Cannot change Parent of type Status", 0)
+				end
+				if class == "TouchTransmitter" and raw(o, "Parent") and not host.dying[o] and not host.replicating and (v == nil or rawtypeof(v) == "Instance") then
 					error("Cannot change Parent of type TouchTransmitter", 0)
 				end
-				if (v == nil or rawtypeof(v) == "Instance") and (host.locked(o) or raw(o, "ClassName") == "Dragger") and v ~= raw(o, "Parent") then
+				if (v == nil or rawtypeof(v) == "Instance") and (host.locked(o) or class == "Dragger") and v ~= raw(o, "Parent") then
 					error(
 						`The Parent property of {o.Name} is locked, current parent: {if o.Parent then o.Parent.Name else "NULL"}, new parent {if v then v.Name else "NULL"}`,
 						0
@@ -1573,7 +1611,10 @@ return function(host, env, phases)
 							0
 						)
 					end
-					local ok, under = rawpcall(raw(o, "IsAncestorOf"), o, v)
+					local ok, under = true, false
+					if host.holdsAny(o) then
+						ok, under = rawpcall(raw(o, "IsAncestorOf"), o, v)
+					end
 					if ok and under then
 						error(`Attempt to set parent of {where(o)} to {where(v)} would result in circular reference`, 0)
 					end

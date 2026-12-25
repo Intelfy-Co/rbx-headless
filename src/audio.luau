@@ -259,7 +259,9 @@ return function(host, env, heartbeat)
 				s.entered = true
 			end
 		end
-	end, { Asset = true, AudioContent = true, Parent = true })
+	end, { Asset = true, AudioContent = true, Parent = true }, function(class, key)
+		return key ~= "Parent" or class == "AudioPlayer"
+	end)
 
 	-- Wires connect a source pin to a target pin. A wire is Connected when both
 	-- instances are set, both pins exist on them and it closes no cycle; WiringChanged
@@ -523,7 +525,7 @@ return function(host, env, heartbeat)
 		if key == "Parent" and next(wires) and not o:IsA("Wire") and (ends[o] or #o:GetChildren() > 0) then
 			settle(around(o))
 		end
-		if WIRE_KEYS[key] and o:IsA("Wire") then
+		if WIRE_KEYS[key] and host.classOf(o) == "Wire" then
 			number(o)
 			local seen = told[o] or { SourceName = "Output", TargetName = "Input" }
 			told[o] = seen
@@ -1720,7 +1722,7 @@ return function(host, env, heartbeat)
 			end
 		end
 		host.watchChanges(function(o, key)
-			if WIRE_KEYS[key] and o:IsA("Wire") then
+			if WIRE_KEYS[key] and host.classOf(o) == "Wire" then
 				local target = o.TargetInstance
 				if target and target.ClassName == "AudioSpeechToText" then
 					targeted[target] = true

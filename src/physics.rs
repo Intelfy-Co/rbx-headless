@@ -17,6 +17,12 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     host.set("memberRules", include_str!("members.json"))?;
     host.set("reportList", include_str!("reports.txt"))?;
     host.set(
+        "reads",
+        lua.load(include_str!("reads.luau"))
+            .set_name("@reads")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "physics",
         lua.load(include_str!("physics.luau"))
             .set_name("@physics")
@@ -723,6 +729,15 @@ impl World {
 }
 type Glide = (V, V, u32, V, Option<(u32, V, f32)>);
 impl World {
+    // Whether a body touches upright surfaces that face each other, or, with `before`,
+    // still reaches into one since it did.
+    fn squeezed(&self, p: V, b: &Figure, before: bool) -> bool {
+        let found = self.brace(p, b);
+        if before && found.iter().any(|c| c.3 < -0.02 && c.3 > -SQUEEZE - 0.02) {
+            return true;
+        }
+        (found.iter().enumerate()).any(|(i, a)| found[..i].iter().any(|c| a.2.dot(c.2) < -0.25))
+    }
     // The upright surfaces that a body touches: for each way they face, the part, the
     // place, the normal and the gap at both ends of the stretch where it touches them.
     fn brace(&self, p: V, b: &Figure) -> Vec<(u32, V, V, f32)> {
@@ -777,6 +792,8 @@ impl World {
 type Boxed = (V, Rot3, SharedShape);
 // What of a character collides: its torso and head, turned about the vertical. Its
 // limbs pass through everything. What is welded to it collides at its own shape.
+// How much narrower to each side a body gets between two walls.
+const SQUEEZE: f32 = 0.065;
 struct Figure {
     right: V,
     back: V,
@@ -785,11 +802,14 @@ struct Figure {
 }
 impl Figure {
     fn new(right: V, torso: V, head: Option<(V, V)>) -> Self {
+        Self::narrower(right, torso, head, 0.)
+    }
+    fn narrower(right: V, torso: V, head: Option<(V, V)>, less: f32) -> Self {
         let back = right.cross(V::Y);
         let turn = Rot3::from_rotation_y((-right.z).atan2(right.x));
         // A hair narrower than its parts, so that it fits openings of its own size.
         let cuboid = |half: V| {
-            let h = (half - V::splat(0.005)).max(V::splat(0.01));
+            let h = (half - V::new(0.005 + less, 0.005, 0.005 + less / 8.)).max(V::splat(0.01));
             SharedShape::cuboid(h.x, h.y, h.z)
         };
         let mut boxes = vec![(V::ZERO, turn, cuboid(torso))];
@@ -1231,7 +1251,9 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     .ignore
                     .replace(ignore.unwrap_or_default().into_iter().collect());
                 let head = at.zip(head).map(|(a, h)| (vec(&a), vec(&h)));
-                let mut figure = Figure::new(vec(&right), vec(&torso), head);
+                let (right, torso) = (vec(&right), vec(&torso));
+                let mut figure = Figure::new(right, torso, head);
+                let swims = turn.is_some();
                 if let Some((turn, boxes)) = turn.zip(boxes) {
                     let list: Vec<_> = boxes.iter().map(|v| vec(v)).collect();
                     let turn =
@@ -1239,8 +1261,21 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     figure.boxes = lying(turn, &list);
                 }
                 let figure = figure.wearing(&world.worn);
-                let (p, v, floor, face, wall) =
-                    world.glide(vec(&p), vec(&v), dt, &figure, walkable);
+                let (from, by) = (vec(&p), vec(&v));
+                let mut moved = world.glide(from, by, dt, &figure, walkable);
+                // Between two walls a body and they go some way into each other, as in
+                // Studio: it gets through an opening of its own width, or a little less.
+                let off = moved.0 - from - by * dt;
+                if !swims && (off - V::Y * off.y).length() > 1e-3 {
+                    let narrow = Figure::narrower(right, torso, head, SQUEEZE).wearing(&world.worn);
+                    let through = world.glide(from, by, dt, &narrow, walkable);
+                    if world.squeezed(from, &figure, true)
+                        || world.squeezed(through.0, &figure, false)
+                    {
+                        moved = through;
+                    }
+                }
+                let (p, v, floor, face, wall) = moved;
                 world.ignore.borrow_mut().clear();
                 let (id, n, into) = match wall {
                     Some((id, n, into)) => (Some(id), Some(lua_vec(n)), Some(into)),

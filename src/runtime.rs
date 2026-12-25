@@ -66,7 +66,10 @@ pub fn local_files(
 
 pub fn run(args: &super::Args) -> Result<()> {
     let game = if let Some(path) = &args.project {
-        Document::from_bytes(fs::read(path)?, DocumentKind::Place)?.into_data_model_instance()?
+        let game = Document::from_bytes(fs::read(path)?, DocumentKind::Place)?
+            .into_data_model_instance()?;
+        crate::descriptions::unpack(&game);
+        game
     } else {
         Instance::new_orphaned("DataModel")
     };
@@ -350,6 +353,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
                     .map_err(Error::external)?;
                 let out = lua.create_table()?;
                 for (i, item) in items.into_iter().enumerate() {
+                    crate::descriptions::unpack(&item);
                     out.raw_set(i + 1, instance_to_lua(lua, item)?)?;
                 }
                 Ok(Some(out))
@@ -365,6 +369,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
                 .map_err(Error::external)?;
             let out = lua.create_table()?;
             for (i, item) in items.into_iter().enumerate() {
+                crate::descriptions::unpack(&item);
                 out.raw_set(i + 1, instance_to_lua(lua, item)?)?;
             }
             Ok(out)
@@ -490,27 +495,6 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             InstanceRegistry::insert_property_setter(lua, &class, &key, f).map_err(Error::external)
         })?,
     )?;
-    // Descendants come depth first, each parent before its children, as in Roblox.
-    let descendants = lua.create_function(|lua, o: mlua::UserDataRef<Instance>| {
-        let list = o.get_descendants_preorder();
-        let out = lua.create_table_with_capacity(list.len(), 0)?;
-        for d in list {
-            out.raw_push(instance_to_lua(lua, d)?)?;
-        }
-        Ok(out)
-    })?;
-    host.set("descendants", descendants)?;
-    // The parts among them, which characters move every frame.
-    let parts = lua.create_function(|lua, o: mlua::UserDataRef<Instance>| {
-        let out = lua.create_table()?;
-        for d in o.get_descendants_preorder() {
-            if d.is_a("BasePart") {
-                out.raw_push(instance_to_lua(lua, d)?)?;
-            }
-        }
-        Ok(out)
-    })?;
-    host.set("partsIn", parts)?;
     // The properties a class saves with a default and scripts may write, its
     // superclasses' included, so a client can start with a service's state. With
     // `fixed`, those a script may only read.
@@ -672,6 +656,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         None => Default::default(),
     };
     crate::sound::install(lua, &host, sounds)?;
+    crate::reads::install(lua, &host)?;
     crate::physics::install(lua, &host)?;
     crate::reflect::install(lua, &host)?;
     host.set(
@@ -878,6 +863,24 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "ik",
         lua.load(include_str!("ik.luau"))
             .set_name("@ik")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "archivable",
+        lua.load(include_str!("archivable.luau"))
+            .set_name("@archivable")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "status",
+        lua.load(include_str!("status.luau"))
+            .set_name("@status")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "descriptions",
+        lua.load(include_str!("descriptions.luau"))
+            .set_name("@descriptions")
             .eval::<Function>()?,
     )?;
     host.set(
@@ -1175,6 +1178,18 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "dressing",
+        lua.load(include_str!("dressing.luau"))
+            .set_name("@dressing")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "bodyrig",
+        lua.load(include_str!("bodyrig.luau"))
+            .set_name("@bodyrig")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "avatarRules",
         lua.load(include_str!("avatarrules.luau"))
             .set_name("@avatarrules")
@@ -1184,6 +1199,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "characterScripts",
         lua.load(include_str!("characterscripts.luau"))
             .set_name("@characterscripts")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "playerScripts",
+        lua.load(include_str!("playerscripts.luau"))
+            .set_name("@playerscripts")
             .eval::<Function>()?,
     )?;
     host.set(

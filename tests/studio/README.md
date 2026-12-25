@@ -18,6 +18,21 @@
 - `bumps`, `bumps2`, `bumps3`, `bumps4`: Touched, TouchEnded and GetTouchingParts: how
   touches begin, end and start over, zones that do not collide, gaps, joints of each class
   between the two parts, the limbs of R6 and R15 rigs, and how high MoveTo rises.
+- `scales`, `scales2`, `scales3`: Model:ScaleTo and every property it scales on 80 classes,
+  bounding boxes and which part turns them, pivots, instances that refuse some parents, and
+  what QueryDescendants answers and refuses.
+- `tagging`: CollectionService's tags, attributes, Debris, JSON both ways, GUIDs, and the
+  methods that find instances.
+- `masses`, `groups`, `groups2`: PhysicalProperties of every material and what `new` takes, masses and
+  centres of mass, collision groups by name and by ID, impulses and joints of parts.
+- `castgroups`: which collision groups every kind of cast and overlap query goes by.
+- `lands`: how R15 and R6 characters land from 48 heights: the frame, height and speed
+  that `StateChanged` finds them with, and the three frames after. The test takes heights
+  within 0.06 studs and speeds within 2.4 studs a second.
+- `regions4`, `regions5`: what the older Region3 queries find, and which calls bring a new
+  part into their view.
+- `tweens3`: what TweenService:Create takes for each kind of property, the states a tween
+  goes through, every easing style, and SmoothDamp.
 - `spawns`, `starters`, `gear` and `leavings` run in Play with one player. They list the events of loading, setting and losing characters, characters made from StarterPlayer, tools changing hands, and what falls out of the world, in order. Times are rounded, and what depends on the player's own avatar is left out.
 - `quits` and `ousts` run in Play and end with the player gone: one is kicked and one destroyed by a script. They list each event with where the player and its character are by then, and `quits` also asks what still works with a player on its way out and afterwards. `looks` asks when a player counts as having its appearance.
 - `remotes` runs in Play with one player, with `remotes.client.luau` as a LocalScript. Its cases list what the client, or the server, hears of remotes, changed properties, new and removed instances and characters, in order, and what the values sent become. Each answer has what the server saw before the `#` and what the client saw after it.
@@ -58,6 +73,11 @@
   and regions, and where changed entries go.
 - `localized` and `localized2`: what labels show when their text is translated, as
   tables, names and places change, with rich text and rarer templates.
+- `archives` copies what is not archivable: a player's character clones to nil, a part left out of a model's clone, what pointed at it, starter scripts and interfaces, and lists all that Studio itself makes so.
+- `ctrls`, `acts`, `binds`, `clickc` and `seatk` use the default player scripts from a LocalScript: the methods, fields and answers of the PlayerModule's controls, the actions they and Roblox's interface bind, which keys walk when others are held or sunk, click-to-move's settings and a vehicle seat's controls. `simstates` turns humanoid states off on the server and on the client that runs the character, and reads Jump frame by frame.
+- `charsounds` lists the sounds of a character, and which play when it walks, jumps, falls, climbs, swims and dies. `reseat` sits a character down again after it left a seat.
+- `desckids` to `desckids5` edit HumanoidDescriptions by their properties and by their children and list which signals fire. `avat1` to `avat9` apply them to R6 and R15 characters, scale bodies, build rigs, swap body parts and accessories, and load characters with odd contents.
+- A LocalScript's recording may have a helper on the server, `NAME.server.luau`.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.

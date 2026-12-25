@@ -1192,6 +1192,7 @@ dependencies = [
  "png",
  "rapier3d",
  "rbx-window-capture",
+ "rbx_dom_weak",
  "rbx_reflection",
  "rbx_reflection_database",
  "rbx_types",

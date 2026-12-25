@@ -152,6 +152,9 @@ return function(host, env)
 	end
 	function host.clone(...)
 		local o, copy = (...), clone(...)
+		if copy then
+			host.carryFits(o, copy)
+		end
 		if copy and next(held) then
 			local map = {}
 			pairUp(o, copy, map)
@@ -163,6 +166,15 @@ return function(host, env)
 			for from, to in map do
 				if from:IsA("StyleBase") or from:IsA("StyleQuery") then
 					host.carryStyles(from, to)
+				end
+			end
+		end
+		if copy and host.regrouped then
+			local map = {}
+			pairUp(o, copy, map)
+			for from, to in map do
+				if from:IsA("BasePart") then
+					host.copyGroup(from, to)
 				end
 			end
 		end

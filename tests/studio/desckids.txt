@@ -1,0 +1,19 @@
+status on model kinds ERR = S: attempt to index nil with 'Character'
+status on clone = S - - S S S
+status after destroy = - - -
+status by methods = GetStatuses-true HasStatus-true AddStatus-true RemoveStatus-true GetAccessories-true GetAppliedDescription-true BuildRigFromAttachments-true GetState-true LoadAnimation-true TakeDamage-true ApplyDescription-true GetPlayingAnimationTracks-true GetBodyPartR15-true GetMoveVelocity-true AddCustomStatus-true HasCustomStatus-true RemoveCustomStatus-true
+status in a file's rig = - HumanoidRootPart- LowerTorso- UpperTorso- Head- - -
+status name and parent = The current thread cannot set 'Character's name' (lacking capability WritePlayer) Cannot change Parent of type Status 0 nil Status 1/9
+kids by property = / Head=5[Head:5:0, 0, 0::nil] / Head=0[Head:0:0, 0, 0::nil] / Torso=5[Torso:5:0, 0, 0::nil] / LeftArm=5[LeftArm:5:0, 0, 0::nil] / HeadColor=1, 0, 0[Head:0:1, 0, 0::nil] / HeadColor=0, 0, 0[Head:0:0, 0, 0::nil] / RightLegColor=0, 1, 0[RightLeg:0:0, 1, 0::nil] / HatAccessory=5[AHat:5:false:0:1:0, 0, 0] / HatAccessory=5,6[AHat:6:false:0:1:0, 0, 0 AHat:5:false:0:1:0, 0, 0] / HatAccessory=[] / HairAccessory=abc[] / FaceAccessory=7, 8[AFace:8:false:0:1:0, 0, 0 AFace:7:false:0:1:0, 0, 0] / Face=9[] / Shirt=9[] / Pants=9[] / GraphicTShirt=9[] / WalkAnimation=9[] / HeadScale=2[] / AccessoryBlob=[{"AssetId":5,"AccessoryType":"Shirt","Order":1}][]AccessoryBlob is not a valid member of HumanoidDescription "HumanoidDescription"
+kids and back = [Head:5:0, 0, 0::nil] > [Head:6:0, 0, 0::nil] > [Head:6:1, 0, 0::nil] > [Head:0:1, 0, 0::nil] > [Head:0:0, 0, 0::nil] > [Head:0:0, 0, 0::nil Torso:3:0, 0, 0::nil LeftArm:4:0, 0, 0::nil]
+kids edited = 77 > 0, 0, 1 > 0 77 0, 0, 1 > 0 0 > 0 77 > 0 0 > [Torso:4:0, 0, 0::nil]
+kids added by hand = 12 1, 1, 0 > 33 > 34,33 > 34/33 > 12 > 13 > 2
+kids by SetAccessories ERR = AccessoryBlob is not a valid member of HumanoidDescription "HumanoidDescription"
+kids copied = [Head:7:0, 0, 0::nil AHat:6:false:0:1:0, 0, 0] [Head:5:0, 0, 0::nil AHat:6:false:0:1:0, 0, 0] true
+kids cleared = [] 0  0, 0, 0
+kids changed events = cHead aBodyPartDescription | cHead | cHeadColor | cHatAccessory aAccessoryDescription cHatAccessory aAccessoryDescription | rAccessoryDescription cHatAccessory | cHead
+kids of blank made = [] []
+kids of coloured made = [Head:0:1, 0, 0::nil Torso:0:0, 1, 0::nil] [Head:0:1, 0, 0::nil Torso:0:0, 1, 0::nil]
+same or new values = true
+order of accessories = [AHat:5:false:0:1:0, 0, 0 AHat:6:false:0:1:0, 0, 0 AHair:4:false:0:1:0, 0, 0] > 6,5 > [AHat:5:false:0:1:0, 0, 0 AHat:6:false:0:1:0, 0, 0 AHair:4:false:0:1:0, 0, 0 AHat:7:false:0:1:0, 0, 0] > 7,6,5 > [AHair:4:false:0:1:0, 0, 0 AHat:7:false:0:1:0, 0, 0] > 7
+r6 animate = Animate

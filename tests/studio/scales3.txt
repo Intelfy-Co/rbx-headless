@@ -1,0 +1,79 @@
+the one 1 = 0.057 0.057
+the one 2 = 0.057 0.057
+the one 3 = 0.057 0.057
+the one 4 = 0.115 0.115
+the one 5 = 0.057 0.057
+the one 6 = 0.057 0.057
+the one 7 = 0.115 0.115
+the one 8 = 0.057 0.057
+the one 9 = 0.115 0.115
+the one 10 = 0.115 0.115
+the one 11 = 0.115 0.115
+the one 12 = 0.115 0.115
+the one 13 = 0.115 0.115
+the one 14 = 0.115 0.115
+the one 15 = 0.057 0.057
+the one 16 = 0.115 0.115
+the one, equal and opposite = 0.057 -0.057
+the one tipped 1 = 5.73
+the one tipped 2 = 5.73
+the one tipped 3 = 0
+the one tipped 4 = 5.73
+the one tipped 5 = 5.73
+the one, a ball = 0.115
+the one's pivot = 45.716,0,0.475@0,11.459,0
+odd shapes' boxes = 4.918,4.843,4.507 6.535,5.961,4.877 6.976,6.744,5.315 6.976,6.744,5.315
+putting a Animator = Animator has to be placed under Humanoid or AnimationController! (Folder Model Part MeshPart Attachment ScreenGui Frame Tool Accessory StringValue Script Workspace Lighting Players game)
+putting a SurfaceAppearance = SurfaceAppearance can only be parented to MeshParts. (Part)
+putting a WrapTarget = BaseWrap must be parented to a MeshPart. (Folder Model Part Humanoid Attachment ScreenGui Frame Tool Accessory StringValue Script Workspace Lighting Players game)
+moved into its own child = Attempt to set parent of Folder to Folder.Folder would result in circular reference | Attempt to set Folder as its own parent
+Instance.new with a refusing parent = false | Animator has to be placed under Humanoid or AnimationController! | 0
+a refused one's parent = nil
+its parent goes elsewhere = false | Animator has to be placed under Humanoid or AnimationController! | true
+query "Part[" = false | Expected identifier for a property name
+query "Part[]" = false | Expected identifier for a property name
+query "[a!=1]" = false | comparison operator expected after property name
+query "[a>1]" = true | 0
+query "[a=1" = false | Expected ']' to complete a property filter
+query "[a='x']" = false | Expected a property value
+query "[a="x"]" = true | 0
+query "[$]" = false | Expected identifier for an attribute name
+query "[$a]" = true | 0
+query "Part:" = false | Expected identifier for a pseudo-class name
+query "Part::" = false | Pseudo-instance selectors are not allowed
+query ":not" = false | '(' expected after 'not'
+query ":not(" = false | Expected at least one combinator or a filter
+query ":not()" = false | Expected at least one filter
+query ":has(" = false | Expected at least one combinator or a filter
+query ":is(Part)" = false | Pseudo-class 'is' filter is not supported
+query ":nth-child(1)" = false | Pseudo-class 'nth-child' filter is not supported
+query "Part," = false | Expected at least one combinator or a filter
+query ",Part" = false | Expected at least one filter
+query "," = false | Expected at least one filter
+query ">" = false | Expected at least one filter
+query ">>" = false | Expected at least one filter
+query "> >" = false | Expected at least one filter
+query "Part > > Part" = false | Expected at least one filter
+query "Part#" = false | Expected identifier for a name
+query "#a b" = true | 0
+query "#1" = true | 0
+query ".1" = true | 0
+query ".-a" = true | 0
+query "[1=1]" = true | 0
+query "Part.a.b" = true | 0
+query "Part #x" = true | 0
+query "Part)" = false | Unexpected trailing character: ')'
+query "Part]" = false | Unexpected trailing character: ']'
+query "!Part" = false | Expected at least one filter
+query "Part & Part" = false | Unexpected trailing character: '&'
+query "Part:Hover" = false | Pseudo-class 'Hover' filter is not supported
+query ":not(Part" = false | Expected ')' to complete a 'not' filter
+query ":not(Part Part)" = true | 0
+query "[Name=]" = false | Expected a property value
+query "[Name=1.5.2]" = true | 0
+query "[Name=true]" = true | 0
+query "[Name=Enum.Material.Wood]" = true | 0
+query "::UICorner" = false | Pseudo-instance selectors are not allowed
+query "@media" = false | StyleQuery filters are not allowed
+query "$a" = false | Expected at least one filter
+query ""Part"" = false | Expected at least one filter

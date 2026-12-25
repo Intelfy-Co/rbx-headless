@@ -1,0 +1,17 @@
+just made = [p] false [p] false [p] false [p] false [p] false [] true
+made by the hand of another = [Part] false
+region sizes = 0.1[p] false 0.5[p] false 1[p] false 2[p] false 4[p] false 8[p] false 20[p] false 50[p] false
+regions around = 0[p] false 1[p] false 2[p] false 2.4[p] false 2.6[] true 3[] true 3.5[] true 4[] true 5[] true y58[] true y58.5[] true y58.9[] true y59[p] false y59.4[p] false y61[p] false y61.5[] true
+turned parts = [p] false [] true [p] false [p] false
+kinds of part = CanCollide[p] false CanQuery[p] false CanTouch[p] false Anchored[] true [] true
+ignore lists = [b] [b] [a] false true false 2 1 2
+a turned region = [p] false [p] false [p] false [] true
+the same boxes by overlap = [p] [p] [p] [p] [p] [p] [p]
+a part moved = [] true [p] false [p] [] true [p] false [] true [] true
+a part taken out = [] true [] true [p] false [] true
+a part put in a folder = [p] false
+loose parts = [p] false
+seen by casts when new = n 0 n false true
+groups = [p] false
+in a model of the world = [p]
+many = 20 5 30 30 30 30

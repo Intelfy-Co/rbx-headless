@@ -124,13 +124,11 @@ return function(host, eased)
 			halt(tween, t, P.Completed)
 			return
 		end
-		local span = info.Time * legs
+		-- What a repeat ran over is lost.
+		t.elapsed = 0
 		if info.DelayTime > 0 then
-			t.elapsed, t.waited = 0, 0
+			t.waited = 0
 			setState(tween, t, P.Delayed)
-		else
-			local carry = math.max(0, t.elapsed - span)
-			t.elapsed = if carry < span then carry else 0
 		end
 	end
 	local serial = 0
@@ -236,7 +234,7 @@ return function(host, eased)
 			local found, now = pcall(function()
 				return obj[key]
 			end)
-			local named = if typeof(key) == "Instance" then `<Instance> ({key.Name})` else key
+			local named = if typeof(key) == "Instance" then `<Instance> ({key.Name})` elseif type(key) == "number" then key // 1 else key
 			if member ~= "P" and (member or not found or typeof(now) == "RBXScriptSignal" or type(now) == "function") then
 				fail(`no property named '{named}' for object '{obj.Name}'`)
 			elseif member and not writable and not (key == "Scale" and obj:IsA("Model")) then
@@ -255,7 +253,7 @@ return function(host, eased)
 					elseif want == "EnumItem" then "int"
 					elseif parts[1] and parts[1] ~= "" and (want == "number" or want == "boolean" or want == "string") then parts[1]
 					else GIVEN[want] or want
-				fail(`property named '{key}' cannot be tweened due to type mismatch (property is a '{named}', but given type is '{GIVEN[have] or have}')`)
+				fail(`property named '{key}' cannot be tweened due to type mismatch (property is a '{named}', but given type is '{if have == "BrickColor" then "int" else GIVEN[have] or have}')`)
 			elseif not TWEENS[want] or (obj:IsA("Model") and key == "Scale") then
 				fail(`property named '{key}' on object '{obj.Name}' is not a data type that can be tweened`)
 			end
