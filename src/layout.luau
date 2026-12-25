@@ -541,6 +541,25 @@ return function(host, env, heartbeat)
 		end
 		return result[1], result[2], result[3], result[4]
 	end
+	-- A self-sizing object within another, or a ScrollingFrame within another, may settle
+	-- elsewhere in Studio: of the random trees recorded there, 36 of the 128 with one do,
+	-- and 22 of the other 932.
+	local function uncertain(obj, nests)
+		local at = obj.Parent
+		while at and at:IsA("GuiObject") do
+			if nests(at) then
+				host.limit("approximateLayout")
+				return
+			end
+			at = at.Parent
+		end
+	end
+	local function grows(obj)
+		return prop(obj, "AutomaticSize") ~= Enum.AutomaticSize.None
+	end
+	local function scrolls(obj)
+		return prop(obj, "ClassName") == "ScrollingFrame"
+	end
 	-- An object's size in an area of the given size and factor: its Size, or a
 	-- layout's, constrained and grown in unscaled pixels, then scaled by the area's
 	-- factor and its own UIScale.
@@ -553,6 +572,7 @@ return function(host, env, heartbeat)
 		if auto == Enum.AutomaticSize.None then
 			return constrain(obj, (given or sized(obj, box, f)) / f, box / f) * f * own
 		end
+		uncertain(obj, grows)
 		avail = avail or box
 		local function based(area)
 			local d = given or sized(obj, area, f)
@@ -1712,6 +1732,7 @@ return function(host, env, heartbeat)
 		)
 	end
 	function canvasOf(sf)
+		uncertain(sf, scrolls)
 		local frame, f = layout(sf, true):Abs(), factorOf(sf)
 		local own, parent = uiScale(sf), sf.Parent
 		local place, canvas = Vector2.zero, nil
@@ -1845,7 +1866,6 @@ return function(host, env, heartbeat)
 	host.derive("UIGridStyleLayout", {
 		AbsoluteContentSize = {
 			function(l)
-				host.limit("approximateLayout")
 				return arrange(l).content
 			end,
 		},
@@ -1853,7 +1873,6 @@ return function(host, env, heartbeat)
 	host.derive("UIGridLayout", {
 		AbsoluteCellSize = {
 			function(l)
-				host.limit("approximateLayout")
 				local parent = holder(l)
 				if not (parent and parent:IsA("GuiBase2d")) then
 					return Vector2.new(l.CellSize.X.Offset, l.CellSize.Y.Offset)
@@ -1863,7 +1882,6 @@ return function(host, env, heartbeat)
 		},
 		AbsoluteCellCount = {
 			function(l)
-				host.limit("approximateLayout")
 				return arrange(l).cellCount
 			end,
 		},
@@ -1871,13 +1889,11 @@ return function(host, env, heartbeat)
 	host.derive("ScrollingFrame", {
 		AbsoluteCanvasSize = {
 			function(sf)
-				host.limit("approximateLayout")
 				return canvasOf(sf).canvas
 			end,
 		},
 		AbsoluteWindowSize = {
 			function(sf)
-				host.limit("approximateLayout")
 				return canvasOf(sf).window
 			end,
 		},

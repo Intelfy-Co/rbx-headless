@@ -4046,21 +4046,18 @@ fn studio_saved_terrain_reads_back_as_in_studio() {
     ) + ")";
     let want: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("voxels.json")).unwrap()).unwrap();
-    for name in ["terrain.rbxl", "terrain.rbxlx"] {
+    for name in [
+        "terrain.rbxl",
+        "terrain.rbxlx",
+        "terrain-expanded.rbxl",
+        "terrain-expanded.rbxlx",
+    ] {
         let place = dir.join(name);
         let out = run(&["-p", place.to_str().unwrap()], &code, true);
         let line = out.lines().find_map(|l| l.strip_prefix("VOXELS")).unwrap();
         let got: serde_json::Value = serde_json::from_str(line).unwrap();
         assert_eq!(got, want["regions"], "{name}");
     }
-    // Expanded Terrain keeps its voxels in a format not decoded yet.
-    let place = dir.join("terrain-expanded.rbxl");
-    let out = run(
-        &["-p", place.to_str().unwrap()],
-        "assert(workspace.Terrain:CountCells() == 0)",
-        true,
-    );
-    assert!(out.contains("Expanded Terrain"), "{out}");
 }
 // A place with terrain saved in Terrain.SmoothGrid, written as binary and XML.
 fn place_with_terrain(dir: &std::path::Path, blob: &[u8], expanded: bool) -> Vec<String> {
@@ -4142,11 +4139,11 @@ fn terrain_saved_in_the_place_loads_its_cells() {
             true,
         );
     }
-    // Expanded Terrain and unreadable blobs load without terrain, with a warning.
+    // Unreadable entries and blobs load without terrain, with a warning.
     let empty = "assert(workspace.Terrain:CountCells() == 0)";
     for place in place_with_terrain(root.path(), &blob, true) {
         let out = run(&["-p", &place], empty, true);
-        assert!(out.contains("Expanded Terrain"), "{out}");
+        assert!(out.contains("unknown entry 0"), "{out}");
     }
     blob[0] = 9;
     for place in place_with_terrain(root.path(), &blob, false) {

@@ -2862,7 +2862,6 @@ return function(host, env, heartbeat, signal)
 			return (host.assemblyMass(obj))
 		end
 		if k == "AssemblyCenterOfMass" and obj:IsA("BasePart") then
-			host.limit("estimatedMass")
 			local _, center = host.assemblyMass(obj)
 			return center
 		end
@@ -2873,7 +2872,6 @@ return function(host, env, heartbeat, signal)
 			return host.screenOf(obj)
 		end
 		if (k == "AbsoluteSize" or k == "AbsolutePosition") and obj:IsA("GuiBase2d") then
-			host.limit("approximateLayout")
 			return layout(obj, k == "AbsoluteSize")
 		end
 		if k == "RequestQueueSize" and obj.ClassName == "ContentProvider" then
@@ -4753,7 +4751,6 @@ return function(host, env, heartbeat, signal)
 	end
 	-- With alone, the container is the one layer looked in.
 	local function guiObjectsAt(container, x, y, alone)
-		host.limit("approximateLayout")
 		local guis = {}
 		for i, gui in if alone then { container } else container:GetChildren() do
 			if gui:IsA(if alone then "LayerCollector" else "ScreenGui") and gui.Enabled then
@@ -5604,7 +5601,6 @@ return function(host, env, heartbeat, signal)
 				local gui = current:FindFirstAncestorOfClass("PlayerGui")
 				pool = if gui then gui:GetDescendants() else {}
 			end
-			host.limit("approximateLayout")
 			local from, best = center(current), math.huge
 			for _, obj in pool do
 				if obj ~= current and selectable(obj) then

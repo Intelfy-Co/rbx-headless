@@ -7,7 +7,7 @@
 //! crossings among them, moved by its material; every crossing has a side of four
 //! vertices. The surface is a shell: what starts under it does not meet it.
 
-use crate::smoothgrid;
+use crate::{smoothgrid, voxelgrid};
 use glam::DVec3 as D;
 use lune_roblox::datatypes::types::{CFrame, Vector3};
 use mlua::{Buffer, Error, Lua, Result, Table, UserData, UserDataRef as Ref};
@@ -1714,11 +1714,11 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
     let own_ = own.clone();
     t.set(
         "load",
-        lua.create_function(move |_, blob: mlua::LuaString| {
+        lua.create_function(move |_, saved: mlua::Value| {
             let mut own = own_.borrow_mut();
             let mut chunks: HashMap<Spot, Box<[Cell; CELLS]>> = HashMap::new();
             let part = |v: f32| (v * f32::from(FULL)).round() as u16;
-            let done = smoothgrid::decode(&blob.as_bytes(), |x, y, z, cell| {
+            let each = |x, y, z, cell: smoothgrid::Cell| {
                 let c = match cell.material {
                     0 => (0, 0, cell.water),
                     WATER => (0, 0, cell.solid),
@@ -1734,7 +1734,18 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
                     .entry(chunk_of(at))
                     .or_insert_with(|| Box::new([Cell::default(); CELLS]));
                 chunk[index(at)] = c.tidy();
-            });
+            };
+            let done = match &saved {
+                mlua::Value::String(blob) => smoothgrid::decode(&blob.as_bytes(), each),
+                mlua::Value::Table(entries) => {
+                    let entries = (entries.pairs::<String, mlua::LuaString>())
+                        .map(|e| e.map(|(k, v)| (k, v.as_bytes().to_vec())))
+                        .collect::<Result<Vec<_>>>()?;
+                    let entries = entries.iter().map(|(k, v)| (k.as_str(), v.as_slice()));
+                    voxelgrid::decode(entries, each)
+                }
+                _ => return Ok(false),
+            };
             if let Err(e) = done {
                 eprintln!(
                     "Warning: the place's terrain could not be read ({e}). It loads without terrain."
