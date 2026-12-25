@@ -799,6 +799,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 708. [x] **Text chat against Studio.** (#123) `SendAsync` returns at once, messages are trimmed, escaped, colored, limited in length and to ten in 30 seconds, failures and commands answer with Studio's notices, and `ShouldDeliverCallback` is asked for the sender too: 104 of 105 recorded cases match. Before, `SendAsync` waited for the outcome and any number of messages went through.
 709. [x] **What virtual input can't reach.** (#123) VirtualInput refuses places over Roblox's own interface and the keys it keeps, with Studio's errors.
 710. [x] **What a capture includes.** (#123) `CaptureScreenshot` keeps the game's interface and leaves Roblox's out, and UICaptureMode All shows both, as in Studio.
+711. [x] **Touch controls drawn.** (#124) The dynamic thumbstick's ring, knob and dots, the older thumbstick and the jump button have Studio's places, sizes and fades on a phone and a tablet, held across and upright.
+712. [x] **Cameras on screens with cutouts.** (#124) ViewportSize is the area inside the cutouts and the world fills the whole screen, for every projection, ray, field of view, billboard and picture. `headless.guiInsets.Device` takes a table, so upright phones can be described.
+713. [x] **What the Mouse meets.** (#124) It looks past the player's own character, reaches 2048 studs, and with nothing there gives a Hit 10,000 studs out, as Studio does. Before, a click through one's own character hit it.
+714. [x] **The Mouse follows fingers.** (#124) Touches move `Mouse.X`, `Y`, `Hit` and `GetMouseLocation`, and fire Move, Button1Down and Button1Up.
+715. [x] **`Camera:ZoomToExtents` by the screen's width.** (#124) It fits the box across the screen whatever the height, as Studio does.
+716. [x] **The smallest move.** (#124) `Humanoid:Move` counts from 0.0032 studs, where it took 0.01 before.
 
 ## Keeping it current
 

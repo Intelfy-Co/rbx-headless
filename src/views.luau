@@ -1205,7 +1205,7 @@ return function(host, env)
 			ground(scene, terrain)
 		end
 		plumes(scene, world, camera)
-		rigging(scene, rigs(game, list), world, camera, { high = h, dense = h / camera.ViewportSize.Y, shown = dense ~= nil }, packed, {})
+		rigging(scene, rigs(game, list), world, camera, { high = h, dense = h / host.wholeView(camera).Y, shown = dense ~= nil }, packed, {})
 		for _, b in boards do
 			local own = looks[b.on]
 			scene:board(b.size, parts(b.at), {

@@ -206,7 +206,7 @@ return function(host, env)
 		u = math.clamp(u, 0, length)
 		local s = math.max((e * u - o):Dot(d) / dd, 0)
 		local gap = ((o + d * s) - e * u).Magnitude
-		local view = camera.ViewportSize.Y
+		local view = host.wholeView(camera).Y
 		local pixel = 2 * s * math.tan(math.rad(camera.FieldOfView) / 2) / math.max(view, 1)
 		return if gap <= math.max(a.Thickness, 1) / 2 * pixel then s else nil
 	end

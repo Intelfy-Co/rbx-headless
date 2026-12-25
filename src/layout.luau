@@ -710,7 +710,7 @@ return function(host, env, heartbeat)
 		if depth <= 0 or depth + gui.StudsOffset.Z > gui.MaxDistance then
 			return Vector2.zero
 		end
-		local stud = camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * depth)
+		local stud = host.wholeView(camera).Y / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * depth)
 		local s = gui.Size
 		local function half(v)
 			return math.max(0, math.floor(v * 2 + 0.5) / 2)

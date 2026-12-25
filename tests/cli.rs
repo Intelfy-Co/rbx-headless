@@ -13471,9 +13471,9 @@ fn player_mouse_reads_the_camera_ray_and_fires_its_events() {
             local m = game.Players.LocalPlayer:GetMouse()
             local camera = workspace.CurrentCamera
             local inset = game:GetService("GuiService"):GetGuiInset()
-            -- X and Y sit under the top bar, as do ViewSizeX and ViewSizeY.
+            -- X and Y sit under the top bar, and ViewSizeY leaves it out twice.
             assert(m.X == 640 and m.Y == 300, m.X .. " " .. m.Y)
-            assert(m.ViewSizeX == camera.ViewportSize.X and m.ViewSizeY == camera.ViewportSize.Y - inset.Y)
+            assert(m.ViewSizeX == camera.ViewportSize.X and m.ViewSizeY == camera.ViewportSize.Y - 2 * inset.Y)
             -- The camera's ray through the mouse meets the floor.
             local ray = camera:ScreenPointToRay(640, 300)
             assert(m.UnitRay.Origin == ray.Origin and (m.UnitRay.Direction - ray.Direction).Magnitude < 1e-6)
@@ -13481,10 +13481,10 @@ fn player_mouse_reads_the_camera_ray_and_fires_its_events() {
             local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000)
             assert(m.Target == workspace.Floor and m.TargetSurface == Enum.NormalId.Top)
             assert((m.Hit.Position - hit.Position).Magnitude < 1e-4 and (m.Hit.LookVector - ray.Direction).Magnitude < 1e-5)
-            -- TargetFilter and its descendants are ignored; past 1000 studs is the sky.
+            -- TargetFilter and its descendants are ignored; a miss is 10000 studs out.
             m.TargetFilter = workspace
             assert(m.Target == nil and m.TargetSurface == Enum.NormalId.Right)
-            assert((m.Hit.Position - (ray.Origin + ray.Direction * 1000)).Magnitude < 1e-3)
+            assert((m.Hit.Position - (ray.Origin + ray.Direction * 10000)).Magnitude < 1e-2)
             m.TargetFilter = nil
             m.Icon = "rbxassetid://5"
             assert(m.Icon == "rbxassetid://5" and not pcall(function() m.X = 1 end))
@@ -13546,7 +13546,14 @@ fn gui_insets_place_screen_guis_below_the_top_bar() {
         assert(gs:GetInsetArea(A.CoreUISafeInsets) == Rect.new(0, 0, 733, 313))
         assert(gs:GetInsetArea(A.TopbarSafeInsets) == Rect.new(164, -58, 733, 0))
         top, bottom = inset()
-        assert(top == Vector2.new(59, 58) and bottom == Vector2.new(59, 21))
+        assert(top == Vector2.new(0, 58) and bottom == Vector2.zero)
+        assert(gs.TopbarInset == Rect.new(164, 0, 733, 58))
+        assert(headless.client(p, [=[return workspace.CurrentCamera.ViewportSize]=]) == Vector2.new(733, 371))
+        -- Upright its top inset is the larger, which a Rect cannot say.
+        headless.viewport = Vector2.new(392, 851)
+        headless.guiInsets = { Device = { Top = 59, Bottom = 34 } }
+        assert(gs:GetInsetArea(A.None) == Rect.new(0, -117, 392, 734))
+        assert(gs:GetInsetArea(A.CoreUISafeInsets) == Rect.new(0, 0, 392, 700))
         headless.viewport, headless.guiInsets = nil, { Topbar = 36, Controls = 100 }
         assert(gs.TopbarInset == Rect.new(100, 0, 1280, 36))
         headless.guiInsets = nil
@@ -28499,6 +28506,54 @@ fn a_finger_that_scrolls_does_not_click() {
 }
 
 // Places and colors as Studio draws them, from pictures of 2026-12-25.
+// A phone's camera counts from inside the cutouts, and the world is drawn under them.
+#[test]
+fn a_phones_world_is_drawn_under_its_cutouts() {
+    pictures(
+        r#"
+        local p = game.Players:GetPlayers()[1]
+        local function ball(at)
+            local b = Instance.new("Part")
+            b.Shape, b.Size, b.Position, b.Anchored = Enum.PartType.Ball, Vector3.one, at, true
+            b.Color, b.Material, b.Parent = Color3.new(1, 0, 0), Enum.Material.Neon, workspace
+        end
+        local places = { Vector3.new(0, 50, -20), Vector3.new(8, 55, -20), Vector3.new(-9, 42, -20) }
+        for _, at in places do
+            ball(at)
+        end
+        for _, held in { { 843, 388, 47, 0, 47, 0 }, { 388, 843, 0, 47, 0, 34 } } do
+            local w, h, left, top, right, bottom = table.unpack(held)
+            headless.viewport = Vector2.new(w, h)
+            headless.guiInsets = { Device = { Left = left, Top = top, Right = right, Bottom = bottom } }
+            headless.client(p, [[
+                local cam = workspace.CurrentCamera
+                cam.CameraType, cam.CFrame = Enum.CameraType.Scriptable, CFrame.new(0, 50, 0)
+            ]])
+            task.wait(0.2)
+            local shot = headless.screenshot(p, { Interface = false })
+            assert(shot.Size == Vector2.new(w, h), tostring(shot.Size))
+            for _, at in places do
+                local point = headless.client(p, `return (workspace.CurrentCamera:WorldToViewportPoint(Vector3.new({at})))`)
+                local x, y = point.X + left, point.Y + top
+                if x > 0 and y > 0 and x < w and y < h then
+                    local o = (y // 1 * w + x // 1) * 4
+                    local r, g = buffer.readu8(shot.Pixels, o), buffer.readu8(shot.Pixels, o + 1)
+                    assert(r > 200 and g < 90, `{at} at {x}, {y}: {r} {g}`)
+                    -- Its rim is as far on each side.
+                    local wide = { 0, 0 }
+                    for i, step in { -1, 1 } do
+                        while buffer.readu8(shot.Pixels, o + wide[i] * step * 4 + 1) < 90 and wide[i] < 60 do
+                            wide[i] += 1
+                        end
+                    end
+                    assert(math.abs(wide[1] - wide[2]) <= 2 and wide[1] > 5, `{at}: {wide[1]} {wide[2]}`)
+                end
+            end
+        end
+    "#,
+    );
+}
+
 #[test]
 fn robloxs_own_interface_is_drawn_over_the_screen() {
     let folder = tempfile::tempdir().unwrap();
