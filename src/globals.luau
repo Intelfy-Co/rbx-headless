@@ -988,7 +988,7 @@ return function(host, env, now)
 	local NAMED = { RunService = "Run Service", ScriptContext = "Script Context", TeleportService = "Teleport Service" }
 	-- A DataModel's GetService fires ServiceAdded when it creates the service.
 	local nativeGet, nativeFind
-	local known = setmetatable({}, { __mode = "k" })
+	local known = host.byObject()
 	local function getService(root, class)
 		local of = known[root]
 		local last = of and of[class]
@@ -1010,7 +1010,7 @@ return function(host, env, now)
 		if service then
 			if not of then
 				of = {}
-				known[root] = of
+				host.keep(known, root, of)
 			end
 			of[class] = service
 		end

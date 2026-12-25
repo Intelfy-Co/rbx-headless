@@ -4111,10 +4111,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			assume(c, obj, v)
 		elseif typeof(v) == "Instance" then
 			pointAt(c, copy, k, v)
-		elseif copy[k] ~= v and host.leads(copy, k) then
-			-- The client placed it since, and moves it.
-			return
 		elseif copy[k] ~= v then
+			if host.leads(copy, k) then
+				-- The client placed it since, and moves it.
+				return
+			end
 			host.replicating = true
 			copy[k] = v
 			host.replicating = nil

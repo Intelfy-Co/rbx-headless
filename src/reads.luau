@@ -79,6 +79,10 @@ return function(host, library)
 		return if entry then entry.read else host.storedPlace(o, k) or false
 	end
 	function host.routeOf(o, class, k)
+		-- What is no name is for the library to refuse.
+		if type(k) ~= "string" then
+			return false
+		end
 		local of = routes[class]
 		if not of then
 			of = {}

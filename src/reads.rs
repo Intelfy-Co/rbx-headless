@@ -53,12 +53,7 @@ impl Hasher for Fast {
 type Map<K, V> = HashMap<K, V, BuildHasherDefault<Fast>>;
 
 #[derive(Clone, Copy)]
-struct Stored(
-    Ustr,
-    Option<&'static Variant>,
-    Option<&'static str>,
-    bool,
-);
+struct Stored(Ustr, Option<&'static Variant>, Option<&'static str>, bool);
 
 enum Member {
     // A property the library stores, with its default, its enum and whether it is an
@@ -388,12 +383,9 @@ fn find(lua: &Lua, o: &Instance, class: &str, key: &[u8]) -> Member {
     let default = default(class, name);
     match &property.data_type {
         DataType::Enum(e) => Member::Stored(Stored(ustr(name), default, Some(e), false)),
-        DataType::Value(t) => Member::Stored(Stored(
-            ustr(name),
-            default,
-            None,
-            *t == VariantType::Ref,
-        )),
+        DataType::Value(t) => {
+            Member::Stored(Stored(ustr(name), default, None, *t == VariantType::Ref))
+        }
         _ => Member::Other,
     }
 }
@@ -591,6 +583,50 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
             },
         )?,
     )?;
+    // What the index of parts holds of one: whether it collides, its place and its size.
+    // Nothing for Terrain, a part outside the world, or one no query finds unless `all`.
+    let r = reads.clone();
+    host.set(
+        "solidPart",
+        lua.create_function(
+            move |_, (o, world, all): (UserDataRef<Instance>, UserDataRef<Instance>, bool)| {
+                if o.dom_id != world.dom_id || !r.alive(&o) {
+                    return Ok((None, None, None));
+                }
+                let found = o.with_dom(|d| {
+                    let i = d.get_by_ref(o.dom_ref)?;
+                    let has = |name| {
+                        let usual = || default(i.class.as_str(), name);
+                        i.properties.get(&ustr(name)).or_else(usual)
+                    };
+                    let on = |name| matches!(has(name), Some(Variant::Bool(true)));
+                    let solid = on("CanCollide");
+                    if i.class == "Terrain" || !(all || solid || on("CanQuery")) {
+                        return None;
+                    }
+                    let mut at = i.parent();
+                    loop {
+                        let above = d.get_by_ref(at)?;
+                        if r.is_a(above.class, b"WorldRoot") {
+                            break;
+                        }
+                        at = above.parent();
+                    }
+                    match (has("CFrame"), has("Size")) {
+                        (Some(Variant::CFrame(cf)), Some(Variant::Vector3(s)))
+                            if at == world.dom_ref =>
+                        {
+                            Some((solid, CFrame::from(*cf), Vector3::from(*s)))
+                        }
+                        _ => None,
+                    }
+                });
+                Ok(found.map_or((None, None, None), |(solid, cf, size)| {
+                    (Some(solid), Some(cf), Some(size))
+                }))
+            },
+        )?,
+    )?;
     let r = reads.clone();
     host.set(
         "nearestWorld",
@@ -725,20 +761,20 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
                     return Ok(slow());
                 }
                 match &*r.member(lua, &o, &key) {
-                    Member::Stored(stored) => {
-                        match r.stored(lua, &o, stored)? {
-                            Err(n) => {
-                                let Some(kind) = stored.2 else { return Ok(slow()) };
-                                let Ok(v) = library.call::<Value>((&ud, &key)) else {
-                                    return Ok(slow());
-                                };
-                                let at = (kind.as_ptr() as usize, n);
-                                r.enums.borrow_mut().insert(at, v.clone());
-                                Ok(v)
-                            }
-                            Ok(v) => Ok(v),
+                    Member::Stored(stored) => match r.stored(lua, &o, stored)? {
+                        Err(n) => {
+                            let Some(kind) = stored.2 else {
+                                return Ok(slow());
+                            };
+                            let Ok(v) = library.call::<Value>((&ud, &key)) else {
+                                return Ok(slow());
+                            };
+                            let at = (kind.as_ptr() as usize, n);
+                            r.enums.borrow_mut().insert(at, v.clone());
+                            Ok(v)
                         }
-                    }
+                        Ok(v) => Ok(v),
+                    },
                     Member::Getter(f) => {
                         if r.alive(&o) {
                             f.call(ud)

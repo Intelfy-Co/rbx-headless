@@ -703,7 +703,8 @@ return function(host, env, world, heartbeat, signal)
 	end
 	function host.paintPart() end
 	local function update(p)
-		if p.ClassName ~= "Terrain" and (host.brute or p.CanQuery or p.CanCollide) and host.inWorld(p) then
+		local solid, cf, size = host.solidPart(p, world, host.brute == true)
+		if solid ~= nil then
 			local id = ids[p]
 			if not id then
 				nextId += 1
@@ -713,8 +714,8 @@ return function(host, env, world, heartbeat, signal)
 				host.listed(p, id)
 			end
 			-- Living characters meet through host.crowd, not by their parts.
-			local body = host.embodied and p.CanCollide and host.embodied(p)
-			host.upsert(id, p.CFrame, p.Size, shape(p), p.CanCollide and not body, nil, body)
+			local body = host.embodied and solid and host.embodied(p)
+			host.upsert(id, cf, size, shape(p), solid and not body, nil, body)
 			host.paintPart(id, p)
 			host.updateCopies(p)
 		elseif not host.updateOwn(p) then
@@ -10716,9 +10717,11 @@ return function(host, env, world, heartbeat, signal)
 		-- A part's density times its volume: exact for unions, whose balls and
 		-- cylinders are faceted, as in Studio.
 		local PLAIN = { Part = true, WedgePart = true, CornerWedgePart = true, TrussPart = true }
-		local weighed = setmetatable({}, { __mode = "k" })
+		local weighed = host.byObject()
 		host.watchChanges(function(o)
-			weighed[o] = nil
+			if weighed[o] then
+				host.keep(weighed, o, nil)
+			end
 		end, { Shape = true, Material = true, CustomPhysicalProperties = true })
 		local massOf
 		function host.ownMass(p)
@@ -10728,7 +10731,7 @@ return function(host, env, world, heartbeat, signal)
 			local size, last = get(p, "Size"), weighed[p]
 			if not last or last.size ~= size then
 				last = { size = size, mass = massOf(p) }
-				weighed[p] = last
+				host.keep(weighed, p, last)
 			end
 			return last.mass
 		end
