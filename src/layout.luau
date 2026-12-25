@@ -57,20 +57,79 @@ return function(host, env, heartbeat)
 			memo.timed, memo.placed = false, false
 		end
 	end
-	-- Parts, cameras and what is on them only count for GUIs in the world.
+	-- Parts, cameras and what is on them only count for GUIs in the world, as does what
+	-- no GUI takes anything from.
 	local worldly = {}
+	local WORLDLY = {}
+	for name in
+		string.gmatch(
+			"PVInstance Camera Attachment Humanoid JointInstance Constraint WeldConstraint ValueBase Sound SoundEffect Light"
+				.. " ParticleEmitter Beam Trail Fire Smoke Sparkles Explosion Decal BodyMover LuaSourceContainer Animator Animation"
+				.. " RemoteEvent BindableEvent RemoteFunction BindableFunction TouchTransmitter NoCollisionConstraint"
+				.. " Lighting PostEffect Atmosphere Sky Clouds TweenBase BaseWrap SurfaceAppearance",
+			"%a+"
+		)
+	do
+		table.insert(WORLDLY, name)
+	end
 	function host.apart(o)
 		local class = host.classOf(o)
 		local apart = worldly[class]
 		if apart == nil then
-			apart = o:IsA("PVInstance") or o:IsA("Camera") or o:IsA("Attachment") or o:IsA("Humanoid")
+			apart = false
+			for _, name in WORLDLY do
+				apart = apart or host.classIs(class, name)
+			end
 			worldly[class] = apart
 		end
 		return apart
 	end
-	local function noted(o, key)
+	-- How things look, which moves and measures nothing.
+	local LOOKS = {}
+	for name in
+		string.gmatch(
+			"BackgroundColor3 BackgroundTransparency BorderColor3 TextColor3 TextTransparency TextStrokeColor3"
+				.. " TextStrokeTransparency ImageColor3 ImageTransparency GroupColor3 GroupTransparency"
+				.. " ScrollBarImageColor3 ScrollBarImageTransparency Color Transparency ZIndex",
+			"%w+"
+		)
+	do
+		LOOKS[name] = true
+	end
+	local PAINT = { UIGradient = true, UICorner = true }
+	-- What games write over and over with nothing new.
+	for name in
+		string.gmatch(
+			"Size Position AnchorPoint Rotation Visible Text TextSize TextScaled TextWrapped FontFace LayoutOrder"
+				.. " CanvasPosition CanvasSize Enabled Scale StudsOffset StudsOffsetWorldSpace Adornee",
+			"%a+"
+		)
+	do
+		host.placing[name] = true
+	end
+	local laid = {}
+	function host.laidOut(o)
+		local class = host.classOf(o)
+		local yes = laid[class]
+		if yes == nil then
+			yes = host.classIs(class, "GuiBase2d") or host.classIs(class, "UIBase")
+			laid[class] = yes
+		end
+		return yes
+	end
+	local function noted(o, key, same)
+		if same and host.placing[key] then
+			return
+		end
 		props[o] = nil
-		if key == "Parent" or memo.placed or not host.apart(o) then
+		if memo.placed then
+			forget()
+		elseif key == "Parent" then
+			-- What holds nothing takes no GUI along.
+			if not host.apart(o) or host.holdsAny(o) then
+				forget()
+			end
+		elseif not (LOOKS[key] or host.apart(o) or PAINT[host.classOf(o)]) then
 			forget()
 		end
 	end
@@ -2162,8 +2221,8 @@ return function(host, env, heartbeat)
 				early[o][key] = true
 			end
 		end
-		host.watchChanges(function(o, key)
-			noted(o, key)
+		host.watchChanges(function(o, key, same)
+			noted(o, key, same)
 		end)
 		host.watchChanges(function(o)
 			if o:IsA("GuiBase2d") or o:IsA("BasePlayerGui") or o:IsA("UIGridStyleLayout") then

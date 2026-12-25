@@ -60,6 +60,8 @@ return function(host, env, world, heartbeat, signal)
 	-- Raw access skips the hooks below. after[key](obj, value, oldParent) runs once a write lands.
 	local after = {}
 	host.rawGet, host.rawSet, host.afterWrite = get, set, after
+	-- Keys whose writes layouts look at: see layout.luau.
+	host.placing = {}
 	-- Hooks of these keys are also told whether the property had that value already.
 	-- Writing what a part already has starts no touch over.
 	host.compared = { CanCollide = true, CanTouch = true, CollisionGroup = true, Shape = true, Anchored = true }
@@ -2294,7 +2296,7 @@ return function(host, env, world, heartbeat, signal)
 		-- Nor does it replicate, so a client keeps what it changed.
 		local same = false
 		local sent = host.replicate and (k == "Parent" or host.sentOn(obj, k))
-		if sent and k ~= "Parent" and not known then
+		if not known and k ~= "Parent" and (sent or host.placing[k] and host.laidOut(obj)) then
 			same, prior = pcall(get, obj, k)
 		elseif known then
 			same = true
