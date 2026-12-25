@@ -137,6 +137,6 @@ fn open(desc: &Instance) {
         child.set_parent(None);
     }
     for child in made.iter().chain(&kept) {
-        child.set_parent(Some(desc.clone()));
+        child.set_parent(Some(*desc));
     }
 }
