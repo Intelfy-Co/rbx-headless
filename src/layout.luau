@@ -154,7 +154,7 @@ return function(host, env, heartbeat)
 		end
 		local first = firsts[obj]
 		if first == nil then
-			first = obj:FindFirstChildWhichIsA(class) or (host.styling.on and host.styledParts(obj, class)[1]) or false
+			first = host.holdsAny(obj) and obj:FindFirstChildWhichIsA(class) or (host.styling.on and host.styledParts(obj, class)[1]) or false
 			firsts[obj] = first
 		end
 		return first or nil

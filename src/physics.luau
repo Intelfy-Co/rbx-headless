@@ -3912,15 +3912,15 @@ return function(host, env, world, heartbeat, signal)
 			return key ~= "Parent" or host.partial(class) or "inside"
 		end)
 		local function kind(p)
-			if p:IsA("Seat") or p:IsA("VehicleSeat") then
+			local class = host.classOf(p)
+			if class == "Seat" or class == "VehicleSeat" then
 				return 3
-			elseif p.Name == "HumanoidRootPart" then
-				return 2
 			end
-			return if p.Name == "Torso" then 1 else 0
+			local name = native(p, "Name")
+			return if name == "HumanoidRootPart" then 2 elseif name == "Torso" then 1 else 0
 		end
 		local function face(p)
-			local s = p.Size
+			local s = native(p, "Size")
 			return math.max(s.X * s.Y, s.Y * s.Z, s.X * s.Z)
 		end
 		local function beats(a, b)
@@ -3942,12 +3942,35 @@ return function(host, env, world, heartbeat, signal)
 		-- The root among an assembly's parts. Equal ones go by their order in the tree.
 		function host.assemblyRoot(list)
 			local best, equals = list[1], nil
+			-- As beats() tells it, with each part looked at once.
+			local held, light, rank, sort, wide
 			for i = 2, #list do
-				if beats(list[i], best) then
-					best, equals = list[i], nil
-				elseif not beats(best, list[i]) then
+				local p = list[i]
+				if i == 2 then
+					held, light, rank = native(best, "Anchored"), native(best, "Massless"), native(best, "RootPriority")
+				end
+				local h, l, r = native(p, "Anchored"), native(p, "Massless"), native(p, "RootPriority")
+				local s, w
+				local wins, loses = false, false
+				if h ~= held then
+					wins, loses = h, held
+				elseif l ~= light then
+					wins, loses = light, l
+				elseif r ~= rank then
+					wins, loses = r > rank, r < rank
+				else
+					sort, wide, s, w = sort or kind(best), wide or face(best), kind(p), face(p)
+					if s ~= sort then
+						wins, loses = s > sort, s < sort
+					else
+						wins, loses = w > wide, wide > w
+					end
+				end
+				if wins then
+					best, equals, held, light, rank, sort, wide = p, nil, h, l, r, s, w
+				elseif not loses then
 					equals = equals or { best }
-					table.insert(equals, list[i])
+					table.insert(equals, p)
 				end
 			end
 			if not equals then
