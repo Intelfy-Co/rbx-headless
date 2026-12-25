@@ -7082,3 +7082,27 @@ fn characters_get_through_openings_of_their_own_width() {
 "#
     ));
 }
+// Studio's own answers, 2026-12-25.
+#[test]
+fn blocks_slide_down_ramps_far_from_the_origin() {
+    test(
+        r#"
+local V=Vector3.new
+local function run(a,steps,x,y)
+ local o=V(-420,500,-400)
+ local top=CFrame.new(o+V(10,0,0))*CFrame.Angles(0,0,math.rad(a))
+ local r=Instance.new("Part") r.Anchored=true r.Size=V(24,1,12) r.CFrame=top*CFrame.new(12,-.5,0) r.Parent=workspace
+ local p=Instance.new("Part") p.Size=V(4,2,4) p.CFrame=top*CFrame.new(14,1,0) p.Parent=workspace
+ local low=math.huge
+ for i=1,steps do
+  game:GetService("RunService").Heartbeat:Wait()
+  -- Its height over the ramp: it neither lifts off nor sinks in.
+  local up=top:PointToObjectSpace(p.Position).Y
+  assert(math.abs(up-1)<.02,`{a} degrees, frame {i}: {up}`)
+ end
+ r:Destroy() p:Destroy()
+end
+run(15,40) run(25,38) run(30,26) run(35,19) run(40,15)
+"#,
+    );
+}
