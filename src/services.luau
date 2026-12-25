@@ -1981,21 +1981,31 @@ return function(host, env, heartbeat, signal)
 	method("Player", "DistanceFromCharacter", function(p, v)
 		return if p.Character then (p.Character:GetPivot().Position - v).Magnitude else 0
 	end)
+	-- The model of an asset: headless.assets, or a file of the --assets directory in a
+	-- container.
+	local fromFiles = {}
+	function host.modelOf(id)
+		local all = headless.assets or {}
+		local n = tonumber(id)
+		local model = all[id] or all[n or id] or all[tostring(id)]
+		if model or not host.localModel or not n or n < 0 or n % 1 ~= 0 then
+			return model
+		end
+		if fromFiles[n] == nil then
+			local content = host.localModel(n)
+			local container = content and Instance.new("Model") or false
+			for _, item in content or {} do
+				item.Parent = container
+			end
+			fromFiles[n] = container
+		end
+		return fromFiles[n] or nil
+	end
 	method("InsertService", "LoadAsset", function(service, id)
 		if service.Parent ~= game then
 			error("InsertService cannot be used to load assets from the client", 0)
 		end
-		local model = (headless.assets or {})[id]
-		if not model and host.localModel then
-			local content = host.localModel(id)
-			if content then
-				local container = Instance.new("Model")
-				for _, item in content do
-					item.Parent = container
-				end
-				return container
-			end
-		end
+		local model = host.modelOf(id)
 		if not model then
 			headless.missingAssets[tostring(id)] = true
 			host.limit("missingAsset")

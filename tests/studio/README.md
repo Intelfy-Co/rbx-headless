@@ -94,3 +94,7 @@
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.
+- `nooks`: paths through two walls with a gap each, by the agent's radius, the room between
+  the walls, the width of the gaps and how far one lies past the other. `errands`: paths
+  over 72 layouts of crates, walls, rooms, stairs, low walls and houses with trees, drawn
+  after the rules were found, but for the one on turns, which came from `nooks` and these.

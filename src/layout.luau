@@ -125,6 +125,17 @@ return function(host, env, heartbeat)
 		end
 		return kind
 	end
+	-- A change to a part, a model's part, or what holds them, moves the GUIs on it, and one
+	-- to a camera any BillboardGui.
+	local function unsettle(o)
+		local all = o:IsA("Camera") or o:IsA("Humanoid")
+		for gui in memo.world do
+			local at = gui.Adornee or gui.Parent
+			if all and gui.ClassName == "BillboardGui" or at and (at == o or at:IsDescendantOf(o) or at:IsA("Model") and o:IsDescendantOf(at)) then
+				soil(gui)
+			end
+		end
+	end
 	local function noted(o, key, same)
 		if same and host.placing[key] then
 			return
@@ -144,15 +155,13 @@ return function(host, env, heartbeat)
 			elseif host.holdsAny(o) and o:FindFirstChildWhichIsA("GuiBase2d", true) then
 				forget()
 			end
-			for gui in memo.world do
-				soil(gui)
+			if apart(o) or host.holdsAny(o) then
+				unsettle(o)
 			end
 		elseif kindOf(o) == 1 then
 			soil(o)
 		elseif apart(o) then
-			for gui in memo.world do
-				soil(gui)
-			end
+			unsettle(o)
 		elseif kindOf(o) == 2 then
 			forget()
 		end
@@ -184,12 +193,11 @@ return function(host, env, heartbeat)
 		while at do
 			if at:IsA("GuiBase2d") then
 				local thing = at:IsA("GuiObject")
-				if
-					at:FindFirstChildWhichIsA("UITableLayout")
-					or (thing and at.AutomaticSize ~= Enum.AutomaticSize.None)
-					or (at.ClassName == "ScrollingFrame" and at.AutomaticCanvasSize ~= Enum.AutomaticSize.None)
-				then
+				if at:FindFirstChildWhichIsA("UITableLayout") or (thing and at.AutomaticSize ~= Enum.AutomaticSize.None) then
 					top = thing and at.Parent or at
+				elseif at.ClassName == "ScrollingFrame" and at.AutomaticCanvasSize ~= Enum.AutomaticSize.None then
+					-- Only what it holds moves.
+					top = at
 				end
 			elseif at.ClassName ~= "Folder" then
 				break
@@ -575,21 +583,31 @@ return function(host, env, heartbeat)
 		if flexed and most.X == 0 and auto == Enum.AutomaticSize.Y then
 			most = Vector2.new(room.X, most.Y)
 		end
-		-- Text on one line gives up no space here.
-		local wraps = auto == Enum.AutomaticSize.Y or (auto == Enum.AutomaticSize.None and prop(child, "TextWrapped"))
-		local text = textIn(child, if wraps then most.X else math.huge, math.huge):Min(most) * f * own
-		if auto == Enum.AutomaticSize.Y then
-			return Vector2.new(text.X, 0)
-		elseif auto == Enum.AutomaticSize.X then
-			return Vector2.new(0, text.Y)
-		elseif not prop(child, "TextWrapped") then
-			return text
+		local wrapped = prop(child, "TextWrapped")
+		if auto == Enum.AutomaticSize.None then
+			-- In a set size it counts no further than its padding leaves it room.
+			local tl, br = padding(child, most, f * own)
+			local space = most - tl - br
+			local text = textIn(child, math.huge, math.huge)
+			if wrapped then
+				text = if text.X <= most.X then Vector2.new(0, text.Y) else Vector2.zero
+			end
+			return if text == Vector2.zero then text else text:Min(space) * f * own + tl + br
 		end
-		return if textIn(child, math.huge, math.huge).X <= most.X then Vector2.new(0, text.Y) else Vector2.zero
+		-- Text on one line gives up no space here.
+		local text = textIn(child, if auto == Enum.AutomaticSize.Y then most.X else math.huge, math.huge):Min(most) * f * own
+		local tl, br = padding(child, sized(child, room, f), f)
+		return tl + br + if auto == Enum.AutomaticSize.Y then Vector2.new(text.X, 0) else Vector2.new(0, text.Y)
 	end
-	-- Text with a UIPadding is measured no smaller than that and its least size around it.
+	-- Text with a UIPadding is measured no smaller than that and its least size around it,
+	-- if it sizes itself, is scaled or holds something.
 	local function cushioned(obj, size, f)
-		if not TEXT[prop(obj, "ClassName")] or prop(obj, "AutomaticSize") == Enum.AutomaticSize.XY then
+		local auto = prop(obj, "AutomaticSize")
+		if
+			not TEXT[prop(obj, "ClassName")]
+			or auto == Enum.AutomaticSize.XY
+			or auto == Enum.AutomaticSize.None and not prop(obj, "TextScaled") and not holding(obj)
+		then
 			return size
 		end
 		local tl, br = padding(obj, size, f)
@@ -653,10 +671,7 @@ return function(host, env, heartbeat)
 					if not canvas then
 						if not plain then
 							local text = written(child, room, f, flexed)
-							if text ~= Vector2.zero then
-								local tl, br = padding(child, s, f)
-								s = s:Max(text + tl + br)
-							end
+							s = s:Max(text)
 						end
 						if prop(child, "AutomaticSize") ~= Enum.AutomaticSize.Y then
 							s = cushioned(child, s, f)
@@ -911,6 +926,17 @@ return function(host, env, heartbeat)
 				-- With nothing in it, it is at least its share of its parent, padding and all.
 				elseif whole and not given and not holding(obj) then limited(obj, sized(obj, whole, f) / f)
 				else nil, flexed, flexed, limited(obj, sized(obj, avail, f) / f), share)
+		-- Text and pictures right in a gui with a UIScale count that in their least size.
+		if not shared and not given and host.scaledArea(around) then
+			local class = prop(obj, "ClassName")
+			if TEXT[class] or class == "ImageLabel" or class == "ImageButton" then
+				local least = limited(obj, sized(obj, avail, f) / f)
+				size = Vector2.new(
+					if auto ~= Enum.AutomaticSize.Y then math.max(size.X, least.X) else size.X,
+					if auto ~= Enum.AutomaticSize.X then math.max(size.Y, least.Y) else size.Y
+				)
+			end
+		end
 		return size * f * own, room * f * own, most * f * own, wide and wide * f * own, d * f * own, share and share * f * own
 	end
 	-- A visible GuiObject beside a UIListLayout or UIGridLayout is placed by it.
@@ -946,7 +972,7 @@ return function(host, env, heartbeat)
 	end
 	-- A BillboardGui's Size counts studs as seen from its distance plus pixels, to
 	-- the half pixel, and is nothing behind the camera or past MaxDistance.
-	local function billboard(gui)
+	local function billboard(gui, high)
 		memo.timed[gui], memo.world[gui] = true, true
 		local at = gui.Adornee or gui.Parent
 		if at and at:IsA("Model") then
@@ -967,12 +993,27 @@ return function(host, env, heartbeat)
 		if depth <= 0 or depth + gui.StudsOffset.Z > gui.MaxDistance then
 			return Vector2.zero
 		end
-		local stud = host.wholeView(camera).Y / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * depth)
+		local stud = (high or host.wholeView(camera).Y) / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * depth)
 		local s = gui.Size
 		local function half(v)
 			return math.max(0, math.floor(v * 2 + 0.5) / 2)
 		end
 		return Vector2.new(half(s.X.Scale * stud + s.X.Offset), half(s.Y.Scale * stud + s.Y.Offset))
+	end
+	-- It is empty outside the world, StarterGui and a PlayerGui, and until it is enabled
+	-- there. One that is turned off keeps the size it had.
+	local turnedOff, asked = host.byObject(), host.byObject()
+	local function inWorld(gui)
+		return gui:FindFirstAncestorOfClass("Workspace") or gui:FindFirstAncestorWhichIsA("BasePlayerGui")
+	end
+	local afterEnabled = host.afterWrite.Enabled
+	function host.afterWrite.Enabled(o, v, ...)
+		if afterEnabled then
+			afterEnabled(o, v, ...)
+		end
+		if v == false and o.ClassName == "BillboardGui" then
+			host.keep(turnedOff, o, if host.contextOf(o) and inWorld(o) then billboard(o) else nil)
+		end
 	end
 	-- The interface that holds what is right in an instance, or in Folders in it.
 	local function collector(at)
@@ -996,14 +1037,28 @@ return function(host, env, heartbeat)
 		if obj:IsA("SurfaceGui") then
 			return if size then surface(obj) else Vector2.zero
 		end
-		-- A server has no screen: its ScreenGuis are 800 by 600 and its BillboardGuis
-		-- empty, unless a test without clients sets headless.viewport.
+		-- A server has no screen: its ScreenGuis are 800 by 600. Its BillboardGuis are laid
+		-- out as on a screen of one pixel, from the frame after they are first asked for,
+		-- unless a test without clients sets headless.viewport.
 		if obj:IsA("LayerCollector") and host.screenless(obj) then
-			return if size and obj:IsA("ScreenGui") then Vector2.new(800, 600) else Vector2.zero
+			if not size then
+				return Vector2.zero
+			elseif obj:IsA("ScreenGui") then
+				return Vector2.new(800, 600)
+			elseif host.playing and obj.ClassName == "BillboardGui" and inWorld(obj) and obj.Enabled then
+				memo.timed[obj] = true
+				if not asked[obj] then
+					host.keep(asked, obj, env.time())
+				elseif env.time() > asked[obj] then
+					return billboard(obj, 1)
+				end
+			end
+			return Vector2.zero
 		end
 		if obj:IsA("ScreenGui") then
-			-- One that has never had a parent is 800 by 600.
-			if obj.Parent then
+			-- One that has never had a parent is 800 by 600, like one that came from the server
+			-- and is not in a PlayerGui.
+			if obj.Parent and (shown[obj] or not host.original or not host.original(obj) or obj:FindFirstAncestorOfClass("PlayerGui")) then
 				shown[obj] = true
 			elseif not shown[obj] then
 				return if size then Vector2.new(800, 600) else Vector2.zero
@@ -1012,7 +1067,12 @@ return function(host, env, heartbeat)
 			return if size then a.Max - a.Min else a.Min
 		end
 		if obj:IsA("BillboardGui") then
-			return if size then billboard(obj) else Vector2.zero
+			if not size or not inWorld(obj) then
+				return Vector2.zero
+			elseif not obj.Enabled then
+				return turnedOff[obj] or Vector2.zero
+			end
+			return billboard(obj)
 		end
 		if obj:IsA("LayerCollector") then
 			return if size then headless.viewport or Vector2.new(1280, 720) else Vector2.zero

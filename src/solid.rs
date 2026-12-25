@@ -264,6 +264,19 @@ impl Piece {
             ),
         }
     }
+    // A saved hull. One saved as a flat sheet still collides and stops rays, so it gets a
+    // little thickness.
+    fn saved(points: &[DVec3]) -> Option<Self> {
+        Self::hull(points).or_else(|| {
+            let from = *points.first()?;
+            let far = |a: &DVec3, b: &DVec3| a.length_squared().total_cmp(&b.length_squared());
+            let side = points.iter().map(|p| *p - from).max_by(far)?;
+            let across = points.iter().map(|p| side.cross(*p - from)).max_by(far)?;
+            let thin = across.normalize_or_zero() * side.length() * 5e-4;
+            let sheet = points.iter().flat_map(|p| [*p - thin, *p + thin]);
+            Self::hull(&sheet.collect::<Vec<_>>())
+        })
+    }
     // The convex hull of a set of points, or None when they are flat.
     fn hull(points: &[DVec3]) -> Option<Self> {
         let origin = *points.first()?;
@@ -982,7 +995,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                         vec![Piece::primitive("Block", half * 2., &DAffine3::IDENTITY)]
                     }
                     Some(_) => match crate::hulls::decode(&data) {
-                        Some(hulls) => hulls.iter().filter_map(|h| Piece::hull(h)).collect(),
+                        Some(hulls) => hulls.iter().filter_map(|h| Piece::saved(h)).collect(),
                         None => return Ok(None),
                     },
                 };

@@ -377,32 +377,47 @@ impl Search<'_> {
         let rises = !column.iter().any(open) && column.iter().any(|f| f.y > y + 1);
         rises || self.radius > MADE_FOR && column.iter().any(|f| (y..=y + 1).contains(&f.y))
     }
-    // How much room there is between two sides of a polygon: as Studio has it, from
-    // halfway along the walls on the left to halfway along those on the right. A side
-    // that is open or where the ground falls away leaves all the room there is.
-    fn room(&self, (at, i): Polygon, came: usize, goes: usize) -> f32 {
+    // Whether a polygon is too narrow for the agent to come in over one side and go on over
+    // another. As Studio has it, the room is from halfway along the sides on the left to
+    // halfway along those on the right. It counts where the sides next to the one it came
+    // in over are walls: where one is open, or the ground falls away there, there is room.
+    // Where sides further on are open, Studio compares with whole studs of the radius.
+    fn narrow(&self, (at, i): Polygon, came: usize, goes: usize) -> bool {
         let tile = self.tile(at);
         let p = &tile.polygons[i];
+        let n = p.len();
         let beside = self.beside_polygon((at, i));
         let point = |i: usize| {
-            let c = tile.corners[p[i % p.len()]];
+            let c = tile.corners[p[i % n]];
             V::new(c.x as f32, c.y as f32, c.z as f32)
         };
-        let walls = |from: usize, to: usize| {
-            let first = (from + 1) % p.len();
+        let wall =
+            |j: usize| !beside.iter().any(|b| b.edge == j) && self.walled(point(j), point(j + 1));
+        let mut least = self.radius;
+        // The middle between the ends of the sides from one to the other.
+        let mut middle = |from: usize, to: usize| {
+            let first = (from + 1) % n;
+            let next = if from == came {
+                first
+            } else {
+                (to + n - 1) % n
+            };
+            if first != to && !wall(next) {
+                return None;
+            }
             let mut j = first;
             while j != to {
-                if beside.iter().any(|b| b.edge == j) || !self.walled(point(j), point(j + 1)) {
-                    return None;
+                if !wall(j) {
+                    least = self.radius.floor();
                 }
-                j = (j + 1) % p.len();
+                j = (j + 1) % n;
             }
             Some((point(first) + point(to)) * 0.5)
         };
-        match (walls(came, goes), walls(goes, came)) {
-            (Some(a), Some(b)) => (a - b).length(),
-            _ => f32::MAX,
-        }
+        let (Some(a), Some(b)) = (middle(came, goes), middle(goes, came)) else {
+            return false;
+        };
+        (a - b).length() < least * 2. - 1e-3
     }
     // The side of a polygon a stretch lies on.
     fn edge(&self, (at, i): Polygon, side: (V, V)) -> Option<usize> {
@@ -911,11 +926,8 @@ impl Search<'_> {
                         }
                         _ => came,
                     };
-                    let narrow = |goes: usize| {
-                        came.is_some_and(|c| {
-                            c != goes && self.room(p, c, goes) < self.radius * 2. - 1e-3
-                        })
-                    };
+                    let narrow =
+                        |goes: usize| came.is_some_and(|c| c != goes && self.narrow(p, c, goes));
                     next.retain(|n| !narrow(self.side_nearest(p, n.1)));
                     for b in self.beside_polygon(p).iter() {
                         // It never walks on over the side it walked in over.

@@ -139,19 +139,17 @@ return function(host, env)
 		end
 		return false
 	end
-	-- Keys that Roblox's own interface keeps to itself, as Studio's virtual input says.
-	local KEPT = { Escape = 1, Tab = 1, F7 = 1, F9 = 1, ButtonStart = 1, Thumbstick1 = 1, ButtonB = 1, DPadUp = 1 }
-	local NUMBERS = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero" }
+	-- Keys that Roblox's own interface keeps to itself, as Studio's virtual input says: two
+	-- of them only while the interface that uses them is on. The backpack keeps none.
+	local KEPT = { Escape = 1, F7 = 1, F9 = 1, ButtonStart = 1, Thumbstick1 = 1, ButtonB = 1, DPadUp = 1 }
+	KEPT.Tab, KEPT.One = Type.PlayerList, Type.Captures
 	function host.coreKeeps(player, key)
-		if KEPT[key.Name] then
-			return true
+		local by = KEPT[key.Name]
+		if not by or by == 1 then
+			return by == 1
 		end
-		local slot = table.find(NUMBERS, key.Name)
-		local world = slot and worldOf(player)
-		if not world or not world:GetService("StarterGui"):GetCoreGuiEnabled(Type.Backpack) then
-			return false
-		end
-		return host.hotbar(world:GetService("Players").LocalPlayer)[slot] ~= nil
+		local world = worldOf(player)
+		return world ~= nil and world:GetService("StarterGui"):GetCoreGuiEnabled(by)
 	end
 
 	-- Objects, placed in units from the screen's corner or their parent's.

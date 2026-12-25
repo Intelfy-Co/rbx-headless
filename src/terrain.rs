@@ -735,22 +735,15 @@ impl Terrain {
             *first.get_or_insert(cell) == cell
         })
     }
-    /// Whether a tile counted at the last step: it held something or had a surface. Edits
-    /// in others are met only from the next step on.
+    /// Whether a tile counted at the last step: something was in it or right beside it.
+    /// Edits in others are met only from the next step on.
     fn counted(&self, tile: Spot) -> bool {
         if self.settled.is_empty() {
             return true;
         }
-        let lo = tile.map(|v| v * TILE);
-        let holds = match self.before(chunk_of(lo)) {
-            None => false,
-            Some(Chunk::Same(c)) => !c.is_empty(),
-            Some(Chunk::Mixed(cells)) => (0..TILE * TILE * TILE).any(|i| {
-                let o = [i / TILE / TILE, i / TILE % TILE, i % TILE];
-                !cells[index(std::array::from_fn(|a| lo[a] + o[a]))].is_empty()
-            }),
-        };
-        holds || self.surfaces(tile, false).iter().any(Option::is_some)
+        let lo = tile.map(|v| v * TILE - 1);
+        let near = self.near(lo, lo.map(|v| v + TILE + 1), false);
+        near.cells.iter().any(|c| !c.is_empty())
     }
     /// What a picture shows of all the surfaces, with the voxels as they are now. Those that
     /// nothing changed around since the last are kept.

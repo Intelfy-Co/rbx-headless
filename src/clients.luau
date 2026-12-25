@@ -662,7 +662,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			os = table.clone(shared.os),
 			time = shared.time,
 			tick = shared.tick,
-			elapsedTime = shared.time,
+			elapsedTime = shared.elapsedTime,
 			Game = world,
 			Workspace = world:GetService("Workspace"),
 			math = clientMath,
@@ -1749,6 +1749,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 				local root = humanoid and humanoid.RootPart
 				override = if root then (root.CFrame * INITIAL).LookVector else INITIAL.LookVector
+				c.faced = root and { root = root, look = root.CFrame.LookVector, frames = 2 }
+			elseif c.faced then
+				-- In Studio a new character comes with what the server did to it in the frame
+				-- after, so the camera also follows a turn from then.
+				local faced = c.faced
+				faced.frames -= 1
+				if faced.look:Dot(faced.root.CFrame.LookVector) < 0.97 then
+					faced.look = faced.root.CFrame.LookVector
+					override = (faced.root.CFrame * INITIAL).LookVector
+				end
+				c.faced = if faced.frames > 0 then faced else nil
 			end
 			local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 			local subject = cam.CameraSubject

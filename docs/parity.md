@@ -871,6 +871,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 
 765. [x] **Whole games side by side.** Games were played in Studio and here with the same steps, and their objects, values and interfaces compared. Out of that: a change to an interface lays out only what it can reach, ground edited and cast at in the same frame, terrain edits that take time on `os.clock`, and scaled, padded, cut and rich text.
 766. [x] **A list of what still differs.** [differences.md](differences.md) says what to rely on, what to check in Studio and what needs Roblox's servers.
+767. [x] **Loops that watch a clock end.** `while os.clock() - start < x do end` ran forever, since clocks stood still within a frame. Now `os.clock`, `tick`, `elapsedTime`, `DateTime.now` and `GetServerTimeNow` go on as they are read, at the pace measured in Studio, and `--real-clock` counts the time scripts compute.
+768. [x] **Wide agents need room to turn between two walls**, as in Studio (`nooks`, `errands`, `hills`, `costs`).
 
 ## Keeping it current
 

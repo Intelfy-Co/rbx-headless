@@ -1,6 +1,6 @@
 use crate::capture::{Mode, Recorder};
 use anyhow::{Context, Result, ensure};
-use lune_roblox::document::{Document, DocumentKind};
+use lune_roblox::document::{Document, DocumentKind, DocumentResult};
 use lune_roblox::instance::{Instance, instance_to_lua, registry::InstanceRegistry};
 use mlua::{Error, Function, Lua, LuaSerdeExt, Table, Value};
 use serde_json::{Value as Json, json};
@@ -168,10 +168,152 @@ pub fn local_files(
     Ok(files)
 }
 
+// What setting some properties does to others, for files that hold only the first. Studio
+// sets them in the order of their names.
+fn settle(item: &Instance) {
+    use rbx_types::Variant;
+    let class = item.get_class_name();
+    if matches!(class, "TextLabel" | "TextButton" | "TextBox") {
+        if let Some(Variant::Bool(true)) = item.get_property("TextScaled") {
+            match item.get_property("TextWrapped") {
+                None => item.set_property("TextWrapped", Variant::Bool(true)),
+                Some(Variant::Bool(false)) => {
+                    item.set_property("TextScaled", Variant::Bool(false));
+                }
+                _ => {}
+            }
+        }
+    } else if class == "Lighting"
+        && item.get_property("TimeOfDay").is_none()
+        && let Some(Variant::Float32(hour)) = item.get_property("ClockTime")
+    {
+        let s = (f64::from(hour) * 3600.).round() as i64;
+        let time = format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
+        item.set_property("TimeOfDay", Variant::String(time));
+    }
+}
+
+// Files keep a model's pivot in WorldPivotData, which counts where the outermost model
+// has NeedsPivotMigration false. Where it does not, as in files older than pivots, the
+// file's own are dropped and Studio works out one for that model and each inside it as
+// it loads. In a place, Workspace is the outermost model of all. Returns the models
+// that need one.
+fn load_pivots(items: &[Instance], place: bool) -> Vec<Instance> {
+    use rbx_types::Variant;
+    let old = |i: &Instance| {
+        !matches!(
+            i.get_property("NeedsPivotMigration"),
+            Some(Variant::Bool(false))
+        )
+    };
+    let whole = place.then(|| {
+        (items.iter())
+            .flat_map(Instance::get_children)
+            .find(|c| c.get_class_name() == "Workspace")
+            .is_some_and(|w| old(&w))
+    });
+    let mut stack: Vec<(Instance, Option<bool>)> = items.iter().map(|i| (*i, whole)).collect();
+    let mut found = vec![];
+    while let Some((item, mut within)) = stack.pop() {
+        settle(&item);
+        if item.is_a("Model") {
+            let migrates = *within.get_or_insert_with(|| old(&item));
+            let saved = item.get_property("WorldPivotData");
+            if migrates {
+                found.push(item);
+            } else if let Some(Variant::OptionalCFrame(Some(cf))) = saved {
+                item.set_property("WorldPivot", Variant::CFrame(cf));
+            }
+        }
+        stack.extend(item.get_children().into_iter().map(|c| (c, within)));
+    }
+    found
+}
+
+fn read_document(data: Vec<u8>, kind: DocumentKind) -> DocumentResult<Document> {
+    let xml = data.starts_with(b"<roblox") && !data.starts_with(b"<roblox!");
+    Document::from_bytes(if xml { characters(data) } else { data }, kind)
+}
+
+// Studio writes each byte of a character outside ASCII as a character of its own, such as
+// &#195;&#169; for an e with an accent, and leaves control characters as they are, which
+// the reader of XML does not take.
+fn characters(data: Vec<u8>) -> Vec<u8> {
+    let control = |b: u8| b < 32 && !b"\t\n\r".contains(&b);
+    // The number that stands for one byte at the start of the text, and its length.
+    let byte = |text: &[u8]| {
+        let digits = text.strip_prefix(b"&#")?;
+        let end = digits.iter().take(5).position(|b| *b == b';')?;
+        let digits = std::str::from_utf8(&digits[..end]).ok()?;
+        let n = match digits.strip_prefix('x') {
+            Some(hex) => u8::from_str_radix(hex, 16),
+            None => digits.parse(),
+        };
+        Some((n.ok()?, end + 3))
+    };
+    if !data.iter().any(|b| control(*b)) && !data.windows(2).any(|w| w == b"&#") {
+        return data;
+    }
+    let mut out = Vec::with_capacity(data.len());
+    let mut at = 0;
+    while at < data.len() {
+        let rest = &data[at..];
+        if rest.starts_with(b"<![CDATA[") {
+            let end = rest.windows(3).position(|w| w == b"]]>");
+            let end = end.map_or(rest.len(), |i| i + 3);
+            out.extend(rest[..end].iter().filter(|b| !control(**b)));
+            at += end;
+        } else if let Some((first, length)) = byte(rest) {
+            let mut bytes = vec![first];
+            let mut end = length;
+            while first >= 128
+                && let Some((next, length)) = byte(&rest[end..])
+                && next >= 128
+            {
+                bytes.push(next);
+                end += length;
+            }
+            if first >= 128 && std::str::from_utf8(&bytes).is_ok() {
+                out.extend(&bytes);
+            } else if !control(first) {
+                out.extend(&rest[..end]);
+            }
+            at += end;
+        } else {
+            out.extend((!control(rest[0])).then_some(rest[0]));
+            at += 1;
+        }
+    }
+    out
+}
+
+fn model_items(lua: &Lua, host: &Table, document: Document) -> mlua::Result<Table> {
+    let items = document.into_instance_array().map_err(Error::external)?;
+    let old = load_pivots(&items, false);
+    let out = lua.create_table()?;
+    for item in items {
+        crate::descriptions::unpack(&item);
+        out.raw_push(instance_to_lua(lua, item)?)?;
+    }
+    migrate_pivots(lua, host, old)?;
+    Ok(out)
+}
+
+fn migrate_pivots(lua: &Lua, host: &Table, old: Vec<Instance>) -> mlua::Result<()> {
+    if !old.is_empty() {
+        let list = lua.create_table()?;
+        for item in old {
+            list.raw_push(instance_to_lua(lua, item)?)?;
+        }
+        host.get::<Function>("fixPivots")?.call::<()>(list)?;
+    }
+    Ok(())
+}
+
 pub fn run(args: &super::Args) -> Result<()> {
     let game = if let Some(path) = &args.project {
-        let game = Document::from_bytes(fs::read(path)?, DocumentKind::Place)?
-            .into_data_model_instance()?;
+        let game =
+            read_document(fs::read(path)?, DocumentKind::Place)?.into_data_model_instance()?;
         crate::descriptions::unpack(&game);
         game
     } else {
@@ -183,7 +325,9 @@ pub fn run(args: &super::Args) -> Result<()> {
     if args.check {
         return check(&lua, game);
     }
+    let old = load_pivots(&[game], true);
     let (init, host) = initialize(&lua, game, args).map_err(|e| anyhow::anyhow!("{e}"))?;
+    migrate_pivots(&lua, &host, old).map_err(|e| anyhow::anyhow!("{e}"))?;
     let mut capture = if args.capture != Mode::Off {
         Some(Recorder::start(
             &lua,
@@ -446,21 +590,16 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             })?,
         )?;
         let files = local_models(root).map_err(Error::external)?;
+        let owner = host.clone();
         host.set(
             "localModel",
             lua.create_function(move |lua, id: u64| {
                 let Some(path) = files.get(&id) else {
                     return Ok(None);
                 };
-                let items = Document::from_bytes(fs::read(path)?, DocumentKind::Model)
-                    .and_then(Document::into_instance_array)
-                    .map_err(Error::external)?;
-                let out = lua.create_table()?;
-                for (i, item) in items.into_iter().enumerate() {
-                    crate::descriptions::unpack(&item);
-                    out.raw_set(i + 1, instance_to_lua(lua, item)?)?;
-                }
-                Ok(Some(out))
+                let document =
+                    read_document(fs::read(path)?, DocumentKind::Model).map_err(Error::external)?;
+                model_items(lua, &owner, document).map(Some)
             })?,
         )?;
     }
@@ -468,7 +607,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     host.set(
         "modelInstances",
         lua.create_function(|lua, data: mlua::LuaString| {
-            let items = Document::from_bytes(data.as_bytes(), DocumentKind::Model)
+            let items = read_document(data.as_bytes().to_vec(), DocumentKind::Model)
                 .and_then(Document::into_instance_array)
                 .map_err(Error::external)?;
             let out = lua.create_table()?;
@@ -544,6 +683,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     host.set("warmup", args.warmup)?;
     host.set("networkLatency", f64::from(args.network_latency) / 1000.)?;
     host.set("serverOnly", args.server_only)?;
+    host.set("realClock", args.real_clock)?;
     if args.play
         && let Some(path) = std::env::var_os("RBX_PLAY_REPORT")
     {

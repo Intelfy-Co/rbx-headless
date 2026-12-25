@@ -84,6 +84,9 @@ struct Args {
     /// Join simulated players without starting client scripts
     #[arg(long, requires = "play")]
     server_only: bool,
+    /// Let os.clock and tick count the real time that scripts compute within a frame, as in Studio (runs are no longer equal)
+    #[arg(long, conflicts_with_all=["plain","check"])]
+    real_clock: bool,
     /// Fail Play on warnings, pending child waits or recorded compatibility limits
     #[arg(long, requires = "play")]
     strict: bool,
@@ -396,6 +399,9 @@ fn run(args: &Args) -> Result<bool> {
             }
             if args.no_studio {
                 command.arg("--no-studio");
+            }
+            if args.real_clock {
+                command.arg("--real-clock");
             }
             if args.plain {
                 command.arg("--plain");

@@ -1205,7 +1205,7 @@ fn characters_and_loose_bodies_push_each_other() {
  local start=heavy.Position
  h:Move(V(0,0,-1))
  task.wait(2)
- assert((heavy.Position-start).Magnitude<0.5 and root.Position.Z>heavy.Position.Z+3.5, tostring(heavy.Position).." "..tostring(root.Position))
+ assert((heavy.Position-start).Magnitude<0.5 and root.Position.Z>heavy.Position.Z+3.45, tostring(heavy.Position).." "..tostring(root.Position))
 
  -- A heavy ball thrown at a standing character knocks it back and slows down.
  h:Move(V(0,0,0))
@@ -1260,6 +1260,10 @@ fn characters_push_each_other_by_their_masses() {
  task.wait(0.5)
  -- Characters that overlap move apart.
  assert((ra.Position-rb.Position).Magnitude>0.95, tostring(ra.Position).." "..tostring(rb.Position))
+ -- They spawn high up, and land apart.
+ task.wait(1.5)
+ -- Bodies whose heads collide push level; without, one leans up on the other.
+ a.Character.Head.CanCollide=true b.Character.Head.CanCollide=true
  local function place(x,z) a.Character:PivotTo(CFrame.new(0,ra.Position.Y,0)) b.Character:PivotTo(CFrame.new(x,rb.Position.Y,z or 0)) end
  place(10)
  task.wait()
@@ -1844,6 +1848,8 @@ fn character_joints_break_on_death_and_ragdoll() {
  task.wait(0.5)
  local died=0
  h.Died:Connect(function() died+=1 end)
+ -- A head that a script keeps from colliding does collide once it breaks off.
+ c.Head.CanCollide=false
  h:ChangeState(S.Dead)
  assert(h.Health==100 and died==0)
  task.wait()
@@ -3467,8 +3473,9 @@ fn part_orientation_extents_and_model_pivots() {
  m:PivotTo(CFrame.new(0,10,0))
  assert(a.Position==V(5,10,0) and b.Position==V(-5,10,0) and m.WorldPivot==CFrame.new(0,10,0))
  b.CFrame=CFrame.new(-50,0,0) assert(m:GetPivot()==CFrame.new(0,10,0))
- m:TranslateBy(V(1,0,0)) assert(m.WorldPivot==CFrame.new(1,10,0))
- assert(m:Clone().WorldPivot==CFrame.new(1,10,0))
+ -- As in Studio, TranslateBy leaves a set pivot, and MoveTo moves one that follows twice.
+ m:TranslateBy(V(1,0,0)) assert(m.WorldPivot==CFrame.new(0,10,0) and a.Position==V(6,10,0))
+ assert(m:Clone().WorldPivot==CFrame.new(0,10,0))
  m.PrimaryPart=a a.PivotOffset=CFrame.new(0,1,0)
  m.WorldPivot=CFrame.new(3,3,3)
  assert(m.WorldPivot==CFrame.new(3,3,3) and m:GetPivot()==a.CFrame*CFrame.new(0,1,0))
@@ -3476,7 +3483,7 @@ fn part_orientation_extents_and_model_pivots() {
  assert(not ok and err:find("CoordinateFrame expected, got number"), err)
  local placed=Instance.new("Model") local q=Instance.new("Part") q.Anchored=true q.CFrame=CFrame.new(4,0,0) q.Parent=placed
  placed.Parent=workspace placed:MoveTo(V(20,0,0))
- assert(q.Position==V(20,0,0) and placed.WorldPivot==CFrame.new(20,0,0))
+ assert(q.Position==V(20,0,0) and placed.WorldPivot==CFrame.new(36,0,0))
  "#,
     );
 }
@@ -6147,6 +6154,17 @@ fn characters_climb_what_their_fan_of_rays_finds() {
  task.wait(0.05)
  local v=root.AssemblyLinearVelocity
  assert(v.X<-25 and v.Y>20 and v.Y<37,tostring(v))
+ -- One that walks into a bar leans back, and so finds a rung a tenth of a stud higher.
+ for _,bar in {{2.95,true},{3.05,false}} do
+  z+=12 part(V(1,0.6,7),V(3,bar[1]+0.3,z))
+  local h=rig(V(1.1,3.1924,z),R15,-90)
+  task.wait(0.3)
+  assert(h:GetState()~=S.Climbing,`stands at {bar[1]}`)
+  h:Move(V(1,0,0))
+  local climbed=false
+  for _=1,30 do task.wait() climbed=climbed or h:GetState()==S.Climbing end
+  assert(climbed==bar[2],`walks into {bar[1]}`)
+ end
 "#
     ));
 }

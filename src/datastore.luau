@@ -901,11 +901,18 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			error(`DataStore {what} is too long`, 0)
 		end
 	end
+	-- With headless.published false they answer as in a place that was never published.
+	local function published(text)
+		if headless.published == false then
+			error(text or "You must publish this place to the web to access DataStore.", 0)
+		end
+	end
 	host.method("DataStoreService", "GetDataStore", function(self, name, scope, options)
 		checkName("name", name)
 		if self.Parent ~= game then
 			error("DataStore can't be accessed from client", 0)
 		end
+		published()
 		assert(
 			options == nil or (typeof(options) == "Instance" and options:IsA("DataStoreOptions")),
 			"GetDataStore options must be a DataStoreOptions"
@@ -931,6 +938,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		if self.Parent ~= game then
 			error("DataStore can't be accessed from client", 0)
 		end
+		published()
 		globalStore = globalStore or standardStore(nil, nil)
 		return globalStore
 	end)
@@ -939,6 +947,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		if self.Parent ~= game then
 			error("DataStore can't be accessed from client", 0)
 		end
+		published()
 		prefix, cursor = prefix or "", cursor or ""
 		size = pageSize(size, 32)
 		request("ListDataStoresAsync")
@@ -985,6 +994,7 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 		checkName("name", name)
 		checkName("scope", scope)
+		published()
 		scope = scope or "global"
 		orderedStores[scope] = orderedStores[scope] or {}
 		if orderedStores[scope][name] then
@@ -1514,6 +1524,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		return old ~= nil
 	end
 	local function structure(service, kind, list, name, class)
+		if headless.published == false then
+			error("You must publish this place to use MemoryStoreService.", 0)
+		end
 		if service.Parent ~= game then
 			fail("InvalidClientAccess", "MemoryStoreService must be called from server.")
 		end

@@ -65,7 +65,7 @@ fn fonts() -> &'static Fonts {
                 })
                 .collect()
         };
-        let chars = table(take(width * 4));
+        let mut chars = table(take(width * 4));
         let kerned = table(take(square * 4));
         let mut names = HashMap::new();
         let (mut heights, mut called) = (Vec::new(), Vec::new());
@@ -78,7 +78,7 @@ fn fonts() -> &'static Fonts {
             called.push((family.clone(), weight, italic));
             names.insert((family, weight, italic), i);
         }
-        let faces = heights
+        let mut faces: Vec<Face> = heights
             .into_iter()
             .zip(&called)
             .map(|(height, (family, ..))| Face {
@@ -98,6 +98,21 @@ fn fonts() -> &'static Fonts {
                     .collect(),
             })
             .collect();
+        // Symbols and emoji look the same in every font. The list has the width in pixels
+        // of 64 in a row of size 100, whose letters are half a pixel larger.
+        for entry in include_str!("symbols.txt").split_whitespace() {
+            let (codes, wide) = entry.split_once('=').expect("a width");
+            let (from, to) = codes.split_once('-').unwrap_or((codes, codes));
+            let code = |x| u32::from_str_radix(x, 16).expect("a code");
+            let wide: f64 = wide.parse().expect("a number");
+            for c in (code(from)..=code(to)).filter_map(char::from_u32) {
+                chars.entry(c).or_insert(faces[0].advances.len());
+            }
+            for face in &mut faces {
+                let units = wide / 64. * face.height / 100.5;
+                face.advances.push(units.round() as u16);
+            }
+        }
         let mut small = HashMap::new();
         for line in include_str!("smallcaps.txt").lines() {
             let words: Vec<&str> = line.split(' ').collect();
@@ -214,7 +229,6 @@ impl Fonts {
             0x3040..=0x30FF => '\u{3042}',
             0xAC00..=0xD7AF => '\u{AC00}',
             0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF => '\u{4E2D}',
-            0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x1F000.. => '\u{1F600}',
             0x2190..=0x25FF => '\u{2192}',
             _ => 'n',
         };

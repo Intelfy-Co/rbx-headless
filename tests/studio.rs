@@ -38,7 +38,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 206] = [
+const FILES: [(&str, &str, Ran); 211] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -92,6 +92,7 @@ const FILES: [(&str, &str, Ran); 206] = [
     ("bumps4", "bumps4", Joined),
     ("scales", "scales", Joined),
     ("scales2", "scales2", Joined),
+    ("screenscales", "screenscales", Joined),
     ("scales3", "scales3", Joined),
     ("tagging", "tagging", Joined),
     ("masses", "masses", Joined),
@@ -101,6 +102,7 @@ const FILES: [(&str, &str, Ran); 206] = [
     ("castgroups", "castgroups", Joined),
     ("regions4", "regions4", Joined),
     ("lands", "lands", Joined),
+    ("pivots", "pivots", Joined),
     ("gorder", "gorder", Paired),
     ("grays", "grays", Paired),
     ("glabels", "glabels", Paired),
@@ -157,6 +159,9 @@ const FILES: [(&str, &str, Ran); 206] = [
     ("avat7", "avat7", Joined),
     ("avat8", "avat8", Joined),
     ("avat9", "avat9", Joined),
+    ("gedge", "gedge", Server),
+    ("nooks", "nooks", Joined),
+    ("errands", "errands", Joined),
     ("regions5", "regions5", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),
@@ -437,6 +442,15 @@ fn numbers(text: &str) -> (String, Vec<f64>) {
 // minus pi, and some print a NaN's sign.
 const RECORDED_HERE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 
+// Cases that use a number past the largest whole one, such as string.rep("x", 1e300), or
+// the date of a year that Windows does not know.
+const TOO_LARGE: [(&str, &str); 5] = [
+    ("libs", "os and others"),
+    ("slips", "slip 204"),
+    ("libs", "string"),
+    ("libs", "string.format"),
+    ("libs", "utf8 and buffer"),
+];
 // What the processor and the C++ compiler decide: what infinity is as a whole number,
 // and which of a function's arguments is checked first.
 const DECIDED_BY_BUILD: [&str; 24] = [
@@ -740,8 +754,8 @@ fn scripts_answer_as_they_did_in_studio() {
         }
         for (name, theirs) in recorded {
             if !RECORDED_HERE
-                && recording == "libraries"
-                && DECIDED_BY_BUILD.contains(&name.as_str())
+                && (recording == "libraries" && DECIDED_BY_BUILD.contains(&name.as_str())
+                    || TOO_LARGE.contains(&(recording, name.as_str())))
             {
                 continue;
             }

@@ -11568,6 +11568,11 @@ fn text_bounds_size_offsets_and_font_families() {
         local b = TS:GetTextBoundsAsync(p)
         assert(b == TS:GetTextSize("Hello world!", 20, Enum.Font.SourceSans, Vector2.new(1e6, 1e6)), tostring(b))
         p.Width = 50
+        for text, wide in { ["\u{23F0}"] = 85, ["\u{260E}"] = 68, ["\u{263A}"] = 90, ["\u{1F923}"] = 85 } do
+            for _, font in { Enum.Font.SourceSans, Enum.Font.GothamBold } do
+                assert(TS:GetTextSize(text, 100, font, Vector2.new(1e6, 1e6)).X == wide, "symbols are alike")
+            end
+        end
         local wrapped = TS:GetTextBoundsAsync(p)
         assert(wrapped == Vector2.new(45, 40), tostring(wrapped))
         p.Width, p.RichText, p.Text = 0, true, "<b>Hi</b> &amp;"
@@ -21674,7 +21679,8 @@ fn terrain_edits_take_time_on_os_clock() {
             assert(os.clock() >= last)
             last = os.clock()
         end
-        assert(math.abs(last - time() - gap) < 1e-6)
+        -- What the edits took stays on the clock.
+        assert(last - time() - gap > .05 and last - time() - gap < .15)
         "#,
         ],
         0,
@@ -23601,6 +23607,57 @@ fn materials_and_engine_warnings_match_studio() {
         local turn = CFrame.new(1, 2, 3, 0.1, 0.2, 0.3, 0.9)
         assert(math.abs(turn.XVector.Magnitude - 1) < 1e-6 and math.abs(turn.XVector.X - 0.726316) < 1e-5)
     "#,
+        ],
+        0,
+    );
+}
+
+// A frame that sizes itself counts its labels' text at the scale squared, within the room
+// their padding leaves, and the padding.
+#[test]
+fn padded_text_grows_a_scaled_frame_as_studio_recorded() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        headless.client(game.Players:GetPlayers()[1], [[
+        local gui = Instance.new("ScreenGui")
+        gui.Parent = game.StarterGui
+        local function new(class, parent, size)
+            local o = Instance.new(class)
+            o.Size, o.Parent = size, parent
+            return o
+        end
+        for _, c in {
+            -- scale, padding, wrapped, size, and the frame's in Studio
+            { 1, 10, false, 60, 20, 60, 20 },
+            { 2, 0, false, 60, 20, 240, 80 },
+            { 2, 0, true, 200, 30, 400, 108 },
+            { 2, 0, true, 200, 60, 400, 120 },
+            { 2, 10, true, 200, 10, 400, 20 },
+            { 2, 10, true, 200, 30, 400, 80 },
+            { 2, 10, true, 200, 60, 400, 148 },
+            { 2, 10, true, 200, 100, 400, 200 },
+        } do
+            local top = new("Frame", gui, UDim2.fromOffset(500, 300))
+            local scale = Instance.new("UIScale")
+            scale.Scale, scale.Parent = c[1], top
+            local body = new("Frame", top, UDim2.new())
+            body.AutomaticSize = Enum.AutomaticSize.XY
+            local label = new("TextLabel", body, UDim2.fromOffset(c[4], c[5]))
+            label.Text, label.TextSize, label.TextWrapped = "Hello there", 27, c[3]
+            label.Font = Enum.Font.BuilderSansExtraBold
+            if c[2] > 0 then
+                local p, by = Instance.new("UIPadding"), UDim.new(0, c[2])
+                p.PaddingTop, p.PaddingBottom, p.PaddingLeft, p.PaddingRight, p.Parent = by, by, by, by, label
+            end
+            assert(body.AbsoluteSize == Vector2.new(c[6], c[7]), `{table.concat({ c[1], c[2], c[4], c[5] }, " ")}: {body.AbsoluteSize}`)
+        end
+        ]])
+        "#,
         ],
         0,
     );
@@ -28919,9 +28976,17 @@ fn robloxs_own_interface_is_drawn_over_the_screen() {
                 local ok, e = pcall(vi.SendMousePosition, vi, Vector2.new(x, if x < 100 then 34 else 780))
                 table.insert(out, if ok then "ok" else e)
             end
-            for _, key in { "Tab", "One", "W" } do
-                local ok, e = pcall(vi.SendKey, vi, true, Enum.KeyCode[key], false)
-                table.insert(out, if ok then "ok" else string.sub(e, 24, 52))
+            local starter = game:GetService("StarterGui")
+            for _, off in { "None", "PlayerList", "Captures", "All" } do
+                for _, item in Enum.CoreGuiType:GetEnumItems() do
+                    if item.Name ~= "All" then
+                        starter:SetCoreGuiEnabled(item, off ~= "All" and item.Name ~= off)
+                    end
+                end
+                for _, key in { "Tab", "One", "Two", "F9" } do
+                    local ok, e = pcall(vi.SendKey, vi, true, Enum.KeyCode[key], false)
+                    table.insert(out, if ok then "ok" else string.sub(e, 24, 38))
+                end
             end
             return table.concat(out, "; ")
         ]])
@@ -28930,9 +28995,319 @@ fn robloxs_own_interface_is_drawn_over_the_screen() {
                 == "VirtualInput::SendMousePosition: position (38.0, 34.0) hits CoreGUI.; ok; "
                     .. "VirtualInput::SendMousePosition: position (90.0, 34.0) hits CoreGUI.; "
                     .. "VirtualInput::SendMousePosition: position (460.0, 780.0) hits CoreGUI.; ok; "
-                    .. "key is permanently bound to a; key is permanently bound to a; ok",
+                    .. "key is permanen; key is permanen; ok; key is permanen; "
+                    .. "ok; key is permanen; ok; key is permanen; "
+                    .. "key is permanen; ok; ok; key is permanen; ok; ok; ok; key is permanen",
             why
         )
+        "#,
+        ],
+        0,
+    );
+}
+
+// Files keep a model's pivot. It counts where the outermost model says that its pivots
+// need no migration; elsewhere each model gets the pivot that its parts give it as the
+// file loads, for good. Values from Studio.
+#[test]
+fn models_keep_the_pivots_of_their_files() {
+    let part = |x: i32| {
+        format!(
+            r#"<Item class="Part"><Properties><string name="Name">A</string><CoordinateFrame name="CFrame"><X>{x}</X><Y>5</Y><Z>2</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item>"#
+        )
+    };
+    let data = |x: i32| {
+        format!(
+            r#"<OptionalCoordinateFrame name="WorldPivotData"><CFrame><X>{x}</X><Y>8</Y><Z>9</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CFrame></OptionalCoordinateFrame>"#
+        )
+    };
+    let model = |props: String, inner: String| {
+        format!(r#"<Item class="Model"><Properties>{props}</Properties>{inner}</Item>"#)
+    };
+    let new = r#"<bool name="NeedsPivotMigration">false</bool>"#;
+    let old = r#"<bool name="NeedsPivotMigration">true</bool>"#;
+    let models = tempfile::tempdir().unwrap();
+    for (id, content) in [
+        (1, model(old.to_string() + &data(7), part(3))),
+        (2, model(new.to_string(), part(3) + &part(9))),
+        (
+            3,
+            model(
+                String::new(),
+                part(3) + &model(new.to_string() + &data(7), part(4)),
+            ),
+        ),
+        (
+            4,
+            model(
+                new.to_string() + &data(7),
+                part(3) + &model(data(8), part(4)),
+            ),
+        ),
+    ] {
+        fs::write(
+            models.path().join(format!("{id}.rbxmx")),
+            format!(r#"<roblox version="4">{content}</roblox>"#),
+        )
+        .unwrap();
+    }
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "--assets",
+            models.path().to_str().unwrap(),
+            "-e",
+            r#"
+        local function load(id)
+            local m = game:GetService("InsertService"):LoadAsset(id):GetChildren()[1]
+            local inner = m:FindFirstChildOfClass("Model")
+            m.A.CFrame += Vector3.new(10, 0, 0)
+            return m:GetPivot().Position, inner and inner:GetPivot().Position, m
+        end
+        local a, b = load(1)
+        assert(a == Vector3.new(3, 5, 2), tostring(a))
+        a = load(2)
+        assert(a == Vector3.new(11, 5, 2), tostring(a))
+        a, b = load(3)
+        assert(a == Vector3.new(3.5, 5, 2) and b == Vector3.new(4, 5, 2), `{a} {b}`)
+        local m
+        a, b, m = load(4)
+        assert(a == Vector3.new(7, 8, 9) and b == Vector3.new(8, 8, 9), `{a} {b}`)
+        assert(m:Clone():GetPivot() == m:GetPivot() and m.WorldPivot == m:GetPivot())
+        "#,
+        ],
+        0,
+    );
+}
+
+// Measured in Studio on 2026-12-25: the server turned new characters a frame after they came.
+#[test]
+fn the_camera_faces_as_the_server_turned_a_new_character() {
+    run(
+        &[
+            "--play",
+            "--strict",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local player = game.Players.Player1
+        player.CharacterAdded:Connect(function(character)
+            character:WaitForChild("HumanoidRootPart")
+            task.wait()
+            character:PivotTo(CFrame.new(0, 10, 0) * CFrame.Angles(0, math.rad(90), 0))
+        end)
+        task.wait(1)
+        player:LoadCharacter()
+        task.wait(0.5)
+        local look = headless.client(player, "return workspace.CurrentCamera.CFrame.LookVector")
+        assert(look:Dot(Vector3.new(-1, -0.27, 0).Unit) > 0.99, tostring(look))
+        "#,
+        ],
+        0,
+    );
+}
+
+// Measured in Studio on 2026-12-25: an avatar with a head of its own gets one that does
+// not collide, and Roblox's standard head does.
+#[test]
+fn heads_of_avatars_do_not_collide() {
+    run(
+        &[
+            "--play",
+            "--strict",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local player = game.Players.Player1
+        task.wait(0.5)
+        assert(not player.Character.Head.CanCollide and player.Character.UpperTorso.CanCollide, "own avatar")
+        player.Character.Humanoid:ApplyDescription(Instance.new("HumanoidDescription"))
+        assert(not player.Character.Head.CanCollide, "a default description put on it")
+        player:LoadCharacterWithHumanoidDescription(Instance.new("HumanoidDescription"))
+        assert(player.Character.Head.CanCollide, "made from a default description")
+        local made = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        assert(made.Head.CanCollide, "a made model")
+        "#,
+        ],
+        0,
+    );
+}
+
+// Measured in Studio on 2026-12-25: what nobody wears waits for a touch, in the storages too.
+#[test]
+fn loose_accessories_hold_a_touch_interest() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function made(class, where)
+            local a, h = Instance.new(class), Instance.new("Part")
+            h.Name, h.Parent = "Handle", a
+            a.Parent = game:GetService(where)
+            task.wait()
+            return h:FindFirstChild("TouchInterest") ~= nil, a
+        end
+        for _, where in { "Workspace", "ServerStorage", "StarterPack" } do
+            assert(made("Accessory", where) and made("Hat", where), where)
+            assert(made("Tool", where) == (where == "Workspace"), `Tool in {where}`)
+        end
+        local _, a = made("Accessory", "ServerStorage")
+        assert(not a:Clone().Handle:FindFirstChild("TouchInterest"), "a clone")
+        local m = game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        m.Parent = workspace
+        a.Parent = m
+        task.wait()
+        assert(not a.Handle:FindFirstChild("TouchInterest"), "worn")
+        "#,
+        ],
+        0,
+    );
+}
+
+// Studio writes the bytes of a character outside ASCII one by one, but not in CDATA.
+#[test]
+fn files_written_by_studio_keep_their_characters() {
+    let place = tempfile::Builder::new()
+        .suffix(".rbxlx")
+        .tempfile()
+        .unwrap();
+    fs::write(
+        place.path(),
+        "<roblox version=\"4\"><Item class=\"ReplicatedStorage\"><Properties></Properties>\
+         <Item class=\"StringValue\"><Properties>\
+         <string name=\"Name\">&#195;&#169;&#226;&#128;&#153; &#240;&#159;&#144;&#128;&#xC3;&#xA9; \u{e9}&#65;</string>\
+         <string name=\"Value\"><![CDATA[<\u{1}&#195;&#169; \u{e9}>]]></string>\
+         </Properties></Item></Item></roblox>",
+    )
+    .unwrap();
+    run(
+        &[
+            "-p",
+            place.path().to_str().unwrap(),
+            "-e",
+            r#"
+        local v = game.ReplicatedStorage:GetChildren()[1]
+        assert(v.Name == "\u{e9}\u{2019} \u{1f400}\u{e9} \u{e9}A", v.Name)
+        assert(v.Value == "<&#195;&#169; \u{e9}>", v.Value)
+        "#,
+        ],
+        0,
+    );
+}
+
+// TextScaled wraps the text too, and a TextWrapped after it undoes both. Values from
+// Studio.
+#[test]
+fn files_settle_text_and_time_in_the_order_of_their_properties() {
+    let label = |name: &str, props: &str| {
+        format!(
+            r#"<Item class="TextLabel"><Properties><string name="Name">{name}</string><bool name="TextScaled">true</bool>{props}</Properties></Item>"#
+        )
+    };
+    let place = tempfile::Builder::new()
+        .suffix(".rbxlx")
+        .tempfile()
+        .unwrap();
+    let labels = label("A", "") + &label("B", r#"<bool name="TextWrapped">false</bool>"#);
+    fs::write(
+        place.path(),
+        format!(
+            r#"<roblox version="4"><Item class="Lighting"><Properties><float name="ClockTime">19.3</float></Properties></Item><Item class="ReplicatedStorage"><Properties></Properties>{labels}</Item></roblox>"#
+        ),
+    )
+    .unwrap();
+    run(
+        &[
+            "--play",
+            "-p",
+            place.path().to_str().unwrap(),
+            "-e",
+            r#"
+        local s = game.ReplicatedStorage
+        assert(s.A.TextScaled and s.A.TextWrapped and not s.B.TextScaled and not s.B.TextWrapped)
+        assert(game.Lighting.TimeOfDay == "19:18:00")
+        assert(headless.client(game.Players.Player1, "return game.Lighting.TimeOfDay") == "19:18:00")
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn a_billboard_has_a_size_once_enabled_in_the_world() {
+    run(
+        &[
+            "--play",
+            "--strict",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        headless.client(game.Players.Player1, [[
+            local V = Vector2.new
+            local function board(parent, enabled)
+                local b = Instance.new("BillboardGui")
+                b.Size, b.Enabled = UDim2.fromOffset(80, 40), enabled
+                local t = Instance.new("TextLabel")
+                t.Size, t.Text, t.Parent = UDim2.fromScale(1, 1), "Hello", b
+                b.Parent = parent
+                return b, t
+            end
+            local part = Instance.new("Part")
+            part.Anchored, part.Parent = true, workspace
+            local on, off, away = board(part, true), board(part, false), board(game.ReplicatedStorage, true)
+            local start = board(game.StarterGui, true)
+            away.Adornee, start.Adornee = part, part
+            task.wait(0.2)
+            assert(on.AbsoluteSize == V(80, 40), tostring(on.AbsoluteSize))
+            assert(off.AbsoluteSize == V(0, 0) and away.AbsoluteSize == V(0, 0) and start.AbsoluteSize == V(80, 40))
+            off.Enabled = true
+            task.wait(0.2)
+            assert(off.AbsoluteSize == V(80, 40))
+            off.Enabled = false
+            task.wait(0.2)
+            assert(off.AbsoluteSize == V(80, 40))
+            -- Each script gets the player's one mouse, which is in no place.
+            local mouse = game.Players.LocalPlayer:GetMouse()
+            assert(mouse.Parent == nil and mouse.ClassName == "PlayerMouse" and mouse.Name == "Instance")
+        ]])
+        -- A server lays one out from the frame after it is first asked for, as if its
+        -- screen were a pixel high. Text is measured in every interface of the game.
+        local part = Instance.new("Part")
+        part.Anchored, part.Position, part.Parent = true, Vector3.new(0, 8, -40), workspace
+        local function board(class, parent)
+            local b = Instance.new(class)
+            local t = Instance.new("TextLabel")
+            t.Size, t.Text, t.Parent = UDim2.fromScale(1, 1), "Hello", b
+            b.Parent = parent
+            return b, t
+        end
+        local b, t = board("BillboardGui", part)
+        b.Size = UDim2.new(6, 260, 2, 60)
+        task.wait(0.5)
+        assert(b.AbsoluteSize == Vector2.zero and t.TextBounds.X > 0 and not t.TextFits)
+        task.wait()
+        assert(b.AbsoluteSize == Vector2.new(260, 60), tostring(b.AbsoluteSize))
+        workspace.CurrentCamera.CFrame = CFrame.new(0, 8, -100)
+        task.wait()
+        assert(b.AbsoluteSize == Vector2.zero, "behind the camera")
+        for _, class in { "ScreenGui", "SurfaceGui" } do
+            local gui, label = board(class, game.ReplicatedStorage)
+            assert(label.TextBounds.X > 0 and label.TextFits and gui.AbsoluteSize == Vector2.new(800, 600))
+        end
+        task.wait(0.2)
+        local seen = headless.client(game.Players.Player1, [[
+            local gui = game.ReplicatedStorage.ScreenGui
+            local own = Instance.new("ScreenGui")
+            own.Parent = game.ReplicatedStorage
+            return `{gui.AbsoluteSize} {gui.TextLabel.TextBounds.X > 0} {own.AbsoluteSize.X > 800}`
+        ]])
+        assert(seen == "800, 600 true true", seen)
         "#,
         ],
         0,
@@ -29277,4 +29652,91 @@ fn clones_leave_out_what_is_not_archivable() {
         ],
         0,
     );
+}
+
+#[test]
+fn places_that_were_never_published_have_no_data_stores() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local D, M = game:GetService("DataStoreService"), game:GetService("MemoryStoreService")
+        assert(D:GetDataStore("a") and M:GetSortedMap("a"))
+        headless.published = false
+        local function says(text, f)
+            local ok, e = pcall(f)
+            assert(not ok and e == text, e)
+        end
+        local web = "You must publish this place to the web to access DataStore."
+        says(web, function() D:GetDataStore("a") end)
+        says(web, function() D:GetGlobalDataStore() end)
+        says(web, function() D:GetOrderedDataStore("a") end)
+        says(web, function() D:ListDataStoresAsync() end)
+        says("DataStore name can't be empty string", function() D:GetDataStore("") end)
+        says("You must publish this place to use MemoryStoreService.", function() M:GetQueue("a") end)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn older_built_in_sounds_have_their_lengths() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function sound(name)
+            local s = Instance.new("Sound")
+            s.SoundId = "rbxasset://sounds/" .. name
+            s.Parent = workspace
+            return s
+        end
+        local click, missing = sound("clickfast.wav"), sound("nothere.wav")
+        local ended = false
+        click.Ended:Connect(function() ended = true end)
+        click:Play()
+        missing:Play()
+        task.wait(1)
+        assert(ended and math.abs(click.TimeLength - 0.288) < 1e-3 and not click.Playing)
+        assert(missing.TimeLength == 0 and missing.Playing)
+        local snap = sound("Snap.mp3")
+        task.wait(1)
+        assert(math.abs(snap.TimeLength - 0.418) < 1e-3)
+        "#,
+        ],
+        0,
+    );
+}
+
+// In Studio on 2026-12-25 such loops read os.clock 3.75 million times in 0.1 s,
+// GetServerTimeNow 0.86 million and DateTime 0.33 million times; time() stood still.
+#[test]
+fn loops_that_watch_a_clock_end() {
+    let watch = r#"
+        for name, f in {
+            clock = os.clock, tick = tick, elapsed = elapsedTime,
+            server = function() return workspace:GetServerTimeNow() end,
+            date = function() return DateTime.now().UnixTimestampMillis / 1000 end,
+        } do
+            local still, from, n = time(), f(), 0
+            while f() - from < 0.05 do n += 1 end
+            assert(n > 1000 and time() == still, name)
+        end
+        local from = os.clock()
+        task.wait(1)
+        assert(os.clock() - from >= 1 - 1e-9, "a wait is no shorter after them")
+    "#;
+    run(&["--empty", "-e", watch], 0);
+    run(&["--empty", "--real-clock", "-e", watch], 0);
+    // A few reads stand still, unless a script's own work counts.
+    let work = |right: &str| {
+        format!(
+            "task.wait() local a = os.clock() for i = 1, 1e6 do math.noise(i * 0.1) end local b = os.clock() assert({right}, b - a)"
+        )
+    };
+    run(&["--empty", "-e", &work("b == a")], 0);
+    run(&["--empty", "--real-clock", "-e", &work("b > a")], 0);
 }

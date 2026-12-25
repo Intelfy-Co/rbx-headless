@@ -3,7 +3,9 @@
 //! thousandth, so the hit is worked out again here to the last digit.
 use glam::DVec3 as D;
 use parry3d::{
+    bounding_volume::BoundingVolume,
     math::{Pose, Vector as V},
+    query::{Ray, RayCast},
     shape::{ConvexPolyhedron, Shape},
 };
 
@@ -44,6 +46,34 @@ fn into_cylinder(half: f64, radius: f64, p: D, d: D) -> Option<(f64, D)> {
         return None;
     }
     (enter <= leave && enter >= 0.).then_some((enter, normal))
+}
+
+/// Where a ray from outside enters a hull. One that runs along a side of it touches it,
+/// so rays do not slip between two hulls that share a side.
+fn into_hull(hull: &ConvexPolyhedron, p: V, d: V) -> Option<(f32, V)> {
+    let bounds = hull.local_aabb();
+    let slack = f64::from(bounds.extents().max_element()) * 1e-5;
+    let (points, corners) = (hull.points(), hull.vertices_adj_to_face());
+    let (from, along) = (wide(p), wide(d));
+    let length = along.length();
+    let (mut enter, mut leave, mut normal) = (f64::NEG_INFINITY, f64::INFINITY, V::ZERO);
+    for face in hull.faces() {
+        let n = wide(face.normal);
+        let on = wide(points[corners[face.first_vertex_or_edge as usize] as usize]);
+        let (out, speed) = (n.dot(from - on), n.dot(along));
+        if speed.abs() <= 1e-6 * length {
+            if out > slack {
+                return None;
+            }
+        } else if speed < 0. {
+            if -out / speed > enter {
+                (enter, normal) = (-out / speed, face.normal);
+            }
+        } else {
+            leave = leave.min((slack - out) / speed);
+        }
+    }
+    (enter <= leave && enter >= 0.).then_some((enter as f32, normal))
 }
 
 /// Where a ray from outside meets a block or a ball, whose middle is `mid` and whose sides
@@ -118,7 +148,29 @@ pub fn ray(shape: &dyn Shape, pose: &Pose, p: V, d: V, limit: f32) -> Option<(f3
     if let Some(mesh) = shape.as_trimesh() {
         return crate::terrain::ray(mesh, p, d, limit);
     }
-    let hit = shape.cast_ray_and_get_normal(pose, &parry3d::query::Ray::new(p, d), limit, false)?;
+    if let Some(hull) = shape.as_convex_polyhedron() {
+        let turn = pose.rotation.inverse();
+        let (t, n) = into_hull(hull, pose.inverse_transform_point(p), turn * d)?;
+        return (t <= limit).then(|| (t, pose.rotation * n));
+    }
+    if let Some(all) = shape.as_compound() {
+        let (from, along) = (pose.inverse_transform_point(p), pose.rotation.inverse() * d);
+        let line = Ray::new(from, along);
+        let mut first: Option<(f32, V)> = None;
+        for ((at, piece), bounds) in all.shapes().iter().zip(all.aabbs()) {
+            let most = first.map_or(limit, |f| f.0);
+            if bounds
+                .loosened(1e-3)
+                .cast_local_ray(&line, most, true)
+                .is_some()
+                && let Some(hit) = ray(piece.as_ref(), at, from, along, most)
+            {
+                first = Some(hit);
+            }
+        }
+        return first.map(|(t, n)| (t, pose.rotation * n));
+    }
+    let hit = shape.cast_ray_and_get_normal(pose, &Ray::new(p, d), limit, false)?;
     Some((hit.time_of_impact, hit.normal))
 }
 

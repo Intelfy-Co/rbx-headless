@@ -203,8 +203,42 @@ property("RunService", "Heartbeat", function()
 	return phases.beat
 end)
 local epoch = host.epoch or os.time()
+-- The clocks that go on while a script runs. The time of the frames stands still for the
+-- first reads in a frame, so scripts get even times. From then on each read takes what it
+-- took in Studio on 2026-12-25, so a loop that watches a clock ends. With --real-clock a
+-- script's own work counts from the frame's first read, and runs are no longer equal.
+-- The work in a frame stays on the clocks after it, so no wait seems shorter than it was.
+local stopwatch = os.clock
+local offset, work, frameAt, reads, began = 0, 0, 0, 0, stopwatch()
+local function frame()
+	local at = clock()
+	if at ~= frameAt then
+		offset += work
+		frameAt, work, reads, began = at, 0, 0, stopwatch()
+	end
+	return at + offset
+end
+-- What takes long in Studio puts the clocks ahead within a frame.
+function host.spend(seconds)
+	frame()
+	if not host.realClock then
+		work += seconds
+	end
+end
+local function now(cost)
+	local at = frame()
+	if host.realClock then
+		work = math.max(work, stopwatch() - began)
+	else
+		reads += 1
+		if reads > 1000 then
+			work += cost
+		end
+	end
+	return at + work
+end
 method("Workspace", "GetServerTimeNow", function()
-	return epoch + clock()
+	return epoch + now(1.17e-7)
 end)
 local waits = {}
 method("Instance", "WaitForChild", function(self, name, timeout)
@@ -627,14 +661,8 @@ end
 
 local base = host.environment()
 local osLib = table.clone(os)
--- What takes long in Studio puts os.clock ahead within a frame. It stands there until the
--- time of the frames has caught up, so it never runs back.
-local ahead = 0
-function host.spend(seconds)
-	ahead = math.max(ahead, clock()) + seconds
-end
 osLib.clock = function()
-	return math.max(ahead, clock())
+	return now(2.67e-8)
 end
 osLib.time = function(date)
 	if date then
@@ -779,7 +807,7 @@ host.services(host, shared, heartbeat, signal)
 host.tools(host, shared)
 host.bodies(host, shared, host.bodiesText)
 host.globals(host, shared, function()
-	return epoch + clock()
+	return epoch + now(3.03e-7)
 end)
 host.watchChanges(host.styles(host, shared, host.isDestroyed))
 host.csg(host, shared)
@@ -859,9 +887,11 @@ function phases.onError(err, trace, co, owner)
 	end)
 end
 shared.tick = function()
-	return epoch + clock()
+	return epoch + now(2.67e-8)
 end
-shared.elapsedTime = clock
+function shared.elapsedTime()
+	return now(2.67e-8)
+end
 -- The capitalized ones are functions of their own.
 function shared.Wait(...)
 	return phases.wait(...)
@@ -873,7 +903,7 @@ function shared.Delay(...)
 	phases.delay(...)
 end
 function shared.ElapsedTime()
-	return clock()
+	return now(2.67e-8)
 end
 shared.Workspace = workspace
 shared.Game = game

@@ -456,10 +456,8 @@ return function(host, method, env)
 	end
 	local function bounds(o)
 		if not o:FindFirstAncestorOfClass("PlayerGui") then
-			-- A client also draws what stands in its Workspace.
-			-- In Studio the server does too.
-			local root = o:FindFirstAncestorOfClass("DataModel")
-			if not root or not (o:FindFirstAncestorOfClass("Workspace") or root == env.game and o:FindFirstAncestorOfClass("StarterGui")) or not o:FindFirstAncestorWhichIsA("LayerCollector") then
+			-- Text is also measured in the interfaces that stand anywhere else in a game.
+			if not o:FindFirstAncestorOfClass("DataModel") or not o:FindFirstAncestorWhichIsA("LayerCollector") then
 				return Vector2.zero, false
 			end
 		end
