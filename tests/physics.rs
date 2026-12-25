@@ -7027,3 +7027,58 @@ assert(math.abs(parked.Position.Z)<.01 and math.abs(plain.Position.Z)<.01)
 "#,
     );
 }
+// Studio's own answers, 2026-12-25.
+#[test]
+fn falling_blocks_rest_on_each_other_and_on_huge_floors() {
+    test(
+        r#"
+local V=Vector3.new
+local function part(size,at,anchored)
+ local p=Instance.new("Part") p.Anchored=anchored==true p.Size=size p.Position=at p.Parent=workspace return p
+end
+part(V(2048,4,2048),V(0,-2,0),true)
+-- Blocks 0.3 studs apart fall onto each other. None goes into the floor or past another.
+local stacks={}
+for k,n in {3,6} do
+ local s={} for i=1,n do s[i]=part(V(2,2,2),V(k*30,2.3*i-.9,0)) end
+ table.insert(stacks,s)
+end
+-- Small parts land all over the floor.
+local small={}
+for i=1,16 do small[i]=part(V(1,1,1),V(i*55-470,6,(i%4)*220-330)) end
+task.wait(2)
+for _,s in stacks do
+ for i,p in s do
+  local want=2*i-1-.05*i
+  assert(math.abs(p.Position.Y-want)<.12+.02*i,`block {i} of {#s}: {p.Position.Y}`)
+  assert(p.AssemblyLinearVelocity.Magnitude<.2,`block {i} of {#s} moves`)
+ end
+end
+for i,p in small do assert(math.abs(p.Position.Y-.5)<.06,`part {i}: {p.Position}`) end
+"#,
+    );
+}
+// Studio's own answers, 2026-12-25.
+#[test]
+fn characters_get_through_openings_of_their_own_width() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ for i,kind in {R15,R6} do
+  for j,c in {{2,0,true},{2,0.1,true},{2.05,0.4,true},{2.05,-0.7,true},{2.3,-0.7,true},{1.9,0,false}} do
+   local z=(i*6+j)*30-300
+   part(V(4,10,10),V(2,5,z-c[1]/2-5)) part(V(4,10,10),V(2,5,z+c[1]/2+5))
+   local h,root=rig(V(-5,3.2,z+c[2]),kind)
+   table.insert(runs,{h,root,c,kind.Name})
+  end
+ end
+ task.wait(0.5)
+ for _,r in runs do r[1]:Move(V(1,0,0)) end
+ task.wait(1.5)
+ for _,r in runs do
+  assert((r[2].Position.X>5)==r[3][3],`{r[4]} at {r[3][1]} wide, {r[3][2]} aside: {r[2].Position.X}`)
+ end
+"#
+    ));
+}

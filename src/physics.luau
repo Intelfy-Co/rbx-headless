@@ -5171,7 +5171,7 @@ return function(host, env, world, heartbeat, signal)
 		if count < 2 then
 			return false
 		end
-		local rays = host.rungs(V(p.X, p.Y - stand + 0.3 + step, p.Z), step, count, toward * (reach * 1.5), p.Y + 1, own)
+		local rays = host.rungs(V(p.X, p.Y - stand + 0.3 + step, p.Z), step, count, toward * (reach * 1.5), p.Y + 1.02, own)
 		if not rays then
 			return false
 		end
