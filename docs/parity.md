@@ -778,6 +778,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 689. [x] **What an owner's client turns itself.** (#118) When a client turns a joint of an assembly its player owns, only the assembly's root is sent, and the server's own joints place the rest there. Each part used to land on the server where the client had it.
 690. [x] **Property writes.** Setting a property takes about half the time: only the code that has to do with that property and class runs. Suites that animate many parts every frame finish 17 to 27% sooner.
 691. [x] **Large EditableMeshes.** Adding faces, merging vertices, finding neighbors and working out normals no longer search the whole mesh each time. Building a mesh of 16,200 triangles and taking its picture took 25 seconds and takes under one.
+692. [x] **Thousands at once.** Waiting threads, tags, particle emitters and audio wires no longer cost more each the more there are, and turning a joint in a long chain costs about a third as much: 20,000 `task.delay` calls took 5.5 seconds and take 0.2, and 1,200 wired AudioPlayers took over a minute and take under one second.
+693. [x] **Wires that loops kept out.** A Wire that only a loop, or another between the same pins, kept from connecting connects as soon as that is gone. It used to wait for a later change now and then, by an order that differed from run to run, as did the order of `GetConnectedWires`.
 
 ## Keeping it current
 

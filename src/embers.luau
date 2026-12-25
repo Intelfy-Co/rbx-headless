@@ -246,18 +246,14 @@ return function(host, env, heartbeat)
 		if key ~= "Parent" or not host.contextOf or host.contextOf(o) == nil then
 			return
 		end
-		if next(live) then
-			for e, s in live do
-				if e ~= o and not host.isDestroyed(e) and call(o, "IsAncestorOf", e) then
-					advance(e, s)
-				end
-			end
-		end
 		embers.see(o, true)
 		if call(o, "FindFirstChildWhichIsA", "Instance") then
 			for class in kinds do
 				if call(o, "FindFirstChildWhichIsA", class, true) then
 					for _, d in call(o, "GetDescendants") do
+						if live[d] and not host.isDestroyed(d) then
+							advance(d, live[d])
+						end
 						embers.see(d, true)
 					end
 					return

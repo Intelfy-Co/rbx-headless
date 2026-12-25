@@ -450,26 +450,29 @@ return function(host, env, world, heartbeat, signal)
 	-- render step, so keep it current at ancestry and tag changes. A tag is in use
 	-- while the index lists an instance for it.
 	local indexes = {}
+	-- The same lists as sets.
+	host.tagged = {}
 	-- Returns true when the tag comes into use or goes out of use.
 	local function indexTag(cs, name, obj, adding)
 		local index = indexes[cs]
 		if not index then
 			return false
 		end
-		local list = index[name]
+		local list, has = index[name], host.tagged[cs][name]
 		if adding then
 			if not list then
-				list = {}
-				index[name] = list
+				list, has = {}, {}
+				index[name], host.tagged[cs][name] = list, has
 			end
-			if not table.find(list, obj) then
+			if not has[obj] then
+				has[obj] = true
 				table.insert(list, obj)
 				return #list == 1
 			end
 		elseif list then
-			local at = table.find(list, obj)
-			if at then
-				table.remove(list, at)
+			if has[obj] then
+				has[obj] = nil
+				table.remove(list, table.find(list, obj))
 				if #list == 0 then
 					index[name] = nil
 					return true
@@ -489,7 +492,7 @@ return function(host, env, world, heartbeat, signal)
 	local function tagIndex(cs)
 		if not indexes[cs] then
 			watching = true
-			indexes[cs] = {}
+			indexes[cs], host.tagged[cs] = {}, {}
 			for _, obj in cs.Parent:GetDescendants() do
 				for _, t in get(obj, "GetTags")(obj) do
 					indexTag(cs, t, obj, true)
@@ -3736,15 +3739,43 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- The root among an assembly's parts. Equal ones go by their order in the tree.
 		function host.assemblyRoot(list)
-			local best, tied = list[1], false
+			local best, equals = list[1], nil
 			for i = 2, #list do
 				if beats(list[i], best) then
-					best, tied = list[i], false
+					best, equals = list[i], nil
 				elseif not beats(best, list[i]) then
-					tied = true
+					equals = equals or { best }
+					table.insert(equals, list[i])
 				end
 			end
-			return if tied then (host.assemblyOf(best)) else best
+			if not equals then
+				return best
+			end
+			-- The last of them in the tree: down from the top, always by the last child
+			-- that is or holds one.
+			local leads, top = {}, nil
+			for i, p in equals do
+				local o = p
+				while o and not leads[o] do
+					leads[o] = true
+					top = if i == 1 then o else top
+					o = native(o, "Parent")
+				end
+			end
+			local o = top
+			while true do
+				local children, down = get(o, "GetChildren")(o), nil
+				for i = #children, 1, -1 do
+					if leads[children[i]] then
+						down = children[i]
+						break
+					end
+				end
+				if not down then
+					return o
+				end
+				o = down
+			end
 		end
 		local function group(root)
 			local list, index, up, anchored, joined = {}, {}, {}, {}, {}

@@ -28099,3 +28099,131 @@ fn large_editable_meshes_are_quick() {
         0,
     );
 }
+
+#[test]
+fn wires_connect_wherever_they_fit() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r##"
+        for seed = 1, 15 do
+        	local r = Random.new(seed)
+        	local root = Instance.new("Folder", workspace)
+        	local homes, nodes, wires, ids = { root }, {}, {}, {}
+        	for i = 1, 6 do local h = Instance.new("Folder", homes[r:NextInteger(1, #homes)]) table.insert(homes, h) end
+        	local KINDS = { "AudioPlayer", "AudioFader", "AudioFader", "AudioEcho", "AudioEmitter", "AudioChannelSplitter", "AudioChannelMixer" }
+        	for i = 1, 14 do local n = Instance.new(KINDS[r:NextInteger(1, #KINDS)], homes[r:NextInteger(1, #homes)]) n.Name = "n" .. i table.insert(nodes, n) end
+        	local log = {}
+        	local function mk() local w = Instance.new("Wire") table.insert(wires, w) ids[w] = #wires return w end
+        	for i = 1, 24 do local w = mk() w.SourceInstance, w.TargetInstance = nodes[r:NextInteger(1, #nodes)], nodes[r:NextInteger(1, #nodes)] w.Parent = homes[r:NextInteger(1, #homes)] end
+        	local function pick(l) return l[r:NextInteger(1, #l)] end
+        	for step = 1, 80 do
+        		local k = r:NextInteger(1, 12)
+        		pcall(function()
+        			if k <= 3 then pick(wires)[if r:NextInteger(1, 2) == 1 then "SourceInstance" else "TargetInstance"] = if r:NextInteger(1, 5) == 1 then nil else pick(nodes)
+        			elseif k == 4 then pick(wires).Parent = if r:NextInteger(1, 3) == 1 then nil else pick(homes)
+        			elseif k == 5 then pick(nodes).Parent = if r:NextInteger(1, 3) == 1 then nil else pick(homes)
+        			elseif k == 6 then pick(homes).Parent = if r:NextInteger(1, 3) == 1 then nil else pick(homes)
+        			elseif k == 7 and r:NextInteger(1, 3) == 1 then pick(wires):Destroy()
+        			elseif k == 8 and r:NextInteger(1, 4) == 1 then pick(nodes):Destroy()
+        			elseif k == 9 then pick(wires).TargetName = pick({ "Input", "Sidechain", "Left", "Right" })
+        			elseif k == 10 then pick(wires).SourceName = pick({ "Output", "Left", "Right" })
+        			elseif k == 11 then local w = mk() w.Parent = pick(homes) w.SourceInstance = pick(nodes) w.TargetInstance = pick(nodes)
+        			else task.wait() end
+        		end)
+        		local s = {}
+        		for i, w in wires do s[i] = if w.Connected then "1" else "0" end
+        		table.insert(log, table.concat(s))
+        		-- what is connected must fit, and what fits but isn't must be blocked
+        		local function find(o, side, pin) local ok, list = pcall(function() return if side == 1 then o:GetInputPins() else o:GetOutputPins() end) return ok and table.find(list, pin) ~= nil end
+        		local function fits(w) local a, b = w.SourceInstance, w.TargetInstance return a and b and w:IsDescendantOf(game) and a:IsDescendantOf(game) and b:IsDescendantOf(game) and find(a, 2, w.SourceName) and find(b, 1, w.TargetName) end
+        		local out = {}
+        		for _, w in wires do if w.Connected then out[w.SourceInstance] = out[w.SourceInstance] or {} table.insert(out[w.SourceInstance], w) end end
+        		local function reach(from, to, seen) if from == to then return true end seen[from] = true for _, w in out[from] or {} do if not seen[w.TargetInstance] and reach(w.TargetInstance, to, seen) then return true end end return false end
+        		for i, w in wires do
+        			local f = fits(w) or false
+        			if w.Connected and not f then error(`connected, though it does not fit: {seed} {step} {i} {k}`) end
+        			if f and not w.Connected then
+        				local twin = false
+        				for _, o in out[w.SourceInstance] or {} do if o.TargetInstance == w.TargetInstance and o.SourceName == w.SourceName and o.TargetName == w.TargetName then twin = true end end
+        				if not twin and not reach(w.TargetInstance, w.SourceInstance, {}) then error(`fits, but is not connected: {seed} {step} {i} {k}`) end
+        			end
+        		end
+        	end
+        	root:Destroy()
+        end
+        "##,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn thousands_of_threads_tags_and_emitters() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r##"
+        -- Threads that wait resume by the time they asked for, then in the order they came.
+        local order = {}
+        for i = 1, 20000 do
+        	local at = i * 7 % 50 / 100
+        	task.delay(at, function()
+        		table.insert(order, { at, i })
+        	end)
+        end
+        task.wait(0.6)
+        assert(#order == 20000)
+        local frame = function(t)
+        	return math.max(1, math.ceil(t * 60 - 1e-6))
+        end
+        for i = 2, #order do
+        	local a, b = order[i - 1], order[i]
+        	assert(frame(a[1]) <= frame(b[1]), "by frame")
+        	assert(a[1] < b[1] or a[1] > b[1] or a[2] < b[2], "in order")
+        end
+        -- Emitters and tags by the thousand.
+        local player = game.Players:GetPlayers()[1]
+        headless.client(player, "return 1")
+        local tags = game:GetService("CollectionService")
+        assert(#tags:GetTagged("Spark") == 0)
+        local folder = Instance.new("Folder", workspace)
+        for i = 1, 1500 do
+        	local p = Instance.new("Part")
+        	p.Anchored, p.Name = true, "p" .. i
+        	Instance.new("ParticleEmitter", p)
+        	p:AddTag("Spark")
+        	p.Parent = folder
+        end
+        task.wait(0.1)
+        local list = tags:GetTagged("Spark")
+        assert(#list == 1500 and list[1].Name == "p1" and list[1500].Name == "p1500")
+        for i, p in list do
+        	if i % 2 == 0 then
+        		p:RemoveTag("Spark")
+        	else
+        		p:Destroy()
+        	end
+        end
+        assert(#tags:GetTagged("Spark") == 0 and #folder:GetChildren() == 750)
+        -- Joining equal parts one by one: the last of them in the tree is the root.
+        local model, last = Instance.new("Model", workspace), nil
+        for i = 1, 150 do
+        	local p = Instance.new("Part")
+        	p.Position, p.Parent = Vector3.new(i * 5, 50, 0), model
+        	if last then
+        		local m = Instance.new("Motor6D")
+        		m.Part0, m.Part1, m.C0, m.Parent = last, p, CFrame.new(5, 0, 0), p
+        	end
+        	last = p
+        	assert(p.AssemblyRootPart == p)
+        end
+        "##,
+        ],
+        0,
+    );
+}

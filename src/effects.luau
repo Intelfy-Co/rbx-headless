@@ -212,6 +212,7 @@ return function(host, env, heartbeat)
 			host.seeTrail(obj)
 		end
 	end
+	local moves = 0
 	host.watchChanges(function(o, key)
 		local state = emitters[o]
 		if state and state.seen and PUSHES[key] then
@@ -230,18 +231,20 @@ return function(host, env, heartbeat)
 		if key ~= "Parent" then
 			return
 		end
-		-- Emitters below a moved instance may have left or entered the Workspace.
-		for e, s in emitters do
-			if host.isDestroyed(e) then
-				emitters[e] = nil
-			elseif e ~= o and call(o, "IsAncestorOf", e) then
-				advance(e, s)
+		-- Now and then those destroyed below another are let go.
+		moves += 1
+		if moves > 1000 then
+			moves = 0
+			for e in emitters do
+				if host.isDestroyed(e) then
+					emitters[e] = nil
+				end
 			end
 		end
-		if raw(o, "Parent") == nil then
+		local gone = raw(o, "Parent") == nil
+		if gone and next(emitters) == nil then
 			return
-		end
-		if not state then
+		elseif not (gone or state) then
 			see(o, true)
 		end
 		if
@@ -250,8 +253,12 @@ return function(host, env, heartbeat)
 			or call(o, "FindFirstChildWhichIsA", "BillboardGui", true)
 			or call(o, "FindFirstChildWhichIsA", "Trail", true)
 		then
+			-- Emitters below a moved instance may have left or entered the Workspace.
 			for _, d in call(o, "GetDescendants") do
-				if not emitters[d] then
+				local s = emitters[d]
+				if s then
+					advance(d, s)
+				elseif not gone then
 					see(d, true)
 				end
 			end

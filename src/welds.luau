@@ -10,6 +10,8 @@ return function(host, env)
 	local set = host.rawSet
 	-- The joints on each part, the parts of each joint, and WeldConstraints' offsets.
 	local on, endsOf, offsets, scanned = {}, {}, {}, {}
+	-- The world each joint was last found to hold its parts in.
+	local holding = {}
 	-- Parts looked at since their world's joints were found: with none on one, it has none.
 	local free = setmetatable({}, { __mode = "k" })
 	-- When each joint last came to join its parts, since the newest of a pair holds.
@@ -44,7 +46,7 @@ return function(host, env)
 				end
 			end
 		end
-		endsOf[j] = nil
+		endsOf[j], holding[j] = nil, nil
 		local c = own[j]
 		if c then
 			own[j] = nil
@@ -122,10 +124,20 @@ return function(host, env)
 		end
 		return yes
 	end
+	-- The answer is kept until the joint, its ends or a tree above them change.
 	local function holds(j, root, known)
-		local e = endsOf[j]
-		known = known or {}
-		return e ~= nil and host.rigidJoint(j) and within(j, root, known) and within(e[1], root, known) and within(e[2], root, known)
+		local where = holding[j]
+		if where == nil then
+			local e = endsOf[j]
+			known = known or {}
+			local yes = e ~= nil and host.rigidJoint(j) and within(j, root, known) and within(e[1], root, known) and within(e[2], root, known)
+			if not yes then
+				return false
+			end
+			where = root
+			holding[j] = root
+		end
+		return where == root
 	end
 	-- The parts joined to a part, itself first, without crossing joints between
 	-- `apart`'s two parts, nor a client's own when `sent`, and how many of them are anchored.
@@ -337,9 +349,8 @@ return function(host, env)
 			local far, _, pinned = reach(b, root, e)
 			side = false
 			if not seen[b] and (held == 0 or pinned == 0) then
-				local all = table.clone(near)
-				table.move(far, 1, #far, #all + 1, all)
-				side = if seen[host.assemblyRoot(all)] then { far = far } else { near = near }
+				local _, top = assembly(a)
+				side = if seen[top] then { far = far } else { near = near }
 			end
 			sides[j] = side
 		end
@@ -523,8 +534,17 @@ return function(host, env)
 		end
 	end
 	host.watchChanges(function(o, key)
-		if DECIDES[key] and (next(kept) or next(sides)) and host.regroups(o, key) then
+		if DECIDES[key] and (next(kept) or next(sides) or next(holding)) and host.regroups(o, key) then
 			kept, sides = {}, {}
+			if key ~= "Parent" or isJoint(o) then
+				holding[o] = nil
+			elseif o:FindFirstChildWhichIsA("Instance") then
+				holding = {}
+			else
+				for j in on[o] or {} do
+					holding[j] = nil
+				end
+			end
 		end
 		if key == "Parent" then
 			if isJoint(o) then
