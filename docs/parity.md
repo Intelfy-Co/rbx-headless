@@ -847,6 +847,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 748. [x] **Old names of enum items.** (#127) `Enum.KeyCode.Unknown`, `Enum.Material.Aluminum` and the other old names Studio still takes give today's items, and all 682 enums list Studio's items.
 749. [x] **Text sizes on the server.** (#127) An interface in the Workspace measures its text on the server too, and empty text has the height Studio gives it.
 
+750. [x] **What a HumanoidDescription is made of.** (#127) Body parts and accessories are BodyPartDescription and AccessoryDescription children, and the older properties, `SetAccessories` and `GetAccessories` read and write those, with Studio's change signals. Older files open with the children made. 94 recorded cases (`desckids` to `desckids5`).
+751. [x] **Dressing a character.** (#127) `ApplyDescription` changes only what differs from the last description, `ApplyDescriptionReset` also takes off what no description put on, and both raise Studio's errors. Scales, colours, clothes and accessories on R6 and R15 follow Studio in the recorded cases (`avat1` to `avat9`).
+752. [x] **Building rigs.** (#127) `BuildRigFromAttachments` makes ball sockets with their limits and friction, collision filters and the hip height, and `ReplaceBodyPartR15`, `GetLimb`, `GetAccessories` and `RemoveAccessories` answer as in Studio.
+753. [x] **Recordings must answer.** (#127) The replay of Studio's recordings fails when a script gives no answers. Before, three new recordings that waited for a helper script passed without comparing anything, and a difference in a last line was lost.
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.

@@ -66,8 +66,8 @@ pub fn local_files(
 
 pub fn run(args: &super::Args) -> Result<()> {
     let game = if let Some(path) = &args.project {
-        let game =
-            Document::from_bytes(fs::read(path)?, DocumentKind::Place)?.into_data_model_instance()?;
+        let game = Document::from_bytes(fs::read(path)?, DocumentKind::Place)?
+            .into_data_model_instance()?;
         crate::descriptions::unpack(&game);
         game
     } else {
