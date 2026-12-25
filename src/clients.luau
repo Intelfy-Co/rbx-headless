@@ -75,11 +75,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 	local function clientOf(instance)
 		return byGame[instance:FindFirstAncestorOfClass("DataModel")]
 	end
-	-- The server is always loaded. A client launched for Play loads once its
-	-- ReplicatedFirst scripts have started; other clients load as they start.
+	-- The server never counts as loaded, as in Studio. A client launched for Play loads
+	-- once its ReplicatedFirst scripts have started; other clients load as they start.
 	host.method("DataModel", "IsLoaded", function(dm)
 		local c = byGame[dm]
-		return not c or c.loaded ~= false
+		return c ~= nil and c.loaded ~= false
 	end)
 	host.property("DataModel", "Loaded", function(dm)
 		return host.event(dm, "Loaded")

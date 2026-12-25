@@ -198,7 +198,7 @@ fn encode(
                 return Err(Error::runtime("tables cannot be cyclic"));
             }
             open.push(id);
-            if !t.raw_get::<Value>(1)?.is_nil() || t.is_empty() {
+            if t.raw_len() > 0 || t.is_empty() {
                 out.push('[');
                 for i in 1..=t.raw_len() {
                     if i > 1 {

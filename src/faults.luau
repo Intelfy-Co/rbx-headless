@@ -4,6 +4,7 @@
 -- error objects with its own wording; game code only ever sees Roblox's strings.
 -- Messages and conversions follow a Studio probe on 2026-12-22.
 return function(host, env, phases)
+	local FITS = {}
 	local rawpcall, rawtypeof, rawtype = pcall, typeof, type
 	local raw = host.rawGet
 	local INT = 2147483647
@@ -1252,6 +1253,30 @@ return function(host, env, phases)
 			return checked(o, ...)
 		end
 	end
+	-- Instances that only go in some others.
+	local function meshOnly(p)
+		return raw(p, "ClassName") == "MeshPart"
+	end
+	local wrap = { why = "BaseWrap must be parented to a MeshPart.", fits = meshOnly }
+	FITS.WrapTarget, FITS.WrapLayer, FITS.WrapDeformer = wrap, wrap, wrap
+	FITS.SurfaceAppearance = {
+		why = "SurfaceAppearance can only be parented to MeshParts.",
+		fits = function(p)
+			return meshOnly(p) or not p:IsA("BasePart")
+		end,
+	}
+	FITS.Bone = {
+		why = "Bones must be parented to a BasePart or another Bone.",
+		fits = function(p)
+			return p:IsA("BasePart") or raw(p, "ClassName") == "Bone"
+		end,
+	}
+	FITS.Animator = {
+		why = "Animator has to be placed under Humanoid or AnimationController!",
+		fits = function(p)
+			return raw(p, "ClassName") == "Humanoid" or raw(p, "ClassName") == "AnimationController"
+		end,
+	}
 	-- CollectionService's tag methods are also the ones every Instance has: with no
 	-- Instance first, or with nothing after it, they act on the service's own tags.
 	local OWN_TAGS = {}
@@ -1262,7 +1287,12 @@ return function(host, env, phases)
 				if select("#", ...) == 0 or (a ~= nil and (rawtypeof(a) ~= "Instance" or (tagged and b == nil))) then
 					return own(cs, ...)
 				elseif a == nil and (not tagged or b ~= nil) then
-					return if k == "GetTags" then {} elseif k == "HasTag" then false else nil
+					if k == "GetTags" then
+						return {}
+					elseif k == "HasTag" then
+						return false
+					end
+					return
 				end
 				return method(cs, ...)
 			end
@@ -1298,7 +1328,9 @@ return function(host, env, phases)
 				elseif type(query) ~= "string" then
 					error(`invalid argument #2 to 'QueryDescendants' (string expected, got {env.typeof(query)})`, 0)
 				end
-				return fn(o, query)
+				-- What the library's parser refuses is read by Studio's rules.
+				local ok, found = pcall(fn, o, query)
+				return if ok then found else host.selected(o, query)
 			end
 		elseif class == "CollectionService" and OWN_TAGS[k] then
 			host.plain = host.plain or Instance.new("Folder")
@@ -1552,6 +1584,10 @@ return function(host, env, phases)
 			if k == "Parent" then
 				if raw(o, "ClassName") == "InputObject" and v ~= nil then
 					error("Cannot change Parent of type InputObject", 0)
+				end
+				local fits = v ~= nil and rawtypeof(v) == "Instance" and FITS[raw(o, "ClassName")]
+				if fits and not host.dying[o] and not host.replicating and not fits.fits(v) then
+					error(fits.why, 0)
 				end
 				if raw(o, "ClassName") == "TouchTransmitter" and raw(o, "Parent") and not host.dying[o] and not host.replicating and (v == nil or rawtypeof(v) == "Instance") then
 					error("Cannot change Parent of type TouchTransmitter", 0)

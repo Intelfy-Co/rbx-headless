@@ -828,6 +828,11 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 
 734. [x] **`os.date` in UTC.** (#126) Local dates are UTC and follow the virtual clock, as on a Roblox server, so a run gives the same answers on every machine.
 
+735. [x] **Boxes, pivots and scaling by Studio's rules.** 285 recorded cases (`scales`) match: which part turns a model's box (the one that covers the most ground), balls and cylinders in boxes, `SetPrimaryPartCFrame` with a moved pivot, the signals of `PivotTo` and `ScaleTo`, and what `ScaleTo` does to 80 classes.
+736. [x] **Instances that refuse a parent.** Animators, Bones, SurfaceAppearances and mesh wraps go only where Studio lets them, with its error, instead of anywhere.
+737. [x] **Tags, JSON gaps and query errors.** 89 recorded cases (`tagging`) match: `CollectionService:GetTags` returned nothing before, tags come sorted, JSON arrays may start with a gap, and `QueryDescendants` takes and refuses the selectors Studio does, with its errors.
+738. [x] **The server never counts as loaded.** `game:IsLoaded()` is false and `game.Loaded` never fires on a server in Studio, so a server script that waits for it waits forever here too. `BindToRenderStep` on the server does nothing instead of raising an error.
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.

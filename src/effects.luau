@@ -336,8 +336,8 @@ return function(host, env, heartbeat)
 
 	-- CurrentDistance is the distance in studs from the billboard's DataModel's
 	-- CurrentCamera to its Adornee, or else its parent part or attachment, rounded
-	-- down to a multiple of DistanceStep when that is above 0, and 0 without a camera
-	-- or adornee. Offsets are not added. A write is overwritten by the next reading.
+	-- down to a multiple of DistanceStep when that is above 0, and 0 on the server and
+	-- without a camera or adornee. Offsets are not added. A write is overwritten by the next reading.
 	local function target(gui)
 		local adornee = gui.Adornee or gui.Parent
 		if adornee == nil then
@@ -353,6 +353,10 @@ return function(host, env, heartbeat)
 	end
 	function distance(gui, stepSize)
 		local dm = gui:FindFirstAncestorOfClass("DataModel")
+		-- The server sees through no camera.
+		if dm == env.game then
+			return 0
+		end
 		local camera = dm and dm:FindFirstChildOfClass("Workspace")
 		camera = camera and camera.CurrentCamera
 		local at = target(gui)

@@ -522,6 +522,20 @@ return function(host, env, world, heartbeat, signal)
 	method("CollectionService", "GetTags", function(_, obj)
 		return obj:GetTags()
 	end)
+	-- In the order of their bytes, whatever order they came in.
+	host.instead = host.instead or {}
+	function host.instead.GetTags(o, ...)
+		-- CollectionService's method of the name takes the instance.
+		local of = ...
+		if of ~= nil and o.ClassName == "CollectionService" then
+			o = of
+		elseif of == nil and select("#", ...) > 0 and o.ClassName == "CollectionService" then
+			return {}
+		end
+		local list = get(o, "GetTags")(o)
+		table.sort(list)
+		return list
+	end
 	local function editTag(obj, name, add)
 		if name == "" then
 			return
@@ -645,7 +659,14 @@ return function(host, env, world, heartbeat, signal)
 		function host.boxOf(p)
 			local id = solidOf(p)
 			if not id then
-				return p.CFrame, p.Size
+				local size, kind = p.Size, if p.ClassName == "Part" then p.Shape.Name else nil
+				if kind == "Ball" then
+					size = Vector3.one * math.min(size.X, size.Y, size.Z)
+				elseif kind == "Cylinder" then
+					local wide = math.min(size.Y, size.Z)
+					size = Vector3.new(size.X, wide, wide)
+				end
+				return p.CFrame, size
 			end
 			local own, _, center = host.solidInfo(id)
 			return p.CFrame * CFrame.new(center * p.Size / own), p.Size
@@ -2813,7 +2834,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("Debris", "AddItem", function(_, o, delay)
 		env.task.delay(delay or 10, function()
-			if o then
+			if o and o.ClassName ~= "Terrain" then
 				o:Destroy()
 			end
 		end)
@@ -2859,22 +2880,28 @@ return function(host, env, world, heartbeat, signal)
 		return if lo then turn * CFrame.new((lo + hi) / 2) else CFrame.identity
 	end
 	-- The way a model's box is turned: with its PrimaryPart, else with the pivot a script
-	-- set, else with its largest part.
+	-- set, else with the part whose world-aligned box covers the most ground, the first of
+	-- equal ones.
 	function host.modelTurn(model)
 		local primary = model.PrimaryPart
 		local fixed = not primary and worldPivot(model)
 		if fixed then
 			return fixed.Rotation
 		end
-		local most = 0
-		if not primary then
-			for _, p in model:GetDescendants() do
-				if isPart(p) and p.Size.Magnitude > most then
-					primary, most = p, p.Size.Magnitude
+		if primary then
+			return (primary.CFrame * primary.PivotOffset).Rotation
+		end
+		local most, widest = 0, nil
+		for _, p in model:GetDescendants() do
+			if isPart(p) then
+				local cf, size = host.boxOf(p)
+				local half = (cf.XVector * size.X):Abs() + (cf.YVector * size.Y):Abs() + (cf.ZVector * size.Z):Abs()
+				if half.X * half.Z > most then
+					widest, most = cf, half.X * half.Z
 				end
 			end
 		end
-		return if primary then primary.CFrame.Rotation else CFrame.identity
+		return if widest then widest.Rotation else CFrame.identity
 	end
 	function host.modelParts(model)
 		local list = {}
@@ -2892,6 +2919,8 @@ return function(host, env, world, heartbeat, signal)
 		host.moveAssemblies(host.modelParts(model), cf * pivot(model):Inverse())
 		if not model.PrimaryPart then
 			model.WorldPivot = cf
+		else
+			host.propertyChanged(model, "WorldPivot")
 		end
 	end)
 	local function vector(v)

@@ -18,6 +18,11 @@
 - `bumps`, `bumps2`, `bumps3`, `bumps4`: Touched, TouchEnded and GetTouchingParts: how
   touches begin, end and start over, zones that do not collide, gaps, joints of each class
   between the two parts, the limbs of R6 and R15 rigs, and how high MoveTo rises.
+- `scales`, `scales2`, `scales3`: Model:ScaleTo and every property it scales on 80 classes,
+  bounding boxes and which part turns them, pivots, instances that refuse some parents, and
+  what QueryDescendants answers and refuses.
+- `tagging`: CollectionService's tags, attributes, Debris, JSON both ways, GUIDs, and the
+  methods that find instances.
 - `spawns`, `starters`, `gear` and `leavings` run in Play with one player. They list the events of loading, setting and losing characters, characters made from StarterPlayer, tools changing hands, and what falls out of the world, in order. Times are rounded, and what depends on the player's own avatar is left out.
 - `quits` and `ousts` run in Play and end with the player gone: one is kicked and one destroyed by a script. They list each event with where the player and its character are by then, and `quits` also asks what still works with a player on its way out and afterwards. `looks` asks when a player counts as having its appearance.
 - `remotes` runs in Play with one player, with `remotes.client.luau` as a LocalScript. Its cases list what the client, or the server, hears of remotes, changed properties, new and removed instances and characters, in order, and what the values sent become. Each answer has what the server saw before the `#` and what the client saw after it.

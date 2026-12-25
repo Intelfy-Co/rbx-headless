@@ -6995,7 +6995,7 @@ fn play_clients_load_after_replicated_first_and_frames_step() {
             local rs = headless.clientGame(p).ReplicatedStorage
             assert(rs:GetAttribute("boot") == "false/true", rs:GetAttribute("boot"))
             assert(rs:GetAttribute("main") == true and rs:GetAttribute("frames") > 30 and rs:GetAttribute("dt") > 0)
-            assert(game:IsLoaded() and steps > 30)
+            assert(not game:IsLoaded() and steps > 30)
             -- A player's appearance loads with each character.
             local seen
             p.CharacterAppearanceLoaded:Connect(function() seen = p:HasAppearanceLoaded() end)
@@ -7023,7 +7023,7 @@ fn play_clients_load_after_replicated_first_and_frames_step() {
             "-e",
             r#"
             local loaded = headless.client(game.Players.Player1, "return game:IsLoaded()")
-            assert(loaded and game:IsLoaded())
+            assert(loaded and not game:IsLoaded())
             local fired = false
             game.Loaded:Connect(function() fired = true end)
             task.wait()
@@ -18405,7 +18405,7 @@ fn avatar_accessory_and_clothing_rules_override_strip_and_limit() {
         local function hat(name, size, kind)
             local a = Instance.new("Accessory")
             a.Name, a.AccessoryType = name, kind or Enum.AccessoryType.Hat
-            local handle = Instance.new("Part")
+            local handle = Instance.new("MeshPart")
             handle.Name, handle.Size, handle.Parent = "Handle", size, a
             Instance.new("Attachment", handle).Name = "HatAttachment"
             for _, class in { "Sound", "Script", "LocalScript", "ModuleScript", "ParticleEmitter", "PointLight", "Beam", "Fire" } do
@@ -18798,7 +18798,7 @@ fn accessory_descriptions_apply_and_report_their_accessories() {
         local function accessory(name, attachment, layered)
             local acc = Instance.new("Accessory")
             acc.Name = name
-            local handle = Instance.new("Part")
+            local handle = Instance.new("MeshPart")
             handle.Name, handle.Size, handle.Parent = "Handle", V(1, 1, 1), acc
             Instance.new("Attachment", handle).Name = attachment
             if layered then

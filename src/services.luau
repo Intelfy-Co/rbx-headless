@@ -177,7 +177,10 @@ return function(host, env, heartbeat, signal)
 		end
 	end)
 	method("RunService", "BindToRenderStep", function(service, key, priority, fn)
-		assert(service:IsClient(), "BindToRenderStep requires a client")
+		-- Nothing is drawn on the server, so what is bound there never runs.
+		if not service:IsClient() then
+			return
+		end
 		local _ = service.RenderStepped
 		local list = binds[service] or {}
 		binds[service] = list
@@ -4554,7 +4557,7 @@ return function(host, env, heartbeat, signal)
 				0
 			)
 		end
-		local move = cf * m:GetPivot():Inverse()
+		local move = cf * m.PrimaryPart.CFrame:Inverse()
 		host.moveRoots(host.modelParts(m), function(p)
 			return move * p.CFrame
 		end)

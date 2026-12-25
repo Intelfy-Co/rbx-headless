@@ -32,13 +32,11 @@ return function(host, env, heartbeat, isDestroyed)
 			elseif string.match(c, "[%w_%-]") then
 				local word = string.match(text, "^[%w_%-]+", i)
 				i += #word
-				-- A decimal number keeps its point.
-				if string.match(word, "^%-?%d+$") then
-					local fraction = string.match(text, "^%.%d+", i)
-					if fraction then
-						word ..= fraction
-						i += #fraction
-					end
+				-- A property's value keeps its points, as in Enum.Material.Wood.
+				if depth > 0 then
+					local rest = string.match(text, "^[%w_%-%.]*", i)
+					word ..= rest
+					i += #rest
 				end
 				table.insert(tokens, { kind = "ident", value = word })
 			else
@@ -70,10 +68,10 @@ return function(host, env, heartbeat, isDestroyed)
 			end
 			return false
 		end
-		local function ident()
+		local function ident(what)
 			local t = tokens[pos]
 			if not t or t.kind ~= "ident" then
-				error("Expected an identifier", 0)
+				error(`Expected identifier for {what}`, 0)
 			end
 			pos += 1
 			return t.value
@@ -81,7 +79,7 @@ return function(host, env, heartbeat, isDestroyed)
 		local function value()
 			local t = tokens[pos]
 			if not t or (t.kind ~= "ident" and t.kind ~= "value") then
-				error("Expected identifier for a property value", 0)
+				error("Expected a property value", 0)
 			end
 			pos += 1
 			return t.value
@@ -97,13 +95,13 @@ return function(host, env, heartbeat, isDestroyed)
 		local list
 		local function bracket()
 			local attribute = eat("$")
-			local name = ident()
+			local name = ident(if attribute then "an attribute name" else "a property name")
 			if attribute and eat("]") then
 				return { kind = "hasAttribute", name = name }
 			end
 			local op = peek()
 			if not COMPARE[op] then
-				error("'=' expected after property name", 0)
+				error("comparison operator expected after property name", 0)
 			end
 			pos += 1
 			local v = value()
@@ -116,25 +114,28 @@ return function(host, env, heartbeat, isDestroyed)
 			return { kind = if attribute then "attribute" else "property", name = name, op = op, value = v }
 		end
 		local function pseudo()
-			local kind = ident()
-			if not eat("(") then
-				error(`Expected '(' after pseudo-class ':{kind}'`, 0)
+			if peek() == ":" then
+				error("Pseudo-instance selectors are not allowed", 0)
+			end
+			local kind = ident("a pseudo-class name")
+			if kind ~= "not" and kind ~= "has" and kind ~= "in-radius" then
+				error(`Pseudo-class '{kind}' filter is not supported`, 0)
+			elseif not eat("(") then
+				error(`'(' expected after '{kind}'`, 0)
 			end
 			local node
 			if kind == "not" or kind == "has" then
 				node = { kind = kind, list = list() }
-			elseif kind == "in-radius" then
+			else
 				local radius = tonumber(value())
 				if not radius or not eat(",") then
 					error("Expected ':in-radius(studs, selector)'", 0)
 				end
 				usesRadius = true
 				node = { kind = "radius", radius = radius, list = list() }
-			else
-				error(`Unsupported pseudo-class ':{kind}'`, 0)
 			end
 			if not eat(")") then
-				error("Expected ')' to complete a pseudo-class selector", 0)
+				error(`Expected ')' to complete a '{kind}' filter`, 0)
 			end
 			return node
 		end
@@ -146,21 +147,26 @@ return function(host, env, heartbeat, isDestroyed)
 				if t.kind == "ident" then
 					table.insert(simples, { kind = "class", name = t.value })
 				elseif t.kind == "." then
-					table.insert(simples, { kind = "tag", name = ident() })
+					table.insert(simples, { kind = "tag", name = ident("a tag name") })
 				elseif t.kind == "#" then
-					table.insert(simples, { kind = "name", name = ident() })
+					table.insert(simples, { kind = "name", name = ident("a name") })
 				elseif t.kind == "[" then
 					table.insert(simples, bracket())
 				else
 					table.insert(simples, pseudo())
 				end
 			end
-			if #simples == 0 then
-				error("Expected a tag, class, name, or attribute selector", 0)
+			if peek() == "@" then
+				error("StyleQuery filters are not allowed", 0)
+			elseif #simples == 0 then
+				error("Expected at least one filter", 0)
 			end
 			return simples
 		end
 		local function complex()
+			if pos > #tokens then
+				error("Expected at least one combinator or a filter", 0)
+			end
 			local leading = combinator() or ">>"
 			local parts = { { compound = compound() } }
 			while true do
@@ -184,7 +190,7 @@ return function(host, env, heartbeat, isDestroyed)
 		end
 		local result = list()
 		if pos <= #tokens then
-			error("Unexpected trailing character in selector", 0)
+			error(`Unexpected trailing character: '{tokens[pos].kind}'`, 0)
 		end
 		return result
 	end
@@ -332,6 +338,20 @@ return function(host, env, heartbeat, isDestroyed)
 			end
 		end
 		return false
+	end
+
+	-- What QueryDescendants finds, for what the library's own parser does not take.
+	function host.selected(root, text)
+		usesProperty, usesRadius = {}, false
+		local list, found = parse(text), {}
+		targets = {}
+		for _, d in root:GetDescendants() do
+			if matchList(d, list, root) then
+				table.insert(found, d)
+			end
+		end
+		targets = {}
+		return found
 	end
 
 	-- Collections. Each state keeps its members in the order they joined.
