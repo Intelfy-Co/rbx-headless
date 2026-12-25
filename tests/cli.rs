@@ -27903,3 +27903,39 @@ fn the_sun_fades_as_it_sets() {
         "#,
     );
 }
+
+#[test]
+fn only_uncertain_layouts_and_masses_are_reported() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function label(parent)
+        	local l = Instance.new("TextLabel")
+        	l.AutomaticSize, l.Text, l.Parent = Enum.AutomaticSize.XY, "Hello", parent
+        	return l
+        end
+        local gui = Instance.new("ScreenGui", game.StarterGui)
+        local plain = Instance.new("Frame", gui)
+        local scroll = Instance.new("ScrollingFrame", plain)
+        local list = Instance.new("UIListLayout", scroll)
+        assert(label(scroll).AbsoluteSize.X > 0 and list.AbsoluteContentSize.X > 0)
+        assert(scroll.AbsoluteCanvasSize and plain.AbsolutePosition)
+        for _, class in { "Part", "WedgePart", "CornerWedgePart", "TrussPart" } do
+        	local p = Instance.new(class, workspace)
+        	assert(p:GetMass() > 0 and p.AssemblyCenterOfMass and p.CenterOfMass)
+        end
+        local limits = headless.status().limits
+        assert(not limits.approximateLayout and not limits.estimatedMass)
+        local grows = Instance.new("Frame", gui)
+        grows.AutomaticSize = Enum.AutomaticSize.Y
+        label(grows)
+        assert(grows.AbsoluteSize.Y > 0)
+        assert(headless.status().limits.approximateLayout > 0)
+        assert(Instance.new("MeshPart").Mass > 0 and headless.status().limits.estimatedMass > 0)
+        "#,
+        ],
+        0,
+    );
+}

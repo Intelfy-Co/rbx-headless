@@ -231,30 +231,35 @@ fn check(lua: &Lua, game: Instance) -> Result<()> {
     Ok(())
 }
 
-// The SmoothGrid blob of the place's Terrain, if it holds any chunks. Expanded
-// Terrain keeps its voxels in VoxelGridAssetContentMap, inline or in an uploaded
-// bundle, in a format that is not known, so such a place loads without terrain.
-fn saved_terrain(game: &Instance) -> Option<Vec<u8>> {
+// The voxels of the place's Terrain, if it holds any: the entries that Expanded Terrain
+// saves, or the SmoothGrid blob.
+enum Voxels {
+    Smooth(Vec<u8>),
+    Expanded(Vec<(String, Vec<u8>)>),
+}
+fn saved_terrain(game: &Instance) -> Option<Voxels> {
     use rbx_types::Variant;
     let workspace = game.find_child(|c| c.class == "Workspace")?;
     let terrain = workspace.find_child(|c| c.class == "Terrain")?;
-    let expanded = match terrain.get_property("VoxelGridAssetContentMap") {
-        Some(Variant::AssetContentMap(map)) => !map.is_empty() || map.bundle_asset_id().is_some(),
-        _ => false,
-    };
-    // RolloutState.Enabled
-    let enabled = matches!(
-        workspace.get_property("ExpandedTerrain"),
-        Some(Variant::Enum(e)) if e.to_u32() == 2
-    );
-    if expanded || enabled {
-        eprintln!(
-            "Warning: this place uses Expanded Terrain, whose voxel format is not supported. It loads without terrain."
-        );
-        return None;
+    if let Some(Variant::AssetContentMap(map)) = terrain.get_property("VoxelGridAssetContentMap") {
+        if map.bundle_asset_id().is_some() {
+            eprintln!(
+                "Warning: this place keeps its Expanded Terrain in an uploaded asset. It loads without terrain."
+            );
+            return None;
+        } else if !map.is_empty() {
+            let entries = map.iter();
+            return Some(Voxels::Expanded(
+                entries
+                    .map(|(k, v)| (k.clone(), v.clone().into_vec()))
+                    .collect(),
+            ));
+        }
     }
     match terrain.get_property("SmoothGrid") {
-        Some(Variant::BinaryString(blob)) => Some(blob.into_vec()).filter(|b| b.len() > 2),
+        Some(Variant::BinaryString(blob)) => Some(blob.into_vec())
+            .filter(|b| b.len() > 3)
+            .map(Voxels::Smooth),
         _ => None,
     }
 }
@@ -364,8 +369,17 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             Ok(out)
         })?,
     )?;
-    if let Some(blob) = terrain {
-        host.set("savedTerrain", lua.create_string(blob)?)?;
+    // A blob, or the entries of Expanded Terrain by their keys.
+    match terrain {
+        Some(Voxels::Smooth(blob)) => host.set("savedTerrain", lua.create_string(blob)?)?,
+        Some(Voxels::Expanded(entries)) => {
+            let saved = lua.create_table()?;
+            for (key, data) in entries {
+                saved.set(key, lua.create_string(data)?)?;
+            }
+            host.set("savedTerrain", saved)?;
+        }
+        None => {}
     }
     // Four values each: the slot, the color, the material and the variant.
     let saved = lua.create_table()?;

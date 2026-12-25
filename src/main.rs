@@ -31,6 +31,7 @@ mod terrain;
 mod text;
 mod trig;
 mod typefaces;
+mod voxelgrid;
 
 use anyhow::{Context, Result, ensure};
 use clap::Parser;

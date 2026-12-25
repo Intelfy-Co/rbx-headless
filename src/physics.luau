@@ -10077,7 +10077,12 @@ return function(host, env, world, heartbeat, signal)
 				return Vector3.new(0, -s.Y, s.Z) * sixth
 			elseif shapeType == Enum.PartType.CornerWedge then
 				return Vector3.new(s.X / 8, -s.Y / 4, -s.Z / 8)
-			elseif shapeType == nil and p.ClassName ~= "TrussPart" and not p:IsA("FormFactorPart") then
+			elseif
+				shapeType == nil
+				and p.ClassName ~= "TrussPart"
+				and not p:IsA("FormFactorPart")
+				and not (p.ClassName == "MeshPart" and host.isDefaultHead(p))
+			then
 				host.limit("estimatedMass")
 			end
 			return zero
