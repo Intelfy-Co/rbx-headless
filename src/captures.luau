@@ -151,7 +151,8 @@ return function(host, env)
 		fire(svc, "CaptureBegan", Enum.CaptureType.Screenshot)
 		local id = tempId()
 		log({ kind = "screenshot", player = playerOf(player), contentId = id })
-		host.takePicture(playerOf(player), id, true)
+		-- With the game's interface and without Roblox's, as Studio takes it.
+		host.takePicture(playerOf(player), id, true, false)
 		task.delay(0, function()
 			fire(svc, "CaptureEnded", Enum.CaptureType.Screenshot)
 			onReady(id)
@@ -175,7 +176,7 @@ return function(host, env)
 			else nil
 		log({ kind = "screenshot", player = playerOf(player), capture = capture, uiCaptureMode = mode or Enum.UICaptureMode.None })
 		if capture then
-			infoOf(capture).picture = host.takePicture(playerOf(player), nil, mode == Enum.UICaptureMode.All)
+			infoOf(capture).picture = host.takePicture(playerOf(player), nil, mode == Enum.UICaptureMode.All, true)
 		end
 		task.delay(0, function()
 			fire(svc, "CaptureEnded", Enum.CaptureType.Screenshot)

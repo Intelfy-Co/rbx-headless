@@ -2825,6 +2825,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local world = c.game
 		local input = world:GetService("UserInputService")
 		local slots, watching = {}, {}
+		c.hotbar = slots
 		local function me()
 			return c.forward[c.player]
 		end
@@ -2862,6 +2863,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 			return p
 		end
+		c.syncHotbar = sync
 		local p = me()
 		if p then
 			p.ChildAdded:Connect(function(child)
@@ -2880,6 +2882,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if processed or io.UserInputType ~= Enum.UserInputType.Keyboard then
 				return
 			end
+			host.coreKey(c.player, io.KeyCode)
 			local index = table.find(HOTKEYS, io.KeyCode)
 			if not index and io.KeyCode ~= K.Backspace then
 				return
@@ -2907,6 +2910,15 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				h:EquipTool(tool)
 			end
 		end)
+	end
+	-- The tools of a client's player in the order of their slots.
+	function host.hotbar(me)
+		local c = clients[host.original(me)]
+		if not c or not c.hotbar then
+			return {}
+		end
+		c.syncHotbar()
+		return c.hotbar
 	end
 	function host.clientRuns(player)
 		local c = clients[player]

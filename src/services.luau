@@ -5728,8 +5728,9 @@ return function(host, env, heartbeat, signal)
 			TextChannel = { "OnIncomingMessage", "ShouldDeliverCallback" },
 		} do
 			for _, name in names do
-				property(class, name, function(o)
-					return callbacks[o] and callbacks[o][name]
+				host.isCallback[name] = true
+				property(class, name, function()
+					error(`{name} is a callback member of {class}; you can only set the callback value, get is not available`, 0)
 				end)
 				host.setter(class, name, function(o, fn)
 					if fn ~= nil and type(fn) ~= "function" then
@@ -5792,36 +5793,94 @@ return function(host, env, heartbeat, signal)
 			end
 			return nil
 		end
-		-- The client's OnIncomingMessage callbacks run in its context, TextChatService's
-		-- first. Properties set on a returned TextChatMessageProperties make a new message.
+		-- What Roblox's own chat scripts do in the default channels, where a place sets no
+		-- OnIncomingMessage of its own: a speaker's name in RBXGeneral takes their team's
+		-- color, or one that their name picks, as in a team's channel, behind "[Team]".
+		-- RBXSystem's lines are small and gray, or red with "Error" in their metadata.
+		-- A message that has window properties keeps its name as it is.
+		local NAMES = { "fd2943", "01a2ff", "02b857", "6b327c", "da8541", "f5cd30", "e8bac8", "d7c59a" }
+		local function nameColor(player)
+			local name, sum = player.Name, 0
+			for i = 1, #name do
+				local left = #name - i + 1 - (if #name % 2 == 1 then 1 else 0)
+				sum += if left % 4 >= 2 then -string.byte(name, i) else string.byte(name, i)
+			end
+			return NAMES[sum % 8 + 1]
+		end
+		local function usual(channel, m)
+			local name = channel.Name
+			local team = string.sub(name, 1, 7) == "RBXTeam"
+			if not (team or name == "RBXGeneral" or name == "RBXSystem") then
+				return m
+			end
+			local original = host.original(channel)
+			if not original or not original.Parent or original.Parent.Name ~= "TextChannels" then
+				return m
+			end
+			local data = dataOf(m)
+			if name == "RBXSystem" then
+				data.Text = if string.find(m.Metadata, "Error", 1, true)
+					then `<font color="#f74b52">{m.Text}</font>`
+					else `<font color='#d4d4d4' weight='600' size="12">{m.Text}</font>`
+			else
+				local speaker = m.TextSource and players:GetPlayerByUserId(m.TextSource.UserId)
+				if not speaker or m.ChatWindowMessageProperties then
+					return m
+				end
+				local color = if speaker.Neutral then nameColor(speaker) else speaker.TeamColor.Color:ToHex()
+				data.PrefixText = `<font color="#{color}">{if team then "[Team] " else ""}{m.PrefixText}</font>`
+			end
+			local new = message(data, m.TextChannel, m.TextSource)
+			new.ChatWindowMessageProperties = m.ChatWindowMessageProperties
+			return new
+		end
+		-- A message on its way into a client's chat. TextChatService's OnIncomingMessage
+		-- runs first, in the client's context: what is set in properties it returns makes
+		-- a new message. OnChatWindowAdded follows for one that the window will show, and
+		-- the properties it returns say how it looks there. The channel's own
+		-- OnIncomingMessage, or the usual one of a default channel, comes last.
 		local function incoming(player, service, channel, m)
-			for _, o in { service, channel } do
-				local fn = o and callbacks[o] and callbacks[o].OnIncomingMessage
+			local function asked(o, name)
+				local fn = o and callbacks[o] and callbacks[o][name]
+				local props
 				if fn then
-					local result
 					host.onClient(player, function()
-						result = table.pack(fn(m))
+						props = (fn(m))
 					end)
-					local props = result and result[1]
-					if typeof(props) == "Instance" and props:IsA("TextChatMessageProperties") then
-						local data = dataOf(m)
-						for k in defaults.TextChatMessageProperties do
-							local set, v = pcall(host.rawGet, props, k)
-							if set then
-								data[k] = v
-							end
+				end
+				return fn, if typeof(props) == "Instance" and props:IsA("TextChatMessageProperties") then props else nil
+			end
+			local function changed(props)
+				if props then
+					local data, window = dataOf(m), m.ChatWindowMessageProperties
+					for k in defaults.TextChatMessageProperties do
+						local set, v = pcall(host.rawGet, props, k)
+						if set and v ~= "" then
+							data[k] = v
 						end
-						m = message(data, m.TextChannel, m.TextSource)
 					end
+					m = message(data, m.TextChannel, m.TextSource)
+					m.ChatWindowMessageProperties = window
 				end
 			end
-			return m
+			local _, props = asked(service, "OnIncomingMessage")
+			changed(props)
+			local config = service and service:FindFirstChildOfClass("ChatWindowConfiguration")
+			if service and (config == nil or config.Enabled) then
+				_, props = asked(service, "OnChatWindowAdded")
+				if props and props:IsA("ChatWindowMessageProperties") then
+					m.ChatWindowMessageProperties = props
+				end
+			end
+			local own
+			own, props = asked(channel, "OnIncomingMessage")
+			changed(props)
+			return if own then m else usual(channel, m)
 		end
-		-- A message about to show in a client's chat window, and as a bubble when its
-		-- speaker has a character there, runs the display callbacks in that client's
-		-- context. A configuration under TextChatService with Enabled off hides either.
-		-- Nothing is drawn, so the properties a callback returns are not applied.
-		-- DisplayBubble's message has an adornee and shows as a bubble only.
+		-- A message that shows as a bubble, when its speaker has a character, runs that
+		-- callback in the client's context, unless BubbleChatConfiguration is off. The
+		-- bubble is not drawn, so the properties returned are not applied.
+		-- DisplayBubble's message has an adornee.
 		local function display(player, service, m, adornee)
 			local fns = service and callbacks[service]
 			if not fns then
@@ -5830,11 +5889,6 @@ return function(host, env, heartbeat, signal)
 			local function shows(class)
 				local config = service:FindFirstChildOfClass(class)
 				return config == nil or config.Enabled
-			end
-			if not adornee and fns.OnChatWindowAdded and shows("ChatWindowConfiguration") then
-				host.onClient(player, function()
-					fns.OnChatWindowAdded(m)
-				end)
 			end
 			local source = m.TextSource
 			local speaker = source and service.Parent:GetService("Players"):GetPlayerByUserId(source.UserId)
@@ -5847,6 +5901,7 @@ return function(host, env, heartbeat, signal)
 		local function receive(player, service, channel, m)
 			m = incoming(player, service, channel, m)
 			display(player, service, m)
+			host.chatShown(player, m)
 			if service then
 				host.event(service, "MessageReceived"):fire(m)
 			end
@@ -5915,14 +5970,39 @@ return function(host, env, heartbeat, signal)
 			return found
 		end
 		local Status = Enum.TextChatMessageStatus
-		method("TextChannel", "SendAsync", function(channel, text, metadata)
-			if type(text) ~= "string" then
-				error(`Unable to cast {typeof(text)} to string`, 2)
+		-- A line of Roblox's own in a client's RBXSystem channel.
+		local function notice(player, text, metadata)
+			local folder = game:GetService("TextChatService"):FindFirstChild("TextChannels")
+			local system = folder and folder:FindFirstChild("RBXSystem")
+			if system and system:IsA("TextChannel") then
+				deliver(player, system, nil, {
+					Text = text,
+					Metadata = metadata,
+					MessageId = nextId(),
+					Timestamp = env.DateTime.now(),
+					Status = Status.Success,
+				})
 			end
+		end
+		local SIGNS = { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" }
+		local function escaped(text)
+			return (string.gsub(text, "[&<>]", SIGNS))
+		end
+		-- The times of each player's messages of the last 30 seconds: 10 may go through.
+		local recent = {}
+		-- Send a message, telling what the caller sees at once and, once done, its end.
+		local function send(channel, text, metadata, sentNow)
+			if type(text) ~= "string" then
+				error(`Unable to cast {typeof(text)} to string`, 3)
+			end
+			-- Spaces around the text go and every other blank becomes one. It is markup
+			-- from here on, so its signs are escaped.
+			local typed = string.match(string.gsub(text, "%s", " "), "^ *(.-) *$")
+			text = escaped(typed)
 			metadata = if metadata == nil then "" else tostring(metadata)
 			local player = clientPlayer(channel)
 			if not player then
-				error("SendAsync can only be called from a client", 2)
+				error("SendAsync can only be called from a client", 3)
 			end
 			local service = channel:FindFirstAncestorOfClass("TextChatService")
 			local original = host.original(channel)
@@ -5933,9 +6013,10 @@ return function(host, env, heartbeat, signal)
 				Metadata = metadata,
 				MessageId = nextId(),
 				Timestamp = env.DateTime.now(),
-				PrefixText = player.DisplayName,
+				PrefixText = player.DisplayName .. ":",
 				Status = Status.Sending,
 			}
+			local own = host.clientCopy(player, player)
 			local matched = if source and source.CanSend then commands(original, text) else {}
 			-- A command that sinks the message triggers with its full text, and then only
 			-- sinking commands trigger. Delivering commands trigger with their alias.
@@ -5962,22 +6043,35 @@ return function(host, env, heartbeat, signal)
 			end
 			if #sinking > 0 then
 				trigger(sinking, false, true)
+				host.event(own, "Chatted"):fire(text)
 				env.task.wait()
 				trigger(sinking, true, true)
+				host.event(player, "Chatted"):fire(text)
 				data.Status = Status.Success
 				return message(data, channel, mine)
 			end
 			trigger(matched, false, false)
-			local sending = message(data, channel, mine)
+			local sending = incoming(player, service, channel, message(data, channel, mine))
 			if service then
 				host.event(service, "SendingMessage"):fire(sending)
 			end
-			display(player, service, incoming(player, service, channel, sending))
+			display(player, service, sending)
+			host.chatShown(player, sending)
+			sentNow(sending)
 			env.task.wait()
 			trigger(matched, true, false)
-			local function fail(status)
-				data.Status = status
-				return message(data, channel, mine)
+			-- The sender hears of a message that did not go through, without its text.
+			local function fail(status, text, metadata)
+				data.Status, data.Text, data.Timestamp = status, "", env.DateTime.now()
+				local m = message(data, channel, mine)
+				if own.Parent then
+					m = receive(player, service, channel, m)
+					if text then
+						notice(player, text, metadata)
+					end
+					host.event(own, "Chatted"):fire(m.Text)
+				end
+				return m
 			end
 			if not original or not original:IsDescendantOf(game) or player.Parent ~= players then
 				return fail(Status.Unknown)
@@ -5985,22 +6079,59 @@ return function(host, env, heartbeat, signal)
 				return fail(Status.InvalidTextChannelPermissions)
 			elseif disabled(player.UserId) then
 				return fail(Status.InvalidPrivacySettings)
-			elseif #metadata > 200 then
-				data.Text, data.Metadata = "", ""
-				return fail(Status.Unknown)
 			end
-			table.insert(headless.chatMessages, { channel = original, userId = player.UserId, text = text, metadata = metadata })
-			host.event(player, "Chatted"):fire(text)
-			data.Status = Status.Success
+			local now, times = host.clock(), recent[player] or {}
+			recent[player] = times
+			while times[1] and now - times[1] >= 30 do
+				table.remove(times, 1)
+			end
+			if #times >= 10 then
+				return fail(
+					Status.Floodchecked,
+					"You must wait before sending another message.",
+					"Roblox.MessageStatus.Warning.Floodchecked"
+				)
+			elseif #text > 200 then
+				return fail(
+					Status.MessageTooLong,
+					"Your message exceeds the maximum message length.",
+					"Roblox.MessageStatus.Warning.MessageTooLong"
+				)
+			end
+			table.insert(times, now)
+			table.insert(headless.chatMessages, { channel = original, userId = player.UserId, text = typed, metadata = metadata })
 			local function as(to)
 				local copy = table.clone(data)
-				copy.Text = mask(text, player.UserId, to)
+				copy.Text = escaped(mask(typed, player.UserId, to))
+				copy.Status, copy.Timestamp = Status.Success, env.DateTime.now()
 				return copy
 			end
-			local result = deliver(player, original, source, as(player.UserId))
+			host.event(player, "Chatted"):fire(text)
 			local requester = original.DirectChatRequester
 			local check = callbacks[original] and callbacks[original].ShouldDeliverCallback
-			local serverMessage = check and message(as(nil), original, source)
+			local serverMessage
+			if check then
+				-- The callback's own message is still on its way, and escaped once more.
+				local on = as(nil)
+				on.Status, on.Text = Status.Sending, escaped(on.Text)
+				serverMessage = message(on, original, source)
+			end
+			-- Only true lets it through, to its sender as to the others.
+			local function passes(target)
+				local ok
+				if not check then
+					return true
+				end
+				host.onServer(function()
+					ok = check(serverMessage, target)
+				end)
+				return ok == true
+			end
+			local result
+			if passes(source) then
+				result = deliver(player, original, source, as(player.UserId))
+				host.event(own, "Chatted"):fire(if result then result.Text else text)
+			end
 			for _, target in original:GetChildren() do
 				local to = target:IsA("TextSource") and players:GetPlayerByUserId(target.UserId)
 				if not to or to == player or disabled(to.UserId) or (muted[to] and muted[to][player.UserId]) then
@@ -6009,18 +6140,42 @@ return function(host, env, heartbeat, signal)
 				if requester and disabled(requester.UserId) then
 					continue
 				end
-				if check then
-					local ok
-					host.onServer(function()
-						ok = check(serverMessage, target)
-					end)
-					if not ok then
-						continue
-					end
+				if not passes(target) then
+					continue
 				end
 				deliver(to, original, source, as(to.UserId))
 			end
-			return result or message(data, channel, mine)
+			return result or sending
+		end
+		-- The message comes back at once, on its way. For a command that sinks it, Studio
+		-- never answers.
+		method("TextChannel", "SendAsync", function(channel, text, metadata)
+			local thread, now, waiting = coroutine.running(), nil, false
+			local function sentNow(m)
+				now = m
+				if waiting then
+					env.task.spawn(thread, m)
+				end
+			end
+			local failed
+			env.task.spawn(function()
+				local ok, e = pcall(send, channel, text, metadata, sentNow)
+				if not ok then
+					failed = { e }
+					if waiting and not now then
+						now = true
+						env.task.spawn(thread, nil)
+					end
+				end
+			end)
+			if not now and not failed then
+				waiting = true
+				now = coroutine.yield()
+			end
+			if failed then
+				error(failed[1], 0)
+			end
+			return now
 		end)
 		method("TextChannel", "DisplaySystemMessage", function(channel, text, metadata)
 			if type(text) ~= "string" then
@@ -6042,7 +6197,7 @@ return function(host, env, heartbeat, signal)
 			}, channel, nil)
 			return receive(player, channel:FindFirstAncestorOfClass("TextChatService"), channel, m)
 		end)
-		local function addSource(channel, player)
+		local function addSource(channel, player, silent)
 			local found = sourceOf(channel, player.UserId)
 			if found then
 				return found, false
@@ -6050,6 +6205,9 @@ return function(host, env, heartbeat, signal)
 			local source = Instance.new("TextSource")
 			source.Name = player.DisplayName
 			source.UserId = player.UserId
+			if silent then
+				source.CanSend = false
+			end
 			source.Parent = channel
 			return source, true
 		end
@@ -6206,6 +6364,10 @@ return function(host, env, heartbeat, signal)
 			if general and general:IsA("TextChannel") then
 				addSource(general, player)
 			end
+			local system = chat:FindFirstChild("TextChannels") and chat.TextChannels:FindFirstChild("RBXSystem")
+			if system and system:IsA("TextChannel") then
+				addSource(system, player, true)
+			end
 		end
 		-- Team channels follow the team colors in use, with a TextSource for every
 		-- non-neutral player of that color. They update a moment after a change.
@@ -6254,6 +6416,7 @@ return function(host, env, heartbeat, signal)
 				end)
 			end
 		end
+		local lastTeam = {}
 		for _, key in { "Team", "Neutral", "TeamColor", "Parent" } do
 			local previous = host.afterWrite[key]
 			host.afterWrite[key] = function(o, ...)
@@ -6261,6 +6424,13 @@ return function(host, env, heartbeat, signal)
 					previous(o, ...)
 				end
 				local class = o.ClassName
+				if key == "Team" and class == "Player" and not host.original(o) and host.clientRuns(o) then
+					local team = o.Team
+					if team and lastTeam[o] ~= team then
+						env.task.defer(notice, o, `You are now on the '{escaped(team.Name)}' team.`, "Roblox.Team.Success.NowInTeam")
+					end
+					lastTeam[o] = team
+				end
 				if (class == "Team" or (class == "Player" and key ~= "Parent")) and not host.original(o) then
 					queueTeamChannels()
 				end
@@ -6270,21 +6440,21 @@ return function(host, env, heartbeat, signal)
 
 		-- Default commands. /team and /whisper move the chat bar to the team or whisper
 		-- channel, kept here and in the client's ChatInputBarConfiguration when it has
-		-- one. /mute and /unmute stop or restart delivery from a user to this client.
-		-- The others only sink the message: they act on the chat window.
+		-- one. /mute and /unmute stop or restart delivery from a user to this client, and
+		-- /clear empties its chat window. Lines in RBXSystem answer, as in Studio.
 		local builtin, targets = {}, {}
 		if chat.CreateDefaultCommands and not chat:FindFirstChild("TextChatCommands") then
 			local folder = Instance.new("Folder")
 			folder.Name = "TextChatCommands"
 			for _, spec in {
-				{ "RBXClearCommand", "/clear", "/cls" },
+				{ "RBXClearCommand", "/clear", "/cls", "clear" },
 				{ "RBXConsoleCommand", "/console", "" },
-				{ "RBXEmoteCommand", "/emote", "/e" },
-				{ "RBXHelpCommand", "/help", "/?" },
+				{ "RBXEmoteCommand", "/emote", "/e", "emote" },
+				{ "RBXHelpCommand", "/help", "/?", "help" },
 				{ "RBXMuteCommand", "/mute", "/m", "mute" },
 				{ "RBXTeamCommand", "/team", "/t", "team" },
 				{ "RBXUnmuteCommand", "/unmute", "/um", "unmute" },
-				{ "RBXVersionCommand", "/version", "/v" },
+				{ "RBXVersionCommand", "/version", "/v", "version" },
 				{ "RBXWhisperCommand", "/whisper", "/w", "whisper" },
 			} do
 				local cmd = Instance.new("TextChatCommand")
@@ -6295,17 +6465,17 @@ return function(host, env, heartbeat, signal)
 			folder.Parent = chat
 		end
 		local function argument(text)
-			return string.match(text, "^%S+%s+(.-)%s*$") or ""
+			return string.match(text, "^%S+ (%S*)") or ""
 		end
 		-- "@Name" names a user by Name; anything else by DisplayName, then Name.
-		local function named(text, except)
+		local function named(text)
 			local lower = string.lower(text)
 			local byName = string.sub(lower, 1, 1) == "@"
 			for _, pass in { "DisplayName", "Name" } do
 				for _, p in players:GetPlayers() do
 					local key = if byName then "Name" else pass
 					local want = if byName then string.sub(lower, 2) else lower
-					if p ~= except and string.lower(p[key]) == want then
+					if string.lower(p[key]) == want then
 						return p
 					end
 				end
@@ -6321,17 +6491,54 @@ return function(host, env, heartbeat, signal)
 				bar.TargetTextChannel = copy
 			end
 		end
+		local HELP = table.concat({
+			"These are the basic chat commands:",
+			"/clear or /cls: clear messages in chat window ",
+			"/mute &lt;speaker&gt; : mute a speaker.",
+			"/online : number of users you can chat with in this channel.",
+			"/team &lt;message&gt; or /t &lt;message&gt; : send a team chat to people on your team.",
+			"/unmute &lt;speaker&gt; : unmute a speaker.",
+			"/whisper &lt;speaker&gt; or /w &lt;speaker&gt; : open private message channel with speaker.",
+		}, "\n")
 		function onClientCommand(player, cmd, text)
 			local kind = builtin[cmd]
-			if kind == "team" then
+			local function answer(text, metadata)
+				notice(player, text, "Roblox." .. metadata)
+			end
+			if kind == "clear" then
+				host.chatCleared(player)
+			elseif kind == "emote" then
+				if argument(text) == "" then
+					answer("Emote does not exist.", "Emote.Error.DoesNotExist")
+				end
+			elseif kind == "version" then
+				answer("4.3.2 (lua-apps)", "Version.Info.Success")
+			elseif kind == "help" then
+				answer(HELP, "Help.Info")
+			elseif kind == "whisper" then
+				local name = argument(text)
+				local who = named(name)
+				if who == player then
+					answer("You cannot whisper to yourself.", "Whisper.Error.CannotWhisperToSelf")
+				elseif not who and name ~= "" then
+					answer(`User '{name}' does not exist.`, "Whisper.Error.TargetDoesNotExist")
+				end
+			elseif kind == "team" then
 				local folder = chat:FindFirstChild("TextChannels")
 				local team = not player.Neutral and folder and folder:FindFirstChild("RBXTeam" .. player.TeamColor.Name)
 				if team and sourceOf(team, player.UserId) then
 					setTarget(player, team)
+				elseif player.Neutral then
+					answer("You cannot team chat if you are not on a team.", "Team.Error.CannotTeamChatIfNotInTeam")
 				end
 			elseif kind == "mute" or kind == "unmute" then
-				local who = named(argument(text), player)
-				if who then
+				local who = named(argument(text))
+				local titled = if kind == "mute" then "Mute" else "Unmute"
+				if not who then
+					answer(`User '{argument(text)}' does not exist.`, titled .. ".Error.PlayerNotFound")
+				elseif who == player then
+					answer("You cannot mute yourself.", titled .. ".Error.CannotMuteSelf")
+				else
 					muted[player] = muted[player] or {}
 					muted[player][who.UserId] = if kind == "mute" then true else nil
 				end
@@ -6339,8 +6546,8 @@ return function(host, env, heartbeat, signal)
 		end
 		function onServerCommand(player, cmd, text)
 			local folder = chat:FindFirstChild("TextChannels")
-			local who = builtin[cmd] == "whisper" and folder and named(argument(text), player)
-			if not who then
+			local who = builtin[cmd] == "whisper" and folder and named(argument(text))
+			if not who or who == player then
 				return
 			end
 			local name = `RBXWhisper:{math.min(player.UserId, who.UserId)}_{math.max(player.UserId, who.UserId)}`
@@ -6375,7 +6582,7 @@ return function(host, env, heartbeat, signal)
 					o:Destroy()
 				end
 			end
-			muted[player], targets[player] = nil, nil
+			muted[player], targets[player], recent[player], lastTeam[player] = nil, nil, nil, nil
 		end)
 		do
 			-- The default chat input bar takes focus on a client from / or its
@@ -6391,6 +6598,10 @@ return function(host, env, heartbeat, signal)
 					host.event(bar, "IsFocused"):fire()
 					host.event(bar, "Changed"):fire("IsFocused")
 				end
+			end
+			function host.chatFocused(input)
+				local held = barFocus[input]
+				return held ~= nil and held.Enabled
 			end
 			function host.chatBarKey(world, input, key, down)
 				local bar = world:GetService("TextChatService"):FindFirstChildOfClass("ChatInputBarConfiguration")
@@ -6448,7 +6659,7 @@ return function(host, env, heartbeat, signal)
 				or (chat:FindFirstChild("TextChannels") and chat.TextChannels:FindFirstChild("RBXGeneral"))
 			assert(channel, "No channel given and no RBXGeneral channel")
 			local copy = assert(host.clientCopy(player, channel), "The channel is not replicated to this client")
-			return copy:SendAsync(text)
+			return send(copy, text, nil, function() end)
 		end
 
 		-- Legacy chat. Chat:Chat fires Chatted where it is called; from the server the

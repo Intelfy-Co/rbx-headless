@@ -110,7 +110,7 @@ fn tools() -> Vec<Value> {
     add(
         "take_screenshot",
         "Draw what a player sees, the world from their camera with their interface over it, and return it as a PNG image. world:false leaves the world out, and interface:false the interface. With path it is also kept in the directory given to mcp --screenshots.",
-        json!({"userId":id,"scale":{"type":"number","minimum":0.1,"maximum":4},"world":{"type":"boolean"},"interface":{"type":"boolean"},"path":text}),
+        json!({"userId":id,"scale":{"type":"number","minimum":0.1,"maximum":4},"world":{"type":"boolean"},"interface":{"type":"boolean"},"core":{"type":"boolean"},"path":text}),
         &[],
     );
     add(
