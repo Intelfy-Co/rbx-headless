@@ -776,6 +776,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 687. [x] **Notices that mean something.** (#118) A run reports `approximateLayout` only for layouts of the kinds that can differ from Studio, and `estimatedMass` only for parts whose shape it does not know. Reading any position or center of mass used to raise them.
 688. [x] **Long plays of large games.** (#118) Four of five real games, with vehicles, animated bots or effects, play 1.6 to 2.7 times as fast, and one as fast as before. A script's motor speeds, torques and forces, written every frame, no longer make every joint in the world anew, a part with no joints comes and goes without regrouping the world, and an assembly is walked once for all its parts.
 689. [x] **What an owner's client turns itself.** (#118) When a client turns a joint of an assembly its player owns, only the assembly's root is sent, and the server's own joints place the rest there. Each part used to land on the server where the client had it.
+690. [x] **Property writes.** Setting a property takes about half the time: only the code that has to do with that property and class runs. Suites that animate many parts every frame finish 17 to 27% sooner.
+691. [x] **Large EditableMeshes.** Adding faces, merging vertices, finding neighbors and working out normals no longer search the whole mesh each time. Building a mesh of 16,200 triangles and taking its picture took 25 seconds and takes under one.
 
 ## Keeping it current
 

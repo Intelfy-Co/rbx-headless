@@ -28047,3 +28047,55 @@ fn joints_follow_what_is_written_every_frame() {
         0,
     );
 }
+
+#[test]
+fn large_editable_meshes_are_quick() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r##"
+        local mesh = game:GetService("AssetService"):CreateEditableMesh()
+        local N, ids = 90, {}
+        for x = 0, N do
+        	ids[x] = {}
+        	for z = 0, N do
+        		ids[x][z] = mesh:AddVertex(Vector3.new(x / 9, math.sin(x / 9) * math.cos(z / 9), z / 9))
+        	end
+        end
+        for x = 0, N - 1 do
+        	for z = 0, N - 1 do
+        		mesh:AddTriangle(ids[x][z], ids[x][z + 1], ids[x + 1][z])
+        		mesh:AddTriangle(ids[x + 1][z], ids[x][z + 1], ids[x + 1][z + 1])
+        	end
+        end
+        local part = game:GetService("AssetService"):CreateMeshPartAsync(Content.fromObject(mesh))
+        part.Anchored, part.Position, part.Parent = true, Vector3.new(0, 5, 0), workspace
+        local player = game.Players:GetPlayers()[1]
+        headless.client(player, [==[
+        	workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+        	workspace.CurrentCamera.CFrame = CFrame.lookAt(Vector3.new(0, 15, 12), Vector3.new(0, 5, 0))
+        ]==])
+        assert(headless.screenshot(player).Pixels)
+        -- Each vertex within is in six faces, and each face within meets three others by an edge.
+        assert(#mesh:GetVertexFaces(ids[4][4]) == 6 and #mesh:GetAdjacentFaces(mesh:GetVertexFaces(ids[4][4])[1]) == 3)
+        -- Those that share a place merge into the oldest, however many there are.
+        local loose = game:GetService("AssetService"):CreateEditableMesh()
+        local first = {}
+        for i = 0, 29999 do
+        	local id = loose:AddVertex(Vector3.new(i % 10000, i // 10000 * 0.02, 0))
+        	first[i % 10000] = first[i % 10000] or id
+        end
+        local merged, n = loose:MergeVertices(0.05), 0
+        for id, into in merged do
+        	n += 1
+        	assert(into == first[loose:GetPosition(into).X] and id ~= into)
+        end
+        assert(n == 20000 and #loose:GetVertices() == 10000)
+        "##,
+        ],
+        0,
+    );
+}

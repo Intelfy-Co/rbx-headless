@@ -1462,8 +1462,9 @@ return function(host, env, world, heartbeat, signal)
 		-- One that names the keys it wants hears of no others. Each key's list is in the
 		-- order they came, whether they named it or not.
 		local heard = {}
-		function host.watchChanges(fn, keys)
-			table.insert(listeners, { fn = fn, keys = keys })
+		-- `wants` says whether it can ever care for a key of a class.
+		function host.watchChanges(fn, keys, wants)
+			table.insert(listeners, { fn = fn, keys = keys, wants = wants })
 			heard = {}
 		end
 		function host.noteChange(o, key)
@@ -1471,15 +1472,21 @@ return function(host, env, world, heartbeat, signal)
 		end
 		onQuery = function(o, key)
 			host.tidied()
-			local list = heard[key]
+			local class = host.classOf(o)
+			local lists = heard[key]
+			if not lists then
+				lists = {}
+				heard[key] = lists
+			end
+			local list = lists[class]
 			if not list then
 				list = {}
 				for _, each in listeners do
-					if not each.keys or each.keys[key] then
+					if (not each.keys or each.keys[key]) and (not each.wants or each.wants(class, key)) then
 						table.insert(list, each.fn)
 					end
 				end
-				heard[key] = list
+				lists[class] = list
 			end
 			for _, fn in list do
 				fn(o, key)
@@ -1701,6 +1708,10 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	local function readExtra(obj, k) end
 	local function writeExtra(obj, k, v) end
+	-- The keys that writeExtra and host.deviceWrite do something for: a write of any other
+	-- skips them. Whoever adds to either names its keys here.
+	local extraKeys = { AssemblyLinearVelocity = true, Health = true }
+	host.deviceKeys = {}
 	local tracked = { CFrame = true, Size = true, Shape = true, CanCollide = true, CanQuery = true, CollisionFidelity = true, PhysicsData = true }
 	-- Instance methods that change the tree cannot run in a parallel phase.
 	local unsafeInParallel = { Destroy = true, ClearAllChildren = true, SetAttribute = true, AddTag = true, RemoveTag = true, Clone = true }
@@ -1980,11 +1991,14 @@ return function(host, env, world, heartbeat, signal)
 		return get(obj, k)
 	end
 	mt.__newindex = function(obj, k, v)
-		local refusal, decided = host.guardCheck(obj, k, true)
-		if refusal then
-			error(refusal, 2)
-		elseif not decided and inParallel() then
-			error(`Property {obj.ClassName}.{k} is not safe to write in parallel`, 2)
+		local phases = host.phases
+		if phases and phases.guarded then
+			local refusal, decided = host.guardCheck(obj, k, true)
+			if refusal then
+				error(refusal, 2)
+			elseif not decided and inParallel() then
+				error(`Property {obj.ClassName}.{k} is not safe to write in parallel`, 2)
+			end
 		end
 		local old = removed[obj]
 		if k == "Parent" and v and not old and host.hasLeft and host.hasLeft(obj) and get(obj, k) == nil then
@@ -2013,7 +2027,7 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		local spun = k == "AssemblyAngularVelocity" and signals[obj] and obj[k]
-		if host.deviceWrite and host.deviceWrite(obj, k, v) then
+		if host.deviceKeys[k] and host.deviceWrite and host.deviceWrite(obj, k, v) then
 			if spun then
 				onQuery(obj, k)
 				if spun ~= v then
@@ -2029,7 +2043,7 @@ return function(host, env, world, heartbeat, signal)
 			kept = obj:IsA(kept)
 			was = if kept then obj[k] else nil
 		end
-		if writeExtra(obj, k, v) then
+		if extraKeys[k] and writeExtra(obj, k, v) then
 			if kept and obj[k] ~= was then
 				host.announce(obj, k, v, was)
 			end
@@ -2082,7 +2096,9 @@ return function(host, env, world, heartbeat, signal)
 			same = true
 		end
 		set(obj, k, v)
-		if sent and not (same and prior == get(obj, k)) then
+		-- A number or the like that was there already is there still.
+		same = same and (type(v) ~= "userdata" and prior == v or prior == get(obj, k))
+		if sent and not same then
 			host.replicate(obj, k)
 		end
 		if k == "Parent" then
@@ -2101,7 +2117,7 @@ return function(host, env, world, heartbeat, signal)
 			onQuery(obj, "Position")
 		end
 		onQuery(obj, k)
-		if signals[obj] and not (known and prior == get(obj, k)) then
+		if signals[obj] and not (known and (same or prior == get(obj, k))) then
 			host.announce(obj, k, v, prior)
 		end
 		local hook = after[k]
@@ -7564,13 +7580,14 @@ return function(host, env, world, heartbeat, signal)
 			if host.winding == o then
 				return
 			end
+			local class = host.classOf(o)
 			-- Each world follows its own instances. What joins or leaves a client's comes
 			-- by host.adopt.
 			if client then
 				if host.own.home[o] ~= client and not bodyIn(o) then
 					return
 				end
-			elseif host.anyClient and not MOVERS[o.ClassName] and (host.copies[o] or host.own.home[o]) then
+			elseif host.anyClient and not MOVERS[class] and (host.copies[o] or host.own.home[o]) then
 				-- But a client's movers act on the loose parts its player owns.
 				return
 			end
@@ -7581,19 +7598,19 @@ return function(host, env, world, heartbeat, signal)
 				regroup()
 			end
 			if
-				KINDS[o.ClassName]
-				or MOVERS[o.ClassName]
-				or o.ClassName == "Attachment"
-				or o.ClassName == "NoCollisionConstraint"
-				or o.ClassName == "LineForce"
-				or (o.ClassName == "AnimationConstraint" and key ~= "Transform")
+				KINDS[class]
+				or MOVERS[class]
+				or class == "Attachment"
+				or class == "NoCollisionConstraint"
+				or class == "LineForce"
+				or (class == "AnimationConstraint" and key ~= "Transform")
 			then
 				rejoining = rejoining or remakes(o, key)
 				if engaged then
 					wake()
 				end
 			end
-			if host.hinges.kinds[o.ClassName] and key ~= "BaseAngle" then
+			if host.hinges.kinds[class] and key ~= "BaseAngle" then
 				rejoining = true
 				if engaged then
 					wake()
@@ -10121,20 +10138,30 @@ return function(host, env, world, heartbeat, signal)
 		local derived = {}
 		local function derive(class, keys)
 			for key, entry in keys do
-				derived[key] = derived[key] or {}
-				table.insert(derived[key], { class = class, read = entry[1], write = entry[2] })
+				derived[key] = derived[key] or { list = {}, of = {} }
+				table.insert(derived[key].list, { class = class, read = entry[1], write = entry[2] })
+				derived[key].of, extraKeys[key] = {}, true
 			end
 		end
 		local function entryFor(o, k)
-			local list = derived[k]
-			if list then
-				for _, entry in list do
+			local all = derived[k]
+			if not all then
+				return nil
+			end
+			-- What each class has under the key, once asked for.
+			local class = host.classOf(o)
+			local found = all.of[class]
+			if found == nil then
+				found = false
+				for _, entry in all.list do
 					if o:IsA(entry.class) then
-						return entry
+						found = entry
+						break
 					end
 				end
+				all.of[class] = found
 			end
-			return nil
+			return found or nil
 		end
 		local function expect(k, kind, v)
 			if typeof(v) ~= kind then

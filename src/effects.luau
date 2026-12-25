@@ -43,12 +43,18 @@ return function(host, env, heartbeat)
 			and call(parent, "FindFirstAncestorOfClass", "Workspace") ~= nil
 	end
 	local advance
-	local function settings(e, state)
+	-- What a write of its own can change, which leaves where it is and what pushes it.
+	local OWN = { Enabled = true, Rate = true, TimeScale = true, Lifetime = true }
+	local function settings(e, state, key)
 		state.enabled, state.rate = raw(e, "Enabled") == true, math.max(raw(e, "Rate"), 0)
 		state.scale, state.life = math.clamp(raw(e, "TimeScale"), 0, 1), raw(e, "Lifetime")
-		state.inWorld = inWorld(e)
+		if not OWN[key] then
+			state.inWorld = inWorld(e)
+		end
 		if state.seen then
-			state.forces = sparks.forces(e)
+			if not OWN[key] then
+				state.forces = sparks.forces(e)
+			end
 			-- Particles start where the emitter is at the time.
 			flowing[e] = if state.inWorld and state.enabled and state.rate > 0 then state else nil
 			if flowing[e] and not flowTick then
@@ -80,7 +86,7 @@ return function(host, env, heartbeat)
 		return p
 	end
 	-- Moves an emitter's state to now with the settings it had, then reads them again.
-	function advance(e, state)
+	function advance(e, state, key)
 		-- A destroyed emitter has left its DataModel and holds nothing.
 		if host.isDestroyed(e) then
 			emitters[e] = nil
@@ -127,7 +133,7 @@ return function(host, env, heartbeat)
 				sparks.settle(kept, state.forces, c1, state.pose)
 			end
 		end
-		settings(e, state)
+		settings(e, state, key)
 		if not state.inWorld then
 			table.clear(state.particles)
 		end
@@ -219,7 +225,7 @@ return function(host, env, heartbeat)
 				end
 			end
 		elseif state and WATCHED[key] then
-			advance(o, state)
+			advance(o, state, key)
 		end
 		if key ~= "Parent" then
 			return

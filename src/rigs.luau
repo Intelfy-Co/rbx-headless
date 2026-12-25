@@ -90,6 +90,7 @@ return function(host, env)
 		end)
 		local types = {}
 		local previous = host.deviceWrite
+		host.deviceKeys.NodeType = true
 		function host.deviceWrite(o, k, v)
 			if k == "NodeType" and o.ClassName == "AnimationNodeDefinition" then
 				types[o] = o.NodeType

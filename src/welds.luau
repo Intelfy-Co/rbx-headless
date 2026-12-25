@@ -10,6 +10,8 @@ return function(host, env)
 	local set = host.rawSet
 	-- The joints on each part, the parts of each joint, and WeldConstraints' offsets.
 	local on, endsOf, offsets, scanned = {}, {}, {}, {}
+	-- Parts looked at since their world's joints were found: with none on one, it has none.
+	local free = setmetatable({}, { __mode = "k" })
 	-- When each joint last came to join its parts, since the newest of a pair holds.
 	local since, count = {}, 0
 	-- A client's joints that the server does not have, or whose parts it does not, and
@@ -407,12 +409,16 @@ return function(host, env)
 	-- A script placed a part, by its CFrame or, alone, by its Position or turn.
 	-- Returns whether the write is done.
 	function host.weldWrite(part, cf, alone)
+		if free[part] and not on[part] then
+			return false
+		end
 		local root = worldOf(part)
 		if not root then
 			return false
 		end
 		scan(root)
 		if not on[part] then
+			free[part] = true
 			return false
 		end
 		-- The server sends where each part of an assembly went, so what it sends only
@@ -510,6 +516,12 @@ return function(host, env)
 	end
 	local PLACED = { C0 = true, C1 = true, IsKinematic = true }
 	local ENDS = { Part0 = true, Part1 = true, Attachment0 = true, Attachment1 = true }
+	local HEARD = { Anchored = true }
+	for _, keys in { DECIDES, ENDS, PLACED } do
+		for key in keys :: any do
+			HEARD[key] = true
+		end
+	end
 	host.watchChanges(function(o, key)
 		if DECIDES[key] and (next(kept) or next(sides)) and host.regroups(o, key) then
 			kept, sides = {}, {}
@@ -539,6 +551,7 @@ return function(host, env)
 				end
 			end
 			if o:IsA("BasePart") then
+				free[o] = nil
 				visit(o)
 			elseif o:IsA("Attachment") then
 				return
@@ -576,5 +589,5 @@ return function(host, env)
 				settle(j)
 			end
 		end
-	end)
+	end, HEARD)
 end

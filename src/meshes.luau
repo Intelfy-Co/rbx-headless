@@ -84,14 +84,29 @@ return function(host, env)
 		s[COLOR][id] = { value = c, alpha = a }
 		return id
 	end
-	-- The first face found using a vertex lends its corner's attributes.
-	local function cornerOf(s, v, skip)
-		for fid, f in s[FACE] do
-			if fid ~= skip then
-				local i = table.find(f.v, v)
-				if i then
-					return f, i
+	-- The faces that use each vertex, oldest first. Whatever changes a face's vertices or
+	-- takes a face away sets `s.users` to nil, and the next to ask finds them again.
+	local function usersOf(s, v)
+		if not s.users then
+			s.users = {}
+			for _, fid in sorted(s[FACE]) do
+				for _, each in s[FACE][fid].v do
+					local list = s.users[each] or {}
+					s.users[each] = list
+					if list[#list] ~= fid then
+						table.insert(list, fid)
+					end
 				end
+			end
+		end
+		return s.users[v] or {}
+	end
+	-- The oldest face using a vertex lends its corner's attributes.
+	local function cornerOf(s, v, skip)
+		for _, fid in usersOf(s, v) do
+			if fid ~= skip then
+				local f = s[FACE][fid]
+				return f, table.find(f.v, v)
 			end
 		end
 	end
@@ -126,11 +141,18 @@ return function(host, env)
 		end
 		s[FACE][id] = f
 		s.triangles += tris
+		for _, v in if s.users then f.v else {} do
+			local list = s.users[v] or {}
+			s.users[v] = list
+			if list[#list] ~= id then
+				table.insert(list, id)
+			end
+		end
 		return id
 	end
 	local function removeFace(s, id)
 		s.triangles -= #s[FACE][id].v - 2
-		s[FACE][id] = nil
+		s[FACE][id], s.users = nil, nil
 	end
 
 	-- A face's normal is the area-weighted sum over its triangles (Newell's
@@ -156,6 +178,26 @@ return function(host, env)
 			end
 		end
 		return if sum.Magnitude > 1e-9 then sum.Unit else Vector3.zero
+	end
+	-- What normalValue gives for every normal that a face uses, in one pass over the faces.
+	local function normalValues(s)
+		local values, sums = {}, {}
+		for _, f in s[FACE] do
+			local own
+			for i, id in f.n do
+				local given = s[NORMAL][id].value
+				if given then
+					values[id] = given
+				elseif table.find(f.n, id) == i then
+					own = own or faceNormal(s, f)
+					sums[id] = (sums[id] or Vector3.zero) + own
+				end
+			end
+		end
+		for id, sum in sums do
+			values[id] = if sum.Magnitude > 1e-9 then sum.Unit else Vector3.zero
+		end
+		return values
 	end
 
 	local function new(s)
@@ -318,7 +360,7 @@ return function(host, env)
 			s.triangles += #ids - #f.v
 		end
 		local old = f.v
-		f.v = table.clone(ids)
+		f.v, s.users = table.clone(ids), nil
 		for i = 1, #ids do
 			if i > #old then
 				fillCorner(s, f, i, fid)
@@ -350,13 +392,7 @@ return function(host, env)
 		end)
 	end
 	local function vertexFaces(s, v)
-		local out = {}
-		for _, fid in sorted(s[FACE]) do
-			if table.find(s[FACE][fid].v, v) then
-				table.insert(out, fid)
-			end
-		end
-		return out
+		return table.clone(usersOf(s, v))
 	end
 	method("EditableMesh", "GetVertexFaces", function(mesh, v)
 		local s = state(mesh)
@@ -457,9 +493,14 @@ return function(host, env)
 	end
 	method("EditableMesh", "GetAdjacentFaces", function(mesh, fid)
 		local s = state(mesh)
-		local mine = edges(get(s, FACE, fid, 1, "GetAdjacentFaces"))
-		local out = {}
-		for _, other in sorted(s[FACE]) do
+		local face = get(s, FACE, fid, 1, "GetAdjacentFaces")
+		local mine, near, out = edges(face), {}, {}
+		for _, v in face.v do
+			for _, other in usersOf(s, v) do
+				near[other] = true
+			end
+		end
+		for _, other in sorted(near) do
 			if other ~= fid then
 				for e in edges(s[FACE][other]) do
 					if mine[e] then
@@ -536,13 +577,41 @@ return function(host, env)
 		num(tolerance, 1, "MergeVertices")
 		local ids = sorted(s[VERTEX])
 		local map, out = {}, {}
-		for i, a in ids do
-			if not map[a] then
-				for j = i + 1, #ids do
-					local b = ids[j]
-					if not map[b] and (s[VERTEX][a].p - s[VERTEX][b].p).Magnitude <= tolerance then
-						map[b] = a
-						out[b] = a
+		-- Vertices by the cube they are in, a little wider than the tolerance, so that only
+		-- those in cubes that touch can be near enough. Two cubes may share a list.
+		local wide = if tolerance > 0 then tolerance * 1.01 else 1
+		local cubes = {}
+		local function cube(x, y, z)
+			return (x * 2097152 + y) * 2097152 + z
+		end
+		local function placeOf(p)
+			local x, y, z = math.floor(p.X / wide), math.floor(p.Y / wide), math.floor(p.Z / wide)
+			-- One that is nowhere is near nothing.
+			return if math.abs(cube(x, y, z)) < math.huge then x else nil, y, z
+		end
+		for _, id in ids do
+			local x, y, z = placeOf(s[VERTEX][id].p)
+			if x then
+				local key = cube(x, y, z)
+				cubes[key] = cubes[key] or {}
+				table.insert(cubes[key], id)
+			end
+		end
+		local function merge(a, list)
+			for _, b in list do
+				if b > a and not map[b] and (s[VERTEX][a].p - s[VERTEX][b].p).Magnitude <= tolerance then
+					map[b] = a
+					out[b] = a
+				end
+			end
+		end
+		for _, a in ids do
+			local x, y, z = placeOf(s[VERTEX][a].p)
+			if x and not map[a] then
+				for i = 0, 26 do
+					local list = cubes[cube(x + i % 3 - 1, y + i // 3 % 3 - 1, z + i // 9 - 1)]
+					if list then
+						merge(a, list)
 					end
 				end
 			end
@@ -552,6 +621,7 @@ return function(host, env)
 				f.v[i] = map[v] or v
 			end
 		end
+		s.users = nil
 		for old in map do
 			s[VERTEX][old] = nil
 			s.vertexCount -= 1
@@ -580,7 +650,7 @@ return function(host, env)
 				end
 				local second = { v = pick("v", 4, 6), n = pick("n", 4, 6), u = pick("u", 4, 6), c = pick("c", 4, 6) }
 				f.v, f.n, f.u, f.c = pick("v", 1, 3), pick("n", 1, 3), pick("u", 1, 3), pick("c", 1, 3)
-				s[FACE][newId(s, FACE)] = second
+				s[FACE][newId(s, FACE)], s.users = second, nil
 			end
 		end
 	end)
@@ -1292,7 +1362,7 @@ return function(host, env)
 	-- The triangles of a mesh, with each corner's position, UV and normal, for
 	-- projecting images onto it.
 	local function surfaceOf(s)
-		local out = {}
+		local out, normals = {}, normalValues(s)
 		for _, fid in sorted(s[FACE]) do
 			local f = s[FACE][fid]
 			for _, tri in triangles(f) do
@@ -1300,7 +1370,7 @@ return function(host, env)
 				for k, i in tri do
 					t.p[k] = s[VERTEX][f.v[i]].p
 					t.uv[k] = s[UV][f.u[i]].value
-					t.n[k] = normalValue(s, f.n[i])
+					t.n[k] = normals[f.n[i]]
 				end
 				table.insert(out, t)
 			end

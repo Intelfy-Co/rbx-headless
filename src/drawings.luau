@@ -88,6 +88,7 @@ return function(host, env)
 		})
 	end
 	local previous = host.deviceWrite
+	host.deviceKeys.Parent = true
 	function host.deviceWrite(o, k, v)
 		if k == "Parent" and v ~= nil and o.ClassName == "AdPortal" and not (typeof(v) == "Instance" and v:IsA("Part")) then
 			error("AdPortal must be parented to a Part.", 3)

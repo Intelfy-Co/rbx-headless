@@ -428,7 +428,7 @@ return function(host, env)
 				refresh(a)
 			end
 		end
-	end)
+	end, { Parent = true, Enabled = true })
 
 	-- PreferredBinding: the first binding for the client's PreferredInput, by the
 	-- kind of input it names.
@@ -464,6 +464,7 @@ return function(host, env)
 		return previous(obj, k)
 	end
 	local previousWrite = host.deviceWrite
+	host.deviceKeys.PreferredBinding = true
 	function host.deviceWrite(o, k, v)
 		if k == "PreferredBinding" and o.ClassName == "InputAction" then
 			error("Unable to assign property PreferredBinding. Property is read only", 0)
