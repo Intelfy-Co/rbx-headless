@@ -3614,10 +3614,19 @@ return function(host, env, world, heartbeat, signal)
 	-- Enabled kinematic AnimationConstraints join parts as Motor6Ds do.
 	-- Non-kinematic ones drive bodies with forces instead (see the dynamics below).
 	function host.rigidJoint(o)
-		if o.ClassName == "AnimationConstraint" then
+		-- Read past the hooks: groups ask it of every joint.
+		local class = native(o, "ClassName")
+		if class == "AnimationConstraint" then
 			return o.Enabled and o.IsKinematic
+		elseif class == "WeldConstraint" then
+			-- The library knows of none until it is written.
+			local ok, on = pcall(native, o, "Enabled")
+			if not ok then
+				set(o, "Enabled", true)
+			end
+			return not ok or on
 		end
-		return RIGID[o.ClassName] == true and o.Enabled
+		return RIGID[class] == true and native(o, "Enabled")
 	end
 	local function rootOf(o)
 		return o:FindFirstAncestorWhichIsA("WorldRoot")
@@ -3660,7 +3669,7 @@ return function(host, env, world, heartbeat, signal)
 			Health = true,
 		}
 		host.watchChanges(function(o, key)
-			if not KEYS[key] then
+			if not KEYS[key] or (host.regroups and not host.regroups(o, key)) then
 				return
 			elseif key == "Parent" then
 				if
@@ -3694,12 +3703,14 @@ return function(host, env, world, heartbeat, signal)
 			return math.max(s.X * s.Y, s.Y * s.Z, s.X * s.Z)
 		end
 		local function beats(a, b)
-			if a.Anchored ~= b.Anchored then
-				return a.Anchored
-			elseif a.Massless ~= b.Massless then
-				return not a.Massless
-			elseif a.RootPriority ~= b.RootPriority then
-				return a.RootPriority > b.RootPriority
+			-- Read past the hooks, as it compares every part of the world.
+			local held, light, rank = native(a, "Anchored"), native(a, "Massless"), native(a, "RootPriority")
+			if held ~= native(b, "Anchored") then
+				return held
+			elseif light ~= native(b, "Massless") then
+				return not light
+			elseif rank ~= native(b, "RootPriority") then
+				return rank > native(b, "RootPriority")
 			end
 			local ka, kb = kind(a), kind(b)
 			if ka ~= kb then
@@ -3722,9 +3733,9 @@ return function(host, env, world, heartbeat, signal)
 		local function group(root)
 			local list, index, up, anchored, joined = {}, {}, {}, {}, {}
 			for _, o in root:GetDescendants() do
-				if isPart(o) and o.ClassName ~= "Terrain" then
+				if isPart(o) and native(o, "ClassName") ~= "Terrain" then
 					table.insert(list, o)
-					index[o], up[#list], anchored[#list] = #list, #list, o.Anchored
+					index[o], up[#list], anchored[#list] = #list, #list, native(o, "Anchored")
 				elseif host.rigidJoint(o) then
 					table.insert(joined, o)
 				end
@@ -6584,7 +6595,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 					local mass, com = body.sim.D.pose(body.key, places)
 					body.mass, body.com = mass, cf:PointToObjectSpace(com)
-					body.sim.rejoin()
+					body.sim.reposed(set)
 				end
 			end
 		end
@@ -6644,7 +6655,7 @@ return function(host, env, world, heartbeat, signal)
 			return { locked = 0, motors = motors }
 		end
 		local function driving(c)
-			if c.ClassName ~= "AnimationConstraint" or c.IsKinematic or not host.constraintActive(c) then
+			if native(c, "ClassName") ~= "AnimationConstraint" or c.IsKinematic or not host.constraintActive(c) then
 				return false
 			end
 			local model = c:FindFirstAncestorWhichIsA("Model")
@@ -6923,8 +6934,68 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		local PINNED = { BallSocketConstraint = true, HingeConstraint = true, UniversalConstraint = true }
+		-- What a joint reads as it is made, by class, and where the attachments are that
+		-- one was made from. The rest is read each frame, so writing it, as a vehicle's
+		-- script does every frame, leaves the joints as they are.
+		local LOOKS = { Name = true, Visible = true, Color = true, Thickness = true, Radius = true }
+		local PLACES = { CFrame = true, Position = true, Orientation = true, Rotation = true, Axis = true, SecondaryAxis = true }
+		local framed, stale = {}, {}
+		local LIVE = {
+			HingeConstraint = "AngularVelocity MotorMaxTorque MotorMaxAcceleration TargetAngle ServoMaxTorque AngularSpeed AngularResponsiveness",
+			PrismaticConstraint = "Velocity MotorMaxForce MotorMaxAcceleration TargetPosition ServoMaxForce Speed LinearResponsiveness",
+			CylindricalConstraint = "Velocity MotorMaxForce MotorMaxAcceleration TargetPosition ServoMaxForce Speed LinearResponsiveness AngularVelocity MotorMaxTorque MotorMaxAngularAcceleration TargetAngle ServoMaxTorque AngularSpeed AngularResponsiveness",
+			VectorForce = "Force",
+			Torque = "Torque",
+			LinearVelocity = "VectorVelocity LineVelocity PlaneVelocity MaxForce",
+			AngularVelocity = "AngularVelocity MaxTorque",
+			AlignPosition = "Position MaxForce MaxVelocity Responsiveness",
+			AlignOrientation = "CFrame MaxTorque MaxAngularVelocity Responsiveness",
+		}
+		for class, keys in LIVE :: any do
+			LIVE[class] = {}
+			for _, key in string.split(keys, " ") do
+				LIVE[class][key] = true
+			end
+		end
+		-- Whether a change to a constraint or attachment asks for its joints anew.
+		local function remakes(o, key)
+			local class = native(o, "ClassName")
+			if LOOKS[key] then
+				return false
+			elseif class == "Attachment" then
+				return not PLACES[key] or framed[o] == true
+			elseif LIVE[class] and LIVE[class][key] then
+				stale[o] = true
+				return false
+			end
+			return true
+		end
+		-- The world's instances that joints are made of, listed again when one comes or goes.
+		local JOINED = { NoCollisionConstraint = true, VehicleSeat = true, LineForce = true, AnimationConstraint = true }
+		for _, kinds in { KINDS, MOVERS, host.hinges.kinds } do
+			for class in kinds do
+				JOINED[class] = true
+			end
+		end
+		local listed
+		local function relist(o)
+			if not listed then
+				return
+			elseif JOINED[native(o, "ClassName")] then
+				listed = nil
+			elseif o:FindFirstChildWhichIsA("Instance") then
+				for _, d in o:GetDescendants() do
+					if JOINED[native(d, "ClassName")] then
+						listed = nil
+						return
+					end
+				end
+			end
+		end
 		local function rejoin()
 			rejoining = false
+			table.clear(stale)
+			table.clear(framed)
 			for _, j in joints do
 				if j.key then
 					D.joint(j.key)
@@ -6951,10 +7022,29 @@ return function(host, env, world, heartbeat, signal)
 			-- Enabled NoCollisionConstraints in the Workspace keep their two parts in it
 			-- from colliding; a character's body stands for its HumanoidRootPart.
 			local apart = {}
-			local all = items()
+			if not listed then
+				listed = {}
+				for _, o in items() do
+					if JOINED[native(o, "ClassName")] then
+						table.insert(listed, o)
+					end
+				end
+			end
+			local all = listed
+			-- The attachments and parts that a joint takes its frames from.
+			local function frames(c)
+				framed.center = framed.center or (c.ClassName == "AlignPosition" and c.ApplyAtCenterOfMass)
+				for _, a in { c.Attachment0 or false, c.Attachment1 or false } do
+					while a do
+						framed[a] = true
+						a = a:IsA("Attachment") and a.Parent
+					end
+				end
+			end
 			for _, c in all do
-				local jointed = PINNED[c.ClassName] and host.constraintActive(c)
-				if jointed or (c.ClassName == "NoCollisionConstraint" and c.Enabled) then
+				local class = native(c, "ClassName")
+				local jointed = PINNED[class] and host.constraintActive(c)
+				if jointed or (class == "NoCollisionConstraint" and c.Enabled) then
 					local a = if jointed then host.attachmentPart(c.Attachment0) else c.Part0
 					local b = if jointed then host.attachmentPart(c.Attachment1) else c.Part1
 					if a and b and a ~= b and ids[a] and ids[b] and a:IsDescendantOf(world) and b:IsDescendantOf(world) then
@@ -6965,8 +7055,9 @@ return function(host, env, world, heartbeat, signal)
 			-- Nor do the two parts of a legacy hinge.
 			sim.turning, sim.seats = {}, {}
 			for _, c in all do
-				if host.hinges.kinds[c.ClassName] and host.jointActive(c) and ids[c.Part0] and ids[c.Part1] then
+				if host.hinges.kinds[native(c, "ClassName")] and host.jointActive(c) and ids[c.Part0] and ids[c.Part1] then
 					table.insert(sim.turning, c)
+					framed[c.Part0], framed[c.Part1] = true, true
 					table.insert(apart, { ids[c.Part0], ids[c.Part1] })
 				end
 			end
@@ -7003,6 +7094,7 @@ return function(host, env, world, heartbeat, signal)
 				if body and role == "force" then
 					table.insert(joints, { c = c, body = body, kind = "force" })
 				elseif body then
+					frames(c)
 					local key = newKey()
 					local goal = target(c)
 					local at = frameOf(c.Attachment0)
@@ -7030,7 +7122,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			for _, c in all do
-				if MOVERS[c.ClassName] then
+				if MOVERS[native(c, "ClassName")] then
 					actuator(host.ownerMover(c, host.attachmentPart(c.Attachment0)))
 				end
 			end
@@ -7048,8 +7140,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			for _, c in all do
-				local kind = KINDS[c.ClassName]
+				local kind = KINDS[native(c, "ClassName")]
 				if driving(c) then
+					frames(c)
 					local a, b = c.Attachment0, c.Attachment1
 					local ka, fa, ra = anchorOf(host.attachmentPart(a))
 					local kb, fb, rb = anchorOf(host.attachmentPart(b))
@@ -7062,6 +7155,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 				if kind and host.constraintActive(c) then
+					frames(c)
 					local a, b = c.Attachment0, c.Attachment1
 					local ka, fa, ra = anchorOf(host.attachmentPart(a))
 					local kb, fb, rb = anchorOf(host.attachmentPart(b))
@@ -7082,7 +7176,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 				-- A LineForce pushes Attachment0's body, and with ReactionForceEnabled
 				-- Attachment1's, each frame.
-				if c.ClassName == "LineForce" and host.constraintActive(c) then
+				if native(c, "ClassName") == "LineForce" and host.constraintActive(c) then
 					local b0, b1 = bodyIn(c.Attachment0.Parent), bodyIn(c.Attachment1.Parent)
 					if b0 or (b1 and c.ReactionForceEnabled) then
 						table.insert(joints, { c = c, kind = "line", b0 = b0, b1 = b1 })
@@ -7099,6 +7193,20 @@ return function(host, env, world, heartbeat, signal)
 		sim.wake = wake
 		function sim.rejoin()
 			rejoining = true
+			if engaged then
+				wake()
+			end
+		end
+		-- Parts moved within their body. Only the joints on them have new frames.
+		function sim.reposed(set)
+			if framed.center then
+				return sim.rejoin()
+			end
+			for p in set do
+				if framed[p] then
+					return sim.rejoin()
+				end
+			end
 			if engaged then
 				wake()
 			end
@@ -7138,6 +7246,9 @@ return function(host, env, world, heartbeat, signal)
 					end
 					continue
 				elseif j.kind == "mover" then
+					if stale[c] and j.drive then
+						j.drive = moverSpec(c).drive
+					end
 					local goal = target(c)
 					if not j.on then
 						D.frame(j.key, goal)
@@ -7203,6 +7314,7 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
+			table.clear(stale)
 		end
 		-- Group the Workspace's parts by enabled rigid joints, in tree order.
 		local ownLimbs = {}
@@ -7211,8 +7323,9 @@ return function(host, env, world, heartbeat, signal)
 			local list, index, joined, held = {}, {}, {}, {}
 			local nested = client ~= nil
 			for _, o in items() do
-				nested = nested or o.ClassName == "WorldModel"
-				if isPart(o) and o.ClassName ~= "Terrain" and (not nested or o:FindFirstAncestorWhichIsA("WorldRoot") == world) then
+				local class = native(o, "ClassName")
+				nested = nested or class == "WorldModel"
+				if isPart(o) and class ~= "Terrain" and (not nested or o:FindFirstAncestorWhichIsA("WorldRoot") == world) then
 					table.insert(list, o)
 					index[o] = #list
 				elseif host.rigidJoint(o) and not host.seatWeld(o) then
@@ -7381,11 +7494,29 @@ return function(host, env, world, heartbeat, signal)
 			Attachment0 = true,
 			Attachment1 = true,
 		}
+		-- An anchored part with no joint on it, outside characters, is in no assembly but
+		-- its own, so that most effects come and go without regrouping the world.
+		local function still(p)
+			return native(p, "Anchored") and not bodyOf[p] and not limbs[p] and livingOwner(p) == nil
+		end
+		local function lone(o)
+			if not host.regroups or host.regroups(o, "Parent") then
+				return false
+			elseif not o:FindFirstChildWhichIsA("Instance") then
+				return isPart(o) and still(o)
+			end
+			for _, d in o:GetDescendants() do
+				if d:IsA("Attachment") or (isPart(d) and not still(d)) then
+					return false
+				end
+			end
+			return not isPart(o) or still(o)
+		end
 		local function regroups(o, key)
 			if bodyIn(o) or RIGID[o.ClassName] or o.ClassName == "AnimationConstraint" then
 				return true
 			elseif key == "Parent" then
-				return isPart(o) or o:FindFirstChildWhichIsA("BasePart", true) ~= nil
+				return (isPart(o) or o:FindFirstChildWhichIsA("BasePart", true) ~= nil) and not lone(o)
 			end
 			return key == "Anchored" and isPart(o)
 		end
@@ -7422,7 +7553,12 @@ return function(host, env, world, heartbeat, signal)
 				end)
 			end
 		end
-		sim.regroup = regroup
+		function sim.regroup(o)
+			if not (o and isPart(o) and lone(o)) then
+				listed = nil
+				regroup()
+			end
+		end
 		host.watchChanges(function(o, key)
 			-- A winch's own changes to its rope leave the joint as it is.
 			if host.winding == o then
@@ -7438,6 +7574,9 @@ return function(host, env, world, heartbeat, signal)
 				-- But a client's movers act on the loose parts its player owns.
 				return
 			end
+			if key == "Parent" then
+				relist(o)
+			end
 			if key == "EvaluateStateMachine" and o:IsA("Humanoid") then
 				regroup()
 			end
@@ -7449,7 +7588,7 @@ return function(host, env, world, heartbeat, signal)
 				or o.ClassName == "LineForce"
 				or (o.ClassName == "AnimationConstraint" and key ~= "Transform")
 			then
-				rejoining = true
+				rejoining = rejoining or remakes(o, key)
 				if engaged then
 					wake()
 				end
@@ -7466,6 +7605,8 @@ return function(host, env, world, heartbeat, signal)
 				if regroups(o, key) then
 					regroup()
 				end
+			elseif key == "CFrame" and host.posing and bodyIn(o) then
+				wake()
 			elseif RESHAPE[key] and bodyIn(o) then
 				dirty[bodyIn(o)] = true
 				if key == "CFrame" and stepped[o] then

@@ -207,7 +207,29 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 				end
 			end
 		end
+		-- Of an assembly only its root is sent, and the server's joints place the rest: where
+		-- a client's own turn of a joint puts a part stays the client's. Parts that the
+		-- server does not hold to the root go by themselves.
+		local led = {}
 		for _, m in moved do
+			local top = host.rootAlong(m[1])
+			m.root = copies[top]
+			if top == m[1] and host.assemblyParts(m[2])[2] then
+				local move = get(top, "CFrame") * get(m[2], "CFrame"):Inverse()
+				if get(top, "CFrame") ~= get(m[2], "CFrame") then
+					for _, q in host.assemblyParts(m[2]) do
+						if q ~= m[2] then
+							host.place(q, move * get(q, "CFrame"), true)
+						end
+					end
+				end
+			end
+			led[m] = top ~= m[1] and m.root ~= nil and host.assembly(m[2]) == host.assembly(m.root)
+		end
+		for _, m in moved do
+			if led[m] then
+				continue
+			end
 			host.place(m[2], get(m[1], "CFrame"), true)
 			host.replicating = true
 			host.overridden(m[1], "CFrame")
@@ -338,7 +360,7 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 		local c = home[o]
 		home[o] = nil
 		c.holds[o] = nil
-		host.simulationOf(c).regroup()
+		host.simulationOf(c).regroup(o)
 	end
 	function own.leave(o)
 		if home[o] then
@@ -383,7 +405,7 @@ return function(host, world, ids, parts, isPart, newId, stats, mark)
 				c.held = (c.held or 0) + 1
 				c.holds = c.holds or {}
 				c.holds[d] = c.held
-				host.simulationOf(c).regroup()
+				host.simulationOf(c).regroup(d)
 				if d.ClassName == "Humanoid" or d.Name == "HumanoidRootPart" then
 					host.arrive(d)
 				end

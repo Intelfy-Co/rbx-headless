@@ -107,14 +107,28 @@ return function(host, env)
 		return if turn ~= 0 then CFrame.Angles(0, 0, turn) * t else t
 	end
 	-- Whether a joint could hold two parts of this world, leaving anchors aside.
-	local function holds(j, root)
+	-- `known` keeps the answers for parents, which one search asks over and over.
+	local function within(o, root, known)
+		local parent = o.Parent
+		if not parent then
+			return false
+		end
+		local yes = known[parent]
+		if yes == nil then
+			yes = worldOf(o) == root
+			known[parent] = yes
+		end
+		return yes
+	end
+	local function holds(j, root, known)
 		local e = endsOf[j]
-		return e ~= nil and host.rigidJoint(j) and worldOf(j) == root and worldOf(e[1]) == root and worldOf(e[2]) == root
+		known = known or {}
+		return e ~= nil and host.rigidJoint(j) and within(j, root, known) and within(e[1], root, known) and within(e[2], root, known)
 	end
 	-- The parts joined to a part, itself first, without crossing joints between
-	-- `apart`'s two parts, and how many of them are anchored.
-	local function reach(part, root, apart)
-		local list, seen, anchors = { part }, { [part] = true }, 0
+	-- `apart`'s two parts, nor a client's own when `sent`, and how many of them are anchored.
+	local function reach(part, root, apart, sent)
+		local list, seen, anchors, known = { part }, { [part] = true }, 0, {}
 		local i = 1
 		while list[i] do
 			local p = list[i]
@@ -126,7 +140,7 @@ return function(host, env)
 				local e = endsOf[j]
 				local other = if e[1] == p then e[2] else e[1]
 				local cut = apart and ((e[1] == apart[1] and e[2] == apart[2]) or (e[1] == apart[2] and e[2] == apart[1]))
-				if not seen[other] and not cut and holds(j, root) then
+				if not seen[other] and not cut and not (sent and own[j]) and holds(j, root, known) then
 					seen[other] = true
 					table.insert(list, other)
 				end
@@ -137,6 +151,9 @@ return function(host, env)
 	-- A part's assembly and its root, kept until something that decides them changes.
 	-- Two anchored parts never share one.
 	local kept = {}
+	-- The side of a joint that moves when it turns, kept as long: { near } or { far } by
+	-- parts, or false when neither may.
+	local sides = {}
 	local DECIDES = {
 		Parent = true,
 		Part0 = true,
@@ -152,6 +169,7 @@ return function(host, env)
 		Name = true,
 		Size = true,
 	}
+	local PART_ONLY = { Anchored = true, Massless = true, RootPriority = true, Name = true, Size = true }
 	local function assembly(part)
 		local last = kept[part]
 		if last then
@@ -165,13 +183,68 @@ return function(host, env)
 		if not on[part] then
 			return { part }, part
 		end
-		local list, _, anchors = reach(part, root)
-		if anchors > 1 then
-			list = host.assemblyParts(part)
+		-- What is found holds for every part of it: a map may be one assembly.
+		local reached, _, anchors = reach(part, root)
+		for _, p in if anchors > 1 then reached else { part } do
+			if not kept[p] then
+				local list = if anchors > 1 then host.assemblyParts(p) else reached
+				local found = { list = list, root = if list[2] then host.assemblyRoot(list) else p, grounded = anchors > 0 }
+				for _, each in list do
+					kept[each] = found
+				end
+				kept[p] = found
+			end
 		end
-		local top = if list[2] then host.assemblyRoot(list) else part
-		kept[part] = { list = list, root = top, grounded = anchors > 0 }
-		return list, top
+		return kept[part].list, kept[part].root
+	end
+	-- What a client's own joints hold to the parts that the server's hold to this one, and
+	-- which of those takes it along. Every one of them is sent, so one is enough.
+	local function trailing(part, root)
+		local list = assembly(part)
+		local found = kept[part]
+		if not found or not list[2] then
+			return part, {}
+		end
+		found.trails = found.trails or {}
+		local trail = found.trails[part]
+		if not trail then
+			local mates, seen = reach(part, root, nil, true)
+			local lead, loose = host.assemblyRoot(mates), {}
+			for _, p in list do
+				if not seen[p] then
+					table.insert(loose, p)
+				end
+			end
+			trail = { lead = if seen[lead] then lead else part, loose = loose }
+			for _, p in mates do
+				found.trails[p] = trail
+			end
+		end
+		return trail.lead, trail.loose
+	end
+	-- Whether a change can join, part or reroot parts. Most of what comes and goes, such as
+	-- effects and interfaces, has no joint on it.
+	function host.regroups(o, key)
+		if not DECIDES[key] then
+			return false
+		elseif key == "Health" or on[o] then
+			return true
+		elseif PART_ONLY[key] then
+			return false
+		elseif isJoint(o) then
+			return true
+		elseif key ~= "Parent" then
+			return false
+		elseif o:IsA("Attachment") or o:IsA("Humanoid") then
+			return true
+		elseif o:FindFirstChildWhichIsA("Instance") then
+			for _, d in o:GetDescendants() do
+				if on[d] or isJoint(d) or d:IsA("Humanoid") then
+					return true
+				end
+			end
+		end
+		return false
 	end
 	-- The root of a part's assembly, found along the joints that lead from it.
 	function host.rootAlong(part)
@@ -254,22 +327,36 @@ return function(host, env)
 			return
 		end
 		scan(root)
-		local near, seen, held = reach(a, root, e)
-		local far, _, pinned = reach(b, root, e)
-		if seen[b] or (held > 0 and pinned > 0) then
+		-- Which side moves holds until something joins or parts, though a pose may turn
+		-- every joint of a body each frame.
+		local side = sides[j]
+		if side == nil then
+			local near, seen, held = reach(a, root, e)
+			local far, _, pinned = reach(b, root, e)
+			side = false
+			if not seen[b] and (held == 0 or pinned == 0) then
+				local all = table.clone(near)
+				table.move(far, 1, #far, #all + 1, all)
+				side = if seen[host.assemblyRoot(all)] then { far = far } else { near = near }
+			end
+			sides[j] = side
+		end
+		if not side then
 			return
 		end
-		local all = table.clone(near)
-		table.move(far, 1, #far, #all + 1, all)
-		if seen[host.assemblyRoot(all)] then
+		local near, far = side.near, side.far
+		-- Their body takes them where they now are: it need not be made anew.
+		host.posing = true
+		if far then
 			local move = want * b.CFrame:Inverse()
 			for _, p in far do
 				host.place(p, if p == b then want else move * p.CFrame, true)
 			end
-			host.dyn.posed(far)
 		else
 			shift(near, nil, (b.CFrame * link(j):Inverse()) * a.CFrame:Inverse())
 		end
+		host.posing = nil
+		host.dyn.posed(far or near)
 	end
 	-- Turns the parts of a model's motors where their Transforms put them, for models
 	-- that no humanoid or anchored root holds up.
@@ -332,7 +419,17 @@ return function(host, env)
 		-- takes along what the client itself joined to it.
 		if host.replicating and not alone then
 			local c = host.contextOf(part)
-			if c and (owns[c] or 0) == 0 then
+			if c then
+				if (owns[c] or 0) > 0 then
+					local lead, loose = trailing(part, root)
+					if lead == part and loose[1] then
+						local top = host.rootAlong(part)
+						local move = cf * part.CFrame:Inverse()
+						for _, p in loose do
+							host.place(p, move * p.CFrame, p ~= top)
+						end
+					end
+				end
 				return false
 			end
 		end
@@ -414,8 +511,8 @@ return function(host, env)
 	local PLACED = { C0 = true, C1 = true, IsKinematic = true }
 	local ENDS = { Part0 = true, Part1 = true, Attachment0 = true, Attachment1 = true }
 	host.watchChanges(function(o, key)
-		if DECIDES[key] and next(kept) then
-			kept = {}
+		if DECIDES[key] and (next(kept) or next(sides)) and host.regroups(o, key) then
+			kept, sides = {}, {}
 		end
 		if key == "Parent" then
 			if isJoint(o) then

@@ -27939,3 +27939,111 @@ fn only_uncertain_layouts_and_masses_are_reported() {
         0,
     );
 }
+
+#[test]
+fn an_owned_assembly_sends_its_root_alone() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        local m = Instance.new("Model")
+        local base, arm = Instance.new("Part"), Instance.new("Part")
+        base.Size, arm.Size = Vector3.new(6, 1, 6), Vector3.new(1, 1, 4)
+        base.Name, arm.Name = "Base", "Arm"
+        base.CFrame, arm.CFrame = CFrame.new(0, 0.5, 0), CFrame.new(0, 1.5, 0)
+        arm.Massless = true
+        local j = Instance.new("Motor6D")
+        j.Part0, j.Part1, j.C0 = base, arm, CFrame.new(0, 1, 0)
+        j.Name, j.Parent, base.Parent, arm.Parent, m.Parent = "Turn", base, m, m, workspace
+        base:SetNetworkOwner(p)
+        local floor = Instance.new("Part", workspace)
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(100, 1, 100), Vector3.new(0, -0.5, 0)
+        task.wait(0.5)
+        headless.client(p, [==[
+        	local base = workspace:WaitForChild("Model"):WaitForChild("Base")
+        	base.Turn.C0 = CFrame.new(0, 1, 0) * CFrame.Angles(0, 1, 0)
+        	base.CFrame = CFrame.new(10, 0.5, 0)
+        ]==])
+        task.wait(0.5)
+        local at = base.CFrame:ToObjectSpace(arm.CFrame)
+        assert(math.abs(base.Position.X - 10) < 0.1, "the root's move is sent")
+        assert(at:FuzzyEq(CFrame.new(0, 1, 0), 1e-3), "the server's joint holds the arm")
+        local seen = headless.client(p, [==[
+        	local m = workspace.Model
+        	return m.Base.CFrame:ToObjectSpace(m.Arm.CFrame)
+        ]==])
+        assert(seen:FuzzyEq(CFrame.new(0, 1, 0) * CFrame.Angles(0, 1, 0), 1e-3), "the client sees its own turn")
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn joints_follow_what_is_written_every_frame() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local function part(size, at, anchored)
+        	local p = Instance.new("Part")
+        	p.Size, p.Position, p.Anchored, p.Parent = size, at, anchored, workspace
+        	return p
+        end
+        local function at(p, cf) local a = Instance.new("Attachment") a.CFrame = cf a.Parent = p return a end
+        part(Vector3.new(200, 1, 200), Vector3.new(0, -0.5, 0), true)
+        -- A constraint in a folder that goes: its parts collide again.
+        local shelf, box = part(Vector3.new(8, 1, 8), Vector3.new(0, 5, 0), true), part(Vector3.new(2, 2, 2), Vector3.new(0, 20, 0), false)
+        local folder = Instance.new("Folder", workspace)
+        local pass = Instance.new("NoCollisionConstraint")
+        pass.Part0, pass.Part1, pass.Parent = shelf, box, folder
+        task.wait(3)
+        assert(math.abs(box.Position.Y - 1) < 0.1, `falls through: {box.Position}`)
+        folder:Destroy()
+        box.Position = Vector3.new(0, 10, 0)
+        task.wait(2)
+        assert(math.abs(box.Position.Y - 6.5) < 0.1, `rests on the shelf: {box.Position}`)
+        -- A hinge follows the speed and the attachment written to it.
+        local post, arm = part(Vector3.new(1, 8, 1), Vector3.new(30, 14, 0), true), part(Vector3.new(6, 1, 1), Vector3.new(30, 14, 2), false)
+        local model = Instance.new("Model")
+        local h = Instance.new("HingeConstraint")
+        h.Attachment0, h.Attachment1 = at(post, CFrame.new(0, 0, 1) * CFrame.Angles(0, math.pi / 2, 0)), at(arm, CFrame.new(0, 0, -1) * CFrame.Angles(0, math.pi / 2, 0))
+        h.ActuatorType, h.MotorMaxTorque, h.AngularVelocity, h.Parent = Enum.ActuatorType.Motor, 1e7, 1, model
+        model.Parent = workspace
+        task.wait(0.5)
+        local slow = arm.AssemblyAngularVelocity.Magnitude
+        for i = 1, 60 do h.AngularVelocity = 1 + i / 20 h.MotorMaxTorque = 1e7 + i task.wait() end
+        local fast = arm.AssemblyAngularVelocity.Magnitude
+        assert(math.abs(slow - 1) < 0.05 and math.abs(fast - 4) < 0.1, `{slow} {fast}`)
+        h.Attachment0.Position += Vector3.new(0, 3, 0)
+        task.wait(1)
+        assert((h.Attachment0.WorldPosition - h.Attachment1.WorldPosition).Magnitude < 0.05, "the arm follows its attachment")
+        -- A mover takes a velocity written each frame, and a spinning motor a new end.
+        local cart = part(Vector3.new(4, 1, 4), Vector3.new(-30, 10, 0), false)
+        local v = Instance.new("LinearVelocity")
+        v.Attachment0, v.MaxForce, v.VectorVelocity, v.Parent = at(cart, CFrame.identity), 1e7, Vector3.zero, cart
+        for i = 1, 60 do v.VectorVelocity = Vector3.new(0, 0, i / 6) task.wait() end
+        assert(math.abs(cart.AssemblyLinearVelocity.Z - 10) < 0.3, `{cart.AssemblyLinearVelocity}`)
+        -- Effects without joints come and go beside a body that stays as it is.
+        for i = 1, 30 do
+        	local e = part(Vector3.one, Vector3.new(-60, 5, i), true)
+        	task.wait()
+        	e:Destroy()
+        end
+        local top = part(Vector3.new(4, 1, 4), Vector3.new(60, 4, 0), true)
+        local rider = part(Vector3.new(1, 1, 1), Vector3.new(60, 6, 0), false)
+        task.wait(1)
+        assert(math.abs(rider.Position.Y - 5) < 0.1)
+        top:Destroy()
+        task.wait(1.5)
+        assert(math.abs(rider.Position.Y - 0.5) < 0.1, `falls: {rider.Position}`)
+        "#,
+        ],
+        0,
+    );
+}
