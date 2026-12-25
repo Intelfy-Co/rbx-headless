@@ -5,7 +5,8 @@
 return function(host)
 	local STANDARD = "http://www.roblox.com/asset/?id="
 	-- Each value, its animations as {name, id, weight}. A weight of nil has no
-	-- Weight NumberValue.
+	-- Weight NumberValue. The last is how fast it goes along, which Roblox keeps as an
+	-- attribute of the R15 walk and run.
 	local R15 = {
 		{ "mood", { { "Animation1", 14366558676 } } },
 		{ "cheer", { { "CheerAnim", 507770677 } } },
@@ -18,14 +19,14 @@ return function(host)
 		{ "jump", { { "JumpAnim", 507765000 } } },
 		{ "laugh", { { "LaughAnim", 507770818 } } },
 		{ "point", { { "PointAnim", 507770453 } } },
-		{ "run", { { "RunAnim", 913376220 } } },
+		{ "run", { { "RunAnim", 913376220, nil, 12.8 } } },
 		{ "sit", { { "SitAnim", 2506281703 } } },
 		{ "swim", { { "Swim", 913384386 } } },
 		{ "swimidle", { { "SwimIdle", 913389285 } } },
 		{ "toollunge", { { "ToolLungeAnim", 522638767 } } },
 		{ "toolnone", { { "ToolNoneAnim", 507768375 } } },
 		{ "toolslash", { { "ToolSlashAnim", 522635514 } } },
-		{ "walk", { { "WalkAnim", 913402848 } } },
+		{ "walk", { { "WalkAnim", 913402848, nil, 6.4 } } },
 		{ "wave", { { "WaveAnim", 507770239 } } },
 	}
 	local R6 = {
@@ -333,6 +334,9 @@ end
 					weight.Name = "Weight"
 					weight.Value = a[3]
 					weight.Parent = animation
+				end
+				if a[4] then
+					animation:SetAttribute("LinearVelocity", Vector2.new(0, a[4]))
 				end
 				animation.Parent = value
 			end

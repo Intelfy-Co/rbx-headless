@@ -881,6 +881,18 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
             .eval::<Function>()?,
     )?;
     host.set(
+        "archivable",
+        lua.load(include_str!("archivable.luau"))
+            .set_name("@archivable")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "status",
+        lua.load(include_str!("status.luau"))
+            .set_name("@status")
+            .eval::<Function>()?,
+    )?;
+    host.set(
         "touches",
         lua.load(include_str!("touches.luau"))
             .set_name("@touches")

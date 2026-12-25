@@ -1937,6 +1937,8 @@ return function(host, env, world, heartbeat, signal)
 				"prompts",
 				"bodies",
 				"touches",
+				"status",
+				"archivable",
 				"accessories",
 				"testing",
 				"unreleased",
@@ -6196,6 +6198,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 			if h == o and host.enterBody then
 				host.enterBody(h)
+			end
+			if h == o then
+				host.keepStatus(h)
+			elseif model and o.ClassName == "NumberValue" and model.ClassName == "Humanoid" then
+				host.keepStatus(model)
 			end
 		end
 		host.oncePlaced(function()
@@ -11899,6 +11906,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			model.Name = player.Name
+			model.Archivable = false
 			local scripts = game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
 			local animate = own and model:FindFirstChild("Animate")
 			if animate and (not host.playing or scripts and scripts:FindFirstChild("Animate")) then
@@ -11907,7 +11915,8 @@ return function(host, env, world, heartbeat, signal)
 			if host.playing then
 				if scripts then
 					for _, obj in scripts:GetChildren() do
-						obj:Clone().Parent = model
+						-- These are copied even when they are not archivable.
+						host.cloneAnyway(obj).Parent = model
 					end
 				end
 				host.defaultCharacterScripts(model, scripts)

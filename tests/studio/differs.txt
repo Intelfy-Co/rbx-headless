@@ -46,7 +46,6 @@ methods: Camera:ScreenPointToRay: the recording cuts a number short
 methods: Camera:ViewportPointToRay: the recording cuts a number short
 methods: WorldModel:GetPartsInPart: Studio checks the part before the OverlapParams
 methods-client: AudioPlayer:Stop: Studio's mixer clock ran below zero, so 5 was no time it could give
-methods-client: ContextActionService:GetAllBoundActionInfo: Studio's camera and menu scripts bind actions of their own
 methods-client: Workspace:GetNumAwakeParts: the recording had parts of earlier probes still falling
 states: SeatWeld destroyed, then Jump: in other runs in Studio it jumps, as here
 writes: CharacterMesh.BaseTextureId: a negative ID is kept as 0 here

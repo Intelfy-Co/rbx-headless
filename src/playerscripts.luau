@@ -262,6 +262,13 @@ Players.PlayerAdded:Connect(greet)
 			if not container:FindFirstChild(name) then
 				local o = BUILD[name]()
 				made[o] = true
+				if container:IsA("StarterPlayerScripts") then
+					-- As in Studio, none of it is archivable there, though it is copied.
+					for _, d in o:GetDescendants() do
+						host.rawSet(d, "Archivable", false)
+					end
+					o.Archivable = false
+				end
 				o.Parent = container
 			end
 		end
@@ -277,7 +284,7 @@ Players.PlayerAdded:Connect(greet)
 	-- What a client puts into its PlayerScripts: copies of what StarterPlayerScripts holds.
 	function host.copyPlayerScripts(from, to)
 		for _, o in if from then from:GetChildren() else {} do
-			local copy = o:Clone()
+			local copy = host.cloneAnyway(o)
 			if copy then
 				if host.defaultScript(o) then
 					made[copy] = true

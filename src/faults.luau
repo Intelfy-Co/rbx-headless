@@ -760,6 +760,12 @@ return function(host, env, phases)
 			},
 			-- What the engine keeps from a place's scripts of a Player.
 			Name = {
+				Status = function(_, v)
+					if scripted(3) then
+						error("The current thread cannot set 'Character's name' (lacking capability WritePlayer)", 0)
+					end
+					return v
+				end,
 				Player = function(_, v)
 					if scripted(3) then
 						error("The current thread cannot set 'Player's name' (lacking capability WritePlayer)", 0)
@@ -1589,6 +1595,9 @@ return function(host, env, phases)
 				local fits = v ~= nil and rawtypeof(v) == "Instance" and FITS[raw(o, "ClassName")]
 				if fits and not host.dying[o] and not host.replicating and not fits.fits(v) then
 					error(fits.why, 0)
+				end
+				if raw(o, "ClassName") == "Status" and raw(o, "Parent") and v ~= raw(o, "Parent") and not host.dying[o] and not host.replicating and (v == nil or rawtypeof(v) == "Instance") then
+					error("Cannot change Parent of type Status", 0)
 				end
 				if raw(o, "ClassName") == "TouchTransmitter" and raw(o, "Parent") and not host.dying[o] and not host.replicating and (v == nil or rawtypeof(v) == "Instance") then
 					error("Cannot change Parent of type TouchTransmitter", 0)

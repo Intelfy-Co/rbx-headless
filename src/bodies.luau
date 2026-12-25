@@ -68,6 +68,7 @@ return function(host, _, text)
 				if kind == Enum.HumanoidRigType.R6 then
 					h.HipHeight = 0
 				end
+				host.newStatus(h)
 				Instance.new("Animator").Parent = h
 				h.Parent = m
 				continue
@@ -144,7 +145,7 @@ return function(host, _, text)
 	function host.newBody(kind, joints)
 		local key = kind.Name .. tostring(joints)
 		built[key] = built[key] or build(kind, joints)
-		local m, parts = built[key]:Clone(), {}
+		local m, parts = host.cloneWhole(built[key]), {}
 		for _, part in m:GetChildren() do
 			if part:IsA("BasePart") then
 				parts[part.Name] = part

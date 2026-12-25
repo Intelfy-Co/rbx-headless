@@ -17952,7 +17952,7 @@ fn default_bodies_are_built_as_in_studio() {
         local r6, r15 = make("R6"), make("R15")
         assert(names(r6) == "Head,Torso,Left Arm,Right Arm,Left Leg,Right Leg,Humanoid,HumanoidRootPart,Animate,Body Colors", names(r6))
         assert(names(r15) == "HumanoidRootPart,LeftHand,RightHand,LeftLowerArm,RightLowerArm,LeftUpperArm,RightUpperArm,LeftFoot,LeftLowerLeg,UpperTorso,LeftUpperLeg,RightFoot,RightLowerLeg,LowerTorso,RightUpperLeg,Humanoid,Head,Animate,Body Colors", names(r15))
-        assert(names(r15.Humanoid) == "Animator,BodyTypeScale,BodyProportionScale,BodyWidthScale,BodyHeightScale,BodyDepthScale,HeadScale,HumanoidDescription", names(r15.Humanoid))
+        assert(names(r15.Humanoid) == "Status,Animator,BodyTypeScale,BodyProportionScale,BodyWidthScale,BodyHeightScale,BodyDepthScale,HeadScale,HumanoidDescription", names(r15.Humanoid))
         assert(r15.Name == "Player" and r15.PrimaryPart == r15.HumanoidRootPart and r6.PrimaryPart == r6.Head)
         local head = r15.Head
         assert(head.ClassName == "MeshPart" and head.MeshId ~= "" and head.FaceControls and head:FindFirstChildOfClass("WrapTarget"))
@@ -19319,19 +19319,19 @@ fn mobile_action_buttons_and_bound_action_info() {
             assert(button.Position == UDim2.fromScale(0.5, 0.25))
             local info = cas:GetBoundActionInfo("Honk")
             assert(info.title == "Beep" and info.image == "rbxassetid://7" and info.description == "Sound the horn")
-            -- The default camera's three actions sit below them at Medium priority.
-            assert(info.createTouchButton == true and info.priorityLevel == 2000 and info.stackOrder == 5)
+            -- Roblox's own interface and the default camera have eight below them.
+            assert(info.createTouchButton == true and info.priorityLevel == 2000 and info.stackOrder == 10)
             assert(#info.inputTypes == 2 and info.inputTypes[2] == Enum.UserInputType.MouseButton1)
             local low = cas:GetBoundActionInfo("Low")
             assert(low.stackOrder == 1 and low.priorityLevel == 5 and low.createTouchButton == nil and low.title == nil)
             assert(next(cas:GetBoundActionInfo("Missing")) == nil)
             local all = cas:GetAllBoundActionInfo()
-            assert(all.Late.stackOrder == 6 and all.Honk.stackOrder == 5 and all.RbxCameraKeypress.priorityLevel == 2000)
+            assert(all.Late.stackOrder == 11 and all.Honk.stackOrder == 10 and all.RbxCameraKeypress.priorityLevel == 2000)
             assert(not pcall(cas.GetBoundActionInfo, cas))
             -- Rebinding clears the customization and moves the action up the stack.
             cas:BindAction("Honk", function() end, false, Enum.KeyCode.H)
             info = cas:GetBoundActionInfo("Honk")
-            assert(info.title == nil and info.stackOrder == 6 and button.Parent == nil and cas:GetButton("Honk") == nil)
+            assert(info.title == nil and info.stackOrder == 11 and button.Parent == nil and cas:GetButton("Honk") == nil)
             for i = 1, 8 do
                 cas:BindAction("Touch" .. i, function() end, true, Enum.KeyCode.F)
             end

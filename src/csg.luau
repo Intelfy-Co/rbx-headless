@@ -184,6 +184,11 @@ return function(host, env)
 			if not linked then
 				error("CSG API requires at least one object to be linked to a DataModel", 2)
 			end
+			for _, p in { base, table.unpack(parts) } do
+				if not p.Archivable then
+					error(`Part {p.Name} is not archivable. CSG depends on the clone feature for async processing and thus needs parts to be archivable`, 2)
+				end
+			end
 			env.task.wait()
 			local row = host.solidModel(op, list, false, true)[1]
 			if not row then
