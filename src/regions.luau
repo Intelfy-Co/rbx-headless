@@ -586,6 +586,14 @@ return function(host, game, headless, persistsFor, ofCharacter)
 	end
 
 	local on = false
+	-- Whether the place streams at all, kept so that each change need not ask.
+	regions.on = world.StreamingEnabled == true
+	host.watchChanges(function(o, key)
+		if key == "StreamingEnabled" and o == world then
+			regions.on = world.StreamingEnabled == true
+			regions.active()
+		end
+	end, { StreamingEnabled = true })
 	function regions.active()
 		local now = world.StreamingEnabled == true
 		if now ~= on then

@@ -765,6 +765,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 676. [x] **Signals of the layout.** (#116) `GetPropertyChangedSignal("AbsoluteSize")` and `Changed` fire on clients when AbsoluteSize, AbsolutePosition, AbsoluteRotation, TextBounds, TextFits or a canvas's size changes. Only AbsoluteContentSize fired before.
 677. [x] **GUI objects in Folders.** (#116) They are laid out, drawn and clicked as if they were in the object around the Folder. They had no size before.
 678. [x] **Style sheets of the server.** (#116) The values, transitions and conditions of StyleRules and StyleQueries reach clients, and clones keep them. A client's copy of a sheet the server made had empty rules before, so its styles did nothing.
+679. [x] **Places with characters, tools and accessories in them load.** A place that has a Humanoid, Tool, Accessory, Hat, Accoutrement or Flag in its Workspace from the start stopped with an error since December 23. A test now loads a place that holds one of every class that can be made, with an NPC that walks and a tool that is picked up.
+680. [x] **Scripts run as machine code.** A place's scripts are compiled to it with Luau's own compiler, read globals and enums once, and call math and the like directly, as in Roblox. A place whose scripts fill terrain with millions of cells runs in half the time. The simulator's own busiest modules do the same.
+681. [x] **Large places run faster.** Changes reach only the parts of the simulator that ask for them, and lone or anchored parts are not grouped again for every read. Of four real places of up to 15,000 instances, one that took over a minute to start takes 3 seconds, and the others take about half as long as before or less.
+682. [x] **Bodies that are rebuilt often keep their shape.** A loose assembly made anew every frame, such as one whose parts change size, gathered rounding errors that doubled each time, and stopped the run after a few seconds.
+683. [x] **Wedges in `BasePart:UnionAsync`.** It, `SubtractAsync` and `IntersectAsync` take WedgeParts and CornerWedgeParts, as those of GeometryService did.
+684. [x] **Hover and pressed images.** ImageButtons show `HoverImage` and `PressedImage` in pictures.
 
 ## Keeping it current
 

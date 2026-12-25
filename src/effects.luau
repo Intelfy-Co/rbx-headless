@@ -250,7 +250,17 @@ return function(host, env, heartbeat)
 				end
 			end
 		end
-	end)
+	end, {
+		Enabled = true,
+		Rate = true,
+		TimeScale = true,
+		Lifetime = true,
+		Parent = true,
+		Drag = true,
+		Acceleration = true,
+		WindAffectsDrag = true,
+		GlobalWind = true,
+	})
 
 	-- Emit adds particles, 16 by default, to an emitter in the Workspace, each living
 	-- a random time in its Lifetime range on the emitter's clock. headless.emitted
@@ -547,7 +557,7 @@ return function(host, env, heartbeat)
 				-- An attachment may have entered a Workspace.
 				wake()
 			end
-		end)
+		end, { TextureSpeed = true, Enabled = true, Attachment0 = true, Attachment1 = true, Parent = true })
 	end
 
 	-- Videos. A VideoFrame's Video loads when headless.videos gives it an entry, keyed

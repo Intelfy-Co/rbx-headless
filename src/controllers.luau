@@ -58,7 +58,7 @@ return function(host, env)
 				dyn.wake()
 			end
 		end
-	end)
+	end, INPUTS)
 	local scanned = false
 
 	local function flat(v, up)

@@ -655,7 +655,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				env[name] = value
 			end
 		end
-		c.globals = setmetatable(env, { __index = getfenv(0) })
+		c.globals = setmetatable(env, { __index = host.environment() })
 		releaseEarly(c)
 		return c
 	end
@@ -3979,7 +3979,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		-- `stepped` tells a move the simulation made from one a script made.
 		host.replicate = function(obj, k, stepped)
-			if serverWorkspace.StreamingEnabled and not host.holders[obj] and regions.active() then
+			if regions.on and not host.holders[obj] and regions.active() then
 				regions.wake(obj, k)
 				host.phases.mail = true
 			end

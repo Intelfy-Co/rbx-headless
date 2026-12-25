@@ -276,7 +276,7 @@ return function(host, env, phases)
 				break
 			elseif not host.forwarders[f] and source ~= "faults" and source ~= "physics" and source ~= "testing" then
 				if line and line > 0 then
-					local ok, fenv = pcall(getfenv, f)
+					local ok, fenv = pcall(host.environment, f)
 					local script = ok and type(fenv) == "table" and rawget(fenv, "script")
 					return if typeof(script) == "Instance" then script else nil, line
 				end

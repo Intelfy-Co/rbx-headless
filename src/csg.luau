@@ -112,8 +112,8 @@ return function(host, env)
 	end
 
 	local function check(p, what)
-		if typeof(p) ~= "Instance" or not (p:IsA("Part") or p:IsA("PartOperation")) then
-			error(`{what}: only Parts and part operations are supported, got {if typeof(p) == "Instance" then p.ClassName else typeof(p)}`, 4)
+		if typeof(p) ~= "Instance" or not (p:IsA("Part") or p:IsA("WedgePart") or p:IsA("CornerWedgePart") or p:IsA("PartOperation")) then
+			error(`{what}: only Parts, wedges and part operations are supported, got {if typeof(p) == "Instance" then p.ClassName else typeof(p)}`, 4)
 		end
 	end
 	local function enum(value, kind, n, name)

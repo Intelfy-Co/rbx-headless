@@ -259,7 +259,7 @@ return function(host, env, heartbeat)
 				s.entered = true
 			end
 		end
-	end)
+	end, { Asset = true, AudioContent = true, Parent = true })
 
 	-- Wires connect a source pin to a target pin. A wire is Connected when both
 	-- instances are set, both pins exist on them and it closes no cycle; WiringChanged
@@ -480,7 +480,7 @@ return function(host, env, heartbeat)
 				env.task.defer(evaluateAll)
 			end
 		end
-	end)
+	end, WIRE_KEYS)
 	host.derive("Wire", {
 		Connected = {
 			function(w)
@@ -1472,7 +1472,7 @@ return function(host, env, heartbeat)
 			if key == "SpectrumEnabled" and o:IsA("AudioAnalyzer") then
 				frozen[o] = if o.SpectrumEnabled then nil else spectrum(o)
 			end
-		end)
+		end, { SpectrumEnabled = true })
 
 		-- Speech to text, on clients, from what test fixtures say each source says:
 		-- headless.transcripts[asset] for an AudioPlayer, in the asset's time, and
@@ -1668,7 +1668,7 @@ return function(host, env, heartbeat)
 			elseif key == "Parent" and not ticking and next(targeted) then
 				arm()
 			end
-		end)
+		end, WIRE_KEYS)
 		host.derive("AudioSpeechToText", {
 			VoiceDetected = {
 				host.derivedProps.stored("VoiceDetected", false),

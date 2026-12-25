@@ -264,7 +264,7 @@ return function(host, env, heartbeat)
 				end
 			end
 		end
-	end)
+	end, WATCHED)
 
 	local function reach(p, t)
 		if p.axis then

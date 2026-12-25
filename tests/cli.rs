@@ -25104,6 +25104,212 @@ fn pictures(code: &str) {
 }
 
 #[test]
+fn bodies_rebuilt_every_frame_keep_their_shape() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        workspace.Gravity = 0
+        local m = Instance.new("Model")
+        local function part(at)
+            local p = Instance.new("Part")
+            p.Size, p.CanCollide, p.CFrame, p.Parent = Vector3.one, false, at, m
+            return p
+        end
+        local at = CFrame.new(-120, 40, 80) * CFrame.Angles(0.3, 1, 0.2)
+        local root, bar = part(at), part(at * CFrame.new(2, 0, 0) * CFrame.Angles(0.4, 0.1, 0.7))
+        local tip = part(at * CFrame.new(0, 2, 0))
+        local weld, hold = Instance.new("Weld"), Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.C0 = root, bar, root.CFrame:ToObjectSpace(bar.CFrame)
+        hold.Part0, hold.Part1 = root, tip
+        weld.Parent, hold.Parent, m.Parent = root, root, workspace
+        root.AssemblyAngularVelocity = Vector3.new(1, 2, 3)
+        -- Each new size makes the body anew. The rounding of each time doubled in the next.
+        for i = 1, 600 do
+            bar.Size = Vector3.one * (1 + i % 2 * 0.1)
+            task.wait()
+            for _, p in { root, bar, tip } do
+                local c = p.CFrame
+                local off = math.max(math.abs(c.LookVector.Magnitude - 1), math.abs(c.LookVector:Dot(c.UpVector)))
+                assert(off < 1e-4, `{i} {off}`)
+            end
+        end
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn scripts_keep_their_own_globals_when_compiled() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        --!strict
+        -- Each side has its own game, and its own version of what the library has.
+        local p = game.Players:GetPlayers()[1]
+        assert(headless.client(p, [==[
+            return game.Players.LocalPlayer ~= nil and workspace.Parent == game and game:GetService("RunService"):IsClient()
+        ]==]))
+        assert(game.Players.LocalPlayer == nil and typeof(game.ChildAdded) == "RBXScriptSignal")
+        -- Errors read as Studio's under the direct calls too, on the right lines.
+        local ok, e = pcall(Instance.new, "Nothing")
+        assert(not ok and not string.find(e, "faults"), e)
+        assert(select(2, pcall(function() error("x") end)) == "<eval>:12: x")
+        local _, traced = xpcall(function() local n: any = nil; return n.x end, function(m) return m end)
+        assert(traced == "<eval>:13: attempt to index nil with 'x'", traced)
+        -- What loaded code sets is read by the script that loads it.
+        value = { of = 1 }
+        assert(loadstring("value = { of = 2 } return value.of")() == 2 and value.of == 2)
+        getfenv().late = { by = 3 }
+        assert(late.by == 3)
+        local list = {}
+        for k in pairs({ a = 1 }) do list[k] = true end
+        for i in ipairs({ 5, 6 }) do list[i] = true end
+        assert(list.a and list[2] and not list[3])
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn wedges_join_and_cut_parts() {
+    run(
+        &[
+            "--empty",
+            "-e",
+            r#"
+        local block, wedge = Instance.new("Part"), Instance.new("WedgePart")
+        block.Size, wedge.Size = Vector3.one * 4, Vector3.one * 4
+        block.Anchored, wedge.Anchored = true, true
+        block.Parent, wedge.Parent = workspace, workspace
+        local cut = block:SubtractAsync({ wedge })
+        assert(math.abs(cut.Mass - block.Mass / 2) < 0.01 * block.Mass, `{cut.Mass} {block.Mass}`)
+        local both = wedge:UnionAsync({ block })
+        assert(math.abs(both.Mass - block.Mass) < 0.01 * block.Mass, `{both.Mass} {block.Mass}`)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn places_that_hold_every_class_load() {
+    let dir = tempfile::tempdir().unwrap();
+    // Those nothing makes, and those that need a certain parent.
+    let not = [
+        "AdPortal",
+        "BasePart",
+        "DataModel",
+        "DockWidgetPluginGui",
+        "Dragger",
+        "FormFactorPart",
+        "LayerCollector",
+        "PackageLink",
+        "PluginGui",
+        "QWidgetPluginGui",
+        "TriangleMeshPart",
+        "ValueBase",
+    ];
+    let mut held = String::new();
+    for line in include_str!("../src/reflection.txt").lines() {
+        let mut fields = line.split('\t');
+        if let (Some("C"), Some(class)) = (fields.next(), fields.next())
+            && !not.contains(&class)
+            && !class.ends_with("Service")
+        {
+            held += &format!(r#","{class}":{{"$className":"{class}"}}"#);
+        }
+    }
+    let part = |size: &str, at: &str| {
+        format!(
+            r#"{{"$className":"Part","$properties":{{"Size":{size},"CFrame":[{at},1,0,0,0,1,0,0,0,1]}}}}"#
+        )
+    };
+    let (root, handle) = (part("[2,2,1]", "0,5,0"), part("[1,1,4]", "4,3,0"));
+    fs::write(
+        dir.path().join("default.project.json"),
+        format!(
+            r#"{{"name":"Every","tree":{{"$className":"DataModel",
+            "Workspace":{{"$className":"Workspace",
+                "Floor":{{"$className":"Part","$properties":{{"Size":[200,1,200],"Anchored":true}}}},
+                "Guard":{{"$className":"Model","HumanoidRootPart":{root},"Humanoid":{{"$className":"Humanoid"}},
+                    "Cap":{{"$className":"Accessory"}}}},
+                "Sword":{{"$className":"Tool","Handle":{handle}}},
+                "All":{{"$className":"Folder"{held}}}}},
+            "ReplicatedStorage":{{"$className":"ReplicatedStorage","All":{{"$className":"Folder"{held}}}}}}}}}"#
+        ),
+    )
+    .unwrap();
+    run(
+        &[
+            "--play",
+            "-p",
+            dir.path().to_str().unwrap(),
+            "-e",
+            r#"
+        assert(#workspace.All:GetChildren() > 400, "some are missing")
+        -- A saved character walks, and a saved tool is picked up.
+        local guard, p = workspace.Guard, game.Players:GetPlayers()[1]
+        guard.Humanoid:MoveTo(Vector3.new(0, 0, 30))
+        p.Character:PivotTo(CFrame.new(4, 4, 0))
+        task.wait(1)
+        assert(guard.HumanoidRootPart.Position.Z > 8, tostring(guard.HumanoidRootPart.Position))
+        assert(p.Character:FindFirstChild("Sword"), "the sword was not picked up")
+            "#,
+        ],
+        0,
+    );
+}
+
+#[test]
+fn image_buttons_show_their_hover_and_press_images() {
+    run(
+        &[
+            "--play",
+            "-p",
+            "examples/play",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        headless.viewport = Vector2.new(400, 300)
+        headless.images = {}
+        for id, c in { [1] = 0xff0000ff, [2] = 0xff00ff00, [3] = 0xffff0000 } do
+            local b = buffer.create(4) buffer.writeu32(b, 0, c)
+            headless.images[id] = { Pixels = b, Size = Vector2.one }
+        end
+        headless.client(p, [==[
+        local g = Instance.new("ScreenGui") g.IgnoreGuiInset = true g.ResetOnSpawn = false
+        local b = Instance.new("ImageButton") b.Size = UDim2.fromOffset(40, 40) b.Position = UDim2.fromOffset(200, 200) b.BorderSizePixel = 0
+        b.Image, b.HoverImage, b.PressedImage = "rbxassetid://1", "rbxassetid://2", "rbxassetid://3"
+        b.Parent = g g.Parent = game.Players.LocalPlayer.PlayerGui
+        ]==])
+        local function seen(name, want)
+            task.wait(0.1)
+            local s = headless.screenshot(p)
+            local got = buffer.readu32(s.Pixels, (220 * 400 + 220) * 4)
+            assert(got == want, `{name}: {got}`)
+        end
+        headless.moveMouse(p, Vector2.new(120, 90)) seen("idle", 0xff0000ff)
+        headless.moveMouse(p, Vector2.new(220, 170)) seen("hover", 0xff00ff00)
+        headless.key(p, Enum.UserInputType.MouseButton1, true) seen("press", 0xffff0000)
+        headless.key(p, Enum.UserInputType.MouseButton1, false) seen("release", 0xff00ff00)
+        headless.moveMouse(p, Vector2.new(120, 90)) seen("idle", 0xff0000ff)
+        headless.client(p, [[game.Players.LocalPlayer.PlayerGui.ScreenGui.ImageButton.HoverImage = ""]])
+        headless.moveMouse(p, Vector2.new(220, 170)) seen("no picture of its own", 0xff0000ff)
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn a_games_own_sky_is_drawn() {
     pictures(
         r#"

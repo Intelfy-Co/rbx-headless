@@ -12,6 +12,9 @@ return function(host, env)
 	local on, endsOf, offsets, scanned = {}, {}, {}, {}
 	-- When each joint last came to join its parts, since the newest of a pair holds.
 	local since, count = {}, 0
+	-- A client's joints that the server does not have, or whose parts it does not, and
+	-- how many there are in each client.
+	local own, owns = {}, {}
 	local function isJoint(o)
 		return o:IsA("JointInstance")
 			or o.ClassName == "WeldConstraint"
@@ -40,6 +43,11 @@ return function(host, env)
 			end
 		end
 		endsOf[j] = nil
+		local c = own[j]
+		if c then
+			own[j] = nil
+			owns[c] -= 1
+		end
 	end
 	local function index(j)
 		local a, b = partsOf(j)
@@ -55,6 +63,10 @@ return function(host, env)
 			for _, p in endsOf[j] do
 				on[p] = on[p] or {}
 				on[p][j] = true
+			end
+			local c = host.contextOf and host.contextOf(j)
+			if c and not (host.original(j) and host.original(a) and host.original(b)) then
+				own[j], owns[c] = c, (owns[c] or 0) + 1
 			end
 		end
 	end
@@ -158,8 +170,26 @@ return function(host, env)
 			list = host.assemblyParts(part)
 		end
 		local top = if list[2] then host.assemblyRoot(list) else part
-		kept[part] = { list = list, root = top }
+		kept[part] = { list = list, root = top, grounded = anchors > 0 }
 		return list, top
+	end
+	-- The root of a part's assembly, found along the joints that lead from it.
+	function host.rootAlong(part)
+		local _, top = assembly(part)
+		return top
+	end
+	-- Whether no joint is on a part.
+	function host.unjoined(part, root)
+		scan(root)
+		return on[part] == nil
+	end
+	-- Whether rigid joints lead from a part to an anchored one, itself included.
+	function host.grounded(part)
+		if part.Anchored then
+			return true
+		end
+		assembly(part)
+		return kept[part] ~= nil and kept[part].grounded
 	end
 	-- A joint is active while it holds: both its distinct parts are in its world, they
 	-- are not both kept by anchors, and no newer joint holds the same two. One that
@@ -297,6 +327,14 @@ return function(host, env)
 		scan(root)
 		if not on[part] then
 			return false
+		end
+		-- The server sends where each part of an assembly went, so what it sends only
+		-- takes along what the client itself joined to it.
+		if host.replicating and not alone then
+			local c = host.contextOf(part)
+			if c and (owns[c] or 0) == 0 then
+				return false
+			end
 		end
 		-- Attachments fix the offset of the joints between them, so the root of an
 		-- assembly takes it along, and another part stays.

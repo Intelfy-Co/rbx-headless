@@ -229,7 +229,16 @@ return function(host, env)
 			if clear >= 1 then
 				return
 			end
-			local found, part = pictureOf(o.ImageContent, seen, parts, dense)
+			local content = o.ImageContent
+			if o:IsA("ImageButton") then
+				-- What a button shows under the mouse, or held, in its image's place.
+				local state = o.GuiState
+				local other = if state == Enum.GuiState.Hover then o.HoverImageContent elseif state == Enum.GuiState.Press then o.PressedImageContent else nil
+				if other and other.SourceType ~= Enum.ContentSourceType.None then
+					content = other
+				end
+			end
+			local found, part = pictureOf(content, seen, parts, dense)
 			local rect = look.rect
 			local w, h = rect[3] - rect[1], rect[4] - rect[2]
 			if not found or w <= 0 or h <= 0 then

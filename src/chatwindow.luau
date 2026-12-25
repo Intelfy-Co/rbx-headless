@@ -129,7 +129,7 @@ return function(host, env, heartbeat)
 				moved(service)
 			end
 		end
-	end)
+	end, MOVES)
 	local function tell(config, key)
 		host.event(config, key):fire()
 		host.event(config, "Changed"):fire(key)

@@ -449,6 +449,7 @@ return function(host, env)
 		return false
 	end
 	local previous = host.default
+	host.defaultsFor({ "PreferredBinding" })
 	function host.default(obj, k)
 		if k == "PreferredBinding" and obj.ClassName == "InputAction" then
 			local world = obj:FindFirstAncestorOfClass("DataModel") or game

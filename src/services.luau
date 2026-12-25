@@ -2182,7 +2182,7 @@ return function(host, env, heartbeat, signal)
 					playing(copy, value)
 				end)
 			end
-		end)
+		end, { Playing = true, Parent = true, TimePosition = true })
 		method("Sound", "Play", function(s)
 			local state = soundState(s)
 			-- A start outside the playback region starts at the region's start.
@@ -2769,6 +2769,38 @@ return function(host, env, heartbeat, signal)
 		Font = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
 		RichText = false,
 	}
+	host.defaultsFor({
+		"AbsolutePosition",
+		"AbsoluteSize",
+		"AllScopes",
+		"AssemblyAngularVelocity",
+		"AssemblyCenterOfMass",
+		"AssemblyMass",
+		"CreatorId",
+		"CreatorType",
+		"Enabled",
+		"FloorMaterial",
+		"HasRobloxSubscription",
+		"IsPlaying",
+		"LocaleId",
+		"MembershipType",
+		"MenuIsOpen",
+		"MoveDirection",
+		"Neutral",
+		"PartyId",
+		"RequestQueueSize",
+		"RobloxLocaleId",
+		"SystemLocaleId",
+		"TeamColor",
+		"TimeLength",
+		"TopbarInset",
+		"ViewportSize",
+	})
+	for _, keys in { device, TEXT_PARAMS } do
+		for k in keys :: any do
+			host.defaultsFor({ k })
+		end
+	end
 	function host.default(obj, k)
 		if overrides[obj] and overrides[obj][k] ~= nil then
 			return overrides[obj][k]
@@ -6052,6 +6084,7 @@ return function(host, env, heartbeat, signal)
 		for _, list in defaults do
 			for k in list do
 				keys[k] = true
+				host.defaultsFor({ k })
 			end
 		end
 		local previous = host.default
@@ -6463,6 +6496,7 @@ return function(host, env, heartbeat, signal)
 			-- user's own translation setting is headless.chatTranslation[userId], on by
 			-- default; the server has no user of its own and reads false.
 			local previous = host.default
+			host.defaultsFor({ "BubbleChat", "ClassicChat", "ChatTranslationEnabled" })
 			function host.default(obj, k)
 				local players = (k == "BubbleChat" or k == "ClassicChat") and obj.ClassName == "Players"
 				if players or (k == "ChatTranslationEnabled" and obj.ClassName == "TextChatService") then

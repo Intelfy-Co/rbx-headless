@@ -200,10 +200,12 @@ return function(host, env)
 			p.PivotOffset, entry = scaled(p, "PivotOffset", pivot, ratio, 1)
 			entry.last = p.PivotOffset
 		end
-		local root = p.AssemblyRootPart
 		local v = p.AssemblyLinearVelocity
-		if v ~= Vector3.zero and (root == nil or root == p) then
-			p.AssemblyLinearVelocity = v * ratio
+		if v ~= Vector3.zero then
+			local root = p.AssemblyRootPart
+			if root == nil or root == p then
+				p.AssemblyLinearVelocity = v * ratio
+			end
 		end
 	end
 	local function scaleProperty(o, k, power, ratio)

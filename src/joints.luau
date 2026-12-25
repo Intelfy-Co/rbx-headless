@@ -44,7 +44,7 @@ return function(host, env, heartbeat)
 		if (key == "DesiredAngle" or key == "MaxVelocity") and o:IsA("Motor") then
 			move(o)
 		end
-	end)
+	end, { DesiredAngle = true, MaxVelocity = true })
 	method("Motor", "SetDesiredAngle", function(m, value)
 		if type(value) ~= "number" then
 			error(`invalid argument #1 to 'SetDesiredAngle' (number expected, got {typeof(value)})`, 2)

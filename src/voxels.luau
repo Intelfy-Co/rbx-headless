@@ -317,7 +317,8 @@ return function(host, world, scene)
 	-- Voxels pass as six bytes each: the slot, nothing, and how full of solid and of
 	-- water they are, in 256ths.
 	local BYTES = 6
-	-- Checks a three-dimensional array as Studio does and calls each(value, i, j, k).
+	-- Checks a three-dimensional array as Studio does and hands each row to each(row, count),
+	-- which gives the place and the fault of the first wrong value in it.
 	local function array(values, name, size, each)
 		local nx, ny, nz = size.X, size.Y, size.Z
 		local function wrong(where, wanted)
@@ -336,11 +337,9 @@ return function(host, world, scene)
 				if type(row) ~= "table" or #row ~= nz then
 					wrong(`[{i}][{j}]`, `{nz}-element array expected`)
 				end
-				for k = 1, nz do
-					local err = each(row[k], i, j, k)
-					if err then
-						wrong(`[{i}][{j}][{k}]`, err)
-					end
+				local k, err = each(row, nz)
+				if err then
+					wrong(`[{i}][{j}][{k}]`, err)
 				end
 			end
 		end
@@ -349,35 +348,45 @@ return function(host, world, scene)
 		local lo, size = grid(region, res)
 		local data = buffer.create(size.X * size.Y * size.Z * BYTES)
 		local at, wet = 0, false
-		array(mats, "materials", size, function(mat)
-			local id = numbers[mat]
-			if not id then
-				if typeof(mat) ~= "EnumItem" or mat.EnumType ~= Enum.Material then
-					return `Enum.Material expected, got {typeof(mat)}`
+		array(mats, "materials", size, function(row, count)
+			local last, id
+			for k = 1, count do
+				local mat = row[k]
+				if mat == nil or mat ~= last then
+					id = numbers[mat]
+					if not id then
+						if typeof(mat) ~= "EnumItem" or mat.EnumType ~= Enum.Material then
+							return k, `Enum.Material expected, got {typeof(mat)}`
+						end
+						id = GRASS
+					end
+					last = mat
 				end
-				id = GRASS
+				buffer.writeu8(data, at, id)
+				at += BYTES
 			end
-			buffer.writeu8(data, at, id)
-			at += BYTES
 			return nil
 		end)
 		at = 0
-		array(fills, "occupancy", size, function(fill)
-			if type(fill) ~= "number" then
-				return `number expected, got {typeof(fill)}`
-			end
-			local id = buffer.readu8(data, at)
-			if fill > 0 and id ~= AIR then
-				local part = math.clamp(math.round(256 * fill), 1, 256)
-				if id == WATER then
-					wet = true
-					buffer.writeu8(data, at, AIR)
-					buffer.writeu16(data, at + 4, part)
-				else
-					buffer.writeu16(data, at + 2, part)
+		array(fills, "occupancy", size, function(row, count)
+			for k = 1, count do
+				local fill = row[k]
+				if type(fill) ~= "number" then
+					return k, `number expected, got {typeof(fill)}`
 				end
+				local id = buffer.readu8(data, at)
+				if fill > 0 and id ~= AIR then
+					local part = math.clamp(math.round(256 * fill), 1, 256)
+					if id == WATER then
+						wet = true
+						buffer.writeu8(data, at, AIR)
+						buffer.writeu16(data, at + 4, part)
+					else
+						buffer.writeu16(data, at + 2, part)
+					end
+				end
+				at += BYTES
 			end
-			at += BYTES
 			return nil
 		end)
 		if wet then
