@@ -26344,6 +26344,77 @@ fn a_roof_keeps_the_outdoor_ambient_light_out() {
 }
 
 #[test]
+fn a_focused_text_box_shows_its_cursor() {
+    run(
+        &[
+            "-p",
+            "examples/play",
+            "--play",
+            "--players",
+            "1",
+            "-e",
+            r#"
+        local p = game.Players:GetPlayers()[1]
+        headless.viewport = Vector2.new(400, 300)
+        headless.client(p, [==[
+            local s = Instance.new("ScreenGui")
+            s.IgnoreGuiInset, s.ResetOnSpawn, s.DisplayOrder = true, false, 99
+            local o = Instance.new("TextBox")
+            o.Name, o.Size, o.Position = "Box", UDim2.fromOffset(180, 80), UDim2.fromOffset(100, 100)
+            o.BackgroundColor3, o.TextColor3, o.BorderSizePixel = Color3.new(1, 1, 1), Color3.new(1, 0, 0), 0
+            o.TextSize, o.ClearTextOnFocus, o.TextXAlignment = 24, false, Enum.TextXAlignment.Left
+            o.Font = Enum.Font.Arial
+            o.Text = "Hello there all of you people ok"
+            o.Parent = s
+            s.Parent = game.Players.LocalPlayer.PlayerGui
+            _G.o = o
+        ]==])
+        task.wait(0.1)
+        -- The columns of the box that a line from the text's top to its foot is all of a color.
+        local function columns(r, g, b)
+            local shot = headless.screenshot(p, { World = false })
+            local out = {}
+            for x = 100, 279 do
+                local all = true
+                for _, y in { 129, 130, 150, 151 } do
+                    local k = (y * shot.Size.X + x) * 4
+                    for i, want in { r, g, b } do
+                        all = all and math.abs(buffer.readu8(shot.Pixels, k + i - 1) - want) < 3
+                    end
+                end
+                if all then table.insert(out, x - 100) end
+            end
+            return out
+        end
+        assert(#columns(255, 0, 0) == 0, "a cursor without the focus")
+        -- At its end, the text has moved to keep the cursor in the box.
+        headless.client(p, "_G.o:CaptureFocus()")
+        task.wait(0.05)
+        local at = columns(255, 0, 0)
+        assert(#at == 1 and at[1] == 179, "at the end: " .. table.concat(at, " "))
+        task.wait(0.3)
+        assert(#columns(255, 0, 0) == 0, "on for too long")
+        task.wait(0.3)
+        assert(#columns(255, 0, 0) == 1, "off for too long")
+        headless.client(p, "_G.o.CursorPosition = 1")
+        task.wait(0.05)
+        at = columns(255, 0, 0)
+        assert(#at == 1 and at[1] == 0, "at the start: " .. table.concat(at, " "))
+        -- What is selected is on blue.
+        headless.client(p, "_G.o.SelectionStart = 6")
+        task.wait()
+        local blue = columns(107, 161, 249)
+        assert(#blue > 30 and blue[1] <= 3 and blue[#blue] < 56, "selected: " .. table.concat(blue, " "))
+        headless.client(p, "_G.o:ReleaseFocus()")
+        task.wait()
+        assert(#columns(107, 161, 249) == 0, "selected without the focus")
+        "#,
+        ],
+        0,
+    );
+}
+
+#[test]
 fn pictures_on_parts_are_drawn() {
     pictures(
         r#"

@@ -574,14 +574,16 @@ return function(host, env, parts)
 		assert(input.TouchEnabled, "Touch input needs a client whose UserInputService.TouchEnabled is true")
 		return input
 	end
-	-- A ScrollingFrame takes a finger whether or not it is Active.
-	local function touchSunk(list)
+	-- The objects that hear a finger: down to the first Active object or ScrollingFrame.
+	local function hearing(list)
+		local set = {}
 		for _, o in list do
-			if o:IsA("ScrollingFrame") and o.ScrollingEnabled then
-				return true
+			set[o] = true
+			if o.Active or (o:IsA("ScrollingFrame") and o.ScrollingEnabled) then
+				break
 			end
 		end
-		return sunk(list)
+		return set
 	end
 	local function setOf(list)
 		local set = {}
@@ -606,7 +608,7 @@ return function(host, env, parts)
 			button = nil
 		end
 		finger.at, finger.start, finger.from = at, at, env.time()
-		finger.over, finger.took, finger.button = list, setOf(took), button
+		finger.over, finger.took, finger.button = list, hearing(list), button
 		finger.box = took[#took]
 		finger.sink = firstActive(list)
 		finger.first = finger.sink
@@ -616,7 +618,10 @@ return function(host, env, parts)
 			Position = Vector3.new(at.X, at.Y, 0),
 			Delta = Vector3.zero,
 		})
-		local processed = touchSunk(list)
+		finger.origin = setOf(list)
+		local held = not finger.told and host.touchScroll.down(input, finger, at, list)
+		finger.kept, finger.second = not held, not held and not sunk(list)
+		local processed = held or sunk(list)
 		if button then
 			of(input).tapped[button] = true
 			fire(button, "MouseButton1Down", x, y)
@@ -637,9 +642,8 @@ return function(host, env, parts)
 	end
 	local function touchMove(input, finger, at)
 		local list, x, y = under(input, at), pointOf(input, at)
-		local took, was, over = setOf(reached(list, true)), finger.took, finger.over
-		local old, from, data = setOf(over), finger.at, finger.data
-		finger.at, finger.over, finger.took, finger.sink = at, list, took, firstActive(list)
+		local from, data = finger.at, finger.data
+		finger.at, finger.sink = at, firstActive(list)
 		change(data, {
 			Position = Vector3.new(at.X, at.Y, 0),
 			UserInputState = State.Change,
@@ -649,9 +653,44 @@ return function(host, env, parts)
 		for _, o in list do
 			fire(o, "MouseMoved", x, y)
 		end
+		-- What a frame scrolls by is not told to the objects under the finger.
+		finger.scrolling = host.touchScroll.scrolling(input, finger)
+		if finger.scrolling then
+			finger.scrolled = true
+			host.touchScroll.move(input, finger, at)
+			input.InputChanged:fire(data, true)
+			input.TouchMoved:fire(data, true)
+			return
+		end
+		local took, was, over = hearing(list), finger.took, finger.over
+		local old = setOf(over)
+		for o in finger.passed or {} do
+			took[o] = true
+		end
+		finger.over, finger.took = list, took
 		for _, o in list do
 			if old[o] and took[o] then
 				fire(o, "InputChanged", data)
+			end
+		end
+		local held, between = host.touchScroll.move(input, finger, at)
+		for _, o in between or {} do
+			finger.passed = finger.passed or {}
+			finger.passed[o], took[o] = true, true
+			fire(o, "InputChanged", data)
+		end
+		-- A finger that touched down over a frame is its once nothing else keeps it.
+		if finger.kept and not finger.told then
+			for _, o in list do
+				if o:IsA("ScrollingFrame") and took[o] and finger.origin[o] and o.ScrollingEnabled then
+					-- One that came second waits for the first to go, and for one move.
+					if finger.second and host.touchScroll.free(o) then
+						finger.second = nil
+					elseif host.touchScroll.meet(input, finger, at, o) then
+						finger.kept, held = false, true
+					end
+					break
+				end
 			end
 		end
 		left(input, list, over, data, x, y, was)
@@ -663,7 +702,7 @@ return function(host, env, parts)
 				end
 			end
 		end
-		local processed = touchSunk(list)
+		local processed = held or sunk(list)
 		input.InputChanged:fire(data, processed)
 		input.TouchMoved:fire(data, processed)
 	end
@@ -680,7 +719,7 @@ return function(host, env, parts)
 			-- The first of a button's fingers to lift clicks it, and one that has scrolled
 			-- does not.
 			local tapped = of(input).tapped
-			if finger.button == button and tapped[button] and not host.touchScroll.scrolling(input, finger) then
+			if finger.button == button and tapped[button] and not finger.scrolled then
 				if not finger.pressed then
 					activated(button, data)
 				end
@@ -704,7 +743,7 @@ return function(host, env, parts)
 			end
 			look(o, Look.Idle)
 		end
-		local processed = touchSunk(list)
+		local processed = finger.scrolling or host.touchScroll.swallowed(input, finger) or sunk(list)
 		input.InputEnded:fire(data, processed)
 		input.TouchEnded:fire(data, processed)
 	end
@@ -733,9 +772,14 @@ return function(host, env, parts)
 	-- How far fingers go before they pan or pinch, how far they turn before they rotate,
 	-- the speed of a swipe, and what a tap and a long press may be.
 	local START, TURN, SWIPE, TAP, TAP_TIME, WORLD_TIME, HOLD = 11, math.rad(5), 200, 5, 0.2, 0.25, 0.5
+	local TAKES_PAN = { "TouchSwipe", "TouchTap", "TouchLongPress", "TouchPinch", "TouchRotate" }
 	-- Fires a gesture on the Active object under every finger, then on UserInputService.
 	local function gesture(input, key, sink, positions, ...)
 		local processed = sink ~= nil and heard(sink, key)
+		-- One that hears any gesture takes pans from the world, too.
+		for _, other in if sink and key == "TouchPan" and not processed then TAKES_PAN else {} do
+			processed = processed or heard(sink, other)
+		end
 		if processed then
 			if positions then
 				local inset, own = host.guiInset(input), {}
@@ -805,9 +849,6 @@ return function(host, env, parts)
 		if not g.panning and g.pan.Magnitude >= START then
 			g.panning, g.pans = true, {}
 			sample(g.pans, g.last)
-			if sink and not sink:IsA("ScrollingFrame") and heard(sink, "TouchPan") then
-				host.touchScroll.leave(input, g.fingers[1])
-			end
 			gesture(input, "TouchPan", sink, at, g.pan, Vector2.zero, State.Begin)
 		elseif g.panning then
 			gesture(input, "TouchPan", sink, at, g.pan, speed(g.pans, Vector2.zero), State.Change)
@@ -950,7 +991,8 @@ return function(host, env, parts)
 				local side = if math.abs(v.X) > math.abs(v.Y)
 					then (if v.X > 0 then Enum.SwipeDirection.Right else Enum.SwipeDirection.Left)
 					else (if v.Y > 0 then Enum.SwipeDirection.Down else Enum.SwipeDirection.Up)
-				gesture(input, "TouchSwipe", finger.first, nil, side, 1)
+				-- A finger that has scrolled swipes nothing under it.
+				gesture(input, "TouchSwipe", if finger.scrolled then nil else finger.first, nil, side, 1)
 			end
 		end
 		stopTurn(input, g, sink, at)
@@ -974,9 +1016,11 @@ return function(host, env, parts)
 		local queues = waiting
 		waiting, host.phases.input = {}, nil
 		for input, queue in queues do
+			host.arriving = true
 			for _, send in ipairs(queue) do
 				send()
 			end
+			host.arriving = nil
 			if of(input).gestures then
 				host.onClient(queue.player, function()
 					flush(input)
@@ -999,8 +1043,7 @@ return function(host, env, parts)
 	-- One finger's touch, move or lift.
 	function host.touch(player, input, finger, state, at)
 		if state == State.Begin then
-			local list = touchDown(input, finger, at)
-			host.touchScroll.down(input, finger, at, list)
+			touchDown(input, finger, at)
 			began(player, input, finger)
 		elseif state == State.Change then
 			local from = finger.at
@@ -1008,7 +1051,6 @@ return function(host, env, parts)
 				return
 			end
 			touchMove(input, finger, at)
-			host.touchScroll.move(input, finger, at)
 			movedBy(input, finger, at - from)
 		else
 			touchUp(input, finger, at)
@@ -1099,12 +1141,12 @@ return function(host, env, parts)
 		local fingers = {}
 		host.onClient(player, function()
 			for i, at in start do
-				fingers[i] = {}
-				local list = touchDown(input, fingers[i], at)
-				if #start == 1 and kind ~= "LongPress" then
-					host.touchScroll.down(input, "gesture", at, list)
-					host.touchScroll.glide(input, "gesture", finish[1], duration)
-				end
+				-- Only one finger scrolls.
+				fingers[i] = { told = #start > 1 or kind == "LongPress" }
+				touchDown(input, fingers[i], at)
+			end
+			if not fingers[1].told then
+				host.touchScroll.glide(input, fingers[1], finish[1], duration)
 			end
 			sink = fingers[1].first
 			if kind ~= "Swipe" and kind ~= "Drag" then
@@ -1113,7 +1155,8 @@ return function(host, env, parts)
 		end)
 		env.task.wait(duration)
 		host.onClient(player, function()
-			host.touchScroll.up(input, "gesture", finish[1])
+			fingers[1].scrolled = host.touchScroll.scrolling(input, fingers[1])
+			host.touchScroll.up(input, fingers[1], finish[1])
 			if kind ~= "LongPress" then
 				for i, at in finish do
 					touchMove(input, fingers[i], at)

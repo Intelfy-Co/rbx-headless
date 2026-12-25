@@ -395,6 +395,8 @@ pub struct Placed {
     // How much wider it is all around, where its font has no bold face.
     pub bold: f64,
     pub run: usize,
+    // Whether it is of the text that is selected.
+    pub picked: bool,
     // The text size of its run.
     pub size: f64,
     // How far the next glyph is.
@@ -444,6 +446,99 @@ fn order(line: &[&str]) -> Vec<(std::ops::Range<usize>, bool)> {
         .collect()
 }
 
+// How many lines fit in a height, and how high they are.
+fn fitting(found: &Lines, height: f64, spacing: f64) -> (usize, f64) {
+    let (mut shown, mut tall) = (0, 0.0);
+    for line in &found.lines {
+        let next = line.height * if shown == 0 { 1.0 } else { spacing };
+        if shown > 0 && tall + next > height + 1e-3 {
+            break;
+        }
+        tall += next;
+        shown += 1;
+    }
+    (shown, tall)
+}
+
+// Where a line that is cut short ends, how wide it is with its ellipsis, and how wide
+// that is.
+fn ellipsis(runs: &[Run], laid: &[Glyph], start: usize, limit: f64, cut: u8) -> (usize, f64, f64) {
+    let fonts = fonts();
+    let wide = shortened(runs, &laid[start..], limit, cut);
+    let (mut kept, mut reach) = (start, 0.0);
+    let face = &fonts.faces[runs[0].face];
+    let dot = face.advances[fonts.chars[&'\u{2026}']] as f64 * runs[0].scale / face.height;
+    while kept < laid.len() && between(0.0, reach + dot) + 1e-6 < wide {
+        reach += laid[kept].width;
+        kept += 1;
+    }
+    (kept, wide, dot)
+}
+
+// The lines a cursor can be on: the bytes a cursor on each can be before, how far along
+// they are, which is the last that shows, and the room the line takes.
+fn rows(lua: &Lua, t: &Table) -> Result<Table> {
+    let runs = runs(&t.get("runs")?)?;
+    let (limit, height, room): (f64, f64, f64) =
+        (t.get("width")?, t.get("height")?, t.get("room")?);
+    let (spacing, size): (f64, f64) = (t.get("spacing")?, t.get("size")?);
+    let cut: u8 = t.get("cut")?;
+    let laid = glyphs(&runs);
+    let found = lines(&laid, limit, size);
+    let (shown, tall) = fitting(&found, height, spacing);
+    let mut bytes = vec![0];
+    for run in &runs {
+        for cluster in run.text.graphemes(true) {
+            bytes.push(bytes[bytes.len() - 1] + cluster.len());
+        }
+    }
+    let out = lua.create_table()?;
+    let mut top = 0.0;
+    for (i, line) in found.lines[..shown].iter().enumerate() {
+        let high = line.height * if i == 0 { 1.0 } else { spacing };
+        let last = i + 1 == shown;
+        let (mut kept, mut wide) = (line.stop.min(laid.len()), line.width);
+        let mut most = wide;
+        if cut > 0 && ((last && shown < found.lines.len()) || wide > room.ceil()) {
+            let dot;
+            (kept, wide, dot) = ellipsis(&runs, &laid, line.start, room, cut);
+            most = wide - dot;
+        }
+        let until = match found.lines.get(i + 1) {
+            Some(next) if !last => next.start,
+            _ => laid.len() + 1,
+        };
+        let (mut places, mut reaches) = (Vec::new(), Vec::new());
+        let mut reach = 0.0;
+        for (at, byte) in bytes.iter().enumerate().take(until).skip(line.start) {
+            places.push(byte + 1);
+            reaches.push(if at < kept { between(0.0, reach) } else { most });
+            reach += laid.get(at).map_or(0.0, |g| g.width);
+        }
+        let row = lua.create_table()?;
+        row.set(
+            "last",
+            (kept.max(line.start) - line.start + 1).min(places.len()),
+        )?;
+        row.set("places", places)?;
+        row.set("reaches", reaches)?;
+        row.set("wide", wide)?;
+        row.set(
+            "sum",
+            laid[line.start.min(kept)..kept]
+                .iter()
+                .map(|g| g.width)
+                .sum::<f64>(),
+        )?;
+        row.set("top", top + high - line.height)?;
+        row.set("high", line.height)?;
+        out.push(row)?;
+        top += high;
+    }
+    out.set("tall", tall)?;
+    Ok(out)
+}
+
 // The glyphs of a text in a box, laid out as it is measured. The box is in pixels, of
 // which there are `dense` to a unit.
 pub fn place(t: &Table) -> Result<Vec<Placed>> {
@@ -456,16 +551,12 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
     let fonts = fonts();
     let laid = glyphs(&runs);
     let found = lines(&laid, limit, size);
-    let mut shown = 0;
-    let mut tall = 0.0;
-    for line in &found.lines {
-        let next = line.height * if shown == 0 { 1.0 } else { spacing };
-        if shown > 0 && tall + next > height + 1e-3 {
-            break;
-        }
-        tall += next;
-        shown += 1;
-    }
+    let (shown, tall) = fitting(&found, height, spacing);
+    // The characters after the first so many are only given room.
+    let seen: Option<usize> = t.get("seen")?;
+    let seen = seen.unwrap_or(usize::MAX);
+    // The bytes that are selected, from one to before another.
+    let picked: Option<[usize; 2]> = t.get("picked")?;
     // The characters again, with what draws each.
     let mut drawn = Vec::new();
     for (i, run) in runs.iter().enumerate() {
@@ -473,6 +564,14 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
         let face = crate::typefaces::face(family, *weight, *italic);
         for cluster in run.text.graphemes(true) {
             drawn.push((cluster, face, run, i));
+        }
+    }
+    let mut chosen = vec![false; drawn.len()];
+    if let Some([from, to]) = picked {
+        let mut byte = 1;
+        for (one, (cluster, ..)) in chosen.iter_mut().zip(&drawn) {
+            *one = byte >= from && byte < to;
+            byte += cluster.len();
         }
     }
     let size_of = |run: &Run| run.scale / fonts.faces[run.face].height;
@@ -488,17 +587,8 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
         let mut wide = line.width;
         let mut dots = None;
         if cut > 0 && ((i + 1 == shown && !whole) || line.width > limit.ceil()) {
-            let rest = &laid[line.start..];
-            wide = shortened(&runs, rest, limit, cut);
-            let mut reach = 0.0;
-            kept = line.start;
-            let run = &runs[0];
-            let dot =
-                fonts.faces[run.face].advances[fonts.chars[&'\u{2026}']] as f64 * size_of(run);
-            while kept < laid.len() && between(0.0, reach + dot) + 1e-6 < wide {
-                reach += laid[kept].width;
-                kept += 1;
-            }
+            let dot;
+            (kept, wide, dot) = ellipsis(&runs, &laid, line.start, limit, cut);
             dots = Some(dot);
         }
         // What is on a line shares the baseline of the highest of it.
@@ -520,6 +610,7 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
             while at < part.end {
                 let ((text, face, run, from), step) = row[at];
                 let c = text.chars().next().unwrap_or(' ');
+                let chosen = chosen.get(line.start + at).is_some_and(|c| *c);
                 let (_, weight, italic) = &fonts.called[run.face];
                 let mut scale = size_of(run);
                 // A character that asks for its picture gets the emoji.
@@ -534,6 +625,10 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
                 // Letters that join are shaped together.
                 let mut shaped = Vec::new();
                 let mut wide = step;
+                if line.start + at > seen {
+                    pieces.push((None, shaped, scale, wide, *run, *from, false));
+                    continue;
+                }
                 if let Some((face, _)) = used.filter(|_| run.small && !back && !joins(text)) {
                     shaped = face.small(text);
                     if let [(_, wide_too, _, _)] = &mut shaped[..] {
@@ -574,7 +669,7 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
                 } else if !shaped.is_empty() {
                     wide = shaped.iter().map(|g| g.1).sum::<f64>() * scale;
                 }
-                pieces.push((used, shaped, scale, wide, *run, *from));
+                pieces.push((used, shaped, scale, wide, *run, *from, chosen));
             }
             if back {
                 pieces[first..].reverse();
@@ -588,7 +683,7 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
         x = ((boxed[0] + x * dense) + 0.5).floor() / dense - boxed[0] / dense;
         let base = boxed[1] / dense + top + high - line.height + ascent;
         let (mut before, mut apart) = (None, 0.0);
-        for (used, shaped, scale, wide, run, from) in pieces {
+        for (used, shaped, scale, wide, run, from, chosen) in pieces {
             let mut along = boxed[0] / dense + x;
             // A stretch of one font and style starts at a whole pixel.
             let stretch = used.map(|(face, _)| (face as *const _, from));
@@ -624,6 +719,7 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
                             0.0
                         },
                         run: from,
+                        picked: chosen,
                         size: run.line,
                         wide: ((along + on * scale) * dense).round() - place.round(),
                         line: (
@@ -690,6 +786,11 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 ))
             },
         )?,
+    )?;
+    // The lines of what host.textDrawn gives, for a cursor.
+    host.set(
+        "textRowsOf",
+        lua.create_function(|lua, t: Table| rows(lua, &t))?,
     )?;
     // The width of one line cut short to fit in a width, as above.
     host.set(
