@@ -430,6 +430,7 @@ return function(host, env, parts)
 		host.onClient(player, function()
 			host.interacted(input, false)
 		end)
+		host.mouseLeaves(player, world, headless.mouseLocation)
 		if input.MouseBehavior ~= Enum.MouseBehavior.Default then
 			host.mouseDelta(player, input, position - from)
 			return

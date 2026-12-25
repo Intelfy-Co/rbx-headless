@@ -49,7 +49,7 @@ return function(host, env)
 	end
 	-- A position measured from the ScreenInsets area, as a GUI position, from the
 	-- core UI safe area's corner. A locked cursor's events land at the screen's
-	-- center. The Roblox buttons at the left of the top bar refuse input.
+	-- center. Roblox's own buttons refuse input.
 	local function place(s, position, n, name, unchecked)
 		cast(position, "Vector2", n, name)
 		local areas = host.screenAreas()
@@ -60,13 +60,10 @@ return function(host, env)
 		if screen.X ~= screen.X or screen.Y ~= screen.Y or math.abs(screen.X) > 1e6 or math.abs(screen.Y) > 1e6 then
 			error("Position must be finite and within 1,000,000 pixels", 3)
 		end
-		local core, device = areas[A.CoreUISafeInsets], areas[A.DeviceSafeInsets]
-		local controls = (headless.guiInsets or {}).Controls or 164
-		local inTopbar = screen.Y >= device.Min.Y and screen.Y < core.Min.Y
-		if not unchecked and inTopbar and screen.X >= device.Min.X and screen.X < device.Min.X + controls then
-			error("Virtual input cannot reach Roblox's top bar buttons", 3)
+		if not unchecked and host.coreAt(s.player, screen) then
+			error(string.format("VirtualInput::%s: position (%.1f, %.1f) hits CoreGUI.", name, position.X, position.Y), 3)
 		end
-		return screen - core.Min
+		return screen - areas[A.CoreUISafeInsets].Min
 	end
 	local function send(s, fn)
 		s.moves = nil
@@ -96,8 +93,13 @@ return function(host, env)
 		local s = stateOf(v)
 		cast(down, "boolean", 1, "SendKey")
 		cast(key, Enum.KeyCode, 2, "SendKey")
-		if key == Enum.KeyCode.Escape then
-			error("Escape is reserved for the Roblox menu", 2)
+		if host.chatFocused(s.input) then
+			error("VirtualInput::SendKey: CoreGUI has keyboard focus. VirtualInput cannot process this key.", 2)
+		elseif host.coreKeeps(s.player, key) then
+			error(
+				"VirtualInput::SendKey: key is permanently bound to a CoreGUI core action. VirtualInput cannot process this key.",
+				2
+			)
 		elseif repeated and not TEXT_KEYS[key.Name] then
 			error("Only Backspace, Delete and the arrow keys can repeat", 2)
 		end

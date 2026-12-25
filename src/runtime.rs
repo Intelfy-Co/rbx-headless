@@ -128,6 +128,7 @@ pub fn run(args: &super::Args) -> Result<()> {
                     request["file"].as_str(),
                     request["world"].as_bool(),
                     request["interface"].as_bool(),
+                    request["core"].as_bool(),
                 )) {
                     Ok((w, h)) => json!({"result":{"width":w,"height":h}}),
                     Err(e) => json!({"error":format!("{e:#}")}),
@@ -1051,6 +1052,12 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
         "chatWindow",
         lua.load(include_str!("chatwindow.luau"))
             .set_name("@chatwindow")
+            .eval::<Function>()?,
+    )?;
+    host.set(
+        "coreGui",
+        lua.load(include_str!("coregui.luau"))
+            .set_name("@coregui")
             .eval::<Function>()?,
     )?;
     host.set(

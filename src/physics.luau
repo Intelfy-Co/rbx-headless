@@ -1755,6 +1755,7 @@ return function(host, env, world, heartbeat, signal)
 				"sides",
 				"coresettings",
 				"chatwindow",
+				"coregui",
 				"assets",
 				"composition",
 				"libraries",

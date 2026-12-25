@@ -485,3 +485,4 @@ drags: a short drag on a button: Studio's frames made the touch long enough for 
 drags: a throw on the frame alone: Studio's frames made the touch short enough for a tap in the world
 drags: two fingers, the second lifts first: Studio left out a frame between two moves
 carets: long right, clicks: the first click counts from some 3.5 units further right in text that is too long and aligned right; why is not known
+chats: flood, 100 signs: the half minute that lets another message through ended a moment before it in Studio and a moment after it here

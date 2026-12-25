@@ -874,7 +874,7 @@ return function(host, env)
 	host.pictureOf = pictureOf
 	host.paintGui = draw
 	local boardsOf = host.boards(host)
-	local shoot = host.asStyled(function(player, dense, back, world, interface)
+	local shoot = host.asStyled(function(player, dense, back, world, interface, core)
 		if typeof(player) ~= "Instance" or not player:IsA("Player") then
 			error("Pass the Player whose screen to draw", 3)
 		end
@@ -921,6 +921,17 @@ return function(host, env)
 		for _, entry in guis do
 			draw(canvas, entry.gui, dense, offset)
 		end
+		if screen and interface ~= false and core ~= false then
+			local ok, gui
+			host.onCopy(me, function()
+				ok, gui = pcall(host.coreInterface, player, place, view)
+			end)
+			if not ok then
+				error(gui, 0)
+			end
+			draw(canvas, gui, dense, Vector2.zero)
+			gui:Destroy()
+		end
 		return canvas, w, h
 	end)
 	-- What a player's screen shows, as {Size, Pixels, Path}: the pixels are a buffer of
@@ -929,18 +940,18 @@ return function(host, env)
 	function headless.screenshot(player, options)
 		options = options or {}
 		local file = options.Path and host.screenshotFile(options.Path)
-		local canvas, w, h = shoot(player, options.Scale or 1, options.Background or Color3.new(), options.World, options.Interface)
+		local canvas, w, h = shoot(player, options.Scale or 1, options.Background or Color3.new(), options.World, options.Interface, options.Core)
 		if file then
 			canvas:save(file)
 		end
 		return { Size = Vector2.new(w, h), Pixels = canvas:pixels(), Path = file }
 	end
 	-- For MCP's take_screenshot.
-	function host.shootTo(id, dense, file, world, interface)
+	function host.shootTo(id, dense, file, world, interface, core)
 		local players = env.game:GetService("Players")
 		local player = if id then players:GetPlayerByUserId(id) else players:GetPlayers()[1]
 		assert(player, "No such player")
-		local canvas, w, h = shoot(player, dense, Color3.new(), world, interface)
+		local canvas, w, h = shoot(player, dense, Color3.new(), world, interface, core)
 		canvas:save(file)
 		return w, h
 	end
@@ -952,12 +963,12 @@ return function(host, env)
 	-- saved at all.
 	local taken, count = {}, 0
 	host.takenPictures = taken
-	function host.takePicture(player, uri, shown)
+	function host.takePicture(player, uri, shown, core)
 		if not host.screenshots then
 			return
 		end
 		count += 1
-		local canvas, w, h = shoot(player, 1, Color3.new(), true, shown)
+		local canvas, w, h = shoot(player, 1, Color3.new(), true, shown, core)
 		canvas:save(host.screenshotFile(`capture-{count}.png`))
 		local picture = host.picture(w, h, canvas:pixels())
 		if uri then

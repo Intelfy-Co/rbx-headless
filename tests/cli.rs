@@ -1353,16 +1353,16 @@ fn text_chat_sends_filters_and_delivers_through_channels() {
         ]])
         headless.filter = function(text, from, to) return if to == 2 then string.upper(text) else text end
         local sent = headless.chat(a, "hello there")
-        assert(sent.Status == Status.Success and sent.Text == "hello there" and sent.PrefixText == "[VIP] Player1")
+        assert(sent.Status == Status.Success and sent.Text == "hello there" and sent.PrefixText == "[VIP] Player1:")
         assert(#sent.MessageId > 0 and sent.Timestamp.UnixTimestamp == os.time())
         local function got(p) return headless.client(p, "return _G.got") end
         local mine, theirs = got(a), got(b)
-        assert(#mine == 1 and mine[1].from == 1 and mine[1].status == Status.Success and mine[1].prefix == "[VIP] Player1")
+        assert(#mine == 1 and mine[1].from == 1 and mine[1].status == Status.Success and mine[1].prefix == "[VIP] Player1:")
         -- Instances come back from a client as the server's own.
         assert(theirs[1].text == "HELLO THERE" and theirs[1].channel == general)
         assert(#got(c) == 1 and headless.client(a, "return _G.sending[1]") == Status.Sending)
         assert(chatted[1] == "hello there" and #headless.chatMessages == 1 and headless.chatMessages[1].channel == general)
-        -- A server callback decides delivery to everyone but the sender.
+        -- A server callback decides whom it reaches.
         general.ShouldDeliverCallback = function(m, target) return target.UserId ~= 3 and m.TextSource == source end
         headless.chat(a, "secret")
         assert(#got(a) == 2 and #got(b) == 2 and #got(c) == 1)
@@ -1398,9 +1398,9 @@ fn text_chat_sends_filters_and_delivers_through_channels() {
         assert(long.Status == Status.Success)
         local status, text, metadata = headless.client(a, [[
             local m = game:GetService("TextChatService").TextChannels.RBXGeneral:SendAsync("x", string.rep("m", 201))
-            return m.Status, m.Text, m.Metadata
+            return m.Status, m.Text, #m.Metadata
         ]])
-        assert(status == Status.Unknown and text == "" and metadata == "")
+        assert(status == Status.Sending and text == "x" and metadata == 201, "SendAsync answers at once")
         -- Channels made by the server.
         local team = Instance.new("TextChannel")
         team.Name = "Team"
@@ -1413,7 +1413,7 @@ fn text_chat_sends_filters_and_delivers_through_channels() {
         headless.sync()
         assert(headless.client(c, [[return not pcall(function() return game:GetService("TextChatService").Team:AddUserAsync(3) end)]]))
         assert(headless.chat(c, "nope", team).Status == Status.InvalidTextChannelPermissions)
-        assert(headless.chat(a, "pair", team).Status == Status.Success and got(b)[#got(b)].text == "PAIR" and #got(c) == 3)
+        assert(headless.chat(a, "pair", team).Status == Status.Success and got(b)[#got(b)].text == "PAIR" and #got(c) == 5)
         -- System messages and bubbles stay on the client.
         assert(headless.client(c, [[
             local chat = game:GetService("TextChatService")
@@ -1423,9 +1423,9 @@ fn text_chat_sends_filters_and_delivers_through_channels() {
             npc.Parent = workspace
             chat:DisplayBubble(npc, "npc")
             local m = chat.TextChannels.RBXSystem:DisplaySystemMessage("Welcome", "Info")
-            return m.Status == Enum.TextChatMessageStatus.Success and m.TextSource == nil and _G.got[#_G.got].text == "Welcome" and bubble == "npc"
+            return m.Status == Enum.TextChatMessageStatus.Success and m.TextSource == nil and string.find(_G.got[#_G.got].text, ">Welcome</font>", 1, true) ~= nil and bubble == "npc"
         ]]))
-        assert(not pcall(general.DisplaySystemMessage, general, "x") and #got(a) == 5)
+        assert(not pcall(general.DisplaySystemMessage, general, "x") and #got(a) == 8, "with the two that failed")
         headless.leave(b)
         assert(#general:GetChildren() == 2 and #team:GetChildren() == 1)
     "#,
@@ -11921,7 +11921,7 @@ fn styled_interfaces_are_drawn_laid_out_and_clicked_as_if_their_values_were_set(
         for i = 1, 2 do
             headless.client(p, `for i, g in _G.gui do g.Enabled = i == {i} end`)
             task.wait(0.1)
-            shots[i] = headless.screenshot(p, { World = false }).Pixels
+            shots[i] = headless.screenshot(p, { World = false, Core = false }).Pixels
         end
         assert(buffer.tostring(shots[1]) == buffer.tostring(shots[2]), "a styled interface looks different")
         assert(buffer.readu8(shots[1], (150 * 300 + 25) * 4 + 2) == 90, "the frame is not there")
@@ -12093,7 +12093,7 @@ fn virtual_input_drives_client_input_and_vr_recenters_the_head() {
             task.wait()
             task.wait()
             vi.ScreenInsets = Enum.ScreenInsets.None
-            assert(not pcall(vi.SendMousePosition, vi, Vector2.new(20, 20)))
+            assert(not pcall(vi.SendMousePosition, vi, Vector2.new(38, 34)))
             assert(not pcall(vi.SendMousePosition, vi, Vector2.new(0 / 0, 20)))
             assert(_G.box.Text == "hi there" and _G.wheel == 2)
             return table.concat(_G.log, ",")
@@ -22979,7 +22979,10 @@ fn features_roblox_has_not_released_refuse_as_studio_does() {
         for _, class in { "Part", "Part", "Weld", "StyleSheet" } do Instance.new(class, folder) end
         local groups = {}
         for _, group in game:GetService("SceneAnalysisService"):GetInstanceCompositionAsync().Children do groups[group.Name] = group end
-        assert(groups["3D Objects"].Children[1].Name == "Part" and groups.Physics.Size == 1 and groups.Unclassified.Children[1].Name == "StyleSheet")
+        assert(groups["3D Objects"].Children[1].Name == "Part" and groups.Physics.Size == 1)
+        local sheet
+        for _, group in groups.Unclassified.Children do sheet = sheet or group.Name == "StyleSheet" end
+        assert(sheet)
         local emitter = Instance.new("AudioEmitter")
         assert(emitter:GetWorldCFrame() == nil)
         folder.Part.CFrame = CFrame.new(1, 2, 3)
@@ -24944,7 +24947,7 @@ fn the_world_is_drawn_from_the_camera() {
                 local camera = headless.clientGame(p).Workspace.CurrentCamera
                 camera.CameraType, camera.FieldOfView = Enum.CameraType.Scriptable, 60
                 camera.CFrame = CFrame.lookAt(from, to)
-                local shot = headless.screenshot(p)
+                local shot = headless.screenshot(p, { Core = false })
                 return function(x, y)
                     local i = (y * 200 + x) * 4
                     return buffer.readu8(shot.Pixels, i), buffer.readu8(shot.Pixels, i + 1), buffer.readu8(shot.Pixels, i + 2)
@@ -25041,7 +25044,7 @@ fn the_world_is_drawn_from_the_camera() {
             g.Parent.Parent = p
             at = look(far + V(0, 0, 10), far)
             want(at, { { 10, 10, "blue" }, { 100, 60, "green" } })
-            local shot = headless.screenshot(p, { World = false })
+            local shot = headless.screenshot(p, { World = false, Core = false })
             assert(buffer.readu32(shot.Pixels, (60 * 200 + 100) * 4) == 0xff000000 and buffer.readu8(shot.Pixels, (10 * 200 + 10) * 4 + 2) == 255)
             print("drawn")
             "#,
@@ -25079,7 +25082,7 @@ fn the_sky_lights_what_is_drawn() {
                 local camera = headless.clientGame(p).Workspace.CurrentCamera
                 camera.CameraType, camera.FieldOfView = Enum.CameraType.Scriptable, 60
                 camera.CFrame = CFrame.lookAt(from, to)
-                local shot = headless.screenshot(p)
+                local shot = headless.screenshot(p, { Core = false })
                 local i = ((y or 50) * 160 + (x or 80)) * 4
                 return buffer.readu8(shot.Pixels, i) + buffer.readu8(shot.Pixels, i + 1) + buffer.readu8(shot.Pixels, i + 2)
             end
@@ -25182,7 +25185,7 @@ const PICTURES: &str = r#"
         local camera = headless.clientGame(p).Workspace.CurrentCamera
         camera.CameraType, camera.FieldOfView = Enum.CameraType.Scriptable, 60
         camera.CFrame = CFrame.lookAt(from, to)
-        local shot = headless.screenshot(p)
+        local shot = headless.screenshot(p, { Core = false })
         return function(x, y)
             local i = (y * 160 + x) * 4
             local r, g, b = buffer.readu8(shot.Pixels, i), buffer.readu8(shot.Pixels, i + 1), buffer.readu8(shot.Pixels, i + 2)
@@ -25419,7 +25422,7 @@ fn image_buttons_show_their_hover_and_press_images() {
         ]==])
         local function seen(name, want)
             task.wait(0.1)
-            local s = headless.screenshot(p)
+            local s = headless.screenshot(p, { Core = false })
             local got = buffer.readu32(s.Pixels, (220 * 400 + 220) * 4)
             assert(got == want, `{name}: {got}`)
         end
@@ -25527,7 +25530,7 @@ fn stars_come_out_at_night() {
         task.wait(0.1)
         local camera = headless.clientGame(p).Workspace.CurrentCamera
         camera.CameraType, camera.FieldOfView, camera.CFrame = Enum.CameraType.Scriptable, 70, CFrame.lookAt(at, at + V(0.3, 1, 0))
-        local shot = headless.screenshot(p)
+        local shot = headless.screenshot(p, { Core = false })
         local n, sum = 0, 0
         for i = 0, buffer.len(shot.Pixels) - 4, 4 do
             local v = buffer.readu8(shot.Pixels, i)
@@ -26372,7 +26375,7 @@ fn a_focused_text_box_shows_its_cursor() {
         task.wait(0.1)
         -- The columns of the box that a line from the text's top to its foot is all of a color.
         local function columns(r, g, b)
-            local shot = headless.screenshot(p, { World = false })
+            local shot = headless.screenshot(p, { World = false, Core = false })
             local out = {}
             for x = 100, 279 do
                 local all = true
@@ -27061,7 +27064,7 @@ fn a_players_screen_is_drawn_saved_and_captured() {
                 add("UIShadow", 0, 0, 0, 0, { BlurRadius = UDim.new(0, 8), Color = Color3.new(1, 1, 1) }, add("Frame", 330, 100, 40, 40))
                 gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
             ]==])
-            local shot = headless.screenshot(p, { World = false })
+            local shot = headless.screenshot(p, { World = false, Core = false })
             local function at(x, y)
                 local i = (y * shot.Size.X + x) * 4
                 return `{buffer.readu8(shot.Pixels, i)},{buffer.readu8(shot.Pixels, i + 1)},{buffer.readu8(shot.Pixels, i + 2)}`
@@ -27070,7 +27073,7 @@ fn a_players_screen_is_drawn_saved_and_captured() {
                 assert(at(w[1], w[2]) == w[3], `{w[1]}, {w[2]}: {at(w[1], w[2])} for {w[3]}`)
             end
             -- What is saved goes in the directory given, and nowhere else.
-            local saved = headless.screenshot(p, { World = false, Path = "shop", Scale = 2, Background = Color3.new(1, 1, 1) })
+            local saved = headless.screenshot(p, { World = false, Core = false, Path = "shop", Scale = 2, Background = Color3.new(1, 1, 1) })
             assert(saved.Size == Vector2.new(800, 600) and saved.Path and buffer.readu8(saved.Pixels, 0) == 255)
             for _, path in { "../out", "/out", "" } do
                 assert(not pcall(headless.screenshot, p, { Path = path }))
@@ -27086,7 +27089,7 @@ fn a_players_screen_is_drawn_saved_and_captured() {
                 end)
                 task.wait(0.2)
             ]==])
-            shot = headless.screenshot(p, { World = false })
+            shot = headless.screenshot(p, { World = false, Core = false })
             assert(at(15, 165) == "200,100,50" and at(140, 165) == "255,0,0" and at(2, 160) ~= "0,0,0", at(2, 160))
             -- An old frame style keeps its children off its edge.
             assert(headless.client(p, [==[
@@ -27121,7 +27124,7 @@ fn a_players_screen_is_drawn_saved_and_captured() {
             local p = game:GetService("Players"):GetPlayers()[1]
             local ok, err = pcall(headless.screenshot, p, { Path = "shop" })
             assert(not ok and string.find(err, "Pass --screenshots DIR", 1, true), err)
-            local shot = headless.screenshot(p)
+            local shot = headless.screenshot(p, { Core = false })
             assert(buffer.len(shot.Pixels) == shot.Size.X * shot.Size.Y * 4 and shot.Path == nil)
         "#,
         ],
@@ -28421,7 +28424,7 @@ fn buttons_shade_under_the_mouse_and_while_held() {
             end
         ]])
         local function color(i)
-            local shot = headless.screenshot(p, { World = false })
+            local shot = headless.screenshot(p, { World = false, Core = false })
             local k = (170 * shot.Size.X + 100 * i - 60) * 4
             return `{buffer.readu8(shot.Pixels, k)} {buffer.readu8(shot.Pixels, k + 1)} {buffer.readu8(shot.Pixels, k + 2)}`
         end
@@ -28490,6 +28493,171 @@ fn a_finger_that_scrolls_does_not_click() {
         ]])
         assert(got == "TextButton 35 0 TextButton 0 1 Frame 35 0 Frame 0 0", got)
     "#,
+        ],
+        0,
+    );
+}
+
+// Places and colors as Studio draws them, from pictures of 2026-12-25.
+#[test]
+fn robloxs_own_interface_is_drawn_over_the_screen() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("default.project.json"),
+        r#"{ "name": "Core", "tree": { "$className": "DataModel",
+            "TextChatService": { "$properties": { "ChatVersion": "TextChatService" } },
+            "Workspace": { "Floor": { "$className": "Part", "$properties": {
+                "Anchored": true, "Size": [100, 2, 100], "CFrame": [0, -1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] } } } } }"#,
+    )
+    .unwrap();
+    run(
+        &[
+            "-p",
+            folder.path().to_str().unwrap(),
+            "--play",
+            "--players",
+            "2",
+            "-e",
+            r#"
+        headless.viewport = Vector2.new(1529, 814)
+        local p, other = game.Players:GetPlayers()[1], game.Players:GetPlayers()[2]
+        local Type = Enum.CoreGuiType
+        local w
+        local function shot(options)
+            options = options or {}
+            options.World = false
+            local s = headless.screenshot(p, options)
+            w = s.Size.X
+            return s.Pixels
+        end
+        -- The color at a place, as drawn on black.
+        local function at(pixels, x, y)
+            local i = (y * w + x) * 4
+            return Vector3.new(buffer.readu8(pixels, i), buffer.readu8(pixels, i + 1), buffer.readu8(pixels, i + 2))
+        end
+        local function is(pixels, x, y, r, g, b, what)
+            local c = at(pixels, x, y)
+            assert((c - Vector3.new(r, g, b)).Magnitude < 5, `{what}: {c}`)
+        end
+        -- How many bright pixels are in a box: whether something is written there.
+        local function bright(pixels, x0, y0, x1, y1)
+            local n = 0
+            for y = y0, y1 do
+                for x = x0, x1 do
+                    n += if at(pixels, x, y).Y > 120 then 1 else 0
+                end
+            end
+            return n
+        end
+        local function core(kind, on)
+            headless.client(p, `game.StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.{kind.Name}, {on}) return 1`)
+        end
+        local function set(key, value)
+            headless.client(p, `game.StarterGui:SetCore("{key}", {value}) return 1`)
+        end
+        -- The top bar, the open chat window and its bar.
+        local s = shot()
+        is(s, 24, 20, 17, 17, 19, "the first button")
+        is(s, 90, 34, 247, 247, 248, "the menu's lines")
+        is(s, 300, 200, 18, 19, 20, "the chat window")
+        is(s, 300, 296, 25, 26, 27, "its bar")
+        is(s, 131, 28, 247, 247, 248, "the chat's icon, filled")
+        is(s, 800, 400, 0, 0, 0, "nothing in the middle")
+        assert(at(shot({ Core = false }), 90, 34).X == 0 and at(shot({ Interface = false }), 90, 34).X == 0)
+        -- The window fades, and a message shows on without it for half a minute.
+        task.wait(5)
+        headless.chat(other, "Hello there, everyone")
+        s = shot()
+        is(s, 300, 200, 0, 0, 0, "a faded window")
+        assert(bright(s, 16, 70, 230, 84) > 100, "the message")
+        task.wait(31)
+        assert(bright(shot(), 16, 70, 230, 84) == 0, "a faded message")
+        headless.moveMouse(p, Vector2.new(200, 100))
+        s = shot()
+        is(s, 300, 200, 18, 19, 20, "the window under the mouse")
+        assert(bright(s, 16, 70, 230, 84) > 100, "its messages")
+        -- Closed, the icon counts what arrives.
+        set("ChatActive", false)
+        s = shot()
+        is(s, 300, 200, 0, 0, 0, "a closed window")
+        is(s, 131, 31, 17, 17, 19, "the icon, hollow")
+        headless.chat(other, "Hello again")
+        is(shot(), 142, 24, 51, 95, 255, "one unread message")
+        core(Type.Chat, false)
+        is(shot(), 140, 20, 0, 0, 0, "no chat button")
+        -- The player list: 40 units for each player, and columns for leaderstats.
+        is(s, 1400, 66, 13, 13, 15, "the list")
+        is(s, 1400, 163, 13, 13, 15, "two players")
+        is(s, 1400, 168, 0, 0, 0, "and no more")
+        for i, player in { p, other } do
+            local stats = Instance.new("Folder")
+            stats.Name = "leaderstats"
+            local coins = Instance.new("IntValue")
+            coins.Name, coins.Value, coins.Parent = "Coins", 1250000 * i, stats
+            stats.Parent = player
+        end
+        local team = Instance.new("Team")
+        team.TeamColor, team.AutoAssignable, team.Parent = BrickColor.new("Bright red"), false, game.Teams
+        p.Team = team
+        task.wait(0.2)
+        s = shot()
+        is(s, 1300, 103, 104, 27, 22, "a team's row")
+        is(s, 1300, 167, 127, 128, 128, "the players without a team")
+        assert(bright(s, 1455, 135, 1495, 147) > 30, "a value")
+        headless.key(p, Enum.KeyCode.Tab, true)
+        headless.key(p, Enum.KeyCode.Tab, false)
+        is(shot(), 1300, 103, 0, 0, 0, "Tab closes it")
+        -- Tools, with a frame around the one in hand, and the health bar once hurt.
+        for i = 1, 11 do
+            local tool = Instance.new("Tool")
+            tool.Name, tool.RequiresHandle, tool.Parent = "Tool" .. i, false, p.Backpack
+        end
+        task.wait(0.2)
+        headless.key(p, Enum.KeyCode.Two, true)
+        headless.key(p, Enum.KeyCode.Two, false)
+        p.Character.Humanoid.Health = 61
+        task.wait(0.2)
+        s = shot()
+        is(s, 460, 800, 16, 16, 16, "a slot")
+        is(s, 505, 780, 0, 0, 0, "between the slots")
+        is(s, 510, 780, 90, 142, 233, "the tool in hand")
+        assert(bright(s, 450, 772, 495, 786) > 30, "its neighbor's name")
+        is(s, 1420, 20, 196, 233, 26, "health")
+        is(s, 1500, 20, 58, 62, 72, "health lost")
+        headless.key(p, Enum.KeyCode.Backquote, true)
+        s = shot()
+        is(s, 800, 600, 16, 16, 16, "the open backpack")
+        is(s, 450, 470, 49, 49, 49, "the eleventh tool")
+        core(Type.All, false)
+        s = shot()
+        is(s, 90, 34, 247, 247, 248, "the menu's lines stay")
+        for _, place in { { 460, 800 }, { 1420, 20 }, { 800, 600 } } do
+            is(s, place[1], place[2], 0, 0, 0, "all off")
+        end
+        -- Virtual input reaches neither these places nor the keys they keep.
+        core(Type.Backpack, true)
+        local why = headless.client(p, [[
+            local vi = game:GetService("UserInputService"):CreateVirtualInput()
+            local out = {}
+            for _, x in { 38, 60, 90, 460, 505 } do
+                local ok, e = pcall(vi.SendMousePosition, vi, Vector2.new(x, if x < 100 then 34 else 780))
+                table.insert(out, if ok then "ok" else e)
+            end
+            for _, key in { "Tab", "One", "W" } do
+                local ok, e = pcall(vi.SendKey, vi, true, Enum.KeyCode[key], false)
+                table.insert(out, if ok then "ok" else string.sub(e, 24, 52))
+            end
+            return table.concat(out, "; ")
+        ]])
+        assert(
+            why
+                == "VirtualInput::SendMousePosition: position (38.0, 34.0) hits CoreGUI.; ok; "
+                    .. "VirtualInput::SendMousePosition: position (90.0, 34.0) hits CoreGUI.; "
+                    .. "VirtualInput::SendMousePosition: position (460.0, 780.0) hits CoreGUI.; ok; "
+                    .. "key is permanently bound to a; key is permanently bound to a; ok",
+            why
+        )
+        "#,
         ],
         0,
     );

@@ -87,7 +87,7 @@ Expect the first remote call to return 24. The attempted save returns false and 
 | `advance_time` | `seconds` of virtual time. Background tasks stay paused between commands. |
 | `configure_datastore` | Optional `errorRate`, `latencyMs`, `outage`, `budget`. See [fault testing](guide.md#datastore-fault-testing). |
 | `set_capture` | `mode` is `off`, `replay` or `render`. [Record a session](#record-a-session). |
-| `take_screenshot` | Draws what a player sees, the world with their interface over it, and returns it as a PNG image. Optional `userId`, `scale`, `world`, which is false for the interface alone, `interface`, which is false for the world alone, and `path`, a file name in the directory given with `mcp --screenshots DIR`. [What is drawn](guide.md#screenshots). |
+| `take_screenshot` | Draws what a player sees, the world with their interface over it, and returns it as a PNG image. Optional `userId`, `scale`, `world`, which is false for the interface alone, `interface`, which is false for the world alone, `core`, which is false to leave out Roblox's own interface, and `path`, a file name in the directory given with `mcp --screenshots DIR`. [What is drawn](guide.md#screenshots). |
 | `record_sound` | Advances virtual time by `seconds`, 0.1 to 60, and records what a player hears meanwhile. Returns its `loudness` in dB, 0 being the loudest and -120 silence, and `perSecond`, the same for each second. Optional `userId`, `audio`, which when true returns the sound as a WAV file, and `path`, a file name in the directory given with `mcp --recordings DIR`. [What is heard](guide.md#sound). |
 | `get_errors` | Up to 32 recent failed simulation actions. |
 | `snapshot_state` | A new snapshot `name`. |
