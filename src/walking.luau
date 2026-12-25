@@ -71,16 +71,17 @@ return function(host, parts, terrainParts)
 		return at, v, floor
 	end
 	-- A walk to `r.goal`, in the space of `r.part` if it has one. It ends a stud from
-	-- there, or farther at over 16 studs a second, once the part leaves the world, or
-	-- after eight seconds, whether the humanoid can walk or not.
-	function WALK.toGoal(h, r, m, world, now)
+	-- there along the ground, or a sixteenth of a second away at the speed it moves with,
+	-- rises and falls counted, as Studio showed on 2026-12-25. It also ends once the part
+	-- leaves the world, or after eight seconds, whether the humanoid can walk or not.
+	function WALK.toGoal(h, r, world, now)
 		local part, goal = r.part, r.goal
 		local gone = part and not part:IsDescendantOf(world)
 		if part and not gone then
 			goal = part.CFrame:PointToWorldSpace(goal)
 		end
 		local delta = (goal - r.root.Position) * flat
-		local arrived = gone or delta.Magnitude <= math.max(1, m.WalkSpeed / 16)
+		local arrived = gone or delta.Magnitude <= math.max(1, r.root.AssemblyLinearVelocity.Magnitude / 16)
 		if arrived or now - r.sent > 8 - 1e-4 then
 			r.goal, r.part, r.dir = nil, nil, zero
 			h.MoveToFinished:fire(arrived)

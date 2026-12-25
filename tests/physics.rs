@@ -7106,3 +7106,28 @@ run(15,40) run(25,38) run(30,26) run(35,19) run(40,15)
 "#,
     );
 }
+// Studio's own answers, 2026-12-25.
+#[test]
+fn walks_end_farther_from_the_goal_in_the_air() {
+    test(&format!(
+        "{RIGS}{}",
+        r#"
+ local runs={}
+ -- The walk's speed, how far the goal is, whether it jumps, and how near Studio's walk ended.
+ for i,c in {{16,0,false,.9},{40,0,false,2.38},{16,4,true,.89},{16,7,true,1.49},{16,9,true,2.43},{16,10,true,2.9},{32,8,true,2.42},{32,10,true,3.75}} do
+  local h,root=rig(V(-20,3.2,i*14-60),R15) h.WalkSpeed=c[1]
+  local goal=c[2]*c[1]/16
+  local r={c=c,root=root,h=h,goal=goal} runs[i]=r
+  h.MoveToFinished:Connect(function(k) r.near=r.near or goal-root.Position.X end)
+ end
+ task.wait(0.5)
+ for _,r in runs do r.h:MoveTo(V(r.goal,0,r.root.Position.Z)) end
+ for _=1,200 do
+  for _,r in runs do if r.c[3] and not r.jumped and r.root.Position.X>=-1 then r.jumped=true r.h.Jump=true end end
+  game:GetService("RunService").Heartbeat:Wait()
+ end
+ -- They may be a frame's walk apart.
+ for _,r in runs do near(r.near,r.c[4],r.c[1]/60+.02,`{r.c[1]} studs a second to {r.c[2]}`) end
+"#
+    ));
+}

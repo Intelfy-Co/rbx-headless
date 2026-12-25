@@ -5543,7 +5543,7 @@ return function(host, env, world, heartbeat, signal)
 		-- The Workspace it is in: the server's, or its client's for one a client made.
 		local here = root:FindFirstAncestorOfClass("Workspace") or world
 		if r.goal and h.Parent and root.Parent then
-			WALK.toGoal(h, r, m, here, env.time())
+			WALK.toGoal(h, r, here, env.time())
 		end
 		if h.SeatPart and not (h.Parent and h:IsDescendantOf(here)) then
 			host.seats.unseat(h, r)
