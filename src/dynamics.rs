@@ -114,6 +114,8 @@ struct Dynamics {
     // Bodies that take four short steps a frame, where others take one long one or as
     // many as their speed calls for.
     brisk: HashSet<RigidBodyHandle>,
+    // Those that a deep landing made brisk, and for how many more frames.
+    jolted: HashMap<RigidBodyHandle, u32>,
     // The size of the box around each body, in its own frame, and how many steps those
     // that move took in the last frame.
     boxes: HashMap<RigidBodyHandle, Vector>,
@@ -616,6 +618,7 @@ impl Dynamics {
         if let Some(h) = self.bodies.remove(&key) {
             self.capsules.remove(&h);
             self.brisk.remove(&h);
+            self.jolted.remove(&h);
             self.boxes.remove(&h);
             self.rates.remove(&h);
             let colliders = self.world.bodies.get(h).map(|b| b.colliders().to_vec());
@@ -1720,6 +1723,14 @@ fn world(lua: &Lua) -> Result<Table> {
                 if !coarse {
                     d.brisk = d.bodies.values().copied().collect();
                 }
+                d.jolted.retain(|_, left| {
+                    *left = left.saturating_sub(1);
+                    *left > 0
+                });
+                let jolted: Vec<_> = d.jolted.keys().copied().collect();
+                let mut lent: Vec<_> = (jolted.into_iter())
+                    .filter(|h| d.brisk.insert(*h))
+                    .collect();
                 // Each step begins with the speed that gravity and forces give over it.
                 let loose = d.free();
                 d.rouse(&loose);
@@ -1884,6 +1895,7 @@ fn world(lua: &Lua) -> Result<Table> {
                     bends: d_bends,
                     reached,
                     bodies,
+                    jolted: d_jolted,
                     ..
                 } = &mut *d;
                 // Roblox slows every loose body's spin by a twentieth a second, before
@@ -1897,7 +1909,7 @@ fn world(lua: &Lua) -> Result<Table> {
                 let reached: Vec<_> = (std::mem::take(reached).into_iter())
                     .filter_map(|(key, speed, force)| Some((*bodies.get(&key)?, speed, force)))
                     .collect();
-                let short: HashSet<_> = rates.keys().copied().collect();
+                let mut short: HashSet<_> = rates.keys().copied().collect();
                 let mut thrown: Vec<RigidBodyHandle> = vec![];
                 let long: HashSet<_> = (free.iter().map(|f| f.0))
                     .filter(|h| !pressed.contains(h))
@@ -2128,9 +2140,23 @@ fn world(lua: &Lua) -> Result<Table> {
                         struck.extend(impacts.iter().map(|i| i.pair));
                         // What was hit keeps its speed for the rest of a long step.
                         let rest = if i == 0 { dt - step } else { 0. };
-                        let (hit, loads) =
-                            impact::strike(world, impacts, capsules, brisk, step, rest, &short);
+                        let (hit, loads, jolts) =
+                            impact::strike(world, impacts, capsules, brisk, step, rest, &short, d_jolted);
                         held.extend(loads.into_iter().map(|(t, load)| (t, (*steps, load))));
+                        for h in jolts {
+                            if !world.bodies.get(h).is_some_and(|b| b.is_dynamic()) {
+                                continue;
+                            }
+                            d_jolted.insert(h, impact::JOLTED);
+                            if brisk.insert(h) {
+                                lent.push(h);
+                            }
+                            if short.insert(h) {
+                                rates.insert(h, n);
+                                world.bodies[h].set_gravity_scale(1., false);
+                                thrown.push(h);
+                            }
+                        }
                         for h in hit.into_iter().filter(|h| !brisk.contains(h)) {
                             if let Some(b) = world.bodies.get_mut(h) {
                                 b.set_gravity_scale(0., false);
@@ -2157,6 +2183,9 @@ fn world(lua: &Lua) -> Result<Table> {
                     if let Some(d) = d.drives.get_mut(&key) {
                         d.going = drive.going;
                     }
+                }
+                for h in lent {
+                    d.brisk.remove(&h);
                 }
                 let since = d.steps - u64::from(n);
                 d.doze(&loose, since, dt);
