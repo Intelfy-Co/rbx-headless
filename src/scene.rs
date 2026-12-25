@@ -41,6 +41,8 @@ struct Look {
     // Glass: it bends and colors what is behind it, and mirrors the sky at a slant.
     glass: bool,
     shadow: bool,
+    // Whether it dims the light of lamps in the Soft style, however clear it is.
+    dims: bool,
     double: bool,
     // Its shape can't shade itself.
     whole: bool,
@@ -505,6 +507,18 @@ struct Solid {
     kind: String,
     // How much of the light it stops: less when it's see-through.
     stops: f32,
+    look: u32,
+    // Whether it keeps the sky out as well, which what is nearly clear does not.
+    sky: bool,
+}
+// A bit of the surface of a mesh or of terrain.
+struct Shell {
+    at: Vec3,
+    // Its largest shadow along an axis and all of it, in sides of a cell.
+    part: f32,
+    all: f32,
+    look: u32,
+    sky: bool,
 }
 
 impl Solid {
@@ -519,14 +533,81 @@ impl Solid {
         }
     }
 
-    // Adds how much of each cell it fills. One thinner than a cell counts as if it were
-    // a cell thick.
-    fn fill(&self, low: Vec3, size: [usize; 3], full: &mut [f32]) {
-        let thin = (2.0 * self.half.min_element() / CELL).clamp(1e-4, 1.0) / self.stops;
-        let place = |x: usize, y: usize, z: usize| (y * size[2] + z) * size[0] + x;
+    // Whether it is a block along the axes of the world.
+    fn square(&self) -> bool {
         let axes = [self.turn.x_axis, self.turn.y_axis, self.turn.z_axis];
-        let square = axes.iter().all(|a| a.abs().max_element() > 0.99999);
-        if square && self.kind == "Block" {
+        self.kind == "Block" && axes.iter().all(|a| a.abs().max_element() > 0.99999)
+    }
+
+    // How much of the light of a lamp going along each axis cells keep, in the Soft style.
+    fn bars(&self, low: Vec3, size: [usize; 3], mut add: impl FnMut(usize, Vec3)) {
+        if self.square() {
+            // As much as its part of the cell's side, however thin it is.
+            let thick =
+                (self.turn.abs() * self.half * 2.0 / CELL).clamp(Vec3::splat(1e-4), Vec3::ONE);
+            self.fill(low, size, |i, much| add(i, self.stops * much / thick));
+            return;
+        }
+        // Any other shape fills the cells whose middle is in it, taken at least a cell
+        // thick, and a little of those beside it. Both were fitted to pictures of Studio's.
+        const NEAR: f32 = 1.7;
+        const BESIDE: f32 = 0.05;
+        const WITHIN: f32 = 0.95;
+        let half = self.half.max(Vec3::splat(CELL / 2.0));
+        let reach = self.turn.abs() * half + NEAR;
+        let from = ((self.at - reach - low) / CELL).floor().max(Vec3::ZERO);
+        let to = ((self.at + reach - low) / CELL).ceil();
+        let to = [0, 1, 2].map(|k| (to[k].max(0.0) as usize).min(size[k]));
+        for y in from.y as usize..to[1] {
+            for z in from.z as usize..to[2] {
+                for x in from.x as usize..to[0] {
+                    let middle = low + (vec3(x as f32, y as f32, z as f32) + 0.5) * CELL;
+                    let p = self.turn.transpose() * (middle - self.at);
+                    let q = p.abs() - half;
+                    // How far inside it is.
+                    let deep = match self.kind.as_str() {
+                        "Ball" => half.min_element() - p.length(),
+                        kind => {
+                            let q = match kind {
+                                "Cylinder" => {
+                                    vec3(q.x, p.y.hypot(p.z) - half.y.min(half.z), f32::MIN)
+                                }
+                                _ => q,
+                            };
+                            let sides = match q.max_element() {
+                                most if most > 0.0 => -q.max(Vec3::ZERO).length(),
+                                most => -most,
+                            };
+                            let slope = |a: f32, b: f32, h: f32, k: f32| {
+                                (b / k - a / h) / (1.0 / h).hypot(1.0 / k)
+                            };
+                            match kind {
+                                "Wedge" => sides.min(slope(p.y, p.z, half.y, half.z)),
+                                "CornerWedge" => sides
+                                    .min(slope(p.y, p.x, half.y, half.x))
+                                    .min(slope(p.y, -p.z, half.y, half.z)),
+                                _ => sides,
+                            }
+                        }
+                    };
+                    let much = match deep {
+                        d if d >= 0.0 => WITHIN + (1.0 - WITHIN) * (2.0 * d / CELL).min(1.0),
+                        d if d > -NEAR => BESIDE,
+                        _ => continue,
+                    };
+                    add(
+                        (y * size[2] + z) * size[0] + x,
+                        Vec3::splat(self.stops * much),
+                    );
+                }
+            }
+        }
+    }
+
+    // Tells how much of each cell it fills.
+    fn fill(&self, low: Vec3, size: [usize; 3], mut add: impl FnMut(usize, f32)) {
+        let place = |x: usize, y: usize, z: usize| (y * size[2] + z) * size[0] + x;
+        if self.square() {
             let reach = self.turn.abs() * self.half;
             let (a, b) = (
                 (self.at - reach - low) / CELL,
@@ -540,7 +621,7 @@ impl Solid {
             for (y, c) in cells(1) {
                 for (z, b) in cells(2) {
                     for (x, a) in cells(0) {
-                        full[place(x, y, z)] += a * b * c / thin;
+                        add(place(x, y, z), a * b * c);
                     }
                 }
             }
@@ -556,7 +637,7 @@ impl Solid {
             let n = ((to - from).ceil().max(0.0) as usize).max((to > from) as usize * 2);
             (from, (to - from) / n.max(1) as f32, n)
         });
-        let part = steps[0].1 * steps[1].1 * steps[2].1 / (CELL * CELL * CELL) / thin;
+        let part = steps[0].1 * steps[1].1 * steps[2].1 / (CELL * CELL * CELL);
         for i in 0..steps[0].2 {
             for j in 0..steps[1].2 {
                 for k in 0..steps[2].2 {
@@ -566,7 +647,7 @@ impl Solid {
                     if self.holds(v / self.half) {
                         let q = (self.at + self.turn * v - low) / CELL;
                         if q.min_element() >= 0.0 && (0..3).all(|k| q[k] < size[k] as f32) {
-                            full[place(q.x as usize, q.y as usize, q.z as usize)] += part;
+                            add(place(q.x as usize, q.y as usize, q.z as usize), part);
                         }
                     }
                 }
@@ -576,18 +657,20 @@ impl Solid {
 }
 
 impl Open {
-    fn new(solids: &[Solid], shells: &[(Vec3, f32)], eye: Vec3) -> Open {
+    fn new(solids: &[Solid], shells: &[Shell], eye: Vec3) -> Open {
         let size = [160usize, 48, 160];
         let low = ((eye - vec3(320.0, 64.0, 320.0)) / CELL).round() * CELL;
         let layer = size[0] * size[2];
         let mut full = vec![0f32; layer * size[1]];
-        for s in solids {
-            s.fill(low, size, &mut full);
+        for s in solids.iter().filter(|s| s.sky) {
+            // One thinner than a cell counts as if it were a cell thick.
+            let thin = (2.0 * s.half.min_element() / CELL).clamp(1e-4, 1.0) / s.stops;
+            s.fill(low, size, |i, part| full[i] += part / thin);
         }
-        for (p, part) in shells {
-            let q = (*p - low) / CELL;
+        for s in shells.iter().filter(|s| s.sky) {
+            let q = (s.at - low) / CELL;
             if q.min_element() >= 0.0 && (0..3).all(|k| q[k] < size[k] as f32) {
-                full[(q.y as usize * size[2] + q.z as usize) * size[0] + q.x as usize] += part;
+                full[(q.y as usize * size[2] + q.z as usize) * size[0] + q.x as usize] += s.part;
             }
         }
         let mut cells = vec![1f32; full.len()];
@@ -717,9 +800,6 @@ struct Body {
     moon: bool,
 }
 
-// How much of each lamp's light the middles of cells get.
-type Glows = HashMap<(usize, [i32; 3]), f32>;
-
 // Something known for the middles of cells, kept by blocks of 8 x 8 x 8 of them.
 #[derive(Default)]
 struct Field {
@@ -778,12 +858,10 @@ struct Scene {
     eye: Vec3,
     solids: Vec<Solid>,
     // Places on the triangles of meshes, and how much of a cell each fills.
-    shells: Vec<(Vec3, f32)>,
+    shells: Vec<Shell>,
     open: Option<Open>,
     lamps: Vec<Lamp>,
-    // The lamps' light in the cells that beams and particles are in.
-    glows: OnceLock<HashMap<[i32; 3], Vec3>>,
-    // In all of the cells it gets to, for the soft style.
+    // The lamps' light in the cells of the air, for beams, particles and the Soft style.
     field: OnceLock<Field>,
     // What the grass near the camera shades.
     shade: OnceLock<Shade>,
@@ -1369,9 +1447,8 @@ impl Scene {
     ) {
         // The soft style has their light from the cells of the air, a cell and a half off
         // the surface, whichever way that faces. Nothing glitters in it.
-        if let Some(field) = self.field.get() {
-            let (low, t) = self.within(p + n * (1.5 * CELL));
-            out.push((field.at(low, t), Vec3::ZERO));
+        if self.light.airy {
+            out.push((self.glow(p + n * (1.5 * CELL)), Vec3::ZERO));
             return;
         }
         let eye = -p.normalize_or_zero();
@@ -1394,22 +1471,131 @@ impl Scene {
         }
     }
 
+    // How much of each cell is in terrain, by where lines down through it go in and out.
+    fn ground(&self, low: Vec3, size: [usize; 3], mut add: impl FnMut(usize, f32)) {
+        let [w, h, d] = size;
+        let soil: Vec<bool> = (self.looks.iter())
+            .map(|l| l.soils.is_some() && !l.grass && l.dims)
+            .collect();
+        if !soil.contains(&true) {
+            return;
+        }
+        let half = CELL / 2.0;
+        let mut lines: Vec<Vec<(f32, bool)>> = vec![Vec::new(); w * d * 4];
+        for t in self.triangles.iter().filter(|t| soil[t.look as usize]) {
+            let c = t.at.map(|p| (self.view * p + self.eye - low) / half - 0.5);
+            let least = c[0].min(c[1]).min(c[2]).ceil().max(Vec3::ZERO);
+            let most = c[0].max(c[1]).max(c[2]).floor();
+            let turn = (c[1] - c[0]).cross(c[2] - c[0]);
+            if turn.y.abs() < 1e-9 {
+                continue;
+            }
+            for z in least.z as i32..=(most.z as i32).min(2 * d as i32 - 1) {
+                for x in least.x as i32..=(most.x as i32).min(2 * w as i32 - 1) {
+                    // Off the lines the triangles meet on.
+                    let p = vec3(x as f32 + 1.3e-3, 0.0, z as f32 + 0.7e-3);
+                    let inside = (0..3).all(|k| {
+                        let (a, b) = (c[k], c[(k + 1) % 3]);
+                        ((b.z - a.z) * (p.x - a.x) - (b.x - a.x) * (p.z - a.z)) * turn.y >= 0.0
+                    });
+                    if inside {
+                        let off = p - c[0];
+                        let y = c[0].y - (turn.x * off.x + turn.z * off.z) / turn.y;
+                        let line = &mut lines[x as usize + 2 * w * z as usize];
+                        line.push(((y + 0.5) / 2.0, turn.y > 0.0));
+                    }
+                }
+            }
+        }
+        for (k, line) in lines.iter_mut().enumerate() {
+            line.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let (x, z) = (k % (2 * w) / 2, k / (2 * w) / 2);
+            for (n, (top, up)) in line.iter().enumerate() {
+                if !up {
+                    continue;
+                }
+                let end = line.get(n + 1).map_or(0.0, |l| l.0).max(0.0);
+                let top = top.min(h as f32);
+                for y in end as usize..top.ceil().max(0.0) as usize {
+                    let part = top.min(y as f32 + 1.0) - end.max(y as f32);
+                    add(x + w * (y + h * z), part.max(0.0) / 4.0);
+                }
+            }
+        }
+    }
+
+    // How much of a lamp's light gets to each cell around it, in the Soft style. It is
+    // handed on from cell to cell, away from the lamp: each gets what the cells beside it
+    // on the lamp's side have, each by the square of how far the lamp is along that axis,
+    // less how full it is itself.
+    fn spread(&self, lamp: &Lamp, at: Vec3, low: [i32; 3], size: [usize; 3]) -> Vec<f32> {
+        let [w, h, d] = size;
+        let mut full = vec![Vec3::ZERO; w * h * d];
+        let corner = Vec3::from_array(low.map(|v| v as f32)) * CELL;
+        for s in &self.solids {
+            if (lamp.own.0..lamp.own.1).contains(&s.look) {
+                continue;
+            }
+            // It fills by layers, a layer by its rows.
+            s.bars(corner, size, |i, much| {
+                full[i % w + w * (i / w / d + h * (i / w % d))] += much;
+            });
+        }
+        for s in &self.shells {
+            let q = (s.at - corner) / CELL;
+            let inside = q.min_element() >= 0.0 && (0..3).all(|k| q[k] < size[k] as f32);
+            if inside && !(lamp.own.0..lamp.own.1).contains(&s.look) {
+                let i = q.x as usize + w * (q.y as usize + h * q.z as usize);
+                // Fitted: a mesh that just fills a cell stops all the light.
+                full[i] += Vec3::splat(s.all / 6.0);
+            }
+        }
+        self.ground(corner, size, |i, much| full[i] += Vec3::splat(much));
+        let at = at / CELL;
+        // The way back to the lamp along each axis, and what it counts.
+        let steps = [0, 1, 2].map(|k| {
+            let from = at[k].floor() as i32 + 1 - low[k];
+            let stride = [1, w, w * h][k] as isize;
+            let near = (0..size[k] as i32).filter(move |i| *i >= from);
+            let far = (0..size[k] as i32).rev().filter(move |i| *i < from);
+            near.chain(far)
+                .map(|i| {
+                    let (back, link) = match i - from {
+                        -1 | 0 => (0, 0.0),
+                        a if a > 0 => (-stride, (i + low[k] - 1) as f32 - at[k]),
+                        _ => (stride, (i + low[k]) as f32 - at[k]),
+                    };
+                    (i as usize * stride as usize, back, link * link)
+                })
+                .collect::<Vec<_>>()
+        });
+        let mut open = vec![1f32; w * h * d];
+        for z in &steps[2] {
+            for y in &steps[1] {
+                for x in &steps[0] {
+                    let i = x.0 + y.0 + z.0;
+                    let (mut sum, mut all) = (0.0, 0.0);
+                    for (k, (_, back, much)) in [x, y, z].into_iter().enumerate() {
+                        if *back != 0 {
+                            let before = open[(i as isize + back) as usize];
+                            sum += much * (before - full[i][k]).max(0.0);
+                            all += much;
+                        }
+                    }
+                    if all > 1e-9 {
+                        open[i] = sum / all;
+                    }
+                }
+            }
+        }
+        open
+    }
+
     // The lamps' light in the air, which beams and particles have. It is known for cells of
     // 4 studs, each the mean of 27 around it, and mixed between their middles.
-    fn glow(&self, tree: &Tree, p: Vec3) -> Vec3 {
+    fn glow(&self, p: Vec3) -> Vec3 {
         let (low, t) = self.within(p);
-        let mut sum = Vec3::ZERO;
-        for i in 0..8 {
-            let d = [i & 1, i >> 1 & 1, i >> 2];
-            let part = |k: usize| if d[k] == 1 { t[k] } else { 1.0 - t[k] };
-            let cell = [0, 1, 2].map(|k| low[k] + d[k]);
-            let light = match self.glows.get().and_then(|g| g.get(&cell)) {
-                Some(light) => *light,
-                None => self.mean(tree, cell, &mut HashMap::new()),
-            };
-            sum += light * part(0) * part(1) * part(2);
-        }
-        sum
+        self.field.get().map_or(Vec3::ZERO, |f| f.at(low, t))
     }
     // The lowest of the 8 cells whose middles are around a place, and how far it is from that.
     fn within(&self, p: Vec3) -> ([i32; 3], Vec3) {
@@ -1417,33 +1603,9 @@ impl Scene {
         let f = p.floor();
         ([f.x as i32, f.y as i32, f.z as i32], p - f)
     }
-    // The light of all the cells that something drawn is in.
-    fn glows(&self, tree: &Tree) -> HashMap<[i32; 3], Vec3> {
-        let (mut out, mut own) = (HashMap::new(), HashMap::new());
-        for t in &self.triangles {
-            let flame = self.looks[t.look as usize].flame.as_ref();
-            if !flame.is_some_and(|f| f.influence > 0.0) {
-                continue;
-            }
-            let (e, f) = (t.at[1] - t.at[0], t.at[2] - t.at[0]);
-            let steps = |v: Vec3| (v.length() / 2.0).ceil().clamp(1.0, 512.0) as usize;
-            let (n, m) = (steps(e).max(steps(f)), steps(f - e).max(1));
-            for i in 0..=n {
-                for j in 0..=m {
-                    let (a, b) = (i as f32 / n as f32, j as f32 / m as f32);
-                    let (low, _) = self.within(t.at[0] + (e * (1.0 - b) + f * b) * a);
-                    for k in 0..8 {
-                        let cell = [low[0] + (k & 1), low[1] + (k >> 1 & 1), low[2] + (k >> 2)];
-                        out.entry(cell)
-                            .or_insert_with(|| self.mean(tree, cell, &mut own));
-                    }
-                }
-            }
-        }
-        out
-    }
     // The light of the lamps in all the cells around them that may be seen.
-    fn field(&self, tree: &Tree) -> Field {
+    fn field(&self) -> Field {
+        let back = self.view.transpose();
         let mut out = Field::default();
         for lamp in &self.lamps {
             if lamp.at.z - lamp.range > 4.0 * CELL {
@@ -1460,11 +1622,16 @@ impl Scene {
             let [w, h, d] = size.to_array().map(|v| v as usize);
             let low = low.to_array().map(|v| v as i32);
             let cell = |i: usize| [i % w, i / w % h, i / w / h];
+            // Studio's SurfaceLights shine through everything here.
+            let open = (lamp.shadows && lamp.sheet.is_none())
+                .then(|| self.spread(lamp, middle, low, [w, h, d]));
             let mut full = vec![0f32; w * h * d];
             rows(w, &mut full, |y0, part| {
                 for (i, v) in part.iter_mut().enumerate() {
                     let c = cell(y0 * w + i);
-                    *v = self.cell(tree, lamp, [0, 1, 2].map(|k| low[k] + c[k] as i32));
+                    let at = Vec3::from_array([0, 1, 2].map(|k| (low[k] + c[k] as i32) as f32));
+                    let open = open.as_ref().map_or(1.0, |o| o[y0 * w + i]);
+                    *v = open * lamp.fills(back * ((at + 0.5) * CELL - self.eye));
                 }
             });
             // The mean of three along each way in turn.
@@ -1487,54 +1654,6 @@ impl Scene {
             }
         }
         out
-    }
-    fn mean(&self, tree: &Tree, cell: [i32; 3], own: &mut Glows) -> Vec3 {
-        let middle = (Vec3::from_array(cell.map(|v| v as f32)) + 0.5) * CELL - self.eye;
-        let mut all = Vec3::ZERO;
-        for (n, lamp) in self.lamps.iter().enumerate() {
-            // A lamp lights the cells that a box around its range touches.
-            let half = lamp.sheet.map_or(Vec3::ZERO, |(a, b)| {
-                (self.view * a).abs() + (self.view * b).abs()
-            });
-            let off = (middle - self.view * lamp.at).abs() - half;
-            if off.max_element() > lamp.range + CELL / 2.0 {
-                continue;
-            }
-            let mut sum = 0.0;
-            for i in 0..27 {
-                let d = [i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1];
-                let cell = [0, 1, 2].map(|k| cell[k] + d[k]);
-                sum += *own
-                    .entry((n, cell))
-                    .or_insert_with(|| self.cell(tree, lamp, cell));
-            }
-            all += lamp.color * (sum / 27.0);
-        }
-        all
-    }
-    fn cell(&self, tree: &Tree, lamp: &Lamp, cell: [i32; 3]) -> f32 {
-        let back = self.view.transpose();
-        let middle = (Vec3::from_array(cell.map(|v| v as f32)) + 0.5) * CELL - self.eye;
-        let much = lamp.fills(back * middle);
-        if much <= 0.0 || !lamp.shadows {
-            return much;
-        }
-        let open = (0..8).filter(|i| {
-            let off = [i & 1, i >> 1 & 1, i >> 2].map(|v| v as f32 - 0.5);
-            let p = back * (middle + Vec3::from_array(off) * CELL);
-            let to = lamp.at - p;
-            let far = to.length().max(1e-4);
-            let own = (u32::MAX, true);
-            !tree.blocked(
-                &self.triangles,
-                own,
-                p,
-                to / far,
-                (0.02, far - 0.05),
-                lamp.own,
-            )
-        });
-        much * open.count() as f32 / 8.0
     }
 
     // A place on a beam, a trail or a particle. The light on it is the same whichever way
@@ -1592,7 +1711,7 @@ impl Scene {
             };
             let mut on = light.ambient + light.sun * lit;
             if !self.lamps.is_empty() {
-                on += self.glow(tree, p);
+                on += self.glow(p);
             }
             let open = match &self.open {
                 Some(open) => open.at(self.view * p + self.eye),
@@ -2475,9 +2594,9 @@ impl Scene {
             Tree::new(&[], &[])
         };
         if !self.lamps.is_empty() {
-            let _ = self.glows.set(self.glows(&tree));
-            if self.light.airy {
-                let _ = self.field.set(self.field(&tree));
+            let lit = |l: &Look| l.flame.as_ref().is_some_and(|f| f.influence > 0.0);
+            if self.light.airy || self.looks.iter().any(lit) {
+                let _ = self.field.set(self.field());
             }
         }
         if self.light.shadows && self.looks.iter().any(|l| l.grass) {
@@ -3674,6 +3793,7 @@ impl Scene {
             force: t.get::<Option<bool>>("force")?.unwrap_or(false),
             glass: t.get::<Option<bool>>("glass")?.unwrap_or(false),
             shadow: t.get::<Option<bool>>("shadow")?.unwrap_or(false),
+            dims: t.get::<Option<bool>>("dims")?.unwrap_or(false),
             double: t.get::<Option<bool>>("double")?.unwrap_or(false),
             whole: t.get::<Option<bool>>("whole")?.unwrap_or(false),
             mirror: t.get::<Option<f32>>("mirror")?.unwrap_or(0.0),
@@ -3707,7 +3827,7 @@ impl Scene {
     // Adds triangles given in an object's own frame, `size` times as large.
     // Remembers a part that keeps the sky from what is around it.
     fn stand(&mut self, kind: String, half: Vec3, at: &[f64], look: u32) {
-        if self.looks[look as usize].shadow {
+        if self.looks[look as usize].dims {
             let (p, turn) = frame(at);
             let at = vec3(p[0] as f32, p[1] as f32, p[2] as f32);
             let stops = 1.0 - self.looks[look as usize].clear;
@@ -3717,17 +3837,19 @@ impl Scene {
                 half,
                 kind,
                 stops,
+                look,
+                sky: self.looks[look as usize].shadow,
             });
         }
     }
 
     // The same for triangles, taken in places at most a stud apart.
     fn shell(&mut self, list: &[Corners], size: Vec3, at: &[f64], look: u32) {
-        let look = &self.looks[look as usize];
-        if !look.shadow {
+        let own = &self.looks[look as usize];
+        if !own.dims {
             return;
         }
-        let stops = 1.0 - look.clear;
+        let (stops, sky, soil) = (1.0 - own.clear, own.shadow, own.soils.is_some());
         let (p, turn) = frame(at);
         let at = vec3(p[0] as f32, p[1] as f32, p[2] as f32);
         for (t, ..) in list {
@@ -3736,9 +3858,12 @@ impl Scene {
             let n = e.cross(f) / 2.0;
             // Its largest shadow along an axis, in sides of a cell.
             let area = n.abs().max_element() / (CELL * CELL) * stops;
+            let whole = n.length() / (CELL * CELL) * stops;
             let long = e.length().max(f.length()).max((f - e).length());
             let steps = (long.ceil() as usize).clamp(1, 256);
-            let part = area / (steps * steps) as f32;
+            let count = (steps * steps) as f32;
+            // Of terrain lamps go by what is inside, not by its surface.
+            let (part, all) = (area / count, if soil { 0.0 } else { whole / count });
             let into = n.normalize_or_zero() * 0.01;
             for i in 0..steps {
                 for j in 0..steps - i {
@@ -3746,7 +3871,13 @@ impl Scene {
                         if off < 0.5 || i + j + 1 < steps {
                             let (u, v) = (i as f32 + off, j as f32 + off);
                             let q = t[0] + (e * u + f * v) / steps as f32 - into;
-                            self.shells.push((q, part));
+                            self.shells.push(Shell {
+                                at: q,
+                                part,
+                                all,
+                                look,
+                                sky,
+                            });
                         }
                     }
                 }
@@ -4434,7 +4565,6 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 shells: Vec::new(),
                 open: None,
                 lamps: Vec::new(),
-                glows: Default::default(),
                 field: Default::default(),
                 shade: Default::default(),
                 bloom: lens::Bloom {

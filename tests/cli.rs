@@ -27275,6 +27275,75 @@ fn glass_tints_what_is_behind() {
 
 // In the soft style lamps light the air in cells of 4 studs, and what is in it on every side.
 #[test]
+fn soft_shade_spreads_from_cell_to_cell() {
+    pictures(
+        r#"
+        light.LightingStyle = Enum.LightingStyle.Soft
+        part(V(200, 2, 200), C(0, 99, 0), Color3.fromRGB(128, 128, 128))
+        local holder = part(V(0.2, 0.2, 0.2), C(2, 106, 2), WHITE, { Transparency = 1 })
+        local lamp = new("PointLight", holder, { Range = 40, Brightness = 2, Shadows = true })
+        local from, to = V(14, 150, 2), V(14, 100, 1.9)
+        -- How bright the floor is at a place. A pixel is about 0.58 studs.
+        local at
+        local function level(x, z)
+            return all(at, 80 + math.round((x - 14) / 0.577), 50 + math.round((z - 2) / 0.577))
+        end
+        at = look(from, to)
+        local open = level(22, -10)
+        local post = part(V(4, 40, 4), C(10, 120, 2), WHITE)
+        at = look(from, to)
+        -- As in Studio the whole quarter on one side of a post is dark, and none of the other.
+        less(level(22, -10) * 3, open, "the quarter behind it")
+        less(math.abs(level(22, 14) - open), 4, "the other side")
+        less(level(22, -10) + 40, level(26, 2), "straight behind it")
+        -- Half of the light gets through each of two halves, and none through two such posts.
+        post.Transparency = 0.5
+        at = look(from, to)
+        local half = level(26, -10)
+        less(half + 30, open, "a half")
+        post.Size, post.CFrame = V(8, 40, 4), C(12, 120, 2)
+        at = look(from, to)
+        less(level(26, -10) + 30, half, "twice as long")
+        -- A ball that fits a cell fills it.
+        post.Transparency, post.Size, post.CFrame = 0, V(4, 4, 4), C(10, 106, 2)
+        at = look(from, to)
+        local block = level(22, -10)
+        post.Shape = Enum.PartType.Ball
+        at = look(from, to)
+        less(math.abs(level(22, -10) - block), 4, "a ball")
+        -- Beams and particles are lit so in the Realistic style too.
+        light.LightingStyle = Enum.LightingStyle.Realistic
+        post.Shape, post.Size, post.CFrame = Enum.PartType.Block, V(4, 40, 4), C(10, 120, 2)
+        local ends = {}
+        for i, x in { 18, 30 } do
+            local a = Instance.new("Attachment")
+            a.CFrame, a.Parent = C(x, 104, -10), workspace.Terrain
+            ends[i] = a
+        end
+        new("Beam", holder, {
+            Attachment0 = ends[1], Attachment1 = ends[2], Width0 = 4, Width1 = 4, FaceCamera = true,
+            LightInfluence = 1, Transparency = NumberSequence.new(0), Color = ColorSequence.new(WHITE),
+        })
+        at = look(from, to)
+        local dark = level(24, -10)
+        lamp.Shadows = false
+        at = look(from, to)
+        less(dark * 2, level(24, -10), "a beam")
+        -- Nothing shades a SurfaceLight in the Soft style.
+        light.LightingStyle = Enum.LightingStyle.Soft
+        lamp:Destroy()
+        new("SurfaceLight", holder, { Face = Enum.NormalId.Right, Angle = 120, Range = 40, Brightness = 2, Shadows = true })
+        at = look(from, to)
+        local behind = level(22, 2)
+        post:Destroy()
+        at = look(from, to)
+        less(20, behind, "a face shines")
+        less(math.abs(level(22, 2) - behind), 4, "through the post")
+        "#,
+    );
+}
+
+#[test]
 fn soft_lamps_light_every_side() {
     pictures(
         r#"

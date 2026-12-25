@@ -474,7 +474,7 @@ return function(host, env)
 				look.double = look.force or o.DoubleSided
 				-- Studio shows no shadow of a mesh that was made while running.
 				if o.MeshContent.SourceType == Enum.ContentSourceType.Object then
-					look.shadow = false
+					look.shadow, look.dims = false, false
 				end
 				local _, covers = wear(o.TextureContent)
 				dress(true)
@@ -843,7 +843,7 @@ return function(host, env)
 				on = grown,
 			}
 			else nil
-		local look = { color = { 0, 0, 0 }, part = { 1, 1, 1 }, shadow = terrain.CastShadow }
+		local look = { color = { 0, 0, 0 }, part = { 1, 1, 1 }, shadow = terrain.CastShadow, dims = terrain.CastShadow }
 		scene:terrain(soils, surfaces, look, grass)
 		if wet then
 			local c, moved = terrain.WaterColor, swell(terrain)
@@ -1148,6 +1148,7 @@ return function(host, env)
 				glass = material == "Glass",
 				double = material == "ForceField",
 				shadow = o.CastShadow and clear <= 0.75,
+				dims = o.CastShadow,
 				whole = true,
 				mark = mark,
 				mirror = if material == "Glass" or string.find(material, "Plastic") then math.clamp(o.Reflectance, 0, 1) else 0,
