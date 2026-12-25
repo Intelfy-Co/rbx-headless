@@ -36,8 +36,9 @@ return function(host, env)
 	local VALUES = {
 		AvatarContextMenuEnabled = { false, truth },
 		BadgesNotificationsActive = { true, flag },
+		-- The chat window is open. Studio remembers it from one play to the next.
 		ChatActive = {
-			false,
+			true,
 			function(v)
 				return v
 			end,
@@ -130,12 +131,19 @@ return function(host, env)
 				old = rule[1]
 			end
 			kept[s][key] = rule[2](value, old)
+			if key == "ChatActive" and host.chatSwitched then
+				host.chatSwitched(s)
+			end
 		elseif ACTIONS[key] then
 			ACTIONS[key](value)
 		else
 			error(`SetCore: {nameOf(key)} has not been registered by the CoreScripts`, 0)
 		end
 	end)
+	function host.chatActive(s)
+		local value = (kept[s] or {}).ChatActive
+		return if value == nil then VALUES.ChatActive[1] else value
+	end
 	method("StarterGui", "GetCore", function(s, key)
 		if key == nil then
 			error("Argument 1 missing or nil", 2)

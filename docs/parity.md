@@ -280,8 +280,8 @@ After the API gaps, the work moves to behavior: each "Missing" entry in the syst
 220. [x] **Keyframe sequences.** (#51) KeyframeSequence, Keyframe and Pose `Add`, `Get` and `Remove` methods, and KeyframeSequenceProvider `GetKeyframeSequenceAsync`, `RegisterKeyframeSequence`, `RegisterActiveKeyframeSequence` and `GetAnimationsAsync`, with sequences from the animation fixtures.
 221. [x] **Movement mode settings.** (#51) PlayerScripts `RegisterComputerMovementMode`, `RegisterTouchMovementMode`, the camera movement mode forms and their `Clear` methods, which choose the modes a player's settings menu offers.
 222. [x] **Dialogs.** (#51) Dialog `GetCurrentPlayers`, `DialogChoiceSelected` and `InUse`, with a fixture that picks a player's dialog choices.
-223. [ ] **Chat window layout.** ChatWindowConfiguration `DeriveNewMessageProperties`, and `AbsolutePosition` and `AbsoluteSize` of the chat window, input bar and channel tabs, with the input bar's `IsFocused`.
-   `DeriveNewMessageProperties` and the input bar's focus from / and KeyboardKeyCode with `IsFocused` (#51). Remaining: AbsolutePosition and AbsoluteSize of the chat window, input bar and channel tabs, which need the core chat UI's layout; Roblox does not document it, so it needs measuring in a Studio playtest. On 2026-12-22, in a 1529 × 814 viewport, the window read (8, 12) and 475 × 189 and the input bar (16, 201) and 459 × 39. The bar followed the alignments, WidthScale and its TextSize, but the window kept its values whatever changed, and the channel tabs read 0, so a formula still needs a playtest where the window redraws, at several viewport sizes.
+223. [x] **Chat window layout.** ChatWindowConfiguration `DeriveNewMessageProperties`, and `AbsolutePosition` and `AbsoluteSize` of the chat window, input bar and channel tabs, with the input bar's `IsFocused`.
+   `DeriveNewMessageProperties` and the input bar's focus from / and KeyboardKeyCode with `IsFocused` (#51). The places and sizes follow Studio's in 192 of 192 cases recorded in 12 screen sizes.
 224. [x] **Path2D.** (#51) Control point methods, `ControlPointChanged`, and positions, tangents, lengths and bounding rectangles along the curve.
 225. [x] **Beam and trail effects.** (#52) Beam `SetTextureOffset` and Trail `Clear`.
 226. [x] **Applied accessories.** (#52) AccessoryDescription `GetAppliedInstance` for the accessories a HumanoidDescription put on a character.
@@ -758,6 +758,8 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 669. [x] **The sun sets.** (#114) It fades as it goes below the horizon, and is gone about 25 minutes after. It stayed as bright all night before.
 670. [x] **Faster pictures of lit scenes.** (#114) Soft shadows look once for all that could shade a place. Eight pictures of 3058 x 1628 pixels with five lamps take 9 seconds instead of 59.
 671. [x] **The shade of lamps in the air.** It spreads from cell to cell of 4 studs as in Studio, by a law found from about 90 views: in the Soft style on everything, in the Realistic one on beams and particles. Both had plain shadows before.
+672. [x] **Chat configurations.** Every TextChatService holds its window, input bar, bubble and tabs configurations, as Studio gives them, so `TextChatService.ChatInputBarConfiguration` works in a place that never saved one. A new place uses TextChatService, as Studio's templates do.
+673. [x] **Service settings scripts may only read.** `ChatVersion`, `AllowCustomAnimations` and `MaxPlayers` reach clients as the server has them. Clients had the defaults before.
 
 ## Keeping it current
 

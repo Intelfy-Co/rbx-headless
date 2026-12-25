@@ -1701,6 +1701,7 @@ return function(host, env, world, heartbeat, signal)
 				"clientworlds",
 				"sides",
 				"coresettings",
+				"chatwindow",
 				"assets",
 				"composition",
 				"libraries",

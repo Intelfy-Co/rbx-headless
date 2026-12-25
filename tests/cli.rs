@@ -1603,13 +1603,100 @@ fn text_chat_display_callbacks_run_for_the_window_and_bubbles() {
         assert(string.find(list(a, "window"), "welcome:Success", 1, true))
         assert(list(a, "bubbles") == "1:hi,1:hi,Sign:hello:nil", list(a, "bubbles"))
         -- A disabled configuration hides the window or the bubbles.
-        headless.create("ChatWindowConfiguration", headless.clientGame(b):GetService("TextChatService")).Enabled = false
+        headless.clientGame(b):GetService("TextChatService").ChatWindowConfiguration.Enabled = false
         headless.chat(a, "again")
         assert(list(b, "window") == "hi:Success,yo:Sending,yo:Success" and list(b, "bubbles") == "1:hi,1:again", list(b, "window"))
-        headless.create("BubbleChatConfiguration", headless.clientGame(b):GetService("TextChatService")).Enabled = false
+        headless.clientGame(b):GetService("TextChatService").BubbleChatConfiguration.Enabled = false
         headless.chat(a, "last")
         assert(list(b, "bubbles") == "1:hi,1:again", list(b, "bubbles"))
     "#,
+        ],
+        0,
+    );
+}
+
+// Each line is what a LocalScript read in Studio on 2026-12-24.
+#[test]
+fn the_chat_window_is_where_studio_has_it() {
+    run(
+        &[
+            "--empty",
+            "--players",
+            "1",
+            "-e",
+            r##"
+        local chat = game:GetService("TextChatService")
+        local names = {}
+        for _, o in chat:GetChildren() do
+            table.insert(names, o.Name)
+        end
+        assert(string.find(table.concat(names, " "), "^ChatWindowConfiguration ChatInputBarConfiguration BubbleChatConfiguration ChannelTabsConfiguration"), table.concat(names, " "))
+        local p = game.Players:GetPlayers()[1]
+        headless.client(p, [==[
+            local T, H, Y = game:GetService("TextChatService"), Enum.HorizontalAlignment, Enum.VerticalAlignment
+            assert(T.ChatVersion == Enum.ChatVersion.TextChatService)
+            local W, B, C = T.ChatWindowConfiguration, T.ChatInputBarConfiguration, T.ChannelTabsConfiguration
+            local starter = game:GetService("StarterGui")
+            local function places()
+                local out = {}
+                for _, o in { C, W, B } do
+                    local at, size = o.AbsolutePosition, o.AbsoluteSize
+                    table.insert(out, string.format("%g,%g %g,%g", at.X, at.Y, size.X, size.Y))
+                end
+                return table.concat(out, " | ")
+            end
+            function _G.reset()
+                starter:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true)
+                W.Enabled, B.Enabled, C.Enabled, W.WidthScale, W.HeightScale, B.TextSize = true, true, true, 1, 1, 14
+                W.HorizontalAlignment, W.VerticalAlignment = H.Left, Y.Top
+                task.wait(0.1)
+                C.Enabled = false
+                task.wait(0.1)
+            end
+            function _G.is(want, change)
+                _G.reset()
+                change(W, B, C, H, Y)
+                task.wait(0.1)
+                assert(places() == want, places() .. " is not " .. want)
+            end
+        ]==])
+        local function at(x, y, code)
+            headless.viewport = Vector2.new(x, y)
+            task.wait(0.1)
+            headless.client(p, "local is, reset = _G.is, _G.reset " .. code)
+        end
+        at(1529, 814, [==[
+            is("8,4 475,40 | 8,12 475,189 | 16,201 459,45", function() end)
+            is("8,4 475,40 | 8,12 305.8,189 | 16,201 289.8,45", function(W) W.WidthScale = 0 end)
+            is("8,4 475,40 | 8,12 475,275 | 16,287 459,45", function(W) W.HeightScale = 2 end)
+            is("8,4 475,40 | 8,12 475,189 | 16,201 459,46", function(W, B) B.TextSize = 17 end)
+            is("8,4 475,40 | 8,12 475,189 | 16,201 459,129", function(W, B) B.TextSize = 100 end)
+            is("8,233 475,40 | 8,281 475,189 | 16,470 459,45", function(W, B, C, H, Y) C.Enabled, W.VerticalAlignment = true, Y.Center end)
+            is("8,507 475,40 | 8,555 475,189 | 16,744 459,45", function(W, B, C, H, Y) C.Enabled, B.Enabled, W.VerticalAlignment = true, false, Y.Bottom end)
+            is("8,331.5 475,40 | 8,12 475,189 | 16,379.5 459,37", function(W, B, C, H, Y) W.Enabled, C.Enabled, W.VerticalAlignment = false, true, Y.Center end)
+            is("8,4 475,40 | 8,12 475,189 | 16,707 459,37", function(W, B, C, H, Y) W.Enabled, W.VerticalAlignment = false, Y.Bottom end)
+            is("8,4 475,40 | 8,496 475,189 | 16,685 459,59", function(W, B, C, H, Y) B.TextSize, W.VerticalAlignment = 30, Y.Bottom end)
+            -- It moves two frames later and tells so.
+            reset()
+            local W, log = game.TextChatService.ChatWindowConfiguration, {}
+            W.Changed:Connect(function(key) table.insert(log, key) end)
+            W.HeightScale = 0.5
+            assert(W.AbsoluteSize.Y == 189)
+            task.wait() task.wait()
+            assert(W.AbsoluteSize.Y == 94.5 and table.concat(log, " ") == "HeightScale AbsoluteSize", table.concat(log, " "))
+        ]==])
+        at(666, 374, [==[
+            is("8,4 266.4,40 | 8,12 475,158 | 16,170 459,45", function(W) W.WidthScale, W.HeightScale = 3, 3 end)
+            is("8,4 266.4,40 | 8,12 266.4,79 | 399.6,91 250.4,37", function(W, B, C, H) W.Enabled, B.Enabled, W.HorizontalAlignment = false, false, H.Right end)
+            is("8,4 266.4,40 | 199.8,12 266.4,79 | 207.8,91 250.4,45", function(W, B, C, H) W.HorizontalAlignment = H.Center end)
+            is("8,4 266.4,40 | 8,12 266.4,79 | 399.6,91 250.4,37", function(W, B, C, H)
+                game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)
+                task.wait(0.1)
+                W.HorizontalAlignment = H.Right
+            end)
+        ]==])
+        assert(chat.ChatWindowConfiguration.AbsoluteSize == Vector2.zero, "the server has no window")
+    "##,
         ],
         0,
     );
@@ -1625,11 +1712,8 @@ fn chat_input_bar_focus_and_window_message_properties() {
             "-e",
             r#"
         local tcs = game:GetService("TextChatService")
-        local bar = headless.create("ChatInputBarConfiguration")
-        bar.Parent = tcs
-        local window = headless.create("ChatWindowConfiguration")
+        local bar, window = tcs.ChatInputBarConfiguration, tcs.ChatWindowConfiguration
         window.TextSize, window.TextColor3 = 18, Color3.new(1, 0, 0)
-        window.Parent = tcs
         local p = game.Players:GetPlayers()[1]
         task.wait()
         -- New message properties take the window's text settings.
@@ -1731,9 +1815,7 @@ fn text_chat_default_commands_team_and_whisper_channels() {
         headless.chat(b, "/unmute player1")
         headless.chat(a, "again", channels.RBXGeneral)
         assert(got(b):find("RBXGeneral:again"))
-        -- The chat bar target goes to ChatInputBarConfiguration when it exists.
-        headless.create("ChatInputBarConfiguration").Parent = chat
-        headless.sync()
+        -- The chat bar target goes to ChatInputBarConfiguration.
         headless.chat(b, "/team")
         assert(headless.client(b, [[return game:GetService("TextChatService").ChatInputBarConfiguration.TargetTextChannel.Name]]) == "RBXTeamBright red")
         headless.chat(b, "go")

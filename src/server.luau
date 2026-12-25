@@ -87,6 +87,21 @@ do
 			Instance.new(class).Parent = starter
 		end
 	end
+	-- Studio gives them to a place that lacks them, with either ChatVersion.
+	local chat = game:GetService("TextChatService")
+	if host.newPlace then
+		chat.ChatVersion = Enum.ChatVersion.TextChatService
+	end
+	for _, class in {
+		"ChatWindowConfiguration",
+		"ChatInputBarConfiguration",
+		"BubbleChatConfiguration",
+		"ChannelTabsConfiguration",
+	} do
+		if not chat:FindFirstChildOfClass(class) then
+			Instance.new(class).Parent = chat
+		end
+	end
 end
 local workspace = game:GetService("Workspace")
 local players = game:GetService("Players")
@@ -696,6 +711,7 @@ host.encoding(host)
 host.sensors(host, shared)
 host.dragDetectors(host, shared, heartbeat, signal)
 host.adornments(host, shared)
+host.chatWindow(host, shared, heartbeat)
 host.modelScale(host, shared)
 host.controllers(host, shared)
 host.movers(host, shared)
