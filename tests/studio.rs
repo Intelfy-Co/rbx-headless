@@ -41,7 +41,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 212] = [
+const FILES: [(&str, &str, Ran); 214] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -77,6 +77,7 @@ const FILES: [(&str, &str, Ran); 212] = [
     ("bodies", "bodies", Server),
     ("rigs", "rigs", Server),
     ("hinges", "hinges", Server),
+    ("crates", "crates", Server),
     ("vehicles", "vehicles", Server),
     ("tweens", "tweens", Server),
     ("tracks", "tracks", Server),
@@ -166,6 +167,7 @@ const FILES: [(&str, &str, Ran); 212] = [
     ("nooks", "nooks", Joined),
     ("errands", "errands", Joined),
     ("starts", "starts", First),
+    ("qorder", "qorder", Server),
     ("regions5", "regions5", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),
@@ -536,6 +538,22 @@ fn falls(theirs: &str, mine: &str) -> bool {
             .all(|(i, (x, y))| (x - y).abs() <= if i % 2 == 0 { 0.06 } else { 2.4 })
 }
 
+// Whether solid models tumble, stack and roll alike: how far they get goes by chance, so
+// tumbles may differ by a sixth and rolls by a twentieth. One stack of ten may tremble.
+fn tumbles(name: &str, theirs: &str, mine: &str) -> bool {
+    let ((_, x), (_, y)) = (numbers(theirs), numbers(mine));
+    let ([x], [y]) = (&x[..], &y[..]) else {
+        return false;
+    };
+    (x - y).abs()
+        <= match name {
+            _ if name.ends_with("went") => x / 6.,
+            _ if name.starts_with("rolls") => x / 20.,
+            _ if name.ends_with("still") => 1.,
+            _ => 0.,
+        }
+}
+
 // Two answers from shortly before they part, since some are long lists.
 fn parting(a: &str, b: &str) -> (String, String) {
     let same = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
@@ -792,6 +810,8 @@ fn scripts_answer_as_they_did_in_studio() {
                         follows(a, b)
                     } else if recording == "lands" {
                         falls(a, b)
+                    } else if recording == "crates" {
+                        tumbles(&name, a, b)
                     } else {
                         same(a, b, slack)
                     }

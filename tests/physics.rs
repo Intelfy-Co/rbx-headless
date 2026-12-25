@@ -1272,7 +1272,8 @@ fn characters_push_each_other_by_their_masses() {
  task.wait(2)
  local gap=rb.Position.X-ra.Position.X
  assert(math.abs(gap-1.5)<0.05 and rb.Position.X>16 and math.abs(rb.Position.Z)<0.1, tostring(ra.Position).." "..tostring(rb.Position))
- assert(math.abs(rb.AssemblyLinearVelocity.X-8)<0.5, tostring(rb.AssemblyLinearVelocity))
+ -- Studio showed 5.7 to 8.1, by the frame in which they met.
+ assert(rb.AssemblyLinearVelocity.X>5.5 and rb.AssemblyLinearVelocity.X<8.5, tostring(rb.AssemblyLinearVelocity))
  -- An anchored character stops it.
  rb.Anchored=true
  local held=rb.Position
@@ -1289,16 +1290,17 @@ fn characters_push_each_other_by_their_masses() {
  task.wait()
  ha:Move(V(1,0,0))
  task.wait(2)
- assert(rb.Position.X>11 and rb.Position.X<15, tostring(rb.Position))
+ -- At ten times the weight, Studio showed 0.6 studs a second.
+ assert(rb.Position.X>10.5 and rb.Position.X<11.5, tostring(rb.Position))
  -- A wall stops both.
  ha:Move(V(0,0,0))
  task.wait(1)
  place(10)
- local wall=Instance.new("Part") wall.Anchored=true wall.Size=V(1,10,20) wall.Position=V(14,5,0) wall.Parent=workspace
+ local wall=Instance.new("Part") wall.Anchored=true wall.Size=V(1,10,20) wall.Position=V(12,5,0) wall.Parent=workspace
  task.wait()
  ha:Move(V(1,0,0))
  task.wait(3)
- assert(rb.Position.X<14 and rb.Position.X>12 and math.abs(rb.Position.X-ra.Position.X-1.5)<0.05, tostring(ra.Position).." "..tostring(rb.Position))
+ assert(math.abs(rb.Position.X-10.5)<0.05 and math.abs(rb.Position.X-ra.Position.X-1.5)<0.05, tostring(ra.Position).." "..tostring(rb.Position))
  wall:Destroy()
  -- Characters whose collision groups do not collide pass through each other.
  ha:Move(V(0,0,0))
@@ -1312,6 +1314,46 @@ fn characters_push_each_other_by_their_masses() {
  ha:Move(V(1,0,0))
  task.wait(1)
  assert(ra.Position.X>10 and math.abs(rb.Position.X-5)<0.05, tostring(ra.Position).." "..tostring(rb.Position))
+ "#,
+    );
+}
+#[test]
+fn characters_turn_each_other_and_slip_past() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,4,400) floor.Position=V(0,-2,0) floor.Parent=workspace
+ local function npc(x,z,rig,speed)
+  local m=game.Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"),rig)
+  m:PivotTo(CFrame.new(x,3.2,z)) m.Parent=workspace m.Humanoid.WalkSpeed=speed or 16
+  return {h=m.Humanoid,r=m.HumanoidRootPart}
+ end
+ local R6,R15=Enum.HumanoidRigType.R6,Enum.HumanoidRigType.R15
+ -- Two that meet off their middles, and one that walks into a standing one: where the first
+ -- is after 180 frames, as in Studio.
+ local cases={
+  {rig=R6,z=1,speed=16,at=37.7,meet=true},{rig=R6,z=1,speed=8,at=15.2,meet=true},{rig=R6,z=1.5,speed=16,at=39.5,meet=true},
+  {rig=R15,z=1.5,speed=8,at=15.7,meet=true},{rig=R15,z=1.5,speed=16,at=39.9,meet=true},
+  {rig=R6,z=1,speed=16,at=39.5},{rig=R15,z=1,speed=16,at=39.3},
+ }
+ for i,c in cases do
+  c.y=i*30-120
+  c.a,c.b=npc(-6,c.y,c.rig,c.speed),npc(if c.meet then 6 else 0,c.y+c.z,c.rig,c.speed)
+ end
+ -- Straight on, R15 bodies climb each other and R6 ones stay where they are.
+ local up,held=npc(-6,120,R15),npc(-6,150,R6)
+ local up2,held2=npc(6,120,R15),npc(6,150,R6)
+ task.wait(1.5)
+ for _,c in cases do c.a.h:Move(V(1,0,0)) if c.meet then c.b.h:Move(V(-1,0,0)) end end
+ for _,c in {up,held} do c.h:Move(V(1,0,0)) end for _,c in {up2,held2} do c.h:Move(V(-1,0,0)) end
+ local turned=0
+ for _=1,180 do
+  task.wait()
+  for _,c in cases do turned=math.max(turned,math.deg(math.acos(math.clamp(c.a.r.CFrame.LookVector.X,-1,1)))*(if c.a.r.Position.X>-3 and c.a.r.Position.X<3 then 1 else 0)) end
+ end
+ for i,c in cases do assert(math.abs(c.a.r.Position.X-c.at)<1.5,i.." "..tostring(c.a.r.Position)) end
+ assert(turned>20 and turned<60,"turned "..turned)
+ assert(up.r.Position.Y>25 and math.abs(held.r.Position.Y-3)<0.1 and math.abs(held.r.Position.X)<1,tostring(up.r.Position).." "..tostring(held.r.Position))
  "#,
     );
 }
@@ -4478,6 +4520,11 @@ fn solid_modeling_returns_operations_with_the_combined_bounds() {
  assert(u.CollisionFidelity==Enum.CollisionFidelity.Box and a.Parent==workspace and b.Parent==workspace)
  local i=a:IntersectAsync({b})
  assert(i.ClassName=="IntersectOperation" and i.Name=="Intersect" and i.Size==V(1,4,4) and i.Position==V(1.5,10,0))
+ -- It keeps what the part shares with any of several others.
+ local few=part(V(1,2,2),V(-1.5,10,0)) local more,none=part(V(1,2,2),V(1.5,10,0)),part(V(1,1,1),V(90,10,0))
+ local others={few,more,none} few=a:IntersectAsync(others)
+ assert(few.Size==V(4,2,2) and few.Position==V(0,10,0) and math.abs(few.Mass/few.CurrentPhysicalProperties.Density-8)<1e-3)
+ for _,p in others do p:Destroy() end
  -- A cut through the whole part trims its bounds; a hole inside keeps them.
  local s=a:SubtractAsync({b})
  assert(s.Size==V(3,4,4) and s.Position==V(-0.5,10,0))
@@ -4559,6 +4606,39 @@ fn geometry_service_leaves_exact_solids() {
  fails("MeshPart",G.UnionAsync,a,{Instance.new("MeshPart")})
  "#,
     )
+}
+
+// A mesh or union passes a little into the floor with a corner until that is its deepest,
+// so it loses less speed as it rolls than one that lands on each corner at once. Studio
+// showed these distances on 2026-12-25.
+#[test]
+fn unions_roll_from_corner_to_corner() {
+    test(
+        r#"
+ local V=Vector3.new
+ local floor=Instance.new("Part") floor.Anchored=true floor.Size=V(400,2,400) floor.Position=V(100,-1,0)
+ floor.CustomPhysicalProperties=PhysicalProperties.new(1,1,0) floor.Parent=workspace
+ local prism
+ for i=0,3 do
+  local p=Instance.new("Part") p.Anchored=true p.Size=V(24,24,10) p.CFrame=CFrame.new(0,100,0)*CFrame.Angles(0,0,i*math.pi/8) p.Parent=workspace
+  if prism then prism=prism:IntersectAsync({p},Enum.CollisionFidelity.PreciseConvexDecomposition) else prism=p end
+ end
+ for _,p in workspace:GetChildren() do if p:IsA("Part") and p~=floor then p:Destroy() end end
+ local rolls={}
+ for i,speed in {12,18,14} do
+  local p=prism:Clone() p.CustomPhysicalProperties=PhysicalProperties.new(0.7,1,0) p.Position=V(0,12,i*60-120) p.Anchored=true p.Parent=workspace
+  rolls[i]=p
+ end
+ task.wait(0.3)
+ for i,speed in {12,18,14} do
+  local p=rolls[i] p.Anchored=false p.AssemblyLinearVelocity=V(speed,0,0) p.AssemblyAngularVelocity=V(0,0,-speed/12)
+ end
+ for second,want in {{9.6,15.3,11.2},{17.4,27.2,20.6},{24.6,37.7,28.1},{30.8,46.9,34.8}} do
+  task.wait(1)
+  for i,x in want do local at=rolls[i].Position.X assert(math.abs(at-x)<2,`{i} at {second}: {at}, not {x}`) end
+ end
+ "#,
+    );
 }
 
 // Solid modeling works on the operations saved in a union, not its hulls, and a union

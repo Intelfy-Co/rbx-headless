@@ -613,6 +613,8 @@ struct Solid {
     pieces: Vec<Piece>,
     lo: DVec3,
     hi: DVec3,
+    // What the hulls of a mesh's saved physics data span, which is not quite its Size.
+    span: Option<(DVec3, DVec3)>,
     volume: f64,
     center: DVec3,
     // Whether the pieces overlap, as saved hulls and long sweeps do.
@@ -635,6 +637,7 @@ impl Solid {
             pieces,
             lo,
             hi,
+            span: None,
             volume,
             center: moment / volume,
             overlap: false,
@@ -893,7 +896,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
         }
         Ok(vec![piece])
     }
-    // Runs an operation. Each result is { solid, size, offset }, the box's center in
+    // Runs an operation. An Intersect keeps what the first operand shares with any of the
+    // others, and a Meet what all of them share. Each result is { solid, size, offset }, the box's center in
     // the first operand's frame; with `center` the solid is moved onto that center.
     host.set(
         "solidModel",
@@ -905,6 +909,12 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     .enumerate()
                     .map(|(i, part)| read(part, cuts && i > 0));
                 let mut left = list.next().ok_or_else(|| Error::runtime("no geometry"))??;
+                if op == "Intersect" {
+                    let any = list
+                        .by_ref()
+                        .try_fold(vec![], |any, other| union(any, other?))?;
+                    left = intersect(&left, &any);
+                }
                 for other in list {
                     let other = other?;
                     left = match op.as_str() {
@@ -989,13 +999,18 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 if !half.is_finite() || half.min_element() <= 0. {
                     return Ok(None);
                 }
+                let mut span = None;
                 let pieces: Vec<Piece> = match crate::hulls::fidelity(&data) {
                     None => return Ok(None),
                     Some("Box") => {
                         vec![Piece::primitive("Block", half * 2., &DAffine3::IDENTITY)]
                     }
                     Some(_) => match crate::hulls::decode(&data) {
-                        Some(hulls) => hulls.iter().filter_map(|h| Piece::saved(h)).collect(),
+                        Some(hulls) => {
+                            let points = || hulls.iter().flatten().copied();
+                            span = points().reduce(DVec3::min).zip(points().reduce(DVec3::max));
+                            hulls.iter().filter_map(|h| Piece::saved(h)).collect()
+                        }
                         None => return Ok(None),
                     },
                 };
@@ -1007,6 +1022,7 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     _ => Solid::overlapping(pieces),
                 };
                 let middle = (solid.lo + solid.hi) / 2.;
+                solid.span = span;
                 (solid.lo, solid.hi) = (middle - half, middle + half);
                 if volume > 0. {
                     (solid.volume, solid.center) = (volume, center.0.as_dvec3());
@@ -1135,7 +1151,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
             Ok(out)
         })?,
     )?;
-    // A solid's size, volume, box center and center of mass as it was made.
+    // A solid's size, volume, box center and center of mass as it was made, and what the
+    // hulls it was saved with span, if it was.
     host.set(
         "solidInfo",
         lua.create_function(|_, id: usize| {
@@ -1145,6 +1162,8 @@ pub fn bind(lua: &Lua, host: &Table) -> Result<()> {
                 s.volume,
                 Vector3(((s.lo + s.hi) / 2.).as_vec3()),
                 Vector3(s.center.as_vec3()),
+                s.span.map(|(lo, _)| Vector3(lo.as_vec3())),
+                s.span.map(|(_, hi)| Vector3(hi.as_vec3())),
             ))
         })?,
     )

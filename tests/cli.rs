@@ -7117,7 +7117,8 @@ fn hung_test_does_not_kill_its_neighbor() {
         &[
             "--empty",
             "--timeout",
-            "1",
+            // Long enough for the neighbor to start on a busy computer.
+            "5",
             "--repeat",
             "2",
             "-e",

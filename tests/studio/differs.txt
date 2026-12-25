@@ -542,3 +542,4 @@ hills: unseen 6 16: a turn in a tight place is judged another way; the cause is 
 hills: unseen 9 13: a turn in a tight place is judged another way; the cause is not known
 errands: stairs 15: Studio turns once more on the way up the stairs, and leaves out a point before them; the cause is not known
 errands: town 13: Studio leaves out the points between two bends along a turned wall, as it does where one is off the mesh
+qorder: welded, loose: a new weld between loose parts lets every part of the assembly in again, behind the others

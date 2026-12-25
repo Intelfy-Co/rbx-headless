@@ -68,7 +68,7 @@ return function(host, env)
 		if #kept == 0 then
 			return nil
 		end
-		local row = host.solidModel(if p.ClassName == "IntersectOperation" then "Intersect" else "Union", kept, false, false)[1]
+		local row = host.solidModel(if p.ClassName == "IntersectOperation" then "Meet" else "Union", kept, false, false)[1]
 		if row and #cut > 0 then
 			table.insert(cut, 1, { cf = CFrame.identity, size = row.size, kind = "Block", solid = row.solid })
 			row = host.solidModel("Subtract", cut, false, false)[1]

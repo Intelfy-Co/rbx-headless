@@ -36,6 +36,8 @@ pub struct Point {
     // What it bore a step before, straight and sideways, if they touched here already.
     pub bore: Option<Load>,
     pub touch: Touch,
+    // A mesh's corner that is not its deepest passes in for now.
+    pub late: bool,
 }
 // Slower than this, in studs a second, a point does not slide when it is hit.
 const SLIDES: f32 = 0.85;
@@ -47,6 +49,8 @@ pub const HOLD: f32 = 0.0008;
 pub const LIFTS: f32 = 1e-4;
 // Those that touched still do across a gap this wide.
 pub const STILL: f32 = 0.0003;
+// Corners of a mesh that lie this evenly touch at once.
+pub const LEVEL: f32 = 0.0001;
 // A point this close goes with one of its contact that overlaps.
 pub const NEAR: f32 = 0.005;
 const SKIPS: f32 = 20.15;
@@ -182,7 +186,13 @@ fn settle(sides: &mut [Side], hits: &mut [Hit], group: &[usize], ease: f32) {
         .map(|i| {
             let (a, b, hit, _) = &hits[*i];
             (hit.points.iter())
-                .map(|p| gives(sides, *a, *b, p.at, hit.normal))
+                .map(|p| {
+                    if p.late {
+                        0.
+                    } else {
+                        gives(sides, *a, *b, p.at, hit.normal)
+                    }
+                })
                 .collect()
         })
         .collect();
@@ -374,7 +384,14 @@ fn jolts(world: &PhysicsWorld, hit: &Impact) -> bool {
     // deeper one end of its side is than the other.
     let level = |c: ColliderHandle| {
         let c = world.colliders.get(c)?;
-        let half = c.shape().as_cuboid()?.half_extents;
+        // A mesh that meets something with a whole face counts as the box around it.
+        let half = match c.shape().as_cuboid() {
+            Some(b) => b.half_extents,
+            None if hit.points.len() > 2 => {
+                (c.shape().as_convex_polyhedron()?.local_aabb()).half_extents()
+            }
+            None => return None,
+        };
         let n = (c.rotation().inverse() * hit.normal).abs();
         let moves = (c.parent().and_then(|h| world.bodies.get(h))).is_some_and(|b| b.is_dynamic());
         let height = if moves { 2. * half.dot(n) } else { f32::MAX };
@@ -384,6 +401,11 @@ fn jolts(world: &PhysicsWorld, hit: &Impact) -> bool {
     let (Some(a), Some(b)) = (level(hit.pair.0), level(hit.pair.1)) else {
         return false;
     };
+    // A mesh gets the corners of a face one by one, and settles on them in short steps.
+    let mesh = |c| (world.colliders.get(c)).is_some_and(|c| crate::dynamics::hewn(c.user_data));
+    if closes && most > KEPT && (mesh(hit.pair.0) || mesh(hit.pair.1)) {
+        return true;
+    }
     // Two loose boxes that meet flat are jolted as well.
     if a.0.max(b.0) < f32::MAX {
         return closes && most > JOLT;
@@ -453,6 +475,7 @@ fn supports(world: &PhysicsWorld, impacts: &mut Vec<Impact>, skip: &HashSet<Rigi
                             speed: Vector::ZERO,
                             bore: Some((0., Vector::ZERO)),
                             touch: (id, (0, 0)),
+                            late: false,
                         })
                         .collect();
                     if !points.is_empty() {
@@ -597,7 +620,7 @@ pub fn strike(
             let quick = both.iter().flatten().any(quick);
             // A contact that was not hit bears what it may, and is not pushed out.
             let (mut deep, mut at, mut sum) = (0f32, Vector::ZERO, 0f32);
-            for p in hit.points.iter().filter(|_| k < met) {
+            for p in hit.points.iter().filter(|p| k < met && !p.late) {
                 let out = p.depth - kept(p, hit.normal, !quick);
                 if out > 0. {
                     (deep, at, sum) = (deep.max(out), at + p.at * out, sum + out);
@@ -668,6 +691,7 @@ pub fn strike(
     }
     let loads = (hits.iter().take(met))
         .flat_map(|(.., hit, ways)| hit.points.iter().zip(ways))
+        .filter(|(p, _)| !p.late)
         .map(|(p, (_, out, held))| (p.touch, (*out, *held)))
         .collect();
     (struck, loads, jolted)

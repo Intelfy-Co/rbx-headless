@@ -26,6 +26,10 @@
 - `masses`, `groups`, `groups2`: PhysicalProperties of every material and what `new` takes, masses and
   centres of mass, collision groups by name and by ID, impulses and joints of parts.
 - `castgroups`: which collision groups every kind of cast and overlap query goes by.
+- `crates`: solid models that are let go at random turns: how many of twenty still move after
+  three seconds and how far they went, how many of ten stacks of three and five crates
+  stand, and how far prisms of sixteen sides roll. The test allows a sixth on how far they
+  tumble and a twentieth on how far they roll, and one stack of ten may tremble.
 - `lands`: how R15 and R6 characters land from 48 heights: the frame, height and speed
   that `StateChanged` finds them with, and the three frames after. The test takes heights
   within 0.06 studs and speeds within 2.4 studs a second.

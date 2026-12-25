@@ -875,6 +875,9 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 768. [x] **Wide agents need room to turn between two walls**, as in Studio (`nooks`, `errands`, `hills`, `costs`).
 769. [x] **The first frame of a client as Studio's.** Until it has drawn once, a client sees a 1 by 1 viewport, ScreenGuis of 800 by 600 and no top bar inset; then the real sizes arrive with their signals. Scripts in PlayerGui, the Backpack and the character start after that frame. 14 recorded lines, 3 of which differ (`starts`).
 770. [x] **Page layouts, hidden and self-sizing scrolling frames, and what lies at a point.** UIPageLayout turns, scrolls and animates by Studio's slots, members with the same LayoutOrder or Name keep their order, and GetGuiObjectsAtPosition agrees in 147 of 150 random cases.
+771. [x] **Overlap queries list parts in Studio's order.** GetPartBoundsInBox and the others go through the world in blocks of space, larger parts first and loose ones before anchored, which also decides what MaxParts cuts off. 87 of 88 recorded lines match (`qorder`).
+772. [x] **Characters that meet turn each other and slip past**, and push by their weights.
+773. [x] **Crates of mesh stack, come to rest and roll.** A mesh or union that lands on a whole face takes short steps as boxes do: stacks of five stand (10 of 10, as in Studio; none did before), tumbled ones come to rest, and round ones roll about as far (`crates`). A mesh's box spans its hulls, and IntersectAsync takes what a part shares with any of several.
 
 ## Keeping it current
 

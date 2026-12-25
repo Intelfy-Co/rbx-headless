@@ -67,13 +67,15 @@ fn collider(part: &Table, body: Option<&Pose>) -> Result<Collider> {
             Some(v) => v / shape.shape.mass_properties(1.).mass().max(1e-9),
             None => 1.,
         };
+    let hewn = kind.starts_with("solid:") && shape.shape.as_cuboid().is_none();
+    let tag = tagged(
+        id,
+        part.get::<Option<f32>>("frictionWeight")?.unwrap_or(1.),
+        part.get::<Option<f32>>("elasticityWeight")?.unwrap_or(1.),
+    );
     Ok(ColliderBuilder::new(shape.shape)
         .position(at)
-        .user_data(tagged(
-            id,
-            part.get::<Option<f32>>("frictionWeight")?.unwrap_or(1.),
-            part.get::<Option<f32>>("elasticityWeight")?.unwrap_or(1.),
-        ))
+        .user_data(tag | if hewn { HEWN } else { 0 })
         .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::MODIFY_SOLVER_CONTACTS)
         .density(density * fill)
         .friction(part.get::<Option<f32>>("friction")?.unwrap_or(0.3).max(0.))
@@ -199,6 +201,11 @@ fn calm(b: &RigidBody) -> bool {
 fn tagged(id: u32, friction: f32, elasticity: f32) -> u128 {
     let bits = |w: f32| u128::from(w.max(0.).to_bits());
     u128::from(id) | bits(friction) << 32 | bits(elasticity) << 64
+}
+// Marks the collider of a mesh or a union, which has the hulls of its file.
+const HEWN: u128 = 1 << 96;
+pub fn hewn(data: u128) -> bool {
+    data & HEWN != 0
 }
 // Two values averaged by weight, and 0 when neither has any.
 fn weighted(a: f32, wa: f32, b: f32, wb: f32) -> f32 {
@@ -413,6 +420,14 @@ impl PhysicsHooks for Apart<'_> {
             let feature = manifold.points.get(at);
             (pair, feature.map_or((0, 0), |f| (f.fid1.0, f.fid2.0)))
         };
+        // A mesh meets things with a corner more only once that is its deepest: until then
+        // the corner passes in.
+        let corners = hewn(a.user_data) || hewn(b.user_data);
+        let low = (m.solver_contacts.iter().map(|p| p.dist)).fold(f32::MAX, f32::min);
+        let late = |p: &SolverContact| {
+            let known = |(last, _): &(u64, _)| last + span >= self.step;
+            corners && p.dist > low + impact::LEVEL && !self.held.get(&touch(p)).is_some_and(known)
+        };
         let point = |p: &SolverContact| {
             let at = (p.anchor1 + p.anchor2) / 2.;
             Point {
@@ -423,6 +438,7 @@ impl PhysicsHooks for Apart<'_> {
                     .filter(|(last, _)| last + span >= self.step)
                     .map(|(_, load)| *load),
                 touch: touch(p),
+                late: late(p),
             }
         };
         let met = || self.met.lock().expect("no step panics");
@@ -438,7 +454,7 @@ impl PhysicsHooks for Apart<'_> {
                 return;
             }
             met().insert(pair);
-            let now = m.solver_contacts.iter().filter(meets);
+            let now = (m.solver_contacts.iter()).filter(|p| meets(p) && !late(p));
             (self.holds.lock().expect("no step panics")).extend(now.map(touch));
         } else if !met().contains(&pair) {
             m.solver_contacts.clear();
@@ -468,6 +484,7 @@ impl PhysicsHooks for Apart<'_> {
                     speed: velocity(two, at) - velocity(one, at),
                     bore: None,
                     touch: (pair, (0, 0)),
+                    late: false,
                 }];
             }
             m.solver_contacts.clear();
@@ -485,6 +502,9 @@ impl PhysicsHooks for Apart<'_> {
                 points,
             };
             self.impacts.lock().expect("no step panics").push(impact);
+        }
+        if corners {
+            m.solver_contacts.retain(|p| !late(p));
         }
         // The solver pushes out only what is deeper than bodies rest.
         for p in m.solver_contacts.iter_mut().filter(|p| p.dist < 0.) {

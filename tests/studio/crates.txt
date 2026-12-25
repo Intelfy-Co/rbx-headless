@@ -1,0 +1,13 @@
+slab moving = 0
+slab went = 3.968
+drum moving = 0
+drum went = 7.928
+crate moving = 0
+crate went = 5.297
+stacks of 3 stand = 10
+stacks of 3 still = 10
+stacks of 5 stand = 10
+stacks of 5 still = 10
+rolls 1 = 14.37
+rolls 2 = 26.16
+rolls 3 = 36.46

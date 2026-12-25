@@ -198,6 +198,7 @@ struct World {
     areas: HashMap<u32, u32>,
     // The ground as path searches found it, while it stays the same.
     ground: RefCell<paths::Ground>,
+    order: RefCell<crate::order::Order>,
 }
 // What a PathfindingModifier marks: a shape, what it was made from, and its label's area.
 struct Region {
@@ -741,19 +742,21 @@ impl World {
     // Whether a body touches upright surfaces that face each other, or, with `before`,
     // still reaches into one since it did.
     fn squeezed(&self, p: V, b: &Figure, before: bool) -> bool {
-        let found = self.brace(p, b);
+        let mut found = self.brace(p, b);
+        found.retain(|c| c.3 < 0.05);
         if before && found.iter().any(|c| c.3 < -0.02 && c.3 > -SQUEEZE - 0.02) {
             return true;
         }
         (found.iter().enumerate()).any(|(i, a)| found[..i].iter().any(|c| a.2.dot(c.2) < -0.25))
     }
     // The upright surfaces that a body touches: for each way they face, the part, the
-    // place, the normal and the gap at both ends of the stretch where it touches them.
+    // place, the normal and the gap at both ends of the stretch where it touches them or
+    // nearly does, and where it is nearest.
     fn brace(&self, p: V, b: &Figure) -> Vec<(u32, V, V, f32)> {
         let mut found: Vec<(u32, V, V, f32)> = vec![];
         for (at, turn, shape) in &b.boxes {
             let pose = Pose::from_parts(p + *at, *turn);
-            for id in self.nearby(&shape.compute_aabb(&pose).loosened(0.05)) {
+            for id in self.nearby(&shape.compute_aabb(&pose).loosened(BRACE)) {
                 if !self.blocks(id) {
                     continue;
                 }
@@ -763,7 +766,7 @@ impl World {
                     &part.pose.inv_mul(&pose),
                     part.shape.as_ref(),
                     shape.as_ref(),
-                    0.05,
+                    BRACE,
                     &mut manifolds,
                     &mut None,
                 );
@@ -773,7 +776,7 @@ impl World {
                         found.extend(
                             m.points
                                 .iter()
-                                .filter(|c| c.dist < 0.05)
+                                .filter(|c| c.dist < BRACE)
                                 .map(|c| (id, part.pose * c.local_p1, n, c.dist)),
                         );
                     }
@@ -785,18 +788,26 @@ impl World {
             let (group, rest): (Vec<_>, Vec<_>) =
                 found.into_iter().partition(|c| c.2.dot(n) > 0.98);
             found = rest;
-            let least = group.iter().map(|c| c.3).fold(f32::MAX, f32::min);
             let along = n.cross(V::Y);
-            let mut near: Vec<_> = group.into_iter().filter(|c| c.3 < least + 0.01).collect();
-            near.sort_by(|a, b| along.dot(a.1).total_cmp(&along.dot(b.1)));
-            ends.push(near[0]);
-            if near.len() > 1 {
-                ends.push(near[near.len() - 1]);
+            let by = |a: &&(u32, V, V, f32), b: &&(u32, V, V, f32)| {
+                along.dot(a.1).total_cmp(&along.dot(b.1))
+            };
+            let near = group.iter().min_by(|a, b| a.3.total_cmp(&b.3));
+            for c in [group.iter().min_by(by), group.iter().max_by(by), near] {
+                let c = *c.unwrap();
+                if !ends
+                    .iter()
+                    .any(|e| e.2 == c.2 && (e.1 - c.1).with_y(0.).length() < 1e-3)
+                {
+                    ends.push(c);
+                }
             }
         }
         ends
     }
 }
+// How far off what a body is about to touch when it turns may be.
+const BRACE: f32 = 0.25;
 // A shape, from a character's middle.
 type Boxed = (V, Rot3, SharedShape);
 // What of a character collides: its torso and head, turned about the vertical. Its
@@ -952,7 +963,8 @@ fn sweep(b: &Body, s: &dyn Shape, at: &Pose, d: V) -> Option<(f32, V)> {
 }
 
 // A part's number, place, size, shape, whether it is solid, the view it belongs to, and
-// whether it is a living character's body.
+// whether it is a living character's body. The last says whether its assembly is
+// anchored, for the parts that overlap queries list in Studio's order.
 type Upsert = (
     u32,
     Ref<CFrame>,
@@ -960,6 +972,7 @@ type Upsert = (
     String,
     bool,
     Option<u32>,
+    Option<bool>,
     Option<bool>,
 );
 // A character's middle, how far it rises, its body and what to ignore.
@@ -977,22 +990,29 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
     let scene = w.clone();
     host.set(
         "upsert",
-        lua.create_function(move |_, (id, cf, size, kind, solid, view, flesh): Upsert| {
-            let b = Body::new(&cf, &size, &kind, solid)?;
-            let mut world = scene.borrow_mut();
-            if flesh.unwrap_or(false) {
-                world.flesh.insert(id);
-            } else {
-                world.flesh.remove(&id);
-            }
-            if let Some(view) = view
-                && world.owners.insert(id, view) != Some(view)
-            {
-                world.ground.take();
-            }
-            world.change(id, Some(b));
-            Ok(())
-        })?,
+        lua.create_function(
+            move |_, (id, cf, size, kind, solid, view, flesh, fixed): Upsert| {
+                let b = Body::new(&cf, &size, &kind, solid)?;
+                let mut world = scene.borrow_mut();
+                if flesh.unwrap_or(false) {
+                    world.flesh.insert(id);
+                } else {
+                    world.flesh.remove(&id);
+                }
+                if let Some(view) = view
+                    && world.owners.insert(id, view) != Some(view)
+                {
+                    world.ground.take();
+                }
+                if let Some(fixed) = fixed {
+                    let turn = glam::Mat3::from_mat4(cf.0);
+                    let at = cf.0.w_axis.truncate();
+                    (world.order.get_mut()).place(id, at, turn, size.0, fixed);
+                }
+                world.change(id, Some(b));
+                Ok(())
+            },
+        )?,
     )?;
     // look(n) sets whose parts queries see and returns whose they saw.
     let scene = w.clone();
@@ -1047,6 +1067,25 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     .map_err(|e| mlua::Error::runtime(e.to_string()))
             },
         )?,
+    )?;
+    // Takes a part out of the order in which queries list parts.
+    let scene = w.clone();
+    host.set(
+        "unlist",
+        lua.create_function(move |_, id: u32| {
+            scene.borrow().order.borrow_mut().remove(id);
+            Ok(())
+        })?,
+    )?;
+    // Ends a batch of upserts: its new parts come after those that moved,
+    // in the order of the list where one is given.
+    let scene = w.clone();
+    host.set(
+        "entered",
+        lua.create_function(move |_, list: Option<Vec<u32>>| {
+            scene.borrow().order.borrow_mut().settle(list);
+            Ok(())
+        })?,
     )?;
     let scene = w.clone();
     host.set(
@@ -1124,6 +1163,9 @@ fn bind(lua: &Lua, host: &Table) -> Result<()> {
                     )
                     .is_ok_and(|h| h.intersecting)
                 });
+                let (low, high) = (probe.bounds.mins, probe.bounds.maxs);
+                let [low, high] = [low, high].map(|v| glam::Vec3::from_array(v.to_array()));
+                world.order.borrow_mut().sort(&mut list, low, high);
                 Ok(list)
             },
         )?,
