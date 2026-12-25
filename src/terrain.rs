@@ -42,6 +42,8 @@ impl Slots {
 /// The side of a chunk, in voxels.
 const SIDE: i32 = 16;
 const CELLS: usize = (SIDE * SIDE * SIDE) as usize;
+/// The side of the tiles that surfaces are made in, as in Studio, eight to a chunk.
+const TILE: i32 = 8;
 /// The most chunks an edit may reach.
 const MOST: i64 = 1 << 21;
 const FULL: u16 = 256;
@@ -114,7 +116,7 @@ fn alike(a: Option<&Chunk>, b: Option<&Chunk>) -> bool {
         _ => false,
     }
 }
-/// The chunks around one, itself included.
+/// The chunks or tiles around one, itself included.
 fn around(key: Spot) -> impl Iterator<Item = Spot> {
     (0..27).map(move |i| {
         [
@@ -124,7 +126,7 @@ fn around(key: Spot) -> impl Iterator<Item = Spot> {
         ]
     })
 }
-/// The surfaces of a chunk, and what it and those around it held when they were made.
+/// The surfaces of a tile, and what its chunk and those around it held when they were made.
 struct Made {
     of: Vec<Option<Chunk>>,
     all: [Option<Arc<Surface>>; 2],
@@ -163,6 +165,9 @@ fn index(at: Spot) -> usize {
 }
 fn chunk_of(at: Spot) -> Spot {
     at.map(|v| v.div_euclid(SIDE))
+}
+fn tile_of(at: Spot) -> Spot {
+    at.map(|v| v.div_euclid(TILE))
 }
 fn block_of(chunk: Spot) -> Spot {
     chunk.map(|v| v.div_euclid(2))
@@ -262,12 +267,12 @@ impl Fill {
     }
 }
 
-/// The surface of a chunk.
+/// The surface of a tile.
 pub struct Surface {
     pub shape: SharedShape,
     /// The materials of each triangle's corners, by index.
     corners: Vec<[u8; 3]>,
-    /// The chunk, for its height.
+    /// The tile, for its number.
     at: Spot,
 }
 impl Surface {
@@ -307,12 +312,14 @@ fn material(id: u32, at: V) -> u8 {
         let Some(s) = s.get(&id) else {
             return 0;
         };
-        let mut best = (f32::MAX, 0);
+        // On an edge the last triangle counts.
+        let (mut best, mut last) = ((f32::MAX, 0), 0);
         for i in 0..5 {
             let near = Aabb::from_half_extents(at, V::splat(0.01 * 8f32.powi(i)));
             for t in s.mesh().bvh().intersect_aabb(&near) {
                 let far = gap(&s.mesh().triangle(t), at);
-                if far < best.0 {
+                if far < best.0 - 1e-3 || far < best.0 + 1e-3 && t > last {
+                    last = t;
                     best = (far, s.material(t, at));
                 }
             }
@@ -401,13 +408,13 @@ struct Terrain {
     chunks: HashMap<Spot, Chunk>,
     /// The materials of the slots.
     base: Slots,
-    /// Chunks whose surfaces edits changed, and the numbers of those that are made.
+    /// Tiles whose surfaces edits changed, and the numbers of those that are made.
     stale: HashSet<Spot>,
     built: HashMap<Spot, Vec<u32>>,
     /// Surfaces made that have no numbers yet.
     fresh: Vec<Arc<Surface>>,
-    /// What chunks held before the edits since the last step, which surfaces go by until
-    /// the next, and the surfaces those edits will change.
+    /// What chunks held before the edits since the last step, which says where there are
+    /// surfaces until the next, and the surfaces those edits will change.
     settled: HashMap<Spot, Option<Chunk>>,
     waiting: HashSet<Spot>,
     /// The surfaces made last, for the server and its clients.
@@ -482,7 +489,7 @@ impl Terrain {
         self.settled.clear();
         let mut gone = vec![];
         for key in std::mem::take(&mut self.waiting) {
-            if self.built.contains_key(&key) && self.plain(key) {
+            if self.built.contains_key(&key) && self.plain(key, true) {
                 gone.extend(self.built.remove(&key).unwrap_or_default());
             } else {
                 self.stale.insert(key);
@@ -542,7 +549,7 @@ impl Terrain {
     }
     /// Marks the surfaces that voxels between two corners have a part in.
     fn touch(&mut self, lo: Spot, hi: Spot) {
-        let (a, b) = (chunk_of(lo.map(|v| v - 3)), chunk_of(hi.map(|v| v + 3)));
+        let (a, b) = (tile_of(lo.map(|v| v - 3)), tile_of(hi.map(|v| v + 3)));
         for x in a[0]..=b[0] {
             for y in a[1]..=b[1] {
                 for z in a[2]..=b[2] {
@@ -704,15 +711,39 @@ impl Terrain {
             base,
         }
     }
-    /// Whether every voxel in and around a chunk is the same.
-    fn plain(&self, key: Spot) -> bool {
-        let one = |k: Spot| match self.before(k) {
-            None => Some(Cell::default()),
-            Some(Chunk::Same(c)) => Some(*c),
-            Some(Chunk::Mixed(_)) => None,
-        };
-        let Some(first) = one(key) else { return false };
-        around(key).all(|k| one(k) == Some(first))
+    /// Whether the chunks that a tile and those around it are in all hold one same voxel, now
+    /// or as of the last step.
+    fn plain(&self, tile: Spot, now: bool) -> bool {
+        let lo = tile.map(|v| v * TILE);
+        let (a, b) = (
+            chunk_of(lo.map(|v| v - TILE)),
+            chunk_of(lo.map(|v| v + 2 * TILE - 1)),
+        );
+        let mut first = None;
+        (0..8).all(|i| {
+            let k: Spot = std::array::from_fn(|n| if i >> n & 1 == 0 { a[n] } else { b[n] });
+            let chunk = if now {
+                self.chunks.get(&k)
+            } else {
+                self.before(k)
+            };
+            let cell = match chunk {
+                None => Cell::default(),
+                Some(Chunk::Same(c)) => *c,
+                Some(Chunk::Mixed(_)) => return false,
+            };
+            *first.get_or_insert(cell) == cell
+        })
+    }
+    /// Whether a tile counted at the last step: something was in it or right beside it.
+    /// Edits in others are met only from the next step on.
+    fn counted(&self, tile: Spot) -> bool {
+        if self.settled.is_empty() {
+            return true;
+        }
+        let lo = tile.map(|v| v * TILE - 1);
+        let near = self.near(lo, lo.map(|v| v + TILE + 1), false);
+        near.cells.iter().any(|c| !c.is_empty())
     }
     /// What a picture shows of all the surfaces, with the voxels as they are now. Those that
     /// nothing changed around since the last are kept.
@@ -793,20 +824,17 @@ impl Terrain {
         };
         out.into_iter().flat_map(one).collect()
     }
-    /// The solid surface and the water's of a chunk.
-    fn surfaces(&self, key: Spot) -> [Option<Surface>; 2] {
-        if self.plain(key) {
+    /// The solid surface and the water's of a tile.
+    fn surfaces(&self, key: Spot, now: bool) -> [Option<Surface>; 2] {
+        if self.plain(key, now) {
             return [None, None];
         }
-        let lo = key.map(|v| v * SIDE);
-        let hi = lo.map(|v| v + SIDE - 1);
-        let near = self.near(lo.map(|v| v - 2), hi.map(|v| v + 3), false);
-        let (some, block) = blocks(&near, lo);
-        let fields = [Some(solids(&near)), some.then(|| wets(&near))];
-        let mut water = false;
+        let lo = key.map(|v| v * TILE);
+        let hi = lo.map(|v| v + TILE - 1);
+        let near = self.near(lo.map(|v| v - 2), hi.map(|v| v + 3), now);
+        let fields = [Some(solids(&near)), soaks(&near, lo).then(|| wets(&near))];
         fields.map(|field| {
-            let of = std::mem::replace(&mut water, true);
-            let (points, faces, corners) = mesh(&field?, lo, hi, |at| !of || block(at));
+            let (points, faces, corners) = mesh(&field?, lo, hi, |_| true);
             if faces.is_empty() {
                 return None;
             }
@@ -824,17 +852,19 @@ impl Terrain {
         })
     }
     /// Makes the surfaces that edits changed near a line and gives back the numbers of
-    /// those they replace.
-    fn build(&mut self, a: V, b: V, pad: f32) -> Vec<u32> {
-        let size = (SIDE * 4) as f32;
+    /// those they replace. As in Studio, what comes within four studs of a tile first makes
+    /// its surface from the voxels of that moment, and it stays so until the next step. They
+    /// are made in the order the line meets them, for a cast until it meets the ground.
+    fn build(&mut self, a: V, b: V, pad: f32, cast: bool) -> Vec<u32> {
+        let size = (TILE * 4) as f32;
         let wide = V::splat(pad + 4.);
         let lo = (a.min(b) - wide) / size;
         let hi = (a.max(b) + wide) / size;
         let half = V::splat(size / 2.) + wide;
-        let hits = |k: &Spot| {
+        let meets = |k: &Spot| {
             let k = V::new(k[0] as f32, k[1] as f32, k[2] as f32);
             if (k - hi).max_element() > 0. || (lo - k - V::ONE).max_element() > 0. {
-                return false;
+                return None;
             }
             // Where the line is in the box along each axis.
             let (p, d) = (a - (k + V::splat(0.5)) * size, b - a);
@@ -846,54 +876,79 @@ impl Terrain {
                     leave = leave.min(s.max(t));
                 }
             }
-            enter <= leave + 1e-3
+            (enter <= leave + 1e-3).then_some(enter)
         };
         let cell = |v: V| -> Option<Spot> {
             let v = v.floor();
             (v.abs().max_element() < 1e8).then_some([v.x as i32, v.y as i32, v.z as i32])
         };
-        let count = cell(lo).zip(cell(hi)).map(|(a, b)| {
-            let count = (0..3).map(|i| i64::from(b[i] - a[i]) + 1).product::<i64>();
-            (a, b, count)
-        });
-        let mut keys: Vec<Spot> = match count {
-            Some((a, b, count)) if count < self.stale.len() as i64 => {
+        // The tiles along the line, a piece of it at a time, or all there are if fewer.
+        let pieces = ((b - a).length() / size).ceil().max(1.);
+        let around = (2. + 2. * wide.x / size).ceil().powi(3);
+        let found = |k: Spot| Some((meets(&k)?, k));
+        let ends = cell(lo).and(cell(hi));
+        let mut keys: Vec<(f32, Spot)> = match ends {
+            Some(_) if pieces * around < self.stale.len() as f32 => {
                 let mut keys = vec![];
-                for x in a[0]..=b[0] {
-                    for y in a[1]..=b[1] {
-                        keys.extend((a[2]..=b[2]).map(|z| [x, y, z]));
+                for i in 0..pieces as i32 {
+                    let at = |i: i32| a + (b - a) * (i as f32 / pieces);
+                    let (p, q) = (at(i), at(i + 1));
+                    let from = ((p.min(q) - wide) / size).floor();
+                    let to = ((p.max(q) + wide) / size).floor();
+                    for x in from.x as i32..=to.x as i32 {
+                        for y in from.y as i32..=to.y as i32 {
+                            keys.extend((from.z as i32..=to.z as i32).map(|z| [x, y, z]));
+                        }
                     }
                 }
-                keys.retain(|k| self.stale.contains(k) && hits(k));
-                keys
+                keys.retain(|k| self.stale.contains(k));
+                keys.sort_unstable();
+                keys.dedup();
+                keys.into_iter().filter_map(found).collect()
             }
-            _ => self.stale.iter().filter(|k| hits(k)).copied().collect(),
+            _ => self.stale.iter().copied().filter_map(found).collect(),
         };
-        keys.sort_unstable();
+        keys.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut gone = vec![];
-        for key in keys {
+        let mut end = 1.;
+        for (enter, key) in keys {
+            if enter > end {
+                break;
+            }
             self.stale.remove(&key);
             gone.extend(self.built.remove(&key).unwrap_or_default());
+            if !self.counted(key) {
+                continue;
+            }
             let all = self.shared(key);
+            if let Some(solid) = all[0].as_ref().filter(|_| cast)
+                && let Some((at, _)) = ray(solid.mesh(), a, b - a, end)
+            {
+                end = at;
+            }
             self.fresh.extend(all.into_iter().flatten());
         }
+        self.fresh.sort_by_key(|s| s.at);
         gone
     }
-    /// The surfaces of a chunk, made now unless those made last are the same.
+    /// The surfaces of a tile, made now unless those made last are the same.
     fn shared(&self, key: Spot) -> [Option<Arc<Surface>>; 2] {
         let mut made = self.made.borrow_mut();
+        let chunk = chunk_of(key.map(|v| v * TILE));
         if let Some(last) = made.get(&key)
-            && around(key)
+            && around(chunk)
                 .zip(&last.of)
-                .all(|(k, was)| alike(self.before(k), was.as_ref()))
+                .all(|(k, was)| alike(self.chunks.get(&k), was.as_ref()))
         {
             return last.all.clone();
         }
-        let all = self.surfaces(key).map(|s| s.map(Arc::new));
+        let all = self.surfaces(key, true).map(|s| s.map(Arc::new));
         if all.iter().all(Option::is_none) {
             made.remove(&key);
         } else {
-            let of = around(key).map(|k| self.before(k).cloned()).collect();
+            let of = around(chunk)
+                .map(|k| self.chunks.get(&k).cloned())
+                .collect();
             let all = all.clone();
             made.insert(key, Made { of, all });
         }
@@ -1271,24 +1326,24 @@ fn vertex(field: &Field, c: Spot) -> (D, u8) {
         mat,
     )
 }
-/// Studio makes the water of a chunk in blocks of eight voxels a side, but none in one that
-/// has no voxel of water alone in it or within two of it: whether any has, and which do.
+/// Studio makes no water in a tile that has no voxel of water alone in it or within two of
+/// it: whether one has, by its lower corner.
+fn soaks(near: &Near, lo: Spot) -> bool {
+    let reach = TILE + 4;
+    (0..reach * reach * reach).any(|i| {
+        let o = [i / reach / reach, i / reach % reach, i % reach];
+        let c = near.at(std::array::from_fn(|a| lo[a] - 2 + o[a]));
+        c.liquid > 0 && c.solid == 0
+    })
+}
+/// The same for the tiles of a chunk: whether any has, and which do.
 fn blocks(near: &Near, lo: Spot) -> (bool, impl Fn(Spot) -> bool) {
-    const BLOCK: i32 = 8;
     let wet: Vec<bool> = (0..8)
-        .map(|i| {
-            let from: Spot = std::array::from_fn(|a| lo[a] + (i >> a & 1) * BLOCK - 2);
-            let reach = BLOCK + 4;
-            (0..reach * reach * reach).any(|i| {
-                let o = [i / reach / reach, i / reach % reach, i % reach];
-                let c = near.at(std::array::from_fn(|a| from[a] + o[a]));
-                c.liquid > 0 && c.solid == 0
-            })
-        })
+        .map(|i| soaks(near, std::array::from_fn(|a| lo[a] + (i >> a & 1) * TILE)))
         .collect();
     let any = wet.contains(&true);
     let block = move |at: Spot| {
-        let far = |a: usize| usize::from(at[a] - lo[a] >= BLOCK);
+        let far = |a: usize| usize::from(at[a] - lo[a] >= TILE);
         wet[far(0) + 2 * far(1) + 4 * far(2)]
     };
     (any, block)
@@ -1646,7 +1701,9 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
             if own.base.0[slot] != mat {
                 own.base.0[slot] = mat;
                 let keys: Vec<Spot> = own.chunks.keys().copied().collect();
-                own.waiting.extend(keys);
+                for lo in keys.into_iter().map(|k| k.map(|v| v * SIDE)) {
+                    own.touch(lo, lo.map(|v| v + SIDE - 1));
+                }
                 own.made.borrow_mut().clear();
             }
             Ok(())
@@ -1770,18 +1827,20 @@ fn methods(lua: &Lua, own: Rc<RefCell<Terrain>>) -> Result<Table> {
     let own_ = own.clone();
     t.set(
         "build",
-        lua.create_function(move |_, (a, b, pad): (Ref<Vector3>, Ref<Vector3>, f32)| {
-            let mut own = own_.borrow_mut();
-            let gone = own.build(vec(&a), vec(&b), pad);
-            let wet: Vec<bool> = (own.fresh.iter())
-                .map(|s| s.corners[0][0] == WATER)
-                .collect();
-            let left = !own.stale.is_empty();
-            Ok(match gone.is_empty() && wet.is_empty() {
-                true => (None, None, left),
-                false => (Some(gone), Some(wet), left),
-            })
-        })?,
+        lua.create_function(
+            move |_, (a, b, pad, cast): (Ref<Vector3>, Ref<Vector3>, f32, bool)| {
+                let mut own = own_.borrow_mut();
+                let gone = own.build(vec(&a), vec(&b), pad, cast);
+                let wet: Vec<bool> = (own.fresh.iter())
+                    .map(|s| s.corners[0][0] == WATER)
+                    .collect();
+                let left = !own.stale.is_empty();
+                Ok(match gone.is_empty() && wet.is_empty() {
+                    true => (None, None, left),
+                    false => (Some(gone), Some(wet), left),
+                })
+            },
+        )?,
     )?;
     let own_ = own.clone();
     t.set(

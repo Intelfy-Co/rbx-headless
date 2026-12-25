@@ -33,7 +33,7 @@ return function(host, env, players)
 	-- Right after it left.
 	function host.quit(player)
 		if left[player] then
-			host.rawSet(player, "Team", nil)
+			host.forgetTeam(player)
 			host.syncClients()
 		end
 	end

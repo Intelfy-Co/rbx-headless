@@ -1,0 +1,10 @@
+label hello = 61, 30 | true | 200, 50
+label long = 539, 30 | false | 200, 50
+label wrapped = 189, 30 | false | 200, 50
+label scaled = 191, 10 | true | 200, 50
+label lines = 30, 60 | true | 200, 50
+bounds plain = 85, 20
+bounds wrapped = 45, 40
+bounds bold = 29, 20
+bounds hi = 29, 20
+bounds sizes = 136, 30

@@ -84,14 +84,32 @@ return function(host, env)
 		end
 	end
 	local function ignored() end
+	local chats = host.byObject()
+	function host.tellChat(s, kind, name, ...)
+		local event = chats[s] and type(chats[s][kind]) == "table" and chats[s][kind][name]
+		if typeof(event) == "Instance" and event:IsA("BindableEvent") then
+			event:Fire(...)
+			return true
+		end
+		return false
+	end
 	local ACTIONS = {
 		AddAvatarContextMenuOption = item(
 			"table",
 			"AddAvatarContextMenuOption first argument must be a table or Enum.AvatarContextMenuOption"
 		),
+		AvatarContextMenuTarget = ignored,
 		AvatarContextMenuTheme = item("table", "AvatarContextMenuTheme argument must be a table"),
-		ChatMakeSystemMessage = ignored,
-		CoreGuiChatConnections = ignored,
+		ChatMakeSystemMessage = function(v, s)
+			host.tellChat(s, "SetCore", "ChatMakeSystemMessage", v)
+		end,
+		-- The legacy chat window hands over what SetCore fires in it and GetCore asks it.
+		CoreGuiChatConnections = function(v, s)
+			chats[s] = if type(v) == "table" then v else nil
+			if chats[s] and host.chatSwitched then
+				host.chatSwitched(s)
+			end
+		end,
 		PromptBlockPlayer = ignored,
 		PromptSendFriendRequest = ignored,
 		PromptUnblockPlayer = ignored,
@@ -101,6 +119,8 @@ return function(host, env)
 			"RemoveAvatarContextMenuOption first argument must be a string or Enum.AvatarContextMenuOption"
 		),
 		SendNotification = ignored,
+		VREnableControllerModels = ignored,
+		VRLaserPointerMode = ignored,
 	}
 	local EVENTS = {
 		PlayerBlockedEvent = true,
@@ -131,11 +151,12 @@ return function(host, env)
 				old = rule[1]
 			end
 			kept[s][key] = rule[2](value, old)
+			host.tellChat(s, "SetCore", key, kept[s][key])
 			if key == "ChatActive" and host.chatSwitched then
 				host.chatSwitched(s)
 			end
 		elseif ACTIONS[key] then
-			ACTIONS[key](value)
+			ACTIONS[key](value, s)
 		else
 			error(`SetCore: {nameOf(key)} has not been registered by the CoreScripts`, 0)
 		end
@@ -151,7 +172,19 @@ return function(host, env)
 			coroutine.yield()
 		end
 		local rule = VALUES[key]
+		local ask = chats[s] and type(chats[s].GetCore) == "table" and chats[s].GetCore[key]
+		if typeof(ask) == "Instance" and ask:IsA("BindableFunction") then
+			return ask:Invoke()
+		end
 		if rule then
+			-- Only the old chat has a window of this kind. Without it nothing reads back,
+			-- whatever was set.
+			if key == "ChatWindowSize" or key == "ChatWindowPosition" then
+				local root = s:FindFirstAncestorOfClass("DataModel")
+				if root and root:GetService("TextChatService").ChatVersion == Enum.ChatVersion.TextChatService then
+					return nil
+				end
+			end
 			local value = (kept[s] or {})[key]
 			return if value == nil then rule[1] else value
 		elseif EVENTS[key] then

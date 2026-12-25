@@ -45,8 +45,11 @@ return function(host, env, world, heartbeat, signal)
 	-- The library's own axis and angle. Scripts get Roblox's, which loses small turns.
 	host.axisAngle = CFrame.identity.ToAxisAngle
 	do
-		local store, exact = set, host.exactProperty
+		local store, exact, leavePlace = set, host.exactProperty, host.leavePlace
 		set = function(o, k, v)
+			if k == "Parent" then
+				leavePlace(o)
+			end
 			store(o, k, v)
 			local kind = typeof(v)
 			if kind == "CFrame" or kind == "Vector3" then
@@ -599,10 +602,17 @@ return function(host, env, world, heartbeat, signal)
 			dirty[p] = #pending
 		end
 	end
+	-- Parts that left while changes were pending: how many were, and the part's ID.
+	local left = {}
 	local function drop(p)
 		local id = ids[p]
 		if id then
 			host.remove(id)
+			if #pending > 0 then
+				table.insert(left, { #pending, id })
+			else
+				host.unlist(id)
+			end
 			if rawget(parts, id) then
 				ids[p], parts[id] = nil, nil
 				stats.parts -= 1
@@ -661,16 +671,20 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return id or nil
 		end
+		local function madeOf(p)
+			local ok, data = pcall(get, p, "PhysicsData")
+			local id = ok and type(data) == "string" and string.match(data, "^solid:(%d+)$")
+			return if id then tonumber(id) else nil
+		end
 		local function solidOf(p)
 			if not OPERATIONS[p.ClassName] then
 				return nil
 			end
-			local ok, data = pcall(get, p, "PhysicsData")
-			local id = ok and type(data) == "string" and string.match(data, "^solid:(%d+)$")
-			return if id then tonumber(id) else saved(p)
+			return madeOf(p) or saved(p)
 		end
 		host.solidOf = solidOf
-		-- A part's box, which a union can hold off its CFrame.
+		-- A part's box, which a union or a fragment can hold off its CFrame. That of a mesh
+		-- from a file spans its collision hulls, which are nowhere thinner than 0.05 studs.
 		function host.boxOf(p)
 			local id = solidOf(p)
 			if not id then
@@ -683,8 +697,17 @@ return function(host, env, world, heartbeat, signal)
 				end
 				return p.CFrame, size
 			end
-			local own, _, center = host.solidInfo(id)
-			return p.CFrame * CFrame.new(center * p.Size / own), p.Size
+			local own, _, center, _, lo, hi = host.solidInfo(id)
+			local scale = p.Size / own
+			if p.ClassName == "MeshPart" and not madeOf(p) then
+				if not lo then
+					return p.CFrame, p.Size:Max(Vector3.one * 0.05)
+				end
+				-- A flat one stays flat, though its hulls are not.
+				local solid = Vector3.new(if own.X < 1e-3 then 0 else 1, if own.Y < 1e-3 then 0 else 1, if own.Z < 1e-3 then 0 else 1)
+				return p.CFrame * CFrame.new((lo + hi) / 2 * scale), ((hi - lo) * scale):Max(Vector3.one * 0.05) * solid
+			end
+			return p.CFrame * CFrame.new(center * scale), p.Size
 		end
 		-- Default fidelity uses the exact pieces too; Roblox's is a rougher decomposition.
 		local FIDELITY = { Box = "B", Hull = "H" }
@@ -720,7 +743,11 @@ return function(host, env, world, heartbeat, signal)
 			end
 			-- Living characters meet through host.crowd, not by their parts.
 			local body = host.embodied and solid and host.embodied(p)
-			host.upsert(id, cf, size, shape(p), solid and not body, nil, body)
+			local fixed = p.Anchored
+			if not fixed and host.assemblyOf then
+				fixed = host.assemblyOf(p).Anchored
+			end
+			host.upsert(id, cf, size, shape(p), solid and not body, nil, body, fixed)
 			host.paintPart(id, p)
 			host.updateCopies(p)
 		elseif not host.updateOwn(p) then
@@ -767,6 +794,49 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end,
 	})
+	-- The parts that came into a tree, in order. One that comes with parts under it enters
+	-- the world after them; `holders` has such parts.
+	local came, holders = {}, {}
+	do
+		local seen = {}
+		function host.under(p, top)
+			table.insert(came, p)
+			local at = p
+			while at ~= top do
+				at = at.Parent
+				if not at or seen[at] then
+					return
+				end
+				seen[at] = true
+				if isPart(at) then
+					holders[at] = true
+				end
+			end
+		end
+		function host.childrenFirst()
+			local out, open = {}, {}
+			for _, p in came do
+				if not ids[p] then
+					continue
+				end
+				while #open > 0 and not p:IsDescendantOf(open[#open]) do
+					table.insert(out, ids[table.remove(open)])
+				end
+				if holders[p] then
+					table.insert(open, p)
+				else
+					table.insert(out, ids[p])
+				end
+			end
+			while #open > 0 do
+				table.insert(out, ids[table.remove(open)])
+			end
+			table.clear(came)
+			table.clear(holders)
+			table.clear(seen)
+			return out
+		end
+	end
 	local function flush(params)
 		-- Parts that neither collide nor allow queries are left out until a query asks
 		-- for them by brute force.
@@ -778,9 +848,11 @@ return function(host, env, world, heartbeat, signal)
 			for _, p in world:GetDescendants() do
 				if isPart(p) and p.ClassName ~= "Terrain" and (host.brute or p.CanQuery or p.CanCollide) then
 					update(p)
+					host.under(p, world)
 					host.tidied()
 				end
 			end
+			host.entered(host.childrenFirst())
 			host.markOwn()
 		end
 		local sight, now = host.sight, host.clock()
@@ -789,6 +861,7 @@ return function(host, env, world, heartbeat, signal)
 			table.clear(sight.again)
 		end
 		local old = if sight.at == now then sight.fence else #pending
+		local gone = 1
 		for i, p in pending do
 			if i == old + 1 and old > 0 then
 				sight.id = nextId
@@ -796,11 +869,19 @@ return function(host, env, world, heartbeat, signal)
 			if dirty[p] == i then
 				update(p)
 			end
+			while left[gone] and left[gone][1] <= i do
+				host.unlist(left[gone][2])
+				gone += 1
+			end
 		end
 		if old > 0 and old == #pending then
 			sight.id = nextId
 		end
 		sight.fence = 0
+		if #pending > 0 then
+			host.entered(if #came > 0 then host.childrenFirst() else nil)
+			table.clear(left)
+		end
 		table.clear(pending)
 		table.clear(dirty)
 	end
@@ -1052,6 +1133,9 @@ return function(host, env, world, heartbeat, signal)
 				if contacts[one] and not m.told[at + 1] then
 					m.told[at + 1] = true
 					hear(one, "Touched", other)
+					if host.simulatedTouch and host.simulatedTouch[one] then
+						hear(one, "LocalSimulationTouched", other)
+					end
 				end
 			end
 		end
@@ -1157,6 +1241,13 @@ return function(host, env, world, heartbeat, signal)
 			return e
 		end)
 	end
+	-- Comes with Touched, which the game that simulates a part tells of.
+	host.property("BasePart", "LocalSimulationTouched", function(obj)
+		host.simulatedTouch = host.simulatedTouch or host.byObject()
+		host.keep(host.simulatedTouch, obj, true)
+		local _ = obj.Touched
+		return event(obj, "LocalSimulationTouched")
+	end)
 	host.property("Humanoid", "Touched", function(h)
 		local e = event(h, "Touched")
 		-- Its limbs hold a TouchInterest each from the first connection on.
@@ -1246,13 +1337,14 @@ return function(host, env, world, heartbeat, signal)
 						if isPart(p) and (p.CanQuery or p.CanCollide) and host.worldRootOf(p) == ws then
 							id += 1
 							modelled[id] = p
-							host.upsert(id, p.CFrame, p.Size, shape(p), false)
+							host.upsert(id, p.CFrame, p.Size, shape(p), false, nil, nil, p.Anchored)
 						end
 					end
 				end
 				local found = table.pack(pcall(fn, ws, ...))
 				for id in modelled do
 					host.remove(id)
+					host.unlist(id)
 				end
 				table.clear(modelled)
 				if not found[1] then
@@ -1271,22 +1363,23 @@ return function(host, env, world, heartbeat, signal)
 		function cast(ws, p, r, d, params)
 			flush(params)
 			host.sightAll()
-			ensureGrid(p, p + d, r + 0.01, ws)
+			ensureGrid(p, p + d, r + 0.01, ws, true)
 			local hits = host.viewed(ws, host.cast, p, d, r)
-			for i = 1, #hits, 3 do
+			for i = 1, #hits, 4 do
 				local part = visible(ws, hits[i])
 				if
 					match(part, params)
 					and not (params and params.IgnoreWater and terrainParts[hits[i]] == Enum.Material.Water)
 				then
 					stats.hits += 1
-					local t, n = hits[i + 1], hits[i + 2]
+					local t, n, at = hits[i + 1], hits[i + 2], hits[i + 3]
 					return host.raycastResult({
 						Instance = part,
 						Normal = n,
-						Distance = single(d.Magnitude * t),
-						Position = p + d * t - n * r,
-						Material = host.terrainMaterial(hits[i], p + d * t - n * r) or part.Material,
+						-- A ray's is measured from the place it found.
+						Distance = if r == 0 then (at - p).Magnitude else single(d.Magnitude * t),
+						Position = at,
+						Material = host.terrainMaterial(hits[i], at) or part.Material,
 					})
 				end
 			end
@@ -1380,7 +1473,7 @@ return function(host, env, world, heartbeat, signal)
 			flush(params)
 			host.sightAll()
 			local reach = size.Magnitude / 2 * math.max(1, 1 + gradient) + margin
-			ensureGrid(cf.Position, cf.Position + d, reach + 0.01, ws)
+			ensureGrid(cf.Position, cf.Position + d, reach + 0.01, ws, true)
 			local hits = host.viewed(ws, host.shapecast, cf, size, kind, d, margin, gradient)
 			for i = 1, #hits, 4 do
 				local part = visible(ws, hits[i])
@@ -1429,7 +1522,6 @@ return function(host, env, world, heartbeat, signal)
 				return if v ~= v then 0 else math.min(math.abs(v), 1e6)
 			end
 			size = Vector3.new(side(size.X), side(size.Y), side(size.Z))
-			ensureGrid(cf.Position, cf.Position, size.Magnitude / 2 + tolerance, ws)
 			local out = {}
 			for _, i in host.viewed(ws, host.overlap, cf, size, kind, tolerance) do
 				local p = visible(ws, i)
@@ -1583,6 +1675,9 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			return
+		end
+		if not inside and o.ClassName == "Terrain" and get(o, "Parent") then
+			error("Cannot Destroy() Terrain", 0)
 		end
 		local pivot = if o:IsA("Model") then o:GetPivot() else nil
 		dying[o] = true
@@ -1755,6 +1850,7 @@ return function(host, env, world, heartbeat, signal)
 		if active then
 			if isPart(o) then
 				mark(o)
+				host.under(o, o)
 			end
 			if not host.holdsAny(o) then
 				return
@@ -1762,6 +1858,7 @@ return function(host, env, world, heartbeat, signal)
 			for _, p in o:GetDescendants() do
 				if isPart(p) then
 					mark(p)
+					host.under(p, o)
 				end
 			end
 		end
@@ -1911,7 +2008,7 @@ return function(host, env, world, heartbeat, signal)
 	-- skips them. Whoever adds to either names its keys here.
 	local extraKeys = { AssemblyLinearVelocity = true, Health = true }
 	host.deviceKeys = {}
-	local tracked = { CFrame = true, Size = true, Shape = true, CanCollide = true, CanQuery = true, CollisionFidelity = true, PhysicsData = true }
+	local tracked = { CFrame = true, Size = true, Anchored = true, Shape = true, CanCollide = true, CanQuery = true, CollisionFidelity = true, PhysicsData = true }
 	-- Instance methods that change the tree cannot run in a parallel phase.
 	local unsafeInParallel = { Destroy = true, ClearAllChildren = true, SetAttribute = true, AddTag = true, RemoveTag = true, Clone = true }
 	local function inParallel()
@@ -1974,6 +2071,7 @@ return function(host, env, world, heartbeat, signal)
 				"unreleased",
 				"audio",
 				"hearing",
+				"sounds",
 				"calls",
 				"capture",
 				"clients",
@@ -2013,6 +2111,8 @@ return function(host, env, world, heartbeat, signal)
 				"retired",
 				"rigs",
 				"scheduler",
+				"skateboards",
+				"bins",
 				"serialization",
 				"server",
 				"services",
@@ -2042,6 +2142,7 @@ return function(host, env, world, heartbeat, signal)
 				"clothes",
 				"sparks",
 				"playerscripts",
+				"oldchat",
 			}
 		do
 			INTERNAL[name] = true
@@ -2219,6 +2320,9 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if k == "Team" and v and host.hasLeft(obj) and get(obj, "Parent") == nil then
 			error(`Failed to set {obj.Name}'s team because the player left the game`, 0)
+		end
+		if k == "Team" and typeof(v) == "Instance" and v:IsA("Team") and not v:FindFirstAncestorOfClass("Teams") and obj:IsA("Player") then
+			error("Setting Player.Team failed because team must be a child of the Teams service", 0)
 		end
 		if old then
 			if k == "Parent" then
@@ -2777,6 +2881,13 @@ return function(host, env, world, heartbeat, signal)
 			end
 			headers = plain
 		end
+		if url == nil then
+			error("Argument 1 missing or nil", 0)
+		elseif url == "" then
+			error("Empty URL", 0)
+		elseif not headless.http and type(url) == "string" and not string.match(string.lower(url), "^https?://") then
+			error("URL must be http", 0)
+		end
 		if not headless.http then
 			host.limit("missingHttpFixture")
 		end
@@ -2914,13 +3025,38 @@ return function(host, env, world, heartbeat, signal)
 			return string.format("%%%02X", string.byte(c))
 		end))
 	end)
-	method("Debris", "AddItem", function(_, o, delay)
-		env.task.delay(delay or 10, function()
-			if o and o.ClassName ~= "Terrain" then
-				o:Destroy()
+	-- Debris removes what is due once the frame's threads have resumed, before Heartbeat.
+	do
+		local waiting = {}
+		local function sweep()
+			local now, due = host.clock() + 1e-7, {}
+			for i = #waiting, 1, -1 do
+				if waiting[i].at <= now then
+					table.insert(due, 1, table.remove(waiting, i))
+				end
 			end
+			if #waiting == 0 then
+				host.phases.sweep = nil
+			end
+			table.sort(due, function(a, b)
+				return if a.at ~= b.at then a.at < b.at else a.turn < b.turn
+			end)
+			for _, item in due do
+				if item.o.ClassName ~= "Terrain" then
+					item.o:Destroy()
+				end
+			end
+		end
+		local turn = 0
+		method("Debris", "AddItem", function(_, o, delay)
+			if not o then
+				return
+			end
+			turn += 1
+			table.insert(waiting, { o = o, at = host.clock() + (tonumber(delay) or 10), turn = turn })
+			host.phases.sweep = sweep
 		end)
-	end)
+	end
 	-- State for live instances. Keys stay strong: an instance can be reached
 	-- again through the tree after Lua drops every reference to its userdata.
 	local function perInstance()
@@ -2939,30 +3075,31 @@ return function(host, env, world, heartbeat, signal)
 		local ok, cf = pcall(get, model, "WorldPivot")
 		return if ok then cf else nil
 	end
-	local function pivot(model, ignorePrimary)
+	local function pivot(model, ignorePrimary, fresh)
 		local primary = not ignorePrimary and model.PrimaryPart
 		if primary then
 			return primary.CFrame * primary.PivotOffset
 		end
-		local fixed = worldPivot(model)
+		local fixed = not fresh and worldPivot(model)
 		if fixed then
 			return fixed
 		end
-		local turn = host.modelTurn(model)
+		local turn = host.modelTurn(model, true, fresh)
 		local lo, hi = host.spreadBelow(model, host.boxOf, turn)
 		return if lo then turn * CFrame.new((lo + hi) / 2) else CFrame.identity
 	end
 	-- The way a model's box is turned: with its PrimaryPart, else with the pivot a script
 	-- set, else with the part whose world-aligned box covers the most ground, the first of
 	-- equal ones.
-	function host.modelTurn(model)
+	function host.modelTurn(model, asPivot, fresh)
 		local primary = model.PrimaryPart
-		local fixed = not primary and worldPivot(model)
+		local fixed = not primary and not fresh and worldPivot(model)
 		if fixed then
 			return fixed.Rotation
 		end
 		if primary then
-			return (primary.CFrame * primary.PivotOffset).Rotation
+			-- A box turns with the primary part's pivot, and WorldPivot with the part.
+			return (if asPivot then primary.CFrame else primary.CFrame * primary.PivotOffset).Rotation
 		end
 		local widest = host.widestBelow(model, host.boxOf)
 		return if widest then widest.Rotation else CFrame.identity
@@ -2976,16 +3113,22 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return list
 	end
+	-- Models from files older than pivots get the one they would have now, for good.
+	function host.fixPivots(models)
+		local now = {}
+		for i, m in models do
+			now[i] = pivot(m, true, true)
+		end
+		for i, m in models do
+			host.rawSet(m, "WorldPivot", now[i])
+		end
+	end
 	method("Model", "GetPivot", function(model)
 		return pivot(model)
 	end)
 	method("Model", "PivotTo", function(model, cf)
 		host.moveAssemblies(host.modelParts(model), cf * pivot(model):Inverse())
-		if not model.PrimaryPart then
-			model.WorldPivot = cf
-		else
-			host.propertyChanged(model, "WorldPivot")
-		end
+		model.WorldPivot = cf
 	end)
 	local function vector(v)
 		if v == nil then
@@ -2995,16 +3138,12 @@ return function(host, env, world, heartbeat, signal)
 		end
 		return v
 	end
-	-- A set WorldPivot moves with the model.
+	-- It moves the parts and leaves a set WorldPivot where it is.
 	method("Model", "TranslateBy", function(model, delta)
 		vector(delta)
 		host.moveRoots(host.modelParts(model), function(p)
 			return p.CFrame + delta
 		end)
-		local fixed = not model.PrimaryPart and worldPivot(model)
-		if fixed then
-			model.WorldPivot = fixed + delta
-		end
 	end)
 	-- The highest top among other parts and terrain that the model's parts
 	-- would overlap after moving by offset, or nil when nothing is in the way. `solid`
@@ -3062,14 +3201,12 @@ return function(host, env, world, heartbeat, signal)
 		if not ws or #list == 0 then
 			return
 		end
-		local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
-		root = if root and isPart(root) then root else list[1]
 		local own = {}
 		for _, p in list do
 			own[host.original and host.original(p) or p] = true
 		end
 		flush()
-		local offset = position - root.Position
+		local offset = position - pivot(model).Position
 		for _ = 1, 100 do
 			local highest = obstruction(list, own, offset, "both")
 			if not highest then
@@ -3081,12 +3218,13 @@ return function(host, env, world, heartbeat, signal)
 			end
 			offset += Vector3.new(0, math.max(highest - bottom, 0.01), 0)
 		end
-		local before = pivot(model)
 		for _, p in list do
 			host.place(p, p.CFrame + offset)
 		end
 		if not model.PrimaryPart then
-			model.WorldPivot = before + offset
+			-- A pivot that follows the parts has moved with them already, and Studio
+			-- moves it once more.
+			model.WorldPivot = pivot(model) + offset
 		end
 	end)
 	-- Destroys every joint and WeldConstraint attached to the model's parts, wherever it
@@ -5079,7 +5217,8 @@ return function(host, env, world, heartbeat, signal)
 		return h.Health <= 0 or not h.EvaluateStateMachine
 	end
 	-- Entering a state sets the collisions of the torso and limbs, as Studio's does. The
-	-- head and the HumanoidRootPart keep what a script gave them.
+	-- head and the HumanoidRootPart keep what a script gave them, until a death that
+	-- breaks the joints: the root collides then, and the head too unless it is held.
 	do
 		local TORSO, LIMBS = { Torso = true, UpperTorso = true, LowerTorso = true }, {}
 		for _, side in { "Left", "Right" } do
@@ -5094,10 +5233,14 @@ return function(host, env, world, heartbeat, signal)
 		end
 		function host.stateCollisions(h, s)
 			local limbs, torso = ALL[s] == true, s ~= S.Jumping
+			local broken = s == S.Dead and h.BreakJointsOnDeath
+			local root = broken and h.Parent:FindFirstChild("HumanoidRootPart")
+			local held = root and isPart(root) and root.Anchored
 			for _, part in h.Parent:GetChildren() do
 				local name = part.Name
-				if (TORSO[name] or LIMBS[name]) and isPart(part) then
-					local want = if TORSO[name] then torso else limbs
+				local freed = broken and (part == root or name == "Head" and not held)
+				if (TORSO[name] or LIMBS[name] or freed) and isPart(part) then
+					local want = if TORSO[name] then torso else limbs or freed
 					if s == S.Dead then
 						want = h:GetCanCollideOnDeath(part, want)
 					end
@@ -5599,6 +5742,7 @@ return function(host, env, world, heartbeat, signal)
 	host.swimming(host)
 	local function step(h, r, dt)
 		local WALK = host.walk
+		r.began = nil
 		-- Movement properties come from the owning client's copy of the Humanoid.
 		local m = host.mover(h)
 		local root = r.root
@@ -5612,6 +5756,9 @@ return function(host, env, world, heartbeat, signal)
 		elseif r.seat and host.seats.held(h, r) then
 			host.seats.ride(h, r)
 			return
+		end
+		if r.board then
+			host.boards.ride(h, r)
 		end
 		if not h.Parent or not root.Parent then
 			rigs[h] = nil
@@ -5683,7 +5830,10 @@ return function(host, env, world, heartbeat, signal)
 			-- It looks every frame while climbing, and every third one otherwise.
 			r.looked = if climbing then 0 else (r.looked or 0) + 1
 			if r.looked % 3 == 0 then
-				hold = ladder(h, p, look, scale, stand, host.ownSolids(h, r, true))
+				-- The body of one that walked into something leans back, which lifts the
+				-- rays by a tenth of a stud, as measured in Studio.
+				local lean = if r.leans and not climbing then up * 0.11 else zero
+				hold = ladder(h, p + lean, look, scale, stand, host.ownSolids(h, r, true))
 			end
 		end
 		local leapt = climbing and (h.Jump or r.leap) and enabled(h, S.Jumping)
@@ -5817,6 +5967,11 @@ return function(host, env, world, heartbeat, signal)
 			-- What movers only offset the walk by is not part of it. WalkSpeed is the speed
 			-- along a slope.
 			local before, target = (v - (r.shove or zero)) * flat - carried, if seated then zero else r.dir * m.WalkSpeed
+			-- What `host.crowd` starts from, when it touches another character.
+			r.began, r.paced, r.aim, r.wheeled, r.sided = p, before + carried, target + carried, r.turning or 0, right
+			-- Nothing limits its walk in the frame it stops climbing, which it has half of: it
+			-- reaches 13.9 of 16.
+			r.climbed = climbing
 			local steep = on and slope.Y < walkable
 			if ground and slope.Y < 1 and not steep then
 				target /= math.max(1, (r.dir - up * (r.dir:Dot(slope) / slope.Y)).Magnitude)
@@ -5833,7 +5988,8 @@ return function(host, env, world, heartbeat, signal)
 			elseif steep then
 				pace, lateral = WALK.slide(before, target, WALK.grip(r), dt, slope, gravity)
 			elseif (before - target).Magnitude > 1e-3 then
-				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt, r.knocked)
+				local most = if climbing then 1e6 elseif r.floorPart then WALK.grip(r) else WALK.air
+				pace, lateral = WALK.toward(before, target, most, dt, if climbing then 2 else r.knocked)
 			end
 			-- A push walked off below a hundredth of a stud a second is gone.
 			if lateral.Magnitude < 0.01 and (seated or r.dir == zero) then
@@ -5925,6 +6081,7 @@ return function(host, env, world, heartbeat, signal)
 				if math.abs(speed.Y - mean.Y) < 1e-3 then last.Y else speed.Y,
 				if slowed.Magnitude < 1e-3 then last.Z else speed.Z
 			)
+			r.leans = wall and target ~= zero
 			-- It rubs along a wall that it walks into.
 			if wall and not seated then
 				local along = (speed - carried) * flat
@@ -6122,6 +6279,9 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		host.seats.touch(h, r, scale)
+		if r.floorPart or r.lastFloor then
+			host.boards.touch(h, r)
+		end
 		if host.touchTools then
 			host.touchTools(h, root, scale)
 		end
@@ -6290,8 +6450,13 @@ return function(host, env, world, heartbeat, signal)
 	-- split by mass, along the footprints' shallowest axis, without passing through
 	-- walls. An anchored character is a wall like any other.
 	;(function()
-		local function moveBy(h, root, delta)
+		local WALK = host.walk
+		local function moveBy(h, root, delta, turned)
 			local move = CFrame.new(delta)
+			if turned then
+				local at = CFrame.new(root.Position)
+				move *= at * CFrame.Angles(0, turned, 0) * at:Inverse()
+			end
 			local simulated = host.dyn.simulated
 			for _, part in host.partsIn(h.Parent) do
 				if part ~= root and not part.Anchored and not (simulated and simulated(part)) then
@@ -6362,10 +6527,10 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return best, normal
 		end
-		-- The deepest such overlap of any two of their parts.
+		-- The deepest such overlap of any two of their parts, and those parts.
 		local function meet(a, b)
-			local gap = b.root.Position - a.root.Position
-			local depth, normal
+			local gap = (b.at or b.root.Position) - (a.at or a.root.Position)
+			local depth, normal, one, other
 			for _, p in boxes(a) do
 				for _, q in boxes(b) do
 					local between = gap + q.at - p.at
@@ -6373,12 +6538,56 @@ return function(host, env, world, heartbeat, signal)
 					if rise > 0 then
 						local over, n = overlap(a, b, between * flat, p.half, q.half)
 						if over and over < rise and over > (depth or 0) then
-							depth, normal = over, n
+							depth, normal, one, other = over, n, p, q
 						end
 					end
 				end
 			end
-			return depth, normal
+			return depth, normal, one, other
+		end
+		-- Moves one by what is left of `shift` after walls, and turns it.
+		local function carry(c, shift, turned, dt)
+			local p = c.root.Position
+			local q = p
+			if shift.Magnitude > 1e-4 then
+				ensureGrid(p, p + shift, 4 * c.scale)
+				local own = rigs[c.h] and host.ownSolids(c.h, rigs[c.h])
+				host.bearing(rigs[c.h])
+				q = host.glide(p, shift / dt, dt, c.right, c.half, nil, nil, 0.65, own)
+			end
+			turned = if turned and math.abs(turned) > 1e-5 then turned else nil
+			if q ~= p or turned then
+				moveBy(c.h, c.root, (q - p) * flat, turned)
+			end
+		end
+		-- One as WALK.meet takes it: as it was when the frame began, before its walk.
+		local function mass(c)
+			if c.body then
+				return c.body
+			end
+			local r, w = rigs[c.h], weight(c)
+			local v = vel[c.root] or zero
+			local body = { c = c, x = v.X, z = v.Z, tx = 0, tz = 0, w = w, i = 0, spin = 0, turned = 0, mx = 0, mz = 0 }
+			body.from, body.right, body.back = c.root.Position, c.right, c.back
+			if r.began then
+				local was, aim, side = r.paced, r.aim, r.sided
+				body.x, body.z, body.tx, body.tz, body.from = was.X, was.Z, aim.X, aim.Z, r.began
+				body.right, body.back = side, up:Cross(side)
+				body.free = r.climbed
+			end
+			local owner = host.cameraFacing and host.playerOf(c.h.Parent)
+			-- One on a ladder, in a seat or turned by the camera keeps its heading.
+			if (r.began or r.calm) and not c.h.Sit and not (owner and host.cameraFacing(owner)) then
+				body.i = w / (WALK.inertia * (c.half.X * c.half.X + c.half.Z * c.half.Z))
+				if r.began and c.h.AutoRotate and r.dir.Magnitude > 0.01 then
+					body.spin = r.wheeled
+					body.left = (math.atan2(-r.dir.X, -r.dir.Z) - math.atan2(-body.right.Z, body.right.X) + math.pi)
+							% (2 * math.pi)
+						- math.pi
+				end
+			end
+			c.body = body
+			return body
 		end
 		function host.crowd(list, dt)
 			if #list < 2 then
@@ -6415,6 +6624,7 @@ return function(host, env, world, heartbeat, signal)
 				grid[key] = grid[key] or {}
 				table.insert(grid[key], i)
 			end
+			local bodies, contacts, pairs_ = {}, {}, {}
 			for i, a in active do
 				for dx = -1, 1 do
 					for dz = -1, 1 do
@@ -6430,37 +6640,90 @@ return function(host, env, world, heartbeat, signal)
 							if rise >= 6 * b.scale or -rise >= 6 * a.scale then
 								continue
 							end
-							local depth, n = meet(a, b)
+							local depth, n, one, other = meet(a, b)
 							if not depth then
 								continue
 							end
 							local va, vb = vel[a.root] or zero, vel[b.root] or zero
-							local approach = (va - vb):Dot(n)
 							-- Within a hundredth of a stud, closing at under a hundredth of a
 							-- stud a second, they rest in contact.
-							if approach <= 0.01 and depth <= 0.01 then
+							if (va - vb):Dot(n) <= 0.01 and depth <= 0.01 then
 								continue
 							end
-							local wa, wb = weight(a), weight(b)
-							if approach > 0.01 then
-								local j = approach / (wa + wb)
-								vel[a.root] = va - n * (j * wa)
-								vel[b.root] = vb + n * (j * wb)
-							end
-							local push = math.max(depth - 0.01, 0) / (wa + wb)
-							for _, side in { { a, -n * (push * wa) }, { b, n * (push * wb) } } do
-								local c, shift = side[1], side[2]
-								if shift.Magnitude > 1e-4 then
-									local p = c.root.Position
-									ensureGrid(p, p + shift, 4 * c.scale)
-									local own = rigs[c.h] and host.ownSolids(c.h, rigs[c.h])
-									host.bearing(rigs[c.h])
-									local q = host.glide(p, shift / dt, dt, c.right, c.half, nil, nil, 0.65, own)
-									moveBy(c.h, c.root, (q - p) * flat)
+							table.insert(pairs_, { a, b })
+							for _, c in { a, b } do
+								if not c.body then
+									table.insert(bodies, mass(c))
 								end
+							end
+							local p, q = a.body, b.body
+							if p.free or q.free then
+								p.free, q.free = true, true
+							end
+							local between = (q.from + other.at - p.from - one.at) * flat
+							local _, way, points = WALK.touch(p, q, between, one.half, other.half)
+							local rub = WALK.friction(rigs[a.h], b.root)
+							for _, t in points do
+								local at = t.point + one.at
+								local to = at + p.from - q.from
+								table.insert(contacts, {
+									a = p,
+									b = q,
+									nx = way.X,
+									nz = way.Z,
+									ax = at.X,
+									az = at.Z,
+									bx = to.X,
+									bz = to.Z,
+									gap = t.gap,
+									rub = rub,
+								})
 							end
 						end
 					end
+				end
+			end
+			if #pairs_ == 0 then
+				return
+			end
+			WALK.meet(bodies, contacts, dt)
+			for _, body in bodies do
+				local c = body.c
+				local r = rigs[c.h]
+				if not (r and c.root.Parent) then
+					continue
+				end
+				vel[c.root] = V(body.x, (vel[c.root] or zero).Y, body.z)
+				local now = math.atan2(-c.right.Z, c.right.X)
+				local turned = math.atan2(-body.right.Z, body.right.X) + body.turned - now
+				turned = if body.i > 0 then (turned + math.pi) % (2 * math.pi) - math.pi else 0
+				local p = c.root.Position
+				c.at, c.turned = V(body.from.X + body.mx, p.Y, body.from.Z + body.mz), turned
+				if body.i > 0 then
+					c.right = CFrame.Angles(0, now + turned, 0).RightVector
+					c.back = up:Cross(c.right)
+					host.setSpin(c.root, up * body.spin)
+					r.turning, r.spun = if body.left then body.spin else nil, true
+				end
+			end
+			-- What still overlaps parts by their masses.
+			for _, pair in pairs_ do
+				local a, b = pair[1], pair[2]
+				local depth, n = nil, nil
+				if a.at and b.at then
+					depth, n = meet(a, b)
+				end
+				if depth and depth > 0.01 then
+					local wa, wb = weight(a), weight(b)
+					local push = (depth - 0.01) / (wa + wb)
+					a.at -= n * (push * wa)
+					b.at += n * (push * wb)
+				end
+			end
+			for _, body in bodies do
+				local c = body.c
+				if c.at and c.root.Parent then
+					carry(c, (c.at - c.root.Position) * flat, c.turned, dt)
 				end
 			end
 		end
@@ -6865,8 +7128,8 @@ return function(host, env, world, heartbeat, signal)
 				end,
 			})
 			local upsert, remove = host.upsert, host.remove
-			host.upsert = function(id, cf, size, kind, solid, view, flesh)
-				upsert(id, cf, size, kind, solid, view, flesh)
+			host.upsert = function(id, cf, size, kind, solid, view, flesh, fixed)
+				upsert(id, cf, size, kind, solid, view, flesh, fixed)
 				if not view then
 					sim.placed(id, solid)
 				end
@@ -8359,6 +8622,16 @@ return function(host, env, world, heartbeat, signal)
 					end
 				end
 			end
+			-- Who sits in a seat that moved is where it is now, not a frame behind.
+			for seat, h in if client then {} else host.seated do
+				local body, r = bodyOf[seat], rigs[h]
+				if body and body.sim == sim and not body.asleep and r and r.seat == seat and r.seatWeld and h.Parent then
+					host.seats.ride(h, r)
+					if host.anyClient then
+						host.movedOwn(host.partsIn(h.Parent), r.root)
+					end
+				end
+			end
 			for _, body in fallen do
 				host.fallOut(body.parts)
 			end
@@ -8454,6 +8727,12 @@ return function(host, env, world, heartbeat, signal)
 			local body = bodyOf[p]
 			if body then
 				body.sim.D.force(body.key, force, zero, at)
+			end
+		end
+		function host.dyn.turn(p, torque)
+			local body = bodyOf[p]
+			if body then
+				body.sim.D.force(body.key, zero, torque)
 			end
 		end
 		-- Brings the body to a speed with at most this force on each axis.
@@ -8575,7 +8854,12 @@ return function(host, env, world, heartbeat, signal)
 			return
 		end
 		h.WalkToPart = part
-		h.WalkToPoint = if part then part.CFrame:PointToObjectSpace(target) else target
+		local point = if part then part.CFrame:PointToObjectSpace(target) else target
+		local same = not part and h.WalkToPoint == point
+		h.WalkToPoint = point
+		if same then
+			host.propertyChanged(h, "WalkToPoint")
+		end
 	end)
 	for _, key in { "WalkToPoint", "WalkToPart" } do
 		local before = after[key]
@@ -9045,6 +9329,9 @@ return function(host, env, world, heartbeat, signal)
 				else
 					h.PlatformStand = false
 				end
+				if r.board then
+					host.boards.leave(h, r)
+				end
 				r.gone = true
 			end
 		end
@@ -9276,12 +9563,21 @@ return function(host, env, world, heartbeat, signal)
 			end
 			return out
 		end
+		-- An asset of another kind logs what it should have been, twice.
+		function host.wrongAsset(id, text)
+			for _ = 1, 2 do
+				host.logError(world.Parent, `Asset id {id} should {text}`)
+			end
+		end
+		local WANTED = { Accessory = "Accoutrement", Decal = "Decal" }
 		local function assetOf(id, class)
-			local all = headless.assets or {}
-			local fixture = all[id] or all[tonumber(id) or id] or all[tostring(id)]
+			local fixture = host.modelOf(id)
 			local found = typeof(fixture) == "Instance"
 				and (if fixture:IsA(class) then fixture else fixture:FindFirstChildWhichIsA(class, true))
-			if not found then
+			if not found and typeof(fixture) == "Instance" then
+				host.wrongAsset(id, `reference a {WANTED[class] or "CharacterAppearance"} Instance`)
+				return nil, true
+			elseif not found then
 				headless.missingAssets[tostring(id)] = true
 				host.limit("missingAsset")
 				return nil
@@ -9396,8 +9692,7 @@ return function(host, env, world, heartbeat, signal)
 		}
 		local loaded = {}
 		local function fixture(id)
-			local all = headless.assets or {}
-			local found = all[id] or all[tostring(id)]
+			local found = host.modelOf(id)
 			if typeof(found) ~= "Instance" then
 				headless.missingAssets[tostring(id)] = true
 				host.limit("missingAsset")
@@ -9469,6 +9764,21 @@ return function(host, env, world, heartbeat, signal)
 			end
 			local folder = asset:FindFirstChild("R15ArtistIntent") or asset:FindFirstChild("R15Fixed") or asset
 			local any = false
+			if id ~= 0 then
+				local fits = false
+				for _, name in SLOTS[slot] do
+					fits = fits or folder.Name == name or folder:FindFirstChild(name) ~= nil
+				end
+				if not fits then
+					host.wrongAsset(
+						id,
+						if slot == "Head"
+							then "reference a single MeshPart or DataModelMesh, or have folders for R6 and R15ArtistIntent"
+							else "have folders for R6 and R15ArtistIntent"
+					)
+					return false
+				end
+			end
 			for _, name in SLOTS[slot] do
 				local source = if folder.Name == name and folder:IsA("BasePart") then folder else folder:FindFirstChild(name)
 				local old = model:FindFirstChild(name)
@@ -9490,7 +9800,8 @@ return function(host, env, world, heartbeat, signal)
 						a.Position *= scale
 					end
 				end
-				new.Anchored, new.CanCollide, new.Color = false, old.CanCollide, old.Color
+				-- A head that takes another's place does not collide.
+				new.Anchored, new.CanCollide, new.Color = false, name ~= "Head" and old.CanCollide, old.Color
 				relink(model, old, new)
 				host.swapPart(h, old, new, true)
 				any = true
@@ -9504,6 +9815,9 @@ return function(host, env, world, heartbeat, signal)
 				return
 			end
 			local value = if asset:IsA("StringValue") and asset.Name == kind then asset else asset:FindFirstChild(kind, true)
+			if not value then
+				host.wrongAsset(id, "reference a Folder Instance named R15Anim")
+			end
 			if not (animate and value and value:IsA("StringValue")) then
 				return
 			end
@@ -10177,14 +10491,17 @@ return function(host, env, world, heartbeat, signal)
 			-- One that does not hold itself up senses no floor.
 			return if host.floorless[rigs[o].state] then Enum.Material.Air else host.floorOf(o, rigs[o])
 		end
-		-- RootPart is the character's HumanoidRootPart, on every copy of it.
+		-- RootPart is the character's HumanoidRootPart, on every copy of it, or the torso
+		-- when there is none.
 		if k == "RootPart" and o.ClassName == "Humanoid" then
-			if rigs[o] then
-				return rigs[o].root
-			end
 			local model = o.Parent
-			local root = model and model:FindFirstChild("HumanoidRootPart")
-			return if root and root:IsA("BasePart") then root else nil
+			for _, name in { "HumanoidRootPart", if o.RigType == Enum.HumanoidRigType.R15 then "UpperTorso" else "Torso" } do
+				local root = model and model:FindFirstChild(name)
+				if root and root:IsA("BasePart") then
+					return root
+				end
+			end
+			return host.derivedNil
 		end
 	end
 	writeExtra = function(o, k, v)
@@ -10449,6 +10766,8 @@ return function(host, env, world, heartbeat, signal)
 						return Vector3.new(s.X, r, r)
 					elseif shapeType == Enum.PartType.Ball then
 						return Vector3.one * math.min(s.X, s.Y, s.Z)
+					elseif p.ClassName == "MeshPart" then
+						return (select(2, host.boxOf(p)))
 					end
 					return s
 				end,
@@ -11199,9 +11518,19 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	host.tweens(host, eased)
 	headless.analytics = {}
+	-- Studio's output gets a line for every event.
+	function host.analyticsFired(name)
+		local c = host.running()
+		host.logEntry(
+			if c and c.game then c.game else world.Parent,
+			Enum.MessageType.MessageInfo,
+			`AnalyticsService: {name} event fired.`
+		)
+	end
 	for _, name in { "LogCustomEvent", "LogFunnelStepEvent", "LogEconomyEvent", "LogOnboardingFunnelStepEvent" } do
 		method("AnalyticsService", name, function(_, player, ...)
 			table.insert(headless.analytics, { method = name, userId = player.UserId, args = table.pack(...) })
+			host.analyticsFired(name)
 		end)
 	end
 	-- Progression and journey names follow Roblox's documented rules: not empty,
@@ -11231,6 +11560,7 @@ return function(host, env, world, heartbeat, signal)
 			userId = player.UserId,
 			args = table.pack(path, status, level, levelName, fields),
 		})
+		host.analyticsFired(name)
 	end
 	method("AnalyticsService", "LogProgressionEvent", function(_, player, path, status, level, levelName, fields)
 		progression("LogProgressionEvent", player, path, status, level, levelName, fields)
@@ -11257,6 +11587,7 @@ return function(host, env, world, heartbeat, signal)
 			userId = player.UserId,
 			args = table.pack(journey, node, session, fields),
 		})
+		host.analyticsFired("LogJourneyEvent")
 	end)
 	for _, key in { "CharacterAdded", "CharacterRemoving", "CharacterAppearanceLoaded" } do
 		host.property("Player", key, function(o)
@@ -11343,7 +11674,8 @@ return function(host, env, world, heartbeat, signal)
 	-- capsule the character collides by, which pushes loose handles away before a
 	-- limb reaches them. A character that held a tool, such as one that dropped it,
 	-- picks it up again only after the two have stopped touching. Only loose tools
-	-- track touches. Accessories are picked up the same way.
+	-- track touches. Accessories are picked up the same way, and track them in the
+	-- storages too.
 	;(function()
 		local seen, watched, handles, holders, parting = {}, {}, {}, {}, {}
 		local function wearable(o)
@@ -11351,14 +11683,15 @@ return function(host, env, world, heartbeat, signal)
 		end
 		local function loose(tool)
 			local parent = tool.Parent
-			return tool:IsDescendantOf(world) and not (parent:IsA("Model") and parent:FindFirstChildOfClass("Humanoid"))
+			return tool:IsDescendantOf(if wearable(tool) then game else world)
+				and not (parent:IsA("Model") and parent:FindFirstChildOfClass("Humanoid"))
 		end
 		local function pickUp(tool, part)
 			local model = part.Parent
 			local h = model and model:FindFirstChildOfClass("Humanoid")
 			-- Whatever has a Humanoid wears a hat it touches, unless it wears one already.
 			if wearable(tool) then
-				if h and h.Health > 0 and loose(tool) and not model:FindFirstChildWhichIsA("Accoutrement") then
+				if h and h.Health > 0 and tool:IsDescendantOf(world) and loose(tool) and not model:FindFirstChildWhichIsA("Accoutrement") then
 					tool.Parent = model
 				end
 				return
@@ -11443,6 +11776,18 @@ return function(host, env, world, heartbeat, signal)
 				added(d)
 			end
 			world.DescendantAdded:Connect(added)
+			local function stored(d)
+				if wearable(d) or d.Name == "Handle" and wearable(d.Parent) then
+					added(d)
+				end
+			end
+			for _, name in { "ServerStorage", "ReplicatedStorage", "Lighting", "StarterPack", "ReplicatedFirst" } do
+				local storage = game:GetService(name)
+				for _, d in storage:GetDescendants() do
+					stored(d)
+				end
+				storage.DescendantAdded:Connect(stored)
+			end
 		end)
 	end)()
 	;(function()
@@ -11603,7 +11948,7 @@ return function(host, env, world, heartbeat, signal)
 			end
 			host.refillBackpack(player)
 			local model = starter(player)
-			local own = model == nil
+			local own, given = model == nil, description
 			if own then
 				-- The appearance is CharacterAppearanceId's avatar, unless the player may
 				-- not load one.
@@ -11649,6 +11994,16 @@ return function(host, env, world, heartbeat, signal)
 				end
 				local h = model.Humanoid
 				h.DisplayName = player.DisplayName
+				-- Nearly every avatar has a head of its own, and those do not collide.
+				if
+					kind == Enum.HumanoidRigType.R15
+					and given == nil
+					and player.CanLoadCharacterAppearance
+					and game:GetService("StarterPlayer").LoadCharacterAppearance
+					and not (headless.avatars or {})[player.CharacterAppearanceId]
+				then
+					model.Head.CanCollide = false
+				end
 			end
 			liken(model, own)
 			local h = model:FindFirstChildOfClass("Humanoid")
@@ -11762,24 +12117,30 @@ return function(host, env, world, heartbeat, signal)
 				error(err, 0)
 			end
 		end
+		local function spawned(player, ...)
+			if host.original(player) then
+				error("LoadCharacter can only be called by the backend server", 0)
+			end
+			queued(player, ...)
+		end
 		method("Player", "LoadCharacter", function(player)
-			queued(player)
+			spawned(player)
 		end)
 		method("Player", "LoadCharacterAsync", function(player)
-			queued(player)
+			spawned(player)
 		end)
-		method("Player", "LoadCharacterWithHumanoidDescription", function(player, description)
+		method("Player", "LoadCharacterWithHumanoidDescription", function(player, description, ...)
 			if description == nil then
 				error("Argument 1 missing or nil", 0)
 			elseif typeof(description) ~= "Instance" or not description:IsA("HumanoidDescription") then
 				error("Argument 1 is invalid: expected 'HumanoidDescription' instance type", 0)
 			end
-			queued(player, description)
+			spawned(player, description, ...)
 		end)
 	end)()
 	local function serverOnly(player, name)
 		if host.original(player) then
-			error(`{name} can only be called from the server`, 3)
+			error("LoadCharacter can only be called by the backend server", 0)
 		end
 	end
 	method("Player", "LoadCharacterWithHumanoidDescriptionAsync", function(player, description)

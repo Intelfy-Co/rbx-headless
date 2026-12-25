@@ -1,5 +1,5 @@
 {
- "_about": "How tests/parity.rs makes an object of each Roblox class to probe, and the area it is shown under. A class with no probe cannot be made in the simulator. It still counts, with every member missing, and so does a class that is not listed here. A class with \"refused\" is one no game script can get in Roblox either: that expression is the way to one, and Studio answers it with \"error\". The test checks the simulator raises the same error, and the class is listed apart instead of counted.",
+ "_about": "How tests/parity.rs makes an object of each Roblox class to probe, and the area it is shown under. A class with no probe cannot be made in the simulator. It still counts, with every member missing, and so does a class that is not listed here. A class with \"refused\" is one no game script can get in Roblox either: that expression is the way to one, and Studio answers it with \"error\". The test checks the simulator raises the same error, and the class is listed apart instead of counted. \"raises\" names members that Studio lists but whose use raises the given error in every script: they count when the simulator raises the same one.",
  "classes": [
   {
    "class": "Object",
@@ -239,7 +239,7 @@
   {
    "class": "AnimationTrack",
    "area": "Players and characters",
-   "probe": "Instance.new(\"Animator\"):LoadAnimation(Instance.new(\"Animation\"))"
+   "probe": "(function() local a = Instance.new(\"Animation\") a.AnimationId = \"rbxassetid://1\" return Instance.new(\"Animator\"):LoadAnimation(a) end)()"
   },
   {
    "class": "BackpackItem",
@@ -2304,7 +2304,10 @@
   {
    "class": "VoiceChatInternal",
    "area": "Platform services",
-   "probe": "game:GetService(\"VoiceChatInternal\")"
+   "probe": "game:GetService(\"VoiceChatInternal\")",
+   "raises": {
+    "VoiceChatState": "VoiceChatInternal API security check failed"
+   }
   },
   {
    "class": "QueueService",
@@ -2425,7 +2428,10 @@
   {
    "class": "PackageLink",
    "area": "Studio and testing",
-   "probe": "game:GetService(\"ServerStorage\"):FindFirstChildOfClass(\"PackageLink\")"
+   "probe": "game:GetService(\"ServerStorage\"):FindFirstChildOfClass(\"PackageLink\")",
+   "raises": {
+    "SerializedDefaultAttributes": "Unable to get property SerializedDefaultAttributes, type BinaryString"
+   }
   },
   {
    "class": "PatchMapping",
@@ -2534,7 +2540,19 @@
   },
   {
    "class": "VideoSampler",
-   "area": "Platform services"
+   "area": "Platform services",
+   "probe": "(function() headless.videos = { [\"rbxassetid://1\"] = { length = 1 } } return headless.clientGame(game:GetService(\"Players\"):GetPlayers()[1]):GetService(\"VideoService\"):CreateVideoSamplerAsync(Content.fromUri(\"rbxassetid://1\")) end)()"
+  },
+  {
+   "class": "OpenCloudService",
+   "area": "Platform services",
+   "probe": "game:GetService(\"OpenCloudService\")"
+  },
+  {
+   "class": "OpenCloudApiV1",
+   "area": "Platform services",
+   "refused": "Instance.new(\"OpenCloudApiV1\")",
+   "error": "Unable to create an Instance of type \"OpenCloudApiV1\""
   }
  ]
 }

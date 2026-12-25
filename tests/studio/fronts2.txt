@@ -1,0 +1,239 @@
+GetBadgeInfoAsync() = ERR Argument 1 missing or nil
+GetBadgeInfoAsync 1="x" = ERR Unable to cast string to int64
+GetBadgeInfoAsync 1=part = ERR Unable to cast Instance to int64
+GetBadgeInfoAsync 1={} = ERR Unable to cast Array to int64
+badge 0 = ERR Invalid badgeId
+badge -1 = ERR Invalid badgeId
+AwardBadge() = ERR Argument 1 missing or nil
+AwardBadge 1="x" = ERR Unable to cast string to User
+AwardBadge 1=part = ERR Unable to cast Instance to User
+AwardBadge 1={} = ERR Unable to cast Array to User
+AwardBadge 2="x" = ERR Unable to cast string to int64
+AwardBadge 2=part = ERR Unable to cast Instance to int64
+AwardBadge 2={} = ERR Unable to cast Array to int64
+AwardBadge 1 only = ERR Argument 2 missing or nil
+AwardBadgeAsync() = ERR Argument 1 missing or nil
+AwardBadgeAsync 1="x" = ERR Unable to cast string to User
+AwardBadgeAsync 1=part = ERR Unable to cast Instance to User
+AwardBadgeAsync 1={} = ERR Unable to cast Array to User
+AwardBadgeAsync 2="x" = ERR Unable to cast string to int64
+AwardBadgeAsync 2=part = ERR Unable to cast Instance to int64
+AwardBadgeAsync 2={} = ERR Unable to cast Array to int64
+AwardBadgeAsync 1 only = ERR Argument 2 missing or nil
+award me = yields false
+award me 0 = false
+UserHasBadgeAsync() = ERR Argument 1 missing or nil
+UserHasBadgeAsync 1=true = yields false
+UserHasBadgeAsync 1="x" = ERR Unable to cast string to User
+UserHasBadgeAsync 1=part = ERR Unable to cast Instance to User
+UserHasBadgeAsync 1={} = ERR Unable to cast Array to User
+UserHasBadgeAsync 2=true = yields false
+UserHasBadgeAsync 2="x" = ERR Unable to cast string to int64
+UserHasBadgeAsync 2=part = ERR Unable to cast Instance to int64
+UserHasBadgeAsync 2={} = ERR Unable to cast Array to int64
+UserHasBadgeAsync 1 only = ERR Argument 2 missing or nil
+has 0 = yields false
+has user 0 = yields ERR UserHasBadgeAsync: User is invalid or does not exist.
+UserHasBadge() = ERR Argument 1 missing or nil
+UserHasBadge 1=true = yields false
+UserHasBadge 1="x" = ERR Unable to cast string to User
+UserHasBadge 1=part = ERR Unable to cast Instance to User
+UserHasBadge 1={} = ERR Unable to cast Array to User
+UserHasBadge 2=true = yields false
+UserHasBadge 2="x" = ERR Unable to cast string to int64
+UserHasBadge 2=part = ERR Unable to cast Instance to int64
+UserHasBadge 2={} = ERR Unable to cast Array to int64
+UserHasBadge 1 only = ERR Argument 2 missing or nil
+CheckUserBadgesAsync() = ERR Argument 1 missing or nil
+CheckUserBadgesAsync 1=true = yields {}
+CheckUserBadgesAsync 1="x" = ERR Unable to cast string to User
+CheckUserBadgesAsync 1=part = ERR Unable to cast Instance to User
+CheckUserBadgesAsync 1={} = ERR Unable to cast Array to User
+CheckUserBadgesAsync 2=true = ERR Unable to cast bool to Array
+CheckUserBadgesAsync 2="x" = ERR Unable to cast string to Array
+CheckUserBadgesAsync 2=part = ERR Unable to cast Instance to Array
+CheckUserBadgesAsync 2={} = {}
+CheckUserBadgesAsync 1 only = ERR Argument 2 missing or nil
+GetUserBadgesAsync() = ERR Argument 1 missing or nil
+GetUserBadgesAsync 1=true = yields {}
+GetUserBadgesAsync 1="x" = ERR Unable to cast string to User
+GetUserBadgesAsync 1=part = ERR Unable to cast Instance to User
+GetUserBadgesAsync 1={} = ERR Unable to cast Array to User
+GetUserBadgesAsync 2=true = ERR Unable to cast bool to Array
+GetUserBadgesAsync 2="x" = ERR Unable to cast string to Array
+GetUserBadgesAsync 2=part = ERR Unable to cast Instance to Array
+GetUserBadgesAsync 2={} = {}
+GetUserBadgesAsync 1 only = ERR Argument 2 missing or nil
+check none = {}
+check words = ERR CheckUserBadgesAsync: badgeIds must be numeric.
+check many = ERR CheckUserBadgesAsync: Cannot query more than 10 badges.
+IsDisabled() = ERR Argument 1 missing or nil
+IsDisabled 1=true = ERR Failed to retrieve badge information.
+IsDisabled 1="x" = ERR Unable to cast string to int64
+IsDisabled 1=part = ERR Unable to cast Instance to int64
+IsDisabled 1={} = ERR Unable to cast Array to int64
+IsLegal() = ERR Argument 1 missing or nil
+IsLegal 1=true = true
+IsLegal 1="x" = ERR Unable to cast string to int64
+IsLegal 1=part = ERR Unable to cast Instance to int64
+IsLegal 1={} = ERR Unable to cast Array to int64
+GetGroupInfoAsync() = ERR Argument 1 missing or nil
+GetGroupInfoAsync 1="x" = ERR Unable to cast string to int64
+GetGroupInfoAsync 1=part = ERR Unable to cast Instance to int64
+GetGroupInfoAsync 1={} = ERR Unable to cast Array to int64
+group 0 = ERR GroupService:GetGroupInfoAsync() argument is not a valid groupId
+group -1 = ERR GroupService:GetGroupInfoAsync() argument is not a valid groupId
+GetGroupsAsync() = ERR Argument 1 missing or nil
+GetGroupsAsync 1="x" = ERR Unable to cast string to User
+GetGroupsAsync 1=part = ERR Unable to cast Instance to User
+GetGroupsAsync 1={} = ERR Unable to cast Array to User
+groups 0 = {}
+groups -1 = {}
+GetAlliesAsync() = ERR Argument 1 missing or nil
+GetAlliesAsync 1="x" = ERR Unable to cast string to int64
+GetAlliesAsync 1=part = ERR Unable to cast Instance to int64
+GetAlliesAsync 1={} = ERR Unable to cast Array to int64
+GetEnemiesAsync() = ERR Argument 1 missing or nil
+GetEnemiesAsync 1="x" = ERR Unable to cast string to int64
+GetEnemiesAsync 1=part = ERR Unable to cast Instance to int64
+GetEnemiesAsync 1={} = ERR Unable to cast Array to int64
+allies 0 = yields ERR StandardPages: Request Failed because HTTP 404
+PromptJoinAsync() = ERR Argument 1 missing or nil
+GetUserInfosByUserIdsAsync() = ERR Argument 1 missing or nil
+GetUserInfosByUserIdsAsync 1=true = ERR Unable to cast bool to Array
+GetUserInfosByUserIdsAsync 1="x" = ERR Unable to cast string to Array
+GetUserInfosByUserIdsAsync 1=part = ERR Unable to cast Instance to Array
+GetUserInfosByUserIdsAsync 1={} = yields {}
+infos minus = yields {}
+infos word = ERR UserService: invalid userId(s) given. Please make sure they are of number type
+infos zero = yields {}
+infos numeral = ERR UserService: invalid userId(s) given. Please make sure they are of number type
+infos two = yields [1x{DisplayName:string,HasVerifiedBadge:boolean,Id:number,Username:string}]
+infos huge = ERR UserService: invalid userId(s) given. Please make sure they are of number type
+infos half = yields [1x{DisplayName:string,HasVerifiedBadge:boolean,Id:number,Username:string}]
+infos map = ERR Unable to cast Dictionary to Array
+infos none = yields {}
+infos many = yields ERR UserService: Request Failed because HTTP 400 (Bad Request)
+GetPolicyInfoForPlayerAsync() = ERR Argument 1 missing or nil
+GetPolicyInfoForPlayerAsync 1=true = ERR Unable to cast value to Object
+GetPolicyInfoForPlayerAsync 1="x" = ERR Unable to cast value to Object
+GetPolicyInfoForPlayerAsync 1=part = ERR Instance was not a player
+GetPolicyInfoForPlayerAsync 1={} = ERR Unable to cast value to Object
+policy = yields {AllowedExternalLinkReferences:{},AreAdsAllowed:boolean,ArePaidRandomItemsRestricted:boolean,IsContentSharingAllowed:boolean,IsEligibleToPurchaseCommerceProduct:boolean,IsEligibleToPurchaseSubscription:boolean,IsEndlessContentAutoplayAllowed:boolean,IsEndlessContentLoadAllowed:boolean,IsPaidItemTradingAllowed:boolean,IsPhotoToAvatarAllowed:boolean,IsSubjectToChinaPolicies:boolean,IsThirdPartyAccountLinkingAllowed:boolean}
+CanViewBrandProjectAsync() = ERR Argument 1 missing or nil
+CanViewBrandProjectAsync 1=true = ERR Unable to cast value to Object
+CanViewBrandProjectAsync 1="x" = ERR Unable to cast value to Object
+CanViewBrandProjectAsync 1=part = ERR Argument 1 is invalid: expected 'Player' instance type
+CanViewBrandProjectAsync 1={} = ERR Unable to cast value to Object
+CanViewBrandProjectAsync 1 only = ERR Argument 2 missing or nil
+SetTeleportSetting() = ERR Argument 1 missing or nil
+SetTeleportSetting 1=true = 
+SetTeleportSetting 1="x" = 
+SetTeleportSetting 1=part = 
+SetTeleportSetting 1={} = 
+SetTeleportSetting 2=true = 
+SetTeleportSetting 2="x" = 
+SetTeleportSetting 2=part = 
+SetTeleportSetting 2={} = 
+SetTeleportSetting 1 only = ERR Argument 2 missing or nil
+GetTeleportSetting() = ERR Argument 1 missing or nil
+GetTeleportSetting 1=true = number 1
+GetTeleportSetting 1="x" = number 1
+GetTeleportSetting 1=part = number 1
+GetTeleportSetting 1={} = number 1
+setting = {2:boolean,a:number} ; nil
+setting odd = Workspace
+setting vector = Vector3 1, 2, 3
+setting number = number 6
+local data = nil
+arriving gui = nil
+SetTeleportGui() = ERR Argument 1 missing or nil
+SetTeleportGui 1=true = ERR Unable to cast value to Object
+SetTeleportGui 1="x" = ERR Unable to cast value to Object
+SetTeleportGui 1=part = 
+SetTeleportGui 1={} = ERR Unable to cast value to Object
+GetPlayerPlaceInstanceAsync() = ERR Argument 1 missing or nil
+GetPlayerPlaceInstanceAsync 1="x" = ERR Unable to cast string to User
+GetPlayerPlaceInstanceAsync 1=part = ERR Unable to cast Instance to User
+GetPlayerPlaceInstanceAsync 1={} = ERR Unable to cast Array to User
+ReserveServerAsync() = ERR Argument 1 missing or nil
+ReserveServerAsync 1="x" = ERR Unable to cast string to int64
+ReserveServerAsync 1=part = ERR Unable to cast Instance to int64
+ReserveServerAsync 1={} = ERR Unable to cast Array to int64
+ReserveServer() = ERR Argument 1 missing or nil
+ReserveServer 1="x" = ERR Unable to cast string to int64
+ReserveServer 1=part = ERR Unable to cast Instance to int64
+ReserveServer 1={} = ERR Unable to cast Array to int64
+Teleport() = ERR Argument 1 missing or nil
+Teleport 1=true = 
+Teleport 1="x" = ERR Unable to cast string to int64
+Teleport 1=part = ERR Unable to cast Instance to int64
+Teleport 1={} = ERR Unable to cast Array to int64
+Teleport 2=true = ERR Unable to cast value to Object
+Teleport 2="x" = ERR Unable to cast value to Object
+Teleport 2=part = ERR Invalid placeId.
+Teleport 2={} = ERR Unable to cast value to Object
+Teleport 1 only = 
+TeleportAsync() = ERR Argument 1 missing or nil
+TeleportAsync 1="x" = ERR Unable to cast string to int64
+TeleportAsync 1=part = ERR Unable to cast Instance to int64
+TeleportAsync 1={} = ERR Unable to cast Array to int64
+TeleportAsync 2=true = ERR Unable to cast value to Objects
+TeleportAsync 2="x" = ERR Unable to cast value to Objects
+TeleportAsync 2=part = ERR Unable to cast value to Objects
+TeleportAsync 2={} = ERR Invalid placeId.
+TeleportAsync 1 only = ERR Argument 2 missing or nil
+TeleportToPlaceInstance() = ERR Argument 1 missing or nil
+TeleportToPlaceInstance 1=true = 
+TeleportToPlaceInstance 1="x" = ERR Unable to cast string to int64
+TeleportToPlaceInstance 1=part = ERR Unable to cast Instance to int64
+TeleportToPlaceInstance 1={} = ERR Unable to cast Array to int64
+TeleportToPlaceInstance 2=true = ERR Invalid placeId.
+TeleportToPlaceInstance 2="x" = ERR Invalid placeId.
+TeleportToPlaceInstance 2=part = ERR Invalid placeId.
+TeleportToPlaceInstance 2={} = ERR Invalid placeId.
+TeleportToPlaceInstance 1 only = ERR Argument 2 missing or nil
+TeleportToPlaceInstance 3=true = ERR Unable to cast value to Object
+TeleportToPlaceInstance 3="x" = ERR Unable to cast value to Object
+TeleportToPlaceInstance 3=part = ERR Invalid placeId.
+TeleportToPlaceInstance 3={} = ERR Unable to cast value to Object
+TeleportToPlaceInstance 2 only = 
+TeleportToPrivateServer() = ERR Argument 1 missing or nil
+TeleportToPrivateServer 1=true = 
+TeleportToPrivateServer 1="x" = ERR Unable to cast string to int64
+TeleportToPrivateServer 1=part = ERR Unable to cast Instance to int64
+TeleportToPrivateServer 1={} = ERR Unable to cast Array to int64
+TeleportToPrivateServer 2=true = ERR Invalid placeId.
+TeleportToPrivateServer 2="x" = ERR Invalid placeId.
+TeleportToPrivateServer 2=part = ERR Invalid placeId.
+TeleportToPrivateServer 2={} = ERR Invalid placeId.
+TeleportToPrivateServer 1 only = ERR Argument 2 missing or nil
+TeleportToPrivateServer 3=true = ERR Expected table argument, got boolean
+TeleportToPrivateServer 3="x" = ERR Expected table argument, got string
+TeleportToPrivateServer 3=part = ERR Expected table argument, got userdata
+TeleportToPrivateServer 3={} = ERR Invalid placeId.
+TeleportToPrivateServer 2 only = ERR Argument 3 missing or nil
+TeleportToSpawnByName() = ERR Argument 1 missing or nil
+TeleportToSpawnByName 1=true = 
+TeleportToSpawnByName 1="x" = ERR Unable to cast string to int64
+TeleportToSpawnByName 1=part = ERR Unable to cast Instance to int64
+TeleportToSpawnByName 1={} = ERR Unable to cast Array to int64
+TeleportToSpawnByName 1 only = ERR Argument 2 missing or nil
+TeleportToSpawnByName 3=true = ERR Unable to cast value to Object
+TeleportToSpawnByName 3="x" = ERR Unable to cast value to Object
+TeleportToSpawnByName 3=part = ERR Invalid placeId.
+TeleportToSpawnByName 3={} = ERR Unable to cast value to Object
+TeleportToSpawnByName 2 only = 
+TeleportPartyAsync() = ERR Argument 1 missing or nil
+TeleportPartyAsync 1="x" = ERR Unable to cast string to int64
+TeleportPartyAsync 1=part = ERR Unable to cast Instance to int64
+TeleportPartyAsync 1={} = ERR Unable to cast Array to int64
+TeleportPartyAsync 2=true = ERR Unable to cast value to Objects
+TeleportPartyAsync 2="x" = ERR Unable to cast value to Objects
+TeleportPartyAsync 2=part = ERR Unable to cast value to Objects
+TeleportPartyAsync 2={} = ERR Invalid placeId.
+TeleportPartyAsync 1 only = ERR Argument 2 missing or nil
+teleport none = ERR Invalid placeId.
+teleport words = ERR Unable to cast value to Object
+options = {a:number} ; false ; "" ; ""
+options odd = {a:Workspace,b:number}

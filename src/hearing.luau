@@ -20,6 +20,41 @@ return function(host, env)
 		["ouch.ogg"] = 0.3322902494,
 		["volume_slider.ogg"] = 0.8454166667,
 	}
+	-- Older names Studio still plays from the web, by either ending and in any case.
+	local OLDER = {
+		["bass"] = 1.008,
+		["bfsl-minifigfoots1"] = 2.1614,
+		["bfsl-minifigfoots2"] = 2.1543,
+		["button"] = 0.576,
+		["clickfast"] = 0.288,
+		["collide"] = 1.2016,
+		["electronicpingshort"] = 0.72,
+		["flashbulb"] = 0.36,
+		["glassbreak"] = 1.5778,
+		["halloweenghost"] = 3.1159,
+		["halloweenlightning"] = 4.9758,
+		["halloweenthunder"] = 3.7103,
+		["hit"] = 0.8359,
+		["impact_explosion_02"] = 2.1159,
+		["kerplunk"] = 0.3657,
+		["kid saying ouch"] = 0.648,
+		["launching rocket"] = 1.8175,
+		["paintball"] = 0.9068,
+		["rocket shot"] = 5.3311,
+		["rocket whoosh 01"] = 6.1774,
+		["short spring sound"] = 0.6217,
+		["shoulder fired rocket"] = 1.2481,
+		["snap"] = 0.418,
+		["splat"] = 0.504,
+		["switch"] = 0.2351,
+		["switch3"] = 0.3657,
+		["swoosh"] = 0.432,
+		["swordlunge"] = 0.7837,
+		["swordslash"] = 0.6531,
+		["unsheath"] = 0.7314,
+		["uuhhh"] = 0.3323,
+		["victory"] = 1.3061,
+	}
 	local fixtures, made = {}, {}
 
 	-- The Clip a content ID names, or nil.
@@ -72,8 +107,12 @@ return function(host, env)
 			return given
 		end
 		local own = string.match(uri, "^rbxasset://sounds[/\\](.+)$")
-		if own and BUILT[own] then
-			return BUILT[own]
+		if own then
+			local stem = string.match(string.lower(own), "^(.+)%.wav$") or string.match(string.lower(own), "^(.+)%.mp3$")
+			local known = BUILT[own] or OLDER[stem]
+			if known then
+				return known
+			end
 		end
 		local clip = host.clipOf(uri)
 		return clip and clip:length()
@@ -348,7 +387,7 @@ return function(host, env)
 		local function mix(sound, at)
 			local id = sound.SoundId
 			local source
-			if sound.Playing then
+			if sound.Playing and host.soundLoaded(sound) then
 				local length = host.soundLength(id)
 				local clip = length and length > 0 and host.clipOf(id)
 				if clip then

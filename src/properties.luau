@@ -162,6 +162,7 @@ return function(host)
 		},
 	})
 	-- AdGui's settings. FallbackImageContent is FallbackImage as Content.
+	derive("ScreenshotHud", { OverlayFont = enum("OverlayFont", Enum.Font, Enum.Font.SourceSans) })
 	derive("AdGui", {
 		AbsoluteSize = {
 			function()
@@ -324,6 +325,9 @@ return function(host)
 		return if v == nil and o:IsA("BasePart") then { "CustomPhysicalProperties", "AssemblyMass", "AssemblyCenterOfMass" } else nil
 	end
 	host.beforeReport.BinType = function(o, v)
+		if v ~= Enum.BinType.Script then
+			host.rawSet(o, "TextureId", `rbxasset://Textures/{v.Name}.png`)
+		end
 		return if v == Enum.BinType.Script then { "BinType" } else nil
 	end
 	-- A VehicleSeat's Steer and Throttle are SteerFloat and ThrottleFloat to the

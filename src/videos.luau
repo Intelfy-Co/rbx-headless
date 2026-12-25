@@ -199,25 +199,30 @@ return function(host, env, heartbeat)
 	-- Samplers, on clients. Each sample's Image is a temporary content ID, since nothing
 	-- is decoded; Roblox gives an opaque Content.
 	local samplers, frames = {}, 0
+	host.ownArguments = host.ownArguments or {}
+	host.ownArguments["VideoService.CreateVideoSamplerAsync"] = true
 	method("VideoService", "CreateVideoSamplerAsync", function(service, content, options)
 		if content == nil then
-			error("Argument 1 missing or nil", 2)
+			error("Argument 1 missing or nil", 0)
 		elseif not host.contextOf(service) then
-			error("VideoSampler can only be created on the Client", 2)
+			error("VideoSampler can only be created on the Client", 0)
 		elseif typeof(content) ~= "Content" then
-			error(`Unable to cast {typeof(content)} to Content`, 2)
+			error(`Unable to cast {typeof(content)} to Content`, 0)
 		elseif options ~= nil and type(options) ~= "table" then
-			error(`Unable to cast {typeof(options)} to VideoSamplerOptions`, 2)
+			error(`Unable to cast {typeof(options)} to VideoSamplerOptions`, 0)
 		end
 		local size = options and options.Size
 		if size ~= nil and (typeof(size) ~= "EnumItem" or size.EnumType ~= Enum.VideoSampleSize) then
-			error("Size must be a VideoSampleSize", 2)
+			error("Size must be a VideoSampleSize", 0)
 		end
 		task.wait()
+		if not content.Uri then
+			error("Unable to create VideoSampler: Failed to construct AssetDelivery v3 batch request entry", 0)
+		end
 		local entry = host.videoEntry(content.Uri)
 		if not entry then
 			host.limit("missingVideo")
-			error(`Failed to load video {content.Uri or ""}`, 2)
+			error(`Failed to load video {content.Uri or ""}`, 0)
 		end
 		local sampler = Instance.new("VideoSampler")
 		samplers[sampler] = { content = content, length = entry.length }

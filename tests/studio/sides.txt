@@ -1,0 +1,29 @@
+start =  none/White/true : 
+teams =  none/White/true Blues0,Reds0: 
+join =  Reds/Bright red/false Blues0,Reds1: .TeamColor TeamColor=none/Bright red/true .Neutral Neutral=Reds/Bright red/false +RedsReds/Bright red/false .Team Team=Reds/Bright red/false
+other =  Blues/Bright blue/false Blues1,Reds0: .TeamColor TeamColor=Blues/Bright blue/false -RedsBlues/Bright blue/false +BluesBlues/Bright blue/false .Team Team=Blues/Bright blue/false
+same =  Blues/Bright blue/false Blues1,Reds0: 
+off =  none/Bright blue/true Blues0,Reds0: .Neutral Neutral=none/Bright blue/true -Bluesnone/Bright blue/true .Team Team=none/Bright blue/true
+back =  Blues/Bright blue/false Blues1,Reds0: .Neutral Neutral=Blues/Bright blue/false +BluesBlues/Bright blue/false .Team Team=Blues/Bright blue/false
+neutral =  none/Bright blue/true Blues0,Reds0: .Neutral Neutral=none/Bright blue/true -Bluesnone/Bright blue/true .Team Team=none/Bright blue/true
+neutral off =  Blues/Bright blue/false Blues1,Reds0: .Neutral Neutral=Blues/Bright blue/false +BluesBlues/Bright blue/false .Team Team=Blues/Bright blue/false
+color =  Reds/Bright red/false Blues0,Reds1: .TeamColor TeamColor=Reds/Bright red/false -BluesReds/Bright red/false +RedsReds/Bright red/false .Team Team=Reds/Bright red/false
+color of none =  none/Lime green/false Blues0,Reds0: .TeamColor TeamColor=none/Lime green/false -Redsnone/Lime green/false .Team Team=none/Lime green/false
+color back =  Reds/Bright red/false Blues0,Reds1: .TeamColor TeamColor=Reds/Bright red/false +RedsReds/Bright red/false .Team Team=Reds/Bright red/false
+team recolored =  none/Bright red/false Blues0,Reds0: -Redsnone/Bright red/false .Team Team=none/Bright red/false
+team recolored back =  Reds/Bright red/false Blues0,Reds1: +RedsReds/Bright red/false .Team Team=Reds/Bright red/false
+other team takes the color =  Reds/Bright red/false Blues1,Reds1: 
+own recolored while two =  Blues/Bright red/false Blues1,Reds0: -RedsBlues/Bright red/false +BluesBlues/Bright red/false .Team Team=Blues/Bright red/false
+apart =  Reds/Bright red/false Blues0,Reds1: -Bluesnone/Bright red/false .Team Team=none/Bright red/false +RedsReds/Bright red/false .Team Team=Reds/Bright red/false
+in reds =  Reds/Bright red/false Blues0,Reds1: 
+reds gone ERR = Team:GetPlayers() failed because team must be a child of the Teams service
+reds again =  Reds/Bright red/false Blues0,Reds1: +RedsReds/Bright red/false .Team Team=Reds/Bright red/false
+in reds 2 =  Reds/Bright red/false Blues0,Reds1: 
+reds destroyed =  none/Bright red/false Blues0: -Redsnone/Bright red/false .Team Team=none/Bright red/false
+new team of that color =  Reds2/Bright red/false Blues0,Reds21: .Team Team=Reds2/Bright red/false
+neutral then color =  none/Bright blue/true Blues0,Reds20: .Neutral Neutral=none/Bright red/true -Reds2none/Bright red/true .Team Team=none/Bright red/true .TeamColor TeamColor=none/Bright blue/true
+neutral off 2 =  Blues/Bright blue/false Blues1,Reds20: .Neutral Neutral=Blues/Bright blue/false +BluesBlues/Bright blue/false .Team Team=Blues/Bright blue/false
+neutral with team set =  Blues/Bright blue/false Blues1,Reds20: .Neutral Neutral=none/Bright blue/true -Bluesnone/Bright blue/true .Team Team=none/Bright blue/true .Neutral Neutral=Blues/Bright blue/false +BluesBlues/Bright blue/false .Team Team=Blues/Bright blue/false
+renamed =  Azure/Bright blue/false Blues1,Reds20: 
+team outside = Setting Player.Team failed because team must be a child of the Teams service Azure/Bright blue/false Blues1,Reds20: 
+last =  none/Bright blue/true Blues0,Reds20: .Neutral Neutral=none/Bright blue/true -Bluesnone/Bright blue/true .Team Team=none/Bright blue/true

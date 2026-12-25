@@ -140,7 +140,27 @@ return function(host, env, phases)
 			error(`debug.{name} is not enabled.`, 0)
 		end
 	end
+	-- A stack without the simulator's own functions, whose chunks have no service in
+	-- their names.
+	local traceback = debug.traceback
+	local function scripted(message, trace)
+		trace = string.gsub(trace, "[^\n]+\n?", function(line)
+			local chunk = string.match(line, "^(.-):%d+") or ""
+			return if string.find(chunk, "[%.<]") then nil else ""
+		end)
+		return if message then message .. "\n" .. trace else trace
+	end
 	extend("debug", {
+		traceback = function(...)
+			local first, second, third = ...
+			if type(first) == "table" then
+				error("invalid argument #1 to 'traceback' (string expected, got table)", 2)
+			end
+			if type(first) == "thread" then
+				return scripted(second, traceback(first, nil, if type(third) == "number" then third else 0))
+			end
+			return scripted(first, traceback(nil, (if type(second) == "number" then second else 1) + 1))
+		end,
 		profilebegin = function(label)
 			label = text(label)
 			if type(label) ~= "string" then
@@ -328,6 +348,9 @@ return function(host, env, phases)
 		end,
 		wrap = function(fn)
 			-- The closure's own thread is known only from inside it.
+			if type(fn) ~= "function" then
+				return base.wrap(fn)
+			end
 			local co
 			local made = categories[coroutine.running()]
 			local call = base.wrap(function(...)

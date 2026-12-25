@@ -122,6 +122,7 @@ return function(host, env)
 		if last then
 			last()
 		end
+		host.soundsMoved(o, from, to)
 	end
 	-- After `o` went from one parent, or none, to another, or none.
 	function host.moved(o, from, to, tag)
@@ -147,6 +148,7 @@ return function(host, env)
 				toAncestors(to, "DescendantAdded", o, from, nil, tag)
 				host.cameFrom = nil
 			end
+			host.soundsMoved(o, from, to, true)
 			send(to, "ChildAdded", o)
 		end
 		local class = get(o, "ClassName")
@@ -177,6 +179,7 @@ return function(host, env)
 	-- Properties that change together, in the order they are reported.
 	local PLACE = { "CFrame", "Position", "AssemblyCenterOfMass", "Orientation", "Rotation" }
 	local GRIP, SPEED = { "Grip" }, { "PlaybackSpeed", "Pitch" }
+	local SOUND = { "SoundId", "AudioContent" }
 	local BACK, BORDER, COLOR = { "BackgroundColor", "BackgroundColor3" }, { "BorderColor", "BorderColor3" }, { "BrickColor", "Color" }
 	local FONT, INK = { "FontFace", "Font" }, { "TextColor", "TextColor3" }
 	local IMAGE = { "TextureContent", "Texture", "ColorMap", "ColorMapContent" }
@@ -212,7 +215,7 @@ return function(host, env)
 		TextButton = WRITING,
 		TextBox = WRITING,
 		Tool = { GripPos = GRIP, GripForward = GRIP, GripRight = GRIP, GripUp = GRIP },
-		Sound = { PlaybackSpeed = SPEED, Pitch = SPEED },
+		Sound = { PlaybackSpeed = SPEED, Pitch = SPEED, SoundId = SOUND, AudioContent = SOUND },
 		Decal = { Texture = IMAGE, TextureContent = IMAGE },
 		Camera = {
 			CFrame = { "CFrame", "CoordinateFrame" },

@@ -269,6 +269,7 @@ return function(host, env, heartbeat, signal)
 		return rows
 	end
 	local function setCollidable(service, a, b, value)
+		server(service, "CollisionGroupSetCollidable")
 		local groups, blocked = host.groupsOf(service)
 		if not (groups[a] and groups[b]) then
 			error("Both collision groups must be registered.", 0)
@@ -429,12 +430,18 @@ return function(host, env, heartbeat, signal)
 		}
 	end
 	method("GroupService", "GetGroupInfoAsync", function(_, id)
+		if id <= 0 then
+			error("GroupService:GetGroupInfoAsync() argument is not a valid groupId", 2)
+		end
 		local info = groupInfo(id)
 		env.task.wait()
 		return info
 	end)
 	method("GroupService", "GetGroupsAsync", function(_, userId)
 		userId = host.userIdOf(userId)
+		if userId <= 0 then
+			return {}
+		end
 		env.task.wait()
 		local ids, list = {}, {}
 		for id, group in headless.groups or {} do
@@ -461,6 +468,9 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("GroupService", "GetRolesInGroupAsync", function(_, userId, id)
 		userId = host.userIdOf(userId)
+		if userId <= 0 or id <= 0 then
+			error("GroupService:GetRolesInGroupAsync() requires positive userId and groupId", 2)
+		end
 		local list, group = ranksIn(userId, id)
 		env.task.wait()
 		local roles = {}
@@ -500,6 +510,10 @@ return function(host, env, heartbeat, signal)
 	-- Enemies, both ways, as group info tables in group ID order, 50 a page. Related
 	-- groups without a fixture are left out.
 	local function related(id, key)
+		if id <= 0 then
+			env.task.wait()
+			error("StandardPages: Request Failed because HTTP 404", 3)
+		end
 		groupInfo(id)
 		env.task.wait()
 		local ids, seen = {}, {}
@@ -898,9 +912,9 @@ return function(host, env, heartbeat, signal)
 	-- a function(player) returning one. Server only.
 	method("PolicyService", "CanViewBrandProjectAsync", function(service, player, id)
 		if clientRoot(service) then
-			error("CanViewBrandProjectAsync can only be called from the server", 2)
+			error("PolicyService:CanViewBrandProjectAsync can only be called on the server", 2)
 		elseif typeof(player) ~= "Instance" or not player:IsA("Player") then
-			error("CanViewBrandProjectAsync expects a Player", 2)
+			error("Argument 1 is invalid: expected 'Player' instance type", 2)
 		elseif type(id) ~= "string" then
 			error(`Unable to cast {typeof(id)} to string`, 2)
 		end
@@ -915,11 +929,18 @@ return function(host, env, heartbeat, signal)
 		end
 		return rule == true
 	end)
-	-- Player.Team follows Neutral and TeamColor as in Roblox: setting Team sets both,
-	-- and setting either one looks up the team with that color. A player is on a
-	-- team, for GetPlayers and the team events, when Team is set and Neutral is false.
-	local onTeam, syncing = {}, false
-	local function findTeam(p, color)
+	-- A player's Team is the first team of its TeamColor, or nil while Neutral. Writing
+	-- Team only sets those two. When the team changes, for any reason, the old one's
+	-- PlayerRemoved fires, then the new one's PlayerAdded, then the property's signal.
+	-- Studio measured on 2026-12-25.
+	local onTeam, away = {}, host.byObject()
+	local function teamOf(p)
+		if away[p] ~= nil then
+			return away[p] or nil
+		elseif p.Neutral then
+			return nil
+		end
+		local color = p.TeamColor
 		local teams = (p:FindFirstAncestorOfClass("DataModel") or game):FindService("Teams")
 		for _, t in if teams then teams:GetChildren() else {} do
 			if t:IsA("Team") and t.TeamColor == color then
@@ -928,53 +949,82 @@ return function(host, env, heartbeat, signal)
 		end
 		return nil
 	end
-	local function teamChanged(p, team)
-		local before = onTeam[p]
-		if team ~= before then
-			onTeam[p] = team
-			if before then
-				before.PlayerRemoved:fire(p)
-			end
-			if team then
-				team.PlayerAdded:fire(p)
-			end
+	local function settleTeam(p)
+		local before, team = onTeam[p], teamOf(p)
+		if team == before or away[p] ~= nil then
+			return
+		end
+		onTeam[p] = team
+		if before then
+			before.PlayerRemoved:fire(p)
+		end
+		if team then
+			team.PlayerAdded:fire(p)
+		end
+		if onTeam[p] == team then
+			host.propertyChanged(p, "Team")
+			host.afterWrite.Team(p, team)
 		end
 	end
-	local function syncTeam(key)
-		return function(p)
-			if syncing or p.ClassName ~= "Player" then
-				return
-			end
-			syncing = true
-			local ok, err = pcall(function()
-				if key == "Team" then
-					local team = p.Team
-					if team and p.TeamColor ~= team.TeamColor then
-						p.TeamColor = team.TeamColor
-					end
-					if p.Neutral ~= (team == nil) then
-						p.Neutral = team == nil
-					end
-				else
-					local team = if p.Neutral then nil else findTeam(p, p.TeamColor)
-					if p.Team ~= team then
-						p.Team = team
-					end
+	host.derive("Player", {
+		Team = {
+			function(p)
+				return teamOf(p) or host.derivedNil
+			end,
+			function(p, team)
+				if team == nil then
+					p.Neutral = true
+					return true
 				end
-			end)
-			syncing = false
-			assert(ok, err)
-			teamChanged(p, if p.Neutral then nil else p.Team)
+				-- The instance model knows what may not be a team.
+				host.rawSet(p, "Team", team)
+				host.rawSet(p, "Team", nil)
+				if not (team.Parent and team.Parent.ClassName == "Teams") then
+					error("Setting Player.Team failed because team must be a child of the Teams service", 0)
+				end
+				p.TeamColor = team.TeamColor
+				p.Neutral = false
+				return true
+			end,
+		},
+	})
+	host.afterWrite.Team = function() end
+	for _, key in { "Neutral", "TeamColor", "Parent" } do
+		local before = host.afterWrite[key]
+		host.afterWrite[key] = function(o, parent, old, ...)
+			if before then
+				before(o, parent, old, ...)
+			end
+			if o.ClassName == "Player" then
+				if key ~= "Parent" then
+					settleTeam(o)
+				end
+			elseif o.ClassName == "Team" then
+				-- Its color or its place may move players.
+				local root = o:FindFirstAncestorOfClass("DataModel")
+				if not root and key == "Parent" and old then
+					root = old:FindFirstAncestorOfClass("DataModel")
+				end
+				for _, p in if root then root:GetService("Players"):GetPlayers() else {} do
+					settleTeam(p)
+				end
+			end
 		end
 	end
-	for _, key in { "Team", "Neutral", "TeamColor" } do
-		host.afterWrite[key] = syncTeam(key)
-	end
-	-- A leaving player drops off its team on the server and on every client copy.
+	-- A leaving player drops off its team on the server and on every client copy, and
+	-- still reads it while PlayerRemoving's handlers run.
 	function host.leaveTeam(player)
 		for _, p in { player, table.unpack(host.replicas(player)) } do
-			teamChanged(p, nil)
+			local team = onTeam[p]
+			host.keep(away, p, team or false)
+			onTeam[p] = nil
+			if team then
+				team.PlayerRemoved:fire(p)
+			end
 		end
+	end
+	function host.forgetTeam(player)
+		host.keep(away, player, false)
 	end
 	-- A joining player goes to the auto-assignable team with the fewest players, or stays neutral.
 	function host.assignTeam(player)
@@ -1007,9 +1057,13 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("Team", "GetPlayers", function(team)
 		local list = {}
-		local root = team:FindFirstAncestorOfClass("DataModel") or game
+		local root = team:FindFirstAncestorOfClass("DataModel")
+		if not root or team.Parent.ClassName ~= "Teams" then
+			error("Team:GetPlayers() failed because team must be a child of the Teams service", 0)
+		end
+		-- By color alone, so two teams of one color have the same players.
 		for _, p in root:GetService("Players"):GetPlayers() do
-			if not p.Neutral and p.Team == team then
+			if not p.Neutral and p.TeamColor == team.TeamColor then
 				table.insert(list, p)
 			end
 		end
@@ -1058,7 +1112,7 @@ return function(host, env, heartbeat, signal)
 	do
 		local function banningEnabled(players, name)
 			if players.Parent ~= game then
-				error(name .. " can only be called from the server", 3)
+				error(name .. "() can only be called on the server", 0)
 			end
 			if not players.BanningEnabled then
 				error(name .. " requires Players.BanningEnabled", 3)
@@ -1555,15 +1609,28 @@ return function(host, env, heartbeat, signal)
 			if type(ids) ~= "table" then
 				error(`Unable to cast {typeof(ids)} to Array`, 2)
 			end
+			if next(ids) ~= nil and #ids == 0 then
+				error("Unable to cast Dictionary to Array", 2)
+			end
+			for i, value in ids do
+				local id = host.userIdOf(value)
+				if type(id) ~= "number" or math.abs(id) >= 2 ^ 46 then
+					error("UserService: invalid userId(s) given. Please make sure they are of number type", 2)
+				end
+			end
 			lookup("GetUserInfosByUserIdsAsync", table.clone(ids))
+			if #ids > 200 then
+				error("UserService: Request Failed because HTTP 400 (Bad Request)", 2)
+			end
 			local now = env.time()
 			while served[1] and served[1] <= now - 60 do
 				table.remove(served, 1)
 			end
-			local out = {}
+			local out, seen = {}, {}
 			for _, value in ids do
-				local id = tonumber(host.userIdOf(value))
-				local info = id and id > 0 and user(id)
+				local id = math.floor(host.userIdOf(value))
+				local info = id > 0 and not seen[id] and user(id)
+				seen[id] = true
 				if info then
 					local p = players:GetPlayerByUserId(id)
 					local fixture = (headless.users or {})[id] or {}
@@ -1576,7 +1643,7 @@ return function(host, env, heartbeat, signal)
 				end
 			end
 			if #served + #out > 250 then
-				error("HTTP 429 (Too Many Requests)", 2)
+				error("UserService: Request Failed because HTTP 429 (Too Many Requests)", 2)
 			end
 			for _ in out do
 				table.insert(served, now)
@@ -1914,18 +1981,31 @@ return function(host, env, heartbeat, signal)
 	method("Player", "DistanceFromCharacter", function(p, v)
 		return if p.Character then (p.Character:GetPivot().Position - v).Magnitude else 0
 	end)
-	method("InsertService", "LoadAsset", function(_, id)
-		local model = (headless.assets or {})[id]
-		if not model and host.localModel then
-			local content = host.localModel(id)
-			if content then
-				local container = Instance.new("Model")
-				for _, item in content do
-					item.Parent = container
-				end
-				return container
-			end
+	-- The model of an asset: headless.assets, or a file of the --assets directory in a
+	-- container.
+	local fromFiles = {}
+	function host.modelOf(id)
+		local all = headless.assets or {}
+		local n = tonumber(id)
+		local model = all[id] or all[n or id] or all[tostring(id)]
+		if model or not host.localModel or not n or n < 0 or n % 1 ~= 0 then
+			return model
 		end
+		if fromFiles[n] == nil then
+			local content = host.localModel(n)
+			local container = content and Instance.new("Model") or false
+			for _, item in content or {} do
+				item.Parent = container
+			end
+			fromFiles[n] = container
+		end
+		return fromFiles[n] or nil
+	end
+	method("InsertService", "LoadAsset", function(service, id)
+		if service.Parent ~= game then
+			error("InsertService cannot be used to load assets from the client", 0)
+		end
+		local model = host.modelOf(id)
 		if not model then
 			headless.missingAssets[tostring(id)] = true
 			host.limit("missingAsset")
@@ -2033,226 +2113,7 @@ return function(host, env, heartbeat, signal)
 		end
 		return table.clone(ids)
 	end)
-	-- Sounds play on the virtual clock once their length is known, from their file or
-	-- headless.soundLengths: TimePosition advances by PlaybackSpeed, a looped sound wraps
-	-- and fires DidLoop, and any other sound stops at its end and fires Ended. Play starts
-	-- from the TimePosition a script last set, or 0, and Playing plays on from where it is.
-	-- With PlaybackRegionsEnabled, PlaybackRegion (unless its ends are equal) bounds where
-	-- playback starts and stops, within 0 and TimeLength, and LoopRegion (unless its
-	-- ends are equal) where a looped sound wraps, within the playback region. Every client
-	-- plays its own copy of what the server plays.
-	do
-		local sounds = host.byObject()
-		-- Sounds that play on by themselves, seen by no script.
-		local unseen, met = {}, 0
-		local soundClock
-		local function regions(sound, length)
-			local start, stop = 0, length
-			if sound.PlaybackRegionsEnabled then
-				local play = sound.PlaybackRegion
-				if play.Min ~= play.Max then
-					start, stop = math.clamp(play.Min, 0, length), math.clamp(play.Max, 0, length)
-				end
-				local loop = sound.LoopRegion
-				if loop.Min ~= loop.Max then
-					return start, stop, math.clamp(loop.Min, start, stop), math.clamp(loop.Max, start, stop)
-				end
-			end
-			return start, stop, start, stop
-		end
-		host.soundRegions = regions
-		-- How often it has been started, for src/hearing.luau.
-		function host.soundTakes(sound)
-			local state = sounds[sound]
-			return state and state.takes or 0
-		end
-		-- Playback moves it on each side by itself, and tells nobody.
-		local function put(sound, at)
-			host.rawSet(sound, "TimePosition", at)
-		end
-		local function soundFrame(dt)
-			local list = {}
-			for sound in next, sounds do
-				if sound.Playing and (unseen[sound] or sound:FindFirstAncestorOfClass("DataModel")) then
-					table.insert(list, sound)
-				end
-			end
-			-- In the order they came, so that a run repeats.
-			table.sort(list, function(a, b)
-				return sounds[a].n < sounds[b].n
-			end)
-			for _, sound in list do
-				local state = sounds[sound]
-				if not state or not sound.Playing then
-					continue
-				end
-				local length = host.soundLength(sound.SoundId)
-				if not length or length <= 0 then
-					continue
-				end
-				local _, stop, from, to = regions(sound, length)
-				local at = sound.TimePosition + dt * sound.PlaybackSpeed
-				if at >= to and sound.Looped and to > from then
-					state.loops += 1
-					put(sound, from + (at - to) % (to - from))
-					sound.DidLoop:fire(sound.SoundId, state.loops)
-				elseif at >= stop then
-					-- It is back at the start without a word, but for Ended.
-					host.rawSet(sound, "Playing", false)
-					put(sound, 0)
-					if unseen[sound] then
-						unseen[sound]()
-						unseen[sound], sounds[sound] = nil, nil
-					else
-						sound.Ended:fire(sound.SoundId)
-					end
-				else
-					put(sound, at)
-				end
-			end
-		end
-		local function soundState(sound)
-			local state = sounds[sound]
-			if not state then
-				met += 1
-				state = { loops = 0, takes = 0, start = sound.TimePosition, n = met }
-				host.keep(sounds, sound, state)
-				soundClock = soundClock or heartbeat:Connect(soundFrame)
-			end
-			return state
-		end
-		-- One that is Playing moves on, however it came to.
-		function host.meetSound(sound)
-			if sound.Playing then
-				soundState(sound)
-			end
-		end
-		-- Plays a copy no script sees, until it ends; done is told then.
-		function host.playUnseen(copy, done)
-			unseen[copy] = done
-			local state = soundState(copy)
-			rawset(sounds, copy, state)
-			local length = host.soundLength(copy.SoundId)
-			put(copy, if length and length > 0 then (regions(copy, length)) else 0)
-			host.rawSet(copy, "Playing", true)
-		end
-		-- Its own changes, which it takes to the other copies itself.
-		local own
-		local function changed(sound, key)
-			own = sound
-			host.propertyChanged(sound, key)
-			own = nil
-		end
-		local function playing(sound, value)
-			if sound.Playing ~= value then
-				soundState(sound)
-				host.rawSet(sound, "Playing", value)
-				changed(sound, "Playing")
-			end
-		end
-		local function move(sound, at, quiet)
-			local moved = sound.TimePosition ~= at
-			put(sound, at)
-			if moved and not quiet then
-				changed(sound, "TimePosition")
-			end
-		end
-		-- Does it to the other copies: the server's to those of all clients, and a client's
-		-- to the server's and theirs, unless RespectFilteringEnabled is set.
-		local function elsewhere(sound, fn)
-			if not host.contextOf(sound) then
-				host.echo(sound, fn)
-			elseif not host.rawGet(game:GetService("SoundService"), "RespectFilteringEnabled") then
-				host.relay(sound, function(copy)
-					fn(copy, true)
-				end)
-			end
-		end
-		local function everywhere(sound, fn)
-			fn(sound)
-			elsewhere(sound, fn)
-		end
-		host.watchChanges(function(o, key)
-			if not (key == "Playing" or key == "Parent" or key == "TimePosition") or o.ClassName ~= "Sound" then
-				return
-			elseif own == o then
-				own = nil
-				return
-			end
-			host.meetSound(o)
-			if key == "TimePosition" then
-				local at = o.TimePosition
-				soundState(o).start = at
-				if not host.replicating then
-					elsewhere(o, function(copy, quiet)
-						soundState(copy).start = at
-						move(copy, at, quiet)
-					end)
-				end
-			elseif key == "Playing" and host.contextOf(o) and not host.replicating then
-				local value = o.Playing
-				elsewhere(o, function(copy)
-					playing(copy, value)
-				end)
-			end
-		end, { Playing = true, Parent = true, TimePosition = true }, function(class)
-			return class == "Sound"
-		end)
-		method("Sound", "Play", function(s)
-			local state = soundState(s)
-			-- A start outside the playback region starts at the region's start.
-			local length = host.soundLength(s.SoundId)
-			local begin = state.start
-			if length and length > 0 then
-				local from, stop = regions(s, length)
-				if begin < from or begin >= stop then
-					begin = from
-				end
-			end
-			everywhere(s, function(copy, quiet)
-				soundState(copy).takes += 1
-				if not copy.Playing then
-					copy.Played:fire(copy.SoundId)
-				end
-				move(copy, begin, quiet)
-				playing(copy, true)
-			end)
-		end)
-		method("Sound", "Stop", function(s)
-			if s.Playing then
-				everywhere(s, function(copy, quiet)
-					if not copy.Playing then
-						return
-					end
-					local state = soundState(copy)
-					copy.Stopped:fire(copy.SoundId)
-					playing(copy, false)
-					state.start, state.loops = 0, 0
-					move(copy, 0, quiet)
-				end)
-			end
-		end)
-		method("Sound", "Pause", function(s)
-			if s.Playing then
-				everywhere(s, function(copy)
-					if copy.Playing then
-						copy.Paused:fire(copy.SoundId)
-						playing(copy, false)
-					end
-				end)
-			end
-		end)
-		method("Sound", "Resume", function(s)
-			if not s.Playing then
-				everywhere(s, function(copy)
-					if not copy.Playing then
-						copy.Resumed:fire(copy.SoundId)
-						playing(copy, true)
-					end
-				end)
-			end
-		end)
-	end
+	host.sounds(host, env, heartbeat)
 	-- Server details come from headless.server: PrivateServerOwnerId (0 by default),
 	-- and, on the server only, ServerRegion ("", as in Studio) and MatchmakingType
 	-- (Default). Clients see an empty region and the Default matchmaking type, as in
@@ -2341,50 +2202,7 @@ return function(host, env, heartbeat, signal)
 			return out
 		end
 	end
-	-- A sound loads when headless.soundLengths gives its SoundId's length. A SoundId set
-	-- during the session loads on the next frame and fires Loaded; sounds already in
-	-- the place have loaded. IsPaused is whether the sound is not playing, and
-	-- PlaybackLoudness how loud its samples are where it is on a client, whatever its
-	-- Volume.
-	do
-		local pending = {}
-		local function known(id)
-			return host.soundLength(id) ~= nil
-		end
-		host.afterWrite.SoundId = function(sound, id)
-			if not sound:IsA("Sound") then
-				return
-			end
-			pending[sound] = id
-			env.task.defer(function()
-				if pending[sound] == id and sound.SoundId == id and known(id) then
-					pending[sound] = nil
-					sound.Loaded:fire(id)
-				end
-			end)
-		end
-		host.derivedProps.derive("Sound", {
-			IsLoaded = {
-				function(sound)
-					local id = sound.SoundId
-					if id ~= "" and not known(id) then
-						host.limit("missingSoundLength")
-					end
-					return known(id) and pending[sound] == nil
-				end,
-			},
-			IsPaused = {
-				function(sound)
-					return not sound.Playing
-				end,
-			},
-			PlaybackLoudness = {
-				function(sound)
-					return host.playbackLoudness(sound)
-				end,
-			},
-		})
-	end
+	host.soundsLoad()
 	-- An ImageLabel's or ImageButton's image has loaded once it is set, from the next
 	-- frame for an Image set during the session, unless headless.missingImages[image]
 	-- marks it as one that never loads, as a moderated image does. A blank Image has
@@ -2593,6 +2411,7 @@ return function(host, env, heartbeat, signal)
 				end
 				local old = seen
 				seen = view
+				host.resizedCameras(old)
 				for _, player in game:GetService("Players"):GetPlayers() do
 					local copy = host.clientCopy(player, player)
 					local gui = copy and copy:FindFirstChildOfClass("PlayerGui")
@@ -2624,6 +2443,11 @@ return function(host, env, heartbeat, signal)
 	end)
 	-- The sound itself stays as it is.
 	method("SoundService", "PlayLocalSound", function(service, s)
+		if service.Parent == game then
+			error("SoundService:PlayLocalSound only works on a client.", 0)
+		elseif not (s and s:IsA("Sound")) then
+			error("SoundService:PlayLocalSound expects a Sound object.", 0)
+		end
 		host.hearUnseen(service.Parent, s, s.Parent)
 	end)
 	-- The listener, kept per SoundService so each client has its own: the current
@@ -2707,7 +2531,8 @@ return function(host, env, heartbeat, signal)
 		-- what the insets, the mouse's place on the screen and viewport points count
 		-- from, at its top left and bottom right. A server has no top bar.
 		function host.guiInset(o)
-			if o and not host.contextOf(o) then
+			local c = o and host.contextOf(o)
+			if o and (not c or c.undrawn == "all") then
 				return Vector2.zero, Vector2.zero
 			end
 			local all = areas()
@@ -2894,11 +2719,7 @@ return function(host, env, heartbeat, signal)
 			return Enum.Material.Air
 		end
 		if k == "TimeLength" and obj.ClassName == "Sound" then
-			local seconds = host.soundLength(obj.SoundId)
-			if not seconds then
-				host.limit("missingSoundLength")
-			end
-			return seconds or 0
+			return host.soundLoaded(obj) and host.soundLength(obj.SoundId) or 0
 		end
 		if k == "IsPlaying" and obj.ClassName == "Sound" then
 			return obj.Playing
@@ -2941,13 +2762,35 @@ return function(host, env, heartbeat, signal)
 			return if ok then v else TEXT_PARAMS[k]
 		end
 	end
+	-- What headless.policies[userId] leaves out is as for a grown-up in a country without
+	-- restrictions.
 	method("PolicyService", "GetPolicyInfoForPlayerAsync", function(_, p)
+		if not p:IsA("Player") then
+			error("Instance was not a player", 2)
+		end
 		local policy = (headless.policies or {})[p.UserId]
 		if not policy then
 			host.limit("missingPolicy")
-			error("No policy fixture for user " .. p.UserId, 2)
 		end
-		return table.clone(policy)
+		env.task.wait()
+		local info = {
+			AllowedExternalLinkReferences = {},
+			AreAdsAllowed = true,
+			ArePaidRandomItemsRestricted = false,
+			IsContentSharingAllowed = true,
+			IsEligibleToPurchaseCommerceProduct = true,
+			IsEligibleToPurchaseSubscription = true,
+			IsEndlessContentAutoplayAllowed = true,
+			IsEndlessContentLoadAllowed = true,
+			IsPaidItemTradingAllowed = true,
+			IsPhotoToAvatarAllowed = true,
+			IsSubjectToChinaPolicies = false,
+			IsThirdPartyAccountLinkingAllowed = true,
+		}
+		for key, value in policy or {} do
+			info[key] = value
+		end
+		return info
 	end)
 	method("UserInputService", "GetLastInputType", function()
 		return Enum.UserInputType.Keyboard
@@ -2957,6 +2800,12 @@ return function(host, env, heartbeat, signal)
 		return if host.unpointed() then Vector2.new(-1, -1) else host.pointed() + host.guiInset()
 	end)
 	local function product(_, id, kind)
+		if id <= 0 then
+			error(`MarketplaceService:GetProductInfo() {id} is not a valid assetId`, 2)
+		elseif kind == Enum.InfoType.Subscription then
+			error("MarketplaceService:GetProductInfo() does not support InfoType INFO_SUBSCRIPTION", 2)
+		end
+		env.task.wait()
 		local products = headless.products or {}
 		local value = products[id]
 		if not value then
@@ -2980,9 +2829,22 @@ return function(host, env, heartbeat, signal)
 		list[userId] = list[userId] or {}
 		list[userId][id] = true
 	end
-	local function serverPlayer(p)
-		assert(typeof(p) == "Instance" and p:IsA("Player"), "Expected a Player")
+	local NOT_PLAYER = "Argument 1 is invalid: expected 'Player' instance type"
+	local function serverPlayer(p, message)
+		if typeof(p) ~= "Instance" or not p:IsA("Player") then
+			error(message or NOT_PLAYER, 3)
+		end
 		return host.original(p) or p
+	end
+	local function onClientSide(service)
+		local root = service:FindFirstAncestorOfClass("DataModel")
+		return root ~= nil and root ~= game
+	end
+	-- Some methods work on one side alone.
+	local function onlyFrom(service, name, side)
+		if onClientSide(service) ~= (side == "Client") then
+			error(`Can only call {name} from Script with RunContext = {side}`, 3)
+		end
 	end
 	local function answer(player, kind, id)
 		local rule = headless.purchase
@@ -3099,9 +2961,29 @@ return function(host, env, heartbeat, signal)
 	function host.retryReceipts(player)
 		processReceipts(player.UserId)
 	end
+	local WRONG = {
+		Subscription = "First argument to PromptSubscriptionPurchase must be a player",
+		Asset = "MarketplaceService:PromptPurchase(): player should be of type Player.",
+		Product = "MarketplaceService:PromptProductPurchase(): player should be of type Player.",
+		GamePass = "MarketplaceService:PromptGamePassPurchase(): player should be of type Player.",
+		Bundle = "MarketplaceService:PromptBundlePurchase() player should be of type Player",
+	}
+	-- Subscriptions are named EXP- and a number.
+	local function subscriptionId(id)
+		id = if type(id) == "string" then id else tostring(id)
+		if id == "" then
+			error("Missing SubscriptionId", 3)
+		elseif not string.find(id, "^[Ee][Xx][Pp]%-%d+$") then
+			error("Invalid SubscriptionId", 3)
+		end
+		return id
+	end
 	local function prompt(kind, key, buy)
 		return function(_, p, id)
-			local player = serverPlayer(p)
+			local player = serverPlayer(p, WRONG[kind])
+			if kind == "Subscription" then
+				subscriptionId(id)
+			end
 			table.insert(headless.purchasePrompts, { player = player, userId = player.UserId, kind = kind, id = id })
 			env.task.defer(function()
 				local bought = player.Parent == game:GetService("Players") and buy(player, id)
@@ -3245,8 +3127,13 @@ return function(host, env, heartbeat, signal)
 		end
 		return id
 	end)
-	method("MarketplaceService", "UserOwnsGamePassAsync", function(_, userId, id)
+	method("MarketplaceService", "UserOwnsGamePassAsync", function(market, userId, id)
 		userId = host.userIdOf(userId)
+		if onClientSide(market) and market.Parent:GetService("Players").LocalPlayer.UserId ~= userId then
+			error("MarketPlace:UserOwnsGamePassAsync() can only query local player", 2)
+		elseif userId < 0 then
+			return false
+		end
 		env.task.wait()
 		return owns(headless.ownedGamePasses, userId, id)
 	end)
@@ -3263,6 +3150,15 @@ return function(host, env, heartbeat, signal)
 		return owns(headless.ownedAssets, serverPlayer(p).UserId, id)
 	end)
 	method("MarketplaceService", "PlayerOwnsAssetAsync", function(_, p, id)
+		if not p:IsA("Player") then
+			-- Roblox never answers for something else.
+			coroutine.yield()
+		elseif id <= 0 then
+			error(
+				"MarketplaceService:PlayerOwnsAsset() second argument is not a valid assetId (supplied assetId was less than 0)",
+				2
+			)
+		end
 		local player = serverPlayer(p)
 		env.task.wait()
 		return owns(headless.ownedAssets, player.UserId, id)
@@ -3280,14 +3176,7 @@ return function(host, env, heartbeat, signal)
 			info.ProductId = info.ProductId or id
 			table.insert(page, info)
 		end
-		local pages = { IsFinished = true }
-		function pages:GetCurrentPage()
-			return table.clone(page)
-		end
-		function pages:AdvanceToNextPageAsync()
-			error("No pages to advance to.", 2)
-		end
-		return pages
+		return host.standardPages(page, math.max(#page, 1))
 	end)
 	method("MarketplaceService", "GetProductInfo", product)
 	method("MarketplaceService", "GetProductInfoAsync", product)
@@ -3312,8 +3201,16 @@ return function(host, env, heartbeat, signal)
 	end
 	local RANKABLE = { [Enum.InfoType.GamePass] = true, [Enum.InfoType.Product] = true }
 	local function identifier(item, i)
-		if type(item) ~= "table" or not RANKABLE[item.InfoType] or type(item.Id) ~= "number" then
-			error(`product identifier {i} needs an InfoType of GamePass or Product and a numeric Id`, 3)
+		local wrong = nil
+		if type(item) ~= "table" or typeof(item.InfoType) ~= "EnumItem" then
+			wrong = ` Invalid ProductIdentifier at index {i}`
+		elseif not RANKABLE[item.InfoType] then
+			wrong = ` Found Unsupported InfoType at index {i}. Only GamePass and Product are currently supported.`
+		elseif type(item.Id) ~= "number" then
+			wrong = ` ProductIdentifier at index {i} does not contain valid Id`
+		end
+		if wrong then
+			error("MarketplaceService:RankProductsAsync():" .. wrong, 3)
 		end
 		return { InfoType = item.InfoType, Id = item.Id }
 	end
@@ -3334,8 +3231,12 @@ return function(host, env, heartbeat, signal)
 		return if me then host.original(me) or me else nil
 	end
 	method("MarketplaceService", "RankProductsAsync", function(market, items)
-		if type(items) ~= "table" or #items > 50 then
-			error("RankProductsAsync takes an array of up to 50 product identifiers", 2)
+		if #items == 0 then
+			error("MarketplaceService:RankProductsAsync() must have at least one ProductIdentifier.", 2)
+		elseif #items > 50 then
+			error("MarketplaceService:RankProductsAsync() must have fewer than 50 ProductIdentifiers in the input.", 2)
+		elseif not onClientSide(market) then
+			error("MarketplaceService:RankProductsAsync() Cannot be called from the Server.", 2)
 		end
 		local list = {}
 		for i, item in items do
@@ -3349,10 +3250,20 @@ return function(host, env, heartbeat, signal)
 		return ranked(list)
 	end)
 	method("MarketplaceService", "RecommendTopProductsAsync", function(market, infoTypes)
+		if not onClientSide(market) then
+			error("MarketplaceService:RecommendTopProductsAsync() Cannot be called from the Server.", 2)
+		elseif #infoTypes == 0 then
+			error("MarketplaceService:RecommendTopProductsAsync() must specify at least InfoType", 2)
+		end
 		local wanted = {}
-		for i, kind in if type(infoTypes) == "table" then infoTypes else error("infoTypes must be an array", 2) do
-			if not RANKABLE[kind] then
-				error(`infoTypes[{i}] must be InfoType.GamePass or InfoType.Product`, 2)
+		for i, kind in infoTypes do
+			if typeof(kind) ~= "EnumItem" or kind.EnumType ~= Enum.InfoType then
+				error(`MarketplaceService:RecommendTopProductsAsync(): Invalid InfoType at index {i - 1}`, 2)
+			elseif not RANKABLE[kind] then
+				error(
+					`MarketplaceService:RecommendTopProductsAsync(): Found Unsupported InfoType at index {i - 1}. Only GamePass and Product are currently supported.`,
+					2
+				)
 			end
 			wanted[kind] = true
 		end
@@ -3430,7 +3341,7 @@ return function(host, env, heartbeat, signal)
 	-- fires on the player's client when the prompt closes.
 	headless.memberships = {}
 	method("MarketplaceService", "PromptPremiumPurchase", function(_, p)
-		local player = serverPlayer(p)
+		local player = serverPlayer(p, "First argument to PromptPremiumPurchase must be a Player")
 		table.insert(headless.purchasePrompts, { player = player, userId = player.UserId, kind = "Premium" })
 		env.task.defer(function()
 			if player.Parent ~= players then
@@ -3478,7 +3389,8 @@ return function(host, env, heartbeat, signal)
 	-- The platform-wide Roblox subscription, from headless.robloxSubscriptions[userId]:
 	-- IsSubscribed, IsOriginExperience and StartTime, which is left out unless
 	-- IsOriginExperience is true.
-	method("MarketplaceService", "GetRobloxSubscriptionDetailsAsync", function(_, p)
+	method("MarketplaceService", "GetRobloxSubscriptionDetailsAsync", function(market, p)
+		onlyFrom(market, "GetRobloxSubscriptionDetailsAsync", "Server")
 		local player = serverPlayer(p)
 		env.task.wait()
 		local info = (headless.robloxSubscriptions or {})[player.UserId] or {}
@@ -3495,21 +3407,6 @@ return function(host, env, heartbeat, signal)
 	-- PaymentHistory. A purchase through PromptSubscriptionPurchase subscribes the user
 	-- for a month from now with one paid cycle. Bundles go to headless.ownedBundles.
 	headless.userSubscriptions, headless.ownedBundles = {}, {}
-	local function fromClient(service)
-		local root = service:FindFirstAncestorOfClass("DataModel")
-		return root ~= nil and root ~= game
-	end
-	local function serverOnly(service, name)
-		if fromClient(service) then
-			error(`{name} can only be called from the server`, 3)
-		end
-	end
-	local function subscriptionId(id)
-		if type(id) ~= "string" then
-			error(`Unable to cast {typeof(id)} to string`, 3)
-		end
-		return id
-	end
 	local function subscription(p, id)
 		local player = serverPlayer(p)
 		return (headless.userSubscriptions[player.UserId] or {})[id], player
@@ -3532,19 +3429,19 @@ return function(host, env, heartbeat, signal)
 		return env.DateTime.fromUniversalTime(year, month, math.min(t.Day, days), t.Hour, t.Minute, t.Second, t.Millisecond)
 	end
 	method("MarketplaceService", "GetSubscriptionProductInfoAsync", function(service, id)
+		onlyFrom(service, "GetSubscriptionProductInfoAsync", "Client")
 		subscriptionId(id)
-		if not fromClient(service) then
-			error("GetSubscriptionProductInfoAsync can only be called from the client", 2)
-		end
 		env.task.wait()
 		local info = (headless.subscriptions or {})[id]
 		if not info then
 			host.limit("missingSubscription")
-			error("Missing subscription fixture " .. id, 2)
+			error("Product info not found for subscription: " .. id, 2)
 		end
 		return table.clone(info)
 	end)
-	method("MarketplaceService", "GetUserSubscriptionStatusAsync", function(_, p, id)
+	method("MarketplaceService", "GetUserSubscriptionStatusAsync", function(service, p, id)
+		onlyFrom(service, "GetUserSubscriptionStatusAsync", "Server")
+		serverPlayer(p)
 		subscriptionId(id)
 		local record = subscription(p, id)
 		env.task.wait()
@@ -3556,7 +3453,8 @@ return function(host, env, heartbeat, signal)
 		}
 	end)
 	method("MarketplaceService", "GetUserSubscriptionDetailsAsync", function(service, p, id)
-		serverOnly(service, "GetUserSubscriptionDetailsAsync")
+		onlyFrom(service, "GetUserSubscriptionDetailsAsync", "Server")
+		serverPlayer(p)
 		subscriptionId(id)
 		local record = subscription(p, id)
 		env.task.wait()
@@ -3568,7 +3466,8 @@ return function(host, env, heartbeat, signal)
 	end)
 	-- Payment history covers the last 365 days, most recent cycle first.
 	method("MarketplaceService", "GetUserSubscriptionPaymentHistoryAsync", function(service, p, id)
-		serverOnly(service, "GetUserSubscriptionPaymentHistoryAsync")
+		onlyFrom(service, "GetUserSubscriptionPaymentHistoryAsync", "Server")
+		serverPlayer(p)
 		subscriptionId(id)
 		local record = subscription(p, id)
 		env.task.wait()
@@ -3587,7 +3486,6 @@ return function(host, env, heartbeat, signal)
 		"MarketplaceService",
 		"PromptSubscriptionPurchase",
 		prompt("Subscription", "PromptSubscriptionPurchaseFinished", function(player, id)
-			subscriptionId(id)
 			local list = headless.userSubscriptions[player.UserId] or {}
 			if ACTIVE[stateOf(list[id])] or not answer(player, "Subscription", id) then
 				return false
@@ -3612,8 +3510,8 @@ return function(host, env, heartbeat, signal)
 	-- true cancels a renewing subscription, which runs until its renewal time and then
 	-- ends, firing Players.UserSubscriptionStatusChanged.
 	method("MarketplaceService", "PromptCancelSubscription", function(_, p, id)
+		local player = serverPlayer(p, "First argument to PromptCancelSubscription must be a player")
 		subscriptionId(id)
-		local player = serverPlayer(p)
 		table.insert(
 			headless.purchasePrompts,
 			{ player = player, userId = player.UserId, kind = "CancelSubscription", id = id }
@@ -3667,27 +3565,36 @@ return function(host, env, heartbeat, signal)
 	)
 	method("MarketplaceService", "PlayerOwnsBundleAsync", function(_, p, id)
 		local player = serverPlayer(p)
-		if tonumber(id) == nil then
-			error(`Unable to cast {typeof(id)} to int64`, 2)
+		if id <= 0 then
+			error(
+				"MarketplaceService:PlayerOwnsBundle() second argument is not a valid bundleId (supplied bundleId was less than or equal to 0).",
+				2
+			)
 		end
 		env.task.wait()
 		return owns(headless.ownedBundles, player.UserId, tonumber(id))
 	end)
 	-- Price levels come from headless.priceLevels[userId], 100 when not given.
-	method("MarketplaceService", "GetUsersPriceLevelsAsync", function(_, ids)
-		if type(ids) == "table" then
-			ids = table.clone(ids)
-			for i, v in ids do
-				ids[i] = host.userIdOf(v)
-			end
+	method("MarketplaceService", "GetUsersPriceLevelsAsync", function(market, ids)
+		if onClientSide(market) then
+			error("MarketplaceService:GetUsersPriceLevelsAsync() can only be called on the server", 2)
+		elseif #ids == 0 then
+			error("MarketplaceService:GetUsersPriceLevelsAsync() must have at least one user ID", 2)
 		end
-		if type(ids) ~= "table" then
-			error(`Unable to cast {typeof(ids)} to Array`, 2)
+		ids = table.clone(ids)
+		for i, v in ids do
+			local id = host.userIdOf(v)
+			if type(id) ~= "number" then
+				error(
+					`MarketplaceService:GetUsersPriceLevelsAsync(): Expected numeric UserID at index {i - 1}, received {typeof(v)} '{v}'`,
+					2
+				)
+			end
+			ids[i] = id
 		end
 		env.task.wait()
 		local list = {}
 		for _, id in ids do
-			id = tonumber(id) or error("Unable to cast value to int64", 2)
 			table.insert(list, { UserId = id, PriceLevel = (headless.priceLevels or {})[id] or 100 })
 		end
 		return list
@@ -3702,16 +3609,15 @@ return function(host, env, heartbeat, signal)
 	local focus = {}
 	local function focusedBox(input)
 		local box = focus[input]
-		if box and not box:IsDescendantOf(input.Parent) then
-			focus[input], box = nil, nil
-		end
-		return box
+		return if box and box:IsDescendantOf(input.Parent) then box else nil
 	end
 	local function release(input, box, submitted, cause)
 		local was = host.keyboardShown(input)
 		focus[input] = nil
 		host.caretEnds(box)
-		box.CursorPosition = -1
+		if not host.isDestroyed(box) then
+			box.CursorPosition = -1
+		end
 		box.FocusLost:fire(submitted, cause)
 		input.TextBoxFocusReleased:fire(box)
 		host.keyboardMoved(input, was)
@@ -3725,7 +3631,10 @@ return function(host, env, heartbeat, signal)
 		if current == box then
 			return
 		elseif current then
-			release(input, current, false)
+			-- Studio tells the box that loses it first, which still counts as focused and
+			-- keeps its cursor, and UserInputService says nothing of it.
+			host.caretEnds(current)
+			current.FocusLost:fire(false, nil)
 		end
 		local was = host.keyboardShown(input)
 		focus[input] = box
@@ -3737,6 +3646,20 @@ return function(host, env, heartbeat, signal)
 		box.Focused:fire()
 		input.TextBoxFocused:fire(box)
 		host.keyboardMoved(input, was)
+	end
+	-- One that leaves the interface lets go.
+	do
+		local before = host.afterWrite.Parent
+		host.afterWrite.Parent = function(o, parent, old, ...)
+			if before then
+				before(o, parent, old, ...)
+			end
+			for input, box in next, focus do
+				if (box == o or box:IsDescendantOf(o)) and not box:IsDescendantOf(input.Parent) then
+					release(input, box, false)
+				end
+			end
+		end
 	end
 	function host.focusedOn(box)
 		local input = clientInput(box)
@@ -4024,8 +3947,10 @@ return function(host, env, heartbeat, signal)
 		return (navigation[s] or {})[kind] ~= false
 	end)
 	method("UserInputService", "GetNavigationGamepads", function(s)
+		-- Connected or not.
 		local list = {}
-		for _, kind in s:GetConnectedGamepads() do
+		for i = 1, 8 do
+			local kind = Enum.UserInputType["Gamepad" .. i]
 			if (navigation[s] or {})[kind] ~= false then
 				table.insert(list, kind)
 			end
@@ -4037,20 +3962,22 @@ return function(host, env, heartbeat, signal)
 		return inputs(s).pads[kind] ~= nil and table.find(GAMEPAD_KEYS, key) ~= nil
 	end)
 	method("UserInputService", "GetSupportedGamepadKeyCodes", function(s, kind)
-		kind = gamepadArg(kind, 1)
+		kind = enumArg(kind, Enum.UserInputType, 1)
 		return if inputs(s).pads[kind] then table.clone(GAMEPAD_KEYS) else {}
 	end)
-	-- Button images come from headless.keyCodeImages[keyCode] while a gamepad is
-	-- connected; Roblox's own image paths are not documented.
+	-- What Studio lists the state and has images of, connected or not.
+	local PAD_BUTTONS = table.clone(GAMEPAD_KEYS)
+	for _, name in { "Center", "Back", "Up", "Down", "Left", "Right" } do
+		table.insert(PAD_BUTTONS, Enum.KeyCode["Button" .. name])
+	end
+	-- Button images are Roblox's default controller's, unless headless.keyCodeImages
+	-- gives others.
 	method("UserInputService", "GetImageForKeyCode", function(s, key)
 		key = enumArg(key, Enum.KeyCode, 1)
-		if not next(inputs(s).pads) then
-			return ""
-		end
 		local images = headless.keyCodeImages or {}
 		local image = images[key] or images[key.Name]
-		if image == nil then
-			host.limit("missingKeyCodeImage")
+		if image == nil and table.find(PAD_BUTTONS, key) then
+			image = `rbxasset://textures/ui/Controls/DefaultController/{key.Name}@2x.png`
 		end
 		return image or ""
 	end)
@@ -4059,8 +3986,8 @@ return function(host, env, heartbeat, signal)
 		kind = enumArg(kind, Enum.UserInputType, 1)
 		local pad = inputs(s).pads[kind]
 		local list = {}
-		for _, key in if pad then GAMEPAD_KEYS else {} do
-			table.insert(list, pad[key] or host.inputObject(s, {
+		for _, key in PAD_BUTTONS do
+			table.insert(list, pad and pad[key] or host.inputObject(s, {
 				KeyCode = key,
 				UserInputType = kind,
 				UserInputState = Enum.UserInputState.None,
@@ -4071,10 +3998,26 @@ return function(host, env, heartbeat, signal)
 		return list
 	end)
 	-- A US QWERTY keyboard: a key that types a character gives that character, as
-	-- typed without Shift, and other keys their KeyCode name. Gamepad buttons use
-	-- Xbox names once a gamepad is connected. Abbreviated covers the three
-	-- abbreviations Roblox documents.
+	-- typed without Shift, a gamepad's buttons their KeyCode name, or Xbox names once a
+	-- gamepad is connected, and other keys nothing.
 	local CHARACTERS = {
+		Space = " ",
+		KeypadZero = "0",
+		KeypadOne = "1",
+		KeypadTwo = "2",
+		KeypadThree = "3",
+		KeypadFour = "4",
+		KeypadFive = "5",
+		KeypadSix = "6",
+		KeypadSeven = "7",
+		KeypadEight = "8",
+		KeypadNine = "9",
+		KeypadPeriod = ".",
+		KeypadDivide = "/",
+		KeypadMultiply = "*",
+		KeypadMinus = "-",
+		KeypadPlus = "+",
+		KeypadEquals = "=",
 		Zero = "0",
 		One = "1",
 		Two = "2",
@@ -4126,7 +4069,27 @@ return function(host, env, heartbeat, signal)
 		ButtonR2 = "ButtonRT",
 		ButtonR3 = "ButtonRS",
 	}
-	local ABBREVIATED = { LeftControl = "LCtrl", Backspace = "Bksp", Escape = "Esc" }
+	local ABBREVIATED = {
+		Backspace = "Bksp",
+		CapsLock = "Caps",
+		Delete = "Del",
+		Escape = "Esc",
+		Insert = "Ins",
+		LeftAlt = "LAlt",
+		LeftControl = "LCtrl",
+		LeftMeta = "LMeta",
+		LeftShift = "LShift",
+		MouseLeftButton = "LMB",
+		MouseMiddleButton = "MMB",
+		MouseRightButton = "RMB",
+		PageDown = "PgDn",
+		PageUp = "PgUp",
+		Return = "Enter",
+		RightAlt = "RAlt",
+		RightControl = "RCtrl",
+		RightMeta = "RMeta",
+		RightShift = "RShift",
+	}
 	method("UserInputService", "GetStringForKeyCode", function(s, key, format)
 		local name = enumArg(key, Enum.KeyCode, 1).Name
 		format = if format == nil then Enum.KeyCodeStringFormat.Default else enumArg(format, Enum.KeyCodeStringFormat, 2)
@@ -4139,7 +4102,7 @@ return function(host, env, heartbeat, signal)
 		elseif format == Enum.KeyCodeStringFormat.Abbreviated and ABBREVIATED[name] then
 			return ABBREVIATED[name]
 		end
-		return name
+		return if name == "Unknown" or table.find(GAMEPAD_KEYS, key) or string.match(name, "^Thumbstick%d$") then name else ""
 	end)
 	-- A player's Mouse follows the synthetic mouse (headless.moveMouse) and its
 	-- DataModel's CurrentCamera. X and Y are the mouse's position under the top bar,
@@ -4158,9 +4121,14 @@ return function(host, env, heartbeat, signal)
 	local mouseBusy = {}
 	-- The mouse a tool's Equipped event passes is a Mouse of its own, which works until
 	-- the tool is put away. toolMice holds the world of each that works.
-	local toolMice = {}
+	local toolMice, serverMice = {}, host.byObject()
+	-- Player:GetMouse's, which has no parent.
+	local playerMice, mouseWorld = host.byObject(), {}
 	local function worldOf(mouse)
-		return toolMice[mouse] or mouse:FindFirstAncestorOfClass("DataModel")
+		return serverMice[mouse] and game or toolMice[mouse] or mouseWorld[mouse]
+	end
+	local function pointed(mouse)
+		return if serverMice[mouse] then Vector2.new(-1, -1) else host.pointed()
 	end
 	local function mouseRay(mouse)
 		local world = worldOf(mouse)
@@ -4168,7 +4136,7 @@ return function(host, env, heartbeat, signal)
 		if not camera then
 			return Ray.new(Vector3.zero, -Vector3.zAxis), nil
 		end
-		local at = host.pointed()
+		local at = pointed(mouse)
 		return camera:ScreenPointToRay(at.X, at.Y), world
 	end
 	-- The last character each Mouse's player had.
@@ -4201,19 +4169,28 @@ return function(host, env, heartbeat, signal)
 	}
 	local function viewport(mouse)
 		local world = worldOf(mouse)
-		local camera = world and world:GetService("Workspace").CurrentCamera
-		local size = if camera then camera.ViewportSize else Vector2.zero
+		-- The server has no window, and no bar in it.
+		if serverMice[mouse] then
+			return Vector2.new(800, 600)
+		end
+		local ws = world and world:GetService("Workspace")
+		local c = ws and host.contextOf(ws)
+		if c and c.undrawn then
+			return Vector2.new(800, 600) - host.guiInset(ws)
+		end
+		local camera = ws and ws.CurrentCamera
+		local size = if c and c.unsized then host.screenSize() elseif camera then camera.ViewportSize else Vector2.zero
 		return size - host.guiInset() * 2
 	end
 	local MOUSE = {
 		X = {
-			function()
-				return host.pointed().X // 1
+			function(mouse)
+				return pointed(mouse).X // 1
 			end,
 		},
 		Y = {
-			function()
-				return host.pointed().Y // 1
+			function(mouse)
+				return pointed(mouse).Y // 1
 			end,
 		},
 		ViewSizeX = {
@@ -4293,7 +4270,7 @@ return function(host, env, heartbeat, signal)
 		local function checked(f)
 			return f
 				and function(mouse, ...)
-					if not toolMice[mouse] and mouse.ClassName == "Mouse" then
+					if not toolMice[mouse] and not serverMice[mouse] and mouse.ClassName == "Mouse" then
 						error("This Mouse is no longer active", 0)
 					end
 					return f(mouse, ...)
@@ -4310,7 +4287,7 @@ return function(host, env, heartbeat, signal)
 				table.insert(mice, mouse)
 			end
 		end
-		table.insert(mice, me and me:FindFirstChildOfClass("PlayerMouse"))
+		table.insert(mice, me and playerMice[me])
 		return mice
 	end
 	local function idles(world, mouse, works)
@@ -4335,6 +4312,13 @@ return function(host, env, heartbeat, signal)
 				return toolMice[mouse] ~= nil
 			end)
 		end
+		return mouse
+	end
+	-- What a HopperBin's Selected gives on the server, which has no mouse.
+	function host.serverMouse()
+		local mouse = Instance.new("Mouse")
+		mouse.Name = "Instance"
+		host.keep(serverMice, mouse, true)
 		return mouse
 	end
 	function host.dropToolMouse(mouse)
@@ -4380,16 +4364,18 @@ return function(host, env, heartbeat, signal)
 		if p:FindFirstAncestorOfClass("DataModel") == game then
 			return nil
 		end
-		local mouse = p:FindFirstChildOfClass("PlayerMouse")
+		local mouse = playerMice[p]
 		if mouse then
 			return mouse
 		end
 		mouse = Instance.new("PlayerMouse")
-		mouse.Parent = p
+		mouse.Name = "Instance"
+		host.keep(playerMice, p, mouse)
 		local world = p:FindFirstAncestorOfClass("DataModel")
+		mouseWorld[mouse] = world
 		if world and world ~= game then
 			idles(world, mouse, function()
-				return mouse.Parent == p
+				return not host.isDestroyed(p) and p.Parent ~= nil
 			end)
 		end
 		return mouse
@@ -4761,7 +4747,14 @@ return function(host, env, heartbeat, signal)
 			action.button = touchButton(s, action)
 		end
 	end
+	-- On the server there is no one to act.
+	local function localOnly(s, name)
+		if s.Parent == game then
+			error(`ContextActionService:{name or "BindAction"} can only be called from a local script`, 0)
+		end
+	end
 	method("ContextActionService", "BindActionAtPriority", function(s, name, fn, touch, priority, ...)
+		localOnly(s)
 		if priority == nil then
 			error("Argument 4 missing or nil", 2)
 		elseif tonumber(priority) == nil then
@@ -4770,6 +4763,7 @@ return function(host, env, heartbeat, signal)
 		bind(s, name, fn, touch, tonumber(priority) // 1, ...)
 	end)
 	method("ContextActionService", "BindAction", function(s, name, fn, touch, ...)
+		localOnly(s)
 		bind(s, name, fn, touch, 2000, ...)
 	end)
 	method("ContextActionService", "UnbindAction", function(s, name)
@@ -4892,6 +4886,7 @@ return function(host, env, heartbeat, signal)
 		error(`Unable to cast {typeof(value)} to UserInputType`, 3)
 	end
 	method("ContextActionService", "BindActivate", function(s, kind, ...)
+		localOnly(s, "BindActivate")
 		kind = inputType(kind)
 		activators[s] = activators[s] or {}
 		activators[s][kind] = activators[s][kind] or {}
@@ -4902,6 +4897,7 @@ return function(host, env, heartbeat, signal)
 		end
 	end)
 	method("ContextActionService", "UnbindActivate", function(s, kind, key)
+		localOnly(s, "UnbindActivate")
 		kind = inputType(kind)
 		local keys = activators[s] and activators[s][kind]
 		if not keys then
@@ -4990,8 +4986,23 @@ return function(host, env, heartbeat, signal)
 		end
 		return #a < #b
 	end
-	-- With alone, the container is the one layer looked in.
-	local function guiObjectsAt(container, x, y, alone)
+	-- A CanvasGroup always cuts off what is in it, and what is in a ScrollingFrame isn't
+	-- under its bars.
+	local function cuts(obj, inside, x, y)
+		if obj:IsA("CanvasGroup") then
+			return if inside then nil else "group"
+		elseif not obj.ClipsDescendants then
+			return nil
+		elseif inside and obj:IsA("ScrollingFrame") then
+			local shown, at = host.scrollBars(obj), layout(obj, false)
+			local left = if shown.down and obj.VerticalScrollBarPosition == Enum.VerticalScrollBarPosition.Left then shown.thick else 0
+			inside = x - at.X >= left and x - at.X <= left + shown.window.X and y - at.Y <= shown.window.Y
+		end
+		return if inside then nil else "all"
+	end
+	-- With alone, the container is the one layer looked in. Asked by a script, Roblox also
+	-- gives the ScrollingFrames that only the CanvasGroup they are in cuts off here.
+	local function guiObjectsAt(container, x, y, alone, asked)
 		local guis = {}
 		for i, gui in if alone then { container } else host.screensIn(container) do
 			if gui.Enabled then
@@ -5017,13 +5028,14 @@ return function(host, env, heartbeat, signal)
 					local key = table.clone(path)
 					table.insert(key, child.ZIndex)
 					table.insert(key, i)
-					if inside and not clipped then
+					if inside and (not clipped or (asked and clipped == "group" and child:IsA("ScrollingFrame"))) then
 						table.insert(hits, { obj = child, key = if sibling then key else { child.ZIndex, order } })
 					end
-					walk(child, key, clipped or (turned == 0 and child.ClipsDescendants and not inside), turned)
+					local cut = if turned == 0 then cuts(child, inside, x, y) else nil
+					walk(child, key, cut or (clipped and if child:IsA("CanvasGroup") then "all" else clipped), turned)
 				end
 			end
-			walk(gui, {}, false, 0)
+			walk(gui, {}, nil, 0)
 			table.sort(hits, function(a, b)
 				return before(b.key, a.key)
 			end)
@@ -5034,13 +5046,13 @@ return function(host, env, heartbeat, signal)
 		return found
 	end
 	method("LayerCollector", "GetGuiObjectsAtPosition", function(gui, x, y)
-		return if gui.Parent then guiObjectsAt(gui, math.floor(x + 0.5), math.floor(y + 0.5), true) else {}
+		return if gui.Parent then guiObjectsAt(gui, math.floor(x + 0.5), math.floor(y + 0.5), true, true) else {}
 	end)
 	method("BasePlayerGui", "GetGuiObjectsAtPosition", function(container, x, y)
 		if type(x) ~= "number" or type(y) ~= "number" then
 			error(`Unable to cast {typeof(if type(x) ~= "number" then x else y)} to int`, 2)
 		end
-		return guiObjectsAt(container, math.floor(x + 0.5), math.floor(y + 0.5))
+		return guiObjectsAt(container, math.floor(x + 0.5), math.floor(y + 0.5), false, true)
 	end)
 	guiObjectsAt = host.asStyled(guiObjectsAt)
 	host.pointer(host, env, {
@@ -5412,6 +5424,8 @@ return function(host, env, heartbeat, signal)
 				stored(key, true),
 				function(_, v)
 					expect(key, "boolean", v)
+					-- Studio takes this one and leaves it as it is.
+					return key == "CoreGuiNavigationEnabled"
 				end,
 			}
 		end
@@ -6512,7 +6526,8 @@ return function(host, env, heartbeat, signal)
 		-- Default channels exist from the start. Every player gets a TextSource in
 		-- RBXGeneral, removed with all of theirs when they leave.
 		local chat = game:GetService("TextChatService")
-		if chat.CreateDefaultTextChannels and not chat:FindFirstChild("TextChannels") then
+		local modern = chat.ChatVersion == Enum.ChatVersion.TextChatService
+		if chat.CreateDefaultTextChannels and modern and not chat:FindFirstChild("TextChannels") then
 			local folder = Instance.new("Folder")
 			folder.Name = "TextChannels"
 			for _, name in { "RBXGeneral", "RBXSystem" } do
@@ -6606,7 +6621,7 @@ return function(host, env, heartbeat, signal)
 		-- one. /mute and /unmute stop or restart delivery from a user to this client, and
 		-- /clear empties its chat window. Lines in RBXSystem answer, as in Studio.
 		local builtin, targets = {}, {}
-		if chat.CreateDefaultCommands and not chat:FindFirstChild("TextChatCommands") then
+		if chat.CreateDefaultCommands and modern and not chat:FindFirstChild("TextChatCommands") then
 			local folder = Instance.new("Folder")
 			folder.Name = "TextChatCommands"
 			for _, spec in {
@@ -6808,6 +6823,9 @@ return function(host, env, heartbeat, signal)
 		-- Send text from a player's client as if typed into the chat bar: to the
 		-- channel given, else the chat bar's target channel, else RBXGeneral.
 		function headless.chat(player, text, channel)
+			return host.chatAs(player, text, channel)
+		end
+		function host.chatAs(player, text, channel)
 			local service = headless.clientGame(player):GetService("TextChatService")
 			local bar = service:FindFirstChildOfClass("ChatInputBarConfiguration")
 			local target = targets[player]
@@ -6945,13 +6963,23 @@ return function(host, env, heartbeat, signal)
 		local list = headless.ownedBadges[userId]
 		return list and list[id]
 	end
-	local function localOnly(service, userId)
+	local function mayAsk(service, userId, message)
 		local root = clientRoot(service)
 		if root and root:GetService("Players").LocalPlayer.UserId ~= userId then
-			error("A client can only check badges of its local user", 3)
+			error(message, 3)
+		end
+	end
+	-- The service answers a frame later, even that there is no such user.
+	local function askedFor(name, userId)
+		env.task.wait()
+		if userId <= 0 then
+			error(name .. ": User is invalid or does not exist.", 3)
 		end
 	end
 	method("BadgeService", "GetBadgeInfoAsync", function(_, id)
+		if id <= 0 then
+			error("Invalid badgeId", 2)
+		end
 		local info = badge(id)
 		env.task.wait()
 		return {
@@ -6967,11 +6995,27 @@ return function(host, env, heartbeat, signal)
 	method("BadgeService", "AwardBadgeAsync", function(service, userId, id)
 		userId = host.userIdOf(userId)
 		if clientRoot(service) then
-			error("AwardBadgeAsync can only be called from a server script", 2)
+			env.warn("Sorry, badges can only be awarded by Roblox game servers")
+			return false
 		end
-		local info = badge(id)
+		local refused = nil
+		if not game:GetService("Players"):GetPlayerByUserId(userId) then
+			refused = `The player with userId={userId} is not present at the moment`
+		elseif id <= 0 then
+			refused = `The badgeId {id} is invalid`
+		end
+		if refused then
+			env.warn(refused)
+			table.insert(headless.badgeAwards, { userId = userId, badgeId = id, awarded = false })
+			return false
+		end
+		local info = (headless.badges or {})[id]
+		if not info then
+			host.limit("missingBadge")
+		end
 		env.task.wait()
-		local ok = info.IsEnabled ~= false
+		local ok = info ~= nil
+			and info.IsEnabled ~= false
 			and game:GetService("Players"):GetPlayerByUserId(userId) ~= nil
 			and not owned(userId, id)
 		if ok then
@@ -6984,31 +7028,43 @@ return function(host, env, heartbeat, signal)
 	end)
 	method("BadgeService", "UserHasBadgeAsync", function(service, userId, id)
 		userId = host.userIdOf(userId)
-		localOnly(service, userId)
-		env.task.wait()
+		mayAsk(service, userId, "UserHasBadgeAsync: can only query local player")
+		askedFor("UserHasBadgeAsync", userId)
 		return owned(userId, id) ~= nil and owned(userId, id) ~= false
 	end)
-	-- AwardedDate is a table with UnixTimestamp and UnixTimestampMillis; the simulator has no DateTime.
-	method("BadgeService", "GetUserBadgesAsync", function(service, userId, ids)
-		userId = host.userIdOf(userId)
-		localOnly(service, userId)
-		assert(type(ids) == "table" and #ids <= 100, "GetUserBadgesAsync accepts at most 100 badge IDs")
-		env.task.wait()
-		local list = {}
-		for _, id in ids do
-			local when = owned(userId, id)
-			if when then
-				local seconds = if type(when) == "number" then when else started
-				table.insert(list, {
-					BadgeId = id,
-					AwardedDate = { UnixTimestamp = seconds, UnixTimestampMillis = seconds * 1000 },
-				})
+	-- Those of a user among the badges given, as IDs or with the time of the award.
+	for name, most in { CheckUserBadgesAsync = 10, GetUserBadgesAsync = 100 } do
+		method("BadgeService", name, function(service, userId, ids)
+			userId = host.userIdOf(userId)
+			mayAsk(service, userId, name .. ": Can only query local player from client.")
+			if #ids == 0 then
+				if next(ids) ~= nil then
+					error("Unable to cast Dictionary to Array", 2)
+				end
+				return {}
+			elseif #ids > most then
+				error(`{name}: Cannot query more than {most} badges.`, 2)
 			end
-		end
-		return list
-	end)
+			for _, id in ids do
+				if type(id) ~= "number" then
+					error(name .. ": badgeIds must be numeric.", 2)
+				end
+			end
+			askedFor(name, userId)
+			local list = {}
+			for _, id in ids do
+				local when = owned(userId, id)
+				if when then
+					local date = env.DateTime.fromUnixTimestamp(if type(when) == "number" then when else started)
+					table.insert(list, if most == 10 then id else { BadgeId = id, AwardedDate = date })
+				end
+			end
+			return list
+		end)
+	end
+	local loading = {}
 	method("TeleportService", "SetTeleportGui", function(s, gui)
-		ui[s] = gui
+		loading[s] = gui
 	end)
 	-- Teleports never leave the worker. Each player's teleport is appended to
 	-- headless.teleports and decided by headless.teleport: nil or true succeeds, false
@@ -7051,10 +7107,13 @@ return function(host, env, heartbeat, signal)
 			return value
 		end
 		method("TeleportOptions", "SetTeleportData", function(options, value)
-			data[options] = portable(value)
+			if value == nil then
+				error("Argument 1 missing or nil", 2)
+			end
+			data[options] = host.copyArgs(value)
 		end)
 		method("TeleportOptions", "GetTeleportData", function(options)
-			return portable(data[options])
+			return (host.copyArgs(data[options]))
 		end)
 		-- The server routing field set, and how many are set (Roblox allows one).
 		local function route(options)
@@ -7091,15 +7150,18 @@ return function(host, env, heartbeat, signal)
 			return key
 		end
 		method("TeleportService", "SetTeleportSetting", function(service, key, value)
-			settingsOf(service)[settingKey(key)] = portable(value)
+			if value == nil then
+				error("Argument 2 missing or nil", 2)
+			end
+			settingsOf(service)[settingKey(key)] = host.copyArgs(value)
 		end)
 		method("TeleportService", "GetTeleportSetting", function(service, key)
-			return portable(settingsOf(service)[settingKey(key)])
+			return (host.copyArgs(settingsOf(service)[settingKey(key)]))
 		end)
 		method("TeleportService", "GetLocalPlayerTeleportData", function(service)
 			local root = clientRoot(service)
 			if not root then
-				error("GetLocalPlayerTeleportData can only be called from the client", 2)
+				return nil
 			end
 			local join = (headless.joinData or {})[root:GetService("Players").LocalPlayer.UserId]
 			return if join then portable(join.TeleportData) else nil
@@ -7109,7 +7171,7 @@ return function(host, env, heartbeat, signal)
 		method("TeleportService", "GetPlayerPlaceInstanceAsync", function(service, userId)
 			userId = host.userIdOf(userId)
 			if clientRoot(service) then
-				error("GetPlayerPlaceInstanceAsync can only be called from the server", 2)
+				error("TeleportService::GetPlayerPlaceInstanceAsync can only be called from the server.", 2)
 			end
 			assert(type(userId) == "number", "Unable to cast value to int64")
 			env.task.wait()
@@ -7255,7 +7317,7 @@ return function(host, env, heartbeat, signal)
 		method("TeleportService", "GetArrivingTeleportGui", function(service)
 			local root = clientRoot(service)
 			if not root then
-				error("GetArrivingTeleportGui can only be called from the client", 2)
+				return nil
 			end
 			local me = root:GetService("Players").LocalPlayer
 			if arrived[root] == nil then
@@ -7275,7 +7337,9 @@ return function(host, env, heartbeat, signal)
 		method("TeleportService", "PromptExperienceDetailsAsync", function(service, p, universeId)
 			local root = clientRoot(service)
 			local me = root and root:GetService("Players").LocalPlayer
-			if not me or p ~= me then
+			if not p:IsA("Player") then
+				error("Argument 1 is invalid: expected 'Player' instance type", 2)
+			elseif not me or p ~= me then
 				error("PromptExperienceDetailsAsync can only be called from the client with the LocalPlayer", 2)
 			elseif type(universeId) ~= "number" or universeId % 1 ~= 0 then
 				error(`Unable to cast {typeof(universeId)} to int64`, 2)
@@ -7292,21 +7356,41 @@ return function(host, env, heartbeat, signal)
 			headless.teleports[#headless.teleports].universeId = universeId
 			return Enum.PromptExperienceDetailsResult.TeleportAttempted
 		end)
+		-- The players of a list, once it and the place are seen to be right.
+		local function travellers(placeId, list, async)
+			if type(list) ~= "table" then
+				error("Unable to cast value to Objects", 3)
+			end
+			for _, p in list do
+				if typeof(p) ~= "Instance" then
+					error("Unable to cast value to Object", 3)
+				end
+			end
+			local wrong = nil
+			if placeId <= 0 then
+				wrong = "Invalid placeId."
+			elseif #list == 0 then
+				wrong = "Invalid list of players for teleport."
+			end
+			for _, p in list do
+				if not wrong and not p:IsA("Player") then
+					wrong = `Invalid player for teleport. The invalid instance name is {p.Name}.`
+				end
+			end
+			if wrong then
+				if not async then
+					env.warn(wrong)
+				end
+				error(wrong, 3)
+			end
+			return table.clone(list)
+		end
 		method("TeleportService", "TeleportAsync", function(service, placeId, list, options)
 			if clientRoot(service) then
-				error("TeleportAsync called from Client", 2)
-			end
-			if type(placeId) ~= "number" or placeId < 0 then
-				error("Invalid placeId", 2)
-			end
-			if type(list) ~= "table" or #list == 0 then
-				error("Players empty", 2)
+				error("TeleportUnknown must be called from a Server", 0)
 			end
 			local unique, seen = {}, {}
-			for _, p in list do
-				if typeof(p) ~= "Instance" or not p:IsA("Player") then
-					error("List of players instances is incorrect", 2)
-				end
+			for _, p in travellers(placeId, list, true) do
 				if not seen[p] then
 					seen[p] = true
 					table.insert(unique, p)
@@ -7319,28 +7403,48 @@ return function(host, env, heartbeat, signal)
 				error("TeleportOptions not of correct type", 2)
 			end
 			if select(2, route(options)) > 1 then
-				error("Incompatible Parameters", 2)
+				error(
+					"Can only specify one of ForcePublicServer, ReservedServerId, VipServerId, ReservedServerAccessCode, ShouldReserveServer, or ServerInstanceId.",
+					2
+				)
 			end
 			env.task.wait()
-			return teleport("TeleportAsync", unique, placeId, options, if options then data[options] else nil)
+			return teleport("TeleportAsync", unique, placeId, options, if options then portable(data[options]) else nil)
 		end)
-		-- The legacy Teleport does not yield. A client teleports its own player.
-		method("TeleportService", "Teleport", function(service, placeId, player, value)
-			if type(placeId) ~= "number" or placeId < 0 then
-				error("Invalid placeId", 2)
-			end
+		-- Whom the older ones move: a client its own player, and the server the one given.
+		-- Without one they do no more than warn.
+		local function traveller(service, name, placeId, player)
 			local root = clientRoot(service)
+			local wrong = nil
 			if root then
 				local me = root:GetService("Players").LocalPlayer
-				if player ~= nil and player ~= me then
-					error("Teleport can only teleport the local player from a client", 2)
+				if placeId <= 0 then
+					env.warn(`Cannot teleport to invalid place id {placeId}. Aborting teleport.`)
+					error("Cannot teleport to invalid place id. Aborting teleport.", 3)
+				elseif player ~= nil and player ~= me then
+					error(`{name} can only teleport the local player from a client`, 3)
 				end
-				player = host.original(me)
-			elseif typeof(player) ~= "Instance" or not player:IsA("Player") then
-				error("Teleport needs a Player when called from the server", 2)
+				return host.original(me)
+			elseif player == nil then
+				env.warn("Invalid player to teleport.")
+				return nil
+			elseif placeId <= 0 then
+				wrong = "Invalid placeId."
+			elseif not player:IsA("Player") then
+				wrong = "Invalid list of players for teleport."
 			end
-			value = portable(value)
-			env.task.defer(teleport, "Teleport", { player }, placeId, nil, value, true)
+			if wrong then
+				env.warn(wrong)
+				error(wrong, 3)
+			end
+			return player
+		end
+		-- The legacy Teleport does not yield.
+		method("TeleportService", "Teleport", function(service, placeId, player, value)
+			player = traveller(service, "Teleport", placeId, player)
+			if player then
+				env.task.defer(teleport, "Teleport", { player }, placeId, nil, portable(value), true)
+			end
 		end)
 		-- The other deprecated teleports, which TeleportAsync and its options replaced.
 		-- Their records name the spawnName given. Like Teleport, a client can move only
@@ -7358,40 +7462,24 @@ return function(host, env, heartbeat, signal)
 			end
 			return result
 		end
+		local WORDS = {
+			ReserveServer = "TeleportService:ReserveServer can only be called by the server.",
+			ReserveServerAsync = "TeleportService:ReserveServer can only be called by the server.",
+			TeleportPartyAsync = "TeleportPartyAsync must be called from a Server",
+		}
 		local function serverOnly(service, name)
 			if clientRoot(service) then
-				error(`{name} can only be called from the server`, 3)
+				error(WORDS[name] or `{name} can only be called from the server`, 0)
 			end
-		end
-		local function group(list)
-			if #list == 0 then
-				error("Players empty", 3)
-			end
-			for _, p in list do
-				if typeof(p) ~= "Instance" or not p:IsA("Player") then
-					error("List of players instances is incorrect", 3)
-				end
-			end
-			return table.clone(list)
-		end
-		local function traveller(service, name, player)
-			local root = clientRoot(service)
-			local me = root and root:GetService("Players").LocalPlayer
-			if me then
-				if player ~= nil and player ~= me then
-					error(`{name} can only teleport the local player from a client`, 3)
-				end
-				return host.original(me)
-			elseif player == nil or not player:IsA("Player") then
-				error(`{name} needs a Player when called from the server`, 3)
-			end
-			return player
 		end
 		method(
 			"TeleportService",
 			"TeleportToPlaceInstance",
 			function(service, placeId, instanceId, player, spawnName, value)
-				player = traveller(service, "TeleportToPlaceInstance", player)
+				player = traveller(service, "TeleportToPlaceInstance", placeId, player)
+				if not player then
+					return
+				end
 				value = portable(value)
 				env.task.defer(
 					older,
@@ -7406,7 +7494,10 @@ return function(host, env, heartbeat, signal)
 			end
 		)
 		method("TeleportService", "TeleportToSpawnByName", function(service, placeId, spawnName, player, value)
-			player = traveller(service, "TeleportToSpawnByName", player)
+			player = traveller(service, "TeleportToSpawnByName", placeId, player)
+			if not player then
+				return
+			end
 			value = portable(value)
 			env.task.defer(older, "TeleportToSpawnByName", placeId, { player }, nil, nil, spawnName, value)
 		end)
@@ -7415,7 +7506,7 @@ return function(host, env, heartbeat, signal)
 			"TeleportToPrivateServer",
 			function(service, placeId, code, list, spawnName, value)
 				serverOnly(service, "TeleportToPrivateServer")
-				list = group(list)
+				list = travellers(placeId, list)
 				value = portable(value)
 				env.task.defer(
 					older,
@@ -7432,7 +7523,9 @@ return function(host, env, heartbeat, signal)
 		-- Gives the code that lets players into a new server and the server's ID.
 		for _, name in { "ReserveServer", "ReserveServerAsync" } do
 			method("TeleportService", name, function(service)
-				serverOnly(service, name)
+				if clientRoot(service) then
+					error("TeleportService:ReserveServer can only be called by the server.", 2)
+				end
 				env.task.wait()
 				local code = newId()
 				codes[code] = codes[code] or newId()
@@ -7441,8 +7534,10 @@ return function(host, env, heartbeat, signal)
 		end
 		-- The party arrives in one server, whose ID it returns.
 		method("TeleportService", "TeleportPartyAsync", function(service, placeId, list, value)
-			serverOnly(service, "TeleportPartyAsync")
-			list = group(list)
+			if clientRoot(service) then
+				error("TeleportPartyAsync must be called from a Server", 2)
+			end
+			list = travellers(placeId, list, true)
 			value = portable(value)
 			env.task.wait()
 			local options = older("TeleportPartyAsync", placeId, list, "ShouldReserveServer", true, nil, value)
@@ -7634,9 +7729,144 @@ return function(host, env, heartbeat, signal)
 			end
 			return drawn[cam] or Vector2.one
 		end
-		-- The camera a client starts with is drawn through from the first.
+		-- In Play a client's first scripts run before anything is drawn, as in Studio: its
+		-- camera is 1 by 1, its ScreenGuis and mouse have a screen of 800 by 600, and there
+		-- is no top bar. The bar comes with the first PreRender, without a signal. After
+		-- that the ScreenGuis take the screen's size and tell of it, and then the camera.
+		-- Elsewhere the camera a client starts with is drawn through from the first.
+		local waiting = {}
+		local function wake()
+			host.phases.wake = nil
+			for _, one in waiting do
+				one.c.undrawn = "bar"
+				host.sized(one.c)
+			end
+		end
+		local function drawFirst()
+			local list = waiting
+			waiting = {}
+			for _, one in list do
+				if one.c.undrawn == "all" then
+					table.insert(waiting, one)
+				elseif not one.c.gone then
+					one.c.undrawn = nil
+					host.sized()
+					host.layoutRead()
+					one.c.unsized, fresh[one.cam] = nil, nil
+					if one.ws.CurrentCamera == one.cam then
+						drawn[one.cam] = screen()
+						one.c.told = drawn[one.cam]
+						host.announce(one.cam, "ViewportSize", drawn[one.cam], Vector2.one)
+					end
+					host.firstDrawn(one.c)
+				end
+			end
+			if not waiting[1] then
+				host.phases.late("first frame", nil, true)
+			end
+		end
 		function host.firstCamera(ws)
-			latest[ws] = ws.CurrentCamera
+			local cam, c = ws.CurrentCamera, host.contextOf(ws)
+			latest[ws] = cam
+			if host.playing and cam and c then
+				c.undrawn, c.unsized, fresh[cam] = "all", true, true
+				table.insert(waiting, { c = c, ws = ws, cam = cam })
+				host.phases.wake = wake
+				host.phases.late("first frame", drawFirst, true)
+			end
+		end
+		-- Whether a client has yet to draw its first frame.
+		function host.undrawn(o)
+			local c = host.contextOf(o)
+			return c ~= nil and c.undrawn ~= nil
+		end
+		host.screenSize = screen
+		-- Each client's current camera tells of a new size of the screen.
+		function host.resizedCameras(old)
+			for _, player in game:GetService("Players"):GetPlayers() do
+				local copy = host.clientCopy(player, player)
+				local ws = copy and host.contextOf(copy).game:GetService("Workspace")
+				local cam = ws and ws.CurrentCamera
+				local c = ws and host.contextOf(ws)
+				-- Its first frame may have told of this size already.
+				local told = c and c.told
+				if c then
+					c.told = nil
+				end
+				if cam and not fresh[cam] and told ~= screen() then
+					-- A script may have read the new size before the camera tells of it.
+					drawn[cam] = screen()
+					host.onClient(player, function()
+						host.announce(cam, "ViewportSize", drawn[cam], old)
+					end)
+				end
+			end
+		end
+		-- The camera that another replaces leaves the tree. A Workspace left without one in
+		-- it, by nil or by the camera going, gets a new one with the next frame.
+		do
+			-- What it was last set to, false for nil, as one outside the tree is kept too.
+			local now, checking = host.byObject(), {}
+			local function check(ws)
+				if checking[ws] then
+					return
+				end
+				checking[ws] = true
+				heartbeat:Once(function()
+					checking[ws] = nil
+					local cam = ws.CurrentCamera
+					if host.isDestroyed(ws) or cam and cam.Parent then
+						return
+					end
+					local new = Instance.new("Camera")
+					new.Parent = ws
+					ws.CurrentCamera = new
+					if host.contextOf(ws) then
+						new.CameraType = Enum.CameraType.Custom
+						if cam then
+							new.CameraSubject = cam.CameraSubject
+						end
+					end
+				end)
+			end
+			host.derive("Workspace", {
+				CurrentCamera = {
+					function(ws)
+						local cam = now[ws]
+						return if cam == false then host.derivedNil else cam
+					end,
+					function(ws, v)
+						if v ~= nil and not (typeof(v) == "Instance" and v:IsA("Camera")) then
+							return nil
+						end
+						local before = ws.CurrentCamera
+						host.keep(now, ws, v or false)
+						if before and before ~= v and before.Parent then
+							before.Parent = nil
+						end
+						if not (v and v.Parent) then
+							check(ws)
+						end
+						-- Read raw, a Workspace with none would get one at once.
+						if v == nil then
+							if before then
+								host.propertyChanged(ws, "CurrentCamera")
+							end
+							return true
+						end
+						return nil
+					end,
+				},
+			})
+			local before = host.afterWrite.Parent
+			host.afterWrite.Parent = function(o, parent, old, ...)
+				if before then
+					before(o, parent, old, ...)
+				end
+				if o.ClassName == "Camera" and old and old.ClassName == "Workspace" and old.CurrentCamera == o then
+					check(old)
+				end
+			end
 		end
 		local afterCurrent = host.afterWrite.CurrentCamera
 		host.afterWrite.CurrentCamera = function(o, v, ...)
@@ -7831,7 +8061,7 @@ return function(host, env, heartbeat, signal)
 		elseif type(duration) ~= "number" then
 			error(`Unable to cast {typeof(duration)} to float`, 2)
 		elseif cam.CameraType ~= Enum.CameraType.Scriptable then
-			error("Interpolate can only be used if CameraType is Scriptable", 2)
+			error("Attempted to use interpolation with a camera mode other than scriptable.", 0)
 		end
 		local from, focus, start = cam.CFrame, cam.Focus, env.time()
 		local token = {}

@@ -1,0 +1,253 @@
+# Letters that a font joins into one glyph, whose width and kerning differ from those of the
+# letters apart: family, weight, the letters, how much wider they are than apart, then by how
+# much more before (<) or after (>) a character, in the font's own units. Measured in Studio.
+builderextended 300 ff 0 >i-2 >l26
+builderextended 300 fi 0 >u-10 >.-21 >,-21 >)-10 >:-10
+builderextended 300 fl 0 >.-19 >,-19 >:-19
+builderextended 300 ffi -2
+builderextended 300 ffl 26
+builderextended 300 fff 56
+builderextended 400 ff 0 >i4 >l25
+builderextended 400 fi 0 >u-6 >.-15 >,-15 >)-7 >:-6
+builderextended 400 fl 0 >.-14 >,-14 >:-14
+builderextended 400 ffi 4
+builderextended 400 ffl 25
+builderextended 400 fff 67
+builderextended 600 ff 0 >i6 >l25
+builderextended 600 fi 0 >u-4 >.-11 >,-11 >)-5 >:-4
+builderextended 600 fl 0 >.-10 >,-10 >:-10
+builderextended 600 ffi 6
+builderextended 600 ffl 25
+builderextended 600 tti -1
+builderextended 600 fff 75
+builderextended 700 ff 0 >i8 >l24
+builderextended 700 fi 0 >u-2 >.-9 >,-9 >)-4 >:-2
+builderextended 700 fl 0 >.-8 >,-8 >:-8
+builderextended 700 ffi 8
+builderextended 700 ffl 24
+builderextended 700 fff 77
+builderextended 800 ff 0 >i11 >l23
+builderextended 800 fi 0 >.-5 >,-5 >)-2
+builderextended 800 fl 0 >.-5 >,-5 >:-5
+builderextended 800 ffi 11
+builderextended 800 ffl 23
+builderextended 800 fff 84
+buildersans 300 ff 0 >i6 >l-19
+buildersans 300 fi 0 >.-11 >,-11 >)-10 >:-10
+buildersans 300 fl 0 >.-9 >,-9 >:-9
+buildersans 300 ffi 6
+buildersans 300 ffl -19
+buildersans 300 tt 1
+buildersans 300 tti 1
+buildersans 300 fff 53
+buildersans 400 ff 0 >i17
+buildersans 400 fi 0 >.-8 >,-8 >)-8 >:-5
+buildersans 400 fl 0 >.-6 >,-6 >:-6
+buildersans 400 ffi 17
+buildersans 400 fff 50
+buildersans 500 ff 0 >i16
+buildersans 500 fi 0 >u2 >.-6 >,-6 >)-7 >:-5
+buildersans 500 fl 0 >.-5 >,-5 >:-5
+buildersans 500 ffi 16
+buildersans 500 fff 53
+buildersans 600 ff 0 >i14
+buildersans 600 fi 0 >u2 >.-5 >,-5 >)-5 >:-3
+buildersans 600 fl 0 >.-3 >,-3 >:-3
+buildersans 600 ffi 14
+buildersans 600 fff 62
+buildersans 700 ff 0 >i13
+buildersans 700 fi 0 >u3 >.-3 >,-3 >)-4 >:-2
+buildersans 700 fl 0 >.-2 >,-2 >:-2
+buildersans 700 ffi 13
+buildersans 700 fff 66
+buildersans 800 ff 0 >i15 >l15
+buildersans 800 fi 0 >u5 >)-2
+buildersans 800 ffi 15
+buildersans 800 ffl 15
+buildersans 800 fff 87
+fredokaone 400 ff 0 <e10 <o20 <s20 <l30 <n20 <A88 <C25 >a20 >e10 >i-3 >o20 >s10 >l3 >t85 >.80 >,80
+fredokaone 400 fl 0 >l28
+fredokaone 400 ffi -3 <e10 <o20 <s20 <l30 <n20 <A88 <C25
+fredokaone 400 ffl 3 <e10 <o20 <s20 <l30 <n20 <A88 <C24
+fredokaone 400 tt 0 <e10 <o15 <s16 <l40 <n10 <A73 <C30 >e20 >t104 >y15
+fredokaone 400 tti 0 <e10 <o15 <s16 <l40 <n10 <A73 <C30
+fredokaone 400 ft 0 <e10 <o20 <s20 <l30 <n20 <A88 <C25 >e20 >t104 >y15
+fredokaone 400 fft 85 <e10 <o20 <s20 <l30 <n20 <A88 <C25
+fredokaone 400 fff 97 <e10 <o20 <s20 <l30 <n20 <A88 <C25
+josefinsans 300 ff 0 <A4 >a23 >e15 >i23 >o15 >l23
+josefinsans 300 fi 0 <A4
+josefinsans 300 fl 0 <A4
+josefinsans 300 ffi 23 <A4
+josefinsans 300 ffl 23 <A4
+josefinsans 300 fft 0 <A4
+josefinsans 300 fff 36 <A4
+josefinsans 400 ff 0 <A9 >a26 >e22 >i12 >o22 >l53
+josefinsans 400 fi 0 <A9
+josefinsans 400 fl 0 <A9
+josefinsans 400 ffi 12 <A9
+josefinsans 400 ffl 53 <A9
+josefinsans 400 fft 0 <A9
+josefinsans 400 fff 78 <A9
+josefinsans 500 ff 0 <A11 >a27 >e24 >i10 >o24 >l60
+josefinsans 500 fi 0 <A11
+josefinsans 500 fl 0 <A11
+josefinsans 500 ffi 10 <A11
+josefinsans 500 ffl 60 <A11
+josefinsans 500 fft 0 <A11
+josefinsans 500 fff 88 <A11
+josefinsans 600 ff 0 <A12 >a28 >e25 >i8 >o25 >l66
+josefinsans 600 fi 0 <A12
+josefinsans 600 fl 0 <A12
+josefinsans 600 ffi 8 <A12
+josefinsans 600 ffl 66 <A12
+josefinsans 600 fft 0 <A12
+josefinsans 600 fff 97 <A12
+josefinsans 700 ff 0 <A15 >a30 >e30 >i2 >o30 >l85
+josefinsans 700 fi 0 <A15
+josefinsans 700 fl 0 <A15
+josefinsans 700 ffi 2 <A15
+josefinsans 700 ffl 85 <A15
+josefinsans 700 fft 0 <A15
+josefinsans 700 fff 122 <A15
+luckiestguy 400 fi 0 <o10 >a15 >o10 >)-13
+luckiestguy 400 fl 0 <o10 >t159 >y160 >"106 >'106 >?113
+luckiestguy 400 ffi 0 >a15 >o10 >)-13
+luckiestguy 400 ffl 0 >t159 >y159 >"106 >'106 >?113
+montserrat 300 ff 0 >i-3 >l-3
+montserrat 300 fi 0 <l-7 <r15 <A-5 <O5 >?-6
+montserrat 300 fl 0 <l-7 <r15 <A-5 <O5
+montserrat 300 ffi -3 >?-6
+montserrat 300 ffl -3
+montserrat 300 fff 0 >i-2 >l-2
+montserrat 400 fi 1 <l2 <r15 <A-5 <O5 >?-10
+montserrat 400 fl 1 <l2 <r15 <A-5 <O5
+montserrat 400 ffi -1 >?-10
+montserrat 400 ffl -1
+montserrat 500 ff 1
+montserrat 500 fi 0 <l13 <r15 <A-5 <O5 >?-14
+montserrat 500 fl 0 <l13 <r15 <A-5 <O5
+montserrat 500 ffi 0 >?-14
+montserrat 500 fft 1
+montserrat 500 fff 2
+montserrat 600 ff 0 >i-3 >l-3
+montserrat 600 fi 0 <l26 <r15 <A-5 <O5 >?-20
+montserrat 600 fl 0 <l26 <r15 <A-5 <O5
+montserrat 600 ffi -3 >?-20
+montserrat 600 ffl -3
+montserrat 600 fff 0 >i-3 >l-3
+montserrat 700 ff 0 >i-8 >l-8
+montserrat 700 fi 0 <l39 <r15 <A-5 <O5 >?-26
+montserrat 700 fl 0 <l39 <r15 <A-5 <O5
+montserrat 700 ffi -8 >?-26
+montserrat 700 ffl -8
+montserrat 700 fff 0 >i-8 >l-8
+montserrat 800 ff 0 >i-14 >l-14
+montserrat 800 fi 0 <l54 <r15 <A-5 <O5 >?-33
+montserrat 800 fl 0 <l54 <r15 <A-5 <O5
+montserrat 800 ffi -14 >?-33
+montserrat 800 ffl -14
+montserrat 800 fff 0 >i-14 >l-14
+montserrat 900 ff 0 >i-20 >l-20
+montserrat 900 fi 0 <l70 <r15 <A-5 <O5 >?-40
+montserrat 900 fl 0 <l70 <r15 <A-5 <O5
+montserrat 900 ffi -20 >?-40
+montserrat 900 ffl -20
+montserrat 900 fff 0 >i-20 >l-20
+nunito 400 fi -1 >t-8 >)-51 >?-23
+nunito 400 ffi -1 >t-8 >)-51 >?-23
+nunito 600 fl 1
+nunito 600 ffl 1
+nunito 800 fl 1
+nunito 800 ffl 1
+nunito 900 fl -1
+nunito 900 ffl -1
+oswald 300 ff 0 >i14 >l2
+oswald 300 fl 1
+oswald 300 ffi 14
+oswald 300 ffl 2
+oswald 300 fff 1
+oswald 400 ff 0 >i-16
+oswald 400 fl -1
+oswald 400 ffi -16
+oswald 400 ffl -1
+oswald 500 ff 0 >i-28 >l8
+oswald 500 ffi -27
+oswald 500 ffl 8
+oswald 500 fff -1
+oswald 600 ff 0 >i-33 >l14
+oswald 600 ffi -33
+oswald 600 ffl 14
+oswald 600 fff -1
+oswald 700 ff 0 >i-37 >l18
+oswald 700 ffi -38
+oswald 700 ffl 17
+oswald 700 fff -1
+patrickhand 400 ff 0 >i183 >l113
+patrickhand 400 fl 0 >l101
+patrickhand 400 ffi 183
+patrickhand 400 ffl 113
+patrickhand 400 fff 193
+roboto 300 ff 0 >i-83 >l-98
+roboto 300 fi 0 <r-14
+roboto 300 fl 0 <r-15
+roboto 300 ffi -83 <r-15
+roboto 300 ffl -98 <r-15
+roboto 300 fff 0 >i-84 >l-98
+roboto 400 ff 0 >i-97 >l-127
+roboto 400 fi 0 <r-15
+roboto 400 fl 0 <r-15
+roboto 400 ffi -97 <r-14
+roboto 400 ffl -126 <r-15
+roboto 400 fff 0 >i-97 >l-127
+roboto 500 ff 0 >i-90 >l-111
+roboto 500 fi 0 <r-20
+roboto 500 fl 0 <r-20
+roboto 500 ffi -91 <r-20
+roboto 500 ffl -111 <r-20
+roboto 500 fff 0 >i-91 >l-111
+roboto 700 ff 0 >i-79 >l-88
+roboto 700 fi 0 <r-20
+roboto 700 fl 0 <r-20
+roboto 700 ffi -79 <r-20
+roboto 700 ffl -88 <r-19
+roboto 700 fff 0 >i-80 >l-88
+roboto 900 ff 0 >i-66 >l-62
+roboto 900 fi 0 <r-20
+roboto 900 fl 0 <r-20
+roboto 900 ffi -66 <r-20
+roboto 900 ffl -62 <r-20
+roboto 900 fff 0 >i-66 >l-62
+robotocondensed 300 ff 0 >i-112 >l-127
+robotocondensed 300 fi 0 <r-14
+robotocondensed 300 fl 0 <r-14
+robotocondensed 300 ffi -111 <r-15
+robotocondensed 300 ffl -127 <r-15
+robotocondensed 300 fff 0 >i-111 >l-127
+robotocondensed 400 ff 0 >i-126 >l-154
+robotocondensed 400 fi 0 <r-15
+robotocondensed 400 fl 0 <r-14
+robotocondensed 400 ffi -126 <r-15
+robotocondensed 400 ffl -154 <r-15
+robotocondensed 400 fff 0 >i-126 >l-154
+robotocondensed 700 ff 0 >i-107 >l-115
+robotocondensed 700 fi 0 <r-20
+robotocondensed 700 fl 0 <r-21
+robotocondensed 700 ffi -107 <r-19
+robotocondensed 700 ffl -115 <r-20
+robotocondensed 700 fff 0 >i-107 >l-115
+sourcesanspro 300 fft -1
+sourcesanspro 300 fff -4
+sourcesanspro 400 fff 7
+sourcesanspro 600 fft -1
+sourcesanspro 600 fff 16
+sourcesanspro 700 fff 25
+sourcesanspro 900 fff 32
+specialelite 400 fi 0 >u56 >t56 >y93 >"51 >'51 >-118
+specialelite 400 fl 0 >u55 >t61 >y104 >"54 >'54 >-127
+specialelite 400 ffi 0 >u56 >t56 >y93 >"51 >'51 >-117
+specialelite 400 ffl 0 >u55 >t61 >y104 >"54 >'54 >-127
+ubuntu 400 fff -4
+ubuntu 500 ff 0 >l43
+ubuntu 500 ffl 43
+ubuntu 500 fff -4
+ubuntu 700 fff 3

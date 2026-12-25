@@ -26,6 +26,10 @@
 - `masses`, `groups`, `groups2`: PhysicalProperties of every material and what `new` takes, masses and
   centres of mass, collision groups by name and by ID, impulses and joints of parts.
 - `castgroups`: which collision groups every kind of cast and overlap query goes by.
+- `crates`: solid models that are let go at random turns: how many of twenty still move after
+  three seconds and how far they went, how many of ten stacks of three and five crates
+  stand, and how far prisms of sixteen sides roll. The test allows a sixth on how far they
+  tumble and a twentieth on how far they roll, and one stack of ten may tremble.
 - `lands`: how R15 and R6 characters land from 48 heights: the frame, height and speed
   that `StateChanged` finds them with, and the three frames after. The test takes heights
   within 0.06 studs and speeds within 2.4 studs a second.
@@ -73,6 +77,19 @@
   and regions, and where changed entries go.
 - `localized` and `localized2`: what labels show when their text is translated, as
   tables, names and places change, with rich text and rarer templates.
+- `sounds`, `soundsb` and `soundsf`: a Sound from its first id to its end: when it counts as
+  loaded, its properties and events in order, pausing, looping, regions, speeds, sounds in
+  tools, characters and odd places, `PlayLocalSound`, and the errors of its methods.
+- `turns`, `slips`, `libs`, `extras`, `aliases`: the order of what threads start, wait for,
+  defer and cancel; 280 common mistakes and their messages; the string, table, math, os,
+  utf8, buffer and DateTime libraries at their limits; members read by their old names.
+- `shown` and `later`: what print, warn and error leave in the log: how tables read, the
+  lines of a stack, when LogService and ScriptContext hear, and the warnings of
+  `WaitForChild`, `require` and modules that fail.
+- `chores` and `oddments`: Humanoid:MoveTo's ends, tools and the Backpack, teams, tags,
+  attributes, Debris, value objects, cameras and what services answer.
+- `views` and `screens` run in a LocalScript and ask the camera, `UserInputService`,
+  `StarterGui:GetCore` and `SetCore`, text boxes, scrolling and what a client may not call.
 - `archives` copies what is not archivable: a player's character clones to nil, a part left out of a model's clone, what pointed at it, starter scripts and interfaces, and lists all that Studio itself makes so.
 - `ctrls`, `acts`, `binds`, `clickc` and `seatk` use the default player scripts from a LocalScript: the methods, fields and answers of the PlayerModule's controls, the actions they and Roblox's interface bind, which keys walk when others are held or sunk, click-to-move's settings and a vehicle seat's controls. `simstates` turns humanoid states off on the server and on the client that runs the character, and reads Jump frame by frame.
 - `charsounds` lists the sounds of a character, and which play when it walks, jumps, falls, climbs, swims and dies. `reseat` sits a character down again after it left a seat.
@@ -81,3 +98,7 @@
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.
+- `nooks`: paths through two walls with a gap each, by the agent's radius, the room between
+  the walls, the width of the gaps and how far one lies past the other. `errands`: paths
+  over 72 layouts of crates, walls, rooms, stairs, low walls and houses with trees, drawn
+  after the rules were found, but for the one on turns, which came from `nooks` and these.

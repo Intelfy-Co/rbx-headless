@@ -436,6 +436,56 @@ return function(host, env)
 		table.insert(headless.savedPlaces, { PlaceId = id, SaveWithoutPublish = request.SaveWithoutPublish == true })
 	end)
 
+	-- The oldest way to save a place, of which nothing is left but a refusal unless
+	-- headless.savePlaceEnabled is true.
+	method("DataModel", "SavePlace", function(_, filter)
+		if filter ~= nil and not (typeof(filter) == "EnumItem" and filter.EnumType == Enum.SaveFilter) then
+			error(`Unable to cast {host.castName(filter)} to SaveFilter`, 0)
+		elseif game.PlaceId == 0 or headless.savePlaceEnabled ~= true then
+			error("Game:SavePlace placeID is not valid!", 0)
+		end
+		table.insert(headless.savedPlaces, { PlaceId = game.PlaceId, SaveWithoutPublish = false })
+		return true
+	end)
+
+	-- Finds which asset an old upload became, on Roblox's servers, which a run has not.
+	method("AssetService", "GetCreatorAssetID", function(_, id)
+		if id <= 0 then
+			error("creationID is not a valid number (should be a positive integer)", 0)
+		end
+		env.task.wait()
+		error("AssetService:GetCreatorAssetID error: HTTP unknown error (HttpError: DnsResolve)", 0)
+	end)
+
+	-- Texture maps from EditableImages, by the four names Studio knew on 2026-12-25. What
+	-- it makes of good ones is not documented and was not tried, as it may upload an asset.
+	local MAPS = { "TextureContent", "NormalMapContent", "MetalnessMapContent", "RoughnessMapContent" }
+	method("AssetService", "CreateTextureAsync", function(_, maps)
+		if type(maps) == "table" and #maps > 0 then
+			error("Unable to cast Array to Dictionary", 0)
+		end
+		local any = false
+		for key, content in maps do
+			if not table.find(MAPS, key) then
+				env.warn(`AssetService:CreateTextureAsync: Unknown content parameter: {key}`)
+				continue
+			end
+			local image = typeof(content) == "Content" and content.Object
+			if not (image and image.ClassName == "EditableImage") then
+				error(`AssetService:CreateTextureAsync: {key} value should be an EditableImage Content`, 0)
+			end
+			any = true
+		end
+		if not any then
+			error("AssetService:CreateTextureAsync: No Content Maps provided", 0)
+		end
+		env.task.wait()
+		if headless.textureContent == nil then
+			error("AssetService:CreateTextureAsync: set headless.textureContent to the Content it should return", 0)
+		end
+		return headless.textureContent
+	end)
+
 	-- DataModel content is an opaque copy in Roblox. Here it is Content from a
 	-- copy of the mesh or image, so it loads and displays the same way.
 	method("AssetService", "CreateDataModelContentAsync", function(_, content, options)

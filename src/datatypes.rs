@@ -230,6 +230,33 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             },
         )?,
     )?;
+    // Called before an instance leaves its parent. Roblox closes the gap in a parent of up to
+    // 20 children; in a larger one the last child takes the place of the one that leaves.
+    host.set(
+        "leavePlace",
+        lua.create_function(|_, inst: AnyUserData| {
+            let inst = *inst.borrow::<Instance>()?;
+            let parent = inst.with_dom(|dom| {
+                let parent = dom.get_by_ref(inst.dom_ref)?.parent();
+                let count = dom.get_by_ref(parent)?.children().len();
+                (count > 20 && parent != dom.root_ref()).then_some(parent)
+            });
+            if let Some(parent) = parent {
+                inst.with_dom_mut(|dom| {
+                    let children = dom.get_by_ref_mut(parent).unwrap().children();
+                    let last = children.len() - 1;
+                    let at = children.iter().position(|&child| child == inst.dom_ref);
+                    if let Some(at) = at.filter(|&at| at < last) {
+                        // rbx_dom_weak keeps the list private and offers no way to reorder it.
+                        // The tree is borrowed mutably here, so nothing else sees the list.
+                        let list = children.as_ptr().cast_mut();
+                        unsafe { std::ptr::swap(list.add(at), list.add(last)) };
+                    }
+                });
+            }
+            Ok(())
+        })?,
+    )?;
     // An operator of Vector2, Vector3 or CFrame that computes what it takes itself and hands any
     // other operands to a Luau function, or nil for the operators it does not cover.
     host.set(

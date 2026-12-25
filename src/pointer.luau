@@ -296,7 +296,7 @@ return function(host, env, parts)
 			return
 		end
 		local last, now = clicks[button], env.time()
-		local count = if last and now - last.at < 0.5 then last.count + 1 else 0
+		local count = if last and now - last.at < 0.5 - 1e-6 then last.count + 1 else 0
 		host.keep(clicks, button, { at = now, count = count })
 		if button.Active then
 			fire(button, "Activated", data, count)

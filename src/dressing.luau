@@ -8,6 +8,7 @@ return function(host, env)
 	local R15 = Enum.HumanoidRigType.R15
 	local UNKNOWN = Enum.AccessoryType.Unknown
 	local DEFAULT_FACE = "rbxasset://textures/face.png"
+	local DEFAULT_CLOTHES = { Shirt = 855777285, Pants = 867826313 }
 	local function fail(text)
 		error("Humanoid::ApplyDescription() " .. text, 0)
 	end
@@ -352,7 +353,15 @@ return function(host, env)
 					if sort == "body" then
 						rec = putBody(h, item)
 					elseif sort == "clothes" then
-						rec.inst = host.avatarAsset(item.id, item.class)
+						-- Any clothing will do, and what is none gets the default shirt or pants.
+						local wrong
+						rec.inst, wrong = host.avatarAsset(item.id, "CharacterAppearance")
+						local default = DEFAULT_CLOTHES[item.class]
+						if wrong and default then
+							host.logError(game, `Asset id {item.id} should reference a CharacterAppearance Instance`)
+							rec.inst = Instance.new(item.class)
+							rec.inst[item.class .. "Template"] = `http://www.roblox.com/asset/?id={default}`
+						end
 						local old = rec.inst and model:FindFirstChildOfClass(item.class)
 						if old then
 							old:Destroy()

@@ -72,12 +72,12 @@ return function(host, world, scene)
 		T.drop(id)
 	end
 	-- Makes the surfaces near a line that edits changed.
-	local function ensure(a, b, pad, ws)
+	local function ensure(a, b, pad, ws, cast)
 		local store = if ws then within(ws) else current
 		if not store.stale then
 			return
 		end
-		local gone, made, left = store.T.build(a, b, pad)
+		local gone, made, left = store.T.build(a, b, pad, cast == true)
 		store.stale = left
 		if not gone then
 			return
@@ -271,12 +271,29 @@ return function(host, world, scene)
 		return lo, size
 	end
 
+	-- Edits take about as long on os.clock as they took in Studio: a little for the call and
+	-- some nanoseconds for each voxel of the box that holds what is written.
+	local COST = {
+		Block = 9,
+		Ball = 8,
+		Cylinder = 8,
+		Wedge = 5,
+		FillRegion = 5,
+		ReplaceMaterial = 6,
+		WriteVoxels = 12,
+		PasteRegion = 1,
+	}
+	local function spend(what, size)
+		host.spend(3e-5 + size.X * size.Y * size.Z * COST[what] * 1e-9)
+	end
+
 	host.method("Terrain", "FillBall", function(t, at, r, mat)
 		if r ~= r then
 			error("Extents cannot be empty", 0)
 		end
 		wets(mat)
 		edited(t).fill("Ball", CFrame.new(at), Vector3.one * (2 * r), number(mat))
+		spend("Ball", Vector3.one * (r / 2))
 	end)
 	local function shaped(kind)
 		return function(t, cf, size, mat)
@@ -285,6 +302,7 @@ return function(host, world, scene)
 			end
 			wets(mat)
 			edited(t).fill(kind, cf, size, number(mat))
+			spend(kind, (cf.XVector:Abs() * size.X + cf.YVector:Abs() * size.Y + cf.ZVector:Abs() * size.Z) / 4)
 		end
 	end
 	host.method("Terrain", "FillBlock", shaped("Block"))
@@ -298,6 +316,7 @@ return function(host, world, scene)
 		local lo, size = grid(region, res, true)
 		wets(mat)
 		edited(t).fillRegion(lo, size, number(mat))
+		spend("FillRegion", size)
 	end)
 	-- Replacing Water changes a voxel's water, which becomes the new material only where
 	-- no solid shares the voxel; a solid replaced with Water takes the place of its water.
@@ -305,6 +324,7 @@ return function(host, world, scene)
 		local lo, size = grid(region, res)
 		wets(to)
 		edited(t).replace(lo, size, number(from), number(to))
+		spend("ReplaceMaterial", size)
 	end)
 	-- A crater empties the terrain within the blast radius, water aside.
 	function host.crater(ws, at, radius)
@@ -393,6 +413,7 @@ return function(host, world, scene)
 			host.hasWater = true
 		end
 		edited(t).write(lo, size, data)
+		spend("WriteVoxels", size)
 	end)
 	host.method("Terrain", "ReadVoxels", function(t, region, res)
 		local lo, size = grid(region, res)
@@ -752,6 +773,7 @@ return function(host, world, scene)
 		if copied then
 			into.paste(copied.cells, V(corner.X, corner.Y, corner.Z), if pasteEmpty then copied.size else nil)
 			host.hasWater = host.hasWater or copied.wet
+			spend("PasteRegion", copied.size)
 		end
 	end)
 	host.method("Terrain", "Clear", function(t)

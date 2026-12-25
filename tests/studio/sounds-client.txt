@@ -1,0 +1,9 @@
+loading = ~IsLoaded{--ZL 0} ~TimeLength{--ZL 0} Loaded(action_jump.mp3){--ZL 0} |at once --ZL 0 | --ZL 0
+play before it loads = ~IsLoaded{--ZL 0} ~TimeLength{--ZL 0} Loaded(impact_water.mp3){--ZL 0} Played(impact_water.mp3){--ZL 0} ~Playing{PI-L 0} |play PI-L 0 | PI-L 0.4
+play pause resume = Played(action_footsteps_plastic.mp3){--ZL 0} ~Playing{PI-L 0} Paused(action_footsteps_plastic.mp3){PI-L 0.4} ~Playing{--ZL 0.4} |pause --ZL 0.4 | --ZL 0.4 Resumed(action_footsteps_plastic.mp3){--ZL 0.4} ~Playing{PI-L 0.4} |resume PI-L 0.4 | PI-L 0.6 |resume PI-L 0.6 | PI-L 0.8
+speed 2 = Played(action_footsteps_plastic.mp3){--ZL 0} ~Playing{PI-L 0} | PI-L 1 | PI-L 1.3 | PI-L 1.3 | PI-L 1.3 |0 PI-L 1.3 | PI-L 1.3 |20 PI-L 1.3
+out of the world = | --Z- 0 | --Z- 0 ~Playing{PI-- 0} |play PI-- 0 | PI-- 0 ~IsLoaded{PI-L 0} ~TimeLength{PI-L 0} Loaded(action_footsteps_plastic.mp3){PI-L 0} |parent PI-L 0 | PI-L 0.4
+Playing before the parent = ~IsLoaded{PI-L 0} ~TimeLength{PI-L 0} Loaded(action_footsteps_plastic.mp3){PI-L 0} | PI-L 0 | PI-L 0.5
+Playing and TimePosition before the parent = ~IsLoaded{PI-L 2} ~TimeLength{PI-L 2} Loaded(action_footsteps_plastic.mp3){PI-L 2} | PI-L 2 Ended(action_footsteps_plastic.mp3){PI-L 0} | --ZL 0
+PlayLocalSound = true | --ZL 0 | --ZL 0
+PlayLocalSound errors = false:SoundService:PlayLocalSound expects a Sound object. false:SoundService:PlayLocalSound expects a Sound object. false:Unable to cast value to Object

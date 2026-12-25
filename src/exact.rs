@@ -3,7 +3,9 @@
 //! thousandth, so the hit is worked out again here to the last digit.
 use glam::DVec3 as D;
 use parry3d::{
+    bounding_volume::BoundingVolume,
     math::{Pose, Vector as V},
+    query::{Ray, RayCast},
     shape::{ConvexPolyhedron, Shape},
 };
 
@@ -46,6 +48,90 @@ fn into_cylinder(half: f64, radius: f64, p: D, d: D) -> Option<(f64, D)> {
     (enter <= leave && enter >= 0.).then_some((enter, normal))
 }
 
+/// Where a ray from outside enters a hull. One that runs along a side of it touches it,
+/// so rays do not slip between two hulls that share a side.
+fn into_hull(hull: &ConvexPolyhedron, p: V, d: V) -> Option<(f32, V)> {
+    let bounds = hull.local_aabb();
+    let slack = f64::from(bounds.extents().max_element()) * 1e-5;
+    let (points, corners) = (hull.points(), hull.vertices_adj_to_face());
+    let (from, along) = (wide(p), wide(d));
+    let length = along.length();
+    let (mut enter, mut leave, mut normal) = (f64::NEG_INFINITY, f64::INFINITY, V::ZERO);
+    for face in hull.faces() {
+        let n = wide(face.normal);
+        let on = wide(points[corners[face.first_vertex_or_edge as usize] as usize]);
+        let (out, speed) = (n.dot(from - on), n.dot(along));
+        if speed.abs() <= 1e-6 * length {
+            if out > slack {
+                return None;
+            }
+        } else if speed < 0. {
+            if -out / speed > enter {
+                (enter, normal) = (-out / speed, face.normal);
+            }
+        } else {
+            leave = leave.min((slack - out) / speed);
+        }
+    }
+    (enter <= leave && enter >= 0.).then_some((enter as f32, normal))
+}
+
+/// Where a ray from outside meets a block or a ball, whose middle is `mid` and whose sides
+/// point along `sides`: the distance, the normal and the place. Every step is rounded to
+/// 32 bits in the order that gives Studio's own digits, so do not rearrange it.
+pub fn surface(shape: &dyn Shape, sides: &[V; 3], mid: V, p: V, d: V) -> Option<(f32, V, V)> {
+    let dot = |a: V, b: V| a.x * b.x + a.y * b.y + a.z * b.z;
+    let out = |v: V| {
+        let row = |a: f32, b: f32, c: f32| a * v.x + b * v.y + c * v.z;
+        let [x, y, z] = sides;
+        V::new(row(x.x, y.x, z.x), row(x.y, y.y, z.y), row(x.z, y.z, z.z))
+    };
+    let into = |v: V| V::new(dot(sides[0], v), dot(sides[1], v), dot(sides[2], v));
+    let length = dot(d, d).sqrt();
+    let from = into(p - mid);
+    let along = into(d * (1. / length));
+    let (t, normal) = if let Some(b) = shape.as_cuboid() {
+        let half = b.half_extents;
+        let (mut enter, mut leave, mut normal) = (f32::NEG_INFINITY, f32::INFINITY, V::ZERO);
+        for i in 0..3 {
+            if along[i] == 0. {
+                if from[i].abs() > half[i] {
+                    return None;
+                }
+                continue;
+            }
+            let (way, over) = (along[i].signum(), 1. / along[i]);
+            let near = (-half[i] * way - from[i]) * over;
+            if near > enter {
+                (enter, normal) = (near, sides[i] * -way);
+            }
+            leave = leave.min((half[i] * way - from[i]) * over);
+        }
+        if enter > leave {
+            return None;
+        }
+        (enter, normal)
+    } else {
+        let r = shape.as_ball()?.radius;
+        let b = dot(from, along);
+        let under = b * b - (dot(from, from) - r * r);
+        if under < 0. {
+            return None;
+        }
+        let t = -b - under.sqrt();
+        let at = from + along * t;
+        // Only the length of the normal is found in 64 bits.
+        let long = wide(at).length();
+        (t, out(narrow(wide(at) / long)))
+    };
+    if !(t >= 0. && t < length) {
+        return None;
+    }
+    let at = out(from + along * t) + mid;
+    // A side that points straight along an axis has no negative zeros.
+    Some((t / length, normal + V::ZERO, at))
+}
+
 /// The first hit of a ray from outside the shape, as the part of `d` before it and the
 /// normal.
 pub fn ray(shape: &dyn Shape, pose: &Pose, p: V, d: V, limit: f32) -> Option<(f32, V)> {
@@ -62,7 +148,29 @@ pub fn ray(shape: &dyn Shape, pose: &Pose, p: V, d: V, limit: f32) -> Option<(f3
     if let Some(mesh) = shape.as_trimesh() {
         return crate::terrain::ray(mesh, p, d, limit);
     }
-    let hit = shape.cast_ray_and_get_normal(pose, &parry3d::query::Ray::new(p, d), limit, false)?;
+    if let Some(hull) = shape.as_convex_polyhedron() {
+        let turn = pose.rotation.inverse();
+        let (t, n) = into_hull(hull, pose.inverse_transform_point(p), turn * d)?;
+        return (t <= limit).then(|| (t, pose.rotation * n));
+    }
+    if let Some(all) = shape.as_compound() {
+        let (from, along) = (pose.inverse_transform_point(p), pose.rotation.inverse() * d);
+        let line = Ray::new(from, along);
+        let mut first: Option<(f32, V)> = None;
+        for ((at, piece), bounds) in all.shapes().iter().zip(all.aabbs()) {
+            let most = first.map_or(limit, |f| f.0);
+            if bounds
+                .loosened(1e-3)
+                .cast_local_ray(&line, most, true)
+                .is_some()
+                && let Some(hit) = ray(piece.as_ref(), at, from, along, most)
+            {
+                first = Some(hit);
+            }
+        }
+        return first.map(|(t, n)| (t, pose.rotation * n));
+    }
+    let hit = shape.cast_ray_and_get_normal(pose, &Ray::new(p, d), limit, false)?;
     Some((hit.time_of_impact, hit.normal))
 }
 

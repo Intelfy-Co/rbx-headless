@@ -401,7 +401,6 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	end
 
 	host.method("DataStoreService", "GetRequestBudgetForRequestType", function(self, requestType)
-		assert(self.Parent == game, "DataStores are server-only")
 		local own = if typeof(requestType) == "EnumItem" then typeRemaining(requestType.Name) else math.huge
 		return math.min(remaining(), own)
 	end)
@@ -422,7 +421,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 	end
 	host.method("DataStoreService", "SetRateLimitForRequestType", function(self, requestType, base, perPlayer)
-		assert(self.Parent == game, "DataStores are server-only")
+		if self.Parent ~= game then
+			error("DataStore can't be accessed from client", 0)
+		end
 		if typeof(requestType) ~= "EnumItem" or requestType.EnumType ~= Enum.DataStoreRequestType then
 			error("Unable to cast value to DataStoreRequestType", 2)
 		end
@@ -900,9 +901,18 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 			error(`DataStore {what} is too long`, 0)
 		end
 	end
+	-- With headless.published false they answer as in a place that was never published.
+	local function published(text)
+		if headless.published == false then
+			error(text or "You must publish this place to the web to access DataStore.", 0)
+		end
+	end
 	host.method("DataStoreService", "GetDataStore", function(self, name, scope, options)
 		checkName("name", name)
-		assert(self.Parent == game, "DataStores are server-only")
+		if self.Parent ~= game then
+			error("DataStore can't be accessed from client", 0)
+		end
+		published()
 		assert(
 			options == nil or (typeof(options) == "Instance" and options:IsA("DataStoreOptions")),
 			"GetDataStore options must be a DataStoreOptions"
@@ -925,13 +935,19 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	-- The default store, scope "u", is a store of its own and is not listed.
 	local globalStore
 	host.method("DataStoreService", "GetGlobalDataStore", function(self)
-		assert(self.Parent == game, "DataStores are server-only")
+		if self.Parent ~= game then
+			error("DataStore can't be accessed from client", 0)
+		end
+		published()
 		globalStore = globalStore or standardStore(nil, nil)
 		return globalStore
 	end)
 	-- Data stores that hold at least one key, by name across scopes.
 	host.method("DataStoreService", "ListDataStoresAsync", function(self, prefix, size, cursor)
-		assert(self.Parent == game, "DataStores are server-only")
+		if self.Parent ~= game then
+			error("DataStore can't be accessed from client", 0)
+		end
+		published()
 		prefix, cursor = prefix or "", cursor or ""
 		size = pageSize(size, 32)
 		request("ListDataStoresAsync")
@@ -973,9 +989,12 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		end
 	end
 	host.method("DataStoreService", "GetOrderedDataStore", function(self, name, scope)
-		assert(self.Parent == game, "DataStores are server-only")
+		if self.Parent ~= game then
+			error("DataStore can't be accessed from client", 0)
+		end
 		checkName("name", name)
 		checkName("scope", scope)
+		published()
 		scope = scope or "global"
 		orderedStores[scope] = orderedStores[scope] or {}
 		if orderedStores[scope][name] then
@@ -1135,9 +1154,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 	local messaging = { published = {}, dropped = 0, delay = 0 }
 	headless.messaging = messaging
 	local topics, subscriptions, publishes, subscribes, received, receivedAll = {}, {}, {}, {}, {}, {}
-	local function serverOnly(service, name)
+	local function serverOnly(service)
 		if service.Parent ~= game then
-			error("MessagingService:" .. name .. " can only be called from the server", 3)
+			error("MessagingService can only be executed by game server", 0)
 		end
 	end
 	local function message(topic, data)
@@ -1505,6 +1524,9 @@ return function(host, headless, clock, sleep, cancel, signal, serverTime)
 		return old ~= nil
 	end
 	local function structure(service, kind, list, name, class)
+		if headless.published == false then
+			error("You must publish this place to use MemoryStoreService.", 0)
+		end
 		if service.Parent ~= game then
 			fail("InvalidClientAccess", "MemoryStoreService must be called from server.")
 		end

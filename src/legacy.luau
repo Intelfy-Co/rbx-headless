@@ -12,6 +12,8 @@ return function(host, env, heartbeat)
 	-- DataModel, and then ends without its callback.
 	do
 		local running, connection = {}, nil
+		-- Those overridden since the last step, which hear of it then.
+		local overridden = {}
 		local TweenService = game:GetService("TweenService")
 		local function find(obj, key)
 			for i, t in running do
@@ -30,6 +32,11 @@ return function(host, env, heartbeat)
 			end
 		end
 		local function step(dt)
+			local gone = overridden
+			overridden = {}
+			for _, group in gone do
+				report(group, Enum.TweenStatus.Canceled)
+			end
 			for _, t in table.clone(running) do
 				local at = table.find(running, t)
 				if not at then
@@ -65,7 +72,7 @@ return function(host, env, heartbeat)
 				local old, i = find(obj, goal[1])
 				if old then
 					table.remove(running, i)
-					report(old.group, Enum.TweenStatus.Canceled)
+					table.insert(overridden, old.group)
 				end
 				table.insert(running, {
 					obj = obj,
@@ -99,6 +106,8 @@ return function(host, env, heartbeat)
 		method(class, "LoadAnimation", function(o, animation)
 			if animation == nil or not animation:IsA("Animation") then
 				error("LoadAnimation requires an Animation object", 0)
+			elseif animation.AnimationId == "" then
+				error("LoadAnimation requires the asset id to not be empty", 0)
 			end
 			local animator = o:FindFirstChildOfClass("Animator")
 			if not animator then
@@ -161,14 +170,6 @@ return function(host, env, heartbeat)
 			end)
 		end
 	end
-	-- The IDs, of those given, of the badges a user has.
-	method("BadgeService", "CheckUserBadgesAsync", function(service, userId, ids)
-		local list = {}
-		for i, badge in service:GetUserBadgesAsync(userId, ids) do
-			list[i] = badge.BadgeId
-		end
-		return list
-	end)
 	---- Player data and appearance
 	-- The data persistence before data stores: Studio takes every save, keeps nothing
 	-- and loads the defaults.
@@ -634,6 +635,9 @@ return function(host, env, heartbeat)
 		end
 	end
 	method("BadgeService", "IsDisabled", function(service, id)
+		if not (headless.badges or {})[id] then
+			error("Failed to retrieve badge information.", 2)
+		end
 		return not service:GetBadgeInfoAsync(id).IsEnabled
 	end)
 	method("BasePart", "GetRenderCFrame", function(p)
@@ -1008,7 +1012,9 @@ return function(host, env, heartbeat)
 			return world ~= nil and held[world] ~= nil and held[world][button.Value] == true
 		end)
 		-- A key changed on a client.
+		local boards = host.controllerKey
 		function host.controllerKey(world, key, down)
+			boards(world, key, down)
 			held[world] = held[world] or {}
 			if (held[world][key.Value] == true) == down then
 				return
@@ -1101,8 +1107,8 @@ return function(host, env, heartbeat)
 		end)
 		method("Dragger", "AxisRotate", function() end)
 	end
-	-- An impulse for each unit of the platform's own mass.
+	-- An impulse for each unit of mass of the assembly, so a rider's counts too.
 	method("SkateboardPlatform", "ApplySpecificImpulse", function(board, j)
-		board:ApplyImpulse(j * board.Mass)
+		board:ApplyImpulse(j * board.AssemblyMass)
 	end)
 end

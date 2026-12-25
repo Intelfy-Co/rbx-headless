@@ -1,0 +1,85 @@
+UserOwnsGamePassAsync() = ERR Argument 1 missing or nil
+UserOwnsGamePassAsync 1="x" = ERR Unable to cast string to User
+UserOwnsGamePassAsync 1=part = ERR Unable to cast Instance to User
+UserOwnsGamePassAsync 1={} = ERR Unable to cast Array to User
+UserOwnsGamePassAsync 2="x" = ERR Unable to cast string to int64
+UserOwnsGamePassAsync 2=part = ERR Unable to cast Instance to int64
+UserOwnsGamePassAsync 2={} = ERR Unable to cast Array to int64
+UserOwnsGamePassAsync 1 only = ERR Argument 2 missing or nil
+PlayerOwnsAssetAsync() = ERR Argument 1 missing or nil
+PlayerOwnsAssetAsync 1=true = ERR Unable to cast value to Object
+PlayerOwnsAssetAsync 1="x" = ERR Unable to cast value to Object
+PlayerOwnsAssetAsync 1=part = NEVER RETURNED
+PlayerOwnsAssetAsync 1={} = ERR Unable to cast value to Object
+PlayerOwnsAssetAsync 2=true = yields false
+PlayerOwnsAssetAsync 2="x" = ERR Unable to cast string to int64
+PlayerOwnsAssetAsync 2=part = ERR Unable to cast Instance to int64
+PlayerOwnsAssetAsync 2={} = ERR Unable to cast Array to int64
+PlayerOwnsAssetAsync 1 only = ERR Argument 2 missing or nil
+PromptPurchase() = ERR Argument 1 missing or nil
+PromptPurchase text = ERR Unable to cast value to Object
+PromptProductPurchase() = ERR Argument 1 missing or nil
+PromptProductPurchase text = ERR Unable to cast value to Object
+PromptGamePassPurchase() = ERR Argument 1 missing or nil
+PromptGamePassPurchase text = ERR Unable to cast value to Object
+PromptBundlePurchase() = ERR Argument 1 missing or nil
+PromptBundlePurchase text = ERR Unable to cast value to Object
+PromptPremiumPurchase() = ERR Argument 1 missing or nil
+PromptPremiumPurchase text = ERR Unable to cast value to Object
+PromptSubscriptionPurchase() = ERR Argument 1 missing or nil
+PromptSubscriptionPurchase text = ERR Unable to cast value to Object
+PromptBulkPurchase() = ERR Argument 1 missing or nil
+PromptBulkPurchase text = ERR Unable to cast value to Object
+PromptRobuxTransferAsync() = ERR Argument 1 missing or nil
+PromptRobuxTransferAsync text = ERR Unable to cast value to Object
+receipt set = ERR Can only register ProcessReceipt callback on server
+sub status = ERR Can only call GetUserSubscriptionStatusAsync from Script with RunContext = Server
+BindReceiptHandler = ERR BindReceiptHandler can only be called from the server
+award = false
+has = yields false
+check = yields {}
+PromptJoinAsync() = ERR Argument 1 missing or nil
+PromptJoinAsync text = ERR Unable to cast string to int64
+PromptJoinAsync {} = ERR Unable to cast Array to int64
+infos = yields [1x{DisplayName:string,HasVerifiedBadge:boolean,Id:number,Username:string}]
+policy = yields {AllowedExternalLinkReferences:{},AreAdsAllowed:boolean,ArePaidRandomItemsRestricted:boolean,IsContentSharingAllowed:boolean,IsEligibleToPurchaseCommerceProduct:boolean,IsEligibleToPurchaseSubscription:boolean,IsEndlessContentAutoplayAllowed:boolean,IsEndlessContentLoadAllowed:boolean,IsPaidItemTradingAllowed:boolean,IsPhotoToAvatarAllowed:boolean,IsSubjectToChinaPolicies:boolean,IsThirdPartyAccountLinkingAllowed:boolean}
+policy () = ERR Argument 1 missing or nil
+local data = nil
+arriving gui = nil
+setting = {a:number}
+place of = ERR TeleportService::GetPlayerPlaceInstanceAsync can only be called from the server.
+gui = 
+reserve = ERR TeleportService:ReserveServer can only be called by the server.
+TeleportAsync = ERR TeleportUnknown must be called from a Server
+Teleport 0 = ERR Cannot teleport to invalid place id. Aborting teleport.
+Teleport () = ERR Argument 1 missing or nil
+Teleport 0 p = ERR Cannot teleport to invalid place id. Aborting teleport.
+Teleport words = ERR Unable to cast string to int64
+rank () = ERR MarketplaceService:RankProductsAsync() must have at least one ProductIdentifier.
+rank odd = ERR MarketplaceService:RankProductsAsync(): Found Unsupported InfoType at index 1. Only GamePass and Product are currently supported.
+rank plain = ERR MarketplaceService:RankProductsAsync(): Invalid ProductIdentifier at index 1
+rank word = ERR MarketplaceService:RankProductsAsync(): ProductIdentifier at index 1 does not contain valid Id
+rank many = ERR MarketplaceService:RankProductsAsync() must have fewer than 50 ProductIdentifiers in the input.
+top () = ERR MarketplaceService:RecommendTopProductsAsync() must specify at least InfoType
+top odd = ERR MarketplaceService:RecommendTopProductsAsync(): Found Unsupported InfoType at index 0. Only GamePass and Product are currently supported.
+top word = ERR MarketplaceService:RecommendTopProductsAsync(): Invalid InfoType at index 0
+sub info = yields ERR Product info not found for subscription: EXP-1
+sub info x = ERR Invalid SubscriptionId
+sub details = ERR Can only call GetUserSubscriptionDetailsAsync from Script with RunContext = Server
+sub history = ERR Can only call GetUserSubscriptionPaymentHistoryAsync from Script with RunContext = Server
+roles = yields {IsMember:boolean,Roles:{}}
+brand = ERR PolicyService:CanViewBrandProjectAsync can only be called on the server
+policy other = ERR Instance was not a player
+levels = ERR MarketplaceService:GetUsersPriceLevelsAsync() can only be called on the server
+robloxsub = ERR Can only call GetRobloxSubscriptionDetailsAsync from Script with RunContext = Server
+get badges mine = yields {}
+prompt part = ERR MarketplaceService:PromptPurchase(): player should be of type Player.
+prompt part product = ERR MarketplaceService:PromptProductPurchase(): player should be of type Player.
+prompt part pass = ERR MarketplaceService:PromptGamePassPurchase(): player should be of type Player.
+details () = ERR Argument 1 missing or nil
+details part = ERR Argument 1 is invalid: expected 'Player' instance type
+details x = ERR Unable to cast string to int64
+spawn part = ERR Cannot teleport to invalid place id. Aborting teleport.
+instance = ERR Cannot teleport to invalid place id. Aborting teleport.
+private = ERR TeleportToPrivateServer can only be called from the server
+party = ERR TeleportPartyAsync must be called from a Server

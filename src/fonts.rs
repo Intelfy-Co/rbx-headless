@@ -13,8 +13,19 @@ use unicode_segmentation::UnicodeSegmentation;
 
 struct Face {
     height: f64,
+    // The part of the height that is the gap between lines.
+    gap: f64,
     advances: Vec<u16>,
     kerning: Vec<i16>,
+}
+
+// Letters joined into one glyph: how much wider that is than the letters apart, and by how
+// much more before and after some characters, in the font's units.
+struct Joined {
+    letters: &'static str,
+    wider: f64,
+    after: HashMap<char, f64>,
+    before: HashMap<char, f64>,
 }
 
 struct Fonts {
@@ -24,6 +35,8 @@ struct Fonts {
     names: HashMap<(String, u16, bool), usize>,
     // The advances of the small capitals a to z in the faces that have them.
     small: HashMap<usize, Vec<f64>>,
+    // The letters each face joins into one glyph.
+    joined: HashMap<usize, Vec<Joined>>,
     // Each face's name.
     called: Vec<(String, u16, bool)>,
 }
@@ -52,7 +65,7 @@ fn fonts() -> &'static Fonts {
                 })
                 .collect()
         };
-        let chars = table(take(width * 4));
+        let mut chars = table(take(width * 4));
         let kerned = table(take(square * 4));
         let mut names = HashMap::new();
         let (mut heights, mut called) = (Vec::new(), Vec::new());
@@ -65,10 +78,19 @@ fn fonts() -> &'static Fonts {
             called.push((family.clone(), weight, italic));
             names.insert((family, weight, italic), i);
         }
-        let faces = heights
+        let mut faces: Vec<Face> = heights
             .into_iter()
-            .map(|height| Face {
+            .zip(&called)
+            .map(|(height, (family, ..))| Face {
                 height,
+                gap: match family.as_str() {
+                    "arimo" => 67.0,
+                    "ubuntu" => 28.0,
+                    "guru" => 31.0,
+                    "accanthisadfstd" => 17.0,
+                    "permanentmarker" => 12.0,
+                    _ => 0.0,
+                },
                 advances: take(width * 2).chunks(2).map(short).collect(),
                 kerning: take(square * square * 2)
                     .chunks(2)
@@ -76,6 +98,21 @@ fn fonts() -> &'static Fonts {
                     .collect(),
             })
             .collect();
+        // Symbols and emoji look the same in every font. The list has the width in pixels
+        // of 64 in a row of size 100, whose letters are half a pixel larger.
+        for entry in include_str!("symbols.txt").split_whitespace() {
+            let (codes, wide) = entry.split_once('=').expect("a width");
+            let (from, to) = codes.split_once('-').unwrap_or((codes, codes));
+            let code = |x| u32::from_str_radix(x, 16).expect("a code");
+            let wide: f64 = wide.parse().expect("a number");
+            for c in (code(from)..=code(to)).filter_map(char::from_u32) {
+                chars.entry(c).or_insert(faces[0].advances.len());
+            }
+            for face in &mut faces {
+                let units = wide / 64. * face.height / 100.5;
+                face.advances.push(units.round() as u16);
+            }
+        }
         let mut small = HashMap::new();
         for line in include_str!("smallcaps.txt").lines() {
             let words: Vec<&str> = line.split(' ').collect();
@@ -87,7 +124,41 @@ fn fonts() -> &'static Fonts {
                 small.insert(*face, widths);
             }
         }
+        let mut joined: HashMap<usize, Vec<Joined>> = HashMap::new();
+        for line in include_str!("ligatures.txt").lines() {
+            let words: Vec<&'static str> = line.split(' ').collect();
+            if line.starts_with('#') || words.len() < 4 {
+                continue;
+            }
+            let Some(face) = words[1]
+                .parse()
+                .ok()
+                .and_then(|weight| names.get(&(words[0].to_string(), weight, false)))
+            else {
+                continue;
+            };
+            let beside = |mark: char| {
+                words[4..]
+                    .iter()
+                    .filter_map(|w| w.strip_prefix(mark))
+                    .filter_map(|w| {
+                        let c = w.chars().next()?;
+                        Some((c, w[c.len_utf8()..].parse().ok()?))
+                    })
+                    .collect()
+            };
+            joined.entry(*face).or_default().push(Joined {
+                letters: words[2],
+                wider: words[3].parse().unwrap_or(0.0),
+                after: beside('<'),
+                before: beside('>'),
+            });
+        }
+        for list in joined.values_mut() {
+            list.sort_by_key(|j| std::cmp::Reverse(j.letters.len()));
+        }
         Fonts {
+            joined,
             small,
             chars,
             kerned,
@@ -96,6 +167,28 @@ fn fonts() -> &'static Fonts {
             called,
         }
     })
+}
+
+impl Face {
+    // What a length in the font's units comes to in pixels at a size. A line's gap takes
+    // whole 64ths of a dot, the font is scaled so that the line is as high as it should
+    // be, by a factor with 16 binary places, and lengths are 64ths of a dot again.
+    fn pixels(&self, units: f64, size: f64) -> f64 {
+        self.scaled(units, size, 0.5)
+    }
+
+    // Kerning is rounded down instead of to the nearest.
+    fn kern(&self, units: f64, size: f64) -> f64 {
+        self.scaled(units, size, 0.0)
+    }
+
+    fn scaled(&self, units: f64, size: f64, up: f64) -> f64 {
+        let grid = 64.0 * DENSE.get();
+        let own = size / self.height;
+        let line = (self.height - self.gap) * own + (self.gap * own * grid - 1e-9).ceil() / grid;
+        let factor = (own * size / line * grid * 65536.0).round();
+        (units * factor / 65536.0 + up).floor() / grid
+    }
 }
 
 impl Fonts {
@@ -136,7 +229,6 @@ impl Fonts {
             0x3040..=0x30FF => '\u{3042}',
             0xAC00..=0xD7AF => '\u{AC00}',
             0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF => '\u{4E2D}',
-            0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x1F000.. => '\u{1F600}',
             0x2190..=0x25FF => '\u{2192}',
             _ => 'n',
         };
@@ -148,6 +240,7 @@ impl Fonts {
 }
 
 struct Run {
+    rich: bool,
     text: String,
     // Whether its small letters are small capitals.
     small: bool,
@@ -159,9 +252,30 @@ struct Run {
 
 struct Glyph {
     width: f64,
+    // How much of that is for the glyph after it.
+    kern: f64,
     line: f64,
     space: bool,
     newline: bool,
+    // Whether it is of rich text.
+    rich: bool,
+}
+
+// The script a letter is of, as a number, and none for signs, digits and pictures.
+fn script_of(c: char) -> Option<u32> {
+    if !c.is_alphabetic() || matches!(c as u32, 0x02B9..=0x02DF) {
+        return None;
+    }
+    Some(match c as u32 {
+        0..=0x02B8 | 0x1E00..=0x1EFF => 0,
+        0x0370..=0x03FF | 0x1F00..=0x1FFF => 1,
+        0x0400..=0x052F => 2,
+        0x3040..=0x309F => 3,
+        0x30A0..=0x30FF => 4,
+        0x2E80..=0x9FFF | 0xF900..=0xFAFF => 5,
+        0xAC00..=0xD7AF => 6,
+        other => 16 + other / 128,
+    })
 }
 
 fn glyphs(runs: &[Run]) -> Vec<Glyph> {
@@ -169,22 +283,33 @@ fn glyphs(runs: &[Run]) -> Vec<Glyph> {
     let mut out: Vec<Glyph> = Vec::new();
     for run in runs {
         let face = &fonts.faces[run.face];
-        // Advances are rounded to a 128th of a pixel.
-        let pixels = |units: f64| (units * run.scale / face.height * 128.0).round() / 128.0;
+        let pixels = |units: f64| face.pixels(units, run.scale);
         let mut last = None;
+        // Letters are kerned with what stands before them only in a stretch of their script.
+        // Signs and digits belong to the script before them, or at the start to none.
+        let mut script = None;
         for cluster in run.text.graphemes(true) {
             let c = cluster.chars().next().unwrap_or(' ');
+            let its = script_of(c);
+            if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
+                (script, last) = (None, None);
+            } else if its.is_some() && its != script {
+                (script, last) = (its, None);
+            }
             let mut glyph = Glyph {
                 width: 0.0,
+                kern: 0.0,
                 line: run.line,
                 space: matches!(c, ' ' | '\t' | '\u{3000}'),
                 newline: matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'),
+                rich: run.rich,
             };
             let index = fonts.index(c);
             if c == '\t' {
-                // A tab is four spaces, each rounded to half a pixel.
+                // A tab is four spaces, each rounded to a dot.
                 let space = face.advances[0] as f64 * run.scale / face.height;
-                glyph.width = 2.0 * (space * 2.0).round();
+                let dense = DENSE.get();
+                glyph.width = 4.0 * (space * dense).round() / dense;
             } else if let Some(i) = index {
                 glyph.width = pixels(face.advances[i] as f64);
             }
@@ -200,11 +325,50 @@ fn glyphs(runs: &[Run]) -> Vec<Glyph> {
             if let (Some(l), Some(r), Some(before)) = (last, kerned, out.last_mut()) {
                 let kern = face.kerning[l * fonts.kerned.len() + r];
                 if kern != 0 {
-                    before.width += pixels(kern as f64);
+                    before.kern = face.kern(kern as f64, run.scale);
+                    before.width += before.kern;
                 }
             }
             last = kerned;
             out.push(glyph);
+        }
+        // Letters the font joins take the room of the joined glyph.
+        let Some(list) = fonts.joined.get(&run.face).filter(|_| !run.small) else {
+            continue;
+        };
+        let text: Vec<&str> = run.text.graphemes(true).collect();
+        let first = out.len() - text.len();
+        let mut at = 0;
+        while at < text.len() {
+            let join = list.iter().find(|j| {
+                let end = at + j.letters.len();
+                end <= text.len()
+                    && text[at..end]
+                        .iter()
+                        .zip(j.letters.as_bytes())
+                        .all(|(c, l)| c.as_bytes() == [*l])
+            });
+            let Some(join) = join else {
+                at += 1;
+                continue;
+            };
+            let end = at + join.letters.len();
+            let near = |c: Option<&&str>, by: &HashMap<char, f64>| {
+                c.and_then(|c| by.get(&c.chars().next()?))
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            let before = at.checked_sub(1).and_then(|i| text.get(i));
+            // What leads up to the first letter is not kerned with it.
+            let before = before.filter(|_| {
+                let line = text[..at].iter().rev().take_while(|c| **c != "\n");
+                line.flat_map(|c| c.chars()).any(char::is_alphabetic)
+            });
+            let more = join.wider + near(before, &join.after) + near(text.get(end), &join.before);
+            if more != 0.0 {
+                out[first + end - 1].width += face.pixels(more, run.scale);
+            }
+            at = end;
         }
     }
     out
@@ -222,11 +386,18 @@ struct Lines {
     broken: bool,
 }
 
+thread_local! {
+    // How many dots a pixel of the interface has where the text is laid out: 2 on a
+    // client's screen, and 1 on a server, which has none.
+    static DENSE: std::cell::Cell<f64> = const { std::cell::Cell::new(2.0) };
+}
+
 // The width between two places in a text laid end to end. Roblox puts both at the
-// nearest half pixel, so a line's width depends a little on where it starts.
+// nearest dot, so a line's width depends a little on where it starts.
 fn between(from: f64, to: f64) -> f64 {
-    let half = |x: f64| (x * 2.0 + 0.5).floor() / 2.0;
-    half(to) - half(from)
+    let dense = DENSE.get();
+    let near = |x: f64| (x * dense + 0.5).floor() / dense;
+    near(to) - near(from)
 }
 
 // Lines break after spaces, which hang past the limit, and within a word only when it
@@ -269,8 +440,24 @@ fn lines(glyphs: &[Glyph], limit: f64, height: f64) -> Lines {
         }
         if glyphs[at].space {
             let alone = start == at && glyphs[at..].iter().all(|g| g.space);
-            if wide(start, at + 1) <= limit || forced || alone {
+            let own = forced && glyphs[at].rich && glyphs[at].width > limit;
+            if wide(start, at + 1) <= limit || (forced && !own) || alone {
                 at += 1;
+                continue;
+            }
+            if own {
+                // In rich text, spaces that no letter leaves room for take a line.
+                end!(at);
+                start = at;
+                while at < glyphs.len() && glyphs[at].space {
+                    at += 1;
+                }
+                end!(start);
+                (start, stop) = (at, at);
+                (fresh, forced) = (false, false);
+                if at == glyphs.len() {
+                    return out;
+                }
                 continue;
             }
             let kept = if forced { at } else { stop.max(start) };
@@ -328,26 +515,69 @@ fn lines(glyphs: &[Glyph], limit: f64, height: f64) -> Lines {
     out
 }
 
-// The width of a line cut to fit with an ellipsis: after the last whole word that
+// A line cut to fit with an ellipsis: how many of its glyphs are kept, how wide it is
+// then, and how much of that is the ellipsis. It is cut after the last whole word that
 // leaves room for it, unless the piece of the next word it drops, with the first letter
 // that does not fit, is wider than the line left. Then it is cut within that word. A
-// cut of 2 is made anywhere, after a space too.
-fn shortened(runs: &[Run], glyphs: &[Glyph], width: f64, cut: u8) -> f64 {
+// cut of 2 is made anywhere, after a space too; one before a space takes the space in and
+// has no ellipsis. Nor has a wrapped line whose words, up to `stop`, fit just without it.
+// The text before the line is `from` wide.
+fn shortened(
+    runs: &[Run],
+    glyphs: &[Glyph],
+    width: f64,
+    cut: u8,
+    stop: Option<usize>,
+    from: f64,
+) -> (usize, f64, f64) {
     let fonts = fonts();
-    let Some(run) = runs.first() else { return 0.0 };
+    let Some(run) = runs.first() else {
+        return (0, 0.0, 0.0);
+    };
     let face = &fonts.faces[run.face];
-    let dots = face.advances[fonts.chars[&'\u{2026}']] as f64 * run.scale / face.height;
-    let dots = (dots * 128.0).round() / 128.0;
+    let dots = face.pixels(face.advances[fonts.chars[&'\u{2026}']] as f64, run.scale);
+    let across = |reach: f64| between(from, from + reach);
+    let bare = |to: usize| {
+        let to = if cut == 2 && glyphs.get(to).is_some_and(|g| g.space) {
+            to + 1
+        } else {
+            to
+        };
+        let reach: f64 = glyphs[..to].iter().map(|g| g.width).sum();
+        (to, across(reach), 0.0)
+    };
+    // A letter is not kerned with one that is left out.
+    let ends = |reach: f64, i: usize| {
+        let kern = i.checked_sub(1).map_or(0.0, |i| glyphs[i].kern);
+        across(reach - kern + dots)
+    };
+    if let Some(stop) = stop.filter(|s| glyphs.get(*s).is_some_and(|g| g.space)) {
+        let reach: f64 = glyphs[..stop].iter().map(|g| g.width).sum();
+        if ends(reach, stop) > width && across(reach) <= width {
+            return bare(stop);
+        }
+    }
+    if cut > 2 {
+        // Rich text is cut after any letter.
+        let mut reach = 0.0;
+        let kept = glyphs.iter().enumerate().map_while(|(i, g)| {
+            reach += g.width;
+            let wide = across(reach + dots);
+            (!g.newline && wide <= width).then_some((i + 1, wide, dots))
+        });
+        return kept.last().unwrap_or((0, 0.0, 0.0));
+    }
     let (mut reach, mut best, mut word) = (0.0, None, None);
     let mut start = 0.0;
     for (i, g) in glyphs.iter().enumerate() {
-        if g.newline || reach + dots > width {
+        let wide = ends(reach, i);
+        if g.newline || wide > width {
             break;
         }
         if i > 0 && (cut == 2 || !glyphs[i - 1].space) {
-            best = Some(reach);
+            best = Some((i, wide, dots));
             if g.space {
-                word = Some(reach);
+                word = Some((i, wide, dots));
             }
         }
         reach += g.width;
@@ -355,16 +585,19 @@ fn shortened(runs: &[Run], glyphs: &[Glyph], width: f64, cut: u8) -> f64 {
             start = reach;
         }
     }
-    let word = word.filter(|word| cut == 1 && reach - start <= word + dots + 0.01);
-    let kept = word.or(best);
-    match kept {
-        Some(kept) => between(0.0, kept + dots),
-        None if dots <= width => between(0.0, dots),
-        None => 0.0,
+    let word = word.filter(|word| cut == 1 && reach - start <= word.1 + 0.01);
+    match word.or(best) {
+        Some((i, ..)) if cut == 2 && glyphs[i].space => bare(i),
+        Some(kept) => kept,
+        None if across(dots) <= width => (0, across(dots), dots),
+        None => (0, 0.0, 0.0),
     }
 }
 
 fn runs(list: &Table) -> Result<Vec<Run>> {
+    // Letters are one dot larger than their size.
+    let dense = list.get::<Option<f64>>("dense")?.unwrap_or(2.0);
+    DENSE.set(dense);
     list.sequence_values::<Table>()
         .map(|run| {
             let run = run?;
@@ -372,9 +605,10 @@ fn runs(list: &Table) -> Result<Vec<Run>> {
             Ok(Run {
                 text: run.get::<mlua::LuaString>(1)?.to_string_lossy(),
                 small: run.get::<Option<bool>>(5)?.unwrap_or(false),
+                rich: run.contains_key(4)?,
                 face: run.get(2)?,
                 line: size,
-                scale: size + 0.5,
+                scale: run.get::<Option<f64>>(6)?.unwrap_or(size) + 1.0 / dense,
             })
         })
         .collect()
@@ -446,33 +680,27 @@ fn order(line: &[&str]) -> Vec<(std::ops::Range<usize>, bool)> {
         .collect()
 }
 
-// How many lines fit in a height, and how high they are.
-fn fitting(found: &Lines, height: f64, spacing: f64) -> (usize, f64) {
+// How many lines fit in a height, and how high they are. A text that is cut short shows
+// one more when only the room between the lines is missing, and the line height counts
+// for the first line too when it is rich text.
+fn fitting(found: &Lines, height: f64, spacing: f64, cut: u8) -> (usize, f64) {
+    if cut > 2 {
+        let whole = fitting(found, height, spacing, 0);
+        if whole.0 == found.lines.len() {
+            return whole;
+        }
+    }
     let (mut shown, mut tall) = (0, 0.0);
     for line in &found.lines {
-        let next = line.height * if shown == 0 { 1.0 } else { spacing };
-        if shown > 0 && tall + next > height + 1e-3 {
+        let next = line.height * if shown == 0 && cut < 3 { 1.0 } else { spacing };
+        let near = matches!(cut, 1 | 2) && tall + line.height < height - 1e-3;
+        if shown > 0 && tall + next > height + 1e-3 && !near {
             break;
         }
         tall += next;
         shown += 1;
     }
     (shown, tall)
-}
-
-// Where a line that is cut short ends, how wide it is with its ellipsis, and how wide
-// that is.
-fn ellipsis(runs: &[Run], laid: &[Glyph], start: usize, limit: f64, cut: u8) -> (usize, f64, f64) {
-    let fonts = fonts();
-    let wide = shortened(runs, &laid[start..], limit, cut);
-    let (mut kept, mut reach) = (start, 0.0);
-    let face = &fonts.faces[runs[0].face];
-    let dot = face.advances[fonts.chars[&'\u{2026}']] as f64 * runs[0].scale / face.height;
-    while kept < laid.len() && between(0.0, reach + dot) + 1e-6 < wide {
-        reach += laid[kept].width;
-        kept += 1;
-    }
-    (kept, wide, dot)
 }
 
 // The lines a cursor can be on: the bytes a cursor on each can be before, how far along
@@ -485,7 +713,7 @@ fn rows(lua: &Lua, t: &Table) -> Result<Table> {
     let cut: u8 = t.get("cut")?;
     let laid = glyphs(&runs);
     let found = lines(&laid, limit, size);
-    let (shown, tall) = fitting(&found, height, spacing);
+    let (shown, tall) = fitting(&found, height, spacing, cut);
     let mut bytes = vec![0];
     for run in &runs {
         for cluster in run.text.graphemes(true) {
@@ -495,13 +723,17 @@ fn rows(lua: &Lua, t: &Table) -> Result<Table> {
     let out = lua.create_table()?;
     let mut top = 0.0;
     for (i, line) in found.lines[..shown].iter().enumerate() {
-        let high = line.height * if i == 0 { 1.0 } else { spacing };
+        let high = line.height * if i == 0 && cut < 3 { 1.0 } else { spacing };
         let last = i + 1 == shown;
         let (mut kept, mut wide) = (line.stop.min(laid.len()), line.width);
         let mut most = wide;
         if cut > 0 && ((last && shown < found.lines.len()) || wide > room.ceil()) {
             let dot;
-            (kept, wide, dot) = ellipsis(&runs, &laid, line.start, room, cut);
+            let stop = (found.lines.len() > 1).then(|| line.stop - line.start);
+            let mode = if cut > 2 { cut - 2 } else { cut };
+            let from = laid[..line.start].iter().map(|g| g.width).sum();
+            (kept, wide, dot) = shortened(&runs, &laid[line.start..], room, mode, stop, from);
+            kept += line.start;
             most = wide - dot;
         }
         let until = match found.lines.get(i + 1) {
@@ -551,7 +783,8 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
     let fonts = fonts();
     let laid = glyphs(&runs);
     let found = lines(&laid, limit, size);
-    let (shown, tall) = fitting(&found, height, spacing);
+    let cut: u8 = t.get("cut")?;
+    let (shown, tall) = fitting(&found, height, spacing, cut);
     // The characters after the first so many are only given room.
     let seen: Option<usize> = t.get("seen")?;
     let seen = seen.unwrap_or(usize::MAX);
@@ -575,12 +808,11 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
         }
     }
     let size_of = |run: &Run| run.scale / fonts.faces[run.face].height;
-    let cut: u8 = t.get("cut")?;
     let whole = shown == found.lines.len();
     let mut out = Vec::new();
     let mut top = ((boxed[3] - boxed[1]) / dense - tall) * down;
     for (i, line) in found.lines[..shown].iter().enumerate() {
-        let high = line.height * if i == 0 { 1.0 } else { spacing };
+        let high = line.height * if i == 0 && cut < 3 { 1.0 } else { spacing };
         // A line that is cut short ends in an ellipsis.
         let limit: f64 = t.get("room")?;
         let mut kept = line.stop.min(laid.len());
@@ -588,8 +820,12 @@ pub fn place(t: &Table) -> Result<Vec<Placed>> {
         let mut dots = None;
         if cut > 0 && ((i + 1 == shown && !whole) || line.width > limit.ceil()) {
             let dot;
-            (kept, wide, dot) = ellipsis(&runs, &laid, line.start, limit, cut);
-            dots = Some(dot);
+            let stop = (found.lines.len() > 1).then(|| line.stop - line.start);
+            let mode = if cut > 2 { cut - 2 } else { cut };
+            let from = laid[..line.start].iter().map(|g| g.width).sum();
+            (kept, wide, dot) = shortened(&runs, &laid[line.start..], limit, mode, stop, from);
+            kept += line.start;
+            dots = Some(dot).filter(|d| *d > 0.0);
         }
         // What is on a line shares the baseline of the highest of it.
         let ascent = drawn[line.start.min(drawn.len())..kept.max(line.start)]
@@ -756,27 +992,29 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
                 let runs = runs(&list)?;
                 let glyphs = glyphs(&runs);
                 let found = lines(&glyphs, width, size);
-                let (mut w, mut h, mut shown) = (0.0f64, 0.0, 0);
-                for line in &found.lines {
-                    let next = if shown == 0 {
-                        line.height
-                    } else {
-                        line.height * spacing
-                    };
-                    if shown > 0 && h + next > height + 1e-3 {
-                        break;
-                    }
-                    h += next;
-                    shown += 1;
-                }
-                // The lines that are cut off count for the width too.
+                let (shown, h) = fitting(&found, height, spacing, cut);
                 let whole = shown == found.lines.len();
-                for (i, line) in found.lines.iter().enumerate() {
+                // The lines that are cut off count for the width too, but not when an
+                // ellipsis stands for them, except in rich text.
+                let counted = if matches!(cut, 1 | 2) {
+                    shown
+                } else {
+                    found.lines.len()
+                };
+                let (mut w, mut from) = (0.0f64, 0.0);
+                for (i, line) in found.lines[..counted].iter().enumerate() {
                     let mut reach = line.width;
                     if cut > 0 && i + 1 == shown && !whole {
-                        reach = shortened(&runs, &glyphs[line.start..], width, cut);
+                        let stop = Some(line.stop - line.start);
+                        reach = shortened(&runs, &glyphs[line.start..], width, cut, stop, from).1;
                     }
                     w = w.max(reach);
+                    if let Some(next) = found.lines.get(i + 1) {
+                        from += glyphs[line.start..next.start]
+                            .iter()
+                            .map(|g| g.width)
+                            .sum::<f64>();
+                    }
                 }
                 Ok((
                     w.ceil(),
@@ -797,7 +1035,18 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
         "textShortened",
         lua.create_function(|_, (list, width, cut): (Table, f64, u8)| {
             let runs = runs(&list)?;
-            let w = shortened(&runs, &glyphs(&runs), width, cut);
+            let glyphs = glyphs(&runs);
+            if cut > 2 {
+                // Rich text does not count the ellipsis.
+                let mut reach = 0.0;
+                let kept = glyphs.iter().map_while(|g| {
+                    reach += g.width;
+                    let wide = between(0.0, reach);
+                    (!g.newline && wide <= width).then_some(wide)
+                });
+                return Ok(kept.last().unwrap_or(0.0).ceil());
+            }
+            let (_, w, _) = shortened(&runs, &glyphs, width, cut, None, 0.0);
             Ok(w.ceil())
         })?,
     )?;

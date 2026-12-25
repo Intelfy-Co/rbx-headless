@@ -40,6 +40,9 @@ return function(host, env)
 			function()
 				error("Unable to get property SerializedDefaultAttributes, type BinaryString", 0)
 			end,
+			function()
+				error("The current thread cannot write 'SerializedDefaultAttributes' (lacking capability NotAccessible)", 0)
+			end,
 		},
 	})
 	host.wrapIndex(game, function(index)

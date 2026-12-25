@@ -139,19 +139,17 @@ return function(host, env)
 		end
 		return false
 	end
-	-- Keys that Roblox's own interface keeps to itself, as Studio's virtual input says.
-	local KEPT = { Escape = 1, Tab = 1, F7 = 1, F9 = 1, ButtonStart = 1, Thumbstick1 = 1, ButtonB = 1, DPadUp = 1 }
-	local NUMBERS = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero" }
+	-- Keys that Roblox's own interface keeps to itself, as Studio's virtual input says: two
+	-- of them only while the interface that uses them is on. The backpack keeps none.
+	local KEPT = { Escape = 1, F7 = 1, F9 = 1, ButtonStart = 1, Thumbstick1 = 1, ButtonB = 1, DPadUp = 1 }
+	KEPT.Tab, KEPT.One = Type.PlayerList, Type.Captures
 	function host.coreKeeps(player, key)
-		if KEPT[key.Name] then
-			return true
+		local by = KEPT[key.Name]
+		if not by or by == 1 then
+			return by == 1
 		end
-		local slot = table.find(NUMBERS, key.Name)
-		local world = slot and worldOf(player)
-		if not world or not world:GetService("StarterGui"):GetCoreGuiEnabled(Type.Backpack) then
-			return false
-		end
-		return host.hotbar(world:GetService("Players").LocalPlayer)[slot] ~= nil
+		local world = worldOf(player)
+		return world ~= nil and world:GetService("StarterGui"):GetCoreGuiEnabled(by)
 	end
 
 	-- Objects, placed in units from the screen's corner or their parent's.
@@ -414,7 +412,7 @@ return function(host, env)
 		local open = s.pack and #list > 0
 		local slot = Color3.fromRGB(32, 32, 32)
 		local function draw(parent, tool, x, y, number)
-			local held = tool.Parent == character
+			local held = tool.Parent == character or host.binOn(me) == tool
 			local o = box(parent, x, y, 60, 60, if open then Color3.fromRGB(49, 49, 49) else slot, if open then 0 else 0.5)
 			if tool.TextureId ~= "" then
 				make("ImageLabel", o, 6, 6, 48, 48, { Image = tool.TextureId })

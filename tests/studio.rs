@@ -21,13 +21,16 @@ enum Ran {
     Client,
     Joined,
     JoinedDeferred,
+    // A LocalScript, with its client part in ReplicatedFirst and in StarterGui.
+    First,
     Paired,
     PairedDeferred,
     Touch(&'static str, &'static str),
     Streamed(&'static str, [u32; 4], u32),
 }
 use Ran::{
-    Client, Deferred, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed, Touch,
+    Client, Deferred, First, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed,
+    Touch,
 };
 
 // An iPhone 13: the screen's size, and the insets at its left, top, right and bottom,
@@ -38,7 +41,7 @@ const PHONE: Ran = Touch(
 );
 // A tenth generation iPad.
 const TABLET: Ran = Touch("Vector2.new(1179, 819) {}", "Vector2.new(819, 1179) {}");
-const FILES: [(&str, &str, Ran); 173] = [
+const FILES: [(&str, &str, Ran); 214] = [
     // The longest one goes first.
     ("chats", "chats", Paired),
     ("trees", "trees", Server),
@@ -74,6 +77,7 @@ const FILES: [(&str, &str, Ran); 173] = [
     ("bodies", "bodies", Server),
     ("rigs", "rigs", Server),
     ("hinges", "hinges", Server),
+    ("crates", "crates", Server),
     ("vehicles", "vehicles", Server),
     ("tweens", "tweens", Server),
     ("tracks", "tracks", Server),
@@ -92,6 +96,7 @@ const FILES: [(&str, &str, Ran); 173] = [
     ("bumps4", "bumps4", Joined),
     ("scales", "scales", Joined),
     ("scales2", "scales2", Joined),
+    ("screenscales", "screenscales", Joined),
     ("scales3", "scales3", Joined),
     ("tagging", "tagging", Joined),
     ("masses", "masses", Joined),
@@ -101,6 +106,40 @@ const FILES: [(&str, &str, Ran); 173] = [
     ("castgroups", "castgroups", Joined),
     ("regions4", "regions4", Joined),
     ("lands", "lands", Joined),
+    ("pivots", "pivots", Joined),
+    ("gorder", "gorder", Paired),
+    ("grays", "grays", Paired),
+    ("glabels", "glabels", Paired),
+    ("gwide", "gwide", Paired),
+    ("gscale", "gscale", Client),
+    ("gwrap", "gwrap", Client),
+    ("gscripts", "gscripts", Client),
+    ("gchars", "gchars", Client),
+    ("gfresh", "gfresh", Server),
+    ("sides", "sides", Joined),
+    ("sounds", "sounds", Paired),
+    ("soundsb", "soundsb", Paired),
+    ("soundsf", "soundsf", Paired),
+    ("sounds", "sounds-client", Client),
+    ("soundsb", "soundsb-client", Client),
+    ("soundsf", "soundsf-client", Client),
+    ("turns", "turns", Paired),
+    ("slips", "slips", Paired),
+    ("libs", "libs", Paired),
+    ("later", "later", Paired),
+    ("shown", "shown", Paired),
+    ("chores", "chores", Paired),
+    ("extras", "extras", Paired),
+    ("aliases", "aliases", Paired),
+    ("oddments", "oddments", Paired),
+    ("views", "views", Client),
+    ("screens", "screens", Client),
+    ("skates", "skates", Paired),
+    ("odds", "odds", Paired),
+    ("fronts", "fronts", Joined),
+    ("fronts2", "fronts2", Joined),
+    ("fronts4", "fronts4", Joined),
+    ("fronts3", "fronts3", Client),
     ("archives", "archives", Paired),
     ("reseat", "reseat", Paired),
     ("simstates", "simstates", Paired),
@@ -124,6 +163,11 @@ const FILES: [(&str, &str, Ran); 173] = [
     ("avat7", "avat7", Joined),
     ("avat8", "avat8", Joined),
     ("avat9", "avat9", Joined),
+    ("gedge", "gedge", Server),
+    ("nooks", "nooks", Joined),
+    ("errands", "errands", Joined),
+    ("starts", "starts", First),
+    ("qorder", "qorder", Server),
     ("regions5", "regions5", Joined),
     ("spawns", "spawns-deferred", JoinedDeferred),
     ("starters", "starters", Joined),
@@ -251,9 +295,24 @@ const FILES: [(&str, &str, Ran); 173] = [
     ("localized2", "localized2", Client),
 ];
 
+// These were recorded in a place with a floor around the origin, the new text chat and
+// some ModuleScripts in ReplicatedFirst: plaza.xml.
+const PLAZA: [&str; 14] = [
+    "sounds", "soundsb", "soundsf", "turns", "slips", "libs", "later", "shown", "chores", "extras",
+    "aliases", "oddments", "views", "screens",
+];
+
 // A place whose only script is the recorded one, as it was in Studio. The test holds
 // Studio's answers, so it can print the cases that are not the same to the letter.
-fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
+fn place(
+    source: &str,
+    client: &str,
+    answers: &str,
+    ran: Ran,
+    chat: bool,
+    plaza: Option<&str>,
+) -> String {
+    let version = u8::from(chat);
     let behavior = if matches!(ran, Deferred | JoinedDeferred | PairedDeferred) {
         "<token name=\"SignalBehavior\">2</token>"
     } else {
@@ -266,7 +325,7 @@ fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
     } else {
         String::new()
     };
-    let (service, class, open, close) = if ran == Client {
+    let (service, class, open, close) = if matches!(ran, Client | First) {
         let open = r#"<Item class="StarterPlayerScripts" referent="6"><Properties><string name="Name">StarterPlayerScripts</string></Properties>"#;
         ("StarterPlayer", "LocalScript", open, "</Item>")
     } else {
@@ -278,6 +337,15 @@ fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
 <Item class="StarterPlayerScripts" referent="8"><Properties><string name="Name">StarterPlayerScripts</string></Properties>
 <Item class="LocalScript" referent="9"><Properties><string name="Name">probeclient</string><ProtectedString name="Source"><![CDATA[{client}]]></ProtectedString></Properties></Item></Item></Item>"#
         )
+    } else if ran == First {
+        ["ReplicatedFirst", "StarterGui"]
+            .map(|at| {
+                format!(
+                    r#"<Item class="{at}" referent="{at}"><Properties><string name="Name">{at}</string></Properties>
+<Item class="LocalScript" referent="{at}1"><Properties><string name="Name">part</string><ProtectedString name="Source"><![CDATA[{client}]]></ProtectedString></Properties></Item></Item>"#
+                )
+            })
+            .concat()
     } else if ran == Client && !client.is_empty() {
         format!(
             r#"<Item class="ServerScriptService" referent="7"><Properties><string name="Name">ServerScriptService</string></Properties>
@@ -292,10 +360,20 @@ fn place(source: &str, client: &str, answers: &str, ran: Ran) -> String {
     } else {
         r#"<Item class="SpawnLocation" referent="1"><Properties><string name="Name">Baseplate</string><bool name="Anchored">true</bool><Vector3 name="size"><X>60</X><Y>4</Y><Z>60</Z></Vector3><CoordinateFrame name="CFrame"><X>-600</X><Y>20</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item>"#
     };
+    let world = plaza.map_or_else(
+        || {
+            format!(
+                r#"<Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}{streaming}</Properties>
+{ground}</Item>
+<Item class="TextChatService" referent="10"><Properties><string name="Name">TextChatService</string><token name="ChatVersion">{version}</token></Properties></Item>
+<Item class="Chat" referent="11"><Properties><string name="Name">Chat</string><bool name="LoadDefaultChat">{chat}</bool></Properties></Item>"#
+            )
+        },
+        str::to_owned,
+    );
     format!(
         r#"<roblox version="4">
-<Item class="Workspace" referent="0"><Properties><string name="Name">Workspace</string><float name="FallenPartsDestroyHeight">-500</float>{behavior}{streaming}</Properties>
-{ground}</Item>
+{world}
 <Item class="ServerStorage" referent="4"><Properties><string name="Name">ServerStorage</string></Properties>
 <Item class="StringValue" referent="5"><Properties><string name="Name">Studio</string><string name="Value"><![CDATA[{answers}]]></string></Properties></Item></Item>
 <Item class="{service}" referent="2"><Properties><string name="Name">{service}</string></Properties>
@@ -379,6 +457,15 @@ fn numbers(text: &str) -> (String, Vec<f64>) {
 // minus pi, and some print a NaN's sign.
 const RECORDED_HERE: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 
+// Cases that use a number past the largest whole one, such as string.rep("x", 1e300), or
+// the date of a year that Windows does not know.
+const TOO_LARGE: [(&str, &str); 5] = [
+    ("libs", "os and others"),
+    ("slips", "slip 204"),
+    ("libs", "string"),
+    ("libs", "string.format"),
+    ("libs", "utf8 and buffer"),
+];
 // What the processor and the C++ compiler decide: what infinity is as a whole number,
 // and which of a function's arguments is checked first.
 const DECIDED_BY_BUILD: [&str; 24] = [
@@ -451,6 +538,23 @@ fn falls(theirs: &str, mine: &str) -> bool {
             .all(|(i, (x, y))| (x - y).abs() <= if i % 2 == 0 { 0.06 } else { 2.4 })
 }
 
+// Whether solid models tumble, stack and roll alike: how far they get goes by chance, so
+// tumbles may differ by a sixth and rolls by a twentieth. One stack of ten may tremble.
+fn tumbles(name: &str, theirs: &str, mine: &str) -> bool {
+    let ((_, x), (_, y)) = (numbers(theirs), numbers(mine));
+    let ([x], [y]) = (&x[..], &y[..]) else {
+        return false;
+    };
+    (x - y).abs()
+        <= match name {
+            // On another processor the same twenty tumble another way.
+            _ if name.ends_with("went") => x / if RECORDED_HERE { 6. } else { 4. },
+            _ if name.starts_with("rolls") => x / 20.,
+            _ if name.ends_with("still") => 1.,
+            _ => 0.,
+        }
+}
+
 // Two answers from shortly before they part, since some are long lists.
 fn parting(a: &str, b: &str) -> (String, String) {
     let same = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
@@ -502,6 +606,8 @@ fn scripts_answer_as_they_did_in_studio() {
                         return out
                     end
                     local ours = cases(answers)
+                    -- What the scripts printed is not of interest.
+                    print('WHAT IT RECORDED')
                     -- On other processors many last digits differ, and one run prints at
                     -- most 64 KB, so only numbers further apart are compared below.
                     local function rough(lines)
@@ -542,7 +648,7 @@ fn scripts_answer_as_they_did_in_studio() {
                 read(&format!("{script}.luau"))
             );
             let (source, client) = match ran {
-                Paired | PairedDeferred | Touch(..) => {
+                First | Paired | PairedDeferred | Touch(..) => {
                     (source, read(&format!("{script}.client.luau")))
                 }
                 Streamed(client, _, seed) => (
@@ -559,7 +665,11 @@ fn scripts_answer_as_they_did_in_studio() {
             };
             let file = dir.join(format!("{recording}.rbxlx"));
             let answers = recorded(script, recording);
-            fs::write(&file, place(&source, &client, &answers, *ran)).unwrap();
+            // The others were taken without a chat window, or where none was in the way.
+            let chat = *recording == "chats";
+            let plaza = PLAZA.contains(script).then(|| read("plaza.xml"));
+            let text = place(&source, &client, &answers, *ran, chat, plaza.as_deref());
+            fs::write(&file, text).unwrap();
             let out = Command::new(env!("CARGO_BIN_EXE_rbx-headless"))
                 .args(["--timeout", "300"])
                 .args(match ran {
@@ -592,7 +702,7 @@ fn scripts_answer_as_they_did_in_studio() {
                                 .replace("UPRIGHT", &held(upright)),
                             )
                             .replace("ANSWERS", "loadstring(read)()")
-                    } else if *ran == Client {
+                    } else if matches!(ran, Client | First) {
                         report
                             .replace("VIEWPORT", "headless.viewport = Vector2.new(1529, 814)")
                             .replace(
@@ -619,7 +729,12 @@ fn scripts_answer_as_they_did_in_studio() {
         done
     };
     let runs: Vec<_> = thread::scope(|s| {
-        let workers: Vec<_> = (0..8).map(|_| s.spawn(worker)).collect();
+        // STUDIO_WORKERS lowers how many run at once on a busy computer.
+        let count = std::env::var("STUDIO_WORKERS")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(8);
+        let workers: Vec<_> = (0..count).map(|_| s.spawn(worker)).collect();
         workers
             .into_iter()
             .flat_map(|w| w.join().unwrap())
@@ -627,14 +742,17 @@ fn scripts_answer_as_they_did_in_studio() {
     });
     let mut wrong = String::new();
     for (script, recording, ran, out) in runs {
-        let ours = String::from_utf8_lossy(&out.stdout).into_owned();
+        // Windows may end its lines another way.
+        let ours = String::from_utf8_lossy(&out.stdout).replace('\r', "");
         assert!(out.status.success(), "{recording}: {ours}");
         // Without this a script that never answers would pass.
         if !ours.contains("compared") {
             wrong += &format!("{recording}: gave no answers\n{ours}\n");
             continue;
         }
-        let ours = answers(&ours);
+        // Between what the script printed and the run's own summary.
+        let ours = ours.rsplit("WHAT IT RECORDED").next().unwrap();
+        let ours = answers(ours.split("\nSimulation\t").next().unwrap());
         let recorded = answers(&recorded(script, recording));
         // The deferred recordings hold only the cases that deferring signals changes, and
         // `arguments` covers the methods that `operators` calls.
@@ -661,9 +779,11 @@ fn scripts_answer_as_they_did_in_studio() {
             (_, Client | Touch(..)) => 1e-4,
             _ => 1e-6,
         };
-        // `treads-near` was taken without the looks right after each move.
-        let whole =
-            !recording.ends_with("-deferred") && !["operators", "treads-near"].contains(&recording);
+        // `treads-near` was taken without the looks right after each move, and `fronts` tell
+        // what Roblox's servers answered in Studio alone.
+        let whole = !recording.ends_with("-deferred")
+            && !recording.starts_with("fronts")
+            && !["operators", "treads-near"].contains(&recording);
         for name in ours
             .keys()
             .filter(|name| whole && !recorded.contains_key(*name))
@@ -672,8 +792,8 @@ fn scripts_answer_as_they_did_in_studio() {
         }
         for (name, theirs) in recorded {
             if !RECORDED_HERE
-                && recording == "libraries"
-                && DECIDED_BY_BUILD.contains(&name.as_str())
+                && (recording == "libraries" && DECIDED_BY_BUILD.contains(&name.as_str())
+                    || TOO_LARGE.contains(&(recording, name.as_str())))
             {
                 continue;
             }
@@ -691,6 +811,8 @@ fn scripts_answer_as_they_did_in_studio() {
                         follows(a, b)
                     } else if recording == "lands" {
                         falls(a, b)
+                    } else if recording == "crates" {
+                        tumbles(&name, a, b)
                     } else {
                         same(a, b, slack)
                     }

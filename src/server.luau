@@ -155,15 +155,18 @@ math.randomseed(host.seed)
 -- handlers within the same 30 seconds. The DataModel then tears down, firing
 -- ServiceRemoving for each service.
 local closing, closers = signal(), 0
-method("DataModel", "BindToClose", function(_, fn)
-	closing:Connect(function()
+method("DataModel", "BindToClose", function(root, fn)
+	if root ~= game then
+		error("BindToClose can only be called on the server.", 0)
+	end
+	closing:Connect(function(reason)
 		closers += 1
-		fn()
+		fn(reason)
 		closers -= 1
 	end)
 end)
 function headless.close()
-	closing:fire()
+	closing:fire(Enum.CloseReason.DeveloperShutdown)
 	local waited = 0
 	while closers > 0 and waited < 30 do
 		waited += task.wait()
@@ -200,8 +203,42 @@ property("RunService", "Heartbeat", function()
 	return phases.beat
 end)
 local epoch = host.epoch or os.time()
+-- The clocks that go on while a script runs. The time of the frames stands still for the
+-- first reads in a frame, so scripts get even times. From then on each read takes what it
+-- took in Studio on 2026-12-25, so a loop that watches a clock ends. With --real-clock a
+-- script's own work counts from the frame's first read, and runs are no longer equal.
+-- The work in a frame stays on the clocks after it, so no wait seems shorter than it was.
+local stopwatch = os.clock
+local offset, work, frameAt, reads, began = 0, 0, 0, 0, stopwatch()
+local function frame()
+	local at = clock()
+	if at ~= frameAt then
+		offset += work
+		frameAt, work, reads, began = at, 0, 0, stopwatch()
+	end
+	return at + offset
+end
+-- What takes long in Studio puts the clocks ahead within a frame.
+function host.spend(seconds)
+	frame()
+	if not host.realClock then
+		work += seconds
+	end
+end
+local function now(cost)
+	local at = frame()
+	if host.realClock then
+		work = math.max(work, stopwatch() - began)
+	else
+		reads += 1
+		if reads > 1000 then
+			work += cost
+		end
+	end
+	return at + work
+end
 method("Workspace", "GetServerTimeNow", function()
-	return epoch + clock()
+	return epoch + now(1.17e-7)
 end)
 local waits = {}
 method("Instance", "WaitForChild", function(self, name, timeout)
@@ -215,6 +252,7 @@ method("Instance", "WaitForChild", function(self, name, timeout)
 	end
 	local start = clock()
 	local key = coroutine.running()
+	local warned = false
 	while true do
 		local child = self:FindFirstChild(name)
 		if child then
@@ -227,6 +265,12 @@ method("Instance", "WaitForChild", function(self, name, timeout)
 				return nil
 			end
 			error("Missing child " .. self:GetFullName() .. "." .. name, 2)
+		end
+		if not timeout and not warned and clock() - start >= 5 and host.running then
+			warned = true
+			host.warn(`Infinite yield possible on '{self:GetFullName()}:WaitForChild("{name}")'`)
+			local c = host.running()
+			host.logStack(if c and c.game then c.game else game, debug.traceback(nil, 2))
 		end
 		if not waits[key] then
 			waits[key] = { path = self:GetFullName() .. "." .. name, start = start, timeout = timeout }
@@ -473,14 +517,18 @@ local function callbackProperty(class, name, check)
 		end
 	end)
 end
-callbackProperty("MarketplaceService", "ProcessReceipt")
+callbackProperty("MarketplaceService", "ProcessReceipt", function(self)
+	if host.contextOf(self) then
+		error("Can only register ProcessReceipt callback on server", 0)
+	end
+end)
 eventProperty("MarketplaceService", "PromptGamePassPurchaseFinished")
 callbackProperty("BindableFunction", "OnInvoke")
 -- An invocation waits until a callback is set. Values are copied on their way in and
 -- out, and an error that is a table arrives as an empty message.
 local function answer(ok, ...)
 	if not ok then
-		error(if type((...)) == "table" then "" else (...), 0)
+		error(if type((...)) == "string" or type((...)) == "number" then (...) else "", 0)
 	end
 	return host.copyArgs(...)
 end
@@ -489,7 +537,18 @@ method("BindableFunction", "Invoke", function(self, ...)
 	while not host.callbackOf(self, "OnInvoke") do
 		host.callbackAssigned(self, "OnInvoke"):Wait()
 	end
-	return answer(pcall(host.callbackOf(self, "OnInvoke"), table.unpack(args, 1, args.n)))
+	local trace, at = nil, clock()
+	local results = table.pack(xpcall(host.callbackOf(self, "OnInvoke"), function(err)
+		trace = debug.traceback(nil, 2)
+		return err
+	end, table.unpack(args, 1, args.n)))
+	if trace and clock() == at then
+		-- The log has it too, whoever catches it, unless the function yielded before.
+		local dm = self:FindFirstAncestorOfClass("DataModel") or game
+		local err = if type(results[2]) == "string" then host.translate(results[2]) else results[2]
+		host.recordError(dm, err, trace)
+	end
+	return answer(table.unpack(results, 1, results.n))
 end)
 setupStores(host, headless, clock, sleep, task.cancel, signal, function()
 	return epoch + clock()
@@ -602,7 +661,9 @@ end
 
 local base = host.environment()
 local osLib = table.clone(os)
-osLib.clock = clock
+osLib.clock = function()
+	return now(2.67e-8)
+end
 osLib.time = function(date)
 	if date then
 		return os.time(date)
@@ -746,7 +807,7 @@ host.services(host, shared, heartbeat, signal)
 host.tools(host, shared)
 host.bodies(host, shared, host.bodiesText)
 host.globals(host, shared, function()
-	return epoch + clock()
+	return epoch + now(3.03e-7)
 end)
 host.watchChanges(host.styles(host, shared, host.isDestroyed))
 host.csg(host, shared)
@@ -777,6 +838,8 @@ host.coreGui(host, shared)
 host.modelScale(host, shared)
 host.controllers(host, shared)
 host.movers(host, shared)
+host.skateboards(host, shared)
+host.bins(host)
 host.animationCurves(host, shared)
 host.constrainedValues(host)
 host.matchmaking(host, shared)
@@ -795,7 +858,8 @@ host.touches(host, shared)
 host.status(host)
 host.descriptions(host)
 host.unreleased(host, shared)
-host.composition(host)
+host.legacyChat(host, headless, shared)
+host.composition(host, shared)
 -- Events wait for the next resumption point where the place asks for it, as Studio's
 -- templates do.
 do
@@ -823,9 +887,11 @@ function phases.onError(err, trace, co, owner)
 	end)
 end
 shared.tick = function()
-	return epoch + clock()
+	return epoch + now(2.67e-8)
 end
-shared.elapsedTime = clock
+function shared.elapsedTime()
+	return now(2.67e-8)
+end
 -- The capitalized ones are functions of their own.
 function shared.Wait(...)
 	return phases.wait(...)
@@ -837,7 +903,7 @@ function shared.Delay(...)
 	phases.delay(...)
 end
 function shared.ElapsedTime()
-	return clock()
+	return now(2.67e-8)
 end
 shared.Workspace = workspace
 shared.Game = game
@@ -849,37 +915,42 @@ end
 local server = { cache = {}, loading = {}, globals = host.plain or shared }
 -- Require by string inside a place, as Roblox resolves it: "./" starts at script.Parent, "../" at
 -- script.Parent.Parent, "@self/" at script and "@game/" at game; then "." stays, ".." goes up, a name is a child.
+local FAILED = "Requested module experienced an error while loading"
 local function locate(target, script, root)
-	local function fail(why)
-		local from = if typeof(script) == "Instance" then script:GetFullName() else "code with no script"
-		error('Cannot require "' .. target .. '" from ' .. from .. ": " .. why, 0)
-	end
 	if typeof(script) ~= "Instance" then
-		fail("pass a ModuleScript instead")
+		error(`Cannot require "{target}" from code with no script: pass a ModuleScript instead`, 0)
 	end
-	local head, rest = target:match("^([^/]*)/?(.*)$")
+	local function fail(why)
+		error(`error requiring "{target}": {why}`, 0)
+	end
+	local head, rest = string.match(target, "^([^/]*)/?(.*)$")
 	local node = script
-	if target:sub(1, 2) == "./" or target:sub(1, 3) == "../" then
-		node, rest = script.Parent or fail(script:GetFullName() .. " has no parent"), target
-	elseif head:lower() == "@game" then
+	if string.sub(target, 1, 2) == "./" or string.sub(target, 1, 3) == "../" then
+		node, rest = script.Parent or fail('could not get parent of component "."'), target
+	elseif string.lower(head) == "@game" then
 		node = root
-	elseif head:lower() ~= "@self" then
-		fail('expected a path starting with "./", "../", "@self/" or "@game/"')
+	elseif string.lower(head) ~= "@self" then
+		fail(
+			if string.sub(target, 1, 1) == "@"
+				then `{head} is not a valid alias`
+				else "require path must start with a valid prefix: ./, ../, or @"
+		)
 	end
-	for part in rest:gmatch("[^/]+") do
+	for part in string.gmatch(rest, "[^/]+") do
 		if part == ".." then
-			node = node.Parent or fail(node:GetFullName() .. " has no parent")
+			node = node.Parent or fail('could not get parent of component ".."')
 		elseif part ~= "." then
-			node = node:FindFirstChild(part) or fail(node:GetFullName() .. ' has no child "' .. part .. '"')
+			node = node:FindFirstChild(part) or fail(`could not resolve child component "{part}"`)
 		end
 	end
 	if not node:IsA("ModuleScript") then
-		fail(node:GetFullName() .. " is a " .. node.ClassName .. ", not a ModuleScript")
+		error(`Unable to require module from given path '{target}'`, 0)
 	end
 	return node
 end
 local function compile(src, name, script, path, isTest, context)
 	context = context or server
+	local group = host.memoryGroup and host.memoryGroup(script, src)
 	local cache, loading = context.cache, context.loading
 	local env = setmetatable({ script = script }, { __index = context.globals })
 	-- The default PlayerModule answers with the simulator's own controls.
@@ -898,7 +969,7 @@ local function compile(src, name, script, path, isTest, context)
 			local service = game:GetService("ServerScriptService")
 			local ok, allowed = pcall(host.rawGet, service, "LoadStringEnabled")
 			if env.game ~= game or not (ok and allowed) then
-				error("loadstring() is not available", 2)
+				error("loadstring() is not available", 0)
 			end
 		end
 		return host.loadstring(tostring(text), if name ~= nil then tostring(name) else tostring(text), env)
@@ -915,34 +986,90 @@ local function compile(src, name, script, path, isTest, context)
 			file, source = host.resolve(path, target)
 			key, label = file, file
 		else
-			if typeof(target) ~= "Instance" or not target:IsA("ModuleScript") then
+			if type(target) == "number" then
+				error(
+					`Downloading asset failed for asset id {target}.  Is the asset id correct and is the asset type "Model"?`,
+					0
+				)
+			elseif typeof(target) ~= "Instance" or not target:IsA("ModuleScript") then
 				error("Attempted to call require with invalid argument(s).", 0)
 			end
 			key, module, label = target, target, target:GetFullName()
 		end
-		if cache[key] ~= nil then
-			return cache[key]
+		-- One that another thread is still loading is waited for, unless it waits for
+		-- this very module itself.
+		local waits = context.waits
+		if not waits then
+			waits = {}
+			context.waits = waits
 		end
-		assert(not loading[key], "Circular require: " .. label)
-		loading[key] = true
-		local result = table.pack(pcall(function()
-			return compile(source or module.Source, label, module, file, false, context)()
-		end))
-		loading[key] = nil
+		local me = path or script
+		while cache[key] == nil and loading[key] do
+			local at = key
+			while at do
+				if at == me then
+					error("Requested module was required recursively", 0)
+				end
+				at = waits[at]
+			end
+			table.insert(loading[key], coroutine.running())
+			coroutine.yield()
+		end
+		local result = cache[key]
+		if not result then
+			local threads = {}
+			loading[key] = threads
+			if me then
+				waits[me] = key
+			end
+			local trace
+			result = table.pack(xpcall(function()
+				return compile(source or module.Source, label, module, file, false, context)()
+			end, function(err)
+				trace = debug.traceback(nil, 2)
+				return err
+			end))
+			loading[key] = nil
+			if me then
+				waits[me] = nil
+			end
+			-- A test hears the cause again each time. In the game the cause is logged, and
+			-- every require of the module says only that it failed, as in Studio.
+			if not result[1] and not (isTest or path) then
+				host.logError(context.game or game, tostring(host.translate(result[2])), trace)
+				result = { false, FAILED, n = 2 }
+			end
+			if result[1] or not (isTest or path) then
+				cache[key] = result
+			end
+			-- After the one that loaded it.
+			for _, co in threads do
+				task.defer(co)
+			end
+		end
 		if not result[1] then
-			error(label .. ": " .. tostring(result[2]), 2)
+			error(if isTest or path then label .. ": " .. tostring(result[2]) else FAILED, if isTest or path then 2 else 0)
+		elseif result.n ~= 2 then
+			error("Module code did not return exactly one value", 0)
 		end
-		assert(result.n == 2 and result[2] ~= nil, label .. " must return one non-nil value")
-		cache[key] = result[2]
 		return result[2]
 	end
 	local thread = coroutine.create(function()
 		setfenv(0, env)
+		if group then
+			host.setMemoryGroup(group)
+		end
 		return host.compile(src, name, env)
 	end)
 	local ok, result = coroutine.resume(thread)
 	if not ok then
 		error(result, 0)
+	end
+	if group and type(result) == "function" then
+		return function(...)
+			host.setMemoryGroup(group)
+			return result(...)
+		end
 	end
 	return result
 end
@@ -1180,6 +1307,7 @@ function headless.play(count, serverOnly)
 		host.defaultPlayerScripts()
 	end
 	local names = headless.boot()
+	host.oldChat(serverOnly)
 	host.joining = true
 	-- StarterCharacterScripts can contain ordinary server scripts as well.
 	workspace.DescendantAdded:Connect(function(obj)
@@ -1207,7 +1335,7 @@ function headless.play(count, serverOnly)
 		end
 	end
 	assert(
-		#names > 0 or #host.clientScripts > 0,
+		#names > 0 or #host.clientScripts > 0 or host.scriptsWait,
 		"No enabled scripts started. Check the script locations, client mode and player count."
 	)
 end
@@ -1220,7 +1348,7 @@ function headless.status()
 	end
 	table.sort(pending)
 	for obj in started do
-		if obj.Parent then
+		if obj.Parent and not host.defaultScript(obj) then
 			table.insert(names, obj:GetFullName())
 		end
 	end
@@ -1342,6 +1470,7 @@ end
 
 return function(src, name)
 	host.testSource = name
+	host.watchMemory(src)
 	local test = compile(src, name, nil, name, true)
 	run(function()
 		if host.play then

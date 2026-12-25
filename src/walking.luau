@@ -6,7 +6,7 @@
 -- reached with a little lag, and in the air by at most 8 radians a second.
 return function(host, parts, terrainParts)
 	local V, zero, up, flat = Vector3.new, Vector3.zero, Vector3.yAxis, Vector3.new(1, 0, 1)
-	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, ahead = 0.0201, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9, sink = Vector3.one * 0.03, late = 1.4, out = 0.7, sunk = 0.05, reach = 0.005, falling = { 5600, 180 } }
+	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, ahead = 0.0201, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 840, inertia = 1.05, upright = 854, steady = 72.6, sink = Vector3.one * 0.03, late = 1.4, out = 0.7, sunk = 0.05, reach = 0.005, falling = { 5600, 180 } }
 	-- The mean and the last velocity of a frame that goes from one velocity to another.
 	-- What the walk changes in a piece moves it half a piece's worth further. The first `free`
 	-- pieces leave the velocity alone.
@@ -81,7 +81,8 @@ return function(host, parts, terrainParts)
 			goal = part.CFrame:PointToWorldSpace(goal)
 		end
 		local delta = (goal - r.root.Position) * flat
-		local arrived = gone or delta.Magnitude <= math.max(1, r.root.AssemblyLinearVelocity.Magnitude / 16)
+		-- The dead never arrive, and give up when their time is over.
+		local arrived = not host.deceased(h) and (gone or delta.Magnitude <= math.max(1, r.root.AssemblyLinearVelocity.Magnitude / 16))
 		if arrived or now - r.sent > 8 - 1e-4 then
 			r.goal, r.part, r.dir = nil, nil, zero
 			h.MoveToFinished:fire(arrived)
@@ -137,7 +138,7 @@ return function(host, parts, terrainParts)
 			return true
 		end
 		local hits = host.cast(head.Position, up * WALK.headway, 0)
-		for i = 1, #hits, 3 do
+		for i = 1, #hits, 4 do
 			local part = parts[hits[i]]
 			if part and part.CanCollide and not part:IsDescendantOf(h.Parent) then
 				return false
@@ -303,10 +304,10 @@ return function(host, parts, terrainParts)
 	-- The ground at most `reach` below the feet.
 	function WALK.below(h, p, stand, reach)
 		local list, own = host.cast(p, V(0, -stand - reach, 0), 0), host.mover(h).Parent
-		for i = 1, #list, 3 do
+		for i = 1, #list, 4 do
 			local part = parts[list[i]]
 			if part and (part.CanCollide or terrainParts[list[i]]) and not part:IsDescendantOf(h.Parent) and not (own and part:IsDescendantOf(own)) then
-				local at = p - V(0, (stand + reach) * list[i + 1], 0)
+				local at = list[i + 3]
 				return part, host.terrainMaterial(list[i], at) or part.Material, at.Y
 			end
 		end
@@ -332,6 +333,121 @@ return function(host, parts, terrainParts)
 			return if r.state == S.Freefall then S.Running else nil
 		end
 		return if r.lost > 0.1 + 1e-6 and (r.state == S.Running or r.state == S.RunningNoPhysics) then S.Freefall else nil
+	end
+	-- Where the footprints of two characters touch, seen from above: the way from the first
+	-- to the second, and up to two points with the gap there. `between` is from the middle
+	-- of the first to that of the second, and `ha` and `hb` are half their sizes.
+	function WALK.touch(a, b, between, ha, hb)
+		local most, n, owner = -math.huge, nil, nil
+		for i, axis in { a.right, a.back, b.right, b.back } do
+			local dist = between:Dot(axis)
+			local ra = ha.X * math.abs(a.right:Dot(axis)) + ha.Z * math.abs(a.back:Dot(axis))
+			local rb = hb.X * math.abs(b.right:Dot(axis)) + hb.Z * math.abs(b.back:Dot(axis))
+			local apart = math.abs(dist) - ra - rb
+			if apart > most + 1e-4 then
+				most, n, owner = apart, if dist < 0 then -axis else axis, i
+			end
+		end
+		-- The side of one lies along `t`; the nearest side of the other is cut to its length.
+		local first = owner <= 2
+		local one, other, h, g = a, b, ha, hb
+		local out, middle = n, between
+		if not first then
+			one, other, h, g, out, middle = b, a, hb, ha, -n, -between
+		end
+		local wide = owner % 2 == 1
+		local t, deep, long = if wide then one.back else one.right, if wide then h.X else h.Z, if wide then h.Z else h.X
+		local x, z = other.right:Dot(out), other.back:Dot(out)
+		local face, side, away, half
+		if math.abs(x) > math.abs(z) then
+			face, side, away, half = other.right * -math.sign(x), other.back, g.X, g.Z
+		else
+			face, side, away, half = other.back * -math.sign(z), other.right, g.Z, g.X
+		end
+		local at = middle + face * away
+		local slope, start = side:Dot(t), at:Dot(t)
+		local list = {}
+		for _, end_ in { -half, half } do
+			local along = start + slope * end_
+			local cut = math.clamp(along, -long, long)
+			local point = at + side * (if math.abs(slope) > 1e-4 then end_ + (cut - along) / slope else end_)
+			table.insert(list, { point = if first then point else point + between, gap = point:Dot(out) - deep })
+		end
+		return most, n, list
+	end
+	-- What `press` does, for characters that touch each other: each is pushed on by its
+	-- walk, turned by where it is touched and turned back by AutoRotate, as Studio showed
+	-- on 2026-12-25. So two that meet off their middles turn until they slip past.
+	-- A body has its velocity `x`, `z`, the one it walks at `tx`, `tz`, its `spin`, what is
+	-- `left` to turn, whether it has just stopped climbing (`free`), its inverse mass `w` and the inverse of its inertia `i`. A contact
+	-- has the bodies `a` and `b`, the way `nx`, `nz` from one to the other, the arms to
+	-- the point from both middles, the `gap` and the friction `rub`.
+	function WALK.meet(bodies, contacts, dt)
+		local piece = dt / WALK.pieces
+		-- It pushes with 840 studs a second squared of its own mass, which moves one twice as
+		-- heavy at 2.8 to 3.6 studs a second and one ten times as heavy at 0.5.
+		local share, cap = math.min(1, WALK.gain * piece), WALK.drive * piece
+		local upright, steady = WALK.upright * piece, 1 + WALK.steady * piece
+		for _, c in contacts do
+			-- How a push along the way, and one across it, turns each: x of `up:Cross(arm)`
+			-- is the arm's z, and z of it is minus the arm's x.
+			c.na, c.nb = c.az * c.nx - c.ax * c.nz, c.bz * c.nx - c.bx * c.nz
+			c.ta, c.tb = -c.az * c.nz - c.ax * c.nx, -c.bz * c.nz - c.bx * c.nx
+			local a, b = c.a, c.b
+			c.kn = a.w + b.w + c.na * c.na * a.i + c.nb * c.nb * b.i
+			c.kt = a.w + b.w + c.ta * c.ta * a.i + c.tb * c.tb * b.i
+		end
+		for piece_ = 1, WALK.pieces do
+			for _, b in bodies do
+				local gain = if b.free and piece_ <= 2 then 0 else share
+				local x, z = (b.tx - b.x) * gain, (b.tz - b.z) * gain
+				local size = math.sqrt(x * x + z * z)
+				if size > cap and not b.free then
+					x, z = x * cap / size, z * cap / size
+				end
+				b.x += x
+				b.z += z
+				b.spin = (b.spin + (if b.left then upright * (b.left - b.turned) else 0)) / steady
+			end
+			for _, c in contacts do
+				c.push, c.drag = 0, 0
+			end
+			for _ = 1, 4 do
+				for _, c in contacts do
+					local a, b, nx, nz = c.a, c.b, c.nx, c.nz
+					local closing = (a.x - b.x) * nx + (a.z - b.z) * nz + a.spin * c.na - b.spin * c.nb
+					local push = math.max(0, c.push + (closing - math.max(0, c.gap) / piece) / c.kn)
+					local more = push - c.push
+					c.push = push
+					a.x -= nx * more * a.w
+					a.z -= nz * more * a.w
+					a.spin -= c.na * more * a.i
+					b.x += nx * more * b.w
+					b.z += nz * more * b.w
+					b.spin += c.nb * more * b.i
+					local tx, tz = -nz, nx
+					local slide = (a.x - b.x) * tx + (a.z - b.z) * tz + a.spin * c.ta - b.spin * c.tb
+					local drag = math.clamp(c.drag + slide / c.kt, -c.rub * push, c.rub * push)
+					more = drag - c.drag
+					c.drag = drag
+					a.x -= tx * more * a.w
+					a.z -= tz * more * a.w
+					a.spin -= c.ta * more * a.i
+					b.x += tx * more * b.w
+					b.z += tz * more * b.w
+					b.spin += c.tb * more * b.i
+				end
+			end
+			for _, c in contacts do
+				local a, b = c.a, c.b
+				c.gap -= ((a.x - b.x) * c.nx + (a.z - b.z) * c.nz + a.spin * c.na - b.spin * c.nb) * piece
+			end
+			for _, b in bodies do
+				b.mx += b.x * piece
+				b.mz += b.z * piece
+				b.turned += b.spin * piece
+			end
+		end
 	end
 	-- A frame's turn toward a heading, as the new rotation about the vertical axis.
 	function WALK.face(r, root, dir, dt, airborne)

@@ -271,7 +271,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		local copies = replica:GetChildren()
 		for i, child in children do
 			local clone = copies[i]
-			if hidden(c, child) then
+			if not clone then
+				-- It came since the copy was made: the next sync brings it.
+				break
+			elseif hidden(c, child) then
 				clone:Destroy()
 			else
 				mirror(c, child, clone)
@@ -482,10 +485,6 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		for _, player in players:GetPlayers() do
 			local target = c.forward[player]
 			if target then
-				local team = player.Team and c.forward[player.Team]
-				if target.Team ~= team then
-					target.Team = team
-				end
 				for _, key in { "TeamColor", "Neutral" } do
 					if target[key] ~= player[key] then
 						target[key] = player[key]
@@ -663,7 +662,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			os = table.clone(shared.os),
 			time = shared.time,
 			tick = shared.tick,
-			elapsedTime = shared.time,
+			elapsedTime = shared.elapsedTime,
 			Game = world,
 			Workspace = world:GetService("Workspace"),
 			math = clientMath,
@@ -881,11 +880,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		if not p then
 			return
 		end
-		local function startUnder(root, locals)
-			if not root then
-				return
-			end
+		local function under(root, locals)
 			local scripts = {}
+			if not root then
+				return scripts
+			end
 			for _, s in root:GetDescendants() do
 				if
 					not c.started[s]
@@ -898,7 +897,10 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			table.sort(scripts, function(a, b)
 				return a:GetFullName() < b:GetFullName()
 			end)
-			for _, s in scripts do
+			return scripts
+		end
+		local function startUnder(root, locals)
+			for _, s in under(root, locals) do
 				if s.Parent and not s.Disabled and not c.started[s] then
 					c.started[s] = true
 					if not host.defaultScript(s) then
@@ -919,9 +921,23 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		startUnder(c.game:GetService("ReplicatedStorage"), false)
 		startUnder(c.game:GetService("Workspace"), false)
 		startUnder(p:FindFirstChild("PlayerScripts"), true)
+		-- What spawns with the character starts once a frame has been drawn.
+		if c.undrawn then
+			for _, root in { p:FindFirstChild("PlayerGui") or false, p:FindFirstChild("Backpack") or false, p.Character or false } do
+				for _, s in under(root, true) do
+					host.scriptsWait = host.scriptsWait or not host.defaultScript(s)
+				end
+			end
+			return
+		end
 		startUnder(p:FindFirstChild("PlayerGui"), true)
 		startUnder(p:FindFirstChild("Backpack"), true)
 		startUnder(p.Character, true)
+	end
+	function host.firstDrawn(c)
+		if c.started then
+			startCopies(c)
+		end
 	end
 	-- Roblox's default camera scripts, in the Classic camera's Custom mode, bound at
 	-- the Camera render priority. The camera follows CameraSubject at the zoom
@@ -1750,6 +1766,17 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 				local root = humanoid and humanoid.RootPart
 				override = if root then (root.CFrame * INITIAL).LookVector else INITIAL.LookVector
+				c.faced = root and { root = root, look = root.CFrame.LookVector, frames = 2 }
+			elseif c.faced then
+				-- In Studio a new character comes with what the server did to it in the frame
+				-- after, so the camera also follows a turn from then.
+				local faced = c.faced
+				faced.frames -= 1
+				if faced.look:Dot(faced.root.CFrame.LookVector) < 0.97 then
+					faced.look = faced.root.CFrame.LookVector
+					override = (faced.root.CFrame * INITIAL).LookVector
+				end
+				c.faced = if faced.frames > 0 then faced else nil
 			end
 			local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 			local subject = cam.CameraSubject
@@ -3126,7 +3153,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			return parent ~= nil and (parent == p.Character or (parent:IsA("Backpack") and parent.Parent == p))
 		end
 		local function arrive(tool)
-			if tool:IsA("Tool") and not table.find(slots, tool) then
+			if (tool:IsA("Tool") or tool.ClassName == "HopperBin") and not table.find(slots, tool) then
 				table.insert(slots, tool)
 			end
 		end
@@ -3143,6 +3170,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				table.clear(slots)
 				return nil
 			end
+			host.bins.forget(c, function(parent)
+				return owns(p, parent)
+			end)
 			for i = #slots, 1, -1 do
 				if not owns(p, slots[i].Parent) then
 					table.remove(slots, i)
@@ -3187,6 +3217,7 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 				return
 			end
 			if not index then
+				host.bins.off(c)
 				local tool = character:FindFirstChildOfClass("Tool")
 				if tool and tool.CanBeDropped then
 					tool.Parent = world:GetService("Workspace")
@@ -3197,6 +3228,16 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			if not tool or not world:GetService("StarterGui"):GetCoreGuiEnabled(Enum.CoreGuiType.Backpack) then
 				return
 			end
+			if tool.ClassName == "HopperBin" then
+				if c.bin and c.bin.bin == tool then
+					host.bins.off(c)
+				else
+					h:UnequipTools()
+					host.bins.on(c, tool)
+				end
+				return
+			end
+			host.bins.off(c)
 			if tool.Parent == character then
 				h:UnequipTools()
 			else
@@ -3212,6 +3253,11 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 		end
 		c.syncHotbar()
 		return c.hotbar
+	end
+	-- The HopperBin that a client's backpack has on.
+	function host.binOn(me)
+		local c = clients[host.original(me)]
+		return c and c.bin and c.bin.bin
 	end
 	function host.clientRuns(player)
 		local c = clients[player]
@@ -3778,7 +3824,9 @@ return function(host, headless, compile, shared, task, testTask, within, signal,
 			end
 		end
 		if not host.isDestroyed(copy) and not entry.apart then
+			host.arriving = true
 			copy.Parent = dest
+			host.arriving = nil
 		end
 		refsIn(c, obj, copy)
 		return obj:IsA("BaseScript")

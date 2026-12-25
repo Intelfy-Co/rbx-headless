@@ -1,0 +1,177 @@
+GetProductInfo() = ERR Argument 1 missing or nil
+GetProductInfo 1="x" = ERR Unable to cast string to int64
+GetProductInfo 1=part = ERR Unable to cast Instance to int64
+GetProductInfo 1={} = ERR Unable to cast Array to int64
+GetProductInfo 2=true = ERR Unable to cast bool to InfoType
+GetProductInfo 2="x" = ERR Unable to cast string to InfoType
+GetProductInfo 2=part = ERR Unable to cast Instance to InfoType
+GetProductInfo 2={} = ERR Unable to cast Array to InfoType
+GetProductInfoAsync() = ERR Argument 1 missing or nil
+GetProductInfoAsync 1="x" = ERR Unable to cast string to int64
+GetProductInfoAsync 1=part = ERR Unable to cast Instance to int64
+GetProductInfoAsync 1={} = ERR Unable to cast Array to int64
+GetProductInfoAsync 2=true = ERR Unable to cast bool to InfoType
+GetProductInfoAsync 2="x" = ERR Unable to cast string to InfoType
+GetProductInfoAsync 2=part = ERR Unable to cast Instance to InfoType
+GetProductInfoAsync 2={} = ERR Unable to cast Array to InfoType
+info 1818 99 = ERR Unable to cast double to InfoType
+info 0 nil = ERR MarketplaceService:GetProductInfo() 0 is not a valid assetId
+info -5 nil = ERR MarketplaceService:GetProductInfo() -5 is not a valid assetId
+info 1 Enum.InfoType.Subscription = ERR MarketplaceService:GetProductInfo() does not support InfoType INFO_SUBSCRIPTION
+info EXP-1 Enum.InfoType.Subscription = ERR Unable to cast string to int64
+UserOwnsGamePassAsync() = ERR Argument 1 missing or nil
+UserOwnsGamePassAsync 1=true = yields false
+UserOwnsGamePassAsync 1="x" = ERR Unable to cast string to User
+UserOwnsGamePassAsync 1=part = ERR Unable to cast Instance to User
+UserOwnsGamePassAsync 1={} = ERR Unable to cast Array to User
+UserOwnsGamePassAsync 2=true = yields false
+UserOwnsGamePassAsync 2="x" = ERR Unable to cast string to int64
+UserOwnsGamePassAsync 2=part = ERR Unable to cast Instance to int64
+UserOwnsGamePassAsync 2={} = ERR Unable to cast Array to int64
+UserOwnsGamePassAsync 1 only = ERR Argument 2 missing or nil
+pass 0 = yields false
+pass user 0 = yields false
+pass user -1 = false
+PlayerOwnsAsset() = ERR Argument 1 missing or nil
+PlayerOwnsAsset 1=true = ERR Unable to cast value to Object
+PlayerOwnsAsset 1="x" = ERR Unable to cast value to Object
+PlayerOwnsAsset 1=part = NEVER RETURNED
+PlayerOwnsAsset 1={} = ERR Unable to cast value to Object
+PlayerOwnsAsset 2=true = yields false
+PlayerOwnsAsset 2="x" = ERR Unable to cast string to int64
+PlayerOwnsAsset 2=part = ERR Unable to cast Instance to int64
+PlayerOwnsAsset 2={} = ERR Unable to cast Array to int64
+PlayerOwnsAsset 1 only = ERR Argument 2 missing or nil
+PlayerOwnsAssetAsync() = ERR Argument 1 missing or nil
+PlayerOwnsAssetAsync 1=true = ERR Unable to cast value to Object
+PlayerOwnsAssetAsync 1="x" = ERR Unable to cast value to Object
+PlayerOwnsAssetAsync 1=part = NEVER RETURNED
+PlayerOwnsAssetAsync 1={} = ERR Unable to cast value to Object
+PlayerOwnsAssetAsync 2=true = yields false
+PlayerOwnsAssetAsync 2="x" = ERR Unable to cast string to int64
+PlayerOwnsAssetAsync 2=part = ERR Unable to cast Instance to int64
+PlayerOwnsAssetAsync 2={} = ERR Unable to cast Array to int64
+PlayerOwnsAssetAsync 1 only = ERR Argument 2 missing or nil
+PlayerOwnsBundleAsync() = ERR Argument 1 missing or nil
+PlayerOwnsBundleAsync 1=true = ERR Unable to cast value to Object
+PlayerOwnsBundleAsync 1="x" = ERR Unable to cast value to Object
+PlayerOwnsBundleAsync 1=part = ERR Argument 1 is invalid: expected 'Player' instance type
+PlayerOwnsBundleAsync 1={} = ERR Unable to cast value to Object
+PlayerOwnsBundleAsync 2=true = yields false
+PlayerOwnsBundleAsync 2="x" = ERR Unable to cast string to int64
+PlayerOwnsBundleAsync 2=part = ERR Unable to cast Instance to int64
+PlayerOwnsBundleAsync 2={} = ERR Unable to cast Array to int64
+PlayerOwnsBundleAsync 1 only = ERR Argument 2 missing or nil
+asset 0 = ERR MarketplaceService:PlayerOwnsAsset() second argument is not a valid assetId (supplied assetId was less than 0)
+bundle 0 = ERR MarketplaceService:PlayerOwnsBundle() second argument is not a valid bundleId (supplied bundleId was less than or equal to 0).
+PromptPurchase() = ERR Argument 1 missing or nil
+PromptPurchase text = ERR Unable to cast value to Object
+PromptPurchase true = ERR Unable to cast value to Object
+PromptPurchase part = ERR MarketplaceService:PromptPurchase(): player should be of type Player.
+PromptPurchase player only = ERR Argument 2 missing or nil
+PromptPurchase bad id = ERR Unable to cast Array to int64
+PromptProductPurchase() = ERR Argument 1 missing or nil
+PromptProductPurchase text = ERR Unable to cast value to Object
+PromptProductPurchase true = ERR Unable to cast value to Object
+PromptProductPurchase part = ERR MarketplaceService:PromptProductPurchase(): player should be of type Player.
+PromptProductPurchase player only = ERR Argument 2 missing or nil
+PromptProductPurchase bad id = ERR Unable to cast Array to int64
+PromptGamePassPurchase() = ERR Argument 1 missing or nil
+PromptGamePassPurchase text = ERR Unable to cast value to Object
+PromptGamePassPurchase true = ERR Unable to cast value to Object
+PromptGamePassPurchase part = ERR MarketplaceService:PromptGamePassPurchase(): player should be of type Player.
+PromptGamePassPurchase player only = ERR Argument 2 missing or nil
+PromptGamePassPurchase bad id = ERR Unable to cast Array to int64
+PromptBundlePurchase() = ERR Argument 1 missing or nil
+PromptBundlePurchase text = ERR Unable to cast value to Object
+PromptBundlePurchase true = ERR Unable to cast value to Object
+PromptBundlePurchase part = ERR MarketplaceService:PromptBundlePurchase() player should be of type Player
+PromptBundlePurchase player only = ERR Argument 2 missing or nil
+PromptBundlePurchase bad id = ERR Unable to cast Array to int64
+PromptPremiumPurchase() = ERR Argument 1 missing or nil
+PromptPremiumPurchase text = ERR Unable to cast value to Object
+PromptPremiumPurchase true = ERR Unable to cast value to Object
+PromptPremiumPurchase part = ERR First argument to PromptPremiumPurchase must be a Player
+PromptSubscriptionPurchase() = ERR Argument 1 missing or nil
+PromptSubscriptionPurchase text = ERR Unable to cast value to Object
+PromptSubscriptionPurchase true = ERR Unable to cast value to Object
+PromptSubscriptionPurchase part = ERR First argument to PromptSubscriptionPurchase must be a player
+PromptSubscriptionPurchase player only = ERR Argument 2 missing or nil
+PromptSubscriptionPurchase bad id = ERR Invalid SubscriptionId
+PromptCancelSubscription() = ERR Argument 1 missing or nil
+PromptCancelSubscription text = ERR Unable to cast value to Object
+PromptCancelSubscription true = ERR Unable to cast value to Object
+PromptCancelSubscription part = ERR First argument to PromptCancelSubscription must be a player
+PromptCancelSubscription player only = ERR Argument 2 missing or nil
+PromptCancelSubscription bad id = ERR Invalid SubscriptionId
+PromptBulkPurchase() = ERR Argument 1 missing or nil
+PromptBulkPurchase text = ERR Unable to cast value to Object
+PromptBulkPurchase true = ERR Unable to cast value to Object
+PromptBulkPurchase part = ERR Unable to cast double to Array
+PromptBulkPurchase player only = ERR Argument 2 missing or nil
+PromptRobuxTransferAsync() = ERR Argument 1 missing or nil
+PromptRobuxTransferAsync text = ERR Unable to cast value to Object
+PromptRobuxTransferAsync true = ERR Unable to cast value to Object
+PromptRobuxTransferAsync player only = ERR Argument 2 missing or nil
+PromptRobuxTransferAsync bad id = ERR Unable to cast Array to int64
+GetUserSubscriptionStatusAsync() = ERR Argument 1 missing or nil
+GetUserSubscriptionStatusAsync 1=true = ERR Unable to cast value to Object
+GetUserSubscriptionStatusAsync 1="x" = ERR Unable to cast value to Object
+GetUserSubscriptionStatusAsync 1=part = ERR Argument 1 is invalid: expected 'Player' instance type
+GetUserSubscriptionStatusAsync 1={} = ERR Unable to cast value to Object
+GetUserSubscriptionStatusAsync 2=true = ERR Invalid SubscriptionId
+GetUserSubscriptionStatusAsync 2="x" = ERR Invalid SubscriptionId
+GetUserSubscriptionStatusAsync 2=part = ERR Invalid SubscriptionId
+GetUserSubscriptionStatusAsync 2={} = ERR Invalid SubscriptionId
+GetUserSubscriptionStatusAsync 1 only = ERR Argument 2 missing or nil
+GetSubscriptionProductInfoAsync() = ERR Argument 1 missing or nil
+GetSubscriptionProductInfoAsync 1=true = ERR Can only call GetSubscriptionProductInfoAsync from Script with RunContext = Client
+GetSubscriptionProductInfoAsync 1="x" = ERR Can only call GetSubscriptionProductInfoAsync from Script with RunContext = Client
+GetSubscriptionProductInfoAsync 1=part = ERR Can only call GetSubscriptionProductInfoAsync from Script with RunContext = Client
+GetSubscriptionProductInfoAsync 1={} = ERR Can only call GetSubscriptionProductInfoAsync from Script with RunContext = Client
+GetUserSubscriptionDetailsAsync() = ERR Argument 1 missing or nil
+GetUserSubscriptionDetailsAsync 1=true = ERR Unable to cast value to Object
+GetUserSubscriptionDetailsAsync 1="x" = ERR Unable to cast value to Object
+GetUserSubscriptionDetailsAsync 1=part = ERR Argument 1 is invalid: expected 'Player' instance type
+GetUserSubscriptionDetailsAsync 1={} = ERR Unable to cast value to Object
+GetUserSubscriptionDetailsAsync 2=true = ERR Invalid SubscriptionId
+GetUserSubscriptionDetailsAsync 2="x" = ERR Invalid SubscriptionId
+GetUserSubscriptionDetailsAsync 2=part = ERR Invalid SubscriptionId
+GetUserSubscriptionDetailsAsync 2={} = ERR Invalid SubscriptionId
+GetUserSubscriptionDetailsAsync 1 only = ERR Argument 2 missing or nil
+GetUserSubscriptionPaymentHistoryAsync() = ERR Argument 1 missing or nil
+GetUserSubscriptionPaymentHistoryAsync 1=true = ERR Unable to cast value to Object
+GetUserSubscriptionPaymentHistoryAsync 1="x" = ERR Unable to cast value to Object
+GetUserSubscriptionPaymentHistoryAsync 1=part = ERR Argument 1 is invalid: expected 'Player' instance type
+GetUserSubscriptionPaymentHistoryAsync 1={} = ERR Unable to cast value to Object
+GetUserSubscriptionPaymentHistoryAsync 2=true = ERR Invalid SubscriptionId
+GetUserSubscriptionPaymentHistoryAsync 2="x" = ERR Invalid SubscriptionId
+GetUserSubscriptionPaymentHistoryAsync 2=part = ERR Invalid SubscriptionId
+GetUserSubscriptionPaymentHistoryAsync 2={} = ERR Invalid SubscriptionId
+GetUserSubscriptionPaymentHistoryAsync 1 only = ERR Argument 2 missing or nil
+RankProductsAsync() = ERR Argument 1 missing or nil
+RankProductsAsync 1=true = ERR Unable to cast bool to Array
+RankProductsAsync 1="x" = ERR Unable to cast string to Array
+RankProductsAsync 1=part = ERR Unable to cast Instance to Array
+RankProductsAsync 1={} = ERR MarketplaceService:RankProductsAsync() must have at least one ProductIdentifier.
+RecommendTopProductsAsync() = ERR Argument 1 missing or nil
+RecommendTopProductsAsync 1=true = ERR Unable to cast bool to Array
+RecommendTopProductsAsync 1="x" = ERR Unable to cast string to Array
+RecommendTopProductsAsync 1=part = ERR Unable to cast Instance to Array
+RecommendTopProductsAsync 1={} = ERR MarketplaceService:RecommendTopProductsAsync() Cannot be called from the Server.
+RankProducts one = ERR MarketplaceService:RankProductsAsync() Cannot be called from the Server.
+RankProducts odd = ERR MarketplaceService:RankProductsAsync() Cannot be called from the Server.
+Recommend = ERR MarketplaceService:RecommendTopProductsAsync() Cannot be called from the Server.
+receipt set = "ok"
+receipt text = 
+receipt get = ERR ProcessReceipt is a callback member of MarketplaceService; you can only set the callback value, get is not available
+BindReceiptHandler() = ERR Argument 1 missing or nil
+BindReceiptHandler 1=true = ERR Unable to cast bool to ReceiptType
+BindReceiptHandler 1="x" = ERR Unable to cast string to ReceiptType
+BindReceiptHandler 1=part = ERR Unable to cast Instance to ReceiptType
+BindReceiptHandler 1={} = ERR Unable to cast Array to ReceiptType
+BindReceiptHandler 2=true = ERR Unable to cast bool to Function
+BindReceiptHandler 2="x" = ERR Unable to cast string to Function
+BindReceiptHandler 2=part = ERR Unable to cast Instance to Function
+BindReceiptHandler 2={} = ERR Unable to cast Array to Function
+BindReceiptHandler 1 only = ERR Argument 2 missing or nil

@@ -18,6 +18,9 @@ return function(host, env, phases)
 		"^The current thread cannot ",
 		"^Unable to cast ",
 		"^Unable to assign property ",
+		"^Setting Player%.Team failed",
+		"^cannot close running coroutine",
+		"^Error interpreting year, month",
 		"^Argument %d+ missing or nil",
 		"^[^\n]- is not a valid member of ",
 		"^Attempt to set ",
@@ -44,7 +47,9 @@ return function(host, env, phases)
 		end
 		-- Datatype methods count the value itself as an argument, and instances do not.
 		local at = tonumber(string.match(n, "%d+")) - (if class == "Instance" then 1 else 0)
-		if class == "Vector3" then
+		if class == "Instance" and at == 0 then
+			return `Expected ':' not '.' calling member function {member}`
+		elseif class == "Vector3" then
 			return if got == "nil"
 				then `missing argument #{at} (Vector3 expected)`
 				else `invalid argument #{at} (Vector3 expected, got {got})`
@@ -114,20 +119,40 @@ return function(host, env, phases)
 		end
 		return false, translate((...))
 	end
+	-- A wrong argument is the caller's, so its place comes with the message.
+	local function wrong(n, name, want, count, v, level)
+		if count < n then
+			error(`missing argument #{n} to '{name}' ({want} expected)`, level or 3)
+		end
+		error(`invalid argument #{n} to '{name}' ({want} expected, got {env.typeof(v)})`, level or 3)
+	end
 	function env.pcall(...)
+		if select("#", ...) == 0 then
+			error("missing argument #1", 2)
+		end
 		return finish(rawpcall(...))
 	end
-	function env.xpcall(fn, handler, ...)
+	function env.xpcall(fn, ...)
+		local handler = ...
 		if rawtype(handler) ~= "function" then
-			return xpcall(fn, handler, ...)
+			wrong(2, "xpcall", "function", select("#", ...) + 1, handler)
 		end
 		return xpcall(fn, function(err)
 			return handler(translate(err))
-		end, ...)
+		end, select(2, ...))
 	end
 	local threads = table.clone(coroutine)
 	function threads.resume(...)
+		if rawtype((...)) ~= "thread" then
+			wrong(1, "resume", "thread", select("#", ...), (...))
+		end
 		return finish(coroutine.resume(...))
+	end
+	function threads.wrap(...)
+		if rawtype((...)) ~= "function" then
+			wrong(1, "wrap", "function", select("#", ...), (...))
+		end
+		return coroutine.wrap(...)
 	end
 	env.coroutine = table.freeze(threads)
 
@@ -150,6 +175,9 @@ return function(host, env, phases)
 		return if kind == "table" then KINDS[getmetatable(v)] or kind else kind
 	end
 	function env.type(...)
+		if select("#", ...) == 0 then
+			error("missing argument #1", 2)
+		end
 		local v = ...
 		local kind = rawtype(...)
 		if kind == "userdata" and rawtypeof(v) == "Vector3" then
@@ -176,6 +204,12 @@ return function(host, env, phases)
 			error("missing argument #1 to 'setmetatable' (table expected)", 2)
 		elseif type(v) ~= "table" or KINDS[getmetatable(v)] then
 			error(`invalid argument #1 to 'setmetatable' (table expected, got {host.typeName(v)})`, 2)
+		end
+		local meta = select(2, ...)
+		if meta == nil and select("#", ...) == 1 or meta ~= nil and type(meta) ~= "table" then
+			wrong(2, "setmetatable", "nil or table", select("#", ...), meta)
+		elseif type(getmetatable(v)) ~= "table" and getmetatable(v) ~= nil or rawget(getmetatable(v) or {}, "__metatable") ~= nil then
+			error("cannot change a protected metatable", 2)
 		end
 		return setmetatable(...)
 	end
@@ -206,7 +240,7 @@ return function(host, env, phases)
 			end
 			error(`invalid argument #2 (string expected, got {host.typeName(k)})`, level)
 		end
-		if OBJECTS[raw(o, "ClassName")] or (k == "ScopeTime" and raw(o, "ClassName") == "TestService") then
+		if OBJECTS[raw(o, "ClassName")] then
 			error(`{tostring(k)} is not a valid member of {raw(o, "ClassName")}`, 0)
 		end
 		error(`{tostring(k)} is not a valid member of {raw(o, "ClassName")} "{where(o)}"`, 0)
@@ -298,9 +332,10 @@ return function(host, env, phases)
 		local from = debug.info(level, "s") or ""
 		return not (string.match(from, "^%l+$") or from == host.testSource or string.match(from, "^client%-%-?%d+$"))
 	end
+	host.scripted = scripted
 	-- Properties that take a capability to read or write, which the scripts lack.
 	local LOCKED = host.lockedNames()
-	LOCKED.MaxItems = true
+	LOCKED.MaxItems, LOCKED.CoreGuiNavigationEnabled = true, nil
 	for k in LOCKED do
 		LOCKED[k] = {}
 	end
@@ -345,6 +380,10 @@ return function(host, env, phases)
 		local lock = known[class]
 		if not lock then
 			lock = { host.lacking(class, k) }
+			-- This one says so itself.
+			if class == "VoiceChatInternal" then
+				lock = {}
+			end
 			if class == "UserGameSettings" and PRIVATE[k] then
 				lock = { "RobloxScript", "RobloxScript" }
 			end
@@ -403,6 +442,9 @@ return function(host, env, phases)
 		end
 		return refusals[id]
 	end
+	local function member(o, k)
+		return o[k]
+	end
 	local function recover(index, o, k, err)
 		local text = tostring(err)
 		if
@@ -430,6 +472,18 @@ return function(host, env, phases)
 				local refused = refusal(o, k)
 				if refused then
 					return refused
+				end
+				-- Roblox reads any member by its name with a small first letter too, but
+				-- writes none that way.
+				local first = string.byte(k)
+				if first and first >= 97 and first <= 122 then
+					local name = string.upper(string.sub(k, 1, 1)) .. string.sub(k, 2)
+					if host.member(raw(o, "ClassName"), name) and not (HIDDEN[name] and hidden(o, name, 1)) and not (LOCKED[name] and not rawpcall(locked, o, name)) then
+						local ok, v = rawpcall(member, o, name)
+						if ok then
+							return v
+						end
+					end
 				end
 			end
 			missing(o, k)
@@ -562,7 +616,7 @@ return function(host, env, phases)
 			or string.find(text, "Unable to assign property .* expected, got")
 			or string.find(text, "Invalid value .* for enum")
 	end
-	local function recoverWrite(newindex, o, k, v, err)
+	local function recoverWrite(newindex, o, k, v, err, spelled)
 		if rawtype(k) ~= "string" then
 			error(`invalid argument #2 (string expected, got {env.typeof(k)})`, 3)
 		end
@@ -570,7 +624,7 @@ return function(host, env, phases)
 		if k == "ClassName" or string.find(text, "read-only", 1, true) and not string.find(text, "Unable", 1, true) then
 			error(`Unable to assign property {k}. Property is read only`, 0)
 		elseif string.find(text, "is not a valid member of", 1, true) then
-			missing(o, k)
+			missing(o, spelled or k)
 		elseif mistyped(text) then
 			if k == "Name" then
 				if rawtype(v) == "number" then
@@ -749,6 +803,10 @@ return function(host, env, phases)
 			},
 			-- What the engine keeps from a place's scripts of a Player.
 			Name = {
+				-- The name of a place's Terrain stays.
+				Terrain = function(o, v)
+					return if scripted(3) then nil else v
+				end,
 				Status = function(_, v)
 					if scripted(3) then
 						error("The current thread cannot set 'Character's name' (lacking capability WritePlayer)", 0)
@@ -1153,7 +1211,7 @@ return function(host, env, phases)
 		elseif spec.silent then
 			error(`Argument {i} missing or nil`, 0)
 		elseif engine == "Instances" then
-			error(`Expected table argument, got {env.type(v)}`, 0)
+			error(if spec.casts then "Unable to cast value to Objects" else `Expected table argument, got {env.type(v)}`, 0)
 		end
 		error(`Unable to cast {castName(v)} to {if engine == "Enum" then spec.enum else NAMES[engine] or engine}`, 0)
 	end
@@ -1299,9 +1357,21 @@ return function(host, env, phases)
 			-- The one class whose methods check it before anything else.
 			spec.class = if spec.class == "HumanoidDescription" and class ~= "AvatarEditorService" then spec.class else nil
 			spec.silent = class == "EncodingService" and spec.engine == "Buffer"
+			spec.casts = class == "TeleportService" and k ~= "TeleportToPrivateServer"
 			spec.offset = if class == "ReflectionService" or class == "LogService" then 1 else 0
 		end
-		local checked = if specs and #specs > 0 then checkArguments(k, fn, specs) else fn
+		local checked = fn
+		if specs and #specs > 0 then
+			checked = checkArguments(k, fn, specs)
+		elseif debug.info(fn, "s") ~= "[C]" and not host.ownArguments[`{class}.{k}`] then
+			function checked(o, ...)
+				local kind = rawtype(o)
+				if kind ~= "userdata" and kind ~= "table" then
+					error(`Expected ':' not '.' calling member function {k}`, 0)
+				end
+				return fn(o, ...)
+			end
+		end
 		if k == "QueryDescendants" then
 			-- Its own check counts the object as the first argument.
 			function checked(o, ...)
@@ -1583,6 +1653,19 @@ return function(host, env, phases)
 				local class = classOf(o)
 				if class == "InputObject" and v ~= nil then
 					error("Cannot change Parent of type InputObject", 0)
+				elseif class == "DataModel" and rawtypeof(v) == "Instance" then
+					error(`The Parent property of Game is locked, current parent: NULL, new parent {raw(v, "Name")}`, 0)
+				elseif
+					(class == "Terrain" or class == "PlayerGui")
+					and raw(o, "Parent")
+					and v ~= raw(o, "Parent")
+					and not host.dying[o]
+					and not host.replicating
+					and scripted(3)
+				then
+					error(`Cannot change Parent of type {class}`, 0)
+				elseif class == "Player" and v ~= nil and raw(o, "Parent") and v ~= raw(o, "Parent") and scripted(3) then
+					error("Parent of Player can not be changed", 0)
 				end
 				local fits = v ~= nil and rawtypeof(v) == "Instance" and FITS[class]
 				if fits and not host.dying[o] and not host.replicating and not fits.fits(v) then
@@ -1677,7 +1760,7 @@ return function(host, env, phases)
 			end
 			local ok, err = rawpcall(newindex, o, k, v)
 			if not ok then
-				recoverWrite(newindex, o, k, v, err)
+				recoverWrite(newindex, o, k, v, err, spelled)
 			end
 		end
 	end, "__newindex")
@@ -1727,9 +1810,16 @@ return function(host, env, phases)
 		end
 		local name = host.startNames[class]
 		if not name then
-			return create(class, parent)
+			local o = create(class, parent)
+			if host.made then
+				host.made(o)
+			end
+			return o
 		end
 		local o = create(class)
+		if host.made then
+			host.made(o)
+		end
 		o.Name = name
 		if parent ~= nil then
 			o.Parent = parent

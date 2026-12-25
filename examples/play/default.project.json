@@ -7,6 +7,7 @@
       "Floor": {"$className": "Part", "$properties": {"Anchored": true, "Size": [80, 2, 80]}},
       "Spawn": {"$className": "SpawnLocation", "$properties": {"Anchored": true, "Size": [4, 1, 4], "Position": [0, 0.5, 0], "Duration": 0}}
     },
+    "TextChatService": {"$className": "TextChatService", "$properties": {"ChatVersion": "TextChatService"}},
     "ServerScriptService": {
       "$className": "ServerScriptService",
       "Server": {"$path": "Server.server.luau"}

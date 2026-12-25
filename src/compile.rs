@@ -99,7 +99,10 @@ pub fn install(lua: &Lua, host: &Table) -> Result<()> {
             env.set_safeenv(true);
             let replaced = replaced(lua, &base, &env)?;
             let src = marked(&src, &replaced);
+            // Studio plays scripts with short local functions inlined, which its stacks and
+            // error positions show.
             let compiler = Compiler::new()
+                .set_optimization_level(2)
                 .set_mutable_globals(CHANGING)
                 .set_disabled_builtins(replaced);
             native(lua, || {

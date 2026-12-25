@@ -59,6 +59,13 @@ fn probe_source(classes: &[Value], datatypes: &[Value], baseline: &Value) -> Str
         let class = entry["class"].as_str().unwrap();
         let _ = writeln!(src, "\t{{ class = {class:?}, make = {make} }},");
     }
+    src += "}\nlocal raises = {\n";
+    for entry in classes {
+        for (member, error) in entry["raises"].as_object().into_iter().flatten() {
+            let class = entry["class"].as_str().unwrap();
+            let _ = writeln!(src, "\t[\"{class}.{member}\"] = {error},");
+        }
+    }
     src += "}\nlocal refusals = {\n";
     for entry in classes {
         if let Some(way) = entry["refused"].as_str() {
@@ -67,7 +74,13 @@ fn probe_source(classes: &[Value], datatypes: &[Value], baseline: &Value) -> Str
         }
     }
     src += r#"}
-local function available(obj, kind, name)
+local function available(obj, kind, name, class)
+	local error = raises[`{class}.{name}`]
+	if error then
+		return select(2, pcall(function()
+			return obj[name]
+		end)) == error
+	end
 	if kind == "callbacks" then
 		return (pcall(function()
 			-- Some callbacks can be set but not read, as in Roblox.
@@ -99,7 +112,7 @@ for _, probe in probes do
 		for _, kind in { "methods", "events", "callbacks", "properties" } do
 			local bits = {}
 			for _, name in members[kind] do
-				table.insert(bits, if ok and obj ~= nil and available(obj, kind, name) then "1" else "0")
+				table.insert(bits, if ok and obj ~= nil and available(obj, kind, name, probe.class) then "1" else "0")
 			end
 			table.insert(row, table.concat(bits))
 		end
@@ -245,7 +258,7 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
             assert_eq!(results["refused"][class], error, "{class} is not refused");
             let count: usize = KINDS
                 .iter()
-                .map(|kind| api[class][*kind].as_array().unwrap().len())
+                .map(|kind| api[class][*kind].as_array().map_or(0, Vec::len))
                 .sum();
             refused.0 += 1;
             refused.1 += count;
@@ -308,6 +321,10 @@ fn render(classes: &[Value], datatypes: &[Value], baseline: &Value, results: &Va
     let mut old = Count::default();
     let mut old_missing = String::new();
     for (class, kinds) in baseline["deprecated"].as_object().unwrap() {
+        // No script can get one of these to use its members.
+        if results["refused"].get(class).is_some() {
+            continue;
+        }
         let mut absent = Vec::new();
         for kind in KINDS {
             old.add(tally(
