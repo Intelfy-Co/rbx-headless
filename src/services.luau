@@ -340,8 +340,8 @@ return function(host, env, heartbeat, signal)
 		if typeof(b) ~= "Instance" or not b:IsA("BasePart") then
 			error("CanCollideWith expects a BasePart argument.", 0)
 		end
-		local world = a:FindFirstAncestorWhichIsA("WorldRoot")
-		if not world or world ~= b:FindFirstAncestorWhichIsA("WorldRoot") then
+		local world = host.worldRootOf(a)
+		if not world or world ~= host.worldRootOf(b) then
 			error("CanCollideWith expects both parts to be descendants of the same WorldRoot.", 0)
 		elseif a == b or host.keptApart(a, b, true) then
 			return false

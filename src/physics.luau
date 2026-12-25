@@ -697,7 +697,7 @@ return function(host, env, world, heartbeat, signal)
 	-- A WorldModel is a world of its own: parts in one, in the Workspace too, are not in
 	-- the Workspace's.
 	function host.inWorld(p)
-		return p.Parent ~= nil and p:FindFirstAncestorWhichIsA("WorldRoot") == world
+		return p.Parent ~= nil and host.worldRootOf(p) == world
 	end
 	function host.paintPart() end
 	local function update(p)
@@ -832,7 +832,7 @@ return function(host, env, world, heartbeat, signal)
 	local floors, stood = {}, {}
 	local function touching(obj)
 		local current, stoodOn = {}, {}
-		local ws = obj.Parent and obj:FindFirstAncestorWhichIsA("WorldRoot")
+		local ws = obj.Parent and host.worldRootOf(obj)
 		if ws and (ws == world or (ws.ClassName == "Workspace" and host.contextOf and host.contextOf(ws))) then
 			local original = ws ~= world and host.original(obj)
 			local at = if original and not host.own.ids[obj] then original.CFrame else obj.CFrame
@@ -1235,7 +1235,7 @@ return function(host, env, world, heartbeat, signal)
 				if ws:FindFirstAncestorOfClass("DataModel") then
 					local id = MODEL_IDS
 					for _, p in ws:GetDescendants() do
-						if isPart(p) and (p.CanQuery or p.CanCollide) and p:FindFirstAncestorWhichIsA("WorldRoot") == ws then
+						if isPart(p) and (p.CanQuery or p.CanCollide) and host.worldRootOf(p) == ws then
 							id += 1
 							modelled[id] = p
 							host.upsert(id, p.CFrame, p.Size, shape(p), false)
@@ -3363,7 +3363,7 @@ return function(host, env, world, heartbeat, signal)
 			return if SNAPS[x] and SNAPS[x][y] then "Snap" else nil, a, b
 		end
 		local function join(part)
-			local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+			local root = host.worldRootOf(part)
 			if not root then
 				return
 			end
@@ -3421,7 +3421,7 @@ return function(host, env, world, heartbeat, signal)
 			return list
 		end
 		method("BasePart", "BreakJoints", function(part)
-			local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+			local root = host.worldRootOf(part)
 			for _, joint in if root then host.jointsOn(root, part) else {} do
 				joint:Destroy()
 			end
@@ -3441,7 +3441,7 @@ return function(host, env, world, heartbeat, signal)
 				return
 			end
 			for part in set do
-				local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+				local root = host.worldRootOf(part)
 				if not root then
 					continue
 				end
@@ -3485,7 +3485,7 @@ return function(host, env, world, heartbeat, signal)
 			local set = partSet(objects, "UnjoinFromOutsiders")
 			local roots = {}
 			for part in set do
-				local root = part:FindFirstAncestorWhichIsA("WorldRoot")
+				local root = host.worldRootOf(part)
 				if root then
 					roots[root] = true
 				end
@@ -3844,7 +3844,7 @@ return function(host, env, world, heartbeat, signal)
 		return RIGID[class] == true and native(o, "Enabled")
 	end
 	local function rootOf(o)
-		return o:FindFirstAncestorWhichIsA("WorldRoot")
+		return host.worldRootOf(o)
 	end
 	local function ends(j)
 		if j:IsA("Constraint") then
@@ -3900,7 +3900,7 @@ return function(host, env, world, heartbeat, signal)
 				end
 				return
 			end
-			local r = o:FindFirstAncestorWhichIsA("WorldRoot")
+			local r = host.worldRootOf(o)
 			if r then
 				stamps[r] = (stamps[r] or 0) + 1
 			end
@@ -3974,16 +3974,14 @@ return function(host, env, world, heartbeat, signal)
 			end
 		end
 		local function group(root)
-			local list, index, up, anchored, joined = {}, {}, {}, {}, {}
-			for _, o in root:GetDescendants() do
-				if isPart(o) and native(o, "ClassName") ~= "Terrain" then
-					table.insert(list, o)
-					index[o], up[#list], anchored[#list] = #list, #list, native(o, "Anchored")
-				elseif host.rigidJoint(o) then
-					table.insert(joined, o)
-				end
+			-- One that nothing joins has false for its assembly until it is asked for.
+			local list, _, anchored, joined = host.survey(root, false)
+			local index, up, of = {}, {}, {}
+			for i, p in list do
+				index[p], of[p] = i, false
 			end
 			local function find(i)
+				up[i] = up[i] or i
 				while up[i] ~= i do
 					up[i] = up[up[i]]
 					i = up[i]
@@ -4003,10 +4001,15 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			for _, j in joined do
-				join(ends(j))
+				if host.rigidJoint(j) then
+					join(ends(j))
+				end
 			end
-			local groups, of = {}, {}
+			local groups = {}
 			for i, p in list do
+				if not up[i] then
+					continue
+				end
 				local r = find(i)
 				local g = groups[r] or { parts = {} }
 				groups[r] = g
@@ -4040,6 +4043,10 @@ return function(host, env, world, heartbeat, signal)
 				end
 			end
 			local g = entry and entry.of[p]
+			if g == false then
+				g = { root = p, parts = { p } }
+				entry.of[p] = g
+			end
 			if g then
 				return g.root, g.parts
 			end
@@ -4055,7 +4062,7 @@ return function(host, env, world, heartbeat, signal)
 	-- An assembly's mass, infinite with an anchored part, and its center, that part's
 	-- own. Massless parts count only as the root. Outside a world a part is alone.
 	function host.assemblyMass(p)
-		local alone = not p:FindFirstAncestorWhichIsA("WorldRoot")
+		local alone = not host.worldRootOf(p)
 		local root, list = assembly(p)
 		if alone then
 			root, list = p, { p }
@@ -4268,7 +4275,7 @@ return function(host, env, world, heartbeat, signal)
 	end)
 	method("BasePart", "GetRootPart", function(p)
 		-- A part outside a world is in no assembly.
-		return if p:FindFirstAncestorWhichIsA("WorldRoot") then host.assembly(p) else nil
+		return if host.worldRootOf(p) then host.assembly(p) else nil
 	end)
 	-- Grounded means rigidly joined to an anchored part, the part itself included.
 	method("BasePart", "IsGrounded", function(p)
@@ -4859,7 +4866,7 @@ return function(host, env, world, heartbeat, signal)
 		end
 		-- With force, a model outside the world is placed too, as a new rig is.
 		function host.placeJoints(model, force)
-			if not force and not model:IsDescendantOf(world) and not model:FindFirstAncestorWhichIsA("WorldRoot") then
+			if not force and not model:IsDescendantOf(world) and not host.worldRootOf(model) then
 				return
 			end
 			local h = model:FindFirstChildOfClass("Humanoid")
@@ -7695,18 +7702,29 @@ return function(host, env, world, heartbeat, signal)
 		local function regrouped()
 			topology = false
 			local list, index, joined, held = {}, {}, {}, {}
-			local nested = client ~= nil
-			for _, o in items() do
-				local class = native(o, "ClassName")
-				nested = nested or class == "WorldModel"
-				if isPart(o) and class ~= "Terrain" and (not nested or o:FindFirstAncestorWhichIsA("WorldRoot") == world) then
-					table.insert(list, o)
-					index[o] = #list
-				elseif host.rigidJoint(o) and not host.seatWeld(o) then
-					table.insert(joined, o)
+			local above, fixed, rigid = {}, {}, nil
+			if client then
+				for _, o in items() do
+					if isPart(o) and native(o, "ClassName") ~= "Terrain" then
+						if host.worldRootOf(o) == world then
+							table.insert(list, o)
+						end
+					elseif host.rigidJoint(o) and not host.seatWeld(o) then
+						table.insert(joined, o)
+					end
+				end
+			else
+				list, above, fixed, rigid = host.survey(world, true)
+				for _, j in rigid do
+					if host.rigidJoint(j) and not host.seatWeld(j) then
+						table.insert(joined, j)
+					end
 				end
 			end
-			local up = {}
+			for i, p in list do
+				index[p] = i
+			end
+			local up, tied = {}, {}
 			local function find(i)
 				while up[i] and up[i] ~= i do
 					i = up[i]
@@ -7717,6 +7735,7 @@ return function(host, env, world, heartbeat, signal)
 				local a, b = ends(j)
 				local x, y = a and index[a], b and index[b]
 				if x and y then
+					tied[x], tied[y] = true, true
 					x, y = find(x), find(y)
 					if x ~= y then
 						up[math.max(x, y)] = math.min(x, y)
@@ -7733,6 +7752,16 @@ return function(host, env, world, heartbeat, signal)
 			held = kept
 			local groups, order = {}, {}
 			for i, p in list do
+				-- An anchored part alone, outside characters, takes no part in this.
+				if fixed[i] and not tied[i] then
+					local owner = ownerIn[above[i]]
+					if owner == nil then
+						owner = livingOwner(p) or false
+					end
+					if not owner then
+						continue
+					end
+				end
 				local r = find(i)
 				if not groups[r] then
 					groups[r] = {}
@@ -8320,7 +8349,7 @@ return function(host, env, world, heartbeat, signal)
 		-- an assembly takes on that of its root at once, as in Studio.
 		function host.parted(was, now)
 			for p, g in now do
-				local v = p ~= g.root and (vel[g.root] or zero)
+				local v = g and p ~= g.root and (vel[g.root] or zero)
 				if v and (vel[p] or zero) ~= v then
 					vel[p] = v
 					host.setSpin(p, g.root.AssemblyAngularVelocity)
@@ -8334,7 +8363,8 @@ return function(host, env, world, heartbeat, signal)
 				local v = g and vel[r.root]
 				if v and #g.parts > 1 then
 					for _, p in g.parts do
-						if now[p] and now[p] ~= now[r.root] and not bodyOf[p] and not p.Anchored then
+						local other = p ~= r.root and (now[p] == false or now[p] and now[p] ~= now[r.root])
+						if other and not bodyOf[p] and not p.Anchored then
 							vel[p] = v
 						end
 					end

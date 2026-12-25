@@ -89,6 +89,12 @@ return function(host, library)
 		return route
 	end
 	host.quick = quick
+	-- The nearest WorldRoot above an instance. One that is gone is for the library.
+	local nearest = host.nearestWorld
+	function host.worldRootOf(o)
+		local found = nearest(o)
+		return if found == slow then o:FindFirstAncestorWhichIsA("WorldRoot") else found
+	end
 	function native(o, k)
 		local method = methods[k]
 		if method then

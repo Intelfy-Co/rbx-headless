@@ -412,6 +412,82 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
     )?;
     let r = reads.clone();
     host.set(
+        "nearestWorld",
+        lua.create_function(move |lua, o: UserDataRef<Instance>| {
+            if r.alive(&o) {
+                r.above(lua, &o, |i| r.is_a(i.class, b"WorldRoot"))
+            } else {
+                Ok(slow())
+            }
+        })?,
+    )?;
+    // What grouping a world's parts asks of all of them at once: the parts below an
+    // instance without Terrain, their parents, whether each is anchored, and what may
+    // join parts, in the order of the tree. With `own`, parts of a world in it are left out.
+    let r = reads.clone();
+    host.set(
+        "survey",
+        lua.create_function(move |lua, (o, outer): (UserDataRef<Instance>, bool)| {
+            r.check(&o)?;
+            let (mut parts, mut above, mut joints) = (Vec::new(), Vec::new(), Vec::new());
+            let mut fixed = Vec::new();
+            o.with_dom(|d| {
+                let mut next: Vec<(Ref, bool)> = d
+                    .get_by_ref(o.dom_ref)
+                    .map(|i| i.children().iter().rev().map(|c| (*c, true)).collect())
+                    .unwrap_or_default();
+                let anchored = ustr("Anchored");
+                while let Some((at, here)) = next.pop() {
+                    let Some(i) = d.get_by_ref(at) else { continue };
+                    if r.is_a(i.class, b"BasePart") {
+                        if here && i.class.as_str() != "Terrain" {
+                            parts.push(at);
+                            above.push(i.parent());
+                            fixed.push(matches!(
+                                i.properties.get(&anchored),
+                                Some(Variant::Bool(true))
+                            ));
+                        }
+                    } else if matches!(
+                        i.class.as_str(),
+                        "Weld"
+                            | "Snap"
+                            | "Glue"
+                            | "ManualWeld"
+                            | "ManualGlue"
+                            | "Motor"
+                            | "Motor6D"
+                            | "WeldConstraint"
+                            | "RigidConstraint"
+                            | "AnimationConstraint"
+                    ) {
+                        joints.push(at);
+                    }
+                    let here = here && !(outer && r.is_a(i.class, b"WorldRoot"));
+                    next.extend(i.children().iter().rev().map(|c| (*c, here)));
+                }
+            });
+            let of = |list: Vec<Ref>| {
+                let out = lua.create_table_with_capacity(list.len(), 0)?;
+                let mut last = (Ref::none(), Value::Nil);
+                for at in list {
+                    if at != last.0 {
+                        last = (at, r.at(lua, &o, Some(at))?);
+                    }
+                    out.raw_push(&last.1)?;
+                }
+                mlua::Result::Ok(out)
+            };
+            Ok((
+                of(parts)?,
+                of(above)?,
+                lua.create_sequence_from(fixed)?,
+                of(joints)?,
+            ))
+        })?,
+    )?;
+    let r = reads.clone();
+    host.set(
         "quickRead",
         lua.create_function(move |lua, library: Function| {
             let r = r.clone();
