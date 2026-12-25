@@ -449,3 +449,31 @@ tenants: in new ground: a part whose top lies exactly in the surface hangs there
 tenants: in new thin ground: a part whose top lies exactly in the surface hangs there in Studio and falls here
 styles: select Frame: Studio styled nothing yet when the first sheet of the session was asked for
 styles: select TextLabel: Studio styled nothing yet when the first sheets of the session were asked for
+hits: draw itself turned: an image drawn turned on itself reads what was drawn before in another order
+hits: turned 0: Studio had not laid out the first interface of the session yet
+relayouts: text: one pixel of a text width
+seams: call AddFace: Studio takes a UV ID for a vertex here
+seams: call AddTriangle: Studio takes a UV ID for a vertex here
+seams: call FindClosestPointOnSurface: which of several equally near elements is found
+seams: call GetFacsPose: NaN as an enum item
+seams: call MergeVertices: which merges the returned map names
+seams: call RaycastLocal: which of several equally near elements is found
+seams: call SetFacsBonePose: NaN as an enum item
+seams: call SetFacsPose: NaN as an enum item
+seams: closest vertex: which of several equally near elements is found
+seams: merge 29: which merges the returned map names
+seams: triangulate 2: the diagonal of a quad that crosses itself
+sheets: ease delay: the frame in which a transition starts
+sheets: ease new rule's: the frame in which a transition starts
+vertices: closest: which of several equally near elements is found
+vertices: merge: which merges the returned map names
+vertices: random 10: which of several equally near elements is found
+vertices: random 12: which of several equally near elements is found
+vertices: random 18: which of several equally near elements is found
+vertices: random 19: the closest point of triangles without an area
+vertices: random 20: the closest point of triangles without an area
+vertices: random 21: the closest point of triangles without an area
+vertices: random 30: which of several equally near elements is found
+vertices: random 39: which of several equally near elements is found
+vertices: random 3: which of several equally near elements is found
+vertices: random 4: the closest point of triangles without an area

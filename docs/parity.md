@@ -781,6 +781,12 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 692. [x] **Thousands at once.** (#119) Waiting threads, tags, particle emitters and audio wires no longer cost more each the more there are, and turning a joint in a long chain costs about a third as much: 20,000 `task.delay` calls took 5.5 seconds and take 0.2, and 1,200 wired AudioPlayers took over a minute and take under one second.
 693. [x] **Wires that loops kept out.** (#119) A Wire that only a loop, or another between the same pins, kept from connecting connects as soon as that is gone. It used to wait for a later change now and then, by an order that differed from run to run, as did the order of `GetConnectedWires`.
 
+694. [x] **Layout signals.** AbsolutePosition, AbsoluteSize, AbsoluteContentSize, TextBounds and the rest fire once a frame, between PreRender and PreAnimation, in Studio's order, or at once when a script reads a layout property. Of 70 recorded cases 69 match, up to rounding; 3 did before.
+695. [x] **Style rules against Studio.** Which rule wins, when values reach objects, what transitions do and what selectors answer now follow 220 more cases recorded in Studio, of which 218 match; 133 did before.
+696. [x] **Image drawing against Studio.** EditableImage's circles, lines, rectangles, images and projections blend, round and fade at their edges as in Studio, for every ImageCombineType and ImageAlphaType: all 324 recorded cases match, where 179 differed. Drawing also runs about 80 times as fast.
+697. [x] **EditableMesh against Studio.** IDs with places that are used again, the order of every list, corners, automatic normals, byte colors, bones, FACS poses, batches and hundreds of messages follow 262 recorded cases. 239 match; most of the rest pick another of several equally near elements.
+698. [x] **Hit tests of turned and rounded GUI.** `GetGuiObjectsAtPosition` and the mouse find turned objects where they are drawn, leave out a UICorner's cut corners, count both edges and are not clipped by a turned ancestor, as measured in Studio.
+
 ## Keeping it current
 
 - `cargo test` runs `tests/parity.rs`, which fails when the coverage below is out of date. After adding or removing an API, run `UPDATE_PARITY=1 cargo test --release --test parity` and commit the updated page.

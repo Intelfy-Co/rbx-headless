@@ -21,8 +21,8 @@ return function(host, env, isDestroyed)
 	-- What a component may hold in turn.
 	local WITHIN = { UIStroke = { UIGradient = true } }
 	-- The components an object can have several of, by name.
-	local NAMED = { UIStroke = true, UIGradient = true, UIShadow = true }
-	local components = {}
+	local NAMED = { UIStroke = true, UIShadow = true, StyleQuery = true }
+	local components = { StyleQuery = true, UIBase = false, UIComponent = false, UIConstraint = false, UIDragDetector = false, UIGridStyleLayout = false, UILayout = false }
 	local function component(class)
 		if components[class] == nil then
 			local ok, one = pcall(Instance.new, class)
@@ -118,6 +118,14 @@ return function(host, env, isDestroyed)
 				pos += 2
 				skip()
 				local class = word()
+				local name
+				if class and at("#") then
+					pos += 1
+					name = word()
+					if not NAMED[class] then
+						error(`Class \`{class}\` does not support named pseudo-elements`, 0)
+					end
+				end
 				if not class then
 					error(NOTHING, 0)
 				elseif not host.classInfo(class) then
@@ -126,14 +134,6 @@ return function(host, env, isDestroyed)
 					error(`Class {class} is not allowed as a pseudo-selector`, 0)
 				elseif out and not (WITHIN[out.class] or {})[class] then
 					error(`Pseudo-element \`::{class}\` is not a valid child of \`::{out.class}\`.`, 0)
-				end
-				local name
-				if at("#") then
-					pos += 1
-					name = word()
-					if not NAMED[class] then
-						error(`Class \`{class}\` does not support named pseudo-elements`, 0)
-					end
 				end
 				local key = class .. if name then "#" .. name else ""
 				out = { class = class, outer = out, within = out and out.key, key = if out then out.key .. "::" .. key else key }
@@ -235,6 +235,8 @@ return function(host, env, isDestroyed)
 	-- the client sets something, and a clone what it was cloned from.
 	local NONE = table.freeze({})
 	local conditions, props, transitions = host.byObject(), host.byObject(), host.byObject()
+	-- When each rule was last given its selector.
+	local chosen = host.byObject()
 	local cloned = setmetatable({}, { __mode = "k" })
 	local function given(map, o)
 		local own = map[o]
@@ -936,9 +938,9 @@ return function(host, env, isDestroyed)
 	host.defaultsFor({ "SelectorError" })
 	function host.default(obj, k)
 		if k == "SelectorError" and obj.ClassName == "StyleRule" then
-			-- A linked sheet's rules are read with the next frame.
+			-- A sheet's rules are read with the next frame, and a rule in none never is.
 			local top = obj:FindFirstAncestorOfClass("StyleSheet")
-			return errors[obj] or if obj.Selector == "" or (top and sheeted[top]) then "" else selectors(obj).err
+			return errors[obj] or if not top or obj.Selector == "" or sheeted[top] or chosen[obj] == host.clock() then "" else selectors(obj).err
 		end
 		return previous(obj, k)
 	end
@@ -1404,6 +1406,7 @@ return function(host, env, isDestroyed)
 			end
 		elseif SHEETS[host.classOf(obj)] then
 			if key == "Selector" then
+				chosen[obj] = host.clock()
 				selectors(obj)
 			elseif key == "Priority" and obj:IsA("StyleRule") then
 				rulesChanged(obj.Parent)

@@ -2660,16 +2660,16 @@ fn editable_images_draw_blend_and_round_trip_pixels() {
         img:DrawRectangle(Vector2.new(1, 1), Vector2.new(3, 2), Color3.new(1, 0, 0))
         assert(px(img, 1, 1) == "255,0,0,255" and px(img, 3, 2) == "255,0,0,255" and px(img, 4, 1) == "0,0,0,0")
         img:DrawRectangle(Vector2.zero, Vector2.new(8, 4), Color3.new(0, 0, 1), 0.5, Enum.ImageCombineType.AlphaBlend)
-        assert(px(img, 1, 1) == "128,0,128,255" and px(img, 6, 3) == "0,0,128,128", px(img, 1, 1) .. " " .. px(img, 6, 3))
+        assert(px(img, 1, 1) == "126,0,128,191" and px(img, 6, 3) == "0,0,128,64", px(img, 1, 1) .. " " .. px(img, 6, 3))
         img:DrawRectangle(Vector2.zero, Vector2.one, Color3.new(1, 1, 1), 0, Enum.ImageCombineType.Overwrite, Enum.ImageAlphaType.LockCanvasAlpha)
-        assert(px(img, 0, 0) == "255,255,255,128")
+        assert(px(img, 0, 0) == "255,255,255,64")
         assert(not pcall(img.DrawRectangle, img, Vector2.new(-1, 0), Vector2.one, Color3.new()))
 
         local canvas = AssetService:CreateEditableImage({ Size = Vector2.new(16, 16) })
         canvas:DrawCircle(Vector2.new(8, 8), 4, Color3.new(0, 1, 0), 0, nil, Enum.AntiAliasing.Disabled)
         assert(px(canvas, 8, 12) == "0,255,0,255" and px(canvas, 8, 13) == "0,0,0,0" and px(canvas, 11, 11) == "0,0,0,0")
-        canvas:DrawCircle(Vector2.new(2, 2), 1, Color3.new(1, 1, 1))
-        local edge = canvas:ReadPixelsBuffer(Vector2.new(3, 3), Vector2.one)
+        canvas:DrawCircle(Vector2.new(2, 2), 3, Color3.new(1, 1, 1))
+        local edge = canvas:ReadPixelsBuffer(Vector2.new(4, 4), Vector2.one)
         assert(buffer.readu8(edge, 3) > 0 and buffer.readu8(edge, 3) < 255)
         canvas:DrawLine(Vector2.new(0, 15), Vector2.new(15, 15), Color3.new(1, 1, 1), 0, nil, Enum.AntiAliasing.Disabled)
         assert(px(canvas, 7, 15) == "255,255,255,255" and px(canvas, 7, 14) == "0,0,0,0")
@@ -2688,7 +2688,7 @@ fn editable_images_draw_blend_and_round_trip_pixels() {
         assert(buffer.len(pixels) == 8 * 4 * 4)
         buffer.writeu8(pixels, 0, 7)
         img:WritePixelsBuffer(Vector2.zero, img.Size, pixels)
-        assert(px(img, 0, 0) == "7,255,255,128")
+        assert(px(img, 0, 0) == "7,255,255,64")
         assert(not pcall(img.ReadPixelsBuffer, img, Vector2.new(7, 0), Vector2.new(2, 1)))
         assert(not pcall(img.WritePixelsBuffer, img, Vector2.zero, Vector2.new(2, 2), buffer.create(3)))
         assert(not pcall(AssetService.CreateEditableImage, AssetService, { Size = Vector2.new(2000, 2) }))
@@ -2699,8 +2699,10 @@ fn editable_images_draw_blend_and_round_trip_pixels() {
         local copy = AssetService:CreateEditableImageAsync(Content.fromObject(img))
         assert(copy.Size == img.Size and px(copy, 1, 1) == px(img, 1, 1))
         assert(not pcall(AssetService.CreateEditableImageAsync, AssetService, Content.fromAssetId(10)))
+        -- A destroyed image takes drawing calls, as Studio's does.
         img:Destroy()
-        assert(not pcall(function() img:DrawRectangle(Vector2.zero, Vector2.one, Color3.new()) end))
+        img:DrawRectangle(Vector2.zero, Vector2.one, Color3.new())
+        assert(img.Size == Vector2.one)
     "#,
         ],
         0,
@@ -3331,7 +3333,7 @@ fn projected_images_paint_and_sample_the_visible_surface() {
         assert(px(behind, 0, 0) == "0,0,0,0" and px(behind, 0, 6) == "0,0,0,0")
         local faint = AssetService:CreateEditableImage({ Size = Vector2.new(8, 8) })
         faint:DrawImageProjected(m, proj, { Decal = decal, FadeAngle = 90, BlendIntensity = 0.5 })
-        assert(px(faint, 0, 0) == "128,0,0,128")
+        assert(px(faint, 0, 0) == "128,0,0,64", px(faint, 0, 0))
 
         local brush = AssetService:CreateEditableImage({ Size = Vector2.new(2, 2) })
         local sampling = { FadeAngle = 180, ColorBlendType = Enum.ImageCombineType.Overwrite, AlphaBlendType = Enum.ImageAlphaType.Default }
@@ -3427,7 +3429,7 @@ fn editable_meshes_keep_stable_ids_attributes_and_bones() {
         assert(m:GetNormal(m:GetVertexFaceNormal(v1, f1)):FuzzyEq(Vector3.new(0, 0, 1)))
         local c = m:GetVertexFaceColor(v1, f1)
         assert(m:GetColor(c) == Color3.new(1, 1, 1) and m:GetColorAlpha(c) == 1)
-        assert(m:GetUV(m:GetVertexFaceUV(v1, f1)) == Vector2.zero and m:GetUV(v1) == nil)
+        assert(m:GetUV(m:GetVertexFaceUV(v1, f1)) == Vector2.zero and not pcall(m.GetUV, m, v1))
         local adj = m:GetAdjacentFaces(f1)
         assert(#adj == 1 and adj[1] == f2 and #m:GetAdjacentVertices(v2) == 3)
         assert(m:GetSize() == Vector3.new(1, 1, 0) and m:GetCenter() == Vector3.new(0.5, 0.5, 0))
@@ -3458,22 +3460,27 @@ fn editable_meshes_keep_stable_ids_attributes_and_bones() {
         local quad = q:AddFace(ids[1], ids[2], ids[3], ids[4])
         assert(#q:GetFaceVertices(quad) == 4 and not pcall(q.AddFace, q, ids[1], ids[2]))
         q:Triangulate()
-        assert(#q:GetFaces() == 2 and #q:GetFaceVertices(quad) == 3)
+        assert(#q:GetFaces() == 2 and not pcall(q.GetFaceVertices, q, quad))
         assert(q:BatchGetValues(ids)[3] == Vector3.new(1, 1, 0))
         local colors = q:BatchAdd(Enum.MeshAttribute.Color, { Color3.new(1, 0, 0) }, { 0.5 })
         local cs, alphas = q:BatchGetValues(colors)
-        assert(cs[1] == Color3.new(1, 0, 0) and alphas[1] == 0.5)
+        -- Colors are kept as bytes.
+        assert(cs[1] == Color3.new(1, 0, 0) and math.abs(alphas[1] - 128 / 255) < 1e-6)
         assert(not pcall(q.BatchGetValues, q, { ids[1], colors[1] }))
         q:BatchSetValues(ids, { Vector3.one, Vector3.one, Vector3.one, Vector3.one })
-        assert(#q:MergeVertices(0.01) == 0 and #q:GetVertices() == 1)
+        local merged = q:MergeVertices(0.01)
+        assert(merged[tostring(ids[4])] == ids[1] and #q:GetVertices() == 4)
+        for _, f in q:GetFaces() do
+            assert(#q:GetFacesWithAttribute(ids[1]) > 0 and q:GetFaceVertices(f)[2] == ids[1])
+        end
 
-        local root = q:AddBone({ Name = "Root" })
+        local root = q:AddBone({ Name = "Root", CFrame = CFrame.identity, Virtual = false })
         local jaw = q:AddBone({ Name = "Jaw", ParentId = root, Virtual = true, CFrame = CFrame.new(0, 1, 0) })
         assert(q:GetBoneParent(jaw) == root and q:GetBoneParent(root) == 0 and q:GetBoneByName("Jaw") == jaw)
-        assert(not pcall(q.AddBone, q, { Name = "Root" }) and not pcall(q.SetBoneParent, q, root, jaw))
+        assert(not pcall(q.AddBone, q, { Name = "Root", CFrame = CFrame.identity, Virtual = false }) and not pcall(q.AddBone, q, { Name = "Tip" }) and not pcall(q.SetBoneParent, q, root, jaw))
         q:SetVertexBones(ids[1], { root, jaw })
         q:SetVertexBoneWeights(ids[1], { 0.25, 0.75 })
-        assert(q:GetVertexBoneWeights(ids[1])[2] == 0.75)
+        assert(math.abs(q:GetVertexBoneWeights(ids[1])[2] - 192 / 255) < 1e-6)
         q:SetFacsPose(Enum.FacsActionUnit.JawDrop, { jaw }, { CFrame.new(0, -1, 0) })
         local bones, frames = q:GetFacsPose(Enum.FacsActionUnit.JawDrop)
         assert(bones[1] == jaw and frames[1] == CFrame.new(0, -1, 0) and q:GetFacsPoses()[1] == Enum.FacsActionUnit.JawDrop)
@@ -3486,7 +3493,7 @@ fn editable_meshes_keep_stable_ids_attributes_and_bones() {
         headless.meshes = { [77] = { MeshSize = Vector3.new(2, 4, 2) } }
         local box = AssetService:CreateEditableMeshAsync(Content.fromAssetId(77))
         assert(box.FixedSize and box:GetSize() == Vector3.new(2, 4, 2) and #box:GetFaces() == 6)
-        assert(not pcall(box.AddVertex, box, Vector3.zero) and not pcall(box.Triangulate, box))
+        assert(not pcall(box.AddVertex, box, Vector3.zero) and pcall(box.Triangulate, box))
         local first = box:GetVertices()[1]
         box:SetPosition(first, Vector3.new(-3, -2, -1))
         local open = AssetService:CreateEditableMeshAsync(Content.fromObject(box), { FixedSize = false })
@@ -3498,7 +3505,7 @@ fn editable_meshes_keep_stable_ids_attributes_and_bones() {
         assert(AssetService:CreateEditableMeshAsync(shown.MeshContent):GetPosition(first) == Vector3.new(-3, -2, -1))
         assert(not pcall(AssetService.CreateEditableMeshAsync, AssetService, Content.fromAssetId(78)))
         open:Destroy()
-        assert(not pcall(function() return open:GetVertices() end))
+        assert(#open:GetVertices() == 0 and open.FixedSize)
     "#,
         ],
         0,
@@ -11734,7 +11741,11 @@ fn style_sheets_style_linked_gui_through_rules_tokens_and_states() {
 
         local bad = Instance.new("StyleRule")
         bad.Selector = "Frame:Hovr"
-        assert(bad.SelectorError ~= "" and frameRule.SelectorError == "")
+        -- Only a sheet's rules are read, with the next frame.
+        assert(bad.SelectorError == "" and frameRule.SelectorError == "")
+        bad.Parent = sheet
+        task.wait(0.1)
+        assert(bad.SelectorError ~= "")
 
         -- State selectors follow GuiState on a client.
         local p = game.Players:GetPlayers()[1]
@@ -12165,7 +12176,10 @@ fn gui_state_input_sink_and_rotation_follow_input() {
         assert(client([[return _G.frame.AbsoluteRotation == 30 and _G.button.AbsoluteRotation == -15 and _G.frame.Parent.AbsoluteRotation == 0]]))
         assert(client([[return not pcall(function() _G.button.AbsoluteRotation = 1 end) and not pcall(function() _G.button.GuiState = Enum.GuiState.Press end)]]))
         -- GuiState follows the mouse: Hover over the button, Press while held, Idle away.
-        headless.moveMouse(p, Vector2.new(50, 50))
+        -- The button is where the turned frame takes it, not at its own offset.
+        headless.moveMouse(p, Vector2.new(30, 90))
+        assert(client([[return _G.button.GuiState == Enum.GuiState.Idle]]))
+        headless.moveMouse(p, Vector2.new(113, 13))
         headless.key(p, Enum.UserInputType.MouseButton1, true)
         assert(client([[return _G.button.GuiState == Enum.GuiState.Press]]))
         headless.key(p, Enum.UserInputType.MouseButton1, false)
@@ -12179,11 +12193,11 @@ fn gui_state_input_sink_and_rotation_follow_input() {
         assert(client([[return not pcall(function() _G.frame.InputSink = "Some" end)]]))
         -- A frame that sinks activation keeps a press from the button below it.
         client([[
-            _G.cover.Position = UDim2.fromOffset(0, 0)
+            _G.cover.Position = UDim2.fromOffset(90, 0)
             _G.cover.InputSink = "Activate"
             table.clear(_G.processed)
         ]])
-        headless.moveMouse(p, Vector2.new(20, 20))
+        headless.moveMouse(p, Vector2.new(113, 13))
         headless.key(p, Enum.UserInputType.MouseButton1, true)
         headless.key(p, Enum.UserInputType.MouseButton1, false)
         assert(client([[return _G.clicks == 1 and _G.processed[1] == true]]))
@@ -22634,8 +22648,9 @@ fn editable_meshes_look_up_any_attribute_id() {
         end
         holds(mesh:GetFacesWithAttribute(v[1]), a)
         holds(mesh:GetFacesWithAttribute(v[2]), a, b)
-        holds(mesh:GetFacesWithAttribute(normal), a)
-        holds(mesh:GetFacesWithAttribute(uv), b)
+        -- Every face of the vertex that last had it.
+        holds(mesh:GetFacesWithAttribute(normal), a, b)
+        holds(mesh:GetFacesWithAttribute(uv), a, b)
         holds(mesh:GetFacesWithAttribute(unused))
         holds(mesh:GetVerticesWithAttribute(v[2]), v[2])
         holds(mesh:GetVerticesWithAttribute(normal), v[1], v[2], v[3])
@@ -28091,9 +28106,9 @@ fn large_editable_meshes_are_quick() {
         local merged, n = loose:MergeVertices(0.05), 0
         for id, into in merged do
         	n += 1
-        	assert(into == first[loose:GetPosition(into).X] and id ~= into)
+        	assert(into == first[loose:GetPosition(into).X] and tonumber(id) ~= into)
         end
-        assert(n == 20000 and #loose:GetVertices() == 10000)
+        assert(n == 20000 and #loose:GetVertices() == 30000)
         "##,
         ],
         0,

@@ -17,6 +17,7 @@ mod native;
 mod painter;
 mod physics;
 mod pitch;
+mod pixels;
 mod random;
 mod reflect;
 mod reverb;

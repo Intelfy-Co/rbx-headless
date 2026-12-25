@@ -976,7 +976,7 @@ return function(host, env, phases)
 			return kind
 		elseif kind == "EnumItem" then
 			return v.Name
-		elseif kind == "table" and next(v) == nil then
+		elseif kind == "table" then
 			return "{}"
 		end
 		return tostring(v)

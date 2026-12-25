@@ -98,6 +98,7 @@ return function(host, env)
 		end
 		return if any then out else nil
 	end
+	host.cornersOf = radiusOf
 	local function widened(radius, by)
 		local out = {}
 		for i, r in radius do

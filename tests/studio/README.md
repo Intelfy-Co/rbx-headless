@@ -21,6 +21,11 @@
 - `soils` and `edits` run in Play with one player and a LocalScript that changes terrain: what the server's edits overwrite, what a Clear reaches, and when a query first meets an edit. `tenants` drops parts of each owner where the client changed the world, and puts parts into the ground at many depths. `craters` reads the voxels around explosions of many sizes.
 - `treads` and `treks` run with StreamingEnabled and list the regions of parts and of terrain that a client holds while its focus moves, at four target radii.
 - `styles` runs in a LocalScript and asks for what style sheets make of a small interface: about 100 selectors and their messages, nested rules, derived sheets, tokens, values of other types, signals, transitions, styled layouts and 60 random sets of sheets.
+- `relayouts` runs in a LocalScript and lists every signal that a change to an interface fires, with the value at that moment and the RunService events around it.
+- `sheets` runs in a LocalScript and asks more of style sheets: which of several rules wins, when styled values and their signals arrive, transitions cut short, queries, tokens and messages.
+- `brushes` runs in a LocalScript and reads the pixels of small EditableImages after each kind of drawing, in each way of combining colors and alphas.
+- `vertices` and `seams` run in a LocalScript and call an EditableMesh: IDs, lists, corners, bones and poses, random edits, merges and splits, and every method with arguments it does not take.
+- `hits` runs in a LocalScript and maps where `GetGuiObjectsAtPosition` finds turned, rounded, clipped and small objects, with a few drawing calls and selectors.
 - `differs.txt` lists the cases that still answer differently, each with the reason. A listed case that starts to match fails the test until its line is removed.
 
 To record a script, put `head.luau` and the script in one Script in ServerScriptService, end it with `probeValue.Value = table.concat(out, "\n")` and `probeValue:SetAttribute("Done", true)`, press Play, and copy the value of `ReplicatedStorage.Probe` once it has that attribute. Leave out cases whose answers name you or your Studio, then add the script to `FILES` in `tests/studio.rs`.

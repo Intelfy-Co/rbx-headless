@@ -663,6 +663,7 @@ fn initialize(lua: &Lua, game: Instance, args: &super::Args) -> mlua::Result<(Fu
     crate::text::install(lua, &host)?;
     crate::fonts::install(lua, &host)?;
     crate::painter::install(lua, &host)?;
+    host.set("pixels", crate::pixels::table(lua)?)?;
     crate::scene::install(lua, &host)?;
     crate::clothes::install(lua, &host)?;
     let sounds = match &args.assets {
