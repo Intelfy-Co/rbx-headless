@@ -874,6 +874,7 @@ Items 346 to 356 came from running the same scripts in Studio and here and compa
 767. [x] **Loops that watch a clock end.** `while os.clock() - start < x do end` ran forever, since clocks stood still within a frame. Now `os.clock`, `tick`, `elapsedTime`, `DateTime.now` and `GetServerTimeNow` go on as they are read, at the pace measured in Studio, and `--real-clock` counts the time scripts compute.
 768. [x] **Wide agents need room to turn between two walls**, as in Studio (`nooks`, `errands`, `hills`, `costs`).
 769. [x] **The first frame of a client as Studio's.** Until it has drawn once, a client sees a 1 by 1 viewport, ScreenGuis of 800 by 600 and no top bar inset; then the real sizes arrive with their signals. Scripts in PlayerGui, the Backpack and the character start after that frame. 14 recorded lines, 3 of which differ (`starts`).
+770. [x] **Page layouts, hidden and self-sizing scrolling frames, and what lies at a point.** UIPageLayout turns, scrolls and animates by Studio's slots, members with the same LayoutOrder or Name keep their order, and GetGuiObjectsAtPosition agrees in 147 of 150 random cases.
 
 ## Keeping it current
 

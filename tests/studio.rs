@@ -29,7 +29,8 @@ enum Ran {
     Streamed(&'static str, [u32; 4], u32),
 }
 use Ran::{
-    Client, Deferred, First, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed, Touch,
+    Client, Deferred, First, Joined, JoinedDeferred, Paired, PairedDeferred, Server, Streamed,
+    Touch,
 };
 
 // An iPhone 13: the screen's size, and the insets at its left, top, right and bottom,
@@ -709,7 +710,12 @@ fn scripts_answer_as_they_did_in_studio() {
         done
     };
     let runs: Vec<_> = thread::scope(|s| {
-        let workers: Vec<_> = (0..8).map(|_| s.spawn(worker)).collect();
+        // STUDIO_WORKERS lowers how many run at once on a busy computer.
+        let count = std::env::var("STUDIO_WORKERS")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(8);
+        let workers: Vec<_> = (0..count).map(|_| s.spawn(worker)).collect();
         workers
             .into_iter()
             .flat_map(|w| w.join().unwrap())

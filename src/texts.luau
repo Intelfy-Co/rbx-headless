@@ -346,7 +346,8 @@ return function(host, method, env)
 					return 0, 0, false
 				end
 				local size = math.max(1, o.TextSize)
-				hi = math.max(lo, math.min(100, hi))
+				-- Without a limit of its own not even at 100, where other text stops.
+				hi = math.max(lo, math.min(hi, math.max(100, height + 1)))
 				local function at(by)
 					local runs = runsOf(text, rich, face, size, by, true, lo, hi)
 					return host.textExtentOf(runs, width, height, spacing, 0, math.clamp(size * by, lo, hi))

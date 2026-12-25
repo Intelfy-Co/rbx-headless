@@ -568,8 +568,36 @@ return function(host, env, heartbeat)
 	-- How far a child's own text counts when what holds it is measured: as far as it goes
 	-- in the size its object has in all the room, times the scale once more. Text that
 	-- wraps in a set size counts only its height, and only where it fits on a line.
-	local function written(child, room, f, flexed)
+	local function written(child, room, f, flexed, d)
 		local auto = prop(child, "AutomaticSize")
+		local own = uiScale(child)
+		if
+			f * own ~= 1
+			and auto == Enum.AutomaticSize.None
+			and TEXT[prop(child, "ClassName")]
+			and not prop(child, "TextScaled")
+			and not holding(child)
+		then
+			-- Under a UIScale it counts no further than its padding leaves it room, and one
+			-- that wraps counts the height of its line, or nothing when it breaks.
+			local most = sized(child, room, f):Max(Vector2.zero) * own
+			local tl, br = padding(child, most, f * own)
+			local text = textIn(child, math.huge, math.huge)
+			if prop(child, "TextWrapped") then
+				text = if text.X <= most.X then Vector2.new(0, text.Y) else Vector2.zero
+			end
+			return if text == Vector2.zero then text else text:Min(most - tl - br) * f * own + tl + br
+		end
+		if
+			auto == Enum.AutomaticSize.None
+			and TEXT[prop(child, "ClassName")]
+			and (prop(child, "TextWrapped") or prop(child, "TextScaled"))
+			and not holding(child)
+		then
+			-- In the size it has now, but at least a line, or a pixel when it scales.
+			local now = sized(child, d, f):Max(Vector2.zero) * own
+			return textIn(child, now.X, now.Y):Min(sized(child, room, f):Max(Vector2.zero) * own)
+		end
 		if
 			not TEXT[prop(child, "ClassName")]
 			or prop(child, "TextScaled")
@@ -578,35 +606,28 @@ return function(host, env, heartbeat)
 		then
 			return Vector2.zero
 		end
-		local own = uiScale(child)
 		local most = sized(child, room, f):Max(Vector2.zero) * own
 		if flexed and most.X == 0 and auto == Enum.AutomaticSize.Y then
 			most = Vector2.new(room.X, most.Y)
 		end
-		local wrapped = prop(child, "TextWrapped")
-		if auto == Enum.AutomaticSize.None then
-			-- In a set size it counts no further than its padding leaves it room.
-			local tl, br = padding(child, most, f * own)
-			local space = most - tl - br
-			local text = textIn(child, math.huge, math.huge)
-			if wrapped then
-				text = if text.X <= most.X then Vector2.new(0, text.Y) else Vector2.zero
-			end
-			return if text == Vector2.zero then text else text:Min(space) * f * own + tl + br
-		end
 		-- Text on one line gives up no space here.
-		local text = textIn(child, if auto == Enum.AutomaticSize.Y then most.X else math.huge, math.huge):Min(most) * f * own
-		local tl, br = padding(child, sized(child, room, f), f)
-		return tl + br + if auto == Enum.AutomaticSize.Y then Vector2.new(text.X, 0) else Vector2.new(0, text.Y)
+		local wraps = auto == Enum.AutomaticSize.Y or (auto == Enum.AutomaticSize.None and prop(child, "TextWrapped"))
+		local text = textIn(child, if wraps then most.X else math.huge, math.huge):Min(most) * f * own
+		if auto == Enum.AutomaticSize.Y then
+			return Vector2.new(text.X, 0)
+		elseif auto == Enum.AutomaticSize.X then
+			return Vector2.new(0, text.Y)
+		end
+		return text
 	end
-	-- Text with a UIPadding is measured no smaller than that and its least size around it,
-	-- if it sizes itself, is scaled or holds something.
+	-- Text on one line with a UIPadding is measured no smaller than that and its least size around it.
 	local function cushioned(obj, size, f)
-		local auto = prop(obj, "AutomaticSize")
 		if
 			not TEXT[prop(obj, "ClassName")]
-			or auto == Enum.AutomaticSize.XY
-			or auto == Enum.AutomaticSize.None and not prop(obj, "TextScaled") and not holding(obj)
+			or prop(obj, "AutomaticSize") == Enum.AutomaticSize.XY
+			or prop(obj, "TextWrapped")
+			or prop(obj, "TextScaled")
+			or obj.Text == ""
 		then
 			return size
 		end
@@ -633,7 +654,13 @@ return function(host, env, heartbeat)
 	-- what they hold in turn, but a layout counts that only across its line.
 	-- An automatic canvas, `canvas` large by its own size, is measured alike, but places
 	-- children in that size, and takes those with nothing in them at the frame's.
+	local function unending(obj)
+		local auto = prop(obj, "AutomaticSize")
+		local l = (auto == Enum.AutomaticSize.Y or auto == Enum.AutomaticSize.XY) and obj.Parent and firstOf(obj.Parent, "UIListLayout")
+		return l and (l.Wraps or (flexes(l) and l.FillDirection == Enum.FillDirection.Vertical)) or false
+	end
 	local single -- the wrapping list being measured on one line
+	local placing = {} -- the canvas of a self-sizing ScrollingFrame being measured
 	local function measured(obj, d, avail, f, wide, canvas, flexed, plain, share)
 		local tl, br = padding(obj, d, f)
 		local insets = tl + br
@@ -646,11 +673,21 @@ return function(host, env, heartbeat)
 			single = if flexed and l:IsA("UIListLayout") and l.Wraps and flexed == l.FillDirection then l else nil
 			extent = arrangeIn(l, Vector2.zero, room, f, if canvas then Vector2.zero else d - insets, nil, not canvas and share).content
 		else
+			-- On the canvas of a frame with a share of its parent, not all of it, a share is of
+			-- what is left past its Position.
+			local past = Vector2.zero
+			if canvas then
+				local size = prop(obj, "Size")
+				local function partly(u)
+					return if u.Scale ~= 0 and u ~= UDim.new(1, 0) then 1 else 0
+				end
+				past = Vector2.new(partly(size.X), partly(size.Y))
+			end
 			for _, child in host.guiChildren(obj) do
 				if child:IsA("GuiObject") and prop(child, "Visible") then
 					local offset = prop(child, "Position")
-					local at = if canvas
-						then scaled(offset, canvas, f)
+					local at = if canvas or placing[obj]
+						then scaled(offset, canvas or placing[obj], f)
 						else f * Vector2.new(offset.X.Offset, offset.Y.Offset)
 					-- One that sizes itself counts before it grows the second time.
 					local s, laid
@@ -664,14 +701,34 @@ return function(host, env, heartbeat)
 							nil,
 							false
 						)
-						s = (laid or s):Max(holds(child, if canvas then room - at else room - at:Max(Vector2.zero), f))
+						s = (laid or s):Max(
+							holds(
+								child,
+								if canvas then room - at else room,
+								f,
+								if canvas then nil else sizeIn(child, d - insets, f)
+							)
+						)
+						if canvas and prop(child, "AutomaticSize") == Enum.AutomaticSize.None and not holding(child) then
+							s = s:Max(bare(child, share - at * past, f))
+						end
 					else
-						s = bare(child, share, f)
+						s = bare(child, if canvas then share - at * past else share, f)
 					end
 					if not canvas then
 						if not plain then
-							local text = written(child, room, f, flexed)
-							s = s:Max(text)
+							local text = written(child, room, f, flexed, d - insets)
+							if text ~= Vector2.zero then
+								-- With the fixed part of its padding.
+								local p = firstOf(child, "UIPadding")
+								local around = if p
+									then f * Vector2.new(
+										p.PaddingLeft.Offset + p.PaddingRight.Offset,
+										p.PaddingTop.Offset + p.PaddingBottom.Offset
+									)
+									else Vector2.zero
+								s = s:Max((text + around):Min(sized(child, room, f):Max(text) * uiScale(child)))
+							end
 						end
 						if prop(child, "AutomaticSize") ~= Enum.AutomaticSize.Y then
 							s = cushioned(child, s, f)
@@ -698,7 +755,9 @@ return function(host, env, heartbeat)
 				local width = if bound
 					then math.max(0, space.X)
 					else math.max(0, (wide or avail).X)
-				local height = if auto == Enum.AutomaticSize.X or prop(obj, "TextWrapped")
+				-- All of them do in a list that wraps, or flexes downwards.
+				local height = if (auto == Enum.AutomaticSize.X or prop(obj, "TextWrapped"))
+						and not unending(obj)
 					then math.max(0, space.Y)
 					else math.huge
 				extent = extent:Max(textIn(obj, width, height))
@@ -720,14 +779,17 @@ return function(host, env, heartbeat)
 		return extent
 	end
 	-- What a child being measured holds, however large it is itself.
-	function holds(child, room, f)
+	function holds(child, room, f, now)
 		if child:IsA("ScrollingFrame") or not firstOf(child, "GuiObject") then
 			return Vector2.zero
 		end
 		-- An axis that does not size itself takes its scale twice over, without a layout.
-		local size, auto = sizeIn(child, room, f), prop(child, "AutomaticSize")
+		-- Text in it has the room its scale gives once, and what holds others the size
+		-- it has now.
+		local once, auto = sizeIn(child, room, f), prop(child, "AutomaticSize")
+		local size = once
 		if auto ~= Enum.AutomaticSize.XY and not firstOf(child, "UIGridStyleLayout") then
-			local again = sizeIn(child, size, f)
+			local again = sizeIn(child, size / math.max(uiScale(child), 1e-6), f)
 			size = Vector2.new(
 				if auto == Enum.AutomaticSize.X then size.X else again.X,
 				if auto == Enum.AutomaticSize.Y then size.Y else again.Y
@@ -742,7 +804,50 @@ return function(host, env, heartbeat)
 					if auto ~= Enum.AutomaticSize.X then math.min(offset.Y.Offset, 0) else 0
 				)
 		end
-		return measured(child, size, size, f * uiScale(child), nil, nil, nil, true)
+		if auto ~= Enum.AutomaticSize.None then
+			once, now = size, nil
+		end
+		local held = measured(child, now or size, once, f * uiScale(child), nil, nil, nil, true, size)
+		-- With a ratio what fits in that counts, and nothing with one of its parent's size.
+		local ratio = firstOf(child, "UIAspectRatioConstraint")
+		if ratio and ratio.AspectRatio > 0 and auto == Enum.AutomaticSize.None then
+			local wide = math.max(0, math.min(held.X, held.Y * ratio.AspectRatio))
+			return if ratio.AspectType == Enum.AspectType.FitWithinMaxSize
+				then Vector2.new(wide, wide / ratio.AspectRatio)
+				else Vector2.zero
+		end
+		return held
+	end
+	-- A CanvasSize in a box.
+	local function canvasIn(size, box, f)
+		local function whole(n)
+			return if n < 0 then math.ceil(n * f) else math.floor(n * f)
+		end
+		return Vector2.new(
+			size.X.Scale * box.X + whole(size.X.Offset),
+			size.Y.Scale * box.Y + whole(size.Y.Offset)
+		)
+	end
+	-- What places and sizes in a self-sizing ScrollingFrame without a layout are shares
+	-- of: its own size, padding and all, on the axes it or its canvas makes. On the
+	-- others places are of its canvas, and sizes too unless the canvas makes an axis.
+	local function ground(sf, size, canvas)
+		local own, grown = prop(sf, "AutomaticSize").Name, sf.AutomaticCanvasSize.Name
+		local by = if grown == "None" then own else grown
+		local places = Vector2.new(if by:find("X") then size.X else canvas.X, if by:find("Y") then size.Y else canvas.Y)
+		return places, if grown == "None" then places else size
+	end
+	-- How far those in one reach, without its padding.
+	local function spread(obj, size, canvas, f)
+		local places, sizes = ground(obj, size, canvas)
+		local extent = Vector2.zero
+		for _, child in host.guiChildren(obj) do
+			if child:IsA("GuiObject") and prop(child, "Visible") then
+				local s = sizeIn(child, sizes, f, nil, sizes)
+				extent = extent:Max(scaled(prop(child, "Position"), places, f) - prop(child, "AnchorPoint") * s + s)
+			end
+		end
+		return extent
 	end
 	-- AutomaticSize grows an object on its axes to hold its content, with Size as the
 	-- least size. It is measured with its parent's area past its Position to fill,
@@ -778,6 +883,9 @@ return function(host, env, heartbeat)
 					wide = proportioned(obj, wide, parent)
 				end
 			end
+			local free = obj:IsA("ScrollingFrame") and holding(obj) and not firstOf(obj, "UIGridStyleLayout")
+			local canvas = free and canvasIn(obj.CanvasSize, parent * f, f)
+			placing[obj] = canvas or nil
 			local content = if filled(obj)
 				then measured(obj, measure * f, most * f, f, wide and wide * f, nil, flexed, nil, share and share * f) / f
 				else measure
@@ -813,15 +921,18 @@ return function(host, env, heartbeat)
 			end
 			measuring[obj] = box
 			-- In a grid's cell only the cell and what it holds then count.
+			local reached = if free
+				then spread(obj, box * f, canvas, f)
+				else extentIn(obj, box * f, f, most * f, d * f)
 			return {
-				along((if given then constrain(obj, d, parent) else shown):Max(extentIn(obj, box * f, f, most * f, d * f) / f), shown),
+				along((if given then constrain(obj, d, parent) else shown):Max(reached / f), shown),
 				box,
 				most,
 				-- Whether its text fits counts the length its Size has wherever it is.
 				if wide and reach and not given then along(wide, reach / uiScale(obj)) else wide,
 			}
 		end)
-		measuring[obj] = nil
+		measuring[obj], placing[obj] = nil, nil
 		if not ok then
 			error(result, 0)
 		end
@@ -864,6 +975,10 @@ return function(host, env, heartbeat)
 		local above = if around and around:IsA("GuiObject") then prop(around, "AutomaticSize") else Enum.AutomaticSize.None
 		local nestsX = above == Enum.AutomaticSize.X or above == Enum.AutomaticSize.XY
 		local nestsY = above == Enum.AutomaticSize.Y or above == Enum.AutomaticSize.XY
+		if whole == false and not shared and above == Enum.AutomaticSize.None and TEXT[prop(obj, "ClassName")] and not holding(obj) then
+			-- Text in something of a set size counts it too when that is measured.
+			nestsX, nestsY = true, true
+		end
 		local offset = prop(obj, "Size")
 		local less = Vector2.new(math.min(offset.X.Offset, 0), math.min(offset.Y.Offset, 0))
 		-- Nor with nothing in it in a list that wraps.
@@ -886,7 +1001,12 @@ return function(host, env, heartbeat)
 		end
 		-- With nothing in it, an object measures as its Size does in all the area.
 		local flexed = shared ~= nil and shared ~= true and not given and holding(obj) and shared
+		-- Its Position takes only from the axes it sizes itself on.
 		local free = if given then avail else beside(obj, avail, f)
+		free = Vector2.new(
+			if auto ~= Enum.AutomaticSize.Y then free.X else avail.X,
+			if auto ~= Enum.AutomaticSize.X then free.Y else avail.Y
+		)
 		local function widened(area)
 			return if flexed then limited(obj, sized(obj, area, f) / f) else based(area, true)
 		end
@@ -1091,9 +1211,9 @@ return function(host, env, heartbeat)
 			return if size then placed.size else placed.pos
 		end
 		-- Outside a GUI only offsets count.
-		local origin, box, f, avail, whole = Vector2.zero, Vector2.zero, 1, nil, nil
+		local origin, box, f, avail, whole, twice = Vector2.zero, Vector2.zero, 1, nil, nil, nil
 		if obj.Parent then
-			origin, box, f, avail, whole = area(obj.Parent)
+			origin, box, f, avail, whole, twice = area(obj.Parent)
 		end
 		-- Styled values, and explicitly set ones, place the object.
 		-- What a layout hides keeps its cell's size, or a table's all.
@@ -1109,10 +1229,11 @@ return function(host, env, heartbeat)
 		if by and by:IsA("UIListLayout") and flexes(by) then
 			return if size then Vector2.zero else origin
 		end
-		local padded
+		local padded = twice
 		local around = obj.Parent
 		if
-			around
+			not twice
+			and around
 			and prop(obj, "AutomaticSize") ~= Enum.AutomaticSize.None
 			and around:IsA("GuiObject")
 			and not around:IsA("ScrollingFrame")
@@ -1186,18 +1307,53 @@ return function(host, env, heartbeat)
 		if not wide then
 			return nil
 		end
+		-- Down a list that wraps or flexes there is no end to it.
+		if unending(obj) then
+			wide = Vector2.new(wide.X, math.huge)
+		end
 		local _, room = inner(obj, Vector2.zero, wide, factorOf(obj))
 		return room
 	end)
+	-- The room and the shares an object of a set size passes on in one that sizes
+	-- itself: its Size in all the room there is, and that once more.
+	local function passed(obj, origin, f)
+		local parent = obj.Parent
+		if not (obj:IsA("GuiObject") and parent and parent:IsA("GuiObject")) or parent:IsA("ScrollingFrame") or placer(obj) then
+			return nil
+		end
+		local _, _, unit, avail = area(parent)
+		if not avail or not prop(obj, "Visible") then
+			return nil
+		end
+		local once = sizeIn(obj, avail, unit)
+		local again = sizeIn(obj, once / math.max(uiScale(obj), 1e-6), unit)
+		local _, first = inner(obj, origin, once:Max(Vector2.zero), f)
+		local _, second = inner(obj, origin, again:Max(Vector2.zero), f)
+		return first, second
+	end
+	local scrolled = setmetatable({}, { __mode = "k" })
 	function area(obj)
 		if obj:IsA("ScrollingFrame") then
 			local canvas, f = canvasOf(obj), factorOf(obj)
 			local at = if host.pulled[obj] then obj.CanvasPosition else obj.CanvasPosition:Min(canvas.limit)
-			-- One that does not show scrolls nothing.
-			if not prop(obj, "Visible") then
-				at = Vector2.zero
+			-- A hidden one keeps them where they were, from the start unscrolled.
+			if prop(obj, "Visible") then
+				scrolled[obj] = at
+			else
+				at = scrolled[obj] or Vector2.zero
 			end
 			local origin, box = inner(obj, layout(obj, false) - at, canvas.box, f)
+			if prop(obj, "AutomaticSize") ~= Enum.AutomaticSize.None and not firstOf(obj, "UIGridStyleLayout") then
+				local size, most = roomOf(obj)
+				local places, sizes = ground(obj, size, box)
+				if most then
+					local auto = prop(obj, "AutomaticSize")
+					local tl, br = padding(obj, size, f)
+					most -= tl + br
+					most = Vector2.new(if auto ~= Enum.AutomaticSize.Y then most.X else sizes.X, if auto ~= Enum.AutomaticSize.X then most.Y else sizes.Y)
+				end
+				return origin, places, f, most, sizes
+			end
 			-- Along an axis its canvas grows on, scales count the whole frame. Without a
 			-- layout sizes count that on both axes.
 			local whole = canvas.whole
@@ -1235,9 +1391,13 @@ return function(host, env, heartbeat)
 				local signed = most - tl - br
 				most = Vector2.new(if signed.X < 0 then signed.X else held.X, if signed.Y < 0 then signed.Y else held.Y)
 			end
+			local twice
+			if not most then
+				most, twice = passed(obj, origin, f)
+			end
 			-- An object of negative size holds its children in the box it covers.
 			origin, size = inner(obj, origin + size:Min(Vector2.zero), size:Abs(), f)
-			return origin, size, f, most
+			return origin, size, f, most, nil, twice
 		end
 		-- A Folder or the like is not there for what it holds.
 		local around = obj:FindFirstAncestorWhichIsA("GuiBase2d")
@@ -1253,31 +1413,51 @@ return function(host, env, heartbeat)
 		end
 		return if name == "Right" or name == "Bottom" then free else 0
 	end
-	-- The visible GuiObject siblings of a layout in its SortOrder: LayoutOrder, then
-	-- the order they were added, or Name.
+	-- The visible GuiObject siblings of a layout in its SortOrder, LayoutOrder or Name.
+	-- Those with the same one keep the order they were in before, at first the order they
+	-- were added.
+	local turns = setmetatable({}, { __mode = "k" })
 	local function members(l)
 		local list = {}
 		if not holder(l) then
 			return list
 		end
+		local last = turns[l]
+		local byName, sorted, before = l.SortOrder == Enum.SortOrder.Name, true, nil
 		for i, child in holder(l):GetChildren() do
-			if child:IsA("GuiObject") and prop(child, "Visible") then
-				counted(child, child.Parent)
-				table.insert(list, { obj = child, i = i })
+			if child:IsA("GuiObject") then
+				local e = {
+					obj = child,
+					i = last and last[child] or 1e6 + i,
+					key = if byName then child.Name else prop(child, "LayoutOrder"),
+				}
+				sorted = sorted and (not before or before.key < e.key or (before.key == e.key and before.i < e.i))
+				before = e
+				table.insert(list, e)
 			end
 		end
-		local byName = l.SortOrder == Enum.SortOrder.Name
-		table.sort(list, function(a, b)
-			if byName then
-				if a.obj.Name ~= b.obj.Name then
-					return a.obj.Name < b.obj.Name
+		if not sorted then
+			table.sort(list, function(a, b)
+				if a.key ~= b.key then
+					return a.key < b.key
 				end
-			elseif prop(a.obj, "LayoutOrder") ~= prop(b.obj, "LayoutOrder") then
-				return prop(a.obj, "LayoutOrder") < prop(b.obj, "LayoutOrder")
+				return a.i < b.i
+			end)
+		end
+		-- As long as it is the order they were added there is nothing to keep.
+		last = if last or not sorted then setmetatable({}, { __mode = "k" }) else nil
+		local shown = {}
+		for i, e in list do
+			if last then
+				last[e.obj] = i
 			end
-			return a.i < b.i
-		end)
-		return list
+			if prop(e.obj, "Visible") then
+				counted(e.obj, e.obj.Parent)
+				table.insert(shown, e)
+			end
+		end
+		turns[l] = last
+		return shown
 	end
 	local function vector(main, a, b)
 		return if main == "X" then Vector2.new(a, b) else Vector2.new(b, a)
@@ -1386,7 +1566,13 @@ return function(host, env, heartbeat)
 		local mainFlex = if vertical then l.VerticalFlex else l.HorizontalFlex
 		local crossFlex = if vertical then l.HorizontalFlex else l.VerticalFlex
 		local function padding(axis)
-			return (whole or now or box)[axis] * l.Padding.Scale + f * l.Padding.Offset
+			local of = (whole or now or box)[axis]
+			-- A list with lines or stretching takes it of all the room while its parent has no
+			-- size yet.
+			if of == 0 and now and flexes(l) then
+				of = box[axis]
+			end
+			return of * l.Padding.Scale + f * l.Padding.Offset
 		end
 		local pad, between = padding(main), padding(cross)
 		local lines, line = {}, nil
@@ -1406,6 +1592,15 @@ return function(host, env, heartbeat)
 			bends = bends or e.grow > 0 or e.shrink > 0
 		end
 		local shares = if flexing then l.FillDirection else true
+		-- One with a ratio is measured in the size the parent has, where nothing flexes and
+		-- it holds others or has a share of its parent's size.
+		local function rated(e)
+			local ratio = firstOf(e.obj, "UIAspectRatioConstraint")
+			return not flexing
+				and ratio ~= nil
+				and prop(e.obj, "AutomaticSize") == Enum.AutomaticSize.None
+				and (ratio.AspectType == Enum.AspectType.ScaleWithParentSize or holding(e.obj))
+		end
 		if now then
 			local reach = 0
 			for _, e in list do
@@ -1413,7 +1608,17 @@ return function(host, env, heartbeat)
 				-- length there is, and others as far as what they hold.
 				-- Text alone counts as nothing in it.
 				local size, laid
-				if not holding(e.obj) then
+				if
+					rated(e)
+					and (
+						holding(e.obj)
+						or (prop(holder(l), "AutomaticSize") ~= Enum.AutomaticSize.XY and prop(holder(l), "AutomaticSize") ~= Enum.AutomaticSize[cross])
+					)
+				then
+					e.reach = bare(e.obj, now, f)[cross]
+					reach = math.max(reach, e.reach)
+					continue
+				elseif not holding(e.obj) then
 					size, laid = sizeIn(e.obj, box, f, nil, box, shares, false)
 				elseif prop(e.obj, "AutomaticSize") ~= Enum.AutomaticSize.None then
 					size, laid = sizeIn(e.obj, now, f, nil, box, shares, false)
@@ -1443,7 +1648,9 @@ return function(host, env, heartbeat)
 		end
 		for _, e in list do
 			local size, laid
-			if now and not filled(e.obj) then
+			if now and rated(e) then
+				size = bare(e.obj, now, f)
+			elseif now and not filled(e.obj) then
 				size = bare(e.obj, room, f)
 			else
 				size, laid = sizeIn(e.obj, room, f, nil, avail or box, shares, if now then false else nil)
@@ -1908,78 +2115,134 @@ return function(host, env, heartbeat)
 		end
 		return { items = items, content = total }
 	end
-	-- A page layout lays its members along FillDirection with Padding between them and
-	-- scrolls so the current page sits where the alignment puts it in the parent.
-	-- Navigation moves the scroll over TweenTime with the easing style while Animated,
-	-- or at once. With Circular the pages repeat around a ring and a transition takes
-	-- the shorter way. PageEnter and PageLeave fire as pages start and stop crossing
-	-- the parent's box, and Stopped when an animated transition comes to rest.
-	-- User input does not turn pages here.
-	local pageStates = {}
-	local function pageState(l)
+	-- A page layout gives each member a slot as large as the parent along FillDirection,
+	-- with Padding between them, and aligns it there. It scrolls by whole slots:
+	-- navigation moves the scroll over TweenTime with the easing style while Animated,
+	-- or at once. With Circular the pages follow on after the last one and a transition
+	-- takes the shorter way; at rest they stand in their order again if Animated, and
+	-- otherwise the scroll goes on past them. Stopped fires when an animated transition
+	-- comes to rest, and once for the first page. PageEnter and PageLeave never fired in
+	-- Studio. User input does not turn pages here.
+	local pageStates = setmetatable({}, { __mode = "k" })
+	local animating, tick = {}, nil
+	local ticking
+	local function tend()
+		if not ticking then
+			ticking = heartbeat:Connect(tick)
+		end
+	end
+	-- The page shown and the scroll, in slots, kept as pages come, go and move: one at
+	-- or before the scroll takes it along.
+	local function pageState(l, list)
 		local st = pageStates[l]
 		if not st then
-			st = {}
+			st = { s = 0 }
 			pageStates[l] = st
 		end
-		return st
-	end
-	local function pageRun(l, box, list, f)
-		f = f or 1
-		local main = if l.FillDirection == Enum.FillDirection.Vertical then "Y" else "X"
-		local pad = box[main] * l.Padding.Scale + f * l.Padding.Offset
-		local at = 0
-		for _, e in list do
-			e.size = sizeIn(e.obj, box, f)
-			e.at = at
-			at += e.size[main] + pad
+		if #list == 0 and not st.page then
+			return st
 		end
-		return main, at, pad
-	end
-	local function currentOf(l, list)
-		local st = pageState(l)
-		for _, e in list do
-			if e.obj == st.page then
-				return e
+		if not st.page or st.page.Parent ~= holder(l) then
+			if not st.page then
+				st.fresh = true
+				animating[l] = true
+				tend()
+			end
+			st.page, st.s, st.anim = list[1] and list[1].obj, 0, nil
+			st.list = {}
+			for i, e in list do
+				st.list[i] = e.obj
+			end
+			return st
+		end
+		local was, same = st.list, #st.list == #list
+		for i, e in list do
+			same = same and was[i] == e.obj
+		end
+		if same then
+			return st
+		end
+		if st.anim then
+			st.s, st.anim = st.anim.to % math.max(#was, 1), nil
+		end
+		local at, now = {}, {}
+		for i, e in list do
+			at[e.obj], now[i] = i, e.obj
+		end
+		-- The page shown is taken for the one that moved if that explains the order.
+		local stays, last = {}, 0
+		for _, o in was do
+			if at[o] and o ~= st.page then
+				if at[o] > last then
+					stays[o], last = true, at[o]
+				end
 			end
 		end
-		return list[1]
+		local i, before, after = at[st.page], 0, #list + 1
+		if i then
+			for _, o in was do
+				if o == st.page then
+					break
+				elseif stays[o] then
+					before = at[o]
+				end
+			end
+			for k = #was, 1, -1 do
+				if was[k] == st.page then
+					break
+				elseif stays[was[k]] then
+					after = at[was[k]]
+				end
+			end
+			if i > before and i < after then
+				stays[st.page] = true
+			end
+		end
+		local gone = 0
+		for k, o in was do
+			if not stays[o] then
+				if k - 1 - gone <= st.s then
+					st.s -= 1
+				end
+				gone += 1
+			end
+		end
+		for k, o in now do
+			if not stays[o] and k - 1 < st.s then
+				st.s += 1
+			end
+		end
+		st.list = now
+		return st
 	end
-	local function pageScroll(l, list)
-		local st = pageState(l)
+	local function pageScroll(l, st, n)
 		local a = st.anim
 		if a then
 			memo.timed[l] = true
 			local alpha = math.clamp((env.time() - a.t0) / a.time, 0, 1)
 			local eased = game:GetService("TweenService"):GetValue(alpha, a.style, a.direction)
-			return a.from + (a.to - a.from) * eased
+			local s = a.from + (a.to - a.from) * eased
+			return if a.ring then s % n else s
 		end
-		local e = currentOf(l, list)
-		return if e then e.at else 0
+		return st.s
 	end
 	local function arrangePages(l, origin, box, list, f)
-		local main, ring, pad = pageRun(l, box, list, f)
+		f = f or 1
+		local main = if l.FillDirection == Enum.FillDirection.Vertical then "Y" else "X"
 		local cross = if main == "X" then "Y" else "X"
+		local pad = box[main] * l.Padding.Scale + f * l.Padding.Offset
 		local mainAlign = if main == "Y" then l.VerticalAlignment else l.HorizontalAlignment
 		local crossAlign = if main == "Y" then l.HorizontalAlignment else l.VerticalAlignment
-		local current = currentOf(l, list)
-		local scroll = pageScroll(l, list)
-		local base = if current then align(mainAlign, box[main] - current.size[main]) else 0
-		local items, longest = {}, 0
-		for _, e in list do
-			local rel = e.at - scroll
-			if l.Circular and ring > 0 then
-				rel = (rel + ring / 2) % ring - ring / 2
-			end
-			local c = align(crossAlign, box[cross] - e.size[cross])
-			items[e.obj] = { pos = origin + vector(main, base + rel, c), size = e.size, rel = base + rel }
-			longest = math.max(longest, e.size[cross])
+		local scroll = pageScroll(l, pageState(l, list), math.max(#list, 1))
+		local items = {}
+		for i, e in list do
+			local size = sizeIn(e.obj, box, f)
+			local along = (i - 1 - scroll) * (box[main] + pad) + align(mainAlign, box[main] - size[main])
+			items[e.obj] = { pos = origin + vector(main, along, align(crossAlign, box[cross] - size[cross])), size = size }
 		end
 		return {
 			items = items,
-			content = vector(main, if #list > 0 then ring - pad else 0, longest),
-			main = main,
-			box = box,
+			content = vector(main, if #list > 0 then #list * (box[main] + pad) - pad else 0, box[cross]),
 		}
 	end
 	function arrange(l)
@@ -2004,50 +2267,21 @@ return function(host, env, heartbeat)
 		end
 		return arrangeList(l, origin, box, list, f, now, avail, whole)
 	end
-	-- The pages crossing the parent's box.
-	local function shownPages(l)
-		local r = arrange(l)
-		local shown = {}
-		for obj, item in r.items do
-			if r.main and item.rel + item.size[r.main] > 1e-6 and item.rel < r.box[r.main] - 1e-6 then
-				shown[obj] = true
-			end
-		end
-		return shown
-	end
-	local function announce(l)
-		local st = pageState(l)
-		local now = shownPages(l)
-		local was = st.shown or {}
-		for _, e in members(l) do
-			if was[e.obj] and not now[e.obj] then
-				host.event(l, "PageLeave"):fire(e.obj)
-			end
-		end
-		for _, e in members(l) do
-			if now[e.obj] and not was[e.obj] then
-				host.event(l, "PageEnter"):fire(e.obj)
-			end
-		end
-		st.shown = now
-	end
-	local animating, ticking = {}, nil
-	local function tick()
+	function tick()
 		for l in animating do
-			local st = pageState(l)
-			local a = st.anim
+			local st = pageStates[l]
+			local a = st and st.anim
+			if st and st.fresh then
+				st.fresh = nil
+				host.event(l, "Stopped"):fire(st.page)
+			end
 			if not a or not holder(l) then
 				animating[l] = nil
-				continue
-			end
-			local done = env.time() - a.t0 >= a.time
-			if done then
+			elseif env.time() - a.t0 >= a.time then
+				st.s = if a.ring then a.to % math.max(#st.list, 1) else a.to
 				st.anim = nil
 				animating[l] = nil
 				forget()
-			end
-			announce(l)
-			if done then
 				host.event(l, "Stopped"):fire(st.page)
 			end
 		end
@@ -2056,61 +2290,56 @@ return function(host, env, heartbeat)
 			ticking = nil
 		end
 	end
-	local function turnTo(l, target)
-		local list = members(l)
-		local st = pageState(l)
-		if st.shown == nil then
-			st.shown = shownPages(l)
-		end
-		local parent = holder(l)
-		local box, f = Vector2.zero, 1
-		if parent and parent:IsA("GuiBase2d") then
-			_, box, f = area(parent)
-		end
-		forget()
-		local _, ring = pageRun(l, box, list, f)
-		for _, e in list do
-			if e.obj == target.obj then
-				target = e
+	-- Turns to a place in the list, counted from 0. Past its ends the pages follow on.
+	local function turnTo(l, list, st, to)
+		local n, ring = #list, l.Circular
+		local at = 0
+		for i, e in list do
+			if e.obj == st.page then
+				at = i - 1
 			end
 		end
-		local from = pageScroll(l, list)
-		local before = currentOf(l, list)
-		st.page = target.obj
-		if not before or before.obj ~= target.obj then
+		local from = pageScroll(l, st, n)
+		if from < 0 then
+			from += n
+		end
+		local page = list[to % n + 1].obj
+		if ring and to >= 0 and to < n then
+			to += if to - at > n / 2 then -n elseif at - to > n / 2 then n else 0
+		end
+		if ring then
+			to += from // n * n
+		end
+		local before = st.page
+		st.page = page
+		if before ~= page then
 			host.event(l, "CurrentPage"):fire()
 			host.event(l, "Changed"):fire("CurrentPage")
 		end
 		if l.Animated then
-			local to = target.at
-			if l.Circular and ring > 0 then
-				to += math.round((from - to) / ring) * ring
+			if to < 0 then
+				from, to = from + n, to + n
 			end
 			st.anim = {
 				from = from,
 				to = to,
+				ring = ring,
 				t0 = env.time(),
 				time = math.max(0.01, l.TweenTime),
 				style = l.EasingStyle,
 				direction = l.EasingDirection,
 			}
-			forget()
 			animating[l] = true
-			if not ticking then
-				ticking = heartbeat:Connect(tick)
-			end
+			tend()
 		else
-			st.anim = nil
-			forget()
-			animating[l] = nil
-			announce(l)
+			st.s, st.anim = to, nil
 		end
+		forget()
 	end
 	host.derive("UIPageLayout", {
 		CurrentPage = {
 			function(l)
-				local e = currentOf(l, members(l))
-				return if e then e.obj else nil
+				return pageState(l, members(l)).page
 			end,
 		},
 	})
@@ -2124,9 +2353,10 @@ return function(host, env, heartbeat)
 		elseif page.Parent ~= holder(l) or not page.Parent then
 			error(`{page.Name} passed to PageLayout JumpTo is not part of the layout`, 2)
 		end
-		for _, e in members(l) do
+		local list = members(l)
+		for i, e in list do
 			if e.obj == page then
-				return turnTo(l, e)
+				return turnTo(l, list, pageState(l, list), i - 1)
 			end
 		end
 	end)
@@ -2136,23 +2366,22 @@ return function(host, env, heartbeat)
 		end
 		local list = members(l)
 		if #list > 0 then
-			turnTo(l, list[math.floor(index) % #list + 1])
+			local to = math.floor(index)
+			turnTo(l, list, pageState(l, list), if l.Circular then to else to % #list)
 		end
 	end)
 	local function step(l, by)
 		local list = members(l)
-		local current = currentOf(l, list)
-		if not current then
-			return
-		end
-		local at = table.find(list, current) + by
-		if at < 1 or at > #list then
-			if not l.Circular then
+		local st = pageState(l, list)
+		for i, e in list do
+			if e.obj == st.page then
+				local to = i - 1 + by
+				if l.Circular or to >= 0 and to < #list then
+					turnTo(l, list, st, to)
+				end
 				return
 			end
-			at = (at - 1) % #list + 1
 		end
-		turnTo(l, list[at])
 	end
 	method("UIPageLayout", "Next", function(l)
 		step(l, 1)
@@ -2174,15 +2403,6 @@ return function(host, env, heartbeat)
 	-- added again. Returns the canvas, the window, the most CanvasPosition can be and
 	-- the box the children are laid out in. CanvasSize's offsets are whole pixels after
 	-- scaling, cut off towards zero.
-	local function canvasIn(size, box, f)
-		local function whole(n)
-			return if n < 0 then math.ceil(n * f) else math.floor(n * f)
-		end
-		return Vector2.new(
-			size.X.Scale * box.X + whole(size.X.Offset),
-			size.Y.Scale * box.Y + whole(size.Y.Offset)
-		)
-	end
 	function canvasOf(sf)
 		uncertain(sf, scrolls)
 		local frame, f = layout(sf, true):Abs(), factorOf(sf)
@@ -2221,6 +2441,8 @@ return function(host, env, heartbeat)
 		local bars = grows * Vector2.new(if kept(down, "Y") then thick else 0, if kept(across, "X") then thick else 0)
 		local showV, showH, v, h = false, false, false, false
 		local room, full, box
+		local ratio = firstOf(sf, "UIAspectRatioConstraint")
+		local celled = parent ~= nil and firstOf(parent, "UIGridLayout") ~= nil
 		for _ = 1, 3 do
 			room = frame
 				- Vector2.new(
@@ -2236,7 +2458,26 @@ return function(host, env, heartbeat)
 					if not ok then
 						error(extent, 0)
 					end
-					extent = extent:Max(Vector2.zero) + bars
+					extent = extent:Max(Vector2.zero)
+					if ratio and not celled then
+						-- With a ratio of its own a canvas grows to what fits in the ratio, before
+						-- the fixed part of its padding, or not at all where the ratio scales.
+						if ratio.AspectType == Enum.AspectType.FitWithinMaxSize then
+							local p, r = firstOf(sf, "UIPadding"), math.max(ratio.AspectRatio, 1e-6)
+							local around = if p
+								then f * Vector2.new(
+									p.PaddingLeft.Offset + p.PaddingRight.Offset,
+									p.PaddingTop.Offset + p.PaddingBottom.Offset
+								)
+								else Vector2.zero
+							local content = (extent - around):Max(Vector2.zero)
+							extent = content:Min(Vector2.new(content.Y * r, content.X / r)) + around + bars
+						else
+							extent = bars
+						end
+					else
+						extent += bars
+					end
 					full = Vector2.new(
 						if grows.X > 0 then math.max(full.X, extent.X) else full.X,
 						if grows.Y > 0 then math.max(full.Y, extent.Y) else full.Y
@@ -2246,7 +2487,24 @@ return function(host, env, heartbeat)
 			-- A bar is needed for a canvas past the frame, or past what the other bar
 			-- leaves of it, whether or not the frame scrolls that way.
 			v, h = full.Y > frame.Y + 1e-3, full.X > frame.X + 1e-3
-			h = h or (v and full.X > frame.X - edge + 1e-3)
+			if v
+				and not h
+				and grows.X > 0
+				and not (ratio and not celled)
+				and sf.Size.X.Scale ~= 0
+				and sf.Size.X ~= UDim.new(1, 0)
+				and canvas.X <= frame.X - edge + 1e-3
+				and full.X > frame.X - edge + 1e-3
+				and not firstOf(sf, "UIGridStyleLayout")
+			then
+				-- In a frame with a share of its parent's width, not all of it, the shares of
+				-- those with nothing in them are of what the bar leaves.
+				local all = frame - bars
+				h = measured(sf, all, all, f, nil, canvas, nil, nil, all - Vector2.new(edge, 0)).X + bars.X
+					> frame.X - edge + 1e-3
+			else
+				h = h or (v and full.X > frame.X - edge + 1e-3)
+			end
 			v = v or (h and full.Y > frame.Y - edge + 1e-3)
 			local wasV, wasH = showV, showH
 			showV, showH = v and dir ~= "X", h and dir ~= "Y"

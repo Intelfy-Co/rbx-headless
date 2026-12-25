@@ -4986,8 +4986,23 @@ return function(host, env, heartbeat, signal)
 		end
 		return #a < #b
 	end
-	-- With alone, the container is the one layer looked in.
-	local function guiObjectsAt(container, x, y, alone)
+	-- A CanvasGroup always cuts off what is in it, and what is in a ScrollingFrame isn't
+	-- under its bars.
+	local function cuts(obj, inside, x, y)
+		if obj:IsA("CanvasGroup") then
+			return if inside then nil else "group"
+		elseif not obj.ClipsDescendants then
+			return nil
+		elseif inside and obj:IsA("ScrollingFrame") then
+			local shown, at = host.scrollBars(obj), layout(obj, false)
+			local left = if shown.down and obj.VerticalScrollBarPosition == Enum.VerticalScrollBarPosition.Left then shown.thick else 0
+			inside = x - at.X >= left and x - at.X <= left + shown.window.X and y - at.Y <= shown.window.Y
+		end
+		return if inside then nil else "all"
+	end
+	-- With alone, the container is the one layer looked in. Asked by a script, Roblox also
+	-- gives the ScrollingFrames that only the CanvasGroup they are in cuts off here.
+	local function guiObjectsAt(container, x, y, alone, asked)
 		local guis = {}
 		for i, gui in if alone then { container } else host.screensIn(container) do
 			if gui.Enabled then
@@ -5013,13 +5028,14 @@ return function(host, env, heartbeat, signal)
 					local key = table.clone(path)
 					table.insert(key, child.ZIndex)
 					table.insert(key, i)
-					if inside and not clipped then
+					if inside and (not clipped or (asked and clipped == "group" and child:IsA("ScrollingFrame"))) then
 						table.insert(hits, { obj = child, key = if sibling then key else { child.ZIndex, order } })
 					end
-					walk(child, key, clipped or (turned == 0 and child.ClipsDescendants and not inside), turned)
+					local cut = if turned == 0 then cuts(child, inside, x, y) else nil
+					walk(child, key, cut or (clipped and if child:IsA("CanvasGroup") then "all" else clipped), turned)
 				end
 			end
-			walk(gui, {}, false, 0)
+			walk(gui, {}, nil, 0)
 			table.sort(hits, function(a, b)
 				return before(b.key, a.key)
 			end)
@@ -5030,13 +5046,13 @@ return function(host, env, heartbeat, signal)
 		return found
 	end
 	method("LayerCollector", "GetGuiObjectsAtPosition", function(gui, x, y)
-		return if gui.Parent then guiObjectsAt(gui, math.floor(x + 0.5), math.floor(y + 0.5), true) else {}
+		return if gui.Parent then guiObjectsAt(gui, math.floor(x + 0.5), math.floor(y + 0.5), true, true) else {}
 	end)
 	method("BasePlayerGui", "GetGuiObjectsAtPosition", function(container, x, y)
 		if type(x) ~= "number" or type(y) ~= "number" then
 			error(`Unable to cast {typeof(if type(x) ~= "number" then x else y)} to int`, 2)
 		end
-		return guiObjectsAt(container, math.floor(x + 0.5), math.floor(y + 0.5))
+		return guiObjectsAt(container, math.floor(x + 0.5), math.floor(y + 0.5), false, true)
 	end)
 	guiObjectsAt = host.asStyled(guiObjectsAt)
 	host.pointer(host, env, {

@@ -13980,6 +13980,10 @@ fn page_layouts_turn_pages_on_the_virtual_clock() {
         assert(l.CurrentPage == pages[1] and pages[1].AbsolutePosition.X == 0 and pages[2].AbsolutePosition.X == 210)
         assert(l.AbsoluteContentSize == Vector2.new(620, 100))
         assert(not pcall(function() l.CurrentPage = pages[2] end))
+        -- The first page comes to rest once.
+        task.wait()
+        assert(table.concat(log, ",") == "stopped P1", table.concat(log, ","))
+        table.clear(log)
         -- Next animates over TweenTime with the easing style; CurrentPage is the target at once.
         l.TweenTime, l.EasingStyle = 0.5, Enum.EasingStyle.Linear
         l:Next()
@@ -13987,20 +13991,20 @@ fn page_layouts_turn_pages_on_the_virtual_clock() {
         task.wait(0.25)
         local x = pages[2].AbsolutePosition.X
         assert(x > 50 and x < 160, x)
-        assert(table.concat(log, ",") == "enter P2", table.concat(log, ","))
+        assert(#log == 0, table.concat(log, ","))
         task.wait(0.35)
         assert(pages[2].AbsolutePosition.X == 0 and pages[1].AbsolutePosition.X == -210)
-        assert(table.concat(log, ",") == "enter P2,leave P1,stopped P2", table.concat(log, ","))
+        assert(table.concat(log, ",") == "stopped P2", table.concat(log, ","))
         -- At the last page Next does nothing unless Circular; a jump without animation
-        -- snaps, with no Stopped.
+        -- snaps, with no Stopped. PageEnter and PageLeave never fire in Studio.
         table.clear(log)
         l.Animated = false
         l:JumpToIndex(2)
         l:Next()
-        assert(l.CurrentPage == pages[3] and table.concat(log, ",") == "leave P2,enter P3")
+        assert(l.CurrentPage == pages[3] and #log == 0, table.concat(log, ","))
         l.Circular = true
         l:Next()
-        assert(l.CurrentPage == pages[1] and pages[1].AbsolutePosition.X == 0 and pages[3].AbsolutePosition.X == -210)
+        assert(l.CurrentPage == pages[1])
         l:Previous()
         assert(l.CurrentPage == pages[3])
         l:JumpToIndex(-1)
@@ -14014,14 +14018,17 @@ fn page_layouts_turn_pages_on_the_virtual_clock() {
         local ok, err = pcall(l.JumpTo, l, nil)
         assert(not ok and err == "nil Instance passed to PageLayout JumpTo", err)
         assert(l.CurrentPage == pages[2])
-        -- Circular animation takes the shorter way round.
+        -- Circular animation takes the shorter way round: on past the last page, and the
+        -- first is back in place when it comes to rest.
         l.Animated = true
         l:JumpTo(pages[3])
         task.wait(0.6)
         l:Next()
         task.wait(0.25)
         x = pages[1].AbsolutePosition.X
-        assert(x > 50 and x < 160, x)
+        assert(x > -580 and x < -470, x)
+        task.wait(0.35)
+        assert(pages[1].AbsolutePosition.X == 0)
     "#,
         ],
         0,

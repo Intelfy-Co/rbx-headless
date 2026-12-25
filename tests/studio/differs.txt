@@ -56,6 +56,7 @@ writes: CharacterMesh.MeshId: a negative ID is kept as 0 here
 writes: CharacterMesh.OverlayTextureId: a negative ID is kept as 0 here
 writes: LinearVelocity.LineVelocity: Studio reads a speed of 0 as -0
 reports: tangents 2 SecondaryTangentAxis: Studio reports an axis it refused
+layouts: scroll 58: whether a hidden ScrollingFrame moves what is in it with its CanvasPosition comes out the other way
 layouts: auto 10: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 18: an automatic size in a nested layout settles at another value in Studio
 layouts: auto 29: an automatic size in a nested layout settles at another value in Studio
@@ -75,7 +76,6 @@ layouts: table 2: a table with more or odd rows sizes them another way in Studio
 layouts: table 28: a table with more or odd rows sizes them another way in Studio
 layouts: auto 33: objects that size themselves and flex settle at another size in Studio
 layouts: auto 35: objects that size themselves and flex settle at another size in Studio
-layouts: scroll 58: objects that size themselves and flex settle at another size in Studio
 interfaces: auto 1: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 11: an automatic size in a nested layout settles at another value in Studio
 interfaces: auto 14: an automatic size in a nested layout settles at another value in Studio
@@ -105,7 +105,6 @@ interfaces: text 58: a nested text object or the layout around it settles at ano
 interfaces: text 59: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 76: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 77: a nested text object or the layout around it settles at another size in Studio
-interfaces: text 79: a nested text object or the layout around it settles at another size in Studio
 interfaces: text 8: whether empty rich text fits, in one of its texts, comes out the other way
 interfaces: auto 73: a nested text object or the layout around it settles at another size in Studio
 interfaces: auto 8: a nested text object or the layout around it settles at another size in Studio
