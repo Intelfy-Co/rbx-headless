@@ -547,7 +547,8 @@ fn tumbles(name: &str, theirs: &str, mine: &str) -> bool {
     };
     (x - y).abs()
         <= match name {
-            _ if name.ends_with("went") => x / 6.,
+            // On another processor the same twenty tumble another way.
+            _ if name.ends_with("went") => x / if RECORDED_HERE { 6. } else { 4. },
             _ if name.starts_with("rolls") => x / 20.,
             _ if name.ends_with("still") => 1.,
             _ => 0.,

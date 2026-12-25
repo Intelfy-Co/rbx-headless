@@ -11,7 +11,11 @@ Game logic: scripts and their order, modules, events and remotes, replication be
 | What | How far off |
 | --- | --- |
 | Long physics: towers, piles, ragdolls, vehicles over rough ground | Falling, sliding, single joints and short pushes agree closely. Where many contacts decide, bodies come to rest elsewhere, as they do between two runs of a busy place in Studio. |
-| Paths over rough ground | On flat ground, around walls and through doors, waypoints agree. On slopes, terrain and hills some paths take other corners. |
+| Paths over rough ground | Waypoints agree in about 94 of 100 made-up layouts of crates, rooms, stairs and houses. On slopes, terrain and hills more paths take other corners. |
+| NPCs that chase | One that plans its path anew several times a second is mostly 1 to 6 studs from Studio's at the same moment, and now and then goes another way round. |
+| Crowds | Characters turn each other and slip past as in Studio, usually to within half a stud. Which of two that meet head on gives way can differ. |
+| Fast projectiles | `Touched` can fire another number of times when something fast goes through a thin wall or pushes what it hits. |
+| Loose things on conveyors, platforms and turntables | They ride along, but end up to a few studs elsewhere. |
 | Interfaces with many nested layouts and automatic sizes | Common ones agree to the pixel. A few percent of random, deeply nested ones differ, mostly by a line of text. |
 | How a place looks | Pictures are close, not equal: materials and terrain without Roblox's cloud textures, glass, small shadows, environment reflections, CharacterMeshes and videos. Judge art in Studio. |
 | How a place sounds | What plays, when and how loud is modelled. Pitch shifting, reverb tails and volumetric sources are approximate. |
