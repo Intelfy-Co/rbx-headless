@@ -2,7 +2,7 @@
 // Tiles of 64 studs are cut into regions row by row, each region's outline is made
 // simple, and the triangles inside are merged into convex polygons of up to 6 corners.
 // This follows the published method of the Recast library, which Studio's mesh matches.
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub const TILE: i32 = 64;
 const CLIMB: i32 = 1;
@@ -59,6 +59,8 @@ pub struct Tile {
     pub areas: Vec<u32>,
     // The least and the greatest x and z of each.
     boxes: Vec<[f32; 4]>,
+    // The least and the greatest height of the corners of each.
+    tall: Vec<(i32, i32)>,
     // The polygons as they are looked through: of two as near, the first one counts.
     pub order: Vec<usize>,
 }
@@ -182,31 +184,64 @@ fn joint(at: &[Corner], a: &[usize], b: &[usize]) -> Option<(usize, usize)> {
 // Joins polygons while they stay convex: of all pairs that do, the first whose first
 // polygon has the fewest corners. Recast takes the longest shared side; Studio's own
 // pictures fit this.
-fn merge(at: &[Corner], mut polygons: Vec<Vec<usize>>) -> Vec<Vec<usize>> {
-    loop {
-        let mut best: Option<(usize, usize, usize, usize, usize)> = None;
-        for a in 0..polygons.len() {
-            for b in a + 1..polygons.len() {
-                let corners = polygons[a].len();
-                if best.is_none_or(|b| corners < b.0)
-                    && let Some((i, j)) = joint(at, &polygons[a], &polygons[b])
-                {
-                    best = Some((corners, a, b, i, j));
+fn merge(at: &[Corner], polygons: Vec<Vec<usize>>) -> Vec<Vec<usize>> {
+    let mut polygons: Vec<Option<Vec<usize>>> = polygons.into_iter().map(Some).collect();
+    // The polygons at each side: only those that share one can be joined.
+    let mut sides: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let around = |p: &[usize]| -> Vec<(usize, usize)> {
+        let n = p.len();
+        let side = |i: usize| (p[i].min(p[(i + 1) % n]), p[i].max(p[(i + 1) % n]));
+        (0..n).map(side).collect()
+    };
+    for (i, p) in polygons.iter().enumerate() {
+        for side in around(p.as_deref().unwrap_or(&[])) {
+            sides.entry(side).or_default().push(i);
+        }
+    }
+    // The pairs that can be, by the corners of the first, then by their places.
+    let mut pairs: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
+    let fits = |polygons: &[Option<Vec<usize>>], a: usize, b: usize| {
+        let (p, q) = (polygons[a].as_ref()?, polygons[b].as_ref()?);
+        joint(at, p, q).map(|_| (p.len(), a, b))
+    };
+    for all in sides.values() {
+        for (n, a) in all.iter().enumerate() {
+            for b in all[n + 1..].iter().filter(|b| *b != a) {
+                pairs.extend(fits(&polygons, *a.min(b), *a.max(b)));
+            }
+        }
+    }
+    while let Some((_, a, b)) = pairs.pop_first() {
+        let (Some(p), Some(q)) = (polygons[a].take(), polygons[b].take()) else {
+            continue;
+        };
+        let Some((i, j)) = joint(at, &p, &q) else {
+            continue;
+        };
+        for (at, polygon) in [(a, &p), (b, &q)] {
+            for side in around(polygon) {
+                if let Some(all) = sides.get_mut(&side) {
+                    all.retain(|o| *o != at);
                 }
             }
         }
-        let Some((_, a, b, i, j)) = best else {
-            return polygons;
-        };
-        let (p, q) = (&polygons[a], &polygons[b]);
+        pairs.retain(|(_, c, d)| ![a, b].contains(c) && ![a, b].contains(d));
         let (n, m) = (p.len(), q.len());
-        let joined = (0..n - 1)
+        let joined: Vec<usize> = (0..n - 1)
             .map(|k| p[(i + 1 + k) % n])
             .chain((0..m - 1).map(|k| q[(j + 1 + k) % m]))
             .collect();
-        polygons[a] = joined;
-        polygons.remove(b);
+        let new = around(&joined);
+        polygons[a] = Some(joined);
+        for side in new {
+            let all = sides.entry(side).or_default();
+            for b in all.iter().filter(|b| **b != a) {
+                pairs.extend(fits(&polygons, a.min(*b), a.max(*b)));
+            }
+            all.push(a);
+        }
     }
+    polygons.into_iter().flatten().collect()
 }
 
 // Drops neighbours that repeat, the last and the first included.
@@ -853,15 +888,17 @@ impl Tile {
     }
     // The least and the greatest height of a polygon's corners.
     pub fn heights(&self, polygon: usize) -> (i32, i32) {
-        let y = |i: &usize| self.corners[*i].y;
-        let p = &self.polygons[polygon];
-        let least = p.iter().map(y).min().unwrap_or(0);
-        (least, p.iter().map(y).max().unwrap_or(0))
+        self.tall[polygon]
     }
     // No polygon is nearer than its box, which is quicker to tell.
     pub fn beyond(&self, polygon: usize, x: f32, z: f32) -> f32 {
         let b = self.boxes[polygon];
         (b[0] - x).max(x - b[2]).max(b[1] - z).max(z - b[3]).max(0.)
+    }
+    // Whether a point may be on a polygon seen from above: `nearest` takes what is a little
+    // outside one for on it.
+    pub fn may_hold(&self, polygon: usize, x: f32, z: f32) -> bool {
+        self.beyond(polygon, x, z) < 0.1
     }
     // Whether a point is on a polygon seen from above, as the Detour library tells: one on
     // a far side is not.
@@ -933,6 +970,7 @@ impl Tile {
             polygons: vec![],
             areas: vec![],
             boxes: vec![],
+            tall: vec![],
             order: vec![],
         };
         let mut edges = vec![];
@@ -1011,6 +1049,7 @@ impl Tile {
                 (i, [of(|c| c.x), of(|c| c.y), of(|c| c.z)])
             })
             .collect();
+        tile.tall = boxes.iter().map(|b| b.1[1]).collect();
         halve(&mut boxes);
         tile.order = boxes.into_iter().map(|b| b.0).collect();
         tile
