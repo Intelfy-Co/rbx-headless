@@ -8,14 +8,17 @@ return function(host, parts, terrainParts)
 	local V, zero, up, flat = Vector3.new, Vector3.zero, Vector3.yAxis, Vector3.new(1, 0, 1)
 	local WALK = { pieces = 4, gain = 150, air = 143, turn = 8.4, lag = 0.7, spin = 8, throw = 0.71, over = 0.365, ahead = 0.0201, hold = 0.64, pull = 5.65, tug = 24, slack = 0.095, stiffness = 7750, damping = 240, slip = 60, start = 8, headway = 1.7, drive = 230, inertia = 1.05, upright = 234, steady = 19.9, sink = Vector3.one * 0.03, late = 1.4, out = 0.7, sunk = 0.05, reach = 0.005, falling = { 5600, 180 } }
 	-- The mean and the last velocity of a frame that goes from one velocity to another.
-	function WALK.toward(from, to, most, dt)
+	-- What the walk changes in a piece moves it half a piece's worth further. The first `free`
+	-- pieces leave the velocity alone.
+	function WALK.toward(from, to, most, dt, free)
 		local piece = dt / WALK.pieces
 		local share, cap = math.min(1, WALK.gain * piece), most * piece
 		local v, sum = from, zero
-		for _ = 1, WALK.pieces do
-			local change = (to - v) * share
-			v += if change.Magnitude > cap then change.Unit * cap else change
-			sum += v
+		for i = 1, WALK.pieces do
+			local change = if i <= (free or 0) then zero else (to - v) * share
+			change = if change.Magnitude > cap then change.Unit * cap else change
+			v += change
+			sum += v + change / 2
 		end
 		return sum / WALK.pieces, v
 	end

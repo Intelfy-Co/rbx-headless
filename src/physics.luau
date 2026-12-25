@@ -4471,6 +4471,11 @@ return function(host, env, world, heartbeat, signal)
 		end
 		if linear then
 			root.AssemblyLinearVelocity += linear / m
+			-- The walk and gravity act on a humanoid from the middle of that frame on.
+			local h = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+			if h and rigs[h] then
+				rigs[h].knocked = 2
+			end
 		end
 		if angular then
 			local cf, size = root.CFrame, root.Size
@@ -5766,7 +5771,7 @@ return function(host, env, world, heartbeat, signal)
 			elseif steep then
 				pace, lateral = WALK.slide(before, target, WALK.grip(r), dt, slope, gravity)
 			elseif (before - target).Magnitude > 1e-3 then
-				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt)
+				pace, lateral = WALK.toward(before, target, if r.floorPart then WALK.grip(r) else WALK.air, dt, r.knocked)
 			end
 			-- A push walked off below a hundredth of a stud a second is gone.
 			if lateral.Magnitude < 0.01 and (seated or r.dir == zero) then
@@ -5805,7 +5810,7 @@ return function(host, env, world, heartbeat, signal)
 			-- Gravity acts in pieces, and a jump's own have none of it: two for an R6 rig,
 			-- and none off a seat. The legs do not hold back a jump on its way up.
 			local lift
-			local free = if not jumped or cramped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
+			local free = if r.knocked then r.knocked elseif not jumped or cramped or seat or leapt then 0 elseif h.RigType == Enum.HumanoidRigType.R6 then 2 else 1
 			local flying = jumped
 				or (r.state == S.Jumping and r.cramped)
 				or ((r.state == S.Freefall or r.state == S.Jumping) and v.Y > 0 and not on)
@@ -6138,6 +6143,7 @@ return function(host, env, world, heartbeat, signal)
 			driver = heartbeat:Connect(function(dt)
 				flush()
 				host.settleBodies()
+				host.settleImpulses()
 				local started = os.clock()
 				-- Step each active rig in registration order. Defer newly
 				-- registered characters to the next frame.
@@ -6146,7 +6152,7 @@ return function(host, env, world, heartbeat, signal)
 					local rig = rigs[human]
 					if rig then
 						host.stepRig(human, rig, dt, step)
-						rig.fresh, rig.changed = nil, nil
+						rig.fresh, rig.changed, rig.knocked = nil, nil, nil
 					end
 				end
 				host.crowd(humans, dt)

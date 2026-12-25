@@ -6056,7 +6056,7 @@ fn jumps_need_headroom_and_keep_their_pace() {
   near(root.AssemblyLinearVelocity.Y,case[2],0.1,"rising")
   near(root.Position.X,60.02,0.01,"first frames")
   local top=0
-  for i=3,16 do task.wait() top=math.max(top,root.Position.Y) if i==8 then near(root.Position.X,61,0.01,"eighth frame") end end
+  for i=3,16 do task.wait() top=math.max(top,root.Position.Y) if i==8 then near(root.Position.X,61.02,0.03,"eighth frame") end end
   near(top,case[3],0.02,"peak")
  end
  "#

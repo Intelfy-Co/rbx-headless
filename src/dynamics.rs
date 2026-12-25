@@ -946,6 +946,28 @@ impl Dynamics {
             })
             .collect()
     }
+    // How often the solver goes over the joints when something drives them. A push through
+    // a light body between heavy ones, as a wheel's hub is, takes many rounds to arrive.
+    fn sweeps(&self) -> usize {
+        let mass = |h: RigidBodyHandle| {
+            (self.world.bodies.get(h)).filter(|b| b.is_dynamic() && !b.is_sleeping()).map(|b| b.mass())
+        };
+        // Each body's joints, and the lightest of the bodies that they hold it to.
+        let mut seen: HashMap<RigidBodyHandle, (u32, f32)> = HashMap::new();
+        for (_, j) in self.world.impulse_joints.iter() {
+            let (one, two) = (j.body1(), j.body2());
+            if let (Some(a), Some(b)) = (mass(one), mass(two)) {
+                for (h, other) in [(one, b), (two, a)] {
+                    let known = seen.entry(h).or_insert((0, f32::MAX));
+                    *known = (known.0 + 1, known.1.min(other));
+                }
+            }
+        }
+        let light = |(h, (joints, other)): (&RigidBodyHandle, &(u32, f32))| {
+            *joints > 1 && mass(*h).is_some_and(|m| m * 4. < *other)
+        };
+        if seen.iter().any(light) { 64 } else { 8 }
+    }
     // Whether nothing but movers that push a body against the world is among these joints.
     fn moved(&self, joints: &[ImpulseJointHandle]) -> bool {
         let movers = (self.joints.iter())
@@ -1684,9 +1706,16 @@ fn world(lua: &Lua) -> Result<Table> {
                         || !d.winches.is_empty()
                         || !d.turns.is_empty()
                     {
-                        8
+                        d.sweeps()
                     } else {
                         1
+                    };
+                // Steering wheels slip lengthwise and sideways at once, each point by itself.
+                d.world.integration_parameters.friction_model =
+                    if d.world.integration_parameters.num_internal_pgs_iterations > 1 {
+                        FrictionModel::Coulomb
+                    } else {
+                        FrictionModel::Simplified
                     };
                 if !coarse {
                     d.brisk = d.bodies.values().copied().collect();
