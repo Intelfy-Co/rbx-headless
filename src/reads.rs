@@ -2,6 +2,8 @@
 //! member up by walking the class tree and finds an instance's one userdata by its
 //! printed name, each time. Here both are remembered. Whatever is unusual is left to
 //! the library, which also writes its error messages.
+use crate::frames;
+use glam::{Mat4, Vec3};
 use lune_roblox::datatypes::types::{CFrame, Color3, UDim, UDim2, Vector2, Vector3};
 use lune_roblox::instance::{Instance, instance_to_lua, registry::InstanceRegistry};
 use mlua::{
@@ -197,6 +199,64 @@ impl Reads {
             Err(mlua::Error::runtime("Instance has been destroyed"))
         }
     }
+    // The boxes of the parts below an instance. `solid` gives the one of a part that may
+    // hold a solid.
+    fn boxes(&self, lua: &Lua, o: &Instance, solid: &Function) -> mlua::Result<Vec<(Mat4, Vec3)>> {
+        self.check(o)?;
+        let mut parts = Vec::new();
+        o.with_dom(|d| {
+            let below = |at| {
+                let children = d.get_by_ref(at).map_or(&[][..], |i| i.children());
+                children.iter().rev().copied().collect::<Vec<_>>()
+            };
+            let mut next = below(o.dom_ref);
+            let [frame, size, shape] = ["CFrame", "Size", "Shape"].map(ustr);
+            while let Some(at) = next.pop() {
+                let Some(i) = d.get_by_ref(at) else { continue };
+                next.extend(below(at));
+                if !self.is_a(i.class, b"BasePart") {
+                    continue;
+                }
+                let has = |name: &Ustr| {
+                    let usual = || default(i.class.as_str(), name.as_str());
+                    i.properties.get(name).or_else(usual)
+                };
+                let known = match (has(&frame), has(&size)) {
+                    (Some(Variant::CFrame(cf)), Some(Variant::Vector3(s)))
+                        if !self.is_a(i.class, b"PartOperation") && i.class != "MeshPart" =>
+                    {
+                        let mut s = Vector3::from(*s).0;
+                        let kind = match i.properties.get(&shape) {
+                            Some(Variant::Enum(e)) => e.to_u32(),
+                            Some(Variant::EnumItem(e)) => e.value,
+                            _ => 1,
+                        };
+                        if i.class == "Part" && kind == 0 {
+                            s = Vec3::splat(s.x.min(s.y).min(s.z));
+                        } else if i.class == "Part" && kind == 2 {
+                            s = Vec3::new(s.x, s.y.min(s.z), s.y.min(s.z));
+                        }
+                        Some((CFrame::from(*cf).0, s))
+                    }
+                    _ => None,
+                };
+                parts.push((at, known));
+            }
+        });
+        let mut out = Vec::with_capacity(parts.len());
+        for (at, known) in parts {
+            out.push(match known {
+                Some(known) => known,
+                None => {
+                    let part = self.at(lua, o, Some(at))?;
+                    let (cf, size) =
+                        solid.call::<(UserDataRef<CFrame>, UserDataRef<Vector3>)>(part)?;
+                    (cf.0, size.0)
+                }
+            });
+        }
+        Ok(out)
+    }
     fn list(&self, lua: &Lua, list: Vec<Instance>) -> mlua::Result<Value> {
         let out = lua.create_table_with_capacity(list.len(), 0)?;
         for o in list {
@@ -279,6 +339,19 @@ impl Reads {
     }
 }
 
+// What instances of a class have for a property until it is set.
+fn default(class: &str, name: &str) -> Option<&'static Variant> {
+    let db = rbx_reflection_database::get().ok()?;
+    let mut at = db.classes.get(class);
+    while let Some(c) = at {
+        if let Some(v) = c.default_properties.get(name) {
+            return Some(v);
+        }
+        at = c.superclass.as_ref().and_then(|s| db.classes.get(&**s));
+    }
+    None
+}
+
 fn find(lua: &Lua, o: &Instance, class: &str, key: &[u8]) -> Member {
     let Ok(name) = std::str::from_utf8(key) else {
         return Member::Other;
@@ -312,7 +385,7 @@ fn find(lua: &Lua, o: &Instance, class: &str, key: &[u8]) -> Member {
     {
         return Member::Other;
     }
-    let default = chain().find_map(|c| c.default_properties.get(name));
+    let default = default(class, name);
     match &property.data_type {
         DataType::Enum(e) => Member::Stored(Stored(ustr(name), default, Some(e), false)),
         DataType::Value(t) => Member::Stored(Stored(
@@ -349,6 +422,7 @@ fn held(v: &Variant) -> Held {
         Variant::String(s) => Held::Text(s.clone()),
         Variant::Ref(r) => Held::Instance(*r),
         Variant::Enum(e) => Held::Enum(e.to_u32()),
+        Variant::EnumItem(e) => Held::Enum(e.value),
         Variant::Vector3(v) => Held::Vector((*v).into()),
         Variant::Vector2(v) => Held::Flat((*v).into()),
         Variant::CFrame(v) => Held::Frame((*v).into()),
@@ -495,6 +569,27 @@ pub fn install(lua: &Lua, host: &Table) -> mlua::Result<()> {
         lua.create_function(move |_, (class, wanted): (String, LuaString)| {
             Ok(r.is_a(ustr(&class), &wanted.as_bytes()))
         })?,
+    )?;
+    // The CFrame of the part below an instance whose box covers the most ground, and the
+    // corners, as a turned box, of all of them.
+    let r = reads.clone();
+    host.set(
+        "widestBelow",
+        lua.create_function(move |lua, (o, solid): (UserDataRef<Instance>, Function)| {
+            Ok(frames::widest(&r.boxes(lua, &o, &solid)?))
+        })?,
+    )?;
+    let r = reads.clone();
+    host.set(
+        "spreadBelow",
+        lua.create_function(
+            move |lua, (o, solid, turn): (UserDataRef<Instance>, Function, UserDataRef<CFrame>)| {
+                let found = frames::spread(&turn.0, &r.boxes(lua, &o, &solid)?);
+                Ok(found.map_or((None, None), |(lo, hi)| {
+                    (Some(Vector3(lo)), Some(Vector3(hi)))
+                }))
+            },
+        )?,
     )?;
     let r = reads.clone();
     host.set(

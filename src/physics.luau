@@ -2935,16 +2935,7 @@ return function(host, env, world, heartbeat, signal)
 			return fixed
 		end
 		local turn = host.modelTurn(model)
-		local lo, hi
-		for _, p in model:GetDescendants() do
-			if isPart(p) then
-				local box, size = host.boxOf(p)
-				local cf = turn:ToObjectSpace(box)
-				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z) / 2
-				lo = if lo then lo:Min(cf.Position - r) else cf.Position - r
-				hi = if hi then hi:Max(cf.Position + r) else cf.Position + r
-			end
-		end
+		local lo, hi = host.spreadBelow(model, host.boxOf, turn)
 		return if lo then turn * CFrame.new((lo + hi) / 2) else CFrame.identity
 	end
 	-- The way a model's box is turned: with its PrimaryPart, else with the pivot a script
@@ -2959,16 +2950,7 @@ return function(host, env, world, heartbeat, signal)
 		if primary then
 			return (primary.CFrame * primary.PivotOffset).Rotation
 		end
-		local most, widest = 0, nil
-		for _, p in model:GetDescendants() do
-			if isPart(p) then
-				local cf, size = host.boxOf(p)
-				local half = (cf.XVector * size.X):Abs() + (cf.YVector * size.Y):Abs() + (cf.ZVector * size.Z):Abs()
-				if half.X * half.Z > most then
-					widest, most = cf, half.X * half.Z
-				end
-			end
-		end
+		local widest = host.widestBelow(model, host.boxOf)
 		return if widest then widest.Rotation else CFrame.identity
 	end
 	function host.modelParts(model)

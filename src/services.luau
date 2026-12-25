@@ -4540,18 +4540,7 @@ return function(host, env, heartbeat, signal)
 	end
 	local function bounds(model)
 		local rotation = host.modelTurn(model)
-		local lo, hi
-		for _, part in model:GetDescendants() do
-			if part:IsA("BasePart") then
-				local box, size = host.boxOf(part)
-				local cf = rotation:ToObjectSpace(box)
-				local r = (cf.RightVector:Abs() * size.X + cf.UpVector:Abs() * size.Y + cf.LookVector:Abs() * size.Z)
-					/ 2
-				local a, b = cf.Position - r, cf.Position + r
-				lo = if lo then lo:Min(a) else a
-				hi = if hi then hi:Max(b) else b
-			end
-		end
+		local lo, hi = host.spreadBelow(model, host.boxOf, rotation)
 		if not lo then
 			return model:GetPivot(), Vector3.zero
 		end
